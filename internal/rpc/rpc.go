@@ -10,6 +10,11 @@
 // The client keeps the connection open until it has the answer; closing it,
 // even in one direction, means that nobody waits for the operation any more.
 //
+// Anything after the request line makes the request invalid as long as the
+// operation has not started. Bytes that arrive later cannot undo that: like the
+// client leaving, they do not affect a running Handle operation, whose result
+// is sent as usual, and they cancel a running HandleRead operation.
+//
 // The server assumes that the client may be hostile. It answers one user only,
 // runs nothing but registered operations, and bounds what a client can make it
 // store or wait for.
@@ -23,6 +28,11 @@ import (
 const (
 	maxRequest = 1 << 20 // bytes in a request line, without the newline
 	maxConns   = 64      // connections served at once; more wait to be accepted
+
+	// A few bytes of JSON can decode into a large struct, so maxRequest alone
+	// does not bound the memory a request takes.
+	maxValues   = 10_000 // JSON values in a request, including nested ones
+	maxDecoding = 4      // requests decoded at once
 
 	readTimeout  = 10 * time.Second // to receive the whole request
 	writeTimeout = 10 * time.Second // to send the result, and all progress messages together

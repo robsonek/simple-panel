@@ -133,6 +133,222 @@ func TestInvalidRequestsNeverReachTheHandler(t *testing.T) {
 	}
 }
 
+// The server must notice the extra data although its buffer is empty when the
+// newline is the last byte of a chunk it reads.
+func TestTrailingDataAtAReadBoundary(t *testing.T) {
+	s, _ := newTestServer()
+	var calls atomic.Int32
+	h := func(context.Context, siteReq, Progress) (string, error) { calls.Add(1); return "ok", nil }
+	Handle(s, "write", h)
+	HandleRead(s, "read", h)
+	ln, path := listenUnix(t)
+	serve(t, s, ln)
+
+	for _, op := range []string{"write", "read"} {
+		for _, size := range []int{4095, 4096, 4097, 8192} {
+			start := `{"op":"` + op + `","req":{"domain":"example.com","note":"`
+			line := start + strings.Repeat("x", size-len(start)-len(`"}}`+"\n")) + `"}}` + "\n"
+			for range 200 {
+				conn, err := net.Dial("unix", path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// macOS would otherwise deliver more than 8 KiB in pieces.
+				if err := conn.(*net.UnixConn).SetWriteBuffer(1 << 16); err != nil {
+					t.Fatal(err)
+				}
+				send(t, conn, line+"garbage\n")
+				answer, err := io.ReadAll(conn)
+				conn.Close()
+				if err != nil && !errors.Is(err, syscall.ECONNRESET) {
+					t.Fatal(err)
+				}
+				if !strings.Contains(string(answer), `"code":"invalid"`) {
+					t.Fatalf("%s, newline at byte %d: answer %q, want invalid", op, size, answer)
+				}
+			}
+		}
+	}
+	if n := calls.Load(); n != 0 {
+		t.Errorf("handlers were called %d times", n)
+	}
+}
+
+func TestLateDataBeforeTheStartIsInvalid(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := newTestServer()
+		release := make(chan struct{})
+		var calls atomic.Int32
+		Handle(s, "write", func(context.Context, struct{}, Progress) (int, error) {
+			calls.Add(1)
+			<-release
+			return 0, nil
+		})
+		ln := newPipeListener()
+		serve(t, s, ln)
+		first := make(chan error, 1)
+		go func() {
+			_, err := Call[struct{}, int](t.Context(), ln.client(), "write", struct{}{}, nil)
+			first <- err
+		}()
+		synctest.Wait()
+
+		queued := ln.connect(t)
+		send(t, queued, `{"op":"write","req":{}}`+"\n")
+		synctest.Wait()
+		send(t, queued, "x")
+		answer, err := io.ReadAll(queued) // while the first one still runs
+		if err != nil || !strings.Contains(string(answer), `"code":"invalid"`) {
+			t.Errorf("answer = %q, %v, want invalid", answer, err)
+		}
+		close(release)
+		if err := <-first; err != nil {
+			t.Error(err)
+		}
+		if n := calls.Load(); n != 1 {
+			t.Errorf("the handler was called %d times, want 1", n)
+		}
+	})
+}
+
+func TestLateDataAfterTheStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := newTestServer()
+		h := func(ctx context.Context, _ struct{}, _ Progress) (string, error) {
+			select {
+			case <-ctx.Done():
+				return "", fmt.Errorf("stopped: %w", ctx.Err())
+			case <-time.After(time.Minute):
+				return "finished", nil
+			}
+		}
+		Handle(s, "write", h)
+		HandleRead(s, "read", h)
+		ln := newPipeListener()
+		serve(t, s, ln)
+		for op, want := range map[string]string{
+			"write": `{"result":"finished"}` + "\n",
+			"read":  `{"error":{"code":"invalid","message":"unexpected data after the request"}}` + "\n",
+		} {
+			conn := ln.connect(t)
+			send(t, conn, `{"op":"`+op+`","req":{}}`+"\n")
+			synctest.Wait()
+			send(t, conn, "x")
+			if answer, err := io.ReadAll(conn); err != nil || string(answer) != want {
+				t.Errorf("%s: answer %q, %v, want %q", op, answer, err, want)
+			}
+		}
+	})
+}
+
+// decodeProbe observes the typed decoding of requests.
+type decodeProbe struct{}
+
+var probe struct {
+	decoded, running, most atomic.Int32
+	pause                  time.Duration
+}
+
+func (*decodeProbe) UnmarshalJSON([]byte) error {
+	probe.decoded.Add(1)
+	n := probe.running.Add(1)
+	defer probe.running.Add(-1)
+	for m := probe.most.Load(); n > m && !probe.most.CompareAndSwap(m, n); m = probe.most.Load() {
+	}
+	if probe.pause > 0 {
+		time.Sleep(probe.pause)
+	}
+	return nil
+}
+
+func resetProbe(pause time.Duration) {
+	probe.decoded.Store(0)
+	probe.most.Store(0)
+	probe.pause = pause
+}
+
+func TestRequestsWithTooManyValuesAreNotDecoded(t *testing.T) {
+	resetProbe(0)
+	s, _ := newTestServer()
+	HandleRead(s, "list", func(_ context.Context, r []decodeProbe, _ Progress) (int, error) { return len(r), nil })
+	ln, path := listenUnix(t)
+	serve(t, s, ln)
+	list := func(n int) string {
+		return `{"op":"list","req":[` + strings.TrimSuffix(strings.Repeat("{},", n), ",") + `]}`
+	}
+	const most = maxValues - 3 // the request, its op and the list count too
+
+	if got, want := exchange(t, path, list(most)+"\n"), fmt.Sprintf(`{"result":%d}`+"\n", most); got != want {
+		t.Errorf("%d values: answer %q, want %q", maxValues, got, want)
+	}
+	if n := probe.decoded.Load(); n != most {
+		t.Fatalf("%d elements were decoded, want %d", n, most)
+	}
+	resetProbe(0)
+	for name, req := range map[string]string{
+		"one too many":                 list(most + 1),
+		"as many as fit":               list(maxRequest/3 - 20),
+		"followed by misleading bytes": list(most+1) + strings.Repeat(":", most),
+	} {
+		if got := exchange(t, path, req+"\n"); !strings.Contains(got, `"code":"invalid"`) || !strings.Contains(got, "too many values") {
+			t.Errorf("%s: answer %q, want invalid", name, got)
+		}
+	}
+	if n := probe.decoded.Load(); n != 0 {
+		t.Errorf("%d elements were decoded, want none", n)
+	}
+}
+
+func TestTooManyValues(t *testing.T) {
+	for text, values := range map[string]int{
+		`1`:                                  1,
+		` -1.5e+3 `:                          1,
+		`"a,b:[{\"\\"`:                       1,
+		`[]`:                                 1,
+		`{}`:                                 1,
+		`[true,false,null,"",0]`:             6,
+		`{"a":1,"b":{"c":[1,2]},"d":"x:y,"}`: 7,
+		`[ [ ] , { } , "\\" , 1 ]`:           5,
+		"{\"a\"\t:\n1}":                      2,
+	} {
+		if tooManyValues([]byte(text), values) {
+			t.Errorf("%s has more than %d values", text, values)
+		}
+		if !tooManyValues([]byte(text), values-1) {
+			t.Errorf("%s has at most %d values", text, values-1)
+		}
+	}
+	line := []byte(`[` + strings.Repeat(`{"key":"value"},`, 1000) + `1]`)
+	if n := testing.AllocsPerRun(10, func() { tooManyValues(line, maxValues) }); n != 0 {
+		t.Errorf("%v allocations, want none", n)
+	}
+}
+
+func TestConcurrentDecodingIsLimited(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		resetProbe(time.Second)
+		s, _ := newTestServer()
+		HandleRead(s, "read", func(context.Context, decodeProbe, Progress) (int, error) { return 0, nil })
+		ln := newPipeListener()
+		serve(t, s, ln)
+		done := make(chan error)
+		for range 3 * maxDecoding {
+			go func() {
+				_, err := Call[struct{}, int](t.Context(), ln.client(), "read", struct{}{}, nil)
+				done <- err
+			}()
+		}
+		for range 3 * maxDecoding {
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		}
+		if n := probe.most.Load(); n != maxDecoding {
+			t.Errorf("up to %d requests were decoded at once, want %d", n, maxDecoding)
+		}
+	})
+}
+
 func TestInvalidRequestSaysWhatIsWrong(t *testing.T) {
 	s, _ := newTestServer()
 	HandleRead(s, "read", func(context.Context, siteReq, Progress) (string, error) { return "ok", nil })

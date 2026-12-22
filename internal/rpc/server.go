@@ -28,6 +28,7 @@ type Server struct {
 	ops        map[string]operation
 	writing    chan struct{} // holds an element while a Handle operation runs
 	conns      chan struct{} // holds an element per connection
+	decoding   chan struct{} // holds an element per request being decoded
 }
 
 // NewServer returns a server that answers only processes of the user
@@ -40,6 +41,7 @@ func NewServer(allowedUID uint32, log *slog.Logger) *Server {
 		ops:        map[string]operation{},
 		writing:    make(chan struct{}, 1),
 		conns:      make(chan struct{}, maxConns),
+		decoding:   make(chan struct{}, maxDecoding),
 	}
 }
 
@@ -106,9 +108,40 @@ func decode(data []byte, v any) error {
 		return Invalid(strings.TrimPrefix(err.Error(), "json: "))
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return Invalid("unexpected data after the request")
+		return errTrailingData
 	}
 	return nil
+}
+
+// tooManyValues reports whether JSON text has more than limit values, counting
+// containers and everything in them but not the keys of objects. The count is
+// exact up to the first syntax error, which is as far as a decoder gets.
+func tooManyValues(text []byte, limit int) bool {
+	n := 0
+	for i := 0; i < len(text); i++ {
+		switch text[i] {
+		case ' ', '\t', '\r', '\n', ',', ']', '}':
+			continue
+		case ':':
+			n-- // the string before it was a key
+			continue
+		case '{', '[':
+		case '"':
+			for i++; i < len(text) && text[i] != '"'; i++ {
+				if text[i] == '\\' {
+					i++
+				}
+			}
+		default: // a number, true, false or null
+			for i+1 < len(text) && strings.IndexByte(" \t\r\n,:[]{}\"", text[i+1]) < 0 {
+				i++
+			}
+		}
+		if n++; n > limit {
+			return true
+		}
+	}
+	return false
 }
 
 // Serve answers connections until ctx ends or ln fails, and closes ln. It then
@@ -194,8 +227,9 @@ func (s *Server) allowed(conn net.Conn) bool {
 }
 
 var (
-	errClientLeft = Failed("the client left before the operation started", nil)
-	errStopping   = Failed("the agent is shutting down, the operation was not started", nil)
+	errClientLeft   = Failed("the client left before the operation started", nil)
+	errStopping     = Failed("the agent is shutting down, the operation was not started", nil)
+	errTrailingData = Invalid("unexpected data after the request")
 )
 
 // serveConn answers the request on conn. The context serving ends when the
@@ -219,12 +253,14 @@ func (s *Server) serveConn(serving, running context.Context, conn net.Conn) {
 		return
 	}
 
-	// attached ends when nobody waits for the answer any more. The client has
-	// nothing more to say, so any end of this Read means that it has left or
-	// does not follow the protocol.
+	// attached ends when nobody waits for the answer any more, or when the
+	// client breaks the protocol by sending something else.
 	attached, detach := context.WithCancelCause(serving)
 	go func() {
-		conn.Read(make([]byte, 1))
+		if n, _ := conn.Read(make([]byte, 1)); n > 0 {
+			detach(errTrailingData)
+			return
+		}
 		detach(errClientLeft)
 	}()
 
@@ -246,8 +282,8 @@ func readRequest(serving context.Context, conn net.Conn) ([]byte, error) {
 	r := bufio.NewReader(io.LimitReader(conn, limit))
 	line, err := r.ReadBytes('\n')
 	switch {
-	case err == nil && r.Buffered() > 0:
-		return nil, Invalid("unexpected data after the request")
+	case err == nil && (r.Buffered() > 0 || hasInput(conn)):
+		return nil, errTrailingData
 	case err == nil:
 		return line, nil
 	case len(line) == 0:
@@ -259,10 +295,32 @@ func readRequest(serving context.Context, conn net.Conn) ([]byte, error) {
 	}
 }
 
+// hasInput reports whether data is waiting on a socket, without reading it.
+func hasInput(conn net.Conn) bool {
+	c, ok := conn.(syscall.Conn)
+	if !ok {
+		return false
+	}
+	raw, err := c.SyscallConn()
+	if err != nil {
+		return false
+	}
+	n := 0
+	raw.Control(func(fd uintptr) {
+		n, _, _ = syscall.Recvfrom(int(fd), make([]byte, 1), syscall.MSG_PEEK|syscall.MSG_DONTWAIT)
+	})
+	return n > 0
+}
+
 // prepare finds the operation for a request line and validates the request. The
 // returned name is empty unless it is that of an operation.
 func (s *Server) prepare(line []byte) (name string, op operation, do call, err error) {
+	s.decoding <- struct{}{}
+	defer func() { <-s.decoding }()
 	defer recoverTo(&err)
+	if tooManyValues(line, maxValues) {
+		return "", op, nil, Invalid("the request has too many values")
+	}
 	var r request
 	if err := decode(line, &r); err != nil {
 		return "", op, nil, err
@@ -287,8 +345,8 @@ func (s *Server) run(attached, running context.Context, op operation, do call, p
 		}
 		// Both may have been the case.
 		if attached.Err() != nil {
-			if context.Cause(attached) == error(errClientLeft) {
-				return nil, 0, errClientLeft
+			if cause, ok := context.Cause(attached).(*Error); ok {
+				return nil, 0, cause
 			}
 			return nil, 0, errStopping
 		}
@@ -298,6 +356,9 @@ func (s *Server) run(attached, running context.Context, op operation, do call, p
 	defer func() { d = time.Since(start) }()
 	defer recoverTo(&err)
 	result, err = do(ctx, p)
+	if err != nil && context.Cause(ctx) == error(errTrailingData) && errors.Is(err, context.Canceled) {
+		err = errTrailingData // the reason why a read was cancelled
+	}
 	return result, 0, err
 }
 
