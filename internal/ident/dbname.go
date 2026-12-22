@@ -5,7 +5,7 @@ import "regexp"
 var dbNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)
 
 // DBName is the name of a MariaDB database or database user. It is safe to use
-// as an SQL identifier and never names a system schema.
+// as an SQL identifier and never names a system schema or a built-in account.
 type DBName struct{ name string }
 
 func ParseDBName(s string) (DBName, error) {
@@ -13,7 +13,8 @@ func ParseDBName(s string) (DBName, error) {
 		return DBName{}, invalid("database name", s, "use up to 48 lower-case letters, digits or _, starting with a letter")
 	}
 	switch s {
-	case "mysql", "sys", "information_schema", "performance_schema":
+	case "mysql", "sys", "information_schema", "performance_schema",
+		"root", "public", "mariadb", "debian_sys_maint":
 		return DBName{}, invalid("database name", s, "this name is reserved by the database server")
 	}
 	return DBName{s}, nil

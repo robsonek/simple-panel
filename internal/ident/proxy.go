@@ -1,6 +1,7 @@
 package ident
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 	"strings"
@@ -17,6 +18,10 @@ func ParseProxyTarget(s string) (ProxyTarget, error) {
 	fail := func(reason string) (ProxyTarget, error) {
 		return ProxyTarget{}, invalid("proxy target", s, reason)
 	}
+	// Checked first and without repeating the input: it may hold a password.
+	if strings.Contains(s, "@") {
+		return ProxyTarget{}, errors.New("invalid proxy target: user names and passwords are not allowed")
+	}
 	if hasControl(s) || strings.Contains(s, " ") {
 		return fail("spaces and control characters are not allowed")
 	}
@@ -27,9 +32,6 @@ func ParseProxyTarget(s string) (ProxyTarget, error) {
 	}
 	if strings.ContainsAny(rest, "/?#") {
 		return fail("enter only a host and port, without a path")
-	}
-	if strings.Contains(rest, "@") {
-		return fail("user names and passwords are not allowed")
 	}
 
 	host, port, hasPort, bracketed := rest, "", false, false

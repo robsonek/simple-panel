@@ -1,6 +1,9 @@
 package ident
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseCronExpr(t *testing.T) {
 	runParse(t, ParseCronExpr, []parseCase{
@@ -38,5 +41,8 @@ func TestParseCronExpr(t *testing.T) {
 		{"*\t* * * *", "", false},
 		{"* * * * *\x00", "", false},
 		{"*\u00a0* * * *", "", false},
+		{"* * * * *" + strings.Repeat(" ", 247), "* * * * *", true},
+		{"* * * * *" + strings.Repeat(" ", 248), "", false},
+		{strings.Repeat("1,", 500_000) + "1 * * * *", "", false},
 	})
 }

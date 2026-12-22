@@ -1,6 +1,9 @@
 package ident
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseProxyTarget(t *testing.T) {
 	runParse(t, ParseProxyTarget, []parseCase{
@@ -55,4 +58,20 @@ func TestParseProxyTarget(t *testing.T) {
 		{"http://$host", "", false},
 		{"http://example.com;", "", false},
 	})
+}
+
+func TestProxyTargetErrorsDoNotRepeatPasswords(t *testing.T) {
+	for _, in := range []string{
+		"http://admin:hunter2@example.com",
+		"http://admin:hunter2@example.com/path",
+		"http://admin:hunter2@exa mple.com",
+		"admin:hunter2@example.com",
+		"ftp://admin:hunter2@example.com",
+		"http://admin:hunter2/x@example.com",
+	} {
+		_, err := ParseProxyTarget(in)
+		if err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), "passwords") {
+			t.Errorf("parse(%q): error = %v", in, err)
+		}
+	}
 }

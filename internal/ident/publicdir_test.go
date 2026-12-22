@@ -29,5 +29,16 @@ func TestParsePublicDir(t *testing.T) {
 		{`a\b`, "", false},
 		{"a#b", "", false},
 		{strings.Repeat("a", 256), "", false},
+		{"-rf", "", false},
+		{"a/-x", "", false},
+		{"a-/x-y", "a-/x-y", true},
+		{"a..b", "", false},
+		{"...", "", false},
+		{"public/a..", "", false},
+		{".git", "", false},
+		{"public/.git", "", false},
+		{".ssh/keys", "", false},
+		{".github", ".github", true},
+		{".output", ".output", true},
 	})
 }

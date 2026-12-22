@@ -28,9 +28,18 @@ func ParsePublicDir(s string) (PublicDir, error) {
 	if !publicDirPattern.MatchString(s) {
 		return fail("use a relative path such as public or current/public, with letters, digits, . _ -")
 	}
+	if strings.Contains(s, "..") {
+		return fail(".. is not allowed")
+	}
 	for part := range strings.SplitSeq(s, "/") {
-		if part == "." || part == ".." {
-			return fail(". and .. are not allowed")
+		switch {
+		case part == ".":
+			return fail(". is not allowed")
+		case strings.HasPrefix(part, "-"):
+			return fail("a name cannot start with -")
+		// A URI-based nginx rule would not see these in the root path.
+		case part == ".git" || part == ".ssh":
+			return fail(".git and .ssh cannot be served")
 		}
 	}
 	return PublicDir{s}, nil

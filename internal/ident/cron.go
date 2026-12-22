@@ -18,6 +18,8 @@ var cronFields = [5]struct{ min, max int }{
 	{0, 7},  // day of week, 0 and 7 are Sunday
 }
 
+const maxCronLen = 256
+
 // CronExpr is a cron schedule: five numeric fields separated by single spaces,
 // or one of @hourly, @daily, @weekly and @monthly.
 type CronExpr struct{ expr string }
@@ -25,6 +27,9 @@ type CronExpr struct{ expr string }
 func ParseCronExpr(s string) (CronExpr, error) {
 	fail := func(reason string) (CronExpr, error) {
 		return CronExpr{}, invalid("schedule", s, reason)
+	}
+	if len(s) > maxCronLen {
+		return fail("the schedule is too long")
 	}
 	// Anything outside printable ASCII could add lines or fields to a crontab.
 	if strings.IndexFunc(s, func(r rune) bool { return r < ' ' || r > '~' }) >= 0 {

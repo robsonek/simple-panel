@@ -26,5 +26,10 @@ func TestParseDBName(t *testing.T) {
 		{"sys", "", false},
 		{"information_schema", "", false},
 		{"performance_schema", "", false},
+		{"root", "", false},
+		{"public", "", false},
+		{"mariadb", "", false},
+		{"debian_sys_maint", "", false},
+		{"rooted", "rooted", true},
 	})
 }

@@ -54,7 +54,7 @@ func requireSet(v reflect.Value, path string) error {
 		}
 	case reflect.Map:
 		for it := v.MapRange(); it.Next(); {
-			entry := fmt.Sprintf("%s[%v]", path, it.Key())
+			entry := fmt.Sprintf("%s[%s]", path, quoteKey(it.Key()))
 			if err := requireSet(it.Key(), entry); err != nil {
 				return err
 			}
@@ -66,6 +66,15 @@ func requireSet(v reflect.Value, path string) error {
 		return requireFields(v, path)
 	}
 	return nil
+}
+
+// quoteKey renders a map key for an error message. String keys come from the
+// request, so they are quoted and truncated like any rejected input.
+func quoteKey(key reflect.Value) string {
+	if key.Kind() == reflect.String {
+		return quote(key.String())
+	}
+	return fmt.Sprint(key)
 }
 
 func requireFields(v reflect.Value, path string) error {

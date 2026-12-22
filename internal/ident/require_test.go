@@ -43,7 +43,7 @@ func TestRequireSet(t *testing.T) {
 		{"domain", `{"owner":"sp_a_0123ab"}`, "domain"},
 		{"behind pointer", `{"owner":"sp_a_0123ab","domain":"example.com","php":{}}`, "php.version"},
 		{"in optional slice", `{"owner":"sp_a_0123ab","domain":"example.com","jobs":[{"version":"8.3"},{}]}`, "jobs[1].version"},
-		{"in map", `{"owner":"sp_a_0123ab","domain":"example.com","by_name":{"x":{}}}`, "by_name[x].version"},
+		{"in map", `{"owner":"sp_a_0123ab","domain":"example.com","by_name":{"x":{}}}`, `by_name["x"].version`},
 	}
 	for _, tt := range tests {
 		var r request
@@ -81,6 +81,29 @@ func TestJSONNullIsAnErrorInsideRequests(t *testing.T) {
 		var r request
 		if err := json.Unmarshal([]byte(in), &r); err == nil {
 			t.Errorf("unmarshal %s: no error", in)
+		}
+	}
+}
+
+func TestRequireSetQuotesMapKeys(t *testing.T) {
+	key := "x\nFAKE LOG LINE" + strings.Repeat("a", 2000)
+	err := RequireSet(map[string]spec{key: {}})
+	if err == nil {
+		t.Fatal("no error")
+	}
+	msg := err.Error()
+	if len(msg) > 100 || strings.Contains(msg, "\n") || !strings.Contains(msg, `["x\nFAKE LOG LINE`) {
+		t.Errorf("unsuitable message (%d bytes): %q", len(msg), msg)
+	}
+}
+
+// Every identifier type whose zero value means "not given" belongs here.
+func TestRequireSetCoversEveryType(t *testing.T) {
+	for _, zero := range []any{
+		Domain{}, SiteUser{}, DBName{}, PHPVersion{}, Port{}, CronExpr{}, ProxyTarget{}, SSHKey{},
+	} {
+		if err := RequireSet(zero); err == nil {
+			t.Errorf("%T: the zero value was accepted", zero)
 		}
 	}
 }
