@@ -13,11 +13,11 @@ var version = "dev"
 const usage = "usage: simple-panel version"
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 // run dispatches to a subcommand and returns the process exit code.
-func run(args []string, stdout, stderr io.Writer) int {
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprintln(stderr, usage)
 		return 2
@@ -26,6 +26,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "version":
 		fmt.Fprintln(stdout, version)
 		return 0
+	case "fsop": // internal, started by sysrun.SiteFS
+		return fsop(min(os.Getuid(), os.Geteuid()), args[1:], stdin, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "simple-panel: unknown command %q\n%s\n", args[0], usage)
 		return 2

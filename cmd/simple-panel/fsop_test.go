@@ -1,0 +1,261 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// TestMain lets the test binary stand in for the installed simple-panel: with
+// "fsop" as its first argument it is the real subcommand.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "fsop" {
+		os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
+
+// localRunner starts the test binary instead of /usr/bin/simple-panel and keeps
+// the current user, since only root can switch to another one.
+type localRunner struct{ exe string }
+
+func (r localRunner) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	c.Path = r.exe
+	c.As = nil
+	return sysrun.Exec{}.Run(ctx, c)
+}
+
+func newLocalRunner(t *testing.T) localRunner {
+	t.Helper()
+	if os.Getuid() == 0 {
+		t.Skip("fsop refuses to run as root")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return localRunner{exe}
+}
+
+// newSite returns a SiteFS for the directory site inside root. Everything in
+// root is accessible to the child, so only fsop itself keeps it inside site.
+func newSite(t *testing.T) (s sysrun.SiteFS, root, site string) {
+	t.Helper()
+	r := newLocalRunner(t)
+	root = t.TempDir()
+	site = filepath.Join(root, "site")
+	if err := os.Mkdir(site, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s, err := sysrun.NewSiteFS(r, site, sysrun.Cred{UID: 1, GID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, root, site
+}
+
+func names(t *testing.T, dir string) string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []string
+	for _, e := range entries {
+		list = append(list, e.Name())
+	}
+	return strings.Join(list, " ")
+}
+
+func checkMode(t *testing.T, path string, want fs.FileMode) {
+	t.Helper()
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	if info.Mode() != want {
+		t.Errorf("%s has mode %v, want %v", path, info.Mode(), want)
+	}
+}
+
+func TestFsopWritesAndReads(t *testing.T) {
+	s, _, site := newSite(t)
+	ctx := t.Context()
+
+	if err := os.Mkdir(filepath.Join(site, "old"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// 0777 and 0666 would lose bits if the umask were applied.
+	if err := s.MkdirAll(ctx, "old/a/b", 0o777); err != nil {
+		t.Fatal(err)
+	}
+	checkMode(t, filepath.Join(site, "old"), fs.ModeDir|0o700)
+	checkMode(t, filepath.Join(site, "old/a"), fs.ModeDir|0o777)
+	checkMode(t, filepath.Join(site, "old/a/b"), fs.ModeDir|0o777)
+
+	for _, tt := range []struct {
+		content string
+		mode    fs.FileMode
+	}{{"0123456789", 0o666}, {"", 0o600}, {"replaced", 0o640}} {
+		if err := s.WriteFile(ctx, "old/a/f", []byte(tt.content), tt.mode); err != nil {
+			t.Fatal(err)
+		}
+		checkMode(t, filepath.Join(site, "old/a/f"), tt.mode)
+		if data, err := s.ReadTail(ctx, "old/a/f", 1000); err != nil || string(data) != tt.content {
+			t.Errorf("ReadTail = %q, %v, want %q", data, err, tt.content)
+		}
+	}
+	for limit, want := range map[int64]string{0: "", 3: "ced", 8: "replaced", 9: "replaced"} {
+		if data, err := s.ReadTail(ctx, "old/a/f", limit); err != nil || string(data) != want {
+			t.Errorf("ReadTail with limit %d = %q, %v, want %q", limit, data, err, want)
+		}
+	}
+	if got := names(t, filepath.Join(site, "old/a")); got != "b f" {
+		t.Errorf("directory contains %q, want no temporary file", got)
+	}
+}
+
+func TestFsopCannotEscape(t *testing.T) {
+	s, root, site := newSite(t)
+	outside := filepath.Join(root, "outside")
+	if err := os.Mkdir(outside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(outside, "secret")
+	if err := os.WriteFile(secret, []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{
+		"file":     secret,
+		"relative": "../outside/secret",
+		"dir":      outside,
+		"updir":    "../outside",
+		"dangling": filepath.Join(outside, "new"),
+	} {
+		if err := os.Symlink(target, filepath.Join(site, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, rel := range []string{"file", "relative", "dir/secret", "updir/secret", "dangling", "dir/new"} {
+		if data, err := s.ReadTail(t.Context(), rel, 100); err == nil {
+			t.Errorf("ReadTail(%q) returned %q", rel, data)
+		}
+		if err := s.WriteFile(t.Context(), rel, []byte("pwned"), 0o644); err == nil {
+			t.Errorf("WriteFile(%q) succeeded", rel)
+		}
+	}
+	for _, rel := range []string{"dir/new", "updir/new", "dangling", "file"} {
+		if err := s.MkdirAll(t.Context(), rel, 0o755); err == nil {
+			t.Errorf("MkdirAll(%q) succeeded", rel)
+		}
+	}
+	if data, err := os.ReadFile(secret); err != nil || string(data) != "secret" {
+		t.Errorf("the file outside now contains %q (%v)", data, err)
+	}
+	if got := names(t, outside); got != "secret" {
+		t.Errorf("the directory outside contains %q", got)
+	}
+	if got := names(t, site); got != "dangling dir file relative updir" {
+		t.Errorf("the site directory contains %q", got)
+	}
+}
+
+func TestFsopHandlesOnlyRegularFiles(t *testing.T) {
+	s, _, site := newSite(t)
+	if err := syscall.Mkfifo(filepath.Join(site, "fifo"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(site, "dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	for _, rel := range []string{"fifo", "fifo/x", "dir", "."} {
+		if _, err := s.ReadTail(ctx, rel, 100); err == nil {
+			t.Errorf("ReadTail(%q) succeeded", rel)
+		}
+		if err := s.WriteFile(ctx, rel, []byte("x"), 0o644); err == nil {
+			t.Errorf("WriteFile(%q) succeeded", rel)
+		}
+	}
+	if err := s.MkdirAll(ctx, "fifo/x", 0o755); err == nil {
+		t.Error("MkdirAll below a FIFO succeeded")
+	}
+	if ctx.Err() != nil {
+		t.Error("an operation blocked on the FIFO")
+	}
+}
+
+// If the agent dies while sending the content, the old file must survive.
+func TestFsopRejectsContentOfTheWrongSize(t *testing.T) {
+	r := newLocalRunner(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "f")
+	if err := os.WriteFile(path, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, content := range []string{"hal", "too long"} {
+		_, err := r.Run(t.Context(), sysrun.Cmd{
+			Args:  []string{"fsop", "write-file", dir, "f", "0644", "6"},
+			Stdin: strings.NewReader(content),
+		})
+		var exit *sysrun.ExitError
+		if !errors.As(err, &exit) || !strings.Contains(exit.Stderr, "size") {
+			t.Errorf("content %q: error = %v, want a complaint about the size", content, err)
+		}
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "old" {
+		t.Errorf("file contains %q (%v), want the old content", data, err)
+	}
+	if got := names(t, dir); got != "f" {
+		t.Errorf("directory contains %q", got)
+	}
+}
+
+func TestFsopUsageErrors(t *testing.T) {
+	r := newLocalRunner(t)
+	dir := t.TempDir()
+	for _, args := range [][]string{
+		{},
+		{"chmod", dir, "f", "0644"},
+		{"mkdir-all", dir, "f"},
+		{"mkdir-all", dir, "f", "0644", "extra"},
+		{"mkdir-all", dir, "f", "4755"},
+		{"mkdir-all", dir, "f", "rwx"},
+		{"mkdir-all", "relative", "f", "0755"},
+		{"mkdir-all", dir, "../f", "0755"},
+		{"mkdir-all", dir, "/f", "0755"},
+		{"write-file", dir, "f", "0644"},
+		{"write-file", dir, "f", "0644", "-1"},
+		{"read-tail", dir, "f", "-1"},
+	} {
+		_, err := r.Run(t.Context(), sysrun.Cmd{Args: append([]string{"fsop"}, args...)})
+		var exit *sysrun.ExitError
+		if !errors.As(err, &exit) || exit.Code != 2 || exit.Stderr == "" {
+			t.Errorf("fsop %q: error = %v, want exit status 2 and a message", args, err)
+		}
+	}
+	if got := names(t, dir); got != "" {
+		t.Errorf("directory contains %q, want nothing", got)
+	}
+}
+
+func TestFsopRefusesRoot(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := fsop(0, []string{"mkdir-all", t.TempDir(), "d", "0755"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), "root") {
+		t.Errorf("exit status %d, stderr %q, want a refusal", code, stderr.String())
+	}
+}

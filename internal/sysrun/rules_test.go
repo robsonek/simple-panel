@@ -1,0 +1,331 @@
+package sysrun
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// ruleExceptions lists the files that may break a rule of
+// TestOnlySysrunStartsProcesses, by path from the root of the repo, with the
+// reason. Keep it as short as possible.
+var ruleExceptions = map[string]string{}
+
+// TestOnlySysrunStartsProcesses enforces two rules for every Go file in the
+// repo, whatever its build tags:
+//
+//   - only internal/sysrun starts processes; tests in test/vm may too,
+//   - nothing passes -c to a shell.
+//
+// It is a safety net against mistakes and not a proof: a shell whose name is
+// computed at run time goes unnoticed.
+func TestOnlySysrunStartsProcesses(t *testing.T) {
+	root := filepath.Join("..", "..")
+	packages := map[string]map[string]*ast.File{} // directory -> file -> syntax
+	fset := token.NewFileSet()
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if rel != "." && (strings.HasPrefix(d.Name(), ".") || rel == "dist") {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(rel, ".go") {
+			return nil
+		}
+		file, err := parser.ParseFile(fset, p, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		dir := path.Dir(rel)
+		if packages[dir] == nil {
+			packages[dir] = map[string]*ast.File{}
+		}
+		packages[dir][rel] = file
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if packages["internal/sysrun"]["internal/sysrun/run.go"] == nil {
+		t.Fatal("the walk did not find internal/sysrun/run.go")
+	}
+	for _, files := range packages {
+		names := stringValues(files)
+		for rel, file := range files {
+			if _, ok := ruleExceptions[rel]; ok {
+				continue
+			}
+			var found []violation
+			if !mayStartProcesses(rel) {
+				found = processStarts(file)
+			}
+			for _, v := range append(found, shellCommands(file, names)...) {
+				t.Errorf("%s: %s", fset.Position(v.pos), v.what)
+			}
+		}
+	}
+}
+
+func mayStartProcesses(rel string) bool {
+	return path.Dir(rel) == "internal/sysrun" ||
+		path.Dir(rel) == "test/vm" && strings.HasSuffix(rel, "_test.go")
+}
+
+type violation struct {
+	pos  token.Pos
+	what string
+}
+
+// forbiddenImports exist to start processes, or allow it out of sight ("C").
+var forbiddenImports = []string{"os/exec", "golang.org/x/sys/execabs", "C"}
+
+// forbiddenNames start a process, or are the numbers of system calls that do.
+var forbiddenNames = map[string]*regexp.Regexp{
+	"os":                       regexp.MustCompile(`^StartProcess$`),
+	"syscall":                  startsProcess,
+	"golang.org/x/sys/unix":    startsProcess,
+	"golang.org/x/sys/windows": startsProcess,
+}
+
+var startsProcess = regexp.MustCompile(`^(Exec|ForkExec|StartProcess|CreateProcess\w*|SYS_(EXECVE|EXECVEAT|FORK|VFORK|CLONE|CLONE3|POSIX_SPAWN))$`)
+
+func processStarts(file *ast.File) []violation {
+	var found []violation
+	imported := map[string]string{} // local name -> import path
+	for _, spec := range file.Imports {
+		p, _ := strconv.Unquote(spec.Path.Value)
+		if slices.Contains(forbiddenImports, p) {
+			found = append(found, violation{spec.Pos(), "import of " + p + " outside internal/sysrun"})
+		}
+		if forbiddenNames[p] == nil {
+			continue
+		}
+		name := path.Base(p)
+		if spec.Name != nil {
+			name = spec.Name.Name
+		}
+		if name == "." {
+			found = append(found, violation{spec.Pos(), "dot import of " + p + " hides calls that start processes"})
+		}
+		imported[name] = p
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if pkg, ok := sel.X.(*ast.Ident); ok {
+			if p := imported[pkg.Name]; p != "" && forbiddenNames[p].MatchString(sel.Sel.Name) {
+				found = append(found, violation{sel.Pos(), p + "." + sel.Sel.Name + " outside internal/sysrun"})
+			}
+		}
+		return true
+	})
+	return found
+}
+
+const shellNames = `(ba|da|k|mk|z|c|tc|a|fi)?sh`
+
+var (
+	shellPattern       = regexp.MustCompile(`^(/\S*/)?` + shellNames + `$`)
+	commandFlagPattern = regexp.MustCompile(`^-[a-zA-Z]*c[a-zA-Z]*$`)
+	commandLinePattern = regexp.MustCompile(`(^|[\s/])` + shellNames + `\s+(-\S+\s+)*-[a-zA-Z]*c\b`)
+)
+
+// shellCommands finds shells that are given a command, in the forms
+//
+//	f("/bin/sh", "-c", x), []string{"env", "sh", "-c", x}   arguments in a row
+//	Cmd{Path: "/bin/sh", Args: []string{"-c", x}}           path and arguments
+//	"sh -c ..."                                             one string
+//
+// Constants and variables count as their value if names has it. A Cmd that runs
+// a shell with arguments that cannot be seen is reported as well.
+func shellCommands(file *ast.File, names map[string][]string) []violation {
+	var found []violation
+	matches := func(e ast.Expr, p *regexp.Regexp) bool {
+		return slices.ContainsFunc(values(e, names), p.MatchString)
+	}
+	// report looks for a shell with -c anywhere after it.
+	report := func(row []ast.Expr) {
+		for i, e := range row {
+			if !matches(e, shellPattern) {
+				continue
+			}
+			// useradd --shell /bin/bash -c comment
+			if i > 0 && slices.ContainsFunc(values(row[i-1], names), func(s string) bool { return s == "-s" || s == "--shell" }) {
+				continue
+			}
+			for _, arg := range row[i+1:] {
+				if matches(arg, commandFlagPattern) {
+					found = append(found, violation{e.Pos(), "a shell is given a command with -c"})
+					return
+				}
+			}
+		}
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CallExpr:
+			report(n.Args)
+		case *ast.CompositeLit:
+			var program, args ast.Expr
+			var row []ast.Expr
+			for _, e := range n.Elts {
+				kv, ok := e.(*ast.KeyValueExpr)
+				if !ok {
+					row = append(row, e)
+					continue
+				}
+				switch key, _ := kv.Key.(*ast.Ident); {
+				case key == nil:
+				case key.Name == "Path":
+					program = kv.Value
+				case key.Name == "Args":
+					args = kv.Value
+				}
+			}
+			report(row)
+			if program == nil || !matches(program, shellPattern) {
+				break
+			}
+			if list, ok := args.(*ast.CompositeLit); ok {
+				report(append([]ast.Expr{program}, list.Elts...))
+			} else if args != nil {
+				found = append(found, violation{args.Pos(), "a shell is given arguments this check cannot see"})
+			}
+		case *ast.BasicLit:
+			if slices.ContainsFunc(values(n, nil), commandLinePattern.MatchString) {
+				found = append(found, violation{n.Pos(), "a command line runs a shell with -c"})
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// values returns the strings that e is known to stand for.
+func values(e ast.Expr, names map[string][]string) []string {
+	switch e := e.(type) {
+	case *ast.BasicLit:
+		if s, err := strconv.Unquote(e.Value); err == nil && e.Kind == token.STRING {
+			return []string{s}
+		}
+	case *ast.Ident:
+		return names[e.Name]
+	}
+	return nil
+}
+
+// stringValues collects every name in a package that is set to a string
+// literal, regardless of scope.
+func stringValues(files map[string]*ast.File) map[string][]string {
+	names := map[string][]string{}
+	add := func(name, value ast.Expr) {
+		if id, ok := name.(*ast.Ident); ok {
+			names[id.Name] = append(names[id.Name], values(value, nil)...)
+		}
+	}
+	for _, file := range files {
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.ValueSpec:
+				for i, v := range n.Values {
+					add(n.Names[i], v)
+				}
+			case *ast.AssignStmt:
+				if len(n.Lhs) == len(n.Rhs) {
+					for i, v := range n.Rhs {
+						add(n.Lhs[i], v)
+					}
+				}
+			}
+			return true
+		})
+	}
+	return names
+}
+
+func TestRuleChecksNoticeViolations(t *testing.T) {
+	// Split so that this file does not break the rule itself.
+	const c = "-" + "c"
+	bad := []string{
+		`import "os/exec"`,
+		`import run "os/exec"`,
+		`import _ "golang.org/x/sys/execabs"`,
+		`import "C"`,
+		`import "os"; var f = os.StartProcess`,
+		`import "syscall"; func f() { syscall.Exec("/bin/true", nil, nil) }`,
+		`import s "syscall"; var f = s.ForkExec`,
+		`import . "syscall"`,
+		`import "golang.org/x/sys/unix"; var f = unix.Exec`,
+		`import "golang.org/x/sys/unix"; const n = unix.SYS_EXECVE`,
+		`var x = f("/bin/sh", "` + c + `", cmd)`,
+		`var x = f(ctx, "bash", "-l` + c[1:] + `", cmd)`,
+		`var x = f("bash", "-o", "pipefail", "` + c + `", cmd)`,
+		`var x = []string{"env", "A=1", "/usr/bin/zsh", "` + c + `", cmd}`,
+		`var x = Cmd{Path: "/bin/sh", Args: []string{"` + c + `", cmd}}`,
+		`const shell = "/bin/sh"; var x = Cmd{Path: shell, Args: []string{"` + c + `", cmd}}`,
+		`const flag = "` + c + `"; var x = Cmd{Path: "/bin/sh", Args: []string{flag, cmd}}`,
+		`func g() { shell := "/bin/dash"; f(shell, "` + c + `", cmd) }`,
+		`var x = Cmd{Path: "/bin/sh", Args: args}`,
+		`var x = "ExecStart=/bin/sh ` + c + ` true"`,
+		`var x = "sh -e ` + c + ` true"`,
+	}
+	good := []string{
+		`import "os"; var f = os.Getpid`,
+		`import "syscall"; const n = syscall.SIGKILL`,
+		`type T struct{}; func (T) Exec() {}; func f(syscall T) { syscall.Exec() }`,
+		`var x = f("/usr/sbin/nginx", "-t", "` + c + `", conf)`,
+		`var x = []string{"-s", "/bin/bash", "` + c + `", comment}`,
+		`var x = []string{"` + c + `", comment, "/bin/bash"}`,
+		`var x = Cmd{Path: "/usr/bin/tar", Args: args}`,
+		`var x = "crash -course"`,
+	}
+	check := func(src string) string {
+		file, err := parser.ParseFile(token.NewFileSet(), "x.go", "package x; "+src, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		found := append(processStarts(file), shellCommands(file, stringValues(map[string]*ast.File{"x.go": file}))...)
+		return fmt.Sprint(found)
+	}
+	for _, src := range bad {
+		if check(src) == "[]" {
+			t.Errorf("not noticed: %s", src)
+		}
+	}
+	for _, src := range good {
+		if got := check(src); got != "[]" {
+			t.Errorf("wrongly reported: %s: %s", src, got)
+		}
+	}
+	for rel, want := range map[string]bool{
+		"internal/sysrun/run.go":             true,
+		"internal/sysrun/sysruntest/fake.go": false,
+		"internal/agent/site.go":             false,
+		"test/vm/smoke_test.go":              true,
+		"test/vm/helper.go":                  false,
+	} {
+		if mayStartProcesses(rel) != want {
+			t.Errorf("mayStartProcesses(%q) = %v, want %v", rel, !want, want)
+		}
+	}
+}
