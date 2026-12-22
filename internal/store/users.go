@@ -193,7 +193,8 @@ func (s *Store) DeleteSession(ctx context.Context, tokenHash []byte) error {
 }
 
 // ChangePassword uses up the code, like UseCode, and in the same step sets the
-// password and ends the user's sessions other than keep.
+// password, ends the user's sessions other than keep and removes the setup
+// tokens of the account.
 func (s *Store) ChangePassword(ctx context.Context, u User, c Code, passwordHash string, keep []byte) error {
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		if err := useCode(ctx, tx, u, c); err != nil {
@@ -203,7 +204,11 @@ func (s *Store) ChangePassword(ctx context.Context, u User, c Code, passwordHash
 			"UPDATE users SET password_hash = ? WHERE id = ?", passwordHash, u.ID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", u.ID, keep)
+		if _, err := tx.ExecContext(ctx,
+			"DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", u.ID, keep); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "DELETE FROM setup_tokens WHERE user_id = ?", u.ID)
 		return err
 	})
 	if err != nil {

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 var testTime = time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
@@ -136,6 +138,40 @@ func TestConcurrentFirstOpen(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// TestMain lets the test binary act as another process that opens a database.
+func TestMain(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == "open" {
+		s, err := Open(os.Args[2])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		s.Close()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func TestConcurrentFirstOpenByProcesses(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		path := filepath.Join(t.TempDir(), "panel.db")
+		var wg sync.WaitGroup
+		for range 6 {
+			wg.Go(func() {
+				res, err := sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{Path: self, Args: []string{"open", path}})
+				if err != nil {
+					t.Errorf("%v: %s", err, res.Stderr)
+				}
+			})
+		}
+		wg.Wait()
+	}
 }
 
 func TestNewerDatabaseIsRefused(t *testing.T) {

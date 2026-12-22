@@ -12,13 +12,15 @@ const (
 	pause       = 15 * time.Minute
 
 	// maxTracked bounds the accounts and the addresses that are remembered.
-	// Entries that last are made only as fast as hashSlots lets passwords be
-	// checked, some thirty a second, so filling a table takes longer than the
-	// pause after which they expire.
+	//
+	// A failed login only leaves an entry if a password hash was computed for
+	// it, and an entry expires after pause. So a table cannot fill up as long as
+	// the server checks fewer than maxTracked/pause, about 73, passwords per
+	// second. With two hashSlots that means at least 28 ms per hash.
 	maxTracked = 1 << 16
 )
 
-// limiter counts failed attempts per account and per address. After
+// limiter counts failed logins per account and per address. After
 // maxFailures the account or address is blocked until pause has passed since
 // the last attempt that was let through.
 //
@@ -84,6 +86,45 @@ func networkOf(addr netip.Addr) netip.Prefix {
 	// requests without a known address share one counter.
 	network, _ := addr.Prefix(bits)
 	return network
+}
+
+// sessionLimiter counts, per account, the failed attempts of someone who is
+// already logged in. It is separate from limiter, so that failed logins, which
+// anyone can cause, do not block a user at work. It needs no addresses, and has
+// at most one entry per existing account.
+type sessionLimiter struct {
+	mu       sync.Mutex
+	accounts counters[string]
+}
+
+func newSessionLimiter() *sessionLimiter {
+	return &sessionLimiter{accounts: newCounters[string](maxTracked)}
+}
+
+// take counts an attempt as failed, or returns false if it is not allowed.
+func (l *sessionLimiter) take(account string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.accounts.expire(now)
+	if !l.accounts.allow(account) {
+		return false
+	}
+	l.accounts.add(account, now)
+	return true
+}
+
+// refund takes back one attempt that ended before anything was checked.
+func (l *sessionLimiter) refund(account string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.accounts.sub(account)
+}
+
+// reset forgets the failures of an account.
+func (l *sessionLimiter) reset(account string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.accounts.remove(account)
 }
 
 // counters is a table of failure counts with at most max entries.

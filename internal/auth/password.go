@@ -85,10 +85,14 @@ func VerifyPassword(hash, pw string) bool {
 	return ok
 }
 
+// verifyPassword returns an error exactly if it did not compute a hash.
 func verifyPassword(ctx context.Context, hash, password string) (bool, error) {
+	if len(password) > maxPassword {
+		return false, ErrPasswordLength
+	}
 	p, salt, key, ok := parseHash(hash)
-	if !ok || len(password) > maxPassword {
-		return false, nil
+	if !ok {
+		return false, errors.New("verify password: the stored hash is malformed")
 	}
 	got, err := argon2id(ctx, p, password, salt, len(key))
 	if err != nil {

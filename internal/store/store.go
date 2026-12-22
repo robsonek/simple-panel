@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	_ "modernc.org/sqlite" // the "sqlite" driver
@@ -44,6 +45,12 @@ func open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	unlock, err := lockDir(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
 	// SQLite would create the file with the mode the umask allows. It gives its
 	// -wal and -shm files the mode of the database.
 	switch f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600); {
@@ -77,6 +84,30 @@ func open(path string) (*Store, error) {
 		return nil, err
 	}
 	return &Store{db}, nil
+}
+
+// lockDir waits until no one else, in this process or another, is opening a
+// database in dir. While SQLite turns a new database to WAL mode, a second
+// connection fails with SQLITE_BUSY no matter what busy_timeout says.
+//
+// The lock is on the directory itself, because a lock file left by root would
+// keep the panel's user out. It goes away with the process that holds it.
+func lockDir(dir string) (unlock func(), err error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+		if !errors.Is(err, syscall.EINTR) {
+			break
+		}
+	}
+	if err != nil {
+		f.Close()
+		return nil, fmt.Errorf("lock %s: %w", dir, err)
+	}
+	return func() { f.Close() }, nil
 }
 
 // Close closes the database.

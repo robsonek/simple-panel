@@ -2,8 +2,11 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -186,6 +189,72 @@ func TestLoginLimit(t *testing.T) {
 	}
 }
 
+// The bound of the limiter's tables relies on this: whatever a login leaves in
+// them has cost a hash. With every slot taken no hash can be computed, so
+// nothing may stay behind.
+func TestCountedLoginFailuresCostAHash(t *testing.T) {
+	p := newPanel(t)
+	a := p.account("admin")
+	broken := p.account("broken")
+	db, err := sql.Open("sqlite", p.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("UPDATE users SET password_hash = 'x' WHERE login = 'broken'"); err != nil {
+		t.Fatal(err)
+	}
+	occupyHashSlots(t)
+	long := strings.Repeat("p", maxPassword+1)
+	good := a.totp.Code(p.time)
+	for name, try := range map[string][3]string{
+		"wrong password":          {a.login, "wrong horse battery", good},
+		"wrong code":              {a.login, a.password, "000000"},
+		"malformed code":          {a.login, a.password, "x"},
+		"wrong recovery code":     {a.login, a.password, "AAAA-AAAA-AAAA-AAAA"},
+		"no code":                 {a.login, a.password, ""},
+		"no password":             {a.login, "", good},
+		"short password":          {a.login, "x", good},
+		"overlong password":       {a.login, long, good},
+		"unknown login":           {"nobody", goodPassword, good},
+		"unknown login, overlong": {"nobody", long, good},
+		"impossible login":        {"no body", goodPassword, good},
+		"impossible and overlong": {"no body", long, good},
+		"nothing":                 {"", "", ""},
+		"malformed hash":          {broken.login, goodPassword, good},
+	} {
+		_, err := p.Login(impatient(t), try[0], try[1], try[2], home)
+		if len(try[1]) > maxPassword {
+			if err != ErrInvalidCredentials {
+				t.Errorf("%s: %v", name, err)
+			}
+		} else if name == "malformed hash" {
+			if err == nil || err == ErrInvalidCredentials {
+				t.Errorf("%s: %v, want a report of the damage", name, err)
+			}
+		} else if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s: %v, want to wait for a slot", name, err)
+		}
+		if n, m := len(p.limiter.accounts.entries), len(p.limiter.addrs.entries); n != 0 || m != 0 {
+			t.Errorf("%s: %d accounts and %d addresses stay counted without a hash", name, n, m)
+			p.limiter = newLimiter(100)
+		}
+	}
+}
+
+func TestOverlongPasswordsDoNotFillTheLimiter(t *testing.T) {
+	p := newPanel(t)
+	a := p.account("admin")
+	p.limiter = newLimiter(20)
+	for i := range 100 {
+		_, err := p.Login(t.Context(), fmt.Sprint("flood", i), strings.Repeat("p", maxPassword+1), "", addr4(i))
+		if err != ErrInvalidCredentials {
+			t.Fatalf("attempt %d: %v", i+1, err)
+		}
+	}
+	p.login(a)
+}
+
 func TestUnknownAccountsAreLimitedToo(t *testing.T) {
 	p := newPanel(t)
 	for i := range 6 {
@@ -263,22 +332,86 @@ func TestReauth(t *testing.T) {
 	}
 }
 
-func TestReauthSharesTheLimiter(t *testing.T) {
+// failLogins blocks the account and the address for logins.
+func (p *panel) failLogins(login string, addr netip.Addr) {
+	p.t.Helper()
+	for range maxFailures {
+		if _, err := p.Login(p.t.Context(), login, "wrong horse battery", "000000", addr); err != ErrInvalidCredentials {
+			p.t.Fatal(err)
+		}
+	}
+	if _, err := p.Login(p.t.Context(), login, "wrong horse battery", "000000", addr); err != ErrTooManyAttempts {
+		p.t.Fatal(err)
+	}
+}
+
+func TestFailedLoginsDoNotBlockALoggedInUser(t *testing.T) {
 	p := newPanel(t)
 	a := p.account("admin")
 	s, _ := p.login(a)
+	p.failLogins(a.login, home)
 	p.sleep(totpPeriod)
-	for i := range maxFailures {
-		if err := p.Reauth(t.Context(), s, "000000", addr4(i)); err != ErrInvalidCredentials {
-			t.Fatal(err)
-		}
-	}
-	if err := p.Reauth(t.Context(), s, a.totp.Code(p.time), home); err != ErrTooManyAttempts {
+	if err := p.Reauth(t.Context(), s, a.totp.Code(p.time), home); err != nil {
 		t.Errorf("reauth: %v", err)
 	}
-	if _, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time), home); err != ErrTooManyAttempts {
+	p.sleep(totpPeriod)
+	if err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time), home); err != nil {
+		t.Errorf("change of password: %v", err)
+	}
+	// Neither success opens the login again for whoever is guessing.
+	if _, err := p.Login(t.Context(), a.login, a.password, "000000", office); err != ErrTooManyAttempts {
 		t.Errorf("login: %v", err)
 	}
+}
+
+func TestSessionAttemptsAreLimitedOnTheirOwn(t *testing.T) {
+	p := newPanel(t)
+	a, b := p.account("admin"), p.account("second")
+	s, _ := p.login(a)
+	bystander, _ := p.login(b)
+	change := func(current, code string) error {
+		return p.ChangePassword(t.Context(), s, current, "another horse battery", code, home)
+	}
+	fail := func() {
+		t.Helper()
+		for i := range maxFailures { // from different addresses, through both operations
+			var err error
+			if i%2 == 0 {
+				err = p.Reauth(t.Context(), s, "000000", addr4(i))
+			} else {
+				err = change("wrong horse battery", "000000")
+			}
+			if err != ErrInvalidCredentials {
+				t.Fatalf("failure %d: %v", i+1, err)
+			}
+		}
+	}
+	fail()
+
+	p.sleep(totpPeriod)
+	code := a.totp.Code(p.time)
+	if err := p.Reauth(t.Context(), s, code, office); err != ErrTooManyAttempts {
+		t.Errorf("reauth: %v", err)
+	}
+	if err := change(a.password, code); err != ErrTooManyAttempts {
+		t.Errorf("change of password: %v", err)
+	}
+	if err := p.Reauth(t.Context(), bystander, b.totp.Code(p.time), home); err != nil {
+		t.Errorf("another account from the same address: %v", err)
+	}
+	// A login works, and does not give whoever holds a session new attempts.
+	if _, err := p.Login(t.Context(), a.login, a.password, code, home); err != nil {
+		t.Errorf("login: %v", err)
+	}
+	if err := p.Reauth(t.Context(), s, a.recovery[0], home); err != ErrTooManyAttempts {
+		t.Errorf("reauth after a login: %v", err)
+	}
+
+	p.sleep(pause)
+	if err := p.Reauth(t.Context(), s, a.recovery[0], home); err != nil {
+		t.Errorf("reauth after the pause: %v", err)
+	}
+	fail() // the success started the count again
 }
 
 func TestReauthNeedsALiveSession(t *testing.T) {
@@ -344,6 +477,32 @@ func TestChangePassword(t *testing.T) {
 	}
 	a.password = newPassword
 	p.login(a)
+}
+
+func TestChangePasswordEndsTheSetupLinksOfTheAccount(t *testing.T) {
+	p := newPanel(t)
+	a := p.account("admin")
+	p.account("second")
+	s, _ := p.login(a)
+	p.sleep(totpPeriod)
+	own, other, create := p.setupToken("admin"), p.setupToken("second"), p.setupToken("")
+	if err := p.ChangePassword(t.Context(), s, a.password, "short", a.totp.Code(p.time), home); err != ErrPasswordLength {
+		t.Fatal(err)
+	}
+	if err := p.pendingErr(own); err != nil {
+		t.Errorf("a refused change ended the link: %v", err)
+	}
+	if err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time), home); err != nil {
+		t.Fatal(err)
+	}
+	for name, test := range map[string]struct {
+		token string
+		want  error
+	}{"own": {own, ErrSetupToken}, "another account's": {other, nil}, "new account": {create, nil}} {
+		if err := p.pendingErr(test.token); err != test.want {
+			t.Errorf("%s link: %v, want %v", name, err, test.want)
+		}
+	}
 }
 
 // A login that checked the old password must not get a session after the

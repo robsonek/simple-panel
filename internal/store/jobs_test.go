@@ -114,3 +114,14 @@ func TestUnknownJob(t *testing.T) {
 		t.Error("logged to a job that does not exist")
 	}
 }
+
+func TestJobWithoutAPayload(t *testing.T) {
+	s := openTemp(t)
+	id, err := s.CreateJob(t.Context(), NewJob{Op: "op", Title: "No request"}, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job, _, err := s.JobWithLog(t.Context(), id); err != nil || string(job.Payload) != "null" {
+		t.Errorf("payload %q, %v", job.Payload, err)
+	}
+}

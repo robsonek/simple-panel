@@ -25,7 +25,7 @@ const (
 type NewJob struct {
 	Op      string // the agent operation
 	Title   string
-	Payload json.RawMessage // the request of the operation; it is stored, so no secrets
+	Payload json.RawMessage // the request of the operation; it is stored, so no secrets; nil becomes null
 	ActorID int64           // the user who asked for it, 0 for the panel itself
 }
 
@@ -48,9 +48,13 @@ type LogLine struct {
 
 // CreateJob adds a job to the end of the queue and returns its ID.
 func (s *Store) CreateJob(ctx context.Context, j NewJob, now time.Time) (int64, error) {
+	payload := string(j.Payload)
+	if payload == "" {
+		payload = "null"
+	}
 	res, err := s.db.ExecContext(ctx,
 		"INSERT INTO jobs (op, title, payload, actor_id, created_at) VALUES (?, ?, ?, ?, ?)",
-		j.Op, j.Title, string(j.Payload), nullID(j.ActorID), millis(now))
+		j.Op, j.Title, payload, nullID(j.ActorID), millis(now))
 	if err != nil {
 		return 0, fmt.Errorf("create job: %w", err)
 	}

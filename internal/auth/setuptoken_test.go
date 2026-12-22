@@ -144,7 +144,15 @@ func TestResetLink(t *testing.T) {
 	if _, err := p.session(oldCookie); err != nil {
 		t.Errorf("an unused link ended a session: %v", err)
 	}
-	// The account is under attack; its owner must get in after the reset.
+	// The account is under attack, by guesses at the login and from a stolen
+	// session; after the reset its owner must get in and be able to work.
+	stolen, err := p.session(oldCookie)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range maxFailures {
+		p.Reauth(t.Context(), stolen, "000000", home)
+	}
 	for i := range maxFailures {
 		p.Login(t.Context(), "admin", "wrong horse battery", "000000", addr4(i))
 	}
@@ -161,7 +169,10 @@ func TestResetLink(t *testing.T) {
 	if _, err := p.session(otherCookie); err != nil {
 		t.Errorf("another user's session: %v", err)
 	}
-	p.login(a)
+	fresh, _ := p.login(a)
+	if err := p.Reauth(t.Context(), fresh, a.recovery[0], home); err != nil {
+		t.Errorf("reauth after the reset: %v", err)
+	}
 	if bytes.Equal(a.totp.Secret, old.totp.Secret) || slices.Contains(a.recovery, old.recovery[0]) {
 		t.Error("the reset kept old secrets")
 	}

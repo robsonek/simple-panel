@@ -27,11 +27,13 @@ var (
 
 // Service is the login of the panel. It is safe for concurrent use.
 type Service struct {
-	store   *store.Store
-	now     func() time.Time
-	random  io.Reader
-	params  argonParams
-	limiter *limiter
+	store  *store.Store
+	now    func() time.Time
+	random io.Reader
+	params argonParams
+
+	limiter  *limiter        // of logins
+	confirms *sessionLimiter // of Reauth and ChangePassword
 
 	// dummy is checked in place of an account that does not exist, which makes
 	// the attempt take as long as any other. Nothing matches its password.
@@ -47,7 +49,7 @@ func New(db *store.Store, now func() time.Time, random io.Reader) *Service {
 func newService(db *store.Store, now func() time.Time, random io.Reader, params argonParams) *Service {
 	return &Service{
 		store: db, now: now, random: random, params: params,
-		limiter: newLimiter(maxTracked),
+		limiter: newLimiter(maxTracked), confirms: newSessionLimiter(),
 		dummy: store.User{
 			PasswordHash: formatHash(params, make([]byte, saltSize), make([]byte, keySize)),
 			TOTPSecret:   make([]byte, totpSecretSize),
@@ -79,9 +81,21 @@ func (s *Service) Login(ctx context.Context, login, password, code string, addr 
 	} else if err != nil {
 		return nil, err
 	}
-	c, err := s.check(ctx, login, u, &password, code, addr)
+	// It would be refused without computing a hash, for any account alike, and
+	// the size of the limiter relies on every counted failure costing one.
+	if len(password) > maxPassword {
+		return nil, ErrInvalidCredentials
+	}
+	if !s.limiter.take(login, addr, s.now()) {
+		return nil, ErrTooManyAttempts
+	}
+	c, ok, err := s.check(ctx, u, &password, code)
 	if err != nil {
+		s.limiter.refund(login, addr)
 		return nil, err
+	}
+	if !ok {
+		return nil, ErrInvalidCredentials
 	}
 	cookie, err := s.startSession(ctx, u, c)
 	if err != nil {
@@ -93,26 +107,31 @@ func (s *Service) Login(ctx context.Context, login, password, code string, addr 
 
 // Reauth checks a code, as in Login, for one destructive operation. It uses the
 // code up, so the next operation needs another one.
-func (s *Service) Reauth(ctx context.Context, session *Session, code string, addr netip.Addr) error {
+//
+// Failures of Reauth and ChangePassword count together, per account and
+// whatever the address, and separately from failed logins: neither blocks the
+// other.
+func (s *Service) Reauth(ctx context.Context, session *Session, code string, _ netip.Addr) error {
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
 		return err
 	}
-	c, err := s.check(ctx, live.User.Login, live.User, nil, code, addr)
+	c, err := s.confirm(ctx, live.User, nil, code)
 	if err != nil {
 		return err
 	}
 	if err := s.store.UseCode(ctx, live.User, c); err != nil {
 		return invalidIfStale(err)
 	}
-	s.limiter.reset(live.User.Login, addr)
+	s.confirms.reset(live.User.Login)
 	return nil
 }
 
-// ChangePassword sets a new password for the user of the session and ends the
-// user's other sessions. It requires the current password and a code, with the
-// same errors as Login, and returns ErrPasswordLength for the new password.
-func (s *Service) ChangePassword(ctx context.Context, session *Session, current, next, code string, addr netip.Addr) error {
+// ChangePassword sets a new password for the user of the session, ends the
+// user's other sessions and invalidates a pending link that resets the account.
+// It requires the current password and a code, is limited like Reauth, and
+// returns ErrPasswordLength for the new password.
+func (s *Service) ChangePassword(ctx context.Context, session *Session, current, next, code string, _ netip.Addr) error {
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
 		return err
@@ -120,7 +139,10 @@ func (s *Service) ChangePassword(ctx context.Context, session *Session, current,
 	if len(next) < minPassword || len(next) > maxPassword {
 		return ErrPasswordLength
 	}
-	c, err := s.check(ctx, live.User.Login, live.User, &current, code, addr)
+	if len(current) > maxPassword {
+		return ErrInvalidCredentials
+	}
+	c, err := s.confirm(ctx, live.User, &current, code)
 	if err != nil {
 		return err
 	}
@@ -131,33 +153,45 @@ func (s *Service) ChangePassword(ctx context.Context, session *Session, current,
 	if err := s.store.ChangePassword(ctx, live.User, c, hash, session.tokenHash); err != nil {
 		return invalidIfStale(err)
 	}
-	s.limiter.reset(live.User.Login, addr)
+	s.confirms.reset(live.User.Login)
 	return nil
 }
 
-// check verifies a code and, unless it is nil, a password. It counts the
-// attempt against the account and the address; the caller resets the counters
-// once the code is used up. A valid code is returned and not used up yet.
-func (s *Service) check(ctx context.Context, account string, u store.User, password *string, code string, addr netip.Addr) (store.Code, error) {
-	if !s.limiter.take(account, addr, s.now()) {
+// confirm is check for a user who is logged in, with the limit that applies to
+// one. The caller resets the limit once the code is used up.
+func (s *Service) confirm(ctx context.Context, u store.User, password *string, code string) (store.Code, error) {
+	if !s.confirms.take(u.Login, s.now()) {
 		return store.Code{}, ErrTooManyAttempts
 	}
-	// Both parts are always checked, so the time does not tell them apart. The
-	// password comes last: once its hash is computed, no error can lead to a
-	// refund, and the computation always counts.
-	c, codeOK, err := s.matchCode(ctx, u, code)
-	passwordOK := true
-	if err == nil && password != nil {
-		passwordOK, err = verifyPassword(ctx, u.PasswordHash, *password)
-	}
+	c, ok, err := s.check(ctx, u, password, code)
 	if err != nil {
-		s.limiter.refund(account, addr)
+		s.confirms.refund(u.Login)
 		return store.Code{}, err
 	}
-	if !codeOK || !passwordOK || u.ID == 0 {
+	if !ok {
 		return store.Code{}, ErrInvalidCredentials
 	}
 	return c, nil
+}
+
+// check verifies a code and, unless it is nil, a password. A valid code is
+// returned and not used up yet. An error means that nothing was found out, so
+// the attempt must not count.
+func (s *Service) check(ctx context.Context, u store.User, password *string, code string) (store.Code, bool, error) {
+	// Both parts are always checked, so the time does not tell them apart. The
+	// password comes last: once its hash is computed there is no error any more,
+	// and the computation always counts.
+	c, codeOK, err := s.matchCode(ctx, u, code)
+	if err != nil {
+		return store.Code{}, false, err
+	}
+	passwordOK := true
+	if password != nil {
+		if passwordOK, err = verifyPassword(ctx, u.PasswordHash, *password); err != nil {
+			return store.Code{}, false, err
+		}
+	}
+	return c, codeOK && passwordOK && u.ID != 0, nil
 }
 
 // matchCode finds out what a typed code is and whether it is valid for u.
