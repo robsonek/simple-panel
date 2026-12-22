@@ -1,0 +1,11 @@
+{{define "content" -}}
+<h1>{{.Title}}</h1>
+<form class="card card-body" method="post" action="/login">
+  {{with .Data.Error}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
+  {{template "field" (args "name" "login" "label" "Login" "value" .Data.Login "autocomplete" "username" "maxlength" 64 "autofocus" (not .Data.Error))}}
+  {{template "field" (args "name" "password" "label" "Password" "password" true "autocomplete" "current-password" "autofocus" .Data.Error)}}
+  {{template "field" (args "name" "code" "label" "Authentication code" "code" true "autocomplete" "one-time-code"
+    "hint" "From your authenticator app, or one of your recovery codes.")}}
+  <button class="btn btn-primary w-100">Sign in</button>
+</form>
+{{- end}}

@@ -1,0 +1,80 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// unknownActor stands for somebody who did not prove to have an account. No
+// login looks like this.
+const unknownActor = "(unknown)"
+
+// Results in the audit log.
+const (
+	resultOK          = "ok"
+	resultInvalid     = "invalid credentials"
+	resultTooMany     = "too many attempts"
+	resultBusy        = "not checked, server busy"
+	resultInvalidLink = "invalid link"
+	resultWrongCode   = "wrong code"
+)
+
+// audit records what somebody did. Nothing that a user typed may go in without
+// a check, because people type passwords into the wrong field.
+func (s *server) audit(r *http.Request, actor, action, target, result string) {
+	// The entry must not get lost because the client has left.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer cancel()
+	err := s.Store.AppendAudit(ctx, store.AuditEntry{
+		At: time.Now(), Actor: actor, Action: action, Target: target,
+		Addr: visitOf(r).addr.String(), Result: result,
+	})
+	if err != nil {
+		s.Log.Error("audit entry lost", "actor", actor, "action", action, "target", target, "result", result, "error", err)
+	}
+}
+
+// accountName returns the login of the account that somebody typed, or
+// unknownActor if there is none.
+func (s *server) accountName(r *http.Request, typed string) string {
+	u, err := s.Store.UserByLogin(r.Context(), strings.TrimSpace(typed))
+	if err != nil {
+		return unknownActor
+	}
+	return u.Login
+}
+
+// startJob puts an operation into the queue for the user, records that, and
+// leads to the page with its progress. As with jobs.Queue.Enqueue, nothing in
+// it may be secret.
+func (s *server) startJob(w http.ResponseWriter, r *http.Request, op string, payload any, title string) error {
+	session := visitOf(r).session
+	id, err := s.Queue.Enqueue(r.Context(), op, payload, title, session.UserID)
+	if err != nil {
+		s.audit(r, session.Login, op, title, "not queued")
+		return err
+	}
+	s.audit(r, session.Login, op, title, fmt.Sprintf("queued as job %d", id))
+	http.Redirect(w, r, fmt.Sprintf("/jobs/%d", id), http.StatusSeeOther)
+	return nil
+}
+
+// refusal explains why auth did not accept somebody. It is ok only for errors
+// that are an answer to the user.
+func refusal(ctx context.Context, err error, wrong string) (status int, message, result string, ok bool) {
+	switch {
+	case err == auth.ErrInvalidCredentials:
+		return http.StatusUnprocessableEntity, wrong, resultInvalid, true
+	case err == auth.ErrTooManyAttempts:
+		return http.StatusTooManyRequests, "Too many failed attempts. Try again in 15 minutes.", resultTooMany, true
+	case ctx.Err() == context.DeadlineExceeded:
+		return http.StatusServiceUnavailable, "The server is busy. Try again in a moment.", resultBusy, true
+	}
+	return 0, "", "", false
+}

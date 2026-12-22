@@ -1,0 +1,303 @@
+package web
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base32"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/net/html"
+
+	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/jobs"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/rpc/rpctest"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+const (
+	goodPassword = "correct horse battery"
+	clientIP     = "192.0.2.1" // where httptest requests come from
+)
+
+// syncBuffer is a log that may be read while it is written.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
+}
+
+// panel is a server with one browser. Its clock only moves by hand.
+type panel struct {
+	*server
+	t        *testing.T
+	time     time.Time
+	log      *syncBuffer
+	failures *syncBuffer
+
+	cookie *http.Cookie // the browser's session
+
+	login, password string
+	totp            auth.TOTP
+	recovery        []string
+}
+
+func newPanel(t *testing.T) *panel {
+	t.Helper()
+	db, err := store.Open(filepath.Join(t.TempDir(), "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	p := &panel{t: t, time: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC), log: &syncBuffer{}, failures: &syncBuffer{}}
+	agent := rpctest.Start(t, func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, nil })
+	p.server = newServer(Deps{
+		Store:        db,
+		Auth:         auth.New(db, func() time.Time { return p.time }, rand.Reader),
+		Queue:        jobs.New(db, rpc.NewClient(agent)),
+		Log:          slog.New(slog.NewTextHandler(p.log, nil)),
+		FailedLogins: p.failures,
+	})
+	return p
+}
+
+// code returns a code that has not been used yet.
+func (p *panel) code() string {
+	p.time = p.time.Add(30 * time.Second)
+	return p.totp.Code(p.time)
+}
+
+// setupLink returns the path of a setup link, for a new account if login is "".
+func (p *panel) setupLink(login string) string {
+	p.t.Helper()
+	token, err := p.Auth.CreateSetupToken(p.t.Context(), login)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return "/setup/" + token
+}
+
+// account creates an account without the browser.
+func (p *panel) account(login string) {
+	p.t.Helper()
+	token := strings.TrimPrefix(p.setupLink(""), "/setup/")
+	pending, err := p.Auth.PendingSetup(p.t.Context(), token)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	p.login, p.password, p.totp = login, goodPassword, pending.TOTP
+	p.recovery, err = p.Auth.RedeemSetupToken(p.t.Context(), token, login, goodPassword, p.code())
+	if err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// signedIn returns a panel whose browser is logged in as admin.
+func signedIn(t *testing.T) *panel {
+	t.Helper()
+	p := newPanel(t)
+	p.account("admin")
+	res := p.post("/login", "login", "admin", "password", goodPassword, "code", p.code())
+	if res.StatusCode != http.StatusSeeOther || p.cookie == nil {
+		t.Fatalf("login: %d\n%s", res.StatusCode, res.body)
+	}
+	return p
+}
+
+type response struct {
+	*http.Response
+	body string
+}
+
+func (p *panel) get(path string, header ...string) response {
+	p.t.Helper()
+	return p.do("GET", path, nil, header...)
+}
+
+// post sends a form as the browser would from a page of the panel.
+func (p *panel) post(path string, fields ...string) response {
+	p.t.Helper()
+	form := url.Values{}
+	for pair := range slices.Chunk(fields, 2) {
+		form.Add(pair[0], pair[1])
+	}
+	return p.do("POST", path, form, "Sec-Fetch-Site", "same-origin")
+}
+
+func (p *panel) do(method, path string, form url.Values, header ...string) response {
+	p.t.Helper()
+	r := httptest.NewRequestWithContext(p.t.Context(), method, path, strings.NewReader(form.Encode()))
+	if form != nil {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	for pair := range slices.Chunk(header, 2) {
+		r.Header.Add(pair[0], pair[1])
+	}
+	return p.send(r)
+}
+
+// send sends a request with the browser's cookie and keeps the one it gets.
+func (p *panel) send(r *http.Request) response {
+	p.t.Helper()
+	if p.cookie != nil {
+		r.AddCookie(p.cookie)
+	}
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, r)
+	res := response{Response: w.Result()}
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	res.body = string(body)
+	for _, c := range res.Cookies() {
+		p.cookie = c
+		if c.MaxAge < 0 {
+			p.cookie = nil
+		}
+	}
+	return res
+}
+
+func (r response) redirectsTo(path string) bool {
+	return r.StatusCode == http.StatusSeeOther && r.Header.Get("Location") == path
+}
+
+var spaces = regexp.MustCompile(`\s+`)
+
+// text returns what a reader of the page sees.
+func (r response) text() string {
+	var b strings.Builder
+	for n := range r.nodes() {
+		if n.Type == html.TextNode {
+			b.WriteString(n.Data + " ")
+		}
+	}
+	return strings.TrimSpace(spaces.ReplaceAllString(b.String(), " "))
+}
+
+func (r response) nodes() func(yield func(*html.Node) bool) {
+	doc, err := html.Parse(strings.NewReader(r.body))
+	if err != nil {
+		panic(err)
+	}
+	return doc.Descendants()
+}
+
+// inputs returns the values of the named fields of a page.
+func (r response) inputs() url.Values {
+	values := url.Values{}
+	for n := range r.nodes() {
+		if n.Type == html.ElementNode && n.Data == "input" {
+			values.Add(attr(n, "name"), attr(n, "value"))
+		}
+	}
+	return values
+}
+
+func attr(n *html.Node, name string) string {
+	for _, a := range n.Attr {
+		if a.Key == name {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+// audited returns the audit log as "actor action target addr result" lines, the
+// oldest first.
+func (p *panel) audited() []string {
+	p.t.Helper()
+	entries, err := p.Store.ListAudit(context.Background(), 0, 1000)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	var lines []string
+	for _, e := range slices.Backward(entries) {
+		lines = append(lines, strings.Join([]string{e.Actor, e.Action, e.Target, e.Addr, e.Result}, " | "))
+	}
+	return lines
+}
+
+// wantAudit checks the last entry of the audit log.
+func (p *panel) wantAudit(want string) {
+	p.t.Helper()
+	lines := p.audited()
+	if len(lines) == 0 || lines[len(lines)-1] != want {
+		p.t.Errorf("audit log %q, want %q at the end", lines, want)
+	}
+}
+
+// createJob adds a job. Nothing runs it.
+func (p *panel) createJob(title string) int64 {
+	p.t.Helper()
+	id, err := p.Queue.Enqueue(p.t.Context(), "test.op", nil, title, 0)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return id
+}
+
+// session returns the session of the browser.
+func (p *panel) session() *auth.Session {
+	p.t.Helper()
+	r := httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(p.cookie)
+	s, err := p.Auth.SessionFromRequest(r)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return s
+}
+
+func contextWithLocalAddr(ctx context.Context, addr net.Addr) context.Context {
+	return context.WithValue(ctx, http.LocalAddrContextKey, addr)
+}
+
+// secretOf returns the TOTP secret that a setup page shows as text.
+func secretOf(t *testing.T, page response) auth.TOTP {
+	t.Helper()
+	for n := range page.nodes() {
+		if attr(n, "id") == "secret" {
+			text := strings.ReplaceAll(n.FirstChild.Data, " ", "")
+			secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return auth.TOTP{Secret: secret}
+		}
+	}
+	t.Fatalf("no secret on the page: %s", page.text())
+	return auth.TOTP{}
+}
+
+// setup fills in a setup page and returns the answer.
+func (p *panel) setup(link, login string) response {
+	p.t.Helper()
+	p.totp = secretOf(p.t, p.get(link))
+	return p.post(link, "login", login, "password", goodPassword, "password2", goodPassword, "code", p.code())
+}

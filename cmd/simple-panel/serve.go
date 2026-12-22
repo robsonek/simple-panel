@@ -1,0 +1,154 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os/signal"
+	"os/user"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/jobs"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/web"
+)
+
+const (
+	defaultWebListen = "unix:/run/simple-panel-web/web.sock"
+	defaultWebGroup  = "www-data" // nginx runs as this group
+
+	// The directory holds nothing but the database: whoever can read it can
+	// keep the panel from starting, see store.Open.
+	defaultDB = "/var/lib/simple-panel/panel/panel.db"
+
+	// Requests that are still running when the panel stops get this long.
+	webShutdownGrace = 10 * time.Second
+)
+
+type serveOptions struct {
+	listen, group, db, agentSocket string
+}
+
+// serve runs the web interface and the job queue until SIGTERM, SIGINT or the
+// end of ctx.
+func serve(ctx context.Context, args []string, stderr io.Writer) int {
+	var o serveOptions
+	flags := flag.NewFlagSet("simple-panel serve", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	flags.StringVar(&o.listen, "listen", defaultWebListen, "listen on `unix:PATH or HOST:PORT`")
+	flags.StringVar(&o.group, "socket-group", defaultWebGroup, "let the group `name` connect to the Unix socket")
+	flags.StringVar(&o.db, "db", defaultDB, "keep the state in the database at `path`")
+	flags.StringVar(&o.agentSocket, "agent-socket", api.SocketPath, "reach the agent at the Unix socket `path`")
+	if err := flags.Parse(args); err != nil {
+		return 2 // Parse has printed the reason
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprintln(stderr, usage)
+		return 2
+	}
+
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	slog.SetDefault(slog.New(slog.NewTextHandler(stderr, nil)))
+	if err := runServe(ctx, o, stderr); err != nil {
+		fmt.Fprintf(stderr, "simple-panel serve: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
+	log := slog.Default()
+	db, err := store.Open(o.db)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	ln, err := listenWeb(o.listen, o.group)
+	if err != nil {
+		return err
+	}
+	defer ln.Close()
+
+	// Having the listener means that no other instance runs these jobs.
+	queue := jobs.New(db, rpc.NewClient(o.agentSocket))
+	if err := queue.Recover(ctx); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	worker := make(chan struct{})
+	go func() {
+		defer close(worker)
+		queue.Run(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-worker
+	}()
+
+	server := &http.Server{
+		Handler: web.New(web.Deps{
+			Store:        db,
+			Auth:         auth.New(db, time.Now, rand.Reader),
+			Queue:        queue,
+			Log:          log,
+			FailedLogins: stderr,
+		}),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    32 << 10,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	failed := make(chan error, 1)
+	go func() { failed <- server.Serve(ln) }()
+	log.Info("listening", "address", o.listen)
+
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	log.Info("stopping")
+	grace, release := context.WithTimeout(context.WithoutCancel(ctx), webShutdownGrace)
+	defer release()
+	if err := server.Shutdown(grace); errors.Is(err, context.DeadlineExceeded) {
+		log.Warn("requests were cut off")
+		return server.Close()
+	} else if err != nil {
+		return err
+	}
+	log.Info("stopped")
+	return nil
+}
+
+// listenWeb listens on "unix:PATH", for the group, or on "HOST:PORT".
+func listenWeb(address, group string) (net.Listener, error) {
+	path, ok := strings.CutPrefix(address, "unix:")
+	if !ok {
+		return net.Listen("tcp", address)
+	}
+	g, err := user.LookupGroup(group)
+	if err != nil {
+		return nil, err
+	}
+	gid, err := strconv.Atoi(g.Gid)
+	if err != nil {
+		return nil, err
+	}
+	return listenSocket(path, gid)
+}

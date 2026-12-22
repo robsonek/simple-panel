@@ -151,7 +151,7 @@ func TestResetLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range maxFailures {
-		p.Reauth(t.Context(), stolen, "000000", home)
+		p.Reauth(t.Context(), stolen, "000000")
 	}
 	for i := range maxFailures {
 		p.Login(t.Context(), "admin", "wrong horse battery", "000000", addr4(i))
@@ -170,7 +170,7 @@ func TestResetLink(t *testing.T) {
 		t.Errorf("another user's session: %v", err)
 	}
 	fresh, _ := p.login(a)
-	if err := p.Reauth(t.Context(), fresh, a.recovery[0], home); err != nil {
+	if err := p.Reauth(t.Context(), fresh, a.recovery[0]); err != nil {
 		t.Errorf("reauth after the reset: %v", err)
 	}
 	if bytes.Equal(a.totp.Secret, old.totp.Secret) || slices.Contains(a.recovery, old.recovery[0]) {

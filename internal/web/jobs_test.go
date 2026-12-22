@@ -1,0 +1,110 @@
+package web
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// polled returns the hx-get of a page or fragment, or "".
+func polled(res response) string {
+	for n := range res.nodes() {
+		if url := attr(n, "hx-get"); url != "" && attr(n, "hx-trigger") == "every 1s" {
+			return url
+		}
+	}
+	return ""
+}
+
+func TestJobProgress(t *testing.T) {
+	p := signedIn(t)
+	ctx := t.Context()
+	id := p.createJob("Install PHP 8.4")
+	page := p.get(fmt.Sprintf("/jobs/%d", id))
+	if page.StatusCode != 200 || !strings.Contains(page.text(), "Install PHP 8.4") || !strings.Contains(page.text(), "Queued") {
+		t.Errorf("%d %s", page.StatusCode, page.text())
+	}
+	url := polled(page)
+
+	step := func(name string, change func() error, want ...string) response {
+		t.Helper()
+		// htmx keeps polling and changes nothing when there is no content.
+		if res := p.get(url, "HX-Request", "true"); res.StatusCode != 204 {
+			t.Errorf("before %s: %d, want 204", name, res.StatusCode)
+		}
+		if err := change(); err != nil {
+			t.Fatal(err)
+		}
+		res := p.get(url, "HX-Request", "true")
+		if res.StatusCode != 200 || strings.Contains(res.body, "<html") {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.body)
+		}
+		for _, w := range want {
+			if !strings.Contains(res.text(), w) {
+				t.Errorf("%s: %q does not contain %q", name, res.text(), w)
+			}
+		}
+		url = polled(res)
+		return res
+	}
+	step("the start", func() error { _, err := p.Store.ClaimJob(ctx, p.time); return err }, "Running")
+	step("a line", func() error { return p.Store.AppendJobLog(ctx, id, p.time, "Reading package lists") }, "Reading package lists")
+	step("another line", func() error { return p.Store.AppendJobLog(ctx, id, p.time, "Unpacking") }, "Reading package lists", "Unpacking")
+	last := step("the end", func() error {
+		return p.Store.FinishJob(ctx, id, store.JobFailed, "The package source does not answer.", p.time)
+	}, "Failed", "The package source does not answer.", "Unpacking")
+	if url != "" {
+		t.Errorf("polling goes on after the end: %s", last.body)
+	}
+	if page := p.get(fmt.Sprintf("/jobs/%d", id)); polled(page) != "" || !strings.Contains(page.text(), "Failed") {
+		t.Errorf("page of the finished job: %s", page.text())
+	}
+}
+
+func TestJobsAreEscapedAndListed(t *testing.T) {
+	p := signedIn(t)
+	const name = `<script>alert(1)</script>`
+	if res := p.get("/"); !strings.Contains(res.text(), "No jobs yet") {
+		t.Errorf("empty list: %s", res.text())
+	}
+	id := p.createJob("Create " + name)
+	if _, err := p.Store.ClaimJob(t.Context(), p.time); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Store.AppendJobLog(t.Context(), id, p.time, "Log of "+name); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Store.FinishJob(t.Context(), id, store.JobInterrupted, "Message of "+name, p.time); err != nil {
+		t.Fatal(err)
+	}
+	job := fmt.Sprintf("/jobs/%d", id)
+	for path, want := range map[string][]string{
+		"/":               {"Create "},
+		job:               {"Create ", "Log of ", "Message of "},
+		job + "/progress": {"Log of ", "Message of "},
+	} {
+		res := p.get(path)
+		if res.StatusCode != 200 || strings.Contains(res.body, name) || !strings.Contains(res.text(), "Interrupted") {
+			t.Errorf("%s: %d %s", path, res.StatusCode, res.body)
+		}
+		for _, w := range want {
+			if !strings.Contains(res.text(), w+name) {
+				t.Errorf("%s: %q lacks %q", path, res.text(), w+name)
+			}
+		}
+	}
+	if !strings.Contains(p.get("/").body, `href="`+job+`"`) {
+		t.Error("the list does not link to the job")
+	}
+}
+
+func TestUnknownJobs(t *testing.T) {
+	p := signedIn(t)
+	for _, path := range []string{"/jobs/99", "/jobs/x", "/jobs/99/progress", "/jobs/99999999999999999999"} {
+		if res := p.get(path); res.StatusCode != 404 {
+			t.Errorf("%s: %d", path, res.StatusCode)
+		}
+	}
+}

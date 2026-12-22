@@ -1,0 +1,52 @@
+{{/* Blocks that pages share. Call them with args, for example
+     {{template "field" (args "name" "domain" "label" "Domain" "value" .Domain "error" .Errors.domain)}} */}}
+
+{{/* A text field with its label, hint and error.
+     name, label: required
+     value, hint, error, autocomplete, maxlength, minlength: optional
+     password, readonly, optional, autofocus, code: true or absent */}}
+{{define "field" -}}
+<div class="mb-3">
+  <label class="form-label" for="{{.name}}">{{.label}}</label>
+  <input class="form-control{{if .error}} is-invalid{{end}}{{if .code}} code-input{{end}}" id="{{.name}}" name="{{.name}}"
+    {{- if .password}} type="password"{{else}} type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="{{.value}}"{{end}}
+    {{- with .autocomplete}} autocomplete="{{.}}"{{end}}
+    {{- with .maxlength}} maxlength="{{.}}"{{end}}
+    {{- with .minlength}} minlength="{{.}}"{{end}}
+    {{- if not .optional}} required{{end}}
+    {{- if .readonly}} readonly{{end}}
+    {{- if or .error .autofocus}} autofocus{{end}}
+    {{- if .error}} aria-invalid="true"{{end}}
+    {{- if or .hint .error}} aria-describedby="{{if .error}}{{.name}}-error{{end}}{{if and .hint .error}} {{end}}{{if .hint}}{{.name}}-hint{{end}}"{{end}}>
+  {{with .error}}<p class="field-error" id="{{$.name}}-error">{{.}}</p>{{end}}
+  {{with .hint}}<p class="form-hint" id="{{$.name}}-hint">{{.}}</p>{{end}}
+</div>
+{{- end}}
+
+{{/* The field for the code that confirms a destructive operation. Argument: the
+     error, or "". */}}
+{{define "code-field" -}}
+{{template "field" (args "name" codeField "label" "Authentication code" "error" . "code" true "autocomplete" "one-time-code" "autofocus" true
+  "hint" "From your authenticator app, or one of your recovery codes.")}}
+{{- end}}
+
+{{/* A message about the page or form as a whole. kind: danger, warning, success
+     or info. */}}
+{{define "alert" -}}
+<div class="alert alert-{{.kind}}" role="{{if eq .kind "danger"}}alert{{else}}status{{end}}">{{.text}}</div>
+{{- end}}
+
+{{/* The status of a job. Argument: a store.JobStatus. */}}
+{{define "job-status" -}}
+{{with status .}}<span class="status {{.Class}}"><span class="status-dot" aria-hidden="true"></span>{{.Label}}</span>{{end}}
+{{- end}}
+
+{{/* A point in time. Argument: a time.Time. */}}
+{{define "time"}}<time datetime="{{machine .}}">{{datetime .}}</time>{{end}}
+
+{{/* The two fields for a new password. Argument: the errors by field. */}}
+{{define "new-password" -}}
+{{template "field" (args "name" "password" "label" "New password" "password" true "minlength" minPassword "maxlength" 1024 "autocomplete" "new-password"
+  "error" .password "hint" (printf "At least %d characters." minPassword))}}
+{{template "field" (args "name" "password2" "label" "Repeat the new password" "password" true "autocomplete" "new-password" "error" .password2)}}
+{{- end}}

@@ -1,0 +1,34 @@
+{{define "content" -}}
+{{with .Data -}}
+<h1>{{$.Title}}</h1>
+{{if .Reset -}}
+<p class="lead-text">This replaces the password, the authenticator entry and the recovery codes of <strong>{{.Login}}</strong> and signs the account out everywhere.</p>
+{{- end}}
+{{with .Error}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
+<form class="card" method="post">
+  <section class="card-body">
+    <h2>1. Add the panel to your authenticator app</h2>
+    <p>Scan this code with an app such as 1Password, Google Authenticator or Aegis.</p>
+    <img class="qr" src="{{.QR}}" alt="QR code for the authenticator app" width="200" height="200">
+    <p class="mb-1">If you cannot scan it, type this key into the app:</p>
+    <p class="mb-0"><code class="secret" id="secret">{{.Secret}}</code></p>
+  </section>
+  <section class="card-body">
+    <h2>2. Choose how you sign in</h2>
+    {{if .Reset -}}
+    {{template "field" (args "name" "login" "label" "Login" "value" .Login "readonly" true "autocomplete" "username" "error" .Errors.login)}}
+    {{- else -}}
+    {{template "field" (args "name" "login" "label" "Login" "value" .Login "maxlength" 64 "autocomplete" "username" "error" .Errors.login
+      "hint" "Letters, digits and . _ @ + - are allowed.")}}
+    {{- end}}
+    {{template "new-password" .Errors}}
+  </section>
+  <section class="card-body">
+    <h2>3. Enter the code that the app shows now</h2>
+    {{template "field" (args "name" "code" "label" "Authentication code" "code" true "autocomplete" "one-time-code" "error" .Errors.code)}}
+    <button class="btn btn-primary w-100">{{if .Reset}}Reset account{{else}}Create account{{end}}</button>
+  </section>
+</form>
+<p class="note">This link works once and expires on {{template "time" .ExpiresAt}}.</p>
+{{- end}}
+{{- end}}

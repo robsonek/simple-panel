@@ -111,7 +111,7 @@ func (s *Service) Login(ctx context.Context, login, password, code string, addr 
 // Failures of Reauth and ChangePassword count together, per account and
 // whatever the address, and separately from failed logins: neither blocks the
 // other.
-func (s *Service) Reauth(ctx context.Context, session *Session, code string, _ netip.Addr) error {
+func (s *Service) Reauth(ctx context.Context, session *Session, code string) error {
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
 		return err
@@ -131,12 +131,12 @@ func (s *Service) Reauth(ctx context.Context, session *Session, code string, _ n
 // user's other sessions and invalidates a pending link that resets the account.
 // It requires the current password and a code, is limited like Reauth, and
 // returns ErrPasswordLength for the new password.
-func (s *Service) ChangePassword(ctx context.Context, session *Session, current, next, code string, _ netip.Addr) error {
+func (s *Service) ChangePassword(ctx context.Context, session *Session, current, next, code string) error {
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
 		return err
 	}
-	if len(next) < minPassword || len(next) > maxPassword {
+	if len(next) < MinPassword || len(next) > maxPassword {
 		return ErrPasswordLength
 	}
 	if len(current) > maxPassword {

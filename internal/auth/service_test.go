@@ -308,7 +308,7 @@ func TestReauth(t *testing.T) {
 	a := p.account("admin")
 	s, _ := p.login(a)
 	used := a.totp.Code(p.time)
-	reauth := func(code string) error { return p.Reauth(t.Context(), s, code, home) }
+	reauth := func(code string) error { return p.Reauth(t.Context(), s, code) }
 
 	if err := reauth(used); err != ErrInvalidCredentials {
 		t.Errorf("the code of the login: %v", err)
@@ -351,11 +351,11 @@ func TestFailedLoginsDoNotBlockALoggedInUser(t *testing.T) {
 	s, _ := p.login(a)
 	p.failLogins(a.login, home)
 	p.sleep(totpPeriod)
-	if err := p.Reauth(t.Context(), s, a.totp.Code(p.time), home); err != nil {
+	if err := p.Reauth(t.Context(), s, a.totp.Code(p.time)); err != nil {
 		t.Errorf("reauth: %v", err)
 	}
 	p.sleep(totpPeriod)
-	if err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time), home); err != nil {
+	if err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time)); err != nil {
 		t.Errorf("change of password: %v", err)
 	}
 	// Neither success opens the login again for whoever is guessing.
@@ -370,14 +370,14 @@ func TestSessionAttemptsAreLimitedOnTheirOwn(t *testing.T) {
 	s, _ := p.login(a)
 	bystander, _ := p.login(b)
 	change := func(current, code string) error {
-		return p.ChangePassword(t.Context(), s, current, "another horse battery", code, home)
+		return p.ChangePassword(t.Context(), s, current, "another horse battery", code)
 	}
 	fail := func() {
 		t.Helper()
 		for i := range maxFailures { // from different addresses, through both operations
 			var err error
 			if i%2 == 0 {
-				err = p.Reauth(t.Context(), s, "000000", addr4(i))
+				err = p.Reauth(t.Context(), s, "000000")
 			} else {
 				err = change("wrong horse battery", "000000")
 			}
@@ -390,25 +390,25 @@ func TestSessionAttemptsAreLimitedOnTheirOwn(t *testing.T) {
 
 	p.sleep(totpPeriod)
 	code := a.totp.Code(p.time)
-	if err := p.Reauth(t.Context(), s, code, office); err != ErrTooManyAttempts {
+	if err := p.Reauth(t.Context(), s, code); err != ErrTooManyAttempts {
 		t.Errorf("reauth: %v", err)
 	}
 	if err := change(a.password, code); err != ErrTooManyAttempts {
 		t.Errorf("change of password: %v", err)
 	}
-	if err := p.Reauth(t.Context(), bystander, b.totp.Code(p.time), home); err != nil {
+	if err := p.Reauth(t.Context(), bystander, b.totp.Code(p.time)); err != nil {
 		t.Errorf("another account from the same address: %v", err)
 	}
 	// A login works, and does not give whoever holds a session new attempts.
 	if _, err := p.Login(t.Context(), a.login, a.password, code, home); err != nil {
 		t.Errorf("login: %v", err)
 	}
-	if err := p.Reauth(t.Context(), s, a.recovery[0], home); err != ErrTooManyAttempts {
+	if err := p.Reauth(t.Context(), s, a.recovery[0]); err != ErrTooManyAttempts {
 		t.Errorf("reauth after a login: %v", err)
 	}
 
 	p.sleep(pause)
-	if err := p.Reauth(t.Context(), s, a.recovery[0], home); err != nil {
+	if err := p.Reauth(t.Context(), s, a.recovery[0]); err != nil {
 		t.Errorf("reauth after the pause: %v", err)
 	}
 	fail() // the success started the count again
@@ -423,7 +423,7 @@ func TestReauthNeedsALiveSession(t *testing.T) {
 	}
 	p.sleep(totpPeriod)
 	code := a.totp.Code(p.time)
-	if err := p.Reauth(t.Context(), s, code, home); err != ErrNoSession {
+	if err := p.Reauth(t.Context(), s, code); err != ErrNoSession {
 		t.Errorf("got %v", err)
 	}
 	if _, err := p.Login(t.Context(), a.login, a.password, code, home); err != nil {
@@ -441,7 +441,7 @@ func TestChangePassword(t *testing.T) {
 	p.sleep(totpPeriod)
 	code := a.totp.Code(p.time)
 	change := func(current, next, code string) error {
-		return p.ChangePassword(t.Context(), s, current, next, code, home)
+		return p.ChangePassword(t.Context(), s, current, next, code)
 	}
 
 	if err := change("wrong horse battery", newPassword, code); err != ErrInvalidCredentials {
@@ -486,13 +486,13 @@ func TestChangePasswordEndsTheSetupLinksOfTheAccount(t *testing.T) {
 	s, _ := p.login(a)
 	p.sleep(totpPeriod)
 	own, other, create := p.setupToken("admin"), p.setupToken("second"), p.setupToken("")
-	if err := p.ChangePassword(t.Context(), s, a.password, "short", a.totp.Code(p.time), home); err != ErrPasswordLength {
+	if err := p.ChangePassword(t.Context(), s, a.password, "short", a.totp.Code(p.time)); err != ErrPasswordLength {
 		t.Fatal(err)
 	}
 	if err := p.pendingErr(own); err != nil {
 		t.Errorf("a refused change ended the link: %v", err)
 	}
-	if err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time), home); err != nil {
+	if err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time)); err != nil {
 		t.Fatal(err)
 	}
 	for name, test := range map[string]struct {
@@ -516,7 +516,7 @@ func TestCredentialsAreCheckedAgainWhenTheSessionStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time), home); err != nil {
+	if err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time)); err != nil {
 		t.Fatal(err)
 	}
 	for _, code := range []string{a.totp.Code(p.time.Add(totpPeriod)), a.recovery[0]} {

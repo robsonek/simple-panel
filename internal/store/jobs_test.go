@@ -125,3 +125,31 @@ func TestJobWithoutAPayload(t *testing.T) {
 		t.Errorf("payload %q, %v", job.Payload, err)
 	}
 }
+
+func TestRecentJobs(t *testing.T) {
+	s := openTemp(t)
+	ctx := t.Context()
+	if jobs, err := s.RecentJobs(ctx, 10); err != nil || len(jobs) != 0 {
+		t.Errorf("no jobs: %+v, %v", jobs, err)
+	}
+	s.mustExec(t, "INSERT INTO users (id, login, password_hash, totp_secret, totp_last_step, created_at) VALUES (7, 'admin', 'h', x'00', 0, 0)")
+	first := createJob(t, s, "first")
+	second := createJob(t, s, "second")
+	third, err := s.CreateJob(ctx, NewJob{Op: "third", Title: "Add a.example", ActorID: 7}, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := s.RecentJobs(ctx, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(jobs) != 2 || jobs[0].ID != third || jobs[1].ID != second {
+		t.Fatalf("jobs %+v, want %d and %d but not %d", jobs, third, second, first)
+	}
+	if jobs[0].Actor != "admin" || jobs[1].Actor != "" || jobs[0].Title != "Add a.example" || jobs[0].Status != JobQueued {
+		t.Errorf("jobs %+v", jobs)
+	}
+	if job, _, err := s.JobWithLog(ctx, third); err != nil || job.Actor != "admin" {
+		t.Errorf("job %+v, %v, want the login of the actor", job, err)
+	}
+}

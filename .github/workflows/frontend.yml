@@ -1,0 +1,59 @@
+name: Frontend libraries
+
+# Proposes newer versions of the libraries in web-vendor.lock. A person reviews
+# and merges. The repository setting "Allow GitHub Actions to create and approve
+# pull requests" must be on.
+on:
+  schedule:
+    - cron: "43 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: frontend-libraries
+
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to push the branch of the pull request
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Open a pull request per outdated library
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          vulnerable=$(scripts/vendor-frontend.sh vulnerable)
+          outdated=$(scripts/vendor-frontend.sh outdated)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          while read -r name current latest <&3; do
+            [ -n "$name" ] || continue
+            branch=frontend/$name-$latest
+            # A closed pull request also counts: somebody decided against it.
+            if [ "$(gh pr list --head "$branch" --state all --json number --jq length)" != 0 ]; then
+              continue
+            fi
+            git switch --create "$branch" "$GITHUB_SHA"
+            scripts/vendor-frontend.sh update "$name" "$latest"
+            git add web-vendor.lock internal/web/static/vendor
+            git commit --message "build(web): update $name from $current to $latest"
+            git push --force origin "$branch"
+            {
+              echo "Updates $name from $current to $latest."
+              echo
+              echo "Known vulnerabilities in $current: $(grep "^$name " <<<"$vulnerable" | cut -d' ' -f3 | paste -sd ' ' - | grep . || echo none)."
+              echo
+              echo "Read the release notes and look at the panel in a browser before merging. GitHub starts no checks for a pull request opened by a workflow: close and reopen it to run them."
+            } >"$RUNNER_TEMP/body.md"
+            gh pr create --base "$GITHUB_REF_NAME" --head "$branch" --title "build(web): update $name to $latest" --body-file "$RUNNER_TEMP/body.md"
+          done 3<<<"$outdated"
+
+          # Fails the run, so that somebody is told even if there is no newer version.
+          if [ -n "$vulnerable" ]; then
+            echo "::error::Known vulnerabilities: $(paste -sd ',' - <<<"$vulnerable")"
+            exit 1
+          fi

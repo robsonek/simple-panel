@@ -1,0 +1,197 @@
+package web
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"embed"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"mime"
+	"net/http"
+	"path"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+//go:embed templates static
+var files embed.FS
+
+// menu lists the pages of the main menu. An entry is also current on the pages
+// below Section.
+var menu = []struct{ Path, Label, Section string }{
+	{"/", "Jobs", "/jobs/"},
+	{"/account", "Account", "/account/"},
+}
+
+// page is what the layout gets. Data is for the "content" block of the page.
+type page struct {
+	Title   string
+	Path    string
+	Session *auth.Session // nil hides the menu
+	Data    any
+}
+
+// pages has a template set per file in templates/, except the shared ones:
+// layout.html, which has the frame of every page, and blocks.html.
+type pages map[string]*template.Template
+
+func loadPages(static *staticFiles) pages {
+	shared := template.Must(template.New("").Funcs(template.FuncMap{
+		"static":      static.url,
+		"menu":        func() any { return menu },
+		"current":     func(path, page, section string) bool { return path == page || strings.HasPrefix(path, section) },
+		"args":        args,
+		"status":      statusOf,
+		"datetime":    func(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") },
+		"clock":       func(t time.Time) string { return t.UTC().Format("15:04:05") },
+		"machine":     func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
+		"minPassword": func() int { return auth.MinPassword },
+		"codeField":   func() string { return codeField },
+		"backField":   func() string { return backField },
+	}).ParseFS(files, "templates/layout.html", "templates/blocks.html"))
+
+	all := pages{}
+	names, err := fs.Glob(files, "templates/*.html")
+	if err != nil {
+		panic(err)
+	}
+	for _, file := range names {
+		name := strings.TrimSuffix(path.Base(file), ".html")
+		if name != "layout" && name != "blocks" {
+			all[name] = template.Must(template.Must(shared.Clone()).ParseFS(files, file))
+		}
+	}
+	return all
+}
+
+// args makes a map from pairs of a key and a value, to pass several values to a
+// block.
+func args(pairs ...any) (map[string]any, error) {
+	if len(pairs)%2 != 0 {
+		return nil, fmt.Errorf("args: %d arguments, want pairs", len(pairs))
+	}
+	m := map[string]any{}
+	for i := 0; i < len(pairs); i += 2 {
+		key, ok := pairs[i].(string)
+		if !ok {
+			return nil, fmt.Errorf("args: the key %v is not a string", pairs[i])
+		}
+		m[key] = pairs[i+1]
+	}
+	return m, nil
+}
+
+type statusLabel struct{ Label, Class string }
+
+func statusOf(s store.JobStatus) statusLabel {
+	switch s {
+	case store.JobQueued:
+		return statusLabel{"Queued", "status-secondary"}
+	case store.JobRunning:
+		return statusLabel{"Running", "status-blue"}
+	case store.JobSucceeded:
+		return statusLabel{"Succeeded", "status-green"}
+	case store.JobFailed:
+		return statusLabel{"Failed", "status-red"}
+	case store.JobInterrupted:
+		return statusLabel{"Interrupted", "status-orange"}
+	}
+	return statusLabel{string(s), "status-secondary"}
+}
+
+// render sends a page. If it returns an error, it has sent nothing.
+func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name, title string, data any) error {
+	return s.execute(w, status, name, "layout", page{title, r.URL.Path, visitOf(r).session, data})
+}
+
+// renderBlock sends a single block of a page, for htmx.
+func (s *server) renderBlock(w http.ResponseWriter, name, block string, data any) error {
+	return s.execute(w, http.StatusOK, name, block, data)
+}
+
+func (s *server) execute(w http.ResponseWriter, status int, name, block string, data any) error {
+	t, ok := s.pages[name]
+	if !ok {
+		return fmt.Errorf("there is no page %q", name)
+	}
+	var b bytes.Buffer
+	if err := t.ExecuteTemplate(&b, block, data); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	w.Write(b.Bytes())
+	return nil
+}
+
+// sentence turns the text of an error into a sentence.
+func sentence(err error) string {
+	text := err.Error()
+	first, size := utf8.DecodeRuneInString(text)
+	return string(unicode.ToUpper(first)) + text[size:] + "."
+}
+
+// staticFiles are the files in static/. Their URLs contain a hash of the
+// content, so browsers can keep them forever.
+type staticFiles struct {
+	urls  map[string]string // by name
+	files map[string]staticFile
+}
+
+type staticFile struct {
+	contentType string
+	content     []byte
+}
+
+func loadStatic() *staticFiles {
+	all := &staticFiles{map[string]string{}, map[string]staticFile{}}
+	err := fs.WalkDir(files, "static", func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		content, err := files.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		contentType := mime.TypeByExtension(path.Ext(file))
+		if contentType == "" {
+			contentType = "text/plain; charset=utf-8"
+		}
+		name := strings.TrimPrefix(file, "static/")
+		url := fmt.Sprintf("/static/%.8x/%s", sha256.Sum256(content), name)
+		all.urls[name] = url
+		all.files[url] = staticFile{contentType, content}
+		return nil
+	})
+	if err != nil {
+		panic(err) // the files are part of the program
+	}
+	return all
+}
+
+// url returns the URL of a file. It panics if there is none, which fails the
+// page that asks for it.
+func (f *staticFiles) url(name string) string {
+	url, ok := f.urls[name]
+	if !ok {
+		panic(fmt.Sprintf("web: there is no static file %q", name))
+	}
+	return url
+}
+
+func (s *server) serveStatic(w http.ResponseWriter, r *http.Request) error {
+	file, ok := s.static.files[r.URL.Path]
+	if !ok {
+		return store.ErrNotFound
+	}
+	w.Header().Set("Content-Type", file.contentType)
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(file.content))
+	return nil
+}

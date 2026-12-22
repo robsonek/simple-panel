@@ -1,0 +1,155 @@
+// Package web is the user interface of the panel: pages rendered on the server,
+// with htmx to refresh parts of them.
+package web
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/jobs"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// Deps is what the pages work with.
+type Deps struct {
+	Store *store.Store
+	Auth  *auth.Service
+	Queue *jobs.Queue
+	Log   *slog.Logger
+
+	// FailedLogins gets a line in LoginFailedFormat for each failed login.
+	FailedLogins io.Writer
+}
+
+// New returns the handler of the whole panel.
+//
+// The address of a client is the peer address on a TCP listener. On a Unix
+// socket it is the X-Real-IP header, so nobody but the reverse proxy may be able
+// to connect to it.
+func New(d Deps) http.Handler { return newServer(d) }
+
+type server struct {
+	Deps
+	failedLogins *log.Logger
+	authTimeout  time.Duration // for a request that checks or sets a password
+	static       *staticFiles
+	pages        pages
+	routes       []route
+	mux          *http.ServeMux
+	handler      http.Handler // the mux behind the check for requests from other sites
+}
+
+func newServer(d Deps) *server {
+	s := &server{
+		Deps:         d,
+		failedLogins: log.New(d.FailedLogins, "", 0),
+		// A login that waits for its turn occupies an entry of the limiter.
+		authTimeout: 10 * time.Second,
+		static:      loadStatic(),
+		mux:         http.NewServeMux(),
+	}
+	s.pages = loadPages(s.static)
+
+	csrf := http.NewCrossOriginProtection()
+	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.fail(w, r, &statusError{http.StatusForbidden, "This request came from another site."})
+	}))
+	s.handler = csrf.Handler(s.mux)
+
+	s.handle("GET /static/", s.serveStatic, public)
+	s.handle("GET /login", s.loginPage, public)
+	s.handle("POST /login", s.login, public)
+	s.handle("GET /setup/{token}", s.setupPage, public)
+	s.handle("POST /setup/{token}", s.setup, public)
+
+	s.handle("GET /{$}", s.home)
+	s.handle("GET /jobs/{id}", s.jobPage)
+	s.handle("GET /jobs/{id}/progress", s.jobProgress)
+	s.handle("GET /account", s.accountPage)
+	s.handle("POST /account/password", s.changePassword)
+	s.handle("POST /logout", s.logout)
+	s.handle("/", func(http.ResponseWriter, *http.Request) error { return store.ErrNotFound })
+	return s
+}
+
+// handler answers a request, or returns an error before it has written
+// anything. See server.fail for what becomes of the error.
+type handler func(http.ResponseWriter, *http.Request) error
+
+type route struct {
+	pattern     string // for http.ServeMux
+	public      bool
+	destructive string // what the user has to confirm, empty if nothing
+}
+
+type routeOption func(*route)
+
+// public makes a route available without a session.
+func public(rt *route) { rt.public = true }
+
+// destructive makes a POST route ask for a fresh code before every request that
+// reaches the handler. The text says what the code confirms, for example
+// "Delete the site".
+//
+// The form can contain the code already, in the field of the "code-field" block.
+// Without a valid one, the user gets a page that asks for it and repeats the
+// other fields. That is a whole page, so htmx must not send the form.
+func destructive(what string) routeOption {
+	return func(rt *route) { rt.destructive = what }
+}
+
+// handle registers a route. All routes go through it. Without options, a route
+// needs a session.
+func (s *server) handle(pattern string, h handler, options ...routeOption) {
+	rt := route{pattern: pattern}
+	for _, option := range options {
+		option(&rt)
+	}
+	if rt.destructive != "" && (rt.public || !strings.HasPrefix(pattern, "POST ")) {
+		panic(fmt.Sprintf("web: %s: only a private POST route can be destructive", pattern))
+	}
+	s.routes = append(s.routes, rt)
+	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		if err := s.serve(rt, h, w, r); err != nil {
+			s.fail(w, r, err)
+		}
+	})
+}
+
+func (s *server) serve(rt route, h handler, w http.ResponseWriter, r *http.Request) error {
+	if !rt.public {
+		session, err := s.Auth.SessionFromRequest(r)
+		if err != nil {
+			return err
+		}
+		visitOf(r).session = session
+	}
+	if err := parseForm(r); err != nil {
+		return err
+	}
+	if rt.destructive != "" {
+		if confirmed, err := s.confirm(w, r, rt.destructive); !confirmed || err != nil {
+			return err
+		}
+	}
+	return h(w, r)
+}
+
+func parseForm(r *http.Request) error {
+	err := r.ParseForm()
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		return &statusError{http.StatusRequestEntityTooLarge, "The form is too large."}
+	case err != nil:
+		return &statusError{http.StatusBadRequest, "The form could not be read."}
+	}
+	return nil
+}

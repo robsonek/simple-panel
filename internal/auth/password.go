@@ -13,8 +13,10 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
+// MinPassword is the length of the shortest password allowed, in bytes.
+const MinPassword = 12
+
 const (
-	minPassword = 12
 	maxPassword = 1024
 
 	saltSize = 16
@@ -22,7 +24,7 @@ const (
 )
 
 // ErrPasswordLength means that a new password is too short or too long.
-var ErrPasswordLength = fmt.Errorf("the password must be %d to %d bytes long", minPassword, maxPassword)
+var ErrPasswordLength = fmt.Errorf("the password must have %d to %d characters", MinPassword, maxPassword)
 
 // argonParams are the costs of Argon2id.
 type argonParams struct {
@@ -64,7 +66,7 @@ func HashPassword(password string) (string, error) {
 }
 
 func hashPassword(ctx context.Context, random io.Reader, p argonParams, password string) (string, error) {
-	if len(password) < minPassword || len(password) > maxPassword {
+	if len(password) < MinPassword || len(password) > maxPassword {
 		return "", ErrPasswordLength
 	}
 	salt := make([]byte, saltSize)

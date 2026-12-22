@@ -1,0 +1,331 @@
+/* What the pages need on top of Tabler. Colours come from Tabler's variables, so
+   both themes are covered. */
+
+:focus-visible {
+	outline: 2px solid var(--tblr-primary);
+	outline-offset: 2px;
+}
+
+h1 {
+	font-size: 1.5rem;
+	line-height: 1.3;
+	margin-bottom: 1rem;
+	overflow-wrap: anywhere;
+}
+
+h2 {
+	font-size: 1rem;
+	margin-bottom: 0.75rem;
+}
+
+/* Tabler's borders are too faint to show where a field is. */
+.form-control {
+	border-color: color-mix(in srgb, var(--tblr-body-color) 50%, var(--tblr-bg-surface));
+}
+
+.form-control:focus {
+	border-color: var(--tblr-primary);
+}
+
+.btn {
+	background-image: none;
+}
+
+.card + .card {
+	margin-top: 1rem;
+}
+
+.alert {
+	color: var(--tblr-body-color);
+}
+
+/* Layout */
+
+body {
+	min-height: 100vh;
+}
+
+.skip-link {
+	position: absolute;
+	top: 0.5rem;
+	left: 0.5rem;
+	z-index: 10;
+	padding: 0.5rem 0.75rem;
+	background: var(--tblr-bg-surface);
+}
+
+.skip-link:not(:focus) {
+	clip-path: inset(50%);
+	pointer-events: none;
+}
+
+.site-header {
+	background: var(--tblr-bg-surface);
+	border-bottom: 1px solid var(--tblr-border-color);
+}
+
+.site-header-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	column-gap: 1.5rem;
+}
+
+.brand {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	font-weight: 600;
+	color: var(--tblr-body-color);
+}
+
+.main-menu {
+	display: flex;
+	flex-wrap: wrap;
+	align-self: stretch;
+	column-gap: 0.25rem;
+}
+
+.main-menu a {
+	display: flex;
+	align-items: center;
+	padding: 0.75rem;
+	border: solid transparent;
+	border-width: 2px 0;
+	color: var(--tblr-secondary);
+	text-decoration: none;
+}
+
+.main-menu a:hover {
+	color: var(--tblr-body-color);
+}
+
+.main-menu a[aria-current] {
+	border-bottom-color: var(--tblr-primary);
+	color: var(--tblr-body-color);
+	font-weight: 600;
+}
+
+.sign-out {
+	display: flex;
+	align-items: center;
+	gap: 0.75rem;
+	margin-left: auto;
+	min-width: 0;
+}
+
+.sign-out-name {
+	color: var(--tblr-secondary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+@media (max-width: 575.98px) {
+	.site-header-row {
+		padding-top: 0.75rem;
+	}
+
+	.sign-out {
+		max-width: 60%;
+	}
+
+	/* The menu takes a row of its own. */
+	.main-menu {
+		order: 1;
+		width: 100%;
+		margin-left: -0.75rem;
+	}
+}
+
+.content {
+	padding-top: 1.5rem;
+	padding-bottom: 1.5rem;
+}
+
+.content-narrow {
+	padding-top: 3rem;
+}
+
+.narrow {
+	max-width: 30rem;
+}
+
+.lead-text {
+	margin-bottom: 1rem;
+}
+
+.note {
+	margin-top: 1rem;
+	color: var(--tblr-secondary);
+}
+
+.site-footer {
+	display: flex;
+	justify-content: center;
+	padding: 0 1rem 1.5rem;
+}
+
+.theme-switch {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 0.25rem;
+	color: var(--tblr-secondary);
+}
+
+.theme-switch[hidden] {
+	display: none;
+}
+
+.theme-switch button {
+	padding: 0.375rem 0.75rem;
+	border: 1px solid transparent;
+	border-radius: var(--tblr-border-radius);
+	background: none;
+	color: inherit;
+}
+
+.theme-switch button[aria-pressed="true"] {
+	border-color: var(--tblr-border-color);
+	background: var(--tblr-bg-surface);
+	color: var(--tblr-body-color);
+}
+
+/* Forms */
+
+.field-error {
+	margin: 0.25rem 0 0;
+	color: var(--tblr-danger);
+}
+
+[data-bs-theme="dark"] .field-error {
+	color: color-mix(in srgb, var(--tblr-danger) 60%, white);
+}
+
+.form-hint {
+	margin: 0.25rem 0 0;
+}
+
+.code-input,
+.secret,
+.recovery-codes,
+.job-log {
+	font-family: var(--tblr-font-monospace);
+}
+
+.qr {
+	display: block;
+	margin-bottom: 1rem;
+	border: 1px solid var(--tblr-border-color);
+	border-radius: var(--tblr-border-radius);
+}
+
+.secret {
+	font-size: 1rem;
+	overflow-wrap: anywhere;
+}
+
+.recovery-codes {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+	gap: 0.5rem 1rem;
+	margin-bottom: 1rem;
+	padding: 0;
+	list-style: none;
+}
+
+.recovery-codes code {
+	font-size: 1rem;
+}
+
+/* Jobs */
+
+/* The colour is in the dot. The label keeps the contrast of normal text. */
+.status {
+	color: var(--tblr-body-color);
+}
+
+.back {
+	margin-bottom: 0.5rem;
+}
+
+.job-message {
+	margin: 0.75rem 0 0;
+	overflow-wrap: anywhere;
+	white-space: pre-line;
+}
+
+.job-facts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem 2rem;
+	margin: 1rem 0 0;
+}
+
+.job-facts dt {
+	color: var(--tblr-secondary);
+	font-weight: 400;
+}
+
+.job-facts dd {
+	margin: 0;
+}
+
+.job-log {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.job-log li {
+	display: flex;
+	gap: 1rem;
+	padding: 0.125rem 0;
+}
+
+.job-log time {
+	color: var(--tblr-secondary);
+}
+
+.job-log span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.job-title {
+	overflow-wrap: anywhere;
+}
+
+/* On a phone, a job is a block instead of a row. */
+@media (max-width: 575.98px) {
+	.job-table thead {
+		display: none;
+	}
+
+	.job-table tr {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 1rem;
+		padding: 0.75rem 1rem;
+		border-bottom: 1px solid var(--tblr-border-color);
+	}
+
+	.job-table tr:last-child {
+		border-bottom: 0;
+	}
+
+	.job-table td {
+		padding: 0 !important;
+		border: 0;
+		color: var(--tblr-secondary);
+	}
+
+	.job-table .job-title,
+	.job-table .job-state {
+		width: 100%;
+	}
+}

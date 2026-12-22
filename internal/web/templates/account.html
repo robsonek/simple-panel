@@ -1,0 +1,23 @@
+{{define "content" -}}
+<h1>{{.Title}}</h1>
+<p class="lead-text">You are signed in as <strong>{{.Session.Login}}</strong>.</p>
+<div class="narrow">
+{{if .Data.Changed}}{{template "alert" (args "kind" "success" "text" "Password changed. Your other sessions were signed out.")}}{{end}}
+<form class="card card-body" method="post" action="/account/password">
+  <h2>Change password</h2>
+  {{with .Data.Error}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
+  {{/* Tells password managers which entry to update. */ -}}
+  <input type="text" name="username" value="{{.Session.Login}}" autocomplete="username" readonly hidden>
+  {{template "field" (args "name" "current" "label" "Current password" "password" true "autocomplete" "current-password")}}
+  {{template "new-password" .Data.Errors}}
+  {{template "field" (args "name" "code" "label" "Authentication code" "code" true "autocomplete" "one-time-code"
+    "hint" "From your authenticator app, or one of your recovery codes.")}}
+  <div><button class="btn btn-primary">Change password</button></div>
+</form>
+<form class="card card-body" method="post" action="/logout">
+  <h2>Sign out</h2>
+  <p>Ends the session in this browser. An unused session ends by itself after one hour.</p>
+  <div><button class="btn">Sign out</button></div>
+</form>
+</div>
+{{- end}}
