@@ -26,8 +26,10 @@ var ruleExceptions = map[string]string{}
 //   - only internal/sysrun starts processes; tests in test/vm may too,
 //   - nothing passes -c to a shell.
 //
-// It is a safety net against mistakes and not a proof: a shell whose name is
-// computed at run time goes unnoticed.
+// It is a safety net against mistakes and not a proof. It knows string literals
+// and names that are set to one within the same package. A shell goes unnoticed
+// if its path is computed, comes from another package or a struct field, or if
+// it is passed apart from the -c, unless it becomes the Path of a Cmd.
 func TestOnlySysrunStartsProcesses(t *testing.T) {
 	root := filepath.Join("..", "..")
 	packages := map[string]map[string]*ast.File{} // directory -> file -> syntax
@@ -150,21 +152,27 @@ var (
 	commandLinePattern = regexp.MustCompile(`(^|[\s/])` + shellNames + `\s+(-\S+\s+)*-[a-zA-Z]*c\b`)
 )
 
-// shellCommands finds shells that are given a command, in the forms
+// shellCommands finds shells that are given a command:
 //
-//	f("/bin/sh", "-c", x), []string{"env", "sh", "-c", x}   arguments in a row
-//	Cmd{Path: "/bin/sh", Args: []string{"-c", x}}           path and arguments
-//	"sh -c ..."                                             one string
+//	f("/bin/sh", "-c", x), f("sh", []string{"-c", x})   arguments in a row
+//	Cmd{Path: "/bin/sh"}, c.Path = "/bin/sh"            any Cmd that runs a shell
+//	"sh -c ..."                                         one string
 //
-// Constants and variables count as their value if names has it. A Cmd that runs
-// a shell with arguments that cannot be seen is reported as well.
+// A Cmd is reported whatever its Args are, because they may be set elsewhere.
+// Constants and variables count as their value if names has it.
 func shellCommands(file *ast.File, names map[string][]string) []violation {
 	var found []violation
 	matches := func(e ast.Expr, p *regexp.Regexp) bool {
 		return slices.ContainsFunc(values(e, names), p.MatchString)
 	}
-	// report looks for a shell with -c anywhere after it.
-	report := func(row []ast.Expr) {
+	checkPath := func(e ast.Expr) {
+		if matches(e, shellPattern) {
+			found = append(found, violation{e.Pos(), "a Cmd runs a shell"})
+		}
+	}
+	// checkRow looks for a shell with -c anywhere after it.
+	checkRow := func(row []ast.Expr) {
+		row = flatten(row)
 		for i, e := range row {
 			if !matches(e, shellPattern) {
 				continue
@@ -173,43 +181,32 @@ func shellCommands(file *ast.File, names map[string][]string) []violation {
 			if i > 0 && slices.ContainsFunc(values(row[i-1], names), func(s string) bool { return s == "-s" || s == "--shell" }) {
 				continue
 			}
-			for _, arg := range row[i+1:] {
-				if matches(arg, commandFlagPattern) {
-					found = append(found, violation{e.Pos(), "a shell is given a command with -c"})
-					return
-				}
+			if slices.ContainsFunc(row[i+1:], func(arg ast.Expr) bool { return matches(arg, commandFlagPattern) }) {
+				found = append(found, violation{e.Pos(), "a shell is given a command with -c"})
+				return
 			}
 		}
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.CallExpr:
-			report(n.Args)
+			checkRow(n.Args)
 		case *ast.CompositeLit:
-			var program, args ast.Expr
-			var row []ast.Expr
-			for _, e := range n.Elts {
-				kv, ok := e.(*ast.KeyValueExpr)
-				if !ok {
-					row = append(row, e)
-					continue
-				}
-				switch key, _ := kv.Key.(*ast.Ident); {
-				case key == nil:
-				case key.Name == "Path":
-					program = kv.Value
-				case key.Name == "Args":
-					args = kv.Value
+			checkRow(n.Elts)
+			for i, e := range n.Elts {
+				if kv, ok := e.(*ast.KeyValueExpr); ok {
+					if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "Path" {
+						checkPath(kv.Value)
+					}
+				} else if i == 0 && isCmd(n.Type) {
+					checkPath(e)
 				}
 			}
-			report(row)
-			if program == nil || !matches(program, shellPattern) {
-				break
-			}
-			if list, ok := args.(*ast.CompositeLit); ok {
-				report(append([]ast.Expr{program}, list.Elts...))
-			} else if args != nil {
-				found = append(found, violation{args.Pos(), "a shell is given arguments this check cannot see"})
+		case *ast.AssignStmt:
+			for i, left := range n.Lhs {
+				if sel, ok := left.(*ast.SelectorExpr); ok && sel.Sel.Name == "Path" && len(n.Lhs) == len(n.Rhs) {
+					checkPath(n.Rhs[i])
+				}
 			}
 		case *ast.BasicLit:
 			if slices.ContainsFunc(values(n, nil), commandLinePattern.MatchString) {
@@ -219,6 +216,32 @@ func shellCommands(file *ast.File, names map[string][]string) []violation {
 		return true
 	})
 	return found
+}
+
+// isCmd reports whether a type is written as Cmd or pkg.Cmd.
+func isCmd(typ ast.Expr) bool {
+	if sel, ok := typ.(*ast.SelectorExpr); ok {
+		typ = sel.Sel
+	}
+	id, ok := typ.(*ast.Ident)
+	return ok && id.Name == "Cmd"
+}
+
+// flatten replaces every []string literal in row by its elements.
+func flatten(row []ast.Expr) []ast.Expr {
+	var flat []ast.Expr
+	for _, e := range row {
+		if list, ok := e.(*ast.CompositeLit); ok {
+			if array, ok := list.Type.(*ast.ArrayType); ok {
+				if elem, ok := array.Elt.(*ast.Ident); ok && elem.Name == "string" {
+					flat = append(flat, list.Elts...)
+					continue
+				}
+			}
+		}
+		flat = append(flat, e)
+	}
+	return flat
 }
 
 // values returns the strings that e is known to stand for.
@@ -286,6 +309,13 @@ func TestRuleChecksNoticeViolations(t *testing.T) {
 		`const flag = "` + c + `"; var x = Cmd{Path: "/bin/sh", Args: []string{flag, cmd}}`,
 		`func g() { shell := "/bin/dash"; f(shell, "` + c + `", cmd) }`,
 		`var x = Cmd{Path: "/bin/sh", Args: args}`,
+		`var x = Cmd{Path: "/bin/sh"}`,
+		`var x = Cmd{Path: "/bin/sh", Args: []string{"script"}}`,
+		`var x = Cmd{"/bin/sh", nil, nil, nil, nil, nil}`,
+		`var x = Cmd{"/bin/sh", []string{"` + c + `", cmd}, nil, nil, nil, nil}`,
+		`var x = run(ctx, "/bin/sh", []string{"` + c + `", cmd})`,
+		`func g() { c := Cmd{Path: "/bin/sh"}; c.Args = []string{"` + c + `", cmd} }`,
+		`func g() { var c Cmd; c.Path = "/bin/sh" }`,
 		`var x = "ExecStart=/bin/sh ` + c + ` true"`,
 		`var x = "sh -e ` + c + ` true"`,
 	}
@@ -297,6 +327,7 @@ func TestRuleChecksNoticeViolations(t *testing.T) {
 		`var x = []string{"-s", "/bin/bash", "` + c + `", comment}`,
 		`var x = []string{"` + c + `", comment, "/bin/bash"}`,
 		`var x = Cmd{Path: "/usr/bin/tar", Args: args}`,
+		`var x = run(ctx, "/usr/sbin/useradd", []string{"-s", "/bin/bash", "` + c + `", comment})`,
 		`var x = "crash -course"`,
 	}
 	check := func(src string) string {

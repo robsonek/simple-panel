@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -105,13 +107,16 @@ func TestRunStdinAndStdoutStreams(t *testing.T) {
 
 func TestRunRejectsInvalidCommands(t *testing.T) {
 	tests := map[string]Cmd{
-		"empty path":     {},
-		"bare name":      {Path: "true"},
-		"relative path":  {Path: "./true"},
-		"root user":      {Path: "/usr/bin/true", As: &Cred{UID: 0, GID: 1000}},
-		"root group":     {Path: "/usr/bin/true", As: &Cred{UID: 1000, GID: 0}},
-		"zero Cred":      {Path: "/usr/bin/true", As: &Cred{}},
-		"malformed Env":  {Path: "/usr/bin/true", Env: []string{"NOVALUE"}},
+		"empty path":    {},
+		"bare name":     {Path: "true"},
+		"relative path": {Path: "./true"},
+		"root user":     {Path: "/usr/bin/true", As: &Cred{UID: 0, GID: 1000}},
+		"root group":    {Path: "/usr/bin/true", As: &Cred{UID: 1000, GID: 0}},
+		"zero Cred":     {Path: "/usr/bin/true", As: &Cred{}},
+		"malformed Env": {Path: "/usr/bin/true", Env: []string{"NOVALUE"}},
+		"loader variable for another user": {
+			Path: "/usr/bin/true", Env: []string{"LD_PRELOAD=/tmp/x.so"}, As: &Cred{UID: 1000, GID: 1000},
+		},
 		"empty Env name": {Path: "/usr/bin/true", Env: []string{"=x"}},
 	}
 	for name, c := range tests {
@@ -155,6 +160,139 @@ func TestRunStderrOverLimitKeepsTheEnd(t *testing.T) {
 	}
 	if !strings.HasPrefix(res.Stderr, truncatedMark) || !strings.HasSuffix(res.Stderr, "xEND") {
 		t.Error("stderr does not start with the truncation mark and end with the last output")
+	}
+}
+
+func TestCommandLineForAnotherUser(t *testing.T) {
+	c := Cmd{Path: "/usr/bin/id", Args: []string{"--help", "-u"}, As: &Cred{UID: 1001, GID: 1002}}
+	path, args := c.commandLine()
+	want := []string{"--reuid=1001", "--regid=1002", "--clear-groups", "--inh-caps=-all", "--no-new-privs", "--", "/usr/bin/id", "--help", "-u"}
+	if path != "/usr/bin/setpriv" || !slices.Equal(args, want) {
+		t.Errorf("command line = %s %q, want setpriv %q", path, args, want)
+	}
+	c.As = nil
+	if path, args := c.commandLine(); path != c.Path || !slices.Equal(args, c.Args) {
+		t.Errorf("command line without As = %s %q", path, args)
+	}
+}
+
+// blockingWriter blocks in every Write until release is closed.
+type blockingWriter struct{ entered, release chan struct{} }
+
+func (w blockingWriter) Write(p []byte) (int, error) {
+	w.entered <- struct{}{}
+	<-w.release
+	return len(p), nil
+}
+
+// runInTime fails the test if Run needs longer than limit.
+func runInTime(t *testing.T, ctx context.Context, limit time.Duration, c Cmd) (Result, error) {
+	t.Helper()
+	type outcome struct {
+		res Result
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		res, err := Exec{}.Run(ctx, c)
+		done <- outcome{res, err}
+	}()
+	select {
+	case o := <-done:
+		return o.res, o.err
+	case <-time.After(limit):
+		t.Fatalf("Run did not return within %v", limit)
+		return Result{}, nil
+	}
+}
+
+func TestRunCancelWithIdleStdin(t *testing.T) {
+	r, w := io.Pipe()
+	defer w.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	c := helperCmd(t, "cat")
+	c.Stdin = r
+
+	if _, err := runInTime(t, ctx, waitDelay/2, c); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("error = %v, want context.DeadlineExceeded", err)
+	}
+	r.Close() // what the doc comment allows
+}
+
+func TestRunCancelWithBlockedStdout(t *testing.T) {
+	w := blockingWriter{make(chan struct{}, 100), make(chan struct{})}
+	defer close(w.release)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		<-w.entered
+		cancel()
+	}()
+	c := helperCmd(t, "spawn-and-sleep")
+	c.Stdout = w
+
+	if _, err := runInTime(t, ctx, waitDelay/2, c); !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v, want context.Canceled", err)
+	}
+}
+
+// The program is long gone here, so there is nothing left to kill.
+func TestRunCancelAfterExitWithBlockedStdout(t *testing.T) {
+	w := blockingWriter{make(chan struct{}, 100), make(chan struct{})}
+	defer close(w.release)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	c := helperCmd(t, "args", "x")
+	c.Stdout = w
+
+	if _, err := runInTime(t, ctx, waitDelay/2, c); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("error = %v, want context.DeadlineExceeded", err)
+	}
+}
+
+func TestRunDoesNotWaitForUnreadStdin(t *testing.T) {
+	r, w := io.Pipe()
+	defer w.Close()
+	c := helperCmd(t, "args", "x")
+	c.Stdin = r
+	if res, err := runInTime(t, t.Context(), waitDelay/2, c); err != nil || res.Stdout != "\"x\"\n" {
+		t.Errorf("Run = %+v, %v, want success", res, err)
+	}
+}
+
+// Otherwise a program could succeed on half of its input.
+func TestRunReportsStdinAndStdoutErrors(t *testing.T) {
+	broken := errors.New("source broke")
+	c := helperCmd(t, "cat")
+	c.Stdin = io.MultiReader(strings.NewReader("half"), iotest.ErrReader(broken))
+	if _, err := (Exec{}).Run(t.Context(), c); !errors.Is(err, broken) {
+		t.Errorf("error = %v, want the one of Stdin", err)
+	}
+
+	r, w := io.Pipe()
+	r.CloseWithError(broken)
+	c = helperCmd(t, "args", "x")
+	c.Stdout = w
+	if _, err := (Exec{}).Run(t.Context(), c); !errors.Is(err, broken) {
+		t.Errorf("error = %v, want the one of Stdout", err)
+	}
+}
+
+// Under -race this checks that memory passed to Run is free for reuse even
+// after a cancellation.
+func TestRunReleasesInMemoryStreams(t *testing.T) {
+	for i := range 20 {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Duration(i)*5*time.Millisecond)
+		data := bytes.Repeat([]byte("x"), 8<<20)
+		var out bytes.Buffer
+		c := helperCmd(t, "cat")
+		c.Stdin = bytes.NewReader(data)
+		c.Stdout = &out
+		Exec{}.Run(ctx, c)
+		cancel()
+		clear(data)
+		out.Reset()
 	}
 }
 

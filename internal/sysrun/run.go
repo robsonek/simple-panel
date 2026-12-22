@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -29,6 +30,12 @@ const (
 	// waitDelay is how long Run waits for the output streams to close after the
 	// program itself has ended, in case it left a process behind that holds them.
 	waitDelay = 10 * time.Second
+
+	// cancelDelay replaces waitDelay once the context is cancelled.
+	cancelDelay = time.Second
+
+	// setpriv is part of util-linux, which every Debian system has.
+	setpriv = "/usr/bin/setpriv"
 
 	truncatedMark = "[earlier output truncated]\n"
 )
@@ -59,13 +66,29 @@ type Cmd struct {
 	Args []string
 	// Env is added to the minimal environment, as "NAME=value".
 	Env []string
-	// Stdin is empty if nil.
+	// Stdin is empty if nil. If it fails, so does Run, unless the program does.
+	//
+	// Run does not wait for a Read that blocks after the program has ended, so
+	// one may still be in progress when Run returns, with or without an error.
+	// The caller may then only close Stdin to unblock it, provided that Close may
+	// be called during a Read, as with io.PipeReader, os.File and net.Conn.
 	Stdin io.Reader
 	// Stdout receives the output as it is produced and without a size limit.
 	// If nil, the output is captured in Result.Stdout.
+	//
+	// If Run returns nil or an *ExitError, Stdout has received everything and is
+	// no longer in use. After any other error it may be incomplete, and a Write
+	// may still be in progress; the caller may then only close it, as above.
+	//
+	// A *bytes.Buffer, *bytes.Reader or *strings.Reader never blocks. As Stdin or
+	// Stdout it is never in use after Run has returned.
 	Stdout io.Writer
-	// As runs the program as another user without any supplementary groups.
+	// As runs the program as another user, without supplementary groups or
+	// capabilities and unable to regain any privileges through setuid programs.
 	// If nil, it runs with the identity of the calling process.
+	//
+	// If the program cannot be executed, As turns that into an *ExitError with
+	// Code 126 or 127, the reason being in Stderr.
 	As *Cred
 }
 
@@ -84,8 +107,41 @@ func (c Cmd) Validate() error {
 		if err := c.As.validate(); err != nil {
 			return fmt.Errorf("run %s: %w", c.Path, err)
 		}
+		// setpriv gets Env too, while it is still root.
+		for _, e := range c.Env {
+			if name, _, _ := strings.Cut(e, "="); loaderVariable.MatchString(name) {
+				return fmt.Errorf("run %s: environment variable %s is not allowed together with As", c.Path, name)
+			}
+		}
 	}
 	return nil
+}
+
+// loaderVariable matches what makes the C library load code or data from
+// elsewhere.
+var loaderVariable = regexp.MustCompile(`^(LD_.*|GCONV_PATH|GLIBC_TUNABLES|LOCPATH|NLSPATH)$`)
+
+// commandLine returns the program to start and its arguments.
+//
+// The Go runtime could change the user by itself, but does that in the child
+// before it executes the program. Until then it blocks every other start of a
+// process, and no context applies. A site user who sends SIGSTOP to all of his
+// processes would hit that child and freeze the agent. setpriv changes the user
+// after it was executed, when it can be killed like any other program.
+func (c Cmd) commandLine() (path string, args []string) {
+	if c.As == nil {
+		return c.Path, c.Args
+	}
+	// Without inheritable capabilities there are no ambient ones either, and the
+	// change to a UID other than 0 drops the rest.
+	return setpriv, append([]string{
+		fmt.Sprintf("--reuid=%d", c.As.UID),
+		fmt.Sprintf("--regid=%d", c.As.GID),
+		"--clear-groups",
+		"--inh-caps=-all",
+		"--no-new-privs",
+		"--", c.Path,
+	}, c.Args...)
 }
 
 // Result holds the captured output of a program.
@@ -127,30 +183,19 @@ type Runner interface {
 type Exec struct{}
 
 // Run implements Runner. When ctx is cancelled it kills the program's whole
-// process group.
+// process group and returns shortly after, even if Cmd.Stdin or Cmd.Stdout
+// blocks.
 func (Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 	if err := c.Validate(); err != nil {
 		return Result{}, err
 	}
-	stdout := &headBuffer{limit: maxCapture}
-	stderr := &tailBuffer{limit: maxCapture}
-
-	cmd := exec.CommandContext(ctx, c.Path, c.Args...)
+	path, args := c.commandLine()
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = "/"
 	cmd.Env = append(append([]string{}, baseEnv...), c.Env...)
-	cmd.Stdin = c.Stdin
-	cmd.Stdout = stdout
-	if c.Stdout != nil {
-		cmd.Stdout = c.Stdout
-	}
-	cmd.Stderr = stderr
 	// A new session also makes the program the leader of a new process group,
 	// whose ID equals its PID.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if c.As != nil {
-		// The empty group list is applied, which drops all supplementary groups.
-		cmd.SysProcAttr.Credential = &syscall.Credential{Uid: c.As.UID, Gid: c.As.GID, Groups: []uint32{}}
-	}
 	cmd.Cancel = func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		if errors.Is(err, syscall.ESRCH) {
@@ -158,23 +203,49 @@ func (Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 		}
 		return err
 	}
-	cmd.WaitDelay = waitDelay
 
-	err := cmd.Run()
-	res := Result{Stdout: stdout.buf.String(), Stderr: stderr.String()}
+	captured := &headBuffer{limit: maxCapture}
+	stderr := &tailBuffer{limit: maxCapture}
+	if c.Stdout == nil {
+		c.Stdout = captured
+	}
+	s, err := connect(cmd, c.Stdin, c.Stdout, stderr)
+	if err != nil {
+		return Result{}, fmt.Errorf("run %s: %w", c.Path, err)
+	}
+	if err := cmd.Start(); err != nil {
+		s.close()
+		return Result{}, fmt.Errorf("run %s: %w", c.Path, err)
+	}
+	s.start()
+	err = cmd.Wait()
+	stdinErr, stdoutErr, stderrErr := s.finish(ctx)
+
+	res := Result{Stdout: captured.buf.String(), Stderr: stderr.String()}
 	var exit *exec.ExitError
+	abandoned := errors.Is(stdoutErr, exec.ErrWaitDelay)
 	switch {
-	case err == nil && stdout.truncated:
-		return res, fmt.Errorf("run %s: %w", c.Path, ErrOutputTooLarge)
-	case err == nil:
-		return res, nil
-	case ctx.Err() != nil:
-		return res, fmt.Errorf("run %s: %w", c.Path, ctx.Err())
+	case ctx.Err() != nil && (err != nil || abandoned || stderrErr != nil):
+		err = ctx.Err()
+	case abandoned && c.Stdout != captured:
+		// Not an ExitError, because that promises that Stdout is not in use.
+		err = fmt.Errorf("%v, but its output could not be delivered: %w", cmd.ProcessState, stdoutErr)
 	case errors.As(err, &exit):
 		return res, &ExitError{Cmd: c.Path, Code: exit.ExitCode(), Stderr: res.Stderr}
-	default:
+	case err != nil:
+	case stdinErr != nil:
+		err = fmt.Errorf("read stdin: %w", stdinErr)
+	case stdoutErr != nil:
+		err = stdoutErr
+	case stderrErr != nil:
+		err = stderrErr
+	case captured.truncated:
+		err = ErrOutputTooLarge
+	}
+	if err != nil {
 		return res, fmt.Errorf("run %s: %w", c.Path, err)
 	}
+	return res, nil
 }
 
 // headBuffer keeps the first limit bytes written to it. It accepts and drops

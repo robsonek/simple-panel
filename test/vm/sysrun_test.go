@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -206,9 +207,12 @@ func TestSiteFSRunsAsTheSiteUser(t *testing.T) {
 		"Uid":    "4001 4001 4001 4001", // real, effective, saved, file system
 		"Gid":    "4002 4002 4002 4002",
 		"Groups": "",
+		"CapInh": "0000000000000000",
 		"CapPrm": "0000000000000000",
 		"CapEff": "0000000000000000",
 		"CapAmb": "0000000000000000",
+		// setuid programs cannot give anything back either
+		"NoNewPrivs": "1",
 	} {
 		if got, ok := status[key]; !ok || got != want {
 			t.Errorf("%s of the child = %q (present: %v), want %q", key, got, ok, want)
@@ -238,6 +242,89 @@ func TestSiteFSRunsAsTheSiteUser(t *testing.T) {
 		if data, err := s.ReadTail(t.Context(), name, 100); err == nil {
 			t.Errorf("the child could read %q through group %d", data, gid)
 		}
+	}
+}
+
+// killSiteProcesses sends SIGKILL to everything that runs as the site user. It must
+// not start a process, because the test may have found that this is blocked.
+func killSiteProcesses(t *testing.T) {
+	t.Helper()
+	dirs, err := filepath.Glob("/proc/[0-9]*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range dirs {
+		info, err := os.Stat(dir)
+		if err != nil || info.Sys().(*syscall.Stat_t).Uid != siteCred.UID {
+			continue
+		}
+		if pid, err := strconv.Atoi(filepath.Base(dir)); err == nil {
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+	}
+}
+
+// The site user may signal every process with its UID, so it must not have it
+// while the agent still waits for the child to start.
+func TestSiteUserCannotFreezeTheAgent(t *testing.T) {
+	s, _ := newSite(t)
+	attacker := exec.Command("/usr/bin/perl", "-e", `kill "STOP", -1 while 1`)
+	attacker.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: siteCred.UID, Gid: siteCred.GID}}
+	if err := attacker.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		attacker.Process.Kill()
+		attacker.Wait()
+		killSiteProcesses(t)
+	})
+
+	const (
+		limit = 300 * time.Millisecond // deadline of a SiteFS call
+		slack = 5 * time.Second        // far beyond any scheduling delay
+	)
+	// launch calls f, which the test must not wait for indefinitely.
+	launch := func(f func() error) <-chan error {
+		done := make(chan error, 1)
+		go func() { done <- f() }()
+		return done
+	}
+	hit := 0
+	for i := range 50 {
+		site := launch(func() error {
+			ctx, cancel := context.WithTimeout(t.Context(), limit)
+			defer cancel()
+			return s.WriteFile(ctx, "f", []byte("x"), 0o644)
+		})
+		overdue := time.After(limit + slack)
+		for running := true; running; {
+			unrelated := launch(func() error {
+				_, err := sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{Path: "/bin/true"})
+				return err
+			})
+			select {
+			case err := <-unrelated:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-time.After(slack):
+				t.Fatalf("round %d: /bin/true did not start within %v", i, slack)
+			}
+			select {
+			case err := <-site:
+				running = false
+				if err != nil {
+					hit++
+				}
+			case <-overdue:
+				t.Fatalf("round %d: WriteFile did not return within its deadline", i)
+			default:
+			}
+		}
+	}
+	t.Logf("%d of 50 calls were stopped", hit)
+	if hit == 0 {
+		t.Error("the attacker never stopped a child, so this test proves nothing")
 	}
 }
 
