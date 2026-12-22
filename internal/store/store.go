@@ -1,0 +1,121 @@
+// Package store keeps the state of the web process in SQLite: accounts,
+// sessions, the desired state of the sites, the job queue and the audit log.
+//
+// It holds no policy and has no clock. Callers decide what is valid and pass
+// the current time in; the database is what makes a step atomic.
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"time"
+
+	_ "modernc.org/sqlite" // the "sqlite" driver
+)
+
+// ErrNotFound means that the requested row does not exist.
+var ErrNotFound = errors.New("not found")
+
+// maxConns bounds the connections, each of which has its own page cache.
+const maxConns = 8
+
+// Store is the panel database. It is safe for concurrent use, also by several
+// processes.
+type Store struct{ db *sql.DB }
+
+// Open opens the database at path, creates it if necessary and brings its
+// schema up to date. It refuses a database written by a newer program.
+func Open(path string) (*Store, error) {
+	s, err := open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open database %s: %w", path, err)
+	}
+	return s, nil
+}
+
+func open(path string) (*Store, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	// SQLite would create the file with the mode the umask allows. It gives its
+	// -wal and -shm files the mode of the database.
+	switch f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600); {
+	case err == nil:
+		f.Close()
+	case !errors.Is(err, fs.ErrExist):
+		return nil, err
+	}
+
+	// The driver applies these to every connection it opens. Read-only
+	// transactions stay deferred.
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{
+		"_busy_timeout": {"5000"},
+		"_foreign_keys": {"on"},
+		"_journal_mode": {"WAL"},
+		"_txlock":       {"immediate"},
+	}.Encode()}
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(maxConns)
+	db.SetMaxIdleConns(maxConns)
+
+	dir, err := fs.Sub(migrations, "migrations")
+	if err == nil {
+		err = migrate(context.Background(), db, dir)
+	}
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db}, nil
+}
+
+// Close closes the database.
+func (s *Store) Close() error { return s.db.Close() }
+
+// write runs f in a transaction that holds the write lock from its start, so
+// what f reads cannot change before it writes.
+func (s *Store) write(ctx context.Context, f func(*sql.Tx) error) error {
+	return inTx(ctx, s.db, nil, f)
+}
+
+// read runs f on one consistent snapshot.
+func (s *Store) read(ctx context.Context, f func(*sql.Tx) error) error {
+	return inTx(ctx, s.db, &sql.TxOptions{ReadOnly: true}, f)
+}
+
+func inTx(ctx context.Context, db *sql.DB, opts *sql.TxOptions, f func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, opts)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // does nothing after Commit
+	if err := f(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// notFound translates the error of a query for a single row.
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
+
+func millis(t time.Time) int64 { return t.UnixMilli() }
+
+func fromMillis(ms int64) time.Time { return time.UnixMilli(ms).UTC() }
+
+// nullID stores a zero ID as NULL.
+func nullID(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: id != 0} }

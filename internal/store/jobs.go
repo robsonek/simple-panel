@@ -1,0 +1,180 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// JobStatus is the state of a job. A job starts as queued and ends as
+// succeeded, failed or interrupted.
+type JobStatus string
+
+const (
+	JobQueued      JobStatus = "queued"
+	JobRunning     JobStatus = "running"
+	JobSucceeded   JobStatus = "succeeded"
+	JobFailed      JobStatus = "failed"
+	JobInterrupted JobStatus = "interrupted"
+)
+
+// NewJob describes a job to create.
+type NewJob struct {
+	Op      string // the agent operation
+	Title   string
+	Payload json.RawMessage // the request of the operation; it is stored, so no secrets
+	ActorID int64           // the user who asked for it, 0 for the panel itself
+}
+
+// Job is a job in the queue or in the history.
+type Job struct {
+	ID int64
+	NewJob
+	Status     JobStatus
+	Message    string // for the user, set when the job ends
+	CreatedAt  time.Time
+	StartedAt  time.Time // zero until it starts
+	FinishedAt time.Time // zero until it ends
+}
+
+// LogLine is one line of a job's progress.
+type LogLine struct {
+	At   time.Time
+	Text string
+}
+
+// CreateJob adds a job to the end of the queue and returns its ID.
+func (s *Store) CreateJob(ctx context.Context, j NewJob, now time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx,
+		"INSERT INTO jobs (op, title, payload, actor_id, created_at) VALUES (?, ?, ?, ?, ?)",
+		j.Op, j.Title, string(j.Payload), nullID(j.ActorID), millis(now))
+	if err != nil {
+		return 0, fmt.Errorf("create job: %w", err)
+	}
+	return res.LastInsertId()
+}
+
+// ClaimJob marks the oldest queued job as running and returns it. An empty
+// queue gives ErrNotFound.
+func (s *Store) ClaimJob(ctx context.Context, now time.Time) (Job, error) {
+	var job Job
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		var id int64
+		err := tx.QueryRowContext(ctx,
+			"SELECT id FROM jobs WHERE status = 'queued' ORDER BY id LIMIT 1").Scan(&id)
+		if err != nil {
+			return notFound(err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?", millis(now), id); err != nil {
+			return err
+		}
+		job, err = jobByID(ctx, tx, id)
+		return err
+	})
+	if err != nil {
+		return Job{}, fmt.Errorf("claim job: %w", err)
+	}
+	return job, nil
+}
+
+// AppendJobLog adds lines to the log of a job.
+func (s *Store) AppendJobLog(ctx context.Context, jobID int64, now time.Time, lines ...string) error {
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		for _, line := range lines {
+			if _, err := tx.ExecContext(ctx,
+				"INSERT INTO job_log (job_id, at, text) VALUES (?, ?, ?)", jobID, millis(now), line); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("append to the log of job %d: %w", jobID, err)
+	}
+	return nil
+}
+
+// FinishJob ends a running job. The status must be a final one.
+func (s *Store) FinishJob(ctx context.Context, jobID int64, status JobStatus, message string, now time.Time) error {
+	switch status {
+	case JobSucceeded, JobFailed, JobInterrupted:
+	default:
+		return fmt.Errorf("finish job %d: %q is not a final status", jobID, status)
+	}
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE jobs SET status = ?, message = ?, finished_at = ? WHERE id = ? AND status = 'running'",
+		string(status), message, millis(now), jobID)
+	if err := requireRow(res, err, errors.New("it is not running")); err != nil {
+		return fmt.Errorf("finish job %d: %w", jobID, err)
+	}
+	return nil
+}
+
+// InterruptRunningJobs marks the jobs that were running when the panel stopped
+// as interrupted, and returns how many there were.
+func (s *Store) InterruptRunningJobs(ctx context.Context, now time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE jobs SET status = 'interrupted', finished_at = ? WHERE status = 'running'", millis(now))
+	if err != nil {
+		return 0, fmt.Errorf("interrupt running jobs: %w", err)
+	}
+	return res.RowsAffected()
+}
+
+// JobWithLog returns a job and its log so far, or ErrNotFound.
+func (s *Store) JobWithLog(ctx context.Context, jobID int64) (Job, []LogLine, error) {
+	var job Job
+	var log []LogLine
+	err := s.read(ctx, func(tx *sql.Tx) (err error) {
+		if job, err = jobByID(ctx, tx, jobID); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT at, text FROM job_log WHERE job_id = ? ORDER BY id", jobID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var at int64
+			var line LogLine
+			if err := rows.Scan(&at, &line.Text); err != nil {
+				return err
+			}
+			line.At = fromMillis(at)
+			log = append(log, line)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return Job{}, nil, fmt.Errorf("read job %d: %w", jobID, err)
+	}
+	return job, log, nil
+}
+
+func jobByID(ctx context.Context, tx *sql.Tx, id int64) (Job, error) {
+	job := Job{ID: id}
+	var payload string
+	var actor, started, finished sql.NullInt64
+	var created int64
+	err := tx.QueryRowContext(ctx, `
+		SELECT op, title, payload, actor_id, status, message, created_at, started_at, finished_at
+		FROM jobs WHERE id = ?`, id).
+		Scan(&job.Op, &job.Title, &payload, &actor, &job.Status, &job.Message, &created, &started, &finished)
+	if err != nil {
+		return Job{}, notFound(err)
+	}
+	job.Payload = json.RawMessage(payload)
+	job.ActorID = actor.Int64
+	job.CreatedAt = fromMillis(created)
+	if started.Valid {
+		job.StartedAt = fromMillis(started.Int64)
+	}
+	if finished.Valid {
+		job.FinishedAt = fromMillis(finished.Int64)
+	}
+	return job, nil
+}

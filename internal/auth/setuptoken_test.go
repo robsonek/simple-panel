@@ -1,0 +1,225 @@
+package auth
+
+import (
+	"bytes"
+	"errors"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func (p *panel) setupToken(login string) string {
+	p.t.Helper()
+	token, err := p.CreateSetupToken(p.t.Context(), login)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return token
+}
+
+func (p *panel) pendingErr(token string) error {
+	_, err := p.PendingSetup(p.t.Context(), token)
+	return err
+}
+
+func TestSetupLinkWorksOnce(t *testing.T) {
+	p := newPanel(t)
+	token := p.setupToken("")
+	a := p.redeem(token, " Admin", goodPassword)
+	if len(a.recovery) != 10 {
+		t.Errorf("%d recovery codes", len(a.recovery))
+	}
+	if err := p.pendingErr(token); err != ErrSetupToken {
+		t.Errorf("the page after use: %v", err)
+	}
+	if _, err := p.RedeemSetupToken(t.Context(), token, "second", goodPassword, a.totp.Code(p.time)); err != ErrSetupToken {
+		t.Errorf("the second use: %v", err)
+	}
+	a.login = "admin"
+	p.login(a)
+}
+
+func TestSetupLinkExpires(t *testing.T) {
+	p := newPanel(t)
+	token := p.setupToken("")
+	p.sleep(30*time.Minute - time.Millisecond)
+	pending, err := p.PendingSetup(t.Context(), token)
+	if err != nil {
+		t.Fatalf("just before the limit: %v", err)
+	}
+	p.sleep(time.Millisecond)
+	if err := p.pendingErr(token); err != ErrSetupToken {
+		t.Errorf("the page: %v", err)
+	}
+	if _, err := p.RedeemSetupToken(t.Context(), token, "admin", goodPassword, pending.TOTP.Code(p.time)); err != ErrSetupToken {
+		t.Errorf("redeem: %v", err)
+	}
+}
+
+func TestPendingSetupKeepsItsSecret(t *testing.T) {
+	p := newPanel(t)
+	token := p.setupToken("")
+	first, err := p.PendingSetup(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := p.PendingSetup(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.TOTP.Secret) != 20 || !bytes.Equal(first.TOTP.Secret, second.TOTP.Secret) || first.Login != "" {
+		t.Errorf("first %+v, second %+v", first, second)
+	}
+	next, err := p.PendingSetup(t.Context(), p.setupToken(""))
+	if err != nil || bytes.Equal(first.TOTP.Secret, next.TOTP.Secret) {
+		t.Errorf("another link has the same secret, %v", err)
+	}
+}
+
+func TestNewSetupLinkReplacesOlderOnesOfItsKind(t *testing.T) {
+	p := newPanel(t)
+	p.account("admin")
+	p.account("second")
+	create, admin, second := p.setupToken(""), p.setupToken("admin"), p.setupToken("second")
+	for _, token := range []string{create, admin, second} {
+		if err := p.pendingErr(token); err != nil {
+			t.Errorf("links of different kinds replace each other: %v", err)
+		}
+	}
+	p.setupToken("")
+	if err := p.pendingErr(create); err != ErrSetupToken {
+		t.Errorf("the older link for a new account: %v", err)
+	}
+	p.setupToken("Admin")
+	if err := p.pendingErr(admin); err != ErrSetupToken {
+		t.Errorf("the older link for a reset: %v", err)
+	}
+	if err := p.pendingErr(second); err != nil {
+		t.Errorf("the reset link of another account: %v", err)
+	}
+}
+
+func TestRefusedSetupKeepsTheLink(t *testing.T) {
+	p := newPanel(t)
+	p.account("admin")
+	token := p.setupToken("")
+	pending, err := p.PendingSetup(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := pending.TOTP.Code(p.time)
+	for _, test := range []struct {
+		login, password, code string
+		want                  error
+	}{
+		{"", goodPassword, code, ErrInvalidLogin},
+		{"two words", goodPassword, code, ErrInvalidLogin},
+		{"-flag", goodPassword, code, ErrInvalidLogin},
+		{"second", "short", code, ErrPasswordLength},
+		{"second", goodPassword, "000000", ErrSetupCode},
+		{"second", goodPassword, "", ErrSetupCode},
+		{"ADMIN", goodPassword, code, ErrLoginTaken},
+	} {
+		codes, err := p.RedeemSetupToken(t.Context(), token, test.login, test.password, test.code)
+		if !errors.Is(err, test.want) || codes != nil {
+			t.Errorf("%q: %v, want %v", test.login, err, test.want)
+		}
+	}
+	if _, err := p.RedeemSetupToken(t.Context(), token, "second", goodPassword, code); err != nil {
+		t.Errorf("after the refusals: %v", err)
+	}
+}
+
+func TestResetLink(t *testing.T) {
+	p := newPanel(t)
+	old, bystander := p.account("admin"), p.account("second")
+	_, oldCookie := p.login(old)
+	_, otherCookie := p.login(bystander)
+	token := p.setupToken("admin")
+	if pending, err := p.PendingSetup(t.Context(), token); err != nil || pending.Login != "admin" {
+		t.Fatalf("pending %+v, %v", pending, err)
+	}
+	if _, err := p.session(oldCookie); err != nil {
+		t.Errorf("an unused link ended a session: %v", err)
+	}
+	// The account is under attack; its owner must get in after the reset.
+	for i := range maxFailures {
+		p.Login(t.Context(), "admin", "wrong horse battery", "000000", addr4(i))
+	}
+
+	pending, _ := p.PendingSetup(t.Context(), token)
+	if _, err := p.RedeemSetupToken(t.Context(), token, "second", goodPassword, pending.TOTP.Code(p.time)); err != ErrInvalidLogin {
+		t.Errorf("a reset link works for another login: %v", err)
+	}
+	a := p.redeem(token, "admin", "another horse battery")
+
+	if _, err := p.session(oldCookie); err != ErrNoSession {
+		t.Errorf("the old session: %v", err)
+	}
+	if _, err := p.session(otherCookie); err != nil {
+		t.Errorf("another user's session: %v", err)
+	}
+	p.login(a)
+	if bytes.Equal(a.totp.Secret, old.totp.Secret) || slices.Contains(a.recovery, old.recovery[0]) {
+		t.Error("the reset kept old secrets")
+	}
+	p.sleep(totpPeriod)
+	for name, try := range map[string][2]string{
+		"password": {old.password, a.totp.Code(p.time)},
+		"TOTP":     {a.password, old.totp.Code(p.time)},
+		"recovery": {a.password, old.recovery[0]},
+	} {
+		if _, err := p.Login(t.Context(), "admin", try[0], try[1], home); err != ErrInvalidCredentials {
+			t.Errorf("the old %s: %v", name, err)
+		}
+	}
+	p.login(bystander)
+}
+
+func TestResetLinkForAnUnknownLogin(t *testing.T) {
+	p := newPanel(t)
+	if _, err := p.CreateSetupToken(t.Context(), "nobody"); err != ErrUnknownLogin {
+		t.Errorf("got %v", err)
+	}
+	if _, err := p.CreateSetupToken(t.Context(), " "); err != ErrUnknownLogin {
+		t.Errorf("a blank login: %v", err)
+	}
+}
+
+func TestParallelSetupCreatesOneAccount(t *testing.T) {
+	p := newPanel(t)
+	token := p.setupToken("")
+	pending, err := p.PendingSetup(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wins atomic.Int32
+	var wg sync.WaitGroup
+	for _, login := range []string{"a", "b", "c", "d"} {
+		wg.Go(func() {
+			switch _, err := p.RedeemSetupToken(t.Context(), token, login, goodPassword, pending.TOTP.Code(p.time)); err {
+			case nil:
+				wins.Add(1)
+			case ErrSetupToken:
+			default:
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if wins.Load() != 1 {
+		t.Errorf("one link created %d accounts", wins.Load())
+	}
+}
+
+func TestUnknownSetupTokens(t *testing.T) {
+	p := newPanel(t)
+	token := p.setupToken("")
+	for _, bad := range []string{"", "x", token[1:] + "A", string(tokenHash(token))} {
+		if err := p.pendingErr(bad); err != ErrSetupToken {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+}
