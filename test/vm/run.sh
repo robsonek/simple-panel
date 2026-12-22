@@ -17,6 +17,11 @@ set -euo pipefail
 base=sp-base
 dir=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$dir/../.." && pwd)
+lima_home=${LIMA_HOME:-$HOME/.lima}
+# The marker lives in the instance directory, so deleting the VM removes it.
+marker=$lima_home/$base/sp-ready
+# Lima ignores entries of its home directory that start with "_".
+lock=$lima_home/_$base.lock
 
 die() {
 	echo "run.sh: $*" >&2
@@ -28,16 +33,57 @@ lima() {
 	limactl --tty=false "$@"
 }
 
-ensure_base() {
-	if ! grep -qx "$base" <<<"$(lima list -q 2>/dev/null)"; then
-		echo "Creating $base (first run downloads the Debian image)..."
-		lima start --name "$base" "$dir/lima.yaml" ||
-			die "creating $base failed; remove the leftover with: limactl delete -f $base"
-	fi
+config_hash() {
+	shasum -a 256 "$dir/lima.yaml" | cut -d' ' -f1
+}
+
+base_exists() {
+	grep -qx "$base" <<<"$(lima list -q 2>/dev/null)"
+}
+
+# The marker is written only after the VM was created and stopped, and records
+# the lima.yaml it was created from.
+base_ready() {
+	base_exists && [ -f "$marker" ] && [ "$(cat "$marker")" = "$(config_hash)" ]
+}
+
+stop_base() {
 	if [ "$(lima list --format '{{.Status}}' "$base")" != Stopped ]; then
 		echo "Stopping $base..."
 		lima stop "$base"
 	fi
+}
+
+create_base() {
+	local hash recreate="limactl delete -f $base && make vm-base"
+	if base_exists; then
+		[ -f "$marker" ] || die "$base exists but was not completely created; recreate it: $recreate"
+		die "lima.yaml changed since $base was created; recreate it: $recreate"
+	fi
+	hash=$(config_hash)
+	echo "Creating $base (first run downloads the Debian image)..."
+	lima start --name "$base" "$dir/lima.yaml" ||
+		die "creating $base failed; remove the leftover with: limactl delete -f $base"
+	stop_base
+	echo "$hash" >"$marker"
+}
+
+ensure_base() {
+	if base_ready; then
+		stop_base
+		return
+	fi
+	# Look again under the lock: another run may be creating the VM right now,
+	# and then it must not be reported as broken.
+	mkdir -p "$lima_home"
+	mkdir "$lock" 2>/dev/null ||
+		die "another run is creating $base (lock: $lock); wait for it, or if no run.sh is running remove the stale lock: rmdir $lock"
+	trap 'rmdir "$lock"' EXIT
+	if ! base_ready; then
+		create_base
+	fi
+	rmdir "$lock"
+	trap - EXIT
 }
 
 delete_clone() {
@@ -89,6 +135,56 @@ MSG
 	return 1
 }
 
+# Stops a process and all its descendants. It is frozen first so that it cannot
+# start new children while they are being collected.
+kill_tree() {
+	local child
+	kill -STOP "$1" 2>/dev/null || return 0
+	for child in $(pgrep -P "$1"); do
+		kill_tree "$child"
+	done
+	kill -TERM "$1" 2>/dev/null
+	kill -CONT "$1" 2>/dev/null
+	stopped="$stopped $1"
+}
+
+# interrupted ID BUILD_DIR
+# The background jobs ignore SIGINT, so Ctrl-C has to be passed on as SIGTERM.
+interrupted() {
+	trap '' INT TERM
+	set +e
+	set +f
+	local pid tries=0 name left
+	echo "Interrupted; stopping this run..." >&2
+	stopped=
+	for pid in $(jobs -p); do
+		kill_tree "$pid"
+	done
+	wait 2>/dev/null
+	# wait only covers direct children; give the rest up to 30 s to exit.
+	for pid in $stopped; do
+		while kill -0 "$pid" 2>/dev/null; do
+			if [ "$tries" -ge 30 ]; then
+				echo "warning: process $pid is still running" >&2
+				break
+			fi
+			tries=$((tries + 1))
+			sleep 1
+		done
+	done
+	cat "$2"/*.report 2>/dev/null
+	left=$(lima list -q 2>/dev/null | grep "^sp-test-$1-")
+	if [ -z "$left" ]; then
+		echo "No clones of this run are left."
+	else
+		echo "Clones left by this run:"
+		for name in $left; do
+			echo "  $name   delete it: limactl delete -f $name"
+		done
+	fi
+	exit 130
+}
+
 run_tests() {
 	local jobs=${JOBS:-1}
 	case $jobs in
@@ -122,32 +218,34 @@ run_tests() {
 		go build -trimpath -ldflags "-X main.version=$version" -o "$build/simple-panel" ./cmd/simple-panel
 	)
 
-	trap 'echo "Interrupted; clones may be left: limactl list | grep sp-test-'"$id"'" >&2; exit 130' INT TERM
+	# shellcheck disable=SC2064 # expand id and build now, they are local
+	trap "interrupted '$id' '$build'" INT TERM
 
 	# Run in batches of $jobs and stop after a failing batch, so that kept
-	# (still running) clones never add up to more than two.
-	local n=0 failed=0 i pids
+	# (still running) clones never add up to more than two. Tests always run in
+	# background jobs: that way the INT trap runs at once, during "wait".
+	local n=0 failed=0 i count pids
 	while [ $# -gt 0 ] && [ "$failed" -eq 0 ]; do
 		pids=()
-		i=0
-		while [ $# -gt 0 ] && [ "$i" -lt "$jobs" ]; do
+		count=0
+		while [ $# -gt 0 ] && [ "$count" -lt "$jobs" ]; do
 			n=$((n + 1))
-			i=$((i + 1))
+			count=$((count + 1))
 			if [ "$jobs" -eq 1 ]; then
-				run_in_clone "sp-test-$id-$n" "$1" "$build" || failed=1
+				run_in_clone "sp-test-$id-$n" "$1" "$build" &
 			else
-				run_in_clone "sp-test-$id-$n" "$1" "$build" >"$build/$n.report" 2>&1 &
-				pids[i]=$!
+				run_in_clone "sp-test-$id-$n" "$1" "$build" >"$build/$count.report" 2>&1 &
 			fi
+			pids[count]=$!
 			shift
 		done
-		if [ "$jobs" -gt 1 ]; then
-			local first=$((n - i))
-			for i in $(seq 1 "$i"); do
-				wait "${pids[i]}" || failed=1
-				cat "$build/$((first + i)).report"
-			done
-		fi
+		for i in $(seq 1 "$count"); do
+			wait "${pids[i]}" || failed=1
+			if [ "$jobs" -gt 1 ]; then
+				cat "$build/$i.report"
+				rm "$build/$i.report"
+			fi
+		done
 	done
 
 	if [ "$failed" -ne 0 ]; then
