@@ -328,6 +328,33 @@ func TestSiteUserCannotFreezeTheAgent(t *testing.T) {
 	}
 }
 
+func TestRunAsReportsWhatCannotBeExecuted(t *testing.T) {
+	_, dir := newSite(t)
+	plain := filepath.Join(dir, "plain")
+	if err := os.WriteFile(plain, []byte("#!/bin/true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	chown(t, plain)
+
+	for path, code := range map[string]int{
+		filepath.Join(dir, "missing"): 127,
+		plain:                         126,
+	} {
+		_, err := sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{Path: path, As: &siteCred})
+		var exit *sysrun.ExitError
+		if !errors.As(err, &exit) {
+			t.Errorf("%s: error = %v (%T), want *ExitError", path, err, err)
+			continue
+		}
+		if exit.Cmd != path || exit.Code != code || !strings.Contains(exit.Stderr, path) {
+			t.Errorf("%s: ExitError = %+v with Stderr %q, want code %d and a reason", path, exit, exit.Stderr, code)
+		}
+		if msg := err.Error(); !strings.Contains(msg, path) || strings.Contains(msg, "setpriv") {
+			t.Errorf("message = %q, want it to name %s only", msg, path)
+		}
+	}
+}
+
 func TestFsopRefusesToRunAsRoot(t *testing.T) {
 	dir := t.TempDir()
 	out, err := exec.Command("/usr/bin/simple-panel", "fsop", "mkdir-all", dir, "d", "0755").CombinedOutput()

@@ -39,6 +39,9 @@ func helper(mode string, args []string) int {
 	case "echo-stdin-and-fail":
 		io.Copy(os.Stderr, os.Stdin)
 		return 3
+	case "print-and-fail":
+		fmt.Println("x")
+		return 3
 	case "cat":
 		io.Copy(os.Stdout, os.Stdin)
 	case "flood": // flood STDOUT_BYTES STDERR_BYTES

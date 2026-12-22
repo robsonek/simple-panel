@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -114,6 +115,12 @@ func TestRunRejectsInvalidCommands(t *testing.T) {
 		"root group":    {Path: "/usr/bin/true", As: &Cred{UID: 1000, GID: 0}},
 		"zero Cred":     {Path: "/usr/bin/true", As: &Cred{}},
 		"malformed Env": {Path: "/usr/bin/true", Env: []string{"NOVALUE"}},
+		// setresuid and setresgid take -1 as "do not change".
+		"unchanged user":  {Path: "/usr/bin/true", As: &Cred{UID: math.MaxUint32, GID: 1000}},
+		"unchanged group": {Path: "/usr/bin/true", As: &Cred{UID: 1000, GID: math.MaxUint32}},
+		"translation path for another user": {
+			Path: "/usr/bin/true", Env: []string{"LANGUAGE=../../tmp"}, As: &Cred{UID: 1000, GID: 1000},
+		},
 		"loader variable for another user": {
 			Path: "/usr/bin/true", Env: []string{"LD_PRELOAD=/tmp/x.so"}, As: &Cred{UID: 1000, GID: 1000},
 		},
@@ -276,6 +283,23 @@ func TestRunReportsStdinAndStdoutErrors(t *testing.T) {
 	c.Stdout = w
 	if _, err := (Exec{}).Run(t.Context(), c); !errors.Is(err, broken) {
 		t.Errorf("error = %v, want the one of Stdout", err)
+	}
+}
+
+func TestRunReportsStdoutErrorNextToExitError(t *testing.T) {
+	broken := errors.New("destination broke")
+	r, w := io.Pipe()
+	r.CloseWithError(broken)
+	c := helperCmd(t, "print-and-fail")
+	c.Stdout = w
+
+	_, err := Exec{}.Run(t.Context(), c)
+	var exit *ExitError
+	if !errors.As(err, &exit) || exit.Code != 3 {
+		t.Errorf("error = %v, want an ExitError with code 3", err)
+	}
+	if !errors.Is(err, broken) {
+		t.Errorf("error = %v, want it to include the one of Stdout", err)
 	}
 }
 

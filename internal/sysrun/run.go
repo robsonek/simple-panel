@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,12 +48,16 @@ var baseEnv = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}
 // captures. The program was not interrupted and exited successfully.
 var ErrOutputTooLarge = errors.New("output too large to capture")
 
-// Cred is the unprivileged identity a program runs with. Neither ID may be 0.
+// Cred is the unprivileged identity a program runs with. Neither ID may be 0 or
+// 4294967295, which is -1 to the system calls and means "keep the current one".
 type Cred struct{ UID, GID uint32 }
 
 func (c Cred) validate() error {
 	if c.UID == 0 || c.GID == 0 {
 		return fmt.Errorf("refusing to use UID %d and GID %d: neither may be 0", c.UID, c.GID)
+	}
+	if c.UID == math.MaxUint32 || c.GID == math.MaxUint32 {
+		return fmt.Errorf("refusing to use UID %d and GID %d: %d would keep the current one", c.UID, c.GID, uint32(math.MaxUint32))
 	}
 	return nil
 }
@@ -76,16 +81,21 @@ type Cmd struct {
 	// Stdout receives the output as it is produced and without a size limit.
 	// If nil, the output is captured in Result.Stdout.
 	//
-	// If Run returns nil or an *ExitError, Stdout has received everything and is
-	// no longer in use. After any other error it may be incomplete, and a Write
-	// may still be in progress; the caller may then only close it, as above.
+	// If Run returns nil or an *ExitError, Stdout is no longer in use and has
+	// received everything, unless it failed itself: that error is then joined to
+	// the *ExitError. After any other error it may be incomplete, and a Write may
+	// still be in progress; the caller may then only close it, as above.
 	//
 	// A *bytes.Buffer, *bytes.Reader or *strings.Reader never blocks. As Stdin or
 	// Stdout it is never in use after Run has returned.
 	Stdout io.Writer
 	// As runs the program as another user, without supplementary groups or
-	// capabilities and unable to regain any privileges through setuid programs.
-	// If nil, it runs with the identity of the calling process.
+	// capabilities. If nil, it runs with the identity of the calling process.
+	//
+	// no_new_privs is set as well, so setuid and setgid helpers do not work for
+	// the program and its children. The program is started by setpriv with
+	// execvp, which runs an executable text file without a "#!" line through
+	// /bin/sh, still as that user.
 	//
 	// If the program cannot be executed, As turns that into an *ExitError with
 	// Code 126 or 127, the reason being in Stderr.
@@ -119,7 +129,7 @@ func (c Cmd) Validate() error {
 
 // loaderVariable matches what makes the C library load code or data from
 // elsewhere.
-var loaderVariable = regexp.MustCompile(`^(LD_.*|GCONV_PATH|GLIBC_TUNABLES|LOCPATH|NLSPATH)$`)
+var loaderVariable = regexp.MustCompile(`^(LD_.*|GCONV_PATH|GLIBC_TUNABLES|LANGUAGE|LOCPATH|NLSPATH)$`)
 
 // commandLine returns the program to start and its arguments.
 //
@@ -173,8 +183,8 @@ func (e *ExitError) Error() string {
 // Runner starts programs. Exec is the real one; tests use sysruntest.Fake.
 type Runner interface {
 	// Run runs c and waits for it to end. A non-zero exit status is reported as
-	// *ExitError, and a cancelled ctx as ctx.Err(). Result is filled in as far
-	// as possible even when there is an error.
+	// *ExitError, to be found with errors.As, and a cancelled ctx as ctx.Err().
+	// Result is filled in as far as possible even when there is an error.
 	Run(ctx context.Context, c Cmd) (Result, error)
 }
 
@@ -231,7 +241,11 @@ func (Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 		// Not an ExitError, because that promises that Stdout is not in use.
 		err = fmt.Errorf("%v, but its output could not be delivered: %w", cmd.ProcessState, stdoutErr)
 	case errors.As(err, &exit):
-		return res, &ExitError{Cmd: c.Path, Code: exit.ExitCode(), Stderr: res.Stderr}
+		err = &ExitError{Cmd: c.Path, Code: exit.ExitCode(), Stderr: res.Stderr}
+		if stdoutErr != nil && !abandoned {
+			err = errors.Join(err, fmt.Errorf("write stdout: %w", stdoutErr))
+		}
+		return res, err
 	case err != nil:
 	case stdinErr != nil:
 		err = fmt.Errorf("read stdin: %w", stdinErr)
