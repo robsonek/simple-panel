@@ -244,7 +244,8 @@ func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo, w *waiter) erro
 
 	configChanged := preferences.changed() || source.changed()
 	indexed := repo.indexed()
-	if !ring.changed() && !configChanged && indexed {
+	// With a key that has expired, only a download tells whether apt still works.
+	if usable && !ring.changed() && !configChanged && indexed {
 		return checkSources(ctx, r)
 	}
 
