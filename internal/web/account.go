@@ -28,7 +28,7 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	ctx, cancel := context.WithTimeout(r.Context(), s.authTimeout)
 	defer cancel()
 	session := visitOf(r).session
-	err := s.Auth.ChangePassword(ctx, session, r.PostForm.Get("current"), next, r.PostForm.Get("code"))
+	cookie, err := s.Auth.ChangePassword(ctx, session, r.PostForm.Get("current"), next, r.PostForm.Get("code"))
 	if err == auth.ErrPasswordLength {
 		return again(http.StatusUnprocessableEntity, accountForm{Errors: map[string]string{"password": sentence(err)}})
 	}
@@ -41,6 +41,7 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 		return again(status, accountForm{Error: message})
 	}
 	s.audit(r, session.Login, "password.change", session.Login, resultOK)
+	http.SetCookie(w, cookie) // the session goes on with another token
 	http.Redirect(w, r, "/account?changed", http.StatusSeeOther)
 	return nil
 }
