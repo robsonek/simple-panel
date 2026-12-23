@@ -305,6 +305,13 @@ func (a *Agent) ensureSiteDirs(spec api.SiteSpec, uid int) error {
 	if err := a.ensureDir(filepath.Dir(certificatePath(spec.Domain)), 0o700, 0, 0); err != nil {
 		return err
 	}
+	// The setup of an earlier version did not make this one. The agent does when it
+	// starts, but a site must not depend on whether that has worked.
+	if spec.Access.BasicAuth != nil {
+		if err := a.ensureDir(passwordDir, 0o711, 0, 0); err != nil {
+			return err
+		}
+	}
 	// The site may read its logs, but only write to the one for PHP.
 	if err := a.ensureDir(siteLogs(spec.Domain), 0o750, 0, uid); err != nil {
 		return err

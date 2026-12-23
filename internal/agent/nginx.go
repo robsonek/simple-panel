@@ -302,6 +302,15 @@ var baseDirs = []struct {
 	{filepath.Dir(nginxDropIn), 0o755},
 }
 
+func (a *Agent) ensureBaseDirs() error {
+	for _, dir := range baseDirs {
+		if err := a.ensureDir(dir.path, dir.mode, 0, 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	if p == nil {
 		p = func(string) {}
@@ -311,10 +320,8 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	} else if !ok {
 		return errors.New("nginx is not installed")
 	}
-	for _, dir := range baseDirs {
-		if err := a.ensureDir(dir.path, dir.mode, 0, 0); err != nil {
-			return err
-		}
+	if err := a.ensureBaseDirs(); err != nil {
+		return err
 	}
 	if err := a.ensureLogRotation(ctx); err != nil {
 		return err
@@ -382,7 +389,7 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 }
 
 // UpdateNginxBase gives a server that was set up by an earlier version of the panel
-// the main configuration of this one, and the virtual host of the panel itself. The
+// the directories and the main configuration of this one, and the virtual host of the panel itself. The
 // agent calls it when it starts.
 func (a *Agent) UpdateNginxBase(ctx context.Context) {
 	switch changed, err := a.updateNginxBase(ctx); {
@@ -402,6 +409,10 @@ func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
 		return false, err
 	}
 	defer release()
+	// This version may need some that the setup of an earlier one did not make.
+	if err := a.ensureBaseDirs(); err != nil {
+		return false, err
+	}
 	if err := a.ensureLogRotation(ctx); err != nil {
 		return false, err
 	}

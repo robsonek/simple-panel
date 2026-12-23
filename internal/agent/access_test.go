@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/netip"
 	"os"
 	"slices"
@@ -108,6 +109,40 @@ func TestInvalidAccessIsRefused(t *testing.T) {
 	}
 	if len(s.lines()) > 0 {
 		t.Errorf("ran %q", s.lines())
+	}
+}
+
+// A server that was set up before there were passwords has no directory for them.
+func TestPasswordsAfterAnUpgrade(t *testing.T) {
+	upgraded := func() *server {
+		s := newServer(t)
+		s.running[nginxService] = true
+		s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+		if err := os.Remove(s.at(passwordDir)); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	hasDir := func(s *server) {
+		t.Helper()
+		if wrong, err := s.checkOwner(passwordDir, fs.ModeDir|0o711, 0, 0); wrong != "" || err != nil {
+			t.Errorf("%s %v", wrong, err)
+		}
+	}
+	s := upgraded()
+	if _, err := s.updateNginxBase(t.Context()); err != nil {
+		t.Error(err)
+	}
+	hasDir(s)
+
+	// The update at the start of the agent has not worked, or not yet.
+	s = upgraded()
+	spec := staticSite(t, "a.test")
+	spec.Access.BasicAuth = &api.BasicAuth{User: "bob", Hash: someHash}
+	s.apply(spec)
+	hasDir(s)
+	if got := s.read(passwordPath(spec.Domain)); got != "bob:"+someHash+"\n" {
+		t.Errorf("file %q", got)
 	}
 }
 
