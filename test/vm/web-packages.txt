@@ -1,0 +1,11 @@
+nginx
+mariadb-server
+php8.3-fpm
+php8.3-cli
+php8.3-mysql
+php8.4-fpm
+php8.4-cli
+php8.4-mysql
+php8.5-fpm
+php8.5-cli
+php8.5-mysql

@@ -1,7 +1,8 @@
 GOVULNCHECK_VERSION := v1.11.0
 JOBS ?= 1
+BASE ?= clean
 
-.PHONY: check fmt-check vet test vulncheck shellcheck verify-frontend vm-base vm-test
+.PHONY: check fmt-check vet test vulncheck shellcheck verify-frontend vm-base vm-base-web vm-test
 
 check: fmt-check vet test vulncheck shellcheck verify-frontend
 
@@ -30,6 +31,11 @@ verify-frontend:
 vm-base:
 	test/vm/run.sh base
 
+# A clone of the base VM with nginx, PHP and MariaDB (test/vm/web-packages.txt).
+vm-base-web:
+	test/vm/run.sh base-web
+
 # RUN takes one test name or several in quotes; JOBS=2 runs two at a time.
+# Tests that call needWebBase also need BASE=web.
 vm-test:
-	RUN='$(RUN)' JOBS='$(JOBS)' test/vm/run.sh test
+	RUN='$(RUN)' BASE='$(BASE)' JOBS='$(JOBS)' test/vm/run.sh test
