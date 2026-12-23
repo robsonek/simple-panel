@@ -33,6 +33,7 @@ type NewJob struct {
 type Job struct {
 	ID int64
 	NewJob
+	Actor      string // the login of ActorID, empty for the panel itself
 	Status     JobStatus
 	Message    string // for the user, set when the job ends
 	CreatedAt  time.Time
@@ -118,6 +119,17 @@ func (s *Store) FinishJob(ctx context.Context, jobID int64, status JobStatus, me
 	return nil
 }
 
+// RequeueJob puts a running job that has not done anything yet back into the
+// queue, where it keeps its place.
+func (s *Store) RequeueJob(ctx context.Context, jobID int64) error {
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE jobs SET status = 'queued', started_at = NULL WHERE id = ? AND status = 'running'", jobID)
+	if err := requireRow(res, err, errors.New("it is not running")); err != nil {
+		return fmt.Errorf("requeue job %d: %w", jobID, err)
+	}
+	return nil
+}
+
 // InterruptRunningJobs marks the jobs that were running when the panel stopped
 // as interrupted, and returns how many there were.
 func (s *Store) InterruptRunningJobs(ctx context.Context, now time.Time) (int64, error) {
@@ -159,17 +171,46 @@ func (s *Store) JobWithLog(ctx context.Context, jobID int64) (Job, []LogLine, er
 	return job, log, nil
 }
 
+// RecentJobs returns up to limit jobs, the newest first.
+func (s *Store) RecentJobs(ctx context.Context, limit int) ([]Job, error) {
+	rows, err := s.db.QueryContext(ctx, selectJob+" ORDER BY jobs.id DESC LIMIT ?", limit)
+	if err != nil {
+		return nil, fmt.Errorf("list jobs: %w", err)
+	}
+	defer rows.Close()
+	var jobs []Job
+	for rows.Next() {
+		job, err := scanJob(rows)
+		if err != nil {
+			return nil, fmt.Errorf("list jobs: %w", err)
+		}
+		jobs = append(jobs, job)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list jobs: %w", err)
+	}
+	return jobs, nil
+}
+
 func jobByID(ctx context.Context, tx *sql.Tx, id int64) (Job, error) {
-	job := Job{ID: id}
+	job, err := scanJob(tx.QueryRowContext(ctx, selectJob+" WHERE jobs.id = ?", id))
+	return job, notFound(err)
+}
+
+// selectJob selects what scanJob reads.
+const selectJob = `
+	SELECT jobs.id, op, title, payload, actor_id, coalesce(login, ''), status, message, jobs.created_at, started_at, finished_at
+	FROM jobs LEFT JOIN users ON users.id = actor_id`
+
+func scanJob(row interface{ Scan(...any) error }) (Job, error) {
+	var job Job
 	var payload string
 	var actor, started, finished sql.NullInt64
 	var created int64
-	err := tx.QueryRowContext(ctx, `
-		SELECT op, title, payload, actor_id, status, message, created_at, started_at, finished_at
-		FROM jobs WHERE id = ?`, id).
-		Scan(&job.Op, &job.Title, &payload, &actor, &job.Status, &job.Message, &created, &started, &finished)
+	err := row.Scan(&job.ID, &job.Op, &job.Title, &payload, &actor, &job.Actor,
+		&job.Status, &job.Message, &created, &started, &finished)
 	if err != nil {
-		return Job{}, notFound(err)
+		return Job{}, err
 	}
 	job.Payload = json.RawMessage(payload)
 	job.ActorID = actor.Int64

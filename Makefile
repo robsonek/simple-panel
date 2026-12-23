@@ -1,9 +1,9 @@
 GOVULNCHECK_VERSION := v1.11.0
 JOBS ?= 1
 
-.PHONY: check fmt-check vet test vulncheck shellcheck vm-base vm-test
+.PHONY: check fmt-check vet test vulncheck shellcheck verify-frontend vm-base vm-test
 
-check: fmt-check vet test vulncheck shellcheck
+check: fmt-check vet test vulncheck shellcheck verify-frontend
 
 fmt-check:
 	@unformatted="$$(gofmt -l .)" || exit 1; \
@@ -22,6 +22,10 @@ vulncheck:
 
 shellcheck:
 	find . -name '*.sh' -not -path './dist/*' -not -path './.superpowers/*' -exec shellcheck {} +
+
+# The vendored frontend files must be the ones web-vendor.lock records.
+verify-frontend:
+	scripts/vendor-frontend.sh verify
 
 vm-base:
 	test/vm/run.sh base

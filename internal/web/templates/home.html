@@ -1,0 +1,26 @@
+{{define "content" -}}
+<h1>{{.Title}}</h1>
+{{if .Data -}}
+<div class="card">
+  <table class="table table-vcenter card-table job-table">
+    <caption class="visually-hidden">Recent jobs, the newest first</caption>
+    <thead><tr><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Started by</th><th scope="col">Added</th></tr></thead>
+    <tbody>
+    {{range .Data -}}
+    <tr>
+      <td class="job-title"><a href="/jobs/{{.ID}}">{{.Title}}</a></td>
+      <td class="job-state">{{template "job-status" .Status}}</td>
+      <td>{{or .Actor "panel"}}</td>
+      <td>{{template "time" .CreatedAt}}</td>
+    </tr>
+    {{end -}}
+    </tbody>
+  </table>
+</div>
+{{- else -}}
+<div class="card card-body empty-note">
+  <p><strong>No jobs yet.</strong></p>
+  <p class="mb-0">Every change to this server runs as a job. Its progress and result will be listed here.</p>
+</div>
+{{- end}}
+{{- end}}

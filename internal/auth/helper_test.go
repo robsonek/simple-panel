@@ -68,7 +68,7 @@ func (p *panel) redeem(token, login, password string) *account {
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	codes, err := p.RedeemSetupToken(p.t.Context(), token, login, password, pending.TOTP.Code(p.time))
+	codes, _, err := p.RedeemSetupToken(p.t.Context(), token, login, password, pending.TOTP.Code(p.time))
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func (p *panel) redeem(token, login, password string) *account {
 func (p *panel) login(a *account) (*Session, *http.Cookie) {
 	p.t.Helper()
 	p.sleep(totpPeriod)
-	cookie, err := p.Login(p.t.Context(), a.login, a.password, a.totp.Code(p.time), home)
+	cookie, _, err := p.Login(p.t.Context(), a.login, a.password, a.totp.Code(p.time), home)
 	if err != nil {
 		p.t.Fatal(err)
 	}

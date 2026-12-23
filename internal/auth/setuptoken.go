@@ -94,12 +94,24 @@ func (s *Service) setupToken(ctx context.Context, token string) (store.SetupToke
 // secret; it does not work for a login afterwards. For a reset, login must be
 // that of the account. After ErrInvalidLogin, ErrLoginTaken, ErrPasswordLength
 // or ErrSetupCode the link still works.
-func (s *Service) RedeemSetupToken(ctx context.Context, token, login, password, code string) ([]string, error) {
+//
+// The account is the login as it is stored, for the audit log: that of the new
+// account, or of the one to reset, also if there is an error. It is empty if the
+// link was to create an account and did not.
+func (s *Service) RedeemSetupToken(ctx context.Context, token, login, password, code string) (recovery []string, account string, err error) {
 	t, err := s.setupToken(ctx, token)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	login = normalizeLogin(login)
+	recovery, err = s.redeem(ctx, t, login, password, code)
+	if err != nil {
+		return nil, t.Login, err
+	}
+	return recovery, login, nil
+}
+
+func (s *Service) redeem(ctx context.Context, t store.SetupToken, login, password, code string) ([]string, error) {
 	if login == "" || t.UserID != 0 && login != t.Login {
 		return nil, ErrInvalidLogin
 	}

@@ -1,0 +1,54 @@
+{{define "layout" -}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"historyCacheSize":0}'>
+<title>{{.Title}} · simple-panel</title>
+<link rel="icon" href="{{static "icon.svg"}}">
+<link rel="stylesheet" href="{{static "vendor/tabler/tabler.min.css"}}">
+<link rel="stylesheet" href="{{static "app.css"}}">
+<script src="{{static "app.js"}}"></script>
+<script src="{{static "vendor/htmx/htmx.min.js"}}" defer></script>
+</head>
+<body>
+{{- $page := .}}
+<a class="skip-link" href="#main">Skip to the content</a>
+{{if .Session -}}
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="/">{{template "brand"}}</a>
+    <nav class="main-menu" aria-label="Main menu">
+      {{range menu -}}
+      <a href="{{.Path}}"{{if current $page.Path .Path .Section}} aria-current="page"{{end}}>{{.Label}}</a>
+      {{end -}}
+    </nav>
+    <form class="sign-out" method="post" action="/logout">
+      <span class="sign-out-name">{{.Session.Login}}</span>
+      <button class="btn btn-sm">Sign out</button>
+    </form>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+{{template "content" .}}
+</main>
+{{- else -}}
+<main id="main" class="container-tight content content-narrow">
+<p class="brand">{{template "brand"}}</p>
+{{template "content" .}}
+</main>
+{{- end}}
+<footer class="site-footer">
+  <div class="theme-switch" role="group" aria-labelledby="theme-label" data-js hidden>
+    <span id="theme-label">Theme</span>
+    <button type="button" data-theme-choice="system">System</button>
+    <button type="button" data-theme-choice="light">Light</button>
+    <button type="button" data-theme-choice="dark">Dark</button>
+  </div>
+</footer>
+</body>
+</html>
+{{end}}
+
+{{define "brand"}}<img src="{{static "icon.svg"}}" alt="" width="24" height="24">simple-panel{{end}}

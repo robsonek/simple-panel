@@ -73,14 +73,23 @@ func normalizeLogin(typed string) string {
 // recovery code, for a request from addr. It uses the code up and returns the
 // cookie of a new session. The error is ErrInvalidCredentials,
 // ErrTooManyAttempts, or the reason why nothing could be checked.
-func (s *Service) Login(ctx context.Context, login, password, code string, addr netip.Addr) (*http.Cookie, error) {
+//
+// The account is the login as it is stored, also if there is an error, and
+// empty if no such account exists or it could not be looked up. It is for the
+// audit log only: an answer that depends on it tells who has an account.
+func (s *Service) Login(ctx context.Context, login, password, code string, addr netip.Addr) (cookie *http.Cookie, account string, err error) {
 	login = normalizeLogin(login)
 	u, err := s.store.UserByLogin(ctx, login)
 	if errors.Is(err, store.ErrNotFound) {
 		u = s.dummy
 	} else if err != nil {
-		return nil, err
+		return nil, "", err
 	}
+	cookie, err = s.logIn(ctx, u, login, password, code, addr)
+	return cookie, u.Login, err // the dummy has no login
+}
+
+func (s *Service) logIn(ctx context.Context, u store.User, login, password, code string, addr netip.Addr) (*http.Cookie, error) {
 	// It would be refused without computing a hash, for any account alike, and
 	// the size of the limiter relies on every counted failure costing one.
 	if len(password) > maxPassword {
@@ -111,7 +120,7 @@ func (s *Service) Login(ctx context.Context, login, password, code string, addr 
 // Failures of Reauth and ChangePassword count together, per account and
 // whatever the address, and separately from failed logins: neither blocks the
 // other.
-func (s *Service) Reauth(ctx context.Context, session *Session, code string, _ netip.Addr) error {
+func (s *Service) Reauth(ctx context.Context, session *Session, code string) error {
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
 		return err
@@ -133,12 +142,12 @@ func (s *Service) Reauth(ctx context.Context, session *Session, code string, _ n
 // have a copy of the present one.
 // It requires the current password and a code, is limited like Reauth, and
 // returns ErrPasswordLength for the new password.
-func (s *Service) ChangePassword(ctx context.Context, session *Session, current, next, code string, _ netip.Addr) (*http.Cookie, error) {
+func (s *Service) ChangePassword(ctx context.Context, session *Session, current, next, code string) (*http.Cookie, error) {
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
 		return nil, err
 	}
-	if len(next) < minPassword || len(next) > maxPassword {
+	if len(next) < MinPassword || len(next) > maxPassword {
 		return nil, ErrPasswordLength
 	}
 	if len(current) > maxPassword {

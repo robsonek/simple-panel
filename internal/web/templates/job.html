@@ -1,0 +1,46 @@
+{{define "content" -}}
+<p class="back"><a href="/">All jobs</a></p>
+<h1>{{.Title}}</h1>
+{{/* Screen readers announce changes only in an element that was there before. */ -}}
+<p class="visually-hidden" id="job-result" role="status"></p>
+{{template "job-progress" .Data}}
+{{- end}}
+
+{{/* The status and log of a job. It replaces itself every second until the job
+     has ended. Argument: a jobView. */}}
+{{define "job-progress" -}}
+<div class="card" id="job-progress"{{if .Active}} hx-get="/jobs/{{.ID}}/progress?seen={{.Seen}}" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
+  <div class="card-body">
+    {{template "job-status" .Status}}
+    {{if eq .Status "interrupted" -}}
+    <p class="job-message">The panel was restarted or lost contact with the server agent while this job ran. The change may be complete, partial or missing. Check the result before you start it again.</p>
+    {{- end}}
+    {{if .NoAgent -}}
+    <p class="job-message">The panel is waiting for its agent, the service that makes the changes on this server. The job starts as soon as the agent can be reached. If this takes more than a minute, check the service on the server.</p>
+    {{- end}}
+    {{with .Message}}<p class="job-message">{{.}}</p>{{end}}
+    <dl class="job-facts">
+      <div><dt>Started by</dt><dd>{{or .Actor "panel"}}</dd></div>
+      <div><dt>Added</dt><dd>{{template "time" .CreatedAt}}</dd></div>
+      {{if not .StartedAt.IsZero}}<div><dt>Started</dt><dd>{{template "time" .StartedAt}}</dd></div>{{end}}
+      {{if not .FinishedAt.IsZero}}<div><dt>Ended</dt><dd>{{template "time" .FinishedAt}}</dd></div>{{end}}
+    </dl>
+  </div>
+  <div class="card-body">
+    <h2>Log</h2>
+    {{if .Log -}}
+    <ol class="job-log">
+      {{range .Log}}<li><time datetime="{{machine .At}}">{{clock .At}}</time> <span>{{.Text}}</span></li>
+      {{end -}}
+    </ol>
+    {{- else if and (eq .Status "queued") (not .NoAgent) -}}
+    <p class="mb-0">Jobs run one at a time. This one starts when those before it have ended.</p>
+    {{- else -}}
+    <p class="mb-0">Nothing {{if .Active}}yet{{else}}was logged{{end}}.</p>
+    {{- end}}
+  </div>
+</div>
+{{- if and .Fragment (not .Active)}}
+<div id="job-result" hx-swap-oob="innerHTML">Job ended: {{(status .Status).Label}}.</div>
+{{- end}}
+{{- end}}

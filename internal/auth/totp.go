@@ -53,6 +53,11 @@ func (t TOTP) Verify(code string, now time.Time, lastStep int64) (step int64, ok
 	return step, ok
 }
 
+// Text returns the secret in the form that people type into an app.
+func (t TOTP) Text() string {
+	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(t.Secret)
+}
+
 // URI returns the otpauth:// address that authenticator apps read from a QR
 // code. The account may be empty.
 func (t TOTP) URI(issuer, account string) string {
@@ -63,6 +68,5 @@ func (t TOTP) URI(issuer, account string) string {
 		label += ":" + escape(account)
 	}
 	return fmt.Sprintf("otpauth://totp/%s?secret=%s&issuer=%s&algorithm=SHA1&digits=%d&period=%d",
-		label, base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(t.Secret),
-		escape(issuer), totpDigits, totpPeriod/time.Second)
+		label, t.Text(), escape(issuer), totpDigits, totpPeriod/time.Second)
 }

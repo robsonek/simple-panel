@@ -9,6 +9,10 @@ import (
 	"net"
 )
 
+// ErrNotConnected means that there was no connection to the agent, so it has
+// received nothing and the call can be repeated safely.
+var ErrNotConnected = errors.New("cannot connect to the agent")
+
 // Client calls operations of the agent. It may be used concurrently; each Call
 // has its own connection.
 type Client struct {
@@ -22,11 +26,34 @@ func NewClient(socketPath string) *Client {
 	}}
 }
 
+func (c *Client) connect(ctx context.Context) (net.Conn, error) {
+	conn, err := c.dial(ctx)
+	if err != nil {
+		if ctx.Err() != nil { // the reason why it failed
+			err = ctx.Err()
+		}
+		return nil, fmt.Errorf("%w: %w", ErrNotConnected, err)
+	}
+	return conn, nil
+}
+
+// Ping reports whether the agent accepts connections, without asking it for
+// anything. The error is ErrNotConnected.
+func (c *Client) Ping(ctx context.Context) error {
+	conn, err := c.connect(ctx)
+	if err != nil {
+		return err
+	}
+	return conn.Close()
+}
+
 // Call runs an operation and returns its result. It passes progress messages to
 // p, which may be nil, from the calling goroutine.
 //
-// An error reported by the agent is an *Error. Any other error means that there
-// was no usable answer, so a state-changing operation may or may not have run.
+// An error reported by the agent is an *Error. An error that is ErrNotConnected,
+// to be found with errors.Is, means that nothing was sent. Any other error means
+// that there was no usable answer, so a state-changing operation may or may not
+// have run.
 // Cancelling ctx closes the connection, which does not stop a state-changing
 // operation that is already running.
 func Call[Req, Resp any](ctx context.Context, c *Client, op string, req Req, p Progress) (Resp, error) {
@@ -38,6 +65,7 @@ func Call[Req, Resp any](ctx context.Context, c *Client, op string, req Req, p P
 		return resp, reported
 	case err == nil:
 		err = json.Unmarshal(result, &resp)
+	case errors.Is(err, ErrNotConnected):
 	case ctx.Err() != nil: // the reason why the connection broke
 		err = ctx.Err()
 	}
@@ -57,7 +85,7 @@ func (c *Client) call(ctx context.Context, op string, req any, p Progress) (json
 	if err != nil {
 		return nil, err
 	}
-	conn, err := c.dial(ctx)
+	conn, err := c.connect(ctx)
 	if err != nil {
 		return nil, err
 	}

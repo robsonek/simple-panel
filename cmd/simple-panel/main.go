@@ -11,7 +11,8 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-const usage = `usage: simple-panel agent [--socket PATH] [--user NAME]
+const usage = `usage: simple-panel serve [--listen unix:PATH|HOST:PORT] [--db PATH] [--agent-socket PATH] [--socket-group NAME]
+       simple-panel agent [--socket PATH] [--user NAME]
        simple-panel version`
 
 func main() {
@@ -28,6 +29,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "version":
 		fmt.Fprintln(stdout, version)
 		return 0
+	case "serve":
+		return serve(context.Background(), args[1:], stderr)
 	case "agent":
 		return agent(context.Background(), args[1:], stderr)
 	case "fsop": // internal, started by sysrun.SiteFS

@@ -1,0 +1,15 @@
+{{define "content" -}}
+<h1>{{.Title}}</h1>
+<p class="lead-text">Your account is ready. These codes let you in if you lose your authenticator app.</p>
+<div class="card card-body">
+  <div class="alert alert-warning" role="status"><strong>They are shown only now.</strong> Store them in a password manager or print them before you leave this page.</div>
+  <ul class="recovery-codes" id="recovery-codes">
+    {{range .Data}}<li><code>{{.}}</code></li>
+    {{end -}}
+  </ul>
+  <p><button type="button" class="btn" data-copy="recovery-codes" data-js hidden>Copy all codes</button></p>
+  <p>Each code works once, in place of a code from the app.</p>
+  <p><strong>Before you sign in:</strong> the code you have just entered cannot be used again. Wait until the app shows the next one, up to 30 seconds.</p>
+  <a class="btn btn-primary w-100" href="/login">I have stored the codes, go to sign in</a>
+</div>
+{{- end}}

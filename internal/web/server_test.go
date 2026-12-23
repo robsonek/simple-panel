@@ -1,0 +1,564 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"golang.org/x/net/html"
+)
+
+// path returns a path that a route answers.
+func (rt route) path() (method, path string) {
+	method, path, _ = strings.Cut(rt.pattern, " ")
+	if path == "" {
+		method, path = "GET", rt.pattern
+	}
+	return method, strings.NewReplacer("{id}", "1", "{token}", "x", "{$}", "").Replace(path)
+}
+
+// New routes are covered without a change to this test. To make one public, add
+// it to the list here.
+func TestRoutesNeedASession(t *testing.T) {
+	p := newPanel(t)
+	p.createJob("Secret title")
+	public := []string{"GET /login", "POST /login", "GET /setup/{token}", "POST /setup/{token}", "GET /static/"}
+	for _, rt := range p.routes {
+		if rt.public != slices.Contains(public, rt.pattern) {
+			t.Errorf("%s: public = %v", rt.pattern, rt.public)
+		}
+		if rt.public {
+			continue
+		}
+		method, path := rt.path()
+		if res := p.do(method, path, url.Values{}); !res.redirectsTo("/login") {
+			t.Errorf("%s: %d %q, want a redirect to /login", rt.pattern, res.StatusCode, res.Header.Get("Location"))
+		}
+	}
+	for _, request := range []string{"GET /nothing", "GET /jobs/99", "DELETE /login", "PUT /", "GET /setup"} {
+		method, path, _ := strings.Cut(request, " ")
+		if res := p.do(method, path, nil); !res.redirectsTo("/login") {
+			t.Errorf("%s: %d %q, want a redirect to /login", request, res.StatusCode, res.Header.Get("Location"))
+		}
+	}
+
+	p.cookie = &http.Cookie{Name: "__Host-simple_panel", Value: "forged"}
+	if res := p.get("/"); !res.redirectsTo("/login") {
+		t.Errorf("forged session: %d", res.StatusCode)
+	}
+}
+
+// htmx would follow a redirect and put the login page into the fragment.
+func TestFragmentsWithoutASessionReloadThePage(t *testing.T) {
+	res := newPanel(t).get("/jobs/1/progress", "HX-Request", "true")
+	if res.StatusCode != http.StatusOK || res.Header.Get("HX-Redirect") != "/login" || res.body != "" {
+		t.Errorf("%d %v %q", res.StatusCode, res.Header, res.body)
+	}
+}
+
+func TestARouteIsPrivateByDefault(t *testing.T) {
+	p := newPanel(t)
+	p.handle("GET /new-screen", func(w http.ResponseWriter, r *http.Request) error {
+		t.Error("reached without a session")
+		return nil
+	})
+	if res := p.get("/new-screen"); !res.redirectsTo("/login") {
+		t.Errorf("status %d", res.StatusCode)
+	}
+}
+
+func TestContradictoryRoutesPanic(t *testing.T) {
+	p := newPanel(t)
+	nothing := func(http.ResponseWriter, *http.Request) error { return nil }
+	for name, register := range map[string]func(){
+		"destructive GET":    func() { p.handle("GET /a", nothing, destructive("Delete")) },
+		"destructive, any":   func() { p.handle("/b", nothing, destructive("Delete")) },
+		"destructive public": func() { p.handle("POST /c", nothing, public, destructive("Delete")) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: no panic", name)
+				}
+			}()
+			register()
+		}()
+	}
+}
+
+func TestPostsFromOtherSitesAreRefused(t *testing.T) {
+	p := signedIn(t)
+	before := len(p.audited())
+	posts := 0
+	for _, rt := range p.routes {
+		method, path := rt.path()
+		if method != "POST" {
+			continue
+		}
+		posts++
+		for _, header := range [][]string{
+			{"Origin", "https://evil.example"},
+			{"Origin", "null"},
+			{"Sec-Fetch-Site", "cross-site"},
+			{"Sec-Fetch-Site", "same-site"},
+		} {
+			if res := p.do("POST", path, url.Values{}, header...); res.StatusCode != http.StatusForbidden {
+				t.Errorf("%s with %v: %d, want 403", rt.pattern, header, res.StatusCode)
+			}
+		}
+	}
+	if posts < 4 {
+		t.Errorf("only %d POST routes", posts)
+	}
+	if after := len(p.audited()); after != before {
+		t.Errorf("%d refused requests did something", after-before)
+	}
+	if res := p.do("POST", "/logout", nil, "Origin", "http://example.com"); !res.redirectsTo("/login") {
+		t.Errorf("own origin: %d", res.StatusCode)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	p := signedIn(t)
+	id := p.createJob("Job")
+	p.handle("GET /test/panic", func(http.ResponseWriter, *http.Request) error { panic("test") })
+	p.handle("GET /test/error", func(http.ResponseWriter, *http.Request) error { return errors.New("test") })
+	for request, status := range map[string]int{
+		"GET /":                         200,
+		fmt.Sprintf("GET /jobs/%d", id): 200,
+		"GET /account":                  200,
+		"GET /login":                    303,
+		"GET /nothing":                  404,
+		"GET /setup/x":                  404,
+		"GET /static/nothing":           404,
+		"GET /test/panic":               500,
+		"GET /test/error":               500,
+		"POST /logout":                  403,
+	} {
+		method, path, _ := strings.Cut(request, " ")
+		res := p.do(method, path, nil, "Sec-Fetch-Site", "cross-site")
+		if res.StatusCode != status {
+			t.Errorf("%s: %d, want %d", request, res.StatusCode, status)
+		}
+		checkHeaders(t, request, res, "no-store")
+	}
+	res := p.get(p.static.url("app.css"))
+	if res.StatusCode != 200 {
+		t.Errorf("app.css: %d", res.StatusCode)
+	}
+	checkHeaders(t, "app.css", res, "public, max-age=31536000, immutable")
+}
+
+func checkHeaders(t *testing.T, name string, res response, caching string) {
+	t.Helper()
+	for header, want := range map[string]string{
+		"Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+		"X-Content-Type-Options":  "nosniff",
+		"Referrer-Policy":         "same-origin",
+		"Cache-Control":           caching,
+	} {
+		if got := res.Header.Values(header); !slices.Equal(got, []string{want}) {
+			t.Errorf("%s: %s = %q, want %q", name, header, got, want)
+		}
+	}
+}
+
+func TestErrorsShowNoDetails(t *testing.T) {
+	p := signedIn(t)
+	p.handle("GET /test/panic", func(http.ResponseWriter, *http.Request) error { panic("detail 1") })
+	p.handle("GET /test/error/{token}", func(http.ResponseWriter, *http.Request) error { return errors.New("detail 2") })
+	for _, path := range []string{"/test/panic", "/test/error/token-in-the-path"} {
+		res := p.get(path)
+		if res.StatusCode != 500 || strings.Contains(res.body, "detail") {
+			t.Errorf("%s: %d %s", path, res.StatusCode, res.text())
+		}
+	}
+	log := p.log.String()
+	if !strings.Contains(log, "detail 1") || !strings.Contains(log, "detail 2") {
+		t.Errorf("the log lacks the details: %s", log)
+	}
+	if strings.Contains(log, "token-in-the-path") {
+		t.Errorf("the log has a path, which can contain a setup token: %s", log)
+	}
+}
+
+func TestLargeAndBrokenForms(t *testing.T) {
+	p := newPanel(t)
+	if res := p.post("/login", "login", strings.Repeat("x", maxBody)); res.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Errorf("large form: %d, want 413", res.StatusCode)
+	}
+	r := httptest.NewRequest("POST", "/login", strings.NewReader("login=%zz"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if res := p.send(r); res.StatusCode != http.StatusBadRequest {
+		t.Errorf("broken form: %d, want 400", res.StatusCode)
+	}
+}
+
+func TestClientAddress(t *testing.T) {
+	tcp := &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8080}
+	unix := &net.UnixAddr{Name: "/run/web.sock", Net: "unix"}
+	for name, tt := range map[string]struct {
+		local  net.Addr
+		remote string
+		realIP []string
+		want   string // "" for an error
+	}{
+		"TCP":                      {tcp, "198.51.100.7:4000", nil, "198.51.100.7"},
+		"TCP with a forged header": {tcp, "198.51.100.7:4000", []string{"203.0.113.9"}, "198.51.100.7"},
+		"TCP, IPv4 over IPv6":      {tcp, "[::ffff:198.51.100.7]:4000", nil, "198.51.100.7"},
+		"TCP, zone":                {tcp, "[fe80::1%en0]:4000", nil, "fe80::1"},
+		"unknown listener":         {nil, "198.51.100.7:4000", []string{"203.0.113.9"}, "198.51.100.7"},
+		"Unix":                     {unix, "@", []string{"203.0.113.9"}, "203.0.113.9"},
+		"Unix, IPv6":               {unix, "", []string{"2001:db8::1"}, "2001:db8::1"},
+		"Unix, zone":               {unix, "@", []string{"fe80::1%login failed"}, "fe80::1"},
+		"Unix without the header":  {unix, "@", nil, ""},
+		"Unix, two headers":        {unix, "@", []string{"203.0.113.9", "203.0.113.8"}, ""},
+		"Unix, a list":             {unix, "@", []string{"203.0.113.9, 203.0.113.8"}, ""},
+		"Unix, garbage":            {unix, "@", []string{"localhost"}, ""},
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = tt.remote
+		if tt.local != nil {
+			r = r.WithContext(contextWithLocalAddr(r.Context(), tt.local))
+		}
+		for _, v := range tt.realIP {
+			r.Header.Add("X-Real-IP", v)
+		}
+		addr, err := clientAddr(r)
+		if tt.want == "" {
+			if err == nil {
+				t.Errorf("%s: %v, want an error", name, addr)
+			}
+			continue
+		}
+		if err != nil || addr.String() != tt.want {
+			t.Errorf("%s: %v, %v, want %s", name, addr, err, tt.want)
+		}
+	}
+}
+
+// Without the address, all clients would share one limit on failed logins.
+func TestAProxyWithoutXRealIPIsAnError(t *testing.T) {
+	p := newPanel(t)
+	r := httptest.NewRequest("GET", "/login", nil)
+	r = r.WithContext(contextWithLocalAddr(r.Context(), &net.UnixAddr{Name: "s", Net: "unix"}))
+	if res := p.send(r); res.StatusCode != 500 || !strings.Contains(p.log.String(), "X-Real-IP") {
+		t.Errorf("%d, log %q", res.StatusCode, p.log)
+	}
+}
+
+func TestStaticFiles(t *testing.T) {
+	p := newPanel(t)
+	for name, kind := range map[string]string{
+		"app.css":                      "text/css",
+		"app.js":                       "text/javascript",
+		"icon.svg":                     "image/svg+xml",
+		"vendor/htmx/htmx.min.js":      "text/javascript",
+		"vendor/tabler/tabler.min.css": "text/css",
+		"vendor/tabler/LICENSE":        "text/plain",
+	} {
+		res := p.get(p.static.url(name))
+		if res.StatusCode != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), kind) || res.body == "" {
+			t.Errorf("%s: %d %q, %d bytes", name, res.StatusCode, res.Header.Get("Content-Type"), len(res.body))
+		}
+	}
+	if a, b := p.static.url("app.css"), p.static.url("app.js"); strings.Split(a, "/")[2] == strings.Split(b, "/")[2] {
+		t.Errorf("%s and %s have the same hash", a, b)
+	}
+	// An old URL must not be cached for a year with new content.
+	for _, path := range []string{"/static/", "/static/app.css", "/static/0123456789abcdef/app.css", "/static/vendor/"} {
+		if res := p.get(path); res.StatusCode != 404 || res.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %d %q", path, res.StatusCode, res.Header.Get("Cache-Control"))
+		}
+	}
+}
+
+func TestMenuListsExistingPages(t *testing.T) {
+	p := signedIn(t)
+	for _, m := range menu {
+		res := p.get(m.Path)
+		if res.StatusCode != 200 {
+			t.Errorf("%s: %d", m.Path, res.StatusCode)
+		}
+		current := 0
+		for n := range res.nodes() {
+			if attr(n, "aria-current") != "" {
+				current++
+				if attr(n, "href") != m.Path {
+					t.Errorf("%s: the current entry is %s", m.Path, attr(n, "href"))
+				}
+			}
+		}
+		if current != 1 {
+			t.Errorf("%s: %d current entries", m.Path, current)
+		}
+	}
+}
+
+// TestMarkup checks what the content security policy and accessibility need,
+// for every page there is.
+func TestMarkup(t *testing.T) {
+	p := signedIn(t)
+	id := p.createJob("Job")
+	p.handle("POST /test/delete", func(http.ResponseWriter, *http.Request) error { return nil }, destructive("Delete it"))
+	link := p.setupLink("")
+	pages := map[string]response{
+		"home":    p.get("/"),
+		"job":     p.get(fmt.Sprintf("/jobs/%d", id)),
+		"account": p.get("/account"),
+		"confirm": p.post("/test/delete", "a", "1"),
+		"error":   p.get("/nothing"),
+	}
+	admin := p.cookie
+	p.cookie = nil
+	pages["login"] = p.get("/login")
+	pages["failed login"] = p.post("/login", "login", "admin")
+	pages["setup"] = p.get(link)
+	pages["failed setup"] = p.post(link, "login", "!", "password", "a", "password2", "b")
+	pages["recovery codes"] = p.setup(link, "second")
+	p.cookie = admin
+	pages["reset"] = p.get(p.setupLink("second"))
+
+	for name, res := range pages {
+		ids := map[string]bool{}
+		for n := range res.nodes() {
+			if id := attr(n, "id"); id != "" {
+				if ids[id] {
+					t.Errorf("%s: the ID %s is used twice", name, id)
+				}
+				ids[id] = true
+			}
+		}
+		labels := map[string]bool{}
+		main, h1 := 0, 0
+		for n := range res.nodes() {
+			if n.Type != html.ElementNode {
+				continue
+			}
+			for _, a := range n.Attr {
+				if a.Key == "style" || strings.HasPrefix(a.Key, "on") || strings.HasPrefix(a.Key, "hx-on") || strings.Contains(a.Val, "ZgotmplZ") {
+					t.Errorf("%s: <%s %s=%q>", name, n.Data, a.Key, a.Val)
+				}
+				if a.Key == "aria-describedby" {
+					for id := range strings.FieldsSeq(a.Val) {
+						if !ids[id] {
+							t.Errorf("%s: aria-describedby names the missing ID %s", name, id)
+						}
+					}
+				}
+				if (a.Key == "src" || a.Key == "href") && strings.HasPrefix(a.Val, "/static/") && p.get(a.Val).StatusCode != 200 {
+					t.Errorf("%s: %s is missing", name, a.Val)
+				}
+			}
+			switch n.Data {
+			case "style":
+				t.Errorf("%s: a style element", name)
+			case "script":
+				if attr(n, "src") == "" || n.FirstChild != nil {
+					t.Errorf("%s: an inline script", name)
+				}
+			case "label":
+				labels[attr(n, "for")] = true
+			case "main":
+				main++
+			case "h1":
+				h1++
+			}
+		}
+		for n := range res.nodes() {
+			hidden := attr(n, "type") == "hidden" || slices.ContainsFunc(n.Attr, func(a html.Attribute) bool { return a.Key == "hidden" })
+			if n.Type == html.ElementNode && !hidden && (n.Data == "input" || n.Data == "select" || n.Data == "textarea") &&
+				!labels[attr(n, "id")] {
+				t.Errorf("%s: the field %q has no label", name, attr(n, "name"))
+			}
+		}
+		if main != 1 || h1 != 1 {
+			t.Errorf("%s: %d main, %d h1", name, main, h1)
+		}
+		if !strings.Contains(res.body, `"includeIndicatorStyles":false`) || !strings.Contains(res.body, `"allowEval":false`) {
+			t.Errorf("%s: no htmx configuration", name)
+		}
+	}
+}
+
+func TestDestructiveRoutesNeedAFreshCode(t *testing.T) {
+	p := signedIn(t)
+	var deleted []url.Values
+	p.handle("POST /sites/{id}/delete", func(w http.ResponseWriter, r *http.Request) error {
+		deleted = append(deleted, r.PostForm)
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return nil
+	}, destructive("Delete the site"))
+	fields := []string{"name", "<script>a.example", "keep", "files", "keep", "database"}
+	want := url.Values{"name": {"<script>a.example"}, "keep": {"files", "database"}}
+	send := func(code ...string) response {
+		t.Helper()
+		if code == nil {
+			return p.post("/sites/7/delete", fields...)
+		}
+		return p.post("/sites/7/delete", append(slices.Clone(fields), codeField, code[0])...)
+	}
+
+	used := p.code()
+	if err := p.Auth.Reauth(t.Context(), p.session(), used); err != nil {
+		t.Fatal(err)
+	}
+	for name, tt := range map[string]struct {
+		res    response
+		status int
+		text   string
+	}{
+		"no code":    {send(), 200, "Delete the site"},
+		"empty code": {send(""), 200, "Delete the site"},
+		"wrong code": {send("000000"), 422, "Wrong code"},
+		"used code":  {send(used), 422, "Wrong code"},
+	} {
+		if tt.res.StatusCode != tt.status || !strings.Contains(tt.res.text(), tt.text) {
+			t.Errorf("%s: %d %s", name, tt.res.StatusCode, tt.res.text())
+		}
+		got := tt.res.inputs()
+		if code, ok := got[codeField]; !ok || code[0] != "" {
+			t.Errorf("%s: code field %q, want an empty one", name, code)
+		}
+		if fmt.Sprint(got["name"], got["keep"]) != fmt.Sprint(want["name"], want["keep"]) {
+			t.Errorf("%s: fields %v, want %v", name, got, want)
+		}
+		if strings.Contains(tt.res.body, "<script>a.example") {
+			t.Errorf("%s: a field is not escaped", name)
+		}
+		if !strings.Contains(tt.res.body, `action="/sites/7/delete"`) {
+			t.Errorf("%s: the form has another target", name)
+		}
+	}
+	if len(deleted) != 0 {
+		t.Fatalf("done without a valid code: %v", deleted)
+	}
+
+	if res := send(p.code()); !res.redirectsTo("/") {
+		t.Fatalf("valid code: %d %s", res.StatusCode, res.text())
+	}
+	if len(deleted) != 1 || deleted[0].Encode() != want.Encode() {
+		t.Errorf("the handler got %v, want %v", deleted, want)
+	}
+
+	for range 5 {
+		send("000000")
+	}
+	if res := send(p.code()); res.StatusCode != http.StatusTooManyRequests || len(deleted) != 1 {
+		t.Errorf("after five failures: %d, deleted %d times", res.StatusCode, len(deleted))
+	}
+	p.wantAudit("admin | confirm | Delete the site | " + clientIP + " | too many attempts")
+}
+
+func TestConfirmationLeadsBack(t *testing.T) {
+	p := signedIn(t)
+	p.handle("POST /delete", func(http.ResponseWriter, *http.Request) error { return nil }, destructive("Delete"))
+	cancel := func(res response) string {
+		for n := range res.nodes() {
+			if n.Data == "a" && n.FirstChild != nil && n.FirstChild.Data == "Cancel" {
+				return attr(n, "href")
+			}
+		}
+		return ""
+	}
+	for referer, want := range map[string]string{
+		"http://example.com/sites/7?tab=2": "/sites/7?tab=2",
+		"https://evil.example/x":           "/",
+		"http://example.com//evil.example": "/",
+		"":                                 "/",
+	} {
+		res := p.do("POST", "/delete", url.Values{}, "Referer", referer)
+		if got := cancel(res); got != want {
+			t.Errorf("from %q: cancel leads to %q, want %q", referer, got, want)
+		}
+	}
+	// The second attempt comes from the confirmation page itself.
+	form := p.do("POST", "/delete", url.Values{}, "Referer", "http://example.com/sites/7").inputs()
+	form.Set(codeField, "000000")
+	if got := cancel(p.do("POST", "/delete", form, "Referer", "http://example.com/delete")); got != "/sites/7" {
+		t.Errorf("after a wrong code: cancel leads to %q", got)
+	}
+	form.Set(backField, "//evil.example")
+	if got := cancel(p.do("POST", "/delete", form)); got != "/" {
+		t.Errorf("a forged way back: cancel leads to %q", got)
+	}
+}
+
+func TestStartingAJobIsAudited(t *testing.T) {
+	p := signedIn(t)
+	p.handle("POST /start", func(w http.ResponseWriter, r *http.Request) error {
+		return p.startJob(w, r, "site.apply", map[string]string{"domain": "a.example"}, "Create a.example")
+	})
+	res := p.post("/start")
+	jobs, err := p.Store.RecentJobs(t.Context(), 1)
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("jobs %+v, %v", jobs, err)
+	}
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", jobs[0].ID)) || jobs[0].Actor != "admin" || string(jobs[0].Payload) != `{"domain":"a.example"}` {
+		t.Errorf("%d %q, job %+v", res.StatusCode, res.Header.Get("Location"), jobs[0])
+	}
+	p.wantAudit(fmt.Sprintf("admin | site.apply | Create a.example | %s | queued as job %d", clientIP, jobs[0].ID))
+}
+
+func TestSecretFieldsAreNotEchoed(t *testing.T) {
+	p := signedIn(t)
+	var got url.Values
+	p.handle("POST /delete", func(w http.ResponseWriter, r *http.Request) error {
+		got = r.PostForm
+		return nil
+	}, destructive("Delete", "db_password", "key"))
+	fields := []string{"name", "a.example", "db_password", "secret one", "key", "secret two", "key", "secret three"}
+	for name, code := range map[string]string{"no code": "", "wrong code": "000000"} {
+		res := p.post("/delete", append(slices.Clone(fields), codeField, code)...)
+		if strings.Contains(res.body, "secret") || strings.Contains(res.body, "db_password") || res.inputs().Get("name") != "a.example" {
+			t.Errorf("%s: %s", name, res.body)
+		}
+	}
+	p.post("/delete", append(slices.Clone(fields), codeField, p.code())...)
+	if got.Get("db_password") != "secret one" || len(got["key"]) != 2 {
+		t.Errorf("a confirmed request reaches the handler with %v, want all fields", got)
+	}
+}
+
+func TestFormsInAnotherFormatAreRefused(t *testing.T) {
+	p := signedIn(t)
+	called := false
+	p.handle("POST /delete", func(http.ResponseWriter, *http.Request) error { called = true; return nil }, destructive("Delete"))
+	for contentType, want := range map[string]int{
+		"multipart/form-data; boundary=x": 415,
+		"application/json":                415,
+		"text/plain":                      415,
+		"":                                415,
+		"application/x-www-form-urlencoded; charset":       415,
+		"application/x-www-form-urlencoded":                200,
+		"Application/X-WWW-Form-Urlencoded; charset=UTF-8": 200,
+	} {
+		for _, path := range []string{"/delete", "/login"} {
+			r := httptest.NewRequest("POST", path, strings.NewReader("a=1"))
+			if contentType != "" {
+				r.Header.Set("Content-Type", contentType)
+			}
+			want := want
+			if path == "/login" && want == 200 {
+				want = 422
+			}
+			if res := p.send(r); res.StatusCode != want {
+				t.Errorf("%s as %q: %d, want %d", path, contentType, res.StatusCode, want)
+			}
+		}
+	}
+	if called {
+		t.Error("the handler ran without a code")
+	}
+	// Without a body there is nothing to lose.
+	r := httptest.NewRequest("POST", "/logout", nil)
+	if res := p.send(r); !res.redirectsTo("/login") {
+		t.Errorf("empty form without a type: %d", res.StatusCode)
+	}
+}

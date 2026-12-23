@@ -34,7 +34,7 @@ func TestSetupLinkWorksOnce(t *testing.T) {
 	if err := p.pendingErr(token); err != ErrSetupToken {
 		t.Errorf("the page after use: %v", err)
 	}
-	if _, err := p.RedeemSetupToken(t.Context(), token, "second", goodPassword, a.totp.Code(p.time)); err != ErrSetupToken {
+	if _, _, err := p.RedeemSetupToken(t.Context(), token, "second", goodPassword, a.totp.Code(p.time)); err != ErrSetupToken {
 		t.Errorf("the second use: %v", err)
 	}
 	a.login = "admin"
@@ -53,7 +53,7 @@ func TestSetupLinkExpires(t *testing.T) {
 	if err := p.pendingErr(token); err != ErrSetupToken {
 		t.Errorf("the page: %v", err)
 	}
-	if _, err := p.RedeemSetupToken(t.Context(), token, "admin", goodPassword, pending.TOTP.Code(p.time)); err != ErrSetupToken {
+	if _, _, err := p.RedeemSetupToken(t.Context(), token, "admin", goodPassword, pending.TOTP.Code(p.time)); err != ErrSetupToken {
 		t.Errorf("redeem: %v", err)
 	}
 }
@@ -122,12 +122,12 @@ func TestRefusedSetupKeepsTheLink(t *testing.T) {
 		{"second", goodPassword, "", ErrSetupCode},
 		{"ADMIN", goodPassword, code, ErrLoginTaken},
 	} {
-		codes, err := p.RedeemSetupToken(t.Context(), token, test.login, test.password, test.code)
+		codes, _, err := p.RedeemSetupToken(t.Context(), token, test.login, test.password, test.code)
 		if !errors.Is(err, test.want) || codes != nil {
 			t.Errorf("%q: %v, want %v", test.login, err, test.want)
 		}
 	}
-	if _, err := p.RedeemSetupToken(t.Context(), token, "second", goodPassword, code); err != nil {
+	if _, _, err := p.RedeemSetupToken(t.Context(), token, "second", goodPassword, code); err != nil {
 		t.Errorf("after the refusals: %v", err)
 	}
 }
@@ -151,14 +151,14 @@ func TestResetLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range maxFailures {
-		p.Reauth(t.Context(), stolen, "000000", home)
+		p.Reauth(t.Context(), stolen, "000000")
 	}
 	for i := range maxFailures {
 		p.Login(t.Context(), "admin", "wrong horse battery", "000000", addr4(i))
 	}
 
 	pending, _ := p.PendingSetup(t.Context(), token)
-	if _, err := p.RedeemSetupToken(t.Context(), token, "second", goodPassword, pending.TOTP.Code(p.time)); err != ErrInvalidLogin {
+	if _, _, err := p.RedeemSetupToken(t.Context(), token, "second", goodPassword, pending.TOTP.Code(p.time)); err != ErrInvalidLogin {
 		t.Errorf("a reset link works for another login: %v", err)
 	}
 	a := p.redeem(token, "admin", "another horse battery")
@@ -170,7 +170,7 @@ func TestResetLink(t *testing.T) {
 		t.Errorf("another user's session: %v", err)
 	}
 	fresh, _ := p.login(a)
-	if err := p.Reauth(t.Context(), fresh, a.recovery[0], home); err != nil {
+	if err := p.Reauth(t.Context(), fresh, a.recovery[0]); err != nil {
 		t.Errorf("reauth after the reset: %v", err)
 	}
 	if bytes.Equal(a.totp.Secret, old.totp.Secret) || slices.Contains(a.recovery, old.recovery[0]) {
@@ -182,7 +182,7 @@ func TestResetLink(t *testing.T) {
 		"TOTP":     {a.password, old.totp.Code(p.time)},
 		"recovery": {a.password, old.recovery[0]},
 	} {
-		if _, err := p.Login(t.Context(), "admin", try[0], try[1], home); err != ErrInvalidCredentials {
+		if _, _, err := p.Login(t.Context(), "admin", try[0], try[1], home); err != ErrInvalidCredentials {
 			t.Errorf("the old %s: %v", name, err)
 		}
 	}
@@ -210,7 +210,7 @@ func TestParallelSetupCreatesOneAccount(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, login := range []string{"a", "b", "c", "d"} {
 		wg.Go(func() {
-			switch _, err := p.RedeemSetupToken(t.Context(), token, login, goodPassword, pending.TOTP.Code(p.time)); err {
+			switch _, _, err := p.RedeemSetupToken(t.Context(), token, login, goodPassword, pending.TOTP.Code(p.time)); err {
 			case nil:
 				wins.Add(1)
 			case ErrSetupToken:
@@ -232,5 +232,42 @@ func TestUnknownSetupTokens(t *testing.T) {
 		if err := p.pendingErr(bad); err != ErrSetupToken {
 			t.Errorf("%q: %v", bad, err)
 		}
+	}
+}
+
+func TestRedeemReturnsTheAccount(t *testing.T) {
+	p := newPanel(t)
+	redeem := func(token, login string, wrongCode bool) (string, error) {
+		pending, err := p.PendingSetup(t.Context(), token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code := pending.TOTP.Code(p.time)
+		if wrongCode {
+			code = ""
+		}
+		_, account, err := p.RedeemSetupToken(t.Context(), token, login, goodPassword, code)
+		return account, err
+	}
+	token := p.setupToken("")
+	if account, err := redeem(token, "kasia", true); err != ErrSetupCode || account != "" {
+		t.Errorf("failure without an account: %q, %v", account, err)
+	}
+	if account, err := redeem(token, "\u212Aasia", false); err != nil || account != "kasia" {
+		t.Errorf("new account: %q, %v", account, err)
+	}
+	// Who tries to take an existing login is not the owner of that account.
+	if account, err := redeem(p.setupToken(""), "Kasia", false); err != ErrLoginTaken || account != "" {
+		t.Errorf("taken login: %q, %v", account, err)
+	}
+	token = p.setupToken("kasia")
+	if account, err := redeem(token, "other", false); err != ErrInvalidLogin || account != "kasia" {
+		t.Errorf("reset with another login: %q, %v", account, err)
+	}
+	if account, err := redeem(token, "KASIA", true); err != ErrSetupCode || account != "kasia" {
+		t.Errorf("reset with a wrong code: %q, %v", account, err)
+	}
+	if account, err := redeem(token, "KASIA", false); err != nil || account != "kasia" {
+		t.Errorf("reset: %q, %v", account, err)
 	}
 }
