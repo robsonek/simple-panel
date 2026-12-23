@@ -255,16 +255,11 @@ func (s *Server) serveConn(serving, running context.Context, conn net.Conn) {
 
 	// attached ends when nobody waits for the answer any more, or when the
 	// client breaks the protocol by sending something else.
+	client := newPeer(conn)
 	attached, detach := context.WithCancelCause(serving)
-	go func() {
-		if n, _ := conn.Read(make([]byte, 1)); n > 0 {
-			detach(errTrailingData)
-			return
-		}
-		detach(errClientLeft)
-	}()
+	go func() { detach(client.wait()) }()
 
-	result, duration, err := s.run(attached, running, op, do, a.progress)
+	result, duration, err := s.run(attached, running, client.check, op, do, a.progress)
 	a.finish(result, s.report(name, duration, err))
 }
 
@@ -282,7 +277,7 @@ func readRequest(serving context.Context, conn net.Conn) ([]byte, error) {
 	r := bufio.NewReader(io.LimitReader(conn, limit))
 	line, err := r.ReadBytes('\n')
 	switch {
-	case err == nil && (r.Buffered() > 0 || hasInput(conn)):
+	case err == nil && (r.Buffered() > 0 || newPeer(conn).check() == errTrailingData):
 		return nil, errTrailingData
 	case err == nil:
 		return line, nil
@@ -293,23 +288,6 @@ func readRequest(serving context.Context, conn net.Conn) ([]byte, error) {
 	default:
 		return nil, Invalid("the request is incomplete")
 	}
-}
-
-// hasInput reports whether data is waiting on a socket, without reading it.
-func hasInput(conn net.Conn) bool {
-	c, ok := conn.(syscall.Conn)
-	if !ok {
-		return false
-	}
-	raw, err := c.SyscallConn()
-	if err != nil {
-		return false
-	}
-	n := 0
-	raw.Control(func(fd uintptr) {
-		n, _, _ = syscall.Recvfrom(int(fd), make([]byte, 1), syscall.MSG_PEEK|syscall.MSG_DONTWAIT)
-	})
-	return n > 0
 }
 
 // prepare finds the operation for a request line and validates the request. The
@@ -334,8 +312,9 @@ func (s *Server) prepare(line []byte) (name string, op operation, do call, err e
 	return name, op, do, err
 }
 
-// run makes a prepared call, for an exclusive operation once it is its turn.
-func (s *Server) run(attached, running context.Context, op operation, do call, p Progress) (result json.RawMessage, d time.Duration, err error) {
+// run makes a prepared call, for an exclusive operation once it is its turn. check
+// tells why the client does not wait for it any more, if so.
+func (s *Server) run(attached, running context.Context, check func() error, op operation, do call, p Progress) (result json.RawMessage, d time.Duration, err error) {
 	ctx := attached
 	if op.exclusive {
 		select {
@@ -343,14 +322,19 @@ func (s *Server) run(attached, running context.Context, op operation, do call, p
 			defer func() { <-s.writing }()
 		case <-attached.Done():
 		}
-		// Both may have been the case.
-		if attached.Err() != nil {
-			if cause, ok := context.Cause(attached).(*Error); ok {
-				return nil, 0, cause
-			}
-			return nil, 0, errStopping
-		}
 		ctx = running
+	}
+	// Its turn may have come at the same moment.
+	if attached.Err() != nil {
+		if cause, ok := context.Cause(attached).(*Error); ok {
+			return nil, 0, cause
+		}
+		return nil, 0, errStopping
+	}
+	// Whoever is to end attached may not have come to it yet, although the client
+	// left while its request was being decoded. This decides.
+	if err := check(); err != nil {
+		return nil, 0, err
 	}
 	start := time.Now()
 	defer func() { d = time.Since(start) }()
