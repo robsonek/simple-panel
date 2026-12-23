@@ -1,0 +1,54 @@
+# The web interface has no privileges. It keeps its database and talks over Unix
+# sockets: the one nginx connects to, which systemd opens, and that of the agent.
+[Unit]
+Description=simple-panel web interface
+Requires=simple-panel.socket
+Wants=simple-panel-agent.socket
+# Not after the agent: an upgrade restarts both, and the agent may take long.
+After=simple-panel.socket simple-panel-agent.socket
+
+[Service]
+Type=exec
+User=simple-panel
+Group=simple-panel
+ExecStart=/usr/bin/simple-panel serve
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/simple-panel/panel
+# ProtectSystem leaves /run and /dev as they are, with directories that anyone
+# may write to. Connecting to a socket works on a read-only file system.
+ReadOnlyPaths=/run
+InaccessiblePaths=-/run/dbus -/dev/shm -/dev/mqueue
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

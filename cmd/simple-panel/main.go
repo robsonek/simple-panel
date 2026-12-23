@@ -13,7 +13,9 @@ var version = "dev"
 
 const usage = `usage: simple-panel serve [--listen unix:PATH|HOST:PORT] [--db PATH] [--agent-socket PATH] [--socket-group NAME]
        simple-panel agent [--socket PATH] [--user NAME]
-       simple-panel version`
+       simple-panel version
+
+Under systemd, serve and agent use the socket that it passes to them instead.`
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))

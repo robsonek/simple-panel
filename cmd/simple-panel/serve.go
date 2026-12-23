@@ -83,7 +83,11 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 	}
 	defer unlock()
 
-	ln, release, err := listenWeb(o.listen, o.group)
+	ln, err := inheritedListener()
+	release := func() {}
+	if ln == nil && err == nil {
+		ln, release, err = listenWeb(o.listen, o.group)
+	}
 	if err != nil {
 		return err
 	}
@@ -126,7 +130,7 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 	}
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(ln) }()
-	log.Info("listening", "address", o.listen)
+	log.Info("listening", "address", ln.Addr().String())
 
 	select {
 	case err := <-failed:

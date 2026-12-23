@@ -1,0 +1,20 @@
+# systemd opens the socket that nginx connects to. That way the panel itself does
+# not have to be a member of www-data, which can enter every site directory.
+# An upgrade restarts the services, not the sockets: a change to this file takes
+# effect only after a reboot. A future change needs a restart of the socket in
+# postinst, guarded by the version upgraded from (dpkg --compare-versions "$2").
+[Unit]
+Description=Socket of the simple-panel web interface
+
+[Socket]
+ListenStream=/run/simple-panel-web/web.sock
+SocketUser=simple-panel
+# nginx runs as this group. Whoever can connect chooses the address of a client
+# with X-Real-IP, so nobody else may.
+SocketGroup=www-data
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

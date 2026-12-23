@@ -13,6 +13,8 @@ import (
 )
 
 const (
+	// During an upgrade the old agent may start the fsop of the new program, so
+	// the arguments of fsop must stay compatible between neighbouring versions.
 	fsopProgram = "/usr/bin/simple-panel"
 
 	// fsopTimeout bounds one operation. The site user can stop the child with a

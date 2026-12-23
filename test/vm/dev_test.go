@@ -38,7 +38,8 @@ const (
 )
 
 // devMain starts the agent and the web process, or starts them again with a new
-// program. Until the package brings its units, they are transient ones.
+// program. They are transient units, not those of the package: serve listens on
+// TCP here, which its packaged unit does not allow.
 func devMain(listen string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()

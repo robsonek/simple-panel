@@ -1,0 +1,63 @@
+#!/bin/sh
+# Installation, upgrade and downgrade. An upgrade restarts the two services of
+# the panel and nothing else: sites do not depend on it.
+set -e
+
+sockets="simple-panel-agent.socket simple-panel.socket"
+services="simple-panel-agent.service simple-panel.service"
+
+# A unit that cannot be started must not leave the package half configured,
+# which would break every later run of apt.
+warn() {
+	echo "simple-panel: warning: $*" >&2
+}
+
+# allowed UNIT ACTION asks the policy of the administrator for services, if there is
+# one. deb-systemd-invoke would do so too, but it always waits for the service, see
+# below. Like there, only 101 forbids something.
+allowed() {
+	[ -x /usr/sbin/policy-rc.d ] || return 0
+	code=0
+	/usr/sbin/policy-rc.d "$1" "$2" || code=$?
+	[ "$code" -eq 101 ] || return 0
+	echo "simple-panel: /usr/sbin/policy-rc.d forbids to $2 $1, so this was left out"
+	return 1
+}
+
+case "$1" in
+configure | abort-upgrade | abort-remove | abort-deconfigure) ;;
+*) exit 0 ;;
+esac
+
+systemd-sysusers simple-panel.conf
+systemd-tmpfiles --create simple-panel.conf
+
+# Enables the units, unless the administrator has disabled them before.
+for unit in $sockets $services; do
+	deb-systemd-helper unmask "$unit" >/dev/null || true
+	if deb-systemd-helper --quiet was-enabled "$unit"; then
+		deb-systemd-helper enable "$unit" >/dev/null || true
+	else
+		deb-systemd-helper update-state "$unit" >/dev/null || true
+	fi
+done
+
+[ -d /run/systemd/system ] || exit 0
+systemctl daemon-reload || warn "systemctl daemon-reload failed"
+for unit in $sockets; do
+	if systemctl --quiet is-enabled "$unit" && allowed "$unit" start; then
+		systemctl start "$unit" || warn "cannot start $unit"
+	fi
+done
+# Without waiting: the agent finishes its operation before it stops, and that
+# operation may be the very apt that runs this script.
+for unit in $services; do
+	# is-enabled fails for a masked unit, but says so.
+	case $(systemctl is-enabled "$unit" 2>/dev/null || true) in
+	masked*) continue ;;
+	enabled*) action=restart ;;
+	*) action=try-restart ;;
+	esac
+	allowed "$unit" restart || continue
+	systemctl --no-block "$action" "$unit" || warn "cannot restart $unit"
+done

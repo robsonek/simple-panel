@@ -1,0 +1,53 @@
+# The agent manages the server as root. Its work includes installing and
+# upgrading packages, whose scripts may do anything that root can do, so it can
+# hardly be confined. The obvious options are missing on purpose.
+#
+# Each of these broke an operation that the agent has to be able to do:
+#
+#   ProtectSystem            apt writes to /usr and /var
+#   ProtectHome              /home cannot be written, where SSH keys belong
+#   RestrictSUIDSGID         packages install setuid programs, such as passwd
+#   PrivateDevices           the scripts of a kernel upgrade fail
+#   ProtectKernelTunables    scripts cannot set sysctls
+#   ProtectKernelModules     modprobe finds no modules
+#   SystemCallFilter         @system-service kills parts of update-initramfs
+#   CapabilityBoundingSet    with only what files and users take (CHOWN,
+#                            DAC_OVERRIDE, FOWNER, SETUID, SETGID), sysctl
+#                            --system is not permitted
+#   MemoryDenyWriteExecute   PHP, which scripts run, loses its JIT
+#
+# These are left out by reasoning, not tried:
+#
+#   ProtectClock             packages of time services set up the clock
+#   PrivateNetwork           packages and keys are downloaded
+[Unit]
+Description=simple-panel agent
+Requires=simple-panel-agent.socket
+After=simple-panel-agent.socket network.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/simple-panel agent
+Restart=on-failure
+RestartSec=2s
+# Stopping the agent only ends the agent: apt and dpkg, if they run, must not be
+# killed in the middle of their work.
+KillMode=process
+# The agent gives operations 30 s to end, and waits for an installation as long
+# as it takes. If it were killed first, dpkg would lose the reader of its output.
+TimeoutStopSec=15min
+# This includes apt and dpkg, which the agent runs.
+MemoryMax=512M
+# When memory runs out, sites go first. A process of the cgroup that is killed
+# does not take the agent with it.
+OOMScoreAdjust=-500
+OOMPolicy=continue
+PrivateTmp=yes
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

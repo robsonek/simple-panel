@@ -1,0 +1,58 @@
+# Built by scripts/build-deb.sh, which sets ARCH, VERSION and STAGE.
+name: simple-panel
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+version_schema: none # the version is already Debian's
+section: admin
+priority: optional
+maintainer: simple-panel maintainers <maintainers@simple-panel.invalid>
+homepage: https://github.com/robsonek/simple-panel
+license: MIT
+description: |
+  Hosting control panel for websites with PHP, nginx and MariaDB.
+  This package brings the program and its services; "simple-panel setup" installs
+  the web server, the database and the firewall.
+# What the program runs, apart from the essential packages (util-linux for
+# setpriv, coreutils, init-system-helpers). kill is in procps, useradd in passwd.
+depends:
+  - apt
+  - ca-certificates
+  - gpg
+  - passwd
+  - procps
+  - systemd
+contents:
+  - src: ${STAGE}/simple-panel
+    dst: /usr/bin/simple-panel
+    expand: true
+    file_info: {mode: 0755}
+  - src: packaging/simple-panel.service
+    dst: /usr/lib/systemd/system/simple-panel.service
+    file_info: {mode: 0644}
+  - src: packaging/simple-panel.socket
+    dst: /usr/lib/systemd/system/simple-panel.socket
+    file_info: {mode: 0644}
+  - src: packaging/simple-panel-agent.service
+    dst: /usr/lib/systemd/system/simple-panel-agent.service
+    file_info: {mode: 0644}
+  - src: packaging/simple-panel-agent.socket
+    dst: /usr/lib/systemd/system/simple-panel-agent.socket
+    file_info: {mode: 0644}
+  - src: packaging/sysusers.conf
+    dst: /usr/lib/sysusers.d/simple-panel.conf
+    file_info: {mode: 0644}
+  - src: packaging/tmpfiles.conf
+    dst: /usr/lib/tmpfiles.d/simple-panel.conf
+    file_info: {mode: 0644}
+  - src: LICENSE
+    dst: /usr/share/doc/simple-panel/copyright
+    file_info: {mode: 0644}
+  - src: ${STAGE}/third-party-licenses
+    dst: /usr/share/doc/simple-panel/third-party-licenses
+    expand: true
+    file_info: {mode: 0644}
+scripts:
+  postinstall: packaging/postinst
+  preremove: packaging/prerm
+  postremove: packaging/postrm
