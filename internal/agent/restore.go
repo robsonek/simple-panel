@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -57,7 +58,14 @@ const (
 // the databases before and after, see restoredb.go.
 type restoreJournal struct {
 	Site  ident.Domain
+	Began time.Time
 	Phase string
+	// Failure is why the restore has failed. It is empty if that was cut off.
+	Failure string
+	// Undone is set together with phaseDone if all of the site is old again, and Missing is
+	// what it lacks nevertheless.
+	Undone  bool
+	Missing string
 	// Created: this restore has begun to create the site, so undoing removes it. As long
 	// as it is not set, a site with this name is that of somebody else.
 	Created   bool
@@ -311,33 +319,64 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 	if len(o.Site.String()) > maxDomain {
 		return rpc.Invalid("there cannot be such a site")
 	}
-	began := a.now()
-	err := a.restoreSite(ctx, o, began, p)
-	if _, ok := errors.AsType[*rpc.Error](err); err != nil && !ok {
-		err = rpc.Failed("nothing was restored: "+plain(err), err)
+	state := siteRestoreState{Began: a.now()}
+	release, err := a.turnToRestore(ctx, o, p)
+	if err == nil {
+		defer release()
+		a.recordRestore(o.Site, state)
+		err = a.restoreSite(ctx, o, state.Began, p)
+	} else if a.restoreIsOpen(o.Site) {
+		// The record is about that one.
+		return nothingRestored(err)
 	}
-	result := siteRestoreState{Began: began, Ended: a.now()}
+	err = nothingRestored(err)
+	state.Ended = a.now()
 	if err != nil {
-		result.Error = plain(err)
+		state.Error = plain(err)
 	}
-	a.recordRestore(o.Site, result)
+	a.recordRestore(o.Site, state)
 	return err
 }
 
-func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Time, p rpc.Progress) error {
+func nothingRestored(err error) error {
+	if _, ok := errors.AsType[*rpc.Error](err); err == nil || ok {
+		return err
+	}
+	return rpc.Failed("nothing was restored: "+plain(err), err)
+}
+
+// turnToRestore takes the lock of a site and settles an earlier restore of it.
+func (a *Agent) turnToRestore(ctx context.Context, o RestoreOptions, p rpc.Progress) (release func(), err error) {
 	limit := siteLockWait
 	if o.NoWait {
 		limit = restoreTurn
 	}
-	releaseSite, err := a.lockSiteWithin(ctx, o.Site, limit, p)
+	release, err = a.lockSiteWithin(ctx, o.Site, limit, p)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer releaseSite()
 	if err := a.finishRestore(ctx, o.Site); err != nil {
-		return fmt.Errorf("an earlier restore of the site was cut off and cannot be undone: %w", err)
+		release()
+		return nil, fmt.Errorf("an earlier restore of the site was cut off and cannot be undone: %w", err)
 	}
-	a.recordRestore(o.Site, siteRestoreState{Began: began})
+	return release, nil
+}
+
+// restoreIsOpen reports whether another restore of a site goes on or is not undone yet.
+func (a *Agent) restoreIsOpen(domain ident.Domain) bool {
+	if j, err := a.loadJournal(domain); err != nil || j != nil {
+		return true
+	}
+	state, err := a.loadBackupState()
+	if err != nil {
+		return true
+	}
+	last, ok := state.Restores[domain.String()]
+	return ok && last.Ended.IsZero()
+}
+
+// restoreSite is Restore for a caller with the lock of the site.
+func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Time, p rpc.Progress) error {
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return err
@@ -402,7 +441,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 		}
 	}
 
-	j := &restoreJournal{Site: o.Site, Phase: phasePreparing, Files: o.Files}
+	j := &restoreJournal{Site: o.Site, Began: began, Phase: phasePreparing, Files: o.Files}
 	if !o.Databases {
 		if j.Databases, err = a.passwordsOf(passwords, o.Site); err != nil {
 			return err
@@ -419,6 +458,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 		return nil
 	}
 	p("Undoing what was done so far")
+	a.noteFailure(o.Site, plain(err))
 	undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), undoTimeout)
 	defer cancel()
 	created := j.Created
@@ -793,39 +833,55 @@ func (a *Agent) settle(ctx context.Context, domain ident.Domain) (missing string
 	}
 	ctx = restoring(ctx, domain)
 	if j.Phase != phaseDone {
-		if missing, err = a.undo(ctx, j); err != nil {
+		if err := a.undo(ctx, j); err != nil {
 			return "", err
 		}
 	}
+	// Before the cleanup, at whose end nobody knows any more what has happened.
+	a.recordOutcome(j)
 	if err := a.cleanUpRestore(ctx, j); err != nil {
 		slog.Error("leftovers of a restore are not deleted yet", "site", domain.String(), "error", err)
 	}
-	return missing, nil
+	return j.Missing, nil
 }
 
-func (a *Agent) undo(ctx context.Context, j *restoreJournal) (missing string, err error) {
+// noteFailure stores why a restore has to be undone, for the case that somebody else does
+// that later.
+func (a *Agent) noteFailure(domain ident.Domain, reason string) {
+	// Not the copy of the caller, which can be ahead of what is on the disk.
+	j, err := a.loadJournal(domain)
+	if err == nil && j != nil {
+		j.Failure = reason
+		err = a.saveJournal(j)
+	}
+	if err != nil {
+		slog.Error("the reason why a restore has failed is not stored", "site", domain.String(), "error", err)
+	}
+}
+
+func (a *Agent) undo(ctx context.Context, j *restoreJournal) error {
 	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer release()
 	switch {
 	case j.Created:
 		// Its databases are the new ones, which go with it.
 		if err := a.removeSite(ctx, j.Site, func(string) {}); err != nil {
-			return "", err
+			return err
 		}
 		// If there was no account yet, these are left.
 		if err := os.RemoveAll(a.at(filepath.Dir(certificatePath(j.Site)))); err != nil {
-			return "", err
+			return err
 		}
 	case j.Phase == phaseReplacing:
-		if missing, err = a.putBack(ctx, j); err != nil {
-			return "", err
+		if j.Missing, err = a.putBack(ctx, j); err != nil {
+			return err
 		}
 	}
-	j.Phase = phaseDone
-	return missing, a.saveJournal(j)
+	j.Phase, j.Undone = phaseDone, true
+	return a.saveJournal(j)
 }
 
 // putBack undoes replace. The caller has changeLock.
@@ -969,19 +1025,8 @@ func (a *Agent) finishRestore(ctx context.Context, domain ident.Domain) error {
 		return err
 	}
 	slog.Warn("a restore was cut off", "site", domain.String(), "phase", j.Phase)
-	missing, err := a.settle(ctx, domain)
-	if err != nil {
-		return err
-	}
-	outcome := ""
-	if j.Phase != phaseDone {
-		outcome = "it was cut off. The site is as it was before"
-		if missing != "" {
-			outcome = "it was cut off. The files and tables of the site are as they were before, but " + missing
-		}
-	}
-	a.recordCutOff(domain, outcome)
-	return nil
+	_, err = a.settle(ctx, domain)
+	return err
 }
 
 // recordRestore notes how the last restore of a site goes, which is all that the panel can
@@ -1002,15 +1047,25 @@ func (a *Agent) recordRestore(domain ident.Domain, result siteRestoreState) {
 	}
 }
 
-// recordCutOff notes the end of a restore that could not do that itself.
-func (a *Agent) recordCutOff(domain ident.Domain, outcome string) {
+// recordOutcome notes how a restore went that is over. Whoever has begun it may not be there
+// any more, or may have given up before it could be undone.
+func (a *Agent) recordOutcome(j *restoreJournal) {
+	outcome := ""
+	if j.Undone {
+		outcome = cmp.Or(j.Failure, "it was cut off")
+		if j.Missing == "" {
+			outcome += ". The site is as it was before"
+		} else {
+			outcome += ". The files and tables of the site are as they were before, but " + j.Missing
+		}
+	}
 	state, err := a.loadBackupState()
 	if err != nil {
 		return // changing it would start it anew
 	}
-	if last, ok := state.Restores[domain.String()]; ok && last.Ended.IsZero() {
-		last.Ended, last.Error = a.now(), outcome
-		a.recordRestore(domain, last)
+	last := state.Restores[j.Site.String()]
+	if last.Ended.IsZero() || last.Error != outcome || !last.Began.Equal(j.Began) {
+		a.recordRestore(j.Site, siteRestoreState{Began: j.Began, Ended: a.now(), Error: outcome})
 	}
 }
 

@@ -392,6 +392,9 @@ func (a *Agent) RunBackup(ctx context.Context, domain ident.Domain, reason strin
 	// A mixture is no backup. A deletion has seen to that already, as far as it can.
 	if reason != api.BackupBeforeDeletion {
 		if err := a.checkRestored(ctx, domain); err != nil {
+			for _, r := range repos {
+				a.recordSiteBackup(r, domain, err, "")
+			}
 			return err
 		}
 	}

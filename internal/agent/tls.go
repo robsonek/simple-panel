@@ -35,7 +35,8 @@ import (
 //
 //   - changeLock is held while the files of a site or of the panel change. The
 //     operations on sites hold it from beginning to end, except for deleting and
-//     restoring one, see backup.go for these and for the locks of backups.
+//     restoring one, see backup.go for these and for the locks of backups. Who has to
+//     wait for minutes gives it back meanwhile, see onceFree.
 //   - certbotLock is held while DNS is checked and certbot runs. That can take
 //     minutes, so the loop does it without changeLock.
 //
@@ -135,6 +136,44 @@ func exclusivelyWithin[Req, Resp any](a *Agent, wait time.Duration, h func(conte
 			return none, rpc.Failed("another command is changing this server, try again in a moment", err)
 		}
 		return h(ctx, req, p)
+	}
+}
+
+// occupied is what an operation returns that has changed nothing yet, because something else
+// is at work that can take minutes, such as another package manager. See onceFree.
+type occupied struct{ error }
+
+func (o occupied) Unwrap() error { return o.error }
+
+// onceFree is exclusively for an operation that can return occupied. changeLock is free while
+// wait waits. Then the operation begins again with all of its checks, because everything may
+// have changed meanwhile. After limit, the error in occupied is the result. If the client
+// leaves during the wait, nothing happens.
+func onceFree[Req, Resp any](a *Agent, limit time.Duration, wait func(context.Context) error, h func(context.Context, Req, rpc.Progress) (Resp, error)) func(context.Context, Req, rpc.Progress) (Resp, error) {
+	return func(ctx context.Context, req Req, p rpc.Progress) (Resp, error) {
+		waiting, begin := rpc.Waiting(ctx)
+		waiting, cancel := context.WithTimeout(waiting, limit)
+		defer cancel()
+		said := map[string]bool{}
+		once := func(line string) { // every attempt says the same
+			if !said[line] {
+				said[line] = true
+				p(line)
+			}
+		}
+		for {
+			resp, err := exclusively(a, h)(ctx, req, once)
+			busy, ok := errors.AsType[occupied](err)
+			if !ok {
+				return resp, err
+			}
+			if wait(waiting) != nil || waiting.Err() != nil {
+				if gone := begin(); gone != nil {
+					return resp, gone
+				}
+				return resp, busy.error
+			}
+		}
 	}
 }
 
@@ -631,11 +670,24 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	return err == nil, "", err
 }
 
+var errCertbotBusy = errors.New("another certificate is being ordered")
+
+const certbotBusy = "Another certificate is being ordered right now. This one follows."
+
 // certify gets a certificate for a domain if one is missing and can be had, and
 // has nginx use it. complete reports whether every name is covered; otherwise
 // message says what is in the way. locked says whether the caller has changeLock,
 // and wait how long this may wait for certbotLock.
 func (a *Agent) certify(ctx context.Context, domain ident.Domain, when occasion, locked bool, wait time.Duration, p rpc.Progress) (complete bool, message string, err error) {
+	complete, message, err = a.certifyUnlessBusy(ctx, domain, when, locked, wait, p)
+	if errors.Is(err, errCertbotBusy) {
+		return false, certbotBusy, nil
+	}
+	return complete, message, err
+}
+
+// certifyUnlessBusy is certify, but returns errCertbotBusy if it has not got certbotLock.
+func (a *Agent) certifyUnlessBusy(ctx context.Context, domain ident.Domain, when occasion, locked bool, wait time.Duration, p rpc.Progress) (complete bool, message string, err error) {
 	if err := a.useRenewed(ctx, domain, locked); err != nil {
 		return false, "", err
 	}
@@ -644,7 +696,7 @@ func (a *Agent) certify(ctx context.Context, domain ident.Domain, when occasion,
 		if ctx.Err() != nil {
 			return false, "", ctx.Err()
 		}
-		return false, "Another certificate is being ordered right now. This one follows.", nil
+		return false, "", errCertbotBusy
 	}
 	var c *certified
 	ordered, obstacle, err := func() (bool, string, error) {
@@ -750,6 +802,17 @@ func reason(err error) string {
 
 // issueTLS implements api.OpTLSIssue.
 func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (struct{}, error) {
+	return onceFree(a, issueLockWait, func(ctx context.Context) error {
+		release, err := a.acquire(ctx, certbotLock)
+		if err == nil {
+			release() // changeLock comes first
+		}
+		return err
+	}, a.orderTLS)(ctx, ref, p)
+}
+
+// orderTLS is issueTLS for a caller with changeLock. It does not wait for certbotLock.
+func (a *Agent) orderTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (struct{}, error) {
 	name := ref.Domain.String()
 	if len(name) > maxDomain {
 		return struct{}{}, rpc.Conflict("there is no site " + name)
@@ -767,7 +830,11 @@ func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (
 		return struct{}{}, err
 	}
 	defer a.begin(ref.Domain)()
-	complete, message, err := a.certify(ctx, ref.Domain, askedFor, true, issueLockWait, p)
+	complete, message, err := a.certifyUnlessBusy(ctx, ref.Domain, askedFor, true, lockPoll, p)
+	if errors.Is(err, errCertbotBusy) {
+		p("Waiting until another certificate is ordered")
+		return struct{}{}, occupied{rpc.Conflict(certbotBusy)}
+	}
 	if err != nil {
 		return struct{}{}, rpc.Failed("There is no new certificate: "+reason(err), err)
 	}

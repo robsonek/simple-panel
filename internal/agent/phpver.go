@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
@@ -18,6 +19,12 @@ import (
 
 // listedSites is how many sites a refusal names at most.
 const listedSites = 20
+
+// packagesWait is how long the removal of a version waits for other package operations, and
+// packagesPoll how often it tries again. Tests replace packagesPoll.
+const packagesWait = 10 * time.Minute
+
+var packagesPoll = 5 * time.Second
 
 // installPHP implements api.OpPHPInstall.
 func (a *Agent) installPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) (struct{}, error) {
@@ -83,14 +90,22 @@ func aptErrors(err error) string {
 	return ": " + strings.Join(lines, "\n")
 }
 
-// removePHP implements api.OpPHPRemove. Until the version is gone, nothing else changes the
-// server: a restore could create a site that uses it right after the check.
+// removePHP implements api.OpPHPRemove. From the check whether a site uses the version until
+// that is gone, nothing else changes the server: a restore could create such a site.
 func (a *Agent) removePHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) (struct{}, error) {
-	return exclusively(a, a.removeUnusedPHP)(ctx, ref, p)
+	return onceFree(a, packagesWait, func(ctx context.Context) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(packagesPoll):
+			return nil
+		}
+	}, a.removeUnusedPHP)(ctx, ref, p)
 }
 
 // removeUnusedPHP removes a version that no site uses. Its configuration stays, and nothing
-// of any site is touched. The caller has changeLock.
+// of any site is touched. It does not wait for other package operations, see onceFree. The
+// caller has changeLock.
 func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) (struct{}, error) {
 	version := ref.Version
 	sites, err := a.sitesUsing(version)
@@ -105,7 +120,12 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 	}
 	p("Removing PHP " + version.String())
 	if err := a.removePackages(ctx, a.run, p, versionPackages(version)...); err != nil {
-		return struct{}{}, rpc.Failed(fmt.Sprintf("cannot remove PHP %s%s", version, aptErrors(err)), err)
+		failed := rpc.Failed(fmt.Sprintf("cannot remove PHP %s%s", version, aptErrors(err)), err)
+		if errors.Is(err, apt.ErrLocked) {
+			p("Waiting for another package operation to finish")
+			return struct{}{}, occupied{failed}
+		}
+		return struct{}{}, failed
 	}
 	p("PHP " + version.String() + " is removed")
 	return struct{}{}, nil

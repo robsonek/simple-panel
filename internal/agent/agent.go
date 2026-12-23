@@ -136,7 +136,8 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpSiteList, a.listSites)
 	rpc.HandleRead(s, api.OpSiteHashPassword, a.hashPassword)
 	rpc.HandleRead(s, api.OpSiteCloudflare, a.cloudflareNames)
-	rpc.Handle(s, api.OpTLSIssue, exclusively(a, a.issueTLS))
+	// This one and the removal of PHP take changeLock themselves, see onceFree.
+	rpc.Handle(s, api.OpTLSIssue, a.issueTLS)
 	rpc.Handle(s, api.OpTLSUpload, exclusively(a, a.uploadTLS))
 	rpc.HandleRead(s, api.OpTLSStatus, a.tlsStatus)
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)

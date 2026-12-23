@@ -57,11 +57,15 @@ func Install(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...strin
 }
 
 // Remove removes those of pkgs that are installed, completely or not, keeping their
-// configuration files. apt also removes what depends on them. It waits and repairs
-// like Install, and like Install does not stop dpkg when ctx is cancelled. p may be
-// nil.
+// configuration files. apt also removes what depends on them. It repairs like Install,
+// and like Install does not stop dpkg when ctx is cancelled. p may be nil.
+//
+// It does not wait for other package operations: with ErrLocked, it has removed nothing.
+// Whoever waits has to look again afterwards whether something needs the packages by now.
 func Remove(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
-	return newWaiter(p).remove(ctx, r, pkgs)
+	w := newWaiter(p)
+	w.retries = 0
+	return w.remove(ctx, r, pkgs)
 }
 
 // PHPPackages are the packages of a PHP version on a server of the panel.
@@ -98,7 +102,7 @@ func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) er
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if errors.Is(err, errLocked) {
+	if errors.Is(err, ErrLocked) {
 		return fmt.Errorf("update package lists: %w", err)
 	}
 	if err != nil {
@@ -260,7 +264,7 @@ func (w *waiter) run(ctx, run context.Context, r sysrun.Runner, cmd sysrun.Cmd) 
 			return res, withStderr(err)
 		}
 		if w.retries <= 0 {
-			return res, fmt.Errorf("%w: %w", errLocked, withStderr(err))
+			return res, fmt.Errorf("%w: %w", ErrLocked, withStderr(err))
 		}
 		w.retries--
 		if !w.reported {
@@ -273,8 +277,9 @@ func (w *waiter) run(ctx, run context.Context, r sysrun.Runner, cmd sysrun.Cmd) 
 	}
 }
 
-// errLocked means that the wait for a lock was given up.
-var errLocked = errors.New("another package operation still holds the lock")
+// ErrLocked means that another package operation has a lock, and that the wait for it was
+// given up if there was one.
+var ErrLocked = errors.New("another package operation still holds the lock")
 
 // lockError matches what apt and dpkg report when another process holds one of
 // the locks of dpkg, of the package lists or of the downloaded packages.

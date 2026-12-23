@@ -588,6 +588,25 @@ func TestTheDiskIsFullBeforeAnybodyLooks(t *testing.T) {
 	}
 }
 
+// The network fails while the disk of this server is a little too full as well.
+func TestALowDiskDoesNotHideTheReason(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := s.remote(t)
+	free := uint64(50 * gigabyte)
+	s.space = func(string) (uint64, uint64, error) { return free, 100 * gigabyte, nil }
+	s.restic = func(c sysruntest.Call) (sysrun.Result, error) {
+		if slices.Contains(c.Args, remote) && slices.Contains(c.Args, "backup") {
+			free = 10 << 20
+			return sysrun.Result{Stdout: "Fatal: network is unreachable\n"}, &sysrun.ExitError{Cmd: bubblewrap, Code: 1}
+		}
+		return r.run(c)
+	}
+	err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet)
+	if err == nil || !strings.Contains(err.Error(), "network is unreachable") || !strings.Contains(err.Error(), "has only 10.0 MB free") {
+		t.Errorf("error = %v", err)
+	}
+}
+
 func TestPlacesAreIndependent(t *testing.T) {
 	s, r, _ := backupServer(t)
 	remote := s.remote(t)

@@ -274,6 +274,8 @@ func TestSettingsOfALaterVersionAreNotDropped(t *testing.T) {
 // something else was faster.
 func TestARestoreWithoutWaitingIsRefused(t *testing.T) {
 	s, _, _ := changedShop(t)
+	defer func(d time.Duration) { restoreTurn = d }(restoreTurn)
+	restoreTurn = 10 * time.Millisecond
 	release, err := s.acquire(t.Context(), siteLock(domain(t, "a.test")))
 	if err != nil {
 		t.Fatal(err)
@@ -283,7 +285,7 @@ func TestARestoreWithoutWaitingIsRefused(t *testing.T) {
 	began := time.Now()
 	err = s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), NoWait: true}, quiet)
 	wantError(t, err, rpc.CodeConflict, "is still running")
-	if d := time.Since(began); d > 2*restoreTurn {
+	if d := time.Since(began); d > 5*time.Second {
 		t.Errorf("it has waited %s", d)
 	}
 	if lines := s.lines(); len(lines) > 0 || s.read("/var/www/a.test/public/index.html") != before {
@@ -355,5 +357,213 @@ func TestTheLastRestoreIsKnown(t *testing.T) {
 	s.apply(phpSite(t, "a.test"))
 	if got := last(); got != nil {
 		t.Errorf("a new site has the restore of the one before: %+v", got)
+	}
+}
+
+// aptIsBusy makes apt refuse its first attempt, because another package operation works.
+// began gets a value when that has happened.
+func aptIsBusy(s *server) (began chan struct{}) {
+	began = make(chan struct{}, 1)
+	s.dpkg = "installed php8.5-fpm\n"
+	s.fail["/usr/bin/apt-get"], s.failOnce = "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1 (unattended-upgr)\n", true
+	s.before = func(line string) {
+		if strings.HasPrefix(line, "/usr/bin/apt-get") {
+			select {
+			case began <- struct{}{}:
+			default:
+			}
+		}
+	}
+	return began
+}
+
+// Waiting for another package operation can take minutes. Backups, restores and deletions go
+// on meanwhile. So the check whether a site uses the version has to be made again.
+func TestNothingWaitsForAptWithTheLock(t *testing.T) {
+	s := newServer(t)
+	began := aptIsBusy(s)
+	packagesPoll = 300 * time.Millisecond
+	defer func() { packagesPoll = 5 * time.Second }()
+	var said []string
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), func(line string) { said = append(said, line) })
+		done <- err
+	}()
+	<-began
+	release, err := s.acquireWithin(t.Context(), changeLock, time.Second)
+	if err != nil {
+		t.Fatalf("nothing else can change the server: %v, %v", err, <-done)
+	}
+	spec := phpSite(t, "a.test")
+	spec.PHP.Version = phpVersion(t, "8.5").Version
+	s.apply(spec)
+	release()
+	wantError(t, <-done, rpc.CodeConflict, "PHP 8.5 is used by a.test")
+	if n := len(said) - len(slices.Compact(slices.Sorted(slices.Values(said)))); n > 0 || !slices.Contains(said, "Waiting for another package operation to finish") {
+		t.Errorf("said %q", said)
+	}
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), quiet); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPHPIsNotRemovedWithoutItsClient(t *testing.T) {
+	s := newServer(t)
+	began := aptIsBusy(s)
+	client, leave := context.WithCancel(t.Context())
+	defer leave()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.removePHP(rpc.Attached(t.Context(), client), phpVersion(t, "8.5"), quiet)
+		done <- err
+	}()
+	<-began
+	leave()
+	wantErr(t, <-done, rpc.CodeNotStarted)
+}
+
+// The loop may have certbot at work for minutes.
+func TestNothingWaitsForCertbotWithTheLock(t *testing.T) {
+	s := newTLS(t)
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	s.records["a.test"] = ownAddress
+	certbotIsFree, err := s.acquire(t.Context(), certbotLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, leave := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer leave()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err = issue(s, rpc.Attached(ctx, client), spec)
+	wantErr(t, err, rpc.CodeNotStarted)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := issue(s, t.Context(), spec)
+		done <- err
+	}()
+	time.Sleep(300 * time.Millisecond)
+	release, err := s.acquireWithin(t.Context(), changeLock, time.Second)
+	if err != nil {
+		t.Error("nothing else can change the server")
+	} else {
+		release()
+	}
+	certbotIsFree()
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	s.uses("after the wait", spec, api.TLSLetsEncrypt, true, "a.test")
+}
+
+func issue(s *tlsServer, ctx context.Context, spec api.SiteSpec) (struct{}, error) {
+	return s.issueTLS(ctx, api.SiteRef{Domain: spec.Domain}, quiet)
+}
+
+// A restore fails while MariaDB does not run, and is undone later.
+func TestTheOutcomeOfALateUndo(t *testing.T) {
+	s, m, before := changedShop(t)
+	s.fail[restartPHP], s.failOnce = "no", true
+	s.before = func(line string) {
+		if strings.Contains(line, restartPHP) {
+			m.fail = "KILL CONNECTION USER"
+		}
+	}
+	err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet)
+	s.before = nil
+	if err == nil || !strings.Contains(err.Error(), "could not be put back completely") {
+		t.Fatalf("error %v", err)
+	}
+	if got := s.backups(t, "a.test").LastRestore; got == nil || !strings.Contains(got.Error, "tries that again all the time") {
+		t.Errorf("before the undo: %+v", got)
+	}
+	m.fail = ""
+	putBackAgain(t, "later", s, m, before)
+	got := s.backups(t, "a.test").LastRestore
+	if got == nil || got.Ended.IsZero() || !strings.Contains(got.Error, "PHP-FPM does not start") || !strings.HasSuffix(got.Error, ". The site is as it was before") {
+		t.Errorf("after the undo: %+v", got)
+	}
+}
+
+// Undoing is through, but the process ends while it deletes what is left.
+func TestTheOutcomeOfAnUndoThatWasCutOff(t *testing.T) {
+	s, m, before := interruptedRestore(t)
+	m.during = func(statement string) error {
+		if strings.HasPrefix(statement, "DROP DATABASE") {
+			panic(cutOff{})
+		}
+		return nil
+	}
+	if !crash(func() { s.finishRestores(t.Context()) }) {
+		t.Fatal("not cut off")
+	}
+	m.during = nil
+	afterCrash(s)
+	if j, err := s.loadJournal(domain(t, "a.test")); err != nil || j == nil || j.Phase != phaseDone {
+		t.Fatalf("cut off too early: %+v, %v", j, err)
+	}
+	putBackAgain(t, "again", s, m, before)
+	if got := s.backups(t, "a.test").LastRestore; got == nil || got.Ended.IsZero() || got.Error != "it was cut off. The site is as it was before" {
+		t.Errorf("the last restore: %+v", got)
+	}
+}
+
+// A second restore that never gets its turn says nothing about the one that runs.
+func TestTheOutcomeNextToARefusedRestore(t *testing.T) {
+	s, m, before := changedShop(t)
+	defer func(d time.Duration) { restoreTurn = d }(restoreTurn)
+	restoreTurn = 10 * time.Millisecond
+	inner := false
+	s.before = func(line string) {
+		if !inner && strings.Contains(line, restartPHP) {
+			inner = true
+			err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), NoWait: true}, quiet)
+			wantError(t, err, rpc.CodeConflict, "is still running")
+			panic(cutOff{})
+		}
+	}
+	crash(func() { s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}) })
+	s.before = nil
+	afterCrash(s)
+	if got := s.backups(t, "a.test").LastRestore; got == nil || !got.Ended.IsZero() || got.Error != "" {
+		t.Errorf("the refusal has replaced it: %+v", got)
+	}
+	putBackAgain(t, "after the refusal", s, m, before)
+	if got := s.backups(t, "a.test").LastRestore; got == nil || got.Error != "it was cut off. The site is as it was before" {
+		t.Errorf("the last restore: %+v", got)
+	}
+
+	// If something else has the site, the refusal is the news.
+	release, err := s.acquire(t.Context(), siteLock(domain(t, "a.test")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	err = s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), NoWait: true}, quiet)
+	wantError(t, err, rpc.CodeConflict, "is still running")
+	if got := s.backups(t, "a.test").LastRestore; got == nil || got.Ended.IsZero() || !strings.Contains(got.Error, "is still running") {
+		t.Errorf("a refusal: %+v", got)
+	}
+}
+
+// The panel has said that its page shows the end.
+func TestARefusedBackupIsShown(t *testing.T) {
+	s, m, before := interruptedRestore(t)
+	if err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet); err == nil {
+		t.Fatal("no error")
+	}
+	if site := s.backups(t, "a.test").Places[0].Site; site == nil || !strings.Contains(site.Error, "a restore of a.test has not ended") {
+		t.Errorf("the page shows %+v", site)
+	}
+	putBackAgain(t, "after the refusal", s, m, before)
+	s.backUp(t)
+	if site := s.backups(t, "a.test").Places[0].Site; site == nil || site.Error != "" {
+		t.Errorf("after a backup: %+v", site)
 	}
 }

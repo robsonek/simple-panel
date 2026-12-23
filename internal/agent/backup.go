@@ -86,13 +86,13 @@ const (
 	// on the same site finish.
 	siteLockWait = 10 * time.Minute
 
-	// restoreTurn is how long a restore waits for which the agent has waited already. The
-	// site is free then, or something else was faster.
-	restoreTurn = 5 * time.Second
-
 	systemdRun   = "/usr/bin/systemd-run"
 	panelProgram = "/usr/bin/simple-panel"
 )
+
+// restoreTurn is how long a restore waits for which the agent has waited already. The site is
+// free then, or something else was faster. Replaced by tests.
+var restoreTurn = 5 * time.Second
 
 func siteLock(domain ident.Domain) string {
 	return "/run/simple-panel-site-" + ident.DeriveSiteUser(domain).String() + ".lock"

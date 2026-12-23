@@ -745,7 +745,8 @@ func (a *Agent) save(ctx context.Context, r *repository, host, tag string, sourc
 		// restic may have filled the disk and failed since watchSpace has last looked.
 		for _, disk := range disks {
 			if tight, ok := errors.AsType[*noSpace](a.needSpace(disk, 0)); ok {
-				full = tight
+				// It need not be the reason, above all for a remote repository.
+				full = fmt.Errorf("%w. Also, %w", r.explain(err, strings.Join(out.said, "\n")), tight)
 				break
 			}
 		}
