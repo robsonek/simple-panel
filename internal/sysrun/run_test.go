@@ -335,10 +335,17 @@ func (w *pidWriter) Write(p []byte) (int, error) {
 }
 
 func TestRunCancelKillsTheProcessGroup(t *testing.T) {
+	t.Run("while the program runs", func(t *testing.T) { testCancelKillsTheChild(t, "spawn-and-sleep", 0) })
+	// The child holds the output, so Run still waits. The delay lets the program
+	// end first.
+	t.Run("after the program", func(t *testing.T) { testCancelKillsTheChild(t, "spawn-and-exit", 500*time.Millisecond) })
+}
+
+func testCancelKillsTheChild(t *testing.T, mode string, delay time.Duration) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	out := &pidWriter{line: make(chan string, 1)}
-	c := helperCmd(t, "spawn-and-sleep")
+	c := helperCmd(t, mode)
 	c.Stdout = out
 
 	done := make(chan error, 1)
@@ -347,11 +354,11 @@ func TestRunCancelKillsTheProcessGroup(t *testing.T) {
 		done <- err
 	}()
 
-	var grandchild int
+	var child int
 	select {
 	case line := <-out.line:
 		var err error
-		if grandchild, err = strconv.Atoi(line); err != nil {
+		if child, err = strconv.Atoi(line); err != nil {
 			t.Fatal(err)
 		}
 	case err := <-done:
@@ -360,6 +367,7 @@ func TestRunCancelKillsTheProcessGroup(t *testing.T) {
 		t.Fatal("the program did not start its child")
 	}
 
+	time.Sleep(delay)
 	cancel()
 	select {
 	case err := <-done:
@@ -372,12 +380,12 @@ func TestRunCancelKillsTheProcessGroup(t *testing.T) {
 
 	// init reaps the orphan a moment after it is killed.
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if err := syscall.Kill(grandchild, 0); errors.Is(err, syscall.ESRCH) {
+		if err := syscall.Kill(child, 0); errors.Is(err, syscall.ESRCH) {
 			break
 		}
 		if time.Now().After(deadline) {
-			syscall.Kill(grandchild, syscall.SIGKILL)
-			t.Fatalf("grandchild %d survived the cancellation", grandchild)
+			syscall.Kill(child, syscall.SIGKILL)
+			t.Fatalf("child %d survived the cancellation", child)
 		}
 	}
 }

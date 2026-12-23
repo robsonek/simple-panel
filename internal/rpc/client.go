@@ -57,8 +57,15 @@ func (c *Client) Ping(ctx context.Context) error {
 // Cancelling ctx closes the connection, which does not stop a state-changing
 // operation that is already running.
 func Call[Req, Resp any](ctx context.Context, c *Client, op string, req Req, p Progress) (Resp, error) {
+	return CallWithin[Req, Resp](ctx, context.Background(), c, op, req, p)
+}
+
+// CallWithin is like Call, but takes the request back when start ends. If the agent
+// has not started the operation by then, it never will, and says so: the error is an
+// *Error with CodeNotStarted. Otherwise the answer comes as usual, until ctx ends.
+func CallWithin[Req, Resp any](ctx, start context.Context, c *Client, op string, req Req, p Progress) (Resp, error) {
 	var resp Resp
-	result, err := c.call(ctx, op, req, p)
+	result, err := c.call(ctx, start, op, req, p)
 	var reported *Error
 	switch {
 	case errors.As(err, &reported):
@@ -76,7 +83,7 @@ func Call[Req, Resp any](ctx context.Context, c *Client, op string, req Req, p P
 	return resp, nil
 }
 
-func (c *Client) call(ctx context.Context, op string, req any, p Progress) (json.RawMessage, error) {
+func (c *Client) call(ctx, start context.Context, op string, req any, p Progress) (json.RawMessage, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
@@ -95,6 +102,13 @@ func (c *Client) call(ctx context.Context, op string, req any, p Progress) (json
 	// The agent may refuse a request before it has read all of it, so there
 	// can be an answer although sending failed.
 	_, sendErr := conn.Write(append(line, '\n'))
+	defer context.AfterFunc(start, func() {
+		if half, ok := conn.(interface{ CloseWrite() error }); ok {
+			half.CloseWrite()
+		} else {
+			conn.Close()
+		}
+	})()
 	for dec := json.NewDecoder(conn); ; {
 		var r response
 		if err := dec.Decode(&r); err != nil {

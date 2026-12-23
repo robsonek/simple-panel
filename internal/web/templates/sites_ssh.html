@@ -57,7 +57,7 @@
 <div class="form-card">{{template "alert" (args "kind" "info" "text" "This site has 50 keys, the most it can have. Delete one to add another.")}}</div>
 {{- end}}
 {{/* What somebody has typed stays, although no key can be added now. */ -}}
-{{if or (not $tab.Full) $tab.Form.Key -}}
+{{if or (not $tab.Full) $tab.Form.Key $tab.Form.Errors -}}
 <form class="card form-card mb-3" method="post" action="/sites/{{.ID}}/ssh">
 <fieldset{{if $tab.Locked}} disabled{{end}}>
   <input type="hidden" name="ssh_version" value="{{$tab.Version}}">

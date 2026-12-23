@@ -240,6 +240,37 @@ func TestAddAnSSHKey(t *testing.T) {
 	}
 }
 
+// A private key that somebody pastes by mistake must not come back, whatever the form
+// is refused for.
+func TestNoPageRepeatsAPrivateKey(t *testing.T) {
+	const secret = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ"
+	openSSH := "-----BEGIN OPENSSH PRIVATE KEY-----\n" + secret + "\n-----END OPENSSH PRIVATE KEY-----"
+	putty := "PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1\n" + secret
+	p := newSSHPanel(t)
+	site, path := p.open("a.example")
+	page := p.get(path)
+	check := func(name string, status int) {
+		t.Helper()
+		for _, key := range []string{openSSH, putty} {
+			for field, other := range map[string]string{"public_key": "key_name", "key_name": "public_key"} {
+				res := p.change(page, path, field, key, other, "")
+				if res.StatusCode != status || strings.Contains(res.body, secret) || !strings.Contains(res.errorAt(field), "private key") {
+					t.Errorf("%s: %d, error at %s %q, repeated: %v", name, res.StatusCode, field, res.errorAt(field), strings.Contains(res.body, secret))
+				}
+			}
+		}
+	}
+	check("a form that can be used", 422)
+	p.add(path, "Ola", keyOfOla)
+	check("an old form", 409)
+
+	page = p.get(path)
+	if _, err := p.Store.DeleteSite(t.Context(), site.ID, p.site().Version(), "Delete", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	check("a locked form", 409)
+}
+
 func TestSSHTabComparesWithTheServer(t *testing.T) {
 	p := newSSHPanel(t)
 	_, path := p.open("a.example")

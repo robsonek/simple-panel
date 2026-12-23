@@ -1,0 +1,73 @@
+package agent
+
+import (
+	"os"
+
+	"github.com/robsonek/simple-panel/internal/ident"
+)
+
+// The virtual host of the panel. The setup writes it, and the agent brings it up to
+// date after an upgrade, together with the main configuration of nginx.
+const (
+	// PanelVhost is its file. No domain is called "panel", because it has no dot,
+	// so this is never in the way of a site.
+	PanelVhost = vhostDir + "/panel.conf"
+
+	PanelPasswords = configDir + "/gate.htpasswd"
+	PanelAllowList = nginxDir + "/panel-access.conf"
+	PanelGateLog   = nginxLogDir + "/panel-gate.log"
+
+	// panelAllowListPattern matches PanelAllowList and nothing else.
+	panelAllowListPattern = nginxDir + "/panel-access.con[f]"
+
+	panelAccessLog = nginxLogDir + "/panel-access.log"
+	panelSocket    = "/run/simple-panel-web/web.sock"
+)
+
+// PanelVhostConf returns the content of PanelVhost. domain may be unset.
+func PanelVhostConf(domain ident.Domain) []byte {
+	return render("panel.conf", map[string]any{
+		"Domain":           domain.String(),
+		"Certificate":      PanelCertificate,
+		"AccessLog":        panelAccessLog,
+		"GateLog":          PanelGateLog,
+		"AllowListPattern": panelAllowListPattern,
+		"Passwords":        PanelPasswords,
+		"Socket":           panelSocket,
+		"ACMEDir":          acmeDir,
+	})
+}
+
+func panelVhostFile(setup panelSetup) file {
+	return file{path: PanelVhost, data: PanelVhostConf(setup.Domain), mode: 0o644}
+}
+
+// uploadsBlocked says why the panel must not be sent a private key now, or returns
+// "". The virtual host of an earlier version lets nginx write a large request to a
+// temporary file before it passes it on.
+func (a *Agent) uploadsBlocked() (string, error) {
+	// Before the setup has written it, nginx passes nothing on to the panel.
+	if _, err := os.Lstat(a.at(PanelVhost)); os.IsNotExist(err) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	}
+	setup, err := a.panelSetup()
+	if err != nil {
+		return "", err
+	}
+	outdated, err := a.check(panelVhostFile(setup))
+	if err != nil {
+		return "", err
+	}
+	// The file may be new while nginx has not read it.
+	unfinished, err := a.unfinished(nginxMarker)
+	if err != nil {
+		return "", err
+	}
+	if outdated == "" && unfinished == "" {
+		return "", nil
+	}
+	return "nginx still has the settings of an earlier version for the panel, with which it could write a private key to a temporary file, so nothing can be uploaded yet. " +
+		"Run \"systemctl restart simple-panel-agent\" on the server, which updates them. If that does not help, \"journalctl -u simple-panel-agent\" says why.", nil
+}

@@ -350,8 +350,8 @@ func (a *Agent) restartOutdated(ctx context.Context, hold held, report report) (
 		for len(left) > 0 {
 			batch := left[:min(siteBatch, len(left))]
 			left = left[len(batch):]
-			if a.restart(ctx, batch, report) == len(batch) && len(left) > 0 {
-				report(true, fmt.Sprintf("not restarting %s: none of the sites of PHP %s restarted before them came back",
+			if !a.restart(ctx, batch, report) && len(left) > 0 {
+				report(true, fmt.Sprintf("not restarting %s: no site of PHP %s that was restarted before them is known to run again",
 					unitNames(left), v.version))
 				break
 			}
@@ -436,8 +436,8 @@ func (a *Agent) testVersion(ctx context.Context, version string) error {
 }
 
 // restart restarts services at once and checks that they run afterwards. It
-// returns how many of them do not.
-func (a *Agent) restart(ctx context.Context, services []outdated, report report) (stopped int) {
+// returns false if none of them does, or if that cannot be told.
+func (a *Agent) restart(ctx context.Context, services []outdated, report report) (runs bool) {
 	var units []string
 	for _, s := range services {
 		report(false, fmt.Sprintf("restarting %s, which uses a replaced %q", s.unit, s.file))
@@ -446,7 +446,13 @@ func (a *Agent) restart(ctx context.Context, services []outdated, report report)
 	if err := a.systemctlWithin(ctx, restartLimit, append([]string{"try-restart"}, units...)...); err != nil {
 		report(true, fmt.Sprintf("cannot restart %s: %v", strings.Join(units, ", "), err))
 	}
-	for _, unit := range a.notRunning(ctx, units, report) {
+	units, stopped, err := a.checkUnits(ctx, units)
+	if err != nil {
+		report(true, err.Error())
+		return false
+	}
+	failed := 0
+	for _, unit := range stopped {
 		// A unit that is inactive was stopped by somebody, and one that is still
 		// stopping or starting goes on with that, so both are left alone.
 		if unit.state.failing() {
@@ -457,14 +463,20 @@ func (a *Agent) restart(ctx context.Context, services []outdated, report report)
 			if err != nil {
 				report(true, fmt.Sprintf("cannot start %s again: %v", unit.name, err))
 			}
-			if len(a.notRunning(ctx, []string{unit.name}, report)) == 0 {
+			_, still, err := a.checkUnits(ctx, []string{unit.name})
+			if err != nil {
+				report(true, err.Error())
+				failed++
+				continue
+			}
+			if len(still) == 0 {
 				continue
 			}
 		}
 		report(true, unit.name+" is not running after its restart")
-		stopped++
+		failed++
 	}
-	return stopped
+	return failed == 0 || failed < len(units)
 }
 
 // systemctlWithin is systemctl, which is ended after limit.
@@ -479,21 +491,20 @@ type stoppedUnit struct {
 	state processState
 }
 
-// notRunning returns the units that do not run a moment after their start,
-// leaving out sites that were removed meanwhile.
-func (a *Agent) notRunning(ctx context.Context, units []string, report report) []stoppedUnit {
+// checkUnits returns those of the units that do not run a moment after their start.
+// present are all of them except sites that were removed meanwhile.
+func (a *Agent) checkUnits(ctx context.Context, units []string) (present []string, stopped []stoppedUnit, err error) {
 	select {
 	case <-ctx.Done():
 	case <-time.After(testDelay):
 	}
 	states, err := a.mainProcesses(ctx, units)
 	if err != nil {
-		report(true, fmt.Sprintf("cannot tell whether %s run: %v", strings.Join(units, ", "), err))
-		return nil
+		return nil, nil, fmt.Errorf("cannot tell whether %s run: %w", strings.Join(units, ", "), err)
 	}
-	var stopped []stoppedUnit
 	for _, unit := range units {
 		if states[unit].running() {
+			present = append(present, unit)
 			continue
 		}
 		if strings.HasPrefix(unit, "sp-fpm-") {
@@ -501,9 +512,10 @@ func (a *Agent) notRunning(ctx context.Context, units []string, report report) [
 				continue
 			}
 		}
+		present = append(present, unit)
 		stopped = append(stopped, stoppedUnit{unit, states[unit]})
 	}
-	return stopped
+	return present, stopped, nil
 }
 
 type processState struct {

@@ -363,6 +363,24 @@ func TestEnsureRepoFailsWithExpiredKey(t *testing.T) {
 	}
 }
 
+// The upstream may still offer the key that has expired. That nothing changed
+// is then no reason to call the repository fine: apt has to say so.
+func TestEnsureRepoVerifiesWithTheSameExpiredKey(t *testing.T) {
+	s := works(t, Sury, suryList, suryKey+expiresIn(-1))
+	updates := s.updates()
+	if err := EnsureRepo(t.Context(), s.fake, Sury, nil); err != nil || s.updates() != updates+1 {
+		t.Errorf("error %v after %d updates, want one that decides", err, s.updates()-updates)
+	}
+
+	s.apt = func([]string) (sysrun.Result, error) { return exit(100, "E: EXPKEYSIG") }
+	if err := EnsureRepo(t.Context(), s.fake, Sury, nil); err == nil || !strings.Contains(err.Error(), "EXPKEYSIG") {
+		t.Errorf("error = %v, want the reason apt gave", err)
+	}
+	if read(t, source(Sury)) == "" || read(t, keyring(Sury)) == "" {
+		t.Error("the source or keyring is gone")
+	}
+}
+
 func TestEnsureRepoRemovesUnusableSource(t *testing.T) {
 	s := newSystem(t)
 	s.downloads[Sury.KeyURL] = "KEYS " + suryKey
