@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/netip"
 	"os"
@@ -36,6 +37,10 @@ const (
 	// including open WebSockets. A proxied one takes two of the 16384 connections
 	// of a worker, so several sites can be at their limit without harm to others.
 	siteConnections = 1000
+
+	// visitorConnections is the same for one address, or a /64 of IPv6. There can be a
+	// whole office behind it.
+	visitorConnections = 400
 )
 
 // Replaced by tests.
@@ -44,8 +49,8 @@ var (
 	workerGrace = 10 * time.Second
 )
 
-// unreachable are the addresses that ident.ParseProxyTarget refuses. nginx.service
-// cannot exchange anything with them.
+// unreachable are the addresses that ident.ParseProxyTarget refuses. nginx and
+// everything that runs for a site cannot exchange anything with them.
 var unreachable = []netip.Prefix{
 	netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("fe80::/10"), netip.MustParsePrefix("fd00:ec2::254/128"),
 }
@@ -62,7 +67,8 @@ type vhostData struct {
 	Certificate           string
 	LogDir, ACMEDir       string
 	CustomDir             string
-	Connections           int
+	Connections           int // see siteConnections
+	VisitorConnections    int
 	Root                  string
 	Preset, Socket        string // for PHP
 	BodyMB, ReadTimeout   int    // for PHP
@@ -83,8 +89,8 @@ func vhostFile(spec api.SiteSpec) file {
 		LogDir:      siteLogs(spec.Domain),
 		ACMEDir:     acmeDir,
 		CustomDir:   filepath.Join(customDir, spec.Domain.String()),
-		Connections: siteConnections,
-		Root:        filepath.Join(siteHome(spec.Domain), spec.PublicDir.String()),
+		Connections: siteConnections, VisitorConnections: visitorConnections,
+		Root: filepath.Join(siteHome(spec.Domain), spec.PublicDir.String()),
 	}
 	if spec.PHP != nil {
 		data.Preset = spec.PHP.Preset
@@ -298,8 +304,9 @@ func EnsureNginxBase(ctx context.Context, r sysrun.Runner, p rpc.Progress) error
 	return New(r).ensureNginxBase(ctx, p)
 }
 
-// baseDirs all belong to root. Site users can pass through some of them, but
-// see no names except those they already know.
+// baseDirs all belong to root. Site users can pass through some of them, but not list
+// them. That does not hide which sites there are: /etc/passwd and the units of systemd
+// name them all.
 var baseDirs = []struct {
 	path string
 	mode fs.FileMode
@@ -334,6 +341,10 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 			return err
 		}
 	}
+	if err := a.limitPtrace(); err != nil {
+		slog.Error("processes of the same user can attach to each other", "error", err)
+		p("Warning: could not set kernel.yama.ptrace_scope: " + err.Error())
+	}
 	resolvers, err := a.resolvers()
 	if err != nil {
 		return err
@@ -367,21 +378,22 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 		}
 		return a.systemctl(ctx, "restart", nginxService)
 	}
-	var reread func(context.Context) error // how nginx was told about the files
+	// How nginx is told about the files. It may read them by itself as soon as they are
+	// there: a package or logrotate can reload it at any time.
+	reread := restart
+	if active && !c.changed(nginxDropIn) {
+		reread = a.reloadNginx
+	}
 	return c.commit(func() error {
 		if err := a.testNginx(ctx); err != nil {
 			return err
-		}
-		reread = restart
-		if active && !c.changed(nginxDropIn) {
-			reread = a.reloadNginx
 		}
 		return reread(ctx)
 	}, func() error {
 		return a.systemctl(ctx, "enable", nginxService)
 	}, func(ctx context.Context, restore func() error) error {
 		err := restore()
-		if reread != nil && active {
+		if active {
 			err = errors.Join(err, reread(ctx))
 		}
 		return err

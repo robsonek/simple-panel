@@ -28,9 +28,17 @@ http {
     # files of another one, or of the system, and have nginx serve them.
     disable_symlinks if_not_owner;
 
-    # Keeps one busy site from using up the connections of all, see the virtual
-    # hosts.
+    # Whoever has an IPv6 address usually has all that begin with the same half.
+    map $binary_remote_addr $client_network {
+        default                                      $binary_remote_addr;
+        "~^(?<net64>[\x00-\xff]{8})[\x00-\xff]{8}$" $net64;
+    }
+
+    # Keeps one busy site from using up the connections of all, and one visitor those
+    # of a site, or the disk with uploads, which nginx stores until they are complete.
+    # See the virtual hosts.
     limit_conn_zone $server_name zone=sites:10m;
+    limit_conn_zone $client_network zone=visitors:10m;
     limit_conn_status 503;
 
     gzip on;

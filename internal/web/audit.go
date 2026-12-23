@@ -23,8 +23,9 @@ const (
 	resultWrongCode = "wrong code"
 )
 
-// audit records what somebody did. Refusals that repeat share an entry. Nothing that a user typed may go in without
-// a check, because people type passwords into the wrong field.
+// audit records what somebody did. Refusals that repeat share an entry. Nothing that
+// a user typed may go in without a check, because people type passwords into the wrong
+// field.
 func (s *server) audit(r *http.Request, actor, action, target, result string) {
 	entry := store.AuditEntry{
 		At: time.Now(), Actor: actor, Action: action, Target: target,

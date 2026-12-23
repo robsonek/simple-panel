@@ -30,6 +30,7 @@ func TestChangePassword(t *testing.T) {
 		}
 	}
 
+	copied := p.cookie
 	res = p.post("/account/password", "current", goodPassword, "password", next, "password2", next, "code", p.code())
 	if res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
@@ -40,6 +41,10 @@ func TestChangePassword(t *testing.T) {
 	}
 	if all := strings.Join(p.audited(), "\n") + p.log.String(); strings.Contains(all, next) || strings.Contains(all, goodPassword) {
 		t.Errorf("a password is in a log: %s", all)
+	}
+	p.cookie = copied
+	if res := p.get("/account"); !res.redirectsTo("/login") {
+		t.Errorf("a copy of the cookie still works: %d", res.StatusCode)
 	}
 	p.cookie = nil
 	if res := p.post("/login", "login", "admin", "password", next, "code", p.code()); !res.redirectsTo("/") {
