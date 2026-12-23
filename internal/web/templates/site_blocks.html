@@ -65,6 +65,15 @@
   {{end -}}
   {{with .Errors.kind}}<p class="field-error" id="kind-error">{{.}}</p>{{end}}
 </fieldset>
+{{with .Hidden -}}
+<div class="alert alert-warning" role="status">
+  <p>Your form also had these settings, which do not belong to the present kind of site:</p>
+  <ul class="mb-0">
+    {{range .}}<li>{{.}}</li>
+    {{end -}}
+  </ul>
+</div>
+{{- end}}
 <fieldset data-kinds="php wordpress laravel">
   {{with .NoVersions}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
   {{if or .PHPOptions .Errors.php -}}
@@ -82,5 +91,7 @@
 <fieldset data-kinds="proxy">
   {{template "field" (args "name" "proxy" "label" "Forward requests to" "value" .Proxy "optional" true "error" .Errors.proxy
     "hint" "Scheme, host and port, for example http://127.0.0.1:3000")}}
+  {{template "checkbox" (args "name" "any_certificate" "label" "Accept any certificate" "checked" .AnyCertificate "optional" true "error" .Errors.any_certificate
+    "hint" "Only matters for https. Turn it on only for a target that you trust and that has no valid certificate, for example a self-signed one: whoever gets in between can then read and change everything that is sent, passwords included. Without it, the certificate has to be valid for the name or address above.")}}
 </fieldset>
 {{- end}}

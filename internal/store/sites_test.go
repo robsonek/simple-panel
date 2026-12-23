@@ -154,11 +154,61 @@ func TestUpdateSite(t *testing.T) {
 	if err := json.Unmarshal(updated.Job.Payload, &payload); err != nil || !reflect.DeepEqual(payload, updated.Spec) {
 		t.Errorf("payload %s, %v", updated.Job.Payload, err)
 	}
-	createSite(t, s, "old.example") // not taken any more
-
 	if _, err := s.UpdateSite(t.Context(), 99, 0, nil, "", 0, testTime); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown site: %v", err)
 	}
+}
+
+// Until a change has succeeded, the server may still answer for the names that it is
+// to take away from the site.
+func TestAGivenNameIsReservedUntilTheChangeHasSucceeded(t *testing.T) {
+	s := openTemp(t)
+	site := createSite(t, s, "a.example", "old.example")
+	finish(t, s, JobSucceeded)
+	names := func(names ...string) func(*api.SiteSpec) {
+		return func(spec *api.SiteSpec) {
+			spec.Aliases = staticSite(t, append([]string{"a.example"}, names...)...).Aliases
+		}
+	}
+	update := func(change func(*api.SiteSpec)) {
+		t.Helper()
+		if _, err := s.UpdateSite(t.Context(), site.ID, version(t, s, site.ID), change, "", 0, testTime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	taken := func(when, name string, given bool) {
+		t.Helper()
+		_, err := s.CreateSite(t.Context(), staticSite(t, name), "", 0, testTime)
+		var got *ErrDomainTaken
+		if !errors.As(err, &got) || got.Owner != "a.example" || got.Given != given {
+			t.Errorf("%s: %s: error %v", when, name, err)
+		}
+	}
+
+	update(names("new.example"))
+	taken("while the job waits", "old.example", true)
+	taken("while the job waits", "new.example", false)
+	finish(t, s, JobFailed)
+	taken("after a failure", "old.example", true)
+	update(names("newer.example"))
+	if _, err := s.ClaimJob(t.Context(), testTime); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InterruptRunningJobs(t.Context(), testTime); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"old.example", "new.example"} {
+		taken("after an interruption", name, true)
+	}
+	update(names("old.example")) // back to what the server has
+	finish(t, s, JobSucceeded)
+	taken("after going back", "old.example", false)
+	createSite(t, s, "new.example")
+	finish(t, s, JobSucceeded)
+
+	update(names())
+	finish(t, s, JobSucceeded)
+	createSite(t, s, "old.example")
 }
 
 // The agent and the name of the account go by the domain.

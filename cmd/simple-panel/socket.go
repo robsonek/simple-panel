@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,20 +15,31 @@ import (
 // listenSocket creates a Unix socket that the group gid may connect to.
 // It creates the directory if needed and replaces a socket that a dead process
 // left behind. Nobody else may be able to change anything on the way there.
-func listenSocket(path string, gid int) (net.Listener, error) {
+//
+// No other process can listen at path until release is called, not even after the
+// listener was closed.
+func listenSocket(path string, gid int) (ln net.Listener, release func(), err error) {
 	dir, err := makeTrustedDir(filepath.Dir(path))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := checkSocketDir(dir); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	path = filepath.Join(dir, filepath.Base(path))
-	unlock, err := lockSocket(path)
+	release, err = lockSocket(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	defer unlock()
+	if ln, err = createSocket(path, gid); err != nil {
+		release()
+		return nil, nil, err
+	}
+	return ln, release, nil
+}
+
+// createSocket is the part of listenSocket for which the socket is locked.
+func createSocket(path string, gid int) (net.Listener, error) {
 	if err := removeStaleSocket(path); err != nil {
 		return nil, err
 	}
@@ -76,13 +88,23 @@ func makeTrustedDir(dir string) (string, error) {
 	if err := checkTrusted(present); err != nil {
 		return "", err
 	}
-	for _, name := range slices.Backward(missing) {
-		present = filepath.Join(present, name)
-		if err := os.Mkdir(present, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+	return makeDirs(present, slices.Backward(missing))
+}
+
+// makeDirs creates directories, each in the one before, below one that is trusted.
+// In a directory such as /tmp, somebody else can have put one of their own or a link
+// there meanwhile, so each is checked before anything is created in it.
+func makeDirs(dir string, names iter.Seq2[int, string]) (string, error) {
+	for _, name := range names {
+		dir = filepath.Join(dir, name)
+		if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+		if err := checkTrusted(dir); err != nil {
 			return "", err
 		}
 	}
-	return present, checkTrusted(present)
+	return dir, nil
 }
 
 // checkTrusted makes sure that only root and the user this program runs as can replace
@@ -124,19 +146,23 @@ func checkSocketDir(dir string) error {
 	return nil
 }
 
-// lockSocket waits until no other process is about to replace the socket at path.
-// Otherwise two of them could find the same dead socket, and the slower one would
-// remove the new socket of the other. The lock file stays: whoever waits for the
-// lock has it open already.
+// lockSocket makes sure that no other process uses the socket at path or is about to.
+// Two of them could otherwise find the same dead socket, and the slower one would
+// remove the new socket of the other. The lock ends with the process. Its file stays:
+// if it were removed, somebody could hold the lock of a file that is gone.
 func lockSocket(path string) (unlock func(), err error) {
 	f, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	for {
-		if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != syscall.EINTR {
+		if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != syscall.EINTR {
 			break
 		}
+	}
+	if err == syscall.EWOULDBLOCK {
+		f.Close()
+		return nil, fmt.Errorf("another process uses %s or has not ended yet", path)
 	}
 	if err != nil {
 		f.Close()
