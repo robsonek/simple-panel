@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -10,7 +11,8 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-const usage = "usage: simple-panel version"
+const usage = `usage: simple-panel agent [--socket PATH] [--user NAME]
+       simple-panel version`
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -26,6 +28,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "version":
 		fmt.Fprintln(stdout, version)
 		return 0
+	case "agent":
+		return agent(context.Background(), args[1:], stderr)
 	case "fsop": // internal, started by sysrun.SiteFS
 		return fsop(min(os.Getuid(), os.Geteuid()), args[1:], stdin, stdout, stderr)
 	default:
