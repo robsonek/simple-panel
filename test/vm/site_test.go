@@ -245,18 +245,23 @@ func eventually(t *testing.T, what string, ok func() bool) {
 // shell is a script that runs what it is given, as code of a hostile site would.
 const shell = `<?php header('Content-Type: text/plain'); passthru('exec 2>&1; ' . $_POST['run']);`
 
-// php runs a command in the PHP process of a site that has shell.php.
+// php runs a command in the PHP process of a site that has shell.php. If the site was just
+// applied, nginx may not have it for a moment, and closes the connection.
 func php(t *testing.T, spec api.SiteSpec, command string) string {
 	t.Helper()
-	form := url.Values{"run": {command}}
-	req, err := http.NewRequest(http.MethodPost, "http://"+spec.Domain.String()+"/shell.php", strings.NewReader(form.Encode()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	var resp *http.Response
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		req, err := http.NewRequest(http.MethodPost, "http://"+spec.Domain.String()+"/shell.php", strings.NewReader(url.Values{"run": {command}}.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if resp, err = httpClient.Do(req); err == nil {
+			break
+		}
+		if !errors.Is(err, io.EOF) || time.Now().After(deadline) {
+			t.Fatal(err)
+		}
 	}
 	defer resp.Body.Close()
 	out, err := io.ReadAll(resp.Body)
@@ -1592,6 +1597,77 @@ func load(target string) (stop func() map[string]int) {
 		clients.Wait()
 		return outcomes
 	}
+}
+
+// nginx can stop for reasons that have nothing to do with a site.
+func TestApplyStartsNginxAgain(t *testing.T) {
+	webServer(t)
+	static, dynamic := phpSpec(t, "static.test", "8.4"), phpSpec(t, "php.test", "8.4")
+	static.Kind, static.PHP = api.KindStatic, nil
+	for _, spec := range []api.SiteSpec{static, dynamic} {
+		mustApply(t, spec)
+		put(t, spec, "public/index.html", "home")
+		put(t, spec, "public/index.php", "<?php echo 'home';")
+	}
+	answers := func(spec api.SiteSpec) bool {
+		a, err := request("http://"+spec.Domain.String()+"/", nil)
+		return err == nil && a.body == "home"
+	}
+	stopNginx := func() {
+		t.Helper()
+		output(t, "/usr/bin/systemctl", "stop", "nginx.service")
+		if answers(static) || answers(dynamic) {
+			t.Fatal("a site answers without nginx")
+		}
+	}
+	for _, change := range []func(spec *api.SiteSpec){
+		func(*api.SiteSpec) {},
+		func(spec *api.SiteSpec) {
+			if spec.PHP != nil {
+				spec.PHP.MemoryMB = 256
+			}
+		},
+	} {
+		for _, spec := range []*api.SiteSpec{&static, &dynamic} {
+			eventually(t, "the site answers", func() bool { return answers(*spec) })
+			checkHealthy(t, *spec)
+			stopNginx()
+			if state := status(t, *spec); !strings.Contains(state.Attention, "nginx does not run") {
+				t.Errorf("status without nginx: %+v", state)
+			}
+			change(spec)
+			mustApply(t, *spec)
+			if !answers(*spec) {
+				t.Errorf("%s does not answer after it was applied", spec.Domain)
+			}
+			checkHealthy(t, *spec)
+			// One that runs is left alone.
+			pid, workers := property(t, "nginx.service", "MainPID"), output(t, "/usr/bin/pgrep", "-u", "www-data", "nginx")
+			mustApply(t, *spec)
+			if property(t, "nginx.service", "MainPID") != pid || output(t, "/usr/bin/pgrep", "-u", "www-data", "nginx") != workers {
+				t.Error("an unchanged site has reloaded nginx")
+			}
+		}
+	}
+
+	// Something else has its port.
+	stopNginx()
+	other, err := net.Listen("tcp", "0.0.0.0:80")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	static.Aliases = []ident.Domain{parse(t, ident.ParseDomain, "www.static.test")}
+	if _, err := call[struct{}](t, api.OpSiteApply, static); err == nil || !strings.Contains(err.Error(), "nginx does not start") || !strings.Contains(err.Error(), "Address already in use") {
+		t.Errorf("error = %v, want the reason", err)
+	}
+	if state := status(t, static); !strings.Contains(state.Attention, "nginx does not run") || strings.Contains(state.Attention, "interrupted") {
+		t.Errorf("status: %+v", state)
+	}
+	mustDelete(t, dynamic) // needs no nginx
+	other.Close()
+	mustApply(t, static)
+	eventually(t, "the site answers", func() bool { return answers(static) })
 }
 
 func TestLiveSiteChangesKind(t *testing.T) {
