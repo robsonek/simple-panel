@@ -34,11 +34,18 @@ type Deps struct {
 // The address of a client is the peer address on a TCP listener. On a Unix
 // socket it is the X-Real-IP header, so nobody but the reverse proxy may be able
 // to connect to it.
-func New(d Deps) http.Handler { return newServer(d) }
+//
+// finish has to be called after the last request and before the store is closed. It
+// records what the audit log still lacks.
+func New(d Deps) (handler http.Handler, finish func()) {
+	s := newServer(d)
+	return s, s.refusals.finish
+}
 
 type server struct {
 	Deps
 	failedLogins *log.Logger
+	refusals     *refusals
 	authTimeout  time.Duration // for a request that checks or sets a password
 	static       *staticFiles
 	pages        pages
@@ -56,6 +63,7 @@ func newServer(d Deps) *server {
 		static:      loadStatic(),
 		mux:         http.NewServeMux(),
 	}
+	s.refusals = &refusals{period: refusalPeriod, write: s.writeAudit}
 	s.pages = loadPages(s.static)
 
 	csrf := http.NewCrossOriginProtection()
@@ -72,7 +80,7 @@ func newServer(d Deps) *server {
 
 	s.handle("GET /{$}", s.home)
 	s.handle("GET /jobs/{id}", s.jobPage)
-	s.handle("GET /jobs/{id}/progress", s.jobProgress)
+	s.handle("GET /jobs/{id}/progress", s.jobProgress, automatic)
 	s.handle("GET /account", s.accountPage)
 	s.handle("POST /account/password", s.changePassword)
 	s.handle("POST /logout", s.logout)
@@ -87,6 +95,7 @@ type handler func(http.ResponseWriter, *http.Request) error
 type route struct {
 	pattern     string // for http.ServeMux
 	public      bool
+	automatic   bool     // pages ask for it by themselves
 	destructive string   // what the user has to confirm, empty if nothing
 	unechoed    []string // fields that the confirmation page must not repeat
 }
@@ -95,6 +104,10 @@ type routeOption func(*route)
 
 // public makes a route available without a session.
 func public(rt *route) { rt.public = true }
+
+// automatic marks a route that an open page asks for again and again. Such requests
+// do not keep the session alive, or it would never end while nobody is there.
+func automatic(rt *route) { rt.automatic = true }
 
 // destructive makes a POST route ask for a fresh code before every request that
 // reaches the handler. The text says what the code confirms, for example
@@ -133,7 +146,11 @@ func (s *server) handle(pattern string, h handler, options ...routeOption) {
 
 func (s *server) serve(rt route, h handler, w http.ResponseWriter, r *http.Request) error {
 	if !rt.public {
-		session, err := s.Auth.SessionFromRequest(r)
+		find := s.Auth.SessionFromRequest
+		if rt.automatic {
+			find = s.Auth.PeekSession
+		}
+		session, err := find(r)
 		if err != nil {
 			return err
 		}
