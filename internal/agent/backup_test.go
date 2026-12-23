@@ -561,6 +561,33 @@ func TestNoSpaceLeft(t *testing.T) {
 	}
 }
 
+// A fast disk is full before anybody looks how much space is left. What restic has written
+// must go then as well, or no later backup would fit.
+func TestTheDiskIsFullBeforeAnybodyLooks(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.backUp(t)
+	before := hosts(r.repos[localAddress])
+	free := uint64(50 * gigabyte)
+	s.space = func(string) (uint64, uint64, error) { return free, 100 * gigabyte, nil }
+	s.before = func(line string) {
+		if strings.Contains(line, " backup ") && strings.Contains(line, resticProgram) {
+			free = 10 << 20
+		}
+	}
+	r.fail["backup "+localAddress] = "Save(<data/be0860b494>) failed: write /repository/data/be/x: no space left on device"
+	s.reset()
+	err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet)
+	if err == nil || !strings.Contains(err.Error(), "has only 10.0 MB free") {
+		t.Errorf("error = %v", err)
+	}
+	if !slices.ContainsFunc(s.lines(), func(line string) bool { return strings.Contains(line, " prune ") }) {
+		t.Error("what the attempt has written stays")
+	}
+	if got := hosts(r.repos[localAddress]); !slices.Equal(got, before) {
+		t.Errorf("snapshots of %q, before %q", got, before)
+	}
+}
+
 func TestPlacesAreIndependent(t *testing.T) {
 	s, r, _ := backupServer(t)
 	remote := s.remote(t)

@@ -740,7 +740,17 @@ func (a *Agent) save(ctx context.Context, r *repository, host, tag string, sourc
 		}
 		return a.discard(context.WithoutCancel(ctx), r, out.id, this)
 	}
-	if full := spaceError(watched, err); full != err {
+	full := spaceError(watched, err)
+	if full == err && err != nil && ctx.Err() == nil {
+		// restic may have filled the disk and failed since watchSpace has last looked.
+		for _, disk := range disks {
+			if tight, ok := errors.AsType[*noSpace](a.needSpace(disk, 0)); ok {
+				full = tight
+				break
+			}
+		}
+	}
+	if full != err {
 		err := errors.Join(full, discard())
 		release()
 		release = func() {}
