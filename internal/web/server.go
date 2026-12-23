@@ -87,7 +87,7 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites", s.createSite)
 	s.handle("GET /sites/new", s.newSitePage)
 	s.handle("GET /sites/new/www", s.newSiteWWW)
-	s.handle("GET /sites/wait", s.waitForSites)
+	s.handle("GET /sites/wait", s.waitForSites, automatic)
 	s.handle("GET /sites/{id}", s.sitePage)
 	s.handle("GET /sites/{id}/server", s.siteOnServer)
 	s.handle("GET /sites/{id}/settings", s.siteSettingsPage)
