@@ -51,6 +51,10 @@ def attach(pid):
     # Opening it takes the same right as attaching a debugger.
     open("/proc/%s/mem" % pid, "rb").close()
 
+def look(pid):
+    # A weaker right than for attaching. It shows all files that the process can see.
+    os.listdir("/proc/%s/root/" % pid)
+
 def write(path):
     with open(path, "w") as f: f.write("x")
 
@@ -77,7 +81,7 @@ func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 		"connect " + metadata + " " + metadataPort, "connect ::ffff:" + metadata + " " + metadataPort,
 		"read " + home + "/public/index.html", "read " + home + "/.env",
 		"read /dev/shm/of-b", "read /run/lock/of-b", "segment " + segmentKey,
-		"attach " + strconv.Itoa(helper),
+		"attach " + strconv.Itoa(helper), "look " + strconv.Itoa(helper),
 	}, []string{
 		"bind 127.0.0.1 0", "bind :: 0 udp",
 		"connect deb.debian.org 80", // also needs the DNS
@@ -143,6 +147,9 @@ func checkSandbox(t *testing.T, where string, b api.SiteSpec, helper int, run fu
 			t.Errorf("%s: %s: %s", where, p, out)
 		}
 	}
+	if out := run("cat /proc/[0-9]*/cmdline | tr '\\0' ' '"); !strings.Contains(out, "cat /proc/") || strings.Contains(out, "sleep 1000") || strings.Contains(out, "systemd") {
+		t.Errorf("%s: other processes are visible: %s", where, out)
+	}
 	if out := strings.TrimSpace(run("ls /var/www")); out == "" || strings.Contains(out, "\n") || strings.Contains(out, b.Domain.String()) {
 		t.Errorf("%s: ls /var/www: %q", where, out)
 	}
@@ -166,10 +173,19 @@ func TestProcessesOfASiteStayInTheirSandbox(t *testing.T) {
 		t.Errorf("ptrace_scope is %s", got)
 	}
 	// As at the start of the system.
-	os.WriteFile(yama, []byte("0\n"), 0o644)
-	output(t, "/usr/lib/systemd/systemd-sysctl")
-	if got := setting(); got != "1" {
-		t.Errorf("ptrace_scope is %s after systemd-sysctl", got)
+	const stricter = "/etc/sysctl.d/10-sp-test.conf"
+	for want, conf := range map[string]string{"1": "", "2": "kernel.yama.ptrace_scope = 2\n"} {
+		os.WriteFile(yama, []byte("0\n"), 0o644)
+		if err := os.WriteFile(stricter, []byte(conf), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		output(t, "/usr/lib/systemd/systemd-sysctl")
+		if got := setting(); got != want {
+			t.Errorf("ptrace_scope is %s after systemd-sysctl, want %s", got, want)
+		}
+	}
+	if err := os.Remove(stricter); err != nil {
+		t.Fatal(err)
 	}
 
 	a, b := phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
@@ -216,6 +232,70 @@ func TestProcessesOfASiteStayInTheirSandbox(t *testing.T) {
 		return err == nil && x.status == 200
 	})
 	checkHealthy(t, a)
+}
+
+// PHP-FPM is the first process of a namespace of its own there.
+func TestPHPRunsInItsOwnNamespace(t *testing.T) {
+	webServer(t)
+	spec := phpSpec(t, "a.test", "8.4")
+	mustApply(t, spec)
+	put(t, spec, "public/shell.php", shell)
+	put(t, spec, "public/slow.php", "<?php function crawl() { sleep(3); } crawl(); echo 'done';")
+	unit, uid := fpmUnit(spec)+".service", strconv.Itoa(int(siteUser(t, spec).Uid))
+	eventually(t, "the site answers", func() bool {
+		x, err := request("http://a.test/shell.php", strings.NewReader("run=id"))
+		return err == nil && x.status == 200
+	})
+	if out := php(t, spec, "cat /proc/1/cmdline"); !strings.Contains(out, "php-fpm: master") {
+		t.Errorf("process 1 is %q", out)
+	}
+
+	// A reload keeps the process and reads the pool again. Its slow log follows a child
+	// with ptrace, which is allowed for the parent.
+	pool := "/etc/simple-panel/fpm/" + spec.User.String() + ".conf"
+	conf, err := os.ReadFile(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slow := "/var/www/a.test/slow.log"
+	if err := os.WriteFile(pool, append(conf, "request_slowlog_timeout = 1s\nslowlog = "+slow+"\n"...), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	pid := property(t, unit, "MainPID")
+	output(t, "/usr/bin/systemctl", "reload", unit)
+	eventually(t, "the slow log has the function", func() bool {
+		request("http://a.test/slow.php", nil)
+		data, _ := os.ReadFile(slow)
+		return strings.Contains(string(data), "crawl() /var/www/a.test/public/slow.php")
+	})
+	if now := property(t, unit, "MainPID"); now != pid || pid == "0" || property(t, unit, "ActiveState") != "active" {
+		t.Errorf("main process %s, then %s", pid, now)
+	}
+	mustApply(t, spec) // the panel notices and reloads as well
+	checkHealthy(t, spec)
+	if now := property(t, unit, "MainPID"); now != pid {
+		t.Errorf("main process %s, then %s", pid, now)
+	}
+
+	// Orphans of the site come to PHP-FPM, and everything ends with it.
+	php(t, spec, "(setsid sleep 0.2 &) >/dev/null 2>&1; (setsid sleep 1000 &) >/dev/null 2>&1")
+	time.Sleep(time.Second)
+	if out := php(t, spec, "id -u"); strings.TrimSpace(out) != uid {
+		t.Errorf("after an orphan has ended: %q", out)
+	}
+	if out, _ := exec.Command("/usr/bin/pgrep", "-U", uid, "sleep").Output(); len(strings.Fields(string(out))) != 1 {
+		t.Errorf("processes in the background: %q", out)
+	}
+	start := time.Now()
+	output(t, "/usr/bin/systemctl", "stop", fpmUnit(spec)+".socket", unit)
+	if d := time.Since(start); d > 4*time.Second {
+		t.Errorf("stopping took %v", d)
+	}
+	if out, _ := exec.Command("/usr/bin/pgrep", "-a", "-U", uid).Output(); len(out) > 0 {
+		t.Errorf("left after the stop: %s", out)
+	}
+	mustApply(t, spec)
+	checkHealthy(t, spec)
 }
 
 // Whoever visits a site cannot use up what it has for all.
