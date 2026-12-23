@@ -17,10 +17,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"text/template"
+	"unicode"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -50,6 +53,7 @@ const (
 
 	nginxProgram = "/usr/sbin/nginx"
 	systemctl    = "/usr/bin/systemctl"
+	journalctl   = "/usr/bin/journalctl"
 
 	// webUser runs the nginx workers. Its group has the same name.
 	webUser = "www-data"
@@ -62,6 +66,10 @@ type Agent struct {
 	// Tests set these to work in a directory of their own without being root.
 	root  string
 	owner func(uid, gid int) (int, int)
+
+	mu      sync.Mutex
+	busy    ident.Domain // site of the running operation, or the zero value
+	started int          // number of operations so far
 }
 
 // New returns an Agent that starts programs with r.
@@ -75,6 +83,28 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpSiteDelete, a.deleteSite)
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)
+}
+
+// begin notes that an operation on a site runs, until end is called. The server
+// runs only one at a time.
+func (a *Agent) begin(domain ident.Domain) (end func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.busy = domain
+	a.started++
+	return func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.busy = ident.Domain{}
+	}
+}
+
+// running returns the site of the running operation and how many operations have
+// begun so far.
+func (a *Agent) running() (domain ident.Domain, started int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.busy, a.started
 }
 
 // at returns where a path of the server is, which only differs in tests.
@@ -168,11 +198,16 @@ func (a *Agent) ensureDir(path string, mode fs.FileMode, uid, gid int) error {
 	} else if err != nil {
 		return err
 	}
+	return a.setOwner(path, mode, uid, gid)
+}
+
+// setOwner changes a file or directory that nobody but root can replace.
+func (a *Agent) setOwner(path string, mode fs.FileMode, uid, gid int) error {
 	uid, gid = a.owner(uid, gid)
-	if err := os.Lchown(full, uid, gid); err != nil {
+	if err := os.Lchown(a.at(path), uid, gid); err != nil {
 		return err
 	}
-	return os.Chmod(full, mode)
+	return os.Chmod(a.at(path), mode)
 }
 
 // writeFile writes a single file outside of any transaction.
@@ -211,11 +246,21 @@ func complaint(err error) string {
 	if !errors.As(err, &exit) {
 		return ""
 	}
-	msg := strings.TrimSpace(exit.Stderr)
+	return tail(exit.Stderr)
+}
+
+// tail returns the end of a message for the user, without control characters.
+func tail(msg string) string {
+	msg = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, msg))
 	if len(msg) > 2000 {
 		msg = "..." + msg[len(msg)-2000:]
 	}
-	return msg
+	return strings.ToValidUTF8(msg, "")
 }
 
 // An operation that was interrupted leaves a marker in unfinishedDir. Files that

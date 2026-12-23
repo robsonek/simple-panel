@@ -17,13 +17,20 @@ Restart=on-failure
 RestartSec=2s
 TimeoutStopSec=5s
 TasksMax=1024
+# When memory runs out, this site has to go before nginx, MariaDB and the panel.
+MemoryMax=75%
+OOMScoreAdjust=500
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths={{.Home}} {{.LogDir}}
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
+# Hides the processes of other users. systemd would still show them, with their
+# arguments, over the system bus. Outside of this service, in cron jobs and SSH
+# sessions, they are visible: secrets never belong in arguments.
 ProtectProc=invisible
+InaccessiblePaths=-/run/dbus
 RestrictSUIDSGID=yes
 
 [Install]

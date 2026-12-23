@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -350,6 +351,21 @@ func TestTwoSitesTwoPHPVersions(t *testing.T) {
 		return err == nil && a.body == "custom"
 	})
 
+	// A name that nginx has twice, though the panel does not know about it.
+	foreign := "/etc/simple-panel/nginx/sites/foreign.conf"
+	if err := os.WriteFile(foreign, []byte("server { listen 80; server_name taken.test; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	conflicting := changed
+	conflicting.Aliases = []ident.Domain{parse(t, ident.ParseDomain, "taken.test")}
+	if _, err := call[struct{}](t, api.OpSiteApply, conflicting); err == nil || !strings.Contains(err.Error(), `conflicting server name "taken.test"`) {
+		t.Errorf("a name that is taken: %v", err)
+	}
+	if err := os.Remove(foreign); err != nil {
+		t.Fatal(err)
+	}
+	checkHealthy(t, changed)
+
 	// Disabled, and enabled again.
 	specs[1].Enabled = false
 	mustApply(t, specs[1])
@@ -433,7 +449,11 @@ func TestNginxServesOnlyWhatItShould(t *testing.T) {
 	}
 	// Prepare the files the way Deployer does it.
 	mustApply(t, laravel)
-	asSite(t, laravel, `cd /var/www/laravel.test && rm -rf current && mkdir -p releases/1/public releases/2/public shared/storage &&
+	if exists("/var/www/laravel.test/current")() {
+		t.Error("the panel made the directory in whose place Deployer puts a link")
+	}
+	eventually(t, "404 before the first deployment", func() bool { a, err := request("http://laravel.test/", nil); return err == nil && a.status == 404 })
+	asSite(t, laravel, `cd /var/www/laravel.test && mkdir -p releases/1/public releases/2/public shared/storage &&
 		ln -s ../../../shared/storage releases/1/public/storage && ln -s releases/1 current`)
 	mustApply(t, laravel)
 	put(t, laravel, "releases/1/public/index.php", strings.Replace(code, "ran", "release 1", 1))
@@ -668,6 +688,12 @@ func TestSitesAreIsolated(t *testing.T) {
 	if out := php(t, a, "touch /etc/x /usr/x /home/x /root/x /var/lib/x; ls /home; ls -la /dev/vda; cp /bin/true /var/www/a.test/suid; chmod u+s /var/www/a.test/suid; stat -c %a /var/www/a.test/suid"); strings.Contains(out, "4755") {
 		t.Errorf("PHP of a made a setuid program:\n%s", out)
 	}
+	// Nor does systemd tell about them.
+	for _, command := range []string{"systemctl status ssh.service", "systemctl status " + fpmUnit(b), "busctl list", "loginctl list-sessions"} {
+		if out := php(t, a, command); !strings.Contains(out, "Failed to connect") {
+			t.Errorf("PHP of a could run %q:\n%s", command, out)
+		}
+	}
 	checkOwner(t, "/run/"+fpmUnit(a), 0, 0, fs.ModeDir|0o755)
 	checkOwner(t, "/run/"+fpmUnit(a)+"/fpm.sock", 0, credential(t, "www-data").Gid, fs.ModeSocket|0o660)
 
@@ -712,11 +738,21 @@ func TestSitesAreIsolated(t *testing.T) {
 	for key, want := range map[string]string{
 		"NoNewPrivileges": "yes", "ProtectSystem": "strict", "ProtectHome": "yes", "PrivateTmp": "yes",
 		"PrivateDevices": "yes", "ProtectProc": "invisible", "RestrictSUIDSGID": "yes", "TasksMax": "1024",
-		"Restart": "on-failure", "User": a.User.String(), "Group": a.User.String(),
+		"OOMScoreAdjust": "500", "Restart": "on-failure", "User": a.User.String(), "Group": a.User.String(),
 	} {
 		if got := property(t, fpmUnit(a)+".service", key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
+	}
+	memory, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var total, limit int64
+	fmt.Sscanf(string(memory), "MemTotal: %d kB", &total)
+	fmt.Sscan(property(t, fpmUnit(a)+".service", "MemoryMax"), &limit)
+	if share := float64(limit) / float64(total*1024); share < 0.74 || share > 0.76 {
+		t.Errorf("MemoryMax = %d of %d kB", limit, total)
 	}
 	u, err := user.Lookup(a.User.String())
 	if err != nil {
@@ -1164,5 +1200,209 @@ func TestHostileDirectoryBeforeApply(t *testing.T) {
 	mustDelete(t, spec)
 	if left := remains(t, spec, cred.Uid); len(left) > 0 {
 		t.Errorf("left: %q", left)
+	}
+}
+
+// flood opens n connections, sends a request on each, leaves them open and gives
+// nginx the time to pass the requests on.
+func flood(t *testing.T, host, path string, n int) {
+	t.Helper()
+	for range n {
+		conn, err := net.Dial("tcp", "127.0.0.1:80")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\n\r\n", path, host)
+	}
+	time.Sleep(time.Second)
+}
+
+func TestSaturatedSiteDoesNotStopOthers(t *testing.T) {
+	webServer(t)
+	a, b := phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
+	for _, spec := range []api.SiteSpec{a, b} {
+		mustApply(t, spec)
+		put(t, spec, "public/index.php", "<?php echo 'fine';")
+		put(t, spec, "public/slow.php", "<?php sleep(60);")
+	}
+	// An application that accepts connections and never answers.
+	backend, err := net.Listen("tcp", "127.0.0.1:3000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { backend.Close() })
+	go func() {
+		for {
+			conn, err := backend.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { conn.Close() })
+		}
+	}()
+	proxy := phpSpec(t, "proxy.test", "8.4")
+	target := parse(t, ident.ParseProxyTarget, "http://127.0.0.1:3000")
+	proxy.Kind, proxy.PHP, proxy.Proxy = api.KindProxy, nil, &target
+	mustApply(t, proxy)
+	eventually(t, "b answers", func() bool { a, err := request("http://b.test/", nil); return err == nil && a.body == "fine" })
+
+	checkB := func(when string) {
+		t.Helper()
+		for i := range 20 {
+			start := time.Now()
+			if x, err := request("http://b.test/", nil); err != nil || x.status != 200 || x.body != "fine" {
+				t.Errorf("%s: request %d to b: %d %.80q, %v", when, i, x.status, x.body, err)
+			}
+			if d := time.Since(start); d > 5*time.Second {
+				t.Errorf("%s: request %d to b took %v", when, i, d)
+			}
+		}
+	}
+	flood(t, "proxy.test", "/", 6000)
+	checkB("the proxy saturated")
+	flood(t, "a.test", "/slow.php", 6000)
+	checkB("a and the proxy saturated")
+	if x, err := request("http://proxy.test/", nil); err != nil || x.status != 503 {
+		t.Errorf("a further request to the proxy: %d, %v, want 503", x.status, err)
+	}
+}
+
+func TestStatusTellsTheTruth(t *testing.T) {
+	webServer(t)
+	spec := phpSpec(t, "a.test", "8.4")
+	mustApply(t, spec)
+	put(t, spec, "public/index.php", "<?php echo 'fine';")
+	eventually(t, "the site answers", func() bool { a, err := request("http://a.test/", nil); return err == nil && a.body == "fine" })
+	checkHealthy(t, spec)
+	unit, log := fpmUnit(spec)+".service", "/var/log/simple-panel/sites/a.test/php.log"
+
+	// The site makes its log unreadable for itself and ends PHP-FPM, which can
+	// then not start any more.
+	asSite(t, spec, "chmod 000 "+log+"; kill -TERM "+property(t, unit, "MainPID"))
+	eventually(t, "PHP-FPM has ended", func() bool { return property(t, unit, "ActiveState") == "inactive" })
+	pending := make(chan answer, 1)
+	go func() { a, _ := request("http://a.test/", nil); pending <- a }()
+	eventually(t, "the status tells about it", func() bool {
+		drift := strings.Join(status(t, spec).Drift, "\n")
+		return strings.Contains(drift, unit+" keeps failing") && strings.Contains(drift, log+" has another owner or mode")
+	})
+	mustApply(t, spec)
+	checkHealthy(t, spec)
+	checkOwner(t, log, siteUser(t, spec).Uid, siteUser(t, spec).Gid, 0o640)
+	if a := <-pending; a.body != "fine" {
+		t.Errorf("the request that waited: %+v", a)
+	}
+
+	// Something that applying the site does not repair.
+	dropIn := "/etc/systemd/system/" + unit + ".d"
+	if err := os.MkdirAll(dropIn, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dropIn+"/x.conf", []byte("[Service]\nReadWritePaths=/does-not-exist\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	asSite(t, spec, "kill -TERM "+property(t, unit, "MainPID"))
+	eventually(t, "PHP-FPM has ended", func() bool { return property(t, unit, "ActiveState") == "inactive" })
+	if _, err := call[struct{}](t, api.OpSiteApply, spec); err == nil || !strings.Contains(err.Error(), "/does-not-exist") {
+		t.Errorf("error = %v, want the reason why PHP does not start", err)
+	}
+	if err := os.RemoveAll(dropIn); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	mustApply(t, spec)
+
+	// While an operation runs, the status says so and nothing else.
+	busy := 0
+	for i := range 6 {
+		spec.PHP.Version = parse(t, ident.ParsePHPVersion, []string{"8.5", "8.4"}[i%2])
+		done := make(chan struct{})
+		go func() { defer close(done); mustApply(t, spec) }()
+		for running := true; running; {
+			select {
+			case <-done:
+				running = false
+			default:
+			}
+			state := status(t, spec)
+			if state.Busy {
+				busy++
+			}
+			if !state.Exists || state.Attention != "" || len(state.Drift) > 0 {
+				t.Errorf("status during an apply = %+v", state)
+			}
+		}
+	}
+	if busy < 6 {
+		t.Errorf("busy only %d times", busy)
+	}
+	checkHealthy(t, spec)
+	if status(t, spec).Busy {
+		t.Error("still busy")
+	}
+}
+
+// load requests a URL from several clients at once and counts the outcomes.
+func load(target string) (stop func() map[string]int) {
+	var mu sync.Mutex
+	outcomes := map[string]int{}
+	var clients sync.WaitGroup
+	ctx, cancel := context.WithCancel(context.Background())
+	for range 8 {
+		clients.Go(func() {
+			for ctx.Err() == nil {
+				a, err := request(target, nil)
+				outcome := fmt.Sprintf("%d %.20s", a.status, a.body)
+				if err != nil {
+					outcome = err.Error()
+				} else if a.status >= 400 {
+					outcome = strconv.Itoa(a.status)
+				}
+				mu.Lock()
+				outcomes[outcome]++
+				mu.Unlock()
+			}
+		})
+	}
+	return func() map[string]int {
+		cancel()
+		clients.Wait()
+		return outcomes
+	}
+}
+
+func TestLiveSiteChangesKind(t *testing.T) {
+	webServer(t)
+	php := phpSpec(t, "a.test", "8.4")
+	php.PHP.MaxChildren = 20
+	static, disabled := php, php
+	static.Kind, static.PHP = api.KindStatic, nil
+	disabled.Enabled = false
+	mustApply(t, php)
+	put(t, php, "public/index.php", "<?php usleep(50000); echo 'dynamic';")
+	put(t, php, "public/index.html", "static")
+	eventually(t, "the site answers", func() bool { a, err := request("http://a.test/", nil); return err == nil && a.body == "dynamic" })
+
+	for _, tt := range []struct {
+		to      api.SiteSpec
+		outcome string
+	}{{static, "200 static"}, {disabled, "503"}, {static, "200 static"}, {disabled, "503"}} {
+		stop := load("http://a.test/")
+		time.Sleep(300 * time.Millisecond)
+		start := time.Now()
+		mustApply(t, tt.to)
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("the change took %v", d)
+		}
+		time.Sleep(300 * time.Millisecond)
+		got := stop()
+		if got["200 dynamic"] == 0 || got[tt.outcome] == 0 || len(got) != 2 {
+			t.Errorf("answers during the change: %v, want only the old and the new one, %q", got, tt.outcome)
+		}
+		checkHealthy(t, tt.to)
+		mustApply(t, php)
+		eventually(t, "PHP is back", func() bool { a, err := request("http://a.test/", nil); return err == nil && a.body == "dynamic" })
 	}
 }

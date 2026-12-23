@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -98,34 +99,69 @@ func (a *Agent) startFPM(ctx context.Context, user string, changed fpmChanges) e
 			return err
 		}
 	}
-	active, enabled, err := a.unitState(ctx, service)
+	unit, err := a.unitState(ctx, service)
 	if err != nil {
 		return err
 	}
-	if !enabled {
+	if !unit.enabled {
 		if err := a.systemctl(ctx, "enable", service); err != nil {
 			return err
 		}
 	}
 	switch {
-	case !active:
-		return a.systemctl(ctx, "start", service)
-	case changed.service:
-		return a.systemctl(ctx, "restart", service)
+	case !unit.running() || changed.service || changed.socket:
+		began := time.Now()
+		if err := a.systemctl(ctx, "restart", service); err != nil {
+			return rpc.Failed("PHP-FPM does not start: "+a.journal(ctx, service, began), err)
+		}
 	case changed.pool:
 		return a.systemctl(ctx, "reload", service)
 	}
 	return nil
 }
 
-// unitState reports whether a unit runs and whether it starts with the system.
-func (a *Agent) unitState(ctx context.Context, unit string) (active, enabled bool, err error) {
-	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"show", "--property=ActiveState,UnitFileState", unit}})
-	if err != nil {
-		return false, false, withStderr(err)
+// journal returns what was recorded about a unit since then. Some of it may come
+// from the site.
+func (a *Agent) journal(ctx context.Context, unit string, since time.Time) string {
+	if _, err := a.run.Run(ctx, sysrun.Cmd{Path: journalctl, Args: []string{"--sync"}}); err != nil {
+		slog.Warn("cannot write out the journal", "error", withStderr(err))
 	}
-	lines := strings.Split(res.Stdout, "\n")
-	return slices.Contains(lines, "ActiveState=active"), slices.Contains(lines, "UnitFileState=enabled"), nil
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: journalctl, Args: []string{
+		"--quiet", "--no-pager", "--output=cat", "--lines=20",
+		fmt.Sprintf("--since=@%d", since.Unix()), "--unit=" + unit,
+	}})
+	if err != nil {
+		slog.Warn("cannot read the journal", "error", withStderr(err))
+	}
+	return tail(res.Stdout)
+}
+
+// unitState is the state of a systemd unit.
+type unitState struct {
+	active, sub string // ActiveState and SubState
+	enabled     bool   // starts with the system
+}
+
+// running is also true for a service that reads its configuration again.
+func (u unitState) running() bool { return u.active == "active" || u.active == "reloading" }
+
+// failing reports whether a service ended with an error, even if systemd is
+// about to start it again.
+func (u unitState) failing() bool {
+	return u.active == "failed" || strings.HasPrefix(u.sub, "auto-restart")
+}
+
+func (a *Agent) unitState(ctx context.Context, unit string) (unitState, error) {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"show", "--property=ActiveState,SubState,UnitFileState", unit}})
+	if err != nil {
+		return unitState{}, withStderr(err)
+	}
+	properties := map[string]string{}
+	for line := range strings.Lines(res.Stdout) {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		properties[key] = value
+	}
+	return unitState{properties["ActiveState"], properties["SubState"], properties["UnitFileState"] == "enabled"}, nil
 }
 
 // maskDefaultFPM keeps the service that comes with a PHP package from running.
@@ -139,8 +175,8 @@ func (a *Agent) maskDefaultFPM(ctx context.Context, version ident.PHPVersion) er
 }
 
 // removeFPM stops the PHP-FPM service of a user, if there is one, and removes
-// its files. The one of the service goes last, because it tells a repeated
-// attempt that there is something to do.
+// its files. The one of the service goes last, because configure takes it as the
+// sign that there is something to remove.
 func (a *Agent) removeFPM(ctx context.Context, user string) error {
 	service, socket := fpmUnit(user)+".service", fpmUnit(user)+".socket"
 	var units []string // the service last, because the socket could start it again
@@ -169,9 +205,7 @@ func (a *Agent) removeFPM(ctx context.Context, user string) error {
 			return err
 		}
 	}
-	if len(units) == 0 {
-		return nil
-	}
+	// Even if the files were gone: an interrupted attempt may not have got here.
 	return a.systemctl(ctx, "daemon-reload")
 }
 

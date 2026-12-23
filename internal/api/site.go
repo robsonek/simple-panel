@@ -69,6 +69,9 @@ type SiteRef struct{ Domain ident.Domain }
 type SiteState struct {
 	// Exists reports whether a SiteSpec was applied and the site not deleted.
 	Exists bool
+	// Busy reports that the site is being applied or deleted right now. Drift and
+	// Attention are then empty, because they would describe a passing moment.
+	Busy bool
 	// Drift lists what differs from the last applied SiteSpec. Applying the site
 	// again repairs it.
 	Drift []string

@@ -7,7 +7,9 @@ pid /run/nginx.pid;
 error_log /var/log/simple-panel/nginx/error.log warn;
 
 events {
-    worker_connections 4096;
+    # A request that nginx passes on takes two. worker_rlimit_nofile leaves room
+    # for the files being sent.
+    worker_connections 16384;
 }
 
 http {
@@ -25,6 +27,11 @@ http {
     # nginx can enter every site directory. Without this a site could link to the
     # files of another one, or of the system, and have nginx serve them.
     disable_symlinks if_not_owner;
+
+    # Keeps one busy site from using up the connections of all, see the virtual
+    # hosts.
+    limit_conn_zone $server_name zone=sites:10m;
+    limit_conn_status 503;
 
     gzip on;
     gzip_vary on;

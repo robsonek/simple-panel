@@ -91,6 +91,13 @@ type server struct {
 	t       *testing.T
 	running map[string]bool
 	enabled map[string]bool
+	// states overrides ActiveState and SubState of a unit until it is started,
+	// restarted or stopped: "activating auto-restart".
+	states map[string]string
+	// journal is what journalctl prints.
+	journal string
+	// warning is what nginx says about a configuration that it accepts.
+	warning string
 	// fail makes a program fail with this stderr if its command line contains
 	// the key.
 	fail map[string]string
@@ -104,7 +111,7 @@ func newServer(t *testing.T) *server {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 
-	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, fail: map[string]string{}}
+	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
 	s.root = t.TempDir()
@@ -162,7 +169,7 @@ func (s *server) lines() []string {
 	var lines []string
 	for _, c := range s.Calls() {
 		line := strings.TrimSpace(c.Path + " " + strings.Join(c.Args, " "))
-		if !strings.Contains(line, "systemctl show") {
+		if !strings.Contains(line, "systemctl show") && c.Path != journalctl {
 			lines = append(lines, line)
 		}
 	}
@@ -196,6 +203,10 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		if err := os.RemoveAll(s.at(name)); err != nil {
 			s.t.Error(err)
 		}
+	case nginxProgram:
+		return sysrun.Result{Stderr: s.warning}, nil
+	case journalctl:
+		return sysrun.Result{Stdout: s.journal}, nil
 	case systemctl:
 		return s.systemctlCall(c.Args), nil
 	}
@@ -212,9 +223,11 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 	for _, unit := range units {
 		switch args[0] {
 		case "start", "restart", "reload-or-restart":
+			delete(s.states, unit)
 			s.running[unit] = true
 			s.running[strings.TrimSuffix(unit, ".service")+".socket"] = true
 		case "stop":
+			delete(s.states, unit)
 			delete(s.running, unit)
 		case "enable":
 			s.enabled[unit] = true
@@ -232,9 +245,12 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 		return sysrun.Result{}
 	}
 	unit := args[len(args)-1]
-	state := map[bool]string{true: "active", false: "inactive"}[s.running[unit]]
+	state, sub, ok := strings.Cut(s.states[unit], " ")
+	if !ok {
+		state, sub = map[bool]string{true: "active", false: "inactive"}[s.running[unit]], "running"
+	}
 	enabled := map[bool]string{true: "enabled", false: "disabled"}[s.enabled[unit]]
-	return sysrun.Result{Stdout: "ActiveState=" + state + "\nUnitFileState=" + enabled + "\n"}
+	return sysrun.Result{Stdout: "ActiveState=" + state + "\nSubState=" + sub + "\nUnitFileState=" + enabled + "\n"}
 }
 
 // apply applies a spec, which must succeed.

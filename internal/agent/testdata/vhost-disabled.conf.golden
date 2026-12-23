@@ -10,6 +10,8 @@ server {
     ssl_certificate_key /etc/simple-panel/tls/disabled.test/self-signed.pem;
     access_log /var/log/simple-panel/sites/disabled.test/access.log;
     error_log /var/log/simple-panel/sites/disabled.test/error.log;
+    # Requests of this site at the same time; further ones get status 503.
+    limit_conn sites 1000;
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/lib/simple-panel/acme;

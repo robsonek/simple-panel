@@ -65,3 +65,26 @@ func TestEnsureNginxBaseNeedsNginx(t *testing.T) {
 		t.Error("no error")
 	}
 }
+
+func TestEnsureNginxBaseReloadsAgainAfterAFailure(t *testing.T) {
+	s := newServer(t)
+	old := s.read(nginxConf)
+	s.write("/etc/resolv.conf", "nameserver 192.0.2.1\n")
+	reloads := 0
+	s.before = func(line string) {
+		if strings.Contains(line, "reload-or-restart") {
+			delete(s.fail, "reload-or-restart")
+			if reloads++; reloads == 1 {
+				s.fail["reload-or-restart"] = "Job failed"
+			} else if s.read(nginxConf) != old {
+				t.Error("the second reload does not find the previous file")
+			}
+		}
+	}
+	if err := s.ensureNginxBase(t.Context(), nil); err == nil {
+		t.Error("no error")
+	}
+	if reloads != 2 {
+		t.Errorf("%d reloads, want 2", reloads)
+	}
+}

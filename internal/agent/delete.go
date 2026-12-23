@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ func (a *Agent) deleteSite(ctx context.Context, ref api.SiteRef, p rpc.Progress)
 	if len(domain.String()) > maxDomain {
 		return struct{}{}, nil // there cannot be such a site
 	}
+	defer a.begin(domain)()
 	user := ident.DeriveSiteUser(domain).String()
 	accts, err := a.loadAccounts()
 	if err != nil {
@@ -56,9 +58,6 @@ func (a *Agent) deleteSite(ctx context.Context, ref api.SiteRef, p rpc.Progress)
 	}{
 		{"Removing the site from nginx", func() error { return a.removeVhost(ctx, domain) }},
 		{"Stopping PHP", func() error { return a.removeFPM(ctx, user) }},
-		// An attempt that was interrupted here has removed the unit, but systemd
-		// still knows it.
-		{"", func() error { return a.systemctl(ctx, "daemon-reload") }},
 		{"Ending the processes of the site", func() error { return a.killAll(ctx, acct.UID) }},
 		{"Deleting the files of the site", func() error { return a.removeTree(ctx, home) }},
 		{"Deleting the system user", func() error { return a.removeAccount(ctx, user) }},
@@ -128,9 +127,16 @@ func (a *Agent) killAll(ctx context.Context, uid int) error {
 	return fmt.Errorf("processes of the user %d do not end", uid)
 }
 
-// processes returns the processes that have uid as one of their user IDs, except
-// for ended ones that their parent has not noticed yet.
+// processes returns the processes that have uid as one of their user IDs.
 func (a *Agent) processes(uid int) ([]string, error) {
+	return a.findProcesses(func(status map[string][]string) bool {
+		return slices.Contains(status["Uid"], strconv.Itoa(uid))
+	})
+}
+
+// findProcesses returns the processes whose /proc/PID/status matches, except for
+// ended ones that their parent has not noticed yet.
+func (a *Agent) findProcesses(match func(status map[string][]string) bool) ([]string, error) {
 	paths, err := filepath.Glob(a.at("/proc/[0-9]*/status"))
 	if err != nil {
 		return nil, err
@@ -141,20 +147,12 @@ func (a *Agent) processes(uid int) ([]string, error) {
 		if err != nil {
 			continue // it has ended
 		}
-		var zombie, owned bool
+		status := map[string][]string{}
 		for line := range strings.Lines(string(data)) {
 			key, value, _ := strings.Cut(line, ":")
-			fields := strings.Fields(value)
-			switch key {
-			case "State":
-				zombie = len(fields) > 0 && fields[0] == "Z"
-			case "Uid":
-				for _, field := range fields {
-					owned = owned || field == strconv.Itoa(uid)
-				}
-			}
+			status[key] = strings.Fields(value)
 		}
-		if owned && !zombie {
+		if zombie := slices.Contains(status["State"], "Z"); !zombie && match(status) {
 			pids = append(pids, filepath.Base(filepath.Dir(path)))
 		}
 	}

@@ -7,8 +7,10 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -179,7 +181,7 @@ func TestApplyCreatesASite(t *testing.T) {
 		"/usr/bin/systemctl daemon-reload",
 		"/usr/bin/systemctl stop sp-fpm-" + user + ".service sp-fpm-" + user + ".socket",
 		"/usr/bin/systemctl enable sp-fpm-" + user + ".service",
-		"/usr/bin/systemctl start sp-fpm-" + user + ".service",
+		"/usr/bin/systemctl restart sp-fpm-" + user + ".service",
 		"/usr/bin/systemctl reload-or-restart nginx.service",
 	}
 	if got := s.lines(); !slices.Equal(got, want) {
@@ -239,7 +241,14 @@ func TestWhatRestartsAndReloads(t *testing.T) {
 	step("version", func() { spec.PHP.Version, _ = ident.ParsePHPVersion("8.5") },
 		"mask --now php8.5-fpm.service", "daemon-reload", "restart "+unit+".service")
 	step("alias", func() { spec.Aliases = []ident.Domain{domain(t, "b.test")} }, reloadNginx)
-	step("PHP was stopped", func() { delete(s.running, unit+".service") }, "start "+unit+".service")
+	step("PHP was stopped", func() { delete(s.running, unit+".service") }, "restart "+unit+".service")
+	step("PHP keeps failing", func() { s.states[unit+".service"] = "activating auto-restart" }, "restart "+unit+".service")
+	step("a reload is in progress", func() { s.states[unit+".service"] = "reloading reload" })
+	step("pool settings during a reload", func() { spec.PHP.MemoryMB = 128 }, "reload "+unit+".service")
+	step("version during a reload", func() {
+		s.states[unit+".service"] = "reloading reload"
+		spec.PHP.Version, _ = ident.ParsePHPVersion("8.3")
+	}, "daemon-reload", "restart "+unit+".service")
 	step("a vhost was edited", func() { s.write(vhostPath(spec.Domain), "edited") }, reloadNginx)
 	step("the certificate is gone", func() {
 		if err := os.Remove(s.at(certificatePath(spec.Domain))); err != nil {
@@ -250,7 +259,7 @@ func TestWhatRestartsAndReloads(t *testing.T) {
 		"stop "+unit+".socket "+unit+".service", "disable "+unit+".service", "daemon-reload")
 	step("still disabled", func() {})
 	step("enabled", func() { spec.Enabled = true }, "daemon-reload", "stop "+unit+".service "+unit+".socket",
-		"enable "+unit+".service", "start "+unit+".service", reloadNginx)
+		"enable "+unit+".service", "restart "+unit+".service", reloadNginx)
 	step("static", func() { spec.Kind, spec.PHP = api.KindStatic, nil }, reloadNginx,
 		"stop "+unit+".socket "+unit+".service", "disable "+unit+".service", "daemon-reload")
 }
@@ -349,9 +358,12 @@ func TestFailedFirstStartLeavesNoService(t *testing.T) {
 	before := s.snapshot()
 	spec := phpSite(t, "a.test")
 	unit := "sp-fpm-" + spec.User.String()
-	s.fail["start "+unit] = "Job failed"
-	if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil {
-		t.Fatal("no error")
+	s.fail["restart "+unit] = "Job failed"
+	s.journal = "ERROR: failed to open error_log\nx\x1b[2Jy\n"
+	_, err := s.applySite(t.Context(), spec, func(string) {})
+	var reported *rpc.Error
+	if !errors.As(err, &reported) || !strings.Contains(reported.Message, "ERROR: failed to open error_log\nx[2Jy") {
+		t.Errorf("error = %q, want it to give the reason", err)
 	}
 	if !maps.Equal(before, s.snapshot()) {
 		t.Errorf("files differ after the rollback: %v", s.snapshot())
@@ -464,8 +476,7 @@ func TestInterruptedChangeIsReported(t *testing.T) {
 	// The files are right, but PHP-FPM has not read them.
 	s.reset()
 	s.apply(spec)
-	if want := systemctl + " restart sp-fpm-" + spec.User.String() + ".service"; !slices.Contains(s.lines(), want) &&
-		!slices.Contains(s.lines(), strings.Replace(want, "restart", "start", 1)) {
+	if want := systemctl + " restart sp-fpm-" + spec.User.String() + ".service"; !slices.Contains(s.lines(), want) {
 		t.Errorf("PHP-FPM was not started again: %q", s.lines())
 	}
 }
@@ -650,6 +661,9 @@ func TestStatusReportsDrift(t *testing.T) {
 		"mode":        {func() error { return os.Chmod(s.at(poolPath(spec.User.String())), 0o644) }, "another owner or mode"},
 		"home":        {func() error { return os.Chmod(s.at("/var/www/a.test"), 0o755) }, "/var/www/a.test has another owner or mode"},
 		"certificate": {func() error { return os.Remove(s.at(certificatePath(spec.Domain))) }, "self-signed.pem is missing"},
+		"php.log":     {func() error { return os.Chmod(s.at(phpLog(spec.Domain)), 0) }, phpLog(spec.Domain) + " has another owner or mode"},
+		"failing":     {func() error { s.states[unit+".service"] = "activating auto-restart"; return nil }, unit + ".service keeps failing"},
+		"failed":      {func() error { s.states[unit+".service"] = "failed failed"; return nil }, unit + ".service keeps failing"},
 		"stopped":     {func() error { delete(s.running, unit+".socket"); return nil }, unit + ".service is not running"},
 	} {
 		if err := tt.change(); err != nil {
@@ -723,6 +737,254 @@ func (r stopped) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
 		}
 	}
 	return r.Runner.Run(ctx, c)
+}
+
+func TestStatusDuringAnOperation(t *testing.T) {
+	s := newServer(t)
+	spec, other := phpSite(t, "a.test"), phpSite(t, "b.test")
+	s.apply(other)
+	s.apply(spec)
+	spec.PHP.MemoryMB = 512
+	asked := 0
+	s.before = func(line string) {
+		if strings.Contains(line, "systemctl show") {
+			return // that is the status itself
+		}
+		asked++
+		if state := s.status(spec); !state.Busy || !state.Exists || state.Attention != "" || len(state.Drift) > 0 {
+			t.Errorf("before %s: status = %+v", line, state)
+		}
+		if state := s.status(other); state.Busy || len(state.Drift) > 0 || state.Attention != "" {
+			t.Errorf("before %s: status of the other site = %+v", line, state)
+		}
+	}
+	s.apply(spec)
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	s.before = nil
+	if asked < 8 {
+		t.Errorf("asked only %d times", asked)
+	}
+	if state := s.status(other); state.Busy {
+		t.Errorf("status afterwards = %+v", state)
+	}
+	if _, err := s.applySite(t.Context(), api.SiteSpec{Domain: spec.Domain}, func(string) {}); err == nil {
+		t.Error("no error")
+	}
+	if state := s.status(spec); state.Busy {
+		t.Error("busy after a refused operation")
+	}
+}
+
+// An operation may begin or end while the status is being collected.
+func TestStatusDoesNotMixTwoMoments(t *testing.T) {
+	s := newServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	first := true
+	s.before = func(line string) {
+		if strings.Contains(line, "systemctl show") && first {
+			first = false
+			done := s.begin(spec.Domain)
+			s.write(vhostPath(spec.Domain), "half")
+			s.apply(spec) // puts it right
+			done()
+		}
+	}
+	// This status has already compared the files when the operation runs.
+	s.write(vhostPath(spec.Domain), "half")
+	if state := s.status(spec); state.Busy || len(state.Drift) > 0 {
+		t.Errorf("status = %+v", state)
+	}
+}
+
+func TestNamesOfAnInterruptedSiteStayTaken(t *testing.T) {
+	s := newServer(t)
+	first := phpSite(t, "first.test")
+	first.Aliases = []ident.Domain{domain(t, "shared.test")}
+	s.apply(first)
+	second := phpSite(t, "second.test")
+	second.Aliases = first.Aliases
+
+	// The spec without the alias is stored, but the vhost still has it.
+	first.Aliases = nil
+	old := s.read(vhostPath(first.Domain))
+	s.before = func(line string) {
+		if strings.Contains(line, "nginx -t") {
+			s.write(vhostPath(first.Domain), old)
+			panic("killed")
+		}
+	}
+	func() {
+		defer func() { recover() }()
+		s.applySite(t.Context(), first, func(string) {})
+	}()
+	s.before = nil
+	checkRefused(t, s, "name of an interrupted site", second, rpc.CodeConflict, "shared.test still belongs to the site first.test")
+	s.apply(phpSite(t, "third.test")) // has nothing to do with it
+	s.apply(first)
+	s.apply(second)
+}
+
+func TestNameThatNginxKnowsTwiceIsAnError(t *testing.T) {
+	s := newServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	before := s.snapshot()
+	s.warning = `nginx: [warn] conflicting server name "b.test" on 0.0.0.0:80, ignored`
+	spec.Aliases = []ident.Domain{domain(t, "b.test")}
+	_, err := s.applySite(t.Context(), spec, func(string) {})
+	var reported *rpc.Error
+	if !errors.As(err, &reported) || !strings.Contains(reported.Message, s.warning) {
+		t.Errorf("error = %v", err)
+	}
+	if !maps.Equal(before, s.snapshot()) {
+		t.Error("not rolled back")
+	}
+	s.warning = "nginx: [warn] something harmless"
+	s.apply(spec)
+}
+
+func TestDirectoryOfDeployerIsNotCreated(t *testing.T) {
+	s := newServer(t)
+	for public, want := range map[string]bool{"current": false, "current/public": false, "currently": true, "web/current": true} {
+		spec := phpSite(t, "a.test")
+		spec.PublicDir, _ = ident.ParsePublicDir(public)
+		s.reset()
+		s.apply(spec)
+		if got := slices.Contains(s.lines(), "/usr/bin/simple-panel fsop mkdir-all /var/www/a.test "+public+" 0755"); got != want {
+			t.Errorf("%s: created = %v, want %v", public, got, want)
+		}
+	}
+}
+
+// workers makes nginx have a process per PID, besides its main process 100.
+func (s *server) workers(pids ...string) {
+	s.t.Helper()
+	old, err := filepath.Glob(s.at("/proc/[0-9]*"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for _, path := range old {
+		if err := os.RemoveAll(path); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	s.write("/run/nginx.pid", "100\n")
+	s.write("/proc/7/status", "Name:\tx\nState:\tS (sleeping)\nPPid:\t1\n")
+	for _, pid := range pids {
+		s.write("/proc/"+pid+"/status", "Name:\tnginx\nState:\tS (sleeping)\nPPid:\t100\n")
+	}
+}
+
+func TestPHPRunsUntilTheOldWorkersHaveEnded(t *testing.T) {
+	oldDelay, oldGrace := workerDelay, workerGrace
+	t.Cleanup(func() { workerDelay, workerGrace = oldDelay, oldGrace })
+	workerDelay = time.Millisecond
+	for name, tt := range map[string]struct {
+		grace time.Duration
+		ends  bool
+	}{
+		"they end":    {time.Minute, true},
+		"they do not": {20 * time.Millisecond, false},
+	} {
+		s := newServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.workers("101", "102")
+		workerGrace = tt.grace
+		var ended atomic.Bool
+		s.before = func(line string) {
+			switch {
+			case strings.Contains(line, "reload-or-restart nginx"):
+				s.workers("101", "103", "104") // 101 has a request to finish
+				if tt.ends {
+					time.AfterFunc(20*time.Millisecond, func() {
+						ended.Store(true)
+						os.RemoveAll(s.at("/proc/101"))
+					})
+				}
+			case strings.Contains(line, "systemctl stop") && ended.Load() != tt.ends:
+				t.Errorf("%s: PHP is stopped while old workers run", name)
+			}
+		}
+		spec.Kind, spec.PHP = api.KindStatic, nil
+		s.reset()
+		s.apply(spec)
+		if len(s.running) != 2 { // nginx.service and nginx.socket of the imitation
+			t.Errorf("%s: still running: %v", name, s.running)
+		}
+	}
+}
+
+func TestFailedReloadIsRepeatedWithThePreviousFiles(t *testing.T) {
+	s := newServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	old := s.read(vhostPath(spec.Domain))
+	reloads := 0
+	s.before = func(line string) {
+		if !strings.Contains(line, "reload-or-restart nginx") {
+			return
+		}
+		delete(s.fail, "reload-or-restart")
+		if reloads++; reloads == 1 {
+			s.fail["reload-or-restart"] = "Job failed"
+		} else if s.read(vhostPath(spec.Domain)) != old {
+			t.Error("the second reload does not find the previous files")
+		}
+	}
+	changed := spec
+	changed.Aliases = []ident.Domain{domain(t, "b.test")}
+	if _, err := s.applySite(t.Context(), changed, func(string) {}); err == nil {
+		t.Error("no error")
+	}
+	if reloads != 2 {
+		t.Errorf("%d reloads, want 2", reloads)
+	}
+}
+
+func TestMarkerStaysUntilPHPIsRemoved(t *testing.T) {
+	s := newServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	spec.Enabled = false
+	s.fail["disable sp-fpm-"] = "Failed"
+	if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil {
+		t.Error("no error")
+	}
+	if state := s.status(spec); state.Attention == "" {
+		t.Errorf("status = %+v", state)
+	}
+	// The site is disabled all the same.
+	if !strings.Contains(s.read(vhostPath(spec.Domain)), "return 503;") {
+		t.Error("the vhost was put back")
+	}
+	clear(s.fail)
+
+	// Killed after the unit was removed, but before systemd knows.
+	s.before = func(line string) {
+		if strings.Contains(line, "daemon-reload") {
+			panic("killed")
+		}
+	}
+	func() {
+		defer func() { recover() }()
+		s.applySite(t.Context(), spec, func(string) {})
+	}()
+	s.before = nil
+	if state := s.status(spec); state.Attention == "" {
+		t.Errorf("status after the interruption = %+v", state)
+	}
+	s.reset()
+	s.apply(spec)
+	if !slices.Contains(s.lines(), systemctl+" daemon-reload") {
+		t.Errorf("systemd still knows the unit: %q", s.lines())
+	}
+	if state := s.status(spec); state.Attention != "" || len(state.Drift) > 0 {
+		t.Errorf("status in the end = %+v", state)
+	}
 }
 
 func TestListPHP(t *testing.T) {

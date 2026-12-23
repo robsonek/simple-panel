@@ -11,5 +11,8 @@ ListenStream=/run/sp-fpm-sp_general_test_b472a5/fpm.sock
 SocketUser=root
 SocketGroup=www-data
 SocketMode=0660
+# Requests that wait for a free PHP process. Each of them holds connections of
+# nginx, so further ones had better fail at once.
+Backlog=128
 RemoveOnStop=yes
 TriggerLimitIntervalSec=0

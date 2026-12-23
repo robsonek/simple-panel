@@ -57,8 +57,10 @@ func (c *change) pending() bool { return c.interrupted || len(c.differ) > 0 }
 
 // commit writes the files and calls activate, which tests them and has the
 // services read them. If that fails, undo has to call restore, which puts the
-// previous files back, and to make the services use those again.
-func (c *change) commit(activate func() error, undo func(ctx context.Context, restore func() error) error) error {
+// previous files back, and to make the services use those again. Otherwise
+// finish does what remains. It cannot be undone: if it fails, the new files stay,
+// and so does the marker until the change is repeated.
+func (c *change) commit(activate, finish func() error, undo func(ctx context.Context, restore func() error) error) error {
 	if err := c.a.mark(c.name, markApply); err != nil {
 		return err
 	}
@@ -67,6 +69,9 @@ func (c *change) commit(activate func() error, undo func(ctx context.Context, re
 		err = activate()
 	}
 	if err == nil {
+		if err := finish(); err != nil {
+			return err
+		}
 		return c.a.remove(markerPath(c.name))
 	}
 	// The end of the caller's context may be the reason for the failure.

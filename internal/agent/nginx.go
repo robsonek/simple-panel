@@ -7,7 +7,9 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -22,6 +24,19 @@ const (
 	// nginxMarker is the name of the marker for EnsureNginxBase. No domain is
 	// called that, because it has no dot.
 	nginxMarker = "nginx"
+
+	nginxPID = "/run/nginx.pid"
+
+	// siteConnections is how many requests nginx serves at once for a site,
+	// including open WebSockets. A proxied one takes two of the 16384 connections
+	// of a worker, so several sites can be at their limit without harm to others.
+	siteConnections = 1000
+)
+
+// Replaced by tests.
+var (
+	workerDelay = 100 * time.Millisecond
+	workerGrace = 10 * time.Second
 )
 
 func vhostPath(domain ident.Domain) string {
@@ -36,6 +51,7 @@ type vhostData struct {
 	Certificate           string
 	LogDir, ACMEDir       string
 	CustomDir             string
+	Connections           int
 	Root                  string
 	Preset, Socket        string // for PHP
 	BodyMB, ReadTimeout   int    // for PHP
@@ -54,6 +70,7 @@ func vhostFile(spec api.SiteSpec) file {
 		LogDir:      siteLogs(spec.Domain),
 		ACMEDir:     acmeDir,
 		CustomDir:   filepath.Join(customDir, spec.Domain.String()),
+		Connections: siteConnections,
 		Root:        filepath.Join(siteHome(spec.Domain), spec.PublicDir.String()),
 	}
 	if spec.PHP != nil {
@@ -74,15 +91,33 @@ func vhostFile(spec api.SiteSpec) file {
 	return file{path: vhostPath(spec.Domain), data: render("site.conf", data), mode: 0o644}
 }
 
+// vhostNames returns the names in the present virtual host of a site, if any.
+func (a *Agent) vhostNames(domain ident.Domain) ([]string, error) {
+	data, err := os.ReadFile(a.at(vhostPath(domain)))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	for line := range strings.Lines(string(data)) {
+		if names, ok := strings.CutPrefix(strings.TrimSpace(line), "server_name "); ok {
+			return strings.Fields(strings.TrimSuffix(names, ";")), nil
+		}
+	}
+	return nil, nil
+}
+
 // testNginx has nginx read the configuration. Its complaint is part of the error.
+// To nginx, a name that two sites have is only worth a warning, but one of them
+// would not get its requests.
 func (a *Agent) testNginx(ctx context.Context) error {
-	_, err := a.run.Run(ctx, sysrun.Cmd{Path: nginxProgram, Args: []string{"-t", "-q", "-c", nginxConf}})
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: nginxProgram, Args: []string{"-t", "-q", "-c", nginxConf}})
 	var exit *sysrun.ExitError
 	switch {
 	case errors.As(err, &exit):
 		return rpc.Failed("nginx rejected the configuration: "+complaint(err), err)
 	case err != nil:
 		return rpc.Failed("cannot test the configuration of nginx", err)
+	case strings.Contains(res.Stderr, "conflicting server name"):
+		return rpc.Failed("nginx rejected the configuration: "+tail(res.Stderr), nil)
 	}
 	return nil
 }
@@ -91,6 +126,42 @@ func (a *Agent) testNginx(ctx context.Context) error {
 // not run.
 func (a *Agent) reloadNginx(ctx context.Context) error {
 	return a.systemctl(ctx, "reload-or-restart", nginxService)
+}
+
+// nginxWorkers returns the worker processes of nginx.
+func (a *Agent) nginxWorkers() ([]string, error) {
+	data, err := os.ReadFile(a.at(nginxPID))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil // it does not run
+	}
+	if err != nil {
+		return nil, err
+	}
+	parent := strings.TrimSpace(string(data))
+	return a.findProcesses(func(status map[string][]string) bool {
+		return slices.Equal(status["PPid"], []string{parent})
+	})
+}
+
+// waitForWorkers waits until those worker processes have ended that a reload
+// replaced. They still serve requests by the previous configuration, some of them
+// for hours, such as a WebSocket of any site, so this does not wait for long.
+func (a *Agent) waitForWorkers(ctx context.Context, replaced []string) error {
+	for deadline := time.Now().Add(workerGrace); time.Now().Before(deadline); {
+		now, err := a.nginxWorkers()
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(replaced, func(pid string) bool { return slices.Contains(now, pid) }) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(workerDelay):
+		}
+	}
+	return nil
 }
 
 // EnsureNginxBase prepares the server for sites: the directories they share, a
@@ -151,40 +222,37 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	if err != nil {
 		return err
 	}
-	active, enabled, err := a.unitState(ctx, nginxService)
+	unit, err := a.unitState(ctx, nginxService)
 	if err != nil {
 		return err
 	}
-	if active && enabled && !c.pending() {
+	active := unit.running()
+	if active && unit.enabled && !c.pending() {
 		return nil
 	}
 	p("Configuring nginx")
-	restarted := false
 	restart := func(ctx context.Context) error {
 		if err := a.systemctl(ctx, "daemon-reload"); err != nil {
 			return err
 		}
 		return a.systemctl(ctx, "restart", nginxService)
 	}
+	var reread func(context.Context) error // how nginx was told about the files
 	return c.commit(func() error {
 		if err := a.testNginx(ctx); err != nil {
 			return err
 		}
+		reread = restart
 		if active && !c.changed(nginxDropIn) {
-			if err := a.reloadNginx(ctx); err != nil {
-				return err
-			}
-		} else {
-			restarted = true
-			if err := restart(ctx); err != nil {
-				return err
-			}
+			reread = a.reloadNginx
 		}
+		return reread(ctx)
+	}, func() error {
 		return a.systemctl(ctx, "enable", nginxService)
 	}, func(ctx context.Context, restore func() error) error {
 		err := restore()
-		if restarted && active {
-			err = errors.Join(err, restart(ctx))
+		if reread != nil && active {
+			err = errors.Join(err, reread(ctx))
 		}
 		return err
 	})

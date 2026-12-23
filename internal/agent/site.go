@@ -26,6 +26,12 @@ const (
 
 	// panelDir is the directory of the panel within that of a site.
 	panelDir = ".sp"
+
+	// releaseLink is the name that Deployer gives its link to the present release.
+	// It refuses to work if there is a directory instead.
+	releaseLink = "current"
+
+	phpLogMode = 0o640
 )
 
 func siteHome(domain ident.Domain) string { return filepath.Join(webDir, domain.String()) }
@@ -137,6 +143,28 @@ func (a *Agent) checkNames(spec api.SiteSpec) error {
 			}
 		}
 	}
+
+	// After an interruption nginx may still serve names that are no longer in the
+	// stored spec.
+	markers, err := os.ReadDir(a.at(unfinishedDir))
+	if err != nil {
+		return err
+	}
+	for _, marker := range markers {
+		other, err := ident.ParseDomain(marker.Name())
+		if err != nil || other == spec.Domain {
+			continue // the marker of nginx itself, or a temporary file
+		}
+		taken, err := a.vhostNames(other)
+		if err != nil {
+			return err
+		}
+		for _, name := range taken {
+			if slices.Contains(names, name) {
+				return rpc.Conflict(fmt.Sprintf("%s still belongs to the site %s, whose last change was interrupted; repeat that one first", name, other))
+			}
+		}
+	}
 	return nil
 }
 
@@ -196,6 +224,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := validate(spec); err != nil {
 		return struct{}{}, err
 	}
+	defer a.begin(spec.Domain)()
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return struct{}{}, err
@@ -243,10 +272,17 @@ func (a *Agent) ensureSiteDirs(spec api.SiteSpec, uid int) error {
 		return nil
 	}
 	path := phpLog(spec.Domain)
-	if ok, err := a.exists(path); err != nil || ok {
+	if ok, err := a.exists(path); err != nil {
+		return err
+	} else if !ok {
+		return a.writeFile(file{path: path, mode: phpLogMode, uid: uid, gid: uid})
+	}
+	// The site can change the mode, and then PHP-FPM does not start. It cannot put
+	// a link here, because the directory belongs to root.
+	if wrong, err := a.checkOwner(path, phpLogMode, uid, uid); err != nil || wrong == "" {
 		return err
 	}
-	return a.writeFile(file{path: path, mode: 0o640, uid: uid, gid: uid})
+	return a.setOwner(path, phpLogMode, uid, uid)
 }
 
 // prepareHome creates what the panel needs inside the directory of a site. The
@@ -266,7 +302,8 @@ func (a *Agent) prepareHome(ctx context.Context, spec api.SiteSpec, uid int, p r
 			}
 		}
 	}
-	if public := spec.PublicDir.String(); public != "" {
+	public := spec.PublicDir.String()
+	if first, _, _ := strings.Cut(public, "/"); public != "" && first != releaseLink {
 		// It may be a link that SiteFS does not follow but nginx does, such as an
 		// absolute one, so this is no reason to give up.
 		if err := home.MkdirAll(ctx, public, 0o755); err != nil {
@@ -303,67 +340,83 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		if err := a.maskDefaultFPM(ctx, spec.PHP.Version); err != nil {
 			return rpc.Failed("cannot turn off the default PHP-FPM service", err)
 		}
-		if err := a.startFPM(ctx, user, changes); err != nil {
-			return rpc.Failed("PHP-FPM does not start", err)
+		err := a.startFPM(ctx, user, changes)
+		var reported *rpc.Error
+		if err != nil && !errors.As(err, &reported) {
+			err = rpc.Failed("cannot set up the PHP-FPM service", err)
 		}
-		return nil
-	}
-
-	if c.pending() {
-		hadFPM, err := a.exists(servicePath(user))
-		if err != nil {
-			return err
-		}
-		started := false
-		err = c.commit(func() error {
-			p("Testing the configuration")
-			if php && (changes.pool || changes.service) {
-				if err := a.testPool(ctx, spec, uid); err != nil {
-					return err
-				}
-			}
-			if err := a.testNginx(ctx); err != nil {
-				return err
-			}
-			started = php
-			if php {
-				p("Starting PHP")
-			}
-			if err := startPHP(); err != nil {
-				return err
-			}
-			if !c.changed(vhostPath(spec.Domain), certificate.path) {
-				return nil
-			}
-			p("Reloading nginx")
-			if err := a.reloadNginx(ctx); err != nil {
-				return rpc.Failed("nginx does not reload", err)
-			}
-			return nil
-		}, func(ctx context.Context, restore func() error) error {
-			switch {
-			case !started:
-				return restore()
-			case !hadFPM:
-				return errors.Join(a.removeFPM(ctx, user), restore())
-			default:
-				return errors.Join(restore(), a.startFPM(ctx, user, fpmChanges{true, true, changes.socket}))
-			}
-		})
-		if err != nil {
-			return err
-		}
-	} else if err := startPHP(); err != nil {
 		return err
 	}
 
-	if !php {
-		// Only now, because until here nginx still sent requests there.
-		if err := a.removeFPM(ctx, user); err != nil {
-			return rpc.Failed("cannot stop PHP-FPM", err)
-		}
+	hadFPM, err := a.exists(servicePath(user))
+	if err != nil {
+		return err
 	}
-	return nil
+	if !c.pending() && (php || !hadFPM) {
+		return startPHP()
+	}
+	var workers []string // of nginx, before the reload
+	started, reloaded := false, false
+	return c.commit(func() error {
+		p("Testing the configuration")
+		if php && (changes.pool || changes.service) {
+			if err := a.testPool(ctx, spec, uid); err != nil {
+				return err
+			}
+		}
+		if err := a.testNginx(ctx); err != nil {
+			return err
+		}
+		started = php
+		if php {
+			p("Starting PHP")
+		}
+		if err := startPHP(); err != nil {
+			return err
+		}
+		if !c.changed(vhostPath(spec.Domain), certificate.path) {
+			return nil
+		}
+		p("Reloading nginx")
+		var err error
+		if workers, err = a.nginxWorkers(); err != nil {
+			return err
+		}
+		reloaded = true
+		if err := a.reloadNginx(ctx); err != nil {
+			return rpc.Failed("nginx does not reload", err)
+		}
+		return nil
+	}, func() error {
+		if php || !hadFPM && !c.interrupted {
+			return nil
+		}
+		// Until the workers with the previous configuration have ended, nginx sends
+		// requests there.
+		p("Stopping PHP")
+		if err := a.waitForWorkers(ctx, workers); err != nil {
+			return err
+		}
+		if err := a.removeFPM(ctx, user); err != nil {
+			return rpc.Failed("cannot stop PHP-FPM, apply the site again", err)
+		}
+		return nil
+	}, func(ctx context.Context, restore func() error) error {
+		var err error
+		switch {
+		case !started:
+			err = restore()
+		case !hadFPM:
+			err = errors.Join(a.removeFPM(ctx, user), restore())
+		default:
+			err = errors.Join(restore(), a.startFPM(ctx, user, fpmChanges{true, true, changes.socket}))
+		}
+		if reloaded {
+			// nginx may have read the new files in spite of the failure.
+			err = errors.Join(err, a.reloadNginx(ctx))
+		}
+		return err
+	})
 }
 
 // siteStatus implements api.OpSiteStatus.
@@ -371,8 +424,24 @@ func (a *Agent) siteStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress)
 	if len(ref.Domain.String()) > maxDomain {
 		return api.SiteState{}, nil
 	}
+	for {
+		busy, before := a.running()
+		if busy == ref.Domain {
+			exists, err := a.exists(specPath(ref.Domain))
+			return api.SiteState{Exists: exists, Busy: true}, err
+		}
+		state, err := a.collectState(ctx, ref.Domain)
+		if _, after := a.running(); after == before {
+			return state, err
+		}
+		// An operation has begun meanwhile, so this may be a mixture.
+	}
+}
+
+// collectState describes a site that no operation is changing.
+func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.SiteState, error) {
 	state := api.SiteState{}
-	kind, err := a.unfinished(ref.Domain.String())
+	kind, err := a.unfinished(domain.String())
 	if err != nil {
 		return state, err
 	}
@@ -382,7 +451,7 @@ func (a *Agent) siteStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress)
 	case markDelete:
 		state.Attention = "The deletion was interrupted. Delete the site again."
 	}
-	spec, err := a.loadSpec(specPath(ref.Domain))
+	spec, err := a.loadSpec(specPath(domain))
 	if err != nil {
 		return state, err
 	}
@@ -391,8 +460,8 @@ func (a *Agent) siteStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress)
 		if err != nil {
 			return state, err
 		}
-		acct, ok := accts.Users[ident.DeriveSiteUser(ref.Domain).String()]
-		if ok && acct.Domain == ref.Domain && state.Attention == "" {
+		acct, ok := accts.Users[ident.DeriveSiteUser(domain).String()]
+		if ok && acct.Domain == domain && state.Attention == "" {
 			state.Attention = "The site was not completely created. Apply or delete it."
 		}
 		return state, nil
@@ -446,19 +515,28 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		return nil, err
 	}
 
+	if spec.PHP != nil {
+		if err := add(a.checkOwner(phpLog(spec.Domain), phpLogMode, uid, uid)); err != nil {
+			return nil, err
+		}
+	}
+
 	service := fpmUnit(user) + ".service"
 	if runsPHP(spec) {
+		socket, err := a.unitState(ctx, fpmUnit(user)+".socket")
+		if err != nil {
+			return nil, err
+		}
+		unit, err := a.unitState(ctx, service)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case unit.failing():
+			add(service+" keeps failing", nil)
 		// PHP-FPM may have ended without an error, as the site can tell it to. Then
 		// the socket starts it again when it is needed.
-		active, _, err := a.unitState(ctx, fpmUnit(user)+".socket")
-		if err != nil {
-			return nil, err
-		}
-		_, enabled, err := a.unitState(ctx, service)
-		if err != nil {
-			return nil, err
-		}
-		if !active || !enabled {
+		case !socket.running() || !unit.enabled:
 			add(service+" is not running", nil)
 		}
 	} else if ok, err := a.exists(servicePath(user)); err != nil {
