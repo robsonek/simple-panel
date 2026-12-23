@@ -23,25 +23,15 @@ const (
 	panelPort = "8443"
 	gateUser  = "panel"
 
-	// No domain is called "panel", because it has no dot, so these are never in
-	// the way of a site.
 	panelConf = agent.PanelVhost
 
 	// panelCertificate has the certificate and its key. nginx only needs a reload
 	// after another one was put in its place.
 	panelCertificate = agent.PanelCertificate
 
-	gatePasswords = configDir + "/gate.htpasswd"
-	allowList     = configDir + "/nginx/panel-access.conf"
-
-	// allowListPattern matches allowList and nothing else.
-	allowListPattern = configDir + "/nginx/panel-access.con[f]"
-
-	accessLog = "/var/log/simple-panel/nginx/panel-access.log"
-	gateLog   = "/var/log/simple-panel/nginx/panel-gate.log"
-
-	acmeDir     = "/var/lib/simple-panel/acme"
-	panelSocket = "/run/simple-panel-web/web.sock"
+	gatePasswords = agent.PanelPasswords
+	allowList     = agent.PanelAllowList
+	gateLog       = agent.PanelGateLog
 )
 
 // panel makes nginx answer on port 8443. Until there is a file with a password,
@@ -67,18 +57,7 @@ func (s *Setup) panel(ctx context.Context) error {
 	})
 }
 
-func (s *Setup) panelConf() []byte {
-	return render("panel.conf", map[string]any{
-		"Domain":           s.record.Domain.String(),
-		"Certificate":      panelCertificate,
-		"AccessLog":        accessLog,
-		"GateLog":          gateLog,
-		"AllowListPattern": allowListPattern,
-		"Passwords":        gatePasswords,
-		"Socket":           panelSocket,
-		"ACMEDir":          acmeDir,
-	})
-}
+func (s *Setup) panelConf() []byte { return agent.PanelVhostConf(s.record.Domain) }
 
 // certificate makes sure that the panel has one. Any that is valid is kept, also
 // if it is not self-signed.

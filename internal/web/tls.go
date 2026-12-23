@@ -94,6 +94,7 @@ type tlsTab struct {
 	Unstored bool              // the server uses an uploaded certificate, but the settings do not say so
 	Resend   bool              // the forms can be sent again although a job runs
 	Locked   string            // why the forms cannot be used, see lockReason
+	Blocked  string            // why nothing can be uploaded
 }
 
 // CanOrder reports whether the server gets certificates from Let's Encrypt for
@@ -106,6 +107,11 @@ func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, s
 	state, err := callAgent[api.TLSState](r.Context(), s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
 	tab.State, tab.Summary = state, summarizeTLS(state, err, s.now())
 	tab.Modes = tlsModes
+	tab.Blocked = state.UploadsBlocked
+	if err != nil {
+		// Perhaps nothing may be sent, and nothing could be done with it anyway.
+		tab.Blocked = agentProblem(err) + " Nothing can be uploaded until it answers."
+	}
 	// After an upload whose outcome was unknown or could not be stored.
 	tab.Unstored = err == nil && state.Mode == api.TLSCustom && modeOf(site.Spec) != api.TLSCustom && site.Status() != store.SiteWorking
 	switch {

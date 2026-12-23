@@ -310,6 +310,26 @@ func TestUploadCertificate(t *testing.T) {
 
 // The agent uses an uploaded certificate at once. If the panel could not store
 // that, the page must not say that nothing was done.
+// A key must not even be sent while nginx could write it to a file.
+func TestNoUploadWhileItIsBlocked(t *testing.T) {
+	p := newTLSPanel(t)
+	site := p.staticSite("a.example")
+	open := func() bool { return p.get(sitePath(site) + "/tls").form(sitePath(site) + "/tls/upload").Has("key") }
+	if !open() {
+		t.Error("the form is closed for no reason")
+	}
+	p.state.UploadsBlocked = "nginx has old settings."
+	wantText(t, "page", p.get(sitePath(site)+"/tls"), "nginx has old settings.")
+	if open() {
+		t.Error("the form is open")
+	}
+	p.state.UploadsBlocked, p.stateErr = "", errors.New("broken")
+	wantText(t, "page", p.get(sitePath(site)+"/tls"), "Nothing can be uploaded until it answers.")
+	if open() {
+		t.Error("the form is open although the agent does not say whether it may be")
+	}
+}
+
 func TestUploadThatCouldNotBeStored(t *testing.T) {
 	for name, tt := range map[string]struct {
 		meanwhile func(p *tlsPanel, site store.Site)

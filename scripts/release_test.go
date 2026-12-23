@@ -1,6 +1,10 @@
 package scripts
 
 import (
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -43,10 +47,6 @@ func TestReleaseRefuses(t *testing.T) {
 		"a failed check":     {func(c *checkout) { c.fail("make", "check") }, []string{"1.2.0"}, "make check"},
 		"a key by name":      {func(c *checkout) { c.env["SP_SIGNING_KEY"] = "releases@example.com" }, []string{"1.2.0"}, "fingerprint"},
 		"an empty extra key": {func(c *checkout) { c.env["SP_EXTRA_KEYS"] = "" }, []string{"1.2.0"}, "SP_EXTRA_KEYS"},
-		"a commit during the checks": {func(c *checkout) {
-			c.program("make", stub+"/usr/bin/git -C '"+c.dir+"' -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m y\n")
-		}, []string{"1.2.0"}, "changed while"},
-		"a change during the checks": {func(c *checkout) { c.program("make", stub+"echo x >'"+c.dir+"/new-file'\n") }, []string{"1.2.0"}, "not committed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newCheckout(t)
@@ -65,5 +65,48 @@ func TestReleaseRefuses(t *testing.T) {
 				t.Errorf("it went on:\n%s", log)
 			}
 		})
+	}
+}
+
+// What is changed or committed while a release is built is not part of it: every
+// step gets the commit that the release started from.
+func TestReleaseIsMadeOfOneCommit(t *testing.T) {
+	c := newCheckout(t)
+	c.write(".gitignore", "/dist/\n", 0o644)
+	c.write("code", "the release", 0o644)
+	// Every run of make sees the code and then changes it, with and without a commit.
+	c.program("make", stub+`cat code >>"$dir/seen"
+echo >>"$dir/seen"
+echo "after $1" >'`+c.dir+`/code'
+/usr/bin/git -C '`+c.dir+`' -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qam "$1"
+echo "and more" >>'`+c.dir+`/code'
+for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*) o=${arg#*=} ;; esac; done
+[ "$1" != deb ] || echo x >"$o/simple-panel_${v}_$a.deb"
+`)
+	c.git("init", "-q")
+	c.git("add", "-A")
+	c.git("commit", "-qm", "x")
+	head, err := os.ReadFile(filepath.Join(c.dir, ".git", "HEAD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err = os.ReadFile(filepath.Join(c.dir, ".git", strings.TrimSpace(strings.TrimPrefix(string(head), "ref: "))))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := c.run("release.sh", "1.2.0")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	seen, err := os.ReadFile(filepath.Join(c.bin, "seen"))
+	if want := strings.Repeat("the release\n", 3); err != nil || string(seen) != want {
+		t.Errorf("the check and the two builds saw %q, %v, want %q", seen, err, want)
+	}
+	if !strings.Contains(out, `-m "simple-panel 1.2.0" `+string(head[:7])) {
+		t.Errorf("another commit than %s is to be tagged:\n%s", head[:7], out)
+	}
+	if files := c.files("dist"); files["/dist/repo/dists/stable/InRelease"] == "" || files["/dist/release/1.2.0/simple-panel_1.2.0_arm64.deb"] == "" {
+		t.Errorf("the repository or a package is not where it belongs: %v", slices.Sorted(maps.Keys(files)))
 	}
 }

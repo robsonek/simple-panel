@@ -31,6 +31,8 @@ type system struct {
 	dpkg func() (sysrun.Result, error)
 	// installed lists what dpkg-query reports as installed.
 	installed []string
+	// states is what it reports as anything else, by name.
+	states map[string]string
 	// downloads is what fetch returns for a URL; a missing URL fails.
 	downloads map[string]string
 	fetched   []string
@@ -124,10 +126,17 @@ func (s *system) handle(c sysruntest.Call) (sysrun.Result, error) {
 		var out strings.Builder
 		var err error
 		for _, name := range c.Args[slices.Index(c.Args, "--")+1:] {
+			state := s.states[name]
 			if slices.Contains(s.installed, name) {
-				fmt.Fprintf(&out, "%s installed\n", name)
-			} else {
+				state = "installed"
+			}
+			switch {
+			case state == "":
 				_, err = exit(1, "no packages found")
+			case strings.HasPrefix(c.Args[1], "-f=${Package}"):
+				fmt.Fprintf(&out, "%s %s\n", name, state)
+			default:
+				fmt.Fprintf(&out, "%s %s\n", state, name)
 			}
 		}
 		return sysrun.Result{Stdout: out.String()}, err
