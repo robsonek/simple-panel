@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -13,6 +14,8 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -340,6 +343,19 @@ func TestMarkup(t *testing.T) {
 	pages["failed site, settings"] = p.get(site + "/settings")
 	pages["not deleted"] = p.post(site+"/delete", "version", p.version())
 	pages["job of a site"] = p.get(fmt.Sprintf("/jobs/%d", p.site().Job.ID))
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		switch op {
+		case api.OpDBList:
+			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop")}, {Name: dbName("blog"), User: dbName("blog")}}}, nil
+		case api.OpDBResetPassword:
+			return api.DBSecret{Password: dbPassword}, nil
+		}
+		return nil, nil
+	})
+	pages["databases"] = p.get(site + "/databases")
+	pages["databases, bad name"] = p.post(site+"/databases", "version", p.version(), "new_name", "!", "new_user", "!")
+	pages["databases, password"] = p.post(site+"/databases/password", "version", p.version(), "name", "shop")
+	pages["databases, not deleted"] = p.post(site+"/databases/delete", "version", p.version(), "name", "shop")
 	admin := p.cookie
 	p.cookie = nil
 	pages["login"] = p.get("/login")

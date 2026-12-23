@@ -1,0 +1,427 @@
+package web
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+const dbPassword = "Sup3rSecretSup3rSecretSup3rSec12"
+
+// dbPanel is a sitesPanel whose agent knows about databases.
+type dbPanel struct {
+	*panel
+	list map[string][]api.Database // by domain
+	// answer handles db.create and db.reset_password instead of returning
+	// dbPassword.
+	answer   func(progress rpc.Progress) (any, error)
+	requests []string // "op request"
+}
+
+func newDBPanel(t *testing.T) *dbPanel {
+	t.Helper()
+	p := &dbPanel{panel: sitesPanel(t), list: map[string][]api.Database{}}
+	p.now = func() time.Time { return p.time }
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		switch op {
+		case api.OpPHPList:
+			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
+		case api.OpSiteStatus:
+			return api.SiteState{Exists: true}, nil
+		}
+		p.mu.Lock()
+		answer := p.answer
+		var ref api.SiteRef
+		json.Unmarshal(req, &ref)
+		list := api.DBList{Databases: p.list[ref.Domain.String()]}
+		if op == api.OpDBCreate || op == api.OpDBResetPassword || op == api.OpDBDrop {
+			p.requests = append(p.requests, op+" "+string(req))
+		}
+		p.mu.Unlock()
+		switch op {
+		case api.OpDBList:
+			return list, nil
+		case api.OpDBCreate, api.OpDBResetPassword:
+			if answer != nil {
+				return answer(progress)
+			}
+			progress("Working")
+			return api.DBSecret{Password: dbPassword}, nil
+		}
+		return nil, nil
+	})
+	return p
+}
+
+func (p *dbPanel) has(domain string, names ...string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, name := range names {
+		p.list[domain] = append(p.list[domain], api.Database{Name: dbName(name), User: dbName(name + "_u"), Size: 49152})
+	}
+}
+
+func (p *dbPanel) asked() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.requests)
+}
+
+func dbName(s string) ident.DBName {
+	n, err := ident.ParseDBName(s)
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+// open returns the site and its Databases tab.
+func (p *dbPanel) open(name string, fields ...string) (store.Site, string, response) {
+	p.t.Helper()
+	site := p.activeSite(name, fields...)
+	path := sitePath(site) + "/databases"
+	return site, path, p.get(path)
+}
+
+// noSecret checks that the panel has kept the password nowhere.
+func (p *dbPanel) noSecret() {
+	p.t.Helper()
+	files, err := filepath.Glob(p.path + "*")
+	if err != nil || len(files) == 0 {
+		p.t.Fatal(files, err)
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			p.t.Fatal(err)
+		}
+		if strings.Contains(string(data), dbPassword) {
+			p.t.Errorf("%s holds the password", file)
+		}
+	}
+	for name, text := range map[string]string{"log": p.log.String(), "audit log": strings.Join(p.audited(), "\n")} {
+		if strings.Contains(text, dbPassword) {
+			p.t.Errorf("the %s has the password: %s", name, text)
+		}
+	}
+}
+
+func TestProposedDatabaseName(t *testing.T) {
+	long := strings.Repeat("abcdefghij.", 5) + "pl"
+	for _, tt := range []struct {
+		domain string
+		taken  []string
+		want   string
+	}{
+		{"shop.example.com", nil, "shop_example_com"},
+		{"my-shop.pl", nil, "my_shop_pl"},
+		{"1a.test", nil, "db_1a_test"},
+		{"żółw.pl", nil, "xn_w_uga1v8h_pl"},
+		{long, nil, "abcdefghij_abcdefghij_abcdefghij_abcdefghij_abcd"},
+		{"debian.sys.maint", nil, "db_debian_sys_maint"},
+		{"a.test", []string{"a_test"}, "a_test_2"},
+		{"a.test", []string{"a_test", "a_test_2"}, "a_test_3"},
+		{long, []string{"abcdefghij_abcdefghij_abcdefghij_abcdefghij_abcd"}, "abcdefghij_abcdefghij_abcdefghij_abcdefghij_ab_2"},
+	} {
+		got := proposeDBName(domain(tt.domain), tt.taken)
+		if got != tt.want {
+			t.Errorf("%s, taken %v: %q, want %q", tt.domain, tt.taken, got, tt.want)
+		}
+		if _, err := ident.ParseDBName(got); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestHumanSize(t *testing.T) {
+	for size, want := range map[int64]string{
+		-1: "Unknown", 0: "0 B", 1023: "1023 B", 1024: "1.0 KB", 49152: "48.0 KB",
+		5 << 20: "5.0 MB", 3<<30 + 1<<29: "3.5 GB", 2 << 40: "2.0 TB",
+	} {
+		if got := humanSize(size); got != want {
+			t.Errorf("%d: %q, want %q", size, got, want)
+		}
+	}
+}
+
+func TestDatabasesTab(t *testing.T) {
+	for _, fields := range [][]string{
+		{"kind", "static"},
+		{"kind", "php"},
+		{"kind", "proxy", "proxy", "http://127.0.0.1:3000"},
+	} {
+		p := newDBPanel(t)
+		site, path, page := p.open("a.example", fields...)
+		if page.StatusCode != 200 {
+			t.Fatalf("%v: %d", fields, page.StatusCode)
+		}
+		if overview := p.get(sitePath(site)); !strings.Contains(overview.body, `href="`+path+`"`) {
+			t.Errorf("%v: no tab", fields)
+		}
+		wantText(t, "empty", page, "This site has no database", "SSH", "mariadb-dump")
+		form := page.form(path)
+		if form.Get("new_name") != "a_example" || form.Get("new_user") != "a_example" {
+			t.Errorf("proposed %v", form)
+		}
+
+		p.has("a.example", "shop", "a_example")
+		p.has("b.example", "secret_of_b")
+		page = p.get(path)
+		wantText(t, "list", page, "shop User shop_u 48.0 KB", "a_example User a_example_u")
+		if strings.Contains(page.body, "secret_of_b") {
+			t.Error("another site's database is listed")
+		}
+		if got := page.form(path).Get("new_name"); got != "a_example_2" {
+			t.Errorf("proposed %q", got)
+		}
+	}
+}
+
+func TestCreateADatabase(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, page := p.open("a.example", "kind", "static")
+	jobs := p.jobs()
+	form := page.form(path)
+	form.Set("new_name", "shop")
+	form.Set("new_user", "clerk")
+	res := p.submit(path, form)
+	if res.StatusCode != 200 || res.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d %q %s", res.StatusCode, res.Header.Get("Cache-Control"), res.text())
+	}
+	if n := strings.Count(res.body, dbPassword); n != 1 {
+		t.Errorf("the password is on the page %d times", n)
+	}
+	wantText(t, "password", res, "Host localhost", "Port 3306", "Socket /run/mysqld/mysqld.sock",
+		"Database shop", "User clerk", "Password "+dbPassword, "does not store", "New password")
+	if strings.Contains(res.body, "hx-get") {
+		t.Error("the page would load again by itself")
+	}
+	want := []string{`db.create {"Site":"a.example","Name":"shop","User":"clerk"}`}
+	if got := p.asked(); !reflect.DeepEqual(got, want) {
+		t.Errorf("asked %q", got)
+	}
+	p.wantAudit("admin | db.create | a.example shop | " + clientIP + " | ok")
+	if p.jobs() != jobs {
+		t.Error("a job was added")
+	}
+	p.noSecret()
+	if strings.Contains(p.get(path).body, dbPassword) {
+		t.Error("the password is shown again")
+	}
+}
+
+func TestDatabaseFormsThatAreRefused(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, page := p.open("a.example", "kind", "static")
+	create := func(fields ...string) response {
+		form := page.form(path)
+		for pair := range slices.Chunk(fields, 2) {
+			form.Set(pair[0], pair[1])
+		}
+		return p.submit(path, form)
+	}
+
+	res := create("new_name", "Shop!", "new_user", "root")
+	if res.StatusCode != 422 || !strings.Contains(res.errorAt("new_name"), "lower-case") || !strings.Contains(res.errorAt("new_user"), "reserved") {
+		t.Errorf("%d %q %q", res.StatusCode, res.errorAt("new_name"), res.errorAt("new_user"))
+	}
+	res = create("version", "999")
+	if res.StatusCode != 409 {
+		t.Errorf("an old form: %d", res.StatusCode)
+	}
+	wantText(t, "old form", res, "changed meanwhile")
+	if res := p.post(path+"/password", "version", page.form(path).Get("version"), "name", "../x"); res.StatusCode != 422 {
+		t.Errorf("a bad name: %d", res.StatusCode)
+	}
+	if got := p.asked(); len(got) != 0 {
+		t.Fatalf("asked %q", got)
+	}
+
+	for _, tt := range []struct {
+		name   string
+		answer func(rpc.Progress) (any, error)
+		status int
+		text   string
+		audit  string
+	}{
+		{"conflict", func(rpc.Progress) (any, error) { return nil, rpc.Conflict("the database a_example already exists") },
+			409, "The database a_example already exists.", "refused"},
+		{"failure", func(rpc.Progress) (any, error) { return nil, rpc.Failed("MariaDB did not set up the database", nil) },
+			502, "MariaDB did not set up the database.", "failed"},
+		// Waiting for its turn, the agent says nothing.
+		{"busy", func(rpc.Progress) (any, error) { time.Sleep(time.Second); return nil, nil },
+			503, "busy with another change", "agent busy"},
+		{"no answer", func(progress rpc.Progress) (any, error) {
+			progress("Creating")
+			time.Sleep(time.Second)
+			return nil, nil
+		}, 502, "not known whether", "unknown"},
+		{"agent died", func(rpc.Progress) (any, error) { return nil, fmt.Errorf("gone") },
+			502, "not known whether", "unknown"},
+	} {
+		p.databaseTimeout = 300 * time.Millisecond
+		p.mu.Lock()
+		p.answer = tt.answer
+		p.mu.Unlock()
+		res := create()
+		if res.StatusCode != tt.status || !strings.Contains(res.text(), tt.text) {
+			t.Errorf("%s: %d %s", tt.name, res.StatusCode, res.text())
+		}
+		p.wantAudit("admin | db.create | a.example a_example | " + clientIP + " | " + tt.audit)
+		if res := p.post(path+"/password", "version", page.form(path).Get("version"), "name", "a_example"); res.StatusCode != tt.status {
+			t.Errorf("%s, new password: %d", tt.name, res.StatusCode)
+		}
+		p.wantAudit("admin | db.reset_password | a.example a_example | " + clientIP + " | " + tt.audit)
+	}
+
+	p.Agent = rpc.NewClient("/nonexistent")
+	res = create()
+	if res.StatusCode != 503 || !strings.Contains(res.text(), "nothing was changed") {
+		t.Errorf("no agent: %d %s", res.StatusCode, res.text())
+	}
+	p.wantAudit("admin | db.create | a.example a_example | " + clientIP + " | not sent")
+}
+
+func TestNewDatabasePassword(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop")
+	form := p.get(path).form(path + "/password")
+	res := p.submit(path+"/password", form)
+	if res.StatusCode != 200 || res.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	wantText(t, "password", res, "Database shop", "User shop_u", "Password "+dbPassword, "does not store")
+	want := []string{`db.reset_password {"Site":"a.example","Name":"shop"}`}
+	if got := p.asked(); !reflect.DeepEqual(got, want) {
+		t.Errorf("asked %q", got)
+	}
+	p.wantAudit("admin | db.reset_password | a.example shop | " + clientIP + " | ok")
+	p.noSecret()
+
+	// Without the list, the password is still shown.
+	p.setAgent(func(op string, _ json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpDBResetPassword {
+			return api.DBSecret{Password: dbPassword}, nil
+		}
+		return nil, rpc.Failed("no", nil)
+	})
+	res = p.submit(path+"/password", form)
+	wantText(t, "without the list", res, "Database shop", "Password "+dbPassword, "could not be listed")
+}
+
+func TestAnUnfinishedDatabaseSaysSo(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop")
+	p.mu.Lock()
+	p.list["a.example"][0].Unfinished, p.list["a.example"][0].Size = true, -1
+	p.mu.Unlock()
+	wantText(t, "list", p.get(path), "Not complete", "Unknown")
+}
+
+func TestDatabasesOfAWorkingSite(t *testing.T) {
+	p := newDBPanel(t)
+	p.has("a.example", "shop")
+	p.createSite("domain", "a.example", "kind", "static")
+	path := sitePath(p.site()) + "/databases"
+	page := p.get(path)
+	wantText(t, "tab", page, "cannot be changed until")
+	for _, action := range []string{path, path + "/password", path + "/delete"} {
+		if fields := page.form(action); len(fields) != 0 {
+			t.Errorf("%s can be used: %v", action, fields)
+		}
+		res := p.post(action, "version", p.version(), "new_name", "x", "new_user", "x", "name", "shop", "confirm_name", "shop", codeField, p.code())
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "has not ended yet") {
+			t.Errorf("%s: %d %s", action, res.StatusCode, res.text())
+		}
+	}
+	if got := p.asked(); len(got) != 0 {
+		t.Errorf("asked %q", got)
+	}
+}
+
+func TestDeleteADatabase(t *testing.T) {
+	p := newDBPanel(t)
+	site, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop", "blog")
+	page := p.get(path)
+	if form := page.form(path + "/delete"); !form.Has("name") || !form.Has("confirm_name") || !form.Has(codeField) {
+		t.Fatalf("form %v", form)
+	}
+	jobs := p.jobs()
+	send := func(name, typed, code string) response {
+		return p.post(path+"/delete", "version", p.version(), "name", name, "confirm_name", typed, codeField, code)
+	}
+	unused := p.code()
+	for _, tt := range []struct {
+		name, typed, code string
+		status            int
+		want              string
+	}{
+		{"shop", "", unused, 422, "Enter shop to delete"},
+		{"shop", "blog", unused, 422, "Enter shop to delete"},
+		{"other", "other", unused, 422, "has no such database"},
+		{"shop", "shop", "", 200, "This deletes the database shop of a.example with all its data, and its user shop_u."},
+		{"shop", "shop", "000000", 422, "Wrong code"},
+	} {
+		if res := send(tt.name, tt.typed, tt.code); res.StatusCode != tt.status || !strings.Contains(res.text(), tt.want) {
+			t.Errorf("%+v: %d %s", tt, res.StatusCode, res.text())
+		}
+	}
+	if p.jobs() != jobs || len(p.asked()) != 0 {
+		t.Fatal("deleted without a confirmation")
+	}
+
+	res := send("shop", " shop ", unused)
+	recent, err := p.Store.RecentJobs(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := recent[0]
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpDBDrop || string(job.Payload) != `{"Site":"a.example","Name":"shop"}` ||
+		job.Title != "Delete the database shop of a.example" {
+		t.Fatalf("%d %+v", res.StatusCode, job)
+	}
+	p.wantAudit(fmt.Sprintf("admin | db.drop | %s | %s | queued as job %d", job.Title, clientIP, job.ID))
+	if p.site().Version() != site.Version() || p.site().Status() != store.SiteActive {
+		t.Error("the site changed")
+	}
+	p.finish(store.JobSucceeded, "")
+	if done := p.get(fmt.Sprintf("/jobs/%d", job.ID)); !strings.Contains(done.body, `href="`+path+`"`) {
+		t.Errorf("no way back: %s", done.text())
+	}
+}
+
+func TestDeletingASiteListsItsDatabases(t *testing.T) {
+	p := newDBPanel(t)
+	site, _, _ := p.open("a.example", "kind", "static")
+	settings := sitePath(site) + "/settings"
+	if page := p.get(settings); strings.Contains(page.text(), "database") {
+		t.Errorf("without databases: %s", page.text())
+	}
+	p.has("a.example", "shop", "blog", "wiki")
+	const want = "its system user and its databases shop, blog and wiki with their users. It cannot be undone."
+	wantText(t, "settings", p.get(settings), want)
+	confirm := p.post(sitePath(site)+"/delete", "version", p.version(), "confirm_domain", "a.example")
+	wantText(t, "confirmation", confirm, want)
+
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpDBList {
+			return nil, rpc.Failed("no", nil)
+		}
+		return nil, nil
+	})
+	wantText(t, "unknown", p.get(settings), "Any databases it has are deleted too, but they cannot be listed right now.")
+}

@@ -65,6 +65,7 @@ func loadPages(static *staticFiles) pages {
 		"clock":       func(t time.Time) string { return t.UTC().Format("15:04:05") },
 		"machine":     func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 		"minPassword": func() int { return auth.MinPassword },
+		"size":        humanSize,
 		"codeField":   func() string { return codeField },
 		"backField":   func() string { return backField },
 	}).ParseFS(files, sharedTemplates...))

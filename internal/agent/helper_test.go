@@ -114,6 +114,8 @@ type server struct {
 	held map[string]bool
 	// certbot does what certbot does.
 	certbot func(sysruntest.Call) (sysrun.Result, error)
+	// mariadb does what the mariadb client does with the statements it gets.
+	mariadb func(statements string) (string, error)
 }
 
 func newServer(t *testing.T) *server {
@@ -231,6 +233,12 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		return sysrun.Result{Stdout: s.dpkg}, nil
 	case certbot:
 		return s.certbot(c)
+	case mariadbClient:
+		out, err := s.mariadb(c.Stdin)
+		if err != nil {
+			return sysrun.Result{Stderr: err.Error()}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}
+		}
+		return sysrun.Result{Stdout: out}, nil
 	case journalctl:
 		return sysrun.Result{Stdout: s.journal}, nil
 	case systemctl:

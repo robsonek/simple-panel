@@ -1,0 +1,433 @@
+package agent
+
+import (
+	"crypto/sha1"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
+)
+
+// fakeMariaDB remembers which databases and users there are.
+type fakeMariaDB struct {
+	databases, users map[string]bool
+	sizes            string // what a query of sizes prints
+	// fail makes the statements from the first line with this prefix on fail.
+	fail string
+}
+
+var quotedName = regexp.MustCompile("`([^`]+)`")
+
+func (m *fakeMariaDB) run(statements string) (string, error) {
+	var out strings.Builder
+	for line := range strings.Lines(statements) {
+		line = strings.TrimSpace(line)
+		if m.fail != "" && strings.HasPrefix(line, m.fail) {
+			// Like MariaDB, it repeats what it was told.
+			return "", errors.New("ERROR 1045 (28000) at line 3: near '" + statements + "'")
+		}
+		var name string
+		if found := quotedName.FindStringSubmatch(line); found != nil {
+			name = found[1]
+		}
+		switch {
+		case strings.HasPrefix(line, "SELECT 'database'"):
+			literals := regexp.MustCompile(`= '([a-z0-9_]+)'`).FindAllStringSubmatch(line, -1)
+			if m.databases[literals[0][1]] {
+				out.WriteString("database\n")
+			}
+			if len(literals) > 1 && m.users[literals[1][1]] {
+				out.WriteString("user\n")
+			}
+		case strings.HasPrefix(line, "SELECT table_schema"):
+			out.WriteString(m.sizes)
+		case strings.HasPrefix(line, "CREATE DATABASE"):
+			m.databases[name] = true
+		case strings.HasPrefix(line, "CREATE USER"):
+			m.users[name] = true
+		case strings.HasPrefix(line, "DROP DATABASE"):
+			delete(m.databases, name)
+		case strings.HasPrefix(line, "DROP USER"):
+			delete(m.users, name)
+		}
+	}
+	return out.String(), nil
+}
+
+// dbServer is a server with MariaDB and the sites a.test and b.test.
+func dbServer(t *testing.T) (*server, *fakeMariaDB) {
+	t.Helper()
+	s := newServer(t)
+	m := &fakeMariaDB{databases: map[string]bool{}, users: map[string]bool{}}
+	s.mariadb = m.run
+	s.apply(staticSite(t, "a.test"))
+	s.apply(staticSite(t, "b.test"))
+	s.reset()
+	return s, m
+}
+
+func dbName(t *testing.T, s string) ident.DBName {
+	t.Helper()
+	n, err := ident.ParseDBName(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func newDB(t *testing.T, site, name, user string) api.DBCreate {
+	return api.DBCreate{Site: domain(t, site), Name: dbName(t, name), User: dbName(t, user)}
+}
+
+func dbRef(t *testing.T, site, name string) api.DBRef {
+	return api.DBRef{Site: domain(t, site), Name: dbName(t, name)}
+}
+
+func quiet(string) {}
+
+func (s *server) createDB(t *testing.T, site, name, user string) string {
+	t.Helper()
+	secret, err := s.createDatabase(t.Context(), newDB(t, site, name, user), quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return secret.Password
+}
+
+func (s *server) databasesOf(t *testing.T, site string) []api.Database {
+	t.Helper()
+	list, err := s.listDatabases(t.Context(), api.SiteRef{Domain: domain(t, site)}, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list.Databases
+}
+
+// statements returns everything that was sent to MariaDB since the last reset.
+func (s *server) statements() string {
+	var b strings.Builder
+	for _, c := range s.Calls() {
+		if c.Path == mariadbClient {
+			b.WriteString(c.Stdin)
+		}
+	}
+	return b.String()
+}
+
+// changes reports whether anything but queries was sent to MariaDB.
+func changes(statements string) bool {
+	return regexp.MustCompile(`(?m)^(CREATE|ALTER|GRANT|DROP|KILL)`).MatchString(statements)
+}
+
+func passwordHash(password string) string {
+	once := sha1.Sum([]byte(password))
+	return fmt.Sprintf("*%X", sha1.Sum(once[:]))
+}
+
+// nowhere checks that no file of the server holds the text.
+func (s *server) nowhere(t *testing.T, text string) {
+	t.Helper()
+	err := filepath.WalkDir(s.root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if strings.Contains(string(data), text) {
+			t.Errorf("%s holds the password", path)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func wantCode(t *testing.T, name string, err error, code, message string) {
+	t.Helper()
+	var reported *rpc.Error
+	if !errors.As(err, &reported) || reported.Code != code || !strings.Contains(reported.Message, message) {
+		t.Errorf("%s: error %v, want %s with %q", name, err, code, message)
+	}
+}
+
+func TestCreateDatabase(t *testing.T) {
+	s, _ := dbServer(t)
+	var progress []string
+	secret, err := s.createDatabase(t.Context(), newDB(t, "a.test", "wp_site", "wp_user"), func(m string) { progress = append(progress, m) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	password := secret.Password
+	if !regexp.MustCompile(`^[A-Za-z0-9]{32}$`).MatchString(password) {
+		t.Fatalf("password %q", password)
+	}
+	// The panel tells by this whether the operation has begun.
+	if len(progress) == 0 {
+		t.Error("no progress")
+	}
+	for _, c := range s.Calls() {
+		want := []string{"--no-defaults", "--batch", "--skip-column-names", "--protocol=socket", "--default-character-set=utf8mb4"}
+		if c.Path != mariadbClient || !slices.Equal(c.Args, want) || len(c.Env) > 0 || c.As != nil {
+			t.Errorf("call %+v", c)
+		}
+	}
+	sent := s.statements()
+	// MariaDB gets the hash only, so no log of its can have the password.
+	if strings.Contains(sent, password) || strings.Contains(strings.Join(progress, " "), password) {
+		t.Error("the password was sent or reported")
+	}
+	hash := "IDENTIFIED BY PASSWORD '" + passwordHash(password) + "'"
+	for _, want := range []string{
+		"CREATE DATABASE IF NOT EXISTS `wp_site` CHARACTER SET utf8mb4;\n",
+		"CREATE USER IF NOT EXISTS `wp_user`@`localhost` " + hash + ", `wp_user`@`127.0.0.1` " + hash + ";\n",
+		"ALTER USER `wp_user`@`localhost` " + hash + ", `wp_user`@`127.0.0.1` " + hash + " WITH MAX_USER_CONNECTIONS 75;\n",
+		// Unescaped, _ would stand for any character, as in wpxsite.
+		"GRANT ALL PRIVILEGES ON `wp\\_site`.* TO `wp_user`@`localhost`, `wp_user`@`127.0.0.1`;\n",
+	} {
+		if !strings.Contains(sent, want) {
+			t.Errorf("no %q in\n%s", want, sent)
+		}
+	}
+	if strings.Contains(sent, "GRANT OPTION") || strings.Contains(sent, "*.*") || strings.Count(sent, "GRANT") != 1 {
+		t.Errorf("more privileges than on the database:\n%s", sent)
+	}
+	s.nowhere(t, password)
+	if wrong, err := s.checkOwner(databasesPath, 0o600, 0, 0); wrong != "" || err != nil {
+		t.Errorf("record: %s %v", wrong, err)
+	}
+	want := []api.Database{{Name: dbName(t, "wp_site"), User: dbName(t, "wp_user")}}
+	if got := s.databasesOf(t, "a.test"); !slices.Equal(got, want) {
+		t.Errorf("list %+v", got)
+	}
+
+	if other := s.createDB(t, "b.test", "other", "other"); other == password {
+		t.Error("the same password twice")
+	}
+}
+
+func TestDatabasesThatAreNotTheSites(t *testing.T) {
+	s, m := dbServer(t)
+	s.createDB(t, "a.test", "shop", "shop")
+	m.databases["manual"], m.users["admin2"] = true, true
+	record := s.read(databasesPath)
+
+	gone := domain(t, "gone.test")
+	create := func(site, name, user string) error {
+		s.reset()
+		_, err := s.createDatabase(t.Context(), newDB(t, site, name, user), quiet)
+		if changes(s.statements()) {
+			t.Errorf("create %s %s %s: MariaDB was changed:\n%s", site, name, user, s.statements())
+		}
+		return err
+	}
+	reset := func(site, name string) error {
+		s.reset()
+		_, err := s.resetDatabasePassword(t.Context(), dbRef(t, site, name), quiet)
+		if changes(s.statements()) {
+			t.Errorf("reset %s %s: MariaDB was changed", site, name)
+		}
+		return err
+	}
+	drop := func(site, name string) error {
+		s.reset()
+		_, err := s.dropDatabase(t.Context(), dbRef(t, site, name), quiet)
+		if changes(s.statements()) {
+			t.Errorf("drop %s %s: MariaDB was changed", site, name)
+		}
+		return err
+	}
+	for name, tt := range map[string]struct {
+		err     error
+		message string
+	}{
+		"create over a database": {create("a.test", "manual", "new"), "database manual already exists"},
+		"create over a user":     {create("a.test", "new", "admin2"), "user admin2 already exists"},
+		"create again":           {create("a.test", "shop", "shop"), "new password"},
+		"name of another site":   {create("b.test", "shop", "new"), "database shop already exists"},
+		"user of another site":   {create("b.test", "new", "shop"), "user shop already exists"},
+		"own user twice":         {create("a.test", "new", "shop"), "user shop already exists"},
+		"no such site":           {create(gone.String(), "new", "new"), "does not exist"},
+		"reset an unknown one":   {reset("a.test", "manual"), "no database manual"},
+		"reset another's":        {reset("b.test", "shop"), "no database shop"},
+		"drop an unknown one":    {drop("a.test", "manual"), "no database manual"},
+		"drop another's":         {drop("b.test", "shop"), "no database shop"},
+	} {
+		wantCode(t, name, tt.err, rpc.CodeConflict, tt.message)
+	}
+	if got := s.read(databasesPath); got != record {
+		t.Errorf("the record changed:\n%s", got)
+	}
+	// What is already gone is as dropping wants it.
+	if err := drop("a.test", "never"); err != nil {
+		t.Error(err)
+	}
+
+	// A site whose deletion has begun gets nothing new.
+	if err := s.mark("a.test", markDelete); err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, "create while deleting", create("a.test", "new", "new"), rpc.CodeConflict, "being deleted")
+	wantCode(t, "reset while deleting", reset("a.test", "shop"), rpc.CodeConflict, "being deleted")
+}
+
+func TestInterruptedDatabaseOperationsCanBeRepeated(t *testing.T) {
+	for _, step := range []string{"CREATE DATABASE", "CREATE USER", "ALTER USER", "GRANT"} {
+		for _, again := range []string{"create", "reset"} {
+			s, m := dbServer(t)
+			m.fail = step
+			_, err := s.createDatabase(t.Context(), newDB(t, "a.test", "shop", "shop"), quiet)
+			wantCode(t, step, err, rpc.CodeFailed, "")
+			// MariaDB's message repeats the statements, which have the hash.
+			var reported *rpc.Error
+			if errors.As(err, &reported) {
+				if text := fmt.Sprint(reported.Message, " ", reported.Unwrap()); strings.Contains(text, "IDENTIFIED") || !strings.Contains(text, "ERROR 1045") {
+					t.Errorf("%s: the error says %s", step, text)
+				}
+			}
+			if got := s.databasesOf(t, "a.test"); len(got) != 1 || !got[0].Unfinished {
+				t.Errorf("%s: list %+v", step, got)
+			}
+			m.fail = ""
+			if again == "create" {
+				s.createDB(t, "a.test", "shop", "shop")
+			} else if _, err := s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+				t.Fatal(step, err)
+			}
+			if got := s.databasesOf(t, "a.test"); len(got) != 1 || got[0].Unfinished || !m.databases["shop"] || !m.users["shop"] {
+				t.Errorf("%s, then %s: %+v", step, again, got)
+			}
+		}
+	}
+
+	for _, step := range []string{"DROP USER", "KILL", "DROP DATABASE"} {
+		s, m := dbServer(t)
+		s.createDB(t, "a.test", "shop", "shop")
+		m.fail = step
+		_, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet)
+		wantCode(t, step, err, rpc.CodeFailed, "")
+		if len(s.databasesOf(t, "a.test")) != 1 {
+			t.Errorf("%s: forgotten too early", step)
+		}
+		m.fail = ""
+		if _, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+			t.Fatal(step, err)
+		}
+		if len(s.databasesOf(t, "a.test")) != 0 || len(m.databases) != 0 || len(m.users) != 0 {
+			t.Errorf("%s: left %v %v", step, m.databases, m.users)
+		}
+	}
+}
+
+func TestDropDatabase(t *testing.T) {
+	s, m := dbServer(t)
+	s.createDB(t, "a.test", "shop", "clerk")
+	s.reset()
+	if _, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+		t.Fatal(err)
+	}
+	// Nobody can come back, and whoever is connected is thrown out, before the
+	// name is free again.
+	want := []string{
+		"DROP USER IF EXISTS `clerk`@`localhost`, `clerk`@`127.0.0.1`;",
+		"KILL CONNECTION USER `clerk`;",
+		"DROP DATABASE IF EXISTS `shop`;",
+	}
+	sent := s.statements()
+	last := -1
+	for _, statement := range want {
+		i := strings.Index(sent, statement)
+		if i <= last {
+			t.Errorf("%q is missing or out of order in\n%s", statement, sent)
+		}
+		last = i
+	}
+	if len(m.databases)+len(m.users) != 0 || len(s.databasesOf(t, "a.test")) != 0 {
+		t.Errorf("left %v %v", m.databases, m.users)
+	}
+}
+
+func TestListDatabases(t *testing.T) {
+	s, m := dbServer(t)
+	s.createDB(t, "a.test", "zeta", "zeta")
+	s.createDB(t, "a.test", "alpha", "one")
+	s.createDB(t, "b.test", "other", "other")
+	m.sizes = "zeta\t49152\n"
+	s.reset()
+	want := []api.Database{
+		{Name: dbName(t, "alpha"), User: dbName(t, "one")},
+		{Name: dbName(t, "zeta"), User: dbName(t, "zeta"), Size: 49152},
+	}
+	if got := s.databasesOf(t, "a.test"); !slices.Equal(got, want) {
+		t.Errorf("list %+v", got)
+	}
+	if sent := s.statements(); strings.Contains(sent, "other") {
+		t.Errorf("asked about another site: %s", sent)
+	}
+	// Without MariaDB the panel still knows which databases there are.
+	m.fail = "SELECT"
+	want[0].Size, want[1].Size = -1, -1
+	if got := s.databasesOf(t, "a.test"); !slices.Equal(got, want) {
+		t.Errorf("without MariaDB: %+v", got)
+	}
+}
+
+func TestDeletingASiteDeletesItsDatabases(t *testing.T) {
+	s, m := dbServer(t)
+	s.createDB(t, "a.test", "shop", "shop")
+	s.createDB(t, "a.test", "blog", "blog")
+	s.createDB(t, "b.test", "other", "other")
+
+	// MariaDB does not answer: the site stays until it does.
+	m.fail = "DROP"
+	spec := staticSite(t, "a.test")
+	wantCode(t, "without MariaDB", s.delete(spec), rpc.CodeFailed, "delete the site again")
+	if got := s.databasesOf(t, "a.test"); len(got) != 2 {
+		t.Errorf("forgotten: %+v", got)
+	}
+	m.fail = ""
+
+	var order []string
+	s.before = func(line string) {
+		switch {
+		case strings.HasPrefix(line, mariadbClient):
+			order = append(order, "database")
+		case strings.HasPrefix(line, "/usr/bin/rm "):
+			order = append(order, "files")
+		}
+	}
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	// The databases go while the files are still there, for a last backup.
+	if want := []string{"database", "database", "files"}; !slices.Equal(order, want) {
+		t.Errorf("order %v", order)
+	}
+	if !maps.Equal(m.databases, map[string]bool{"other": true}) || !maps.Equal(m.users, map[string]bool{"other": true}) {
+		t.Errorf("left %v %v", m.databases, m.users)
+	}
+	if len(s.databasesOf(t, "a.test")) != 0 || len(s.databasesOf(t, "b.test")) != 1 {
+		t.Error("the record is wrong")
+	}
+
+	// A site without databases does not need MariaDB.
+	s.reset()
+	s.mariadb = func(string) (string, error) { return "", errors.New("MariaDB was asked") }
+	s.apply(staticSite(t, "c.test"))
+	if err := s.delete(staticSite(t, "c.test")); err != nil {
+		t.Fatal(err)
+	}
+	if i := slices.IndexFunc(s.Calls(), func(c sysruntest.Call) bool { return c.Path == mariadbClient }); i >= 0 {
+		t.Error("MariaDB was asked")
+	}
+}

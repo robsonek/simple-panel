@@ -112,8 +112,13 @@ func (a *Agent) acquireWithin(ctx context.Context, path string, limit time.Durat
 
 // exclusively makes an operation hold changeLock.
 func exclusively[Req, Resp any](a *Agent, h func(context.Context, Req, rpc.Progress) (Resp, error)) func(context.Context, Req, rpc.Progress) (Resp, error) {
+	return exclusivelyWithin(a, changeLockWait, h)
+}
+
+// exclusivelyWithin is exclusively for an operation that cannot wait as long.
+func exclusivelyWithin[Req, Resp any](a *Agent, wait time.Duration, h func(context.Context, Req, rpc.Progress) (Resp, error)) func(context.Context, Req, rpc.Progress) (Resp, error) {
 	return func(ctx context.Context, req Req, p rpc.Progress) (Resp, error) {
-		release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+		release, err := a.acquireWithin(ctx, changeLock, wait)
 		if err != nil {
 			var none Resp
 			return none, rpc.Failed("another command is changing this server, try again in a moment", err)

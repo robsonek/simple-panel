@@ -44,12 +44,14 @@ type server struct {
 	failedLogins *log.Logger
 	authTimeout  time.Duration // for a request that checks or sets a password
 	agentTimeout time.Duration // for a page that asks the agent something
-	now          func() time.Time
-	static       *staticFiles
-	pages        pages
-	routes       []route
-	mux          *http.ServeMux
-	handler      http.Handler // the mux behind the check for requests from other sites
+	// for a form that has the agent change a database and waits for the answer
+	databaseTimeout time.Duration
+	now             func() time.Time
+	static          *staticFiles
+	pages           pages
+	routes          []route
+	mux             *http.ServeMux
+	handler         http.Handler // the mux behind the check for requests from other sites
 
 	sshMu       sync.Mutex
 	sshAskAfter time.Time // the agent did not answer and is left alone until then
@@ -62,9 +64,11 @@ func newServer(d Deps) *server {
 		// A login that waits for its turn occupies an entry of the limiter.
 		authTimeout:  10 * time.Second,
 		agentTimeout: 2 * time.Second,
-		now:          time.Now,
-		static:       loadStatic(),
-		mux:          http.NewServeMux(),
+		// Much less than the minute that a whole request has.
+		databaseTimeout: 20 * time.Second,
+		now:             time.Now,
+		static:          loadStatic(),
+		mux:             http.NewServeMux(),
 	}
 	s.pages = loadPages(s.static)
 
@@ -99,6 +103,10 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/tls/issue", s.orderCertificate)
 	s.handle("POST /sites/{id}/tls/mode", s.changeTLSMode)
 	s.handle("POST /sites/{id}/tls/upload", s.uploadCertificate)
+	s.handle("GET /sites/{id}/databases", s.siteDatabasesPage)
+	s.handle("POST /sites/{id}/databases", s.createDatabase)
+	s.handle("POST /sites/{id}/databases/password", s.resetDatabasePassword)
+	s.handle("POST /sites/{id}/databases/delete", s.deleteDatabase, destructive("Delete the database"), prepared(s.prepareDatabaseDeletion))
 	s.handle("GET /php", s.phpPage)
 	s.handle("GET /php/wait", s.waitForPHP)
 	s.handle("POST /php/install", s.installPHP)

@@ -1,0 +1,103 @@
+{{define "content" -}}
+{{with .Data -}}
+{{template "site-header" .}}
+{{$site := . -}}
+{{$disabled := or (eq .Status "working") .Tab.Locked -}}
+{{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
+{{with .Tab.Secret -}}
+<section class="card form-card mb-3" aria-labelledby="secret-title">
+  <div class="card-body">
+    <h2 id="secret-title">{{.Title}}</h2>
+    <p><strong>Copy the password now.</strong> The panel does not store it and shows it only on this page. If you lose it, or if this page is gone before you have it, use New password: programs then need the new one.</p>
+    <dl class="facts">
+      <div><dt>Host</dt><dd><code class="copyable">localhost</code></dd></div>
+      <div><dt>Port</dt><dd><code class="copyable">3306</code></dd></div>
+      <div><dt>Socket</dt><dd><code class="copyable">/run/mysqld/mysqld.sock</code></dd></div>
+      <div><dt>Database</dt><dd><code class="copyable">{{.Name}}</code></dd></div>
+      {{with .User}}<div><dt>User</dt><dd><code class="copyable">{{.}}</code></dd></div>{{end}}
+      <div><dt>Password</dt><dd><code class="copyable">{{.Password}}</code></dd></div>
+    </dl>
+  </div>
+</section>
+{{- end}}
+<section class="card form-card mb-3" aria-labelledby="list-title">
+  <div class="card-body">
+    <h2 id="list-title">Databases</h2>
+    {{with .Tab.Unlisted -}}
+    {{template "alert" (args "kind" "warning" "text" .)}}
+    {{- else}}{{if not .Tab.Databases -}}
+    <p class="mb-0">This site has no database.</p>
+    {{- end}}{{end}}
+  </div>
+  {{if .Tab.Databases -}}
+  <table class="table table-vcenter card-table list-table">
+    <thead><tr><th>Database</th><th>User</th><th>Size</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
+    <tbody>
+      {{range .Tab.Databases -}}
+      <tr>
+        <td class="list-title"><strong>{{.Name}}</strong>{{if .Unfinished}} {{template "status-label" (args "Label" "Not complete" "Class" "status-orange")}}{{end}}</td>
+        <td><span class="phone-only">User </span>{{.User}}</td>
+        <td>{{size .Size}}</td>
+        <td class="list-action">
+          <form method="post" action="/sites/{{$site.ID}}/databases/password">
+            <fieldset{{if $disabled}} disabled{{end}}>
+              {{template "site-version" $site}}
+              <input type="hidden" name="name" value="{{.Name}}">
+              <button class="btn btn-sm">New password<span class="visually-hidden"> for {{.Name}}</span></button>
+            </fieldset>
+          </form>
+        </td>
+      </tr>
+      {{end -}}
+    </tbody>
+  </table>
+  {{- end}}
+</section>
+<form class="card form-card" method="post" action="/sites/{{.ID}}/databases">
+<fieldset{{if $disabled}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Add a database</h2>
+    {{template "field" (args "name" "new_name" "label" "Database name" "value" .Tab.Name "maxlength" 48 "autocomplete" "off" "error" .Tab.Errors.new_name)}}
+    {{template "field" (args "name" "new_user" "label" "User name" "value" .Tab.User "maxlength" 48 "autocomplete" "off" "error" .Tab.Errors.new_user
+      "hint" "The user can do everything in this database and nothing outside of it.")}}
+    <p>The server makes up the password. It is shown once, on the next page. If that page does not arrive, use New password.</p>
+    <div><button class="btn btn-primary">Create</button></div>
+  </section>
+</fieldset>
+</form>
+<section class="card form-card mt-3" aria-labelledby="help-title">
+  <div class="card-body">
+    <h2 id="help-title">From your computer</h2>
+    <p>MariaDB only accepts connections from this server, so from elsewhere you go through SSH. The commands need an SSH login on the server, as the user <code>{{.Spec.User}}</code> once SSH access of this site is set up.</p>
+    <p>To use a database program, open a tunnel and leave it running. Then connect to <code>127.0.0.1</code>, port <code>3307</code>, with the database user and its password.</p>
+    <pre class="commands">ssh -N -L 3307:127.0.0.1:3306 {{.Spec.User}}@{{.Spec.Domain}}</pre>
+    <p>To export or import a dump, log in over SSH and run one of these on the server. They ask for the password. Copy the files with scp or SFTP.</p>
+    <pre class="commands">mariadb-dump --single-transaction -u USER -p DATABASE &gt; dump.sql
+mariadb -u USER -p DATABASE &lt; dump.sql</pre>
+  </div>
+</section>
+{{if .Tab.Databases -}}
+<form class="card form-card mt-3" id="delete" method="post" action="/sites/{{.ID}}/databases/delete">
+<fieldset{{if $disabled}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Delete a database</h2>
+    <p>This deletes the database with all its data, and its user. It cannot be undone.</p>
+    <div class="mb-3">
+      <label class="form-label" for="name">Database</label>
+      <select class="form-select" id="name" name="name" required>
+        {{range $i, $db := .Tab.Databases}}<option value="{{.Name}}"{{if or (eq .Name.String $site.Tab.DeleteName) (and (eq $i 0) (not $site.Tab.DeleteName))}} selected{{end}}>{{.Name}}</option>
+        {{end -}}
+      </select>
+    </div>
+    {{template "field" (args "name" "confirm_name" "label" "Enter its name to confirm" "autocomplete" "off" "error" .Tab.DeleteError)}}
+    {{template "field" (args "name" codeField "label" "Authentication code" "code" true "autocomplete" "one-time-code"
+      "hint" "A new one from your authenticator app, or one of your recovery codes.")}}
+    <div><button class="btn btn-danger">Delete database</button></div>
+  </section>
+</fieldset>
+</form>
+{{- else if .Tab.DeleteError}}{{template "alert" (args "kind" "danger" "text" .Tab.DeleteError)}}{{end}}
+{{- end}}
+{{- end}}

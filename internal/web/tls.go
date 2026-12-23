@@ -285,14 +285,5 @@ func (s *server) certificateOf(ctx context.Context, job store.Job) (*store.Site,
 	if err := json.Unmarshal(job.Payload, &ref); err != nil {
 		return nil, fmt.Errorf("job %d: %w", job.ID, err)
 	}
-	sites, err := s.Store.Sites(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, site := range sites {
-		if site.Spec.Domain == ref.Domain {
-			return &site, nil
-		}
-	}
-	return nil, nil // deleted since
+	return s.siteNamed(ctx, ref.Domain)
 }
