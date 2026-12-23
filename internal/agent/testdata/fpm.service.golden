@@ -29,8 +29,7 @@ ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
 # Hides the processes of other users. systemd would still show them, with their
-# arguments, over the system bus. Outside of these services, in SSH sessions,
-# they are visible: secrets never belong in arguments.
+# arguments, over the system bus.
 ProtectProc=invisible
 InaccessiblePaths=-/run/dbus
 RestrictSUIDSGID=yes

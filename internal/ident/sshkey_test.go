@@ -88,3 +88,49 @@ func TestParseSSHKey(t *testing.T) {
 		{"", "", false},
 	})
 }
+
+// As ssh-keygen -l prints it.
+const knownKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGPUXMSOKz6vfnEt3hYZDPUmHmxsRTTFi+/dt6ffZ6lz"
+
+func TestSSHKeyParts(t *testing.T) {
+	key, err := ParseSSHKey(knownKey + "  admin of the laptop ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := key.Comment(); got != "admin of the laptop" {
+		t.Errorf("comment %q", got)
+	}
+	if got := key.Type(); got != "ssh-ed25519" {
+		t.Errorf("type %q", got)
+	}
+	if got, want := key.Fingerprint(), "SHA256:TJ8gFokW3I2IWtrVwqn/8+BsULVKpfsVp7cFEdUY/Ss"; got != want {
+		t.Errorf("fingerprint %s, want %s", got, want)
+	}
+	bare := key.Bare()
+	if bare.String() != knownKey || bare.Comment() != "" || bare.Fingerprint() != key.Fingerprint() {
+		t.Errorf("without its comment the key is %q", bare)
+	}
+	if other, err := ParseSSHKey(knownKey + " other"); err != nil || other.Bare() != bare {
+		t.Errorf("the same key with another comment differs: %v", err)
+	}
+	var zero SSHKey
+	if zero.Type() != "" || zero.Comment() != "" || zero.Fingerprint() != "" || zero.Bare() != zero {
+		t.Error("the zero key has parts")
+	}
+}
+
+func TestCheckSSHKeyName(t *testing.T) {
+	for _, name := range []string{"a", "Ola's laptop", "żółw@biuro", strings.Repeat("ż", 64)} {
+		if err := CheckSSHKeyName(name); err != nil {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	for _, name := range []string{
+		"", " ", " a", "a ", strings.Repeat("a", 65), "a\nb", "a\tb", "a\x00", "\x1b[31m", "a\xff",
+		"a\u202eb", "a\u200bb", "a\u2028b", // reorder, hide or break text
+	} {
+		if err := CheckSSHKeyName(name); err == nil {
+			t.Errorf("%q was accepted", name)
+		}
+	}
+}

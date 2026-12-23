@@ -1,0 +1,5 @@
+# Managed by simple-panel; changes are overwritten.
+# In addition to once a day, for logs that grow fast.
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min

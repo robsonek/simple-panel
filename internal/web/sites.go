@@ -20,12 +20,12 @@ import (
 )
 
 // siteTabs are the pages of a site, in the order of their tabs. A new tab, for
-// example for logs, needs
+// example for redirects, needs
 //
 //   - an entry here,
-//   - a route "GET /sites/{id}/logs", whose handler gets the site from siteOf and
-//     ends in renderSite,
-//   - templates/sites_logs.html, whose content starts with
+//   - a route "GET /sites/{id}/redirects", whose handler gets the site from siteOf
+//     and ends in renderSite,
+//   - templates/sites_redirects.html, whose content starts with
 //     {{template "site-header" .Data}} and finds its own data in .Data.Tab.
 //
 // The header shows the name, the tabs, and what became of the last job.
@@ -51,6 +51,8 @@ var siteTabs = []struct {
 	{"/tls", "Certificate", "sites_tls", false},
 	{"/databases", "Databases", "sites_databases", false},
 	{"/cron", "Cron", "sites_cron", false},
+	{"/ssh", "SSH", "sites_ssh", false},
+	{"/logs", "Logs", "sites_logs", false},
 }
 
 // siteView is the data of a site's page.

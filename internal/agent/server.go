@@ -26,7 +26,7 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 	if err != nil {
 		return api.ServerStatus{}, rpc.Failed("cannot read the configuration of the SSH server", err)
 	}
-	return api.ServerStatus{SSH: api.SSHStatus{Passwords: conf.Passwords(), Root: conf.Root}, MemoryMB: a.memoryMB()}, nil
+	return api.ServerStatus{SSH: api.SSHStatus{Passwords: conf.Passwords(), Root: conf.Root, Port: conf.Ports()[0]}, MemoryMB: a.memoryMB()}, nil
 }
 
 // memoryMB returns the RAM of the server, or 0 if it cannot be read. The web

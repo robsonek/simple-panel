@@ -1,7 +1,7 @@
 # Managed by simple-panel; changes are overwritten.
 #
-# Everything that runs as the site is in here, its PHP and its cron jobs: these
-# limits hold for all of it together.
+# The PHP and the cron jobs of the site are in here: these limits hold for all of
+# them together. SSH sessions are in the slice that systemd has for each user.
 [Unit]
 Description=Site a.test
 

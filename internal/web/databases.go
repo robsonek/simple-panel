@@ -74,6 +74,8 @@ type databasesTab struct {
 	DeleteName  string    // chosen to be deleted
 	DeleteError string    // about the name that confirms a deletion
 	Locked      string    // why the forms cannot be used, see lockReason
+	SSH         sshTarget
+	NoKey       bool // nobody can log in to the site over SSH
 }
 
 // dbSecret is a new password together with what it is for.
@@ -104,6 +106,11 @@ func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status 
 		tab.User = tab.Name
 	}
 	tab.Locked = s.lockReason(r.Context(), site)
+	keys, err := s.Store.SSHKeys(r.Context(), site.ID)
+	if err != nil {
+		return err
+	}
+	tab.SSH, tab.NoKey = s.sshTargetOf(r, site), len(keys.Keys) == 0
 	return s.renderSite(w, r, status, "sites_databases", site, notice, tab)
 }
 

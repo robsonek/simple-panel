@@ -1,0 +1,88 @@
+{{define "content" -}}
+{{with .Data -}}
+{{template "site-header" .}}
+{{$site := . -}}
+{{$tab := .Tab -}}
+{{with $tab.Wait}}<div hx-get="{{.}}" hx-trigger="every 2s" hx-swap="none"></div>{{end}}
+{{with $tab.Locked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{with $tab.Problem}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
+{{with $tab.Unknown}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{with $tab.Pending -}}
+<div class="alert alert-info" role="status">The last change of the SSH keys is being applied. <a href="/jobs/{{.ID}}">Show progress</a></div>
+{{- end}}
+{{if $tab.Reapply -}}
+<div class="alert alert-danger" role="alert">
+  {{with $tab.Failed -}}
+  <p><strong>{{.Title}}: this job {{if eq .Status "interrupted"}}was cut off{{else}}failed{{end}}.</strong> The server may still have earlier keys than the ones below.</p>
+  {{with .Message}}<p class="message">{{.}}</p>{{end}}
+  {{- else}}{{if not $tab.Extra -}}
+  <p>Some of these keys are not on the server.</p>
+  {{- end}}{{end}}
+  {{with $tab.Extra}}<p><strong>The server still lets in {{.}} {{if eq . 1}}key that is{{else}}keys that are{{end}} not in the list below.</strong></p>{{end}}
+  <form method="post" action="/sites/{{.ID}}/ssh/apply">
+    <input type="hidden" name="ssh_version" value="{{$tab.Version}}">
+    <button class="btn">Apply the SSH keys again</button>
+  </form>
+</div>
+{{- end}}
+<section class="card form-card mb-3" aria-labelledby="list-title">
+  <div class="card-body">
+    <h2 id="list-title">SSH keys</h2>
+    <p class="mb-0">{{if $tab.Keys}}Whoever has one of these keys can log in as <code>{{.Spec.User}}</code>, change all files of the site and run programs. There are no passwords.{{else}}This site has no SSH key, so nobody can log in as its user <code>{{.Spec.User}}</code>.{{end}}</p>
+  </div>
+  {{if $tab.Keys -}}
+  <ul class="entries">
+    {{range $tab.Keys -}}
+    <li>
+      <strong class="entry-title">{{.Name}}</strong>{{if .Missing}} {{template "status-label" (args "Label" "Not on the server" "Class" "status-orange")}}{{end}}
+      <dl class="facts">
+        <div><dt>Type</dt><dd>{{.Kind}}</dd></div>
+        <div><dt>Fingerprint</dt><dd><code>{{.Key.Fingerprint}}</code></dd></div>
+        <div><dt>Added</dt><dd>{{template "time" .AddedAt}}</dd></div>
+      </dl>
+      <div class="entry-actions">
+        <form method="post" action="/sites/{{$site.ID}}/ssh/{{.ID}}/delete">
+          <fieldset{{if $tab.Locked}} disabled{{end}}>
+            <input type="hidden" name="ssh_version" value="{{$tab.Version}}">
+            <button class="btn btn-sm">Delete<span class="visually-hidden">: {{.Name}}</span></button>
+          </fieldset>
+        </form>
+      </div>
+    </li>
+    {{end -}}
+  </ul>
+  {{- end}}
+</section>
+{{if $tab.Full -}}
+<div class="form-card">{{template "alert" (args "kind" "info" "text" "This site has 50 keys, the most it can have. Delete one to add another.")}}</div>
+{{- end}}
+{{/* What somebody has typed stays, although no key can be added now. */ -}}
+{{if or (not $tab.Full) $tab.Form.Key -}}
+<form class="card form-card mb-3" method="post" action="/sites/{{.ID}}/ssh">
+<fieldset{{if $tab.Locked}} disabled{{end}}>
+  <input type="hidden" name="ssh_version" value="{{$tab.Version}}">
+  <section class="card-body">
+    <h2>Add a key</h2>
+    {{template "field" (args "name" "public_key" "label" "Public key" "value" $tab.Form.Key "rows" 4 "maxlength" 8192 "error" $tab.Form.Errors.public_key
+      "hint" "The content of the .pub file, one line. On your computer, ssh-keygen -t ed25519 makes a new pair; the public key is then in ~/.ssh/id_ed25519.pub.")}}
+    {{template "field" (args "name" "key_name" "label" "Name" "value" $tab.Form.Name "maxlength" 64 "autocomplete" "off" "optional" true "error" $tab.Form.Errors.key_name
+      "hint" "Whose key it is, or of which computer. Without one, the comment at the end of the key is used.")}}
+    <div><button class="btn btn-primary">Add</button></div>
+  </section>
+</fieldset>
+</form>
+{{- end}}
+<section class="card form-card" aria-labelledby="connect-title">
+  <div class="card-body">
+    <h2 id="connect-title">Connect</h2>
+    <p>Log in to a shell in <code>{{$tab.Dir}}</code>.{{with $tab.PHP}} <code>php</code> is PHP {{.}}, the version of this site.{{end}}</p>
+    <pre class="commands">{{$tab.Target.SSH}}</pre>
+    <p>Copy files. scp, rsync and git use the same address.</p>
+    <pre class="commands">{{$tab.Target.SFTP}}</pre>
+    <p>Reach MariaDB from your computer. While this runs, it is at <code>127.0.0.1</code>, port <code>3307</code>.</p>
+    <pre class="commands">{{$tab.Target.Tunnel}}</pre>
+    <p class="mb-0">Programs that you start end with the connection, also in the background; what has to run by itself belongs on the tab <a href="/sites/{{.ID}}/cron">Cron</a>. A session does not see processes outside of it, not even PHP of this site.</p>
+  </div>
+</section>
+{{- end}}
+{{- end}}

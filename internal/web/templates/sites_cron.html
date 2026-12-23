@@ -34,7 +34,7 @@
     {{if not $tab.Jobs}}<p class="mt-3 mb-0">This site has no cron jobs.</p>{{end}}
   </div>
   {{if $tab.Jobs -}}
-  <ul class="cron-list">
+  <ul class="entries">
     {{range $tab.Jobs -}}
     <li>
       <code class="cron-command">{{.Shown}}</code>
@@ -47,7 +47,7 @@
         {{if .NotOnServer}}<div><dt>Problem</dt><dd>This job is not on the server.</dd></div>{{end}}
         {{- end}}
       </dl>
-      <div class="cron-actions">
+      <div class="entry-actions">
         <form method="post" action="/sites/{{$site.ID}}/cron/{{.ID}}/run">
           <fieldset{{if or $tab.Locked (not $site.Spec.Enabled)}} disabled{{end}}>
             <input type="hidden" name="cron_version" value="{{$tab.Version}}">

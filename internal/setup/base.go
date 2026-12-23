@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -31,11 +32,26 @@ func (s *Setup) packages(ctx context.Context, names ...string) error {
 	return s.install(ctx, s.run, s.note, names...)
 }
 
+// aptMark tells apt which packages are there for their own sake.
+const aptMark = "/usr/bin/apt-mark"
+
 func (s *Setup) tools(ctx context.Context) error {
 	// cron recommends a mail server, which this server is not to be. What fail2ban
-	// recommends is named instead.
-	return s.minimal(ctx, s.run, s.note, "ufw", "fail2ban", "nftables", "python3-pyinotify", "python3-setuptools",
-		"certbot", "restic", "cron", "unattended-upgrades", "sudo", "openssl")
+	// recommends is named instead. git and rsync are for deployments over SSH.
+	tools := []string{"ufw", "fail2ban", "nftables", "python3-pyinotify", "python3-setuptools",
+		"certbot", "restic", "cron", "unattended-upgrades", "sudo", "openssl",
+		"bubblewrap", "libpam-systemd", "logrotate", "git", "rsync"}
+	if err := s.minimal(ctx, s.run, s.note, tools...); err != nil {
+		return err
+	}
+	// Some are here because the package of the panel needs them. Sites do too, for
+	// SSH and for their logs, so they must stay when that is removed.
+	auto, err := s.command(ctx, aptMark, append([]string{"showauto"}, tools...)...)
+	if err != nil || strings.TrimSpace(auto) == "" {
+		return err
+	}
+	_, err = s.command(ctx, aptMark, append([]string{"manual"}, strings.Fields(auto)...)...)
+	return err
 }
 
 func (s *Setup) nginx(ctx context.Context) error {

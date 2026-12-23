@@ -69,10 +69,10 @@
 <section class="card form-card mt-3" aria-labelledby="help-title">
   <div class="card-body">
     <h2 id="help-title">From your computer</h2>
-    <p>MariaDB only accepts connections from this server, so from elsewhere you go through SSH. The commands need an SSH login on the server, as the user <code>{{.Spec.User}}</code> once SSH access of this site is set up.</p>
+    <p>MariaDB only accepts connections from this server, so from elsewhere you go through SSH, as the user of this site.{{if .Tab.NoKey}} <strong>This site has no SSH key yet.</strong> Add yours on the tab <a href="/sites/{{.ID}}/ssh">SSH</a> first.{{else}} The keys that may do that are on the tab <a href="/sites/{{.ID}}/ssh">SSH</a>.{{end}}</p>
     <p>To use a database program, open a tunnel and leave it running. Then connect to <code>127.0.0.1</code>, port <code>3307</code>, with the database user and its password.</p>
-    <pre class="commands">ssh -N -L 3307:127.0.0.1:3306 {{.Spec.User}}@{{.Spec.Domain}}</pre>
-    <p>To export or import a dump, log in over SSH and run one of these on the server. They ask for the password. Copy the files with scp or SFTP.</p>
+    <pre class="commands">{{.Tab.SSH.Tunnel}}</pre>
+    <p>To export or import a dump, log in with <code>{{.Tab.SSH.SSH}}</code> and run one of these on the server. They ask for the password. Copy the files with scp or SFTP.</p>
     <pre class="commands">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
 mariadb -u USER -p DATABASE &lt; dump.sql</pre>
   </div>

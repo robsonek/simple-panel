@@ -1,0 +1,54 @@
+{{define "content" -}}
+{{with .Data -}}
+{{template "site-header" .}}
+{{$form := .Tab.Form -}}
+<section class="card" aria-labelledby="logs-title">
+  <div class="card-body">
+    <h2 id="logs-title">Logs</h2>
+    <form class="log-form" method="get" action="/sites/{{.ID}}/logs">
+      {{template "select" (args "name" "kind" "label" "Log" "options" $form.Kinds)}}
+      {{template "field" (args "name" "contains" "label" "Only lines with this text" "value" $form.Contains "maxlength" 200 "autocomplete" "off" "optional" true "error" $form.Errors.contains)}}
+      {{template "select" (args "name" "lines" "label" "Lines" "options" $form.LineOptions)}}
+      <div class="mb-3"><button class="btn btn-primary">Refresh</button></div>
+    </form>
+    {{if not $form.Errors.contains -}}
+    <div class="log-auto" data-js hidden>
+      <label class="form-check" for="log-auto">
+        <input class="form-check-input" type="checkbox" id="log-auto" checked>
+        <span class="form-check-label">Refresh every 5 seconds</span>
+      </label>
+      <span id="log-state" role="status"></span>
+    </div>
+    {{/* app.js sends the event. The box stays, and with it where somebody has
+         scrolled to; only what is in it is replaced. */ -}}
+    <div class="log" id="log" tabindex="0" role="region" aria-label="Text of the log" hx-get="{{.Tab.Refresh}}" hx-trigger="refresh-log" hx-swap="innerHTML">
+      {{template "log-text" .Tab.View}}
+    </div>
+    {{- end}}
+    <p class="form-hint mt-3">The newest line is the last one. The server keeps 14 older files in <code>{{.Tab.Dir}}</code>, one for each day or 100 MB. The user of this site can read them over <a href="/sites/{{.ID}}/ssh">SFTP</a>.</p>
+  </div>
+</section>
+{{- end}}
+{{- end}}
+
+{{/* The text of a log. Argument: a logView. */}}
+{{define "log-text" -}}
+{{if .Failed -}}
+<p class="log-note" data-failed>{{.Failed}}</p>
+{{- else -}}
+{{range .Parts -}}
+{{with .Title}}<code class="cron-command">{{.}}</code>{{end -}}
+<pre class="log-lines">
+{{.Text}}</pre>
+{{end -}}
+{{with .Partial}}<p class="log-note">Only the end of the log was searched, because it is long.</p>{{end}}
+{{with .Shortened}}<p class="log-note">Older lines were left out, because this is as much as fits on a page.</p>{{end}}
+{{if .Lines -}}
+<p class="log-note">{{.Lines}} line{{if ne .Lines 1}}s{{end}}</p>
+{{- else if .Filtered -}}
+<p class="log-note">No line contains this text. Upper and lower case differ.</p>
+{{- else -}}
+<p class="log-note">The log is empty.</p>
+{{- end}}
+{{- end}}
+{{- end}}

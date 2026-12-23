@@ -14,6 +14,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -117,6 +118,10 @@ type server struct {
 	certbot func(sysruntest.Call) (sysrun.Result, error)
 	// mariadb does what the mariadb client does with the statements it gets.
 	mariadb func(statements string) (string, error)
+	// ssh does what sshd, its client and its service do.
+	ssh func(sysruntest.Call) (sysrun.Result, error)
+	// shells are those that usermod has set, by user.
+	shells map[string]string
 }
 
 func newServer(t *testing.T) *server {
@@ -125,7 +130,7 @@ func newServer(t *testing.T) *server {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 
-	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}}
+	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}, shells: map[string]string{}}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
 	s.root = t.TempDir()
@@ -215,11 +220,23 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	if len(c.Args) > 0 {
 		name = c.Args[len(c.Args)-1]
 	}
+	if s.ssh != nil && (strings.Contains(line, "ssh.service") || c.Path == sshd.Program || c.Path == "/usr/bin/ssh") {
+		return s.ssh(c)
+	}
 	switch c.Path {
+	case "/usr/sbin/usermod":
+		s.shells[name] = c.Args[1]
+		lines := strings.SplitAfter(s.read("/etc/passwd"), "\n")
+		for i, l := range lines {
+			if strings.HasPrefix(l, name+":") {
+				lines[i] = l[:strings.LastIndex(l, ":")+1] + c.Args[1] + "\n"
+			}
+		}
+		s.write("/etc/passwd", strings.Join(lines, ""))
 	case "/usr/sbin/groupadd":
 		s.write("/etc/group", s.read("/etc/group")+fmt.Sprintf("%s:x:%s:\n", name, c.Args[1]))
 	case "/usr/sbin/useradd":
-		s.write("/etc/passwd", s.read("/etc/passwd")+fmt.Sprintf("%s:x:%s:%s::/:/\n", name, c.Args[1], c.Args[3]))
+		s.write("/etc/passwd", s.read("/etc/passwd")+fmt.Sprintf("%s:x:%s:%s::/:/usr/sbin/nologin\n", name, c.Args[1], c.Args[3]))
 	case "/usr/sbin/userdel":
 		s.dropLine("/etc/passwd", name)
 	case "/usr/sbin/groupdel":

@@ -30,6 +30,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -101,6 +102,7 @@ type host struct {
 	// issues a certificate.
 	trust string
 	owned map[string]string // sites by their names
+	auto  []string          // packages that apt would remove once nothing needs them
 }
 
 // killed is what panics when the setup is killed.
@@ -394,6 +396,12 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 			h.mkdir("/etc/fail2ban/jail.d")
 			h.mkdir(filterDir)
 		}
+	case aptMark:
+		named := func(name string) bool { return slices.Contains(c.Args[1:], name) }
+		if c.Args[0] == "showauto" {
+			return ok(strings.Join(slices.DeleteFunc(slices.Clone(h.auto), func(name string) bool { return !named(name) }), "\n") + "\n")
+		}
+		h.auto = slices.DeleteFunc(h.auto, named)
 	case systemctl:
 		return h.systemctl(c.Args)
 	case "/usr/sbin/sshd":
@@ -528,7 +536,7 @@ func (h *host) sshdConfigFor(user string) string {
 				continue
 			}
 			if match != "" {
-				if _, known := values[key]; known && user != "" && match == "user "+user && matched[key] == "" {
+				if _, known := values[key]; known && user != "" && sshd.Match(strings.TrimPrefix(match, "user "), user) && matched[key] == "" {
 					matched[key] = value
 				}
 				continue

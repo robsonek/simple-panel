@@ -169,6 +169,7 @@ func TestApplyCreatesASite(t *testing.T) {
 	want := []string{
 		"/usr/sbin/groupadd --gid 20000 " + user,
 		"/usr/sbin/useradd --uid 20000 --gid 20000 --no-user-group --home-dir /var/www/a.test --no-create-home --shell /usr/sbin/nologin --key SUB_UID_COUNT=0 --key SUB_GID_COUNT=0 " + user,
+		"/usr/bin/systemctl daemon-reload", // for the limits of its SSH sessions
 		"/usr/bin/simple-panel fsop mkdir-all /var/www/a.test .sp/sessions 0700",
 		"/usr/bin/simple-panel fsop mkdir-all /var/www/a.test .sp/tmp 0700",
 		"/usr/bin/simple-panel fsop mkdir-all /var/www/a.test public 0755",
@@ -296,13 +297,16 @@ func TestRejectedConfigurationIsRolledBack(t *testing.T) {
 				t.Errorf("status = %+v", state)
 			}
 
-			// A new site leaves nothing behind either, except for its user.
+			// A new site leaves nothing behind either, except for its user and the
+			// limits of that.
 			fresh := phpSite(t, "fresh.test")
 			fresh.PHP.Version = changed.PHP.Version
 			if _, err := s.applySite(t.Context(), fresh, func(string) {}); err == nil {
 				t.Error("no error for a new site")
 			}
-			if after := s.snapshot(); !maps.Equal(before, after) {
+			after := s.snapshot()
+			delete(after, sshLimitsPath(minUID+1))
+			if !maps.Equal(before, after) {
 				t.Errorf("files differ after the rollback of a new site: %v", after)
 			}
 			clear(s.fail)
@@ -362,8 +366,10 @@ func TestFailedFirstStartLeavesNoService(t *testing.T) {
 	if !errors.As(err, &reported) || !strings.Contains(reported.Message, "ERROR: failed to open error_log\nx[2Jy") {
 		t.Errorf("error = %q, want it to give the reason", err)
 	}
-	if !maps.Equal(before, s.snapshot()) {
-		t.Errorf("files differ after the rollback: %v", s.snapshot())
+	after := s.snapshot()
+	delete(after, sshLimitsPath(minUID+1)) // they belong to the user, which stays
+	if !maps.Equal(before, after) {
+		t.Errorf("files differ after the rollback: %v", after)
 	}
 	if s.enabled[unit+".service"] || !slices.Contains(s.lines(), systemctl+" stop "+unit+".socket "+unit+".service") {
 		t.Errorf("the service is left: %q", s.lines())

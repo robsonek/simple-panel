@@ -259,6 +259,10 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err != nil {
 		return struct{}{}, rpc.Failed("cannot create the system user of the site", err)
 	}
+	if err := a.ensureSSHLimits(ctx, uid); err != nil {
+		return struct{}{}, rpc.Failed("cannot limit the SSH sessions of the site", err)
+	}
+	a.prepareSSH(ctx, spec.User.String(), p)
 	if err := a.ensureSiteDirs(spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot create the directories of the site", err)
 	}
@@ -561,6 +565,9 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 	}
 
 	if err := a.cronDrift(spec, uid, add); err != nil {
+		return nil, err
+	}
+	if err := a.sshDrift(user, uid, add); err != nil {
 		return nil, err
 	}
 

@@ -1,4 +1,5 @@
-{{/* What the PHP of a site, its cron jobs and their slice have in common. */ -}}
+{{/* What the PHP of a site, its cron jobs, its SSH sessions and their slices have
+     in common. */ -}}
 
 {{define "limits" -}}
 TasksMax=1024
@@ -17,8 +18,7 @@ ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
 # Hides the processes of other users. systemd would still show them, with their
-# arguments, over the system bus. Outside of these services, in SSH sessions,
-# they are visible: secrets never belong in arguments.
+# arguments, over the system bus.
 ProtectProc=invisible
 InaccessiblePaths=-/run/dbus
 RestrictSUIDSGID=yes

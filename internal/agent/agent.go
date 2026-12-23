@@ -4,8 +4,8 @@
 //
 // A site consists of a system user, /var/www/<domain>, a virtual host of nginx
 // and, for PHP, an own PHP-FPM service. What was last applied is kept in
-// /etc/simple-panel/sites/<domain>.json. A site can have databases in MariaDB and
-// scheduled jobs, which cron starts as services of their own.
+// /etc/simple-panel/sites/<domain>.json. A site can have databases in MariaDB,
+// scheduled jobs, which cron starts as services of their own, and SSH keys.
 package agent
 
 import (
@@ -29,6 +29,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -86,6 +87,9 @@ type Agent struct {
 	fetch     func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
 	now       func() time.Time
 
+	// greeting returns what a server says first, which tests replace.
+	greeting func(ctx context.Context, address string) (string, error)
+
 	// said is what the loop has logged last about the certificate of a domain. Only
 	// the loop uses it.
 	said map[ident.Domain]string
@@ -103,7 +107,7 @@ type Agent struct {
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
 		run: r, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
-		addresses: publicAddresses, fetch: fetchFrom, now: time.Now, said: map[ident.Domain]string{},
+		addresses: publicAddresses, fetch: fetchFrom, now: time.Now, greeting: sshd.Greeting, said: map[ident.Domain]string{},
 		owner: func(uid, gid int) (int, int) { return uid, gid },
 	}
 	a.lookup = a.lookupAddresses
@@ -132,6 +136,9 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpCronStop, exclusively(a, a.stopCron))
 	rpc.HandleRead(s, api.OpCronStatus, a.cronStatus)
 	rpc.HandleRead(s, api.OpCronOutput, a.cronOutput)
+	rpc.Handle(s, api.OpSSHKeysApply, exclusively(a, a.applySSHKeys))
+	rpc.HandleRead(s, api.OpSSHKeysStatus, a.sshKeysStatus)
+	rpc.HandleRead(s, api.OpLogsTail, a.tailLog)
 }
 
 // begin notes that an operation on a site runs, until end is called. The server

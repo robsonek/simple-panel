@@ -78,7 +78,7 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	if !maps.Equal(h.passwords, passwords) {
 		t.Error("another emergency password")
 	}
-	asks := regexp.MustCompile(`^/usr/sbin/sshd -T$|dpkg-query|print-architecture|detect-virt|is-active|^/usr/sbin/ufw (show added|status verbose)$|visudo --check|fsop read-tail|setup-link|^/test/`)
+	asks := regexp.MustCompile(`^/usr/sbin/sshd -T$|dpkg-query|print-architecture|detect-virt|is-active|^/usr/sbin/ufw (show added|status verbose)$|visudo --check|^/usr/bin/apt-mark showauto |fsop read-tail|setup-link|^/test/`)
 	for _, line := range h.lines()[calls:] {
 		if !asks.MatchString(line) {
 			t.Errorf("the second run changes something: %s", line)
@@ -96,6 +96,16 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	other.Domain = ident.Domain{}
 	if err := h.setup(other); err == nil || !strings.Contains(err.Error(), "simple-panel domain NAME") {
 		t.Errorf("another domain afterwards: %v", err)
+	}
+}
+
+// The package of the panel brings some of the tools. They must not go with it.
+func TestToolsStayWhenThePanelIsRemoved(t *testing.T) {
+	h := newHost(t)
+	h.auto = []string{"bubblewrap", "libfoo", "libpam-systemd", "logrotate"}
+	h.mustSetup(answers())
+	if !slices.Equal(h.auto, []string{"libfoo"}) {
+		t.Errorf("apt would still remove %q", h.auto)
 	}
 }
 

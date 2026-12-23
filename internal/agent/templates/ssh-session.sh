@@ -1,0 +1,52 @@
+#!/bin/sh
+# Managed by simple-panel; changes are overwritten.
+#
+# sshd starts this as the user of a site for every session, whatever the client
+# asks for, which is in SSH_ORIGINAL_COMMAND. The session has the usual file
+# system, but it sees no processes of others and nothing of D-Bus or the panel,
+# and all of it ends with the connection. This needs no program of the panel, so
+# that it also works when that was removed.
+user=$(/usr/bin/id -un) || exit 1
+uid=$(/usr/bin/id -u) || exit 1
+
+# fail2ban believes what processes of ssh.service write to the journal, and
+# blocks addresses for it. pam_systemd takes sessions out of that service.
+if ! /usr/bin/grep -q "^0::/user\.slice/user-$uid\.slice/" /proc/self/cgroup; then
+	echo "This server does not separate SSH sessions from its SSH service. Is libpam-systemd installed?" >&2
+	exit 1
+fi
+# When memory runs out, sites have to go before nginx, MariaDB and the panel.
+echo 500 >/proc/self/oom_score_adj
+
+bin=/etc/simple-panel/bin/$user # its php is the version of the site
+export PATH="$bin:/usr/local/bin:/usr/bin:/bin" SHELL=/bin/bash
+
+set -- --unshare-user --unshare-pid --die-with-parent --bind / / --dev /dev --proc /proc
+# /tmp of the server shows the files of other sites. PHP of this one also keeps
+# its temporary files here.
+tmp=$HOME/.sp/tmp
+if (umask 077 && /usr/bin/mkdir -p "$tmp") 2>/dev/null; then
+	set -- "$@" --bind "$tmp" /tmp --bind "$tmp" /var/tmp
+else
+	set -- "$@" --tmpfs /tmp --tmpfs /var/tmp
+fi
+# In the sandbox, files of root seem to belong to nobody. ssh refuses to read
+# such files in ssh_config.d, so git could not reach any server.
+for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel; do
+	[ ! -d "$dir" ] || set -- "$@" --tmpfs "$dir"
+done
+set -- "$@" --ro-bind-try "$bin" "$bin" --remount-ro /etc/simple-panel
+
+# Ctrl-C is for the command and not for bubblewrap, with which it would end at
+# once.
+trap '' INT QUIT TSTP
+set -- "$@" -- /usr/bin/env --default-signal=INT,QUIT,TSTP
+
+case ${SSH_ORIGINAL_COMMAND-} in
+'') exec /usr/bin/bwrap "$@" /bin/bash --login ;;
+# Without a shell, whose startup files could write into the transfer.
+internal-sftp | internal-sftp\ * | /usr/lib/openssh/sftp-server)
+	exec /usr/bin/bwrap "$@" /usr/lib/openssh/sftp-server
+	;;
+*) exec /usr/bin/bwrap "$@" /bin/bash -c -- "$SSH_ORIGINAL_COMMAND" ;;
+esac

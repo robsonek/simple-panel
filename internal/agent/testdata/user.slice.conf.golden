@@ -1,0 +1,8 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# All SSH sessions of a site together have the limits that its PHP and its cron
+# jobs have.
+[Slice]
+TasksMax=1024
+# When memory runs out, this site has to go before nginx, MariaDB and the panel.
+MemoryMax=75%

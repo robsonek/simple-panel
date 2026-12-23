@@ -25,12 +25,19 @@ type Config struct {
 	Root            bool // root can log in, in whatever way
 	ExposesAuthInfo bool // sessions are told how they were opened
 
+	// Settings are the values of every setting by its name in lower case, as
+	// "sshd -T" prints them.
+	Settings map[string][]string
+
 	// Who can log in; no list allows everybody.
 	AllowUsers, DenyUsers, AllowGroups, DenyGroups []string
 }
 
 // Passwords reports whether somebody can log in with a password.
 func (c Config) Passwords() bool { return c.Password || c.Keyboard }
+
+// Setting returns the value of a setting that has one, or "".
+func (c Config) Setting(name string) string { return strings.Join(c.Settings[name], " ") }
 
 // Effective asks sshd for its configuration in the files. The running server
 // may have read other ones, or have options on its command line.
@@ -54,24 +61,12 @@ func query(ctx context.Context, r sysrun.Runner, args ...string) (Config, error)
 		}
 		return Config{}, err
 	}
-	c := Config{}
-	values := map[string]string{}
+	c := Config{Settings: map[string][]string{}}
 	for line := range strings.Lines(res.Stdout) {
 		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
-		values[key] = value
-		switch key {
-		case "allowusers":
-			c.AllowUsers = append(c.AllowUsers, value)
-		case "denyusers":
-			c.DenyUsers = append(c.DenyUsers, value)
-		case "allowgroups":
-			c.AllowGroups = append(c.AllowGroups, value)
-		case "denygroups":
-			c.DenyGroups = append(c.DenyGroups, value)
-		}
-		if key != "listenaddress" {
-			continue
-		}
+		c.Settings[key] = append(c.Settings[key], value)
+	}
+	for _, value := range c.Settings["listenaddress"] {
 		address, _, _ := strings.Cut(value, " ") // "rdomain NAME" may follow
 		at, err := netip.ParseAddrPort(address)
 		if err != nil {
@@ -82,10 +77,12 @@ func query(ctx context.Context, r sysrun.Runner, args ...string) (Config, error)
 	if len(c.Listen) == 0 {
 		return Config{}, errors.New("sshd -T does not say where sshd listens")
 	}
-	c.Password = values["passwordauthentication"] != "no"
-	c.Keyboard = values["kbdinteractiveauthentication"] != "no"
-	c.Root = values["permitrootlogin"] != "no"
-	c.ExposesAuthInfo = values["exposeauthinfo"] == "yes"
+	c.AllowUsers, c.DenyUsers = c.Settings["allowusers"], c.Settings["denyusers"]
+	c.AllowGroups, c.DenyGroups = c.Settings["allowgroups"], c.Settings["denygroups"]
+	c.Password = c.Setting("passwordauthentication") != "no"
+	c.Keyboard = c.Setting("kbdinteractiveauthentication") != "no"
+	c.Root = c.Setting("permitrootlogin") != "no"
+	c.ExposesAuthInfo = c.Setting("exposeauthinfo") == "yes"
 	return c, nil
 }
 

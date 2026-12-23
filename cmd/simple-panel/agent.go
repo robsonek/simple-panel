@@ -62,6 +62,7 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	go func() {
 		defer close(background)
 		a.UpdateNginxBase(ctx)
+		a.UpdateSSH(ctx)
 		a.KeepCertificates(ctx)
 	}()
 	log.Info("listening", "socket", ln.Addr().String(), "user", userName)

@@ -1,0 +1,357 @@
+package web
+
+import (
+	"crypto/ed25519"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+const (
+	keyOfOla = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGPUXMSOKz6vfnEt3hYZDPUmHmxsRTTFi+/dt6ffZ6lz"
+	keyOfJan = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIE3dLtrRaUJ/1hTAKl/OxpQ9Tx5N4eBYBnnNYRP2ztWT"
+	printOla = "SHA256:TJ8gFokW3I2IWtrVwqn/8+BsULVKpfsVp7cFEdUY/Ss"
+)
+
+// sshPanel is a sitesPanel whose agent knows about SSH keys.
+type sshPanel struct {
+	*panel
+	keysState api.SSHKeysStatus
+	port      int
+}
+
+func newSSHPanel(t *testing.T) *sshPanel {
+	t.Helper()
+	p := &sshPanel{panel: sitesPanel(t), port: 22}
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		switch op {
+		case api.OpPHPList:
+			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
+		case api.OpSiteStatus:
+			return api.SiteState{Exists: true}, nil
+		case api.OpServerStatus:
+			return api.ServerStatus{SSH: api.SSHStatus{Port: p.port}}, nil
+		case api.OpSSHKeysStatus:
+			return p.keysState, nil
+		case api.OpDBList:
+			return api.DBList{}, nil
+		}
+		return nil, nil
+	})
+	return p
+}
+
+func (p *sshPanel) onServer(change func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	change()
+}
+
+func (p *sshPanel) open(name string, fields ...string) (store.Site, string) {
+	p.t.Helper()
+	site := p.activeSite(name, fields...)
+	return site, sitePath(site) + "/ssh"
+}
+
+func (p *sshPanel) keys(site store.Site) store.SSHKeyList {
+	p.t.Helper()
+	list, err := p.Store.SSHKeys(p.t.Context(), site.ID)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return list
+}
+
+func (p *sshPanel) lastJob() (store.Job, string) {
+	p.t.Helper()
+	jobs, err := p.Store.RecentJobs(p.t.Context(), 1)
+	if err != nil || len(jobs) != 1 {
+		p.t.Fatal(jobs, err)
+	}
+	return jobs[0], string(jobs[0].Payload)
+}
+
+// add adds a key, which the server then has.
+func (p *sshPanel) add(path, name, key string) {
+	p.t.Helper()
+	res := p.change(p.get(path), path, "key_name", name, "public_key", key)
+	if res.StatusCode != 303 {
+		p.t.Fatalf("add: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	parsed, err := ident.ParseSSHKey(key)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	p.onServer(func() { p.keysState.Fingerprints = append(p.keysState.Fingerprints, parsed.Fingerprint()) })
+}
+
+func TestSSHTabOfEveryKindOfSite(t *testing.T) {
+	for _, fields := range [][]string{
+		{"kind", "static"},
+		{"kind", "php"},
+		{"kind", "proxy", "proxy", "http://127.0.0.1:3000"},
+	} {
+		p := newSSHPanel(t)
+		site, path := p.open("a.example", fields...)
+		page := p.get(path)
+		if page.StatusCode != 200 {
+			t.Fatalf("%v: %d", fields, page.StatusCode)
+		}
+		if overview := p.get(sitePath(site)); !strings.Contains(overview.body, `href="`+path+`"`) {
+			t.Errorf("%v: no tab", fields)
+		}
+		user := site.Spec.User.String()
+		wantText(t, "commands", page, "This site has no SSH key, so nobody can log in",
+			"ssh "+user+"@example.com", "sftp "+user+"@example.com", "ssh -N -L 3307:127.0.0.1:3306 "+user+"@example.com", "end with the connection")
+	}
+}
+
+// The browser has reached the server under this name, unlike the domain of the
+// site, which may not even point here yet.
+func TestSSHCommandsNameTheServer(t *testing.T) {
+	p := newSSHPanel(t)
+	p.port = 2222
+	site, path := p.open("a.example")
+	user := site.Spec.User.String()
+	for host, want := range map[string][]string{
+		"panel.example.com:8443": {"ssh -p 2222 " + user + "@panel.example.com", "sftp -P 2222 " + user + "@panel.example.com", "ssh -p 2222 -N -L 3307:127.0.0.1:3306 " + user + "@panel.example.com"},
+		"203.0.113.7:8443":       {"ssh -p 2222 " + user + "@203.0.113.7"},
+		"[2001:db8::1]:8443":     {"ssh -p 2222 " + user + "@2001:db8::1", "sftp -P 2222 " + user + "@[2001:db8::1]"},
+		"$(reboot):8443":         {"@SERVER"},
+	} {
+		for _, page := range []string{path, sitePath(site) + "/databases"} {
+			r := httptest.NewRequestWithContext(t.Context(), "GET", page, nil)
+			r.Host = host
+			res := p.send(r)
+			if strings.Contains(res.body, "reboot") {
+				t.Errorf("%s: the name was not checked", host)
+			}
+			if page != path {
+				want = want[len(want)-1:]
+				if !strings.Contains(want[0], "-L") {
+					continue
+				}
+			}
+			wantText(t, host+" "+page, res, want...)
+		}
+	}
+}
+
+func TestDatabasesTabTellsHowToGetIn(t *testing.T) {
+	p := newSSHPanel(t)
+	site, path := p.open("a.example")
+	databases := sitePath(site) + "/databases"
+	page := p.get(databases)
+	wantText(t, "without a key", page, "This site has no SSH key yet", "ssh -N -L 3307:127.0.0.1:3306 "+site.Spec.User.String()+"@example.com")
+	if !strings.Contains(page.body, `href="`+path+`"`) || strings.Contains(page.text(), "once SSH access") {
+		t.Errorf("the help does not lead to the keys: %s", page.text())
+	}
+	p.add(path, "Ola", keyOfOla)
+	if page := p.get(databases); strings.Contains(page.text(), "no SSH key yet") {
+		t.Error("the help denies the key")
+	}
+}
+
+func TestAddAnSSHKey(t *testing.T) {
+	p := newSSHPanel(t)
+	site, path := p.open("a.example")
+	page := p.get(path)
+	jobs := p.jobs()
+	private := "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\n-----END OPENSSH PRIVATE KEY-----"
+	for _, tt := range []struct{ name, keyName, key, field, want string }{
+		{"no key", "x", " ", "public_key", "Paste"},
+		{"nonsense", "x", "hello", "public_key", "not a public key"},
+		{"options", "x", `command="/bin/sh" ` + keyOfOla, "public_key", "options"},
+		{"two keys", "x", keyOfOla + "\n" + keyOfJan, "public_key", "single line"},
+		{"a private key", "x", private, "public_key", "private key"},
+		{"no name anywhere", "", keyOfOla, "key_name", "Enter a name"},
+		{"a bad name", "a\u202eb", keyOfOla, "key_name", "formatting"},
+		{"a long name", strings.Repeat("a", 65), keyOfOla, "key_name", "64"},
+		{"a bad comment", "", keyOfOla + " a\u202eb", "key_name", "formatting"},
+	} {
+		res := p.change(page, path, "key_name", tt.keyName, "public_key", tt.key)
+		if res.StatusCode != 422 || !strings.Contains(res.errorAt(tt.field), tt.want) {
+			t.Errorf("%s: %d, error %q", tt.name, res.StatusCode, res.errorAt(tt.field))
+		}
+		if strings.Contains(res.body, "b3BlbnNz") {
+			t.Errorf("%s: the page repeats a private key", tt.name)
+		}
+		if tt.name == "options" && res.form(path).Get("key_name") != "x" {
+			t.Errorf("%s: the form lost the name", tt.name)
+		}
+	}
+	if p.jobs() != jobs {
+		t.Fatal("a refused form made a job")
+	}
+
+	// The comment is the name of a key without one.
+	res := p.change(page, path, "key_name", "", "public_key", "  "+keyOfOla+" ola@laptop\n")
+	job, payload := p.lastJob()
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpSSHKeysApply {
+		t.Fatalf("%d %q, job %+v", res.StatusCode, res.Header.Get("Location"), job)
+	}
+	var req api.SSHKeysApply
+	if err := json.Unmarshal([]byte(payload), &req); err != nil || len(req.Keys) != 1 || req.Keys[0].Name != "ola@laptop" || req.Keys[0].Key.String() != keyOfOla ||
+		req.Site != site.Spec.Domain || req.User != site.Spec.User {
+		t.Errorf("request %s, %v", payload, err)
+	}
+	p.wantAudit(fmt.Sprintf("admin | sshkeys.apply | a.example SSH key added: ola@laptop (%s) | %s | queued as job %d", printOla, clientIP, job.ID))
+	waiting := p.get(path)
+	wantText(t, "waiting", waiting, "being applied", "ola@laptop", printOla, "ED25519")
+	if !strings.Contains(waiting.body, fmt.Sprintf(`hx-get="%s/wait?job=%d"`, path, job.ID)) {
+		t.Error("the page does not wait for the job")
+	}
+
+	// An old form keeps what was typed.
+	res = p.change(page, path, "key_name", "Jan", "public_key", keyOfJan)
+	if form := res.form(path); res.StatusCode != 409 || form.Get("key_name") != "Jan" || form.Get("public_key") != keyOfJan {
+		t.Errorf("an old form: %d %v", res.StatusCode, form)
+	}
+	// The same key once more.
+	res = p.change(p.get(path), path, "key_name", "again", "public_key", keyOfOla+" other")
+	if res.StatusCode != 422 || !strings.Contains(res.errorAt("public_key"), "ola@laptop") {
+		t.Errorf("a duplicate: %d %q", res.StatusCode, res.errorAt("public_key"))
+	}
+
+	p.finish(store.JobFailed, "the SSH server is not installed")
+	failed := p.get(path)
+	wantText(t, "failed", failed, "failed", "the SSH server is not installed")
+	if done := p.get(fmt.Sprintf("/jobs/%d", job.ID)); !strings.Contains(done.body, `href="`+path+`"`) {
+		t.Error("the job page does not lead back")
+	}
+	if res := p.submit(path+"/apply", failed.form(path+"/apply")); res.StatusCode != 303 {
+		t.Fatalf("apply again: %d %s", res.StatusCode, res.text())
+	}
+	if job, again := p.lastJob(); job.Op != api.OpSSHKeysApply || again != payload {
+		t.Errorf("apply again: %+v %s", job, again)
+	}
+}
+
+func TestSSHTabComparesWithTheServer(t *testing.T) {
+	p := newSSHPanel(t)
+	_, path := p.open("a.example")
+	p.add(path, "Ola", keyOfOla)
+	page := p.get(path)
+	if strings.Contains(page.body, `action="`+path+`/apply"`) || strings.Contains(page.text(), "not on the server") {
+		t.Errorf("all is well, but: %s", page.text())
+	}
+	p.onServer(func() {
+		p.keysState.Problem = `the SSH server does not let the user in: x has the line "AllowUsers <admin>"`
+	})
+	wantText(t, "problem", p.get(path), `The SSH server does not let the user in: x has the line "AllowUsers <admin>"`)
+
+	p.onServer(func() { p.keysState = api.SSHKeysStatus{} })
+	missing := p.get(path)
+	wantText(t, "missing", missing, "not on the server")
+	missing.form(path + "/apply")
+
+	p.onServer(func() { p.keysState.Fingerprints = []string{printOla, "SHA256:other"} })
+	more := p.get(path)
+	wantText(t, "more", more, "still lets in 1 key that is not in the list")
+	more.form(path + "/apply")
+
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("x", nil) })
+	wantText(t, "no agent", p.get(path), "Ola", "could not check")
+}
+
+func TestDeleteAnSSHKey(t *testing.T) {
+	p := newSSHPanel(t)
+	site, path := p.open("a.example")
+	p.add(path, "Ola <b>", keyOfOla)
+	p.add(path, "Jan", keyOfJan)
+	id := p.keys(site).Keys[0].ID
+	action := fmt.Sprintf("%s/%d/delete", path, id)
+	res := p.submit(action, p.get(path).form(action))
+	if res.StatusCode != 200 || len(p.keys(site).Keys) != 2 {
+		t.Fatalf("without a code: %d %s", res.StatusCode, res.text())
+	}
+	wantText(t, "confirmation", res, "Ola <b>", printOla, "sessions of the site end")
+	confirmed := res.form(action)
+	confirmed.Set(codeField, p.code())
+	if res = p.submit(action, confirmed); res.StatusCode != 303 {
+		t.Fatalf("delete: %d %s", res.StatusCode, res.text())
+	}
+	job, payload := p.lastJob()
+	if strings.Contains(payload, "Ola") || !strings.Contains(payload, "Jan") {
+		t.Errorf("request %s", payload)
+	}
+	p.wantAudit(fmt.Sprintf("admin | sshkeys.apply | a.example SSH key deleted: Ola <b> (%s) | %s | queued as job %d", printOla, clientIP, job.ID))
+
+	// Neither of another site nor twice.
+	_, other := p.open("b.example")
+	last := p.keys(site).Keys[0].ID
+	for _, gone := range []string{action, fmt.Sprintf("%s/%d/delete", other, last), path + "/x/delete"} {
+		if res := p.post(gone, "ssh_version", "0"); res.StatusCode != 404 {
+			t.Errorf("%s: %d", gone, res.StatusCode)
+		}
+	}
+	if !slices.ContainsFunc(p.keys(site).Keys, func(k store.SSHKey) bool { return k.ID == last }) {
+		t.Error("the other key is gone")
+	}
+}
+
+func TestAtMostFiftySSHKeys(t *testing.T) {
+	p := newSSHPanel(t)
+	site, path := p.open("a.example")
+	page := p.get(path)
+	version := int64(0)
+	for i := range api.MaxSSHKeys {
+		var err error
+		if version, err = p.Store.AddSSHKey(t.Context(), site.ID, version, numberedKey(t, i), "Add", 0, p.time); err != nil {
+			t.Fatal(err)
+		}
+	}
+	full := p.get(path)
+	wantText(t, "full", full, "50 keys")
+	if strings.Contains(full.body, `id="public_key"`) {
+		t.Error("a form for one more")
+	}
+	res := p.change(page, path, "key_name", "x", "public_key", keyOfOla, "ssh_version", fmt.Sprint(version))
+	if res.StatusCode != 409 || !strings.Contains(res.text(), "50") {
+		t.Errorf("one too many: %d %s", res.StatusCode, res.text())
+	}
+}
+
+func TestSSHKeysOfASiteThatIsBeingDeleted(t *testing.T) {
+	p := newSSHPanel(t)
+	_, path := p.open("a.example")
+	page := p.get(path)
+	current := p.site()
+	if _, err := p.Store.DeleteSite(t.Context(), current.ID, current.Version(), "Delete", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	jobs := p.jobs()
+	res := p.change(page, path, "key_name", "x", "public_key", keyOfOla)
+	if res.StatusCode != 409 || p.jobs() != jobs {
+		t.Errorf("during the deletion: %d", res.StatusCode)
+	}
+	wantText(t, "during the deletion", res, "The site is being deleted")
+}
+
+// numberedKey returns a key of its own for each number.
+func numberedKey(t *testing.T, n int) api.SSHKey {
+	t.Helper()
+	private := ed25519.NewKeyFromSeed(slices.Repeat([]byte{byte(n)}, ed25519.SeedSize))
+	public, err := ssh.NewPublicKey(private.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ident.ParseSSHKey(string(ssh.MarshalAuthorizedKey(public)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api.SSHKey{Name: fmt.Sprintf("key %d", n), Key: key}
+}

@@ -33,14 +33,15 @@ CREATE TABLE setup_tokens (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX setup_tokens_by_user ON setup_tokens (user_id);
 
--- The status of a site is that of its last job. Its cron jobs are applied by
--- jobs of their own, the last of which is cron_job_id.
+-- The status of a site is that of its last job. Its cron jobs and its SSH keys are
+-- applied by jobs of their own, the last of which are cron_job_id and ssh_job_id.
 CREATE TABLE sites (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     domain      TEXT    NOT NULL COLLATE NOCASE UNIQUE,
     spec        TEXT    NOT NULL CHECK (json_valid(spec)), -- the desired state
     last_job_id INTEGER NOT NULL UNIQUE REFERENCES jobs (id),
     cron_job_id INTEGER UNIQUE REFERENCES jobs (id), -- NULL until there was one
+    ssh_job_id  INTEGER UNIQUE REFERENCES jobs (id), -- NULL until there was one
     created_at  INTEGER NOT NULL,
     updated_at  INTEGER NOT NULL
 ) STRICT;
@@ -63,9 +64,10 @@ CREATE TABLE cron_jobs (
 CREATE INDEX cron_jobs_by_site ON cron_jobs (site_id);
 
 CREATE TABLE ssh_keys (
-    id         INTEGER PRIMARY KEY,
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
     site_id    INTEGER NOT NULL REFERENCES sites (id) ON DELETE CASCADE,
-    public_key TEXT    NOT NULL,
+    name       TEXT    NOT NULL,
+    public_key TEXT    NOT NULL, -- without a comment
     created_at INTEGER NOT NULL,
     UNIQUE (site_id, public_key)
 ) STRICT;
