@@ -41,6 +41,10 @@ func Broken(state string) bool {
 	return true
 }
 
+// Present reports whether a package in this state has files on the server, other than
+// its configuration.
+func Present(state string) bool { return state == "installed" || Broken(state) }
+
 // Repair finishes the installation of packages that dpkg has only partly: it
 // lets dpkg configure what is left, and installs again what that does not mend.
 // It waits and protects dpkg like Install. p may be nil.

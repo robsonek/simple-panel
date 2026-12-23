@@ -403,6 +403,24 @@ func TestRemove(t *testing.T) {
 	}
 }
 
+// An interrupted installation leaves packages that are not installed, but whose files
+// are there.
+func TestRemoveWhatIsHalfInstalled(t *testing.T) {
+	s := newSystem(t)
+	s.states = map[string]string{
+		"php8.3-fpm": "half-configured", "php8.3-cli": "unpacked", "php8.3-gd": "half-installed", "php8.3-xml": "triggers-pending",
+		"php8.3-curl": "config-files", "php8.3-zip": "not-installed",
+	}
+	pkgs := []string{"php8.3-fpm", "php8.3-cli", "php8.3-gd", "php8.3-xml", "php8.3-curl", "php8.3-zip", "php8.3-intl"}
+	if err := Remove(t.Context(), s.fake, nil, pkgs...); err != nil {
+		t.Fatal(err)
+	}
+	calls := s.calls(aptGet)
+	if len(calls) != 1 || !slices.Equal(calls[0].Args[slices.Index(calls[0].Args, "--")+1:], pkgs[:4]) {
+		t.Errorf("apt-get %v, want the removal of %q", calls, pkgs[:4])
+	}
+}
+
 func TestPHPPackages(t *testing.T) {
 	v, err := ident.ParsePHPVersion("8.3")
 	if err != nil {
