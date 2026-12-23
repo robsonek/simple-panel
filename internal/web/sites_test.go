@@ -746,7 +746,7 @@ func TestDeleteASite(t *testing.T) {
 	site := p.activeSite("a.example")
 	path := sitePath(site) + "/delete"
 	page := p.get(sitePath(site) + "/settings")
-	wantText(t, "settings", page, "/var/www/a.example", "cannot be undone")
+	wantText(t, "settings", page, "/var/www/a.example", "There are no backups on this server yet")
 	if form := page.form(path); !form.Has("confirm_domain") || !form.Has(codeField) {
 		t.Errorf("form %v", form)
 	}

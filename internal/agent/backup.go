@@ -1,0 +1,806 @@
+package agent
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// Backups are made by restic, in a repository on this server and in a remote one,
+// if root has set that up. Each works without the other. A snapshot has everything
+// of one site: its files, a dump of each database and its settings, see siteRecord.
+// Its host is the domain of the site. Snapshots of the panel itself have the host
+// panelHost.
+//
+// Backups are commands of their own, "simple-panel backup ...", in services of
+// their own: they take long, need much memory and must go on while a package
+// upgrade restarts the agent. The operations of the agent only start them. That is
+// also why the web process cannot do more than start them: what deletes backups,
+// says how long they are kept or shows the secrets of a repository is only in the
+// commands, which root runs.
+//
+// These locks belong together with those in tls.go, and are taken in this order:
+//
+//   - siteLock is held while a site is backed up, restored or deleted, from
+//     beginning to end. So a site cannot be deleted while restic reads it, which
+//     would leave a snapshot of half a site, and neither can a restore.
+//   - changeLock is only held for moments: while the settings of a site are read,
+//     and while a restore puts the new files and databases in place. Other changes
+//     of a site, and all changes of others, go on during a backup. A file or
+//     database that appears, changes or goes meanwhile is in the backup as it was
+//     when its turn came. A database is consistent in itself.
+//   - repositoryLock is shared by everything that adds to or reads from a
+//     repository, and exclusive for what removes something from it. restic has
+//     locks too, but those of a process that was killed stay behind.
+
+const (
+	backupDir       = configDir + "/backup" // for root only
+	localKeyPath    = backupDir + "/local.key"
+	remotePath      = backupDir + "/remote.json"
+	remoteKeyPath   = backupDir + "/remote.key"
+	sftpKeyPath     = backupDir + "/sftp_key"
+	sftpHostsPath   = backupDir + "/sftp_known_hosts"
+	retentionPath   = backupDir + "/retention"
+	localRepository = "/var/backups/simple-panel"
+
+	backupVarDir    = stateDir + "/backup" // for root only
+	backupStatePath = backupVarDir + "/state.json"
+	stagingDir      = backupVarDir + "/staging"
+	resticCacheDir  = backupVarDir + "/cache"
+	resticTempDir   = backupVarDir + "/tmp"
+	restoreDir      = backupVarDir + "/restore"
+
+	backupService = "simple-panel-backup.service"
+	backupTimer   = "simple-panel-backup.timer"
+	timerDropIn   = unitDir + "/" + backupTimer + ".d/schedule.conf"
+
+	runLock         = "/run/simple-panel-backup.lock" // a backup of everything
+	backupStateLock = "/run/simple-panel-backup-state.lock"
+
+	// panelHost is no domain, so no site can have it.
+	panelHost = "simple-panel"
+
+	defaultRetention = 14
+	minRetention     = 3
+	defaultHours     = 24
+
+	// siteLockWait is how long an operation that somebody waits for lets another one
+	// on the same site finish.
+	siteLockWait = 10 * time.Minute
+
+	systemdRun   = "/usr/bin/systemd-run"
+	panelProgram = "/usr/bin/simple-panel"
+)
+
+func siteLock(domain ident.Domain) string {
+	return "/run/simple-panel-site-" + ident.DeriveSiteUser(domain).String() + ".lock"
+}
+
+func snapshotsPath(place string) string {
+	return backupVarDir + "/snapshots-" + place + ".json"
+}
+
+// lockSite takes siteLock and tells the user if that takes a while.
+func (a *Agent) lockSite(ctx context.Context, domain ident.Domain, p rpc.Progress) (release func(), err error) {
+	if release, err := a.acquireWithin(ctx, siteLock(domain), time.Second); err == nil || ctx.Err() != nil {
+		return release, err
+	}
+	p("Waiting until another backup, restore or deletion of " + domain.String() + " has ended")
+	release, err = a.acquireWithin(ctx, siteLock(domain), siteLockWait)
+	if err != nil && ctx.Err() == nil {
+		return nil, rpc.Conflict(fmt.Sprintf("a backup, restore or deletion of %s is still running, try again once it has ended", domain))
+	}
+	return release, err
+}
+
+// backupState is what the agent tells about the backups. It is written by the
+// commands.
+type backupState struct {
+	Places map[string]*placeState
+	Manual []time.Time // starts of backups by the web process within the last hour
+}
+
+type placeState struct {
+	LastRun, LastSuccess time.Time
+	Error                string
+	Checked              time.Time
+	CheckError           string
+	Pruned               time.Time
+	Sites                map[string]siteBackupState // by domain
+}
+
+type siteBackupState struct {
+	LastSuccess time.Time
+	Error, Note string
+}
+
+func (s *backupState) place(name string) *placeState {
+	if s.Places == nil {
+		s.Places = map[string]*placeState{}
+	}
+	if s.Places[name] == nil {
+		s.Places[name] = &placeState{}
+	}
+	if s.Places[name].Sites == nil {
+		s.Places[name].Sites = map[string]siteBackupState{}
+	}
+	return s.Places[name]
+}
+
+// readJSON reads a file of root into v and reports whether it exists.
+func (a *Agent) readJSON(path string, v any) (bool, error) {
+	data, err := os.ReadFile(a.at(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(data, v)
+	}
+	if err != nil {
+		return true, fmt.Errorf("%s: %w", path, err)
+	}
+	return true, nil
+}
+
+func (a *Agent) writeJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	return a.writeFile(file{path: path, data: append(data, '\n'), mode: 0o600})
+}
+
+func (a *Agent) loadBackupState() (*backupState, error) {
+	s := new(backupState)
+	_, err := a.readJSON(backupStatePath, s)
+	return s, err
+}
+
+// changeBackupState changes the state, which several commands may do at a time. An
+// error of change leaves it as it was.
+func (a *Agent) changeBackupState(change func(*backupState) error) error {
+	release, err := a.acquireWithin(context.Background(), backupStateLock, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	defer release()
+	s, err := a.loadBackupState()
+	if err != nil {
+		slog.Error("the state of the backups cannot be read and starts anew", "error", err)
+		s = new(backupState)
+	}
+	if err := change(s); err != nil {
+		return err
+	}
+	return a.writeJSON(backupStatePath, s)
+}
+
+// retention returns for how many days backups are kept.
+func (a *Agent) retention() (int, error) {
+	data, err := os.ReadFile(a.at(retentionPath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return defaultRetention, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	days, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || days < minRetention {
+		return 0, fmt.Errorf("%s does not have a number of days from %d on", retentionPath, minRetention)
+	}
+	return days, nil
+}
+
+// SetRetention sets for how many days backups are kept. Only the command of root
+// calls it.
+func (a *Agent) SetRetention(days int) error {
+	if days < minRetention {
+		return fmt.Errorf("backups must be kept for at least %d days", minRetention)
+	}
+	if err := a.backupsReady(); err != nil {
+		return err
+	}
+	return a.writeFile(file{path: retentionPath, data: fmt.Appendf(nil, "%d\n", days), mode: 0o600})
+}
+
+// backupsReady refuses to go on if this server has no repository.
+func (a *Agent) backupsReady() error {
+	ok, err := a.exists(localKeyPath)
+	if err == nil && !ok {
+		err = rpc.Conflict("backups are not set up on this server; run \"sudo simple-panel setup\" there")
+	}
+	return err
+}
+
+// newRecoveryKey makes the password of a repository, in groups that people can copy.
+func newRecoveryKey() string {
+	text := rand.Text() + rand.Text() // each has 26 characters with 5 bits
+	var groups []string
+	for i := range 8 {
+		groups = append(groups, text[5*i:5*i+5])
+	}
+	return strings.Join(groups, "-")
+}
+
+var bareRecoveryKey = regexp.MustCompile(`^[A-Z2-7]{40}$`)
+
+// NormalizeRecoveryKey returns a recovery key as it was made, whatever happened to
+// its case, spaces and dashes. Another password, of a repository that was not made by
+// the panel, stays as it is.
+func NormalizeRecoveryKey(typed string) string {
+	typed = strings.TrimSpace(typed)
+	bare := strings.NewReplacer("-", "", " ", "").Replace(strings.ToUpper(typed))
+	if !bareRecoveryKey.MatchString(bare) {
+		return typed
+	}
+	var groups []string
+	for group := range slices.Chunk([]byte(bare), 5) {
+		groups = append(groups, string(group))
+	}
+	return strings.Join(groups, "-")
+}
+
+// SetUpBackups makes the repository on this server, unless there is one, and turns
+// daily backups on. It returns the recovery key and whether that is new.
+func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (key string, created bool, err error) {
+	if err := os.MkdirAll(a.at(filepath.Dir(localRepository)), 0o755); err != nil { // of Debian
+		return "", false, err
+	}
+	for _, dir := range []string{backupDir, localRepository, backupVarDir, stagingDir, resticCacheDir, resticTempDir, restoreDir} {
+		if err := a.ensureDir(dir, 0o700, 0, 0); err != nil {
+			return "", false, err
+		}
+	}
+	known, err := a.exists(localKeyPath)
+	if err != nil {
+		return "", false, err
+	}
+	if !known {
+		// Stored first: a repository without its key is worth nothing.
+		if err := a.writeFile(file{path: localKeyPath, data: []byte(newRecoveryKey() + "\n"), mode: 0o600}); err != nil {
+			return "", false, err
+		}
+	}
+	repo, err := a.localRepository()
+	if err != nil {
+		return "", false, err
+	}
+	switch state, err := a.probe(ctx, repo); {
+	case state == repositoryMissing:
+		p("Creating the repository " + localRepository)
+		if _, err := a.restic(ctx, repo, probeTimeout, "init"); err != nil {
+			return "", false, err
+		}
+	case state == repositoryOtherKey:
+		if !known {
+			err = errors.Join(err, a.remove(localKeyPath))
+		}
+		return "", false, fmt.Errorf("%s has backups from before, which need another recovery key. If you have it, write it into %s. If not, move the directory away: mv %s %s.old. Then run this again: %w",
+			localRepository, localKeyPath, localRepository, localRepository, err)
+	case err != nil:
+		return "", false, err
+	}
+	timer, err := a.unitState(ctx, backupTimer)
+	if err == nil && !(timer.enabled && timer.running()) {
+		err = a.systemctl(ctx, "enable", "--now", backupTimer)
+	}
+	return repo.password, !known, err
+}
+
+// calendar returns when systemd starts the backups. The odd minutes keep them away
+// from the cron jobs of sites.
+func calendar(hours int) (when, delay string) {
+	switch hours {
+	case 1:
+		return "*-*-* *:07:00", "5min"
+	case 6:
+		return "*-*-* 02,08,14,20:07:00", "30min"
+	case 12:
+		return "*-*-* 02,14:07:00", "30min"
+	}
+	return "*-*-* 02:07:00", "30min"
+}
+
+func scheduleFile(hours int) file {
+	when, delay := calendar(hours)
+	return file{path: timerDropIn, mode: 0o644, data: []byte("# Managed by simple-panel; changes are overwritten.\n" +
+		"[Timer]\nOnCalendar=\nOnCalendar=" + when + "\nRandomizedDelaySec=" + delay + "\n")}
+}
+
+// scheduleBackups implements api.OpBackupSchedule.
+func (a *Agent) scheduleBackups(ctx context.Context, req api.BackupSchedule, p rpc.Progress) (struct{}, error) {
+	if err := req.Check(); err != nil {
+		return struct{}{}, rpc.Invalid(err.Error())
+	}
+	if err := a.backupsReady(); err != nil {
+		return struct{}{}, err
+	}
+	if err := a.ensureDir(filepath.Dir(timerDropIn), 0o755, 0, 0); err != nil {
+		return struct{}{}, err
+	}
+	if err := a.writeFile(scheduleFile(req.Hours)); err != nil {
+		return struct{}{}, err
+	}
+	// Enabled too: a compromised web process cannot turn backups off, and whoever
+	// changes the schedule wants to have some.
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", backupTimer}, {"restart", backupTimer}} {
+		if err := a.systemctl(ctx, args...); err != nil {
+			return struct{}{}, rpc.Failed("systemd does not accept the schedule", err)
+		}
+	}
+	p(fmt.Sprintf("Backups run every %d hours", req.Hours))
+	return struct{}{}, nil
+}
+
+// scheduledHours returns how often backups run.
+func (a *Agent) scheduledHours() (int, error) {
+	for _, hours := range api.BackupHours {
+		if wrong, err := a.check(scheduleFile(hours)); err != nil || wrong == "" {
+			return hours, err
+		}
+	}
+	return defaultHours, nil
+}
+
+// backupUnit is the service in which the web process has a site backed up or
+// restored. There is one at a time.
+func backupUnit(what string, domain ident.Domain) string {
+	return "simple-panel-" + what + "-" + ident.DeriveSiteUser(domain).String() + ".service"
+}
+
+// startCommand runs a command of the panel in a service of its own: it goes on if
+// the agent is restarted, and does not share the memory limit of the agent. The
+// arguments are domains, IDs and constants. With wait it returns when the command has
+// ended, and passes on what that says.
+func (a *Agent) startCommand(ctx context.Context, unit string, wait bool, p rpc.Progress, properties []string, args ...string) error {
+	run := []string{"--quiet", "--collect", "--unit=" + unit, "--service-type=exec"}
+	for _, property := range properties {
+		run = append(run, "--property="+property)
+	}
+	if wait {
+		run = append(run, "--wait", "--pipe")
+	} else {
+		run = append(run, "--no-block")
+	}
+	c := sysrun.Cmd{Path: systemdRun, Args: append(append(run, "--", panelProgram), args...)}
+	if wait {
+		c.Stdout = &lineWriter{line: func(line string) {
+			if text := tail(line); text != "" {
+				p(text)
+			}
+		}}
+	}
+	_, err := a.run.Run(ctx, c)
+	return err
+}
+
+// background are the properties of a service that must not get into the way of
+// the sites. When memory runs out, a backup goes first.
+var background = []string{"Nice=19", "IOSchedulingClass=idle", "CPUWeight=20", "IOWeight=20", "OOMScoreAdjust=600"}
+
+var commandFailed = regexp.MustCompile(`(?m)^simple-panel backup [a-z]+: `)
+
+// commandComplaint is what a command of the panel said when it failed. Lines of its log
+// may come before that.
+func commandComplaint(err error) string {
+	message := complaint(err)
+	if at := commandFailed.FindStringIndex(message); at != nil {
+		return message[at[1]:]
+	}
+	return message
+}
+
+// runBackup implements api.OpBackupRun.
+func (a *Agent) runBackup(ctx context.Context, req api.BackupRun, p rpc.Progress) (struct{}, error) {
+	var none struct{}
+	if err := a.backupsReady(); err != nil {
+		return none, err
+	}
+	if req.Site != nil {
+		if _, _, err := a.changingSite(*req.Site); err != nil {
+			return none, err
+		}
+	}
+	// Whoever could start any number would keep the server busy and fill the disk.
+	err := a.changeBackupState(func(s *backupState) error {
+		s.Manual = slices.DeleteFunc(s.Manual, func(t time.Time) bool { return a.now().Sub(t) >= time.Hour })
+		if len(s.Manual) >= api.MaxManualBackups {
+			next := s.Manual[0].Add(time.Hour)
+			return rpc.Conflict(fmt.Sprintf("%d backups were started within the last hour, which is the most that is possible from the panel. The next one can start at %s", len(s.Manual), next.UTC().Format("15:04 UTC")))
+		}
+		s.Manual = append(s.Manual, a.now())
+		return nil
+	})
+	if err != nil {
+		return none, err
+	}
+	if req.Site == nil {
+		err = a.systemctl(ctx, "start", "--no-block", backupService)
+	} else {
+		var state unitState
+		unit := backupUnit("backup", *req.Site)
+		if state, err = a.unitState(ctx, unit); err == nil && jobRuns(state.active) {
+			p("A backup of this site is running already")
+			return none, nil
+		}
+		err = a.startCommand(ctx, unit, false, p, background, "backup", "run", "--site="+req.Site.String())
+	}
+	if err != nil {
+		return none, rpc.Failed("the backup could not be started", withStderr(err))
+	}
+	p("The backup was started. The page about backups shows when it has ended")
+	return none, nil
+}
+
+// lastBackup makes a backup of a site that is about to be deleted. It has to be in
+// at least one place.
+func (a *Agent) lastBackup(ctx context.Context, domain ident.Domain, p rpc.Progress) error {
+	if err := a.backupsReady(); err != nil {
+		return err
+	}
+	err := a.startCommand(ctx, backupUnit("last-backup", domain), true, p, nil,
+		"backup", "run", "--site="+domain.String(), "--reason="+api.BackupBeforeDeletion)
+	if err != nil {
+		return rpc.Failed("the site was not deleted, because its last backup failed: "+commandComplaint(err), withStderr(err))
+	}
+	return nil
+}
+
+// restoreBackup implements api.OpBackupRestore.
+func (a *Agent) restoreBackup(ctx context.Context, req api.BackupRestore, p rpc.Progress) (struct{}, error) {
+	var none struct{}
+	if err := req.Check(); err != nil {
+		return none, rpc.Invalid(err.Error())
+	}
+	if err := a.backupsReady(); err != nil {
+		return none, err
+	}
+	if _, _, err := a.changingSite(req.Site); err != nil {
+		return none, err
+	}
+	args := []string{"backup", "restore", "--site=" + req.Site.String(), "--from=" + req.Place, "--snapshot=" + req.Snapshot}
+	if req.Files {
+		args = append(args, "--files")
+	}
+	if req.Databases {
+		args = append(args, "--db")
+	}
+	if err := a.startCommand(ctx, backupUnit("restore", req.Site), true, p, nil, args...); err != nil {
+		return none, rpc.Failed(commandComplaint(err), withStderr(err))
+	}
+	return none, nil
+}
+
+// listBackups implements api.OpBackupList.
+func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Progress) (api.BackupList, error) {
+	var list api.BackupList
+	ready, err := a.exists(localKeyPath)
+	if err != nil || !ready {
+		return list, err
+	}
+	list.Ready = true
+	if list.RetentionDays, err = a.retention(); err != nil {
+		return list, err
+	}
+	if list.Hours, err = a.scheduledHours(); err != nil {
+		return list, err
+	}
+	state, err := a.loadBackupState()
+	if err != nil {
+		return list, err
+	}
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return list, err
+	}
+	here := map[string]bool{panelHost: true}
+	for _, acct := range accts.Users {
+		here[acct.Domain.String()] = true
+	}
+	remote := new(RemoteConfig)
+	hasRemote, err := a.readJSON(remotePath, remote)
+	if err != nil {
+		return list, err
+	}
+	places := []string{api.BackupLocal}
+	if hasRemote {
+		places = append(places, api.BackupRemote)
+	}
+	deleted := map[ident.Domain]*api.DeletedSite{}
+	for _, name := range places {
+		list.Places = append(list.Places, describePlace(name, state.place(name), here, req.Site))
+		if name == api.BackupRemote {
+			list.Places[len(list.Places)-1].KeepsAll = remote.AppendOnly
+		}
+		var snaps []snapshot
+		if _, err := a.readJSON(snapshotsPath(name), &snaps); err != nil {
+			return list, err
+		}
+		for _, snap := range snaps {
+			if req.Site != nil && snap.Host == req.Site.String() {
+				list.Snapshots = append(list.Snapshots, api.BackupSnapshot{Place: name, ID: snap.ID, Time: snap.Time, Size: snap.Size, Reason: snap.Reason})
+			}
+			domain, err := ident.ParseDomain(snap.Host)
+			if err != nil || here[snap.Host] {
+				continue
+			}
+			if deleted[domain] == nil {
+				deleted[domain] = &api.DeletedSite{Domain: domain}
+			}
+			if d := deleted[domain]; snap.Time.After(d.Last) {
+				d.Last = snap.Time
+			}
+			if d := deleted[domain]; !slices.Contains(d.Places, name) {
+				d.Places = append(d.Places, name)
+			}
+		}
+	}
+	slices.SortStableFunc(list.Snapshots, func(a, b api.BackupSnapshot) int { return b.Time.Compare(a.Time) })
+	if req.Site == nil {
+		for _, d := range deleted {
+			list.Deleted = append(list.Deleted, *d)
+		}
+		slices.SortFunc(list.Deleted, func(a, b api.DeletedSite) int { return strings.Compare(a.Domain.String(), b.Domain.String()) })
+	}
+	// The rest is of use without these.
+	if list.Next, err = a.nextBackup(ctx); err != nil {
+		slog.Warn("cannot tell when the next backup runs", "error", err)
+	}
+	units := []string{backupService}
+	if req.Site != nil {
+		units = append(units, backupUnit("backup", *req.Site), backupUnit("last-backup", *req.Site), backupUnit("restore", *req.Site))
+	}
+	shown, err := a.showUnits(ctx, "Id,ActiveState", units)
+	if err != nil {
+		slog.Warn("cannot tell whether a backup runs", "error", err)
+	}
+	for _, unit := range shown {
+		list.Running = list.Running || jobRuns(unit["ActiveState"])
+	}
+	return list, nil
+}
+
+func describePlace(name string, s *placeState, here map[string]bool, site *ident.Domain) api.BackupPlace {
+	place := api.BackupPlace{Name: name, LastRun: s.LastRun, LastSuccess: s.LastSuccess, Error: s.Error, Checked: s.Checked, CheckError: s.CheckError}
+	for _, host := range slices.Sorted(maps.Keys(s.Sites)) {
+		domain, err := ident.ParseDomain(host)
+		if err != nil || !here[host] {
+			continue
+		}
+		of := s.Sites[host]
+		described := api.BackupSite{Domain: domain, LastSuccess: of.LastSuccess, Error: of.Error, Note: of.Note}
+		if site != nil && domain == *site {
+			place.Site = &described
+		}
+		if of.Error != "" {
+			place.Failing = append(place.Failing, described)
+		}
+	}
+	return place
+}
+
+// nextBackup asks systemd when the next backup of everything runs. The time is zero
+// if none will.
+func (a *Agent) nextBackup(ctx context.Context) (time.Time, error) {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"list-timers", "--all", "--output=json", backupTimer}})
+	if err != nil {
+		return time.Time{}, withStderr(err)
+	}
+	var timers []struct{ Next *int64 } // microseconds
+	if err := json.Unmarshal([]byte(res.Stdout), &timers); err != nil {
+		return time.Time{}, fmt.Errorf("systemctl list-timers: %w", err)
+	}
+	if len(timers) == 0 || timers[0].Next == nil || *timers[0].Next == 0 {
+		return time.Time{}, nil
+	}
+	return time.UnixMicro(*timers[0].Next).UTC(), nil
+}
+
+// listSites implements api.OpSiteList. Sites that are being created, deleted or
+// restored are left out until that has ended.
+func (a *Agent) listSites(_ context.Context, req api.SiteListQuery, _ rpc.Progress) (api.SiteList, error) {
+	list := api.SiteList{Sites: []api.SiteRecord{}}
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return list, err
+	}
+	for _, user := range slices.Sorted(maps.Keys(accts.Users)) {
+		domain := accts.Users[user].Domain
+		if slices.Contains(req.Except, domain) {
+			continue
+		}
+		record, ok, err := a.settledSite(domain)
+		if err != nil {
+			slog.Error("cannot tell the panel about a site", "site", domain.String(), "error", err)
+			continue
+		}
+		if ok {
+			list.Sites = append(list.Sites, record)
+		}
+	}
+	return list, nil
+}
+
+// settledSite is siteSettings for a site that nothing changes and whose last change was
+// not interrupted.
+func (a *Agent) settledSite(domain ident.Domain) (record api.SiteRecord, ok bool, err error) {
+	if busy, _ := a.running(); busy == domain {
+		return record, false, nil
+	}
+	if kind, err := a.unfinished(domain.String()); err != nil || kind != "" {
+		return record, false, err
+	}
+	if journal, err := a.loadJournal(domain); err != nil || journal != nil {
+		return record, false, err
+	}
+	return a.siteSettings(domain)
+}
+
+// siteSettings returns what the panel stores about a site, if it was created.
+func (a *Agent) siteSettings(domain ident.Domain) (record api.SiteRecord, ok bool, err error) {
+	spec, err := a.loadSpec(specPath(domain))
+	if err != nil || spec == nil {
+		return record, false, err
+	}
+	record.Spec = *spec
+	if record.CronJobs, err = a.loadCronJobs(spec.User.String()); err != nil {
+		return record, false, err
+	}
+	record.SSHKeys, err = a.namedSSHKeys(spec.User.String())
+	return record, err == nil, err
+}
+
+// namedSSHKeys returns the keys of a site with their names, which are in the
+// comments of the file of sshd.
+func (a *Agent) namedSSHKeys(user string) ([]api.SSHKey, error) {
+	data, err := os.ReadFile(a.at(sshKeysPath(user)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var keys []api.SSHKey
+	for line := range strings.Lines(string(data)) {
+		fields := strings.SplitN(strings.TrimSpace(line), " ", 3)
+		if len(fields) < 2 || strings.HasPrefix(fields[0], "#") {
+			continue
+		}
+		key, err := ident.ParseSSHKey(fields[0] + " " + fields[1])
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", sshKeysPath(user), err)
+		}
+		name := "key"
+		if len(fields) == 3 && ident.CheckSSHKeyName(fields[2]) == nil {
+			name = fields[2]
+		}
+		keys = append(keys, api.SSHKey{Name: name, Key: key})
+	}
+	return keys, nil
+}
+
+// spaceLeft returns the free and the whole space of the file system of path, as far
+// as root may use it.
+func spaceLeft(path string) (free, total uint64, err error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil {
+		return 0, 0, err
+	}
+	// Bavail: what is reserved for root is for the system and not for backups.
+	return uint64(st.Bavail) * uint64(st.Bsize), uint64(st.Blocks) * uint64(st.Bsize), nil
+}
+
+// spacePoll is how often the free space is looked at. Replaced by tests.
+var spacePoll = time.Second
+
+// reserve is how much of a disk backups and restores leave free, for the sites and
+// the databases.
+func reserve(total uint64) uint64 {
+	const gigabyte = 1 << 30
+	return min(max(total/20, gigabyte), 10*gigabyte, total/4)
+}
+
+// noSpace says that a disk is too full. It is for the user.
+type noSpace struct {
+	path              string
+	free, need, spare uint64
+}
+
+func (e *noSpace) Error() string {
+	text := fmt.Sprintf("the disk with %s has only %s free", e.path, formatSize(e.free))
+	if e.need > 0 {
+		text += fmt.Sprintf(" and this needs about %s", formatSize(e.need))
+	}
+	return text + fmt.Sprintf("; %s stay free for the sites and databases. Make room or use a larger disk", formatSize(e.spare))
+}
+
+func formatSize(n uint64) string {
+	size, unit := float64(n), 0
+	for ; size >= 1024 && unit < 4; unit++ {
+		size /= 1024
+	}
+	return fmt.Sprintf("%.1f %s", size, []string{"B", "KB", "MB", "GB", "TB"}[unit])
+}
+
+// needSpace refuses to begin with something that writes about need bytes to path.
+func (a *Agent) needSpace(path string, need uint64) error {
+	free, total, err := a.space(a.at(path))
+	if err != nil {
+		return err
+	}
+	if spare := reserve(total); free < need+spare {
+		return &noSpace{path, free, need, spare}
+	}
+	return nil
+}
+
+// watchSpace returns a context that ends when one of these disks gets too full.
+// context.Cause then has a noSpace. The caller must call stop.
+func (a *Agent) watchSpace(ctx context.Context, paths ...string) (watched context.Context, stop func()) {
+	watched, cancel := context.WithCancelCause(ctx)
+	go func() {
+		for {
+			for _, path := range paths {
+				if err := a.needSpace(path, 0); err != nil {
+					cancel(err)
+					return
+				}
+			}
+			select {
+			case <-watched.Done():
+				return
+			case <-time.After(spacePoll):
+			}
+		}
+	}()
+	return watched, func() { cancel(context.Canceled) }
+}
+
+// spaceError returns why watchSpace has ended a context, or err.
+func spaceError(watched context.Context, err error) error {
+	var full *noSpace
+	if err != nil && errors.As(context.Cause(watched), &full) {
+		return full
+	}
+	return err
+}
+
+// lineWriter passes on what is written to it by lines.
+type lineWriter struct {
+	line func(string)
+	rest []byte
+}
+
+const maxLine = 1 << 20
+
+func (w *lineWriter) Write(p []byte) (int, error) {
+	for _, b := range p {
+		if b != '\n' {
+			if len(w.rest) < maxLine {
+				w.rest = append(w.rest, b)
+			}
+			continue
+		}
+		w.line(string(w.rest))
+		w.rest = w.rest[:0]
+	}
+	return len(p), nil
+}

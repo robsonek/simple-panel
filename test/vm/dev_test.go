@@ -103,6 +103,11 @@ func devCommand(listen string) error {
 	if err := devMain(listen); err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	if err := prepareBackups(ctx); err != nil {
+		return err
+	}
 	u, err := user.Lookup(api.PanelUser)
 	if err != nil {
 		return err

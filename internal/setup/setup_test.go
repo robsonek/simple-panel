@@ -47,10 +47,13 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	if link != "https://panel.example.com:8443/setup/FIRSTTOKEN" {
 		t.Errorf("link %s", link)
 	}
-	for _, want := range []string{"https://203.0.113.7:8443/", "ssh admin@panel.example.com", "sudo simple-panel ssh confirm", "NAT", "[13/13]"} {
+	for _, want := range []string{"https://203.0.113.7:8443/", "ssh admin@panel.example.com", "sudo simple-panel ssh confirm", "NAT", "[14/14]"} {
 		if !strings.Contains(h.out.String(), want) {
 			t.Errorf("no %q in the output", want)
 		}
+	}
+	if got := h.field("Recovery key:"); got != recoveryKey {
+		t.Errorf("recovery key %q", got)
 	}
 	if !strings.Contains(h.out.String(), " https://203.0.113.7:8443/setup/FIRSTTOKEN\n") {
 		t.Error("no link that works before the domain does")
@@ -84,13 +87,20 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 			t.Errorf("the second run changes something: %s", line)
 		}
 	}
-	if out := h.out.String(); strings.Contains(out, "First account") || strings.Contains(out, "Emergency") || !strings.Contains(out, "simple-panel access reset") {
+	if out := h.out.String(); strings.Contains(out, "First account") || strings.Contains(out, "Emergency") || strings.Contains(out, recoveryKey) || !strings.Contains(out, "simple-panel access reset") {
 		t.Errorf("output of the second run:\n%s", out)
 	}
 	// The link has expired and nobody used it.
 	h.accounts = nil
 	h.mustSetup(answers())
 	h.field("First account:")
+
+	// A server that was set up before there were backups gets them, and their key.
+	h.remove("/etc/simple-panel/backup")
+	h.mustSetup(answers())
+	if got := h.field("Recovery key:"); got != recoveryKey {
+		t.Errorf("recovery key %q", got)
+	}
 
 	other := answers()
 	other.Domain = ident.Domain{}

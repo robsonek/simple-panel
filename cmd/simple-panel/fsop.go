@@ -16,7 +16,8 @@ import (
 const fsopUsage = `usage: simple-panel fsop mkdir-all  DIR PATH MODE
        simple-panel fsop write-file DIR PATH MODE SIZE  (content on stdin)
        simple-panel fsop read-tail  DIR PATH LIMIT      (content on stdout)
-       simple-panel fsop remove     DIR PATH`
+       simple-panel fsop remove     DIR PATH
+       simple-panel fsop extract    DIR .               (tar archive on stdin)`
 
 // fsop is the child process behind sysrun.SiteFS. It performs one operation on
 // PATH inside the site directory DIR and never leaves DIR, whatever symbolic
@@ -68,7 +69,7 @@ func parseFsop(args []string) (op fsopArgs, ok bool) {
 		mode, size = rest[0], rest[1]
 	case op.name == "read-tail" && len(rest) == 1:
 		mode, size = "0", rest[0]
-	case op.name == "remove" && len(rest) == 0:
+	case op.name == "remove" && len(rest) == 0, op.name == "extract" && len(rest) == 0 && op.path == ".":
 		mode, size = "0", "0"
 	default:
 		return op, false
@@ -85,6 +86,9 @@ func parseFsop(args []string) (op fsopArgs, ok bool) {
 func (op fsopArgs) run(root *os.Root, stdin io.Reader, stdout io.Writer) error {
 	if op.name == "mkdir-all" {
 		return root.MkdirAll(op.path, op.mode)
+	}
+	if op.name == "extract" {
+		return sysrun.ExtractTar(root, stdin)
 	}
 
 	// Holding on to the parent keeps the steps of an operation in one directory

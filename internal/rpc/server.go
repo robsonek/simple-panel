@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -46,10 +48,19 @@ func NewServer(allowedUID uint32, log *slog.Logger) *Server {
 }
 
 type operation struct {
-	exclusive bool
+	kind kind
 	// prepare decodes and validates a request and returns the call to make.
 	prepare func(req []byte) (call, error)
 }
+
+// kind is how an operation runs.
+type kind int
+
+const (
+	reading  kind = iota // see HandleRead
+	changing             // see Handle
+	lasting              // see HandleLong
+)
 
 type call func(context.Context, Progress) (json.RawMessage, error)
 
@@ -65,21 +76,31 @@ type call func(context.Context, Progress) (json.RawMessage, error)
 // All operations must be registered before Serve. Registering a name twice
 // panics.
 func Handle[Req, Resp any](s *Server, op string, h func(context.Context, Req, Progress) (Resp, error)) {
-	register(s, op, true, h)
+	register(s, op, changing, h)
 }
 
 // HandleRead registers an operation that changes nothing. It is like Handle,
 // but such operations run in parallel with all others, and their context is
 // cancelled as soon as the client leaves or the server stops.
 func HandleRead[Req, Resp any](s *Server, op string, h func(context.Context, Req, Progress) (Resp, error)) {
-	register(s, op, false, h)
+	register(s, op, reading, h)
 }
 
-func register[Req, Resp any](s *Server, op string, exclusive bool, h func(context.Context, Req, Progress) (Resp, error)) {
+// HandleLong registers an operation that changes something and may take hours. It
+// is like Handle, but such operations run next to all others. The handler has to
+// see to it that they do not get into each other's way.
+func HandleLong[Req, Resp any](s *Server, op string, h func(context.Context, Req, Progress) (Resp, error)) {
+	register(s, op, lasting, h)
+}
+
+// Operations returns the names of the registered operations, sorted.
+func (s *Server) Operations() []string { return slices.Sorted(maps.Keys(s.ops)) }
+
+func register[Req, Resp any](s *Server, op string, k kind, h func(context.Context, Req, Progress) (Resp, error)) {
 	if _, ok := s.ops[op]; ok {
 		panic(fmt.Sprintf("rpc: operation %q is registered twice", op))
 	}
-	s.ops[op] = operation{exclusive: exclusive, prepare: func(data []byte) (call, error) {
+	s.ops[op] = operation{kind: k, prepare: func(data []byte) (call, error) {
 		var req Req
 		if len(data) == 0 || string(data) == "null" {
 			return nil, Invalid("req is required")
@@ -334,14 +355,16 @@ func (s *Server) prepare(line []byte) (name string, op operation, do call, err e
 	return name, op, do, err
 }
 
-// run makes a prepared call, for an exclusive operation once it is its turn.
+// run makes a prepared call, for an operation of Handle once it is its turn.
 func (s *Server) run(attached, running context.Context, op operation, do call, p Progress) (result json.RawMessage, d time.Duration, err error) {
 	ctx := attached
-	if op.exclusive {
-		select {
-		case s.writing <- struct{}{}:
-			defer func() { <-s.writing }()
-		case <-attached.Done():
+	if op.kind != reading {
+		if op.kind == changing {
+			select {
+			case s.writing <- struct{}{}:
+				defer func() { <-s.writing }()
+			case <-attached.Done():
+			}
 		}
 		// Both may have been the case.
 		if attached.Err() != nil {

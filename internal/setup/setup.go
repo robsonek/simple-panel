@@ -82,6 +82,9 @@ type Setup struct {
 	address     func() (netip.Addr, error)
 	request     func(ctx context.Context, password string) (status int, err error)
 	greeting    func(ctx context.Context, address string) (string, error)
+	backupsOn   func(context.Context, sysrun.Runner, rpc.Progress) (key string, created bool, err error)
+
+	recoveryKey string // to be shown at the end, or ""
 }
 
 // New returns a Setup that starts programs with r and tells the user on out what
@@ -99,6 +102,9 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		certify:     agent.CertifyPanel,
 		address:     serverAddress,
 		greeting:    sshd.Greeting,
+		backupsOn: func(ctx context.Context, r sysrun.Runner, p rpc.Progress) (string, bool, error) {
+			return agent.New(r).SetUpBackups(ctx, p)
+		},
 	}
 	s.request = s.requestPanel
 	s.steps = []step{
@@ -111,6 +117,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		{"Installing nginx", s.nginx},
 		{"Installing PHP " + defaultPHP, s.php},
 		{"Installing MariaDB, for programs on this server only", s.mariadb},
+		{"Turning on daily backups", s.backups},
 		{"Putting the panel behind a password on port 8443", s.panel},
 		{"Blocking addresses that guess passwords", s.fail2ban},
 		{"Checking that the panel answers", s.finish},

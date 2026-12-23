@@ -1,0 +1,25 @@
+--unshare-ipc
+--unshare-pid
+--unshare-uts
+--unshare-cgroup-try
+--die-with-parent
+--new-session
+--cap-drop ALL
+--cap-add CAP_DAC_READ_SEARCH
+--ro-bind /usr /usr
+--symlink usr/bin /bin
+--symlink usr/lib /lib
+--symlink usr/lib64 /lib64
+--dev /dev
+--bind /var/lib/simple-panel/backup/tmp /tmp
+--unshare-net
+--bind /var/backups/simple-panel /repository
+--ro-bind /var/www/a.test /files
+--ro-bind /var/lib/simple-panel/backup/staging/sp_a_test_52dcf5/databases /databases
+--ro-bind /var/lib/simple-panel/backup/staging/sp_a_test_52dcf5/site.json /site.json
+-- /usr/bin/restic -r /repository
+--retry-lock 20m
+--no-cache backup
+--json
+--host a.test
+--exclude /files/.sp /files /databases /site.json

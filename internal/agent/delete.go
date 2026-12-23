@@ -18,37 +18,115 @@ import (
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
-// deleteSite implements api.OpSiteDelete. Every step can be repeated, and the
-// record of the account, by which the panel knows that the site is its own, goes
-// last. An interrupted deletion therefore continues when it is requested again.
+// deleteSite implements api.OpSiteDelete.
 func (a *Agent) deleteSite(ctx context.Context, ref api.SiteRef, p rpc.Progress) (struct{}, error) {
-	domain := ref.Domain
+	return struct{}{}, a.DeleteSite(ctx, ref.Domain, false, p)
+}
+
+// DeleteSite deletes a site after a last backup of it. withoutBackup is for the command
+// of root only.
+//
+// The backup comes before anything else, while the site still works. So if it fails,
+// nothing has happened to the site, and it can go on as before. The price is that what
+// the site writes from then on until it is stopped is not in the backup.
+func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, withoutBackup bool, p rpc.Progress) error {
 	if len(domain.String()) > maxDomain {
-		return struct{}{}, nil // there cannot be such a site
+		return nil // there cannot be such a site
 	}
+	known, err := a.deletable(domain)
+	if err != nil {
+		return err
+	}
+	if known && !withoutBackup {
+		needed, err := a.needsLastBackup(domain)
+		if err != nil {
+			return err
+		}
+		if needed {
+			p("Making a last backup of the site")
+			if err := a.lastBackup(ctx, domain, p); err != nil {
+				return err
+			}
+		}
+	}
+	releaseSite, err := a.lockSite(ctx, domain, p)
+	if err != nil {
+		return err
+	}
+	defer releaseSite()
+	if err := a.finishRestore(ctx, domain); err != nil {
+		return rpc.Failed("a restore of the site was cut off and could not be undone", err)
+	}
+	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+	if err != nil {
+		return rpc.Failed("another command is changing this server, try again in a moment", err)
+	}
+	defer release()
+	return a.removeSite(ctx, domain, p)
+}
+
+// needsLastBackup reports whether there is something to back up before a site is
+// deleted. Of a site that was not completely created there may be nothing. An interrupted
+// deletion had its backup, and now half of the site may be gone. But as long as its
+// virtual host is there, which goes first, the site has worked since then.
+func (a *Agent) needsLastBackup(domain ident.Domain) (bool, error) {
+	kind, err := a.unfinished(domain.String())
+	if err != nil {
+		return false, err
+	}
+	if kind == markDelete {
+		return a.exists(vhostPath(domain))
+	}
+	if ok, err := a.exists(specPath(domain)); ok || err != nil {
+		return ok, err
+	}
+	dbs, err := a.loadDatabases()
+	return len(dbs.of(domain)) > 0, err
+}
+
+// deletable reports whether the panel has created a site, and refuses if it cannot be
+// deleted.
+func (a *Agent) deletable(domain ident.Domain) (bool, error) {
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return false, err
+	}
+	acct, ok := accts.Users[ident.DeriveSiteUser(domain).String()]
+	if !ok || acct.Domain != domain {
+		return false, nil
+	}
+	mounts, err := a.mountsIn(siteHome(domain))
+	if err == nil && len(mounts) > 0 {
+		err = rpc.Conflict(fmt.Sprintf("%s is a mount point, unmount it first", mounts[0]))
+	}
+	return true, err
+}
+
+// removeSite deletes everything of a site. Every step can be repeated, and the record of
+// the account, by which the panel knows that the site is its own, goes last. An
+// interrupted deletion therefore continues when it is requested again. The caller has
+// changeLock.
+func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progress) error {
 	defer a.begin(domain)()
+	known, err := a.deletable(domain)
+	if err != nil {
+		return err
+	}
+	if !known {
+		// Whatever has these names is not from the panel, except for the marker of
+		// a deletion that was interrupted at its very end.
+		return a.remove(markerPath(domain.String()))
+	}
 	user := ident.DeriveSiteUser(domain).String()
 	accts, err := a.loadAccounts()
 	if err != nil {
-		return struct{}{}, err
+		return err
 	}
-	acct, ok := accts.Users[user]
-	if !ok || acct.Domain != domain {
-		// Whatever has these names is not from the panel, except for the marker of
-		// a deletion that was interrupted at its very end.
-		return struct{}{}, a.remove(markerPath(domain.String()))
-	}
+	acct := accts.Users[user]
 	home := siteHome(domain)
-	mounts, err := a.mountsIn(home)
-	if err != nil {
-		return struct{}{}, err
-	}
-	if len(mounts) > 0 {
-		return struct{}{}, rpc.Conflict(fmt.Sprintf("%s is a mount point, unmount it first", mounts[0]))
-	}
 
 	if err := a.mark(domain.String(), markDelete); err != nil {
-		return struct{}{}, err
+		return err
 	}
 	removeAll := func(path string) func() error {
 		return func() error { return os.RemoveAll(a.at(path)) }
@@ -59,11 +137,9 @@ func (a *Agent) deleteSite(ctx context.Context, ref api.SiteRef, p rpc.Progress)
 	}{
 		{"Removing the site from nginx", func() error { return a.removeVhost(ctx, domain) }},
 		{"Stopping PHP", func() error { return a.removeFPM(ctx, user) }},
-		{"Removing the cron jobs", func() error { return a.removeCron(ctx, ref.Domain) }},
+		{"Removing the cron jobs", func() error { return a.removeCron(ctx, domain) }},
 		{"Ending the SSH access of the site", func() error { return a.removeSSH(ctx, user, acct.UID) }},
 		{"Ending the processes of the site", func() error { return a.killAll(ctx, acct.UID) }},
-		// Nothing of the site runs any more, and its data is still complete: a
-		// last backup belongs here, before the next two steps.
 		{"Deleting the databases of the site", func() error { return a.dropSiteDatabases(ctx, domain) }},
 		{"Deleting the files of the site", func() error { return a.removeTree(ctx, home) }},
 		{"Deleting the system user", func() error { return a.removeAccount(ctx, user) }},
@@ -98,10 +174,10 @@ func (a *Agent) deleteSite(ctx context.Context, ref api.SiteRef, p rpc.Progress)
 			err = rpc.Failed("the deletion did not finish, delete the site again", fmt.Errorf("step %d: %w", i+1, err))
 		}
 		if err != nil {
-			return struct{}{}, err
+			return err
 		}
 	}
-	return struct{}{}, nil
+	return nil
 }
 
 // removeVhost makes nginx forget a site. It always reloads nginx, because the

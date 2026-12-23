@@ -599,6 +599,12 @@ fieldset + fieldset:not([hidden]) {
 	white-space: pre-line;
 }
 
+/* Several problems, one per line. */
+.multiline {
+	overflow-wrap: anywhere;
+	white-space: pre-line;
+}
+
 .job-facts {
 	display: flex;
 	flex-wrap: wrap;

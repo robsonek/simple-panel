@@ -1,0 +1,78 @@
+{{define "content" -}}
+{{with .Data -}}
+{{template "site-header" .}}
+{{$site := . -}}
+{{$disabled := or (eq .Status "working") .Tab.Locked (not .Tab.List.Ready) -}}
+{{if .Tab.List.Running}}<div hx-get="/sites/{{.ID}}/backups/wait" hx-trigger="every 5s" hx-swap="none"></div>{{end}}
+{{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
+{{if .Tab.Unknown}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .Tab.Unknown)}}</div>
+{{- else if not .Tab.List.Ready -}}
+<div class="alert alert-danger form-card" role="alert">
+  <p class="mb-1">This server makes no backups yet. To set them up, run on the server:</p>
+  <code>sudo simple-panel setup</code>
+</div>
+{{- end}}
+{{if .Tab.List.Running}}<div class="alert alert-info form-card" role="status">A backup or a restore is running. This page shows when it has ended.</div>{{end}}
+{{range .Tab.Places}}{{$place := .}}{{with .Site -}}
+{{if .Error}}<div class="alert alert-danger form-card" role="alert"><strong>{{$place.Title}}:</strong> the last backup of this site failed: <span class="multiline">{{.Error}}</span></div>{{end}}
+{{if .Note}}<div class="alert alert-warning form-card" role="status"><strong>{{$place.Title}}:</strong> {{.Note}}</div>{{end}}
+{{- end}}{{end}}
+<section class="card form-card mb-3" aria-labelledby="list-title">
+  <div class="card-body">
+    <h2 id="list-title">Backups</h2>
+    <p>Each one has the files, the databases and the settings of the site.{{if .Tab.List.Ready}} It is kept for {{.Tab.Kept}}. All sites are backed up together, see <a href="/backups">Backups</a>.{{end}}</p>
+    {{if and .Tab.List.Ready (not .Tab.Recent)}}<p>There is no backup of this site yet.</p>{{end}}
+    <form method="post" action="/sites/{{.ID}}/backups/run">
+      <fieldset{{if or $disabled .Tab.List.Running}} disabled{{end}}>
+        {{template "site-version" .}}
+        <button class="btn">Back up now</button>
+      </fieldset>
+    </form>
+  </div>
+  {{if .Tab.Recent}}{{template "backup-table" .Tab.Recent}}{{end}}
+  {{with .Tab.Older -}}
+  <details class="card-body">
+    <summary>{{len .}} older backups</summary>
+    {{template "backup-table" .}}
+  </details>
+  {{- end}}
+</section>
+{{if .Tab.Choices -}}
+<form class="card form-card" id="restore" method="post" action="/sites/{{.ID}}/backups/restore">
+<fieldset{{if or $disabled .Tab.List.Running}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Restore</h2>
+    <p>This replaces the present state of the site. A backup of that is made first, so you can go back.</p>
+    {{template "select" (args "name" "backup" "label" "Backup" "options" .Tab.Choices "error" .Tab.Error)}}
+    <fieldset class="mb-3 choices">
+      <legend class="form-label">What to restore</legend>
+      <label class="form-check" for="what-both"><input class="form-check-input" type="radio" id="what-both" name="what" value="both"{{if eq .Tab.What "both"}} checked{{end}}><span class="form-check-label">Files and databases</span></label>
+      <label class="form-check" for="what-files"><input class="form-check-input" type="radio" id="what-files" name="what" value="files"{{if eq .Tab.What "files"}} checked{{end}}><span class="form-check-label">Only the files</span></label>
+      <label class="form-check" for="what-databases"><input class="form-check-input" type="radio" id="what-databases" name="what" value="databases"{{if eq .Tab.What "databases"}} checked{{end}}><span class="form-check-label">Only the databases</span></label>
+    </fieldset>
+    <p>You confirm the next step with a code.</p>
+    <div><button class="btn btn-danger">Continue</button></div>
+  </section>
+</fieldset>
+</form>
+{{- else if .Tab.Error}}<div class="form-card">{{template "alert" (args "kind" "danger" "text" .Tab.Error)}}</div>{{end}}
+{{- end}}
+{{- end}}
+
+{{/* Argument: a list of siteBackup. */}}
+{{define "backup-table" -}}
+<table class="table table-vcenter card-table list-table">
+  <thead><tr><th>Time</th><th>Place</th><th>Size</th><th>Remark</th></tr></thead>
+  <tbody>
+    {{range . -}}
+    <tr>
+      <td class="list-title">{{template "time" .Time}}</td>
+      <td>{{.Where}}</td>
+      <td>{{size .Size}}</td>
+      <td>{{.Remark}}</td>
+    </tr>
+    {{end -}}
+  </tbody>
+</table>
+{{- end}}

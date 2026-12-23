@@ -18,8 +18,11 @@
 # versions of the .deb in /tmp; for tests of install.sh, see needs_repos, signed
 # package repositories, which takes Docker and gpg on this machine; for tests of
 # certificates, see needs_pebble, the ACME server Pebble, which is kept in
-# dist/pebble.
-# A test that leaves $reboot_file behind is run again after a reboot.
+# dist/pebble; for tests of backups, see needs_s3, the S3 server versitygw, which is
+# kept in dist/versitygw.
+# A test that leaves $reboot_file behind is run again after a reboot. One that leaves
+# $handover_dir behind is run again in a new clone, which gets only that directory, as
+# $handover_file.
 # A clone is deleted when its test passes and kept when it fails. This script
 # never deletes any instance other than the sp-test-* clones it created.
 #
@@ -33,6 +36,8 @@ dir=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$dir/../.." && pwd)
 lima_home=${LIMA_HOME:-$HOME/.lima}
 reboot_file=/var/lib/sp-test-reboot
+handover_dir=/var/lib/sp-test-handover
+handover_file=/tmp/sp-handover.tar
 
 die() {
 	echo "run.sh: $*" >&2
@@ -144,7 +149,7 @@ guest_arch() {
 # needs_packages PATTERNS tells whether these tests install the package.
 needs_packages() {
 	case $1 in
-	*Package* | *Setup* | *SSHConfirm* | *Fail2ban* | *PHPUpgrade* | *PHPInstall*) ;;
+	*Package* | *Setup* | *SSHConfirm* | *Fail2ban* | *PHPUpgrade* | *PHPInstall* | *Upgrade* | *Disaster*) ;;
 	*) return 1 ;;
 	esac
 }
@@ -176,6 +181,36 @@ needs_pebble() {
 	*TLS*) ;;
 	*) return 1 ;;
 	esac
+}
+
+# needs_s3 PATTERNS tells whether these tests have a remote repository on S3.
+needs_s3() {
+	case $1 in
+	*Backup* | *Disaster*) ;;
+	*) return 1 ;;
+	esac
+}
+
+# get_s3 DIR puts an S3 server into DIR. To update, take the version and the digests
+# of a release from https://github.com/versity/versitygw/releases.
+get_s3() {
+	local arch file digest cache=$root/dist/versitygw version=v1.12.0
+	arch=$(guest_arch)
+	case $arch in
+	arm64) arch=arm64 digest=3d7f2cf798db0d50029af945a713cf0377b67a50d314b0ad3f4b0fe47970d7b6 ;;
+	amd64) arch=x86_64 digest=15b44981a0e50e3c96eaa44c416b396a12122fe3f625e71f2db1c26cf36d508e ;;
+	esac
+	file=versitygw_${version}_Linux_$arch
+	mkdir -p "$cache"
+	if ! echo "$digest  $cache/$file.tar.gz" | shasum -a 256 --check --status 2>/dev/null; then
+		curl -fsSL -o "$cache/$file.part" "https://github.com/versity/versitygw/releases/download/$version/$file.tar.gz" || return
+		echo "$digest  $cache/$file.part" | shasum -a 256 --check --status || {
+			echo "$file.tar.gz has another digest than expected" >&2
+			return 1
+		}
+		mv "$cache/$file.part" "$cache/$file.tar.gz" || return
+	fi
+	tar -xzf "$cache/$file.tar.gz" -O "$file/versitygw" >"$1/versitygw" && chmod 755 "$1/versitygw"
 }
 
 # get_pebble DIR puts the ACME server of Let's Encrypt for tests, and its DNS
@@ -269,8 +304,9 @@ delete_clone() {
 # send_files NAME BUILD_DIR copies what the tests need into the guest. A reboot
 # empties /tmp.
 send_files() {
-	local files=("$2/vm.test" "$2/simple-panel") more
-	for more in simple-panel_old.deb simple-panel_new.deb repos.tar pebble pebble-challtestsrv; do
+	# The units are for tests of backups that do not install the package.
+	local files=("$2/vm.test" "$2/simple-panel" "$root/packaging/simple-panel-backup.service" "$root/packaging/simple-panel-backup.timer") more
+	for more in simple-panel_old.deb simple-panel_new.deb repos.tar pebble pebble-challtestsrv versitygw; do
 		[ ! -f "$2/$more" ] || files+=("$2/$more")
 	done
 	lima copy "${files[@]}" "$1:/tmp/"
@@ -291,6 +327,19 @@ after_reboot() {
 	lima stop "$1" >&2 && lima start "$1" >&2 && send_files "$1" "$3" >&2 && test_in "$1" "$2"
 }
 
+# in_new_clone SOURCE NAME PATTERN BUILD_DIR runs the tests again in a new clone with
+# the same name, if they have left something for it.
+in_new_clone() {
+	local file=$4/$2.handover
+	lima shell --workdir / "$2" sudo sh -c "[ ! -e $handover_dir ] || tar -C $handover_dir -cf - ." >"$file" || return
+	[ -s "$file" ] || return 0
+	echo "Losing $2 and starting a new one..."
+	delete_clone "$2" >&2 && lima clone "$1" "$2" >&2 && lima start "$2" >&2 && send_files "$2" "$4" >&2 &&
+		lima copy "$file" "$2:$handover_file" >&2 &&
+		lima shell --workdir / "$2" sudo install -m 0755 /tmp/simple-panel /usr/bin/simple-panel >&2 &&
+		test_in "$2" "$3"
+}
+
 # run_in_clone SOURCE NAME PATTERN BUILD_DIR
 # Returns 0 and deletes the clone if the tests matching PATTERN pass.
 run_in_clone() {
@@ -309,7 +358,8 @@ run_in_clone() {
 		lima shell --workdir / "$name" sudo install -m 0755 \
 			/tmp/simple-panel /usr/bin/simple-panel >>"$log" 2>&1 &&
 		test_in "$name" "$pattern" >"$build/$name.out" 2>&1 &&
-		after_reboot "$name" "$pattern" "$build" >>"$build/$name.out" 2>>"$log"; then
+		after_reboot "$name" "$pattern" "$build" >>"$build/$name.out" 2>>"$log" &&
+		in_new_clone "$source" "$name" "$pattern" "$build" >>"$build/$name.out" 2>>"$log"; then
 		cat "$build/$name.out"
 		delete_clone "$name" >>"$log" 2>&1 || echo "warning: could not delete $name"
 		# go test exits 0 when nothing matches; that must not look like a pass.
@@ -412,6 +462,7 @@ run_tests() {
 	! needs_packages "$*" || build_packages "$build"
 	! needs_repos "$*" || build_repos "$build"
 	! needs_pebble "$*" || get_pebble "$build"
+	! needs_s3 "$*" || get_s3 "$build"
 
 	# shellcheck disable=SC2064 # expand id and build now, they are local
 	trap "interrupted '$id' '$build'" INT TERM
@@ -465,7 +516,7 @@ run_dev() {
 	fi
 	mkdir -p "$build"
 	build_binaries "$build"
-	lima copy "$build/vm.test" "$build/simple-panel" "$dev:/tmp/"
+	send_files "$dev" "$build"
 	rm -rf "$build"
 	lima shell --workdir / "$dev" sudo install -m 0755 /tmp/simple-panel /usr/bin/simple-panel
 	echo "Starting the panel..."

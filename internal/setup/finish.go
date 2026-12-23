@@ -113,8 +113,17 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 		line("  Emergency password of %s, for the console of your provider:", s.record.AdminUser)
 		line("                 %s", emergency)
 	}
+	if s.recoveryKey != "" {
+		line("\nBACKUPS")
+		line("  Every night, in /var/backups/simple-panel on this server, and kept for 14 days.")
+		line("  Recovery key:  %s", s.recoveryKey)
+		line("                 Nobody can read a backup without it. Keep it somewhere else than on this server:")
+		line("                 if the server is lost, you need it to get your sites back.")
+		line("  Backups on this server do not help if its disk breaks. To have them elsewhere too, on S3 or SFTP, run:")
+		line("                 sudo simple-panel backup setup")
+	}
 	if gate != "" {
-		line("\nThe passwords and the link are not stored in clear text and are not shown again. Save them now.")
+		line("\nThe passwords and the link are not stored in clear text. They and the recovery key are not shown again. Save them now.")
 	}
 	if conf.Passwords() || conf.Root {
 		line("\nNEXT STEP")

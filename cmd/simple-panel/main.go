@@ -17,6 +17,8 @@ const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--ad
        simple-panel access allow ADDRESS|NETWORK... | --any
        simple-panel access reset
        simple-panel user reset LOGIN
+       simple-panel site delete DOMAIN [--without-backup]
+       simple-panel backup setup | retention | run | list | restore
        simple-panel serve [--listen unix:PATH|HOST:PORT] [--db PATH] [--agent-socket PATH] [--socket-group NAME]
        simple-panel agent [--socket PATH] [--user NAME]
        simple-panel version
@@ -51,6 +53,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return accessCommand(context.Background(), args[1:], stdout, stderr)
 	case "user":
 		return userCommand(context.Background(), args[1:], stdout, stderr)
+	case "site":
+		return siteCommand(context.Background(), args[1:], stdout, stderr)
+	case "backup":
+		return backupCommand(context.Background(), args[1:], stdout, stderr)
+	case "panel-copy": // internal, started by a backup
+		return panelCopy(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
 	case "hook": // internal, started by apt and certbot
 		return hookCommand(context.Background(), args[1:], stdout, stderr)
 	case "setup-link": // internal, started by package setup

@@ -108,3 +108,14 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	}
 	return nil
 }
+
+// backups makes the repository on this server. Its key is shown at the end, like the
+// other secrets, but unlike them it is stored, because every backup needs it. So an
+// interrupted setup loses nothing.
+func (s *Setup) backups(ctx context.Context) error {
+	key, created, err := s.backupsOn(ctx, s.run, s.note)
+	if created || !s.record.Finished {
+		s.recoveryKey = key
+	}
+	return err
+}

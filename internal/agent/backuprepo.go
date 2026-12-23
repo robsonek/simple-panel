@@ -1,0 +1,844 @@
+package agent
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+const (
+	resticProgram = "/usr/bin/restic"
+	sshKeygen     = "/usr/bin/ssh-keygen"
+	sshKeyscan    = "/usr/bin/ssh-keyscan"
+
+	// Where restic finds things in its sandbox.
+	sandboxRepository = "/repository"
+	sandboxFiles      = "/files"
+	sandboxDatabases  = "/databases"
+	sandboxRecord     = "/site.json"
+
+	// probeTimeout is how long a repository may take for a small answer. restic
+	// itself would try again for 15 minutes, also if the credentials are wrong.
+	probeTimeout = time.Minute
+
+	// listTimeout is for everything that reads only what is about snapshots.
+	listTimeout = 15 * time.Minute
+
+	repositoryLockWait = 10 * time.Minute
+
+	// Every change of a repository on the way needs its turn, and restic asks again.
+	retryLock = "20m"
+)
+
+// RemoteConfig says where the remote repository is. Exactly one of S3 and SFTP is
+// set. It has secrets.
+type RemoteConfig struct {
+	S3   *S3Config   `json:",omitempty"`
+	SFTP *SFTPConfig `json:",omitempty"`
+	// AppendOnly: this server must not and maybe cannot delete anything there.
+	AppendOnly bool
+}
+
+type S3Config struct {
+	Endpoint, Bucket, Prefix, Region string
+	AccessKey, SecretKey             string
+}
+
+type SFTPConfig struct {
+	User, Host, Path string
+	Port             int
+}
+
+var (
+	bucketName  = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
+	keyPrefix   = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
+	regionName  = regexp.MustCompile(`^[A-Za-z0-9-]{1,50}$`)
+	sftpUser    = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
+	hostName    = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+	sftpPath    = regexp.MustCompile(`^/?[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
+	accessKeyID = regexp.MustCompile(`^[!-~]{1,256}$`)
+)
+
+// Check says what is wrong with the address of a repository. It does not repeat
+// secrets.
+func (c RemoteConfig) Check() error {
+	switch {
+	case (c.S3 == nil) == (c.SFTP == nil):
+		return errors.New("choose either S3 or SFTP")
+	case c.S3 != nil:
+		return c.S3.check()
+	}
+	return c.SFTP.check()
+}
+
+func (c *S3Config) check() error {
+	u, err := url.Parse(c.Endpoint)
+	switch {
+	case err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Hostname() == "" || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "":
+		return errors.New("the endpoint must be an address such as https://s3.eu-central-1.amazonaws.com, without the bucket")
+	case !bucketName.MatchString(c.Bucket):
+		return errors.New("this is not the name of a bucket")
+	case c.Prefix != "" && !keyPrefix.MatchString(c.Prefix):
+		return errors.New("the prefix can have letters, digits, . _ - and / between its parts")
+	case c.Region != "" && !regionName.MatchString(c.Region):
+		return errors.New("this is not the name of a region")
+	case !accessKeyID.MatchString(c.AccessKey):
+		return errors.New("the access key is missing or has characters that it cannot have")
+	case !accessKeyID.MatchString(c.SecretKey):
+		return errors.New("the secret key is missing or has characters that it cannot have")
+	}
+	return nil
+}
+
+func (c *SFTPConfig) check() error {
+	switch {
+	case !sftpUser.MatchString(c.User):
+		return errors.New("this is not a user name")
+	case !hostName.MatchString(c.Host) && net.ParseIP(c.Host) == nil:
+		return errors.New("this is not the name or address of a server")
+	case c.Port < 1 || c.Port > 65535:
+		return errors.New("the port must be a number from 1 to 65535")
+	case !sftpPath.MatchString(c.Path):
+		return errors.New("the directory can have letters, digits, . _ - and / between its parts")
+	}
+	return nil
+}
+
+// repository is a place for backups together with everything that opens it.
+type repository struct {
+	place    string // api.BackupLocal or api.BackupRemote
+	password string
+	remote   *RemoteConfig // nil for the local one
+	// For SFTP, files of root.
+	key, knownHosts string
+}
+
+func (r *repository) address() string {
+	switch {
+	case r.remote == nil:
+		return sandboxRepository
+	case r.remote.S3 != nil:
+		c := r.remote.S3
+		return "s3:" + strings.TrimRight(c.Endpoint, "/") + "/" + path.Join(c.Bucket, c.Prefix)
+	}
+	c := r.remote.SFTP
+	// The second slash belongs to an absolute path. Others begin at the home directory.
+	return "sftp://" + c.User + "@" + net.JoinHostPort(c.Host, strconv.Itoa(c.Port)) + "/" + c.Path
+}
+
+// title is how messages call the repository.
+func (r *repository) title() string { return "the " + r.place + " repository" }
+
+func (r *repository) appendOnly() bool { return r.remote != nil && r.remote.AppendOnly }
+
+func (r *repository) lock() string { return "/run/simple-panel-backup-" + r.place + ".lock" }
+
+// hide takes everything secret about a repository out of a message.
+func (r *repository) hide(message string) string {
+	secrets := []string{r.password}
+	if r.remote != nil && r.remote.S3 != nil {
+		secrets = append(secrets, r.remote.S3.SecretKey, r.remote.S3.AccessKey)
+	}
+	for _, secret := range secrets {
+		message = strings.ReplaceAll(message, secret, "[hidden]")
+	}
+	return message
+}
+
+func (a *Agent) readKey(path string) (string, error) {
+	data, err := os.ReadFile(a.at(path))
+	key := strings.TrimSpace(string(data))
+	if err == nil && key == "" {
+		err = fmt.Errorf("%s is empty", path)
+	}
+	return key, err
+}
+
+func (a *Agent) localRepository() (*repository, error) {
+	key, err := a.readKey(localKeyPath)
+	return &repository{place: api.BackupLocal, password: key}, err
+}
+
+// remoteRepository returns nil if none is set up.
+func (a *Agent) remoteRepository() (*repository, error) {
+	config := new(RemoteConfig)
+	if ok, err := a.readJSON(remotePath, config); err != nil || !ok {
+		return nil, err
+	}
+	if err := config.Check(); err != nil {
+		return nil, fmt.Errorf("%s: %w", remotePath, err)
+	}
+	key, err := a.readKey(remoteKeyPath)
+	return &repository{place: api.BackupRemote, password: key, remote: config, key: sftpKeyPath, knownHosts: sftpHostsPath}, err
+}
+
+// repositories returns the local repository and, if there is one, the remote one.
+func (a *Agent) repositories() ([]*repository, error) {
+	if err := a.backupsReady(); err != nil {
+		return nil, err
+	}
+	local, err := a.localRepository()
+	if err != nil {
+		return nil, err
+	}
+	remote, err := a.remoteRepository()
+	if err != nil || remote == nil {
+		return []*repository{local}, err
+	}
+	return []*repository{local, remote}, nil
+}
+
+// repositoriesAt returns the repository in one place, or all if that is empty.
+func (a *Agent) repositoriesAt(place string) ([]*repository, error) {
+	repos, err := a.repositories()
+	if err != nil || place == "" {
+		return repos, err
+	}
+	repos = slices.DeleteFunc(repos, func(r *repository) bool { return r.place != place })
+	if len(repos) == 0 {
+		return nil, rpc.Conflict("no remote repository is set up on this server; run \"sudo simple-panel backup setup\" there")
+	}
+	return repos, nil
+}
+
+// source is a file or directory of this server that a backup reads.
+type source struct{ path, as string }
+
+// resticCommand returns the call of restic in its sandbox.
+//
+// restic runs as root, because it has to read everything of a site, and opens files
+// by their paths, which the site can change at the same time: with a link in the
+// place of a directory, root would read files from elsewhere into the backup, and
+// the site would get them with a restore. So restic sees nothing but the directory
+// of the site, read-only, and what it needs itself. It has no /proc, which would
+// show the environment of processes of root, and it can read every file, but not
+// write to any that belongs to somebody else.
+//
+// The password and the keys are in the environment, which nothing in the sandbox can
+// read. ssh wants its key in a file. It is in a directory with a name that nobody can
+// guess, and the parent of that cannot be listed through a link, because restic does
+// not follow one at the end of a path.
+func (a *Agent) resticCommand(r *repository, sources []source, args ...string) sysrun.Cmd {
+	sandbox := []string{
+		"--unshare-ipc", "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try",
+		"--die-with-parent", "--new-session",
+		"--cap-drop", "ALL", "--cap-add", "CAP_DAC_READ_SEARCH",
+		"--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+		"--dev", "/dev",
+		"--bind", a.at(resticTempDir), "/tmp",
+	}
+	env := []string{"RESTIC_PASSWORD=" + r.password, "TMPDIR=/tmp", "HOME=/tmp", "RESTIC_PROGRESS_FPS=0.05"}
+	run := []string{resticProgram, "-r", r.address(), "--retry-lock", retryLock}
+	if r.remote == nil {
+		sandbox = append(sandbox, "--unshare-net", "--bind", a.at(localRepository), sandboxRepository)
+		run = append(run, "--no-cache")
+	} else {
+		for _, file := range []string{"/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/passwd", "/etc/ssl/certs", "/etc/ssl/openssl.cnf"} {
+			sandbox = append(sandbox, "--ro-bind-try", file, file)
+		}
+		sandbox = append(sandbox, "--bind", a.at(resticCacheDir), "/cache")
+		run = append(run, "--cache-dir", "/cache", "--cleanup-cache")
+	}
+	if r.remote != nil && r.remote.S3 != nil {
+		s3 := r.remote.S3
+		env = append(env, "AWS_ACCESS_KEY_ID="+s3.AccessKey, "AWS_SECRET_ACCESS_KEY="+s3.SecretKey)
+		if s3.Region != "" {
+			env = append(env, "AWS_DEFAULT_REGION="+s3.Region)
+		}
+	}
+	if r.remote != nil && r.remote.SFTP != nil {
+		dir := "/" + rand.Text()
+		sandbox = append(sandbox, "--ro-bind", a.at(r.key), dir+"/key", "--ro-bind", a.at(r.knownHosts), dir+"/known_hosts")
+		run = append(run, "-o", "sftp.args=-F none -i "+dir+"/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes"+
+			" -o UserKnownHostsFile="+dir+"/known_hosts -o ConnectTimeout=20 -o ServerAliveInterval=30")
+	}
+	for _, s := range sources {
+		sandbox = append(sandbox, "--ro-bind", a.at(s.path), s.as)
+	}
+	return sysrun.Cmd{Path: bubblewrap, Args: slices.Concat(sandbox, []string{"--"}, run, args), Env: env}
+}
+
+// restic runs a command that answers with little text. A failure tells what restic
+// complained about, without secrets.
+func (a *Agent) restic(ctx context.Context, r *repository, limit time.Duration, args ...string) (string, error) {
+	limited, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	res, err := a.run.Run(limited, a.resticCommand(r, nil, args...))
+	if err != nil && ctx.Err() == nil && limited.Err() != nil {
+		err = fmt.Errorf("no answer within %s", strings.TrimSuffix(limit.String(), "0s"))
+	}
+	return res.Stdout, r.explain(err, res.Stderr)
+}
+
+// explain adds the last thing that restic has said to an error.
+func (r *repository) explain(err error, said string) error {
+	if err == nil {
+		return nil
+	}
+	lines := strings.Split(tail(said), "\n")
+	// The last line may be a hint, such as the address of the repository.
+	last := lines[len(lines)-1]
+	for _, line := range lines {
+		if strings.HasPrefix(line, "Fatal: ") {
+			last = strings.TrimPrefix(line, "Fatal: ")
+		}
+	}
+	last = retrying.ReplaceAllString(last, "")
+	var exit *sysrun.ExitError
+	if last == "" {
+		return fmt.Errorf("%s: %w", r.title(), err)
+	}
+	if errors.As(err, &exit) {
+		return fmt.Errorf("%s: %s%w", r.title(), r.hide(last), quietly{exit})
+	}
+	return fmt.Errorf("%s: %w: %s", r.title(), err, r.hide(last))
+}
+
+// retrying is what restic says before the reason of a failure that it does not give up on.
+var retrying = regexp.MustCompile(`^\w+\([^)]*\) returned error, retrying after [^:]+: (\w+: )?`)
+
+// quietly keeps an error in the chain without saying anything about it. A program
+// that is wrapped by the sandbox has an exit status that means nothing to a user.
+type quietly struct{ err error }
+
+func (quietly) Error() string   { return "" }
+func (q quietly) Unwrap() error { return q.err }
+
+// repositoryState is what probe finds.
+type repositoryState int
+
+const (
+	repositoryUnknown  repositoryState = iota // it does not answer as expected
+	repositoryOpen                            // the password is right
+	repositoryMissing                         // there is none, but one could be made
+	repositoryOtherKey                        // the password is wrong
+)
+
+// probe finds out whether a repository can be opened. The error is nil only if it can.
+func (a *Agent) probe(ctx context.Context, r *repository) (repositoryState, error) {
+	_, err := a.restic(ctx, r, probeTimeout, "cat", "config")
+	var exit *sysrun.ExitError
+	switch {
+	case err == nil:
+		return repositoryOpen, nil
+	case errors.As(err, &exit) && exit.Code == 10:
+		return repositoryMissing, err
+	case errors.As(err, &exit) && exit.Code == 12:
+		return repositoryOtherKey, err
+	}
+	return repositoryUnknown, err
+}
+
+// lockRepository takes the lock of a repository, see backup.go. how is
+// syscall.LOCK_SH or syscall.LOCK_EX.
+func (a *Agent) lockRepository(ctx context.Context, r *repository, how int, wait time.Duration) (release func(), err error) {
+	limited, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	release, err = a.acquireAs(limited, r.lock(), how)
+	if err != nil && ctx.Err() == nil && limited.Err() != nil {
+		err = fmt.Errorf("%s is busy with something else", r.title())
+	}
+	return release, err
+}
+
+// clearLocks removes locks of restic that a killed process has left behind.
+func (a *Agent) clearLocks(ctx context.Context, r *repository) error {
+	if r.appendOnly() {
+		return nil
+	}
+	args := []string{"unlock"}
+	if r.remote == nil {
+		// Only this server uses it, so with the lock nobody else is at work. In the
+		// remote one restic removes only those that are old.
+		args = append(args, "--remove-all")
+	}
+	release, err := a.lockRepository(ctx, r, syscall.LOCK_EX, time.Second)
+	if err != nil {
+		return nil // it is in use, and will be cleared another time
+	}
+	defer release()
+	_, err = a.restic(ctx, r, listTimeout, args...)
+	return err
+}
+
+// snapshot is a backup of a site or of the panel.
+type snapshot struct {
+	ID     string
+	Host   string // the domain of the site, or panelHost
+	Time   time.Time
+	Size   int64
+	Reason string `json:",omitempty"` // api.BackupBeforeRestore, api.BackupBeforeDeletion or ""
+}
+
+const reasonTag = "reason="
+
+// snapshotsIn asks a repository for its snapshots, the oldest first. host is "" for
+// all.
+func (a *Agent) snapshotsIn(ctx context.Context, r *repository, host string) ([]snapshot, error) {
+	release, err := a.lockRepository(ctx, r, syscall.LOCK_SH, repositoryLockWait)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	args := []string{"snapshots", "--json", "--no-lock"}
+	if host != "" {
+		args = append(args, "--host", host)
+	}
+	limited, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
+	// Hundreds of sites with hourly backups are more than Run captures.
+	var out bytes.Buffer
+	c := a.resticCommand(r, nil, args...)
+	c.Stdout = &out
+	res, err := a.run.Run(limited, c)
+	if err != nil {
+		return nil, r.explain(err, res.Stderr)
+	}
+	var found []struct {
+		ID       string
+		Time     time.Time
+		Hostname string
+		Tags     []string
+		Summary  struct {
+			Size int64 `json:"total_bytes_processed"`
+		}
+	}
+	if err := json.Unmarshal(out.Bytes(), &found); err != nil {
+		return nil, fmt.Errorf("%s: the list of snapshots: %w", r.title(), err)
+	}
+	snaps := []snapshot{}
+	for _, f := range found {
+		if host != "" && f.Hostname != host {
+			continue
+		}
+		snap := snapshot{ID: f.ID, Host: f.Hostname, Time: f.Time.UTC(), Size: f.Summary.Size}
+		for _, tag := range f.Tags {
+			if reason, ok := strings.CutPrefix(tag, reasonTag); ok {
+				snap.Reason = reason
+			}
+		}
+		snaps = append(snaps, snap)
+	}
+	slices.SortStableFunc(snaps, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
+	return snaps, nil
+}
+
+// refreshSnapshots stores the list of snapshots of a repository for the panel, which
+// cannot wait for a remote one.
+func (a *Agent) refreshSnapshots(ctx context.Context, r *repository) ([]snapshot, error) {
+	snaps, err := a.snapshotsIn(ctx, r, "")
+	if err != nil {
+		return nil, err
+	}
+	return snaps, a.changeBackupState(func(*backupState) error { return a.writeJSON(snapshotsPath(r.place), snaps) })
+}
+
+// addSnapshot adds one to the list for the panel.
+func (a *Agent) addSnapshot(place string, snap snapshot) error {
+	return a.changeBackupState(func(*backupState) error {
+		var snaps []snapshot
+		if _, err := a.readJSON(snapshotsPath(place), &snaps); err != nil {
+			return err
+		}
+		return a.writeJSON(snapshotsPath(place), append(snaps, snap))
+	})
+}
+
+// resticOutput reads what "restic backup --json" writes.
+type resticOutput struct {
+	lineWriter
+	id      string
+	size    int64
+	leftOut int
+	broken  []string // what could not be read although it is there
+	said    []string // the last other lines
+}
+
+func (o *resticOutput) Write(p []byte) (int, error) {
+	o.line = o.read
+	return o.lineWriter.Write(p)
+}
+
+func (o *resticOutput) read(line string) {
+	var m struct {
+		Type     string `json:"message_type"`
+		Item     string
+		Error    struct{ Message string }
+		Snapshot string `json:"snapshot_id"`
+		Size     int64  `json:"total_bytes_processed"`
+	}
+	if json.Unmarshal([]byte(line), &m) != nil {
+		if o.said = append(o.said, line); len(o.said) > 20 {
+			o.said = o.said[1:]
+		}
+		return
+	}
+	switch m.Type {
+	case "summary":
+		o.id, o.size = m.Snapshot, m.Size
+	case "error":
+		text := m.Error.Message
+		switch {
+		// A site that works changes all the time. What went while restic was on its
+		// way is not missing in the backup.
+		case strings.HasSuffix(text, "no such file or directory"), strings.HasSuffix(text, "not a directory"), strings.HasSuffix(text, "too many levels of symbolic links"):
+		// Longer than any program can use. A site must not be able to keep itself from
+		// being deleted this way.
+		case strings.HasSuffix(text, "file name too long"):
+			o.leftOut++
+		default:
+			o.broken = append(o.broken, tail(text))
+		}
+	}
+}
+
+// savedBackup is a snapshot that has everything it should.
+type savedBackup struct {
+	ID      string
+	Size    int64
+	LeftOut int // files that nobody can read, because their paths are too long
+}
+
+// result says what became of a backup that ended with err.
+func (o *resticOutput) result(err error) (savedBackup, error) {
+	var exit *sysrun.ExitError
+	switch {
+	case err != nil && !(errors.As(err, &exit) && exit.Code == 3): // 3: not everything could be read
+		return savedBackup{}, err
+	case len(o.broken) > 0:
+		return savedBackup{ID: o.id}, fmt.Errorf("%d files could not be read, for example: %s", len(o.broken), o.broken[0])
+	case o.id == "":
+		return savedBackup{}, cmp.Or(err, errors.New("restic has made no snapshot"))
+	}
+	return savedBackup{o.id, o.size, o.leftOut}, nil
+}
+
+// save makes a snapshot of sources. If that fails, there is none.
+func (a *Agent) save(ctx context.Context, r *repository, host, reason string, sources []source, exclude ...string) (savedBackup, error) {
+	disks := []string{backupVarDir}
+	if r.remote == nil {
+		disks = append(disks, localRepository)
+	}
+	for _, disk := range disks {
+		if err := a.needSpace(disk, 0); err != nil {
+			return savedBackup{}, err
+		}
+	}
+	args := []string{"backup", "--json", "--host", host}
+	if reason != "" {
+		args = append(args, "--tag", reasonTag+reason)
+	}
+	for _, pattern := range exclude {
+		args = append(args, "--exclude", pattern)
+	}
+	for _, s := range sources {
+		args = append(args, s.as)
+	}
+	release, err := a.lockRepository(ctx, r, syscall.LOCK_SH, repositoryLockWait)
+	if err != nil {
+		return savedBackup{}, err
+	}
+	defer func() { release() }()
+
+	watched, stop := a.watchSpace(ctx, disks...)
+	defer stop()
+	out := new(resticOutput)
+	c := a.resticCommand(r, sources, args...)
+	c.Stdout, c.MergeStderr = out, true
+	_, err = a.run.Run(watched, c)
+	if full := spaceError(watched, err); full != err {
+		release()
+		release = func() {}
+		return savedBackup{}, errors.Join(full, a.dropUnfinished(r))
+	}
+	saved, err := out.result(err)
+	if err != nil {
+		if saved.ID != "" && !r.appendOnly() {
+			// It must not look like a complete one.
+			release()
+			release = func() {}
+			err = errors.Join(err, a.forget(context.WithoutCancel(ctx), r, []string{saved.ID}))
+		}
+		return savedBackup{}, r.explain(err, strings.Join(out.said, "\n"))
+	}
+	return saved, nil
+}
+
+// dropUnfinished removes what a backup has written that was stopped because the disk
+// got too full. Otherwise the disk would stay that full. Snapshots are not touched.
+func (a *Agent) dropUnfinished(r *repository) error {
+	if r.remote != nil {
+		return nil // only the cache was on this server
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
+	defer cancel()
+	if err := a.clearLocks(ctx, r); err != nil {
+		return err
+	}
+	release, err := a.lockRepository(ctx, r, syscall.LOCK_EX, repositoryLockWait)
+	if err != nil {
+		return err
+	}
+	defer release()
+	_, err = a.restic(ctx, r, listTimeout, "prune", "--max-unused", "unlimited")
+	return err
+}
+
+// forget deletes snapshots. Their data goes with the next prune.
+func (a *Agent) forget(ctx context.Context, r *repository, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	release, err := a.lockRepository(ctx, r, syscall.LOCK_EX, repositoryLockWait)
+	if err != nil {
+		return err
+	}
+	defer release()
+	for some := range slices.Chunk(ids, 200) {
+		if _, err := a.restic(ctx, r, listTimeout, append([]string{"forget"}, some...)...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fromSnapshot has read get a file of a snapshot, or a directory as a tar archive,
+// while restic writes it. read must return an error unless it got everything that it
+// needs. If restic fails, so does reading.
+func (a *Agent) fromSnapshot(ctx context.Context, r *repository, args []string, read func(context.Context, io.Reader) error) error {
+	release, err := a.lockRepository(ctx, r, syscall.LOCK_SH, repositoryLockWait)
+	if err != nil {
+		return err
+	}
+	defer release()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	out, in := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		c := a.resticCommand(r, nil, append([]string{"dump"}, args...)...)
+		c.Stdout = in
+		res, err := a.run.Run(ctx, c)
+		err = r.explain(err, res.Stderr)
+		in.CloseWithError(err)
+		done <- err
+	}()
+	readErr := read(ctx, out)
+	if readErr != nil {
+		cancel()
+	}
+	out.CloseWithError(cmp.Or(readErr, io.ErrClosedPipe))
+	// What restic complains about is the reason, unless it was stopped because
+	// reading had failed.
+	if err := <-done; readErr == nil || err != nil && !errors.Is(err, context.Canceled) {
+		return err
+	}
+	return readErr
+}
+
+// RemoteOptions are what root says about a remote repository.
+type RemoteOptions struct {
+	Config RemoteConfig
+	// RecoveryKey opens a repository that exists already. If it is empty, that of
+	// this server is used.
+	RecoveryKey string
+	// HostKey is the line of known_hosts for SFTP, see SFTPHostKeys.
+	HostKey string
+}
+
+// RemoteResult says what SetUpRemote has found.
+type RemoteResult struct {
+	Created bool // the repository is new
+	Sites   []StoredSite
+}
+
+// StoredSite is a site that a repository has backups of.
+type StoredSite struct {
+	Domain  string
+	Last    time.Time
+	Deleted bool // its last backup was made because it was about to be deleted
+}
+
+var (
+	// ErrOtherRecoveryKey means that the repository exists and needs another key.
+	ErrOtherRecoveryKey = errors.New("there is a repository already, and it needs another recovery key")
+
+	// ErrNoRepository means that a key was given for a repository that does not exist.
+	ErrNoRepository = errors.New("there is no repository at this place. Check the bucket and prefix or the directory. To create a new repository, leave the recovery key out")
+)
+
+// SetUpRemote adds a remote repository or replaces the settings of the present one,
+// after it has tested them. Only the command of root calls it.
+func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress) (RemoteResult, error) {
+	var none RemoteResult
+	if err := o.Config.Check(); err != nil {
+		return none, err
+	}
+	local, err := a.repositories()
+	if err != nil {
+		return none, err
+	}
+	password := cmp.Or(o.RecoveryKey, local[0].password)
+	r := &repository{place: api.BackupRemote, password: password, remote: &o.Config, key: sftpKeyPath, knownHosts: sftpHostsPath + ".new"}
+	if o.Config.SFTP != nil {
+		if err := a.writeFile(file{path: r.knownHosts, data: []byte(strings.TrimSpace(o.HostKey) + "\n"), mode: 0o600}); err != nil {
+			return none, err
+		}
+		defer a.remove(r.knownHosts)
+	}
+	result := none
+	p("Opening the repository")
+	switch state, err := a.probe(ctx, r); {
+	case state == repositoryOtherKey:
+		return none, ErrOtherRecoveryKey
+	case state == repositoryMissing && o.RecoveryKey != "":
+		return none, ErrNoRepository
+	case state == repositoryMissing:
+		p("Creating the repository")
+		if _, err := a.restic(ctx, r, 5*time.Minute, "init"); err != nil {
+			return none, err
+		}
+		result.Created = true
+	case err != nil:
+		return none, err
+	}
+	// This makes a lock of restic, which shows that this server can write there. An
+	// append-only account must be able to do that as well.
+	if _, err := a.restic(ctx, r, probeTimeout, "list", "keys"); err != nil {
+		return none, err
+	}
+	p("Reading what is in it")
+	snaps, err := a.snapshotsIn(ctx, r, "")
+	if err != nil {
+		return none, err
+	}
+	sites := map[string]StoredSite{}
+	for _, snap := range snaps { // the newest last
+		if snap.Host != panelHost {
+			sites[snap.Host] = StoredSite{snap.Host, snap.Time, snap.Reason == api.BackupBeforeDeletion}
+		}
+	}
+	for _, site := range sites {
+		result.Sites = append(result.Sites, site)
+	}
+	slices.SortFunc(result.Sites, func(a, b StoredSite) int { return strings.Compare(a.Domain, b.Domain) })
+
+	// The address goes last: without it there is no remote repository.
+	var txn sysrun.Txn
+	config, err := json.MarshalIndent(o.Config, "", "  ")
+	if err != nil {
+		return none, err
+	}
+	err = txn.Write(a.at(remoteKeyPath), []byte(password+"\n"), 0o600)
+	if err == nil && o.Config.SFTP != nil {
+		err = txn.Write(a.at(sftpHostsPath), []byte(strings.TrimSpace(o.HostKey)+"\n"), 0o600)
+	}
+	if err == nil {
+		err = txn.Write(a.at(remotePath), append(config, '\n'), 0o600)
+	}
+	if err != nil {
+		return none, errors.Join(err, txn.Rollback())
+	}
+	// What was known about the previous one says nothing about this one.
+	return result, a.changeBackupState(func(s *backupState) error {
+		delete(s.Places, api.BackupRemote)
+		return a.writeJSON(snapshotsPath(api.BackupRemote), snaps)
+	})
+}
+
+// EnsureSFTPKey returns the public key with which this server logs in for SFTP, and
+// makes one if there is none.
+func (a *Agent) EnsureSFTPKey(ctx context.Context) (public string, err error) {
+	if err := a.backupsReady(); err != nil {
+		return "", err
+	}
+	if ok, err := a.exists(sftpKeyPath); err != nil {
+		return "", err
+	} else if !ok {
+		name, _ := os.Hostname()
+		if _, err := a.run.Run(ctx, sysrun.Cmd{Path: sshKeygen, Args: []string{"-q", "-t", "ed25519", "-N", "", "-C", "simple-panel-backup@" + name, "-f", a.at(sftpKeyPath)}}); err != nil {
+			return "", withStderr(err)
+		}
+	}
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: sshKeygen, Args: []string{"-y", "-f", a.at(sftpKeyPath)}})
+	return strings.TrimSpace(res.Stdout), withStderr(err)
+}
+
+// SFTPHostKey asks a server for its host key. It returns the line for known_hosts and
+// the fingerprint, which only somebody who knows the server can confirm.
+func (a *Agent) SFTPHostKey(ctx context.Context, c SFTPConfig) (line, fingerprint string, err error) {
+	if err := c.check(); err != nil {
+		return "", "", err
+	}
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: sshKeyscan, Args: []string{"-T", "10", "-t", "ed25519,ecdsa,rsa", "-p", strconv.Itoa(c.Port), "--", c.Host}})
+	if err != nil {
+		return "", "", withStderr(err)
+	}
+	// In this order of preference.
+	for _, kind := range []string{"ssh-ed25519", "ecdsa-", "ssh-rsa"} {
+		for found := range strings.Lines(res.Stdout) {
+			if fields := strings.Fields(found); len(fields) == 3 && strings.HasPrefix(fields[1], kind) {
+				line = strings.Join(fields, " ")
+				fingerprint, err := a.FingerprintOf(ctx, line)
+				return line, fingerprint, err
+			}
+		}
+	}
+	return "", "", fmt.Errorf("no SSH server answers at %s, port %d", c.Host, c.Port)
+}
+
+// FingerprintOf returns the fingerprint of a line of known_hosts.
+func (a *Agent) FingerprintOf(ctx context.Context, line string) (string, error) {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: sshKeygen, Args: []string{"-l", "-f", "-"}, Stdin: strings.NewReader(line + "\n")})
+	if err != nil {
+		return "", withStderr(err)
+	}
+	fields := strings.Fields(res.Stdout)
+	if len(fields) < 2 {
+		return "", errors.New("ssh-keygen does not tell the fingerprint of the server")
+	}
+	return fields[1], nil
+}
+
+// cleanStaging deletes what interrupted backups have left. The caller has runLock,
+// and a directory that is in use belongs to a site whose lock is taken.
+func (a *Agent) cleanStaging(ctx context.Context) {
+	entries, err := os.ReadDir(a.at(stagingDir))
+	if err != nil {
+		return
+	}
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if acct, ok := accts.Users[entry.Name()]; ok {
+			release, err := a.acquireWithin(ctx, siteLock(acct.Domain), lockPoll)
+			if err != nil {
+				continue
+			}
+			defer release()
+		}
+		os.RemoveAll(a.at(filepath.Join(stagingDir, entry.Name())))
+	}
+}

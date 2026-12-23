@@ -83,7 +83,7 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
   {{template "site-version" .}}
   <section class="card-body">
     <h2>Delete a database</h2>
-    <p>This deletes the database with all its data, and its user. It cannot be undone.</p>
+    <p>This deletes the database with all its data, and its user. {{.Tab.Remains}}</p>
     <div class="mb-3">
       <label class="form-label" for="name">Database</label>
       <select class="form-select" id="name" name="name" required>

@@ -1,0 +1,108 @@
+{{define "content" -}}
+<h1>{{.Title}}</h1>
+{{with .Data -}}
+{{if .List.Running}}<div hx-get="/backups/wait" hx-trigger="every 5s" hx-swap="none"></div>{{end}}
+{{if .Unknown}}{{template "alert" (args "kind" "warning" "text" .Unknown)}}
+{{- else if not .List.Ready -}}
+<div class="alert alert-danger" role="alert">
+  <p class="mb-1">This server makes no backups yet. To set them up, run on the server:</p>
+  <code>sudo simple-panel setup</code>
+</div>
+{{- else -}}
+{{if .List.Running -}}
+<div class="alert alert-info" role="status">A backup of everything is running. This page shows when it has ended.</div>
+{{- end}}
+{{if .NoRemote -}}
+<div class="alert alert-warning" role="status">
+  <p class="mb-1">The backups are only on this server. If its disk breaks or somebody takes the server over, they are lost with the sites. To have them on S3 or SFTP as well, run on the server:</p>
+  <code>sudo simple-panel backup setup</code>
+</div>
+{{- end}}
+{{if .List.Next.IsZero -}}
+<div class="alert alert-danger" role="alert">
+  <p class="mb-1">There is no next backup: somebody has turned the timer off. To turn it on, run on the server:</p>
+  <code>sudo systemctl enable --now simple-panel-backup.timer</code>
+</div>
+{{- end}}
+{{range .Places -}}
+{{if .Stale}}<div class="alert alert-danger" role="alert"><strong>{{.Title}}:</strong> {{.Stale}}{{with .Error}} The last attempt did not succeed: <span class="multiline">{{.}}</span>{{end}}</div>
+{{- else if .Error}}<div class="alert alert-warning" role="status"><strong>{{.Title}}:</strong> the last backup is not complete: <span class="multiline">{{.Error}}</span></div>{{end}}
+{{if .CheckError}}<div class="alert alert-danger" role="alert"><strong>{{.Title}}:</strong> the last check has found a problem, so backups there may be damaged: <span class="multiline">{{.CheckError}}</span></div>{{end}}
+{{- end}}
+<section class="card form-card mb-3" aria-labelledby="places-title">
+  <div class="card-body">
+    <h2 id="places-title">Where the backups are</h2>
+    <p class="mb-0">Each backup has the files, databases and settings of every site, and the panel itself.{{if not .NoRemote}} If one place fails, the other goes on.{{end}}</p>
+  </div>
+  <ul class="entries">
+    {{range .Places -}}
+    <li>
+      <strong class="entry-title">{{.Title}}</strong> {{template "status-label" .}}
+      <dl class="facts">
+        <div><dt>Last success</dt><dd>{{if .LastSuccess.IsZero}}None yet{{else}}{{template "time" .LastSuccess}}{{end}}</dd></div>
+        {{if ne .LastRun .LastSuccess}}<div><dt>Last attempt</dt><dd>{{template "time" .LastRun}}</dd></div>{{end}}
+        <div><dt>Last check</dt><dd>{{if .CheckError}}Failed{{else if .Checked.IsZero}}None yet, it comes with the next backup{{else}}{{template "time" .Checked}}{{end}}</dd></div>
+        <div><dt>Kept for</dt><dd>{{if .KeepsAll}}As long as the storage keeps them. This server deletes nothing there.{{else}}{{$.Data.List.RetentionDays}} days{{end}}</dd></div>
+      </dl>
+    </li>
+    {{end -}}
+  </ul>
+</section>
+<section class="card form-card mb-3" aria-labelledby="schedule-title">
+  <div class="card-body">
+    <h2 id="schedule-title">Schedule</h2>
+    <p>{{if .List.Next.IsZero}}No backup is scheduled.{{else}}The next backup starts at about {{template "time" .List.Next}}.{{end}}</p>
+    <form method="post" action="/backups/schedule">
+      {{template "select" (args "name" "hours" "label" "Back up everything" "options" .Intervals "error" .Error)}}
+      <button class="btn btn-primary">Save</button>
+    </form>
+  </div>
+  <div class="card-body">
+    <form method="post" action="/backups/run">
+      <p>You can start four backups an hour yourself.</p>
+      <button class="btn"{{if .List.Running}} disabled{{end}}>Back up everything now</button>
+    </form>
+  </div>
+</section>
+{{range .Places}}{{if .Failing -}}
+<section class="card form-card mb-3">
+  <div class="card-body">
+    <h2>Sites without a new backup: {{.Title}}</h2>
+    <p class="mb-0">The earlier backups of these sites stay until a new one succeeds.</p>
+  </div>
+  <ul class="entries">
+    {{range .Failing}}<li><strong class="entry-title">{{.Domain}}</strong><p class="mb-0 multiline">{{.Error}}</p><p class="mb-0">{{if .LastSuccess.IsZero}}It has no backup there.{{else}}Its last backup there is from {{template "time" .LastSuccess}}.{{end}}</p></li>
+    {{end -}}
+  </ul>
+</section>
+{{- end}}{{end}}
+{{if .Deleted -}}
+<section class="card form-card mb-3" aria-labelledby="deleted-title">
+  <div class="card-body">
+    <h2 id="deleted-title">Deleted sites</h2>
+    <p class="mb-0">These are not on this server, but still have backups. The command brings a site back with its settings. It then shows up in the panel by itself.</p>
+  </div>
+  <ul class="entries">
+    {{range .Deleted}}<li><strong class="entry-title">{{.Domain}}</strong><p class="mb-1">Last backup from {{template "time" .Last}}{{if not .Until.IsZero}}, kept until {{.Until.Format "2 Jan 2006"}}{{end}}.</p><code>sudo simple-panel backup restore --site {{.Domain}}</code></li>
+    {{end -}}
+  </ul>
+</section>
+{{- end}}
+<section class="card form-card" aria-labelledby="root-title">
+  <div class="card-body">
+    <h2 id="root-title">Only on the server</h2>
+    <p class="mb-0">These are not possible in the panel, so that nobody who gets into it can harm the backups. Log in over SSH and run them there.</p>
+  </div>
+  <ul class="entries">
+    <li><p class="mb-1">Add or change the remote place:</p><code>sudo simple-panel backup setup</code></li>
+    <li><p class="mb-1">Keep backups for another time, at least 3 days:</p><code>sudo simple-panel backup retention --days {{.List.RetentionDays}}</code></li>
+    <li><p class="mb-1">List all backups:</p><code>sudo simple-panel backup list</code></li>
+    <li><p class="mb-1">Bring all sites to a new server. Run these there, one after the other. The first asks for the recovery key:</p><code>sudo simple-panel backup setup</code><br><code>sudo simple-panel backup restore --all</code></li>
+  </ul>
+  <div class="card-body">
+    <p class="mb-0">The recovery key was shown at the end of the setup. Nobody can read a backup without it, so keep it somewhere else than on this server.</p>
+  </div>
+</section>
+{{- end}}
+{{- end}}
+{{- end}}

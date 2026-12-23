@@ -67,6 +67,7 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 		var loops sync.WaitGroup
 		loops.Go(func() { a.KeepCertificates(ctx) })
 		loops.Go(func() { a.KeepCloudflare(ctx) })
+		loops.Go(func() { a.KeepRestores(ctx) })
 		loops.Wait()
 	}()
 	log.Info("listening", "socket", ln.Addr().String(), "user", userName)

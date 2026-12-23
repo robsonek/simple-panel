@@ -1,0 +1,454 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// The pages about backups show what the agent knows, start backups and restore one.
+// There is no way to delete a backup, to keep it for a shorter time or to turn backups
+// off: they have to outlast somebody who has taken over the panel. The pages say what
+// root can do on the server.
+
+const (
+	// staleBackup is the age of the last success from which on the page warns.
+	staleBackup = 48 * time.Hour
+
+	// shownBackups is how many backups of a site are in the first list.
+	shownBackups = 20
+)
+
+// placeNames are what the pages call the places.
+var placeNames = map[string]string{api.BackupLocal: "On this server", api.BackupRemote: "Remote"}
+
+func (s *server) backupList(ctx context.Context, site *store.Site) (api.BackupList, error) {
+	var query api.BackupQuery
+	if site != nil {
+		query.Site = &site.Spec.Domain
+	}
+	return callAgent[api.BackupList](ctx, s, api.OpBackupList, query)
+}
+
+// keptFor says how long backups are kept.
+func keptFor(list api.BackupList) string {
+	days := fmt.Sprintf("%d days", list.RetentionDays)
+	if slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.KeepsAll }) {
+		return "at least " + days
+	}
+	return days
+}
+
+// backupPlace is a repository as the pages show it.
+type backupPlace struct {
+	api.BackupPlace
+	Title string
+	statusLabel
+	Stale string // since when nothing was saved, or ""
+}
+
+func (s *server) describePlace(p api.BackupPlace) backupPlace {
+	place := backupPlace{BackupPlace: p, Title: placeNames[p.Name]}
+	switch {
+	case p.Error != "":
+		place.statusLabel = statusLabel{"Failed", "status-red"}
+	case p.LastRun.IsZero():
+		place.statusLabel = statusLabel{"Not used yet", "status-secondary"}
+	default:
+		place.statusLabel = statusLabel{"In order", "status-green"}
+	}
+	switch {
+	case p.LastSuccess.IsZero() && p.LastRun.IsZero(): // it is new
+	case p.LastSuccess.IsZero():
+		place.Stale = "A complete backup was never made here."
+	case s.now().Sub(p.LastSuccess) > staleBackup:
+		place.Stale = "The last complete backup is more than 48 hours old."
+	}
+	if place.Stale != "" && place.Class == "status-green" {
+		place.statusLabel = statusLabel{"Too old", "status-orange"}
+	}
+	return place
+}
+
+// deletedSite is a site that only root can bring back.
+type deletedSite struct {
+	api.DeletedSite
+	Until time.Time // it can be restored; zero if that is not known
+}
+
+// backupsView is the data of the page about all backups.
+type backupsView struct {
+	Unknown   string // why nothing is known
+	List      api.BackupList
+	Places    []backupPlace
+	NoRemote  bool
+	Deleted   []deletedSite
+	Intervals []option
+	Error     string // about the interval
+}
+
+func intervals(now int) []option {
+	var options []option
+	for _, hours := range api.BackupHours {
+		options = append(options, option{strconv.Itoa(hours), intervalName(hours), hours == now})
+	}
+	return options
+}
+
+func intervalName(hours int) string {
+	switch hours {
+	case 1:
+		return "every hour"
+	case 24:
+		return "every day"
+	}
+	return fmt.Sprintf("every %d hours", hours)
+}
+
+func (s *server) backupsPage(w http.ResponseWriter, r *http.Request) error {
+	return s.renderBackups(w, r, http.StatusOK, "")
+}
+
+func (s *server) renderBackups(w http.ResponseWriter, r *http.Request, status int, problem string) error {
+	view := backupsView{Error: problem}
+	list, err := s.backupList(r.Context(), nil)
+	if err != nil {
+		view.Unknown = agentProblem(err) + " The state of the backups is therefore not known."
+	}
+	view.List, view.Intervals = list, intervals(list.Hours)
+	keepsAll := map[string]bool{}
+	for _, p := range list.Places {
+		view.Places = append(view.Places, s.describePlace(p))
+		keepsAll[p.Name] = p.KeepsAll
+	}
+	view.NoRemote = list.Ready && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.Name == api.BackupRemote })
+	for _, d := range list.Deleted {
+		site := deletedSite{DeletedSite: d}
+		if !slices.ContainsFunc(d.Places, func(place string) bool { return keepsAll[place] }) {
+			site.Until = d.Last.AddDate(0, 0, list.RetentionDays)
+		}
+		view.Deleted = append(view.Deleted, site)
+	}
+	return s.render(w, r, status, "backups", "Backups", view)
+}
+
+func (s *server) runBackups(w http.ResponseWriter, r *http.Request) error {
+	return s.startJob(w, r, api.OpBackupRun, api.BackupRun{}, "Back up everything")
+}
+
+func (s *server) scheduleBackups(w http.ResponseWriter, r *http.Request) error {
+	hours, err := strconv.Atoi(r.PostForm.Get("hours"))
+	schedule := api.BackupSchedule{Hours: hours}
+	if err != nil || schedule.Check() != nil {
+		return s.renderBackups(w, r, http.StatusUnprocessableEntity, "Choose one of these.")
+	}
+	return s.startJob(w, r, api.OpBackupSchedule, schedule, "Back up "+intervalName(hours))
+}
+
+// waitForBackups loads a page again once the backup that it shows has ended.
+func (s *server) waitForBackups(w http.ResponseWriter, r *http.Request) error {
+	return s.waitForBackup(w, r, nil)
+}
+
+func (s *server) waitForSiteBackups(w http.ResponseWriter, r *http.Request) error {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return err
+	}
+	return s.waitForBackup(w, r, &site)
+}
+
+func (s *server) waitForBackup(w http.ResponseWriter, r *http.Request, site *store.Site) error {
+	if list, err := s.backupList(r.Context(), site); err != nil || list.Running {
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}
+	w.Header().Set("HX-Refresh", "true")
+	return nil
+}
+
+// siteBackup is a backup of a site in a list.
+type siteBackup struct {
+	api.BackupSnapshot
+	Where, Remark string
+}
+
+// Value names the backup in a form.
+func (b siteBackup) Value() string { return b.Place + " " + b.ID }
+
+func (b siteBackup) label() string {
+	text := backupTime(b.Time) + ", " + strings.ToLower(b.Where)
+	if b.Remark != "" {
+		text += ", " + strings.ToLower(b.Remark)
+	}
+	return text
+}
+
+func backupTime(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") }
+
+// Values of the field "what" in the form that restores a backup.
+const (
+	restoreBoth      = "both"
+	restoreFiles     = "files"
+	restoreDatabases = "databases"
+)
+
+// backupsTab is the data of the Backups tab of a site.
+type backupsTab struct {
+	Unknown       string // why nothing is known
+	List          api.BackupList
+	Places        []backupPlace
+	Recent, Older []siteBackup
+	Choices       []option // of backups to restore
+	What          string   // is to be restored
+	Kept          string   // for how long
+	Error         string   // about the backup or what is to be restored
+	Locked        string   // why the forms cannot be used, see lockReason
+}
+
+func (s *server) siteBackupsPage(w http.ResponseWriter, r *http.Request) error {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return err
+	}
+	return s.renderSiteBackups(w, r, http.StatusOK, site, "", "")
+}
+
+func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice, problem string) error {
+	tab := backupsTab{Error: problem, What: restoreBoth, Locked: s.lockReason(r.Context(), site)}
+	if what := r.PostForm.Get("what"); what != "" {
+		tab.What = what
+	}
+	list, err := s.backupList(r.Context(), &site)
+	if err != nil {
+		tab.Unknown = agentProblem(err) + " The backups of the site could not be listed."
+	}
+	tab.List, tab.Kept = list, keptFor(list)
+	for _, p := range list.Places {
+		tab.Places = append(tab.Places, s.describePlace(p))
+	}
+	chosen := r.PostForm.Get("backup")
+	for i, snap := range list.Snapshots {
+		b := describeBackup(snap)
+		if i < shownBackups {
+			tab.Recent = append(tab.Recent, b)
+		} else {
+			tab.Older = append(tab.Older, b)
+		}
+		tab.Choices = append(tab.Choices, option{b.Value(), b.label(), b.Value() == chosen || chosen == "" && i == 0})
+	}
+	return s.renderSite(w, r, status, "sites_backups", site, notice, tab)
+}
+
+func describeBackup(snap api.BackupSnapshot) siteBackup {
+	b := siteBackup{BackupSnapshot: snap, Where: placeNames[snap.Place]}
+	switch snap.Reason {
+	case api.BackupBeforeRestore:
+		b.Remark = "Before a restore"
+	case api.BackupBeforeDeletion:
+		b.Remark = "Before a deletion"
+	}
+	return b
+}
+
+// refuseBackupForm answers a form of the tab that cannot be used now. It returns false
+// if it can.
+func (s *server) refuseBackupForm(w http.ResponseWriter, r *http.Request, site store.Site) (refused bool, err error) {
+	switch {
+	case versionOf(r) != site.Version():
+		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, "This site was changed meanwhile, so nothing was done. This is its current state.", "")
+	case site.Status() == store.SiteWorking:
+		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, "A job of this site has not ended yet, so nothing was done. Send the form again once it has.", "")
+	case s.lockReason(r.Context(), site) != "":
+		return true, s.renderSiteBackups(w, r, http.StatusConflict, site, "", "")
+	}
+	return false, nil
+}
+
+func (s *server) runSiteBackup(w http.ResponseWriter, r *http.Request) error {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return err
+	}
+	if refused, err := s.refuseBackupForm(w, r, site); refused || err != nil {
+		return err
+	}
+	return s.startJob(w, r, api.OpBackupRun, api.BackupRun{Site: &site.Spec.Domain}, "Back up "+site.Spec.Domain.String())
+}
+
+// restoreRequest reads the form that restores a backup. Unless the backup exists, the
+// problem says what is wrong.
+func (s *server) restoreRequest(r *http.Request, site store.Site) (req api.BackupRestore, backup siteBackup, problem string) {
+	req.Site = site.Spec.Domain
+	switch r.PostForm.Get("what") {
+	case restoreBoth:
+		req.Files, req.Databases = true, true
+	case restoreFiles:
+		req.Files = true
+	case restoreDatabases:
+		req.Databases = true
+	default:
+		return req, backup, "Choose what to restore."
+	}
+	list, err := s.backupList(r.Context(), &site)
+	if err != nil {
+		return req, backup, agentProblem(err) + " Nothing was restored."
+	}
+	req.Place, req.Snapshot, _ = strings.Cut(r.PostForm.Get("backup"), " ")
+	i := slices.IndexFunc(list.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Place == req.Place && snap.ID == req.Snapshot })
+	if i < 0 {
+		return req, backup, "This backup does not exist any more. Choose another one."
+	}
+	return req, describeBackup(list.Snapshots[i]), ""
+}
+
+// prepareRestore checks everything about a restore except the code.
+func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return "", false, err
+	}
+	if refused, err := s.refuseBackupForm(w, r, site); refused || err != nil {
+		return "", false, err
+	}
+	req, backup, problem := s.restoreRequest(r, site)
+	if problem != "" {
+		return "", false, s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, "", problem)
+	}
+	name, dir := site.Spec.Domain.String(), path.Join(api.WebDir, site.Spec.Domain.String())
+	from := fmt.Sprintf("those of the backup from %s (%s)", backupTime(backup.Time), strings.ToLower(backup.Where))
+	switch {
+	case req.Files && req.Databases:
+		description = fmt.Sprintf("For %s, this replaces all files in %s and the content of its databases with %s.", name, dir, from)
+	case req.Files:
+		description = fmt.Sprintf("For %s, this replaces all files in %s with %s. Its databases stay as they are, but get the passwords that they had then, because the configuration in the files has those.", name, dir, from)
+	default:
+		description = fmt.Sprintf("For %s, this replaces the content of its databases with %s. Its files stay as they are.", name, from)
+	}
+	return description + " What was added or changed since then goes. A backup of the present state is made first, and if that fails, nothing is restored. The site is off for a moment at the end. Its settings, cron jobs and SSH keys stay as they are.", true, nil
+}
+
+// restoreBackup runs after prepareRestore and with a valid code.
+func (s *server) restoreBackup(w http.ResponseWriter, r *http.Request) error {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return err
+	}
+	req, backup, problem := s.restoreRequest(r, site)
+	if problem != "" {
+		return s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, "", problem)
+	}
+	what := "the files and databases"
+	if !req.Databases {
+		what = "the files"
+	} else if !req.Files {
+		what = "the databases"
+	}
+	return s.startJob(w, r, api.OpBackupRestore, req, fmt.Sprintf("Restore %s of %s from %s", what, site.Spec.Domain, backupTime(backup.Time)))
+}
+
+// backupOf tells whether a job was about backups, and returns the site that it was
+// about, or nil for all.
+func (s *server) backupOf(ctx context.Context, job store.Job) (about bool, site *store.Site, err error) {
+	switch job.Op {
+	case api.OpBackupSchedule:
+		return true, nil, nil
+	case api.OpBackupRun, api.OpBackupRestore:
+	default:
+		return false, nil, nil
+	}
+	var req api.BackupRun // the restore has the site in the same field
+	if err := json.Unmarshal(job.Payload, &req); err != nil {
+		return false, nil, fmt.Errorf("job %d: %w", job.ID, err)
+	}
+	if req.Site == nil {
+		return true, nil, nil
+	}
+	site, err = s.siteNamed(ctx, *req.Site)
+	return true, site, err
+}
+
+// afterDeletion says what remains of a site once it is deleted.
+func (s *server) afterDeletion(ctx context.Context, site store.Site) string {
+	list, err := s.backupList(ctx, nil)
+	const first = "A last backup is made first. If that fails, nothing is deleted. "
+	restore := "Until then it can be brought back on the server with: sudo simple-panel backup restore --site " + site.Spec.Domain.String()
+	switch {
+	case err != nil:
+		return first + "How long that backup is kept is not known right now."
+	case !list.Ready:
+		return "There are no backups on this server yet, and without a last one the panel does not delete a site. To set them up, run on the server: sudo simple-panel setup"
+	}
+	return first + "The backup is kept for " + keptFor(list) + ". " + restore
+}
+
+// databaseAfterDeletion says what remains of a database once it is deleted.
+func (s *server) databaseAfterDeletion(ctx context.Context, site store.Site) string {
+	list, err := s.backupList(ctx, &site)
+	switch {
+	case err != nil:
+		return "It is not known right now whether there is a backup of it."
+	case len(list.Snapshots) == 0:
+		return "There is no backup of this site, so this cannot be undone."
+	}
+	return fmt.Sprintf("Only what was in it at the last backup of the site, from %s, can be restored, as long as that is kept (%s).", backupTime(list.Snapshots[0].Time), keptFor(list))
+}
+
+// importSites stores the sites that are on the server but not in the database of the
+// panel: root may have restored them, or the panel is new and has never known them.
+func (s *server) importSites(r *http.Request) {
+	ctx := r.Context()
+	if err := s.takeOverSites(r); err != nil && ctx.Err() == nil {
+		s.Log.Warn("sites of the server are not in the panel yet", "error", err)
+	}
+}
+
+func (s *server) takeOverSites(r *http.Request) error {
+	ctx := r.Context()
+	seen, err := s.Store.NewestJob(ctx)
+	if err != nil {
+		return err
+	}
+	// The answer of the agent may be from before the end of one of these.
+	if pending, err := s.Store.PendingJobs(ctx, api.OpSiteApply, api.OpSiteDelete); err != nil || len(pending) > 0 {
+		return err
+	}
+	sites, err := s.Store.Sites(ctx)
+	if err != nil {
+		return err
+	}
+	var query api.SiteListQuery
+	for _, site := range sites {
+		query.Except = append(query.Except, site.Spec.Domain)
+	}
+	list, err := callAgent[api.SiteList](ctx, s, api.OpSiteList, query)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, record := range list.Sites {
+		domain := record.Spec.Domain.String()
+		if _, err := s.Store.ImportSite(ctx, record, seen, "Take over "+domain+", which is on the server already", time.Now()); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		s.audit(r, "panel", "site.import", domain, resultOK)
+		if seen, err = s.Store.NewestJob(ctx); err != nil {
+			return errors.Join(append(errs, err)...)
+		}
+	}
+	if len(list.Sites) > 0 {
+		s.Queue.Wake() // cron jobs may have new numbers
+	}
+	return errors.Join(errs...)
+}

@@ -418,7 +418,7 @@ func TestDeletingASiteListsItsDatabases(t *testing.T) {
 		t.Errorf("without databases: %s", page.text())
 	}
 	p.has("a.example", "shop", "blog", "wiki")
-	const want = "its system user and its databases shop, blog and wiki with their users. It cannot be undone."
+	const want = "its system user and its databases shop, blog and wiki with their users. There are no backups"
 	wantText(t, "settings", p.get(settings), want)
 	confirm := p.post(sitePath(site)+"/delete", "version", p.version(), "confirm_domain", "a.example")
 	wantText(t, "confirmation", confirm, want)

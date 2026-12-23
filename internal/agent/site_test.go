@@ -531,10 +531,18 @@ func TestDeleteRemovesEverythingAndCanBeRepeated(t *testing.T) {
 	}
 	fresh()
 	interrupt(t, s, func() error { return s.delete(spec) }, func(at string) {
-		if state := s.status(spec); !strings.Contains(state.Attention, "deletion was interrupted") || !state.Deleting {
-			t.Errorf("before %s: status = %+v", at, state)
+		state := s.status(spec)
+		if strings.Contains(at, "--reason=deletion") {
+			// The last backup comes first, and until it is made nothing happens.
+			if !state.Exists || len(state.Drift) > 0 || state.Attention != "" || state.Deleting {
+				t.Errorf("before %s: status = %+v", at, state)
+			}
+		} else {
+			if !strings.Contains(state.Attention, "deletion was interrupted") || !state.Deleting {
+				t.Errorf("before %s: status = %+v", at, state)
+			}
+			checkRefused(t, s, "apply during a deletion", spec, rpc.CodeConflict, "delete it again")
 		}
-		checkRefused(t, s, "apply during a deletion", spec, rpc.CodeConflict, "delete it again")
 		s.reset()
 		if err := s.delete(spec); err != nil {
 			t.Fatalf("before %s: second attempt: %v", at, err)
@@ -562,7 +570,7 @@ func TestDeleteNeedsAValidConfiguration(t *testing.T) {
 	if !errors.As(err, &reported) || !strings.Contains(reported.Message, "broken by root") {
 		t.Errorf("error = %v", err)
 	}
-	if len(s.lines()) != 1 {
+	if len(s.lines()) != 2 { // with the last backup
 		t.Errorf("the deletion went on: %q", s.lines())
 	}
 	if state := s.status(spec); !state.Exists || len(state.Drift) > 0 || state.Attention == "" || !state.Deleting {
@@ -753,8 +761,8 @@ func TestStatusDuringAnOperation(t *testing.T) {
 	spec.PHP.MemoryMB = 512
 	asked := 0
 	s.before = func(line string) {
-		if strings.Contains(line, "systemctl show") {
-			return // that is the status itself
+		if strings.Contains(line, "systemctl show") || strings.Contains(line, "--reason=deletion") {
+			return // that is the status itself, or nothing has begun yet
 		}
 		asked++
 		if state := s.status(spec); !state.Busy || !state.Exists || state.Attention != "" || len(state.Drift) > 0 {

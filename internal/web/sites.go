@@ -19,13 +19,13 @@ import (
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
-// siteTabs are the pages of a site, in the order of their tabs. A new tab, for
-// example for backups, needs
+// siteTabs are the pages of a site, in the order of their tabs. A new tab with the
+// name x needs
 //
 //   - an entry here,
-//   - a route "GET /sites/{id}/backups", whose handler gets the site from siteOf
-//     and ends in renderSite,
-//   - templates/sites_backups.html, whose content starts with
+//   - a route "GET /sites/{id}/x", whose handler gets the site from siteOf and ends
+//     in renderSite,
+//   - templates/sites_x.html, whose content starts with
 //     {{template "site-header" .Data}} and finds its own data in .Data.Tab.
 //
 // The header shows the name, the tabs, and what became of the last job.
@@ -53,6 +53,7 @@ var siteTabs = []struct {
 	{"/databases", "Databases", "sites_databases", false},
 	{"/cron", "Cron", "sites_cron", false},
 	{"/ssh", "SSH", "sites_ssh", false},
+	{"/backups", "Backups", "sites_backups", false},
 	{"/logs", "Logs", "sites_logs", false},
 }
 
@@ -158,6 +159,7 @@ func siteBusy() error {
 }
 
 func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
+	s.importSites(r)
 	sites, err := s.Store.Sites(r.Context())
 	if err != nil {
 		return err
@@ -448,8 +450,8 @@ func (s *server) deletionOf(ctx context.Context, site store.Site) string {
 	case last > 0:
 		what = "its logs, its system user and its databases " + strings.Join(names[:last], ", ") + " and " + names[last] + " with their users"
 	}
-	return fmt.Sprintf("This deletes the site %s with all files in %s, %s. It cannot be undone.",
-		site.Spec.Domain, path.Join(api.WebDir, site.Spec.Domain.String()), what)
+	return fmt.Sprintf("This deletes the site %s with all files in %s, %s. %s",
+		site.Spec.Domain, path.Join(api.WebDir, site.Spec.Domain.String()), what, s.afterDeletion(ctx, site))
 }
 
 // deleteSite runs after prepareDeletion and with a valid code.

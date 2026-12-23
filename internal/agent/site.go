@@ -201,6 +201,9 @@ func (a *Agent) checkState(spec api.SiteSpec, accts accounts) error {
 	if kind == markDelete {
 		return rpc.Conflict(fmt.Sprintf("the deletion of %s was interrupted, delete it again first", spec.Domain))
 	}
+	if err := a.checkRestored(spec.Domain); err != nil {
+		return err
+	}
 	if err := a.checkAccount(accts, spec.User, spec.Domain); err != nil {
 		return err
 	}
@@ -512,6 +515,17 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 	case markDelete:
 		state.Deleting = true
 		state.Attention = "The deletion was interrupted. Delete the site again."
+	}
+	if state.Attention == "" {
+		journal, err := a.loadJournal(domain)
+		if err != nil {
+			return state, err
+		}
+		if journal != nil && journal.Phase != phasePreparing {
+			state.Attention = "A backup of the site is being put in place, or that was interrupted. In that case the server undoes it within a few minutes."
+			state.Exists = true
+			return state, nil // everything else would describe a passing moment
+		}
 	}
 	spec, err := a.loadSpec(specPath(domain))
 	if err != nil {

@@ -1,0 +1,123 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"flag"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+func TestBackupArguments(t *testing.T) {
+	const id = "0123abcd"
+	for _, test := range []struct {
+		args string
+		ok   bool
+	}{
+		{"run", true},
+		{"run --site a.example", true},
+		{"run --site a.example --reason deletion", true},
+		{"run --reason deletion", false},
+		{"run --site a.example --reason manual", false},
+		{"run --site ..", false},
+		{"run a.example", false},
+		{"list", true},
+		{"list --site a.example --from remote", true},
+		{"list --from elsewhere", false},
+		{"retention --days 30", true},
+		{"retention --days many", false},
+		{"restore", false},
+		{"restore --site a.example", true},
+		{"restore --site a.example --snapshot " + id + " --from local --files --db --no-safety-backup", true},
+		{"restore --site a.example --snapshot latest", true},
+		{"restore --site a.example --snapshot ../x", false},
+		{"restore --all", true},
+		{"restore --all --from remote", true},
+		{"restore --all --files", false},
+		{"restore --all --site a.example", false},
+		{"setup", true},
+		{"setup --non-interactive", false},
+		{"setup --non-interactive --s3-endpoint https://s3.example --s3-bucket b", false},
+		{"setup --non-interactive --s3-endpoint https://s3.example --s3-bucket b --s3-credentials-file f", true},
+		{"setup --non-interactive --sftp u@h:d", false},
+		{"setup --non-interactive --sftp u@h:d --sftp-fingerprint SHA256:x", true},
+		{"setup --sftp u@h", false},
+		{"setup --sftp u@h:d --s3-bucket b", false},
+	} {
+		args := strings.Fields(test.args)
+		flags := flag.NewFlagSet("test", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		flags.Usage = func() {}
+		command := map[string]func([]string, io.Writer, *flag.FlagSet) (func(context.Context) error, error){
+			"run": backupRun, "list": backupList, "retention": backupRetention, "restore": backupRestore, "setup": backupSetup,
+		}[args[0]]
+		if _, err := command(args[1:], io.Discard, flags); (err == nil) != test.ok {
+			t.Errorf("backup %s: error %v", test.args, err)
+		}
+	}
+}
+
+func TestWrongBackupCommandsShowTheUsage(t *testing.T) {
+	for _, args := range [][]string{{"backup"}, {"backup", "delete"}, {"backup", "forget"}, {"backup", "run", "--days", "3"}, {"site"}, {"site", "delete"}, {"site", "delete", "x"}, {"site", "stop", "a.example"}} {
+		var stderr bytes.Buffer
+		if code := run(args, nil, io.Discard, &stderr); code != 2 || !strings.Contains(stderr.String(), "usage: simple-panel "+args[0]) {
+			t.Errorf("%q: %d\n%s", args, code, stderr.String())
+		}
+	}
+}
+
+// There is no way to give a secret as an argument, which every user of the server could
+// read in the list of processes.
+func TestNoFlagTakesASecret(t *testing.T) {
+	flags := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	if _, err := backupSetup(nil, io.Discard, flags); err != nil {
+		t.Fatal(err)
+	}
+	flags.VisitAll(func(f *flag.Flag) {
+		name := f.Name
+		if (strings.Contains(name, "key") || strings.Contains(name, "secret") || strings.Contains(name, "credential") || strings.Contains(name, "password")) && !strings.HasSuffix(name, "-file") {
+			t.Errorf("--%s", name)
+		}
+	})
+}
+
+func TestParseSFTP(t *testing.T) {
+	c, err := parseSFTP("backup@storage.example:dir/server1")
+	if err != nil || c.User != "backup" || c.Host != "storage.example" || c.Path != "dir/server1" || c.Port != 22 {
+		t.Errorf("%+v, %v", c, err)
+	}
+	c, err = parseSFTP("backup@[2001:db8::1]:/srv/backups")
+	if err != nil || c.Host != "2001:db8::1" || c.Path != "/srv/backups" {
+		t.Errorf("%+v, %v", c, err)
+	}
+	for _, text := range []string{"", "host:dir", "user@host", "@host:dir", "user@:dir", "user@host:"} {
+		if _, err := parseSFTP(text); err == nil {
+			t.Errorf("%q was accepted", text)
+		}
+	}
+}
+
+func TestPanelCopy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.db")
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var out, stderr bytes.Buffer
+	if code := panelCopy(t.Context(), 1000, []string{path}, &out, &stderr); code != 0 || !strings.HasPrefix(out.String(), "SQLite format 3") {
+		t.Errorf("exit %d, %d bytes, %s", code, out.Len(), stderr.String())
+	}
+	if code := panelCopy(t.Context(), 0, []string{path}, io.Discard, &stderr); code != 1 {
+		t.Errorf("as root: exit %d", code)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) > 3 {
+		t.Errorf("left: %v", entries)
+	}
+}

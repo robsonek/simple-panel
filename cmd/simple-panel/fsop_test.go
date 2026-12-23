@@ -1,15 +1,18 @@
 package main
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -286,5 +289,40 @@ func TestFsopRemoves(t *testing.T) {
 	}
 	if got := names(t, site); got != "up" {
 		t.Errorf("the site directory contains %q", got)
+	}
+}
+
+func TestFsopExtracts(t *testing.T) {
+	s, _, site := newSite(t)
+	var archive bytes.Buffer
+	w := tar.NewWriter(&archive)
+	for _, h := range []tar.Header{{Typeflag: tar.TypeDir, Name: "public/", Mode: 0o750}, {Typeflag: tar.TypeReg, Name: "public/index.html", Mode: 0o640, Size: 5}} {
+		if err := w.WriteHeader(&h); err != nil {
+			t.Fatal(err)
+		}
+		if h.Size > 0 {
+			if _, err := w.Write([]byte("hello")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Extract(t.Context(), bytes.NewReader(archive.Bytes())); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(site, "public/index.html")); err != nil || string(data) != "hello" {
+		t.Errorf("content %q, %v", data, err)
+	}
+	checkMode(t, filepath.Join(site, "public"), fs.ModeDir|0o750)
+	checkMode(t, filepath.Join(site, "public/index.html"), 0o640)
+	// Nothing may be overwritten, and an archive that breaks off is an error.
+	if err := s.Extract(t.Context(), bytes.NewReader(archive.Bytes())); err == nil {
+		t.Error("a file was overwritten")
+	}
+	broken := io.MultiReader(bytes.NewReader(archive.Bytes()[:512]), iotest.ErrReader(errors.New("restic has failed")))
+	if err := s.Extract(t.Context(), broken); err == nil || !strings.Contains(err.Error(), "restic has failed") {
+		t.Errorf("after a failure in the middle: %v", err)
 	}
 }

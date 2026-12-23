@@ -34,7 +34,8 @@ import (
 // root are other processes:
 //
 //   - changeLock is held while the files of a site or of the panel change. The
-//     operations on sites hold it from beginning to end.
+//     operations on sites hold it from beginning to end, except for deleting and
+//     restoring one, see backup.go for these and for the locks of backups.
 //   - certbotLock is held while DNS is checked and certbot runs. That can take
 //     minutes, so the loop does it without changeLock.
 //
@@ -82,12 +83,17 @@ const panelMarker = "tls:panel"
 // acquire takes a lock that other processes may have. It is free again when
 // release is called, or when the process ends.
 func (a *Agent) acquire(ctx context.Context, path string) (release func(), err error) {
+	return a.acquireAs(ctx, path, syscall.LOCK_EX)
+}
+
+// acquireAs is acquire for an exclusive or shared lock: syscall.LOCK_EX or LOCK_SH.
+func (a *Agent) acquireAs(ctx context.Context, path string, how int) (release func(), err error) {
 	f, err := os.OpenFile(a.at(path), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB)
 		if err == nil {
 			return func() { f.Close() }, nil
 		}

@@ -105,6 +105,9 @@ type host struct {
 	auto  []string          // packages that apt would remove once nothing needs them
 }
 
+// recoveryKey is that of the backups on this server.
+const recoveryKey = "RECOV-ERYKE-Y2345"
+
 // killed is what panics when the setup is killed.
 type killed struct{}
 
@@ -189,6 +192,16 @@ func (h *host) start(root string) {
 		h.mkdir("/etc/simple-panel/tls")
 		_, err := r.Run(ctx, sysrun.Cmd{Path: "/test/nginx-base"})
 		return err
+	}
+	h.backupsOn = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) (string, bool, error) {
+		const path = "/etc/simple-panel/backup/local.key"
+		_, err := os.Stat(h.at(path))
+		if err != nil {
+			h.write(path, recoveryKey)
+			_, err = r.Run(ctx, sysrun.Cmd{Path: "/test/backups"})
+			return recoveryKey, true, err
+		}
+		return recoveryKey, false, nil
 	}
 	h.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error { return change() }
 	h.nameOwner = func(_ sysrun.Runner, name ident.Domain) (string, error) { return h.owned[name.String()], nil }

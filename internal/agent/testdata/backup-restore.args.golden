@@ -1,0 +1,13 @@
+/usr/bin/systemd-run
+--quiet
+--collect
+--unit=simple-panel-restore-sp_a_test_52dcf5.service
+--service-type=exec
+--wait
+--pipe
+-- /usr/bin/simple-panel backup restore
+--site=a.test
+--from=local
+--snapshot=abababababababababababababababababababababababababababababababab
+--files
+--db

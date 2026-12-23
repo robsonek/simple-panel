@@ -104,6 +104,8 @@ type server struct {
 	// fail makes a program fail with this stderr if its command line contains
 	// the key.
 	fail map[string]string
+	// failOnce makes it work after that.
+	failOnce bool
 	// before is called before a program runs.
 	before func(line string)
 	// pids are the main processes of units.
@@ -118,6 +120,10 @@ type server struct {
 	certbot func(sysruntest.Call) (sysrun.Result, error)
 	// mariadb does what the mariadb client does with the statements it gets.
 	mariadb func(statements string) (string, error)
+	// mariadbDump does what mariadb-dump does.
+	mariadbDump func(args []string) (string, error)
+	// restic does what restic does in its sandbox.
+	restic func(sysruntest.Call) (sysrun.Result, error)
 	// ssh does what sshd, its client and its service do.
 	ssh func(sysruntest.Call) (sysrun.Result, error)
 	// shells are those that usermod has set, by user.
@@ -147,6 +153,8 @@ func newServer(t *testing.T) *server {
 		"/usr/sbin/nginx":      "",
 		"/usr/sbin/php-fpm8.3": "",
 		"/usr/sbin/php-fpm8.5": "",
+		// Backups are set up, or no site could be deleted. See backupServer.
+		localKeyPath: "KEY\n",
 	} {
 		s.write(path, content)
 	}
@@ -202,7 +210,7 @@ func (s *server) lines() []string {
 	var lines []string
 	for _, c := range s.Calls() {
 		line := strings.TrimSpace(c.Path + " " + strings.Join(c.Args, " "))
-		if !strings.Contains(line, "systemctl show") && c.Path != journalctl && c.Path != "/usr/bin/dpkg-query" {
+		if !strings.Contains(line, "systemctl show") && !strings.Contains(line, "list-timers") && c.Path != journalctl && c.Path != "/usr/bin/dpkg-query" {
 			lines = append(lines, line)
 		}
 	}
@@ -216,6 +224,9 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	}
 	for key, stderr := range s.fail {
 		if strings.Contains(line, key) {
+			if s.failOnce {
+				delete(s.fail, key)
+			}
 			return sysrun.Result{Stderr: stderr}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: stderr}
 		}
 	}
@@ -264,8 +275,18 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 			return sysrun.Result{Stderr: err.Error()}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}
 		}
 		return sysrun.Result{Stdout: out}, nil
-	case "/usr/bin/simple-panel": // fsop
-		return s.fsop(c)
+	case mariadbDump:
+		out, err := s.mariadbDump(c.Args)
+		if err != nil {
+			return sysrun.Result{Stdout: out, Stderr: err.Error()}, &sysrun.ExitError{Cmd: c.Path, Code: 2, Stderr: err.Error()}
+		}
+		return sysrun.Result{Stdout: out}, nil
+	case bubblewrap:
+		return s.restic(c)
+	case panelProgram:
+		if c.Args[0] == "fsop" {
+			return s.fsop(c)
+		}
 	case journalctl:
 		return sysrun.Result{Stdout: s.journal}, nil
 	case systemctl:
@@ -290,6 +311,15 @@ func (s *server) fsop(c sysruntest.Call) (sysrun.Result, error) {
 		return sysrun.Result{Stdout: string(data[max(0, len(data)-limit):])}, nil
 	case "remove":
 		os.Remove(path)
+	case "extract":
+		root, err := os.OpenRoot(path)
+		if err == nil {
+			defer root.Close()
+			err = sysrun.ExtractTar(root, strings.NewReader(c.Stdin))
+		}
+		if err != nil {
+			return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}
+		}
 	}
 	return sysrun.Result{}, nil
 }
@@ -298,6 +328,8 @@ func (s *server) dropLine(path, name string) {
 	lines := slices.DeleteFunc(strings.SplitAfter(s.read(path), "\n"), func(l string) bool { return strings.HasPrefix(l, name+":") })
 	s.write(path, strings.Join(lines, ""))
 }
+
+func name(units []string) string { return units[len(units)-1] }
 
 func (s *server) systemctlCall(args []string) sysrun.Result {
 	units := args[1:]
@@ -321,6 +353,9 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 				}
 			}
 		}
+	}
+	if args[0] == "list-timers" {
+		return sysrun.Result{Stdout: `[{"next":1798075513873409,"left":1798075513873409,"last":0,"passed":0,"unit":"` + name(units) + `"}]`}
 	}
 	if args[0] != "show" {
 		return sysrun.Result{}

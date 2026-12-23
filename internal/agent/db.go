@@ -246,7 +246,7 @@ func (a *Agent) checkSite(domain ident.Domain) error {
 	if kind == markDelete {
 		return rpc.Conflict(fmt.Sprintf("the site %s is being deleted", domain))
 	}
-	return nil
+	return a.checkRestored(domain)
 }
 
 // createDatabase implements api.OpDBCreate.

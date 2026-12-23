@@ -1,0 +1,526 @@
+package agent
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// A dump is imported into a database next to the present one, "sp-new-NAME", by an
+// account that can do nothing outside of it: whoever wrote the dump must not get the
+// rights of root with it. Only root can use that account.
+//
+// Tables can move to another database in one step, all at once, and that is how they
+// change places with the present ones, which go to "sp-old-NAME". Views, triggers,
+// routines and events cannot. Their definitions are taken out of the new database
+// before, and created again in the present one, with the rights of the user of the
+// site, who then owns them.
+//
+// No database of a site has a dash in its name.
+
+// importStallLimit is how long MariaDB may take for one statement of a dump, such as
+// building the indexes of a large table.
+const importStallLimit = 2 * time.Hour
+
+// restoredDatabase is a database in the journal of a restore.
+type restoredDatabase struct {
+	Name, User         ident.DBName
+	Charset, Collation string
+	Hash               string // of the password that it is to have
+
+	// PasswordOnly: only the files are restored, whose configuration has this password.
+	PasswordOnly bool
+	Tables       []string // in the new database
+
+	// Set right before anything of the present database changes.
+	Replacing                bool
+	Created                  bool // there was none before
+	OldCharset, OldCollation string
+	OldHash                  string
+}
+
+func (db *restoredDatabase) temporary() string { return "sp-new-" + db.Name.String() }
+func (db *restoredDatabase) previous() string  { return "sp-old-" + db.Name.String() }
+
+func definitions(j *restoreJournal, db *restoredDatabase, which string) string {
+	return filepath.Join(journalDir(j.Site), db.Name.String()+"."+which+".sql")
+}
+
+// socketAccount is an account that only connects through the socket.
+func socketAccount(name string) string { return quoteName(name) + "@`localhost`" }
+
+// checkDatabaseNames refuses a restore whose databases would get into the way of
+// something else.
+func (a *Agent) checkDatabaseNames(ctx context.Context, record *siteRecord, site ident.Domain) error {
+	dbs, err := a.loadDatabases()
+	if err != nil {
+		return err
+	}
+	for _, db := range record.Databases {
+		name := db.Name.String()
+		present, ok := dbs.Databases[name]
+		switch {
+		case ok && present.Site != site:
+			return rpc.Conflict(fmt.Sprintf("the database %s belongs to another site on this server", name))
+		case ok && !present.Complete:
+			return rpc.Conflict(fmt.Sprintf("the database %s was not completely created, give it a new password first", name))
+		case ok && present.User != db.User:
+			return rpc.Conflict(fmt.Sprintf("the database %s has the user %s now and had %s in the backup; delete it first if it can go", name, present.User, db.User))
+		case ok:
+			continue
+		}
+		for other, of := range dbs.Databases {
+			if of.User == db.User {
+				return rpc.Conflict(fmt.Sprintf("the database user %s belongs to the database %s on this server", db.User, other))
+			}
+		}
+		ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
+		there, err := a.existing(ctx, dbSetLockWait, name, &db.User)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("cannot ask MariaDB: %w", err)
+		}
+		if there != "" {
+			return rpc.Conflict(fmt.Sprintf("MariaDB has a database %s or a user %s already, which the panel has not created", name, db.User))
+		}
+	}
+	return nil
+}
+
+// rootSQL is runSQL for statements that may take as long as deleting a database.
+func (a *Agent) rootSQL(ctx context.Context, statements ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, dbDropTimeout)
+	defer cancel()
+	return a.runSQL(ctx, dbDropLockWait, statements...)
+}
+
+// fetchDatabase imports a dump next to the present database, which stays as it is.
+func (a *Agent) fetchDatabase(ctx context.Context, r *repository, snap snapshot, of *databaseRecord, j *restoreJournal) error {
+	db := &restoredDatabase{Name: of.Name, User: of.User, Charset: of.Charset, Collation: of.Collation}
+	if j.Files {
+		db.Hash = of.Hash
+	}
+	j.Databases = append(j.Databases, db)
+	if err := a.saveJournal(j); err != nil {
+		return err
+	}
+	if err := a.dropRestoreDatabases(ctx, db); err != nil {
+		return err
+	}
+	name, account := db.temporary(), socketAccount(db.temporary())
+	if _, err := a.rootSQL(ctx,
+		"CREATE DATABASE "+quoteName(name)+" CHARACTER SET "+db.Charset+" COLLATE "+db.Collation,
+		// Nobody can log in with it. Root becomes this user.
+		"CREATE USER "+account+" ACCOUNT LOCK",
+		"GRANT ALL PRIVILEGES ON "+grantPattern(name)+".* TO "+account,
+	); err != nil {
+		return err
+	}
+
+	watched, stop := a.watchSpace(ctx, "/var/lib")
+	defer stop()
+	err := a.fromSnapshot(watched, r, []string{snap.ID, sandboxDatabases + "/" + databaseDump(db.Name.String())}, func(ctx context.Context, in io.Reader) error {
+		dump := &dumpReader{in: in, hash: sha256.New()}
+		if err := a.importSQL(ctx, account, name, db.Name.String(), dump); err != nil {
+			return err
+		}
+		// MariaDB may have stopped reading at the end of the last statement.
+		if _, err := io.Copy(io.Discard, dump); err != nil {
+			return err
+		}
+		if dump.size != of.Size || hex.EncodeToString(dump.hash.Sum(nil)) != of.SHA256 {
+			return errors.New("the dump in the backup is damaged")
+		}
+		return nil
+	})
+	if err != nil {
+		return spaceError(watched, err)
+	}
+
+	if err := a.writeDefinitions(ctx, name, definitions(j, db, "new")); err != nil {
+		return err
+	}
+	// Otherwise the tables cannot move.
+	if err := a.dropDefinitions(ctx, name); err != nil {
+		return err
+	}
+	if db.Tables, err = a.tablesIn(ctx, name); err != nil {
+		return err
+	}
+	return a.saveJournal(j)
+}
+
+// dumpReader counts and hashes what is read.
+type dumpReader struct {
+	in   io.Reader
+	hash hash.Hash
+	size int64
+}
+
+func (d *dumpReader) Read(p []byte) (int, error) {
+	n, err := d.in.Read(p)
+	d.hash.Write(p[:n])
+	d.size += int64(n)
+	return n, err
+}
+
+// importSQL runs a dump of the database from as an account, in the database to.
+//
+// The client begins as root and gives that up with the first statement, for good. It
+// is told not to connect again, which would make it root again, and not to accept
+// commands of its own, which could start programs or write files. If the first
+// statement fails, it ends.
+func (a *Agent) importSQL(ctx context.Context, account, to, from string, dump io.Reader) error {
+	moved := new(atomic.Int64)
+	ctx, cancel := unlessStalled(ctx, moved, importStallLimit)
+	defer cancel()
+	begin := "SET SESSION AUTHORIZATION " + account + ";\nUSE " + quoteName(to) + ";\n"
+	res, err := a.run.Run(ctx, sysrun.Cmd{
+		Path: mariadbClient,
+		Args: []string{"--no-defaults", "--batch", "--protocol=socket", "--default-character-set=utf8mb4",
+			"--skip-reconnect", "--binary-mode", "--sandbox", "--max-allowed-packet=1G"},
+		Stdin: io.MultiReader(strings.NewReader(begin), newDumpFilter(dump, from, to, moved)),
+	})
+	if err != nil {
+		if code := sqlErrorCode.FindString(res.Stderr); code != "" {
+			err = fmt.Errorf("MariaDB refused it: %s: %w", code, err)
+		}
+	}
+	return err
+}
+
+// dumpFilter changes two kinds of lines of a dump of mariadb-dump. Within values,
+// that writes line breaks as \n, so data never looks like one of them.
+//
+//   - An object belongs to whoever creates it, not to the account that is named: that
+//     may not exist here, and only root could create something for others.
+//   - The default character set is set for the database where the import goes.
+type dumpFilter struct {
+	in        *bufio.Reader
+	moved     *atomic.Int64
+	from, to  string
+	rest      []byte // that has not been read yet
+	lineStart bool
+}
+
+func newDumpFilter(in io.Reader, from, to string, moved *atomic.Int64) *dumpFilter {
+	return &dumpFilter{in: bufio.NewReaderSize(in, 64<<10), moved: moved, lineStart: true,
+		from: "ALTER DATABASE " + quoteName(from) + " ", to: "ALTER DATABASE " + quoteName(to) + " "}
+}
+
+const quotedAccount = "`(?:[^`]|``)*`@`(?:[^`]|``)*`"
+
+var definer = regexp.MustCompile(`^(/\*!50013|/\*!\d+ CREATE\*/ /\*!\d+|CREATE) DEFINER=` + quotedAccount)
+
+func (f *dumpFilter) Read(p []byte) (int, error) {
+	for len(f.rest) == 0 {
+		// A long line comes in several parts, of which only the first can be of interest.
+		part, err := f.in.ReadSlice('\n')
+		if len(part) == 0 {
+			return 0, err
+		}
+		if f.lineStart {
+			if text, ok := strings.CutPrefix(string(part[:min(len(part), len(f.from))]), f.from); ok && text == "" {
+				part = append([]byte(f.to), part[len(f.from):]...)
+			} else if part[0] == '/' || part[0] == 'C' {
+				part = definer.ReplaceAll(part, []byte("$1"))
+			}
+		}
+		f.rest = part
+		f.lineStart = part[len(part)-1] == '\n'
+	}
+	f.moved.Add(1)
+	n := copy(p, f.rest)
+	f.rest = f.rest[n:]
+	return n, nil
+}
+
+// names runs a query that returns names, which can have any character, as HEX().
+func (a *Agent) names(ctx context.Context, query string) ([]string, error) {
+	out, err := a.rootSQL(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, encoded := range strings.Fields(out) {
+		name, err := hex.DecodeString(encoded)
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, string(name))
+	}
+	return names, nil
+}
+
+// tablesIn returns the tables and sequences of a database, but not its views. There
+// are none if it does not exist.
+func (a *Agent) tablesIn(ctx context.Context, name string) ([]string, error) {
+	return a.names(ctx, "SELECT HEX(table_name) FROM information_schema.tables WHERE table_schema = "+sqlString(name)+" AND table_type <> 'VIEW'")
+}
+
+// viewsIn returns the views of a database that work.
+func (a *Agent) viewsIn(ctx context.Context, name string) ([]string, error) {
+	return a.names(ctx, "SELECT DISTINCT HEX(t.table_name) FROM information_schema.tables t JOIN information_schema.columns c"+
+		" ON c.table_schema = t.table_schema AND c.table_name = t.table_name WHERE t.table_schema = "+sqlString(name)+" AND t.table_type = 'VIEW'")
+}
+
+// writeDefinitions writes everything of a database that is not a table to a file.
+func (a *Agent) writeDefinitions(ctx context.Context, name, path string) error {
+	f, err := os.OpenFile(a.at(path), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	common := []string{"--no-defaults", "--protocol=socket", "--default-character-set=utf8mb4", "--no-data"}
+	calls := [][]string{append(slices.Clone(common), "--no-create-info", "--routines", "--events", "--triggers", "--", name)}
+	views, err := a.viewsIn(ctx, name)
+	if err != nil {
+		return err
+	}
+	if len(views) > 0 { // after the routines, which they may use
+		calls = append(calls, append(append(slices.Clone(common), "--skip-triggers", "--", name), views...))
+	}
+	for _, args := range calls {
+		w := &dumpWriter{file: f, hash: sha256.New(), moved: new(atomic.Int64)}
+		if _, err := a.run.Run(ctx, sysrun.Cmd{Path: mariadbDump, Args: args, Stdout: w}); err != nil {
+			return withStderr(err)
+		}
+		if !strings.Contains(string(w.end), dumpEnd) {
+			return errors.New("the definitions of its views and routines are not complete")
+		}
+	}
+	return errors.Join(f.Sync(), f.Close())
+}
+
+// readDefinitions creates in a database what writeDefinitions has written about from,
+// as the user of the site.
+func (a *Agent) readDefinitions(ctx context.Context, db *restoredDatabase, from, path string) error {
+	f, err := os.Open(a.at(path))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return a.importSQL(ctx, socketAccount(db.User.String()), db.Name.String(), from, f)
+}
+
+// dropDefinitions deletes everything of a database that is not a table.
+func (a *Agent) dropDefinitions(ctx context.Context, name string) error {
+	in := sqlString(name)
+	out, err := a.rootSQL(ctx,
+		"SELECT 'TRIGGER', HEX(trigger_name) FROM information_schema.triggers WHERE trigger_schema = "+in,
+		"SELECT 'VIEW', HEX(table_name) FROM information_schema.tables WHERE table_type = 'VIEW' AND table_schema = "+in,
+		"SELECT 'EVENT', HEX(event_name) FROM information_schema.events WHERE event_schema = "+in,
+		// A package goes with its body.
+		"SELECT routine_type, HEX(routine_name) FROM information_schema.routines WHERE routine_type IN ('PROCEDURE', 'FUNCTION', 'PACKAGE') AND routine_schema = "+in)
+	if err != nil {
+		return err
+	}
+	var drops []string
+	for line := range strings.Lines(out) {
+		kind, encoded, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		object, err := hex.DecodeString(encoded)
+		if !ok || err != nil {
+			return fmt.Errorf("MariaDB has answered %q", tail(line))
+		}
+		drops = append(drops, "DROP "+kind+" IF EXISTS "+quoteName(name)+"."+quoteName(string(object)))
+	}
+	if len(drops) == 0 {
+		return nil
+	}
+	_, err = a.rootSQL(ctx, drops...)
+	return err
+}
+
+// moveTables moves tables between databases, all of them or none.
+func (a *Agent) moveTables(ctx context.Context, moves []tableMove) error {
+	if len(moves) == 0 {
+		return nil
+	}
+	var parts []string
+	for _, m := range moves {
+		parts = append(parts, quoteName(m.from)+"."+quoteName(m.table)+" TO "+quoteName(m.to)+"."+quoteName(m.table))
+	}
+	_, err := a.rootSQL(ctx, "RENAME TABLE "+strings.Join(parts, ", "))
+	return err
+}
+
+type tableMove struct{ from, table, to string }
+
+func moves(tables []string, from, to string) []tableMove {
+	var all []tableMove
+	for _, table := range tables {
+		all = append(all, tableMove{from, table, to})
+	}
+	return all
+}
+
+// setCharacterSet sets the default for new tables.
+func (a *Agent) setCharacterSet(ctx context.Context, name, charset, collation string) error {
+	_, err := a.rootSQL(ctx, "ALTER DATABASE "+quoteName(name)+" CHARACTER SET "+charset+" COLLATE "+collation)
+	return err
+}
+
+func (a *Agent) setPasswordHash(ctx context.Context, user ident.DBName, hash string) error {
+	_, err := a.rootSQL(ctx, "ALTER USER "+accountsOf(user, " IDENTIFIED BY PASSWORD "+sqlString(hash)))
+	return err
+}
+
+// replaceDatabase puts the new content of a database in place. The site is stopped and
+// the caller has changeLock.
+func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *restoredDatabase) error {
+	dbs, err := a.loadDatabases()
+	if err != nil {
+		return err
+	}
+	name := db.Name.String()
+	if _, ok := dbs.Databases[name]; !ok {
+		if db.PasswordOnly {
+			return nil // it was deleted meanwhile
+		}
+		if err := a.createForRestore(ctx, dbs, j, db); err != nil {
+			return err
+		}
+	} else {
+		now, err := a.describeDatabase(ctx, db.Name, db.User)
+		if err != nil {
+			return err
+		}
+		db.OldCharset, db.OldCollation, db.OldHash = now.Charset, now.Collation, now.Hash
+		if !db.PasswordOnly {
+			if err := a.writeDefinitions(ctx, name, definitions(j, db, "old")); err != nil {
+				return err
+			}
+		}
+		db.Replacing = true
+		if err := a.saveJournal(j); err != nil {
+			return err
+		}
+		if _, err := a.rootSQL(ctx, "KILL CONNECTION USER "+quoteName(db.User.String())); err != nil {
+			return err
+		}
+	}
+	if !db.PasswordOnly {
+		if err := a.dropDefinitions(ctx, name); err != nil {
+			return err
+		}
+		present, err := a.tablesIn(ctx, name)
+		if err != nil {
+			return err
+		}
+		if _, err := a.rootSQL(ctx, "CREATE DATABASE IF NOT EXISTS "+quoteName(db.previous())); err != nil {
+			return err
+		}
+		if err := a.moveTables(ctx, append(moves(present, name, db.previous()), moves(db.Tables, db.temporary(), name)...)); err != nil {
+			return err
+		}
+		if err := a.setCharacterSet(ctx, name, db.Charset, db.Collation); err != nil {
+			return err
+		}
+		if err := a.readDefinitions(ctx, db, db.temporary(), definitions(j, db, "new")); err != nil {
+			return fmt.Errorf("its views, triggers and routines: %w", err)
+		}
+	}
+	if db.Hash == "" || db.Hash == db.OldHash {
+		return nil
+	}
+	return a.setPasswordHash(ctx, db.User, db.Hash)
+}
+
+// createForRestore creates an empty database with its user and the password that it
+// had in the backup.
+func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJournal, db *restoredDatabase) error {
+	if db.Hash == "" {
+		return rpc.Conflict("it is not on this server any more, and only a restore of the files and databases together brings it back with its password")
+	}
+	db.Created = true
+	if err := a.saveJournal(j); err != nil {
+		return err
+	}
+	name := db.Name.String()
+	dbs.Databases[name] = database{Site: j.Site, User: db.User}
+	if err := a.saveDatabases(dbs); err != nil {
+		return err
+	}
+	if _, err := a.rootSQL(ctx,
+		"CREATE USER "+accountsOf(db.User, " IDENTIFIED BY PASSWORD "+sqlString(db.Hash))+fmt.Sprintf(" WITH MAX_USER_CONNECTIONS %d", maxDBConnections),
+		"CREATE DATABASE "+quoteName(name)+" CHARACTER SET "+db.Charset+" COLLATE "+db.Collation,
+		"GRANT ALL PRIVILEGES ON "+grantPattern(name)+".* TO "+accountsOf(db.User, ""),
+	); err != nil {
+		return err
+	}
+	dbs.Databases[name] = database{Site: j.Site, User: db.User, Complete: true}
+	return a.saveDatabases(dbs)
+}
+
+// putBackDatabase undoes replaceDatabase, however far that has got.
+func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *restoredDatabase) error {
+	name := db.Name.String()
+	if db.Created {
+		dbs, err := a.loadDatabases()
+		if err != nil {
+			return err
+		}
+		if _, ok := dbs.Databases[name]; !ok {
+			return nil
+		}
+		return a.removeDatabase(ctx, dbs, name)
+	}
+	if !db.Replacing {
+		return nil
+	}
+	if !db.PasswordOnly {
+		if err := a.dropDefinitions(ctx, name); err != nil {
+			return err
+		}
+		waiting, err := a.tablesIn(ctx, db.temporary())
+		if err != nil {
+			return err
+		}
+		previous, err := a.tablesIn(ctx, db.previous())
+		if err != nil {
+			return err
+		}
+		arrived := slices.DeleteFunc(slices.Clone(db.Tables), func(table string) bool { return slices.Contains(waiting, table) })
+		if err := a.moveTables(ctx, append(moves(arrived, name, db.temporary()), moves(previous, db.previous(), name)...)); err != nil {
+			return err
+		}
+		if err := a.setCharacterSet(ctx, name, db.OldCharset, db.OldCollation); err != nil {
+			return err
+		}
+		if err := a.readDefinitions(ctx, db, name, definitions(j, db, "old")); err != nil {
+			return fmt.Errorf("its views, triggers and routines: %w", err)
+		}
+	}
+	if db.Hash == "" || db.Hash == db.OldHash {
+		return nil
+	}
+	return a.setPasswordHash(ctx, db.User, db.OldHash)
+}
+
+// dropRestoreDatabases deletes what a restore had next to a database.
+func (a *Agent) dropRestoreDatabases(ctx context.Context, db *restoredDatabase) error {
+	if db.PasswordOnly {
+		return nil
+	}
+	_, err := a.rootSQL(ctx,
+		"DROP DATABASE IF EXISTS "+quoteName(db.temporary()),
+		"DROP DATABASE IF EXISTS "+quoteName(db.previous()),
+		"DROP USER IF EXISTS "+socketAccount(db.temporary()))
+	return err
+}

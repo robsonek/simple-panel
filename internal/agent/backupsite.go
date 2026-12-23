@@ -1,0 +1,741 @@
+package agent
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"io/fs"
+	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+const (
+	mariadbDump = "/usr/bin/mariadb-dump"
+
+	// panelDatabase is where the web process keeps its state. Root must not open it:
+	// the files that SQLite creates next to it would then keep the web process out.
+	panelDatabase = stateDir + "/panel/panel.db"
+
+	// stallLimit is how long a dump may write nothing. A site can hold a lock on its
+	// tables for as long as it likes, which must not stop the backups of others.
+	stallLimit = 10 * time.Minute
+
+	collectTimeout = 2 * time.Minute
+
+	checkBackupsEvery = 7 * 24 * time.Hour
+	pruneEvery        = 20 * time.Hour // every day, whatever the schedule
+	checkTimeout      = 12 * time.Hour
+
+	recordVersion = 1
+)
+
+// siteRecord is /site.json in a snapshot: everything about a site that is not in its
+// directory or databases. It has secrets.
+type siteRecord struct {
+	Version int
+	api.SiteRecord
+	// Certificates are files of the directory of the site in tlsDir, by name, with
+	// their keys.
+	Certificates map[string]string
+	Databases    []databaseRecord
+}
+
+type databaseRecord struct {
+	Name, User         ident.DBName
+	Hash               string // of the password, which is also in the configuration of the application
+	Charset, Collation string
+	// Of the dump, to recognize an incomplete one.
+	Size   int64
+	SHA256 string
+}
+
+// certificateNames are the certificates that a backup has. The self-signed one is
+// made again.
+var certificateNames = []string{"custom.pem", "letsencrypt.pem"}
+
+func databaseDump(name string) string { return name + ".sql" }
+
+// collectRecord reads the settings of a site, without the databases.
+func (a *Agent) collectRecord(ctx context.Context, domain ident.Domain) (*siteRecord, []databaseRecord, error) {
+	release, err := a.acquireWithin(ctx, changeLock, collectTimeout)
+	if err != nil {
+		return nil, nil, fmt.Errorf("another command is changing this server: %w", err)
+	}
+	defer release()
+	settings, ok, err := a.siteSettings(domain)
+	if err == nil && !ok {
+		err = rpc.Conflict("the site was not completely created, apply it again first")
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	record := &siteRecord{Version: recordVersion, SiteRecord: settings, Certificates: map[string]string{}}
+	for _, name := range certificateNames {
+		data, err := os.ReadFile(a.at(filepath.Join(tlsDir, domain.String(), name)))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		record.Certificates[name] = string(data)
+	}
+	dbs, err := a.loadDatabases()
+	if err != nil {
+		return nil, nil, err
+	}
+	var found []databaseRecord
+	for _, name := range dbs.of(domain) {
+		if !dbs.Databases[name].Complete {
+			continue // nobody has its password yet, so there is nothing in it
+		}
+		parsed, err := ident.ParseDBName(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		db, err := a.describeDatabase(ctx, parsed, dbs.Databases[name].User)
+		if err != nil {
+			return nil, nil, fmt.Errorf("the database %s: %w", name, err)
+		}
+		found = append(found, db)
+	}
+	return record, found, nil
+}
+
+var (
+	passwordHashSQL = regexp.MustCompile(`^\*[0-9A-F]{40}$`)
+	charsetName     = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+)
+
+func (a *Agent) describeDatabase(ctx context.Context, name, user ident.DBName) (databaseRecord, error) {
+	db := databaseRecord{Name: name, User: user}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	out, err := a.runSQL(ctx, dbSetLockWait,
+		"SELECT default_character_set_name, default_collation_name FROM information_schema.schemata WHERE schema_name = "+sqlString(name.String()),
+		"SELECT JSON_VALUE(Priv, '$.authentication_string') FROM mysql.global_priv WHERE Host = 'localhost' AND User = "+sqlString(user.String()))
+	if err != nil {
+		return db, err
+	}
+	fields := strings.Fields(out)
+	if len(fields) != 3 || !charsetName.MatchString(fields[0]) || !charsetName.MatchString(fields[1]) || !passwordHashSQL.MatchString(fields[2]) {
+		return db, errors.New("MariaDB does not have it, or its user, as the panel has left it")
+	}
+	db.Charset, db.Collation, db.Hash = fields[0], fields[1], fields[2]
+	return db, nil
+}
+
+// dumpWriter counts and hashes a dump on its way to a file and remembers its end.
+type dumpWriter struct {
+	file  *os.File
+	hash  hash.Hash
+	size  int64
+	end   []byte
+	moved *atomic.Int64
+}
+
+func (w *dumpWriter) Write(p []byte) (int, error) {
+	w.moved.Add(1)
+	w.hash.Write(p)
+	w.size += int64(len(p))
+	w.end = append(w.end, p...)
+	w.end = w.end[max(0, len(w.end)-256):]
+	return w.file.Write(p)
+}
+
+// dumpEnd is how the last line of a complete dump begins.
+const dumpEnd = "\n-- Dump completed"
+
+// unlessStalled returns a context that ends when moved stays the same for limit.
+func unlessStalled(ctx context.Context, moved *atomic.Int64, limit time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		for last := int64(-1); ; {
+			now := moved.Load()
+			if now == last {
+				cancel()
+				return
+			}
+			last = now
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(limit):
+			}
+		}
+	}()
+	return ctx, cancel
+}
+
+// dumpDatabase writes a dump of a database to a new file of root. It is as the
+// database was at one moment.
+func (a *Agent) dumpDatabase(ctx context.Context, db *databaseRecord, path string, p rpc.Progress) error {
+	name := db.Name.String()
+	limited, cancel := context.WithTimeout(ctx, stallLimit)
+	defer cancel()
+	out, err := a.runSQL(limited, dbSetLockWait,
+		// Tables that have no transactions need a lock instead.
+		"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = "+sqlString(name)+" AND table_type IN ('BASE TABLE', 'SYSTEM VERSIONED') AND engine <> 'InnoDB'",
+		// A view that uses something that is gone cannot be dumped and has no columns.
+		// Nobody can use it, so it is left out instead of making every backup fail.
+		"SELECT HEX(table_name) FROM information_schema.tables t WHERE table_schema = "+sqlString(name)+" AND table_type = 'VIEW'"+
+			" AND NOT EXISTS (SELECT 1 FROM information_schema.columns c WHERE c.table_schema = t.table_schema AND c.table_name = t.table_name)")
+	if err != nil {
+		return err
+	}
+	lines := strings.Fields(out)
+	if len(lines) == 0 {
+		return errors.New("MariaDB does not tell its tables")
+	}
+	consistent := "--single-transaction"
+	if lines[0] != "0" {
+		consistent = "--lock-tables"
+	}
+	args := []string{"--no-defaults", "--protocol=socket", "--default-character-set=utf8mb4", "--max-allowed-packet=1G",
+		consistent, "--routines", "--events", "--triggers", "--hex-blob"}
+	for _, encoded := range lines[1:] {
+		view, err := hex.DecodeString(encoded)
+		if err != nil {
+			return err
+		}
+		p(fmt.Sprintf("Leaving out the view %s of %s, which uses something that does not exist", tail(string(view)), name))
+		args = append(args, "--ignore-table="+name+"."+string(view))
+	}
+	f, err := os.OpenFile(a.at(path), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	moved := new(atomic.Int64)
+	w := &dumpWriter{file: f, hash: sha256.New(), moved: moved}
+	dumping, cancel := unlessStalled(ctx, moved, stallLimit)
+	defer cancel()
+	watched, stop := a.watchSpace(dumping, backupVarDir)
+	defer stop()
+	_, err = a.run.Run(watched, sysrun.Cmd{Path: mariadbDump, Args: append(args, "--", name), Stdout: w})
+	switch {
+	case err != nil && ctx.Err() == nil && dumping.Err() != nil:
+		return fmt.Errorf("nothing came for %s; does the site hold a lock on a table?", stallLimit)
+	case err != nil:
+		return spaceError(watched, withStderr(err))
+	case !strings.Contains(string(w.end), dumpEnd):
+		return errors.New("the dump is not complete")
+	}
+	db.Size, db.SHA256 = w.size, hex.EncodeToString(w.hash.Sum(nil))
+	return f.Close()
+}
+
+// stage puts everything of a site that is not in its directory into a directory of
+// root, for restic to read. If anything is missing, so is the backup.
+func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, p rpc.Progress) (*siteRecord, error) {
+	if err := os.RemoveAll(a.at(dir)); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(a.at(filepath.Join(dir, "databases")), 0o700); err != nil {
+		return nil, err
+	}
+	record, databases, err := a.collectRecord(ctx, domain)
+	if err != nil {
+		return nil, err
+	}
+	for i := range databases {
+		db := &databases[i]
+		path := filepath.Join(dir, "databases", databaseDump(db.Name.String()))
+		p("Dumping the database " + db.Name.String())
+		err := a.dumpDatabase(ctx, db, path, p)
+		if err != nil && ctx.Err() == nil {
+			// Somebody may have deleted the database meanwhile, or changed a table.
+			if gone, goneErr := a.databaseGone(domain, db.Name.String()); goneErr == nil && gone {
+				continue
+			}
+			if err := a.remove(path); err != nil {
+				return nil, err
+			}
+			slog.Warn("a dump failed and is tried again", "site", domain.String(), "database", db.Name.String(), "error", err)
+			err = a.dumpDatabase(ctx, db, path, func(string) {})
+		}
+		if err != nil {
+			return nil, fmt.Errorf("the database %s could not be dumped: %w", db.Name, err)
+		}
+		record.Databases = append(record.Databases, *db)
+	}
+	return record, a.writeJSON(filepath.Join(dir, "site.json"), record)
+}
+
+func (a *Agent) databaseGone(domain ident.Domain, name string) (bool, error) {
+	dbs, err := a.loadDatabases()
+	db, ok := dbs.Databases[name]
+	return !ok || db.Site != domain, err
+}
+
+// backUpSite makes a snapshot of a site in each repository. The caller has the lock
+// of the site. staged is why there is none at all; otherwise failed has the
+// repositories where it failed.
+func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason string, repos []*repository, p rpc.Progress) (failed map[string]error, staged error) {
+	dir := filepath.Join(stagingDir, ident.DeriveSiteUser(domain).String())
+	defer os.RemoveAll(a.at(dir))
+	_, staged = a.stage(ctx, domain, dir, p)
+	failed = map[string]error{}
+	for _, r := range repos {
+		err := staged
+		var saved savedBackup
+		if err == nil {
+			p("Saving the files, databases and settings in " + r.title())
+			saved, err = a.save(ctx, r, domain.String(), reason, []source{
+				{siteHome(domain), sandboxFiles},
+				{filepath.Join(dir, "databases"), sandboxDatabases},
+				{filepath.Join(dir, "site.json"), sandboxRecord},
+			}, sandboxFiles+"/"+ident.PanelDir)
+		}
+		if ctx.Err() != nil {
+			return failed, ctx.Err()
+		}
+		note := ""
+		if err != nil {
+			failed[r.place] = err
+		} else {
+			if saved.LeftOut > 0 {
+				note = fmt.Sprintf("%d directories or files are not in the backup, because their paths are too long for any program to open.", saved.LeftOut)
+				p(note)
+			}
+			snap := snapshot{ID: saved.ID, Host: domain.String(), Time: a.now().UTC(), Size: saved.Size, Reason: reason}
+			if err := a.addSnapshot(r.place, snap); err != nil {
+				slog.Error("the panel does not show a backup yet", "site", domain.String(), "error", err)
+			}
+		}
+		a.recordSiteBackup(r, domain, err, note)
+	}
+	return failed, staged
+}
+
+// recordSiteBackup notes for the panel what became of a backup of a site.
+func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, err error, note string) {
+	stateErr := a.changeBackupState(func(s *backupState) error {
+		of := s.place(r.place).Sites[domain.String()]
+		of.Error, of.Note = "", note
+		if err != nil {
+			of.Error = plain(err)
+		} else {
+			of.LastSuccess = a.now()
+		}
+		s.place(r.place).Sites[domain.String()] = of
+		return nil
+	})
+	if stateErr != nil {
+		slog.Error("the state of a backup is not recorded", "site", domain.String(), "error", stateErr)
+	}
+}
+
+// plain is the text of an error for the user.
+func plain(err error) string {
+	if reported, ok := errors.AsType[*rpc.Error](err); ok {
+		return reported.Message
+	}
+	return tail(err.Error())
+}
+
+// reachable returns those of repos that can be opened, and why the others cannot. To
+// find out only once saves the 15 minutes that restic tries for every site.
+func (a *Agent) reachable(ctx context.Context, repos []*repository) (open []*repository, failed map[string]error) {
+	failed = map[string]error{}
+	for _, r := range repos {
+		if _, err := a.probe(ctx, r); err != nil {
+			failed[r.place] = err
+			continue
+		}
+		if err := a.clearLocks(ctx, r); err != nil {
+			slog.Warn("old locks of a repository stay", "repository", r.place, "error", err)
+		}
+		open = append(open, r)
+	}
+	return open, failed
+}
+
+// RunBackup backs up one site now. The reason is one of the constants in package api,
+// or "". If something is about to happen to the site, one place is enough.
+func (a *Agent) RunBackup(ctx context.Context, domain ident.Domain, reason string, p rpc.Progress) error {
+	repos, err := a.repositories()
+	if err != nil {
+		return err
+	}
+	release, err := a.lockSite(ctx, domain, p)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return a.backUpNow(ctx, domain, reason, repos, p)
+}
+
+// backUpNow is RunBackup for a caller that has the lock of the site.
+func (a *Agent) backUpNow(ctx context.Context, domain ident.Domain, reason string, repos []*repository, p rpc.Progress) error {
+	if _, _, err := a.createdSite(domain); err != nil {
+		return err
+	}
+	open, failed := a.reachable(ctx, repos)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for _, r := range repos {
+		if err := failed[r.place]; err != nil {
+			a.recordSiteBackup(r, domain, err, "")
+		}
+	}
+	if len(open) > 0 {
+		inPlace, staged := a.backUpSite(ctx, domain, reason, open, p)
+		if staged != nil {
+			return staged
+		}
+		for place, err := range inPlace {
+			failed[place] = err
+		}
+	}
+	var errs []error
+	for _, r := range repos {
+		if err := failed[r.place]; err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if len(errs) == 0 {
+		return nil
+	}
+	err := errors.Join(errs...)
+	if reason != "" && len(errs) < len(repos) {
+		p("Warning: this backup is not in every place: " + plain(err))
+		return nil
+	}
+	return err
+}
+
+// RunBackups backs up all sites and the panel, removes what has expired and checks
+// the repositories once a week. An error means that something is not saved; what
+// could be saved is.
+func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
+	repos, err := a.repositories()
+	if err != nil {
+		return err
+	}
+	release, err := a.acquireWithin(ctx, runLock, time.Second)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return errors.New("a backup of everything is running already")
+	}
+	defer release()
+	a.cleanStaging(ctx)
+
+	open, failed := a.reachable(ctx, repos)
+	problems := map[string][]string{} // by place
+	for place, err := range failed {
+		problems[place] = []string{plain(err)}
+	}
+	works := map[string]bool{} // the panel itself could be saved
+	domains, err := a.siteDomains()
+	if err != nil {
+		return err
+	}
+	if len(open) > 0 {
+		for _, domain := range domains {
+			p(domain.String())
+			failed, err := a.backUpListed(ctx, domain, open, p)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err != nil {
+				p("Not saved: " + plain(err))
+			}
+			for place, err := range failed {
+				problems[place] = append(problems[place], domain.String()+": "+plain(err))
+			}
+		}
+		p("The panel")
+		for _, r := range open {
+			if err := a.backUpPanel(ctx, r); err != nil {
+				problems[r.place] = append(problems[r.place], "the panel: "+plain(err))
+			} else {
+				works[r.place] = true
+			}
+		}
+	}
+	for _, r := range open {
+		if err := a.tendRepository(ctx, r, works[r.place], p); err != nil && ctx.Err() == nil {
+			problems[r.place] = append(problems[r.place], plain(err))
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	var errs []error
+	err = a.changeBackupState(func(s *backupState) error {
+		for _, r := range repos {
+			place := s.place(r.place)
+			place.LastRun, place.Error = a.now(), summarize(problems[r.place])
+			maps.DeleteFunc(place.Sites, func(host string, _ siteBackupState) bool {
+				return !slices.ContainsFunc(domains, func(d ident.Domain) bool { return d.String() == host })
+			})
+			if place.Error == "" {
+				place.LastSuccess = place.LastRun
+			} else {
+				errs = append(errs, fmt.Errorf("not everything is saved in %s: %s", r.title(), place.Error))
+			}
+		}
+		return nil
+	})
+	return errors.Join(append(errs, err)...)
+}
+
+// summarize joins the first problems.
+func summarize(problems []string) string {
+	const most = 5
+	if more := len(problems) - most; more > 0 {
+		problems = append(slices.Clone(problems[:most]), fmt.Sprintf("and %d more problems", more))
+	}
+	return strings.Join(problems, "\n")
+}
+
+// siteDomains returns the sites of this server, sorted.
+func (a *Agent) siteDomains() ([]ident.Domain, error) {
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return nil, err
+	}
+	var domains []ident.Domain
+	for _, acct := range accts.Users {
+		domains = append(domains, acct.Domain)
+	}
+	slices.SortFunc(domains, func(a, b ident.Domain) int { return strings.Compare(a.String(), b.String()) })
+	return domains, nil
+}
+
+// backUpListed backs up a site of a list. A site that is being deleted or restored,
+// or that is gone since, is left out: both begin with a backup of their own.
+func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, repos []*repository, p rpc.Progress) (failed map[string]error, err error) {
+	release, err := a.acquireWithin(ctx, siteLock(domain), time.Minute)
+	if err != nil {
+		return nil, errors.New("another backup, a restore or the deletion of this site is running")
+	}
+	defer release()
+	kind, err := a.unfinished(domain.String())
+	if err == nil && kind == markDelete {
+		return nil, errors.New("its deletion was interrupted")
+	}
+	if err == nil {
+		_, _, err = a.createdSite(domain)
+	}
+	if _, ok := errors.AsType[*rpc.Error](err); ok {
+		return nil, err
+	}
+	if err != nil {
+		failed = map[string]error{}
+		for _, r := range repos {
+			failed[r.place] = err
+		}
+		return failed, nil
+	}
+	failed, _ = a.backUpSite(ctx, domain, "", repos, p)
+	return failed, nil
+}
+
+// copyPanelDatabase writes a consistent copy of the database of the web process to w.
+// A process with the rights of that makes it.
+func (a *Agent) copyPanelDatabase(ctx context.Context, w io.Writer) error {
+	users, groups, err := a.usersAndGroups()
+	if err != nil {
+		return err
+	}
+	uid, gid := users[api.PanelUser], groups[api.PanelUser]
+	if uid == 0 || gid == 0 {
+		return fmt.Errorf("there is no user %s", api.PanelUser)
+	}
+	_, err = a.run.Run(ctx, sysrun.Cmd{
+		Path: panelProgram, Args: []string{"panel-copy", panelDatabase},
+		As: &sysrun.Cred{UID: uint32(uid), GID: uint32(gid)}, Stdout: w,
+	})
+	return withStderr(err)
+}
+
+// backUpPanel saves the state of the panel itself: the database of the web process,
+// if there is one, the records of the agent, /etc/simple-panel and what root has added to
+// the configuration of nginx. The secrets of the repositories stay out: whoever can read
+// a backup has them already.
+func (a *Agent) backUpPanel(ctx context.Context, r *repository) error {
+	dir := filepath.Join(stagingDir, panelHost)
+	defer os.RemoveAll(a.at(dir))
+	if err := os.RemoveAll(a.at(dir)); err != nil {
+		return err
+	}
+	if err := os.Mkdir(a.at(dir), 0o700); err != nil {
+		return err
+	}
+	if ok, err := a.exists(panelDatabase); err != nil {
+		return err
+	} else if ok {
+		f, err := os.OpenFile(a.at(filepath.Join(dir, "panel.db")), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		watched, stop := a.watchSpace(ctx, backupVarDir)
+		defer stop()
+		limited, cancel := context.WithTimeout(watched, time.Hour)
+		defer cancel()
+		if err := a.copyPanelDatabase(limited, f); err != nil {
+			return fmt.Errorf("its database could not be copied: %w", spaceError(watched, err))
+		}
+	}
+	data, err := os.ReadFile(a.at(accountsPath))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.WriteFile(a.at(filepath.Join(dir, "accounts.json")), data, 0o600); err != nil {
+		return err
+	}
+	sources := []source{{dir, "/panel"}, {configDir, "/config"}}
+	if ok, err := a.exists(customDir); err != nil {
+		return err
+	} else if ok {
+		sources = append(sources, source{customDir, "/nginx"})
+	}
+	_, err = a.save(ctx, r, panelHost, "", sources, "/config/"+filepath.Base(backupDir))
+	return err
+}
+
+// tendRepository removes what has expired, checks the repository when its week is over
+// and brings the list for the panel up to date. works says whether new backups arrive
+// there; if not, nothing expires.
+func (a *Agent) tendRepository(ctx context.Context, r *repository, works bool, p rpc.Progress) error {
+	var errs []error
+	state, err := a.loadBackupState()
+	if err != nil {
+		return err
+	}
+	place := state.place(r.place)
+	if works && !r.appendOnly() {
+		if err := a.expire(ctx, r, place.Pruned, p); err != nil {
+			errs = append(errs, fmt.Errorf("expired backups could not be removed: %w", err))
+		}
+	}
+	if a.now().Sub(place.Checked) >= checkBackupsEvery {
+		p("Checking " + r.title())
+		err := a.checkRepository(ctx, r)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			p("The check has failed: " + plain(err))
+		}
+		errs = append(errs, a.changeBackupState(func(s *backupState) error {
+			place := s.place(r.place)
+			place.Checked, place.CheckError = a.now(), ""
+			if err != nil {
+				// Tried again with the next backup.
+				place.Checked, place.CheckError = time.Time{}, plain(err)
+			}
+			return nil
+		}))
+	}
+	_, err = a.refreshSnapshots(ctx, r)
+	return errors.Join(append(errs, err)...)
+}
+
+// checkRepository looks for damage. Of the local one it also reads a part of the
+// data, because nobody else does; reading from a remote one may cost money.
+func (a *Agent) checkRepository(ctx context.Context, r *repository) error {
+	release, err := a.lockRepository(ctx, r, syscall.LOCK_SH, repositoryLockWait)
+	if err != nil {
+		return err
+	}
+	defer release()
+	args := []string{"check", "--no-lock"}
+	if r.remote == nil {
+		args = append(args, "--read-data-subset", "5%")
+	}
+	_, err = a.restic(ctx, r, checkTimeout, args...)
+	return err
+}
+
+// expire removes the snapshots that are older than root wants to keep them, and once
+// a day their data.
+func (a *Agent) expire(ctx context.Context, r *repository, pruned time.Time, p rpc.Progress) error {
+	days, err := a.retention()
+	if err != nil {
+		return err
+	}
+	snaps, err := a.snapshotsIn(ctx, r, "")
+	if err != nil {
+		return err
+	}
+	domains, err := a.siteDomains()
+	if err != nil {
+		return err
+	}
+	present := func(host string) bool {
+		return host == panelHost || slices.ContainsFunc(domains, func(d ident.Domain) bool { return d.String() == host })
+	}
+	old := expired(snaps, present, a.now(), days)
+	if len(old) > 0 {
+		p("Removing " + strconv.Itoa(len(old)) + " expired backups from " + r.title())
+		if err := a.forget(ctx, r, old); err != nil {
+			return err
+		}
+	}
+	if a.now().Sub(pruned) < pruneEvery {
+		return nil
+	}
+	release, err := a.lockRepository(ctx, r, syscall.LOCK_EX, repositoryLockWait)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if _, err := a.restic(ctx, r, checkTimeout, "prune", "--max-unused", "10%"); err != nil {
+		return err
+	}
+	return a.changeBackupState(func(s *backupState) error {
+		s.place(r.place).Pruned = a.now()
+		return nil
+	})
+}
+
+// expired returns the IDs of the snapshots that are not kept any longer.
+//
+// For a site that is here, days count from its newest snapshot, as with the option
+// --keep-within of restic: if its backups stop working, the old ones stay. A deleted
+// site gets no new ones, so there they count from now.
+func expired(snaps []snapshot, present func(host string) bool, now time.Time, days int) []string {
+	newest := map[string]time.Time{}
+	for _, snap := range snaps {
+		if snap.Time.After(newest[snap.Host]) {
+			newest[snap.Host] = snap.Time
+		}
+	}
+	var ids []string
+	for _, snap := range snaps {
+		end := now
+		if present(snap.Host) {
+			end = newest[snap.Host]
+		}
+		if snap.Time.Before(end.AddDate(0, 0, -days)) {
+			ids = append(ids, snap.ID)
+		}
+	}
+	return ids
+}
