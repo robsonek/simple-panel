@@ -32,21 +32,21 @@
 <section class="card form-card mb-3" aria-labelledby="places-title">
   <div class="card-body">
     <h2 id="places-title">Where the backups are</h2>
-    <p class="mb-0">Each backup has the files, databases and settings of every site, and the panel itself.{{if not .NoRemote}} If one place fails, the other goes on.{{end}}</p>
+    <p>Each backup has the files, databases and settings of every site, and the panel itself.{{if not .NoRemote}} If one place fails, the other goes on.{{end}}</p>
+    <ul class="entries">
+      {{range .Places -}}
+      <li>
+        <strong class="entry-title">{{.Title}}</strong> {{template "status-label" .}}
+        <dl class="facts">
+          <div><dt>Last success</dt><dd>{{if .LastSuccess.IsZero}}None yet{{else}}{{template "time" .LastSuccess}}{{end}}</dd></div>
+          {{if ne .LastRun .LastSuccess}}<div><dt>Last attempt</dt><dd>{{template "time" .LastRun}}</dd></div>{{end}}
+          <div><dt>Last check</dt><dd>{{if .CheckError}}Failed{{else if .Checked.IsZero}}None yet, it comes with the next backup{{else}}{{template "time" .Checked}}{{end}}</dd></div>
+          <div><dt>Kept for</dt><dd>{{if .KeepsAll}}As long as the storage keeps them. This server deletes nothing there.{{else}}{{$.Data.List.RetentionDays}} days{{end}}</dd></div>
+        </dl>
+      </li>
+      {{end -}}
+    </ul>
   </div>
-  <ul class="entries">
-    {{range .Places -}}
-    <li>
-      <strong class="entry-title">{{.Title}}</strong> {{template "status-label" .}}
-      <dl class="facts">
-        <div><dt>Last success</dt><dd>{{if .LastSuccess.IsZero}}None yet{{else}}{{template "time" .LastSuccess}}{{end}}</dd></div>
-        {{if ne .LastRun .LastSuccess}}<div><dt>Last attempt</dt><dd>{{template "time" .LastRun}}</dd></div>{{end}}
-        <div><dt>Last check</dt><dd>{{if .CheckError}}Failed{{else if .Checked.IsZero}}None yet, it comes with the next backup{{else}}{{template "time" .Checked}}{{end}}</dd></div>
-        <div><dt>Kept for</dt><dd>{{if .KeepsAll}}As long as the storage keeps them. This server deletes nothing there.{{else}}{{$.Data.List.RetentionDays}} days{{end}}</dd></div>
-      </dl>
-    </li>
-    {{end -}}
-  </ul>
 </section>
 <section class="card form-card mb-3" aria-labelledby="schedule-title">
   <div class="card-body">
@@ -68,39 +68,37 @@
 <section class="card form-card mb-3">
   <div class="card-body">
     <h2>Sites without a new backup: {{.Title}}</h2>
-    <p class="mb-0">The earlier backups of these sites stay until a new one succeeds.</p>
+    <p>The earlier backups of these sites stay until a new one succeeds.</p>
+    <ul class="entries">
+      {{range .Failing}}<li><strong class="entry-title">{{.Domain}}</strong><p class="mb-0 multiline">{{.Error}}</p><p class="mb-0">{{if .LastSuccess.IsZero}}It has no backup there.{{else}}Its last backup there is from {{template "time" .LastSuccess}}.{{end}}</p></li>
+      {{end -}}
+    </ul>
   </div>
-  <ul class="entries">
-    {{range .Failing}}<li><strong class="entry-title">{{.Domain}}</strong><p class="mb-0 multiline">{{.Error}}</p><p class="mb-0">{{if .LastSuccess.IsZero}}It has no backup there.{{else}}Its last backup there is from {{template "time" .LastSuccess}}.{{end}}</p></li>
-    {{end -}}
-  </ul>
 </section>
 {{- end}}{{end}}
 {{if .Deleted -}}
 <section class="card form-card mb-3" aria-labelledby="deleted-title">
   <div class="card-body">
     <h2 id="deleted-title">Not on this server</h2>
-    <p class="mb-0">These sites were deleted or were on an earlier server, but still have backups. The command brings a site back with its settings. It then shows up in the panel by itself.</p>
+    <p>These sites were deleted or were on an earlier server, but still have backups. The command brings a site back with its settings. It then shows up in the panel by itself.</p>
+    <ul class="entries">
+      {{range .Deleted}}<li><strong class="entry-title">{{.Domain}}</strong><p class="mb-1">Last backup from {{template "time" .Last}}{{if .Until.IsZero}}. It stays until root deletes it.{{else}}, kept until {{.Until.Format "2 Jan 2006"}}.{{end}}</p><code>sudo simple-panel backup restore --site {{.Domain}}</code></li>
+      {{end -}}
+    </ul>
   </div>
-  <ul class="entries">
-    {{range .Deleted}}<li><strong class="entry-title">{{.Domain}}</strong><p class="mb-1">Last backup from {{template "time" .Last}}{{if .Until.IsZero}}. It stays until root deletes it.{{else}}, kept until {{.Until.Format "2 Jan 2006"}}.{{end}}</p><code>sudo simple-panel backup restore --site {{.Domain}}</code></li>
-    {{end -}}
-  </ul>
 </section>
 {{- end}}
 <section class="card form-card" aria-labelledby="root-title">
   <div class="card-body">
     <h2 id="root-title">Only on the server</h2>
-    <p class="mb-0">These are not possible in the panel, so that nobody who gets into it can harm the backups. Log in over SSH and run them there.</p>
-  </div>
-  <ul class="entries">
-    <li><p class="mb-1">Add or change the remote place:</p><code>sudo simple-panel backup setup</code></li>
-    <li><p class="mb-1">Keep backups for another time, at least 3 days:</p><code>sudo simple-panel backup retention --days {{.List.RetentionDays}}</code></li>
-    <li><p class="mb-1">List all backups:</p><code>sudo simple-panel backup list</code></li>
-    <li><p class="mb-1">Bring all sites to a new server. Run these there, one after the other. The first asks for the recovery key:</p><code>sudo simple-panel backup setup</code><br><code>sudo simple-panel backup restore --all</code></li>
-  </ul>
-  <div class="card-body">
-    <p class="mb-0">The recovery key was shown at the end of the setup. Nobody can read a backup without it, so keep it somewhere else than on this server.</p>
+    <p>These are not possible in the panel, so that nobody who gets into it can harm the backups. Log in over SSH and run them there.</p>
+    <ul class="entries">
+      <li><p class="mb-1">Add or change the remote place:</p><code>sudo simple-panel backup setup</code></li>
+      <li><p class="mb-1">Keep backups for another time, at least 3 days:</p><code>sudo simple-panel backup retention --days {{.List.RetentionDays}}</code></li>
+      <li><p class="mb-1">List all backups:</p><code>sudo simple-panel backup list</code></li>
+      <li><p class="mb-1">Bring all sites to a new server. Run these there, one after the other. The first asks for the recovery key:</p><code>sudo simple-panel backup setup</code><br><code>sudo simple-panel backup restore --all</code></li>
+    </ul>
+    <p>The recovery key was shown at the end of the setup. Nobody can read a backup without it, so keep it somewhere else than on this server.</p>
   </div>
 </section>
 {{- end}}

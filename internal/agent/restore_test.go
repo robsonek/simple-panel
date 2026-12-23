@@ -1152,3 +1152,97 @@ func TestRestoreFreesTheServerBeforeItCleansUp(t *testing.T) {
 		t.Error("nothing was cleaned up")
 	}
 }
+
+// A proxy that could not start afterwards is refused at once, with the reason, instead of
+// being restored and undone.
+func TestRestoreOfAProxyNeedsANameServer(t *testing.T) {
+	s, _, _ := backupServer(t)
+	spec := proxySite(t, "name.test", "http://app.example.com")
+	s.apply(spec)
+	s.backUp(t)
+	s.write("/etc/resolv.conf", "nameserver 169.254.169.254\n")
+	if err := s.ensureNginxBase(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(when string) {
+		t.Helper()
+		before := s.snapshot()
+		s.reset()
+		err := s.Restore(t.Context(), RestoreOptions{Site: spec.Domain}, quiet)
+		wantErr(t, err, rpc.CodeConflict)
+		if err == nil || !strings.Contains(err.Error(), "resolv.conf") {
+			t.Errorf("%s: error %v", when, err)
+		}
+		if slices.ContainsFunc(s.lines(), func(line string) bool { return strings.Contains(line, " backup ") }) || !maps.Equal(before, s.snapshot()) {
+			t.Errorf("%s: something was done", when)
+		}
+	}
+	refused("a site that is here")
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	refused("a site that is not here")
+	s.write("/etc/resolv.conf", "nameserver 192.0.2.1\n")
+	if err := s.ensureNginxBase(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	s.mustRestore(t, RestoreOptions{Site: spec.Domain})
+	if state := s.status(spec); !state.Exists || len(state.Drift) > 0 || state.Attention != "" {
+		t.Errorf("state %+v", state)
+	}
+}
+
+// Sites are restored with everything that this version keeps about them, and one that it
+// does not accept any more does not stop the others.
+func TestRestoreAllWithWhatIsNew(t *testing.T) {
+	s, r, _ := backupServer(t)
+	locked := staticSite(t, "locked.test")
+	locked.Access.BasicAuth = &api.BasicAuth{User: "bob", Hash: someHash}
+	named, metadata := proxySite(t, "name.test", "http://app.example.com"), proxySite(t, "old.test", "http://[fd00:ec2::1]:80")
+	for _, spec := range []api.SiteSpec{locked, named, metadata} {
+		s.apply(spec)
+	}
+	s.backUp(t)
+	// An earlier version accepted this address.
+	changed := 0
+	for _, snap := range r.repos[localAddress].snapshots {
+		if record := snap.files[sandboxRecord]; snap.host == "old.test" {
+			snap.files[sandboxRecord] = strings.ReplaceAll(record, "fd00:ec2::1]", "fd00:ec2::254]")
+			if snap.files[sandboxRecord] != record {
+				changed++
+			}
+		}
+	}
+	if changed != 1 {
+		t.Fatalf("%d records were changed", changed)
+	}
+	want := map[string]string{}
+	for _, spec := range []api.SiteSpec{locked, named} {
+		want[vhostPath(spec.Domain)] = s.read(vhostPath(spec.Domain))
+	}
+	for _, spec := range []api.SiteSpec{locked, named, metadata} {
+		if err := s.DeleteSite(t.Context(), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.RemoveAll(s.at(passwordDir)); err != nil { // the setup of an earlier version made none
+		t.Fatal(err)
+	}
+	err := s.RestoreAll(t.Context(), "", quiet)
+	if err == nil || !strings.Contains(err.Error(), "not restored: old.test.") {
+		t.Errorf("error %v", err)
+	}
+	for path, content := range want {
+		if got := s.read(path); got != content || !strings.Contains(got, "limit_conn site_requests ") {
+			t.Errorf("%s:\n%s", path, got)
+		}
+	}
+	if got := s.read(passwordPath(locked.Domain)); got != "bob:"+someHash+"\n" {
+		t.Errorf("password file %q", got)
+	}
+	for _, spec := range []api.SiteSpec{locked, named} {
+		if state := s.status(spec); !state.Exists || len(state.Drift) > 0 || state.Attention != "" {
+			t.Errorf("%s: %+v", spec.Domain, state)
+		}
+	}
+}

@@ -437,6 +437,37 @@ fieldset + fieldset:not([hidden]) {
 	border-top: 1px solid var(--tblr-border-color);
 }
 
+/* Beside the heading of its section. */
+.card-body > .entries {
+	margin-bottom: 1rem;
+}
+
+.card-body > .entries > li {
+	padding-right: 0;
+	padding-left: 0;
+}
+
+.card-body > .entries:last-child {
+	margin-bottom: 0;
+
+	> li:last-child {
+		padding-bottom: 0;
+	}
+}
+
+/* The columns of all its tables are in the same places. */
+@media (min-width: 576px) {
+	.backup-table {
+		table-layout: fixed;
+	}
+}
+
+/* The rest of a long table, which has the whole width of the card as well. */
+.more-rows > summary {
+	padding: 0.75rem 1.25rem;
+	border-top: 1px solid var(--tblr-border-color);
+}
+
 .cron-command {
 	display: block;
 	margin-bottom: 0.5rem;

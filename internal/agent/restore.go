@@ -356,6 +356,18 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, p rpc.Progres
 	if err != nil {
 		return err
 	}
+	// It would not start at the very end.
+	spec := record.Spec
+	if exists {
+		if spec, _, err = a.createdSite(o.Site); err != nil {
+			return err
+		}
+	}
+	if problem, err := a.proxyProblem(spec); err != nil {
+		return err
+	} else if problem != "" {
+		return rpc.Conflict("nothing was restored: " + problem)
+	}
 	passwords := record.Databases
 	if !o.Databases {
 		record.Databases = nil

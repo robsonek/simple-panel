@@ -31,7 +31,7 @@
   </div>
   {{if .Tab.Recent}}{{template "backup-table" .Tab.Recent}}{{end}}
   {{with .Tab.Older -}}
-  <details class="card-body">
+  <details class="more-rows">
     <summary>{{len .}} older backups</summary>
     {{template "backup-table" .}}
   </details>
@@ -62,7 +62,7 @@
 
 {{/* Argument: a list of siteBackup. */}}
 {{define "backup-table" -}}
-<table class="table table-vcenter card-table list-table">
+<table class="table table-vcenter card-table list-table backup-table">
   <thead><tr><th>Time</th><th>Place</th><th>Size</th><th>Remark</th></tr></thead>
   <tbody>
     {{range . -}}

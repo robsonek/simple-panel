@@ -89,7 +89,8 @@ func HandleRead[Req, Resp any](s *Server, op string, h func(context.Context, Req
 
 // HandleLong registers an operation that changes something and may take hours. It
 // is like Handle, but such operations run next to all others. The handler has to
-// see to it that they do not get into each other's way.
+// see to it that they do not get into each other's way, and uses Waiting for the
+// locks that this takes.
 func HandleLong[Req, Resp any](s *Server, op string, h func(context.Context, Req, Progress) (Resp, error)) {
 	register(s, op, lasting, h)
 }
@@ -396,6 +397,12 @@ func Waiting(ctx context.Context) (waiting context.Context, begin func() error) 
 		return ctx, ctx.Err
 	}
 	return client.ctx, client.err
+}
+
+// Attached returns ctx as the handler of a Handle operation gets it whose client waits for
+// the answer until client ends. It is for tests of handlers that use Waiting.
+func Attached(ctx, client context.Context) context.Context {
+	return context.WithValue(ctx, attachmentKey{}, attachment{client, func() error { return nil }})
 }
 
 type panicError struct {

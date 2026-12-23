@@ -1,7 +1,10 @@
 package store
 
 import (
+	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -97,5 +100,37 @@ func TestImportSiteChangesNothingElse(t *testing.T) {
 	}
 	if n := s.count(t, "cron_jobs") + s.count(t, "ssh_keys"); n != 0 {
 		t.Errorf("%d cron jobs and keys", n)
+	}
+}
+
+// A copy keeps the schema of the version that made it. The present one can open it, and
+// takes over restored sites there as in a new database.
+func TestCopyOfAnOldDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	makeOld(t, path, 1, oldSite(t, 3, "old.example", ""))
+	var copied bytes.Buffer
+	if err := Copy(t.Context(), path, &copied); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "copy.db")
+	if err := os.WriteFile(other, copied.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := openAt(t, other)
+	seen, err := s.NewestJob(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	site, err := s.ImportSite(t.Context(), siteRecord(t, "a.example"), seen, "Take over a.example", testTime)
+	if err != nil || site.ID != 4 || site.Status() != SiteActive {
+		t.Fatalf("site = %+v, %v", site, err)
+	}
+	keys, err := s.SSHKeys(t.Context(), site.ID)
+	if err != nil || len(keys.Keys) != 1 || keys.Keys[0].Name != "laptop" {
+		t.Errorf("keys = %+v, %v", keys, err)
+	}
+	jobs, err := s.CronJobs(t.Context(), site.ID)
+	if err != nil || len(jobs.Jobs) != 2 {
+		t.Errorf("cron jobs = %+v, %v", jobs, err)
 	}
 }

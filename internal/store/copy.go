@@ -26,7 +26,7 @@ func Copy(ctx context.Context, path string, w io.Writer) error {
 	for _, name := range old {
 		os.Remove(name)
 	}
-	dsn := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{"mode": {"rw"}, "_busy_timeout": {"30000"}}.Encode()}
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{"mode": {"rw"}, "_pragma": {"busy_timeout(30000)"}}.Encode()}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return err

@@ -994,6 +994,46 @@ func TestDeletionNeedsABackup(t *testing.T) {
 	}
 }
 
+// As every other operation, a deletion that waits for its turn does not begin for a client
+// that has given up. Once its last backup has begun, it goes on.
+func TestADeletionDoesNotBeginWithoutItsClient(t *testing.T) {
+	s, _, _ := backupServer(t)
+	spec := phpSite(t, "a.test")
+	remove := func(client context.Context) error {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		_, err := s.deleteSite(rpc.Attached(ctx, client), api.SiteRef{Domain: spec.Domain}, quiet)
+		return err
+	}
+
+	release, err := s.acquire(t.Context(), siteLock(spec.Domain))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := s.snapshot()
+	s.reset()
+	short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	wantErr(t, remove(short), rpc.CodeNotStarted)
+	release()
+	if lines := s.lines(); len(lines) > 0 || !maps.Equal(before, s.snapshot()) {
+		t.Errorf("something was done: %q", lines)
+	}
+
+	client, leave := context.WithCancel(t.Context())
+	s.before = func(line string) {
+		if strings.Contains(line, "last-backup") {
+			leave()
+		}
+	}
+	if err := remove(client); err != nil {
+		t.Errorf("the client left during the last backup: %v", err)
+	}
+	if ok, err := s.exists(specPath(spec.Domain)); ok || err != nil {
+		t.Errorf("the site is still there: %v, %v", ok, err)
+	}
+}
+
 func TestInterruptedDeletionNeedsNoSecondBackup(t *testing.T) {
 	s, _, _ := backupServer(t)
 	spec := phpSite(t, "a.test")

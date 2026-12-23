@@ -23,6 +23,13 @@ import (
 func openOld(t *testing.T, migrationCount int, statements ...string) *Store {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "panel.db")
+	makeOld(t, path, migrationCount, statements...)
+	return openAt(t, path)
+}
+
+// makeOld is openOld without opening the database.
+func makeOld(t *testing.T, path string, migrationCount int, statements ...string) {
+	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(ON)")
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +57,6 @@ func openOld(t *testing.T, migrationCount int, statements ...string) *Store {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return openAt(t, path)
 }
 
 // oldSite returns a statement that adds a static site to a database that knows

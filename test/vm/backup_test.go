@@ -8,8 +8,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -915,7 +917,7 @@ func TestBackupDuringAnUpgrade(t *testing.T) {
 }
 
 // expected is what a server had before it was lost, for TestDisasterRecovery.
-type expected struct{ RecoveryKey, Password string }
+type expected struct{ RecoveryKey, Password, SitePassword string }
 
 // TestDisasterRecovery loses a server. The new one is another VM, to which run.sh
 // brings nothing but the content of handoverDir: the data of the S3 server, which stands
@@ -941,8 +943,18 @@ func TestDisasterRecovery(t *testing.T) {
 	applyKeys(t, spec, ola)
 	static := phpSpec(t, "static.test", "8.3")
 	static.Kind, static.PHP = api.KindStatic, nil
+	const sitePassword = "correct horse"
+	hash, err := call[api.SitePasswordHash](t, api.OpSiteHashPassword, api.SitePassword{Password: sitePassword})
+	if err != nil {
+		t.Fatal(err)
+	}
+	static.Access.BasicAuth = &api.BasicAuth{User: "bob", Hash: hash.Hash}
 	mustApply(t, static)
 	put(t, static, "public/index.html", "static")
+	target := parse(t, ident.ParseProxyTarget, "http://app.example.com")
+	proxy := phpSpec(t, "proxy.test", "8.3")
+	proxy.Kind, proxy.PHP, proxy.PublicDir, proxy.Proxy = api.KindProxy, nil, ident.PublicDir{}, &target
+	mustApply(t, proxy)
 	gone := static
 	gone.Domain = parse(t, ident.ParseDomain, "gone.test")
 	gone.User = phpSpec(t, "gone.test", "8.3").User
@@ -961,7 +973,7 @@ func TestDisasterRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	output(t, "/usr/bin/tar", "--xattrs", "--xattrs-include=*", "-C", s3Root, "-cf", handoverDir+"/s3.tar", ".")
-	data, err := json.Marshal(expected{key, password})
+	data, err := json.Marshal(expected{key, password, sitePassword})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1058,9 +1070,26 @@ func recoverServer(t *testing.T) {
 	checkHealthy(t, spec)
 	checkNoLeftovers(t)
 	static := phpSpec(t, "static.test", "8.3")
-	if a := get(t, "http://static.test/"); a.body != "static" {
-		t.Errorf("static.test says %d %q", a.status, a.body)
+	if a := get(t, "http://static.test/"); a.status != 401 {
+		t.Errorf("static.test without its password: %d %q", a.status, a.body)
 	}
+	req, err := http.NewRequest(http.MethodGet, "http://static.test/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.SetBasicAuth("bob", want.SitePassword)
+	if resp, err := httpClient.Do(req); err != nil {
+		t.Error(err)
+	} else {
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if string(body) != "static" || err != nil {
+			t.Errorf("static.test with its password: %d %q, %v", resp.StatusCode, body, err)
+		}
+	}
+	proxy := phpSpec(t, "proxy.test", "8.3")
+	checkHealthy(t, static)
+	checkHealthy(t, proxy)
 	if exists("/var/www/gone.test")() {
 		t.Error("a site that was deleted on purpose is back")
 	}

@@ -37,6 +37,9 @@ type DeleteOptions struct {
 // The backup comes before anything else, while the site still works. So if it fails,
 // nothing has happened to the site, and it can go on as before. The price is that what
 // the site writes from then on until it is stopped is not in the backup.
+//
+// Until the backup begins, or the deletion itself if there is none, nothing happens for a
+// client that has given up, see rpc.Waiting. From then on it makes no difference.
 func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOptions, p rpc.Progress) error {
 	if len(domain.String()) > maxDomain {
 		return nil // there cannot be such a site
@@ -45,9 +48,28 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 	if err != nil {
 		return err
 	}
+	waiting, begin := rpc.Waiting(ctx)
+	// lock takes a lock for the site or the server, as long as somebody waits for it.
+	lock := func(take func(context.Context) (func(), error)) (release func(), err error) {
+		release, err = take(waiting)
+		if gone := begin(); gone != nil {
+			if err == nil {
+				release()
+			}
+			return nil, gone
+		}
+		return release, err
+	}
+	lockSite := func(ctx context.Context) (func(), error) { return a.lockSite(ctx, domain, p) }
 	if known && !o.WithoutBackup {
+		release, err := lock(lockSite)
+		if err != nil {
+			return err
+		}
 		// Otherwise the backup would have a mixture of two states.
-		if err := a.finishRestoreFirst(ctx, domain, p); err != nil {
+		err = a.finishRestore(ctx, domain)
+		release() // the backup takes it itself
+		if err != nil {
 			return rpc.Failed(fmt.Sprintf("a restore of the site was cut off and cannot be undone yet, so there can be no last backup: %s. Root can delete the site without one: simple-panel site delete %s --without-backup", plain(err), domain), err)
 		}
 		needed, err := a.needsLastBackup(domain)
@@ -55,13 +77,17 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 			return err
 		}
 		if needed {
+			if gone := begin(); gone != nil {
+				return gone
+			}
+			waiting, begin = ctx, ctx.Err
 			p("Making a last backup of the site")
 			if err := a.lastBackup(ctx, domain, p); err != nil {
 				return err
 			}
 		}
 	}
-	releaseSite, err := a.lockSite(ctx, domain, p)
+	releaseSite, err := lock(lockSite)
 	if err != nil {
 		return err
 	}
@@ -75,9 +101,15 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 			return err
 		}
 	}
-	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+	release, err := lock(func(ctx context.Context) (func(), error) {
+		release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+		if err != nil {
+			err = rpc.Failed("another command is changing this server, try again in a moment", err)
+		}
+		return release, err
+	})
 	if err != nil {
-		return rpc.Failed("another command is changing this server, try again in a moment", err)
+		return err
 	}
 	defer release()
 	if err := a.removeSite(ctx, domain, p); err != nil {
@@ -111,16 +143,6 @@ func (a *Agent) checkPreviousTables(ctx context.Context, domain ident.Domain, o 
 		copies = append(copies, fmt.Sprintf("sudo mariadb-dump %s > %s.sql", name, name))
 	}
 	return rpc.Conflict(fmt.Sprintf("a restore of the site was cut off and could not be undone. The tables that the site had before are still in %s, and nowhere else. This deletion would delete them. To keep a copy, run first: %s. Then add --drop-previous-tables", strings.Join(parked, ", "), strings.Join(copies, "; ")))
-}
-
-// finishRestoreFirst is finishRestore for a caller without the lock of the site.
-func (a *Agent) finishRestoreFirst(ctx context.Context, domain ident.Domain, p rpc.Progress) error {
-	release, err := a.lockSite(ctx, domain, p)
-	if err != nil {
-		return err
-	}
-	defer release()
-	return a.finishRestore(ctx, domain)
 }
 
 // needsLastBackup reports whether there is something to back up before a site is
