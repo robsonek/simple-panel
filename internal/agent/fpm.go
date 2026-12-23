@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -35,6 +36,7 @@ type fpmData struct {
 	User, Unit, Socket, Pool  string
 	Home, RunDir, LogDir, Log string
 	BodyMB                    int
+	Unreachable               []netip.Prefix
 }
 
 // fpmFiles are the pool configuration and the units of a PHP site. Only the
@@ -53,6 +55,8 @@ func fpmFiles(spec api.SiteSpec, gid int) (pool, service, socket file) {
 		LogDir:  siteLogs(spec.Domain),
 		Log:     phpLog(spec.Domain),
 		BodyMB:  bodyMB(spec.PHP.UploadMB),
+
+		Unreachable: unreachable,
 	}
 	return file{path: poolPath(user), data: render("fpm.conf", data), mode: 0o640, gid: gid},
 		file{path: servicePath(user), data: render("fpm.service", data), mode: 0o644},

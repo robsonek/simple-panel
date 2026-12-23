@@ -51,7 +51,7 @@ func TestEnsureNginxBaseRollsBack(t *testing.T) {
 	if !errors.As(err, &reported) || !strings.Contains(reported.Message, "[emerg] no") {
 		t.Errorf("error = %v", err)
 	}
-	if !maps.Equal(before, s.snapshot()) || len(s.lines()) != 1 {
+	if lines := s.lines(); !maps.Equal(before, s.snapshot()) || len(lines) != 2 || lines[1] != systemctl+" reload-or-restart nginx.service" {
 		t.Errorf("not rolled back, or something else ran: %q", s.lines())
 	}
 }
