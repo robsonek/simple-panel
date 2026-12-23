@@ -108,6 +108,8 @@ type server struct {
 	pids map[string]int
 	// dpkg is what dpkg-query prints: "STATUS PACKAGE" lines.
 	dpkg string
+	// plugins is what MariaDB says about its plugins.
+	plugins string
 	// hang makes a program run until it is killed.
 	hang func(line string) bool
 	// held are the lock files that a package manager holds.
@@ -231,6 +233,8 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		return sysrun.Result{Stdout: s.dpkg}, nil
 	case certbot:
 		return s.certbot(c)
+	case "/usr/bin/mariadb":
+		return sysrun.Result{Stdout: s.plugins}, nil
 	case journalctl:
 		return sysrun.Result{Stdout: s.journal}, nil
 	case systemctl:

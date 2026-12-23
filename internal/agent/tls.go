@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/cloudflare"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -219,23 +220,18 @@ func (a *Agent) changeNginx(ctx context.Context, marker string, files ...file) e
 	if err != nil || !c.pending() {
 		return err
 	}
-	reloaded := false
 	return c.commit(func() error {
 		if err := a.testNginx(ctx); err != nil {
 			return err
 		}
-		reloaded = true
 		if err := a.reloadNginx(ctx); err != nil {
 			return rpc.Failed("nginx does not reload", err)
 		}
 		return nil
 	}, func() error { return nil }, func(ctx context.Context, restore func() error) error {
-		err := restore()
-		if reloaded {
-			// nginx may have read the new files in spite of the failure.
-			err = errors.Join(err, a.reloadNginx(ctx))
-		}
-		return err
+		// nginx may have read the new files in spite of the failure, also without the
+		// agent: a package or logrotate can reload it at any time.
+		return errors.Join(restore(), a.reloadNginx(ctx))
 	})
 }
 
@@ -1054,6 +1050,9 @@ func (a *Agent) certifyPanel(ctx context.Context, p rpc.Progress) (complete bool
 	}
 	if setup.Domain == (ident.Domain{}) {
 		return false, "The panel has no domain, and Let's Encrypt has no certificate for an address.", nil
+	}
+	if addresses, err := a.lookup(ctx, setup.Domain.String()); err == nil && slices.ContainsFunc(addresses, cloudflare.Contains) {
+		p(fmt.Sprintf("Warning: %s leads to the proxy of Cloudflare. Turn that off for this name (\"DNS only\"). Otherwise everybody comes from the addresses of Cloudflare: the wrong passwords of strangers block you as well, and \"simple-panel access allow\" with your address keeps you out.", setup.Domain))
 	}
 	return a.certify(ctx, setup.Domain, afterward, false, issueLockWait, p)
 }

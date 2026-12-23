@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
@@ -105,14 +106,14 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	present, err := s.command(ctx, ufw, "show", "added")
+	present, err := s.added(ctx)
 	if err != nil {
 		return err
 	}
 	var closed []string
 	for _, port := range ports {
 		// One that is open for some is as the owner wants it.
-		if everybody, some := whoGetsIn(sshRules(present, port)); !everybody && !some {
+		if everybody, some := present.sshRules(port).whoGetsIn(); !everybody && !some {
 			closed = append(closed, fmt.Sprintf("port %d is not open in the firewall (try: ufw allow %d/tcp)", port, port))
 		}
 	}
@@ -130,10 +131,14 @@ func (s *Setup) sshAdvice(ctx context.Context, advice string) (string, error) {
 		return fmt.Sprintf("Do not reload or stop any SSH server and do not restart this machine yet, or you may lock yourself out: %v. Then run this command again", err), nil
 	}
 	on, err := s.firewallOn(ctx)
-	if on {
-		advice = "All these ports are open in the firewall. " + advice
+	if !on || err != nil {
+		return advice, err
 	}
-	return advice, err
+	limits, err := s.sshLimits(ctx)
+	if limits != "" {
+		return limits + ". Make sure that you are one of them. " + advice, err
+	}
+	return "All these ports are open in the firewall. " + advice, err
 }
 
 // closeOldSSH removes the rules that openSSH made for ports that sshd neither
@@ -169,14 +174,30 @@ func comment(purpose string) string { return "simple-panel: " + purpose }
 
 var ownSSHRule = regexp.MustCompile(`(?m)^ufw allow (\d+)/tcp comment '` + comment(sshPurpose) + `'$`)
 
+// added are the rules of the firewall: the output of "ufw show added", and what it does
+// not say.
+type added struct {
+	text   string
+	stored firewall.Stored
+}
+
+func (s *Setup) added(ctx context.Context) (added, error) {
+	text, err := s.command(ctx, ufw, "show", "added")
+	if err != nil {
+		return added{}, err
+	}
+	stored, err := firewall.ReadStored(s.at("/"))
+	return added{text, stored}, err
+}
+
 // open adds those rules that are missing.
 func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error {
-	present, err := s.command(ctx, ufw, "show", "added")
+	present, err := s.added(ctx)
 	if err != nil {
 		return err
 	}
 	for _, port := range ports {
-		if hasRule(present, purpose, port) {
+		if present.has(purpose, port) {
 			continue
 		}
 		s.note("Opening port " + port + " for " + purpose)
@@ -187,21 +208,18 @@ func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error
 	return nil
 }
 
-// hasRule looks for a rule that lets in a port, given as "22/tcp", in the output of
-// "ufw show added". For SSH the owner may have chosen to limit the connections, or to
-// let in only some addresses, which must not become everybody.
-func hasRule(added, purpose, port string) bool {
-	for line := range strings.Lines(added) {
-		rule, _, _ := strings.Cut(strings.TrimSpace(line), " comment ")
-		if rule == "ufw allow "+port {
-			return true
-		}
+// has looks for a rule that lets everybody in at a port, given as "22/tcp". For SSH the
+// owner may have chosen to limit the connections, or to let in only some addresses, which
+// must not become everybody.
+func (a added) has(purpose, port string) bool {
+	if a.stored.Whole("ufw allow " + port) {
+		return true
 	}
 	if purpose != sshPurpose {
 		return false
 	}
 	number, _, _ := strings.Cut(port, "/")
 	n, err := strconv.Atoi(number)
-	everybody, some := whoGetsIn(sshRules(added, n))
+	everybody, some := a.sshRules(n).whoGetsIn()
 	return err == nil && (everybody || some)
 }

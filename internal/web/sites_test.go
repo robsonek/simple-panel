@@ -171,6 +171,11 @@ func TestNewSiteDefaults(t *testing.T) {
 	}
 }
 
+func TestTheProxyFormSaysWhatAnApplicationNeeds(t *testing.T) {
+	p := signedIn(t)
+	wantText(t, "the form", p.get("/sites/new"), "has to run as a service of its own", "Every site here can connect to it directly", "whoever controls its DNS")
+}
+
 func TestCreateASiteOfEachKind(t *testing.T) {
 	proxy, err := ident.ParseProxyTarget("http://127.0.0.1:3000")
 	if err != nil {

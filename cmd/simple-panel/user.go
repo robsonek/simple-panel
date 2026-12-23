@@ -69,5 +69,47 @@ func createLink(ctx context.Context, path, login string) (string, error) {
 			return "", err
 		}
 	}
-	return auth.New(db, time.Now, rand.Reader).CreateSetupToken(ctx, login)
+	token, err := auth.New(db, time.Now, rand.Reader).CreateSetupToken(ctx, login)
+	if err != nil {
+		return "", err
+	}
+	target := login
+	if target == "" {
+		target = "a new account"
+	}
+	return token, appendAudit(ctx, db, "account.link", target)
+}
+
+// audit adds an entry to the audit log of the panel: ACTION TARGET. Like setupLink it is
+// for package setup, for what root does on the server, and does not run as root.
+func audit(ctx context.Context, uid int, args []string, stderr io.Writer) int {
+	flags := flag.NewFlagSet("simple-panel audit", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	path := flags.String("db", defaultDB, "use the database at `path`")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() != 2 || flags.Arg(0) == "" {
+		fmt.Fprintln(stderr, "usage: simple-panel audit ACTION TARGET")
+		return 2
+	}
+	if uid == 0 {
+		fmt.Fprintln(stderr, "audit: refusing to run as root")
+		return 1
+	}
+	db, err := store.Open(*path)
+	if err == nil {
+		defer db.Close()
+		err = appendAudit(ctx, db, flags.Arg(0), flags.Arg(1))
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// appendAudit records something that root has done on the server.
+func appendAudit(ctx context.Context, db *store.Store, action, target string) error {
+	return db.AppendAudit(ctx, store.AuditEntry{At: time.Now(), Actor: "root", Action: action, Target: target, Result: "ok"})
 }

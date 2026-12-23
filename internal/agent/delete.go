@@ -94,6 +94,9 @@ func (a *Agent) deleteSite(ctx context.Context, ref api.SiteRef, p rpc.Progress)
 			return struct{}{}, err
 		}
 	}
+	if own := a.ownDirectives(domain); own != "" {
+		p("The directives of your own for nginx in " + own + " stay. A new site with this name would use them again.")
+	}
 	return struct{}{}, nil
 }
 

@@ -36,6 +36,7 @@ func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
 	if err != nil {
 		return err
 	}
+	s.audit(ctx, "panel.domain", name.String())
 	var b strings.Builder
 	fmt.Fprintf(&b, "The panel answers at these addresses now:\n")
 	for _, url := range s.panelURLs() {

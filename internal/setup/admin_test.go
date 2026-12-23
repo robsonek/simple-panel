@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
@@ -211,6 +212,66 @@ func TestKeyThatSSHWouldNotRead(t *testing.T) {
 	}
 	h.write(file, "StrictModes no\n")
 	h.mustSetup(a)
+}
+
+// The first run got wrong answers and stopped. What it has let in must not stay.
+func TestAKeyOfAnUnfinishedRunIsTakenAway(t *testing.T) {
+	const file = "/.ssh/authorized_keys"
+	stopped := func(t *testing.T, prepare func(h *host)) *host {
+		t.Helper()
+		h := newHost(t)
+		if prepare != nil {
+			prepare(h)
+		}
+		wrong := answers()
+		wrong.AdminKey = must(ident.ParseSSHKey(otherKey + " wrong"))
+		h.fail["/test/install nginx"] = "no network"
+		if err := h.setup(wrong); err == nil || !strings.Contains(h.read("/home/admin"+file), otherKey) {
+			t.Fatalf("%v, keys %q", err, h.read("/home/admin"+file))
+		}
+		clear(h.fail)
+		return h
+	}
+
+	h := stopped(t, nil)
+	h.write("/home/admin"+file, "# mine\n"+h.read("/home/admin"+file))
+	h.mustSetup(answers())
+	if got := h.read("/home/admin" + file); got != "# mine\n"+testKey+"\n" {
+		t.Errorf("keys: %q", got)
+	}
+	if !strings.Contains(h.out.String(), "Removing the SSH key "+otherKey) || len(h.record.Replaced) > 0 {
+		t.Errorf("%+v\n%s", h.record.Replaced, h.out)
+	}
+
+	// The same key again is no mistake.
+	h = stopped(t, nil)
+	right := answers()
+	right.AdminKey = must(ident.ParseSSHKey(otherKey))
+	h.mustSetup(right)
+	if got := h.read("/home/admin" + file); strings.TrimSpace(got) != otherKey+" wrong" {
+		t.Errorf("keys: %q", got)
+	}
+
+	// Another administrator.
+	h = stopped(t, nil)
+	other := answers()
+	other.AdminUser = "boss"
+	h.mustSetup(other)
+	if got := h.read("/home/admin" + file); strings.TrimSpace(got) != "" || !strings.Contains(h.out.String(), "userdel --remove admin") {
+		t.Errorf("keys of the first administrator: %q\n%s", got, h.out)
+	}
+
+	// The user was there before, and maybe the key as well.
+	h = stopped(t, func(h *host) {
+		h.write("/etc/passwd", h.read("/etc/passwd")+"admin:x:1000:1000:Administrator:/home/admin:/bin/bash\n")
+		h.write("/etc/group", h.read("/etc/group")+"admin:x:1000:\n")
+		h.write("/etc/shadow", h.read("/etc/shadow")+"admin:$6$x:20000:0:99999:7:::\n")
+		h.mkdir("/home/admin")
+	})
+	h.mustSetup(answers())
+	if got := h.read("/home/admin" + file); !strings.Contains(got, otherKey) || !strings.Contains(h.out.String(), "may still let somebody in as admin") {
+		t.Errorf("keys of a user from before: %q\n%s", got, h.out)
+	}
 }
 
 func TestReplacedKeyDoesNotComeBack(t *testing.T) {

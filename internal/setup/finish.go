@@ -38,6 +38,8 @@ func (s *Setup) finish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Before the end: a run that is cut off here shows the secrets once more.
+	s.audit(ctx, "server.setup", "")
 	text, err := s.summary(ctx, gate, emergency, token)
 	if err != nil {
 		return err

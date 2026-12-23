@@ -34,6 +34,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/firewall"
 )
 
 // The namespace "outside" is a computer on the network of this server, with
@@ -270,6 +271,9 @@ func mustRun(t *testing.T, args ...string) setupOutput {
 	if err != nil {
 		t.Fatalf("simple-panel %v: %v\n%s", args, err, out)
 	}
+	if strings.Contains(out, "not in the audit log") {
+		t.Errorf("simple-panel %v:\n%s", args, out)
+	}
 	return setupOutput(out)
 }
 
@@ -388,6 +392,17 @@ func TestSetupFromScratch(t *testing.T) {
 	}
 	freshInstall(t)
 	outsideNetwork(t)
+	// Somebody has deleted one half of two rules. What is left looks like the whole, and
+	// checkOpenPorts tries both kinds of addresses.
+	exec.Command("cloud-init", "status", "--wait").Run()
+	aptGet(t, "update")
+	aptGet(t, "install", "ufw")
+	for _, args := range []string{"allow 22/tcp", "allow 80/tcp", "--force delete 4", "--force delete 1"} {
+		output(t, "/usr/sbin/ufw", strings.Fields(args)...)
+	}
+	if left := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(left, "\nufw allow 22/tcp\n") || !strings.Contains(left, "\nufw allow 80/tcp\n") {
+		t.Fatalf("rules %s", left)
+	}
 	key, public := newKey(t, "admin")
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	t.Logf("simple-panel setup:\n%s", out)
@@ -411,6 +426,7 @@ func TestSetupFromScratch(t *testing.T) {
 
 	checkTLSVersions(t)
 	checkOpenPorts(t)
+	checkPanelNames(t, gate, "")
 	checkSetupLinkIsNotLogged(t, b, link, token)
 	totp := b.createAccount(t, link, "admin")
 	b.signIn(t, "admin", totp)
@@ -549,10 +565,32 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 		"allow from " + client + " port 1000 to any port 22 proto tcp": refused,
 	} {
 		output(t, "/usr/sbin/ufw", strings.Fields(rule)...)
+		// Its files say the same as its output.
+		stored, err := firewall.ReadStored("/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(rules()) {
+			text, _, _ := strings.Cut(strings.TrimSpace(line), " comment ")
+			if v4, v6 := stored.Places(text); strings.HasPrefix(text, "ufw ") && v4 < 0 && v6 < 0 {
+				t.Errorf("%q is in no file of ufw", text)
+			}
+		}
 		if out := setup(); !strings.Contains(out, want) {
 			t.Errorf("%s:\n%s\n%s", rule, out, rules())
 		}
 		output(t, "/usr/sbin/ufw", append([]string{"delete"}, strings.Fields(strings.TrimPrefix(rule, "prepend "))...)...)
+	}
+	// The firewall is on, and lets in whatever no rule is about. That is how this session
+	// got in, and the setup would end it.
+	for _, args := range []string{"allow in on eth9 to any port 22", "default allow incoming", "--force enable"} {
+		output(t, "/usr/sbin/ufw", strings.Fields(args)...)
+	}
+	if out := setup(); !strings.Contains(out, refused) {
+		t.Errorf("a firewall that lets everybody in:\n%s\n%s", out, rules())
+	}
+	for _, args := range []string{"disable", "default deny incoming", "delete allow in on eth9 to any port 22"} {
+		output(t, "/usr/sbin/ufw", strings.Fields(args)...)
 	}
 	// The advice, for a rule against this address, lets it in.
 	output(t, "/usr/sbin/ufw", "deny", "from", client)
@@ -568,6 +606,30 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 	}
 	if _, err := os.Stat("/home/admin"); err == nil {
 		t.Error("the administrator was created")
+	}
+}
+
+// checkPanelNames makes sure that the panel answers at its addresses and at its domain, if
+// it has one. With any other name, for example that of a site, it does not even ask for a
+// password: the site would get the cookie of the session.
+func checkPanelNames(t *testing.T, gate, domain string) {
+	t.Helper()
+	b := newBrowser(clientIP(6))
+	b.gate = gate
+	names := map[string]int{
+		serverIP: 200, "[" + serverIPv6 + "]": 200, "192.0.2.77": 200, // behind NAT it does not know its own
+		"shop.example.com": 421, "localhost": 421, "1.2.3.4.example.com": 421, "panel-test": 421,
+	}
+	if domain != "" {
+		names[domain], names[strings.ToUpper(domain)] = 200, 200
+		names["x"+domain], names[domain+".example.com"], names[strings.Replace(domain, ".", "-", 1)] = 421, 421, 421
+	}
+	for name, want := range names {
+		a, err := b.try("GET", "https://"+name+":8443/login", nil)
+		if err != nil || a.status != want || want == 421 && (strings.Contains(a.body, "<form") || len(a.header["Set-Cookie"]) > 0 || !strings.Contains(a.body, "not the address of the panel")) {
+			t.Errorf("the panel as %s: %d, %v, want %d\n%.200s", name, a.status, err, want, a.body)
+		}
+		time.Sleep(150 * time.Millisecond) // nginx limits the rate
 	}
 }
 

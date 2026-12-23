@@ -169,6 +169,10 @@ func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) 
 	if err != nil {
 		return 0, err
 	}
+	// Under the name that everybody uses, if there is one: nginx refuses all others.
+	if domain := s.record.Domain.String(); domain != "" {
+		req.Host = domain + ":" + panelPort
+	}
 	if password != "" {
 		req.SetBasicAuth(gateUser, password)
 	}

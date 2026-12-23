@@ -549,3 +549,36 @@ func TestSetupReportsAnotherFileThatHidesTheSession(t *testing.T) {
 		t.Error("the drop-in stays")
 	}
 }
+
+// A killed run may have left files that sshd has never read. A later one that changes
+// nothing in the end must not forget that.
+func TestARefusedChangeOfSSHKeepsTheNoteOfAnEarlierRun(t *testing.T) {
+	h := ready(t)
+	h.write(authFile, "publickey x\n")
+	if err := h.load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.mark(sshPart); err != nil {
+		t.Fatal(err)
+	}
+	h.write("/etc/ssh/sshd_config.d/10-users.conf", "AllowUsers root\n") // the administrator would be locked out
+	if err := h.ConfirmSSH(t.Context(), session()); err == nil {
+		t.Fatal("no error")
+	}
+	if err := h.load(); err != nil || !slices.Contains(h.record.Unfinished, sshPart) {
+		t.Errorf("%v, unfinished %q", err, h.record.Unfinished)
+	}
+}
+
+// "All these ports are open" is not true for somebody whom a rule leaves out.
+func TestTheAdviceTellsAboutLimitedPorts(t *testing.T) {
+	h := ready(t)
+	h.rules = []string{officeRule}
+	if err := h.load(); err != nil {
+		t.Fatal(err)
+	}
+	advice, err := h.sshAdvice(t.Context(), "Do this.")
+	if err != nil || strings.Contains(advice, "All these ports are open") || !strings.HasPrefix(advice, "Only some addresses can reach SSH at port 22") || !strings.HasSuffix(advice, "Do this.") {
+		t.Errorf("%v %q", err, advice)
+	}
+}
