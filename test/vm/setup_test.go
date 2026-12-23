@@ -535,6 +535,7 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 	}
 	for rule, want := range map[string]string{
 		"allow from " + client + " to any port 22 proto tcp": goesOn,
+		"prepend deny from " + client:                        refused,
 		"limit from 198.18.0.0/24 to any port 22 proto tcp":  goesOn,
 		"allow from " + client:                               goesOn,
 		"allow from " + client + " to any app OpenSSH":       goesOn,
@@ -551,7 +552,19 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 		if out := setup(); !strings.Contains(out, want) {
 			t.Errorf("%s:\n%s\n%s", rule, out, rules())
 		}
-		output(t, "/usr/sbin/ufw", append([]string{"delete"}, strings.Fields(rule)...)...)
+		output(t, "/usr/sbin/ufw", append([]string{"delete"}, strings.Fields(strings.TrimPrefix(rule, "prepend "))...)...)
+	}
+	// The advice, for a rule against this address, lets it in.
+	output(t, "/usr/sbin/ufw", "deny", "from", client)
+	_, advice, _ := strings.Cut(setup(), "To let it in, run: ")
+	advice, _, _ = strings.Cut(advice, ".\n")
+	advice = strings.TrimSuffix(strings.TrimSpace(advice), ".")
+	if !strings.HasPrefix(advice, "ufw prepend allow from "+client+" to any port 22") {
+		t.Fatalf("advice %q", advice)
+	}
+	output(t, "/usr/sbin/ufw", strings.Fields(advice)[1:]...)
+	if out := setup(); !strings.Contains(out, goesOn) {
+		t.Errorf("after %q:\n%s\n%s", advice, out, rules())
 	}
 	if _, err := os.Stat("/home/admin"); err == nil {
 		t.Error("the administrator was created")
