@@ -16,45 +16,45 @@ import (
 	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
-// limitedRule is a rule of the firewall that lets only some people in at a port. The
-// owner has chosen them, so the setup does not open the port for everybody as well.
-type limitedRule struct {
-	text string
-	from netip.Prefix // unset if the rule depends on more than the address of the client
+// sshRule is a rule of the firewall about a port of SSH.
+type sshRule struct {
+	text  string
+	opens bool // or it keeps people out
+
+	from    netip.Prefix // whom it is about, unset for everybody
+	unclear bool         // it depends on more than that, such as an interface
+	profile bool         // it names an application, which only ufw knows the ports of
 }
+
+// limited reports whether the rule is not about everybody.
+func (r sshRule) limited() bool { return r.from.IsValid() || r.unclear }
 
 // ruleWord splits a rule. The name of an application may have spaces.
 var ruleWord = regexp.MustCompile(`'[^']*'|\S+`)
 
-// whoGetsIn looks for the rules in the output of "ufw show added" that let people in at
-// a TCP port: everybody, or those of the limited rules.
-func whoGetsIn(added string, port int) (everybody bool, limited []limitedRule) {
+// sshRules returns the rules in the output of "ufw show added" that are or may be about
+// connections to a TCP port of the SSH server.
+func sshRules(added string, port int) []sshRule {
+	var rules []sshRule
 	for line := range strings.Lines(added) {
 		text, _, _ := strings.Cut(strings.TrimSpace(line), " comment ")
 		words := ruleWord.FindAllString(text, -1)
-		if len(words) < 3 || words[0] != "ufw" || words[1] != "allow" && words[1] != "limit" {
+		if len(words) < 3 || words[0] != "ufw" || !slices.Contains([]string{"allow", "limit", "deny", "reject"}, words[1]) {
 			continue
 		}
-		covers, open, from, ok := parseWho(words[2:], port)
-		switch {
-		case !ok || !covers:
-		case open:
-			everybody = true
-		default:
-			limited = append(limited, limitedRule{text, from})
+		if r, ok := parseSSHRule(words[2:], port); ok {
+			r.text, r.opens = text, words[1] == "allow" || words[1] == "limit"
+			rules = append(rules, r)
 		}
 	}
-	return everybody, limited
+	return rules
 }
 
-// parseWho reads what follows the action of a rule: "22/tcp", "OpenSSH", or
+// parseSSHRule reads what follows the action of a rule: "22/tcp", "OpenSSH", or
 // "in on eth0 from ADDRESS port PORT to ADDRESS port PORT proto tcp", of which most
-// parts can be missing. It is not ok if the rule is not about connections to this
-// server.
-func parseWho(words []string, port int) (covers, everybody bool, from netip.Prefix, ok bool) {
-	covers, everybody = true, true
-	known := true // from tells everything
-	at := ""      // "from" or "to", whichever came last
+// parts can be missing. It is not ok if the rule is not about this port.
+func parseSSHRule(words []string, port int) (r sshRule, ok bool) {
+	at := "" // "from" or "to", whichever came last
 	for i := 0; i < len(words); i++ {
 		value := ""
 		if i+1 < len(words) {
@@ -62,56 +62,107 @@ func parseWho(words []string, port int) (covers, everybody bool, from netip.Pref
 		}
 		switch word := words[i]; word {
 		case "out":
-			return false, false, from, false
+			return r, false
 		case "in", "log", "log-all":
 			continue
 		case "on":
-			everybody, known = false, false
+			r.unclear = true
 		case "from":
 			at = word
 			if value != "any" {
-				everybody = false
-				network, err := netip.ParsePrefix(value)
-				if err != nil {
-					var address netip.Addr
-					if address, err = netip.ParseAddr(value); err == nil {
-						network = netip.PrefixFrom(address, address.BitLen())
-					}
-				}
-				from, known = network, known && err == nil
+				network, err := parseNetwork(value)
+				r.from, r.unclear = network, r.unclear || err != nil
 			}
 		case "to":
 			at = word
-			if value != "any" {
-				everybody, known = false, false
-			}
+			r.unclear = r.unclear || value != "any"
 		case "port", "app":
 			switch {
 			case at == "from":
-				everybody, known = false, false
+				r.unclear = true
 			case word == "port":
-				covers = covers && hasPort(value, port)
-			default:
-				covers = covers && isSSHProfile(value)
+				if !hasPort(value, port) {
+					return r, false
+				}
+			case !r.isFor(value, port):
+				return r, false
 			}
 		case "proto":
-			covers = covers && value == "tcp"
+			if value != "tcp" {
+				return r, false
+			}
 		default: // the short form
-			ports, proto, _ := strings.Cut(word, "/")
-			covers = covers && proto != "udp" && (hasPort(ports, port) || isSSHProfile(strings.Trim(word, "'")))
+			if ports, proto, _ := strings.Cut(word, "/"); hasPort(ports, port) && proto != "udp" {
+				continue
+			}
+			if !r.isFor(strings.Trim(word, "'"), port) {
+				return r, false
+			}
 			continue
 		}
 		i++ // the value
 	}
-	if !known {
-		from = netip.Prefix{}
-	}
-	return covers, everybody, from, true
+	return r, true
 }
 
-// isSSHProfile reports whether an application of ufw is an SSH server. That of Debian is
-// called OpenSSH.
-func isSSHProfile(name string) bool { return strings.Contains(strings.ToLower(name), "ssh") }
+// isFor notes that the rule names an application, and reports whether that may be an SSH
+// server at this port. The one of Debian is OpenSSH, at port 22.
+func (r *sshRule) isFor(application string, port int) bool {
+	r.profile = true
+	if application == "OpenSSH" {
+		return port == 22
+	}
+	r.unclear = r.unclear || r.from.IsValid()
+	return strings.Contains(strings.ToLower(application), "ssh")
+}
+
+func parseNetwork(text string) (netip.Prefix, error) {
+	if address, err := netip.ParseAddr(text); err == nil {
+		return netip.PrefixFrom(address, address.BitLen()), nil
+	}
+	return netip.ParsePrefix(text)
+}
+
+// whoGetsIn tells whether rules open the port for everybody or only for some. The owner
+// has chosen those, so the setup does not open it for everybody as well. If both are
+// false, it does. That is so for the application of everybody too, because nobody knows
+// whether it has the right port.
+func whoGetsIn(rules []sshRule) (everybody, some bool) {
+	for _, r := range rules {
+		switch {
+		case !r.opens:
+		case r.limited():
+			some = true
+		case r.profile:
+			return slices.ContainsFunc(rules, func(r sshRule) bool { return r.opens && !r.limited() && !r.profile }), false
+		default:
+			everybody = true
+		}
+	}
+	return everybody, some && !everybody
+}
+
+// letsIn reports whether a client gets in at a port with these rules once the setup is
+// done. The first rule about a client counts. It is not certain if the rules depend on
+// more than the address.
+func letsIn(rules []sshRule, client netip.Addr) (in, certain bool) {
+	mayOpen, mayClose := false, false
+	for _, r := range rules {
+		switch {
+		case r.from.IsValid() && !r.from.Contains(client):
+		case r.unclear || r.profile && !r.limited():
+			mayOpen, mayClose = mayOpen || r.opens, mayClose || !r.opens
+		case r.opens:
+			return true, !mayClose
+		default:
+			return false, !mayOpen
+		}
+	}
+	if _, some := whoGetsIn(rules); some {
+		return false, !mayOpen
+	}
+	return true, !mayClose
+}
 
 // hasPort reports whether a list such as "80,443,3000:3010" has a port.
 func hasPort(list string, port int) bool {
@@ -142,24 +193,28 @@ func (s *Setup) sshLimits(ctx context.Context) (string, error) {
 	}
 	var found []string
 	for _, port := range ports {
-		if everybody, limited := whoGetsIn(added, port); !everybody && len(limited) > 0 {
-			found = append(found, fmt.Sprintf("Only some addresses can reach SSH at port %d, because of your firewall rules: %s", port, ruleTexts(limited)))
+		rules := sshRules(added, port)
+		if _, some := whoGetsIn(rules); some {
+			found = append(found, fmt.Sprintf("Only some addresses can reach SSH at port %d, because of your firewall rules: %s", port, ruleTexts(rules)))
 		}
 	}
 	return strings.Join(found, ". "), nil
 }
 
-func ruleTexts(rules []limitedRule) string {
+func ruleTexts(rules []sshRule) string {
 	var texts []string
 	for _, rule := range rules {
-		texts = append(texts, strconv.Quote(rule.text))
+		if text := strconv.Quote(rule.text); !slices.Contains(texts, text) {
+			texts = append(texts, text)
+		}
 	}
 	return strings.Join(texts, ", ")
 }
 
 // checkSSHLimits returns why turning the firewall on, with the rules that it has, would
 // keep somebody out who uses SSH at this moment, or "". The setup respects rules that
-// open SSH for some addresses only, and those need not have the one that he comes from.
+// open SSH for some addresses only, or close it for some, and those need not let in the
+// one that he comes from.
 func (s *Setup) checkSSHLimits(ctx context.Context) (string, error) {
 	if ok, err := s.exists(ufw); err != nil || !ok {
 		return "", err
@@ -172,28 +227,40 @@ func (s *Setup) checkSSHLimits(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", nil // checkSSH reports it
 	}
-	var rules []limitedRule
+	ports := map[int][]sshRule{}
+	var rules []sshRule
 	for _, port := range conf.Ports() {
-		everybody, limited := whoGetsIn(added, port)
-		if everybody || len(limited) == 0 {
-			return "", nil // open for all, or about to be opened
-		}
-		rules = append(rules, limited...)
+		ports[port] = sshRules(added, port)
+		rules = append(rules, ports[port]...)
+	}
+	closes := func(r sshRule) bool { return !r.opens }
+	if !slices.ContainsFunc(rules, func(r sshRule) bool { return closes(r) || r.limited() }) {
+		return "", nil
 	}
 	state, err := s.command(ctx, ufw, "status", "verbose")
 	if err != nil {
 		return "", err
 	}
-	unclear := slices.ContainsFunc(rules, func(r limitedRule) bool { return !r.from.IsValid() })
-	if unclear && strings.Contains(state, "Status: active\n") {
-		return "", nil // whoever is connected got in by one of these rules
-	}
+	active := strings.Contains(state, "Status: active\n")
 	clients, own, err := s.sshClients()
 	if err != nil {
 		return "", err
 	}
 	for _, client := range clients {
-		if client.IsLoopback() || slices.ContainsFunc(rules, func(r limitedRule) bool { return r.from.IsValid() && r.from.Contains(client) }) {
+		does := "do not let that address in"
+		if client.IsLoopback() {
+			continue
+		}
+		reaches := false
+		for _, rules := range ports {
+			in, certain := letsIn(rules, client)
+			if !certain {
+				does = "may not let that address in"
+			}
+			// If the firewall is on already, whoever is connected got in.
+			reaches = reaches || in && certain || !certain && active
+		}
+		if reaches {
 			continue
 		}
 		who := fmt.Sprintf("this session comes from %s", client)
@@ -202,12 +269,12 @@ func (s *Setup) checkSSHLimits(ctx context.Context) (string, error) {
 			who = fmt.Sprintf("there is an SSH connection from %s, which may be yours", client)
 			advice = " If it is not yours, run this command directly in an SSH session, without tmux or screen."
 		}
-		does := "do not let that address in"
-		if unclear {
-			does = "may not let that address in"
+		add := "allow"
+		if slices.ContainsFunc(rules, closes) {
+			add = "prepend allow" // before the rule that keeps it out
 		}
-		return fmt.Sprintf("you could lock yourself out: %s, and the rules of the firewall for SSH %s: %s. To let it in, run: ufw allow from %s to any port %d proto tcp.%s",
-			who, does, ruleTexts(rules), client, conf.Ports()[0], advice), nil
+		return fmt.Sprintf("you could lock yourself out: %s, and the rules of the firewall for SSH %s: %s. To let it in, run: ufw %s from %s to any port %d proto tcp.%s",
+			who, does, ruleTexts(rules), add, client, conf.Ports()[0], advice), nil
 	}
 	return "", nil
 }
