@@ -138,32 +138,38 @@ func (s *Service) Reauth(ctx context.Context, session *Session, code string) err
 
 // ChangePassword sets a new password for the user of the session, ends the
 // user's other sessions and invalidates a pending link that resets the account.
+// The session goes on with another token, whose cookie it returns: somebody may
+// have a copy of the present one.
 // It requires the current password and a code, is limited like Reauth, and
 // returns ErrPasswordLength for the new password.
-func (s *Service) ChangePassword(ctx context.Context, session *Session, current, next, code string) error {
+func (s *Service) ChangePassword(ctx context.Context, session *Session, current, next, code string) (*http.Cookie, error) {
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(next) < MinPassword || len(next) > maxPassword {
-		return ErrPasswordLength
+		return nil, ErrPasswordLength
 	}
 	if len(current) > maxPassword {
-		return ErrInvalidCredentials
+		return nil, ErrInvalidCredentials
 	}
 	c, err := s.confirm(ctx, live.User, &current, code)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	hash, err := hashPassword(ctx, s.random, s.params, next)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := s.store.ChangePassword(ctx, live.User, c, hash, session.tokenHash); err != nil {
-		return invalidIfStale(err)
+	token, err := newToken(s.random)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.ChangePassword(ctx, live.User, c, hash, session.tokenHash, tokenHash(token)); err != nil {
+		return nil, invalidIfStale(err)
 	}
 	s.confirms.reset(live.User.Login)
-	return nil
+	return sessionCookie(token), nil
 }
 
 // confirm is check for a user who is logged in, with the limit that applies to
