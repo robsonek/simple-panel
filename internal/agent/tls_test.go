@@ -1416,3 +1416,47 @@ func TestExplainCertbot(t *testing.T) {
 		}
 	}
 }
+
+// Whoever deals with a certificate gets a running nginx. What happens by itself leaves one
+// alone that somebody has stopped.
+func TestCertificatesAndAStoppedNginx(t *testing.T) {
+	s := newTLS(t)
+	site := leSite(t, "a.test")
+	s.records["a.test"] = "203.0.113.5" // no certificate yet
+	s.apply(site)
+	started := func() bool { return slices.Contains(s.lines(), systemctl+" start nginx.service") }
+	stop := func() { delete(s.running, nginxService); s.reset() }
+
+	stop()
+	s.records["a.test"] = ownAddress
+	s.tendCertificates(t.Context())
+	if s.running[nginxService] {
+		t.Errorf("the loop has started nginx: %q", s.lines())
+	}
+
+	stop()
+	s.issueTLS(t.Context(), api.SiteRef{Domain: site.Domain}, func(string) {})
+	if !started() || !s.running[nginxService] {
+		t.Errorf("an order: %q", s.lines())
+	}
+
+	stop()
+	before := s.snapshot()
+	s.fail["start nginx.service"], s.journal = "no", "Address already in use"
+	if _, err := s.uploadTLS(t.Context(), api.TLSUpload{Domain: site.Domain, Certificate: "x", Key: "x"}, func(string) {}); err != nil {
+		t.Error(err) // that is no certificate, which is said first
+	}
+	certificate, err := SelfSigned([]string{"a.test"}, nil, s.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	upload := api.TLSUpload{Domain: site.Domain, Certificate: string(certificate), Key: string(certificate)}
+	if _, err := s.uploadTLS(t.Context(), upload, func(string) {}); err == nil || !strings.Contains(err.Error(), "Address already in use") || !maps.Equal(before, s.snapshot()) {
+		t.Errorf("an upload without nginx: %v", err)
+	}
+	clear(s.fail)
+	s.reset()
+	if up, err := s.uploadTLS(t.Context(), upload, func(string) {}); err != nil || up.Refusal != "" || !started() {
+		t.Errorf("an upload: %+v, %v, ran %q", up, err, s.lines())
+	}
+}

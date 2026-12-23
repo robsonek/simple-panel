@@ -487,6 +487,9 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 	unit := args[len(args)-1]
 	switch args[0] {
 	case "show":
+		if unit == "nginx.service" {
+			return sysrun.Result{Stdout: "ActiveState=" + cmp.Or(h.units[unit], "active") + "\nSubState=running\nUnitFileState=enabled\n"}, nil
+		}
 		return sysrun.Result{Stdout: cmp.Or(h.mainPID, "650") + "\n"}, nil
 	case "is-active":
 		if h.units[unit] == "active" {
@@ -603,23 +606,52 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 		if i := slices.Index(args, "comment"); i >= 0 {
 			what, note = args[:i], " comment '"+args[i+1]+"'"
 		}
-		// ufw has one rule about the same connections. If the action, the log or the comment
-		// differs, it replaces that, for both kinds of addresses.
+		// ufw has one rule about the same connections for each kind of addresses. If the
+		// action, the log or the comment differs, the new one takes the place of the old.
+		text, families := "ufw "+strings.Join(what, " "), "46"
+		if i := slices.Index(what, "from"); i >= 0 {
+			for all, family := range map[string]string{"0.0.0.0/0": "4", "::/0": "6"} {
+				if what[i+1] == all { // it prints that without the address
+					families = family
+					text = "ufw " + strings.Join(append(slices.Clone(what[:slices.Index(what, "proto")]), what[len(what)-1]+"/"+what[slices.Index(what, "proto")+1]), " ")
+				}
+			}
+		}
 		about := func(rule string) string {
 			tuple, _ := tupleOf(h.t, rule)
 			_, about, _ := strings.Cut(tuple, " ")
 			return about
 		}
-		text := "ufw " + strings.Join(what, " ")
-		h.rules = slices.DeleteFunc(slices.Clone(h.rules), func(r string) bool {
+		if h.halves == nil {
+			h.halves = map[string]string{}
+		}
+		at := len(h.rules)
+		var rules []string
+		for i, r := range h.rules {
 			old, _, _ := strings.Cut(strings.TrimSpace(r), " comment ")
-			same := about(old) == about(text)
-			if same {
+			_, had := tupleOf(h.t, old)
+			had = cmp.Or(h.halves[old], had)
+			if about(old) != about(text) {
+				rules = append(rules, r)
+				continue
+			}
+			at = min(at, i)
+			left := strings.Trim(had, families)
+			switch {
+			case old == text: // both halves become one rule again
+				families += left
+				delete(h.halves, old)
+			case left != "":
+				h.halves[old] = left
+				rules = append(rules, r)
+			default:
 				delete(h.halves, old)
 			}
-			return same
-		})
-		h.rules = append(h.rules, text+note+"\n")
+		}
+		if len(families) == 1 {
+			h.halves[text] = families
+		}
+		h.rules = slices.Insert(rules, min(at, len(rules)), text+note+"\n")
 	case args[0] == "delete":
 		rule := fmt.Sprintf("ufw allow %s comment '%s'\n", args[2], args[4])
 		i := slices.Index(h.rules, rule)

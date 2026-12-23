@@ -343,6 +343,96 @@ func TestAReloadInTheMiddleOfAChangeIsUndone(t *testing.T) {
 	}
 }
 
+// Whoever applies a site wants it to be reached.
+func TestApplyStartsNginx(t *testing.T) {
+	const test, start = nginxProgram + " -t -q -c " + nginxConf, systemctl + " start nginx.service"
+	unchanged := func(*api.SiteSpec) {}
+	for name, tt := range map[string]struct {
+		spec   func(t *testing.T, name string) api.SiteSpec
+		change func(*api.SiteSpec)
+	}{
+		"static, unchanged":      {staticSite, unchanged},
+		"PHP, unchanged":         {phpSite, unchanged},
+		"only PHP changes":       {phpSite, func(s *api.SiteSpec) { s.PHP.MemoryMB = 512 }},
+		"the virtual host, too":  {phpSite, func(s *api.SiteSpec) { s.Aliases = []ident.Domain{domain(t, "b.test")} }},
+		"the site is turned off": {phpSite, func(s *api.SiteSpec) { s.Enabled = false }},
+	} {
+		s := newServer(t)
+		spec := tt.spec(t, "a.test")
+		s.apply(spec)
+		s.reset()
+		s.apply(spec)
+		if calls := s.lines(); slices.ContainsFunc(calls, func(l string) bool { return strings.Contains(l, "nginx") }) {
+			t.Errorf("%s: something is done to an nginx that runs: %q", name, calls)
+		}
+
+		delete(s.running, nginxService)
+		if state := s.status(spec); !strings.Contains(state.Attention, "nginx does not run") {
+			t.Errorf("%s: state without nginx: %+v", name, state)
+		}
+		tt.change(&spec)
+		s.reset()
+		s.apply(spec)
+		calls := s.lines()
+		if at := slices.Index(calls, start); at < 0 || slices.Index(calls, test) < 0 || slices.Index(calls, test) > at || !s.running[nginxService] {
+			t.Errorf("%s: ran %q", name, calls)
+		}
+		if state := s.status(spec); state.Attention != "" || len(state.Drift) > 0 {
+			t.Errorf("%s: state afterwards: %+v", name, state)
+		}
+	}
+}
+
+func TestNginxThatDoesNotStart(t *testing.T) {
+	const reason = "bind() to 0.0.0.0:80 failed (98: Address already in use)"
+	for _, changed := range []bool{false, true} {
+		s := newServer(t)
+		spec := staticSite(t, "a.test")
+		s.apply(spec)
+		delete(s.running, nginxService)
+		s.states[nginxService] = "failed failed"
+		if changed {
+			spec.Aliases = []ident.Domain{domain(t, "b.test")}
+		}
+		before := s.snapshot()
+		s.fail["start nginx.service"], s.journal = "Job failed", reason+"\n"
+		_, err := s.applySite(t.Context(), spec, func(string) {})
+		var reported *rpc.Error
+		if !errors.As(err, &reported) || !strings.Contains(reported.Message, "nginx does not start") || !strings.Contains(reported.Message, reason) {
+			t.Errorf("changed %v: %v", changed, err)
+		}
+		if !maps.Equal(before, s.snapshot()) {
+			t.Errorf("changed %v: not rolled back, or a marker is left", changed)
+		}
+	}
+
+	// The configuration comes first: it may be the reason why nginx has stopped.
+	s := newServer(t)
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	delete(s.running, nginxService)
+	s.reset()
+	s.fail["nginx -t"] = "nginx: [emerg] unknown directive"
+	if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil || !strings.Contains(err.Error(), "unknown directive") {
+		t.Errorf("a broken configuration: %v", err)
+	}
+	if slices.Contains(s.lines(), systemctl+" start nginx.service") {
+		t.Error("nginx was started with it")
+	}
+}
+
+// A site can be deleted without nginx, which has nothing of it any more.
+func TestDeleteWithoutNginx(t *testing.T) {
+	s := newServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	delete(s.running, nginxService)
+	s.fail["start nginx.service"], s.fail["reload-or-restart nginx.service"] = "no", "no"
+	if err := s.delete(spec); err != nil {
+		t.Error(err)
+	}
+}
+
 // What the owner has written for a site outlives it.
 func TestDirectivesOfTheOwnerAreMentioned(t *testing.T) {
 	s := newServer(t)

@@ -260,17 +260,72 @@ func (a *Agent) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) 
 	if err == nil {
 		err = a.testNginx(ctx)
 	}
-	if err != nil {
-		return errors.Join(err, txn.Rollback())
+	if err == nil {
+		err = a.loadNginx(ctx)
 	}
-	if err = a.reloadNginx(ctx); err == nil {
+	if err == nil {
 		return nil
 	}
 	// The end of ctx may be the reason for the failure.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	// nginx may have read the new files in spite of the failure.
-	return errors.Join(err, txn.Rollback(), a.reloadNginx(ctx))
+	return errors.Join(err, txn.Rollback(), a.forgetNginx(ctx))
+}
+
+// loadNginx makes nginx use a tested configuration for a site that somebody wants to be
+// reached: it reloads an nginx that runs, and starts one that does not.
+func (a *Agent) loadNginx(ctx context.Context) error {
+	unit, err := a.unitState(ctx, nginxService)
+	if err != nil {
+		return err
+	}
+	if !unit.stopped() {
+		if err := a.reloadNginx(ctx); err != nil {
+			return rpc.Failed("nginx does not reload", err)
+		}
+		return nil
+	}
+	// systemd refuses to start a service that was started a few times within seconds.
+	if err := a.systemctl(ctx, "reset-failed", nginxService); err != nil {
+		slog.Warn("cannot reset the state of nginx", "error", err)
+	}
+	began := time.Now()
+	if err := a.systemctl(ctx, "start", nginxService); err != nil {
+		return rpc.Failed("nginx does not start: "+a.journal(ctx, nginxService, began), err)
+	}
+	return nil
+}
+
+// startNginx starts nginx if it does not run, for a site for which nothing changes that
+// nginx has to read.
+func (a *Agent) startNginx(ctx context.Context, p rpc.Progress) error {
+	if unit, err := a.unitState(ctx, nginxService); err != nil || !unit.stopped() {
+		return err
+	}
+	p("Starting nginx, which does not run")
+	if err := a.testNginx(ctx); err != nil {
+		return err
+	}
+	return a.loadNginx(ctx)
+}
+
+// forgetNginx has nginx read files again that no longer have what it may have loaded.
+// One that does not run has loaded nothing and stays as it is.
+func (a *Agent) forgetNginx(ctx context.Context) error {
+	if unit, err := a.unitState(ctx, nginxService); err != nil || unit.stopped() {
+		return err
+	}
+	return a.reloadNginx(ctx)
+}
+
+// nginxProblem says that nobody can reach any site, or returns "".
+func (a *Agent) nginxProblem(ctx context.Context) (string, error) {
+	unit, err := a.unitState(ctx, nginxService)
+	if err != nil || !unit.stopped() {
+		return "", err
+	}
+	return "nginx does not run, so nobody can reach this site or any other one on this server. Apply the site again to start it", nil
 }
 
 // nginxWorkers returns the worker processes of nginx.

@@ -421,10 +421,11 @@ func TestHalvesOfTheOwnerAreNeverReplaced(t *testing.T) {
 		"denied for every protocol": {[]half{{"ufw deny 8443", "6"}}, "8443/tcp", half{"ufw deny 8443", "IPv6"}, nil},
 		"both denied":               {[]half{{"ufw deny 22/tcp", "46"}}, "22/tcp", half{"ufw deny 22/tcp", "IPv4"}, nil},
 		// The other half gets what this one has.
-		"a limit":              {[]half{{"ufw limit 22/tcp comment 'mine'", "6"}}, "", half{}, []string{"ufw limit 22/tcp comment 'mine'\n"}},
-		"a limit for websites": {[]half{{"ufw limit log 443/tcp", "4"}}, "", half{}, []string{"ufw limit log 443/tcp\n"}},
-		"a log":                {[]half{{"ufw allow log 80/tcp", "4"}}, "", half{}, []string{"ufw allow log 80/tcp\n"}},
-		"each half for itself": {[]half{{"ufw limit 22/tcp", "4"}, {"ufw allow 22/tcp", "6"}}, "", half{}, []string{"ufw limit 22/tcp\n", "ufw allow 22/tcp\n"}},
+		"a limit":                       {[]half{{"ufw limit 22/tcp comment 'mine'", "6"}}, "", half{}, []string{"ufw limit 22/tcp comment 'mine'\n"}},
+		"a limit for websites":          {[]half{{"ufw limit log 443/tcp", "4"}}, "", half{}, []string{"ufw limit log 443/tcp\n"}},
+		"a log":                         {[]half{{"ufw allow log 80/tcp", "4"}}, "", half{}, []string{"ufw allow log 80/tcp\n"}},
+		"each half for itself":          {[]half{{"ufw limit 22/tcp", "4"}, {"ufw allow 22/tcp", "6"}}, "", half{}, []string{"ufw limit 22/tcp\n", "ufw allow 22/tcp\n"}},
+		"without effect behind another": {[]half{{"ufw allow 443", "4"}, {"ufw deny 443/tcp", "4"}}, "", half{}, []string{"ufw allow 443\n", "ufw deny 443/tcp\n", "ufw allow 443/tcp comment 'simple-panel: websites'\n"}},
 		// It comes too late to close anything.
 		"denied behind an open port": {[]half{{"ufw allow 22/tcp", "46"}, {"ufw deny 22", "6"}}, "", half{}, []string{"ufw allow 22/tcp\n", "ufw deny 22\n"}},
 	} {
