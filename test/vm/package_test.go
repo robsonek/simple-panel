@@ -85,8 +85,12 @@ func freshInstall(t *testing.T) {
 
 func waitActive(t *testing.T, unit string) {
 	t.Helper()
-	eventually(t, unit+" is active", func() bool { return property(t, unit, "ActiveState") == "active" })
-	if t.Failed() {
+	active := false
+	eventually(t, unit+" is active", func() bool {
+		active = property(t, unit, "ActiveState") == "active"
+		return active
+	})
+	if !active {
 		out, _ := exec.Command("/usr/bin/journalctl", "--no-pager", "--lines=30", "--unit="+unit).CombinedOutput()
 		t.Fatalf("%s:\n%s", unit, out)
 	}
@@ -323,6 +327,9 @@ func TestPackageInstall(t *testing.T) {
 			t.Errorf("%s of the agent = %s, want %s", name, got, want)
 		}
 	}
+	if got := processStatus(t, property(t, agentUnit, "MainPID"))["NoNewPrivs"]; !slices.Equal(got, []string{"1"}) {
+		t.Errorf("NoNewPrivs of the agent = %v", got)
+	}
 	if score, err := strconv.Atoi(property(t, agentUnit, "OOMScoreAdjust")); err != nil || score >= 0 {
 		t.Errorf("OOMScoreAdjust of the agent = %d, %v", score, err)
 	}
@@ -363,10 +370,16 @@ func TestPackageInstall(t *testing.T) {
 }
 
 // The agent cannot be asked to install packages or upgrade the system yet, so
-// this runs what that takes in a service with the settings of its unit.
+// this runs what that takes in a service with the settings of its unit. Sites
+// are applied and deleted by the packaged agent.
 func TestPackageAgentSandbox(t *testing.T) {
 	needWebBase(t)
 	freshInstall(t)
+	// So that the installation below does all that a first one does.
+	aptGet(t, "purge", "mariadb-server", "mariadb-server-core")
+	if err := os.RemoveAll("/var/lib/mysql"); err != nil {
+		t.Fatal(err)
+	}
 	unit, err := os.ReadFile("/usr/lib/systemd/system/" + agentUnit)
 	if err != nil {
 		t.Fatal(err)
@@ -390,6 +403,10 @@ apt-get update
 apt-get install -y --reinstall passwd
 apt-get install -y redis-server
 systemctl is-active redis-server
+# from the pinned repository
+apt-get install -y mariadb-server
+systemctl is-active mariadb
+apt-cache policy mariadb-server | grep -A1 '^ \*\*\*' | grep dlm.mariadb.com
 # as a full upgrade does: the kernel, its initramfs and the boot loader
 apt-get install -y --reinstall "linux-image-$(uname -r)"
 sysctl --system >/dev/null
@@ -412,6 +429,24 @@ apt-get purge -y redis-server redis-tools
 	cmd.Stdin = strings.NewReader(script)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Errorf("in the sandbox of the agent: %v\n%s", err, out)
+	}
+
+	if err := agent.EnsureNginxBase(t.Context(), sysrun.Exec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	spec := phpSpec(t, "sandbox.test", "8.4")
+	mustApply(t, spec)
+	put(t, spec, "public/index.php", `<?php echo "site ", PHP_VERSION;`)
+	// PHP has a worker now, which the deletion has to end.
+	checkSite(t, spec)
+	checkHealthy(t, spec)
+	mustDelete(t, spec)
+	if _, err := os.Lstat("/var/www/" + spec.Domain.String()); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the site is still there: %v", err)
+	}
+	var unknown user.UnknownUserError
+	if _, err := user.Lookup(spec.User.String()); !errors.As(err, &unknown) {
+		t.Errorf("the user of the site is still there: %v", err)
 	}
 }
 
@@ -522,6 +557,39 @@ func TestPackageUpgrade(t *testing.T) {
 	checkPanel(t, link)
 	checkSite(t, spec)
 	checkHealthy(t, spec)
+
+	// Units that the administrator masked must not leave the package half
+	// configured, which would break every later run of apt. The agent cannot
+	// start without its socket, which is worth a warning; a masked unit itself
+	// is left alone.
+	output(t, "/usr/bin/systemctl", "mask", agentSock)
+	out := installDeb(t, newDeb)
+	checkInstalled(t, newVersion)
+	if !strings.Contains(out, "simple-panel: warning: ") {
+		t.Errorf("no warning that the agent was not restarted:\n%s", out)
+	}
+	output(t, "/usr/bin/systemctl", "mask", agentUnit)
+	out = installDeb(t, oldDeb)
+	checkInstalled(t, oldVersion)
+	for _, unwanted := range []string{"simple-panel: warning: ", "Failed to", "Job failed"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("masked units were not skipped:\n%s", out)
+		}
+	}
+	output(t, "/usr/bin/systemctl", "unmask", agentSock, agentUnit)
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	for _, unit := range panelUnits {
+		waitActive(t, unit)
+	}
+	checkPanel(t, link)
+	checkSite(t, spec)
+}
+
+func checkInstalled(t *testing.T, want string) {
+	t.Helper()
+	if got := version(t, "simple-panel"); got != want {
+		t.Errorf("installed version %q, want %q", got, want)
+	}
 }
 
 func TestPackageRemoveAndPurge(t *testing.T) {
@@ -561,7 +629,13 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 	checkHealthy(t, spec)
 
 	out := aptGet(t, "purge", "simple-panel")
-	if !strings.Contains(out, "Kept:") {
+	deleted, kept := purgeSummary(t, out)
+	for _, want := range []string{"database", "accounts", "settings", "system user simple-panel"} {
+		if !strings.Contains(deleted, want) {
+			t.Errorf("purge does not say that it deleted the %s:\n%s", want, out)
+		}
+	}
+	if !strings.Contains(kept, "sites") {
 		t.Errorf("purge does not say what it keeps:\n%s", out)
 	}
 	gone()
@@ -605,6 +679,40 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 	}
 	checkHealthy(t, spec)
 	mustApply(t, spec)
+
+	// A process of the panel's user that is left keeps the user, but the purge
+	// finishes.
+	cred := credential(t, api.PanelUser)
+	left := exec.Command("/usr/bin/sleep", "600")
+	left.Dir = "/"
+	left.SysProcAttr = &syscall.SysProcAttr{Credential: &cred}
+	if err := left.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { left.Process.Kill(); left.Wait() })
+	out = aptGet(t, "purge", "simple-panel")
+	deleted, _ = purgeSummary(t, out)
+	if !strings.Contains(out, "simple-panel: warning: ") || strings.Contains(deleted, "system user") {
+		t.Errorf("purge with a process of the user:\n%s", out)
+	}
+	if _, err := os.Lstat(panelDir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("%s is still there: %v", panelDir, err)
+	}
+	if status, err := exec.Command("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", "simple-panel").Output(); err == nil && string(status) != "not-installed" {
+		t.Errorf("after the purge the package is %s", status)
+	}
+}
+
+// purgeSummary returns what purge says it deleted and what it kept.
+func purgeSummary(t *testing.T, out string) (deleted, kept string) {
+	t.Helper()
+	_, summary, found := strings.Cut(out, "Deleted:")
+	deleted, kept, ok := strings.Cut(summary, "Kept:")
+	if !found || !ok {
+		t.Errorf("no summary of the purge:\n%s", out)
+	}
+	// The sentences are wrapped.
+	return strings.Join(strings.Fields(deleted), " "), strings.Join(strings.Fields(kept), " ")
 }
 
 // run.sh reboots the VM if rebootFile is there, and runs the test once more.

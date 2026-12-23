@@ -61,9 +61,10 @@ licences() {
 	[ -f "$file" ] || file=$dir/../LICENSE # where Homebrew puts it
 	grep -q 'The Go Authors' "$file" || die "no licence of Go at $file"
 	section "Go standard library" "$file"
-	for file in internal/web/static/vendor/*/LICENSE; do
-		dir=${file%/LICENSE}
-		section "${dir##*/}" "$file"
+	for dir in internal/web/static/vendor/*/; do
+		dir=${dir%/}
+		[ -f "$dir/LICENSE" ] || die "no licence of the frontend library ${dir##*/}"
+		section "${dir##*/}" "$dir/LICENSE"
 	done
 }
 

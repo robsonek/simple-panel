@@ -11,13 +11,17 @@ fi
 deb-systemd-helper purge simple-panel-agent.socket simple-panel.socket \
 	simple-panel-agent.service simple-panel.service >/dev/null || true
 rm -rf /var/lib/simple-panel/panel
-if getent passwd simple-panel >/dev/null; then
-	userdel simple-panel
+# userdel refuses while a process of the user runs. The purge goes on.
+user=", and the system user simple-panel"
+if getent passwd simple-panel >/dev/null && ! userdel simple-panel; then
+	user=
+	echo "simple-panel: warning: the user simple-panel was not deleted; once its processes have ended, run: userdel simple-panel" >&2
+elif getent group simple-panel >/dev/null && ! groupdel simple-panel; then
+	user=
+	echo "simple-panel: warning: the group simple-panel was not deleted" >&2
 fi
-if getent group simple-panel >/dev/null; then
-	groupdel simple-panel
-fi
-cat <<'MSG'
+cat <<MSG
+Deleted: the database of the panel, with its accounts and settings$user.
 Kept: the files of the sites in /var/www, their nginx and PHP-FPM configuration
 and certificates in /etc/simple-panel and /etc/systemd/system, their logs in
 /var/log/simple-panel and the record of their users in /var/lib/simple-panel.

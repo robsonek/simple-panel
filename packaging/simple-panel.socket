@@ -1,5 +1,8 @@
 # systemd opens the socket that nginx connects to. That way the panel itself does
 # not have to be a member of www-data, which can enter every site directory.
+# An upgrade restarts the services, not the sockets: a change to this file takes
+# effect only after a reboot. A future change needs a restart of the socket in
+# postinst, guarded by the version upgraded from (dpkg --compare-versions "$2").
 [Unit]
 Description=Socket of the simple-panel web interface
 

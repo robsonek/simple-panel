@@ -6,6 +6,12 @@ set -e
 sockets="simple-panel-agent.socket simple-panel.socket"
 services="simple-panel-agent.service simple-panel.service"
 
+# A unit that cannot be started must not leave the package half configured,
+# which would break every later run of apt.
+warn() {
+	echo "simple-panel: warning: $*" >&2
+}
+
 case "$1" in
 configure | abort-upgrade | abort-remove | abort-deconfigure) ;;
 *) exit 0 ;;
@@ -25,18 +31,20 @@ for unit in $sockets $services; do
 done
 
 [ -d /run/systemd/system ] || exit 0
-systemctl daemon-reload
+systemctl daemon-reload || warn "systemctl daemon-reload failed"
 for unit in $sockets; do
 	if systemctl --quiet is-enabled "$unit"; then
-		systemctl start "$unit" || true
+		systemctl start "$unit" || warn "cannot start $unit"
 	fi
 done
 # Without waiting: the agent finishes its operation before it stops, and that
 # operation may be the very apt that runs this script.
 for unit in $services; do
-	if systemctl --quiet is-enabled "$unit"; then
-		systemctl --no-block restart "$unit"
-	else
-		systemctl --no-block try-restart "$unit"
-	fi
+	# is-enabled fails for a masked unit, but says so.
+	case $(systemctl is-enabled "$unit" 2>/dev/null || true) in
+	masked*) continue ;;
+	enabled*) action=restart ;;
+	*) action=try-restart ;;
+	esac
+	systemctl --no-block "$action" "$unit" || warn "cannot restart $unit"
 done
