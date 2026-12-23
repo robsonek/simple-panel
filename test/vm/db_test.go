@@ -203,6 +203,22 @@ func databaseNames(t *testing.T, spec api.SiteSpec) []string {
 	return names
 }
 
+// idOf returns the ID of a database that a site has now.
+func idOf(t *testing.T, spec api.SiteSpec, name string) string {
+	t.Helper()
+	list, err := call[api.DBList](t, api.OpDBList, api.SiteRef{Domain: spec.Domain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, db := range list.Databases {
+		if db.Name.String() == name {
+			return db.ID
+		}
+	}
+	t.Fatalf("%s has no database %s", spec.Domain, name)
+	return ""
+}
+
 func TestDatabases(t *testing.T) {
 	needWebBase(t)
 	logEverything(t)
@@ -330,7 +346,7 @@ func TestDatabases(t *testing.T) {
 	sql(t, "CREATE DATABASE manual; CREATE USER byhand@localhost")
 	for op, req := range map[string]any{
 		api.OpDBCreate:        api.DBCreate{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual"), User: parse(t, ident.ParseDBName, "fresh")},
-		api.OpDBDrop:          api.DBRef{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual")},
+		api.OpDBDrop:          api.DBDrop{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual")},
 		api.OpDBResetPassword: api.DBRef{Site: one.Domain, Name: parse(t, ident.ParseDBName, "wpxsite")},
 	} {
 		if _, err := call[any](t, op, req); err == nil || !strings.Contains(err.Error(), "conflict: ") {
@@ -340,7 +356,7 @@ func TestDatabases(t *testing.T) {
 	if _, err := call[any](t, api.OpDBCreate, api.DBCreate{Site: one.Domain, Name: parse(t, ident.ParseDBName, "fresh"), User: parse(t, ident.ParseDBName, "byhand")}); err == nil {
 		t.Error("a user that existed was taken over")
 	}
-	if _, err := call[any](t, api.OpDBDrop, api.DBRef{Site: two.Domain, Name: parse(t, ident.ParseDBName, "wp_site")}); err == nil {
+	if _, err := call[any](t, api.OpDBDrop, api.DBDrop{Site: two.Domain, Name: parse(t, ident.ParseDBName, "wp_site"), ID: idOf(t, one, "wp_site")}); err == nil {
 		t.Error("another site dropped the database")
 	}
 
@@ -360,7 +376,7 @@ func TestDatabases(t *testing.T) {
 		return sql(t, "SELECT COUNT(*) FROM information_schema.processlist WHERE user = 'wp_spare' AND info LIKE '%SLEEP%'") == "1"
 	})
 	start := time.Now()
-	if _, err := call[any](t, api.OpDBDrop, api.DBRef{Site: one.Domain, Name: parse(t, ident.ParseDBName, "wp_spare")}); err != nil {
+	if _, err := call[any](t, api.OpDBDrop, api.DBDrop{Site: one.Domain, Name: parse(t, ident.ParseDBName, "wp_spare"), ID: idOf(t, one, "wp_spare")}); err != nil {
 		t.Fatal(err)
 	}
 	if d := time.Since(start); d > 10*time.Second {

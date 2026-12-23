@@ -85,9 +85,9 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
     <h2>Delete a database</h2>
     <p>This deletes the database with all its data, and its user. It cannot be undone.</p>
     <div class="mb-3">
-      <label class="form-label" for="name">Database</label>
-      <select class="form-select" id="name" name="name" required>
-        {{range $i, $db := .Tab.Databases}}<option value="{{.Name}}"{{if or (eq .Name.String $site.Tab.DeleteName) (and (eq $i 0) (not $site.Tab.DeleteName))}} selected{{end}}>{{.Name}}</option>
+      <label class="form-label" for="database">Database</label>
+      <select class="form-select" id="database" name="database" required>
+        {{range $i, $db := .Tab.Databases}}<option value="{{databaseChoice .}}"{{if or (eq .Name.String $site.Tab.DeleteName) (and (eq $i 0) (not $site.Tab.DeleteName))}} selected{{end}}>{{.Name}}</option>
         {{end -}}
       </select>
     </div>

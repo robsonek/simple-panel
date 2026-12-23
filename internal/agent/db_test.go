@@ -97,6 +97,30 @@ func dbRef(t *testing.T, site, name string) api.DBRef {
 	return api.DBRef{Site: domain(t, site), Name: dbName(t, name)}
 }
 
+// dbDrop asks for the deletion of the database that has the name now.
+func (s *server) dbDrop(t *testing.T, site, name string) api.DBDrop {
+	t.Helper()
+	dbs, err := s.loadDatabases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api.DBDrop{Site: domain(t, site), Name: dbName(t, name), ID: dbs.Databases[name].ID}
+}
+
+// withoutIDs returns the databases without their IDs, which must all be different.
+func withoutIDs(t *testing.T, list []api.Database) []api.Database {
+	t.Helper()
+	seen := map[string]bool{"": true}
+	list = slices.Clone(list)
+	for i, db := range list {
+		if seen[db.ID] {
+			t.Errorf("%s has the ID %q", db.Name, db.ID)
+		}
+		seen[db.ID], list[i].ID = true, ""
+	}
+	return list
+}
+
 func quiet(string) {}
 
 func (s *server) createDB(t *testing.T, site, name, user string) string {
@@ -210,7 +234,7 @@ func TestCreateDatabase(t *testing.T) {
 		t.Errorf("record: %s %v", wrong, err)
 	}
 	want := []api.Database{{Name: dbName(t, "wp_site"), User: dbName(t, "wp_user")}}
-	if got := s.databasesOf(t, "a.test"); !slices.Equal(got, want) {
+	if got := withoutIDs(t, s.databasesOf(t, "a.test")); !slices.Equal(got, want) {
 		t.Errorf("list %+v", got)
 	}
 
@@ -244,7 +268,7 @@ func TestDatabasesThatAreNotTheSites(t *testing.T) {
 	}
 	drop := func(site, name string) error {
 		s.reset()
-		_, err := s.dropDatabase(t.Context(), dbRef(t, site, name), quiet)
+		_, err := s.dropDatabase(t.Context(), s.dbDrop(t, site, name), quiet)
 		if changes(s.statements()) {
 			t.Errorf("drop %s %s: MariaDB was changed", site, name)
 		}
@@ -317,13 +341,13 @@ func TestInterruptedDatabaseOperationsCanBeRepeated(t *testing.T) {
 		s, m := dbServer(t)
 		s.createDB(t, "a.test", "shop", "shop")
 		m.fail = step
-		_, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet)
+		_, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
 		wantCode(t, step, err, rpc.CodeFailed, "")
 		if len(s.databasesOf(t, "a.test")) != 1 {
 			t.Errorf("%s: forgotten too early", step)
 		}
 		m.fail = ""
-		if _, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+		if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil {
 			t.Fatal(step, err)
 		}
 		if len(s.databasesOf(t, "a.test")) != 0 || len(m.databases) != 0 || len(m.users) != 0 {
@@ -332,11 +356,50 @@ func TestInterruptedDatabaseOperationsCanBeRepeated(t *testing.T) {
 	}
 }
 
+// A deletion can wait in the queue while the database is deleted by another one and
+// created again. The new one has other data, which nobody has asked to delete.
+func TestOldDeletionLeavesTheNewDatabaseAlone(t *testing.T) {
+	s, m := dbServer(t)
+	s.createDB(t, "a.test", "shop", "clerk")
+	first := s.dbDrop(t, "a.test", "shop")
+	waiting := first
+	if _, err := s.dropDatabase(t.Context(), first, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.dropDatabase(t.Context(), waiting, quiet); err != nil {
+		t.Errorf("while there is none: %v", err)
+	}
+	s.createDB(t, "a.test", "shop", "clerk")
+	s.reset()
+	_, err := s.dropDatabase(t.Context(), waiting, quiet)
+	wantCode(t, "an old deletion", err, rpc.CodeConflict, "created again")
+	if changes(s.statements()) || !m.databases["shop"] || !m.users["clerk"] {
+		t.Errorf("MariaDB was changed: %s", s.statements())
+	}
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil || m.databases["shop"] {
+		t.Errorf("a new deletion: %v", err)
+	}
+
+	// One from before there were IDs can be deleted, and is no later one either.
+	s.createDB(t, "a.test", "old", "old")
+	s.write(databasesPath, regexp.MustCompile(` *"ID": "[^"]*",\n`).ReplaceAllString(s.read(databasesPath), ""))
+	old := s.dbDrop(t, "a.test", "old")
+	if old.ID == "" || old.ID == first.ID {
+		t.Errorf("ID %q", old.ID)
+	}
+	if _, err := s.dropDatabase(t.Context(), old, quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.createDB(t, "a.test", "old", "old")
+	_, err = s.dropDatabase(t.Context(), old, quiet)
+	wantCode(t, "an old deletion of an old one", err, rpc.CodeConflict, "created again")
+}
+
 func TestDropDatabase(t *testing.T) {
 	s, m := dbServer(t)
 	s.createDB(t, "a.test", "shop", "clerk")
 	s.reset()
-	if _, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil {
 		t.Fatal(err)
 	}
 	// Nobody can come back, and whoever is connected is thrown out, before the
@@ -371,7 +434,7 @@ func TestListDatabases(t *testing.T) {
 		{Name: dbName(t, "alpha"), User: dbName(t, "one")},
 		{Name: dbName(t, "zeta"), User: dbName(t, "zeta"), Size: 49152},
 	}
-	if got := s.databasesOf(t, "a.test"); !slices.Equal(got, want) {
+	if got := withoutIDs(t, s.databasesOf(t, "a.test")); !slices.Equal(got, want) {
 		t.Errorf("list %+v", got)
 	}
 	if sent := s.statements(); strings.Contains(sent, "other") {
@@ -380,7 +443,7 @@ func TestListDatabases(t *testing.T) {
 	// Without MariaDB the panel still knows which databases there are.
 	m.fail = "SELECT"
 	want[0].Size, want[1].Size = -1, -1
-	if got := s.databasesOf(t, "a.test"); !slices.Equal(got, want) {
+	if got := withoutIDs(t, s.databasesOf(t, "a.test")); !slices.Equal(got, want) {
 		t.Errorf("without MariaDB: %+v", got)
 	}
 }
@@ -530,7 +593,7 @@ func TestTimeLimitsOfDatabaseOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("reset", short, "4")
-	if _, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil {
 		t.Fatal(err)
 	}
 	check("drop", func(left time.Duration) bool { return left > 3*time.Minute }, "30")

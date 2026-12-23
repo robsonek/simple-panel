@@ -16,8 +16,10 @@ const (
 	// through the job queue.
 	OpDBCreate = "db.create"
 
-	// OpDBDrop takes a DBRef. It deletes the database and its user. Dropping
-	// what does not exist succeeds.
+	// OpDBDrop takes a DBDrop. It deletes the database and its user. Dropping
+	// what does not exist succeeds. If the name belongs to a database that was
+	// created later than the one meant, it fails with a conflict: that has other
+	// data, which nobody has asked to delete.
 	OpDBDrop = "db.drop"
 
 	// OpDBResetPassword takes a DBRef and returns a DBSecret. Like OpDBCreate it
@@ -45,6 +47,13 @@ type DBRef struct {
 	Name ident.DBName
 }
 
+// DBDrop names one database of a site, and not another one that gets its name later.
+type DBDrop struct {
+	Site ident.Domain
+	Name ident.DBName
+	ID   string // Database.ID
+}
+
 // DBSecret is a password that the agent has made up. Nobody stores it.
 type DBSecret struct{ Password string }
 
@@ -54,7 +63,8 @@ type DBList struct{ Databases []Database } // sorted by name
 // Database is a database of a site.
 type Database struct {
 	Name, User ident.DBName
-	Size       int64 // of data and indexes in bytes, negative if it is not known
+	ID         string // of this creation; never empty and never used again
+	Size       int64  // of data and indexes in bytes, negative if it is not known
 	// Unfinished: its creation was interrupted. A new password finishes it.
 	Unfinished bool
 }
