@@ -45,8 +45,12 @@ set -- "$@" -- /usr/bin/env --default-signal=INT,QUIT,TSTP
 case ${SSH_ORIGINAL_COMMAND-} in
 '') exec /usr/bin/bwrap "$@" /bin/bash --login ;;
 # Without a shell, whose startup files could write into the transfer.
-internal-sftp | internal-sftp\ * | /usr/lib/openssh/sftp-server)
-	exec /usr/bin/bwrap "$@" /usr/lib/openssh/sftp-server
+internal-sftp | internal-sftp\ * | /usr/lib/openssh/sftp-server | /usr/lib/openssh/sftp-server\ *)
+	# The options are those of the Subsystem line in the configuration of sshd.
+	program=${SSH_ORIGINAL_COMMAND%% *}
+	set -f
+	# shellcheck disable=SC2086 # each option is an argument
+	exec /usr/bin/bwrap "$@" /usr/lib/openssh/sftp-server ${SSH_ORIGINAL_COMMAND#"$program"}
 	;;
 *) exec /usr/bin/bwrap "$@" /bin/bash -c -- "$SSH_ORIGINAL_COMMAND" ;;
 esac

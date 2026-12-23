@@ -17,7 +17,7 @@ const (
 	// MaxLogLines is how many lines a LogQuery can ask for.
 	MaxLogLines = 2000
 
-	// MaxLogFilter is the longest LogQuery.Contains, in bytes.
+	// MaxLogFilter is the longest LogQuery.Contains, in characters.
 	MaxLogFilter = 200
 )
 

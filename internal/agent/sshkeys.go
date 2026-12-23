@@ -51,6 +51,8 @@ const (
 
 	// siteUsers is the pattern in sshDropIn that the names of all site users fit.
 	siteUsers = "sp_*"
+
+	sshKeysMode = 0o640
 )
 
 // Replaced by tests: how long to wait for sshd after a reload.
@@ -103,35 +105,77 @@ var siteSSHSettings = []struct{ name, want string }{
 	{"x11forwarding", "no"},
 	{"permittunnel", "no"},
 	{"forcecommand", "exec " + sshSession},
+	{"acceptenv", "LANG LC_* COLORTERM NO_COLOR"},
+}
+
+// siteConfig returns what sshd does with a user of a site from the internet.
+func (a *Agent) siteConfig(ctx context.Context, user string) (sshd.Config, error) {
+	conf, err := sshd.Effective(ctx, a.run)
+	if err != nil {
+		return conf, err
+	}
+	return sshd.EffectiveFor(ctx, a.run, user, conf.Ports()[0])
 }
 
 // checkSiteSettings refuses a configuration of sshd that gives users of sites
-// something else than sshDropIn says, and names the line to change.
+// something else than sshDropIn says, and names the line to change. conf is what
+// siteConfig returns.
 func (a *Agent) checkSiteSettings(conf sshd.Config) error {
+	lines, err := sshd.Lines(a.root)
+	if err != nil {
+		return err
+	}
+	refuse := func(line sshd.Line) error {
+		return fmt.Errorf("%s, which would also hold for the users of sites. Remove it or limit it to other users", line.Where())
+	}
+	wanted := map[string]string{}
 	for _, s := range siteSSHSettings {
-		got := conf.Setting(s.name)
-		if got == s.want {
+		wanted[s.name] = s.want
+	}
+	// The first Match block that has a setting wins. One may only hold for certain
+	// addresses or ports, which conf does not show.
+	before := true
+	for _, line := range lines {
+		if line.File == sshDropIn {
+			before = false
 			continue
 		}
-		lines, err := sshd.Lines(a.root)
-		if err != nil {
-			return err
+		name := strings.ToLower(line.Keyword)
+		if name == "challengeresponseauthentication" { // its old name
+			name = "kbdinteractiveauthentication"
+		}
+		want, ok := wanted[name]
+		if !ok || line.Match == "" || !line.MayApply(conf.User, []string{conf.User}) {
+			continue
+		}
+		if name == "acceptenv" { // these add up, also those of later blocks
+			if slices.ContainsFunc(line.Args, func(variable string) bool { return !slices.Contains(strings.Fields(want), variable) }) {
+				return refuse(line)
+			}
+		} else if before && !strings.EqualFold(strings.Join(line.Args, " "), want) {
+			return refuse(line)
+		}
+	}
+	for _, s := range siteSSHSettings {
+		got := conf.Setting(s.name)
+		if got == s.want || s.name == "acceptenv" && sameVariables(got, s.want) {
+			continue
 		}
 		for _, line := range lines {
-			// Only these two count outside of Match blocks.
-			global := s.name == "usepam" || s.name == "permituserenvironment"
-			if line.File == sshDropIn || !strings.EqualFold(line.Keyword, s.name) || (line.Match == "") != global {
-				continue
+			// Outside of Match blocks, only these are not set by ours.
+			if (s.name == "usepam" || s.name == "permituserenvironment") && line.Match == "" && strings.EqualFold(line.Keyword, s.name) {
+				return refuse(line)
 			}
-			where := ""
-			if line.Match != "" {
-				where = fmt.Sprintf(" below %q", line.Match)
-			}
-			return fmt.Errorf("%s has the line %q%s, which would also hold for the users of sites. Remove it or limit it to other users", line.File, line.Text, where)
 		}
-		return fmt.Errorf("it would use %q for users of sites, and not %q", s.name+" "+got, s.name+" "+s.want)
+		return fmt.Errorf("sshd uses %q for users of sites, and not %q", s.name+" "+got, s.name+" "+s.want)
 	}
 	return nil
+}
+
+// sameVariables compares lists of AcceptEnv, in which names may come twice.
+func sameVariables(a, b string) bool {
+	set := func(list string) []string { return slices.Compact(slices.Sorted(strings.FieldsSeq(list))) }
+	return slices.Equal(set(a), set(b))
 }
 
 // ensureSSHServer makes sshd treat the users of sites as sshDropIn says. user is
@@ -139,8 +183,19 @@ func (a *Agent) checkSiteSettings(conf sshd.Config) error {
 // back. Open sessions go on, and so does the access of everybody else.
 func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
 	c, err := a.newChange(sshMarker, sshServerFiles()...)
-	if err != nil || !c.pending() {
+	if err != nil {
 		return err
+	}
+	if !c.pending() {
+		// Somebody may have added a file since.
+		own, err := a.siteConfig(ctx, user)
+		if err == nil {
+			err = a.checkSiteSettings(own)
+		}
+		if err != nil {
+			return rpc.Conflict("the SSH server cannot be used for sites: " + err.Error())
+		}
+		return nil
 	}
 	conf, err := a.checkSSHServer(ctx, c.interrupted)
 	if err != nil {
@@ -175,6 +230,9 @@ func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
 			// that were put back for changes of somebody else. This starts sshd if it
 			// has ended.
 			undone = errors.Join(undone, a.systemctl(ctx, "reload-or-restart", sshService))
+			if undone == nil {
+				undone = a.awaitGreeting(ctx, conf)
+			}
 		}
 		return undone
 	})
@@ -214,12 +272,14 @@ func (a *Agent) checkSSHServer(ctx context.Context, interrupted bool) (conf sshd
 		return conf, rpc.Conflict(fmt.Sprintf("the SSH server listens on port %s, but its configuration says port %s. Run \"sudo simple-panel setup\" on the server, which says what to do, and then try again",
 			list(running), list(conf.Ports())))
 	}
-	if !interrupted {
-		if path, err := a.unreadSSHFile(conf); err != nil {
-			return conf, err
-		} else if path != "" {
-			return conf, rpc.Conflict(fmt.Sprintf("%s was changed, but the SSH server has not read it yet. Check that you can still log in with it: keep a session open, run \"systemctl reload ssh\" and log in with another one. Then try again", path))
-		}
+	read, err := a.sshRead(conf)
+	if err != nil {
+		return conf, rpc.Conflict(fmt.Sprintf("the SSH server has no file with its PID (%v), so nobody can tell which configuration it has read. Remove PidFile from its configuration, and restart it while you keep a session open", err))
+	}
+	if path, err := a.unreadSSHFile(read, interrupted); err != nil {
+		return conf, err
+	} else if path != "" {
+		return conf, rpc.Conflict(fmt.Sprintf("%s was changed, but the SSH server has not read it yet. Check that you can still log in with it: keep a session open, run \"systemctl reload ssh\" and log in with another one. Then try again", path))
 	}
 	return conf, a.checkSiteNames()
 }
@@ -232,13 +292,20 @@ func list(numbers []int) string {
 	return strings.Join(texts, " and ")
 }
 
-// unreadSSHFile returns a file of the configuration that has changed since sshd
-// read it, or "". sshd writes the file with its PID whenever it does.
-func (a *Agent) unreadSSHFile(conf sshd.Config) (string, error) {
-	read, err := os.Stat(a.at(conf.Setting("pidfile")))
-	if err != nil || !read.Mode().IsRegular() {
-		return "", nil // nobody knows
+// sshRead returns the file with the PID of sshd, which writes it anew whenever it
+// has read its configuration and listens.
+func (a *Agent) sshRead(conf sshd.Config) (fs.FileInfo, error) {
+	info, err := os.Stat(a.at(conf.Setting("pidfile")))
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%s is no file", conf.Setting("pidfile"))
 	}
+	return info, err
+}
+
+// unreadSSHFile returns a file of the configuration that has changed since sshd
+// has written read, or "". After a change that was interrupted, that of the
+// directory may come from the panel itself.
+func (a *Agent) unreadSSHFile(read fs.FileInfo, interrupted bool) (string, error) {
 	lines, err := sshd.Lines(a.root)
 	if err != nil {
 		return "", err
@@ -259,8 +326,11 @@ func (a *Agent) unreadSSHFile(conf sshd.Config) (string, error) {
 		}
 	}
 	slices.Sort(paths)
-	// The directory changes when a file is added or removed.
-	for _, path := range append(slices.Compact(paths), sshd.DropInDir) {
+	paths = slices.Compact(paths)
+	if !interrupted {
+		paths = append(paths, sshd.DropInDir) // changes when a file is added or removed
+	}
+	for _, path := range paths {
 		if info, err := os.Stat(a.at(path)); err == nil && info.ModTime().After(read.ModTime()) {
 			return path, nil
 		}
@@ -286,15 +356,49 @@ func (a *Agent) checkSiteNames() error {
 	return nil
 }
 
-// reloadSSH has the running sshd read its files, and makes sure that it answers
+// reloadSSH has the running sshd read its files, and makes sure that it has done so
 // and lets a user of a site in with keys only.
 func (a *Agent) reloadSSH(ctx context.Context, user string, conf sshd.Config) error {
+	before, err := a.sshRead(conf)
+	if err != nil {
+		return err
+	}
 	if err := a.systemctl(ctx, "reload", sshService); err != nil {
 		return err
 	}
-	check := func() error {
-		for _, at := range conf.Listen {
-			at = sshd.Local(at)
+	// The previous state answers for a moment, and may look the same from outside.
+	err = await(ctx, func() error {
+		now, err := a.sshRead(conf)
+		if err != nil || now.ModTime().Equal(before.ModTime()) && os.SameFile(now, before) {
+			return errors.New("sshd has not read its files again")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, at := range conf.Listen {
+		at = sshd.Local(at)
+		var methods []string
+		// Every question makes sshd suspicious of the address, so one answer is enough.
+		if err := await(ctx, func() (err error) {
+			methods, err = sshd.Offered(ctx, a.run, user, at)
+			return err
+		}); err != nil {
+			return err
+		}
+		if !slices.Equal(methods, []string{"publickey"}) {
+			return fmt.Errorf("sshd still offers %s to users of sites at %s", strings.Join(methods, " and "), at)
+		}
+	}
+	return nil
+}
+
+// awaitGreeting waits until sshd answers wherever it listens.
+func (a *Agent) awaitGreeting(ctx context.Context, conf sshd.Config) error {
+	for _, at := range conf.Listen {
+		at = sshd.Local(at)
+		err := await(ctx, func() error {
 			greeting, err := a.greeting(ctx, at.String())
 			if err != nil {
 				return fmt.Errorf("sshd does not answer at %s: %w", at, err)
@@ -302,19 +406,19 @@ func (a *Agent) reloadSSH(ctx context.Context, user string, conf sshd.Config) er
 			if !strings.HasPrefix(greeting, "SSH-") {
 				return fmt.Errorf("something else than sshd answers at %s", at)
 			}
-			methods, err := sshd.Offered(ctx, a.run, user, at)
-			if err != nil {
-				return err
-			}
-			if !slices.Equal(methods, []string{"publickey"}) {
-				return fmt.Errorf("sshd still offers %s to users of sites at %s", strings.Join(methods, " and "), at)
-			}
+			return nil
+		})
+		if err != nil {
+			return err
 		}
-		return nil
 	}
-	// The reload replaces the process that listens, but not at once.
+	return nil
+}
+
+// await calls ok until it returns nil, and gives its last error up after sshWait.
+func await(ctx context.Context, ok func() error) error {
 	for deadline := time.Now().Add(sshWait); ; {
-		err := check()
+		err := ok()
 		if err == nil || time.Now().After(deadline) {
 			return err
 		}
@@ -328,23 +432,53 @@ func (a *Agent) reloadSSH(ctx context.Context, user string, conf sshd.Config) er
 
 // prepareSSH is ensureSSHServer for a site that works without it. The keys that a
 // site could put into its own ~/.ssh must not count, whether it has some of the
-// panel or not.
-func (a *Agent) prepareSSH(ctx context.Context, user string, p rpc.Progress) {
+// panel or not. It reports whether the server is ready.
+func (a *Agent) prepareSSH(ctx context.Context, user string, p rpc.Progress) bool {
 	if ok, err := a.exists(sshd.Program); err != nil || !ok {
-		return // nobody can log in
+		return false // nobody can log in
 	}
-	if err := a.ensureSSHServer(ctx, user); err != nil {
+	err := a.ensureSSHServer(ctx, user)
+	if err != nil {
 		slog.Error("the SSH server is not prepared for sites", "error", err)
 		reason := "the log of the agent has the reason"
 		if reported, ok := errors.AsType[*rpc.Error](err); ok {
 			reason = reported.Message
 		}
-		p("Warning: nobody can log in to this site over SSH yet: " + reason)
+		p("Warning: the SSH access of sites is not set up as it should be: " + reason)
 	}
+	return err == nil
+}
+
+// repairSSH puts the owner and mode of the keys of a site and its shell right, and
+// finishes the removal of a key. ready is what prepareSSH has returned: without the
+// drop-in, the shell must not let anybody in.
+func (a *Agent) repairSSH(ctx context.Context, user string, uid int, ready bool) error {
+	if err := a.finishRevocation(ctx, user, uid); err != nil {
+		return err
+	}
+	keys, err := a.exists(sshKeysPath(user))
+	if err != nil {
+		return err
+	}
+	if !keys {
+		return a.ensureShell(ctx, user, noShell)
+	}
+	if wrong, err := a.checkOwner(sshKeysPath(user), sshKeysMode, 0, uid); err != nil {
+		return err
+	} else if wrong != "" {
+		if err := a.setOwner(sshKeysPath(user), sshKeysMode, 0, uid); err != nil {
+			return err
+		}
+	}
+	if !ready {
+		return nil
+	}
+	return a.ensureShell(ctx, user, sshShell)
 }
 
 // UpdateSSH gives sites that an earlier version of the panel has created what
-// SSH needs in this one. The agent calls it when it starts.
+// SSH needs in this one, and finishes what was interrupted. The agent calls it when
+// it starts.
 func (a *Agent) UpdateSSH(ctx context.Context) {
 	if err := a.updateSSH(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("SSH for sites could not be brought up to date", "error", err)
@@ -362,14 +496,15 @@ func (a *Agent) updateSSH(ctx context.Context) error {
 		return err
 	}
 	var user string
+	var failed error
 	for name, acct := range accts.Users {
-		if err := a.ensureSSHLimits(ctx, acct.UID); err != nil {
-			return err
-		}
+		failed = errors.Join(failed,
+			a.finishRevocation(ctx, name, acct.UID),
+			a.ensureSSHLimits(ctx, acct.UID))
 		user = name
 	}
 	a.prepareSSH(ctx, user, func(string) {})
-	return nil
+	return failed
 }
 
 func userSlice(uid int) string { return "user-" + strconv.Itoa(uid) + ".slice" }
@@ -377,6 +512,11 @@ func sshLimitsPath(uid int) string {
 	return filepath.Join(unitDir, userSlice(uid)+".d", "simple-panel.conf")
 }
 func userManagerUnit(uid int) string { return "user@" + strconv.Itoa(uid) + ".service" }
+
+// Names of markers, see Agent.once. No domain is called that, because they have no
+// dot.
+func sshLimitsMarker(uid int) string       { return "user-" + strconv.Itoa(uid) }
+func sshSessionsMarker(user string) string { return "ssh-sessions-" + user }
 
 func sshLimits(uid int) file {
 	return file{path: sshLimitsPath(uid), data: render("user.slice", nil), mode: 0o644}
@@ -388,19 +528,21 @@ func sshLimits(uid int) file {
 func (a *Agent) ensureSSHLimits(ctx context.Context, uid int) error {
 	limits := sshLimits(uid)
 	wrong, err := a.check(limits)
-	if err != nil || wrong == "" && a.masked(userManagerUnit(uid)) {
+	if err != nil {
 		return err
 	}
-	if err := a.ensureDir(filepath.Dir(limits.path), 0o755, 0, 0); err != nil {
-		return err
-	}
-	if err := a.writeFile(limits); err != nil {
-		return err
-	}
-	if err := a.ensureLink(filepath.Join(unitDir, userManagerUnit(uid)), "/dev/null"); err != nil {
-		return err
-	}
-	return a.systemctl(ctx, "daemon-reload")
+	return a.once(sshLimitsMarker(uid), wrong != "" || !a.masked(userManagerUnit(uid)), func() error {
+		if err := a.ensureDir(filepath.Dir(limits.path), 0o755, 0, 0); err != nil {
+			return err
+		}
+		if err := a.writeFile(limits); err != nil {
+			return err
+		}
+		if err := a.ensureLink(filepath.Join(unitDir, userManagerUnit(uid)), "/dev/null"); err != nil {
+			return err
+		}
+		return a.systemctl(ctx, "daemon-reload")
+	})
 }
 
 func (a *Agent) removeSSHLimits(ctx context.Context, uid int) error {
@@ -410,12 +552,87 @@ func (a *Agent) removeSSHLimits(ctx context.Context, uid int) error {
 	if err := os.RemoveAll(a.at(filepath.Dir(sshLimitsPath(uid)))); err != nil {
 		return err
 	}
+	if err := a.remove(markerPath(sshLimitsMarker(uid))); err != nil {
+		return err
+	}
 	return a.systemctl(ctx, "daemon-reload")
 }
 
-// endSSHSessions ends all SSH sessions of a user, with everything in them.
-func (a *Agent) endSSHSessions(ctx context.Context, uid int) error {
-	return a.systemctl(ctx, "stop", userSlice(uid))
+// endSSHSessions ends all SSH sessions of a user, with everything in them. A login
+// that sshd has accepted just before the key was removed is not in the slice of the
+// user yet, so its process ends first.
+func (a *Agent) endSSHSessions(ctx context.Context, user string, uid int) error {
+	for range 50 {
+		pids, err := a.sshLogins(user, uid)
+		if err != nil {
+			return err
+		}
+		if len(pids) == 0 {
+			return a.systemctl(ctx, "stop", userSlice(uid))
+		}
+		// It fails if one of them has ended by itself. What counts is who is left.
+		a.run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/kill", Args: append([]string{"-KILL", "--"}, pids...)})
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(sshDelay):
+		}
+	}
+	return fmt.Errorf("logins of %s do not end", user)
+}
+
+// sshLogins returns the processes of sshd in which a user is logging in and that
+// are still outside of the slice of the user.
+func (a *Agent) sshLogins(user string, uid int) ([]string, error) {
+	pids, err := a.findProcesses(func(status map[string][]string) bool {
+		return len(status["Uid"]) > 0 && status["Uid"][0] == "0"
+	})
+	return slices.DeleteFunc(pids, func(pid string) bool {
+		dir := a.at(filepath.Join("/proc", pid))
+		title, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
+		program, _ := os.Readlink(filepath.Join(dir, "exe"))
+		group, _ := os.ReadFile(filepath.Join(dir, "cgroup"))
+		return strings.TrimRight(string(title), "\x00") != "sshd-session: "+user+" [priv]" ||
+			strings.TrimSuffix(program, " (deleted)") != sshd.SessionProgram ||
+			strings.Contains(string(group), "/"+userSlice(uid)+"/")
+	}), err
+}
+
+// revokeSSHKeys takes the keys of a site that are not in keep out of the file of
+// sshd and ends the sessions. If that does not get to its end, finishRevocation does
+// the rest.
+func (a *Agent) revokeSSHKeys(ctx context.Context, user string, uid int, keep []api.SSHKey, p rpc.Progress) error {
+	present, err := a.presentSSHKeys(user)
+	if err != nil {
+		return err
+	}
+	var kept []api.SSHKey
+	for _, key := range present {
+		if i := slices.IndexFunc(keep, func(k api.SSHKey) bool { return k.Key.Bare() == key }); i >= 0 {
+			kept = append(kept, keep[i])
+		}
+	}
+	if len(kept) < len(present) {
+		p("Ending the SSH sessions of the site, because a key is removed")
+		if err := a.mark(sshSessionsMarker(user), markApply); err != nil {
+			return err
+		}
+		if len(kept) == 0 {
+			err = a.remove(sshKeysPath(user))
+		} else {
+			err = a.writeFile(sshKeysFile(user, uid, kept))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return a.finishRevocation(ctx, user, uid)
+}
+
+// finishRevocation ends the sessions of a site if a key was removed and nobody knows
+// whether they have ended.
+func (a *Agent) finishRevocation(ctx context.Context, user string, uid int) error {
+	return a.once(sshSessionsMarker(user), false, func() error { return a.endSSHSessions(ctx, user, uid) })
 }
 
 // removeSSH ends the SSH access of a site that is being deleted.
@@ -423,7 +640,10 @@ func (a *Agent) removeSSH(ctx context.Context, user string, uid int) error {
 	if err := a.remove(sshKeysPath(user)); err != nil {
 		return err
 	}
-	return a.endSSHSessions(ctx, uid)
+	if err := a.endSSHSessions(ctx, user, uid); err != nil {
+		return err
+	}
+	return a.remove(markerPath(sshSessionsMarker(user)))
 }
 
 // shellOf returns the shell of a user, or "".
@@ -455,10 +675,11 @@ func sshKeysFile(user string, gid int, keys []api.SSHKey) file {
 	for _, key := range keys {
 		fmt.Fprintf(&b, "%s %s\n", key.Key.Bare(), key.Name)
 	}
-	return file{path: sshKeysPath(user), data: b.Bytes(), mode: 0o640, gid: gid}
+	return file{path: sshKeysPath(user), data: b.Bytes(), mode: sshKeysMode, gid: gid}
 }
 
-// presentSSHKeys returns the keys that the server accepts for a site.
+// presentSSHKeys returns the keys that the server accepts for a site. A line that
+// the panel has not written, such as one with options, is a key without a value.
 func (a *Agent) presentSSHKeys(user string) ([]ident.SSHKey, error) {
 	data, err := os.ReadFile(a.at(sshKeysPath(user)))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -469,9 +690,11 @@ func (a *Agent) presentSSHKeys(user string) ([]ident.SSHKey, error) {
 	}
 	var keys []ident.SSHKey
 	for line := range strings.Lines(string(data)) {
-		if key, err := ident.ParseSSHKey(line); err == nil {
-			keys = append(keys, key.Bare())
+		if line = strings.TrimSpace(line); line == "" || strings.HasPrefix(line, "#") {
+			continue
 		}
+		key, _ := ident.ParseSSHKey(line)
+		keys = append(keys, key.Bare())
 	}
 	return keys, nil
 }
@@ -520,17 +743,29 @@ func (a *Agent) applySSHKeys(ctx context.Context, req api.SSHKeysApply, p rpc.Pr
 	return struct{}{}, err
 }
 
-// closeSSH takes the SSH access of a site away, whatever state sshd is in.
+// closeSSH takes the SSH access of a site away, whatever state sshd is in, and as
+// much of it as possible if something fails.
 func (a *Agent) closeSSH(ctx context.Context, user string, uid int) error {
-	return errors.Join(a.remove(sshKeysPath(user)), a.ensureShell(ctx, user, noShell), a.endSSHSessions(ctx, uid))
+	marker := sshSessionsMarker(user)
+	err := errors.Join(a.mark(marker, markApply), a.remove(sshKeysPath(user)), a.endSSHSessions(ctx, user, uid))
+	if err == nil {
+		err = a.remove(markerPath(marker))
+	}
+	return errors.Join(err, a.ensureShell(ctx, user, noShell))
 }
 
 // openSSH lets in exactly these keys.
 func (a *Agent) openSSH(ctx context.Context, user string, uid int, keys []api.SSHKey, p rpc.Progress) error {
-	if problem, err := a.missingSandbox(); err != nil {
+	// First, because everything after this can refuse to go on.
+	if err := a.revokeSSHKeys(ctx, user, uid, keys, p); err != nil {
 		return err
-	} else if problem != "" {
-		return rpc.Conflict(problem)
+	}
+	for _, missing := range []func() (string, error){a.missingSandbox, a.keyDirProblem} {
+		if problem, err := missing(); err != nil {
+			return err
+		} else if problem != "" {
+			return rpc.Conflict(problem)
+		}
 	}
 	if err := a.ensureSSHLimits(ctx, uid); err != nil {
 		return err
@@ -538,12 +773,12 @@ func (a *Agent) openSSH(ctx context.Context, user string, uid int, keys []api.SS
 	if err := a.ensureSSHServer(ctx, user); err != nil {
 		return err
 	}
-	before, err := a.presentSSHKeys(user)
-	if err != nil {
+	if ok, err := a.exists(sshKeyDir); err != nil {
 		return err
-	}
-	if err := a.ensureKeyDir(); err != nil {
-		return err
+	} else if !ok {
+		if err := a.ensureDir(sshKeyDir, 0o711, 0, 0); err != nil {
+			return err
+		}
 	}
 	wanted := sshKeysFile(user, uid, keys)
 	if wrong, err := a.check(wanted); err != nil {
@@ -556,40 +791,37 @@ func (a *Agent) openSSH(ctx context.Context, user string, uid int, keys []api.SS
 	if err := a.ensureShell(ctx, user, sshShell); err != nil {
 		return err
 	}
-	if slices.ContainsFunc(before, func(old ident.SSHKey) bool {
-		return !slices.ContainsFunc(keys, func(k api.SSHKey) bool { return k.Key.Bare() == old })
-	}) {
-		p("Ending the SSH sessions of the site, because a key was removed")
-		if err := a.endSSHSessions(ctx, uid); err != nil {
-			return err
-		}
-	}
-	problem, err := a.sshAccess(ctx, user)
+	conf, err := a.siteConfig(ctx, user)
 	if err != nil {
 		return err
 	}
-	if problem != "" {
+	if problem := a.sshAccess(conf); problem != "" {
 		p("Warning: " + problem)
 	}
 	return nil
 }
 
-// ensureKeyDir keeps an existing directory as it is if only root can write there:
-// the administrator may have keys of his own in it.
-func (a *Agent) ensureKeyDir() error {
+// keyDirProblem says why sshd cannot use an existing directory for the keys, or
+// returns "". The panel does not change it: the administrator may have keys of his
+// own in it.
+func (a *Agent) keyDirProblem() (string, error) {
 	info, err := os.Lstat(a.at(sshKeyDir))
 	if errors.Is(err, fs.ErrNotExist) {
-		return a.ensureDir(sshKeyDir, 0o711, 0, 0)
+		return "", nil
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
-	if wrong, err := a.checkOwner(sshKeyDir, info.Mode(), 0, 0); err != nil {
-		return err
-	} else if wrong != "" || !info.IsDir() || info.Mode().Perm()&0o022 != 0 {
-		return rpc.Conflict(sshKeyDir + " must be a directory of root that nobody else can write to")
+	wrong, err := a.checkOwner(sshKeyDir, info.Mode(), 0, 0)
+	switch {
+	case err != nil:
+		return "", err
+	case wrong != "" || !info.IsDir() || info.Mode().Perm()&0o022 != 0:
+		return sshKeyDir + " must be a directory of root that nobody else can write to", nil
+	case info.Mode().Perm()&0o001 == 0:
+		return fmt.Sprintf("the users of sites cannot enter %s, and sshd reads their keys as them. Run: chmod o+x %s", sshKeyDir, sshKeyDir), nil
 	}
-	return nil
+	return "", nil
 }
 
 // missingSandbox says what is missing for sessions, or returns "".
@@ -601,25 +833,21 @@ func (a *Agent) missingSandbox() (string, error) {
 	return "bubblewrap, which keeps SSH sessions of sites apart, is not installed. Run: apt-get install bubblewrap", nil
 }
 
-// sshAccess says how the server limits who can log in as a user, with the line to
-// change, or returns "".
-func (a *Agent) sshAccess(ctx context.Context, user string) (string, error) {
-	conf, err := sshd.Effective(ctx, a.run)
-	if err != nil {
-		return "", rpc.Failed("cannot read the configuration of the SSH server", err)
-	}
+// sshAccess says how the server limits who can log in as the user of a site, with
+// the line to change, or returns "". conf is what siteConfig returns.
+func (a *Agent) sshAccess(conf sshd.Config) string {
 	// The group of a site user has the same name.
-	limit, err := sshd.Admits(a.root, conf, user, []string{user}, siteUsers, siteUsers)
+	limit, err := sshd.Admits(a.root, conf, conf.User, []string{conf.User}, siteUsers, siteUsers)
 	if err != nil {
-		return err.Error(), nil
+		return err.Error()
 	}
-	return limit, nil
+	return limit
 }
 
 // sshKeysStatus implements api.OpSSHKeysStatus.
 func (a *Agent) sshKeysStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress) (api.SSHKeysStatus, error) {
 	status := api.SSHKeysStatus{}
-	spec, _, err := a.createdSite(ref.Domain)
+	spec, uid, err := a.createdSite(ref.Domain)
 	var reported *rpc.Error
 	if errors.As(err, &reported) {
 		return status, nil // there is no site yet
@@ -634,24 +862,53 @@ func (a *Agent) sshKeysStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 	for _, key := range keys {
 		status.Fingerprints = append(status.Fingerprints, key.Fingerprint())
 	}
-	status.Problem, err = a.sshProblem(ctx, spec.User.String())
+	status.Problem, err = a.sshProblem(ctx, spec.User.String(), uid)
 	return status, err
 }
 
 // sshProblem says why nobody can log in to a site that has keys, or from where
 // only. It returns "" if all is well.
-func (a *Agent) sshProblem(ctx context.Context, user string) (string, error) {
-	if problem, err := a.missingSandbox(); err != nil || problem != "" {
-		return problem, err
+func (a *Agent) sshProblem(ctx context.Context, user string, uid int) (string, error) {
+	for _, missing := range []func() (string, error){a.missingSandbox, a.keyDirProblem} {
+		if problem, err := missing(); err != nil || problem != "" {
+			return problem, err
+		}
 	}
+	const remedy = ". Apply the keys again."
 	for _, f := range sshServerFiles() {
 		if wrong, err := a.check(f); err != nil {
 			return "", err
 		} else if wrong != "" {
-			return wrong + ". Apply the keys again.", nil
+			return wrong + remedy, nil
 		}
 	}
-	return a.sshAccess(ctx, user)
+	if wrong, err := a.checkOwner(sshKeysPath(user), sshKeysMode, 0, uid); err != nil {
+		return "", err
+	} else if wrong != "" {
+		return wrong + remedy, nil
+	}
+	if wrong, err := a.wrongShell(user, sshShell); err != nil {
+		return "", err
+	} else if wrong != "" {
+		return wrong + remedy, nil
+	}
+	conf, err := a.siteConfig(ctx, user)
+	if err != nil {
+		return "", rpc.Failed("cannot read the configuration of the SSH server", err)
+	}
+	if err := a.checkSiteSettings(conf); err != nil {
+		return err.Error(), nil
+	}
+	return a.sshAccess(conf), nil
+}
+
+// wrongShell says that a user has another shell, or returns "".
+func (a *Agent) wrongShell(user, want string) (string, error) {
+	now, err := a.shellOf(user)
+	if err != nil || now == want {
+		return "", err
+	}
+	return fmt.Sprintf("the shell of %s is %s and not %s", user, now, want), nil
 }
 
 // sshDrift adds how the SSH access of a site differs from what it should be.
@@ -669,7 +926,7 @@ func (a *Agent) sshDrift(user string, uid int, add func(string, error) error) er
 	shell := noShell
 	if keys {
 		shell = sshShell
-		if err := add(a.checkOwner(sshKeysPath(user), 0o640, 0, uid)); err != nil {
+		if err := add(a.checkOwner(sshKeysPath(user), sshKeysMode, 0, uid)); err != nil {
 			return err
 		}
 		for _, f := range sshServerFiles() {
@@ -678,10 +935,5 @@ func (a *Agent) sshDrift(user string, uid int, add func(string, error) error) er
 			}
 		}
 	}
-	if now, err := a.shellOf(user); err != nil {
-		return err
-	} else if now != shell {
-		add(fmt.Sprintf("the shell of %s is %s and not %s", user, now, shell), nil)
-	}
-	return nil
+	return add(a.wrongShell(user, shell))
 }

@@ -42,6 +42,7 @@
 	allowhardlink
 	sharedscripts
 	postrotate
-		systemctl kill --kill-whom=main --signal=USR1 'sp-fpm-*.service'
+		# It fails if any of them has crashed, but tells all others.
+		systemctl kill --kill-whom=main --signal=USR1 'sp-fpm-*.service' 2>/dev/null || true
 	endscript
 }

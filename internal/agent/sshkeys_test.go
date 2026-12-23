@@ -43,7 +43,9 @@ type sshServer struct {
 	loaded  []sshd.Line
 	reloads int
 	port    int
-	deaf    bool // it goes on with what it has read before
+	deaf    bool // it does not read its files again
+	gone    bool // nobody answers
+	probes  int  // connections that asked how one can log in
 }
 
 // newSSHServer is a server with sshd and bubblewrap.
@@ -56,7 +58,7 @@ func newSSHServer(t *testing.T) *sshServer {
 	s := &sshServer{server: newServer(t), port: 22}
 	s.ssh = s.handleSSH
 	s.greeting = func(_ context.Context, address string) (string, error) {
-		if address != fmt.Sprintf("127.0.0.1:%d", s.port) {
+		if s.gone || address != fmt.Sprintf("127.0.0.1:%d", s.port) {
 			return "", errors.New("nobody listens at " + address)
 		}
 		return "SSH-2.0-OpenSSH_10.0\r\n", nil
@@ -106,9 +108,10 @@ func (s *sshServer) configured() []sshd.Line {
 
 // readSSH is what sshd does when it starts or is reloaded.
 func (s *sshServer) readSSH() {
-	if !s.deaf {
-		s.loaded = s.configured()
+	if s.deaf {
+		return
 	}
+	s.loaded = s.configured()
 	s.write("/run/sshd.pid", "650\n")
 	// Later than all files, whatever the resolution of the file system is.
 	soon := time.Now().Add(10 * time.Millisecond)
@@ -136,19 +139,19 @@ func (s *sshServer) settings(lines []sshd.Line, user string) string {
 			if keyword == "match" || keyword == "include" || matched != (line.Match != "") {
 				continue
 			}
-			if matched {
-				f := strings.Fields(line.Match)
-				if user == "" || !(strings.EqualFold(f[1], "all") || strings.EqualFold(f[1], "user") && sshd.Match(f[2], user)) {
-					continue
-				}
+			// The question is about a connection from another address to port 22.
+			if matched && (user == "" || strings.Contains(line.Match, "Address") || strings.Contains(line.Match, "LocalPort") || !line.MayApply(user, []string{user})) {
+				continue
 			}
 			switch {
-			case set[keyword]:
-			case slices.Contains(lists, keyword):
-				for _, arg := range line.Args {
-					fmt.Fprintf(&out, "%s %s\n", keyword, arg)
+			case slices.Contains(lists, keyword): // they add up, but those of Match blocks replace the others
+				if matched || !set[keyword] {
+					for _, arg := range line.Args {
+						fmt.Fprintf(&out, "%s %s\n", keyword, arg)
+					}
 				}
-				set[keyword] = matched // other lists of the same kind add to it
+				set[keyword] = set[keyword] || matched
+			case set[keyword]:
 			default:
 				values[keyword] = strings.Join(line.Args, " ")
 				set[keyword] = true
@@ -170,6 +173,10 @@ func (s *sshServer) handleSSH(c sysruntest.Call) (sysrun.Result, error) {
 		user, _, _ := strings.Cut(strings.TrimPrefix(c.Args[2], "user="), ",")
 		return sysrun.Result{Stdout: s.settings(s.configured(), user)}, nil
 	case c.Path == "/usr/bin/ssh":
+		s.probes++
+		if s.gone {
+			return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 255, Stderr: "connection refused"}
+		}
 		user := c.Args[slices.Index(c.Args, "-l")+1]
 		conf := s.settings(s.loaded, user)
 		methods := []string{"publickey"}
@@ -496,10 +503,6 @@ func TestSSHServerComesBackAfterAFailure(t *testing.T) {
 			s.write("/etc/ssh/sshd_config.d/00-a.conf", "UsePAM no\n")
 			s.readSSH()
 		}, []string{"UsePAM no"}},
-		"the running server goes on as before": {func(s *sshServer) { s.deaf = true }, []string{"offers"}},
-		"the server is gone": {func(s *sshServer) {
-			s.greeting = func(context.Context, string) (string, error) { return "", errors.New("connection refused") }
-		}, []string{"connection refused"}},
 		"the reload fails": {func(s *sshServer) {
 			s.fail[systemctl+" reload ssh.service"] = "Job for ssh.service failed"
 		}, []string{"Job for ssh.service failed"}},
@@ -509,7 +512,10 @@ func TestSSHServerComesBackAfterAFailure(t *testing.T) {
 		err := failing(t, s)
 		t.Log(name, err)
 		wantReported(t, err, tt.want...)
-		if !s.deaf && slices.ContainsFunc(s.loaded, func(l sshd.Line) bool { return l.File == siteDropIn }) {
+		if !strings.Contains(err.Error(), "as before") && !strings.Contains(name, "rejects") {
+			t.Errorf("%s: nothing about the state now: %v", name, err)
+		}
+		if slices.ContainsFunc(s.loaded, func(l sshd.Line) bool { return l.File == siteDropIn }) {
 			t.Errorf("%s: the SSH server still uses the drop-in", name)
 		}
 		if marker := s.files(unfinishedDir); marker != "" {
@@ -656,5 +662,431 @@ func TestAgentPreparesSSHWhenItStarts(t *testing.T) {
 	s.UpdateSSH(t.Context())
 	if s.reloads != reloads {
 		t.Error("another start reloads the SSH server again")
+	}
+}
+
+// Without passwords for anybody, a server that has not read the drop-in offers the
+// same as one that has. Only the file with its PID tells them apart.
+func TestSSHServerThatDoesNotReadItsFiles(t *testing.T) {
+	for _, passwords := range []string{"yes", "no"} {
+		s := newSSHServer(t)
+		s.write("/etc/ssh/sshd_config", sshd.IncludeLine+"\nPasswordAuthentication "+passwords+"\nKbdInteractiveAuthentication "+passwords+"\nUsePAM yes\n")
+		s.readSSH()
+		s.deaf = true
+		spec := phpSite(t, "a.test")
+		var progress []string
+		if _, err := s.applySite(t.Context(), spec, func(m string) { progress = append(progress, m) }); err != nil {
+			t.Fatal(err)
+		}
+		if text := strings.Join(progress, "\n"); !strings.Contains(text, "has not read") || !strings.Contains(text, "as before") {
+			t.Errorf("passwords %s: %s", passwords, text)
+		}
+		if s.has(siteDropIn) || s.probes > 0 {
+			t.Errorf("passwords %s: the drop-in is there: %v, %d probes", passwords, s.has(siteDropIn), s.probes)
+		}
+	}
+	// Without the file nobody can tell.
+	s := newSSHServer(t)
+	if err := os.Remove(s.at("/run/sshd.pid")); err != nil {
+		t.Fatal(err)
+	}
+	wantReported(t, failing(t, s), "/run/sshd.pid")
+	if s.reloads > 0 {
+		t.Error("the SSH server was reloaded")
+	}
+}
+
+func TestSSHServerThatEndsAtTheReload(t *testing.T) {
+	s := newSSHServer(t)
+	s.before = func(line string) {
+		if line == systemctl+" reload ssh.service" {
+			s.gone = true
+		}
+	}
+	spec := phpSite(t, "a.test")
+	apply := func() string {
+		var progress []string
+		if _, err := s.applySite(t.Context(), spec, func(m string) { progress = append(progress, m) }); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(progress, "\n")
+	}
+	if text := apply(); strings.Contains(text, "as before") || !strings.Contains(text, "could not be put back") {
+		t.Errorf("nobody answers after the rollback: %s", text)
+	}
+	// The rollback starts it again.
+	s = newSSHServer(t)
+	s.before = func(line string) {
+		switch line {
+		case systemctl + " reload ssh.service":
+			s.gone = true
+		case systemctl + " reload-or-restart ssh.service":
+			s.gone = false
+		}
+	}
+	if text := apply(); !strings.Contains(text, "connection refused") || !strings.Contains(text, "as before") {
+		t.Errorf("it answers after the rollback: %s", text)
+	}
+}
+
+// sshd makes an address wait that asks too often.
+func TestSSHServerIsAskedOnlyOnce(t *testing.T) {
+	s := newSSHServer(t)
+	s.apply(phpSite(t, "a.test"))
+	s.apply(phpSite(t, "b.test"))
+	if s.probes != 1 {
+		t.Errorf("%d probes", s.probes)
+	}
+}
+
+type killedAgent struct{}
+
+// killedAt runs f and ends it when a program is about to start, as if the agent
+// was killed.
+func (s *server) killedAt(text string, f func()) {
+	s.t.Helper()
+	defer func() {
+		s.before = nil
+		if v := recover(); v != (killedAgent{}) {
+			s.t.Errorf("not killed at %q: %v", text, v)
+		}
+	}()
+	s.before = func(line string) {
+		if strings.Contains(line, text) {
+			panic(killedAgent{})
+		}
+	}
+	f()
+}
+
+// However the removal of a key stops, the next one does not report success before
+// the sessions have ended.
+func TestRemovalOfASSHKeyIsFinished(t *testing.T) {
+	const stop = systemctl + " stop user-20000.slice"
+	for _, left := range []int{0, 1} {
+		for _, at := range []string{"/usr/sbin/usermod", stop} {
+			for _, how := range []string{"fails", "is killed"} {
+				name := fmt.Sprintf("%d keys left, %s %s", left, at, how)
+				s := newSSHServer(t)
+				spec := phpSite(t, "a.test")
+				user := spec.User.String()
+				s.apply(spec)
+				keys := []api.SSHKey{siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan)}
+				s.mustApplyKeys(spec, keys...)
+				if left > 0 { // or usermod would have nothing to do
+					s.write("/etc/passwd", strings.ReplaceAll(s.read("/etc/passwd"), ":/bin/sh\n", ":/bin/false\n"))
+				}
+				keys = keys[:left]
+				if how == "fails" {
+					s.fail[at] = "no"
+					if _, err := s.applyKeys(spec, keys...); err == nil {
+						t.Errorf("%s: no error", name)
+					}
+					clear(s.fail)
+				} else {
+					s.killedAt(at, func() { s.applyKeys(spec, keys...) })
+				}
+				if data, _ := os.ReadFile(s.at("/etc/ssh/authorized_keys.d/" + user)); strings.Contains(string(data), keyOfJan) {
+					t.Errorf("%s: the key still counts", name)
+				}
+				ended := slices.Contains(s.lines(), stop) && at != stop
+				s.reset()
+				s.mustApplyKeys(spec, keys...)
+				if !ended && !slices.Contains(s.lines(), stop) {
+					t.Errorf("%s: success, but the sessions go on: %q", name, s.lines())
+				}
+				if marker := s.files(unfinishedDir); marker != "" {
+					t.Errorf("%s: markers %q", name, marker)
+				}
+				if state := s.status(spec); len(state.Drift) > 0 {
+					t.Errorf("%s: drift %q", name, state.Drift)
+				}
+			}
+		}
+	}
+}
+
+// The same if somebody applies the site, deletes it, or only the agent starts again.
+func TestOthersFinishTheRemovalOfASSHKeyToo(t *testing.T) {
+	const stop = systemctl + " stop user-20000.slice"
+	for name, next := range map[string]func(*sshServer, api.SiteSpec){
+		"site":     func(s *sshServer, spec api.SiteSpec) { s.apply(spec) },
+		"start":    func(s *sshServer, _ api.SiteSpec) { s.UpdateSSH(s.t.Context()) },
+		"deletion": func(s *sshServer, spec api.SiteSpec) { s.delete(spec) },
+	} {
+		s := newSSHServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan))
+		s.killedAt(stop, func() { s.applyKeys(spec, siteKey(t, "Ola", keyOfOla)) })
+		s.reset()
+		next(s, spec)
+		if !slices.Contains(s.lines(), stop) || s.files(unfinishedDir) != "" {
+			t.Errorf("%s: %q, markers %q", name, s.lines(), s.files(unfinishedDir))
+		}
+	}
+}
+
+// What refuses new keys does not protect old ones.
+func TestKeysAreRemovedBeforeAnythingIsRefused(t *testing.T) {
+	for name, breakIt := range map[string]func(*sshServer){
+		"no sandbox": func(s *sshServer) { os.Remove(s.at(bubblewrap)) },
+		"broken sshd": func(s *sshServer) {
+			s.write(siteDropIn, "# edited\n")
+			s.fail[sshd.Program] = "broken"
+		},
+	} {
+		s := newSSHServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan))
+		breakIt(s)
+		s.reset()
+		if _, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		keys := s.read("/etc/ssh/authorized_keys.d/" + spec.User.String())
+		if strings.Contains(keys, keyOfJan) || !strings.Contains(keys, keyOfOla) || !slices.Contains(s.lines(), systemctl+" stop user-20000.slice") {
+			t.Errorf("%s: keys %q, %q", name, keys, s.lines())
+		}
+	}
+	// A line that the panel has not written counts for sshd as well.
+	s := newSSHServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	path := "/etc/ssh/authorized_keys.d/" + spec.User.String()
+	s.write(path, s.read(path)+`command="/bin/sh" `+keyOfJan+"\n")
+	s.reset()
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	if strings.Contains(s.read(path), keyOfJan) || !slices.Contains(s.lines(), systemctl+" stop user-20000.slice") {
+		t.Errorf("a foreign line: %q", s.lines())
+	}
+}
+
+// sshd has accepted the key a moment ago, but the session has not begun yet, so it
+// is not in the slice that is stopped.
+func TestRemovalOfASSHKeyEndsLoginsInProgress(t *testing.T) {
+	s := newSSHServer(t)
+	spec := phpSite(t, "a.test")
+	user := spec.User.String()
+	s.apply(spec)
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	process := func(pid, uid, title, exe, group string) {
+		dir := "/proc/" + pid
+		s.write(dir+"/status", "Name:\tsshd-session\nState:\tS (sleeping)\nUid:\t"+uid+"\t"+uid+"\t"+uid+"\t"+uid+"\n")
+		s.write(dir+"/cmdline", title+"\x00\x00\x00")
+		s.write(dir+"/cgroup", "0::"+group+"\n")
+		if err := os.Symlink(exe, s.at(dir+"/exe")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const service, program = "/system.slice/ssh.service", "/usr/lib/openssh/sshd-session"
+	process("701", "0", "sshd-session: "+user+" [priv]", program, service)
+	process("702", "0", "sshd-session: "+user+" [priv]", program, "/user.slice/user-20000.slice/session-3.scope") // the slice sees to it
+	process("703", "0", "sshd-session: "+user+"x [priv]", program, service)
+	process("704", "0", "sshd-session: admin [priv]", program, service)
+	process("705", "33", "sshd-session: "+user+" [priv]", program, service) // anybody can call himself that
+	process("706", "0", "sshd-session: "+user+" [priv]", "/usr/bin/vim", service)
+	s.reset()
+	s.before = func(line string) {
+		if pid, ok := strings.CutPrefix(line, "/usr/bin/kill -KILL -- "); ok {
+			if s.has("/etc/ssh/authorized_keys.d/" + user) {
+				t.Error("killed while the key still counts")
+			}
+			os.RemoveAll(s.at("/proc/" + pid))
+		}
+	}
+	s.mustApplyKeys(spec)
+	lines := s.lines()
+	kill, stop := slices.Index(lines, "/usr/bin/kill -KILL -- 701"), slices.Index(lines, systemctl+" stop user-20000.slice")
+	if kill < 0 || stop < kill {
+		t.Errorf("%q", lines)
+	}
+	for _, pid := range []string{"702", "703", "704", "705", "706"} {
+		if !s.has("/proc/" + pid) {
+			t.Errorf("process %s was killed", pid)
+		}
+	}
+}
+
+func TestInterruptedLimitsAreLoadedLater(t *testing.T) {
+	const reload = systemctl + " daemon-reload"
+	for _, how := range []string{"fails", "is killed"} {
+		s := newServer(t)
+		spec := staticSite(t, "a.test")
+		apply := func() error {
+			_, err := s.applySite(t.Context(), spec, func(string) {})
+			return err
+		}
+		if how == "fails" {
+			s.fail[reload] = "no"
+			if err := apply(); err == nil {
+				t.Error("no error")
+			}
+			clear(s.fail)
+		} else {
+			s.killedAt(reload, func() { apply() })
+		}
+		s.reset()
+		s.apply(spec)
+		if !slices.Contains(s.lines(), reload) {
+			t.Errorf("%s: systemd never learns about the limits: %q", how, s.lines())
+		}
+		s.reset()
+		s.apply(spec)
+		if slices.Contains(s.lines(), reload) || s.files(unfinishedDir) != "" {
+			t.Errorf("%s: and once more: %q, markers %q", how, s.lines(), s.files(unfinishedDir))
+		}
+	}
+}
+
+func TestApplyingTheSiteRepairsItsSSHAccess(t *testing.T) {
+	for _, keys := range []bool{true, false} {
+		s := newSSHServer(t)
+		spec := phpSite(t, "a.test")
+		user := spec.User.String()
+		s.apply(spec)
+		path := "/etc/ssh/authorized_keys.d/" + user
+		want := "/usr/sbin/nologin"
+		if keys {
+			s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+			if err := os.Chmod(s.at(path), 0o666); err != nil {
+				t.Fatal(err)
+			}
+			want = "/bin/sh"
+		}
+		s.write("/etc/passwd", strings.ReplaceAll(s.read("/etc/passwd"), ":"+want+"\n", ":/bin/bash\n"))
+		if drift := s.status(spec).Drift; len(drift) == 0 {
+			t.Fatal("no drift")
+		}
+		if problem := s.keysStatus(spec).Problem; (problem != "") != keys {
+			t.Errorf("keys %v: problem %q", keys, problem)
+		}
+		s.apply(spec)
+		if state := s.status(spec); len(state.Drift) > 0 {
+			t.Errorf("keys %v: drift after the repair: %q", keys, state.Drift)
+		}
+		if problem := s.keysStatus(spec).Problem; problem != "" {
+			t.Errorf("keys %v: %s", keys, problem)
+		}
+	}
+	s := newSSHServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	s.write("/etc/passwd", strings.ReplaceAll(s.read("/etc/passwd"), ":/bin/sh\n", ":/usr/sbin/nologin\n"))
+	if problem := s.keysStatus(spec).Problem; !strings.Contains(problem, "/usr/sbin/nologin") {
+		t.Errorf("a wrong shell: %q", problem)
+	}
+}
+
+// Files of the administrator that come later than the keys.
+func TestSSHSettingsOfSitesAreCheckedAgain(t *testing.T) {
+	const path = "/etc/ssh/sshd_config.d/00-office.conf"
+	for content, refused := range map[string]bool{
+		"Match User *\n AllowTcpForwarding yes\n":                                                     true,
+		"Match Address 192.0.2.0/24\n AllowTcpForwarding yes\n":                                       true,
+		"Match LocalPort 2222\n ForceCommand none\n":                                                  true,
+		"Match User sp_*,admin Address 192.0.2.7\n PasswordAuthentication yes\n":                      true,
+		"Match Address 192.0.2.7\n ChallengeResponseAuthentication yes\n":                             true,
+		"PermitUserEnvironment yes\n":                                                                 true,
+		"Match User admin Address 192.0.2.0/24\n AllowTcpForwarding yes\n":                            false,
+		"Match User !sp_*,* Address 192.0.2.7\n AllowTcpForwarding yes\n":                             false,
+		"Match Group staff\n AllowTcpForwarding yes\n":                                                false,
+		"Match Address 192.0.2.0/24\n PasswordAuthentication no\n X11Forwarding NO\n MaxSessions 3\n": false,
+		"Match all\n AcceptEnv LD_PRELOAD\n":                                                          true,
+	} {
+		s := newSSHServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		s.write(path, content)
+		s.readSSH()
+		problem := s.keysStatus(spec).Problem
+		_, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan))
+		if (problem != "") != refused || (err != nil) != refused || refused && (!strings.Contains(problem, path) || !strings.Contains(err.Error(), path)) {
+			t.Errorf("%q: problem %q, error %v", content, problem, err)
+		}
+	}
+	// Blocks after ours change nothing, because the first one counts. Only AcceptEnv
+	// adds up.
+	for content, refused := range map[string]bool{
+		"Match Address 192.0.2.0/24\n AllowTcpForwarding yes\n":    false,
+		"Match Address 192.0.2.0/24\n AcceptEnv LANG LD_PRELOAD\n": true,
+		"Match Address 192.0.2.0/24\n AcceptEnv LANG\n":            false,
+	} {
+		s := newSSHServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		s.write("/etc/ssh/sshd_config.d/90-late.conf", content)
+		s.readSSH()
+		if problem := s.keysStatus(spec).Problem; (problem != "") != refused {
+			t.Errorf("late %q: %q", content, problem)
+		}
+	}
+}
+
+func TestListsOfUsersInMatchBlocks(t *testing.T) {
+	for content, want := range map[string]string{
+		"Match User *\n AllowUsers admin\n":               `"AllowUsers admin sp_*"`,
+		"Match all\n DenyUsers sp_* bad\n":                `"DenyUsers bad"`,
+		"Match Address 192.0.2.0/24\n AllowUsers admin\n": "192.0.2.0/24",
+		"Match User admin\n AllowUsers admin\n":           "",
+		"Match Address 192.0.2.0/24\n AllowUsers sp_*\n":  "",
+	} {
+		s := newSSHServer(t)
+		s.write("/etc/ssh/sshd_config.d/60-users.conf", content)
+		s.readSSH()
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		problem := s.keysStatus(spec).Problem
+		if (problem == "") != (want == "") || !strings.Contains(problem, want) || want != "" && !strings.Contains(problem, "/etc/ssh/sshd_config.d/60-users.conf") {
+			t.Errorf("%q: %q, want %q", content, problem, want)
+		}
+	}
+}
+
+// After an interruption the directory has changed because of the panel, but a file
+// of the administrator that sshd has not read is still his.
+func TestInterruptedChangeDoesNotHideOthers(t *testing.T) {
+	s := newSSHServer(t)
+	if err := s.mark(sshMarker, markApply); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/etc/ssh/sshd_config.d/60-users.conf"
+	s.write(path, "AllowUsers admin\n")
+	late := time.Now().Add(time.Minute)
+	if err := os.Chtimes(s.at(path), late, late); err != nil {
+		t.Fatal(err)
+	}
+	s.reloads = 0
+	wantReported(t, failing(t, s), path)
+	if s.reloads > 0 {
+		t.Error("the SSH server was reloaded")
+	}
+}
+
+func TestKeyDirectoryThatSitesCannotEnter(t *testing.T) {
+	s := newSSHServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	dir := s.at("/etc/ssh/authorized_keys.d")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	wantReported(t, err, "chmod o+x /etc/ssh/authorized_keys.d")
+	if err := os.Chmod(dir, 0o711); err != nil {
+		t.Fatal(err)
+	}
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if problem := s.keysStatus(spec).Problem; !strings.Contains(problem, "chmod o+x /etc/ssh/authorized_keys.d") {
+		t.Errorf("problem %q", problem)
 	}
 }

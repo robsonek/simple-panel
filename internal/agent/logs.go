@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -23,6 +24,10 @@ import (
 const (
 	rotationPath  = "/etc/logrotate.d/simple-panel"
 	rotationTimer = unitDir + "/logrotate.timer.d/simple-panel.conf"
+
+	// rotationMarker is the name of the marker for the timer. No domain is called
+	// that, because it has no dot.
+	rotationMarker = "logrotate"
 
 	// maxLogLine is how much of a line is returned, in bytes, and maxLogText how
 	// much text altogether.
@@ -47,33 +52,34 @@ var (
 // ensureLogRotation has logrotate take care of the logs. The files are not part of
 // the package: nginx goes on writing when that is gone.
 func (a *Agent) ensureLogRotation(ctx context.Context) error {
-	timer := false
-	for _, f := range []file{
-		{path: rotationPath, data: rotationData, mode: 0o644},
-		{path: rotationTimer, data: rotationTimerData, mode: 0o644},
-	} {
-		wrong, err := a.check(f)
-		if err != nil {
-			return err
-		}
-		if wrong == "" {
-			continue
-		}
+	write := func(f file) error {
 		if err := a.ensureDir(filepath.Dir(f.path), 0o755, 0, 0); err != nil {
 			return err
 		}
-		if err := a.writeFile(f); err != nil {
+		return a.writeFile(f)
+	}
+	rotation := file{path: rotationPath, data: rotationData, mode: 0o644}
+	if wrong, err := a.check(rotation); err != nil {
+		return err
+	} else if wrong != "" {
+		if err := write(rotation); err != nil {
 			return err
 		}
-		timer = timer || f.path == rotationTimer
 	}
-	if !timer {
-		return nil
-	}
-	if err := a.systemctl(ctx, "daemon-reload"); err != nil {
+	timer := file{path: rotationTimer, data: rotationTimerData, mode: 0o644}
+	wrong, err := a.check(timer)
+	if err != nil {
 		return err
 	}
-	return a.systemctl(ctx, "try-restart", "logrotate.timer")
+	return a.once(rotationMarker, wrong != "", func() error {
+		if err := write(timer); err != nil {
+			return err
+		}
+		if err := a.systemctl(ctx, "daemon-reload"); err != nil {
+			return err
+		}
+		return a.systemctl(ctx, "try-restart", "logrotate.timer")
+	})
 }
 
 func validateLogQuery(q api.LogQuery) error {
@@ -85,8 +91,8 @@ func validateLogQuery(q api.LogQuery) error {
 	if q.Lines < 1 || q.Lines > api.MaxLogLines {
 		return rpc.Invalid(fmt.Sprintf("the number of lines must be from 1 to %d", api.MaxLogLines))
 	}
-	if len(q.Contains) > api.MaxLogFilter || strings.Contains(q.Contains, "\n") {
-		return rpc.Invalid(fmt.Sprintf("the text to look for must be one line of at most %d bytes", api.MaxLogFilter))
+	if utf8.RuneCountInString(q.Contains) > api.MaxLogFilter || strings.Contains(q.Contains, "\n") {
+		return rpc.Invalid(fmt.Sprintf("the text to look for must be one line of at most %d characters", api.MaxLogFilter))
 	}
 	return nil
 }

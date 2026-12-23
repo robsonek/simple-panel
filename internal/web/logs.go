@@ -8,6 +8,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -54,7 +55,7 @@ func readLogForm(values url.Values, site store.Site) logForm {
 	if n, err := strconv.Atoi(values.Get("lines")); err == nil && slices.Contains(logLines, n) {
 		form.Lines = n
 	}
-	if len(form.Contains) > api.MaxLogFilter {
+	if utf8.RuneCountInString(form.Contains) > api.MaxLogFilter {
 		form.Errors["contains"] = fmt.Sprintf("Enter at most %d characters.", api.MaxLogFilter)
 	}
 	return form

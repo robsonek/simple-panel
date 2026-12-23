@@ -164,8 +164,55 @@ func TestSiteLogs(t *testing.T) {
 		checkHealthy(t, spec)
 	}
 
+	checkRotationWithDeadPHP(t, b)
 	checkHostileLogs(t, a, uid)
 	checkLogSizes(t, b)
+}
+
+// checkRotationWithDeadPHP rotates while PHP of one site has crashed and that of
+// another was stopped. Neither may keep the others from opening their new logs, or
+// make logrotate fail.
+func checkRotationWithDeadPHP(t *testing.T, b api.SiteSpec) {
+	t.Helper()
+	crashed, stopped := phpSpec(t, "crashed.test", "8.4"), phpSpec(t, "stopped.test", "8.4")
+	mustApply(t, crashed)
+	mustApply(t, stopped)
+	unit := fpmUnit(crashed) + ".service"
+	dropIn := "/etc/systemd/system/" + unit + ".d/sp-test.conf"
+	if err := os.MkdirAll(filepath.Dir(dropIn), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dropIn, []byte("[Service]\nRestart=no\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	output(t, "/usr/bin/systemctl", "kill", "--signal=KILL", unit)
+	eventually(t, "PHP has crashed", func() bool { return property(t, unit, "ActiveState") == "failed" })
+	output(t, "/usr/bin/systemctl", "stop", fpmUnit(stopped)+".service")
+
+	reopened := func() int {
+		return strings.Count(logText(t, api.LogQuery{Site: b.Domain, Kind: api.LogPHP, Contains: "re-opened", Lines: 100}), "\n")
+	}
+	rotate(t)
+	if reopened() == 0 {
+		t.Error("PHP of another site did not open its log again")
+	}
+	path := "/var/log/simple-panel/sites/" + crashed.Domain.String() + "/php.log"
+	output(t, "/usr/bin/systemctl", "start", "logrotate.service") // from now on it knows the logs
+	if err := os.Truncate(path, 101<<20); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("/usr/bin/systemctl", "start", "logrotate.service").CombinedOutput(); err != nil || property(t, "logrotate.service", "Result") != "success" {
+		t.Errorf("logrotate.service: %v %s\n%s", err, out, journalOf(t, "logrotate.service"))
+	}
+	if info, err := os.Stat(path); err != nil || info.Size() > 1<<20 {
+		t.Errorf("the log of the crashed one was not rotated: %v", err)
+	}
+	if err := os.RemoveAll(filepath.Dir(dropIn)); err != nil {
+		t.Fatal(err)
+	}
+	mustDelete(t, crashed)
+	mustDelete(t, stopped)
 }
 
 // checkHostileLogs has a site that does to its logs whatever it can.

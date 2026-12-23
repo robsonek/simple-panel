@@ -16,9 +16,13 @@ import (
 // Program is the SSH server.
 const Program = "/usr/sbin/sshd"
 
+// SessionProgram is what it starts for every connection.
+const SessionProgram = "/usr/lib/openssh/sshd-session"
+
 // Config is what the server does with its configuration as a whole: all files,
 // defaults included. Match blocks are left out.
 type Config struct {
+	User            string // for whom Match blocks were applied, "" if for nobody
 	Listen          []netip.AddrPort
 	Password        bool // PasswordAuthentication
 	Keyboard        bool // KbdInteractiveAuthentication, which also asks for passwords
@@ -42,14 +46,22 @@ func (c Config) Setting(name string) string { return strings.Join(c.Settings[nam
 // Effective asks sshd for its configuration in the files. The running server
 // may have read other ones, or have options on its command line.
 func Effective(ctx context.Context, r sysrun.Runner) (Config, error) {
-	return query(ctx, r, "-T")
+	c, err := query(ctx, r, "-T")
+	if err != nil && strings.Contains(err.Error(), "'lport' not in connection test specification") {
+		// It wants to know the port if there is a Match block for one. With a port that
+		// nobody uses, the answer is the same as without such a block.
+		return query(ctx, r, "-T", "-C", "lport=1")
+	}
+	return c, err
 }
 
 // EffectiveFor is Effective with the Match blocks that apply to a user who comes
 // from somewhere on the internet.
 func EffectiveFor(ctx context.Context, r sysrun.Runner, user string, port int) (Config, error) {
 	// sshd refuses to answer if a Match block needs something that is missing here.
-	return query(ctx, r, "-T", "-C", fmt.Sprintf("user=%s,host=client.invalid,addr=203.0.113.1,laddr=127.0.0.1,lport=%d", user, port))
+	c, err := query(ctx, r, "-T", "-C", fmt.Sprintf("user=%s,host=client.invalid,addr=203.0.113.1,laddr=127.0.0.1,lport=%d", user, port))
+	c.User = user
+	return c, err
 }
 
 func query(ctx context.Context, r sysrun.Runner, args ...string) (Config, error) {

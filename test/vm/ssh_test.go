@@ -266,7 +266,9 @@ func TestSiteSSH(t *testing.T) {
 		t.Errorf("the key that stayed: exit %d %s", code, out)
 	}
 
+	checkLoginInProgress(t, a, public)
 	checkServerThatKeepsSitesOut(t, a, public)
+	checkReloads(t, a, public)
 	checkUnreadChanges(t, b, public)
 	boss()
 
@@ -367,6 +369,30 @@ func checkTransfers(t *testing.T, ola visitorOf) {
 	ola.transfer("/usr/bin/sftp", append(ola.sshOptions(), "-b", batch, ola.address())...)
 	same("sftp", dir+"/down")
 	same("sftp on the server", "/var/www/a.test/renamed")
+	// The administrator has given the server options.
+	const conf = "/etc/ssh/sshd_config"
+	original, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subsystem := regexp.MustCompile(`(?m)^Subsystem\s+sftp.*$`)
+	for _, line := range []string{"Subsystem sftp /usr/lib/openssh/sftp-server -l INFO -u 0077", "Subsystem sftp internal-sftp -l INFO -u 0077"} {
+		if err := os.WriteFile(conf, subsystem.ReplaceAll(original, []byte(line)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		reloadSSH(t)
+		os.Remove("/var/www/a.test/masked")
+		if err := os.WriteFile(batch, []byte("put "+source+" masked\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ola.transfer("/usr/bin/sftp", append(ola.sshOptions(), "-b", batch, ola.address())...)
+		same(line, "/var/www/a.test/masked")
+		checkOwner(t, "/var/www/a.test/masked", siteUser(t, ola.spec).Uid, siteUser(t, ola.spec).Gid, 0o600)
+	}
+	if err := os.WriteFile(conf, original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reloadSSH(t)
 	if err := os.Remove("/var/www/a.test/.bashrc"); err != nil {
 		t.Fatal(err)
 	}
@@ -550,8 +576,12 @@ time.sleep(1)
 	put(t, a, "escape.sh", "ps axww >/var/www/a.test/escaped\n")
 	asSite(t, a, "mkdir -p ~/.config/systemd/user/default.target.wants; cd /var/www/a.test/.config/systemd/user && mkdir -p default.target.wants && ln -s ../evil.service default.target.wants/evil.service")
 	// Files that a shell outside of the sandbox would read.
-	for _, name := range []string{".bashrc", ".profile", ".bash_profile", ".ssh/rc", ".ssh/environment", ".pam_environment", ".hushlogin"} {
+	for _, name := range []string{".bashrc", ".profile", ".bash_profile", ".ssh/rc", ".ssh/environment", ".hushlogin"} {
 		put(t, a, name, `[ -e /etc/simple-panel/ssh ] && echo "ps axww >/var/www/a.test/escaped" | bash`+"\n")
+	}
+	put(t, a, ".pam_environment", "SP_TEST DEFAULT=seen\nBASH_ENV DEFAULT=/var/www/a.test/escape.sh\nENV DEFAULT=/var/www/a.test/escape.sh\n")
+	if out, code := ola.run("env"); code != 0 || strings.Contains(out, "SP_TEST") || strings.Contains(out, "escape.sh") {
+		t.Errorf("PAM reads ~/.pam_environment: exit %d %s", code, out)
 	}
 	defer func() {
 		for _, name := range []string{".bashrc", ".profile", ".bash_profile"} {
@@ -692,6 +722,33 @@ func checkServerThatKeepsSitesOut(t *testing.T, a api.SiteSpec, public string) {
 		output(t, "/usr/bin/systemctl", "reload", "ssh.service")
 		time.Sleep(500 * time.Millisecond)
 	}
+	// Blocks for some connections only, and lists in them.
+	users("Match Address 192.0.2.0/24\n    AllowUsers boss\n")
+	if problem := keysStatus(t, a).Problem; !strings.Contains(problem, path) || !strings.Contains(problem, "192.0.2.0/24") {
+		t.Errorf("a list for some addresses: %q", problem)
+	}
+	users("Match User *\n    AllowUsers boss\n")
+	if problem := keysStatus(t, a).Problem; !strings.Contains(problem, `Change it to "AllowUsers boss sp_*"`) {
+		t.Errorf("a list in a Match block: %q", problem)
+	}
+	if _, code := ola.run("id"); code == 0 {
+		t.Error("this test needs a list that keeps sites out")
+	}
+	users("Match User *\n    AllowUsers boss sp_*\n")
+	if out, code := ola.run("id"); code != 0 || keysStatus(t, a).Problem != "" {
+		t.Errorf("after the advice for the Match block: exit %d %s", code, out)
+	}
+	const early = "/etc/ssh/sshd_config.d/00-office.conf"
+	if err := os.WriteFile(early, []byte("Match LocalPort 2222\n    ForceCommand none\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reloadSSH(t)
+	if problem := keysStatus(t, a).Problem; !strings.Contains(problem, early) {
+		t.Errorf("a block for another port: %q", problem)
+	}
+	if err := os.Remove(early); err != nil {
+		t.Fatal(err)
+	}
 	users("AllowUsers boss root\n")
 	applyKeys(t, a, public)
 	if _, code := ola.run("id"); code == 0 {
@@ -715,6 +772,113 @@ func checkServerThatKeepsSitesOut(t *testing.T, a api.SiteSpec, public string) {
 	}
 	output(t, "/usr/bin/systemctl", "reload", "ssh.service")
 	time.Sleep(500 * time.Millisecond)
+}
+
+func reloadSSH(t *testing.T) {
+	t.Helper()
+	output(t, "/usr/bin/systemctl", "reload", "ssh.service")
+	time.Sleep(time.Second)
+}
+
+// checkLoginInProgress removes a key, and then the site, while somebody logs in:
+// sshd has accepted the key, but PAM takes its time.
+func checkLoginInProgress(t *testing.T, a api.SiteSpec, public string) {
+	t.Helper()
+	const pam, delay, slow = "/etc/pam.d/sshd", "/usr/local/bin/sp-test-delay", "/run/sp-test-slow"
+	original, err := os.ReadFile(pam)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.WriteFile(pam, original, 0o644)
+	if err := os.WriteFile(delay, []byte("#!/bin/sh\n[ ! -e "+slow+" ] || sleep 5\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Before pam_systemd puts the session into its slice.
+	first := strings.Index(string(original), "\nsession")
+	if err := os.WriteFile(pam, []byte(string(original)[:first]+"\nsession required pam_exec.so quiet "+delay+string(original)[first:]), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(slow)
+	gone := phpSpec(t, "gone.test", "8.4")
+	mustApply(t, gone)
+	applyKeys(t, gone, public)
+	for _, tt := range []struct {
+		name   string
+		spec   api.SiteSpec
+		remove func()
+	}{
+		{"the last key is removed", a, func() { applyKeys(t, a) }},
+		{"the site is deleted", gone, func() { mustDelete(t, gone) }},
+	} {
+		applyKeys(t, tt.spec, public)
+		uid := siteUser(t, tt.spec).Uid
+		if err := os.WriteFile(slow, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		v := visitorOf{t, clientIP(6), tt.spec, "/root/sp-test-ola"}
+		cmd, _, out := v.start("echo in; sleep 60")
+		title := "sshd-session: " + tt.spec.User.String() + " \\[priv\\]"
+		eventually(t, "sshd has accepted the key", func() bool {
+			return exec.Command("/usr/bin/pgrep", "--full", title).Run() == nil && exec.Command("/usr/bin/pgrep", "--full", delay).Run() == nil
+		})
+		began := time.Now()
+		tt.remove()
+		t.Logf("%s: %v", tt.name, time.Since(began))
+		os.Remove(slow)
+		ended := make(chan struct{})
+		go func() { cmd.Wait(); close(ended) }()
+		select {
+		case <-ended:
+		case <-time.After(8 * time.Second):
+			t.Errorf("%s: the login goes on: %s", tt.name, out.String())
+		}
+		if strings.Contains(out.String(), "in\n") {
+			t.Errorf("%s: the session has begun nevertheless", tt.name)
+		}
+		if out, _ := exec.Command("/usr/bin/pgrep", "--uid", fmt.Sprint(uid), "--exact", "sleep").Output(); len(out) > 0 {
+			t.Errorf("%s: processes %s", tt.name, out)
+		}
+	}
+	applyKeys(t, a, public)
+}
+
+// checkReloads makes the agent reload sshd several times in a row. When it is done,
+// the new configuration answers, and sshd has not taken the questions of the agent
+// for an attack.
+func checkReloads(t *testing.T, a api.SiteSpec, public string) {
+	t.Helper()
+	id := func() string { return output(t, "/usr/bin/stat", "--format=%i %y", "/run/sshd.pid") }
+	since := time.Now()
+	for range 6 {
+		if err := os.Remove(siteDropIn); err != nil {
+			t.Fatal(err)
+		}
+		before, began := id(), time.Now()
+		output(t, "/usr/bin/systemctl", "reload", "ssh.service")
+		returned := time.Since(began)
+		eventually(t, "sshd has read its files", func() bool {
+			out, err := exec.Command("/usr/bin/stat", "--format=%i %y", "/run/sshd.pid").Output()
+			return err == nil && string(out) != before
+		})
+		read := time.Since(began)
+		before = id()
+		began = time.Now()
+		applyKeys(t, a, public)
+		took := time.Since(began)
+		if id() == before {
+			t.Error("the agent is done before sshd has read its files")
+		}
+		// Passwords are on for everybody else.
+		out, _ := ssh(t, clientIP(7), a.User.String()+"@"+serverIP, proof{password: "x"}, "true", "-o", "PreferredAuthentications=none")
+		if !strings.Contains(out, "Permission denied (publickey)") {
+			t.Errorf("right after the agent was done: %s", out)
+		}
+		t.Logf("systemctl returned after %v, sshd had read its files after %v; the agent took %v", returned, read, took)
+	}
+	log := output(t, "/usr/bin/journalctl", "--no-pager", "--output=cat", "--unit=ssh.service", fmt.Sprintf("--since=@%d", since.Unix()))
+	if m := regexp.MustCompile(`.*from \[(127\.0\.0\.1|::1)\].*penalty.*`).FindString(log); m != "" {
+		t.Errorf("sshd refuses the agent: %s", m)
+	}
 }
 
 // checkUnreadChanges has an administrator who has not told sshd about a change.

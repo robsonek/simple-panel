@@ -95,3 +95,20 @@ func (c *change) write() error {
 	}
 	return nil
 }
+
+// once does something that must not stay half done. If it fails or the agent is
+// killed, a marker stays, and the next call does it again, whether it seems to be
+// needed or not.
+func (a *Agent) once(marker string, needed bool, do func() error) error {
+	kind, err := a.unfinished(marker)
+	if err != nil || kind == "" && !needed {
+		return err
+	}
+	if err := a.mark(marker, markApply); err != nil {
+		return err
+	}
+	if err := do(); err != nil {
+		return err
+	}
+	return a.remove(markerPath(marker))
+}

@@ -122,7 +122,7 @@ func TestTailLogRefusals(t *testing.T) {
 		"no kind":         func(q *api.LogQuery) { q.Kind = "" },
 		"no lines":        func(q *api.LogQuery) { q.Lines = 0 },
 		"too many":        func(q *api.LogQuery) { q.Lines = api.MaxLogLines + 1 },
-		"a long filter":   func(q *api.LogQuery) { q.Contains = strings.Repeat("x", api.MaxLogFilter+1) },
+		"a long filter":   func(q *api.LogQuery) { q.Contains = strings.Repeat("ż", api.MaxLogFilter+1) },
 		"a line break":    func(q *api.LogQuery) { q.Contains = "a\nb" },
 		"no such site":    func(q *api.LogQuery) { q.Site = domain(t, "b.test") },
 		"an endless name": func(q *api.LogQuery) { q.Site = domain(t, strings.Repeat("a.", 124)+"test") },
@@ -135,6 +135,11 @@ func TestTailLogRefusals(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	good.Contains = strings.Repeat("ż", api.MaxLogFilter)
+	if _, err := s.tailLog(t.Context(), good, nil); err != nil {
+		t.Errorf("a filter of the greatest length: %v", err)
+	}
+	good.Contains = ""
 	// Root made these files, but something else could be there by accident.
 	path := s.at("/var/log/simple-panel/sites/a.test/access.log")
 	if err := os.Symlink(s.at("/etc/passwd"), path); err != nil {
@@ -273,6 +278,33 @@ func TestLogRotation(t *testing.T) {
 	}
 	if got, want := strings.Join(s.lines(), "\n"), systemctl+" daemon-reload\n"+systemctl+" try-restart logrotate.timer"; got != want {
 		t.Errorf("%s, want %s", got, want)
+	}
+	// systemd did not load the timer, or the agent was killed before.
+	for _, step := range []string{"daemon-reload", "try-restart logrotate.timer"} {
+		for _, how := range []string{"fails", "is killed"} {
+			if err := s.remove(rotationTimer); err != nil {
+				t.Fatal(err)
+			}
+			if how == "fails" {
+				s.fail[step] = "no"
+				if err := s.ensureNginxBase(t.Context(), nil); err == nil {
+					t.Errorf("%s %s: no error", step, how)
+				}
+				clear(s.fail)
+			} else {
+				s.killedAt(step, func() { s.ensureNginxBase(t.Context(), nil) })
+			}
+			s.reset()
+			if err := s.ensureNginxBase(t.Context(), nil); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(s.lines(), "\n"); got != systemctl+" daemon-reload\n"+systemctl+" try-restart logrotate.timer" {
+				t.Errorf("%s %s, and again: %q", step, how, got)
+			}
+			if marker := s.files(unfinishedDir); marker != "" {
+				t.Errorf("markers %q", marker)
+			}
+		}
 	}
 	if filepath.Dir(rotationPath) != "/etc/logrotate.d" {
 		t.Error("logrotate does not read " + rotationPath)

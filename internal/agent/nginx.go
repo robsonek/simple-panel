@@ -194,9 +194,9 @@ func (a *Agent) waitForWorkers(ctx context.Context, replaced []string) error {
 }
 
 // EnsureNginxBase prepares the server for sites: the directories they share, the
-// rotation of logs, a main configuration for nginx that the package does not know, so that an update
-// never asks about it, and a default server that refuses unknown names. nginx
-// must be installed. If nothing needs to change, nothing is written or
+// rotation of logs, a main configuration for nginx that the package does not know,
+// so that an update never asks about it, and a default server that refuses unknown
+// names. nginx must be installed. If nothing needs to change, nothing is written or
 // restarted. p may be nil.
 func EnsureNginxBase(ctx context.Context, r sysrun.Runner, p rpc.Progress) error {
 	return New(r).ensureNginxBase(ctx, p)

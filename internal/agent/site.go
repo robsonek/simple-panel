@@ -262,7 +262,10 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.ensureSSHLimits(ctx, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot limit the SSH sessions of the site", err)
 	}
-	a.prepareSSH(ctx, spec.User.String(), p)
+	ready := a.prepareSSH(ctx, spec.User.String(), p)
+	if err := a.repairSSH(ctx, spec.User.String(), uid, ready); err != nil {
+		return struct{}{}, rpc.Failed("cannot repair the SSH access of the site, apply it again", err)
+	}
 	if err := a.ensureSiteDirs(spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot create the directories of the site", err)
 	}

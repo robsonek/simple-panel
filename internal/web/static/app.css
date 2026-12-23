@@ -462,8 +462,12 @@ fieldset + fieldset:not([hidden]) {
 	.log-form {
 		display: grid;
 		grid-template-columns: 12rem minmax(0, 1fr) 7rem auto;
-		align-items: end;
 		gap: 0 1rem;
+	}
+
+	/* Next to the fields, below their labels. */
+	.log-form .btn {
+		margin-top: 1.75rem;
 	}
 }
 

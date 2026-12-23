@@ -122,10 +122,14 @@ func TestLogQueryOfAPage(t *testing.T) {
 		}
 	}
 	p.onServer(func() { p.asked = api.LogQuery{} })
-	res := p.get(path + "?contains=" + strings.Repeat("x", 201))
+	res := p.get(path + "?contains=" + url.QueryEscape(strings.Repeat("ż", 201)))
 	if res.StatusCode != 422 || res.errorAt("contains") == "" || p.query() != (api.LogQuery{}) {
 		t.Errorf("a long filter: %d %q", res.StatusCode, res.errorAt("contains"))
 	}
+	if res := p.get(path + "?contains=" + url.QueryEscape(strings.Repeat("ż", 200))); res.StatusCode != 200 {
+		t.Errorf("the longest filter: %d", res.StatusCode)
+	}
+	wantText(t, "hint", p.get(path), "stand for control characters")
 }
 
 func TestLogTextIsHarmless(t *testing.T) {

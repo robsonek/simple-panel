@@ -1015,6 +1015,7 @@ func remains(t *testing.T, spec api.SiteSpec, uid uint32) []string {
 		"/etc/cron.d/sp-" + u, "/etc/simple-panel/cron/" + u, "/etc/simple-panel/bin/" + u,
 		"/etc/systemd/system/sp-site-" + u + ".slice",
 		"/etc/ssh/authorized_keys.d/" + u, fmt.Sprintf("/etc/systemd/system/user-%d.slice.d", uid), fmt.Sprintf("/etc/systemd/system/user@%d.service", uid),
+		"/var/lib/simple-panel/unfinished/ssh-sessions-" + u, fmt.Sprintf("/var/lib/simple-panel/unfinished/user-%d", uid),
 	} {
 		if exists(path)() {
 			left = append(left, path)

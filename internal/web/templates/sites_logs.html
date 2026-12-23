@@ -7,7 +7,8 @@
     <h2 id="logs-title">Logs</h2>
     <form class="log-form" method="get" action="/sites/{{.ID}}/logs">
       {{template "select" (args "name" "kind" "label" "Log" "options" $form.Kinds)}}
-      {{template "field" (args "name" "contains" "label" "Only lines with this text" "value" $form.Contains "maxlength" 200 "autocomplete" "off" "optional" true "error" $form.Errors.contains)}}
+      {{template "field" (args "name" "contains" "label" "Only lines with this text" "value" $form.Contains "maxlength" 200 "autocomplete" "off" "optional" true "error" $form.Errors.contains
+        "hint" "Exactly as it is in the file. Signs such as ␛ stand for control characters, which cannot be looked for.")}}
       {{template "select" (args "name" "lines" "label" "Lines" "options" $form.LineOptions)}}
       <div class="mb-3"><button class="btn btn-primary">Refresh</button></div>
     </form>

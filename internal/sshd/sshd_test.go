@@ -73,3 +73,31 @@ func TestEffectiveSaysWhySshdFailed(t *testing.T) {
 		t.Errorf("error %v, want %s", err, want)
 	}
 }
+
+// A block for a port makes sshd refuse the plain question, whatever is in it.
+func TestEffectiveWithABlockForAPort(t *testing.T) {
+	var asked []string
+	c, err := Effective(t.Context(), &sysruntest.Fake{Handle: func(c sysruntest.Call) (sysrun.Result, error) {
+		asked = append(asked, fmt.Sprint(c.Args))
+		if len(c.Args) == 1 {
+			return sysrun.Result{}, &sysrun.ExitError{Cmd: Program, Code: 255, Stderr: "'Match LocalPort' in configuration but 'lport' not in connection test specification.\r\n"}
+		}
+		return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\n"}, nil
+	}})
+	if err != nil || fmt.Sprint(c.Ports()) != "[22]" || fmt.Sprint(asked) != "[[-T] [-T -C lport=1]]" {
+		t.Errorf("%+v, %v, asked %q", c, err, asked)
+	}
+}
+
+func TestMayApply(t *testing.T) {
+	for match, want := range map[string]bool{
+		"": true, "Match all": true, "Match User sp_*": true, "match user=sp_*": true, `Match User "x,sp_*"`: true,
+		"Match User x": false, "Match User *,!sp_*": false, "Match Group sp_a": true, "Match Group staff": false,
+		"Match Address 192.0.2.0/24": true, "Match Address 192.0.2.1 User x": false, "Match LocalPort 22 User sp_a": true,
+		"Match Invalid-User": false, "Match User": false,
+	} {
+		if got := (Line{Match: match}).MayApply("sp_a", []string{"sp_a"}); got != want {
+			t.Errorf("%q: %v", match, got)
+		}
+	}
+}

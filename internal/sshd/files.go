@@ -27,14 +27,58 @@ type Line struct {
 	Match      string // the line of the Match block it belongs to, or ""
 }
 
+// fieldsOf splits a line. A value may be quoted or follow a "=".
+func fieldsOf(line string) []string {
+	return strings.Fields(strings.NewReplacer("=", " ", `"`, " ").Replace(line))
+}
+
+// MayApply reports whether the line counts for an existing user, be it only for
+// connections from some address or to some port.
+func (l Line) MayApply(user string, groups []string) bool {
+	if l.Match == "" {
+		return true
+	}
+	fits := func(patterns, name string) bool {
+		found := false
+		for pattern := range strings.SplitSeq(patterns, ",") {
+			pattern, not := strings.CutPrefix(pattern, "!")
+			if Match(pattern, name) {
+				if not {
+					return false
+				}
+				found = true
+			}
+		}
+		return found
+	}
+	criteria := fieldsOf(l.Match)[1:]
+	for i := 0; i < len(criteria); i++ {
+		switch strings.ToLower(criteria[i]) {
+		case "all":
+			return true
+		case "invalid-user":
+			return false
+		case "user", "group":
+			names := []string{user}
+			if strings.EqualFold(criteria[i], "group") {
+				names = groups
+			}
+			if i+1 == len(criteria) || !slices.ContainsFunc(names, func(name string) bool { return fits(criteria[i+1], name) }) {
+				return false
+			}
+		}
+		i++ // its value
+	}
+	return true
+}
+
 // Parse splits a file into its lines, without comments.
 func Parse(file, text string) []Line {
 	var lines []Line
 	match := ""
 	for line := range strings.Lines(text) {
 		line = strings.TrimSpace(line)
-		// A value may be quoted or follow a "=".
-		fields := strings.Fields(strings.NewReplacer("=", " ", `"`, " ").Replace(line))
+		fields := fieldsOf(line)
 		if len(fields) == 0 || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -105,18 +149,75 @@ func IncludesDropIns(conf string) bool {
 	return false
 }
 
+// Where names the line for people.
+func (l Line) Where() string {
+	text := fmt.Sprintf("%s has the line %q", l.File, l.Text)
+	if l.Match != "" {
+		text += fmt.Sprintf(" below %q", l.Match)
+	}
+	return text
+}
+
+// keptOutBySome says which Match block keeps a user out on some connections, for
+// example from certain addresses, or returns "".
+func keptOutBySome(lines []Line, name string, groups []string) string {
+	type block struct{ file, match string }
+	lists := map[block]*Config{}
+	for _, line := range lines {
+		if line.Match == "" || !line.MayApply(name, groups) {
+			continue
+		}
+		at := block{line.File, line.Match}
+		if lists[at] == nil {
+			lists[at] = &Config{}
+		}
+		switch c := lists[at]; strings.ToLower(line.Keyword) {
+		case "allowusers":
+			c.AllowUsers = append(c.AllowUsers, line.Args...)
+		case "denyusers":
+			c.DenyUsers = append(c.DenyUsers, line.Args...)
+		case "allowgroups":
+			c.AllowGroups = append(c.AllowGroups, line.Args...)
+		case "denygroups":
+			c.DenyGroups = append(c.DenyGroups, line.Args...)
+		}
+	}
+	for _, line := range lines {
+		if c := lists[block{line.File, line.Match}]; line.Match != "" && c != nil {
+			if where, directive := c.Access(name, groups); where != Always && strings.EqualFold(line.Keyword, directive) {
+				return fmt.Sprintf("SSH does not let %s in on some connections, because %s.", name, line.Where())
+			}
+		}
+	}
+	return ""
+}
+
 // Admits returns an error if sshd keeps a user out, with the line to change, and
 // otherwise what limits him to some addresses, or "". groups are those of the
 // user. pattern is what the advice adds to a list of those who may log in: the
 // name of the user or a pattern that it fits. For a list of groups it is group.
+// Match blocks count if conf is that of the user, see EffectiveFor.
 func Admits(root string, conf Config, name string, groups []string, pattern, group string) (limit string, err error) {
 	where, directive := conf.Access(name, groups)
-	if where == Always {
+	if where == Always && conf.User == "" {
 		return "", nil
 	}
 	lines, err := Lines(root)
 	if err != nil {
 		return "", err
+	}
+	if where == Always {
+		return keptOutBySome(lines, name, groups), nil
+	}
+	// inEffect tells the lines that the directive comes from: those of a Match block
+	// replace the others.
+	inEffect := func(line Line) bool {
+		if conf.User == "" {
+			return line.Match == ""
+		}
+		return line.MayApply(name, groups) && !slices.ContainsFunc(line.Args, func(entry string) bool {
+			return !slices.Contains(conf.Settings[strings.ToLower(directive)], entry)
+		})
 	}
 	scope := func(entry string) Scope {
 		if !strings.HasSuffix(directive, "Groups") {
@@ -128,10 +229,10 @@ func Admits(root string, conf Config, name string, groups []string, pattern, gro
 		return Never
 	}
 	for _, line := range lines {
-		if line.Match != "" || !strings.EqualFold(line.Keyword, directive) {
+		if !strings.EqualFold(line.Keyword, directive) || !inEffect(line) {
 			continue
 		}
-		found := fmt.Sprintf("%s has the line %q", line.File, line.Text)
+		found := line.Where()
 		if where == Sometimes {
 			if slices.ContainsFunc(line.Args, func(entry string) bool { return scope(entry) == Sometimes }) {
 				return fmt.Sprintf("SSH lets %s in from some addresses only, because %s. Make sure that yours is one of them.", name, found), nil
