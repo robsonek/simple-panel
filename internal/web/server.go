@@ -103,7 +103,7 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/{id}/php", s.sitePHPPage)
 	s.handle("POST /sites/{id}/php", s.changePHP)
 	s.handle("GET /php", s.phpPage)
-	s.handle("GET /php/wait", s.waitForPHP)
+	s.handle("GET /php/wait", s.waitForPHP, automatic)
 	s.handle("POST /php/install", s.installPHP)
 	s.handle("POST /php/remove", s.removePHP, destructive("Remove PHP"), prepared(s.prepareRemoval))
 	s.handle("GET /jobs", s.jobs)
