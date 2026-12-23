@@ -12,23 +12,43 @@ Group={{.User}}
 # How PHP-FPM learns that systemd has opened its socket as descriptor 3.
 Environment=FPM_SOCKETS={{.Socket}}=3
 ExecStart=/usr/sbin/php-fpm{{.Version}} --nodaemonize --fpm-config {{.Pool}}
-ExecReload=/bin/kill -USR2 $MAINPID
-Restart=on-failure
-RestartSec=2s
+# With "+" it runs outside of the namespaces below, where the main process has that number.
+ExecReload=+/bin/kill -USR2 $MAINPID
+# The site can end PHP-FPM with every request. The pause keeps that from being work for
+# the whole system: until it is over, requests wait at the socket.
+Restart=always
+RestartSec=1s
 TimeoutStopSec=5s
 TasksMax=1024
 # When memory runs out, this site has to go before nginx, MariaDB and the panel.
 MemoryMax=75%
 OOMScoreAdjust=500
+# The panel, the database and maybe SSH have ports that everybody may listen on. While
+# one of them starts again, a site could take its place, or that of an application of
+# another site. Port 0 is not affected: programs that connect to others need it.
+SocketBindDeny=1-65535
+# As for nginx: here clouds hand out the secrets of the server to whoever asks.
+IPAddressDeny={{range $i, $net := .Unreachable}}{{if $i}} {{end}}{{$net}}{{end}}
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths={{.Home}} {{.LogDir}}
 ProtectHome=yes
+# A site can open its own directory to everybody, on purpose or by accident. So there
+# are no other sites here, whatever the modes of their files are.
+TemporaryFileSystem=/var/www:ro
+BindPaths={{.Home}}
 PrivateTmp=yes
 PrivateDevices=yes
-# Hides the processes of other users. systemd would still show them, with their
-# arguments, over the system bus. Outside of this service, in cron jobs and SSH
-# sessions, they are visible: secrets never belong in arguments.
+# Shared memory and message queues belong to no directory at all, and what is in the
+# others is usually readable for everybody.
+PrivateIPC=yes
+TemporaryFileSystem=/dev/shm:mode=1777 /run/lock:mode=1777
+# Only its own processes are visible. The agent runs programs as the user of the site
+# outside of this sandbox, and through /proc one could see all that they see. systemd
+# would still show the processes of others, with their arguments, over the system bus.
+# Outside of this service, in cron jobs and SSH sessions, they are visible: secrets
+# never belong in arguments.
+PrivatePIDs=yes
 ProtectProc=invisible
 InaccessiblePaths=-/run/dbus
 RestrictSUIDSGID=yes

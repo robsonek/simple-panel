@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -33,7 +34,8 @@ const (
 	waitingFile   = refreshDir + "/waiting-since"
 	fpmTestConfig = refreshDir + "/fpm-test.conf"
 
-	// triedFile names the services that a refresh got to before its time was over.
+	// triedFile names the services that a refresh got to before its time was over, after
+	// a line with the packagesStamp for which it did.
 	triedFile = refreshDir + "/tried"
 
 	mariadbProgram = "/usr/sbin/mariadbd"
@@ -138,7 +140,7 @@ func (a *Agent) Refresh(ctx context.Context, report report) {
 	again := wait
 	if !wait {
 		a.maskStockUnits(ctx, report)
-		mariadb, left := a.restartOutdated(ctx, hold, report)
+		mariadb, left := a.restartOutdated(ctx, before, hold, report)
 		if mariadb {
 			// The next runs of the hour say nothing about it.
 			if err := a.startWaiting(); err != nil {
@@ -292,17 +294,23 @@ type outdated struct{ unit, file string }
 type refreshRun struct {
 	a      *Agent
 	report report
+	stamp  string          // of the packages at the start
 	tried  map[string]bool // by unit, in this pass and those before it
 	left   bool            // a service was not tried
 }
 
-func (a *Agent) newRefreshRun(report report) *refreshRun {
-	r := &refreshRun{a: a, report: report, tried: map[string]bool{}}
+func (a *Agent) newRefreshRun(stamp string, report report) *refreshRun {
+	r := &refreshRun{a: a, report: report, stamp: stamp, tried: map[string]bool{}}
 	data, err := os.ReadFile(a.at(triedFile))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		report(true, err.Error())
 	}
-	for unit := range strings.FieldsSeq(string(data)) {
+	// After another upgrade, what was tried for the last one says nothing.
+	last, units, _ := strings.Cut(string(data), "\n")
+	if last != stamp {
+		return r
+	}
+	for unit := range strings.FieldsSeq(units) {
 		r.tried[unit] = true
 	}
 	return r
@@ -337,7 +345,7 @@ func (r *refreshRun) step(ctx context.Context, services []outdated, do func()) {
 func (r *refreshRun) end() {
 	err := r.a.remove(triedFile)
 	if r.left {
-		err = r.a.writeRefreshFile(triedFile, []byte(strings.Join(slices.Sorted(maps.Keys(r.tried)), "\n")))
+		err = r.a.writeRefreshFile(triedFile, []byte(r.stamp+"\n"+strings.Join(slices.Sorted(maps.Keys(r.tried)), "\n")))
 	}
 	if err != nil {
 		r.report(true, err.Error())
@@ -347,7 +355,7 @@ func (r *refreshRun) end() {
 // restartOutdated restarts the services that run replaced files. mariadb is true if
 // MariaDB is one of them and has to wait for a package manager, and left if the time was
 // over before every service was tried.
-func (a *Agent) restartOutdated(ctx context.Context, hold held, report report) (mariadb, left bool) {
+func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, report report) (mariadb, left bool) {
 	// The line about a wait that was given up, unless MariaDB says it below.
 	gaveUp := func() {
 		if hold.reason != "" {
@@ -399,7 +407,7 @@ func (a *Agent) restartOutdated(ctx context.Context, hold held, report report) (
 	}
 	// MariaDB and nginx first: every site depends on them, and nothing that a
 	// user of a site does can hold them up.
-	run := a.newRefreshRun(report)
+	run := a.newRefreshRun(stamp, report)
 	for _, s := range servers {
 		if s.unit == mariadbService && hold.mariadb || s.unit == nginxService && hold.nginx {
 			if !(mariadb && s.unit == mariadbService) {
@@ -510,11 +518,39 @@ func (a *Agent) testMariaDB(ctx context.Context) error {
 	defer cancel()
 	_, err := a.run.Run(ctx, sysrun.Cmd{
 		Path:   mariadbProgram,
-		Args:   []string{"--verbose", "--help"},
+		Args:   append([]string{"--verbose", "--help"}, a.mariadbPlugins(ctx)...),
 		As:     &sysrun.Cred{UID: nobody, GID: nobody},
 		Stdout: io.Discard,
 	})
 	return withStderr(err)
+}
+
+// pluginLibrary is the name of a file, so it can neither be an option nor a path.
+var pluginLibrary = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*\.so$`)
+
+// mariadbPlugins returns options that load the plugins of the running MariaDB. An owner
+// can install them with SQL, and then the test, which does not read that table, would not
+// know their settings. One whose file is gone is left out: the start would do that, too.
+func (a *Agent) mariadbPlugins(ctx context.Context) []string {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: mariadbClient, Args: []string{
+		"--no-defaults", "--batch", "--skip-column-names", "--connect-timeout=5",
+		"--execute=SELECT DISTINCT PLUGIN_LIBRARY, @@plugin_dir FROM information_schema.PLUGINS WHERE PLUGIN_LIBRARY IS NOT NULL",
+	}})
+	if err != nil {
+		slog.Warn("cannot ask MariaDB for its plugins", "error", withStderr(err))
+		return nil
+	}
+	var options []string
+	for line := range strings.Lines(res.Stdout) {
+		library, dir, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		if !pluginLibrary.MatchString(library) || !filepath.IsAbs(dir) {
+			continue
+		}
+		if ok, _ := a.exists(filepath.Join(dir, library)); ok {
+			options = append(options, "--plugin-load-add="+strings.TrimSuffix(library, ".so"))
+		}
+	}
+	return options
 }
 
 func unitNames(services []outdated) string {

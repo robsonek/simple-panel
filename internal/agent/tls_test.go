@@ -1306,6 +1306,19 @@ func TestDeletionTakesTheCertificateAway(t *testing.T) {
 	}
 }
 
+// The names of files have at most 255 bytes, also that of the longest domain.
+func TestFilesOfTheLongestDomain(t *testing.T) {
+	longest := domain(t, strings.Repeat("a23456789.", 24)+"a.a")
+	if len(longest.String()) != api.MaxSiteDomain {
+		t.Fatal(len(longest.String()))
+	}
+	for _, path := range []string{specPath(longest), vhostPath(longest), recordPath(longest), markerPath(tlsMarker(longest)), renewalConf(longest) + ".new"} { // certbot writes that first
+		if n := len(filepath.Base(path)); n > 255 {
+			t.Errorf("%s: %d bytes", path, n)
+		}
+	}
+}
+
 func TestPanelCertificate(t *testing.T) {
 	s := newTLS(t)
 	write := func(name string) {

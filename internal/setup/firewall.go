@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
@@ -105,14 +106,14 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	present, err := s.command(ctx, ufw, "show", "added")
+	present, err := s.added(ctx)
 	if err != nil {
 		return err
 	}
 	var closed []string
 	for _, port := range ports {
 		// One that is open for some is as the owner wants it.
-		if everybody, some := whoGetsIn(sshRules(present, port)); !everybody && !some {
+		if everybody, some := present.sshRules(port).whoGetsIn(); !everybody && !some {
 			closed = append(closed, fmt.Sprintf("port %d is not open in the firewall (try: ufw allow %d/tcp)", port, port))
 		}
 	}
@@ -130,10 +131,14 @@ func (s *Setup) sshAdvice(ctx context.Context, advice string) (string, error) {
 		return fmt.Sprintf("Do not reload or stop any SSH server and do not restart this machine yet, or you may lock yourself out: %v. Then run this command again", err), nil
 	}
 	on, err := s.firewallOn(ctx)
-	if on {
-		advice = "All these ports are open in the firewall. " + advice
+	if !on || err != nil {
+		return advice, err
 	}
-	return advice, err
+	limits, err := s.sshLimits(ctx)
+	if limits != "" {
+		return limits + ". Make sure that you are one of them. " + advice, err
+	}
+	return "All these ports are open in the firewall. " + advice, err
 }
 
 // closeOldSSH removes the rules that openSSH made for ports that sshd neither
@@ -169,39 +174,162 @@ func comment(purpose string) string { return "simple-panel: " + purpose }
 
 var ownSSHRule = regexp.MustCompile(`(?m)^ufw allow (\d+)/tcp comment '` + comment(sshPurpose) + `'$`)
 
-// open adds those rules that are missing.
+// added are the rules of the firewall: the output of "ufw show added", and what it does
+// not say.
+type added struct {
+	text   string
+	stored firewall.Stored
+}
+
+func (s *Setup) added(ctx context.Context) (added, error) {
+	text, err := s.command(ctx, ufw, "show", "added")
+	if err != nil {
+		return added{}, err
+	}
+	stored, err := firewall.ReadStored(s.at("/"))
+	return added{text, stored}, err
+}
+
+// general is a rule for a port that is about nobody in particular.
+var general = regexp.MustCompile(`^ufw (allow|limit|deny|reject)(?: (?:log|log-all))? ([\d,:]+)(?:/(tcp|udp))?$`)
+
+// portState is what the general rules say about a port.
+type portState struct {
+	open bool // for everybody
+
+	// closing is a rule that keeps out everybody with an address of this kind, and comes
+	// before any that lets them in.
+	closing, kind string
+
+	// half is the command for the other half of a rule for exactly this port of which only
+	// one is there.
+	half []string
+}
+
+// port looks at the rules for a port, given as "22/tcp". ufw replaces a rule by a new one
+// for the same port, even if that says the opposite or has no limit, so the setup must
+// know what is there.
+func (a added) port(port string) portState {
+	number, proto, _ := strings.Cut(port, "/")
+	n, err := strconv.Atoi(number)
+	state := portState{open: err == nil}
+	for i, kind := range []string{"IPv4", "IPv6"} {
+		if i == 1 && !a.stored.IPv6 {
+			break
+		}
+		first, found := len(a.text), false
+		var opens bool
+		var closing string
+		for line := range strings.Lines(a.text) {
+			text, note, _ := strings.Cut(strings.TrimSpace(line), " comment ")
+			m := general.FindStringSubmatch(text)
+			if m == nil || !hasPort(m[2], n) || m[3] != "" && m[3] != proto {
+				continue
+			}
+			ipv4, ipv6 := a.stored.Places(text)
+			place := []int{ipv4, ipv6}[i]
+			if place < 0 || place > first {
+				continue
+			}
+			first, found = place, true
+			opens, closing = m[1] == "allow" || m[1] == "limit", text
+			if opens && m[2]+"/"+m[3] == port {
+				state.half = strings.Fields(text)[1:]
+				if note != "" {
+					state.half = append(state.half, "comment", strings.Trim(note, "'"))
+				}
+			}
+		}
+		state.open = state.open && found && opens
+		if found && !opens && state.closing == "" {
+			state.closing, state.kind = closing, kind
+		}
+	}
+	return state
+}
+
+// errClosed is a rule of the owner that keeps people from a port that the setup opens.
+// The setup neither replaces it nor opens a port behind it.
+type errClosed string
+
+func (e errClosed) Error() string { return string(e) }
+
+func (state portState) closed(port string) errClosed {
+	return errClosed(fmt.Sprintf("the firewall rule %q closes port %s for %s, which this server needs; to remove it, run: ufw delete %s",
+		state.closing, port, state.kind, strings.TrimPrefix(state.closing, "ufw ")))
+}
+
+// checkFirewall looks for such rules before anything is changed.
+func (s *Setup) checkFirewall(ctx context.Context) ([]string, error) {
+	if ok, err := s.exists(ufw); err != nil || !ok {
+		return nil, err
+	}
+	present, err := s.added(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var reasons []string
+	look := func(purpose, port string) {
+		if state := present.port(port); state.closing != "" && !present.has(purpose, port) {
+			reasons = append(reasons, state.closed(port).Error())
+		}
+	}
+	// checkSSH reports what is wrong with sshd itself.
+	ports, _ := s.runningSSH()
+	if conf, err := sshd.Effective(ctx, s.run); err == nil {
+		ports = append(ports, conf.Ports()...)
+	}
+	slices.Sort(ports)
+	for _, port := range slices.Compact(ports) {
+		look(sshPurpose, fmt.Sprintf("%d/tcp", port))
+	}
+	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", panelPort + "/tcp"} {
+		look("", port)
+	}
+	return reasons, nil
+}
+
+// open adds those rules that are missing. A port that a rule of the owner closes stays as
+// it is, and is an errClosed.
 func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error {
-	present, err := s.command(ctx, ufw, "show", "added")
+	present, err := s.added(ctx)
 	if err != nil {
 		return err
 	}
+	var closed error
 	for _, port := range ports {
-		if hasRule(present, purpose, port) {
+		if present.has(purpose, port) {
 			continue
 		}
+		state := present.port(port)
+		if state.closing != "" {
+			closed = errors.Join(closed, state.closed(port))
+			continue
+		}
+		args := state.half
+		if args == nil {
+			args = []string{"allow", port, "comment", comment(purpose)}
+		}
 		s.note("Opening port " + port + " for " + purpose)
-		if _, err := s.command(ctx, ufw, "allow", port, "comment", comment(purpose)); err != nil {
+		if _, err := s.command(ctx, ufw, args...); err != nil {
 			return err
 		}
 	}
-	return nil
+	return closed
 }
 
-// hasRule looks for a rule that lets in a port, given as "22/tcp", in the output of
-// "ufw show added". For SSH the owner may have chosen to limit the connections, or to
-// let in only some addresses, which must not become everybody.
-func hasRule(added, purpose, port string) bool {
-	for line := range strings.Lines(added) {
-		rule, _, _ := strings.Cut(strings.TrimSpace(line), " comment ")
-		if rule == "ufw allow "+port {
-			return true
-		}
+// has reports whether nothing is to be done about a port, given as "22/tcp", because
+// everybody gets in. For SSH the owner may have chosen to let in only some addresses, which
+// must not become everybody.
+func (a added) has(purpose, port string) bool {
+	if a.port(port).open {
+		return true
 	}
 	if purpose != sshPurpose {
 		return false
 	}
 	number, _, _ := strings.Cut(port, "/")
 	n, err := strconv.Atoi(number)
-	everybody, some := whoGetsIn(sshRules(added, n))
+	everybody, some := a.sshRules(n).whoGetsIn()
 	return err == nil && (everybody || some)
 }

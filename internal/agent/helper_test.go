@@ -108,6 +108,8 @@ type server struct {
 	pids map[string]int
 	// dpkg is what dpkg-query prints: "STATUS PACKAGE" lines.
 	dpkg string
+	// plugins is what MariaDB says about its plugins.
+	plugins string
 	// hang makes a program run until it is killed.
 	hang func(line string) bool
 	// held are the lock files that a package manager holds.
@@ -234,6 +236,9 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	case certbot:
 		return s.certbot(c)
 	case mariadbClient:
+		if strings.Contains(line, "PLUGIN_LIBRARY") {
+			return sysrun.Result{Stdout: s.plugins}, nil
+		}
 		out, err := s.mariadb(c.Stdin)
 		if err != nil {
 			return sysrun.Result{Stderr: err.Error()}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}

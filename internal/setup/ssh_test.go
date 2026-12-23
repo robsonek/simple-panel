@@ -500,12 +500,15 @@ func TestLimitedSSHPortIsLeftAlone(t *testing.T) {
 		h.mustSetup(answers())
 		check("after a change of the port")
 	}
-	// Only for SSH: websites must not be limited.
+	// The same for the other ports: ufw would replace the rule.
 	h := newHost(t)
-	h.rules, h.filtering = []string{"ufw limit 443/tcp\n"}, true
+	mine := []string{"ufw limit 443/tcp\n", "ufw limit log 80\n", "ufw limit 8443/tcp comment 'mine'\n"}
+	h.rules, h.filtering = slices.Clone(mine), true
 	h.mustSetup(answers())
-	if h.ran(ufw+" allow 443/tcp comment simple-panel: websites") < 0 {
-		t.Errorf("rules %v", h.rules)
+	for _, rule := range mine {
+		if !slices.Contains(h.rules, rule) {
+			t.Errorf("%q is gone: %q", rule, h.rules)
+		}
 	}
 }
 
@@ -547,5 +550,38 @@ func TestSetupReportsAnotherFileThatHidesTheSession(t *testing.T) {
 	}
 	if ok, _ := h.exists(sshDropIn); ok {
 		t.Error("the drop-in stays")
+	}
+}
+
+// A killed run may have left files that sshd has never read. A later one that changes
+// nothing in the end must not forget that.
+func TestARefusedChangeOfSSHKeepsTheNoteOfAnEarlierRun(t *testing.T) {
+	h := ready(t)
+	h.write(authFile, "publickey x\n")
+	if err := h.load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.mark(sshPart); err != nil {
+		t.Fatal(err)
+	}
+	h.write("/etc/ssh/sshd_config.d/10-users.conf", "AllowUsers root\n") // the administrator would be locked out
+	if err := h.ConfirmSSH(t.Context(), session()); err == nil {
+		t.Fatal("no error")
+	}
+	if err := h.load(); err != nil || !slices.Contains(h.record.Unfinished, sshPart) {
+		t.Errorf("%v, unfinished %q", err, h.record.Unfinished)
+	}
+}
+
+// "All these ports are open" is not true for somebody whom a rule leaves out.
+func TestTheAdviceTellsAboutLimitedPorts(t *testing.T) {
+	h := ready(t)
+	h.rules = []string{officeRule}
+	if err := h.load(); err != nil {
+		t.Fatal(err)
+	}
+	advice, err := h.sshAdvice(t.Context(), "Do this.")
+	if err != nil || strings.Contains(advice, "All these ports are open") || !strings.HasPrefix(advice, "Only some addresses can reach SSH at port 22") || !strings.HasSuffix(advice, "Do this.") {
+		t.Errorf("%v %q", err, advice)
 	}
 }

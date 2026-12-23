@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/setup"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -44,7 +45,11 @@ func parsePanelDomain(s string) (ident.Domain, error) {
 	if strings.TrimSpace(s) == "" {
 		return ident.Domain{}, nil
 	}
-	return ident.ParseDomain(s)
+	domain, err := ident.ParseDomain(s)
+	if err == nil && len(domain.String()) > api.MaxSiteDomain { // for its certificate
+		err = fmt.Errorf("the domain of the panel can have at most %d characters", api.MaxSiteDomain)
+	}
+	return domain, err
 }
 
 func parseSetup(args []string, stderr io.Writer) (setupOptions, error) {

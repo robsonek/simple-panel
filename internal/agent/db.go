@@ -354,6 +354,9 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress
 		return none, nil // gone already
 	case db.Site != req.Site:
 		return none, noDatabase(api.DBRef{Site: req.Site, Name: req.Name})
+	case req.ID == "":
+		// It has waited since before a deletion named the ID.
+		return none, rpc.Conflict(fmt.Sprintf("this deletion does not say which database called %s it is about, because an earlier version of the panel has asked for it, so nothing was deleted. Delete the database again", req.Name))
 	case db.ID != req.ID:
 		return none, rpc.Conflict(fmt.Sprintf("the database %s was deleted and created again since this deletion was asked for, so nothing was deleted", req.Name))
 	}

@@ -127,6 +127,9 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 
 	if f.New {
 		domain, err := ident.ParseDomain(f.Domain)
+		if err == nil && len(domain.String()) > api.MaxSiteDomain {
+			err = fmt.Errorf("the domain of a site can have at most %d characters", api.MaxSiteDomain)
+		}
 		if err != nil {
 			refuse("domain", err)
 		}

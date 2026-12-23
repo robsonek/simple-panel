@@ -1,0 +1,33 @@
+Added user rules (see 'ufw status' for running firewall):
+ufw limit log 23
+ufw allow 20:30,40/tcp
+ufw allow OpenSSH
+ufw allow in on eth0 to any port 22
+ufw allow from 192.0.2.0/24 to any port 22 proto tcp
+ufw allow from any port 53 to any port 99 proto udp
+ufw deny 25
+ufw allow out 26/tcp
+ufw allow to any
+ufw allow 27
+ufw route allow 28
+ufw allow from 192.0.2.1 to any app OpenSSH
+ufw reject in on eth0 log from 192.0.2.8 to 10.0.0.1 port 99 proto tcp
+ufw deny log-all 77/tcp
+ufw allow 22/tcp comment 'its mine'
+ufw allow 'My SSH'
+ufw allow from 192.0.2.9 to any app 'My SSH'
+ufw deny from 192.0.2.10 proto tcp
+ufw deny from 192.0.2.9
+ufw deny to any proto udp
+ufw deny in on eth0
+ufw allow out on eth0 to 192.0.2.5 port 25 proto tcp
+ufw allow to 192.0.2.99 port 3009 proto tcp
+ufw allow in on eth0 to any port 1000:1010 proto udp
+ufw deny out 77
+ufw allow from 192.0.2.4 proto gre
+ufw limit 2222/tcp comment 'x y'
+ufw deny to any proto ah
+ufw allow 1,2,3/udp
+ufw allow from 2001:db8::/32 to any port 22
+ufw allow 24/tcp
+ufw allow from 2001:db8::1 port 5 to 2001:db8::2 app OpenSSH
