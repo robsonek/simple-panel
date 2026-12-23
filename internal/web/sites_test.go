@@ -284,6 +284,47 @@ func TestWWWIsProposedForRegistrableDomains(t *testing.T) {
 	}
 }
 
+// The domain cannot be changed later, so one that the agent refuses must not be saved. An
+// alias can be longer, because no file is named after it.
+func TestTheLongestDomain(t *testing.T) {
+	name := func(n int) string { // a name of that length
+		return strings.Repeat("a23456789.", 30)[:n-4] + "b.pl"
+	}
+	longest, longer := name(api.MaxSiteDomain), name(api.MaxSiteDomain+1)
+	if len(longest) != api.MaxSiteDomain || len(longer) != api.MaxSiteDomain+1 {
+		t.Fatal(len(longest), len(longer))
+	}
+	p := signedIn(t)
+	create := func(domain, aliases string) response {
+		t.Helper()
+		return p.change(p.get("/sites/new"), "/sites", "domain", domain, "aliases", aliases, "kind", "static")
+	}
+	res := create(longer, "")
+	if want := fmt.Sprintf("The domain of a site can have at most %d characters", api.MaxSiteDomain); res.StatusCode != 422 || !strings.Contains(res.errorAt("domain"), want) {
+		t.Errorf("%d %q", res.StatusCode, res.errorAt("domain"))
+	}
+	if res.form("/sites").Get("domain") != longer {
+		t.Error("the form does not have what was typed")
+	}
+	if p.jobs() > 0 {
+		t.Error("the site was saved")
+	}
+	if res := create(longest, name(253)); res.StatusCode != 303 {
+		t.Fatalf("%d %q %q", res.StatusCode, res.errorAt("domain"), res.errorAt("aliases"))
+	}
+	if spec := p.site().Spec; spec.Domain.String() != longest || len(spec.Aliases) != 1 {
+		t.Errorf("%+v", spec)
+	}
+}
+
+// The longest name that gets a www. name.
+func TestTheLongestWWWName(t *testing.T) {
+	domain := strings.Repeat("a", 63) + ".pl"
+	if alias, ok := (&siteForm{Domain: domain}).proposedAlias(); !ok || alias.String() != "www."+domain {
+		t.Errorf("%v %v", alias, ok)
+	}
+}
+
 func TestWWWCanBeDeclined(t *testing.T) {
 	p := sitesPanel(t)
 	form := p.get("/sites/new").form("/sites")

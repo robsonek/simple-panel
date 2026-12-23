@@ -77,8 +77,9 @@ type host struct {
 	packages  map[string]string // name to status
 	units     map[string]string // ActiveState
 	rules     []string          // of ufw, as it prints them
+	dns       map[string][]netip.Addr
 	halves    map[string]string // "4" or "6" for a rule of which only that half is left
-	settings  string            // of ufw, besides the defaults
+	settings  string            // of ufw, if not the defaults
 	filtering bool              // ufw is active
 	allows    bool              // ufw lets in what no rule is about
 	passwords map[string]string // set with chpasswd
@@ -188,6 +189,7 @@ func (h *host) start(root string) {
 		return withStderr(err)
 	}
 	h.minimal = h.install
+	h.addresses = func(_ context.Context, name string) ([]netip.Addr, error) { return h.dns[name], nil }
 	h.self, h.getenv = 700, func(string) string { return "" }
 	h.nginxBase = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) error {
 		h.mkdir("/etc/simple-panel/nginx/sites")
@@ -588,15 +590,28 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 		policy := map[bool]string{true: "allow", false: "deny"}[h.allows]
 		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: " + policy + " (incoming), allow (outgoing), disabled (routed)\n"}, nil
 	case args[0] == "allow" && args[1] == h.lost:
-	case args[0] == "allow":
-		// What is left of the same rule gets its other half back.
-		same := func(r string) bool {
-			what, _, _ := strings.Cut(strings.TrimSpace(r), " comment ")
-			return what == "ufw allow "+args[1]
+	case args[0] == "allow" || args[0] == "limit" || args[0] == "deny":
+		what, note := args, ""
+		if i := slices.Index(args, "comment"); i >= 0 {
+			what, note = args[:i], " comment '"+args[i+1]+"'"
 		}
-		h.rules = slices.DeleteFunc(slices.Clone(h.rules), same)
-		delete(h.halves, "ufw allow "+args[1])
-		h.rules = append(h.rules, fmt.Sprintf("ufw allow %s comment '%s'\n", args[1], args[3]))
+		// ufw has one rule about the same connections. If the action, the log or the comment
+		// differs, it replaces that, for both kinds of addresses.
+		about := func(rule string) string {
+			tuple, _ := tupleOf(h.t, rule)
+			_, about, _ := strings.Cut(tuple, " ")
+			return about
+		}
+		text := "ufw " + strings.Join(what, " ")
+		h.rules = slices.DeleteFunc(slices.Clone(h.rules), func(r string) bool {
+			old, _, _ := strings.Cut(strings.TrimSpace(r), " comment ")
+			same := about(old) == about(text)
+			if same {
+				delete(h.halves, old)
+			}
+			return same
+		})
+		h.rules = append(h.rules, text+note+"\n")
 	case args[0] == "delete":
 		rule := fmt.Sprintf("ufw allow %s comment '%s'\n", args[2], args[4])
 		i := slices.Index(h.rules, rule)
@@ -651,7 +666,8 @@ func (h *host) storeRules() {
 			}
 		}
 	}
-	h.write("/etc/default/ufw", "IPV6=yes\n"+h.settings)
+	h.mkdir("/proc/sys/net/ipv6")
+	h.write("/etc/default/ufw", cmp.Or(h.settings, "IPV6=yes\n"))
 	h.write("/etc/ufw/user.rules", "*filter\n"+files[0].String())
 	h.write("/etc/ufw/user6.rules", "*filter\n"+files[1].String())
 }

@@ -81,6 +81,9 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	} else {
 		line("  Certificate:   for %s only. The browser warns if you use the address of the server instead.", s.record.Domain)
 	}
+	if advice := s.proxyAdvice(ctx); advice != "" {
+		line("                 %s", advice)
+	}
 	line("  User name:     %s", gateUser)
 	if gate != "" {
 		line("  Password:      %s", gate)

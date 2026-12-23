@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/cloudflare"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -259,7 +258,7 @@ func (a *Agent) findCertified(domain ident.Domain) (*certified, error) {
 	if setup.Domain == domain {
 		return &certified{domain: domain, names: []string{domain.String()}}, nil
 	}
-	if len(domain.String()) > maxDomain {
+	if len(domain.String()) > api.MaxSiteDomain {
 		return nil, nil
 	}
 	spec, err := a.loadSpec(specPath(domain))
@@ -740,7 +739,7 @@ func reason(err error) string {
 // issueTLS implements api.OpTLSIssue.
 func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (struct{}, error) {
 	name := ref.Domain.String()
-	if len(name) > maxDomain {
+	if len(name) > api.MaxSiteDomain {
 		return struct{}{}, rpc.Conflict("there is no site " + name)
 	}
 	spec, err := a.loadSpec(specPath(ref.Domain))
@@ -772,7 +771,7 @@ func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (
 // uploadTLS implements api.OpTLSUpload.
 func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress) (api.TLSUploaded, error) {
 	name := req.Domain.String()
-	if len(name) > maxDomain {
+	if len(name) > api.MaxSiteDomain {
 		return api.TLSUploaded{}, rpc.Conflict("there is no site " + name)
 	}
 	spec, err := a.loadSpec(specPath(req.Domain))
@@ -813,7 +812,7 @@ func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress
 // tlsStatus implements api.OpTLSStatus.
 func (a *Agent) tlsStatus(_ context.Context, ref api.SiteRef, _ rpc.Progress) (api.TLSState, error) {
 	var state api.TLSState
-	if len(ref.Domain.String()) > maxDomain {
+	if len(ref.Domain.String()) > api.MaxSiteDomain {
 		return state, nil
 	}
 	spec, err := a.loadSpec(specPath(ref.Domain))
@@ -1050,9 +1049,6 @@ func (a *Agent) certifyPanel(ctx context.Context, p rpc.Progress) (complete bool
 	}
 	if setup.Domain == (ident.Domain{}) {
 		return false, "The panel has no domain, and Let's Encrypt has no certificate for an address.", nil
-	}
-	if addresses, err := a.lookup(ctx, setup.Domain.String()); err == nil && slices.ContainsFunc(addresses, cloudflare.Contains) {
-		p(fmt.Sprintf("Warning: %s leads to the proxy of Cloudflare. Turn that off for this name (\"DNS only\"). Otherwise everybody comes from the addresses of Cloudflare: the wrong passwords of strangers block you as well, and \"simple-panel access allow\" with your address keeps you out.", setup.Domain))
 	}
 	return a.certify(ctx, setup.Domain, afterward, false, issueLockWait, p)
 }

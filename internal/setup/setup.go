@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -99,6 +100,7 @@ type Setup struct {
 	certify     func(context.Context, sysrun.Runner, rpc.Progress) (complete bool, message string, err error)
 	address     func() (netip.Addr, error)
 	request     func(ctx context.Context, password string) (status int, err error)
+	addresses   func(ctx context.Context, name string) ([]netip.Addr, error)
 	greeting    func(ctx context.Context, address string) (string, error)
 	getenv      func(string) string
 	self        int // the PID of this process
@@ -118,9 +120,12 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		nameOwner:   agent.NameOwner,
 		certify:     agent.CertifyPanel,
 		address:     serverAddress,
-		greeting:    sshGreeting,
-		getenv:      os.Getenv,
-		self:        os.Getpid(),
+		addresses: func(ctx context.Context, name string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
+		},
+		greeting: sshGreeting,
+		getenv:   os.Getenv,
+		self:     os.Getpid(),
 	}
 	s.request = s.requestPanel
 	s.steps = []step{

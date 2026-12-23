@@ -1306,16 +1306,15 @@ func TestDeletionTakesTheCertificateAway(t *testing.T) {
 	}
 }
 
-// Behind that proxy, one stranger can have everybody blocked.
-func TestPanelBehindCloudflareIsWarnedAbout(t *testing.T) {
-	for address, warned := range map[string]bool{ownAddress: false, "104.16.0.1": true} {
-		s := newTLS(t)
-		s.write(SetupPath, `{"Domain": "panel.test", "Email": "admin@example.com"}`)
-		s.records["panel.test"] = address
-		var log []string
-		s.certifyPanel(t.Context(), func(line string) { log = append(log, line) })
-		if got := strings.Contains(strings.Join(log, "\n"), "Warning: panel.test leads to the proxy of Cloudflare"); got != warned {
-			t.Errorf("%s: %q", address, log)
+// The names of files have at most 255 bytes, also that of the longest domain.
+func TestFilesOfTheLongestDomain(t *testing.T) {
+	longest := domain(t, strings.Repeat("a23456789.", 24)+"a.a")
+	if len(longest.String()) != api.MaxSiteDomain {
+		t.Fatal(len(longest.String()))
+	}
+	for _, path := range []string{specPath(longest), vhostPath(longest), recordPath(longest), markerPath(tlsMarker(longest)), renewalConf(longest) + ".new"} { // certbot writes that first
+		if n := len(filepath.Base(path)); n > 255 {
+			t.Errorf("%s: %d bytes", path, n)
 		}
 	}
 }
