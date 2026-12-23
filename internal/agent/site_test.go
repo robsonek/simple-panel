@@ -55,14 +55,18 @@ func TestInvalidSpecs(t *testing.T) {
 				s.Aliases = append(s.Aliases, domain(t, fmt.Sprintf("x%d.a.test", i)))
 			}
 		}, "50 aliases"},
-		"domain as alias":       {func(s *api.SiteSpec) { s.Aliases = []ident.Domain{s.Domain} }, "twice"},
-		"alias twice":           {func(s *api.SiteSpec) { s.Aliases = []ident.Domain{domain(t, "x.test"), domain(t, "X.test.")} }, "twice"},
-		"no kind":               {func(s *api.SiteSpec) { s.Kind = "" }, "must be php, static or proxy"},
-		"unknown kind":          {func(s *api.SiteSpec) { s.Kind = "node" }, "must be php, static or proxy"},
-		"php without section":   {func(s *api.SiteSpec) { s.PHP = nil }, "PHP settings"},
-		"static with php":       {func(s *api.SiteSpec) { s.Kind = api.KindStatic }, "PHP settings"},
-		"php with proxy":        {func(s *api.SiteSpec) { s.Proxy = proxy }, "proxy target"},
-		"proxy without section": {func(s *api.SiteSpec) { s.Kind, s.PHP = api.KindProxy, nil }, "proxy target"},
+		"domain as alias":          {func(s *api.SiteSpec) { s.Aliases = []ident.Domain{s.Domain} }, "twice"},
+		"alias twice":              {func(s *api.SiteSpec) { s.Aliases = []ident.Domain{domain(t, "x.test"), domain(t, "X.test.")} }, "twice"},
+		"no kind":                  {func(s *api.SiteSpec) { s.Kind = "" }, "must be php, static or proxy"},
+		"unknown kind":             {func(s *api.SiteSpec) { s.Kind = "node" }, "must be php, static or proxy"},
+		"php without section":      {func(s *api.SiteSpec) { s.PHP = nil }, "PHP settings"},
+		"static with php":          {func(s *api.SiteSpec) { s.Kind = api.KindStatic }, "PHP settings"},
+		"php with proxy":           {func(s *api.SiteSpec) { s.Proxy = proxy }, "proxy target"},
+		"proxy without section":    {func(s *api.SiteSpec) { s.Kind, s.PHP = api.KindProxy, nil }, "proxy target"},
+		"php with any certificate": {func(s *api.SiteSpec) { s.AnyCertificate = true }, "https"},
+		"http with any certificate": {func(s *api.SiteSpec) {
+			s.Kind, s.PHP, s.Proxy, s.AnyCertificate = api.KindProxy, nil, proxy, true
+		}, "https"},
 		"panel directory": {func(s *api.SiteSpec) {
 			s.PublicDir, _ = ident.ParsePublicDir(".sp/sessions")
 		}, ".sp"},

@@ -40,8 +40,11 @@ type SiteSpec struct {
 	Enabled   bool               // a disabled site answers with status 503
 	PHP       *PHPSpec           // for KindPHP only
 	Proxy     *ident.ProxyTarget // for KindProxy only
-	Access    AccessSpec
-	TLS       TLSSpec
+	// AnyCertificate lets a Proxy to https have a certificate that cannot be verified,
+	// such as a self-signed one. nginx then cannot tell the target from an impostor.
+	AnyCertificate bool
+	Access         AccessSpec
+	TLS            TLSSpec
 }
 
 // PHPSpec configures the PHP-FPM process of a site.
