@@ -995,3 +995,28 @@ func TestListPHP(t *testing.T) {
 		t.Errorf("listPHP = %v, %v", list.Versions, err)
 	}
 }
+
+// nginx may not talk to link-local name servers, so with those alone a proxy to a
+// name would only ever answer with errors.
+func TestApplyProxyNeedsANameServer(t *testing.T) {
+	s := newServer(t)
+	s.write("/etc/resolv.conf", "nameserver 169.254.169.254\n")
+	if err := s.ensureNginxBase(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	s.apply(proxySite(t, "address.test", "http://127.0.0.1:3000"))
+	before := s.snapshot()
+	_, err := s.applySite(t.Context(), proxySite(t, "name.test", "http://app.example.com"), func(string) {})
+	var reported *rpc.Error
+	if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict || !strings.Contains(reported.Message, "resolv.conf") {
+		t.Errorf("error = %v", err)
+	}
+	if !maps.Equal(before, s.snapshot()) {
+		t.Error("something was written")
+	}
+
+	// The configuration of an earlier version may name such a server.
+	if got := presentResolvers([]byte("http {\n    resolver 169.254.169.254 192.0.2.1 [2001:db8::53] [fe80::1];\n")); strings.Join(got, " ") != "192.0.2.1 [2001:db8::53]" {
+		t.Errorf("present name servers = %q", got)
+	}
+}

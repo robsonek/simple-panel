@@ -211,6 +211,64 @@ func TestLateDataBeforeTheStartIsInvalid(t *testing.T) {
 	})
 }
 
+// hookReq calls decoding while a server decodes it.
+type hookReq struct{}
+
+var decoding func()
+
+func (*hookReq) UnmarshalJSON([]byte) error { decoding(); return nil }
+
+// What a client does while its request is being decoded comes before the start of
+// the operation, even if the server has not looked at the connection since.
+func TestClientLeavingDuringTheDecodingIsNoticed(t *testing.T) {
+	s, _ := newTestServer()
+	var calls atomic.Int32
+	h := func(context.Context, struct {
+		Hook hookReq `json:"hook"`
+	}, Progress) (int, error) {
+		calls.Add(1)
+		return 0, nil
+	}
+	Handle(s, "write", h)
+	HandleRead(s, "read", h)
+	ln, path := listenUnix(t)
+	serve(t, s, ln)
+
+	for _, op := range []string{"write", "read"} {
+		for name, tt := range map[string]struct {
+			do   func(*net.UnixConn) error
+			want string
+		}{
+			"half closed": {(*net.UnixConn).CloseWrite, "the client left"},
+			"more data":   {func(c *net.UnixConn) error { _, err := c.Write([]byte("x")); return err }, `"code":"invalid"`},
+		} {
+			for range 200 {
+				conn, err := net.Dial("unix", path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				decoding = func() {
+					if err := tt.do(conn.(*net.UnixConn)); err != nil {
+						t.Error(err)
+					}
+				}
+				send(t, conn, `{"op":"`+op+`","req":{"hook":1}}`+"\n")
+				answer, err := io.ReadAll(conn)
+				conn.Close()
+				if err != nil && !errors.Is(err, syscall.ECONNRESET) {
+					t.Fatal(err)
+				}
+				if !strings.Contains(string(answer), tt.want) {
+					t.Fatalf("%s, %s: answer %q, want %s", op, name, answer, tt.want)
+				}
+			}
+		}
+	}
+	if n := calls.Load(); n != 0 {
+		t.Errorf("handlers were called %d times", n)
+	}
+}
+
 func TestLateDataAfterTheStart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, _ := newTestServer()

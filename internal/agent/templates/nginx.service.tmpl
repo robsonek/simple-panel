@@ -1,3 +1,7 @@
 # Managed by simple-panel; changes are overwritten.
 [Service]
 Environment="CONFFILE={{.Conf}}"
+# Link-local addresses belong to the network itself, such as the metadata service of
+# a cloud with the secrets of the server. The target of a proxy cannot be one of them,
+# but a name can lead there at any time. So the kernel drops what nginx sends to them.
+IPAddressDeny={{range $i, $net := .Unreachable}}{{if $i}} {{end}}{{$net}}{{end}}
