@@ -34,8 +34,6 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
-	installer "github.com/robsonek/simple-panel/internal/setup"
-	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // The namespace "outside" is a computer on the network of this server, with
@@ -474,82 +472,87 @@ func afterReboot(t *testing.T, state setupState) {
 }
 
 // What the setup finds out about a server before it changes anything, with the real
-// programs: the session that this test runs in, the rules of ufw and the settings of sshd.
+// programs: the session that it runs in, the rules of ufw and the settings of sshd.
 func TestSetupLooksAtSSHFirst(t *testing.T) {
 	exec.Command("cloud-init", "status", "--wait").Run()
 	output(t, "/usr/bin/apt-get", "update")
 	aptGet(t, "install", "ufw")
+	outsideNetwork(t)
 	_, key := newKey(t, "admin")
+	rootKey, public := newKey(t, "root")
+	if err := os.MkdirAll("/root/.ssh", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("/root/.ssh/authorized_keys", []byte(public+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client := clientIP(5)
 	setup := func() string {
 		t.Helper()
-		out, _ := simplePanel("setup", "--non-interactive", "--domain=panel.test", "--email=a@example.com", "--admin-key="+key)
+		out, err := ssh(t, client, "root@"+serverIP, proof{key: rootKey},
+			"simple-panel setup --non-interactive --domain=panel.test --email=a@example.com --admin-key='"+key+"'")
+		if err == nil {
+			t.Fatalf("the setup went through:\n%s", out)
+		}
 		return out
 	}
-	check := func() error {
-		var out strings.Builder
-		return installer.New(sysrun.Exec{}, &out).Check(t.Context())
-	}
-	if err := check(); err != nil {
-		t.Fatalf("a clean server: %v", err)
-	}
-
-	// The rules let in the address of this session or not.
-	refused := regexp.MustCompile(`this session comes from (\S+), and the rules of the firewall`)
-	output(t, "/usr/sbin/ufw", "allow", "from", "203.0.113.0/24", "to", "any", "port", "22", "proto", "tcp")
-	before := etc(t)
-	out := setup()
-	m := refused.FindStringSubmatch(out)
-	if m == nil || !strings.Contains(out, "Nothing was changed") {
-		t.Fatalf("the setup went on:\n%s", out)
-	}
-	if changed := different(before, etc(t)); len(changed) > 0 {
-		t.Errorf("changed: %v", changed)
-	}
-	client := m[1]
-	for _, rule := range []string{
-		"allow from " + client + " to any port 22 proto tcp",
-		"limit from " + client + " to any port 22 proto tcp",
-		"allow from " + client,
-		"allow from " + client + " to any app OpenSSH",
-		"allow 22",
-		"limit 22/tcp",
-		"allow OpenSSH",
-		"allow in log 20:30/tcp",
-	} {
-		args := strings.Fields(rule)
-		output(t, "/usr/sbin/ufw", args...)
-		if err := check(); err != nil {
-			t.Errorf("%s: %v\n%s", rule, err, output(t, "/usr/sbin/ufw", "show", "added"))
-		}
-		output(t, "/usr/sbin/ufw", append([]string{"delete"}, args...)...)
-	}
-	for _, rule := range []string{"allow in on eth9 to any port 22", "allow from " + client + " port 1000 to any port 22 proto tcp", "allow 22/udp", "allow out 22/tcp"} {
-		args := strings.Fields(rule)
-		output(t, "/usr/sbin/ufw", args...)
-		if err := check(); err == nil || !refused.MatchString(err.Error()) {
-			t.Errorf("%s: %v\n%s", rule, err, output(t, "/usr/sbin/ufw", "show", "added"))
-		}
-		output(t, "/usr/sbin/ufw", append([]string{"delete"}, args...)...)
-	}
-	output(t, "/usr/sbin/ufw", "delete", "allow", "from", "203.0.113.0/24", "to", "any", "port", "22", "proto", "tcp")
-
-	// The key would be put where sshd does not look.
 	const dropIn = "/etc/ssh/sshd_config.d/10-test.conf"
-	for conf, want := range map[string]string{
-		"AuthorizedKeysFile /etc/ssh/keys/%u":                        "reads /etc/ssh/keys/%u",
-		"Match User admin\nAuthorizedKeysFile none":                  "reads none",
-		"PubkeyAuthentication no":                                    "accepts no keys",
-		"AuthenticationMethods publickey,password password":          "wants more than a key",
-		"Match User admin\nAuthenticationMethods publickey,password": "wants more than a key",
-	} {
+	configure := func(conf string) {
+		t.Helper()
 		if err := os.WriteFile(dropIn, []byte(conf+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	// The key would be put where sshd does not look. sshd itself is not told, so that
+	// this test can still log in.
+	for conf, want := range map[string]string{
+		"AuthorizedKeysFile /etc/ssh/keys/%u": "reads /etc/ssh/keys/%u",
+		"PubkeyAuthentication no":             "accepts no keys",
+		"PasswordAuthentication yes\nAuthenticationMethods publickey,password password":          "wants more than a key",
+		"PasswordAuthentication yes\nMatch User admin\nAuthenticationMethods publickey,password": "wants more than a key",
+		"Match User admin\nAuthorizedKeysFile none":                                              "reads none",
+	} {
+		configure(conf)
 		if out := setup(); !strings.Contains(out, want) || !strings.Contains(out, "10-test.conf") {
 			t.Errorf("%q:\n%s", conf, out)
 		}
 	}
-	os.Remove(dropIn)
+
+	// It gets as far as that if the rules do not lock this session out.
+	const goesOn = "reads none"
+	configure("Match User admin\nAuthorizedKeysFile none")
+	refused := "this session comes from " + client + ", and the rules of the firewall"
+	const office = "allow from 203.0.113.0/24 to any port 22 proto tcp"
+	rules := func() string { return output(t, "/usr/sbin/ufw", "show", "added") }
+	output(t, "/usr/sbin/ufw", strings.Fields(office)...)
+	before := etc(t)
+	if out := setup(); !strings.Contains(out, refused) || !strings.Contains(out, "Nothing was changed") {
+		t.Errorf("%s:\n%s", office, out)
+	}
+	if changed := different(before, etc(t)); len(changed) > 0 {
+		t.Errorf("changed: %v", changed)
+	}
+	for rule, want := range map[string]string{
+		"allow from " + client + " to any port 22 proto tcp": goesOn,
+		"limit from 198.18.0.0/24 to any port 22 proto tcp":  goesOn,
+		"allow from " + client:                               goesOn,
+		"allow from " + client + " to any app OpenSSH":       goesOn,
+		"allow 22":                        goesOn,
+		"limit 22/tcp":                    goesOn,
+		"allow OpenSSH":                   goesOn,
+		"allow log 20:30/tcp":             goesOn,
+		"allow in on eth9 to any port 22": refused,
+		"allow 22/udp":                    refused,
+		"allow out 22/tcp":                refused,
+		"allow from " + client + " port 1000 to any port 22 proto tcp": refused,
+	} {
+		output(t, "/usr/sbin/ufw", strings.Fields(rule)...)
+		if out := setup(); !strings.Contains(out, want) {
+			t.Errorf("%s:\n%s\n%s", rule, out, rules())
+		}
+		output(t, "/usr/sbin/ufw", append([]string{"delete"}, strings.Fields(rule)...)...)
+	}
 	if _, err := os.Stat("/home/admin"); err == nil {
 		t.Error("the administrator was created")
 	}
