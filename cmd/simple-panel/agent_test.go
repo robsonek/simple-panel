@@ -12,7 +12,9 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -130,6 +132,73 @@ func TestListenAgentRefusesAWritableDirectory(t *testing.T) {
 			}
 			t.Errorf("directory of another user: %v", err)
 		}
+	}
+}
+
+// Whoever can rename a directory above the socket could put another one in its
+// place, whatever the mode of the last one is.
+func TestListenAgentRefusesAReplaceablePath(t *testing.T) {
+	dir := socketDir(t)
+	open := filepath.Join(dir, "open")
+	own := filepath.Join(open, "own")
+	if err := os.MkdirAll(own, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(own, filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(open, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"open/own", "link", "open/new", "open/new/deeper"} {
+		if ln, err := listenAgent(filepath.Join(dir, sub, "s"), os.Getgid()); err == nil {
+			ln.Close()
+			t.Errorf("listening in %s", sub)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(open, "new")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a directory was created in a place that is not trusted: %v", err)
+	}
+
+	// As in /tmp, nobody can replace what belongs to others there.
+	if err := os.Chmod(open, 0o777|fs.ModeSticky); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := listenAgent(filepath.Join(dir, "link", "s"), os.Getgid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.Close()
+}
+
+// Agents that start at the same time all see that nobody listens on the socket
+// that a dead one has left. One of them gets it and keeps it.
+func TestListenAgentStartedTwice(t *testing.T) {
+	path := filepath.Join(socketDir(t), "s")
+	for range 50 {
+		stale, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stale.SetUnlinkOnClose(false)
+		stale.Close()
+
+		var wg sync.WaitGroup
+		listeners := make([]net.Listener, 8)
+		for i := range listeners {
+			wg.Go(func() { listeners[i], _ = listenAgent(path, os.Getgid()) })
+		}
+		wg.Wait()
+		listeners = slices.DeleteFunc(listeners, func(ln net.Listener) bool { return ln == nil })
+		if len(listeners) != 1 {
+			t.Fatalf("%d agents listen, want 1", len(listeners))
+		}
+		conn, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatalf("the agent that listens has lost its socket: %v", err)
+		}
+		conn.Close()
+		listeners[0].Close()
 	}
 }
 
