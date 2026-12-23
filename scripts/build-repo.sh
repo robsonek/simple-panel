@@ -5,9 +5,12 @@
 #   SP_REPO_URL=https://HOST SP_SIGNING_KEY=FINGERPRINT scripts/build-repo.sh package.deb...
 #
 # SP_REPO_URL     where the directory will be served
-# SP_SIGNING_KEY  the secret key in your gpg that signs it
-# SP_EXTRA_KEYS   further public keys that servers are to accept, separated by
-#                 spaces; only needed to rotate the key
+# SP_SIGNING_KEY  the fingerprint of the secret key in your gpg that signs it
+# SP_EXTRA_KEYS   fingerprints of further public keys that servers are to accept,
+#                 separated by spaces; only needed to rotate the key
+# SP_KEYRING      the keyring of these keys, if keyring.sh has written it already
+# SP_REPLACE_LOST_KEY=yes  publish although the servers, which have the keyring
+#                 of the repository in the directory, will refuse the signature
 # SP_REPO_DIR     the directory, by default dist/repo
 # GNUPGHOME       as for gpg
 #
@@ -36,12 +39,6 @@ for deb in "$@"; do
 	[ -f "$deb" ] || die "no package $deb"
 done
 
-# The primary fingerprint of the one secret key that the name stands for.
-listed=$(gpg --batch --list-secret-keys --with-colons -- "$SP_SIGNING_KEY") ||
-	die "gpg has no secret key $SP_SIGNING_KEY"
-fingerprint=$(echo "$listed" | awk -F: '/^sec/ {primary = 1} /^fpr/ && primary {print $10; primary = 0}')
-[[ $fingerprint =~ ^[0-9A-F]{40}$ ]] || die "SP_SIGNING_KEY must name exactly one secret key"
-
 out=${SP_REPO_DIR:-$root/dist/repo}
 out=${out%/}
 [ -d "$out" ] || [ ! -e "$out.previous" ] ||
@@ -49,6 +46,12 @@ out=${out%/}
 mkdir -p "$(dirname "$out")"
 work=$(cd "$(dirname "$out")" && mktemp -d "$PWD/.repo.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+
+# This checks that the keys are named by fingerprint, before anything is made.
+"$root/scripts/keyring.sh" "$work/keyring.asc"
+fingerprint=$(echo "$SP_SIGNING_KEY" | tr a-f A-F)
+gpg --batch --list-secret-keys -- "$fingerprint" >/dev/null || die "gpg has no secret key $fingerprint"
+
 repo=$work/repo
 mkdir -p "$repo/pool/main/s/simple-panel" "$work/new" "$work/tools/partial"
 n=0
@@ -126,14 +129,28 @@ CONTAINER
 
 echo "Signing with $fingerprint..."
 key=$repo/simple-panel-archive-keyring.asc
-# shellcheck disable=SC2086 # several keys are meant
-gpg --batch --armor --export-options export-minimal --export "$fingerprint" ${SP_EXTRA_KEYS:-} >"$key"
+cp "$work/keyring.asc" "$key"
 dists=$repo/dists/stable
 gpg --yes --local-user "$fingerprint" --digest-algo SHA512 --clearsign -o "$dists/InRelease" "$dists/Release"
 gpg --yes --local-user "$fingerprint" --digest-algo SHA512 --armor --detach-sign -o "$dists/Release.gpg" "$dists/Release"
 gpg --batch --yes --dearmor -o "$work/keyring.gpg" "$key"
 gpgv --keyring "$work/keyring.gpg" "$dists/InRelease"
 gpgv --keyring "$work/keyring.gpg" "$dists/Release.gpg" "$dists/Release"
+
+# The servers have the keyring of the previous release: they must accept this one.
+if [ -d "$out" ]; then
+	# gpgv also succeeds for an expired key, so its verdict is read.
+	verdict=
+	if gpg --batch --yes --dearmor -o "$work/previous.gpg" "$out/simple-panel-archive-keyring.asc"; then
+		verdict=$(gpgv --status-fd 1 --keyring "$work/previous.gpg" "$dists/InRelease") || verdict=
+	fi
+	if [[ $verdict != *'[GNUPG:] GOODSIG '* ]]; then
+		[ "${SP_REPLACE_LOST_KEY:-}" = yes ] || die "servers have the keys of $out, which do not accept this signature.
+Sign with the key you used before, or rotate it as docs/releasing.md says. Only if that key is
+lost or stolen: SP_REPLACE_LOST_KEY=yes, then run install.sh again on every server."
+		echo "WARNING: existing servers will refuse this repository until install.sh is run again on each." >&2
+	fi
+fi
 
 template=$(cat "$root/install.sh")
 template=${template//@SP_REPO_URL@/$url}
@@ -165,3 +182,5 @@ rm -rf "$out.previous"
 [ ! -d "$out" ] || mv "$out" "$out.previous"
 mv "$repo" "$out"
 echo "The repository is in $out."
+echo "Servers will trust these keys:"
+gpg --batch --with-fingerprint --show-keys "$out/simple-panel-archive-keyring.asc"

@@ -36,7 +36,7 @@ func newCheckout(t *testing.T) *checkout {
 	t.Helper()
 	c := &checkout{t: t, dir: t.TempDir(), bin: t.TempDir()}
 	c.env = map[string]string{"SP_REPO_URL": "https://packages.example.com", "SP_SIGNING_KEY": testFingerprint}
-	for _, name := range []string{"scripts/build-repo.sh", "scripts/release.sh", "install.sh"} {
+	for _, name := range []string{"scripts/build-repo.sh", "scripts/release.sh", "scripts/keyring.sh", "scripts/upload.sh", "install.sh"} {
 		data, err := os.ReadFile(filepath.Join("..", name))
 		if err != nil {
 			t.Fatal(err)
@@ -44,6 +44,7 @@ func newCheckout(t *testing.T) *checkout {
 		c.write(name, string(data), 0o755)
 	}
 	gpg := stub + `case " $* " in
+*" --show-keys "*) printf 'pub:u:255:22:X:1700000000:::\nfpr:::::::::` + testFingerprint + `:\n' ;;
 *" --with-colons "*) printf 'sec:u:\nfpr:::::::::` + testFingerprint + `:\n' ;;
 *" --export "*) printf -- '-----BEGIN PGP PUBLIC KEY BLOCK-----\nx\n-----END PGP PUBLIC KEY BLOCK-----\n' ;;
 *" -o "*) while [ "$1" != -o ]; do shift; done; echo signed >"$2" ;;
@@ -54,7 +55,8 @@ esac
 	case $arg in *:/work) mkdir -p "${arg%:/work}/repo/dists/stable" && echo index >"${arg%:/work}/repo/dists/stable/Release" ;; esac
 done
 `
-	for name, content := range map[string]string{"gpg": gpg, "gpgv": stub, "docker": docker, "make": stub} {
+	gpgv := stub + "echo '[GNUPG:] GOODSIG 0123 test'\n"
+	for name, content := range map[string]string{"gpg": gpg, "gpgv": gpgv, "docker": docker, "make": stub} {
 		c.program(name, content)
 	}
 	return c
@@ -122,6 +124,7 @@ func TestBuildRepoPublishesNothingUnlessEverythingWorked(t *testing.T) {
 		c := newCheckout(t)
 		c.write("dist/repo/dists/stable/InRelease", "the published one", 0o644)
 		c.write("dist/repo/pool/main/s/simple-panel/simple-panel_1.0.0_arm64.deb", "older", 0o644)
+		c.write("dist/repo/simple-panel-archive-keyring.asc", "-----BEGIN PGP PUBLIC KEY BLOCK-----\n", 0o644)
 		c.write("simple-panel.deb", "a package", 0o644)
 		return c
 	}
@@ -159,6 +162,9 @@ func TestBuildRepoPublishesNothingUnlessEverythingWorked(t *testing.T) {
 		"no detached signature": {func(c *checkout) { c.fail("gpg", "--detach-sign") }, "gpg"},
 		"a bad signature":       {func(c *checkout) { c.fail("gpgv", "InRelease") }, "gpgv"},
 		"apt refuses it":        {func(c *checkout) { c.fail("docker", "/repo:ro") }, "docker"},
+		"not the key of before": {func(c *checkout) {
+			c.program("gpgv", stub+"case $* in *previous*) exit 2 ;; esac\necho '[GNUPG:] GOODSIG x'\n")
+		}, "gpgv"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := published()

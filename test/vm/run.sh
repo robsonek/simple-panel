@@ -186,7 +186,10 @@ build_repos() (
 	done
 	out=$work/out
 	publish() { # DIR KEY EXTRA-KEY PACKAGE...
-		SP_REPO_DIR=$out/$1 SP_SIGNING_KEY=$2 SP_EXTRA_KEYS=$3 "$root/scripts/build-repo.sh" "${@:4}"
+		(
+			[ -z "$3" ] || export SP_EXTRA_KEYS="$3"
+			SP_REPO_DIR=$out/$1 SP_SIGNING_KEY=$2 "$root/scripts/build-repo.sh" "${@:4}"
+		)
 	}
 	publish repo "$a" "" "$work"/old/*.deb &&
 		cp -R "$out/repo" "$out/new" && publish new "$a" "$b" "$work"/new/*.deb &&

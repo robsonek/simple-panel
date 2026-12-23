@@ -35,12 +35,18 @@ func TestReleaseRefuses(t *testing.T) {
 		"a pre-release": {func(c *checkout) {
 			c.write("dist/repo/pool/main/s/simple-panel/simple-panel_1.2.0~rc1_arm64.deb", "x", 0o644)
 		}, []string{"1.2.0-rc1"}, "already"},
-		"no key":         {func(c *checkout) { delete(c.env, "SP_SIGNING_KEY") }, []string{"1.2.0"}, "SP_SIGNING_KEY"},
-		"a missing key":  {func(c *checkout) { c.fail("gpg", "--list-secret-keys") }, []string{"1.2.0"}, "secret key"},
-		"no address":     {func(c *checkout) { delete(c.env, "SP_REPO_URL") }, []string{"1.2.0"}, "SP_REPO_URL"},
-		"not HTTPS":      {func(c *checkout) { c.env["SP_REPO_URL"] = "http://packages.example.com" }, []string{"1.2.0"}, "https"},
-		"no docker":      {func(c *checkout) { c.fail("docker", "info") }, []string{"1.2.0"}, "Docker"},
-		"a failed check": {func(c *checkout) { c.fail("make", "check") }, []string{"1.2.0"}, "make check"},
+		"no key":             {func(c *checkout) { delete(c.env, "SP_SIGNING_KEY") }, []string{"1.2.0"}, "SP_SIGNING_KEY"},
+		"a missing key":      {func(c *checkout) { c.fail("gpg", "--list-secret-keys") }, []string{"1.2.0"}, "secret key"},
+		"no address":         {func(c *checkout) { delete(c.env, "SP_REPO_URL") }, []string{"1.2.0"}, "SP_REPO_URL"},
+		"not HTTPS":          {func(c *checkout) { c.env["SP_REPO_URL"] = "http://packages.example.com" }, []string{"1.2.0"}, "https"},
+		"no docker":          {func(c *checkout) { c.fail("docker", "info") }, []string{"1.2.0"}, "Docker"},
+		"a failed check":     {func(c *checkout) { c.fail("make", "check") }, []string{"1.2.0"}, "make check"},
+		"a key by name":      {func(c *checkout) { c.env["SP_SIGNING_KEY"] = "releases@example.com" }, []string{"1.2.0"}, "fingerprint"},
+		"an empty extra key": {func(c *checkout) { c.env["SP_EXTRA_KEYS"] = "" }, []string{"1.2.0"}, "SP_EXTRA_KEYS"},
+		"a commit during the checks": {func(c *checkout) {
+			c.program("make", stub+"/usr/bin/git -C '"+c.dir+"' -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m y\n")
+		}, []string{"1.2.0"}, "changed while"},
+		"a change during the checks": {func(c *checkout) { c.program("make", stub+"echo x >'"+c.dir+"/new-file'\n") }, []string{"1.2.0"}, "not committed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := newCheckout(t)

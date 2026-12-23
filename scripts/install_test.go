@@ -3,6 +3,7 @@ package scripts
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -101,6 +102,120 @@ func TestInstallChecksTheServer(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// sandbox is a rendered install.sh that writes to a directory of the test
+// instead of /etc and /usr, on a server whose apt-get does what the test says.
+type sandbox struct {
+	server
+	t                        *testing.T
+	script, tmp              string
+	keyring, source, pinning string
+}
+
+func newSandbox(t *testing.T, aptGet string) sandbox {
+	t.Helper()
+	root := t.TempDir()
+	s := sandbox{server: newServer(t, "0", "debian", "13", "amd64"), t: t, tmp: filepath.Join(root, "tmp"),
+		keyring: filepath.Join(root, "keyring.asc"), source: filepath.Join(root, "simple-panel.sources"), pinning: filepath.Join(root, "simple-panel.pref")}
+	if err := os.Mkdir(s.tmp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.script = renderedInstall(t)
+	for name, path := range map[string]string{"keyring": s.keyring, "source_list": s.source, "preferences": s.pinning} {
+		line := regexp.MustCompile(`(?m)^` + name + `=.*$`)
+		if !line.MatchString(s.script) {
+			t.Fatalf("install.sh sets no %s", name)
+		}
+		s.script = line.ReplaceAllString(s.script, name+"="+path)
+	}
+	// These really work here.
+	for name, body := range map[string]string{
+		"cat": "exec /bin/cat \"$@\"", "cp": "exec /bin/cp \"$@\"", "rm": "exec /bin/rm \"$@\"",
+		"mktemp":  "exec /usr/bin/mktemp -d '" + s.tmp + "/saved.XXXXXX'",
+		"apt-get": aptGet,
+	} {
+		script := "#!/bin/sh\necho \"" + name + " $*\" >>'" + s.log + "'\n" + body + "\n"
+		if err := os.WriteFile(filepath.Join(s.bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s
+}
+
+// files are those install.sh writes; "" means that one is not there.
+func (s sandbox) files() [3]string {
+	var content [3]string
+	for i, path := range []string{s.keyring, s.pinning, s.source} {
+		data, _ := os.ReadFile(path)
+		content[i] = string(data)
+	}
+	return content
+}
+
+func (s sandbox) checkNoTemporaryFiles() {
+	s.t.Helper()
+	if left, _ := os.ReadDir(s.tmp); len(left) > 0 {
+		s.t.Errorf("left in the temporary directory: %v", left)
+	}
+}
+
+// The wait for another apt reads its message, which must therefore be English
+// whatever the language of the administrator is.
+func TestInstallWaitsForAptInAnyLanguage(t *testing.T) {
+	s := newSandbox(t, `case "$*" in *update*)
+	if [ "$LC_ALL" != C.UTF-8 ]; then echo "E: Nie mo\305\274na uzyska\304\207 blokady"; exit 100; fi
+	if [ ! -e "$0.waited" ]; then : >"$0.waited"; echo "E: Could not get lock /var/lib/apt/lists/lock"; exit 100; fi ;;
+esac`)
+	s.script = strings.Replace(s.script, "set -euo pipefail\n", "set -euo pipefail\nexport LANG=pl_PL.UTF-8 LC_ALL=pl_PL.UTF-8\n", 1)
+	out, ran, err := s.run(t, s.script)
+	if err != nil || !strings.Contains(out, "waiting") || !strings.Contains(ran, "sleep 5") {
+		t.Errorf("%v\n%s\n%s", err, out, ran)
+	}
+}
+
+func TestInstallSaysWhyTheRepositoryIsRefused(t *testing.T) {
+	for _, cause := range []string{
+		"W: OpenPGP signature verification failed: Missing key 0123",
+		"E: Failed to fetch https://packages.example.com/dists/stable/InRelease  Could not resolve host",
+	} {
+		s := newSandbox(t, "echo '"+cause+"'; exit 100")
+		out, _, err := s.run(t, s.script)
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		last := lines[len(lines)-1]
+		if err == nil || !strings.Contains(last, "cannot read or verify") || !strings.Contains(last, cause[3:]) {
+			t.Errorf("%v, the last line:\n%s", err, last)
+		}
+		if s.files() != [3]string{} {
+			t.Errorf("files are left: %q", s.files())
+		}
+		s.checkNoTemporaryFiles()
+	}
+}
+
+// Ctrl-C or a dropped connection while apt reads the new repository.
+func TestInstallInterruptedPutsThePreviousFilesBack(t *testing.T) {
+	for _, signal := range []string{"INT", "TERM", "HUP"} {
+		for _, previous := range [][3]string{{}, {"old key\n", "old pin\n", "old source\n"}} {
+			// The whole process group gets the signal, as from a terminal.
+			s := newSandbox(t, "kill -"+signal+" 0; /bin/sleep 5")
+			for i, path := range []string{s.keyring, s.pinning, s.source} {
+				if previous[i] != "" {
+					if err := os.WriteFile(path, []byte(previous[i]), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			out, _, err := s.run(t, s.script)
+			if err == nil {
+				t.Errorf("%s: it succeeded:\n%s", signal, out)
+			}
+			if got := s.files(); got != previous {
+				t.Errorf("%s: the files are %q, want %q", signal, got, previous)
+			}
+			s.checkNoTemporaryFiles()
+		}
 	}
 }
 

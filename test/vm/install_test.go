@@ -199,7 +199,7 @@ func TestInstallFromLocalRepo(t *testing.T) {
 	server.installer.Store(&installer)
 	out, err := oneLine(t, flags...)
 	t.Logf("another key:\n%s", out)
-	if err == nil || !strings.Contains(out, "cannot verify the repository") {
+	if err == nil || !strings.Contains(out, "cannot read or verify the repository") {
 		t.Errorf("a repository signed with another key: %v", err)
 	}
 	checkNotInstalled(t)

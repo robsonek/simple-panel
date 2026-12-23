@@ -31,7 +31,7 @@ FPR=$(gpg --list-secret-keys --with-colons "<releases@example.com>" | awk -F: '/
 echo "$FPR"
 ```
 
-Write the fingerprint down. Keep the angle brackets around the address: without them gpg also finds keys whose address merely contains it.
+Write the fingerprint down: the release scripts accept keys by their 40-digit fingerprint only, never by name or address. Keep the angle brackets around the address: without them gpg also finds keys whose address merely contains it.
 
 ## Backing up the key
 
@@ -60,6 +60,8 @@ On a new Mac, restore with `gpg --import /Volumes/USB/simple-panel-signing-key.a
 
 Versions are `1.2.0`, or `1.2.0-rc1` for a pre-release, which sorts before `1.2.0`. Every release needs a higher version than the one before: servers never go down to a lower one.
 
+**Publish pre-releases to a [staging address](#trying-a-release-before-every-server-gets-it) only.** There is one suite, `stable`, and every server installs whatever is in it by itself.
+
 1. Commit everything you want in the release.
 2. Build it:
 
@@ -71,18 +73,24 @@ export SP_SIGNING_KEY="$FPR"
 scripts/release.sh 1.0.0
 ```
 
-The script refuses uncommitted changes, a version that exists already and a missing key. It runs `make check`, builds the packages for amd64 and arm64 into `dist/release/1.0.0/` and adds them to the repository in `dist/repo/`. It replaces `dist/repo/` only when the new one is complete, signed and accepted by apt; the one it replaced stays in `dist/repo.previous/`. It uploads nothing and creates no tag.
+The script refuses uncommitted changes (and a commit made while the checks run), a version that is not higher than every published one, and a missing key. It warns when a key expires within a year, and when it finds no repository in `dist/repo/` and starts a new one: after the first release that means you have lost it, so stop and [get it back](#keeping-the-repository). It runs `make check`, builds the packages for amd64 and arm64 into `dist/release/1.0.0/` and adds them to the repository in `dist/repo/`. It replaces `dist/repo/` only when the new one is complete, signed and accepted by apt; the one it replaced stays in `dist/repo.previous/`. It refuses to sign with a key that the servers of the previous release would not accept, and prints the keys servers will trust: check that they are yours. It uploads nothing and creates no tag.
 
 `SP_REPO_URL` is built into `install.sh`, and every server keeps using it. Choose the domain for good.
 
-3. Upload, the packages first, so that no server reads an index that names a file which is not there yet:
+3. Upload. Look first at what would be copied, then do it:
 
 ```sh
-rsync -a dist/repo/pool/ USER@HOST:WEBROOT/pool/
-rsync -a dist/repo/ USER@HOST:WEBROOT/
+scripts/upload.sh --dry-run USER@HOST:WEBROOT
+scripts/upload.sh USER@HOST:WEBROOT
 ```
 
-If your host does not take rsync, upload the contents of `dist/repo/` by other means, in the same order: `pool/`, then everything else.
+`upload.sh` copies with rsync in the order that keeps the repository readable at every moment, and deletes nothing on the server. If it is interrupted, servers still see the previous release; run it again.
+
+If your host does not take rsync, upload the contents of `dist/repo/` by other means, in the same order, and do not delete the old files in `by-hash/` directories:
+
+1. `pool/`
+2. `dists/stable/main/`
+3. `dists/stable/InRelease`, `dists/stable/Release`, `dists/stable/Release.gpg`, `install.sh` and `simple-panel-archive-keyring.asc`
 
 4. Check it on the test server, see below.
 5. Tag the commit and push the tag, as the script printed:
@@ -91,6 +99,8 @@ If your host does not take rsync, upload the contents of `dist/repo/` by other m
 git tag -a v1.0.0 -m "simple-panel 1.0.0"
 git push origin v1.0.0
 ```
+
+### Keeping the repository
 
 `dist/repo/` holds all versions published so far. git does not track it, so keep a copy. If it is lost, download it from the web host before the next release:
 
@@ -132,9 +142,10 @@ Servers take what is on the web host, so checking after the upload is late. If t
 
 ```sh
 SP_REPO_URL=https://staging.example.com SP_REPO_DIR="$PWD/dist/repo-staging" scripts/release.sh 1.1.0
-# upload dist/repo-staging as above, check it, then publish the same packages:
-SP_REPO_URL=https://packages.example.com scripts/build-repo.sh dist/release/1.1.0/*.deb
-# upload dist/repo
+SP_REPO_DIR="$PWD/dist/repo-staging" scripts/upload.sh USER@STAGING:WEBROOT
+# check it, then publish the same packages with the same keyring:
+SP_REPO_URL=https://packages.example.com SP_KEYRING="$PWD/dist/release/1.1.0/keyring.asc" scripts/build-repo.sh dist/release/1.1.0/*.deb
+scripts/upload.sh USER@HOST:WEBROOT
 ```
 
 ## Withdrawing a bad release
@@ -148,7 +159,13 @@ scripts/release.sh 1.0.2
 
 Then upload and check as usual. One exception to a plain revert: if the bad release added a database migration (a file in `internal/store/migrations/`), keep that file. The panel refuses to start with a database that is newer than the program.
 
-Until you have published the fix, you can stop the spread by uploading the repository of before the release, `dist/repo.previous/`. This only helps servers that have not yet read the new index: apt keeps a newer index it already has and ignores an older one.
+Until you have published the fix, you can stop the spread by uploading the repository of before the release:
+
+```sh
+SP_REPO_DIR="$PWD/dist/repo.previous" scripts/upload.sh USER@HOST:WEBROOT
+```
+
+This only helps servers that have not yet read the new index: apt keeps a newer index it already has and ignores an older one.
 
 On a single server, an older version can be installed by hand with `sudo apt-get install --allow-downgrades simple-panel=1.0.0`; unattended-upgrades will move it up again with the next run unless you also run `sudo apt-mark hold simple-panel`.
 
@@ -164,7 +181,7 @@ scripts/release.sh 1.3.0
 
 Then upload, and back the key up again. After extending, always build a new release or rebuild the repository before uploading anything: an index signed before the extension does not verify against the new public key.
 
-A server that missed this and is past the old date is repaired by running `install.sh` on it again.
+A server that missed this and is past the old date is repaired by running `install.sh` on it again. If the old date has passed before you release, `release.sh` refuses, because no server accepts the signature any more: publish with `SP_REPLACE_LOST_KEY=yes` and run `install.sh` on every server.
 
 ## Changing the key
 
@@ -183,8 +200,13 @@ NEW=$(gpg --list-secret-keys --with-colons "<releases-2028@example.com>" | awk -
 SP_SIGNING_KEY="$FPR" SP_EXTRA_KEYS="$NEW" scripts/release.sh 1.4.0
 ```
 
-3. Wait until your servers have it, at least a few weeks.
-4. From then on, sign with the new key:
+3. Wait until your servers have it, at least a few weeks. **Every release published in the meantime must be built the same way**, with `SP_EXTRA_KEYS="$NEW"`: a release without it takes the new key away from the servers again, and step 4 would then lock them out.
+
+```sh
+SP_SIGNING_KEY="$FPR" SP_EXTRA_KEYS="$NEW" scripts/release.sh 1.4.1
+```
+
+4. From then on, sign with the new key, with `SP_EXTRA_KEYS` unset:
 
 ```sh
 SP_SIGNING_KEY="$NEW" scripts/release.sh 1.5.0
@@ -194,7 +216,13 @@ A server that was off during step 2 and 3 refuses the new signature. Run `instal
 
 ## If the key is lost or stolen
 
-**Lost** (no backup, or forgotten passphrase): you cannot publish to existing servers any more. Create a new key, build the repository with it (`scripts/release.sh` with the new `SP_SIGNING_KEY` and a new version), upload it, and run `install.sh` again on **every** server. That replaces the key there; nothing else changes. Tell your users, because until then their servers get no updates of the panel.
+**Lost** (no backup, or forgotten passphrase): you cannot publish to existing servers any more. Create a new key and build the repository with it and a new version. The script refuses a key the servers do not know unless you say that you mean it:
+
+```sh
+SP_SIGNING_KEY="$NEW" SP_REPLACE_LOST_KEY=yes scripts/release.sh 2.0.0
+```
+
+Upload it, and run `install.sh` again on **every** server. That replaces the key there; nothing else changes. Tell your users, because until then their servers get no updates of the panel.
 
 **Stolen**, or you suspect it: treat it as worse than lost.
 
@@ -226,8 +254,8 @@ Revoking does not reach the servers by itself. Only replacing their keyring does
 
 ## What has been tried
 
-Tried in the automated tests (`make check`, `make vm-test RUN=TestInstallFromLocalRepo`), with temporary keys without a passphrase, a repository served over plain HTTP on the test machine itself, and an arm64 Debian 13 virtual machine: building and signing the repository for both architectures; keeping older versions; `install.sh` on a clean server, twice; refusal of a repository signed with another key and of a changed package; an upgrade through `unattended-upgrade`; changing to a second key; running `install.sh` again after the key was replaced; removing the package.
+Tried in the automated tests (`make check`, `make vm-test RUN=TestInstallFromLocalRepo`), with temporary keys without a passphrase, a repository served over plain HTTP on the test machine itself, and an arm64 Debian 13 virtual machine: building and signing the repository for both architectures; keeping older versions; `install.sh` on a clean server, twice; refusal of a repository signed with another key and of a changed package; a release with a throwaway key on this Mac, its upload to a local directory, apt reading that directory after an upload interrupted between the stages, and the refusal of the same version with other content, of another package and of another architecture (these need Docker and are skipped without it); an upgrade through `unattended-upgrade`; changing to a second key; running `install.sh` again after the key was replaced; removing the package.
 
-Tried by hand with a temporary key in a temporary gpg directory: the gpg commands for listing, backing up, restoring, revoking (on a copy) and extending a key; that servers reject an index signed after the expiry of the key they hold, and keep a newer index when offered an older one; both rsync commands, between local directories.
+Tried by hand with a temporary key in a temporary gpg directory: the gpg commands for listing, backing up, restoring, revoking (on a copy) and extending a key; that servers reject an index signed after the expiry of the key they hold, and keep a newer index when offered an older one; `upload.sh`, with its dry run, and the rsync command that downloads the repository, between local directories.
 
-**Not tried:** the interactive passphrase questions of gpg; uploading to a real web host; installing over HTTPS from a real domain; installing on an amd64 server; `git push` of a tag; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; the manual downgrade and `apt-mark hold`.
+**Not tried:** the interactive passphrase questions of gpg; uploading to a real web host, or with `upload.sh` over SSH; installing over HTTPS from a real domain; installing on an amd64 server; `git push` of a tag; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; publishing from staging to production; the manual downgrade and `apt-mark hold`.

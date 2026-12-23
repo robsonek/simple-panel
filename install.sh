@@ -20,19 +20,25 @@ keyring=/usr/share/keyrings/simple-panel-archive-keyring.asc
 source_list=/etc/apt/sources.list.d/simple-panel.sources
 preferences=/etc/apt/preferences.d/simple-panel.pref
 
+# Used by add_repository and restore_files.
+saved=
+unverified=
+apt_output=
+
 die() {
 	echo "install.sh: $*" >&2
 	exit 1
 }
 
-# update runs "apt-get update" and waits while another run of apt is at work.
+# update runs "apt-get update", with further options, and waits while another
+# run of apt is at work. It leaves what apt printed in apt_output.
 update() {
-	local try status output
+	local try status
 	for ((try = 1; ; try++)); do
 		status=0
-		output=$(apt-get "$@" update </dev/null 2>&1) || status=$?
-		printf '%s\n' "$output"
-		if [[ $status == 0 || $output != *'Could not get lock'* || $try == 120 ]]; then
+		apt_output=$(apt-get ${1+"$@"} update </dev/null 2>&1) || status=$?
+		printf '%s\n' "$apt_output"
+		if [[ $status == 0 || $apt_output != *'Could not get lock'* || $try == 120 ]]; then
 			return "$status"
 		fi
 		echo 'Another package operation is running; waiting for it.'
@@ -40,17 +46,53 @@ update() {
 	done
 }
 
+# restore_files puts back what was there before add_repository, unless apt has
+# accepted the repository, and removes the temporary directory.
+restore_files() {
+	local file
+	# The terminal may be gone; nothing here may stop half-way.
+	trap '' INT TERM HUP PIPE
+	set +e
+	[[ -n $saved ]] || return 0
+	if [[ -n $unverified ]]; then
+		for file in "$keyring" "$preferences" "$source_list"; do
+			if [[ -e $saved/${file##*/} ]]; then
+				cp -p "$saved/${file##*/}" "$file"
+			else
+				rm -f "$file"
+			fi
+		done
+	fi
+	rm -rf "$saved"
+	saved=
+}
+
+# cause prints the first error or warning of apt, which says what is wrong.
+cause() {
+	local line
+	while IFS= read -r line; do
+		if [[ $line == [EW]:\ * ]]; then
+			echo ": ${line:3}"
+			return
+		fi
+	done <<<"$apt_output"
+}
+
 # add_repository writes the three files that add the repository. apt must be
 # able to verify it, or the files are left as they were.
 add_repository() {
-	local host file saved
+	local host file
 	host=${repo_url#*://}
 	host=${host%%/*}
 	host=${host%%:*}
+	# Also after Ctrl-C or a lost connection.
+	trap restore_files EXIT
+	trap 'exit 130' INT TERM HUP PIPE
 	saved=$(mktemp -d)
 	for file in "$keyring" "$preferences" "$source_list"; do
 		[[ ! -e $file ]] || cp -p "$file" "$saved/"
 	done
+	unverified=yes
 
 	printf '%s\n' "$repo_key" >"$keyring"
 	# The repository may offer the panel and nothing else.
@@ -78,17 +120,11 @@ SOURCE
 	# cannot be verified.
 	if ! update -o Dir::Etc::sourcelist="$source_list" -o Dir::Etc::sourceparts=- \
 		-o APT::Get::List-Cleanup=0 -o APT::Update::Error-Mode=any; then
-		for file in "$keyring" "$preferences" "$source_list"; do
-			if [[ -e $saved/${file##*/} ]]; then
-				cp -p "$saved/${file##*/}" "$file"
-			else
-				rm -f "$file"
-			fi
-		done
-		rm -rf "$saved"
-		die "apt cannot verify the repository at $repo_url (see above); nothing was installed"
+		die "apt cannot read or verify the repository at $repo_url$(cause); nothing was installed"
 	fi
-	rm -rf "$saved"
+	unverified=
+	restore_files
+	trap - EXIT INT TERM HUP PIPE
 }
 
 main() {
@@ -102,7 +138,8 @@ main() {
 	*) die "simple-panel needs an amd64 or arm64 processor" ;;
 	esac
 
-	export DEBIAN_FRONTEND=noninteractive
+	# apt's messages are read above, so they must be English.
+	export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 	umask 022
 	echo "Adding the package repository of simple-panel..."
 	add_repository
