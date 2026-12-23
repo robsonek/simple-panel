@@ -48,7 +48,8 @@ func readable(t *testing.T, web string) string {
 
 // failingRsync lets so many uploads work and then loses the connection.
 func (c *checkout) failingRsync(after int) {
-	c.program("rsync", fmt.Sprintf("#!/bin/sh\necho >>\"$0.count\"\n[ \"$(wc -l <\"$0.count\")\" -le %d ] || exit 12\nexec /usr/bin/rsync \"$@\"\n", after))
+	// Some versions of rsync start themselves once more for the other side.
+	c.program("rsync", fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *--server*) exec /usr/bin/rsync \"$@\" ;; esac\necho >>\"$0.count\"\n[ \"$(wc -l <\"$0.count\")\" -le %d ] || exit 12\nexec /usr/bin/rsync \"$@\"\n", after))
 }
 
 func TestUploadCanBeInterruptedBetweenItsStages(t *testing.T) {
@@ -62,14 +63,23 @@ func TestUploadCanBeInterruptedBetweenItsStages(t *testing.T) {
 		t.Fatalf("offered %s", deb)
 	}
 	c.publish("2.0.0")
-	for after := range 3 {
+	for after := range 4 {
 		os.Remove(filepath.Join(c.bin, "rsync.count"))
 		c.failingRsync(after)
-		if out, err := c.run("upload.sh", web); err == nil {
+		out, err := c.run("upload.sh", web)
+		if err == nil {
 			t.Errorf("lost after %d stages, it succeeded:\n%s", after, out)
 		}
-		if deb := readable(t, web); !strings.Contains(deb, "1.0.0") {
-			t.Errorf("lost after %d stages, the server offers %s", after, deb)
+		release := "1.0.0"
+		if after == 3 {
+			release = "2.0.0"
+		}
+		if deb := readable(t, web); !strings.Contains(deb, release) {
+			t.Errorf("lost after %d stages, the server offers %s\n%s", after, deb, out)
+		}
+		// After a change of the signing key, only the previous installer accepts both.
+		if data, _ := os.ReadFile(filepath.Join(web, "install.sh")); string(data) != "installer 1.0.0" {
+			t.Errorf("lost after %d stages, the server has the %s", after, data)
 		}
 	}
 	os.Remove(filepath.Join(c.bin, "rsync"))

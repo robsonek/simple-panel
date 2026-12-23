@@ -28,19 +28,25 @@ debian=$(echo "$version" | tr - '~')
 [[ ${SP_REPO_URL:-} == https://* ]] || die "set SP_REPO_URL to the https address where the repository is served"
 
 cd "$(dirname "$0")/.."
+# shellcheck source=scripts/lock.sh
+source scripts/lock.sh
 out=${SP_REPO_DIR:-dist/repo}
 [[ $out == /* ]] || out=$PWD/$out
+out=${out%/}
 head=$(git rev-parse HEAD)
 changes=$(git status --porcelain)
 [ -z "$changes" ] || die "these changes are not committed:
 $changes"
+work=
+trap 'rm -rf "$work"; unlock_repository' EXIT
+# Until the end, so that what is found out about the published versions stays true.
+lock_repository "$out"
 ! git rev-parse -q --verify "refs/tags/v$version" >/dev/null || die "the tag v$version exists already"
 for deb in "$out"/pool/main/s/simple-panel/simple-panel_"$debian"_*.deb; do
 	[ ! -e "$deb" ] || die "$version is already in the repository; publish a higher version"
 done
 packages=$PWD/dist/release/$version
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 git clone -q --no-checkout . "$work/source"
 cd "$work/source"
 git -c advice.detachedHead=false checkout -q --detach "$head"
@@ -92,7 +98,7 @@ cp "$work/keyring.asc" "$keyring"
 for arch in amd64 arm64; do
 	make deb "ARCH=$arch" "VERSION=$debian" "OUT=$packages" "KEYRING=$keyring"
 done
-SP_KEYRING=$keyring SP_REPO_DIR=$out scripts/build-repo.sh "$packages"/simple-panel_"$debian"_*.deb
+SP_REPO_LOCKED=$repository_lock SP_KEYRING=$keyring SP_REPO_DIR=$out scripts/build-repo.sh "$packages"/simple-panel_"$debian"_*.deb
 
 cat <<MSG
 

@@ -182,6 +182,8 @@ func (h *host) start(root string) {
 		return withStderr(err)
 	}
 	h.minimal = h.install
+	h.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error { return change() }
+	h.self, h.getenv = 700, func(string) string { return "" }
 	h.nginxBase = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) error {
 		h.mkdir("/etc/simple-panel/nginx/sites")
 		h.mkdir("/etc/simple-panel/tls")
@@ -506,6 +508,7 @@ func (h *host) sshdConfig() string { return h.sshdConfigFor("") }
 func (h *host) sshdConfigFor(user string) string {
 	values := map[string]string{
 		"passwordauthentication": "yes", "kbdinteractiveauthentication": "yes", "permitrootlogin": "without-password", "exposeauthinfo": "no",
+		"pubkeyauthentication": "yes", "authenticationmethods": "any", "authorizedkeysfile": ".ssh/authorized_keys .ssh/authorized_keys2", "strictmodes": "yes",
 	}
 	set := map[string]bool{}
 	var ports, lists []string

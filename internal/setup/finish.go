@@ -109,6 +109,11 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if limit != "" {
 		line("                 %s", limit)
 	}
+	if limits, err := s.sshLimits(ctx); err != nil {
+		return "", err
+	} else if limits != "" {
+		line("                 %s.", limits)
+	}
 	if emergency != "" {
 		line("  Emergency password of %s, for the console of your provider:", s.record.AdminUser)
 		line("                 %s", emergency)

@@ -57,6 +57,9 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 	if site != "" {
 		return fmt.Errorf("%s belongs to the site %s, so the panel cannot have it", name, site)
 	}
+	if err := s.mark(panelPart); err != nil {
+		return err
+	}
 	previous, next := s.record, *s.record
 	next.Domain = name
 	s.record = &next // for what is written below
@@ -85,8 +88,9 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 	})
 	if err != nil {
 		s.record = previous
+		return err
 	}
-	return err
+	return s.done(panelPart)
 }
 
 // trustedCertificate gets a certificate from Let's Encrypt for the domain of the

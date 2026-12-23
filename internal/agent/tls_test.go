@@ -1339,27 +1339,3 @@ func TestExplainCertbot(t *testing.T) {
 		}
 	}
 }
-
-func TestOperationsWaitForOtherCommands(t *testing.T) {
-	s := newTLS(t)
-	release, err := s.acquire(t.Context(), changeLock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	apply := exclusively(s.Agent, s.applySite)
-	spec := staticSite(t, "a.test")
-	go func() {
-		_, err := apply(t.Context(), spec, func(string) {})
-		done <- err
-	}()
-	select {
-	case <-done:
-		t.Error("it did not wait")
-	case <-time.After(20 * time.Millisecond):
-	}
-	release()
-	if err := <-done; err != nil {
-		t.Error(err)
-	}
-}

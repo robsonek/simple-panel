@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -45,21 +44,16 @@ const (
 	// PanelCertificate has the certificate of the panel and its key.
 	PanelCertificate = tlsDir + "/panel/certificate.pem"
 
-	changeLock  = "/run/simple-panel-agent.lock"
 	certbotLock = "/run/simple-panel-certbot.lock"
 
 	// checkEvery is how often the agent looks for certificates that are missing.
 	checkEvery = 15 * time.Minute
 	firstCheck = 10 * time.Second // after the start
 
-	// Operations wait this long for the locks.
-	changeLockWait = 2 * time.Minute
-	issueLockWait  = 5 * time.Minute  // for certbotLock, if the user has asked for a certificate
-	applyLockWait  = 15 * time.Second // the same after a change of the site
+	// Operations wait this long for certbotLock.
+	issueLockWait = 5 * time.Minute  // if the user has asked for a certificate
+	applyLockWait = 15 * time.Second // the same after a change of the site
 )
-
-// lockPoll is how often a lock is tried. Tests replace it.
-var lockPoll = 50 * time.Millisecond
 
 func letsencryptPath(domain ident.Domain) string {
 	return filepath.Join(tlsDir, domain.String(), "letsencrypt.pem")
@@ -75,57 +69,6 @@ func customPath(domain ident.Domain) string {
 func tlsMarker(domain ident.Domain) string { return "tls:" + domain.String() }
 
 const panelMarker = "tls:panel"
-
-// acquire takes a lock that other processes may have. It is free again when
-// release is called, or when the process ends.
-func (a *Agent) acquire(ctx context.Context, path string) (release func(), err error) {
-	f, err := os.OpenFile(a.at(path), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return func() { f.Close() }, nil
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
-			f.Close()
-			return nil, err
-		}
-		select {
-		case <-ctx.Done():
-			f.Close()
-			return nil, ctx.Err()
-		case <-time.After(lockPoll):
-		}
-	}
-}
-
-func (a *Agent) acquireWithin(ctx context.Context, path string, limit time.Duration) (release func(), err error) {
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	return a.acquire(ctx, path)
-}
-
-// exclusively makes an operation hold changeLock. If the client leaves before the
-// operation has it, nothing happens.
-func exclusively[Req, Resp any](a *Agent, h func(context.Context, Req, rpc.Progress) (Resp, error)) func(context.Context, Req, rpc.Progress) (Resp, error) {
-	return func(ctx context.Context, req Req, p rpc.Progress) (Resp, error) {
-		var none Resp
-		waiting, begin := rpc.Waiting(ctx)
-		release, err := a.acquireWithin(waiting, changeLock, changeLockWait)
-		if err == nil {
-			defer release()
-		}
-		if gone := begin(); gone != nil {
-			return none, gone
-		}
-		if err != nil {
-			return none, rpc.Failed("another command is changing this server, try again in a moment", err)
-		}
-		return h(ctx, req, p)
-	}
-}
 
 // certificateUse is how a virtual host uses certificates.
 type certificateUse struct {
@@ -1054,17 +997,6 @@ func (a *Agent) certifyPanel(ctx context.Context, p rpc.Progress) (complete bool
 // if that leads to this server. If not, message says why.
 func CertifyPanel(ctx context.Context, r sysrun.Runner, p rpc.Progress) (complete bool, message string, err error) {
 	return New(r).certifyPanel(ctx, p)
-}
-
-// Exclusively waits until no operation of the agent changes a site and calls
-// change. None begins before that has returned.
-func Exclusively(ctx context.Context, r sysrun.Runner, change func() error) error {
-	release, err := New(r).acquireWithin(ctx, changeLock, changeLockWait)
-	if err != nil {
-		return fmt.Errorf("wait for the agent, which is changing a site: %w", err)
-	}
-	defer release()
-	return change()
 }
 
 // NameOwner returns the site that a name belongs to, or "".

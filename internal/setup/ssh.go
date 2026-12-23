@@ -25,6 +25,9 @@ const (
 	// 50-cloud-init.conf, which often turns passwords on.
 	sshDropIn  = "/etc/ssh/sshd_config.d/00-simple-panel.conf"
 	sshService = "ssh.service"
+
+	// sshPart is the name of the configuration of sshd for mark.
+	sshPart = "ssh"
 )
 
 // closed is what the drop-in turns off.
@@ -44,11 +47,11 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 	}
 	confirmed := s.record.SSHConfirmed
 	keep := closed{confirmed || !conf.Password, confirmed || !conf.Keyboard, confirmed || !conf.Root}
-	for _, line := range parseSSH(sshDropIn, string(present)) {
-		if line.match != "" || len(line.args) == 0 || !strings.EqualFold(line.args[0], "no") {
+	for _, line := range sshd.Parse(sshDropIn, string(present)) {
+		if line.Match != "" || len(line.Args) == 0 || !strings.EqualFold(line.Args[0], "no") {
 			continue
 		}
-		switch strings.ToLower(line.keyword) {
+		switch strings.ToLower(line.Keyword) {
 		case "passwordauthentication":
 			keep.Password = true
 		case "kbdinteractiveauthentication":
@@ -58,10 +61,13 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		}
 	}
 	if string(present) == string(render("sshd.conf", keep)) && conf.ExposesAuthInfo {
-		if s.due(false) {
-			_, err = s.command(ctx, systemctl, "reload", sshService)
+		if !s.due(sshPart, false) {
+			return nil
 		}
-		return err
+		if _, err := s.command(ctx, systemctl, "reload", sshService); err != nil {
+			return err
+		}
+		return s.done(sshPart)
 	}
 	again := ""
 	err = s.changeSSH(ctx, keep, nil, func(now sshd.Config) error {
@@ -110,6 +116,9 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 	} else if reason != "" {
 		return errors.New(reason)
 	}
+	if err := s.mark(sshPart); err != nil {
+		return err
+	}
 	var txn sysrun.Txn
 	uid, gid := s.owner(0, 0)
 	err = txn.WriteOwned(s.at(sshDropIn), render("sshd.conf", off), 0o644, uid, gid)
@@ -120,11 +129,15 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 		err = check()
 	}
 	if err != nil {
-		return errors.Join(err, txn.Rollback())
+		undo := txn.Rollback()
+		if undo == nil {
+			s.done(sshPart) // if this fails, sshd reads its files once more than needed
+		}
+		return errors.Join(err, undo)
 	}
 	err = s.reloadSSH(ctx, expect)
 	if err == nil {
-		return nil
+		return s.done(sshPart)
 	}
 	// The end of ctx may be the reason for the failure.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
@@ -132,7 +145,9 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 	undo := txn.Rollback()
 	if undo == nil {
 		// This also starts sshd if it has ended.
-		_, undo = s.command(ctx, systemctl, "reload-or-restart", sshService)
+		if _, undo = s.command(ctx, systemctl, "reload-or-restart", sshService); undo == nil {
+			s.done(sshPart)
+		}
 	}
 	if undo != nil {
 		return errors.Join(err, fmt.Errorf("SSH could not be put back as it was, keep this session open and look at \"systemctl status ssh\": %w", undo))
@@ -327,90 +342,16 @@ func (s *Setup) checkUsers(ctx context.Context, conf sshd.Config) error {
 	return nil
 }
 
-// sshLine is a line in the configuration of sshd.
-type sshLine struct {
-	file, text string
-	keyword    string
-	args       []string
-	match      string // the line of the Match block it belongs to, or ""
-}
-
-// parseSSH splits a file into its lines, without comments.
-func parseSSH(file, text string) []sshLine {
-	var lines []sshLine
-	match := ""
-	for line := range strings.Lines(text) {
-		line = strings.TrimSpace(line)
-		// A value may be quoted or follow a "=".
-		fields := strings.Fields(strings.NewReplacer("=", " ", `"`, " ").Replace(line))
-		if len(fields) == 0 || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.EqualFold(fields[0], "Match") {
-			match = line
-		}
-		lines = append(lines, sshLine{file: file, text: line, keyword: fields[0], args: fields[1:], match: match})
-	}
-	return lines
-}
-
-// sshLines returns the configuration of sshd with all files that it includes, in
-// the order in which sshd reads them.
-func (s *Setup) sshLines() ([]sshLine, error) {
-	var lines []sshLine
-	var read func(file, match string, depth int) error
-	read = func(file, match string, depth int) error {
-		if depth > 16 { // as in sshd
-			return errors.New("the files of the SSH server include each other")
-		}
-		data, err := os.ReadFile(s.at(file))
-		if err != nil {
-			return err
-		}
-		for _, line := range parseSSH(file, string(data)) {
-			if line.match == "" {
-				line.match = match // of the file that includes this one
-			}
-			lines = append(lines, line)
-			if !strings.EqualFold(line.keyword, "Include") {
-				continue
-			}
-			for _, pattern := range line.args {
-				if !filepath.IsAbs(pattern) {
-					pattern = filepath.Join("/etc/ssh", pattern)
-				}
-				files, err := filepath.Glob(s.at(pattern))
-				if err != nil {
-					return err
-				}
-				for _, file := range files {
-					if err := read(strings.TrimPrefix(file, s.root), line.match, depth+1); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		return nil
-	}
-	err := read("/etc/ssh/sshd_config", "", 0)
-	return lines, err
-}
-
 // checkMatchBlocks refuses a configuration whose Match blocks would still let
 // somebody in with a password or as root, because "sshd -T" leaves them out. It
 // also finds those for certain addresses, which checkUsers does not.
 func (s *Setup) checkMatchBlocks() error {
-	lines, err := s.sshLines()
+	lines, err := sshd.Lines(s.root)
 	if err != nil {
 		return err
 	}
-	for _, line := range lines {
-		switch strings.ToLower(line.keyword) {
-		case "passwordauthentication", "kbdinteractiveauthentication", "challengeresponseauthentication", "permitrootlogin":
-			if line.match != "" && (len(line.args) == 0 || !strings.EqualFold(line.args[0], "no")) {
-				return fmt.Errorf("%s allows \"%s\" below \"%s\"; remove that first", line.file, line.text, line.match)
-			}
-		}
+	if found := sshd.Exceptions(lines); len(found) > 0 {
+		return fmt.Errorf("%s; remove that first", found[0].InBlock())
 	}
 	return nil
 }

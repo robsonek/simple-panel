@@ -65,6 +65,15 @@ const (
 )
 
 func unitOf(s *server, name, version string) {
+	s.t.Helper()
+	accts, err := s.loadAccounts()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	accts.Users[name] = account{domain(s.t, name+".test"), 20000 + len(accts.Users)}
+	if err := s.saveAccounts(accts); err != nil {
+		s.t.Fatal(err)
+	}
 	s.write(unitDir+"/sp-fpm-"+name+".service", "[Service]\nExecStart=/usr/sbin/php-fpm"+version+" --nodaemonize\n")
 }
 
@@ -192,7 +201,7 @@ func TestRefreshTestsEveryVersionOfPHPOnce(t *testing.T) {
 	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-c.service"})
 	var tests []sysruntest.Call
 	for _, c := range s.Calls() {
-		if slices.Contains(c.Args, "--test") {
+		if slices.Contains(c.Args, "--test") && !strings.HasPrefix(c.Args[2], fpmDir) { // the pool of a site is another matter
 			tests = append(tests, c)
 		}
 	}
@@ -463,6 +472,128 @@ func TestRefreshArmsTheTimerAfterItsOwnEnd(t *testing.T) {
 		}
 	}
 	if did, _ := s.refreshIn(ctx); !slices.Contains(did, armed) {
+		t.Errorf("did %q", did)
+	}
+}
+
+// The process that runs has its log open. Its user can have changed the mode of the file
+// since, and then no other process could take its place.
+func TestRefreshKeepsASiteWhosePoolDoesNotStart(t *testing.T) {
+	s := upgraded(t)
+	for i, name := range []string{"a", "b", "c"} {
+		s.process("sp-fpm-"+name+".service", 11+i, replaced)
+	}
+	s.fail["--fpm-config /etc/simple-panel/fpm/b.conf"] = "ERROR: failed to open error_log (/x/php.log): Permission denied (13)\n<3>forged"
+	did, reported := s.refresh()
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service sp-fpm-c.service"})
+	i := slices.IndexFunc(reported, func(m string) bool { return strings.HasPrefix(m, "error: not restarting sp-fpm-b.service") })
+	if i < 0 || !strings.Contains(reported[i], "Permission denied") || strings.Contains(reported[i], "\n") {
+		t.Errorf("reported %q", reported)
+	}
+	accts, err := s.loadAccounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range s.Calls() {
+		if slices.Contains(c.Args, "/etc/simple-panel/fpm/a.conf") && (c.As == nil || int(c.As.UID) != accts.Users["a"].UID) {
+			t.Errorf("the pool of a was tested as %+v", c.As)
+		}
+	}
+
+	// One that holds up its own test does not keep the others waiting for long.
+	delete(s.fail, "--fpm-config /etc/simple-panel/fpm/b.conf")
+	s.hang = func(line string) bool { return strings.Contains(line, "/fpm/c.conf") }
+	did, reported = s.refreshWithin()
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service sp-fpm-b.service"})
+	if !strings.Contains(strings.Join(reported, "\n"), "did not end in time") {
+		t.Errorf("reported %q", reported)
+	}
+}
+
+// An upgrade can have broken a library without breaking a package of MariaDB.
+func TestRefreshKeepsMariaDBThatWouldNotStart(t *testing.T) {
+	s := busyServer(t)
+	s.fail["mariadbd --verbose --help"] = "/usr/sbin/mariadbd: error while loading shared libraries: libssl.so.3: cannot open shared object file"
+	did, reported := s.refresh()
+	wantCalls(t, restarts(did), []string{"try-restart nginx.service", "try-restart sp-fpm-a.service"})
+	if !strings.Contains(strings.Join(reported, "\n"), "error: not restarting mariadb.service, which uses a replaced \"/usr/lib/x/libssl.so.3\"") {
+		t.Errorf("reported %q", reported)
+	}
+	for _, c := range s.Calls() {
+		if c.Path == mariadbProgram && (c.As == nil || c.As.UID != nobody) {
+			t.Errorf("tested as %+v", c.As)
+		}
+	}
+}
+
+// When its time is over, a pass leaves the rest to the next one, which begins there.
+func TestRefreshGoesOnAfterItsDeadline(t *testing.T) {
+	s := upgraded(t)
+	for i := range 12 {
+		name := fmt.Sprintf("s%02d", i)
+		unitOf(s, name, "8.3")
+		s.process("sp-fpm-"+name+".service", 100+i, replaced)
+	}
+	restartLimit = time.Minute
+	var batches []string
+	pass := func(slow bool) (did, reported []string) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		n := 0
+		s.before = func(line string) {
+			if _, units, ok := strings.Cut(line, "try-restart "); ok {
+				batches = append(batches, strings.NewReplacer("sp-fpm-", "", ".service", "").Replace(units))
+				if n++; slow && n == 2 {
+					cancel() // the time is over during the second batch of every pass
+				}
+			}
+		}
+		return s.refreshIn(ctx)
+	}
+	did, _ := pass(true)
+	if !slices.Contains(did, armed) {
+		t.Errorf("did %q, want that it comes back", did)
+	}
+	did, _ = pass(true)
+	if !slices.Contains(did, armed) {
+		t.Errorf("the second time: did %q", did)
+	}
+	want := []string{
+		"s00 s01 s02 s03 s04", "s05 s06 s07 s08 s09", // cut off
+		"s05 s06 s07 s08 s09", "s10 s11 s00 s01 s02", // cut off
+	}
+	if !slices.Equal(batches, want) {
+		t.Errorf("batches %q, want %q", batches, want)
+	}
+	// The services still use the replaced files here, but every one was tried.
+	did, reported := pass(false)
+	if slices.Contains(did, armed) {
+		t.Errorf("it does not end: did %q, reported %q", did, reported)
+	}
+	if ok, _ := s.exists(triedFile); ok {
+		t.Error("the next upgrade would not begin anew")
+	}
+}
+
+// A service that is restarted with files that are half changed keeps them, even if the
+// agent puts the previous ones back.
+func TestRefreshWaitsForAChangeOfTheAgent(t *testing.T) {
+	s := busyServer(t)
+	locked := false
+	other := New(s.Fake)
+	other.root = s.root
+	s.before = func(line string) {
+		if strings.Contains(line, "restart") && !strings.Contains(line, refreshTimer) {
+			release, err := other.acquireWithin(t.Context(), changeLock, time.Millisecond)
+			if err == nil {
+				release()
+				t.Errorf("%q while the agent may change files", line)
+			}
+			locked = true
+		}
+	}
+	if did, _ := s.refresh(); len(restarts(did)) != 3 || !locked {
 		t.Errorf("did %q", did)
 	}
 }
