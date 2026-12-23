@@ -18,6 +18,10 @@ const (
 	// It does not wait for the job to end.
 	OpCronRun = "cron.run"
 
+	// OpCronStop takes a CronRef and ends the run of the job, if there is one.
+	// The job stays scheduled.
+	OpCronStop = "cron.stop"
+
 	// OpCronStatus takes a SiteRef and returns a CronStatus.
 	OpCronStatus = "cron.status"
 
@@ -36,7 +40,8 @@ const (
 	CronRunLimit = 4 << 10
 
 	// CronDir holds what the agent knows about the jobs, a directory per user
-	// with a CronJob per file. The user may read it.
+	// with two files per job: see CronJobFile and CronCommandFile. The user may
+	// read them.
 	CronDir = "/etc/simple-panel/cron"
 
 	// SiteBinDir holds a directory per user that is first in the PATH of its
@@ -50,6 +55,10 @@ const (
 
 // CronJobFile is the name of the file of a job in its directory below CronDir.
 func CronJobFile(id int64) string { return fmt.Sprintf("%d.json", id) }
+
+// CronCommandFile is the file next to it that has the command alone, followed by
+// a newline, for when the panel is gone.
+func CronCommandFile(id int64) string { return fmt.Sprintf("%d.command", id) }
 
 // CronRunFile is where the CronRun of a job is, below the directory of the site,
 // and CronLogFile where the end of its output is.

@@ -30,7 +30,7 @@ const (
 	// in characters.
 	auditedCommand = 200
 
-	cronChanged = "The cron jobs of this site were changed meanwhile, so nothing was done. These are the current ones."
+	cronChanged = "The cron jobs of this site were changed meanwhile, so nothing was done. What you typed is still in the form."
 )
 
 // cronPresets are the common schedules that a form offers.
@@ -55,10 +55,11 @@ func describeSchedule(c ident.CronExpr) string {
 		n, err := strconv.Atoi(s)
 		return n, err == nil
 	}
-	every := func(s string) (int, bool) {
+	// A step is only even if it divides the hour or the day.
+	every := func(s string, of int) (int, bool) {
 		rest, ok := strings.CutPrefix(s, "*/")
 		n, isNumber := number(rest)
-		return n, ok && isNumber && n > 1
+		return n, ok && isNumber && n > 1 && of%n == 0
 	}
 	minute, hour, day, weekday := f[0], f[1], f[2], f[4]
 	m, oneMinute := number(minute)
@@ -69,7 +70,7 @@ func describeSchedule(c ident.CronExpr) string {
 		if minute == "*" {
 			return "Every minute"
 		}
-		if n, ok := every(minute); ok {
+		if n, ok := every(minute, 60); ok {
 			return fmt.Sprintf("Every %d minutes", n)
 		}
 		if oneMinute && m == 0 {
@@ -79,7 +80,7 @@ func describeSchedule(c ident.CronExpr) string {
 			return fmt.Sprintf("Every hour at minute %d", m)
 		}
 	case anyDay && oneMinute:
-		if n, ok := every(hour); ok {
+		if n, ok := every(hour, 24); ok {
 			return fmt.Sprintf("Every %d hours at minute %d", n, m)
 		}
 	}
@@ -407,15 +408,33 @@ func (s *server) waitForCron(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// cronConflict answers a form that cannot be used now with the current jobs.
+// What was typed stays in its form: that of a new job, or that of the edited one
+// on its own page.
+func (s *server) cronConflict(w http.ResponseWriter, r *http.Request, site store.Site, list store.CronList, notice string) error {
+	form := cronForm{Enabled: true}
+	if r.PostForm.Has("command") {
+		form = readCronForm(r.PostForm)
+		if r.PathValue("job") != "" {
+			job, err := cronJobOf(r, list)
+			if err != nil {
+				return err
+			}
+			return s.renderCronJob(w, r, http.StatusConflict, site, list, job, notice, form)
+		}
+	}
+	return s.renderCron(w, r, http.StatusConflict, site, list, notice, form)
+}
+
 // refuseCronForm answers a form that cannot be used now. It returns false if it
 // can.
 func (s *server) refuseCronForm(w http.ResponseWriter, r *http.Request, site store.Site, list store.CronList) (refused bool, err error) {
 	version, err := strconv.ParseInt(r.PostForm.Get(cronVersionField), 10, 64)
 	switch {
 	case err != nil || version != list.Version():
-		return true, s.renderCron(w, r, http.StatusConflict, site, list, cronChanged, cronForm{Enabled: true})
+		return true, s.cronConflict(w, r, site, list, cronChanged)
 	case s.cronLock(r, site) != "":
-		return true, s.renderCron(w, r, http.StatusConflict, site, list, "", cronForm{Enabled: true})
+		return true, s.cronConflict(w, r, site, list, "")
 	}
 	return false, nil
 }
@@ -436,7 +455,7 @@ func (s *server) cronQueued(w http.ResponseWriter, r *http.Request, op, what str
 		if errors.Is(err, store.ErrTooManyCronJobs) {
 			notice = fmt.Sprintf("This site has %d jobs, the most it can have, so nothing was added.", api.MaxCronJobs)
 		}
-		return s.renderCron(w, r, http.StatusConflict, site, list, notice, cronForm{Enabled: true})
+		return s.cronConflict(w, r, site, list, notice)
 	case err != nil:
 		s.audit(r, visitOf(r).session.Login, op, what, "not queued")
 		return err
@@ -490,10 +509,10 @@ func (s *server) applyCronJobs(w http.ResponseWriter, r *http.Request) error {
 	return s.cronQueued(w, r, api.OpCronApply, title, id, err)
 }
 
-func (s *server) renderCronJob(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.CronList, job api.CronJob, form cronForm) error {
+func (s *server) renderCronJob(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.CronList, job api.CronJob, notice string, form cronForm) error {
 	tab := s.cronData(r, site, list, form)
 	tab.Job = rowOf(job)
-	return s.renderSitePage(w, r, status, "sites_cron_job", "sites_cron", site, "", tab)
+	return s.renderSitePage(w, r, status, "sites_cron_job", "sites_cron", site, notice, tab)
 }
 
 func (s *server) cronJobPage(w http.ResponseWriter, r *http.Request) error {
@@ -506,7 +525,7 @@ func (s *server) cronJobPage(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	form := cronForm{Schedule: job.Schedule.String(), Command: job.Command, Enabled: job.Enabled}
-	return s.renderCronJob(w, r, http.StatusOK, site, list, job, form)
+	return s.renderCronJob(w, r, http.StatusOK, site, list, job, "", form)
 }
 
 // cronAction reads what a form about one job needs. ok is false if it has
@@ -529,7 +548,7 @@ func (s *server) changeCronJob(w http.ResponseWriter, r *http.Request) error {
 	}
 	form := readCronForm(r.PostForm)
 	if !form.fill(&job) {
-		return s.renderCronJob(w, r, http.StatusUnprocessableEntity, site, list, job, form)
+		return s.renderCronJob(w, r, http.StatusUnprocessableEntity, site, list, job, "", form)
 	}
 	id, err := s.Store.UpdateCronJob(r.Context(), site.ID, list.Version(), job, cronTitle(site), visitOf(r).session.UserID, time.Now())
 	return s.cronQueued(w, r, api.OpCronApply, auditedJob(site, job, " changed"), id, err)
@@ -560,6 +579,17 @@ func (s *server) runCronJob(w http.ResponseWriter, r *http.Request) error {
 	title := fmt.Sprintf("Run a cron job of %s now", site.Spec.Domain)
 	id, err := s.Queue.Enqueue(r.Context(), api.OpCronRun, api.CronRef{Site: site.Spec.Domain, ID: job.ID}, title, visitOf(r).session.UserID)
 	return s.cronQueued(w, r, api.OpCronRun, auditedJob(site, job, ""), id, err)
+}
+
+// stopCronJob ends the run of a job. The job stays scheduled.
+func (s *server) stopCronJob(w http.ResponseWriter, r *http.Request) error {
+	site, _, job, ok, err := s.cronAction(w, r)
+	if !ok {
+		return err
+	}
+	title := fmt.Sprintf("Stop a cron job of %s", site.Spec.Domain)
+	id, err := s.Queue.Enqueue(r.Context(), api.OpCronStop, api.CronRef{Site: site.Spec.Domain, ID: job.ID}, title, visitOf(r).session.UserID)
+	return s.cronQueued(w, r, api.OpCronStop, auditedJob(site, job, ""), id, err)
 }
 
 // prepareCronDeletion checks everything about a deletion except the code.
@@ -638,8 +668,9 @@ func (s *server) cronOutputBlock(w http.ResponseWriter, r *http.Request) error {
 // cronSiteOfJob sets in view what a job of the queue leads back to, if it was
 // about cron jobs.
 func (s *server) cronSiteOfJob(r *http.Request, view *jobView) error {
-	var ref api.CronRef // a CronApply has no ID
-	if view.Op != api.OpCronRun && view.Op != api.OpCronApply {
+	var ref api.CronRef                                          // a CronApply has no ID
+	run := view.Op == api.OpCronRun || view.Op == api.OpCronStop // about one run
+	if !run && view.Op != api.OpCronApply {
 		return nil
 	}
 	if err := json.Unmarshal(view.Payload, &ref); err != nil {
@@ -647,7 +678,7 @@ func (s *server) cronSiteOfJob(r *http.Request, view *jobView) error {
 	}
 	var err error
 	view.CronSite, err = s.siteNamed(r.Context(), ref.Site)
-	if view.CronSite != nil && view.Op == api.OpCronRun && view.Status == store.JobSucceeded {
+	if view.CronSite != nil && run && view.Status == store.JobSucceeded {
 		view.CronRun = ref.ID
 	}
 	return err

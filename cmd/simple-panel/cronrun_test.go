@@ -93,6 +93,39 @@ func TestCronRunRunsTheCommandAsTyped(t *testing.T) {
 	}
 }
 
+// A command that begins with "-" is a command and not an option of bash.
+func TestCronRunCommandThatLooksLikeAnOption(t *testing.T) {
+	_, run, output := runJob(t, "-x-no-such-program; echo after")
+	if run.ExitCode != 0 || !strings.Contains(output, "command not found") || !strings.HasSuffix(output, "after\n") {
+		t.Errorf("%+v %q", run, output)
+	}
+}
+
+// A record that cannot be written does not keep the job from running, and the
+// unit fails.
+func TestCronRunRunsAlthoughItCannotRecord(t *testing.T) {
+	for name, block := range map[string]func(e cronEnv) error{
+		"a file in place of the directory": func(e cronEnv) error {
+			return os.WriteFile(filepath.Join(e.home, ident.PanelDir), nil, 0o600)
+		},
+		"a directory in place of the record": func(e cronEnv) error {
+			return os.MkdirAll(filepath.Join(e.home, api.CronRunFile(1)), 0o700)
+		},
+	} {
+		e := newCronEnv(t)
+		addCronJob(t, e, 1, "touch ran")
+		if err := block(e); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.run(t.Context(), 1); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		if _, err := os.Stat(filepath.Join(e.home, "ran")); err != nil {
+			t.Errorf("%s: the job did not run: %v", name, err)
+		}
+	}
+}
+
 func TestCronRunGivesASmallEnvironment(t *testing.T) {
 	t.Setenv("SIMPLE_PANEL_LEAK", "secret")
 	e, _, output := runJob(t, "env")
@@ -206,13 +239,13 @@ func TestCronRunWithoutACommand(t *testing.T) {
 
 func TestCronRunStaysInTheSiteDirectory(t *testing.T) {
 	e := newCronEnv(t)
-	addCronJob(t, e, 1, "true")
+	addCronJob(t, e, 1, "touch ran")
 	outside := t.TempDir()
 	if err := os.Symlink(outside, filepath.Join(e.home, ident.PanelDir)); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.run(t.Context(), 1); err == nil {
-		t.Error("the job ran although its result cannot be written")
+		t.Error("no error although the result cannot be written")
 	}
 	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
 		t.Errorf("written outside: %v", entries)

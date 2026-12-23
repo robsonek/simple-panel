@@ -402,6 +402,9 @@ func TestDescribeSchedule(t *testing.T) {
 		"@monthly": "Every month on day 1 at 00:00", "0 0 15 * *": "Every month on day 15 at 00:00",
 		"0 */2 * * *": "Every 2 hours at minute 0",
 		"1,2 * * * *": "", "0 0 1 1 *": "", "0 0 1 * 1": "",
+		// A step that does not divide the hour or the day is not even.
+		"*/7 * * * *": "", "*/40 * * * *": "", "*/30 * * * *": "Every 30 minutes",
+		"0 */5 * * *": "", "0 */12 * * *": "Every 12 hours at minute 0",
 	} {
 		c, err := ident.ParseCronExpr(expr)
 		if err != nil {
@@ -419,5 +422,68 @@ func TestDescribeSchedule(t *testing.T) {
 	}
 	if !slices.ContainsFunc(cronPresets, func(o option) bool { return o.Value == "* * * * *" }) {
 		t.Error("no preset for every minute")
+	}
+}
+
+func TestAConflictKeepsWhatWasTyped(t *testing.T) {
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	p.add(path, "@daily", "one")
+	jobPath := fmt.Sprintf("%s/%d", path, p.cron(site).Jobs[0].ID)
+	addPage, editPage := p.get(path), p.get(jobPath)
+	p.add(path, "@daily", "meanwhile")
+
+	res := p.change(addPage, path, "schedule", "1 2 * * *", "command", "typed for a new job", "enabled", "-")
+	form := res.form(path)
+	if res.StatusCode != 409 || form.Get("command") != "typed for a new job" || form.Get("schedule") != "1 2 * * *" || form.Has("enabled") {
+		t.Errorf("add: %d %v", res.StatusCode, form)
+	}
+	wantText(t, "add", res, "changed meanwhile")
+
+	res = p.change(editPage, jobPath, "schedule", "3 4 * * *", "command", "typed into the edit")
+	form = res.form(jobPath)
+	if res.StatusCode != 409 || form.Get("command") != "typed into the edit" || form.Get("schedule") != "3 4 * * *" {
+		t.Errorf("edit: %d %v", res.StatusCode, form)
+	}
+	wantText(t, "edit", res, "changed meanwhile", "Edit a cron job")
+	// Sent again, from the current version.
+	if res = p.submit(jobPath, form); res.StatusCode != 303 {
+		t.Errorf("again: %d %s", res.StatusCode, res.text())
+	}
+}
+
+func TestStopARunningCronJob(t *testing.T) {
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	p.add(path, "@daily", "long one")
+	job := p.cron(site).Jobs[0]
+	stop := fmt.Sprintf("%s/%d/stop", path, job.ID)
+	p.onServer(func() { p.cronState.Jobs = []api.CronJobStatus{{ID: job.ID}} })
+	if page := p.get(path); strings.Contains(page.body, `action="`+stop+`"`) {
+		t.Error("a Stop button for a job that does not run")
+	}
+	p.onServer(func() { p.cronState.Jobs[0].Running = true })
+	page := p.get(path)
+	wantText(t, "list", page, "Disabling or changing a job does not stop a run that is going on")
+	res := p.submit(stop, page.form(stop))
+	queued, payload := p.lastJob()
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", queued.ID)) || queued.Op != api.OpCronStop || payload != fmt.Sprintf(`{"Site":"a.example","ID":%d}`, job.ID) {
+		t.Fatalf("%d %+v %s", res.StatusCode, queued, payload)
+	}
+	p.wantAudit(fmt.Sprintf("admin | cron.stop | a.example job %d: long one | %s | queued as job %d", job.ID, clientIP, queued.ID))
+	p.finish(store.JobSucceeded, "")
+	if done := p.get(fmt.Sprintf("/jobs/%d", queued.ID)); !strings.Contains(done.body, fmt.Sprintf(`href="%s/%d/output"`, path, job.ID)) {
+		t.Error("the job page does not lead to the output")
+	}
+}
+
+func TestUnknownTimeZone(t *testing.T) {
+	p := newCronPanel(t)
+	_, path := p.open("a.example")
+	p.onServer(func() { p.cronState.Zone = "" })
+	page := p.get(path)
+	wantText(t, "unknown zone", page, "which could not be determined")
+	if strings.Contains(page.text(), "UTC") {
+		t.Errorf("UTC is claimed: %s", page.text())
 	}
 }

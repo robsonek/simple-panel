@@ -32,8 +32,8 @@ type streams struct {
 	stdout, stderr *output
 }
 
-// connect sets the streams of cmd. A nil stderr goes where stdout goes. After cmd was started, start and finish must
-// follow; if that failed, close.
+// connect sets the streams of cmd. A nil stderr goes where stdout goes. After
+// cmd was started, start and finish must follow; if that failed, close.
 func connect(cmd *exec.Cmd, stdin io.Reader, stdout, stderr io.Writer) (_ *streams, err error) {
 	s := &streams{}
 	defer func() {

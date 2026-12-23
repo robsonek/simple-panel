@@ -11,7 +11,8 @@ Type=oneshot
 User={{.User}}
 Group={{.User}}
 Slice={{.Slice}}
-ExecStart=/usr/bin/simple-panel cron-run {{.ID}}
+# It runs "simple-panel cron-run", and the command by itself once the panel is gone.
+ExecStart={{.Script}} {{.ID}}
 TimeoutStopSec=5s
 # The program that records the result stays when memory runs out for the command.
 OOMPolicy=continue

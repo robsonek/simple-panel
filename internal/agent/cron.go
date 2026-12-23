@@ -2,13 +2,14 @@ package agent
 
 // The jobs of a site are recorded in api.CronDir. For each of them there is a
 // oneshot service, which runs "simple-panel cron-run" as the user of the site in
-// the same sandbox as its PHP, and a line in /etc/cron.d, which only starts that
-// service. So a command is never in the reach of cron, and systemd keeps a job
+// the same sandbox and slice as its PHP, and a line in /etc/cron.d, which only
+// starts that service. So a command is never in the reach of cron, and systemd keeps a job
 // from running twice at the same time.
 
 import (
 	"bytes"
 	"context"
+	_ "embed" // for the script of the units
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,12 +28,24 @@ import (
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
-const cronService = "cron.service"
+const (
+	cronService = "cron.service"
+
+	// cronScript is what the unit of every job starts. It needs the panel only to
+	// record the result.
+	cronScript = api.CronDir + "/run"
+)
+
+// cronCleanUpLimit is how long the results of removed jobs are deleted for, all
+// together, because a site can hold that up. Replaced by tests.
+var cronCleanUpLimit = 10 * time.Second
+
+//go:embed templates/cron-run.sh
+var cronRunScript []byte
 
 func cronTablePath(user string) string { return filepath.Join(crontabDir, "sp-"+user) }
 func cronRecords(user string) string   { return filepath.Join(api.CronDir, user) }
 func siteBin(user string) string       { return filepath.Join(api.SiteBinDir, user) }
-func cronSlice(user string) string     { return "sp-cron-" + user + ".slice" }
 func cronUnit(user string, id int64) string {
 	return "sp-cron-" + user + "-" + strconv.FormatInt(id, 10) + ".service"
 }
@@ -43,6 +56,7 @@ func phpProgram(version ident.PHPVersion) string { return "/usr/bin/php" + versi
 type cronData struct {
 	Domain                    ident.Domain
 	User, Slice, Home, LogDir string
+	Script                    string
 	ID                        int64
 }
 
@@ -54,8 +68,8 @@ func cronFiles(spec api.SiteSpec, gid int, jobs []api.CronJob) (files []file, ta
 	if len(jobs) == 0 {
 		return nil, table, nil
 	}
-	data := cronData{Domain: spec.Domain, User: user, Slice: cronSlice(user), Home: siteHome(spec.Domain), LogDir: siteLogs(spec.Domain)}
-	files = []file{{path: filepath.Join(unitDir, data.Slice), data: render("cron.slice", data), mode: 0o644}}
+	data := cronData{Domain: spec.Domain, User: user, Slice: sliceName(user), Home: siteHome(spec.Domain), LogDir: siteLogs(spec.Domain), Script: cronScript}
+	files = []file{{path: cronScript, data: cronRunScript, mode: 0o755}, sliceFile(spec.Domain, user)}
 	var lines bytes.Buffer
 	for _, job := range jobs {
 		record, err := json.Marshal(job)
@@ -65,6 +79,7 @@ func cronFiles(spec api.SiteSpec, gid int, jobs []api.CronJob) (files []file, ta
 		data.ID = job.ID
 		files = append(files,
 			file{path: filepath.Join(cronRecords(user), api.CronJobFile(job.ID)), data: append(record, '\n'), mode: 0o640, gid: gid},
+			file{path: filepath.Join(cronRecords(user), api.CronCommandFile(job.ID)), data: []byte(job.Command + "\n"), mode: 0o640, gid: gid},
 			file{path: filepath.Join(unitDir, cronUnit(user, job.ID)), data: render("cron.service", data), mode: 0o644})
 		if spec.Enabled && job.Enabled {
 			fmt.Fprintf(&lines, "%s root %s start --no-block %s\n", job.Schedule, systemctl, cronUnit(user, job.ID))
@@ -180,7 +195,7 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 	}
 	if len(jobs) == 0 && len(installed) == 0 && len(recorded) == 0 {
 		present := false
-		for _, path := range []string{cronTablePath(user), cronRecords(user), filepath.Join(unitDir, cronSlice(user))} {
+		for _, path := range []string{cronTablePath(user), cronRecords(user)} {
 			ok, err := a.exists(path)
 			if err != nil {
 				return err
@@ -208,40 +223,41 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 	}
 	gone := slices.DeleteFunc(slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(installed), recorded...)))),
 		func(id int64) bool { return kept[id] })
-	var stop []string
+	var units, stop []string // of the jobs that go, and those to stop
+	for _, id := range gone {
+		units = append(units, cronUnit(user, id))
+	}
 	for _, id := range installed {
 		if !kept[id] || !spec.Enabled {
 			stop = append(stop, cronUnit(user, id))
 		}
 	}
+	// cron must not start them any more while they are being stopped.
+	if err := a.dropCronLines(table.path, units); err != nil {
+		return err
+	}
 	if len(stop) > 0 {
-		if err := a.systemctl(ctx, append([]string{"stop"}, stop...)...); err != nil {
+		if err := a.stopUnits(ctx, stop...); err != nil {
 			return err
 		}
 	}
-	var units []string // that were removed
+	cleanUp, cancel := context.WithTimeout(ctx, cronCleanUpLimit)
+	defer cancel()
 	for _, id := range gone {
-		units = append(units, cronUnit(user, id))
-		for _, path := range []string{filepath.Join(unitDir, cronUnit(user, id)), filepath.Join(cronRecords(user), api.CronJobFile(id))} {
+		for _, path := range []string{
+			filepath.Join(unitDir, cronUnit(user, id)),
+			filepath.Join(cronRecords(user), api.CronJobFile(id)),
+			filepath.Join(cronRecords(user), api.CronCommandFile(id)),
+		} {
 			if err := a.remove(path); err != nil {
 				return err
 			}
 		}
-		a.removeCronResults(ctx, spec, uid, id)
+		a.removeCronResults(cleanUp, spec, uid, id)
 	}
 
 	if len(jobs) == 0 {
-		slice := filepath.Join(unitDir, cronSlice(user))
-		if ok, err := a.exists(slice); err != nil {
-			return err
-		} else if ok {
-			if err := a.systemctl(ctx, "stop", cronSlice(user)); err != nil {
-				return err
-			}
-			if err := a.remove(slice); err != nil {
-				return err
-			}
-		}
+		// The slice stays: PHP may be in it.
 		if err := os.RemoveAll(a.at(cronRecords(user))); err != nil {
 			return err
 		}
@@ -279,6 +295,49 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 	return a.writeFile(table)
 }
 
+// dropCronLines takes the lines that start one of units out of a table of cron.
+func (a *Agent) dropCronLines(table string, units []string) error {
+	data, err := os.ReadFile(a.at(table))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var kept []byte
+	jobs, dropped := false, false
+	for line := range bytes.Lines(data) {
+		fields := strings.Fields(string(line))
+		switch {
+		case len(fields) == 0 || strings.HasPrefix(fields[0], "#"):
+		case slices.Contains(units, fields[len(fields)-1]):
+			dropped = true
+			continue
+		default:
+			jobs = true
+		}
+		kept = append(kept, line...)
+	}
+	switch {
+	case !dropped:
+		return nil
+	case !jobs:
+		return a.remove(table)
+	}
+	return a.writeFile(file{path: table, data: kept, mode: 0o644})
+}
+
+// stopUnits stops services of jobs. A start that was under way, which cron asked
+// for a moment ago, cancels the stop, so it is tried once more.
+func (a *Agent) stopUnits(ctx context.Context, units ...string) error {
+	stop := func() error { return a.systemctl(ctx, append([]string{"stop"}, units...)...) }
+	err := stop()
+	if err != nil && strings.Contains(complaint(err), "canceled") {
+		err = stop()
+	}
+	return err
+}
+
 // siteFS gives access to the directory of a site.
 func (a *Agent) siteFS(domain ident.Domain, uid int) (sysrun.SiteFS, error) {
 	return sysrun.NewSiteFS(a.run, siteHome(domain), sysrun.Cred{UID: uint32(uid), GID: uint32(uid)})
@@ -301,13 +360,29 @@ func (a *Agent) removeCronResults(ctx context.Context, spec api.SiteSpec, uid in
 	}
 }
 
-// removeCron removes everything about the jobs of a site, and its php.
+// removeCron removes everything about the jobs of a site, its php and its slice.
+// PHP of the site must be gone.
 func (a *Agent) removeCron(ctx context.Context, domain ident.Domain) error {
 	spec := api.SiteSpec{Domain: domain, User: ident.DeriveSiteUser(domain)}
 	if err := a.syncCron(ctx, spec, 0, nil); err != nil {
 		return err
 	}
-	return os.RemoveAll(a.at(siteBin(spec.User.String())))
+	user := spec.User.String()
+	if ok, err := a.exists(slicePath(user)); err != nil {
+		return err
+	} else if ok {
+		if err := a.systemctl(ctx, "stop", sliceName(user)); err != nil {
+			return err
+		}
+		if err := a.remove(slicePath(user)); err != nil {
+			return err
+		}
+	}
+	// Even if the file was gone: an interrupted attempt may not have got here.
+	if err := a.systemctl(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	return os.RemoveAll(a.at(siteBin(user)))
 }
 
 // cronDrift adds how the jobs and the php of a site differ from what they should
@@ -336,6 +411,9 @@ func (a *Agent) cronDrift(spec api.SiteSpec, uid int, add func(string, error) er
 		add(table.path+" should not exist", nil)
 	}
 	for _, f := range files {
+		if runsPHP(spec) && f.path == slicePath(user) {
+			continue // checked with the other files of PHP
+		}
 		if err := add(a.check(f)); err != nil {
 			return err
 		}
@@ -462,6 +540,35 @@ func (a *Agent) runCron(ctx context.Context, ref api.CronRef, p rpc.Progress) (s
 	return struct{}{}, nil
 }
 
+// stopCron implements api.OpCronStop.
+func (a *Agent) stopCron(ctx context.Context, ref api.CronRef, p rpc.Progress) (struct{}, error) {
+	spec, _, err := a.changingSite(ref.Site)
+	if err != nil {
+		return struct{}{}, err
+	}
+	unit := cronUnit(spec.User.String(), ref.ID)
+	ok, err := a.exists(filepath.Join(unitDir, unit))
+	if err != nil {
+		return struct{}{}, err
+	}
+	if !ok || ref.ID <= 0 {
+		return struct{}{}, rpc.Conflict("the job is not on the server")
+	}
+	state, err := a.unitState(ctx, unit)
+	if err != nil {
+		return struct{}{}, rpc.Failed("cannot ask systemd about the job", err)
+	}
+	if !jobRuns(state.active) {
+		p("The job was not running")
+		return struct{}{}, nil
+	}
+	if err := a.stopUnits(ctx, unit); err != nil {
+		return struct{}{}, rpc.Failed("systemd does not stop the job: "+complaint(err), err)
+	}
+	p("The job was stopped")
+	return struct{}{}, nil
+}
+
 // jobRuns reports whether a oneshot service with this ActiveState runs.
 func jobRuns(active string) bool {
 	switch active {
@@ -471,17 +578,35 @@ func jobRuns(active string) bool {
 	return false
 }
 
-// zone returns the time zone of the server, in which cron reads schedules.
+// zone returns the time zone of the server, in which cron reads schedules. The
+// name is "" and the location nil if it cannot be determined.
 func (a *Agent) zone() (string, *time.Location) {
-	target, err := os.Readlink(a.at("/etc/localtime"))
-	if err == nil {
-		if _, name, ok := strings.Cut(target, "zoneinfo/"); ok {
-			if loc, err := time.LoadLocation(name); err == nil {
-				return name, loc
-			}
+	load := func(name string) (string, *time.Location) {
+		if name == "" || name == "Local" {
+			return "", nil
 		}
+		loc, err := time.LoadLocation(name)
+		if err != nil {
+			return "", nil
+		}
+		return name, loc
 	}
-	return "UTC", time.UTC
+	if target, err := os.Readlink(a.at("/etc/localtime")); err == nil {
+		_, name, _ := strings.Cut(target, "zoneinfo/")
+		return load(name)
+	}
+	// A copy does not tell its name. /etc/timezone may, if it is the same zone.
+	name, err := os.ReadFile(a.at("/etc/timezone"))
+	zone := strings.TrimSpace(string(name))
+	if err != nil || !filepath.IsLocal(zone) {
+		return "", nil
+	}
+	rules, err := os.ReadFile(a.at("/etc/localtime"))
+	named, namedErr := os.ReadFile(a.at(filepath.Join("/usr/share/zoneinfo", zone)))
+	if err != nil || namedErr != nil || !bytes.Equal(rules, named) {
+		return "", nil
+	}
+	return load(zone)
 }
 
 // jobStates describes jobs of a site. The first result says why none starts at
@@ -519,10 +644,10 @@ func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs 
 		} else if !ok {
 			state.Problem = "The job is not set up on the server. Save it again."
 		} else if shown[unit]["ActiveState"] == "failed" {
-			state.Problem = fmt.Sprintf("systemd could not run the job (%s). The log of the server says more: journalctl -u %s",
+			state.Problem = fmt.Sprintf("The service of the job failed (%s): the job could not be run, or its result not recorded. The log of the server says more: journalctl -u %s",
 				shown[unit]["Result"], unit)
 		}
-		if spec.Enabled && job.Enabled && problem == "" {
+		if spec.Enabled && job.Enabled && problem == "" && location != nil {
 			state.Next, _ = job.Schedule.Next(a.now().In(location))
 		}
 		state.Last = a.readCronRun(ctx, home, job.ID)

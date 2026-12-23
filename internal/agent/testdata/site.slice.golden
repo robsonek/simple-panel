@@ -1,8 +1,9 @@
 # Managed by simple-panel; changes are overwritten.
 #
-# The limits of each job hold for all jobs of the site together as well.
+# Everything that runs as the site is in here, its PHP and its cron jobs: these
+# limits hold for all of it together.
 [Unit]
-Description=Cron jobs of a.test
+Description=Site a.test
 
 [Slice]
 TasksMax=1024

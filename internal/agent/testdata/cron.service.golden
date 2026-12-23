@@ -10,8 +10,9 @@ StartLimitIntervalSec=0
 Type=oneshot
 User=sp_a_test_52dcf5
 Group=sp_a_test_52dcf5
-Slice=sp-cron-sp_a_test_52dcf5.slice
-ExecStart=/usr/bin/simple-panel cron-run 3
+Slice=sp-site-sp_a_test_52dcf5.slice
+# It runs "simple-panel cron-run", and the command by itself once the panel is gone.
+ExecStart=/etc/simple-panel/cron/run 3
 TimeoutStopSec=5s
 # The program that records the result stays when memory runs out for the command.
 OOMPolicy=continue

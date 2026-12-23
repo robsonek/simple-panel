@@ -22,6 +22,16 @@ func fpmSocket(user string) string   { return "/run/" + fpmUnit(user) + "/fpm.so
 func poolPath(user string) string    { return filepath.Join(fpmDir, user+".conf") }
 func servicePath(user string) string { return filepath.Join(unitDir, fpmUnit(user)+".service") }
 func socketPath(user string) string  { return filepath.Join(unitDir, fpmUnit(user)+".socket") }
+
+// sliceName is the slice of everything that runs as the user of a site.
+func sliceName(user string) string { return "sp-site-" + user + ".slice" }
+func slicePath(user string) string { return filepath.Join(unitDir, sliceName(user)) }
+
+// sliceFile is the same whether PHP or a cron job needs it.
+func sliceFile(domain ident.Domain, user string) file {
+	return file{path: slicePath(user), data: render("site.slice", struct{ Domain ident.Domain }{domain}), mode: 0o644}
+}
+
 func fpmProgram(version ident.PHPVersion) string {
 	return "/usr/sbin/php-fpm" + version.String()
 }
@@ -33,6 +43,7 @@ type fpmData struct {
 	api.PHPSpec
 	Domain                    ident.Domain
 	User, Unit, Socket, Pool  string
+	Slice                     string
 	Home, RunDir, LogDir, Log string
 	BodyMB                    int
 }
@@ -46,6 +57,7 @@ func fpmFiles(spec api.SiteSpec, gid int) (pool, service, socket file) {
 		Domain:  spec.Domain,
 		User:    user,
 		Unit:    fpmUnit(user),
+		Slice:   sliceName(user),
 		Socket:  fpmSocket(user),
 		Pool:    poolPath(user),
 		Home:    siteHome(spec.Domain),

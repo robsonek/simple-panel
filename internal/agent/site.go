@@ -235,7 +235,7 @@ func siteFiles(spec api.SiteSpec, gid int, use certificateUse) ([]file, error) {
 	files := []file{record}
 	if runsPHP(spec) {
 		pool, service, socket := fpmFiles(spec, gid)
-		files = append(files, pool, socket, service)
+		files = append(files, pool, sliceFile(spec.Domain, spec.User.String()), socket, service)
 	}
 	return append(files, vhostFile(spec, use)), nil
 }
@@ -360,7 +360,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 
 	user := spec.User.String()
 	php := runsPHP(spec)
-	changes := fpmChanges{pool: c.changed(poolPath(user)), service: c.changed(servicePath(user)), socket: c.changed(socketPath(user))}
+	changes := fpmChanges{pool: c.changed(poolPath(user)), service: c.changed(servicePath(user), slicePath(user)), socket: c.changed(socketPath(user))}
 	startPHP := func() error {
 		if !php {
 			return nil

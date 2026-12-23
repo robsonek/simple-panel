@@ -9,6 +9,8 @@ StartLimitIntervalSec=0
 Type=notify
 User=sp_general_test_b472a5
 Group=sp_general_test_b472a5
+# Shared with the cron jobs of the site.
+Slice=sp-site-sp_general_test_b472a5.slice
 # How PHP-FPM learns that systemd has opened its socket as descriptor 3.
 Environment=FPM_SOCKETS=/run/sp-fpm-sp_general_test_b472a5/fpm.sock=3
 ExecStart=/usr/sbin/php-fpm8.3 --nodaemonize --fpm-config /etc/simple-panel/fpm/sp_general_test_b472a5.conf

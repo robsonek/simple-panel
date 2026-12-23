@@ -115,6 +115,7 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/cron/{job}", s.changeCronJob)
 	s.handle("POST /sites/{id}/cron/{job}/enable", s.enableCronJob)
 	s.handle("POST /sites/{id}/cron/{job}/run", s.runCronJob)
+	s.handle("POST /sites/{id}/cron/{job}/stop", s.stopCronJob)
 	s.handle("POST /sites/{id}/cron/{job}/delete", s.deleteCronJob, destructive("Delete the cron job"), prepared(s.prepareCronDeletion))
 	s.handle("GET /sites/{id}/cron/{job}/output", s.cronOutputPage)
 	s.handle("GET /sites/{id}/cron/{job}/output/view", s.cronOutputBlock)

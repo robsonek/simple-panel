@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -602,6 +603,30 @@ func checkInstalled(t *testing.T, want string) {
 func TestPackageRemoveAndPurge(t *testing.T) {
 	spec := installedSite(t)
 	link := setupLink(t)
+	needCron(t)
+	applyCron(t, spec, cronJobSpec(t, 1, "* * * * *",
+		`{ id -u; php -v | head -n 1; printf '%s\n' "100%" "$(echo sub)" "$PATH"; ls /etc/simple-panel 2>/dev/null || echo closed; } >>job.out`))
+	jobRuns := func() {
+		t.Helper()
+		if err := os.Remove("/var/www/package.test/job.out"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		// Waits for the end of a oneshot service.
+		output(t, "/usr/bin/systemctl", "start", cronUnit(spec, 1))
+		got := strings.Split(string(readOptional("/var/www/package.test/job.out")), "\n")
+		want := []string{strconv.Itoa(int(siteUser(t, spec).Uid)), "PHP 8.4.", "100%", "sub",
+			"/etc/simple-panel/bin/" + spec.User.String() + ":/usr/local/bin:/usr/bin:/bin", "closed"}
+		// cron may have started it at the same time.
+		if len(got) < len(want) {
+			t.Fatalf("the job wrote %q", got)
+		}
+		for i := range want {
+			if !strings.HasPrefix(got[i], want[i]) {
+				t.Errorf("line %d of the job: %q, want %q", i, got[i], want[i])
+			}
+		}
+	}
+	jobRuns()
 
 	output(t, "/usr/bin/systemctl", append([]string{"stop"}, panelUnits...)...)
 	// PHP starts a worker for this request, without any help of the panel.
@@ -629,6 +654,18 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 		checkSite(t, spec)
 	}
 	gone()
+	// The jobs go on as the sites do, without a record of their results.
+	record := readOptional("/var/www/package.test/.sp/cron/1.json")
+	jobRuns()
+	if !bytes.Equal(readOptional("/var/www/package.test/.sp/cron/1.json"), record) {
+		t.Error("a result was recorded without the program")
+	}
+	if _, err := os.Stat("/var/www/package.test/job.out"); err != nil {
+		t.Error(err)
+	}
+	// And cron starts them by itself.
+	os.Remove("/var/www/package.test/job.out")
+	within(t, 90*time.Second, "cron runs the job without the panel", func() bool { return exists("/var/www/package.test/job.out")() })
 	if _, err := os.Stat(panelDir + "/panel.db"); err != nil {
 		t.Errorf("remove deleted the database: %v", err)
 	}

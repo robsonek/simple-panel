@@ -28,8 +28,8 @@
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
     <h2 id="list-title">Cron jobs</h2>
-    <p>Jobs run as <code>{{.Spec.User}}</code> in <code>{{$tab.Dir}}</code> with bash.{{with $tab.PHP}} <code>php</code> is PHP {{.}}, the version of this site.{{end}} A job that is still running is not started again.</p>
-    <p>Schedules are in the time zone of the server{{with $tab.Zone}}, <strong>{{.}}</strong>{{end}}.</p>
+    <p>Jobs run as <code>{{.Spec.User}}</code> in <code>{{$tab.Dir}}</code> with bash.{{with $tab.PHP}} <code>php</code> is PHP {{.}}, the version of this site.{{end}} A job that is still running is not started again. Disabling or changing a job does not stop a run that is going on; a running job has a Stop button.</p>
+    <p>Schedules are in the time zone of the server{{if $tab.Zone}}, <strong>{{$tab.Zone}}</strong>{{else if not $tab.Unknown}}, which could not be determined{{end}}.</p>
     <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
     {{if not $tab.Jobs}}<p class="mt-3 mb-0">This site has no cron jobs.</p>{{end}}
   </div>
@@ -54,6 +54,15 @@
             <button class="btn btn-sm">Run now<span class="visually-hidden">: {{.Shown}}</span></button>
           </fieldset>
         </form>
+        {{$job := . -}}
+        {{with .Run}}{{if .Running -}}
+        <form method="post" action="/sites/{{$site.ID}}/cron/{{$job.ID}}/stop">
+          <fieldset{{if $tab.Locked}} disabled{{end}}>
+            <input type="hidden" name="cron_version" value="{{$tab.Version}}">
+            <button class="btn btn-sm">Stop<span class="visually-hidden">: {{$job.Shown}}</span></button>
+          </fieldset>
+        </form>
+        {{- end}}{{end}}
         <a class="btn btn-sm" href="/sites/{{$site.ID}}/cron/{{.ID}}/output">Output<span class="visually-hidden">: {{.Shown}}</span></a>
         <a class="btn btn-sm" href="/sites/{{$site.ID}}/cron/{{.ID}}">Edit<span class="visually-hidden">: {{.Shown}}</span></a>
         <form method="post" action="/sites/{{$site.ID}}/cron/{{.ID}}/enable">
@@ -77,7 +86,9 @@
 </section>
 {{if $tab.Full -}}
 <div class="form-card">{{template "alert" (args "kind" "info" "text" "This site has 50 jobs, the most it can have. Delete one to add another.")}}</div>
-{{- else -}}
+{{- end}}
+{{/* What somebody has typed stays, although no job can be added now. */ -}}
+{{if or (not $tab.Full) $tab.Form.Command -}}
 <form class="card form-card" method="post" action="/sites/{{.ID}}/cron">
 <fieldset{{if $tab.Locked}} disabled{{end}}>
   <input type="hidden" name="cron_version" value="{{$tab.Version}}">

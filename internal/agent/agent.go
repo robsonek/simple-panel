@@ -129,6 +129,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpDBList, a.listDatabases)
 	rpc.Handle(s, api.OpCronApply, exclusively(a, a.applyCron))
 	rpc.Handle(s, api.OpCronRun, exclusively(a, a.runCron))
+	rpc.Handle(s, api.OpCronStop, exclusively(a, a.stopCron))
 	rpc.HandleRead(s, api.OpCronStatus, a.cronStatus)
 	rpc.HandleRead(s, api.OpCronOutput, a.cronOutput)
 }

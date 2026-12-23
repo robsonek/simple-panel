@@ -100,3 +100,41 @@ func TestCronNext(t *testing.T) {
 		t.Errorf("February 30: %v", got)
 	}
 }
+
+// On a day on which the clocks change, cron makes up for skipped times and does
+// not repeat others. The next run is left out rather than guessed.
+func TestCronNextAroundChangesOfTheClocks(t *testing.T) {
+	warsaw, err := time.LoadLocation("Europe/Warsaw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(month time.Month, day, hour, minute int) time.Time {
+		return time.Date(2027, month, day, hour, minute, 0, 0, warsaw)
+	}
+	var none time.Time
+	for _, tt := range []struct {
+		expr      string
+		now, want time.Time
+	}{
+		// 28 March: 2:00 becomes 3:00.
+		{"30 2 * * *", at(3, 27, 12, 0), none}, // cron runs it at 3:00
+		{"0 12 * * *", at(3, 27, 11, 0), at(3, 27, 12, 0)},
+		{"0 12 * * *", at(3, 27, 13, 0), none},
+		{"* * * * *", at(3, 28, 12, 0), none},
+		{"0 12 * * *", at(3, 29, 13, 0), at(3, 30, 12, 0)},
+		{"30 2 * * *", at(3, 29, 1, 0), at(3, 29, 2, 30)},
+		// 31 October: 3:00 becomes 2:00.
+		{"30 2 * * *", at(10, 30, 12, 0), none},
+		{"0 12 * * *", at(10, 30, 11, 0), at(10, 30, 12, 0)},
+		{"*/5 * * * *", at(10, 31, 1, 0), none},
+		{"0 0 1 11 *", at(10, 30, 12, 0), at(11, 1, 0, 0)}, // the day of the change is not one of its days
+	} {
+		c, err := ParseCronExpr(tt.expr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := c.Next(tt.now); ok != !tt.want.IsZero() || ok && !got.Equal(tt.want) {
+			t.Errorf("%s after %v: %v %v, want %v", tt.expr, tt.now, got, ok, tt.want)
+		}
+	}
+}

@@ -97,7 +97,8 @@ func (c CronExpr) Fields() []string {
 
 // Next returns the first minute after t at which cron starts a job with this
 // schedule, in the time zone of t. It returns false if there is none, as for the
-// 30th of February.
+// 30th of February, and if it falls on a day on which the clocks change: cron
+// then makes up for some skipped times and does not repeat others.
 func (c CronExpr) Next(t time.Time) (time.Time, bool) {
 	fields := c.Fields()
 	if len(fields) != len(cronFields) {
@@ -121,19 +122,38 @@ func (c CronExpr) Next(t time.Time) (time.Time, bool) {
 		if !has(months, int(m)) || either && !inMonth && !inWeek || !either && !(inMonth && inWeek) {
 			continue
 		}
+		if clocksChange(y, m, d, t.Location()) {
+			// Unless it is today and every time of the job is over.
+			now := -1
+			if i == 0 {
+				now = t.Hour()*60 + t.Minute()
+			}
+			for minuteOfDay := now + 1; minuteOfDay < 24*60; minuteOfDay++ {
+				if has(hours, minuteOfDay/60) && has(minutes, minuteOfDay%60) {
+					return time.Time{}, false
+				}
+			}
+			continue
+		}
 		for hour := range 24 {
 			for minute := range 60 {
 				if !has(hours, hour) || !has(minutes, minute) {
 					continue
 				}
-				// A time that the change of the clocks skips is another hour.
-				if next := time.Date(y, m, d, hour, minute, 0, 0, t.Location()); next.After(t) && next.Hour() == hour {
+				if next := time.Date(y, m, d, hour, minute, 0, 0, t.Location()); next.After(t) {
 					return next, true
 				}
 			}
 		}
 	}
 	return time.Time{}, false
+}
+
+// clocksChange reports whether the offset from UTC changes during a day.
+func clocksChange(year int, month time.Month, day int, loc *time.Location) bool {
+	_, before := time.Date(year, month, day, 0, 0, 0, 0, loc).Zone()
+	_, after := time.Date(year, month, day+1, 0, 0, 0, 0, loc).Zone()
+	return before != after
 }
 
 // cronSet returns the values that a valid field matches.

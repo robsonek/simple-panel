@@ -1013,7 +1013,7 @@ func remains(t *testing.T, spec api.SiteSpec, uid uint32) []string {
 		"/etc/systemd/system/multi-user.target.wants/" + fpmUnit(spec) + ".service",
 		"/run/" + fpmUnit(spec), "/var/lib/simple-panel/unfinished/" + name,
 		"/etc/cron.d/sp-" + u, "/etc/simple-panel/cron/" + u, "/etc/simple-panel/bin/" + u,
-		"/etc/systemd/system/sp-cron-" + u + ".slice",
+		"/etc/systemd/system/sp-site-" + u + ".slice",
 	} {
 		if exists(path)() {
 			left = append(left, path)

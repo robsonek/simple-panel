@@ -86,37 +86,29 @@ func cronRunCommand(uid int, args []string, stderr io.Writer) int {
 }
 
 // run runs the job and records the result and the end of the output in the
-// directory of the site. The error is nil once the result of the command is
-// recorded, whatever it is.
+// directory of the site. A job runs even if that cannot be done; the error then
+// makes the unit fail. It is nil once the result of the command is recorded,
+// whatever it is.
 func (e cronEnv) run(ctx context.Context, id int64) error {
-	// The process has the rights of the site, so this only keeps a mistake of its
-	// user from spreading files elsewhere.
-	home, err := os.OpenRoot(e.home + "/.")
-	if err != nil {
-		return err
+	dir, dirErr := e.resultDir()
+	if dir != nil {
+		defer dir.Close()
 	}
-	defer home.Close()
-	if err := home.MkdirAll(api.CronResultDir, 0o700); err != nil {
-		return err
-	}
-	dir, err := home.OpenRoot(api.CronResultDir + "/.")
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
 
 	record := api.CronRun{Start: time.Now()}
 	save := func(out *cronOutput) error {
+		if dirErr != nil {
+			return dirErr
+		}
 		data, truncated := out.end()
 		record.Truncated = truncated
-		if err := sysrun.WriteIn(dir, filepath.Base(api.CronLogFile(id)), data, 0o600, -1, -1); err != nil {
-			return err
-		}
+		// Each of the two is of use without the other.
+		logErr := sysrun.WriteIn(dir, filepath.Base(api.CronLogFile(id)), data, 0o600, -1, -1)
 		encoded, err := json.Marshal(record)
-		if err != nil {
-			return err
+		if err == nil {
+			err = sysrun.WriteIn(dir, filepath.Base(api.CronRunFile(id)), encoded, 0o600, -1, -1)
 		}
-		return sysrun.WriteIn(dir, filepath.Base(api.CronRunFile(id)), encoded, 0o600, -1, -1)
+		return errors.Join(logErr, err)
 	}
 	out := &cronOutput{}
 
@@ -125,9 +117,7 @@ func (e cronEnv) run(ctx context.Context, id int64) error {
 		record.Error, record.End = "the command of the job cannot be read", time.Now()
 		return errors.Join(err, save(out))
 	}
-	if err := save(out); err != nil {
-		return err
-	}
+	save(out) // the last one tells whether the result can be recorded
 
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -164,7 +154,7 @@ func (e cronEnv) run(ctx context.Context, id int64) error {
 	}()
 
 	_, err = sysrun.Exec{}.Run(ctx, sysrun.Cmd{
-		Path: "/bin/bash", Args: []string{"-c", job.Command},
+		Path: "/bin/bash", Args: []string{"-c", "--", job.Command},
 		Dir: e.home,
 		Env: []string{
 			"HOME=" + e.home,
@@ -197,6 +187,21 @@ func (e cronEnv) run(ctx context.Context, id int64) error {
 		return errors.Join(err, save(out))
 	}
 	return save(out)
+}
+
+// resultDir opens the directory of the results, below that of the site. The
+// process has the rights of the site, so this only keeps a mistake of its user
+// from spreading files elsewhere.
+func (e cronEnv) resultDir() (*os.Root, error) {
+	home, err := os.OpenRoot(e.home + "/.")
+	if err != nil {
+		return nil, err
+	}
+	defer home.Close()
+	if err := home.MkdirAll(api.CronResultDir, 0o700); err != nil {
+		return nil, err
+	}
+	return home.OpenRoot(api.CronResultDir + "/.")
 }
 
 // job reads the job as the agent wrote it.

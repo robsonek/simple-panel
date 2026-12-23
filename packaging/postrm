@@ -1,6 +1,6 @@
 #!/bin/sh
 # Purging deletes the database and the account of the panel, but nothing that
-# sites need: they keep working. Only their cron jobs need the program.
+# sites need: they and their cron jobs keep working.
 set -e
 
 if [ -d /run/systemd/system ]; then
@@ -33,6 +33,5 @@ Deleted: the database of the panel, with its accounts and settings$user.
 Kept: the files of the sites in /var/www, their nginx and PHP-FPM configuration
 and certificates in /etc/simple-panel and /etc/systemd/system, their logs in
 /var/log/simple-panel and the record of their users in /var/lib/simple-panel.
-The sites keep working. Their cron jobs run through the program, so they fail
-until it is installed again.
+The sites and their cron jobs keep working, but no results of jobs are recorded.
 MSG

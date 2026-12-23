@@ -9,6 +9,8 @@ StartLimitIntervalSec=0
 Type=notify
 User={{.User}}
 Group={{.User}}
+# Shared with the cron jobs of the site.
+Slice={{.Slice}}
 # How PHP-FPM learns that systemd has opened its socket as descriptor 3.
 Environment=FPM_SOCKETS={{.Socket}}=3
 ExecStart=/usr/sbin/php-fpm{{.Version}} --nodaemonize --fpm-config {{.Pool}}

@@ -160,13 +160,23 @@ echo done
 		"NoNewPrivileges": "yes", "ProtectSystem": "strict", "ProtectHome": "yes", "PrivateTmp": "yes",
 		"PrivateDevices": "yes", "ProtectProc": "invisible", "RestrictSUIDSGID": "yes", "TasksMax": "1024",
 		"OOMScoreAdjust": "500", "User": a.User.String(), "Group": a.User.String(), "Type": "oneshot",
-		"Slice": "sp-cron-" + a.User.String() + ".slice",
+		"Slice": "sp-site-" + a.User.String() + ".slice",
 	} {
 		if got := property(t, cronUnit(a, 1), key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
 	}
-	for _, unit := range []string{cronUnit(a, 1), "sp-cron-" + a.User.String() + ".slice"} {
+	// PHP and the jobs of a site are in one slice, with one limit together.
+	slice := "sp-site-" + a.User.String() + ".slice"
+	for _, unit := range []string{cronUnit(a, 1), fpmUnit(a) + ".service"} {
+		if got := property(t, unit, "Slice"); got != slice {
+			t.Errorf("%s is in %s", unit, got)
+		}
+	}
+	if got := property(t, slice, "TasksMax"); got != "1024" {
+		t.Errorf("TasksMax of the slice = %s", got)
+	}
+	for _, unit := range []string{cronUnit(a, 1), slice} {
 		if got, want := property(t, unit, "MemoryMax"), property(t, fpmUnit(a)+".service", "MemoryMax"); got != want {
 			t.Errorf("MemoryMax of %s = %s, of PHP %s", unit, got, want)
 		}
@@ -246,6 +256,24 @@ echo done
 		t.Errorf("job 5 ran more than once: %q", runs)
 	}
 
+	// Stop ends a run, and keeps the job.
+	if err := os.Remove("/var/www/a.test/go"); err != nil {
+		t.Fatal(err)
+	}
+	since = time.Now()
+	startCron(t, a, 5)
+	within(t, 10*time.Second, "job 5 has recorded its start", func() bool {
+		out = cronOutput(t, a, 5)
+		return out.Running && out.Last != nil && out.Last.Start.After(since)
+	})
+	if _, err := call[struct{}](t, api.OpCronStop, api.CronRef{Site: a.Domain, ID: 5}); err != nil {
+		t.Fatal(err)
+	}
+	if out = cronOutput(t, a, 5); out.Running || out.Last == nil || !out.Last.Start.After(since) || out.Last.Signal != 15 {
+		t.Errorf("the stopped job: %+v %+v", out, out.Last)
+	}
+	put(t, a, "go", "")
+
 	// Output without end: little memory and disk.
 	out = runNow(t, a, 7)
 	if !out.Last.Truncated || len(out.Output) != api.CronOutputLimit || !strings.HasSuffix(string(out.Output), "y\nTHE END\n") || out.Last.ExitCode != 0 {
@@ -292,7 +320,7 @@ echo done
 	applyCron(t, a, jobs...)
 	startCron(t, a, 10)
 	time.Sleep(5 * time.Second)
-	tasks, err := strconv.Atoi(property(t, "sp-cron-"+a.User.String()+".slice", "TasksCurrent"))
+	tasks, err := strconv.Atoi(property(t, slice, "TasksCurrent"))
 	if err != nil || tasks > 1024 || tasks < 500 {
 		t.Errorf("the fork bomb has %d tasks (%v)", tasks, err)
 	}
@@ -439,4 +467,46 @@ func readOptional(path string) []byte {
 func processesOf(uid uint32) []string {
 	out, _ := exec.Command("/usr/bin/pgrep", "--uid", strconv.Itoa(int(uid))).Output()
 	return strings.Fields(string(out))
+}
+
+// A job that is deleted a moment before cron would start it again, and takes a
+// while to stop.
+func TestCronDeleteAtTheMinute(t *testing.T) {
+	webServer(t)
+	needCron(t)
+	a := phpSpec(t, "a.test", "8.4")
+	mustApply(t, a)
+	uid := siteUser(t, a).Uid
+	// cron-run gives it a few seconds, as it ignores being asked to end.
+	slow := cronJobSpec(t, 1, "* * * * *", "date +%s >> slow; trap '' TERM; sleep 1000")
+	kept := cronJobSpec(t, 2, "* * * * *", "date +%s >> kept")
+	applyCron(t, a, slow, kept)
+	// cron has read the table once it has run a job.
+	within(t, 90*time.Second, "cron runs the jobs", func() bool {
+		return exists("/var/www/a.test/kept")() && exists("/var/www/a.test/slow")()
+	})
+	time.Sleep(time.Until(time.Now().Truncate(time.Minute).Add(time.Minute - time.Second)))
+	starts := len(strings.Fields(string(readOptional("/var/www/a.test/slow"))))
+	keptRuns := len(strings.Fields(string(readOptional("/var/www/a.test/kept"))))
+	applyCron(t, a, kept)
+	// Past the minute, and the one after it.
+	within(t, 90*time.Second, "cron goes on with the job that stays", func() bool {
+		return len(strings.Fields(string(readOptional("/var/www/a.test/kept")))) >= keptRuns+2
+	})
+	if got := len(strings.Fields(string(readOptional("/var/www/a.test/slow")))); got != starts {
+		t.Errorf("the deleted job started %d more times", got-starts)
+	}
+	table := string(readOptional("/etc/cron.d/sp-" + a.User.String()))
+	if strings.Contains(table, cronUnit(a, 1)) || !strings.Contains(table, cronUnit(a, 2)) {
+		t.Errorf("the table is %q", table)
+	}
+	if state := property(t, cronUnit(a, 1), "LoadState"); state != "not-found" {
+		t.Errorf("the unit of the deleted job is %s", state)
+	}
+	if left := processesOf(uid); len(left) > 3 { // PHP
+		t.Errorf("processes of the site: %v", left)
+	}
+	if out, _ := exec.Command("/usr/bin/pgrep", "--uid", strconv.Itoa(int(uid)), "--full", "sleep 1000").Output(); len(out) > 0 {
+		t.Errorf("the deleted job still runs: %s", out)
+	}
 }
