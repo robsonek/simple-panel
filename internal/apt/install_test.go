@@ -1,0 +1,226 @@
+package apt
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+const (
+	waiting = "Waiting for another package operation to finish"
+	locked  = "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 42 (unattended-upgr)\n" +
+		"E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), is another process using it?\n"
+)
+
+type messages []string
+
+func (m *messages) add(s string) { *m = append(*m, s) }
+
+// step names the kind of an apt-get call.
+func step(args []string) string {
+	switch {
+	case slices.Contains(args, "update"):
+		return "update"
+	case slices.Contains(args, "--download-only"):
+		return "download"
+	}
+	return "install"
+}
+
+func (s *system) steps() []string {
+	var steps []string
+	for _, c := range s.calls(aptGet) {
+		steps = append(steps, step(c.Args))
+	}
+	return steps
+}
+
+func TestInstall(t *testing.T) {
+	s := newSystem(t)
+	s.installed = []string{"nginx"}
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if step(args) != "install" {
+			return sysrun.Result{Stdout: "Get:1 http://deb.debian.org trixie InRelease\n"}, nil
+		}
+		return sysrun.Result{Stdout: "Reading package lists...\nNeed to get 0 B/30.5 MB of archives.\nUnpacking php8.4-fpm (8.4.1) ...\n" +
+			"Selecting previously unselected package x.\nSetting up php8.4-fpm (8.4.1) ...\n"}, nil
+	}
+	var got messages
+	if err := Install(t.Context(), s.fake, got.add, "nginx", "php8.4-fpm"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"update", "download", "install"}; !slices.Equal(s.steps(), want) {
+		t.Fatalf("steps = %v, want %v", s.steps(), want)
+	}
+	c := s.calls(aptGet)[2]
+	for _, arg := range []string{"-y", "Dpkg::Options::=--force-confold", "DPkg::Lock::Timeout=0", "APT::Cmd::Pattern-Only=true"} {
+		if !slices.Contains(c.Args, arg) {
+			t.Errorf("apt-get %v lacks %s", c.Args, arg)
+		}
+	}
+	if tail := c.Args[len(c.Args)-3:]; !slices.Equal(tail, []string{"--", "nginx", "php8.4-fpm"}) {
+		t.Errorf("apt-get %v does not end in -- and the names", c.Args)
+	}
+	if !slices.Contains(c.Env, "DEBIAN_FRONTEND=noninteractive") {
+		t.Errorf("env = %v", c.Env)
+	}
+	want := []string{"Updating package lists", "Downloading packages", "Installing nginx, php8.4-fpm",
+		"Unpacking php8.4-fpm (8.4.1) ...", "Setting up php8.4-fpm (8.4.1) ..."}
+	if !slices.Equal([]string(got), want) {
+		t.Errorf("progress = %q, want %q", got, want)
+	}
+}
+
+func TestInstallDoesNothingWhenInstalled(t *testing.T) {
+	s := newSystem(t)
+	s.installed = []string{"nginx", "mariadb-server"}
+	var got messages
+	if err := Install(t.Context(), s.fake, got.add, "nginx", "mariadb-server"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Install(t.Context(), s.fake, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.calls(aptGet)) != 0 || len(got) != 0 {
+		t.Errorf("apt-get ran %v, progress %q", s.steps(), got)
+	}
+}
+
+func TestInstallRejectsNames(t *testing.T) {
+	for _, name := range []string{"", "a", "-y", "--purge", "Nginx", "nginx-", "nginx=1.0", "nginx/trixie", "a b", "php.*", "nginx\n", "./x.deb"} {
+		s := newSystem(t)
+		if err := Install(t.Context(), s.fake, nil, "nginx", name); err == nil {
+			t.Errorf("%q was accepted", name)
+		}
+		if len(s.fake.Calls()) != 0 {
+			t.Errorf("%q: something ran", name)
+		}
+	}
+	for _, name := range []string{"g++", "libstdc++6", "php8.4-fpm", "mariadb-server"} {
+		s := newSystem(t)
+		if err := Install(t.Context(), s.fake, nil, name); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestInstallWaitsForLock(t *testing.T) {
+	s := newSystem(t)
+	busy := map[string]int{"update": 2, "install": 3}
+	lockText := map[string]string{"update": "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 3\nE: Unable to lock directory /var/lib/apt/lists/\n", "install": locked}
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if st := step(args); busy[st] > 0 {
+			busy[st]--
+			return exit(100, lockText[st])
+		}
+		return sysrun.Result{}, nil
+	}
+	var got messages
+	if err := Install(t.Context(), s.fake, got.add, "nginx"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(s.calls(aptGet)); n != 8 {
+		t.Errorf("%d apt-get calls, want 8", n)
+	}
+	count := 0
+	for _, m := range got {
+		if m == waiting {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("%q reported %d times in %q", waiting, count, got)
+	}
+}
+
+func TestInstallGivesUpOnLock(t *testing.T) {
+	s := newSystem(t)
+	set(t, &lockRetries, 3)
+	s.apt = func([]string) (sysrun.Result, error) { return exit(100, locked) }
+	err := Install(t.Context(), s.fake, nil, "nginx")
+	if err == nil || !strings.Contains(err.Error(), "lock") {
+		t.Fatalf("error = %v", err)
+	}
+	if n := len(s.calls(aptGet)); n != 4 {
+		t.Errorf("%d apt-get calls, want 4", n)
+	}
+}
+
+func TestInstallFailsAtOnceOnOtherErrors(t *testing.T) {
+	s := newSystem(t)
+	s.apt = func([]string) (sysrun.Result, error) {
+		return exit(100, "W: something\nE: Unable to locate package nosuch\n")
+	}
+	var got messages
+	err := Install(t.Context(), s.fake, got.add, "nosuch")
+	var exited *sysrun.ExitError
+	if !errors.As(err, &exited) || !strings.Contains(err.Error(), "Unable to locate package nosuch") {
+		t.Fatalf("error = %v", err)
+	}
+	if len(s.calls(aptGet)) != 1 || slices.Contains(got, waiting) {
+		t.Errorf("waited: %v, %q", s.steps(), got)
+	}
+}
+
+func TestInstallCancelWhileWaiting(t *testing.T) {
+	s := newSystem(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s.apt = func([]string) (sysrun.Result, error) {
+		cancel()
+		return exit(100, locked)
+	}
+	if err := Install(ctx, s.fake, nil, "nginx"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v", err)
+	}
+	if len(s.calls(aptGet)) != 1 {
+		t.Errorf("steps = %v", s.steps())
+	}
+}
+
+// ctxRunner notes whether the context of each apt-get step can be cancelled.
+type ctxRunner struct {
+	sysrun.Runner
+	cancellable map[string]bool
+}
+
+func (r ctxRunner) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	if c.Path == aptGet {
+		r.cancellable[step(c.Args)] = ctx.Done() != nil
+	}
+	return r.Runner.Run(ctx, c)
+}
+
+func TestInstallNeverKillsDpkg(t *testing.T) {
+	s := newSystem(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r := ctxRunner{s.fake, map[string]bool{}}
+	if err := Install(ctx, r, nil, "nginx"); err != nil {
+		t.Fatal(err)
+	}
+	if !r.cancellable["update"] || !r.cancellable["download"] || r.cancellable["install"] {
+		t.Errorf("cancellable = %v", r.cancellable)
+	}
+
+	// A context that ends before dpkg would start stops the installation.
+	s = newSystem(t)
+	ctx, cancel = context.WithCancel(t.Context())
+	defer cancel()
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if step(args) == "download" {
+			cancel()
+		}
+		return sysrun.Result{}, nil
+	}
+	if err := Install(ctx, s.fake, nil, "nginx"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("error = %v", err)
+	}
+	if slices.Contains(s.steps(), "install") {
+		t.Errorf("steps = %v", s.steps())
+	}
+}
