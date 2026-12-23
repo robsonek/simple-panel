@@ -72,6 +72,9 @@ type TLSState struct {
 	// Uploaded is the last one that was uploaded, also if the site does not use it,
 	// or nil.
 	Uploaded *Certificate
+	// UploadsBlocked says why no certificate may be uploaded now, "" if one may. A
+	// private key must then not even be sent to the panel.
+	UploadsBlocked string
 	// Warnings say what is wrong with Certificate although the site works.
 	Warnings []string
 	// Redirect reports whether http leads to https.

@@ -45,9 +45,6 @@ const (
 	// PanelCertificate has the certificate of the panel and its key.
 	PanelCertificate = tlsDir + "/panel/certificate.pem"
 
-	// PanelVhost is the virtual host of the panel, which the setup writes.
-	PanelVhost = vhostDir + "/panel.conf"
-
 	changeLock  = "/run/simple-panel-agent.lock"
 	certbotLock = "/run/simple-panel-certbot.lock"
 
@@ -782,6 +779,12 @@ func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress
 	} else if kind != "" {
 		return api.TLSUploaded{}, rpc.Conflict(errInterrupted.Error())
 	}
+	// The panel does not offer the form then. This is for a page that is still open.
+	if blocked, err := a.uploadsBlocked(); err != nil {
+		return api.TLSUploaded{}, err
+	} else if blocked != "" {
+		return api.TLSUploaded{}, rpc.Conflict(blocked)
+	}
 	up, refused := readCertificate(req.Certificate, req.Key, name, a.now())
 	if refused != nil {
 		return api.TLSUploaded{Field: refused.field, Refusal: refused.reason}, nil
@@ -807,6 +810,9 @@ func (a *Agent) tlsStatus(_ context.Context, ref api.SiteRef, _ rpc.Progress) (a
 	}
 	spec, err := a.loadSpec(specPath(ref.Domain))
 	if err != nil || spec == nil {
+		return state, err
+	}
+	if state.UploadsBlocked, err = a.uploadsBlocked(); err != nil {
 		return state, err
 	}
 	state.Mode = spec.TLS.Mode

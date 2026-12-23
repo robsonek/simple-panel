@@ -348,7 +348,8 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 }
 
 // UpdateNginxBase gives a server that was set up by an earlier version of the panel
-// the main configuration of this one. The agent calls it when it starts.
+// the main configuration of this one, and the virtual host of the panel itself. The
+// agent calls it when it starts.
 func (a *Agent) UpdateNginxBase(ctx context.Context) {
 	switch changed, err := a.updateNginxBase(ctx); {
 	case err != nil && ctx.Err() == nil:
@@ -367,13 +368,18 @@ func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
 		return false, err
 	}
 	defer release()
+	setup, err := a.panelSetup() // the domain cannot change any more
+	if err != nil {
+		return false, err
+	}
 	present, err := os.ReadFile(a.at(nginxConf))
 	if err != nil {
 		return false, err
 	}
 	// Those of the system may be missing while it starts, and are no matter of the
 	// version. The setup looks at them.
-	c, err := a.newChange(nginxMarker, nginxBaseFiles(presentResolvers(present))...)
+	files := append(nginxBaseFiles(presentResolvers(present)), panelVhostFile(setup))
+	c, err := a.newChange(nginxMarker, files...)
 	if err != nil || !c.pending() {
 		return false, err
 	}
