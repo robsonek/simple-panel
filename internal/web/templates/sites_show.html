@@ -4,7 +4,7 @@
 {{if .Requested -}}
 <p>The settings below were requested. The server may still use earlier ones{{if .Deleting}}, or have deleted parts of the site{{end}}.</p>
 {{- end}}
-<div class="card">
+<div class="card form-card">
   <section class="card-body">
     <h2>{{if .Requested}}Requested addresses{{else}}Addresses{{end}}</h2>
     <ul class="addresses">
