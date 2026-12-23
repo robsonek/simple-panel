@@ -17,6 +17,7 @@ func TestWhoGetsIn(t *testing.T) {
 	for rule, want := range map[string]struct {
 		everybody bool
 		from      string // of a limited rule; "?" if it depends on more
+		profile   bool   // for everybody, but at which port?
 	}{
 		"ufw allow 22/tcp":                                  {everybody: true},
 		"ufw limit 22/tcp comment 'mine'":                   {everybody: true},
@@ -24,7 +25,9 @@ func TestWhoGetsIn(t *testing.T) {
 		"ufw allow log 22/tcp":                              {everybody: true},
 		"ufw allow 20:30/tcp":                               {everybody: true},
 		"ufw allow 22,80/tcp":                               {everybody: true},
-		"ufw allow OpenSSH":                                 {everybody: true},
+		"ufw allow OpenSSH":                                 {profile: true},
+		"ufw allow 'My SSH'":                                {profile: true},
+		"ufw allow from 192.0.2.7 to any app 'My SSH'":      {from: "?"},
 		"ufw allow 22/udp":                                  {},
 		"ufw allow 2222/tcp":                                {},
 		"ufw allow 'Nginx Full'":                            {},
@@ -48,17 +51,72 @@ func TestWhoGetsIn(t *testing.T) {
 		"ufw allow from any to 203.0.113.7 port 22 proto tcp":           {from: "?"},
 		"ufw route allow from 192.0.2.7 to any port 22":                 {},
 	} {
-		everybody, limited := whoGetsIn("Added user rules (see 'ufw status' for running firewall):\n"+rule+"\n", 22)
-		got := ""
-		for _, r := range limited {
-			got = r.from.String()
-			if !r.from.IsValid() {
-				got = "?"
+		rules := sshRules("Added user rules (see 'ufw status' for running firewall):\n"+rule+"\n", 22)
+		everybody, some := whoGetsIn(rules)
+		from, profile := "", false
+		for _, r := range rules {
+			switch {
+			case !r.opens:
+			case r.unclear:
+				from = "?"
+			case r.from.IsValid():
+				from = r.from.String()
+			default:
+				profile = r.profile
 			}
 		}
-		if everybody != want.everybody || got != want.from {
-			t.Errorf("%s: everybody %v, from %q", rule, everybody, got)
+		if everybody != want.everybody || some != (want.from != "") || from != want.from || profile != want.profile {
+			t.Errorf("%s: everybody %v, some %v, from %q, profile %v", rule, everybody, some, from, profile)
 		}
+	}
+
+	// The application of Debian is for port 22 only, and the SSH server may have another.
+	for _, rule := range []string{"ufw allow OpenSSH", "ufw allow from 192.0.2.7 to any app OpenSSH"} {
+		if rules := sshRules(rule+"\n", 2222); len(rules) > 0 {
+			t.Errorf("%s: %+v", rule, rules)
+		}
+	}
+}
+
+// The first rule about a client counts.
+func TestLetsIn(t *testing.T) {
+	const office = "ufw allow from 192.0.2.0/24 to any port 22 proto tcp"
+	for _, tt := range []struct {
+		rules       string
+		in, certain bool // for 192.0.2.9
+	}{
+		{"", true, true}, // the setup is going to open the port
+		{office, true, true},
+		{office + "\nufw deny 22", true, true},
+		{"ufw deny 22\n" + office, false, true},
+		{"ufw deny 22", false, true},
+		{"ufw deny 22\nufw allow 22/tcp", false, true},
+		{"ufw deny from 192.0.2.9\nufw allow 22/tcp", false, true},
+		{"ufw deny from 198.51.100.7\nufw allow 22/tcp", true, true},
+		{"ufw allow 22/tcp\nufw deny from 192.0.2.9", true, true},
+		{"ufw deny in on eth0\nufw allow 22/tcp", true, false},
+		{"ufw deny in on eth0 from 198.51.100.7\nufw allow 22/tcp", true, true},
+		{"ufw deny OpenSSH", true, false},
+		{"ufw allow OpenSSH", true, true},
+		{"ufw allow in on eth0", false, false},
+		{"ufw allow in on eth0 from 198.51.100.7", false, true},
+		{"ufw allow from 198.51.100.7", false, true},
+		{"ufw allow from 192.0.2.9 to any app OpenSSH", true, true},
+	} {
+		if in, certain := letsIn(sshRules(tt.rules+"\n", 22), netip.MustParseAddr("192.0.2.9")); in != tt.in || certain != tt.certain {
+			t.Errorf("%q: %v, certain %v", tt.rules, in, certain)
+		}
+	}
+}
+
+// With an SSH server at another port, the rule for the application lets nobody in.
+func TestTheApplicationOpenSSHDoesNotCountAsOpen(t *testing.T) {
+	h := newHost(t)
+	h.write(ufw, "")
+	h.rules = []string{"ufw allow OpenSSH\n"}
+	h.mustSetup(answers())
+	if !slices.Contains(h.rules, "ufw allow 22/tcp comment 'simple-panel: SSH'\n") {
+		t.Errorf("rules %q", h.rules)
 	}
 }
 
@@ -126,6 +184,9 @@ func TestSetupDoesNotCutOffTheSessionItRunsIn(t *testing.T) {
 		"the console":              {officeRule, false, func(*host) {}, ""},
 		"a tunnel":                 {officeRule, false, func(h *host) { h.inSession("127.0.0.1", 22) }, ""},
 		"another port":             {officeRule, false, func(h *host) { h.connect(other, 443, 690) }, ""},
+		"a rule against it":        {"ufw deny from " + other + "\nufw allow 22/tcp\n", false, func(h *host) { h.inSession(other, 22) }, "ufw prepend allow from " + other},
+		"closed for the others":    {officeRule + "ufw deny 22\n", false, func(h *host) { h.inSession("192.0.2.9", 22) }, ""},
+		"closed for everybody":     {"ufw deny 22\n", false, func(h *host) { h.inSession(other, 22) }, "do not let that address in"},
 		"everybody":                {officeRule + "ufw limit 22/tcp\n", false, func(h *host) { h.inSession(other, 22) }, ""},
 	} {
 		h := newHost(t)
