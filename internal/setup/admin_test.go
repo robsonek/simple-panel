@@ -261,6 +261,24 @@ func TestAKeyOfAnUnfinishedRunIsTakenAway(t *testing.T) {
 		t.Errorf("keys of the first administrator: %q\n%s", got, h.out)
 	}
 
+	// The first run did not get as far as the administrator.
+	h = newHost(t)
+	h.write("/etc/passwd", h.read("/etc/passwd")+"admin:x:1000:1000:Administrator:/home/admin:/bin/bash\n")
+	h.write("/etc/group", h.read("/etc/group")+"admin:x:1000:\n")
+	h.write("/etc/shadow", h.read("/etc/shadow")+"admin:$6$x:20000:0:99999:7:::\n")
+	h.mkdir("/home/admin")
+	wrong := answers()
+	wrong.AdminKey = must(ident.ParseSSHKey(otherKey))
+	h.fail["/test/install ufw"] = "no network"
+	if err := h.setup(wrong); err == nil {
+		t.Fatal("no error")
+	}
+	clear(h.fail)
+	h.mustSetup(answers())
+	if strings.Contains(h.out.String(), "may still let somebody in") {
+		t.Errorf("warns about a key that was never there:\n%s", h.out)
+	}
+
 	// The user was there before, and maybe the key as well.
 	h = stopped(t, func(h *host) {
 		h.write("/etc/passwd", h.read("/etc/passwd")+"admin:x:1000:1000:Administrator:/home/admin:/bin/bash\n")

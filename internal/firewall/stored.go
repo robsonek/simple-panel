@@ -12,8 +12,8 @@ import (
 // address is two rules, and somebody can delete one of them by its number. "ufw show
 // added" prints what is left like the whole, so only the files of ufw tell.
 type Stored struct {
-	// IPv6 is false if ufw has no rules for IPv6 at all. It then closes everything
-	// there, except for programs on the server itself.
+	// IPv6 is false if ufw has no rules for IPv6 at all: only with a line IPV6=yes it has.
+	// Otherwise it closes everything there, except for programs on the server itself.
 	IPv6 bool
 
 	places [2]map[string]int // of IPv4 and IPv6, by the text of the rule
@@ -21,7 +21,7 @@ type Stored struct {
 
 // ReadStored reads the files of ufw below root, which is / except in tests.
 func ReadStored(root string) (Stored, error) {
-	s := Stored{IPv6: true}
+	var s Stored
 	settings, err := read(root, "/etc/default/ufw")
 	if err != nil {
 		return s, err
@@ -30,6 +30,9 @@ func ReadStored(root string) (Stored, error) {
 		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "IPV6="); ok {
 			s.IPv6 = strings.EqualFold(strings.Trim(value, `"'`), "yes")
 		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "/proc/sys/net/ipv6")); err != nil {
+		s.IPv6 = false // as in ufw
 	}
 	for i, path := range []string{"/etc/ufw/user.rules", "/etc/ufw/user6.rules"} {
 		s.places[i] = map[string]int{}

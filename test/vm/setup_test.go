@@ -397,10 +397,11 @@ func TestSetupFromScratch(t *testing.T) {
 	exec.Command("cloud-init", "status", "--wait").Run()
 	aptGet(t, "update")
 	aptGet(t, "install", "ufw")
-	for _, args := range []string{"allow 22/tcp", "allow 80/tcp", "--force delete 4", "--force delete 1"} {
+	const logged = "\nufw allow log 80/tcp comment 'mine'\n"
+	for _, args := range []string{"allow 22/tcp", "allow log 80/tcp comment mine", "--force delete 4", "--force delete 1"} {
 		output(t, "/usr/sbin/ufw", strings.Fields(args)...)
 	}
-	if left := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(left, "\nufw allow 22/tcp\n") || !strings.Contains(left, "\nufw allow 80/tcp\n") {
+	if left := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(left, "\nufw allow 22/tcp\n") || !strings.Contains(left, logged) {
 		t.Fatalf("rules %s", left)
 	}
 	key, public := newKey(t, "admin")
@@ -427,6 +428,9 @@ func TestSetupFromScratch(t *testing.T) {
 	checkTLSVersions(t)
 	checkOpenPorts(t)
 	checkPanelNames(t, gate, "")
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, logged) {
+		t.Errorf("the setup has replaced a rule of the owner:\n%s", rules)
+	}
 	checkSetupLinkIsNotLogged(t, b, link, token)
 	totp := b.createAccount(t, link, "admin")
 	b.signIn(t, "admin", totp)
@@ -581,6 +585,25 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 		}
 		output(t, "/usr/sbin/ufw", append([]string{"delete"}, strings.Fields(strings.TrimPrefix(rule, "prepend "))...)...)
 	}
+	// A rule of the owner against one kind of addresses is not replaced.
+	output(t, "/usr/sbin/ufw", "allow", "from", "0.0.0.0/0", "to", "any", "port", "22", "proto", "tcp")
+	output(t, "/usr/sbin/ufw", "deny", "from", "::/0", "to", "any", "port", "22", "proto", "tcp")
+	halves := rules()
+	out := setup()
+	_, remove, found := strings.Cut(out, `the firewall rule "ufw deny 22/tcp" closes port 22/tcp for IPv6, which this server needs; to remove it, run: ufw `)
+	if !found || rules() != halves {
+		t.Errorf("IPv6 is denied:\n%s\n%s", out, rules())
+	}
+	remove, _, _ = strings.Cut(remove, "\n")
+	output(t, "/usr/sbin/ufw", strings.Fields(remove)...)
+	if left := rules(); strings.Contains(left, "deny") || !strings.Contains(left, "\nufw allow 22/tcp\n") {
+		t.Errorf("after %q:\n%s", remove, left)
+	}
+	if out := setup(); !strings.Contains(out, goesOn) {
+		t.Errorf("after %q:\n%s", remove, out)
+	}
+	output(t, "/usr/sbin/ufw", "delete", "allow", "22/tcp")
+
 	// The firewall is on, and lets in whatever no rule is about. That is how this session
 	// got in, and the setup would end it.
 	for _, args := range []string{"allow in on eth9 to any port 22", "default allow incoming", "--force enable"} {

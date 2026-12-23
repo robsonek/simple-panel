@@ -11,6 +11,9 @@ import (
 func server(t *testing.T, settings, rules, rules6 string) string {
 	t.Helper()
 	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "/proc/sys/net/ipv6"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for path, content := range map[string]string{"/etc/default/ufw": settings, "/etc/ufw/user.rules": rules, "/etc/ufw/user6.rules": rules6} {
 		if content == "" {
 			continue
@@ -79,11 +82,18 @@ func TestStoredHasTheRulesByTheirText(t *testing.T) {
 func TestStoredWithoutIPv6(t *testing.T) {
 	const tuple = "### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in\n"
 	left := strings.ReplaceAll(tuple, "0.0.0.0/0", "::/0") // from before it was turned off
-	for _, settings := range []string{"IPV6=no\n", "IPV6=\"no\"\n"} {
+	for _, settings := range []string{"IPV6=no\n", "IPV6=\"no\"\n", "#IPV6=yes\n", "", "IPV6=yes\nIPV6=no\n"} {
 		s := stored(t, settings, tuple, left)
 		if v4, v6 := s.Places("ufw allow 22/tcp"); s.IPv6 || !s.Whole("ufw allow 22/tcp") || v4 != 0 || v6 != -1 {
 			t.Errorf("%+v", s)
 		}
+	}
+	root := server(t, "IPV6=yes\n", tuple, left)
+	if err := os.RemoveAll(filepath.Join(root, "/proc")); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := ReadStored(root); err != nil || s.IPv6 {
+		t.Errorf("a kernel without IPv6: %+v, %v", s, err)
 	}
 	if s := stored(t, "IPV6=yes\n", "", ""); !s.IPv6 || s.Whole("ufw allow 22/tcp") {
 		t.Errorf("without files: %+v", s)
