@@ -138,12 +138,13 @@ func (q *Queue) next(ctx context.Context) error {
 // waitForAgent puts a job that was never sent back into the queue and returns
 // once the agent accepts connections, or with an error if ctx ends first.
 func (q *Queue) waitForAgent(ctx context.Context, jobID int64, reason error) error {
-	q.waiting.Store(true)
-	defer q.waiting.Store(false)
 	// It must not look interrupted if the panel is stopping.
 	if err := q.store.RequeueJob(context.WithoutCancel(ctx), jobID); err != nil {
 		return err
 	}
+	// Only now, so that whoever sees it also finds the job in the queue.
+	q.waiting.Store(true)
+	defer q.waiting.Store(false)
 	q.log.Warn("jobs wait for the agent", "error", reason)
 	for pause := q.pause; ; pause = min(2*pause, q.maxPause) {
 		select {
