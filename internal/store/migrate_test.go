@@ -102,7 +102,7 @@ func TestSitesOfAnOldDatabaseGetJobs(t *testing.T) {
 	if a.Job.ID != 11 || b.Job.ID != 10 || a.Job.Op != api.OpSiteApply || !a.Job.FinishedAt.Equal(fromMillis(2000)) {
 		t.Errorf("jobs of the sites: %+v and %+v", a.Job, b.Job)
 	}
-	for table, want := range map[string]int{"site_names": 2, "databases": 1, "cron_jobs": 1, "ssh_keys": 1, "jobs": 3} {
+	for table, want := range map[string]int{"site_names": 2, "cron_jobs": 1, "ssh_keys": 1, "jobs": 3} {
 		if n := s.count(t, table); n != want {
 			t.Errorf("%d rows in %s, want %d", n, table, want)
 		}
@@ -121,6 +121,20 @@ func TestSitesOfAnOldDatabaseGetJobs(t *testing.T) {
 	s.mustExec(t, "DELETE FROM sites WHERE id = 3")
 	if n := s.count(t, "site_names"); n != 2 { // of a and c
 		t.Errorf("%d names are left, want 2: they no longer belong to sites", n)
+	}
+}
+
+func TestTheListOfDatabasesIsDropped(t *testing.T) {
+	s := openOld(t, 2,
+		"INSERT INTO jobs (id, op, title, payload, status, created_at) VALUES (1, 'site.apply', 'Create', '{}', 'succeeded', 0)",
+		"INSERT INTO sites (id, domain, spec, last_job_id, created_at, updated_at) VALUES (1, 'a.example', '"+string(mustJSON(t, staticSite(t, "a.example")))+"', 1, 0, 0)",
+		"INSERT INTO databases (site_id, name, username, created_at) VALUES (1, 'shop', 'shop', 0)",
+	)
+	if sites, err := s.Sites(t.Context()); err != nil || len(sites) != 1 {
+		t.Errorf("Sites = %v, %v", sites, err)
+	}
+	if _, err := s.db.Exec("SELECT * FROM databases"); err == nil {
+		t.Error("the table is still there")
 	}
 }
 

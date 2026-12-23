@@ -49,6 +49,15 @@ CREATE TABLE site_names (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX site_names_by_site ON site_names (site_id);
 
+CREATE TABLE databases (
+    id         INTEGER PRIMARY KEY,
+    site_id    INTEGER NOT NULL REFERENCES sites (id) ON DELETE CASCADE,
+    name       TEXT    NOT NULL UNIQUE,
+    username   TEXT    NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX databases_by_site ON databases (site_id);
+
 CREATE TABLE cron_jobs (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     site_id    INTEGER NOT NULL REFERENCES sites (id) ON DELETE CASCADE,
