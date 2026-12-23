@@ -863,7 +863,7 @@ func TestSetupFirewallRules(t *testing.T) {
 		t.Errorf("applying again changed %v:\n%s", different(before, etc(t)), again)
 	}
 	for _, port := range []string{"22", "80", "443", "8443"} {
-		if err := applyFirewall(t, app, firewallRule(t, port, "tcp", "", "")); err == nil || !strings.Contains(err.Error(), "conflict: Port "+port+" is used by this server itself") {
+		if err := applyFirewall(t, app, some, game, firewallRule(t, port, "tcp", "", "")); err == nil || !strings.Contains(err.Error(), "conflict: Port "+port+" is used by this server itself") {
 			t.Errorf("port %s: %v", port, err)
 		}
 	}
