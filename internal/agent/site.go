@@ -402,7 +402,10 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		return err
 	}
 	if !c.pending() && (php || !hadFPM) {
-		return startPHP()
+		if err := startPHP(); err != nil {
+			return err
+		}
+		return a.startNginx(ctx, p)
 	}
 	var workers []string // of nginx, before the reload
 	started := false
@@ -424,17 +427,14 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 			return err
 		}
 		if !c.changed(vhostPath(spec.Domain), certificate.path) {
-			return nil
+			return a.startNginx(ctx, p)
 		}
 		p("Reloading nginx")
 		var err error
 		if workers, err = a.nginxWorkers(); err != nil {
 			return err
 		}
-		if err := a.reloadNginx(ctx); err != nil {
-			return rpc.Failed("nginx does not reload", err)
-		}
-		return nil
+		return a.loadNginx(ctx)
 	}, func() error {
 		if php || !hadFPM && !c.interrupted {
 			return nil
@@ -462,7 +462,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		if c.changed(vhostPath(spec.Domain), certificate.path) {
 			// nginx may have read the new files in spite of the failure, also without the
 			// agent: a package or logrotate can reload it at any time.
-			err = errors.Join(err, a.reloadNginx(ctx))
+			err = errors.Join(err, a.forgetNginx(ctx))
 		}
 		return err
 	})
@@ -517,6 +517,11 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 		return state, nil
 	}
 	state.Exists = true
+	if problem, err := a.nginxProblem(ctx); err != nil {
+		return state, err
+	} else if problem != "" {
+		state.Attention = strings.TrimSpace(state.Attention + " " + problem + ".")
+	}
 	// The name servers can have gone since the site was applied.
 	if problem, err := a.proxyProblem(*spec); err != nil {
 		return state, err

@@ -48,6 +48,11 @@ TemporaryFileSystem=/dev/shm:mode=1777 /run/lock:mode=1777
 # would still show the processes of others, with their arguments, over the system bus.
 # Outside of this service, in cron jobs and SSH sessions, they are visible: secrets
 # never belong in arguments.
+#
+# PHP-FPM is process 1 there and tells systemd so, which then writes "New main PID 1 is the
+# manager, refusing" to the journal at every start. That does no harm: systemd knows the
+# right number. PHP 7.4 and 8.0 also report "unknown child" in the log of the site if a
+# script leaves a process behind.
 PrivatePIDs=yes
 ProtectProc=invisible
 InaccessiblePaths=-/run/dbus

@@ -98,8 +98,8 @@ func TestApplyNginxRollsBack(t *testing.T) {
 		name, failing, warning string
 		reloads                int
 	}{
-		{"test fails", "nginx -t", "", 0},
-		{"a name is taken", "", `nginx: [warn] conflicting server name "a.test" on 0.0.0.0:80, ignored`, 0},
+		{"test fails", "nginx -t", "", 1},
+		{"a name is taken", "", `nginx: [warn] conflicting server name "a.test" on 0.0.0.0:80, ignored`, 1},
 		{"reload fails", "reload-or-restart", "", 2},
 		{"all is well", "", "", 1},
 	} {
