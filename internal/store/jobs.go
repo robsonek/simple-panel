@@ -114,7 +114,8 @@ func (s *Store) AppendJobLog(ctx context.Context, jobID int64, now time.Time, li
 }
 
 // FinishJob ends a running job. The status must be a final one. If the job has
-// deleted a site, the panel forgets that site.
+// deleted a site, the panel forgets that site. If it has applied one, the names that
+// the site gave up are available again.
 func (s *Store) FinishJob(ctx context.Context, jobID int64, status JobStatus, message string, now time.Time) error {
 	switch status {
 	case JobSucceeded, JobFailed, JobInterrupted:
@@ -127,6 +128,11 @@ func (s *Store) FinishJob(ctx context.Context, jobID int64, status JobStatus, me
 			string(status), message, millis(now), jobID)
 		if err := requireRow(res, err, errors.New("it is not running")); err != nil {
 			return err
+		}
+		if status == JobSucceeded {
+			if err := releaseNames(ctx, tx, jobID); err != nil {
+				return err
+			}
 		}
 		return forgetDeletedSites(ctx, tx)
 	})

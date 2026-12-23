@@ -51,10 +51,12 @@ func (s *Setup) updates(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	changed, err := s.ensure(updatesConf, append(apt.RenderOrigins(origins), periodic...), 0o644, 0)
-	if err != nil || !s.due(changed) {
+	due, err := s.put("updates", map[string][]byte{updatesConf: append(apt.RenderOrigins(origins), periodic...)})
+	if err != nil || !due {
 		return err
 	}
-	_, err = s.command(ctx, systemctl, "enable", "--now", "apt-daily.timer", "apt-daily-upgrade.timer")
-	return err
+	if _, err := s.command(ctx, systemctl, "enable", "--now", "apt-daily.timer", "apt-daily-upgrade.timer"); err != nil {
+		return err
+	}
+	return s.done("updates")
 }

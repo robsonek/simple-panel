@@ -160,14 +160,15 @@ type sshTab struct {
 	Dir     string // where sessions start
 	PHP     string // version of php, "" without PHP
 
-	Unknown string     // why nothing is known about the server
-	Problem string     // why nobody can log in
-	Extra   int        // keys that the server has and the list has not
-	Locked  string     // why the forms cannot be used
-	Pending *store.Job // that applies the keys and has not ended
-	Failed  *store.Job // the one that applied them last, if it did not succeed
-	Reapply bool       // applying the keys again would help
-	Wait    string     // to poll while Pending
+	Unknown    string     // why nothing is known about the server
+	Problem    string     // why nobody can log in
+	Repairable bool       // applying the keys again mends Problem
+	Extra      int        // keys that the server has and the list has not
+	Locked     string     // why the forms cannot be used
+	Pending    *store.Job // that applies the keys and has not ended
+	Failed     *store.Job // the one that applied them last, if it did not succeed
+	Reapply    bool       // applying the keys again would help
+	Wait       string     // to poll while Pending
 }
 
 // sshSiteOf returns the site that the path names and its keys.
@@ -205,6 +206,8 @@ func (s *server) renderSSH(w http.ResponseWriter, r *http.Request, status int, s
 		tab.Unknown = agentProblem(err) + " It is therefore not known which keys the server has."
 	} else if state.Problem != "" {
 		tab.Problem = sentence(errors.New(strings.TrimSuffix(state.Problem, ".")))
+		tab.Repairable = compare && state.Repairable
+		tab.Reapply = tab.Reapply || tab.Repairable
 	}
 	if compare {
 		for _, fingerprint := range state.Fingerprints {

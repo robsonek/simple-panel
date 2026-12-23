@@ -298,3 +298,9 @@ func TestPortsThatOtherRulesClose(t *testing.T) {
 	p.state.Fixed[0].Unclear = "ufw deny in on eth0"
 	wantText(t, "a port of the server", p.get("/firewall"), "SSH Not certain")
 }
+
+func TestTheFirewallPageDoesNotKeepTheSessionAlive(t *testing.T) {
+	p := newFirewallPanel(t)
+	p.add("port", "3000")
+	p.wantSessionToEnd(polledEvery2s(t, p.get("/firewall")))
+}

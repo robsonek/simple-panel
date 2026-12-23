@@ -69,6 +69,9 @@ func validate(spec api.SiteSpec) error {
 	if (spec.Proxy != nil) != (spec.Kind == api.KindProxy) {
 		return rpc.Invalid("a proxy target belongs to a site of the kind proxy and to no other")
 	}
+	if spec.AnyCertificate && (spec.Proxy == nil || !strings.HasPrefix(spec.Proxy.String(), "https://")) {
+		return rpc.Invalid("only a proxy to https can accept any certificate")
+	}
 	if spec.PHP != nil {
 		return validatePHP(*spec.PHP)
 	}

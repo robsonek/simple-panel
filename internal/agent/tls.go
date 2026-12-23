@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"errors"
@@ -10,9 +11,9 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -45,21 +46,16 @@ const (
 	// PanelCertificate has the certificate of the panel and its key.
 	PanelCertificate = tlsDir + "/panel/certificate.pem"
 
-	changeLock  = "/run/simple-panel-agent.lock"
 	certbotLock = "/run/simple-panel-certbot.lock"
 
 	// checkEvery is how often the agent looks for certificates that are missing.
 	checkEvery = 15 * time.Minute
 	firstCheck = 10 * time.Second // after the start
 
-	// Operations wait this long for the locks.
-	changeLockWait = 2 * time.Minute
-	issueLockWait  = 5 * time.Minute  // for certbotLock, if the user has asked for a certificate
-	applyLockWait  = 15 * time.Second // the same after a change of the site
+	// Operations wait this long for certbotLock.
+	issueLockWait = 5 * time.Minute  // if the user has asked for a certificate
+	applyLockWait = 15 * time.Second // the same after a change of the site
 )
-
-// lockPoll is how often a lock is tried. Tests replace it.
-var lockPoll = 50 * time.Millisecond
 
 func letsencryptPath(domain ident.Domain) string {
 	return filepath.Join(tlsDir, domain.String(), "letsencrypt.pem")
@@ -75,62 +71,6 @@ func customPath(domain ident.Domain) string {
 func tlsMarker(domain ident.Domain) string { return "tls:" + domain.String() }
 
 const panelMarker = "tls:panel"
-
-// acquire takes a lock that other processes may have. It is free again when
-// release is called, or when the process ends.
-func (a *Agent) acquire(ctx context.Context, path string) (release func(), err error) {
-	f, err := os.OpenFile(a.at(path), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return func() { f.Close() }, nil
-		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
-			f.Close()
-			return nil, err
-		}
-		select {
-		case <-ctx.Done():
-			f.Close()
-			return nil, ctx.Err()
-		case <-time.After(lockPoll):
-		}
-	}
-}
-
-func (a *Agent) acquireWithin(ctx context.Context, path string, limit time.Duration) (release func(), err error) {
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	return a.acquire(ctx, path)
-}
-
-// exclusively makes an operation hold changeLock. If the client leaves before the
-// operation has it, nothing happens.
-func exclusively[Req, Resp any](a *Agent, h func(context.Context, Req, rpc.Progress) (Resp, error)) func(context.Context, Req, rpc.Progress) (Resp, error) {
-	return exclusivelyWithin(a, changeLockWait, h)
-}
-
-// exclusivelyWithin is exclusively for an operation that cannot wait as long.
-func exclusivelyWithin[Req, Resp any](a *Agent, wait time.Duration, h func(context.Context, Req, rpc.Progress) (Resp, error)) func(context.Context, Req, rpc.Progress) (Resp, error) {
-	return func(ctx context.Context, req Req, p rpc.Progress) (Resp, error) {
-		var none Resp
-		waiting, begin := rpc.Waiting(ctx)
-		release, err := a.acquireWithin(waiting, changeLock, wait)
-		if err == nil {
-			defer release()
-		}
-		if gone := begin(); gone != nil {
-			return none, gone
-		}
-		if err != nil {
-			return none, rpc.Failed("another command is changing this server, try again in a moment", err)
-		}
-		return h(ctx, req, p)
-	}
-}
 
 // certificateUse is how a virtual host uses certificates.
 type certificateUse struct {
@@ -195,11 +135,9 @@ func (a *Agent) usedCertificate(spec api.SiteSpec) (use certificateUse, ok bool)
 	if err != nil {
 		return use, false
 	}
-	for _, path := range []string{certificatePath(spec.Domain), letsencryptPath(spec.Domain), customPath(spec.Domain)} {
-		for _, use := range []certificateUse{{path: path}, {path, true, false}, {path, true, true}} {
-			if string(vhostFile(spec, use).data) == string(present) {
-				return use, a.loadCertificate(path) != nil
-			}
+	for _, use := range certificateUses(spec.Domain) {
+		if bytes.Equal(vhostFile(spec, use).data, present) {
+			return use, a.loadCertificate(use.path) != nil
 		}
 	}
 	return use, false
@@ -208,8 +146,71 @@ func (a *Agent) usedCertificate(spec api.SiteSpec) (use certificateUse, ok bool)
 // useCertificates writes files, such as a new certificate, and has nginx use what
 // is right for the site then. The caller has changeLock.
 func (a *Agent) useCertificates(ctx context.Context, spec api.SiteSpec, files ...file) error {
-	files = append(slices.Clone(files), vhostFile(spec, a.chooseCertificate(spec, files...)))
-	return a.changeNginx(ctx, tlsMarker(spec.Domain), files...)
+	vhost, err := a.vhostWith(spec, a.chooseCertificate(spec, files...))
+	if err != nil {
+		return err
+	}
+	return a.changeNginx(ctx, tlsMarker(spec.Domain), append(slices.Clone(files), vhost)...)
+}
+
+// certificateLine is a line of a virtual host that names a certificate or its key.
+var certificateLine = regexp.MustCompile(`(?m)^([ \t]*ssl_certificate(?:_key)?[ \t]+)([^ \t;]+)([ \t]*;)`)
+
+// vhostWith returns the virtual host of a site with this use of certificates. One that
+// was changed by hand stays as it is until the site is applied. Only where it names a
+// certificate of the panel for this site, it gets the right one: whether it redirects,
+// and everything else, is up to whoever has changed it.
+func (a *Agent) vhostWith(spec api.SiteSpec, use certificateUse) (file, error) {
+	f := vhostFile(spec, use)
+	present, err := os.ReadFile(a.at(f.path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return f, nil
+	}
+	if err != nil {
+		return f, err
+	}
+	if slices.ContainsFunc(certificateUses(spec.Domain), func(use certificateUse) bool {
+		return bytes.Equal(vhostFile(spec, use).data, present)
+	}) {
+		return f, nil
+	}
+	f.data = certificateLine.ReplaceAllFunc(present, func(line []byte) []byte {
+		m := certificateLine.FindSubmatch(line)
+		if !slices.Contains(sitePaths(spec.Domain), string(m[2])) {
+			return line
+		}
+		return slices.Concat(m[1], []byte(use.path), m[3])
+	})
+	return f, nil
+}
+
+// sitePaths are the certificates that a site can have.
+func sitePaths(domain ident.Domain) []string {
+	return []string{certificatePath(domain), letsencryptPath(domain), customPath(domain)}
+}
+
+// certificateUses are all that a virtual host of the panel can have.
+func certificateUses(domain ident.Domain) []certificateUse {
+	var uses []certificateUse
+	for _, path := range sitePaths(domain) {
+		uses = append(uses, certificateUse{path: path}, certificateUse{path, true, false}, certificateUse{path, true, true})
+	}
+	return uses
+}
+
+// foreignCertificate returns the certificate that a virtual host names which is none of
+// the panel, or "". Only somebody who has changed it by hand can have put it there.
+func (a *Agent) foreignCertificate(domain ident.Domain) string {
+	present, err := os.ReadFile(a.at(vhostPath(domain)))
+	if err != nil {
+		return ""
+	}
+	for _, m := range certificateLine.FindAllSubmatch(present, -1) {
+		if path := string(m[2]); !slices.Contains(sitePaths(domain), path) {
+			return path
+		}
+	}
+	return ""
 }
 
 // changeNginx writes files that nginx reads. Either it uses them, or the previous
@@ -834,6 +835,9 @@ func (a *Agent) tlsStatus(_ context.Context, ref api.SiteRef, _ rpc.Progress) (a
 		use = a.chooseCertificate(*spec)
 	}
 	state.Redirect = use.redirect && spec.Enabled
+	if path := a.foreignCertificate(ref.Domain); path != "" {
+		state.Warnings = append(state.Warnings, fmt.Sprintf("The nginx file of this site was changed by hand and names a certificate that is not of the panel, %s. The one below is what the site gets when its settings are applied again.", path))
+	}
 	cert := a.loadCertificate(use.path)
 	if cert != nil {
 		described := describeCertificate(sourceOf(use.path), cert)
@@ -845,7 +849,7 @@ func (a *Agent) tlsStatus(_ context.Context, ref api.SiteRef, _ rpc.Progress) (a
 			state.Uploaded = &described
 		}
 		if use.path == customPath(ref.Domain) {
-			state.Warnings = uploadWarnings(data, siteNames(*spec))
+			state.Warnings = append(state.Warnings, uploadWarnings(data, siteNames(*spec))...)
 		}
 	}
 	r := new(certificateRecord)
@@ -1061,17 +1065,6 @@ func (a *Agent) certifyPanel(ctx context.Context, p rpc.Progress) (complete bool
 // if that leads to this server. If not, message says why.
 func CertifyPanel(ctx context.Context, r sysrun.Runner, p rpc.Progress) (complete bool, message string, err error) {
 	return New(r).certifyPanel(ctx, p)
-}
-
-// Exclusively waits until no operation of the agent changes a site and calls
-// change. None begins before that has returned.
-func Exclusively(ctx context.Context, r sysrun.Runner, change func() error) error {
-	release, err := New(r).acquireWithin(ctx, changeLock, changeLockWait)
-	if err != nil {
-		return fmt.Errorf("wait for the agent, which is changing a site: %w", err)
-	}
-	defer release()
-	return change()
 }
 
 // NameOwner returns the site that a name belongs to, or "".

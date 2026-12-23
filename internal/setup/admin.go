@@ -305,6 +305,68 @@ func (s *Setup) hasPassword(name string) (bool, error) {
 	return hash != "" && !strings.HasPrefix(hash, "!") && !strings.HasPrefix(hash, "*"), nil
 }
 
+// checkKeyIsRead refuses an SSH server that would not accept the key of the
+// administrator where addKey puts it. The setup would otherwise end with somebody who
+// cannot log in.
+func (s *Setup) checkKeyIsRead(ctx context.Context, a Answers) error {
+	name := a.AdminUser
+	refuse := func(reason, setting, advice string) error {
+		lines, err := sshd.Lines(s.root)
+		if err != nil {
+			return err
+		}
+		for _, line := range lines {
+			if strings.EqualFold(line.Keyword, setting) {
+				reason += fmt.Sprintf(" (%s has the line %q)", line.File, line.Text)
+			}
+		}
+		return fmt.Errorf("the user %s could not log in with the key: %s. %s. Then run this command again", name, reason, advice)
+	}
+	user, err := s.lookup(name)
+	if err != nil {
+		return err
+	}
+	if user == nil {
+		user = &account{home: "/home/" + name}
+	}
+	conf, err := sshd.Effective(ctx, s.run)
+	if err != nil {
+		return err
+	}
+	if conf, err = sshd.EffectiveFor(ctx, s.run, name, conf.Ports()[0]); err != nil {
+		return err
+	}
+	if conf.Setting("pubkeyauthentication") == "no" {
+		return refuse("the SSH server accepts no keys", "PubkeyAuthentication", "Remove that and run: systemctl reload ssh")
+	}
+	methods := strings.Fields(conf.Setting("authenticationmethods"))
+	if len(methods) > 0 && !slices.Contains(methods, "any") && !slices.Contains(methods, "publickey") {
+		return refuse("the SSH server wants more than a key", "AuthenticationMethods", "Allow publickey alone and run: systemctl reload ssh")
+	}
+	files := strings.Fields(conf.Setting("authorizedkeysfile"))
+	tokens := strings.NewReplacer("%%", "%", "%h", user.home, "%u", name)
+	read := func(file string) bool {
+		file = tokens.Replace(file)
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(user.home, file)
+		}
+		return filepath.Clean(file) == filepath.Join(user.home, authorizedKeys)
+	}
+	if len(files) > 0 && !slices.ContainsFunc(files, read) {
+		return refuse(fmt.Sprintf("the setup puts it into %s of his home directory, and the SSH server reads %s", authorizedKeys, strings.Join(files, " ")),
+			"AuthorizedKeysFile", fmt.Sprintf("Add %s to that line and run: systemctl reload ssh", authorizedKeys))
+	}
+	if conf.Setting("strictmodes") == "no" {
+		return nil
+	}
+	for _, dir := range []string{user.home, filepath.Join(user.home, filepath.Dir(authorizedKeys))} {
+		if info, err := os.Stat(s.at(dir)); err == nil && info.Mode().Perm()&0o022 != 0 {
+			return refuse("others can write to "+dir+", so the SSH server does not trust what is in it", "", "Run: chmod go-w "+dir)
+		}
+	}
+	return nil
+}
+
 // addKey adds a key to those that the user has. It works with the permissions of
 // the user, whose home directory may have anything in it.
 func (s *Setup) addKey(ctx context.Context, user account, key ident.SSHKey) error {

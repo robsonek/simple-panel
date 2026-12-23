@@ -211,17 +211,19 @@ func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
 	}
 	var undone error // what went wrong with putting the files back
 	err = c.commit(func() error {
-		if !c.changed(sshDropIn) {
-			return nil
-		}
-		if _, err := a.run.Run(ctx, sysrun.Cmd{Path: sshd.Program, Args: []string{"-t"}}); err != nil {
-			return rpc.Failed("the SSH server rejected the configuration for sites: "+complaint(err), err)
+		// Only the drop-in is for sshd itself. Whether it does what the drop-in says
+		// counts in any case: another file can keep sites out of the sandbox.
+		changed := c.changed(sshDropIn)
+		if changed {
+			if _, err := a.run.Run(ctx, sysrun.Cmd{Path: sshd.Program, Args: []string{"-t"}}); err != nil {
+				return rpc.Failed("the SSH server rejected the configuration for sites: "+complaint(err), err)
+			}
 		}
 		own, err := sshd.EffectiveFor(ctx, a.run, user, conf.Ports()[0])
 		if err == nil {
 			err = a.checkSiteSettings(own)
 		}
-		if err == nil {
+		if err == nil && changed {
 			err = a.reloadSSH(ctx, user, conf)
 		}
 		if err != nil {
@@ -909,44 +911,45 @@ func (a *Agent) sshKeysStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 	for _, key := range keys {
 		status.Fingerprints = append(status.Fingerprints, key.Fingerprint())
 	}
-	status.Problem, err = a.sshProblem(ctx, spec.User.String(), uid)
+	status.Problem, status.Repairable, err = a.sshProblem(ctx, spec.User.String(), uid)
 	return status, err
 }
 
 // sshProblem says why nobody can log in to a site that has keys, or from where
-// only. It returns "" if all is well.
-func (a *Agent) sshProblem(ctx context.Context, user string, uid int) (string, error) {
+// only. It returns "" if all is well. mends says whether applying the keys again puts it
+// right.
+func (a *Agent) sshProblem(ctx context.Context, user string, uid int) (problem string, mends bool, err error) {
 	for _, missing := range []func() (string, error){a.missingSandbox, a.keyDirProblem} {
 		if problem, err := missing(); err != nil || problem != "" {
-			return problem, err
+			return problem, false, err
 		}
 	}
 	const remedy = ". Apply the keys again."
 	for _, f := range sshServerFiles() {
 		if wrong, err := a.check(f); err != nil {
-			return "", err
+			return "", false, err
 		} else if wrong != "" {
-			return wrong + remedy, nil
+			return wrong + remedy, true, nil
 		}
 	}
 	if wrong, err := a.checkOwner(sshKeysPath(user), sshKeysMode, 0, uid); err != nil {
-		return "", err
+		return "", false, err
 	} else if wrong != "" {
-		return wrong + remedy, nil
+		return wrong + remedy, true, nil
 	}
 	if wrong, err := a.wrongShell(user, sshShell); err != nil {
-		return "", err
+		return "", false, err
 	} else if wrong != "" {
-		return wrong + remedy, nil
+		return wrong + remedy, true, nil
 	}
 	conf, err := a.siteConfig(ctx, user)
 	if err != nil {
-		return "", rpc.Failed("cannot read the configuration of the SSH server", err)
+		return "", false, rpc.Failed("cannot read the configuration of the SSH server", err)
 	}
 	if err := a.checkSiteSettings(conf); err != nil {
-		return err.Error(), nil
+		return err.Error(), false, nil
 	}
-	return a.sshAccess(conf), nil
+	return a.sshAccess(conf), false, nil
 }
 
 // wrongShell says that a user has another shell, or returns "".

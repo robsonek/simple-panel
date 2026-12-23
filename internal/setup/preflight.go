@@ -34,7 +34,7 @@ func (s *Setup) Check(ctx context.Context) error {
 		reasons = append(reasons, "the firewall could not be told to let in every port of SSH: "+err.Error())
 	}
 	for _, check := range []func(context.Context) ([]string, error){
-		s.checkArchitecture, s.checkSystem, s.checkMemory, s.checkPanels, s.checkPackages, s.checkPorts, s.checkFirewall, s.checkSSH,
+		s.checkArchitecture, s.checkSystem, s.checkMemory, s.checkPanels, s.checkPackages, s.checkPorts, s.checkFirewall, s.checkSSH, s.checkWhoIsConnected,
 	} {
 		found, err := check(ctx)
 		if err != nil {
@@ -262,6 +262,15 @@ func (s *Setup) sshPorts(ctx context.Context) ([]int, error) {
 	ports = append(ports, conf.Ports()...)
 	slices.Sort(ports)
 	return slices.Compact(ports), nil
+}
+
+// checkWhoIsConnected is checkSSHLimits for Check.
+func (s *Setup) checkWhoIsConnected(ctx context.Context) ([]string, error) {
+	reason, err := s.checkSSHLimits(ctx)
+	if err != nil || reason == "" {
+		return nil, err
+	}
+	return []string{reason}, nil
 }
 
 // checkSSH makes sure that "sshd -T" tells the truth about the ports, because

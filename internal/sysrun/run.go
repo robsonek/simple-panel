@@ -16,13 +16,13 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 )
 
 const (
@@ -212,19 +212,14 @@ func (Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 		return Result{}, err
 	}
 	path, args := c.commandLine()
-	cmd := exec.CommandContext(ctx, path, args...)
+	// Not CommandContext, which may still kill the group when cmd.Wait has just given
+	// up its ID.
+	cmd := exec.Command(path, args...)
 	cmd.Dir = cmp.Or(c.Dir, "/")
 	cmd.Env = append(append([]string{}, baseEnv...), c.Env...)
 	// A new session also makes the program the leader of a new process group,
 	// whose ID equals its PID.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return os.ErrProcessDone
-		}
-		return err
-	}
 
 	captured := &headBuffer{limit: maxCapture}
 	stderr := &tailBuffer{limit: maxCapture}
@@ -239,21 +234,26 @@ func (Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("run %s: %w", c.Path, err)
 	}
-	if err := cmd.Start(); err != nil {
+	if err = ctx.Err(); err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
 		s.close()
 		return Result{}, fmt.Errorf("run %s: %w", c.Path, err)
 	}
-	s.start()
-	err = cmd.Wait()
 	stop := killOnCancel(ctx, cmd.Process.Pid)
+	s.start()
+	waitForExit(cmd.Process.Pid)
 	stdinErr, stdoutErr, stderrErr := s.finish(ctx)
 	killed := stop()
+	// Only this gives up the ID of the process group, so it comes after the last kill.
+	err = cmd.Wait()
 
 	res := Result{Stdout: captured.buf.String(), Stderr: stderr.String()}
 	var exit *exec.ExitError
 	abandoned := errors.Is(stdoutErr, exec.ErrWaitDelay)
 	switch {
-	case ctx.Err() != nil && (err != nil || killed || abandoned || stderrErr != nil):
+	case killed || ctx.Err() != nil && (err != nil || abandoned || stderrErr != nil):
 		err = ctx.Err()
 	case abandoned && c.Stdout != captured:
 		// Not an ExitError, because that promises that Stdout is not in use.
@@ -284,27 +284,32 @@ func (Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 	return res, nil
 }
 
-// killOnCancel takes over from cmd.Cancel once the leader of a process group has
-// ended: it kills what the leader left behind in the group as soon as ctx is done.
-// stop ends that and reports whether anything was killed.
+// killOnCancel kills a process group as soon as ctx is done. stop ends that and
+// reports whether it has happened. The leader must not be waited for before stop has
+// returned: until then its PID, which is the ID of the group, stays taken, even if
+// nobody else is in the group any more.
 func killOnCancel(ctx context.Context, group int) (stop func() bool) {
-	// The ID of an empty group may soon belong to another program. That of any
-	// other group stays taken for as long as somebody is in it.
-	if syscall.Kill(-group, 0) != nil {
-		return func() bool { return false }
-	}
-	var killed bool
 	done := make(chan struct{})
 	cancel := context.AfterFunc(ctx, func() {
 		defer close(done)
-		killed = syscall.Kill(-group, syscall.SIGKILL) == nil
+		syscall.Kill(-group, syscall.SIGKILL)
 	})
 	return func() bool {
 		if cancel() {
 			return false
 		}
 		<-done
-		return killed
+		return true
+	}
+}
+
+// waitForExit returns when a child process has ended, and leaves it to be waited for.
+func waitForExit(pid int) {
+	const idIsPID = 1   // P_PID
+	var info [16]uint64 // room for a siginfo_t, which is not needed
+	for errno := syscall.EINTR; errno == syscall.EINTR; {
+		_, _, errno = syscall.Syscall6(syscall.SYS_WAITID, idIsPID, uintptr(pid),
+			uintptr(unsafe.Pointer(&info)), syscall.WEXITED|syscall.WNOWAIT, 0, 0)
 	}
 }
 

@@ -33,7 +33,7 @@
       <div><dt>Kind</dt><dd>{{(kindOf .Spec).Label}}</dd></div>
       {{with .Spec.PHP}}<div><dt>PHP version</dt><dd>{{.Version}}</dd></div>{{end}}
       {{with .Spec.Proxy -}}
-      <div><dt>Forwards to</dt><dd><code>{{.}}</code></dd></div>
+      <div><dt>Forwards to</dt><dd><code>{{.}}</code>{{if $.Data.Spec.AnyCertificate}}, with any certificate{{end}}</dd></div>
       {{- else -}}
       <div><dt>Public directory</dt><dd><code>{{.Tab.Public}}</code></dd></div>
       {{- end}}

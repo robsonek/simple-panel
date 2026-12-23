@@ -240,6 +240,10 @@ func (s *server) secretFromAgent(r *http.Request, op string, site store.Site, na
 	return secret.Password, status, problem
 }
 
+// databaseChoice is the value of a database in the form that deletes one: its name and
+// its ID, because the name alone may belong to another one by the time it is sent.
+func databaseChoice(db api.Database) string { return db.Name.String() + " " + db.ID }
+
 // prepareDatabaseDeletion checks everything about a deletion except the code.
 func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	site, err := s.siteOf(r)
@@ -249,7 +253,7 @@ func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request)
 	if refused, err := s.refuseDatabaseForm(w, r, site); refused || err != nil {
 		return "", false, err
 	}
-	name := r.PostForm.Get("name")
+	name, id, _ := strings.Cut(r.PostForm.Get("database"), " ") // see databaseChoice
 	refuse := func(reason string) (string, bool, error) {
 		return "", false, s.renderDatabases(w, r, http.StatusUnprocessableEntity, site, "", databasesTab{DeleteName: name, DeleteError: reason})
 	}
@@ -261,8 +265,11 @@ func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request)
 	// Without the list, the agent still refuses what is not the site's.
 	if list, err := s.databasesOf(r.Context(), site); err == nil {
 		i := slices.IndexFunc(list, func(db api.Database) bool { return db.Name == parsed })
-		if i < 0 {
+		switch {
+		case i < 0:
 			return refuse("The site has no such database.")
+		case list[i].ID != id:
+			return refuse("This database was deleted and created again since you have opened the page. Choose it again if you want to delete the new one.")
 		}
 		user += " " + list[i].User.String()
 	}
@@ -278,11 +285,13 @@ func (s *server) deleteDatabase(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	name, err := ident.ParseDBName(r.PostForm.Get("name"))
+	chosen, id, _ := strings.Cut(r.PostForm.Get("database"), " ") // see databaseChoice
+	name, err := ident.ParseDBName(chosen)
 	if err != nil {
 		return err
 	}
-	return s.startJob(w, r, api.OpDBDrop, api.DBRef{Site: site.Spec.Domain, Name: name},
+	// Between now and its turn, the database can be deleted and created again.
+	return s.startJob(w, r, api.OpDBDrop, api.DBDrop{Site: site.Spec.Domain, Name: name, ID: id},
 		fmt.Sprintf("Delete the database %s of %s", name, site.Spec.Domain))
 }
 
@@ -291,7 +300,7 @@ func (s *server) databaseOf(ctx context.Context, job store.Job) (*store.Site, er
 	if job.Op != api.OpDBDrop {
 		return nil, nil
 	}
-	var ref api.DBRef
+	var ref api.DBDrop
 	if err := json.Unmarshal(job.Payload, &ref); err != nil {
 		return nil, fmt.Errorf("job %d: %w", job.ID, err)
 	}

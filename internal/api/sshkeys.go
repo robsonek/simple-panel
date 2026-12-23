@@ -37,4 +37,6 @@ type SSHKeysStatus struct {
 	// Problem says why nobody can log in although there are keys, or from where
 	// only, and what to do about it. Otherwise it is empty.
 	Problem string
+	// Repairable means that OpSSHKeysApply with the same keys mends Problem.
+	Repairable bool
 }

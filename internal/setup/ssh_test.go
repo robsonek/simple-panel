@@ -549,31 +549,58 @@ func restricted(port string) []string {
 	}
 }
 
-// Whoever connects another way than such a rule allows would be locked out.
+// Whoever connects another way than such a rule allows would be locked out. For SSH the
+// owner may want exactly that, if the rule really is about SSH.
 func TestRestrictedRulesDoNotCountAsOpen(t *testing.T) {
-	for i := range restricted("22") {
+	for i, rule := range restricted("22") {
 		h := newHost(t)
 		for _, port := range []string{"22", "80", "443", "8443"} {
 			h.rules = append(h.rules, restricted(port)[i])
 		}
 		h.mustSetup(answers())
+		limited := !strings.HasSuffix(rule, "22/udp\n") && !strings.HasSuffix(rule, "OpenSSH\n") && !strings.HasSuffix(rule, "22/tcp\n")
+		if got := !slices.Contains(h.rules, "ufw allow 22/tcp comment 'simple-panel: SSH'\n"); got != limited {
+			t.Errorf("%q: SSH only for some: %v, want %v", rule, got, limited)
+		}
 		for _, want := range []string{
-			"ufw allow 22/tcp comment 'simple-panel: SSH'\n", "ufw allow 80/tcp comment 'simple-panel: websites'\n",
+			"ufw allow 80/tcp comment 'simple-panel: websites'\n",
 			"ufw allow 443/tcp comment 'simple-panel: websites'\n", "ufw allow 8443/tcp comment 'simple-panel: panel'\n",
 		} {
 			if !slices.Contains(h.rules, want) {
-				t.Errorf("%q: no %q in %q", restricted("22")[i], want, h.rules)
+				t.Errorf("%q: no %q in %q", rule, want, h.rules)
 			}
 		}
 
 		// Nobody is told that the port is open either.
 		h = ready(t)
-		h.rules = []string{restricted("22")[i]}
+		h.rules = []string{rule}
 		if err := h.load(); err != nil {
 			t.Fatal(err)
 		}
-		if err := h.checkSSHOpen(t.Context()); err == nil || !strings.Contains(err.Error(), "port 22 is not open in the firewall") {
-			t.Errorf("%q: %v", restricted("22")[i], err)
+		err := h.checkSSHOpen(t.Context())
+		if limited && err != nil || !limited && (err == nil || !strings.Contains(err.Error(), "port 22 is not open in the firewall")) {
+			t.Errorf("%q: %v", rule, err)
+		}
+	}
+}
+
+// Behind the rule for some, the owner may have closed the port for all others. In front
+// of it, that keeps out everybody.
+func TestSSHClosedForAllButSome(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		h := newHost(t)
+		h.write(ufw, "")
+		h.rules = []string{officeRule, "ufw deny 22\n"}
+		if !first {
+			slices.Reverse(h.rules)
+		}
+		h.inSession("192.0.2.9", 22)
+		err := h.setup(answers())
+		if first && (err != nil || !h.filtering || slices.ContainsFunc(h.rules, func(r string) bool { return strings.HasPrefix(r, "ufw allow 22/tcp") })) {
+			t.Errorf("%v, active %v, rules %q", err, h.filtering, h.rules)
+		}
+		if !first && (err == nil || !strings.Contains(err.Error(), "ufw delete deny 22") || h.filtering || len(h.rules) != 2) {
+			t.Errorf("%v, active %v, rules %q", err, h.filtering, h.rules)
 		}
 	}
 }

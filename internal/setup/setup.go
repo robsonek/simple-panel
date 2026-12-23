@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"text/template"
@@ -58,6 +59,9 @@ type record struct {
 	SSHConfirmed bool
 	// Finished: every step was done and the secrets were shown.
 	Finished bool
+	// Unfinished are parts whose files a later run has changed, but whose services may
+	// not have read them. See mark.
+	Unfinished []string `json:",omitempty"`
 }
 
 // Setup prepares the server it runs on.
@@ -70,18 +74,22 @@ type Setup struct {
 	steps   []step
 
 	// Tests replace these.
-	root        string
-	owner       func(uid, gid int) (int, int)
-	ensureRepo  func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error
-	install     func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
-	minimal     func(context.Context, sysrun.Runner, rpc.Progress, ...string) error // install without recommended packages
-	nginxBase   func(context.Context, sysrun.Runner, rpc.Progress) error
+	root       string
+	owner      func(uid, gid int) (int, int)
+	ensureRepo func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error
+	install    func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+	minimal    func(context.Context, sysrun.Runner, rpc.Progress, ...string) error // install without recommended packages
+	nginxBase  func(context.Context, sysrun.Runner, rpc.Progress) error
+	// exclusively calls change while the agent changes no site. Whatever has nginx read
+	// its files belongs in there.
 	exclusively func(ctx context.Context, r sysrun.Runner, change func() error) error
 	nameOwner   func(r sysrun.Runner, name ident.Domain) (site string, err error)
 	certify     func(context.Context, sysrun.Runner, rpc.Progress) (complete bool, message string, err error)
 	address     func() (netip.Addr, error)
 	request     func(ctx context.Context, password string) (status int, err error)
 	greeting    func(ctx context.Context, address string) (string, error)
+	getenv      func(string) string
+	self        int // the PID of this process
 }
 
 // New returns a Setup that starts programs with r and tells the user on out what
@@ -99,6 +107,8 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		certify:     agent.CertifyPanel,
 		address:     serverAddress,
 		greeting:    sshd.Greeting,
+		getenv:      os.Getenv,
+		self:        os.Getpid(),
 	}
 	s.request = s.requestPanel
 	s.steps = []step{
@@ -175,6 +185,9 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 		return errors.New("the setup of this server has finished with other values. To change the domain, run: simple-panel domain NAME. The e-mail address and the administrator cannot change afterwards. Run the setup without these flags to check the server")
 	}
 	if err := s.checkAdmin(ctx, answers.AdminUser); err != nil {
+		return err
+	}
+	if err := s.checkKeyIsRead(ctx, answers); err != nil {
 		return err
 	}
 	next := record{Answers: answers}
@@ -266,26 +279,80 @@ func (s *Setup) exists(path string) (bool, error) {
 // ensure writes a file of root unless it is there with this content, mode and
 // group.
 func (s *Setup) ensure(path string, data []byte, mode fs.FileMode, gid int) (changed bool, err error) {
-	uid, gid := s.owner(0, gid)
-	full := s.at(path)
-	if info, err := os.Lstat(full); err == nil && info.Mode() == mode {
-		if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) == uid && int(st.Gid) == gid {
-			old, err := os.ReadFile(full)
-			if err != nil {
-				return false, err
-			}
-			if bytes.Equal(old, data) {
-				return false, nil
-			}
-		}
+	if changed, err = s.differs(path, data, mode, gid); err != nil || !changed {
+		return false, err
 	}
-	return true, sysrun.WriteFile(full, data, mode, uid, gid)
+	uid, gid := s.owner(0, gid)
+	return true, sysrun.WriteFile(s.at(path), data, mode, uid, gid)
 }
 
-// due reports whether services have to read their configuration again. As long as
-// the setup has not finished, nobody knows whether an interrupted run got that
-// far.
-func (s *Setup) due(changed bool) bool { return changed || !s.record.Finished }
+// differs reports whether ensure has to write a file.
+func (s *Setup) differs(path string, data []byte, mode fs.FileMode, gid int) (bool, error) {
+	uid, gid := s.owner(0, gid)
+	info, err := os.Lstat(s.at(path))
+	if err != nil || info.Mode() != mode {
+		return true, nil // if it cannot be written either, that tells why
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != uid || int(st.Gid) != gid {
+		return true, nil
+	}
+	old, err := os.ReadFile(s.at(path))
+	return !bytes.Equal(old, data), err
+}
+
+// put writes the configuration of a part of the server, given as the content of its
+// files by path, and reports whether the services have to read it. If they have, done
+// must follow once they did.
+func (s *Setup) put(part string, files map[string][]byte) (due bool, err error) {
+	changed := false
+	for path, data := range files {
+		differs, err := s.differs(path, data, 0o644, 0)
+		if err != nil {
+			return false, err
+		}
+		changed = changed || differs
+	}
+	if changed {
+		if err := s.mark(part); err != nil {
+			return false, err
+		}
+	}
+	for path, data := range files {
+		if _, err := s.ensure(path, data, 0o644, 0); err != nil {
+			return false, err
+		}
+	}
+	return s.due(part, changed), nil
+}
+
+// mark notes, before the first file of a part changes, that its services will have to
+// read them. If they do not get to it, because that fails or this program is killed,
+// the files look right to the next run, which only then knows that the work is not
+// done. Until the setup has finished for the first time, every run does everything.
+func (s *Setup) mark(part string) error {
+	if !s.record.Finished || slices.Contains(s.record.Unfinished, part) {
+		return nil
+	}
+	next := *s.record
+	next.Unfinished = append(slices.Clone(next.Unfinished), part)
+	return s.save(next)
+}
+
+// done takes the note of mark back.
+func (s *Setup) done(part string) error {
+	if !slices.Contains(s.record.Unfinished, part) {
+		return nil
+	}
+	next := *s.record
+	next.Unfinished = slices.DeleteFunc(slices.Clone(next.Unfinished), func(p string) bool { return p == part })
+	return s.save(next)
+}
+
+// due reports whether the services of a part have to read their configuration again:
+// if it has changed now, or if an earlier run may not have got that far.
+func (s *Setup) due(part string, changed bool) bool {
+	return changed || !s.record.Finished || slices.Contains(s.record.Unfinished, part)
+}
 
 // command runs a program that is given nothing secret, and returns its output.
 func (s *Setup) command(ctx context.Context, path string, args ...string) (string, error) {

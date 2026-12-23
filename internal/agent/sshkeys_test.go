@@ -1132,6 +1132,81 @@ func TestSSHSettingsOfSitesAreCheckedAgain(t *testing.T) {
 	}
 }
 
+// Another file can have come before the drop-in since that was loaded. If then only the
+// script of the sessions is out of date, sshd needs no reload, but the sessions of the
+// site would still not get into the sandbox.
+func TestSSHSettingsAreCheckedWhenOnlyTheScriptChanges(t *testing.T) {
+	for _, path := range []string{sshSession, sshProfile} {
+		s := newSSHServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec) // sshd knows the drop-in, and nobody has access yet
+		s.write("/etc/ssh/sshd_config.d/00-office.conf", "Match User sp_*\n ForceCommand none\n")
+		s.readSSH()
+		s.write(path, "# of an earlier version\n")
+		s.reset()
+		_, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		if err == nil || !strings.Contains(err.Error(), "00-office.conf") || !strings.Contains(err.Error(), "ForceCommand none") {
+			t.Errorf("%s: %v", path, err)
+		}
+		if ok, _ := s.exists(sshKeysPath(spec.User.String())); ok {
+			t.Errorf("%s: the key was let in", path)
+		}
+		if shell, err := s.shellOf(spec.User.String()); err != nil || shell == sshShell {
+			t.Errorf("%s: the shell is %s, %v", path, shell, err)
+		}
+		if strings.Contains(strings.Join(s.lines(), "\n"), "ssh.service") {
+			t.Errorf("%s: sshd was reloaded for nothing: %q", path, s.lines())
+		}
+
+		if err := os.Remove(s.at("/etc/ssh/sshd_config.d/00-office.conf")); err != nil {
+			t.Fatal(err)
+		}
+		s.readSSH()
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		if problem := s.keysStatus(spec).Problem; problem != "" {
+			t.Errorf("%s: %s", path, problem)
+		}
+	}
+}
+
+// What the page offers to repair, applying the same keys has to repair.
+func TestApplyingTheKeysMendsWhatIsRepairable(t *testing.T) {
+	for name, tt := range map[string]struct {
+		damage     func(s *sshServer, user string)
+		repairable bool
+	}{
+		"no script":     {func(s *sshServer, _ string) { os.Remove(s.at(sshSession)) }, true},
+		"no drop-in":    {func(s *sshServer, _ string) { os.Remove(s.at(sshDropIn)); s.readSSH() }, true},
+		"mode of keys":  {func(s *sshServer, user string) { os.Chmod(s.at(sshKeysPath(user)), 0o600) }, true},
+		"another shell": {func(s *sshServer, user string) { s.ensureShell(s.t.Context(), user, noShell) }, true},
+		"no bubblewrap": {func(s *sshServer, _ string) { os.Remove(s.at(bubblewrap)) }, false},
+		"only some addresses": {func(s *sshServer, _ string) {
+			s.write("/etc/ssh/sshd_config.d/00-x.conf", "AllowUsers admin sp_*@192.0.2.0/24\n")
+			s.readSSH()
+		}, false},
+	} {
+		s := newSSHServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		if status := s.keysStatus(spec); status.Problem != "" || status.Repairable {
+			t.Fatalf("%s: before: %+v", name, status)
+		}
+		tt.damage(s, spec.User.String())
+		if status := s.keysStatus(spec); status.Problem == "" || status.Repairable != tt.repairable {
+			t.Errorf("%s: %+v", name, status)
+		}
+		if !tt.repairable {
+			continue
+		}
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		if status := s.keysStatus(spec); status.Problem != "" || status.Repairable {
+			t.Errorf("%s: after applying the keys: %+v", name, status)
+		}
+	}
+}
+
 func TestListsOfUsersInMatchBlocks(t *testing.T) {
 	for content, want := range map[string]string{
 		"Match User *\n AllowUsers admin\n":               `"AllowUsers admin sp_*"`,

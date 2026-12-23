@@ -29,6 +29,11 @@ func (s *Setup) firewall(ctx context.Context) error {
 	if err := s.closeOldSSH(ctx); err != nil {
 		return err
 	}
+	if limits, err := s.sshLimits(ctx); err != nil {
+		return err
+	} else if limits != "" {
+		s.note(limits + ". The setup leaves that as it is")
+	}
 	state, err := s.command(ctx, ufw, "status", "verbose")
 	if err != nil {
 		return err
@@ -36,9 +41,15 @@ func (s *Setup) firewall(ctx context.Context) error {
 	if strings.Contains(state, "Status: active\n") && strings.Contains(state, "\nDefault: deny (incoming)") {
 		return nil
 	}
-	// sshd may listen elsewhere by now. If so, this is the last moment.
+	// sshd may listen elsewhere by now, or somebody may have come from another address.
+	// If so, this is the last moment.
 	if err := errors.Join(s.openSSH(ctx)); err != nil {
 		return err
+	}
+	if reason, err := s.checkSSHLimits(ctx); err != nil {
+		return err
+	} else if reason != "" {
+		return errors.New(reason)
 	}
 	for _, args := range [][]string{{"default", "deny", "incoming"}, {"--force", "enable"}} {
 		if _, err := s.command(ctx, ufw, args...); err != nil {
@@ -84,6 +95,14 @@ func (s *Setup) openSSH(ctx context.Context) (firewall, ssh error) {
 	return s.open(ctx, sshPurpose, rules...), errors.Join(runningErr, confErr)
 }
 
+// onlySomeGetIn reports whether the owner lets only some people in at a port of SSH.
+// That stays so: it must not become everybody.
+func onlySomeGetIn(rules firewall.Rules, port string) bool {
+	number, err := strconv.Atoi(port)
+	_, some := whoGetsIn(sshRules(rules, number))
+	return err == nil && some
+}
+
 // checkSSHOpen makes sure that the firewall, if it is on, lets in every port of
 // SSH. Its error names all that are closed.
 func (s *Setup) checkSSHOpen(ctx context.Context) error {
@@ -101,6 +120,9 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 	var closed []string
 	for _, port := range ports {
 		number := strconv.Itoa(port)
+		if onlySomeGetIn(rules, number) {
+			continue
+		}
 		if open, by, certain := rules.Port(number, "tcp"); by != nil {
 			closed = append(closed, closing{by, certain, []string{number + "/tcp"}}.String())
 		} else if !open {
@@ -217,7 +239,7 @@ func (s *Setup) checkFirewall(ctx context.Context) ([]string, error) {
 	for _, port := range append(ports, "80/tcp", "443/tcp", "443/udp", panelPort+"/tcp") {
 		number, proto, _ := strings.Cut(port, "/")
 		_, by, certain := rules.Port(number, proto)
-		if by == nil {
+		if by == nil || slices.Contains(ports, port) && onlySomeGetIn(rules, number) {
 			continue
 		}
 		if i := slices.IndexFunc(found, func(c closing) bool { return c.rule == by && c.certain == certain }); i >= 0 {
@@ -245,6 +267,9 @@ func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error
 		number, proto, _ := strings.Cut(port, "/")
 		// The owner may have chosen to limit the connections, or opened more ports.
 		open, by, certain := rules.Port(number, proto)
+		if purpose == sshPurpose && onlySomeGetIn(rules, number) {
+			continue
+		}
 		if by != nil {
 			closed = errors.Join(closed, errClosed{closing{by, certain, []string{port}}})
 			continue
