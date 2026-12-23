@@ -140,6 +140,7 @@ func newServer(t *testing.T) *server {
 		"/etc/passwd":          "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\n",
 		"/etc/group":           "root:x:0:\nwww-data:x:33:\n",
 		"/etc/resolv.conf":     "nameserver 127.0.0.53\n",
+		"/proc/uptime":         "1000.00 900.00\n",
 		"/proc/self/mountinfo": "22 1 254:1 / / rw - ext4 /dev/vda1 rw\n",
 		"/usr/sbin/nginx":      "",
 		"/usr/sbin/php-fpm8.3": "",

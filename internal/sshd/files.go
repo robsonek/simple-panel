@@ -158,32 +158,57 @@ func (l Line) Where() string {
 	return text
 }
 
+// someConnections reports whether the line may count for some connections of a user
+// only, because its Match block names more than users and groups.
+func (l Line) someConnections() bool {
+	if l.Match == "" {
+		return false
+	}
+	criteria := fieldsOf(l.Match)[1:]
+	for i := 0; i < len(criteria); i++ {
+		switch strings.ToLower(criteria[i]) {
+		case "all", "invalid-user":
+		case "user", "group":
+			i++ // its value
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// addList adds the line to the lists of who can log in, if it is one of them.
+func (c *Config) addList(l Line) {
+	for keyword, list := range map[string]*[]string{
+		"allowusers": &c.AllowUsers, "denyusers": &c.DenyUsers, "allowgroups": &c.AllowGroups, "denygroups": &c.DenyGroups,
+	} {
+		if strings.EqualFold(l.Keyword, keyword) {
+			*list = append(*list, l.Args...)
+		}
+	}
+}
+
 // keptOutBySome says which Match block keeps a user out on some connections, for
-// example from certain addresses, or returns "".
+// example from certain addresses, or returns "". The lists of all blocks that apply
+// to a connection add up.
 func keptOutBySome(lines []Line, name string, groups []string) string {
 	type block struct{ file, match string }
-	lists := map[block]*Config{}
+	some := map[block]*Config{} // each with the lists that always apply
 	for _, line := range lines {
-		if line.Match == "" || !line.MayApply(name, groups) {
-			continue
+		if line.someConnections() && line.MayApply(name, groups) {
+			some[block{line.File, line.Match}] = &Config{}
 		}
-		at := block{line.File, line.Match}
-		if lists[at] == nil {
-			lists[at] = &Config{}
-		}
-		switch c := lists[at]; strings.ToLower(line.Keyword) {
-		case "allowusers":
-			c.AllowUsers = append(c.AllowUsers, line.Args...)
-		case "denyusers":
-			c.DenyUsers = append(c.DenyUsers, line.Args...)
-		case "allowgroups":
-			c.AllowGroups = append(c.AllowGroups, line.Args...)
-		case "denygroups":
-			c.DenyGroups = append(c.DenyGroups, line.Args...)
+	}
+	for at, c := range some {
+		for _, line := range lines {
+			always := line.Match != "" && !line.someConnections() && line.MayApply(name, groups)
+			if always || at == (block{line.File, line.Match}) {
+				c.addList(line)
+			}
 		}
 	}
 	for _, line := range lines {
-		if c := lists[block{line.File, line.Match}]; line.Match != "" && c != nil {
+		if c := some[block{line.File, line.Match}]; c != nil {
 			if where, directive := c.Access(name, groups); where != Always && strings.EqualFold(line.Keyword, directive) {
 				return fmt.Sprintf("SSH does not let %s in on some connections, because %s.", name, line.Where())
 			}

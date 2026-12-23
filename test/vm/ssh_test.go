@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -18,8 +19,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	gossh "golang.org/x/crypto/ssh"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
@@ -267,6 +271,7 @@ func TestSiteSSH(t *testing.T) {
 	}
 
 	checkLoginInProgress(t, a, public)
+	checkStrangers(t, public)
 	checkServerThatKeepsSitesOut(t, a, public)
 	checkReloads(t, a, public)
 	checkUnreadChanges(t, b, public)
@@ -738,6 +743,10 @@ func checkServerThatKeepsSitesOut(t *testing.T, a api.SiteSpec, public string) {
 	if out, code := ola.run("id"); code != 0 || keysStatus(t, a).Problem != "" {
 		t.Errorf("after the advice for the Match block: exit %d %s", code, out)
 	}
+	users("Match User *\n    AllowUsers boss\nMatch User sp_*\n    AllowUsers sp_*\n    AcceptEnv LC_ALL\n") // they add up
+	if out, code := ola.run("id"); code != 0 || keysStatus(t, a).Problem != "" {
+		t.Errorf("two lists: exit %d %s, problem %q", code, out, keysStatus(t, a).Problem)
+	}
 	const early = "/etc/ssh/sshd_config.d/00-office.conf"
 	if err := os.WriteFile(early, []byte("Match LocalPort 2222\n    ForceCommand none\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -840,6 +849,98 @@ func checkLoginInProgress(t *testing.T, a api.SiteSpec, public string) {
 		}
 	}
 	applyKeys(t, a, public)
+}
+
+// checkStrangers has several clients that name the user of a site all the time but
+// have no valid key. They must not keep the sessions of a removed key open, or
+// anybody from changing the site.
+func checkStrangers(t *testing.T, public string) {
+	t.Helper()
+	spec := phpSpec(t, "crowd.test", "8.4")
+	mustApply(t, spec)
+	const other = "/root/sp-test-jan"
+	otherPublic, err := os.ReadFile(other + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	applyKeys(t, spec, public, strings.TrimSpace(string(otherPublic)))
+	session, _, out := visitorOf{t, clientIP(6), spec, other}.start("echo in; sleep 600")
+	eventually(t, "the session is open", func() bool { return strings.Contains(out.String(), "in\n") })
+
+	// They come all the time, each from an address of its own, name the user and
+	// look for a key for a while.
+	const crowd = "fd00:5:1::"
+	output(t, "/usr/sbin/ip", "-n", outside, "route", "add", "local", crowd+"/64", "dev", "lo")
+	output(t, "/usr/sbin/ip", "route", "add", crowd+"/64", "via", "fd00:5::2")
+	output(t, "/usr/sbin/ip", "netns", "exec", outside, "/usr/sbin/sysctl", "--quiet", "--write", "net.ipv6.ip_nonlocal_bind=1")
+	named := func(from, host string, wait time.Duration) {
+		conn, err := dialOutside(context.Background(), from, "tcp", net.JoinHostPort(host, "22"))
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		gossh.NewClientConn(conn, host, &gossh.ClientConfig{
+			User: spec.User.String(), HostKeyCallback: gossh.InsecureIgnoreHostKey(),
+			Auth: []gossh.AuthMethod{gossh.PublicKeysCallback(func() ([]gossh.Signer, error) {
+				time.Sleep(wait)
+				return nil, errors.New("no key")
+			})},
+		})
+	}
+	stop := make(chan struct{})
+	var strangers sync.WaitGroup
+	strangers.Go(func() {
+		for n := 1; ; n++ {
+			select {
+			case <-stop:
+				return
+			case <-time.After(60 * time.Millisecond):
+				strangers.Go(func() { named(fmt.Sprintf("%s%x", crowd, n), serverIPv6, 400*time.Millisecond) })
+			}
+		}
+	})
+	title := "sshd-session: " + spec.User.String() + " \\[priv\\]"
+	waiting := func() int {
+		out, _ := exec.Command("/usr/bin/pgrep", "--count", "--full", title).Output()
+		n, _ := strconv.Atoi(strings.TrimSpace(string(out)))
+		return n
+	}
+	eventually(t, "strangers have named the user", func() bool { return waiting() >= 4 }) // one is the session
+	timed := func(what string, do func()) {
+		t.Helper()
+		began := time.Now()
+		do()
+		t.Logf("%s: %v, %d connections name the user", what, time.Since(began), waiting())
+		if took := time.Since(began); took > 20*time.Second {
+			t.Errorf("%s took %v", what, took)
+		}
+	}
+	strangers.Go(func() { named(clientIP(9), serverIP, 20*time.Second) }) // it is there when the key is removed
+	time.Sleep(time.Second)
+	timed("removing the key", func() { applyKeys(t, spec, public) })
+	if waiting() == 0 {
+		t.Error("nobody names the user any more, so this proves nothing")
+	}
+	// Whoever was cut off can come back at once: it may be the administrator.
+	if out, err := ssh(t, clientIP(9), spec.User.String()+"@"+serverIP, proof{key: "/root/sp-test-ola"}, "true"); err != nil {
+		t.Errorf("an address that was cut off: %v %s", err, out)
+	}
+	ended := make(chan struct{})
+	go func() { session.Wait(); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Error("the session of the removed key goes on")
+	}
+	timed("applying the site", func() { mustApply(t, spec) })
+	checkHealthy(t, spec)
+	uid := siteUser(t, spec).Uid
+	timed("deleting the site", func() { mustDelete(t, spec) })
+	close(stop)
+	strangers.Wait()
+	if left := remains(t, spec, uid); len(left) > 0 {
+		t.Errorf("left of the site: %q", left)
+	}
 }
 
 // checkReloads makes the agent reload sshd several times in a row. When it is done,

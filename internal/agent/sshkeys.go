@@ -59,6 +59,9 @@ const (
 var (
 	sshDelay = 200 * time.Millisecond
 	sshWait  = 20 * time.Second
+
+	// sshEndLimit is how long ending the sessions of a site may take altogether.
+	sshEndLimit = 30 * time.Second
 )
 
 var (
@@ -141,7 +144,7 @@ func (a *Agent) checkSiteSettings(conf sshd.Config) error {
 			continue
 		}
 		name := strings.ToLower(line.Keyword)
-		if name == "challengeresponseauthentication" { // its old name
+		if name == "challengeresponseauthentication" || name == "skeyauthentication" { // its old names
 			name = "kbdinteractiveauthentication"
 		}
 		want, ok := wanted[name]
@@ -149,7 +152,7 @@ func (a *Agent) checkSiteSettings(conf sshd.Config) error {
 			continue
 		}
 		if name == "acceptenv" { // these add up, also those of later blocks
-			if slices.ContainsFunc(line.Args, func(variable string) bool { return !slices.Contains(strings.Fields(want), variable) }) {
+			if !onlyVariables(line.Args, want) {
 				return refuse(line)
 			}
 		} else if before && !strings.EqualFold(strings.Join(line.Args, " "), want) {
@@ -158,7 +161,7 @@ func (a *Agent) checkSiteSettings(conf sshd.Config) error {
 	}
 	for _, s := range siteSSHSettings {
 		got := conf.Setting(s.name)
-		if got == s.want || s.name == "acceptenv" && sameVariables(got, s.want) {
+		if got == s.want || s.name == "acceptenv" && onlyVariables(strings.Fields(got), s.want) {
 			continue
 		}
 		for _, line := range lines {
@@ -172,10 +175,12 @@ func (a *Agent) checkSiteSettings(conf sshd.Config) error {
 	return nil
 }
 
-// sameVariables compares lists of AcceptEnv, in which names may come twice.
-func sameVariables(a, b string) bool {
-	set := func(list string) []string { return slices.Compact(slices.Sorted(strings.FieldsSeq(list))) }
-	return slices.Equal(set(a), set(b))
+// onlyVariables reports whether each entry of a list of AcceptEnv is covered by one
+// of allowed. A pattern is covered by one that matches it as a text.
+func onlyVariables(entries []string, allowed string) bool {
+	return !slices.ContainsFunc(entries, func(entry string) bool {
+		return !slices.ContainsFunc(strings.Fields(allowed), func(pattern string) bool { return sshd.Match(pattern, entry) })
+	})
 }
 
 // ensureSSHServer makes sshd treat the users of sites as sshDropIn says. user is
@@ -451,10 +456,12 @@ func (a *Agent) prepareSSH(ctx context.Context, user string, p rpc.Progress) boo
 
 // repairSSH puts the owner and mode of the keys of a site and its shell right, and
 // finishes the removal of a key. ready is what prepareSSH has returned: without the
-// drop-in, the shell must not let anybody in.
-func (a *Agent) repairSSH(ctx context.Context, user string, uid int, ready bool) error {
+// drop-in, the shell must not let anybody in. Sessions that do not end keep nobody
+// from changing the site.
+func (a *Agent) repairSSH(ctx context.Context, user string, uid int, ready bool, p rpc.Progress) error {
 	if err := a.finishRevocation(ctx, user, uid); err != nil {
-		return err
+		slog.Error("the SSH sessions of a site did not end", "user", user, "error", err)
+		p("Warning: sessions of a removed SSH key may still be open. Apply the SSH keys again to end them.")
 	}
 	keys, err := a.exists(sshKeysPath(user))
 	if err != nil {
@@ -558,32 +565,57 @@ func (a *Agent) removeSSHLimits(ctx context.Context, uid int) error {
 	return a.systemctl(ctx, "daemon-reload")
 }
 
-// endSSHSessions ends all SSH sessions of a user, with everything in them. A login
-// that sshd has accepted just before the key was removed is not in the slice of the
-// user yet, so its process ends first.
+// endSSHSessions ends all SSH sessions of a user, with everything in them, after the
+// keys have changed. A login that sshd has accepted just before is not in the slice
+// of the user yet, so its process ends as well. Connections that began later cannot
+// use a removed key. They must not count, because anybody can keep opening some that
+// only name the user.
 func (a *Agent) endSSHSessions(ctx context.Context, user string, uid int) error {
-	for range 50 {
-		pids, err := a.sshLogins(user, uid)
+	changed, err := a.uptime()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, sshEndLimit)
+	defer cancel()
+	for {
+		pids, err := a.sshLogins(user, uid, changed)
 		if err != nil {
 			return err
 		}
-		if len(pids) == 0 {
-			return a.systemctl(ctx, "stop", userSlice(uid))
+		if len(pids) > 0 {
+			// It fails if one of them has ended by itself. What counts is who is left.
+			a.run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/kill", Args: append([]string{"-KILL", "--"}, pids...)})
 		}
-		// It fails if one of them has ended by itself. What counts is who is left.
-		a.run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/kill", Args: append([]string{"-KILL", "--"}, pids...)})
+		// In every round: one of them may have got into the slice meanwhile.
+		if err := a.systemctl(ctx, "stop", userSlice(uid)); err != nil || len(pids) == 0 {
+			return err
+		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("logins of %s do not end: %w", user, ctx.Err())
 		case <-time.After(sshDelay):
 		}
 	}
-	return fmt.Errorf("logins of %s do not end", user)
 }
 
-// sshLogins returns the processes of sshd in which a user is logging in and that
-// are still outside of the slice of the user.
-func (a *Agent) sshLogins(user string, uid int) ([]string, error) {
+// uptime returns the time since the start of the system in hundredths of a second,
+// which is also how /proc tells when a process has begun.
+func (a *Agent) uptime() (int64, error) {
+	data, err := os.ReadFile(a.at("/proc/uptime"))
+	if err != nil {
+		return 0, err
+	}
+	seconds, _, _ := strings.Cut(string(data), " ")
+	ticks, err := strconv.ParseInt(strings.Replace(seconds, ".", "", 1), 10, 64) // it has two decimals
+	if err != nil {
+		return 0, fmt.Errorf("/proc/uptime: %w", err)
+	}
+	return ticks, nil
+}
+
+// sshLogins returns the processes of sshd that began until then for somebody who has
+// named this user, with or without a key, and that are not in the slice of the user.
+func (a *Agent) sshLogins(user string, uid int, until int64) ([]string, error) {
 	pids, err := a.findProcesses(func(status map[string][]string) bool {
 		return len(status["Uid"]) > 0 && status["Uid"][0] == "0"
 	})
@@ -594,8 +626,22 @@ func (a *Agent) sshLogins(user string, uid int) ([]string, error) {
 		group, _ := os.ReadFile(filepath.Join(dir, "cgroup"))
 		return strings.TrimRight(string(title), "\x00") != "sshd-session: "+user+" [priv]" ||
 			strings.TrimSuffix(program, " (deleted)") != sshd.SessionProgram ||
-			strings.Contains(string(group), "/"+userSlice(uid)+"/")
+			strings.Contains(string(group), "/"+userSlice(uid)+"/") ||
+			startOf(filepath.Join(dir, "stat")) > until
 	}), err
+}
+
+// startOf returns when a process has begun, see uptime, given its file stat. It is 0
+// if that cannot be read, because the process has ended.
+func startOf(stat string) int64 {
+	data, _ := os.ReadFile(stat)
+	// The second field is the name in parentheses, which can have any character.
+	fields := strings.Fields(string(data[bytes.LastIndexByte(data, ')')+1:]))
+	if len(fields) < 20 {
+		return 0
+	}
+	start, _ := strconv.ParseInt(fields[19], 10, 64) // the 22nd of all
+	return start
 }
 
 // revokeSSHKeys takes the keys of a site that are not in keep out of the file of
@@ -635,13 +681,14 @@ func (a *Agent) finishRevocation(ctx context.Context, user string, uid int) erro
 	return a.once(sshSessionsMarker(user), false, func() error { return a.endSSHSessions(ctx, user, uid) })
 }
 
-// removeSSH ends the SSH access of a site that is being deleted.
+// removeSSH ends the SSH access of a site that is being deleted. Sessions that do not
+// end are no reason to stop: all processes of the user are killed next.
 func (a *Agent) removeSSH(ctx context.Context, user string, uid int) error {
 	if err := a.remove(sshKeysPath(user)); err != nil {
 		return err
 	}
 	if err := a.endSSHSessions(ctx, user, uid); err != nil {
-		return err
+		slog.Warn("the SSH sessions of a site did not end", "user", user, "error", err)
 	}
 	return a.remove(markerPath(sshSessionsMarker(user)))
 }

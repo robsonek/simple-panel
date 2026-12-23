@@ -864,6 +864,36 @@ func TestKeysAreRemovedBeforeAnythingIsRefused(t *testing.T) {
 	}
 }
 
+const sshdGroup = "/system.slice/ssh.service"
+
+// connection adds a process of sshd that serves somebody who has named a user. It
+// began so many hundredths of a second after the start of the system, which is
+// 1000 seconds ago.
+func (s *sshServer) connection(pid, user string, started int) {
+	s.process(pid, "0", "sshd-session: "+user+" [priv]", sshd.SessionProgram, sshdGroup, started)
+}
+
+func (s *sshServer) process(pid, uid, title, exe, group string, started int) {
+	s.t.Helper()
+	dir := "/proc/" + pid
+	s.write(dir+"/status", "Name:\tsshd-session\nState:\tS (sleeping)\nUid:\t"+uid+"\t"+uid+"\t"+uid+"\t"+uid+"\n")
+	s.write(dir+"/stat", fmt.Sprintf("%s (a ) b) S 1 1 1 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 %d 1 1\n", pid, started))
+	s.write(dir+"/cmdline", title+"\x00\x00\x00")
+	s.write(dir+"/cgroup", "0::"+group+"\n")
+	if err := os.Symlink(exe, s.at(dir+"/exe")); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// killed returns the processes that a command line kills, or nil.
+func killed(line string) []string {
+	pids, ok := strings.CutPrefix(line, "/usr/bin/kill -KILL -- ")
+	if !ok || strings.HasPrefix(pids, "-") {
+		return nil
+	}
+	return strings.Fields(pids)
+}
+
 // sshd has accepted the key a moment ago, but the session has not begun yet, so it
 // is not in the slice that is stopped.
 func TestRemovalOfASSHKeyEndsLoginsInProgress(t *testing.T) {
@@ -872,25 +902,17 @@ func TestRemovalOfASSHKeyEndsLoginsInProgress(t *testing.T) {
 	user := spec.User.String()
 	s.apply(spec)
 	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
-	process := func(pid, uid, title, exe, group string) {
-		dir := "/proc/" + pid
-		s.write(dir+"/status", "Name:\tsshd-session\nState:\tS (sleeping)\nUid:\t"+uid+"\t"+uid+"\t"+uid+"\t"+uid+"\n")
-		s.write(dir+"/cmdline", title+"\x00\x00\x00")
-		s.write(dir+"/cgroup", "0::"+group+"\n")
-		if err := os.Symlink(exe, s.at(dir+"/exe")); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const service, program = "/system.slice/ssh.service", "/usr/lib/openssh/sshd-session"
-	process("701", "0", "sshd-session: "+user+" [priv]", program, service)
-	process("702", "0", "sshd-session: "+user+" [priv]", program, "/user.slice/user-20000.slice/session-3.scope") // the slice sees to it
-	process("703", "0", "sshd-session: "+user+"x [priv]", program, service)
-	process("704", "0", "sshd-session: admin [priv]", program, service)
-	process("705", "33", "sshd-session: "+user+" [priv]", program, service) // anybody can call himself that
-	process("706", "0", "sshd-session: "+user+" [priv]", "/usr/bin/vim", service)
+	s.connection("701", user, 99_900)
+	s.process("702", "0", "sshd-session: "+user+" [priv]", sshd.SessionProgram, "/user.slice/user-20000.slice/session-3.scope", 99_900) // the slice sees to it
+	s.connection("703", user+"x", 99_900)
+	s.connection("704", "admin", 99_900)
+	s.process("705", "33", "sshd-session: "+user+" [priv]", sshd.SessionProgram, sshdGroup, 99_900) // anybody can call himself that
+	s.process("706", "0", "sshd-session: "+user+" [priv]", "/usr/bin/vim", sshdGroup, 99_900)
+	s.connection("707", user, 100_001) // too late for the removed key
+	s.connection("708", user, 100_000)
 	s.reset()
 	s.before = func(line string) {
-		if pid, ok := strings.CutPrefix(line, "/usr/bin/kill -KILL -- "); ok {
+		for _, pid := range killed(line) {
 			if s.has("/etc/ssh/authorized_keys.d/" + user) {
 				t.Error("killed while the key still counts")
 			}
@@ -899,13 +921,92 @@ func TestRemovalOfASSHKeyEndsLoginsInProgress(t *testing.T) {
 	}
 	s.mustApplyKeys(spec)
 	lines := s.lines()
-	kill, stop := slices.Index(lines, "/usr/bin/kill -KILL -- 701"), slices.Index(lines, systemctl+" stop user-20000.slice")
+	kill, stop := slices.Index(lines, "/usr/bin/kill -KILL -- 701 708"), slices.Index(lines, systemctl+" stop user-20000.slice")
 	if kill < 0 || stop < kill {
 		t.Errorf("%q", lines)
 	}
-	for _, pid := range []string{"702", "703", "704", "705", "706"} {
+	for _, pid := range []string{"702", "703", "704", "705", "706", "707"} {
 		if !s.has("/proc/" + pid) {
 			t.Errorf("process %s was killed", pid)
+		}
+	}
+}
+
+// Whoever knows the domain knows the user, and can connect all the time without
+// any key.
+func TestStrangersDoNotKeepSessionsOpen(t *testing.T) {
+	s := newSSHServer(t)
+	spec := phpSite(t, "a.test")
+	user := spec.User.String()
+	s.apply(spec)
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan))
+	next := 800
+	arrive := func(started int) {
+		s.connection(fmt.Sprint(next), user, started)
+		next++
+	}
+	arrive(99_990)
+	s.before = func(line string) {
+		for _, pid := range killed(line) {
+			os.RemoveAll(s.at("/proc/" + pid))
+		}
+		if strings.HasPrefix(line, "/usr/bin/kill") || strings.Contains(line, " stop user-") {
+			arrive(100_000 + next)
+		}
+	}
+	s.reset()
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	if !slices.Contains(s.lines(), systemctl+" stop user-20000.slice") {
+		t.Errorf("%q", s.lines())
+	}
+	s.apply(spec)
+	if err := s.delete(spec); err != nil {
+		t.Error(err)
+	}
+}
+
+// Even a login that cannot be ended keeps nobody from changing the site.
+func TestEndingSSHSessionsIsBounded(t *testing.T) {
+	old := sshEndLimit
+	sshEndLimit = 50 * time.Millisecond
+	t.Cleanup(func() { sshEndLimit = old })
+	const stop = systemctl + " stop user-20000.slice"
+	for name, breakIt := range map[string]func(*sshServer, api.SiteSpec){
+		"a login that stays": func(s *sshServer, spec api.SiteSpec) { s.connection("900", spec.User.String(), 1) },
+		"systemd hangs":      func(s *sshServer, _ api.SiteSpec) { s.hang = func(line string) bool { return line == stop } },
+		"systemd refuses":    func(s *sshServer, _ api.SiteSpec) { s.fail[stop] = "no" },
+	} {
+		s := newSSHServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan))
+		breakIt(s, spec)
+		s.reset()
+		// Nobody is told that the key is gone for good while a session may be open.
+		if _, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+		if n := strings.Count(strings.Join(s.lines(), "\n"), stop); n == 0 || name == "a login that stays" && n < 2 {
+			t.Errorf("%s: the slice was stopped %d times", name, n)
+		}
+		for _, enabled := range []bool{true, false} {
+			spec.Enabled = enabled
+			var progress []string
+			if _, err := s.applySite(t.Context(), spec, func(m string) { progress = append(progress, m) }); err != nil {
+				t.Errorf("%s: apply, enabled %v: %v", name, enabled, err)
+			}
+			if text := strings.Join(progress, "\n"); !strings.Contains(text, "sessions of a removed SSH key") {
+				t.Errorf("%s: nothing about the sessions: %s", name, text)
+			}
+		}
+		if s.files(unfinishedDir) != sshSessionsMarker(spec.User.String()) {
+			t.Errorf("%s: markers %q", name, s.files(unfinishedDir))
+		}
+		if err := s.delete(spec); err != nil {
+			t.Errorf("%s: delete: %v", name, err)
+		}
+		if marker := s.files(unfinishedDir); marker != "" || strings.Contains(s.read("/etc/passwd"), spec.User.String()) {
+			t.Errorf("%s: left of the site: markers %q", name, marker)
 		}
 	}
 }
@@ -990,6 +1091,7 @@ func TestSSHSettingsOfSitesAreCheckedAgain(t *testing.T) {
 		"Match LocalPort 2222\n ForceCommand none\n":                                                  true,
 		"Match User sp_*,admin Address 192.0.2.7\n PasswordAuthentication yes\n":                      true,
 		"Match Address 192.0.2.7\n ChallengeResponseAuthentication yes\n":                             true,
+		"Match Address 192.0.2.7\n SkeyAuthentication yes\n":                                          true,
 		"PermitUserEnvironment yes\n":                                                                 true,
 		"Match User admin Address 192.0.2.0/24\n AllowTcpForwarding yes\n":                            false,
 		"Match User !sp_*,* Address 192.0.2.7\n AllowTcpForwarding yes\n":                             false,
@@ -1012,9 +1114,11 @@ func TestSSHSettingsOfSitesAreCheckedAgain(t *testing.T) {
 	// Blocks after ours change nothing, because the first one counts. Only AcceptEnv
 	// adds up.
 	for content, refused := range map[string]bool{
-		"Match Address 192.0.2.0/24\n AllowTcpForwarding yes\n":    false,
-		"Match Address 192.0.2.0/24\n AcceptEnv LANG LD_PRELOAD\n": true,
-		"Match Address 192.0.2.0/24\n AcceptEnv LANG\n":            false,
+		"Match Address 192.0.2.0/24\n AllowTcpForwarding yes\n":     false,
+		"Match Address 192.0.2.0/24\n AcceptEnv LANG LD_PRELOAD\n":  true,
+		"Match Address 192.0.2.0/24\n AcceptEnv LANG LC_ALL LC_?\n": false,
+		"Match all\n AcceptEnv LC_ALL LC_*\n":                       false,
+		"Match Address 192.0.2.0/24\n AcceptEnv L*\n":               true,
 	} {
 		s := newSSHServer(t)
 		spec := phpSite(t, "a.test")
@@ -1033,8 +1137,12 @@ func TestListsOfUsersInMatchBlocks(t *testing.T) {
 		"Match User *\n AllowUsers admin\n":               `"AllowUsers admin sp_*"`,
 		"Match all\n DenyUsers sp_* bad\n":                `"DenyUsers bad"`,
 		"Match Address 192.0.2.0/24\n AllowUsers admin\n": "192.0.2.0/24",
-		"Match User admin\n AllowUsers admin\n":           "",
-		"Match Address 192.0.2.0/24\n AllowUsers sp_*\n":  "",
+		// The lists of all blocks that apply add up.
+		"Match User *\n AllowUsers admin\nMatch User sp_*\n AllowUsers sp_*\n":               "",
+		"Match Address 192.0.2.0/24\n AllowUsers admin\nMatch User sp_*\n AllowUsers sp_*\n": "",
+		"Match Address 192.0.2.0/24\n DenyUsers sp_*\nMatch User sp_*\n AllowUsers sp_*\n":   "192.0.2.0/24",
+		"Match User admin\n AllowUsers admin\n":                                              "",
+		"Match Address 192.0.2.0/24\n AllowUsers sp_*\n":                                     "",
 	} {
 		s := newSSHServer(t)
 		s.write("/etc/ssh/sshd_config.d/60-users.conf", content)
