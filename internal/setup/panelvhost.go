@@ -48,10 +48,6 @@ const (
 // panel makes nginx answer on port 8443. Until there is a file with a password,
 // it lets nobody in.
 func (s *Setup) panel(ctx context.Context) error {
-	renewed, err := s.certificate()
-	if err != nil {
-		return err
-	}
 	conf := render("panel.conf", map[string]any{
 		"Domain":           s.record.Domain.String(),
 		"Certificate":      panelCertificate,
@@ -66,20 +62,32 @@ func (s *Setup) panel(ctx context.Context) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if !s.due(renewed || string(present) != string(conf)) {
+	if !s.due("panel", !s.usableCertificate() || string(present) != string(conf)) {
 		return nil
 	}
-	return agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
-		uid, gid := s.owner(0, 0)
-		return txn.WriteOwned(s.at(panelConf), conf, 0o644, uid, gid)
+	if err := s.mark("panel"); err != nil {
+		return err
+	}
+	err = s.exclusively(ctx, s.run, func() error {
+		if err := s.certificate(); err != nil {
+			return err
+		}
+		return agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+			uid, gid := s.owner(0, 0)
+			return txn.WriteOwned(s.at(panelConf), conf, 0o644, uid, gid)
+		})
 	})
+	if err != nil {
+		return err
+	}
+	return s.done("panel")
 }
 
 // certificate makes sure that the panel has one. Any that is valid is kept, also
 // if it is not self-signed.
-func (s *Setup) certificate() (changed bool, err error) {
+func (s *Setup) certificate() error {
 	if s.usableCertificate() {
-		return false, nil
+		return nil
 	}
 	s.note("Creating a self-signed certificate")
 	var names []string
@@ -90,16 +98,17 @@ func (s *Setup) certificate() (changed bool, err error) {
 	if address, err := s.address(); err == nil {
 		addresses = []net.IP{address.AsSlice()}
 	} else if len(names) == 0 {
-		return false, err
+		return err
 	}
 	data, err := agent.SelfSigned(names, addresses, time.Now())
 	if err != nil {
-		return false, err
+		return err
 	}
 	if err := os.MkdirAll(s.at(filepath.Dir(panelCertificate)), 0o700); err != nil {
-		return false, err
+		return err
 	}
-	return s.ensure(panelCertificate, data, 0o600, 0)
+	_, err = s.ensure(panelCertificate, data, 0o600, 0)
+	return err
 }
 
 func (s *Setup) usableCertificate() bool {

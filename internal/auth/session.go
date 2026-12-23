@@ -86,11 +86,7 @@ func (s *Service) startSession(ctx context.Context, u store.User, c store.Code) 
 // SessionFromRequest returns the session of a request, or ErrNoSession. A
 // session ends after an hour without requests, and twelve hours after the login.
 func (s *Service) SessionFromRequest(r *http.Request) (*Session, error) {
-	cookie, err := r.Cookie(cookieName)
-	if err != nil {
-		return nil, ErrNoSession
-	}
-	session, err := s.liveSession(r.Context(), tokenHash(cookie.Value))
+	session, err := s.requestSession(r)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +95,29 @@ func (s *Service) SessionFromRequest(r *http.Request) (*Session, error) {
 			return nil, err
 		}
 	}
-	return &Session{UserID: session.User.ID, Login: session.User.Login, tokenHash: session.TokenHash}, nil
+	return newSession(session), nil
+}
+
+// PeekSession is SessionFromRequest for a request that the browser makes by itself,
+// again and again. The session does not live longer for it: nobody may be there.
+func (s *Service) PeekSession(r *http.Request) (*Session, error) {
+	session, err := s.requestSession(r)
+	if err != nil {
+		return nil, err
+	}
+	return newSession(session), nil
+}
+
+func newSession(s store.Session) *Session {
+	return &Session{UserID: s.User.ID, Login: s.User.Login, tokenHash: s.TokenHash}
+}
+
+func (s *Service) requestSession(r *http.Request) (store.Session, error) {
+	cookie, err := r.Cookie(cookieName)
+	if err != nil {
+		return store.Session{}, ErrNoSession
+	}
+	return s.liveSession(r.Context(), tokenHash(cookie.Value))
 }
 
 func (s *Service) liveSession(ctx context.Context, hash []byte) (store.Session, error) {

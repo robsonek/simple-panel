@@ -109,4 +109,20 @@ for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*)
 	if files := c.files("dist"); files["/dist/repo/dists/stable/InRelease"] == "" || files["/dist/release/1.2.0/simple-panel_1.2.0_arm64.deb"] == "" {
 		t.Errorf("the repository or a package is not where it belongs: %v", slices.Sorted(maps.Keys(files)))
 	}
+
+	// Only one release at a time: the next one compares its version with what is there.
+	lock := filepath.Join(c.dir, "dist", "repo.lock")
+	if _, err := os.Stat(lock); err == nil {
+		t.Error("the lock is still there")
+	}
+	if err := os.Mkdir(lock, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c.git("commit", "-qam", "y")
+	if out, err := c.run("release.sh", "1.3.0"); err == nil || !strings.Contains(out, "rmdir "+lock) {
+		t.Errorf("another release: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(lock); err != nil {
+		t.Errorf("the lock of somebody else is gone: %v", err)
+	}
 }

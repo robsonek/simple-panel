@@ -41,7 +41,7 @@ func (s *Setup) nginx(ctx context.Context) error {
 	if err := s.packages(ctx, "nginx"); err != nil {
 		return err
 	}
-	return s.nginxBase(ctx, s.run, s.note)
+	return s.exclusively(ctx, s.run, func() error { return s.nginxBase(ctx, s.run, s.note) })
 }
 
 // php installs the version for new sites. Once the setup has finished, the panel
@@ -67,14 +67,14 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	if err := os.MkdirAll(s.at("/etc/mysql/mariadb.conf.d"), 0o755); err != nil {
 		return err
 	}
-	changed, err := s.ensure(mariadbConf, render("mariadb.cnf", nil), 0o644, 0)
+	due, err := s.put("mariadb", map[string][]byte{mariadbConf: render("mariadb.cnf", nil)})
 	if err != nil {
 		return err
 	}
 	if err := s.packages(ctx, "mariadb-server"); err != nil {
 		return err
 	}
-	if !s.due(changed) {
+	if !due {
 		return nil
 	}
 	if _, err := s.command(ctx, systemctl, "restart", "mariadb.service"); err != nil {
@@ -89,5 +89,5 @@ func (s *Setup) mariadb(ctx context.Context) error {
 			return fmt.Errorf("MariaDB listens at more than 127.0.0.1, although %s forbids it", mariadbConf)
 		}
 	}
-	return nil
+	return s.done("mariadb")
 }
