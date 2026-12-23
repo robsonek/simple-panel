@@ -5,8 +5,9 @@ set -e
 case "$1" in
 remove | deconfigure)
 	if [ -d /run/systemd/system ]; then
-		# The sockets too, or a connection would start a service again.
-		systemctl stop simple-panel.socket simple-panel-agent.socket \
+		# The sockets too, or a connection would start a service again. This asks
+		# /usr/sbin/policy-rc.d first.
+		deb-systemd-invoke stop simple-panel.socket simple-panel-agent.socket \
 			simple-panel.service simple-panel-agent.service || true
 	fi
 	;;

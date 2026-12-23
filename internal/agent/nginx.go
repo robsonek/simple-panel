@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -26,6 +27,10 @@ const (
 	nginxMarker = "nginx"
 
 	nginxPID = "/run/nginx.pid"
+
+	// authorities are the certificate authorities that the system trusts, from the
+	// package ca-certificates.
+	authorities = "/etc/ssl/certs/ca-certificates.crt"
 
 	// siteConnections is how many requests nginx serves at once for a site,
 	// including open WebSockets. A proxied one takes two of the 16384 connections
@@ -61,8 +66,10 @@ type vhostData struct {
 	Root                  string
 	Preset, Socket        string // for PHP
 	BodyMB, ReadTimeout   int    // for PHP
-	Proxy                 string
+	Proxy, ProxyHost      string
 	ProxyByName, ProxyTLS bool
+	AnyCertificate        bool   // for ProxyTLS
+	Authorities           string // for ProxyTLS
 }
 
 // vhostFile is the nginx configuration of a site.
@@ -91,6 +98,8 @@ func vhostFile(spec api.SiteSpec) file {
 		scheme, host, _ := strings.Cut(data.Proxy, "://")
 		data.ProxyTLS = scheme == "https"
 		data.ProxyByName = isNamed(host)
+		data.ProxyHost, _, _ = net.SplitHostPort(host)
+		data.AnyCertificate, data.Authorities = spec.AnyCertificate, authorities
 	}
 	return file{path: vhostPath(spec.Domain), data: render("site.conf", data), mode: 0o644}
 }

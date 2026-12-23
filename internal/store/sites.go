@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -24,9 +25,15 @@ var ErrSiteChanged = errors.New("the site was changed meanwhile")
 type ErrDomainTaken struct {
 	Name  ident.Domain
 	Owner string // the domain of the other site
+	// Given means that the other site gave the name up, but the change that does so
+	// has not succeeded, so the server may still use it there.
+	Given bool
 }
 
 func (e *ErrDomainTaken) Error() string {
+	if e.Given {
+		return fmt.Sprintf("%s still belongs to the site %s, until a change of that site without this name has succeeded", e.Name, e.Owner)
+	}
 	return fmt.Sprintf("%s already belongs to the site %s", e.Name, e.Owner)
 }
 
@@ -113,6 +120,9 @@ func (s *Store) CreateSite(ctx context.Context, spec api.SiteSpec, title string,
 // version is the Site.Version that the user saw. If the site has another one by
 // now, the error is ErrSiteChanged and nothing happens. The error can also be
 // ErrNotFound, ErrSiteBusy and *ErrDomainTaken.
+//
+// Names that the site gives up stay its own until the job has succeeded, because the
+// server answers for them until then, and goes on to do so if the job fails.
 func (s *Store) UpdateSite(ctx context.Context, id, version int64, change func(*api.SiteSpec), title string, actorID int64, now time.Time) (Site, error) {
 	var site Site
 	err := s.write(ctx, func(tx *sql.Tx) (err error) {
@@ -134,9 +144,6 @@ func (s *Store) UpdateSite(ctx context.Context, id, version int64, change func(*
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE sites SET spec = ?, updated_at = ? WHERE id = ?", string(data), millis(now), id); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM site_names WHERE site_id = ?", id); err != nil {
 			return err
 		}
 		if err := insertNames(ctx, tx, id, spec); err != nil {
@@ -178,6 +185,22 @@ func forgetDeletedSites(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `DELETE FROM sites WHERE EXISTS (
 		SELECT 1 FROM jobs WHERE jobs.id = last_job_id AND op = ? AND status = 'succeeded')`, api.OpSiteDelete)
 	return err
+}
+
+// releaseNames makes the names available that a site has given up, once this job has
+// applied its spec.
+func releaseNames(ctx context.Context, tx *sql.Tx, jobID int64) error {
+	site, err := siteBy(ctx, tx, "last_job_id", jobID)
+	if errors.Is(err, ErrNotFound) || err == nil && site.Job.Op != api.OpSiteApply {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM site_names WHERE site_id = ?", site.ID); err != nil {
+		return err
+	}
+	return insertNames(ctx, tx, site.ID, site.Spec)
 }
 
 // Sites returns all sites, sorted by domain.
@@ -256,23 +279,28 @@ func siteNames(spec api.SiteSpec) []ident.Domain {
 // table would refuse them too, but not say whose they are.
 func checkNames(ctx context.Context, tx *sql.Tx, id int64, spec api.SiteSpec) error {
 	for _, name := range siteNames(spec) {
-		var owner string
-		err := tx.QueryRowContext(ctx,
-			"SELECT domain FROM site_names JOIN sites ON sites.id = site_id WHERE name = ? AND site_id <> ?",
-			name.String(), id).Scan(&owner)
-		switch {
-		case err == nil:
-			return &ErrDomainTaken{Name: name, Owner: owner}
-		case !errors.Is(err, sql.ErrNoRows):
+		var owner int64
+		err := tx.QueryRowContext(ctx, "SELECT site_id FROM site_names WHERE name = ? AND site_id <> ?", name.String(), id).Scan(&owner)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
 			return err
 		}
+		other, err := siteBy(ctx, tx, "sites.id", owner)
+		if err != nil {
+			return err
+		}
+		return &ErrDomainTaken{Name: name, Owner: other.Spec.Domain.String(), Given: !slices.Contains(siteNames(other.Spec), name)}
 	}
 	return nil
 }
 
+// insertNames reserves the names of a site that it does not have yet. checkNames must
+// have accepted them.
 func insertNames(ctx context.Context, tx *sql.Tx, id int64, spec api.SiteSpec) error {
 	for _, name := range siteNames(spec) {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO site_names (name, site_id) VALUES (?, ?)", name.String(), id); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO site_names (name, site_id) VALUES (?, ?) ON CONFLICT DO NOTHING", name.String(), id); err != nil {
 			return err
 		}
 	}
