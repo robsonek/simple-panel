@@ -91,6 +91,8 @@ func newTLS(t *testing.T) *tlsServer {
 			return 0, "", errors.New("connection refused")
 		case "302":
 			return 302, "", nil
+		case "502":
+			return 502, "", nil
 		default:
 			return 404, answer, nil
 		}
@@ -442,6 +444,39 @@ func TestOnlyRightNamesGoIntoTheCertificate(t *testing.T) {
 	s.uses("aliases removed", spec, api.TLSLetsEncrypt, true, "a.test", "www.a.test")
 }
 
+// A floating address or a proxy can fail for a moment. That is no reason to order
+// a certificate without a name that has one.
+func TestFailedFetchDoesNotTakeANameOut(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"], s.records["b.test"], s.records["c.test"] = ownAddress, "203.0.113.9", ownAddress
+	s.answers["203.0.113.9"] = "file"
+	spec := leSite(t, "a.test", "b.test")
+	s.apply(spec)
+	s.uses("both names", spec, api.TLSLetsEncrypt, true, "a.test", "b.test")
+
+	spec.Aliases = append(spec.Aliases, domain(t, "c.test"))
+	for _, answer := range []string{"none", "502"} {
+		s.answers["203.0.113.9"] = answer
+		s.reset()
+		s.apply(spec)
+		s.wantOrders("the address answers " + answer)
+		if got := s.tls(spec).Names[1]; !got.Covered || got.Problem != "b.test points to 203.0.113.9, this server is 198.51.100.7" {
+			t.Errorf("%s: %+v", answer, got)
+		}
+	}
+	s.reset()
+	s.answers["203.0.113.9"] = "file"
+	s.tendCertificates(t.Context())
+	s.wantOrders("the address works again", "a.test b.test c.test")
+
+	// Somebody else answers, so the name has moved for good.
+	spec.Aliases = append(spec.Aliases, domain(t, "d.test"))
+	s.records["d.test"], s.answers["203.0.113.9"] = ownAddress, "hello"
+	s.reset()
+	s.apply(spec)
+	s.wantOrders("another server", "a.test c.test d.test")
+}
+
 func TestFailedOrderKeepsTheOldCertificate(t *testing.T) {
 	s := newTLS(t)
 	s.records["a.test"], s.records["b.test"] = ownAddress, ownAddress
@@ -617,6 +652,35 @@ func TestLimitForTheWholeServer(t *testing.T) {
 	s.time = s.time.Add(failureWindow)
 	if _, err := s.issue(spec); err != nil {
 		t.Errorf("an hour later: %v", err)
+	}
+}
+
+// A record can be damaged, for example after the disk was full. That is a problem of
+// its site only, and ends with it.
+func TestUnreadableRecordDoesNotStopOthers(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"], s.records["b.test"] = ownAddress, ownAddress
+	broken, fine := leSite(t, "a.test"), leSite(t, "b.test")
+	s.apply(broken)
+	s.write(recordPath(broken.Domain), "{")
+	s.reset()
+	s.apply(fine)
+	s.wantOrders("another site", "b.test")
+	s.uses("another site", fine, api.TLSLetsEncrypt, true)
+
+	if err := s.delete(broken); err != nil {
+		t.Fatal(err)
+	}
+	// One of a site that was deleted before.
+	s.write(recordDir+"/gone.test.json", "")
+	s.tendCertificates(t.Context())
+	for _, name := range []string{"a.test", "gone.test"} {
+		if ok, _ := s.exists(recordPath(domain(t, name))); ok {
+			t.Errorf("the record of %s is left", name)
+		}
+	}
+	if ok, _ := s.exists(renewalConf(broken.Domain)); ok {
+		t.Error("certbot still has the certificate of the deleted site")
 	}
 }
 
@@ -1036,6 +1100,15 @@ func TestSelfTestComesBeforeTheOrder(t *testing.T) {
 	delete(s.answers, "127.0.0.1")
 	s.tendCertificates(t.Context())
 	s.wantOrders("nginx answers", "a.test")
+
+	// Through another address nothing answers then either, which says nothing about
+	// the DNS.
+	s.records["b.test"], s.answers["203.0.113.9"] = "203.0.113.9", "none"
+	s.answers["127.0.0.1"] = "none"
+	other := leSite(t, "b.test")
+	if log := s.applied(other); !strings.Contains(log, "the web server of this server does not answer for b.test on port 80") || strings.Contains(log, "points to") {
+		t.Errorf("progress:\n%s", log)
+	}
 	if files, err := filepath.Glob(s.at(acmeDir + "/.well-known/acme-challenge/*")); err != nil || len(files) > 0 {
 		t.Errorf("left over: %v %v", files, err)
 	}

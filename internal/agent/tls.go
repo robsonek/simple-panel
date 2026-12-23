@@ -996,7 +996,7 @@ func (a *Agent) abandoned(domain ident.Domain) (bool, error) {
 		return false, err
 	}
 	r, err := a.loadRecord(domain)
-	return err == nil && len(r.recent(a.now())) == 0, err
+	return err != nil || len(r.recent(a.now())) == 0, nil // what cannot be read counts for nothing
 }
 
 // ownLineage reports whether certbot has a certificate that the panel has ordered.
@@ -1016,7 +1016,8 @@ func (a *Agent) forgetCertificate(ctx context.Context, domain ident.Domain) erro
 	defer release()
 	r, err := a.loadRecord(domain)
 	if err != nil {
-		return err
+		slog.Warn("certificates: the record of a site cannot be read and is deleted", "domain", domain.String(), "error", err)
+		r = new(certificateRecord)
 	}
 	if attempts := r.recent(a.now()); len(attempts) > 0 {
 		err = a.saveRecord(domain, &certificateRecord{Attempts: attempts, Error: r.Error})
