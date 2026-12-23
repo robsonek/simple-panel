@@ -71,6 +71,7 @@ func (a *Agent) deleteSite(ctx context.Context, ref api.SiteRef, p rpc.Progress)
 		// These belong to root, so the site could not put anything into them.
 		{"Deleting logs and certificates", removeAll(siteLogs(domain))},
 		{"", removeAll(filepath.Dir(certificatePath(domain)))},
+		{"", func() error { return a.remove(passwordPath(domain)) }},
 		{"", func() error { return a.remove(markerPath(tlsMarker(domain))) }},
 		{"", func() error {
 			if err := a.forgetCertificate(ctx, domain); err != nil {

@@ -1,0 +1,256 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/netip"
+	"strings"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// firewallPanel is a panel whose agent knows about the firewall.
+type firewallPanel struct {
+	*panel
+	state    api.FirewallStatus
+	stateErr error
+}
+
+func newFirewallPanel(t *testing.T) *firewallPanel {
+	t.Helper()
+	p := &firewallPanel{panel: signedIn(t), state: api.FirewallStatus{
+		Installed: true, Active: true, Incoming: "deny",
+		Fixed: []api.FixedPort{{Port: "22", Proto: "tcp", Purpose: "SSH", Open: true}, {Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3", Open: true}},
+		Services: []api.Service{
+			{Port: "3000", Proto: "tcp", Program: "node"}, {Port: "3306", Proto: "tcp", Program: "mariadbd", Local: true}, {Port: "5000", Proto: "tcp"},
+		},
+	}}
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if op == api.OpFirewallStatus {
+			return p.state, p.stateErr
+		}
+		return nil, nil
+	})
+	return p
+}
+
+func (p *firewallPanel) rules() store.FirewallRules {
+	p.t.Helper()
+	list, err := p.Store.Firewall(p.t.Context())
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return list
+}
+
+// add fills in the form for a rule, and the page that asks for the code.
+func (p *firewallPanel) add(fields ...string) response {
+	p.t.Helper()
+	res := p.change(p.get("/firewall"), "/firewall", fields...)
+	if res.StatusCode != 200 {
+		p.t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	return p.change(res, "/firewall", codeField, p.code())
+}
+
+func portRule(port, proto, from string) *api.FirewallRule {
+	number, err := ident.ParsePort(port)
+	if err != nil {
+		panic(err)
+	}
+	r := api.FirewallRule{Port: number, Proto: proto}
+	if from != "" {
+		network := netip.MustParsePrefix(from)
+		r.From = &network
+	}
+	return &r
+}
+
+func TestOpenAPort(t *testing.T) {
+	p := newFirewallPanel(t)
+	page := p.get("/firewall")
+	wantText(t, "the page", page, "Firewall", "22/tcp", "SSH", "443/udp", "The panel has opened no other ports")
+
+	res := p.change(page, "/firewall", "port", " 3000 ", "note", "Żółw's app")
+	if res.StatusCode != 200 || len(p.rules().Rules) > 0 {
+		t.Fatalf("without a code: %d", res.StatusCode)
+	}
+	wantText(t, "the question", res, "This opens port 3000/tcp to everybody on the internet", "node listens on this port", "Authentication code")
+	if res := p.change(res, "/firewall", codeField, "000000"); res.StatusCode != 422 || len(p.rules().Rules) > 0 {
+		t.Errorf("a wrong code: %d", res.StatusCode)
+	}
+	if res = p.change(res, "/firewall", codeField, p.code()); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	list := p.rules()
+	if len(list.Rules) != 1 || !list.Rules[0].Same(*portRule("3000", "tcp", "")) || list.Rules[0].Note != "Żółw's app" || list.Apply.Title != "Open port 3000/tcp to everybody" {
+		t.Errorf("%+v %+v", list, list.Apply)
+	}
+	p.wantAudit(fmt.Sprintf("admin | firewall.apply | Open port 3000/tcp to everybody | 192.0.2.1 | queued as job %d", list.Apply.ID))
+	job := fmt.Sprintf("/jobs/%d", list.Apply.ID)
+	if !res.redirectsTo(job) {
+		t.Errorf("leads to %s", res.Header.Get("Location"))
+	}
+	page = p.get("/firewall")
+	wantText(t, "while the job waits", page, "is being applied")
+	if !strings.Contains(page.body, "/firewall/wait?job=") {
+		t.Error("the page does not reload itself")
+	}
+	p.finish(store.JobSucceeded, "")
+	if !strings.Contains(p.get(job).body, `href="/firewall"`) {
+		t.Error("the job does not lead back")
+	}
+
+	res = p.add("port", "27015", "proto", "udp", "source", "192.0.2.9/24")
+	if res.StatusCode != 303 || p.rules().Apply.Title != "Open port 27015/udp to 192.0.2.0/24" {
+		t.Errorf("%d %+v", res.StatusCode, p.rules().Apply)
+	}
+	p.finish(store.JobSucceeded, "")
+	p.state.Rules = []api.FirewallEntry{
+		{Text: "ufw allow 3000/tcp", Own: true, Action: "allow", Rule: portRule("3000", "tcp", "")},
+		{Text: "ufw allow from 192.0.2.0/24 to any port 27015 proto udp", Own: true, Action: "allow", Rule: portRule("27015", "udp", "192.0.2.0/24")},
+		{Text: "ufw deny 25", Action: "deny"},
+	}
+	page = p.get("/firewall")
+	wantText(t, "two rules", page, "3000/tcp", "Żółw's app", "This rule lets in everybody on the internet.", "This rule lets in only 192.0.2.0/24.", "Nothing listens on this port", "ufw deny 25")
+	if strings.Contains(page.text(), "Not on the server") || strings.Contains(page.text(), "Apply the rules again") {
+		t.Errorf("something seems to be missing: %s", page.text())
+	}
+}
+
+func TestFirewallFormErrors(t *testing.T) {
+	p := newFirewallPanel(t)
+	p.add("port", "3000")
+	p.finish(store.JobSucceeded, "")
+	p.state.Rules = []api.FirewallEntry{{Text: "ufw deny 3005/tcp", Action: "deny", Rule: portRule("3005", "tcp", "")}}
+	jobs := p.jobs()
+	for _, tt := range []struct {
+		fields      []string
+		field, want string
+	}{
+		{[]string{"port", ""}, "port", "Enter a port from 1 to 65535."},
+		{[]string{"port", "70000"}, "port", `Invalid port "70000"`},
+		{[]string{"port", "22"}, "port", "Port 22 is used by this server itself (SSH). The setup manages it, so it needs no rule here."},
+		{[]string{"port", "443"}, "port", "Port 443 is used by this server itself"},
+		{[]string{"port", "8443"}, "port", "Port 8443 is used by this server itself"},
+		{[]string{"port", "3000"}, "port", "There is such a rule already."},
+		{[]string{"port", "3005"}, "port", "The firewall has a rule about this already, which the panel has not made and leaves alone: ufw deny 3005/tcp"},
+		{[]string{"port", "3001", "source", "x"}, "source", `Invalid address "x"`},
+		{[]string{"port", "3001", "source", "0.0.0.0/0"}, "source", "Leave this empty to let everybody in."},
+		{[]string{"port", "3001", "note", strings.Repeat("x", 101)}, "note", "Invalid note"},
+		{[]string{"port", "3001", "proto", "icmp"}, "proto", "Choose TCP or UDP."},
+	} {
+		res := p.change(p.get("/firewall"), "/firewall", append(tt.fields, codeField, "000000")...)
+		if res.StatusCode != 422 || !strings.HasPrefix(res.errorAt(tt.field), tt.want) {
+			t.Errorf("%q: %d %q, want %q", tt.fields, res.StatusCode, res.errorAt(tt.field), tt.want)
+		}
+		if tt.field != "proto" && res.form("/firewall").Get(tt.field) != tt.fields[len(tt.fields)-1] {
+			t.Errorf("%q: the form has %q", tt.fields, res.form("/firewall"))
+		}
+	}
+	old := p.get("/firewall")
+	p.add("port", "3001")
+	jobs++
+	res := p.change(old, "/firewall", "port", "3002")
+	if res.StatusCode != 409 || res.form("/firewall").Get("port") != "3002" {
+		t.Errorf("an old page: %d", res.StatusCode)
+	}
+	wantText(t, "an old page", res, "The rules were changed meanwhile, so nothing was done")
+	if p.jobs() != jobs {
+		t.Errorf("%d jobs, want %d", p.jobs(), jobs)
+	}
+}
+
+func TestDescriptionsOfPorts(t *testing.T) {
+	p := newFirewallPanel(t)
+	for port, want := range map[string]string{
+		"3306": "mariadbd listens on this port, but only for programs on this server",
+		"5000": "A program listens on this port",
+		"4000": "Nothing listens on this port",
+	} {
+		wantText(t, port, p.change(p.get("/firewall"), "/firewall", "port", port), want)
+	}
+	wantText(t, "UDP", p.change(p.get("/firewall"), "/firewall", "port", "3000", "proto", "udp"), "Nothing listens on this port")
+	p.stateErr = errors.New("no")
+	wantText(t, "without the agent", p.change(p.get("/firewall"), "/firewall", "port", "3000"), "It is not known whether anything listens on this port")
+}
+
+func TestDeleteAFirewallRule(t *testing.T) {
+	p := newFirewallPanel(t)
+	p.add("port", "3000")
+	p.finish(store.JobSucceeded, "")
+	path := fmt.Sprintf("/firewall/%d/delete", p.rules().Rules[0].ID)
+	old := p.get("/firewall")
+	p.add("port", "3001")
+	p.finish(store.JobSucceeded, "")
+	if res := p.change(old, path); res.StatusCode != 409 || len(p.rules().Rules) != 2 {
+		t.Errorf("an old page: %d", res.StatusCode)
+	}
+	if res := p.change(p.get("/firewall"), path); res.StatusCode != 303 || len(p.rules().Rules) != 1 || p.rules().Apply.Title != "Close port 3000/tcp to everybody" {
+		t.Errorf("%d %+v", res.StatusCode, p.rules().Apply)
+	}
+	if res := p.post(path, firewallVersionField, fmt.Sprint(p.rules().Version())); res.StatusCode != 404 {
+		t.Errorf("a rule that is gone: %d", res.StatusCode)
+	}
+}
+
+func TestFirewallPageTellsTheTruth(t *testing.T) {
+	p := newFirewallPanel(t)
+	p.add("port", "3000")
+	p.add("port", "3001")
+	p.finish(store.JobSucceeded, "")
+	p.finish(store.JobSucceeded, "")
+
+	// Somebody has removed one, and opened the other one himself.
+	p.state.Rules = []api.FirewallEntry{
+		{Text: "ufw allow 3001/tcp", Action: "allow", Rule: portRule("3001", "tcp", "")},
+		{Text: "ufw allow 3009/tcp", Own: true, Action: "allow", Rule: portRule("3009", "tcp", "")},
+	}
+	p.state.Fixed[0].Open = false
+	page := p.get("/firewall")
+	wantText(t, "changed by hand", page, "Not on the server", "by a rule that the panel has not made", "ufw allow 3009/tcp", "Not open to everybody", "Apply the rules again")
+	if res := p.change(page, "/firewall/apply"); res.StatusCode != 303 || p.rules().Apply.Title != "Apply the firewall rules" {
+		t.Errorf("apply: %d %+v", res.StatusCode, p.rules().Apply)
+	}
+	p.finish(store.JobFailed, "ufw has refused a rule")
+	wantText(t, "a failed job", p.get("/firewall"), "Apply the firewall rules: this job failed", "ufw has refused a rule")
+
+	p.state.Incoming = "allow"
+	wantText(t, "another policy", p.get("/firewall"), "lets in every connection that no rule is about")
+	p.state.Active = false
+	wantText(t, "off", p.get("/firewall"), "The firewall is off, so every port of this server can be reached", "sudo simple-panel setup")
+	p.state = api.FirewallStatus{}
+	wantText(t, "not installed", p.get("/firewall"), "This server has no firewall")
+	p.stateErr = errors.New("broken")
+	page = p.get("/firewall")
+	wantText(t, "no agent", page, "It is therefore not known what the firewall really does", "3000/tcp")
+	if strings.Contains(page.text(), "Not on the server") {
+		t.Error("the page claims to know something")
+	}
+}
+
+func TestAtMostAHundredFirewallRules(t *testing.T) {
+	p := newFirewallPanel(t)
+	version := int64(0)
+	for i := range api.MaxFirewallRules {
+		var err error
+		if version, err = p.Store.AddFirewallRule(t.Context(), version, *portRule(fmt.Sprint(1000+i), "tcp", ""), "x", 0, p.time); err != nil {
+			t.Fatal(err)
+		}
+		p.finish(store.JobSucceeded, "")
+	}
+	page := p.get("/firewall")
+	wantText(t, "full", page, "There are 100 rules, the most there can be")
+	res := p.post("/firewall", firewallVersionField, fmt.Sprint(version), "port", "4000", "proto", "tcp")
+	if res.StatusCode != 409 || len(p.rules().Rules) != api.MaxFirewallRules {
+		t.Errorf("one more: %d", res.StatusCode)
+	}
+}

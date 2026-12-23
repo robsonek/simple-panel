@@ -11,6 +11,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"syscall"
 
 	operations "github.com/robsonek/simple-panel/internal/agent"
@@ -63,7 +64,10 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 		defer close(background)
 		a.UpdateNginxBase(ctx)
 		a.UpdateSSH(ctx)
-		a.KeepCertificates(ctx)
+		var loops sync.WaitGroup
+		loops.Go(func() { a.KeepCertificates(ctx) })
+		loops.Go(func() { a.KeepCloudflare(ctx) })
+		loops.Wait()
 	}()
 	log.Info("listening", "socket", ln.Addr().String(), "user", userName)
 	err = server.Serve(ctx, ln)

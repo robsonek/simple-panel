@@ -12,6 +12,8 @@ server {
     error_log /var/log/simple-panel/sites/laravel.test/error.log;
     # Requests of this site at the same time; further ones get status 503.
     limit_conn sites 1000;
+    # The visitor of a request that comes from Cloudflare.
+    include /etc/simple-panel/nginx/cloudflare-trust.conf;
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/lib/simple-panel/acme;

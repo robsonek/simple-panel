@@ -60,6 +60,9 @@ func validate(spec api.SiteSpec) error {
 	default:
 		return rpc.Invalid("the mode of the certificate must be selfsigned, letsencrypt or custom")
 	}
+	if err := spec.Access.Check(append([]ident.Domain{spec.Domain}, spec.Aliases...)); err != nil {
+		return rpc.Invalid(err.Error())
+	}
 	if (spec.PHP != nil) != (spec.Kind == api.KindPHP) {
 		return rpc.Invalid("PHP settings belong to a site of the kind php and to no other")
 	}
@@ -226,8 +229,9 @@ func specFile(spec api.SiteSpec) (file, error) {
 }
 
 // siteFiles returns the files of a site except for certificates, the vhost last.
-// Any of them only refers to files before it.
-func siteFiles(spec api.SiteSpec, gid int, use certificateUse) ([]file, error) {
+// Any of them only refers to files before it. gid is the group of the site, webGID
+// that of nginx.
+func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse) ([]file, error) {
 	record, err := specFile(spec)
 	if err != nil {
 		return nil, err
@@ -236,6 +240,9 @@ func siteFiles(spec api.SiteSpec, gid int, use certificateUse) ([]file, error) {
 	if runsPHP(spec) {
 		pool, service, socket := fpmFiles(spec, gid)
 		files = append(files, pool, sliceFile(spec.Domain, spec.User.String()), socket, service)
+	}
+	if auth := spec.Access.BasicAuth; auth != nil {
+		files = append(files, passwordFile(spec.Domain, *auth, webGID))
 	}
 	return append(files, vhostFile(spec, use)), nil
 }
@@ -284,13 +291,9 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 
 // ensureSiteDirs creates the directories of a site that are in places of root.
 func (a *Agent) ensureSiteDirs(spec api.SiteSpec, uid int) error {
-	_, groups, err := a.usersAndGroups()
+	webGID, err := a.webGID()
 	if err != nil {
 		return err
-	}
-	webGID, ok := groups[webUser]
-	if !ok {
-		return fmt.Errorf("there is no group %s", webUser)
 	}
 	// nginx may enter it, other sites may not.
 	if err := a.ensureDir(siteHome(spec.Domain), 0o710, uid, webGID); err != nil {
@@ -318,6 +321,19 @@ func (a *Agent) ensureSiteDirs(spec api.SiteSpec, uid int) error {
 		return err
 	}
 	return a.setOwner(path, phpLogMode, uid, uid)
+}
+
+// webGID returns the group of nginx.
+func (a *Agent) webGID() (int, error) {
+	_, groups, err := a.usersAndGroups()
+	if err != nil {
+		return 0, err
+	}
+	gid, ok := groups[webUser]
+	if !ok {
+		return 0, fmt.Errorf("there is no group %s", webUser)
+	}
+	return gid, nil
 }
 
 // prepareHome creates what the panel needs inside the directory of a site. The
@@ -351,7 +367,11 @@ func (a *Agent) prepareHome(ctx context.Context, spec api.SiteSpec, uid int, p r
 
 // configure writes the files of a site and has nginx and PHP-FPM use them.
 func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc.Progress) error {
-	files, err := siteFiles(spec, uid, a.chooseCertificate(spec))
+	webGID, err := a.webGID()
+	if err != nil {
+		return err
+	}
+	files, err := siteFiles(spec, uid, webGID, a.chooseCertificate(spec))
 	if err != nil {
 		return err
 	}
@@ -423,6 +443,12 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		}
 		return nil
 	}, func() error {
+		if spec.Access.BasicAuth == nil {
+			// The previous workers, which may still ask for it, are about to end.
+			if err := a.remove(passwordPath(spec.Domain)); err != nil {
+				return err
+			}
+		}
 		if php || !hadFPM && !c.interrupted {
 			return nil
 		}
@@ -531,7 +557,7 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 	if !ok {
 		use = a.chooseCertificate(spec)
 	}
-	files, err := siteFiles(spec, uid, use)
+	files, err := siteFiles(spec, uid, groups[webUser], use)
 	if err != nil {
 		return nil, err
 	}

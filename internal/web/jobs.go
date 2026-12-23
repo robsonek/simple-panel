@@ -54,6 +54,9 @@ func (v jobView) DeletedSite() bool {
 // PHP reports whether the job installed or removed a PHP version.
 func (v jobView) PHP() bool { return v.Op == api.OpPHPInstall || v.Op == api.OpPHPRemove }
 
+// Firewall reports whether the job applied the rules of the firewall.
+func (v jobView) Firewall() bool { return v.Op == api.OpFirewallApply }
+
 func (s *server) jobView(r *http.Request) (jobView, error) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {

@@ -30,6 +30,7 @@ var files embed.FS
 var menu = []struct{ Path, Label, Section string }{
 	{"/sites", "Sites", "/sites/"},
 	{"/php", "PHP", "/php/"},
+	{"/firewall", "Firewall", "/firewall/"},
 	{"/jobs", "Jobs", "/jobs/"},
 	{"/account", "Account", "/account/"},
 }

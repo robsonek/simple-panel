@@ -131,7 +131,8 @@ func exclusivelyWithin[Req, Resp any](a *Agent, wait time.Duration, h func(conte
 // certificateUse is how a virtual host uses certificates.
 type certificateUse struct {
 	path     string
-	redirect bool // from http to https
+	trusted  bool // by browsers, for the domain
+	redirect bool // from http to https; only if it is trusted for all names
 }
 
 func sourceOf(path string) string {
@@ -171,7 +172,7 @@ func (a *Agent) chooseCertificate(spec api.SiteSpec, fresh ...file) certificateU
 	if path != "" {
 		if cert := a.loadCertificate(path, fresh...); cert != nil && cert.VerifyHostname(spec.Domain.String()) == nil {
 			trusted := !isSelfSigned(cert) && a.now().Before(cert.NotAfter)
-			return certificateUse{path, trusted && len(uncovered(cert, siteNames(spec))) == 0}
+			return certificateUse{path, trusted, trusted && len(uncovered(cert, siteNames(spec))) == 0}
 		}
 	}
 	return certificateUse{path: certificatePath(spec.Domain)}
@@ -191,8 +192,7 @@ func (a *Agent) usedCertificate(spec api.SiteSpec) (use certificateUse, ok bool)
 		return use, false
 	}
 	for _, path := range []string{certificatePath(spec.Domain), letsencryptPath(spec.Domain), customPath(spec.Domain)} {
-		for _, redirect := range []bool{false, true} {
-			use := certificateUse{path, redirect}
+		for _, use := range []certificateUse{{path: path}, {path, true, false}, {path, true, true}} {
 			if string(vhostFile(spec, use).data) == string(present) {
 				return use, a.loadCertificate(path) != nil
 			}
@@ -363,7 +363,8 @@ func (a *Agent) newerCertificate(c certified) (fresh []file, due bool, err error
 // Whoever has changed it by hand keeps it until the site is applied.
 func (a *Agent) usesAnother(spec api.SiteSpec) bool {
 	use, ok := a.usedCertificate(spec)
-	return ok && use != a.chooseCertificate(spec)
+	// Not everything about the certificate makes a difference for every site.
+	return ok && string(vhostFile(spec, use).data) != string(vhostFile(spec, a.chooseCertificate(spec)).data)
 }
 
 // correctUse has nginx use an uploaded certificate as it is right by now: an

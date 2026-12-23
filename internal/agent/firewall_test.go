@@ -1,0 +1,376 @@
+package agent
+
+import (
+	"errors"
+	"net/netip"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
+)
+
+// firewallServer is a server with ufw, which has the rules of the setup.
+type firewallServer struct {
+	*server
+	rules    []string // as "ufw show added" prints them, without "ufw "
+	active   bool
+	incoming string
+	sshPorts string // what sshd -T prints
+	changes  int
+	cutAt    int // the change that ufw does not survive, 0 for none
+}
+
+var setupRules = []string{
+	"allow 22/tcp comment 'simple-panel: SSH'",
+	"allow 80/tcp comment 'simple-panel: websites'",
+	"allow 443/tcp comment 'simple-panel: websites'",
+	"allow 443/udp comment 'simple-panel: websites'",
+	"allow 8443/tcp comment 'simple-panel: panel'",
+}
+
+func newFirewall(t *testing.T) *firewallServer {
+	t.Helper()
+	s := &firewallServer{server: newServer(t), rules: slices.Clone(setupRules), active: true, incoming: "deny", sshPorts: "listenaddress 0.0.0.0:22\nlistenaddress [::]:22\n"}
+	s.write(ufwProgram, "")
+	s.write("/proc/net/tcp", "")
+	s.server.ufw = s.ufw
+	s.ssh = func(sysruntest.Call) (sysrun.Result, error) { return sysrun.Result{Stdout: s.sshPorts}, nil }
+	return s
+}
+
+// ufw does what ufw 0.36.2 does with the few commands that the agent uses.
+func (s *firewallServer) ufw(args []string) (sysrun.Result, error) {
+	switch strings.Join(args, " ") {
+	case "show added":
+		if len(s.rules) == 0 {
+			return sysrun.Result{Stdout: "Added user rules (see 'ufw status' for running firewall):\n(None)\n"}, nil
+		}
+		return sysrun.Result{Stdout: "Added user rules (see 'ufw status' for running firewall):\nufw " + strings.Join(s.rules, "\nufw ") + "\n"}, nil
+	case "status verbose":
+		if !s.active {
+			return sysrun.Result{Stdout: "Status: inactive\n"}, nil
+		}
+		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: " + s.incoming + " (incoming), allow (outgoing), disabled (routed)\nNew profiles: skip\n"}, nil
+	case "reload":
+		return sysrun.Result{}, nil
+	}
+	if s.changes++; s.changes == s.cutAt {
+		return sysrun.Result{}, errors.New("signal: killed")
+	}
+	remove := args[0] == "delete"
+	if remove {
+		args = args[1:]
+	}
+	i := slices.Index(args, "comment")
+	comment := args[i+1]
+	if i < 0 || strings.Contains(comment, "'") {
+		return sysrun.Result{}, &sysrun.ExitError{Code: 1, Stderr: "ERROR: Invalid syntax"}
+	}
+	rule := strings.Join(args[1:i], " ")
+	if args[1] == "proto" { // it prints this in another order
+		rule = "from " + args[4] + " to any port " + args[8] + " proto " + args[2]
+	}
+	// The action and the comment of a rule can change, but are no reason for a second
+	// one.
+	at := slices.IndexFunc(s.rules, func(present string) bool {
+		present, _, _ = strings.Cut(present, " comment ")
+		_, present, _ = strings.Cut(present, " ")
+		return present == rule
+	})
+	line := args[0] + " " + rule + " comment '" + comment + "'"
+	switch {
+	case remove && at >= 0 && s.rules[at] == line:
+		s.rules = slices.Delete(s.rules, at, at+1)
+	case remove:
+		return sysrun.Result{Stdout: "Could not delete non-existent rule\n"}, nil
+	case at >= 0:
+		s.rules[at] = line
+	default:
+		s.rules = append(s.rules, line)
+	}
+	return sysrun.Result{}, nil
+}
+
+func (s *firewallServer) applyRules(rules ...api.FirewallRule) (string, error) {
+	var log []string
+	_, err := s.applyFirewall(s.t.Context(), api.FirewallApply{Rules: rules}, func(m string) { log = append(log, m) })
+	return strings.Join(log, "\n"), err
+}
+
+// added returns the rules without those of the setup.
+func (s *firewallServer) added() []string {
+	return slices.DeleteFunc(slices.Clone(s.rules), func(rule string) bool { return slices.Contains(setupRules, rule) })
+}
+
+func (s *firewallServer) wantAdded(what string, want ...string) {
+	s.t.Helper()
+	if got := s.added(); !slices.Equal(got, want) {
+		s.t.Errorf("%s: rules %q, want %q", what, got, want)
+	}
+	if len(s.rules)-len(s.added()) != len(setupRules) {
+		s.t.Errorf("%s: a rule of the setup is gone: %q", what, s.rules)
+	}
+}
+
+func rule(t *testing.T, port, proto, from, note string) api.FirewallRule {
+	t.Helper()
+	p, err := ident.ParsePort(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := api.FirewallRule{Port: p, Proto: proto, Note: note}
+	if from != "" {
+		network := netip.MustParsePrefix(from)
+		r.From = &network
+	}
+	return r
+}
+
+func TestFirewallHasExactlyTheRulesOfThePanel(t *testing.T) {
+	s := newFirewall(t)
+	const owners = "allow in on eth0 to any port 3000 proto tcp"
+	s.rules = append(s.rules, owners, "allow 3001/tcp", "allow 3002/tcp comment 'simple-panel'")
+	app, db := rule(t, "3000", "tcp", "", "App"), rule(t, "3306", "tcp", "192.0.2.7/32", "")
+	game := rule(t, "27015", "udp", "2001:db8::/32", "it's a \"game\" $(x) \\ ż")
+	log, err := s.applyRules(app, db, game)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := []string{owners, "allow 3001/tcp", "allow 3002/tcp comment 'simple-panel'"}
+	s.wantAdded("three rules", append(slices.Clone(mine), "allow 3000/tcp comment 'simple-panel rule: App'",
+		"allow from 192.0.2.7 to any port 3306 proto tcp comment 'simple-panel rule'",
+		"allow from 2001:db8::/32 to any port 27015 proto udp comment 'simple-panel rule: it_s a _game_ __x_ _ _'")...)
+	if !strings.Contains(log, "Opening port 3000/tcp for everybody") || !strings.Contains(log, "Opening port 3306/tcp for 192.0.2.7") {
+		t.Errorf("progress:\n%s", log)
+	}
+
+	changes := s.changes
+	if _, err := s.applyRules(game, app, db); err != nil || s.changes != changes {
+		t.Errorf("again: %v, %d more changes", err, s.changes-changes)
+	}
+	app.Note = "Another name"
+	if log, err = s.applyRules(app); err != nil || !strings.Contains(log, "Closing port 3306/tcp for 192.0.2.7") {
+		t.Errorf("%v\n%s", err, log)
+	}
+	s.wantAdded("one is left", append(slices.Clone(mine), "allow 3000/tcp comment 'simple-panel rule: Another name'")...)
+	if _, err := s.applyRules(); err != nil {
+		t.Fatal(err)
+	}
+	s.wantAdded("none", mine...)
+	// Nobody but the owner turns the firewall on.
+	s.active = false
+	if _, err := s.applyRules(app); err != nil {
+		t.Error(err)
+	}
+	for _, call := range s.Calls() {
+		if call.Path == ufwProgram && slices.ContainsFunc(call.Args, func(a string) bool { return a == "enable" || a == "disable" || a == "reset" || a == "default" }) {
+			t.Errorf("ran %q", call.Args)
+		}
+	}
+}
+
+func TestFirewallRefusesManagedPorts(t *testing.T) {
+	s := newFirewall(t)
+	s.sshPorts = "listenaddress 0.0.0.0:2222\nlistenaddress 0.0.0.0:2223\n"
+	for _, port := range []string{"80", "443", "8443", "2222", "2223"} {
+		for _, r := range []api.FirewallRule{rule(t, port, "tcp", "", ""), rule(t, port, "udp", "", ""), rule(t, port, "tcp", "192.0.2.0/24", "")} {
+			_, err := s.applyRules(rule(t, "3000", "tcp", "", ""), r)
+			var reported *rpc.Error
+			if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict || !strings.Contains(reported.Message, "ort "+port+" ") {
+				t.Errorf("%s: %v", port, err)
+			}
+		}
+	}
+	for name, rules := range map[string][]api.FirewallRule{
+		"twice":     {rule(t, "3000", "tcp", "", "a"), rule(t, "3000", "tcp", "", "b")},
+		"protocol":  {rule(t, "3000", "any", "", "")},
+		"everybody": {rule(t, "3000", "tcp", "0.0.0.0/0", "")},
+		"note":      {rule(t, "3000", "tcp", "", "a\nb")},
+	} {
+		_, err := s.applyRules(rules...)
+		var reported *rpc.Error
+		if !errors.As(err, &reported) || reported.Code != rpc.CodeInvalid {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	many := make([]api.FirewallRule, api.MaxFirewallRules+1)
+	for i := range many {
+		many[i] = rule(t, string(rune('1'+i/100))+string(rune('0'+i/10%10))+string(rune('0'+i%10)), "tcp", "", "")
+	}
+	if _, err := s.applyRules(many...); err == nil {
+		t.Error("too many are accepted")
+	}
+	if s.changes > 0 {
+		t.Errorf("rules %q", s.rules)
+	}
+}
+
+// ufw has one rule for the same connections, and would give that of the owner to
+// the panel.
+func TestFirewallLeavesEqualRulesOfTheOwnerAlone(t *testing.T) {
+	s := newFirewall(t)
+	s.rules = append(s.rules, "allow 3000/tcp comment 'mine'")
+	log, err := s.applyRules(rule(t, "3000", "tcp", "", "App"), rule(t, "3001", "tcp", "", ""))
+	if err != nil || !strings.Contains(log, "Port 3000/tcp is open already") {
+		t.Errorf("%v\n%s", err, log)
+	}
+	s.wantAdded("equal rule", "allow 3000/tcp comment 'mine'", "allow 3001/tcp comment 'simple-panel rule'")
+	if _, err := s.applyRules(); err != nil {
+		t.Fatal(err)
+	}
+	s.wantAdded("all removed", "allow 3000/tcp comment 'mine'")
+
+	for _, action := range []string{"deny", "reject", "limit"} {
+		s.rules[len(s.rules)-1] = action + " from 192.0.2.0/24 to any port 3000 proto tcp"
+		_, err := s.applyRules(rule(t, "3001", "tcp", "", ""), rule(t, "3000", "tcp", "192.0.2.0/24", ""))
+		var reported *rpc.Error
+		if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict || !strings.Contains(err.Error(), "ufw "+action+" from 192.0.2.0/24") {
+			t.Errorf("%s: %v", action, err)
+		}
+		s.wantAdded(action, action+" from 192.0.2.0/24 to any port 3000 proto tcp")
+	}
+}
+
+// The owner opens a port here, and then SSH moves there. Without this rule he would
+// lock himself out.
+func TestFirewallKeepsThePortOfSSHOpen(t *testing.T) {
+	s := newFirewall(t)
+	general, some := rule(t, "2222", "tcp", "", ""), rule(t, "2222", "tcp", "192.0.2.0/24", "Office")
+	if _, err := s.applyRules(general, some); err != nil {
+		t.Fatal(err)
+	}
+	s.sshPorts = "listenaddress 0.0.0.0:2222\n"
+	log, err := s.applyRules()
+	if err != nil || !strings.Contains(log, "Port 2222/tcp stays open") {
+		t.Errorf("%v\n%s", err, log)
+	}
+	s.wantAdded("SSH has moved", "allow 2222/tcp comment 'simple-panel: SSH'", "allow from 192.0.2.0/24 to any port 2222 proto tcp comment 'simple-panel: SSH'")
+	changes := s.changes
+	if _, err := s.applyRules(); err != nil || s.changes != changes {
+		t.Errorf("again: %v", err)
+	}
+}
+
+func TestFirewallCanBeRepeatedAfterAnInterruption(t *testing.T) {
+	for cutAt := 1; cutAt <= 3; cutAt++ {
+		s := newFirewall(t)
+		if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err != nil {
+			t.Fatal(err)
+		}
+		s.changes, s.cutAt = 0, cutAt
+		want := []api.FirewallRule{rule(t, "3001", "tcp", "", ""), rule(t, "3002", "udp", "", "")}
+		if _, err := s.applyRules(want...); err == nil {
+			t.Fatalf("change %d: no error", cutAt)
+		}
+		s.reset()
+		if _, err := s.applyRules(want...); err != nil {
+			t.Fatal(err)
+		}
+		s.wantAdded("repeated", "allow 3001/tcp comment 'simple-panel rule'", "allow 3002/udp comment 'simple-panel rule'")
+		// The files of ufw may have a rule that the kernel does not know.
+		if lines := s.lines(); lines[len(lines)-1] != ufwProgram+" reload" && !slices.Contains(lines, ufwProgram+" reload") {
+			t.Errorf("change %d: ran %q", cutAt, lines)
+		}
+		s.reset()
+		if _, err := s.applyRules(want...); err != nil || slices.Contains(s.lines(), ufwProgram+" reload") {
+			t.Errorf("a third time: %v, ran %q", err, s.lines())
+		}
+	}
+}
+
+// ufw also ends without an error when it has not done what it was told.
+func TestFirewallChecksWhatUfwHasDone(t *testing.T) {
+	s := newFirewall(t)
+	ufw := s.server.ufw
+	s.server.ufw = func(args []string) (sysrun.Result, error) {
+		if args[0] == "allow" {
+			return sysrun.Result{Stdout: "Skipping adding existing rule\n"}, nil
+		}
+		return ufw(args)
+	}
+	if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err == nil {
+		t.Error("no error")
+	}
+}
+
+func TestFirewallWithoutUfw(t *testing.T) {
+	s := newFirewall(t)
+	if err := os.Remove(s.at(ufwProgram)); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := s.firewallStatus(t.Context(), struct{}{}, nil); err != nil || state.Installed || state.Active {
+		t.Errorf("%+v %v", state, err)
+	}
+	if _, err := s.applyRules(); err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Errorf("apply: %v", err)
+	}
+}
+
+func TestFirewallStatus(t *testing.T) {
+	s := newFirewall(t)
+	s.write("/proc/net/tcp", "  sl  local_address rem_address   st\n"+
+		"   0: 00000000:0BB8 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 111 1\n"+
+		"   1: 0100007F:0CEA 00000000:0000 0A 00000000:00000000 00:00000000 00000000   111        0 222 1\n"+
+		"   2: 0100007F:0CEA 0100007F:9999 01 00000000:00000000 00:00000000 00000000   111        0 333 1\n")
+	s.write("/proc/net/udp", "  sl  local_address rem_address   st\n"+
+		"   0: 3500007F:0035 00000000:0000 07 00000000:00000000 00:00000000 00000000   100        0 444 1\n")
+	s.write("/proc/7/comm", "node\n")
+	if err := os.MkdirAll(s.at("/proc/7/fd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("socket:[111]", s.at("/proc/7/fd/3")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.applyRules(rule(t, "3000", "tcp", "", "App"), rule(t, "3001", "udp", "192.0.2.0/24", "")); err != nil {
+		t.Fatal(err)
+	}
+	s.rules = append(s.rules, "deny 3005", "limit 3006/tcp", "allow in on eth0")
+	state := func() api.FirewallStatus {
+		t.Helper()
+		got, err := s.firewallStatus(t.Context(), struct{}{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := state()
+	if !got.Installed || !got.Active || got.Incoming != "deny" {
+		t.Errorf("%+v", got)
+	}
+	var fixed []string
+	for _, f := range got.Fixed {
+		if f.Open {
+			fixed = append(fixed, f.Port+"/"+f.Proto)
+		}
+	}
+	if !slices.Equal(fixed, []string{"22/tcp", "80/tcp", "443/tcp", "443/udp", "8443/tcp"}) || len(got.Fixed) != 5 {
+		t.Errorf("fixed %+v", got.Fixed)
+	}
+	if len(got.Rules) != 5 || !got.Rules[0].Own || !got.Rules[0].Rule.Same(rule(t, "3000", "tcp", "", "")) || !got.Rules[1].Own || got.Rules[1].Rule.From.String() != "192.0.2.0/24" ||
+		got.Rules[2].Own || got.Rules[2].Rule != nil || got.Rules[2].Text != "ufw deny 3005" ||
+		got.Rules[3].Action != "limit" || got.Rules[3].Rule == nil || got.Rules[4].Rule != nil {
+		t.Errorf("rules %+v", got.Rules)
+	}
+	if want := []api.Service{{Port: "53", Proto: "udp", Local: true}, {Port: "3000", Proto: "tcp", Program: "node"}, {Port: "3306", Proto: "tcp", Local: true}}; !slices.Equal(got.Services, want) {
+		t.Errorf("services %+v, want %+v", got.Services, want)
+	}
+
+	// What was changed by hand is told as it is.
+	s.active = false
+	s.rules = []string{"allow 80", "limit 22/tcp", "allow from 192.0.2.0/24 to any port 8443 proto tcp"}
+	got = state()
+	if got.Active || got.Incoming != "" {
+		t.Errorf("%+v", got)
+	}
+	for _, f := range got.Fixed {
+		if want := f.Port == "80" || f.Port == "22"; f.Open != want {
+			t.Errorf("%s/%s: open %v", f.Port, f.Proto, f.Open)
+		}
+	}
+}

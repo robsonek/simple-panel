@@ -101,3 +101,15 @@ func TestMayApply(t *testing.T) {
 		}
 	}
 }
+
+func TestLocal(t *testing.T) {
+	for address, want := range map[string]bool{
+		"0100007F": true, "3500007F": true, "00000000": false, "7F00000A": false,
+		"00000000000000000000000001000000": true, "00000000000000000000000000000000": false,
+		"0000000000000000FFFF00000100007F": true, "0000000000000000FFFF00000A0200C0": false, "B80D0120000000000000000001000000": false,
+	} {
+		if got := (Listener{Address: address}).Local(); got != want {
+			t.Errorf("%s: %v", address, got)
+		}
+	}
+}

@@ -1,0 +1,400 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/cloudflare"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+const someHash = "$6$abcdefgh$UkqJkAEhbiN4qKYtSM5e7rmLsIuiXrgpBrVsYb0bB1mDwCUuTqIYCMcQ91UiLTpPzXwqYV.mIN/BDIUo9oD3d1"
+
+func prefixes(list ...string) []netip.Prefix {
+	var all []netip.Prefix
+	for _, s := range list {
+		all = append(all, netip.MustParsePrefix(s))
+	}
+	return all
+}
+
+// everyAccess has all settings of AccessSpec.
+func everyAccess() api.AccessSpec {
+	return api.AccessSpec{
+		Redirects: []api.Redirect{
+			{From: "/old", To: "/new", Code: 301}, {From: "/shop", To: "https://shop.example.com/?from=a#top", Code: 302},
+		},
+		MainDomainOnly: true, HTTP3: true, CloudflareOnly: true,
+		BasicAuth:  &api.BasicAuth{User: "bob", Hash: someHash},
+		BlockedIPs: prefixes("192.0.2.7/32", "2001:db8::/32"),
+	}
+}
+
+func TestVhostWithAccessGolden(t *testing.T) {
+	php := phpSite(t, "php.test")
+	php.Aliases = []ident.Domain{domain(t, "www.php.test")}
+	static, disabled := staticSite(t, "static.test"), staticSite(t, "disabled.test")
+	disabled.Enabled = false
+	for name, spec := range map[string]api.SiteSpec{
+		"access-php": php, "access-static": static, "access-disabled": disabled,
+		"access-proxy": proxySite(t, "proxy.test", "http://127.0.0.1:3000"),
+	} {
+		spec.Access = everyAccess()
+		use := certificateUse{path: letsencryptPath(spec.Domain), trusted: true, redirect: name == "access-static" || name == "access-disabled"}
+		golden(t, "vhost-"+name+".conf", vhostFile(spec, use).data)
+	}
+}
+
+// The challenges of Let's Encrypt pass whatever else is set. What nginx makes of it
+// is for the tests in a VM.
+func TestChallengesAreExemptFromEverything(t *testing.T) {
+	for _, kind := range []api.SiteSpec{phpSite(t, "a.test"), staticSite(t, "a.test"), proxySite(t, "a.test", "http://127.0.0.1:3000")} {
+		for _, enabled := range []bool{true, false} {
+			for _, use := range []certificateUse{{}, {trusted: true}, {trusted: true, redirect: true}} {
+				spec := kind
+				spec.Enabled, spec.Access = enabled, everyAccess()
+				conf := string(vhostFile(spec, use).data)
+				for server := range strings.SplitSeq(conf, "\nserver {") {
+					if !strings.Contains(server, "listen 80;") {
+						continue
+					}
+					_, location, ok := strings.Cut(server, "location ^~ /.well-known/acme-challenge/ {")
+					location, _, _ = strings.Cut(location, "}")
+					if !ok || strings.Contains(server, "auth_basic_user_file") && !strings.Contains(location, "auth_basic off;") || strings.Contains(location, "return") {
+						t.Errorf("%s, enabled %v, %+v:\n%s", spec.Kind, enabled, use, server)
+					}
+					// Everything before the choice of a location goes by variables that
+					// know the path.
+					for line := range strings.Lines(server) {
+						line = strings.TrimSpace(line)
+						if strings.HasPrefix(line, "if (") && !slices.ContainsFunc([]string{"$past_cloudflare)", "$refused_", "$is_challenge)", "$asked_name ", "$asked_uri "},
+							func(known string) bool { return strings.HasPrefix(line, "if ("+known) }) {
+							t.Errorf("unexpected %s", line)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestInvalidAccessIsRefused(t *testing.T) {
+	s := newServer(t)
+	for name, change := range map[string]func(*api.SiteSpec){
+		"redirect":          func(s *api.SiteSpec) { s.Access.Redirects[1].To = "/x$host" },
+		"to itself":         func(s *api.SiteSpec) { s.Access.Redirects[0].To = "https://www.a.test/old" },
+		"challenges":        func(s *api.SiteSpec) { s.Access.Redirects[0].From = "/.well-known/acme-challenge/x" },
+		"everybody blocked": func(s *api.SiteSpec) { s.Access.BlockedIPs[0] = netip.MustParsePrefix("0.0.0.0/0") },
+		"password":          func(s *api.SiteSpec) { s.Access.BasicAuth.Hash = "secret" },
+		"user":              func(s *api.SiteSpec) { s.Access.BasicAuth.User = "a:b" },
+	} {
+		spec := staticSite(t, "a.test")
+		spec.Aliases, spec.Access = []ident.Domain{domain(t, "www.a.test")}, everyAccess()
+		change(&spec)
+		_, err := s.applySite(t.Context(), spec, func(string) {})
+		var reported *rpc.Error
+		if !errors.As(err, &reported) || reported.Code != rpc.CodeInvalid {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if len(s.lines()) > 0 {
+		t.Errorf("ran %q", s.lines())
+	}
+}
+
+func TestPasswordFileFollowsTheSettings(t *testing.T) {
+	s := newServer(t)
+	spec := staticSite(t, "a.test")
+	path := passwordPath(spec.Domain)
+	s.apply(spec)
+	if ok, _ := s.exists(path); ok {
+		t.Error("a site without a password has a file")
+	}
+
+	spec.Access.BasicAuth = &api.BasicAuth{User: "bob", Hash: someHash}
+	s.apply(spec)
+	if got := s.read(path); got != "bob:"+someHash+"\n" {
+		t.Errorf("file %q", got)
+	}
+	if info, err := os.Stat(s.at(path)); err != nil || info.Mode() != 0o640 {
+		t.Errorf("%v %v", info, err)
+	}
+	if drift := s.status(spec).Drift; len(drift) > 0 {
+		t.Errorf("drift %q", drift)
+	}
+	s.write(path, "eve:"+someHash+"\n")
+	if drift := s.status(spec).Drift; len(drift) != 2 && len(drift) != 1 || !strings.Contains(drift[0], path) || strings.Contains(drift[0], "$6$") {
+		t.Errorf("drift %q", drift)
+	}
+	s.apply(spec)
+
+	// nginx refuses the new configuration: the site keeps its password.
+	open := spec
+	open.Access.BasicAuth = nil
+	s.fail["nginx -t"] = "no"
+	if _, err := s.applySite(t.Context(), open, func(string) {}); err == nil {
+		t.Error("no error")
+	}
+	if ok, _ := s.exists(path); !ok || !strings.Contains(s.read(vhostPath(spec.Domain)), "auth_basic_user_file "+path) {
+		t.Error("the password was removed although nothing changed")
+	}
+	clear(s.fail)
+	s.apply(open)
+	if ok, _ := s.exists(path); ok {
+		t.Error("the file is left")
+	}
+
+	s.apply(spec)
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := s.exists(path); ok {
+		t.Error("the file is left after the deletion")
+	}
+}
+
+func TestHashPassword(t *testing.T) {
+	s := newServer(t)
+	hash := func(password string) (api.SitePasswordHash, error) {
+		return s.hashPassword(t.Context(), api.SitePassword{Password: password}, nil)
+	}
+	got, err := hash("correct horse")
+	if err != nil || got.Hash != someHash {
+		t.Fatalf("%v, %v", got, err)
+	}
+	calls := s.Calls()
+	if len(calls) != 1 || !slices.Equal(calls[0].Args, []string{"passwd", "-6", "-stdin"}) || calls[0].Stdin != "correct horse\n" {
+		t.Errorf("ran %+v", calls)
+	}
+	for _, password := range []string{"short", "two\nlines of it", ""} {
+		_, err := hash(password)
+		var reported *rpc.Error
+		if !errors.As(err, &reported) || reported.Code != rpc.CodeInvalid || password != "" && strings.Contains(err.Error(), password) {
+			t.Errorf("%q: %v", password, err)
+		}
+	}
+	// openssl may repeat its input when it fails.
+	s.fail["openssl"] = "cannot hash correct horse"
+	_, err = hash("correct horse")
+	for ; err != nil; err = errors.Unwrap(err) {
+		if strings.Contains(err.Error(), "correct horse") {
+			t.Errorf("the error tells the password: %v", err)
+		}
+	}
+}
+
+// HTTP/3 and the redirect to https end together with the certificate.
+func TestHTTP3NeedsATrustedCertificate(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = "203.0.113.5"
+	spec := leSite(t, "a.test")
+	spec.Access.HTTP3 = true
+	offered := func() bool {
+		conf := s.read(vhostPath(spec.Domain))
+		quic, header := strings.Contains(conf, "listen 443 quic;") && strings.Contains(conf, "http3 on;"), strings.Contains(conf, "Alt-Svc")
+		if quic != header {
+			t.Errorf("half of it:\n%s", conf)
+		}
+		return quic
+	}
+	s.apply(spec)
+	if offered() {
+		t.Error("offered with a self-signed certificate")
+	}
+	s.records["a.test"] = ownAddress
+	s.tendCertificates(t.Context())
+	if !offered() {
+		t.Error("not offered with a trusted one")
+	}
+	// It is trusted for the domain, although an alias is still missing.
+	spec.Aliases, s.records["b.test"] = []ident.Domain{domain(t, "b.test")}, "203.0.113.5"
+	s.apply(spec)
+	s.uses("an alias is missing", spec, api.TLSLetsEncrypt, false, "a.test")
+	if !offered() {
+		t.Error("not offered while an alias is missing")
+	}
+	spec.Aliases = nil
+	s.apply(spec)
+
+	s.time = s.time.Add(91 * 24 * 3600e9)
+	s.records["a.test"] = "203.0.113.5"
+	s.tendCertificates(t.Context())
+	s.uses("expired", spec, api.TLSLetsEncrypt, false)
+	if offered() {
+		t.Error("offered with an expired certificate")
+	}
+
+	// Without HTTP/3 the files are the same for both, which must not look like
+	// something to do.
+	s.time = s.time.Add(-91 * 24 * 3600e9)
+	s.records["a.test"] = ownAddress
+	spec.Access.HTTP3 = false
+	s.apply(spec)
+	for _, enabled := range []bool{true, false} {
+		spec.Enabled = enabled
+		s.apply(spec)
+		if s.usesAnother(spec) {
+			t.Errorf("enabled %v: there seems to be something to do", enabled)
+		}
+	}
+}
+
+func TestCloudflareNames(t *testing.T) {
+	s := newTLS(t)
+	spec := leSite(t, "a.test", "b.test", "c.test", "d.test", "e.test")
+	spec.TLS.Mode = ""
+	s.apply(spec)
+	s.records["a.test"], s.records["b.test"], s.records["c.test"], s.records["d.test"] = "104.16.0.1 2606:4700::1", "104.16.0.1 203.0.113.5", "error", ""
+	s.records["e.test"] = "198.51.100.200"
+	ask := func() api.CloudflareNames {
+		t.Helper()
+		got, err := s.cloudflareNames(t.Context(), api.SiteRef{Domain: spec.Domain}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := ask()
+	if len(got.Elsewhere) != 3 || got.Elsewhere[0].Name != "b.test" || got.Elsewhere[0].Addresses[0].String() != "203.0.113.5" || len(got.Elsewhere[0].Addresses) != 1 ||
+		got.Elsewhere[1].Name != "d.test" || len(got.Elsewhere[1].Addresses) != 0 || got.Elsewhere[2].Name != "e.test" || !slices.Equal(got.Unknown, []string{"c.test"}) {
+		t.Errorf("%+v", got)
+	}
+	// The list that was fetched last counts.
+	if err := s.changeNginx(t.Context(), cloudflareMarker, cloudflareFiles(testRanges("198.51.100.0/24"), true)...); err != nil {
+		t.Fatal(err)
+	}
+	if got = ask(); len(got.Elsewhere) != 2 || got.Elsewhere[1].Name != "d.test" && got.Elsewhere[1].Name != "b.test" {
+		t.Errorf("with another list: %+v", got)
+	}
+	if _, err := s.cloudflareNames(t.Context(), api.SiteRef{Domain: domain(t, "none.test")}, nil); err == nil {
+		t.Error("a site that does not exist has names")
+	}
+}
+
+// testRanges returns enough ranges for a list, these among them.
+func testRanges(more ...string) cloudflare.Ranges {
+	ranges := cloudflare.BuiltIn()
+	ranges = append(ranges, prefixes(more...)...)
+	slices.SortFunc(ranges, netip.Prefix.Compare)
+	return ranges
+}
+
+func TestRefreshCloudflare(t *testing.T) {
+	s := newServer(t)
+	s.running[nginxService] = true
+	v4, v6 := "", ""
+	for _, r := range cloudflare.BuiltIn() {
+		if r.Addr().Is4() {
+			v4 += r.String() + "\n"
+		} else {
+			v6 += r.String() + "\n"
+		}
+	}
+	var failure error
+	var asked []string
+	s.download = func(_ context.Context, url string) (string, error) {
+		asked = append(asked, url)
+		if strings.HasSuffix(url, "/ips-v4/") {
+			return v4, failure
+		}
+		return v6, failure
+	}
+	refresh := func() (added, removed []netip.Prefix) {
+		t.Helper()
+		s.reset()
+		added, removed, err := s.refreshCloudflare(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return added, removed
+	}
+	if added, removed := refresh(); added != nil || removed != nil {
+		t.Errorf("the built-in list again: %v %v", added, removed)
+	}
+	if !slices.Equal(asked, []string{"https://www.cloudflare.com/ips-v4/", "https://www.cloudflare.com/ips-v6/"}) {
+		t.Errorf("asked %q", asked)
+	}
+
+	v4 = strings.Replace(v4, "131.0.72.0/22", "198.51.100.0/24", 1)
+	test, reload := nginxProgram+" -t -q -c "+nginxConf, systemctl+" reload-or-restart nginx.service"
+	if added, removed := refresh(); !slices.Equal(added, prefixes("198.51.100.0/24")) || !slices.Equal(removed, prefixes("131.0.72.0/22")) || !slices.Equal(s.lines(), []string{test, reload}) {
+		t.Errorf("%v %v, ran %q", added, removed, s.lines())
+	}
+	for _, path := range []string{cloudflareRanges, cloudflareTrust} {
+		if conf := s.read(path); !strings.Contains(conf, "198.51.100.0/24") || strings.Contains(conf, "131.0.72.0/22") {
+			t.Errorf("%s:\n%s", path, conf)
+		}
+	}
+	if added, removed := refresh(); added != nil || removed != nil || len(s.lines()) > 0 {
+		t.Errorf("no news: %v %v, ran %q", added, removed, s.lines())
+	}
+	// Neither the setup nor a new version of the agent brings the old list back.
+	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+	if changed, err := s.updateNginxBase(t.Context()); changed || err != nil {
+		t.Errorf("update: %v %v", changed, err)
+	}
+	if err := s.ensureNginxBase(t.Context(), nil); err != nil || !strings.Contains(s.read(cloudflareRanges), "198.51.100.0/24") {
+		t.Errorf("setup: %v\n%s", err, s.read(cloudflareRanges))
+	}
+
+	before := s.snapshot()
+	unchanged := func(what string) {
+		t.Helper()
+		s.reset()
+		if _, _, err := s.refreshCloudflare(t.Context()); err == nil {
+			t.Errorf("%s: no error", what)
+		}
+		if after := s.snapshot(); after[cloudflareRanges] != before[cloudflareRanges] || after[cloudflareTrust] != before[cloudflareTrust] {
+			t.Errorf("%s: the list has changed", what)
+		}
+		if len(s.lines()) > 0 && s.lines()[0] != test || len(s.lines()) > 1 {
+			t.Errorf("%s: ran %q", what, s.lines())
+		}
+	}
+	good := v4
+	failure = errors.New("no route to host")
+	unchanged("offline")
+	failure, v4 = nil, "<html>"
+	unchanged("an error page")
+	v4 = good + "0.0.0.0/1\n"
+	unchanged("half of the internet")
+	v4 = good + "203.0.113.0/24\n"
+	s.fail["nginx -t"] = "no"
+	unchanged("nginx refuses it")
+	clear(s.fail)
+
+	// A list on the disk that somebody has damaged is replaced by the built-in one.
+	s.write(cloudflareRanges, "10.0.0.0/8 1;\n")
+	if err := s.ensureNginxBase(t.Context(), nil); err != nil || strings.Contains(s.read(cloudflareRanges), "10.0.0.0/8") || !strings.Contains(s.read(cloudflareRanges), "131.0.72.0/22 1;") {
+		t.Errorf("%v\n%s", err, s.read(cloudflareRanges))
+	}
+}
+
+// A list that came with an earlier version makes room for that of this one.
+func TestBuiltInRangesFollowTheProgram(t *testing.T) {
+	s := newServer(t)
+	for _, f := range cloudflareFiles(testRanges("198.51.100.0/24"), false) {
+		s.write(f.path, string(f.data))
+	}
+	if err := s.ensureNginxBase(t.Context(), nil); err != nil || strings.Contains(s.read(cloudflareRanges), "198.51.100.0/24") {
+		t.Errorf("%v\n%s", err, s.read(cloudflareRanges))
+	}
+}
+
+func TestRefreshBeforeTheSetup(t *testing.T) {
+	s := &server{t: t}
+	s.Agent = New(sysrun.Exec{})
+	s.root = t.TempDir()
+	s.download = func(context.Context, string) (string, error) { t.Error("asked"); return "", nil }
+	if _, _, err := s.refreshCloudflare(t.Context()); err != nil {
+		t.Error(err)
+	}
+}

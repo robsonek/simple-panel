@@ -59,6 +59,21 @@ type vhostData struct {
 	BodyMB, ReadTimeout   int    // for PHP
 	Proxy                 string
 	ProxyByName, ProxyTLS bool
+
+	// See api.AccessSpec.
+	User            string // makes the names of variables unique
+	CloudflareTrust string
+	CloudflareOnly  bool
+	Blocked         []netip.Prefix
+	MainDomainOnly  bool
+	Redirects       []vhostRedirect
+	HTTP3           bool
+	Passwords       string // the file, "" without a password
+}
+
+type vhostRedirect struct {
+	api.Redirect
+	KeepsQuery bool
 }
 
 // vhostFile is the nginx configuration of a site.
@@ -75,6 +90,21 @@ func vhostFile(spec api.SiteSpec, use certificateUse) file {
 		CustomDir:   filepath.Join(customDir, spec.Domain.String()),
 		Connections: siteConnections,
 		Root:        filepath.Join(siteHome(spec.Domain), spec.PublicDir.String()),
+
+		User:            spec.User.String(),
+		CloudflareTrust: cloudflareTrust,
+		CloudflareOnly:  spec.Access.CloudflareOnly,
+		Blocked:         spec.Access.BlockedIPs,
+	}
+	if spec.Enabled {
+		data.MainDomainOnly = spec.Access.MainDomainOnly && len(spec.Aliases) > 0
+		data.HTTP3 = spec.Access.HTTP3 && use.trusted
+		if spec.Access.BasicAuth != nil {
+			data.Passwords = passwordPath(spec.Domain)
+		}
+		for _, r := range spec.Access.Redirects {
+			data.Redirects = append(data.Redirects, vhostRedirect{r, !strings.ContainsAny(r.To, "?#")})
+		}
 	}
 	if spec.PHP != nil {
 		data.Preset = spec.PHP.Preset
@@ -215,6 +245,7 @@ var baseDirs = []struct {
 	{vhostDir, 0o700},
 	{specDir, 0o700},
 	{tlsDir, 0o700},
+	{passwordDir, 0o711},
 	{stateDir, 0o711},
 	{acmeDir, 0o755},
 	{unfinishedDir, 0o700},
@@ -245,7 +276,7 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	if err != nil {
 		return err
 	}
-	c, err := a.newChange(nginxMarker, nginxBaseFiles(resolvers)...)
+	c, err := a.newChange(nginxMarker, a.nginxBaseFiles(resolvers)...)
 	if err != nil {
 		return err
 	}
@@ -266,13 +297,13 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 }
 
 // nginxBaseFiles are the main configuration of nginx and the unit that uses it.
-func nginxBaseFiles(resolvers []string) []file {
-	return []file{
-		{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
-			"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers,
+func (a *Agent) nginxBaseFiles(resolvers []string) []file {
+	return append(cloudflareFiles(a.cloudflare()),
+		file{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
+			"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers, "CloudflareRanges": cloudflareRanges,
 		})},
-		{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf})},
-	}
+		file{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf})},
+	)
 }
 
 // restartNginx makes nginx use another unit as well.
@@ -332,7 +363,7 @@ func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
 	}
 	// Those of the system may be missing while it starts, and are no matter of the
 	// version. The setup looks at them.
-	c, err := a.newChange(nginxMarker, nginxBaseFiles(presentResolvers(present))...)
+	c, err := a.newChange(nginxMarker, a.nginxBaseFiles(presentResolvers(present))...)
 	if err != nil || !c.pending() {
 		return false, err
 	}

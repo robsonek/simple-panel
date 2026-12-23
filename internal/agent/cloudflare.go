@@ -1,0 +1,206 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/cloudflare"
+	"github.com/robsonek/simple-panel/internal/rpc"
+)
+
+// nginx needs the ranges of Cloudflare twice: for whom to believe who the visitor
+// is, and to tell who comes past it. Both files are written together.
+const (
+	cloudflareRanges = nginxDir + "/cloudflare-ranges.conf" // within geo
+	cloudflareTrust  = nginxDir + "/cloudflare-trust.conf"  // within the server of a site
+
+	// cloudflareMarker is, like nginxMarker, no domain.
+	cloudflareMarker = "cloudflare"
+
+	refreshEvery      = 24 * time.Hour
+	refreshAfterError = time.Hour
+	downloadTimeout   = 30 * time.Second
+	maxDownload       = 32 << 10 // bytes; the lists have a few hundred
+
+	// fetchedNote is in a list that came from Cloudflare and not with the program.
+	fetchedNote = "# From https://www.cloudflare.com/ips/"
+)
+
+func cloudflareFiles(ranges cloudflare.Ranges, fetched bool) []file {
+	note := "# As of the version of simple-panel."
+	if fetched {
+		note = fetchedNote
+	}
+	inGeo, trust := note+"\n", note+"\n"
+	for _, r := range ranges {
+		inGeo += r.String() + " 1;\n"
+		trust += "set_real_ip_from " + r.String() + ";\n"
+	}
+	return []file{
+		{path: cloudflareRanges, data: []byte(inGeo), mode: 0o644},
+		{path: cloudflareTrust, data: []byte(trust + "real_ip_header CF-Connecting-IP;\n"), mode: 0o644},
+	}
+}
+
+// cloudflare returns the ranges that were fetched last, or else those that came
+// with the program.
+func (a *Agent) cloudflare() (ranges cloudflare.Ranges, fetched bool) {
+	data, err := os.ReadFile(a.at(cloudflareRanges))
+	if err != nil || !strings.HasPrefix(string(data), fetchedNote+"\n") {
+		return cloudflare.BuiltIn(), false
+	}
+	var v4, v6 []string
+	for line := range strings.Lines(string(data)) {
+		r, ok := strings.CutSuffix(strings.TrimSpace(line), " 1;")
+		switch {
+		case !ok:
+		case strings.Contains(r, ":"):
+			v6 = append(v6, r)
+		default:
+			v4 = append(v4, r)
+		}
+	}
+	ranges, err = cloudflare.Parse(strings.Join(v4, "\n"), strings.Join(v6, "\n"))
+	if err != nil {
+		return cloudflare.BuiltIn(), false
+	}
+	return ranges, true
+}
+
+// refreshCloudflare fetches the present list and has nginx use it, if there is
+// nothing wrong with it. Otherwise everything stays as it is.
+func (a *Agent) refreshCloudflare(ctx context.Context) (added, removed []netip.Prefix, err error) {
+	if ok, err := a.exists(nginxConf); err != nil || !ok {
+		return nil, nil, err // the server is not set up yet
+	}
+	var lists [2]string
+	for i, url := range []string{"https://www.cloudflare.com/ips-v4/", "https://www.cloudflare.com/ips-v6/"} {
+		if lists[i], err = a.download(ctx, url); err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", url, err)
+		}
+	}
+	ranges, err := cloudflare.Parse(lists[0], lists[1])
+	if err != nil {
+		return nil, nil, err
+	}
+	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer release()
+	before, _ := a.cloudflare()
+	added = slices.DeleteFunc(slices.Clone(ranges), func(r netip.Prefix) bool { return slices.Contains(before, r) })
+	removed = slices.DeleteFunc(slices.Clone(before), func(r netip.Prefix) bool { return slices.Contains(ranges, r) })
+	kind, err := a.unfinished(cloudflareMarker)
+	if err != nil || len(added)+len(removed) == 0 && kind == "" {
+		return nil, nil, err
+	}
+	if err := a.changeNginx(ctx, cloudflareMarker, cloudflareFiles(ranges, true)...); err != nil {
+		return nil, nil, err
+	}
+	return added, removed, nil
+}
+
+// download returns what a URL answers. It does not follow redirects.
+func download(ctx context.Context, url string) (string, error) {
+	client := &http.Client{
+		Timeout:       downloadTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", err
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return "", errors.New("the answer is " + res.Status)
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxDownload+1))
+	if err == nil && len(data) > maxDownload {
+		err = errors.New("the answer is too long")
+	}
+	return string(data), err
+}
+
+// KeepCloudflare refreshes the ranges of Cloudflare once a day, until ctx ends.
+func (a *Agent) KeepCloudflare(ctx context.Context) {
+	said := ""
+	for wait := firstCheck; ; {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		added, removed, err := a.refreshCloudflare(ctx)
+		message := ""
+		wait = refreshEvery
+		switch {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			message, wait = err.Error(), refreshAfterError
+		case len(added)+len(removed) > 0:
+			slog.Info("the address ranges of Cloudflare have changed", "added", fmt.Sprint(added), "removed", fmt.Sprint(removed))
+		}
+		if message != said && message != "" {
+			slog.Warn("the address ranges of Cloudflare could not be refreshed, the present ones stay", "error", message)
+		}
+		said = message
+	}
+}
+
+// cloudflareNames implements api.OpSiteCloudflare.
+func (a *Agent) cloudflareNames(ctx context.Context, ref api.SiteRef, _ rpc.Progress) (api.CloudflareNames, error) {
+	var result api.CloudflareNames
+	missing := rpc.Conflict("there is no site " + ref.Domain.String())
+	if len(ref.Domain.String()) > maxDomain {
+		return result, missing
+	}
+	spec, err := a.loadSpec(specPath(ref.Domain))
+	if err != nil {
+		return result, err
+	}
+	if spec == nil {
+		return result, missing
+	}
+	ranges, _ := a.cloudflare()
+	names := siteNames(*spec)
+	found := make([][]netip.Addr, len(names))
+	failed := make([]bool, len(names))
+	slots := make(chan struct{}, parallelChecks)
+	var running sync.WaitGroup
+	for i, name := range names {
+		running.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			addresses, err := a.lookup(ctx, name)
+			found[i], failed[i] = addresses, err != nil
+		})
+	}
+	running.Wait()
+	for i, name := range names {
+		other := slices.DeleteFunc(slices.Clone(found[i]), ranges.Contains)
+		switch {
+		case failed[i]:
+			result.Unknown = append(result.Unknown, name)
+		case len(other) > 0 || len(found[i]) == 0:
+			result.Elsewhere = append(result.Elsewhere, api.NameAddresses{Name: name, Addresses: other})
+		}
+	}
+	return result, nil
+}

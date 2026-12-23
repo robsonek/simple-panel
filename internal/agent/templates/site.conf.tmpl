@@ -4,6 +4,10 @@
         fastcgi_param DOCUMENT_ROOT $realpath_root;
         fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
         fastcgi_param HTTP_PROXY "";
+{{- if .Passwords}}
+        # The site has no use for the password that nginx asks for.
+        fastcgi_param HTTP_AUTHORIZATION "";
+{{- end}}
         fastcgi_buffer_size 32k;
         fastcgi_buffers 16 16k;
         fastcgi_busy_buffers_size 32k;
@@ -27,8 +31,26 @@
     error_log {{.LogDir}}/error.log;
 {{- end -}}
 
+{{- define "guard"}}
+    # The visitor of a request that comes from Cloudflare.
+    include {{.CloudflareTrust}};
+{{- if .CloudflareOnly}}
+    if ($past_cloudflare) {
+        return 444;
+    }
+{{- end}}
+{{- if .Blocked}}
+    if ($refused_{{.User}}) {
+        return 403;
+    }
+{{- end}}
+{{- end -}}
+
 {{- define "challenges"}}
     location ^~ /.well-known/acme-challenge/ {
+{{- if .Passwords}}
+        auth_basic off;
+{{- end}}
         root {{.ACMEDir}};
         default_type text/plain;
         try_files $uri =404;
@@ -36,19 +58,32 @@
 {{- end -}}
 
 # Managed by simple-panel; changes are overwritten.
+{{- if .Blocked}}
+geo $blocked_{{.User}} {
+    default 0;
+{{- range .Blocked}}
+    {{.}} 1;
+{{- end}}
+}
+map "$is_challenge$blocked_{{.User}}" $refused_{{.User}} {
+    default 0;
+    01      1;
+}
+{{- end}}
 {{- if .Redirect}}
 server {
     listen 80;
     listen [::]:80;
 {{- template "names" .}}
 {{- template "logs" .}}
+{{- template "guard" .}}
 {{template "challenges" .}}
 
     location / {
         # Browsers may keep this only for a while, because it ends if there is no
         # valid certificate for all names any more.
         expires 1h;
-        return 301 https://$host$request_uri;
+        return 301 https://{{if .MainDomainOnly}}{{.Domain}}{{else}}$host{{end}}$request_uri;
     }
 }
 
@@ -61,12 +96,41 @@ server {
     listen 443 ssl;
     listen [::]:443 ssl;
     http2 on;
+{{- if .HTTP3}}
+    listen 443 quic;
+    listen [::]:443 quic;
+    http3 on;
+    add_header Alt-Svc 'h3=":443"; ma=86400' always;
+{{- end}}
 {{- template "names" .}}
     ssl_certificate {{.Certificate}};
     ssl_certificate_key {{.Certificate}};
 {{- template "logs" .}}
     # Requests of this site at the same time; further ones get status 503.
     limit_conn sites {{.Connections}};
+{{- template "guard" .}}
+{{- if .MainDomainOnly}}
+    set $asked_name $host;
+    if ($is_challenge) {
+        set $asked_name {{.Domain}};
+    }
+    if ($asked_name != {{.Domain}}) {
+        return 301 $scheme://{{.Domain}}$request_uri;
+    }
+{{- end}}
+{{- if .Redirects}}
+    # As a path only, whatever leads visitors here. A proxy may speak https for us.
+    absolute_redirect off;
+{{- range .Redirects}}
+    if ($asked_uri = "{{.From}}") {
+        return {{.Code}} "{{.To}}{{if .KeepsQuery}}$is_args$args{{end}}";
+    }
+{{- end}}
+{{- end}}
+{{- with .Passwords}}
+    auth_basic "Password required";
+    auth_basic_user_file {{.}};
+{{- end}}
 {{template "challenges" .}}
 {{- if not .Enabled}}
 
@@ -98,11 +162,15 @@ server {
 {{- if .ProxyTLS}}
         proxy_ssl_server_name on;
 {{- end}}
-        proxy_set_header Host $http_host;
+        proxy_set_header Host $site_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Host $site_host;
         proxy_set_header X-Forwarded-Proto $scheme;
+{{- if .Passwords}}
+        # The site has no use for the password that nginx asks for.
+        proxy_set_header Authorization "";
+{{- end}}
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_read_timeout 300s;

@@ -122,6 +122,8 @@ type server struct {
 	ssh func(sysruntest.Call) (sysrun.Result, error)
 	// shells are those that usermod has set, by user.
 	shells map[string]string
+	// ufw does what ufw does.
+	ufw func(args []string) (sysrun.Result, error)
 }
 
 func newServer(t *testing.T) *server {
@@ -248,6 +250,10 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		}
 	case nginxProgram:
 		return sysrun.Result{Stderr: s.warning}, nil
+	case ufwProgram:
+		return s.ufw(c.Args)
+	case "/usr/bin/openssl":
+		return sysrun.Result{Stdout: someHash + "\n"}, nil
 	case "/usr/bin/dpkg-query":
 		return sysrun.Result{Stdout: s.dpkg}, nil
 	case certbot:
