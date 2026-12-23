@@ -145,7 +145,7 @@ delete_clone() {
 }
 
 # run_in_clone SOURCE NAME PATTERN BUILD_DIR
-# Returns 0 and deletes the clone if the tests matching PATTERN pass.
+# Returns 0 if the tests matching PATTERN pass and the clone is deleted.
 run_in_clone() {
 	local source=$1 name=$2 pattern=$3 build=$4
 	local log=$build/$name.log
@@ -164,7 +164,15 @@ run_in_clone() {
 		lima shell --workdir / "$name" sudo /tmp/vm.test \
 			-test.v -test.timeout=10m "-test.run=$pattern" >"$build/$name.out" 2>&1; then
 		cat "$build/$name.out"
-		delete_clone "$name" >>"$log" 2>&1 || echo "warning: could not delete $name"
+		# What is left may still run, and the next batch would come on top of it.
+		if ! delete_clone "$name" >>"$log" 2>&1; then
+			tail -n 5 "$log"
+			cat <<MSG
+FAIL: $pattern passed, but the VM $name could not be deleted and may still run (log: $log).
+  delete it:  limactl delete -f $name
+MSG
+			return 1
+		fi
 		# go test exits 0 when nothing matches; that must not look like a pass.
 		if grep -q 'no tests to run' "$build/$name.out"; then
 			echo "FAIL: no test matches $pattern"
@@ -266,8 +274,8 @@ run_tests() {
 	# shellcheck disable=SC2064 # expand id and build now, they are local
 	trap "interrupted '$id' '$build'" INT TERM
 
-	# Run in batches of $jobs and stop after a failing batch, so that kept
-	# (still running) clones never add up to more than two. Tests always run in
+	# Run in batches of $jobs and stop after a failing batch, so that clones that
+	# are left (and still running) never add up to more than two. Tests always run in
 	# background jobs: that way the INT trap runs at once, during "wait".
 	local n=0 failed=0 i count pids
 	while [ $# -gt 0 ] && [ "$failed" -eq 0 ]; do

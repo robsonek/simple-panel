@@ -63,10 +63,8 @@ func open(path string) (*Store, error) {
 	// The driver applies these to every connection it opens. Read-only
 	// transactions stay deferred.
 	dsn := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{
-		"_busy_timeout": {"5000"},
-		"_foreign_keys": {"on"},
-		"_journal_mode": {"WAL"},
-		"_txlock":       {"immediate"},
+		"_pragma": {"busy_timeout(5000)", "foreign_keys(ON)", "journal_mode(WAL)"},
+		"_txlock": {"immediate"},
 	}.Encode()}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
