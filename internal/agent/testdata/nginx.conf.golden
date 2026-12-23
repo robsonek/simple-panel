@@ -45,7 +45,7 @@ http {
         1       "";
     }
     limit_conn_zone $limited_site zone=site_requests:10m;
-    # For virtual hosts that an earlier version wrote. A zone keeps its key for ever:
+    # For virtual hosts of an earlier version whose limit somebody has changed. A zone keeps its key for ever:
     # nginx refuses to reload if a zone that it has gets another one, and "nginx -t"
     # does not notice. A new key needs a new name.
     limit_conn_zone $server_name zone=sites:10m;

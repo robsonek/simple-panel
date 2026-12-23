@@ -647,18 +647,21 @@ time.sleep(1)
 	}
 
 	// The site owns its temporary directory and the one above, so it can put links to
-	// what is hidden in their place.
-	for name, prepare := range map[string]string{
-		"tmp": "mv .sp/tmp .sp/own-tmp && ln -s /run/dbus .sp/tmp",
-		".sp": "mv .sp own-sp && mkdir fake && ln -s /run/dbus fake/tmp && ln -s fake .sp",
+	// what is hidden in their place, or lock itself out of it. Sessions go on, with a
+	// /tmp of their own.
+	for name, change := range map[string][2]string{
+		"a link for tmp": {"mv .sp/tmp .sp/own-tmp && ln -s /run/dbus .sp/tmp", "rm .sp/tmp && mv .sp/own-tmp .sp/tmp"},
+		"a link for .sp": {"mv .sp own-sp && mkdir fake && ln -s /run/dbus fake/tmp && ln -s fake .sp", "rm -r .sp fake && mv own-sp .sp"},
+		"tmp unreadable": {"chmod 300 .sp/tmp", "chmod 700 .sp/tmp"},
+		"tmp closed":     {"chmod 0 .sp/tmp", "chmod 700 .sp/tmp"},
 	} {
-		if out := asSite(t, a, "cd /var/www/a.test && "+prepare); out != "" {
-			t.Fatalf("%s: %s", prepare, out)
+		if out := asSite(t, a, "cd /var/www/a.test && "+change[0]); out != "" {
+			t.Fatalf("%s: %s", name, out)
 		}
 		if out, code := ola.run("pwd; ls -A /tmp /var/tmp; echo mine >/tmp/x && cat /tmp/x"); code != 0 || strings.Contains(out, "socket") || !strings.HasPrefix(out, "/var/www/a.test\n") || !strings.HasSuffix(out, "mine\n") {
-			t.Errorf("a session with a link for %s: exit %d %s", name, code, out)
+			t.Errorf("a session with %s: exit %d %s", name, code, out)
 		}
-		if out := asSite(t, a, "cd /var/www/a.test && if [ -L .sp ]; then rm -r .sp fake && mv own-sp .sp; else rm .sp/tmp && mv .sp/own-tmp .sp/tmp; fi"); out != "" {
+		if out := asSite(t, a, "cd /var/www/a.test && "+change[1]); out != "" {
 			t.Fatalf("restore %s: %s", name, out)
 		}
 	}
