@@ -1,0 +1,5 @@
+/dist/
+/simple-panel
+*.test
+*.out
+.superpowers/

@@ -1,0 +1,36 @@
+# Base VM for the tests in this directory, derived from template:debian-13.
+# run.sh creates it once as "sp-base" and runs every test in a clone of it.
+
+minimumLimaVersion: 2.0.0
+
+# Official Debian cloud image, pinned. Debian removes dated releases after
+# several months; to update, take the URL and digest of a newer one from
+# `limactl template copy --embed-all template:debian-13 -`, then delete
+# sp-base and run `make vm-base`.
+images:
+- location: "https://cloud.debian.org/images/cloud/trixie/20261130-2678/debian-13-genericcloud-arm64-20261130-2678.qcow2"
+  arch: "aarch64"
+  digest: "sha512:8254d49dc756d25f7b0f4cf867eeef535882603734e8db258670da42e29cc58dc0c0b72792ae4be26a64aa75d9be80c608cba7e5928822f36394ea2b5ae7a050"
+
+arch: aarch64
+cpus: 2
+memory: 2GiB
+disk: 10GiB
+
+# The host is never visible to the guest; run.sh copies the test binaries in.
+mounts: []
+
+containerd:
+  system: false
+  user: false
+
+# Taken from template:debian-13: LLMNR delays SSH logins over vsock.
+# https://github.com/lima-vm/lima/issues/5389
+provision:
+- mode: system
+  script: |
+    #!/bin/bash
+    set -eux -o pipefail
+    mkdir -p /etc/systemd/resolved.conf.d
+    printf '[Resolve]\nLLMNR=no\n' >/etc/systemd/resolved.conf.d/10-lima-disable-llmnr.conf
+    systemctl try-restart systemd-resolved.service
