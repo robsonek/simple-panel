@@ -78,7 +78,7 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	if !maps.Equal(h.passwords, passwords) {
 		t.Error("another emergency password")
 	}
-	asks := regexp.MustCompile(`^/usr/sbin/sshd -T$|dpkg-query|detect-virt|is-active|^/usr/sbin/ufw (show added|status verbose)$|visudo --check|fsop read-tail|setup-link|^/test/`)
+	asks := regexp.MustCompile(`^/usr/sbin/sshd -T$|dpkg-query|print-architecture|detect-virt|is-active|^/usr/sbin/ufw (show added|status verbose)$|visudo --check|fsop read-tail|setup-link|^/test/`)
 	for _, line := range h.lines()[calls:] {
 		if !asks.MatchString(line) {
 			t.Errorf("the second run changes something: %s", line)
@@ -232,6 +232,7 @@ func TestPanelThatDoesNotAnswerFailsTheSetup(t *testing.T) {
 func TestFirewallOpensTheRealSSHPortsFirst(t *testing.T) {
 	h := newHost(t)
 	h.write("/etc/ssh/sshd_config", "Port 2222\nPort 2200\n"+h.read("/etc/ssh/sshd_config"))
+	h.sshdListens(650, 0, "/usr/sbin/sshd", 2222, 2200)
 	h.mustSetup(answers())
 	var rules []string
 	for _, line := range h.lines() {
@@ -264,6 +265,28 @@ func TestFirewallOpensTheRealSSHPortsFirst(t *testing.T) {
 	h.mustSetup(answers())
 	if h.ran(ufw+" allow 22/tcp comment simple-panel: SSH") >= 0 || h.ran(ufw+" allow 80/tcp comment simple-panel: websites") >= 0 || h.ran(ufw+" --force enable") >= 0 {
 		t.Errorf("rules were replaced: %v", h.rules)
+	}
+}
+
+// Between the check at the start and the firewall, packages are installed and
+// minutes pass.
+func TestFirewallFollowsSSHUntilItIsOn(t *testing.T) {
+	for name, at := range map[string]string{"while tools are installed": "/test/install ufw", "right before it is on": ufw + " allow 8443/tcp"} {
+		h := newHost(t)
+		open := []string(nil)
+		h.before = func(line string) {
+			if strings.HasPrefix(line, at) {
+				h.sshdListens(650, 0, "/usr/sbin/sshd", 2200)
+			}
+			if line == ufw+" --force enable" {
+				open = slices.Clone(h.rules)
+			}
+		}
+		h.setup(answers()) // may fail later, because sshd is not as configured
+		all := strings.Join(open, "")
+		if !strings.Contains(all, "allow 22/tcp") || !strings.Contains(all, "allow 2200/tcp") {
+			t.Errorf("%s: the firewall was turned on with\n%s", name, all)
+		}
 	}
 }
 

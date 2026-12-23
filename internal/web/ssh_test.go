@@ -44,6 +44,9 @@ func TestOpenSSHIsReportedOnEveryPage(t *testing.T) {
 	if res := p.get("/jobs"); strings.Contains(res.body, confirmCommand) {
 		t.Error("the warning stays")
 	}
+	if res := p.get("/jobs"); strings.Contains(res.text(), "SSH state unknown") {
+		t.Error("the state is known")
+	}
 	// Whoever has not signed in is not told.
 	open = api.SSHStatus{Passwords: true}
 	p.cookie = nil
@@ -66,8 +69,8 @@ func TestAgentThatHangsDelaysOnlyOnePage(t *testing.T) {
 		return nil, errors.New("died")
 	})
 	for range 3 {
-		if res := p.get("/jobs"); res.StatusCode != http.StatusOK || strings.Contains(res.body, confirmCommand) {
-			t.Errorf("status %d", res.StatusCode)
+		if res := p.get("/jobs"); res.StatusCode != http.StatusOK || strings.Contains(res.body, confirmCommand) || !strings.Contains(res.text(), "SSH state unknown") {
+			t.Errorf("status %d: %s", res.StatusCode, res.text())
 		}
 	}
 	if n := asked.Load(); n != 1 {

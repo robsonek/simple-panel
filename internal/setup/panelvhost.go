@@ -35,6 +35,9 @@ const (
 	gatePasswords = configDir + "/gate.htpasswd"
 	allowList     = configDir + "/nginx/panel-access.conf"
 
+	// allowListPattern matches allowList and nothing else.
+	allowListPattern = configDir + "/nginx/panel-access.con[f]"
+
 	accessLog = "/var/log/simple-panel/nginx/panel-access.log"
 	gateLog   = "/var/log/simple-panel/nginx/panel-gate.log"
 
@@ -50,14 +53,14 @@ func (s *Setup) panel(ctx context.Context) error {
 		return err
 	}
 	conf := render("panel.conf", map[string]any{
-		"Domain":      s.record.Domain.String(),
-		"Certificate": panelCertificate,
-		"AccessLog":   accessLog,
-		"GateLog":     gateLog,
-		"AllowList":   allowList,
-		"Passwords":   gatePasswords,
-		"Socket":      panelSocket,
-		"ACMEDir":     acmeDir,
+		"Domain":           s.record.Domain.String(),
+		"Certificate":      panelCertificate,
+		"AccessLog":        accessLog,
+		"GateLog":          gateLog,
+		"AllowListPattern": allowListPattern,
+		"Passwords":        gatePasswords,
+		"Socket":           panelSocket,
+		"ACMEDir":          acmeDir,
 	})
 	present, err := os.ReadFile(s.at(panelConf))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {

@@ -21,7 +21,7 @@ func sshCommand(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		fmt.Fprintln(stderr, sshUsage)
 		return 2
 	}
-	return asRoot(ctx, "ssh confirm", stderr, func(ctx context.Context) error {
+	return asRoot(ctx, "ssh confirm", stderr, alone(func(ctx context.Context) error {
 		return setup.New(sysrun.Exec{}, stdout).ConfirmSSH(ctx, os.Getenv)
-	})
+	}))
 }

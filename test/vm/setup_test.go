@@ -745,6 +745,29 @@ func checkAccessCommands(t *testing.T, gate string) (newGate string) {
 	mustRun(t, "access", "allow", "--any")
 	status(clientIP(3), gate, 200)
 
+	// Copies that an editor or the owner left do not count.
+	for _, name := range []string{".old", "~"} {
+		if err := os.WriteFile("/etc/simple-panel/nginx/panel-access.conf"+name, []byte("deny all;\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// One command at a time.
+	hold := exec.Command("/usr/bin/flock", "/run/simple-panel-setup.lock", "/usr/bin/sleep", "60")
+	hold.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := hold.Start(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the lock is taken", func() bool {
+		return exec.Command("/usr/bin/flock", "--nonblock", "/run/simple-panel-setup.lock", "/usr/bin/true").Run() != nil
+	})
+	for _, args := range [][]string{{"setup", "--non-interactive"}, {"ssh", "confirm"}, {"access", "reset"}, {"access", "allow", "192.0.2.1"}} {
+		if out, err := simplePanel(args...); err == nil || !strings.Contains(out, "another simple-panel command") {
+			t.Errorf("%v while another command runs: %v\n%s", args, err, out)
+		}
+	}
+	syscall.Kill(-hold.Process.Pid, syscall.SIGKILL)
+	hold.Wait()
+
 	out := mustRun(t, "access", "reset")
 	newGate = "panel:" + out.find(t, `^  Password: +([A-Za-z0-9]{28})$`)
 	status(clientIP(6), gate, 401)

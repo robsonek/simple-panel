@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-
-	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
 const ufw = "/usr/sbin/ufw"
@@ -13,30 +11,14 @@ const ufw = "/usr/sbin/ufw"
 // firewall lets in SSH, the websites and the panel. Rules that exist already
 // stay.
 func (s *Setup) firewall(ctx context.Context) error {
-	conf, err := sshd.Effective(ctx, s.run)
-	if err != nil {
+	if err := s.openSSH(ctx); err != nil {
 		return err
 	}
-	type rule struct{ port, purpose string }
-	var rules []rule
-	for _, port := range conf.Ports() {
-		rules = append(rules, rule{fmt.Sprintf("%d/tcp", port), "SSH"})
-	}
-	rules = append(rules, rule{"80/tcp", "websites"}, rule{"443/tcp", "websites"}, rule{"443/udp", "websites"}, rule{"8443/tcp", "panel"})
-
-	present, err := s.command(ctx, ufw, "show", "added")
-	if err != nil {
+	if err := s.open(ctx, "websites", "80/tcp", "443/tcp", "443/udp"); err != nil {
 		return err
 	}
-	// The one for SSH comes first, and all of them before the firewall is turned on.
-	for _, r := range rules {
-		if hasRule(present, r.port) {
-			continue
-		}
-		s.note("Opening port " + r.port + " for " + r.purpose)
-		if _, err := s.command(ctx, ufw, "allow", r.port, "comment", "simple-panel: "+r.purpose); err != nil {
-			return err
-		}
+	if err := s.open(ctx, "panel", panelPort+"/tcp"); err != nil {
+		return err
 	}
 	state, err := s.command(ctx, ufw, "status", "verbose")
 	if err != nil {
@@ -45,8 +27,42 @@ func (s *Setup) firewall(ctx context.Context) error {
 	if strings.Contains(state, "Status: active\n") && strings.Contains(state, "\nDefault: deny (incoming)") {
 		return nil
 	}
+	// sshd may listen elsewhere by now. If so, this is the last moment.
+	if err := s.openSSH(ctx); err != nil {
+		return err
+	}
 	for _, args := range [][]string{{"default", "deny", "incoming"}, {"--force", "enable"}} {
 		if _, err := s.command(ctx, ufw, args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Setup) openSSH(ctx context.Context) error {
+	ports, err := s.sshPorts(ctx)
+	if err != nil {
+		return err
+	}
+	var rules []string
+	for _, port := range ports {
+		rules = append(rules, fmt.Sprintf("%d/tcp", port))
+	}
+	return s.open(ctx, "SSH", rules...)
+}
+
+// open adds those rules that are missing.
+func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error {
+	present, err := s.command(ctx, ufw, "show", "added")
+	if err != nil {
+		return err
+	}
+	for _, port := range ports {
+		if hasRule(present, port) {
+			continue
+		}
+		s.note("Opening port " + port + " for " + purpose)
+		if _, err := s.command(ctx, ufw, "allow", port, "comment", "simple-panel: "+purpose); err != nil {
 			return err
 		}
 	}

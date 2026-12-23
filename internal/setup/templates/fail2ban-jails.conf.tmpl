@@ -3,6 +3,9 @@
 [sshd]
 enabled = true
 backend = systemd
+# Only the service itself. Debian also accepts every process that is called sshd,
+# so any user of the server could have others banned.
+journalmatch = _SYSTEMD_UNIT=ssh.service
 port = {{.Ports}}
 banaction = nftables
 maxretry = 5

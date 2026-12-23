@@ -50,6 +50,11 @@ type record struct {
 	// EmergencyPassword: the administrator had no password, so the setup gives
 	// him one at its end.
 	EmergencyPassword bool
+	// AdminCreated: the administrator is a user that the setup has created or was
+	// about to.
+	AdminCreated bool
+	// SSHConfirmed: ConfirmSSH has turned off passwords and logins of root.
+	SSHConfirmed bool
 	// Finished: every step was done and the secrets were shown.
 	Finished bool
 }
@@ -138,7 +143,7 @@ func (s *Setup) Earlier() *Answers {
 // interrupted, another run continues. On a server where it has finished, it
 // only repairs what is no longer as it should be.
 func (s *Setup) Run(ctx context.Context, answers Answers) error {
-	if err := s.accept(answers); err != nil {
+	if err := s.accept(ctx, answers); err != nil {
 		return err
 	}
 	for _, step := range s.steps {
@@ -154,7 +159,7 @@ func (s *Setup) Run(ctx context.Context, answers Answers) error {
 }
 
 // accept checks the answers against the server and records them.
-func (s *Setup) accept(answers Answers) error {
+func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	old := s.record
 	if old != nil && old.Finished {
 		if answers == old.Answers {
@@ -162,12 +167,12 @@ func (s *Setup) accept(answers Answers) error {
 		}
 		return errors.New("the setup of this server has finished with other values; it cannot change the domain, the e-mail address or the administrator afterwards. Run it without these flags to check the server")
 	}
-	if err := s.checkAdmin(answers.AdminUser); err != nil {
+	if err := s.checkAdmin(ctx, answers.AdminUser); err != nil {
 		return err
 	}
 	next := record{Answers: answers}
 	if old != nil && old.AdminUser == answers.AdminUser {
-		next.EmergencyPassword = old.EmergencyPassword
+		next.EmergencyPassword, next.AdminCreated = old.EmergencyPassword, old.AdminCreated
 	}
 	if err := os.MkdirAll(s.at(configDir), 0o711); err != nil {
 		return err
@@ -220,7 +225,8 @@ var lockPath = "/run/simple-panel-setup.lock" // replaced by tests
 // lock keeps the locked file open: an unreachable one would be closed.
 var lock *os.File
 
-// Lock keeps two setups from running at the same time, until the process ends.
+// Lock keeps two commands from changing the server at the same time, until the
+// process ends.
 func Lock() error {
 	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -228,7 +234,7 @@ func Lock() error {
 	}
 	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
-		return errors.New("another \"simple-panel setup\" is running; wait until it ends")
+		return errors.New("another simple-panel command is changing this server; wait until it ends")
 	}
 	lock = f
 	return err

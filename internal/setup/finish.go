@@ -103,7 +103,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if gate != "" {
 		line("\nThe passwords and the link are not stored in clear text and are not shown again. Save them now.")
 	}
-	if conf.Passwords || conf.Root {
+	if conf.Passwords() || conf.Root {
 		line("\nNEXT STEP")
 		line("  SSH still accepts what it did before. Log in with your key in a new terminal, with the command above, and run:")
 		line("                 sudo simple-panel ssh confirm")

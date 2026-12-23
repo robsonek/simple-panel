@@ -59,7 +59,7 @@ func TestEffectiveReadsWhoCanLogIn(t *testing.T) {
 		{"", true, true, false},
 	} {
 		c, err := effective(t, listen+tt.output)
-		if err != nil || c.Passwords != tt.passwords || c.Root != tt.root || c.ExposesAuthInfo != tt.authInfo {
+		if err != nil || c.Passwords() != tt.passwords || c.Root != tt.root || c.ExposesAuthInfo != tt.authInfo {
 			t.Errorf("%q: %+v, %v", tt.output, c, err)
 		}
 	}

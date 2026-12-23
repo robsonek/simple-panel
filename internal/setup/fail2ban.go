@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-
-	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
 const (
@@ -23,12 +21,12 @@ const (
 // fail2ban blocks addresses that guess passwords of SSH, the gate or the panel.
 // They lose access to SSH and the panel, but not to the websites.
 func (s *Setup) fail2ban(ctx context.Context) error {
-	conf, err := sshd.Effective(ctx, s.run)
+	numbers, err := s.sshPorts(ctx)
 	if err != nil {
 		return err
 	}
 	var ports []string
-	for _, port := range conf.Ports() {
+	for _, port := range numbers {
 		ports = append(ports, strconv.Itoa(port))
 	}
 	changed := false

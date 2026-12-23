@@ -1,9 +1,15 @@
 # Managed by simple-panel; changes are overwritten.
 # Tells a session how it was opened, for "simple-panel ssh confirm".
 ExposeAuthInfo yes
-{{- if .}}
-# Only keys and no logins of root, since "simple-panel ssh confirm".
+{{- if or .Password .Keyboard .Root}}
+# What has been turned off for SSH stays off.
+{{- end}}
+{{- if .Password}}
 PasswordAuthentication no
+{{- end}}
+{{- if .Keyboard}}
 KbdInteractiveAuthentication no
+{{- end}}
+{{- if .Root}}
 PermitRootLogin no
 {{- end}}

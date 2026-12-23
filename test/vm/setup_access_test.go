@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
@@ -216,6 +217,29 @@ func TestSSHConfirm(t *testing.T) {
 	if strings.Contains(string(again), warning) {
 		t.Errorf("the setup asks for the confirmation again:\n%s", again)
 	}
+	// The file was edited, and the setup writes it anew.
+	const dropIn = "/etc/ssh/sshd_config.d/00-simple-panel.conf"
+	if err := os.WriteFile(dropIn, []byte("# mine\nExposeAuthInfo yes\nPasswordAuthentication no\nPermitRootLogin no\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "setup", "--non-interactive")
+	checkSSHClosed(t, true)
+	if out, err := login("root", proof{key: rootKey}, "true"); err == nil {
+		t.Errorf("root can log in again: %s", out)
+	}
+	// A Match block that would let root in is found, wherever it is.
+	if err := os.WriteFile("/etc/ssh/elsewhere.conf", []byte("Match User root\nPermitRootLogin yes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	conf, err := os.OpenFile("/etc/ssh/sshd_config", os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf.WriteString("\nInclude /etc/ssh/elsewhere.conf\n")
+	conf.Close()
+	if text, err := login("admin", proof{key: key}, "sudo simple-panel ssh confirm"); err == nil || !strings.Contains(text, "/etc/ssh/elsewhere.conf") {
+		t.Errorf("an open Match block: %v\n%s", err, text)
+	}
 }
 
 // checkDomain looks at the domain of the panel on port 80 and at who can have
@@ -303,8 +327,25 @@ func TestFail2ban(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, public := newKey(t, "admin")
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	// An earlier run was killed when useradd had written /etc/passwd but not made
+	// the home directory.
+	output(t, "/usr/sbin/useradd", "--no-create-home", "--user-group", "--shell", "/bin/bash", "admin")
+	record := fmt.Sprintf(`{"Email": "admin@example.com", "AdminUser": "admin", "AdminKey": %q, "AdminCreated": true, "EmergencyPassword": true}`, public)
+	if err := os.WriteFile("/etc/simple-panel/setup.json", []byte(record), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := mustRun(t, "setup", "--non-interactive")
 	gate := out.gate(t)
+	admin := credential(t, "admin")
+	checkOwner(t, "/home/admin", admin.Uid, admin.Gid, fs.ModeDir|0o700)
+	checkOwner(t, "/home/admin/.bashrc", admin.Uid, admin.Gid, 0o600)
+	checkOwner(t, "/home/admin/.ssh/authorized_keys", admin.Uid, admin.Gid, 0o600)
+
+	for jail, want := range map[string]string{"sshd": "_SYSTEMD_UNIT=ssh.service", "simple-panel-login": "_SYSTEMD_UNIT=simple-panel.service"} {
+		if got := strings.Split(strings.TrimSpace(output(t, "/usr/bin/fail2ban-client", "get", jail, "journalmatch")), "\n"); got[len(got)-1] != want {
+			t.Errorf("the jail %s believes %q", jail, got)
+		}
+	}
 
 	// Logs of sites block nobody, whatever is in them.
 	site := phpSpec(t, "shop.test", "8.4")
@@ -391,6 +432,116 @@ func TestFail2ban(t *testing.T) {
 	for _, address := range append(victims, clientIP(10), clientIP(11), clientIP(12)) {
 		checkFree(t, address)
 	}
+
+	// Processes of sites that call themselves like the services. journald usually
+	// keeps their lines in files of their own, which fail2ban does not read, but not
+	// if it only writes to memory.
+	const volatile = "/etc/systemd/journald.conf.d/sp-test.conf"
+	if err := os.MkdirAll(filepath.Dir(volatile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(volatile, []byte("[Journal]\nStorage=volatile\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "restart", "systemd-journald.service")
+	output(t, "/usr/bin/systemctl", "restart", "fail2ban.service")
+	eventually(t, "fail2ban runs again", func() bool { return exec.Command("/usr/bin/fail2ban-client", "ping").Run() == nil })
+	forged := []string{"203.0.113.77", "203.0.113.78", "203.0.113.79"}
+	forge(t, site, "sshd", "Failed password for root from "+forged[0]+" port 4242 ssh2")
+	forge(t, site, "sshd-session", "Failed password for root from "+forged[1]+" port 4242 ssh2")
+	forge(t, site, "simple-panel", forged[2]+" login failed")
+	// Real failures afterwards, so fail2ban has read the forged lines when these
+	// are banned.
+	ssh(t, clientIP(18), "admin@"+serverIP, proof{password: "wrong", tries: 5}, "true")
+	guesser = newBrowser(clientIP(19))
+	guesser.gate = gate
+	for i := range 5 {
+		guesser.post(t, "/login", url.Values{"login": {fmt.Sprintf("other%d", i)}, "password": {"x"}, "code": {"1"}})
+	}
+	checkBanned(t, "sshd", clientIP(18))
+	checkBanned(t, "simple-panel-login", clientIP(19))
+	for _, address := range forged {
+		checkFree(t, address)
+	}
+}
+
+// forge writes lines to the journal as a process of a site with a name of its
+// choice.
+func forge(t *testing.T, site api.SiteSpec, name, line string) {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), name)
+	output(t, "/usr/bin/install", "-m", "0755", "/usr/bin/logger", program)
+	for dir := filepath.Dir(program); dir != "/tmp"; dir = filepath.Dir(dir) {
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cred := siteUser(t, site)
+	cmd := exec.Command(program, "--tag", name, "--id")
+	cmd.Dir = "/"
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &cred}
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(in, strings.Repeat(line+"\n", 10))
+	time.Sleep(time.Second) // the journal looks up who wrote a line
+	in.Close()
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	exec.Command("/usr/bin/journalctl", "--sync").Run()
+	if got := output(t, "/usr/bin/journalctl", "--no-pager", "--output=cat", "_COMM="+name, fmt.Sprintf("_UID=%d", cred.Uid)); strings.Count(got, line) != 10 {
+		t.Errorf("the journal does not have the forged lines of %s:\n%s", name, got)
+	}
+}
+
+// checkRefusals tries servers on which the setup would lock somebody out.
+func checkRefusals(t *testing.T, public string) {
+	t.Helper()
+	const option, dropIn = "/etc/systemd/system/ssh.service.d/sp-test.conf", "/etc/ssh/sshd_config.d/10-sp-test.conf"
+	if err := os.MkdirAll(filepath.Dir(option), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		path, content string
+		restart       bool
+		want          []string
+	}{
+		{option, "[Service]\nExecStart=\nExecStart=/usr/sbin/sshd -D -p 2200\n", true, []string{"listens on port 2200", "says port 22"}},
+		{dropIn, "Port 2222\n", false, []string{"listens on port 22,", "says port 2222"}},
+		{dropIn, "AllowUsers root\n", true, []string{dropIn, `"AllowUsers root admin"`}},
+	} {
+		if err := os.WriteFile(tt.path, []byte(tt.content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		restart := func() {
+			output(t, "/usr/bin/systemctl", "daemon-reload")
+			output(t, "/usr/bin/systemctl", "restart", "ssh.service")
+		}
+		if tt.restart {
+			restart()
+		}
+		before := etc(t)
+		text, err := simplePanel("setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+		for _, want := range tt.want {
+			if err == nil || !strings.Contains(text, want) {
+				t.Errorf("with %q: no %q: %v\n%s", tt.content, want, err, text)
+			}
+		}
+		if changed := different(before, etc(t)); len(changed) > 0 {
+			t.Errorf("the refused setup changed %v", changed)
+		}
+		if err := os.Remove(tt.path); err != nil {
+			t.Fatal(err)
+		}
+		if tt.restart {
+			restart()
+		}
+	}
 }
 
 func TestSetupInterrupted(t *testing.T) {
@@ -411,6 +562,7 @@ func TestSetupInterrupted(t *testing.T) {
 		t.Errorf("the refused setup changed %v", changed)
 	}
 	busy.Close()
+	checkRefusals(t, public)
 
 	// An administrator who was there before.
 	output(t, "/usr/sbin/useradd", "--create-home", "--shell", "/bin/bash", "eve")

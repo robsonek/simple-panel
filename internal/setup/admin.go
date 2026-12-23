@@ -12,8 +12,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -106,7 +108,7 @@ func ParseEmail(address string) (string, error) {
 }
 
 // checkAdmin refuses an administrator account that cannot be created or used.
-func (s *Setup) checkAdmin(name string) error {
+func (s *Setup) checkAdmin(ctx context.Context, name string) error {
 	if _, err := ParseUserName(name); err != nil {
 		return err
 	}
@@ -128,7 +130,7 @@ func (s *Setup) checkAdmin(name string) error {
 		} else if ok {
 			return fail("there is no such user, but /home/" + name + " exists")
 		}
-		return nil
+		return s.checkAllowed(ctx, name, []string{name})
 	}
 	if user.uid < minPersonUID || user.uid == nobodyUID || user.gid == 0 {
 		return fail("it is an account of the system")
@@ -137,10 +139,82 @@ func (s *Setup) checkAdmin(name string) error {
 	case "nologin", "false":
 		return fail("it cannot log in, because its shell is " + user.shell)
 	}
-	if info, err := os.Stat(s.at(user.home)); err != nil || !info.IsDir() {
+	// useradd may have been killed before it made the directory.
+	ours := s.record != nil && s.record.AdminCreated && s.record.AdminUser == name
+	if info, err := os.Stat(s.at(user.home)); (err != nil || !info.IsDir()) && !ours {
 		return fail("its home directory " + user.home + " does not exist")
 	}
-	return nil
+	groups, err := s.groupsOf(*user)
+	if err != nil {
+		return err
+	}
+	return s.checkAllowed(ctx, name, groups)
+}
+
+// checkAllowed refuses a user whom sshd keeps out, with the line to change.
+func (s *Setup) checkAllowed(ctx context.Context, name string, groups []string) error {
+	conf, err := sshd.Effective(ctx, s.run)
+	if err != nil {
+		return err
+	}
+	directive := conf.Refusing(name, groups)
+	if directive == "" {
+		return nil
+	}
+	who := []string{name}
+	if strings.HasSuffix(directive, "Groups") {
+		who = groups
+	}
+	fail := func(where, advice string) error {
+		return fmt.Errorf("the SSH server does not let the user %s in: %s. %s. Then run: systemctl reload ssh", name, where, advice)
+	}
+	lines, err := s.sshLines()
+	if err != nil {
+		return err
+	}
+	for _, line := range lines {
+		if line.match != "" || !strings.EqualFold(line.keyword, directive) {
+			continue
+		}
+		where := fmt.Sprintf("%s has the line %q", line.file, line.text)
+		if strings.HasPrefix(directive, "Allow") {
+			return fail(where, fmt.Sprintf("Change it to %q", line.text+" "+who[0]))
+		}
+		kept := slices.DeleteFunc(slices.Clone(line.args), func(pattern string) bool {
+			return slices.ContainsFunc(who, func(w string) bool { return sshd.Match(pattern, w) })
+		})
+		switch {
+		case len(kept) == len(line.args): // another line does it
+		case len(kept) == 0:
+			return fail(where, "The user is all it names, so delete it")
+		default:
+			return fail(where, fmt.Sprintf("Change it to %q", line.keyword+" "+strings.Join(kept, " ")))
+		}
+	}
+	return fail("its configuration has "+directive, "Let the user in there")
+}
+
+// groupsOf returns the groups of a user, the primary one first.
+func (s *Setup) groupsOf(user account) ([]string, error) {
+	data, err := os.ReadFile(s.at("/etc/group"))
+	if err != nil {
+		return nil, err
+	}
+	var groups []string
+	for line := range strings.Lines(string(data)) {
+		f := strings.Split(strings.TrimSpace(line), ":")
+		switch {
+		case len(f) < 4:
+		case f[2] == strconv.Itoa(user.gid):
+			groups = slices.Insert(groups, 0, f[0])
+		case slices.Contains(strings.Split(f[3], ","), user.name):
+			groups = append(groups, f[0])
+		}
+	}
+	if len(groups) == 0 {
+		groups = []string{user.name} // useradd was killed before it wrote the group
+	}
+	return groups, nil
 }
 
 // admin creates the administrator if needed and lets him in with his key. Once
@@ -173,6 +247,13 @@ func (s *Setup) admin(ctx context.Context) error {
 		}
 	}
 	if user == nil {
+		if !s.record.AdminCreated {
+			next := *s.record
+			next.AdminCreated = true
+			if err := s.save(next); err != nil {
+				return err
+			}
+		}
 		s.note("Creating the user " + name)
 		// useradd locks the password.
 		if _, err := s.command(ctx, "/usr/sbin/useradd", "--create-home", "--user-group", "--shell", "/bin/bash",
@@ -183,6 +264,11 @@ func (s *Setup) admin(ctx context.Context) error {
 			return err
 		} else if user == nil {
 			return fmt.Errorf("useradd did not create the user %s", name)
+		}
+	}
+	if s.record.AdminCreated {
+		if err := s.completeHome(ctx, *user); err != nil {
+			return err
 		}
 	}
 	if err := s.addKey(ctx, *user, s.record.AdminKey); err != nil {
@@ -200,6 +286,31 @@ func (s *Setup) admin(ctx context.Context) error {
 		s.note(name + " can use sudo without a password")
 	}
 	return err
+}
+
+// completeHome does what useradd did not get to when it was killed.
+func (s *Setup) completeHome(ctx context.Context, user account) error {
+	home := s.at(user.home)
+	if ok, err := s.exists(user.home); err != nil {
+		return err
+	} else if !ok {
+		if _, err := s.command(ctx, "/usr/sbin/mkhomedir_helper", user.name, "0077", "/etc/skel"); err != nil {
+			return err
+		}
+	}
+	info, err := os.Lstat(home)
+	if err != nil {
+		return err
+	}
+	// Both of them give the directory away last.
+	uid, gid := s.owner(user.uid, user.gid)
+	if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) == uid && info.Mode().Perm() == 0o700 {
+		return nil
+	}
+	if err := os.Lchown(home, uid, gid); err != nil {
+		return err
+	}
+	return os.Chmod(home, 0o700)
 }
 
 // hasPassword reports whether the user can log in with a password.

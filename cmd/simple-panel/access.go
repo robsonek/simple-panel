@@ -18,7 +18,7 @@ func accessCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 	s := setup.New(sysrun.Exec{}, stdout)
 	switch {
 	case slices.Equal(args, []string{"reset"}):
-		return asRoot(ctx, "access reset", stderr, s.ResetGate)
+		return asRoot(ctx, "access reset", stderr, alone(s.ResetGate))
 	case len(args) >= 2 && args[0] == "allow":
 		networks := args[1:]
 		if slices.Equal(networks, []string{"--any"}) {
@@ -29,7 +29,7 @@ func accessCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 			fmt.Fprintf(stderr, "simple-panel access allow: %v\n%s\n", err, accessUsage)
 			return 2
 		}
-		return asRoot(ctx, "access allow", stderr, func(ctx context.Context) error { return s.AllowAccess(ctx, parsed) })
+		return asRoot(ctx, "access allow", stderr, alone(func(ctx context.Context) error { return s.AllowAccess(ctx, parsed) }))
 	}
 	fmt.Fprintln(stderr, accessUsage)
 	return 2

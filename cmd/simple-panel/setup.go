@@ -153,10 +153,7 @@ func setupServer(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	if err != nil {
 		return 2 // the reason has been printed
 	}
-	return asRoot(ctx, "setup", stderr, func(ctx context.Context) error {
-		if err := setup.Lock(); err != nil {
-			return err
-		}
+	return asRoot(ctx, "setup", stderr, alone(func(ctx context.Context) error {
 		s := setup.New(sysrun.Exec{}, stdout)
 		if err := s.Check(ctx); err != nil {
 			return err
@@ -169,7 +166,17 @@ func setupServer(ctx context.Context, args []string, stdout, stderr io.Writer) i
 			return fmt.Errorf("%w\nRun \"simple-panel setup\" again to continue", err)
 		}
 		return nil
-	})
+	}))
+}
+
+// alone makes a command refuse to run while another one changes the server.
+func alone(command func(context.Context) error) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if err := setup.Lock(); err != nil {
+			return err
+		}
+		return command(ctx)
+	}
 }
 
 // asRoot runs a command that only root may use and prints its error. A signal

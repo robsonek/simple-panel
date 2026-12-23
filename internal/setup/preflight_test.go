@@ -38,7 +38,8 @@ func TestPreflightRefusesWithTheReason(t *testing.T) {
 		"derivative": {func(h *host) {
 			h.write("/etc/os-release", "PRETTY_NAME=\"Something 13\"\nID=something\nID_LIKE=debian\nVERSION_ID=\"13\"\n")
 		}, []string{"Something 13"}},
-		"container": {func(h *host) { h.container = "lxc" }, []string{"container", "lxc"}},
+		"another architecture": {func(h *host) { h.arch = "armhf" }, []string{"amd64 or arm64", "armhf"}},
+		"container":            {func(h *host) { h.container = "lxc" }, []string{"container", "lxc"}},
 		"no systemd": {func(h *host) {
 			h.remove("/run/systemd/system")
 		}, []string{"systemd"}},
@@ -58,7 +59,7 @@ func TestPreflightRefusesWithTheReason(t *testing.T) {
 		"port 8443": {func(h *host) { h.listen("00000000:20FB", "java", 9) }, []string{"port 8443 is in use by java (PID 9)"}},
 		"port 3306": {func(h *host) { h.listen("00000000:0CEA", "mysqld", 9) }, []string{"port 3306 is in use by mysqld (PID 9)"}},
 		"IPv6 only": {func(h *host) {
-			h.write("/proc/net/tcp6", procHeader+procSocket("00000000000000000000000000000000:0050", "0A", 77))
+			h.write("/proc/net/tcp6", h.read("/proc/net/tcp6")+procSocket("00000000000000000000000000000000:0050", "0A", 77))
 		}, []string{"port 80 is in use by an unknown process"}},
 		"berth":       {func(h *host) { h.write("/etc/sudoers.d/berth", "x") }, []string{"berth", "/etc/sudoers.d/berth"}},
 		"berth 2":     {func(h *host) { h.write("/var/lib/berth/manifest", "x") }, []string{"berth", "/var/lib/berth"}},
@@ -68,6 +69,23 @@ func TestPreflightRefusesWithTheReason(t *testing.T) {
 		"SSH options": {func(h *host) { h.write("/etc/default/ssh", "# x\nSSHD_OPTS=\"-p 2200\"\n") }, []string{"/etc/default/ssh", "-p 2200"}},
 		"SSH socket":  {func(h *host) { h.units["ssh.socket"] = "active" }, []string{"ssh.socket"}},
 		"broken SSH":  {func(h *host) { h.fail["/usr/sbin/sshd -T"] = "Bad configuration option: nonsense" }, []string{"nonsense"}},
+		// "sshd -T" reads the files. The options of the service and files that sshd has
+		// not loaded yet make the running one listen elsewhere.
+		"SSH port by option": {func(h *host) { h.sshdListens(650, 0, "/usr/sbin/sshd", 2200) }, []string{"listens on port 2200", "says port 22"}},
+		"SSH port not loaded": {func(h *host) {
+			h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
+		}, []string{"listens on port 22,", "says port 2222"}},
+		"one SSH port not loaded": {func(h *host) {
+			h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 22\nPort 2222\n")
+		}, []string{"listens on port 22,", "says port 22, 2222"}},
+		"SSH stopped": {func(h *host) { h.sshdListens(650, 0, "/usr/sbin/sshd") }, []string{"no SSH server is running"}},
+		"SSH replaced by an upgrade": {func(h *host) {
+			h.sshdListens(650, 0, "/usr/sbin/sshd (deleted)", 2200)
+		}, []string{"listens on port 2200"}},
+		"only others call themselves sshd": {func(h *host) {
+			h.sshdListens(650, 0, "/tmp/sshd", 22)
+			h.sshdListens(651, 20000, "/usr/sbin/sshd", 22)
+		}, []string{"no SSH server is running"}},
 		"no drop-ins": {func(h *host) {
 			h.write("/etc/ssh/sshd_config", "# Include /etc/ssh/sshd_config.d/*.conf\nUsePAM yes\n")
 		}, []string{"Include /etc/ssh/sshd_config.d/*.conf"}},
@@ -97,7 +115,7 @@ func TestPreflightRefusesWithTheReason(t *testing.T) {
 			}
 			for _, line := range h.lines() {
 				if !strings.Contains(line, "sshd -T") && !strings.Contains(line, "dpkg-query") &&
-					!strings.Contains(line, "systemd-detect-virt") && !strings.Contains(line, "is-active") {
+					!strings.Contains(line, "systemd-detect-virt") && !strings.Contains(line, "is-active") && !strings.Contains(line, "--print-architecture") {
 					t.Errorf("ran %s", line)
 				}
 			}

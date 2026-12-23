@@ -30,7 +30,7 @@ func (s *Setup) Check(ctx context.Context) error {
 	}
 	var reasons []string
 	for _, check := range []func(context.Context) ([]string, error){
-		s.checkSystem, s.checkMemory, s.checkPanels, s.checkPackages, s.checkPorts, s.checkSSH,
+		s.checkArchitecture, s.checkSystem, s.checkMemory, s.checkPanels, s.checkPackages, s.checkPorts, s.checkSSH,
 	} {
 		found, err := check(ctx)
 		if err != nil {
@@ -42,6 +42,17 @@ func (s *Setup) Check(ctx context.Context) error {
 		return fmt.Errorf("simple-panel cannot be set up on this server. Nothing was changed.\n  - %s", strings.Join(reasons, "\n  - "))
 	}
 	return nil
+}
+
+func (s *Setup) checkArchitecture(ctx context.Context) ([]string, error) {
+	out, err := s.command(ctx, "/usr/bin/dpkg", "--print-architecture")
+	if err != nil {
+		return nil, err
+	}
+	if name := strings.TrimSpace(out); name != "amd64" && name != "arm64" {
+		return []string{"it needs the architecture amd64 or arm64, and this server has " + name}, nil
+	}
+	return nil, nil
 }
 
 func (s *Setup) checkSystem(ctx context.Context) ([]string, error) {
@@ -179,6 +190,7 @@ func (s *Setup) checkPorts(context.Context) ([]string, error) {
 type listener struct {
 	address      string // as in /proc/net/tcp
 	port         int
+	inode        string
 	program, pid string // empty if not found
 }
 
@@ -209,7 +221,7 @@ func (s *Setup) listeners() ([]listener, error) {
 				return nil, fmt.Errorf("%s: %w", path, err)
 			}
 			inodes["socket:["+fields[9]+"]"] = len(found)
-			found = append(found, listener{address: address, port: int(port)})
+			found = append(found, listener{address: address, port: int(port), inode: fields[9]})
 		}
 	}
 	links, err := filepath.Glob(s.at("/proc/[0-9]*/fd/*"))
@@ -229,6 +241,90 @@ func (s *Setup) listeners() ([]listener, error) {
 		}
 	}
 	return found, nil
+}
+
+// runningSSH returns the ports on which sshd really listens, in ascending order.
+func (s *Setup) runningSSH() ([]int, error) {
+	sockets, err := s.listeners()
+	if err != nil {
+		return nil, err
+	}
+	programs, err := filepath.Glob(s.at("/proc/[0-9]*/exe"))
+	if err != nil {
+		return nil, err
+	}
+	var ports []int
+	for _, exe := range programs {
+		// After an upgrade the file of the running program is gone.
+		target, err := os.Readlink(exe)
+		if err != nil || strings.TrimSuffix(target, " (deleted)") != sshd.Program || !rootOwns(filepath.Dir(exe)) {
+			continue
+		}
+		links, err := filepath.Glob(filepath.Join(filepath.Dir(exe), "fd", "*"))
+		if err != nil {
+			return nil, err
+		}
+		for _, link := range links {
+			target, _ := os.Readlink(link)
+			for _, socket := range sockets {
+				if target == "socket:["+socket.inode+"]" {
+					ports = append(ports, socket.port)
+				}
+			}
+		}
+	}
+	slices.Sort(ports)
+	return slices.Compact(ports), nil
+}
+
+// rootOwns reports whether a process, given as its directory in /proc, runs as
+// root. The user of a site can start sshd as well.
+func rootOwns(process string) bool {
+	status, err := os.ReadFile(filepath.Join(process, "status"))
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(string(status)) {
+		if fields := strings.Fields(line); len(fields) > 1 && fields[0] == "Uid:" {
+			return fields[1] == "0"
+		}
+	}
+	return false
+}
+
+// checkSSHPorts returns how the ports of the running sshd differ from those in
+// its configuration, or "".
+func (s *Setup) checkSSHPorts(conf sshd.Config) (string, error) {
+	running, err := s.runningSSH()
+	switch {
+	case err != nil:
+		return "", err
+	case len(running) == 0:
+		return "no SSH server is running; run: systemctl enable --now ssh.service", nil
+	case !slices.Equal(running, conf.Ports()):
+		return fmt.Sprintf("sshd listens on port %s, but its configuration says port %s. Make both agree: a port that is an option of sshd belongs into a file in /etc/ssh/sshd_config.d, and sshd reads such files when it is reloaded", portList(running), portList(conf.Ports())), nil
+	}
+	return "", nil
+}
+
+func portList(ports []int) string {
+	return strings.Trim(strings.ReplaceAll(fmt.Sprint(ports), " ", ", "), "[]")
+}
+
+// sshPorts returns the ports of the running sshd and those it will have once it
+// reads its configuration again.
+func (s *Setup) sshPorts(ctx context.Context) ([]int, error) {
+	conf, err := sshd.Effective(ctx, s.run)
+	if err != nil {
+		return nil, err
+	}
+	ports, err := s.runningSSH()
+	if err != nil {
+		return nil, err
+	}
+	ports = append(ports, conf.Ports()...)
+	slices.Sort(ports)
+	return slices.Compact(ports), nil
 }
 
 // checkSSH makes sure that "sshd -T" tells the truth about the ports, because
@@ -256,11 +352,22 @@ func (s *Setup) checkSSH(ctx context.Context) ([]string, error) {
 	if err != nil && !errors.As(err, &exit) {
 		return nil, err
 	}
-	if strings.TrimSpace(state) == "active" {
+	socketActive := strings.TrimSpace(state) == "active"
+	if socketActive {
 		reasons = append(reasons, "systemd listens for SSH (ssh.socket), so sshd does not know its ports; run: systemctl disable --now ssh.socket && systemctl enable --now ssh.service")
 	}
-	if _, err := sshd.Effective(ctx, s.run); err != nil {
+	effective, err := sshd.Effective(ctx, s.run)
+	if err != nil {
 		return append(reasons, "the configuration of the SSH server does not work: "+err.Error()), nil
+	}
+	if !socketActive {
+		reason, err := s.checkSSHPorts(effective)
+		if err != nil {
+			return nil, err
+		}
+		if reason != "" {
+			reasons = append(reasons, reason)
+		}
 	}
 	conf, err := os.ReadFile(s.at("/etc/ssh/sshd_config"))
 	if err != nil {

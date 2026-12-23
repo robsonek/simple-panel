@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -67,6 +68,84 @@ func TestExistingAdministratorKeepsWhatHeHas(t *testing.T) {
 			if strings.Contains(line, "useradd") {
 				t.Errorf("%s: %s", tt.name, line)
 			}
+		}
+	}
+}
+
+func TestHomeOfAHalfCreatedAdministrator(t *testing.T) {
+	for _, partly := range []bool{false, true} {
+		h := newHost(t)
+		h.half = true
+		func() {
+			defer func() {
+				if recover() != (killed{}) {
+					t.Fatal("useradd was not killed")
+				}
+			}()
+			h.setup(answers())
+		}()
+		h.half = false
+		if partly {
+			h.mkdir("/home/admin")
+		}
+		h.mustSetup(answers())
+		if got := h.read("/home/admin/.ssh/authorized_keys"); got != testKey+"\n" {
+			t.Errorf("keys: %q", got)
+		}
+		info, err := os.Stat(h.at("/home/admin"))
+		if err != nil || info.Mode().Perm() != 0o700 && partly {
+			t.Errorf("home: %v %v", info, err)
+		}
+		if h.passwords["admin"] == "" {
+			t.Error("no emergency password")
+		}
+	}
+}
+
+func TestAdministratorThatSSHRefuses(t *testing.T) {
+	const file = "/etc/ssh/sshd_config.d/70-users.conf"
+	for _, tt := range []struct {
+		name, user, conf string
+		want             []string // parts of the reason; nil if accepted
+	}{
+		{"others only", "admin", "AllowUsers root bob\n", []string{file, `"AllowUsers root bob"`, `"AllowUsers root bob admin"`}},
+		{"two lines", "admin", "AllowUsers root\nAllowUsers bob\n", []string{`"AllowUsers root admin"`}},
+		{"named", "admin", "AllowUsers root\nAllowUsers admin\n", nil},
+		{"pattern", "admin", "AllowUsers ad*\n", nil},
+		{"one character", "admin", "AllowUsers admi?\n", nil},
+		{"not a pattern of sshd", "admin", "AllowUsers [a-z]dmin\n", []string{`"AllowUsers [a-z]dmin admin"`}},
+		{"from some addresses", "admin", "AllowUsers admin@10.0.0.0/8\n", nil},
+		{"groups", "admin", "AllowGroups ssh wheel\n", []string{`"AllowGroups ssh wheel admin"`}},
+		{"own group", "admin", "AllowGroups admin\n", nil},
+		{"denied", "admin", "DenyUsers bob adm*\n", []string{`"DenyUsers bob adm*"`, `"DenyUsers bob"`}},
+		{"only denied", "admin", "denyusers admin\n", []string{`"denyusers admin"`, "delete it"}},
+		{"denied elsewhere", "admin", "DenyUsers admin@192.0.2.1\n", nil},
+		{"group denied", "admin", "DenyGroups admin\n", []string{"delete it"}},
+		{"existing user, supplementary group", "eve", "AllowGroups staff\n", nil},
+		{"existing user, another group", "eve", "AllowGroups nobody\n", []string{`"AllowGroups nobody eve"`}},
+		{"existing user, group denied", "eve", "DenyGroups staff x\n", []string{`"DenyGroups x"`}},
+	} {
+		h := newHost(t)
+		h.addUser("eve:x:1000:1000:Eve:/home/eve:/bin/bash", "$y$hash")
+		h.write("/etc/group", strings.Replace(h.read("/etc/group"), "staff:x:50:", "staff:x:50:bob,eve", 1))
+		h.write(file, tt.conf)
+		before := h.snapshot()
+		a := answers()
+		a.AdminUser = tt.user
+		err := h.setup(a)
+		if tt.want == nil {
+			if err != nil {
+				t.Errorf("%s: %v", tt.name, err)
+			}
+			continue
+		}
+		for _, want := range tt.want {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: no %s in: %v", tt.name, want, err)
+			}
+		}
+		if len(h.snapshot()) != len(before) {
+			t.Errorf("%s: something was written", tt.name)
 		}
 	}
 }

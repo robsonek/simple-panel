@@ -32,6 +32,7 @@
 </header>
 <main id="main" class="container-xl content">
 {{if or .SSH.Passwords .SSH.Root}}{{template "ssh-warning" .SSH}}{{end}}
+{{if .NoSSH}}{{template "alert" (args "kind" "warning" "text" "SSH state unknown: the server agent does not answer, so the panel cannot tell whether SSH still accepts passwords or logins of root.")}}{{end}}
 {{template "content" .}}
 </main>
 {{- else -}}

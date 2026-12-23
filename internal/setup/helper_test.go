@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -81,6 +82,9 @@ type host struct {
 	killBefore bool
 	calls      int
 	statuses   func(password string) int // of the panel
+	before     func(line string)         // is called before a program does anything
+	arch       string
+	half       bool // useradd is killed before it creates the home directory
 }
 
 // killed is what panics when the setup is killed.
@@ -89,7 +93,7 @@ type killed struct{}
 func newHost(t *testing.T) *host {
 	t.Helper()
 	h := &host{
-		Fake: &sysruntest.Fake{}, t: t, container: "none",
+		Fake: &sysruntest.Fake{}, t: t, container: "none", arch: "arm64",
 		packages: map[string]string{"openssh-server": "installed", "apache2-bin": "installed", "nginx": "config-files", "libmariadb3": "installed"},
 		units:    map[string]string{}, passwords: map[string]string{}, loaded: map[string]string{}, fail: map[string]string{},
 	}
@@ -113,7 +117,37 @@ func newHost(t *testing.T) *host {
 	for _, dir := range []string{"/run/systemd/system", "/etc/sudoers.d", "/etc/ssh/sshd_config.d", "/etc/apt/apt.conf.d", "/home", "/var/log", "/var/lib"} {
 		h.mkdir(dir)
 	}
+	h.sshdListens(650, 0, "/usr/sbin/sshd", 22)
 	return h
+}
+
+// sshdListens makes a process of a user listen on these ports and on no other,
+// on IPv6 sockets.
+func (h *host) sshdListens(pid, uid int, program string, ports ...int) {
+	h.t.Helper()
+	dir := "/proc/" + strconv.Itoa(pid)
+	h.remove(dir)
+	h.write(dir+"/comm", "sshd\n")
+	h.write(dir+"/status", fmt.Sprintf("Name:\tsshd\nUid:\t%[1]d\t%[1]d\t%[1]d\t%[1]d\n", uid))
+	h.mkdir(dir + "/fd")
+	link := func(target, path string) {
+		if err := os.Symlink(target, h.at(path)); err != nil {
+			h.t.Fatal(err)
+		}
+	}
+	link(program, dir+"/exe")
+	var kept []string
+	for line := range strings.Lines(h.read("/proc/net/tcp6")) {
+		if !strings.Contains(line, fmt.Sprintf(" %d0", pid)) {
+			kept = append(kept, line)
+		}
+	}
+	for i, port := range ports {
+		inode := pid*1000 + i
+		kept = append(kept, procSocket(fmt.Sprintf("00000000000000000000000000000000:%04X", port), "0A", inode))
+		link(fmt.Sprintf("socket:[%d]", inode), fmt.Sprintf("%s/fd/%d", dir, i+3))
+	}
+	h.write("/proc/net/tcp6", strings.Join(kept, ""))
 }
 
 // start makes a new Setup on the same server, as another run of the program.
@@ -280,6 +314,9 @@ func (h *host) handle(c sysruntest.Call) (sysrun.Result, error) {
 
 func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 	line := c.Path + " " + strings.Join(c.Args, " ")
+	if h.before != nil {
+		h.before(line)
+	}
 	exit := func(code int, stdout, stderr string) (sysrun.Result, error) {
 		return sysrun.Result{Stdout: stdout, Stderr: stderr}, &sysrun.ExitError{Cmd: c.Path, Code: code, Stderr: stderr}
 	}
@@ -316,8 +353,12 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 	case systemctl:
 		return h.systemctl(c.Args)
 	case "/usr/sbin/sshd":
-		if name == "-T" {
-			return ok(h.sshdConfig())
+		if c.Args[0] == "-T" {
+			user := ""
+			if len(c.Args) == 3 {
+				user = strings.TrimPrefix(strings.Split(c.Args[2], ",")[0], "user=")
+			}
+			return ok(h.sshdConfigFor(user))
 		}
 	case ufw:
 		return h.ufw(c.Args)
@@ -325,7 +366,14 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		h.write("/etc/passwd", h.read("/etc/passwd")+name+":x:1000:1000:Administrator:/home/"+name+":/bin/bash\n")
 		h.write("/etc/group", h.read("/etc/group")+name+":x:1000:\n")
 		h.write("/etc/shadow", h.read("/etc/shadow")+name+":!:20000:0:99999:7:::\n")
+		if h.half {
+			panic(killed{})
+		}
 		h.mkdir("/home/" + name)
+	case "/usr/bin/dpkg":
+		return ok(h.arch + "\n")
+	case "/usr/sbin/mkhomedir_helper":
+		h.mkdir("/home/" + c.Args[0])
 	case "/usr/sbin/chpasswd":
 		user, password, _ := strings.Cut(strings.TrimSuffix(c.Stdin, "\n"), ":")
 		h.passwords[user] = password
@@ -371,6 +419,11 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 		switch unit {
 		case sshService:
 			h.loaded[unit] = h.sshdConfig()
+			var ports []int
+			for _, m := range regexp.MustCompile(`listenaddress \[::\]:(\d+)`).FindAllStringSubmatch(h.loaded[unit], -1) {
+				ports = append(ports, must(strconv.Atoi(m[1])))
+			}
+			h.sshdListens(650, 0, "/usr/sbin/sshd", ports...)
 		case "nginx.service":
 			h.loaded[unit] = h.optional(panelConf) + h.optional(allowList) + h.optional(panelCertificate)
 		case "mariadb.service":
@@ -388,12 +441,16 @@ func (h *host) optional(path string) string {
 }
 
 // sshdConfig is the output of "sshd -T": the first value counts.
-func (h *host) sshdConfig() string {
+func (h *host) sshdConfig() string { return h.sshdConfigFor("") }
+
+// sshdConfigFor also applies the "Match User" blocks for a user.
+func (h *host) sshdConfigFor(user string) string {
 	values := map[string]string{
 		"passwordauthentication": "yes", "kbdinteractiveauthentication": "yes", "permitrootlogin": "without-password", "exposeauthinfo": "no",
 	}
 	set := map[string]bool{}
-	var ports []string
+	var ports, lists []string
+	matched := map[string]string{}
 	files, err := filepath.Glob(h.at("/etc/ssh/sshd_config.d/*.conf"))
 	if err != nil {
 		h.t.Fatal(err)
@@ -403,11 +460,24 @@ func (h *host) sshdConfig() string {
 		if err != nil {
 			h.t.Fatal(err)
 		}
+		match := ""
 		for line := range strings.Lines(string(data)) {
-			key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
-			key = strings.ToLower(key)
+			key, value, _ := strings.Cut(strings.Replace(strings.TrimSpace(line), "=", " ", 1), " ")
+			key = strings.Replace(strings.ToLower(key), "challengeresponse", "kbdinteractive", 1) // its old name
 			if key == "match" {
-				break
+				match = strings.ToLower(value)
+				continue
+			}
+			if match != "" {
+				if _, known := values[key]; known && user != "" && match == "user "+user && matched[key] == "" {
+					matched[key] = value
+				}
+				continue
+			}
+			if strings.HasPrefix(key, "allow") || strings.HasPrefix(key, "deny") {
+				for _, v := range strings.Fields(value) {
+					lists = append(lists, key+" "+v)
+				}
 			}
 			if key == "port" {
 				ports = append(ports, value)
@@ -417,6 +487,7 @@ func (h *host) sshdConfig() string {
 			}
 		}
 	}
+	maps.Copy(values, matched)
 	if ports == nil {
 		ports = []string{"22"}
 	}
@@ -426,6 +497,9 @@ func (h *host) sshdConfig() string {
 	}
 	for _, key := range slices.Sorted(maps.Keys(values)) {
 		fmt.Fprintf(&b, "%s %s\n", key, values[key])
+	}
+	for _, line := range lists {
+		fmt.Fprintln(&b, line)
 	}
 	return b.String()
 }

@@ -23,7 +23,7 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 	if err != nil {
 		return api.ServerStatus{}, rpc.Failed("cannot read the configuration of the SSH server", err)
 	}
-	return api.ServerStatus{SSH: api.SSHStatus{Passwords: conf.Passwords, Root: conf.Root}}, nil
+	return api.ServerStatus{SSH: api.SSHStatus{Passwords: conf.Passwords(), Root: conf.Root}}, nil
 }
 
 // panelDomain returns the domain at which the panel answers, or "".

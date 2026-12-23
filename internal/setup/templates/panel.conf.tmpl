@@ -43,8 +43,10 @@ server {
     limit_conn_status 429;
     client_max_body_size 128k;
 
-    # Written by "simple-panel access allow". It comes before the password.
-    include {{.AllowList}}*;
+    # Written by "simple-panel access allow". It comes before the password. The
+    # brackets make this a pattern, which may match nothing; it matches only this
+    # name.
+    include {{.AllowListPattern}};
 
     # For everything. A location must not turn it off.
     auth_basic "simple-panel";
