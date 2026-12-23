@@ -1,0 +1,29 @@
+package ident
+
+import "regexp"
+
+var dbNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,47}$`)
+
+// DBName is the name of a MariaDB database or database user. It is safe to use
+// as an SQL identifier and never names a system schema or a built-in account.
+type DBName struct{ name string }
+
+func ParseDBName(s string) (DBName, error) {
+	if !dbNamePattern.MatchString(s) {
+		return DBName{}, invalid("database name", s, "use up to 48 lower-case letters, digits or _, starting with a letter")
+	}
+	switch s {
+	case "mysql", "sys", "information_schema", "performance_schema",
+		"root", "public", "mariadb", "debian_sys_maint":
+		return DBName{}, invalid("database name", s, "this name is reserved by the database server")
+	}
+	return DBName{s}, nil
+}
+
+func (n DBName) String() string { return n.name }
+
+func (n DBName) MarshalJSON() ([]byte, error) { return marshalString("database name", n.name) }
+
+func (n *DBName) UnmarshalJSON(data []byte) error {
+	return unmarshalString(n, data, ParseDBName)
+}
