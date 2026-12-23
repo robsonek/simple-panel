@@ -182,6 +182,42 @@ echo done
 		}
 	}
 
+	// Whoever looks right after "Run now" must not be told that nothing runs, or the page
+	// would show the run before for ever.
+	for range 20 {
+		since := time.Now()
+		startCron(t, a, 1)
+		if out := cronOutput(t, a, 1); !out.Running && (out.Last == nil || out.Last.Start.Before(since)) {
+			t.Fatalf("a run that was just started is not known: %+v", out.CronJobStatus)
+		}
+		ranSince(t, a, 1, since, time.Minute)
+	}
+
+	// The PHP of a site that an earlier version has set up is not in the slice yet.
+	service := "/etc/systemd/system/" + fpmUnit(b) + ".service"
+	unit, err := os.ReadFile(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inSlice := "\nSlice=sp-site-" + b.User.String() + ".slice\n"
+	if !strings.Contains(string(unit), inSlice) {
+		t.Fatalf("%s:\n%s", service, unit)
+	}
+	if err := os.WriteFile(service, []byte(strings.Replace(string(unit), inSlice, "\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	output(t, "/usr/bin/systemctl", "restart", fpmUnit(b)+".service")
+	if group := property(t, fpmUnit(b)+".service", "ControlGroup"); !strings.HasPrefix(group, "/system.slice/") {
+		t.Fatalf("PHP of b is in %s", group)
+	}
+	applyCron(t, b, cronJobSpec(t, 100, never, "echo SECRET of b"), cronJobSpec(t, 101, never, "sleep 600"), cronJobSpec(t, 102, never, "true"))
+	if group := property(t, fpmUnit(b)+".service", "ControlGroup"); !strings.Contains(group, "/sp-site-"+b.User.String()+".slice/") {
+		t.Errorf("PHP of b stays in %s", group)
+	}
+	eventually(t, "b still answers", func() bool { x, err := request("http://b.test/", nil); return err == nil && x.body == "fine" })
+	checkHealthy(t, b)
+
 	// As the user of the site, with its PHP.
 	out := runNow(t, a, 1)
 	lines := strings.Split(string(out.Output), "\n")

@@ -96,6 +96,8 @@ type server struct {
 	// states overrides ActiveState and SubState of a unit until it is started,
 	// restarted or stopped: "activating auto-restart".
 	states map[string]string
+	// shown are further lines that "systemctl show" prints about a unit.
+	shown map[string]string
 	// journal is what journalctl prints.
 	journal string
 	// warning is what nginx says about a configuration that it accepts.
@@ -125,7 +127,7 @@ func newServer(t *testing.T) *server {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 
-	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}}
+	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
 	s.root = t.TempDir()
@@ -311,7 +313,7 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 			state, sub = map[bool]string{true: "active", false: "inactive"}[s.running[unit]], "running"
 		}
 		enabled := map[bool]string{true: "enabled", false: "disabled"}[s.enabled[unit]]
-		blocks = append(blocks, fmt.Sprintf("Id=%s\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\n", unit, s.pids[unit], state, sub, enabled))
+		blocks = append(blocks, fmt.Sprintf("Id=%s\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\n%s", unit, s.pids[unit], state, sub, enabled, s.shown[unit]))
 	}
 	return sysrun.Result{Stdout: strings.Join(blocks, "\n")}
 }

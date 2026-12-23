@@ -109,7 +109,7 @@ type CronStatus struct {
 // CronJobStatus describes one job.
 type CronJobStatus struct {
 	ID      int64
-	Running bool
+	Running bool // or about to, once it was started
 	// Last is the last run, nil if there was none or it cannot be read.
 	Last *CronRun
 	// Problem says what systemd reports to be wrong with the job, or is empty.
