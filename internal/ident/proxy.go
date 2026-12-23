@@ -14,6 +14,11 @@ type ProxyTarget struct{ url string }
 // ParseProxyTarget accepts http or https URLs without credentials, path, query
 // or fragment. The host is a domain, localhost or an IP address that is not
 // link-local, which keeps cloud metadata services out of reach by address.
+//
+// A domain may lead to such an address as well, now or once its DNS record has
+// changed, so looking it up here would prove nothing. Whatever connects to the
+// target has to refuse link-local destinations itself: the agent sets up nginx so
+// that the kernel drops everything it sends there.
 func ParseProxyTarget(s string) (ProxyTarget, error) {
 	fail := func(reason string) (ProxyTarget, error) {
 		return ProxyTarget{}, invalid("proxy target", s, reason)
