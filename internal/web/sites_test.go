@@ -396,7 +396,7 @@ func TestOverview(t *testing.T) {
 	page := p.get(sitePath(site))
 	wantText(t, "overview", page, "Active", "PHP version 8.5", site.Spec.User.String(), "/var/www/a.example",
 		"/var/www/a.example/web", "/var/log/simple-panel/sites/a.example")
-	for _, link := range []string{"https://a.example", "https://www.a.example", "http://a.example"} {
+	for _, link := range []string{"https://a.example", "https://www.a.example", "http://a.example", "http://www.a.example"} {
 		if !strings.Contains(page.body, `href="`+link+`"`) {
 			t.Errorf("no link to %s", link)
 		}
