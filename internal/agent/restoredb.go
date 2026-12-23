@@ -38,11 +38,22 @@ import (
 // building the indexes of a large table.
 const importStallLimit = 2 * time.Hour
 
+const (
+	mariadbSocketDir = "/run/mysqld"
+
+	// keptDir has what a restore could not put back, for root to look at.
+	keptDir = backupVarDir + "/kept"
+)
+
 // restoredDatabase is a database in the journal of a restore.
 type restoredDatabase struct {
 	Name, User         ident.DBName
 	Charset, Collation string
-	Hash               string // of the password that it is to have
+	Hash               string // of the password in the backup
+
+	// KeepPassword: a database that exists keeps the one that it has, because the files
+	// stay, whose configuration has that.
+	KeepPassword bool
 
 	// PasswordOnly: only the files are restored, whose configuration has this password.
 	PasswordOnly bool
@@ -53,6 +64,11 @@ type restoredDatabase struct {
 	Created                  bool // there was none before
 	OldCharset, OldCollation string
 	OldHash                  string
+}
+
+// changesPassword reports whether an existing database gets another password.
+func (db *restoredDatabase) changesPassword() bool {
+	return !db.Created && !db.KeepPassword && db.Hash != db.OldHash
 }
 
 func (db *restoredDatabase) temporary() string { return "sp-new-" + db.Name.String() }
@@ -112,10 +128,7 @@ func (a *Agent) rootSQL(ctx context.Context, statements ...string) (string, erro
 
 // fetchDatabase imports a dump next to the present database, which stays as it is.
 func (a *Agent) fetchDatabase(ctx context.Context, r *repository, snap snapshot, of *databaseRecord, j *restoreJournal) error {
-	db := &restoredDatabase{Name: of.Name, User: of.User, Charset: of.Charset, Collation: of.Collation}
-	if j.Files {
-		db.Hash = of.Hash
-	}
+	db := &restoredDatabase{Name: of.Name, User: of.User, Charset: of.Charset, Collation: of.Collation, Hash: of.Hash, KeepPassword: !j.Files}
 	j.Databases = append(j.Databases, db)
 	if err := a.saveJournal(j); err != nil {
 		return err
@@ -186,15 +199,21 @@ func (d *dumpReader) Read(p []byte) (int, error) {
 // is told not to connect again, which would make it root again, and not to accept
 // commands of its own, which could start programs or write files. If the first
 // statement fails, it ends.
+//
+// That is only what the server lets it do. The client itself has to stay a process of
+// root, which is how MariaDB recognizes it, and it reads any file that a statement such as
+// LOAD DATA LOCAL makes the server ask for. So that is turned off, and it runs in a sandbox
+// that has nothing but the programs and the socket.
 func (a *Agent) importSQL(ctx context.Context, account, to, from string, dump io.Reader) error {
 	moved := new(atomic.Int64)
 	ctx, cancel := unlessStalled(ctx, moved, importStallLimit)
 	defer cancel()
 	begin := "SET SESSION AUTHORIZATION " + account + ";\nUSE " + quoteName(to) + ";\n"
 	res, err := a.run.Run(ctx, sysrun.Cmd{
-		Path: mariadbClient,
-		Args: []string{"--no-defaults", "--batch", "--protocol=socket", "--default-character-set=utf8mb4",
-			"--skip-reconnect", "--binary-mode", "--sandbox", "--max-allowed-packet=1G"},
+		Path: bubblewrap,
+		Args: append(emptySandbox(), "--unshare-net", "--ro-bind", mariadbSocketDir, mariadbSocketDir, "--",
+			mariadbClient, "--no-defaults", "--batch", "--protocol=socket", "--default-character-set=utf8mb4",
+			"--skip-reconnect", "--binary-mode", "--sandbox", "--skip-local-infile", "--max-allowed-packet=1G"),
 		Stdin: io.MultiReader(strings.NewReader(begin), newDumpFilter(dump, from, to, moved)),
 	})
 	if err != nil {
@@ -436,7 +455,7 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 			return fmt.Errorf("its views, triggers and routines: %w", err)
 		}
 	}
-	if db.Hash == "" || db.Hash == db.OldHash {
+	if !db.changesPassword() {
 		return nil
 	}
 	return a.setPasswordHash(ctx, db.User, db.Hash)
@@ -445,9 +464,6 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 // createForRestore creates an empty database with its user and the password that it
 // had in the backup.
 func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJournal, db *restoredDatabase) error {
-	if db.Hash == "" {
-		return rpc.Conflict("it is not on this server any more, and only a restore of the files and databases together brings it back with its password")
-	}
 	db.Created = true
 	if err := a.saveJournal(j); err != nil {
 		return err
@@ -468,8 +484,9 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 	return a.saveDatabases(dbs)
 }
 
-// putBackDatabase undoes replaceDatabase, however far that has got.
-func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *restoredDatabase) error {
+// putBackDatabase undoes replaceDatabase, however far that has got, except for what is not
+// a table, see putBackDefinitions. It can be repeated.
+func (a *Agent) putBackDatabase(ctx context.Context, db *restoredDatabase) error {
 	name := db.Name.String()
 	if db.Created {
 		dbs, err := a.loadDatabases()
@@ -485,9 +502,6 @@ func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *rest
 		return nil
 	}
 	if !db.PasswordOnly {
-		if err := a.dropDefinitions(ctx, name); err != nil {
-			return err
-		}
 		waiting, err := a.tablesIn(ctx, db.temporary())
 		if err != nil {
 			return err
@@ -497,20 +511,43 @@ func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *rest
 			return err
 		}
 		arrived := slices.DeleteFunc(slices.Clone(db.Tables), func(table string) bool { return slices.Contains(waiting, table) })
+		// Tables with triggers cannot move.
+		if err := a.dropDefinitions(ctx, name); err != nil {
+			return err
+		}
 		if err := a.moveTables(ctx, append(moves(arrived, name, db.temporary()), moves(previous, db.previous(), name)...)); err != nil {
 			return err
 		}
 		if err := a.setCharacterSet(ctx, name, db.OldCharset, db.OldCollation); err != nil {
 			return err
 		}
-		if err := a.readDefinitions(ctx, db, name, definitions(j, db, "old")); err != nil {
-			return fmt.Errorf("its views, triggers and routines: %w", err)
-		}
 	}
-	if db.Hash == "" || db.Hash == db.OldHash {
+	if !db.changesPassword() {
 		return nil
 	}
 	return a.setPasswordHash(ctx, db.User, db.OldHash)
+}
+
+// putBackDefinitions creates the views, triggers, routines and events again that a
+// database had. The user of the site may not be able to create one that root had made. The
+// rest of them are missing then as well, so the file with all of them is kept.
+func (a *Agent) putBackDefinitions(ctx context.Context, j *restoreJournal, db *restoredDatabase) error {
+	if db.Created || !db.Replacing || db.PasswordOnly {
+		return nil
+	}
+	name, path := db.Name.String(), definitions(j, db, "old")
+	err := a.readDefinitions(ctx, db, name, path)
+	if err == nil {
+		return nil
+	}
+	if err := a.ensureDir(keptDir, 0o700, 0, 0); err != nil {
+		return err
+	}
+	kept := filepath.Join(keptDir, name+"-"+a.now().UTC().Format("20060102-150405")+".sql")
+	if err := os.Rename(a.at(path), a.at(kept)); err != nil {
+		return err
+	}
+	return fmt.Errorf("the views, triggers and routines of the database %s could not all be created again, because one of them needs more rights than the database user has. All of them are in %s; load that as root: %w", name, kept, err)
 }
 
 // dropRestoreDatabases deletes what a restore had next to a database.

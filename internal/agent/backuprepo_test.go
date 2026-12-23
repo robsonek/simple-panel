@@ -107,6 +107,11 @@ func TestSetUpRemote(t *testing.T) {
 		t.Errorf("list %+v", list)
 	}
 
+	// Setting it up again, for example with new S3 keys, needs no key: it is known.
+	if _, err := next.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config()}, quiet); err != nil {
+		t.Errorf("again: %v", err)
+	}
+
 	// What does not work leaves the settings that do.
 	other.fail["cat s3:https://s3.example/other"] = "Fatal: access denied"
 	broken := s3Config()
@@ -116,6 +121,26 @@ func TestSetUpRemote(t *testing.T) {
 	}
 	if !strings.Contains(next.read(remotePath), `"Bucket": "bucket"`) || strings.TrimSpace(next.read(remoteKeyPath)) != key {
 		t.Error("the settings that work are gone")
+	}
+}
+
+func TestAppendOnlyStaysUntilSomebodySaysOtherwise(t *testing.T) {
+	s, _, _ := backupServer(t)
+	set := func(appendOnly, keep bool) bool {
+		t.Helper()
+		config := s3Config()
+		config.AppendOnly = appendOnly
+		result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, KeepAppendOnly: keep}, quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kept := s.backups(t, "").Places[1].KeepsAll; kept != result.AppendOnly {
+			t.Errorf("stored %v, reported %v", kept, result.AppendOnly)
+		}
+		return result.AppendOnly
+	}
+	if set(false, true) || !set(true, false) || !set(false, true) || set(false, false) {
+		t.Error("append-only does not follow what was said")
 	}
 }
 

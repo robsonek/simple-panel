@@ -124,6 +124,7 @@ type placeState struct {
 	Checked              time.Time
 	CheckError           string
 	Pruned               time.Time
+	Unmarked             []string                   `json:",omitempty"` // incomplete snapshots, see Agent.discard
 	Sites                map[string]siteBackupState // by domain
 }
 
@@ -534,6 +535,7 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		if _, err := a.readJSON(snapshotsPath(name), &snaps); err != nil {
 			return list, err
 		}
+		newest := map[ident.Domain]snapshot{} // of sites that are not here
 		for _, snap := range snaps {
 			if req.Site != nil && snap.Host == req.Site.String() {
 				list.Snapshots = append(list.Snapshots, api.BackupSnapshot{Place: name, ID: snap.ID, Time: snap.Time, Size: snap.Size, Reason: snap.Reason})
@@ -542,15 +544,21 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 			if err != nil || here[snap.Host] {
 				continue
 			}
-			if deleted[domain] == nil {
-				deleted[domain] = &api.DeletedSite{Domain: domain}
+			d := deleted[domain]
+			if d == nil {
+				d = &api.DeletedSite{Domain: domain, Expires: true}
+				deleted[domain] = d
 			}
-			if d := deleted[domain]; snap.Time.After(d.Last) {
+			if snap.Time.After(d.Last) {
 				d.Last = snap.Time
 			}
-			if d := deleted[domain]; !slices.Contains(d.Places, name) {
+			if !slices.Contains(d.Places, name) {
 				d.Places = append(d.Places, name)
 			}
+			newest[domain] = snap // they are sorted
+		}
+		for domain, snap := range newest {
+			deleted[domain].Expires = deleted[domain].Expires && snap.deleted()
 		}
 	}
 	slices.SortStableFunc(list.Snapshots, func(a, b api.BackupSnapshot) int { return b.Time.Compare(a.Time) })
@@ -648,7 +656,7 @@ func (a *Agent) settledSite(domain ident.Domain) (record api.SiteRecord, ok bool
 	if kind, err := a.unfinished(domain.String()); err != nil || kind != "" {
 		return record, false, err
 	}
-	if journal, err := a.loadJournal(domain); err != nil || journal != nil {
+	if journal, err := a.loadJournal(domain); err != nil || journal != nil && journal.unsettled() {
 		return record, false, err
 	}
 	return a.siteSettings(domain)

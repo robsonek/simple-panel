@@ -96,8 +96,11 @@ func TestBackupsPage(t *testing.T) {
 		}, []string{"a.example", "the database shop could not be dumped"}},
 		{"not scheduled", func(l *api.BackupList) { l.Next = time.Time{} }, []string{"no next backup", "sudo systemctl enable --now simple-panel-backup.timer"}},
 		{"deleted", func(l *api.BackupList) {
-			l.Deleted = []api.DeletedSite{{Domain: domain("gone.example"), Last: p.time.Add(-24 * time.Hour), Places: []string{"local"}}}
+			l.Deleted = []api.DeletedSite{{Domain: domain("gone.example"), Last: p.time.Add(-24 * time.Hour), Places: []string{"local"}, Expires: true}}
 		}, []string{"gone.example", "sudo simple-panel backup restore --site gone.example", "5 Jan 2027"}},
+		{"lost", func(l *api.BackupList) {
+			l.Deleted = []api.DeletedSite{{Domain: domain("lost.example"), Last: p.time.Add(-24 * time.Hour), Places: []string{"local"}}}
+		}, []string{"Not on this server", "lost.example", "stays until root deletes it"}},
 	} {
 		q := newBackupPanel(t)
 		tt.change(&q.list)

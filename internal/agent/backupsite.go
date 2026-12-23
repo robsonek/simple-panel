@@ -47,6 +47,10 @@ const (
 	recordVersion = 1
 )
 
+// siteTurn is how long a backup of everything waits for a site that is busy. Replaced by
+// tests.
+var siteTurn = time.Minute
+
 // siteRecord is /site.json in a snapshot: everything about a site that is not in its
 // directory or databases. It has secrets.
 type siteRecord struct {
@@ -299,7 +303,11 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 		var saved savedBackup
 		if err == nil {
 			p("Saving the files, databases and settings in " + r.title())
-			saved, err = a.save(ctx, r, domain.String(), reason, []source{
+			tag := ""
+			if reason != "" {
+				tag = reasonTag + reason
+			}
+			saved, err = a.save(ctx, r, domain.String(), tag, []source{
 				{siteHome(domain), sandboxFiles},
 				{filepath.Join(dir, "databases"), sandboxDatabases},
 				{filepath.Join(dir, "site.json"), sandboxRecord},
@@ -455,12 +463,9 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 	if len(open) > 0 {
 		for _, domain := range domains {
 			p(domain.String())
-			failed, err := a.backUpListed(ctx, domain, open, p)
+			failed := a.backUpListed(ctx, domain, open, p)
 			if ctx.Err() != nil {
 				return ctx.Err()
-			}
-			if err != nil {
-				p("Not saved: " + plain(err))
 			}
 			for place, err := range failed {
 				problems[place] = append(problems[place], domain.String()+": "+plain(err))
@@ -526,33 +531,47 @@ func (a *Agent) siteDomains() ([]ident.Domain, error) {
 	return domains, nil
 }
 
-// backUpListed backs up a site of a list. A site that is being deleted or restored,
-// or that is gone since, is left out: both begin with a backup of their own.
-func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, repos []*repository, p rpc.Progress) (failed map[string]error, err error) {
-	release, err := a.acquireWithin(ctx, siteLock(domain), time.Minute)
-	if err != nil {
-		return nil, errors.New("another backup, a restore or the deletion of this site is running")
-	}
-	defer release()
-	kind, err := a.unfinished(domain.String())
-	if err == nil && kind == markDelete {
-		return nil, errors.New("its deletion was interrupted")
-	}
-	if err == nil {
-		_, _, err = a.createdSite(domain)
-	}
-	if _, ok := errors.AsType[*rpc.Error](err); ok {
-		return nil, err
-	}
-	if err != nil {
+// backUpListed backs up a site of a list. failed has the places where it has no new
+// backup.
+func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, repos []*repository, p rpc.Progress) (failed map[string]error) {
+	skip := func(err error) map[string]error {
+		p("Not saved: " + plain(err))
 		failed = map[string]error{}
 		for _, r := range repos {
 			failed[r.place] = err
 		}
-		return failed, nil
+		return failed
+	}
+	release, err := a.acquireWithin(ctx, siteLock(domain), siteTurn)
+	if errors.Is(err, context.DeadlineExceeded) {
+		// A restore and a deletion begin with a backup of their own.
+		skip(errors.New("another backup, a restore or the deletion of this site is still running"))
+		state, err := a.loadBackupState()
+		if err != nil {
+			return failed
+		}
+		maps.DeleteFunc(failed, func(place string, _ error) bool {
+			return a.now().Sub(state.place(place).Sites[domain.String()].LastSuccess) < time.Hour
+		})
+		return failed
+	}
+	if err != nil {
+		return skip(err)
+	}
+	defer release()
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return skip(err)
+	}
+	if acct, ok := accts.Users[ident.DeriveSiteUser(domain).String()]; !ok || acct.Domain != domain {
+		p("It was deleted meanwhile")
+		return nil
+	}
+	if _, _, err := a.changingSite(domain); err != nil {
+		return skip(err)
 	}
 	failed, _ = a.backUpSite(ctx, domain, "", repos, p)
-	return failed, nil
+	return failed
 }
 
 // copyPanelDatabase writes a consistent copy of the database of the web process to w.
@@ -615,8 +634,18 @@ func (a *Agent) backUpPanel(ctx context.Context, r *repository) error {
 	} else if ok {
 		sources = append(sources, source{customDir, "/nginx"})
 	}
-	_, err = a.save(ctx, r, panelHost, "", sources, "/config/"+filepath.Base(backupDir))
+	_, err = a.save(ctx, r, panelHost, serverTag+a.serverID(), sources, "/config/"+filepath.Base(backupDir))
 	return err
+}
+
+// serverID tells this server from an earlier one that has used the same repository.
+func (a *Agent) serverID() string {
+	data, err := os.ReadFile(a.at("/etc/machine-id"))
+	if err != nil {
+		slog.Warn("this server has no ID", "error", err)
+	}
+	sum := sha256.Sum256(append([]byte("simple-panel "), data...)) // the ID itself is nobody's business
+	return hex.EncodeToString(sum[:8])
 }
 
 // tendRepository removes what has expired, checks the repository when its week is over
@@ -629,6 +658,7 @@ func (a *Agent) tendRepository(ctx context.Context, r *repository, works bool, p
 		return err
 	}
 	place := state.place(r.place)
+	errs = append(errs, a.markIncompletes(ctx, r))
 	if works && !r.appendOnly() {
 		if err := a.expire(ctx, r, place.Pruned, p); err != nil {
 			errs = append(errs, fmt.Errorf("expired backups could not be removed: %w", err))
@@ -680,8 +710,11 @@ func (a *Agent) expire(ctx context.Context, r *repository, pruned time.Time, p r
 	if err != nil {
 		return err
 	}
-	snaps, err := a.snapshotsIn(ctx, r, "")
+	found, err := a.contentsOf(ctx, r, "")
 	if err != nil {
+		return err
+	}
+	if err := a.forgetIncomplete(ctx, r, found); err != nil {
 		return err
 	}
 	domains, err := a.siteDomains()
@@ -689,9 +722,9 @@ func (a *Agent) expire(ctx context.Context, r *repository, pruned time.Time, p r
 		return err
 	}
 	present := func(host string) bool {
-		return host == panelHost || slices.ContainsFunc(domains, func(d ident.Domain) bool { return d.String() == host })
+		return slices.ContainsFunc(domains, func(d ident.Domain) bool { return d.String() == host })
 	}
-	old := expired(snaps, present, a.now(), days)
+	old := expired(found.good, present, a.now(), days)
 	if len(old) > 0 {
 		p("Removing " + strconv.Itoa(len(old)) + " expired backups from " + r.title())
 		if err := a.forget(ctx, r, old); err != nil {
@@ -717,21 +750,28 @@ func (a *Agent) expire(ctx context.Context, r *repository, pruned time.Time, p r
 
 // expired returns the IDs of the snapshots that are not kept any longer.
 //
-// For a site that is here, days count from its newest snapshot, as with the option
-// --keep-within of restic: if its backups stop working, the old ones stay. A deleted
-// site gets no new ones, so there they count from now.
+// Days count from the newest snapshot of a site, as with the option --keep-within of
+// restic: if its backups stop, for whatever reason, the old ones stay. Above all that is
+// so for the sites of a server that was lost, on the one that replaces it. Only a site
+// that somebody has deleted gets no new ones on purpose, so there days count from now.
+// The panel's own snapshots count for each server by itself.
 func expired(snaps []snapshot, present func(host string) bool, now time.Time, days int) []string {
-	newest := map[string]time.Time{}
+	type group struct{ host, server string }
+	newest := map[group]snapshot{}
 	for _, snap := range snaps {
-		if snap.Time.After(newest[snap.Host]) {
-			newest[snap.Host] = snap.Time
+		of := group{snap.Host, snap.Server}
+		// One from the future was made with a wrong clock. It would make all others look
+		// old.
+		if !snap.Time.After(now) && !snap.Time.Before(newest[of].Time) {
+			newest[of] = snap
 		}
 	}
 	var ids []string
 	for _, snap := range snaps {
-		end := now
-		if present(snap.Host) {
-			end = newest[snap.Host]
+		last := newest[group{snap.Host, snap.Server}]
+		end := last.Time
+		if last.deleted() && !present(snap.Host) {
+			end = now
 		}
 		if snap.Time.Before(end.AddDate(0, 0, -days)) {
 			ids = append(ids, snap.ID)

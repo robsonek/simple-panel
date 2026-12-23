@@ -270,11 +270,7 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	case certbot:
 		return s.certbot(c)
 	case mariadbClient:
-		out, err := s.mariadb(c.Stdin)
-		if err != nil {
-			return sysrun.Result{Stderr: err.Error()}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}
-		}
-		return sysrun.Result{Stdout: out}, nil
+		return s.sql(c)
 	case mariadbDump:
 		out, err := s.mariadbDump(c.Args)
 		if err != nil {
@@ -282,6 +278,9 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		}
 		return sysrun.Result{Stdout: out}, nil
 	case bubblewrap:
+		if slices.Contains(c.Args, mariadbClient) {
+			return s.sql(c)
+		}
 		return s.restic(c)
 	case panelProgram:
 		if c.Args[0] == "fsop" {
@@ -293,6 +292,15 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		return s.systemctlCall(c.Args), nil
 	}
 	return sysrun.Result{}, nil
+}
+
+// sql has the client of MariaDB read its input.
+func (s *server) sql(c sysruntest.Call) (sysrun.Result, error) {
+	out, err := s.mariadb(c.Stdin)
+	if err != nil {
+		return sysrun.Result{Stderr: err.Error()}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}
+	}
+	return sysrun.Result{Stdout: out}, nil
 }
 
 // fsop does what the child of sysrun.SiteFS does.

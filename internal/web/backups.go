@@ -83,7 +83,7 @@ func (s *server) describePlace(p api.BackupPlace) backupPlace {
 // deletedSite is a site that only root can bring back.
 type deletedSite struct {
 	api.DeletedSite
-	Until time.Time // it can be restored; zero if that is not known
+	Until time.Time // it can be restored; zero if its backups do not expire
 }
 
 // backupsView is the data of the page about all backups.
@@ -134,7 +134,7 @@ func (s *server) renderBackups(w http.ResponseWriter, r *http.Request, status in
 	view.NoRemote = list.Ready && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.Name == api.BackupRemote })
 	for _, d := range list.Deleted {
 		site := deletedSite{DeletedSite: d}
-		if !slices.ContainsFunc(d.Places, func(place string) bool { return keepsAll[place] }) {
+		if d.Expires && !slices.ContainsFunc(d.Places, func(place string) bool { return keepsAll[place] }) {
 			site.Until = d.Last.AddDate(0, 0, list.RetentionDays)
 		}
 		view.Deleted = append(view.Deleted, site)

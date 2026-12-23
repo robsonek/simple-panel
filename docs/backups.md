@@ -41,7 +41,7 @@ What changes while a backup runs is in it as it was when its turn came. The file
 
 If one place fails, the other one goes on, and the page **Backups** in the panel shows the state of both. It warns when there is no remote place, when the last complete backup is older than 48 hours and when the weekly check finds damage.
 
-To keep backups for another time, at least 3 days, run `sudo simple-panel backup retention --days 30`. The days count from the newest backup of a site. So if its backups stop working, the old ones stay, however old they get. For a deleted site, they count from the day of its last backup.
+To keep backups for another time, at least 3 days, run `sudo simple-panel backup retention --days 30`. The days count from the newest backup of a site. So if its backups stop working, or if the whole server is lost, the old ones stay, however old they get. Only for a site that was deleted in the panel or with `simple-panel site delete`, they count from the day of its last backup, and then all of them go. If that last backup did not reach the remote place, for example because it was down, the older ones stay there until you remove them, see [below](#removing-backups-by-hand).
 
 Backups leave 5 % of the disk free (at least 1 GB and at most 10 GB). When a backup would need more, it stops with an error, removes what it has written so far and leaves the earlier backups alone.
 
@@ -90,7 +90,7 @@ Whoever is root on your server has the keys to the remote place too. Then only t
 
 **Versioning with object lock (recommended, S3 only).** Turn on versioning for the bucket, and object lock with a default retention of, for example, 30 days. A deleted or overwritten object then stays as an older version, which nobody can remove before its time, not even with your access key. The panel works as usual. Add a lifecycle rule that deletes non-current versions after the same time, or the bucket grows for ever. To use the backups after an attack, copy the bucket as it was before that into a new one, for example with `rclone copy --s3-version-at "2026-12-20" ...`, and recover from there.
 
-**An append-only key (S3).** Give the server a key that cannot delete backups, and run the setup with `--append-only`. The server then never deletes anything there. The key needs `s3:ListBucket` and `s3:GetBucketLocation` for the bucket, `s3:GetObject` and `s3:PutObject` for everything in the directory, and `s3:DeleteObject` only for `locks/*` in it. `s3:PutObject` can still overwrite objects, so versioning is needed here as well. Nothing expires by itself then. Remove old backups from time to time from your own computer with a key that may do that:
+**An append-only key (S3).** Give the server a key that cannot delete backups, and run the setup with `--append-only`. The server then never deletes anything there, and that stays so until you run the setup with `--append-only=false`. The key needs `s3:ListBucket` and `s3:GetBucketLocation` for the bucket, `s3:GetObject` and `s3:PutObject` for everything in the directory, and `s3:DeleteObject` only for `locks/*` in it. `s3:PutObject` can still overwrite objects, so versioning is needed here as well. Nothing expires by itself then. Remove old backups from time to time from your own computer with a key that may do that:
 
 ```sh
 restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY forget --group-by host --keep-within 14d --prune
@@ -148,13 +148,13 @@ You need the recovery key of the lost server, and the data of your storage: for 
    sudo simple-panel backup restore --all
    ```
 
-   This creates each site with its user, PHP version (which is installed if it is missing), certificate, files, databases, cron jobs and SSH keys. Sites that you had deleted on purpose are left out. If one site fails, the others go on, and you can repeat the command. For a single site use `--site DOMAIN` instead of `--all`.
+   This creates each site with its user, PHP version (which is installed if it is missing), certificate, files, databases, cron jobs and SSH keys. Sites that you had deleted on purpose are left out, as far as their last backup is in this storage: if it was only on the lost server, such a site comes back, and you can delete it again. If one site fails, the others go on, and you can repeat the command. It is also safe to wait: backups of the lost server that are not restored yet do not expire. For a single site use `--site DOMAIN` instead of `--all`.
 
 4. Open **Sites** in the panel. All of them are there. To look at a site before you change the DNS, add it to the `hosts` file of your computer with the address of the new server.
 
 5. Point the DNS of the domains to the new server. The certificates from the backup work until they expire. The panel orders new ones by itself as soon as the domains lead there.
 
-6. Open your own ports under **Firewall** again. If you had nginx directives of your own in `/etc/nginx/simple-panel.d`, take them from a backup, see below.
+6. Open your own ports under **Firewall** again. If you had nginx directives of your own in `/etc/nginx/simple-panel.d`, take them from a backup of the panel itself, see below. Choose one of the lost server by its date: the newest one may be from the new server, which does not have them.
 
 The new server goes on with the same remote repository, so the old server must not use it any more. If it still runs, turn it off first or run `sudo systemctl disable --now simple-panel-backup.timer` on it.
 
@@ -167,12 +167,23 @@ export RESTIC_PASSWORD='ABCDE-FGHIJ-...'
 export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
 restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY snapshots
 restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY restore latest --host shop.example.com --target /tmp/shop
-restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY restore latest --host simple-panel --target /tmp/panel
+restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY snapshots --host simple-panel
+restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY restore ID --target /tmp/panel
 ```
 
 The host of a snapshot is the domain of the site, or `simple-panel` for the panel itself. A site has `/files`, `/databases/NAME.sql` and `/site.json`; the panel has `/panel`, `/config` and `/nginx`. `site.json` and `/config` have private keys, so take care where you put them.
 
+A snapshot in which files are missing because they could not be read is marked by another one, with the host `simple-panel-incomplete` and the ID of the bad one in its tag. The panel never uses such a snapshot. If you restore by hand, look at the tags first.
+
 As long as the server works, you can look the key up there: `sudo cat /etc/simple-panel/backup/local.key` for the backups on the server and `/etc/simple-panel/backup/remote.key` for the remote ones. They differ only on a server that has taken over an older repository.
+
+### Removing backups by hand
+
+The panel has no command for this. To remove all backups of a site that is not on the server any more, for example from the storage on the server:
+
+```sh
+sudo RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel forget --host old.example.com --unsafe-allow-remove-all --prune
+```
 
 ## When something goes wrong
 
@@ -180,11 +191,13 @@ As long as the server works, you can look the key up there: `sudo cat /etc/simpl
 - **"No answer within 1m"**: the remote place cannot be reached or refuses the keys. The rest of the message says which. Run `sudo simple-panel backup setup` again to change them.
 - **One site fails, the others do not**: the page **Backups** names it with the reason. Its earlier backups stay.
 - **A check has failed**: something in the repository is damaged. Move the directory `/var/backups/simple-panel` away and run `sudo simple-panel setup`, or use another directory for the remote place, so that new backups are good. Keep the old repository: most of it can still be read.
-- **A restore was cut off**, for example because the server was restarted: the panel puts the site back as it was within a minute after the start.
+- **A restore was cut off**, for example because the server was restarted: the panel puts the site back as it was within a minute after the start. As long as MariaDB does not work, it waits for that with the databases.
+- **"After a restore that failed, the views, triggers and routines ... could not all be created again"**: root had made one of them, and the user of the site may not. The tables and files are as before. Load the file that the message names, which is in `/var/lib/simple-panel/backup/kept`, for example with `sudo mariadb DATABASE < FILE`, and apply the site again.
+- **"A place did not answer, so a newer backup may be there"**: the restore goes on with what it has found. If you want the newer one, stop, solve the problem and run the command again.
 - The details are in the journal: `sudo journalctl -u 'simple-panel-backup*' -u 'simple-panel-restore*'`.
 
 ## What has been tried
 
-The recovery on a new server is an automatic test (`TestDisasterRecovery`): one virtual machine is set up, backed up to S3 and deleted; a second one gets only the data of the S3 server and the recovery key and follows the steps above, except for the DNS. The tests also restore over SFTP, delete a site and bring it back, fill the disk, break the storage and kill a restore at several points.
+The recovery on a new server is an automatic test (`TestDisasterRecovery`): one virtual machine is set up, backed up to S3 and deleted; the backups are made to look 60 days old; a second one gets only the data of the S3 server and the recovery key and follows the steps above, except for the DNS, with a scheduled backup before the restore. The tests also restore over SFTP, delete a site and bring it back, fill the disk, break the storage and kill a restore at several points.
 
 The S3 server of the tests is [versitygw](https://github.com/versity/versitygw), and the SFTP server is OpenSSH. No commercial provider was tried, and neither were object lock, versioning and the append-only key.

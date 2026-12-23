@@ -5,6 +5,7 @@ package vm
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -308,6 +309,7 @@ func TestBackupRestore(t *testing.T) {
 	}
 	checkShop(t, spec, "apple one")
 
+	checkHostileDump(t, spec, password)
 	checkFailedRestores(t, spec, password)
 	checkKilledRestores(t, spec, password)
 	checkHostileSite(t, other)
@@ -362,7 +364,66 @@ func checkNoBackupSecrets(t *testing.T) {
 	}
 }
 
-// siteStatus is what a restore could change.
+// checkHostileDump restores a backup that somebody has changed, so that the dump wants a
+// file of root. The database must not get it.
+func checkHostileDump(t *testing.T, spec api.SiteSpec, password string) {
+	t.Helper()
+	const dir = "/root/sp-test-hostile"
+	key := strings.TrimSpace(output(t, "/usr/bin/cat", localKey))
+	run := func(program string, args ...string) {
+		t.Helper()
+		cmd := exec.Command(program, args...)
+		cmd.Env = append(os.Environ(), "RESTIC_PASSWORD="+key)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s %q: %v\n%s", program, args, err, out)
+		}
+	}
+	run("/usr/bin/restic", "-r", localRepo, "--no-cache", "restore", "latest", "--host", "shop.test", "--target", dir)
+	dump, err := os.ReadFile(dir + "/databases/shop.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const end = "\n-- Dump completed"
+	changed := strings.Replace(string(dump), end, "\nCREATE TABLE stolen (line TEXT);\nLOAD DATA LOCAL INFILE '/etc/shadow' INTO TABLE stolen;\n"+end, 1)
+	if err := os.WriteFile(dir+"/databases/shop.sql", []byte(changed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var record map[string]any
+	data, err := os.ReadFile(dir + "/site.json")
+	if err == nil {
+		err = json.Unmarshal(data, &record)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := record["Databases"].([]any)[0].(map[string]any)
+	db["Size"], db["SHA256"] = len(changed), fmt.Sprintf("%x", sha256.Sum256([]byte(changed)))
+	if data, err = json.Marshal(record); err == nil {
+		err = os.WriteFile(dir+"/site.json", data, 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("/usr/bin/bwrap", "--bind", "/", "/", "--tmpfs", "/mnt", "--bind", dir, "/mnt", "--chdir", "/mnt",
+		"/usr/bin/restic", "-r", localRepo, "--no-cache", "backup", "--host", "shop.test", "files", "databases", "site.json")
+	before := siteStateOf(t, spec)
+	out, err := simplePanel("backup", "restore", "--site", "shop.test", "--from", "local", "--no-safety-backup")
+	t.Logf("a dump that wants a file of root:\n%s", out)
+	if err == nil || !strings.Contains(out, "MariaDB refused it") {
+		t.Errorf("the dump was accepted: %v", err)
+	}
+	if got := sql(t, "SHOW TABLES FROM shop LIKE 'stolen'"); got != "" {
+		t.Error("the table with the file of root is there")
+	}
+	if after := siteStateOf(t, spec); after != before {
+		t.Errorf("before\n%s\nafter\n%s", before, after)
+	}
+	checkNoLeftovers(t)
+	run("/usr/bin/restic", "-r", localRepo, "--no-cache", "forget", "latest", "--host", "shop.test")
+	checkShop(t, spec, "apple one")
+}
+
+// siteStateOf is what a restore could change.
 func siteStateOf(t *testing.T, spec api.SiteSpec) string {
 	t.Helper()
 	return output(t, "/usr/bin/find", "/var/www/"+spec.Domain.String(), "-path", "*/.sp", "-prune", "-o", "-printf", "%P %M %U %s %T@ %l\n") +
@@ -757,6 +818,11 @@ func TestDisasterRecovery(t *testing.T) {
 	mustDelete(t, gone)
 	checkShop(t, spec, "apple one")
 
+	// The server was lost long ago: all of this is much older than backups are kept.
+	past := time.Now().AddDate(0, 0, -60)
+	resticS3(t, key, "rewrite", "--forget", "--new-time", past.Format(time.DateTime))
+	resticS3(t, key, "rewrite", "--forget", "--new-time", past.Add(time.Hour).Format(time.DateTime), "--tag", "reason=deletion")
+
 	output(t, "/usr/bin/systemctl", "stop", "sp-test-s3.service")
 	if err := os.MkdirAll(handoverDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -772,6 +838,19 @@ func TestDisasterRecovery(t *testing.T) {
 	if t.Failed() {
 		os.RemoveAll(handoverDir)
 	}
+}
+
+// resticS3 runs restic on the remote repository, as somebody with the recovery key could
+// do from any computer.
+func resticS3(t *testing.T, key string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("/usr/bin/restic", append([]string{"-r", "s3:http://" + s3Address + "/backups/server1", "--no-cache"}, args...)...)
+	cmd.Env = append(os.Environ(), "RESTIC_PASSWORD="+key, "AWS_ACCESS_KEY_ID="+s3AccessKey, "AWS_SECRET_ACCESS_KEY="+s3SecretKey)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("restic %q: %v\n%s", args, err, out)
+	}
+	return string(out)
 }
 
 func recoverServer(t *testing.T) {
@@ -824,6 +903,19 @@ func recoverServer(t *testing.T) {
 		if strings.Contains(found, secret) {
 			t.Errorf("the terminal shows %q", secret)
 		}
+	}
+	// The night comes before anybody restores anything.
+	output(t, "/usr/bin/systemctl", "start", backupUnit)
+	left := resticS3(t, want.RecoveryKey, "snapshots")
+	t.Logf("after the first scheduled backup of the new server:\n%s", left)
+	for name, stays := range map[string]bool{"shop.test": true, "static.test": true, "gone.test": false} {
+		if strings.Contains(left, name) != stays {
+			t.Errorf("%s is in the repository: %v", name, !stays)
+		}
+	}
+	// Once more, as somebody who corrects something: it needs no key now.
+	if out, err := simplePanel(s3Setup()...); err != nil {
+		t.Errorf("backup setup again: %v\n%s", err, out)
 	}
 	t.Logf("backup restore:\n%s", mustRun(t, "backup", "restore", "--all"))
 

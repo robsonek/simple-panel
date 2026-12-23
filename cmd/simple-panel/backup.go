@@ -39,7 +39,8 @@ backup setup asks for what is missing, or takes it from these flags:
   --sftp USER@HOST:DIRECTORY [--sftp-port N]
   --sftp-fingerprint SHA256:...    of the host key of that server
   --recovery-key-file FILE         to use a repository that exists already
-  --append-only                    never delete anything there, see docs/backups.md
+  --append-only                    never delete anything there, see docs/backups.md;
+                                   this stays so until you give --append-only=false
   --non-interactive                do not ask`
 
 func backupCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -217,7 +218,8 @@ type remoteFlags struct {
 	sftp                                       *operations.SFTPConfig
 	port                                       int
 	credentialsFile, fingerprint, recoveryFile string
-	appendOnly, nonInteractive                 bool
+	appendOnly                                 *bool // nil if nobody has said anything
+	nonInteractive                             bool
 }
 
 func parseSFTP(s string) (operations.SFTPConfig, error) {
@@ -244,7 +246,7 @@ func backupSetup(args []string, stdout io.Writer, flags *flag.FlagSet) (func(con
 	flags.IntVar(&f.port, "sftp-port", 22, "")
 	flags.StringVar(&f.fingerprint, "sftp-fingerprint", "", "")
 	flags.StringVar(&f.recoveryFile, "recovery-key-file", "", "")
-	flags.BoolVar(&f.appendOnly, "append-only", false, "")
+	flags.BoolFunc("append-only", "", given(&f.appendOnly, strconv.ParseBool))
 	flags.BoolVar(&f.nonInteractive, "non-interactive", false, "")
 	if err := parseFlags(flags, args); err != nil {
 		return nil, err
@@ -335,7 +337,10 @@ func anything(string) error { return nil }
 func (f *remoteFlags) setUp(ctx context.Context, a *operations.Agent, out io.Writer) error {
 	q := &asker{ctx: ctx, forbidden: f.nonInteractive}
 	defer q.close()
-	o := operations.RemoteOptions{Config: operations.RemoteConfig{AppendOnly: f.appendOnly}}
+	o := operations.RemoteOptions{KeepAppendOnly: f.appendOnly == nil}
+	if f.appendOnly != nil {
+		o.Config.AppendOnly = *f.appendOnly
+	}
 	kind := ""
 	switch {
 	case f.sftp != nil:
@@ -390,6 +395,9 @@ func (f *remoteFlags) setUp(ctx context.Context, a *operations.Agent, out io.Wri
 }
 
 func (f *remoteFlags) report(out io.Writer, result operations.RemoteResult) {
+	if result.AppendOnly {
+		fmt.Fprintln(out, "\nThis server deletes nothing there. To let it remove expired backups, use --append-only=false.")
+	}
 	if result.Created {
 		fmt.Fprintln(out, "\nThe remote repository is ready. It has the same recovery key as the backups on this server, which the setup has shown.")
 		fmt.Fprintln(out, "The next backup goes there too. To make one now, run: sudo simple-panel backup run")

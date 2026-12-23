@@ -4,13 +4,13 @@
 --unshare-cgroup-try
 --die-with-parent
 --new-session
---cap-drop ALL
---cap-add CAP_DAC_READ_SEARCH
 --ro-bind /usr /usr
 --symlink usr/bin /bin
 --symlink usr/lib /lib
 --symlink usr/lib64 /lib64
 --dev /dev
+--cap-drop ALL
+--cap-add CAP_DAC_READ_SEARCH
 --bind /var/lib/simple-panel/backup/tmp /tmp
 --unshare-net
 --bind /var/backups/simple-panel /repository

@@ -2,13 +2,11 @@ package agent
 
 import (
 	"bytes"
-
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-
 	"log/slog"
 	"maps"
 	"os"
@@ -52,7 +50,7 @@ const (
 const (
 	phasePreparing = "preparing" // the site is as it was
 	phaseReplacing = "replacing" // some of it may be new
-	phaseDone      = "done"      // all of it is new, only leftovers remain
+	phaseDone      = "done"      // all of it is new, or old again; only leftovers remain
 )
 
 // restoreJournal is in a directory of its own for each site, with the definitions of
@@ -60,8 +58,11 @@ const (
 type restoreJournal struct {
 	Site  ident.Domain
 	Phase string
-	// Created: the site was not on this server before, so undoing removes it.
-	Created   bool
+	// Created: this restore has begun to create the site, so undoing removes it. As long
+	// as it is not set, a site with this name is that of somebody else.
+	Created bool
+	// Waiting: the files are back and the site was started, but not all tables are back.
+	Waiting   bool
 	Files     bool
 	NewFiles  uint64 // the inode of the new directory
 	Databases []*restoredDatabase
@@ -89,6 +90,11 @@ func (a *Agent) saveJournal(j *restoreJournal) error {
 	return a.writeJSON(filepath.Join(journalDir(j.Site), journalFile), j)
 }
 
+// unsettled reports whether the site is in between two states.
+func (j *restoreJournal) unsettled() bool {
+	return j.Phase == phaseReplacing || j.Phase == phasePreparing && j.Created
+}
+
 // checkRestored refuses to change a site whose restore was cut off. The command that
 // restores it may do that.
 func (a *Agent) checkRestored(domain ident.Domain) error {
@@ -96,7 +102,7 @@ func (a *Agent) checkRestored(domain ident.Domain) error {
 		return nil
 	}
 	j, err := a.loadJournal(domain)
-	if err == nil && j != nil && j.Phase != phasePreparing {
+	if err == nil && j != nil && j.unsettled() {
 		return rpc.Conflict(fmt.Sprintf("a restore of %s has not ended, or was cut off; then it is undone within a few minutes. Try again after that", domain))
 	}
 	return err
@@ -179,7 +185,7 @@ func (a *Agent) Snapshots(ctx context.Context, site *ident.Domain, place string)
 
 // findSnapshot returns the snapshot that o means and where it is. It must be one of
 // the site: an ID from elsewhere would bring the files of another site.
-func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions) (*repository, snapshot, error) {
+func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions, p rpc.Progress) (*repository, snapshot, error) {
 	repos, err := a.repositoriesAt(o.Place)
 	if err != nil {
 		return nil, snapshot{}, err
@@ -209,6 +215,11 @@ func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions) (*repository
 		}
 		if o.Snapshot != "" && matching > 1 {
 			return nil, snapshot{}, rpc.Conflict(fmt.Sprintf("more than one backup has an ID that starts with %s, give more of it", o.Snapshot))
+		}
+	}
+	if in != nil && o.Snapshot == "" {
+		for _, err := range errs {
+			p("Warning: a place did not answer, so a newer backup may be there. " + plain(err))
 		}
 	}
 	switch {
@@ -326,7 +337,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, p rpc.Progres
 	}
 
 	p("Looking for the backup")
-	r, snap, err := a.findSnapshot(ctx, o)
+	r, snap, err := a.findSnapshot(ctx, o, p)
 	if err != nil {
 		return err
 	}
@@ -356,7 +367,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, p rpc.Progres
 		}
 	}
 
-	j := &restoreJournal{Site: o.Site, Phase: phasePreparing, Files: o.Files, Created: !exists}
+	j := &restoreJournal{Site: o.Site, Phase: phasePreparing, Files: o.Files}
 	if !o.Databases {
 		if j.Databases, err = a.passwordsOf(passwords, o.Site); err != nil {
 			return err
@@ -369,18 +380,24 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, p rpc.Progres
 		return err
 	}
 	defer a.setRestoring(o.Site)()
-	err = a.restore(ctx, r, snap, record, j, p)
+	err = a.restore(ctx, r, snap, record, j, !exists, p)
 	if err == nil {
 		return nil
 	}
 	p("Undoing what was done so far")
 	undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), undoTimeout)
 	defer cancel()
-	if undoErr := a.settle(undo, o.Site); undoErr != nil {
+	created := j.Created
+	missing, undoErr := a.settle(undo, o.Site)
+	switch {
+	case undoErr != nil:
 		return rpc.Failed(fmt.Sprintf("%s. The site could not be put back completely; the server tries that again all the time: %s", plain(err), plain(undoErr)), errors.Join(err, undoErr))
-	}
-	if j.Created {
+	case missing != "":
+		return rpc.Failed(fmt.Sprintf("%s. The files and tables of the site are as they were before, but %s. Apply the site again in the panel once that is solved", plain(err), missing), err)
+	case created:
 		return rpc.Failed(plain(err)+". Nothing of the site stays on this server, so you can try again", err)
+	case !exists:
+		return rpc.Failed(plain(err)+". Nothing was restored", err)
 	}
 	return rpc.Failed(plain(err)+". The site is as it was before", err)
 }
@@ -454,14 +471,15 @@ func (a *Agent) beginJournal(j *restoreJournal) error {
 	return a.saveJournal(j)
 }
 
-// restore does the work after everything was checked. The caller undoes it if it fails.
-func (a *Agent) restore(ctx context.Context, r *repository, snap snapshot, record *siteRecord, j *restoreJournal, p rpc.Progress) error {
-	if j.Created {
+// restore does the work after everything was checked. create says that the site was not on
+// this server. The caller undoes it if it fails.
+func (a *Agent) restore(ctx context.Context, r *repository, snap snapshot, record *siteRecord, j *restoreJournal, create bool, p rpc.Progress) error {
+	if create {
 		if err := a.recreateSite(ctx, record, j, p); err != nil {
 			return err
 		}
 	}
-	spec, uid, err := a.createdSite(j.Site)
+	_, uid, err := a.createdSite(j.Site)
 	if err != nil {
 		return err
 	}
@@ -478,7 +496,20 @@ func (a *Agent) restore(ctx context.Context, r *repository, snap snapshot, recor
 			return fmt.Errorf("the database %s could not be restored: %w", db.Name, err)
 		}
 	}
+	if err := a.replace(ctx, record, j, p); err != nil {
+		return err
+	}
+	// From here on nothing can go wrong for the site, and nobody has to wait any more.
+	// Leftovers go later if not now.
+	if err := a.cleanUpRestore(ctx, j); err != nil {
+		slog.Error("the previous state of a restored site is not deleted yet", "site", j.Site.String(), "error", err)
+	}
+	p("The site was restored")
+	return nil
+}
 
+// replace puts everything that was fetched in place.
+func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJournal, p rpc.Progress) error {
 	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
 	if err != nil {
 		return fmt.Errorf("another command is changing this server: %w", err)
@@ -486,7 +517,8 @@ func (a *Agent) restore(ctx context.Context, r *repository, snap snapshot, recor
 	defer release()
 	defer a.begin(j.Site)()
 	// Its settings may have changed since, which is no problem, but it must be there.
-	if spec, uid, err = a.createdSite(j.Site); err != nil {
+	spec, uid, err := a.createdSite(j.Site)
+	if err != nil {
 		return err
 	}
 	j.Phase = phaseReplacing
@@ -509,7 +541,7 @@ func (a *Agent) restore(ctx context.Context, r *repository, snap snapshot, recor
 	}
 	if j.Files {
 		p("Putting the files in place")
-		if err := a.exchange(newFiles(j.Site), siteHome(j.Site)); err != nil {
+		if err := a.exchangeFiles(ctx, j); err != nil {
 			return fmt.Errorf("the files could not be replaced: %w", err)
 		}
 	}
@@ -523,15 +555,7 @@ func (a *Agent) restore(ctx context.Context, r *repository, snap snapshot, recor
 		}
 	}
 	j.Phase = phaseDone
-	if err := a.saveJournal(j); err != nil {
-		return err
-	}
-	// From here on nothing can go wrong for the site. Leftovers go later if not now.
-	if err := a.cleanUpRestore(ctx, j); err != nil {
-		slog.Error("the previous state of a restored site is not deleted yet", "site", j.Site.String(), "error", err)
-	}
-	p("The site was restored")
-	return nil
+	return a.saveJournal(j)
 }
 
 // recreateSite creates a site that is not on this server from its backup, without its
@@ -558,11 +582,15 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 		return err
 	}
 	if _, ok := accts.Users[spec.User.String()]; ok {
-		// Undoing must not delete what somebody else has just made.
-		j.Created = false
-		return errors.Join(rpc.Conflict(spec.Domain.String()+" was created in the meantime"), a.saveJournal(j))
+		return rpc.Conflict(spec.Domain.String() + " was created in the meantime")
 	}
 	if err := a.checkState(spec, accts); err != nil {
+		return err
+	}
+	// Only now is it certain that whatever has this name from here on comes from this
+	// restore. checkRestored keeps others away from it.
+	j.Created = true
+	if err := a.saveJournal(j); err != nil {
 		return err
 	}
 	// Before the site, which then uses them from the start.
@@ -645,7 +673,12 @@ func (a *Agent) fetchFiles(ctx context.Context, r *repository, snap snapshot, j 
 		return spaceError(watched, err)
 	}
 	// All of it has to be on the disk before the old files go.
-	_, err = a.run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/sync", Args: []string{"--file-system", filepath.Dir(dir)}})
+	return a.syncFiles(ctx)
+}
+
+// syncFiles writes everything on the file system of the sites to the disk.
+func (a *Agent) syncFiles(ctx context.Context) error {
+	_, err := a.run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/sync", Args: []string{"--file-system", webDir}})
 	return withStderr(err)
 }
 
@@ -703,55 +736,118 @@ func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec) error {
 }
 
 // settle brings a site whose restore has not ended into one of the two states: the new
-// one if everything was in place, otherwise the old one. It can be repeated. The caller
-// has the lock of the site.
-func (a *Agent) settle(ctx context.Context, domain ident.Domain) error {
+// one if everything was in place, otherwise the old one. It can be repeated, which is
+// necessary as long as it returns an error: then not all tables or files are back yet. The
+// caller has the lock of the site.
+//
+// missing is what the old state lacks nevertheless, if anything. That is no reason to go
+// on trying: nobody could change, restore or delete the site meanwhile. The site is marked
+// instead, so that the panel says why and offers to apply it again.
+func (a *Agent) settle(ctx context.Context, domain ident.Domain) (missing string, err error) {
 	j, err := a.loadJournal(domain)
 	if err != nil || j == nil {
-		return err
+		return "", err
 	}
+	defer a.setRestoring(domain)()
+	if j.Phase != phaseDone {
+		if missing, err = a.undo(ctx, j); err != nil {
+			return "", err
+		}
+	}
+	if err := a.cleanUpRestore(ctx, j); err != nil {
+		slog.Error("leftovers of a restore are not deleted yet", "site", domain.String(), "error", err)
+	}
+	return missing, nil
+}
+
+func (a *Agent) undo(ctx context.Context, j *restoreJournal) (missing string, err error) {
 	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer release()
-	defer a.setRestoring(domain)()
-	if j.Phase == phaseDone {
-		return a.cleanUpRestore(ctx, j)
-	}
-	if j.Created {
+	switch {
+	case j.Created:
 		// Its databases are the new ones, which go with it.
-		if err := a.removeSite(ctx, domain, func(string) {}); err != nil {
-			return err
+		if err := a.removeSite(ctx, j.Site, func(string) {}); err != nil {
+			return "", err
 		}
-		return a.cleanUpRestore(ctx, j)
+		// If there was no account yet, these are left.
+		if err := os.RemoveAll(a.at(filepath.Dir(certificatePath(j.Site)))); err != nil {
+			return "", err
+		}
+	case j.Phase == phaseReplacing:
+		if missing, err = a.putBack(ctx, j); err != nil {
+			return "", err
+		}
 	}
-	if j.Phase == phaseReplacing {
-		defer a.begin(domain)()
-		spec, uid, err := a.createdSite(domain)
-		if err != nil {
-			return err
-		}
+	j.Phase = phaseDone
+	return missing, a.saveJournal(j)
+}
+
+// putBack undoes replace. The caller has changeLock.
+func (a *Agent) putBack(ctx context.Context, j *restoreJournal) (missing string, err error) {
+	defer a.begin(j.Site)()
+	spec, uid, err := a.createdSite(j.Site)
+	if err != nil {
+		return "", err
+	}
+	var problems []error
+	if !j.Waiting {
 		if err := a.stopSite(ctx, spec, uid); err != nil {
-			return err
+			// What still runs keeps the directory that is about to be deleted.
+			slog.Error("a site did not stop while its restore was undone", "site", j.Site.String(), "error", err)
 		}
-		for _, db := range slices.Backward(j.Databases) {
-			if err := a.putBackDatabase(ctx, j, db); err != nil {
-				return fmt.Errorf("the database %s: %w", db.Name, err)
+	}
+	// Each by itself: nothing keeps the files away because of a database.
+	err = a.putBackFiles(ctx, j)
+	for _, db := range slices.Backward(j.Databases) {
+		if dbErr := a.putBackDatabase(ctx, db); dbErr != nil {
+			err = errors.Join(err, fmt.Errorf("the database %s: %w", db.Name, dbErr))
+		}
+	}
+	if err == nil {
+		for _, db := range j.Databases {
+			if err := a.putBackDefinitions(ctx, j, db); err != nil {
+				problems = append(problems, err)
 			}
 		}
-		if err := a.putBackFiles(j); err != nil {
-			return err
-		}
-		if err := a.startSite(ctx, spec); err != nil {
-			return err
+	}
+	if err == nil || !j.Waiting {
+		if startErr := a.startSite(ctx, spec); startErr != nil {
+			problems = append(problems, fmt.Errorf("it does not start: %w", startErr))
 		}
 	}
-	return a.cleanUpRestore(ctx, j)
+	if err != nil {
+		if !j.Waiting {
+			// The next attempt leaves the site alone.
+			j.Waiting = true
+			err = errors.Join(err, a.saveJournal(j))
+		}
+		return "", err
+	}
+	if len(problems) == 0 {
+		return "", nil
+	}
+	missing = plain(errors.Join(problems...))
+	slog.Error("a restore was undone, but not everything is as before", "site", j.Site.String(), "error", errors.Join(problems...))
+	return missing, a.markRepair(j.Site, missing)
+}
+
+// repairPath has the reason why a site has to be applied again. No domain has a colon, and
+// maxDomain leaves room for this prefix.
+func repairPath(domain ident.Domain) string { return markerPath("why:" + domain.String()) }
+
+// markRepair makes the panel offer to apply a site again, and say why.
+func (a *Agent) markRepair(domain ident.Domain, reason string) error {
+	if err := a.writeFile(file{path: repairPath(domain), data: []byte(reason), mode: 0o600}); err != nil {
+		return err
+	}
+	return a.mark(domain.String(), markApply)
 }
 
 // putBackFiles undoes the exchange, if there was one.
-func (a *Agent) putBackFiles(j *restoreJournal) error {
+func (a *Agent) putBackFiles(ctx context.Context, j *restoreJournal) error {
 	if j.NewFiles == 0 {
 		return nil
 	}
@@ -762,7 +858,17 @@ func (a *Agent) putBackFiles(j *restoreJournal) error {
 	if st, ok := info.Sys().(*syscall.Stat_t); !ok || st.Ino != j.NewFiles {
 		return nil
 	}
-	return a.exchange(newFiles(j.Site), siteHome(j.Site))
+	return a.exchangeFiles(ctx, j)
+}
+
+// exchangeFiles makes the new and the present directory of a site change places. That is on
+// the disk before the journal goes on, or after a power failure the wrong one could be
+// deleted.
+func (a *Agent) exchangeFiles(ctx context.Context, j *restoreJournal) error {
+	if err := a.exchange(newFiles(j.Site), siteHome(j.Site)); err != nil {
+		return err
+	}
+	return a.syncFiles(ctx)
 }
 
 // exchange makes two directories change places in one step.
@@ -794,7 +900,8 @@ func (a *Agent) finishRestore(ctx context.Context, domain ident.Domain) error {
 		return err
 	}
 	slog.Warn("a restore was cut off", "site", domain.String(), "phase", j.Phase)
-	return a.settle(ctx, domain)
+	_, err = a.settle(ctx, domain)
+	return err
 }
 
 // KeepRestores settles restores that were cut off, for example because the server lost
@@ -838,9 +945,12 @@ func (a *Agent) finishRestores(ctx context.Context) error {
 // RestoreAll restores every site that has a backup in a place and is not on this
 // server. Sites that were deleted on purpose stay away.
 func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) error {
-	snaps, err := a.Snapshots(ctx, nil, place)
-	if err != nil && len(snaps) == 0 {
-		return err
+	snaps, silent := a.Snapshots(ctx, nil, place)
+	if silent != nil {
+		if len(snaps) == 0 {
+			return silent
+		}
+		p("Warning: " + plain(silent) + ". Sites and newer backups may be missing below")
 	}
 	last := map[string]SiteSnapshot{}
 	for _, snap := range snaps {
@@ -880,8 +990,15 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) er
 	}
 	p("")
 	p(fmt.Sprintf("%d sites were restored", restored))
+	var problems []string
 	if len(failed) > 0 {
-		return fmt.Errorf("these sites were not restored: %s. The first reason: %s", strings.Join(failed, ", "), plain(reasons[0]))
+		problems = append(problems, fmt.Sprintf("these sites were not restored: %s. The first reason: %s", strings.Join(failed, ", "), plain(reasons[0])))
+	}
+	if silent != nil {
+		problems = append(problems, "not every place has answered, so sites may be missing. Run this again once it does: "+plain(silent))
+	}
+	if len(problems) > 0 {
+		return errors.New(strings.Join(problems, "\n"))
 	}
 	return nil
 }

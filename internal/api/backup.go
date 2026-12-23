@@ -140,6 +140,9 @@ type DeletedSite struct {
 	Domain ident.Domain
 	Last   time.Time // of its last backup
 	Places []string
+	// Expires: somebody has deleted it, and its backups go in all places once they are
+	// old enough. Those of a site that was lost in another way stay.
+	Expires bool
 }
 
 // SiteListQuery asks for all sites but these.

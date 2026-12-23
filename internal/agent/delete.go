@@ -38,6 +38,10 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, withoutBack
 		return err
 	}
 	if known && !withoutBackup {
+		// Otherwise the backup would have a mixture of two states.
+		if err := a.finishRestoreFirst(ctx, domain, p); err != nil {
+			return rpc.Failed(fmt.Sprintf("a restore of the site was cut off and cannot be undone yet, so there can be no last backup: %s. Root can delete the site without one: simple-panel site delete %s --without-backup", plain(err), domain), err)
+		}
 		needed, err := a.needsLastBackup(domain)
 		if err != nil {
 			return err
@@ -55,14 +59,36 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, withoutBack
 	}
 	defer releaseSite()
 	if err := a.finishRestore(ctx, domain); err != nil {
-		return rpc.Failed("a restore of the site was cut off and could not be undone", err)
+		if !withoutBackup {
+			return rpc.Failed("a restore of the site was cut off and could not be undone", err)
+		}
+		slog.Warn("a site is deleted in the middle of a restore", "site", domain.String(), "error", err)
 	}
 	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
 	if err != nil {
 		return rpc.Failed("another command is changing this server, try again in a moment", err)
 	}
 	defer release()
-	return a.removeSite(ctx, domain, p)
+	if err := a.removeSite(ctx, domain, p); err != nil {
+		return err
+	}
+	// What a restore that could not be undone had next to the site.
+	j, err := a.loadJournal(domain)
+	if err != nil || j == nil {
+		return err
+	}
+	j.Phase = phaseDone
+	return errors.Join(a.saveJournal(j), a.cleanUpRestore(ctx, j))
+}
+
+// finishRestoreFirst is finishRestore for a caller without the lock of the site.
+func (a *Agent) finishRestoreFirst(ctx context.Context, domain ident.Domain, p rpc.Progress) error {
+	release, err := a.lockSite(ctx, domain, p)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return a.finishRestore(ctx, domain)
 }
 
 // needsLastBackup reports whether there is something to back up before a site is
@@ -156,6 +182,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 			}
 			return nil
 		}},
+		{"", func() error { return a.remove(repairPath(domain)) }},
 		{"", func() error { return a.remove(specPath(domain)) }},
 		{"", func() error {
 			delete(accts.Users, user)

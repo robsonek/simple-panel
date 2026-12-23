@@ -164,8 +164,8 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpBackupList, a.listBackups)
 }
 
-// begin notes that an operation on a site runs, until end is called. The server
-// runs only one at a time.
+// begin notes that an operation changes a site, until end is called. There is only one
+// at a time, because the caller has changeLock.
 func (a *Agent) begin(domain ident.Domain) (end func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

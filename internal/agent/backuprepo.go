@@ -44,11 +44,12 @@ const (
 	// listTimeout is for everything that reads only what is about snapshots.
 	listTimeout = 15 * time.Minute
 
-	repositoryLockWait = 10 * time.Minute
-
 	// Every change of a repository on the way needs its turn, and restic asks again.
 	retryLock = "20m"
 )
+
+// repositoryLockWait is how long a command waits for its turn. Replaced by tests.
+var repositoryLockWait = 10 * time.Minute
 
 // RemoteConfig says where the remote repository is. Exactly one of S3 and SFTP is
 // set. It has secrets.
@@ -221,6 +222,17 @@ func (a *Agent) repositoriesAt(place string) ([]*repository, error) {
 	return repos, nil
 }
 
+// emptySandbox are the options of bubblewrap for a program of root that is to see nothing
+// of the server but the programs, and to have no rights over the files of others.
+func emptySandbox() []string {
+	return []string{
+		"--unshare-ipc", "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try",
+		"--die-with-parent", "--new-session",
+		"--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+		"--dev", "/dev", "--cap-drop", "ALL",
+	}
+}
+
 // source is a file or directory of this server that a backup reads.
 type source struct{ path, as string }
 
@@ -239,14 +251,7 @@ type source struct{ path, as string }
 // guess, and the parent of that cannot be listed through a link, because restic does
 // not follow one at the end of a path.
 func (a *Agent) resticCommand(r *repository, sources []source, args ...string) sysrun.Cmd {
-	sandbox := []string{
-		"--unshare-ipc", "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try",
-		"--die-with-parent", "--new-session",
-		"--cap-drop", "ALL", "--cap-add", "CAP_DAC_READ_SEARCH",
-		"--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-		"--dev", "/dev",
-		"--bind", a.at(resticTempDir), "/tmp",
-	}
+	sandbox := append(emptySandbox(), "--cap-add", "CAP_DAC_READ_SEARCH", "--bind", a.at(resticTempDir), "/tmp")
 	env := []string{"RESTIC_PASSWORD=" + r.password, "TMPDIR=/tmp", "HOME=/tmp", "RESTIC_PROGRESS_FPS=0.05"}
 	run := []string{resticProgram, "-r", r.address(), "--retry-lock", retryLock}
 	if r.remote == nil {
@@ -388,21 +393,56 @@ type snapshot struct {
 	Time   time.Time
 	Size   int64
 	Reason string `json:",omitempty"` // api.BackupBeforeRestore, api.BackupBeforeDeletion or ""
+	Server string `json:",omitempty"` // of the panel's own: which server made it, see serverID
 }
 
-const reasonTag = "reason="
+// deleted reports whether the site was about to be deleted.
+func (s snapshot) deleted() bool { return s.Reason == api.BackupBeforeDeletion }
 
-// snapshotsIn asks a repository for its snapshots, the oldest first. host is "" for
-// all.
+const (
+	reasonTag = "reason="
+	serverTag = "server="
+
+	// A snapshot that lacks files, and that maybe cannot be deleted, is marked by another
+	// one: with this host, which is no domain, and a tag with its ID. That only adds
+	// data, which also an append-only repository allows, and every server that ever uses
+	// the repository sees it.
+	incompleteHost = "simple-panel-incomplete"
+	incompleteTag  = "incomplete="
+)
+
+// contents is what is in a repository.
+type contents struct {
+	good       []snapshot // the oldest first
+	incomplete []string   // IDs of snapshots that must not be used
+	marks      []string   // IDs of the snapshots that say so
+}
+
+// snapshotsIn asks a repository for its snapshots, the oldest first, without incomplete
+// ones. host is "" for all.
 func (a *Agent) snapshotsIn(ctx context.Context, r *repository, host string) ([]snapshot, error) {
+	found, err := a.contentsOf(ctx, r, host)
+	return found.good, err
+}
+
+func (a *Agent) contentsOf(ctx context.Context, r *repository, host string) (contents, error) {
+	none := contents{}
+	state, err := a.loadBackupState()
+	if err != nil {
+		return none, err
+	}
+	bad := map[string]bool{} // also those that could not be marked yet
+	for _, id := range state.place(r.place).Unmarked {
+		bad[id] = true
+	}
 	release, err := a.lockRepository(ctx, r, syscall.LOCK_SH, repositoryLockWait)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	defer release()
 	args := []string{"snapshots", "--json", "--no-lock"}
 	if host != "" {
-		args = append(args, "--host", host)
+		args = append(args, "--host", host, "--host", incompleteHost)
 	}
 	limited, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
@@ -412,7 +452,7 @@ func (a *Agent) snapshotsIn(ctx context.Context, r *repository, host string) ([]
 	c.Stdout = &out
 	res, err := a.run.Run(limited, c)
 	if err != nil {
-		return nil, r.explain(err, res.Stderr)
+		return none, r.explain(err, res.Stderr)
 	}
 	var found []struct {
 		ID       string
@@ -424,11 +464,26 @@ func (a *Agent) snapshotsIn(ctx context.Context, r *repository, host string) ([]
 		}
 	}
 	if err := json.Unmarshal(out.Bytes(), &found); err != nil {
-		return nil, fmt.Errorf("%s: the list of snapshots: %w", r.title(), err)
+		return none, fmt.Errorf("%s: the list of snapshots: %w", r.title(), err)
 	}
-	snaps := []snapshot{}
+	all := contents{good: []snapshot{}}
 	for _, f := range found {
-		if host != "" && f.Hostname != host {
+		if f.Hostname != incompleteHost {
+			continue
+		}
+		all.marks = append(all.marks, f.ID)
+		for _, tag := range f.Tags {
+			if id, ok := strings.CutPrefix(tag, incompleteTag); ok {
+				bad[id] = true
+			}
+		}
+	}
+	for _, f := range found {
+		switch {
+		case f.Hostname == incompleteHost || host != "" && f.Hostname != host:
+			continue
+		case bad[f.ID]:
+			all.incomplete = append(all.incomplete, f.ID)
 			continue
 		}
 		snap := snapshot{ID: f.ID, Host: f.Hostname, Time: f.Time.UTC(), Size: f.Summary.Size}
@@ -436,11 +491,69 @@ func (a *Agent) snapshotsIn(ctx context.Context, r *repository, host string) ([]
 			if reason, ok := strings.CutPrefix(tag, reasonTag); ok {
 				snap.Reason = reason
 			}
+			if server, ok := strings.CutPrefix(tag, serverTag); ok {
+				snap.Server = server
+			}
 		}
-		snaps = append(snaps, snap)
+		all.good = append(all.good, snap)
 	}
-	slices.SortStableFunc(snaps, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
-	return snaps, nil
+	slices.SortStableFunc(all.good, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
+	return all, nil
+}
+
+// discard keeps a snapshot that lacks files from ever being used. The caller has the lock
+// of the repository.
+func (a *Agent) discard(ctx context.Context, r *repository, id string) error {
+	// Noted here first, in case that nothing more can be written there.
+	if err := a.changeBackupState(func(s *backupState) error {
+		s.place(r.place).Unmarked = append(s.place(r.place).Unmarked, id)
+		return nil
+	}); err != nil {
+		return err
+	}
+	return a.markIncomplete(ctx, r, id)
+}
+
+func (a *Agent) markIncomplete(ctx context.Context, r *repository, id string) error {
+	limited, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
+	c := a.resticCommand(r, nil, "backup", "--host", incompleteHost, "--tag", incompleteTag+id, "--stdin", "--stdin-filename", "incomplete")
+	c.Stdin = strings.NewReader("The snapshot " + id + " lacks files.\n")
+	if res, err := a.run.Run(limited, c); err != nil {
+		return fmt.Errorf("the incomplete snapshot %.8s could not be marked yet: %w", id, r.explain(err, res.Stderr))
+	}
+	return a.changeBackupState(func(s *backupState) error {
+		place := s.place(r.place)
+		place.Unmarked = slices.DeleteFunc(place.Unmarked, func(other string) bool { return other == id })
+		return nil
+	})
+}
+
+// markIncompletes marks what could not be marked at its time.
+func (a *Agent) markIncompletes(ctx context.Context, r *repository) error {
+	state, err := a.loadBackupState()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, id := range state.place(r.place).Unmarked {
+		release, err := a.lockRepository(ctx, r, syscall.LOCK_SH, repositoryLockWait)
+		if err != nil {
+			return err
+		}
+		errs = append(errs, a.markIncomplete(ctx, r, id))
+		release()
+	}
+	return errors.Join(errs...)
+}
+
+// forgetIncomplete deletes the incomplete snapshots and then what marks them, so that none
+// is ever without its mark.
+func (a *Agent) forgetIncomplete(ctx context.Context, r *repository, found contents) error {
+	if err := a.forget(ctx, r, found.incomplete); err != nil {
+		return err
+	}
+	return a.forget(ctx, r, found.marks)
 }
 
 // refreshSnapshots stores the list of snapshots of a repository for the panel, which
@@ -524,7 +637,7 @@ func (o *resticOutput) result(err error) (savedBackup, error) {
 	var exit *sysrun.ExitError
 	switch {
 	case err != nil && !(errors.As(err, &exit) && exit.Code == 3): // 3: not everything could be read
-		return savedBackup{}, err
+		return savedBackup{ID: o.id}, err
 	case len(o.broken) > 0:
 		return savedBackup{ID: o.id}, fmt.Errorf("%d files could not be read, for example: %s", len(o.broken), o.broken[0])
 	case o.id == "":
@@ -533,8 +646,9 @@ func (o *resticOutput) result(err error) (savedBackup, error) {
 	return savedBackup{o.id, o.size, o.leftOut}, nil
 }
 
-// save makes a snapshot of sources. If that fails, there is none.
-func (a *Agent) save(ctx context.Context, r *repository, host, reason string, sources []source, exclude ...string) (savedBackup, error) {
+// save makes a snapshot of sources. If that fails, there is none that anybody would take
+// for a backup. tag is "" or for the snapshot.
+func (a *Agent) save(ctx context.Context, r *repository, host, tag string, sources []source, exclude ...string) (savedBackup, error) {
 	disks := []string{backupVarDir}
 	if r.remote == nil {
 		disks = append(disks, localRepository)
@@ -545,8 +659,8 @@ func (a *Agent) save(ctx context.Context, r *repository, host, reason string, so
 		}
 	}
 	args := []string{"backup", "--json", "--host", host}
-	if reason != "" {
-		args = append(args, "--tag", reasonTag+reason)
+	if tag != "" {
+		args = append(args, "--tag", tag)
 	}
 	for _, pattern := range exclude {
 		args = append(args, "--exclude", pattern)
@@ -558,7 +672,7 @@ func (a *Agent) save(ctx context.Context, r *repository, host, reason string, so
 	if err != nil {
 		return savedBackup{}, err
 	}
-	defer func() { release() }()
+	defer func() { release() }() // maybe another one by then
 
 	watched, stop := a.watchSpace(ctx, disks...)
 	defer stop()
@@ -573,11 +687,8 @@ func (a *Agent) save(ctx context.Context, r *repository, host, reason string, so
 	}
 	saved, err := out.result(err)
 	if err != nil {
-		if saved.ID != "" && !r.appendOnly() {
-			// It must not look like a complete one.
-			release()
-			release = func() {}
-			err = errors.Join(err, a.forget(context.WithoutCancel(ctx), r, []string{saved.ID}))
+		if saved.ID != "" {
+			err = errors.Join(err, a.discard(context.WithoutCancel(ctx), r, saved.ID))
 		}
 		return savedBackup{}, r.explain(err, strings.Join(out.said, "\n"))
 	}
@@ -659,17 +770,21 @@ func (a *Agent) fromSnapshot(ctx context.Context, r *repository, args []string, 
 // RemoteOptions are what root says about a remote repository.
 type RemoteOptions struct {
 	Config RemoteConfig
-	// RecoveryKey opens a repository that exists already. If it is empty, that of
-	// this server is used.
+	// RecoveryKey opens a repository that exists already. If it is empty, those that
+	// this server knows are tried.
 	RecoveryKey string
+	// KeepAppendOnly: nobody has said anything about Config.AppendOnly, so it stays as it
+	// was.
+	KeepAppendOnly bool
 	// HostKey is the line of known_hosts for SFTP, see SFTPHostKeys.
 	HostKey string
 }
 
 // RemoteResult says what SetUpRemote has found.
 type RemoteResult struct {
-	Created bool // the repository is new
-	Sites   []StoredSite
+	Created    bool // the repository is new
+	AppendOnly bool // see RemoteConfig
+	Sites      []StoredSite
 }
 
 // StoredSite is a site that a repository has backups of.
@@ -698,22 +813,47 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	if err != nil {
 		return none, err
 	}
-	password := cmp.Or(o.RecoveryKey, local[0].password)
-	r := &repository{place: api.BackupRemote, password: password, remote: &o.Config, key: sftpKeyPath, knownHosts: sftpHostsPath + ".new"}
+	before := new(RemoteConfig)
+	known, err := a.readJSON(remotePath, before)
+	if err != nil {
+		return none, err
+	}
+	if o.KeepAppendOnly {
+		o.Config.AppendOnly = before.AppendOnly
+	}
+	passwords := []string{o.RecoveryKey}
+	if o.RecoveryKey == "" {
+		passwords = []string{local[0].password}
+		if known {
+			// It may be that of an earlier server.
+			key, err := a.readKey(remoteKeyPath)
+			if err != nil {
+				return none, err
+			}
+			passwords = append(passwords, key)
+		}
+	}
+	r := &repository{place: api.BackupRemote, remote: &o.Config, key: sftpKeyPath, knownHosts: sftpHostsPath + ".new"}
 	if o.Config.SFTP != nil {
 		if err := a.writeFile(file{path: r.knownHosts, data: []byte(strings.TrimSpace(o.HostKey) + "\n"), mode: 0o600}); err != nil {
 			return none, err
 		}
 		defer a.remove(r.knownHosts)
 	}
-	result := none
+	result := RemoteResult{AppendOnly: o.Config.AppendOnly}
 	p("Opening the repository")
-	switch state, err := a.probe(ctx, r); {
+	var state repositoryState
+	for _, r.password = range passwords {
+		if state, err = a.probe(ctx, r); state != repositoryOtherKey {
+			break
+		}
+	}
+	switch {
 	case state == repositoryOtherKey:
 		return none, ErrOtherRecoveryKey
 	case state == repositoryMissing && o.RecoveryKey != "":
 		return none, ErrNoRepository
-	case state == repositoryMissing:
+	case state == repositoryMissing: // seen with the first password, that of this server
 		p("Creating the repository")
 		if _, err := a.restic(ctx, r, 5*time.Minute, "init"); err != nil {
 			return none, err
@@ -735,7 +875,7 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	sites := map[string]StoredSite{}
 	for _, snap := range snaps { // the newest last
 		if snap.Host != panelHost {
-			sites[snap.Host] = StoredSite{snap.Host, snap.Time, snap.Reason == api.BackupBeforeDeletion}
+			sites[snap.Host] = StoredSite{snap.Host, snap.Time, snap.deleted()}
 		}
 	}
 	for _, site := range sites {
@@ -749,7 +889,7 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	if err != nil {
 		return none, err
 	}
-	err = txn.Write(a.at(remoteKeyPath), []byte(password+"\n"), 0o600)
+	err = txn.Write(a.at(remoteKeyPath), []byte(r.password+"\n"), 0o600)
 	if err == nil && o.Config.SFTP != nil {
 		err = txn.Write(a.at(sftpHostsPath), []byte(strings.TrimSpace(o.HostKey)+"\n"), 0o600)
 	}
@@ -761,7 +901,9 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	}
 	// What was known about the previous one says nothing about this one.
 	return result, a.changeBackupState(func(s *backupState) error {
+		unmarked := s.place(api.BackupRemote).Unmarked
 		delete(s.Places, api.BackupRemote)
+		s.place(api.BackupRemote).Unmarked = unmarked
 		return a.writeJSON(snapshotsPath(api.BackupRemote), snaps)
 	})
 }

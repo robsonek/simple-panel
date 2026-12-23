@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
@@ -425,7 +426,7 @@ func TestInterruptedRestoreLocksTheSite(t *testing.T) {
 }
 
 func TestRestoreOfADeletedSite(t *testing.T) {
-	s, r, m := backupServer(t)
+	s, _, m := backupServer(t)
 	spec := phpSite(t, "a.test")
 	s.write("/etc/cron.d/.placeholder", "")
 	s.mustApplyCron(spec, cronJob(t, 7, "0 3 * * *", "php artisan", true))
@@ -466,7 +467,6 @@ func TestRestoreOfADeletedSite(t *testing.T) {
 	if state := s.status(spec); !state.Exists || len(state.Drift) > 0 || state.Attention != "" {
 		t.Errorf("state = %+v", state)
 	}
-	_ = r
 }
 
 func TestRestoreRefusesForeignThings(t *testing.T) {
@@ -591,28 +591,252 @@ func readAll(t *testing.T, r io.Reader) string {
 	return string(data)
 }
 
-// Somebody creates the site in the panel while PHP is installed for the restore.
+// Somebody creates the site in the panel while PHP is installed for the restore. Whatever
+// becomes of the restore, it is not its site.
 func TestRestoreDoesNotUndoTheSiteOfSomebodyElse(t *testing.T) {
+	for name, then := range map[string]func(*server) error{
+		"it succeeds":  func(s *server) error { s.write("/usr/sbin/php-fpm8.3", ""); return nil },
+		"it fails":     func(*server) error { return errors.New("apt has failed") },
+		"it is killed": func(*server) error { panic(cutOff{}) },
+	} {
+		s, _, _ := backupServer(t)
+		site := domain(t, "a.test")
+		s.backUp(t)
+		if err := s.DeleteSite(t.Context(), site, true, quiet); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.remove("/usr/sbin/php-fpm8.3"); err != nil {
+			t.Fatal(err)
+		}
+		s.ensureRepo = func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error { return nil }
+		s.install = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error {
+			s.apply(staticSite(t, "a.test"))
+			s.write("/var/www/a.test/public/index.html", "new")
+			return then(s)
+		}
+		func() {
+			defer func() {
+				if v := recover(); v != nil && v != any(cutOff{}) {
+					panic(v)
+				}
+			}()
+			if err := s.Restore(t.Context(), RestoreOptions{Site: site}, quiet); err == nil {
+				t.Errorf("%s: no error", name)
+			}
+		}()
+		if err := s.finishRestores(t.Context()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if ok, _ := s.exists("/var/www/a.test/public/index.html"); !ok {
+			t.Errorf("%s: the new site is gone", name)
+			continue
+		}
+		if state := s.status(staticSite(t, "a.test")); !state.Exists || len(state.Drift) > 0 || state.Attention != "" {
+			t.Errorf("%s: state %+v", name, state)
+		}
+	}
+}
+
+// Until it is removed again, a site that a restore has begun to create belongs to that.
+func TestNobodyChangesASiteThatARestoreCreates(t *testing.T) {
 	s, _, _ := backupServer(t)
-	spec := phpSite(t, "a.test")
+	if err := s.beginJournal(&restoreJournal{Site: domain(t, "a.test"), Phase: phasePreparing, Created: true}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.applySite(t.Context(), phpSite(t, "a.test"), quiet)
+	wantErr(t, err, rpc.CodeConflict)
+}
+
+// The client of MariaDB reads files if the server asks for that, and a dump can make it
+// ask.
+func TestAnImportCannotReadFilesOfRoot(t *testing.T) {
+	s, _, _ := backupServer(t)
 	s.backUp(t)
-	if err := s.DeleteSite(t.Context(), spec.Domain, true, quiet); err != nil {
+	s.reset()
+	s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true})
+	imports := 0
+	for _, c := range s.Calls() {
+		if !strings.HasPrefix(c.Stdin, "SET SESSION AUTHORIZATION") {
+			continue
+		}
+		imports++
+		if !slices.Contains(c.Args, "--skip-local-infile") {
+			t.Errorf("LOAD DATA LOCAL is possible: %q", c.Args)
+		}
+		if c.Path != bubblewrap || slices.Contains(c.Args, "/etc") || slices.Contains(c.Args, "/") || slices.Contains(c.Args, "/proc") {
+			t.Errorf("it sees the files of the server: %s %q", c.Path, c.Args)
+		}
+	}
+	if imports < 2 {
+		t.Errorf("%d imports", imports)
+	}
+}
+
+// changedShop is a server with a backup whose site has changed since.
+func changedShop(t *testing.T) (*server, *mariaServer, string) {
+	t.Helper()
+	s, _, m := backupServer(t)
+	s.backUp(t)
+	s.write("/var/www/a.test/public/index.html", "two")
+	m.tables["shop"] = map[string]string{"orders": "two", "added": "two"}
+	m.definitions["shop"] = map[string]string{"PROCEDURE q": "shop"}
+	return s, m, siteContent(t, s, m)
+}
+
+const restartPHP = "/usr/bin/systemctl restart sp-fpm-"
+
+// MariaDB refuses a view that root had made, or PHP did not start before either. That must
+// not keep the site from coming back, nor from being repaired.
+func TestUndoingGoesAsFarAsItCan(t *testing.T) {
+	for name, test := range map[string]struct {
+		prepare func(*server, *mariaServer)
+		reason  string
+	}{
+		"definitions": {func(s *server, m *mariaServer) { s.failOnce, m.fail = true, "CREATE PROCEDURE q" }, "views, triggers and routines"},
+		"start":       {func(*server, *mariaServer) {}, "PHP-FPM does not start"},
+	} {
+		s, m, before := changedShop(t)
+		s.fail[restartPHP] = "no"
+		test.prepare(s, m)
+		err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet)
+		if err == nil || !strings.Contains(err.Error(), test.reason) {
+			t.Errorf("%s: error %v", name, err)
+		}
+		if journal, err := s.loadJournal(domain(t, "a.test")); journal != nil || err != nil {
+			t.Errorf("%s: the restore does not end: %+v, %v", name, journal, err)
+		}
+		after := siteContent(t, s, m)
+		if name == "definitions" {
+			before = strings.Replace(before, "map[PROCEDURE q:shop]", "map[]", 1)
+			kept, _ := filepath.Glob(s.at(backupVarDir + "/kept/*.sql"))
+			if len(kept) != 1 || !strings.Contains(s.read(strings.TrimPrefix(kept[0], s.root)), "PROCEDURE q") {
+				t.Errorf("the definitions are lost: %q", kept)
+			}
+		}
+		if after != before {
+			t.Errorf("%s: before\n%s\nafter\n%s", name, before, after)
+		}
+		if state := s.status(phpSite(t, "a.test")); !strings.Contains(state.Attention, test.reason) || !strings.Contains(state.Attention, "Apply the site again") {
+			t.Errorf("%s: attention %q", name, state.Attention)
+		}
+		clear(s.fail)
+		m.fail = ""
+		s.apply(phpSite(t, "a.test"))
+		if state := s.status(phpSite(t, "a.test")); len(state.Drift) > 0 || state.Attention != "" {
+			t.Errorf("%s: after it was applied: %+v", name, state)
+		}
+		s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test")})
+		if err := s.delete(phpSite(t, "a.test")); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// As long as MariaDB does not take the tables back, the agent tries again. The files are
+// back at once, the site is not stopped each time, and root can get rid of it.
+func TestUndoingWaitsForMariaDB(t *testing.T) {
+	s, m, _ := changedShop(t)
+	s.before = func(line string) {
+		if strings.Contains(line, restartPHP) && m.tables["sp-old-shop"] != nil && m.fail == "" {
+			s.fail[restartPHP], s.failOnce, m.fail = "no", true, "RENAME TABLE"
+		}
+	}
+	if err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet); err == nil {
+		t.Fatal("no error")
+	}
+	if got := s.read("/var/www/a.test/public/index.html"); got != "two" {
+		t.Errorf("the files are not back: %q", got)
+	}
+	s.reset()
+	if err := s.finishRestores(t.Context()); err == nil {
+		t.Error("no error although the tables are not back")
+	}
+	for _, line := range s.lines() {
+		if strings.Contains(line, "systemctl stop") || strings.Contains(line, "systemctl restart") {
+			t.Errorf("another attempt disturbs the site: %s", line)
+		}
+	}
+	if err := s.DeleteSite(t.Context(), domain(t, "a.test"), false, quiet); err == nil || !strings.Contains(err.Error(), "--without-backup") {
+		t.Errorf("deletion with a backup of a mixture: %v", err)
+	}
+	if err := s.DeleteSite(t.Context(), domain(t, "a.test"), true, quiet); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.remove("/usr/sbin/php-fpm8.3"); err != nil {
+	if len(m.tables) > 0 || len(m.users) > 0 {
+		t.Errorf("left: %v %v", m.tables, m.users)
+	}
+	if left, _ := filepath.Glob(s.at(filesParent + "/*")); len(left) > 0 {
+		t.Errorf("left: %q", left)
+	}
+	if err := s.finishRestores(t.Context()); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestADeletedDatabaseComesBackAlone(t *testing.T) {
+	s, _, m := backupServer(t)
+	s.backUp(t)
+	hash := m.users["shop"]
+	if _, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
 		t.Fatal(err)
 	}
-	s.ensureRepo = func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error { return nil }
-	s.install = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error {
-		s.write("/usr/sbin/php-fpm8.3", "")
-		s.apply(spec)
-		s.write("/var/www/a.test/public/index.html", "new")
-		return nil
+	s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), Databases: true})
+	if m.tables["shop"]["orders"] != "one" || m.users["shop"] != hash || m.grants["shop"] != "shop" {
+		t.Errorf("%v %v %v", m.tables, m.users, m.grants)
 	}
-	if err := s.Restore(t.Context(), RestoreOptions{Site: spec.Domain}, quiet); err == nil || !strings.Contains(err.Error(), "created in the meantime") {
-		t.Errorf("error = %v", err)
+}
+
+func TestRestoreTellsWhichPlaceIsSilent(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := s.remote(t)
+	s.backUp(t)
+	r.fail["cat "+remote] = "Fatal: the network is down"
+	var said []string
+	tell := func(line string) { said = append(said, line) }
+	if err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, tell); err != nil {
+		t.Fatal(err)
 	}
-	if got := s.read("/var/www/a.test/public/index.html"); got != "new" {
-		t.Errorf("file %q", got)
+	if text := strings.Join(said, "\n"); !strings.Contains(text, "Warning") || !strings.Contains(text, "newer backup") || !strings.Contains(text, "the network is down") {
+		t.Errorf("said %s", text)
+	}
+	said = nil
+	err := s.RestoreAll(t.Context(), "", tell)
+	if err == nil || !strings.Contains(err.Error(), "the remote repository") {
+		t.Errorf("restore --all: %v", err)
+	}
+	if text := strings.Join(said, "\n"); !strings.Contains(text, "Warning: the remote repository") {
+		t.Errorf("said %s", text)
+	}
+}
+
+// Deleting the previous files of a large site takes long. Others must not wait for it.
+func TestRestoreFreesTheServerBeforeItCleansUp(t *testing.T) {
+	s, _, _ := changedShop(t)
+	cleaned, synced := false, false
+	s.before = func(line string) {
+		j, err := s.loadJournal(domain(t, "a.test"))
+		if err != nil || j == nil {
+			return
+		}
+		if strings.Contains(line, "/usr/bin/sync") && j.Phase == phaseReplacing && s.read("/var/www/a.test/public/index.html") == "one" {
+			synced = true
+		}
+		if !strings.HasPrefix(line, "/usr/bin/rm") || j.Phase != phaseDone {
+			return
+		}
+		cleaned = true
+		if !synced {
+			t.Error("the exchange may not be on the disk yet, and the previous files go")
+		}
+		release, err := s.acquireWithin(t.Context(), changeLock, time.Millisecond)
+		if err != nil {
+			t.Errorf("the cleanup keeps others waiting: %v", err)
+			return
+		}
+		release()
+	}
+	s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true})
+	if !cleaned {
+		t.Error("nothing was cleaned up")
 	}
 }
