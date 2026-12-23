@@ -22,14 +22,25 @@ bin=/etc/simple-panel/bin/$user # its php is the version of the site
 export PATH="$bin:/usr/local/bin:/usr/bin:/bin" SHELL=/bin/bash
 
 set -- --unshare-user --unshare-pid --die-with-parent --bind / / --dev /dev --proc /proc
-# /tmp of the server shows the files of other sites. PHP of this one also keeps
-# its temporary files here.
-tmp=$HOME/.sp/tmp
-if (umask 077 && /usr/bin/mkdir -p "$tmp") 2>/dev/null; then
-	set -- "$@" --bind "$tmp" /tmp --bind "$tmp" /var/tmp
+
+# enter_tmp goes to the temporary directory of the site, which PHP uses as well. The
+# site can put links on the way there. What they lead to, such as /run/dbus, would be
+# in the session under another name, although it is hidden below. So this fails if
+# the directory is not really where it should be.
+enter_tmp() {
+	home=$(cd "$HOME" && /usr/bin/pwd -P) || return
+	(umask 077 && /usr/bin/mkdir -p "$home/.sp/tmp") 2>/dev/null
+	cd "$home/.sp/tmp" 2>/dev/null && [ "$(/usr/bin/pwd -P)" = "$home/.sp/tmp" ]
+}
+# /tmp of the server shows the files of other sites.
+if enter_tmp; then
+	# Descriptors stay with this directory, whatever takes its place now.
+	exec 3<. 4<.
+	set -- "$@" --bind-fd 3 /tmp --bind-fd 4 /var/tmp
 else
 	set -- "$@" --tmpfs /tmp --tmpfs /var/tmp
 fi
+cd "$HOME" || cd /
 # In the sandbox, files of root seem to belong to nobody. ssh refuses to read
 # such files in ssh_config.d, so git could not reach any server.
 for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel; do
