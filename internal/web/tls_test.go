@@ -308,8 +308,6 @@ func TestUploadCertificate(t *testing.T) {
 	}
 }
 
-// The agent uses an uploaded certificate at once. If the panel could not store
-// that, the page must not say that nothing was done.
 // A key must not even be sent while nginx could write it to a file.
 func TestNoUploadWhileItIsBlocked(t *testing.T) {
 	p := newTLSPanel(t)
@@ -330,6 +328,8 @@ func TestNoUploadWhileItIsBlocked(t *testing.T) {
 	}
 }
 
+// The agent uses an uploaded certificate at once. If the panel could not store
+// that, the page must not say that nothing was done.
 func TestUploadThatCouldNotBeStored(t *testing.T) {
 	for name, tt := range map[string]struct {
 		meanwhile func(p *tlsPanel, site store.Site)

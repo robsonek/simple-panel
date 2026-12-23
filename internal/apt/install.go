@@ -57,8 +57,9 @@ func Install(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...strin
 }
 
 // Remove removes those of pkgs that are installed, completely or not, keeping their
-// configuration files. apt also removes what depends on them. It waits and repairs like Install,
-// and like Install does not stop dpkg when ctx is cancelled. p may be nil.
+// configuration files. apt also removes what depends on them. It waits and repairs
+// like Install, and like Install does not stop dpkg when ctx is cancelled. p may be
+// nil.
 func Remove(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
 	return newWaiter(p).remove(ctx, r, pkgs)
 }
