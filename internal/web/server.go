@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -86,7 +87,8 @@ type handler func(http.ResponseWriter, *http.Request) error
 type route struct {
 	pattern     string // for http.ServeMux
 	public      bool
-	destructive string // what the user has to confirm, empty if nothing
+	destructive string   // what the user has to confirm, empty if nothing
+	unechoed    []string // fields that the confirmation page must not repeat
 }
 
 type routeOption func(*route)
@@ -101,8 +103,14 @@ func public(rt *route) { rt.public = true }
 // The form can contain the code already, in the field of the "code-field" block.
 // Without a valid one, the user gets a page that asks for it and repeats the
 // other fields. That is a whole page, so htmx must not send the form.
-func destructive(what string) routeOption {
-	return func(rt *route) { rt.destructive = what }
+//
+// The page repeats the fields in its HTML. The author of a route must name every
+// field that can hold a secret in unechoed. Such a field is left out, so it is
+// missing from the request after the confirmation, and the handler must refuse
+// that instead of taking it for empty. A form with a secret should therefore
+// contain the "code-field" block: with a valid code the handler gets all fields.
+func destructive(what string, unechoed ...string) routeOption {
+	return func(rt *route) { rt.destructive, rt.unechoed = what, unechoed }
 }
 
 // handle registers a route. All routes go through it. Without options, a route
@@ -135,14 +143,22 @@ func (s *server) serve(rt route, h handler, w http.ResponseWriter, r *http.Reque
 		return err
 	}
 	if rt.destructive != "" {
-		if confirmed, err := s.confirm(w, r, rt.destructive); !confirmed || err != nil {
+		if confirmed, err := s.confirm(w, r, rt); !confirmed || err != nil {
 			return err
 		}
 	}
 	return h(w, r)
 }
 
+// parseForm reads the form of a request. ParseForm ignores a body in any other
+// format than that of a plain form, which would look like missing fields.
 func parseForm(r *http.Request) error {
+	if r.Method == http.MethodPost && r.ContentLength != 0 {
+		format, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || format != "application/x-www-form-urlencoded" {
+			return &statusError{http.StatusUnsupportedMediaType, "The panel does not accept forms in this format."}
+		}
+	}
 	err := r.ParseForm()
 	var tooLarge *http.MaxBytesError
 	switch {

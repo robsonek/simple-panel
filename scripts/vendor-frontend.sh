@@ -11,6 +11,9 @@
 # a line for its licence too. The URL contains "@<version>/", which update
 # replaces.
 #
+# Of Bootstrap there is only the licence, because Tabler's CSS contains it. The
+# version is the one in Tabler's change log; check it when Tabler is updated.
+#
 # Must work with the bash 3.2 that ships with macOS.
 set -euo pipefail
 

@@ -73,14 +73,23 @@ func normalizeLogin(typed string) string {
 // recovery code, for a request from addr. It uses the code up and returns the
 // cookie of a new session. The error is ErrInvalidCredentials,
 // ErrTooManyAttempts, or the reason why nothing could be checked.
-func (s *Service) Login(ctx context.Context, login, password, code string, addr netip.Addr) (*http.Cookie, error) {
+//
+// The account is the login as it is stored, also if there is an error, and
+// empty if no such account exists or it could not be looked up. It is for the
+// audit log only: an answer that depends on it tells who has an account.
+func (s *Service) Login(ctx context.Context, login, password, code string, addr netip.Addr) (cookie *http.Cookie, account string, err error) {
 	login = normalizeLogin(login)
 	u, err := s.store.UserByLogin(ctx, login)
 	if errors.Is(err, store.ErrNotFound) {
 		u = s.dummy
 	} else if err != nil {
-		return nil, err
+		return nil, "", err
 	}
+	cookie, err = s.logIn(ctx, u, login, password, code, addr)
+	return cookie, u.Login, err // the dummy has no login
+}
+
+func (s *Service) logIn(ctx context.Context, u store.User, login, password, code string, addr netip.Addr) (*http.Cookie, error) {
 	// It would be refused without computing a hash, for any account alike, and
 	// the size of the limiter relies on every counted failure costing one.
 	if len(password) > maxPassword {

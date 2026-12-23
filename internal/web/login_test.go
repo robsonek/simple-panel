@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -100,7 +101,7 @@ func TestLoginGivesUpWhenTheServerIsBusy(t *testing.T) {
 	if res.StatusCode != http.StatusServiceUnavailable || !strings.Contains(res.text(), "busy") {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
-	p.wantAudit("admin | login | admin | " + clientIP + " | not checked, server busy")
+	p.wantAudit("(unknown) | login | (unknown) | " + clientIP + " | not checked, server busy")
 	if p.failures.String() != "" {
 		t.Errorf("counted as a failed login: %q", p.failures)
 	}
@@ -123,5 +124,60 @@ func TestLoginFailedFormat(t *testing.T) {
 	p.send(r)
 	if got := p.failures.String(); got != "2001:db8::7 login failed\n" {
 		t.Errorf("logged %q", got)
+	}
+}
+
+// writerFunc is an io.Writer.
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// The client must not be able to keep the account out of the audit log.
+func TestLoginAuditNamesTheAccount(t *testing.T) {
+	t.Run("the client leaves", func(t *testing.T) {
+		p := newPanel(t)
+		p.account("admin")
+		ctx, cancel := context.WithCancel(t.Context())
+		// The line for fail2ban comes right after the check of the password.
+		p.failedLogins.SetOutput(writerFunc(func(b []byte) (int, error) { cancel(); return len(b), nil }))
+		form := url.Values{"login": {"admin"}, "password": {"wrong"}, "code": {"000000"}}
+		r := httptest.NewRequestWithContext(ctx, "POST", "/login", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		p.send(r)
+		if ctx.Err() == nil {
+			t.Fatal("the request was not cancelled")
+		}
+		p.wantAudit("admin | login | admin | " + clientIP + " | invalid credentials")
+	})
+	t.Run("another spelling", func(t *testing.T) {
+		p := newPanel(t)
+		p.account("kasia")
+		const kelvin = "\u212Aasia" // K as the Kelvin sign, which becomes k in lower case
+		p.post("/login", "login", kelvin, "password", "wrong", "code", "000000")
+		p.wantAudit("kasia | login | kasia | " + clientIP + " | invalid credentials")
+		if res := p.post("/login", "login", kelvin, "password", p.password, "code", p.code()); !res.redirectsTo("/") {
+			t.Errorf("%d", res.StatusCode)
+		}
+		p.wantAudit("kasia | login | kasia | " + clientIP + " | ok")
+	})
+}
+
+func TestLoginAnswerDoesNotTellWhetherTheAccountExists(t *testing.T) {
+	p := newPanel(t)
+	p.account("admin")
+	// Each login has an address of its own, because the limit counts those too.
+	answer := func(login, addr string) string {
+		form := url.Values{"login": {login}, "password": {"wrong"}, "code": {"000000"}}
+		r := httptest.NewRequest("POST", "/login", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.RemoteAddr = addr
+		res := p.send(r)
+		return fmt.Sprint(res.StatusCode, res.Header, strings.ReplaceAll(res.body, `value="`+login+`"`, ""))
+	}
+	// The sixth attempt is refused without a check.
+	for i := range 6 {
+		if known, unknown := answer("admin", "192.0.2.1:1"), answer("other", "192.0.2.2:1"); known != unknown {
+			t.Fatalf("attempt %d: the answers differ:\n%s\n%s", i+1, known, unknown)
+		}
 	}
 }

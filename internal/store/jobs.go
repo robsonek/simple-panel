@@ -119,6 +119,17 @@ func (s *Store) FinishJob(ctx context.Context, jobID int64, status JobStatus, me
 	return nil
 }
 
+// RequeueJob puts a running job that has not done anything yet back into the
+// queue, where it keeps its place.
+func (s *Store) RequeueJob(ctx context.Context, jobID int64) error {
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE jobs SET status = 'queued', started_at = NULL WHERE id = ? AND status = 'running'", jobID)
+	if err := requireRow(res, err, errors.New("it is not running")); err != nil {
+		return fmt.Errorf("requeue job %d: %w", jobID, err)
+	}
+	return nil
+}
+
 // InterruptRunningJobs marks the jobs that were running when the panel stopped
 // as interrupted, and returns how many there were.
 func (s *Store) InterruptRunningJobs(ctx context.Context, now time.Time) (int64, error) {

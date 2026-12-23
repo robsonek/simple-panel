@@ -1,10 +1,14 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/robsonek/simple-panel/internal/jobs"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -106,5 +110,35 @@ func TestUnknownJobs(t *testing.T) {
 		if res := p.get(path); res.StatusCode != 404 {
 			t.Errorf("%s: %d", path, res.StatusCode)
 		}
+	}
+}
+
+func TestJobPageSaysThatTheAgentIsMissing(t *testing.T) {
+	p := signedIn(t)
+	id := p.createJob("Install PHP 8.4")
+	page := p.get(fmt.Sprintf("/jobs/%d", id))
+	const notice = "waiting for its agent"
+	if strings.Contains(page.text(), notice) {
+		t.Errorf("before it is known: %s", page.text())
+	}
+
+	p.Queue = jobs.New(p.Store, rpc.NewClient("/nonexistent"))
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { p.Queue.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+	for deadline := time.Now().Add(10 * time.Second); !p.Queue.WaitingForAgent(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the queue does not wait")
+		}
+	}
+
+	// An open page learns about it too, once.
+	res := p.get(polled(page), "HX-Request", "true")
+	if res.StatusCode != 200 || !strings.Contains(res.text(), notice) || !strings.Contains(res.text(), "Queued") || polled(res) == "" {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+	if res := p.get(polled(res), "HX-Request", "true"); res.StatusCode != 204 {
+		t.Errorf("without a change: %d", res.StatusCode)
 	}
 }

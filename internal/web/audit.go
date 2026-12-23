@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/auth"
@@ -17,12 +16,11 @@ const unknownActor = "(unknown)"
 
 // Results in the audit log.
 const (
-	resultOK          = "ok"
-	resultInvalid     = "invalid credentials"
-	resultTooMany     = "too many attempts"
-	resultBusy        = "not checked, server busy"
-	resultInvalidLink = "invalid link"
-	resultWrongCode   = "wrong code"
+	resultOK        = "ok"
+	resultInvalid   = "invalid credentials"
+	resultTooMany   = "too many attempts"
+	resultBusy      = "not checked, server busy"
+	resultWrongCode = "wrong code"
 )
 
 // audit records what somebody did. Nothing that a user typed may go in without
@@ -40,14 +38,13 @@ func (s *server) audit(r *http.Request, actor, action, target, result string) {
 	}
 }
 
-// accountName returns the login of the account that somebody typed, or
-// unknownActor if there is none.
-func (s *server) accountName(r *http.Request, typed string) string {
-	u, err := s.Store.UserByLogin(r.Context(), strings.TrimSpace(typed))
-	if err != nil {
+// actor returns the account that auth named, or unknownActor if it named none.
+// What the user typed is no substitute.
+func actor(account string) string {
+	if account == "" {
 		return unknownActor
 	}
-	return u.Login
+	return account
 }
 
 // startJob puts an operation into the queue for the user, records that, and

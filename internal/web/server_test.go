@@ -505,3 +505,60 @@ func TestStartingAJobIsAudited(t *testing.T) {
 	}
 	p.wantAudit(fmt.Sprintf("admin | site.apply | Create a.example | %s | queued as job %d", clientIP, jobs[0].ID))
 }
+
+func TestSecretFieldsAreNotEchoed(t *testing.T) {
+	p := signedIn(t)
+	var got url.Values
+	p.handle("POST /delete", func(w http.ResponseWriter, r *http.Request) error {
+		got = r.PostForm
+		return nil
+	}, destructive("Delete", "db_password", "key"))
+	fields := []string{"name", "a.example", "db_password", "secret one", "key", "secret two", "key", "secret three"}
+	for name, code := range map[string]string{"no code": "", "wrong code": "000000"} {
+		res := p.post("/delete", append(slices.Clone(fields), codeField, code)...)
+		if strings.Contains(res.body, "secret") || strings.Contains(res.body, "db_password") || res.inputs().Get("name") != "a.example" {
+			t.Errorf("%s: %s", name, res.body)
+		}
+	}
+	p.post("/delete", append(slices.Clone(fields), codeField, p.code())...)
+	if got.Get("db_password") != "secret one" || len(got["key"]) != 2 {
+		t.Errorf("a confirmed request reaches the handler with %v, want all fields", got)
+	}
+}
+
+func TestFormsInAnotherFormatAreRefused(t *testing.T) {
+	p := signedIn(t)
+	called := false
+	p.handle("POST /delete", func(http.ResponseWriter, *http.Request) error { called = true; return nil }, destructive("Delete"))
+	for contentType, want := range map[string]int{
+		"multipart/form-data; boundary=x": 415,
+		"application/json":                415,
+		"text/plain":                      415,
+		"":                                415,
+		"application/x-www-form-urlencoded; charset":       415,
+		"application/x-www-form-urlencoded":                200,
+		"Application/X-WWW-Form-Urlencoded; charset=UTF-8": 200,
+	} {
+		for _, path := range []string{"/delete", "/login"} {
+			r := httptest.NewRequest("POST", path, strings.NewReader("a=1"))
+			if contentType != "" {
+				r.Header.Set("Content-Type", contentType)
+			}
+			want := want
+			if path == "/login" && want == 200 {
+				want = 422
+			}
+			if res := p.send(r); res.StatusCode != want {
+				t.Errorf("%s as %q: %d, want %d", path, contentType, res.StatusCode, want)
+			}
+		}
+	}
+	if called {
+		t.Error("the handler ran without a code")
+	}
+	// Without a body there is nothing to lose.
+	r := httptest.NewRequest("POST", "/logout", nil)
+	if res := p.send(r); !res.redirectsTo("/login") {
+		t.Errorf("empty form without a type: %d", res.StatusCode)
+	}
+}

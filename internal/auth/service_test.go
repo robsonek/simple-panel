@@ -18,7 +18,7 @@ import (
 func TestLogin(t *testing.T) {
 	p := newPanel(t)
 	a := p.account("admin")
-	cookie, err := p.Login(t.Context(), " Admin ", a.password, " "+a.totp.Code(p.time)[:3]+" "+a.totp.Code(p.time)[3:], home)
+	cookie, _, err := p.Login(t.Context(), " Admin ", a.password, " "+a.totp.Code(p.time)[:3]+" "+a.totp.Code(p.time)[3:], home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,13 +45,13 @@ func TestLoginFailuresLookTheSame(t *testing.T) {
 		"everything is wrong": {"nobody", "wrong horse battery", "000000"},
 	} {
 		p.limiter = newLimiter(100)
-		cookie, err := p.Login(t.Context(), try[0], try[1], try[2], home)
+		cookie, _, err := p.Login(t.Context(), try[0], try[1], try[2], home)
 		if err != ErrInvalidCredentials || cookie != nil {
 			t.Errorf("%s: %v, %v", name, cookie, err)
 		}
 	}
 	// None of the failures used the code up.
-	if _, err := p.Login(t.Context(), a.login, a.password, good, home); err != nil {
+	if _, _, err := p.Login(t.Context(), a.login, a.password, good, home); err != nil {
 		t.Errorf("the right credentials after the failures: %v", err)
 	}
 }
@@ -67,7 +67,7 @@ func TestUnknownAccountCostsAHash(t *testing.T) {
 	}
 	occupyHashSlots(t)
 	for _, login := range []string{"admin", "nobody", "impossible login"} {
-		if _, err := p.Login(impatient(t), login, goodPassword, "000000", home); !errors.Is(err, context.DeadlineExceeded) {
+		if _, _, err := p.Login(impatient(t), login, goodPassword, "000000", home); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("%s: %v, want to wait for a slot", login, err)
 		}
 	}
@@ -77,14 +77,14 @@ func TestCodesWorkOnce(t *testing.T) {
 	p := newPanel(t)
 	a := p.account("admin")
 	for name, code := range map[string]string{"TOTP": a.totp.Code(p.time), "recovery": strings.ToLower(a.recovery[3])} {
-		if _, err := p.Login(t.Context(), a.login, a.password, code, home); err != nil {
+		if _, _, err := p.Login(t.Context(), a.login, a.password, code, home); err != nil {
 			t.Errorf("%s: first use: %v", name, err)
 		}
-		if _, err := p.Login(t.Context(), a.login, a.password, code, home); err != ErrInvalidCredentials {
+		if _, _, err := p.Login(t.Context(), a.login, a.password, code, home); err != ErrInvalidCredentials {
 			t.Errorf("%s: second use: %v", name, err)
 		}
 	}
-	if _, err := p.Login(t.Context(), a.login, a.password, a.recovery[4], home); err != nil {
+	if _, _, err := p.Login(t.Context(), a.login, a.password, a.recovery[4], home); err != nil {
 		t.Errorf("another recovery code: %v", err)
 	}
 }
@@ -92,7 +92,7 @@ func TestCodesWorkOnce(t *testing.T) {
 func TestTheSetupCodeCannotBeUsedToLogIn(t *testing.T) {
 	p := newPanel(t)
 	a := p.account("admin")
-	if _, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time.Add(-totpPeriod)), home); err != ErrInvalidCredentials {
+	if _, _, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time.Add(-totpPeriod)), home); err != ErrInvalidCredentials {
 		t.Errorf("got %v", err)
 	}
 }
@@ -105,7 +105,7 @@ func TestParallelLoginsShareACodeOnce(t *testing.T) {
 		var wg sync.WaitGroup
 		for range maxFailures {
 			wg.Go(func() {
-				switch _, err := p.Login(t.Context(), a.login, a.password, code, home); err {
+				switch _, _, err := p.Login(t.Context(), a.login, a.password, code, home); err {
 				case nil:
 					wins.Add(1)
 				case ErrInvalidCredentials:
@@ -154,7 +154,7 @@ func TestLoginLimit(t *testing.T) {
 	p := newPanel(t)
 	a, b := p.account("admin"), p.account("second")
 	fail := func(login string) error {
-		_, err := p.Login(t.Context(), login, "wrong horse battery", "000000", home)
+		_, _, err := p.Login(t.Context(), login, "wrong horse battery", "000000", home)
 		return err
 	}
 	for range 4 {
@@ -170,7 +170,7 @@ func TestLoginLimit(t *testing.T) {
 	// The limit comes before the hash: with no slot free, nothing waits.
 	release := occupyHashSlots(t)
 	try := func(a *account) error {
-		_, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time), home)
+		_, _, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time), home)
 		return err
 	}
 	if err := try(a); err != ErrTooManyAttempts {
@@ -180,7 +180,7 @@ func TestLoginLimit(t *testing.T) {
 		t.Errorf("another account from the same address: %v", err)
 	}
 	release()
-	if _, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time), office); err != ErrTooManyAttempts {
+	if _, _, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time), office); err != ErrTooManyAttempts {
 		t.Errorf("the account from another address: %v", err)
 	}
 	p.sleep(pause)
@@ -223,7 +223,7 @@ func TestCountedLoginFailuresCostAHash(t *testing.T) {
 		"nothing":                 {"", "", ""},
 		"malformed hash":          {broken.login, goodPassword, good},
 	} {
-		_, err := p.Login(impatient(t), try[0], try[1], try[2], home)
+		_, _, err := p.Login(impatient(t), try[0], try[1], try[2], home)
 		if len(try[1]) > maxPassword {
 			if err != ErrInvalidCredentials {
 				t.Errorf("%s: %v", name, err)
@@ -247,7 +247,7 @@ func TestOverlongPasswordsDoNotFillTheLimiter(t *testing.T) {
 	a := p.account("admin")
 	p.limiter = newLimiter(20)
 	for i := range 100 {
-		_, err := p.Login(t.Context(), fmt.Sprint("flood", i), strings.Repeat("p", maxPassword+1), "", addr4(i))
+		_, _, err := p.Login(t.Context(), fmt.Sprint("flood", i), strings.Repeat("p", maxPassword+1), "", addr4(i))
 		if err != ErrInvalidCredentials {
 			t.Fatalf("attempt %d: %v", i+1, err)
 		}
@@ -262,7 +262,7 @@ func TestUnknownAccountsAreLimitedToo(t *testing.T) {
 		if i == 5 {
 			want = ErrTooManyAttempts
 		}
-		if _, err := p.Login(t.Context(), "nobody", goodPassword, "000000", addr4(i)); err != want {
+		if _, _, err := p.Login(t.Context(), "nobody", goodPassword, "000000", addr4(i)); err != want {
 			t.Errorf("attempt %d: %v, want %v", i+1, err, want)
 		}
 	}
@@ -277,7 +277,7 @@ func TestParallelFailuresAreLimited(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 40 {
 		wg.Go(func() {
-			if _, err := p.Login(t.Context(), a.login, "wrong horse battery", "000000", addr4(i)); err == ErrInvalidCredentials {
+			if _, _, err := p.Login(t.Context(), a.login, "wrong horse battery", "000000", addr4(i)); err == ErrInvalidCredentials {
 				checked.Add(1)
 			}
 		})
@@ -293,12 +293,12 @@ func TestAttemptsThatNeverRanAreNotCounted(t *testing.T) {
 	a := p.account("admin")
 	release := occupyHashSlots(t)
 	for range 2 * maxFailures {
-		if _, err := p.Login(impatient(t), a.login, a.password, "000000", home); !errors.Is(err, context.DeadlineExceeded) {
+		if _, _, err := p.Login(impatient(t), a.login, a.password, "000000", home); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatal(err)
 		}
 	}
 	release()
-	if _, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time), home); err != nil {
+	if _, _, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time), home); err != nil {
 		t.Error(err)
 	}
 }
@@ -321,7 +321,7 @@ func TestReauth(t *testing.T) {
 	if err := reauth(code); err != ErrInvalidCredentials {
 		t.Errorf("the same code for a second operation: %v", err)
 	}
-	if _, err := p.Login(t.Context(), a.login, a.password, code, home); err != ErrInvalidCredentials {
+	if _, _, err := p.Login(t.Context(), a.login, a.password, code, home); err != ErrInvalidCredentials {
 		t.Errorf("the same code for a login: %v", err)
 	}
 	if err := reauth(a.recovery[0]); err != nil {
@@ -336,11 +336,11 @@ func TestReauth(t *testing.T) {
 func (p *panel) failLogins(login string, addr netip.Addr) {
 	p.t.Helper()
 	for range maxFailures {
-		if _, err := p.Login(p.t.Context(), login, "wrong horse battery", "000000", addr); err != ErrInvalidCredentials {
+		if _, _, err := p.Login(p.t.Context(), login, "wrong horse battery", "000000", addr); err != ErrInvalidCredentials {
 			p.t.Fatal(err)
 		}
 	}
-	if _, err := p.Login(p.t.Context(), login, "wrong horse battery", "000000", addr); err != ErrTooManyAttempts {
+	if _, _, err := p.Login(p.t.Context(), login, "wrong horse battery", "000000", addr); err != ErrTooManyAttempts {
 		p.t.Fatal(err)
 	}
 }
@@ -359,7 +359,7 @@ func TestFailedLoginsDoNotBlockALoggedInUser(t *testing.T) {
 		t.Errorf("change of password: %v", err)
 	}
 	// Neither success opens the login again for whoever is guessing.
-	if _, err := p.Login(t.Context(), a.login, a.password, "000000", office); err != ErrTooManyAttempts {
+	if _, _, err := p.Login(t.Context(), a.login, a.password, "000000", office); err != ErrTooManyAttempts {
 		t.Errorf("login: %v", err)
 	}
 }
@@ -400,7 +400,7 @@ func TestSessionAttemptsAreLimitedOnTheirOwn(t *testing.T) {
 		t.Errorf("another account from the same address: %v", err)
 	}
 	// A login works, and does not give whoever holds a session new attempts.
-	if _, err := p.Login(t.Context(), a.login, a.password, code, home); err != nil {
+	if _, _, err := p.Login(t.Context(), a.login, a.password, code, home); err != nil {
 		t.Errorf("login: %v", err)
 	}
 	if err := p.Reauth(t.Context(), s, a.recovery[0]); err != ErrTooManyAttempts {
@@ -426,7 +426,7 @@ func TestReauthNeedsALiveSession(t *testing.T) {
 	if err := p.Reauth(t.Context(), s, code); err != ErrNoSession {
 		t.Errorf("got %v", err)
 	}
-	if _, err := p.Login(t.Context(), a.login, a.password, code, home); err != nil {
+	if _, _, err := p.Login(t.Context(), a.login, a.password, code, home); err != nil {
 		t.Errorf("the refused reauth used the code up: %v", err)
 	}
 }
@@ -472,7 +472,7 @@ func TestChangePassword(t *testing.T) {
 		t.Errorf("the code works twice: %v", err)
 	}
 	p.sleep(totpPeriod)
-	if _, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time), home); err != ErrInvalidCredentials {
+	if _, _, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time), home); err != ErrInvalidCredentials {
 		t.Errorf("the old password: %v", err)
 	}
 	a.password = newPassword
@@ -572,10 +572,49 @@ func TestNothingIsIssuedWithoutRandomness(t *testing.T) {
 	if token, err := p.CreateSetupToken(t.Context(), ""); err == nil {
 		t.Errorf("setup token %q", token)
 	}
-	if codes, err := p.RedeemSetupToken(t.Context(), token, "second", goodPassword, pending.TOTP.Code(p.time)); err == nil {
+	if codes, _, err := p.RedeemSetupToken(t.Context(), token, "second", goodPassword, pending.TOTP.Code(p.time)); err == nil {
 		t.Errorf("recovery codes %q", codes)
 	}
-	if cookie, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time), home); err == nil {
+	if cookie, _, err := p.Login(t.Context(), a.login, a.password, a.totp.Code(p.time), home); err == nil {
 		t.Errorf("session %v", cookie)
+	}
+}
+
+// The audit log needs to know whose account an attempt was for.
+func TestLoginReturnsTheAccount(t *testing.T) {
+	p := newPanel(t)
+	a := p.account("kasia")
+	try := func(ctx context.Context, login, password, code string) (string, error) {
+		_, account, err := p.Login(ctx, login, password, code, home)
+		return account, err
+	}
+	const kelvin = "\u212Aasia" // K as the Kelvin sign, which becomes k in lower case
+	if account, err := try(t.Context(), kelvin, a.password, a.totp.Code(p.time)); err != nil || account != "kasia" {
+		t.Errorf("success: %q, %v", account, err)
+	}
+	for _, login := range []string{kelvin, " KASIA "} {
+		for name, password := range map[string]string{"wrong": "wrong", "overlong": strings.Repeat("p", maxPassword+1)} {
+			if account, err := try(t.Context(), login, password, "000000"); err != ErrInvalidCredentials || account != "kasia" {
+				t.Errorf("%q, %s password: %q, %v", login, name, account, err)
+			}
+		}
+	}
+	for _, login := range []string{"nobody", "correct horse battery", ""} {
+		if account, err := try(t.Context(), login, "wrong", "000000"); err != ErrInvalidCredentials || account != "" {
+			t.Errorf("unknown login %q: %q, %v", login, account, err)
+		}
+		p.limiter = newLimiter(maxTracked)
+	}
+
+	release := occupyHashSlots(t)
+	if account, err := try(impatient(t), "Kasia", "wrong", "000000"); !errors.Is(err, context.DeadlineExceeded) || account != "kasia" {
+		t.Errorf("busy: %q, %v", account, err)
+	}
+	release()
+	for range maxFailures {
+		try(t.Context(), "kasia", "wrong", "000000")
+	}
+	if account, err := try(t.Context(), "Kasia", "wrong", "000000"); err != ErrTooManyAttempts || account != "kasia" {
+		t.Errorf("blocked: %q, %v", account, err)
 	}
 }

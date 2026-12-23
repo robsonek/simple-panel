@@ -110,7 +110,7 @@ func (p *panel) account(login string) {
 		p.t.Fatal(err)
 	}
 	p.login, p.password, p.totp = login, goodPassword, pending.TOTP
-	p.recovery, err = p.Auth.RedeemSetupToken(p.t.Context(), token, login, goodPassword, p.code())
+	p.recovery, _, err = p.Auth.RedeemSetupToken(p.t.Context(), token, login, goodPassword, p.code())
 	if err != nil {
 		p.t.Fatal(err)
 	}

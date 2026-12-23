@@ -15,6 +15,9 @@
     {{if eq .Status "interrupted" -}}
     <p class="job-message">The panel was restarted or lost contact with the server agent while this job ran. The change may be complete, partial or missing. Check the result before you start it again.</p>
     {{- end}}
+    {{if .NoAgent -}}
+    <p class="job-message">The panel is waiting for its agent, the service that makes the changes on this server. The job starts as soon as the agent can be reached. If this takes more than a minute, check the service on the server.</p>
+    {{- end}}
     {{with .Message}}<p class="job-message">{{.}}</p>{{end}}
     <dl class="job-facts">
       <div><dt>Started by</dt><dd>{{or .Actor "panel"}}</dd></div>
@@ -30,7 +33,7 @@
       {{range .Log}}<li><time datetime="{{machine .At}}">{{clock .At}}</time> <span>{{.Text}}</span></li>
       {{end -}}
     </ol>
-    {{- else if eq .Status "queued" -}}
+    {{- else if and (eq .Status "queued") (not .NoAgent) -}}
     <p class="mb-0">Jobs run one at a time. This one starts when those before it have ended.</p>
     {{- else -}}
     <p class="mb-0">Nothing {{if .Active}}yet{{else}}was logged{{end}}.</p>

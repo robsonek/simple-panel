@@ -153,3 +153,27 @@ func TestRecentJobs(t *testing.T) {
 		t.Errorf("job %+v, %v, want the login of the actor", job, err)
 	}
 }
+
+func TestRequeuedJobKeepsItsPlace(t *testing.T) {
+	s := openTemp(t)
+	ctx := t.Context()
+	first := createJob(t, s, "first")
+	second := createJob(t, s, "second")
+	if err := s.RequeueJob(ctx, first); err == nil {
+		t.Error("a job that does not run was requeued")
+	}
+	if _, err := s.ClaimJob(ctx, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RequeueJob(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if job, _, err := s.JobWithLog(ctx, first); err != nil || job.Status != JobQueued || !job.StartedAt.IsZero() {
+		t.Errorf("requeued %+v, %v", job, err)
+	}
+	for _, want := range []int64{first, second} {
+		if job, err := s.ClaimJob(ctx, testTime); err != nil || job.ID != want {
+			t.Errorf("claimed %d, %v, want %d", job.ID, err, want)
+		}
+	}
+}

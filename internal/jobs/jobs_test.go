@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -45,14 +48,20 @@ type fixture struct {
 
 func newQueue(t *testing.T, h rpctest.Handler) *fixture {
 	t.Helper()
+	return newQueueAt(t, rpctest.Start(t, h))
+}
+
+// newQueueAt returns a queue whose agent is, or will be, at socket.
+func newQueueAt(t *testing.T, socket string) *fixture {
+	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "panel.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	f := &fixture{New(db, rpc.NewClient(rpctest.Start(t, h))), t, &syncBuffer{}}
+	f := &fixture{New(db, rpc.NewClient(socket)), t, &syncBuffer{}}
 	f.Queue.log = slog.New(slog.NewTextHandler(f.log, nil))
-	f.pause = time.Millisecond
+	f.pause, f.maxPause = time.Millisecond, 4*time.Millisecond
 	return f
 }
 
@@ -254,3 +263,145 @@ func TestEnqueueRefusesWhatIsNotJSON(t *testing.T) {
 		t.Errorf("jobs %+v, %v", jobs, err)
 	}
 }
+
+// agentSocket returns where an agent can be started and stopped.
+func agentSocket(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "sp-jobs-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return filepath.Join(dir, "s")
+}
+
+func startAgent(t *testing.T, socket string, h rpctest.Handler) (stop func()) {
+	t.Helper()
+	ln, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go rpctest.Serve(ln, h)
+	t.Cleanup(func() { ln.Close() })
+	return func() { ln.Close() }
+}
+
+// waitForWaiting waits until the queue has noticed that there is no agent.
+func (f *fixture) waitForWaiting() {
+	f.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !f.WaitingForAgent(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			f.t.Fatal("the queue does not wait for the agent")
+		}
+	}
+}
+
+func TestJobsWaitForAnAgentThatComesUpLate(t *testing.T) {
+	socket := agentSocket(t)
+	q := newQueueAt(t, socket)
+	var ids []int64
+	for _, op := range []string{"a", "b", "c", "d"} {
+		ids = append(ids, q.enqueue(op, nil))
+	}
+	q.start()
+	q.waitForWaiting()
+	time.Sleep(50 * time.Millisecond) // for many attempts
+	for _, id := range ids {
+		if job, log := q.job(id); job.Status != store.JobQueued || !job.StartedAt.IsZero() || len(log) != 0 {
+			t.Errorf("without an agent: job %+v with the log %q", job, log)
+		}
+	}
+	if n := strings.Count(q.log.String(), "\n"); n != 1 {
+		t.Errorf("%d log lines while waiting, want 1:\n%s", n, q.log)
+	}
+
+	var mu sync.Mutex
+	var order []string
+	startAgent(t, socket, func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if q.WaitingForAgent() {
+			t.Error("still waiting while a job runs")
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		order = append(order, op)
+		return nil, nil
+	})
+	for _, id := range ids {
+		q.wait(id, store.JobSucceeded)
+	}
+	if want := []string{"a", "b", "c", "d"}; !slices.Equal(order, want) {
+		t.Errorf("ran %q, want %q", order, want)
+	}
+}
+
+func TestAnAgentRestartBetweenJobsLosesNothing(t *testing.T) {
+	socket := agentSocket(t)
+	ok := func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, nil }
+	q := newQueueAt(t, socket)
+	stopAgent := startAgent(t, socket, ok)
+	q.start()
+	q.wait(q.enqueue("before", nil), store.JobSucceeded)
+	stopAgent()
+	during := q.enqueue("during", nil)
+	q.waitForWaiting()
+	startAgent(t, socket, ok)
+	q.wait(during, store.JobSucceeded)
+	q.wait(q.enqueue("after", nil), store.JobSucceeded)
+}
+
+func TestShutdownWhileWaitingForTheAgent(t *testing.T) {
+	q := newQueueAt(t, agentSocket(t))
+	q.pause, q.maxPause = time.Hour, time.Hour
+	id := q.enqueue("a", nil)
+	stop := q.start()
+	q.waitForWaiting()
+	start := time.Now()
+	stop()
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("stopping took %v", d)
+	}
+	if err := q.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if job, _ := q.job(id); job.Status != store.JobQueued {
+		t.Errorf("the job is %s, want queued", job.Status)
+	}
+}
+
+// The attempts are 1, 3, 7, 15, 25 and 35 seconds after the first failure.
+func TestPausesGrow(t *testing.T) {
+	socket := agentSocket(t)
+	synctest.Test(t, func(t *testing.T) {
+		q := newQueueAt(t, socket)
+		production := New(nil, nil)
+		q.pause, q.maxPause = production.pause, production.maxPause
+		q.enqueue("a", nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		start := time.Now()
+		var reached time.Duration
+		q.Queue.log = slog.New(slog.NewTextHandler(writerFunc(func(line []byte) (int, error) {
+			if strings.Contains(string(line), "reached again") {
+				reached = time.Since(start)
+				cancel()
+			}
+			return len(line), nil
+		}), nil))
+		time.AfterFunc(26*time.Second, func() {
+			ln, err := net.Listen("unix", socket)
+			if err != nil {
+				t.Error(err)
+				cancel()
+				return
+			}
+			t.Cleanup(func() { ln.Close() })
+		})
+		q.Run(ctx)
+		if reached != 35*time.Second {
+			t.Errorf("reached after %v, want 35s", reached)
+		}
+	})
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

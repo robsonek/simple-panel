@@ -31,7 +31,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 	defer cancel()
 	typed := r.PostForm.Get("login")
 	addr := visitOf(r).addr
-	cookie, err := s.Auth.Login(ctx, typed, r.PostForm.Get("password"), r.PostForm.Get("code"), addr)
+	cookie, account, err := s.Auth.Login(ctx, typed, r.PostForm.Get("password"), r.PostForm.Get("code"), addr)
 	if err != nil {
 		status, message, result, ok := refusal(ctx, err, "Wrong login, password or code.")
 		if !ok {
@@ -40,12 +40,10 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 		if result != resultBusy {
 			s.failedLogins.Printf(LoginFailedFormat, addr)
 		}
-		account := s.accountName(r, typed)
-		s.audit(r, account, "login", account, result)
+		s.audit(r, actor(account), "login", actor(account), result)
 		return s.render(w, r, status, "login", "Sign in", loginForm{typed, message})
 	}
-	account := s.accountName(r, typed)
-	s.audit(r, account, "login", account, resultOK)
+	s.audit(r, actor(account), "login", actor(account), resultOK)
 	http.SetCookie(w, cookie)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 	return nil

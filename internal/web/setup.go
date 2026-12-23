@@ -43,7 +43,8 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 	pending, err := s.Auth.PendingSetup(r.Context(), r.PathValue("token"))
 	if err != nil {
 		if errors.Is(err, auth.ErrSetupToken) {
-			s.audit(r, unknownActor, "account.setup", unknownActor, resultInvalidLink)
+			// Not in the audit log, which anybody could fill this way.
+			s.Log.Info("invalid setup link", "address", visitOf(r).addr)
 		}
 		return setupError(err)
 	}
@@ -55,16 +56,15 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 		form.Errors = map[string]string{"password2": passwordsDiffer}
 		return again(http.StatusUnprocessableEntity)
 	}
-	action, account := "account.create", unknownActor
+	action := "account.create"
 	if pending.Login != "" {
-		action, account = "account.reset", pending.Login
+		action = "account.reset"
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.authTimeout)
 	defer cancel()
-	codes, err := s.Auth.RedeemSetupToken(ctx, r.PathValue("token"), form.Login, password, r.PostForm.Get("code"))
+	codes, account, err := s.Auth.RedeemSetupToken(ctx, r.PathValue("token"), form.Login, password, r.PostForm.Get("code"))
 	if err == nil {
-		account = s.accountName(r, form.Login)
-		s.audit(r, account, action, account, resultOK)
+		s.audit(r, actor(account), action, actor(account), resultOK)
 		return s.render(w, r, http.StatusOK, "recovery", "Save your recovery codes", codes)
 	}
 	fields := map[error]string{
@@ -73,13 +73,13 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 	}
 	if field, ok := fields[err]; ok {
 		if err == auth.ErrSetupCode {
-			s.audit(r, account, action, account, resultWrongCode)
+			s.audit(r, actor(account), action, actor(account), resultWrongCode)
 		}
 		form.Errors = map[string]string{field: sentence(err)}
 		return again(http.StatusUnprocessableEntity)
 	}
 	if status, message, result, ok := refusal(ctx, err, ""); ok {
-		s.audit(r, account, action, account, result)
+		s.audit(r, actor(account), action, actor(account), result)
 		form.Error = message
 		return again(status)
 	}

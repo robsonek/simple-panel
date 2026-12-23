@@ -56,8 +56,6 @@ func TestSetupCreatesAnAccount(t *testing.T) {
 			t.Errorf("%s again: %d %s", name, again.StatusCode, again.text())
 		}
 	}
-	p.wantAudit("(unknown) | account.setup | (unknown) | " + clientIP + " | invalid link")
-
 	if res := p.post("/login", "login", "admin", "password", goodPassword, "code", codes[0]); !res.redirectsTo("/") {
 		t.Errorf("login with a recovery code: %d", res.StatusCode)
 	}
@@ -132,5 +130,45 @@ func TestExpiredSetupLink(t *testing.T) {
 	p.time = p.time.Add(30 * time.Minute)
 	if res := p.get(link); res.StatusCode != http.StatusNotFound {
 		t.Errorf("%d", res.StatusCode)
+	}
+}
+
+func TestSetupAuditNamesTheAccount(t *testing.T) {
+	p := newPanel(t)
+	if res := p.setup(p.setupLink(""), "\u212Aasia"); res.StatusCode != 200 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	p.wantAudit("kasia | account.create | kasia | " + clientIP + " | ok")
+
+	link := p.setupLink("kasia")
+	p.post(link, "login", "\u212Aasia", "password", goodPassword, "password2", goodPassword, "code", "000000")
+	p.wantAudit("kasia | account.reset | kasia | " + clientIP + " | wrong code")
+	if res := p.setup(link, "\u212Aasia"); res.StatusCode != 200 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	p.wantAudit("kasia | account.reset | kasia | " + clientIP + " | ok")
+
+	// Nobody has an account yet, and what was typed may be a password.
+	p.post(p.setupLink(""), "login", "typed", "password", goodPassword, "password2", goodPassword, "code", "000000")
+	p.wantAudit("(unknown) | account.create | (unknown) | " + clientIP + " | wrong code")
+}
+
+// Anybody can send such requests, so they must not fill the database.
+func TestInvalidSetupLinksAreLoggedAndNotAudited(t *testing.T) {
+	p := newPanel(t)
+	expired := p.setupLink("")
+	p.time = p.time.Add(time.Hour)
+	for _, link := range []string{"/setup/made-up", expired} {
+		before := p.log.String()
+		if res := p.post(link, "login", "admin"); res.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: %d", link, res.StatusCode)
+		}
+		line := strings.TrimPrefix(p.log.String(), before)
+		if strings.Count(line, "\n") != 1 || !strings.Contains(line, clientIP) || strings.Contains(line, strings.TrimPrefix(link, "/setup/")) {
+			t.Errorf("%s: logged %q, want one line with the address and without the token", link, line)
+		}
+	}
+	if got := p.audited(); len(got) != 0 {
+		t.Errorf("audited %q", got)
 	}
 }

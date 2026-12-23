@@ -14,7 +14,7 @@ const (
 // confirm checks and uses up the code of a request to a destructive route, and
 // takes it out of the form. Unless the request is confirmed, it has answered
 // with a page that asks for the code, or returns an error.
-func (s *server) confirm(w http.ResponseWriter, r *http.Request, what string) (confirmed bool, err error) {
+func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (confirmed bool, err error) {
 	code := r.PostForm.Get(codeField)
 	back := localPath(r.PostForm.Get(backField))
 	r.PostForm.Del(codeField)
@@ -32,14 +32,17 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, what string) (c
 		if status, message, result, ok = refusal(r.Context(), err, "Wrong code. Each code works once, so wait for a new one if you have just used it."); !ok {
 			return false, err
 		}
-		s.audit(r, session.Login, "confirm", what, result)
+		s.audit(r, session.Login, "confirm", rt.destructive, result)
 	}
 	if back == "" {
 		if from, err := url.Parse(r.Referer()); err == nil && from.Host == r.Host {
 			back = localPath(from.RequestURI())
 		}
 	}
-	return false, s.render(w, r, status, "confirm", what, struct {
+	for _, name := range rt.unechoed {
+		r.PostForm.Del(name)
+	}
+	return false, s.render(w, r, status, "confirm", rt.destructive, struct {
 		Action, CodeError, Back string
 		Fields                  url.Values
 	}{r.URL.RequestURI(), message, back, r.PostForm})

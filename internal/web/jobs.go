@@ -22,6 +22,7 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) error {
 type jobView struct {
 	store.Job
 	Log      []store.LogLine
+	NoAgent  bool   // the job is waiting for the agent
 	Seen     string // changes whenever there is something new to show
 	Fragment bool   // the block replaces an earlier one
 }
@@ -40,7 +41,12 @@ func (s *server) jobView(r *http.Request) (jobView, error) {
 	if err != nil {
 		return jobView{}, err
 	}
-	return jobView{Job: job, Log: log, Seen: fmt.Sprintf("%s-%d", job.Status, len(log))}, nil
+	view := jobView{Job: job, Log: log, Seen: fmt.Sprintf("%s-%d", job.Status, len(log))}
+	if job.Status == store.JobQueued && s.Queue.WaitingForAgent() {
+		view.NoAgent = true
+		view.Seen += "-no-agent"
+	}
+	return view, nil
 }
 
 func (s *server) jobPage(w http.ResponseWriter, r *http.Request) error {

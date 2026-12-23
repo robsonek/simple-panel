@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -17,18 +18,22 @@ import (
 // Queue is the job queue. Enqueue may be called concurrently; Run must be
 // called once, which makes jobs run one at a time.
 type Queue struct {
-	store *store.Store
-	agent *rpc.Client
-	log   *slog.Logger
-	wake  chan struct{} // holds an element when there may be a new job
-	pause time.Duration // after something other than a job failed
+	store   *store.Store
+	agent   *rpc.Client
+	log     *slog.Logger
+	wake    chan struct{} // holds an element when there may be a new job
+	waiting atomic.Bool   // for the agent
+
+	// pause is the time before the next attempt after something other than a job
+	// failed. While the agent cannot be reached it doubles, up to maxPause.
+	pause, maxPause time.Duration
 }
 
 // New returns a queue that logs to the default logger.
 func New(db *store.Store, agent *rpc.Client) *Queue {
 	return &Queue{
 		store: db, agent: agent, log: slog.Default(),
-		wake: make(chan struct{}, 1), pause: time.Second,
+		wake: make(chan struct{}, 1), pause: time.Second, maxPause: 10 * time.Second,
 	}
 }
 
@@ -65,8 +70,14 @@ func (q *Queue) Recover(ctx context.Context) error {
 	return err
 }
 
+// WaitingForAgent reports whether jobs stay queued because the agent cannot be
+// reached.
+func (q *Queue) WaitingForAgent() bool { return q.waiting.Load() }
+
 // Run runs jobs until ctx ends. It then returns without waiting for the agent
 // and leaves the job it was running to Recover, at the next start.
+//
+// While the agent cannot be reached, the jobs wait in the queue.
 func (q *Queue) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		// No job runs at this point, so one that is marked as running was cut
@@ -108,6 +119,9 @@ func (q *Queue) next(ctx context.Context) error {
 			q.log.Warn("progress of a job is lost", "job", job.ID, "error", err)
 		}
 	})
+	if errors.Is(err, rpc.ErrNotConnected) {
+		return q.waitForAgent(ctx, job.ID, err)
+	}
 	status, message := store.JobSucceeded, ""
 	var reported *rpc.Error
 	switch {
@@ -119,4 +133,27 @@ func (q *Queue) next(ctx context.Context) error {
 	}
 	// The outcome is known, so it is stored even if the panel is stopping.
 	return q.store.FinishJob(context.WithoutCancel(ctx), job.ID, status, message, time.Now())
+}
+
+// waitForAgent puts a job that was never sent back into the queue and returns
+// once the agent accepts connections, or with an error if ctx ends first.
+func (q *Queue) waitForAgent(ctx context.Context, jobID int64, reason error) error {
+	q.waiting.Store(true)
+	defer q.waiting.Store(false)
+	// It must not look interrupted if the panel is stopping.
+	if err := q.store.RequeueJob(context.WithoutCancel(ctx), jobID); err != nil {
+		return err
+	}
+	q.log.Warn("jobs wait for the agent", "error", reason)
+	for pause := q.pause; ; pause = min(2*pause, q.maxPause) {
+		select {
+		case <-time.After(pause):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if q.agent.Ping(ctx) == nil {
+			q.log.Info("the agent can be reached again")
+			return nil
+		}
+	}
 }
