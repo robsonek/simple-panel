@@ -173,52 +173,7 @@ func (s *Setup) sshAccess(ctx context.Context, name string) (limit string, err e
 	if err != nil {
 		return "", err
 	}
-	where, directive := conf.Access(name, groups)
-	if where == sshd.Always {
-		return "", nil
-	}
-	lines, err := s.sshLines()
-	if err != nil {
-		return "", err
-	}
-	scope := func(entry string) sshd.Scope {
-		if !strings.HasSuffix(directive, "Groups") {
-			return sshd.ScopeOf(entry, name)
-		}
-		if slices.ContainsFunc(groups, func(group string) bool { return sshd.Match(entry, group) }) {
-			return sshd.Always
-		}
-		return sshd.Never
-	}
-	for _, line := range lines {
-		if line.match != "" || !strings.EqualFold(line.keyword, directive) {
-			continue
-		}
-		found := fmt.Sprintf("%s has the line %q", line.file, line.text)
-		if where == sshd.Sometimes {
-			if slices.ContainsFunc(line.args, func(entry string) bool { return scope(entry) == sshd.Sometimes }) {
-				return fmt.Sprintf("SSH lets %s in from some addresses only, because %s. Make sure that yours is one of them.", name, found), nil
-			}
-			continue
-		}
-		advice := ""
-		kept := slices.DeleteFunc(slices.Clone(line.args), func(entry string) bool { return scope(entry) == sshd.Always })
-		switch {
-		case strings.HasPrefix(directive, "Allow"):
-			advice = fmt.Sprintf("Change it to %q", line.text+" "+groups[0])
-			if directive == "AllowUsers" {
-				advice = fmt.Sprintf("Change it to %q", line.text+" "+name)
-			}
-		case len(kept) == len(line.args):
-			continue // another line does it
-		case len(kept) == 0:
-			advice = "The user is all it names, so delete it"
-		default:
-			advice = fmt.Sprintf("Change it to %q", line.keyword+" "+strings.Join(kept, " "))
-		}
-		return "", fmt.Errorf("the SSH server does not let the user %s in: %s. %s. Then run: systemctl reload ssh", name, found, advice)
-	}
-	return "", fmt.Errorf("the SSH server does not let the user %s in, because of %s in its configuration", name, directive)
+	return sshd.Admits(s.root, conf, name, groups, name, groups[0])
 }
 
 // groupsOf returns the groups of a user, the primary one first.

@@ -1,15 +1,11 @@
 package setup
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,11 +40,11 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 	}
 	confirmed := s.record.SSHConfirmed
 	keep := closed{confirmed || !conf.Password, confirmed || !conf.Keyboard, confirmed || !conf.Root}
-	for _, line := range parseSSH(sshDropIn, string(present)) {
-		if line.match != "" || len(line.args) == 0 || !strings.EqualFold(line.args[0], "no") {
+	for _, line := range sshd.Parse(sshDropIn, string(present)) {
+		if line.Match != "" || len(line.Args) == 0 || !strings.EqualFold(line.Args[0], "no") {
 			continue
 		}
-		switch strings.ToLower(line.keyword) {
+		switch strings.ToLower(line.Keyword) {
 		case "passwordauthentication":
 			keep.Password = true
 		case "kbdinteractiveauthentication":
@@ -154,13 +150,7 @@ func (s *Setup) reloadSSH(ctx context.Context, expect func(sshd.Config) error) e
 	// The reload replaces the process that listens, but not at once.
 	err = poll(ctx, func() error {
 		for _, at := range conf.Listen {
-			if at.Addr().IsUnspecified() {
-				local := netip.AddrFrom4([4]byte{127, 0, 0, 1})
-				if at.Addr().Is6() {
-					local = netip.IPv6Loopback()
-				}
-				at = netip.AddrPortFrom(local, at.Port())
-			}
+			at = sshd.Local(at)
 			greeting, err := s.greeting(ctx, at.String())
 			if err != nil {
 				return fmt.Errorf("sshd does not answer at %s: %w", at, err)
@@ -169,7 +159,7 @@ func (s *Setup) reloadSSH(ctx context.Context, expect func(sshd.Config) error) e
 				return fmt.Errorf("something else than sshd answers at %s", at)
 			}
 			// The files prove nothing: this is what the running sshd offers.
-			methods, err := s.offered(ctx, at)
+			methods, err := sshd.Offered(ctx, s.run, s.record.AdminUser, at)
 			if err != nil {
 				return err
 			}
@@ -185,33 +175,6 @@ func (s *Setup) reloadSSH(ctx context.Context, expect func(sshd.Config) error) e
 		return err
 	}
 	return s.checkSSHOpen(ctx)
-}
-
-var deniedMethods = regexp.MustCompile(`Permission denied \(([^)]*)\)`)
-
-// offered asks the running sshd with which methods one can log in.
-func (s *Setup) offered(ctx context.Context, at netip.AddrPort) ([]string, error) {
-	res, err := s.run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/ssh", Args: []string{
-		"-F", "none", "-o", "BatchMode=yes", "-o", "PreferredAuthentications=none", "-o", "ConnectTimeout=5",
-		"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
-		"-p", strconv.Itoa(int(at.Port())), "-l", s.record.AdminUser, "--", at.Addr().String(), "true",
-	}})
-	m := deniedMethods.FindStringSubmatch(res.Stderr)
-	if m == nil {
-		return nil, fmt.Errorf("sshd at %s does not say how one can log in: %w", at, withStderr(err))
-	}
-	return strings.Split(m[1], ","), nil
-}
-
-// sshGreeting returns the first line that the server at an address sends.
-func sshGreeting(ctx context.Context, address string) (string, error) {
-	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", address)
-	if err != nil {
-		return "", err
-	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(5 * time.Second))
-	return bufio.NewReader(conn).ReadString('\n')
 }
 
 // ConfirmSSH turns off passwords and logins of root for SSH. It has to run in a
@@ -327,88 +290,19 @@ func (s *Setup) checkUsers(ctx context.Context, conf sshd.Config) error {
 	return nil
 }
 
-// sshLine is a line in the configuration of sshd.
-type sshLine struct {
-	file, text string
-	keyword    string
-	args       []string
-	match      string // the line of the Match block it belongs to, or ""
-}
-
-// parseSSH splits a file into its lines, without comments.
-func parseSSH(file, text string) []sshLine {
-	var lines []sshLine
-	match := ""
-	for line := range strings.Lines(text) {
-		line = strings.TrimSpace(line)
-		// A value may be quoted or follow a "=".
-		fields := strings.Fields(strings.NewReplacer("=", " ", `"`, " ").Replace(line))
-		if len(fields) == 0 || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.EqualFold(fields[0], "Match") {
-			match = line
-		}
-		lines = append(lines, sshLine{file: file, text: line, keyword: fields[0], args: fields[1:], match: match})
-	}
-	return lines
-}
-
-// sshLines returns the configuration of sshd with all files that it includes, in
-// the order in which sshd reads them.
-func (s *Setup) sshLines() ([]sshLine, error) {
-	var lines []sshLine
-	var read func(file, match string, depth int) error
-	read = func(file, match string, depth int) error {
-		if depth > 16 { // as in sshd
-			return errors.New("the files of the SSH server include each other")
-		}
-		data, err := os.ReadFile(s.at(file))
-		if err != nil {
-			return err
-		}
-		for _, line := range parseSSH(file, string(data)) {
-			if line.match == "" {
-				line.match = match // of the file that includes this one
-			}
-			lines = append(lines, line)
-			if !strings.EqualFold(line.keyword, "Include") {
-				continue
-			}
-			for _, pattern := range line.args {
-				if !filepath.IsAbs(pattern) {
-					pattern = filepath.Join("/etc/ssh", pattern)
-				}
-				files, err := filepath.Glob(s.at(pattern))
-				if err != nil {
-					return err
-				}
-				for _, file := range files {
-					if err := read(strings.TrimPrefix(file, s.root), line.match, depth+1); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		return nil
-	}
-	err := read("/etc/ssh/sshd_config", "", 0)
-	return lines, err
-}
-
 // checkMatchBlocks refuses a configuration whose Match blocks would still let
 // somebody in with a password or as root, because "sshd -T" leaves them out. It
 // also finds those for certain addresses, which checkUsers does not.
 func (s *Setup) checkMatchBlocks() error {
-	lines, err := s.sshLines()
+	lines, err := sshd.Lines(s.root)
 	if err != nil {
 		return err
 	}
 	for _, line := range lines {
-		switch strings.ToLower(line.keyword) {
+		switch strings.ToLower(line.Keyword) {
 		case "passwordauthentication", "kbdinteractiveauthentication", "challengeresponseauthentication", "permitrootlogin":
-			if line.match != "" && (len(line.args) == 0 || !strings.EqualFold(line.args[0], "no")) {
-				return fmt.Errorf("%s allows \"%s\" below \"%s\"; remove that first", line.file, line.text, line.match)
+			if line.Match != "" && (len(line.Args) == 0 || !strings.EqualFold(line.Args[0], "no")) {
+				return fmt.Errorf("%s allows \"%s\" below \"%s\"; remove that first", line.File, line.Text, line.Match)
 			}
 		}
 	}

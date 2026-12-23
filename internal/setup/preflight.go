@@ -5,12 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -18,8 +16,6 @@ import (
 
 // minMemory is what a server that is sold with 2 GB reports at least, in bytes.
 const minMemory = 1_900_000_000
-
-const sshInclude = "Include /etc/ssh/sshd_config.d/*.conf"
 
 // Check refuses a server that is not suitable, with all the reasons. What an
 // earlier run of the setup has installed is accepted. It changes nothing, except
@@ -176,19 +172,19 @@ var ownPorts = []struct {
 }{{80, "nginx"}, {443, "nginx"}, {8443, "nginx"}, {3306, "mariadbd"}}
 
 func (s *Setup) checkPorts(context.Context) ([]string, error) {
-	sockets, err := s.listeners()
+	sockets, err := sshd.Listeners(s.root)
 	if err != nil {
 		return nil, err
 	}
 	var reasons []string
 	for _, own := range ownPorts {
 		for _, socket := range sockets {
-			if socket.port != own.port || s.record != nil && socket.program == own.program {
+			if socket.Port != own.port || s.record != nil && socket.Program == own.program {
 				continue
 			}
 			by := "an unknown process"
-			if socket.program != "" {
-				by = fmt.Sprintf("%s (PID %s)", socket.program, socket.pid)
+			if socket.Program != "" {
+				by = fmt.Sprintf("%s (PID %s)", socket.Program, socket.PID)
 			}
 			reasons = append(reasons, fmt.Sprintf("port %d is in use by %s", own.port, by))
 			break
@@ -197,141 +193,16 @@ func (s *Setup) checkPorts(context.Context) ([]string, error) {
 	return reasons, nil
 }
 
-// listener is a TCP socket that waits for connections.
-type listener struct {
-	address      string // as in /proc/net/tcp
-	port         int
-	inode        string
-	program, pid string // empty if not found
-}
-
-// loopback is 127.0.0.1 in /proc/net/tcp on the architectures that Debian calls
-// amd64 and arm64.
-const loopback = "0100007F"
-
-// listeners reads the TCP sockets of the system.
-func (s *Setup) listeners() ([]listener, error) {
-	var found []listener
-	inodes := map[string]int{} // to an index in found
-	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
-		data, err := os.ReadFile(s.at(path))
-		if errors.Is(err, os.ErrNotExist) {
-			continue // no IPv6
-		}
-		if err != nil {
-			return nil, err
-		}
-		for line := range strings.Lines(string(data)) {
-			fields := strings.Fields(line)
-			if len(fields) < 10 || fields[3] != "0A" { // TCP_LISTEN
-				continue
-			}
-			address, hex, _ := strings.Cut(fields[1], ":")
-			port, err := strconv.ParseUint(hex, 16, 16)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", path, err)
-			}
-			inodes["socket:["+fields[9]+"]"] = len(found)
-			found = append(found, listener{address: address, port: int(port), inode: fields[9]})
-		}
-	}
-	links, err := filepath.Glob(s.at("/proc/[0-9]*/fd/*"))
-	if err != nil {
-		return nil, err
-	}
-	for _, link := range links {
-		// The process may have ended since.
-		target, err := os.Readlink(link)
-		i, ok := inodes[target]
-		if err != nil || !ok || found[i].program != "" {
-			continue
-		}
-		dir := filepath.Dir(filepath.Dir(link))
-		if name, err := os.ReadFile(filepath.Join(dir, "comm")); err == nil {
-			found[i].program, found[i].pid = strings.TrimSpace(string(name)), filepath.Base(dir)
-		}
-	}
-	return found, nil
-}
-
-// sshProcess is a running sshd that waits for connections.
-type sshProcess struct {
-	pid, command string
-	ports        []int // in ascending order
-}
-
-func (s *Setup) sshProcesses() ([]sshProcess, error) {
-	sockets, err := s.listeners()
-	if err != nil {
-		return nil, err
-	}
-	programs, err := filepath.Glob(s.at("/proc/[0-9]*/exe"))
-	if err != nil {
-		return nil, err
-	}
-	var found []sshProcess
-	for _, exe := range programs {
-		dir := filepath.Dir(exe)
-		// After an upgrade the file of the running program is gone.
-		target, err := os.Readlink(exe)
-		if err != nil || strings.TrimSuffix(target, " (deleted)") != sshd.Program || !rootOwns(dir) {
-			continue
-		}
-		links, err := filepath.Glob(filepath.Join(dir, "fd", "*"))
-		if err != nil {
-			return nil, err
-		}
-		p := sshProcess{pid: filepath.Base(dir)}
-		for _, link := range links {
-			target, _ := os.Readlink(link)
-			for _, socket := range sockets {
-				if target == "socket:["+socket.inode+"]" {
-					p.ports = append(p.ports, socket.port)
-				}
-			}
-		}
-		if len(p.ports) == 0 {
-			continue
-		}
-		slices.Sort(p.ports)
-		p.ports = slices.Compact(p.ports)
-		command, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
-		p.command = strings.Join(strings.FieldsFunc(string(command), func(r rune) bool { return r == 0 || unicode.IsSpace(r) }), " ")
-		found = append(found, p)
-	}
-	return found, nil
-}
-
 // runningSSH returns the ports on which sshd really listens, in ascending order.
 func (s *Setup) runningSSH() ([]int, error) {
-	processes, err := s.sshProcesses()
-	var ports []int
-	for _, p := range processes {
-		ports = append(ports, p.ports...)
-	}
-	slices.Sort(ports)
-	return slices.Compact(ports), err
-}
-
-// rootOwns reports whether a process, given as its directory in /proc, runs as
-// root. The user of a site can start sshd as well.
-func rootOwns(process string) bool {
-	status, err := os.ReadFile(filepath.Join(process, "status"))
-	if err != nil {
-		return false
-	}
-	for line := range strings.Lines(string(status)) {
-		if fields := strings.Fields(line); len(fields) > 1 && fields[0] == "Uid:" {
-			return fields[1] == "0"
-		}
-	}
-	return false
+	processes, err := sshd.Processes(s.root)
+	return sshd.RunningPorts(processes), err
 }
 
 // checkSSHPorts returns how the ports of the running sshd differ from those in
 // its configuration and what to do about it, or "".
 func (s *Setup) checkSSHPorts(ctx context.Context, conf sshd.Config) (string, error) {
-	processes, err := s.sshProcesses()
+	processes, err := sshd.Processes(s.root)
 	if err != nil {
 		return "", err
 	}
@@ -352,13 +223,13 @@ func (s *Setup) checkSSHPorts(ctx context.Context, conf sshd.Config) (string, er
 		var found, advice string
 		switch {
 		case main == "0":
-			found = fmt.Sprintf("ssh.service does not run, and an SSH server that was started by hand (PID %s, %q) listens on port %s", p.pid, p.command, portList(p.ports))
+			found = fmt.Sprintf("ssh.service does not run, and an SSH server that was started by hand (PID %s, %q) listens on port %s", p.PID, p.Command, portList(p.Ports))
 			advice = fmt.Sprintf("Run: systemctl enable --now ssh.service. Only when you can log in at port %s, end the other one", configured)
-		case p.pid != main:
-			found = fmt.Sprintf("another SSH server (PID %s, %q) listens on port %s. The setup only knows the one of ssh.service and could not tell whom this one lets in", p.pid, p.command, portList(p.ports))
+		case p.PID != main:
+			found = fmt.Sprintf("another SSH server (PID %s, %q) listens on port %s. The setup only knows the one of ssh.service and could not tell whom this one lets in", p.PID, p.Command, portList(p.Ports))
 			advice = "Stop it, or give its port to ssh.service with a file in /etc/ssh/sshd_config.d"
-		case !slices.Equal(p.ports, conf.Ports()):
-			found = fmt.Sprintf("sshd (PID %s) listens on port %s, but its configuration says port %s", p.pid, portList(p.ports), configured)
+		case !slices.Equal(p.Ports, conf.Ports()):
+			found = fmt.Sprintf("sshd (PID %s) listens on port %s, but its configuration says port %s", p.PID, portList(p.Ports), configured)
 			advice = "If the configuration is right, run: systemctl reload ssh. If not, correct it in /etc/ssh; a port that is an option of the service, see \"systemctl cat ssh\", belongs there too"
 		default:
 			continue
@@ -448,24 +319,8 @@ func (s *Setup) checkSSH(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !includesDropIns(string(conf)) {
-		reasons = append(reasons, "/etc/ssh/sshd_config does not read the files in /etc/ssh/sshd_config.d; add this as its first line: "+sshInclude)
+	if !sshd.IncludesDropIns(string(conf)) {
+		reasons = append(reasons, "/etc/ssh/sshd_config does not read the files in /etc/ssh/sshd_config.d; add this as its first line: "+sshd.IncludeLine)
 	}
 	return reasons, nil
-}
-
-// includesDropIns reports whether sshd reads /etc/ssh/sshd_config.d for all
-// connections.
-func includesDropIns(conf string) bool {
-	for line := range strings.Lines(conf) {
-		fields := strings.Fields(line)
-		switch {
-		case len(fields) == 0:
-		case strings.EqualFold(fields[0], "Match"):
-			return false
-		case strings.EqualFold(fields[0], "Include") && slices.Contains(fields[1:], "/etc/ssh/sshd_config.d/*.conf"):
-			return true
-		}
-	}
-	return false
 }

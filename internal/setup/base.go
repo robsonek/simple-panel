@@ -7,6 +7,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
 // defaultPHP is the version that new sites get.
@@ -80,12 +81,12 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	if _, err := s.command(ctx, systemctl, "restart", "mariadb.service"); err != nil {
 		return err
 	}
-	sockets, err := s.listeners()
+	sockets, err := sshd.Listeners(s.root)
 	if err != nil {
 		return err
 	}
 	for _, socket := range sockets {
-		if socket.port == 3306 && socket.address != loopback {
+		if socket.Port == 3306 && socket.Address != sshd.Loopback {
 			return fmt.Errorf("MariaDB listens at more than 127.0.0.1, although %s forbids it", mariadbConf)
 		}
 	}

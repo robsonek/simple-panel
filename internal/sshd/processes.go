@@ -1,0 +1,146 @@
+package sshd
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+// Listener is a TCP socket that waits for connections.
+type Listener struct {
+	Address      string // as in /proc/net/tcp
+	Port         int
+	Program, PID string // empty if not found
+
+	inode string
+}
+
+// Loopback is 127.0.0.1 in /proc/net/tcp on the architectures that Debian calls
+// amd64 and arm64.
+const Loopback = "0100007F"
+
+// Listeners reads the TCP sockets of the system whose files are below root, which
+// is / except in tests.
+func Listeners(root string) ([]Listener, error) {
+	var found []Listener
+	inodes := map[string]int{} // to an index in found
+	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+		data, err := os.ReadFile(filepath.Join(root, path))
+		if errors.Is(err, os.ErrNotExist) {
+			continue // no IPv6
+		}
+		if err != nil {
+			return nil, err
+		}
+		for line := range strings.Lines(string(data)) {
+			fields := strings.Fields(line)
+			if len(fields) < 10 || fields[3] != "0A" { // TCP_LISTEN
+				continue
+			}
+			address, hex, _ := strings.Cut(fields[1], ":")
+			port, err := strconv.ParseUint(hex, 16, 16)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", path, err)
+			}
+			inodes["socket:["+fields[9]+"]"] = len(found)
+			found = append(found, Listener{Address: address, Port: int(port), inode: fields[9]})
+		}
+	}
+	links, err := filepath.Glob(filepath.Join(root, "/proc/[0-9]*/fd/*"))
+	if err != nil {
+		return nil, err
+	}
+	for _, link := range links {
+		// The process may have ended since.
+		target, err := os.Readlink(link)
+		i, ok := inodes[target]
+		if err != nil || !ok || found[i].Program != "" {
+			continue
+		}
+		dir := filepath.Dir(filepath.Dir(link))
+		if name, err := os.ReadFile(filepath.Join(dir, "comm")); err == nil {
+			found[i].Program, found[i].PID = strings.TrimSpace(string(name)), filepath.Base(dir)
+		}
+	}
+	return found, nil
+}
+
+// Process is a running sshd that waits for connections.
+type Process struct {
+	PID, Command string
+	Ports        []int // in ascending order
+}
+
+// Processes returns every running sshd, with root as for Listeners.
+func Processes(root string) ([]Process, error) {
+	sockets, err := Listeners(root)
+	if err != nil {
+		return nil, err
+	}
+	programs, err := filepath.Glob(filepath.Join(root, "/proc/[0-9]*/exe"))
+	if err != nil {
+		return nil, err
+	}
+	var found []Process
+	for _, exe := range programs {
+		dir := filepath.Dir(exe)
+		// After an upgrade the file of the running program is gone.
+		target, err := os.Readlink(exe)
+		if err != nil || strings.TrimSuffix(target, " (deleted)") != Program || !rootOwns(dir) {
+			continue
+		}
+		links, err := filepath.Glob(filepath.Join(dir, "fd", "*"))
+		if err != nil {
+			return nil, err
+		}
+		p := Process{PID: filepath.Base(dir)}
+		for _, link := range links {
+			target, _ := os.Readlink(link)
+			for _, socket := range sockets {
+				if target == "socket:["+socket.inode+"]" {
+					p.Ports = append(p.Ports, socket.Port)
+				}
+			}
+		}
+		if len(p.Ports) == 0 {
+			continue
+		}
+		slices.Sort(p.Ports)
+		p.Ports = slices.Compact(p.Ports)
+		command, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
+		p.Command = strings.Join(strings.FieldsFunc(string(command), func(r rune) bool { return r == 0 || unicode.IsSpace(r) }), " ")
+		found = append(found, p)
+	}
+	return found, nil
+}
+
+// rootOwns reports whether a process, given as its directory in /proc, runs as
+// root. The user of a site can start sshd as well.
+func rootOwns(process string) bool {
+	status, err := os.ReadFile(filepath.Join(process, "status"))
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(string(status)) {
+		if fields := strings.Fields(line); len(fields) > 1 && fields[0] == "Uid:" {
+			return fields[1] == "0"
+		}
+	}
+	return false
+}
+
+// RunningPorts returns the ports on which these processes listen, in ascending
+// order.
+func RunningPorts(processes []Process) []int {
+	var ports []int
+	for _, p := range processes {
+		ports = append(ports, p.Ports...)
+	}
+	slices.Sort(ports)
+	return slices.Compact(ports)
+}

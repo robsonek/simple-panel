@@ -24,6 +24,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -97,7 +98,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		nameOwner:   agent.NameOwner,
 		certify:     agent.CertifyPanel,
 		address:     serverAddress,
-		greeting:    sshGreeting,
+		greeting:    sshd.Greeting,
 	}
 	s.request = s.requestPanel
 	s.steps = []step{
