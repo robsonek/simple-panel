@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -97,6 +98,7 @@ type Setup struct {
 	exclusively func(ctx context.Context, r sysrun.Runner, change func() error) error
 	address     func() (netip.Addr, error)
 	request     func(ctx context.Context, password string) (status int, err error)
+	addresses   func(ctx context.Context, name string) ([]netip.Addr, error)
 	greeting    func(ctx context.Context, address string) (string, error)
 	getenv      func(string) string
 	self        int // the PID of this process
@@ -114,9 +116,12 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		nginxBase:   agent.EnsureNginxBase,
 		exclusively: agent.Exclusively,
 		address:     serverAddress,
-		greeting:    sshGreeting,
-		getenv:      os.Getenv,
-		self:        os.Getpid(),
+		addresses: func(ctx context.Context, name string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
+		},
+		greeting: sshGreeting,
+		getenv:   os.Getenv,
+		self:     os.Getpid(),
 	}
 	s.request = s.requestPanel
 	s.steps = []step{

@@ -33,7 +33,8 @@ func (s *Setup) tools(ctx context.Context) error {
 	// cron recommends a mail server, which this server is not to be. What fail2ban
 	// recommends is named instead.
 	return s.minimal(ctx, s.run, s.note, "ufw", "fail2ban", "nftables", "python3-pyinotify", "python3-setuptools",
-		"certbot", "restic", "cron", "unattended-upgrades", "sudo", "openssl")
+		"certbot", "restic", "cron", "unattended-upgrades", "sudo", "openssl",
+		"libbpf1") // systemd needs it for SocketBindDeny, and ignores that without it
 }
 
 func (s *Setup) nginx(ctx context.Context) error {

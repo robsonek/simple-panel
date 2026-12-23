@@ -75,6 +75,9 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 		line("  Certificate:   self-signed, so the browser warns. Compare the SHA-256 fingerprint before you continue:")
 		line("                 %s", fingerprint(pair))
 	}
+	if advice := s.proxyAdvice(ctx); advice != "" {
+		line("                 %s", advice)
+	}
 	line("  User name:     %s", gateUser)
 	if gate != "" {
 		line("  Password:      %s", gate)

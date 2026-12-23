@@ -35,11 +35,12 @@ func (s *Setup) Check(ctx context.Context) error {
 	}
 	var reasons []string
 	// checkSSH reports what is wrong with sshd itself.
-	if err, _ := s.keepSSHOpen(ctx); err != nil {
+	// checkFirewall reports rules that keep the setup from that.
+	if err, _ := s.keepSSHOpen(ctx); err != nil && !errors.As(err, new(errClosed)) {
 		reasons = append(reasons, "the firewall could not be told to let in every port of SSH: "+err.Error())
 	}
 	for _, check := range []func(context.Context) ([]string, error){
-		s.checkArchitecture, s.checkSystem, s.checkMemory, s.checkPanels, s.checkPackages, s.checkPorts, s.checkIPv6, s.checkNameServers, s.checkSSH, s.checkWhoIsConnected,
+		s.checkArchitecture, s.checkSystem, s.checkMemory, s.checkPanels, s.checkPackages, s.checkPorts, s.checkFirewall, s.checkIPv6, s.checkNameServers, s.checkSSH, s.checkWhoIsConnected,
 	} {
 		found, err := check(ctx)
 		if err != nil {
@@ -141,7 +142,14 @@ func (s *Setup) checkNameServers(context.Context) ([]string, error) {
 	if slices.ContainsFunc(servers, func(server netip.Addr) bool { return !agent.Unreachable(server) }) {
 		return nil, nil
 	}
-	return []string{fmt.Sprintf("the only name server in /etc/resolv.conf is %s, which the sites of this server must not reach, because such addresses also have the secrets of the server; install a resolver on this server, which asks it for them: apt-get install systemd-resolved", servers[0])}, nil
+	advice := "install a resolver on this server, which asks it for them: apt-get install systemd-resolved"
+	if ok, err := s.exists("/usr/lib/systemd/systemd-resolved"); err != nil {
+		return nil, err
+	} else if ok {
+		advice = "systemd-resolved is installed, but not used; turn it on and run: ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf"
+	}
+	return []string{fmt.Sprintf("the only name server in /etc/resolv.conf is %s, which the sites of this server must not reach, because such addresses also have the secrets of the server; %s. "+
+		"Then check that it knows the name server and finds names, before you go on: resolvectl status && getent hosts deb.debian.org", servers[0], advice)}, nil
 }
 
 // traces are what other tools that manage a server leave on it.

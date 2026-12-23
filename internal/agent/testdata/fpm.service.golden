@@ -12,7 +12,8 @@ Group=sp_general_test_b472a5
 # How PHP-FPM learns that systemd has opened its socket as descriptor 3.
 Environment=FPM_SOCKETS=/run/sp-fpm-sp_general_test_b472a5/fpm.sock=3
 ExecStart=/usr/sbin/php-fpm8.3 --nodaemonize --fpm-config /etc/simple-panel/fpm/sp_general_test_b472a5.conf
-ExecReload=/bin/kill -USR2 $MAINPID
+# With "+" it runs outside of the namespaces below, where the main process has that number.
+ExecReload=+/bin/kill -USR2 $MAINPID
 # The site can end PHP-FPM with every request. The pause keeps that from being work for
 # the whole system: until it is over, requests wait at the socket.
 Restart=always
@@ -42,9 +43,12 @@ PrivateDevices=yes
 # others is usually readable for everybody.
 PrivateIPC=yes
 TemporaryFileSystem=/dev/shm:mode=1777 /run/lock:mode=1777
-# Hides the processes of other users. systemd would still show them, with their
-# arguments, over the system bus. Outside of this service, in cron jobs and SSH
-# sessions, they are visible: secrets never belong in arguments.
+# Only its own processes are visible. The agent runs programs as the user of the site
+# outside of this sandbox, and through /proc one could see all that they see. systemd
+# would still show the processes of others, with their arguments, over the system bus.
+# Outside of this service, in cron jobs and SSH sessions, they are visible: secrets
+# never belong in arguments.
+PrivatePIDs=yes
 ProtectProc=invisible
 InaccessiblePaths=-/run/dbus
 RestrictSUIDSGID=yes

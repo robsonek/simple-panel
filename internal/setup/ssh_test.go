@@ -500,12 +500,15 @@ func TestLimitedSSHPortIsLeftAlone(t *testing.T) {
 		h.mustSetup(answers())
 		check("after a change of the port")
 	}
-	// Only for SSH: websites must not be limited.
+	// The same for the other ports: ufw would replace the rule.
 	h := newHost(t)
-	h.rules, h.filtering = []string{"ufw limit 443/tcp\n"}, true
+	mine := []string{"ufw limit 443/tcp\n", "ufw limit log 80\n", "ufw limit 8443/tcp comment 'mine'\n"}
+	h.rules, h.filtering = slices.Clone(mine), true
 	h.mustSetup(answers())
-	if h.ran(ufw+" allow 443/tcp comment simple-panel: websites") < 0 {
-		t.Errorf("rules %v", h.rules)
+	for _, rule := range mine {
+		if !slices.Contains(h.rules, rule) {
+			t.Errorf("%q is gone: %q", rule, h.rules)
+		}
 	}
 }
 
