@@ -1,0 +1,42 @@
+#!/bin/sh
+# Installation, upgrade and downgrade. An upgrade restarts the two services of
+# the panel and nothing else: sites do not depend on it.
+set -e
+
+sockets="simple-panel-agent.socket simple-panel.socket"
+services="simple-panel-agent.service simple-panel.service"
+
+case "$1" in
+configure | abort-upgrade | abort-remove | abort-deconfigure) ;;
+*) exit 0 ;;
+esac
+
+systemd-sysusers simple-panel.conf
+systemd-tmpfiles --create simple-panel.conf
+
+# Enables the units, unless the administrator has disabled them before.
+for unit in $sockets $services; do
+	deb-systemd-helper unmask "$unit" >/dev/null || true
+	if deb-systemd-helper --quiet was-enabled "$unit"; then
+		deb-systemd-helper enable "$unit" >/dev/null || true
+	else
+		deb-systemd-helper update-state "$unit" >/dev/null || true
+	fi
+done
+
+[ -d /run/systemd/system ] || exit 0
+systemctl daemon-reload
+for unit in $sockets; do
+	if systemctl --quiet is-enabled "$unit"; then
+		systemctl start "$unit" || true
+	fi
+done
+# Without waiting: the agent finishes its operation before it stops, and that
+# operation may be the very apt that runs this script.
+for unit in $services; do
+	if systemctl --quiet is-enabled "$unit"; then
+		systemctl --no-block restart "$unit"
+	else
+		systemctl --no-block try-restart "$unit"
+	fi
+done

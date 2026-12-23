@@ -1,0 +1,16 @@
+# systemd opens the socket of the agent, so that the panel can connect to it at
+# any time, also while the agent restarts.
+[Unit]
+Description=Socket of the simple-panel agent
+
+[Socket]
+ListenStream=/run/simple-panel/agent.sock
+SocketUser=root
+SocketGroup=simple-panel
+SocketMode=0660
+# The agent refuses a socket whose directory others than root can change.
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -1,8 +1,9 @@
 GOVULNCHECK_VERSION := v1.11.0
 JOBS ?= 1
 BASE ?= clean
+ARCH ?= $(shell go env GOARCH)
 
-.PHONY: check fmt-check vet test vulncheck shellcheck verify-frontend vm-base vm-base-web vm-test vm-dev vm-dev-stop
+.PHONY: check fmt-check vet test vulncheck shellcheck verify-frontend deb vm-base vm-base-web vm-test vm-dev vm-dev-stop
 
 check: fmt-check vet test vulncheck shellcheck verify-frontend
 
@@ -23,10 +24,16 @@ vulncheck:
 
 shellcheck:
 	find . -name '*.sh' -not -path './dist/*' -not -path './.superpowers/*' -exec shellcheck {} +
+	shellcheck packaging/postinst packaging/prerm packaging/postrm
 
 # The vendored frontend files must be the ones web-vendor.lock records.
 verify-frontend:
 	scripts/vendor-frontend.sh verify
+
+# The package dist/simple-panel_<version>_<arch>.deb. VERSION is derived from git
+# unless given.
+deb:
+	ARCH='$(ARCH)' VERSION='$(VERSION)' scripts/build-deb.sh
 
 vm-base:
 	test/vm/run.sh base

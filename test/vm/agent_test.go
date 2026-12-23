@@ -75,8 +75,14 @@ func dialMain(path string) int {
 // dialAs connects to the agent as another user and returns the answer.
 func dialAs(t *testing.T, cred syscall.Credential) (answer string, code int) {
 	t.Helper()
+	return dialSocket(t, api.SocketPath, cred)
+}
+
+// dialSocket is dialAs for any socket.
+func dialSocket(t *testing.T, path string, cred syscall.Credential) (answer string, code int) {
+	t.Helper()
 	cmd := exec.Command("/proc/self/exe")
-	cmd.Env = []string{dialEnv + "=" + api.SocketPath}
+	cmd.Env = []string{dialEnv + "=" + path}
 	cmd.Dir = "/"
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &cred}
 	var stdout, stderr bytes.Buffer

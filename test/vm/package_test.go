@@ -1,0 +1,638 @@
+//go:build vm
+
+package vm
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// Two versions of the package, which run.sh builds for tests named TestPackage*.
+const (
+	oldDeb, oldVersion = "/tmp/simple-panel_old.deb", "1.0.0~test1"
+	newDeb, newVersion = "/tmp/simple-panel_new.deb", "1.0.0~test2"
+)
+
+const (
+	webSocket  = "/run/simple-panel-web/web.sock"
+	panelDir   = "/var/lib/simple-panel/panel"
+	agentUnit  = "simple-panel-agent.service"
+	serveUnit  = "simple-panel.service"
+	agentSock  = "simple-panel-agent.socket"
+	serveSock  = "simple-panel.socket"
+	rebootFile = "/var/lib/sp-test-reboot" // makes run.sh reboot and run again
+)
+
+var panelUnits = []string{agentSock, serveSock, agentUnit, serveUnit}
+
+// aptGet runs apt-get without questions and returns what it printed.
+func aptGet(t *testing.T, args ...string) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/usr/bin/apt-get", append([]string{"-y", "-o", "DPkg::Lock::Timeout=60"}, args...)...)
+	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("apt-get %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+// installDeb installs a package file as the panel's repository would: over an
+// older or a newer version, whichever is there.
+func installDeb(t *testing.T, deb string) string {
+	t.Helper()
+	return aptGet(t, "install", "--allow-downgrades", deb)
+}
+
+// freshInstall removes the program that run.sh put there and installs the
+// package.
+func freshInstall(t *testing.T) {
+	t.Helper()
+	if _, err := os.Stat(oldDeb); err != nil {
+		t.Fatalf("no package to test: %v", err)
+	}
+	exec.Command("cloud-init", "status", "--wait").Run()
+	if err := os.Remove("/usr/bin/simple-panel"); err != nil {
+		t.Fatal(err)
+	}
+	installDeb(t, oldDeb)
+	for _, unit := range panelUnits {
+		waitActive(t, unit)
+	}
+}
+
+func waitActive(t *testing.T, unit string) {
+	t.Helper()
+	eventually(t, unit+" is active", func() bool { return property(t, unit, "ActiveState") == "active" })
+	if t.Failed() {
+		out, _ := exec.Command("/usr/bin/journalctl", "--no-pager", "--lines=30", "--unit="+unit).CombinedOutput()
+		t.Fatalf("%s:\n%s", unit, out)
+	}
+}
+
+// installedSite installs the package, prepares nginx as "simple-panel setup"
+// will, and has the packaged agent create a PHP site.
+func installedSite(t *testing.T) api.SiteSpec {
+	t.Helper()
+	needWebBase(t)
+	freshInstall(t)
+	if err := agent.EnsureNginxBase(t.Context(), sysrun.Exec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	spec := phpSpec(t, "package.test", "8.4")
+	mustApply(t, spec)
+	put(t, spec, "public/index.php", `<?php echo "site ", PHP_VERSION;`)
+	checkSite(t, spec)
+	return spec
+}
+
+func checkSite(t *testing.T, spec api.SiteSpec) {
+	t.Helper()
+	eventually(t, spec.Domain.String()+" answers", func() bool {
+		a, err := request("http://"+spec.Domain.String()+"/", nil)
+		return err == nil && a.status == 200 && strings.HasPrefix(a.body, "site 8.4.")
+	})
+}
+
+// panel sends a request to the web socket, as nginx will.
+func panel(t *testing.T, method, path string, form url.Values) (int, string) {
+	t.Helper()
+	client := &http.Client{
+		Timeout: 20 * time.Second,
+		Transport: &http.Transport{
+			DisableKeepAlives: true,
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return new(net.Dialer).DialContext(ctx, "unix", webSocket)
+			},
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	req, err := http.NewRequest(method, "http://panel.example"+path, strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("X-Real-IP", "203.0.113.9")
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.StatusCode, string(body)
+}
+
+// setupLink makes the panel user write to the database of the panel: a link for
+// a new account, which the panel serves while the database has it.
+func setupLink(t *testing.T) string {
+	t.Helper()
+	cred := credential(t, api.PanelUser)
+	cmd := exec.Command("/proc/self/exe")
+	cmd.Env = []string{devLinkEnv + "=1"}
+	cmd.Dir = "/"
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &cred}
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func checkPanel(t *testing.T, link string) {
+	t.Helper()
+	if status, body := panel(t, "GET", "/login", nil); status != 200 || !strings.Contains(body, "Sign in") {
+		t.Errorf("login page: %d", status)
+	}
+	if status, _ := panel(t, "GET", link, nil); status != 200 {
+		t.Errorf("setup link from the database: %d", status)
+	}
+	if list, err := call[api.PHPList](t, api.OpPHPList, struct{}{}); err != nil || len(list.Versions) != 3 {
+		t.Errorf("php.list through the agent: %v, %v", list.Versions, err)
+	}
+}
+
+// processStatus returns the fields of /proc/PID/status.
+func processStatus(t *testing.T, pid string) map[string][]string {
+	t.Helper()
+	data, err := os.ReadFile("/proc/" + pid + "/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := map[string][]string{}
+	for line := range strings.Lines(string(data)) {
+		key, value, _ := strings.Cut(line, ":")
+		status[key] = strings.Fields(value)
+	}
+	return status
+}
+
+func gidOf(t *testing.T, group string) int {
+	t.Helper()
+	g, err := user.LookupGroup(group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gid, err := strconv.Atoi(g.Gid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gid
+}
+
+func TestPackageInstall(t *testing.T) {
+	spec := installedSite(t)
+	cred := credential(t, api.PanelUser)
+	www := uint32(gidOf(t, "www-data"))
+
+	for _, f := range []struct {
+		path     string
+		uid, gid uint32
+		mode     fs.FileMode
+	}{
+		{"/usr/bin/simple-panel", 0, 0, 0o755},
+		{"/usr/lib/systemd/system/" + serveUnit, 0, 0, 0o644},
+		{"/usr/lib/systemd/system/" + agentUnit, 0, 0, 0o644},
+		{"/usr/lib/systemd/system/" + serveSock, 0, 0, 0o644},
+		{"/usr/lib/systemd/system/" + agentSock, 0, 0, 0o644},
+		{"/usr/lib/sysusers.d/simple-panel.conf", 0, 0, 0o644},
+		{"/usr/lib/tmpfiles.d/simple-panel.conf", 0, 0, 0o644},
+		{"/usr/share/doc/simple-panel/copyright", 0, 0, 0o644},
+		{"/usr/share/doc/simple-panel/third-party-licenses", 0, 0, 0o644},
+		{"/var/lib/simple-panel", 0, 0, fs.ModeDir | 0o711},
+		{panelDir, cred.Uid, cred.Gid, fs.ModeDir | 0o700},
+		{panelDir + "/panel.db", cred.Uid, cred.Gid, 0o600},
+		{"/var/lib/simple-panel/acme", 0, 0, fs.ModeDir | 0o755},
+		{"/etc/simple-panel", 0, 0, fs.ModeDir | 0o711},
+		{"/var/log/simple-panel", 0, 0, fs.ModeDir | 0o711},
+		{"/run/simple-panel", 0, 0, fs.ModeDir | 0o755},
+		{"/run/simple-panel-web", 0, 0, fs.ModeDir | 0o755},
+		{api.SocketPath, 0, cred.Gid, fs.ModeSocket | 0o660},
+		{webSocket, cred.Uid, www, fs.ModeSocket | 0o660},
+	} {
+		checkOwner(t, f.path, f.uid, f.gid, f.mode)
+	}
+	licences, err := os.ReadFile("/usr/share/doc/simple-panel/third-party-licenses")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"modernc.org/sqlite", "golang.org/x/crypto", "rsc.io/qr", "Go standard library", "htmx", "tabler", "bootstrap"} {
+		if !strings.Contains(string(licences), want) {
+			t.Errorf("no licence of %s", want)
+		}
+	}
+	depends := output(t, "/usr/bin/dpkg-query", "-W", "-f=${Depends}", "simple-panel")
+	for _, server := range []string{"nginx", "php", "mariadb"} {
+		if strings.Contains(depends, server) {
+			t.Errorf("the package depends on %s: %s", server, depends)
+		}
+	}
+	for _, unit := range panelUnits {
+		if state := property(t, unit, "UnitFileState"); state != "enabled" {
+			t.Errorf("%s is %s", unit, state)
+		}
+	}
+
+	// serve runs as its own user, with nothing more.
+	pid := property(t, serveUnit, "MainPID")
+	status := processStatus(t, pid)
+	uid, gid := strconv.Itoa(int(cred.Uid)), strconv.Itoa(int(cred.Gid))
+	for key, want := range map[string][]string{
+		"Uid": {uid, uid, uid, uid}, "Gid": {gid, gid, gid, gid},
+		"CapEff": {"0000000000000000"}, "CapPrm": {"0000000000000000"},
+		"CapBnd": {"0000000000000000"}, "CapAmb": {"0000000000000000"},
+		"NoNewPrivs": {"1"}, "Seccomp": {"2"},
+	} {
+		if !slices.Equal(status[key], want) {
+			t.Errorf("%s of serve = %v, want %v", key, status[key], want)
+		}
+	}
+	// The group www-data can enter every site directory.
+	wwwID := strconv.Itoa(int(www))
+	u, err := user.Lookup(api.PanelUser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := u.GroupIds()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(groups, wwwID) || slices.Contains(status["Groups"], wwwID) {
+		t.Errorf("serve is a member of www-data: groups %v, of the process %v", groups, status["Groups"])
+	}
+
+	// What serve sees, it cannot change, except for the database and its own
+	// /tmp and /var/tmp.
+	// find cannot list /var/lib/simple-panel, so the database directory is named.
+	// It fails on what it may not list.
+	found, _ := exec.Command("/usr/bin/nsenter", "--target="+pid, "--mount", "--",
+		"/usr/bin/setpriv", "--reuid="+uid, "--regid="+gid, "--clear-groups", "--",
+		"/usr/bin/find", "/", panelDir, "(", "-path", "/proc", "-o", "-path", "/sys", ")", "-prune",
+		"-o", "(", "-type", "d", "-o", "-type", "f", ")", "-writable", "-print").Output()
+	writable := string(found)
+	var other []string
+	allowed := regexp.MustCompile(`^(` + panelDir + `(/.*)?|/tmp|/var/tmp)$`)
+	for line := range strings.Lines(writable) {
+		if path := strings.TrimSpace(line); !allowed.MatchString(path) {
+			other = append(other, path)
+		}
+	}
+	if len(other) > 0 || !strings.Contains(writable, panelDir+"\n") {
+		t.Errorf("serve can write to %v; all:\n%s", other, writable)
+	}
+
+	exposure := output(t, "/usr/bin/systemd-analyze", "security", "--no-pager", serveUnit)
+	m := regexp.MustCompile(`Overall exposure level for ` + serveUnit + `: ([0-9.]+)`).FindStringSubmatch(exposure)
+	if m == nil {
+		t.Fatalf("no exposure level:\n%s", exposure)
+	}
+	t.Logf("exposure level of %s: %s", serveUnit, m[1])
+	if level, err := strconv.ParseFloat(m[1], 64); err != nil || level >= 2 {
+		t.Errorf("exposure level %s, want below 2.0:\n%s", m[1], exposure)
+	}
+
+	for name, want := range map[string]string{
+		"KillMode": "process", "MemoryMax": strconv.Itoa(512 << 20), "Restart": "on-failure",
+		"TimeoutStopUSec": "15min", "OOMPolicy": "continue",
+	} {
+		if got := property(t, agentUnit, name); got != want {
+			t.Errorf("%s of the agent = %s, want %s", name, got, want)
+		}
+	}
+	if score, err := strconv.Atoi(property(t, agentUnit, "OOMScoreAdjust")); err != nil || score >= 0 {
+		t.Errorf("OOMScoreAdjust of the agent = %d, %v", score, err)
+	}
+
+	// The sockets of systemd: who may connect, and whom the agent answers.
+	nobody := credential(t, "nobody")
+	for _, path := range []string{api.SocketPath, webSocket} {
+		if answer, code := dialSocket(t, path, nobody); code != cannotConnect {
+			t.Errorf("nobody at %s: %d %q", path, code, answer)
+		}
+	}
+	if _, code := dialSocket(t, webSocket, syscall.Credential{Uid: nobody.Uid, Gid: www}); code != 0 {
+		t.Errorf("nginx cannot connect to the panel: exit code %d", code)
+	}
+	if answer, code := dialAs(t, syscall.Credential{}); code != 0 || answer != "" {
+		t.Errorf("root at the agent: %d %q", code, answer)
+	}
+	checkPanel(t, setupLink(t))
+	if status, _ := panel(t, "POST", "/login", url.Values{"login": {"admin"}}); status != 422 {
+		t.Errorf("failed login: %d", status)
+	}
+	eventually(t, "the failed login is logged with X-Real-IP", func() bool {
+		return strings.Contains(output(t, "/usr/bin/journalctl", "--output=cat", "--unit="+serveUnit), "203.0.113.9 login failed")
+	})
+
+	// A process that is killed comes back and uses the same socket.
+	for _, unit := range []string{serveUnit, agentUnit} {
+		before := property(t, unit, "MainPID")
+		output(t, "/usr/bin/systemctl", "kill", "--signal=SIGKILL", "--kill-whom=main", unit)
+		eventually(t, unit+" is restarted", func() bool {
+			pid := property(t, unit, "MainPID")
+			return pid != "0" && pid != before && property(t, unit, "ActiveState") == "active"
+		})
+	}
+	checkPanel(t, setupLink(t))
+	checkSite(t, spec)
+	checkHealthy(t, spec)
+}
+
+// The agent cannot be asked to install packages or upgrade the system yet, so
+// this runs what that takes in a service with the settings of its unit.
+func TestPackageAgentSandbox(t *testing.T) {
+	needWebBase(t)
+	freshInstall(t)
+	unit, err := os.ReadFile("/usr/lib/systemd/system/" + agentUnit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, service, _ := strings.Cut(string(unit), "[Service]\n")
+	service, _, _ = strings.Cut(service, "\n[")
+	args := []string{"--wait", "--pipe", "--collect", "--quiet", "--setenv=DEBIAN_FRONTEND=noninteractive"}
+	for line := range strings.Lines(service) {
+		line = strings.TrimSpace(line)
+		name, _, _ := strings.Cut(line, "=")
+		switch {
+		case line == "" || strings.HasPrefix(line, "#"):
+		case name == "ExecStart" || name == "Type" || name == "Restart" || name == "RestartSec":
+		default:
+			args = append(args, "--property="+line)
+		}
+	}
+	const script = `set -eux
+apt-get update
+# setuid and setgid programs, a system user, a service
+apt-get install -y --reinstall passwd
+apt-get install -y redis-server
+systemctl is-active redis-server
+# as a full upgrade does: the kernel, its initramfs and the boot loader
+apt-get install -y --reinstall "linux-image-$(uname -r)"
+sysctl --system >/dev/null
+# what the operations of the agent do
+groupadd --gid 29000 sp-sandbox
+useradd --uid 29000 --gid 29000 --no-user-group --no-create-home sp-sandbox
+userdel sp-sandbox
+printf '[Service]\nType=oneshot\nExecStart=/usr/bin/true\n' >/etc/systemd/system/sp-sandbox.service
+systemctl daemon-reload
+systemctl start sp-sandbox.service
+mkdir -p /var/www/sp-sandbox
+chown www-data:www-data /var/www/sp-sandbox
+chmod 2750 /var/www/sp-sandbox
+rm -rf /var/www/sp-sandbox
+apt-get purge -y redis-server redis-tools
+`
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/usr/bin/systemd-run", append(args, "/bin/sh", "-s")...)
+	cmd.Stdin = strings.NewReader(script)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("in the sandbox of the agent: %v\n%s", err, out)
+	}
+}
+
+// activations returns when each active service and socket was last started.
+func activations(t *testing.T) map[string]string {
+	t.Helper()
+	list := output(t, "/usr/bin/systemctl", "list-units", "--type=service,socket", "--state=active", "--plain", "--no-legend", "--full")
+	started := map[string]string{}
+	for line := range strings.Lines(list) {
+		unit := strings.Fields(line)[0]
+		started[unit] = property(t, unit, "ActiveEnterTimestampMonotonic")
+	}
+	return started
+}
+
+// checkRestarted waits until both services run the installed program again, and
+// reports other units that were restarted.
+func checkRestarted(t *testing.T, before map[string]string, version string) {
+	t.Helper()
+	for _, unit := range []string{agentUnit, serveUnit} {
+		eventually(t, unit+" runs the new program", func() bool {
+			if property(t, unit, "ActiveState") != "active" || property(t, unit, "ActiveEnterTimestampMonotonic") == before[unit] {
+				return false
+			}
+			exe, err := os.Readlink("/proc/" + property(t, unit, "MainPID") + "/exe")
+			return err == nil && exe == "/usr/bin/simple-panel"
+		})
+	}
+	if got := strings.TrimSpace(output(t, "/usr/bin/simple-panel", "version")); got != version {
+		t.Errorf("version %s, want %s", got, version)
+	}
+	now := activations(t)
+	for unit, at := range before {
+		if unit != agentUnit && unit != serveUnit && now[unit] != at {
+			t.Errorf("%s was restarted or stopped (%s, then %q)", unit, at, now[unit])
+		}
+	}
+}
+
+func TestPackageUpgrade(t *testing.T) {
+	spec := installedSite(t)
+	link := setupLink(t)
+	fpm := fpmUnit(spec) + ".service"
+	before := activations(t)
+	for _, unit := range []string{"nginx.service", fpm, agentSock, serveSock} {
+		if before[unit] == "" {
+			t.Fatalf("%s is not active before the upgrade", unit)
+		}
+	}
+	pids := property(t, "nginx.service", "MainPID") + " " + property(t, fpm, "MainPID")
+
+	installDeb(t, newDeb)
+	checkRestarted(t, before, newVersion)
+	if got := property(t, "nginx.service", "MainPID") + " " + property(t, fpm, "MainPID"); got != pids {
+		t.Errorf("nginx and PHP were restarted: %s, then %s", pids, got)
+	}
+	checkPanel(t, link)
+	checkSite(t, spec)
+	checkHealthy(t, spec)
+
+	// An upgrade while the agent works: it finishes first. The reload of nginx
+	// waits here for as long as the file exists.
+	const hold, wait = "/run/sp-test-hold", "/run/sp-test-wait.sh"
+	if err := os.WriteFile(wait, []byte("while [ -e "+hold+" ]; do sleep 0.1; done\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dropIn := "/etc/systemd/system/nginx.service.d/sp-test.conf"
+	if err := os.WriteFile(dropIn, []byte("[Service]\nExecReload=/bin/sh "+wait+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	spec.PHP.MaxExecSec = 60 // changes the virtual host
+	applied := make(chan error, 1)
+	go func() {
+		_, err := call[struct{}](t, api.OpSiteApply, spec)
+		applied <- err
+	}()
+	eventually(t, "the agent reloads nginx", func() bool { return property(t, "nginx.service", "ActiveState") == "reloading" })
+	before = activations(t)
+	agentPID := property(t, agentUnit, "MainPID")
+
+	// Downgrading takes the same path, and dpkg must not wait for the agent: the
+	// agent may be the one that runs it.
+	installDeb(t, oldDeb)
+	select {
+	case err := <-applied:
+		t.Fatalf("the operation ended early: %v", err)
+	case <-time.After(2 * time.Second):
+	}
+	if pid := property(t, agentUnit, "MainPID"); pid != agentPID {
+		t.Errorf("the agent was not left to finish: PID %s, then %s", agentPID, pid)
+	}
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-applied:
+		if err != nil {
+			t.Errorf("the operation during the upgrade: %v", err)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("the operation does not end")
+	}
+	checkRestarted(t, before, oldVersion)
+	checkPanel(t, link)
+	checkSite(t, spec)
+	checkHealthy(t, spec)
+}
+
+func TestPackageRemoveAndPurge(t *testing.T) {
+	spec := installedSite(t)
+	link := setupLink(t)
+
+	output(t, "/usr/bin/systemctl", append([]string{"stop"}, panelUnits...)...)
+	// PHP starts a worker for this request, without any help of the panel.
+	checkSite(t, spec)
+	output(t, "/usr/bin/systemctl", append([]string{"start"}, agentSock, serveSock, agentUnit, serveUnit)...)
+
+	aptGet(t, "remove", "simple-panel")
+	gone := func() {
+		t.Helper()
+		for _, unit := range panelUnits {
+			if state := property(t, unit, "ActiveState"); state == "active" {
+				t.Errorf("%s still runs", unit)
+			}
+		}
+		for _, path := range []string{"/usr/bin/simple-panel", api.SocketPath, webSocket} {
+			if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("%s is still there: %v", path, err)
+			}
+		}
+		checkSite(t, spec)
+	}
+	gone()
+	if _, err := os.Stat(panelDir + "/panel.db"); err != nil {
+		t.Errorf("remove deleted the database: %v", err)
+	}
+
+	installDeb(t, oldDeb)
+	for _, unit := range panelUnits {
+		waitActive(t, unit)
+	}
+	checkPanel(t, link)
+	checkHealthy(t, spec)
+
+	out := aptGet(t, "purge", "simple-panel")
+	if !strings.Contains(out, "Kept:") {
+		t.Errorf("purge does not say what it keeps:\n%s", out)
+	}
+	gone()
+	if _, err := os.Lstat(panelDir); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("%s is still there: %v", panelDir, err)
+	}
+	var unknown user.UnknownUserError
+	if _, err := user.Lookup(api.PanelUser); !errors.As(err, &unknown) {
+		t.Errorf("the user %s is still there: %v", api.PanelUser, err)
+	}
+	var noGroup user.UnknownGroupError
+	if _, err := user.LookupGroup(api.PanelUser); !errors.As(err, &noGroup) {
+		t.Errorf("the group %s is still there: %v", api.PanelUser, err)
+	}
+	if links, _ := filepath.Glob("/etc/systemd/system/*.wants/simple-panel*"); len(links) > 0 {
+		t.Errorf("enabled units are left: %v", links)
+	}
+	domain, name := spec.Domain.String(), spec.User.String()
+	for _, path := range []string{
+		"/var/www/" + domain + "/public/index.php",
+		"/etc/simple-panel/nginx/nginx.conf",
+		"/etc/simple-panel/nginx/sites/" + domain + ".conf",
+		"/etc/simple-panel/sites/" + domain + ".json",
+		"/etc/simple-panel/fpm/" + name + ".conf",
+		"/etc/simple-panel/tls/" + domain + "/self-signed.pem",
+		"/etc/systemd/system/sp-fpm-" + name + ".service",
+		"/var/lib/simple-panel/accounts.json",
+		"/var/log/simple-panel/sites/" + domain,
+	} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("purge: %v", err)
+		}
+	}
+	output(t, "/usr/bin/systemctl", "restart", "nginx.service", fpmUnit(spec)+".service")
+	checkSite(t, spec)
+
+	// Installed again, the panel knows the site as its own.
+	installDeb(t, oldDeb)
+	for _, unit := range panelUnits {
+		waitActive(t, unit)
+	}
+	checkHealthy(t, spec)
+	mustApply(t, spec)
+}
+
+// run.sh reboots the VM if rebootFile is there, and runs the test once more.
+func TestPackageReboot(t *testing.T) {
+	link, err := os.ReadFile(rebootFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		installedSite(t)
+		if err := os.WriteFile(rebootFile, []byte(setupLink(t)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(rebootFile); err != nil {
+		t.Fatal(err)
+	}
+	for _, unit := range panelUnits {
+		waitActive(t, unit)
+	}
+	spec := phpSpec(t, "package.test", "8.4")
+	waitActive(t, "nginx.service")
+	checkSite(t, spec)
+	checkPanel(t, string(link))
+	checkHealthy(t, spec)
+	if failed := output(t, "/usr/bin/systemctl", "list-units", "--state=failed", "--plain", "--no-legend", "sp-*", "simple-panel*"); failed != "" {
+		t.Errorf("failed units:\n%s", failed)
+	}
+	mustApply(t, spec)
+}

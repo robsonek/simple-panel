@@ -77,13 +77,17 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 	}
 	defer db.Close()
 
-	ln, err := listenWeb(o.listen, o.group)
+	ln, err := inheritedListener()
+	if ln == nil && err == nil {
+		ln, err = listenWeb(o.listen, o.group)
+	}
 	if err != nil {
 		return err
 	}
 	defer ln.Close()
 
-	// Having the listener means that no other instance runs these jobs.
+	// Having the listener means that no other instance runs these jobs: systemd
+	// starts one service per socket, and a second one cannot listen by itself.
 	agent := rpc.NewClient(o.agentSocket)
 	queue := jobs.New(db, agent)
 	if err := queue.Recover(ctx); err != nil {
@@ -118,7 +122,7 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 	}
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(ln) }()
-	log.Info("listening", "address", o.listen)
+	log.Info("listening", "address", ln.Addr().String())
 
 	select {
 	case err := <-failed:

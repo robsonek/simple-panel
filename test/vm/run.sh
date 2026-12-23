@@ -14,6 +14,8 @@
 # PORT  where dev makes the panel available on localhost: 18080 by default
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
+# For tests named *Package* it also gets two versions of the .deb in /tmp.
+# A test that leaves $reboot_file behind is run again after a reboot.
 # A clone is deleted when its test passes and kept when it fails. This script
 # never deletes any instance other than the sp-test-* clones it created.
 #
@@ -26,6 +28,7 @@ dev=sp-test-dev
 dir=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$dir/../.." && pwd)
 lima_home=${LIMA_HOME:-$HOME/.lima}
+reboot_file=/var/lib/sp-test-reboot
 
 die() {
 	echo "run.sh: $*" >&2
@@ -125,14 +128,32 @@ ensure_vm() {
 	trap - EXIT
 }
 
+# guest_arch prints the GOARCH of the VMs.
+guest_arch() {
+	case $(lima list --format '{{.Arch}}' "$base") in
+	aarch64) echo arm64 ;;
+	x86_64) echo amd64 ;;
+	*) die "unsupported architecture of $base" ;;
+	esac
+}
+
+# build_packages DIR puts two versions of the package into DIR, see
+# package_test.go.
+build_packages() {
+	local arch n
+	arch=$(guest_arch)
+	for n in "old 1" "new 2"; do
+		# shellcheck disable=SC2086 # splitting into name and number is intended
+		set -- "$1" $n
+		ARCH=$arch VERSION=1.0.0~test$3 OUT=$1/$2 "$root/scripts/build-deb.sh" &&
+			mv "$1/$2/simple-panel_1.0.0~test$3_$arch.deb" "$1/simple-panel_$2.deb" || return
+	done
+}
+
 # build_binaries DIR puts vm.test and simple-panel for the guests into DIR.
 build_binaries() {
 	local arch version
-	case $(lima list --format '{{.Arch}}' "$base") in
-	aarch64) arch=arm64 ;;
-	x86_64) arch=amd64 ;;
-	*) die "unsupported architecture of $base" ;;
-	esac
+	arch=$(guest_arch)
 	version=${VERSION:-$(git -C "$root" describe --always --dirty)}
 	(
 		cd "$root" || exit
@@ -149,6 +170,31 @@ delete_clone() {
 	esac
 }
 
+# send_files NAME BUILD_DIR copies what the tests need into the guest. A reboot
+# empties /tmp.
+send_files() {
+	local files=("$2/vm.test" "$2/simple-panel") deb
+	for deb in "$2/simple-panel_old.deb" "$2/simple-panel_new.deb"; do
+		[ ! -f "$deb" ] || files+=("$deb")
+	done
+	lima copy "${files[@]}" "$1:/tmp/"
+}
+
+# test_in NAME PATTERN
+test_in() {
+	lima shell --workdir / "$1" sudo /tmp/vm.test -test.v -test.timeout=10m "-test.run=$2"
+}
+
+# after_reboot NAME PATTERN BUILD_DIR runs the tests again after a reboot, if
+# they asked for one.
+after_reboot() {
+	local asked
+	asked=$(lima shell --workdir / "$1" sudo sh -c "[ ! -e $reboot_file ] || echo yes") || return
+	[ "$asked" = yes ] || return 0
+	echo "Rebooting $1..."
+	lima stop "$1" >&2 && lima start "$1" >&2 && send_files "$1" "$3" >&2 && test_in "$1" "$2"
+}
+
 # run_in_clone SOURCE NAME PATTERN BUILD_DIR
 # Returns 0 and deletes the clone if the tests matching PATTERN pass.
 run_in_clone() {
@@ -163,11 +209,11 @@ run_in_clone() {
 	}
 
 	if lima start "$name" >>"$log" 2>&1 &&
-		lima copy "$build/vm.test" "$build/simple-panel" "$name:/tmp/" >>"$log" 2>&1 &&
+		send_files "$name" "$build" >>"$log" 2>&1 &&
 		lima shell --workdir / "$name" sudo install -m 0755 \
 			/tmp/simple-panel /usr/bin/simple-panel >>"$log" 2>&1 &&
-		lima shell --workdir / "$name" sudo /tmp/vm.test \
-			-test.v -test.timeout=10m "-test.run=$pattern" >"$build/$name.out" 2>&1; then
+		test_in "$name" "$pattern" >"$build/$name.out" 2>&1 &&
+		after_reboot "$name" "$pattern" "$build" >>"$build/$name.out" 2>>"$log"; then
 		cat "$build/$name.out"
 		delete_clone "$name" >>"$log" 2>&1 || echo "warning: could not delete $name"
 		# go test exits 0 when nothing matches; that must not look like a pass.
@@ -267,6 +313,9 @@ run_tests() {
 	build=$root/dist/vm/$id
 	mkdir -p "$build"
 	build_binaries "$build"
+	case "$*" in
+	*Package*) build_packages "$build" ;;
+	esac
 
 	# shellcheck disable=SC2064 # expand id and build now, they are local
 	trap "interrupted '$id' '$build'" INT TERM

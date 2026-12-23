@@ -1,0 +1,25 @@
+#!/bin/sh
+# Purging deletes the database and the account of the panel, but nothing that
+# sites need: they keep working.
+set -e
+
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload || true
+fi
+[ "$1" = purge ] || exit 0
+
+deb-systemd-helper purge simple-panel-agent.socket simple-panel.socket \
+	simple-panel-agent.service simple-panel.service >/dev/null || true
+rm -rf /var/lib/simple-panel/panel
+if getent passwd simple-panel >/dev/null; then
+	userdel simple-panel
+fi
+if getent group simple-panel >/dev/null; then
+	groupdel simple-panel
+fi
+cat <<'MSG'
+Kept: the files of the sites in /var/www, their nginx and PHP-FPM configuration
+and certificates in /etc/simple-panel and /etc/systemd/system, their logs in
+/var/log/simple-panel and the record of their users in /var/lib/simple-panel.
+The sites keep working.
+MSG

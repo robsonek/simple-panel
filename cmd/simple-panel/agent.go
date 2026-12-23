@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"os/signal"
 	"os/user"
+	"path/filepath"
 	"strconv"
 	"syscall"
 
@@ -48,16 +50,35 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	if uid == 0 {
 		return fmt.Errorf("the user %s is root, which the agent never answers", userName)
 	}
-	ln, err := listenSocket(socket, gid)
+	ln, err := agentListener(socket, gid)
 	if err != nil {
 		return err
 	}
 	server := rpc.NewServer(uint32(uid), log)
 	operations.New(sysrun.Exec{}).Register(server)
-	log.Info("listening", "socket", socket, "user", userName)
+	log.Info("listening", "socket", ln.Addr().String(), "user", userName)
 	err = server.Serve(ctx, ln)
 	log.Info("stopped")
 	return err
+}
+
+// agentListener returns the socket of systemd, or else listens at path for the
+// group gid.
+func agentListener(path string, gid int) (net.Listener, error) {
+	ln, err := inheritedListener()
+	if err != nil {
+		return nil, err
+	}
+	if ln == nil {
+		return listenSocket(path, gid)
+	}
+	// Whoever can write to the directory could put their own socket in place of
+	// this one and pose as the agent.
+	if err := checkSocketDir(filepath.Dir(ln.Addr().String())); err != nil {
+		ln.Close()
+		return nil, err
+	}
+	return ln, nil
 }
 
 func lookupUser(name string) (uid, gid int, err error) {
