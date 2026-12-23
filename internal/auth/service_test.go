@@ -355,7 +355,7 @@ func TestFailedLoginsDoNotBlockALoggedInUser(t *testing.T) {
 		t.Errorf("reauth: %v", err)
 	}
 	p.sleep(totpPeriod)
-	if err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time), home); err != nil {
+	if _, err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time), home); err != nil {
 		t.Errorf("change of password: %v", err)
 	}
 	// Neither success opens the login again for whoever is guessing.
@@ -370,7 +370,8 @@ func TestSessionAttemptsAreLimitedOnTheirOwn(t *testing.T) {
 	s, _ := p.login(a)
 	bystander, _ := p.login(b)
 	change := func(current, code string) error {
-		return p.ChangePassword(t.Context(), s, current, "another horse battery", code, home)
+		_, err := p.ChangePassword(t.Context(), s, current, "another horse battery", code, home)
+		return err
 	}
 	fail := func() {
 		t.Helper()
@@ -440,8 +441,10 @@ func TestChangePassword(t *testing.T) {
 	s, own := p.login(a)
 	p.sleep(totpPeriod)
 	code := a.totp.Code(p.time)
-	change := func(current, next, code string) error {
-		return p.ChangePassword(t.Context(), s, current, next, code, home)
+	var renewed *http.Cookie
+	change := func(current, next, code string) (err error) {
+		renewed, err = p.ChangePassword(t.Context(), s, current, next, code, home)
+		return err
 	}
 
 	if err := change("wrong horse battery", newPassword, code); err != ErrInvalidCredentials {
@@ -463,10 +466,13 @@ func TestChangePassword(t *testing.T) {
 	for name, test := range map[string]struct {
 		cookie *http.Cookie
 		want   error
-	}{"own": {own, nil}, "other": {other, ErrNoSession}, "another user's": {bystander, nil}} {
+	}{"own": {renewed, nil}, "copy of the own": {own, ErrNoSession}, "other": {other, ErrNoSession}, "another user's": {bystander, nil}} {
 		if _, err := p.session(test.cookie); err != test.want {
 			t.Errorf("%s session: %v, want %v", name, err, test.want)
 		}
+	}
+	if s, _ = p.session(renewed); s == nil {
+		t.Fatal("no session")
 	}
 	if err := change(newPassword, a.password, code); err != ErrInvalidCredentials {
 		t.Errorf("the code works twice: %v", err)
@@ -486,13 +492,13 @@ func TestChangePasswordEndsTheSetupLinksOfTheAccount(t *testing.T) {
 	s, _ := p.login(a)
 	p.sleep(totpPeriod)
 	own, other, create := p.setupToken("admin"), p.setupToken("second"), p.setupToken("")
-	if err := p.ChangePassword(t.Context(), s, a.password, "short", a.totp.Code(p.time), home); err != ErrPasswordLength {
+	if _, err := p.ChangePassword(t.Context(), s, a.password, "short", a.totp.Code(p.time), home); err != ErrPasswordLength {
 		t.Fatal(err)
 	}
 	if err := p.pendingErr(own); err != nil {
 		t.Errorf("a refused change ended the link: %v", err)
 	}
-	if err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time), home); err != nil {
+	if _, err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time), home); err != nil {
 		t.Fatal(err)
 	}
 	for name, test := range map[string]struct {
@@ -516,7 +522,7 @@ func TestCredentialsAreCheckedAgainWhenTheSessionStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time), home); err != nil {
+	if _, err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", a.totp.Code(p.time), home); err != nil {
 		t.Fatal(err)
 	}
 	for _, code := range []string{a.totp.Code(p.time.Add(totpPeriod)), a.recovery[0]} {
