@@ -1,0 +1,216 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+const (
+	nginxService = "nginx.service"
+	nginxDropIn  = unitDir + "/nginx.service.d/simple-panel.conf"
+
+	// nginxMarker is the name of the marker for EnsureNginxBase. No domain is
+	// called that, because it has no dot.
+	nginxMarker = "nginx"
+)
+
+func vhostPath(domain ident.Domain) string {
+	return filepath.Join(vhostDir, domain.String()+".conf")
+}
+
+type vhostData struct {
+	Domain                ident.Domain
+	Aliases               []ident.Domain
+	Kind                  api.SiteKind
+	Enabled               bool
+	Certificate           string
+	LogDir, ACMEDir       string
+	CustomDir             string
+	Root                  string
+	Preset, Socket        string // for PHP
+	BodyMB, ReadTimeout   int    // for PHP
+	Proxy                 string
+	ProxyByName, ProxyTLS bool
+}
+
+// vhostFile is the nginx configuration of a site.
+func vhostFile(spec api.SiteSpec) file {
+	data := vhostData{
+		Domain:      spec.Domain,
+		Aliases:     spec.Aliases,
+		Kind:        spec.Kind,
+		Enabled:     spec.Enabled,
+		Certificate: certificatePath(spec.Domain),
+		LogDir:      siteLogs(spec.Domain),
+		ACMEDir:     acmeDir,
+		CustomDir:   filepath.Join(customDir, spec.Domain.String()),
+		Root:        filepath.Join(siteHome(spec.Domain), spec.PublicDir.String()),
+	}
+	if spec.PHP != nil {
+		data.Preset = spec.PHP.Preset
+		data.Socket = fpmSocket(spec.User.String())
+		data.BodyMB = bodyMB(spec.PHP.UploadMB)
+		// PHP itself does not count the time it waits for others.
+		data.ReadTimeout = spec.PHP.MaxExecSec + 30
+	}
+	if spec.Proxy != nil {
+		data.Proxy = spec.Proxy.String()
+		scheme, host, _ := strings.Cut(data.Proxy, "://")
+		data.ProxyTLS = scheme == "https"
+		// Addresses and localhost, which is in /etc/hosts, always resolve.
+		_, err := netip.ParseAddrPort(host)
+		data.ProxyByName = err != nil && !strings.HasPrefix(host, "localhost:")
+	}
+	return file{path: vhostPath(spec.Domain), data: render("site.conf", data), mode: 0o644}
+}
+
+// testNginx has nginx read the configuration. Its complaint is part of the error.
+func (a *Agent) testNginx(ctx context.Context) error {
+	_, err := a.run.Run(ctx, sysrun.Cmd{Path: nginxProgram, Args: []string{"-t", "-q", "-c", nginxConf}})
+	var exit *sysrun.ExitError
+	switch {
+	case errors.As(err, &exit):
+		return rpc.Failed("nginx rejected the configuration: "+complaint(err), err)
+	case err != nil:
+		return rpc.Failed("cannot test the configuration of nginx", err)
+	}
+	return nil
+}
+
+// reloadNginx makes nginx use a tested configuration, and starts it if it does
+// not run.
+func (a *Agent) reloadNginx(ctx context.Context) error {
+	return a.systemctl(ctx, "reload-or-restart", nginxService)
+}
+
+// EnsureNginxBase prepares the server for sites: the directories they share, a
+// main configuration for nginx that the package does not know, so that an update
+// never asks about it, and a default server that refuses unknown names. nginx
+// must be installed. If nothing needs to change, nothing is written or
+// restarted. p may be nil.
+func EnsureNginxBase(ctx context.Context, r sysrun.Runner, p rpc.Progress) error {
+	return New(r).ensureNginxBase(ctx, p)
+}
+
+// baseDirs all belong to root. Site users can pass through some of them, but
+// see no names except those they already know.
+var baseDirs = []struct {
+	path string
+	mode fs.FileMode
+}{
+	{webDir, 0o711},
+	{configDir, 0o711},
+	{fpmDir, 0o711},
+	{nginxDir, 0o700},
+	{vhostDir, 0o700},
+	{specDir, 0o700},
+	{tlsDir, 0o700},
+	{stateDir, 0o711},
+	{acmeDir, 0o755},
+	{unfinishedDir, 0o700},
+	{logDir, 0o711},
+	{siteLogDir, 0o711},
+	{nginxLogDir, 0o700},
+	{filepath.Dir(nginxDropIn), 0o755},
+}
+
+func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
+	if p == nil {
+		p = func(string) {}
+	}
+	if ok, err := a.exists(nginxProgram); err != nil {
+		return err
+	} else if !ok {
+		return errors.New("nginx is not installed")
+	}
+	for _, dir := range baseDirs {
+		if err := a.ensureDir(dir.path, dir.mode, 0, 0); err != nil {
+			return err
+		}
+	}
+	resolvers, err := a.resolvers()
+	if err != nil {
+		return err
+	}
+	conf := file{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
+		"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers,
+	})}
+	dropIn := file{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf})}
+
+	c, err := a.newChange(nginxMarker, conf, dropIn)
+	if err != nil {
+		return err
+	}
+	active, enabled, err := a.unitState(ctx, nginxService)
+	if err != nil {
+		return err
+	}
+	if active && enabled && !c.pending() {
+		return nil
+	}
+	p("Configuring nginx")
+	restarted := false
+	restart := func(ctx context.Context) error {
+		if err := a.systemctl(ctx, "daemon-reload"); err != nil {
+			return err
+		}
+		return a.systemctl(ctx, "restart", nginxService)
+	}
+	return c.commit(func() error {
+		if err := a.testNginx(ctx); err != nil {
+			return err
+		}
+		if active && !c.changed(nginxDropIn) {
+			if err := a.reloadNginx(ctx); err != nil {
+				return err
+			}
+		} else {
+			restarted = true
+			if err := restart(ctx); err != nil {
+				return err
+			}
+		}
+		return a.systemctl(ctx, "enable", nginxService)
+	}, func(ctx context.Context, restore func() error) error {
+		err := restore()
+		if restarted && active {
+			err = errors.Join(err, restart(ctx))
+		}
+		return err
+	})
+}
+
+// resolvers returns the name servers of the system in the notation of nginx.
+func (a *Agent) resolvers() ([]string, error) {
+	data, err := os.ReadFile(a.at("/etc/resolv.conf"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	var servers []string
+	for line := range strings.Lines(string(data)) {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "nameserver" {
+			continue
+		}
+		// nginx does not know zones, as in fe80::1%eth0.
+		ip, err := netip.ParseAddr(fields[1])
+		switch {
+		case err != nil || ip.Zone() != "":
+		case ip.Is6():
+			servers = append(servers, "["+ip.String()+"]")
+		default:
+			servers = append(servers, ip.String())
+		}
+	}
+	return servers, nil
+}

@@ -1,0 +1,82 @@
+package api
+
+import "github.com/robsonek/simple-panel/internal/ident"
+
+// Operations on sites. OpSiteApply takes a SiteSpec and brings the server to
+// that state, creating the site if needed. OpSiteDelete and OpSiteStatus take a
+// SiteRef. Deleting a site that does not exist succeeds.
+const (
+	OpSiteApply  = "site.apply"
+	OpSiteDelete = "site.delete"
+	OpSiteStatus = "site.status"
+
+	// OpPHPList takes an empty object and returns a PHPList.
+	OpPHPList = "php.list"
+)
+
+// SiteKind says what answers the requests for a site.
+type SiteKind string
+
+const (
+	KindPHP    SiteKind = "php"
+	KindStatic SiteKind = "static"
+	KindProxy  SiteKind = "proxy"
+)
+
+// Values of PHPSpec.Preset.
+const (
+	PresetGeneral   = "general"
+	PresetWordPress = "wordpress"
+	PresetLaravel   = "laravel"
+)
+
+// SiteSpec is the complete description of a site.
+type SiteSpec struct {
+	Domain    ident.Domain
+	User      ident.SiteUser // ident.DeriveSiteUser(Domain)
+	Kind      SiteKind
+	Aliases   []ident.Domain     // at most 50, each used by no other site
+	PublicDir ident.PublicDir    // ignored for KindProxy
+	Enabled   bool               // a disabled site answers with status 503
+	PHP       *PHPSpec           // for KindPHP only
+	Proxy     *ident.ProxyTarget // for KindProxy only
+	Access    AccessSpec
+	TLS       TLSSpec
+}
+
+// PHPSpec configures the PHP-FPM process of a site.
+type PHPSpec struct {
+	Version      ident.PHPVersion
+	Preset       string
+	MemoryMB     int // memory_limit, 64 to 4096
+	UploadMB     int // largest uploaded file, 1 to 2048
+	MaxExecSec   int // max_execution_time, 10 to 3600
+	MaxInputVars int // max_input_vars, 1000 to 100000
+	MaxChildren  int // requests served at the same time, 1 to 200
+}
+
+// AccessSpec restricts and redirects requests. It has no settings yet.
+type AccessSpec struct{}
+
+// TLSSpec selects the certificate. It has no settings yet: every site has a
+// self-signed one.
+type TLSSpec struct{}
+
+// SiteRef names a site.
+type SiteRef struct{ Domain ident.Domain }
+
+// SiteState describes a site as it is on the server.
+type SiteState struct {
+	// Exists reports whether a SiteSpec was applied and the site not deleted.
+	Exists bool
+	// Drift lists what differs from the last applied SiteSpec. Applying the site
+	// again repairs it.
+	Drift []string
+	// Attention, if not empty, says why the site needs somebody to act.
+	Attention string
+}
+
+// PHPList is the result of OpPHPList.
+type PHPList struct {
+	Versions []ident.PHPVersion // installed ones, oldest first
+}

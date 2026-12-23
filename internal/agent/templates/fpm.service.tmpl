@@ -1,0 +1,30 @@
+# Managed by simple-panel; changes are overwritten.
+[Unit]
+Description=PHP {{.Version}} for {{.Domain}}
+Requires={{.Unit}}.socket
+After=network.target {{.Unit}}.socket
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User={{.User}}
+Group={{.User}}
+# How PHP-FPM learns that systemd has opened its socket as descriptor 3.
+Environment=FPM_SOCKETS={{.Socket}}=3
+ExecStart=/usr/sbin/php-fpm{{.Version}} --nodaemonize --fpm-config {{.Pool}}
+ExecReload=/bin/kill -USR2 $MAINPID
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=5s
+TasksMax=1024
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths={{.Home}} {{.LogDir}}
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

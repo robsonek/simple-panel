@@ -1,0 +1,15 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# The socket and its directory belong to root. If PHP-FPM opened the socket, the
+# site could replace it by a link to the socket of another site, and nginx would
+# have that site's PHP run a script of this one.
+[Unit]
+Description=PHP socket for {{.Domain}}
+
+[Socket]
+ListenStream={{.Socket}}
+SocketUser=root
+SocketGroup=www-data
+SocketMode=0660
+RemoveOnStop=yes
+TriggerLimitIntervalSec=0

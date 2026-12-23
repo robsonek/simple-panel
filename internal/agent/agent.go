@@ -1,0 +1,241 @@
+// Package agent implements the operations of the root agent. It trusts neither
+// the web process, whose requests it validates itself, nor the sites, whose
+// directories it only enters through sysrun.SiteFS.
+//
+// A site consists of a system user, /var/www/<domain>, a virtual host of nginx
+// and, for PHP, an own PHP-FPM service. What was last applied is kept in
+// /etc/simple-panel/sites/<domain>.json.
+package agent
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"text/template"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+const (
+	webDir    = "/var/www"
+	configDir = "/etc/simple-panel"
+	nginxDir  = configDir + "/nginx"
+	nginxConf = nginxDir + "/nginx.conf"
+	vhostDir  = nginxDir + "/sites"
+	tlsDir    = configDir + "/tls"
+	fpmDir    = configDir + "/fpm"
+	specDir   = configDir + "/sites"
+	unitDir   = "/etc/systemd/system"
+
+	stateDir      = "/var/lib/simple-panel"
+	acmeDir       = stateDir + "/acme"
+	unfinishedDir = stateDir + "/unfinished"
+
+	logDir      = "/var/log/simple-panel"
+	nginxLogDir = logDir + "/nginx"
+	siteLogDir  = logDir + "/sites"
+
+	// customDir has a directory per domain with nginx directives that only root
+	// can add. The panel never writes there.
+	customDir = "/etc/nginx/simple-panel.d"
+
+	nginxProgram = "/usr/sbin/nginx"
+	systemctl    = "/usr/bin/systemctl"
+
+	// webUser runs the nginx workers. Its group has the same name.
+	webUser = "www-data"
+)
+
+// Agent performs the operations.
+type Agent struct {
+	run sysrun.Runner
+
+	// Tests set these to work in a directory of their own without being root.
+	root  string
+	owner func(uid, gid int) (int, int)
+}
+
+// New returns an Agent that starts programs with r.
+func New(r sysrun.Runner) *Agent {
+	return &Agent{run: r, owner: func(uid, gid int) (int, int) { return uid, gid }}
+}
+
+// Register adds the operations to s.
+func (a *Agent) Register(s *rpc.Server) {
+	rpc.Handle(s, api.OpSiteApply, a.applySite)
+	rpc.Handle(s, api.OpSiteDelete, a.deleteSite)
+	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
+	rpc.HandleRead(s, api.OpPHPList, a.listPHP)
+}
+
+// at returns where a path of the server is, which only differs in tests.
+func (a *Agent) at(path string) string { return filepath.Join(a.root, path) }
+
+// exists reports whether there is anything at path, without following it if it
+// is a link.
+func (a *Agent) exists(path string) (bool, error) {
+	_, err := os.Lstat(a.at(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+//go:embed templates
+var templateFiles embed.FS
+
+var templates = template.Must(template.New("").Option("missingkey=error").ParseFS(templateFiles, "templates/*.tmpl"))
+
+// render fills in a template. The values are validated identifiers, numbers and
+// constants, so they need no escaping.
+func render(name string, data any) []byte {
+	var b bytes.Buffer
+	if err := templates.ExecuteTemplate(&b, name+".tmpl", data); err != nil {
+		panic(err) // the template does not fit its data
+	}
+	return b.Bytes()
+}
+
+// file is a file as it should be. It is in a directory that belongs to root.
+type file struct {
+	path     string
+	data     []byte
+	mode     fs.FileMode
+	uid, gid int
+}
+
+// check returns how the file on disk differs from f, or "".
+func (a *Agent) check(f file) (string, error) {
+	data, err := os.ReadFile(a.at(f.path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return f.path + " is missing", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !bytes.Equal(data, f.data) {
+		return f.path + " was changed", nil
+	}
+	return a.checkOwner(f.path, f.mode, f.uid, f.gid)
+}
+
+// checkOwner returns what is wrong with the owner and mode of path, or "".
+func (a *Agent) checkOwner(path string, mode fs.FileMode, uid, gid int) (string, error) {
+	info, err := os.Lstat(a.at(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return path + " is missing", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	uid, gid = a.owner(uid, gid)
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return "", fmt.Errorf("%s: owner unknown", path)
+	}
+	if info.Mode() != mode || int(st.Uid) != uid || int(st.Gid) != gid {
+		return path + " has another owner or mode", nil
+	}
+	return "", nil
+}
+
+// ensureDir creates a directory with this owner and mode, or gives them to the
+// existing one. Nobody but root may be able to change its parent.
+func (a *Agent) ensureDir(path string, mode fs.FileMode, uid, gid int) error {
+	full := a.at(path)
+	err := os.Mkdir(full, 0o700)
+	if errors.Is(err, fs.ErrExist) {
+		info, statErr := os.Lstat(full)
+		if statErr != nil {
+			return statErr
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s is not a directory", path)
+		}
+		wrong, checkErr := a.checkOwner(path, fs.ModeDir|mode, uid, gid)
+		if checkErr != nil || wrong == "" {
+			return checkErr
+		}
+	} else if err != nil {
+		return err
+	}
+	uid, gid = a.owner(uid, gid)
+	if err := os.Lchown(full, uid, gid); err != nil {
+		return err
+	}
+	return os.Chmod(full, mode)
+}
+
+// writeFile writes a single file outside of any transaction.
+func (a *Agent) writeFile(f file) error {
+	uid, gid := a.owner(f.uid, f.gid)
+	return sysrun.WriteFile(a.at(f.path), f.data, f.mode, uid, gid)
+}
+
+// remove deletes a file. It is not an error if there is none.
+func (a *Agent) remove(path string) error {
+	err := os.Remove(a.at(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// systemctl runs systemctl, which must succeed.
+func (a *Agent) systemctl(ctx context.Context, args ...string) error {
+	_, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: args})
+	return withStderr(err)
+}
+
+// withStderr adds what a program complained about. It is only for programs that
+// know nothing secret.
+func withStderr(err error) error {
+	if msg := complaint(err); msg != "" {
+		return fmt.Errorf("%w: %s", err, msg)
+	}
+	return err
+}
+
+// complaint is the end of what a failed program wrote to stderr.
+func complaint(err error) string {
+	var exit *sysrun.ExitError
+	if !errors.As(err, &exit) {
+		return ""
+	}
+	msg := strings.TrimSpace(exit.Stderr)
+	if len(msg) > 2000 {
+		msg = "..." + msg[len(msg)-2000:]
+	}
+	return msg
+}
+
+// An operation that was interrupted leaves a marker in unfinishedDir. Files that
+// look right are then no proof that the services have read them.
+const (
+	markApply  = "apply"
+	markDelete = "delete"
+)
+
+func markerPath(name string) string { return filepath.Join(unfinishedDir, name) }
+
+// unfinished returns the kind of the interrupted operation, or "".
+func (a *Agent) unfinished(name string) (string, error) {
+	data, err := os.ReadFile(a.at(markerPath(name)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return string(data), err
+}
+
+func (a *Agent) mark(name, kind string) error {
+	return a.writeFile(file{path: markerPath(name), data: []byte(kind), mode: 0o600})
+}

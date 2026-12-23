@@ -33,6 +33,9 @@ func TestMain(m *testing.M) {
 	if path := os.Getenv(dialEnv); path != "" {
 		os.Exit(dialMain(path))
 	}
+	if op := os.Getenv(agentCallEnv); op != "" {
+		os.Exit(agentCallMain(op))
+	}
 	if os.Getenv(prepareWebEnv) != "" {
 		if err := prepareWeb(); err != nil {
 			fmt.Fprintln(os.Stderr, err)

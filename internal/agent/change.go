@@ -1,0 +1,92 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// change replaces several files and has the services read them. Either all of it
+// happens, or the previous files come back. If the agent is killed in between,
+// a marker stays behind; the next change with the same name then treats every
+// file as changed, because nobody knows what the services have read.
+type change struct {
+	a           *Agent
+	name        string // of the marker
+	files       []file
+	differ      map[string]bool // by path
+	interrupted bool
+	txn         sysrun.Txn
+}
+
+// newChange compares files with those on disk. They will be written in the given
+// order, in which each must only refer to earlier ones: other sites need a valid
+// configuration even if the agent is killed in between.
+func (a *Agent) newChange(name string, files ...file) (*change, error) {
+	kind, err := a.unfinished(name)
+	if err != nil {
+		return nil, err
+	}
+	c := &change{a: a, name: name, files: files, differ: map[string]bool{}, interrupted: kind != ""}
+	for _, f := range files {
+		wrong, err := a.check(f)
+		if err != nil {
+			return nil, err
+		}
+		if wrong != "" {
+			c.differ[f.path] = true
+		}
+	}
+	return c, nil
+}
+
+// changed reports whether services have to read any of paths again.
+func (c *change) changed(paths ...string) bool {
+	for _, path := range paths {
+		if c.interrupted || c.differ[path] {
+			return true
+		}
+	}
+	return false
+}
+
+// pending reports whether there is anything to do.
+func (c *change) pending() bool { return c.interrupted || len(c.differ) > 0 }
+
+// commit writes the files and calls activate, which tests them and has the
+// services read them. If that fails, undo has to call restore, which puts the
+// previous files back, and to make the services use those again.
+func (c *change) commit(activate func() error, undo func(ctx context.Context, restore func() error) error) error {
+	if err := c.a.mark(c.name, markApply); err != nil {
+		return err
+	}
+	err := c.write()
+	if err == nil {
+		err = activate()
+	}
+	if err == nil {
+		return c.a.remove(markerPath(c.name))
+	}
+	// The end of the caller's context may be the reason for the failure.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if undoErr := undo(ctx, c.txn.Rollback); undoErr != nil || c.interrupted {
+		return errors.Join(err, undoErr) // the marker stays
+	}
+	return errors.Join(err, c.a.remove(markerPath(c.name)))
+}
+
+func (c *change) write() error {
+	for _, f := range c.files {
+		if !c.differ[f.path] {
+			continue
+		}
+		uid, gid := c.a.owner(f.uid, f.gid)
+		if err := c.txn.WriteOwned(c.a.at(f.path), f.data, f.mode, uid, gid); err != nil {
+			return err
+		}
+	}
+	return nil
+}

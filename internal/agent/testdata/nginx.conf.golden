@@ -1,0 +1,62 @@
+# Managed by simple-panel; changes are overwritten.
+# Directives of your own for one site belong in /etc/nginx/simple-panel.d/DOMAIN/*.conf.
+user www-data;
+worker_processes auto;
+worker_rlimit_nofile 65536;
+pid /run/nginx.pid;
+error_log /var/log/simple-panel/nginx/error.log warn;
+
+events {
+    worker_connections 4096;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    access_log /var/log/simple-panel/nginx/access.log;
+
+    sendfile on;
+    tcp_nopush on;
+    server_tokens off;
+    # For many names of the greatest possible length.
+    server_names_hash_bucket_size 512;
+    server_names_hash_max_size 8192;
+
+    # nginx can enter every site directory. Without this a site could link to the
+    # files of another one, or of the system, and have nginx serve them.
+    disable_symlinks if_not_owner;
+
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_min_length 256;
+    gzip_types text/plain text/css text/javascript text/xml application/javascript application/json application/ld+json application/manifest+json application/xml application/rss+xml application/atom+xml image/svg+xml;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    # From /etc/resolv.conf, for the names of proxy targets.
+    resolver 127.0.0.53;
+
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ""      "";
+    }
+
+    # Names that no site has.
+    server {
+        listen 80 default_server;
+        listen [::]:80 default_server;
+        listen 443 ssl default_server;
+        listen [::]:443 ssl default_server;
+        server_name _;
+        ssl_reject_handshake on;
+        return 444;
+    }
+
+    include /etc/simple-panel/nginx/sites/*.conf;
+}

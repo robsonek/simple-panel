@@ -11,8 +11,10 @@ import (
 	"strconv"
 	"syscall"
 
+	operations "github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // agent runs the root agent until SIGTERM, SIGINT or the end of ctx.
@@ -51,6 +53,7 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 		return err
 	}
 	server := rpc.NewServer(uint32(uid), log)
+	operations.New(sysrun.Exec{}).Register(server)
 	log.Info("listening", "socket", socket, "user", userName)
 	err = server.Serve(ctx, ln)
 	log.Info("stopped")
