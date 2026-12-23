@@ -916,6 +916,107 @@ func TestBackupDuringAnUpgrade(t *testing.T) {
 	}
 }
 
+// The agent is restarted while somebody waits for a restore. One that still waits for its turn
+// must never begin, and one that has begun must come to its end. The name makes run.sh bring
+// the package, whose service the agent runs in.
+func TestPackageAgentRestartDuringARestore(t *testing.T) {
+	installedSite(t)
+	needBackups(t)
+	spec, password := shop(t, "shop.test", "8.4", "shop")
+	mustRun(t, "backup", "run")
+	first := siteBackups(t, spec).Snapshots[0]
+	changeShop(t, spec, "shop", password)
+	unit := "simple-panel-restore-" + spec.User.String() + ".service"
+	restore := func() chan error {
+		done := make(chan error, 1)
+		go func() {
+			_, err := call[struct{}](t, api.OpBackupRestore, api.BackupRestore{Site: spec.Domain, Place: first.Place, Snapshot: first.ID, Files: true, Databases: true})
+			done <- err
+		}()
+		return done
+	}
+	answer := func(done chan error, want string) {
+		t.Helper()
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("answer %v, want %q", err, want)
+			}
+		case <-time.After(time.Minute):
+			t.Fatal("no answer")
+		}
+	}
+
+	// As during a backup of the site.
+	busy, err := os.OpenFile("/run/simple-panel-site-"+spec.User.String()+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	if err := syscall.Flock(int(busy.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	done := restore()
+	select {
+	case err := <-done:
+		t.Fatalf("the restore does not wait: %v", err)
+	case <-time.After(5 * time.Second):
+	}
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	answer(done, "the operation was not started")
+	if err := syscall.Flock(int(busy.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(15 * time.Second)
+	if log := output(t, "/usr/bin/journalctl", "--no-pager", "--quiet", "--output=cat", "--unit="+unit); log != "" {
+		t.Errorf("a restore has begun for which nobody waits:\n%s", log)
+	}
+	checkShop(t, spec, "apple,pear two")
+	if last := siteBackups(t, spec).LastRestore; last != nil {
+		t.Errorf("the last restore: %+v", last)
+	}
+
+	// The agent gives its operations 30 seconds, so PHP takes longer than that to start.
+	slow := "/etc/systemd/system/" + fpmUnit(spec) + ".service.d"
+	if err := os.MkdirAll(slow, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(slow+"/slow.conf", []byte("[Service]\nExecStartPre=/usr/bin/sleep 60\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	done = restore()
+	journal := "/var/lib/simple-panel/backup/restore/" + spec.User.String() + "/journal.json"
+	if !becomes(time.Minute, func() bool {
+		data, _ := os.ReadFile(journal)
+		return strings.Contains(string(data), `"replacing"`)
+	}) {
+		t.Fatal("the restore does not come to the replacement")
+	}
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	answer(done, "The agent was stopped, but the restore goes on")
+	if state := property(t, unit, "ActiveState"); state != "active" {
+		t.Fatalf("the restore is %s:\n%s", state, output(t, "/usr/bin/journalctl", "--no-pager", "--unit="+unit))
+	}
+	if list := siteBackups(t, spec); !list.Running || list.LastRestore == nil || !list.LastRestore.Ended.IsZero() {
+		t.Errorf("while it runs: %v %+v", list.Running, list.LastRestore)
+	}
+	if !becomes(2*time.Minute, func() bool { return property(t, unit, "ActiveState") != "active" }) {
+		t.Fatal("the restore does not end")
+	}
+	if last := siteBackups(t, spec).LastRestore; last == nil || last.Ended.IsZero() || last.Error != "" {
+		t.Errorf("the last restore: %+v", last)
+	}
+	if err := os.RemoveAll(slow); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	checkShop(t, spec, "apple one")
+	checkObjects(t, spec, "shop", password)
+	checkHealthy(t, spec)
+	checkNoLeftovers(t)
+}
+
 // expected is what a server had before it was lost, for TestDisasterRecovery.
 type expected struct{ RecoveryKey, Password, SitePassword string }
 
