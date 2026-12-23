@@ -280,7 +280,7 @@ func TestRulesOfTheFirewallAndThePresentSession(t *testing.T) {
 		{"allow 22/tcp\nallow from 2001:db8::/32", "4", home, keeps, keeps, keeps},
 		// Against somebody.
 		{"deny 22", "", office, stops, stops, stops},
-		{"deny 22", "6", office, opens, opens, opens},
+		{"deny 22", "6", office, stops, stops, stops},
 		{"deny from 192.0.2.9\nallow 22/tcp", "", office, stops, stops, stops},
 		{"allow 22/tcp\ndeny from 192.0.2.9", "", office, keeps, keeps, keeps},
 		{"deny in on eth0\nallow 22/tcp", "", office, stops, keeps, stops},
@@ -299,10 +299,17 @@ func TestRulesOfTheFirewallAndThePresentSession(t *testing.T) {
 				h.halves = map[string]string{strings.TrimSpace(rules[0]): tt.half}
 			}
 			h.inSession(tt.client, 22)
-			before := h.snapshot()
+			open := func() bool {
+				present, err := h.added(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				return present.port("22/tcp").open
+			}
+			before, was := h.snapshot(), open()
 			err := h.Check(t.Context())
 			if want == stops {
-				if err == nil || !strings.Contains(err.Error(), "you could lock yourself out") || !maps.Equal(before, h.snapshot()) || !slices.Equal(h.rules, rules) {
+				if err == nil || !strings.Contains(err.Error(), "you could lock yourself out") && !strings.Contains(err.Error(), "closes port 22/tcp") || !maps.Equal(before, h.snapshot()) || !slices.Equal(h.rules, rules) {
 					t.Errorf("%s: %v, rules %q", name, err, h.rules)
 				}
 				continue
@@ -316,15 +323,11 @@ func TestRulesOfTheFirewallAndThePresentSession(t *testing.T) {
 			if err := h.firewall(t.Context()); err != nil || !h.filtering || h.allows {
 				t.Errorf("%s: %v, on %v, lets everybody in %v", name, err, h.filtering, h.allows)
 			}
-			opened := slices.Contains(h.rules, "ufw allow 22/tcp comment 'simple-panel: SSH'\n") && len(h.halves) == 0
-			if tt.half != "" && !strings.HasPrefix(tt.rules, "allow 22/tcp") {
-				opened = slices.Contains(h.rules, "ufw allow 22/tcp comment 'simple-panel: SSH'\n")
-			}
-			if opened != (want == opens) {
-				t.Errorf("%s: opened for everybody: %v, rules %q", name, opened, h.rules)
+			if is := open(); is != (was || want == opens) || was && want == opens {
+				t.Errorf("%s: open for everybody: %v, before %v, rules %q", name, is, was, h.rules)
 			}
 			for _, rule := range rules {
-				if !slices.Contains(h.rules, rule) && want == keeps {
+				if !slices.Contains(h.rules, rule) {
 					t.Errorf("%s: %q is gone", name, rule)
 				}
 			}
@@ -387,7 +390,7 @@ func TestSetupOverIPv6WithoutRulesForIt(t *testing.T) {
 	for client, goesOn := range map[string]bool{office: true, office6: false} {
 		h := newHost(t)
 		h.write(ufw, "")
-		h.rules, h.settings = []string{"ufw allow 22/tcp\n"}, "IPV6=no\n"
+		h.rules, h.settings = []string{"ufw allow 22/tcp\n"}, map[bool]string{true: "IPV6=no\n", false: "# IPV6=yes\n"}[goesOn] // without a line it is off
 		h.inSession(client, 22)
 		if err := h.Check(t.Context()); (err == nil) != goesOn || err != nil && !strings.Contains(err.Error(), "IPV6=no") {
 			t.Errorf("%s: %v", client, err)
@@ -396,6 +399,73 @@ func TestSetupOverIPv6WithoutRulesForIt(t *testing.T) {
 			h.record = new(record)
 			if err := h.firewall(t.Context()); err != nil || !slices.Contains(h.rules, "ufw allow 22/tcp\n") {
 				t.Errorf("%v, rules %q", err, h.rules)
+			}
+		}
+	}
+}
+
+// What the owner has chosen for one half of a rule counts. ufw would replace it by the
+// rule of the setup.
+func TestHalvesOfTheOwnerAreNeverReplaced(t *testing.T) {
+	type half struct{ rule, family string }
+	for name, tt := range map[string]struct {
+		halves  []half
+		port    string // of the reason, "" if the setup goes on
+		closing half
+		want    []string // rules afterwards
+	}{
+		"IPv6 denied":               {[]half{{"ufw allow 22/tcp", "4"}, {"ufw deny 22/tcp", "6"}}, "22/tcp", half{"ufw deny 22/tcp", "IPv6"}, nil},
+		"IPv4 rejected, with a log": {[]half{{"ufw reject log 443/udp", "4"}, {"ufw allow 443/udp", "6"}}, "443/udp", half{"ufw reject log 443/udp", "IPv4"}, nil},
+		"denied, nothing else":      {[]half{{"ufw deny 80/tcp", "6"}}, "80/tcp", half{"ufw deny 80/tcp", "IPv6"}, nil},
+		"denied for every protocol": {[]half{{"ufw deny 8443", "6"}}, "8443/tcp", half{"ufw deny 8443", "IPv6"}, nil},
+		"both denied":               {[]half{{"ufw deny 22/tcp", "46"}}, "22/tcp", half{"ufw deny 22/tcp", "IPv4"}, nil},
+		// The other half gets what this one has.
+		"a limit":              {[]half{{"ufw limit 22/tcp comment 'mine'", "6"}}, "", half{}, []string{"ufw limit 22/tcp comment 'mine'\n"}},
+		"a limit for websites": {[]half{{"ufw limit log 443/tcp", "4"}}, "", half{}, []string{"ufw limit log 443/tcp\n"}},
+		"a log":                {[]half{{"ufw allow log 80/tcp", "4"}}, "", half{}, []string{"ufw allow log 80/tcp\n"}},
+		"each half for itself": {[]half{{"ufw limit 22/tcp", "4"}, {"ufw allow 22/tcp", "6"}}, "", half{}, []string{"ufw limit 22/tcp\n", "ufw allow 22/tcp\n"}},
+		// It comes too late to close anything.
+		"denied behind an open port": {[]half{{"ufw allow 22/tcp", "46"}, {"ufw deny 22", "6"}}, "", half{}, []string{"ufw allow 22/tcp\n", "ufw deny 22\n"}},
+	} {
+		h := newHost(t)
+		h.write(ufw, "")
+		h.halves = map[string]string{}
+		for _, half := range tt.halves {
+			h.rules = append(h.rules, half.rule+"\n")
+			if text, _, _ := strings.Cut(half.rule, " comment "); half.family != "46" {
+				h.halves[text] = half.family
+			}
+		}
+		before, rules, halves := h.snapshot(), slices.Clone(h.rules), maps.Clone(h.halves)
+		err := h.Check(t.Context())
+		if tt.port != "" {
+			want := fmt.Sprintf("the firewall rule %q closes port %s for %s, which this server needs; to remove it, run: ufw delete %s", tt.closing.rule, tt.port, tt.closing.family, strings.TrimPrefix(tt.closing.rule, "ufw "))
+			if err == nil || !strings.Contains(err.Error(), want) || !maps.Equal(before, h.snapshot()) {
+				t.Errorf("%s: no %q in %v", name, want, err)
+			}
+			// Also if the rule comes while the setup runs.
+			h.record = new(record)
+			if err := h.firewall(t.Context()); err == nil || !strings.Contains(err.Error(), want) || h.filtering {
+				t.Errorf("%s, later: %v, on %v", name, err, h.filtering)
+			}
+			for _, rule := range rules {
+				if text := strings.TrimSpace(rule); !slices.Contains(h.rules, rule) || h.halves[text] != halves[text] {
+					t.Errorf("%s: %q was changed: %q %v", name, rule, h.rules, h.halves)
+				}
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		h.record = new(record)
+		if err := h.firewall(t.Context()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		for _, rule := range tt.want {
+			if !slices.Contains(h.rules, rule) {
+				t.Errorf("%s: no %q in %q", name, rule, h.rules)
 			}
 		}
 	}

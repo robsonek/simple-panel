@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,6 +28,28 @@ func (h *host) field(label string) string {
 		h.t.Fatalf("no %q in:\n%s", label, h.out)
 	}
 	return m[1]
+}
+
+// Behind that proxy, one stranger can have everybody blocked.
+func TestTheNameOfThePanelMustNotBeProxied(t *testing.T) {
+	for address, want := range map[string]string{
+		"203.0.113.7": "If the DNS of panel.example.com is at Cloudflare, leave its proxy off",
+		"104.16.0.1":  "Warning: panel.example.com leads to the proxy of Cloudflare",
+	} {
+		h := newHost(t)
+		h.dns = map[string][]netip.Addr{"panel.example.com": {netip.MustParseAddr(address)}}
+		h.mustSetup(answers())
+		if out := h.out.String(); !strings.Contains(out, want) || strings.Count(out, "Cloudflare") < 1 {
+			t.Errorf("%s: no %q in\n%s", address, want, out)
+		}
+	}
+	h := newHost(t)
+	a := answers()
+	a.Domain = ident.Domain{}
+	h.mustSetup(a)
+	if strings.Contains(h.out.String(), "Cloudflare") {
+		t.Errorf("a panel without a name:\n%s", h.out)
+	}
 }
 
 func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {

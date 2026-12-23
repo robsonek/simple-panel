@@ -424,14 +424,21 @@ func (s *Setup) removeReplacedKeys(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if user != nil && !r.Created {
-			s.note(fmt.Sprintf("The SSH key %s of an earlier run may still let somebody in as %s. If you do not want that, remove it from %s", r.Key, r.User, filepath.Join(user.home, authorizedKeys)))
-		} else if user != nil {
+		switch {
+		case user == nil:
+		case r.Created:
 			if err := s.removeKey(ctx, *user, r.Key); err != nil {
 				return fmt.Errorf("remove the SSH key that an earlier run has given to %s: %w", r.User, err)
 			}
 			if r.User != s.record.AdminUser {
 				s.note(fmt.Sprintf("The user %s of an earlier run stays, but nobody can log in as him. To delete him, run: userdel --remove %s", r.User, r.User))
+			}
+		default:
+			// The earlier run may have ended before it got to the key.
+			if _, lines, err := s.linesOf(ctx, *user); err != nil {
+				return err
+			} else if slices.ContainsFunc(lines, func(line string) bool { return isKey(line, r.Key) }) {
+				s.note(fmt.Sprintf("The SSH key %s of an earlier run may still let somebody in as %s. If you do not want that, remove it from %s", r.Key, r.User, filepath.Join(user.home, authorizedKeys)))
 			}
 		}
 		next := *s.record
@@ -488,16 +495,21 @@ func (s *Setup) addKey(ctx context.Context, user account, key ident.SSHKey) erro
 	return home.WriteFile(ctx, authorizedKeys, append(present, key.String()+"\n"...), 0o600)
 }
 
-// removeKey takes a key from the user, if he has it.
-func (s *Setup) removeKey(ctx context.Context, user account, key ident.SSHKey) error {
+// linesOf returns the lines of keysOf, also for a user without a home directory.
+func (s *Setup) linesOf(ctx context.Context, user account) (home sysrun.SiteFS, lines []string, err error) {
 	if ok, err := s.exists(user.home); !ok || err != nil {
-		return err
+		return home, nil, err
 	}
 	home, present, err := s.keysOf(ctx, user)
+	return home, strings.SplitAfter(string(present), "\n"), err
+}
+
+// removeKey takes a key from the user, if he has it.
+func (s *Setup) removeKey(ctx context.Context, user account, key ident.SSHKey) error {
+	home, lines, err := s.linesOf(ctx, user)
 	if err != nil {
 		return err
 	}
-	lines := strings.SplitAfter(string(present), "\n")
 	left := slices.DeleteFunc(slices.Clone(lines), func(line string) bool { return isKey(line, key) })
 	if len(left) == len(lines) {
 		return nil
