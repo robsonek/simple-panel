@@ -856,7 +856,7 @@ func TestShutdown(t *testing.T) {
 		if o := <-running; o.err != nil || o.res != "done" {
 			t.Errorf("running write = %+v, want it to finish", o)
 		}
-		if e := asError(t, (<-queued).err, CodeFailed); !strings.Contains(e.Message, "shutting down") {
+		if e := asError(t, (<-queued).err, CodeNotStarted); !strings.Contains(e.Message, "shutting down") {
 			t.Errorf("queued write: message %q", e.Message)
 		}
 		asError(t, (<-read).err, CodeFailed)

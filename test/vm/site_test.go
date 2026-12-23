@@ -38,13 +38,23 @@ import (
 // as the panel user: "OP JSON". It prints the result or the error.
 const agentCallEnv = "SP_TEST_CALL"
 
+// giveUpEnv makes it take the request back if the operation has not started after
+// this duration.
+const giveUpEnv = "SP_TEST_GIVE_UP"
+
 func agentCallMain(op string) int {
 	var req json.RawMessage
 	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	result, err := rpc.Call[json.RawMessage, json.RawMessage](context.Background(), rpc.NewClient(api.SocketPath), op, req, nil)
+	start := context.Background()
+	if after, err := time.ParseDuration(os.Getenv(giveUpEnv)); err == nil {
+		var cancel context.CancelFunc
+		start, cancel = context.WithTimeout(start, after)
+		defer cancel()
+	}
+	result, err := rpc.CallWithin[json.RawMessage, json.RawMessage](context.Background(), start, rpc.NewClient(api.SocketPath), op, req, nil)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -54,7 +64,7 @@ func agentCallMain(op string) int {
 }
 
 // call runs an operation of the running agent as the panel user.
-func call[Resp any](t *testing.T, op string, req any) (Resp, error) {
+func call[Resp any](t *testing.T, op string, req any, env ...string) (Resp, error) {
 	t.Helper()
 	var resp Resp
 	cred := credential(t, api.PanelUser)
@@ -63,7 +73,7 @@ func call[Resp any](t *testing.T, op string, req any) (Resp, error) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("/proc/self/exe")
-	cmd.Env = []string{agentCallEnv + "=" + op}
+	cmd.Env = append([]string{agentCallEnv + "=" + op}, env...)
 	cmd.Dir = "/"
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &cred}
 	cmd.Stdin = strings.NewReader(string(body))
