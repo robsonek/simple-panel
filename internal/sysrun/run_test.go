@@ -244,6 +244,46 @@ func TestRunCancelWithBlockedStdout(t *testing.T) {
 	}
 }
 
+// Until Run has stopped looking for a cancellation, no other program may get the ID of
+// the process group that it would kill, even if nobody is left in that group.
+func TestRunKeepsTheGroupIDWhileItWaits(t *testing.T) {
+	w := heldWriter{make(chan string, 1), make(chan struct{})}
+	c := helperCmd(t, "pid")
+	c.Stdout = w
+	done := make(chan error, 1)
+	go func() {
+		_, err := Exec{}.Run(t.Context(), c)
+		done <- err
+	}()
+	pid, err := strconv.Atoi(strings.TrimSpace(<-w.text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(500 * time.Millisecond) // the program ends meanwhile
+	if err := syscall.Kill(pid, 0); err != nil {
+		t.Errorf("the ID %d is free although Run may still kill the group: %v", pid, err)
+	}
+	close(w.release)
+	if err := <-done; err != nil {
+		t.Errorf("error = %v", err)
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Errorf("nobody has waited for the program: %v", err)
+	}
+}
+
+// heldWriter passes on what it gets and then blocks.
+type heldWriter struct {
+	text    chan string
+	release chan struct{}
+}
+
+func (w heldWriter) Write(p []byte) (int, error) {
+	w.text <- string(p)
+	<-w.release
+	return len(p), nil
+}
+
 // The program is long gone here, so there is nothing left to kill.
 func TestRunCancelAfterExitWithBlockedStdout(t *testing.T) {
 	w := blockingWriter{make(chan struct{}, 100), make(chan struct{})}

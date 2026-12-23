@@ -589,6 +589,107 @@ func TestSiteSliceHoldsPHPAndJobs(t *testing.T) {
 	}
 }
 
+// A site that an earlier version has applied gets jobs without being applied again.
+func TestCronApplyMovesPHPIntoTheSlice(t *testing.T) {
+	s := cronServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	user := spec.User.String()
+	slice, service, unit := slicePath(user), servicePath(user), fpmUnit(user)+".service"
+	current := s.read(service)
+	outside := strings.Replace(current, "Slice=sp-site-"+user+".slice\n", "", 1)
+	earlier := func() {
+		s.write(service, outside)
+		if err := os.Remove(s.at(slice)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		s.shown[unit] = "ControlGroup=/system.slice/" + unit + "\n"
+		s.reset()
+	}
+	table := "/etc/cron.d/sp-" + user
+	job := cronJob(t, 1, "* * * * *", "true", true)
+	restart := systemctl + " restart " + unit
+
+	earlier()
+	s.before = func(line string) {
+		if line == restart {
+			if ok, _ := s.exists(table); ok {
+				t.Error("jobs could start before PHP shares their limits")
+			}
+			s.shown[unit] = "ControlGroup=/sp.slice/sp-site.slice/sp-site-" + user + ".slice/" + unit + "\n"
+		}
+	}
+	s.mustApplyCron(spec, job)
+	if s.read(service) != current || !slices.Contains(s.lines(), restart) {
+		t.Errorf("PHP is not in the slice: %q\n%s", s.lines(), s.read(service))
+	}
+	if state := s.status(spec); len(state.Drift) > 0 || state.Attention != "" {
+		t.Errorf("state %+v", state)
+	}
+	s.before = nil
+	// Only once.
+	s.reset()
+	s.mustApplyCron(spec, job, cronJob(t, 2, "@daily", "true", true))
+	if slices.Contains(s.lines(), restart) {
+		t.Errorf("restarted again: %q", s.lines())
+	}
+
+	// The file is right, but the process was not restarted since.
+	s.shown[unit] = "ControlGroup=/system.slice/" + unit + "\n"
+	s.reset()
+	s.mustApplyCron(spec, job)
+	if !slices.Contains(s.lines(), restart) {
+		t.Errorf("the process stays outside: %q", s.lines())
+	}
+
+	// If PHP does not start with it, everything stays, and no job starts.
+	s.mustApplyCron(spec)
+	for _, failing := range []string{"--test", "restart " + unit} {
+		earlier()
+		s.fail[failing] = "no"
+		err := s.applyCron(spec, job)
+		delete(s.fail, failing)
+		if err == nil || !strings.Contains(err.Error(), "PHP-FPM") {
+			t.Errorf("%s: %v", failing, err)
+		}
+		if ok, _ := s.exists(table); ok || s.read(service) != outside {
+			t.Errorf("%s: a table is there: %v, the service:\n%s", failing, ok, s.read(service))
+		}
+	}
+
+	// Without jobs there is nothing to share, and a disabled site has no PHP.
+	earlier()
+	s.mustApplyCron(spec)
+	if slices.Contains(s.lines(), restart) {
+		t.Errorf("without jobs: %q", s.lines())
+	}
+}
+
+// "start --no-block" returns before systemd has begun with it.
+func TestCronJobThatIsAboutToStart(t *testing.T) {
+	s := cronServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true))
+	unit := cronUnit(spec.User.String(), 1)
+	ref := api.CronRef{Site: spec.Domain, ID: 1}
+	for shown, want := range map[string]bool{"": false, "Job=0\n": false, "Job=\n": false, "Job=417\n": true} {
+		s.shown[unit] = shown
+		out, err := s.cronOutput(t.Context(), ref, nil)
+		if err != nil || out.Running != want {
+			t.Errorf("%q: running %v, %v", shown, out.Running, err)
+		}
+	}
+	s.shown[unit] = "Job=417\n"
+	s.reset()
+	if _, err := s.runCron(t.Context(), ref, func(string) {}); err != nil || len(s.lines()) != 0 {
+		t.Errorf("started twice: %q, %v", s.lines(), err)
+	}
+	if _, err := s.stopCron(t.Context(), ref, func(string) {}); err != nil || !slices.Equal(s.lines(), []string{systemctl + " stop " + unit}) {
+		t.Errorf("stop: %q, %v", s.lines(), err)
+	}
+}
+
 func TestCronStop(t *testing.T) {
 	s := cronServer(t)
 	spec := phpSite(t, "a.test")

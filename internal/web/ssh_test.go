@@ -55,6 +55,25 @@ func TestOpenSSHIsReportedOnEveryPage(t *testing.T) {
 	}
 }
 
+func TestExceptionsOfSSHAreReported(t *testing.T) {
+	p := signedIn(t)
+	var ssh api.SSHStatus
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpServerStatus {
+			return api.ServerStatus{SSH: ssh}, nil
+		}
+		return nil, nil
+	})
+	const exceptions, unclear = "SSH on this server makes exceptions", "cannot tell whether SSH lets some people in"
+	if text := p.get("/jobs").text(); strings.Contains(text, exceptions) || strings.Contains(text, unclear) {
+		t.Errorf("without a reason: %s", text)
+	}
+	ssh.Exceptions = []string{`FILE allows "PasswordAuthentication yes" below "Match Address 192.0.2.0/24"`}
+	wantText(t, "exceptions", p.get("/jobs"), exceptions, ssh.Exceptions[0])
+	ssh = api.SSHStatus{Unclear: true}
+	wantText(t, "unclear", p.get("/jobs"), unclear)
+}
+
 func TestAgentThatHangsDelaysOnlyOnePage(t *testing.T) {
 	p := signedIn(t)
 	p.agentTimeout = 50 * time.Millisecond

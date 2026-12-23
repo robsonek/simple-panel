@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/agent"
@@ -59,6 +60,10 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 	}
 	previous, next := s.record, *s.record
 	next.Domain = name
+	// As mark does, but the record comes back together with the other files.
+	if !slices.Contains(next.Unfinished, panelPart) {
+		next.Unfinished = append(slices.Clone(next.Unfinished), panelPart)
+	}
 	s.record = &next // for what is written below
 	err = agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
 		uid, gid := s.owner(0, 0)
@@ -85,8 +90,9 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 	})
 	if err != nil {
 		s.record = previous
+		return err
 	}
-	return err
+	return s.done(panelPart)
 }
 
 // trustedCertificate gets a certificate from Let's Encrypt for the domain of the

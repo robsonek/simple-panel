@@ -67,12 +67,18 @@ const (
 	dbChangeWait = 5 * time.Second
 )
 
+// firstID is the ID of a database from before there were any. A later one of the same
+// name has another.
+const firstID = "first"
+
 // databases is the record of the databases of all sites, by name.
 type databases struct{ Databases map[string]database }
 
 type database struct {
 	Site ident.Domain
 	User ident.DBName
+	// ID tells it from any other database that had its name before or has it later.
+	ID string
 	// Complete: MariaDB has everything. An entry is written before anything is
 	// created and removed after everything of it is gone, so it is known at every
 	// moment of its existence.
@@ -92,6 +98,12 @@ func (a *Agent) loadDatabases() (databases, error) {
 	}
 	if dbs.Databases == nil {
 		dbs.Databases = map[string]database{}
+	}
+	for name, db := range dbs.Databases {
+		if db.ID == "" {
+			db.ID = firstID
+			dbs.Databases[name] = db
+		}
 	}
 	return dbs, err
 }
@@ -284,7 +296,7 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 		case strings.Contains(there, "user"):
 			return none, exists("user", req.User)
 		}
-		dbs.Databases[name] = database{Site: req.Site, User: req.User}
+		dbs.Databases[name] = database{Site: req.Site, User: req.User, ID: rand.Text()}
 		if err := a.saveDatabases(dbs); err != nil {
 			return none, err
 		}
@@ -321,7 +333,7 @@ func noDatabase(req api.DBRef) error {
 }
 
 // dropDatabase implements api.OpDBDrop.
-func (a *Agent) dropDatabase(ctx context.Context, req api.DBRef, p rpc.Progress) (struct{}, error) {
+func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress) (struct{}, error) {
 	var none struct{}
 	dbs, err := a.loadDatabases()
 	if err != nil {
@@ -337,11 +349,13 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBRef, p rpc.Progress)
 			return none, rpc.Failed("cannot ask MariaDB, so nothing was deleted", err)
 		}
 		if there != "" {
-			return none, noDatabase(req) // somebody else has made it
+			return none, noDatabase(api.DBRef{Site: req.Site, Name: req.Name}) // somebody else has made it
 		}
 		return none, nil // gone already
 	case db.Site != req.Site:
-		return none, noDatabase(req)
+		return none, noDatabase(api.DBRef{Site: req.Site, Name: req.Name})
+	case db.ID != req.ID:
+		return none, rpc.Conflict(fmt.Sprintf("the database %s was deleted and created again since this deletion was asked for, so nothing was deleted", req.Name))
 	}
 	p("Deleting the database " + req.Name.String())
 	if err := a.removeDatabase(ctx, dbs, req.Name.String()); err != nil {
@@ -397,7 +411,7 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 			return list, fmt.Errorf("%s: %w", databasesPath, err)
 		}
 		db := dbs.Databases[name]
-		list.Databases = append(list.Databases, api.Database{Name: n, User: db.User, Unfinished: !db.Complete})
+		list.Databases = append(list.Databases, api.Database{Name: n, User: db.User, ID: db.ID, Unfinished: !db.Complete})
 		literals = append(literals, sqlString(name))
 	}
 	if len(literals) == 0 {

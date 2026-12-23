@@ -32,28 +32,37 @@ const (
 	gatePasswords = agent.PanelPasswords
 	allowList     = agent.PanelAllowList
 	gateLog       = agent.PanelGateLog
+
+	// panelPart is the name of all that nginx has of the panel, for mark.
+	panelPart = "panel"
 )
 
 // panel makes nginx answer on port 8443. Until there is a file with a password,
 // it lets nobody in.
 func (s *Setup) panel(ctx context.Context) error {
 	return s.exclusively(ctx, s.run, func() error {
-		renewed, err := s.certificate()
-		if err != nil {
-			return err
-		}
 		conf := s.panelConf()
 		present, err := os.ReadFile(s.at(panelConf))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		if !s.due(renewed || string(present) != string(conf)) {
+		if !s.due(panelPart, !s.usableCertificate() || string(present) != string(conf)) {
 			return nil
 		}
-		return agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+		if err := s.mark(panelPart); err != nil {
+			return err
+		}
+		if err := s.certificate(); err != nil {
+			return err
+		}
+		err = agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
 			uid, gid := s.owner(0, 0)
 			return txn.WriteOwned(s.at(panelConf), conf, 0o644, uid, gid)
 		})
+		if err != nil {
+			return err
+		}
+		return s.done(panelPart)
 	})
 }
 
@@ -61,19 +70,20 @@ func (s *Setup) panelConf() []byte { return agent.PanelVhostConf(s.record.Domain
 
 // certificate makes sure that the panel has one. Any that is valid is kept, also
 // if it is not self-signed.
-func (s *Setup) certificate() (changed bool, err error) {
+func (s *Setup) certificate() error {
 	if s.usableCertificate() {
-		return false, nil
+		return nil
 	}
 	s.note("Creating a self-signed certificate")
 	data, err := s.selfSigned()
 	if err != nil {
-		return false, err
+		return err
 	}
 	if err := os.MkdirAll(s.at(filepath.Dir(panelCertificate)), 0o700); err != nil {
-		return false, err
+		return err
 	}
-	return s.ensure(panelCertificate, data, 0o600, 0)
+	_, err = s.ensure(panelCertificate, data, 0o600, 0)
+	return err
 }
 
 // selfSigned returns a new certificate for the domain and the address.

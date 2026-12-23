@@ -23,9 +23,45 @@ func TestServerStatusTellsWhoCanLogIn(t *testing.T) {
 		a := New(&sysruntest.Fake{Handle: func(sysruntest.Call) (sysrun.Result, error) {
 			return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\n" + output}, nil
 		}})
-		if got, err := a.serverStatus(t.Context(), struct{}{}, nil); err != nil || got.SSH != want {
+		if got, err := a.serverStatus(t.Context(), struct{}{}, nil); err != nil || got.SSH.Passwords != want.Passwords || got.SSH.Root != want.Root {
 			t.Errorf("%q: %+v, %v", output, got, err)
 		}
+	}
+}
+
+// "sshd -T" leaves out Match blocks, so its answer alone would sound safer than SSH is.
+func TestServerStatusNamesExceptions(t *testing.T) {
+	s := newServer(t)
+	s.Handle = func(sysruntest.Call) (sysrun.Result, error) {
+		return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\npasswordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n"}, nil
+	}
+	status := func() api.SSHStatus {
+		t.Helper()
+		got, err := s.serverStatus(t.Context(), struct{}{}, nil)
+		if err != nil || got.SSH.Passwords || got.SSH.Root {
+			t.Fatalf("%+v, %v", got, err)
+		}
+		return got.SSH
+	}
+	if got := status(); !got.Unclear || got.Exceptions != nil { // there is no sshd_config
+		t.Errorf("without the file: %+v", got)
+	}
+	const conf, dropIn = "/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d/10-office.conf"
+	s.write(conf, "Include /etc/ssh/sshd_config.d/*.conf\nPasswordAuthentication no\nMatch User sp_*\n  PasswordAuthentication no\n")
+	if got := status(); got.Unclear || got.Exceptions != nil {
+		t.Errorf("without exceptions: %+v", got)
+	}
+	s.write(dropIn, "Match Address 192.0.2.0/24\n  PasswordAuthentication yes\n  PermitRootLogin prohibit-password\n")
+	want := []string{
+		dropIn + ` allows "PasswordAuthentication yes" below "Match Address 192.0.2.0/24"`,
+		dropIn + ` allows "PermitRootLogin prohibit-password" below "Match Address 192.0.2.0/24"`,
+	}
+	if got := status(); got.Unclear || !slices.Equal(got.Exceptions, want) {
+		t.Errorf("%+v", got)
+	}
+	s.write(dropIn, "Match Address 192.0.2.0/24\n"+strings.Repeat("PasswordAuthentication yes\n", 9))
+	if got := status(); len(got.Exceptions) != maxExceptions+1 || got.Exceptions[maxExceptions] != "and more" {
+		t.Errorf("%+v", got)
 	}
 }
 

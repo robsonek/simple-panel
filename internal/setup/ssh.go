@@ -21,6 +21,9 @@ const (
 	// 50-cloud-init.conf, which often turns passwords on.
 	sshDropIn  = "/etc/ssh/sshd_config.d/00-simple-panel.conf"
 	sshService = "ssh.service"
+
+	// sshPart is the name of the configuration of sshd for mark.
+	sshPart = "ssh"
 )
 
 // closed is what the drop-in turns off.
@@ -54,10 +57,13 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		}
 	}
 	if string(present) == string(render("sshd.conf", keep)) && conf.ExposesAuthInfo {
-		if s.due(false) {
-			_, err = s.command(ctx, systemctl, "reload", sshService)
+		if !s.due(sshPart, false) {
+			return nil
 		}
-		return err
+		if _, err := s.command(ctx, systemctl, "reload", sshService); err != nil {
+			return err
+		}
+		return s.done(sshPart)
 	}
 	again := ""
 	err = s.changeSSH(ctx, keep, nil, func(now sshd.Config) error {
@@ -106,6 +112,9 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 	} else if reason != "" {
 		return errors.New(reason)
 	}
+	if err := s.mark(sshPart); err != nil {
+		return err
+	}
 	var txn sysrun.Txn
 	uid, gid := s.owner(0, 0)
 	err = txn.WriteOwned(s.at(sshDropIn), render("sshd.conf", off), 0o644, uid, gid)
@@ -116,11 +125,15 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 		err = check()
 	}
 	if err != nil {
-		return errors.Join(err, txn.Rollback())
+		undo := txn.Rollback()
+		if undo == nil {
+			s.done(sshPart) // if this fails, sshd reads its files once more than needed
+		}
+		return errors.Join(err, undo)
 	}
 	err = s.reloadSSH(ctx, expect)
 	if err == nil {
-		return nil
+		return s.done(sshPart)
 	}
 	// The end of ctx may be the reason for the failure.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
@@ -128,7 +141,9 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 	undo := txn.Rollback()
 	if undo == nil {
 		// This also starts sshd if it has ended.
-		_, undo = s.command(ctx, systemctl, "reload-or-restart", sshService)
+		if _, undo = s.command(ctx, systemctl, "reload-or-restart", sshService); undo == nil {
+			s.done(sshPart)
+		}
 	}
 	if undo != nil {
 		return errors.Join(err, fmt.Errorf("SSH could not be put back as it was, keep this session open and look at \"systemctl status ssh\": %w", undo))
@@ -298,13 +313,8 @@ func (s *Setup) checkMatchBlocks() error {
 	if err != nil {
 		return err
 	}
-	for _, line := range lines {
-		switch strings.ToLower(line.Keyword) {
-		case "passwordauthentication", "kbdinteractiveauthentication", "challengeresponseauthentication", "permitrootlogin":
-			if line.Match != "" && (len(line.Args) == 0 || !strings.EqualFold(line.Args[0], "no")) {
-				return fmt.Errorf("%s allows \"%s\" below \"%s\"; remove that first", line.File, line.Text, line.Match)
-			}
-		}
+	if found := sshd.Exceptions(lines); len(found) > 0 {
+		return fmt.Errorf("%s; remove that first", found[0].InBlock())
 	}
 	return nil
 }
