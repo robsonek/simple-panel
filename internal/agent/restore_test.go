@@ -39,9 +39,9 @@ type mariaServer struct {
 	fail string
 	// during is called before each statement.
 	during func(statement string) error
-	// cutRename stops MariaDB after so many tables of all renames, if it is not 0. That is
+	// moved is called after each table of a rename. If MariaDB stopped there, that would be
 	// worse than what it promises.
-	cutRename int
+	moved func()
 	// asRoot are the statements that were run as root.
 	asRoot []string
 }
@@ -183,8 +183,8 @@ func (m *mariaServer) run(input string) (string, error) {
 				}
 				to[move[4]] = from[move[2]]
 				delete(from, move[2])
-				if m.cutRename--; m.cutRename == 0 {
-					panic(cutOff{})
+				if m.moved != nil {
+					m.moved()
 				}
 			}
 		case strings.HasPrefix(statement, "CREATE TABLE"):
@@ -309,11 +309,7 @@ func TestFailedRestoreLeavesTheSiteAsItWas(t *testing.T) {
 		"the routines are refused":    func(_ *server, _ *fakeRestic, m *mariaServer) { m.fail = "CREATE PROCEDURE p" },
 		"PHP does not start":          func(s *server, _ *fakeRestic, _ *mariaServer) { s.fail[newPool] = "no" },
 	} {
-		s, r, m := backupServer(t)
-		s.backUp(t)
-		s.write("/var/www/a.test/public/index.html", "two")
-		m.tables["shop"] = map[string]string{"orders": "two", "added": "two"}
-		m.definitions["shop"] = map[string]string{"PROCEDURE q": "shop"}
+		s, r, m := changedShopWithBackups(t)
 		before := siteContent(t, s, m)
 		prepare(s, r, m)
 		s.failOnce = true // or it could not be undone
@@ -348,70 +344,38 @@ type cutOff struct{}
 // TestRestoreSurvivesACrash cuts a restore off before every single program that it
 // runs. Afterwards the agent has to bring the site into one of the two states.
 func TestRestoreSurvivesACrash(t *testing.T) {
+	s, r, m := changedShopWithBackups(t)
+	before := siteContent(t, s, m)
+	var points crashes
+	points.watch(t, s, r, m)
+	s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true})
+	if len(points) < 19 {
+		t.Errorf("the restore has run only %d programs", len(points))
+	}
 	newState := ""
-	for n := 1; ; n++ {
-		s, _, m := backupServer(t)
-		s.backUp(t)
-		s.write("/var/www/a.test/public/index.html", "two")
-		m.tables["shop"] = map[string]string{"orders": "two", "added": "two"}
-		m.definitions["shop"] = map[string]string{"PROCEDURE q": "shop"}
-		before := siteContent(t, s, m)
-		calls, last := 0, ""
-		s.before = func(line string) {
-			// restic runs next to the program that reads what it writes, so that one
-			// is enough.
-			if strings.Contains(line, resticProgram) {
-				return
-			}
-			if calls++; calls == n {
-				last = line
-				panic(cutOff{})
-			}
-		}
-		done := func() (done bool) {
-			defer func() {
-				if v := recover(); v != nil {
-					if _, ok := v.(cutOff); !ok {
-						panic(v)
-					}
-				}
-			}()
-			s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true})
-			return true
-		}()
-		s.before = nil
-		if done {
-			if n < 20 {
-				t.Errorf("the restore has run only %d programs", n)
-			}
-			return
-		}
-		// What ends with the process.
-		s.busy = ident.Domain{}
-
+	for _, point := range points {
+		s, _, m := point.start(t)
 		if err := s.finishRestores(t.Context()); err != nil {
-			t.Errorf("before %q: %v", last, err)
+			t.Errorf("before %q: %v", point.line, err)
 		}
 		after := siteContent(t, s, m)
 		if strings.Contains(after, "index.html: one") {
 			if newState == "" {
 				newState = after
 			}
-			if withoutHash(after) != withoutHash(newState) {
-				t.Errorf("before %q: a mixture:\n%s", last, after)
+			if after != newState {
+				t.Errorf("before %q: a mixture:\n%s", point.line, after)
 			}
 		} else if after != before {
-			t.Errorf("before %q: before\n%s\nafter\n%s", last, before, after)
+			t.Errorf("before %q: before\n%s\nafter\n%s", point.line, before, after)
 		}
 		if state := s.status(phpSite(t, "a.test")); !state.Exists || len(state.Drift) > 0 || state.Attention != "" {
-			t.Errorf("before %q: state %+v", last, state)
+			t.Errorf("before %q: state %+v", point.line, state)
 		}
 	}
-}
-
-// withoutHash leaves out passwords, which every server makes up anew.
-func withoutHash(content string) string {
-	return regexp.MustCompile(`\*[0-9A-F]{40}`).ReplaceAllString(content, "HASH")
+	if newState == "" {
+		t.Error("no crash was so late that the restore counts")
+	}
 }
 
 func TestInterruptedRestoreLocksTheSite(t *testing.T) {
@@ -687,12 +651,22 @@ func TestAnImportCannotReadFilesOfRoot(t *testing.T) {
 // changedShop is a server with a backup whose site has changed since.
 func changedShop(t *testing.T) (*server, *mariaServer, string) {
 	t.Helper()
-	s, _, m := backupServer(t)
-	s.backUp(t)
-	s.write("/var/www/a.test/public/index.html", "two")
-	m.tables["shop"] = map[string]string{"orders": "two", "added": "two"}
-	m.definitions["shop"] = map[string]string{"PROCEDURE q": "shop"}
+	s, _, m := changedShopWithBackups(t)
 	return s, m, siteContent(t, s, m)
+}
+
+var withChangedShop made
+
+func changedShopWithBackups(t *testing.T) (*server, *fakeRestic, *mariaServer) {
+	t.Helper()
+	return withChangedShop.start(t, func(t *testing.T) (*server, *fakeRestic, *mariaServer) {
+		s, r, m := backupServer(t)
+		s.backUp(t)
+		s.write("/var/www/a.test/public/index.html", "two")
+		m.tables["shop"] = map[string]string{"orders": "two", "added": "two"}
+		m.definitions["shop"] = map[string]string{"PROCEDURE q": "shop"}
+		return s, r, m
+	})
 }
 
 const restartPHP = "/usr/bin/systemctl restart sp-fpm-"
@@ -748,7 +722,19 @@ func TestUndoingGoesAsFarAsItCan(t *testing.T) {
 // files and the database are those of the backup.
 func interruptedRestore(t *testing.T) (*server, *mariaServer, string) {
 	t.Helper()
-	s, m, before := changedShop(t)
+	s, _, m := withInterruptedRestore.start(t, interruptRestore)
+	return s, m, beforeInterruptedRestore
+}
+
+var (
+	withInterruptedRestore   made
+	beforeInterruptedRestore string // what undoing has to bring back, see siteContent
+)
+
+func interruptRestore(t *testing.T) (*server, *fakeRestic, *mariaServer) {
+	t.Helper()
+	s, r, m := changedShopWithBackups(t)
+	beforeInterruptedRestore = siteContent(t, s, m)
 	s.before = func(line string) {
 		if strings.Contains(line, restartPHP) {
 			panic(cutOff{})
@@ -760,7 +746,7 @@ func interruptedRestore(t *testing.T) (*server, *mariaServer, string) {
 	if s.read("/var/www/a.test/public/index.html") != "one" || m.tables["shop"]["orders"] != "one" {
 		t.Fatal("the restore was cut off too early")
 	}
-	return s, m, before
+	return s, r, m
 }
 
 // crash reports whether f was cut off.
@@ -909,52 +895,43 @@ func TestUndoingEmptiesADatabaseThatWasEmpty(t *testing.T) {
 // Both renames are cut off after every single table, and somebody creates tables with the
 // names of those that are on their way.
 func TestUndoingNeedsNoAtomicRename(t *testing.T) {
-	for n := 1; ; n++ {
-		s, m, before := changedShop(t)
-		m.tables["shop"]["third"] = "two"
-		before = siteContent(t, s, m)
-		s.fail[restartPHP], s.failOnce = "no", true
-		m.cutRename = n
-		cut := crash(func() { s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet) })
-		m.cutRename = 0
-		if !cut {
-			if n < 8 {
-				t.Errorf("only %d tables have moved", n-1)
-			}
-			return
-		}
-		afterCrash(s)
-		clear(s.fail)
+	s, r, m := changedShopWithBackups(t)
+	m.tables["shop"]["third"] = "two"
+	before := siteContent(t, s, m)
+	s.fail[restartPHP], s.failOnce = "no", true
+	var points []*image
+	m.moved = func() { points = append(points, imageOf(t, s, r, m)) }
+	if err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet); err == nil {
+		t.Fatal("no error")
+	}
+	if len(points) < 7 {
+		t.Errorf("only %d tables have moved", len(points))
+	}
+	for n, point := range points {
+		s, _, m := point.start(t)
 		for table := range m.tables["sp-old-shop"] {
 			if m.tables["shop"][table] == "" {
 				m.tables["shop"][table] = "stray"
 			}
 		}
-		putBackAgain(t, fmt.Sprintf("after %d tables", n), s, m, before)
+		putBackAgain(t, fmt.Sprintf("after %d tables", n+1), s, m, before)
 	}
 }
 
 // TestUndoingSurvivesACrash cuts undoing off before every single program that it runs.
 func TestUndoingSurvivesACrash(t *testing.T) {
-	for n := 1; ; n++ {
-		s, m, before := interruptedRestore(t)
-		calls, last := 0, ""
-		s.before = func(line string) {
-			if calls++; calls == n {
-				last = line
-				panic(cutOff{})
-			}
-		}
-		cut := crash(func() { s.finishRestores(t.Context()) })
-		s.before = nil
-		if !cut {
-			if n < 15 {
-				t.Errorf("undoing has run only %d programs", n)
-			}
-			return
-		}
-		afterCrash(s)
-		putBackAgain(t, "before "+last, s, m, before)
+	s, r, m := withInterruptedRestore.start(t, interruptRestore)
+	var points crashes
+	points.watch(t, s, r, m)
+	if err := s.finishRestores(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(points) < 14 {
+		t.Errorf("undoing has run only %d programs", len(points))
+	}
+	for _, point := range points {
+		s, _, m := point.start(t)
+		putBackAgain(t, "before "+point.line, s, m, beforeInterruptedRestore)
 	}
 }
 

@@ -85,7 +85,7 @@ func TestSetUpRemote(t *testing.T) {
 	}
 
 	// A new server, which has a key of its own.
-	next, other, _ := backupServer(t)
+	next, other, _ := makeBackupServer(t)
 	other.repos[address] = r.repos[address]
 	_, err := next.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config()}, quiet)
 	if !errors.Is(err, ErrOtherRecoveryKey) {

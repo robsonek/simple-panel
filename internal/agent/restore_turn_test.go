@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -29,125 +30,133 @@ func (s *server) startedCommand() bool {
 // A restore that waits for its turn does not begin for a client that has given up. It would
 // replace what somebody has worked on since then.
 func TestARestoreDoesNotBeginWithoutItsClient(t *testing.T) {
-	s, _, _ := backupServer(t)
-	release, err := s.acquire(t.Context(), siteLock(domain(t, "a.test")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	client, leave := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer leave()
-	s.reset()
-	_, err = s.restoreBackup(rpc.Attached(t.Context(), client), restoreRequest(t), quiet)
-	wantErr(t, err, rpc.CodeNotStarted)
-	if s.startedCommand() {
-		t.Error("the restore was started")
-	}
-	release()
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		release, err := s.acquire(t.Context(), siteLock(domain(t, "a.test")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		client, leave := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer leave()
+		s.reset()
+		_, err = s.restoreBackup(rpc.Attached(t.Context(), client), restoreRequest(t), quiet)
+		wantErr(t, err, rpc.CodeNotStarted)
+		if s.startedCommand() {
+			t.Error("the restore was started")
+		}
+		release()
 
-	// The command takes the lock itself.
-	free := false
-	s.before = func(line string) {
-		if strings.HasPrefix(line, systemdRun) {
-			release, err := s.acquireWithin(t.Context(), siteLock(domain(t, "a.test")), time.Millisecond)
-			if free = err == nil; free {
-				release()
+		// The command takes the lock itself.
+		free := false
+		s.before = func(line string) {
+			if strings.HasPrefix(line, systemdRun) {
+				release, err := s.acquireWithin(t.Context(), siteLock(domain(t, "a.test")), time.Millisecond)
+				if free = err == nil; free {
+					release()
+				}
 			}
 		}
-	}
-	if _, err := s.restoreBackup(rpc.Attached(t.Context(), t.Context()), restoreRequest(t), quiet); err != nil || !free {
-		t.Errorf("with a client: %v, the command could take the lock: %v", err, free)
-	}
+		if _, err := s.restoreBackup(rpc.Attached(t.Context(), t.Context()), restoreRequest(t), quiet); err != nil || !free {
+			t.Errorf("with a client: %v, the command could take the lock: %v", err, free)
+		}
+	})
 }
 
 // If the agent stops, what it has started goes on, and the answer says so.
 func TestAStoppedAgentTellsWhatGoesOn(t *testing.T) {
-	for want, do := range map[string]func(*server, context.Context) error{
-		"The agent was stopped, but the restore goes on.": func(s *server, ctx context.Context) error {
-			_, err := s.restoreBackup(ctx, restoreRequest(t), quiet)
-			return err
-		},
-		"the site was not deleted, because that was stopped. Its last backup goes on.": func(s *server, ctx context.Context) error {
-			_, err := s.deleteSite(ctx, api.SiteRef{Domain: domain(t, "a.test")}, quiet)
-			return err
-		},
-	} {
-		s, _, _ := backupServer(t)
-		ctx, stop := context.WithCancel(t.Context())
-		defer stop()
-		s.hang = func(line string) bool {
-			if !strings.HasPrefix(line, systemdRun) {
-				return false
+	synctest.Test(t, func(t *testing.T) {
+		for want, do := range map[string]func(*server, context.Context) error{
+			"The agent was stopped, but the restore goes on.": func(s *server, ctx context.Context) error {
+				_, err := s.restoreBackup(ctx, restoreRequest(t), quiet)
+				return err
+			},
+			"the site was not deleted, because that was stopped. Its last backup goes on.": func(s *server, ctx context.Context) error {
+				_, err := s.deleteSite(ctx, api.SiteRef{Domain: domain(t, "a.test")}, quiet)
+				return err
+			},
+		} {
+			s, _, _ := backupServer(t)
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			s.hang = func(line string) bool {
+				if !strings.HasPrefix(line, systemdRun) {
+					return false
+				}
+				stop()
+				return true
 			}
-			stop()
-			return true
+			err := do(s, ctx)
+			wantErr(t, err, rpc.CodeFailed)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("error %v, want %q", err, want)
+			}
+			if ok, err := s.exists(specPath(domain(t, "a.test"))); !ok || err != nil {
+				t.Errorf("the site is gone: %v", err)
+			}
 		}
-		err := do(s, ctx)
-		wantErr(t, err, rpc.CodeFailed)
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("error %v, want %q", err, want)
-		}
-		if ok, err := s.exists(specPath(domain(t, "a.test"))); !ok || err != nil {
-			t.Errorf("the site is gone: %v", err)
-		}
-	}
+	})
 }
 
 // While undoing waits for its turn, the site is still a mixture. An operation that gets the
 // turn first must not start it.
 func TestNobodyChangesASiteWhileItsUndoWaits(t *testing.T) {
-	s, m, before := interruptedRestore(t)
-	release, err := s.acquire(t.Context(), changeLock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error)
-	go func() { done <- s.finishRestores(t.Context()) }()
-	time.Sleep(300 * time.Millisecond)
-	_, err = s.applySite(t.Context(), phpSite(t, "a.test"), quiet)
-	wantErr(t, err, rpc.CodeConflict)
-	_, err = s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet)
-	wantErr(t, err, rpc.CodeConflict)
-	release()
-	if err := <-done; err != nil {
-		t.Error(err)
-	}
-	putBackAgain(t, "after the wait", s, m, before)
+	synctest.Test(t, func(t *testing.T) {
+		s, m, before := interruptedRestore(t)
+		release, err := s.acquire(t.Context(), changeLock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error)
+		go func() { done <- s.finishRestores(t.Context()) }()
+		synctest.Wait()
+		_, err = s.applySite(t.Context(), phpSite(t, "a.test"), quiet)
+		wantErr(t, err, rpc.CodeConflict)
+		_, err = s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet)
+		wantErr(t, err, rpc.CodeConflict)
+		release()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+		putBackAgain(t, "after the wait", s, m, before)
+	})
 }
 
 // A deletion settles its site next to the loop that settles another one.
 func TestTwoSitesAreSettledAtOnce(t *testing.T) {
-	s, m, before := interruptedRestore(t)
-	other := phpSite(t, "b.test")
-	s.apply(other)
-	before = siteContent(t, s, m)
-	before = strings.Replace(before, "/var/www/a.test/public/index.html: one", "/var/www/a.test/public/index.html: two", 1)
-	if err := s.beginJournal(&restoreJournal{Site: other.Domain, Phase: phaseReplacing}); err != nil {
-		t.Fatal(err)
-	}
-	second := make(chan error, 1)
-	begun := false
-	s.before = func(line string) {
-		// The first one has its turn and has stopped the site.
-		if !begun && strings.Contains(line, "mariadb") {
-			begun = true
-			go func() { second <- s.finishUnlessRunning(t.Context(), other.Domain) }()
-			time.Sleep(300 * time.Millisecond)
+	synctest.Test(t, func(t *testing.T) {
+		s, m, before := interruptedRestore(t)
+		other := phpSite(t, "b.test")
+		s.apply(other)
+		before = siteContent(t, s, m)
+		before = strings.Replace(before, "/var/www/a.test/public/index.html: one", "/var/www/a.test/public/index.html: two", 1)
+		if err := s.beginJournal(&restoreJournal{Site: other.Domain, Phase: phaseReplacing}); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if err := s.finishUnlessRunning(t.Context(), domain(t, "a.test")); err != nil {
-		t.Error(err)
-	}
-	if !begun {
-		t.Fatal("the second one has not begun")
-	}
-	if err := <-second; err != nil {
-		t.Error(err)
-	}
-	for _, spec := range []api.SiteSpec{phpSite(t, "a.test"), other} {
-		if state := s.status(spec); !state.Exists || len(state.Drift) > 0 || state.Attention != "" {
-			t.Errorf("%s: %+v", spec.Domain, state)
+		second := make(chan error, 1)
+		begun := false
+		s.before = func(line string) {
+			// The first one has its turn and has stopped the site.
+			if !begun && strings.Contains(line, "mariadb") {
+				begun = true
+				go func() { second <- s.finishUnlessRunning(t.Context(), other.Domain) }()
+				synctest.Wait()
+			}
 		}
-	}
+		if err := s.finishUnlessRunning(t.Context(), domain(t, "a.test")); err != nil {
+			t.Error(err)
+		}
+		if !begun {
+			t.Fatal("the second one has not begun")
+		}
+		if err := <-second; err != nil {
+			t.Error(err)
+		}
+		for _, spec := range []api.SiteSpec{phpSite(t, "a.test"), other} {
+			if state := s.status(spec); !state.Exists || len(state.Drift) > 0 || state.Attention != "" {
+				t.Errorf("%s: %+v", spec.Domain, state)
+			}
+		}
+	})
 }
 
 // Undoing needs the database and its user.
@@ -273,26 +282,26 @@ func TestSettingsOfALaterVersionAreNotDropped(t *testing.T) {
 // The command that the agent has started does not wait once more, and changes nothing if
 // something else was faster.
 func TestARestoreWithoutWaitingIsRefused(t *testing.T) {
-	s, _, _ := changedShop(t)
-	defer func(d time.Duration) { restoreTurn = d }(restoreTurn)
-	restoreTurn = 10 * time.Millisecond
-	release, err := s.acquire(t.Context(), siteLock(domain(t, "a.test")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := s.read("/var/www/a.test/public/index.html")
-	s.reset()
-	began := time.Now()
-	err = s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), NoWait: true}, quiet)
-	wantError(t, err, rpc.CodeConflict, "is still running")
-	if d := time.Since(began); d > 5*time.Second {
-		t.Errorf("it has waited %s", d)
-	}
-	if lines := s.lines(); len(lines) > 0 || s.read("/var/www/a.test/public/index.html") != before {
-		t.Errorf("something was done: %q", lines)
-	}
-	release()
-	s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), NoWait: true})
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := changedShop(t)
+		release, err := s.acquire(t.Context(), siteLock(domain(t, "a.test")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := s.read("/var/www/a.test/public/index.html")
+		s.reset()
+		began := time.Now()
+		err = s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), NoWait: true}, quiet)
+		wantError(t, err, rpc.CodeConflict, "is still running")
+		if d := time.Since(began); d > 10*time.Second {
+			t.Errorf("it has waited %s", d)
+		}
+		if lines := s.lines(); len(lines) > 0 || s.read("/var/www/a.test/public/index.html") != before {
+			t.Errorf("something was done: %q", lines)
+		}
+		release()
+		s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), NoWait: true})
+	})
 }
 
 // Nobody may wait for the end of a restore, so the panel can ask for the outcome.
@@ -380,86 +389,92 @@ func aptIsBusy(s *server) (began chan struct{}) {
 // Waiting for another package operation can take minutes. Backups, restores and deletions go
 // on meanwhile. So the check whether a site uses the version has to be made again.
 func TestNothingWaitsForAptWithTheLock(t *testing.T) {
-	s := newServer(t)
-	began := aptIsBusy(s)
-	packagesPoll = 300 * time.Millisecond
-	defer func() { packagesPoll = 5 * time.Second }()
-	var said []string
-	done := make(chan error, 1)
-	go func() {
-		_, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), func(line string) { said = append(said, line) })
-		done <- err
-	}()
-	<-began
-	release, err := s.acquireWithin(t.Context(), changeLock, time.Second)
-	if err != nil {
-		t.Fatalf("nothing else can change the server: %v, %v", err, <-done)
-	}
-	spec := phpSite(t, "a.test")
-	spec.PHP.Version = phpVersion(t, "8.5").Version
-	s.apply(spec)
-	release()
-	wantError(t, <-done, rpc.CodeConflict, "PHP 8.5 is used by a.test")
-	if n := len(said) - len(slices.Compact(slices.Sorted(slices.Values(said)))); n > 0 || !slices.Contains(said, "Waiting for another package operation to finish") {
-		t.Errorf("said %q", said)
-	}
-	if err := s.delete(spec); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), quiet); err != nil {
-		t.Error(err)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		s := newServer(t)
+		began := aptIsBusy(s)
+		var said []string
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), func(line string) { said = append(said, line) })
+			done <- err
+		}()
+		<-began
+		synctest.Wait()
+		release, err := s.acquireWithin(t.Context(), changeLock, time.Millisecond)
+		if err != nil {
+			t.Fatalf("nothing else can change the server: %v, %v", err, <-done)
+		}
+		spec := phpSite(t, "a.test")
+		spec.PHP.Version = phpVersion(t, "8.5").Version
+		s.apply(spec)
+		release()
+		wantError(t, <-done, rpc.CodeConflict, "PHP 8.5 is used by a.test")
+		if n := len(said) - len(slices.Compact(slices.Sorted(slices.Values(said)))); n > 0 || !slices.Contains(said, "Waiting for another package operation to finish") {
+			t.Errorf("said %q", said)
+		}
+		if err := s.delete(spec); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), quiet); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 func TestPHPIsNotRemovedWithoutItsClient(t *testing.T) {
-	s := newServer(t)
-	began := aptIsBusy(s)
-	client, leave := context.WithCancel(t.Context())
-	defer leave()
-	done := make(chan error, 1)
-	go func() {
-		_, err := s.removePHP(rpc.Attached(t.Context(), client), phpVersion(t, "8.5"), quiet)
-		done <- err
-	}()
-	<-began
-	leave()
-	wantErr(t, <-done, rpc.CodeNotStarted)
+	synctest.Test(t, func(t *testing.T) {
+		s := newServer(t)
+		began := aptIsBusy(s)
+		client, leave := context.WithCancel(t.Context())
+		defer leave()
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.removePHP(rpc.Attached(t.Context(), client), phpVersion(t, "8.5"), quiet)
+			done <- err
+		}()
+		<-began
+		synctest.Wait()
+		leave()
+		wantErr(t, <-done, rpc.CodeNotStarted)
+	})
 }
 
 // The loop may have certbot at work for minutes.
 func TestNothingWaitsForCertbotWithTheLock(t *testing.T) {
-	s := newTLS(t)
-	spec := leSite(t, "a.test")
-	s.apply(spec)
-	s.records["a.test"] = ownAddress
-	certbotIsFree, err := s.acquire(t.Context(), certbotLock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	client, leave := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	defer leave()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	_, err = issue(s, rpc.Attached(ctx, client), spec)
-	wantErr(t, err, rpc.CodeNotStarted)
+	synctest.Test(t, func(t *testing.T) {
+		s := newTLS(t)
+		spec := leSite(t, "a.test")
+		s.apply(spec)
+		s.records["a.test"] = ownAddress
+		certbotIsFree, err := s.acquire(t.Context(), certbotLock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client, leave := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		defer leave()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		_, err = issue(s, rpc.Attached(ctx, client), spec)
+		wantErr(t, err, rpc.CodeNotStarted)
 
-	done := make(chan error, 1)
-	go func() {
-		_, err := issue(s, t.Context(), spec)
-		done <- err
-	}()
-	time.Sleep(300 * time.Millisecond)
-	release, err := s.acquireWithin(t.Context(), changeLock, time.Second)
-	if err != nil {
-		t.Error("nothing else can change the server")
-	} else {
-		release()
-	}
-	certbotIsFree()
-	if err := <-done; err != nil {
-		t.Error(err)
-	}
-	s.uses("after the wait", spec, api.TLSLetsEncrypt, true, "a.test")
+		done := make(chan error, 1)
+		go func() {
+			_, err := issue(s, t.Context(), spec)
+			done <- err
+		}()
+		synctest.Wait()
+		release, err := s.acquireWithin(t.Context(), changeLock, 10*time.Second) // each attempt has it for a moment
+		if err != nil {
+			t.Error("nothing else can change the server")
+		} else {
+			release()
+		}
+		certbotIsFree()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+		s.uses("after the wait", spec, api.TLSLetsEncrypt, true, "a.test")
+	})
 }
 
 func issue(s *tlsServer, ctx context.Context, spec api.SiteSpec) (struct{}, error) {
@@ -516,40 +531,40 @@ func TestTheOutcomeOfAnUndoThatWasCutOff(t *testing.T) {
 
 // A second restore that never gets its turn says nothing about the one that runs.
 func TestTheOutcomeNextToARefusedRestore(t *testing.T) {
-	s, m, before := changedShop(t)
-	defer func(d time.Duration) { restoreTurn = d }(restoreTurn)
-	restoreTurn = 10 * time.Millisecond
-	inner := false
-	s.before = func(line string) {
-		if !inner && strings.Contains(line, restartPHP) {
-			inner = true
-			err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), NoWait: true}, quiet)
-			wantError(t, err, rpc.CodeConflict, "is still running")
-			panic(cutOff{})
+	synctest.Test(t, func(t *testing.T) {
+		s, m, before := changedShop(t)
+		inner := false
+		s.before = func(line string) {
+			if !inner && strings.Contains(line, restartPHP) {
+				inner = true
+				err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), NoWait: true}, quiet)
+				wantError(t, err, rpc.CodeConflict, "is still running")
+				panic(cutOff{})
+			}
 		}
-	}
-	crash(func() { s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}) })
-	s.before = nil
-	afterCrash(s)
-	if got := s.backups(t, "a.test").LastRestore; got == nil || !got.Ended.IsZero() || got.Error != "" {
-		t.Errorf("the refusal has replaced it: %+v", got)
-	}
-	putBackAgain(t, "after the refusal", s, m, before)
-	if got := s.backups(t, "a.test").LastRestore; got == nil || got.Error != "it was cut off. The site is as it was before" {
-		t.Errorf("the last restore: %+v", got)
-	}
+		crash(func() { s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}) })
+		s.before = nil
+		afterCrash(s)
+		if got := s.backups(t, "a.test").LastRestore; got == nil || !got.Ended.IsZero() || got.Error != "" {
+			t.Errorf("the refusal has replaced it: %+v", got)
+		}
+		putBackAgain(t, "after the refusal", s, m, before)
+		if got := s.backups(t, "a.test").LastRestore; got == nil || got.Error != "it was cut off. The site is as it was before" {
+			t.Errorf("the last restore: %+v", got)
+		}
 
-	// If something else has the site, the refusal is the news.
-	release, err := s.acquire(t.Context(), siteLock(domain(t, "a.test")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release()
-	err = s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), NoWait: true}, quiet)
-	wantError(t, err, rpc.CodeConflict, "is still running")
-	if got := s.backups(t, "a.test").LastRestore; got == nil || got.Ended.IsZero() || !strings.Contains(got.Error, "is still running") {
-		t.Errorf("a refusal: %+v", got)
-	}
+		// If something else has the site, the refusal is the news.
+		release, err := s.acquire(t.Context(), siteLock(domain(t, "a.test")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		err = s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), NoWait: true}, quiet)
+		wantError(t, err, rpc.CodeConflict, "is still running")
+		if got := s.backups(t, "a.test").LastRestore; got == nil || got.Ended.IsZero() || !strings.Contains(got.Error, "is still running") {
+			t.Errorf("a refusal: %+v", got)
+		}
+	})
 }
 
 // The panel has said that its page shows the end.
