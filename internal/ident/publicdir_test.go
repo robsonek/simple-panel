@@ -38,6 +38,9 @@ func TestParsePublicDir(t *testing.T) {
 		{".git", "", false},
 		{"public/.git", "", false},
 		{".ssh/keys", "", false},
+		{".sp", "", false}, // of the panel
+		{".sp/sessions", "", false},
+		{".spa", ".spa", true},
 		{".github", ".github", true},
 		{".output", ".output", true},
 	})

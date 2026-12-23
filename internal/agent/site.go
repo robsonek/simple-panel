@@ -19,11 +19,6 @@ import (
 )
 
 const (
-	maxAliases = 50
-
-	// panelDir is the directory of the panel within that of a site.
-	panelDir = ".sp"
-
 	// releaseLink is the name that Deployer gives its link to the present release.
 	// It refuses to work if there is a directory instead.
 	releaseLink = "current"
@@ -44,17 +39,13 @@ func validate(spec api.SiteSpec) error {
 	if want := ident.DeriveSiteUser(spec.Domain); spec.User != want {
 		return rpc.Invalid(fmt.Sprintf("the user of %s must be %s", spec.Domain, want))
 	}
-	if len(spec.Aliases) > maxAliases {
-		return rpc.Invalid(fmt.Sprintf("a site can have at most %d aliases", maxAliases))
+	if len(spec.Aliases) > api.MaxAliases {
+		return rpc.Invalid(fmt.Sprintf("a site can have at most %d aliases", api.MaxAliases))
 	}
 	for i, alias := range spec.Aliases {
 		if alias == spec.Domain || slices.Contains(spec.Aliases[:i], alias) {
 			return rpc.Invalid(fmt.Sprintf("the name %s is given twice", alias))
 		}
-	}
-	// It is not readable for nginx, and its content is not for visitors.
-	if first, _, _ := strings.Cut(spec.PublicDir.String(), "/"); first == panelDir {
-		return rpc.Invalid(panelDir + " cannot be the public directory")
 	}
 	switch spec.Kind {
 	case api.KindPHP, api.KindStatic, api.KindProxy:
@@ -321,8 +312,8 @@ func (a *Agent) prepareHome(ctx context.Context, spec api.SiteSpec, uid int, p r
 	}
 	if spec.PHP != nil {
 		for _, dir := range []string{"sessions", "tmp"} {
-			if err := home.MkdirAll(ctx, filepath.Join(panelDir, dir), 0o700); err != nil {
-				return rpc.Failed(fmt.Sprintf("cannot create %s in the directory of the site; remove what is in its place", filepath.Join(panelDir, dir)), err)
+			if err := home.MkdirAll(ctx, filepath.Join(ident.PanelDir, dir), 0o700); err != nil {
+				return rpc.Failed(fmt.Sprintf("cannot create %s in the directory of the site; remove what is in its place", filepath.Join(ident.PanelDir, dir)), err)
 			}
 		}
 	}
@@ -473,6 +464,7 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 	case markApply:
 		state.Attention = "The last change was interrupted. Apply the site again."
 	case markDelete:
+		state.Deleting = true
 		state.Attention = "The deletion was interrupted. Delete the site again."
 	}
 	spec, err := a.loadSpec(specPath(domain))

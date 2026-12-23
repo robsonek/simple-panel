@@ -20,6 +20,15 @@ const (
 // as long as any domain.
 const MaxSiteDomain = 255 - len("sp-.conf.new")
 
+// The files of a site are in WebDir/<domain>, its logs in SiteLogDir/<domain>.
+const (
+	WebDir     = "/var/www"
+	SiteLogDir = "/var/log/simple-panel/sites"
+)
+
+// MaxAliases is how many aliases a site can have.
+const MaxAliases = 50
+
 // SiteKind says what answers the requests for a site.
 type SiteKind string
 
@@ -41,7 +50,7 @@ type SiteSpec struct {
 	Domain    ident.Domain
 	User      ident.SiteUser // ident.DeriveSiteUser(Domain)
 	Kind      SiteKind
-	Aliases   []ident.Domain     // at most 50, each used by no other site
+	Aliases   []ident.Domain     // at most MaxAliases, each used by no other site
 	PublicDir ident.PublicDir    // ignored for KindProxy
 	Enabled   bool               // a disabled site answers with status 503
 	PHP       *PHPSpec           // for KindPHP only
@@ -81,6 +90,9 @@ type SiteState struct {
 	// Busy reports that the site is being applied or deleted right now. Drift and
 	// Attention are then empty, because they would describe a passing moment.
 	Busy bool
+	// Deleting reports that a deletion has begun and did not finish, so the site
+	// can only be deleted. A deletion that was refused at its start leaves it unset.
+	Deleting bool
 	// Drift lists what differs from the last applied SiteSpec. Applying the site
 	// again repairs it.
 	Drift []string

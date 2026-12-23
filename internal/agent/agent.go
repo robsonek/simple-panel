@@ -29,7 +29,7 @@ import (
 )
 
 const (
-	webDir    = "/var/www"
+	webDir    = api.WebDir
 	configDir = "/etc/simple-panel"
 	nginxDir  = configDir + "/nginx"
 	nginxConf = nginxDir + "/nginx.conf"
@@ -45,7 +45,7 @@ const (
 
 	logDir      = "/var/log/simple-panel"
 	nginxLogDir = logDir + "/nginx"
-	siteLogDir  = logDir + "/sites"
+	siteLogDir  = api.SiteLogDir
 
 	// customDir has a directory per domain with nginx directives that only root
 	// can add. The panel never writes there.

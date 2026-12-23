@@ -1,0 +1,44 @@
+{{define "content" -}}
+{{with .Data -}}
+{{template "site-header" .}}
+{{$busy := eq .Status "working" -}}
+{{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
+<form class="card form-card" method="post" action="/sites/{{.ID}}/settings">
+<fieldset{{if or $busy .Tab.Locked}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Names</h2>
+    <p>The domain of a site is fixed: its user and directory are named after it.</p>
+    {{template "field" (args "name" "aliases" "label" "Other names (optional)" "value" .Tab.Form.Aliases "rows" 3 "optional" true "error" .Tab.Form.Errors.aliases
+      "hint" "More domains that show the same site, separated by spaces or lines.")}}
+  </section>
+  <section class="card-body">
+    <h2>Content</h2>
+    <p>Changes here neither move nor delete files of the site.</p>
+    {{template "site-kind" .Tab.Form}}
+  </section>
+  <section class="card-body">
+    <h2>Availability</h2>
+    {{template "checkbox" (args "name" "enabled" "label" "The site is enabled" "checked" .Tab.Form.Enabled "optional" true "error" .Tab.Form.Errors.enabled
+      "hint" "A disabled site keeps its files, but answers every request with status 503.")}}
+    <p>The new configuration is tested first. If the server refuses it, the site goes on as before.</p>
+    <div><button class="btn btn-primary">Save and apply</button></div>
+  </section>
+</fieldset>
+</form>
+<form class="card form-card" id="delete" method="post" action="/sites/{{.ID}}/delete">
+<fieldset{{if $busy}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Delete this site</h2>
+    <p>{{.Tab.Deletion}}</p>
+    {{template "field" (args "name" "confirm_domain" "label" (printf "Enter %s to confirm" .Spec.Domain) "autocomplete" "off" "error" .Tab.DeleteError
+      "pattern" .Tab.NamePattern "title" (printf "Enter %s." .Spec.Domain))}}
+    {{template "field" (args "name" codeField "label" "Authentication code" "code" true "autocomplete" "one-time-code"
+      "hint" "A new one from your authenticator app, or one of your recovery codes.")}}
+    <div><button class="btn btn-danger">Delete site</button></div>
+  </section>
+</fieldset>
+</form>
+{{- end}}
+{{- end}}

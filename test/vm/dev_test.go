@@ -1,0 +1,110 @@
+//go:build vm
+
+package vm
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/store"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// devEnv makes the test binary start the panel in this VM, for "make vm-dev".
+// The value is the address that serve listens on. devLinkEnv makes it print a
+// setup link; for that it runs as the user of the panel.
+const (
+	devEnv     = "SP_TEST_DEV"
+	devLinkEnv = "SP_TEST_DEV_LINK"
+)
+
+const (
+	devDB      = "/var/lib/simple-panel/panel/panel.db"
+	devAgent   = "simple-panel-agent.service"
+	devServe   = "simple-panel.service"
+	devProgram = "/usr/bin/simple-panel"
+)
+
+// devMain starts the agent and the web process, or starts them again with a new
+// program. Until the package brings its units, they are transient ones.
+func devMain(listen string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	exec.CommandContext(ctx, "cloud-init", "status", "--wait").Run()
+	if err := agent.EnsureNginxBase(ctx, sysrun.Exec{}, nil); err != nil {
+		return err
+	}
+	if err := ensurePanelUser(); err != nil {
+		return err
+	}
+	u, err := user.Lookup(api.PanelUser)
+	if err != nil {
+		return err
+	}
+	uid, _ := strconv.Atoi(u.Uid)
+	gid, _ := strconv.Atoi(u.Gid)
+	dir := filepath.Dir(devDB)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chown(dir, uid, gid); err != nil {
+		return err
+	}
+
+	exec.CommandContext(ctx, "systemctl", "stop", devServe, devAgent).Run() // fails if they never ran
+	for _, args := range [][]string{
+		{"--unit=" + devAgent, "--collect", devProgram, "agent"},
+		{"--unit=" + devServe, "--collect", "--uid=" + api.PanelUser, "--gid=" + api.PanelUser,
+			devProgram, "serve", "--listen", listen, "--db", devDB},
+	} {
+		if out, err := exec.CommandContext(ctx, "systemd-run", args...).CombinedOutput(); err != nil {
+			return fmt.Errorf("systemd-run %v: %w\n%s", args, err, out)
+		}
+	}
+	for {
+		res, err := http.Get("http://" + listen + "/login")
+		if err == nil {
+			res.Body.Close()
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the panel does not answer: %w", err)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+
+	link := exec.CommandContext(ctx, "/proc/self/exe")
+	link.Env = []string{devLinkEnv + "=1"}
+	link.Dir = "/"
+	link.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
+	link.Stdout, link.Stderr = os.Stdout, os.Stderr
+	return link.Run()
+}
+
+// devLinkMain prints the path of a setup link for a new account.
+func devLinkMain() error {
+	db, err := store.Open(devDB)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	token, err := auth.New(db, time.Now, rand.Reader).CreateSetupToken(context.Background(), "")
+	if err != nil {
+		return err
+	}
+	fmt.Println("/setup/" + token)
+	return nil
+}

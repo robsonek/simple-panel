@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"golang.org/x/net/html"
+
+	"github.com/robsonek/simple-panel/internal/store"
 )
 
 // path returns a path that a route answers.
@@ -130,7 +132,10 @@ func TestSecurityHeaders(t *testing.T) {
 	p.handle("GET /test/panic", func(http.ResponseWriter, *http.Request) error { panic("test") })
 	p.handle("GET /test/error", func(http.ResponseWriter, *http.Request) error { return errors.New("test") })
 	for request, status := range map[string]int{
-		"GET /":                         200,
+		"GET /":                         303,
+		"GET /sites":                    200,
+		"GET /sites/new":                200,
+		"GET /sites/7":                  404,
 		fmt.Sprintf("GET /jobs/%d", id): 200,
 		"GET /account":                  200,
 		"GET /login":                    303,
@@ -309,12 +314,29 @@ func TestMarkup(t *testing.T) {
 	p.handle("POST /test/delete", func(http.ResponseWriter, *http.Request) error { return nil }, destructive("Delete it"))
 	link := p.setupLink("")
 	pages := map[string]response{
-		"home":    p.get("/"),
+		"jobs":    p.get("/jobs"),
 		"job":     p.get(fmt.Sprintf("/jobs/%d", id)),
 		"account": p.get("/account"),
 		"confirm": p.post("/test/delete", "a", "1"),
 		"error":   p.get("/nothing"),
 	}
+	p.hasPHP("8.4")
+	pages["no sites"] = p.get("/sites")
+	pages["new site"] = p.get("/sites/new")
+	pages["failed new site"] = p.createSite("domain", "x", "aliases", "x", "php", "", "public_dir", "..")
+	pages["new site, bad kind"] = p.createSite("domain", "shop.example.com", "kind", "")
+	pages["new site, proxy"] = p.createSite("domain", "a.example", "kind", "proxy", "proxy", "x")
+	p.createSite("domain", "a.example")
+	site := sitePath(p.site())
+	pages["working site"] = p.get(site)
+	pages["working site, settings"] = p.get(site + "/settings")
+	p.finish(store.JobSucceeded, "") // the one of the job page
+	p.finish(store.JobFailed, "message")
+	pages["sites"] = p.get("/sites")
+	pages["failed site"] = p.get(site)
+	pages["failed site, settings"] = p.get(site + "/settings")
+	pages["not deleted"] = p.post(site+"/delete", "version", p.version())
+	pages["job of a site"] = p.get(fmt.Sprintf("/jobs/%d", p.site().Job.ID))
 	admin := p.cookie
 	p.cookie = nil
 	pages["login"] = p.get("/login")
@@ -390,7 +412,7 @@ func TestMarkup(t *testing.T) {
 func TestDestructiveRoutesNeedAFreshCode(t *testing.T) {
 	p := signedIn(t)
 	var deleted []url.Values
-	p.handle("POST /sites/{id}/delete", func(w http.ResponseWriter, r *http.Request) error {
+	p.handle("POST /test/{id}/delete", func(w http.ResponseWriter, r *http.Request) error {
 		deleted = append(deleted, r.PostForm)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return nil
@@ -400,9 +422,9 @@ func TestDestructiveRoutesNeedAFreshCode(t *testing.T) {
 	send := func(code ...string) response {
 		t.Helper()
 		if code == nil {
-			return p.post("/sites/7/delete", fields...)
+			return p.post("/test/7/delete", fields...)
 		}
-		return p.post("/sites/7/delete", append(slices.Clone(fields), codeField, code[0])...)
+		return p.post("/test/7/delete", append(slices.Clone(fields), codeField, code[0])...)
 	}
 
 	used := p.code()
@@ -432,7 +454,7 @@ func TestDestructiveRoutesNeedAFreshCode(t *testing.T) {
 		if strings.Contains(tt.res.body, "<script>a.example") {
 			t.Errorf("%s: a field is not escaped", name)
 		}
-		if !strings.Contains(tt.res.body, `action="/sites/7/delete"`) {
+		if !strings.Contains(tt.res.body, `action="/test/7/delete"`) {
 			t.Errorf("%s: the form has another target", name)
 		}
 	}

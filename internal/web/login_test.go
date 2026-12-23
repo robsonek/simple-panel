@@ -26,7 +26,7 @@ func TestLoginAndSignOut(t *testing.T) {
 		t.Fatalf("login: %d %s", res.StatusCode, res.text())
 	}
 	p.wantAudit("admin | login | admin | " + clientIP + " | ok")
-	if res := p.get("/"); res.StatusCode != 200 || !strings.Contains(res.text(), "admin") {
+	if res := p.get("/sites"); res.StatusCode != 200 || !strings.Contains(res.text(), "admin") {
 		t.Errorf("home: %d %s", res.StatusCode, res.text())
 	}
 	if res := p.get("/login"); !res.redirectsTo("/") {

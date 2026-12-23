@@ -36,8 +36,15 @@ func TestMain(m *testing.M) {
 	if op := os.Getenv(agentCallEnv); op != "" {
 		os.Exit(agentCallMain(op))
 	}
-	if os.Getenv(prepareWebEnv) != "" {
-		if err := prepareWeb(); err != nil {
+	for env, run := range map[string]func() error{
+		prepareWebEnv: prepareWeb,
+		devEnv:        func() error { return devMain(os.Getenv(devEnv)) },
+		devLinkEnv:    devLinkMain,
+	} {
+		if os.Getenv(env) == "" {
+			continue
+		}
+		if err := run(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -117,14 +124,23 @@ func (a *agentProcess) logged() string {
 	return a.log.String()
 }
 
+// ensurePanelUser creates the user of the web process if there is none.
+func ensurePanelUser() error {
+	if _, err := user.Lookup(api.PanelUser); err == nil {
+		return nil
+	}
+	out, err := exec.Command("/usr/sbin/useradd", "--system", "--user-group", "--shell", "/usr/sbin/nologin", api.PanelUser).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("useradd: %w\n%s", err, out)
+	}
+	return nil
+}
+
 // startAgent creates the panel user if needed and returns when the agent listens.
 func startAgent(t *testing.T) *agentProcess {
 	t.Helper()
-	if _, err := user.Lookup(api.PanelUser); err != nil {
-		out, err := exec.Command("/usr/sbin/useradd", "--system", "--user-group", "--shell", "/usr/sbin/nologin", api.PanelUser).CombinedOutput()
-		if err != nil {
-			t.Fatalf("useradd: %v\n%s", err, out)
-		}
+	if err := ensurePanelUser(); err != nil {
+		t.Fatal(err)
 	}
 	a := &agentProcess{Cmd: exec.Command("/usr/bin/simple-panel", "agent"), exited: make(chan error, 1)}
 	stderr, err := a.StderrPipe()

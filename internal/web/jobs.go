@@ -1,35 +1,49 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
 const recentJobs = 50
 
+// home leads to what people come for.
 func (s *server) home(w http.ResponseWriter, r *http.Request) error {
+	http.Redirect(w, r, "/sites", http.StatusSeeOther)
+	return nil
+}
+
+func (s *server) jobs(w http.ResponseWriter, r *http.Request) error {
 	jobs, err := s.Store.RecentJobs(r.Context(), recentJobs)
 	if err != nil {
 		return err
 	}
-	return s.render(w, r, http.StatusOK, "home", "Jobs", jobs)
+	return s.render(w, r, http.StatusOK, "jobs", "Jobs", jobs)
 }
 
 // jobView is a job as the "job-progress" block shows it.
 type jobView struct {
 	store.Job
 	Log      []store.LogLine
-	NoAgent  bool   // the job is waiting for the agent
-	Seen     string // changes whenever there is something new to show
-	Fragment bool   // the block replaces an earlier one
+	NoAgent  bool        // the job is waiting for the agent
+	Site     *store.Site // whose last job this is, once it has ended
+	Seen     string      // changes whenever there is something new to show
+	Fragment bool        // the block replaces an earlier one
 }
 
 // Active reports whether the job can still change.
 func (v jobView) Active() bool {
 	return v.Status == store.JobQueued || v.Status == store.JobRunning
+}
+
+// DeletedSite reports whether the job was to delete a site that is gone now.
+func (v jobView) DeletedSite() bool {
+	return v.Op == api.OpSiteDelete && v.Status == store.JobSucceeded
 }
 
 func (s *server) jobView(r *http.Request) (jobView, error) {
@@ -42,6 +56,14 @@ func (s *server) jobView(r *http.Request) (jobView, error) {
 		return jobView{}, err
 	}
 	view := jobView{Job: job, Log: log, Seen: fmt.Sprintf("%s-%d", job.Status, len(log))}
+	if !view.Active() {
+		site, err := s.Store.SiteByJob(r.Context(), id)
+		if err == nil {
+			view.Site = &site
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return jobView{}, err
+		}
+	}
 	if job.Status == store.JobQueued && s.Queue.WaitingForAgent() {
 		view.NoAgent = true
 		view.Seen += "-no-agent"

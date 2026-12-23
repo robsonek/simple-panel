@@ -1,5 +1,5 @@
 {{define "content" -}}
-<p class="back"><a href="/">All jobs</a></p>
+<p class="back"><a href="/jobs">All jobs</a></p>
 <h1>{{.Title}}</h1>
 {{/* Screen readers announce changes only in an element that was there before. */ -}}
 <p class="visually-hidden" id="job-result" role="status"></p>
@@ -13,18 +13,20 @@
   <div class="card-body">
     {{template "job-status" .Status}}
     {{if eq .Status "interrupted" -}}
-    <p class="job-message">The panel was restarted or lost contact with the server agent while this job ran. The change may be complete, partial or missing. Check the result before you start it again.</p>
+    <p class="message">The panel was restarted or lost contact with the server agent while this job ran. The change may be complete, partial or missing. Check the result before you start it again.</p>
     {{- end}}
     {{if .NoAgent -}}
-    <p class="job-message">The panel is waiting for its agent, the service that makes the changes on this server. The job starts as soon as the agent can be reached. If this takes more than a minute, check the service on the server.</p>
+    <p class="message">The panel is waiting for its agent, the service that makes the changes on this server. The job starts as soon as the agent can be reached. If this takes more than a minute, check the service on the server.</p>
     {{- end}}
-    {{with .Message}}<p class="job-message">{{.}}</p>{{end}}
+    {{with .Message}}<p class="message">{{.}}</p>{{end}}
     <dl class="job-facts">
       <div><dt>Started by</dt><dd>{{or .Actor "panel"}}</dd></div>
       <div><dt>Added</dt><dd>{{template "time" .CreatedAt}}</dd></div>
       {{if not .StartedAt.IsZero}}<div><dt>Started</dt><dd>{{template "time" .StartedAt}}</dd></div>{{end}}
       {{if not .FinishedAt.IsZero}}<div><dt>Ended</dt><dd>{{template "time" .FinishedAt}}</dd></div>{{end}}
     </dl>
+    {{with .Site}}<p class="job-next"><a class="btn btn-primary" href="/sites/{{.ID}}">Go to {{.Spec.Domain}}</a></p>{{end}}
+    {{if .DeletedSite}}<p class="job-next"><a class="btn btn-primary" href="/sites">Go to all sites</a></p>{{end}}
   </div>
   <div class="card-body">
     <h2>Log</h2>

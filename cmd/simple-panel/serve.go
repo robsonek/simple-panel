@@ -90,7 +90,8 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 	defer release()
 	defer ln.Close()
 
-	queue := jobs.New(db, rpc.NewClient(o.agentSocket))
+	agent := rpc.NewClient(o.agentSocket)
+	queue := jobs.New(db, agent)
 	if err := queue.Recover(ctx); err != nil {
 		return err
 	}
@@ -108,6 +109,7 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 	handler, finish := web.New(web.Deps{
 		Store:        db,
 		Auth:         auth.New(db, time.Now, rand.Reader),
+		Agent:        agent,
 		Queue:        queue,
 		Log:          log,
 		FailedLogins: stderr,

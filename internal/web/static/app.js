@@ -46,6 +46,18 @@
 		}
 	});
 
+	// The parts of a form that belong to other kinds of sites. A disabled part is
+	// not sent and cannot stop the browser from sending the form.
+	const showKind = () => {
+		const kind = document.querySelector("input[name=kind]:checked")?.value;
+		for (const part of document.querySelectorAll("[data-kinds]")) {
+			part.disabled = part.hidden = !part.dataset.kinds.split(" ").includes(kind);
+		}
+	};
+	document.addEventListener("DOMContentLoaded", showKind);
+	document.addEventListener("change", showKind);
+	window.addEventListener("pageshow", showKind); // the browser may restore a choice
+
 	// A second click must not send a form twice: a setup link works once, and
 	// the answer to the first request would be lost.
 	const setButtons = (form, disabled) => {

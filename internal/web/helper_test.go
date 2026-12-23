@@ -59,6 +59,10 @@ type panel struct {
 	log      *syncBuffer
 	failures *syncBuffer
 
+	path  string // of the database
+	mu    sync.Mutex
+	agent rpctest.Handler // nil answers everything with null
+
 	cookie *http.Cookie // the browser's session
 
 	login, password string
@@ -68,21 +72,37 @@ type panel struct {
 
 func newPanel(t *testing.T) *panel {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "panel.db"))
+	path := filepath.Join(t.TempDir(), "panel.db")
+	db, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	p := &panel{t: t, time: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC), log: &syncBuffer{}, failures: &syncBuffer{}}
-	agent := rpctest.Start(t, func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, nil })
+	p := &panel{t: t, path: path, time: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC), log: &syncBuffer{}, failures: &syncBuffer{}}
+	agent := rpc.NewClient(rpctest.Start(t, func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		p.mu.Lock()
+		h := p.agent
+		p.mu.Unlock()
+		if h == nil {
+			return nil, nil
+		}
+		return h(op, req, progress)
+	}))
 	p.server = newServer(Deps{
 		Store:        db,
-		Auth:         auth.New(db, func() time.Time { return p.time }, rand.Reader),
-		Queue:        jobs.New(db, rpc.NewClient(agent)),
+		Auth:         auth.NewWeak(db, func() time.Time { return p.time }, rand.Reader),
+		Agent:        agent,
+		Queue:        jobs.New(db, agent),
 		Log:          slog.New(slog.NewTextHandler(p.log, nil)),
 		FailedLogins: p.failures,
 	})
 	return p
+}
+
+func (p *panel) setAgent(h rpctest.Handler) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.agent = h
 }
 
 // code returns a code that has not been used yet.
@@ -145,6 +165,11 @@ func (p *panel) post(path string, fields ...string) response {
 	for pair := range slices.Chunk(fields, 2) {
 		form.Add(pair[0], pair[1])
 	}
+	return p.submit(path, form)
+}
+
+func (p *panel) submit(path string, form url.Values) response {
+	p.t.Helper()
 	return p.do("POST", path, form, "Sec-Fetch-Site", "same-origin")
 }
 
@@ -217,6 +242,70 @@ func (r response) inputs() url.Values {
 		}
 	}
 	return values
+}
+
+// form returns what a browser without JavaScript would send for the form with
+// this action.
+func (r response) form(action string) url.Values {
+	values := url.Values{}
+	found := false
+	for f := range r.nodes() {
+		if f.Data != "form" || attr(f, "action") != action {
+			continue
+		}
+		found = true
+		for n := range f.Descendants() {
+			name := attr(n, "name")
+			if n.Type != html.ElementNode || name == "" || isDisabled(n) {
+				continue
+			}
+			switch n.Data {
+			case "input":
+				if kind := attr(n, "type"); (kind != "radio" && kind != "checkbox") || has(n, "checked") {
+					values.Add(name, attr(n, "value"))
+				}
+			case "textarea":
+				if n.FirstChild == nil {
+					values.Add(name, "")
+				} else {
+					values.Add(name, n.FirstChild.Data)
+				}
+			case "select":
+				for option := range n.Descendants() {
+					if has(option, "selected") {
+						values.Add(name, attr(option, "value"))
+					}
+				}
+			}
+		}
+	}
+	if !found {
+		panic("no form for " + action + ": " + r.body)
+	}
+	return values
+}
+
+func isDisabled(n *html.Node) bool {
+	for ; n != nil; n = n.Parent {
+		if has(n, "disabled") {
+			return true
+		}
+	}
+	return false
+}
+
+func has(n *html.Node, name string) bool {
+	return slices.ContainsFunc(n.Attr, func(a html.Attribute) bool { return a.Key == name })
+}
+
+// errorAt returns the error shown at a field.
+func (r response) errorAt(field string) string {
+	for n := range r.nodes() {
+		if attr(n, "id") == field+"-error" {
+			return strings.TrimSpace(n.FirstChild.Data)
+		}
+	}
+	return ""
 }
 
 func attr(n *html.Node, name string) string {

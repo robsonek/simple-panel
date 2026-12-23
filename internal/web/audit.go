@@ -70,9 +70,15 @@ func (s *server) startJob(w http.ResponseWriter, r *http.Request, op string, pay
 		s.audit(r, session.Login, op, title, "not queued")
 		return err
 	}
-	s.audit(r, session.Login, op, title, fmt.Sprintf("queued as job %d", id))
-	http.Redirect(w, r, fmt.Sprintf("/jobs/%d", id), http.StatusSeeOther)
+	s.showJob(w, r, op, title, id)
 	return nil
+}
+
+// showJob records that the user added a job and leads to the page with its
+// progress.
+func (s *server) showJob(w http.ResponseWriter, r *http.Request, op, title string, id int64) {
+	s.audit(r, visitOf(r).session.Login, op, title, fmt.Sprintf("queued as job %d", id))
+	http.Redirect(w, r, fmt.Sprintf("/jobs/%d", id), http.StatusSeeOther)
 }
 
 // refusal explains why auth did not accept somebody. It is ok only for errors
