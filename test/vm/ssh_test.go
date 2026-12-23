@@ -499,7 +499,8 @@ func checkTerminal(t *testing.T, ola visitorOf) {
 	io.WriteString(in, "sleep 600\n")
 	time.Sleep(500 * time.Millisecond)
 	io.WriteString(in, "\x1a")
-	io.WriteString(in, "jobs; kill -KILL %1; wait; echo path-$PATH\n")
+	// "wait" does not wait for a job that the shell still takes for stopped.
+	io.WriteString(in, "jobs; while kill -KILL %1 2>/dev/null; do sleep 0.1; done; echo path-$PATH\n")
 	shows(out, "Stopped")
 	shows(out, "path-/etc/simple-panel/bin/"+ola.spec.User.String()+":")
 	io.WriteString(in, "exit 3\n")
