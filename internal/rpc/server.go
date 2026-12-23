@@ -55,7 +55,8 @@ type call func(context.Context, Progress) (json.RawMessage, error)
 
 // Handle registers an operation that changes something. Such operations run one
 // at a time across the whole server, and to the end even if the client leaves.
-// Their context is only cancelled when the server has to stop.
+// Their context is only cancelled when the server has to stop. One that has to wait
+// for something first uses Waiting.
 //
 // The handler gets requests that were decoded without unknown fields and passed
 // ident.RequireSet. An *Error it returns goes to the client; the details of any
@@ -255,16 +256,11 @@ func (s *Server) serveConn(serving, running context.Context, conn net.Conn) {
 
 	// attached ends when nobody waits for the answer any more, or when the
 	// client breaks the protocol by sending something else.
+	client := newPeer(conn)
 	attached, detach := context.WithCancelCause(serving)
-	go func() {
-		if n, _ := conn.Read(make([]byte, 1)); n > 0 {
-			detach(errTrailingData)
-			return
-		}
-		detach(errClientLeft)
-	}()
+	go func() { detach(client.wait()) }()
 
-	result, duration, err := s.run(attached, running, op, do, a.progress)
+	result, duration, err := s.run(attached, running, client.check, op, do, a.progress)
 	a.finish(result, s.report(name, duration, err))
 }
 
@@ -282,7 +278,7 @@ func readRequest(serving context.Context, conn net.Conn) ([]byte, error) {
 	r := bufio.NewReader(io.LimitReader(conn, limit))
 	line, err := r.ReadBytes('\n')
 	switch {
-	case err == nil && (r.Buffered() > 0 || hasInput(conn)):
+	case err == nil && (r.Buffered() > 0 || newPeer(conn).check() == errTrailingData):
 		return nil, errTrailingData
 	case err == nil:
 		return line, nil
@@ -293,23 +289,6 @@ func readRequest(serving context.Context, conn net.Conn) ([]byte, error) {
 	default:
 		return nil, Invalid("the request is incomplete")
 	}
-}
-
-// hasInput reports whether data is waiting on a socket, without reading it.
-func hasInput(conn net.Conn) bool {
-	c, ok := conn.(syscall.Conn)
-	if !ok {
-		return false
-	}
-	raw, err := c.SyscallConn()
-	if err != nil {
-		return false
-	}
-	n := 0
-	raw.Control(func(fd uintptr) {
-		n, _, _ = syscall.Recvfrom(int(fd), make([]byte, 1), syscall.MSG_PEEK|syscall.MSG_DONTWAIT)
-	})
-	return n > 0
 }
 
 // prepare finds the operation for a request line and validates the request. The
@@ -334,8 +313,9 @@ func (s *Server) prepare(line []byte) (name string, op operation, do call, err e
 	return name, op, do, err
 }
 
-// run makes a prepared call, for an exclusive operation once it is its turn.
-func (s *Server) run(attached, running context.Context, op operation, do call, p Progress) (result json.RawMessage, d time.Duration, err error) {
+// run makes a prepared call, for an exclusive operation once it is its turn. check
+// tells why the client does not wait for it any more, if so.
+func (s *Server) run(attached, running context.Context, check func() error, op operation, do call, p Progress) (result json.RawMessage, d time.Duration, err error) {
 	ctx := attached
 	if op.exclusive {
 		select {
@@ -343,14 +323,11 @@ func (s *Server) run(attached, running context.Context, op operation, do call, p
 			defer func() { <-s.writing }()
 		case <-attached.Done():
 		}
-		// Both may have been the case.
-		if attached.Err() != nil {
-			if cause, ok := context.Cause(attached).(*Error); ok {
-				return nil, 0, cause
-			}
-			return nil, 0, errStopping
-		}
-		ctx = running
+		ctx = context.WithValue(running, attachmentKey{}, attachment{attached, check})
+	}
+	// Its turn may have come at the same moment.
+	if err := (attachment{attached, check}).err(); err != nil {
+		return nil, 0, err
 	}
 	start := time.Now()
 	defer func() { d = time.Since(start) }()
@@ -360,6 +337,42 @@ func (s *Server) run(attached, running context.Context, op operation, do call, p
 		err = errTrailingData // the reason why a read was cancelled
 	}
 	return result, 0, err
+}
+
+// attachment is the client of a request, as long as it waits for the answer.
+type attachment struct {
+	ctx   context.Context // ends when it does not any more
+	check func() error    // see peer
+}
+
+// err returns why nobody waits for the answer, or nil.
+func (a attachment) err() error {
+	if a.ctx.Err() != nil {
+		if cause, ok := context.Cause(a.ctx).(*Error); ok {
+			return cause
+		}
+		return errStopping
+	}
+	// Whoever is to end ctx may not have come to it yet, although the client left
+	// long ago, for example while its request was being decoded. This decides.
+	return a.check()
+}
+
+type attachmentKey struct{}
+
+// Waiting is for a Handle operation that has to wait for something, such as a lock,
+// before it changes anything. The context ends when the client leaves, unlike that
+// of the operation, so that it never begins later for a client that has given up.
+//
+// Once the wait is over, the operation has to call begin. An error means that the
+// client has left, and the operation has to return it. Otherwise it has begun, and
+// what the client does makes no difference any more.
+func Waiting(ctx context.Context) (waiting context.Context, begin func() error) {
+	client, ok := ctx.Value(attachmentKey{}).(attachment)
+	if !ok { // not called by a Server
+		return ctx, ctx.Err
+	}
+	return client.ctx, client.err
 }
 
 type panicError struct {

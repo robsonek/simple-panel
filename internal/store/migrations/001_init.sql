@@ -33,14 +33,13 @@ CREATE TABLE setup_tokens (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX setup_tokens_by_user ON setup_tokens (user_id);
 
--- The status of a site is that of its last job.
 CREATE TABLE sites (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    domain      TEXT    NOT NULL COLLATE NOCASE UNIQUE,
-    spec        TEXT    NOT NULL CHECK (json_valid(spec)), -- the desired state
-    last_job_id INTEGER NOT NULL UNIQUE REFERENCES jobs (id),
-    created_at  INTEGER NOT NULL,
-    updated_at  INTEGER NOT NULL
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    domain     TEXT    NOT NULL COLLATE NOCASE UNIQUE,
+    spec       TEXT    NOT NULL CHECK (json_valid(spec)), -- the desired state
+    attention  TEXT    NOT NULL DEFAULT '',               -- why the site needs attention
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
 ) STRICT;
 
 -- Every name a site answers to, its domain included.

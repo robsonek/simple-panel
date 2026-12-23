@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -581,29 +582,85 @@ func TestSetupTLSDomain(t *testing.T) {
 	}
 }
 
-// checkNginxUpdate starts the agent on a server with the main configuration of an
-// earlier version.
+// checkNginxUpdate starts the agent on a server whose nginx runs with what an earlier
+// version wrote. nginx compares the shared memory that it has with what it is to
+// have, which "nginx -t" cannot do, so it must have loaded the old files.
 func checkNginxUpdate(t *testing.T) {
 	t.Helper()
-	const conf = "/etc/simple-panel/nginx/nginx.conf"
-	present, err := os.ReadFile(conf)
-	if err != nil {
-		t.Fatal(err)
+	const conf, panel, vhost = "/etc/simple-panel/nginx/nginx.conf", agent.PanelVhost, "/etc/simple-panel/nginx/sites/old.test.conf"
+	static := func(name string) api.SiteSpec {
+		spec := phpSpec(t, name, "8.4")
+		spec.Kind, spec.PHP = api.KindStatic, nil
+		return spec
 	}
-	earlier := strings.Replace(string(present), "limit_conn_zone $limited_site ", "limit_conn_zone $server_name ", 1)
-	if earlier == string(present) {
-		t.Fatal("nothing to change")
+	answers := func(spec api.SiteSpec) {
+		t.Helper()
+		name := spec.Domain.String()
+		put(t, spec, "public/index.html", "home of "+name)
+		eventually(t, name+" is served", func() bool {
+			a, err := request("http://"+name+"/", nil)
+			return err == nil && a.body == "home of "+name
+		})
 	}
-	if err := os.WriteFile(conf, []byte(earlier), 0o644); err != nil {
-		t.Fatal(err)
+	old := static("old.test")
+	mustApply(t, old)
+	answers(old)
+
+	for _, edit := range []struct{ path, pattern, with string }{
+		{conf, `(?m)^    limit_conn_zone \$limited_site .*\n`, ""},
+		{vhost, `limit_conn site_requests `, "limit_conn sites "},
+		{panel, `(?m)^    client_body_buffer_size .*\n`, ""},
+	} {
+		present, err := os.ReadFile(edit.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		earlier := regexp.MustCompile(edit.pattern).ReplaceAllString(string(present), edit.with)
+		if earlier == string(present) {
+			t.Fatalf("nothing to change in %s", edit.path)
+		}
+		if err := os.WriteFile(edit.path, []byte(earlier), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
+	output(t, "/usr/bin/systemctl", "restart", "nginx.service")
+	blocked := func() bool {
+		state, err := call[api.TLSState](t, api.OpTLSStatus, api.SiteRef{Domain: old.Domain})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state.UploadsBlocked != ""
+	}
+	if !blocked() {
+		t.Error("a key can be uploaded through the old virtual host of the panel")
+	}
+
 	pid := property(t, "nginx.service", "MainPID")
 	output(t, "/usr/bin/systemctl", "restart", agentUnit)
 	eventually(t, "nginx has the configuration of this version", inFile(conf, "limit_conn_zone $limited_site "))
+	eventually(t, "so has the panel", inFile(panel, "client_body_buffer_size "))
 	eventually(t, "the journal says so", func() bool {
 		return strings.Count(journalOf(t, agentUnit), "nginx has the main configuration of this version now") == 1
 	})
 	if now := property(t, "nginx.service", "MainPID"); now != pid {
 		t.Errorf("nginx was restarted, not reloaded: %s, then %s", pid, now)
 	}
+	if blocked() {
+		t.Error("no key can be uploaded after the update")
+	}
+
+	// nginx really uses the new files: it serves the site from before and a new one,
+	// and the settings of the first are brought up to date like those of any other.
+	answers(old)
+	fresh := static("fresh.test")
+	mustApply(t, fresh)
+	answers(fresh)
+	mustApply(t, old)
+	checkHealthy(t, old)
+	answers(old)
+	if log, err := os.ReadFile("/var/log/simple-panel/nginx/error.log"); err != nil || strings.Contains(string(log), "[emerg]") {
+		t.Errorf("log of nginx: %v\n%s", err, log)
+	}
+	mustDelete(t, old)
+	mustDelete(t, fresh)
 }

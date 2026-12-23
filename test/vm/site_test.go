@@ -582,6 +582,83 @@ func TestNginxServesOnlyWhatItShould(t *testing.T) {
 	}
 }
 
+// A name may lead to a link-local address, such as that of the metadata service of a
+// cloud, at any time. nginx must not get there, and must follow the name without a
+// reload once it leads somewhere else.
+func TestProxyNeverReachesLinkLocalAddresses(t *testing.T) {
+	webServer(t)
+	const metadata = "169.254.169.254"
+	output(t, "/usr/sbin/ip", "address", "add", metadata+"/32", "dev", "lo")
+	t.Cleanup(func() { exec.Command("/usr/sbin/ip", "address", "del", metadata+"/32", "dev", "lo").Run() })
+	var stolen atomic.Int32
+	for address, handler := range map[string]http.HandlerFunc{
+		metadata:    func(http.ResponseWriter, *http.Request) { stolen.Add(1) },
+		"127.0.0.1": func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "application") },
+	} {
+		ln, err := net.Listen("tcp", address+":3000")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		go http.Serve(ln, handler)
+	}
+	// Others can still reach it.
+	if resp, err := http.Get("http://" + metadata + ":3000/"); err != nil {
+		t.Fatal(err)
+	} else {
+		resp.Body.Close()
+	}
+	stolen.Store(0)
+
+	// systemd-resolved answers nginx from this file.
+	hosts, err := os.ReadFile("/etc/hosts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead := func(address string) {
+		t.Helper()
+		if err := os.WriteFile("/etc/hosts", fmt.Appendf(nil, "%s\n%s app.example.com\n", hosts, address), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { os.WriteFile("/etc/hosts", hosts, 0o644) })
+
+	lead("127.0.0.1")
+	spec := phpSpec(t, "proxy.test", "8.4")
+	target := parse(t, ident.ParseProxyTarget, "http://app.example.com:3000")
+	spec.Kind, spec.PHP, spec.Proxy = api.KindProxy, nil, &target
+	mustApply(t, spec)
+	works := func() bool {
+		a, err := request("http://proxy.test/", nil)
+		return err == nil && a.status == 200 && a.body == "application"
+	}
+	eventually(t, "the proxy works", works)
+
+	// Every address is one that the name could have been changed to.
+	for _, address := range []string{metadata, "::ffff:" + metadata} {
+		lead(address)
+		eventually(t, "nginx follows the name to "+address, func() bool {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://proxy.test/", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := httpClient.Do(req)
+			if err != nil {
+				return true // it waits for an answer that never comes
+			}
+			resp.Body.Close()
+			return resp.StatusCode != http.StatusOK
+		})
+	}
+	if n := stolen.Load(); n != 0 {
+		t.Errorf("nginx reached %s %d times", metadata, n)
+	}
+	lead("127.0.0.1")
+	eventually(t, "the proxy works again without a reload", works)
+}
+
 func TestSitesAreIsolated(t *testing.T) {
 	webServer(t)
 	// The name of a is a prefix of that of c.
