@@ -150,12 +150,14 @@ body {
 	padding-top: 3rem;
 }
 
-.narrow {
-	max-width: 30rem;
+/* Cards are as wide as the page, but long lines are hard to read and wide
+   fields hard to fill in. */
+:is(.narrow, .form-card) :is(.form-control, .form-select) {
+	max-width: 36rem;
 }
 
-.form-card {
-	max-width: 42rem;
+:is(.narrow, .form-card) :is(p, .form-hint) {
+	max-width: 48rem;
 }
 
 .page-head {
