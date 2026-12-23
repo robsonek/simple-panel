@@ -112,8 +112,7 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 	var closed []string
 	for _, port := range ports {
 		// One that is open for some is as the owner wants it.
-		everybody, limited := whoGetsIn(present, port)
-		if !everybody && len(limited) == 0 {
+		if everybody, some := whoGetsIn(sshRules(present, port)); !everybody && !some {
 			closed = append(closed, fmt.Sprintf("port %d is not open in the firewall (try: ufw allow %d/tcp)", port, port))
 		}
 	}
@@ -203,6 +202,6 @@ func hasRule(added, purpose, port string) bool {
 	}
 	number, _, _ := strings.Cut(port, "/")
 	n, err := strconv.Atoi(number)
-	everybody, limited := whoGetsIn(added, n)
-	return err == nil && (everybody || len(limited) > 0)
+	everybody, some := whoGetsIn(sshRules(added, n))
+	return err == nil && (everybody || some)
 }
