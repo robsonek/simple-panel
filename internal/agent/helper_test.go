@@ -105,6 +105,10 @@ type server struct {
 	before func(line string)
 	// pids are the main processes of units.
 	pids map[string]int
+	// dpkg is what dpkg-query prints: "STATUS PACKAGE" lines.
+	dpkg string
+	// held are the lock files that a package manager holds.
+	held map[string]bool
 }
 
 func newServer(t *testing.T) *server {
@@ -113,11 +117,12 @@ func newServer(t *testing.T) *server {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 
-	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}}
+	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
 	s.root = t.TempDir()
 	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
+	s.locked = func(path string) (bool, error) { return s.held[path], nil }
 	for path, content := range map[string]string{
 		"/etc/passwd":          "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\n",
 		"/etc/group":           "root:x:0:\nwww-data:x:33:\n",
@@ -171,7 +176,7 @@ func (s *server) lines() []string {
 	var lines []string
 	for _, c := range s.Calls() {
 		line := strings.TrimSpace(c.Path + " " + strings.Join(c.Args, " "))
-		if !strings.Contains(line, "systemctl show") && c.Path != journalctl {
+		if !strings.Contains(line, "systemctl show") && c.Path != journalctl && c.Path != "/usr/bin/dpkg-query" {
 			lines = append(lines, line)
 		}
 	}
@@ -207,6 +212,8 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		}
 	case nginxProgram:
 		return sysrun.Result{Stderr: s.warning}, nil
+	case "/usr/bin/dpkg-query":
+		return sysrun.Result{Stdout: s.dpkg}, nil
 	case journalctl:
 		return sysrun.Result{Stdout: s.journal}, nil
 	case systemctl:

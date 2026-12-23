@@ -5,18 +5,41 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/apt"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 const (
 	mariadbService = "mariadb.service"
+
+	// refreshTimer starts "simple-panel hook refresh" a while after the last time
+	// it was armed.
+	refreshTimer = "simple-panel-refresh.timer"
+
+	refreshDir    = "/run/simple-panel-refresh"
+	waitingFile   = refreshDir + "/waiting-since"
+	fpmTestConfig = refreshDir + "/fpm-test.conf"
+
+	// maxWait is how long the refresh waits for the package manager.
+	maxWait = time.Hour
+
+	// siteBatch is how many services of sites are restarted at a time.
+	siteBatch = 5
+
+	nobody = 65534
+
+	dpkgStatus = "/var/lib/dpkg/status"
 
 	// packagedUnitDir is where packages put their units.
 	packagedUnitDir = "/usr/lib/systemd/system"
@@ -28,49 +51,184 @@ const (
 	deletedMark = " (deleted)"
 )
 
+// packageLocks are held while packages are installed or removed.
+var packageLocks = []string{"/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock", "/run/unattended-upgrades.lock"}
+
 // Replaced by tests.
 var testDelay = 2 * time.Second
 
-var stockUnitName = regexp.MustCompile(`^php[0-9]+\.[0-9]+-fpm\.service$`)
+var (
+	stockUnitName = regexp.MustCompile(`^php[0-9]+\.[0-9]+-fpm\.service$`)
+	unitProgram   = regexp.MustCompile(`(?m)^ExecStart=/usr/sbin/php-fpm([0-9]+\.[0-9]+) `)
+)
 
-// PostDpkg follows up on an installation or upgrade of packages, for
-// "simple-panel hook post-dpkg". Packages arrive through unattended-upgrades
-// without the panel, and their scripts know nothing of the services of the
-// sites. A process goes on using the files that it has loaded, so a security fix
-// is installed but not active until the service is restarted.
+// report takes a line about what the refresh did, or about what it could not do.
+type report func(failed bool, message string)
+
+// PostDpkg is what "simple-panel hook post-dpkg" does, which apt calls after
+// dpkg. One upgrade runs dpkg many times, and a service that is restarted each
+// time runs into the start limit of systemd and stays down. So this only (re)arms
+// the timer of Refresh, which therefore runs once, after the last of them. On a
+// server that was not set up it does nothing.
+func (a *Agent) PostDpkg(ctx context.Context) error {
+	if ok, err := a.exists(nginxConf); err != nil || !ok {
+		return err
+	}
+	return a.armRefresh(ctx)
+}
+
+func (a *Agent) armRefresh(ctx context.Context) error {
+	return a.systemctl(ctx, "--no-block", "restart", refreshTimer)
+}
+
+// Refresh follows up on installations and upgrades of packages. Packages arrive
+// through unattended-upgrades without the panel, and their scripts know nothing
+// of the services of the sites. A process goes on using the files that it has
+// loaded, so a security fix is installed but not active until the service is
+// restarted.
 //
-// It restarts the services of sites, nginx and MariaDB whose main process uses a
-// program or library that was replaced, and masks the stock PHP-FPM services
-// that a package brought. Each restart is passed to report, as is each failure:
-// none of them is a reason to stop, and apt must not fail. On a server that was
-// not set up it does nothing.
+// It waits until no package manager works and dpkg has nothing half done, by
+// arming its timer again, for up to an hour; after that it restarts what is safe.
+// It then masks the stock PHP-FPM services that a package brought, and restarts
+// the services of sites, MariaDB and nginx, in this order, whose main process
+// uses a program or library that was replaced. Each at most once, and only if
+// what it would start can start: a version of PHP and the configuration of nginx
+// are tested first. It then checks that they run. On a server that was not set
+// up it does nothing.
 //
-// The agent may run an operation at the same time, which is harmless:
+// The agent may run an operation at the same time:
 //   - systemd handles the jobs of a unit one at a time, and merges a restart
 //     with a reload or restart that waits, which then succeeds as well.
-//   - try-restart only acts on a unit that runs. A service that the agent is
-//     stopping or has removed is therefore not started again.
-//   - A new process reads the present files of the agent, which writes each of
-//     them in one step, in an order in which they are usable at every moment.
-//     nginx is restarted only if the files pass its test.
+//   - try-restart only acts on a unit that runs, so a service that the agent is
+//     stopping or has removed is not started by it. Only a unit that failed or
+//     is about to be started again is started a second time.
+//   - While the agent changes a virtual host, nginx can have a configuration on
+//     disk that it rejects, until the agent puts the previous one back. nginx is
+//     therefore tested, more than once, before it is restarted. Should the files
+//     change between the test and the restart, the check afterwards notices that
+//     nginx does not run.
 //   - Nothing here writes a file of the agent.
-func (a *Agent) PostDpkg(ctx context.Context, report func(string)) {
+func (a *Agent) Refresh(ctx context.Context, report report) {
 	switch ok, err := a.exists(nginxConf); {
 	case err != nil:
-		report("cannot tell whether the server is set up: " + err.Error())
+		report(true, "cannot tell whether the server is set up: "+err.Error())
 		return
 	case !ok:
 		return
 	}
+	before := a.packagesStamp()
+	hold, wait := a.waitForPackages(ctx, report)
+	if wait {
+		if err := a.armRefresh(ctx); err != nil {
+			report(true, "cannot try again later: "+err.Error())
+		}
+		return
+	}
 	a.maskStockUnits(ctx, report)
-	a.restartOutdated(ctx, report)
+	a.restartOutdated(ctx, hold, report)
+	// The timer is lost if it elapses while this runs.
+	if a.packagesStamp() != before {
+		if err := a.armRefresh(ctx); err != nil {
+			report(true, "cannot try again later: "+err.Error())
+		}
+	}
+}
+
+// packagesStamp changes whenever dpkg has done something.
+func (a *Agent) packagesStamp() string {
+	info, err := os.Stat(a.at(dpkgStatus))
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d %d", info.ModTime().UnixNano(), info.Size())
+}
+
+// held says which services must not be restarted, because their packages are not
+// ready.
+type held struct {
+	mariadb, nginx bool
+	php            map[string]bool // by version
+}
+
+// waitForPackages says whether the restarts have to wait for the package
+// manager. If they have waited too long, it says what to leave alone.
+func (a *Agent) waitForPackages(ctx context.Context, report report) (hold held, wait bool) {
+	var reasons []string
+	busy := false
+	for _, path := range packageLocks {
+		locked, err := a.locked(path)
+		if err != nil {
+			report(true, fmt.Sprintf("cannot tell whether %s is locked: %v", path, err))
+		}
+		busy = busy || locked
+	}
+	if busy {
+		reasons = append(reasons, "a package manager still works")
+	}
+	states, err := apt.States(ctx, a.run)
+	if err != nil {
+		report(true, err.Error())
+	}
+	var broken []string
+	for _, name := range slices.Sorted(maps.Keys(states)) {
+		if apt.Broken(states[name]) {
+			broken = append(broken, name)
+		}
+	}
+	if len(broken) > 0 {
+		reasons = append(reasons, "dpkg has not finished "+strings.Join(broken, ", "))
+	}
+	if len(reasons) == 0 {
+		if err := a.remove(waitingFile); err != nil {
+			report(true, err.Error())
+		}
+		return held{}, false
+	}
+	reason := strings.Join(reasons, " and ")
+
+	data, err := os.ReadFile(a.at(waitingFile))
+	since, parseErr := strconv.ParseInt(string(data), 10, 64)
+	if err != nil || parseErr != nil {
+		err := a.writeRefreshFile(waitingFile, []byte(strconv.FormatInt(time.Now().Unix(), 10)))
+		if err == nil {
+			report(false, "waiting to restart services: "+reason)
+			return held{}, true
+		}
+		report(true, err.Error()) // without the file the wait would never end
+	} else if time.Since(time.Unix(since, 0)) < maxWait {
+		return held{}, true
+	}
+	report(true, "after waiting for long, restarting what is safe although "+reason)
+	if err := a.remove(waitingFile); err != nil {
+		report(true, err.Error())
+	}
+	hold = held{mariadb: busy, php: map[string]bool{}}
+	for _, name := range broken {
+		switch {
+		case strings.HasPrefix(name, "mariadb"), strings.HasPrefix(name, "libmariadb"), strings.HasPrefix(name, "galera"), name == "mysql-common":
+			hold.mariadb = true
+		case strings.HasPrefix(name, "nginx"):
+			hold.nginx = true
+		case strings.HasPrefix(name, "php"):
+			version, _, _ := strings.Cut(strings.TrimPrefix(name, "php"), "-")
+			hold.php[version] = true
+		}
+	}
+	return hold, false
+}
+
+func (a *Agent) writeRefreshFile(path string, data []byte) error {
+	if err := os.MkdirAll(a.at(refreshDir), 0o755); err != nil {
+		return err
+	}
+	return a.writeFile(file{path: path, data: data, mode: 0o644})
 }
 
 // maskStockUnits masks the PHP-FPM services of PHP packages, which no site uses.
-func (a *Agent) maskStockUnits(ctx context.Context, report func(string)) {
+func (a *Agent) maskStockUnits(ctx context.Context, report report) {
 	paths, err := filepath.Glob(a.at(filepath.Join(packagedUnitDir, "php*-fpm.service")))
 	if err != nil {
-		report(err.Error())
+		report(true, err.Error())
 		return
 	}
 	for _, path := range paths {
@@ -79,67 +237,217 @@ func (a *Agent) maskStockUnits(ctx context.Context, report func(string)) {
 			continue
 		}
 		if err := a.systemctl(ctx, "mask", "--now", unit); err != nil {
-			report(fmt.Sprintf("cannot mask %s: %v", unit, err))
+			report(true, fmt.Sprintf("cannot mask %s: %v", unit, err))
 			continue
 		}
-		report("masked " + unit + ", which no site uses")
+		report(false, "masked "+unit+", which no site uses")
 	}
 }
 
+// outdated is a service that runs a replaced file.
+type outdated struct{ unit, file string }
+
 // restartOutdated restarts the services that run replaced files.
-func (a *Agent) restartOutdated(ctx context.Context, report func(string)) {
+func (a *Agent) restartOutdated(ctx context.Context, hold held, report report) {
 	paths, err := filepath.Glob(a.at(filepath.Join(unitDir, "sp-fpm-*.service")))
 	if err != nil {
-		report(err.Error())
+		report(true, err.Error())
 		return
 	}
 	var units []string
 	for _, path := range paths {
 		units = append(units, filepath.Base(path))
 	}
-	// nginx and MariaDB last: the sites do not work while they restart.
-	units = append(units, nginxService, mariadbService)
-	res, err := a.run.Run(ctx, sysrun.Cmd{
-		Path: systemctl, Args: append([]string{"show", "--property=Id,ActiveState,MainPID"}, units...),
-	})
+	units = append(units, mariadbService, nginxService)
+	states, err := a.mainProcesses(ctx, units)
 	if err != nil {
-		report("cannot ask systemd about the services: " + withStderr(err).Error())
+		report(true, "cannot ask systemd about the services: "+err.Error())
 		return
 	}
+
+	var sites, servers []outdated
+	for _, unit := range units {
+		state := states[unit]
+		if !state.running() || state.pid <= 0 {
+			continue // it will load the present files when it starts
+		}
+		// What a process has loaded is chosen by whoever controls it, for a site
+		// its user. It only decides about the unit of that process, and is quoted.
+		switch file, gone := a.replacedFile(state.pid); {
+		case gone != "":
+			report(false, fmt.Sprintf("not restarting %s, because its program %q was removed", unit, gone))
+		case file == "":
+		case unit == mariadbService || unit == nginxService:
+			servers = append(servers, outdated{unit, file})
+		default:
+			sites = append(sites, outdated{unit, file})
+		}
+	}
+
+	for batch := range slices.Chunk(a.startable(ctx, sites, hold, report), siteBatch) {
+		a.restart(ctx, batch, report)
+	}
+	for _, s := range servers {
+		if s.unit == mariadbService && hold.mariadb || s.unit == nginxService && hold.nginx {
+			report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q, while its packages are not ready", s.unit, s.file))
+			continue
+		}
+		if s.unit == nginxService {
+			if err := a.testNginxPatiently(ctx); err != nil {
+				report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q: %v", s.unit, s.file, err))
+				continue
+			}
+		}
+		a.restart(ctx, []outdated{s}, report)
+	}
+}
+
+// startable returns those services of sites whose version of PHP starts. Each
+// version is tested once.
+func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, report report) []outdated {
+	byVersion := map[string][]outdated{}
+	for _, s := range sites {
+		unit, err := os.ReadFile(a.at(filepath.Join(unitDir, s.unit)))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // the agent has removed it
+		}
+		if err != nil {
+			report(true, err.Error())
+			continue
+		}
+		var version string
+		if m := unitProgram.FindSubmatch(unit); m != nil {
+			version = string(m[1])
+		}
+		byVersion[version] = append(byVersion[version], s)
+	}
+	var ok []outdated
+	for _, version := range slices.Sorted(maps.Keys(byVersion)) {
+		var units []string
+		for _, s := range byVersion[version] {
+			units = append(units, s.unit)
+		}
+		names := strings.Join(units, ", ")
+		if hold.php[version] {
+			report(true, fmt.Sprintf("not restarting %s while the packages of PHP %s are not ready", names, version))
+			continue
+		}
+		if err := a.testVersion(ctx, version); err != nil {
+			report(true, fmt.Sprintf("PHP %s does not start, so these keep running: %s: %v", version, names, err))
+			continue
+		}
+		ok = append(ok, byVersion[version]...)
+	}
+	slices.SortFunc(ok, func(a, b outdated) int { return strings.Compare(a.unit, b.unit) })
+	return ok
+}
+
+// testVersion has PHP-FPM of a version start as far as reading a configuration.
+// It runs as nobody with a configuration of its own: a site could otherwise make
+// the test fail, and so keep every site of the version from being restarted.
+func (a *Agent) testVersion(ctx context.Context, version string) error {
+	v, err := ident.ParsePHPVersion(version)
+	if err != nil {
+		return err
+	}
+	config := []byte("; Managed by simple-panel.\n[global]\nerror_log = /dev/null\n[test]\n" +
+		"listen = " + refreshDir + "/unused.sock\npm = ondemand\npm.max_children = 1\n")
+	if err := a.writeRefreshFile(fpmTestConfig, config); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, poolTestTimeout)
+	defer cancel()
+	_, err = a.run.Run(ctx, sysrun.Cmd{
+		Path: fpmProgram(v),
+		Args: []string{"--test", "--fpm-config", fpmTestConfig},
+		As:   &sysrun.Cred{UID: nobody, GID: nobody},
+	})
+	return withStderr(err)
+}
+
+// restart restarts services at once and checks that they run afterwards.
+func (a *Agent) restart(ctx context.Context, services []outdated, report report) {
+	var units []string
+	for _, s := range services {
+		report(false, fmt.Sprintf("restarting %s, which uses a replaced %q", s.unit, s.file))
+		units = append(units, s.unit)
+	}
+	if err := a.systemctl(ctx, append([]string{"try-restart"}, units...)...); err != nil {
+		report(true, fmt.Sprintf("cannot restart %s: %v", strings.Join(units, ", "), err))
+	}
+	for _, unit := range a.notRunning(ctx, units, report) {
+		// A unit that is inactive was stopped by somebody, so it is left alone.
+		if unit.state.failing() || unit.state.active == "activating" {
+			err := a.systemctl(ctx, "reset-failed", unit.name)
+			if err == nil {
+				err = a.systemctl(ctx, "restart", unit.name)
+			}
+			if err != nil {
+				report(true, fmt.Sprintf("cannot start %s again: %v", unit.name, err))
+			}
+			if len(a.notRunning(ctx, []string{unit.name}, report)) == 0 {
+				continue
+			}
+		}
+		report(true, unit.name+" is not running after its restart")
+	}
+}
+
+type stoppedUnit struct {
+	name  string
+	state processState
+}
+
+// notRunning returns the units that do not run a moment after their start,
+// leaving out sites that were removed meanwhile.
+func (a *Agent) notRunning(ctx context.Context, units []string, report report) []stoppedUnit {
+	select {
+	case <-ctx.Done():
+	case <-time.After(testDelay):
+	}
+	states, err := a.mainProcesses(ctx, units)
+	if err != nil {
+		report(true, fmt.Sprintf("cannot tell whether %s run: %v", strings.Join(units, ", "), err))
+		return nil
+	}
+	var stopped []stoppedUnit
+	for _, unit := range units {
+		if states[unit].active == "active" {
+			continue
+		}
+		if strings.HasPrefix(unit, "sp-fpm-") {
+			if ok, err := a.exists(filepath.Join(unitDir, unit)); err == nil && !ok {
+				continue
+			}
+		}
+		stopped = append(stopped, stoppedUnit{unit, states[unit]})
+	}
+	return stopped
+}
+
+type processState struct {
+	unitState
+	pid int // of the main process
+}
+
+func (a *Agent) mainProcesses(ctx context.Context, units []string) (map[string]processState, error) {
+	res, err := a.run.Run(ctx, sysrun.Cmd{
+		Path: systemctl, Args: append([]string{"show", "--property=Id,ActiveState,SubState,MainPID"}, units...),
+	})
+	if err != nil {
+		return nil, withStderr(err)
+	}
+	states := map[string]processState{}
 	for block := range strings.SplitSeq(res.Stdout, "\n\n") {
 		properties := map[string]string{}
 		for line := range strings.Lines(block) {
 			key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
 			properties[key] = value
 		}
-		unit := properties["Id"]
 		pid, _ := strconv.Atoi(properties["MainPID"])
-		if state := (unitState{active: properties["ActiveState"]}); !state.running() || pid <= 0 {
-			continue // it will load the present files when it starts
-		}
-		file, gone := a.replacedFile(pid)
-		switch {
-		case gone != "":
-			report(fmt.Sprintf("not restarting %s, because its program %s was removed", unit, gone))
-		case file != "":
-			a.restart(ctx, unit, file, report)
-		}
+		states[properties["Id"]] = processState{unitState{active: properties["ActiveState"], sub: properties["SubState"]}, pid}
 	}
-}
-
-// restart restarts a service that uses a replaced file, without waiting for it.
-func (a *Agent) restart(ctx context.Context, unit, file string, report func(string)) {
-	if unit == nginxService {
-		if err := a.testNginxPatiently(ctx); err != nil {
-			report(fmt.Sprintf("not restarting %s, which uses a replaced %s: %v", unit, file, err))
-			return
-		}
-	}
-	if err := a.systemctl(ctx, "--no-block", "try-restart", unit); err != nil {
-		report(fmt.Sprintf("cannot restart %s: %v", unit, err))
-		return
-	}
-	report(fmt.Sprintf("restarting %s, which used a replaced %s", unit, file))
+	return states, nil
 }
 
 func (a *Agent) testNginxPatiently(ctx context.Context) error {
@@ -158,28 +466,26 @@ func (a *Agent) testNginxPatiently(ctx context.Context) error {
 
 // replacedFile returns a program or library below /usr that a process has loaded
 // and that was replaced or removed since. Other mappings are marked as deleted
-// all the time, such as the shared memory of OPcache. If the program of the
-// process is not there any more, only gone names it.
+// all the time, such as the shared memory of OPcache, and only root can put a
+// file below /usr. If the program of the process is not there any more, only
+// gone names it.
 func (a *Agent) replacedFile(pid int) (file, gone string) {
 	proc := a.at("/proc/" + strconv.Itoa(pid))
 	exe, err := os.Readlink(filepath.Join(proc, "exe"))
 	if err != nil {
 		return "", "" // it has ended
 	}
-	program, replaced := replacedPath(exe)
-	if replaced {
+	if program, replaced := replacedPath(exe); replaced && strings.HasPrefix(program, "/usr/") {
 		if _, err := os.Lstat(a.at(program)); errors.Is(err, fs.ErrNotExist) {
 			return "", program
 		}
-		if strings.HasPrefix(program, "/usr/") {
-			return program, ""
-		}
+		return program, ""
 	}
-	maps, err := os.ReadFile(filepath.Join(proc, "maps"))
+	mappings, err := os.ReadFile(filepath.Join(proc, "maps"))
 	if err != nil {
 		return "", ""
 	}
-	for line := range strings.Lines(string(maps)) {
+	for line := range strings.Lines(string(mappings)) {
 		// "address perms offset device inode path"
 		fields := strings.Fields(line)
 		slash := strings.IndexByte(line, '/')
@@ -200,4 +506,22 @@ func (a *Agent) replacedFile(pid int) (file, gone string) {
 func replacedPath(path string) (string, bool) {
 	path, replaced := strings.CutSuffix(path, deletedMark)
 	return strings.TrimSuffix(path, ".dpkg-tmp"), replaced
+}
+
+// isLocked reports whether a process holds a lock on the file, as apt and dpkg
+// take them. It takes none itself.
+func (a *Agent) isLocked(path string) (bool, error) {
+	f, err := os.Open(a.at(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	lock := syscall.Flock_t{Type: syscall.F_WRLCK}
+	if err := syscall.FcntlFlock(f.Fd(), syscall.F_GETLK, &lock); err != nil {
+		return false, err
+	}
+	return lock.Type != syscall.F_UNLCK, nil
 }

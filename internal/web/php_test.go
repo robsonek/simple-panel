@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -207,7 +208,26 @@ func TestPHPTab(t *testing.T) {
 	for field, value := range map[string]string{"memory_mb": "1024", "upload_mb": " 512 ", "max_exec": "300", "input_vars": "5000", "max_children": "10"} {
 		sent.Set(field, value)
 	}
+	const tooMuch = "10 processes of 1024 MB each can use 10240 MB, more than the 1967 MB of memory of this server"
+	// Asked for once, with everything as it was typed.
 	res := p.submit(path, sent)
+	wantText(t, "asks first", res, tooMuch, "Save anyway")
+	asked := res.form(path)
+	if res.StatusCode != 200 || p.jobs() != 1 || asked.Get("accept_memory") == "" {
+		t.Fatalf("%d, %d jobs, %v", res.StatusCode, p.jobs(), asked)
+	}
+	for field := range sent {
+		if asked.Get(field) != sent.Get(field) {
+			t.Errorf("%s: %q, typed %q", field, asked.Get(field), sent.Get(field))
+		}
+	}
+	// Other values are asked about again.
+	more := res.form(path)
+	more.Set("max_children", "11")
+	if res := p.submit(path, more); res.StatusCode != 200 || p.jobs() != 1 {
+		t.Fatalf("saved without asking: %d", res.StatusCode)
+	}
+	res = p.submit(path, asked)
 	changed := p.site()
 	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", changed.Job.ID)) {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
@@ -233,14 +253,103 @@ func TestPHPTab(t *testing.T) {
 	}
 
 	// While a job runs, nothing can be changed.
-	p.submit(path, p.get(path).form(path))
+	first := p.get(path).form(path)
+	first.Set("memory_mb", "128")
+	p.submit(path, first)
 	page = p.get(path)
 	if f := page.form(path); len(f) != 0 {
 		t.Errorf("can be edited: %v", f)
 	}
 	sent.Set("version", p.version())
-	if res := p.submit(path, sent); res.StatusCode != 409 {
-		t.Errorf("working: %d", res.StatusCode)
+	sent.Set("upload_mb", "777")
+	res = p.submit(path, sent)
+	if res.StatusCode != 409 || !strings.Contains(res.text(), "nothing was saved") {
+		t.Errorf("working: %d %s", res.StatusCode, res.text())
+	}
+	if got := res.form(path); got.Get("upload_mb") != "777" || got.Get("memory_mb") != "128" {
+		t.Errorf("working: what was typed is gone: %v", got)
+	}
+}
+
+func TestTheMemoryWarningIsAboutWhatIsTyped(t *testing.T) {
+	p := phpPanel(t)
+	site := p.activeSite("a.example")
+	path := sitePath(site) + "/php"
+	sent := p.get(path).form(path)
+	sent.Set("memory_mb", "4096")
+	sent.Set("upload_mb", "0")
+	res := p.submit(path, sent)
+	if res.StatusCode != 422 {
+		t.Fatalf("%d", res.StatusCode)
+	}
+	wantText(t, "with a wrong field", res, "5 processes of 4096 MB each can use 20480 MB")
+
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpSiteStatus {
+			return api.SiteState{Exists: true}, nil
+		}
+		return api.ServerStatus{}, nil
+	})
+	wantText(t, "unknown memory", p.get(path), "could not be checked")
+}
+
+func TestASettingsFormKeepsWhatWasTyped(t *testing.T) {
+	p := phpPanel(t)
+	p.createSite("domain", "a.example") // its job waits
+	site := p.site()
+	path := sitePath(site) + "/settings"
+	res := p.post(path, "version", p.version(), "kind", "php", "php", "8.5", "public_dir", "typed/dir", "aliases", "typed.example", "enabled", "on")
+	if res.StatusCode != 409 {
+		t.Fatalf("working: %d", res.StatusCode)
+	}
+	if got := res.form(path); got.Get("public_dir") != "typed/dir" || got.Get("aliases") != "typed.example" || got.Get("php") != "8.5" {
+		t.Errorf("working: %v", got)
+	}
+
+	// A deletion that has begun locks the site.
+	p.finish(store.JobSucceeded, "")
+	p.post(sitePath(site)+"/delete", "version", p.version(), "confirm_domain", "a.example", codeField, p.code())
+	p.finish(store.JobFailed, "half way")
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		switch op {
+		case api.OpSiteStatus:
+			return api.SiteState{Exists: true, Deleting: true}, nil
+		case api.OpServerStatus:
+			return api.ServerStatus{MemoryMB: 1967}, nil
+		}
+		return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
+	})
+	res = p.post(path, "version", p.version(), "kind", "php", "php", "8.4", "public_dir", "typed/dir")
+	if res.StatusCode != 409 || res.inputs().Get("public_dir") != "typed/dir" {
+		t.Errorf("locked settings: %d %v", res.StatusCode, res.inputs())
+	}
+	res = p.post(sitePath(site)+"/php", "version", p.version(), "memory_mb", "999")
+	if res.StatusCode != 409 || res.inputs().Get("memory_mb") != "999" {
+		t.Errorf("locked PHP tab: %d %v", res.StatusCode, res.inputs())
+	}
+}
+
+func TestRepairPHP(t *testing.T) {
+	p := phpPanel(t)
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		return api.PHPList{
+			Versions: []ident.PHPVersion{version("8.4"), version("8.5")},
+			Broken:   []ident.PHPVersion{version("8.3"), version("8.4")},
+		}, nil
+	})
+	page := p.get("/php")
+	for v, repair := range map[string]bool{"8.3": true, "8.4": true, "8.5": false} {
+		if got := strings.Contains(page.row(v), "Repair PHP"); got != repair {
+			t.Errorf("row of %s: %q", v, page.row(v))
+		}
+	}
+	res := p.post("/php/install", "php", "8.4", "repair", "1")
+	jobs, err := p.Store.RecentJobs(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != 303 || jobs[0].Op != api.OpPHPInstall || jobs[0].Title != "Repair PHP 8.4" {
+		t.Errorf("%d %+v", res.StatusCode, jobs[0])
 	}
 }
 

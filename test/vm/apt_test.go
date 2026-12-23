@@ -114,6 +114,43 @@ func output(t *testing.T, name string, args ...string) string {
 	return string(out)
 }
 
+// holdDailyApt waits for apt-daily and apt-daily-upgrade, which systemd starts
+// whenever their timers are due, and keeps them waiting until release. A test
+// that runs apt or unattended-upgrade would otherwise meet their locks now and
+// then. It takes the lock that their script takes.
+func holdDailyApt(t *testing.T) (release func()) {
+	t.Helper()
+	f, err := os.OpenFile("/var/lib/apt/daily_lock", os.O_RDWR|os.O_CREATE, 0o640)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Minute); ; time.Sleep(time.Second) {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return func() { f.Close() }
+		}
+		if err != syscall.EWOULDBLOCK || time.Now().After(deadline) {
+			f.Close()
+			t.Fatalf("the daily run of apt does not end: %v", err)
+		}
+	}
+}
+
+// stopDailyApt turns the daily runs of apt off and waits for the present one, for
+// a test that expects no packages to change but those that it installs.
+func stopDailyApt(t *testing.T) {
+	t.Helper()
+	output(t, "/usr/bin/systemctl", "stop", "apt-daily.timer", "apt-daily-upgrade.timer")
+	holdDailyApt(t)()
+}
+
+// unattendedUpgrade runs unattended-upgrade once no daily run of apt is at it.
+func unattendedUpgrade(t *testing.T, args ...string) string {
+	t.Helper()
+	defer holdDailyApt(t)()
+	return output(t, "/usr/bin/unattended-upgrade", args...)
+}
+
 // lockFile takes the lock that apt and dpkg take, until the returned function
 // is called.
 func lockFile(t *testing.T, path string) (unlock func() error) {
@@ -159,7 +196,7 @@ func dryRun(t *testing.T, repos []apt.Repo) (allowed string, refused []string) {
 	if err := sysrun.WriteFile("/etc/apt/apt.conf.d/52simple-panel-unattended-upgrades", apt.RenderOrigins(repos), 0o644, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	debug := output(t, "/usr/bin/unattended-upgrade", "--dry-run", "--debug")
+	debug := unattendedUpgrade(t, "--dry-run", "--debug")
 	_, allowed, ok := strings.Cut(debug, "Allowed origins are: ")
 	if !ok {
 		t.Fatalf("no allowed origins in:\n%s", debug)
@@ -335,7 +372,7 @@ func TestReposInstall(t *testing.T) {
 	if len(versions) < 2 {
 		t.Fatalf("nginx.org offers %q", versions)
 	}
-	output(t, "/usr/bin/apt-get", "install", "-y", "--allow-downgrades", "nginx="+versions[1])
+	aptGet(t, "install", "--allow-downgrades", "nginx="+versions[1])
 	if err := apt.Install(ctx, run, nil, "nginx", "jq"); err != nil {
 		t.Fatal(err)
 	}

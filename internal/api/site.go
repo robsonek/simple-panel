@@ -115,6 +115,9 @@ type SiteState struct {
 // PHPList is the result of OpPHPList.
 type PHPList struct {
 	Versions []ident.PHPVersion // installed ones, oldest first
+	// Broken are versions of which packages are missing or half done. Installing
+	// one again repairs it.
+	Broken []ident.PHPVersion
 }
 
 // PHPRef names a PHP version.

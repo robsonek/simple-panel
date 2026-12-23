@@ -49,6 +49,7 @@ var panelUnits = []string{agentSock, serveSock, agentUnit, serveUnit}
 // aptGet runs apt-get without questions and returns what it printed.
 func aptGet(t *testing.T, args ...string) string {
 	t.Helper()
+	defer holdDailyApt(t)()
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/usr/bin/apt-get", append([]string{"-y", "-o", "DPkg::Lock::Timeout=60"}, args...)...)
@@ -102,13 +103,14 @@ func waitActive(t *testing.T, unit string) {
 func installedSite(t *testing.T) api.SiteSpec {
 	t.Helper()
 	needWebBase(t)
+	stopDailyApt(t)
 	freshInstall(t)
 	if err := agent.EnsureNginxBase(t.Context(), sysrun.Exec{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	spec := phpSpec(t, "package.test", "8.4")
 	// No stock PHP-FPM runs on a server that was set up. Those of the prebaked
-	// VM would be masked, and so stopped, by the hook at the next apt run.
+	// VM would be masked, and so stopped, by the hook after the next apt run.
 	output(t, "/usr/bin/systemctl", "mask", "--now", "php8.3-fpm.service", "php8.4-fpm.service", "php8.5-fpm.service")
 	mustApply(t, spec)
 	put(t, spec, "public/index.php", `<?php echo "site ", PHP_VERSION;`)
@@ -378,6 +380,7 @@ func TestPackageInstall(t *testing.T) {
 // are applied and deleted by the packaged agent.
 func TestPackageAgentSandbox(t *testing.T) {
 	needWebBase(t)
+	stopDailyApt(t)
 	freshInstall(t)
 	// So that the installation below does all that a first one does.
 	aptGet(t, "purge", "mariadb-server", "mariadb-server-core")
@@ -605,7 +608,12 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 	checkSite(t, spec)
 	output(t, "/usr/bin/systemctl", append([]string{"start"}, agentSock, serveSock, agentUnit, serveUnit)...)
 
+	// A removal stops the refresh that an earlier apt run has armed, too.
+	output(t, "/usr/bin/systemctl", "start", "simple-panel-refresh.timer")
 	aptGet(t, "remove", "simple-panel")
+	if state := property(t, "simple-panel-refresh.timer", "ActiveState"); state == "active" {
+		t.Error("the timer of the refresh is left armed")
+	}
 	gone := func() {
 		t.Helper()
 		for _, unit := range panelUnits {

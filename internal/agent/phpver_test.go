@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -44,6 +45,10 @@ func fakePackages(s *server) *packages {
 		f.did = append(f.did, "install "+strings.Join(pkgs, " "))
 		p("Setting up " + pkgs[0])
 		return f.fail
+	}
+	s.repair = func(_ context.Context, _ sysrun.Runner, _ rpc.Progress, pkgs ...string) error {
+		f.did = append(f.did, "repair "+strings.Join(pkgs, " "))
+		return nil
 	}
 	s.removePackages = func(_ context.Context, _ sysrun.Runner, _ rpc.Progress, pkgs ...string) error {
 		f.did = append(f.did, "remove "+strings.Join(pkgs, " "))
@@ -187,5 +192,42 @@ func TestServerStatusTellsTheMemory(t *testing.T) {
 	}
 	if got, err := s.serverStatus(t.Context(), struct{}{}, nil); err != nil || got.MemoryMB != 0 {
 		t.Errorf("without meminfo: %+v, %v", got, err)
+	}
+}
+
+// dpkgStates prints every package of a version as installed, except for those
+// given another state.
+func dpkgStates(t *testing.T, version string, other map[string]string) string {
+	var out strings.Builder
+	for _, name := range append(apt.PHPPackages(phpVersion(t, version).Version), "php"+version+"-common") {
+		state := "installed"
+		if s, ok := other[name]; ok {
+			state = s
+		}
+		out.WriteString(state + " " + name + "\n")
+	}
+	return out.String()
+}
+
+func TestBrokenPHPVersions(t *testing.T) {
+	s := newServer(t)
+	f := fakePackages(s)
+	s.dpkg = dpkgStates(t, "8.3", nil) +
+		dpkgStates(t, "8.4", map[string]string{"php8.4-gd": "config-files"}) +
+		dpkgStates(t, "8.5", map[string]string{"php8.5-common": "half-configured", "php8.5-fpm": "unpacked"}) +
+		// Removed, only the configuration is left.
+		"config-files php8.1-fpm\nnot-installed php8.1-cli\nconfig-files php8.1-common\n"
+	list, err := s.listPHP(t.Context(), struct{}{}, nil)
+	if err != nil || fmt.Sprint(list.Broken) != "[8.4 8.5]" {
+		t.Errorf("%v, %v", list.Broken, err)
+	}
+
+	if _, err := s.installPHP(t.Context(), phpVersion(t, "8.5"), func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	repair := slices.Index(f.did, "repair php8.5-fpm php8.5-common")
+	install := slices.IndexFunc(f.did, func(l string) bool { return strings.HasPrefix(l, "install ") })
+	if repair < 0 || install < repair {
+		t.Errorf("%q", f.did)
 	}
 }

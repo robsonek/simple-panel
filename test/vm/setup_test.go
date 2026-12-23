@@ -673,7 +673,7 @@ func checkInstalledServices(t *testing.T) {
 			t.Errorf("something else listens: %s", line)
 		}
 	}
-	debug := output(t, "/usr/bin/unattended-upgrade", "--dry-run", "--debug")
+	debug := unattendedUpgrade(t, "--dry-run", "--debug")
 	for _, origin := range []string{"origin=Debian,codename=trixie-security", "site=packages.sury.org", "site=nginx.org", "site=dlm.mariadb.com"} {
 		_, allowed, _ := strings.Cut(debug, "Allowed origins are: ")
 		if allowed, _, _ = strings.Cut(allowed, "\n"); !strings.Contains(strings.ReplaceAll(allowed, "${distro_codename}", "trixie"), origin) {

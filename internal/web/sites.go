@@ -278,8 +278,12 @@ func (s *server) siteSettingsPage(w http.ResponseWriter, r *http.Request) error 
 	return s.renderSettings(w, r, http.StatusOK, site, "", s.settingsOf(r, site))
 }
 
+// busyNotice answers a form that was sent while a job of the site runs.
+const busyNotice = "A job of this site has not ended yet, so nothing was saved. Send the form again once it has."
+
 type siteSettings struct {
 	Form        siteForm
+	Resend      bool   // the form can be sent again although a job runs
 	Locked      string // why the form cannot be used, see lockReason
 	DeleteError string // about the domain that confirms a deletion
 	Deletion    string // what it does
@@ -344,9 +348,11 @@ func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
 	case versionOf(r) != site.Version():
 		return s.renderChangedSettings(w, r, &form)
 	case site.Status() == store.SiteWorking:
-		return siteBusy()
+		s.offerPHP(r.Context(), &form)
+		return s.renderSettings(w, r, http.StatusConflict, site, busyNotice, siteSettings{Form: form, Resend: true})
 	case s.lockReason(r.Context(), site) != "":
-		return s.renderSettings(w, r, http.StatusConflict, site, "", s.settingsOf(r, site))
+		s.offerPHP(r.Context(), &form)
+		return s.renderSettings(w, r, http.StatusConflict, site, "", siteSettings{Form: form})
 	}
 	s.offerPHP(r.Context(), &form)
 	spec := site.Spec

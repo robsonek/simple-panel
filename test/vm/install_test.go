@@ -253,7 +253,7 @@ func TestInstallFromLocalRepo(t *testing.T) {
 	if !strings.Contains(policy, "*** "+oldVersion+" 500") || !strings.Contains(policy, "-1 "+repoURL) {
 		t.Errorf("apt-cache policy:\n%s", policy)
 	}
-	debug := output(t, "/usr/bin/unattended-upgrade", "--dry-run", "--debug")
+	debug := unattendedUpgrade(t, "--dry-run", "--debug")
 	_, allowed, _ := strings.Cut(debug, "Allowed origins are: ")
 	allowed, _, _ = strings.Cut(allowed, "\n")
 	if !strings.Contains(allowed, "origin=simple-panel,codename=stable,site=repo.test") {
@@ -276,7 +276,9 @@ func TestInstallFromLocalRepo(t *testing.T) {
 	aptGet(t, "update")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
 	defer cancel()
+	release := holdDailyApt(t)
 	upgrade, err := exec.CommandContext(ctx, "/usr/bin/unattended-upgrade", "--verbose").CombinedOutput()
+	release()
 	t.Logf("unattended-upgrade:\n%s", upgrade)
 	if err != nil {
 		t.Fatalf("unattended-upgrade: %v", err)
@@ -295,9 +297,12 @@ func TestInstallFromLocalRepo(t *testing.T) {
 	// The key is lost and the repository signed with a new one. apt refuses it,
 	// until install.sh is run again.
 	server.publish(reposDir + "/lost")
+	release = holdDailyApt(t)
 	update := exec.Command("/usr/bin/apt-get", "update", "-o", "APT::Update::Error-Mode=any")
-	if out, err := update.CombinedOutput(); err == nil || !strings.Contains(string(out), "Missing key") {
-		t.Errorf("a repository signed with an unknown key: %v\n%s", err, out)
+	refusal, err := update.CombinedOutput()
+	release()
+	if err == nil || !strings.Contains(string(refusal), "Missing key") {
+		t.Errorf("a repository signed with an unknown key: %v\n%s", err, refusal)
 	}
 	out, err = oneLine(t)
 	t.Logf("install.sh with a new key:\n%s", out)

@@ -7,7 +7,8 @@ remove | deconfigure)
 	if [ -d /run/systemd/system ]; then
 		# The sockets too, or a connection would start a service again.
 		systemctl stop simple-panel.socket simple-panel-agent.socket \
-			simple-panel.service simple-panel-agent.service || true
+			simple-panel.service simple-panel-agent.service \
+			simple-panel-refresh.timer simple-panel-refresh.service || true
 	fi
 	;;
 esac

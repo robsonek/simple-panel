@@ -41,6 +41,22 @@ func (a *Agent) installPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) 
 	if err != nil {
 		return struct{}{}, rpc.Failed("cannot turn off the default PHP-FPM service", err)
 	}
+	states, err := a.phpStates(ctx)
+	if err != nil {
+		return struct{}{}, rpc.Failed("cannot find out what is installed of PHP "+version.String(), err)
+	}
+	var broken []string
+	for _, name := range versionPackages(version) {
+		if apt.Broken(states[name]) {
+			broken = append(broken, name)
+		}
+	}
+	if len(broken) > 0 {
+		p("Repairing " + strings.Join(broken, ", "))
+		if err := a.repair(ctx, a.run, p, broken...); err != nil {
+			return struct{}{}, rpc.Failed(fmt.Sprintf("cannot repair PHP %s%s", version, aptErrors(err)), err)
+		}
+	}
 	p("Installing PHP " + version.String())
 	if err := a.install(ctx, a.run, p, apt.PHPPackages(version)...); err != nil {
 		return struct{}{}, rpc.Failed(fmt.Sprintf("cannot install PHP %s%s", version, aptErrors(err)), err)
@@ -82,14 +98,42 @@ func (a *Agent) removePHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) (
 		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %s is used by %s. Choose another version for them first.", version, strings.Join(sites, ", ")))
 	}
 	p("Removing PHP " + version.String())
-	// Every other package of the version depends on the common one, such as an
-	// extension that an administrator added.
-	packages := append(apt.PHPPackages(version), "php"+version.String()+"-common")
-	if err := a.removePackages(ctx, a.run, p, packages...); err != nil {
+	if err := a.removePackages(ctx, a.run, p, versionPackages(version)...); err != nil {
 		return struct{}{}, rpc.Failed(fmt.Sprintf("cannot remove PHP %s%s", version, aptErrors(err)), err)
 	}
 	p("PHP " + version.String() + " is removed")
 	return struct{}{}, nil
+}
+
+// versionPackages are the packages of a version that the panel installs or
+// removes. Every other package of the version depends on the common one, such as
+// an extension that an administrator added.
+func versionPackages(version ident.PHPVersion) []string {
+	return append(apt.PHPPackages(version), "php"+version.String()+"-common")
+}
+
+func (a *Agent) phpStates(ctx context.Context) (map[string]string, error) {
+	return apt.States(ctx, a.run, "php[0-9].[0-9]-*")
+}
+
+// brokenPHP returns the versions of which packages are missing or half done.
+func (a *Agent) brokenPHP(ctx context.Context) ([]ident.PHPVersion, error) {
+	states, err := a.phpStates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	broken := []ident.PHPVersion{}
+	for _, version := range ident.PHPVersions() {
+		present, complete := false, true
+		for _, name := range apt.PHPPackages(version) {
+			present = present || states[name] == "installed" || apt.Broken(states[name])
+			complete = complete && states[name] == "installed"
+		}
+		if present && (!complete || apt.Broken(states["php"+version.String()+"-common"])) {
+			broken = append(broken, version)
+		}
+	}
+	return broken, nil
 }
 
 // sitesUsing returns the domains of the sites that use a version, sorted. A

@@ -414,3 +414,22 @@ func TestPHPPackages(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+func TestRepair(t *testing.T) {
+	s := newSystem(t)
+	var states []string
+	s.dpkg = func() (sysrun.Result, error) { return exit(1, "a postinst failed\n") }
+	s.installed = []string{"php8.3-cli"}
+	s.apt = func(args []string) (sysrun.Result, error) {
+		states = append(states, strings.Join(args, " "))
+		return sysrun.Result{}, nil
+	}
+	var got messages
+	if err := Repair(t.Context(), s.fake, got.add, "php8.3-cli", "php8.3-gd"); err != nil {
+		t.Fatal(err)
+	}
+	// What dpkg cannot finish is installed again.
+	if len(s.calls(dpkg)) != 1 || len(states) != 1 || !strings.Contains(states[0], "--reinstall") || !strings.HasSuffix(states[0], "-- php8.3-gd") {
+		t.Errorf("dpkg %v, apt-get %q", s.calls(dpkg), states)
+	}
+}

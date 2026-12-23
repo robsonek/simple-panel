@@ -394,6 +394,11 @@ fieldset + fieldset:not([hidden]) {
 	margin: 0;
 }
 
+.list-action form + form,
+.list-action .form-hint + form {
+	margin-top: 0.5rem;
+}
+
 .list-action {
 	text-align: right;
 }

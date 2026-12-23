@@ -217,8 +217,9 @@ func (a *Agent) removeFPM(ctx context.Context, user string) error {
 	return a.systemctl(ctx, "daemon-reload")
 }
 
-// listPHP returns the PHP versions whose PHP-FPM is installed.
-func (a *Agent) listPHP(context.Context, struct{}, rpc.Progress) (api.PHPList, error) {
+// listPHP returns the PHP versions whose PHP-FPM is installed, and those that
+// need a repair.
+func (a *Agent) listPHP(ctx context.Context, _ struct{}, _ rpc.Progress) (api.PHPList, error) {
 	list := api.PHPList{Versions: []ident.PHPVersion{}}
 	prefix := a.at("/usr/sbin/php-fpm")
 	paths, err := filepath.Glob(prefix + "*")
@@ -229,6 +230,10 @@ func (a *Agent) listPHP(context.Context, struct{}, rpc.Progress) (api.PHPList, e
 		if v, err := ident.ParsePHPVersion(strings.TrimPrefix(path, prefix)); err == nil {
 			list.Versions = append(list.Versions, v)
 		}
+	}
+	// The list is of use without knowing this.
+	if list.Broken, err = a.brokenPHP(ctx); err != nil {
+		slog.Warn("cannot find out which PHP versions are complete", "error", err)
 	}
 	return list, nil
 }

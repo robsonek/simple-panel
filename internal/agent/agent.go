@@ -68,6 +68,11 @@ type Agent struct {
 	ensureRepo     func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error
 	install        func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
 	removePackages func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+	repair         func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+
+	// locked tells whether a package manager holds a lock file, which tests
+	// cannot bring about.
+	locked func(path string) (bool, error)
 
 	// Tests set these to work in a directory of their own without being root.
 	root  string
@@ -80,10 +85,12 @@ type Agent struct {
 
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
-	return &Agent{
-		run: r, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
+	a := &Agent{
+		run: r, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
 		owner: func(uid, gid int) (int, int) { return uid, gid },
 	}
+	a.locked = a.isLocked
+	return a
 }
 
 // Register adds the operations to s.

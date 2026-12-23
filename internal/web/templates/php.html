@@ -47,12 +47,19 @@
     <td class="list-action">
       {{- if .Job -}}
       <a href="/jobs/{{.Job.ID}}">{{if eq .Job.Op "php.install"}}Installing{{else}}Removing{{end}}</a>
-      {{- else if not $.installed -}}
+      {{- else -}}
+      {{- if .Broken -}}
+      <form method="post" action="/php/install"><input type="hidden" name="php" value="{{.Version}}"><input type="hidden" name="repair" value="1"><button class="btn">Repair<span class="visually-hidden"> PHP {{.Version}}</span></button></form>
+      <span class="form-hint">Packages are missing or half installed.</span>
+      {{- end -}}
+      {{- if and (not $.installed) (not .Broken) -}}
       <form method="post" action="/php/install"><input type="hidden" name="php" value="{{.Version}}"><button class="btn">Install<span class="visually-hidden"> PHP {{.Version}}</span></button></form>
+      {{- else if not $.installed -}}
       {{- else if .Sites -}}
       <span class="form-hint">In use, so it cannot be removed.</span>
       {{- else -}}
       <form method="post" action="/php/remove"><input type="hidden" name="php" value="{{.Version}}"><button class="btn btn-outline-danger">Remove<span class="visually-hidden"> PHP {{.Version}}</span></button></form>
+      {{- end -}}
       {{- end -}}
     </td>
   </tr>

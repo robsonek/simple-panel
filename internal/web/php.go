@@ -89,6 +89,7 @@ type phpRow struct {
 	Support, Warning string
 	Sites            []store.Site
 	Job              *phpJob // that installs or removes it
+	Broken           bool    // packages are missing or half done
 }
 
 type phpPage struct {
@@ -121,7 +122,7 @@ func (s *server) phpPage(w http.ResponseWriter, r *http.Request) error {
 	} else {
 		now := s.now()
 		for _, v := range slices.Backward(ident.PHPVersions()) {
-			row := phpRow{Version: v.String(), Sites: using[v.String()]}
+			row := phpRow{Version: v.String(), Sites: using[v.String()], Broken: slices.Contains(list.Broken, v)}
 			row.Support, row.Warning = supportOf(v, now)
 			if i := slices.IndexFunc(page.Jobs, func(j phpJob) bool { return j.Version == row.Version }); i >= 0 {
 				row.Job = &page.Jobs[i]
@@ -174,7 +175,11 @@ func (s *server) installPHP(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.startJob(w, r, api.OpPHPInstall, api.PHPRef{Version: version}, "Install PHP "+version.String())
+	title := "Install PHP "
+	if r.PostForm.Get("repair") != "" {
+		title = "Repair PHP "
+	}
+	return s.startJob(w, r, api.OpPHPInstall, api.PHPRef{Version: version}, title+version.String())
 }
 
 // prepareRemoval checks everything about a removal except the code. The agent
@@ -235,6 +240,8 @@ type phpSettings struct {
 	Version string
 	Fields  []limitField
 	Memory  string // a warning about the memory of the server
+	Accept  string // asks to confirm these limits in spite of Memory
+	Resend  bool   // the form can be sent again although a job runs
 	Locked  string // why the form cannot be used, see lockReason
 }
 
@@ -267,15 +274,19 @@ func readPHPFields(fields []limitField, form url.Values) (limits api.PHPSpec, ok
 }
 
 // memoryWarning warns if all the processes of a site together may use more
-// memory than the server has. It is no error: they rarely all need that much.
-func (s *server) memoryWarning(r *http.Request, php api.PHPSpec) string {
+// memory than the server has, or says that this cannot be checked. It is no
+// error: they rarely all need that much.
+func (s *server) memoryWarning(r *http.Request, php api.PHPSpec) (warning string, exceeds bool) {
 	server, err := callAgent[api.ServerStatus](r.Context(), s, api.OpServerStatus, struct{}{})
+	if err != nil || server.MemoryMB == 0 {
+		return "The memory of this server could not be checked, so it is not known whether these limits fit.", false
+	}
 	need := php.MemoryMB * php.MaxChildren
-	if err != nil || server.MemoryMB == 0 || need <= server.MemoryMB {
-		return ""
+	if need <= server.MemoryMB {
+		return "", false
 	}
 	return fmt.Sprintf("%d processes of %d MB each can use %d MB, more than the %d MB of memory of this server. If they do, requests fail.",
-		php.MaxChildren, php.MemoryMB, need, server.MemoryMB)
+		php.MaxChildren, php.MemoryMB, need, server.MemoryMB), true
 }
 
 // phpSite returns the site that the path names, if it runs PHP.
@@ -287,11 +298,18 @@ func (s *server) phpSite(r *http.Request) (store.Site, error) {
 	return site, err
 }
 
-func (s *server) phpSettingsOf(r *http.Request, site store.Site) phpSettings {
-	return phpSettings{
-		Version: site.Spec.PHP.Version.String(), Fields: phpFields(*site.Spec.PHP),
-		Memory: s.memoryWarning(r, *site.Spec.PHP),
+// phpSettingsOf are the settings of the tab with the values of the site.
+func phpSettingsOf(site store.Site) phpSettings {
+	return phpSettings{Version: site.Spec.PHP.Version.String(), Fields: phpFields(*site.Spec.PHP)}
+}
+
+// typedPHP are the settings of the tab with what the user typed.
+func typedPHP(site store.Site, form url.Values) phpSettings {
+	settings := phpSettingsOf(site)
+	for i := range settings.Fields {
+		settings.Fields[i].Value = form.Get(settings.Fields[i].Name)
 	}
+	return settings
 }
 
 func (s *server) renderPHPTab(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string, settings phpSettings) error {
@@ -304,7 +322,9 @@ func (s *server) sitePHPPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.renderPHPTab(w, r, http.StatusOK, site, "", s.phpSettingsOf(r, site))
+	settings := phpSettingsOf(site)
+	settings.Memory, _ = s.memoryWarning(r, *site.Spec.PHP)
+	return s.renderPHPTab(w, r, http.StatusOK, site, "", settings)
 }
 
 // renderChangedPHP answers a form that was made from an earlier version of the
@@ -314,7 +334,8 @@ func (s *server) renderChangedPHP(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	settings := s.phpSettingsOf(r, site)
+	settings := phpSettingsOf(site)
+	settings.Memory, _ = s.memoryWarning(r, *site.Spec.PHP)
 	for i, f := range settings.Fields {
 		if had := strings.TrimSpace(r.PostForm.Get(f.Name)); had != f.Value {
 			settings.Fields[i].Error = "Your form had: " + had
@@ -333,14 +354,26 @@ func (s *server) changePHP(w http.ResponseWriter, r *http.Request) error {
 	case versionOf(r) != site.Version():
 		return s.renderChangedPHP(w, r)
 	case site.Status() == store.SiteWorking:
-		return siteBusy()
+		settings := typedPHP(site, r.PostForm)
+		settings.Resend = true
+		return s.renderPHPTab(w, r, http.StatusConflict, site, busyNotice, settings)
 	case s.lockReason(r.Context(), site) != "":
-		return s.renderPHPTab(w, r, http.StatusConflict, site, "", s.phpSettingsOf(r, site))
+		return s.renderPHPTab(w, r, http.StatusConflict, site, "", typedPHP(site, r.PostForm))
 	}
-	settings := s.phpSettingsOf(r, site)
+	settings := phpSettingsOf(site)
 	limits, ok := readPHPFields(settings.Fields, r.PostForm)
+	exceeds := false
+	// Also for a form with a mistake elsewhere.
+	if api.MemoryMBRange.Contains(limits.MemoryMB) && api.MaxChildrenRange.Contains(limits.MaxChildren) {
+		settings.Memory, exceeds = s.memoryWarning(r, limits)
+	}
 	if !ok {
 		return s.renderPHPTab(w, r, http.StatusUnprocessableEntity, site, "", settings)
+	}
+	// Asked once: the form that asks has the values that it asks about.
+	if asked := fmt.Sprintf("%dx%d", limits.MemoryMB, limits.MaxChildren); exceeds && r.PostForm.Get("accept_memory") != asked {
+		settings.Accept = asked
+		return s.renderPHPTab(w, r, http.StatusOK, site, "Nothing was saved yet. Read the warning below, then change the limits or save them as they are.", settings)
 	}
 	title := "Change the PHP limits of " + site.Spec.Domain.String()
 	changed, err := s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), func(spec *api.SiteSpec) {
