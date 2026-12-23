@@ -13,7 +13,7 @@ A backup is made for each site by itself, so you can restore one site without to
 
 - all files in `/var/www/DOMAIN`, including hidden ones and links;
 - each database of the site with its tables, views, triggers, routines and events, as it was at one moment;
-- the settings of the site: domain, aliases, PHP version and limits, redirects, passwords for visitors (as hashes), cron jobs and SSH keys;
+- the settings of the site: domain, aliases, whether visitors are sent to the main domain, PHP version and limits, the target of a proxy, redirects, passwords for visitors (as hashes), blocked addresses, whether only Cloudflare may connect, HTTP/3, cron jobs and SSH keys;
 - the certificate that you have uploaded or that Let's Encrypt has issued, with its key;
 - the hashes of the database passwords, so that the password in the configuration of your application still works after a restore.
 
@@ -117,6 +117,8 @@ In any case, keep the recovery key and the login of your storage provider away f
 
 In the panel, open the site, then **Backups**. Choose a backup and whether you want the files, the databases or both. The panel first makes a backup of the present state, so you can go back. The site works while the backup is fetched and is off only for a moment at the end. If anything fails, the site stays as it was.
 
+The tab also shows how the last restore of the site went. That matters if the panel or its agent is restarted meanwhile: a restore that has begun goes on by itself, although its job has ended. One that was still waiting for a backup of the site to end does not begin any more, so start it again.
+
 If you restore only the files, the databases keep their content but get the passwords of that time again, because the configuration in the files has those. Settings, cron jobs and SSH keys stay as they are.
 
 The same on the server:
@@ -163,6 +165,8 @@ You need the recovery key of the lost server, and the data of your storage: for 
 
    This creates each site with its user, PHP version (which is installed if it is missing), certificate, files, databases, cron jobs and SSH keys. Sites that you had deleted on purpose are left out, as far as their last backup is in this storage: if it was only on the lost server, such a site comes back, and you can delete it again. If one site fails, the others go on, and you can repeat the command. It is also safe to wait: backups of the lost server that are not restored yet do not expire. For a single site use `--site DOMAIN` instead of `--all`.
 
+   A site that is a proxy to a name, and not to an address, needs a name server that nginx can use on the new server. Without one, it is not restored, and the message says what to do.
+
 4. Open **Sites** in the panel. All of them are there. To look at a site before you change the DNS, add it to the `hosts` file of your computer with the address of the new server.
 
 5. Point the DNS of the domains to the new server. The certificates from the backup work until they expire. The panel orders new ones by itself as soon as the domains lead there.
@@ -208,10 +212,11 @@ sudo RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/back
 - **"... could not all be created again"** after a restore that failed: the tables and files are as before, but MariaDB has refused one of the views, triggers or routines, usually because root had made it and the user of the site may not. The message ends with a command, for example `sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | sudo mariadb shop`. Run it, which also does no harm if some of them exist already, and then apply the site again in the panel.
 - **A site stays off after a restore was cut off**: its tables are not back yet, most likely because MariaDB does not run. Until then its PHP and cron jobs do not run, because its files would work on the tables of another time. nginx goes on serving its static files, pages of PHP show an error, and the panel says why. Start MariaDB with `sudo systemctl start mariadb`; the rest happens by itself within a minute. If you want to delete such a site instead, `sudo simple-panel site delete DOMAIN --without-backup` first tells you in which database its tables are and how to copy them.
 - **"A place did not answer, so a newer backup may be there"**: the restore goes on with what it has found. If you want the newer one, stop, solve the problem and run the command again.
+- **"This backup has settings that this version of the panel does not have"**: a newer version made it. Update the panel first. Otherwise the site could come back without something that restricts who may visit it.
 - The details are in the journal: `sudo journalctl -u 'simple-panel-backup*' -u 'simple-panel-restore*'`.
 
 ## What has been tried
 
-The recovery on a new server is an automatic test (`TestDisasterRecovery`): one virtual machine is set up, backed up to S3 and deleted; the backups are made to look 60 days old; a second one gets only the data of the S3 server and the recovery key and follows the steps above, except for the DNS, with a scheduled backup before the restore. The tests also restore over SFTP, delete a site and bring it back, fill the disk, break the storage and kill a restore at several points.
+The recovery on a new server is an automatic test (`TestDisasterRecovery`): one virtual machine is set up, backed up to S3 and deleted; the backups are made to look 60 days old; a second one gets only the data of the S3 server and the recovery key and follows the steps above, except for the DNS, with a scheduled backup before the restore. The tests also restore over SFTP, delete a site and bring it back, fill the disk, break the storage, kill a restore at several points and restart the agent during one.
 
 The S3 server of the tests is [versitygw](https://github.com/versity/versitygw), and the SFTP server is OpenSSH. No commercial provider was tried, and neither were object lock, versioning and the append-only key.

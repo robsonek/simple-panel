@@ -44,6 +44,12 @@
   <section class="card-body">
     <h2>Restore</h2>
     <p>This replaces the present state of the site. A backup of that is made first, so you can go back.</p>
+    {{with .Tab.Restored -}}
+    <dl class="facts mb-3">
+      <div><dt>Last restore</dt><dd>{{template "time" .Began}} {{template "status-label" .}}</dd></div>
+      {{with .Error}}<div><dt>Reason</dt><dd class="multiline">{{.}}</dd></div>{{end}}
+    </dl>
+    {{- end}}
     {{template "select" (args "name" "backup" "label" "Backup" "options" .Tab.Choices "error" .Tab.Error)}}
     <fieldset class="mb-3 choices">
       <legend class="form-label">What to restore</legend>

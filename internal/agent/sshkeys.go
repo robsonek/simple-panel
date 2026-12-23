@@ -772,7 +772,7 @@ func (a *Agent) applySSHKeys(ctx context.Context, req api.SSHKeysApply, p rpc.Pr
 		return struct{}{}, err
 	}
 	defer a.begin(req.Site)()
-	spec, uid, err := a.changingSite(req.Site)
+	spec, uid, err := a.changingSite(ctx, req.Site)
 	if err != nil {
 		return struct{}{}, err
 	}

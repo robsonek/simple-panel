@@ -86,6 +86,10 @@ const (
 	// on the same site finish.
 	siteLockWait = 10 * time.Minute
 
+	// restoreTurn is how long a restore waits for which the agent has waited already. The
+	// site is free then, or something else was faster.
+	restoreTurn = 5 * time.Second
+
 	systemdRun   = "/usr/bin/systemd-run"
 	panelProgram = "/usr/bin/simple-panel"
 )
@@ -100,13 +104,30 @@ func snapshotsPath(place string) string {
 
 // lockSite takes siteLock and tells the user if that takes a while.
 func (a *Agent) lockSite(ctx context.Context, domain ident.Domain, p rpc.Progress) (release func(), err error) {
+	return a.lockSiteWithin(ctx, domain, siteLockWait, p)
+}
+
+func (a *Agent) lockSiteWithin(ctx context.Context, domain ident.Domain, limit time.Duration, p rpc.Progress) (release func(), err error) {
 	if release, err := a.acquireWithin(ctx, siteLock(domain), time.Second); err == nil || ctx.Err() != nil {
 		return release, err
 	}
 	p("Waiting until another backup, restore or deletion of " + domain.String() + " has ended")
-	release, err = a.acquireWithin(ctx, siteLock(domain), siteLockWait)
+	release, err = a.acquireWithin(ctx, siteLock(domain), limit)
 	if err != nil && ctx.Err() == nil {
 		return nil, rpc.Conflict(fmt.Sprintf("a backup, restore or deletion of %s is still running, try again once it has ended", domain))
+	}
+	return release, err
+}
+
+// lockFor takes a lock with take. waiting and begin are from rpc.Waiting: if nobody waits
+// for the operation any more, it does not get the lock.
+func lockFor(waiting context.Context, begin func() error, take func(context.Context) (func(), error)) (release func(), err error) {
+	release, err = take(waiting)
+	if gone := begin(); gone != nil {
+		if err == nil {
+			release()
+		}
+		return nil, gone
 	}
 	return release, err
 }
@@ -114,8 +135,14 @@ func (a *Agent) lockSite(ctx context.Context, domain ident.Domain, p rpc.Progres
 // backupState is what the agent tells about the backups. It is written by the
 // commands.
 type backupState struct {
-	Places map[string]*placeState
-	Manual []time.Time // starts of backups by the web process within the last hour
+	Places   map[string]*placeState
+	Manual   []time.Time                 // starts of backups by the web process within the last hour
+	Restores map[string]siteRestoreState `json:",omitempty"` // the last one of each site, by domain
+}
+
+type siteRestoreState struct {
+	Began, Ended time.Time // Ended is zero until it has
+	Error        string    // why the site was not restored
 }
 
 type placeState struct {
@@ -425,7 +452,7 @@ func (a *Agent) runBackup(ctx context.Context, req api.BackupRun, p rpc.Progress
 		return none, err
 	}
 	if req.Site != nil {
-		if _, _, err := a.changingSite(*req.Site); err != nil {
+		if _, _, err := a.changingSite(ctx, *req.Site); err != nil {
 			return none, err
 		}
 	}
@@ -468,7 +495,10 @@ func (a *Agent) lastBackup(ctx context.Context, domain ident.Domain, p rpc.Progr
 	}
 	err := a.startCommand(ctx, backupUnit("last-backup", domain), true, p, nil,
 		"backup", "run", "--site="+domain.String(), "--reason="+api.BackupBeforeDeletion)
-	if err != nil {
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return rpc.Failed("the site was not deleted, because that was stopped. Its last backup goes on. Delete the site again", err)
+	case err != nil:
 		return rpc.Failed("the site was not deleted, because its last backup failed: "+commandComplaint(err), withStderr(err))
 	}
 	return nil
@@ -483,17 +513,29 @@ func (a *Agent) restoreBackup(ctx context.Context, req api.BackupRestore, p rpc.
 	if err := a.backupsReady(); err != nil {
 		return none, err
 	}
-	if _, _, err := a.changingSite(req.Site); err != nil {
+	if _, _, err := a.changingSite(ctx, req.Site); err != nil {
 		return none, err
 	}
-	args := []string{"backup", "restore", "--site=" + req.Site.String(), "--from=" + req.Place, "--snapshot=" + req.Snapshot}
+	// The command goes on without this operation, so it must not be the one that waits: it
+	// would replace the site when nobody expects that any more.
+	waiting, begin := rpc.Waiting(ctx)
+	release, err := lockFor(waiting, begin, func(ctx context.Context) (func(), error) { return a.lockSite(ctx, req.Site, p) })
+	if err != nil {
+		return none, err
+	}
+	release() // the command takes it itself
+	args := []string{"backup", "restore", "--no-wait", "--site=" + req.Site.String(), "--from=" + req.Place, "--snapshot=" + req.Snapshot}
 	if req.Files {
 		args = append(args, "--files")
 	}
 	if req.Databases {
 		args = append(args, "--db")
 	}
-	if err := a.startCommand(ctx, backupUnit("restore", req.Site), true, p, nil, args...); err != nil {
+	err = a.startCommand(ctx, backupUnit("restore", req.Site), true, p, nil, args...)
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return none, rpc.Failed("The agent was stopped, but the restore goes on. The tab Backups of the site shows what has become of it", err)
+	case err != nil:
 		return none, rpc.Failed(commandComplaint(err), withStderr(err))
 	}
 	return none, nil
@@ -591,6 +633,19 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	}
 	for _, unit := range shown {
 		list.Running = list.Running || jobRuns(unit["ActiveState"])
+	}
+	if req.Site == nil {
+		return list, nil
+	}
+	if last, ok := state.Restores[req.Site.String()]; ok {
+		list.LastRestore = &api.BackupRestored{Began: last.Began, Ended: last.Ended, Error: last.Error}
+		if last.Ended.IsZero() && !list.Running {
+			// Root may have started it, which has no unit. It has this lock then.
+			release, err := a.acquireWithin(ctx, siteLock(*req.Site), time.Millisecond)
+			if list.Running = err != nil; !list.Running {
+				release()
+			}
+		}
 	}
 	return list, nil
 }

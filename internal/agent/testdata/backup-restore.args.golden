@@ -6,6 +6,7 @@
 --wait
 --pipe
 -- /usr/bin/simple-panel backup restore
+--no-wait
 --site=a.test
 --from=local
 --snapshot=abababababababababababababababababababababababababababababababab

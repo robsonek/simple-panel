@@ -103,6 +103,16 @@ type BackupList struct {
 	Places        []BackupPlace
 	Snapshots     []BackupSnapshot // of the site that was asked for, the newest first
 	Deleted       []DeletedSite    // that can still be restored
+	LastRestore   *BackupRestored  // of the site that was asked for, if there was one
+}
+
+// BackupRestored is how a restore went.
+type BackupRestored struct {
+	Began time.Time
+	// Ended is zero if the restore has not come to its end: it goes on if
+	// BackupList.Running is set, and otherwise it was cut off.
+	Ended time.Time
+	Error string // why the site was not restored
 }
 
 // BackupPlace is a repository. The times are zero if there was none yet.

@@ -105,37 +105,27 @@ func (j *restoreJournal) attention() string {
 	return text
 }
 
-// checkRestored refuses to change a site whose restore was cut off. The command that
-// restores it may do that.
-func (a *Agent) checkRestored(domain ident.Domain) error {
-	if a.restoringNow() == domain {
+type restoringKey struct{}
+
+// restoring returns a context for what restores a site or undoes that. Only with it may a
+// site be changed that is in between two states, see checkRestored. It belongs to the
+// operation and not to the process: the agent does other things at the same time, also while
+// undoing waits for its turn.
+func restoring(ctx context.Context, domain ident.Domain) context.Context {
+	return context.WithValue(ctx, restoringKey{}, domain)
+}
+
+// checkRestored refuses to change a site whose restore goes on or was cut off, unless ctx is
+// from restoring.
+func (a *Agent) checkRestored(ctx context.Context, domain ident.Domain) error {
+	if ctx.Value(restoringKey{}) == domain {
 		return nil
 	}
 	j, err := a.loadJournal(domain)
 	if err == nil && j != nil && j.unsettled() {
-		return rpc.Conflict(fmt.Sprintf("a restore of %s has not ended, or was cut off; then it is undone within a few minutes. Try again after that", domain))
+		return rpc.Conflict(fmt.Sprintf("a restore of %s has not ended, or was cut off; then it is undone by itself, usually within a minute. Try again after that", domain))
 	}
 	return err
-}
-
-// setRestoring lets this process change a site that is being restored, until end is
-// called.
-func (a *Agent) setRestoring(domain ident.Domain) (end func()) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	before := a.restoring
-	a.restoring = domain
-	return func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		a.restoring = before
-	}
-}
-
-func (a *Agent) restoringNow() ident.Domain {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.restoring
 }
 
 // RestoreOptions say what root or the panel wants to have back.
@@ -150,6 +140,9 @@ type RestoreOptions struct {
 	Files, Databases bool
 	// WithoutBackup leaves out the backup of the present state.
 	WithoutBackup bool
+	// NoWait refuses to restore a site that is busy instead of waiting for its turn. The
+	// agent has waited already, as long as somebody waited for the agent.
+	NoWait bool
 }
 
 // SiteSnapshot is a snapshot of a site.
@@ -271,6 +264,12 @@ func (a *Agent) readRecord(ctx context.Context, r *repository, snap snapshot, do
 	if err := json.Unmarshal(data.Bytes(), record); err != nil {
 		return nil, fmt.Errorf("the settings in the backup: %w", err)
 	}
+	// One that is left out could be a restriction for visitors.
+	strict := json.NewDecoder(&data.Buffer)
+	strict.DisallowUnknownFields()
+	if err := strict.Decode(new(siteRecord)); err != nil {
+		return nil, rpc.Conflict(fmt.Sprintf("this backup has settings that this version of the panel does not have (%s), update the panel first", strings.TrimPrefix(err.Error(), "json: ")))
+	}
 	return record, a.checkRecord(record, domain)
 }
 
@@ -306,21 +305,31 @@ func (a *Agent) checkRecord(record *siteRecord, domain ident.Domain) error {
 // Restore brings back a site, or a part of it, from a backup. A site that is not on
 // this server is created with all its settings. If anything fails, the site is as it was.
 func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) error {
-	err := a.restoreSite(ctx, o, p)
-	if _, ok := errors.AsType[*rpc.Error](err); err == nil || ok {
-		return err
-	}
-	return rpc.Failed("nothing was restored: "+plain(err), err)
-}
-
-func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, p rpc.Progress) error {
 	if err := a.backupsReady(); err != nil {
 		return err
 	}
 	if len(o.Site.String()) > maxDomain {
 		return rpc.Invalid("there cannot be such a site")
 	}
-	releaseSite, err := a.lockSite(ctx, o.Site, p)
+	began := a.now()
+	err := a.restoreSite(ctx, o, began, p)
+	if _, ok := errors.AsType[*rpc.Error](err); err != nil && !ok {
+		err = rpc.Failed("nothing was restored: "+plain(err), err)
+	}
+	result := siteRestoreState{Began: began, Ended: a.now()}
+	if err != nil {
+		result.Error = plain(err)
+	}
+	a.recordRestore(o.Site, result)
+	return err
+}
+
+func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Time, p rpc.Progress) error {
+	limit := siteLockWait
+	if o.NoWait {
+		limit = restoreTurn
+	}
+	releaseSite, err := a.lockSiteWithin(ctx, o.Site, limit, p)
 	if err != nil {
 		return err
 	}
@@ -328,6 +337,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, p rpc.Progres
 	if err := a.finishRestore(ctx, o.Site); err != nil {
 		return fmt.Errorf("an earlier restore of the site was cut off and cannot be undone: %w", err)
 	}
+	a.recordRestore(o.Site, siteRestoreState{Began: began})
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return err
@@ -341,7 +351,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, p rpc.Progres
 		o.Files, o.Databases = true, true
 	}
 	if exists {
-		if err := a.checkRestorable(o.Site); err != nil {
+		if err := a.checkRestorable(ctx, o.Site); err != nil {
 			return err
 		}
 	}
@@ -356,7 +366,10 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, p rpc.Progres
 	if err != nil {
 		return err
 	}
-	// It would not start at the very end.
+	// It would not start at the very end, and not after undoing that either.
+	if err := a.checkNginxVersion(); err != nil {
+		return err
+	}
 	spec := record.Spec
 	if exists {
 		if spec, _, err = a.createdSite(o.Site); err != nil {
@@ -401,8 +414,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, p rpc.Progres
 	if err := a.beginJournal(j); err != nil {
 		return err
 	}
-	defer a.setRestoring(o.Site)()
-	err = a.restore(ctx, r, snap, record, j, !exists, p)
+	err = a.restore(restoring(ctx, o.Site), r, snap, record, j, !exists, p)
 	if err == nil {
 		return nil
 	}
@@ -425,8 +437,8 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, p rpc.Progres
 }
 
 // checkRestorable refuses to replace anything of a site that is in between two states.
-func (a *Agent) checkRestorable(domain ident.Domain) error {
-	if _, _, err := a.changingSite(domain); err != nil {
+func (a *Agent) checkRestorable(ctx context.Context, domain ident.Domain) error {
+	if _, _, err := a.changingSite(ctx, domain); err != nil {
 		return err
 	}
 	kind, err := a.unfinished(domain.String())
@@ -606,7 +618,7 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 	if _, ok := accts.Users[spec.User.String()]; ok {
 		return rpc.Conflict(spec.Domain.String() + " was created in the meantime")
 	}
-	if err := a.checkState(spec, accts); err != nil {
+	if err := a.checkState(ctx, spec, accts); err != nil {
 		return err
 	}
 	// Only now is it certain that whatever has this name from here on comes from this
@@ -779,7 +791,7 @@ func (a *Agent) settle(ctx context.Context, domain ident.Domain) (missing string
 	} else if kind == markDelete && !j.Created {
 		return "", nil // root has begun to delete the site, and repeating that cleans up
 	}
-	defer a.setRestoring(domain)()
+	ctx = restoring(ctx, domain)
 	if j.Phase != phaseDone {
 		if missing, err = a.undo(ctx, j); err != nil {
 			return "", err
@@ -957,8 +969,66 @@ func (a *Agent) finishRestore(ctx context.Context, domain ident.Domain) error {
 		return err
 	}
 	slog.Warn("a restore was cut off", "site", domain.String(), "phase", j.Phase)
-	_, err = a.settle(ctx, domain)
-	return err
+	missing, err := a.settle(ctx, domain)
+	if err != nil {
+		return err
+	}
+	outcome := ""
+	if j.Phase != phaseDone {
+		outcome = "it was cut off. The site is as it was before"
+		if missing != "" {
+			outcome = "it was cut off. The files and tables of the site are as they were before, but " + missing
+		}
+	}
+	a.recordCutOff(domain, outcome)
+	return nil
+}
+
+// recordRestore notes how the last restore of a site goes, which is all that the panel can
+// tell if nobody waits for the end. A site that is not here has no page to show it.
+func (a *Agent) recordRestore(domain ident.Domain, result siteRestoreState) {
+	domains, err := a.siteDomains()
+	if err == nil && slices.Contains(domains, domain) {
+		err = a.changeBackupState(func(s *backupState) error {
+			if s.Restores == nil {
+				s.Restores = map[string]siteRestoreState{}
+			}
+			s.Restores[domain.String()] = result
+			return nil
+		})
+	}
+	if err != nil {
+		slog.Error("the state of a restore is not recorded", "site", domain.String(), "error", err)
+	}
+}
+
+// recordCutOff notes the end of a restore that could not do that itself.
+func (a *Agent) recordCutOff(domain ident.Domain, outcome string) {
+	state, err := a.loadBackupState()
+	if err != nil {
+		return // changing it would start it anew
+	}
+	if last, ok := state.Restores[domain.String()]; ok && last.Ended.IsZero() {
+		last.Ended, last.Error = a.now(), outcome
+		a.recordRestore(domain, last)
+	}
+}
+
+// forgetRestore is for a site that is gone. Another one may get its name.
+func (a *Agent) forgetRestore(domain ident.Domain) {
+	state, err := a.loadBackupState()
+	if err != nil {
+		return
+	}
+	if _, ok := state.Restores[domain.String()]; !ok {
+		return
+	}
+	if err := a.changeBackupState(func(s *backupState) error {
+		delete(s.Restores, domain.String())
+		return nil
+	}); err != nil {
+		slog.Error("the last restore of a deleted site is still recorded", "site", domain.String(), "error", err)
+	}
 }
 
 // KeepRestores settles restores that were cut off, for example because the server lost

@@ -389,6 +389,12 @@ func (a *Agent) RunBackup(ctx context.Context, domain ident.Domain, reason strin
 		return err
 	}
 	defer release()
+	// A mixture is no backup. A deletion has seen to that already, as far as it can.
+	if reason != api.BackupBeforeDeletion {
+		if err := a.checkRestored(ctx, domain); err != nil {
+			return err
+		}
+	}
 	return a.backUpNow(ctx, domain, reason, repos, p)
 }
 
@@ -567,7 +573,7 @@ func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, repos []*
 		p("It was deleted meanwhile")
 		return nil
 	}
-	if _, _, err := a.changingSite(domain); err != nil {
+	if _, _, err := a.changingSite(ctx, domain); err != nil {
 		return skip(err)
 	}
 	failed, _ = a.backUpSite(ctx, domain, "", repos, p)

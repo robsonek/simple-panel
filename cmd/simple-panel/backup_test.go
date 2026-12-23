@@ -36,6 +36,8 @@ func TestBackupArguments(t *testing.T) {
 		{"restore --site a.example --snapshot " + id + " --from local --files --db --no-safety-backup", true},
 		{"restore --site a.example --snapshot latest", true},
 		{"restore --site a.example --snapshot ../x", false},
+		{"restore --site a.example --no-wait", true},
+		{"restore --all --no-wait", false},
 		{"restore --all", true},
 		{"restore --all --from remote", true},
 		{"restore --all --files", false},

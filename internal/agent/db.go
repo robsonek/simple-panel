@@ -231,7 +231,7 @@ func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.
 
 // checkSite refuses to give anything to a site that is not on this server or is
 // being deleted.
-func (a *Agent) checkSite(domain ident.Domain) error {
+func (a *Agent) checkSite(ctx context.Context, domain ident.Domain) error {
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return err
@@ -246,7 +246,7 @@ func (a *Agent) checkSite(domain ident.Domain) error {
 	if kind == markDelete {
 		return rpc.Conflict(fmt.Sprintf("the site %s is being deleted", domain))
 	}
-	return a.checkRestored(domain)
+	return a.checkRestored(ctx, domain)
 }
 
 // createDatabase implements api.OpDBCreate.
@@ -256,7 +256,7 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
 	var none api.DBSecret
-	if err := a.checkSite(req.Site); err != nil {
+	if err := a.checkSite(ctx, req.Site); err != nil {
 		return none, err
 	}
 	dbs, err := a.loadDatabases()
@@ -302,7 +302,7 @@ func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBRef, p rpc.
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
 	var none api.DBSecret
-	if err := a.checkSite(req.Site); err != nil {
+	if err := a.checkSite(ctx, req.Site); err != nil {
 		return none, err
 	}
 	dbs, err := a.loadDatabases()
@@ -323,6 +323,10 @@ func noDatabase(req api.DBRef) error {
 // dropDatabase implements api.OpDBDrop.
 func (a *Agent) dropDatabase(ctx context.Context, req api.DBRef, p rpc.Progress) (struct{}, error) {
 	var none struct{}
+	// Undoing a restore needs the database and its user.
+	if err := a.checkRestored(ctx, req.Site); err != nil {
+		return none, err
+	}
 	dbs, err := a.loadDatabases()
 	if err != nil {
 		return none, err

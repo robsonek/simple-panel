@@ -112,8 +112,6 @@ type Agent struct {
 	mu      sync.Mutex
 	busy    ident.Domain // site of the running operation, or the zero value
 	started int          // number of operations so far
-
-	restoring ident.Domain // the site that this process restores, see checkRestored
 }
 
 // New returns an Agent that starts programs with r.

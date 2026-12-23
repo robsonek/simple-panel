@@ -188,7 +188,7 @@ func (a *Agent) ownerOf(names []string, except ident.Domain) (owner ident.Domain
 
 // checkState refuses a spec that does not fit the server, before anything is
 // changed.
-func (a *Agent) checkState(spec api.SiteSpec, accts accounts) error {
+func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts accounts) error {
 	if ok, err := a.exists(nginxConf); err != nil {
 		return err
 	} else if !ok {
@@ -201,7 +201,7 @@ func (a *Agent) checkState(spec api.SiteSpec, accts accounts) error {
 	if kind == markDelete {
 		return rpc.Conflict(fmt.Sprintf("the deletion of %s was interrupted, delete it again first", spec.Domain))
 	}
-	if err := a.checkRestored(spec.Domain); err != nil {
+	if err := a.checkRestored(ctx, spec.Domain); err != nil {
 		return err
 	}
 	if err := a.checkAccount(accts, spec.User, spec.Domain); err != nil {
@@ -260,7 +260,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err != nil {
 		return struct{}{}, err
 	}
-	if err := a.checkState(spec, accts); err != nil {
+	if err := a.checkState(ctx, spec, accts); err != nil {
 		return struct{}{}, err
 	}
 	if problem, err := a.proxyProblem(spec); err != nil {

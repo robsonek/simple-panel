@@ -50,16 +50,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 	}
 	waiting, begin := rpc.Waiting(ctx)
 	// lock takes a lock for the site or the server, as long as somebody waits for it.
-	lock := func(take func(context.Context) (func(), error)) (release func(), err error) {
-		release, err = take(waiting)
-		if gone := begin(); gone != nil {
-			if err == nil {
-				release()
-			}
-			return nil, gone
-		}
-		return release, err
-	}
+	lock := func(take func(context.Context) (func(), error)) (func(), error) { return lockFor(waiting, begin, take) }
 	lockSite := func(ctx context.Context) (func(), error) { return a.lockSite(ctx, domain, p) }
 	if known && !o.WithoutBackup {
 		release, err := lock(lockSite)
@@ -115,6 +106,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 	if err := a.removeSite(ctx, domain, p); err != nil {
 		return err
 	}
+	a.forgetRestore(domain)
 	// What a restore that could not be undone had next to the site.
 	j, err := a.loadJournal(domain)
 	if err != nil || j == nil {

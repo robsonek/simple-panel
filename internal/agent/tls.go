@@ -763,6 +763,9 @@ func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (
 	case spec.TLS.Mode != api.TLSLetsEncrypt:
 		return struct{}{}, rpc.Conflict(name + " does not use Let's Encrypt")
 	}
+	if err := a.checkRestored(ctx, ref.Domain); err != nil {
+		return struct{}{}, err
+	}
 	defer a.begin(ref.Domain)()
 	complete, message, err := a.certify(ctx, ref.Domain, askedFor, true, issueLockWait, p)
 	if err != nil {
@@ -797,6 +800,9 @@ func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress
 		return api.TLSUploaded{}, err
 	} else if kind != "" {
 		return api.TLSUploaded{}, rpc.Conflict(errInterrupted.Error())
+	}
+	if err := a.checkRestored(ctx, req.Domain); err != nil {
+		return api.TLSUploaded{}, err
 	}
 	// The panel does not offer the form then. This is for a page that is still open.
 	if blocked, err := a.uploadsBlocked(); err != nil {

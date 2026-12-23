@@ -211,6 +211,34 @@ func TestSiteBackups(t *testing.T) {
 	}
 }
 
+// The job of a restore can end before the restore does. The tab then tells how that went.
+func TestTheTabTellsHowTheLastRestoreWent(t *testing.T) {
+	p := newBackupPanel(t)
+	path := sitePath(p.activeSite("a.example")) + "/backups"
+	p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupLocal, ID: snapID, Time: p.time}}
+	began := p.time.Add(-3 * time.Hour)
+	if page := p.get(path); strings.Contains(page.text(), "Last restore") {
+		t.Errorf("there was none: %s", page.text())
+	}
+	for _, tt := range []struct {
+		last    api.BackupRestored
+		running bool
+		want    []string
+	}{
+		{api.BackupRestored{Began: began, Ended: began.Add(time.Minute)}, false, []string{"Last restore", backupTime(began), "Succeeded"}},
+		{api.BackupRestored{Began: began, Ended: began.Add(time.Minute), Error: "the database shop <b> could not be restored"}, false, []string{"Last restore", backupTime(began), "Failed", "the database shop <b> could not be restored"}},
+		{api.BackupRestored{Began: began}, false, []string{"Last restore", backupTime(began), "Cut off"}},
+		{api.BackupRestored{Began: began}, true, []string{"A backup or a restore is running"}},
+	} {
+		p.change(func() { p.list.LastRestore, p.list.Running = &tt.last, tt.running })
+		page := p.get(path)
+		wantText(t, fmt.Sprintf("%+v", tt.last), page, tt.want...)
+		if tt.running && strings.Contains(page.text(), "Last restore") {
+			t.Errorf("it goes on, and the page says how it went: %s", page.text())
+		}
+	}
+}
+
 func TestRestoreABackup(t *testing.T) {
 	p := newBackupPanel(t)
 	site := p.activeSite("a.example")

@@ -451,7 +451,7 @@ func (a *Agent) createdSite(domain ident.Domain) (api.SiteSpec, int, error) {
 }
 
 // changingSite is createdSite for an operation that changes something.
-func (a *Agent) changingSite(domain ident.Domain) (api.SiteSpec, int, error) {
+func (a *Agent) changingSite(ctx context.Context, domain ident.Domain) (api.SiteSpec, int, error) {
 	kind, err := a.unfinished(domain.String())
 	if err != nil {
 		return api.SiteSpec{}, 0, err
@@ -459,7 +459,7 @@ func (a *Agent) changingSite(domain ident.Domain) (api.SiteSpec, int, error) {
 	if kind == markDelete {
 		return api.SiteSpec{}, 0, rpc.Conflict(fmt.Sprintf("the deletion of %s was interrupted, delete it again first", domain))
 	}
-	if err := a.checkRestored(domain); err != nil {
+	if err := a.checkRestored(ctx, domain); err != nil {
 		return api.SiteSpec{}, 0, err
 	}
 	return a.createdSite(domain)
@@ -491,7 +491,7 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 		return struct{}{}, err
 	}
 	defer a.begin(req.Site)()
-	spec, uid, err := a.changingSite(req.Site)
+	spec, uid, err := a.changingSite(ctx, req.Site)
 	if err != nil {
 		return struct{}{}, err
 	}
@@ -517,7 +517,7 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 
 // runCron implements api.OpCronRun.
 func (a *Agent) runCron(ctx context.Context, ref api.CronRef, p rpc.Progress) (struct{}, error) {
-	spec, _, err := a.changingSite(ref.Site)
+	spec, _, err := a.changingSite(ctx, ref.Site)
 	if err != nil {
 		return struct{}{}, err
 	}
@@ -549,7 +549,7 @@ func (a *Agent) runCron(ctx context.Context, ref api.CronRef, p rpc.Progress) (s
 
 // stopCron implements api.OpCronStop.
 func (a *Agent) stopCron(ctx context.Context, ref api.CronRef, p rpc.Progress) (struct{}, error) {
-	spec, _, err := a.changingSite(ref.Site)
+	spec, _, err := a.changingSite(ctx, ref.Site)
 	if err != nil {
 		return struct{}{}, err
 	}

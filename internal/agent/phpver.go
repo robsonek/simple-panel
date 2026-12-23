@@ -83,9 +83,15 @@ func aptErrors(err error) string {
 	return ": " + strings.Join(lines, "\n")
 }
 
-// removePHP implements api.OpPHPRemove. The configuration of the version stays,
-// and nothing of any site is touched.
+// removePHP implements api.OpPHPRemove. Until the version is gone, nothing else changes the
+// server: a restore could create a site that uses it right after the check.
 func (a *Agent) removePHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) (struct{}, error) {
+	return exclusively(a, a.removeUnusedPHP)(ctx, ref, p)
+}
+
+// removeUnusedPHP removes a version that no site uses. Its configuration stays, and nothing
+// of any site is touched. The caller has changeLock.
+func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) (struct{}, error) {
 	version := ref.Version
 	sites, err := a.sitesUsing(version)
 	if err != nil {

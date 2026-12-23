@@ -436,7 +436,7 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 			if err != nil {
 				return err
 			}
-			db.HadTables = len(present) > 0
+			db.HadTables = len(present) > 0 // until the move is due, see below
 			if err := a.writeDefinitions(ctx, name, definitions(j, db, "old")); err != nil {
 				return err
 			}
@@ -456,6 +456,13 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 		present, err := a.tablesIn(ctx, name)
 		if err != nil {
 			return err
+		}
+		// This list is what moves. Somebody may have been faster over SSH since the last look.
+		if had := len(present) > 0; had != db.HadTables {
+			db.HadTables = had
+			if err := a.saveJournal(j); err != nil {
+				return err
+			}
 		}
 		if _, err := a.rootSQL(ctx, "CREATE DATABASE IF NOT EXISTS "+quoteName(db.previous())); err != nil {
 			return err

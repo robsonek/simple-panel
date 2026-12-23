@@ -159,6 +159,22 @@ func (a *Agent) proxyProblem(spec api.SiteSpec) (string, error) {
 	return "nginx cannot look up the name in the proxy target: when nginx was set up, /etc/resolv.conf had no name server that it may use, which leaves out link-local ones such as 169.254.169.254. Enter an IP address instead, or install systemd-resolved and run \"simple-panel setup\" again", nil
 }
 
+// checkNginxVersion refuses to go on if the main configuration of nginx lacks what the
+// virtual hosts of this version refer to. That is so for a moment after an upgrade, until
+// the agent has called UpdateNginxBase.
+func (a *Agent) checkNginxVersion() error {
+	conf, err := os.ReadFile(a.at(nginxConf))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return rpc.Conflict("the server is not set up for sites yet")
+	case err != nil:
+		return err
+	case !bytes.Contains(conf, []byte(" zone=site_requests:")):
+		return rpc.Conflict("nginx still has the configuration of an earlier version of the panel. The agent updates it when it starts, so try again in a minute. If that does not help, the reason is in the journal: sudo journalctl -u simple-panel-agent")
+	}
+	return nil
+}
+
 // lostProxies returns the sites that cannot work if nginx has just these name
 // servers.
 func (a *Agent) lostProxies(resolvers []string) ([]string, error) {

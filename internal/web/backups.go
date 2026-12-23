@@ -214,6 +214,27 @@ type backupsTab struct {
 	Kept          string   // for how long
 	Error         string   // about the backup or what is to be restored
 	Locked        string   // why the forms cannot be used, see lockReason
+	Restored      *lastRestore
+}
+
+// lastRestore is how the last restore of a site went.
+type lastRestore struct {
+	api.BackupRestored
+	statusLabel
+}
+
+// describeRestore returns nil if there was none or if it goes on, which the page says.
+func describeRestore(list api.BackupList) *lastRestore {
+	switch r := list.LastRestore; {
+	case r == nil || r.Ended.IsZero() && list.Running:
+		return nil
+	case r.Ended.IsZero():
+		return &lastRestore{*r, statusLabel{"Cut off", "status-orange"}}
+	case r.Error != "":
+		return &lastRestore{*r, statusLabel{"Failed", "status-red"}}
+	default:
+		return &lastRestore{*r, statusLabel{"Succeeded", "status-green"}}
+	}
 }
 
 func (s *server) siteBackupsPage(w http.ResponseWriter, r *http.Request) error {
@@ -233,7 +254,7 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 	if err != nil {
 		tab.Unknown = agentProblem(err) + " The backups of the site could not be listed."
 	}
-	tab.List, tab.Kept = list, keptFor(list)
+	tab.List, tab.Kept, tab.Restored = list, keptFor(list), describeRestore(list)
 	for _, p := range list.Places {
 		tab.Places = append(tab.Places, s.describePlace(p))
 	}

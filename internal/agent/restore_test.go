@@ -387,7 +387,6 @@ func TestRestoreSurvivesACrash(t *testing.T) {
 			return
 		}
 		// What ends with the process.
-		s.restoring = ident.Domain{}
 		s.busy = ident.Domain{}
 
 		if err := s.finishRestores(t.Context()); err != nil {
@@ -779,7 +778,7 @@ func crash(f func()) (cut bool) {
 
 // afterCrash forgets what ends with a process.
 func afterCrash(s *server) {
-	s.restoring, s.busy = ident.Domain{}, ident.Domain{}
+	s.busy = ident.Domain{}
 }
 
 // putBackAgain makes the agent finish and compares the site with what it was.
