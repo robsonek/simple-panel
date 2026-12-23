@@ -105,14 +105,16 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 		<-worker
 	}()
 
+	handler, finish := web.New(web.Deps{
+		Store:        db,
+		Auth:         auth.New(db, time.Now, rand.Reader),
+		Queue:        queue,
+		Log:          log,
+		FailedLogins: stderr,
+	})
+	defer finish()
 	server := &http.Server{
-		Handler: web.New(web.Deps{
-			Store:        db,
-			Auth:         auth.New(db, time.Now, rand.Reader),
-			Queue:        queue,
-			Log:          log,
-			FailedLogins: stderr,
-		}),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      60 * time.Second,

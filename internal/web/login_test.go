@@ -8,9 +8,12 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/store"
 )
 
 func TestLoginAndSignOut(t *testing.T) {
@@ -87,6 +90,66 @@ func TestTooManyLogins(t *testing.T) {
 	p.wantAudit("admin | login | admin | " + clientIP + " | too many attempts")
 	if n := strings.Count(p.failures.String(), "\n"); n != 6 {
 		t.Errorf("%d failures logged, want 6", n)
+	}
+}
+
+// Anybody can be refused without end, which must not fill the database.
+func TestRepeatedRefusalsShareAnEntry(t *testing.T) {
+	p := newPanel(t)
+	p.account("admin")
+	tooLong := strings.Repeat("x", 2000) // is refused without counting as an attempt
+	from := func(addr, login, password, code string) {
+		r := httptest.NewRequest("POST", "/login", strings.NewReader(url.Values{"login": {login}, "password": {password}, "code": {code}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.RemoteAddr = addr + ":1234"
+		p.send(r)
+	}
+	for range 50 {
+		from("203.0.113.1", "admin", tooLong, "000000")
+	}
+	first := "admin | login | admin | 203.0.113.1 | invalid credentials"
+	if got := p.audited(); len(got) != sameRefusals || got[len(got)-1] != first {
+		t.Fatalf("%d entries: %q", len(got), got)
+	}
+	// Whoever gets in then is seen after the sum.
+	if res := p.post("/login", "login", "admin", "password", p.password, "code", p.code()); !res.redirectsTo("/") {
+		t.Fatalf("%d", res.StatusCode)
+	}
+	got := p.audited()
+	if want := []string{first + ", 40 more times", "admin | login | admin | " + clientIP + " | ok"}; !slices.Equal(got[len(got)-2:], want) {
+		t.Errorf("entries %q", got)
+	}
+
+	// From many addresses, as somebody with a network of IPv6 has them.
+	for i := range 2 * allRefusals {
+		from(fmt.Sprintf("[2001:db8::%x]", i+1), "admin", tooLong, "000000")
+	}
+	if got := p.audited(); len(got) > allRefusals+5 {
+		t.Errorf("%d entries", len(got))
+	}
+	p.refusals.finish()
+	got = p.audited()
+	if last := got[len(got)-1]; !regexp.MustCompile(`^\(unknown\) \| other refusals \| \(unknown\) \|  \| 1[0-9][0-9] more$`).MatchString(last) {
+		t.Errorf("the last entry is %q", last)
+	}
+	// The next hour begins anew.
+	from("203.0.113.1", "admin", tooLong, "000000")
+	p.wantAudit(first)
+}
+
+func TestRefusalsEndTheirPeriodByThemselves(t *testing.T) {
+	entries := make(chan store.AuditEntry, 100)
+	r := &refusals{period: 20 * time.Millisecond, write: func(e store.AuditEntry) { entries <- e }}
+	for range sameRefusals + 3 {
+		r.add(store.AuditEntry{At: time.Now(), Action: "login", Result: resultInvalid})
+	}
+	for range sameRefusals {
+		if e := <-entries; e.Result != resultInvalid {
+			t.Errorf("entry %+v", e)
+		}
+	}
+	if e := <-entries; e.Result != resultInvalid+", 3 more times" || e.At.IsZero() {
+		t.Errorf("sum %+v", e)
 	}
 }
 

@@ -34,11 +34,18 @@ type Deps struct {
 // The address of a client is the peer address on a TCP listener. On a Unix
 // socket it is the X-Real-IP header, so nobody but the reverse proxy may be able
 // to connect to it.
-func New(d Deps) http.Handler { return newServer(d) }
+//
+// finish has to be called after the last request and before the store is closed. It
+// records what the audit log still lacks.
+func New(d Deps) (handler http.Handler, finish func()) {
+	s := newServer(d)
+	return s, s.refusals.finish
+}
 
 type server struct {
 	Deps
 	failedLogins *log.Logger
+	refusals     *refusals
 	authTimeout  time.Duration // for a request that checks or sets a password
 	static       *staticFiles
 	pages        pages
@@ -56,6 +63,7 @@ func newServer(d Deps) *server {
 		static:      loadStatic(),
 		mux:         http.NewServeMux(),
 	}
+	s.refusals = &refusals{period: refusalPeriod, write: s.writeAudit}
 	s.pages = loadPages(s.static)
 
 	csrf := http.NewCrossOriginProtection()

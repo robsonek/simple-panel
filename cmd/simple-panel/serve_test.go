@@ -141,8 +141,14 @@ func TestServeOnAUnixSocket(t *testing.T) {
 
 	// Another panel must not take the socket away.
 	var stderr bytes.Buffer
-	if code := serve(t.Context(), []string{"--listen", "unix:" + s.socket, "--db", s.db, "--socket-group", ownGroup(t)}, &stderr); code != 1 || !strings.Contains(stderr.String(), "another process") {
+	other := filepath.Join(t.TempDir(), "panel.db")
+	if code := serve(t.Context(), []string{"--listen", "unix:" + s.socket, "--db", other, "--socket-group", ownGroup(t)}, &stderr); code != 1 || !strings.Contains(stderr.String(), "another process") {
 		t.Errorf("second instance: %d %q", code, stderr.String())
+	}
+
+	// What was only counted has to be written before the panel ends.
+	for range 20 {
+		s.do("POST", "/login", url.Values{"login": {"admin"}}, "X-Real-IP", "203.0.113.9")
 	}
 
 	if code := s.stop(); code != 0 {
@@ -203,6 +209,15 @@ func TestServeRunsAndRecoversJobs(t *testing.T) {
 	case <-started:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the job does not start")
+	}
+	// Another panel that listens elsewhere would take this job for one that was cut off.
+	var stderr syncBuffer
+	other := []string{"--listen", "unix:" + filepath.Join(socketDir(t), "web.sock"), "--db", path, "--agent-socket", agent, "--socket-group", ownGroup(t)}
+	if code := serve(t.Context(), other, &stderr); code != 1 || !strings.Contains(stderr.String(), store.ErrInUse.Error()) {
+		t.Errorf("a second panel: exit code %d: %s", code, stderr.String())
+	}
+	if got := statuses(); got != "succeeded running queued " {
+		t.Errorf("after the start of a second panel: %s", got)
 	}
 	if code := s.stop(); code != 0 {
 		t.Errorf("exit code %d: %s", code, s.stderr)
