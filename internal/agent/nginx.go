@@ -228,7 +228,8 @@ func (a *Agent) reloadNginx(ctx context.Context) error {
 
 // ApplyNginx changes files that nginx uses besides those of the sites. change
 // writes them through the transaction. If nginx rejects the result or does not
-// reload, the previous files come back.
+// reload, the previous files come back. It must be called within Exclusively, because
+// nginx reads the files of the sites as well.
 func ApplyNginx(ctx context.Context, r sysrun.Runner, change func(*sysrun.Txn) error) error {
 	return New(r).applyNginx(ctx, change)
 }
@@ -292,7 +293,7 @@ func (a *Agent) waitForWorkers(ctx context.Context, replaced []string) error {
 // main configuration for nginx that the package does not know, so that an update
 // never asks about it, and a default server that refuses unknown names. nginx
 // must be installed. If nothing needs to change, nothing is written or
-// restarted. p may be nil.
+// restarted. p may be nil. As with ApplyNginx, it belongs into Exclusively.
 func EnsureNginxBase(ctx context.Context, r sysrun.Runner, p rpc.Progress) error {
 	return New(r).ensureNginxBase(ctx, p)
 }

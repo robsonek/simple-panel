@@ -79,8 +79,8 @@ func New(r sysrun.Runner) *Agent {
 
 // Register adds the operations to s.
 func (a *Agent) Register(s *rpc.Server) {
-	rpc.Handle(s, api.OpSiteApply, a.applySite)
-	rpc.Handle(s, api.OpSiteDelete, a.deleteSite)
+	rpc.Handle(s, api.OpSiteApply, exclusively(a, a.applySite))
+	rpc.Handle(s, api.OpSiteDelete, exclusively(a, a.deleteSite))
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)
 	rpc.HandleRead(s, api.OpServerStatus, a.serverStatus)
