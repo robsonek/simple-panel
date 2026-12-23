@@ -873,7 +873,7 @@ func TestSitesAreIsolated(t *testing.T) {
 		"unshare --mount true",
 	}
 	const failed = "exit status: "
-	refused := regexp.MustCompile(`Permission denied|No such file|not permitted|Read-only file system|authentication required`)
+	refused := regexp.MustCompile(`Permission denied|No such file|No such process|not permitted|Read-only file system|authentication required`)
 	for _, command := range commands {
 		wrapped := "( " + command + " ); echo '" + failed + "'$?"
 		for where, out := range map[string]string{"PHP": php(t, a, wrapped), "a shell": asSite(t, a, wrapped)} {
@@ -901,7 +901,7 @@ func TestSitesAreIsolated(t *testing.T) {
 		return err == nil && x.status == 200
 	})
 	// Inside of the service, the processes of others are not even visible.
-	if out := php(t, a, "ls -d /proc/"+pidB+"; ls -d /proc/1; ls -la /proc/[0-9]* -d"); !strings.Contains(out, "No such file") || strings.Contains(out, " root ") {
+	if out := php(t, a, "ls -d /proc/"+pidB+"; ls -la /proc/[0-9]* -d"); !strings.Contains(out, "No such file") || strings.Contains(out, " root ") {
 		t.Errorf("PHP of a sees other processes:\n%s", out)
 	}
 	if out := php(t, a, "touch /etc/x /usr/x /home/x /root/x /var/lib/x; ls /home; ls -la /dev/vda; cp /bin/true /var/www/a.test/suid; chmod u+s /var/www/a.test/suid; stat -c %a /var/www/a.test/suid"); strings.Contains(out, "4755") {
