@@ -4,6 +4,8 @@
 # ARCH     arm64 or amd64, by default that of this machine
 # VERSION  version of the package, by default derived from git
 # OUT      directory for the package, by default dist
+# KEYRING  armoured public keys of the package repository, as install.sh puts
+#          them on a server; without it the package ships none
 #
 # The same commit and Go version give the same file.
 #
@@ -79,6 +81,8 @@ version=${VERSION:-$(git_version)}
 out=${OUT:-dist}
 package=$out/simple-panel_${version}_$arch.deb
 epoch=$(git log -1 --format=%ct)
+keyring=${KEYRING:-}
+[ -z "$keyring" ] || grep -q 'BEGIN PGP PUBLIC KEY BLOCK' "$keyring" || die "no public key in $keyring"
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -86,5 +90,17 @@ CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
 	-ldflags "-s -w -buildid= -X main.version=$version" -o "$stage/simple-panel" ./cmd/simple-panel
 GOOS=linux GOARCH=$arch licences >"$stage/third-party-licenses"
 mkdir -p "$out"
+config=packaging/nfpm.yaml
+if [ -n "$keyring" ]; then
+	# nfpm has no optional files. The list of contents ends the configuration.
+	config=$stage/nfpm.yaml
+	cp "$keyring" "$stage/keyring.asc"
+	cat packaging/nfpm.yaml - >"$config" <<YAML
+  - src: \${STAGE}/keyring.asc
+    dst: /usr/share/keyrings/simple-panel-archive-keyring.asc
+    expand: true
+    file_info: {mode: 0644}
+YAML
+fi
 SOURCE_DATE_EPOCH=$epoch ARCH=$arch VERSION=$version STAGE=$stage \
-	go run "$nfpm" package --config packaging/nfpm.yaml --packager deb --target "$package"
+	go run "$nfpm" package --config "$config" --packager deb --target "$package"

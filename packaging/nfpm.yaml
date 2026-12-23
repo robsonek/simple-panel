@@ -22,6 +22,11 @@ depends:
   - passwd
   - procps
   - systemd
+scripts:
+  postinstall: packaging/postinst
+  preremove: packaging/prerm
+  postremove: packaging/postrm
+# Last: scripts/build-deb.sh appends to this list.
 contents:
   - src: ${STAGE}/simple-panel
     dst: /usr/bin/simple-panel
@@ -52,7 +57,3 @@ contents:
     dst: /usr/share/doc/simple-panel/third-party-licenses
     expand: true
     file_info: {mode: 0644}
-scripts:
-  postinstall: packaging/postinst
-  preremove: packaging/prerm
-  postremove: packaging/postrm

@@ -2,6 +2,12 @@ package setup
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"slices"
+	"strings"
 
 	"github.com/robsonek/simple-panel/internal/apt"
 )
@@ -17,8 +23,35 @@ APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 `
 
+// panelSource is the source of the panel's own repository, which install.sh
+// writes.
+const panelSource = "/etc/apt/sources.list.d/simple-panel.sources"
+
+// updateOrigins are the repositories that unattended-upgrades installs from,
+// besides Debian's: also that of the panel, if the server has it.
+func (s *Setup) updateOrigins() ([]apt.Repo, error) {
+	data, err := os.ReadFile(s.at(panelSource))
+	if errors.Is(err, fs.ErrNotExist) {
+		return repositories, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for line := range strings.Lines(string(data)) {
+		if uri, ok := strings.CutPrefix(strings.TrimSpace(line), "URIs: "); ok {
+			panel := apt.Repo{Origin: "simple-panel", Suite: "stable", URI: uri}
+			return append(slices.Clone(repositories), panel), nil
+		}
+	}
+	return nil, fmt.Errorf("%s has no address of the repository; run install.sh again", panelSource)
+}
+
 func (s *Setup) updates(ctx context.Context) error {
-	changed, err := s.ensure(updatesConf, append(apt.RenderOrigins(repositories), periodic...), 0o644, 0)
+	origins, err := s.updateOrigins()
+	if err != nil {
+		return err
+	}
+	changed, err := s.ensure(updatesConf, append(apt.RenderOrigins(origins), periodic...), 0o644, 0)
 	if err != nil || !s.due(changed) {
 		return err
 	}

@@ -6,6 +6,14 @@ set -e
 if [ -d /run/systemd/system ]; then
 	systemctl daemon-reload || true
 fi
+# If the key of the panel's repository went with the package, the source that
+# install.sh added would make every later "apt-get update" complain.
+case $1 in
+remove | purge)
+	[ -e /usr/share/keyrings/simple-panel-archive-keyring.asc ] ||
+		rm -f /etc/apt/sources.list.d/simple-panel.sources /etc/apt/preferences.d/simple-panel.pref
+	;;
+esac
 [ "$1" = purge ] || exit 0
 
 deb-systemd-helper purge simple-panel-agent.socket simple-panel.socket \

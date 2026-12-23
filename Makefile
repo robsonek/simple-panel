@@ -31,9 +31,10 @@ verify-frontend:
 	scripts/vendor-frontend.sh verify
 
 # The package dist/simple-panel_<version>_<arch>.deb. VERSION is derived from git
-# unless given.
+# unless given. KEYRING is the public key of the package repository, which a
+# release ships; OUT is the directory, by default dist.
 deb:
-	ARCH='$(ARCH)' VERSION='$(VERSION)' scripts/build-deb.sh
+	ARCH='$(ARCH)' VERSION='$(VERSION)' OUT='$(OUT)' KEYRING='$(KEYRING)' scripts/build-deb.sh
 
 vm-base:
 	test/vm/run.sh base

@@ -15,7 +15,8 @@
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
 # For tests of the package and of the setup, see needs_packages, it also gets two
-# versions of the .deb in /tmp.
+# versions of the .deb in /tmp; for tests of install.sh, see needs_repos, signed
+# package repositories, which takes Docker and gpg on this machine.
 # A test that leaves $reboot_file behind is run again after a reboot.
 # A clone is deleted when its test passes and kept when it fails. This script
 # never deletes any instance other than the sp-test-* clones it created.
@@ -159,6 +160,51 @@ build_packages() {
 	done
 }
 
+# needs_repos PATTERNS tells whether these tests install from a repository.
+needs_repos() {
+	case $1 in
+	*InstallFrom*) ;;
+	*) return 1 ;;
+	esac
+}
+
+# build_repos DIR puts repos.tar into DIR, see install_test.go. Its keys live in
+# a temporary directory of gpg's and are deleted with it.
+build_repos() (
+	gnupg=$(mktemp -d /tmp/sp-gpg.XXXXXX) || exit # short, for the agent's socket
+	trap 'gpgconf --homedir "$gnupg" --kill all; rm -rf "$gnupg"' EXIT
+	export GNUPGHOME=$gnupg SP_REPO_URL=http://repo.test:8000
+	set +f # run_tests has turned off file name patterns
+	work=$1/repos
+	mkdir -p "$work/out" &&
+		a=$(new_signing_key a@example.invalid) && b=$(new_signing_key b@example.invalid) &&
+		c=$(new_signing_key c@example.invalid) || exit
+	gpg --armor --export "$a" >"$work/a.asc" && gpg --armor --export "$a" "$b" >"$work/ab.asc" || exit
+	for arch in amd64 arm64; do
+		ARCH=$arch VERSION=1.0.0~test1 OUT=$work/old KEYRING=$work/a.asc "$root/scripts/build-deb.sh" &&
+			ARCH=$arch VERSION=1.0.0~test2 OUT=$work/new KEYRING=$work/ab.asc "$root/scripts/build-deb.sh" || exit
+	done
+	out=$work/out
+	publish() { # DIR KEY EXTRA-KEY PACKAGE...
+		SP_REPO_DIR=$out/$1 SP_SIGNING_KEY=$2 SP_EXTRA_KEYS=$3 "$root/scripts/build-repo.sh" "${@:4}"
+	}
+	publish repo "$a" "" "$work"/old/*.deb &&
+		cp -R "$out/repo" "$out/new" && publish new "$a" "$b" "$work"/new/*.deb &&
+		cp -R "$out/new" "$out/rotated" && publish rotated "$b" "$a" "$work"/new/*.deb &&
+		publish other "$b" "" "$work"/old/*.deb &&
+		publish lost "$c" "" "$work"/old/*.deb &&
+		rm -rf "$out"/*.previous &&
+		COPYFILE_DISABLE=1 tar -C "$out" -cf "$1/repos.tar" . &&
+		rm -rf "$work"
+)
+
+# new_signing_key EMAIL creates a key without a passphrase in GNUPGHOME and
+# prints its fingerprint.
+new_signing_key() {
+	gpg --batch --quiet --passphrase '' --quick-generate-key "test <$1>" ed25519 sign 1d >&2 &&
+		gpg --list-secret-keys --with-colons "<$1>" | awk -F: '/^fpr/ {print $10; exit}'
+}
+
 # build_binaries DIR puts vm.test and simple-panel for the guests into DIR.
 build_binaries() {
 	local arch version
@@ -186,6 +232,7 @@ send_files() {
 	for deb in "$2/simple-panel_old.deb" "$2/simple-panel_new.deb"; do
 		[ ! -f "$deb" ] || files+=("$deb")
 	done
+	[ ! -f "$2/repos.tar" ] || files+=("$2/repos.tar")
 	lima copy "${files[@]}" "$1:/tmp/"
 }
 
@@ -323,6 +370,7 @@ run_tests() {
 	mkdir -p "$build"
 	build_binaries "$build"
 	! needs_packages "$*" || build_packages "$build"
+	! needs_repos "$*" || build_repos "$build"
 
 	# shellcheck disable=SC2064 # expand id and build now, they are local
 	trap "interrupted '$id' '$build'" INT TERM
