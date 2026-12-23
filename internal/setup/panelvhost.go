@@ -11,11 +11,13 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/cloudflare"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -131,6 +133,23 @@ func serverAddress() (netip.Addr, error) {
 	return netip.Addr{}, errors.New("the server has no default route, so its address is not known")
 }
 
+// proxyAdvice says that the name of the panel must not lead to the proxy of Cloudflare,
+// which can also pass on port 8443, or returns "" if it has no name.
+func (s *Setup) proxyAdvice(ctx context.Context) string {
+	domain := s.record.Domain.String()
+	if domain == "" {
+		return ""
+	}
+	const why = "everybody would come from the addresses of Cloudflare, so the wrong passwords of strangers would block you as well, and \"simple-panel access allow\" with your address would keep you out"
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	addresses, _ := s.addresses(ctx, domain) // it need not have a DNS record yet
+	if slices.ContainsFunc(addresses, cloudflare.Contains) {
+		return fmt.Sprintf("Warning: %s leads to the proxy of Cloudflare. Turn that off for this name (\"DNS only\"): %s.", domain, why)
+	}
+	return fmt.Sprintf("If the DNS of %s is at Cloudflare, leave its proxy off for this name (\"DNS only\"): %s.", domain, why)
+}
+
 // panelURLs returns the addresses of the panel, the best one first.
 func (s *Setup) panelURLs() []string {
 	var urls []string
@@ -168,6 +187,10 @@ func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://127.0.0.1:"+panelPort+"/login", nil)
 	if err != nil {
 		return 0, err
+	}
+	// Under the name that everybody uses, if there is one: nginx refuses all others.
+	if domain := s.record.Domain.String(); domain != "" {
+		req.Host = domain + ":" + panelPort
 	}
 	if password != "" {
 		req.SetBasicAuth(gateUser, password)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -21,7 +22,10 @@ func domainCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		fmt.Fprintln(stderr, domainUsage)
 		return 2
 	}
-	name, err := ident.ParseDomain(args[0])
+	name, err := parsePanelDomain(args[0])
+	if err == nil && name == (ident.Domain{}) {
+		err = errors.New("a domain name is required")
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "simple-panel domain: %v\n%s\n", err, domainUsage)
 		return 2

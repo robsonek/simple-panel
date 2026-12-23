@@ -38,6 +38,8 @@ func (s *Setup) finish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Before the end: a run that is cut off here shows the secrets once more.
+	s.audit(ctx, "server.setup", "")
 	text, err := s.summary(ctx, gate, emergency, token)
 	if err != nil {
 		return err
@@ -78,6 +80,9 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 		line("                 %s", agent.Fingerprint(pair.Leaf))
 	} else {
 		line("  Certificate:   for %s only. The browser warns if you use the address of the server instead.", s.record.Domain)
+	}
+	if advice := s.proxyAdvice(ctx); advice != "" {
+		line("                 %s", advice)
 	}
 	line("  User name:     %s", gateUser)
 	if gate != "" {

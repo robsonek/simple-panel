@@ -380,6 +380,11 @@ func TestOldDeletionLeavesTheNewDatabaseAlone(t *testing.T) {
 		t.Errorf("a new deletion: %v", err)
 	}
 
+	// Nobody has created that one again.
+	s.createDB(t, "a.test", "shop", "clerk")
+	_, err = s.dropDatabase(t.Context(), api.DBDrop{Site: first.Site, Name: first.Name}, quiet)
+	wantCode(t, "a deletion without an ID", err, rpc.CodeConflict, "an earlier version of the panel has asked for it")
+
 	// One from before there were IDs can be deleted, and is no later one either.
 	s.createDB(t, "a.test", "old", "old")
 	s.write(databasesPath, regexp.MustCompile(` *"ID": "[^"]*",\n`).ReplaceAllString(s.read(databasesPath), ""))

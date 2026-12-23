@@ -200,9 +200,10 @@ func (s *Store) DeleteSession(ctx context.Context, tokenHash []byte) error {
 }
 
 // ChangePassword uses up the code, like UseCode, and in the same step sets the
-// password, ends the user's sessions other than keep and removes the setup
-// tokens of the account.
-func (s *Store) ChangePassword(ctx context.Context, u User, c Code, passwordHash string, keep []byte) error {
+// password, ends the user's sessions other than the one with the hash of the token
+// session, which gets the hash next instead, and removes the setup tokens of the
+// account. If that session has ended meanwhile, the error is ErrStale.
+func (s *Store) ChangePassword(ctx context.Context, u User, c Code, passwordHash string, session, next []byte) error {
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		if err := useCode(ctx, tx, u, c); err != nil {
 			return err
@@ -212,10 +213,14 @@ func (s *Store) ChangePassword(ctx context.Context, u User, c Code, passwordHash
 			return err
 		}
 		if _, err := tx.ExecContext(ctx,
-			"DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", u.ID, keep); err != nil {
+			"DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?", u.ID, session); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "DELETE FROM setup_tokens WHERE user_id = ?", u.ID)
+		res, err := tx.ExecContext(ctx, "UPDATE sessions SET token_hash = ? WHERE token_hash = ?", next, session)
+		if err := requireRow(res, err, ErrStale); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM setup_tokens WHERE user_id = ?", u.ID)
 		return err
 	})
 	if err != nil {

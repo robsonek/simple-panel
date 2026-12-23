@@ -425,7 +425,7 @@ func (a *Agent) cronDrift(spec api.SiteSpec, uid int, add func(string, error) er
 // created.
 func (a *Agent) cronSite(domain ident.Domain) (api.SiteSpec, int, error) {
 	none := rpc.Conflict(fmt.Sprintf("there is no site %s on this server", domain))
-	if len(domain.String()) > maxDomain {
+	if len(domain.String()) > api.MaxSiteDomain {
 		return api.SiteSpec{}, 0, none
 	}
 	spec, err := a.loadSpec(specPath(domain))

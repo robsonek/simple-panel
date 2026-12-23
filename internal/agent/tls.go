@@ -219,23 +219,18 @@ func (a *Agent) changeNginx(ctx context.Context, marker string, files ...file) e
 	if err != nil || !c.pending() {
 		return err
 	}
-	reloaded := false
 	return c.commit(func() error {
 		if err := a.testNginx(ctx); err != nil {
 			return err
 		}
-		reloaded = true
 		if err := a.reloadNginx(ctx); err != nil {
 			return rpc.Failed("nginx does not reload", err)
 		}
 		return nil
 	}, func() error { return nil }, func(ctx context.Context, restore func() error) error {
-		err := restore()
-		if reloaded {
-			// nginx may have read the new files in spite of the failure.
-			err = errors.Join(err, a.reloadNginx(ctx))
-		}
-		return err
+		// nginx may have read the new files in spite of the failure, also without the
+		// agent: a package or logrotate can reload it at any time.
+		return errors.Join(restore(), a.reloadNginx(ctx))
 	})
 }
 
@@ -263,7 +258,7 @@ func (a *Agent) findCertified(domain ident.Domain) (*certified, error) {
 	if setup.Domain == domain {
 		return &certified{domain: domain, names: []string{domain.String()}}, nil
 	}
-	if len(domain.String()) > maxDomain {
+	if len(domain.String()) > api.MaxSiteDomain {
 		return nil, nil
 	}
 	spec, err := a.loadSpec(specPath(domain))
@@ -744,7 +739,7 @@ func reason(err error) string {
 // issueTLS implements api.OpTLSIssue.
 func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (struct{}, error) {
 	name := ref.Domain.String()
-	if len(name) > maxDomain {
+	if len(name) > api.MaxSiteDomain {
 		return struct{}{}, rpc.Conflict("there is no site " + name)
 	}
 	spec, err := a.loadSpec(specPath(ref.Domain))
@@ -776,7 +771,7 @@ func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (
 // uploadTLS implements api.OpTLSUpload.
 func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress) (api.TLSUploaded, error) {
 	name := req.Domain.String()
-	if len(name) > maxDomain {
+	if len(name) > api.MaxSiteDomain {
 		return api.TLSUploaded{}, rpc.Conflict("there is no site " + name)
 	}
 	spec, err := a.loadSpec(specPath(req.Domain))
@@ -817,7 +812,7 @@ func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress
 // tlsStatus implements api.OpTLSStatus.
 func (a *Agent) tlsStatus(_ context.Context, ref api.SiteRef, _ rpc.Progress) (api.TLSState, error) {
 	var state api.TLSState
-	if len(ref.Domain.String()) > maxDomain {
+	if len(ref.Domain.String()) > api.MaxSiteDomain {
 		return state, nil
 	}
 	spec, err := a.loadSpec(specPath(ref.Domain))

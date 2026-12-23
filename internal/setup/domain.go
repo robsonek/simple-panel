@@ -36,11 +36,13 @@ func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
 	if err != nil {
 		return err
 	}
+	s.audit(ctx, "panel.domain", name.String())
 	var b strings.Builder
 	fmt.Fprintf(&b, "The panel answers at these addresses now:\n")
 	for _, url := range s.panelURLs() {
 		fmt.Fprintf(&b, "  %s/\n", url)
 	}
+	fmt.Fprintf(&b, "%s\n", s.proxyAdvice(ctx))
 	if pair.Leaf.Issuer.String() == pair.Leaf.Subject.String() {
 		fmt.Fprintf(&b, "Its certificate is self-signed, so the browser warns. Compare the SHA-256 fingerprint before you continue:\n  %s\n", agent.Fingerprint(pair.Leaf))
 	}

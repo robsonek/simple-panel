@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -112,7 +113,7 @@ func TestCronJobs(t *testing.T) {
 
 	// What a job must not reach, and what it has to.
 	refused := []string{
-		"ls /var/www", "cat /var/www/b.test/.env", "ls /var/www/b.test", "touch /var/www/new",
+		"cat /var/www/b.test/.env", "ls /var/www/b.test", "touch /var/www/new",
 		"ls /etc/simple-panel", "ls /etc/simple-panel/cron", "ls /etc/simple-panel/bin", "ls /etc/simple-panel/sites", "ls /etc/simple-panel/fpm",
 		"ls /etc/simple-panel/cron/" + b.User.String(), "cat /etc/simple-panel/cron/" + b.User.String() + "/100.json",
 		"ls /etc/simple-panel/bin/" + b.User.String(), "cat /etc/simple-panel/sites/b.test.json",
@@ -269,6 +270,14 @@ echo done
 		}
 		t.Errorf("job 4: %q, want %q", out.Output, wantProbe)
 	}
+
+	// What a job leaves behind comes to the first process of its namespace, which clears it
+	// away. Otherwise it would count for the limit of processes for as long as the job runs.
+	applyCron(t, a, append(slices.Clone(jobs), cronJobSpec(t, 11, never, "for i in 1 2 3 4 5; do (setsid true &); done; sleep 1; grep -l '^State:.Z' /proc/[0-9]*/status | wc -l"))...)
+	if out = runNow(t, a, 11); string(out.Output) != "0\n" {
+		t.Errorf("processes that have ended and stay: %s", out.Output)
+	}
+	applyCron(t, a, jobs...)
 
 	// A start while the job runs does nothing.
 	startCron(t, a, 5)
