@@ -147,6 +147,22 @@ func TestRemovePHP(t *testing.T) {
 		t.Error("files were removed")
 	}
 
+	// The agent was killed after it had written both files of the change to 8.3, but
+	// before it restarted the service, which goes on with what it has loaded.
+	f.did = nil
+	unit := fpmUnit(first.User.String()) + ".service"
+	s.process(unit, 77, "r-xp /usr/sbin/php-fpm8.5")
+	_, err = s.removePHP(t.Context(), phpVersion(t, "8.5"), func(string) {})
+	wantError(t, err, rpc.CodeConflict, "PHP 8.5 still runs for b.test")
+	s.fail["systemctl show"] = "no answer"
+	_, err = s.removePHP(t.Context(), phpVersion(t, "8.5"), func(string) {})
+	wantError(t, err, rpc.CodeFailed, "cannot find out which sites run PHP 8.5")
+	delete(s.fail, "systemctl show")
+	if len(f.did) > 0 {
+		t.Errorf("did %q", f.did)
+	}
+	s.pids[unit] = 0
+
 	f.fail = errors.New("broken")
 	_, err = s.removePHP(t.Context(), phpVersion(t, "8.5"), func(string) {})
 	wantError(t, err, rpc.CodeFailed, "cannot remove PHP 8.5")
