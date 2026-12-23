@@ -192,10 +192,14 @@ func TestFirewallRefusesManagedPorts(t *testing.T) {
 	s := newFirewall(t)
 	s.sshPorts = "listenaddress 0.0.0.0:2222\nlistenaddress 0.0.0.0:2223\n"
 	for _, port := range []string{"80", "443", "8443", "2222", "2223"} {
-		for _, r := range []api.FirewallRule{rule(t, port, "tcp", "", ""), rule(t, port, "udp", "", ""), rule(t, port, "tcp", "192.0.2.0/24", "")} {
+		refused := []api.FirewallRule{rule(t, port, "tcp", "", ""), rule(t, port, "tcp", "192.0.2.0/24", "")}
+		if port == "443" {
+			refused = append(refused, rule(t, port, "udp", "", ""))
+		}
+		for _, r := range refused {
 			_, err := s.applyRules(r)
 			var reported *rpc.Error
-			if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict || !strings.Contains(reported.Message, "ort "+port+" ") {
+			if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict || !strings.Contains(reported.Message, "Port "+port+"/"+r.Proto+" is used") {
 				t.Errorf("%s: %v", port, err)
 			}
 		}
@@ -332,7 +336,7 @@ func TestFirewallDoesWhatItCan(t *testing.T) {
 	if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict {
 		t.Fatalf("%v\n%s", err, log)
 	}
-	for _, want := range []string{"port 3005/tcp for everybody, which the panel has not made and leaves alone: ufw deny 3005\n", "port 3006/udp for everybody, which the panel has not made and leaves alone: ufw deny 3006/udp\n", "Port 80 is used by this server itself", "All other changes were made."} {
+	for _, want := range []string{"port 3005/tcp for everybody, which the panel has not made and leaves alone: ufw deny 3005\n", "port 3006/udp for everybody, which the panel has not made and leaves alone: ufw deny 3006/udp\n", "Port 80/tcp is used by this server itself", "All other changes were made."} {
 		if !strings.Contains(reported.Message, want) {
 			t.Errorf("no %q in %q", want, reported.Message)
 		}
@@ -350,7 +354,7 @@ func TestFirewallDoesWhatItCan(t *testing.T) {
 	s.wantAdded("closed later", "deny 3001", "deny 3005", "allow 3001/tcp comment 'simple-panel rule'", "deny 3006/udp comment 'mine'")
 	// SSH has moved to the port of a rule that is still in the list.
 	s.sshPorts = "listenaddress 0.0.0.0:3001\n"
-	if log, err = s.applyRules(kept); err != nil || !strings.Contains(log, "Port 3001 is used by this server itself") {
+	if log, err = s.applyRules(kept); err != nil || !strings.Contains(log, "Port 3001/tcp is used by this server itself") {
 		t.Errorf("%v\n%s", err, log)
 	}
 }
@@ -378,21 +382,52 @@ func TestFirewallDoesNotRefuseWhatIsNotCertain(t *testing.T) {
 // The owner opens a port here, and then SSH moves there. Without this rule he would
 // lock himself out.
 func TestFirewallKeepsThePortOfSSHOpen(t *testing.T) {
+	general, some, udp := rule(t, "2222", "tcp", "", ""), rule(t, "2222", "tcp", "192.0.2.0/24", "Office"), rule(t, "2222", "udp", "", "")
+	const keptGeneral, keptSome = "allow 2222/tcp comment 'simple-panel: SSH'", "allow from 192.0.2.0/24 to any port 2222 proto tcp comment 'simple-panel: SSH'"
+	for name, tt := range map[string]struct {
+		foreign string
+		rules   []api.FirewallRule
+		want    []string
+	}{
+		"for everybody":        {"", []api.FirewallRule{general}, []string{keptGeneral}},
+		"for some":             {"", []api.FirewallRule{some}, []string{keptSome}},
+		"for both":             {"", []api.FirewallRule{some, general}, []string{keptGeneral}},
+		"another protocol":     {"", []api.FirewallRule{udp}, nil},
+		"opened by the setup":  {"allow 2222/tcp comment 'simple-panel: SSH'", []api.FirewallRule{some}, []string{keptGeneral}},
+		"closed for the world": {"deny 2222", []api.FirewallRule{}, []string{"deny 2222"}},
+	} {
+		s := newFirewall(t)
+		if _, err := s.applyRules(tt.rules...); err != nil {
+			t.Fatal(err)
+		}
+		if tt.foreign != "" {
+			s.rules = append(s.rules, tt.foreign)
+		}
+		s.sshPorts = "listenaddress 0.0.0.0:2222\n"
+		log, err := s.applyRules()
+		if stays := strings.Contains(log, "stays open, because this server itself uses it now"); err != nil || stays != (tt.foreign == "" && tt.want != nil) {
+			t.Errorf("%s: %v\n%s", name, err, log)
+		}
+		s.wantAdded(name, tt.want...)
+		changes := s.changes
+		if _, err := s.applyRules(); err != nil || s.changes != changes {
+			t.Errorf("%s, again: %v", name, err)
+		}
+	}
+}
+
+// A port that the setup manages for one protocol is free for the other.
+func TestFirewallTellsTheProtocolsApart(t *testing.T) {
 	s := newFirewall(t)
-	general, some := rule(t, "2222", "tcp", "", ""), rule(t, "2222", "tcp", "192.0.2.0/24", "Office")
-	if _, err := s.applyRules(general, some); err != nil {
+	udp := rule(t, "22", "udp", "", "")
+	if _, err := s.applyRules(udp); err != nil {
 		t.Fatal(err)
 	}
-	s.sshPorts = "listenaddress 0.0.0.0:2222\n"
-	log, err := s.applyRules()
-	if err != nil || !strings.Contains(log, "Port 2222/tcp stays open") {
-		t.Errorf("%v\n%s", err, log)
+	s.wantAdded("opened", "allow 22/udp comment 'simple-panel rule'")
+	if _, err := s.applyRules(); err != nil {
+		t.Fatal(err)
 	}
-	s.wantAdded("SSH has moved", "allow 2222/tcp comment 'simple-panel: SSH'", "allow from 192.0.2.0/24 to any port 2222 proto tcp comment 'simple-panel: SSH'")
-	changes := s.changes
-	if _, err := s.applyRules(); err != nil || s.changes != changes {
-		t.Errorf("again: %v", err)
-	}
+	s.wantAdded("closed")
 }
 
 func TestFirewallCanBeRepeatedAfterAnInterruption(t *testing.T) {

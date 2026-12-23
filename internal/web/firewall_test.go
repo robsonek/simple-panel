@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -122,7 +123,13 @@ func TestOpenAPort(t *testing.T) {
 		t.Errorf("%d %+v", res.StatusCode, p.rules().Apply)
 	}
 	p.finish(store.JobSucceeded, "")
+	// With the other protocol this is another port than the one of SSH.
+	if res = p.add("port", "22", "proto", "udp"); res.StatusCode != 303 {
+		t.Errorf("22/udp: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
 	p.state.Rules = []api.FirewallEntry{
+		serverRule("ufw allow 22/udp", true),
 		serverRule("ufw allow 3000/tcp", true),
 		serverRule("ufw allow from 192.0.2.0/24 to any port 27015 proto udp", true),
 		serverRule("ufw deny 25", false),
@@ -146,9 +153,10 @@ func TestFirewallFormErrors(t *testing.T) {
 	}{
 		{[]string{"port", ""}, "port", "Enter a port from 1 to 65535."},
 		{[]string{"port", "70000"}, "port", `Invalid port "70000"`},
-		{[]string{"port", "22"}, "port", "Port 22 is used by this server itself (SSH). The setup manages it, so it needs no rule here."},
-		{[]string{"port", "443"}, "port", "Port 443 is used by this server itself"},
-		{[]string{"port", "8443"}, "port", "Port 8443 is used by this server itself"},
+		{[]string{"port", "22"}, "port", "Port 22/tcp is used by this server itself (SSH). The setup manages it, so it needs no rule here."},
+		{[]string{"port", "443"}, "port", "Port 443/tcp is used by this server itself"},
+		{[]string{"port", "8443"}, "port", "Port 8443/tcp is used by this server itself"},
+		{[]string{"port", "443", "proto", "udp"}, "port", "Port 443/udp is used by this server itself"},
 		{[]string{"port", "3000"}, "port", "There is such a rule already."},
 		{[]string{"port", "3005"}, "port", "The firewall has a rule about this already, which the panel has not made and leaves alone: ufw deny 3005/tcp"},
 		{[]string{"port", "3006"}, "port", "The firewall has a rule about this already, which the panel has not made and leaves alone: ufw deny 3006:3010/tcp"},
@@ -161,7 +169,7 @@ func TestFirewallFormErrors(t *testing.T) {
 		if res.StatusCode != 422 || !strings.HasPrefix(res.errorAt(tt.field), tt.want) {
 			t.Errorf("%q: %d %q, want %q", tt.fields, res.StatusCode, res.errorAt(tt.field), tt.want)
 		}
-		if tt.field != "proto" && res.form("/firewall").Get(tt.field) != tt.fields[len(tt.fields)-1] {
+		if tt.field != "proto" && !slices.Contains(tt.fields, "proto") && res.form("/firewall").Get(tt.field) != tt.fields[len(tt.fields)-1] {
 			t.Errorf("%q: the form has %q", tt.fields, res.form("/firewall"))
 		}
 	}

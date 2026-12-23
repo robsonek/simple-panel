@@ -12,7 +12,6 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall"
-	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -27,7 +26,8 @@ const (
 
 	// Rules of the setup have comments that begin with setupTag, see package setup.
 	setupTag = "simple-panel: "
-	sshTag   = setupTag + "SSH"
+
+	sshPurpose = "SSH"
 
 	firewallMarker = "firewall" // no domain
 
@@ -109,7 +109,7 @@ func (a *Agent) fixedPorts(ctx context.Context) ([]api.FixedPort, error) {
 	slices.Sort(ports)
 	var fixed []api.FixedPort
 	for _, port := range slices.Compact(ports) {
-		fixed = append(fixed, api.FixedPort{Port: strconv.Itoa(port), Proto: "tcp", Purpose: "SSH"})
+		fixed = append(fixed, api.FixedPort{Port: strconv.Itoa(port), Proto: "tcp", Purpose: sshPurpose})
 	}
 	return append(fixed,
 		api.FixedPort{Port: "80", Proto: "tcp", Purpose: "Websites"},
@@ -118,13 +118,24 @@ func (a *Agent) fixedPorts(ctx context.Context) ([]api.FixedPort, error) {
 		api.FixedPort{Port: "8443", Proto: "tcp", Purpose: "The panel"}), nil
 }
 
-func isFixed(fixed []api.FixedPort, port ident.Port) (purpose string, ok bool) {
-	for _, f := range fixed {
-		if f.Port == port.String() {
-			return f.Purpose, true
-		}
+// fixedPort returns the port of the setup that a rule is about. The same number with
+// the other protocol is another port.
+func fixedPort(fixed []api.FixedPort, r api.FirewallRule) (api.FixedPort, bool) {
+	if i := slices.IndexFunc(fixed, func(f api.FixedPort) bool { return f.Is(r) }); i >= 0 {
+		return fixed[i], true
 	}
-	return "", false
+	return api.FixedPort{}, false
+}
+
+// setupComment is the comment of the setup's own rule for one of its ports.
+func setupComment(f api.FixedPort) string {
+	switch {
+	case f.Purpose == sshPurpose:
+		return setupTag + "SSH"
+	case f.Port == "8443":
+		return setupTag + "panel"
+	}
+	return setupTag + "websites"
 }
 
 func checkFirewallRules(rules []api.FirewallRule) error {
@@ -161,8 +172,8 @@ func planFirewall(present firewall.Rules, wanted []api.FirewallRule, fixed []api
 		add := func(log string) {
 			additions = append(additions, firewallStep{ufwArgs("allow", log, r, firewallComment(r.Note)), "Opening port " + name})
 		}
-		if purpose, ok := isFixed(fixed, r.Port); ok {
-			message := fmt.Sprintf("Port %s is used by this server itself (%s). The setup manages it, so it needs no rule here. If there is one, delete it; the port stays open.", r.Port, purpose)
+		if f, ok := fixedPort(fixed, r); ok {
+			message := fmt.Sprintf("Port %s is used by this server itself (%s). The setup manages it, so it needs no rule here. If there is one, delete it; the port stays open.", port, f.Purpose)
 			if own {
 				p(message)
 			} else {
@@ -202,11 +213,15 @@ func planFirewall(present firewall.Rules, wanted []api.FirewallRule, fixed []api
 			p("This rule was changed outside of the panel and stays: " + u.Text)
 			continue
 		}
-		if _, ok := isFixed(fixed, u.Rule.Port); ok {
-			// SSH has moved to this port since. The rule goes on as one of the setup.
-			steps = append(steps, firewallStep{ufwArgs("allow", u.Log, *u.Rule, sshTag),
-				fmt.Sprintf("Port %s/%s stays open, because this server itself uses it now", u.Rule.Port, u.Rule.Proto)})
-			continue
+		if f, ok := fixedPort(fixed, *u.Rule); ok {
+			// SSH has moved to this port since. A rule that somebody may need to log in
+			// goes on as one of the setup, which removes it when SSH has moved away.
+			open, by, _ := present.Port(f.Port, f.Proto)
+			if u.Rule.From == nil || !open || by != nil {
+				steps = append(steps, firewallStep{ufwArgs("allow", u.Log, *u.Rule, setupComment(f)),
+					fmt.Sprintf("Port %s stays open, because this server itself uses it now", describeRule(*u.Rule))})
+				continue
+			}
 		}
 		steps = append(steps, firewallStep{append([]string{"delete"}, ufwArgs(u.Action, u.Log, *u.Rule, u.Comment)...), "Closing port " + describeRule(*u.Rule)})
 	}

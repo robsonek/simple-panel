@@ -150,7 +150,8 @@ func (s *Setup) sshAdvice(ctx context.Context, advice string) (string, error) {
 }
 
 // closeOldSSH removes the rules that openSSH made for ports that sshd neither
-// listens on nor is configured for.
+// listens on nor is configured for, and those that the agent has handed over: they
+// may be for some addresses only.
 func (s *Setup) closeOldSSH(ctx context.Context) error {
 	if running, err := s.runningSSH(); err != nil || len(running) == 0 {
 		return err
@@ -164,7 +165,7 @@ func (s *Setup) closeOldSSH(ctx context.Context) error {
 		return err
 	}
 	for _, r := range rules {
-		if r.Comment != comment(sshPurpose) || r.Action != "allow" || r.Rule == nil || r.Rule.From != nil || r.Rule.Proto != "tcp" {
+		if r.Comment != comment(sshPurpose) || r.Action != "allow" || r.Rule == nil || r.Rule.Proto != "tcp" {
 			continue
 		}
 		number := r.Rule.Port.String()
@@ -173,10 +174,8 @@ func (s *Setup) closeOldSSH(ctx context.Context) error {
 		}
 		s.note("Closing port " + number + "/tcp, which SSH no longer uses. Run \"simple-panel setup\" before you reload SSH with another port")
 		// With the comment, so that it never hits a rule of the owner.
-		args := []string{"delete", "allow", number + "/tcp", "comment", comment(sshPurpose)}
-		if r.Log != "" {
-			args = slices.Insert(args, 2, r.Log)
-		}
+		args := append([]string{"delete"}, strings.Fields(r.Text)[1:]...)
+		args = append(args, "comment", comment(sshPurpose))
 		if _, err := s.command(ctx, ufw, args...); err != nil {
 			return err
 		}

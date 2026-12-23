@@ -688,9 +688,11 @@ func setupWithRules(t *testing.T, public string) setupOutput {
 	_, remove, _ := strings.Cut(refused, "to remove it, run: ufw ")
 	remove, _, _ = strings.Cut(remove, "\n")
 	output(t, "/usr/sbin/ufw", strings.Fields(remove)...)
-	// Rules that let in only some. Nobody outside comes this way.
+	// Rules that let in only some. Nobody outside comes this way. For SSH it would stay
+	// so, see TestSetupLooksAtSSHFirst.
 	some := [][]string{
-		{"allow", "in", "on", "eth0", "to", "any", "port", "22", "proto", "tcp"},
+		{"allow", "OpenSSH"},
+		{"allow", "in", "on", "eth0", "to", "any", "port", "443", "proto", "tcp"},
 		{"allow", "from", "any", "to", "192.0.2.99", "port", "80", "proto", "tcp"},
 		{"allow", "from", "any", "port", "53", "to", "any", "port", "8443", "proto", "tcp"},
 	}
@@ -865,7 +867,7 @@ func TestSetupFirewallRules(t *testing.T) {
 		t.Errorf("applying again changed %v:\n%s", different(before, etc(t)), again)
 	}
 	for _, port := range []string{"22", "80", "443", "8443"} {
-		if err := applyFirewall(t, app, some, game, firewallRule(t, port, "tcp", "", "")); err == nil || !strings.Contains(err.Error(), "conflict: Port "+port+" is used by this server itself") {
+		if err := applyFirewall(t, app, some, game, firewallRule(t, port, "tcp", "", "")); err == nil || !strings.Contains(err.Error(), "conflict: Port "+port+"/tcp is used by this server itself") {
 			t.Errorf("port %s: %v", port, err)
 		}
 	}
@@ -898,14 +900,36 @@ func TestSetupFirewallRules(t *testing.T) {
 	if err := os.WriteFile(conf, []byte("Port 22\nPort 9100\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := applyFirewall(t, app, firewallRule(t, "9100", "udp", "", ""), firewallRule(t, "9100", "tcp", clientIP(3), "")); err == nil {
+		t.Error("another rule for the port of SSH was accepted")
+	}
+	if err := applyFirewall(t); err != nil {
+		t.Error(err)
+	}
+	check("the port of SSH", map[string]bool{clientIP(2) + " 9100": true, clientIP(3) + " 9101": false})
+	if left := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(left, "9100/udp") || !strings.Contains(left, "ufw allow 9100/tcp comment 'simple-panel: SSH'\n") {
+		t.Errorf("rules for the port of SSH:\n%s", left)
+	}
+	// It moves away again, and the setup closes the port. The same for some addresses.
+	if err := os.Remove(conf); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/sbin/ufw", "delete", "allow", "9100/tcp", "comment", "simple-panel: SSH")
+	if err := applyFirewall(t, firewallRule(t, "9100", "tcp", clientIP(3), "")); err != nil {
+		t.Error(err)
+	}
+	if err := os.WriteFile(conf, []byte("Port 22\nPort 9100\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := applyFirewall(t); err != nil {
 		t.Error(err)
 	}
 	if err := os.Remove(conf); err != nil {
 		t.Fatal(err)
 	}
-	check("the port of SSH", map[string]bool{clientIP(2) + " 9100": true, clientIP(3) + " 9101": false})
-	output(t, "/usr/sbin/ufw", "delete", "allow", "9100/tcp", "comment", "simple-panel: SSH")
+	check("SSH for some", map[string]bool{clientIP(2) + " 9100": false, clientIP(3) + " 9100": true})
+	output(t, "/usr/bin/simple-panel", "setup", "--non-interactive")
+	check("SSH has moved away", map[string]bool{clientIP(3) + " 9100": false, clientIP(2) + " 22": true})
 	if left := output(t, "/usr/sbin/ufw", "show", "added"); left != setup {
 		t.Errorf("rules that are left:\n%s\nwant\n%s", left, setup)
 	}

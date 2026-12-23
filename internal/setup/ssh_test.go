@@ -699,6 +699,8 @@ func TestLoggingRulesAreLeftAlone(t *testing.T) {
 
 func TestOldSSHPortIsClosedOnlyWhenUnused(t *testing.T) {
 	const old, mine = "ufw allow 22/tcp comment 'simple-panel: SSH'\n", "ufw allow 23/tcp comment 'mine'\n"
+	// One that the agent has handed over, see planFirewall.
+	const some = "ufw allow log from 192.0.2.0/24 to any port 22 proto tcp comment 'simple-panel: SSH'\n"
 	for name, tt := range map[string]struct {
 		conf    string
 		running []int
@@ -710,7 +712,7 @@ func TestOldSSHPortIsClosedOnlyWhenUnused(t *testing.T) {
 		"sshd stopped":     {"Port 2222\n", nil, true},
 	} {
 		h := newHost(t)
-		h.rules, h.filtering = []string{old, mine}, true
+		h.rules, h.filtering = []string{old, some, mine}, true
 		h.write("/etc/ssh/sshd_config.d/10-port.conf", tt.conf)
 		h.sshdListens(650, 0, "/usr/sbin/sshd", tt.running...)
 		if err := h.firewall(t.Context()); err != nil {
@@ -720,7 +722,7 @@ func TestOldSSHPortIsClosedOnlyWhenUnused(t *testing.T) {
 		if strings.Contains(h.out.String(), advice) == tt.kept {
 			t.Errorf("%s: output %s", name, h.out)
 		}
-		if slices.Contains(h.rules, old) != tt.kept || !slices.Contains(h.rules, mine) {
+		if slices.Contains(h.rules, old) != tt.kept || slices.Contains(h.rules, some) != tt.kept || !slices.Contains(h.rules, mine) {
 			t.Errorf("%s: rules %v", name, h.rules)
 		}
 	}

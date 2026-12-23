@@ -73,6 +73,9 @@ type FixedPort struct {
 	Unclear              string // a rule that may keep connections out, see ClosedBy
 }
 
+// Is reports whether a rule is about this port.
+func (f FixedPort) Is(r FirewallRule) bool { return f.Port == r.Port.String() && f.Proto == r.Proto }
+
 // FirewallEntry is a rule as it is on the server.
 type FirewallEntry struct {
 	Text   string // as ufw writes it, without the comment

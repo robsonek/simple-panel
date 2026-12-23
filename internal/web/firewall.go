@@ -255,9 +255,11 @@ func portProblem(state api.FirewallStatus, list store.FirewallRules, rule api.Fi
 		return "There is such a rule already."
 	}
 	// Those that never change, in case that the agent does not answer.
-	fixed := append(slices.Clone(state.Fixed), api.FixedPort{Port: "80", Purpose: "Websites"}, api.FixedPort{Port: "443", Purpose: "Websites"}, api.FixedPort{Port: "8443", Purpose: "The panel"})
-	if i := slices.IndexFunc(fixed, func(f api.FixedPort) bool { return f.Port == rule.Port.String() }); i >= 0 {
-		return fmt.Sprintf("Port %s is used by this server itself (%s). The setup manages it, so it needs no rule here.", rule.Port, fixed[i].Purpose)
+	fixed := append(slices.Clone(state.Fixed),
+		api.FixedPort{Port: "80", Proto: "tcp", Purpose: "Websites"}, api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites"},
+		api.FixedPort{Port: "443", Proto: "udp", Purpose: "Websites"}, api.FixedPort{Port: "8443", Proto: "tcp", Purpose: "The panel"})
+	if i := slices.IndexFunc(fixed, func(f api.FixedPort) bool { return f.Is(rule) }); i >= 0 {
+		return fmt.Sprintf("Port %s is used by this server itself (%s). The setup manages it, so it needs no rule here.", portName(rule), fixed[i].Purpose)
 	}
 	taken := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return !e.Own && e.Is(rule) })
 	if by, certain := api.ClosedBy(state.Rules, rule); taken < 0 && certain {
