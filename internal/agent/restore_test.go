@@ -826,6 +826,87 @@ func TestUndoingWaitsForMariaDB(t *testing.T) {
 	putBackAgain(t, "after changes", s, m, before)
 }
 
+// Until the undo is through, the panel says what is off and what may be in the way, also if
+// the site is marked for another reason.
+func TestThePanelSaysWhyASiteStaysOff(t *testing.T) {
+	s, m, _ := interruptedRestore(t)
+	m.fail = "RENAME TABLE"
+	s.fail["systemctl stop sp-fpm-"] = "no"
+	s.running[fpmUnit(ident.DeriveSiteUser(domain(t, "a.test")).String())+".service"] = true
+	if err := s.finishRestores(t.Context()); err == nil {
+		t.Fatal("no error although the tables are not back")
+	}
+	if kind, err := s.unfinished("a.test"); kind != markApply || err != nil {
+		t.Fatalf("mark %q, %v", kind, err)
+	}
+	state := s.status(phpSite(t, "a.test"))
+	for _, want := range []string{"files and tables are back", "static files", "sudo systemctl start mariadb"} {
+		if !strings.Contains(state.Attention, want) {
+			t.Errorf("%q is missing in %q", want, state.Attention)
+		}
+	}
+	if strings.Contains(state.Attention, "Apply the site again") || !state.Exists {
+		t.Errorf("state %+v", state)
+	}
+	// A deletion that has begun is the thing to finish.
+	if err := s.mark("a.test", markDelete); err != nil {
+		t.Fatal(err)
+	}
+	if state := s.status(phpSite(t, "a.test")); !state.Deleting || !strings.Contains(state.Attention, "Delete the site again") {
+		t.Errorf("state %+v", state)
+	}
+
+	// A site that the restore creates has no previous files.
+	s, _, _ = backupServer(t)
+	if err := s.beginJournal(&restoreJournal{Site: domain(t, "new.test"), Phase: phasePreparing, Created: true}); err != nil {
+		t.Fatal(err)
+	}
+	if state := s.status(phpSite(t, "new.test")); state.Attention == "" || strings.Contains(state.Attention, "are back") {
+		t.Errorf("attention %q", state.Attention)
+	}
+}
+
+// If root drops "sp-new-NAME" by hand before any table has moved, the tables in the present
+// database are still the previous ones, although nothing waits in the other.
+func TestUndoingKeepsTablesThatNeverMoved(t *testing.T) {
+	for _, at := range []string{"CREATE DATABASE IF NOT EXISTS `sp-old-shop`", "RENAME TABLE"} {
+		s, m, before := changedShop(t)
+		m.during = func(statement string) error {
+			if strings.HasPrefix(statement, at) {
+				panic(cutOff{})
+			}
+			return nil
+		}
+		if !crash(func() { s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet) }) {
+			t.Fatalf("%s: not cut off", at)
+		}
+		m.during = nil
+		afterCrash(s)
+		delete(m.tables, "sp-new-shop")
+		delete(m.definitions, "sp-new-shop")
+		delete(m.charsets, "sp-new-shop")
+		putBackAgain(t, "before "+at, s, m, before)
+	}
+}
+
+// Nothing waits in "sp-old-NAME" either if the database had no tables.
+func TestUndoingEmptiesADatabaseThatWasEmpty(t *testing.T) {
+	s, m, _ := changedShop(t)
+	m.tables["shop"] = map[string]string{}
+	before := siteContent(t, s, m)
+	s.before = func(line string) {
+		if strings.Contains(line, restartPHP) {
+			panic(cutOff{})
+		}
+	}
+	if !crash(func() { s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}) }) || len(m.tables["shop"]) == 0 {
+		t.Fatal("cut off too early")
+	}
+	s.before = nil
+	afterCrash(s)
+	putBackAgain(t, "an empty database", s, m, before)
+}
+
 // Both renames are cut off after every single table, and somebody creates tables with the
 // names of those that are on their way.
 func TestUndoingNeedsNoAtomicRename(t *testing.T) {

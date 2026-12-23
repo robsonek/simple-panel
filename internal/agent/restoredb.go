@@ -65,6 +65,7 @@ type restoredDatabase struct {
 
 	// Set right before anything of the present database changes.
 	Replacing                bool
+	HadTables                bool
 	Created                  bool // there was none before
 	OldCharset, OldCollation string
 	OldHash                  string
@@ -431,6 +432,11 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 		}
 		db.OldCharset, db.OldCollation, db.OldHash = now.Charset, now.Collation, now.Hash
 		if !db.PasswordOnly {
+			present, err := a.tablesIn(ctx, name)
+			if err != nil {
+				return err
+			}
+			db.HadTables = len(present) > 0
 			if err := a.writeDefinitions(ctx, name, definitions(j, db, "old")); err != nil {
 				return err
 			}
@@ -584,7 +590,17 @@ func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *rest
 
 // newTablesArrived reports whether tables from the backup have come into the present
 // database. The previous ones leave first, so then none of them is left there.
+//
+// What is missing among the new ones does not prove it alone: root may have dropped them.
+// The previous ones must have left as well, or they would be taken for those of the backup
+// and deleted in the end.
 func (a *Agent) newTablesArrived(ctx context.Context, db *restoredDatabase) (bool, error) {
+	if db.HadTables {
+		previous, err := a.tablesIn(ctx, db.previous())
+		if err != nil || len(previous) == 0 {
+			return false, err
+		}
+	}
 	if db.Moved {
 		return true, nil
 	}

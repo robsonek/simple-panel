@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -795,6 +796,70 @@ func TestAnIncompleteSnapshotIsKnownAfterACrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	only("for another server", good, fmt.Sprintf("%064x", r.n))
+}
+
+// fullRunner lets the disk get too full right after restic has made an incomplete snapshot.
+type fullRunner struct {
+	killedRunner
+	fill func()
+	id   bool // restic still tells the ID
+}
+
+func (f fullRunner) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	if !slices.Contains(c.Args, resticProgram) || !slices.Contains(c.Args, "a.test") || !slices.Contains(c.Args, "backup") {
+		return f.Runner.Run(ctx, c)
+	}
+	io.WriteString(c.Stdout, `{"message_type":"error","error":{"message":"read /files/x: input/output error"},"item":"/files/x"}`+"\n")
+	snap := madeAt("a.test", "", f.s.now())
+	f.r.snapshots = append(f.r.snapshots, snap)
+	if f.id {
+		fmt.Fprintf(c.Stdout, `{"message_type":"summary","snapshot_id":%q}`+"\n", snap.ID)
+	}
+	f.fill()
+	<-ctx.Done()
+	return sysrun.Result{}, &sysrun.ExitError{Cmd: bubblewrap, Code: 3}
+}
+
+func TestAnIncompleteSnapshotIsKnownIfTheDiskGetsFull(t *testing.T) {
+	defer func(d time.Duration) { spacePoll = d }(spacePoll)
+	spacePoll = time.Millisecond
+	for _, id := range []bool{true, false} {
+		s, r, _ := backupServer(t)
+		s.backUp(t)
+		repo := r.repos[localAddress]
+		good := repo.snapshots[0].ID
+		clock := s.now().Add(time.Hour)
+		s.now = func() time.Time { return clock }
+		r.now = s.now
+		var full atomic.Bool
+		s.space = func(string) (uint64, uint64, error) {
+			if full.Load() {
+				return gigabyte / 2, 100 * gigabyte, nil
+			}
+			return 50 * gigabyte, 100 * gigabyte, nil
+		}
+		before := s.run
+		s.run = fullRunner{killedRunner{before, repo, s}, func() { full.Store(true) }, id}
+		err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet)
+		if err == nil || !strings.Contains(err.Error(), "free") {
+			t.Errorf("ID %v: error %v", id, err)
+		}
+		s.run = before
+		full.Store(false)
+		local := &repository{place: api.BackupLocal, password: repo.password}
+		snaps, err := s.snapshotsIn(t.Context(), local, "a.test")
+		if err != nil || len(snaps) != 1 || snaps[0].ID != good {
+			t.Errorf("ID %v: snapshots %+v, %v", id, snaps, err)
+		}
+		state, err := s.loadBackupState()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Without the ID, the note is all that is known.
+		if noted := len(state.place(api.BackupLocal).Suspects) > 0; noted == id {
+			t.Errorf("ID %v: suspects %+v", id, state.place(api.BackupLocal).Suspects)
+		}
+	}
 }
 
 func TestSkippedSitesAreProblems(t *testing.T) {

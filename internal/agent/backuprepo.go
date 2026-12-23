@@ -508,12 +508,15 @@ func (a *Agent) contentsOf(ctx context.Context, r *repository, host string) (con
 	return all, nil
 }
 
-// discard keeps a snapshot that lacks files from ever being used. The caller has the lock
-// of the repository.
-func (a *Agent) discard(ctx context.Context, r *repository, id string) error {
+// discard keeps a snapshot that lacks files from ever being used. The notes that stood for
+// it go in the same moment in which its ID is stored. The caller has the lock of the
+// repository.
+func (a *Agent) discard(ctx context.Context, r *repository, id string, notes ...suspect) error {
 	// Noted here first, in case that nothing more can be written there.
 	if err := a.changeBackupState(func(s *backupState) error {
-		s.place(r.place).Unmarked = append(s.place(r.place).Unmarked, id)
+		place := s.place(r.place)
+		place.Unmarked = append(place.Unmarked, id)
+		place.Suspects = slices.DeleteFunc(place.Suspects, func(s suspect) bool { return slices.Contains(notes, s) })
 		return nil
 	}); err != nil {
 		return err
@@ -731,26 +734,21 @@ func (a *Agent) save(ctx context.Context, r *repository, host, tag string, sourc
 	c := a.resticCommand(r, sources, args...)
 	c.Stdout, c.MergeStderr = out, true
 	_, err = a.run.Run(watched, c)
-	forgetSuspect := func() error {
-		if len(out.broken) == 0 || out.id == "" {
-			return nil // without the ID, the next backup of this host finds out
+	discard := func() error {
+		if out.id == "" {
+			return nil // the next backup of this host finds out, if this one is noted
 		}
-		return a.changeSuspects(r, func(all []suspect) []suspect {
-			return slices.DeleteFunc(all, func(s suspect) bool { return s == this })
-		})
+		return a.discard(context.WithoutCancel(ctx), r, out.id, this)
 	}
 	if full := spaceError(watched, err); full != err {
+		err := errors.Join(full, discard())
 		release()
 		release = func() {}
-		return savedBackup{}, errors.Join(full, forgetSuspect(), a.dropUnfinished(r))
+		return savedBackup{}, errors.Join(err, a.dropUnfinished(r))
 	}
 	saved, err := out.result(err)
 	if err != nil {
-		if saved.ID != "" {
-			err = errors.Join(err, a.discard(context.WithoutCancel(ctx), r, saved.ID))
-		}
-		err = errors.Join(err, forgetSuspect())
-		return savedBackup{}, r.explain(err, strings.Join(out.said, "\n"))
+		return savedBackup{}, r.explain(errors.Join(err, discard()), strings.Join(out.said, "\n"))
 	}
 	return saved, nil
 }

@@ -563,6 +563,7 @@ func oldRestore(t *testing.T, spec api.SiteSpec) []string {
 func checkUndoWithoutMariaDB(t *testing.T, a *agentProcess, spec api.SiteSpec, password string) {
 	t.Helper()
 	changeShop(t, spec, "shop", password)
+	put(t, spec, "public/static.txt", "a static file")
 	before := withoutTimes(siteStateOf(t, spec))
 	args := oldRestore(t, spec)
 	signal := func(sig syscall.Signal) {
@@ -599,6 +600,17 @@ func checkUndoWithoutMariaDB(t *testing.T, a *agentProcess, spec api.SiteSpec, p
 	}
 	if answer, err := request("http://shop.test/", nil); err == nil && answer.status == 200 {
 		t.Errorf("the site runs although its tables are not back: %q", answer.body)
+	}
+	// The backup does not have this file, so it comes from the previous ones.
+	if answer := get(t, "http://shop.test/static.txt"); answer.status != 200 || answer.body != "a static file" {
+		t.Errorf("a static file while the site is off: %d %q", answer.status, answer.body)
+	}
+	var state api.SiteState
+	if !becomes(20*time.Second, func() bool {
+		state = status(t, spec) // only "busy" during an attempt
+		return strings.Contains(state.Attention, "sudo systemctl start mariadb") && strings.Contains(state.Attention, "static files")
+	}) {
+		t.Errorf("the panel does not say why the site is off: %+v", state)
 	}
 	// The next attempt has to cope with this. One table was in the backup, one is among
 	// those that wait, and one is new.

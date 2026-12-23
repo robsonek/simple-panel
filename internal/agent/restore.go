@@ -93,6 +93,18 @@ func (j *restoreJournal) unsettled() bool {
 	return j.Phase == phaseReplacing || j.Phase == phasePreparing && j.Created
 }
 
+// attention tells the owner of a site that is not settled what is off and what to do.
+func (j *restoreJournal) attention() string {
+	text := "A backup of the site is being put in place, or that was interrupted. In that case the server undoes it by itself, usually within a minute."
+	if !j.Created {
+		text += " Until its previous files and tables are back, the site stays off: no PHP and no cron jobs run, and only nginx goes on, for example with static files."
+	}
+	if len(j.Databases) > 0 {
+		text += " If this takes longer, MariaDB may not be running. Then start it as root: sudo systemctl start mariadb"
+	}
+	return text
+}
+
 // checkRestored refuses to change a site whose restore was cut off. The command that
 // restores it may do that.
 func (a *Agent) checkRestored(domain ident.Domain) error {
@@ -737,8 +749,9 @@ func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec) error {
 // one if everything was in place, otherwise the old one. It can be repeated, which is
 // necessary as long as it returns an error: then not everything is back yet, because
 // something was in the way that has nothing to do with the site, such as MariaDB that does
-// not run. The site stays off that long, or its files would run on the tables of another
-// time. The caller has the lock of the site.
+// not run. PHP, cron jobs and SSH sessions stay off that long, or the files would run on the
+// tables of another time. Only nginx goes on, with static files. The caller has the lock of
+// the site.
 //
 // missing is what the old state lacks nevertheless, if anything, because it was refused.
 // That is no reason to go on trying: nobody could change, restore or delete the site
