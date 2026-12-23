@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -35,6 +36,9 @@ type Repo struct {
 	Fingerprints []string
 	// Origin is the Origin field of the signed Release file.
 	Origin string
+	// Packages, if set, are the names and globs of the only packages apt may take
+	// from the repository. Empty leaves it unrestricted.
+	Packages []string
 	// Unversioned are Python regular expressions for the packages that follow the
 	// repository's newest version. unattended-upgrades must leave them alone:
 	// upgrading one would install a second version beside the running one.
@@ -43,14 +47,15 @@ type Repo struct {
 
 // The upstream repositories, for Debian 13.
 var (
+	// Sury is not restricted to a list of packages: it also ships newer shared
+	// libraries under many names, which its PHP packages need.
 	Sury = Repo{
-		Name:       "sury",
-		URI:        "https://packages.sury.org/php/",
-		Suite:      "trixie",
-		Components: []string{"main"},
-		KeyURL:     "https://packages.sury.org/php/apt.gpg",
-		// The second key ships next to the first in Sury's own keyring package.
-		Fingerprints: []string{"15058500A0235D97F5D10063B188E2B695BD4743", "45BEA3E529112086C622F8A4B214EAC28059B8AC"},
+		Name:         "sury",
+		URI:          "https://packages.sury.org/php/",
+		Suite:        "trixie",
+		Components:   []string{"main"},
+		KeyURL:       "https://packages.sury.org/php/apt.gpg",
+		Fingerprints: []string{"15058500A0235D97F5D10063B188E2B695BD4743"},
 		Origin:       "deb.sury.org",
 		Unversioned:  []string{`php(?![0-9])(?!.*common)(-.+)?$`, `libapache2-mod-php$`, `libphp-embed$`},
 	}
@@ -62,6 +67,7 @@ var (
 		KeyURL:       "https://nginx.org/keys/nginx_signing.key",
 		Fingerprints: []string{"8540A6F18833A80E9C1653A42FD21310B49F6B46"},
 		Origin:       "nginx",
+		Packages:     []string{"nginx*"},
 	}
 	MariaDB = Repo{
 		Name:       "mariadb",
@@ -72,6 +78,8 @@ var (
 		// The file holds further keys, which are not accepted until pinned here.
 		Fingerprints: []string{"177F4010FE56CA3336300305F1656F24C74CD1D8"},
 		Origin:       "MariaDB",
+		// The server, its client libraries, mysql-common and Galera.
+		Packages: []string{"mariadb-*", "libmariadb*", "libmysqlclient18", "mysql-common", "galera-4*", "galera-arbitrator-4*"},
 	}
 )
 
@@ -89,6 +97,8 @@ const (
 
 // Replaced by tests.
 var (
+	preferencesDir = "/etc/apt/preferences.d"
+
 	keyringDir = "/usr/share/keyrings"
 	sourcesDir = "/etc/apt/sources.list.d"
 	listsDir   = "/var/lib/apt/lists"
@@ -105,6 +115,24 @@ func (r Repo) keyringPath() string {
 
 func (r Repo) sourcePath() string {
 	return filepath.Join(sourcesDir, "simple-panel-"+r.Name+".sources")
+}
+
+func (r Repo) preferencesPath() string {
+	return filepath.Join(preferencesDir, "simple-panel-"+r.Name+".pref")
+}
+
+// preferences is the apt_preferences file that keeps the repository to its
+// Packages, or nil if it has none. A record that names packages wins over the
+// one for "*"; at -1 a version is never installed.
+func (r Repo) preferences() []byte {
+	if len(r.Packages) == 0 {
+		return nil
+	}
+	return fmt.Appendf(nil, "Explanation: Managed by simple-panel; changes are overwritten.\n"+
+		"Package: *\nPin: origin %[1]s\nPin-Priority: -1\n\n"+
+		"Explanation: What this repository is for.\n"+
+		"Package: %[2]s\nPin: origin %[1]s\nPin-Priority: 500\n",
+		r.site(), strings.Join(r.Packages, " "))
 }
 
 // source is the deb822 source file of the repository.
@@ -137,24 +165,35 @@ func (r Repo) indexed() bool {
 }
 
 // EnsureRepo adds repo to apt, or brings it up to date: the keyring holds the
-// pinned keys that the repository publishes and nothing else, and the source is
-// signed by that keyring. If nothing needs to change it writes nothing.
+// pinned keys that the repository publishes and nothing else, the source is
+// signed by that keyring and the preferences restrict what it offers. If nothing
+// needs to change it writes nothing. It waits up to ten minutes for other
+// package operations; p may be nil.
 //
-// A changed source is updated on its own to prove that it works. If it does not,
-// the previous files are put back, which removes a new source again.
+// A changed source is updated on its own to prove that it works, and apt must
+// still be able to read all its sources together. If not, the previous files are
+// put back, which removes a new source again.
 //
 // A key that expires within 180 days is downloaded again. If that does not give
 // a working repository, the present keyring stays and only a warning is logged.
-func EnsureRepo(ctx context.Context, r sysrun.Runner, repo Repo) error {
-	if err := ensureRepo(ctx, r, repo); err != nil {
+func EnsureRepo(ctx context.Context, r sysrun.Runner, repo Repo, p rpc.Progress) error {
+	if err := ensureRepo(ctx, r, repo, newWaiter(p)); err != nil {
 		return fmt.Errorf("repository %s: %w", repo.Name, err)
 	}
 	return nil
 }
 
-func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo) error {
+// file is a file of a repository as it is and as it should be; nil is none.
+type file struct {
+	path      string
+	old, want []byte
+}
+
+func (f file) changed() bool { return !bytes.Equal(f.old, f.want) }
+
+func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo, w *waiter) error {
 	if _, err := os.Stat(gpgPath); errors.Is(err, fs.ErrNotExist) {
-		if err := Install(ctx, r, nil, "gnupg"); err != nil {
+		if err := w.install(ctx, r, []string{"gnupg"}); err != nil {
 			return err
 		}
 	} else if err != nil {
@@ -166,35 +205,34 @@ func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo) error {
 	}
 	defer gpg.close()
 
-	installed, err := readOptional(repo.keyringPath())
-	if err != nil {
-		return err
-	}
-	oldSource, err := readOptional(repo.sourcePath())
-	if err != nil {
-		return err
+	ring := file{path: repo.keyringPath()}
+	preferences := file{path: repo.preferencesPath(), want: repo.preferences()}
+	source := file{path: repo.sourcePath(), want: repo.source()}
+	for _, f := range []*file{&ring, &preferences, &source} {
+		if f.old, err = readOptional(f.path); err != nil {
+			return err
+		}
 	}
 	// usable: the installed keyring is one of ours and apt can still verify with
 	// it. due: it should be replaced.
 	usable, due := false, true
-	if installed != nil {
-		keys, err := gpg.keys(ctx, installed)
+	if ring.old != nil {
+		keys, expires, err := gpg.keys(ctx, ring.old)
 		if err != nil && ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if err == nil && onlyPinned(keys, repo) {
-			expires := earliestExpiry(keys)
 			usable = expires.IsZero() || time.Until(expires) > 0
 			due = !expires.IsZero() && time.Until(expires) < renewBefore
 		}
 	}
 
-	ring := installed
+	ring.want = ring.old
 	if due {
 		fresh, err := gpg.fetchKeyring(ctx, repo)
 		switch {
 		case err == nil:
-			ring = fresh
+			ring.want = fresh
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case !usable:
@@ -204,37 +242,43 @@ func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo) error {
 		}
 	}
 
-	source := repo.source()
-	sourceChanged := !bytes.Equal(source, oldSource)
+	configChanged := preferences.changed() || source.changed()
 	indexed := repo.indexed()
-	if bytes.Equal(ring, installed) && !sourceChanged && indexed {
-		return nil
+	if !ring.changed() && !configChanged && indexed {
+		return checkSources(ctx, r)
 	}
 
 	var txn sysrun.Txn
+	// The source comes last: it must never be active without its preferences.
 	err = func() error {
-		if !bytes.Equal(ring, installed) {
-			if err := txn.Write(repo.keyringPath(), ring, 0o644); err != nil {
+		for _, f := range []file{ring, preferences, source} {
+			var err error
+			switch {
+			case !f.changed():
+			case f.want == nil:
+				err = txn.Remove(f.path)
+			default:
+				err = txn.Write(f.path, f.want, 0o644)
+			}
+			if err != nil {
 				return err
 			}
 		}
-		if sourceChanged {
-			if err := txn.Write(repo.sourcePath(), source, 0o644); err != nil {
-				return err
-			}
-		}
-		return verify(ctx, r, repo)
+		return verify(ctx, w, r, repo)
 	}()
+	unverified := err != nil
 	if err == nil {
-		return nil
+		if err = checkSources(ctx, r); err == nil {
+			return nil
+		}
 	}
 	if rollback := txn.Rollback(); rollback != nil {
 		return errors.Join(err, rollback)
 	}
 	// Only the key was renewed, so what worked before works again.
-	if usable && !sourceChanged && indexed && ctx.Err() == nil {
+	if unverified && usable && !configChanged && indexed && ctx.Err() == nil {
 		slog.Warn("keeping the present repository key: the new one does not work", "repository", repo.Name, "error", err)
-		return nil
+		return checkSources(ctx, r)
 	}
 	return err
 }
@@ -242,10 +286,9 @@ func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo) error {
 // verify downloads the index of this one source. A plain "apt-get update" exits
 // with 0 even if a source fails, and apt would then silently install Debian's
 // packages instead of the upstream ones.
-func verify(ctx context.Context, r sysrun.Runner, repo Repo) error {
-	w := newWaiter(nil)
+func verify(ctx context.Context, w *waiter, r sysrun.Runner, repo Repo) error {
 	for attempt := 1; ; attempt++ {
-		err := w.aptGet(ctx, r, nil, "update",
+		_, err := w.aptGet(ctx, ctx, r, nil, "update",
 			"-o", "Dir::Etc::sourcelist="+repo.sourcePath(),
 			"-o", "Dir::Etc::sourceparts=-",
 			// Without this apt drops the lists of all the other sources.
@@ -258,6 +301,17 @@ func verify(ctx context.Context, r sysrun.Runner, repo Repo) error {
 			return err
 		}
 	}
+}
+
+// checkSources makes apt read all its sources together, as every later run will.
+// A second file that configures the same repository with another keyring only
+// shows up here, and it stops apt altogether. Nothing is downloaded.
+func checkSources(ctx context.Context, r sysrun.Runner) error {
+	_, err := r.Run(ctx, sysrun.Cmd{Path: aptGet, Args: []string{"indextargets"}, Stdout: io.Discard})
+	if err != nil {
+		return fmt.Errorf("apt cannot use its sources together: %w", withStderr(err))
+	}
+	return nil
 }
 
 // readOptional returns the content of a file, or nil if there is none.
@@ -341,37 +395,24 @@ func (g gpg) run(ctx context.Context, stdin []byte, args ...string) ([]byte, err
 	return []byte(res.Stdout), nil
 }
 
-// key is a primary key of a key file.
-type key struct {
-	fingerprint string
-	expires     time.Time // zero if it does not expire
-}
-
-// keys lists the primary keys in an armoured or binary key file.
-func (g gpg) keys(ctx context.Context, data []byte) ([]key, error) {
+// keys lists the primary keys in an armoured or binary key file, and returns
+// their keyExpiry.
+func (g gpg) keys(ctx context.Context, data []byte) (fingerprints []string, expires time.Time, err error) {
 	out, err := g.run(ctx, data, "--show-keys", "--with-colons")
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
 	// A "pub" line is followed by the "fpr" line of the same key; further "fpr"
-	// lines belong to subkeys. Field 7 is the expiry in seconds since 1970.
-	var keys []key
-	var expires time.Time
+	// lines belong to subkeys.
 	primary := false
 	for line := range strings.Lines(string(out)) {
 		f := strings.Split(strings.TrimSuffix(line, "\n"), ":")
 		if primary && f[0] == "fpr" && len(f) > 9 {
-			keys = append(keys, key{f[9], expires})
+			fingerprints = append(fingerprints, f[9])
 		}
 		primary = f[0] == "pub"
-		if primary && len(f) > 6 {
-			expires = time.Time{}
-			if secs, err := strconv.ParseInt(f[6], 10, 64); err == nil && secs > 0 {
-				expires = time.Unix(secs, 0)
-			}
-		}
 	}
-	return keys, nil
+	return fingerprints, keyExpiry(string(out), time.Now()), nil
 }
 
 // fetchKeyring downloads the key file of repo and returns a binary keyring with
@@ -381,15 +422,14 @@ func (g gpg) fetchKeyring(ctx context.Context, repo Repo) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("download the signing key: %w", err)
 	}
-	keys, err := g.keys(ctx, data)
+	found, _, err := g.keys(ctx, data)
 	if err != nil {
 		return nil, fmt.Errorf("read the key file from %s: %w", repo.KeyURL, err)
 	}
-	var pinned, found []string
-	for _, k := range keys {
-		found = append(found, k.fingerprint)
-		if slices.Contains(repo.Fingerprints, k.fingerprint) {
-			pinned = append(pinned, k.fingerprint)
+	var pinned []string
+	for _, fingerprint := range found {
+		if slices.Contains(repo.Fingerprints, fingerprint) {
+			pinned = append(pinned, fingerprint)
 		}
 	}
 	if len(pinned) == 0 {
@@ -404,7 +444,7 @@ func (g gpg) fetchKeyring(ctx context.Context, repo Repo) ([]byte, error) {
 	}
 	// gpg also selects a key by the fingerprint of a subkey, so what is about to
 	// be trusted is checked once more.
-	exported, err := g.keys(ctx, ring)
+	exported, _, err := g.keys(ctx, ring)
 	if err != nil || !onlyPinned(exported, repo) {
 		return nil, fmt.Errorf("the keys exported from %s are not the pinned ones", repo.KeyURL)
 	}
@@ -412,32 +452,57 @@ func (g gpg) fetchKeyring(ctx context.Context, repo Repo) ([]byte, error) {
 }
 
 // onlyPinned reports whether there is a key and all of them are pinned.
-func onlyPinned(keys []key, repo Repo) bool {
-	return len(keys) > 0 && !slices.ContainsFunc(keys, func(k key) bool {
-		return !slices.Contains(repo.Fingerprints, k.fingerprint)
+func onlyPinned(fingerprints []string, repo Repo) bool {
+	return len(fingerprints) > 0 && !slices.ContainsFunc(fingerprints, func(f string) bool {
+		return !slices.Contains(repo.Fingerprints, f)
 	})
 }
 
-// earliestExpiry returns when the first key expires, or zero if none does.
-// Keys that have expired are left out as long as another one has not.
-func earliestExpiry(keys []key) time.Time {
-	var live, dead time.Time
-	alive := false
-	for _, k := range keys {
+// keyExpiry returns the expiry that decides whether apt can still verify with
+// the keys in "gpg --show-keys --with-colons" output at now; zero if nothing
+// relevant expires. It is berth's rule.
+//
+// Relevant are the primary keys and the subkeys that can sign and are not
+// revoked (field 12 holds a key's own capabilities in lowercase; apt does not
+// care about an encryption subkey). Field 7 is the expiry in seconds since 1970.
+//
+// While a key that can sign is still valid, the answer is the earliest expiry of
+// the primaries (an expired one is reported, as it invalidates the whole key)
+// and of the valid signing subkeys; an expired subkey has then been superseded.
+// With no valid signing key left, the latest expiry of the expired subkeys is
+// reported: upstream may have extended it, and only a new download can tell.
+func keyExpiry(colons string, now time.Time) time.Time {
+	var earliest, latestDead time.Time
+	liveSigner := false
+	for line := range strings.Lines(colons) {
+		f := strings.Split(strings.TrimSuffix(line, "\n"), ":")
+		if len(f) < 12 || (f[0] != "pub" && f[0] != "sub") {
+			continue
+		}
+		primary, signs := f[0] == "pub", strings.Contains(f[11], "s")
+		if !primary && (!signs || f[1] == "r") {
+			continue
+		}
+		var expires time.Time
+		if secs, err := strconv.ParseInt(f[6], 10, 64); err == nil && secs > 0 {
+			expires = time.Unix(secs, 0)
+		}
+		live := expires.IsZero() || expires.After(now)
+		if signs && live {
+			liveSigner = true
+		}
 		switch {
-		case k.expires.IsZero():
-			alive = true
-		case time.Until(k.expires) > 0:
-			alive = true
-			if live.IsZero() || k.expires.Before(live) {
-				live = k.expires
+		case expires.IsZero():
+		case primary || live:
+			if earliest.IsZero() || expires.Before(earliest) {
+				earliest = expires
 			}
-		case k.expires.After(dead):
-			dead = k.expires
+		case expires.After(latestDead):
+			latestDead = expires // of an expired signing subkey
 		}
 	}
-	if alive {
-		return live
+	if !liveSigner && !latestDead.IsZero() && (earliest.IsZero() || latestDead.Before(earliest)) {
+		return latestDead
 	}
-	return dead
+	return earliest
 }

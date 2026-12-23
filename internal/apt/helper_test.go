@@ -19,12 +19,16 @@ import (
 )
 
 // system stands in for gpg, apt-get and dpkg-query. A "key file" is text of the
-// form "KEYS <fingerprint>[@<expiry>] ...".
+// form "KEYS <fingerprint>[@<expiry>[+<expiry of a signing subkey>]] ...".
 type system struct {
 	t    *testing.T
 	fake *sysruntest.Fake
 	// apt decides the outcome of an apt-get call; nil means success.
 	apt func(args []string) (sysrun.Result, error)
+	// sources is what "apt-get indextargets" finds wrong; "" is nothing.
+	sources func() string
+	// dpkg decides the outcome of a dpkg call; nil means success.
+	dpkg func() (sysrun.Result, error)
 	// installed lists what dpkg-query reports as installed.
 	installed []string
 	// downloads is what fetch returns for a URL; a missing URL fails.
@@ -45,6 +49,7 @@ func newSystem(t *testing.T) *system {
 	set(t, &keyringDir, filepath.Join(dir, "keyrings"))
 	set(t, &sourcesDir, filepath.Join(dir, "sources"))
 	set(t, &listsDir, filepath.Join(dir, "lists"))
+	set(t, &preferencesDir, filepath.Join(dir, "preferences"))
 	set(t, &gpgPath, filepath.Join(dir, "gpg"))
 	set(t, &lockDelay, 0)
 	set(t, &indexDelay, 0)
@@ -56,7 +61,7 @@ func newSystem(t *testing.T) *system {
 		}
 		return []byte(key), nil
 	})
-	for _, d := range []string{keyringDir, sourcesDir, listsDir} {
+	for _, d := range []string{keyringDir, sourcesDir, listsDir, preferencesDir} {
 		if err := os.Mkdir(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -97,7 +102,20 @@ func (s *system) handle(c sysruntest.Call) (sysrun.Result, error) {
 	switch c.Path {
 	case gpgPath:
 		return s.gpg(c)
+	case dpkg:
+		if s.dpkg != nil {
+			return s.dpkg()
+		}
+		return sysrun.Result{}, nil
 	case aptGet:
+		if slices.Contains(c.Args, "indextargets") {
+			if s.sources != nil {
+				if problem := s.sources(); problem != "" {
+					return exit(100, problem)
+				}
+			}
+			return sysrun.Result{}, nil
+		}
 		if s.apt != nil {
 			return s.apt(c.Args)
 		}
@@ -144,10 +162,14 @@ func (s *system) gpg(c sysruntest.Call) (sysrun.Result, error) {
 	var out strings.Builder
 	for _, key := range strings.Fields(keys) {
 		fpr, expiry, _ := strings.Cut(key, "@")
+		expiry, subExpiry, signingSubkey := strings.Cut(expiry, "+")
 		fmt.Fprintf(&out, "pub:-:4096:1:%s:1600000000:%s::-:::scSC::::::23::0:\n", fpr[len(fpr)-16:], expiry)
 		fmt.Fprintf(&out, "fpr:::::::::%s:\n", fpr)
 		// The fingerprint of a subkey must not count.
-		fmt.Fprintf(&out, "sub:-:4096:1:AAAA:1600000000:::::::e::::::23:\nfpr:::::::::%040d:\n", 7)
+		fmt.Fprintf(&out, "sub:-:4096:1:AAAA:1600000000::::::e::::::23:\nfpr:::::::::%040d:\n", 7)
+		if signingSubkey {
+			fmt.Fprintf(&out, "sub:-:4096:1:BBBB:1600000000:%s:::::s::::::23:\n", subExpiry)
+		}
 	}
 	return sysrun.Result{Stdout: out.String()}, nil
 }

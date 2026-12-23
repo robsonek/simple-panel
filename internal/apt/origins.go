@@ -8,6 +8,10 @@ import (
 // RenderOrigins returns an apt.conf.d drop-in that lets unattended-upgrades also
 // install from repos. apt merges its lists with those of 50unattended-upgrades,
 // so Debian's security updates stay as Debian configures them.
+//
+// The dpkg options keep a changed configuration file as it is. Without them
+// unattended-upgrades holds back a package that would ask about the file,
+// security update or not.
 func RenderOrigins(repos []Repo) []byte {
 	var b bytes.Buffer
 	b.WriteString("// Managed by simple-panel; changes are overwritten.\n" +
@@ -26,5 +30,6 @@ func RenderOrigins(repos []Repo) []byte {
 		}
 		b.WriteString("};\n")
 	}
+	b.WriteString("DPkg::Options {\n\t\"--force-confdef\";\n\t\"--force-confold\";\n};\n")
 	return b.Bytes()
 }

@@ -15,6 +15,10 @@ Unattended-Upgrade::Package-Blacklist {
 	"libapache2-mod-php$";
 	"libphp-embed$";
 };
+DPkg::Options {
+	"--force-confdef";
+	"--force-confold";
+};
 `
 	if got := string(RenderOrigins([]Repo{Sury, Nginx, MariaDB})); got != want {
 		t.Errorf("RenderOrigins:\n%s\nwant:\n%s", got, want)
@@ -26,6 +30,10 @@ func TestRenderOriginsOfSomeRepos(t *testing.T) {
 // Debian's own updates are configured in 50unattended-upgrades.
 Unattended-Upgrade::Origins-Pattern {
 	"origin=nginx,codename=trixie,site=nginx.org";
+};
+DPkg::Options {
+	"--force-confdef";
+	"--force-confold";
 };
 `
 	if got := string(RenderOrigins([]Repo{Nginx})); got != want {

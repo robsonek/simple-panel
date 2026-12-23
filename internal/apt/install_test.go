@@ -23,6 +23,8 @@ func (m *messages) add(s string) { *m = append(*m, s) }
 // step names the kind of an apt-get call.
 func step(args []string) string {
 	switch {
+	case slices.Contains(args, "indextargets"):
+		return "indextargets"
 	case slices.Contains(args, "update"):
 		return "update"
 	case slices.Contains(args, "--download-only"):
@@ -57,18 +59,21 @@ func TestInstall(t *testing.T) {
 		t.Fatalf("steps = %v, want %v", s.steps(), want)
 	}
 	c := s.calls(aptGet)[2]
-	for _, arg := range []string{"-y", "Dpkg::Options::=--force-confold", "DPkg::Lock::Timeout=0", "APT::Cmd::Pattern-Only=true"} {
+	for _, arg := range []string{"-y", "--no-upgrade", "Dpkg::Options::=--force-confold", "DPkg::Lock::Timeout=0", "APT::Cmd::Pattern-Only=true"} {
 		if !slices.Contains(c.Args, arg) {
 			t.Errorf("apt-get %v lacks %s", c.Args, arg)
 		}
 	}
-	if tail := c.Args[len(c.Args)-3:]; !slices.Equal(tail, []string{"--", "nginx", "php8.4-fpm"}) {
-		t.Errorf("apt-get %v does not end in -- and the names", c.Args)
+	// nginx is installed already: naming it could upgrade and restart it.
+	for _, c := range s.calls(aptGet)[1:] {
+		if tail := c.Args[len(c.Args)-2:]; !slices.Equal(tail, []string{"--", "php8.4-fpm"}) || slices.Contains(c.Args, "nginx") {
+			t.Errorf("apt-get %v does not end in -- and the missing name", c.Args)
+		}
 	}
 	if !slices.Contains(c.Env, "DEBIAN_FRONTEND=noninteractive") {
 		t.Errorf("env = %v", c.Env)
 	}
-	want := []string{"Updating package lists", "Downloading packages", "Installing nginx, php8.4-fpm",
+	want := []string{"Updating package lists", "Downloading packages", "Installing php8.4-fpm",
 		"Unpacking php8.4-fpm (8.4.1) ...", "Setting up php8.4-fpm (8.4.1) ..."}
 	if !slices.Equal([]string(got), want) {
 		t.Errorf("progress = %q, want %q", got, want)
@@ -189,8 +194,11 @@ type ctxRunner struct {
 }
 
 func (r ctxRunner) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
-	if c.Path == aptGet {
+	switch c.Path {
+	case aptGet:
 		r.cancellable[step(c.Args)] = ctx.Done() != nil
+	case dpkg:
+		r.cancellable["dpkg"] = ctx.Done() != nil
 	}
 	return r.Runner.Run(ctx, c)
 }
@@ -222,5 +230,91 @@ func TestInstallNeverKillsDpkg(t *testing.T) {
 	}
 	if slices.Contains(s.steps(), "install") {
 		t.Errorf("steps = %v", s.steps())
+	}
+}
+
+const interrupted = "E: dpkg was interrupted, you must manually run 'dpkg --configure -a' to correct the problem.\n"
+
+const repairing = "Finishing an interrupted package installation"
+
+func TestInstallRepairsInterruptedDpkg(t *testing.T) {
+	s := newSystem(t)
+	broken := true
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if broken && step(args) != "update" {
+			return exit(100, interrupted)
+		}
+		return sysrun.Result{}, nil
+	}
+	outcomes := []string{"dpkg: error: dpkg frontend lock was locked by /usr/bin/apt-get process with pid 9\n", ""}
+	s.dpkg = func() (sysrun.Result, error) {
+		stderr := outcomes[0]
+		outcomes = outcomes[1:]
+		if stderr != "" {
+			return exit(2, stderr)
+		}
+		broken = false
+		return sysrun.Result{Stdout: "Setting up half (1) ...\n"}, nil
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r := ctxRunner{s.fake, map[string]bool{}}
+	var got messages
+	if err := Install(ctx, r, got.add, "nginx"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"update", "download", "download", "install"}; !slices.Equal(s.steps(), want) {
+		t.Errorf("steps = %v, want %v", s.steps(), want)
+	}
+	calls := s.calls(dpkg)
+	if len(calls) != 2 {
+		t.Fatalf("dpkg calls = %v", calls)
+	}
+	if want := []string{"--force-confdef", "--force-confold", "--configure", "-a"}; !slices.Equal(calls[0].Args, want) {
+		t.Errorf("dpkg %v, want %v", calls[0].Args, want)
+	}
+	if !slices.Contains(calls[0].Env, "DEBIAN_FRONTEND=noninteractive") || r.cancellable["dpkg"] {
+		t.Errorf("env %v, cancellable %v", calls[0].Env, r.cancellable)
+	}
+	want := []string{"Updating package lists", "Downloading packages", repairing, waiting, "Setting up half (1) ...", "Installing nginx"}
+	if !slices.Equal([]string(got), want) {
+		t.Errorf("progress = %q, want %q", got, want)
+	}
+}
+
+func TestInstallReportsFailedRepair(t *testing.T) {
+	s := newSystem(t)
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if step(args) != "update" {
+			return exit(100, interrupted)
+		}
+		return sysrun.Result{}, nil
+	}
+	s.dpkg = func() (sysrun.Result, error) { return exit(1, "dpkg: error processing package half") }
+	err := Install(t.Context(), s.fake, nil, "nginx")
+	if err == nil || !strings.Contains(err.Error(), "processing package half") || len(s.calls(dpkg)) != 1 {
+		t.Fatalf("error = %v, dpkg calls %d", err, len(s.calls(dpkg)))
+	}
+}
+
+func TestInstallLogsUpdateProblems(t *testing.T) {
+	s := newSystem(t)
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if step(args) == "update" {
+			return sysrun.Result{Stderr: "W: Failed to fetch http://mirror.invalid\nnoise\nE: Some index files failed to download.\n"}, nil
+		}
+		return sysrun.Result{}, nil
+	}
+	if err := Install(t.Context(), s.fake, nil, "nginx"); err != nil {
+		t.Fatal(err)
+	}
+	log := s.log.String()
+	for _, want := range []string{"W: Failed to fetch http://mirror.invalid", "E: Some index files failed to download."} {
+		if !strings.Contains(log, want) {
+			t.Errorf("%q is not logged: %q", want, log)
+		}
+	}
+	if strings.Contains(log, "noise") {
+		t.Errorf("logged too much: %q", log)
 	}
 }

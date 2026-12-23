@@ -10,8 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -19,8 +21,24 @@ import (
 const (
 	foreignKey = "1111111111111111111111111111111111111111"
 	suryKey    = "15058500A0235D97F5D10063B188E2B695BD4743"
-	suryNext   = "45BEA3E529112086C622F8A4B214EAC28059B8AC"
+	oldKey     = "2222222222222222222222222222222222222222"
+	newKey     = "3333333333333333333333333333333333333333"
 )
+
+// rotating is a repository whose key is being replaced, so two are pinned.
+var rotating = Repo{
+	Name:         "test",
+	URI:          "https://repo.invalid/debian/",
+	Suite:        "trixie",
+	Components:   []string{"main"},
+	KeyURL:       "https://repo.invalid/key",
+	Fingerprints: []string{oldKey, newKey},
+	Origin:       "Test",
+}
+
+const rotatingList = "repo.invalid_debian_dists_trixie"
+
+func preferences(r Repo) string { return filepath.Join(preferencesDir, "simple-panel-"+r.Name+".pref") }
 
 func keyring(r Repo) string { return filepath.Join(keyringDir, "simple-panel-"+r.Name+".gpg") }
 func source(r Repo) string  { return filepath.Join(sourcesDir, "simple-panel-"+r.Name+".sources") }
@@ -32,16 +50,27 @@ func index(t *testing.T, name string) {
 
 const suryList = "packages.sury.org_php_dists_trixie"
 
-// suryWorks sets up Sury as an earlier EnsureRepo would have left it.
-func suryWorks(t *testing.T, key string) *system {
+// works sets up a repository as an earlier EnsureRepo would have left it.
+func works(t *testing.T, repo Repo, list, key string) *system {
 	s := newSystem(t)
-	s.downloads[Sury.KeyURL] = "KEYS " + key
-	if err := EnsureRepo(t.Context(), s.fake, Sury); err != nil {
+	s.downloads[repo.KeyURL] = "KEYS " + key
+	if err := EnsureRepo(t.Context(), s.fake, repo, nil); err != nil {
 		t.Fatal(err)
 	}
-	index(t, suryList)
+	index(t, list)
 	s.fetched = nil
 	return s
+}
+
+// updates counts the runs of "apt-get update".
+func (s *system) updates() int {
+	n := 0
+	for _, c := range s.calls(aptGet) {
+		if slices.Contains(c.Args, "update") {
+			n++
+		}
+	}
+	return n
 }
 
 func TestRepoDefinitions(t *testing.T) {
@@ -49,7 +78,7 @@ func TestRepoDefinitions(t *testing.T) {
 		repo                             Repo
 		name, uri, key, origin, fprs, co string
 	}{
-		{Sury, "sury", "https://packages.sury.org/php/", "https://packages.sury.org/php/apt.gpg", "deb.sury.org", suryKey + " " + suryNext, "main"},
+		{Sury, "sury", "https://packages.sury.org/php/", "https://packages.sury.org/php/apt.gpg", "deb.sury.org", suryKey, "main"},
 		{Nginx, "nginx", "https://nginx.org/packages/mainline/debian/", "https://nginx.org/keys/nginx_signing.key", "nginx", "8540A6F18833A80E9C1653A42FD21310B49F6B46", "nginx"},
 		{MariaDB, "mariadb", "https://dlm.mariadb.com/repo/mariadb-server/12.3/repo/debian/", "https://mariadb.org/mariadb_release_signing_key.asc", "MariaDB", "177F4010FE56CA3336300305F1656F24C74CD1D8", "main"},
 	} {
@@ -65,7 +94,7 @@ func TestRepoDefinitions(t *testing.T) {
 func TestEnsureRepoAddsSignedSource(t *testing.T) {
 	s := newSystem(t)
 	s.downloads[Nginx.KeyURL] = "KEYS " + Nginx.Fingerprints[0]
-	if err := EnsureRepo(t.Context(), s.fake, Nginx); err != nil {
+	if err := EnsureRepo(t.Context(), s.fake, Nginx, nil); err != nil {
 		t.Fatal(err)
 	}
 	want := "# Managed by simple-panel; changes are overwritten.\n" +
@@ -81,8 +110,8 @@ func TestEnsureRepoAddsSignedSource(t *testing.T) {
 		t.Errorf("keyring = %q", got)
 	}
 	calls := s.calls(aptGet)
-	if len(calls) != 1 {
-		t.Fatalf("apt-get calls = %v, want one", calls)
+	if len(calls) != 2 || !slices.Contains(calls[1].Args, "indextargets") {
+		t.Fatalf("apt-get calls = %v, want an update and a check of all sources", calls)
 	}
 	// Only this source, and the lists of the others stay.
 	for _, arg := range []string{"update", "Dir::Etc::sourcelist=" + source(Nginx), "Dir::Etc::sourceparts=-",
@@ -103,7 +132,7 @@ func TestEnsureRepoRejectsForeignKey(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := newSystem(t)
 			s.downloads[Sury.KeyURL] = download
-			err := EnsureRepo(t.Context(), s.fake, Sury)
+			err := EnsureRepo(t.Context(), s.fake, Sury, nil)
 			if err == nil {
 				t.Fatal("no error")
 			}
@@ -119,64 +148,180 @@ func TestEnsureRepoRejectsForeignKey(t *testing.T) {
 
 func TestEnsureRepoKeepsOnlyPinnedKeys(t *testing.T) {
 	s := newSystem(t)
-	s.downloads[Sury.KeyURL] = "KEYS " + foreignKey + " " + suryKey
-	if err := EnsureRepo(t.Context(), s.fake, Sury); err != nil {
+	s.downloads[rotating.KeyURL] = "KEYS " + foreignKey + " " + oldKey
+	if err := EnsureRepo(t.Context(), s.fake, rotating, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, keyring(Sury)); got != "KEYS "+suryKey {
+	if got := read(t, keyring(rotating)); got != "KEYS "+oldKey {
 		t.Errorf("keyring = %q, want only the pinned key", got)
 	}
 }
 
 func TestEnsureRepoIsIdempotent(t *testing.T) {
-	s := suryWorks(t, suryKey)
+	s := works(t, Sury, suryList, suryKey)
 	before, err := os.Stat(source(Sury))
 	if err != nil {
 		t.Fatal(err)
 	}
-	runs := len(s.calls(aptGet))
-	if err := EnsureRepo(t.Context(), s.fake, Sury); err != nil {
+	runs, updates := len(s.calls(aptGet)), s.updates()
+	if err := EnsureRepo(t.Context(), s.fake, Sury, nil); err != nil {
 		t.Fatal(err)
 	}
 	after, err := os.Stat(source(Sury))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !os.SameFile(before, after) || len(s.calls(aptGet)) != runs || len(s.fetched) != 0 {
-		t.Errorf("a second run changed something: %d apt-get calls, fetched %v", len(s.calls(aptGet))-runs, s.fetched)
+	if !os.SameFile(before, after) || s.updates() != updates || len(s.fetched) != 0 {
+		t.Errorf("a second run changed something: %d updates, fetched %v", s.updates()-updates, s.fetched)
+	}
+	if calls := s.calls(aptGet)[runs:]; len(calls) != 1 || !slices.Contains(calls[0].Args, "indextargets") {
+		t.Errorf("apt-get calls = %v, want only the local check of all sources", calls)
 	}
 }
 
-// Without the downloaded index apt would install Debian's package instead, so a
-// run that was interrupted before the verification must repeat it.
-func TestEnsureRepoVerifiesAgainWithoutIndex(t *testing.T) {
-	s := suryWorks(t, suryKey)
-	if err := os.Remove(filepath.Join(listsDir, suryList+"_InRelease")); err != nil {
+// Another file that configures the same repository with another keyring breaks
+// every use of apt.
+const conflict = "E: Conflicting values set for option Signed-By regarding source https://packages.sury.org/php/ trixie\n" +
+	"E: The list of sources could not be read."
+
+func TestEnsureRepoRefusesConflictingSource(t *testing.T) {
+	s := newSystem(t)
+	s.downloads[Sury.KeyURL] = "KEYS " + suryKey
+	s.sources = func() string {
+		if read(t, source(Sury)) == "" {
+			return ""
+		}
+		return conflict
+	}
+	err := EnsureRepo(t.Context(), s.fake, Sury, nil)
+	if err == nil || !strings.Contains(err.Error(), "Conflicting values") {
+		t.Fatalf("error = %v", err)
+	}
+	if read(t, source(Sury)) != "" || read(t, keyring(Sury)) != "" {
+		t.Error("the source or keyring is still there")
+	}
+}
+
+func TestEnsureRepoNoticesLaterConflict(t *testing.T) {
+	s := works(t, Sury, suryList, suryKey)
+	updates := s.updates()
+	s.sources = func() string { return conflict }
+	err := EnsureRepo(t.Context(), s.fake, Sury, nil)
+	if err == nil || !strings.Contains(err.Error(), "Conflicting values") {
+		t.Fatalf("error = %v", err)
+	}
+	if s.updates() != updates || read(t, source(Sury)) == "" {
+		t.Error("the unchanged source was updated or removed")
+	}
+}
+
+func TestEnsureRepoReportsWaiting(t *testing.T) {
+	s := newSystem(t)
+	s.downloads[Sury.KeyURL] = "KEYS " + suryKey
+	if err := os.Remove(gpgPath); err != nil {
 		t.Fatal(err)
 	}
-	runs := len(s.calls(aptGet))
-	if err := EnsureRepo(t.Context(), s.fake, Sury); err != nil {
+	busy := map[string]bool{"install": true, "update Dir": true}
+	s.apt = func(args []string) (sysrun.Result, error) {
+		kind := step(args)
+		if strings.Contains(strings.Join(args, " "), "Dir::Etc::sourcelist") {
+			kind = "update Dir"
+		}
+		if busy[kind] {
+			delete(busy, kind)
+			return exit(100, locked)
+		}
+		if kind == "install" {
+			writeFile(t, gpgPath, "")
+		}
+		return sysrun.Result{}, nil
+	}
+	var got messages
+	if err := EnsureRepo(t.Context(), s.fake, Sury, got.add); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.calls(aptGet)) != runs+1 {
-		t.Error("the source was not verified")
+	count := 0
+	for _, m := range got {
+		if m == waiting {
+			count++
+		}
+	}
+	if count != 1 || len(busy) != 0 {
+		t.Errorf("%q reported %d times in %q", waiting, count, got)
+	}
+}
+
+func TestEnsureRepoLimitsWhatAnUpstreamOffers(t *testing.T) {
+	s := newSystem(t)
+	for _, repo := range []Repo{Sury, Nginx, MariaDB} {
+		s.downloads[repo.KeyURL] = "KEYS " + repo.Fingerprints[0]
+		if err := EnsureRepo(t.Context(), s.fake, repo, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for repo, want := range map[*Repo][2]string{
+		&Nginx:   {"nginx.org", "nginx*"},
+		&MariaDB: {"dlm.mariadb.com", "mariadb-* libmariadb* libmysqlclient18 mysql-common galera-4* galera-arbitrator-4*"},
+	} {
+		content := "Explanation: Managed by simple-panel; changes are overwritten.\n" +
+			"Package: *\nPin: origin " + want[0] + "\nPin-Priority: -1\n\n" +
+			"Explanation: What this repository is for.\n" +
+			"Package: " + want[1] + "\nPin: origin " + want[0] + "\nPin-Priority: 500\n"
+		if got := read(t, preferences(*repo)); got != content {
+			t.Errorf("%s:\n%s\nwant:\n%s", preferences(*repo), got, content)
+		}
+	}
+	// Sury ships shared libraries under many names.
+	if got := read(t, preferences(Sury)); got != "" {
+		t.Errorf("Sury is restricted:\n%s", got)
+	}
+}
+
+func TestEnsureRepoPreferencesBelongToTheSource(t *testing.T) {
+	s := newSystem(t)
+	s.downloads[Nginx.KeyURL] = "KEYS " + Nginx.Fingerprints[0]
+	s.apt = func([]string) (sysrun.Result, error) { return exit(100, "E: no index") }
+	if err := EnsureRepo(t.Context(), s.fake, Nginx, nil); err == nil {
+		t.Fatal("no error")
+	}
+	if read(t, preferences(Nginx)) != "" || read(t, source(Nginx)) != "" {
+		t.Error("the preferences or the source are still there")
+	}
+
+	s = works(t, Nginx, "nginx.org_packages_mainline_debian_dists_trixie", Nginx.Fingerprints[0])
+	want := read(t, preferences(Nginx))
+	if err := os.Remove(preferences(Nginx)); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureRepo(t.Context(), s.fake, Nginx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, preferences(Nginx)) != want {
+		t.Error("the preferences were not written again")
 	}
 }
 
 func TestEnsureRepoRenewsExpiringKey(t *testing.T) {
-	s := suryWorks(t, suryKey+expiresIn(100))
-	s.downloads[Sury.KeyURL] = "KEYS " + suryKey + " " + suryNext
-	if err := EnsureRepo(t.Context(), s.fake, Sury); err != nil {
-		t.Fatal(err)
-	}
-	if got := read(t, keyring(Sury)); got != "KEYS "+suryKey+" "+suryNext {
-		t.Errorf("keyring = %q", got)
+	for name, expiry := range map[string]string{
+		"primary key":    expiresIn(100),
+		"signing subkey": expiresIn(400) + "+" + strings.TrimPrefix(expiresIn(100), "@"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := works(t, rotating, rotatingList, oldKey+expiry)
+			s.downloads[rotating.KeyURL] = "KEYS " + oldKey + " " + newKey
+			if err := EnsureRepo(t.Context(), s.fake, rotating, nil); err != nil {
+				t.Fatal(err)
+			}
+			if got := read(t, keyring(rotating)); got != "KEYS "+oldKey+" "+newKey {
+				t.Errorf("keyring = %q", got)
+			}
+		})
 	}
 }
 
 func TestEnsureRepoLeavesLastingKeyAlone(t *testing.T) {
-	s := suryWorks(t, suryKey+expiresIn(200))
-	if err := EnsureRepo(t.Context(), s.fake, Sury); err != nil {
+	s := works(t, Sury, suryList, suryKey+expiresIn(200))
+	if err := EnsureRepo(t.Context(), s.fake, Sury, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.fetched) != 0 {
@@ -185,17 +330,16 @@ func TestEnsureRepoLeavesLastingKeyAlone(t *testing.T) {
 }
 
 func TestEnsureRepoKeepsWorkingKeyring(t *testing.T) {
-	for name, download := range map[string]string{"download fails": "", "mismatch": "KEYS " + foreignKey, "unusable": "KEYS " + suryNext} {
+	for name, download := range map[string]string{"download fails": "", "mismatch": "KEYS " + foreignKey, "unusable": "KEYS " + newKey} {
 		t.Run(name, func(t *testing.T) {
-			key := suryKey + expiresIn(100)
-			s := suryWorks(t, key)
-			installed := read(t, keyring(Sury))
-			delete(s.downloads, Sury.KeyURL)
+			s := works(t, rotating, rotatingList, oldKey+expiresIn(100))
+			installed := read(t, keyring(rotating))
+			delete(s.downloads, rotating.KeyURL)
 			if download != "" {
-				s.downloads[Sury.KeyURL] = download
+				s.downloads[rotating.KeyURL] = download
 			}
 			s.apt = func([]string) (sysrun.Result, error) { return exit(100, "E: GPG error") }
-			if err := EnsureRepo(t.Context(), s.fake, Sury); err != nil {
+			if err := EnsureRepo(t.Context(), s.fake, rotating, nil); err != nil {
 				t.Fatalf("a working repository must not fail: %v", err)
 			}
 			if !strings.Contains(s.log.String(), "level=WARN") {
@@ -204,7 +348,7 @@ func TestEnsureRepoKeepsWorkingKeyring(t *testing.T) {
 			if len(s.fetched) != 1 {
 				t.Errorf("fetched %v", s.fetched)
 			}
-			if read(t, keyring(Sury)) != installed || read(t, source(Sury)) == "" {
+			if read(t, keyring(rotating)) != installed || read(t, source(rotating)) == "" {
 				t.Error("the working keyring or source changed")
 			}
 		})
@@ -212,9 +356,9 @@ func TestEnsureRepoKeepsWorkingKeyring(t *testing.T) {
 }
 
 func TestEnsureRepoFailsWithExpiredKey(t *testing.T) {
-	s := suryWorks(t, suryKey+expiresIn(-1))
+	s := works(t, Sury, suryList, suryKey+expiresIn(-1))
 	delete(s.downloads, Sury.KeyURL)
-	if err := EnsureRepo(t.Context(), s.fake, Sury); err == nil {
+	if err := EnsureRepo(t.Context(), s.fake, Sury, nil); err == nil {
 		t.Fatal("an expired key that cannot be replaced is not working")
 	}
 }
@@ -223,7 +367,7 @@ func TestEnsureRepoRemovesUnusableSource(t *testing.T) {
 	s := newSystem(t)
 	s.downloads[Sury.KeyURL] = "KEYS " + suryKey
 	s.apt = func([]string) (sysrun.Result, error) { return exit(100, "E: The repository is not signed.") }
-	err := EnsureRepo(t.Context(), s.fake, Sury)
+	err := EnsureRepo(t.Context(), s.fake, Sury, nil)
 	if err == nil || !strings.Contains(err.Error(), "not signed") {
 		t.Fatalf("error = %v, want the reason apt gave", err)
 	}
@@ -236,10 +380,10 @@ func TestEnsureRepoRemovesUnusableSource(t *testing.T) {
 }
 
 func TestEnsureRepoRestoresChangedSource(t *testing.T) {
-	s := suryWorks(t, suryKey)
+	s := works(t, Sury, suryList, suryKey)
 	writeFile(t, source(Sury), "old content\n")
 	s.apt = func([]string) (sysrun.Result, error) { return exit(100, "E: no index") }
-	if err := EnsureRepo(t.Context(), s.fake, Sury); err == nil {
+	if err := EnsureRepo(t.Context(), s.fake, Sury, nil); err == nil {
 		t.Fatal("no error")
 	}
 	if got := read(t, source(Sury)); got != "old content\n" {
@@ -259,7 +403,7 @@ func TestEnsureRepoRetriesIndexAndLock(t *testing.T) {
 		}
 		return sysrun.Result{}, nil
 	}
-	if err := EnsureRepo(t.Context(), s.fake, Sury); err != nil {
+	if err := EnsureRepo(t.Context(), s.fake, Sury, nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(outcomes) != 0 {
@@ -279,11 +423,16 @@ func TestEnsureRepoInstallsGnupg(t *testing.T) {
 		}
 		return sysrun.Result{}, nil
 	}
-	if err := EnsureRepo(t.Context(), s.fake, Sury); err != nil {
+	if err := EnsureRepo(t.Context(), s.fake, Sury, nil); err != nil {
 		t.Fatal(err)
 	}
-	if read(t, gpgPath) != "" || len(s.calls(dpkgQuery)) != 1 {
-		t.Error("gnupg was not installed")
+	// The package is installed before the source is added.
+	calls := s.calls(aptGet)
+	if want := []string{"update", "download", "install", "update", "indextargets"}; !slices.Equal(s.steps(), want) {
+		t.Fatalf("steps = %v, want %v", s.steps(), want)
+	}
+	if args := calls[2].Args; args[len(args)-1] != "gnupg" {
+		t.Errorf("apt-get %v does not install gnupg", args)
 	}
 }
 
@@ -326,5 +475,46 @@ func TestDownload(t *testing.T) {
 	cancel()
 	if _, err := download(ctx, client, server.URL+"/key"); !errors.Is(err, context.Canceled) {
 		t.Errorf("cancelled: %v", err)
+	}
+}
+
+// The cases of berth's TestKeyExpiry.
+func TestKeyExpiry(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	const day = int64(86400)
+	at := func(d int64) string { return strconv.FormatInt(now.Unix()+d*day, 10) }
+	// caps is field 12, the key's own capabilities in lowercase (s = sign).
+	pub := func(exp, caps string) string {
+		return "pub:-:4096:1:AAAAAAAAAAAAAAAA:1552900000:" + exp + "::-:::" + caps + "::::::23::0:\n"
+	}
+	sub := func(validity, exp, caps string) string {
+		return "sub:" + validity + ":4096:1:BBBBBBBBBBBBBBBB:1552900000:" + exp + ":::::" + caps + "::::::23:\n"
+	}
+	const never = 1 << 40
+	for name, tc := range map[string]struct {
+		colons string
+		days   int64 // from now
+	}{
+		"no expiry anywhere":                 {pub("", "scESC") + sub("-", "", "e"), never},
+		"primary expiry":                     {pub(at(400), "scESC") + sub("-", "", "e"), 400},
+		"earlier live signing subkey wins":   {pub(at(400), "cSC") + sub("-", at(100), "s"), 100},
+		"encryption subkey is irrelevant":    {pub(at(400), "scESC") + sub("-", at(10), "e"), 400},
+		"expired subkey beside a live one":   {pub("", "cSC") + sub("e", at(-30), "s") + sub("-", at(300), "s"), 300},
+		"expired subkey, primary signs":      {pub(at(400), "scESC") + sub("e", at(-30), "s"), 400},
+		"sole signing subkey expired":        {pub("", "cC") + sub("e", at(-30), "s"), -30},
+		"several expired, the latest counts": {pub("", "cC") + sub("e", at(-90), "s") + sub("e", at(-30), "s"), -30},
+		"revoked signing subkey is ignored":  {pub(at(400), "scESC") + sub("r", at(50), "s"), 400},
+		"expired primary is reported":        {pub(at(-5), "scESC"), -5},
+		"unparsable expiry is ignored":       {pub("soon", "scESC"), never},
+		"empty output":                       {"", never},
+	} {
+		got := keyExpiry(tc.colons, now)
+		if tc.days == never {
+			if !got.IsZero() {
+				t.Errorf("%s: %v, want never", name, got)
+			}
+		} else if want := now.Unix() + tc.days*day; got.Unix() != want {
+			t.Errorf("%s: %+d days, want %+d", name, (got.Unix()-now.Unix())/day, tc.days)
+		}
 	}
 }
