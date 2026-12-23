@@ -194,7 +194,8 @@ type Exec struct{}
 
 // Run implements Runner. When ctx is cancelled it kills the program's whole
 // process group and returns shortly after, even if Cmd.Stdin or Cmd.Stdout
-// blocks.
+// blocks. That includes what the program has left behind, for as long as Run
+// waits for the rest of the output.
 func (Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 	if err := c.Validate(); err != nil {
 		return Result{}, err
@@ -229,13 +230,15 @@ func (Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 	}
 	s.start()
 	err = cmd.Wait()
+	stop := killOnCancel(ctx, cmd.Process.Pid)
 	stdinErr, stdoutErr, stderrErr := s.finish(ctx)
+	killed := stop()
 
 	res := Result{Stdout: captured.buf.String(), Stderr: stderr.String()}
 	var exit *exec.ExitError
 	abandoned := errors.Is(stdoutErr, exec.ErrWaitDelay)
 	switch {
-	case ctx.Err() != nil && (err != nil || abandoned || stderrErr != nil):
+	case ctx.Err() != nil && (err != nil || killed || abandoned || stderrErr != nil):
 		err = ctx.Err()
 	case abandoned && c.Stdout != captured:
 		// Not an ExitError, because that promises that Stdout is not in use.
@@ -260,6 +263,30 @@ func (Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 		return res, fmt.Errorf("run %s: %w", c.Path, err)
 	}
 	return res, nil
+}
+
+// killOnCancel takes over from cmd.Cancel once the leader of a process group has
+// ended: it kills what the leader left behind in the group as soon as ctx is done.
+// stop ends that and reports whether anything was killed.
+func killOnCancel(ctx context.Context, group int) (stop func() bool) {
+	// The ID of an empty group may soon belong to another program. That of any
+	// other group stays taken for as long as somebody is in it.
+	if syscall.Kill(-group, 0) != nil {
+		return func() bool { return false }
+	}
+	var killed bool
+	done := make(chan struct{})
+	cancel := context.AfterFunc(ctx, func() {
+		defer close(done)
+		killed = syscall.Kill(-group, syscall.SIGKILL) == nil
+	})
+	return func() bool {
+		if cancel() {
+			return false
+		}
+		<-done
+		return killed
+	}
 }
 
 // headBuffer keeps the first limit bytes written to it. It accepts and drops
