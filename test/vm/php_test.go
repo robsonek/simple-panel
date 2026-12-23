@@ -390,8 +390,10 @@ func TestPHPUpgradeKeepsWhatWouldNotStart(t *testing.T) {
 		}
 	}
 
-	// The next upgrade finds both in order.
-	if err := os.Remove(broken); err != nil {
+	// The next upgrade finds both in order. MariaDB has a setting of a plugin that was
+	// installed with SQL.
+	output(t, "/usr/bin/mariadb", "--execute=INSTALL SONAME 'server_audit'")
+	if err := os.WriteFile(broken, []byte("[mariadbd]\nserver_audit_logging=OFF\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	mustApply(t, closed)

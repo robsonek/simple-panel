@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/apt"
@@ -14,7 +15,10 @@ import (
 // defaultPHP is the version that new sites get.
 const defaultPHP = "8.4"
 
-const mariadbConf = "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf"
+const (
+	mariadbConf   = "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf"
+	mariadbDropIn = "/etc/systemd/system/mariadb.service.d/simple-panel.conf"
+)
 
 // repositories are those of upstream projects that the server gets packages from.
 var repositories = []apt.Repo{apt.Sury, apt.Nginx, apt.MariaDB}
@@ -40,7 +44,8 @@ func (s *Setup) tools(ctx context.Context) error {
 	// recommends is named instead. git and rsync are for deployments over SSH.
 	tools := []string{"ufw", "fail2ban", "nftables", "python3-pyinotify", "python3-setuptools",
 		"certbot", "restic", "cron", "unattended-upgrades", "sudo", "openssl",
-		"bubblewrap", "libpam-systemd", "logrotate", "git", "rsync"}
+		"bubblewrap", "libpam-systemd", "logrotate", "git", "rsync",
+		"libbpf1"} // systemd needs it for SocketBindDeny, and ignores that without it
 	if err := s.minimal(ctx, s.run, s.note, tools...); err != nil {
 		return err
 	}
@@ -84,7 +89,10 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	if err := os.MkdirAll(s.at("/etc/mysql/mariadb.conf.d"), 0o755); err != nil {
 		return err
 	}
-	due, err := s.put("mariadb", map[string][]byte{mariadbConf: render("mariadb.cnf", nil)})
+	if err := os.MkdirAll(s.at(filepath.Dir(mariadbDropIn)), 0o755); err != nil {
+		return err
+	}
+	due, err := s.put("mariadb", map[string][]byte{mariadbConf: render("mariadb.cnf", nil), mariadbDropIn: render("mariadb.service", nil)})
 	if err != nil {
 		return err
 	}
@@ -93,6 +101,9 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	}
 	if !due {
 		return nil
+	}
+	if _, err := s.command(ctx, systemctl, "daemon-reload"); err != nil {
+		return err
 	}
 	if _, err := s.command(ctx, systemctl, "restart", "mariadb.service"); err != nil {
 		return err

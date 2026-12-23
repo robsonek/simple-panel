@@ -112,6 +112,8 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 	} else if reason != "" {
 		return errors.New(reason)
 	}
+	// An earlier run may have left the note, and sshd has not read those files either.
+	noted := slices.Contains(s.record.Unfinished, sshPart)
 	if err := s.mark(sshPart); err != nil {
 		return err
 	}
@@ -126,7 +128,7 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 	}
 	if err != nil {
 		undo := txn.Rollback()
-		if undo == nil {
+		if undo == nil && !noted {
 			s.done(sshPart) // if this fails, sshd reads its files once more than needed
 		}
 		return errors.Join(err, undo)
@@ -224,6 +226,7 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 	if err := s.recordConfirmation(); err != nil {
 		return err
 	}
+	s.audit(ctx, "ssh.confirm", user)
 	fmt.Fprintf(s.out, "Done. SSH accepts only keys now, and root cannot log in over SSH.\n"+
 		"This session stays open. Before you close it, check in another terminal that you can log in as %s.\n", user)
 	return nil

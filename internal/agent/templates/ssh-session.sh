@@ -2,9 +2,11 @@
 # Managed by simple-panel; changes are overwritten.
 #
 # sshd starts this as the user of a site for every session, whatever the client
-# asks for, which is in SSH_ORIGINAL_COMMAND. The session has the usual file
-# system, but it sees no processes of others and nothing of D-Bus or the panel,
-# and all of it ends with the connection. This needs no program of the panel, so
+# asks for, which is in SSH_ORIGINAL_COMMAND. The session has the usual file system, of
+# which it can only change the directory and the log of the site. It sees no other site,
+# no processes of others, not even of this script, no shared memory of others and nothing
+# of D-Bus or the panel, and all of it ends with the connection. The slice of the user has
+# the rules about ports and addresses. This needs no program of the panel, so
 # that it also works when that was removed.
 user=$(/usr/bin/id -un) || exit 1
 uid=$(/usr/bin/id -u) || exit 1
@@ -15,13 +17,14 @@ if ! /usr/bin/grep -q "^0::/user\.slice/user-$uid\.slice/" /proc/self/cgroup; th
 	echo "This server does not separate SSH sessions from its SSH service. Is libpam-systemd installed?" >&2
 	exit 1
 fi
-# When memory runs out, sites have to go before nginx, MariaDB and the panel.
+# When memory runs out, sites have to go before nginx, MariaDB and the panel. A session
+# can take this back, so those also have a value of their own that is lower than any here.
 echo 500 >/proc/self/oom_score_adj
 
 bin=/etc/simple-panel/bin/$user # its php is the version of the site
 export PATH="$bin:/usr/local/bin:/usr/bin:/bin" SHELL=/bin/bash
 
-set -- --unshare-user --unshare-pid --die-with-parent --bind / / --dev /dev --proc /proc
+set -- --unshare-user --unshare-pid --unshare-ipc --die-with-parent --ro-bind / / --dev /dev --proc /proc
 
 # enter_tmp goes to the temporary directory of the site, which PHP uses as well. The
 # site can put links on the way there. What they lead to, such as /run/dbus, would be
@@ -44,9 +47,13 @@ fi
 cd "$HOME" || cd /
 # In the sandbox, files of root seem to belong to nobody. ssh refuses to read
 # such files in ssh_config.d, so git could not reach any server.
-for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel; do
+# The last two are open to everybody and would be shared with other sites.
+for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel /run/lock /var/lib/php/sessions; do
 	[ ! -d "$dir" ] || set -- "$@" --tmpfs "$dir"
 done
+# A site can open its own directory to everybody, so the others must not be here at all.
+log=/var/log/simple-panel/sites/${HOME##*/}
+set -- "$@" --tmpfs /var/www --bind "$HOME" "$HOME" --remount-ro /var/www --bind-try "$log" "$log"
 set -- "$@" --ro-bind-try "$bin" "$bin" --remount-ro /etc/simple-panel
 
 # Ctrl-C is for the command and not for bubblewrap, with which it would end at

@@ -30,10 +30,10 @@ const (
 	maxAddresses = 32
 )
 
-// nameServers returns the name servers in a file such as /etc/resolv.conf, or
-// none if there is no such file.
-func (a *Agent) nameServers(path string) ([]netip.Addr, error) {
-	data, err := os.ReadFile(a.at(path))
+// NameServers returns the name servers in a file such as /etc/resolv.conf, which need not
+// exist.
+func NameServers(path string) ([]netip.Addr, error) {
+	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -52,12 +52,12 @@ func (a *Agent) nameServers(path string) ([]netip.Addr, error) {
 // systemd-resolved, on this server, answers from /etc/hosts and for the name of
 // the server, and nobody else sees those answers.
 func (a *Agent) upstreamServers() ([]netip.Addr, error) {
-	servers, err := a.nameServers("/etc/resolv.conf")
+	servers, err := NameServers(a.at("/etc/resolv.conf"))
 	if err != nil {
 		return nil, err
 	}
 	if slices.Contains(servers, netip.MustParseAddr("127.0.0.53")) || slices.Contains(servers, netip.MustParseAddr("127.0.0.54")) {
-		upstream, err := a.nameServers("/run/systemd/resolve/resolv.conf")
+		upstream, err := NameServers(a.at("/run/systemd/resolve/resolv.conf"))
 		if err != nil || len(upstream) > 0 {
 			return upstream, err
 		}

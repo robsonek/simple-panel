@@ -18,6 +18,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -179,7 +180,7 @@ func (a *Agent) exists(path string) (bool, error) {
 //go:embed templates
 var templateFiles embed.FS
 
-var templates = template.Must(template.New("").Option("missingkey=error").ParseFS(templateFiles, "templates/*.tmpl"))
+var templates = template.Must(template.New("").Option("missingkey=error").Funcs(template.FuncMap{"pattern": regexp.QuoteMeta, "unreachable": unreachableList}).ParseFS(templateFiles, "templates/*.tmpl"))
 
 // render fills in a template. The values are validated identifiers, numbers and
 // constants, so they need no escaping.

@@ -65,6 +65,12 @@ func TestPreflightRefusesWithTheReason(t *testing.T) {
 		"berth 2":     {func(h *host) { h.write("/var/lib/berth/manifest", "x") }, []string{"berth", "/var/lib/berth"}},
 		"CloudPanel":  {func(h *host) { h.write("/home/clp/x", "x") }, []string{"CloudPanel", "/home/clp"}},
 		"HestiaCP":    {func(h *host) { h.write("/usr/local/hestia/x", "x") }, []string{"HestiaCP", "/usr/local/hestia"}},
+		"no IPv6":     {func(h *host) { h.remove("/proc/net/if_inet6") }, []string{"no IPv6 at all", "ipv6.disable=1"}},
+		"name server": {func(h *host) { h.write("/etc/resolv.conf", "nameserver 169.254.169.254\nnameserver fe80::1%eth0\n") }, []string{"169.254.169.254", "apt-get install systemd-resolved", "getent hosts"}},
+		"unused resolver": {func(h *host) {
+			h.write("/etc/resolv.conf", "nameserver 169.254.169.254\n")
+			h.write("/usr/lib/systemd/systemd-resolved", "")
+		}, []string{"installed, but not used", "ln -sf"}},
 		"no SSH":      {func(h *host) { h.remove("/usr/sbin/sshd") }, []string{"OpenSSH server", "not installed"}},
 		"SSH options": {func(h *host) { h.write("/etc/default/ssh", "# x\nSSHD_OPTS=\"-p 2200\"\n") }, []string{"/etc/default/ssh", "-p 2200"}},
 		"SSH socket":  {func(h *host) { h.units["ssh.socket"] = "active" }, []string{"ssh.socket"}},

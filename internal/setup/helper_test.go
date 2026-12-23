@@ -77,10 +77,15 @@ type host struct {
 	container string
 	packages  map[string]string // name to status
 	units     map[string]string // ActiveState
-	rules     []string          // of ufw
+	rules     []string          // of ufw, as it prints them
+	dns       map[string][]netip.Addr
+	halves    map[string]string // "4" or "6" for a rule of which only that half is left
+	settings  string            // of ufw, if not the defaults
 	filtering bool              // ufw is active
+	allows    bool              // ufw lets in what no rule is about
 	passwords map[string]string // set with chpasswd
 	accounts  []string          // of the panel
+	audited   []string          // in its audit log, by root
 	// loaded is what services have read, by the name of the unit.
 	loaded map[string]string
 	// fail makes a program fail with this stderr if its command line contains the
@@ -119,12 +124,14 @@ func newHost(t *testing.T) *host {
 	h.Handle = h.handle
 	h.start(t.TempDir())
 	for path, content := range map[string]string{
-		"/etc/os-release":  "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nID=debian\n",
-		"/proc/meminfo":    "MemTotal:        2024380 kB\nMemFree:          100000 kB\n",
-		"/proc/net/tcp":    procHeader,
-		"/proc/net/tcp6":   procHeader,
-		"/usr/sbin/sshd":   "",
-		"/etc/default/ssh": "# Options to pass to sshd\nSSHD_OPTS=\n",
+		"/etc/os-release":    "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nID=debian\n",
+		"/proc/meminfo":      "MemTotal:        2024380 kB\nMemFree:          100000 kB\n",
+		"/proc/net/tcp":      procHeader,
+		"/proc/net/tcp6":     procHeader,
+		"/proc/net/if_inet6": "",
+		"/etc/resolv.conf":   "nameserver 192.0.2.53\n",
+		"/usr/sbin/sshd":     "",
+		"/etc/default/ssh":   "# Options to pass to sshd\nSSHD_OPTS=\n",
 		"/etc/ssh/sshd_config": "# comment\nInclude /etc/ssh/sshd_config.d/*.conf\n" +
 			"KbdInteractiveAuthentication no\nUsePAM yes\n",
 		"/etc/passwd": "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\nsimple-panel:x:990:990::/var/lib/simple-panel/panel:/usr/sbin/nologin\n",
@@ -184,7 +191,7 @@ func (h *host) start(root string) {
 		return withStderr(err)
 	}
 	h.minimal = h.install
-	h.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error { return change() }
+	h.addresses = func(_ context.Context, name string) ([]netip.Addr, error) { return h.dns[name], nil }
 	h.self, h.getenv = 700, func(string) string { return "" }
 	h.nginxBase = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) error {
 		h.mkdir("/etc/simple-panel/nginx/sites")
@@ -314,6 +321,7 @@ func (h *host) listen(address, program string, pid int) {
 // snapshot returns the modes and contents of all files.
 func (h *host) snapshot() map[string]string {
 	h.t.Helper()
+	h.storeRules()
 	files := map[string]string{}
 	err := filepath.WalkDir(h.root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
@@ -457,6 +465,10 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		if c.As.UID != 990 || c.As.GID != 990 {
 			h.t.Errorf("%s runs as %+v", line, *c.As)
 		}
+		if c.Args[0] == "audit" {
+			h.audited = append(h.audited, strings.TrimSpace(strings.Join(c.Args[2:], " ")))
+			return ok("")
+		}
 		if name == "--first" {
 			if len(h.accounts) > 0 {
 				return ok("")
@@ -575,6 +587,7 @@ func (h *host) sshdConfigFor(user string) string {
 }
 
 func (h *host) ufw(args []string) (sysrun.Result, error) {
+	defer h.storeRules()
 	switch line := strings.Join(args, " "); {
 	case line == "show added":
 		return sysrun.Result{Stdout: "Added user rules (see 'ufw status' for running firewall):\n" + strings.Join(h.rules, "")}, nil
@@ -582,10 +595,31 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 		if !h.filtering {
 			return sysrun.Result{Stdout: "Status: inactive\n"}, nil
 		}
-		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: deny (incoming), allow (outgoing), disabled (routed)\n"}, nil
+		policy := map[bool]string{true: "allow", false: "deny"}[h.allows]
+		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: " + policy + " (incoming), allow (outgoing), disabled (routed)\n"}, nil
 	case args[0] == "allow" && args[1] == h.lost:
-	case args[0] == "allow":
-		h.rules = append(h.rules, fmt.Sprintf("ufw allow %s comment '%s'\n", args[1], args[3]))
+	case args[0] == "allow" || args[0] == "limit" || args[0] == "deny":
+		what, note := args, ""
+		if i := slices.Index(args, "comment"); i >= 0 {
+			what, note = args[:i], " comment '"+args[i+1]+"'"
+		}
+		// ufw has one rule about the same connections. If the action, the log or the comment
+		// differs, it replaces that, for both kinds of addresses.
+		about := func(rule string) string {
+			tuple, _ := tupleOf(h.t, rule)
+			_, about, _ := strings.Cut(tuple, " ")
+			return about
+		}
+		text := "ufw " + strings.Join(what, " ")
+		h.rules = slices.DeleteFunc(slices.Clone(h.rules), func(r string) bool {
+			old, _, _ := strings.Cut(strings.TrimSpace(r), " comment ")
+			same := about(old) == about(text)
+			if same {
+				delete(h.halves, old)
+			}
+			return same
+		})
+		h.rules = append(h.rules, text+note+"\n")
 	case args[0] == "delete":
 		rule := fmt.Sprintf("ufw allow %s comment '%s'\n", args[2], args[4])
 		i := slices.Index(h.rules, rule)
@@ -594,6 +628,8 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 			break
 		}
 		h.rules = slices.Delete(slices.Clone(h.rules), i, i+1)
+	case line == "default deny incoming":
+		h.allows = false
 	case line == "--force enable":
 		h.filtering = true
 	}
@@ -619,4 +655,85 @@ func (h *host) fsop(c sysruntest.Call) (sysrun.Result, error) {
 		return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}
 	}
 	return sysrun.Result{Stdout: string(out)}, nil
+}
+
+// storeRules writes the files that ufw has for h.rules. Only they tell for which kind of
+// addresses a rule is.
+func (h *host) storeRules() {
+	h.t.Helper()
+	var files [2]strings.Builder
+	for _, rule := range h.rules {
+		text, _, _ := strings.Cut(strings.TrimSpace(rule), " comment ")
+		tuple, families := tupleOf(h.t, text)
+		if half := h.halves[text]; half != "" {
+			families = half
+		}
+		for i, any := range []string{"0.0.0.0/0", "::/0"} {
+			if tuple != "" && strings.Contains(families, []string{"4", "6"}[i]) {
+				fmt.Fprintf(&files[i], "### tuple ### %s\n-A ufw-user-input ...\n", strings.ReplaceAll(tuple, "ANY", any))
+			}
+		}
+	}
+	h.mkdir("/proc/sys/net/ipv6")
+	h.write("/etc/default/ufw", cmp.Or(h.settings, "IPV6=yes\n"))
+	h.write("/etc/ufw/user.rules", "*filter\n"+files[0].String())
+	h.write("/etc/ufw/user6.rules", "*filter\n"+files[1].String())
+}
+
+// tupleOf is what the files of ufw have for a rule that it prints, with ANY for every
+// address, and for which kinds of addresses the rule is.
+func tupleOf(t *testing.T, text string) (tuple, families string) {
+	t.Helper()
+	words := ruleWord.FindAllString(strings.TrimPrefix(text, "ufw "), -1)
+	action, direction, proto, families := words[0], "in", "any", "46"
+	if action == "route" {
+		return "", ""
+	}
+	ends := map[string]*[3]string{"from": {"ANY", "any", "-"}, "to": {"ANY", "any", "-"}}
+	at := ends["to"]
+	for i := 1; i < len(words); i++ {
+		next := ""
+		if i+1 < len(words) {
+			next = words[i+1]
+		}
+		switch word := words[i]; word {
+		case "in", "out":
+			direction = word
+			if next == "on" {
+				direction += "_" + words[i+2]
+				i += 2
+			}
+			continue
+		case "log", "log-all":
+			action += "_" + word
+			continue
+		case "from", "to":
+			at = ends[word]
+			if next != "any" {
+				at[0] = next
+				families = map[bool]string{true: "6", false: "4"}[strings.Contains(next, ":")]
+			}
+		case "port":
+			at[1] = next
+		case "app":
+			at[1], at[2] = "22", next
+		case "proto":
+			proto = next
+		default: // the short form
+			port, protocol, _ := strings.Cut(word, "/")
+			if strings.Trim(port, "0123456789,:") != "" {
+				ends["to"][1], ends["to"][2] = "22", word
+			} else if ends["to"][1] = port; protocol != "" {
+				proto = protocol
+			}
+			continue
+		}
+		i++
+	}
+	to, from := ends["to"], ends["from"]
+	tuple = strings.Join([]string{action, proto, to[1], to[0], from[1], from[0]}, " ")
+	if to[2] != "-" || from[2] != "-" {
+		tuple += " " + strings.ReplaceAll(strings.Trim(to[2], "'"), " ", "%20") + " " + strings.ReplaceAll(strings.Trim(from[2], "'"), " ", "%20")
+	}
+	return tuple + " " + direction, families
 }

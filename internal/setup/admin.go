@@ -256,6 +256,9 @@ func (s *Setup) admin(ctx context.Context) error {
 	if err := s.addKey(ctx, *user, s.record.AdminKey); err != nil {
 		return fmt.Errorf("add the SSH key of %s: %w", name, err)
 	}
+	if err := s.removeReplacedKeys(ctx); err != nil {
+		return err
+	}
 
 	rules := render("sudoers", name)
 	if _, err := s.run.Run(ctx, sysrun.Cmd{
@@ -367,28 +370,73 @@ func (s *Setup) checkKeyIsRead(ctx context.Context, a Answers) error {
 	return nil
 }
 
-// addKey adds a key to those that the user has. It works with the permissions of
-// the user, whose home directory may have anything in it.
-func (s *Setup) addKey(ctx context.Context, user account, key ident.SSHKey) error {
-	home, err := sysrun.NewSiteFS(s.run, user.home, sysrun.Cred{UID: uint32(user.uid), GID: uint32(user.gid)})
-	if err != nil {
-		return err
-	}
-	var present []byte
-	switch info, err := os.Lstat(s.at(filepath.Join(user.home, authorizedKeys))); {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return err
-	case info.Size() > maxAuthorizedKeys:
-		return fmt.Errorf("%s is larger than %d bytes", authorizedKeys, maxAuthorizedKeys)
-	default:
-		if present, err = home.ReadTail(ctx, authorizedKeys, maxAuthorizedKeys); err != nil {
+// removeReplacedKeys takes the keys away that only an earlier run with other answers has
+// let in.
+func (s *Setup) removeReplacedKeys(ctx context.Context) error {
+	for len(s.record.Replaced) > 0 {
+		r := s.record.Replaced[0]
+		user, err := s.lookup(r.User)
+		if err != nil {
+			return err
+		}
+		switch {
+		case user == nil:
+		case r.Created:
+			if err := s.removeKey(ctx, *user, r.Key); err != nil {
+				return fmt.Errorf("remove the SSH key that an earlier run has given to %s: %w", r.User, err)
+			}
+			if r.User != s.record.AdminUser {
+				s.note(fmt.Sprintf("The user %s of an earlier run stays, but nobody can log in as him. To delete him, run: userdel --remove %s", r.User, r.User))
+			}
+		default:
+			// The earlier run may have ended before it got to the key.
+			if _, lines, err := s.linesOf(ctx, *user); err != nil {
+				return err
+			} else if slices.ContainsFunc(lines, func(line string) bool { return isKey(line, r.Key) }) {
+				s.note(fmt.Sprintf("The SSH key %s of an earlier run may still let somebody in as %s. If you do not want that, remove it from %s", r.Key, r.User, filepath.Join(user.home, authorizedKeys)))
+			}
+		}
+		next := *s.record
+		next.Replaced = slices.Clone(next.Replaced[1:])
+		if err := s.save(next); err != nil {
 			return err
 		}
 	}
-	wanted := strings.Fields(key.String())
+	return nil
+}
+
+// keysOf returns the authorized keys of a user, and his home directory. It works with
+// the permissions of the user, whose home directory may have anything in it.
+func (s *Setup) keysOf(ctx context.Context, user account) (home sysrun.SiteFS, present []byte, err error) {
+	if home, err = sysrun.NewSiteFS(s.run, user.home, sysrun.Cred{UID: uint32(user.uid), GID: uint32(user.gid)}); err != nil {
+		return home, nil, err
+	}
+	switch info, err := os.Lstat(s.at(filepath.Join(user.home, authorizedKeys))); {
+	case errors.Is(err, fs.ErrNotExist):
+		return home, nil, nil
+	case err != nil:
+		return home, nil, err
+	case info.Size() > maxAuthorizedKeys:
+		return home, nil, fmt.Errorf("%s is larger than %d bytes", authorizedKeys, maxAuthorizedKeys)
+	}
+	present, err = home.ReadTail(ctx, authorizedKeys, maxAuthorizedKeys)
+	return home, present, err
+}
+
+// isKey reports whether a line of the authorized keys has a key, without any options.
+func isKey(line string, key ident.SSHKey) bool {
+	fields, wanted := strings.Fields(line), strings.Fields(key.String())
+	return len(fields) >= 2 && slices.Equal(fields[:2], wanted[:2])
+}
+
+// addKey adds a key to those that the user has.
+func (s *Setup) addKey(ctx context.Context, user account, key ident.SSHKey) error {
+	home, present, err := s.keysOf(ctx, user)
+	if err != nil {
+		return err
+	}
 	for line := range strings.Lines(string(present)) {
-		if fields := strings.Fields(line); len(fields) >= 2 && slices.Equal(fields[:2], wanted[:2]) {
+		if isKey(line, key) {
 			return nil
 		}
 	}
@@ -400,6 +448,29 @@ func (s *Setup) addKey(ctx context.Context, user account, key ident.SSHKey) erro
 	}
 	s.note("Adding the SSH key")
 	return home.WriteFile(ctx, authorizedKeys, append(present, key.String()+"\n"...), 0o600)
+}
+
+// linesOf returns the lines of keysOf, also for a user without a home directory.
+func (s *Setup) linesOf(ctx context.Context, user account) (home sysrun.SiteFS, lines []string, err error) {
+	if ok, err := s.exists(user.home); !ok || err != nil {
+		return home, nil, err
+	}
+	home, present, err := s.keysOf(ctx, user)
+	return home, strings.SplitAfter(string(present), "\n"), err
+}
+
+// removeKey takes a key from the user, if he has it.
+func (s *Setup) removeKey(ctx context.Context, user account, key ident.SSHKey) error {
+	home, lines, err := s.linesOf(ctx, user)
+	if err != nil {
+		return err
+	}
+	left := slices.DeleteFunc(slices.Clone(lines), func(line string) bool { return isKey(line, key) })
+	if len(left) == len(lines) {
+		return nil
+	}
+	s.note("Removing the SSH key " + key.String() + " of an earlier run from " + user.name)
+	return home.WriteFile(ctx, authorizedKeys, []byte(strings.Join(left, "")), 0o600)
 }
 
 // setPassword gives a user a password.
