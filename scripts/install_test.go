@@ -194,6 +194,17 @@ func TestInstallSaysWhyTheRepositoryIsRefused(t *testing.T) {
 	}
 }
 
+// What restoring the files turns off must be on again for the rest.
+func TestInstallKeepsStoppingAtFailures(t *testing.T) {
+	s := newSandbox(t, "exit 0")
+	script := strings.Replace(s.script, "\tadd_repository\n", "\tadd_repository\n\techo \"options: $-\"\n", 1)
+	out, _, err := s.run(t, script)
+	options := regexp.MustCompile(`options: (\S+)`).FindStringSubmatch(out)
+	if err != nil || options == nil || !strings.Contains(options[1], "e") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
 // Ctrl-C or a dropped connection while apt reads the new repository.
 func TestInstallInterruptedPutsThePreviousFilesBack(t *testing.T) {
 	for _, signal := range []string{"INT", "TERM", "HUP"} {

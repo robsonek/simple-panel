@@ -52,8 +52,8 @@ restore_files() {
 	local file
 	# The terminal may be gone; nothing here may stop half-way.
 	trap '' INT TERM HUP PIPE
-	set +e
 	[[ -n $saved ]] || return 0
+	set +e
 	if [[ -n $unverified ]]; then
 		for file in "$keyring" "$preferences" "$source_list"; do
 			if [[ -e $saved/${file##*/} ]]; then
@@ -65,6 +65,7 @@ restore_files() {
 	fi
 	rm -rf "$saved"
 	saved=
+	set -e
 }
 
 # cause prints the first error or warning of apt, which says what is wrong.

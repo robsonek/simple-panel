@@ -111,6 +111,8 @@ func TestKeysAreNamedByFingerprintOnly(t *testing.T) {
 	for value, want := range map[string]string{
 		"": "SP_EXTRA_KEYS", "  ": "SP_EXTRA_KEYS", "xreleases@example.com": "fingerprint",
 		missing: missing, other + " " + missing: missing,
+		// Every one of the list counts, however it is separated.
+		other + "\n" + missing: missing, other + "\t" + missing: missing, "\n" + other + "\n\n" + missing + "\n": missing,
 	} {
 		c.env["SP_EXTRA_KEYS"] = value
 		c.refused(want)
@@ -172,10 +174,12 @@ func TestAKeyThatExpiredSinceTheLastRelease(t *testing.T) {
 	c.refused("SP_REPLACE_LOST_KEY")
 }
 
-func TestReleaseWarnings(t *testing.T) {
+// releasable is a committed checkout in which release.sh succeeds with the real
+// gpg and stubs for the rest.
+func releasable(t *testing.T) *checkout {
+	t.Helper()
 	c := newCheckout(t)
 	c.gpgHome()
-	c.env["SP_SIGNING_KEY"] = c.newKey("a@example.com", "30d")
 	// make deb: a file instead of a package, and a note of its keyring.
 	c.program("make", stub+`[ "$1" = deb ] || exit 0
 for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*) o=${arg#*=} ;; KEYRING=*) k=${arg#*=} ;; esac; done
@@ -186,6 +190,31 @@ cp "$k" "$dir/shipped.asc"
 	c.git("init", "-q")
 	c.git("add", "-A")
 	c.git("commit", "-qm", "x")
+	return c
+}
+
+// The subkey is what signs, so servers stop accepting releases when it expires.
+func TestReleaseWarnsOfAnExpiringSigningSubkey(t *testing.T) {
+	for _, subkey := range []string{"", "30d", "3y"} {
+		c := releasable(t)
+		key := c.newKey("a@example.com", "5y")
+		if subkey != "" {
+			c.tool("gpg", "--batch", "--quiet", "--passphrase", "", "--quick-add-key", key, "ed25519", "sign", subkey)
+		}
+		c.env["SP_SIGNING_KEY"] = key
+		out, err := c.run("release.sh", "1.0.0")
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if got, want := strings.Contains(out, "expires within a year"), subkey == "30d"; got != want {
+			t.Errorf("a subkey %q: warned %v, want %v\n%s", subkey, got, want, out)
+		}
+	}
+}
+
+func TestReleaseWarnings(t *testing.T) {
+	c := releasable(t)
+	c.env["SP_SIGNING_KEY"] = c.newKey("a@example.com", "30d")
 	out, err := c.run("release.sh", "1.0.0")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)

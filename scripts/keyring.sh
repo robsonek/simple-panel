@@ -31,7 +31,8 @@ out=$1
 [ -n "${SP_SIGNING_KEY:-}" ] || die "set SP_SIGNING_KEY to the fingerprint of the signing key"
 keys=$(fingerprint SP_SIGNING_KEY "$SP_SIGNING_KEY")
 if [ -n "${SP_EXTRA_KEYS+set}" ]; then
-	read -r -a extra <<<"$SP_EXTRA_KEYS" || true
+	# -d '' reads all lines; read then reports the end of the input.
+	read -r -d '' -a extra <<<"$SP_EXTRA_KEYS" || true
 	[ -n "${extra[0]:-}" ] || die "SP_EXTRA_KEYS is set but empty; unset it if there is no further key"
 	for key in "${extra[@]}"; do
 		key=$(fingerprint SP_EXTRA_KEYS "$key")

@@ -70,9 +70,11 @@ else
 	echo "WARNING: stop (Ctrl-C) and get it back from the web host first, see docs/releasing.md." >&2
 fi
 
-# The date is field 7 of a public key, in seconds.
+# The date is field 7 of a key or subkey, in seconds. A subkey counts if it
+# signs (field 12) and has not expired or been revoked (field 2).
 expiring=$(gpg --batch --with-colons --show-keys "$work/keyring.asc" |
-	awk -F: -v limit=$(($(date +%s) + 365 * 24 * 3600)) '/^pub/ && $7 != "" && $7 < limit {print $5}')
+	awk -F: -v limit=$(($(date +%s) + 365 * 24 * 3600)) \
+		'($1 == "pub" || $1 == "sub" && $12 ~ /s/ && $2 !~ /[er]/) && $7 != "" && $7 < limit {print $5}')
 [ -z "$expiring" ] ||
 	echo "WARNING: a key expires within a year: $(echo "$expiring" | tr '\n' ' ')see \"Extending the key\" in docs/releasing.md." >&2
 
