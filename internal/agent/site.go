@@ -21,9 +21,6 @@ import (
 const (
 	maxAliases = 50
 
-	// maxDomain is what "<domain>.json" leaves of the 255 bytes of a file name.
-	maxDomain = 255 - len(".json")
-
 	// panelDir is the directory of the panel within that of a site.
 	panelDir = ".sp"
 
@@ -41,8 +38,8 @@ func specPath(domain ident.Domain) string { return filepath.Join(specDir, domain
 
 // validate refuses a spec that no server could accept.
 func validate(spec api.SiteSpec) error {
-	if len(spec.Domain.String()) > maxDomain {
-		return rpc.Invalid(fmt.Sprintf("the domain is longer than %d characters", maxDomain))
+	if len(spec.Domain.String()) > api.MaxSiteDomain {
+		return rpc.Invalid(fmt.Sprintf("the domain is longer than %d characters", api.MaxSiteDomain))
 	}
 	if want := ident.DeriveSiteUser(spec.Domain); spec.User != want {
 		return rpc.Invalid(fmt.Sprintf("the user of %s must be %s", spec.Domain, want))
@@ -448,7 +445,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 
 // siteStatus implements api.OpSiteStatus.
 func (a *Agent) siteStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress) (api.SiteState, error) {
-	if len(ref.Domain.String()) > maxDomain {
+	if len(ref.Domain.String()) > api.MaxSiteDomain {
 		return api.SiteState{}, nil
 	}
 	for {
@@ -568,10 +565,11 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 			return nil, err
 		}
 		switch {
+		// Also during the second before systemd starts it again after it has ended
+		// without an error, as the site can tell it to.
 		case unit.failing():
 			add(service+" keeps failing", nil)
-		// PHP-FPM may have ended without an error, as the site can tell it to. Then
-		// the socket starts it again when it is needed.
+		// Between its end and that second only the socket is there.
 		case !socket.running() || !unit.enabled:
 			add(service+" is not running", nil)
 		}

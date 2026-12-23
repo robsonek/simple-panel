@@ -49,7 +49,7 @@ func TestInvalidSpecs(t *testing.T) {
 		"long domain": {func(s *api.SiteSpec) {
 			s.Domain = domain(t, strings.Repeat("a23456789.", 24)+"a23456789.a") // 251
 			s.User = ident.DeriveSiteUser(s.Domain)
-		}, "250"},
+		}, "longer than 243 characters"},
 		"51 aliases": {func(s *api.SiteSpec) {
 			for i := range 51 {
 				s.Aliases = append(s.Aliases, domain(t, fmt.Sprintf("x%d.a.test", i)))
@@ -90,8 +90,8 @@ func TestInvalidSpecs(t *testing.T) {
 
 func TestLongestDomain(t *testing.T) {
 	s := newServer(t)
-	spec := phpSite(t, strings.Repeat("a23456789.", 24)+"a2345678.a")
-	if n := len(spec.Domain.String()); n != 250 {
+	spec := phpSite(t, strings.Repeat("a23456789.", 24)+"a.a")
+	if n := len(spec.Domain.String()); n != api.MaxSiteDomain {
 		t.Fatalf("the domain has %d characters", n)
 	}
 	s.apply(spec)

@@ -14,6 +14,12 @@ const (
 	OpPHPList = "php.list"
 )
 
+// MaxSiteDomain is the length of the longest domain that a site can have. Files are named
+// after it, and a file name has at most 255 bytes: the longest one is that of the
+// settings of its certificate, "sp-DOMAIN.conf.new", which certbot creates. An alias can be
+// as long as any domain.
+const MaxSiteDomain = 255 - len("sp-.conf.new")
+
 // SiteKind says what answers the requests for a site.
 type SiteKind string
 
