@@ -1020,3 +1020,33 @@ func TestApplyProxyNeedsANameServer(t *testing.T) {
 		t.Errorf("present name servers = %q", got)
 	}
 }
+
+// The name servers can go while a proxy to a name exists: then its state says so.
+func TestAProxyThatLosesItsNameServer(t *testing.T) {
+	s := newServer(t)
+	named, address := proxySite(t, "name.test", "http://app.example.com"), proxySite(t, "address.test", "http://127.0.0.1:3000")
+	disabled := proxySite(t, "off.test", "http://app.example.com")
+	disabled.Enabled = false
+	for _, spec := range []api.SiteSpec{named, address, disabled} {
+		s.apply(spec)
+	}
+	if state := s.status(named); state.Attention != "" {
+		t.Fatalf("attention %q", state.Attention)
+	}
+	s.write("/etc/resolv.conf", "nameserver 169.254.169.254\n")
+	var said []string
+	if err := s.ensureNginxBase(t.Context(), func(m string) { said = append(said, m) }); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(said, func(m string) bool { return strings.HasPrefix(m, "Warning: ") && strings.HasSuffix(m, ": name.test") }) {
+		t.Errorf("said %q", said)
+	}
+	if state := s.status(named); !strings.Contains(state.Attention, "resolv.conf") || len(state.Drift) > 0 {
+		t.Errorf("state %+v", state)
+	}
+	for _, spec := range []api.SiteSpec{address, disabled} {
+		if state := s.status(spec); state.Attention != "" {
+			t.Errorf("%s: attention %q", spec.Domain, state.Attention)
+		}
+	}
+}
