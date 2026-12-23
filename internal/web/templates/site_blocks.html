@@ -90,7 +90,7 @@
 </fieldset>
 <fieldset data-kinds="proxy">
   {{template "field" (args "name" "proxy" "label" "Forward requests to" "value" .Proxy "optional" true "error" .Errors.proxy
-    "hint" "Scheme, host and port, for example http://127.0.0.1:3000")}}
+    "hint" "Scheme, host and port, for example http://127.0.0.1:3000. An application on this server has to run as a service of its own: PHP, cron jobs and SSH sessions of a site cannot listen on a port. Every site here can connect to it directly, without the restrictions of this one, past its password for example. A name is looked up again and again: whoever controls its DNS can have it lead to other addresses, also inside of this server and its network.")}}
   {{template "checkbox" (args "name" "any_certificate" "label" "Accept any certificate" "checked" .AnyCertificate "optional" true "error" .Errors.any_certificate
     "hint" "Only matters for https. Turn it on only for a target that you trust and that has no valid certificate, for example a self-signed one: whoever gets in between can then read and change everything that is sent, passwords included. Without it, the certificate has to be valid for the name or address above.")}}
 </fieldset>
