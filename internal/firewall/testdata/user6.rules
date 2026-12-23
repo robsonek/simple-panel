@@ -1,0 +1,23 @@
+### tuple ### limit_log any 23 ::/0 any ::/0 in
+### tuple ### allow tcp 20:30,40 ::/0 any ::/0 in
+### tuple ### allow tcp 22 ::/0 any ::/0 OpenSSH - in
+### tuple ### allow any 22 ::/0 any ::/0 in_eth0
+### tuple ### allow any 22 ::/0 any 2001:db8::/32 in
+### tuple ### allow udp 99 ::/0 53 ::/0 in
+### tuple ### allow tcp 24 ::/0 any ::/0 in
+### tuple ### deny any 25 ::/0 any ::/0 in
+### tuple ### allow tcp 26 ::/0 any ::/0 out
+### tuple ### allow any any ::/0 any ::/0 in
+### tuple ### route:allow any 28 ::/0 any ::/0 in
+### tuple ### deny_log-all tcp 77 ::/0 any ::/0 in
+### tuple ### allow tcp 22 ::/0 any ::/0 in comment=697473206d696e65
+### tuple ### allow tcp 2200 ::/0 any ::/0 My%20SSH - in
+### tuple ### allow any 53 ::/0 any ::/0 My%20SSH - in
+### tuple ### deny udp any ::/0 any ::/0 in
+### tuple ### deny any any ::/0 any ::/0 in_eth0
+### tuple ### allow udp 1000:1010 ::/0 any ::/0 in_eth0
+### tuple ### deny any 77 ::/0 any ::/0 out
+### tuple ### allow tcp 22 2001:db8::2 5 2001:db8::1 OpenSSH - in
+### tuple ### limit tcp 2222 ::/0 any ::/0 in comment=782079
+### tuple ### deny ah any ::/0 any ::/0 in
+### tuple ### allow udp 1,2,3 ::/0 any ::/0 in
