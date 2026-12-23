@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,6 +65,14 @@ func (a *Agent) deleteSite(ctx context.Context, ref api.SiteRef, p rpc.Progress)
 		// These belong to root, so the site could not put anything into them.
 		{"Deleting logs and certificates", removeAll(siteLogs(domain))},
 		{"", removeAll(filepath.Dir(certificatePath(domain)))},
+		{"", func() error { return a.remove(markerPath(tlsMarker(domain))) }},
+		{"", func() error {
+			if err := a.forgetCertificate(ctx, domain); err != nil {
+				slog.Warn("cannot delete a certificate of certbot yet", "site", domain.String(), "error", err)
+				p("certbot still has the certificate of the site. The panel deletes it later by itself.")
+			}
+			return nil
+		}},
 		{"", func() error { return a.remove(specPath(domain)) }},
 		{"", func() error {
 			delete(accts.Users, user)

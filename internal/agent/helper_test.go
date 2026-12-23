@@ -112,6 +112,8 @@ type server struct {
 	hang func(line string) bool
 	// held are the lock files that a package manager holds.
 	held map[string]bool
+	// certbot does what certbot does.
+	certbot func(sysruntest.Call) (sysrun.Result, error)
 }
 
 func newServer(t *testing.T) *server {
@@ -137,7 +139,7 @@ func newServer(t *testing.T) *server {
 	} {
 		s.write(path, content)
 	}
-	for _, dir := range []string{"/var/lib", "/var/log", unitDir} {
+	for _, dir := range []string{"/var/lib", "/var/log", "/run", unitDir} {
 		if err := os.MkdirAll(s.at(dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -227,6 +229,8 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		return sysrun.Result{Stderr: s.warning}, nil
 	case "/usr/bin/dpkg-query":
 		return sysrun.Result{Stdout: s.dpkg}, nil
+	case certbot:
+		return s.certbot(c)
 	case journalctl:
 		return sysrun.Result{Stdout: s.journal}, nil
 	case systemctl:

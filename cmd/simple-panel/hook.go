@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	operations "github.com/robsonek/simple-panel/internal/agent"
@@ -15,17 +16,30 @@ const (
 	hookTimeout = 30 * time.Second
 	// refreshTimeout bounds the restarts, see simple-panel-refresh.service.
 	refreshTimeout = 20 * time.Minute
+	// renewedTimeout bounds how long the hook of certbot waits for the agent. The
+	// agent finds what it has missed.
+	renewedTimeout = 5 * time.Minute
 )
 
 // hookCommand runs "hook post-dpkg", which apt calls after dpkg, see
-// packaging/99simple-panel-apt, and "hook refresh", which the timer that it arms
-// starts. Only a wrong call makes it fail: apt must go on.
+// packaging/99simple-panel-apt, "hook refresh", which the timer that it arms
+// starts, and "hook cert-renewed", which certbot calls after a renewal. The first
+// two only fail if the call is wrong: apt must go on.
 func hookCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 || args[0] != "post-dpkg" && args[0] != "refresh" {
+	if len(args) != 1 || args[0] != "post-dpkg" && args[0] != "refresh" && args[0] != "cert-renewed" {
 		fmt.Fprintln(stderr, usage)
 		return 2
 	}
 	a := operations.New(sysrun.Exec{})
+	if args[0] == "cert-renewed" {
+		ctx, cancel := context.WithTimeout(ctx, renewedTimeout)
+		defer cancel()
+		if err := a.CertRenewed(ctx, os.Getenv("RENEWED_LINEAGE")); err != nil {
+			fmt.Fprintln(stderr, "simple-panel: nginx does not use the renewed certificate yet, the agent tries again within 15 minutes:", err)
+			return 1
+		}
+		return 0
+	}
 	if args[0] == "post-dpkg" {
 		ctx, cancel := context.WithTimeout(ctx, hookTimeout)
 		defer cancel()

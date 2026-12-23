@@ -55,9 +55,18 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 		return err
 	}
 	server := rpc.NewServer(uint32(uid), log)
-	operations.New(sysrun.Exec{}).Register(server)
+	a := operations.New(sysrun.Exec{})
+	a.Register(server)
+	ctx, cancel := context.WithCancel(ctx)
+	certificates := make(chan struct{})
+	go func() {
+		defer close(certificates)
+		a.KeepCertificates(ctx)
+	}()
 	log.Info("listening", "socket", ln.Addr().String(), "user", userName)
 	err = server.Serve(ctx, ln)
+	cancel()
+	<-certificates
 	log.Info("stopped")
 	return err
 }

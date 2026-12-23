@@ -5,6 +5,7 @@ package vm
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -35,6 +36,7 @@ const (
 	devAgent   = "simple-panel-agent.service"
 	devServe   = "simple-panel.service"
 	devProgram = "/usr/bin/simple-panel"
+	devACME    = "/etc/simple-panel/acme-server"
 )
 
 // devMain starts the agent and the web process, or starts them again with a new
@@ -46,6 +48,12 @@ func devMain(listen string) error {
 	exec.CommandContext(ctx, "cloud-init", "status", "--wait").Run()
 	if err := agent.EnsureNginxBase(ctx, sysrun.Exec{}, nil); err != nil {
 		return err
+	}
+	// Whatever domain somebody tries here, the real Let's Encrypt is not asked.
+	if _, err := os.Stat(devACME); errors.Is(err, os.ErrNotExist) {
+		if err := os.WriteFile(devACME, []byte("https://localhost:14000/dir\n"), 0o644); err != nil {
+			return err
+		}
 	}
 	if err := ensurePanelUser(); err != nil {
 		return err

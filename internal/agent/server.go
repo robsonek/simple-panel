@@ -11,12 +11,13 @@ import (
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
 // SetupPath is where "simple-panel setup" keeps what it was told. The agent only
-// reads the domain of the panel there.
+// reads the domain of the panel and the e-mail address there.
 const SetupPath = configDir + "/setup.json"
 
 // serverStatus implements api.OpServerStatus.
@@ -44,18 +45,23 @@ func (a *Agent) memoryMB() int {
 	return 0
 }
 
-// panelDomain returns the domain at which the panel answers, or "".
-func (a *Agent) panelDomain() (string, error) {
+// panelSetup is what the agent needs of SetupPath. Before the setup it is empty.
+type panelSetup struct {
+	Domain ident.Domain `json:",omitzero"` // at which the panel answers, or unset
+	Email  string       // for Let's Encrypt
+}
+
+func (a *Agent) panelSetup() (panelSetup, error) {
+	var setup panelSetup
 	data, err := os.ReadFile(a.at(SetupPath))
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil
+		return setup, nil
 	}
 	if err != nil {
-		return "", err
+		return setup, err
 	}
-	var setup struct{ Domain string }
 	if err := json.Unmarshal(data, &setup); err != nil {
-		return "", fmt.Errorf("%s: %w", SetupPath, err)
+		return panelSetup{}, fmt.Errorf("%s: %w", SetupPath, err)
 	}
-	return setup.Domain, nil
+	return setup, nil
 }

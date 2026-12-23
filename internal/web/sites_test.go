@@ -209,6 +209,7 @@ func TestCreateASiteOfEachKind(t *testing.T) {
 			want := api.SiteSpec{
 				Domain: domain("a.example"), User: ident.DeriveSiteUser(domain("a.example")), Kind: tt.kind,
 				Aliases: []ident.Domain{domain("www.a.example")}, PublicDir: dir, Enabled: true, PHP: tt.php, Proxy: tt.proxy,
+				TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt},
 			}
 			if !reflect.DeepEqual(site.Spec, want) {
 				t.Errorf("spec %+v\nwant %+v", site.Spec, want)

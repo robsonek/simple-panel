@@ -9,13 +9,13 @@ import (
 
 func TestHook(t *testing.T) {
 	// This machine is not set up, so there is nothing to do.
-	for _, name := range []string{"post-dpkg", "refresh"} {
+	for _, name := range []string{"post-dpkg", "refresh", "cert-renewed"} {
 		var out, errOut strings.Builder
 		if code := run([]string{"hook", name}, nil, &out, &errOut); code != 0 || out.String()+errOut.String() != "" {
 			t.Errorf("%s: exit %d, %q %q", name, code, out.String(), errOut.String())
 		}
 	}
-	for _, args := range [][]string{{"hook"}, {"hook", "pre-dpkg"}, {"hook", "post-dpkg", "x"}} {
+	for _, args := range [][]string{{"hook"}, {"hook", "pre-dpkg"}, {"hook", "post-dpkg", "x"}, {"hook", "cert-renewed", "x"}} {
 		if code := run(args, nil, io.Discard, io.Discard); code != 2 {
 			t.Errorf("%v: exit %d", args, code)
 		}

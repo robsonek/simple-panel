@@ -1259,12 +1259,23 @@ func TestSaturatedSiteDoesNotStopOthers(t *testing.T) {
 			}
 		}
 	}
+	challenge := "/var/lib/simple-panel/acme/.well-known/acme-challenge"
+	if err := os.MkdirAll(challenge, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(challenge+"/token", []byte("proof"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	flood(t, "proxy.test", "/", 6000)
 	checkB("the proxy saturated")
 	flood(t, "a.test", "/slow.php", 6000)
 	checkB("a and the proxy saturated")
 	if x, err := request("http://proxy.test/", nil); err != nil || x.status != 503 {
 		t.Errorf("a further request to the proxy: %d, %v, want 503", x.status, err)
+	}
+	// Even then its certificate can be renewed.
+	if x, err := request("http://proxy.test/.well-known/acme-challenge/token", nil); err != nil || x.status != 200 || x.body != "proof" {
+		t.Errorf("an ACME challenge of the proxy: %d %q, %v", x.status, x.body, err)
 	}
 }
 

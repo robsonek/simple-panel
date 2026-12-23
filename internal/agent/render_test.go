@@ -28,7 +28,7 @@ func TestVhostGolden(t *testing.T) {
 		"proxy-name":    proxySite(t, "proxy.test", "https://app.example.com"),
 		"disabled":      disabled,
 	} {
-		conf := vhostFile(spec)
+		conf := vhostFile(spec, certificateUse{path: certificatePath(spec.Domain)})
 		golden(t, "vhost-"+name+".conf", conf.data)
 		if want := "/etc/simple-panel/nginx/sites/" + spec.Domain.String() + ".conf"; conf.path != want {
 			t.Errorf("%s: path %s, want %s", name, conf.path, want)
@@ -50,7 +50,7 @@ func TestProxyTargetsThatNeedNoLookup(t *testing.T) {
 		"http://localhost.example":  true,
 		"https://app.example.com":   true,
 	} {
-		conf := string(vhostFile(proxySite(t, "a.test", target)).data)
+		conf := string(vhostFile(proxySite(t, "a.test", target), certificateUse{}).data)
 		if got := strings.Contains(conf, "proxy_pass $proxy_target;"); got != byName {
 			t.Errorf("%s: looked up while running = %v, want %v", target, got, byName)
 		}
@@ -79,5 +79,16 @@ func TestResolvers(t *testing.T) {
 	got, err := s.resolvers()
 	if want := "192.0.2.1 [2001:db8::53]"; err != nil || strings.Join(got, " ") != want {
 		t.Errorf("resolvers = %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestVhostWithRedirectGolden(t *testing.T) {
+	spec := staticSite(t, "static.test")
+	use := certificateUse{path: letsencryptPath(spec.Domain), redirect: true}
+	golden(t, "vhost-redirect.conf", vhostFile(spec, use).data)
+	// A disabled site answers with 503 everywhere.
+	spec.Enabled = false
+	if conf := string(vhostFile(spec, use).data); strings.Contains(conf, "301") {
+		t.Errorf("a disabled site redirects:\n%s", conf)
 	}
 }

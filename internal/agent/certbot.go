@@ -1,0 +1,396 @@
+package agent
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+const (
+	certbot    = "/usr/bin/certbot"
+	systemdCat = "/usr/bin/systemd-cat"
+
+	// certbotLog is how journalctl finds the output of certbot.
+	certbotLog = "simple-panel-certbot"
+
+	letsencryptDir = "/etc/letsencrypt"
+	lineagePrefix  = "sp-" // of the names that certbot has for certificates of the panel
+	renewalHook    = letsencryptDir + "/renewal-hooks/deploy/simple-panel"
+
+	// acmeServerFile has the address of another ACME server than that of Let's
+	// Encrypt, for example of its staging environment. Only root can create it.
+	acmeServerFile = configDir + "/acme-server"
+	defaultACME    = "https://acme-v02.api.letsencrypt.org/directory"
+
+	// maxCertifiedName is what certbot can make file names of.
+	maxCertifiedName = 240
+
+	orderLimit = 3 * time.Minute // for one run of certbot
+
+	recordDir = stateDir + "/tls"
+
+	// maxFailures is how many orders of a site may fail within failureWindow. The
+	// limit of Let's Encrypt is 5 for a name.
+	maxFailures   = 3
+	failureWindow = time.Hour
+	refusedFor    = 24 * time.Hour
+)
+
+// certificateRecord is what the agent remembers about the orders for a site or
+// the panel. It has to survive a restart, or that would start the count again.
+type certificateRecord struct {
+	Checked time.Time
+	Names   []nameCheck // as they were then
+
+	Attempts []time.Time // orders that failed, or whose end nobody has seen
+	Failures int         // in a row
+	Error    string      // of the last order, "" if it did not fail
+
+	// Refused are aliases that made an order fail, and when. The loop leaves them
+	// out for refusedFor, so that the other names get their certificate.
+	Refused map[string]refusedName `json:",omitempty"`
+}
+
+type refusedName struct {
+	At     time.Time
+	Reason string
+}
+
+func recordPath(domain ident.Domain) string {
+	return filepath.Join(recordDir, domain.String()+".json")
+}
+
+func (a *Agent) loadRecord(domain ident.Domain) (*certificateRecord, error) {
+	r := new(certificateRecord)
+	data, err := os.ReadFile(a.at(recordPath(domain)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return r, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, r); err != nil {
+		return nil, fmt.Errorf("%s: %w", recordPath(domain), err)
+	}
+	return r, nil
+}
+
+func (a *Agent) saveRecord(domain ident.Domain, r *certificateRecord) error {
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := a.ensureDir(recordDir, 0o700, 0, 0); err != nil {
+		return err
+	}
+	return a.writeFile(file{path: recordPath(domain), data: append(data, '\n'), mode: 0o600})
+}
+
+// blockedUntil returns when the next order may be placed, or the zero time if one
+// may be now.
+func (r *certificateRecord) blockedUntil(now time.Time) time.Time {
+	recent := slices.DeleteFunc(slices.Clone(r.Attempts), func(at time.Time) bool { return at.After(now) || now.Sub(at) >= failureWindow })
+	if len(recent) < maxFailures {
+		return time.Time{}
+	}
+	return recent[len(recent)-maxFailures].Add(failureWindow)
+}
+
+// nextByItself returns when the agent places the next order without being asked:
+// after each failure in a row it waits twice as long, for up to a day. Let's
+// Encrypt stops to serve accounts whose orders fail for weeks.
+func (r *certificateRecord) nextByItself(now time.Time) time.Time {
+	if r.Failures == 0 || len(r.Attempts) == 0 {
+		return time.Time{}
+	}
+	next := r.Attempts[len(r.Attempts)-1].Add(min(checkEvery<<min(r.Failures-1, 10), 24*time.Hour))
+	if blocked := r.blockedUntil(now); blocked.After(next) {
+		next = blocked
+	}
+	if !next.After(now) {
+		return time.Time{}
+	}
+	return next
+}
+
+// orderError is why there is no certificate.
+type orderError struct {
+	message string
+	free    bool              // nobody was asked for one, so it does not count
+	names   map[string]string // the reason by name, if some of them are the reason
+}
+
+func (e *orderError) Error() string { return e.message }
+
+func lineageName(domain ident.Domain) string { return lineagePrefix + domain.String() }
+
+func renewalConf(domain ident.Domain) string {
+	return letsencryptDir + "/renewal/" + lineageName(domain) + ".conf"
+}
+
+// lineage is what certbot has for a domain.
+type lineage struct {
+	exists  bool // completely
+	server  string
+	webroot string
+}
+
+// readLineage reads the configuration for renewals. certbot creates that file
+// empty, and fills it in after all others of the lineage.
+func (a *Agent) readLineage(domain ident.Domain) (lineage, error) {
+	data, err := os.ReadFile(a.at(renewalConf(domain)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return lineage{}, nil
+	}
+	if err != nil {
+		return lineage{}, err
+	}
+	var l lineage
+	for line := range strings.Lines(string(data)) {
+		key, value, _ := strings.Cut(line, "=")
+		switch value = strings.TrimSpace(value); strings.TrimSpace(key) {
+		case "fullchain":
+			l.exists = true
+		case "server":
+			l.server = value
+		case "webroot_path":
+			l.webroot = strings.TrimSuffix(value, ",")
+		}
+	}
+	return l, nil
+}
+
+// removeHalfLineage deletes what is left of an order that was killed while certbot
+// created its files. certbot would refuse the name for ever.
+func (a *Agent) removeHalfLineage(domain ident.Domain) error {
+	l, err := a.readLineage(domain)
+	if err != nil || l.exists {
+		return err
+	}
+	var errs []error
+	for _, path := range lineageFiles(domain) {
+		errs = append(errs, os.RemoveAll(a.at(path)))
+	}
+	return errors.Join(errs...)
+}
+
+// lineageFiles are all places where certbot keeps something about a domain, that
+// by which it knows of the others last.
+func lineageFiles(domain ident.Domain) []string {
+	name := lineageName(domain)
+	return []string{letsencryptDir + "/live/" + name, letsencryptDir + "/archive/" + name, renewalConf(domain)}
+}
+
+// acmeServer returns the address of the ACME server.
+func (a *Agent) acmeServer() (string, error) {
+	info, err := os.Lstat(a.at(acmeServerFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return defaultACME, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	uid, _ := a.owner(0, 0)
+	if st, ok := info.Sys().(*syscall.Stat_t); !ok || !info.Mode().IsRegular() || int(st.Uid) != uid || info.Mode().Perm()&0o022 != 0 {
+		return "", &orderError{message: acmeServerFile + " must be a file that only root can change", free: true}
+	}
+	data, err := os.ReadFile(a.at(acmeServerFile))
+	if err != nil {
+		return "", err
+	}
+	address := strings.TrimSpace(string(data))
+	if u, err := url.Parse(address); err != nil || u.Scheme != "https" || u.Host == "" || strings.ContainsAny(address, " \t\n") {
+		return "", &orderError{message: acmeServerFile + " must have one address that begins with https://", free: true}
+	}
+	return address, nil
+}
+
+//go:embed templates/cert-renewed.sh
+var renewalHookScript []byte
+
+// ensureRenewalHook has certbot call the panel after a renewal. The package does
+// not ship the file, because sites outlive the panel.
+func (a *Agent) ensureRenewalHook() error {
+	hook := file{path: renewalHook, data: renewalHookScript, mode: 0o755}
+	if wrong, err := a.check(hook); err != nil || wrong == "" {
+		return err
+	}
+	if err := os.MkdirAll(a.at(filepath.Dir(renewalHook)), 0o755); err != nil {
+		return err
+	}
+	return a.writeFile(hook)
+}
+
+// runCertbot orders a certificate for exactly these names. The caller has
+// certbotLock and has looked at the limits.
+func (a *Agent) runCertbot(ctx context.Context, domain ident.Domain, names []string, server, email string, replace bool) error {
+	if ok, err := a.exists(certbot); err != nil {
+		return err
+	} else if !ok {
+		return &orderError{message: "certbot is not installed on this server", free: true}
+	}
+	// One that a killed agent has left behind may still run.
+	busy := &orderError{message: "certbot is busy with another certificate", free: true}
+	if locked, err := a.locked(letsencryptDir + "/.certbot.lock"); err != nil {
+		return err
+	} else if locked {
+		return busy
+	}
+	if err := errors.Join(a.removeHalfLineage(domain), a.ensureRenewalHook()); err != nil {
+		return err
+	}
+	args := []string{"certonly", "--non-interactive", "--agree-tos"}
+	if email != "" {
+		args = append(args, "--email", email)
+	} else {
+		args = append(args, "--register-unsafely-without-email")
+	}
+	args = append(args, "--webroot", "--webroot-path", acmeDir, "--cert-name", lineageName(domain), "--key-type", "ecdsa", "--server", server,
+		// Without a hook: certbot would call the panel, which has the lock that the
+		// hook waits for.
+		"--keep-until-expiring", "--renew-with-new-domains", "--no-directory-hooks")
+	if replace {
+		args = append(args, "--force-renewal")
+	}
+	for _, name := range names {
+		args = append(args, "-d", name)
+	}
+	ctx, cancel := context.WithTimeout(ctx, orderLimit)
+	defer cancel()
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: certbot, Args: args})
+	output := strings.TrimSpace(res.Stdout + "\n" + res.Stderr)
+	a.toJournal(ctx, certbotLog, output)
+	var exit *sysrun.ExitError
+	switch {
+	case err == nil:
+		return nil
+	case strings.Contains(output, "Another instance of Certbot is already running"):
+		return busy
+	case errors.As(err, &exit):
+		message, names := explainCertbot(output)
+		return &orderError{message: message, names: names}
+	case errors.Is(err, context.DeadlineExceeded):
+		return &orderError{message: fmt.Sprintf("certbot did not finish within %d minutes", int(orderLimit.Minutes()))}
+	}
+	return err
+}
+
+// toJournal writes text to the journal, one entry per line.
+func (a *Agent) toJournal(ctx context.Context, identifier, text string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if _, err := a.run.Run(ctx, sysrun.Cmd{Path: systemdCat, Args: []string{"--identifier=" + identifier}, Stdin: strings.NewReader(text + "\n")}); err != nil {
+		slog.Warn("cannot write to the journal", "error", err)
+	}
+}
+
+var (
+	challengeFailure = regexp.MustCompile(`(?m)^\s*Domain:\s*(\S+)\s*\n\s*Type:\s*(\S+)\s*\n\s*Detail:\s*(.*)$`)
+	retryAfter       = regexp.MustCompile(`retry after (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC)`)
+)
+
+// explainCertbot turns the output of a failed certbot into a short message. If
+// single names are the reason, it returns what is wrong with each.
+func explainCertbot(output string) (message string, names map[string]string) {
+	var reasons []string
+	failures := challengeFailure.FindAllStringSubmatch(output, -1)
+	names = map[string]string{}
+	for _, m := range failures {
+		name, detail := m[1], strings.TrimSuffix(tail(m[3]), ".")
+		if len(detail) > 300 {
+			detail = strings.ToValidUTF8(detail[:300], "") + "..."
+		}
+		var reason string
+		switch m[2] {
+		case "dns":
+			reason = fmt.Sprintf("Let's Encrypt found no usable DNS record for %s.", name)
+		case "connection":
+			reason = fmt.Sprintf("Let's Encrypt could not connect to %s on port 80. A firewall, for example that of your provider, may block it.", name)
+		case "unauthorized":
+			reason = fmt.Sprintf("Let's Encrypt got another answer from %s than this server gives. Another server or a proxy may answer for it.", name)
+		case "caa":
+			reason = fmt.Sprintf("The CAA record of %s does not allow Let's Encrypt to issue certificates.", name)
+		default:
+			reason = fmt.Sprintf("Let's Encrypt refused %s: %s.", name, detail)
+		}
+		names[name] = reason
+		reasons = append(reasons, reason)
+	}
+	if more := len(reasons) - 3; more > 0 {
+		reasons = append(reasons[:3], fmt.Sprintf("There are %d more names with a problem.", more))
+	}
+	if len(reasons) > 0 {
+		return strings.Join(reasons, " "), names
+	}
+	return explainOutput(output), nil
+}
+
+// explainOutput is for failures that are not about single names.
+func explainOutput(output string) string {
+	has := func(parts ...string) bool {
+		return slices.ContainsFunc(parts, func(part string) bool { return strings.Contains(output, part) })
+	}
+	switch {
+	case has("too many certificates", "too many failed authorizations", "too many requests", "rateLimited", "too many new orders"):
+		if m := retryAfter.FindStringSubmatch(output); m != nil {
+			return "Let's Encrypt accepts no more orders for these names for now, retry after " + m[1] + "."
+		}
+		return "Let's Encrypt accepts no more orders for now."
+	case has("Cannot issue for", "forbidden by policy", "policy forbids", "rejectedIdentifier", "will not issue certificates for"):
+		return "Let's Encrypt does not issue certificates for these names."
+	case has("contact email", "invalidContact", "is not a valid e-mail address", "invalid email"):
+		return "Let's Encrypt does not accept the e-mail address that was given to the setup."
+	case has("Max retries exceeded", "Connection refused", "Name or service not known", "Temporary failure in name resolution", "NewConnectionError", "Read timed out"):
+		return "This server cannot reach Let's Encrypt."
+	case has("internal error", "down for maintenance", "serverInternal"):
+		return "Let's Encrypt has a problem of its own at the moment."
+	}
+	return "certbot failed. What it said is in the journal of the server: journalctl -t " + certbotLog
+}
+
+// deleteLineage has certbot forget a certificate. The caller has certbotLock.
+func (a *Agent) deleteLineage(ctx context.Context, domain ident.Domain) error {
+	left := false
+	for _, path := range lineageFiles(domain) {
+		ok, err := a.exists(path)
+		if err != nil {
+			return err
+		}
+		left = left || ok
+	}
+	if !left {
+		return nil
+	}
+	l, err := a.readLineage(domain)
+	if err != nil {
+		return err
+	}
+	if !l.exists {
+		if locked, err := a.locked(letsencryptDir + "/.certbot.lock"); err != nil || locked {
+			return errors.Join(err, errors.New("certbot is at work"))
+		}
+		return a.removeHalfLineage(domain)
+	}
+	if ok, err := a.exists(certbot); err != nil || !ok {
+		return errors.Join(err, errors.New("certbot is not installed"))
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	_, err = a.run.Run(ctx, sysrun.Cmd{Path: certbot, Args: []string{"delete", "--non-interactive", "--cert-name", lineageName(domain)}})
+	return withStderr(err)
+}

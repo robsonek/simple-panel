@@ -2,7 +2,6 @@ package setup
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -26,11 +25,11 @@ const (
 
 	// No domain is called "panel", because it has no dot, so these are never in
 	// the way of a site.
-	panelConf = configDir + "/nginx/sites/panel.conf"
+	panelConf = agent.PanelVhost
 
 	// panelCertificate has the certificate and its key. nginx only needs a reload
 	// after another one was put in its place.
-	panelCertificate = configDir + "/tls/panel/certificate.pem"
+	panelCertificate = agent.PanelCertificate
 
 	gatePasswords = configDir + "/gate.htpasswd"
 	allowList     = configDir + "/nginx/panel-access.conf"
@@ -48,11 +47,28 @@ const (
 // panel makes nginx answer on port 8443. Until there is a file with a password,
 // it lets nobody in.
 func (s *Setup) panel(ctx context.Context) error {
-	renewed, err := s.certificate()
-	if err != nil {
-		return err
-	}
-	conf := render("panel.conf", map[string]any{
+	return s.exclusively(ctx, s.run, func() error {
+		renewed, err := s.certificate()
+		if err != nil {
+			return err
+		}
+		conf := s.panelConf()
+		present, err := os.ReadFile(s.at(panelConf))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if !s.due(renewed || string(present) != string(conf)) {
+			return nil
+		}
+		return agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+			uid, gid := s.owner(0, 0)
+			return txn.WriteOwned(s.at(panelConf), conf, 0o644, uid, gid)
+		})
+	})
+}
+
+func (s *Setup) panelConf() []byte {
+	return render("panel.conf", map[string]any{
 		"Domain":           s.record.Domain.String(),
 		"Certificate":      panelCertificate,
 		"AccessLog":        accessLog,
@@ -61,17 +77,6 @@ func (s *Setup) panel(ctx context.Context) error {
 		"Passwords":        gatePasswords,
 		"Socket":           panelSocket,
 		"ACMEDir":          acmeDir,
-	})
-	present, err := os.ReadFile(s.at(panelConf))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if !s.due(renewed || string(present) != string(conf)) {
-		return nil
-	}
-	return agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
-		uid, gid := s.owner(0, 0)
-		return txn.WriteOwned(s.at(panelConf), conf, 0o644, uid, gid)
 	})
 }
 
@@ -82,6 +87,18 @@ func (s *Setup) certificate() (changed bool, err error) {
 		return false, nil
 	}
 	s.note("Creating a self-signed certificate")
+	data, err := s.selfSigned()
+	if err != nil {
+		return false, err
+	}
+	if err := os.MkdirAll(s.at(filepath.Dir(panelCertificate)), 0o700); err != nil {
+		return false, err
+	}
+	return s.ensure(panelCertificate, data, 0o600, 0)
+}
+
+// selfSigned returns a new certificate for the domain and the address.
+func (s *Setup) selfSigned() ([]byte, error) {
 	var names []string
 	if domain := s.record.Domain.String(); domain != "" {
 		names = []string{domain}
@@ -90,16 +107,9 @@ func (s *Setup) certificate() (changed bool, err error) {
 	if address, err := s.address(); err == nil {
 		addresses = []net.IP{address.AsSlice()}
 	} else if len(names) == 0 {
-		return false, err
+		return nil, err
 	}
-	data, err := agent.SelfSigned(names, addresses, time.Now())
-	if err != nil {
-		return false, err
-	}
-	if err := os.MkdirAll(s.at(filepath.Dir(panelCertificate)), 0o700); err != nil {
-		return false, err
-	}
-	return s.ensure(panelCertificate, data, 0o600, 0)
+	return agent.SelfSigned(names, addresses, time.Now())
 }
 
 func (s *Setup) usableCertificate() bool {
@@ -114,11 +124,6 @@ func (s *Setup) usableCertificate() bool {
 func (s *Setup) loadCertificate() (tls.Certificate, error) {
 	path := s.at(panelCertificate)
 	return tls.LoadX509KeyPair(path, path)
-}
-
-// fingerprint is the SHA-256 fingerprint as browsers show it.
-func fingerprint(pair tls.Certificate) string {
-	return strings.ReplaceAll(fmt.Sprintf("% X", sha256.Sum256(pair.Certificate[0])), " ", ":")
 }
 
 // serverAddress returns the address that the server uses for connections to the

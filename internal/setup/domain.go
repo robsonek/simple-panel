@@ -1,0 +1,109 @@
+package setup
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// SetDomain gives the panel a domain, or another one. It still answers at the
+// address of the server.
+func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
+	if err := s.loadFinished(); err != nil {
+		return err
+	}
+	// Meanwhile no site can get the name.
+	if err := s.exclusively(ctx, s.run, func() error { return s.changeDomain(ctx, name) }); err != nil {
+		return err
+	}
+	if err := s.trustedCertificate(ctx); err != nil {
+		return err
+	}
+	// nginx reloads in the background.
+	if err := s.checkPanel(ctx, ""); err != nil {
+		return err
+	}
+	pair, err := s.loadCertificate()
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "The panel answers at these addresses now:\n")
+	for _, url := range s.panelURLs() {
+		fmt.Fprintf(&b, "  %s/\n", url)
+	}
+	if pair.Leaf.Issuer.String() == pair.Leaf.Subject.String() {
+		fmt.Fprintf(&b, "Its certificate is self-signed, so the browser warns. Compare the SHA-256 fingerprint before you continue:\n  %s\n", agent.Fingerprint(pair.Leaf))
+	}
+	_, err = fmt.Fprint(s.out, b.String())
+	return err
+}
+
+// changeDomain changes the record, by which the agent knows that no site can have
+// the name, together with what nginx has of it.
+func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
+	site, err := s.nameOwner(s.run, name)
+	if err != nil {
+		return err
+	}
+	if site != "" {
+		return fmt.Errorf("%s belongs to the site %s, so the panel cannot have it", name, site)
+	}
+	previous, next := s.record, *s.record
+	next.Domain = name
+	s.record = &next // for what is written below
+	err = agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+		uid, gid := s.owner(0, 0)
+		record, err := next.encode()
+		if err != nil {
+			return err
+		}
+		if err := txn.WriteOwned(s.at(agent.SetupPath), record, 0o600, uid, gid); err != nil {
+			return err
+		}
+		if !s.usableCertificate() {
+			certificate, err := s.selfSigned()
+			if err != nil {
+				return err
+			}
+			if err := os.MkdirAll(s.at(filepath.Dir(panelCertificate)), 0o700); err != nil {
+				return err
+			}
+			if err := txn.WriteOwned(s.at(panelCertificate), certificate, 0o600, uid, gid); err != nil {
+				return err
+			}
+		}
+		return txn.WriteOwned(s.at(panelConf), s.panelConf(), 0o644, uid, gid)
+	})
+	if err != nil {
+		s.record = previous
+	}
+	return err
+}
+
+// trustedCertificate gets a certificate from Let's Encrypt for the domain of the
+// panel. It is not needed to go on, so that this fails is only worth a warning.
+func (s *Setup) trustedCertificate(ctx context.Context) error {
+	if s.record.Domain == (ident.Domain{}) {
+		return nil
+	}
+	complete, message, err := s.certify(ctx, s.run, s.note)
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case err != nil:
+		message = "The attempt failed: " + strings.TrimSuffix(err.Error(), ".") + "."
+	case complete:
+		s.note(message)
+		return nil
+	}
+	s.note("Warning: the panel has no trusted certificate yet. " + message)
+	s.note("The panel checks this every 15 minutes and gets the certificate by itself.")
+	return nil
+}

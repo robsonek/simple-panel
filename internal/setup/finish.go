@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
@@ -12,6 +13,9 @@ import (
 // secrets for that. Nothing before this step does, because an interrupted run
 // could not have shown them, and they are stored nowhere.
 func (s *Setup) finish(ctx context.Context) error {
+	if err := s.trustedCertificate(ctx); err != nil {
+		return err
+	}
 	first := !s.record.Finished
 	var gate, emergency string
 	if first {
@@ -71,7 +75,9 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	}
 	if pair.Leaf.Issuer.String() == pair.Leaf.Subject.String() {
 		line("  Certificate:   self-signed, so the browser warns. Compare the SHA-256 fingerprint before you continue:")
-		line("                 %s", fingerprint(pair))
+		line("                 %s", agent.Fingerprint(pair.Leaf))
+	} else {
+		line("  Certificate:   for %s only. The browser warns if you use the address of the server instead.", s.record.Domain)
 	}
 	line("  User name:     %s", gateUser)
 	if gate != "" {

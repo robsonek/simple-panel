@@ -4,12 +4,19 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
 	"maps"
+	"math/big"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -18,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -89,6 +97,10 @@ type host struct {
 	lost       string // a rule that ufw says it has added, but has not
 	deaf       bool   // sshd does not read its configuration again when it is reloaded
 	half       bool   // useradd is killed before it creates the home directory
+	// trust is what Let's Encrypt says about the domain of the panel: "" if it
+	// issues a certificate.
+	trust string
+	owned map[string]string // sites by their names
 }
 
 // killed is what panics when the setup is killed.
@@ -100,6 +112,7 @@ func newHost(t *testing.T) *host {
 		Fake: &sysruntest.Fake{}, t: t, container: "none", arch: "arm64",
 		packages: map[string]string{"openssh-server": "installed", "apache2-bin": "installed", "nginx": "config-files", "libmariadb3": "installed"},
 		units:    map[string]string{}, passwords: map[string]string{}, loaded: map[string]string{}, fail: map[string]string{},
+		trust: "panel.example.com points to 192.0.2.99, this server is 203.0.113.7.", owned: map[string]string{},
 	}
 	h.Handle = h.handle
 	h.start(t.TempDir())
@@ -175,6 +188,16 @@ func (h *host) start(root string) {
 		_, err := r.Run(ctx, sysrun.Cmd{Path: "/test/nginx-base"})
 		return err
 	}
+	h.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error { return change() }
+	h.nameOwner = func(_ sysrun.Runner, name ident.Domain) (string, error) { return h.owned[name.String()], nil }
+	h.certify = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) (bool, string, error) {
+		if h.trust != "" {
+			return false, h.trust, nil
+		}
+		h.write(panelCertificate, issued(h.t, h.record.Domain.String()))
+		_, err := r.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"reload-or-restart", "nginx.service"}})
+		return true, "The certificate of Let's Encrypt covers " + h.record.Domain.String() + ".", err
+	}
 	h.address = func() (netip.Addr, error) { return netip.MustParseAddr("203.0.113.7"), nil }
 	h.greeting = func(context.Context, string) (string, error) { return "SSH-2.0-OpenSSH_10.0\r\n", nil }
 	h.request = func(_ context.Context, password string) (int, error) {
@@ -190,6 +213,20 @@ func (h *host) start(root string) {
 		}
 		return 401, nil
 	}
+}
+
+// issued is a certificate for a name with its key, by an authority.
+func issued(t *testing.T, name string) string {
+	t.Helper()
+	key := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+	issuer := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "Authority"}}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(90 * 24 * time.Hour),
+	}
+	der := must(x509.CreateCertificate(rand.Reader, template, issuer, key.Public(), key))
+	private := must(x509.MarshalPKCS8PrivateKey(key))
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})) + string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}))
 }
 
 func sha512crypt(password string) string {

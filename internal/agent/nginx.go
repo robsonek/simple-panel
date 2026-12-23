@@ -49,6 +49,7 @@ type vhostData struct {
 	Kind                  api.SiteKind
 	Enabled               bool
 	Certificate           string
+	Redirect              bool // from http to https
 	LogDir, ACMEDir       string
 	CustomDir             string
 	Connections           int
@@ -60,13 +61,14 @@ type vhostData struct {
 }
 
 // vhostFile is the nginx configuration of a site.
-func vhostFile(spec api.SiteSpec) file {
+func vhostFile(spec api.SiteSpec, use certificateUse) file {
 	data := vhostData{
 		Domain:      spec.Domain,
 		Aliases:     spec.Aliases,
 		Kind:        spec.Kind,
 		Enabled:     spec.Enabled,
-		Certificate: certificatePath(spec.Domain),
+		Certificate: use.path,
+		Redirect:    use.redirect && spec.Enabled,
 		LogDir:      siteLogs(spec.Domain),
 		ACMEDir:     acmeDir,
 		CustomDir:   filepath.Join(customDir, spec.Domain.String()),
@@ -286,20 +288,14 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 
 // resolvers returns the name servers of the system in the notation of nginx.
 func (a *Agent) resolvers() ([]string, error) {
-	data, err := os.ReadFile(a.at("/etc/resolv.conf"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	found, err := a.nameServers("/etc/resolv.conf")
+	if err != nil {
 		return nil, err
 	}
 	var servers []string
-	for line := range strings.Lines(string(data)) {
-		fields := strings.Fields(line)
-		if len(fields) < 2 || fields[0] != "nameserver" {
-			continue
-		}
-		// nginx does not know zones, as in fe80::1%eth0.
-		ip, err := netip.ParseAddr(fields[1])
+	for _, ip := range found {
 		switch {
-		case err != nil || ip.Zone() != "":
+		case ip.Zone() != "": // nginx does not know zones, as in fe80::1%eth0
 		case ip.Is6():
 			servers = append(servers, "["+ip.String()+"]")
 		default:

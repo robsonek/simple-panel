@@ -14,12 +14,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
 	"text/template"
+	"time"
 	"unicode"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -74,6 +76,16 @@ type Agent struct {
 	// cannot bring about.
 	locked func(path string) (bool, error)
 
+	// The internet and the clock for certificates, which tests replace.
+	lookup    func(ctx context.Context, name string) ([]netip.Addr, error)
+	addresses func() ([]netip.Addr, error) // of this server, the public ones
+	fetch     func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
+	now       func() time.Time
+
+	// said is what the loop has logged last about the certificate of a domain. Only
+	// the loop uses it.
+	said map[ident.Domain]string
+
 	// Tests set these to work in a directory of their own without being root.
 	root  string
 	owner func(uid, gid int) (int, int)
@@ -87,17 +99,22 @@ type Agent struct {
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
 		run: r, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
+		addresses: publicAddresses, fetch: fetchFrom, now: time.Now, said: map[ident.Domain]string{},
 		owner: func(uid, gid int) (int, int) { return uid, gid },
 	}
+	a.lookup = a.lookupAddresses
 	a.locked = a.isLocked
 	return a
 }
 
 // Register adds the operations to s.
 func (a *Agent) Register(s *rpc.Server) {
-	rpc.Handle(s, api.OpSiteApply, a.applySite)
-	rpc.Handle(s, api.OpSiteDelete, a.deleteSite)
+	rpc.Handle(s, api.OpSiteApply, exclusively(a, a.applySite))
+	rpc.Handle(s, api.OpSiteDelete, exclusively(a, a.deleteSite))
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
+	rpc.Handle(s, api.OpTLSIssue, exclusively(a, a.issueTLS))
+	rpc.Handle(s, api.OpTLSUpload, exclusively(a, a.uploadTLS))
+	rpc.HandleRead(s, api.OpTLSStatus, a.tlsStatus)
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)
 	rpc.Handle(s, api.OpPHPInstall, a.installPHP)
 	rpc.Handle(s, api.OpPHPRemove, a.removePHP)

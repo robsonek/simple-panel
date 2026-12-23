@@ -1,0 +1,1101 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
+)
+
+const ownAddress = "198.51.100.7"
+
+// tlsServer is a server with certbot, an authority, and the DNS of the internet.
+type tlsServer struct {
+	*server
+	ca      *authority
+	time    time.Time
+	records map[string]string // addresses by name; "error" if the DNS does not answer
+	own     []string          // addresses of this server
+	// answers is what a request for the challenge file gets through an address: ""
+	// for the file, "none" for no connection, or something else.
+	answers map[string]string
+	refuse  string        // what certbot complains about
+	life    time.Duration // of new certificates
+	lookups int
+	fetched []string
+	mu      sync.Mutex
+	during  func() // is called while certbot runs
+}
+
+func newTLS(t *testing.T) *tlsServer {
+	t.Helper()
+	s := &tlsServer{server: newServer(t), ca: newAuthority(t), time: time.Now(), records: map[string]string{}, answers: map[string]string{}, own: []string{ownAddress}, life: 90 * 24 * time.Hour}
+	oldPoll, oldTest := lockPoll, selfTestLimit
+	lockPoll, selfTestLimit = time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { lockPoll, selfTestLimit = oldPoll, oldTest })
+	s.write(SetupPath, `{"Email": "admin@example.com"}`)
+	s.write(certbot, "")
+	s.now = func() time.Time { return s.time }
+	s.certbot = s.runCertbot
+	s.addresses = func() ([]netip.Addr, error) {
+		var list []netip.Addr
+		for _, a := range s.own {
+			list = append(list, netip.MustParseAddr(a))
+		}
+		return list, nil
+	}
+	s.lookup = func(_ context.Context, name string) ([]netip.Addr, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.lookups++
+		if s.records[name] == "error" {
+			return nil, errors.New("no answer")
+		}
+		var list []netip.Addr
+		for _, a := range strings.Fields(s.records[name]) {
+			list = append(list, netip.MustParseAddr(a))
+		}
+		return list, nil
+	}
+	s.fetch = func(_ context.Context, to netip.Addr, name, path string) (int, string, error) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.fetched = append(s.fetched, name+" at "+to.String())
+		switch answer := s.answers[to.String()]; answer {
+		case "":
+			return 200, s.read(filepath.Join(acmeDir, path)), nil
+		case "none":
+			return 0, "", errors.New("connection refused")
+		case "302":
+			return 302, "", nil
+		default:
+			return 404, answer, nil
+		}
+	}
+	return s
+}
+
+func argument(args []string, name string) string {
+	if i := slices.Index(args, name); i >= 0 {
+		return args[i+1]
+	}
+	return ""
+}
+
+// runCertbot does what certbot does to its files.
+func (s *tlsServer) runCertbot(c sysruntest.Call) (sysrun.Result, error) {
+	name := argument(c.Args, "--cert-name")
+	if c.Args[0] == "delete" {
+		for _, path := range []string{"/renewal/" + name + ".conf", "/live/" + name, "/archive/" + name} {
+			if err := os.RemoveAll(s.at(letsencryptDir + path)); err != nil {
+				s.t.Error(err)
+			}
+		}
+		return sysrun.Result{}, nil
+	}
+	if s.during != nil {
+		s.during()
+	}
+	if s.refuse != "" {
+		const stderr = "Some challenges have failed."
+		return sysrun.Result{Stdout: s.refuse, Stderr: stderr}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: stderr}
+	}
+	var names []string
+	for i, arg := range c.Args {
+		if arg == "-d" {
+			names = append(names, c.Args[i+1])
+		}
+	}
+	s.lineage(name, argument(c.Args, "--server"), names...)
+	return sysrun.Result{}, nil
+}
+
+// lineage puts a new certificate where certbot keeps it.
+func (s *tlsServer) lineage(name, server string, names ...string) {
+	s.t.Helper()
+	at := s.time.Sub(time.Now())
+	chain, key := s.ca.issue(at-time.Hour, at+s.life, names...)
+	s.write(letsencryptDir+"/live/"+name+"/fullchain.pem", chain)
+	s.write(letsencryptDir+"/live/"+name+"/privkey.pem", key)
+	s.write(letsencryptDir+"/archive/"+name+"/cert1.pem", "")
+	s.write(letsencryptDir+"/renewal/"+name+".conf", "fullchain = /etc/letsencrypt/live/"+name+"/fullchain.pem\n[renewalparams]\nserver = "+server+"\nwebroot_path = "+acmeDir+",\n")
+}
+
+// leSite is a site with Let's Encrypt.
+func leSite(t *testing.T, name string, aliases ...string) api.SiteSpec {
+	spec := staticSite(t, name)
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	for _, alias := range aliases {
+		spec.Aliases = append(spec.Aliases, domain(t, alias))
+	}
+	return spec
+}
+
+// orders returns the names of each certificate that was ordered since the last
+// reset.
+func (s *tlsServer) orders() []string {
+	var orders []string
+	for _, c := range s.Calls() {
+		if c.Path != certbot || c.Args[0] != "certonly" {
+			continue
+		}
+		var names []string
+		for i, arg := range c.Args {
+			if arg == "-d" {
+				names = append(names, c.Args[i+1])
+			}
+		}
+		orders = append(orders, strings.Join(names, " "))
+	}
+	return orders
+}
+
+func (s *tlsServer) wantOrders(what string, want ...string) {
+	s.t.Helper()
+	if got := s.orders(); !slices.Equal(got, want) {
+		s.t.Errorf("%s: ordered %q, want %q", what, got, want)
+	}
+}
+
+// applied applies a site and returns the progress.
+func (s *tlsServer) applied(spec api.SiteSpec) string {
+	s.t.Helper()
+	var log []string
+	if _, err := s.applySite(s.t.Context(), spec, func(m string) { log = append(log, m) }); err != nil {
+		s.t.Fatal(err)
+	}
+	return strings.Join(log, "\n")
+}
+
+func (s *tlsServer) issue(spec api.SiteSpec) (string, error) {
+	var log []string
+	_, err := s.issueTLS(s.t.Context(), api.SiteRef{Domain: spec.Domain}, func(m string) { log = append(log, m) })
+	return strings.Join(log, "\n"), err
+}
+
+func (s *tlsServer) tls(spec api.SiteSpec) api.TLSState {
+	s.t.Helper()
+	state, err := s.tlsStatus(s.t.Context(), api.SiteRef{Domain: spec.Domain}, nil)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return state
+}
+
+// uses checks the certificate of a site and whether http leads to https.
+func (s *tlsServer) uses(what string, spec api.SiteSpec, source string, redirect bool, names ...string) {
+	s.t.Helper()
+	state := s.tls(spec)
+	if state.Certificate == nil {
+		s.t.Fatalf("%s: no certificate", what)
+	}
+	if state.Certificate.Source != source || state.Redirect != redirect || names != nil && !slices.Equal(state.Certificate.Names, names) {
+		s.t.Errorf("%s: %+v, redirect %v, want %s for %v, redirect %v", what, *state.Certificate, state.Redirect, source, names, redirect)
+	}
+	file := map[string]string{api.TLSSelfSigned: "self-signed", api.TLSLetsEncrypt: "letsencrypt", api.TLSCustom: "custom"}[source]
+	conf := s.read(vhostPath(spec.Domain))
+	if !strings.Contains(conf, "ssl_certificate /etc/simple-panel/tls/"+spec.Domain.String()+"/"+file+".pem;") {
+		s.t.Errorf("%s: nginx uses another certificate:\n%s", what, conf)
+	}
+	if strings.Contains(conf, "return 301 https://$host$request_uri;") != redirect {
+		s.t.Errorf("%s: redirect is not %v in nginx:\n%s", what, redirect, conf)
+	}
+	if drift := s.status(spec).Drift; len(drift) > 0 {
+		s.t.Errorf("%s: drift %q", what, drift)
+	}
+}
+
+func TestNewSiteGetsACertificate(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"], s.records["www.a.test"] = ownAddress, ownAddress
+	spec := leSite(t, "a.test", "www.a.test")
+	log := s.applied(spec)
+	s.wantOrders("apply", "a.test www.a.test")
+	s.uses("after apply", spec, api.TLSLetsEncrypt, true, "a.test", "www.a.test")
+	if !strings.Contains(log, "The certificate of Let's Encrypt covers a.test, www.a.test") {
+		t.Errorf("progress:\n%s", log)
+	}
+	i := slices.IndexFunc(s.Calls(), func(c sysruntest.Call) bool { return c.Path == certbot })
+	want := []string{
+		"certonly", "--non-interactive", "--agree-tos", "--email", "admin@example.com", "--webroot", "--webroot-path", "/var/lib/simple-panel/acme",
+		"--cert-name", "sp-a.test", "--key-type", "ecdsa", "--server", "https://acme-v02.api.letsencrypt.org/directory",
+		"--keep-until-expiring", "--renew-with-new-domains", "--no-directory-hooks", "-d", "a.test", "-d", "www.a.test",
+	}
+	if got := s.Calls()[i]; !slices.Equal(got.Args, want) {
+		t.Errorf("certbot %q", got.Args)
+	}
+	// certbot renews by itself and then calls this.
+	if hook := s.read(renewalHook); !strings.HasPrefix(hook, "#!/bin/sh\n") || !strings.Contains(hook, "/usr/bin/simple-panel hook cert-renewed") {
+		t.Errorf("hook:\n%s", hook)
+	}
+	if info, err := os.Stat(s.at(renewalHook)); err != nil || info.Mode() != 0o755 {
+		t.Errorf("hook: %v %v", info, err)
+	}
+	if info, err := os.Stat(s.at(letsencryptPath(spec.Domain))); err != nil || info.Mode() != 0o600 {
+		t.Errorf("certificate with key: %v %v", info, err)
+	}
+
+	// Nothing is left to do.
+	s.reset()
+	s.lookups = 0
+	s.tendCertificates(t.Context())
+	s.apply(spec)
+	if lines := s.lines(); len(lines) != 1 || !strings.Contains(lines[0], "fsop") || s.lookups > 0 {
+		t.Errorf("ran %q and looked up %d names", s.lines(), s.lookups)
+	}
+	// Without the certificate of the panel's own copy, the one of certbot is used.
+	if err := os.Remove(s.at(letsencryptPath(spec.Domain))); err != nil {
+		t.Fatal(err)
+	}
+	if drift := s.status(spec).Drift; len(drift) == 0 {
+		t.Error("nobody notices that the certificate is missing")
+	}
+	s.tendCertificates(t.Context())
+	s.wantOrders("with a certificate in certbot")
+	s.uses("copied again", spec, api.TLSLetsEncrypt, true)
+}
+
+func TestWrongDNSIsNamedAndNothingOrdered(t *testing.T) {
+	for name, tt := range map[string]struct {
+		records, own string
+		problem      string
+		advice       string
+	}{
+		"another server":       {"203.0.113.5", ownAddress, "a.test points to 203.0.113.5, this server is 198.51.100.7", "A record"},
+		"one of two":           {"198.51.100.7 203.0.113.5", ownAddress, "a.test points to 203.0.113.5, this server is 198.51.100.7", "A record"},
+		"wrong AAAA":           {"198.51.100.7 2001:db8::5", ownAddress + " 2001:db8::1", "a.test points to 2001:db8::5, this server is 2001:db8::1", "AAAA record"},
+		"AAAA, but only IPv4":  {"198.51.100.7 2001:db8::5", ownAddress, "a.test points to 2001:db8::5, this server is 198.51.100.7", "Delete the AAAA record"},
+		"no record":            {"", ownAddress, "a.test has no DNS record", "198.51.100.7"},
+		"DNS does not answer":  {"error", ownAddress, "a.test could not be looked up, because the DNS servers gave no answer", ""},
+		"private address":      {"10.0.0.5", "", "a.test points to 10.0.0.5, which cannot be reached from the internet", "public address"},
+		"loopback address":     {"127.0.0.1", ownAddress, "a.test points to 127.0.0.1, this server is 198.51.100.7", "A record"},
+		"NAT, somebody else":   {"203.0.113.9", "", "a.test points to 203.0.113.9, where another server answers", "public address"},
+		"NAT for IPv4 only":    {"203.0.113.9", "2001:db8::1", "a.test points to 203.0.113.9, where another server answers", "public address"},
+		"NAT with a bad proxy": {"203.0.113.9 10.0.0.1", "", "a.test points to 10.0.0.1, which cannot be reached from the internet", ""},
+	} {
+		s := newTLS(t)
+		s.records["a.test"] = tt.records
+		s.own = strings.Fields(tt.own)
+		s.answers["203.0.113.9"] = "hello"
+		spec := leSite(t, "a.test")
+		log := s.applied(spec)
+		s.wantOrders(name)
+		s.uses(name, spec, api.TLSSelfSigned, false, "a.test")
+		if !strings.Contains(log, "There is no certificate from Let's Encrypt yet") || !strings.Contains(log, tt.problem) || !strings.Contains(log, "by itself") {
+			t.Errorf("%s: progress lacks %q:\n%s", name, tt.problem, log)
+		}
+		state := s.tls(spec)
+		if len(state.Names) != 1 || state.Names[0].Problem != tt.problem || !strings.Contains(state.Names[0].Advice, tt.advice) || state.Names[0].Covered || !state.Checked.Equal(s.time) {
+			t.Errorf("%s: state %+v", name, state)
+		}
+		_, err := s.issue(spec)
+		var reported *rpc.Error
+		if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict || !strings.Contains(reported.Message, tt.problem) {
+			t.Errorf("%s: order now: %v", name, err)
+		}
+		s.wantOrders(name)
+	}
+}
+
+func TestDoubtsAreOnlyWarnings(t *testing.T) {
+	for name, tt := range map[string]struct {
+		records, own, answer string
+		warning              string
+	}{
+		"Cloudflare":                  {"104.16.0.1 2606:4700::1", ownAddress, "", "behind Cloudflare"},
+		"Cloudflare and NAT":          {"104.16.0.1", "", "", "behind Cloudflare"},
+		"NAT that leads back":         {"203.0.113.9", "", "", ""},
+		"NAT without a way back":      {"203.0.113.9", "", "none", "could not check"},
+		"NAT that leads to elsewhere": {"203.0.113.9", "", "302", "could not check"},
+	} {
+		s := newTLS(t)
+		s.records["a.test"] = tt.records
+		s.own = strings.Fields(tt.own)
+		s.answers["203.0.113.9"] = tt.answer
+		spec := leSite(t, "a.test")
+		log := s.applied(spec)
+		s.wantOrders(name, "a.test")
+		s.uses(name, spec, api.TLSLetsEncrypt, true)
+		got := s.tls(spec).Names[0]
+		if got.Problem != "" || (got.Warning == "") != (tt.warning == "") || !strings.Contains(got.Warning, tt.warning) || !strings.Contains(log, got.Warning) {
+			t.Errorf("%s: %+v\n%s", name, got, log)
+		}
+	}
+}
+
+func TestOnlyRightNamesGoIntoTheCertificate(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"], s.records["b.test"], s.records["www.a.test"] = ownAddress, "203.0.113.5", ownAddress
+	spec := leSite(t, "a.test", "www.a.test", "b.test")
+	log := s.applied(spec)
+	s.wantOrders("one name is wrong", "a.test www.a.test")
+	s.uses("one name is wrong", spec, api.TLSLetsEncrypt, false, "a.test", "www.a.test")
+	if !strings.Contains(log, "b.test points to 203.0.113.5, this server is 198.51.100.7") {
+		t.Errorf("progress:\n%s", log)
+	}
+	if names := s.tls(spec).Names; !names[0].Covered || !names[1].Covered || names[2].Covered || names[2].Problem == "" {
+		t.Errorf("names %+v", names)
+	}
+	// The job is not a failure: the site has a certificate.
+	if log, err := s.issue(spec); err != nil || !strings.Contains(log, "b.test points to") {
+		t.Errorf("order now: %v\n%s", err, log)
+	}
+	s.wantOrders("nothing new", "a.test www.a.test")
+
+	// The loop adds the name once it is right.
+	s.records["b.test"] = ownAddress
+	s.reset()
+	s.tendCertificates(t.Context())
+	s.wantOrders("the name is right", "a.test www.a.test b.test")
+	s.uses("the name is right", spec, api.TLSLetsEncrypt, true, "a.test", "www.a.test", "b.test")
+
+	// A passing problem of the DNS does not take a name out of the certificate.
+	spec.Aliases = append(spec.Aliases, domain(t, "c.test"))
+	s.records["c.test"], s.records["b.test"] = ownAddress, "error"
+	s.reset()
+	s.apply(spec)
+	s.wantOrders("a covered name cannot be looked up")
+	s.uses("a covered name cannot be looked up", spec, api.TLSLetsEncrypt, false, "a.test", "www.a.test", "b.test")
+
+	// An alias that is gone must not stay: its renewal would fail one day.
+	spec.Aliases = spec.Aliases[:1]
+	s.reset()
+	s.apply(spec)
+	s.wantOrders("aliases removed", "a.test www.a.test")
+	s.uses("aliases removed", spec, api.TLSLetsEncrypt, true, "a.test", "www.a.test")
+}
+
+func TestFailedOrderKeepsTheOldCertificate(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"], s.records["b.test"] = ownAddress, ownAddress
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	before := s.read(letsencryptPath(spec.Domain))
+	s.refuse = "  Domain: b.test\n  Type:   connection\n  Detail: 198.51.100.7: Fetching http://b.test/.well-known/acme-challenge/x: Timeout during connect (likely firewall problem)\n"
+	spec.Aliases = []ident.Domain{domain(t, "b.test")}
+	log := s.applied(spec)
+	if !strings.Contains(log, "could not connect to b.test on port 80") {
+		t.Errorf("progress:\n%s", log)
+	}
+	if s.read(letsencryptPath(spec.Domain)) != before {
+		t.Error("the certificate was replaced")
+	}
+	s.uses("after the failure", spec, api.TLSLetsEncrypt, false, "a.test")
+	if state := s.tls(spec); !strings.Contains(state.Error, "b.test on port 80") {
+		t.Errorf("state %+v", state)
+	}
+	// What certbot said is in the journal, and nowhere else.
+	if !slices.ContainsFunc(s.Calls(), func(c sysruntest.Call) bool {
+		return c.Path == systemdCat && strings.Contains(c.Stdin, "Some challenges have failed")
+	}) {
+		t.Error("no output of certbot in the journal")
+	}
+	s.refuse = ""
+	if _, err := s.issue(spec); err != nil {
+		t.Fatal(err)
+	}
+	s.uses("after the repair", spec, api.TLSLetsEncrypt, true, "a.test", "b.test")
+	if state := s.tls(spec); state.Error != "" || !state.Next.IsZero() {
+		t.Errorf("state after success %+v", state)
+	}
+}
+
+// One alias that the authority cannot reach must not keep the others without a
+// certificate for ever.
+func TestRefusedAliasIsLeftOutForADay(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"], s.records["b.test"] = ownAddress, "104.16.0.1"
+	s.refuse = "  Domain: b.test\n  Type:   unauthorized\n  Detail: Non-200 status code\n"
+	spec := leSite(t, "a.test", "b.test")
+	s.apply(spec)
+	s.wantOrders("at first", "a.test b.test")
+	s.refuse = ""
+	s.time = s.time.Add(checkEvery)
+	s.tendCertificates(t.Context())
+	s.wantOrders("without it", "a.test b.test", "a.test")
+	s.uses("without it", spec, api.TLSLetsEncrypt, false, "a.test")
+	if name := s.tls(spec).Names[1]; name.Covered || !strings.Contains(name.Problem, "got another answer from b.test") || !strings.Contains(name.Advice, "once a day") {
+		t.Errorf("state %+v", name)
+	}
+	s.reset()
+	for range 5 {
+		s.time = s.time.Add(checkEvery)
+		s.tendCertificates(t.Context())
+	}
+	s.wantOrders("within the day")
+	// The user knows better.
+	if _, err := s.issue(spec); err != nil {
+		t.Fatal(err)
+	}
+	s.wantOrders("asked for", "a.test b.test")
+	s.uses("asked for", spec, api.TLSLetsEncrypt, true, "a.test", "b.test")
+
+	// If the domain itself is refused, the reason is hardly the alias.
+	s = newTLS(t)
+	s.records["a.test"], s.records["b.test"] = ownAddress, ownAddress
+	s.refuse = "  Domain: a.test\n  Type:   connection\n  Detail: x\n\n  Domain: b.test\n  Type:   connection\n  Detail: x\n"
+	s.apply(spec)
+	s.refuse = ""
+	s.time = s.time.Add(checkEvery)
+	s.tendCertificates(t.Context())
+	s.wantOrders("both refused", "a.test b.test", "a.test b.test")
+
+	// A day later the loop tries by itself.
+	s = newTLS(t)
+	s.records["a.test"], s.records["b.test"] = ownAddress, ownAddress
+	s.refuse = "  Domain: b.test\n  Type:   connection\n  Detail: x\n"
+	s.apply(spec)
+	s.refuse = ""
+	s.time = s.time.Add(25 * time.Hour)
+	s.tendCertificates(t.Context())
+	s.wantOrders("a day later", "a.test b.test", "a.test b.test")
+}
+
+func TestOnlyThreeFailedOrdersPerHour(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"], s.records["b.test"] = ownAddress, ownAddress
+	s.refuse = "no"
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	for range 2 {
+		if _, err := s.issue(spec); err == nil {
+			t.Error("the failure was not reported")
+		}
+	}
+	s.wantOrders("three", "a.test", "a.test", "a.test")
+	// The count is on the disk, so a new agent goes on with it.
+	again := New(s)
+	again.root, again.owner, again.lookup, again.addresses, again.fetch, again.now = s.root, s.owner, s.lookup, s.addresses, s.fetch, s.now
+	_, err := again.issueTLS(t.Context(), api.SiteRef{Domain: spec.Domain}, func(string) {})
+	want := "3 orders have failed within an hour. The next one is possible at " + s.time.Add(time.Hour).UTC().Format("15:04 UTC")
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("the fourth: %v, want %q", err, want)
+	}
+	s.wantOrders("four", "a.test", "a.test", "a.test")
+	// Another site has a count of its own.
+	s.apply(leSite(t, "b.test"))
+	s.wantOrders("another site", "a.test", "a.test", "a.test", "b.test")
+
+	s.time = s.time.Add(time.Hour)
+	if _, err := s.issue(spec); err == nil || strings.Contains(err.Error(), "within an hour") {
+		t.Errorf("an hour later: %v", err)
+	}
+	s.wantOrders("an hour later", "a.test", "a.test", "a.test", "b.test", "a.test")
+}
+
+func TestLoopWaitsLongerAfterEachFailure(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	s.refuse = "no"
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	start := s.time
+	var at []time.Duration
+	for s.time = start; s.time.Before(start.Add(4 * time.Hour)); s.time = s.time.Add(checkEvery) {
+		s.reset()
+		s.tendCertificates(t.Context())
+		if len(s.orders()) > 0 {
+			at = append(at, s.time.Sub(start))
+		}
+	}
+	want := []time.Duration{15 * time.Minute, 45 * time.Minute, 105 * time.Minute, 225 * time.Minute}
+	if !slices.Equal(at, want) {
+		t.Errorf("orders after %v, want %v", at, want)
+	}
+	// In the end it is once a day.
+	r := certificateRecord{Failures: 100, Attempts: []time.Time{start}}
+	if next := r.nextByItself(start.Add(time.Hour)); !next.Equal(start.Add(24 * time.Hour)) {
+		t.Errorf("after 100 failures: %v", next.Sub(start))
+	}
+}
+
+func TestBusyCertbotDoesNotCount(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	s.refuse = "Another instance of Certbot is already running."
+	spec := leSite(t, "a.test")
+	for range 5 {
+		if log := s.applied(spec); !strings.Contains(log, "certbot is busy") {
+			t.Errorf("progress:\n%s", log)
+		}
+	}
+	s.refuse = ""
+	s.tendCertificates(t.Context())
+	s.uses("afterwards", spec, api.TLSLetsEncrypt, true)
+}
+
+func TestOrderCutOffCounts(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	spec := leSite(t, "a.test")
+	for range 3 {
+		func() {
+			defer func() { recover() }()
+			s.during = func() { panic("killed") }
+			s.applySite(t.Context(), spec, func(string) {})
+		}()
+	}
+	s.during = nil
+	s.uses("after the agent was killed", spec, api.TLSSelfSigned, false)
+	if _, err := s.issue(spec); err == nil || !strings.Contains(err.Error(), "within an hour") {
+		t.Errorf("error %v", err)
+	}
+	// certbot goes on without the agent. What it got is used.
+	s.lineage("sp-a.test", defaultACME, "a.test")
+	s.tendCertificates(t.Context())
+	s.uses("certbot was done", spec, api.TLSLetsEncrypt, true, "a.test")
+}
+
+func TestHalfALineageDoesNotBlockOrders(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	// certbot creates an empty configuration first and fills it in last.
+	s.write(letsencryptDir+"/renewal/sp-a.test.conf", "")
+	s.write(letsencryptDir+"/archive/sp-a.test/cert1.pem", "")
+	s.write(letsencryptDir+"/live/sp-a.test/cert.pem", "")
+	s.before = func(line string) {
+		if strings.HasPrefix(line, certbot+" certonly") {
+			for _, path := range []string{"/renewal/sp-a.test.conf", "/archive/sp-a.test", "/live/sp-a.test"} {
+				if ok, _ := s.exists(letsencryptDir + path); ok {
+					t.Errorf("%s is still there", path)
+				}
+			}
+		}
+	}
+	s.held[letsencryptDir+"/.certbot.lock"] = true // it may still be at it
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	s.wantOrders("while certbot runs")
+	s.held = map[string]bool{}
+	s.tendCertificates(t.Context())
+	s.uses("afterwards", spec, api.TLSLetsEncrypt, true)
+}
+
+func TestRejectedCertificateRollsBack(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	spec := leSite(t, "a.test")
+	s.during = func() { s.fail["nginx -t"] = "nginx: [emerg] no" }
+	before := map[string]string{}
+	s.before = func(line string) {
+		if strings.HasPrefix(line, certbot) {
+			before = s.snapshot()
+		}
+	}
+	log := s.applied(spec)
+	if !strings.Contains(log, "nginx") {
+		t.Errorf("progress:\n%s", log)
+	}
+	if after := s.snapshot(); !maps.Equal(after, before) {
+		t.Errorf("not rolled back")
+	}
+	s.uses("nginx refuses it", spec, api.TLSSelfSigned, false)
+	delete(s.fail, "nginx -t")
+	s.during, s.before = nil, nil
+	s.reset()
+	s.tendCertificates(t.Context())
+	s.wantOrders("nginx is repaired") // the certificate is there already
+	s.uses("nginx is repaired", spec, api.TLSLetsEncrypt, true)
+}
+
+func TestChangeThatWasCutOffIsReadAgain(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	spec := leSite(t, "a.test")
+	func() {
+		defer func() { recover() }()
+		reloads := 0
+		s.before = func(line string) {
+			if strings.Contains(line, "reload-or-restart") {
+				if reloads++; reloads == 2 { // the first is that of the site
+					panic("killed")
+				}
+			}
+		}
+		s.applySite(t.Context(), spec, func(string) {})
+	}()
+	s.before = nil
+	s.reset()
+	if state := s.status(spec); state.Attention != "" {
+		t.Errorf("the site needs attention: %q", state.Attention)
+	}
+	s.tendCertificates(t.Context())
+	if !slices.Contains(s.lines(), systemctl+" reload-or-restart nginx.service") {
+		t.Errorf("nginx was not reloaded: %q", s.lines())
+	}
+	s.wantOrders("after the restart")
+	s.uses("after the restart", spec, api.TLSLetsEncrypt, true)
+	s.reset()
+	s.tendCertificates(t.Context())
+	if len(s.lines()) > 0 {
+		t.Errorf("again: %q", s.lines())
+	}
+}
+
+func TestInterruptedSiteIsAppliedFirst(t *testing.T) {
+	s := newTLS(t)
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	s.records["a.test"] = ownAddress
+	if err := s.mark("a.test", markApply); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.issue(spec); err == nil || !strings.Contains(err.Error(), "apply it again first") {
+		t.Errorf("order now: %v", err)
+	}
+	chain, key := s.ca.issue(-time.Hour, year, "a.test")
+	if _, err := s.upload(spec, chain, key); err == nil || !strings.Contains(err.Error(), "apply it again first") {
+		t.Errorf("upload: %v", err)
+	}
+	s.tendCertificates(t.Context())
+	s.wantOrders("interrupted")
+	if s.status(spec).Attention == "" {
+		t.Error("the site does not need attention any more")
+	}
+	s.apply(spec)
+	s.uses("applied again", spec, api.TLSLetsEncrypt, true)
+}
+
+func TestRenewal(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	old := s.tls(spec).Certificate.Fingerprint
+	s.reset()
+	s.lineage("sp-a.test", defaultACME, "a.test") // as certbot renew does
+	if err := s.CertRenewed(t.Context(), "/etc/letsencrypt/live/sp-a.test"); err != nil {
+		t.Fatal(err)
+	}
+	test := "/usr/sbin/nginx -t -q -c /etc/simple-panel/nginx/nginx.conf"
+	if want := []string{test, systemctl + " reload-or-restart nginx.service"}; !slices.Equal(s.lines(), want) {
+		t.Errorf("ran %q, want %q", s.lines(), want)
+	}
+	renewed := s.tls(spec).Certificate.Fingerprint
+	if renewed == old {
+		t.Error("the old certificate is still in use")
+	}
+	s.uses("renewed", spec, api.TLSLetsEncrypt, true)
+
+	// Certificates that are not of the panel or whose site is gone are ignored.
+	s.reset()
+	for _, lineage := range []string{"/etc/letsencrypt/live/a.test", "/etc/letsencrypt/live/sp-gone.test", "/etc/letsencrypt/live/sp-", ""} {
+		if err := s.CertRenewed(t.Context(), lineage); err != nil || len(s.lines()) > 0 {
+			t.Errorf("%q: %v, ran %q", lineage, err, s.lines())
+		}
+	}
+
+	// It waits for the operation of an agent that runs. If that takes long, the
+	// loop does it.
+	release, err := s.acquire(t.Context(), changeLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.lineage("sp-a.test", defaultACME, "a.test")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if err := s.CertRenewed(ctx, "/etc/letsencrypt/live/sp-a.test"); !errors.Is(err, context.DeadlineExceeded) || len(s.lines()) > 0 {
+		t.Errorf("next to an operation: %v, ran %q", err, s.lines())
+	}
+	release()
+	s.tendCertificates(t.Context())
+	s.wantOrders("a renewal that the hook missed")
+	if s.tls(spec).Certificate.Fingerprint == renewed {
+		t.Error("the loop did not use the renewed certificate")
+	}
+}
+
+func TestExpiredCertificateDoesNotRedirect(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	s.records["a.test"] = "203.0.113.5" // so nobody can renew it
+	s.reset()
+	s.time = s.time.Add(s.life + time.Hour)
+	s.tendCertificates(t.Context())
+	s.wantOrders("wrong DNS")
+	s.uses("expired", spec, api.TLSLetsEncrypt, false)
+	s.records["a.test"] = ownAddress
+	s.tendCertificates(t.Context())
+	s.wantOrders("right DNS", "a.test")
+	s.uses("replaced", spec, api.TLSLetsEncrypt, true)
+	// The timer of certbot should have renewed it by then.
+	s.reset()
+	s.time = s.time.Add(s.life * 3 / 5)
+	s.tendCertificates(t.Context())
+	s.wantOrders("early enough")
+	s.time = s.time.Add(s.life / 5)
+	s.tendCertificates(t.Context())
+	s.wantOrders("nobody renewed it", "a.test")
+}
+
+func TestLoopLeavesChangesOfRootAlone(t *testing.T) {
+	s := newTLS(t)
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	s.write(vhostPath(spec.Domain), "# mine\n")
+	s.reset()
+	s.tendCertificates(t.Context())
+	if s.read(vhostPath(spec.Domain)) != "# mine\n" || len(s.lines()) > 0 {
+		t.Errorf("ran %q", s.lines())
+	}
+	if len(s.status(spec).Drift) != 1 {
+		t.Errorf("drift %q", s.status(spec).Drift)
+	}
+}
+
+func TestSelfTestComesBeforeTheOrder(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	s.answers["127.0.0.1"] = "none"
+	spec := leSite(t, "a.test")
+	if log := s.applied(spec); !strings.Contains(log, "the web server of this server does not answer for a.test on port 80") {
+		t.Errorf("progress:\n%s", log)
+	}
+	s.wantOrders("nginx does not answer")
+	delete(s.answers, "127.0.0.1")
+	s.tendCertificates(t.Context())
+	s.wantOrders("nginx answers", "a.test")
+	if files, err := filepath.Glob(s.at(acmeDir + "/.well-known/acme-challenge/*")); err != nil || len(files) > 0 {
+		t.Errorf("left over: %v %v", files, err)
+	}
+}
+
+func TestAnotherACMEServer(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	s.reset()
+	s.write(acmeServerFile, "https://acme.test/dir\n")
+	s.tendCertificates(t.Context())
+	s.wantOrders("another server", "a.test")
+	args := s.Calls()[slices.IndexFunc(s.Calls(), func(c sysruntest.Call) bool { return c.Path == certbot })].Args
+	if argument(args, "--server") != "https://acme.test/dir" || !slices.Contains(args, "--force-renewal") {
+		t.Errorf("certbot %q", args)
+	}
+	s.reset()
+	s.tendCertificates(t.Context())
+	s.wantOrders("the same server")
+
+	for content, mode := range map[string]os.FileMode{"http://acme.test/dir": 0o644, "--staging": 0o644, "https://other.test/dir": 0o666} {
+		s.write(acmeServerFile, content)
+		if err := os.Chmod(s.at(acmeServerFile), mode); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.issue(spec); err == nil || !strings.Contains(err.Error(), acmeServerFile) {
+			t.Errorf("%q with mode %o: %v", content, mode, err)
+		}
+	}
+	s.wantOrders("wrong files")
+}
+
+func TestOtherModesOrderNothing(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	for _, mode := range []string{"", api.TLSSelfSigned, api.TLSCustom} {
+		spec := leSite(t, "a.test")
+		spec.TLS.Mode = mode
+		s.apply(spec)
+		s.uses("mode "+mode, spec, api.TLSSelfSigned, false)
+		if _, err := s.issue(spec); err == nil || !strings.Contains(err.Error(), "does not use Let's Encrypt") {
+			t.Errorf("mode %q: %v", mode, err)
+		}
+	}
+	s.tendCertificates(t.Context())
+	if s.wantOrders("other modes"); s.lookups > 0 {
+		t.Errorf("%d lookups", s.lookups)
+	}
+	spec := leSite(t, "a.test")
+	spec.TLS.Mode = "none"
+	if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil || !strings.Contains(err.Error(), "invalid: ") {
+		t.Errorf("unknown mode: %v", err)
+	}
+	if _, err := s.issue(leSite(t, "none.test")); err == nil || !strings.Contains(err.Error(), "conflict: ") {
+		t.Errorf("unknown site: %v", err)
+	}
+	if state := s.tls(leSite(t, "none.test")); state.Certificate != nil || state.Names != nil {
+		t.Errorf("unknown site: %+v", state)
+	}
+}
+
+func (s *tlsServer) upload(spec api.SiteSpec, certificate, key string) (api.TLSUploaded, error) {
+	return s.uploadTLS(s.t.Context(), api.TLSUpload{Domain: spec.Domain, Certificate: certificate, Key: key}, func(string) {})
+}
+
+func TestUpload(t *testing.T) {
+	s := newTLS(t)
+	spec := leSite(t, "a.test", "www.a.test")
+	s.apply(spec)
+	chain, key := s.ca.issue(-time.Hour, year, "a.test")
+	res, err := s.upload(spec, chain, key)
+	if err != nil || res.Refusal != "" {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	if warnings := s.tls(spec).Warnings; len(warnings) != 1 || !strings.Contains(warnings[0], "not for www.a.test") {
+		t.Errorf("warnings %q", warnings)
+	}
+	if c := res.Certificate; c.Source != api.TLSCustom || !slices.Equal(c.Names, []string{"a.test"}) || !strings.Contains(c.Issuer, "Test Issuer") || len(c.Fingerprint) != 95 {
+		t.Errorf("certificate %+v", c)
+	}
+	s.uses("one name uncovered", spec, api.TLSCustom, false, "a.test")
+
+	chain, key = s.ca.issue(-time.Hour, year, "a.test", "*.a.test")
+	if res, err := s.upload(spec, chain, key); err != nil || res.Refusal != "" {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	s.uses("all covered", spec, api.TLSCustom, true)
+	if warnings := s.tls(spec).Warnings; len(warnings) > 0 {
+		t.Errorf("warnings %q", warnings)
+	}
+	// The next settings of the panel say so as well.
+	spec.TLS.Mode = api.TLSCustom
+	s.reset()
+	s.apply(spec)
+	if slices.Contains(s.lines(), systemctl+" reload-or-restart nginx.service") {
+		t.Errorf("ran %q", s.lines())
+	}
+	s.uses("applied", spec, api.TLSCustom, true)
+
+	// A refused one changes nothing.
+	before := s.snapshot()
+	other, _ := s.ca.issue(-time.Hour, year, "a.test")
+	if res, err := s.upload(spec, other, key); err != nil || res.Field != "key" || !strings.Contains(res.Refusal, "does not belong") {
+		t.Errorf("%+v, %v", res, err)
+	}
+	// Nor does one that nginx refuses.
+	s.fail["nginx -t"] = "nginx: [emerg] ca md too weak"
+	other, otherKey := s.ca.issue(-time.Hour, year, "a.test")
+	if _, err := s.upload(spec, other, otherKey); err == nil || !strings.Contains(err.Error(), "too weak") {
+		t.Errorf("nginx refuses it: %v", err)
+	}
+	delete(s.fail, "nginx -t")
+	if !maps.Equal(before, s.snapshot()) {
+		t.Error("something was changed")
+	}
+	// Without certbot's help it is back to Let's Encrypt.
+	s.records["a.test"], s.records["www.a.test"] = ownAddress, ownAddress
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	s.apply(spec)
+	s.uses("another mode", spec, api.TLSLetsEncrypt, true)
+	if state := s.tls(spec); state.Uploaded == nil || !slices.Contains(state.Uploaded.Names, "*.a.test") {
+		t.Errorf("the uploaded one is forgotten: %+v", state)
+	}
+	if _, err := s.upload(leSite(t, "none.test"), chain, key); err == nil || !strings.Contains(err.Error(), "conflict: ") {
+		t.Errorf("a site that does not exist: %v", err)
+	}
+}
+
+// The key is in one file of root and nowhere else.
+func TestUploadedKeyStaysSecret(t *testing.T) {
+	s := newTLS(t)
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	chain, key := s.ca.issue(-time.Hour, year, "a.test")
+	secret := strings.Split(key, "\n")[1]
+	var said []string
+	res, err := s.uploadTLS(t.Context(), api.TLSUpload{Domain: spec.Domain, Certificate: chain, Key: key}, func(m string) { said = append(said, m) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.fail["nginx -t"] = "nginx: [emerg] no"
+	_, failure := s.upload(spec, chain, key)
+	answer, _ := json.Marshal(res)
+	state, _ := json.Marshal(s.tls(spec))
+	for what, text := range map[string]string{"answer": string(answer), "state": string(state), "progress": strings.Join(said, "\n"), "error": fmt.Sprintf("%v %+v", failure, failure)} {
+		if strings.Contains(text, secret) {
+			t.Errorf("the %s has the key: %s", what, text)
+		}
+	}
+	for _, c := range s.Calls() {
+		if strings.Contains(strings.Join(c.Args, " ")+strings.Join(c.Env, " ")+c.Stdin, secret) {
+			t.Errorf("%s was given the key", c.Path)
+		}
+	}
+	for path, content := range s.snapshot() {
+		if strings.Contains(content, secret) != (path == customPath(spec.Domain)) {
+			t.Errorf("%s has the key, or lacks it", path)
+		}
+	}
+	if info, err := os.Stat(s.at(customPath(spec.Domain))); err != nil || info.Mode() != 0o600 {
+		t.Errorf("%v %v", info, err)
+	}
+}
+
+func TestDeletionTakesTheCertificateAway(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"], s.records["b.test"] = ownAddress, ownAddress
+	a, b := leSite(t, "a.test"), leSite(t, "b.test")
+	s.apply(a)
+	s.apply(b)
+	if err := s.delete(a); err != nil {
+		t.Fatal(err)
+	}
+	gone := func(what, name string) {
+		t.Helper()
+		for _, path := range []string{letsencryptDir + "/renewal/sp-" + name + ".conf", letsencryptDir + "/live/sp-" + name, tlsDir + "/" + name, recordPath(domain(t, name))} {
+			if ok, _ := s.exists(path); ok {
+				t.Errorf("%s: %s is left", what, path)
+			}
+		}
+	}
+	gone("deleted", "a.test")
+	s.uses("the other one", b, api.TLSLetsEncrypt, true)
+
+	// If certbot is at work, the loop does it later. What is not the panel's stays.
+	s.fail[certbot+" delete"] = "Another instance of Certbot is already running."
+	if err := s.delete(b); err != nil {
+		t.Fatal(err)
+	}
+	s.lineage("sp-foreign.test", defaultACME, "foreign.test")
+	conf := letsencryptDir + "/renewal/sp-foreign.test.conf"
+	s.write(conf, strings.ReplaceAll(s.read(conf), acmeDir, "/srv/web"))
+	s.lineage("other.test", defaultACME, "other.test")
+	s.tendCertificates(t.Context())
+	clear(s.fail)
+	s.tendCertificates(t.Context())
+	gone("later", "b.test")
+	for _, name := range []string{"sp-foreign.test", "other.test"} {
+		if ok, _ := s.exists(letsencryptDir + "/renewal/" + name + ".conf"); !ok {
+			t.Errorf("%s was deleted", name)
+		}
+	}
+}
+
+func TestPanelCertificate(t *testing.T) {
+	s := newTLS(t)
+	write := func(name string) {
+		s.write(SetupPath, `{"Domain": "`+name+`", "Email": "admin@example.com"}`)
+		data, err := SelfSigned([]string{name}, nil, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.write(PanelCertificate, string(data))
+	}
+	write("panel.test")
+	s.records["panel.test"] = ownAddress
+	s.tendCertificates(t.Context())
+	s.wantOrders("the setup is not that far")
+	s.write(PanelVhost, "")
+	first := s.read(PanelCertificate)
+	s.records["panel.test"] = "203.0.113.5"
+	done, message, err := s.certifyPanel(t.Context(), func(string) {})
+	if err != nil || done || !strings.Contains(message, "panel.test points to 203.0.113.5, this server is 198.51.100.7") {
+		t.Errorf("%v %q %v", done, message, err)
+	}
+	if s.wantOrders("wrong DNS"); s.read(PanelCertificate) != first {
+		t.Error("the certificate was replaced")
+	}
+	s.records["panel.test"] = ownAddress
+	done, message, err = s.certifyPanel(t.Context(), func(string) {})
+	if err != nil || !done || !strings.Contains(message, "covers panel.test") {
+		t.Errorf("%v %q %v", done, message, err)
+	}
+	s.wantOrders("right DNS", "panel.test")
+	if !slices.Contains(s.lines(), systemctl+" reload-or-restart nginx.service") {
+		t.Errorf("ran %q", s.lines())
+	}
+	// Renewed like any other.
+	issued := s.read(PanelCertificate)
+	s.lineage("sp-panel.test", defaultACME, "panel.test")
+	if err := s.CertRenewed(t.Context(), "/etc/letsencrypt/live/sp-panel.test"); err != nil || s.read(PanelCertificate) == issued {
+		t.Errorf("renewal: %v", err)
+	}
+	// The agent gets it without anybody asking, and forgets the previous domain.
+	write("new.test")
+	s.records["new.test"] = ownAddress
+	s.reset()
+	s.tendCertificates(t.Context())
+	s.wantOrders("new domain", "new.test")
+	if ok, _ := s.exists(letsencryptDir + "/renewal/sp-panel.test.conf"); ok {
+		t.Error("the certificate of the previous domain is left")
+	}
+	// Nginx refuses it: the previous one comes back.
+	issued = s.read(PanelCertificate)
+	s.lineage("sp-new.test", defaultACME, "new.test")
+	s.fail["nginx -t"] = "nginx: [emerg] no"
+	if err := s.CertRenewed(t.Context(), "/etc/letsencrypt/live/sp-new.test"); err == nil || s.read(PanelCertificate) != issued {
+		t.Errorf("nginx refuses it: %v", err)
+	}
+	delete(s.fail, "nginx -t")
+
+	// No domain, no certificate.
+	s.write(SetupPath, `{"Email": "admin@example.com"}`)
+	if done, message, err := s.certifyPanel(t.Context(), func(string) {}); err != nil || done || message == "" {
+		t.Errorf("without a domain: %v %q %v", done, message, err)
+	}
+}
+
+func TestOwnerOfAName(t *testing.T) {
+	s := newTLS(t)
+	spec := leSite(t, "a.test", "www.a.test")
+	s.apply(spec)
+	for name, want := range map[string]string{"a.test": "a.test", "www.a.test": "a.test", "b.test": ""} {
+		if got, err := s.nameOwner(domain(t, name)); err != nil || got != want {
+			t.Errorf("%s: %q %v", name, got, err)
+		}
+	}
+}
+
+func TestExplainCertbot(t *testing.T) {
+	for output, want := range map[string]string{
+		"  Domain: a.test\n  Type:   dns\n  Detail: DNS problem: NXDOMAIN looking up A for a.test\n":                                                                                                                  "Let's Encrypt found no usable DNS record for a.test",
+		"  Domain: a.test\n  Type:   unauthorized\n  Detail: 1.2.3.4: Invalid response from http://a.test: 404\n":                                                                                                     "Let's Encrypt got another answer from a.test than this server gives",
+		"  Domain: a.test\n  Type:   caa\n  Detail: CAA record for a.test prevents issuance\n":                                                                                                                        "The CAA record of a.test does not allow Let's Encrypt",
+		"  Domain: a.test\n  Type:   weird\n  Detail: Something new\n":                                                                                                                                                "Let's Encrypt refused a.test: Something new",
+		"  Domain: a.test\n  Type:   connection\n  Detail: x\n\n  Domain: b.test\n  Type:   dns\n  Detail: y\n":                                                                                                       "b.test",
+		"An unexpected error occurred:\ntoo many certificates (5) already issued for this exact set of domains in the last 168h0m0s: a.test, retry after 2026-12-24 01:02:03 UTC: see https://letsencrypt.org/docs\n": "retry after 2026-12-24 01:02:03 UTC",
+		"There were too many requests of a given type :: Error creating new order :: too many failed authorizations recently":                                                                                         "Let's Encrypt accepts no more orders for now",
+		"Error creating new order :: Cannot issue for \"a.test\": Domain name does not end with a valid public suffix (TLD)":                                                                                          "Let's Encrypt does not issue certificates for these names",
+		"requests.exceptions.ConnectionError: HTTPSConnectionPool(host='acme-v02.api.letsencrypt.org', port=443): Max retries exceeded with url: /directory":                                                          "This server cannot reach Let's Encrypt",
+		"Unable to register an account with ACME server. contact email has invalid domain":                                                                                                                            "e-mail address",
+		"The service is down for maintenance or had an internal error. Check https://letsencrypt.status.io/ for more details.":                                                                                        "a problem of its own",
+		"An unexpected error occurred:\nOrder included an identifier for which issuance is forbidden by policy: \"a.test\"":                                                                                           "Let's Encrypt does not issue certificates for these names",
+		"Traceback": "journalctl -t simple-panel-certbot",
+	} {
+		got, _ := explainCertbot(output)
+		if !strings.Contains(got, want) || strings.Contains(got, "\n") {
+			t.Errorf("%q: %q, want %q", output, got, want)
+		}
+	}
+}
+
+func TestOperationsWaitForOtherCommands(t *testing.T) {
+	s := newTLS(t)
+	release, err := s.acquire(t.Context(), changeLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	apply := exclusively(s.Agent, s.applySite)
+	spec := staticSite(t, "a.test")
+	go func() {
+		_, err := apply(t.Context(), spec, func(string) {})
+		done <- err
+	}()
+	select {
+	case <-done:
+		t.Error("it did not wait")
+	case <-time.After(20 * time.Millisecond):
+	}
+	release()
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+}
