@@ -26,10 +26,11 @@ func socketDir(t *testing.T) string {
 
 func TestListenSocketPermissions(t *testing.T) {
 	path := filepath.Join(socketDir(t), "run", "agent.sock")
-	ln, err := listenSocket(path, os.Getgid())
+	ln, release, err := listenSocket(path, os.Getgid())
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer release()
 	defer ln.Close()
 	for p, want := range map[string]fs.FileMode{
 		path:               fs.ModeSocket | 0o660,
@@ -65,11 +66,12 @@ func TestListenSocketReplacesAStaleSocket(t *testing.T) {
 	}
 	stale.SetUnlinkOnClose(false)
 	stale.Close()
-	ln, err := listenSocket(path, os.Getgid())
+	ln, release, err := listenSocket(path, os.Getgid())
 	if err != nil {
 		t.Fatal(err)
 	}
 	ln.Close()
+	release()
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the socket is still there after closing: %v", err)
 	}
@@ -93,7 +95,7 @@ func TestListenSocketLeavesOtherThingsAlone(t *testing.T) {
 	}
 	for _, path := range []string{live, file, link} {
 		before := lstat(t, path).Ino
-		if ln, err := listenSocket(path, os.Getgid()); err == nil {
+		if ln, _, err := listenSocket(path, os.Getgid()); err == nil {
 			ln.Close()
 			t.Errorf("%s was replaced", path)
 			continue
@@ -112,13 +114,13 @@ func TestListenSocketRefusesAWritableDirectory(t *testing.T) {
 		if err := os.Chmod(dir, mode); err != nil {
 			t.Fatal(err)
 		}
-		if ln, err := listenSocket(filepath.Join(dir, "s"), os.Getgid()); err == nil {
+		if ln, _, err := listenSocket(filepath.Join(dir, "s"), os.Getgid()); err == nil {
 			ln.Close()
 			t.Errorf("listening in a directory with mode %v", mode)
 		}
 	}
 	if os.Getuid() != 0 {
-		if ln, err := listenSocket("/etc/sp-test.sock", os.Getgid()); err == nil || !strings.Contains(err.Error(), "owned") {
+		if ln, _, err := listenSocket("/etc/sp-test.sock", os.Getgid()); err == nil || !strings.Contains(err.Error(), "owned") {
 			if err == nil {
 				ln.Close()
 			}
@@ -143,7 +145,7 @@ func TestListenSocketRefusesAReplaceablePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, sub := range []string{"open/own", "link", "open/new", "open/new/deeper"} {
-		if ln, err := listenSocket(filepath.Join(dir, sub, "s"), os.Getgid()); err == nil {
+		if ln, _, err := listenSocket(filepath.Join(dir, sub, "s"), os.Getgid()); err == nil {
 			ln.Close()
 			t.Errorf("listening in %s", sub)
 		}
@@ -156,11 +158,12 @@ func TestListenSocketRefusesAReplaceablePath(t *testing.T) {
 	if err := os.Chmod(open, 0o777|fs.ModeSticky); err != nil {
 		t.Fatal(err)
 	}
-	ln, err := listenSocket(filepath.Join(dir, "link", "s"), os.Getgid())
+	ln, release, err := listenSocket(filepath.Join(dir, "link", "s"), os.Getgid())
 	if err != nil {
 		t.Fatal(err)
 	}
 	ln.Close()
+	release()
 }
 
 // Processes that start at the same time all see that nobody listens on the socket
@@ -177,8 +180,15 @@ func TestListenSocketStartedTwice(t *testing.T) {
 
 		var wg sync.WaitGroup
 		listeners := make([]net.Listener, 8)
+		releases := make(chan func(), len(listeners))
 		for i := range listeners {
-			wg.Go(func() { listeners[i], _ = listenSocket(path, os.Getgid()) })
+			wg.Go(func() {
+				ln, release, err := listenSocket(path, os.Getgid())
+				if err == nil {
+					listeners[i] = ln
+					releases <- release
+				}
+			})
 		}
 		wg.Wait()
 		listeners = slices.DeleteFunc(listeners, func(ln net.Listener) bool { return ln == nil })
@@ -191,5 +201,51 @@ func TestListenSocketStartedTwice(t *testing.T) {
 		}
 		conn.Close()
 		listeners[0].Close()
+		(<-releases)()
+	}
+}
+
+// A program that stops closes its socket first and then finishes what it does. Another
+// one that starts meanwhile would do something at the same time.
+func TestListenSocketWhileAnotherIsStopping(t *testing.T) {
+	path := filepath.Join(socketDir(t), "s")
+	ln, release, err := listenSocket(path, os.Getgid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.Close()
+	if ln, _, err := listenSocket(path, os.Getgid()); err == nil {
+		ln.Close()
+		t.Error("another process listens although the first has not ended")
+	} else if !strings.Contains(err.Error(), "not ended") {
+		t.Errorf("error = %v", err)
+	}
+	release()
+	ln, release, err = listenSocket(path, os.Getgid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.Close()
+	release()
+}
+
+// What is there already may be a link that somebody else has just made in /tmp.
+func TestMakeDirsFollowsNoLinks(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(socketDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(dir, "elsewhere")
+	if err := os.Mkdir(elsewhere, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, filepath.Join(dir, "new")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := makeDirs(dir, slices.All([]string{"new", "deeper"})); err == nil {
+		t.Error("no error")
+	}
+	if entries, err := os.ReadDir(elsewhere); err != nil || len(entries) > 0 {
+		t.Errorf("created through the link: %v, %v", entries, err)
 	}
 }

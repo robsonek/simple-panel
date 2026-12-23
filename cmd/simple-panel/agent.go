@@ -46,10 +46,13 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	if uid == 0 {
 		return fmt.Errorf("the user %s is root, which the agent never answers", userName)
 	}
-	ln, err := listenSocket(socket, gid)
+	ln, release, err := listenSocket(socket, gid)
 	if err != nil {
 		return err
 	}
+	// Serve closes the socket at once but waits for running operations. Until they
+	// have ended, no other agent may start any.
+	defer release()
 	server := rpc.NewServer(uint32(uid), log)
 	log.Info("listening", "socket", socket, "user", userName)
 	err = server.Serve(ctx, ln)
