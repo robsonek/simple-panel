@@ -177,11 +177,11 @@ Wartości sprawdzone 2026-12-22 (wszystkie: `trixie`, amd64 i arm64):
 
 | Repo | URI | Klucz | Dozwolone odciski | Origin |
 |---|---|---|---|---|
-| Sury | `https://packages.sury.org/php/` | `https://packages.sury.org/php/apt.gpg` | `15058500A0235D97F5D10063B188E2B695BD4743`, `45BEA3E529112086C622F8A4B214EAC28059B8AC` | `deb.sury.org` |
+| Sury | `https://packages.sury.org/php/` | `https://packages.sury.org/php/apt.gpg` | `15058500A0235D97F5D10063B188E2B695BD4743` | `deb.sury.org` |
 | nginx mainline | `https://nginx.org/packages/mainline/debian/` | `https://nginx.org/keys/nginx_signing.key` | `8540A6F18833A80E9C1653A42FD21310B49F6B46` | `nginx` |
 | MariaDB 12.3 | `https://dlm.mariadb.com/repo/mariadb-server/12.3/repo/debian/` | `https://mariadb.org/mariadb_release_signing_key.asc` | `177F4010FE56CA3336300305F1656F24C74CD1D8` | `MariaDB` |
 
-Drugi klucz Sury jest w jego pakiecie `debsuryorg-archive-keyring` obok obecnego, dlatego przyjmujemy oba.
+Sprostowanie po przeglądzie: `45BEA3E5…` w pakiecie `debsuryorg-archive-keyring` to podklucz szyfrujący tego samego klucza, a nie drugi klucz repozytorium, więc przypinamy tylko klucz główny (ważny do 4 lutego 2028).
 
 - [ ] **Step 1:** Testy: klucz spoza listy przerywa bez zapisania źródła; plik z dwoma kluczami, z których jeden jest dozwolony, daje pęk tylko z dozwolonym; źródło ma `Signed-By`; blokada apt powoduje czekanie z komunikatem `Waiting for another package operation to finish` i ponowienie, a inny błąd kończy od razu; `RenderOrigins` zawiera wszystkie trzy repozytoria i wyklucza metapakiety bez wersji (`php`, `php-*`), jak w `berth`.
 - [ ] **Step 2:** Test `vm` `TestReposInstall`: `php8.4-fpm`, `nginx` i `mariadb-server` instalują się, a `apt-cache policy` pokazuje źródło z tabeli; `unattended-upgrade --dry-run --debug` wymienia wszystkie trzy jako dozwolone.
