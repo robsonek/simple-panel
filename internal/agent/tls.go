@@ -107,15 +107,22 @@ func (a *Agent) acquireWithin(ctx context.Context, path string, limit time.Durat
 	return a.acquire(ctx, path)
 }
 
-// exclusively makes an operation hold changeLock.
+// exclusively makes an operation hold changeLock. If the client leaves before the
+// operation has it, nothing happens.
 func exclusively[Req, Resp any](a *Agent, h func(context.Context, Req, rpc.Progress) (Resp, error)) func(context.Context, Req, rpc.Progress) (Resp, error) {
 	return func(ctx context.Context, req Req, p rpc.Progress) (Resp, error) {
-		release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+		var none Resp
+		waiting, begin := rpc.Waiting(ctx)
+		release, err := a.acquireWithin(waiting, changeLock, changeLockWait)
+		if err == nil {
+			defer release()
+		}
+		if gone := begin(); gone != nil {
+			return none, gone
+		}
 		if err != nil {
-			var none Resp
 			return none, rpc.Failed("another command is changing this server, try again in a moment", err)
 		}
-		defer release()
 		return h(ctx, req, p)
 	}
 }

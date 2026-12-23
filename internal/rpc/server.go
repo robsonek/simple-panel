@@ -55,7 +55,8 @@ type call func(context.Context, Progress) (json.RawMessage, error)
 
 // Handle registers an operation that changes something. Such operations run one
 // at a time across the whole server, and to the end even if the client leaves.
-// Their context is only cancelled when the server has to stop.
+// Their context is only cancelled when the server has to stop. One that has to wait
+// for something first uses Waiting.
 //
 // The handler gets requests that were decoded without unknown fields and passed
 // ident.RequireSet. An *Error it returns goes to the client; the details of any
@@ -322,18 +323,10 @@ func (s *Server) run(attached, running context.Context, check func() error, op o
 			defer func() { <-s.writing }()
 		case <-attached.Done():
 		}
-		ctx = running
+		ctx = context.WithValue(running, attachmentKey{}, attachment{attached, check})
 	}
 	// Its turn may have come at the same moment.
-	if attached.Err() != nil {
-		if cause, ok := context.Cause(attached).(*Error); ok {
-			return nil, 0, cause
-		}
-		return nil, 0, errStopping
-	}
-	// Whoever is to end attached may not have come to it yet, although the client
-	// left while its request was being decoded. This decides.
-	if err := check(); err != nil {
+	if err := (attachment{attached, check}).err(); err != nil {
 		return nil, 0, err
 	}
 	start := time.Now()
@@ -344,6 +337,42 @@ func (s *Server) run(attached, running context.Context, check func() error, op o
 		err = errTrailingData // the reason why a read was cancelled
 	}
 	return result, 0, err
+}
+
+// attachment is the client of a request, as long as it waits for the answer.
+type attachment struct {
+	ctx   context.Context // ends when it does not any more
+	check func() error    // see peer
+}
+
+// err returns why nobody waits for the answer, or nil.
+func (a attachment) err() error {
+	if a.ctx.Err() != nil {
+		if cause, ok := context.Cause(a.ctx).(*Error); ok {
+			return cause
+		}
+		return errStopping
+	}
+	// Whoever is to end ctx may not have come to it yet, although the client left
+	// long ago, for example while its request was being decoded. This decides.
+	return a.check()
+}
+
+type attachmentKey struct{}
+
+// Waiting is for a Handle operation that has to wait for something, such as a lock,
+// before it changes anything. The context ends when the client leaves, unlike that
+// of the operation, so that it never begins later for a client that has given up.
+//
+// Once the wait is over, the operation has to call begin. An error means that the
+// client has left, and the operation has to return it. Otherwise it has begun, and
+// what the client does makes no difference any more.
+func Waiting(ctx context.Context) (waiting context.Context, begin func() error) {
+	client, ok := ctx.Value(attachmentKey{}).(attachment)
+	if !ok { // not called by a Server
+		return ctx, ctx.Err
+	}
+	return client.ctx, client.err
 }
 
 type panicError struct {
