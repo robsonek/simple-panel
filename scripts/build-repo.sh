@@ -72,16 +72,22 @@ fi
 
 # apt-ftparchive is not in the image. It is downloaded here, with apt's own
 # verification, so that the container that makes the indexes needs no network.
+#
+# The containers run as root. Docker on Linux keeps that owner for what they
+# write, so they hand it over at the end, also after a failure.
+owner=$(id -u):$(id -g)
 echo "Downloading apt-ftparchive..."
-docker run --rm -i -v "$work/tools:/tools" "$image" bash -s <<'CONTAINER'
+docker run --rm -i -e OWNER="$owner" -v "$work/tools:/tools" "$image" bash -s <<'CONTAINER'
 set -euo pipefail
+trap 'chown -R "$OWNER" /tools' EXIT
 apt-get -qq update
 apt-get -qq install -y --download-only -o Dir::Cache::archives=/tools apt-utils >/dev/null
 CONTAINER
 
 echo "Making the indexes..."
-docker run --rm -i --network none -v "$work:/work" "$image" bash -s <<'CONTAINER'
+docker run --rm -i --network none -e OWNER="$owner" -v "$work:/work" "$image" bash -s <<'CONTAINER'
 set -euo pipefail
+trap 'chown -R "$OWNER" /work' EXIT
 dpkg -i /work/tools/*.deb >/dev/null
 cd /work/repo
 for deb in /work/new/*.deb; do
