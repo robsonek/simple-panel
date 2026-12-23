@@ -30,6 +30,8 @@ func helper(mode string, args []string) int {
 		for _, e := range os.Environ() {
 			fmt.Println(e)
 		}
+	case "pid":
+		fmt.Println(os.Getpid())
 	case "cwd":
 		dir, err := os.Getwd()
 		if err != nil {
