@@ -17,7 +17,7 @@ const ufw = "/usr/sbin/ufw"
 // firewall lets in SSH, the websites and the panel. Rules that exist already
 // stay.
 func (s *Setup) firewall(ctx context.Context) error {
-	if err := s.openSSH(ctx); err != nil {
+	if err := errors.Join(s.openSSH(ctx)); err != nil {
 		return err
 	}
 	if err := s.open(ctx, "websites", "80/tcp", "443/tcp", "443/udp"); err != nil {
@@ -37,7 +37,7 @@ func (s *Setup) firewall(ctx context.Context) error {
 		return nil
 	}
 	// sshd may listen elsewhere by now. If so, this is the last moment.
-	if err := s.openSSH(ctx); err != nil {
+	if err := errors.Join(s.openSSH(ctx)); err != nil {
 		return err
 	}
 	for _, args := range [][]string{{"default", "deny", "incoming"}, {"--force", "enable"}} {
@@ -62,17 +62,17 @@ func (s *Setup) firewallOn(ctx context.Context) (bool, error) {
 }
 
 // keepSSHOpen is openSSH if the firewall is on.
-func (s *Setup) keepSSHOpen(ctx context.Context) error {
+func (s *Setup) keepSSHOpen(ctx context.Context) (firewall, ssh error) {
 	if on, err := s.firewallOn(ctx); !on || err != nil {
-		return err
+		return err, nil
 	}
 	return s.openSSH(ctx)
 }
 
 // openSSH opens the ports of the running sshd and those it will have once it
-// reads its configuration again. If one of them is not known, it opens the others
-// and returns an error.
-func (s *Setup) openSSH(ctx context.Context) error {
+// reads its configuration again. The first error is about the firewall. If the
+// second is not nil, some ports are not known, and only the others were opened.
+func (s *Setup) openSSH(ctx context.Context) (firewall, ssh error) {
 	running, runningErr := s.runningSSH()
 	conf, confErr := sshd.Effective(ctx, s.run)
 	ports := append(running, conf.Ports()...)
@@ -81,11 +81,11 @@ func (s *Setup) openSSH(ctx context.Context) error {
 	for _, port := range slices.Compact(ports) {
 		rules = append(rules, fmt.Sprintf("%d/tcp", port))
 	}
-	return errors.Join(s.open(ctx, sshPurpose, rules...), runningErr, confErr)
+	return s.open(ctx, sshPurpose, rules...), errors.Join(runningErr, confErr)
 }
 
 // checkSSHOpen makes sure that the firewall, if it is on, lets in every port of
-// SSH.
+// SSH. Its error names all that are closed.
 func (s *Setup) checkSSHOpen(ctx context.Context) error {
 	if on, err := s.firewallOn(ctx); !on || err != nil {
 		return err
@@ -98,12 +98,30 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var closed []string
 	for _, port := range ports {
-		if !hasRule(present, fmt.Sprintf("%d/tcp", port)) {
-			return fmt.Errorf("port %d is not open in the firewall, although sshd uses it", port)
+		if !hasRule(present, sshPurpose, fmt.Sprintf("%d/tcp", port)) {
+			closed = append(closed, fmt.Sprintf("port %d is not open in the firewall (try: ufw allow %d/tcp)", port, port))
 		}
 	}
+	if len(closed) > 0 {
+		return errors.New(strings.Join(closed, ", "))
+	}
 	return nil
+}
+
+// sshAdvice is what a refusal can tell the owner to do: the advice, if every port
+// of SSH is open, and otherwise not to touch SSH yet. Whoever follows the advice
+// must be able to log in afterwards.
+func (s *Setup) sshAdvice(ctx context.Context, advice string) (string, error) {
+	if err := s.checkSSHOpen(ctx); err != nil {
+		return fmt.Sprintf("Do not reload or stop any SSH server and do not restart this machine yet, or you may lock yourself out: %v. Then run this command again", err), nil
+	}
+	on, err := s.firewallOn(ctx)
+	if on {
+		advice = "All these ports are open in the firewall. " + advice
+	}
+	return advice, err
 }
 
 // closeOldSSH removes the rules that openSSH made for ports that sshd neither
@@ -124,7 +142,7 @@ func (s *Setup) closeOldSSH(ctx context.Context) error {
 		if port, err := strconv.Atoi(m[1]); err != nil || slices.Contains(used, port) {
 			continue
 		}
-		s.note("Closing port " + m[1] + "/tcp, which SSH no longer uses")
+		s.note("Closing port " + m[1] + "/tcp, which SSH no longer uses. Run \"simple-panel setup\" before you reload SSH with another port")
 		// With the comment, so that it never hits a rule of the owner.
 		if _, err := s.command(ctx, ufw, "delete", "allow", m[1]+"/tcp", "comment", comment(sshPurpose)); err != nil {
 			return err
@@ -146,7 +164,7 @@ func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error
 		return err
 	}
 	for _, port := range ports {
-		if hasRule(present, port) {
+		if hasRule(present, purpose, port) {
 			continue
 		}
 		s.note("Opening port " + port + " for " + purpose)
@@ -157,11 +175,16 @@ func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error
 	return nil
 }
 
-// hasRule looks for "allow PORT" in the output of "ufw show added".
-func hasRule(added, port string) bool {
+// hasRule looks for a rule that lets in a port, given as "22/tcp", in the output of
+// "ufw show added". For SSH the owner may have chosen to limit the connections.
+func hasRule(added, purpose, port string) bool {
 	for line := range strings.Lines(added) {
 		rule, _, _ := strings.Cut(strings.TrimSpace(line), " comment ")
 		if rule == "ufw allow "+port {
+			return true
+		}
+		number, _, _ := strings.Cut(port, "/")
+		if purpose == sshPurpose && (rule == "ufw limit "+port || rule == "ufw limit "+number) {
 			return true
 		}
 	}

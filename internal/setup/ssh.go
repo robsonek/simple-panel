@@ -98,7 +98,7 @@ func turnedOff(before, now sshd.Config) string {
 func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, expect func(sshd.Config) error) error {
 	// A reload must not move sshd to a port that the firewall closes, neither the
 	// one below nor that of somebody who follows the advice.
-	if err := s.keepSSHOpen(ctx); err != nil {
+	if err := errors.Join(s.keepSSHOpen(ctx)); err != nil {
 		return err
 	}
 	conf, err := sshd.Effective(ctx, s.run)
@@ -222,7 +222,7 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 		return err
 	}
 	// Before anything is refused, because the reasons tell to reload sshd.
-	if err := s.keepSSHOpen(ctx); err != nil {
+	if err := errors.Join(s.keepSSHOpen(ctx)); err != nil {
 		return err
 	}
 	if err := s.checkMatchBlocks(); err != nil {

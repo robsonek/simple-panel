@@ -2,6 +2,7 @@ package setup
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -84,8 +85,10 @@ type host struct {
 	statuses   func(password string) int // of the panel
 	before     func(line string)         // is called before a program does anything
 	arch       string
-	deaf       bool // sshd does not read its configuration again when it is reloaded
-	half       bool // useradd is killed before it creates the home directory
+	mainPID    string // of ssh.service; 650 if empty
+	lost       string // a rule that ufw says it has added, but has not
+	deaf       bool   // sshd does not read its configuration again when it is reloaded
+	half       bool   // useradd is killed before it creates the home directory
 }
 
 // killed is what panics when the setup is killed.
@@ -425,7 +428,7 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 	unit := args[len(args)-1]
 	switch args[0] {
 	case "show":
-		return sysrun.Result{Stdout: "650\n"}, nil // MainPID
+		return sysrun.Result{Stdout: cmp.Or(h.mainPID, "650") + "\n"}, nil
 	case "is-active":
 		if h.units[unit] == "active" {
 			return sysrun.Result{Stdout: "active\n"}, nil
@@ -532,6 +535,7 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 			return sysrun.Result{Stdout: "Status: inactive\n"}, nil
 		}
 		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: deny (incoming), allow (outgoing), disabled (routed)\n"}, nil
+	case args[0] == "allow" && args[1] == h.lost:
 	case args[0] == "allow":
 		h.rules = append(h.rules, fmt.Sprintf("ufw allow %s comment '%s'\n", args[1], args[3]))
 	case args[0] == "delete":

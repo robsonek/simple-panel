@@ -31,8 +31,11 @@ func (s *Setup) Check(ctx context.Context) error {
 	if err := s.load(); err != nil {
 		return err
 	}
-	openErr := s.keepSSHOpen(ctx) // checkSSH says why, if sshd is the reason
 	var reasons []string
+	// checkSSH reports what is wrong with sshd itself.
+	if err, _ := s.keepSSHOpen(ctx); err != nil {
+		reasons = append(reasons, "the firewall could not be told to let in every port of SSH: "+err.Error())
+	}
 	for _, check := range []func(context.Context) ([]string, error){
 		s.checkArchitecture, s.checkSystem, s.checkMemory, s.checkPanels, s.checkPackages, s.checkPorts, s.checkSSH,
 	} {
@@ -43,7 +46,7 @@ func (s *Setup) Check(ctx context.Context) error {
 		reasons = append(reasons, found...)
 	}
 	if len(reasons) == 0 {
-		return openErr
+		return nil
 	}
 	list := "\n  - " + strings.Join(reasons, "\n  - ")
 	if s.record != nil {
@@ -338,27 +341,33 @@ func (s *Setup) checkSSHPorts(ctx context.Context, conf sshd.Config) (string, er
 	if running, err := s.runningSSH(); err != nil || slices.Equal(running, conf.Ports()) {
 		return "", err
 	}
-	open := ""
-	if on, err := s.firewallOn(ctx); err != nil {
-		return "", err
-	} else if on { // see openSSH
-		open = " All these ports are open in the firewall."
-	}
 	main, err := s.command(ctx, systemctl, "show", "--property=MainPID", "--value", sshService)
 	if err != nil {
 		return "", err
 	}
+	main = strings.TrimSpace(main)
+	configured := portList(conf.Ports())
 	var reasons []string
 	for _, p := range processes {
+		var found, advice string
 		switch {
-		case p.pid != strings.TrimSpace(main):
-			reasons = append(reasons, fmt.Sprintf("another SSH server (PID %s, %q) listens on port %s. The setup only knows the one of ssh.service and could not tell whom this one lets in.%s "+
-				"Stop it, or give its port to ssh.service with a file in /etc/ssh/sshd_config.d. Then run this command again", p.pid, p.command, portList(p.ports), open))
+		case main == "0":
+			found = fmt.Sprintf("ssh.service does not run, and an SSH server that was started by hand (PID %s, %q) listens on port %s", p.pid, p.command, portList(p.ports))
+			advice = fmt.Sprintf("Run: systemctl enable --now ssh.service. Only when you can log in at port %s, end the other one", configured)
+		case p.pid != main:
+			found = fmt.Sprintf("another SSH server (PID %s, %q) listens on port %s. The setup only knows the one of ssh.service and could not tell whom this one lets in", p.pid, p.command, portList(p.ports))
+			advice = "Stop it, or give its port to ssh.service with a file in /etc/ssh/sshd_config.d"
 		case !slices.Equal(p.ports, conf.Ports()):
-			reasons = append(reasons, fmt.Sprintf("sshd (PID %s) listens on port %s, but its configuration says port %s.%s "+
-				"If the configuration is right, run: systemctl reload ssh. If not, correct it in /etc/ssh; a port that is an option of the service, see \"systemctl cat ssh\", belongs there too. Then run this command again",
-				p.pid, portList(p.ports), portList(conf.Ports()), open))
+			found = fmt.Sprintf("sshd (PID %s) listens on port %s, but its configuration says port %s", p.pid, portList(p.ports), configured)
+			advice = "If the configuration is right, run: systemctl reload ssh. If not, correct it in /etc/ssh; a port that is an option of the service, see \"systemctl cat ssh\", belongs there too"
+		default:
+			continue
 		}
+		advice, err := s.sshAdvice(ctx, advice+". Then run this command again")
+		if err != nil {
+			return "", err
+		}
+		reasons = append(reasons, found+". "+advice)
 	}
 	return strings.Join(reasons, "; "), nil
 }
@@ -410,11 +419,21 @@ func (s *Setup) checkSSH(ctx context.Context) ([]string, error) {
 	}
 	socketActive := strings.TrimSpace(state) == "active"
 	if socketActive {
-		reasons = append(reasons, "systemd listens for SSH (ssh.socket), so sshd does not know its ports; run: systemctl disable --now ssh.socket && systemctl enable --now ssh.service")
+		advice, err := s.sshAdvice(ctx, "Run: systemctl disable --now ssh.socket && systemctl enable --now ssh.service")
+		if err != nil {
+			return nil, err
+		}
+		reasons = append(reasons, "systemd listens for SSH (ssh.socket), so sshd does not know its ports. "+advice)
 	}
 	effective, err := sshd.Effective(ctx, s.run)
 	if err != nil {
-		return append(reasons, "the configuration of the SSH server does not work: "+err.Error()), nil
+		reason := "the configuration of the SSH server does not work: " + err.Error() + ". Correct it and run this command again"
+		if on, err := s.firewallOn(ctx); err != nil {
+			return nil, err
+		} else if on {
+			reason += " before you reload sshd or restart the machine: a new port of SSH is not open in the firewall yet"
+		}
+		return append(reasons, reason), nil
 	}
 	if !socketActive {
 		reason, err := s.checkSSHPorts(ctx, effective)
