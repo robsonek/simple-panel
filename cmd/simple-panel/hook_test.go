@@ -66,3 +66,16 @@ func TestThePackageShipsTheRefresh(t *testing.T) {
 		t.Error("the service runs something else")
 	}
 }
+
+// The test of PHP runs as nobody, and root needs this to end one that hangs.
+func TestTheRefreshCanKill(t *testing.T) {
+	data, err := os.ReadFile("../../packaging/simple-panel-refresh.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, set, _ := strings.Cut(string(data), "\nCapabilityBoundingSet=")
+	set, _, _ = strings.Cut(set, "\n")
+	if !strings.Contains(set+" ", "CAP_KILL ") {
+		t.Errorf("CapabilityBoundingSet=%s", set)
+	}
+}

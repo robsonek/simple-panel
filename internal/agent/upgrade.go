@@ -55,7 +55,16 @@ const (
 var packageLocks = []string{"/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock", "/run/unattended-upgrades.lock"}
 
 // Replaced by tests.
-var testDelay = 2 * time.Second
+var (
+	testDelay = 2 * time.Second
+
+	// restartLimit is how long the refresh waits for one restart, and checkLimit
+	// for one question or test. A user of a site controls its processes, which
+	// can be slow to stop or to start. systemd goes on with a job whose
+	// systemctl was ended.
+	restartLimit = time.Minute
+	checkLimit   = 30 * time.Second
+)
 
 var (
 	stockUnitName = regexp.MustCompile(`^php[0-9]+\.[0-9]+-fpm\.service$`)
@@ -88,13 +97,14 @@ func (a *Agent) armRefresh(ctx context.Context) error {
 // restarted.
 //
 // It waits until no package manager works and dpkg has nothing half done, by
-// arming its timer again, for up to an hour; after that it restarts what is safe.
+// arming its timer again, for up to an hour; after that it restarts what is safe,
+// and comes back if MariaDB had to be left alone because a lock was still held.
 // It then masks the stock PHP-FPM services that a package brought, and restarts
-// the services of sites, MariaDB and nginx, in this order, whose main process
+// MariaDB, nginx and the services of sites, in this order, whose main process
 // uses a program or library that was replaced. Each at most once, and only if
 // what it would start can start: a version of PHP and the configuration of nginx
-// are tested first. It then checks that they run. On a server that was not set
-// up it does nothing.
+// are tested first. It then checks that they run. No step waits for long, so
+// that none holds up the rest. On a server that was not set up it does nothing.
 //
 // The agent may run an operation at the same time:
 //   - systemd handles the jobs of a unit one at a time, and merges a restart
@@ -118,20 +128,33 @@ func (a *Agent) Refresh(ctx context.Context, report report) {
 	}
 	before := a.packagesStamp()
 	hold, wait := a.waitForPackages(ctx, report)
-	if wait {
-		if err := a.armRefresh(ctx); err != nil {
-			report(true, "cannot try again later: "+err.Error())
+	again := wait
+	if !wait {
+		a.maskStockUnits(ctx, report)
+		if a.restartOutdated(ctx, hold, report) {
+			// The next runs of the hour say nothing about it.
+			if err := a.startWaiting(); err != nil {
+				report(true, err.Error())
+			}
+			again = true
 		}
+		// The timer is lost if it elapses while this runs.
+		again = again || a.packagesStamp() != before
+	}
+	if !again {
 		return
 	}
-	a.maskStockUnits(ctx, report)
-	a.restartOutdated(ctx, hold, report)
-	// The timer is lost if it elapses while this runs.
-	if a.packagesStamp() != before {
-		if err := a.armRefresh(ctx); err != nil {
-			report(true, "cannot try again later: "+err.Error())
-		}
+	// The run may have used up its time.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), checkLimit)
+	defer cancel()
+	if err := a.armRefresh(ctx); err != nil {
+		report(true, "cannot try again later: "+err.Error())
 	}
+}
+
+// startWaiting records from when on the hour of waiting counts.
+func (a *Agent) startWaiting() error {
+	return a.writeRefreshFile(waitingFile, []byte(strconv.FormatInt(time.Now().Unix(), 10)))
 }
 
 // packagesStamp changes whenever dpkg has done something.
@@ -146,6 +169,10 @@ func (a *Agent) packagesStamp() string {
 // held says which services must not be restarted, because their packages are not
 // ready.
 type held struct {
+	// reason is why the wait was given up, "" if there was nothing to wait for.
+	reason string
+	locked bool // a package manager still holds a lock
+
 	mariadb, nginx bool
 	php            map[string]bool // by version
 }
@@ -165,7 +192,9 @@ func (a *Agent) waitForPackages(ctx context.Context, report report) (hold held, 
 	if busy {
 		reasons = append(reasons, "a package manager still works")
 	}
-	states, err := apt.States(ctx, a.run)
+	check, cancel := context.WithTimeout(ctx, checkLimit)
+	defer cancel()
+	states, err := apt.States(check, a.run)
 	if err != nil {
 		report(true, err.Error())
 	}
@@ -189,7 +218,7 @@ func (a *Agent) waitForPackages(ctx context.Context, report report) (hold held, 
 	data, err := os.ReadFile(a.at(waitingFile))
 	since, parseErr := strconv.ParseInt(string(data), 10, 64)
 	if err != nil || parseErr != nil {
-		err := a.writeRefreshFile(waitingFile, []byte(strconv.FormatInt(time.Now().Unix(), 10)))
+		err := a.startWaiting()
 		if err == nil {
 			report(false, "waiting to restart services: "+reason)
 			return held{}, true
@@ -198,11 +227,10 @@ func (a *Agent) waitForPackages(ctx context.Context, report report) (hold held, 
 	} else if time.Since(time.Unix(since, 0)) < maxWait {
 		return held{}, true
 	}
-	report(true, "after waiting for long, restarting what is safe although "+reason)
 	if err := a.remove(waitingFile); err != nil {
 		report(true, err.Error())
 	}
-	hold = held{mariadb: busy, php: map[string]bool{}}
+	hold = held{reason: reason, locked: busy, mariadb: busy, php: map[string]bool{}}
 	for _, name := range broken {
 		switch {
 		case strings.HasPrefix(name, "mariadb"), strings.HasPrefix(name, "libmariadb"), strings.HasPrefix(name, "galera"), name == "mysql-common":
@@ -236,7 +264,7 @@ func (a *Agent) maskStockUnits(ctx context.Context, report report) {
 		if !stockUnitName.MatchString(unit) || a.masked(unit) {
 			continue
 		}
-		if err := a.systemctl(ctx, "mask", "--now", unit); err != nil {
+		if err := a.systemctlWithin(ctx, restartLimit, "mask", "--now", unit); err != nil {
 			report(true, fmt.Sprintf("cannot mask %s: %v", unit, err))
 			continue
 		}
@@ -247,22 +275,30 @@ func (a *Agent) maskStockUnits(ctx context.Context, report report) {
 // outdated is a service that runs a replaced file.
 type outdated struct{ unit, file string }
 
-// restartOutdated restarts the services that run replaced files.
-func (a *Agent) restartOutdated(ctx context.Context, hold held, report report) {
+// restartOutdated restarts the services that run replaced files. It returns true
+// if MariaDB is one of them and has to wait for a package manager.
+func (a *Agent) restartOutdated(ctx context.Context, hold held, report report) (again bool) {
+	// The line about a wait that was given up, unless MariaDB says it below.
+	gaveUp := func() {
+		if hold.reason != "" {
+			report(true, "after waiting for long, restarting what is safe although "+hold.reason)
+		}
+	}
 	paths, err := filepath.Glob(a.at(filepath.Join(unitDir, "sp-fpm-*.service")))
 	if err != nil {
+		gaveUp()
 		report(true, err.Error())
-		return
+		return hold.locked
 	}
-	var units []string
+	units := []string{mariadbService, nginxService}
 	for _, path := range paths {
 		units = append(units, filepath.Base(path))
 	}
-	units = append(units, mariadbService, nginxService)
 	states, err := a.mainProcesses(ctx, units)
 	if err != nil {
+		gaveUp()
 		report(true, "cannot ask systemd about the services: "+err.Error())
-		return
+		return hold.locked
 	}
 
 	var sites, servers []outdated
@@ -284,12 +320,20 @@ func (a *Agent) restartOutdated(ctx context.Context, hold held, report report) {
 		}
 	}
 
-	for batch := range slices.Chunk(a.startable(ctx, sites, hold, report), siteBatch) {
-		a.restart(ctx, batch, report)
+	i := slices.IndexFunc(servers, func(s outdated) bool { return s.unit == mariadbService })
+	if again = hold.locked && i >= 0; again {
+		report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q: after waiting for long, %s; trying again later",
+			mariadbService, servers[i].file, hold.reason))
+	} else {
+		gaveUp()
 	}
+	// MariaDB and nginx first: every site depends on them, and nothing that a
+	// user of a site does can hold them up.
 	for _, s := range servers {
 		if s.unit == mariadbService && hold.mariadb || s.unit == nginxService && hold.nginx {
-			report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q, while its packages are not ready", s.unit, s.file))
+			if !(again && s.unit == mariadbService) {
+				report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q, while its packages are not ready", s.unit, s.file))
+			}
 			continue
 		}
 		if s.unit == nginxService {
@@ -300,11 +344,39 @@ func (a *Agent) restartOutdated(ctx context.Context, hold held, report report) {
 		}
 		a.restart(ctx, []outdated{s}, report)
 	}
+
+	for _, v := range a.startable(ctx, sites, hold, report) {
+		left := v.sites
+		for len(left) > 0 {
+			batch := left[:min(siteBatch, len(left))]
+			left = left[len(batch):]
+			if a.restart(ctx, batch, report) == len(batch) && len(left) > 0 {
+				report(true, fmt.Sprintf("not restarting %s: none of the sites of PHP %s restarted before them came back",
+					unitNames(left), v.version))
+				break
+			}
+		}
+	}
+	return again
 }
 
-// startable returns those services of sites whose version of PHP starts. Each
-// version is tested once.
-func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, report report) []outdated {
+func unitNames(services []outdated) string {
+	names := make([]string, len(services))
+	for i, s := range services {
+		names[i] = s.unit
+	}
+	return strings.Join(names, ", ")
+}
+
+// versionSites are services of sites that run the same version of PHP.
+type versionSites struct {
+	version string
+	sites   []outdated
+}
+
+// startable returns those services of sites whose version of PHP starts, by
+// version. Each version is tested once.
+func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, report report) []versionSites {
 	byVersion := map[string][]outdated{}
 	for _, s := range sites {
 		unit, err := os.ReadFile(a.at(filepath.Join(unitDir, s.unit)))
@@ -321,13 +393,9 @@ func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, repo
 		}
 		byVersion[version] = append(byVersion[version], s)
 	}
-	var ok []outdated
+	var ok []versionSites
 	for _, version := range slices.Sorted(maps.Keys(byVersion)) {
-		var units []string
-		for _, s := range byVersion[version] {
-			units = append(units, s.unit)
-		}
-		names := strings.Join(units, ", ")
+		names := unitNames(byVersion[version])
 		if hold.php[version] {
 			report(true, fmt.Sprintf("not restarting %s while the packages of PHP %s are not ready", names, version))
 			continue
@@ -336,9 +404,8 @@ func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, repo
 			report(true, fmt.Sprintf("PHP %s does not start, so these keep running: %s: %v", version, names, err))
 			continue
 		}
-		ok = append(ok, byVersion[version]...)
+		ok = append(ok, versionSites{version, byVersion[version]})
 	}
-	slices.SortFunc(ok, func(a, b outdated) int { return strings.Compare(a.unit, b.unit) })
 	return ok
 }
 
@@ -362,25 +429,30 @@ func (a *Agent) testVersion(ctx context.Context, version string) error {
 		Args: []string{"--test", "--fpm-config", fpmTestConfig},
 		As:   &sysrun.Cred{UID: nobody, GID: nobody},
 	})
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("its test did not end in time: %w", err)
+	}
 	return withStderr(err)
 }
 
-// restart restarts services at once and checks that they run afterwards.
-func (a *Agent) restart(ctx context.Context, services []outdated, report report) {
+// restart restarts services at once and checks that they run afterwards. It
+// returns how many of them do not.
+func (a *Agent) restart(ctx context.Context, services []outdated, report report) (stopped int) {
 	var units []string
 	for _, s := range services {
 		report(false, fmt.Sprintf("restarting %s, which uses a replaced %q", s.unit, s.file))
 		units = append(units, s.unit)
 	}
-	if err := a.systemctl(ctx, append([]string{"try-restart"}, units...)...); err != nil {
+	if err := a.systemctlWithin(ctx, restartLimit, append([]string{"try-restart"}, units...)...); err != nil {
 		report(true, fmt.Sprintf("cannot restart %s: %v", strings.Join(units, ", "), err))
 	}
 	for _, unit := range a.notRunning(ctx, units, report) {
-		// A unit that is inactive was stopped by somebody, so it is left alone.
-		if unit.state.failing() || unit.state.active == "activating" {
-			err := a.systemctl(ctx, "reset-failed", unit.name)
+		// A unit that is inactive was stopped by somebody, and one that is still
+		// stopping or starting goes on with that, so both are left alone.
+		if unit.state.failing() {
+			err := a.systemctlWithin(ctx, restartLimit, "reset-failed", unit.name)
 			if err == nil {
-				err = a.systemctl(ctx, "restart", unit.name)
+				err = a.systemctlWithin(ctx, restartLimit, "restart", unit.name)
 			}
 			if err != nil {
 				report(true, fmt.Sprintf("cannot start %s again: %v", unit.name, err))
@@ -390,7 +462,16 @@ func (a *Agent) restart(ctx context.Context, services []outdated, report report)
 			}
 		}
 		report(true, unit.name+" is not running after its restart")
+		stopped++
 	}
+	return stopped
+}
+
+// systemctlWithin is systemctl, which is ended after limit.
+func (a *Agent) systemctlWithin(ctx context.Context, limit time.Duration, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	return a.systemctl(ctx, args...)
 }
 
 type stoppedUnit struct {
@@ -412,7 +493,7 @@ func (a *Agent) notRunning(ctx context.Context, units []string, report report) [
 	}
 	var stopped []stoppedUnit
 	for _, unit := range units {
-		if states[unit].active == "active" {
+		if states[unit].running() {
 			continue
 		}
 		if strings.HasPrefix(unit, "sp-fpm-") {
@@ -431,6 +512,8 @@ type processState struct {
 }
 
 func (a *Agent) mainProcesses(ctx context.Context, units []string) (map[string]processState, error) {
+	ctx, cancel := context.WithTimeout(ctx, checkLimit)
+	defer cancel()
 	res, err := a.run.Run(ctx, sysrun.Cmd{
 		Path: systemctl, Args: append([]string{"show", "--property=Id,ActiveState,SubState,MainPID"}, units...),
 	})
@@ -452,7 +535,9 @@ func (a *Agent) mainProcesses(ctx context.Context, units []string) (map[string]p
 
 func (a *Agent) testNginxPatiently(ctx context.Context) error {
 	for attempt := 1; ; attempt++ {
-		err := a.testNginx(ctx)
+		check, cancel := context.WithTimeout(ctx, checkLimit)
+		err := a.testNginx(check)
+		cancel()
 		if err == nil || attempt >= nginxTests {
 			return err
 		}

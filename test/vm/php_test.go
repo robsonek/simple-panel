@@ -5,6 +5,7 @@ package vm
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -351,4 +352,40 @@ func TestPHPUpgradeKeepsSitesOfABrokenPHP(t *testing.T) {
 	answersPHP(t, up, "8.4")
 	checkHealthy(t, up)
 	t.Logf("the journal:\n%s", hookLog(t))
+}
+
+// A PHP that hangs when it is tested must not keep the refresh from ending.
+func TestPHPUpgradeWithAHangingPHP(t *testing.T) {
+	panelWithWeb(t)
+	spec := phpSpec(t, "hang.test", "8.4")
+	mustApply(t, spec)
+	put(t, spec, "public/index.php", `<?php echo PHP_VERSION;`)
+	answersPHP(t, spec, "8.4")
+	refreshed(t)
+	unit := fpmUnit(spec) + ".service"
+	pids := mainPIDs(t, unit, "nginx.service", "mariadb.service")
+
+	if err := os.WriteFile("/usr/sbin/php-fpm8.4.sp-test", []byte("#!/bin/sh\nexec sleep 1000\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename("/usr/sbin/php-fpm8.4.sp-test", "/usr/sbin/php-fpm8.4"); err != nil {
+		t.Fatal(err)
+	}
+	aptGet(t, "install", "--reinstall", "libssl3t64")
+	refreshed(t)
+	for _, server := range []string{"nginx.service", "mariadb.service"} {
+		if property(t, server, "MainPID") == pids[server] || property(t, server, "ActiveState") != "active" {
+			t.Errorf("%s was not restarted", server)
+		}
+	}
+	if property(t, unit, "MainPID") != pids[unit] {
+		t.Error("the site of the hanging PHP was restarted")
+	}
+	answersPHP(t, spec, "8.4")
+	if log := hookLog(t); !strings.Contains(log, "PHP 8.4 does not start, so these keep running: "+unit) {
+		t.Errorf("not reported: %s", log)
+	}
+	if out, err := exec.Command("/usr/bin/pgrep", "--full", "sleep 1000").CombinedOutput(); err == nil {
+		t.Errorf("the test of PHP still runs: %s", out)
+	}
 }

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"slices"
@@ -36,8 +37,13 @@ func (s *server) process(unit string, pid int, files ...string) {
 // errors with "error: " in front.
 func (s *server) refresh() (did, reported []string) {
 	s.t.Helper()
+	return s.refreshIn(s.t.Context())
+}
+
+func (s *server) refreshIn(ctx context.Context) (did, reported []string) {
+	s.t.Helper()
 	s.reset()
-	s.Refresh(s.t.Context(), func(failed bool, m string) {
+	s.Refresh(ctx, func(failed bool, m string) {
 		if failed {
 			m = "error: " + m
 		}
@@ -67,6 +73,9 @@ func upgraded(t *testing.T) *server {
 	old := testDelay
 	testDelay = time.Millisecond
 	t.Cleanup(func() { testDelay = old })
+	restart, check, php := restartLimit, checkLimit, poolTestTimeout
+	restartLimit, checkLimit = 100*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { restartLimit, checkLimit, poolTestTimeout = restart, check, php })
 	s := newServer(t)
 	for _, name := range []string{"a", "b", "c", "d", "e"} {
 		unitOf(s, name, "8.3")
@@ -124,16 +133,16 @@ func TestRefreshRestartsWhatUsesReplacedFiles(t *testing.T) {
 
 	did, reported := s.refresh()
 	wantCalls(t, restarts(did), []string{
-		"try-restart sp-fpm-a.service sp-fpm-c.service",
 		"try-restart mariadb.service",
 		"try-restart nginx.service",
+		"try-restart sp-fpm-a.service sp-fpm-c.service",
 	})
 	wantCalls(t, reported, []string{
 		`not restarting sp-fpm-e.service, because its program "/usr/sbin/php-fpm8.1" was removed`,
-		`restarting sp-fpm-a.service, which uses a replaced "/usr/sbin/php-fpm8.3"`,
-		`restarting sp-fpm-c.service, which uses a replaced "/usr/lib/aarch64-linux-gnu/libssl.so.3"`,
 		`restarting mariadb.service, which uses a replaced "/usr/lib/x/libcrypto.so.3"`,
 		`restarting nginx.service, which uses a replaced "/usr/lib/x/libssl.so.3"`,
+		`restarting sp-fpm-a.service, which uses a replaced "/usr/sbin/php-fpm8.3"`,
+		`restarting sp-fpm-c.service, which uses a replaced "/usr/lib/aarch64-linux-gnu/libssl.so.3"`,
 	})
 }
 
@@ -199,7 +208,7 @@ func TestRefreshTestsEveryVersionOfPHPOnce(t *testing.T) {
 	// The next run tries again.
 	delete(s.fail, "php-fpm8.3 --test")
 	did, _ = s.refresh()
-	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service sp-fpm-b.service sp-fpm-c.service"})
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service sp-fpm-b.service", "try-restart sp-fpm-c.service"})
 }
 
 // The process of a site runs as the user of the site, who chooses what it maps.
@@ -228,8 +237,8 @@ func TestRefreshVerifiesTheRestarts(t *testing.T) {
 	}
 	did, reported := s.refresh()
 	wantCalls(t, did, []string{
-		"try-restart sp-fpm-a.service", "reset-failed sp-fpm-a.service", "restart sp-fpm-a.service",
 		"try-restart mariadb.service", "reset-failed mariadb.service", "restart mariadb.service",
+		"try-restart sp-fpm-a.service", "reset-failed sp-fpm-a.service", "restart sp-fpm-a.service",
 	})
 	if slices.ContainsFunc(reported, func(m string) bool { return strings.HasPrefix(m, "error: ") }) {
 		t.Errorf("reported %q", reported)
@@ -308,15 +317,15 @@ func TestRefreshGoesOnAfterAnHour(t *testing.T) {
 		want []string
 	}{
 		"a lock stays": {func(s *server) { s.held["/var/lib/dpkg/lock"] = true },
-			[]string{"try-restart sp-fpm-a.service", "try-restart nginx.service"}},
+			[]string{"try-restart nginx.service", "try-restart sp-fpm-a.service", armed}},
 		"MariaDB is half-configured": {func(s *server) { s.dpkg = "half-configured mariadb-server\n" },
-			[]string{"try-restart sp-fpm-a.service", "try-restart nginx.service"}},
+			[]string{"try-restart nginx.service", "try-restart sp-fpm-a.service"}},
 		"nginx is unpacked": {func(s *server) { s.dpkg = "unpacked nginx\n" },
-			[]string{"try-restart sp-fpm-a.service", "try-restart mariadb.service"}},
+			[]string{"try-restart mariadb.service", "try-restart sp-fpm-a.service"}},
 		"PHP is half-configured": {func(s *server) { s.dpkg = "half-configured php8.3-common\n" },
 			[]string{"try-restart mariadb.service", "try-restart nginx.service"}},
 		"something else": {func(s *server) { s.dpkg = "half-installed libfoo\n" },
-			[]string{"try-restart sp-fpm-a.service", "try-restart mariadb.service", "try-restart nginx.service"}},
+			[]string{"try-restart mariadb.service", "try-restart nginx.service", "try-restart sp-fpm-a.service"}},
 	} {
 		s := busyServer(t)
 		tt.make(s)
@@ -327,9 +336,6 @@ func TestRefreshGoesOnAfterAnHour(t *testing.T) {
 		}
 		if len(reported) == 0 || !strings.HasPrefix(reported[0], "error: ") {
 			t.Errorf("%s: reported %q", name, reported)
-		}
-		if slices.Contains(did, armed) {
-			t.Errorf("%s: armed again", name)
 		}
 	}
 }
@@ -369,5 +375,172 @@ func TestRefreshReportsWhatItCannotDo(t *testing.T) {
 	s.fail["systemctl show"] = "broken"
 	if _, reported := s.refresh(); len(reported) == 0 || !strings.HasPrefix(reported[0], "error: ") {
 		t.Errorf("reported %q", reported)
+	}
+}
+
+// refreshWithin is refresh, which must not need more than a few seconds.
+func (s *server) refreshWithin() (did, reported []string) {
+	s.t.Helper()
+	ctx, cancel := context.WithTimeout(s.t.Context(), 5*time.Second)
+	defer cancel()
+	did, reported = s.refreshIn(ctx)
+	if ctx.Err() != nil {
+		s.t.Errorf("the refresh did not end: %q", reported)
+	}
+	return did, reported
+}
+
+// A user of a site controls its processes, and can make them slow.
+func TestASlowSiteHoldsUpNothing(t *testing.T) {
+	for name, state := range map[string]string{
+		"slow to stop":  "deactivating stop-sigterm",
+		"slow to start": "activating start",
+	} {
+		s := busyServer(t)
+		unitOf(s, "c", "8.5")
+		s.process("sp-fpm-c.service", 13, current, oldSSL)
+		s.hang = func(line string) bool { return strings.Contains(line, "try-restart sp-fpm-a.service") }
+		s.before = func(line string) {
+			if strings.Contains(line, "try-restart sp-fpm-a.service") {
+				s.states["sp-fpm-a.service"] = state
+			}
+		}
+		did, reported := s.refreshWithin()
+		// A unit that is still stopping or starting is not started a second time.
+		wantCalls(t, restarts(did), []string{
+			"try-restart mariadb.service", "try-restart nginx.service",
+			"try-restart sp-fpm-a.service", "try-restart sp-fpm-c.service",
+		})
+		if !slices.Contains(reported, "error: sp-fpm-a.service is not running after its restart") {
+			t.Errorf("%s: reported %q", name, reported)
+		}
+	}
+}
+
+func TestEveryStepOfTheRefreshHasALimit(t *testing.T) {
+	for name, tt := range map[string]struct {
+		hangs, reported string
+	}{
+		"test of nginx":  {"nginx -t", "not restarting nginx.service"},
+		"test of PHP":    {"php-fpm8.3 --test", "PHP 8.3 does not start"},
+		"restart":        {"try-restart mariadb.service", "cannot restart mariadb.service"},
+		"second attempt": {"systemctl restart mariadb.service", "cannot start mariadb.service again"},
+		"masking":        {"mask --now", "cannot mask php8.2-fpm.service"},
+	} {
+		s := busyServer(t)
+		poolTestTimeout = 100 * time.Millisecond
+		s.write("/usr/lib/systemd/system/php8.2-fpm.service", "")
+		s.before = func(line string) {
+			if strings.Contains(line, "try-restart mariadb.service") {
+				s.states["mariadb.service"] = "failed failed"
+			}
+		}
+		s.hang = func(line string) bool { return strings.Contains(line, tt.hangs) }
+		did, reported := s.refreshWithin()
+		if !strings.Contains(strings.Join(reported, "\n"), "error: "+tt.reported) {
+			t.Errorf("%s: reported %q", name, reported)
+		}
+		// The run goes on.
+		last := "try-restart sp-fpm-a.service"
+		if name == "test of PHP" {
+			last = "try-restart nginx.service"
+		}
+		if !slices.Contains(did, last) {
+			t.Errorf("%s: did %q", name, did)
+		}
+	}
+}
+
+func TestRefreshArmsTheTimerAfterItsOwnEnd(t *testing.T) {
+	s := upgraded(t)
+	s.write("/var/lib/dpkg/status", "one")
+	s.process("sp-fpm-a.service", 11, replaced)
+	ctx, cancel := context.WithCancel(t.Context())
+	s.before = func(line string) {
+		if strings.Contains(line, "try-restart") {
+			s.write("/var/lib/dpkg/status", "one and two")
+			cancel()
+		}
+	}
+	if did, _ := s.refreshIn(ctx); !slices.Contains(did, armed) {
+		t.Errorf("did %q", did)
+	}
+}
+
+func TestRefreshStopsAtABatchThatDoesNotComeBack(t *testing.T) {
+	sites := func(broken int) (did, reported []string) {
+		s := upgraded(t)
+		unitOf(s, "z", "8.5")
+		s.process("sp-fpm-z.service", 30, current, oldSSL)
+		for i, name := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+			unitOf(s, name, "8.3")
+			unit := "sp-fpm-" + name + ".service"
+			s.process(unit, 11+i, replaced)
+			if i < broken {
+				s.fail["systemctl restart "+unit] = "no"
+			}
+		}
+		s.before = func(line string) {
+			for i, name := range []string{"a", "b", "c", "d", "e"} {
+				if i < broken && strings.Contains(line, "try-restart sp-fpm-a.service") {
+					s.states["sp-fpm-"+name+".service"] = "failed failed"
+				}
+			}
+		}
+		did, reported = s.refreshWithin()
+		return slices.DeleteFunc(did, func(c string) bool { return !strings.HasPrefix(c, "try-restart ") }), reported
+	}
+	did, reported := sites(5)
+	wantCalls(t, did, []string{
+		"try-restart sp-fpm-a.service sp-fpm-b.service sp-fpm-c.service sp-fpm-d.service sp-fpm-e.service",
+		"try-restart sp-fpm-z.service",
+	})
+	want := "error: not restarting sp-fpm-f.service, sp-fpm-g.service: none of the sites of PHP 8.3 restarted before them came back"
+	if !slices.Contains(reported, want) {
+		t.Errorf("reported %q", reported)
+	}
+	// One that runs shows that the version does.
+	did, _ = sites(4)
+	if !slices.Contains(did, "try-restart sp-fpm-f.service sp-fpm-g.service") {
+		t.Errorf("did %q", did)
+	}
+}
+
+func TestAReloadingUnitRuns(t *testing.T) {
+	s := upgraded(t)
+	s.process("nginx.service", 20, "r-xp /usr/sbin/nginx", oldSSL)
+	s.before = func(line string) {
+		if strings.Contains(line, "try-restart") {
+			s.states["nginx.service"] = "reloading reload"
+		}
+	}
+	if _, reported := s.refresh(); strings.Contains(strings.Join(reported, ""), "error: ") {
+		t.Errorf("reported %q", reported)
+	}
+}
+
+// MariaDB must not stay on old files because a package manager is stuck.
+func TestRefreshComesBackForMariaDB(t *testing.T) {
+	errorsOf := func(reported []string) []string {
+		return slices.DeleteFunc(slices.Clone(reported), func(m string) bool { return !strings.HasPrefix(m, "error: ") })
+	}
+	s := busyServer(t)
+	s.held["/var/lib/dpkg/lock"] = true
+	for hour := range 3 {
+		waited(s, t, 61*time.Minute)
+		did, reported := s.refresh()
+		lines := errorsOf(reported)
+		if len(lines) != 1 || !strings.Contains(lines[0], "mariadb.service") || !strings.Contains(lines[0], "a package manager still works") {
+			t.Errorf("hour %d: %q", hour, lines)
+		}
+		if !slices.Contains(did, armed) {
+			t.Errorf("hour %d: did %q", hour, did)
+		}
+		// The next runs of the hour say nothing.
+		did, reported = s.refresh()
+		wantCalls(t, did, []string{armed})
+		if len(reported) != 0 {
+			t.Errorf("hour %d: reported again %q", hour, reported)
+		}
 	}
 }

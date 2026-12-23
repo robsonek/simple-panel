@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -107,6 +108,8 @@ type server struct {
 	pids map[string]int
 	// dpkg is what dpkg-query prints: "STATUS PACKAGE" lines.
 	dpkg string
+	// hang makes a program run until it is killed.
+	hang func(line string) bool
 	// held are the lock files that a package manager holds.
 	held map[string]bool
 }
@@ -165,10 +168,20 @@ func (s *server) read(path string) string {
 	return string(data)
 }
 
+// Run is the Fake, except for programs that hang.
+func (s *server) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	res, err := s.Fake.Run(ctx, c)
+	if s.hang != nil && s.hang(c.Path+" "+strings.Join(c.Args, " ")) {
+		<-ctx.Done()
+		return res, ctx.Err()
+	}
+	return res, err
+}
+
 // reset forgets the calls so far.
 func (s *server) reset() {
 	s.Fake = &sysruntest.Fake{Handle: s.handle}
-	s.run = s.Fake
+	s.run = s
 }
 
 // lines returns the calls since the last reset, without those that only ask.
