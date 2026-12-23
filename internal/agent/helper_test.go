@@ -1,0 +1,297 @@
+package agent
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+// golden compares got with a file in testdata.
+func golden(t *testing.T, name string, got []byte) {
+	t.Helper()
+	path := filepath.Join("testdata", name+".golden")
+	if *update {
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Errorf("%s differs (go test ./internal/agent -update rewrites it):\n%s", path, got)
+	}
+}
+
+func domain(t *testing.T, s string) ident.Domain {
+	t.Helper()
+	d, err := ident.ParseDomain(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// phpSite is a valid spec to start from.
+func phpSite(t *testing.T, name string) api.SiteSpec {
+	t.Helper()
+	d := domain(t, name)
+	version, err := ident.ParsePHPVersion("8.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := ident.ParsePublicDir("public")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api.SiteSpec{
+		Domain: d, User: ident.DeriveSiteUser(d), Kind: api.KindPHP, PublicDir: public, Enabled: true,
+		PHP: &api.PHPSpec{
+			Version: version, Preset: api.PresetGeneral,
+			MemoryMB: 256, UploadMB: 64, MaxExecSec: 60, MaxInputVars: 3000, MaxChildren: 5,
+		},
+	}
+}
+
+func staticSite(t *testing.T, name string) api.SiteSpec {
+	spec := phpSite(t, name)
+	spec.Kind, spec.PHP = api.KindStatic, nil
+	return spec
+}
+
+func proxySite(t *testing.T, name, target string) api.SiteSpec {
+	t.Helper()
+	p, err := ident.ParseProxyTarget(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := staticSite(t, name)
+	spec.Kind, spec.Proxy, spec.PublicDir = api.KindProxy, &p, ident.PublicDir{}
+	return spec
+}
+
+// server imitates the programs that the agent starts, on files in a directory
+// of its own. It remembers which units run.
+type server struct {
+	*Agent
+	*sysruntest.Fake
+	t       *testing.T
+	running map[string]bool
+	enabled map[string]bool
+	// states overrides ActiveState and SubState of a unit until it is started,
+	// restarted or stopped: "activating auto-restart".
+	states map[string]string
+	// journal is what journalctl prints.
+	journal string
+	// warning is what nginx says about a configuration that it accepts.
+	warning string
+	// fail makes a program fail with this stderr if its command line contains
+	// the key.
+	fail map[string]string
+	// before is called before a program runs.
+	before func(line string)
+}
+
+func newServer(t *testing.T) *server {
+	t.Helper()
+	old := accountDelay
+	accountDelay = time.Millisecond
+	t.Cleanup(func() { accountDelay = old })
+
+	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}}
+	s.Handle = s.handle
+	s.Agent = New(s.Fake)
+	s.root = t.TempDir()
+	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
+	for path, content := range map[string]string{
+		"/etc/passwd":          "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\n",
+		"/etc/group":           "root:x:0:\nwww-data:x:33:\n",
+		"/etc/resolv.conf":     "nameserver 127.0.0.53\n",
+		"/proc/self/mountinfo": "22 1 254:1 / / rw - ext4 /dev/vda1 rw\n",
+		"/usr/sbin/nginx":      "",
+		"/usr/sbin/php-fpm8.3": "",
+		"/usr/sbin/php-fpm8.5": "",
+	} {
+		s.write(path, content)
+	}
+	for _, dir := range []string{"/var/lib", "/var/log", unitDir} {
+		if err := os.MkdirAll(s.at(dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.ensureNginxBase(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	s.reset()
+	return s
+}
+
+func (s *server) write(path, content string) {
+	s.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(s.at(path)), 0o755); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := os.WriteFile(s.at(path), []byte(content), 0o644); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *server) read(path string) string {
+	s.t.Helper()
+	data, err := os.ReadFile(s.at(path))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return string(data)
+}
+
+// reset forgets the calls so far.
+func (s *server) reset() {
+	s.Fake = &sysruntest.Fake{Handle: s.handle}
+	s.run = s.Fake
+}
+
+// lines returns the calls since the last reset, without those that only ask.
+func (s *server) lines() []string {
+	var lines []string
+	for _, c := range s.Calls() {
+		line := strings.TrimSpace(c.Path + " " + strings.Join(c.Args, " "))
+		if !strings.Contains(line, "systemctl show") && c.Path != journalctl {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
+	line := c.Path + " " + strings.Join(c.Args, " ")
+	if s.before != nil {
+		s.before(line)
+	}
+	for key, stderr := range s.fail {
+		if strings.Contains(line, key) {
+			return sysrun.Result{Stderr: stderr}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: stderr}
+		}
+	}
+	name := ""
+	if len(c.Args) > 0 {
+		name = c.Args[len(c.Args)-1]
+	}
+	switch c.Path {
+	case "/usr/sbin/groupadd":
+		s.write("/etc/group", s.read("/etc/group")+fmt.Sprintf("%s:x:%s:\n", name, c.Args[1]))
+	case "/usr/sbin/useradd":
+		s.write("/etc/passwd", s.read("/etc/passwd")+fmt.Sprintf("%s:x:%s:%s::/:/\n", name, c.Args[1], c.Args[3]))
+	case "/usr/sbin/userdel":
+		s.dropLine("/etc/passwd", name)
+	case "/usr/sbin/groupdel":
+		s.dropLine("/etc/group", name)
+	case "/usr/bin/rm":
+		if err := os.RemoveAll(s.at(name)); err != nil {
+			s.t.Error(err)
+		}
+	case nginxProgram:
+		return sysrun.Result{Stderr: s.warning}, nil
+	case journalctl:
+		return sysrun.Result{Stdout: s.journal}, nil
+	case systemctl:
+		return s.systemctlCall(c.Args), nil
+	}
+	return sysrun.Result{}, nil
+}
+
+func (s *server) dropLine(path, name string) {
+	lines := slices.DeleteFunc(strings.SplitAfter(s.read(path), "\n"), func(l string) bool { return strings.HasPrefix(l, name+":") })
+	s.write(path, strings.Join(lines, ""))
+}
+
+func (s *server) systemctlCall(args []string) sysrun.Result {
+	units := args[1:]
+	for _, unit := range units {
+		switch args[0] {
+		case "start", "restart", "reload-or-restart":
+			delete(s.states, unit)
+			s.running[unit] = true
+			s.running[strings.TrimSuffix(unit, ".service")+".socket"] = true
+		case "stop":
+			delete(s.states, unit)
+			delete(s.running, unit)
+		case "enable":
+			s.enabled[unit] = true
+		case "disable":
+			delete(s.enabled, unit)
+		case "mask":
+			if unit != "--now" {
+				if err := os.Symlink("/dev/null", s.at(filepath.Join(unitDir, unit))); err != nil {
+					s.t.Error(err)
+				}
+			}
+		}
+	}
+	if args[0] != "show" {
+		return sysrun.Result{}
+	}
+	unit := args[len(args)-1]
+	state, sub, ok := strings.Cut(s.states[unit], " ")
+	if !ok {
+		state, sub = map[bool]string{true: "active", false: "inactive"}[s.running[unit]], "running"
+	}
+	enabled := map[bool]string{true: "enabled", false: "disabled"}[s.enabled[unit]]
+	return sysrun.Result{Stdout: "ActiveState=" + state + "\nSubState=" + sub + "\nUnitFileState=" + enabled + "\n"}
+}
+
+// apply applies a spec, which must succeed.
+func (s *server) apply(spec api.SiteSpec) {
+	s.t.Helper()
+	if _, err := s.applySite(s.t.Context(), spec, func(string) {}); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *server) delete(spec api.SiteSpec) error {
+	_, err := s.deleteSite(s.t.Context(), api.SiteRef{Domain: spec.Domain}, func(string) {})
+	return err
+}
+
+func (s *server) status(spec api.SiteSpec) api.SiteState {
+	s.t.Helper()
+	state, err := s.siteStatus(s.t.Context(), api.SiteRef{Domain: spec.Domain}, nil)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return state
+}
+
+// snapshot returns the content of every file below the directories that hold
+// configuration, by path.
+func (s *server) snapshot() map[string]string {
+	s.t.Helper()
+	files := map[string]string{}
+	for _, dir := range []string{configDir, unitDir, unfinishedDir} {
+		err := filepath.WalkDir(s.at(dir), func(path string, d os.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			files[strings.TrimPrefix(path, s.root)] = string(data)
+			return err
+		})
+		if err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	return files
+}

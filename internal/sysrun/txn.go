@@ -35,12 +35,17 @@ type fileState struct {
 // belongs to the user and group of the calling process, which is root:root for
 // the agent, whoever owned the previous one.
 func (t *Txn) Write(path string, data []byte, mode fs.FileMode) error {
+	return t.WriteOwned(path, data, mode, os.Geteuid(), os.Getegid())
+}
+
+// WriteOwned is like Write, for a file that belongs to uid and gid.
+func (t *Txn) WriteOwned(path string, data []byte, mode fs.FileMode, uid, gid int) error {
 	old, err := readState(path)
 	if err != nil {
 		return err
 	}
 	t.remember(old)
-	return WriteFile(path, data, mode, os.Geteuid(), os.Getegid())
+	return WriteFile(path, data, mode, uid, gid)
 }
 
 // Remove deletes a file. It is not an error if there is none.

@@ -1,0 +1,137 @@
+{{- define "php"}}
+        try_files $uri =404;
+        include /etc/nginx/fastcgi_params;
+        fastcgi_param DOCUMENT_ROOT $realpath_root;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        fastcgi_param HTTP_PROXY "";
+        fastcgi_buffer_size 32k;
+        fastcgi_buffers 16 16k;
+        fastcgi_busy_buffers_size 32k;
+        fastcgi_read_timeout {{.ReadTimeout}}s;
+        fastcgi_pass unix:{{.Socket}};
+{{- end -}}
+
+{{- define "no php source"}}
+    # Never hand out source code.
+    location ~* \.(?:php\d*|phtml|phar)$ {
+        return 404;
+    }
+{{- end -}}
+
+# Managed by simple-panel; changes are overwritten.
+server {
+    listen 80;
+    listen [::]:80;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name {{.Domain}}{{range .Aliases}} {{.}}{{end}};
+    ssl_certificate {{.Certificate}};
+    ssl_certificate_key {{.Certificate}};
+    access_log {{.LogDir}}/access.log;
+    error_log {{.LogDir}}/error.log;
+    # Requests of this site at the same time; further ones get status 503.
+    limit_conn sites {{.Connections}};
+    # The same for one visitor, at all sites together. A browser asks for up to 128 files
+    # at once over HTTP/2.
+    limit_conn visitors {{.VisitorConnections}};
+
+    location ^~ /.well-known/acme-challenge/ {
+        root {{.ACMEDir}};
+        default_type text/plain;
+        try_files $uri =404;
+    }
+{{- if not .Enabled}}
+
+    location / {
+        return 503;
+    }
+{{- else}}
+
+    # Hidden files such as .env and .git, anywhere in the path.
+    location ~ /\.(?!well-known(?:/|$)) {
+        return 404;
+    }
+
+    include {{.CustomDir}}/*.conf;
+{{- if eq .Kind "proxy"}}
+
+    client_max_body_size 100m;
+
+    location / {
+{{- if .ProxyByName}}
+        # As a variable, so that nginx looks the name up while it runs. Otherwise
+        # it could not start, for any site, while the name does not resolve.
+        set $proxy_target {{.Proxy}};
+        proxy_pass $proxy_target;
+{{- else}}
+        proxy_pass {{.Proxy}};
+{{- end}}
+        proxy_http_version 1.1;
+{{- if .ProxyTLS}}
+        proxy_ssl_server_name on;
+        proxy_ssl_name {{.ProxyHost}};
+{{- if .AnyCertificate}}
+        # As chosen for this site: whoever answers at the target is taken for it.
+        proxy_ssl_verify off;
+{{- else}}
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 5;
+        proxy_ssl_trusted_certificate {{.Authorities}};
+{{- end}}
+{{- end}}
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+{{- else if eq .Kind "static"}}
+
+    root {{.Root}};
+    index index.html index.htm;
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+{{template "no php source"}}
+{{- else}}
+
+    root {{.Root}};
+    index index.php index.html;
+    client_max_body_size {{.BodyMB}}m;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+{{- if eq .Preset "laravel"}}
+
+    # The front controller is the only script that runs.
+    location = /index.php {
+{{- template "php" .}}
+    }
+{{- else}}
+{{- if eq .Preset "wordpress"}}
+
+    # Uploaded files are never executed. This location comes before the one for
+    # PHP, so nothing in here gets there.
+    location ~ /wp-content/uploads/ {
+        location ~* \.(?:php\d*|phtml|phar)$ {
+            return 404;
+        }
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+{{- end}}
+
+    location ~ \.php$ {
+{{- template "php" .}}
+    }
+{{- end}}
+{{template "no php source"}}
+{{- end}}
+{{- end}}
+}

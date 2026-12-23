@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Runs the tests of this directory inside disposable Debian 13 VMs.
 #
-#   run.sh base   create the base VM if it is missing and leave it stopped
-#   run.sh test   run each test named in $RUN in its own clone of the base VM
+#   run.sh base      create the base VM if it is missing and leave it stopped
+#   run.sh base-web  the same for a clone of it that has web-packages.txt installed
+#   run.sh test      run each test named in $RUN in its own clone of a base VM
 #
 # RUN   space-separated test names, each passed to -test.run
+# BASE  what the clones are made from: clean (default) or web
 # JOBS  how many clones to run at once: 1 (default) or 2
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
@@ -15,13 +17,10 @@
 set -euo pipefail
 
 base=sp-base
+web_base=sp-base-web
 dir=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$dir/../.." && pwd)
 lima_home=${LIMA_HOME:-$HOME/.lima}
-# The marker lives in the instance directory, so deleting the VM removes it.
-marker=$lima_home/$base/sp-ready
-# Lima ignores entries of its home directory that start with "_".
-lock=$lima_home/_$base.lock
 
 die() {
 	echo "run.sh: $*" >&2
@@ -33,57 +32,109 @@ lima() {
 	limactl --tty=false "$@"
 }
 
-config_hash() {
-	shasum -a 256 "$dir/lima.yaml" | cut -d' ' -f1
-}
-
-base_exists() {
-	grep -qx "$base" <<<"$(lima list -q 2>/dev/null)"
-}
+# The functions below take the name of a base VM: $base or $web_base.
 
 # The marker is written only after the VM was created and stopped, and records
-# the lima.yaml it was created from.
-base_ready() {
-	base_exists && [ -f "$marker" ] && [ "$(cat "$marker")" = "$(config_hash)" ]
+# what it was created from. It lives in the instance directory, so deleting the
+# VM removes it.
+marker() {
+	echo "$lima_home/$1/sp-ready"
 }
 
-stop_base() {
-	if [ "$(lima list --format '{{.Status}}' "$base")" != Stopped ]; then
-		echo "Stopping $base..."
-		lima stop "$base"
+# source_hash prints what the marker of a VM must contain.
+source_hash() {
+	case $1 in
+	"$base") cat "$dir/lima.yaml" ;;
+	"$web_base") cat "$(marker "$base")" "$dir/web-packages.txt" ;;
+	esac | shasum -a 256 | cut -d' ' -f1
+}
+
+vm_exists() {
+	grep -qx "$1" <<<"$(lima list -q 2>/dev/null)"
+}
+
+vm_ready() {
+	vm_exists "$1" && [ -f "$(marker "$1")" ] && [ "$(cat "$(marker "$1")")" = "$(source_hash "$1")" ]
+}
+
+stop_vm() {
+	if [ "$(lima list --format '{{.Status}}' "$1")" != Stopped ]; then
+		echo "Stopping $1..."
+		lima stop "$1"
 	fi
 }
 
-create_base() {
-	local hash recreate="limactl delete -f $base && make vm-base"
-	if base_exists; then
-		[ -f "$marker" ] || die "$base exists but was not completely created; recreate it: $recreate"
-		die "lima.yaml changed since $base was created; recreate it: $recreate"
+create_vm() {
+	local name=$1 target=vm-base hash recreate
+	[ "$name" = "$base" ] || target=vm-base-web
+	recreate="limactl delete -f $name && make $target"
+	if vm_exists "$name"; then
+		[ -f "$(marker "$name")" ] || die "$name exists but was not completely created; recreate it: $recreate"
+		die "what $name was created from has changed; recreate it: $recreate"
 	fi
-	hash=$(config_hash)
-	echo "Creating $base (first run downloads the Debian image)..."
-	lima start --name "$base" "$dir/lima.yaml" ||
-		die "creating $base failed; remove the leftover with: limactl delete -f $base"
-	stop_base
-	echo "$hash" >"$marker"
+	hash=$(source_hash "$name")
+	if [ "$name" = "$base" ]; then
+		echo "Creating $base (first run downloads the Debian image)..."
+		lima start --name "$base" "$dir/lima.yaml"
+	else
+		echo "Creating $web_base (installs nginx, PHP and MariaDB)..."
+		provision_web
+	fi || die "creating $name failed; remove the leftover with: limactl delete -f $name"
+	stop_vm "$name"
+	echo "$hash" >"$(marker "$name")"
 }
 
-ensure_base() {
-	if base_ready; then
-		stop_base
+# provision_web runs as part of a condition, where set -e has no effect.
+provision_web() {
+	local build=$root/dist/vm/$web_base
+	mkdir -p "$build" &&
+		build_binaries "$build" &&
+		lima clone "$base" "$web_base" &&
+		rm -f "$(marker "$web_base")" && # a clone may bring that of its source
+		lima start "$web_base" &&
+		lima copy "$build/vm.test" "$web_base:/tmp/" &&
+		lima shell --workdir / "$web_base" sudo SP_TEST_PREPARE_WEB=1 /tmp/vm.test &&
+		rm -rf "$build"
+}
+
+ensure_vm() {
+	local name=$1
+	# Lima ignores entries of its home directory that start with "_".
+	local lock=$lima_home/_$name.lock
+	[ "$name" = "$base" ] || ensure_vm "$base"
+	if vm_ready "$name"; then
+		stop_vm "$name"
 		return
 	fi
 	# Look again under the lock: another run may be creating the VM right now,
 	# and then it must not be reported as broken.
 	mkdir -p "$lima_home"
 	mkdir "$lock" 2>/dev/null ||
-		die "another run is creating $base (lock: $lock); wait for it, or if no run.sh is running remove the stale lock: rmdir $lock"
-	trap 'rmdir "$lock"' EXIT
-	if ! base_ready; then
-		create_base
+		die "another run is creating $name (lock: $lock); wait for it, or if no run.sh is running remove the stale lock: rmdir $lock"
+	# shellcheck disable=SC2064 # expand lock now, it is local
+	trap "rmdir '$lock'" EXIT
+	if ! vm_ready "$name"; then
+		create_vm "$name"
 	fi
 	rmdir "$lock"
 	trap - EXIT
+}
+
+# build_binaries DIR puts vm.test and simple-panel for the guests into DIR.
+build_binaries() {
+	local arch version
+	case $(lima list --format '{{.Arch}}' "$base") in
+	aarch64) arch=arm64 ;;
+	x86_64) arch=amd64 ;;
+	*) die "unsupported architecture of $base" ;;
+	esac
+	version=${VERSION:-$(git -C "$root" describe --always --dirty)}
+	(
+		cd "$root" || exit
+		export CGO_ENABLED=0 GOOS=linux GOARCH=$arch
+		go test -c -tags vm -o "$1/vm.test" ./test/vm &&
+			go build -trimpath -ldflags "-X main.version=$version" -o "$1/simple-panel" ./cmd/simple-panel
+	)
 }
 
 delete_clone() {
@@ -93,16 +144,16 @@ delete_clone() {
 	esac
 }
 
-# run_in_clone NAME PATTERN BUILD_DIR
+# run_in_clone SOURCE NAME PATTERN BUILD_DIR
 # Returns 0 if the tests matching PATTERN pass and the clone is deleted.
 run_in_clone() {
-	local name=$1 pattern=$2 build=$3
+	local source=$1 name=$2 pattern=$3 build=$4
 	local log=$build/$name.log
 
 	echo "== $pattern ($name)"
-	lima clone "$base" "$name" >"$log" 2>&1 || {
+	lima clone "$source" "$name" >"$log" 2>&1 || {
 		cat "$log"
-		echo "FAIL: could not clone $base"
+		echo "FAIL: could not clone $source"
 		return 1
 	}
 
@@ -200,31 +251,25 @@ run_tests() {
 	*) die "JOBS must be 1 or 2, got $jobs" ;;
 	esac
 
+	local source
+	case ${BASE:-clean} in
+	clean) source=$base ;;
+	web) source=$web_base ;;
+	*) die "BASE must be clean or web, got $BASE" ;;
+	esac
+
 	set -f # test patterns such as TestSite.* must not expand to file names
 	# shellcheck disable=SC2086 # splitting RUN into test names is intended
 	set -- ${RUN:-}
 	[ $# -gt 0 ] || die "nothing to run; use: make vm-test RUN=TestName"
 
-	ensure_base
+	ensure_vm "$source"
 
-	local arch
-	case $(lima list --format '{{.Arch}}' "$base") in
-	aarch64) arch=arm64 ;;
-	x86_64) arch=amd64 ;;
-	*) die "unsupported architecture of $base" ;;
-	esac
-
-	local id build version
+	local id build
 	id=$(date +%H%M%S)-$$
 	build=$root/dist/vm/$id
 	mkdir -p "$build"
-	version=${VERSION:-$(git -C "$root" describe --always --dirty)}
-	(
-		cd "$root"
-		export CGO_ENABLED=0 GOOS=linux GOARCH=$arch
-		go test -c -tags vm -o "$build/vm.test" ./test/vm
-		go build -trimpath -ldflags "-X main.version=$version" -o "$build/simple-panel" ./cmd/simple-panel
-	)
+	build_binaries "$build"
 
 	# shellcheck disable=SC2064 # expand id and build now, they are local
 	trap "interrupted '$id' '$build'" INT TERM
@@ -240,9 +285,9 @@ run_tests() {
 			n=$((n + 1))
 			count=$((count + 1))
 			if [ "$jobs" -eq 1 ]; then
-				run_in_clone "sp-test-$id-$n" "$1" "$build" &
+				run_in_clone "$source" "sp-test-$id-$n" "$1" "$build" &
 			else
-				run_in_clone "sp-test-$id-$n" "$1" "$build" >"$build/$count.report" 2>&1 &
+				run_in_clone "$source" "sp-test-$id-$n" "$1" "$build" >"$build/$count.report" 2>&1 &
 			fi
 			pids[count]=$!
 			shift
@@ -264,7 +309,8 @@ run_tests() {
 }
 
 case ${1:-} in
-base) ensure_base ;;
+base) ensure_vm "$base" ;;
+base-web) ensure_vm "$web_base" ;;
 test) run_tests ;;
-*) die "usage: run.sh base|test" ;;
+*) die "usage: run.sh base|base-web|test" ;;
 esac

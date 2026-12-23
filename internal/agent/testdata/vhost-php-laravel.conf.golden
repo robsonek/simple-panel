@@ -1,0 +1,58 @@
+# Managed by simple-panel; changes are overwritten.
+server {
+    listen 80;
+    listen [::]:80;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name laravel.test;
+    ssl_certificate /etc/simple-panel/tls/laravel.test/self-signed.pem;
+    ssl_certificate_key /etc/simple-panel/tls/laravel.test/self-signed.pem;
+    access_log /var/log/simple-panel/sites/laravel.test/access.log;
+    error_log /var/log/simple-panel/sites/laravel.test/error.log;
+    # Requests of this site at the same time; further ones get status 503.
+    limit_conn sites 1000;
+    # The same for one visitor, at all sites together. A browser asks for up to 128 files
+    # at once over HTTP/2.
+    limit_conn visitors 400;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/lib/simple-panel/acme;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    # Hidden files such as .env and .git, anywhere in the path.
+    location ~ /\.(?!well-known(?:/|$)) {
+        return 404;
+    }
+
+    include /etc/nginx/simple-panel.d/laravel.test/*.conf;
+
+    root /var/www/laravel.test/public;
+    index index.php index.html;
+    client_max_body_size 65m;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    # The front controller is the only script that runs.
+    location = /index.php {
+        try_files $uri =404;
+        include /etc/nginx/fastcgi_params;
+        fastcgi_param DOCUMENT_ROOT $realpath_root;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        fastcgi_param HTTP_PROXY "";
+        fastcgi_buffer_size 32k;
+        fastcgi_buffers 16 16k;
+        fastcgi_busy_buffers_size 32k;
+        fastcgi_read_timeout 90s;
+        fastcgi_pass unix:/run/sp-fpm-sp_laravel_test_97c878/fpm.sock;
+    }
+
+    # Never hand out source code.
+    location ~* \.(?:php\d*|phtml|phar)$ {
+        return 404;
+    }
+}

@@ -1,0 +1,97 @@
+package agent
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"io/fs"
+	"math/big"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+)
+
+const (
+	certificateLife  = 10 * 365 * 24 * time.Hour
+	certificateRenew = 30 * 24 * time.Hour // before it expires
+)
+
+// certificatePath is a file with both the certificate and its key. As two files
+// they would not match for a moment while they are replaced, and nginx, if it
+// was started in that moment, would refuse to run for any site.
+func certificatePath(domain ident.Domain) string {
+	return filepath.Join(tlsDir, domain.String(), "self-signed.pem")
+}
+
+func siteNames(spec api.SiteSpec) []string {
+	names := []string{spec.Domain.String()}
+	for _, alias := range spec.Aliases {
+		names = append(names, alias.String())
+	}
+	return names
+}
+
+// certificateFile returns the present certificate of a site if it can be used
+// for all of its names, or else a new one.
+func (a *Agent) certificateFile(spec api.SiteSpec) (f file, usable bool, err error) {
+	f = file{path: certificatePath(spec.Domain), mode: 0o600}
+	names := siteNames(spec)
+	f.data, err = os.ReadFile(a.at(f.path))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return f, false, err
+	}
+	if usableCertificate(f.data, names, time.Now()) {
+		return f, true, nil
+	}
+	f.data, err = selfSigned(names, time.Now())
+	return f, false, err
+}
+
+func usableCertificate(data []byte, names []string, now time.Time) bool {
+	pair, err := tls.X509KeyPair(data, data)
+	return err == nil && slices.Equal(pair.Leaf.DNSNames, names) &&
+		now.After(pair.Leaf.NotBefore) && now.Add(certificateRenew).Before(pair.Leaf.NotAfter)
+}
+
+// selfSigned returns a new key and a certificate for names.
+func selfSigned(names []string, now time.Time) ([]byte, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
+	if err != nil {
+		return nil, err
+	}
+	template := &x509.Certificate{
+		SerialNumber: serial,
+		// A domain can be longer than the 64 characters of a common name.
+		Subject:               pkix.Name{CommonName: "simple-panel self-signed"},
+		DNSNames:              names,
+		NotBefore:             now.Add(-time.Hour), // for clients whose clock is late
+		NotAfter:              now.Add(certificateLife),
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+	}
+	cert, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		return nil, err
+	}
+	private, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, err
+	}
+	return append(
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert}),
+		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private})...), nil
+}

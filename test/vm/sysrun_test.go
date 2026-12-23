@@ -383,6 +383,10 @@ func TestSysrunOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkOwner(t, path, 0, 0, 0o644)
+	if err := txn.WriteOwned(path, []byte("newer"), 0o600, int(siteCred.UID), int(siteCred.GID)); err != nil {
+		t.Fatal(err)
+	}
+	checkOwner(t, path, siteCred.UID, siteCred.GID, 0o600)
 	if err := txn.Rollback(); err != nil {
 		t.Fatal(err)
 	}
