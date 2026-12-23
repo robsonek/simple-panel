@@ -1,0 +1,81 @@
+{{/* Blocks for the pages about sites. */}}
+
+{{/* The status of a site. Argument: a store.SiteStatus. */}}
+{{define "site-status"}}{{template "status-label" (siteStatus .)}}{{end}}
+
+{{/* Loads the page again when a job has ended. Argument: the result of waitURL. */}}
+{{define "site-wait"}}{{with .}}<div hx-get="{{.}}" hx-trigger="every 2s" hx-swap="none"></div>{{end}}{{end}}
+
+{{/* The top of every page of a site. Argument: a siteView. */}}
+{{define "site-header" -}}
+<p class="back"><a href="/sites">All sites</a></p>
+<div class="page-head">
+  <h1>{{.Spec.Domain}}</h1>
+  {{template "site-status" .Status}}
+</div>
+<nav class="tabs" aria-label="Pages of this site">
+  {{range siteTabs -}}
+  <a href="/sites/{{$.ID}}{{.Path}}"{{if eq .Page $.Page}} aria-current="page"{{end}}>{{.Label}}</a>
+  {{end -}}
+</nav>
+{{template "site-wait" .Wait}}
+{{if eq .Status "working" -}}
+<div class="alert alert-info" role="status">
+  <p><strong>{{.Job.Title}}:</strong> this job has not ended yet. The site cannot be changed until then.</p>
+  <a class="btn" href="/jobs/{{.Job.ID}}">Show progress</a>
+</div>
+{{- else if eq .Status "attention" -}}
+<div class="alert alert-danger" role="alert">
+  {{if eq .Job.Status "interrupted" -}}
+  <p><strong>{{.Job.Title}}: this job was cut off.</strong> The panel was restarted or lost contact with the server agent, so the change may be incomplete. It is safe to repeat it.</p>
+  {{- else -}}
+  <p><strong>{{.Job.Title}}: this job failed.</strong></p>
+  {{with .Job.Message}}<p class="message">{{.}}</p>{{end}}
+  {{- end}}
+  <div class="btn-list">
+    {{if .Deleting -}}
+    <a class="btn" href="/sites/{{.ID}}/settings#delete">Delete again</a>
+    {{- else -}}
+    <form method="post" action="/sites/{{.ID}}/apply"><button class="btn">Try again</button></form>
+    {{- end}}
+    <a class="btn" href="/jobs/{{.Job.ID}}">Show the job</a>
+  </div>
+</div>
+{{- end}}
+{{- end}}
+
+{{/* The fields that a new site and the settings of a site have in common. app.js
+     shows and sends only the parts whose data-kinds has the selected kind; the
+     server ignores the others. So none of their fields may be required here.
+     Argument: a siteForm. */}}
+{{define "site-kind" -}}
+<fieldset class="mb-3 choices"{{if .Errors.kind}} aria-describedby="kind-error"{{end}}>
+  <legend class="form-label">What is the site?</legend>
+  {{range siteKinds -}}
+  <label class="form-check" for="kind-{{.Value}}">
+    <input class="form-check-input" type="radio" id="kind-{{.Value}}" name="kind" value="{{.Value}}"{{if eq .Value $.Kind}} checked{{end}}>
+    <span class="form-check-label">{{.Label}}</span>
+    <span class="form-check-description">{{.Hint}}</span>
+  </label>
+  {{end -}}
+  {{with .Errors.kind}}<p class="field-error" id="kind-error">{{.}}</p>{{end}}
+</fieldset>
+<fieldset data-kinds="php wordpress laravel">
+  {{with .NoVersions}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+  {{if or .PHPOptions .Errors.php -}}
+  {{template "select" (args "name" "php" "label" "PHP version" "options" .PHPOptions "optional" true "error" .Errors.php)}}
+  {{- end}}
+</fieldset>
+<fieldset data-kinds="php wordpress static">
+  {{template "field" (args "name" "public_dir" "label" "Public directory" "value" .PublicDir "optional" true "error" .Errors.public_dir
+    "hint" "The part of the site's directory that visitors can see. Leave it empty to serve the whole directory.")}}
+</fieldset>
+<fieldset data-kinds="laravel">
+  {{template "field" (args "name" "laravel_dir" "label" "Public directory of Laravel" "value" .LaravelDir "optional" true "error" .Errors.laravel_dir
+    "hint" "Deployment tools such as Deployer keep the live release in current. Enter public if you upload the project without them.")}}
+</fieldset>
+<fieldset data-kinds="proxy">
+  {{template "field" (args "name" "proxy" "label" "Forward requests to" "value" .Proxy "optional" true "error" .Errors.proxy
+    "hint" "Scheme, host and port, for example http://127.0.0.1:3000")}}
+</fieldset>
+{{- end}}

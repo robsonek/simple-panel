@@ -19,11 +19,14 @@ h2 {
 }
 
 /* Tabler's borders are too faint to show where a field is. */
-.form-control {
+.form-control,
+.form-select,
+.form-check-input:not(:checked) {
 	border-color: color-mix(in srgb, var(--tblr-body-color) 50%, var(--tblr-bg-surface));
 }
 
-.form-control:focus {
+.form-control:focus,
+.form-select:focus {
 	border-color: var(--tblr-primary);
 }
 
@@ -151,6 +154,24 @@ body {
 	max-width: 30rem;
 }
 
+.form-card {
+	max-width: 42rem;
+}
+
+.page-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.5rem 1rem;
+	margin-bottom: 1rem;
+}
+
+.page-head h1 {
+	margin: 0;
+	min-width: 0;
+}
+
 .lead-text {
 	margin-bottom: 1rem;
 }
@@ -208,6 +229,19 @@ body {
 	margin: 0.25rem 0 0;
 }
 
+.choices .form-check {
+	margin-bottom: 0.5rem;
+}
+
+section > .mb-3:last-child,
+fieldset > .mb-3:last-child {
+	margin-bottom: 0 !important;
+}
+
+fieldset + fieldset:not([hidden]) {
+	margin-top: 1rem;
+}
+
 .code-input,
 .secret,
 .recovery-codes,
@@ -240,6 +274,93 @@ body {
 	font-size: 1rem;
 }
 
+/* Sites */
+
+.tabs {
+	display: flex;
+	flex-wrap: wrap;
+	column-gap: 0.25rem;
+	margin-bottom: 1rem;
+	border-bottom: 1px solid var(--tblr-border-color);
+}
+
+.tabs a {
+	margin-bottom: -1px;
+	padding: 0.5rem 0.75rem;
+	border-bottom: 2px solid transparent;
+	color: var(--tblr-secondary);
+	text-decoration: none;
+}
+
+.tabs a:hover {
+	color: var(--tblr-body-color);
+}
+
+.tabs a[aria-current] {
+	border-bottom-color: var(--tblr-primary);
+	color: var(--tblr-body-color);
+	font-weight: 600;
+}
+
+.alert .message {
+	margin: 0 0 1rem;
+}
+
+.addresses {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	overflow-wrap: anywhere;
+}
+
+.facts {
+	margin: 0;
+}
+
+.facts > div {
+	display: grid;
+	grid-template-columns: 9rem minmax(0, 1fr);
+	padding: 0.25rem 0;
+}
+
+@media (max-width: 575.98px) {
+	.facts > div {
+		display: block;
+	}
+}
+
+.facts dt {
+	color: var(--tblr-secondary);
+	font-weight: 400;
+}
+
+.facts dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.drift {
+	margin: 0.5rem 0 0;
+	padding-left: 1.25rem;
+	overflow-wrap: anywhere;
+}
+
+.job-next {
+	margin: 1rem 0 0;
+}
+
+/* Lists */
+
+.list-title {
+	overflow-wrap: anywhere;
+}
+
+@media (min-width: 576px) {
+	.phone-only {
+		display: none;
+	}
+}
+
 /* Jobs */
 
 /* The colour is in the dot. The label keeps the contrast of normal text. */
@@ -251,7 +372,7 @@ body {
 	margin-bottom: 0.5rem;
 }
 
-.job-message {
+.message {
 	margin: 0.75rem 0 0;
 	overflow-wrap: anywhere;
 	white-space: pre-line;
@@ -295,17 +416,13 @@ body {
 	white-space: pre-wrap;
 }
 
-.job-title {
-	overflow-wrap: anywhere;
-}
-
-/* On a phone, a job is a block instead of a row. */
+/* On a phone, an entry of a list is a block instead of a row. */
 @media (max-width: 575.98px) {
-	.job-table thead {
+	.list-table thead {
 		display: none;
 	}
 
-	.job-table tr {
+	.list-table tr {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
@@ -314,18 +431,18 @@ body {
 		border-bottom: 1px solid var(--tblr-border-color);
 	}
 
-	.job-table tr:last-child {
+	.list-table tr:last-child {
 		border-bottom: 0;
 	}
 
-	.job-table td {
+	.list-table td {
 		padding: 0 !important;
 		border: 0;
 		color: var(--tblr-secondary);
 	}
 
-	.job-table .job-title,
-	.job-table .job-state {
+	.list-table .list-title,
+	.list-table .list-state {
 		width: 100%;
 	}
 }

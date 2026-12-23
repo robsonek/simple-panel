@@ -14,6 +14,15 @@ const (
 	OpPHPList = "php.list"
 )
 
+// The files of a site are in WebDir/<domain>, its logs in SiteLogDir/<domain>.
+const (
+	WebDir     = "/var/www"
+	SiteLogDir = "/var/log/simple-panel/sites"
+)
+
+// MaxAliases is how many aliases a site can have.
+const MaxAliases = 50
+
 // SiteKind says what answers the requests for a site.
 type SiteKind string
 
@@ -35,7 +44,7 @@ type SiteSpec struct {
 	Domain    ident.Domain
 	User      ident.SiteUser // ident.DeriveSiteUser(Domain)
 	Kind      SiteKind
-	Aliases   []ident.Domain     // at most 50, each used by no other site
+	Aliases   []ident.Domain     // at most MaxAliases, each used by no other site
 	PublicDir ident.PublicDir    // ignored for KindProxy
 	Enabled   bool               // a disabled site answers with status 503
 	PHP       *PHPSpec           // for KindPHP only

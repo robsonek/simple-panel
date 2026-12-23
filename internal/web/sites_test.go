@@ -1,0 +1,814 @@
+package web
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+func domain(name string) ident.Domain {
+	d, err := ident.ParseDomain(name)
+	if err != nil {
+		panic(err)
+	}
+	return d
+}
+
+func version(name string) ident.PHPVersion {
+	v, err := ident.ParsePHPVersion(name)
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+// hasPHP makes the agent report these versions, and every site as healthy.
+func (p *panel) hasPHP(versions ...string) {
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		switch op {
+		case api.OpPHPList:
+			list := api.PHPList{}
+			for _, v := range versions {
+				list.Versions = append(list.Versions, version(v))
+			}
+			return list, nil
+		case api.OpSiteStatus:
+			return api.SiteState{Exists: true}, nil
+		}
+		return nil, nil
+	})
+}
+
+// sitesPanel is a panel with PHP on its server.
+func sitesPanel(t *testing.T) *panel {
+	t.Helper()
+	p := signedIn(t)
+	p.hasPHP("8.3", "8.4", "8.5")
+	return p
+}
+
+// createSite fills in the form for a new site and returns the answer.
+func (p *panel) createSite(fields ...string) response {
+	p.t.Helper()
+	form := p.get("/sites/new").form("/sites")
+	for pair := range slices.Chunk(fields, 2) {
+		form.Set(pair[0], pair[1])
+	}
+	return p.submit("/sites", form)
+}
+
+// site returns the only site.
+func (p *panel) site() store.Site {
+	p.t.Helper()
+	sites, err := p.Store.Sites(p.t.Context())
+	if err != nil || len(sites) != 1 {
+		p.t.Fatalf("sites %+v, %v, want one", sites, err)
+	}
+	return sites[0]
+}
+
+// jobs returns the number of jobs.
+func (p *panel) jobs() int {
+	p.t.Helper()
+	jobs, err := p.Store.RecentJobs(p.t.Context(), 1000)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return len(jobs)
+}
+
+// finish ends the oldest waiting job.
+func (p *panel) finish(status store.JobStatus, message string) {
+	p.t.Helper()
+	job, err := p.Store.ClaimJob(p.t.Context(), p.time)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	if err := p.Store.FinishJob(p.t.Context(), job.ID, status, message, p.time); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// activeSite creates a site with a www. alias and returns it.
+func (p *panel) activeSite(name string, fields ...string) store.Site {
+	p.t.Helper()
+	res := p.createSite(append([]string{"domain", name}, fields...)...)
+	if res.StatusCode != 303 {
+		p.t.Fatalf("create %s: %d %s", name, res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	sites, err := p.Store.Sites(p.t.Context())
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	i := slices.IndexFunc(sites, func(s store.Site) bool { return s.Spec.Domain == domain(name) })
+	return sites[i]
+}
+
+func sitePath(site store.Site) string { return fmt.Sprintf("/sites/%d", site.ID) }
+
+func wantText(t *testing.T, name string, res response, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(res.text(), w) {
+			t.Errorf("%s: %q lacks %q", name, res.text(), w)
+		}
+	}
+}
+
+func TestSitesList(t *testing.T) {
+	p := sitesPanel(t)
+	if res := p.get("/"); !res.redirectsTo("/sites") {
+		t.Errorf("the start page: %d %q", res.StatusCode, res.Header.Get("Location"))
+	}
+	empty := p.get("/sites")
+	wantText(t, "empty", empty, "No sites yet")
+	if n := strings.Count(empty.body, `href="/sites/new"`); n != 1 {
+		t.Errorf("the empty list offers %d ways to add a site, want 1", n)
+	}
+
+	site := p.activeSite("a.example", "kind", "wordpress", "php", "8.5")
+	p.activeSite("b.example", "kind", "proxy", "proxy", "http://127.0.0.1:3000")
+	list := p.get("/sites")
+	wantText(t, "list", list, "a.example WordPress PHP 8.5 Active", "b.example Reverse proxy", "Add site")
+	if !strings.Contains(list.body, `href="`+sitePath(site)+`"`) {
+		t.Errorf("no link to the site: %s", list.body)
+	}
+	if polled(list) != "" {
+		t.Error("the list polls although nothing is going on")
+	}
+}
+
+func TestNewSiteDefaults(t *testing.T) {
+	p := sitesPanel(t)
+	page := p.get("/sites/new")
+	want := url.Values{
+		"domain": {""}, "www": {"on"}, "aliases": {""}, "kind": {"php"}, "php": {"8.4"},
+		"public_dir": {"public"}, "laravel_dir": {"current/public"}, "proxy": {""},
+	}
+	if got := page.form("/sites"); !reflect.DeepEqual(got, want) {
+		t.Errorf("form %v, want %v", got, want)
+	}
+	wantText(t, "form", page, "self-signed certificate", "does not install")
+
+	p.hasPHP("8.2", "8.3")
+	if got := p.get("/sites/new").form("/sites").Get("php"); got != "8.3" {
+		t.Errorf("without 8.4 the default is %s, want the newest", got)
+	}
+}
+
+func TestCreateASiteOfEachKind(t *testing.T) {
+	proxy, err := ident.ParseProxyTarget("http://127.0.0.1:3000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	php := func(v, preset string) *api.PHPSpec {
+		return &api.PHPSpec{
+			Version: version(v), Preset: preset,
+			MemoryMB: 256, UploadMB: 64, MaxExecSec: 60, MaxInputVars: 3000, MaxChildren: 5,
+		}
+	}
+	for name, tt := range map[string]struct {
+		fields []string
+		kind   api.SiteKind
+		dir    string
+		php    *api.PHPSpec
+		proxy  *ident.ProxyTarget
+	}{
+		"php":       {[]string{"php", "8.3", "public_dir", ""}, api.KindPHP, "", php("8.3", "general"), nil},
+		"wordpress": {nil, api.KindPHP, "public", php("8.4", "wordpress"), nil},
+		"laravel":   {nil, api.KindPHP, "current/public", php("8.4", "laravel"), nil},
+		"static":    {[]string{"public_dir", "dist"}, api.KindStatic, "dist", nil, nil},
+		"proxy":     {[]string{"proxy", "http://127.0.0.1:3000"}, api.KindProxy, "", nil, &proxy},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := sitesPanel(t)
+			res := p.createSite(append([]string{"domain", " A.Example. ", "kind", name}, tt.fields...)...)
+			site := p.site()
+			if !res.redirectsTo(fmt.Sprintf("/jobs/%d", site.Job.ID)) {
+				t.Fatalf("%d %q %s", res.StatusCode, res.Header.Get("Location"), res.text())
+			}
+			dir, err := ident.ParsePublicDir(tt.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := api.SiteSpec{
+				Domain: domain("a.example"), User: ident.DeriveSiteUser(domain("a.example")), Kind: tt.kind,
+				Aliases: []ident.Domain{domain("www.a.example")}, PublicDir: dir, Enabled: true, PHP: tt.php, Proxy: tt.proxy,
+			}
+			if !reflect.DeepEqual(site.Spec, want) {
+				t.Errorf("spec %+v\nwant %+v", site.Spec, want)
+			}
+			if site.Job.Op != api.OpSiteApply || site.Job.Actor != "admin" || site.Job.Title != "Create a.example" {
+				t.Errorf("job %+v", site.Job)
+			}
+			p.wantAudit(fmt.Sprintf("admin | site.apply | Create a.example | %s | queued as job %d", clientIP, site.Job.ID))
+		})
+	}
+}
+
+// The queue sleeps while there is nothing to do.
+func TestANewSiteWakesTheQueue(t *testing.T) {
+	p := sitesPanel(t)
+	go p.Queue.Run(t.Context())
+	first := p.createSite("domain", "a.example")
+	for _, path := range []string{first.Header.Get("Location"), p.createSite("domain", "b.example").Header.Get("Location")} {
+		for deadline := time.Now().Add(10 * time.Second); !strings.Contains(p.get(path).text(), "Succeeded"); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s does not end: %s", path, p.get(path).text())
+			}
+		}
+	}
+}
+
+func TestWWWIsProposedForRegistrableDomains(t *testing.T) {
+	for name, want := range map[string]string{
+		"example.com":      "www.example.com",
+		"Example.co.uk":    "www.example.co.uk",
+		"a.test":           "www.a.test",
+		"żółw.pl":          "www.xn--w-uga1v8h.pl",
+		"shop.example.com": "",
+		"www.example.com":  "",
+		"example":          "",
+		"":                 "",
+	} {
+		p := sitesPanel(t)
+		res := p.get("/sites/new/www?www=on&domain=" + url.QueryEscape(name))
+		if res.StatusCode != 200 || strings.Contains(res.body, "<html") {
+			t.Fatalf("%q: %d %s", name, res.StatusCode, res.body)
+		}
+		if got := strings.Contains(res.text(), want+" "); want != "" && !strings.Contains(res.text()+" ", want+" ") {
+			t.Errorf("%q: %q does not propose %q (%v)", name, res.text(), want, got)
+		}
+		if name == "" || name == "example" {
+			continue // the form is not accepted
+		}
+		if res := p.createSite("domain", name); res.StatusCode != 303 {
+			t.Fatalf("%q: %d %s", name, res.StatusCode, res.text())
+		}
+		var got string
+		for _, alias := range p.site().Spec.Aliases {
+			got += alias.String()
+		}
+		if got != want {
+			t.Errorf("%q: alias %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestWWWCanBeDeclined(t *testing.T) {
+	p := sitesPanel(t)
+	form := p.get("/sites/new").form("/sites")
+	form.Del("www")
+	form.Set("domain", "example.com")
+	if res := p.submit("/sites", form); res.StatusCode != 303 || len(p.site().Spec.Aliases) != 0 {
+		t.Errorf("%d, aliases %v", res.StatusCode, p.site().Spec.Aliases)
+	}
+	// The choice survives a change of the domain, also by way of a subdomain.
+	if res := p.get("/sites/new/www?domain=example.com"); strings.Contains(res.body, " checked") {
+		t.Errorf("it comes back: %s", res.body)
+	}
+	sub := p.get("/sites/new/www?www=on&domain=shop.example.com")
+	if sub.inputs().Get("www") != "on" {
+		t.Errorf("the choice is lost: %s", sub.body)
+	}
+}
+
+func TestAliases(t *testing.T) {
+	p := sitesPanel(t)
+	p.createSite("domain", "example.com", "aliases", "www.example.com, Example.ORG.\r\n  shop.example.com example.com\n")
+	want := []ident.Domain{domain("www.example.com"), domain("example.org"), domain("shop.example.com")}
+	if got := p.site().Spec.Aliases; !slices.Equal(got, want) {
+		t.Errorf("aliases %v, want %v", got, want)
+	}
+	many := make([]string, 60)
+	for i := range many {
+		many[i] = fmt.Sprintf("a%d.example", i)
+	}
+	if res := p.createSite("domain", "b.example", "aliases", strings.Join(many, " ")); !strings.Contains(res.errorAt("aliases"), "at most 50") {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+}
+
+func TestTakenNamesAreAnErrorAtTheirField(t *testing.T) {
+	p := sitesPanel(t)
+	p.activeSite("a.example")
+	jobs, audited := p.jobs(), len(p.audited())
+	for name, tt := range map[string]struct{ domain, aliases, field, taken string }{
+		"domain":             {"A.EXAMPLE", "", "domain", "a.example"},
+		"domain is an alias": {"WWW.a.example", "", "domain", "www.a.example"},
+		"alias is a domain":  {"b.example", "a.Example", "aliases", "a.example"},
+		"alias is an alias":  {"b.example", "c.example Www.A.example", "aliases", "www.a.example"},
+	} {
+		res := p.createSite("domain", tt.domain, "aliases", tt.aliases, "kind", "static", "public_dir", "dist")
+		if got, want := res.errorAt(tt.field), tt.taken+" already belongs to the site a.example."; res.StatusCode != 422 || got != want {
+			t.Errorf("%s: %d %q, want %q", name, res.StatusCode, got, want)
+		}
+		if form := res.form("/sites"); form.Get("domain") != tt.domain || form.Get("aliases") != tt.aliases || form.Get("kind") != "static" || form.Get("public_dir") != "dist" {
+			t.Errorf("%s: the form forgot something: %v", name, form)
+		}
+	}
+	// The alias that the form adds by itself. Its field is the checkbox.
+	p.activeSite("sub.other.example", "aliases", "www.d.example")
+	jobs++
+	audited++
+	if res := p.createSite("domain", "d.example"); !strings.Contains(res.errorAt("www"), "www.d.example already belongs to the site sub.other.example") {
+		t.Errorf("proposed alias: %d %s", res.StatusCode, res.text())
+	}
+	if p.jobs() != jobs || len(p.audited()) != audited {
+		t.Errorf("a refused site left something: %d jobs, audit %q", p.jobs(), p.audited())
+	}
+}
+
+func TestFieldErrorsKeepTheOtherFields(t *testing.T) {
+	p := sitesPanel(t)
+	for name, tt := range map[string]struct {
+		field, message string
+		fields         []string
+	}{
+		"no domain":  {"domain", "a domain name is required", []string{"domain", ""}},
+		"URL":        {"domain", "without http://", []string{"domain", "https://a.example"}},
+		"alias":      {"aliases", "bad_name", []string{"aliases", "ok.example bad_name.example"}},
+		"directory":  {"public_dir", "..", []string{"public_dir", "../etc"}},
+		"laravel":    {"laravel_dir", "..", []string{"kind", "laravel", "laravel_dir", "../etc"}},
+		"proxy":      {"proxy", "http://", []string{"kind", "proxy", "proxy", "127.0.0.1"}},
+		"no version": {"php", "Choose a PHP version", []string{"php", ""}},
+		"version":    {"php", "8.2 is not installed", []string{"php", "8.2"}},
+		"kind":       {"kind", "Choose", []string{"kind", "ruby"}},
+	} {
+		sent := p.get("/sites/new").form("/sites")
+		sent.Del("www")
+		for k, v := range map[string]string{"domain": "a.example", "aliases": "x.example", "public_dir": "web", "laravel_dir": "app", "proxy": "http://127.0.0.1:1"} {
+			sent.Set(k, v)
+		}
+		for pair := range slices.Chunk(tt.fields, 2) {
+			sent.Set(pair[0], pair[1])
+		}
+		res := p.submit("/sites", sent)
+		if res.StatusCode != 422 || !strings.Contains(res.errorAt(tt.field), tt.message) {
+			t.Errorf("%s: %d %q, want %q", name, res.StatusCode, res.errorAt(tt.field), tt.message)
+		}
+		got := res.form("/sites")
+		if tt.field == "php" || tt.field == "kind" { // cannot keep what is not on offer
+			sent.Del(tt.field)
+			got.Del(tt.field)
+		}
+		if !reflect.DeepEqual(got, sent) {
+			t.Errorf("%s: the form is now %v, was %v", name, got, sent)
+		}
+	}
+	// What does not apply is not checked either. Without JavaScript it is sent.
+	if res := p.createSite("domain", "a.example", "kind", "static", "proxy", "nonsense", "php", "1.0", "laravel_dir", ".."); res.StatusCode != 303 {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+	if res := p.createSite("domain", "https://b.example", "kind", "proxy", "proxy", "x"); res.errorAt("domain") == "" || res.errorAt("proxy") == "" {
+		t.Errorf("not all errors at once: %s", res.text())
+	}
+}
+
+func TestOverview(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example", "php", "8.5", "public_dir", "web")
+	page := p.get(sitePath(site))
+	wantText(t, "overview", page, "Active", "PHP version 8.5", site.Spec.User.String(), "/var/www/a.example",
+		"/var/www/a.example/web", "/var/log/simple-panel/sites/a.example")
+	for _, link := range []string{"https://a.example", "https://www.a.example", "http://a.example"} {
+		if !strings.Contains(page.body, `href="`+link+`"`) {
+			t.Errorf("no link to %s", link)
+		}
+	}
+	proxy := p.activeSite("b.example", "kind", "proxy", "proxy", "http://127.0.0.1:3000")
+	wantText(t, "proxy", p.get(sitePath(proxy)), "http://127.0.0.1:3000")
+
+	for _, path := range []string{"/sites/99", "/sites/x", "/sites/99/settings", "/sites/99/server"} {
+		if res := p.get(path); res.StatusCode != 404 || !strings.Contains(res.text(), "This site does not exist") {
+			t.Errorf("%s: %d %s", path, res.StatusCode, res.text())
+		}
+	}
+}
+
+func TestTabs(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example")
+	for _, tab := range siteTabs {
+		res := p.get(sitePath(site) + tab.Path)
+		var current []string
+		for n := range res.nodes() {
+			if n.Data == "a" && attr(n, "aria-current") == "page" && strings.HasPrefix(attr(n, "href"), "/sites/") {
+				current = append(current, attr(n, "href"))
+			}
+		}
+		if res.StatusCode != 200 || !slices.Equal(current, []string{sitePath(site) + tab.Path}) {
+			t.Errorf("%s: %d, current %q", tab.Label, res.StatusCode, current)
+		}
+		for _, other := range siteTabs {
+			if !strings.Contains(res.body, `href="`+sitePath(site)+other.Path+`"`) {
+				t.Errorf("%s has no link to %s", tab.Label, other.Label)
+			}
+		}
+	}
+}
+
+func TestStateOnTheServer(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example")
+	const again = "Apply the settings again"
+	for name, tt := range map[string]struct {
+		state  any
+		err    error
+		want   string
+		repair bool
+	}{
+		"in order": {api.SiteState{Exists: true}, nil, "matches the settings", false},
+		"busy":     {api.SiteState{Exists: true, Busy: true}, nil, "is being changed", false},
+		"missing":  {api.SiteState{}, nil, "does not exist on the server", true},
+		"drift":    {api.SiteState{Exists: true, Drift: []string{"/etc/<b> was changed"}}, nil, "/etc/<b> was changed", true},
+		"attention": {api.SiteState{Exists: true, Attention: "The last change was interrupted."}, nil,
+			"The last change was interrupted.", true},
+		"error": {nil, rpc.Failed("cannot read a secret file", nil), "could not check", false},
+		"dies":  {nil, fmt.Errorf("hang up"), "cannot reach its agent", false},
+	} {
+		p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
+			if op != api.OpSiteStatus || string(req) != `{"Domain":"a.example"}` {
+				t.Errorf("%s: %s %s", name, op, req)
+			}
+			return tt.state, tt.err
+		})
+		res := p.get(sitePath(site)+"/server", "HX-Request", "true")
+		if res.StatusCode != 200 || strings.Contains(res.body, "<html") || strings.Contains(res.body, "secret") {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.body)
+		}
+		wantText(t, name, res, tt.want)
+		if got := strings.Contains(res.text(), again); got != tt.repair {
+			t.Errorf("%s: offers to repair: %v", name, got)
+		}
+	}
+}
+
+// The agent compares the server with what it applied last, which is not what the
+// panel has stored after a failed change.
+func TestStateOnTheServerAfterAFailure(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example")
+	p.post(sitePath(site) + "/apply")
+	p.finish(store.JobFailed, "message")
+	res := p.get(sitePath(site) + "/server")
+	wantText(t, "healthy", res, "before the job that failed")
+	if strings.Contains(res.text(), "matches the settings") {
+		t.Errorf("the server is said to have the new settings: %s", res.text())
+	}
+	// It may have been complete when the panel lost sight of it.
+	p.post(sitePath(site) + "/apply")
+	p.finish(store.JobInterrupted, "")
+	wantText(t, "interrupted", p.get(sitePath(site)+"/server"), "may or may not")
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) {
+		return api.SiteState{Exists: true, Drift: []string{"x is missing"}}, nil
+	})
+	if res := p.get(sitePath(site) + "/server"); strings.Contains(res.text(), "Apply the settings again") {
+		t.Errorf("a second button for the same: %s", res.text())
+	}
+}
+
+func TestPagesLoadWithoutTheAgent(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example", "php", "8.5")
+	p.agentTimeout = 50 * time.Millisecond
+	hang := make(chan struct{})
+	defer close(hang)
+	for name, h := range map[string]func(string, json.RawMessage, rpc.Progress) (any, error){
+		"hangs": func(string, json.RawMessage, rpc.Progress) (any, error) { <-hang; return nil, nil },
+		"dies":  func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, fmt.Errorf("hang up") },
+	} {
+		p.setAgent(h)
+		start := time.Now()
+		wantText(t, name, p.get("/sites"), "a.example")
+		wantText(t, name, p.get(sitePath(site)), "Active", "PHP version 8.5")
+		wantText(t, name, p.get(sitePath(site)+"/server"), "cannot reach its agent")
+
+		form := p.get("/sites/new")
+		wantText(t, name, form, "cannot reach its agent")
+		settings := p.get(sitePath(site) + "/settings")
+		wantText(t, name, settings, "cannot reach its agent")
+		if got := settings.form(sitePath(site) + "/settings").Get("php"); got != "8.5" {
+			t.Errorf("%s: the settings lose the version: %q", name, got)
+		}
+		if res := p.createSite("domain", name+"-php.example"); !strings.Contains(res.errorAt("php"), "Choose a PHP version") {
+			t.Errorf("%s: PHP site without a version: %d %s", name, res.StatusCode, res.text())
+		}
+		if res := p.createSite("domain", name+".example", "kind", "static"); res.StatusCode != 303 {
+			t.Errorf("%s: static site: %d %s", name, res.StatusCode, res.text())
+		}
+		// The form was loaded when the agent still answered.
+		if res := p.createSite("domain", name+"-old.example", "php", "8.4"); res.StatusCode != 303 {
+			t.Errorf("%s: known version: %d %s", name, res.StatusCode, res.text())
+		}
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%s: took %v", name, d)
+		}
+	}
+	p.hasPHP()
+	wantText(t, "no PHP", p.get("/sites/new"), "No PHP version is installed")
+}
+
+func TestSettings(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example", "aliases", "old.example")
+	// Another tab will change the limits. The settings must keep them.
+	if _, err := p.Store.UpdateSite(t.Context(), site.ID, func(s *api.SiteSpec) { s.PHP.MemoryMB = 512 }, "", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	p.finish(store.JobSucceeded, "")
+
+	path := sitePath(site) + "/settings"
+	form := p.get(path).form(path)
+	want := url.Values{
+		"aliases": {"www.a.example\nold.example"}, "kind": {"php"}, "php": {"8.4"}, "public_dir": {"public"},
+		"laravel_dir": {"current/public"}, "proxy": {""}, "enabled": {"on"},
+	}
+	if !reflect.DeepEqual(form, want) {
+		t.Errorf("form %v, want %v", form, want)
+	}
+	form.Set("aliases", "new.example")
+	form.Set("php", "8.5")
+	form.Set("public_dir", "web")
+	form.Del("enabled")
+	res := p.submit(path, form)
+	site = p.site()
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", site.Job.ID)) {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	if s := site.Spec; len(s.Aliases) != 1 || s.Aliases[0] != domain("new.example") || s.PHP.Version != version("8.5") ||
+		s.PHP.MemoryMB != 512 || s.PublicDir.String() != "web" || s.Enabled {
+		t.Errorf("spec %+v %+v", s, s.PHP)
+	}
+	p.wantAudit(fmt.Sprintf("admin | site.apply | Change a.example | %s | queued as job %d", clientIP, site.Job.ID))
+	p.finish(store.JobSucceeded, "")
+	wantText(t, "disabled", p.get(sitePath(site)), "Disabled")
+}
+
+func TestTheKindCanChange(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example")
+	path := sitePath(site) + "/settings"
+	change := func(fields ...string) api.SiteSpec {
+		t.Helper()
+		form := p.get(path).form(path)
+		for pair := range slices.Chunk(fields, 2) {
+			form.Set(pair[0], pair[1])
+		}
+		if res := p.submit(path, form); res.StatusCode != 303 {
+			t.Fatalf("%v: %d %s", fields, res.StatusCode, res.text())
+		}
+		p.finish(store.JobSucceeded, "")
+		return p.site().Spec
+	}
+	if s := change("kind", "proxy", "proxy", "http://127.0.0.1:3000"); s.Kind != api.KindProxy || s.PHP != nil || s.Proxy == nil {
+		t.Errorf("proxy: %+v", s)
+	}
+	if s := change("kind", "laravel"); s.Kind != api.KindPHP || s.Proxy != nil || s.PHP == nil || s.PHP.Preset != api.PresetLaravel ||
+		s.PHP.MemoryMB != 256 || s.PublicDir.String() != "current/public" {
+		t.Errorf("laravel: %+v %+v", s, s.PHP)
+	}
+	if got := p.get(path).form(path); got.Get("kind") != "laravel" || got.Get("laravel_dir") != "current/public" || got.Get("public_dir") != "public" {
+		t.Errorf("form of the Laravel site: %v", got)
+	}
+}
+
+func TestSettingsErrors(t *testing.T) {
+	p := sitesPanel(t)
+	p.activeSite("a.example")
+	site := p.activeSite("b.example")
+	path := sitePath(site) + "/settings"
+	jobs := p.jobs()
+	for aliases, want := range map[string]string{
+		"A.example": "a.example already belongs to the site a.example.",
+		"https://x": "without http://",
+	} {
+		form := p.get(path).form(path)
+		form.Set("aliases", aliases)
+		form.Set("public_dir", "web")
+		res := p.submit(path, form)
+		if res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), want) {
+			t.Errorf("%s: %d %q", aliases, res.StatusCode, res.errorAt("aliases"))
+		}
+		if got := res.form(path); !reflect.DeepEqual(got, form) {
+			t.Errorf("%s: form %v, want %v", aliases, got, form)
+		}
+	}
+	if p.jobs() != jobs {
+		t.Error("a refused change started a job")
+	}
+}
+
+func TestAFailedJobNeedsAttention(t *testing.T) {
+	p := sitesPanel(t)
+	p.createSite("domain", "a.example")
+	p.finish(store.JobFailed, "nginx rejected <it>")
+	site := p.site()
+	wantText(t, "list", p.get("/sites"), "Needs attention")
+	for _, tab := range siteTabs {
+		page := p.get(sitePath(site) + tab.Path)
+		wantText(t, tab.Label, page, "Needs attention", "nginx rejected <it>", "Try again")
+		if !strings.Contains(page.body, fmt.Sprintf(`href="/jobs/%d"`, site.Job.ID)) {
+			t.Errorf("%s: no link to the job", tab.Label)
+		}
+	}
+	// It can be corrected, or repeated as it is stored.
+	path := sitePath(site) + "/settings"
+	form := p.get(path).form(path)
+	form.Set("php", "8.5")
+	p.submit(path, form)
+	p.finish(store.JobFailed, "again")
+
+	res := p.submit(sitePath(site)+"/apply", p.get(sitePath(site)).form(sitePath(site)+"/apply"))
+	retried := p.site()
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", retried.Job.ID)) || retried.Job.Op != api.OpSiteApply {
+		t.Fatalf("%d %+v", res.StatusCode, retried.Job)
+	}
+	var sent api.SiteSpec
+	if err := json.Unmarshal(retried.Job.Payload, &sent); err != nil || sent.PHP.Version != version("8.5") {
+		t.Errorf("retried %s", retried.Job.Payload)
+	}
+	p.wantAudit(fmt.Sprintf("admin | site.apply | Apply the settings of a.example | %s | queued as job %d", clientIP, retried.Job.ID))
+	p.finish(store.JobSucceeded, "")
+	if page := p.get(sitePath(site)); strings.Contains(page.text(), "Try again") || !strings.Contains(page.text(), "Active") {
+		t.Errorf("after the success: %s", page.text())
+	}
+}
+
+func TestAnInterruptedJobNeedsAttention(t *testing.T) {
+	p := sitesPanel(t)
+	p.createSite("domain", "a.example")
+	p.finish(store.JobInterrupted, "")
+	wantText(t, "overview", p.get(sitePath(p.site())), "Needs attention", "was cut off", "Try again")
+}
+
+func TestAWorkingSiteIsReadOnly(t *testing.T) {
+	p := sitesPanel(t)
+	p.createSite("domain", "a.example")
+	site := p.site()
+	path := sitePath(site)
+	jobs := p.jobs()
+	wantText(t, "overview", p.get(path), "Working", "Create a.example")
+	settings := p.get(path + "/settings")
+	wantText(t, "settings", settings, "cannot be changed until")
+	if fields := settings.form(path + "/settings"); len(fields) != 0 {
+		t.Errorf("the settings can be edited: %v", fields)
+	}
+	if fields := settings.form(path + "/delete"); len(fields) != 0 {
+		t.Errorf("the site can be deleted: %v", fields)
+	}
+	for _, res := range []response{
+		p.post(path+"/settings", "kind", "static"),
+		p.post(path + "/apply"),
+		p.post(path+"/delete", "confirm_domain", "a.example", codeField, p.code()),
+	} {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "has not ended yet") {
+			t.Errorf("%d %s", res.StatusCode, res.text())
+		}
+	}
+	if p.jobs() != jobs {
+		t.Error("a job was added")
+	}
+}
+
+func TestPagesReloadWhenAJobEnds(t *testing.T) {
+	p := sitesPanel(t)
+	p.createSite("domain", "a.example")
+	p.createSite("domain", "b.example")
+	sites, err := p.Store.Sites(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits := func(page response) string {
+		for n := range page.nodes() {
+			if attr(n, "hx-trigger") == "every 2s" {
+				return attr(n, "hx-get")
+			}
+		}
+		return ""
+	}
+	urls := []string{waits(p.get("/sites")), waits(p.get(sitePath(sites[0])))}
+	reloads := func() (n int) {
+		for _, url := range urls {
+			res := p.get(url, "HX-Request", "true")
+			switch {
+			case res.StatusCode == 204:
+			case res.StatusCode == 200 && res.Header.Get("HX-Refresh") == "true":
+				n++
+			default:
+				t.Errorf("%q: %d %v", url, res.StatusCode, res.Header)
+			}
+		}
+		return n
+	}
+	if n := reloads(); n != 0 {
+		t.Errorf("%d of the pages reload while the jobs wait", n)
+	}
+	p.finish(store.JobSucceeded, "")
+	if n := reloads(); n != 2 {
+		t.Errorf("%d of the pages reload after the end, want both", n)
+	}
+	if waits(p.get(sitePath(sites[0]))) != "" {
+		t.Error("the page goes on waiting")
+	}
+	if waits(p.get("/sites")) == "" {
+		t.Error("the list does not wait for the other site")
+	}
+}
+
+func TestDeleteASite(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example")
+	path := sitePath(site) + "/delete"
+	page := p.get(sitePath(site) + "/settings")
+	wantText(t, "settings", page, "/var/www/a.example", "cannot be undone")
+	if form := page.form(path); !form.Has("confirm_domain") || !form.Has(codeField) {
+		t.Errorf("form %v", form)
+	}
+	// The browser refuses a wrong name, which would otherwise use up the code.
+	if !strings.Contains(page.body, `pattern="\s*a\.example\s*"`) {
+		t.Errorf("the browser does not check the name: %s", page.body)
+	}
+	jobs := p.jobs()
+
+	for _, tt := range []struct {
+		domain, code string
+		status       int
+		want         string
+	}{
+		{"a.example", "", 200, "enter a new code"},
+		{"a.example", "000000", 422, "Wrong code"},
+		{"", p.code(), 422, "Enter a.example to delete"},
+		{"b.example", p.code(), 422, "Enter a.example to delete"},
+	} {
+		res := p.post(path, "confirm_domain", tt.domain, codeField, tt.code)
+		if res.StatusCode != tt.status || !strings.Contains(res.text(), tt.want) {
+			t.Errorf("%q, %q: %d %s", tt.domain, tt.code, res.StatusCode, res.text())
+		}
+		wantText(t, "every page on the way", res, "all files in /var/www/a.example")
+	}
+	// Nothing to delete is no reason to use up a code.
+	code := p.code()
+	if res := p.post("/sites/99/delete", codeField, code); res.StatusCode != 404 {
+		t.Errorf("unknown site: %d", res.StatusCode)
+	}
+	if err := p.Auth.Reauth(t.Context(), p.session(), code); err != nil {
+		t.Errorf("the code is used up: %v", err)
+	}
+	if p.jobs() != jobs {
+		t.Fatal("deleted without a confirmation")
+	}
+
+	res := p.post(path, "confirm_domain", " A.example ", codeField, p.code())
+	deleting := p.site()
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", deleting.Job.ID)) || deleting.Job.Op != api.OpSiteDelete {
+		t.Fatalf("%d %+v", res.StatusCode, deleting.Job)
+	}
+	p.wantAudit(fmt.Sprintf("admin | site.delete | Delete a.example | %s | queued as job %d", clientIP, deleting.Job.ID))
+
+	// Another attempt goes the same way, not to site.apply.
+	p.finish(store.JobFailed, "/var/www/a.example is a mount point")
+	failed := p.get(sitePath(site))
+	wantText(t, "failed", failed, "Needs attention", "is a mount point", "Delete again")
+	if strings.Contains(failed.text(), "Try again") {
+		t.Error("a failed deletion offers to apply the site")
+	}
+	p.post(path, "confirm_domain", "a.example", codeField, p.code())
+	p.finish(store.JobSucceeded, "")
+	if res := p.get(sitePath(site)); res.StatusCode != 404 {
+		t.Errorf("the site is still there: %d", res.StatusCode)
+	}
+	wantText(t, "list", p.get("/sites"), "No sites yet")
+}
+
+func TestJobPagesLeadToTheSite(t *testing.T) {
+	p := sitesPanel(t)
+	job := p.createSite("domain", "a.example").Header.Get("Location")
+	site := p.site()
+	link := func(res response, href string) bool { return strings.Contains(res.body, `href="`+href+`"`) }
+	if link(p.get(job), sitePath(site)) {
+		t.Error("the page of a waiting job leads away")
+	}
+	p.finish(store.JobSucceeded, "")
+	for _, path := range []string{job, job + "/progress"} {
+		if res := p.get(path); !link(res, sitePath(site)) {
+			t.Errorf("%s does not lead to the site: %s", path, res.text())
+		}
+	}
+	job = p.post(sitePath(site)+"/delete", "confirm_domain", "a.example", codeField, p.code()).Header.Get("Location")
+	p.finish(store.JobSucceeded, "")
+	if res := p.get(job + "/progress"); !link(res, "/sites") {
+		t.Errorf("after the deletion: %s", res.text())
+	}
+}

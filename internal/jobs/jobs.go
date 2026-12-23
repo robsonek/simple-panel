@@ -53,11 +53,17 @@ func (q *Queue) Enqueue(ctx context.Context, op string, payload any, title strin
 	if err != nil {
 		return 0, err
 	}
+	q.Wake()
+	return jobID, nil
+}
+
+// Wake makes the queue look for a job that was added without Enqueue, because it
+// had to be stored together with something else. See store.CreateSite.
+func (q *Queue) Wake() {
 	select {
 	case q.wake <- struct{}{}:
 	default: // the queue is going to look anyway
 	}
-	return jobID, nil
 }
 
 // Recover marks jobs that were cut off as interrupted. What the agent did for

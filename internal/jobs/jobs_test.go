@@ -254,6 +254,19 @@ func TestShutdownLeavesTheJobForRecover(t *testing.T) {
 	q.wait(next, store.JobSucceeded)
 }
 
+// A site and its job are written in one transaction, so not with Enqueue.
+func TestWakeStartsAJobFromTheStore(t *testing.T) {
+	q := newQueue(t, func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, nil })
+	q.start()
+	q.wait(q.enqueue("first", nil), store.JobSucceeded) // now it sleeps
+	id, err := q.store.CreateJob(t.Context(), store.NewJob{Op: "second"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.Wake()
+	q.wait(id, store.JobSucceeded)
+}
+
 func TestEnqueueRefusesWhatIsNotJSON(t *testing.T) {
 	q := newQueue(t, nil)
 	if _, err := q.Enqueue(t.Context(), "op", make(chan int), "Title", 0); err == nil {

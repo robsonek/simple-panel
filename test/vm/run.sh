@@ -4,10 +4,14 @@
 #   run.sh base      create the base VM if it is missing and leave it stopped
 #   run.sh base-web  the same for a clone of it that has web-packages.txt installed
 #   run.sh test      run each test named in $RUN in its own clone of a base VM
+#   run.sh dev       run the panel in the clone sp-test-dev, for a browser on this
+#                    machine; if it exists, only replace the program and restart
+#   run.sh dev-stop  delete that clone with all its data
 #
 # RUN   space-separated test names, each passed to -test.run
 # BASE  what the clones are made from: clean (default) or web
 # JOBS  how many clones to run at once: 1 (default) or 2
+# PORT  where dev makes the panel available on localhost: 18080 by default
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
 # A clone is deleted when its test passes and kept when it fails. This script
@@ -18,6 +22,7 @@ set -euo pipefail
 
 base=sp-base
 web_base=sp-base-web
+dev=sp-test-dev
 dir=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$dir/../.." && pwd)
 lima_home=${LIMA_HOME:-$HOME/.lima}
@@ -300,9 +305,59 @@ run_tests() {
 	rm -rf "$build"
 }
 
+run_dev() {
+	local port=${PORT:-18080} build=$root/dist/vm/$dev path
+	if ! vm_exists "$dev"; then
+		# A panel elsewhere would look like this one.
+		! nc -z 127.0.0.1 "$port" 2>/dev/null || die "port $port is in use, choose another one: make vm-dev PORT=18081"
+		ensure_vm "$web_base"
+		echo "Cloning $web_base as $dev..."
+		lima clone "$web_base" "$dev" >/dev/null 2>&1 || die "could not clone $web_base; remove the leftover with: make vm-dev-stop"
+	fi
+	if [ "$(lima list --format '{{.Status}}' "$dev")" != Running ]; then
+		echo "Starting $dev..."
+		lima start "$dev" >/dev/null 2>&1 || die "$dev does not start; look at $lima_home/$dev/ha.stderr.log or start over: make vm-dev-stop vm-dev"
+	fi
+	mkdir -p "$build"
+	build_binaries "$build"
+	lima copy "$build/vm.test" "$build/simple-panel" "$dev:/tmp/"
+	rm -rf "$build"
+	lima shell --workdir / "$dev" sudo install -m 0755 /tmp/simple-panel /usr/bin/simple-panel
+	echo "Starting the panel..."
+	path=$(lima shell --workdir / "$dev" sudo SP_TEST_DEV="127.0.0.1:$port" /tmp/vm.test)
+
+	# Lima forwards ports of 127.0.0.1 in the guest, with a short delay.
+	local tries=0
+	until curl -fsS -o /dev/null "http://localhost:$port/login" 2>/dev/null; do
+		tries=$((tries + 1))
+		[ "$tries" -lt 20 ] || die "the panel runs, but port $port of $dev is not forwarded"
+		sleep 1
+	done
+	cat <<MSG
+
+The panel:        http://localhost:$port/ (not in Safari, which keeps no secure cookie for localhost)
+A new account:    http://localhost:$port$path (works once, for 30 minutes)
+
+  newer code:     make vm-dev
+  logs:           limactl shell $dev sudo journalctl -f -u simple-panel -u simple-panel-agent
+  a site:         limactl shell $dev curl -k --resolve DOMAIN:443:127.0.0.1 https://DOMAIN/
+  delete it all:  make vm-dev-stop
+MSG
+}
+
+stop_dev() {
+	if vm_exists "$dev"; then
+		delete_clone "$dev"
+	else
+		echo "$dev does not exist."
+	fi
+}
+
 case ${1:-} in
 base) ensure_vm "$base" ;;
 base-web) ensure_vm "$web_base" ;;
 test) run_tests ;;
-*) die "usage: run.sh base|base-web|test" ;;
+dev) run_dev ;;
+dev-stop) stop_dev ;;
+*) die "usage: run.sh base|base-web|test|dev|dev-stop" ;;
 esac

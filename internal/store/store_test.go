@@ -256,7 +256,8 @@ func TestSchema(t *testing.T) {
 
 func TestSiteNamesAreUniqueAcrossSites(t *testing.T) {
 	s := openTemp(t)
-	s.mustExec(t, "INSERT INTO sites (id, domain, spec, created_at, updated_at) VALUES (1, 'a.example', '{}', 0, 0), (2, 'b.example', '{}', 0, 0)")
+	s.mustExec(t, "INSERT INTO jobs (id, op, title, payload, created_at) VALUES (1, 'op', '', 'null', 0), (2, 'op', '', 'null', 0)")
+	s.mustExec(t, "INSERT INTO sites (id, domain, spec, last_job_id, created_at, updated_at) VALUES (1, 'a.example', '{}', 1, 0, 0), (2, 'b.example', '{}', 2, 0, 0)")
 	s.mustExec(t, "INSERT INTO site_names (name, site_id) VALUES ('a.example', 1), ('www.a.example', 1)")
 	for _, name := range []string{"www.a.example", "WWW.A.example"} {
 		if _, err := s.db.Exec("INSERT INTO site_names (name, site_id) VALUES (?, 2)", name); err == nil {

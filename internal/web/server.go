@@ -15,6 +15,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/jobs"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -22,6 +23,7 @@ import (
 type Deps struct {
 	Store *store.Store
 	Auth  *auth.Service
+	Agent *rpc.Client // for what a page shows; changes go through the queue
 	Queue *jobs.Queue
 	Log   *slog.Logger
 
@@ -40,6 +42,7 @@ type server struct {
 	Deps
 	failedLogins *log.Logger
 	authTimeout  time.Duration // for a request that checks or sets a password
+	agentTimeout time.Duration // for a page that asks the agent something
 	static       *staticFiles
 	pages        pages
 	routes       []route
@@ -52,9 +55,10 @@ func newServer(d Deps) *server {
 		Deps:         d,
 		failedLogins: log.New(d.FailedLogins, "", 0),
 		// A login that waits for its turn occupies an entry of the limiter.
-		authTimeout: 10 * time.Second,
-		static:      loadStatic(),
-		mux:         http.NewServeMux(),
+		authTimeout:  10 * time.Second,
+		agentTimeout: 2 * time.Second,
+		static:       loadStatic(),
+		mux:          http.NewServeMux(),
 	}
 	s.pages = loadPages(s.static)
 
@@ -71,6 +75,18 @@ func newServer(d Deps) *server {
 	s.handle("POST /setup/{token}", s.setup, public)
 
 	s.handle("GET /{$}", s.home)
+	s.handle("GET /sites", s.sites)
+	s.handle("POST /sites", s.createSite)
+	s.handle("GET /sites/new", s.newSitePage)
+	s.handle("GET /sites/new/www", s.newSiteWWW)
+	s.handle("GET /sites/wait", s.waitForSites)
+	s.handle("GET /sites/{id}", s.sitePage)
+	s.handle("GET /sites/{id}/server", s.siteOnServer)
+	s.handle("GET /sites/{id}/settings", s.siteSettingsPage)
+	s.handle("POST /sites/{id}/settings", s.changeSite)
+	s.handle("POST /sites/{id}/apply", s.applySite)
+	s.handle("POST /sites/{id}/delete", s.deleteSite, destructive("Delete the site"), describing(s.describeDeletion))
+	s.handle("GET /jobs", s.jobs)
 	s.handle("GET /jobs/{id}", s.jobPage)
 	s.handle("GET /jobs/{id}/progress", s.jobProgress)
 	s.handle("GET /account", s.accountPage)
@@ -89,6 +105,7 @@ type route struct {
 	public      bool
 	destructive string   // what the user has to confirm, empty if nothing
 	unechoed    []string // fields that the confirmation page must not repeat
+	describe    func(*http.Request) (string, error)
 }
 
 type routeOption func(*route)
@@ -111,6 +128,13 @@ func public(rt *route) { rt.public = true }
 // contain the "code-field" block: with a valid code the handler gets all fields.
 func destructive(what string, unechoed ...string) routeOption {
 	return func(rt *route) { rt.destructive, rt.unechoed = what, unechoed }
+}
+
+// describing makes the confirmation page of a destructive route say what exactly
+// will happen, for example to which site. An error of describe refuses the request
+// before a code is used up.
+func describing(describe func(*http.Request) (string, error)) routeOption {
+	return func(rt *route) { rt.describe = describe }
 }
 
 // handle registers a route. All routes go through it. Without options, a route

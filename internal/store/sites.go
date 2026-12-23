@@ -1,0 +1,281 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+)
+
+// ErrSiteBusy means that the last job of a site has not ended, so the site
+// cannot be changed yet.
+var ErrSiteBusy = errors.New("another change of this site has not ended yet")
+
+// ErrDomainTaken means that a domain or alias belongs to another site.
+type ErrDomainTaken struct {
+	Name  ident.Domain
+	Owner string // the domain of the other site
+}
+
+func (e *ErrDomainTaken) Error() string {
+	return fmt.Sprintf("%s already belongs to the site %s", e.Name, e.Owner)
+}
+
+// Site is a site as the panel wants it to be.
+type Site struct {
+	ID   int64
+	Spec api.SiteSpec
+	Job  Job // the last one that applied or deletes the site
+}
+
+// SiteStatus is the state of a site for the user.
+type SiteStatus string
+
+const (
+	SiteWorking   SiteStatus = "working"   // its job waits or runs
+	SiteAttention SiteStatus = "attention" // its job did not succeed
+	SiteActive    SiteStatus = "active"
+	SiteDisabled  SiteStatus = "disabled"
+)
+
+// Status follows from the last job. It is not stored, so the two cannot
+// disagree.
+func (s Site) Status() SiteStatus {
+	switch {
+	case s.Job.Status == JobQueued || s.Job.Status == JobRunning:
+		return SiteWorking
+	case s.Job.Status != JobSucceeded:
+		return SiteAttention
+	case s.Spec.Enabled:
+		return SiteActive
+	}
+	return SiteDisabled
+}
+
+// CreateSite stores a new site together with the job that creates it on the
+// server. The error is *ErrDomainTaken if another site has one of its names.
+//
+// This and the methods below do not start the job: see jobs.Queue.Wake.
+func (s *Store) CreateSite(ctx context.Context, spec api.SiteSpec, title string, actorID int64, now time.Time) (Site, error) {
+	var site Site
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		if err := checkNames(ctx, tx, 0, spec); err != nil {
+			return err
+		}
+		data, err := json.Marshal(spec)
+		if err != nil {
+			return err
+		}
+		job, err := insertJob(ctx, tx, NewJob{Op: api.OpSiteApply, Title: title, Payload: data, ActorID: actorID}, now)
+		if err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx,
+			"INSERT INTO sites (domain, spec, last_job_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+			spec.Domain.String(), string(data), job, millis(now), millis(now))
+		if err != nil {
+			return err
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if err := insertNames(ctx, tx, id, spec); err != nil {
+			return err
+		}
+		site, err = siteBy(ctx, tx, "sites.id", id)
+		return err
+	})
+	if err != nil {
+		return Site{}, fmt.Errorf("create site %s: %w", spec.Domain, err)
+	}
+	return site, nil
+}
+
+// UpdateSite changes the spec of a site and adds the job that applies it. change
+// gets the stored spec, of which it must leave the domain alone; nil applies the
+// site again as it is. The error can be ErrNotFound, ErrSiteBusy and
+// *ErrDomainTaken.
+func (s *Store) UpdateSite(ctx context.Context, id int64, change func(*api.SiteSpec), title string, actorID int64, now time.Time) (Site, error) {
+	var site Site
+	err := s.write(ctx, func(tx *sql.Tx) (err error) {
+		if site, err = idleSite(ctx, tx, id); err != nil {
+			return err
+		}
+		spec := site.Spec
+		if change != nil {
+			change(&spec)
+		}
+		if spec.Domain != site.Spec.Domain {
+			return errors.New("the domain of a site cannot change")
+		}
+		if err := checkNames(ctx, tx, id, spec); err != nil {
+			return err
+		}
+		data, err := json.Marshal(spec)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE sites SET spec = ?, updated_at = ? WHERE id = ?", string(data), millis(now), id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM site_names WHERE site_id = ?", id); err != nil {
+			return err
+		}
+		if err := insertNames(ctx, tx, id, spec); err != nil {
+			return err
+		}
+		site, err = setSiteJob(ctx, tx, id, NewJob{Op: api.OpSiteApply, Title: title, Payload: data, ActorID: actorID}, now)
+		return err
+	})
+	if err != nil {
+		return Site{}, fmt.Errorf("update site %d: %w", id, err)
+	}
+	return site, nil
+}
+
+// DeleteSite adds the job that deletes a site from the server. The site stays
+// until that has succeeded. The error can be ErrNotFound and ErrSiteBusy.
+func (s *Store) DeleteSite(ctx context.Context, id int64, title string, actorID int64, now time.Time) (Site, error) {
+	var site Site
+	err := s.write(ctx, func(tx *sql.Tx) (err error) {
+		if site, err = idleSite(ctx, tx, id); err != nil {
+			return err
+		}
+		data, err := json.Marshal(api.SiteRef{Domain: site.Spec.Domain})
+		if err != nil {
+			return err
+		}
+		site, err = setSiteJob(ctx, tx, id, NewJob{Op: api.OpSiteDelete, Title: title, Payload: data, ActorID: actorID}, now)
+		return err
+	})
+	if err != nil {
+		return Site{}, fmt.Errorf("delete site %d: %w", id, err)
+	}
+	return site, nil
+}
+
+// forgetDeletedSites removes the sites whose deletion has succeeded, and with
+// them their names.
+func forgetDeletedSites(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM sites WHERE EXISTS (
+		SELECT 1 FROM jobs WHERE jobs.id = last_job_id AND op = ? AND status = 'succeeded')`, api.OpSiteDelete)
+	return err
+}
+
+// Sites returns all sites, sorted by domain.
+func (s *Store) Sites(ctx context.Context) ([]Site, error) {
+	rows, err := s.db.QueryContext(ctx, selectSite+" ORDER BY domain")
+	if err != nil {
+		return nil, fmt.Errorf("list sites: %w", err)
+	}
+	defer rows.Close()
+	var sites []Site
+	for rows.Next() {
+		site, err := scanSite(rows)
+		if err != nil {
+			return nil, fmt.Errorf("list sites: %w", err)
+		}
+		sites = append(sites, site)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list sites: %w", err)
+	}
+	return sites, nil
+}
+
+// SiteByID returns a site, or ErrNotFound.
+func (s *Store) SiteByID(ctx context.Context, id int64) (Site, error) {
+	return siteBy(ctx, s.db, "sites.id", id)
+}
+
+// SiteByJob returns the site whose last job this is, or ErrNotFound.
+func (s *Store) SiteByJob(ctx context.Context, jobID int64) (Site, error) {
+	return siteBy(ctx, s.db, "last_job_id", jobID)
+}
+
+// queryer is a *sql.DB or *sql.Tx.
+type queryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func siteBy(ctx context.Context, db queryer, column string, id int64) (Site, error) {
+	site, err := scanSite(db.QueryRowContext(ctx, selectSite+" WHERE "+column+" = ?", id))
+	if err != nil {
+		return Site{}, fmt.Errorf("read site with %s %d: %w", column, id, notFound(err))
+	}
+	return site, nil
+}
+
+// idleSite returns a site that can be changed.
+func idleSite(ctx context.Context, tx *sql.Tx, id int64) (Site, error) {
+	site, err := siteBy(ctx, tx, "sites.id", id)
+	if err == nil && site.Status() == SiteWorking {
+		err = ErrSiteBusy
+	}
+	return site, err
+}
+
+func setSiteJob(ctx context.Context, tx *sql.Tx, id int64, j NewJob, now time.Time) (Site, error) {
+	job, err := insertJob(ctx, tx, j, now)
+	if err != nil {
+		return Site{}, err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE sites SET last_job_id = ? WHERE id = ?", job, id); err != nil {
+		return Site{}, err
+	}
+	return siteBy(ctx, tx, "sites.id", id)
+}
+
+func siteNames(spec api.SiteSpec) []ident.Domain {
+	return append([]ident.Domain{spec.Domain}, spec.Aliases...)
+}
+
+// checkNames makes sure that no site but the one with this ID has the names. The
+// table would refuse them too, but not say whose they are.
+func checkNames(ctx context.Context, tx *sql.Tx, id int64, spec api.SiteSpec) error {
+	for _, name := range siteNames(spec) {
+		var owner string
+		err := tx.QueryRowContext(ctx,
+			"SELECT domain FROM site_names JOIN sites ON sites.id = site_id WHERE name = ? AND site_id <> ?",
+			name.String(), id).Scan(&owner)
+		switch {
+		case err == nil:
+			return &ErrDomainTaken{Name: name, Owner: owner}
+		case !errors.Is(err, sql.ErrNoRows):
+			return err
+		}
+	}
+	return nil
+}
+
+func insertNames(ctx context.Context, tx *sql.Tx, id int64, spec api.SiteSpec) error {
+	for _, name := range siteNames(spec) {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO site_names (name, site_id) VALUES (?, ?)", name.String(), id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// selectSite selects what scanSite reads.
+const selectSite = "SELECT " + jobColumns + ", sites.id, spec FROM sites JOIN jobs ON jobs.id = last_job_id LEFT JOIN users ON users.id = actor_id"
+
+func scanSite(row scanner) (Site, error) {
+	var site Site
+	var spec string
+	job, err := scanJob(row, &site.ID, &spec)
+	if err != nil {
+		return Site{}, err
+	}
+	site.Job = job
+	if err := json.Unmarshal([]byte(spec), &site.Spec); err != nil {
+		return Site{}, fmt.Errorf("the stored spec of site %d: %w", site.ID, err)
+	}
+	return site, nil
+}

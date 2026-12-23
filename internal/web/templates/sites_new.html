@@ -1,0 +1,43 @@
+{{define "content" -}}
+<p class="back"><a href="/sites">All sites</a></p>
+<h1>{{.Title}}</h1>
+{{with .Data -}}
+<form class="card form-card" method="post" action="/sites">
+  <section class="card-body">
+    <h2>Names</h2>
+    {{template "field" (args "name" "domain" "label" "Domain" "value" .Domain "autofocus" (not .Errors) "error" .Errors.domain
+      "hint" "Without http://. Examples: example.com, shop.example.com")}}
+    <div id="site-www" hx-get="/sites/new/www" hx-trigger="input changed delay:300ms from:#domain" hx-include="#domain, [name=www]" hx-sync="this:replace">
+      {{template "site-www" .}}
+    </div>
+    {{template "field" (args "name" "aliases" "label" "Other names (optional)" "value" .Aliases "rows" 2 "optional" true "error" .Errors.aliases
+      "hint" "More domains that show the same site, separated by spaces or lines.")}}
+  </section>
+  <section class="card-body">
+    <h2>Content</h2>
+    {{template "site-kind" .}}
+  </section>
+  <section class="card-body">
+    <h2>What happens next</h2>
+    <p>The panel creates a system user and a directory for the site in /var/www, and the web server starts to answer for its names.</p>
+    <p>The site starts with a self-signed certificate, so browsers warn about it until its DNS records point to this server and it gets a trusted certificate.</p>
+    <div class="btn-list">
+      <button class="btn btn-primary">Create site</button>
+      <a class="btn" href="/sites">Cancel</a>
+    </div>
+  </section>
+</form>
+{{- end}}
+{{- end}}
+
+{{/* The choice of the www. name, which depends on the domain. Argument: a
+     siteForm. */}}
+{{define "site-www" -}}
+{{if .Subdomain -}}
+{{if .WWW}}<input type="hidden" name="www" value="on">{{end}}
+{{- else if .ProposedAlias -}}
+{{template "checkbox" (args "name" "www" "label" (printf "Also answer for %s" .ProposedAlias) "checked" .WWW "optional" true "error" .Errors.www)}}
+{{- else -}}
+{{template "checkbox" (args "name" "www" "label" "Also answer for the www. name" "checked" .WWW "optional" true "hint" "Only for a domain such as example.com, not for a subdomain.")}}
+{{- end}}
+{{- end}}

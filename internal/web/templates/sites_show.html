@@ -1,0 +1,58 @@
+{{define "content" -}}
+{{with .Data -}}
+{{template "site-header" .}}
+<div class="card">
+  <section class="card-body">
+    <h2>Addresses</h2>
+    <ul class="addresses">
+      <li><a href="https://{{.Spec.Domain}}">https://{{.Spec.Domain}}</a></li>
+      {{range .Spec.Aliases}}<li><a href="https://{{.}}">https://{{.}}</a></li>
+      {{end -}}
+      <li><a href="http://{{.Spec.Domain}}">http://{{.Spec.Domain}}</a></li>
+    </ul>
+    <p class="form-hint">The certificate is self-signed, so browsers show a warning.</p>
+  </section>
+  <section class="card-body">
+    <h2>On the server</h2>
+    {{if eq .Status "working" -}}
+    <p class="mb-0">Checked again when the job has ended.</p>
+    {{- else -}}
+    <div hx-get="/sites/{{.ID}}/server" hx-trigger="load" aria-live="polite">
+      <p class="mb-0">Checking the server.</p>
+      <noscript><p class="mb-0">This needs JavaScript.</p></noscript>
+    </div>
+    {{- end}}
+  </section>
+  <section class="card-body">
+    <h2>Details</h2>
+    <dl class="facts">
+      <div><dt>Kind</dt><dd>{{(kindOf .Spec).Label}}</dd></div>
+      {{with .Spec.PHP}}<div><dt>PHP version</dt><dd>{{.Version}}</dd></div>{{end}}
+      {{with .Spec.Proxy -}}
+      <div><dt>Forwards to</dt><dd><code>{{.}}</code></dd></div>
+      {{- else -}}
+      <div><dt>Public directory</dt><dd><code>{{.Tab.Public}}</code></dd></div>
+      {{- end}}
+      <div><dt>Directory</dt><dd><code>{{.Tab.Dir}}</code></dd></div>
+      <div><dt>Logs</dt><dd><code>{{.Tab.Logs}}</code></dd></div>
+      <div><dt>System user</dt><dd><code>{{.Spec.User}}</code></dd></div>
+    </dl>
+  </section>
+</div>
+{{- end}}
+{{- end}}
+
+{{/* How the site looks on the server. Argument: a serverState. */}}
+{{define "server-state" -}}
+{{template "status-label" .}}
+<p class="message">{{.Text}}</p>
+{{with .Drift -}}
+<ul class="drift">
+  {{range .}}<li>{{.}}</li>
+  {{end -}}
+</ul>
+{{- end}}
+{{with .Repair -}}
+<form class="message" method="post" action="/sites/{{.}}/apply"><button class="btn">Apply the settings again</button></form>
+{{- end}}
+{{- end}}

@@ -49,15 +49,25 @@ type LogLine struct {
 
 // CreateJob adds a job to the end of the queue and returns its ID.
 func (s *Store) CreateJob(ctx context.Context, j NewJob, now time.Time) (int64, error) {
+	id, err := insertJob(ctx, s.db, j, now)
+	if err != nil {
+		return 0, fmt.Errorf("create job: %w", err)
+	}
+	return id, nil
+}
+
+func insertJob(ctx context.Context, db interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}, j NewJob, now time.Time) (int64, error) {
 	payload := string(j.Payload)
 	if payload == "" {
 		payload = "null"
 	}
-	res, err := s.db.ExecContext(ctx,
+	res, err := db.ExecContext(ctx,
 		"INSERT INTO jobs (op, title, payload, actor_id, created_at) VALUES (?, ?, ?, ?, ?)",
 		j.Op, j.Title, payload, nullID(j.ActorID), millis(now))
 	if err != nil {
-		return 0, fmt.Errorf("create job: %w", err)
+		return 0, err
 	}
 	return res.LastInsertId()
 }
@@ -103,17 +113,24 @@ func (s *Store) AppendJobLog(ctx context.Context, jobID int64, now time.Time, li
 	return nil
 }
 
-// FinishJob ends a running job. The status must be a final one.
+// FinishJob ends a running job. The status must be a final one. If the job has
+// deleted a site, the panel forgets that site.
 func (s *Store) FinishJob(ctx context.Context, jobID int64, status JobStatus, message string, now time.Time) error {
 	switch status {
 	case JobSucceeded, JobFailed, JobInterrupted:
 	default:
 		return fmt.Errorf("finish job %d: %q is not a final status", jobID, status)
 	}
-	res, err := s.db.ExecContext(ctx,
-		"UPDATE jobs SET status = ?, message = ?, finished_at = ? WHERE id = ? AND status = 'running'",
-		string(status), message, millis(now), jobID)
-	if err := requireRow(res, err, errors.New("it is not running")); err != nil {
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			"UPDATE jobs SET status = ?, message = ?, finished_at = ? WHERE id = ? AND status = 'running'",
+			string(status), message, millis(now), jobID)
+		if err := requireRow(res, err, errors.New("it is not running")); err != nil {
+			return err
+		}
+		return forgetDeletedSites(ctx, tx)
+	})
+	if err != nil {
 		return fmt.Errorf("finish job %d: %w", jobID, err)
 	}
 	return nil
@@ -131,14 +148,25 @@ func (s *Store) RequeueJob(ctx context.Context, jobID int64) error {
 }
 
 // InterruptRunningJobs marks the jobs that were running when the panel stopped
-// as interrupted, and returns how many there were.
+// as interrupted, and returns how many there were. It also forgets the sites
+// that a finished job has deleted, should FinishJob not have done so.
 func (s *Store) InterruptRunningJobs(ctx context.Context, now time.Time) (int64, error) {
-	res, err := s.db.ExecContext(ctx,
-		"UPDATE jobs SET status = 'interrupted', finished_at = ? WHERE status = 'running'", millis(now))
+	var n int64
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx,
+			"UPDATE jobs SET status = 'interrupted', finished_at = ? WHERE status = 'running'", millis(now))
+		if err != nil {
+			return err
+		}
+		if n, err = res.RowsAffected(); err != nil {
+			return err
+		}
+		return forgetDeletedSites(ctx, tx)
+	})
 	if err != nil {
 		return 0, fmt.Errorf("interrupt running jobs: %w", err)
 	}
-	return res.RowsAffected()
+	return n, nil
 }
 
 // JobWithLog returns a job and its log so far, or ErrNotFound.
@@ -197,18 +225,22 @@ func jobByID(ctx context.Context, tx *sql.Tx, id int64) (Job, error) {
 	return job, notFound(err)
 }
 
-// selectJob selects what scanJob reads.
-const selectJob = `
-	SELECT jobs.id, op, title, payload, actor_id, coalesce(login, ''), status, message, jobs.created_at, started_at, finished_at
-	FROM jobs LEFT JOIN users ON users.id = actor_id`
+const jobColumns = "jobs.id, op, title, payload, actor_id, coalesce(login, ''), status, message, jobs.created_at, started_at, finished_at"
 
-func scanJob(row interface{ Scan(...any) error }) (Job, error) {
+// selectJob selects what scanJob reads.
+const selectJob = "SELECT " + jobColumns + " FROM jobs LEFT JOIN users ON users.id = actor_id"
+
+// scanner is a *sql.Row or *sql.Rows.
+type scanner interface{ Scan(dest ...any) error }
+
+// scanJob reads jobColumns, and into more the columns after them.
+func scanJob(row scanner, more ...any) (Job, error) {
 	var job Job
 	var payload string
 	var actor, started, finished sql.NullInt64
 	var created int64
-	err := row.Scan(&job.ID, &job.Op, &job.Title, &payload, &actor, &job.Actor,
-		&job.Status, &job.Message, &created, &started, &finished)
+	err := row.Scan(append([]any{&job.ID, &job.Op, &job.Title, &payload, &actor, &job.Actor,
+		&job.Status, &job.Message, &created, &started, &finished}, more...)...)
 	if err != nil {
 		return Job{}, err
 	}

@@ -19,8 +19,6 @@ import (
 )
 
 const (
-	maxAliases = 50
-
 	// maxDomain is what "<domain>.json" leaves of the 255 bytes of a file name.
 	maxDomain = 255 - len(".json")
 
@@ -47,8 +45,8 @@ func validate(spec api.SiteSpec) error {
 	if want := ident.DeriveSiteUser(spec.Domain); spec.User != want {
 		return rpc.Invalid(fmt.Sprintf("the user of %s must be %s", spec.Domain, want))
 	}
-	if len(spec.Aliases) > maxAliases {
-		return rpc.Invalid(fmt.Sprintf("a site can have at most %d aliases", maxAliases))
+	if len(spec.Aliases) > api.MaxAliases {
+		return rpc.Invalid(fmt.Sprintf("a site can have at most %d aliases", api.MaxAliases))
 	}
 	for i, alias := range spec.Aliases {
 		if alias == spec.Domain || slices.Contains(spec.Aliases[:i], alias) {

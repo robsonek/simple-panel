@@ -46,6 +46,12 @@ func New(db *store.Store, now func() time.Time, random io.Reader) *Service {
 	return newService(db, now, random, productionParams)
 }
 
+// NewWeak is New with password hashes that take no time to compute, nor to
+// guess. It is for the tests of other packages only.
+func NewWeak(db *store.Store, now func() time.Time, random io.Reader) *Service {
+	return newService(db, now, random, argonParams{memory: 8, time: 1, threads: 1})
+}
+
 func newService(db *store.Store, now func() time.Time, random io.Reader, params argonParams) *Service {
 	return &Service{
 		store: db, now: now, random: random, params: params,

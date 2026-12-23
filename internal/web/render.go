@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -25,7 +26,8 @@ var files embed.FS
 // menu lists the pages of the main menu. An entry is also current on the pages
 // below Section.
 var menu = []struct{ Path, Label, Section string }{
-	{"/", "Jobs", "/jobs/"},
+	{"/sites", "Sites", "/sites/"},
+	{"/jobs", "Jobs", "/jobs/"},
 	{"/account", "Account", "/account/"},
 }
 
@@ -37,8 +39,11 @@ type page struct {
 	Data    any
 }
 
-// pages has a template set per file in templates/, except the shared ones:
-// layout.html, which has the frame of every page, and blocks.html.
+// Shared templates: the frame of every page, and blocks for all pages and for
+// those about sites.
+var sharedTemplates = []string{"templates/layout.html", "templates/blocks.html", "templates/site_blocks.html"}
+
+// pages has a template set per file in templates/, except the shared ones.
 type pages map[string]*template.Template
 
 func loadPages(static *staticFiles) pages {
@@ -48,13 +53,17 @@ func loadPages(static *staticFiles) pages {
 		"current":     func(path, page, section string) bool { return path == page || strings.HasPrefix(path, section) },
 		"args":        args,
 		"status":      statusOf,
+		"siteStatus":  siteStatusOf,
+		"siteKinds":   func() []siteKind { return siteKinds },
+		"siteTabs":    func() any { return siteTabs },
+		"kindOf":      kindOf,
 		"datetime":    func(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") },
 		"clock":       func(t time.Time) string { return t.UTC().Format("15:04:05") },
 		"machine":     func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 		"minPassword": func() int { return auth.MinPassword },
 		"codeField":   func() string { return codeField },
 		"backField":   func() string { return backField },
-	}).ParseFS(files, "templates/layout.html", "templates/blocks.html"))
+	}).ParseFS(files, sharedTemplates...))
 
 	all := pages{}
 	names, err := fs.Glob(files, "templates/*.html")
@@ -62,8 +71,8 @@ func loadPages(static *staticFiles) pages {
 		panic(err)
 	}
 	for _, file := range names {
-		name := strings.TrimSuffix(path.Base(file), ".html")
-		if name != "layout" && name != "blocks" {
+		if !slices.Contains(sharedTemplates, file) {
+			name := strings.TrimSuffix(path.Base(file), ".html")
 			all[name] = template.Must(template.Must(shared.Clone()).ParseFS(files, file))
 		}
 	}
@@ -101,6 +110,20 @@ func statusOf(s store.JobStatus) statusLabel {
 		return statusLabel{"Failed", "status-red"}
 	case store.JobInterrupted:
 		return statusLabel{"Interrupted", "status-orange"}
+	}
+	return statusLabel{string(s), "status-secondary"}
+}
+
+func siteStatusOf(s store.SiteStatus) statusLabel {
+	switch s {
+	case store.SiteWorking:
+		return statusLabel{"Working", "status-blue"}
+	case store.SiteAttention:
+		return statusLabel{"Needs attention", "status-red"}
+	case store.SiteActive:
+		return statusLabel{"Active", "status-green"}
+	case store.SiteDisabled:
+		return statusLabel{"Disabled", "status-secondary"}
 	}
 	return statusLabel{string(s), "status-secondary"}
 }

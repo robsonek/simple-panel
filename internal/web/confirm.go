@@ -15,6 +15,12 @@ const (
 // takes it out of the form. Unless the request is confirmed, it has answered
 // with a page that asks for the code, or returns an error.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (confirmed bool, err error) {
+	var description string
+	if rt.describe != nil {
+		if description, err = rt.describe(r); err != nil {
+			return false, err
+		}
+	}
 	code := r.PostForm.Get(codeField)
 	back := localPath(r.PostForm.Get(backField))
 	r.PostForm.Del(codeField)
@@ -43,9 +49,9 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 		r.PostForm.Del(name)
 	}
 	return false, s.render(w, r, status, "confirm", rt.destructive, struct {
-		Action, CodeError, Back string
-		Fields                  url.Values
-	}{r.URL.RequestURI(), message, back, r.PostForm})
+		Action, Description, CodeError, Back string
+		Fields                               url.Values
+	}{r.URL.RequestURI(), description, message, back, r.PostForm})
 }
 
 // localPath returns path if it leads to this server, and "" otherwise.

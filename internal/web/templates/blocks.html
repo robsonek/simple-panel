@@ -4,12 +4,49 @@
 {{/* A text field with its label, hint and error.
      name, label: required
      value, hint, error, autocomplete, maxlength, minlength: optional
+     rows: makes it a field for several lines
+     pattern, title: what the browser accepts, and what it says otherwise
      password, readonly, optional, autofocus, code: true or absent */}}
 {{define "field" -}}
 <div class="mb-3">
   <label class="form-label" for="{{.name}}">{{.label}}</label>
-  <input class="form-control{{if .error}} is-invalid{{end}}{{if .code}} code-input{{end}}" id="{{.name}}" name="{{.name}}"
+  {{if .rows -}}
+  <textarea class="form-control{{if .error}} is-invalid{{end}}" rows="{{.rows}}" autocapitalize="none" autocorrect="off" spellcheck="false" {{template "field-attributes" .}}>{{.value}}</textarea>
+  {{- else -}}
+  <input class="form-control{{if .error}} is-invalid{{end}}{{if .code}} code-input{{end}}"
     {{- if .password}} type="password"{{else}} type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="{{.value}}"{{end}}
+    {{- with .pattern}} pattern="{{.}}"{{end}}
+    {{- with .title}} title="{{.}}"{{end}} {{template "field-attributes" .}}>
+  {{- end}}
+  {{template "field-notes" .}}
+</div>
+{{- end}}
+
+{{/* A list to choose from. As "field", with options: a list of option. */}}
+{{define "select" -}}
+<div class="mb-3">
+  <label class="form-label" for="{{.name}}">{{.label}}</label>
+  <select class="form-select{{if .error}} is-invalid{{end}}" {{template "field-attributes" .}}>
+    {{range .options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+    {{end -}}
+  </select>
+  {{template "field-notes" .}}
+</div>
+{{- end}}
+
+{{/* A checkbox. As "field", with checked: true or absent. */}}
+{{define "checkbox" -}}
+<div class="mb-3">
+  <label class="form-check" for="{{.name}}">
+    <input class="form-check-input" type="checkbox" value="on"{{if .checked}} checked{{end}} {{template "field-attributes" .}}>
+    <span class="form-check-label">{{.label}}</span>
+  </label>
+  {{template "field-notes" .}}
+</div>
+{{- end}}
+
+{{define "field-attributes" -}}
+id="{{.name}}" name="{{.name}}"
     {{- with .autocomplete}} autocomplete="{{.}}"{{end}}
     {{- with .maxlength}} maxlength="{{.}}"{{end}}
     {{- with .minlength}} minlength="{{.}}"{{end}}
@@ -17,10 +54,12 @@
     {{- if .readonly}} readonly{{end}}
     {{- if or .error .autofocus}} autofocus{{end}}
     {{- if .error}} aria-invalid="true"{{end}}
-    {{- if or .hint .error}} aria-describedby="{{if .error}}{{.name}}-error{{end}}{{if and .hint .error}} {{end}}{{if .hint}}{{.name}}-hint{{end}}"{{end}}>
-  {{with .error}}<p class="field-error" id="{{$.name}}-error">{{.}}</p>{{end}}
+    {{- if or .hint .error}} aria-describedby="{{if .error}}{{.name}}-error{{end}}{{if and .hint .error}} {{end}}{{if .hint}}{{.name}}-hint{{end}}"{{end}}
+{{- end}}
+
+{{define "field-notes" -}}
+{{with .error}}<p class="field-error" id="{{$.name}}-error">{{.}}</p>{{end}}
   {{with .hint}}<p class="form-hint" id="{{$.name}}-hint">{{.}}</p>{{end}}
-</div>
 {{- end}}
 
 {{/* The field for the code that confirms a destructive operation. Argument: the
@@ -37,8 +76,11 @@
 {{- end}}
 
 {{/* The status of a job. Argument: a store.JobStatus. */}}
-{{define "job-status" -}}
-{{with status .}}<span class="status {{.Class}}"><span class="status-dot" aria-hidden="true"></span>{{.Label}}</span>{{end}}
+{{define "job-status"}}{{template "status-label" (status .)}}{{end}}
+
+{{/* A status in words, with a coloured dot. Argument: Label and Class. */}}
+{{define "status-label" -}}
+<span class="status {{.Class}}"><span class="status-dot" aria-hidden="true"></span>{{.Label}}</span>
 {{- end}}
 
 {{/* A point in time. Argument: a time.Time. */}}

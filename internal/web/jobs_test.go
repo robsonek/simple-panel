@@ -70,7 +70,7 @@ func TestJobProgress(t *testing.T) {
 func TestJobsAreEscapedAndListed(t *testing.T) {
 	p := signedIn(t)
 	const name = `<script>alert(1)</script>`
-	if res := p.get("/"); !strings.Contains(res.text(), "No jobs yet") {
+	if res := p.get("/jobs"); !strings.Contains(res.text(), "No jobs yet") {
 		t.Errorf("empty list: %s", res.text())
 	}
 	id := p.createJob("Create " + name)
@@ -85,7 +85,7 @@ func TestJobsAreEscapedAndListed(t *testing.T) {
 	}
 	job := fmt.Sprintf("/jobs/%d", id)
 	for path, want := range map[string][]string{
-		"/":               {"Create "},
+		"/jobs":           {"Create "},
 		job:               {"Create ", "Log of ", "Message of "},
 		job + "/progress": {"Log of ", "Message of "},
 	} {
@@ -99,7 +99,7 @@ func TestJobsAreEscapedAndListed(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(p.get("/").body, `href="`+job+`"`) {
+	if !strings.Contains(p.get("/jobs").body, `href="`+job+`"`) {
 		t.Error("the list does not link to the job")
 	}
 }

@@ -2,7 +2,7 @@ GOVULNCHECK_VERSION := v1.11.0
 JOBS ?= 1
 BASE ?= clean
 
-.PHONY: check fmt-check vet test vulncheck shellcheck verify-frontend vm-base vm-base-web vm-test
+.PHONY: check fmt-check vet test vulncheck shellcheck verify-frontend vm-base vm-base-web vm-test vm-dev vm-dev-stop
 
 check: fmt-check vet test vulncheck shellcheck verify-frontend
 
@@ -39,3 +39,11 @@ vm-base-web:
 # Tests that call needWebBase also need BASE=web.
 vm-test:
 	RUN='$(RUN)' BASE='$(BASE)' JOBS='$(JOBS)' test/vm/run.sh test
+
+# The panel with nginx and PHP in a VM of its own, for a browser on this machine.
+# Run it again to replace the program and keep the data.
+vm-dev:
+	PORT='$(PORT)' test/vm/run.sh dev
+
+vm-dev-stop:
+	test/vm/run.sh dev-stop
