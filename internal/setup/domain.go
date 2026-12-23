@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/agent"
@@ -57,11 +58,12 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 	if site != "" {
 		return fmt.Errorf("%s belongs to the site %s, so the panel cannot have it", name, site)
 	}
-	if err := s.mark(panelPart); err != nil {
-		return err
-	}
 	previous, next := s.record, *s.record
 	next.Domain = name
+	// As mark does, but the record comes back together with the other files.
+	if !slices.Contains(next.Unfinished, panelPart) {
+		next.Unfinished = append(slices.Clone(next.Unfinished), panelPart)
+	}
 	s.record = &next // for what is written below
 	err = agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
 		uid, gid := s.owner(0, 0)
