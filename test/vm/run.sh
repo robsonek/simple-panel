@@ -14,7 +14,8 @@
 # PORT  where dev makes the panel available on localhost: 18080 by default
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
-# For tests named *Package* it also gets two versions of the .deb in /tmp.
+# For tests of the package, see needs_packages, it also gets two versions of the .deb
+# in /tmp.
 # A test that leaves $reboot_file behind is run again after a reboot.
 # A clone is deleted when its test passes and kept when it fails. This script
 # never deletes any instance other than the sp-test-* clones it created.
@@ -134,6 +135,28 @@ guest_arch() {
 	aarch64) echo arm64 ;;
 	x86_64) echo amd64 ;;
 	*) die "unsupported architecture of $base" ;;
+	esac
+}
+
+# selected PATTERN... prints the names of the tests that go test may run for any of
+# the patterns: all that match the part for top-level tests, and every one if perl
+# does not understand a pattern.
+selected() (
+	set +f # run_tests has turned off file name patterns
+	sed -n 's/^func \(Test[[:alnum:]_]*\)(.*/\1/p' "$dir"/*_test.go |
+		perl -ne '
+			BEGIN { @patterns = map { s{/[^|]*}{}gr } splice @ARGV }
+			for my $p (@patterns) {
+				my $hit = eval { /(?:$p)/ };
+				if ($hit || $@) { print; last }
+			}' "$@"
+)
+
+# needs_packages TESTS tells whether some of these tests install the package.
+needs_packages() {
+	case $1 in
+	*Package*) ;;
+	*) return 1 ;;
 	esac
 }
 
@@ -316,14 +339,13 @@ run_tests() {
 
 	ensure_vm "$source"
 
-	local id build
+	local id build tests
 	id=$(date +%H%M%S)-$$
 	build=$root/dist/vm/$id
 	mkdir -p "$build"
 	build_binaries "$build"
-	case "$*" in
-	*Package*) build_packages "$build" ;;
-	esac
+	tests=$(selected "$@")
+	! needs_packages "$tests" || build_packages "$build"
 
 	# shellcheck disable=SC2064 # expand id and build now, they are local
 	trap "interrupted '$id' '$build'" INT TERM

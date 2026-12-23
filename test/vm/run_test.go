@@ -26,8 +26,13 @@ case "$*" in
 esac
 `
 
-// runScript runs a copy of run.sh with a fake limactl and a fake compiler. It
-// returns the output, the exit status and the calls of limactl.
+// fakeBuildDeb stands in for build-deb.sh.
+const fakeBuildDeb = `#!/bin/sh
+mkdir -p "$OUT" && : >"$OUT/simple-panel_${VERSION}_$ARCH.deb"
+`
+
+// runScript runs a copy of run.sh with a fake limactl, a fake compiler and packages
+// without content. It returns the output, the exit status and the calls of limactl.
 func runScript(t *testing.T, jobs, run string, undeletable bool) (out string, status int, calls string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -41,7 +46,11 @@ func runScript(t *testing.T, jobs, run string, undeletable bool) (out string, st
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"run.sh", "lima.yaml"} {
+	files, err := filepath.Glob("*_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range append(files, "run.sh", "lima.yaml") {
 		data, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -53,6 +62,7 @@ func runScript(t *testing.T, jobs, run string, undeletable bool) (out string, st
 	}
 	write("bin/limactl", fakeLima)
 	write("bin/go", "#!/bin/sh\n")
+	write("repo/scripts/build-deb.sh", fakeBuildDeb)
 	if undeletable {
 		write("undeletable", "")
 	}
@@ -91,5 +101,27 @@ func TestRunScriptRunsEveryTest(t *testing.T) {
 	}
 	if clones, deleted := strings.Count(calls, "clone "), strings.Count(calls, "delete "); clones != 3 || deleted != 3 {
 		t.Errorf("%d VMs were started and %d deleted, want 3 of each:\n%s", clones, deleted, calls)
+	}
+}
+
+// Which tests run is up to the pattern, not to the words in it.
+func TestRunScriptBuildsPackagesForThoseWhoNeedThem(t *testing.T) {
+	for pattern, want := range map[string]bool{
+		"TestPackageInstall":         true,
+		"^Test.*Install$":            true,
+		"TestPa(ck|st)age.*/sub/x":   true,
+		"TestSmokeIs.*|TestPack":     true,
+		".*":                         true,
+		"TestSmokeIsCleanDebian13":   false,
+		"^TestSmoke.*$/Package":      false,
+		"TestSmokeIsCleanDebian13 .": true,
+	} {
+		out, status, calls := runScript(t, "1", pattern, false)
+		if status != 0 {
+			t.Fatalf("%s: status %d, output:\n%s", pattern, status, out)
+		}
+		if got := strings.Contains(calls, "simple-panel_old.deb") && strings.Contains(calls, "simple-panel_new.deb"); got != want {
+			t.Errorf("%s: packages were built = %v, want %v", pattern, got, want)
+		}
 	}
 }
