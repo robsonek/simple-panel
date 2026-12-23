@@ -76,14 +76,20 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 		return err
 	}
 	defer db.Close()
-
-	ln, err := listenWeb(o.listen, o.group)
+	// No other instance runs these jobs, wherever it listens.
+	unlock, err := store.LockForPanel(o.db)
 	if err != nil {
 		return err
 	}
+	defer unlock()
+
+	ln, release, err := listenWeb(o.listen, o.group)
+	if err != nil {
+		return err
+	}
+	defer release()
 	defer ln.Close()
 
-	// Having the listener means that no other instance runs these jobs.
 	agent := rpc.NewClient(o.agentSocket)
 	queue := jobs.New(db, agent)
 	if err := queue.Recover(ctx); err != nil {
@@ -100,15 +106,17 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 		<-worker
 	}()
 
+	handler, finish := web.New(web.Deps{
+		Store:        db,
+		Auth:         auth.New(db, time.Now, rand.Reader),
+		Agent:        agent,
+		Queue:        queue,
+		Log:          log,
+		FailedLogins: stderr,
+	})
+	defer finish()
 	server := &http.Server{
-		Handler: web.New(web.Deps{
-			Store:        db,
-			Auth:         auth.New(db, time.Now, rand.Reader),
-			Agent:        agent,
-			Queue:        queue,
-			Log:          log,
-			FailedLogins: stderr,
-		}),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -126,8 +134,8 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 	case <-ctx.Done():
 	}
 	log.Info("stopping")
-	grace, release := context.WithTimeout(context.WithoutCancel(ctx), webShutdownGrace)
-	defer release()
+	grace, done := context.WithTimeout(context.WithoutCancel(ctx), webShutdownGrace)
+	defer done()
 	if err := server.Shutdown(grace); errors.Is(err, context.DeadlineExceeded) {
 		log.Warn("requests were cut off")
 		return server.Close()
@@ -138,19 +146,21 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 	return nil
 }
 
-// listenWeb listens on "unix:PATH", for the group, or on "HOST:PORT".
-func listenWeb(address, group string) (net.Listener, error) {
+// listenWeb listens on "unix:PATH", for the group, or on "HOST:PORT". release is
+// that of listenSocket.
+func listenWeb(address, group string) (ln net.Listener, release func(), err error) {
 	path, ok := strings.CutPrefix(address, "unix:")
 	if !ok {
-		return net.Listen("tcp", address)
+		ln, err := net.Listen("tcp", address)
+		return ln, func() {}, err
 	}
 	g, err := user.LookupGroup(group)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	gid, err := strconv.Atoi(g.Gid)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return listenSocket(path, gid)
 }

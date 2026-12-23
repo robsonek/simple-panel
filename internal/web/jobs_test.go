@@ -142,3 +142,27 @@ func TestJobPageSaysThatTheAgentIsMissing(t *testing.T) {
 		t.Errorf("without a change: %d", res.StatusCode)
 	}
 }
+
+// A page that somebody left open must not keep the session alive.
+func TestJobProgressDoesNotKeepTheSessionAlive(t *testing.T) {
+	p := signedIn(t)
+	url := polled(p.get(fmt.Sprintf("/jobs/%d", p.createJob("Install PHP 8.4"))))
+	p.wantSessionToEnd(url)
+}
+
+// wantSessionToEnd asks for a URL again and again, as an open page does, until the
+// session has been idle for too long.
+func (p *panel) wantSessionToEnd(url string) {
+	p.t.Helper()
+	p.get("/account")
+	for range 59 {
+		p.time = p.time.Add(time.Minute)
+		if res := p.get(url, "HX-Request", "true"); res.StatusCode >= 300 || res.Header.Get("HX-Redirect") != "" {
+			p.t.Fatalf("%s: %d %v", url, res.StatusCode, res.Header)
+		}
+	}
+	p.time = p.time.Add(time.Minute)
+	if res := p.get(url, "HX-Request", "true"); res.Header.Get("HX-Redirect") != "/login" {
+		p.t.Errorf("%s keeps the session alive: %d %v", url, res.StatusCode, res.Header)
+	}
+}

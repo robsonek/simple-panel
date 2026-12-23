@@ -95,6 +95,26 @@ func TestLastSeenIsWrittenOnceAMinute(t *testing.T) {
 	}
 }
 
+func TestPeekingDoesNotKeepASessionAlive(t *testing.T) {
+	p := newPanel(t)
+	_, cookie := p.login(p.account("admin"))
+	r := httptest.NewRequest("GET", "/", nil)
+	r.AddCookie(cookie)
+	for range 59 {
+		p.sleep(time.Minute)
+		if s, err := p.PeekSession(r); err != nil || s.Login != "admin" {
+			t.Fatalf("session %+v, %v", s, err)
+		}
+	}
+	p.sleep(time.Minute)
+	if _, err := p.PeekSession(r); err != ErrNoSession {
+		t.Errorf("after an hour: %v", err)
+	}
+	if _, err := p.session(cookie); err != ErrNoSession {
+		t.Errorf("the session came back: %v", err)
+	}
+}
+
 func TestLogout(t *testing.T) {
 	p := newPanel(t)
 	a := p.account("admin")
