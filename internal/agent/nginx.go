@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/netip"
@@ -395,15 +397,47 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 }
 
 // UpdateNginxBase gives a server that was set up by an earlier version of the panel
-// the main configuration of this one, and the virtual host of the panel itself. The
-// agent calls it when it starts.
+// the main configuration of this one, the virtual host of the panel itself, and those
+// of the sites, see updatedSites. The agent calls it when it starts.
 func (a *Agent) UpdateNginxBase(ctx context.Context) {
 	switch changed, err := a.updateNginxBase(ctx); {
 	case err != nil && ctx.Err() == nil:
-		slog.Error("nginx keeps the main configuration of an earlier version", "error", err)
+		slog.Error("nginx keeps the configuration of an earlier version", "error", err)
 	case changed:
-		slog.Info("nginx has the main configuration of this version now")
+		slog.Info("nginx has the configuration of this version now")
 	}
+}
+
+// The line of a virtual host that counts its requests, as an earlier version wrote it
+// and as this one does.
+var (
+	oldLimit = fmt.Appendf(nil, "\n    limit_conn sites %d;\n", siteConnections)
+	newLimit = fmt.Appendf(nil, "\n    limit_conn site_requests %d;\n", siteConnections)
+)
+
+// updatedSites returns the virtual hosts of sites that still have oldLimit, with
+// newLimit instead. That is all that has changed in them since: they are then those
+// of this version again, and nobody takes them for changed by hand.
+//
+// A file that somebody did change by hand gets the new line as well and keeps
+// everything else. If they have changed that very line, such as the number in it, it
+// stays: the zone that it names is still there.
+func (a *Agent) updatedSites() ([]file, error) {
+	paths, err := filepath.Glob(a.at(filepath.Join(vhostDir, "*.conf")))
+	if err != nil {
+		return nil, err
+	}
+	var files []file
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		if bytes.Contains(data, oldLimit) {
+			files = append(files, file{path: filepath.Join(vhostDir, filepath.Base(path)), data: bytes.ReplaceAll(data, oldLimit, newLimit), mode: 0o644})
+		}
+	}
+	return files, nil
 }
 
 func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
@@ -424,9 +458,26 @@ func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
 		return false, err
 	}
 	// Those of the system may be missing while it starts, and are no matter of the
-	// version. The setup looks at them.
-	files := append(nginxBaseFiles(presentResolvers(present)), panelVhostFile(setup))
-	c, err := a.newChange(nginxMarker, files...)
+	// version. The setup looks at them. But an earlier version may have used some
+	// that nginx cannot reach any more.
+	resolvers := presentResolvers(present)
+	if len(resolvers) == 0 {
+		if resolvers, err = a.resolvers(); err != nil {
+			return false, err
+		}
+	}
+	if lost, err := a.lostProxies(resolvers); err != nil {
+		slog.Error("cannot tell whether proxies need a name server", "error", err)
+	} else if len(lost) > 0 {
+		slog.Error("nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work", "sites", lost)
+	}
+	sites, err := a.updatedSites()
+	if err != nil {
+		return false, err
+	}
+	// The files of the sites refer to what is in the main configuration.
+	files := append(nginxBaseFiles(resolvers), panelVhostFile(setup))
+	c, err := a.newChange(nginxMarker, append(files, sites...)...)
 	if err != nil || !c.pending() {
 		return false, err
 	}
