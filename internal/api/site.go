@@ -12,6 +12,12 @@ const (
 
 	// OpPHPList takes an empty object and returns a PHPList.
 	OpPHPList = "php.list"
+
+	// OpPHPInstall and OpPHPRemove take a PHPRef. A version that a site uses
+	// cannot be removed. Installing an installed one and removing one that is not
+	// installed succeed.
+	OpPHPInstall = "php.install"
+	OpPHPRemove  = "php.remove"
 )
 
 // The files of a site are in WebDir/<domain>, its logs in SiteLogDir/<domain>.
@@ -57,12 +63,27 @@ type SiteSpec struct {
 type PHPSpec struct {
 	Version      ident.PHPVersion
 	Preset       string
-	MemoryMB     int // memory_limit, 64 to 4096
-	UploadMB     int // largest uploaded file, 1 to 2048
-	MaxExecSec   int // max_execution_time, 10 to 3600
-	MaxInputVars int // max_input_vars, 1000 to 100000
-	MaxChildren  int // requests served at the same time, 1 to 200
+	MemoryMB     int // memory_limit, see MemoryMBRange
+	UploadMB     int // largest uploaded file, see UploadMBRange
+	MaxExecSec   int // max_execution_time, see MaxExecSecRange
+	MaxInputVars int // max_input_vars, see MaxInputVarsRange
+	MaxChildren  int // requests served at the same time, see MaxChildrenRange
 }
+
+// Range is what a setting of PHPSpec can be, Min and Max included.
+type Range struct{ Min, Max int }
+
+// Contains reports whether n is in the range.
+func (r Range) Contains(n int) bool { return n >= r.Min && n <= r.Max }
+
+// The ranges of the settings of PHPSpec.
+var (
+	MemoryMBRange     = Range{64, 4096}
+	UploadMBRange     = Range{1, 2048}
+	MaxExecSecRange   = Range{10, 3600}
+	MaxInputVarsRange = Range{1000, 100000}
+	MaxChildrenRange  = Range{1, 200}
+)
 
 // AccessSpec restricts and redirects requests. It has no settings yet.
 type AccessSpec struct{}
@@ -95,3 +116,6 @@ type SiteState struct {
 type PHPList struct {
 	Versions []ident.PHPVersion // installed ones, oldest first
 }
+
+// PHPRef names a PHP version.
+type PHPRef struct{ Version ident.PHPVersion }

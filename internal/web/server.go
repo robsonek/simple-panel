@@ -44,6 +44,7 @@ type server struct {
 	failedLogins *log.Logger
 	authTimeout  time.Duration // for a request that checks or sets a password
 	agentTimeout time.Duration // for a page that asks the agent something
+	now          func() time.Time
 	static       *staticFiles
 	pages        pages
 	routes       []route
@@ -61,6 +62,7 @@ func newServer(d Deps) *server {
 		// A login that waits for its turn occupies an entry of the limiter.
 		authTimeout:  10 * time.Second,
 		agentTimeout: 2 * time.Second,
+		now:          time.Now,
 		static:       loadStatic(),
 		mux:          http.NewServeMux(),
 	}
@@ -90,6 +92,12 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/settings", s.changeSite)
 	s.handle("POST /sites/{id}/apply", s.applySite)
 	s.handle("POST /sites/{id}/delete", s.deleteSite, destructive("Delete the site"), prepared(s.prepareDeletion))
+	s.handle("GET /sites/{id}/php", s.sitePHPPage)
+	s.handle("POST /sites/{id}/php", s.changePHP)
+	s.handle("GET /php", s.phpPage)
+	s.handle("GET /php/wait", s.waitForPHP)
+	s.handle("POST /php/install", s.installPHP)
+	s.handle("POST /php/remove", s.removePHP, destructive("Remove PHP"), prepared(s.prepareRemoval))
 	s.handle("GET /jobs", s.jobs)
 	s.handle("GET /jobs/{id}", s.jobPage)
 	s.handle("GET /jobs/{id}/progress", s.jobProgress)

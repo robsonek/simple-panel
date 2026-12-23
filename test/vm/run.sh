@@ -142,7 +142,7 @@ guest_arch() {
 # needs_packages PATTERNS tells whether these tests install the package.
 needs_packages() {
 	case $1 in
-	*Package* | *Setup* | *SSHConfirm* | *Fail2ban*) ;;
+	*Package* | *Setup* | *SSHConfirm* | *Fail2ban* | *PHPUpgrade* | *PHPInstall*) ;;
 	*) return 1 ;;
 	esac
 }

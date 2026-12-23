@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -184,7 +185,8 @@ func TestInstallFailsAtOnceOnOtherErrors(t *testing.T) {
 	if !errors.As(err, &exited) || !strings.Contains(err.Error(), "Unable to locate package nosuch") {
 		t.Fatalf("error = %v", err)
 	}
-	if len(s.calls(aptGet)) != 1 || slices.Contains(got, waiting) {
+	// The update of the lists may fail; the installation says what is wrong.
+	if len(s.calls(aptGet)) != 2 || slices.Contains(got, waiting) {
 		t.Errorf("waited: %v, %q", s.steps(), got)
 	}
 }
@@ -334,5 +336,81 @@ func TestInstallLogsUpdateProblems(t *testing.T) {
 	}
 	if strings.Contains(log, "noise") {
 		t.Errorf("logged too much: %q", log)
+	}
+}
+
+// A repository that does not answer, such as that of the panel, must not keep
+// anybody from installing what the other ones offer.
+func TestInstallGoesOnWhenTheUpdateFails(t *testing.T) {
+	s := newSystem(t)
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if step(args) == "update" {
+			return exit(100, "E: The repository 'https://example.invalid trixie Release' is not signed.\n")
+		}
+		return sysrun.Result{}, nil
+	}
+	var got messages
+	if err := Install(t.Context(), s.fake, got.add, "php8.3-fpm"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"update", "download", "install"}; !slices.Equal(s.steps(), want) {
+		t.Errorf("steps = %v, want %v", s.steps(), want)
+	}
+	if !slices.ContainsFunc(got, func(m string) bool { return strings.HasPrefix(m, "Warning: ") }) {
+		t.Errorf("progress = %q, without a warning", got)
+	}
+	if !strings.Contains(s.log.String(), "level=WARN") || !strings.Contains(s.log.String(), "not signed") {
+		t.Errorf("log = %s", s.log.String())
+	}
+}
+
+func TestRemove(t *testing.T) {
+	s := newSystem(t)
+	s.installed = []string{"php8.3-fpm", "php8.3-common"}
+	broken := true
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if broken {
+			broken = false
+			return exit(100, "E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a' to correct the problem.\n")
+		}
+		return sysrun.Result{Stdout: "Removing php8.3-fpm (8.3.1) ...\n"}, nil
+	}
+	var got messages
+	if err := Remove(t.Context(), s.fake, got.add, "php8.3-fpm", "php8.3-gd", "php8.3-common"); err != nil {
+		t.Fatal(err)
+	}
+	calls := s.calls(aptGet)
+	if len(calls) != 2 || len(s.calls(dpkg)) != 1 {
+		t.Fatalf("apt-get %v, dpkg %v", calls, s.calls(dpkg))
+	}
+	args := calls[1].Args
+	if !slices.Contains(args, "remove") || slices.Contains(args, "purge") || slices.Contains(args, "--purge") {
+		t.Errorf("apt-get %v", args)
+	}
+	if i := slices.Index(args, "--"); i < 0 || !slices.Equal(args[i+1:], []string{"php8.3-fpm", "php8.3-common"}) {
+		t.Errorf("apt-get %v, want only the installed packages", args)
+	}
+	if !slices.Contains(got, "Removing php8.3-fpm (8.3.1) ...") {
+		t.Errorf("progress = %q", got)
+	}
+
+	s = newSystem(t)
+	if err := Remove(t.Context(), s.fake, nil, "php8.3-fpm"); err != nil || len(s.calls(aptGet)) != 0 {
+		t.Errorf("nothing installed: %v, %v", err, s.calls(aptGet))
+	}
+	if err := Remove(t.Context(), s.fake, nil, "-y"); err == nil {
+		t.Error("an option was accepted as a name")
+	}
+}
+
+func TestPHPPackages(t *testing.T) {
+	v, err := ident.ParsePHPVersion("8.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"php8.3-fpm", "php8.3-cli", "php8.3-mbstring", "php8.3-xml", "php8.3-bcmath", "php8.3-curl",
+		"php8.3-intl", "php8.3-zip", "php8.3-gd", "php8.3-redis", "php8.3-mysql"}
+	if got := PHPPackages(v); !slices.Equal(got, want) {
+		t.Errorf("%v", got)
 	}
 }

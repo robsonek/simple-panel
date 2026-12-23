@@ -1,0 +1,62 @@
+{{define "content" -}}
+<h1>{{.Title}}</h1>
+{{with .Data -}}
+{{template "site-wait" .Wait}}
+{{range .Jobs -}}
+<div class="alert alert-info" role="status">
+  <p><strong>{{.Title}}:</strong> this job has not ended yet.</p>
+  <a class="btn" href="/jobs/{{.ID}}">Show progress</a>
+</div>
+{{- end}}
+{{if .Unknown -}}
+{{template "alert" (args "kind" "warning" "text" .Unknown)}}
+{{- else -}}
+<div class="card">
+  <div class="card-body"><h2 class="mb-0">Installed</h2></div>
+  {{if .Installed -}}
+  {{template "php-versions" (args "rows" .Installed "installed" true "caption" "Installed PHP versions, the newest first")}}
+  {{- else -}}
+  <div class="card-body"><p class="mb-0">No PHP version is installed on this server.</p></div>
+  {{- end}}
+</div>
+{{if .Available -}}
+<div class="card">
+  <div class="card-body"><h2 class="mb-0">Available</h2></div>
+  {{template "php-versions" (args "rows" .Available "installed" false "caption" "PHP versions that can be installed, the newest first")}}
+</div>
+{{- end}}
+{{- end}}
+{{- end}}
+{{- end}}
+
+{{/* A table of versions. rows: a list of phpRow. installed: whether they can be
+     removed or installed. */}}
+{{define "php-versions" -}}
+<table class="table table-vcenter card-table list-table php-table">
+  <caption class="visually-hidden">{{.caption}}</caption>
+  <thead><tr><th scope="col">Version</th><th scope="col">Security support</th><th scope="col">Sites</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
+  <tbody>
+  {{range .rows -}}
+  <tr id="php-{{.Version}}">
+    <td class="list-title">PHP {{.Version}}</td>
+    <td class="list-state">{{.Support}}.{{with .Warning}} <strong class="support-warning">{{.}}</strong>{{end}}</td>
+    <td class="list-state">
+      {{- if .Sites}}<span class="phone-only">Used by </span>{{range $i, $site := .Sites}}{{if $i}}, {{end}}<a href="/sites/{{$site.ID}}">{{$site.Spec.Domain}}</a>{{end}}
+      {{- else}}No sites{{end -}}
+    </td>
+    <td class="list-action">
+      {{- if .Job -}}
+      <a href="/jobs/{{.Job.ID}}">{{if eq .Job.Op "php.install"}}Installing{{else}}Removing{{end}}</a>
+      {{- else if not $.installed -}}
+      <form method="post" action="/php/install"><input type="hidden" name="php" value="{{.Version}}"><button class="btn">Install<span class="visually-hidden"> PHP {{.Version}}</span></button></form>
+      {{- else if .Sites -}}
+      <span class="form-hint">In use, so it cannot be removed.</span>
+      {{- else -}}
+      <form method="post" action="/php/remove"><input type="hidden" name="php" value="{{.Version}}"><button class="btn btn-outline-danger">Remove<span class="visually-hidden"> PHP {{.Version}}</span></button></form>
+      {{- end -}}
+    </td>
+  </tr>
+  {{end -}}
+  </tbody>
+</table>
+{{- end}}

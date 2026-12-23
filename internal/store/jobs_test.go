@@ -177,3 +177,44 @@ func TestRequeuedJobKeepsItsPlace(t *testing.T) {
 		}
 	}
 }
+
+func TestPendingJobs(t *testing.T) {
+	s := openTemp(t)
+	now := time.Now()
+	for _, op := range []string{"other", "a", "b", "a"} {
+		if _, err := s.CreateJob(t.Context(), NewJob{Op: op, Title: op}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	claim := func() {
+		t.Helper()
+		if _, err := s.ClaimJob(t.Context(), now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending := func() (ids []int64) {
+		t.Helper()
+		jobs, err := s.PendingJobs(t.Context(), "a", "b")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, job := range jobs {
+			ids = append(ids, job.ID)
+		}
+		return ids
+	}
+	claim()
+	if err := s.FinishJob(t.Context(), 1, JobSucceeded, "", now); err != nil {
+		t.Fatal(err)
+	}
+	claim() // a waiting and a running job count
+	if got := pending(); !slices.Equal(got, []int64{2, 3, 4}) {
+		t.Errorf("%v", got)
+	}
+	if err := s.FinishJob(t.Context(), 2, JobFailed, "", now); err != nil {
+		t.Fatal(err)
+	}
+	if got := pending(); !slices.Equal(got, []int64{3, 4}) {
+		t.Errorf("%v", got)
+	}
+}

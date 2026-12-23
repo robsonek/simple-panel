@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/robsonek/simple-panel/internal/apt"
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 // defaultPHP is the version that new sites get.
@@ -54,11 +55,11 @@ func (s *Setup) php(ctx context.Context) error {
 	if _, err := s.command(ctx, systemctl, "mask", "php"+defaultPHP+"-fpm.service"); err != nil {
 		return err
 	}
-	var names []string
-	for _, name := range []string{"fpm", "cli", "mbstring", "xml", "bcmath", "curl", "intl", "zip", "gd", "redis", "mysql"} {
-		names = append(names, "php"+defaultPHP+"-"+name)
+	version, err := ident.ParsePHPVersion(defaultPHP)
+	if err != nil {
+		return err
 	}
-	return s.packages(ctx, names...)
+	return s.packages(ctx, apt.PHPPackages(version)...)
 }
 
 func (s *Setup) mariadb(ctx context.Context) error {

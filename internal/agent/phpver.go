@@ -1,0 +1,131 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/apt"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// listedSites is how many sites a refusal names at most.
+const listedSites = 20
+
+// installPHP implements api.OpPHPInstall.
+func (a *Agent) installPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) (struct{}, error) {
+	version := ref.Version
+	p("Checking the package repository of PHP")
+	if err := a.ensureRepo(ctx, a.run, apt.Sury, p); err != nil {
+		return struct{}{}, rpc.Failed("cannot set up the package repository of PHP", err)
+	}
+	// Masked before the installation, the service of the package never starts.
+	// One that is installed already may run, so it is stopped as well.
+	installed, err := a.exists(fpmProgram(version))
+	if err != nil {
+		return struct{}{}, err
+	}
+	switch {
+	case installed:
+		err = a.maskDefaultFPM(ctx, version)
+	case !a.masked(stockUnit(version)):
+		err = a.systemctl(ctx, "mask", stockUnit(version))
+	}
+	if err != nil {
+		return struct{}{}, rpc.Failed("cannot turn off the default PHP-FPM service", err)
+	}
+	p("Installing PHP " + version.String())
+	if err := a.install(ctx, a.run, p, apt.PHPPackages(version)...); err != nil {
+		return struct{}{}, rpc.Failed(fmt.Sprintf("cannot install PHP %s%s", version, aptErrors(err)), err)
+	}
+	p("PHP " + version.String() + " is installed")
+	return struct{}{}, nil
+}
+
+// aptErrors returns what apt said went wrong, to be appended to a message.
+func aptErrors(err error) string {
+	var exit *sysrun.ExitError
+	if !errors.As(err, &exit) {
+		return ""
+	}
+	var lines []string
+	for line := range strings.Lines(tail(exit.Stderr)) {
+		if strings.HasPrefix(line, "E: ") {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return ": " + strings.Join(lines, "\n")
+}
+
+// removePHP implements api.OpPHPRemove. The configuration of the version stays,
+// and nothing of any site is touched.
+func (a *Agent) removePHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) (struct{}, error) {
+	version := ref.Version
+	sites, err := a.sitesUsing(version)
+	if err != nil {
+		return struct{}{}, rpc.Failed("cannot find out which sites use PHP "+version.String(), err)
+	}
+	if len(sites) > 0 {
+		if more := len(sites) - listedSites; more > 0 {
+			sites = append(sites[:listedSites], fmt.Sprintf("%d more", more))
+		}
+		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %s is used by %s. Choose another version for them first.", version, strings.Join(sites, ", ")))
+	}
+	p("Removing PHP " + version.String())
+	// Every other package of the version depends on the common one, such as an
+	// extension that an administrator added.
+	packages := append(apt.PHPPackages(version), "php"+version.String()+"-common")
+	if err := a.removePackages(ctx, a.run, p, packages...); err != nil {
+		return struct{}{}, rpc.Failed(fmt.Sprintf("cannot remove PHP %s%s", version, aptErrors(err)), err)
+	}
+	p("PHP " + version.String() + " is removed")
+	return struct{}{}, nil
+}
+
+// sitesUsing returns the domains of the sites that use a version, sorted. A
+// disabled site counts, and so does one whose last change was interrupted and
+// whose service still runs the version from before.
+func (a *Agent) sitesUsing(version ident.PHPVersion) ([]string, error) {
+	var sites []string
+	specs, err := filepath.Glob(a.at(filepath.Join(specDir, "*.json")))
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range specs {
+		spec, err := a.loadSpec(filepath.Join(specDir, filepath.Base(path)))
+		if err != nil {
+			return nil, err
+		}
+		if spec != nil && spec.PHP != nil && spec.PHP.Version == version {
+			sites = append(sites, spec.Domain.String())
+		}
+	}
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return nil, err
+	}
+	for user, account := range accts.Users {
+		unit, err := os.ReadFile(a.at(servicePath(user)))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if strings.Contains(string(unit), "\nExecStart="+fpmProgram(version)+" ") {
+			sites = append(sites, account.Domain.String())
+		}
+	}
+	slices.Sort(sites)
+	return slices.Compact(sites), nil
+}

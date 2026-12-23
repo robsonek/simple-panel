@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -23,7 +25,23 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 	if err != nil {
 		return api.ServerStatus{}, rpc.Failed("cannot read the configuration of the SSH server", err)
 	}
-	return api.ServerStatus{SSH: api.SSHStatus{Passwords: conf.Passwords(), Root: conf.Root}}, nil
+	return api.ServerStatus{SSH: api.SSHStatus{Passwords: conf.Passwords(), Root: conf.Root}, MemoryMB: a.memoryMB()}, nil
+}
+
+// memoryMB returns the RAM of the server, or 0 if it cannot be read. The web
+// process cannot see it itself: its service hides that part of /proc.
+func (a *Agent) memoryMB() int {
+	data, err := os.ReadFile(a.at("/proc/meminfo"))
+	if err != nil {
+		return 0
+	}
+	for line := range strings.Lines(string(data)) {
+		if fields := strings.Fields(line); len(fields) > 1 && fields[0] == "MemTotal:" {
+			kB, _ := strconv.Atoi(fields[1])
+			return kB / 1024
+		}
+	}
+	return 0
 }
 
 // panelDomain returns the domain at which the panel answers, or "".

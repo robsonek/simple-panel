@@ -23,6 +23,7 @@ import (
 	"unicode"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -63,6 +64,11 @@ const (
 type Agent struct {
 	run sysrun.Runner
 
+	// Package apt, which tests replace.
+	ensureRepo     func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error
+	install        func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+	removePackages func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+
 	// Tests set these to work in a directory of their own without being root.
 	root  string
 	owner func(uid, gid int) (int, int)
@@ -74,7 +80,10 @@ type Agent struct {
 
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
-	return &Agent{run: r, owner: func(uid, gid int) (int, int) { return uid, gid }}
+	return &Agent{
+		run: r, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
+		owner: func(uid, gid int) (int, int) { return uid, gid },
+	}
 }
 
 // Register adds the operations to s.
@@ -83,6 +92,8 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpSiteDelete, a.deleteSite)
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)
+	rpc.Handle(s, api.OpPHPInstall, a.installPHP)
+	rpc.Handle(s, api.OpPHPRemove, a.removePHP)
 	rpc.HandleRead(s, api.OpServerStatus, a.serverStatus)
 }
 

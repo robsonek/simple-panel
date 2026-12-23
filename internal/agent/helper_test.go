@@ -103,6 +103,8 @@ type server struct {
 	fail map[string]string
 	// before is called before a program runs.
 	before func(line string)
+	// pids are the main processes of units.
+	pids map[string]int
 }
 
 func newServer(t *testing.T) *server {
@@ -111,7 +113,7 @@ func newServer(t *testing.T) *server {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 
-	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}}
+	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
 	s.root = t.TempDir()
@@ -244,13 +246,19 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 	if args[0] != "show" {
 		return sysrun.Result{}
 	}
-	unit := args[len(args)-1]
-	state, sub, ok := strings.Cut(s.states[unit], " ")
-	if !ok {
-		state, sub = map[bool]string{true: "active", false: "inactive"}[s.running[unit]], "running"
+	var blocks []string
+	for _, unit := range args[1:] {
+		if strings.HasPrefix(unit, "--") {
+			continue
+		}
+		state, sub, ok := strings.Cut(s.states[unit], " ")
+		if !ok {
+			state, sub = map[bool]string{true: "active", false: "inactive"}[s.running[unit]], "running"
+		}
+		enabled := map[bool]string{true: "enabled", false: "disabled"}[s.enabled[unit]]
+		blocks = append(blocks, fmt.Sprintf("Id=%s\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\n", unit, s.pids[unit], state, sub, enabled))
 	}
-	enabled := map[bool]string{true: "enabled", false: "disabled"}[s.enabled[unit]]
-	return sysrun.Result{Stdout: "ActiveState=" + state + "\nSubState=" + sub + "\nUnitFileState=" + enabled + "\n"}
+	return sysrun.Result{Stdout: strings.Join(blocks, "\n")}
 }
 
 // apply applies a spec, which must succeed.

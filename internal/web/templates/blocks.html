@@ -6,7 +6,7 @@
      value, hint, error, autocomplete, maxlength, minlength: optional
      rows: makes it a field for several lines
      pattern, title: what the browser accepts, and what it says otherwise
-     password, readonly, optional, autofocus, code: true or absent */}}
+     password, readonly, optional, autofocus, code, numeric: true or absent */}}
 {{define "field" -}}
 <div class="mb-3">
   <label class="form-label" for="{{.name}}">{{.label}}</label>
@@ -15,6 +15,7 @@
   {{- else -}}
   <input class="form-control{{if .error}} is-invalid{{end}}{{if .code}} code-input{{end}}"
     {{- if .password}} type="password"{{else}} type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="{{.value}}"{{end}}
+    {{- if .numeric}} inputmode="numeric"{{end}}
     {{- with .pattern}} pattern="{{.}}"{{end}}
     {{- with .title}} title="{{.}}"{{end}} {{template "field-attributes" .}}>
   {{- end}}

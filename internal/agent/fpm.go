@@ -164,14 +164,22 @@ func (a *Agent) unitState(ctx context.Context, unit string) (unitState, error) {
 	return unitState{properties["ActiveState"], properties["SubState"], properties["UnitFileState"] == "enabled"}, nil
 }
 
+// stockUnit is the PHP-FPM service that comes with a PHP package.
+func stockUnit(version ident.PHPVersion) string { return "php" + version.String() + "-fpm.service" }
+
+// masked reports whether a unit was masked.
+func (a *Agent) masked(unit string) bool {
+	target, err := os.Readlink(a.at(filepath.Join(unitDir, unit)))
+	return err == nil && target == "/dev/null"
+}
+
 // maskDefaultFPM keeps the service that comes with a PHP package from running.
 // No site uses it.
 func (a *Agent) maskDefaultFPM(ctx context.Context, version ident.PHPVersion) error {
-	unit := "php" + version.String() + "-fpm.service"
-	if target, err := os.Readlink(a.at(filepath.Join(unitDir, unit))); err == nil && target == "/dev/null" {
-		return nil
+	if unit := stockUnit(version); !a.masked(unit) {
+		return a.systemctl(ctx, "mask", "--now", unit)
 	}
-	return a.systemctl(ctx, "mask", "--now", unit)
+	return nil
 }
 
 // removeFPM stops the PHP-FPM service of a user, if there is one, and removes

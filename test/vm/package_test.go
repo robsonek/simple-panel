@@ -27,7 +27,8 @@ import (
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
-// Two versions of the package, which run.sh builds for tests named TestPackage*.
+// Two versions of the package, which run.sh builds for tests that install it, see
+// needs_packages there.
 const (
 	oldDeb, oldVersion = "/tmp/simple-panel_old.deb", "1.0.0~test1"
 	newDeb, newVersion = "/tmp/simple-panel_new.deb", "1.0.0~test2"
@@ -106,6 +107,9 @@ func installedSite(t *testing.T) api.SiteSpec {
 		t.Fatal(err)
 	}
 	spec := phpSpec(t, "package.test", "8.4")
+	// No stock PHP-FPM runs on a server that was set up. Those of the prebaked
+	// VM would be masked, and so stopped, by the hook at the next apt run.
+	output(t, "/usr/bin/systemctl", "mask", "--now", "php8.3-fpm.service", "php8.4-fpm.service", "php8.5-fpm.service")
 	mustApply(t, spec)
 	put(t, spec, "public/index.php", `<?php echo "site ", PHP_VERSION;`)
 	checkSite(t, spec)

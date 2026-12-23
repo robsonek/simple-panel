@@ -1,0 +1,3 @@
+// After a change of packages, simple-panel restarts the services that still use
+// replaced files, such as the PHP of its sites. apt goes on if that fails.
+DPkg::Post-Invoke { "if [ -x /usr/bin/simple-panel ]; then /usr/bin/simple-panel hook post-dpkg || true; fi"; };

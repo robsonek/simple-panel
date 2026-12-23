@@ -74,17 +74,18 @@ func validatePHP(php api.PHPSpec) error {
 		return rpc.Invalid("the PHP preset must be general, wordpress or laravel")
 	}
 	for _, n := range []struct {
-		name            string
-		value, min, max int
+		name    string
+		value   int
+		allowed api.Range
 	}{
-		{"MemoryMB", php.MemoryMB, 64, 4096},
-		{"UploadMB", php.UploadMB, 1, 2048},
-		{"MaxExecSec", php.MaxExecSec, 10, 3600},
-		{"MaxInputVars", php.MaxInputVars, 1000, 100000},
-		{"MaxChildren", php.MaxChildren, 1, 200},
+		{"MemoryMB", php.MemoryMB, api.MemoryMBRange},
+		{"UploadMB", php.UploadMB, api.UploadMBRange},
+		{"MaxExecSec", php.MaxExecSec, api.MaxExecSecRange},
+		{"MaxInputVars", php.MaxInputVars, api.MaxInputVarsRange},
+		{"MaxChildren", php.MaxChildren, api.MaxChildrenRange},
 	} {
-		if n.value < n.min || n.value > n.max {
-			return rpc.Invalid(fmt.Sprintf("%s must be from %d to %d", n.name, n.min, n.max))
+		if !n.allowed.Contains(n.value) {
+			return rpc.Invalid(fmt.Sprintf("%s must be from %d to %d", n.name, n.allowed.Min, n.allowed.Max))
 		}
 	}
 	return nil

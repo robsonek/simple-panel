@@ -361,6 +361,51 @@ fieldset + fieldset:not([hidden]) {
 	}
 }
 
+/* PHP */
+
+.support-warning {
+	display: block;
+}
+
+/* The two tables of the page have their columns in the same places. */
+@media (min-width: 576px) {
+	.php-table {
+		table-layout: fixed;
+	}
+
+	.php-table th:nth-child(1) {
+		width: 15%;
+	}
+
+	.php-table th:nth-child(2) {
+		width: 42%;
+	}
+
+	.php-table th:nth-child(3) {
+		width: 25%;
+	}
+
+	.php-table td {
+		overflow-wrap: anywhere;
+	}
+}
+
+.php-table form {
+	margin: 0;
+}
+
+.list-action {
+	text-align: right;
+}
+
+/* On a phone the button follows the entry. */
+@media (max-width: 575.98px) {
+	.list-table .list-action {
+		width: 100%;
+		text-align: left;
+	}
+}
+
 /* Jobs */
 
 /* The colour is in the dot. The label keeps the contrast of normal text. */
