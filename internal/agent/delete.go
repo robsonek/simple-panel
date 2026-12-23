@@ -22,7 +22,7 @@ import (
 // last. An interrupted deletion therefore continues when it is requested again.
 func (a *Agent) deleteSite(ctx context.Context, ref api.SiteRef, p rpc.Progress) (struct{}, error) {
 	domain := ref.Domain
-	if len(domain.String()) > maxDomain {
+	if len(domain.String()) > api.MaxSiteDomain {
 		return struct{}{}, nil // there cannot be such a site
 	}
 	defer a.begin(domain)()
