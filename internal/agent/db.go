@@ -37,17 +37,29 @@ const (
 	databasesPath = configDir + "/databases.json"
 
 	// maxDBConnections is how many connections one database user can have at
-	// once: one site must not use up those of MariaDB, which all sites share.
-	// MariaDB counts those over the socket and over 127.0.0.1 together.
+	// once: one site must not use up those of MariaDB, which all sites share and
+	// of which the setup allows 400. MariaDB counts those over the socket and over
+	// 127.0.0.1 together.
 	maxDBConnections = 75
 
 	passwordLength = 32
 	passwordChars  = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
-	// dbTimeout bounds one run of the client. Within it, a statement waits this
-	// long for a lock, instead of the day that MariaDB allows by default.
-	dbTimeout  = time.Minute
-	dbLockWait = 30 * time.Second
+	// Creating a database and changing a password have this long for all they ask
+	// of MariaDB, and each statement waits this long for a lock, instead of the
+	// day that MariaDB allows by default. With dbChangeWait all of it is well
+	// within api.DBSecretTimeout, so no password changes after the panel has
+	// stopped waiting.
+	dbSetTimeout  = 8 * time.Second
+	dbSetLockWait = 4 * time.Second
+
+	// Deleting is a job, and a large database takes its time.
+	dbDropTimeout  = 10 * time.Minute
+	dbDropLockWait = 30 * time.Second
+
+	// dbSizeTimeout is how long adding up the sizes may take. The panel waits two
+	// seconds for the list and needs it, with or without them.
+	dbSizeTimeout = time.Second
 
 	// dbChangeWait is how long an operation on a database waits for changeLock.
 	// Somebody looks at the page meanwhile, and a password that is changed after
@@ -103,12 +115,12 @@ func (d databases) of(site ident.Domain) []string {
 	return names
 }
 
-// runSQL has the client run statements and returns what it printed. An error
-// has the number of MariaDB's error but not its text, which repeats statements.
-func (a *Agent) runSQL(ctx context.Context, statements ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
-	defer cancel()
-	sql := fmt.Sprintf("SET SESSION lock_wait_timeout = %d;\n%s;\n", int(dbLockWait.Seconds()), strings.Join(statements, ";\n"))
+// runSQL has the client run statements and returns what it printed. The caller
+// limits how long that may take, and lockWait how long a statement waits for a
+// lock. An error has the number of MariaDB's error but not its text, which
+// repeats statements.
+func (a *Agent) runSQL(ctx context.Context, lockWait time.Duration, statements ...string) (string, error) {
+	sql := fmt.Sprintf("SET SESSION lock_wait_timeout = %d;\n%s;\n", int(lockWait.Seconds()), strings.Join(statements, ";\n"))
 	res, err := a.run.Run(ctx, sysrun.Cmd{
 		// --no-defaults has to come first. No option file must change anything.
 		Path:  mariadbClient,
@@ -147,13 +159,13 @@ func accountsOf(user ident.DBName, suffix string) string {
 }
 
 // existing tells what of these MariaDB already has: "database" and "user".
-func (a *Agent) existing(ctx context.Context, name ident.DBName, user *ident.DBName) (string, error) {
-	query := "SELECT 'database' FROM information_schema.schemata WHERE schema_name = " + sqlString(name.String())
+func (a *Agent) existing(ctx context.Context, lockWait time.Duration, name string, user *ident.DBName) (string, error) {
+	query := "SELECT 'database' FROM information_schema.schemata WHERE schema_name = " + sqlString(name)
 	if user != nil {
 		// Also a role, and a user of any host.
 		query += " UNION ALL SELECT 'user' FROM mysql.global_priv WHERE User = " + sqlString(user.String())
 	}
-	return a.runSQL(ctx, query)
+	return a.runSQL(ctx, lockWait, query)
 }
 
 func newPassword() string {
@@ -178,17 +190,33 @@ func nativeHash(password string) string {
 
 // provision brings MariaDB to what the record of a database says, with a new
 // password, which it returns. Everything in it can be repeated.
+//
+// The accounts come first and need nothing of the database: its site can hold a
+// lock on it for as long as it likes, which must not keep the password from
+// being changed. Whoever is connected is thrown out then, and the lock with them.
+// The database is only created if it is missing.
 func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.DBSecret, error) {
 	db := dbs.Databases[name]
+	there, err := a.existing(ctx, dbSetLockWait, name, nil)
+	if err != nil {
+		return api.DBSecret{}, rpc.Failed("cannot ask MariaDB, so nothing was changed", err)
+	}
 	password := newPassword()
 	identified := " IDENTIFIED BY PASSWORD " + sqlString(nativeHash(password))
-	if _, err := a.runSQL(ctx,
-		"CREATE DATABASE IF NOT EXISTS "+quoteName(name)+" CHARACTER SET utf8mb4",
+	_, err = a.runSQL(ctx, dbSetLockWait,
 		// With the password from the start: without one, anybody could log in.
 		"CREATE USER IF NOT EXISTS "+accountsOf(db.User, identified),
 		"ALTER USER "+accountsOf(db.User, identified)+" WITH MAX_USER_CONNECTIONS "+strconv.Itoa(maxDBConnections),
 		"GRANT ALL PRIVILEGES ON "+grantPattern(name)+".* TO "+accountsOf(db.User, ""),
-	); err != nil {
+		"KILL CONNECTION USER "+quoteName(db.User.String()),
+	)
+	if err == nil && there == "" {
+		_, err = a.runSQL(ctx, dbSetLockWait, "CREATE DATABASE IF NOT EXISTS "+quoteName(name)+" CHARACTER SET utf8mb4")
+	}
+	switch {
+	case err != nil && db.Complete:
+		return api.DBSecret{}, rpc.Failed("MariaDB did not finish, so the old password may no longer work, ask for a new one again", err)
+	case err != nil:
 		return api.DBSecret{}, rpc.Failed("MariaDB did not set up the database, a new password finishes that", err)
 	}
 	if !db.Complete {
@@ -225,6 +253,8 @@ func (a *Agent) checkSite(domain ident.Domain) error {
 func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Progress) (api.DBSecret, error) {
 	// The panel tells by this that the operation has begun.
 	p("Creating the database")
+	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
+	defer cancel()
 	var none api.DBSecret
 	if err := a.checkSite(req.Site); err != nil {
 		return none, err
@@ -245,7 +275,7 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 				return none, exists("user", req.User)
 			}
 		}
-		there, err := a.existing(ctx, req.Name, &req.User)
+		there, err := a.existing(ctx, dbSetLockWait, name, &req.User)
 		switch {
 		case err != nil:
 			return none, rpc.Failed("cannot ask MariaDB, so nothing was created", err)
@@ -269,6 +299,8 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 // resetDatabasePassword implements api.OpDBResetPassword.
 func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBRef, p rpc.Progress) (api.DBSecret, error) {
 	p("Setting a new password")
+	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
+	defer cancel()
 	var none api.DBSecret
 	if err := a.checkSite(req.Site); err != nil {
 		return none, err
@@ -298,7 +330,9 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBRef, p rpc.Progress)
 	db, ok := dbs.Databases[req.Name.String()]
 	switch {
 	case !ok:
-		there, err := a.existing(ctx, req.Name, nil)
+		ctx, cancel := context.WithTimeout(ctx, dbDropTimeout)
+		defer cancel()
+		there, err := a.existing(ctx, dbDropLockWait, req.Name.String(), nil)
 		if err != nil {
 			return none, rpc.Failed("cannot ask MariaDB, so nothing was deleted", err)
 		}
@@ -321,8 +355,10 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBRef, p rpc.Progress)
 // database goes: an open connection would keep its rights to a later database of
 // the same name, and could make DROP DATABASE wait.
 func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, dbDropTimeout)
+	defer cancel()
 	user := dbs.Databases[name].User
-	if _, err := a.runSQL(ctx,
+	if _, err := a.runSQL(ctx, dbDropLockWait,
 		"DROP USER IF EXISTS "+accountsOf(user, ""),
 		"KILL CONNECTION USER "+quoteName(user.String()),
 		"DROP DATABASE IF EXISTS "+quoteName(name),
@@ -367,7 +403,9 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 	if len(literals) == 0 {
 		return list, nil
 	}
-	out, err := a.runSQL(ctx, "SELECT table_schema, SUM(COALESCE(data_length, 0) + COALESCE(index_length, 0)) "+
+	ctx, cancel := context.WithTimeout(ctx, dbSizeTimeout)
+	defer cancel()
+	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT table_schema, SUM(COALESCE(data_length, 0) + COALESCE(index_length, 0)) "+
 		"FROM information_schema.tables WHERE table_schema IN ("+strings.Join(literals, ", ")+") GROUP BY table_schema")
 	if err != nil {
 		slog.Warn("cannot tell the sizes of databases", "site", ref.Domain.String(), "error", err)

@@ -1,6 +1,10 @@
 package api
 
-import "github.com/robsonek/simple-panel/internal/ident"
+import (
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/ident"
+)
 
 // Operations on the MariaDB databases of sites. A database has one user. The
 // agent acts only on those that it has created for the site that the request
@@ -23,6 +27,11 @@ const (
 	// OpDBList takes a SiteRef and returns a DBList.
 	OpDBList = "db.list"
 )
+
+// DBSecretTimeout is how long the panel waits for the answer of an operation
+// that returns a password, once the agent has begun it. The agent has to be done
+// well within that: nobody would have a password that it changed later.
+const DBSecretTimeout = 20 * time.Second
 
 // DBCreate asks for a database and the user that may use it.
 type DBCreate struct {

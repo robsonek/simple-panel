@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -21,9 +22,6 @@ import (
 // to the agent, because the answer is a secret and what goes through the job
 // queue is stored. Deleting one is a job.
 
-// maxDBName is the length of the longest ident.DBName.
-const maxDBName = 48
-
 // proposeDBName makes the name of a database and its user from the domain of a
 // site, one that none of taken is.
 func proposeDBName(domain ident.Domain, taken []string) string {
@@ -31,15 +29,22 @@ func proposeDBName(domain ident.Domain, taken []string) string {
 	base := strings.Join(strings.FieldsFunc(domain.String(), func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
 	}), "_")
-	shorten := func(s string, max int) string { return strings.TrimRight(s[:min(len(s), max)], "_") }
 	// A digit at the start, or a name of the database server.
-	if _, err := ident.ParseDBName(shorten(base, maxDBName)); err != nil {
+	if _, err := ident.ParseDBName(shorten(base, ident.MaxDBName)); err != nil {
 		base = "db_" + base
 	}
-	name := shorten(base, maxDBName)
+	return freeName(base, taken)
+}
+
+func shorten(s string, max int) string { return strings.TrimRight(s[:min(len(s), max)], "_") }
+
+// freeName shortens a name to what a database can be called and numbers it, if
+// need be, so that none of taken is.
+func freeName(base string, taken []string) string {
+	name := shorten(base, ident.MaxDBName)
 	for n := 2; slices.Contains(taken, name); n++ {
 		suffix := "_" + strconv.Itoa(n)
-		name = shorten(base, maxDBName-len(suffix)) + suffix
+		name = shorten(base, ident.MaxDBName-len(suffix)) + suffix
 	}
 	return name
 }
@@ -80,17 +85,22 @@ func (s *server) databasesOf(ctx context.Context, site store.Site) ([]api.Databa
 	return list.Databases, err
 }
 
+// namesOf returns the names of the databases and of their users.
+func namesOf(list []api.Database) []string {
+	var names []string
+	for _, db := range list {
+		names = append(names, db.Name.String(), db.User.String())
+	}
+	return names
+}
+
 func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string, tab databasesTab) error {
 	var err error
 	if tab.Databases, err = s.databasesOf(r.Context(), site); err != nil {
 		tab.Unlisted = agentProblem(err) + " The databases of the site could not be listed."
 	}
 	if tab.Errors == nil {
-		var taken []string
-		for _, db := range tab.Databases {
-			taken = append(taken, db.Name.String(), db.User.String())
-		}
-		tab.Name = proposeDBName(site.Spec.Domain, taken)
+		tab.Name = proposeDBName(site.Spec.Domain, namesOf(tab.Databases))
 		tab.User = tab.Name
 	}
 	tab.Locked = s.lockReason(r.Context(), site)
@@ -143,6 +153,18 @@ func (s *server) createDatabase(w http.ResponseWriter, r *http.Request) error {
 	password, status, problem := s.secretFromAgent(r, api.OpDBCreate, site, name, req,
 		"so it is not known whether the database was created. If it is in the list below, give it a new password. If not, create it again.")
 	if problem != "" {
+		// What the agent says about a name that is taken belongs at its field.
+		for _, f := range []struct{ field, what, name string }{
+			{"new_name", "database", tab.Name},
+			{"new_user", "user", tab.User},
+		} {
+			if status == http.StatusConflict && strings.HasPrefix(problem, "The "+f.what+" "+f.name+" already exists") {
+				// The list only has the names of this site, so another may be taken too.
+				list, _ := s.databasesOf(r.Context(), site)
+				tab.Errors[f.field] = problem + " Free to try: " + freeName(f.name, append(namesOf(list), f.name)) + "."
+				return s.renderDatabases(w, r, status, site, "", tab)
+			}
+		}
 		return s.renderDatabases(w, r, status, site, problem, databasesTab{})
 	}
 	return s.renderDatabases(w, r, http.StatusOK, site, "", databasesTab{
@@ -177,16 +199,24 @@ func (s *server) resetDatabasePassword(w http.ResponseWriter, r *http.Request) e
 }
 
 // secretFromAgent runs an operation that returns a password and records it. It
-// waits no longer than databaseTimeout. Without a password it says why, and
+// waits databaseTimeout for the agent to begin, and from then as long again for
+// the answer: the agent is done within that. Without a password it says why, and
 // with which status; unknown ends the sentence for the case that the agent has
 // begun but not answered.
 func (s *server) secretFromAgent(r *http.Request, op string, site store.Site, name ident.DBName, req any, unknown string) (password string, status int, problem string) {
-	ctx, cancel := context.WithTimeout(r.Context(), s.databaseTimeout)
+	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
+	timer := time.AfterFunc(s.databaseTimeout, cancel)
+	defer timer.Stop()
 	// The agent reports progress once it begins. Until then it waits for another
 	// change to end, and gives up when the panel leaves.
 	begun := false
-	secret, err := rpc.Call[any, api.DBSecret](ctx, s.Agent, op, req, func(string) { begun = true })
+	secret, err := rpc.Call[any, api.DBSecret](ctx, s.Agent, op, req, func(string) {
+		if !begun {
+			begun = true
+			timer.Reset(s.databaseTimeout)
+		}
+	})
 	domain := site.Spec.Domain.String()
 	result := resultOK
 	var reported *rpc.Error
@@ -198,7 +228,7 @@ func (s *server) secretFromAgent(r *http.Request, op string, site store.Site, na
 		result, status, problem = "failed", http.StatusBadGateway, sentence(errors.New(reported.Message))
 	case errors.Is(err, rpc.ErrNotConnected):
 		result, status, problem = "not sent", http.StatusServiceUnavailable, "The panel cannot reach its agent, so nothing was changed. Try again in a moment."
-	case !begun && errors.Is(err, context.DeadlineExceeded):
+	case !begun && ctx.Err() != nil:
 		result, status, problem = "agent busy", http.StatusServiceUnavailable,
 			"The server is busy with another change, such as the installation of a PHP version, so this was not started. Try again once that has ended; Jobs shows what runs."
 	default:

@@ -94,8 +94,22 @@ func devMain(listen string) error {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+	return nil
+}
 
-	link := exec.CommandContext(ctx, "/proc/self/exe")
+// devCommand is what "make vm-dev" runs: it starts the panel and prints a link
+// for a new account.
+func devCommand(listen string) error {
+	if err := devMain(listen); err != nil {
+		return err
+	}
+	u, err := user.Lookup(api.PanelUser)
+	if err != nil {
+		return err
+	}
+	uid, _ := strconv.Atoi(u.Uid)
+	gid, _ := strconv.Atoi(u.Gid)
+	link := exec.Command("/proc/self/exe")
 	link.Env = []string{devLinkEnv + "=1"}
 	link.Dir = "/"
 	link.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}

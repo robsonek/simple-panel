@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"crypto/sha1"
 	"errors"
 	"fmt"
@@ -12,10 +13,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
@@ -282,7 +285,7 @@ func TestDatabasesThatAreNotTheSites(t *testing.T) {
 }
 
 func TestInterruptedDatabaseOperationsCanBeRepeated(t *testing.T) {
-	for _, step := range []string{"CREATE DATABASE", "CREATE USER", "ALTER USER", "GRANT"} {
+	for _, step := range []string{"CREATE DATABASE", "CREATE USER", "ALTER USER", "GRANT", "KILL"} {
 		for _, again := range []string{"create", "reset"} {
 			s, m := dbServer(t)
 			m.fail = step
@@ -429,5 +432,125 @@ func TestDeletingASiteDeletesItsDatabases(t *testing.T) {
 	}
 	if i := slices.IndexFunc(s.Calls(), func(c sysruntest.Call) bool { return c.Path == mariadbClient }); i >= 0 {
 		t.Error("MariaDB was asked")
+	}
+}
+
+// The site can hold a lock on its database for as long as it likes, so a new
+// password must not need one.
+func TestNewPasswordDoesNotWaitForTheDatabase(t *testing.T) {
+	s, m := dbServer(t)
+	s.createDB(t, "a.test", "shop", "clerk")
+	reset := func() string {
+		t.Helper()
+		s.reset()
+		if _, err := s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+			t.Fatal(err)
+		}
+		return s.statements()
+	}
+	sent := reset()
+	if strings.Contains(sent, "CREATE DATABASE") {
+		t.Errorf("waits for the database:\n%s", sent)
+	}
+	// Whoever is connected with the old password is thrown out.
+	if alter, kill := strings.Index(sent, "ALTER USER `clerk`"), strings.Index(sent, "KILL CONNECTION USER `clerk`;"); alter < 0 || kill < alter {
+		t.Errorf("connections stay:\n%s", sent)
+	}
+	// Root dropped it by hand: it comes back, after the accounts.
+	delete(m.databases, "shop")
+	sent = reset()
+	if alter, create := strings.Index(sent, "ALTER USER"), strings.Index(sent, "CREATE DATABASE IF NOT EXISTS `shop`"); alter < 0 || create < alter || !m.databases["shop"] {
+		t.Errorf("not recreated after the accounts:\n%s", sent)
+	}
+}
+
+func TestFailedNewPasswordSaysWhatToDo(t *testing.T) {
+	s, m := dbServer(t)
+	s.createDB(t, "a.test", "shop", "shop")
+	for _, step := range []string{"ALTER USER", "GRANT", "KILL"} {
+		m.fail = step
+		_, err := s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet)
+		wantCode(t, step, err, rpc.CodeFailed, "the old password may no longer work, ask for a new one again")
+	}
+	m.fail = "SELECT"
+	_, err := s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet)
+	wantCode(t, "before any change", err, rpc.CodeFailed, "nothing was changed")
+}
+
+// deadlines records how long each run of a program may take.
+type deadlines struct {
+	sysrun.Runner
+	at []time.Time
+}
+
+func (d *deadlines) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	if c.Path == mariadbClient {
+		at, _ := ctx.Deadline()
+		d.at = append(d.at, at)
+	}
+	return d.Runner.Run(ctx, c)
+}
+
+// A password must not change after the panel has stopped waiting for it, and a
+// large database takes its time to go.
+func TestTimeLimitsOfDatabaseOperations(t *testing.T) {
+	// The wait for the lock, the client, and the statement that the server may
+	// still be at when the client is gone.
+	if total := dbChangeWait + dbSetTimeout + dbSetLockWait; total >= api.DBSecretTimeout {
+		t.Errorf("a password may change after %v, the panel waits %v", total, api.DBSecretTimeout)
+	}
+	s, _ := dbServer(t)
+	d := &deadlines{Runner: s}
+	s.run = d
+	check := func(name string, within func(time.Duration) bool, lockWait string) {
+		t.Helper()
+		if len(d.at) == 0 {
+			t.Fatal(name, ": MariaDB was not asked")
+		}
+		for _, at := range d.at {
+			// One limit for the whole operation, not for each run.
+			if !at.Equal(d.at[0]) || !within(time.Until(at)) {
+				t.Errorf("%s: limits %v", name, d.at)
+			}
+		}
+		if sent := s.statements(); strings.Count(sent, "SET SESSION lock_wait_timeout = "+lockWait+";") != len(d.at) {
+			t.Errorf("%s: %s", name, sent)
+		}
+		d.at = nil
+		s.reset()
+		s.run = d
+		d.Runner = s
+	}
+	short := func(left time.Duration) bool { return left > 0 && left <= dbSetTimeout }
+	s.reset()
+	s.run = d
+	s.createDB(t, "a.test", "shop", "shop")
+	check("create", short, "4")
+	if _, err := s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+		t.Fatal(err)
+	}
+	check("reset", short, "4")
+	if _, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+		t.Fatal(err)
+	}
+	check("drop", func(left time.Duration) bool { return left > 3*time.Minute }, "30")
+}
+
+// Sizes of many tables take long to add up. The list, with all that can be done
+// from it, must not wait for that.
+func TestListWithoutSizesThatTakeTooLong(t *testing.T) {
+	s, _ := dbServer(t)
+	s.createDB(t, "a.test", "shop", "shop")
+	s.hang = func(line string) bool { return strings.HasPrefix(line, mariadbClient) }
+	// As long as the panel waits for a page.
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	list, err := s.listDatabases(ctx, api.SiteRef{Domain: domain(t, "a.test")}, quiet)
+	if err != nil || len(list.Databases) != 1 || list.Databases[0].Size != -1 {
+		t.Errorf("list %+v, %v", list, err)
+	}
+	if d := time.Since(start); d > 1500*time.Millisecond {
+		t.Errorf("took %v", d)
 	}
 }

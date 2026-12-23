@@ -169,7 +169,13 @@ func TestDatabasesTab(t *testing.T) {
 		if overview := p.get(sitePath(site)); !strings.Contains(overview.body, `href="`+path+`"`) {
 			t.Errorf("%v: no tab", fields)
 		}
-		wantText(t, "empty", page, "This site has no database", "SSH", "mariadb-dump")
+		wantText(t, "empty", page, "This site has no database", "SSH",
+			"mariadb-dump --single-transaction --routines --events -u USER -p DATABASE > dump.sql")
+		for n := range page.nodes() {
+			if id := attr(n, "id"); (id == "new_name" || id == "new_user") && attr(n, "maxlength") != fmt.Sprint(ident.MaxDBName) {
+				t.Errorf("%s: maxlength %q", id, attr(n, "maxlength"))
+			}
+		}
 		form := page.form(path)
 		if form.Get("new_name") != "a_example" || form.Get("new_user") != "a_example" {
 			t.Errorf("proposed %v", form)
@@ -424,4 +430,52 @@ func TestDeletingASiteListsItsDatabases(t *testing.T) {
 		return nil, nil
 	})
 	wantText(t, "unknown", p.get(settings), "Any databases it has are deleted too, but they cannot be listed right now.")
+}
+
+func TestATakenDatabaseNameStaysInTheForm(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, page := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop_2")
+	for _, tt := range []struct{ message, field, other string }{
+		{"the database shop already exists", "new_name", "shop_3"},
+		{"the database shop already exists, give it a new password if you do not have it", "new_name", "shop_3"},
+		{"the user clerk already exists", "new_user", "clerk_2"},
+	} {
+		p.mu.Lock()
+		p.answer = func(progress rpc.Progress) (any, error) {
+			progress("Working")
+			return nil, rpc.Conflict(tt.message)
+		}
+		p.mu.Unlock()
+		form := page.form(path)
+		form.Set("new_name", "shop")
+		form.Set("new_user", "clerk")
+		res := p.submit(path, form)
+		if got := res.form(path); res.StatusCode != 409 || got.Get("new_name") != "shop" || got.Get("new_user") != "clerk" {
+			t.Errorf("%s: %d %v", tt.message, res.StatusCode, got)
+		}
+		text := res.errorAt(tt.field)
+		if !strings.Contains(text, tt.message[4:]) || !strings.Contains(text, "Free to try: "+tt.other+".") {
+			t.Errorf("%s: at the field %q", tt.message, text)
+		}
+	}
+}
+
+// What the agent does after it has begun gets the full time again: the wait for
+// another change must not eat into it, or a password would change after the page
+// has said that the outcome is unknown.
+func TestTheWaitForTheAgentStartsAgainWhenItBegins(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, page := p.open("a.example", "kind", "static")
+	p.databaseTimeout = 500 * time.Millisecond
+	p.mu.Lock()
+	p.answer = func(progress rpc.Progress) (any, error) {
+		time.Sleep(350 * time.Millisecond)
+		progress("Working")
+		time.Sleep(350 * time.Millisecond)
+		return api.DBSecret{Password: dbPassword}, nil
+	}
+	p.mu.Unlock()
+	res := p.submit(path, page.form(path))
+	wantText(t, "after a wait", res, "Password "+dbPassword)
 }

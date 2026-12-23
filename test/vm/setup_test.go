@@ -515,6 +515,9 @@ func checkOpenPorts(t *testing.T) {
 	if n := strings.Count(rules, "\nufw "); n != 5 {
 		t.Errorf("%d firewall rules, want 5:\n%s", n, rules)
 	}
+	if n := sql(t, "SELECT @@max_connections"); n != "400" {
+		t.Errorf("max_connections = %s", n)
+	}
 	for _, line := range strings.Split(output(t, "/usr/bin/ss", "-Hltn", "sport = :3306"), "\n") {
 		if line != "" && !strings.Contains(line, "127.0.0.1:3306") {
 			t.Errorf("MariaDB listens at %s", line)

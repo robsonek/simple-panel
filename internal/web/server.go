@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/jobs"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -44,7 +45,7 @@ type server struct {
 	failedLogins *log.Logger
 	authTimeout  time.Duration // for a request that checks or sets a password
 	agentTimeout time.Duration // for a page that asks the agent something
-	// for a form that has the agent change a database and waits for the answer
+	// for a form that waits for a password from the agent, see secretFromAgent
 	databaseTimeout time.Duration
 	now             func() time.Time
 	static          *staticFiles
@@ -62,10 +63,9 @@ func newServer(d Deps) *server {
 		Deps:         d,
 		failedLogins: log.New(d.FailedLogins, "", 0),
 		// A login that waits for its turn occupies an entry of the limiter.
-		authTimeout:  10 * time.Second,
-		agentTimeout: 2 * time.Second,
-		// Much less than the minute that a whole request has.
-		databaseTimeout: 20 * time.Second,
+		authTimeout:     10 * time.Second,
+		agentTimeout:    2 * time.Second,
+		databaseTimeout: api.DBSecretTimeout,
 		now:             time.Now,
 		static:          loadStatic(),
 		mux:             http.NewServeMux(),

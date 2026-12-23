@@ -392,3 +392,60 @@ func TestDatabases(t *testing.T) {
 		t.Errorf("the database made by hand: %s %v", out, err)
 	}
 }
+
+// A site that keeps a lock on its own table cannot keep its password from being
+// changed.
+func TestNewPasswordWhileTheSiteHoldsALock(t *testing.T) {
+	webServer(t)
+	site := phpSpec(t, "lock.test", "8.4")
+	mustApply(t, site)
+	name := parse(t, ident.ParseDBName, "shop")
+	ref := api.DBRef{Site: site.Domain, Name: name}
+	old, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: site.Domain, Name: name, User: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql(t, "CREATE TABLE shop.t (n INT)")
+	held := make(chan string)
+	go func() {
+		held <- client(t, site, "socket", "shop", old.Password, "USE shop; LOCK TABLES t WRITE; SELECT SLEEP(300);")
+	}()
+	eventually(t, "the lock is held", func() bool {
+		return sql(t, "SELECT COUNT(*) FROM information_schema.processlist WHERE user = 'shop' AND info LIKE '%SLEEP%'") == "1"
+	})
+	start := time.Now()
+	fresh, err := call[api.DBSecret](t, api.OpDBResetPassword, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("the change took %v", d)
+	}
+	select {
+	case out := <-held:
+		if !strings.Contains(out, "ERROR") {
+			t.Errorf("the connection ended with %q", out)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the connection with the old password lives on")
+	}
+	if out := client(t, site, "socket", "shop", old.Password, "SELECT 1;"); !strings.Contains(out, "Access denied") {
+		t.Errorf("the old password: %q", out)
+	}
+	if out := client(t, site, "socket", "shop", fresh.Password, "SELECT 1;"); strings.TrimSpace(out) != "1" {
+		t.Errorf("the new password: %q", out)
+	}
+
+	// The export that the panel suggests has the routines and events too.
+	out := client(t, site, "socket", "shop", fresh.Password,
+		"USE shop; CREATE FUNCTION two() RETURNS INT DETERMINISTIC RETURN 2; CREATE EVENT daily ON SCHEDULE EVERY 1 DAY DO DELETE FROM t;")
+	if out != "" {
+		t.Fatalf("routine and event: %q", out)
+	}
+	dump := asSite(t, site, "export MYSQL_PWD="+fresh.Password+"\nmariadb-dump --no-defaults --single-transaction --routines --events -u shop shop")
+	for _, want := range []string{"CREATE TABLE `t`", "FUNCTION `two`", "EVENT `daily`", "Dump completed"} {
+		if !strings.Contains(dump, want) {
+			t.Errorf("the dump lacks %q: %s", want, dump)
+		}
+	}
+}

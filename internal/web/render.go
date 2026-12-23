@@ -18,6 +18,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -66,6 +67,7 @@ func loadPages(static *staticFiles) pages {
 		"machine":     func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 		"minPassword": func() int { return auth.MinPassword },
 		"size":        humanSize,
+		"maxDBName":   func() int { return ident.MaxDBName },
 		"codeField":   func() string { return codeField },
 		"backField":   func() string { return backField },
 	}).ParseFS(files, sharedTemplates...))

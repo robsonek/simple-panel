@@ -58,8 +58,8 @@
   {{template "site-version" .}}
   <section class="card-body">
     <h2>Add a database</h2>
-    {{template "field" (args "name" "new_name" "label" "Database name" "value" .Tab.Name "maxlength" 48 "autocomplete" "off" "error" .Tab.Errors.new_name)}}
-    {{template "field" (args "name" "new_user" "label" "User name" "value" .Tab.User "maxlength" 48 "autocomplete" "off" "error" .Tab.Errors.new_user
+    {{template "field" (args "name" "new_name" "label" "Database name" "value" .Tab.Name "maxlength" maxDBName "autocomplete" "off" "error" .Tab.Errors.new_name)}}
+    {{template "field" (args "name" "new_user" "label" "User name" "value" .Tab.User "maxlength" maxDBName "autocomplete" "off" "error" .Tab.Errors.new_user
       "hint" "The user can do everything in this database and nothing outside of it.")}}
     <p>The server makes up the password. It is shown once, on the next page. If that page does not arrive, use New password.</p>
     <div><button class="btn btn-primary">Create</button></div>
@@ -73,7 +73,7 @@
     <p>To use a database program, open a tunnel and leave it running. Then connect to <code>127.0.0.1</code>, port <code>3307</code>, with the database user and its password.</p>
     <pre class="commands">ssh -N -L 3307:127.0.0.1:3306 {{.Spec.User}}@{{.Spec.Domain}}</pre>
     <p>To export or import a dump, log in over SSH and run one of these on the server. They ask for the password. Copy the files with scp or SFTP.</p>
-    <pre class="commands">mariadb-dump --single-transaction -u USER -p DATABASE &gt; dump.sql
+    <pre class="commands">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
 mariadb -u USER -p DATABASE &lt; dump.sql</pre>
   </div>
 </section>
