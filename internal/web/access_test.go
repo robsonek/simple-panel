@@ -133,6 +133,34 @@ func TestAccessSettings(t *testing.T) {
 	}
 }
 
+// A redirect that leads to another site leads to this one once that name is an alias.
+func TestAliasesThatMakeARedirectLeadToItself(t *testing.T) {
+	p := newAccessPanel(t)
+	if res := p.save(p.get(p.path), "redirects", "/shop https://shop.example/shop\n/old https://shop.example/new"); res.StatusCode != 303 {
+		t.Fatal(res.StatusCode)
+	}
+	p.finish(store.JobSucceeded, "")
+	before, jobs := p.site(), p.jobs()
+	settings := sitePath(before) + "/settings"
+	res := p.change(p.get(settings), settings, "aliases", "shop.example")
+	if res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), "the redirect from /shop to https://shop.example/shop cannot stay: it leads to itself. Change it in the Access tab first.") {
+		t.Errorf("%d %q", res.StatusCode, res.errorAt("aliases"))
+	}
+	if res.form(settings).Get("aliases") != "shop.example" {
+		t.Error("the form does not have what was typed")
+	}
+	if p.jobs() != jobs || fmt.Sprint(p.site().Spec) != fmt.Sprint(before.Spec) {
+		t.Errorf("saved: %+v", p.site().Spec)
+	}
+	if res := p.save(p.get(p.path), "redirects", "/old https://shop.example/new"); res.StatusCode != 303 {
+		t.Fatal(res.StatusCode)
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.change(p.get(settings), settings, "aliases", "shop.example"); res.StatusCode != 303 {
+		t.Errorf("without it: %d %q", res.StatusCode, res.errorAt("aliases"))
+	}
+}
+
 func TestAccessErrorsAreAtTheirFieldsAndKeepWhatWasTyped(t *testing.T) {
 	p := newAccessPanel(t)
 	jobs := p.jobs()
