@@ -185,13 +185,14 @@ func presentResolvers(conf []byte) []string {
 		}
 		return slices.DeleteFunc(strings.Fields(strings.TrimSuffix(servers, ";")), func(server string) bool {
 			ip, err := netip.ParseAddr(strings.Trim(server, "[]"))
-			return err == nil && isUnreachable(ip)
+			return err == nil && Unreachable(ip)
 		})
 	}
 	return nil
 }
 
-func isUnreachable(ip netip.Addr) bool {
+// Unreachable reports whether an address is one of unreachable.
+func Unreachable(ip netip.Addr) bool {
 	return slices.ContainsFunc(unreachable, func(net netip.Prefix) bool { return net.Contains(ip.Unmap().WithZone("")) })
 }
 
@@ -400,22 +401,37 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	})
 }
 
-// resolvers returns the name servers of the system in the notation of nginx,
-// without those that it cannot reach.
-func (a *Agent) resolvers() ([]string, error) {
-	data, err := os.ReadFile(a.at("/etc/resolv.conf"))
+// NameServers returns the name servers in a file such as /etc/resolv.conf, which need not
+// exist.
+func NameServers(path string) ([]netip.Addr, error) {
+	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	var servers []string
+	var servers []netip.Addr
 	for line := range strings.Lines(string(data)) {
 		fields := strings.Fields(line)
 		if len(fields) < 2 || fields[0] != "nameserver" {
 			continue
 		}
-		ip, err := netip.ParseAddr(fields[1])
+		if ip, err := netip.ParseAddr(fields[1]); err == nil {
+			servers = append(servers, ip)
+		}
+	}
+	return servers, nil
+}
+
+// resolvers returns the name servers of the system in the notation of nginx,
+// without those that it cannot reach.
+func (a *Agent) resolvers() ([]string, error) {
+	all, err := NameServers(a.at("/etc/resolv.conf"))
+	if err != nil {
+		return nil, err
+	}
+	var servers []string
+	for _, ip := range all {
 		switch {
-		case err != nil || isUnreachable(ip):
+		case Unreachable(ip):
 		case ip.Is6():
 			servers = append(servers, "["+ip.String()+"]")
 		default:

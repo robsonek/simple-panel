@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -54,6 +55,9 @@ type record struct {
 	// AdminCreated: the administrator is a user that the setup has created or was
 	// about to.
 	AdminCreated bool
+	// Replaced are the administrators and keys of earlier runs that did not get to the
+	// end. Whoever has such a key must not get in for ever because of a mistake.
+	Replaced []replacedKey `json:",omitempty"`
 	// SSHConfirmed: ConfirmSSH has turned off passwords and logins of root.
 	SSHConfirmed bool
 	// Finished: every step was done and the secrets were shown.
@@ -61,6 +65,15 @@ type record struct {
 	// Unfinished are parts whose files a later run has changed, but whose services may
 	// not have read them. See mark.
 	Unfinished []string `json:",omitempty"`
+}
+
+// replacedKey is a key that an earlier run has let in, or was about to.
+type replacedKey struct {
+	User string
+	Key  ident.SSHKey
+	// Created: the user is there because of the setup, so nobody else can have put the
+	// key there.
+	Created bool
 }
 
 // Setup prepares the server it runs on.
@@ -188,6 +201,12 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	next := record{Answers: answers}
 	if old != nil && old.AdminUser == answers.AdminUser {
 		next.EmergencyPassword, next.AdminCreated = old.EmergencyPassword, old.AdminCreated
+	}
+	if old != nil {
+		next.Replaced = append(slices.Clone(old.Replaced), replacedKey{old.AdminUser, old.AdminKey, old.AdminCreated})
+		next.Replaced = slices.DeleteFunc(next.Replaced, func(r replacedKey) bool {
+			return r.User == answers.AdminUser && isKey(r.Key.String(), answers.AdminKey)
+		})
 	}
 	if err := os.MkdirAll(s.at(configDir), 0o711); err != nil {
 		return err
@@ -385,7 +404,7 @@ func poll(ctx context.Context, ok func() error) error {
 //go:embed templates
 var templateFiles embed.FS
 
-var templates = template.Must(template.New("").Option("missingkey=error").ParseFS(templateFiles, "templates/*.tmpl"))
+var templates = template.Must(template.New("").Option("missingkey=error").Funcs(template.FuncMap{"pattern": regexp.QuoteMeta}).ParseFS(templateFiles, "templates/*.tmpl"))
 
 // render fills in a template with validated values, numbers and constants.
 func render(name string, data any) []byte {
