@@ -1,0 +1,123 @@
+package sysrun
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	fsopProgram = "/usr/bin/simple-panel"
+
+	// fsopTimeout bounds one operation. The site user can stop the child with a
+	// signal, and that must not block the agent for good.
+	fsopTimeout = time.Minute
+
+	// maxReason is how much of the child's stderr an error repeats.
+	maxReason = 300
+)
+
+// SiteFS accesses the files of one site. It is the only way into a site
+// directory: the site user can swap any path in there for a symbolic link, a
+// FIFO or another directory at any time, so root must not open anything in it.
+// Every operation runs "simple-panel fsop" with the site's UID and GID and no
+// other groups, and that child cannot leave the site directory either.
+//
+// Paths are relative to the site directory. The child belongs to the site user,
+// so whatever it returns is untrusted.
+type SiteFS struct {
+	runner Runner
+	base   string
+	cred   Cred
+}
+
+// NewSiteFS returns a SiteFS for the site directory base, an absolute path
+// whose parent directory only root can change.
+func NewSiteFS(r Runner, base string, cred Cred) (SiteFS, error) {
+	if !filepath.IsAbs(base) || filepath.Clean(base) != base || base == "/" {
+		return SiteFS{}, fmt.Errorf("site directory %q is not a clean absolute path", base)
+	}
+	if err := cred.validate(); err != nil {
+		return SiteFS{}, fmt.Errorf("site directory %s: %w", base, err)
+	}
+	return SiteFS{runner: r, base: base, cred: cred}, nil
+}
+
+// MkdirAll creates a directory and its missing parents, all with exactly the
+// given mode. Directories that exist already keep theirs.
+func (s SiteFS) MkdirAll(ctx context.Context, rel string, mode fs.FileMode) error {
+	if err := checkMode(mode); err != nil {
+		return fmt.Errorf("mkdir-all %q in %s: %w", rel, s.base, err)
+	}
+	return s.fsop(ctx, "mkdir-all", rel, Cmd{Args: []string{formatMode(mode)}})
+}
+
+// WriteFile atomically creates or replaces a regular file with exactly the
+// given mode. The directory must exist.
+func (s SiteFS) WriteFile(ctx context.Context, rel string, data []byte, mode fs.FileMode) error {
+	if err := checkMode(mode); err != nil {
+		return fmt.Errorf("write-file %q in %s: %w", rel, s.base, err)
+	}
+	// With the size the child can tell the end of the content from the end of
+	// the agent, and does not put half a file in place.
+	return s.fsop(ctx, "write-file", rel, Cmd{
+		Args:  []string{formatMode(mode), strconv.Itoa(len(data))},
+		Stdin: bytes.NewReader(data),
+	})
+}
+
+// ReadTail returns the last maxBytes bytes of a regular file, or all of it if
+// it is shorter.
+func (s SiteFS) ReadTail(ctx context.Context, rel string, maxBytes int64) ([]byte, error) {
+	if maxBytes < 0 {
+		return nil, fmt.Errorf("read-tail %q in %s: negative limit", rel, s.base)
+	}
+	out := &headBuffer{limit: maxBytes}
+	err := s.fsop(ctx, "read-tail", rel, Cmd{
+		Args:   []string{strconv.FormatInt(maxBytes, 10)},
+		Stdout: out,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if out.truncated {
+		return nil, fmt.Errorf("read-tail %q in %s: child returned more than %d bytes", rel, s.base, maxBytes)
+	}
+	return out.buf.Bytes(), nil
+}
+
+// fsop completes c, whose Args are those of the operation, and runs it.
+func (s SiteFS) fsop(ctx context.Context, op, rel string, c Cmd) error {
+	// The child checks this too; here it only gives a better error.
+	if !filepath.IsLocal(rel) {
+		return fmt.Errorf("%s in %s: path %q is not inside the site directory", op, s.base, rel)
+	}
+	ctx, cancel := context.WithTimeout(ctx, fsopTimeout)
+	defer cancel()
+
+	c.Path = fsopProgram
+	c.Args = append([]string{"fsop", op, s.base, rel}, c.Args...)
+	c.As = &s.cred
+	_, err := s.runner.Run(ctx, c)
+	if err == nil {
+		return nil
+	}
+	err = fmt.Errorf("%s %q in %s: %w", op, rel, s.base, err)
+	var exit *ExitError
+	if errors.As(err, &exit) && exit.Stderr != "" {
+		// fsop never repeats file content, so its reason is safe to show, but
+		// only quoted, because the site user may have written it.
+		reason := strings.TrimSpace(exit.Stderr)
+		reason = reason[:min(len(reason), maxReason)]
+		err = fmt.Errorf("%w: %q", err, reason)
+	}
+	return err
+}
+
+func formatMode(mode fs.FileMode) string { return fmt.Sprintf("%04o", uint32(mode)) }

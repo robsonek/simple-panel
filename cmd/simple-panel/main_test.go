@@ -12,7 +12,7 @@ func TestVersionPrintsBuildVersion(t *testing.T) {
 	t.Cleanup(func() { version = old })
 
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"version"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"version"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, stderr.String())
 	}
 	if got := stdout.String(); got != "1.2.3\n" {
@@ -22,7 +22,7 @@ func TestVersionPrintsBuildVersion(t *testing.T) {
 
 func TestUnknownCommandIsRejected(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"frobnicate"}, &stdout, &stderr); code != 2 {
+	if code := run([]string{"frobnicate"}, strings.NewReader(""), &stdout, &stderr); code != 2 {
 		t.Errorf("exit code = %d, want 2", code)
 	}
 	if !strings.Contains(stderr.String(), `unknown command "frobnicate"`) {
@@ -35,7 +35,7 @@ func TestUnknownCommandIsRejected(t *testing.T) {
 
 func TestMissingCommandPrintsUsage(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := run(nil, &stdout, &stderr); code != 2 {
+	if code := run(nil, strings.NewReader(""), &stdout, &stderr); code != 2 {
 		t.Errorf("exit code = %d, want 2", code)
 	}
 	if !strings.Contains(stderr.String(), "usage: simple-panel") {
