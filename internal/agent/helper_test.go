@@ -104,6 +104,8 @@ type server struct {
 	// fail makes a program fail with this stderr if its command line contains
 	// the key.
 	fail map[string]string
+	// stopping: the server shuts down.
+	stopping bool
 	// failOnce makes it work after that.
 	failOnce bool
 	// before is called before a program runs.
@@ -361,6 +363,9 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 				}
 			}
 		}
+	}
+	if args[0] == "is-system-running" {
+		return sysrun.Result{Stdout: map[bool]string{true: "stopping\n", false: "running\n"}[s.stopping]}
 	}
 	if args[0] == "list-timers" {
 		return sysrun.Result{Stdout: `[{"next":1798075513873409,"left":1798075513873409,"last":0,"passed":0,"unit":"` + name(units) + `"}]`}

@@ -3,6 +3,7 @@ package agent
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -742,6 +743,60 @@ func TestIncompleteSnapshots(t *testing.T) {
 	}
 }
 
+// killedRunner lets the process die after restic has made an incomplete snapshot.
+type killedRunner struct {
+	sysrun.Runner
+	r *fakeRepo
+	s *server
+}
+
+func (k killedRunner) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	if !slices.Contains(c.Args, resticProgram) || !slices.Contains(c.Args, "backup") {
+		return k.Runner.Run(ctx, c)
+	}
+	io.WriteString(c.Stdout, `{"message_type":"error","error":{"message":"read /files/x: input/output error"},"item":"/files/x"}`+"\n")
+	k.r.snapshots = append(k.r.snapshots, madeAt("a.test", "", k.s.now()))
+	panic(cutOff{})
+}
+
+func TestAnIncompleteSnapshotIsKnownAfterACrash(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.backUp(t)
+	repo := r.repos[localAddress]
+	good := repo.snapshots[0].ID
+	clock := s.now().Add(time.Hour)
+	s.now = func() time.Time { return clock }
+	r.now = s.now
+	before := s.run
+	s.run = killedRunner{before, repo, s}
+	if !crash(func() { s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet) }) {
+		t.Fatal("not cut off")
+	}
+	s.run = before
+	only := func(when string, want ...string) {
+		t.Helper()
+		snaps, err := s.snapshotsIn(t.Context(), &repository{place: api.BackupLocal, password: repo.password}, "a.test")
+		var ids []string
+		for _, snap := range snaps {
+			ids = append(ids, snap.ID)
+		}
+		if err != nil || !slices.Equal(ids, want) {
+			t.Errorf("%s: snapshots %q, %v", when, ids, err)
+		}
+	}
+	only("after the crash", good)
+	// The next backup of the site must not be taken for it, and every server gets to know.
+	clock = clock.Add(time.Hour)
+	if err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet); err != nil {
+		t.Fatal(err)
+	}
+	only("after the next backup", good, fmt.Sprintf("%064x", r.n))
+	if err := s.remove(backupStatePath); err != nil {
+		t.Fatal(err)
+	}
+	only("for another server", good, fmt.Sprintf("%064x", r.n))
+}
+
 func TestSkippedSitesAreProblems(t *testing.T) {
 	s, _, _ := backupServer(t)
 	s.apply(staticSite(t, "b.test"))
@@ -866,7 +921,7 @@ func TestDeletionNeedsABackup(t *testing.T) {
 		t.Errorf("state = %+v", state)
 	}
 	// Root can.
-	if err := s.DeleteSite(t.Context(), spec.Domain, true, quiet); err != nil {
+	if err := s.DeleteSite(t.Context(), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
 		t.Fatal(err)
 	}
 	if state := s.status(spec); state.Exists {

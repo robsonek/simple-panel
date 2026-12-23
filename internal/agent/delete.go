@@ -20,16 +20,24 @@ import (
 
 // deleteSite implements api.OpSiteDelete.
 func (a *Agent) deleteSite(ctx context.Context, ref api.SiteRef, p rpc.Progress) (struct{}, error) {
-	return struct{}{}, a.DeleteSite(ctx, ref.Domain, false, p)
+	return struct{}{}, a.DeleteSite(ctx, ref.Domain, DeleteOptions{}, p)
 }
 
-// DeleteSite deletes a site after a last backup of it. withoutBackup is for the command
-// of root only.
+// DeleteOptions are for the command of root only.
+type DeleteOptions struct {
+	// WithoutBackup leaves out the last backup.
+	WithoutBackup bool
+	// DropPreviousTables: a restore was cut off and could not be undone, and the tables
+	// that the site had before may go nevertheless.
+	DropPreviousTables bool
+}
+
+// DeleteSite deletes a site after a last backup of it.
 //
 // The backup comes before anything else, while the site still works. So if it fails,
 // nothing has happened to the site, and it can go on as before. The price is that what
 // the site writes from then on until it is stopped is not in the backup.
-func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, withoutBackup bool, p rpc.Progress) error {
+func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOptions, p rpc.Progress) error {
 	if len(domain.String()) > maxDomain {
 		return nil // there cannot be such a site
 	}
@@ -37,7 +45,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, withoutBack
 	if err != nil {
 		return err
 	}
-	if known && !withoutBackup {
+	if known && !o.WithoutBackup {
 		// Otherwise the backup would have a mixture of two states.
 		if err := a.finishRestoreFirst(ctx, domain, p); err != nil {
 			return rpc.Failed(fmt.Sprintf("a restore of the site was cut off and cannot be undone yet, so there can be no last backup: %s. Root can delete the site without one: simple-panel site delete %s --without-backup", plain(err), domain), err)
@@ -59,10 +67,13 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, withoutBack
 	}
 	defer releaseSite()
 	if err := a.finishRestore(ctx, domain); err != nil {
-		if !withoutBackup {
+		if !o.WithoutBackup {
 			return rpc.Failed("a restore of the site was cut off and could not be undone", err)
 		}
 		slog.Warn("a site is deleted in the middle of a restore", "site", domain.String(), "error", err)
+		if err := a.checkPreviousTables(ctx, domain, o); err != nil {
+			return err
+		}
 	}
 	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
 	if err != nil {
@@ -79,6 +90,27 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, withoutBack
 	}
 	j.Phase = phaseDone
 	return errors.Join(a.saveJournal(j), a.cleanUpRestore(ctx, j))
+}
+
+// checkPreviousTables refuses to delete the tables that a site had before a restore, which
+// nobody would expect in another database.
+func (a *Agent) checkPreviousTables(ctx context.Context, domain ident.Domain, o DeleteOptions) error {
+	j, err := a.loadJournal(domain)
+	if err != nil || j == nil || o.DropPreviousTables {
+		return err
+	}
+	parked, err := a.parkedTables(ctx, j)
+	if err != nil {
+		return rpc.Failed("a restore of the site was cut off, and MariaDB does not tell whether tables of the site are still in another database. Start MariaDB first. To delete the site nevertheless, add --drop-previous-tables", err)
+	}
+	if len(parked) == 0 {
+		return nil
+	}
+	var copies []string
+	for _, name := range parked {
+		copies = append(copies, fmt.Sprintf("sudo mariadb-dump %s > %s.sql", name, name))
+	}
+	return rpc.Conflict(fmt.Sprintf("a restore of the site was cut off and could not be undone. The tables that the site had before are still in %s, and nowhere else. This deletion would delete them. To keep a copy, run first: %s. Then add --drop-previous-tables", strings.Join(parked, ", "), strings.Join(copies, "; ")))
 }
 
 // finishRestoreFirst is finishRestore for a caller without the lock of the site.

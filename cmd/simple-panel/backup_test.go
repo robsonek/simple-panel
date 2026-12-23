@@ -66,7 +66,7 @@ func TestBackupArguments(t *testing.T) {
 }
 
 func TestWrongBackupCommandsShowTheUsage(t *testing.T) {
-	for _, args := range [][]string{{"backup"}, {"backup", "delete"}, {"backup", "forget"}, {"backup", "run", "--days", "3"}, {"site"}, {"site", "delete"}, {"site", "delete", "x"}, {"site", "stop", "a.example"}} {
+	for _, args := range [][]string{{"backup"}, {"backup", "delete"}, {"backup", "forget"}, {"backup", "run", "--days", "3"}, {"site"}, {"site", "delete"}, {"site", "delete", "x"}, {"site", "stop", "a.example"}, {"site", "delete", "a.example", "--drop-previous-tables"}} {
 		var stderr bytes.Buffer
 		if code := run(args, nil, io.Discard, &stderr); code != 2 || !strings.Contains(stderr.String(), "usage: simple-panel "+args[0]) {
 			t.Errorf("%q: %d\n%s", args, code, stderr.String())

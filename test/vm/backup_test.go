@@ -239,7 +239,7 @@ func siteBackups(t *testing.T, spec api.SiteSpec) api.BackupList {
 }
 
 func TestBackupRestore(t *testing.T) {
-	webServer(t)
+	a := webServer(t)
 	needCron(t)
 	needBackups(t)
 	startS3(t)
@@ -312,6 +312,8 @@ func TestBackupRestore(t *testing.T) {
 	checkHostileDump(t, spec, password)
 	checkFailedRestores(t, spec, password)
 	checkKilledRestores(t, spec, password)
+	checkUndoWithoutMariaDB(t, a, spec, password)
+	checkKeptDefinitions(t, spec, password)
 	checkHostileSite(t, other)
 }
 
@@ -545,6 +547,125 @@ func checkKilledRestores(t *testing.T, spec api.SiteSpec, password string) {
 		mustRun(t, "backup", "restore", "--site", "shop.test", "--snapshot", first.ID, "--from", first.Place, "--no-safety-backup")
 		checkShop(t, spec, "apple one")
 	}
+}
+
+// oldRestore are the arguments that restore the first backup of shop.test.
+func oldRestore(t *testing.T, spec api.SiteSpec) []string {
+	t.Helper()
+	list := siteBackups(t, spec)
+	first := list.Snapshots[len(list.Snapshots)-1]
+	return []string{"backup", "restore", "--site", "shop.test", "--snapshot", first.ID, "--from", first.Place, "--no-safety-backup"}
+}
+
+// checkUndoWithoutMariaDB cuts a restore off once the database is replaced, and MariaDB does
+// not run when the agent first looks. The site must not run on a mixture, and what happens
+// to the database before the next attempt must not stop that.
+func checkUndoWithoutMariaDB(t *testing.T, a *agentProcess, spec api.SiteSpec, password string) {
+	t.Helper()
+	changeShop(t, spec, "shop", password)
+	before := withoutTimes(siteStateOf(t, spec))
+	args := oldRestore(t, spec)
+	signal := func(sig syscall.Signal) {
+		if err := a.Process.Signal(sig); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signal(syscall.SIGSTOP)
+	cmd := exec.Command("/usr/bin/simple-panel", args...)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for lines := bufio.NewScanner(out); lines.Scan(); {
+		if strings.HasPrefix(lines.Text(), "Putting the files in place") {
+			break
+		}
+	}
+	cmd.Process.Kill()
+	cmd.Wait()
+	if got := sql(t, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'sp-old-shop'"); got == "0" {
+		t.Fatal("the database was not replaced yet")
+	}
+	output(t, "/usr/bin/systemctl", "stop", "mariadb.service")
+	signal(syscall.SIGCONT)
+	if !becomes(time.Minute, func() bool { return strings.Contains(a.logged(), "is not undone yet") }) {
+		t.Fatal("the agent does not try")
+	}
+	if version, err := os.ReadFile("/var/www/shop.test/version"); err != nil || string(version) != "two" {
+		t.Errorf("the files are not back: %q, %v", version, err)
+	}
+	if answer, err := request("http://shop.test/", nil); err == nil && answer.status == 200 {
+		t.Errorf("the site runs although its tables are not back: %q", answer.body)
+	}
+	// The next attempt has to cope with this. One table was in the backup, one is among
+	// those that wait, and one is new.
+	signal(syscall.SIGSTOP)
+	output(t, "/usr/bin/systemctl", "start", "mariadb.service")
+	sql(t, "DROP TABLE shop.goods; CREATE TABLE shop.added (other TEXT); CREATE TABLE shop.fresh (id INT); CREATE VIEW shop.numbers2 AS SELECT 1")
+	signal(syscall.SIGCONT)
+	if !becomes(time.Minute, func() bool {
+		left, _ := filepath.Glob("/var/lib/simple-panel/backup/restore/*")
+		return len(left) == 0
+	}) {
+		t.Fatalf("the agent does not get on:\n%s", a.logged())
+	}
+	if after := withoutTimes(siteStateOf(t, spec)); after != before {
+		t.Errorf("before\n%s\nafter\n%s", before, after)
+	}
+	checkShop(t, spec, "apple,pear two")
+	checkNoLeftovers(t)
+	checkHealthy(t, spec)
+	mustRun(t, args...)
+	checkShop(t, spec, "apple one")
+}
+
+// checkKeptDefinitions undoes a restore of a site with a view that only root can create. The
+// command that the panel shows then has to work.
+func checkKeptDefinitions(t *testing.T, spec api.SiteSpec, password string) {
+	t.Helper()
+	sql(t, "CREATE VIEW shop.rooted AS SELECT User FROM mysql.global_priv")
+	unit := "/etc/systemd/system/" + fpmUnit(spec) + ".service.d"
+	if err := os.MkdirAll(unit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// PHP starts with the present files only.
+	if err := os.WriteFile(unit+"/broken.conf", []byte("[Service]\nExecStartPre=/usr/bin/test -e /var/www/shop.test/present\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	put(t, spec, "present", "")
+	out, err := simplePanel(oldRestore(t, spec)...)
+	t.Logf("a restore that is undone without the view of root:\n%s", out)
+	if err := os.RemoveAll(unit); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	command := regexp.MustCompile(`sudo cat (\S+) \| sudo mariadb (\w+)`).FindStringSubmatch(out)
+	if err == nil || command == nil {
+		t.Fatalf("nothing says how to go on: %v", err)
+	}
+	if state := status(t, spec); !strings.Contains(state.Attention, command[0]) {
+		t.Errorf("the panel says %q", state.Attention)
+	}
+	checkShop(t, spec, "apple one") // it works without the view
+	// Twice, because triggers that are there already must not matter.
+	for range 2 {
+		load := exec.Command("/bin/bash", "-s")
+		load.Stdin = strings.NewReader("set -eo pipefail; " + command[0])
+		if out, err := load.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", command[0], err, out)
+		}
+	}
+	if got := sql(t, "SELECT COUNT(*) > 0 FROM shop.rooted; SELECT definer FROM information_schema.views WHERE table_schema = 'shop' AND table_name = 'rooted'; DROP VIEW shop.rooted"); got != "1\nroot@localhost" {
+		t.Errorf("the view of root: %q", got)
+	}
+	checkObjects(t, spec, "shop", password)
+	mustApply(t, spec)
+	checkHealthy(t, spec)
+	checkNoLeftovers(t)
 }
 
 // checkHostileSite has a site swap directories for links to the root directory while

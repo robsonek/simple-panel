@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -58,6 +59,9 @@ type restoredDatabase struct {
 	// PasswordOnly: only the files are restored, whose configuration has this password.
 	PasswordOnly bool
 	Tables       []string // in the new database
+	// Moved: all tables have changed places. Cleared: undoing has taken everything out of
+	// the present database again that is not from before.
+	Moved, Cleared bool
 
 	// Set right before anything of the present database changes.
 	Replacing                bool
@@ -217,8 +221,11 @@ func (a *Agent) importSQL(ctx context.Context, account, to, from string, dump io
 		Stdin: io.MultiReader(strings.NewReader(begin), newDumpFilter(dump, from, to, moved)),
 	})
 	if err != nil {
+		if refused := refusalOf(res.Stderr); refused != nil {
+			return refused
+		}
 		if code := sqlErrorCode.FindString(res.Stderr); code != "" {
-			err = fmt.Errorf("MariaDB refused it: %s: %w", code, err)
+			err = fmt.Errorf("MariaDB does not answer: %s: %w", code, err)
 		}
 	}
 	return err
@@ -299,7 +306,8 @@ func (a *Agent) viewsIn(ctx context.Context, name string) ([]string, error) {
 		" ON c.table_schema = t.table_schema AND c.table_name = t.table_name WHERE t.table_schema = "+sqlString(name)+" AND t.table_type = 'VIEW'")
 }
 
-// writeDefinitions writes everything of a database that is not a table to a file.
+// writeDefinitions writes everything of a database that is not a table to a file. It can be
+// loaded over what is there.
 func (a *Agent) writeDefinitions(ctx context.Context, name, path string) error {
 	f, err := os.OpenFile(a.at(path), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -307,7 +315,7 @@ func (a *Agent) writeDefinitions(ctx context.Context, name, path string) error {
 	}
 	defer f.Close()
 	common := []string{"--no-defaults", "--protocol=socket", "--default-character-set=utf8mb4", "--no-data"}
-	calls := [][]string{append(slices.Clone(common), "--no-create-info", "--routines", "--events", "--triggers", "--", name)}
+	calls := [][]string{append(slices.Clone(common), "--no-create-info", "--routines", "--events", "--triggers", "--add-drop-trigger", "--", name)}
 	views, err := a.viewsIn(ctx, name)
 	if err != nil {
 		return err
@@ -366,25 +374,26 @@ func (a *Agent) dropDefinitions(ctx context.Context, name string) error {
 	return err
 }
 
-// moveTables moves tables between databases, all of them or none.
+// moveTables moves tables between databases in the given order. MariaDB does all of it or
+// nothing, but undoing does not count on that.
 func (a *Agent) moveTables(ctx context.Context, moves []tableMove) error {
 	if len(moves) == 0 {
 		return nil
 	}
 	var parts []string
 	for _, m := range moves {
-		parts = append(parts, quoteName(m.from)+"."+quoteName(m.table)+" TO "+quoteName(m.to)+"."+quoteName(m.table))
+		parts = append(parts, quoteName(m.from)+"."+quoteName(m.table)+" TO "+quoteName(m.to)+"."+quoteName(m.as))
 	}
 	_, err := a.rootSQL(ctx, "RENAME TABLE "+strings.Join(parts, ", "))
 	return err
 }
 
-type tableMove struct{ from, table, to string }
+type tableMove struct{ from, table, to, as string }
 
 func moves(tables []string, from, to string) []tableMove {
 	var all []tableMove
 	for _, table := range tables {
-		all = append(all, tableMove{from, table, to})
+		all = append(all, tableMove{from, table, to, table})
 	}
 	return all
 }
@@ -448,6 +457,10 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 		if err := a.moveTables(ctx, append(moves(present, name, db.previous()), moves(db.Tables, db.temporary(), name)...)); err != nil {
 			return err
 		}
+		db.Moved = true
+		if err := a.saveJournal(j); err != nil {
+			return err
+		}
 		if err := a.setCharacterSet(ctx, name, db.Charset, db.Collation); err != nil {
 			return err
 		}
@@ -485,8 +498,14 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 }
 
 // putBackDatabase undoes replaceDatabase, however far that has got, except for what is not
-// a table, see putBackDefinitions. It can be repeated.
-func (a *Agent) putBackDatabase(ctx context.Context, db *restoredDatabase) error {
+// a table, see putBackDefinitions. It can be repeated, whatever has happened to the
+// database since the last attempt: the site is stopped, but somebody may be faster over
+// SSH, and after a start of the server PHP runs until the agent looks.
+//
+// It works in two steps, and neither relies on several tables moving at once. First
+// everything leaves the present database that is not from before. Only then the previous
+// tables come back, so the first step never meets one of them.
+func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *restoredDatabase) error {
 	name := db.Name.String()
 	if db.Created {
 		dbs, err := a.loadDatabases()
@@ -501,26 +520,61 @@ func (a *Agent) putBackDatabase(ctx context.Context, db *restoredDatabase) error
 	if !db.Replacing {
 		return nil
 	}
-	if !db.PasswordOnly {
-		waiting, err := a.tablesIn(ctx, db.temporary())
+	if db.PasswordOnly {
+		if !db.changesPassword() {
+			return nil
+		}
+		return a.setPasswordHash(ctx, db.User, db.OldHash)
+	}
+	if _, err := a.rootSQL(ctx,
+		"KILL CONNECTION USER "+quoteName(db.User.String()),
+		// Its user may even have dropped it.
+		"CREATE DATABASE IF NOT EXISTS "+quoteName(name),
+		"CREATE DATABASE IF NOT EXISTS "+quoteName(db.temporary()),
+	); err != nil {
+		return err
+	}
+	// A table with triggers cannot move, and a view can be in the way.
+	if err := a.dropDefinitions(ctx, name); err != nil {
+		return err
+	}
+	if !db.Cleared {
+		arrived, err := a.newTablesArrived(ctx, db)
 		if err != nil {
 			return err
 		}
-		previous, err := a.tablesIn(ctx, db.previous())
-		if err != nil {
+		if arrived {
+			present, err := a.tablesIn(ctx, name)
+			if err != nil {
+				return err
+			}
+			if err := a.park(ctx, db, present); err != nil {
+				return err
+			}
+		}
+		db.Cleared = true
+		if err := a.saveJournal(j); err != nil {
 			return err
 		}
-		arrived := slices.DeleteFunc(slices.Clone(db.Tables), func(table string) bool { return slices.Contains(waiting, table) })
-		// Tables with triggers cannot move.
-		if err := a.dropDefinitions(ctx, name); err != nil {
-			return err
-		}
-		if err := a.moveTables(ctx, append(moves(arrived, name, db.temporary()), moves(previous, db.previous(), name)...)); err != nil {
-			return err
-		}
-		if err := a.setCharacterSet(ctx, name, db.OldCharset, db.OldCollation); err != nil {
-			return err
-		}
+	}
+	previous, err := a.tablesIn(ctx, db.previous())
+	if err != nil {
+		return err
+	}
+	present, err := a.tablesIn(ctx, name)
+	if err != nil {
+		return err
+	}
+	// The previous one is still there, so what has its name is not from before.
+	strays := slices.DeleteFunc(present, func(table string) bool { return !slices.Contains(previous, table) })
+	if err := a.park(ctx, db, strays); err != nil {
+		return err
+	}
+	if err := a.moveTables(ctx, moves(previous, db.previous(), name)); err != nil {
+		return err
+	}
+	if err := a.setCharacterSet(ctx, name, db.OldCharset, db.OldCollation); err != nil {
+		return err
 	}
 	if !db.changesPassword() {
 		return nil
@@ -528,26 +582,108 @@ func (a *Agent) putBackDatabase(ctx context.Context, db *restoredDatabase) error
 	return a.setPasswordHash(ctx, db.User, db.OldHash)
 }
 
-// putBackDefinitions creates the views, triggers, routines and events again that a
-// database had. The user of the site may not be able to create one that root had made. The
-// rest of them are missing then as well, so the file with all of them is kept.
-func (a *Agent) putBackDefinitions(ctx context.Context, j *restoreJournal, db *restoredDatabase) error {
-	if db.Created || !db.Replacing || db.PasswordOnly {
-		return nil
+// newTablesArrived reports whether tables from the backup have come into the present
+// database. The previous ones leave first, so then none of them is left there.
+func (a *Agent) newTablesArrived(ctx context.Context, db *restoredDatabase) (bool, error) {
+	if db.Moved {
+		return true, nil
 	}
-	name, path := db.Name.String(), definitions(j, db, "old")
-	err := a.readDefinitions(ctx, db, name, path)
-	if err == nil {
+	waiting, err := a.tablesIn(ctx, db.temporary())
+	return slices.ContainsFunc(db.Tables, func(table string) bool { return !slices.Contains(waiting, table) }), err
+}
+
+// park moves tables out of the present database that are not from before. They go in the
+// end. One with the same name may be there already.
+func (a *Agent) park(ctx context.Context, db *restoredDatabase, tables []string) error {
+	taken, err := a.tablesIn(ctx, db.temporary())
+	if err != nil {
+		return err
+	}
+	var all []tableMove
+	for _, table := range tables {
+		m := tableMove{db.Name.String(), table, db.temporary(), table}
+		for n := 1; slices.Contains(taken, m.as); n++ {
+			m.as = fmt.Sprintf("parked-%d", n)
+		}
+		taken = append(taken, m.as)
+		all = append(all, m)
+	}
+	return a.moveTables(ctx, all)
+}
+
+// sqlRefused means that MariaDB has understood a statement of a dump and refused it. To
+// try again would not help.
+type sqlRefused struct{ code string }
+
+func (e *sqlRefused) Error() string { return "MariaDB refused it: " + e.code }
+
+var sqlAnswer = regexp.MustCompile(`ERROR (\d+) \(\w+\) at line \d+`)
+
+// refusalOf returns why MariaDB has refused a statement, or nil if the connection or
+// MariaDB itself was the reason.
+func refusalOf(stderr string) *sqlRefused {
+	found := sqlAnswer.FindStringSubmatch(stderr)
+	if found == nil {
+		return nil // not about a statement
+	}
+	switch code, _ := strconv.Atoi(found[1]); {
+	case code >= 2000 && code < 3000: // of the client: there is no connection any more
 		return nil
+	case slices.Contains([]int{1040, 1053, 1152, 1158, 1159, 1160, 1161, 1184, 1203, 1317, 1927}, code):
+		return nil // too many connections, shutting down, connection lost or killed
+	}
+	return &sqlRefused{sqlErrorCode.FindString(stderr)}
+}
+
+// putBackDefinitions creates the views, triggers, routines and events again that a
+// database had. refused says why MariaDB does not take them: the user of the site may not
+// be able to create one that root had made. The rest of them can be missing then as well.
+func (a *Agent) putBackDefinitions(ctx context.Context, j *restoreJournal, db *restoredDatabase) (refused, err error) {
+	if db.Created || !db.Replacing || db.PasswordOnly {
+		return nil, nil
+	}
+	err = a.readDefinitions(ctx, db, db.Name.String(), definitions(j, db, "old"))
+	if reason, ok := errors.AsType[*sqlRefused](err); ok && ctx.Err() == nil {
+		return reason, nil
+	}
+	return nil, err
+}
+
+// keepDefinitions copies the file with the definitions of a database to where root finds
+// it, and tells how to load it.
+func (a *Agent) keepDefinitions(j *restoreJournal, db *restoredDatabase, refused error) (advice string, err error) {
+	data, err := os.ReadFile(a.at(definitions(j, db, "old")))
+	if err != nil {
+		return "", err
 	}
 	if err := a.ensureDir(keptDir, 0o700, 0, 0); err != nil {
-		return err
+		return "", err
 	}
+	name := db.Name.String()
 	kept := filepath.Join(keptDir, name+"-"+a.now().UTC().Format("20060102-150405")+".sql")
-	if err := os.Rename(a.at(path), a.at(kept)); err != nil {
-		return err
+	if err := a.writeFile(file{path: kept, data: data, mode: 0o600}); err != nil {
+		return "", err
 	}
-	return fmt.Errorf("the views, triggers and routines of the database %s could not all be created again, because one of them needs more rights than the database user has. All of them are in %s; load that as root: %w", name, kept, err)
+	return fmt.Sprintf("the views, triggers and routines of the database %s could not all be created again, maybe because one of them needs more rights than the database user has (%v). To create them as root, run: sudo cat %s | sudo mariadb %s", name, refused, kept, name), nil
+}
+
+// parkedTables returns the databases that hold the tables from before the restore, as
+// long as those are not back.
+func (a *Agent) parkedTables(ctx context.Context, j *restoreJournal) ([]string, error) {
+	var parked []string
+	for _, db := range j.Databases {
+		if j.Phase != phaseReplacing || db.Created || !db.Replacing || db.PasswordOnly {
+			continue
+		}
+		tables, err := a.tablesIn(ctx, db.previous())
+		if err != nil {
+			return nil, err
+		}
+		if len(tables) > 0 {
+			parked = append(parked, db.previous())
+		}
+	}
+	return parked, nil
 }
 
 // dropRestoreDatabases deletes what a restore had next to a database.

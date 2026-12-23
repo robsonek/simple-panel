@@ -60,9 +60,7 @@ type restoreJournal struct {
 	Phase string
 	// Created: this restore has begun to create the site, so undoing removes it. As long
 	// as it is not set, a site with this name is that of somebody else.
-	Created bool
-	// Waiting: the files are back and the site was started, but not all tables are back.
-	Waiting   bool
+	Created   bool
 	Files     bool
 	NewFiles  uint64 // the inode of the new directory
 	Databases []*restoredDatabase
@@ -737,16 +735,24 @@ func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec) error {
 
 // settle brings a site whose restore has not ended into one of the two states: the new
 // one if everything was in place, otherwise the old one. It can be repeated, which is
-// necessary as long as it returns an error: then not all tables or files are back yet. The
-// caller has the lock of the site.
+// necessary as long as it returns an error: then not everything is back yet, because
+// something was in the way that has nothing to do with the site, such as MariaDB that does
+// not run. The site stays off that long, or its files would run on the tables of another
+// time. The caller has the lock of the site.
 //
-// missing is what the old state lacks nevertheless, if anything. That is no reason to go
-// on trying: nobody could change, restore or delete the site meanwhile. The site is marked
-// instead, so that the panel says why and offers to apply it again.
+// missing is what the old state lacks nevertheless, if anything, because it was refused.
+// That is no reason to go on trying: nobody could change, restore or delete the site
+// meanwhile. The site is marked instead, so that the panel says why and offers to apply it
+// again.
 func (a *Agent) settle(ctx context.Context, domain ident.Domain) (missing string, err error) {
 	j, err := a.loadJournal(domain)
 	if err != nil || j == nil {
 		return "", err
+	}
+	if kind, err := a.unfinished(domain.String()); err != nil {
+		return "", err
+	} else if kind == markDelete && !j.Created {
+		return "", nil // root has begun to delete the site, and repeating that cleans up
 	}
 	defer a.setRestoring(domain)()
 	if j.Phase != phaseDone {
@@ -792,46 +798,72 @@ func (a *Agent) putBack(ctx context.Context, j *restoreJournal) (missing string,
 	if err != nil {
 		return "", err
 	}
-	var problems []error
-	if !j.Waiting {
-		if err := a.stopSite(ctx, spec, uid); err != nil {
-			// What still runs keeps the directory that is about to be deleted.
-			slog.Error("a site did not stop while its restore was undone", "site", j.Site.String(), "error", err)
+	var problems []string
+	if err := a.stopSite(ctx, spec, uid); err != nil {
+		if ctx.Err() != nil {
+			return "", err
 		}
+		// PHP that still runs has the directory that is about to be deleted. With this mark,
+		// applying the site restarts it.
+		if err := a.mark(j.Site.String(), markApply); err != nil {
+			return "", err
+		}
+		problems = append(problems, "the site did not stop: "+plain(err))
 	}
 	// Each by itself: nothing keeps the files away because of a database.
 	err = a.putBackFiles(ctx, j)
 	for _, db := range slices.Backward(j.Databases) {
-		if dbErr := a.putBackDatabase(ctx, db); dbErr != nil {
+		if dbErr := a.putBackDatabase(ctx, j, db); dbErr != nil {
 			err = errors.Join(err, fmt.Errorf("the database %s: %w", db.Name, dbErr))
 		}
 	}
-	if err == nil {
-		for _, db := range j.Databases {
-			if err := a.putBackDefinitions(ctx, j, db); err != nil {
-				problems = append(problems, err)
-			}
-		}
-	}
-	if err == nil || !j.Waiting {
-		if startErr := a.startSite(ctx, spec); startErr != nil {
-			problems = append(problems, fmt.Errorf("it does not start: %w", startErr))
-		}
-	}
 	if err != nil {
-		if !j.Waiting {
-			// The next attempt leaves the site alone.
-			j.Waiting = true
-			err = errors.Join(err, a.saveJournal(j))
-		}
 		return "", err
+	}
+	refused := map[*restoredDatabase]error{}
+	for _, db := range j.Databases {
+		reason, err := a.putBackDefinitions(ctx, j, db)
+		if err != nil {
+			return "", fmt.Errorf("the views, triggers and routines of the database %s: %w", db.Name, err)
+		}
+		if reason != nil {
+			refused[db] = reason
+		}
+	}
+	if err := a.startSite(ctx, spec); err != nil {
+		if a.goingDown(ctx) {
+			return "", err
+		}
+		problems = append(problems, "the site does not start: "+plain(err))
+	}
+	// Last, because an attempt that is repeated still needs the files.
+	for _, db := range j.Databases {
+		if refused[db] == nil {
+			continue
+		}
+		advice, err := a.keepDefinitions(j, db, refused[db])
+		if err != nil {
+			return "", err
+		}
+		problems = append(problems, advice)
 	}
 	if len(problems) == 0 {
 		return "", nil
 	}
-	missing = plain(errors.Join(problems...))
-	slog.Error("a restore was undone, but not everything is as before", "site", j.Site.String(), "error", errors.Join(problems...))
+	missing = strings.Join(problems, "; ")
+	slog.Error("a restore was undone, but not everything is as before", "site", j.Site.String(), "problems", missing)
 	return missing, a.markRepair(j.Site, missing)
+}
+
+// goingDown reports whether this process or the server is about to end, so that a failure
+// says nothing about the site.
+func (a *Agent) goingDown(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+	// It fails for every state but "running", and prints it nevertheless.
+	res, _ := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"is-system-running"}})
+	return strings.TrimSpace(res.Stdout) == "stopping"
 }
 
 // repairPath has the reason why a site has to be applied again. No domain has a colon, and
@@ -920,6 +952,16 @@ func (a *Agent) KeepRestores(ctx context.Context) {
 	}
 }
 
+// finishUnlessRunning is finishRestore, but leaves a restore alone that is going on.
+func (a *Agent) finishUnlessRunning(ctx context.Context, domain ident.Domain) error {
+	release, err := a.acquireWithin(ctx, siteLock(domain), lockPoll)
+	if err != nil {
+		return nil
+	}
+	defer release()
+	return a.finishRestore(ctx, domain)
+}
+
 func (a *Agent) finishRestores(ctx context.Context) error {
 	paths, err := filepath.Glob(a.at(filepath.Join(restoreDir, "*", journalFile)))
 	if err != nil {
@@ -932,12 +974,7 @@ func (a *Agent) finishRestores(ctx context.Context) error {
 			errs = append(errs, err)
 			continue
 		}
-		release, err := a.acquireWithin(ctx, siteLock(j.Site), lockPoll)
-		if err != nil {
-			continue // it is being restored right now
-		}
-		errs = append(errs, a.finishRestore(ctx, j.Site))
-		release()
+		errs = append(errs, a.finishUnlessRunning(ctx, j.Site))
 	}
 	return errors.Join(errs...)
 }

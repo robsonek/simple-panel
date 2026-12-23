@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/url"
 	"os"
@@ -416,6 +417,7 @@ type contents struct {
 	good       []snapshot // the oldest first
 	incomplete []string   // IDs of snapshots that must not be used
 	marks      []string   // IDs of the snapshots that say so
+	unmarked   []string   // those of incomplete that nothing in the repository tells about
 }
 
 // snapshotsIn asks a repository for its snapshots, the oldest first, without incomplete
@@ -435,6 +437,7 @@ func (a *Agent) contentsOf(ctx context.Context, r *repository, host string) (con
 	for _, id := range state.place(r.place).Unmarked {
 		bad[id] = true
 	}
+	suspects := state.place(r.place).Suspects
 	release, err := a.lockRepository(ctx, r, syscall.LOCK_SH, repositoryLockWait)
 	if err != nil {
 		return none, err
@@ -467,6 +470,7 @@ func (a *Agent) contentsOf(ctx context.Context, r *repository, host string) (con
 		return none, fmt.Errorf("%s: the list of snapshots: %w", r.title(), err)
 	}
 	all := contents{good: []snapshot{}}
+	marked := map[string]bool{}
 	for _, f := range found {
 		if f.Hostname != incompleteHost {
 			continue
@@ -474,7 +478,7 @@ func (a *Agent) contentsOf(ctx context.Context, r *repository, host string) (con
 		all.marks = append(all.marks, f.ID)
 		for _, tag := range f.Tags {
 			if id, ok := strings.CutPrefix(tag, incompleteTag); ok {
-				bad[id] = true
+				bad[id], marked[id] = true, true
 			}
 		}
 	}
@@ -482,8 +486,11 @@ func (a *Agent) contentsOf(ctx context.Context, r *repository, host string) (con
 		switch {
 		case f.Hostname == incompleteHost || host != "" && f.Hostname != host:
 			continue
-		case bad[f.ID]:
+		case bad[f.ID] || slices.ContainsFunc(suspects, func(s suspect) bool { return s.Host == f.Hostname && !f.Time.Before(s.Since) }):
 			all.incomplete = append(all.incomplete, f.ID)
+			if !marked[f.ID] {
+				all.unmarked = append(all.unmarked, f.ID)
+			}
 			continue
 		}
 		snap := snapshot{ID: f.ID, Host: f.Hostname, Time: f.Time.UTC(), Size: f.Summary.Size}
@@ -512,6 +519,37 @@ func (a *Agent) discard(ctx context.Context, r *repository, id string) error {
 		return err
 	}
 	return a.markIncomplete(ctx, r, id)
+}
+
+func (a *Agent) changeSuspects(r *repository, change func([]suspect) []suspect) error {
+	return a.changeBackupState(func(s *backupState) error {
+		s.place(r.place).Suspects = change(s.place(r.place).Suspects)
+		return nil
+	})
+}
+
+// discardSuspects finds out which snapshots of a host were made by a backup that lacked
+// files and was killed. It has to come before the next backup of the host, which would be
+// taken for one. The caller has the lock of the repository.
+func (a *Agent) discardSuspects(ctx context.Context, r *repository, host string) error {
+	state, err := a.loadBackupState()
+	if err != nil {
+		return err
+	}
+	of := func(s suspect) bool { return s.Host == host }
+	if !slices.ContainsFunc(state.place(r.place).Suspects, of) {
+		return nil
+	}
+	found, err := a.contentsOf(ctx, r, host)
+	if err != nil {
+		return err
+	}
+	for _, id := range found.unmarked {
+		if err := a.discard(ctx, r, id); err != nil {
+			return err
+		}
+	}
+	return a.changeSuspects(r, func(all []suspect) []suspect { return slices.DeleteFunc(all, of) })
 }
 
 func (a *Agent) markIncomplete(ctx context.Context, r *repository, id string) error {
@@ -584,6 +622,7 @@ type resticOutput struct {
 	size    int64
 	leftOut int
 	broken  []string // what could not be read although it is there
+	onBreak func()   // is called at the first of them
 	said    []string // the last other lines
 }
 
@@ -620,7 +659,9 @@ func (o *resticOutput) read(line string) {
 		case strings.HasSuffix(text, "file name too long"):
 			o.leftOut++
 		default:
-			o.broken = append(o.broken, tail(text))
+			if o.broken = append(o.broken, tail(text)); len(o.broken) == 1 && o.onBreak != nil {
+				o.onBreak()
+			}
 		}
 	}
 }
@@ -674,22 +715,41 @@ func (a *Agent) save(ctx context.Context, r *repository, host, tag string, sourc
 	}
 	defer func() { release() }() // maybe another one by then
 
+	if err := a.discardSuspects(ctx, r, host); err != nil {
+		return savedBackup{}, err
+	}
 	watched, stop := a.watchSpace(ctx, disks...)
 	defer stop()
-	out := new(resticOutput)
+	// Noted while restic still runs: if this process is killed right after it has ended,
+	// nobody else knows that the snapshot lacks files.
+	this := suspect{host, a.now().UTC()}
+	out := &resticOutput{onBreak: func() {
+		if err := a.changeSuspects(r, func(all []suspect) []suspect { return append(all, this) }); err != nil {
+			slog.Error("a backup that lacks files is not noted", "error", err)
+		}
+	}}
 	c := a.resticCommand(r, sources, args...)
 	c.Stdout, c.MergeStderr = out, true
 	_, err = a.run.Run(watched, c)
+	forgetSuspect := func() error {
+		if len(out.broken) == 0 || out.id == "" {
+			return nil // without the ID, the next backup of this host finds out
+		}
+		return a.changeSuspects(r, func(all []suspect) []suspect {
+			return slices.DeleteFunc(all, func(s suspect) bool { return s == this })
+		})
+	}
 	if full := spaceError(watched, err); full != err {
 		release()
 		release = func() {}
-		return savedBackup{}, errors.Join(full, a.dropUnfinished(r))
+		return savedBackup{}, errors.Join(full, forgetSuspect(), a.dropUnfinished(r))
 	}
 	saved, err := out.result(err)
 	if err != nil {
 		if saved.ID != "" {
 			err = errors.Join(err, a.discard(context.WithoutCancel(ctx), r, saved.ID))
 		}
+		err = errors.Join(err, forgetSuspect())
 		return savedBackup{}, r.explain(err, strings.Join(out.said, "\n"))
 	}
 	return saved, nil
@@ -901,9 +961,9 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	}
 	// What was known about the previous one says nothing about this one.
 	return result, a.changeBackupState(func(s *backupState) error {
-		unmarked := s.place(api.BackupRemote).Unmarked
+		before := s.place(api.BackupRemote)
 		delete(s.Places, api.BackupRemote)
-		s.place(api.BackupRemote).Unmarked = unmarked
+		s.place(api.BackupRemote).Unmarked, s.place(api.BackupRemote).Suspects = before.Unmarked, before.Suspects
 		return a.writeJSON(snapshotsPath(api.BackupRemote), snaps)
 	})
 }

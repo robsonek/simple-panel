@@ -90,7 +90,20 @@ Whoever is root on your server has the keys to the remote place too. Then only t
 
 **Versioning with object lock (recommended, S3 only).** Turn on versioning for the bucket, and object lock with a default retention of, for example, 30 days. A deleted or overwritten object then stays as an older version, which nobody can remove before its time, not even with your access key. The panel works as usual. Add a lifecycle rule that deletes non-current versions after the same time, or the bucket grows for ever. To use the backups after an attack, copy the bucket as it was before that into a new one, for example with `rclone copy --s3-version-at "2026-12-20" ...`, and recover from there.
 
-**An append-only key (S3).** Give the server a key that cannot delete backups, and run the setup with `--append-only`. The server then never deletes anything there, and that stays so until you run the setup with `--append-only=false`. The key needs `s3:ListBucket` and `s3:GetBucketLocation` for the bucket, `s3:GetObject` and `s3:PutObject` for everything in the directory, and `s3:DeleteObject` only for `locks/*` in it. `s3:PutObject` can still overwrite objects, so versioning is needed here as well. Nothing expires by itself then. Remove old backups from time to time from your own computer with a key that may do that:
+**An append-only key (S3).** Give the server a key that cannot delete backups, and run the setup with `--append-only`. The server then never deletes anything there, and that stays so until you run the setup with `--append-only=false`. The key needs `s3:ListBucket` and `s3:GetBucketLocation` for the bucket, `s3:GetObject` and `s3:PutObject` for everything in the directory, and `s3:DeleteObject` only for `locks/*` in it. `s3:PutObject` can still overwrite objects, so versioning is needed here as well. Nothing expires by itself then. Remove old backups from time to time from your own computer with a key that may do that. First look for backups in which files are missing:
+
+```sh
+restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY snapshots --host simple-panel-incomplete
+```
+
+If there are any, each has the ID of such a backup in its tag, after `incomplete=`. Remove those backups first and then what names them. Otherwise one of them can count as the newest backup of a site, and the good ones before it would go:
+
+```sh
+restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY forget ID ID ...
+restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY forget --host simple-panel-incomplete --unsafe-allow-remove-all
+```
+
+Then remove the old ones:
 
 ```sh
 restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY forget --group-by host --keep-within 14d --prune
@@ -191,8 +204,9 @@ sudo RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/back
 - **"No answer within 1m"**: the remote place cannot be reached or refuses the keys. The rest of the message says which. Run `sudo simple-panel backup setup` again to change them.
 - **One site fails, the others do not**: the page **Backups** names it with the reason. Its earlier backups stay.
 - **A check has failed**: something in the repository is damaged. Move the directory `/var/backups/simple-panel` away and run `sudo simple-panel setup`, or use another directory for the remote place, so that new backups are good. Keep the old repository: most of it can still be read.
-- **A restore was cut off**, for example because the server was restarted: the panel puts the site back as it was within a minute after the start. As long as MariaDB does not work, it waits for that with the databases.
-- **"After a restore that failed, the views, triggers and routines ... could not all be created again"**: root had made one of them, and the user of the site may not. The tables and files are as before. Load the file that the message names, which is in `/var/lib/simple-panel/backup/kept`, for example with `sudo mariadb DATABASE < FILE`, and apply the site again.
+- **A restore was cut off**, for example because the server was restarted: the panel puts the site back as it was within a minute after the start.
+- **"... could not all be created again"** after a restore that failed: the tables and files are as before, but MariaDB has refused one of the views, triggers or routines, usually because root had made it and the user of the site may not. The message ends with a command, for example `sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | sudo mariadb shop`. Run it, which also does no harm if some of them exist already, and then apply the site again in the panel.
+- **A site stays off after a restore was cut off**: its tables are not back yet, most likely because MariaDB does not run. Until then the site does not start, because its files would run on the tables of another time. Start MariaDB with `sudo systemctl start mariadb`; the rest happens by itself within a minute. If you want to delete such a site instead, `sudo simple-panel site delete DOMAIN --without-backup` first tells you in which database its tables are and how to copy them.
 - **"A place did not answer, so a newer backup may be there"**: the restore goes on with what it has found. If you want the newer one, stop, solve the problem and run the command again.
 - The details are in the journal: `sudo journalctl -u 'simple-panel-backup*' -u 'simple-panel-restore*'`.
 

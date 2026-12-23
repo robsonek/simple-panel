@@ -37,6 +37,11 @@ type mariaServer struct {
 	cutDump  bool
 	// fail makes a statement fail that has this in it.
 	fail string
+	// during is called before each statement.
+	during func(statement string) error
+	// cutRename stops MariaDB after so many tables of all renames, if it is not 0. That is
+	// worse than what it promises.
+	cutRename int
 	// asRoot are the statements that were run as root.
 	asRoot []string
 }
@@ -82,6 +87,11 @@ func (m *mariaServer) run(input string) (string, error) {
 	user, use := "root", ""
 	for statement := range strings.SplitSeq(comment.ReplaceAllString(input, ""), ";\n") {
 		statement = strings.TrimSpace(statement)
+		if m.during != nil {
+			if err := m.during(statement); err != nil {
+				return out.String(), err
+			}
+		}
 		if m.fail != "" && strings.Contains(statement, m.fail) {
 			return out.String(), errors.New("ERROR 1234 (HY000) at line 1")
 		}
@@ -173,6 +183,9 @@ func (m *mariaServer) run(input string) (string, error) {
 				}
 				to[move[4]] = from[move[2]]
 				delete(from, move[2])
+				if m.cutRename--; m.cutRename == 0 {
+					panic(cutOff{})
+				}
 			}
 		case strings.HasPrefix(statement, "CREATE TABLE"):
 			m.tables[use][quoted[0]] = about
@@ -432,7 +445,7 @@ func TestRestoreOfADeletedSite(t *testing.T) {
 	s.mustApplyCron(spec, cronJob(t, 7, "0 3 * * *", "php artisan", true))
 	s.backUp(t)
 	hash := m.users["shop"]
-	if err := s.DeleteSite(t.Context(), spec.Domain, true, quiet); err != nil {
+	if err := s.DeleteSite(t.Context(), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
 		t.Fatal(err)
 	}
 	if len(m.tables) > 0 || len(m.users) > 0 {
@@ -558,7 +571,7 @@ func TestRestoreAll(t *testing.T) {
 	}
 	r.repos[localAddress].snapshots[len(r.repos[localAddress].snapshots)-1].Time = s.now().Add(1)
 	for _, name := range []string{"a.test", "c.test", "d.test"} {
-		if err := s.DeleteSite(t.Context(), domain(t, name), true, quiet); err != nil {
+		if err := s.DeleteSite(t.Context(), domain(t, name), DeleteOptions{WithoutBackup: true}, quiet); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -602,7 +615,7 @@ func TestRestoreDoesNotUndoTheSiteOfSomebodyElse(t *testing.T) {
 		s, _, _ := backupServer(t)
 		site := domain(t, "a.test")
 		s.backUp(t)
-		if err := s.DeleteSite(t.Context(), site, true, quiet); err != nil {
+		if err := s.DeleteSite(t.Context(), site, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.remove("/usr/sbin/php-fpm8.3"); err != nil {
@@ -692,7 +705,7 @@ func TestUndoingGoesAsFarAsItCan(t *testing.T) {
 		prepare func(*server, *mariaServer)
 		reason  string
 	}{
-		"definitions": {func(s *server, m *mariaServer) { s.failOnce, m.fail = true, "CREATE PROCEDURE q" }, "views, triggers and routines"},
+		"definitions": {func(s *server, m *mariaServer) { s.failOnce, m.fail = true, "CREATE PROCEDURE q" }, "sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | sudo mariadb shop"},
 		"start":       {func(*server, *mariaServer) {}, "PHP-FPM does not start"},
 	} {
 		s, m, before := changedShop(t)
@@ -732,41 +745,259 @@ func TestUndoingGoesAsFarAsItCan(t *testing.T) {
 	}
 }
 
-// As long as MariaDB does not take the tables back, the agent tries again. The files are
-// back at once, the site is not stopped each time, and root can get rid of it.
-func TestUndoingWaitsForMariaDB(t *testing.T) {
-	s, m, _ := changedShop(t)
+// interrupted is a server on which a restore was cut off right before PHP is started: the
+// files and the database are those of the backup.
+func interruptedRestore(t *testing.T) (*server, *mariaServer, string) {
+	t.Helper()
+	s, m, before := changedShop(t)
 	s.before = func(line string) {
-		if strings.Contains(line, restartPHP) && m.tables["sp-old-shop"] != nil && m.fail == "" {
-			s.fail[restartPHP], s.failOnce, m.fail = "no", true, "RENAME TABLE"
+		if strings.Contains(line, restartPHP) {
+			panic(cutOff{})
 		}
 	}
-	if err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet); err == nil {
-		t.Fatal("no error")
+	crash(func() { s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}) })
+	s.before = nil
+	afterCrash(s)
+	if s.read("/var/www/a.test/public/index.html") != "one" || m.tables["shop"]["orders"] != "one" {
+		t.Fatal("the restore was cut off too early")
 	}
-	if got := s.read("/var/www/a.test/public/index.html"); got != "two" {
-		t.Errorf("the files are not back: %q", got)
+	return s, m, before
+}
+
+// crash reports whether f was cut off.
+func crash(f func()) (cut bool) {
+	defer func() {
+		if v := recover(); v != nil {
+			if _, cut = v.(cutOff); !cut {
+				panic(v)
+			}
+		}
+	}()
+	f()
+	return false
+}
+
+// afterCrash forgets what ends with a process.
+func afterCrash(s *server) {
+	s.restoring, s.busy = ident.Domain{}, ident.Domain{}
+}
+
+// putBackAgain makes the agent finish and compares the site with what it was.
+func putBackAgain(t *testing.T, name string, s *server, m *mariaServer, before string) {
+	t.Helper()
+	if err := s.finishRestores(t.Context()); err != nil {
+		t.Errorf("%s: %v", name, err)
+	}
+	if journal, err := s.loadJournal(domain(t, "a.test")); journal != nil || err != nil {
+		t.Errorf("%s: journal %+v, %v", name, journal, err)
+	}
+	if after := siteContent(t, s, m); after != before {
+		t.Errorf("%s: before\n%s\nafter\n%s", name, before, after)
+	}
+	if state := s.status(phpSite(t, "a.test")); !state.Exists || len(state.Drift) > 0 || state.Attention != "" {
+		t.Errorf("%s: state %+v", name, state)
+	}
+}
+
+// As long as not all tables are back, the site stays off: its older files would run on
+// newer tables or the other way round. Whatever happens to the database meanwhile, the
+// next attempt succeeds.
+func TestUndoingWaitsForMariaDB(t *testing.T) {
+	s, m, before := interruptedRestore(t)
+	s.running[fpmUnit(ident.DeriveSiteUser(domain(t, "a.test")).String())+".service"] = true // as after a start of the server
+	m.fail = "RENAME TABLE"
+	for range 2 {
+		if err := s.finishRestores(t.Context()); err == nil {
+			t.Fatal("no error although the tables are not back")
+		}
+		if s.running[fpmUnit(ident.DeriveSiteUser(domain(t, "a.test")).String())+".service"] {
+			t.Error("the site runs on a mixture")
+		}
+		if got := s.read("/var/www/a.test/public/index.html"); got != "two" {
+			t.Errorf("the files are not back: %q", got)
+		}
+	}
+	// Somebody was faster than the agent, for example over SSH.
+	delete(m.tables["shop"], "orders")            // that the backup had
+	m.tables["shop"]["added"] = "mixture"         // that also the previous database has
+	m.tables["shop"]["fresh"] = "mixture"         // that nobody had
+	m.definitions["shop"]["PROCEDURE q"] = "shop" // in the way
+	m.fail = ""
+	putBackAgain(t, "after changes", s, m, before)
+}
+
+// Both renames are cut off after every single table, and somebody creates tables with the
+// names of those that are on their way.
+func TestUndoingNeedsNoAtomicRename(t *testing.T) {
+	for n := 1; ; n++ {
+		s, m, before := changedShop(t)
+		m.tables["shop"]["third"] = "two"
+		before = siteContent(t, s, m)
+		s.fail[restartPHP], s.failOnce = "no", true
+		m.cutRename = n
+		cut := crash(func() { s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet) })
+		m.cutRename = 0
+		if !cut {
+			if n < 8 {
+				t.Errorf("only %d tables have moved", n-1)
+			}
+			return
+		}
+		afterCrash(s)
+		clear(s.fail)
+		for table := range m.tables["sp-old-shop"] {
+			if m.tables["shop"][table] == "" {
+				m.tables["shop"][table] = "stray"
+			}
+		}
+		putBackAgain(t, fmt.Sprintf("after %d tables", n), s, m, before)
+	}
+}
+
+// TestUndoingSurvivesACrash cuts undoing off before every single program that it runs.
+func TestUndoingSurvivesACrash(t *testing.T) {
+	for n := 1; ; n++ {
+		s, m, before := interruptedRestore(t)
+		calls, last := 0, ""
+		s.before = func(line string) {
+			if calls++; calls == n {
+				last = line
+				panic(cutOff{})
+			}
+		}
+		cut := crash(func() { s.finishRestores(t.Context()) })
+		s.before = nil
+		if !cut {
+			if n < 15 {
+				t.Errorf("undoing has run only %d programs", n)
+			}
+			return
+		}
+		afterCrash(s)
+		putBackAgain(t, "before "+last, s, m, before)
+	}
+}
+
+// The agent is restarted, or MariaDB goes, while a restore is being undone. That says
+// nothing about the site.
+func TestAnInterruptedUndoIsTriedAgain(t *testing.T) {
+	for name, interrupt := range map[string]func(s *server, m *mariaServer, cancel func()){
+		"cancelled during the definitions": func(_ *server, m *mariaServer, cancel func()) {
+			m.during = func(statement string) error {
+				if strings.HasPrefix(statement, "CREATE PROCEDURE q") {
+					cancel()
+					return errors.New("killed")
+				}
+				return nil
+			}
+		},
+		"MariaDB goes during the definitions": func(_ *server, m *mariaServer, _ func()) {
+			m.during = func(statement string) error {
+				if strings.HasPrefix(statement, "CREATE PROCEDURE q") {
+					return errors.New("ERROR 2013 (HY000) at line 5: Lost connection to server during query")
+				}
+				return nil
+			}
+		},
+		"MariaDB shuts down during the definitions": func(_ *server, m *mariaServer, _ func()) {
+			m.during = func(statement string) error {
+				if strings.HasPrefix(statement, "CREATE PROCEDURE q") {
+					return errors.New("ERROR 1053 (08S01) at line 5: Server shutdown in progress")
+				}
+				return nil
+			}
+		},
+		"cancelled before the start": func(s *server, _ *mariaServer, cancel func()) {
+			s.fail[restartPHP] = "killed"
+			s.before = func(line string) {
+				if strings.Contains(line, restartPHP) {
+					cancel()
+				}
+			}
+		},
+		"the server shuts down": func(s *server, _ *mariaServer, _ func()) {
+			s.fail[restartPHP], s.stopping = "Transaction is destructive", true
+		},
+	} {
+		s, m, before := interruptedRestore(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		interrupt(s, m, cancel)
+		if err := s.finishRestores(ctx); err == nil {
+			t.Errorf("%s: the undo counts as finished", name)
+		}
+		cancel()
+		s.before, m.during, s.stopping = nil, nil, false
+		clear(s.fail)
+		putBackAgain(t, name, s, m, before)
+	}
+}
+
+// PHP that did not stop is still in the directory that is about to be deleted.
+func TestASiteThatDidNotStopIsRestartedAfterTheUndo(t *testing.T) {
+	s, _, _ := interruptedRestore(t)
+	s.fail["systemctl stop sp-fpm-"], s.failOnce = "no", true
+	s.running[fpmUnit(ident.DeriveSiteUser(domain(t, "a.test")).String())+".service"] = true
+	s.reset()
+	if err := s.finishRestores(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(s.lines(), func(line string) bool { return strings.Contains(line, restartPHP) }) {
+		t.Errorf("PHP was not restarted: %q", s.lines())
+	}
+	if state := s.status(phpSite(t, "a.test")); !strings.Contains(state.Attention, "did not stop") {
+		t.Errorf("attention %q", state.Attention)
+	}
+}
+
+// Root did not want to wait for the undo and has begun to delete the site.
+func TestUndoingLeavesADeletionAlone(t *testing.T) {
+	s, _, _ := interruptedRestore(t)
+	if err := s.mark("a.test", markDelete); err != nil {
+		t.Fatal(err)
 	}
 	s.reset()
-	if err := s.finishRestores(t.Context()); err == nil {
-		t.Error("no error although the tables are not back")
+	if err := s.finishRestores(t.Context()); err != nil {
+		t.Error(err)
 	}
-	for _, line := range s.lines() {
-		if strings.Contains(line, "systemctl stop") || strings.Contains(line, "systemctl restart") {
-			t.Errorf("another attempt disturbs the site: %s", line)
-		}
+	if kind, err := s.unfinished("a.test"); kind != markDelete || err != nil {
+		t.Errorf("mark %q, %v", kind, err)
 	}
-	if err := s.DeleteSite(t.Context(), domain(t, "a.test"), false, quiet); err == nil || !strings.Contains(err.Error(), "--without-backup") {
+	if lines := s.lines(); len(lines) > 0 {
+		t.Errorf("programs: %q", lines)
+	}
+	if err := s.delete(phpSite(t, "a.test")); err != nil {
+		t.Error(err)
+	}
+	if left, _ := filepath.Glob(s.at(restoreDir + "/*")); len(left) > 0 {
+		t.Errorf("left: %q", left)
+	}
+}
+
+// The previous tables are the ones that visitors have filled. Nothing drops them silently.
+func TestDeletionTellsWhereTheTablesAre(t *testing.T) {
+	s, m, _ := interruptedRestore(t)
+	m.fail = "RENAME TABLE"
+	site := domain(t, "a.test")
+	if err := s.DeleteSite(t.Context(), site, DeleteOptions{}, quiet); err == nil || !strings.Contains(err.Error(), "--without-backup") {
 		t.Errorf("deletion with a backup of a mixture: %v", err)
 	}
-	if err := s.DeleteSite(t.Context(), domain(t, "a.test"), true, quiet); err != nil {
+	err := s.DeleteSite(t.Context(), site, DeleteOptions{WithoutBackup: true}, quiet)
+	if err == nil || !strings.Contains(err.Error(), "sp-old-shop") || !strings.Contains(err.Error(), "mariadb-dump") {
+		t.Errorf("deletion without a backup: %v", err)
+	}
+	if m.tables["sp-old-shop"]["orders"] != "two" {
+		t.Error("the tables are gone")
+	}
+	if err := s.DeleteSite(t.Context(), site, DeleteOptions{WithoutBackup: true, DropPreviousTables: true}, quiet); err != nil {
 		t.Fatal(err)
 	}
 	if len(m.tables) > 0 || len(m.users) > 0 {
 		t.Errorf("left: %v %v", m.tables, m.users)
 	}
-	if left, _ := filepath.Glob(s.at(filesParent + "/*")); len(left) > 0 {
-		t.Errorf("left: %q", left)
+	for _, dir := range []string{restoreDir, filesParent} {
+		if left, _ := filepath.Glob(s.at(dir + "/*")); len(left) > 0 {
+			t.Errorf("left: %q", left)
+		}
 	}
 	if err := s.finishRestores(t.Context()); err != nil {
 		t.Error(err)

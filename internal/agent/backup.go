@@ -124,8 +124,17 @@ type placeState struct {
 	Checked              time.Time
 	CheckError           string
 	Pruned               time.Time
-	Unmarked             []string                   `json:",omitempty"` // incomplete snapshots, see Agent.discard
-	Sites                map[string]siteBackupState // by domain
+	Unmarked             []string `json:",omitempty"` // incomplete snapshots, see Agent.discard
+	// Suspects are backups that could not read something and have not come to their end.
+	Suspects []suspect                  `json:",omitempty"`
+	Sites    map[string]siteBackupState // by domain
+}
+
+// suspect stands for all snapshots of a host that were begun at this time or later. The ID
+// of a snapshot is known only once it exists.
+type suspect struct {
+	Host  string
+	Since time.Time
 }
 
 type siteBackupState struct {
