@@ -461,7 +461,7 @@ func onlyPinned(fingerprints []string, repo Repo) bool {
 
 // keyExpiry returns the expiry that decides whether apt can still verify with
 // the keys in "gpg --show-keys --with-colons" output at now; zero if nothing
-// relevant expires. It is berth's rule.
+// relevant expires.
 //
 // Relevant are the primary keys and the subkeys that can sign and are not
 // revoked (field 12 holds a key's own capabilities in lowercase; apt does not

@@ -142,7 +142,7 @@ func newServer(t *testing.T) *server {
 	} {
 		s.write(path, content)
 	}
-	for _, dir := range []string{"/var/lib", "/var/log", "/run", unitDir} {
+	for _, dir := range []string{"/run", "/var/lib", "/var/log", unitDir} {
 		if err := os.MkdirAll(s.at(dir), 0o755); err != nil {
 			t.Fatal(err)
 		}

@@ -97,6 +97,15 @@ server {
         proxy_http_version 1.1;
 {{- if .ProxyTLS}}
         proxy_ssl_server_name on;
+        proxy_ssl_name {{.ProxyHost}};
+{{- if .AnyCertificate}}
+        # As chosen for this site: whoever answers at the target is taken for it.
+        proxy_ssl_verify off;
+{{- else}}
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 5;
+        proxy_ssl_trusted_certificate {{.Authorities}};
+{{- end}}
 {{- end}}
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;

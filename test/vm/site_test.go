@@ -4,12 +4,19 @@ package vm
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"math/big"
 	"net"
 	"net/http"
 	"net/url"
@@ -673,6 +680,137 @@ func TestProxyNeverReachesMetadataServices(t *testing.T) {
 	}
 	lead("127.0.0.1")
 	eventually(t, "the proxy works again without a reload", works)
+}
+
+// Without a check, whoever gets between nginx and the target of a proxy, or changes
+// its DNS record, could read and answer all requests.
+func TestProxyChecksTheCertificateOfItsTarget(t *testing.T) {
+	webServer(t)
+	hosts, err := os.ReadFile("/etc/hosts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.WriteFile("/etc/hosts", hosts, 0o644) })
+	// systemd-resolved answers nginx from this file.
+	if err := os.WriteFile("/etc/hosts", fmt.Appendf(nil, "%s\n127.0.0.1 app.example.com other.example.com\n", hosts), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// The system trusts root. As with public authorities, others sign in its name.
+	root := newSigner(t, nil)
+	middle := newSigner(t, newSigner(t, root))
+	const trusted = "/usr/local/share/ca-certificates/sp-test.crt"
+	if err := os.WriteFile(trusted, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: root.cert.Raw}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/sbin/update-ca-certificates")
+	t.Cleanup(func() {
+		os.Remove(trusted)
+		exec.Command("/usr/sbin/update-ca-certificates", "--fresh").Run()
+	})
+	target := func(cert tls.Certificate) (port string) {
+		ln, err := tls.Listen("tcp", ":0", &tls.Config{Certificates: []tls.Certificate{cert}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "application") }))
+		_, port, _ = net.SplitHostPort(ln.Addr().String())
+		return port
+	}
+	good := target(middle.issue(t, "app.example.com", "127.0.0.1"))
+	unknown := target(newSigner(t, nil).issue(t, "app.example.com", "127.0.0.1"))
+
+	spec := phpSpec(t, "proxy.test", "8.4")
+	spec.Kind, spec.PHP = api.KindProxy, nil
+	for _, tt := range []struct {
+		target string
+		any    bool
+		status int
+	}{
+		{"https://app.example.com:" + good, false, 200},
+		{"https://other.example.com:" + good, false, 502},
+		{"https://app.example.com:" + unknown, false, 502},
+		{"https://app.example.com:" + unknown, true, 200},
+		{"https://127.0.0.1:" + unknown, false, 502},
+		{"https://127.0.0.1:" + unknown, true, 200},
+		{"https://127.0.0.1:" + good, false, 200},
+		{"https://127.0.0.2:" + good, false, 502},
+	} {
+		to := parse(t, ident.ParseProxyTarget, tt.target)
+		spec.Proxy, spec.AnyCertificate = &to, tt.any
+		mustApply(t, spec)
+		checkHealthy(t, spec)
+		// The answer has to come from the new configuration, so it must last.
+		same := 0
+		eventually(t, fmt.Sprintf("%s, any certificate %v: status %d", tt.target, tt.any, tt.status), func() bool {
+			a, err := request("http://proxy.test/", nil)
+			if err != nil || a.status != tt.status || a.status == 200 && a.body != "application" {
+				same = 0
+				return false
+			}
+			same++
+			return same == 20
+		})
+	}
+}
+
+// signer is a certificate authority.
+type signer struct {
+	cert  *x509.Certificate
+	key   *ecdsa.PrivateKey
+	chain [][]byte // up to the root, without it
+}
+
+// newSigner returns an authority that parent has signed, or a root.
+func newSigner(t *testing.T, parent *signer) *signer {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()),
+		Subject:      pkix.Name{CommonName: fmt.Sprintf("test authority %d", time.Now().UnixNano())},
+		NotBefore:    time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}
+	by, byKey := template, key
+	if parent != nil {
+		by, byKey = parent.cert, parent.key
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, by, &key.PublicKey, byKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := &signer{cert: cert, key: key}
+	if parent != nil {
+		i.chain = append([][]byte{der}, parent.chain...)
+	}
+	return i
+}
+
+// issue returns a certificate for a name and an address.
+func (i *signer) issue(t *testing.T, name, address string) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()),
+		DNSNames:     []string{name}, IPAddresses: []net.IP{net.ParseIP(address)},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}, i.cert, &key.PublicKey, i.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: append([][]byte{der}, i.chain...), PrivateKey: key}
 }
 
 func TestSitesAreIsolated(t *testing.T) {

@@ -15,7 +15,8 @@
 # GNUPGHOME       as for gpg
 #
 # Versions already in the directory are kept. The directory is replaced only
-# once the new one is complete, signed and accepted by apt. The indexes are
+# once the new one is complete, signed and accepted by apt. Nothing else can work
+# with it from the beginning to that moment, see lock.sh. The indexes are
 # made and checked in throwaway debian:13 containers; signing happens here.
 #
 # Must work with the bash 3.2 that ships with macOS.
@@ -23,6 +24,8 @@ set -euo pipefail
 
 image=debian:13
 root=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=scripts/lock.sh
+source "$root/scripts/lock.sh"
 
 die() {
 	echo "build-repo.sh: $*" >&2
@@ -41,11 +44,12 @@ done
 
 out=${SP_REPO_DIR:-$root/dist/repo}
 out=${out%/}
+work=
+trap 'rm -rf "$work"; unlock_repository' EXIT
+lock_repository "$out"
 [ -d "$out" ] || [ ! -e "$out.previous" ] ||
 	die "an earlier run was interrupted; put the repository back first: mv $out.previous $out"
-mkdir -p "$(dirname "$out")"
 work=$(cd "$(dirname "$out")" && mktemp -d "$PWD/.repo.XXXXXX")
-trap 'rm -rf "$work"' EXIT
 
 # This checks that the keys are named by fingerprint, before anything is made.
 "$root/scripts/keyring.sh" "$work/keyring.asc"

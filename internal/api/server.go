@@ -14,4 +14,11 @@ type ServerStatus struct {
 type SSHStatus struct {
 	Passwords bool // whoever knows the password of a user
 	Root      bool // root, in whatever way
+
+	// Exceptions are settings that allow one of these for some connections, although
+	// Passwords and Root only tell what holds for all others. Nobody can say for whom
+	// they count: that can depend on the address of the client.
+	Exceptions []string
+	// Unclear means that the agent cannot tell whether there are Exceptions.
+	Unclear bool
 }

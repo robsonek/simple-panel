@@ -19,11 +19,16 @@ const Program = "/usr/sbin/sshd"
 // Config is what the server does with its configuration as a whole: all files,
 // defaults included. Match blocks are left out.
 type Config struct {
+	User            string // for whom Match blocks were applied, "" if for nobody
 	Listen          []netip.AddrPort
 	Password        bool // PasswordAuthentication
 	Keyboard        bool // KbdInteractiveAuthentication, which also asks for passwords
 	Root            bool // root can log in, in whatever way
 	ExposesAuthInfo bool // sessions are told how they were opened
+
+	// Settings are the values of every setting by its name in lower case, as
+	// "sshd -T" prints them.
+	Settings map[string][]string
 
 	// Who can log in; no list allows everybody.
 	AllowUsers, DenyUsers, AllowGroups, DenyGroups []string
@@ -32,17 +37,28 @@ type Config struct {
 // Passwords reports whether somebody can log in with a password.
 func (c Config) Passwords() bool { return c.Password || c.Keyboard }
 
+// Setting returns the value of a setting that has one, or "".
+func (c Config) Setting(name string) string { return strings.Join(c.Settings[name], " ") }
+
 // Effective asks sshd for its configuration in the files. The running server
 // may have read other ones, or have options on its command line.
 func Effective(ctx context.Context, r sysrun.Runner) (Config, error) {
-	return query(ctx, r, "-T")
+	c, err := query(ctx, r, "-T")
+	if err != nil && strings.Contains(err.Error(), "'lport' not in connection test specification") {
+		// It wants to know the port if there is a Match block for one. With a port that
+		// nobody uses, the answer is the same as without such a block.
+		return query(ctx, r, "-T", "-C", "lport=1")
+	}
+	return c, err
 }
 
 // EffectiveFor is Effective with the Match blocks that apply to a user who comes
 // from somewhere on the internet.
 func EffectiveFor(ctx context.Context, r sysrun.Runner, user string, port int) (Config, error) {
 	// sshd refuses to answer if a Match block needs something that is missing here.
-	return query(ctx, r, "-T", "-C", fmt.Sprintf("user=%s,host=client.invalid,addr=203.0.113.1,laddr=127.0.0.1,lport=%d", user, port))
+	c, err := query(ctx, r, "-T", "-C", fmt.Sprintf("user=%s,host=client.invalid,addr=203.0.113.1,laddr=127.0.0.1,lport=%d", user, port))
+	c.User = user
+	return c, err
 }
 
 func query(ctx context.Context, r sysrun.Runner, args ...string) (Config, error) {
@@ -54,24 +70,12 @@ func query(ctx context.Context, r sysrun.Runner, args ...string) (Config, error)
 		}
 		return Config{}, err
 	}
-	c := Config{}
-	values := map[string]string{}
+	c := Config{Settings: map[string][]string{}}
 	for line := range strings.Lines(res.Stdout) {
 		key, value, _ := strings.Cut(strings.TrimSpace(line), " ")
-		values[key] = value
-		switch key {
-		case "allowusers":
-			c.AllowUsers = append(c.AllowUsers, value)
-		case "denyusers":
-			c.DenyUsers = append(c.DenyUsers, value)
-		case "allowgroups":
-			c.AllowGroups = append(c.AllowGroups, value)
-		case "denygroups":
-			c.DenyGroups = append(c.DenyGroups, value)
-		}
-		if key != "listenaddress" {
-			continue
-		}
+		c.Settings[key] = append(c.Settings[key], value)
+	}
+	for _, value := range c.Settings["listenaddress"] {
 		address, _, _ := strings.Cut(value, " ") // "rdomain NAME" may follow
 		at, err := netip.ParseAddrPort(address)
 		if err != nil {
@@ -82,10 +86,12 @@ func query(ctx context.Context, r sysrun.Runner, args ...string) (Config, error)
 	if len(c.Listen) == 0 {
 		return Config{}, errors.New("sshd -T does not say where sshd listens")
 	}
-	c.Password = values["passwordauthentication"] != "no"
-	c.Keyboard = values["kbdinteractiveauthentication"] != "no"
-	c.Root = values["permitrootlogin"] != "no"
-	c.ExposesAuthInfo = values["exposeauthinfo"] == "yes"
+	c.AllowUsers, c.DenyUsers = c.Settings["allowusers"], c.Settings["denyusers"]
+	c.AllowGroups, c.DenyGroups = c.Settings["allowgroups"], c.Settings["denygroups"]
+	c.Password = c.Setting("passwordauthentication") != "no"
+	c.Keyboard = c.Setting("kbdinteractiveauthentication") != "no"
+	c.Root = c.Setting("permitrootlogin") != "no"
+	c.ExposesAuthInfo = c.Setting("exposeauthinfo") == "yes"
 	return c, nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -36,7 +37,7 @@ func newCheckout(t *testing.T) *checkout {
 	t.Helper()
 	c := &checkout{t: t, dir: t.TempDir(), bin: t.TempDir()}
 	c.env = map[string]string{"SP_REPO_URL": "https://packages.example.com", "SP_SIGNING_KEY": testFingerprint}
-	for _, name := range []string{"scripts/build-repo.sh", "scripts/release.sh", "scripts/keyring.sh", "scripts/upload.sh", "install.sh"} {
+	for _, name := range []string{"scripts/build-repo.sh", "scripts/release.sh", "scripts/keyring.sh", "scripts/upload.sh", "scripts/lock.sh", "install.sh"} {
 		data, err := os.ReadFile(filepath.Join("..", name))
 		if err != nil {
 			t.Fatal(err)
@@ -182,6 +183,65 @@ func TestBuildRepoPublishesNothingUnlessEverythingWorked(t *testing.T) {
 				t.Errorf("it stopped after %q, want %q:\n%s", program, b.last, out)
 			}
 		})
+	}
+}
+
+// Two builds at the same time would each start from the same directory, and the later
+// one would throw away what the earlier one has added.
+func TestOnlyOneScriptWorksWithTheRepository(t *testing.T) {
+	c := newCheckout(t)
+	c.publish("1.0.0")
+	c.write("simple-panel.deb", "a package", 0o644)
+	deb := filepath.Join(c.dir, "simple-panel.deb")
+	lock := filepath.Join(c.dir, "dist", "repo.lock")
+	// The build is in the middle of its work when the others start.
+	inside, others := filepath.Join(c.bin, "inside"), filepath.Join(c.bin, "others")
+	c.program("gpgv", stub+"[ -e '"+inside+"' ] || { touch '"+inside+"'; while [ ! -e '"+others+"' ]; do sleep 0.05; done; }\necho '[GNUPG:] GOODSIG 0123 test'\n")
+	built := make(chan error, 1)
+	go func() {
+		_, err := c.run("build-repo.sh", deb)
+		built <- err
+	}()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(inside); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the build does not begin")
+		}
+	}
+	before := c.files("dist/repo")
+	web := filepath.Join(t.TempDir(), "web")
+	for script, args := range map[string][]string{"build-repo.sh": {deb}, "upload.sh": {web}} {
+		if out, err := c.run(script, args...); err == nil || !strings.Contains(out, "rmdir "+lock) {
+			t.Errorf("%s: %v\n%s", script, err, out)
+		}
+	}
+	if !maps.Equal(before, c.files("dist/repo")) {
+		t.Error("the repository was changed meanwhile")
+	}
+	if _, err := os.Stat(web); err == nil {
+		t.Error("something was uploaded")
+	}
+	if err := os.WriteFile(others, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-built; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(lock); err == nil {
+		t.Error("the lock is still there")
+	}
+	if out, err := c.run("build-repo.sh", deb); err != nil {
+		t.Errorf("the next build: %v\n%s", err, out)
+	}
+	// A failure gives it back as well.
+	c.fail("gpg", "--clearsign")
+	if out, err := c.run("build-repo.sh", deb); err == nil {
+		t.Errorf("no failure:\n%s", out)
+	}
+	if _, err := os.Stat(lock); err == nil {
+		t.Error("the lock is still there after a failure")
 	}
 }
 
