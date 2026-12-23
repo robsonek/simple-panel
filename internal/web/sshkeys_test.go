@@ -284,6 +284,27 @@ func TestSSHTabComparesWithTheServer(t *testing.T) {
 	})
 	wantText(t, "problem", p.get(path), `The SSH server does not let the user in: x has the line "AllowUsers <admin>"`)
 
+	if limited := p.get(path); strings.Contains(limited.body, `action="`+path+`/apply"`) {
+		t.Errorf("applying the keys would not help: %s", limited.text())
+	}
+	p.onServer(func() {
+		p.keysState.Problem, p.keysState.Repairable = "/etc/simple-panel/ssh/session is missing. Apply the keys again.", true
+	})
+	broken := p.get(path)
+	wantText(t, "a problem that the panel can mend", broken, "session is missing", "Applying the keys puts it right")
+	if strings.Contains(broken.text(), "not on the server") {
+		t.Errorf("the keys are there: %s", broken.text())
+	}
+	if res := p.submit(path+"/apply", broken.form(path+"/apply")); res.StatusCode != 303 {
+		t.Errorf("apply: %d %s", res.StatusCode, res.text())
+	}
+	if waiting := p.get(path); strings.Contains(waiting.body, `action="`+path+`/apply"`) {
+		t.Errorf("offered while it is being applied: %s", waiting.text())
+	}
+	p.wantSessionToEnd(polledEvery2s(t, p.get(path)))
+	p.signIn()
+	p.finish(store.JobSucceeded, "")
+
 	p.onServer(func() { p.keysState = api.SSHKeysStatus{} })
 	missing := p.get(path)
 	wantText(t, "missing", missing, "not on the server")

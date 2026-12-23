@@ -148,6 +148,15 @@ func signedIn(t *testing.T) *panel {
 	return p
 }
 
+// signIn logs the browser in again.
+func (p *panel) signIn() {
+	p.t.Helper()
+	p.cookie = nil
+	if res := p.post("/login", "login", p.login, "password", p.password, "code", p.code()); p.cookie == nil {
+		p.t.Fatalf("login: %d\n%s", res.StatusCode, res.body)
+	}
+}
+
 type response struct {
 	*http.Response
 	body string

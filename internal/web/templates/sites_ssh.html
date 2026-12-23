@@ -15,7 +15,9 @@
   {{with $tab.Failed -}}
   <p><strong>{{.Title}}: this job {{if eq .Status "interrupted"}}was cut off{{else}}failed{{end}}.</strong> The server may still have earlier keys than the ones below.</p>
   {{with .Message}}<p class="message">{{.}}</p>{{end}}
-  {{- else}}{{if not $tab.Extra -}}
+  {{- else}}{{if $tab.Repairable -}}
+  <p>Something that the panel has set up for SSH was changed on the server. Applying the keys puts it right.</p>
+  {{- else if not $tab.Extra -}}
   <p>Some of these keys are not on the server.</p>
   {{- end}}{{end}}
   {{with $tab.Extra}}<p><strong>The server still lets in {{.}} {{if eq . 1}}key that is{{else}}keys that are{{end}} not in the list below.</strong></p>{{end}}

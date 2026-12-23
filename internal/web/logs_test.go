@@ -200,3 +200,16 @@ func TestCronLogsHaveTheirCommands(t *testing.T) {
 	page := p.get(sitePath(site) + "/logs?kind=cron")
 	wantText(t, "cron", page, "backup <all>", "done", "Job 999", "other", "last run")
 }
+
+// The page loads the log again every five seconds as long as it is open.
+func TestTheLogDoesNotKeepTheSessionAlive(t *testing.T) {
+	p := newLogPanel(t)
+	p.onServer(func() { p.tail = logText("one\n") })
+	for n := range p.get(sitePath(p.activeSite("a.example")) + "/logs").nodes() {
+		if attr(n, "id") == "log" {
+			p.wantSessionToEnd(attr(n, "hx-get"))
+			return
+		}
+	}
+	t.Error("the page has no log")
+}
