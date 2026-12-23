@@ -31,8 +31,9 @@ type tlsServer struct {
 	time    time.Time
 	records map[string]string // addresses by name; "error" if the DNS does not answer
 	own     []string          // addresses of this server
-	// answers is what a request for the challenge file gets through an address: ""
-	// for the file, "none" for no connection, or something else.
+	// answers is what a request for the challenge file gets through an address:
+	// "file" for the file, "none" for no connection, or something else. By default
+	// only this server has the file, and nobody else answers.
 	answers map[string]string
 	refuse  string        // what certbot complains about
 	life    time.Duration // of new certificates
@@ -45,9 +46,9 @@ type tlsServer struct {
 func newTLS(t *testing.T) *tlsServer {
 	t.Helper()
 	s := &tlsServer{server: newServer(t), ca: newAuthority(t), time: time.Now(), records: map[string]string{}, answers: map[string]string{}, own: []string{ownAddress}, life: 90 * 24 * time.Hour}
-	oldPoll, oldTest := lockPoll, selfTestLimit
-	lockPoll, selfTestLimit = time.Millisecond, 20*time.Millisecond
-	t.Cleanup(func() { lockPoll, selfTestLimit = oldPoll, oldTest })
+	oldPoll, oldTest, oldEnd := lockPoll, selfTestLimit, workersEnd
+	lockPoll, selfTestLimit, workersEnd = time.Millisecond, 40*time.Millisecond, time.Millisecond
+	t.Cleanup(func() { lockPoll, selfTestLimit, workersEnd = oldPoll, oldTest, oldEnd })
 	s.write(SetupPath, `{"Email": "admin@example.com"}`)
 	s.write(certbot, "")
 	s.now = func() time.Time { return s.time }
@@ -72,12 +73,19 @@ func newTLS(t *testing.T) *tlsServer {
 		}
 		return list, nil
 	}
-	s.fetch = func(_ context.Context, to netip.Addr, name, path string) (int, string, error) {
+	s.fetch = func(ctx context.Context, to netip.Addr, name, path string) (int, string, error) {
+		if ctx.Err() != nil {
+			return 0, "", ctx.Err()
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.fetched = append(s.fetched, name+" at "+to.String())
-		switch answer := s.answers[to.String()]; answer {
-		case "":
+		answer := s.answers[to.String()]
+		if answer == "" {
+			answer = map[bool]string{true: "file", false: "none"}[to.IsLoopback() || slices.Contains(s.own, to.String())]
+		}
+		switch answer {
+		case "file":
 			return 200, s.read(filepath.Join(acmeDir, path)), nil
 		case "none":
 			return 0, "", errors.New("connection refused")
@@ -283,6 +291,7 @@ func TestWrongDNSIsNamedAndNothingOrdered(t *testing.T) {
 		"no record":            {"", ownAddress, "a.test has no DNS record", "198.51.100.7"},
 		"DNS does not answer":  {"error", ownAddress, "a.test could not be looked up, because the DNS servers gave no answer", ""},
 		"private address":      {"10.0.0.5", "", "a.test points to 10.0.0.5, which cannot be reached from the internet", "public address"},
+		"floating address?":    {"203.0.113.9", ownAddress, "a.test points to 203.0.113.9, this server is 198.51.100.7", "A record"},
 		"loopback address":     {"127.0.0.1", ownAddress, "a.test points to 127.0.0.1, this server is 198.51.100.7", "A record"},
 		"NAT, somebody else":   {"203.0.113.9", "", "a.test points to 203.0.113.9, where another server answers", "public address"},
 		"NAT for IPv4 only":    {"203.0.113.9", "2001:db8::1", "a.test points to 203.0.113.9, where another server answers", "public address"},
@@ -309,7 +318,60 @@ func TestWrongDNSIsNamedAndNothingOrdered(t *testing.T) {
 			t.Errorf("%s: order now: %v", name, err)
 		}
 		s.wantOrders(name)
+		// Nobody can have the agent, which is root, look at the inside of the network.
+		for _, fetched := range s.fetched {
+			if strings.HasSuffix(fetched, " at 10.0.0.5") || strings.HasSuffix(fetched, " at 10.0.0.1") {
+				t.Errorf("%s: asked for %s", name, fetched)
+			}
+		}
 	}
+}
+
+// A provider can map an address to the server that the server does not know, and
+// a proxy can pass requests on to it.
+func TestNameThatReachesThisServerIsRight(t *testing.T) {
+	for name, tt := range map[string]struct{ records, own string }{
+		"floating address":          {"203.0.113.9", ownAddress},
+		"own and floating address":  {ownAddress + " 203.0.113.9", ownAddress},
+		"floating address, no IPv6": {"2001:db8::9", ownAddress},
+		"NAT":                       {"203.0.113.9", ""},
+		"Cloudflare":                {"104.16.0.1", ownAddress},
+		"another proxy":             {"203.0.113.9 2001:db8::9", ownAddress},
+	} {
+		s := newTLS(t)
+		s.records["a.test"], s.own = tt.records, strings.Fields(tt.own)
+		s.answers["203.0.113.9"], s.answers["2001:db8::9"], s.answers["104.16.0.1"] = "file", "file", "file"
+		spec := leSite(t, "a.test")
+		s.apply(spec)
+		s.wantOrders(name, "a.test")
+		s.uses(name, spec, api.TLSLetsEncrypt, true)
+		if got := s.tls(spec).Names[0]; got.Problem != "" || got.Warning != "" {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// nginx reloads in the background, so it may not know a new site yet.
+func TestNameIsTriedOnceNginxKnowsTheSite(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"], s.answers["203.0.113.9"] = "203.0.113.9", "file"
+	fetch, local := s.fetch, 0
+	s.fetch = func(ctx context.Context, to netip.Addr, name, path string) (int, string, error) {
+		s.mu.Lock()
+		if to.IsLoopback() {
+			local++
+		}
+		ready := local > 2
+		s.mu.Unlock()
+		if !ready {
+			return 0, "", errors.New("EOF")
+		}
+		return fetch(ctx, to, name, path)
+	}
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	s.wantOrders("a new site", "a.test")
+	s.uses("a new site", spec, api.TLSLetsEncrypt, true)
 }
 
 func TestDoubtsAreOnlyWarnings(t *testing.T) {
@@ -318,8 +380,8 @@ func TestDoubtsAreOnlyWarnings(t *testing.T) {
 		warning              string
 	}{
 		"Cloudflare":                  {"104.16.0.1 2606:4700::1", ownAddress, "", "behind Cloudflare"},
+		"Cloudflare, half of it":      {"104.16.0.1 203.0.113.9", ownAddress, "file", "behind Cloudflare"},
 		"Cloudflare and NAT":          {"104.16.0.1", "", "", "behind Cloudflare"},
-		"NAT that leads back":         {"203.0.113.9", "", "", ""},
 		"NAT without a way back":      {"203.0.113.9", "", "none", "could not check"},
 		"NAT that leads to elsewhere": {"203.0.113.9", "", "302", "could not check"},
 	} {
@@ -496,6 +558,160 @@ func TestOnlyThreeFailedOrdersPerHour(t *testing.T) {
 		t.Errorf("an hour later: %v", err)
 	}
 	s.wantOrders("an hour later", "a.test", "a.test", "a.test", "b.test", "a.test")
+}
+
+func TestLimitSurvivesTheDeletionOfASite(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	s.refuse = "no"
+	spec := leSite(t, "a.test")
+	for range 3 {
+		s.apply(spec)
+		s.apply(spec)
+		if err := s.delete(spec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.wantOrders("created three times", "a.test", "a.test", "a.test")
+	s.tendCertificates(t.Context())
+	if ok, _ := s.exists(recordPath(spec.Domain)); !ok {
+		t.Error("the count was swept")
+	}
+	s.apply(spec)
+	if _, err := s.issue(spec); err == nil || !strings.Contains(err.Error(), "within an hour") {
+		t.Errorf("a new site: %v", err)
+	}
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	s.time = s.time.Add(failureWindow)
+	s.tendCertificates(t.Context())
+	if ok, _ := s.exists(recordPath(spec.Domain)); ok {
+		t.Error("the record of a deleted site stays for ever")
+	}
+}
+
+// All sites share one account at Let's Encrypt.
+func TestLimitForTheWholeServer(t *testing.T) {
+	s := newTLS(t)
+	s.refuse = "no"
+	for i := range maxServerFailures + 5 {
+		spec := leSite(t, fmt.Sprintf("s%d.test", i))
+		s.records[spec.Domain.String()] = ownAddress
+		s.apply(spec)
+		if err := s.delete(spec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(s.orders()); n != maxServerFailures {
+		t.Errorf("%d orders failed, want %d", n, maxServerFailures)
+	}
+	spec := leSite(t, "a.test")
+	s.records["a.test"] = ownAddress
+	s.apply(spec)
+	want := fmt.Sprintf("%d orders of this server have failed within an hour. The next one is possible at %s", maxServerFailures, s.time.Add(failureWindow).UTC().Format("15:04 UTC"))
+	if _, err := s.issue(spec); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("another site: %v, want %q", err, want)
+	}
+	s.refuse = ""
+	s.time = s.time.Add(failureWindow)
+	if _, err := s.issue(spec); err != nil {
+		t.Errorf("an hour later: %v", err)
+	}
+}
+
+// The clock of a server may be wrong for a while.
+func TestTimesInTheFutureDoNotCount(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"], s.records["b.test"] = ownAddress, ownAddress
+	s.refuse = "  Domain: b.test\n  Type:   connection\n  Detail: x\n"
+	spec := leSite(t, "a.test", "b.test")
+	s.time = s.time.Add(48 * time.Hour)
+	s.apply(spec)
+	s.issue(spec)
+	s.issue(spec)
+	s.refuse = ""
+	s.time = s.time.Add(-48 * time.Hour)
+	if next := s.tls(spec).Next; !next.IsZero() {
+		t.Errorf("the next order is at %v", next)
+	}
+	s.reset()
+	s.tendCertificates(t.Context())
+	s.wantOrders("the clock was set right", "a.test b.test")
+	s.uses("the clock was set right", spec, api.TLSLetsEncrypt, true)
+}
+
+func TestSiteDeletedWhileTheLoopWorks(t *testing.T) {
+	for _, refuse := range []string{"", "no"} {
+		s := newTLS(t)
+		spec := leSite(t, "a.test")
+		s.apply(spec)
+		s.records["a.test"], s.refuse = ownAddress, refuse
+		s.during = func() {
+			s.during = nil
+			if err := s.delete(spec); err != nil {
+				t.Error(err)
+			}
+		}
+		s.tendCertificates(t.Context())
+		s.wantOrders("deleted meanwhile", "a.test")
+		s.time = s.time.Add(failureWindow)
+		s.tendCertificates(t.Context())
+		for _, path := range []string{recordPath(spec.Domain), renewalConf(spec.Domain), letsencryptPath(spec.Domain)} {
+			if ok, _ := s.exists(path); ok {
+				t.Errorf("certbot says %q: %s is left", refuse, path)
+			}
+		}
+	}
+
+	// Deleted while the loop waited for its turn.
+	s := newTLS(t)
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	s.records["a.test"] = ownAddress
+	release, err := s.acquire(t.Context(), certbotLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); s.tendCertificates(t.Context()) }()
+	time.Sleep(50 * time.Millisecond)
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	<-done
+	s.wantOrders("deleted before")
+	if ok, _ := s.exists(recordPath(spec.Domain)); ok {
+		t.Error("a record is left")
+	}
+}
+
+func TestSlowAliasesDoNotHoldUpTheDomain(t *testing.T) {
+	s := newTLS(t)
+	old := inspectTime
+	inspectTime = 100 * time.Millisecond
+	t.Cleanup(func() { inspectTime = old })
+	var aliases []string
+	for i := range 3 * parallelChecks {
+		aliases = append(aliases, fmt.Sprintf("slow%d.test", i))
+	}
+	lookup := s.lookup
+	s.lookup = func(ctx context.Context, name string) ([]netip.Addr, error) {
+		if strings.HasPrefix(name, "slow") {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return lookup(ctx, name)
+	}
+	s.records["a.test"] = ownAddress
+	// The domain comes first, but may well be looked up last.
+	spec := leSite(t, "a.test", aliases...)
+	if log := s.applied(spec); strings.Contains(log, "does not answer") {
+		t.Errorf("progress:\n%s", log)
+	}
+	s.wantOrders("slow aliases", "a.test")
+	s.uses("slow aliases", spec, api.TLSLetsEncrypt, false, "a.test")
 }
 
 func TestLoopWaitsLongerAfterEachFailure(t *testing.T) {
@@ -743,6 +959,54 @@ func TestExpiredCertificateDoesNotRedirect(t *testing.T) {
 	s.time = s.time.Add(s.life / 5)
 	s.tendCertificates(t.Context())
 	s.wantOrders("nobody renewed it", "a.test")
+
+	// The same with an uploaded one, which nobody orders or looks up.
+	for _, mode := range []string{api.TLSCustom, api.TLSLetsEncrypt} { // applied since, or not
+		s := newTLS(t)
+		spec := leSite(t, "a.test")
+		s.apply(spec)
+		chain, key := s.ca.issue(-time.Hour, 10*24*time.Hour, "a.test")
+		if res, err := s.upload(spec, chain, key); err != nil || res.Refusal != "" {
+			t.Fatalf("%+v %v", res, err)
+		}
+		if spec.TLS.Mode = api.TLSCustom; mode == api.TLSCustom {
+			s.apply(spec)
+		}
+		s.uses("uploaded", spec, api.TLSCustom, true)
+		s.lookups = 0
+		s.reset()
+		s.tendCertificates(t.Context())
+		if len(s.lines()) > 0 {
+			t.Errorf("while it is valid: %q", s.lines())
+		}
+		s.time = s.time.Add(11 * 24 * time.Hour)
+		s.tendCertificates(t.Context())
+		s.uses("uploaded and expired", spec, api.TLSCustom, false)
+		if s.wantOrders("uploaded and expired"); s.lookups > 0 || !slices.Contains(s.lines(), systemctl+" reload-or-restart nginx.service") {
+			t.Errorf("%d lookups, ran %q", s.lookups, s.lines())
+		}
+	}
+}
+
+func TestSelfSignedUploadDoesNotRedirect(t *testing.T) {
+	s := newTLS(t)
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	both, err := SelfSigned([]string{"a.test"}, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := s.upload(spec, string(both), ""); err != nil || res.Refusal != "" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	s.uses("self-signed", spec, api.TLSCustom, false)
+	// One of an authority that browsers do not know counts: a proxy such as
+	// Cloudflare may know it.
+	chain, key := s.ca.issue(-time.Hour, year, "a.test")
+	if res, err := s.upload(spec, chain, key); err != nil || res.Refusal != "" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	s.uses("private authority", spec, api.TLSCustom, true)
 }
 
 func TestLoopLeavesChangesOfRootAlone(t *testing.T) {

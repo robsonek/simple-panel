@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -48,7 +49,13 @@ const (
 	// limit of Let's Encrypt is 5 for a name.
 	maxFailures   = 3
 	failureWindow = time.Hour
-	refusedFor    = 24 * time.Hour
+
+	// maxServerFailures is the same for the whole server, whose sites share an
+	// account. Let's Encrypt allows an account 300 orders in 3 hours. Whoever
+	// controls the web process can create any number of sites.
+	maxServerFailures = 20
+
+	refusedFor = 24 * time.Hour
 )
 
 // certificateRecord is what the agent remembers about the orders for a site or
@@ -87,6 +94,14 @@ func (a *Agent) loadRecord(domain ident.Domain) (*certificateRecord, error) {
 	if err := json.Unmarshal(data, r); err != nil {
 		return nil, fmt.Errorf("%s: %w", recordPath(domain), err)
 	}
+	// The clock was wrong then. What it says about the future would block orders for
+	// as long.
+	now := a.now()
+	r.Attempts = slices.DeleteFunc(r.Attempts, now.Before)
+	maps.DeleteFunc(r.Refused, func(_ string, refused refusedName) bool { return now.Before(refused.At) })
+	if now.Before(r.Checked) {
+		r.Checked = time.Time{}
+	}
 	return r, nil
 }
 
@@ -101,14 +116,52 @@ func (a *Agent) saveRecord(domain ident.Domain, r *certificateRecord) error {
 	return a.writeFile(file{path: recordPath(domain), data: append(data, '\n'), mode: 0o600})
 }
 
-// blockedUntil returns when the next order may be placed, or the zero time if one
-// may be now.
-func (r *certificateRecord) blockedUntil(now time.Time) time.Time {
-	recent := slices.DeleteFunc(slices.Clone(r.Attempts), func(at time.Time) bool { return at.After(now) || now.Sub(at) >= failureWindow })
-	if len(recent) < maxFailures {
+// recent returns the attempts that count for the limits.
+func (r *certificateRecord) recent(now time.Time) []time.Time {
+	return slices.DeleteFunc(slices.Clone(r.Attempts), func(at time.Time) bool { return now.Sub(at) >= failureWindow })
+}
+
+// blockedUntil returns when there can be another attempt, or the zero time if
+// there can be one now.
+func blockedUntil(attempts []time.Time, limit int) time.Time {
+	if len(attempts) < limit {
 		return time.Time{}
 	}
-	return recent[len(recent)-maxFailures].Add(failureWindow)
+	return attempts[len(attempts)-limit].Add(failureWindow)
+}
+
+// serverAttempts returns the attempts for all sites and the panel that count, the
+// oldest first. The records of deleted sites stay for that long.
+func (a *Agent) serverAttempts() ([]time.Time, error) {
+	domains, err := a.recordedDomains()
+	if err != nil {
+		return nil, err
+	}
+	var all []time.Time
+	for _, domain := range domains {
+		r, err := a.loadRecord(domain)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, r.recent(a.now())...)
+	}
+	slices.SortFunc(all, time.Time.Compare)
+	return all, nil
+}
+
+// recordedDomains returns the domains that there are records of.
+func (a *Agent) recordedDomains() ([]ident.Domain, error) {
+	paths, err := filepath.Glob(a.at(recordDir + "/*.json"))
+	if err != nil {
+		return nil, err
+	}
+	var domains []ident.Domain
+	for _, path := range paths {
+		if domain, err := ident.ParseDomain(strings.TrimSuffix(filepath.Base(path), ".json")); err == nil {
+			domains = append(domains, domain)
+		}
+	}
+	return domains, nil
 }
 
 // nextByItself returns when the agent places the next order without being asked:
@@ -119,7 +172,7 @@ func (r *certificateRecord) nextByItself(now time.Time) time.Time {
 		return time.Time{}
 	}
 	next := r.Attempts[len(r.Attempts)-1].Add(min(checkEvery<<min(r.Failures-1, 10), 24*time.Hour))
-	if blocked := r.blockedUntil(now); blocked.After(next) {
+	if blocked := blockedUntil(r.recent(now), maxFailures); blocked.After(next) {
 		next = blocked
 	}
 	if !next.After(now) {
@@ -385,6 +438,9 @@ func (a *Agent) deleteLineage(ctx context.Context, domain ident.Domain) error {
 			return errors.Join(err, errors.New("certbot is at work"))
 		}
 		return a.removeHalfLineage(domain)
+	}
+	if l.webroot != acmeDir {
+		return nil // somebody else has ordered it
 	}
 	if ok, err := a.exists(certbot); err != nil || !ok {
 		return errors.Join(err, errors.New("certbot is not installed"))

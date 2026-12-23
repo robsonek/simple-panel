@@ -22,12 +22,14 @@ func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
 	if err := s.exclusively(ctx, s.run, func() error { return s.changeDomain(ctx, name) }); err != nil {
 		return err
 	}
-	if err := s.trustedCertificate(ctx); err != nil {
-		return err
+	err := s.trustedCertificate(ctx)
+	if err == nil {
+		err = s.checkPanel(ctx, "") // nginx reloads in the background
 	}
-	// nginx reloads in the background.
-	if err := s.checkPanel(ctx, ""); err != nil {
-		return err
+	if err != nil {
+		// Going back would hardly help: nginx has accepted the change, so something
+		// else is wrong.
+		return fmt.Errorf("the panel has the domain %s now and keeps it, but the command could not finish: %w", name, err)
 	}
 	pair, err := s.loadCertificate()
 	if err != nil {

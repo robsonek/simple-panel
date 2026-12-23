@@ -17,7 +17,7 @@ import (
 )
 
 // SetupPath is where "simple-panel setup" keeps what it was told. The agent only
-// reads the domain of the panel and the e-mail address there.
+// reads there.
 const SetupPath = configDir + "/setup.json"
 
 // serverStatus implements api.OpServerStatus.
@@ -49,6 +49,8 @@ func (a *Agent) memoryMB() int {
 type panelSetup struct {
 	Domain ident.Domain `json:",omitzero"` // at which the panel answers, or unset
 	Email  string       // for Let's Encrypt
+	// Finished: the setup has done everything at least once.
+	Finished bool
 }
 
 func (a *Agent) panelSetup() (panelSetup, error) {

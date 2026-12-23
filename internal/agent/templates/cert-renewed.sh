@@ -8,7 +8,12 @@ fi
 file=/etc/simple-panel/tls/${RENEWED_LINEAGE##*/sp-}/letsencrypt.pem
 [ -f "$file" ] || exit 0
 umask 077
-cat "$RENEWED_LINEAGE/fullchain.pem" "$RENEWED_LINEAGE/privkey.pem" >"$file.new" &&
-	mv "$file.new" "$file" &&
-	/usr/sbin/nginx -t -q -c /etc/simple-panel/nginx/nginx.conf &&
-	systemctl reload nginx.service
+cp "$file" "$file.old" &&
+	cat "$RENEWED_LINEAGE/fullchain.pem" "$RENEWED_LINEAGE/privkey.pem" >"$file.new" &&
+	mv "$file.new" "$file" || exit 1
+if ! /usr/sbin/nginx -t -q -c /etc/simple-panel/nginx/nginx.conf; then
+	mv "$file.old" "$file"
+	exit 1
+fi
+rm -f "$file.old"
+systemctl reload nginx.service

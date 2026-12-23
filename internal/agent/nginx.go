@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -241,12 +242,7 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	if err != nil {
 		return err
 	}
-	conf := file{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
-		"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers,
-	})}
-	dropIn := file{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf})}
-
-	c, err := a.newChange(nginxMarker, conf, dropIn)
+	c, err := a.newChange(nginxMarker, nginxBaseFiles(resolvers)...)
 	if err != nil {
 		return err
 	}
@@ -259,31 +255,109 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 		return nil
 	}
 	p("Configuring nginx")
-	restart := func(ctx context.Context) error {
-		if err := a.systemctl(ctx, "daemon-reload"); err != nil {
-			return err
-		}
-		return a.systemctl(ctx, "restart", nginxService)
+	reread := a.restartNginx
+	if active && !c.changed(nginxDropIn) {
+		reread = a.reloadNginx
 	}
-	var reread func(context.Context) error // how nginx was told about the files
+	return a.commitNginxBase(ctx, c, active, reread, func() error { return a.systemctl(ctx, "enable", nginxService) })
+}
+
+// nginxBaseFiles are the main configuration of nginx and the unit that uses it.
+func nginxBaseFiles(resolvers []string) []file {
+	return []file{
+		{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
+			"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers,
+		})},
+		{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf})},
+	}
+}
+
+// restartNginx makes nginx use another unit as well.
+func (a *Agent) restartNginx(ctx context.Context) error {
+	if err := a.systemctl(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	return a.systemctl(ctx, "restart", nginxService)
+}
+
+// commitNginxBase writes the files of c and has nginx read them with reread. If
+// that fails, the previous ones come back, which nginx reads again if it was
+// active.
+func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, reread func(context.Context) error, finish func() error) error {
+	told := false
 	return c.commit(func() error {
 		if err := a.testNginx(ctx); err != nil {
 			return err
 		}
-		reread = restart
-		if active && !c.changed(nginxDropIn) {
-			reread = a.reloadNginx
-		}
+		told = true
 		return reread(ctx)
-	}, func() error {
-		return a.systemctl(ctx, "enable", nginxService)
-	}, func(ctx context.Context, restore func() error) error {
+	}, finish, func(ctx context.Context, restore func() error) error {
 		err := restore()
-		if reread != nil && active {
+		if told && active {
 			err = errors.Join(err, reread(ctx))
 		}
 		return err
 	})
+}
+
+// UpdateNginxBase gives a server that was set up by an earlier version of the panel
+// the main configuration of this one. The agent calls it when it starts.
+func (a *Agent) UpdateNginxBase(ctx context.Context) {
+	switch changed, err := a.updateNginxBase(ctx); {
+	case err != nil && ctx.Err() == nil:
+		slog.Error("nginx keeps the main configuration of an earlier version", "error", err)
+	case changed:
+		slog.Info("nginx has the main configuration of this version now")
+	}
+}
+
+func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
+	if setup, err := a.panelSetup(); err != nil || !setup.Finished {
+		return false, err
+	}
+	release, err := a.acquire(ctx, changeLock)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	present, err := os.ReadFile(a.at(nginxConf))
+	if err != nil {
+		return false, err
+	}
+	// Those of the system may be missing while it starts, and are no matter of the
+	// version. The setup looks at them.
+	c, err := a.newChange(nginxMarker, nginxBaseFiles(presentResolvers(present))...)
+	if err != nil || !c.pending() {
+		return false, err
+	}
+	unit, err := a.unitState(ctx, nginxService)
+	if err != nil {
+		return false, err
+	}
+	active, newUnit := unit.running(), c.changed(nginxDropIn)
+	reread := func(ctx context.Context) error {
+		switch {
+		case active && newUnit:
+			return a.restartNginx(ctx)
+		case active:
+			return a.reloadNginx(ctx)
+		case newUnit:
+			return a.systemctl(ctx, "daemon-reload")
+		}
+		return nil // it reads the files when it starts
+	}
+	err = a.commitNginxBase(ctx, c, active, reread, func() error { return nil })
+	return err == nil, err
+}
+
+// presentResolvers returns the name servers in a main configuration of nginx.
+func presentResolvers(conf []byte) []string {
+	for line := range strings.Lines(string(conf)) {
+		if servers, ok := strings.CutPrefix(strings.TrimSpace(line), "resolver "); ok {
+			return strings.Fields(strings.TrimSuffix(servers, ";"))
+		}
+	}
+	return nil
 }
 
 // resolvers returns the name servers of the system in the notation of nginx.

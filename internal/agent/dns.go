@@ -220,13 +220,37 @@ func parseAnswer(data []byte, id uint16, question dnsmessage.Question) (found []
 	return found, false, true, nil
 }
 
-// notPublic are networks that Go takes for global ones although nobody can reach
-// them. Those for documentation are missing here: tests need public addresses.
-var notPublic = []netip.Prefix{
-	netip.MustParsePrefix("100.64.0.0/10"), // between providers and their customers
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"), // for benchmarks
-	netip.MustParsePrefix("240.0.0.0/4"),
+// notPublic are networks that Go takes for global ones although they do not lead
+// to a server on the internet, from the registries of special addresses at IANA.
+// Some of them have an address of IPv4 inside, which may be an internal one. Three
+// networks for documentation are missing, because the tests use them as public
+// ones: 198.51.100.0/24, 203.0.113.0/24 and 2001:db8::/32.
+var notPublic = parsePrefixes(
+	"0.0.0.0/8",
+	"100.64.0.0/10", // between providers and their customers
+	"192.0.0.0/24",
+	"192.0.2.0/24",
+	"192.88.99.0/24", // to 6to4
+	"198.18.0.0/15",  // for benchmarks
+	"240.0.0.0/4",
+
+	"::/96",        // IPv4 inside
+	"64:ff9b::/96", // NAT64, IPv4 inside
+	"64:ff9b:1::/48",
+	"100::/64", "100:0:0:1::/64",
+	"2001::/23", // for protocols; 2001::/32 is Teredo, IPv4 inside
+	"2002::/16", // 6to4, IPv4 inside
+	"3fff::/20",
+	"5f00::/16",
+	"fec0::/10",
+)
+
+func parsePrefixes(texts ...string) []netip.Prefix {
+	networks := make([]netip.Prefix, len(texts))
+	for i, text := range texts {
+		networks[i] = netip.MustParsePrefix(text)
+	}
+	return networks
 }
 
 // isPublic reports whether an address can be reached from the internet.

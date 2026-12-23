@@ -25,7 +25,6 @@ const (
 	testPrefix   = "simple-panel-test-"          // of the files that checks put there
 
 	parallelChecks = 8
-	inspectTime    = 30 * time.Second
 	fetchTimeout   = 5 * time.Second
 	maxFetch       = 4096 // bytes
 )
@@ -34,6 +33,14 @@ const (
 var (
 	// selfTestLimit is how long nginx has to begin to answer for a new site.
 	selfTestLimit = 10 * time.Second
+
+	// workersEnd is how long after nginx answers for a new site its previous workers
+	// may still get requests, which do not know the site.
+	workersEnd = 300 * time.Millisecond
+
+	// inspectTime is how long looking up and trying the domain may take, and as long
+	// again all aliases together.
+	inspectTime = 30 * time.Second
 
 	dialWeb = new(net.Dialer).DialContext
 )
@@ -48,11 +55,9 @@ type nameCheck struct {
 	Warning         string // a doubt
 }
 
-// inspectNames looks up all names, and fetches a file through those whose addresses
-// cannot be compared with those of the server.
+// inspectNames looks up all names, the domain first, and fetches a file through
+// those that do not lead to an address of this server.
 func (a *Agent) inspectNames(ctx context.Context, names []string) ([]nameCheck, error) {
-	ctx, cancel := context.WithTimeout(ctx, inspectTime)
-	defer cancel()
 	own, err := a.addresses()
 	if err != nil {
 		slog.Warn("cannot read the addresses of this server", "error", err)
@@ -63,41 +68,54 @@ func (a *Agent) inspectNames(ctx context.Context, names []string) ([]nameCheck, 
 	}
 	defer remove()
 
+	// The aliases share their time. The domain, without which there is no
+	// certificate, has its own, and so has each test of nginx.
+	aliases, cancel := context.WithTimeout(ctx, inspectTime)
+	defer cancel()
 	checks := make([]nameCheck, len(names))
 	slots := make(chan struct{}, parallelChecks)
 	var running sync.WaitGroup
-	for i, name := range names {
-		slots <- struct{}{}
+	running.Go(func() {
+		domain, cancel := context.WithTimeout(ctx, inspectTime)
+		defer cancel()
+		checks[0] = a.inspectName(domain, names[0], own, file, content)
+		a.testHere(ctx, &checks[0], file, content)
+	})
+	for i, name := range names[1:] {
 		running.Go(func() {
+			slots <- struct{}{}
 			defer func() { <-slots }()
-			checks[i] = a.inspectName(ctx, name, own, file, content)
+			checks[i+1] = a.inspectName(aliases, name, own, file, content)
+			a.testHere(ctx, &checks[i+1], file, content)
 		})
 	}
 	running.Wait()
-	if ctx.Err() == context.Canceled {
-		return nil, ctx.Err()
-	}
+	return checks, ctx.Err()
+}
 
-	// Whether nginx answers at all. A reload takes a moment.
-	deadline := time.Now().Add(selfTestLimit)
-	for i := range checks {
-		if checks[i].Problem != "" {
-			continue
-		}
-		for !a.answersHere(ctx, checks[i].Name, file, content) {
-			if time.Now().After(deadline) || ctx.Err() != nil {
-				checks[i].Problem = "the web server of this server does not answer for " + checks[i].Name + " on port 80"
-				checks[i].Advice = "Apply the site again. If you have directives of your own in " + customDir + ", look at them as well."
-				checks[i].Unsure = true
-				break
-			}
-			select {
-			case <-ctx.Done():
-			case <-time.After(min(200*time.Millisecond, selfTestLimit/4)):
-			}
+// testHere makes sure that nginx answers for a name.
+func (a *Agent) testHere(ctx context.Context, check *nameCheck, file, content string) {
+	if check.Problem != "" || a.waitHere(ctx, check.Name, file, content) {
+		return
+	}
+	check.Problem = "the web server of this server does not answer for " + check.Name + " on port 80"
+	check.Advice = "Apply the site again. If you have directives of your own in " + customDir + ", look at them as well."
+	check.Unsure = true
+}
+
+// waitHere waits until nginx, which reloads in the background, answers for a name.
+// It returns false if that does not happen.
+func (a *Agent) waitHere(ctx context.Context, name, file, content string) bool {
+	ctx, cancel := context.WithTimeout(ctx, selfTestLimit)
+	defer cancel()
+	for !a.answersHere(ctx, name, file, content) {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(min(200*time.Millisecond, selfTestLimit/8)):
 		}
 	}
-	return checks, nil
+	return true
 }
 
 func (a *Agent) answersHere(ctx context.Context, name, file, content string) bool {
@@ -142,49 +160,57 @@ func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, 
 		return check
 	}
 
-	// An address can be compared only with those of its own kind. A server that has
-	// a public one of IPv4 only has no other, but one with IPv6 may have a public
-	// one of IPv4 outside, at a router.
-	has4 := slices.ContainsFunc(own, netip.Addr.Is4)
-	var wrong, unknown []netip.Addr
-	proxied := false
+	// What is not an address of this server may still lead to it: a provider can map
+	// one to the server that it does not know, a router does so with NAT, and a proxy
+	// passes requests on. The file shows whether it does. Nobody asks internal
+	// addresses, to which an authority could not connect either.
+	if slices.ContainsFunc(addresses, func(address netip.Addr) bool { return !slices.Contains(own, address) && isPublic(address) }) {
+		a.waitHere(ctx, name, file, content) // testHere reports it if this fails
+		time.Sleep(workersEnd)
+	}
+	var wrong []netip.Addr
+	var foreign netip.Addr // of another server
+	proxied, unclear := false, false
 	for _, address := range addresses {
-		switch {
-		case slices.Contains(own, address):
-		case cloudflare.Contains(address):
-			proxied = true
-		case !isPublic(address):
-			wrong = append(wrong, address)
-		case len(own) == 0 || address.Is4() && !has4:
-			unknown = append(unknown, address)
-		default:
-			wrong = append(wrong, address)
+		if slices.Contains(own, address) {
+			continue
 		}
-	}
-	if len(wrong) > 0 {
-		check.Problem, check.Advice = mismatch(name, wrong, own)
-		return check
-	}
-	unclear := false
-	for _, address := range unknown {
+		if !isPublic(address) {
+			wrong = append(wrong, address)
+			continue
+		}
 		status, body, err := a.fetch(ctx, address, name, file)
 		switch {
 		case err == nil && status == http.StatusOK && body == content:
+		case cloudflare.Contains(address):
+			proxied = true
+		case hasLike(address, own):
+			wrong = append(wrong, address)
 		case err != nil || status >= 500 || status >= 300 && status < 400:
 			unclear = true
 		default:
-			check.Problem = fmt.Sprintf("%s points to %s, where another server answers", name, address)
-			check.Advice = "Change " + recordOf(address) + " of the name to " + target(nil) + ". If that is this address, make sure that port 80 is passed on to this server."
-			return check
+			foreign = address
 		}
 	}
 	switch {
+	case len(wrong) > 0:
+		check.Problem, check.Advice = mismatch(name, wrong, own)
+	case foreign.IsValid():
+		check.Problem = fmt.Sprintf("%s points to %s, where another server answers", name, foreign)
+		check.Advice = "Change " + recordOf(foreign) + " of the name to " + target(nil) + ". If that is this address, make sure that port 80 is passed on to this server."
 	case unclear:
 		check.Warning = fmt.Sprintf("This server has no public address of its own, for example because it is behind NAT, and the panel could not check whether %s leads to it.", name)
 	case proxied:
-		check.Warning = fmt.Sprintf("%s is behind Cloudflare, so the panel cannot tell whether it leads to this server.", name)
+		check.Warning = fmt.Sprintf("%s is behind Cloudflare, and the panel could not reach this server through it. If the certificate is refused, look at the settings there.", name)
 	}
 	return check
+}
+
+// hasLike reports whether the addresses of the server tell that this is none of
+// them. One with a public address of IPv4 only has no other. One with IPv6 only may
+// have an address of IPv4 that it does not know, at a router.
+func hasLike(address netip.Addr, own []netip.Addr) bool {
+	return len(own) > 0 && (address.Is6() || slices.ContainsFunc(own, netip.Addr.Is4))
 }
 
 // target is what a record has to contain.
@@ -224,7 +250,7 @@ func mismatch(name string, wrong, own []netip.Addr) (problem, advice string) {
 			"Delete " + record + " of the name, because this server has no address of that kind."
 	}
 	return fmt.Sprintf("%s points to %s, this server is %s", name, joinAddresses(wrong), joinAddresses(same)),
-		"Change " + record + " of the name to " + target(same) + " where the DNS of the domain is managed, and delete others of the same kind. It can take some hours until everybody sees the change."
+		"Change " + record + " of the name to " + target(same) + " where the DNS of the domain is managed, and delete others of the same kind. It can take some hours until everybody sees the change. If the name leads here through another address, make sure that port 80 is passed on."
 }
 
 // fetchFrom gets http://name/path from the server at an address, whatever the DNS

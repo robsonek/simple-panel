@@ -23,6 +23,7 @@ type tlsPanel struct {
 	stateErr error
 	answer   api.TLSUploaded // to an upload
 	refusal  error           // the same
+	during   func()          // is called while the agent handles an upload
 	uploads  []api.TLSUpload
 }
 
@@ -46,6 +47,9 @@ func newTLSPanel(t *testing.T) *tlsPanel {
 				return nil, err
 			}
 			p.uploads = append(p.uploads, up)
+			if p.during != nil {
+				p.during()
+			}
 			return p.answer, p.refusal
 		}
 		return nil, nil
@@ -249,7 +253,7 @@ func TestUploadCertificate(t *testing.T) {
 		want   string
 	}{
 		"nginx refuses it": {rpc.Failed("nginx rejected the configuration: ca md too weak", nil), 422, "ca md too weak"},
-		"no answer":        {errors.New("gone"), 502, "not known whether"},
+		"no answer":        {errors.New("gone"), 502, "not known yet whether"},
 	} {
 		p.refusal = tt.err
 		if res := p.submit(action, form); res.StatusCode != tt.status || !strings.Contains(res.text(), tt.want) || strings.Contains(res.body, secretKey) {
@@ -301,5 +305,68 @@ func TestUploadCertificate(t *testing.T) {
 	}
 	if log := p.log.String(); strings.Contains(log, secretKey) {
 		t.Errorf("the log has the key:\n%s", log)
+	}
+}
+
+// The agent uses an uploaded certificate at once. If the panel could not store
+// that, the page must not say that nothing was done.
+func TestUploadThatCouldNotBeStored(t *testing.T) {
+	for name, tt := range map[string]struct {
+		meanwhile func(p *tlsPanel, site store.Site)
+		want      string
+	}{
+		"changed meanwhile": {func(p *tlsPanel, site store.Site) {
+			p.otherChange(site)
+			p.finish(store.JobSucceeded, "")
+		}, "changed meanwhile"},
+		"busy meanwhile": {func(p *tlsPanel, site store.Site) { p.otherChange(site) }, "has not ended"},
+	} {
+		p := newTLSPanel(t)
+		site := p.staticSite("a.example")
+		page, action := sitePath(site)+"/tls", sitePath(site)+"/tls/upload"
+		form := p.get(page).form(action)
+		form.Set("certificate", "CERTIFICATE")
+		form.Set("key", secretKey)
+		cert := p.certificate(api.TLSCustom, 80*24*time.Hour, "a.example")
+		p.answer = api.TLSUploaded{Certificate: *cert}
+		p.during = func() {
+			p.state = api.TLSState{Mode: api.TLSCustom, Certificate: cert, Uploaded: cert}
+			tt.meanwhile(p, site)
+		}
+		res := p.submit(action, form)
+		p.during = nil
+		if res.StatusCode != 409 || strings.Contains(res.text(), "nothing was") || !strings.Contains(res.text(), "The certificate was accepted") || !strings.Contains(res.text(), tt.want) {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+		p.wantAudit("admin | tls.upload | a.example | 192.0.2.1 | accepted, but not stored")
+		if strings.Contains(res.text(), "The server uses the uploaded") || !strings.Contains(res.text(), "AB:CD:EF") {
+			t.Errorf("%s: the page must show what is in use instead of claiming it", name)
+		}
+		if name == "busy meanwhile" {
+			p.finish(store.JobSucceeded, "")
+		}
+
+		// Also later, and after an upload whose outcome was unknown.
+		offer := p.get(page)
+		wantText(t, name, offer, "The settings of the site say something else")
+		stored := offer.form(page + "/mode")
+		if stored.Get("mode") != api.TLSCustom {
+			t.Fatalf("%s: the offer is %v", name, stored)
+		}
+		if res := p.submit(page+"/mode", stored); res.StatusCode != 303 || p.site().Spec.TLS.Mode != api.TLSCustom {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+		p.finish(store.JobSucceeded, "")
+		if strings.Contains(p.get(page).text(), "say something else") {
+			t.Errorf("%s: the offer stays", name)
+		}
+	}
+}
+
+// otherChange is what somebody else does to a site.
+func (p *tlsPanel) otherChange(site store.Site) {
+	p.t.Helper()
+	if _, err := p.Store.UpdateSite(p.t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Enabled = false }, "Another change", 0, p.time); err != nil {
+		p.t.Fatal(err)
 	}
 }

@@ -173,7 +173,10 @@ func TestLookupEnds(t *testing.T) {
 func TestPublicAddresses(t *testing.T) {
 	for address, want := range map[string]bool{
 		"203.0.113.5": true, "2001:db8::1": true, "10.0.0.1": false, "172.16.0.1": false, "192.168.1.1": false, "100.64.0.1": false,
-		"127.0.0.1": false, "169.254.1.1": false, "fe80::1": false, "fd00::1": false, "::1": false, "0.0.0.0": false, "198.18.0.1": false, "240.0.0.1": false, "224.0.0.1": false,
+		"127.0.0.1": false, "169.254.1.1": false, "fe80::1": false, "fd00::1": false, "::1": false, "0.0.0.0": false, "198.18.0.1": false, "240.0.0.1": false, "0.1.2.3": false, "192.88.99.1": false, "192.0.0.1": false,
+		"64:ff9b::a00:1": false, "64:ff9b:1::1": false, "2002:a00:1::1": false, "::a00:1": false, "fec0::1": false, "2001::1": false, "2001:20::1": false,
+		"100::1": false, "3fff::1": false, "5f00::1": false, "ff02::1": false, "2a01:4f8::1": true, "2001:4860:4860::8888": true, "8.8.8.8": true,
+		"224.0.0.1": false,
 	} {
 		if got := isPublic(netip.MustParseAddr(address)); got != want {
 			t.Errorf("%s: %v", address, got)

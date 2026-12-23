@@ -30,6 +30,7 @@ const (
 	publicIP   = "198.51.100.7"
 	publicIPv6 = "2001:db8:5::7"
 	elsewhere  = "203.0.113.5"
+	floating   = "192.52.193.9" // leads to the server, which does not know it
 
 	pebbleURL = "https://localhost:14000/dir"
 	challtest = "http://127.0.0.1:8055/"
@@ -45,6 +46,7 @@ func internet(t *testing.T) *x509.CertPool {
 	t.Helper()
 	for _, command := range []string{
 		"link add sp-public type dummy", "link set sp-public up",
+		"route add unreachable " + elsewhere + "/32", // not to the real internet
 		"addr add " + publicIP + "/32 dev sp-public", "addr add " + publicIPv6 + "/128 dev sp-public nodad",
 	} {
 		output(t, "/usr/sbin/ip", strings.Fields(command)...)
@@ -218,7 +220,7 @@ func installCertbot(t *testing.T) {
 	t.Helper()
 	stopDailyApt(t)
 	aptGet(t, "update")
-	aptGet(t, "install", "--no-install-recommends", "certbot")
+	aptGet(t, "install", "--no-install-recommends", "certbot", "nftables")
 	output(t, "/usr/bin/systemctl", "stop", "certbot.timer") // the test renews
 }
 
@@ -282,18 +284,26 @@ func TestTLSForSites(t *testing.T) {
 	checkRedirect(t, "www.a.test", true)
 	checkHealthy(t, spec)
 
+	checkFloatingAddress(t, roots)
 	checkFailedOrders(t, &a, spec, roots)
 	checkRenewal(t, spec, roots)
 	checkKilledOrder(t, &a, roots)
 	checkUpload(t, spec)
 
 	mustDelete(t, spec)
-	for _, path := range []string{"/etc/letsencrypt/renewal/sp-a.test.conf", "/etc/letsencrypt/live/sp-a.test", "/etc/letsencrypt/archive/sp-a.test", "/etc/simple-panel/tls/a.test", "/var/lib/simple-panel/tls/a.test.json"} {
+	for _, path := range []string{"/etc/letsencrypt/renewal/sp-a.test.conf", "/etc/letsencrypt/live/sp-a.test", "/etc/letsencrypt/archive/sp-a.test", "/etc/simple-panel/tls/a.test"} {
 		if exists(path)() {
 			t.Errorf("%s is left", path)
 		}
 	}
 	output(t, "/usr/sbin/nginx", "-t", "-q", "-c", "/etc/simple-panel/nginx/nginx.conf")
+
+	// The failed orders count for a new site of that name as well.
+	spec.Aliases, spec.TLS.Mode = nil, api.TLSLetsEncrypt
+	mustApply(t, spec)
+	if err := order(t, spec); err == nil || !strings.Contains(err.Error(), "3 orders have failed within an hour") {
+		t.Errorf("order for the site that was created again: %v", err)
+	}
 }
 
 func within(t *testing.T, limit time.Duration, what string, ok func() bool) {
@@ -304,6 +314,32 @@ func within(t *testing.T, limit time.Duration, what string, ok func() bool) {
 		}
 	}
 	t.Fatalf("not within %v: %s", limit, what)
+}
+
+// checkFloatingAddress maps an address to the server, as providers do outside of
+// it. The agent finds out by asking for its own file there.
+func checkFloatingAddress(t *testing.T, roots *x509.CertPool) {
+	t.Helper()
+	spec := phpSpec(t, "floating.test", "8.4")
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	points(t, "floating.test", floating)
+	output(t, "/usr/sbin/ip", "route", "add", "unreachable", floating+"/32")
+	mustApply(t, spec)
+	if problem := tlsState(t, spec).Names[0].Problem; problem != "floating.test points to "+floating+", this server is "+publicIP {
+		t.Errorf("before the address leads here: %q", problem)
+	}
+	output(t, "/usr/sbin/ip", "route", "del", "unreachable", floating+"/32")
+	output(t, "/usr/sbin/nft", "add", "table", "ip", "sp-test")
+	output(t, "/usr/sbin/nft", "add", "chain", "ip", "sp-test", "out", "{ type nat hook output priority -100; }")
+	output(t, "/usr/sbin/nft", "add", "rule", "ip", "sp-test", "out", "ip", "daddr", floating, "dnat", "to", publicIP)
+	if err := order(t, spec); err != nil {
+		t.Errorf("order: %v", err)
+	}
+	eventually(t, "a site behind a floating address is trusted", func() bool { return trusts(roots, "floating.test", "443") })
+	if name := tlsState(t, spec).Names[0]; name.Problem != "" || name.Warning != "" {
+		t.Errorf("state %+v", name)
+	}
+	mustDelete(t, spec)
 }
 
 // checkFailedOrders has the authority refuse a certificate. The site keeps its
@@ -378,6 +414,25 @@ func checkRenewal(t *testing.T, spec api.SiteSpec, roots *x509.CertPool) {
 		t.Fatal(err)
 	}
 	before = served(t, "a.test", "443")
+	// If nginx refuses its configuration, for whatever reason, the certificate stays.
+	const pemPath, broken = "/etc/simple-panel/tls/a.test/letsencrypt.pem", "/etc/nginx/simple-panel.d/other.test/broken.conf"
+	old, err := os.ReadFile(pemPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(broken), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(broken, []byte("nonsense;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refused, _ := exec.Command("/usr/bin/certbot", "renew", "--cert-name", "sp-a.test", "--force-renewal", "--no-random-sleep-on-renew").CombinedOutput()
+	if now, err := os.ReadFile(pemPath); err != nil || !bytes.Equal(now, old) || exists(pemPath+".old")() || exists(pemPath+".new")() {
+		t.Errorf("the hook has not put the certificate back: %v\n%s", err, refused)
+	}
+	if err := os.Remove(broken); err != nil {
+		t.Fatal(err)
+	}
 	output(t, "/usr/bin/certbot", "renew", "--cert-name", "sp-a.test", "--force-renewal", "--no-random-sleep-on-renew")
 	eventually(t, "nginx has the certificate renewed without the panel", func() bool { return !served(t, "a.test", "443").Equal(before) })
 	if err := os.Rename(program+".away", program); err != nil {
@@ -403,9 +458,7 @@ func checkKilledOrder(t *testing.T, a **agentProcess, roots *x509.CertPool) {
 	output(t, "/usr/sbin/nginx", "-t", "-q", "-c", "/etc/simple-panel/nginx/nginx.conf")
 	put(t, spec, "public/index.php", "<?php echo 'alive';")
 	for _, target := range []string{"http://killed.test/", "https://killed.test/"} {
-		if a := get(t, target); a.body != "alive" {
-			t.Errorf("%s after the agent was killed: %d %q", target, a.status, a.body)
-		}
+		eventually(t, target+" answers after the agent was killed", func() bool { a, err := request(target, nil); return err == nil && a.body == "alive" })
 	}
 	*a = startAgent(t)
 	if state := status(t, spec); state.Attention != "" || len(state.Drift) > 0 {
@@ -437,7 +490,7 @@ func checkUpload(t *testing.T, spec api.SiteSpec) {
 	spec.TLS.Mode = api.TLSCustom
 	mustApply(t, spec)
 	checkHealthy(t, spec)
-	checkRedirect(t, "a.test", true)
+	checkRedirect(t, "a.test", false) // it is self-signed
 
 	files, _ := exec.Command("/usr/bin/grep", "-rlF", "--", secret, "/etc", "/var/lib/simple-panel", "/var/log", "/var/cache", "/run").Output()
 	if got := strings.TrimSpace(string(files)); got != "/etc/simple-panel/tls/a.test/custom.pem" {
@@ -474,6 +527,8 @@ func TestSetupTLSDomain(t *testing.T) {
 	if changed := different(before, etc(t)); len(changed) > 0 {
 		t.Errorf("the second setup changed %v", changed)
 	}
+
+	checkNginxUpdate(t)
 
 	// Renewed like those of the sites, by the hook.
 	old := served(t, "panel.test", "8443")
@@ -523,5 +578,32 @@ func TestSetupTLSDomain(t *testing.T) {
 	within(t, time.Minute, "the certificate of the previous domain is gone", missing("/etc/letsencrypt/renewal/sp-panel.test.conf"))
 	if !exists("/etc/letsencrypt/renewal/sp-new.test.conf")() {
 		t.Error("the certificate of the panel was deleted")
+	}
+}
+
+// checkNginxUpdate starts the agent on a server with the main configuration of an
+// earlier version.
+func checkNginxUpdate(t *testing.T) {
+	t.Helper()
+	const conf = "/etc/simple-panel/nginx/nginx.conf"
+	present, err := os.ReadFile(conf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlier := strings.Replace(string(present), "limit_conn_zone $limited_site ", "limit_conn_zone $server_name ", 1)
+	if earlier == string(present) {
+		t.Fatal("nothing to change")
+	}
+	if err := os.WriteFile(conf, []byte(earlier), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pid := property(t, "nginx.service", "MainPID")
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	eventually(t, "nginx has the configuration of this version", inFile(conf, "limit_conn_zone $limited_site "))
+	eventually(t, "the journal says so", func() bool {
+		return strings.Count(journalOf(t, agentUnit), "nginx has the main configuration of this version now") == 1
+	})
+	if now := property(t, "nginx.service", "MainPID"); now != pid {
+		t.Errorf("nginx was restarted, not reloaded: %s, then %s", pid, now)
 	}
 }

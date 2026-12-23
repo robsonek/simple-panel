@@ -165,7 +165,8 @@ func (a *Agent) chooseCertificate(spec api.SiteSpec, fresh ...file) certificateU
 	}
 	if path != "" {
 		if cert := a.loadCertificate(path, fresh...); cert != nil && cert.VerifyHostname(spec.Domain.String()) == nil {
-			return certificateUse{path, a.now().Before(cert.NotAfter) && len(uncovered(cert, siteNames(spec))) == 0}
+			trusted := !isSelfSigned(cert) && a.now().Before(cert.NotAfter)
+			return certificateUse{path, trusted && len(uncovered(cert, siteNames(spec))) == 0}
 		}
 	}
 	return certificateUse{path: certificatePath(spec.Domain)}
@@ -263,7 +264,8 @@ func (a *Agent) findCertified(domain ident.Domain) (*certified, error) {
 	return &certified{domain: domain, names: siteNames(*spec), site: spec}, nil
 }
 
-// allCertified returns the domains of all that get certificates.
+// allCertified returns the domains of the panel and of all sites, except for those
+// that only ever have a self-signed certificate.
 func (a *Agent) allCertified() ([]ident.Domain, error) {
 	var domains []ident.Domain
 	if setup, err := a.panelSetup(); err != nil {
@@ -284,7 +286,7 @@ func (a *Agent) allCertified() ([]ident.Domain, error) {
 		spec, err := a.loadSpec(filepath.Join(specDir, filepath.Base(path)))
 		if err != nil {
 			slog.Error("certificates: cannot read a site", "error", err)
-		} else if spec != nil && spec.TLS.Mode == api.TLSLetsEncrypt {
+		} else if spec != nil && (spec.TLS.Mode == api.TLSLetsEncrypt || spec.TLS.Mode == api.TLSCustom) {
 			domains = append(domains, spec.Domain)
 		}
 	}
@@ -349,10 +351,48 @@ func (a *Agent) newerCertificate(c certified) (fresh []file, due bool, err error
 	if c.site == nil {
 		return nil, false, nil
 	}
-	// Whoever has changed the virtual host by hand keeps it until the site is
-	// applied.
-	use, ok := a.usedCertificate(*c.site)
-	return nil, ok && use != a.chooseCertificate(*c.site), nil
+	return nil, a.usesAnother(*c.site), nil
+}
+
+// usesAnother reports whether the virtual host has yet to follow chooseCertificate.
+// Whoever has changed it by hand keeps it until the site is applied.
+func (a *Agent) usesAnother(spec api.SiteSpec) bool {
+	use, ok := a.usedCertificate(spec)
+	return ok && use != a.chooseCertificate(spec)
+}
+
+// correctUse has nginx use an uploaded certificate as it is right by now: an
+// expired one ends the redirect.
+func (a *Agent) correctUse(ctx context.Context, domain ident.Domain) error {
+	// find returns the site if there is something to do.
+	find := func() (*api.SiteSpec, error) {
+		spec, err := a.loadSpec(specPath(domain))
+		if err != nil || spec == nil || spec.TLS.Mode != api.TLSCustom {
+			return nil, err
+		}
+		if kind, err := a.unfinished(domain.String()); err != nil || kind != "" {
+			return nil, err // that has to be repeated first, and corrects this as well
+		}
+		kind, err := a.unfinished(tlsMarker(domain))
+		if err != nil || kind == "" && !a.usesAnother(*spec) {
+			return nil, err
+		}
+		return spec, nil
+	}
+	if spec, err := find(); err != nil || spec == nil {
+		return err
+	}
+	release, err := a.acquire(ctx, changeLock)
+	if err != nil {
+		return err
+	}
+	defer release()
+	defer a.begin(domain)()
+	spec, err := find()
+	if err != nil || spec == nil {
+		return err
+	}
+	return a.useCertificates(ctx, *spec)
 }
 
 var errInterrupted = errors.New("the last change of the site was interrupted, apply it again first")
@@ -509,8 +549,15 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	if err != nil || reason == "" {
 		return false, "", err
 	}
-	if until := r.blockedUntil(a.now()); !until.IsZero() {
+	if until := blockedUntil(r.recent(a.now()), maxFailures); !until.IsZero() {
 		return false, fmt.Sprintf("%d orders have failed within an hour. The next one is possible at %s. The last one: %s", maxFailures, until.UTC().Format("15:04 UTC"), r.Error), nil
+	}
+	all, err := a.serverAttempts()
+	if err != nil {
+		return false, "", err
+	}
+	if until := blockedUntil(all, maxServerFailures); !until.IsZero() {
+		return false, fmt.Sprintf("%d orders of this server have failed within an hour. The next one is possible at %s.", maxServerFailures, until.UTC().Format("15:04 UTC")), nil
 	}
 	if until := r.nextByItself(a.now()); when == byItself && !until.IsZero() {
 		return false, "The last order failed. The next one is at " + until.UTC().Format("15:04 UTC") + ".", nil
@@ -528,7 +575,7 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	p("Ordering a certificate from Let's Encrypt for " + strings.Join(names, ", "))
 	// It counts from now on: the agent may be killed before it knows the end.
 	before := *r
-	r.Attempts = append(slices.DeleteFunc(slices.Clone(r.Attempts), func(at time.Time) bool { return a.now().Sub(at) >= failureWindow }), a.now())
+	r.Attempts = append(r.recent(a.now()), a.now())
 	r.Failures++
 	r.Error = "The order was cut off."
 	if err := a.saveRecord(c.domain, r); err != nil {
@@ -576,15 +623,6 @@ func (a *Agent) certify(ctx context.Context, domain ident.Domain, when occasion,
 	if err := a.useRenewed(ctx, domain, locked); err != nil {
 		return false, "", err
 	}
-	c, err := a.findCertified(domain)
-	if err != nil || c == nil {
-		return false, "", err
-	}
-	if c.site != nil {
-		if kind, err := a.unfinished(domain.String()); err != nil || kind != "" {
-			return false, "", errors.Join(err, errInterrupted)
-		}
-	}
 	release, err := a.acquireWithin(ctx, certbotLock, wait)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -592,11 +630,22 @@ func (a *Agent) certify(ctx context.Context, domain ident.Domain, when occasion,
 		}
 		return false, "Another certificate is being ordered right now. This one follows.", nil
 	}
+	var c *certified
 	ordered, obstacle, err := func() (bool, string, error) {
 		defer release()
+		// The site may have been deleted while this waited. From here on its deletion
+		// leaves the certificate and the record to the loop, see sweep.
+		if c, err = a.findCertified(domain); err != nil || c == nil {
+			return false, "", err
+		}
+		if c.site != nil {
+			if kind, err := a.unfinished(domain.String()); err != nil || kind != "" {
+				return false, "", errors.Join(err, errInterrupted)
+			}
+		}
 		return a.order(ctx, *c, when, p)
 	}()
-	if err != nil {
+	if err != nil || c == nil {
 		return false, "", err
 	}
 	if ordered {
@@ -824,8 +873,8 @@ func (a *Agent) tendCertificates(ctx context.Context) {
 		}
 		a.tendCertificate(ctx, domain)
 	}
-	if err := a.sweepLineages(ctx); err != nil && ctx.Err() == nil {
-		slog.Error("certificates: cannot delete those of deleted sites", "error", err)
+	if err := a.sweep(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("certificates: cannot clean up after deleted sites", "error", err)
 	}
 }
 
@@ -858,8 +907,11 @@ func (a *Agent) keepCertificate(ctx context.Context, domain ident.Domain) (compl
 		return false, "", err
 	}
 	c, err := a.findCertified(domain)
-	if err != nil || c == nil {
-		return true, "", err
+	if err != nil {
+		return false, "", err
+	}
+	if c == nil {
+		return true, "", a.correctUse(ctx, domain)
 	}
 	server, err := a.acmeServer()
 	if err != nil {
@@ -873,29 +925,35 @@ func (a *Agent) keepCertificate(ctx context.Context, domain ident.Domain) (compl
 	return a.certify(ctx, domain, byItself, false, issueLockWait, func(string) {})
 }
 
-// sweepLineages deletes the certificates of certbot whose site is gone, or that
-// had the previous domain of the panel. certbot would try to renew them for ever.
-func (a *Agent) sweepLineages(ctx context.Context) error {
+// sweep deletes what is left of sites that are gone, and of the previous domain of
+// the panel: certificates of certbot, which it would try to renew for ever, and
+// records whose attempts no longer count.
+func (a *Agent) sweep(ctx context.Context) error {
+	domains, err := a.recordedDomains()
+	if err != nil {
+		return err
+	}
 	paths, err := filepath.Glob(a.at(letsencryptDir + "/renewal/" + lineagePrefix + "*.conf"))
 	if err != nil {
 		return err
 	}
-	var errs []error
 	for _, path := range paths {
 		name := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), lineagePrefix), ".conf")
-		domain, err := ident.ParseDomain(name)
-		if err != nil || domain.String() != name {
-			continue
+		if domain, err := ident.ParseDomain(name); err == nil && domain.String() == name && !slices.Contains(domains, domain) {
+			domains = append(domains, domain)
 		}
-		if err := a.sweepLineage(ctx, domain); err != nil {
+	}
+	var errs []error
+	for _, domain := range domains {
+		if err := a.sweepDomain(ctx, domain); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", domain, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-func (a *Agent) sweepLineage(ctx context.Context, domain ident.Domain) error {
-	if gone, err := a.abandoned(domain); err != nil || !gone {
+func (a *Agent) sweepDomain(ctx context.Context, domain ident.Domain) error {
+	if left, err := a.abandoned(domain); err != nil || !left {
 		return err
 	}
 	release, err := a.acquire(ctx, changeLock)
@@ -903,19 +961,15 @@ func (a *Agent) sweepLineage(ctx context.Context, domain ident.Domain) error {
 		return err
 	}
 	defer release()
-	if gone, err := a.abandoned(domain); err != nil || !gone {
+	if left, err := a.abandoned(domain); err != nil || !left {
 		return err
 	}
 	return a.forgetCertificate(ctx, domain)
 }
 
-// abandoned reports whether certbot has a certificate that the panel has ordered
-// and that nobody needs.
+// abandoned reports whether something about a domain can be deleted that neither a
+// site nor the panel needs.
 func (a *Agent) abandoned(domain ident.Domain) (bool, error) {
-	l, err := a.readLineage(domain)
-	if err != nil || !l.exists || l.webroot != acmeDir {
-		return false, err
-	}
 	setup, err := a.panelSetup()
 	if err != nil || setup.Domain == domain {
 		return false, err
@@ -930,18 +984,41 @@ func (a *Agent) abandoned(domain ident.Domain) (bool, error) {
 			return false, nil
 		}
 	}
-	return true, nil
+	if own, err := a.ownLineage(domain); err != nil || own {
+		return own, err
+	}
+	if ok, err := a.exists(recordPath(domain)); err != nil || !ok {
+		return false, err
+	}
+	r, err := a.loadRecord(domain)
+	return err == nil && len(r.recent(a.now())) == 0, err
 }
 
-// forgetCertificate deletes what certbot and the agent have about a domain. The
-// caller has changeLock.
+// ownLineage reports whether certbot has a certificate that the panel has ordered.
+func (a *Agent) ownLineage(domain ident.Domain) (bool, error) {
+	l, err := a.readLineage(domain)
+	return l.exists && l.webroot == acmeDir, err
+}
+
+// forgetCertificate deletes what certbot and the agent have about a domain. Only
+// the attempts stay as long as they count, or a site that is deleted and created
+// again would start at zero. The caller has changeLock.
 func (a *Agent) forgetCertificate(ctx context.Context, domain ident.Domain) error {
 	release, err := a.acquireWithin(ctx, certbotLock, time.Second)
 	if err != nil {
 		return errors.New("certbot is at work")
 	}
 	defer release()
-	if err := a.remove(recordPath(domain)); err != nil {
+	r, err := a.loadRecord(domain)
+	if err != nil {
+		return err
+	}
+	if attempts := r.recent(a.now()); len(attempts) > 0 {
+		err = a.saveRecord(domain, &certificateRecord{Attempts: attempts, Error: r.Error})
+	} else {
+		err = a.remove(recordPath(domain))
+	}
+	if err != nil {
 		return err
 	}
 	return a.deleteLineage(ctx, domain)

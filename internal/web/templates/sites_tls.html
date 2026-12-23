@@ -68,6 +68,7 @@
   {{template "site-version" .}}
   <section class="card-body">
     <h2>Which certificate</h2>
+    {{if .Tab.Unstored}}{{template "alert" (args "kind" "warning" "text" "The server uses your uploaded certificate. The settings of the site say something else, so its next change would bring the previous certificate back. Save to keep yours.")}}{{end}}
     <fieldset class="mb-3 choices"{{if .Tab.Errors.mode}} aria-describedby="mode-error"{{end}}>
       <legend class="form-label">The site uses</legend>
       {{range .Tab.Modes -}}

@@ -91,6 +91,7 @@ type tlsTab struct {
 	Modes    []tlsMode
 	Errors   map[string]string // by field
 	Typed    string            // the certificate of an upload that was refused
+	Unstored bool              // the server uses an uploaded certificate, but the settings do not say so
 	Resend   bool              // the forms can be sent again although a job runs
 	Locked   string            // why the forms cannot be used, see lockReason
 }
@@ -105,7 +106,13 @@ func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, s
 	state, err := callAgent[api.TLSState](r.Context(), s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
 	tab.State, tab.Summary = state, summarizeTLS(state, err, s.now())
 	tab.Modes = tlsModes
-	if tab.Mode == "" {
+	// After an upload whose outcome was unknown or could not be stored.
+	tab.Unstored = err == nil && state.Mode == api.TLSCustom && modeOf(site.Spec) != api.TLSCustom && site.Status() != store.SiteWorking
+	switch {
+	case tab.Mode != "":
+	case tab.Unstored:
+		tab.Mode = api.TLSCustom
+	default:
 		tab.Mode = modeOf(site.Spec)
 	}
 	tab.Locked = s.lockReason(r.Context(), site)
@@ -190,14 +197,15 @@ func (s *server) changeTLSMode(w http.ResponseWriter, r *http.Request) error {
 		}
 		s.audit(r, visitOf(r).session.Login, "tls.use", name, "SHA-256 "+state.Uploaded.Fingerprint)
 	}
-	return s.storeTLSMode(w, r, site, mode)
+	title, changed, err := s.storeTLSMode(r, site, mode)
+	return s.siteJob(w, r, api.OpSiteApply, title, changed, err)
 }
 
-func (s *server) storeTLSMode(w http.ResponseWriter, r *http.Request, site store.Site, mode tlsMode) error {
-	title := mode.title + site.Spec.Domain.String()
-	changed, err := s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), func(spec *api.SiteSpec) { spec.TLS.Mode = mode.Value },
+func (s *server) storeTLSMode(r *http.Request, site store.Site, mode tlsMode) (title string, changed store.Site, err error) {
+	title = mode.title + site.Spec.Domain.String()
+	changed, err = s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), func(spec *api.SiteSpec) { spec.TLS.Mode = mode.Value },
 		title, visitOf(r).session.UserID, time.Now())
-	return s.siteJob(w, r, api.OpSiteApply, title, changed, err)
+	return title, changed, err
 }
 
 // uploadCertificate gives a certificate and its key to the agent, directly: what
@@ -234,7 +242,7 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 	case err != nil:
 		s.Log.Warn("the outcome of an upload is unknown", "site", name, "error", err)
 		s.audit(r, login, api.OpTLSUpload, name, "unknown")
-		return s.renderTLS(w, r, http.StatusBadGateway, site, "The server agent did not answer in time, so it is not known whether it has accepted the certificate. Compare the certificate below in a minute.", tab)
+		return s.renderTLS(w, r, http.StatusBadGateway, site, "The server agent did not answer in time, so it is not known yet whether the site uses the uploaded certificate. Load this page again in a minute: it shows the one in use.", tab)
 	case res.Refusal != "":
 		s.audit(r, login, api.OpTLSUpload, name, "refused")
 		tab.Errors = map[string]string{res.Field: res.Refusal}
@@ -245,9 +253,27 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 		http.Redirect(w, r, fmt.Sprintf("/sites/%d/tls?uploaded=1", site.ID), http.StatusSeeOther)
 		return nil
 	}
-	// The agent uses it already. The settings have to say so as well, or the next
-	// change of the site would bring the previous certificate back.
-	return s.storeTLSMode(w, r, site, tlsModes[slices.IndexFunc(tlsModes, func(m tlsMode) bool { return m.Value == api.TLSCustom })])
+	// The server uses it already. The settings have to say so as well, or the next
+	// change of the site brings the previous certificate back.
+	mode := tlsModes[slices.IndexFunc(tlsModes, func(m tlsMode) bool { return m.Value == api.TLSCustom })]
+	title, changed, err := s.storeTLSMode(r, site, mode)
+	if err == nil {
+		return s.siteJob(w, r, api.OpSiteApply, title, changed, nil)
+	}
+	s.audit(r, login, api.OpTLSUpload, name, "accepted, but not stored")
+	why := "the panel could not store that the site is to use it. The reason is in its log on the server."
+	switch {
+	case errors.Is(err, store.ErrSiteChanged):
+		why = "the site was changed meanwhile, so the panel has not stored that the site is to use it."
+	case errors.Is(err, store.ErrSiteBusy):
+		why = "another change of the site has not ended, so the panel has not stored that the site is to use it. That change may bring the previous certificate back."
+	default:
+		s.Log.Error("the mode of a certificate was not stored", "site", name, "error", err)
+	}
+	if site, err = s.siteOf(r); err != nil {
+		return err
+	}
+	return s.renderTLS(w, r, http.StatusConflict, site, "The certificate was accepted, but "+why+" Below is what the server uses now.", tlsTab{})
 }
 
 // certificateOf returns the site whose certificate a job was about, or nil.
