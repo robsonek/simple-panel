@@ -231,6 +231,9 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.checkState(spec, accts); err != nil {
 		return struct{}{}, err
 	}
+	if err := a.checkProxy(spec); err != nil {
+		return struct{}{}, err
+	}
 
 	p("Preparing the user and the directories of the site")
 	uid, err := a.ensureAccount(ctx, accts, spec.User, spec.Domain)
