@@ -16,6 +16,8 @@ func TestVhostGolden(t *testing.T) {
 	wordpress.PublicDir = ident.PublicDir{}
 	laravel := phpSite(t, "laravel.test")
 	laravel.PHP.Preset = api.PresetLaravel
+	anyCertificate := proxySite(t, "proxy.test", "https://192.0.2.1:8443")
+	anyCertificate.AnyCertificate = true
 	disabled := phpSite(t, "disabled.test")
 	disabled.Enabled = false
 
@@ -26,6 +28,7 @@ func TestVhostGolden(t *testing.T) {
 		"static":        staticSite(t, "static.test"),
 		"proxy":         proxySite(t, "proxy.test", "http://127.0.0.1:3000"),
 		"proxy-name":    proxySite(t, "proxy.test", "https://app.example.com"),
+		"proxy-any":     anyCertificate,
 		"disabled":      disabled,
 	} {
 		conf := vhostFile(spec, certificateUse{path: certificatePath(spec.Domain)})

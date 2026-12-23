@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -20,13 +21,30 @@ import (
 // reads there.
 const SetupPath = configDir + "/setup.json"
 
+// maxExceptions is how many exceptions of the SSH server every page lists.
+const maxExceptions = 5
+
 // serverStatus implements api.OpServerStatus.
 func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (api.ServerStatus, error) {
 	conf, err := sshd.Effective(ctx, a.run)
 	if err != nil {
 		return api.ServerStatus{}, rpc.Failed("cannot read the configuration of the SSH server", err)
 	}
-	return api.ServerStatus{SSH: api.SSHStatus{Passwords: conf.Passwords(), Root: conf.Root}, MemoryMB: a.memoryMB()}, nil
+	status := api.SSHStatus{Passwords: conf.Passwords(), Root: conf.Root}
+	// sshd leaves out what only holds for some connections.
+	lines, err := sshd.Lines(a.root)
+	if err != nil {
+		slog.Warn("cannot read the files of the SSH server", "error", err)
+		status.Unclear = true
+	}
+	for _, line := range sshd.Exceptions(lines) {
+		if len(status.Exceptions) == maxExceptions {
+			status.Exceptions = append(status.Exceptions, "and more")
+			break
+		}
+		status.Exceptions = append(status.Exceptions, line.InBlock())
+	}
+	return api.ServerStatus{SSH: status, MemoryMB: a.memoryMB()}, nil
 }
 
 // memoryMB returns the RAM of the server, or 0 if it cannot be read. The web

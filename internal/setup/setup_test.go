@@ -151,6 +151,83 @@ func TestSetupContinuesAfterEveryInterruption(t *testing.T) {
 	}
 }
 
+// On a server where the setup has finished, a later run repairs what has changed. If it
+// does not get as far as the services, the files look right to the next one.
+func TestRepairContinuesAfterEveryInterruption(t *testing.T) {
+	broken := func(t *testing.T) *host {
+		h := ready(t)
+		h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n") // the owner moves SSH
+		h.systemctl([]string{"reload", sshService})
+		for _, path := range []string{mariadbConf, updatesConf, panelConf, panelCertificate, sshDropIn} {
+			h.remove(path)
+		}
+		h.loaded = map[string]string{}
+		h.Fake = &sysruntest.Fake{Handle: h.handle}
+		h.calls = 0
+		return h
+	}
+	loaded := func(h *host) map[string]string {
+		got := maps.Clone(h.loaded)
+		// Every certificate is another one.
+		got["nginx.service"] = fmt.Sprint(got["nginx.service"] == h.read(panelConf)+h.read(panelCertificate))
+		return got
+	}
+	reference := broken(t)
+	reference.mustSetup(answers())
+	want := loaded(reference)
+	if len(want) != 4 || want["nginx.service"] != "true" || !strings.Contains(want["fail2ban.service"], "2222") {
+		t.Fatalf("the services have read %v", want)
+	}
+	lines := reference.lines()
+	total := len(lines)
+	check := func(t *testing.T, h *host) {
+		h.mustSetup(answers())
+		if got := loaded(h); !maps.Equal(got, want) {
+			t.Errorf("the services have read %v, want %v", got, want)
+		}
+		if strings.Contains(h.read("/etc/simple-panel/setup.json"), "Unfinished") {
+			t.Error("something is still marked as unfinished")
+		}
+	}
+	for _, before := range []bool{true, false} {
+		for n := 1; n <= total; n++ {
+			// Files change between two calls, and services in one.
+			if !before && !strings.HasPrefix(lines[n-1], systemctl) {
+				continue
+			}
+			t.Run(fmt.Sprintf("before=%v/%d", before, n), func(t *testing.T) {
+				t.Parallel()
+				h := broken(t)
+				h.kill, h.killBefore = n, before
+				t.Logf("killed at %s", h.killedAt())
+				h.kill = 0
+				check(t, h)
+			})
+		}
+	}
+	for _, command := range []string{"restart fail2ban", "restart mariadb", "reload ssh.service", "enable --now apt-daily", "reload-or-restart nginx", "nginx -t"} {
+		t.Run(command, func(t *testing.T) {
+			h := broken(t)
+			h.fail[command] = "broken"
+			if err := h.setup(answers()); err == nil {
+				t.Fatal("no error")
+			}
+			delete(h.fail, command)
+			check(t, h)
+			if n := len(h.Calls()); h.ran("/usr/bin/systemctl restart fail2ban.service") < 0 {
+				t.Errorf("fail2ban was not restarted in %d calls", n)
+			}
+			h.Fake = &sysruntest.Fake{Handle: h.handle}
+			h.mustSetup(answers())
+			for _, line := range h.lines() {
+				if strings.Contains(line, "restart") || strings.Contains(line, "reload") {
+					t.Errorf("%s although nothing was left to do", line)
+				}
+			}
+		})
+	}
+}
+
 // killedAt runs a setup that is killed and returns the program it was running.
 func (h *host) killedAt() (line string) {
 	defer func() {

@@ -50,10 +50,13 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	if uid == 0 {
 		return fmt.Errorf("the user %s is root, which the agent never answers", userName)
 	}
-	ln, err := agentListener(socket, gid)
+	ln, release, err := agentListener(socket, gid)
 	if err != nil {
 		return err
 	}
+	// Serve closes the socket at once but waits for running operations. Until they
+	// have ended, no other agent may start any.
+	defer release()
 	server := rpc.NewServer(uint32(uid), log)
 	a := operations.New(sysrun.Exec{})
 	a.Register(server)
@@ -73,11 +76,12 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 }
 
 // agentListener returns the socket of systemd, or else listens at path for the
-// group gid.
-func agentListener(path string, gid int) (net.Listener, error) {
-	ln, err := inheritedListener()
+// group gid. release is that of listenSocket. For the socket of systemd it does
+// nothing: systemd starts the service again only when the previous process has ended.
+func agentListener(path string, gid int) (ln net.Listener, release func(), err error) {
+	ln, err = inheritedListener()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if ln == nil {
 		return listenSocket(path, gid)
@@ -86,9 +90,9 @@ func agentListener(path string, gid int) (net.Listener, error) {
 	// this one and pose as the agent.
 	if err := checkSocketDir(filepath.Dir(ln.Addr().String())); err != nil {
 		ln.Close()
-		return nil, err
+		return nil, nil, err
 	}
-	return ln, nil
+	return ln, func() {}, nil
 }
 
 func lookupUser(name string) (uid, gid int, err error) {

@@ -23,18 +23,30 @@ const (
 	resultWrongCode = "wrong code"
 )
 
-// audit records what somebody did. Nothing that a user typed may go in without
+// audit records what somebody did. Refusals that repeat share an entry. Nothing that a user typed may go in without
 // a check, because people type passwords into the wrong field.
 func (s *server) audit(r *http.Request, actor, action, target, result string) {
-	// The entry must not get lost because the client has left.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
-	defer cancel()
-	err := s.Store.AppendAudit(ctx, store.AuditEntry{
+	entry := store.AuditEntry{
 		At: time.Now(), Actor: actor, Action: action, Target: target,
 		Addr: visitOf(r).addr.String(), Result: result,
-	})
-	if err != nil {
-		s.Log.Error("audit entry lost", "actor", actor, "action", action, "target", target, "result", result, "error", err)
+	}
+	switch result {
+	case resultInvalid, resultTooMany, resultBusy, resultWrongCode:
+		s.refusals.add(entry)
+		return
+	}
+	// Whoever reads that somebody got in has to see what came before. Only those with
+	// an account can bring this about.
+	s.refusals.flush(entry.At)
+	s.writeAudit(entry)
+}
+
+func (s *server) writeAudit(e store.AuditEntry) {
+	// The entry must not get lost because the client has left.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Store.AppendAudit(ctx, e); err != nil {
+		s.Log.Error("audit entry lost", "actor", e.Actor, "action", e.Action, "target", e.Target, "result", e.Result, "error", err)
 	}
 }
 

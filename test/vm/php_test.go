@@ -354,6 +354,53 @@ func TestPHPUpgradeKeepsSitesOfABrokenPHP(t *testing.T) {
 	t.Logf("the journal:\n%s", hookLog(t))
 }
 
+// A process that runs is better than one that cannot start, be it with an old file.
+func TestPHPUpgradeKeepsWhatWouldNotStart(t *testing.T) {
+	panelWithWeb(t)
+	closed, other := phpSpec(t, "closed.test", "8.4"), phpSpec(t, "other.test", "8.4")
+	for _, spec := range []api.SiteSpec{closed, other} {
+		mustApply(t, spec)
+		put(t, spec, "public/index.php", `<?php echo PHP_VERSION;`)
+		answersPHP(t, spec, "8.4")
+	}
+	refreshed(t)
+	closedUnit, otherUnit := fpmUnit(closed)+".service", fpmUnit(other)+".service"
+	pids := mainPIDs(t, closedUnit, otherUnit, "nginx.service", "mariadb.service")
+
+	// The running process has its log open, and another one could not open it.
+	asSite(t, closed, "chmod 0 /var/log/simple-panel/sites/closed.test/php.log")
+	// MariaDB does not start with an option that it does not know.
+	const broken = "/etc/mysql/mariadb.conf.d/99-sp-test.cnf"
+	if err := os.WriteFile(broken, []byte("[mariadbd]\nsp-test-no-such-option=1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	aptGet(t, "install", "--reinstall", "libssl3t64")
+	refreshed(t)
+	for unit, stays := range map[string]bool{closedUnit: true, "mariadb.service": true, otherUnit: false, "nginx.service": false} {
+		if pid := property(t, unit, "MainPID"); property(t, unit, "ActiveState") != "active" || (pid == pids[unit]) != stays {
+			t.Errorf("%s: %s, PID %s, then %s", unit, property(t, unit, "ActiveState"), pids[unit], pid)
+		}
+	}
+	answersPHP(t, closed, "8.4")
+	answersPHP(t, other, "8.4")
+	log := hookLog(t)
+	for _, want := range []string{"not restarting " + closedUnit + ", which would not start again", "not restarting mariadb.service, which uses a replaced"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("the journal lacks %q: %s", want, log)
+		}
+	}
+
+	// The next upgrade finds both in order.
+	if err := os.Remove(broken); err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, closed)
+	aptGet(t, "install", "--reinstall", "libssl3t64")
+	refreshed(t)
+	restarted(t, pids, closedUnit, otherUnit, "nginx.service", "mariadb.service")
+	t.Logf("the journal:\n%s", hookLog(t))
+}
+
 // A PHP that hangs when it is tested must not keep the refresh from ending.
 func TestPHPUpgradeWithAHangingPHP(t *testing.T) {
 	panelWithWeb(t)

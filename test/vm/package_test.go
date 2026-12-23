@@ -5,6 +5,7 @@ package vm
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -712,6 +713,72 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 	}
 	if status, err := exec.Command("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", "simple-panel").Output(); err == nil && string(status) != "not-installed" {
 		t.Errorf("after the purge the package is %s", status)
+	}
+}
+
+// An administrator can forbid package scripts to start and stop services.
+func TestPackageHonoursThePolicyForServices(t *testing.T) {
+	exec.Command("cloud-init", "status", "--wait").Run()
+	if err := os.Remove("/usr/bin/simple-panel"); err != nil {
+		t.Fatal(err)
+	}
+	const policy, asked = "/usr/sbin/policy-rc.d", "/run/sp-test-policy"
+	answer := func(code int) {
+		t.Helper()
+		script := fmt.Sprintf("#!/bin/sh\necho \"$@\" >> %s\nexit %d\n", asked, code)
+		if err := os.WriteFile(policy, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		os.Remove(asked)
+	}
+	t.Cleanup(func() { os.Remove(policy) })
+	wantAsked := func(when string, want ...string) {
+		t.Helper()
+		data, err := os.ReadFile(asked)
+		if err != nil {
+			t.Errorf("%s: %v", when, err)
+		}
+		if got := strings.Split(strings.TrimSpace(string(data)), "\n"); !slices.Equal(got, want) {
+			t.Errorf("%s: the policy was asked %q, want %q", when, got, want)
+		}
+	}
+	started := []string{agentSock + " start", serveSock + " start", agentUnit + " restart", serveUnit + " restart"}
+
+	answer(101)
+	installDeb(t, oldDeb)
+	checkInstalled(t, oldVersion)
+	wantAsked("installation", started...)
+	for _, unit := range panelUnits {
+		if state := property(t, unit, "ActiveState"); state != "inactive" {
+			t.Errorf("%s is %s although the policy forbids to start it", unit, state)
+		}
+		if state := property(t, unit, "UnitFileState"); state != "enabled" {
+			t.Errorf("%s is %s, so it would not start with the system", unit, state)
+		}
+	}
+
+	output(t, "/usr/bin/systemctl", append([]string{"start"}, panelUnits...)...)
+	before := activations(t)
+	answer(101)
+	installDeb(t, newDeb)
+	checkInstalled(t, newVersion)
+	wantAsked("upgrade", started...)
+	time.Sleep(2 * time.Second) // a restart would not be waited for
+	after := activations(t)
+	for _, unit := range panelUnits {
+		if before[unit] == "" || after[unit] != before[unit] {
+			t.Errorf("the policy forbids to restart %s, but it started at %q, then at %q", unit, before[unit], after[unit])
+		}
+	}
+
+	answer(104) // allowed
+	installDeb(t, oldDeb)
+	checkRestarted(t, before, oldVersion)
+
+	answer(101)
+	aptGet(t, "remove", "simple-panel")
+	if state := property(t, serveUnit, "ActiveState"); state != "active" {
+		t.Errorf("%s is %s although the policy forbids to stop it", serveUnit, state)
 	}
 }
 

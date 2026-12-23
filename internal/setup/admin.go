@@ -177,7 +177,7 @@ func (s *Setup) sshAccess(ctx context.Context, name string) (limit string, err e
 	if where == sshd.Always {
 		return "", nil
 	}
-	lines, err := s.sshLines()
+	lines, err := sshd.Lines(s.root)
 	if err != nil {
 		return "", err
 	}
@@ -191,30 +191,30 @@ func (s *Setup) sshAccess(ctx context.Context, name string) (limit string, err e
 		return sshd.Never
 	}
 	for _, line := range lines {
-		if line.match != "" || !strings.EqualFold(line.keyword, directive) {
+		if line.Match != "" || !strings.EqualFold(line.Keyword, directive) {
 			continue
 		}
-		found := fmt.Sprintf("%s has the line %q", line.file, line.text)
+		found := fmt.Sprintf("%s has the line %q", line.File, line.Text)
 		if where == sshd.Sometimes {
-			if slices.ContainsFunc(line.args, func(entry string) bool { return scope(entry) == sshd.Sometimes }) {
+			if slices.ContainsFunc(line.Args, func(entry string) bool { return scope(entry) == sshd.Sometimes }) {
 				return fmt.Sprintf("SSH lets %s in from some addresses only, because %s. Make sure that yours is one of them.", name, found), nil
 			}
 			continue
 		}
 		advice := ""
-		kept := slices.DeleteFunc(slices.Clone(line.args), func(entry string) bool { return scope(entry) == sshd.Always })
+		kept := slices.DeleteFunc(slices.Clone(line.Args), func(entry string) bool { return scope(entry) == sshd.Always })
 		switch {
 		case strings.HasPrefix(directive, "Allow"):
-			advice = fmt.Sprintf("Change it to %q", line.text+" "+groups[0])
+			advice = fmt.Sprintf("Change it to %q", line.Text+" "+groups[0])
 			if directive == "AllowUsers" {
-				advice = fmt.Sprintf("Change it to %q", line.text+" "+name)
+				advice = fmt.Sprintf("Change it to %q", line.Text+" "+name)
 			}
-		case len(kept) == len(line.args):
+		case len(kept) == len(line.Args):
 			continue // another line does it
 		case len(kept) == 0:
 			advice = "The user is all it names, so delete it"
 		default:
-			advice = fmt.Sprintf("Change it to %q", line.keyword+" "+strings.Join(kept, " "))
+			advice = fmt.Sprintf("Change it to %q", line.Keyword+" "+strings.Join(kept, " "))
 		}
 		return "", fmt.Errorf("the SSH server does not let the user %s in: %s. %s. Then run: systemctl reload ssh", name, found, advice)
 	}
@@ -348,6 +348,68 @@ func (s *Setup) hasPassword(name string) (bool, error) {
 	}
 	hash := fields[1]
 	return hash != "" && !strings.HasPrefix(hash, "!") && !strings.HasPrefix(hash, "*"), nil
+}
+
+// checkKeyIsRead refuses an SSH server that would not accept the key of the
+// administrator where addKey puts it. The setup would otherwise end with somebody who
+// cannot log in.
+func (s *Setup) checkKeyIsRead(ctx context.Context, a Answers) error {
+	name := a.AdminUser
+	refuse := func(reason, setting, advice string) error {
+		lines, err := sshd.Lines(s.root)
+		if err != nil {
+			return err
+		}
+		for _, line := range lines {
+			if strings.EqualFold(line.Keyword, setting) {
+				reason += fmt.Sprintf(" (%s has the line %q)", line.File, line.Text)
+			}
+		}
+		return fmt.Errorf("the user %s could not log in with the key: %s. %s. Then run this command again", name, reason, advice)
+	}
+	user, err := s.lookup(name)
+	if err != nil {
+		return err
+	}
+	if user == nil {
+		user = &account{home: "/home/" + name}
+	}
+	conf, err := sshd.Effective(ctx, s.run)
+	if err != nil {
+		return err
+	}
+	if conf, err = sshd.EffectiveFor(ctx, s.run, name, conf.Ports()[0]); err != nil {
+		return err
+	}
+	if conf.Setting("pubkeyauthentication") == "no" {
+		return refuse("the SSH server accepts no keys", "PubkeyAuthentication", "Remove that and run: systemctl reload ssh")
+	}
+	methods := strings.Fields(conf.Setting("authenticationmethods"))
+	if len(methods) > 0 && !slices.Contains(methods, "any") && !slices.Contains(methods, "publickey") {
+		return refuse("the SSH server wants more than a key", "AuthenticationMethods", "Allow publickey alone and run: systemctl reload ssh")
+	}
+	files := strings.Fields(conf.Setting("authorizedkeysfile"))
+	tokens := strings.NewReplacer("%%", "%", "%h", user.home, "%u", name)
+	read := func(file string) bool {
+		file = tokens.Replace(file)
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(user.home, file)
+		}
+		return filepath.Clean(file) == filepath.Join(user.home, authorizedKeys)
+	}
+	if len(files) > 0 && !slices.ContainsFunc(files, read) {
+		return refuse(fmt.Sprintf("the setup puts it into %s of his home directory, and the SSH server reads %s", authorizedKeys, strings.Join(files, " ")),
+			"AuthorizedKeysFile", fmt.Sprintf("Add %s to that line and run: systemctl reload ssh", authorizedKeys))
+	}
+	if conf.Setting("strictmodes") == "no" {
+		return nil
+	}
+	for _, dir := range []string{user.home, filepath.Join(user.home, filepath.Dir(authorizedKeys))} {
+		if info, err := os.Stat(s.at(dir)); err == nil && info.Mode().Perm()&0o022 != 0 {
+			return refuse("others can write to "+dir+", so the SSH server does not trust what is in it", "", "Run: chmod go-w "+dir)
+		}
+	}
+	return nil
 }
 
 // addKey adds a key to those that the user has. It works with the permissions of

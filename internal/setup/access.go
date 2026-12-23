@@ -43,7 +43,7 @@ func (s *Setup) AllowAccess(ctx context.Context, networks []netip.Prefix) error 
 	if err := s.loadFinished(); err != nil {
 		return err
 	}
-	err := agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+	err := s.applyNginx(ctx, func(txn *sysrun.Txn) error {
 		if len(networks) == 0 {
 			return txn.Remove(s.at(allowList))
 		}
@@ -60,6 +60,11 @@ func (s *Setup) AllowAccess(ctx context.Context, networks []netip.Prefix) error 
 	fmt.Fprintf(s.out, "Only these can reach the panel now, and everybody else gets an error:\n%s"+
 		"To let everybody in again: simple-panel access allow --any\n", list(networks))
 	return nil
+}
+
+// applyNginx is agent.ApplyNginx while the agent changes no site.
+func (s *Setup) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) error {
+	return s.exclusively(ctx, s.run, func() error { return agent.ApplyNginx(ctx, s.run, change) })
 }
 
 func list(networks []netip.Prefix) string {
@@ -112,7 +117,7 @@ func (s *Setup) newGatePassword(ctx context.Context) (string, error) {
 	if !strings.HasPrefix(hash, "$6$") || strings.ContainsAny(hash, ":\n") {
 		return "", errors.New("openssl did not return a SHA-512 hash")
 	}
-	return password, agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+	return password, s.applyNginx(ctx, func(txn *sysrun.Txn) error {
 		// Workers of nginx read it for each request.
 		uid, gid := s.owner(0, gid)
 		return txn.WriteOwned(s.at(gatePasswords), []byte(gateUser+":"+hash+"\n"), 0o640, uid, gid)
