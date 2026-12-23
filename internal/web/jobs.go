@@ -34,6 +34,8 @@ type jobView struct {
 	Site     *store.Site // whose last job this is, once it has ended
 	TLSSite  *store.Site // whose certificate it was about, once it has ended
 	DBSite   *store.Site // whose database it was about, once it has ended
+	CronSite *store.Site // whose cron jobs it was about, once it has ended
+	CronRun  int64       // the job that it has started
 	Seen     string      // changes whenever there is something new to show
 	Fragment bool        // the block replaces an earlier one
 }
@@ -72,6 +74,9 @@ func (s *server) jobView(r *http.Request) (jobView, error) {
 			return jobView{}, err
 		}
 		if view.DBSite, err = s.databaseOf(r.Context(), job); err != nil {
+			return jobView{}, err
+		}
+		if err := s.cronSiteOfJob(r, &view); err != nil {
 			return jobView{}, err
 		}
 	}

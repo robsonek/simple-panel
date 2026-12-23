@@ -33,12 +33,14 @@ CREATE TABLE setup_tokens (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX setup_tokens_by_user ON setup_tokens (user_id);
 
--- The status of a site is that of its last job.
+-- The status of a site is that of its last job. Its cron jobs are applied by
+-- jobs of their own, the last of which is cron_job_id.
 CREATE TABLE sites (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     domain      TEXT    NOT NULL COLLATE NOCASE UNIQUE,
     spec        TEXT    NOT NULL CHECK (json_valid(spec)), -- the desired state
     last_job_id INTEGER NOT NULL UNIQUE REFERENCES jobs (id),
+    cron_job_id INTEGER UNIQUE REFERENCES jobs (id), -- NULL until there was one
     created_at  INTEGER NOT NULL,
     updated_at  INTEGER NOT NULL
 ) STRICT;

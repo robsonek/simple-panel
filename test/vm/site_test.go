@@ -1012,6 +1012,8 @@ func remains(t *testing.T, spec api.SiteSpec, uid uint32) []string {
 		"/etc/systemd/system/" + fpmUnit(spec) + ".service", "/etc/systemd/system/" + fpmUnit(spec) + ".socket",
 		"/etc/systemd/system/multi-user.target.wants/" + fpmUnit(spec) + ".service",
 		"/run/" + fpmUnit(spec), "/var/lib/simple-panel/unfinished/" + name,
+		"/etc/cron.d/sp-" + u, "/etc/simple-panel/cron/" + u, "/etc/simple-panel/bin/" + u,
+		"/etc/systemd/system/sp-cron-" + u + ".slice",
 	} {
 		if exists(path)() {
 			left = append(left, path)
@@ -1023,6 +1025,16 @@ func remains(t *testing.T, spec api.SiteSpec, uid uint32) []string {
 		if inFile(path, text)() {
 			left = append(left, path)
 		}
+	}
+	for _, pattern := range []string{"/etc/systemd/system/sp-cron-" + u + "-*", "/run/systemd/transient/sp-cron-" + u + "*"} {
+		units, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, units...)
+	}
+	if loaded := output(t, "/usr/bin/systemctl", "list-units", "--all", "--plain", "--no-legend", "sp-cron-"+u+"-*"); loaded != "" {
+		left = append(left, loaded)
 	}
 	if load := property(t, fpmUnit(spec)+".service", "LoadState"); load != "not-found" {
 		left = append(left, "unit "+load)
@@ -1089,10 +1101,13 @@ func TestDeleteRemovesEverything(t *testing.T) {
 		}
 	}
 
+	needCron(t)
 	spec := phpSpec(t, "gone.test", "8.4")
 	mustApply(t, spec)
 	uid := siteUser(t, spec).Uid
 	hostile(spec)
+	applyCron(t, spec, cronJobSpec(t, 1, "* * * * *", "trap '' TERM; sleep 1000"), cronJobSpec(t, 2, "@daily", "true"))
+	startCron(t, spec, 1)
 	// Once is enough, because systemd gives it 5 s to end.
 	php(t, spec, `nohup perl -e '$SIG{TERM}="IGNORE"; sleep 1000' >/dev/null 2>&1 &`)
 
@@ -1132,6 +1147,8 @@ func TestDeleteRemovesEverything(t *testing.T) {
 		}
 		uid = next
 		hostile(spec)
+		applyCron(t, spec, cronJobSpec(t, int64(10+i), "* * * * *", "sleep 1000"))
+		startCron(t, spec, int64(10+i))
 		if killWhen(t, a, point, func() { call[struct{}](t, api.OpSiteDelete, api.SiteRef{Domain: spec.Domain}) }) {
 			hit++
 		} else {

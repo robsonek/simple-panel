@@ -268,6 +268,9 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.configure(ctx, spec, uid, p); err != nil {
 		return struct{}{}, err
 	}
+	if err := a.followCron(ctx, spec, uid); err != nil {
+		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
+	}
 	a.certifyApplied(ctx, spec, p)
 	return struct{}{}, nil
 }
@@ -555,6 +558,10 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		if err := add(a.checkOwner(phpLog(spec.Domain), phpLogMode, uid, uid)); err != nil {
 			return nil, err
 		}
+	}
+
+	if err := a.cronDrift(spec, uid, add); err != nil {
+		return nil, err
 	}
 
 	service := fpmUnit(user) + ".service"

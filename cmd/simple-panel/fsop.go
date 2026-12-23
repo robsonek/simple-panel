@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -14,7 +15,8 @@ import (
 
 const fsopUsage = `usage: simple-panel fsop mkdir-all  DIR PATH MODE
        simple-panel fsop write-file DIR PATH MODE SIZE  (content on stdin)
-       simple-panel fsop read-tail  DIR PATH LIMIT      (content on stdout)`
+       simple-panel fsop read-tail  DIR PATH LIMIT      (content on stdout)
+       simple-panel fsop remove     DIR PATH`
 
 // fsop is the child process behind sysrun.SiteFS. It performs one operation on
 // PATH inside the site directory DIR and never leaves DIR, whatever symbolic
@@ -66,6 +68,8 @@ func parseFsop(args []string) (op fsopArgs, ok bool) {
 		mode, size = rest[0], rest[1]
 	case op.name == "read-tail" && len(rest) == 1:
 		mode, size = "0", rest[0]
+	case op.name == "remove" && len(rest) == 0:
+		mode, size = "0", "0"
 	default:
 		return op, false
 	}
@@ -86,12 +90,19 @@ func (op fsopArgs) run(root *os.Root, stdin io.Reader, stdout io.Writer) error {
 	// Holding on to the parent keeps the steps of an operation in one directory
 	// even if its path is changed meanwhile.
 	parent, err := root.OpenRoot(filepath.Dir(op.path) + "/.")
+	if op.name == "remove" && errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	defer parent.Close()
 	name := filepath.Base(op.path)
-	if op.name == "write-file" {
+	if op.name == "remove" {
+		if err = parent.Remove(name); errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+	} else if op.name == "write-file" {
 		err = writeFile(parent, name, op.mode, op.size, stdin)
 	} else {
 		err = readTail(parent, name, op.size, stdout)

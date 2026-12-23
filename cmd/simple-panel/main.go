@@ -55,6 +55,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return hookCommand(context.Background(), args[1:], stdout, stderr)
 	case "setup-link": // internal, started by package setup
 		return setupLink(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
+	case "cron-run": // internal, started by the unit of a cron job
+		return cronRunCommand(min(os.Getuid(), os.Geteuid()), args[1:], stderr)
 	case "fsop": // internal, started by sysrun.SiteFS
 		return fsop(min(os.Getuid(), os.Geteuid()), args[1:], stdin, stdout, stderr)
 	default:

@@ -514,21 +514,14 @@ type processState struct {
 func (a *Agent) mainProcesses(ctx context.Context, units []string) (map[string]processState, error) {
 	ctx, cancel := context.WithTimeout(ctx, checkLimit)
 	defer cancel()
-	res, err := a.run.Run(ctx, sysrun.Cmd{
-		Path: systemctl, Args: append([]string{"show", "--property=Id,ActiveState,SubState,MainPID"}, units...),
-	})
+	shown, err := a.showUnits(ctx, "Id,ActiveState,SubState,MainPID", units)
 	if err != nil {
-		return nil, withStderr(err)
+		return nil, err
 	}
 	states := map[string]processState{}
-	for block := range strings.SplitSeq(res.Stdout, "\n\n") {
-		properties := map[string]string{}
-		for line := range strings.Lines(block) {
-			key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
-			properties[key] = value
-		}
+	for name, properties := range shown {
 		pid, _ := strconv.Atoi(properties["MainPID"])
-		states[properties["Id"]] = processState{unitState{active: properties["ActiveState"], sub: properties["SubState"]}, pid}
+		states[name] = processState{unitState{active: properties["ActiveState"], sub: properties["SubState"]}, pid}
 	}
 	return states, nil
 }

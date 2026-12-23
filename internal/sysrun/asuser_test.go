@@ -105,6 +105,9 @@ func TestSiteFSRejectsBeforeStartingAnything(t *testing.T) {
 	if _, err := s.ReadTail(t.Context(), "x", -1); err == nil {
 		t.Error("ReadTail accepted a negative limit")
 	}
+	if err := s.Remove(t.Context(), "../x"); err == nil {
+		t.Error("Remove accepted a path outside")
+	}
 	if n := len(fake.Calls()); n != 0 {
 		t.Errorf("%d programs were started", n)
 	}

@@ -1,0 +1,25 @@
+{{/* What the PHP of a site and its cron jobs have in common. */ -}}
+
+{{define "limits" -}}
+TasksMax=1024
+# When memory runs out, this site has to go before nginx, MariaDB and the panel.
+MemoryMax=75%
+{{- end}}
+
+{{/* Argument: Home and LogDir of the site. */ -}}
+{{define "sandbox" -}}
+{{template "limits"}}
+OOMScoreAdjust=500
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths={{.Home}} {{.LogDir}}
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# Hides the processes of other users. systemd would still show them, with their
+# arguments, over the system bus. Outside of these services, in SSH sessions,
+# they are visible: secrets never belong in arguments.
+ProtectProc=invisible
+InaccessiblePaths=-/run/dbus
+RestrictSUIDSGID=yes
+{{- end}}

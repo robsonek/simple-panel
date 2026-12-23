@@ -1,0 +1,433 @@
+package agent
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+func cronJob(t *testing.T, id int64, schedule, command string, enabled bool) api.CronJob {
+	t.Helper()
+	s, err := ident.ParseCronExpr(schedule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api.CronJob{ID: id, Schedule: s, Command: command, Enabled: enabled}
+}
+
+// cronServer is a server that has cron.
+func cronServer(t *testing.T) *server {
+	t.Helper()
+	s := newServer(t)
+	s.write("/etc/cron.d/.placeholder", "")
+	s.running["cron.service"] = true
+	return s
+}
+
+func (s *server) applyCron(spec api.SiteSpec, jobs ...api.CronJob) error {
+	_, err := s.Agent.applyCron(s.t.Context(), api.CronApply{Site: spec.Domain, User: spec.User, Jobs: jobs}, func(string) {})
+	return err
+}
+
+func (s *server) mustApplyCron(spec api.SiteSpec, jobs ...api.CronJob) {
+	s.t.Helper()
+	if err := s.applyCron(spec, jobs...); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// files returns the names in a directory, or "-" if there is none.
+func (s *server) files(dir string) string {
+	s.t.Helper()
+	entries, err := os.ReadDir(s.at(dir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "-"
+	}
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Name() != ".placeholder" {
+			names = append(names, e.Name())
+		}
+	}
+	return strings.Join(names, " ")
+}
+
+func (s *server) cronUnits() []string {
+	s.t.Helper()
+	paths, err := filepath.Glob(s.at(unitDir + "/sp-cron-*"))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for i, p := range paths {
+		paths[i] = filepath.Base(p)
+	}
+	return paths
+}
+
+const secretCommand = `echo "100% $(id)" >> log; MARKER-OF-THE-COMMAND`
+
+func TestCronApplyWritesScheduleAndUnitsButNoCommand(t *testing.T) {
+	s := cronServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.reset()
+	s.mustApplyCron(spec, cronJob(t, 3, "*/5 * * * *", secretCommand, true), cronJob(t, 4, "@daily", "true", false), cronJob(t, 12, "@weekly", "true", true))
+
+	user := spec.User.String()
+	unit := func(id string) string { return "sp-cron-" + user + "-" + id + ".service" }
+	want := "# Managed by simple-panel; changes are overwritten.\n" +
+		"*/5 * * * * root /usr/bin/systemctl start --no-block " + unit("3") + "\n" +
+		"@weekly root /usr/bin/systemctl start --no-block " + unit("12") + "\n"
+	if got := s.read("/etc/cron.d/sp-" + user); got != want {
+		t.Errorf("cron.d:\n%s\nwant\n%s", got, want)
+	}
+	golden(t, "cron.service", []byte(s.read(unitDir+"/"+unit("3"))))
+	golden(t, "cron.slice", []byte(s.read(unitDir+"/sp-cron-"+user+".slice")))
+	for path, content := range s.snapshot() {
+		if strings.Contains(content, "MARKER") && path != "/etc/simple-panel/cron/"+user+"/3.json" {
+			t.Errorf("%s holds the command", path)
+		}
+	}
+	var stored api.CronJob
+	if err := json.Unmarshal([]byte(s.read("/etc/simple-panel/cron/"+user+"/3.json")), &stored); err != nil || stored != cronJob(t, 3, "*/5 * * * *", secretCommand, true) {
+		t.Errorf("stored job %+v, %v", stored, err)
+	}
+	for path, mode := range map[string]fs.FileMode{
+		"/etc/simple-panel/cron":                     fs.ModeDir | 0o711,
+		"/etc/simple-panel/cron/" + user:             fs.ModeDir | 0o750,
+		"/etc/simple-panel/cron/" + user + "/3.json": 0o640,
+		"/etc/simple-panel/bin":                      fs.ModeDir | 0o711,
+		"/etc/simple-panel/bin/" + user:              fs.ModeDir | 0o750,
+		"/etc/cron.d/sp-" + user:                     0o644,
+		unitDir + "/" + unit("3"):                    0o644,
+	} {
+		info, err := os.Lstat(s.at(path))
+		if err != nil || info.Mode() != mode {
+			t.Errorf("%s: %v, %v, want %v", path, info, err, mode)
+		}
+	}
+	if target, err := os.Readlink(s.at("/etc/simple-panel/bin/" + user + "/php")); target != "/usr/bin/php8.3" {
+		t.Errorf("php is %q, %v", target, err)
+	}
+	if got := s.lines(); !slices.Equal(got, []string{systemctl + " daemon-reload"}) {
+		t.Errorf("calls %q", got)
+	}
+	if state := s.status(spec); len(state.Drift) > 0 {
+		t.Errorf("drift %q", state.Drift)
+	}
+
+	// The same again changes nothing, also after an interruption at any point.
+	before := s.snapshot()
+	os.Remove(s.at("/etc/cron.d/sp-" + user))
+	os.Remove(s.at(unitDir + "/" + unit("12")))
+	if state := s.status(spec); len(state.Drift) != 2 {
+		t.Errorf("drift %q", state.Drift)
+	}
+	s.mustApplyCron(spec, cronJob(t, 3, "*/5 * * * *", secretCommand, true), cronJob(t, 4, "@daily", "true", false), cronJob(t, 12, "@weekly", "true", true))
+	for path, content := range s.snapshot() {
+		if before[path] != content {
+			t.Errorf("%s differs after applying again", path)
+		}
+	}
+	if s.read("/etc/cron.d/sp-"+user) != want {
+		t.Error("cron.d was not restored")
+	}
+}
+
+func TestCronApplyRemovesWhatIsGone(t *testing.T) {
+	s := cronServer(t)
+	spec, other := phpSite(t, "a.test"), phpSite(t, "b.test")
+	s.apply(spec)
+	s.apply(other)
+	s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true), cronJob(t, 2, "@daily", "true", true))
+	s.mustApplyCron(other, cronJob(t, 3, "@daily", "true", true))
+	user := spec.User.String()
+	s.write("/var/www/a.test/.sp/cron/1.json", "{}")
+	s.write("/var/www/a.test/.sp/cron/1.log", "x")
+	s.reset()
+
+	// Job 1 goes, job 2 gets another schedule.
+	s.mustApplyCron(spec, cronJob(t, 2, "@hourly", "true", true))
+	one, two := "sp-cron-"+user+"-1.service", "sp-cron-"+user+"-2.service"
+	lines := s.lines()
+	if !slices.Contains(lines, systemctl+" stop "+one) || slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, "stop") && strings.Contains(l, two) }) {
+		t.Errorf("a removed job is stopped and a changed one is not: %q", lines)
+	}
+	if got := s.files("/etc/simple-panel/cron/" + user); got != "2.json" {
+		t.Errorf("records %q", got)
+	}
+	if got := s.files("/var/www/a.test/.sp/cron"); got != "" {
+		t.Errorf("results %q", got)
+	}
+	if units := s.cronUnits(); slices.Contains(units, one) || !slices.Contains(units, two) {
+		t.Errorf("units %q", units)
+	}
+
+	// The last one.
+	s.mustApplyCron(spec)
+	if got := s.files("/etc/simple-panel/cron/" + user); got != "-" {
+		t.Errorf("records %q", got)
+	}
+	if ok, _ := s.exists("/etc/cron.d/sp-" + user); ok {
+		t.Error("cron.d stayed")
+	}
+	for _, unit := range s.cronUnits() {
+		if strings.Contains(unit, user) {
+			t.Errorf("%s stayed", unit)
+		}
+	}
+	s.mustApplyCron(spec)
+	if got := s.files("/etc/simple-panel/cron/" + other.User.String()); got != "3.json" || len(s.cronUnits()) != 2 {
+		t.Errorf("the other site has %q and the units %q", got, s.cronUnits())
+	}
+}
+
+func TestCronApplyRefuses(t *testing.T) {
+	s := cronServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.reset()
+	good := cronJob(t, 1, "@daily", "true", true)
+	bad := func(change func(*api.CronJob)) []api.CronJob {
+		j := good
+		change(&j)
+		return []api.CronJob{j}
+	}
+	many := make([]api.CronJob, api.MaxCronJobs+1)
+	for i := range many {
+		many[i] = cronJob(t, int64(i+1), "@daily", "true", true)
+	}
+	other := phpSite(t, "b.test")
+	for name, req := range map[string]api.CronApply{
+		"a new line":      {Site: spec.Domain, User: spec.User, Jobs: bad(func(j *api.CronJob) { j.Command = "true\n* * * * * root id" })},
+		"no command":      {Site: spec.Domain, User: spec.User, Jobs: bad(func(j *api.CronJob) { j.Command = "" })},
+		"no ID":           {Site: spec.Domain, User: spec.User, Jobs: bad(func(j *api.CronJob) { j.ID = 0 })},
+		"an ID twice":     {Site: spec.Domain, User: spec.User, Jobs: []api.CronJob{good, good}},
+		"too many":        {Site: spec.Domain, User: spec.User, Jobs: many},
+		"another's user":  {Site: spec.Domain, User: other.User, Jobs: []api.CronJob{good}},
+		"no such site":    {Site: other.Domain, User: other.User, Jobs: []api.CronJob{good}},
+		"a site too long": {Site: domain(t, strings.Repeat(strings.Repeat("a", 60)+".", 4)+"test"), User: spec.User},
+	} {
+		_, err := s.Agent.applyCron(t.Context(), req, func(string) {})
+		var reported *rpc.Error
+		if !errors.As(err, &reported) || reported.Code != rpc.CodeInvalid && reported.Code != rpc.CodeConflict {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if len(s.lines()) != 0 || len(s.cronUnits()) != 0 {
+		t.Errorf("something happened: %q %q", s.lines(), s.cronUnits())
+	}
+
+	// Without cron on the server.
+	if err := os.RemoveAll(s.at("/etc/cron.d")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.applyCron(spec, good); err == nil || !strings.Contains(err.Error(), "cron is not installed") {
+		t.Errorf("without cron: %v", err)
+	}
+}
+
+func TestSiteApplyKeepsCronAndPHPRight(t *testing.T) {
+	s := cronServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true))
+	user := spec.User.String()
+	link := "/etc/simple-panel/bin/" + user + "/php"
+	phpIs := func(want string) {
+		t.Helper()
+		if target, _ := os.Readlink(s.at(link)); target != want {
+			t.Errorf("php is %q, want %q", target, want)
+		}
+	}
+	phpIs("/usr/bin/php8.3")
+
+	spec.PHP.Version, _ = ident.ParsePHPVersion("8.5")
+	s.apply(spec)
+	phpIs("/usr/bin/php8.5")
+
+	// Disabled: nothing starts, and what runs is stopped.
+	spec.Enabled = false
+	s.reset()
+	s.apply(spec)
+	unit := "sp-cron-" + user + "-1.service"
+	if ok, _ := s.exists("/etc/cron.d/sp-" + user); ok {
+		t.Error("a disabled site has cron.d")
+	}
+	if !slices.Contains(s.lines(), systemctl+" stop "+unit) {
+		t.Errorf("the job was not stopped: %q", s.lines())
+	}
+	if got := s.files("/etc/simple-panel/cron/" + user); got != "1.json" || !slices.Contains(s.cronUnits(), unit) {
+		t.Errorf("the job was lost: %q %q", got, s.cronUnits())
+	}
+	if _, err := s.runCron(t.Context(), api.CronRef{Site: spec.Domain, ID: 1}, func(string) {}); err == nil || !strings.Contains(err.Error(), "disabled") {
+		t.Errorf("run on a disabled site: %v", err)
+	}
+	spec.Enabled = true
+	s.apply(spec)
+	if !strings.Contains(s.read("/etc/cron.d/sp-"+user), unit) {
+		t.Error("the job does not come back")
+	}
+	if state := s.status(spec); len(state.Drift) > 0 {
+		t.Errorf("drift %q", state.Drift)
+	}
+
+	// Without PHP there is no php of the site.
+	spec.Kind, spec.PHP = api.KindStatic, nil
+	s.apply(spec)
+	if ok, _ := s.exists(link); ok {
+		t.Error("php stayed")
+	}
+	if state := s.status(spec); len(state.Drift) > 0 {
+		t.Errorf("drift %q", state.Drift)
+	}
+}
+
+func TestDeleteSiteRemovesCron(t *testing.T) {
+	s := cronServer(t)
+	spec, other := phpSite(t, "a.test"), phpSite(t, "b.test")
+	s.apply(spec)
+	s.apply(other)
+	s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true))
+	s.mustApplyCron(other, cronJob(t, 2, "@daily", "true", true))
+	s.reset()
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	user := spec.User.String()
+	if !slices.Contains(s.lines(), systemctl+" stop sp-cron-"+user+"-1.service") {
+		t.Errorf("the job was not stopped: %q", s.lines())
+	}
+	for _, path := range []string{"/etc/cron.d/sp-" + user, "/etc/simple-panel/cron/" + user, "/etc/simple-panel/bin/" + user, unitDir + "/sp-cron-" + user + ".slice"} {
+		if ok, _ := s.exists(path); ok {
+			t.Errorf("%s stayed", path)
+		}
+	}
+	if units := s.cronUnits(); len(units) != 2 || strings.Contains(strings.Join(units, " "), user) {
+		t.Errorf("units %q", units)
+	}
+}
+
+func TestCronRunNow(t *testing.T) {
+	s := cronServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", false))
+	unit := "sp-cron-" + spec.User.String() + "-1.service"
+	run := func(id int64) error {
+		s.reset()
+		_, err := s.runCron(t.Context(), api.CronRef{Site: spec.Domain, ID: id}, func(string) {})
+		return err
+	}
+	// Also a disabled job, to try it out.
+	if err := run(1); err != nil || !slices.Equal(s.lines(), []string{systemctl + " start --no-block " + unit}) {
+		t.Errorf("run: %q, %v", s.lines(), err)
+	}
+	if err := run(2); err == nil || len(s.lines()) != 0 {
+		t.Errorf("a job that does not exist: %q, %v", s.lines(), err)
+	}
+	s.states[unit] = "activating start"
+	if err := run(1); err != nil || len(s.lines()) != 0 {
+		t.Errorf("a running job: %q, %v", s.lines(), err)
+	}
+	delete(s.states, unit)
+	delete(s.running, unit) // it has ended
+	s.fail["start --no-block"] = "Unit is masked."
+	if err := run(1); err == nil || !strings.Contains(err.Error(), "masked") {
+		t.Errorf("a failing start: %v", err)
+	}
+}
+
+func TestCronStatus(t *testing.T) {
+	s := cronServer(t)
+	s.now = func() time.Time { return time.Date(2026, 12, 23, 10, 0, 30, 0, time.UTC) }
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyCron(spec,
+		cronJob(t, 1, "*/5 * * * *", "true", true), cronJob(t, 2, "@daily", "true", false),
+		cronJob(t, 3, "@daily", "true", true), cronJob(t, 4, "@daily", "true", true))
+	user := spec.User.String()
+	unit := func(id int) string { return "sp-cron-" + user + "-" + strconv.Itoa(id) + ".service" }
+	s.write("/var/www/a.test/.sp/cron/1.json", `{"Start":"2026-12-23T09:55:00Z","End":"2026-12-23T09:55:02Z","ExitCode":3}`)
+	s.write("/var/www/a.test/.sp/cron/1.log", "output of 1")
+	// What a hostile site may write.
+	s.write("/var/www/a.test/.sp/cron/2.json", `{"Start":"9999-01-01T00:00:00Z","End":"2026-12-23T09:00:00Z","ExitCode":-5,"Signal":100000,"Error":"`+strings.Repeat("x", 1000)+`\u001b"}`)
+	s.write("/var/www/a.test/.sp/cron/3.json", `{`)
+	s.write("/var/www/a.test/.sp/cron/4.json", `{"Error":"`+strings.Repeat("x", 1<<20)+`"}`)
+	s.write("/var/www/a.test/.sp/cron/4.log", strings.Repeat("y", 1<<20))
+	s.states[unit(1)] = "activating start"
+	s.states[unit(3)] = "failed failed"
+	s.reset()
+
+	status, err := s.cronStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Problem != "" || status.Zone == "" || len(status.Jobs) != 4 {
+		t.Fatalf("%+v", status)
+	}
+	one, two, three, four := status.Jobs[0], status.Jobs[1], status.Jobs[2], status.Jobs[3]
+	if !one.Running || one.Last == nil || one.Last.ExitCode != 3 || one.Next.IsZero() || one.Next.Minute()%5 != 0 {
+		t.Errorf("job 1: %+v %+v", one, one.Last)
+	}
+	if l := two.Last; l == nil || !l.Start.IsZero() || l.ExitCode != 0 || l.Signal != 0 || len(l.Error) > 210 || strings.Contains(l.Error, "\x1b") || !two.Next.IsZero() {
+		t.Errorf("job 2: %+v %+v", two, l)
+	}
+	if three.Last != nil || three.Running || !strings.Contains(three.Problem, unit(3)) {
+		t.Errorf("job 3: %+v", three)
+	}
+	if four.Last != nil {
+		t.Errorf("job 4: %+v", four.Last)
+	}
+	// Only the site reads its own files, with a limit.
+	for _, c := range s.Calls() {
+		if c.Path == "/usr/bin/simple-panel" && (c.As == nil || *c.As != (sysrun.Cred{UID: 20000, GID: 20000})) {
+			t.Errorf("%v as %v", c.Args, c.As)
+		}
+	}
+
+	out, err := s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 4}, nil)
+	if err != nil || len(out.Output) != api.CronOutputLimit {
+		t.Errorf("output of 4: %d bytes, %v", len(out.Output), err)
+	}
+	out, err = s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 1}, nil)
+	if err != nil || string(out.Output) != "output of 1" || !out.Running || out.Zone == "" {
+		t.Errorf("output of 1: %q %+v, %v", out.Output, out, err)
+	}
+	if _, err := s.cronOutput(t.Context(), api.CronRef{Site: spec.Domain, ID: 9}, nil); err == nil {
+		t.Error("output of a job that does not exist")
+	}
+
+	delete(s.running, "cron.service")
+	if status, err = s.cronStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil); err != nil || !strings.Contains(status.Problem, "cron daemon") {
+		t.Errorf("without the daemon: %q, %v", status.Problem, err)
+	}
+}
+
+// Upgrades of packages restart what runs replaced files. A job is not one of
+// these: it ends by itself and starts again with the new files.
+func TestRefreshLeavesCronJobsAlone(t *testing.T) {
+	s := upgraded(t)
+	s.write(unitDir+"/sp-cron-a-1.service", "[Service]\nExecStart=/usr/bin/simple-panel cron-run 1\n")
+	s.write(unitDir+"/sp-cron-a.slice", "[Slice]\n")
+	s.process("sp-cron-a-1.service", 21, "r-xp /usr/bin/php8.3 (deleted)")
+	did, reported := s.refresh()
+	if len(restarts(did)) != 0 || strings.Contains(strings.Join(append(did, reported...), " "), "sp-cron") {
+		t.Errorf("did %q, reported %q", did, reported)
+	}
+}

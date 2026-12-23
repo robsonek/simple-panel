@@ -1,0 +1,118 @@
+package api
+
+import (
+	"fmt"
+	"path"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/ident"
+)
+
+// Operations on the scheduled jobs of sites. A job runs as the user of its site.
+const (
+	// OpCronApply takes a CronApply with all jobs of a site, and removes the
+	// others. Jobs of a disabled site are kept, but do not run.
+	OpCronApply = "cron.apply"
+
+	// OpCronRun takes a CronRef and starts the job now, unless it runs already.
+	// It does not wait for the job to end.
+	OpCronRun = "cron.run"
+
+	// OpCronStatus takes a SiteRef and returns a CronStatus.
+	OpCronStatus = "cron.status"
+
+	// OpCronOutput takes a CronRef and returns a CronOutput.
+	OpCronOutput = "cron.output"
+)
+
+const (
+	// MaxCronJobs is how many jobs a site can have.
+	MaxCronJobs = 50
+
+	// CronOutputLimit is how much of the end of a job's output is kept.
+	CronOutputLimit = 64 << 10
+
+	// CronRunLimit is the largest a stored CronRun can be.
+	CronRunLimit = 4 << 10
+
+	// CronDir holds what the agent knows about the jobs, a directory per user
+	// with a CronJob per file. The user may read it.
+	CronDir = "/etc/simple-panel/cron"
+
+	// SiteBinDir holds a directory per user that is first in the PATH of its
+	// jobs. Only root can change it.
+	SiteBinDir = "/etc/simple-panel/bin"
+
+	// CronResultDir is where the results of jobs are, below the directory of the
+	// site. It belongs to the site, so whatever is read there is untrusted.
+	CronResultDir = ident.PanelDir + "/cron"
+)
+
+// CronJobFile is the name of the file of a job in its directory below CronDir.
+func CronJobFile(id int64) string { return fmt.Sprintf("%d.json", id) }
+
+// CronRunFile is where the CronRun of a job is, below the directory of the site,
+// and CronLogFile where the end of its output is.
+func CronRunFile(id int64) string { return path.Join(CronResultDir, fmt.Sprintf("%d.json", id)) }
+func CronLogFile(id int64) string { return path.Join(CronResultDir, fmt.Sprintf("%d.log", id)) }
+
+// CronJob is a command that runs at certain times.
+type CronJob struct {
+	ID       int64 // positive, never used again
+	Schedule ident.CronExpr
+	Command  string // one line, see ident.CheckCronCommand
+	Enabled  bool   // runs at the times of Schedule
+}
+
+// CronApply has all jobs of a site.
+type CronApply struct {
+	Site ident.Domain
+	User ident.SiteUser // ident.DeriveSiteUser(Site)
+	Jobs []CronJob
+}
+
+// CronRef names a job of a site.
+type CronRef struct {
+	Site ident.Domain
+	ID   int64
+}
+
+// CronRun describes the last run of a job. The site can write it, so nothing in
+// it is certain.
+type CronRun struct {
+	Start     time.Time
+	End       time.Time // zero while it runs, or if it could not be recorded
+	ExitCode  int       // if it ended by itself
+	Signal    int       // that ended it, or 0
+	Truncated bool      // the output was longer than CronOutputLimit
+	Error     string    // why the command could not be run
+}
+
+// CronStatus describes the jobs of a site as they are on the server.
+type CronStatus struct {
+	// Problem says why no job starts at its time, or is empty.
+	Problem string
+	// Zone is the name of the time zone of the server, in which schedules are.
+	Zone string
+	Jobs []CronJobStatus // sorted by ID
+}
+
+// CronJobStatus describes one job.
+type CronJobStatus struct {
+	ID      int64
+	Running bool
+	// Last is the last run, nil if there was none or it cannot be read.
+	Last *CronRun
+	// Problem says what systemd reports to be wrong with the job, or is empty.
+	Problem string
+	// Next is when cron starts it next, in the time zone of the server; zero if
+	// it does not.
+	Next time.Time
+}
+
+// CronOutput is the last run of a job and the end of what it wrote.
+type CronOutput struct {
+	CronJobStatus
+	Zone   string
+	Output []byte // at most CronOutputLimit bytes, whatever the job wrote
+}

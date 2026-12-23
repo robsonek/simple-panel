@@ -87,3 +87,13 @@
     "hint" "Scheme, host and port, for example http://127.0.0.1:3000")}}
 </fieldset>
 {{- end}}
+
+{{/* The fields of a cron job. Argument: a cronForm. */}}
+{{define "cron-fields" -}}
+{{template "select" (args "name" "preset" "label" "Common schedules" "options" .Presets "optional" true)}}
+{{template "field" (args "name" "schedule" "label" "Schedule" "value" .Schedule "maxlength" 256 "autocomplete" "off" "optional" true "error" .Errors.schedule
+  "hint" "Five fields: minute, hour, day of month, month, day of week. For example 30 2 * * * is every day at 02:30.")}}
+{{template "field" (args "name" "command" "label" "Command" "value" .Command "maxlength" 4096 "autocomplete" "off" "error" .Errors.command
+  "hint" "One line, run by bash.")}}
+{{template "checkbox" (args "name" "enabled" "label" "Runs at the times of the schedule" "checked" .Enabled "optional" true)}}
+{{- end}}

@@ -259,3 +259,32 @@ func TestFsopRefusesRoot(t *testing.T) {
 		t.Errorf("exit status %d, stderr %q, want a refusal", code, stderr.String())
 	}
 }
+
+func TestFsopRemoves(t *testing.T) {
+	s, root, site := newSite(t)
+	outside := filepath.Join(root, "outside")
+	if err := os.WriteFile(outside, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(site, "f"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(root, filepath.Join(site, "up")); err != nil {
+		t.Fatal(err)
+	}
+	// The second time there is nothing left, and no directory either.
+	for _, rel := range []string{"f", "f", "no/such/file"} {
+		if err := s.Remove(t.Context(), rel); err != nil {
+			t.Errorf("Remove(%q): %v", rel, err)
+		}
+	}
+	if err := s.Remove(t.Context(), "up/outside"); err == nil {
+		t.Error("Remove went outside")
+	}
+	if got := names(t, root); got != "outside site" {
+		t.Errorf("the directory above contains %q", got)
+	}
+	if got := names(t, site); got != "up" {
+		t.Errorf("the site directory contains %q", got)
+	}
+}

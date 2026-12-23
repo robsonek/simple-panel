@@ -32,7 +32,7 @@ type streams struct {
 	stdout, stderr *output
 }
 
-// connect sets the streams of cmd. After cmd was started, start and finish must
+// connect sets the streams of cmd. A nil stderr goes where stdout goes. After cmd was started, start and finish must
 // follow; if that failed, close.
 func connect(cmd *exec.Cmd, stdin io.Reader, stdout, stderr io.Writer) (_ *streams, err error) {
 	s := &streams{}
@@ -56,6 +56,10 @@ func connect(cmd *exec.Cmd, stdin io.Reader, stdout, stderr io.Writer) (_ *strea
 			return nil, err
 		}
 		cmd.Stdout = s.stdout.write
+	}
+	if stderr == nil {
+		cmd.Stderr = cmd.Stdout
+		return s, nil
 	}
 	if s.stderr, err = newOutput(stderr); err != nil {
 		return nil, err
@@ -84,7 +88,9 @@ func (s *streams) start() {
 	if s.stdout != nil {
 		s.stdout.start()
 	}
-	s.stderr.start()
+	if s.stderr != nil {
+		s.stderr.start()
+	}
 }
 
 // finish ends the copying after the program has ended. The output gets
@@ -99,7 +105,10 @@ func (s *streams) finish(ctx context.Context) (stdinErr, stdoutErr, stderrErr er
 	if s.stdout != nil {
 		stdoutErr = s.stdout.finish(limit)
 	}
-	return stdinErr, stdoutErr, s.stderr.finish(limit)
+	if s.stderr != nil {
+		stderrErr = s.stderr.finish(limit)
+	}
+	return stdinErr, stdoutErr, stderrErr
 }
 
 // input feeds a Reader to the stdin of a program.

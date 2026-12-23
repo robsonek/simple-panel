@@ -1,0 +1,8 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# The limits of each job hold for all jobs of the site together as well.
+[Unit]
+Description=Cron jobs of {{.Domain}}
+
+[Slice]
+{{template "limits"}}

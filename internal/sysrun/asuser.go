@@ -74,6 +74,12 @@ func (s SiteFS) WriteFile(ctx context.Context, rel string, data []byte, mode fs.
 	})
 }
 
+// Remove deletes a file, a link or an empty directory. It is not an error if
+// there is nothing.
+func (s SiteFS) Remove(ctx context.Context, rel string) error {
+	return s.fsop(ctx, "remove", rel, Cmd{})
+}
+
 // ReadTail returns the last maxBytes bytes of a regular file, or all of it if
 // it is shorter.
 func (s SiteFS) ReadTail(ctx context.Context, rel string, maxBytes int64) ([]byte, error) {

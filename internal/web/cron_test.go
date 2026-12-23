@@ -1,0 +1,423 @@
+package web
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// cronPanel is a sitesPanel whose agent knows about cron jobs.
+type cronPanel struct {
+	*panel
+	cronState api.CronStatus
+	output    api.CronOutput
+}
+
+func newCronPanel(t *testing.T) *cronPanel {
+	t.Helper()
+	p := &cronPanel{panel: sitesPanel(t), cronState: api.CronStatus{Zone: "Europe/Warsaw"}}
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		switch op {
+		case api.OpPHPList:
+			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
+		case api.OpSiteStatus:
+			return api.SiteState{Exists: true}, nil
+		case api.OpCronStatus:
+			return p.cronState, nil
+		case api.OpCronOutput:
+			return p.output, nil
+		}
+		return nil, nil
+	})
+	return p
+}
+
+func (p *cronPanel) onServer(change func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	change()
+}
+
+func (p *cronPanel) cron(site store.Site) store.CronList {
+	p.t.Helper()
+	list, err := p.Store.CronJobs(p.t.Context(), site.ID)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return list
+}
+
+// open returns a site and the path of its Cron tab.
+func (p *cronPanel) open(name string, fields ...string) (store.Site, string) {
+	p.t.Helper()
+	site := p.activeSite(name, fields...)
+	return site, sitePath(site) + "/cron"
+}
+
+// add sends the form for a new job and ends the job that applies it.
+func (p *cronPanel) add(path, schedule, command string) {
+	p.t.Helper()
+	res := p.change(p.get(path), path, "schedule", schedule, "command", command)
+	if res.StatusCode != 303 {
+		p.t.Fatalf("add: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+}
+
+func (p *cronPanel) lastJob() (store.Job, string) {
+	p.t.Helper()
+	jobs, err := p.Store.RecentJobs(p.t.Context(), 1)
+	if err != nil || len(jobs) != 1 {
+		p.t.Fatal(jobs, err)
+	}
+	return jobs[0], string(jobs[0].Payload)
+}
+
+func TestCronTabOfEveryKindOfSite(t *testing.T) {
+	for _, fields := range [][]string{
+		{"kind", "static"},
+		{"kind", "php"},
+		{"kind", "proxy", "proxy", "http://127.0.0.1:3000"},
+	} {
+		p := newCronPanel(t)
+		site, path := p.open("a.example", fields...)
+		page := p.get(path)
+		if page.StatusCode != 200 {
+			t.Fatalf("%v: %d", fields, page.StatusCode)
+		}
+		if overview := p.get(sitePath(site)); !strings.Contains(overview.body, `href="`+path+`"`) {
+			t.Errorf("%v: no tab", fields)
+		}
+		wantText(t, "empty", page, "This site has no cron jobs", "Europe/Warsaw", "visible to all administrators", "secrets belong in files of the site")
+		if php := fields[1] == "php"; strings.Contains(page.text(), "artisan schedule:run") != php {
+			t.Errorf("%v: the hint for Laravel: %v", fields, page.text())
+		}
+	}
+}
+
+func TestAddACronJob(t *testing.T) {
+	p := newCronPanel(t)
+	_, path := p.open("a.example")
+	page := p.get(path)
+	form := page.form(path)
+	if form.Get("schedule") != "" || form.Get("preset") != "" || !form.Has("enabled") || form.Get("cron_version") != "0" {
+		t.Errorf("the empty form: %v", form)
+	}
+	jobs := p.jobs()
+
+	long := strings.Repeat("x", 4097)
+	for _, tt := range []struct{ name, preset, schedule, command, field, want string }{
+		{"no schedule", "", " ", "true", "schedule", "Choose"},
+		{"bad schedule", "", "61 * * * *", "true", "schedule", "not a valid"},
+		{"no command", "@daily", "", "  ", "command", "Enter a command"},
+		{"two lines", "@daily", "", "true\nrm -rf /", "command", "one line"},
+		{"too long", "@daily", "", long, "command", "4096"},
+	} {
+		res := p.change(page, path, "preset", tt.preset, "schedule", tt.schedule, "command", tt.command)
+		if res.StatusCode != 422 || !strings.Contains(res.errorAt(tt.field), tt.want) {
+			t.Errorf("%s: %d, error %q", tt.name, res.StatusCode, res.errorAt(tt.field))
+		}
+		if got := res.form(path); tt.name == "bad schedule" && (got.Get("schedule") != "61 * * * *" || got.Get("command") != "true") {
+			t.Errorf("%s: the form lost %v", tt.name, got)
+		}
+	}
+	if p.jobs() != jobs {
+		t.Fatal("a refused form made a job")
+	}
+
+	command := `date +%Y >> "a b"; echo '$(id)' <out>`
+	res := p.change(page, path, "preset", "*/5 * * * *", "schedule", "1 2 3 4 5", "command", "  "+command+" ")
+	job, payload := p.lastJob()
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpCronApply {
+		t.Fatalf("%d %q, job %+v", res.StatusCode, res.Header.Get("Location"), job)
+	}
+	var req api.CronApply
+	if err := json.Unmarshal([]byte(payload), &req); err != nil || len(req.Jobs) != 1 {
+		t.Fatal(payload, err)
+	}
+	stored := req.Jobs[0]
+	if stored.Command != command || stored.Schedule.String() != "*/5 * * * *" || !stored.Enabled || req.Site != domain("a.example") {
+		t.Errorf("request %+v", req)
+	}
+	p.wantAudit(fmt.Sprintf("admin | cron.apply | a.example job %d added: %s | %s | queued as job %d", stored.ID, command, clientIP, job.ID))
+
+	// While it waits, and after it has failed.
+	wantText(t, "waiting", p.get(path), "being applied", "Every 5 minutes", command)
+	p.finish(store.JobFailed, "cron is not installed")
+	failed := p.get(path)
+	wantText(t, "failed", failed, "failed", "cron is not installed")
+	if res := p.submit(path+"/apply", failed.form(path+"/apply")); res.StatusCode != 303 {
+		t.Fatalf("apply again: %d %s", res.StatusCode, res.text())
+	}
+	if job, again := p.lastJob(); job.Op != api.OpCronApply || again != payload {
+		t.Errorf("apply again: %+v %s", job, again)
+	}
+}
+
+func TestTheAuditLogHasTheStartOfACommand(t *testing.T) {
+	p := newCronPanel(t)
+	_, path := p.open("a.example")
+	p.add(path, "@daily", strings.Repeat("ż", 300))
+	lines := p.audited()
+	want := "added: " + strings.Repeat("ż", 200) + "… |"
+	if last := lines[len(lines)-1]; !strings.Contains(last, want) {
+		t.Errorf("audit %q", last)
+	}
+}
+
+func TestCronListShowsTheLastAndNextRun(t *testing.T) {
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	for _, command := range []string{"one", "two", "three", "four", "five", "six"} {
+		p.add(path, "30 2 * * *", command)
+	}
+	jobs := p.cron(site).Jobs
+	at := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	ran := func(change func(*api.CronRun)) *api.CronRun {
+		run := &api.CronRun{Start: at, End: at.Add(65 * time.Second)}
+		change(run)
+		return run
+	}
+	p.onServer(func() {
+		p.cronState.Jobs = []api.CronJobStatus{
+			{ID: jobs[0].ID, Last: ran(func(*api.CronRun) {}), Next: time.Date(2026, 12, 24, 2, 30, 0, 0, time.FixedZone("", 3600))},
+			{ID: jobs[1].ID, Last: ran(func(r *api.CronRun) { r.ExitCode = 127 })},
+			{ID: jobs[2].ID, Last: ran(func(r *api.CronRun) { r.Signal = 9 })},
+			{ID: jobs[3].ID, Running: true, Last: ran(func(r *api.CronRun) { r.End = time.Time{} })},
+			{ID: jobs[4].ID, Last: ran(func(r *api.CronRun) { r.End = time.Time{} })},
+			{ID: jobs[5].ID, Problem: "systemd could not run the job (oom-kill)."},
+		}
+	})
+	wantText(t, "list", p.get(path),
+		"Every day at 02:30", "23 Dec 2026, 10:00 CET", "Succeeded, took 1 min 5 s", "24 Dec 2026, 02:30",
+		"Failed with exit code 127 (command not found)", "Killed by SIGKILL", "Running since", "Ended without a result",
+		"Not run yet", "systemd could not run the job (oom-kill).")
+
+	// The daemon is down.
+	p.onServer(func() { p.cronState.Problem = "The cron daemon is not running, so no job starts by itself." })
+	wantText(t, "daemon", p.get(path), "cron daemon is not running")
+
+	// A job that the server lacks.
+	p.onServer(func() { p.cronState = api.CronStatus{Zone: "UTC"} })
+	page := p.get(path)
+	wantText(t, "missing", page, "not on the server")
+	page.form(path + "/apply")
+
+	// Without the agent the list stays.
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("x", nil) })
+	wantText(t, "no agent", p.get(path), "three", "could not check")
+}
+
+func TestEditDisableRunAndDeleteACronJob(t *testing.T) {
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	p.add(path, "@daily", "backup")
+	job := p.cron(site).Jobs[0]
+	jobPath := fmt.Sprintf("%s/%d", path, job.ID)
+
+	edit := p.get(jobPath)
+	form := edit.form(jobPath)
+	if form.Get("schedule") != "@daily" || form.Get("command") != "backup" || !form.Has("enabled") || form.Get("preset") != "" {
+		t.Errorf("edit form %v", form)
+	}
+	res := p.change(edit, jobPath, "command", "backup --all", "schedule", "0 3 * * *")
+	if res.StatusCode != 303 {
+		t.Fatalf("edit: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	if got := p.cron(site).Jobs[0]; got.Command != "backup --all" || got.Schedule.String() != "0 3 * * *" || !got.Enabled {
+		t.Errorf("edited %+v", got)
+	}
+	// The form from before.
+	if res := p.change(edit, jobPath, "command", "old"); res.StatusCode != 409 {
+		t.Errorf("an old form: %d", res.StatusCode)
+	}
+
+	page := p.get(path)
+	if res = p.submit(jobPath+"/enable", page.form(jobPath+"/enable")); res.StatusCode != 303 {
+		t.Fatalf("disable: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	if p.cron(site).Jobs[0].Enabled {
+		t.Error("still enabled")
+	}
+	p.wantAudit(fmt.Sprintf("admin | cron.apply | a.example job %d disabled: backup --all | %s | queued as job %d", job.ID, clientIP, p.cron(site).Version()))
+	page = p.get(path)
+	wantText(t, "disabled", page, "Disabled", "Enable")
+
+	if res = p.submit(jobPath+"/run", page.form(jobPath+"/run")); res.StatusCode != 303 {
+		t.Fatalf("run: %d %s", res.StatusCode, res.text())
+	}
+	queued, payload := p.lastJob()
+	if queued.Op != api.OpCronRun || payload != fmt.Sprintf(`{"Site":"a.example","ID":%d}`, job.ID) {
+		t.Errorf("run job %+v %s", queued, payload)
+	}
+	p.wantAudit(fmt.Sprintf("admin | cron.run | a.example job %d: backup --all | %s | queued as job %d", job.ID, clientIP, queued.ID))
+	p.finish(store.JobSucceeded, "")
+	if done := p.get(fmt.Sprintf("/jobs/%d", queued.ID)); !strings.Contains(done.body, `href="`+jobPath+`/output"`) {
+		t.Error("the job page does not lead to the output")
+	}
+
+	// A deletion needs a code.
+	res = p.submit(jobPath+"/delete", p.get(path).form(jobPath+"/delete"))
+	if res.StatusCode != 200 || !strings.Contains(res.text(), "backup --all") || len(p.cron(site).Jobs) != 1 {
+		t.Fatalf("without a code: %d %s", res.StatusCode, res.text())
+	}
+	confirmed := res.form(jobPath + "/delete")
+	confirmed.Set(codeField, p.code())
+	if res = p.submit(jobPath+"/delete", confirmed); res.StatusCode != 303 || len(p.cron(site).Jobs) != 0 {
+		t.Fatalf("delete: %d %s", res.StatusCode, res.text())
+	}
+	if res = p.get(jobPath); res.StatusCode != 404 {
+		t.Errorf("a deleted job: %d", res.StatusCode)
+	}
+}
+
+func TestCronJobsOfAnotherSiteAreNotReachable(t *testing.T) {
+	p := newCronPanel(t)
+	a, pathA := p.open("a.example")
+	b, pathB := p.open("b.example")
+	p.add(pathA, "@daily", "secret-of-a")
+	id := p.cron(a).Jobs[0].ID
+	for _, path := range []string{fmt.Sprintf("%s/%d", pathB, id), fmt.Sprintf("%s/%d/output", pathB, id), pathB + "/x", pathB + "/999"} {
+		if res := p.get(path); res.StatusCode != 404 || strings.Contains(res.body, "secret-of-a") {
+			t.Errorf("%s: %d", path, res.StatusCode)
+		}
+	}
+	for _, action := range []string{"", "/run", "/enable", "/delete"} {
+		res := p.post(fmt.Sprintf("%s/%d%s", pathB, id, action), "cron_version", "0", "command", "x", "schedule", "@daily")
+		if res.StatusCode != 404 {
+			t.Errorf("POST %s: %d", action, res.StatusCode)
+		}
+	}
+	if len(p.cron(a).Jobs) != 1 || len(p.cron(b).Jobs) != 0 {
+		t.Error("something changed")
+	}
+}
+
+func TestCronOfASiteThatIsBeingDeletedOrDisabled(t *testing.T) {
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	p.add(path, "@daily", "true")
+	page := p.get(path)
+
+	settings := p.get(sitePath(site) + "/settings")
+	p.change(settings, sitePath(site)+"/settings", "enabled", "-")
+	p.finish(store.JobSucceeded, "")
+	disabled := p.get(path)
+	wantText(t, "disabled site", disabled, "The site is disabled, so its jobs do not run")
+	jobPath := fmt.Sprintf("%s/%d", path, p.cron(site).Jobs[0].ID)
+	if res := p.submit(jobPath+"/run", page.form(jobPath+"/run")); res.StatusCode != 409 {
+		t.Errorf("run on a disabled site: %d", res.StatusCode)
+	}
+
+	current := p.site()
+	if _, err := p.Store.DeleteSite(t.Context(), current.ID, current.Version(), "Delete", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	jobs := p.jobs()
+	if res := p.change(page, path, "preset", "@daily", "command", "x"); res.StatusCode != 409 || p.jobs() != jobs {
+		t.Errorf("during the deletion: %d", res.StatusCode)
+	}
+}
+
+func TestAtMostFiftyCronJobs(t *testing.T) {
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	page := p.get(path)
+	version := int64(0)
+	schedule, _ := ident.ParseCronExpr("@daily")
+	for range api.MaxCronJobs {
+		_, id, err := p.Store.AddCronJob(t.Context(), site.ID, version, api.CronJob{Schedule: schedule, Command: "true"}, "Add", 0, p.time)
+		if err != nil {
+			t.Fatal(err)
+		}
+		version = id
+	}
+	full := p.get(path)
+	wantText(t, "full", full, "50 jobs")
+	if strings.Contains(full.body, `id="command"`) {
+		t.Error("a form for one more")
+	}
+	res := p.change(page, path, "preset", "@daily", "command", "x", "cron_version", fmt.Sprint(version))
+	if res.StatusCode != 409 || !strings.Contains(res.text(), "50") {
+		t.Errorf("one too many: %d %s", res.StatusCode, res.text())
+	}
+}
+
+func TestCronOutputPage(t *testing.T) {
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	p.add(path, "@daily", "noisy")
+	job := p.cron(site).Jobs[0]
+	output := fmt.Sprintf("%s/%d/output", path, job.ID)
+	at := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	p.onServer(func() {
+		p.output = api.CronOutput{Zone: "UTC", Output: []byte("<script>alert(1)</script>\n\ttab\x1b[31mred\r\x00\xff\u202e end"),
+			CronJobStatus: api.CronJobStatus{ID: job.ID, Running: true, Last: &api.CronRun{Start: at, Truncated: true}}}
+	})
+	page := p.get(output)
+	for _, want := range []string{"&lt;script&gt;alert(1)&lt;/script&gt;\n\ttab␛[31mred␍␀\ufffd⟨U&#43;202E⟩ end", `hx-get="` + output + `/view"`, "Running since", "Only the last 64 KB"} {
+		if !strings.Contains(page.body, want) {
+			t.Errorf("the page lacks %q: %s", want, page.body)
+		}
+	}
+	for _, forbidden := range []string{"<script>alert", "\x1b", "\x00", "\u202e"} {
+		if strings.Contains(page.body, forbidden) {
+			t.Errorf("the page has %q", forbidden)
+		}
+	}
+	view := p.get(output+"/view", "HX-Request", "true")
+	if strings.Contains(view.body, "<html") || !strings.Contains(view.body, "hx-get") {
+		t.Errorf("the fragment: %s", view.body)
+	}
+
+	p.onServer(func() {
+		p.output.Running = false
+		p.output.Last = &api.CronRun{Start: at, End: at.Add(time.Second), ExitCode: 2}
+		p.output.Output = nil
+	})
+	done := p.get(output + "/view")
+	if strings.Contains(done.body, "hx-get") {
+		t.Error("still polling")
+	}
+	wantText(t, "done", done, "Failed with exit code 2", "wrote nothing")
+}
+
+func TestDescribeSchedule(t *testing.T) {
+	for expr, want := range map[string]string{
+		"* * * * *": "Every minute", "*/5 * * * *": "Every 5 minutes", "7 * * * *": "Every hour at minute 7",
+		"@hourly": "Every hour", "@daily": "Every day at 00:00", "30 2 * * *": "Every day at 02:30",
+		"@weekly": "Every Sunday at 00:00", "0 4 * * 1": "Every Monday at 04:00", "0 4 * * 7": "Every Sunday at 04:00",
+		"@monthly": "Every month on day 1 at 00:00", "0 0 15 * *": "Every month on day 15 at 00:00",
+		"0 */2 * * *": "Every 2 hours at minute 0",
+		"1,2 * * * *": "", "0 0 1 1 *": "", "0 0 1 * 1": "",
+	} {
+		c, err := ident.ParseCronExpr(expr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := describeSchedule(c); got != want {
+			t.Errorf("%s: %q, want %q", expr, got, want)
+		}
+	}
+	for _, preset := range cronPresets {
+		c, err := ident.ParseCronExpr(preset.Value)
+		if err != nil || describeSchedule(c) == "" {
+			t.Errorf("preset %v: %v", preset, err)
+		}
+	}
+	if !slices.ContainsFunc(cronPresets, func(o option) bool { return o.Value == "* * * * *" }) {
+		t.Error("no preset for every minute")
+	}
+}

@@ -58,6 +58,18 @@
 	document.addEventListener("change", showKind);
 	window.addEventListener("pageshow", showKind); // the browser may restore a choice
 
+	// A common schedule of a cron job goes into the field, where it can be
+	// changed. What is typed there counts, not the choice.
+	document.addEventListener("input", (event) => {
+		const preset = document.getElementById("preset");
+		const schedule = document.getElementById("schedule");
+		if (event.target === preset && preset.value) {
+			schedule.value = preset.value;
+		} else if (event.target === schedule && preset) {
+			preset.value = "";
+		}
+	});
+
 	// A second click must not send a form twice: a setup link works once, and
 	// the answer to the first request would be lost.
 	const setButtons = (form, disabled) => {

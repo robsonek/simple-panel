@@ -15,6 +15,7 @@ type Call struct {
 	Path      string
 	Args, Env []string
 	Stdin     string
+	Dir       string
 	As        *sysrun.Cred
 }
 
@@ -38,7 +39,7 @@ func (f *Fake) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
 	if err := ctx.Err(); err != nil {
 		return sysrun.Result{}, err
 	}
-	call := Call{Path: c.Path, Args: slices.Clone(c.Args), Env: slices.Clone(c.Env)}
+	call := Call{Path: c.Path, Args: slices.Clone(c.Args), Env: slices.Clone(c.Env), Dir: c.Dir}
 	if c.As != nil {
 		as := *c.As
 		call.As = &as

@@ -164,6 +164,25 @@ func (a *Agent) unitState(ctx context.Context, unit string) (unitState, error) {
 	return unitState{properties["ActiveState"], properties["SubState"], properties["UnitFileState"] == "enabled"}, nil
 }
 
+// showUnits returns properties of several units by name. Id has to be among the
+// properties.
+func (a *Agent) showUnits(ctx context.Context, properties string, units []string) (map[string]map[string]string, error) {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: append([]string{"show", "--property=" + properties}, units...)})
+	if err != nil {
+		return nil, withStderr(err)
+	}
+	shown := map[string]map[string]string{}
+	for block := range strings.SplitSeq(res.Stdout, "\n\n") {
+		of := map[string]string{}
+		for line := range strings.Lines(block) {
+			key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+			of[key] = value
+		}
+		shown[of["Id"]] = of
+	}
+	return shown, nil
+}
+
 // stockUnit is the PHP-FPM service that comes with a PHP package.
 func stockUnit(version ident.PHPVersion) string { return "php" + version.String() + "-fpm.service" }
 

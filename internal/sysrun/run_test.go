@@ -381,3 +381,64 @@ func TestRunCancelKillsTheProcessGroup(t *testing.T) {
 		}
 	}
 }
+
+func TestRunInADirectory(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := helperCmd(t, "cwd")
+	c.Dir = dir
+	res, err := Exec{}.Run(t.Context(), c)
+	if err != nil || res.Stdout != dir+"\n" {
+		t.Errorf("working directory = %q, %v, want %s", res.Stdout, err, dir)
+	}
+	for name, c := range map[string]Cmd{
+		"a relative directory": {Path: "/bin/true", Dir: "x"},
+		// Root would have to enter a directory that the user controls.
+		"a directory with As": {Path: "/bin/true", Dir: "/tmp", As: &Cred{UID: 1, GID: 1}},
+	} {
+		if err := c.Validate(); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
+func TestRunMergesStderr(t *testing.T) {
+	for _, toFile := range []bool{false, true} {
+		var out bytes.Buffer
+		c := helperCmd(t, "flood", "3", "4")
+		c.Stdout, c.MergeStderr = &out, true
+		var f *os.File
+		if toFile {
+			var err error
+			if f, err = os.Create(filepath.Join(t.TempDir(), "out")); err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			c.Stdout = f
+		}
+		res, err := Exec{}.Run(t.Context(), c)
+		if err != nil || res.Stderr != "" {
+			t.Fatalf("%+v, %v", res, err)
+		}
+		if toFile {
+			data, err := os.ReadFile(f.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			out.Write(data)
+		}
+		if got := out.String(); got != "xxxENDxxxxEND" {
+			t.Errorf("to a file %v: output %q", toFile, got)
+		}
+	}
+}
+
+func TestExitErrorTellsTheSignal(t *testing.T) {
+	_, err := Exec{}.Run(t.Context(), helperCmd(t, "kill-self"))
+	var exit *ExitError
+	if !errors.As(err, &exit) || exit.Code != -1 || exit.Signal != syscall.SIGTERM {
+		t.Errorf("error = %#v, want one that names SIGTERM", err)
+	}
+}

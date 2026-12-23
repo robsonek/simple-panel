@@ -1,0 +1,35 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# cron only starts this unit; see /etc/cron.d. While the job runs, another start
+# does nothing.
+[Unit]
+Description=Cron job 3 of a.test
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=sp_a_test_52dcf5
+Group=sp_a_test_52dcf5
+Slice=sp-cron-sp_a_test_52dcf5.slice
+ExecStart=/usr/bin/simple-panel cron-run 3
+TimeoutStopSec=5s
+# The program that records the result stays when memory runs out for the command.
+OOMPolicy=continue
+# systemd would ignore it, and a shell does not.
+IgnoreSIGPIPE=no
+TasksMax=1024
+# When memory runs out, this site has to go before nginx, MariaDB and the panel.
+MemoryMax=75%
+OOMScoreAdjust=500
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/www/a.test /var/log/simple-panel/sites/a.test
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# Hides the processes of other users. systemd would still show them, with their
+# arguments, over the system bus. Outside of these services, in SSH sessions,
+# they are visible: secrets never belong in arguments.
+ProtectProc=invisible
+InaccessiblePaths=-/run/dbus
+RestrictSUIDSGID=yes

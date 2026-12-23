@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -239,10 +240,32 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 			return sysrun.Result{Stderr: err.Error()}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}
 		}
 		return sysrun.Result{Stdout: out}, nil
+	case "/usr/bin/simple-panel": // fsop
+		return s.fsop(c)
 	case journalctl:
 		return sysrun.Result{Stdout: s.journal}, nil
 	case systemctl:
 		return s.systemctlCall(c.Args), nil
+	}
+	return sysrun.Result{}, nil
+}
+
+// fsop does what the child of sysrun.SiteFS does.
+func (s *server) fsop(c sysruntest.Call) (sysrun.Result, error) {
+	path := s.at(filepath.Join(c.Args[2], c.Args[3]))
+	switch c.Args[1] {
+	case "read-tail":
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}
+		}
+		limit, err := strconv.Atoi(c.Args[4])
+		if err != nil {
+			s.t.Error(err)
+		}
+		return sysrun.Result{Stdout: string(data[max(0, len(data)-limit):])}, nil
+	case "remove":
+		os.Remove(path)
 	}
 	return sysrun.Result{}, nil
 }

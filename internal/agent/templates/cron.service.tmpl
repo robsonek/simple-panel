@@ -1,0 +1,20 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# cron only starts this unit; see /etc/cron.d. While the job runs, another start
+# does nothing.
+[Unit]
+Description=Cron job {{.ID}} of {{.Domain}}
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User={{.User}}
+Group={{.User}}
+Slice={{.Slice}}
+ExecStart=/usr/bin/simple-panel cron-run {{.ID}}
+TimeoutStopSec=5s
+# The program that records the result stays when memory runs out for the command.
+OOMPolicy=continue
+# systemd would ignore it, and a shell does not.
+IgnoreSIGPIPE=no
+{{template "sandbox" .}}

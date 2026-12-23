@@ -26,7 +26,9 @@ import (
 )
 
 const (
-	maxRequest = 1 << 20 // bytes in a request line, without the newline
+	// The largest request has all cron jobs of a site: 50 commands of 4 KiB,
+	// each byte of which JSON may write as six.
+	maxRequest = 2 << 20 // bytes in a request line, without the newline
 	maxConns   = 64      // connections served at once; more wait to be accepted
 
 	// A few bytes of JSON can decode into a large struct, so maxRequest alone
