@@ -126,8 +126,7 @@ func TestSitesOfAnOldDatabaseGetJobs(t *testing.T) {
 
 func TestTheListOfDatabasesIsDropped(t *testing.T) {
 	s := openOld(t, 2,
-		"INSERT INTO jobs (id, op, title, payload, status, created_at) VALUES (1, 'site.apply', 'Create', '{}', 'succeeded', 0)",
-		"INSERT INTO sites (id, domain, spec, last_job_id, created_at, updated_at) VALUES (1, 'a.example', '"+string(mustJSON(t, staticSite(t, "a.example")))+"', 1, 0, 0)",
+		siteWithJob(t, 1, "a.example"),
 		"INSERT INTO databases (site_id, name, username, created_at) VALUES (1, 'shop', 'shop', 0)",
 	)
 	if sites, err := s.Sites(t.Context()); err != nil || len(sites) != 1 {
@@ -135,6 +134,37 @@ func TestTheListOfDatabasesIsDropped(t *testing.T) {
 	}
 	if _, err := s.db.Exec("SELECT * FROM databases"); err == nil {
 		t.Error("the table is still there")
+	}
+}
+
+// siteWithJob returns statements that add a static site and its job to a database
+// that knows at least the second migration.
+func siteWithJob(t *testing.T, id int, domain string) string {
+	t.Helper()
+	return fmt.Sprintf(`INSERT INTO jobs (id, op, title, payload, status, created_at) VALUES (%d, 'site.apply', 'Create', '{}', 'succeeded', 0);
+		INSERT INTO sites (id, domain, spec, last_job_id, created_at, updated_at) VALUES (%[1]d, '%s', '%s', %[1]d, 0, 0);
+		INSERT INTO site_names (name, site_id) VALUES ('%[2]s', %[1]d);`, id, domain, mustJSON(t, staticSite(t, domain)))
+}
+
+func TestSitesOfAnOldDatabaseCanHaveCronJobs(t *testing.T) {
+	s := openOld(t, 3, siteWithJob(t, 1, "a.example"), siteWithJob(t, 2, "b.example"),
+		"INSERT INTO cron_jobs (site_id, schedule, command, created_at) VALUES (1, '* * * * *', 'true', 0)")
+	for _, id := range []int64{1, 2} {
+		list, err := s.CronJobs(t.Context(), id)
+		if err != nil || list.Version() != 0 || len(list.Jobs) != int(2-id) {
+			t.Errorf("cron jobs of site %d: %+v, %v", id, list, err)
+		}
+		_, applying, err := s.AddCronJob(t.Context(), id, 0, cronJob(t, "backup"), "Change", 0, testTime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if list, err := s.CronJobs(t.Context(), id); err != nil || list.Version() != applying || len(list.Jobs) != int(3-id) {
+			t.Errorf("after a change of site %d: %+v, %v", id, list, err)
+		}
+	}
+	// A job applies the cron jobs of one site only.
+	if _, err := s.db.Exec("UPDATE sites SET cron_job_id = (SELECT cron_job_id FROM sites WHERE id = 1) WHERE id = 2"); err == nil {
+		t.Error("two sites share a job")
 	}
 }
 
