@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"errors"
 	"net/netip"
 	"slices"
@@ -69,7 +70,7 @@ type FirewallStatus struct {
 type FixedPort struct {
 	Port, Proto, Purpose string
 	Open                 bool   // for everybody
-	Unclear              string // as from ClosedBy
+	Unclear              string // a rule that may keep connections out, see ClosedBy
 }
 
 // FirewallEntry is a rule as it is on the server.
@@ -78,11 +79,14 @@ type FirewallEntry struct {
 	Own    bool   // made by OpFirewallApply
 	Action string // "allow", "limit", "deny" or "reject"
 
-	// Match is about which connections to this server the rule is. Unclear means that
-	// it is about some of them at most, and the panel cannot tell which. A rule about
-	// connections in the other direction has no Match.
-	Match   *FirewallMatch
-	Unclear bool
+	// Match is about which connections to this server the rule is, exactly. It is nil
+	// if the panel cannot tell, for example because of an interface. Unclear is then
+	// what the rule is about at most, and nil for one in the other direction.
+	Match, Unclear *FirewallMatch
+
+	// IPv6 means that the rule is only for IPv6, whatever Match says. The place of
+	// such a rule among the others is not known.
+	IPv6 bool
 
 	// Rule is what the panel would call this rule, or nil if it has none like it.
 	Rule *FirewallRule
@@ -105,11 +109,14 @@ func (e FirewallEntry) Is(r FirewallRule) bool { return e.Rule != nil && e.Rule.
 func (e FirewallEntry) Opens() bool { return e.Action == "allow" || e.Action == "limit" }
 
 // Covers reports whether the rule is about every connection that r is about.
-func (e FirewallEntry) Covers(r FirewallRule) bool { return !e.Unclear && e.mayCover(r) }
+func (e FirewallEntry) Covers(r FirewallRule) bool {
+	return e.Match != nil && !(e.IPv6 && r.From == nil) && e.mayCover(r)
+}
 
+// mayCover is Covers for a rule that may be about fewer connections.
 func (e FirewallEntry) mayCover(r FirewallRule) bool {
-	m := e.Match
-	if m == nil || m.Proto != "" && m.Proto != r.Proto {
+	m := cmp.Or(e.Match, e.Unclear)
+	if m == nil || m.Proto != "" && m.Proto != r.Proto || e.IPv6 && r.From != nil && r.From.Addr().Is4() {
 		return false
 	}
 	if m.From != nil && (r.From == nil || m.From.Bits() > r.From.Bits() || !m.From.Contains(r.From.Addr())) {
@@ -119,22 +126,28 @@ func (e FirewallEntry) mayCover(r FirewallRule) bool {
 	return err == nil && (len(m.Ports) == 0 || slices.ContainsFunc(m.Ports, func(p PortRange) bool { return p.First <= port && port <= p.Last }))
 }
 
-// ClosedBy tells whether other rules keep the connections of a rule out although it
-// would let them in. The first rule about a connection counts, and a new one comes
-// last. closed is the rule that does it. If there is none, unclear is one that may
-// do it, which the panel cannot interpret.
-func ClosedBy(entries []FirewallEntry, r FirewallRule) (closed, unclear string) {
-	for _, e := range entries {
+// ClosedBy returns the index of a rule that keeps the connections of r out although
+// r would let them in, or -1. The first rule about a connection counts, and a new one
+// comes last. It is only certain if the panel can interpret all the rules that
+// matter and knows their order, which it does not for those about IPv6.
+func ClosedBy(entries []FirewallEntry, r FirewallRule) (index int, certain bool) {
+	index = -1
+	opened, doubt := false, r.From != nil && r.From.Addr().Is6()
+	for i, e := range entries {
 		switch {
-		case e.Covers(r) && e.Opens():
-			return "", unclear
-		case e.Covers(r):
-			return e.Text, ""
-		case e.Unclear && !e.Opens() && e.mayCover(r) && unclear == "":
-			unclear = e.Text
+		case !e.mayCover(r):
+		case e.Opens() && e.Covers(r):
+			opened = true
+		case e.Opens(): // some get in, if it comes first
+			doubt = doubt || !certain || e.IPv6
+		case opened && !e.IPv6: // it comes too late
+		case e.Covers(r) && !opened && !certain:
+			index, certain = i, true
+		case index < 0:
+			index = i
 		}
 	}
-	return "", unclear
+	return index, certain && !doubt
 }
 
 // Service is a program that listens on a port.

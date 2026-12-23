@@ -89,14 +89,21 @@ func (s *firewallServer) ufw(args []string) (sysrun.Result, error) {
 		present = strings.TrimPrefix(strings.TrimPrefix(present, "log-all "), "log ")
 		return present == rule
 	})
+	// It prints the rules for IPv6 only after all others.
+	v6 := slices.IndexFunc(s.rules, func(present string) bool { return strings.Contains(present, "::") })
 	line := action + " " + rule + " comment '" + comment + "'"
 	switch {
 	case remove && at >= 0 && s.rules[at] == line:
 		s.rules = slices.Delete(s.rules, at, at+1)
 	case remove:
 		return sysrun.Result{Stdout: "Could not delete non-existent rule\n"}, nil
-	case at >= 0:
+	case at >= 0 && (v6 < 0 || at < v6 || strings.Contains(line, "::")):
 		s.rules[at] = line
+	case v6 >= 0 && !strings.Contains(line, "::"):
+		if at >= 0 { // it was one for IPv6 only
+			s.rules = slices.Delete(s.rules, at, at+1)
+		}
+		s.rules = slices.Insert(s.rules, v6, line)
 	default:
 		s.rules = append(s.rules, line)
 	}
@@ -186,7 +193,7 @@ func TestFirewallRefusesManagedPorts(t *testing.T) {
 	s.sshPorts = "listenaddress 0.0.0.0:2222\nlistenaddress 0.0.0.0:2223\n"
 	for _, port := range []string{"80", "443", "8443", "2222", "2223"} {
 		for _, r := range []api.FirewallRule{rule(t, port, "tcp", "", ""), rule(t, port, "udp", "", ""), rule(t, port, "tcp", "192.0.2.0/24", "")} {
-			_, err := s.applyRules(rule(t, "3000", "tcp", "", ""), r)
+			_, err := s.applyRules(r)
 			var reported *rpc.Error
 			if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict || !strings.Contains(reported.Message, "ort "+port+" ") {
 				t.Errorf("%s: %v", port, err)
@@ -234,7 +241,7 @@ func TestFirewallLeavesEqualRulesOfTheOwnerAlone(t *testing.T) {
 
 	for _, action := range []string{"deny", "reject", "limit"} {
 		s.rules[len(s.rules)-1] = action + " from 192.0.2.0/24 to any port 3000 proto tcp"
-		_, err := s.applyRules(rule(t, "3001", "tcp", "", ""), rule(t, "3000", "tcp", "192.0.2.0/24", ""))
+		_, err := s.applyRules(rule(t, "3000", "tcp", "192.0.2.0/24", ""))
 		var reported *rpc.Error
 		if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict || !strings.Contains(err.Error(), "ufw "+action+" from 192.0.2.0/24") {
 			t.Errorf("%s: %v", action, err)
@@ -307,8 +314,64 @@ func TestFirewallRefusesPortsThatTheOwnerHasClosed(t *testing.T) {
 
 	s = newFirewall(t)
 	s.rules = append(s.rules, "deny in on eth0")
-	if log, err := s.applyRules(rule(t, "3005", "tcp", "", "")); err != nil || !strings.Contains(log, "The panel cannot interpret this rule, which may keep port 3005/tcp closed: ufw deny in on eth0") {
+	if log, err := s.applyRules(rule(t, "3005", "tcp", "", "")); err != nil || !strings.Contains(log, "It is not certain whether this rule keeps port 3005/tcp closed: ufw deny in on eth0") {
 		t.Errorf("%v\n%s", err, log)
+	}
+}
+
+// Whoever closes a port here must not be stopped by a rule about another one.
+func TestFirewallDoesWhatItCan(t *testing.T) {
+	s := newFirewall(t)
+	old, kept := rule(t, "3000", "tcp", "", ""), rule(t, "3001", "tcp", "", "")
+	if _, err := s.applyRules(old, kept); err != nil {
+		t.Fatal(err)
+	}
+	s.rules = append([]string{"deny 3005"}, append(s.rules, "deny 3006/udp comment 'mine'")...)
+	log, err := s.applyRules(kept, rule(t, "3005", "tcp", "", ""), rule(t, "3006", "udp", "", ""), rule(t, "80", "tcp", "", ""), rule(t, "3007", "tcp", "", ""))
+	var reported *rpc.Error
+	if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict {
+		t.Fatalf("%v\n%s", err, log)
+	}
+	for _, want := range []string{"port 3005/tcp for everybody, which the panel has not made and leaves alone: ufw deny 3005\n", "port 3006/udp for everybody, which the panel has not made and leaves alone: ufw deny 3006/udp\n", "Port 80 is used by this server itself", "All other changes were made."} {
+		if !strings.Contains(reported.Message, want) {
+			t.Errorf("no %q in %q", want, reported.Message)
+		}
+	}
+	if strings.Contains(reported.Message, "3001") || strings.Contains(reported.Message, "3007") {
+		t.Errorf("message %q", reported.Message)
+	}
+	s.wantAdded("the rest", "deny 3005", "allow 3001/tcp comment 'simple-panel rule'", "deny 3006/udp comment 'mine'", "allow 3007/tcp comment 'simple-panel rule'")
+
+	// A rule that is there already is no addition, whatever has come before it.
+	s.rules = append([]string{"deny 3001"}, s.rules...)
+	if log, err = s.applyRules(kept); err != nil || !strings.Contains(log, "Port 3001/tcp stays closed by a rule that the panel has not made: ufw deny 3001") {
+		t.Errorf("%v\n%s", err, log)
+	}
+	s.wantAdded("closed later", "deny 3001", "deny 3005", "allow 3001/tcp comment 'simple-panel rule'", "deny 3006/udp comment 'mine'")
+	// SSH has moved to the port of a rule that is still in the list.
+	s.sshPorts = "listenaddress 0.0.0.0:3001\n"
+	if log, err = s.applyRules(kept); err != nil || !strings.Contains(log, "Port 3001 is used by this server itself") {
+		t.Errorf("%v\n%s", err, log)
+	}
+}
+
+// Nothing is refused because of a guess.
+func TestFirewallDoesNotRefuseWhatIsNotCertain(t *testing.T) {
+	for _, tt := range []struct{ foreign, from string }{
+		{"deny in on eth0", ""}, {"deny to 192.0.2.99 port 3005 proto tcp", ""}, {"deny 3005", "2001:db8::7/128"}, {"deny from 2001:db8::/32", "2001:db8::7/128"},
+	} {
+		s := newFirewall(t)
+		s.rules = append(s.rules, tt.foreign)
+		log, err := s.applyRules(rule(t, "3005", "tcp", tt.from, ""))
+		if err != nil || !strings.Contains(log, "It is not certain whether this rule keeps port 3005/tcp closed: ufw "+tt.foreign) || len(s.added()) != 2 {
+			t.Errorf("%s: %v\n%s", tt.foreign, err, log)
+		}
+	}
+	// Half of the rule was deleted, by its number. The other half is for IPv6 only.
+	s := newFirewall(t)
+	s.rules = append(s.rules, "allow from 2001:db8::/32", "allow 3005/tcp comment 'simple-panel rule'")
+	if log, err := s.applyRules(rule(t, "3005", "tcp", "", "")); err != nil || !strings.Contains(log, "Opening port 3005/tcp") {
+		t.Errorf("half a rule: %v\n%s", err, log)
 	}
 }
 
@@ -429,7 +492,7 @@ func TestFirewallStatus(t *testing.T) {
 	}
 	if len(got.Rules) != 5 || !got.Rules[0].Own || !got.Rules[0].Rule.Same(rule(t, "3000", "tcp", "", "")) || !got.Rules[1].Own || got.Rules[1].Rule.From.String() != "192.0.2.0/24" ||
 		got.Rules[2].Own || got.Rules[2].Rule != nil || got.Rules[2].Text != "ufw deny 3005" || !got.Rules[2].Covers(rule(t, "3005", "udp", "", "")) ||
-		got.Rules[3].Action != "limit" || got.Rules[3].Rule == nil || got.Rules[4].Rule != nil || !got.Rules[4].Unclear {
+		got.Rules[3].Action != "limit" || got.Rules[3].Rule == nil || got.Rules[4].Rule != nil || got.Rules[4].Unclear == nil {
 		t.Errorf("rules %+v", got.Rules)
 	}
 	if want := []api.Service{{Port: "53", Proto: "udp", Local: true}, {Port: "3000", Proto: "tcp", Program: "node"}, {Port: "3306", Proto: "tcp", Local: true}}; !slices.Equal(got.Services, want) {

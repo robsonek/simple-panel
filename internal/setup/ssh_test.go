@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -519,12 +520,130 @@ func TestLimitedSSHPortIsLeftAlone(t *testing.T) {
 		h.mustSetup(answers())
 		check("after a change of the port")
 	}
-	// Only for SSH: websites must not be limited.
+	// The same for the other ports.
 	h := newHost(t)
-	h.rules, h.filtering = []string{"ufw limit 443/tcp\n"}, true
+	mine := []string{"ufw limit 443/tcp\n", "ufw limit log 80\n", "ufw limit 8443/tcp comment 'mine'\n"}
+	h.rules, h.filtering = slices.Clone(mine), true
 	h.mustSetup(answers())
-	if h.ran(ufw+" allow 443/tcp comment simple-panel: websites") < 0 {
-		t.Errorf("rules %v", h.rules)
+	for _, port := range []string{"443/tcp", "80/tcp", "8443/tcp"} {
+		if h.ran(ufw+" allow "+port+" comment simple-panel: websites") >= 0 || h.ran(ufw+" allow "+port+" comment simple-panel: panel") >= 0 {
+			t.Errorf("rules %v", h.rules)
+		}
+	}
+}
+
+// restricted are rules that let in only some of those who want to connect.
+func restricted(port string) []string {
+	return []string{
+		"ufw allow in on eth0 to any port " + port + " proto tcp\n",
+		"ufw allow in on eth0 log to any port " + port + "\n",
+		"ufw allow to 192.0.2.99 port " + port + " proto tcp\n",
+		"ufw allow from any port 53 to any port " + port + " proto tcp\n",
+		"ufw allow from 192.0.2.0/24 to any port " + port + " proto tcp\n",
+		"ufw allow from 192.0.2.0/24\n",
+		"ufw allow in on eth0\n",
+		"ufw allow " + port + "/udp\n",
+		"ufw allow OpenSSH\n", // the owner can change what is in it
+		// Behind a rule for an address of IPv6, all are for IPv6 only.
+		"ufw allow from 2001:db8::/32\nufw allow " + port + "/tcp\n",
+	}
+}
+
+// Whoever connects another way than such a rule allows would be locked out.
+func TestRestrictedRulesDoNotCountAsOpen(t *testing.T) {
+	for i := range restricted("22") {
+		h := newHost(t)
+		for _, port := range []string{"22", "80", "443", "8443"} {
+			h.rules = append(h.rules, restricted(port)[i])
+		}
+		h.mustSetup(answers())
+		for _, want := range []string{
+			"ufw allow 22/tcp comment 'simple-panel: SSH'\n", "ufw allow 80/tcp comment 'simple-panel: websites'\n",
+			"ufw allow 443/tcp comment 'simple-panel: websites'\n", "ufw allow 8443/tcp comment 'simple-panel: panel'\n",
+		} {
+			if !slices.Contains(h.rules, want) {
+				t.Errorf("%q: no %q in %q", restricted("22")[i], want, h.rules)
+			}
+		}
+
+		// Nobody is told that the port is open either.
+		h = ready(t)
+		h.rules = []string{restricted("22")[i]}
+		if err := h.load(); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.checkSSHOpen(t.Context()); err == nil || !strings.Contains(err.Error(), "port 22 is not open in the firewall") {
+			t.Errorf("%q: %v", restricted("22")[i], err)
+		}
+	}
+}
+
+// The setup does not open a port behind such a rule, and does not replace it.
+func TestRulesThatCloseANeededPortAreRefused(t *testing.T) {
+	for rule, tt := range map[string]struct{ ports, how string }{
+		"ufw deny 22":                               {"port 22/tcp", "closes"},
+		"ufw deny 22/tcp":                           {"port 22/tcp", "closes"},
+		"ufw reject log 22/tcp":                     {"port 22/tcp", "closes"},
+		"ufw deny log-all 20:30/tcp":                {"port 22/tcp", "closes"},
+		"ufw deny 443":                              {"port 443/tcp, 443/udp", "closes"},
+		"ufw deny 443/udp":                          {"port 443/udp", "closes"},
+		"ufw reject 80,8443/tcp":                    {"port 80/tcp, 8443/tcp", "closes"},
+		"ufw deny to any":                           {"port 22/tcp, 80/tcp, 443/tcp, 443/udp, 8443/tcp", "closes"},
+		"ufw deny in on eth0 to any port 22":        {"port 22/tcp", "may close"},
+		"ufw deny to 192.0.2.99 port 443 proto tcp": {"port 443/tcp", "may close"},
+		"ufw deny OpenSSH":                          {"port 22/tcp, 80/tcp, 443/tcp, 443/udp, 8443/tcp", "may close"},
+	} {
+		want := "the firewall rule \"" + rule + "\" " + tt.how + " " + tt.ports + ", which this server needs; to remove it, run: ufw delete " + strings.TrimPrefix(rule, "ufw ")
+		h := newHost(t)
+		h.write(ufw, "")
+		h.rules = []string{rule + " comment 'mine'\n"}
+		before := h.snapshot()
+		err := h.setup(answers())
+		if err == nil || !strings.Contains(err.Error(), want+"\n") && !strings.HasSuffix(err.Error(), want) || !strings.Contains(err.Error(), "Nothing was changed") {
+			t.Errorf("no %q in %v", want, err)
+		}
+		if fmt.Sprint(h.snapshot()) != fmt.Sprint(before) || len(h.rules) != 1 || h.filtering {
+			t.Errorf("%s: something was changed: %q", rule, h.rules)
+		}
+
+		// On a server that is set up, with the rule in front of the setup's own.
+		h = ready(t)
+		rules := append([]string{rule + "\n"}, h.rules...)
+		h.rules = slices.Clone(rules)
+		if err := h.setup(answers()); err == nil || strings.Count(err.Error(), rule+"\"") != 1 || !strings.Contains(err.Error(), want) {
+			t.Errorf("later: %v", err)
+		}
+		if !slices.Equal(h.rules, rules) {
+			t.Errorf("%s: rules %q", rule, h.rules)
+		}
+		if strings.Contains(tt.ports, "22/tcp") {
+			if err := h.checkSSHOpen(t.Context()); err == nil || !strings.Contains(err.Error(), rule) || !strings.Contains(err.Error(), "ufw delete ") || strings.Contains(err.Error(), "try: ufw allow") {
+				t.Errorf("%s: checkSSHOpen: %v", rule, err)
+			}
+		}
+		// Behind them it has no effect.
+		if !strings.HasPrefix(rule, "ufw deny 22/") && !strings.HasPrefix(rule, "ufw reject log 22/") && rule != "ufw deny 443/udp" {
+			h = ready(t)
+			h.rules = append(h.rules, rule+"\n")
+			h.mustSetup(answers())
+		}
+	}
+
+	// These keep out only some.
+	h := newHost(t)
+	h.write(ufw, "")
+	h.rules = []string{"ufw deny from 192.0.2.0/24\n", "ufw deny in on eth0 from 192.0.2.7\n", "ufw deny 25\n", "ufw deny in on eth0 to any port 25\n", "ufw deny out 443/tcp\n", "ufw deny from 2001:db8::/32\n"}
+	h.mustSetup(answers())
+
+	// It appears while the setup runs.
+	h = newHost(t)
+	h.before = func(line string) {
+		if strings.HasPrefix(line, "/test/install ufw") {
+			h.rules = []string{"ufw deny 22/tcp\n"}
+		}
+	}
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "ufw delete deny 22/tcp") || h.filtering || !slices.Contains(h.rules, "ufw deny 22/tcp\n") {
+		t.Errorf("a new rule: %v, rules %q", err, h.rules)
 	}
 }
 

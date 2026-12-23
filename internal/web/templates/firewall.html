@@ -56,7 +56,7 @@
       <p class="mb-0">{{if .From}}This rule lets in only {{.From}}.{{else}}<strong>This rule lets in everybody on the internet.</strong>{{end}} {{.Service}}</p>
       {{with .Foreign}}<p class="mb-0">This is done by a rule that the panel has not made: <code>{{.}}</code></p>{{end}}
       {{with .Closed}}<p class="mb-0">A rule that the panel has not made keeps this port closed: <code>{{.}}</code></p>{{end}}
-      {{with .Unclear}}<p class="mb-0">The panel cannot interpret this rule, which may keep the port closed: <code>{{.}}</code></p>{{end}}
+      {{with .Unclear}}<p class="mb-0">It is not certain whether this rule keeps the port closed: <code>{{.}}</code></p>{{end}}
       <div class="entry-actions">
         <form method="post" action="/firewall/{{.ID}}/delete">
           <input type="hidden" name="firewall_version" value="{{$view.Version}}">
@@ -95,7 +95,7 @@
     <p>The server and the panel need these. The panel cannot close them.</p>
     <dl class="facts">
       {{range .State.Fixed -}}
-      <div><dt>{{.Port}}/{{.Proto}}</dt><dd>{{.Purpose}} {{if and .Open .Unclear}}{{template "status-label" (args "Label" "Not certain" "Class" "status-orange")}} The panel cannot interpret <code>{{.Unclear}}</code>{{else if .Open}}{{template "status-label" (args "Label" "Open" "Class" "status-green")}}{{else}}{{template "status-label" (args "Label" "Not open to everybody" "Class" "status-orange")}}{{end}}</dd></div>
+      <div><dt>{{.Port}}/{{.Proto}}</dt><dd>{{.Purpose}} {{if and .Open .Unclear}}{{template "status-label" (args "Label" "Not certain" "Class" "status-orange")}} because of <code>{{.Unclear}}</code>{{else if .Open}}{{template "status-label" (args "Label" "Open" "Class" "status-green")}}{{else}}{{template "status-label" (args "Label" "Not open to everybody" "Class" "status-orange")}}{{end}}</dd></div>
       {{end -}}
     </dl>
   </div>

@@ -158,19 +158,24 @@ func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status i
 		}
 		if compare {
 			i := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Is(rule.FirewallRule) })
-			closed, unclear := api.ClosedBy(state.Rules, rule.FirewallRule)
+			by, certain := api.ClosedBy(state.Rules, rule.FirewallRule)
 			own := i >= 0 && state.Rules[i].Own
+			blocked := by >= 0 && !(own && by == i)
+			row.Class = "status-orange"
 			switch {
-			case closed != "" && !(own && closed == state.Rules[i].Text):
-				row.Label, row.Class, row.Closed = "Closed", "status-orange", closed
+			case blocked && certain:
+				row.Label, row.Closed = "Closed", state.Rules[by].Text
 			case i < 0:
-				row.Label, row.Class = "Not on the server", "status-orange"
+				row.Label = "Not on the server"
 				view.Reapply = true
-			case !state.Rules[i].Opens(): // somebody has changed the rule of the panel
-				row.Label, row.Class = "Closed", "status-orange"
+			case own && !state.Rules[i].Opens(): // somebody has changed it
+				row.Label = "Closed"
 				view.Reapply = true
-			case unclear != "":
-				row.Label, row.Class, row.Unclear = "Not certain", "status-orange", unclear
+			case own && rule.From == nil && state.Rules[i].IPv6: // somebody has deleted the other half
+				row.Label = "Only for IPv6"
+				view.Reapply = true
+			case blocked:
+				row.Label, row.Unclear = "Not certain", state.Rules[by].Text
 			default:
 				row.Label, row.Class = "Open", "status-green"
 			}
@@ -238,8 +243,8 @@ func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (descrip
 	if rule.From == nil {
 		description = fmt.Sprintf("This opens port %s to everybody on the internet. Open ports are found within minutes, so the program behind it has to keep strangers out by itself.", portName(rule))
 	}
-	if _, unclear := api.ClosedBy(state.Rules, rule); unclear != "" {
-		description += " The panel cannot interpret this rule, which may keep the port closed: " + unclear + "."
+	if by, _ := api.ClosedBy(state.Rules, rule); by >= 0 {
+		description += " It is not certain whether this rule keeps the port closed: " + state.Rules[by].Text + "."
 	}
 	return description + " " + serviceOn(state, stateErr, rule), true, nil
 }
@@ -254,12 +259,12 @@ func portProblem(state api.FirewallStatus, list store.FirewallRules, rule api.Fi
 	if i := slices.IndexFunc(fixed, func(f api.FixedPort) bool { return f.Port == rule.Port.String() }); i >= 0 {
 		return fmt.Sprintf("Port %s is used by this server itself (%s). The setup manages it, so it needs no rule here.", rule.Port, fixed[i].Purpose)
 	}
-	taken, _ := api.ClosedBy(state.Rules, rule)
-	if i := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return !e.Own && e.Is(rule) }); i >= 0 {
-		taken = state.Rules[i].Text
+	taken := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return !e.Own && e.Is(rule) })
+	if by, certain := api.ClosedBy(state.Rules, rule); taken < 0 && certain {
+		taken = by
 	}
-	if taken != "" {
-		return "The firewall has a rule about this already, which the panel has not made and leaves alone: " + taken
+	if taken >= 0 {
+		return "The firewall has a rule about this already, which the panel has not made and leaves alone: " + state.Rules[taken].Text
 	}
 	return ""
 }

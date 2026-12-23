@@ -29,11 +29,12 @@ func (s *Setup) Check(ctx context.Context) error {
 	}
 	var reasons []string
 	// checkSSH reports what is wrong with sshd itself.
-	if err, _ := s.keepSSHOpen(ctx); err != nil {
+	// checkFirewall reports rules that keep the setup from that.
+	if err, _ := s.keepSSHOpen(ctx); err != nil && !errors.As(err, new(errClosed)) {
 		reasons = append(reasons, "the firewall could not be told to let in every port of SSH: "+err.Error())
 	}
 	for _, check := range []func(context.Context) ([]string, error){
-		s.checkArchitecture, s.checkSystem, s.checkMemory, s.checkPanels, s.checkPackages, s.checkPorts, s.checkSSH,
+		s.checkArchitecture, s.checkSystem, s.checkMemory, s.checkPanels, s.checkPackages, s.checkPorts, s.checkFirewall, s.checkSSH,
 	} {
 		found, err := check(ctx)
 		if err != nil {

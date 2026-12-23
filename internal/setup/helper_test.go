@@ -582,7 +582,18 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: deny (incoming), allow (outgoing), disabled (routed)\n"}, nil
 	case args[0] == "allow" && args[1] == h.lost:
 	case args[0] == "allow":
-		h.rules = append(h.rules, fmt.Sprintf("ufw allow %s comment '%s'\n", args[1], args[3]))
+		// ufw has one rule about the same connections.
+		h.rules = slices.DeleteFunc(slices.Clone(h.rules), func(r string) bool {
+			what, _, _ := strings.Cut(strings.TrimSpace(r), " comment ")
+			words := strings.Fields(what)
+			return words[len(words)-1] == args[1] && len(words) < 5
+		})
+		// It prints the rules for IPv6 only after all others.
+		i := slices.IndexFunc(h.rules, func(r string) bool { return strings.Contains(r, "::") })
+		if i < 0 {
+			i = len(h.rules)
+		}
+		h.rules = slices.Insert(h.rules, i, fmt.Sprintf("ufw allow %s comment '%s'\n", args[1], args[3]))
 	case args[0] == "delete":
 		comment := slices.Index(args, "comment")
 		rule := fmt.Sprintf("ufw %s comment '%s'\n", strings.Join(args[1:comment], " "), args[comment+1])

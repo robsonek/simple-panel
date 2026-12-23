@@ -669,6 +669,45 @@ func firewallState(t *testing.T) api.FirewallStatus {
 	return state
 }
 
+// setupWithRules sets up a server on which the owner has rules of ufw already.
+func setupWithRules(t *testing.T, public string) setupOutput {
+	t.Helper()
+	stopDailyApt(t)
+	aptGet(t, "update")
+	aptGet(t, "install", "ufw")
+	// A rule that closes a port which the setup needs. It is not touched.
+	output(t, "/usr/sbin/ufw", "deny", "log", "22")
+	added := func() string { return output(t, "/usr/sbin/ufw", "show", "added") }
+	before := added()
+	refused, err := simplePanel("setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	if err == nil || !strings.Contains(refused, `the firewall rule "ufw deny log 22" closes port 22/tcp`) || !strings.Contains(refused, "Nothing was changed") || added() != before || exists("/usr/sbin/nginx")() {
+		t.Errorf("setup behind a deny: %v\n%s", err, refused)
+	}
+	_, remove, _ := strings.Cut(refused, "to remove it, run: ufw ")
+	remove, _, _ = strings.Cut(remove, "\n")
+	output(t, "/usr/sbin/ufw", strings.Fields(remove)...)
+	// Rules that let in only some. Nobody outside comes this way.
+	some := [][]string{
+		{"allow", "in", "on", "eth0", "to", "any", "port", "22", "proto", "tcp"},
+		{"allow", "from", "any", "to", "192.0.2.99", "port", "80", "proto", "tcp"},
+		{"allow", "from", "any", "port", "53", "to", "any", "port", "8443", "proto", "tcp"},
+	}
+	for _, args := range some {
+		output(t, "/usr/sbin/ufw", args...)
+	}
+	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	stopDailyApt(t)
+	for _, port := range []int{22, 80, 443, 8443} {
+		if !reaches(clientIP(2), serverIP, port) {
+			t.Errorf("port %d is closed after the setup:\n%s", port, added())
+		}
+	}
+	for _, args := range some {
+		output(t, "/usr/sbin/ufw", append([]string{"delete"}, args...)...)
+	}
+	return out
+}
+
 // checkOwnersRules has the owner make rules that are about the port of a rule of the
 // panel. app is for port 9100, on which something listens.
 func checkOwnersRules(t *testing.T, app api.FirewallRule, check func(what string, want map[string]bool)) {
@@ -786,8 +825,7 @@ func TestSetupFirewallRules(t *testing.T) {
 	freshInstall(t)
 	outsideNetwork(t)
 	_, public := newKey(t, "admin")
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
-	stopDailyApt(t)
+	out := setupWithRules(t, public)
 	b := newBrowser(clientIP(2))
 	b.gate = out.gate(t)
 	// The largest form has to get through nginx. Without a session it leads nowhere.

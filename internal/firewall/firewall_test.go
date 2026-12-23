@@ -71,7 +71,7 @@ ufw route allow 3012/tcp
 	}
 	for i, w := range want {
 		r := rules[i]
-		if r.Text != w.text || r.Action != w.action || r.Log != w.log || r.Comment != w.comment || r.Unclear != w.unclear {
+		if r.Text != w.text || r.Action != w.action || r.Log != w.log || r.Comment != w.comment || (r.Unclear != nil) != w.unclear || r.Unclear != nil && r.Match != nil {
 			t.Errorf("%+v, want %+v", r, w)
 		}
 		for _, c := range w.covers {
@@ -97,37 +97,97 @@ ufw route allow 3012/tcp
 	}
 }
 
-func TestClosedBy(t *testing.T) {
-	wanted := rule(t, "3000", "tcp", "")
-	for added, want := range map[string][2]string{
-		"":                                        {"", ""},
-		"ufw deny 3000":                           {"ufw deny 3000", ""},
-		"ufw reject log 3000/tcp":                 {"ufw reject log 3000/tcp", ""},
-		"ufw deny 3000\nufw allow 3000/tcp":       {"ufw deny 3000", ""},
-		"ufw allow 3000/tcp\nufw deny 3000":       {"", ""}, // the first one counts
-		"ufw allow 3000\nufw deny 3000/tcp":       {"", ""},
-		"ufw limit 3000/tcp\nufw deny 3000":       {"", ""},
-		"ufw deny 3000/udp":                       {"", ""},
-		"ufw deny from 192.0.2.9":                 {"", ""}, // everybody else gets in
-		"ufw deny out 3000/tcp":                   {"", ""},
-		"ufw allow in on eth0":                    {"", ""},
-		"ufw deny in on eth0":                     {"", "ufw deny in on eth0"},
-		"ufw allow 3000/tcp\nufw deny in on eth0": {"", ""},
+func TestPort(t *testing.T) {
+	const deny = "ufw deny 3000/tcp"
+	for added, want := range map[string]struct {
+		open    bool
+		by      string
+		certain bool
+	}{
+		"":                         {},
+		"ufw allow 3000/tcp":       {open: true},
+		"ufw limit log 3000":       {open: true},
+		"ufw allow 2000:4000/tcp":  {open: true},
+		"ufw allow to any":         {open: true},
+		"ufw allow 3000/udp":       {},
+		"ufw allow from 192.0.2.9": {},
+		"ufw allow in on eth0":     {},
+		"ufw allow in on eth0 to any port 3000 proto tcp":       {},
+		"ufw allow to 192.0.2.99 port 3000 proto tcp":           {},
+		"ufw allow from any port 53 to any port 3000 proto tcp": {},
+		"ufw allow OpenSSH":                       {},
+		"ufw deny 3000":                           {by: "ufw deny 3000", certain: true},
+		"ufw reject log 3000/tcp":                 {by: "ufw reject log 3000/tcp", certain: true},
+		"ufw deny 3000\nufw allow 3000/tcp":       {open: true, by: "ufw deny 3000", certain: true},
+		"ufw allow 3000/tcp\nufw deny 3000":       {open: true}, // the first one counts
+		"ufw allow 3000\n" + deny:                 {open: true},
+		"ufw deny 3000/udp":                       {},
+		"ufw deny from 192.0.2.9":                 {}, // everybody else gets in
+		"ufw deny in on eth0 from 192.0.2.9":      {},
+		"ufw deny out 3000/tcp":                   {},
+		"ufw deny in on eth0":                     {by: "ufw deny in on eth0"},
+		"ufw allow 3000/tcp\nufw deny in on eth0": {open: true},
+		"ufw deny in on eth0\nufw allow 3000/tcp": {open: true, by: "ufw deny in on eth0"},
+		"ufw deny in on eth0\n" + deny:            {by: deny, certain: true},
 		// About another port or protocol for certain, whatever the rest means.
-		"ufw deny in on eth0 to any port 9999":                     {"", ""},
-		"ufw deny in on eth0 to any port 3000 proto udp":           {"", ""},
-		"ufw deny in on eth0 to any port 2999:3001":                {"", "ufw deny in on eth0 to any port 2999:3001"},
-		"ufw deny from any port 9999 to 192.0.2.1 proto tcp":       {"", "ufw deny from any port 9999 to 192.0.2.1 proto tcp"},
-		"ufw allow in on eth0 to any port 3000\nufw deny 3000/tcp": {"ufw deny 3000/tcp", ""}, // only at one interface
-		"ufw deny in on eth0\nufw allow 3000/tcp":                  {"", "ufw deny in on eth0"},
-		"ufw deny in on eth0\nufw deny 3000:3010/tcp":              {"ufw deny 3000:3010/tcp", ""},
+		"ufw deny in on eth0 to any port 9999":               {},
+		"ufw deny in on eth0 to any port 3000 proto udp":     {},
+		"ufw deny in on eth0 log to any port 2999:3001":      {by: "ufw deny in on eth0 log to any port 2999:3001"},
+		"ufw deny from any port 9999 to 192.0.2.1 proto tcp": {by: "ufw deny from any port 9999 to 192.0.2.1 proto tcp"},
+		"ufw deny to 192.0.2.99 port 443 proto tcp":          {},
+		// Somebody may still get in.
+		"ufw allow in on eth0 to any port 3000\n" + deny: {by: deny},
+		// What comes after a rule for an address of IPv6 is for IPv6 only, and nobody
+		// knows its place among the others.
+		"ufw allow from 2001:db8::/32\nufw allow 3000/tcp":                           {},
+		"ufw allow from 2001:db8::/32 to any port 1:9 proto tcp\nufw allow 3000/tcp": {},
+		"ufw allow to 2001:db8::1 port 22 proto tcp\n" + deny:                        {by: deny},
+		"ufw allow 3000/tcp\nufw deny from 2001:db8::/32\nufw deny 3000":             {open: true, by: "ufw deny 3000"},
+		deny + "\nufw deny from 2001:db8::/32\nufw allow 3000":                       {by: deny},
 	} {
-		var entries []api.FirewallEntry
-		for _, r := range Parse(added) {
-			entries = append(entries, r.FirewallEntry)
+		open, by, certain := Parse(added).Port("3000", "tcp")
+		text := ""
+		if by != nil {
+			text = by.Text
 		}
-		if closed, unclear := api.ClosedBy(entries, wanted); closed != want[0] || unclear != want[1] {
-			t.Errorf("%q: %q %q, want %q", added, closed, unclear, want)
+		if open != want.open || text != want.by || certain != want.certain {
+			t.Errorf("%q: %v %q %v, want %+v", added, open, text, certain, want)
+		}
+	}
+}
+
+// Rules for some have the same doubts.
+func TestClosedByForASource(t *testing.T) {
+	for _, tt := range []struct {
+		added, from string
+		by          string
+		certain     bool
+	}{
+		{"ufw deny from 192.0.2.0/24", "192.0.2.7/32", "ufw deny from 192.0.2.0/24", true},
+		{"ufw deny in on eth0 from 192.0.2.0/24", "192.0.2.7/32", "ufw deny in on eth0 from 192.0.2.0/24", false},
+		{"ufw deny in on eth0 from 192.0.2.0/24", "192.0.3.7/32", "", false},
+		{"ufw deny 3000", "2001:db8::7/128", "ufw deny 3000", false},
+		{"ufw deny from 2001:db8::/32", "2001:db8::7/128", "ufw deny from 2001:db8::/32", false},
+		{"ufw deny from 2001:db8::/32", "192.0.2.7/32", "", false},
+	} {
+		i, certain := api.ClosedBy(Parse(tt.added).Entries(), rule(t, "3000", "tcp", tt.from))
+		by := ""
+		if i >= 0 {
+			by = Parse(tt.added)[i].Text
+		}
+		if by != tt.by || certain != tt.certain {
+			t.Errorf("%q for %s: %q %v", tt.added, tt.from, by, certain)
+		}
+	}
+}
+
+func TestRemove(t *testing.T) {
+	for added, want := range map[string]string{
+		"ufw deny log 22/tcp comment 'mine'": "ufw delete deny log 22/tcp",
+		"ufw deny in on eth0":                "ufw delete deny in on eth0",
+	} {
+		if got := Parse(added)[0].Remove(); got != want {
+			t.Errorf("%q, want %q", got, want)
 		}
 	}
 }

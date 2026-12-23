@@ -282,8 +282,19 @@ func TestPortsThatOtherRulesClose(t *testing.T) {
 	wantText(t, "before a deny", p.get("/firewall"), "3005/tcp Open")
 
 	p.state.Rules = []api.FirewallEntry{serverRule("ufw deny in on eth0", false), own}
-	wantText(t, "a rule that says too much", p.get("/firewall"), "3005/tcp Not certain", "The panel cannot interpret this rule, which may keep the port closed: ufw deny in on eth0")
-	wantText(t, "the question", p.change(p.get("/firewall"), "/firewall", "port", "3000"), "The panel cannot interpret this rule, which may keep the port closed: ufw deny in on eth0")
+	wantText(t, "a rule that says too much", p.get("/firewall"), "3005/tcp Not certain", "It is not certain whether this rule keeps the port closed: ufw deny in on eth0")
+	wantText(t, "the question", p.change(p.get("/firewall"), "/firewall", "port", "3000"), "It is not certain whether this rule keeps the port closed: ufw deny in on eth0")
+	// Nobody knows which of these two comes first.
+	p.add("port", "3006", "source", "2001:db8::7")
+	p.finish(store.JobSucceeded, "")
+	p.state.Rules = []api.FirewallEntry{serverRule("ufw deny 3006", false), serverRule("ufw allow from 2001:db8::7 to any port 3006 proto tcp", true)}
+	wantText(t, "IPv6", p.get("/firewall"), "3006/tcp Not certain", "ufw deny 3006")
+	// Half of a rule was deleted by its number.
+	half := own
+	half.IPv6 = true
+	p.state.Rules = []api.FirewallEntry{half}
+	wantText(t, "half a rule", p.get("/firewall"), "3005/tcp Only for IPv6", "Apply the rules again")
+
 	p.state.Fixed[0].Unclear = "ufw deny in on eth0"
 	wantText(t, "a port of the server", p.get("/firewall"), "SSH Not certain")
 }
