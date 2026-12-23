@@ -29,22 +29,15 @@ func (s *Setup) fail2ban(ctx context.Context) error {
 	for _, port := range numbers {
 		ports = append(ports, strconv.Itoa(port))
 	}
-	changed := false
-	for path, data := range map[string][]byte{
+	due, err := s.put("fail2ban", map[string][]byte{
 		filterDir + "/" + gateJail + ".conf":  render("fail2ban-gate.conf", nil),
 		filterDir + "/" + loginJail + ".conf": render("fail2ban-login.conf", nil),
 		jailConf: render("fail2ban-jails.conf", map[string]any{
 			"Ports": strings.Join(append(ports, panelPort), ","), "GateLog": gateLog,
 		}),
-	} {
-		written, err := s.ensure(path, data, 0o644, 0)
-		if err != nil {
-			return err
-		}
-		changed = changed || written
-	}
-	if !s.due(changed) {
-		return nil
+	})
+	if err != nil || !due {
+		return err
 	}
 	if _, err := s.command(ctx, fail2banClient, "-t"); err != nil {
 		return err
@@ -55,7 +48,7 @@ func (s *Setup) fail2ban(ctx context.Context) error {
 			return err
 		}
 	}
-	return poll(ctx, func() error {
+	err = poll(ctx, func() error {
 		out, err := s.command(ctx, fail2banClient, "status")
 		if err != nil {
 			return err
@@ -67,4 +60,8 @@ func (s *Setup) fail2ban(ctx context.Context) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return s.done("fail2ban")
 }

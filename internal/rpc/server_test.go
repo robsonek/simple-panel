@@ -728,6 +728,93 @@ func TestQueuedWriteOfAGoneClientIsNotRun(t *testing.T) {
 	})
 }
 
+// An operation that waits for a lock of its own must not begin once the client has
+// given up, but runs to the end if the client leaves after the beginning.
+func TestAWaitingWriteOfAGoneClientDoesNotBegin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := newTestServer()
+		lock := make(chan struct{}, 1)
+		var began, ended int
+		Handle(s, "write", func(ctx context.Context, _ struct{}, _ Progress) (int, error) {
+			waiting, begin := Waiting(ctx)
+			select {
+			case lock <- struct{}{}:
+				defer func() { <-lock }()
+			case <-waiting.Done():
+			}
+			if err := begin(); err != nil {
+				return 0, err
+			}
+			began++
+			select {
+			case <-ctx.Done():
+				return 0, ctx.Err()
+			case <-time.After(time.Minute):
+			}
+			ended++
+			return 0, nil
+		})
+		ln := newPipeListener()
+		serve(t, s, ln)
+		call := func(limit time.Duration) error {
+			ctx, cancel := context.WithTimeout(t.Context(), limit)
+			defer cancel()
+			_, err := Call[struct{}, int](ctx, ln.client(), "write", struct{}{}, nil)
+			synctest.Wait()
+			return err
+		}
+
+		lock <- struct{}{}
+		if err := call(time.Second); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("Call = %v", err)
+		}
+		<-lock
+		synctest.Wait()
+		if began != 0 {
+			t.Error("it began although the client had left")
+		}
+		if err := call(time.Second); !errors.Is(err, context.DeadlineExceeded) || began != 1 {
+			t.Errorf("Call = %v, began %d times", err, began)
+		}
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if ended != 1 {
+			t.Error("it did not go on when the client left")
+		}
+	})
+}
+
+// The client can have left without the server having had time to notice.
+func TestBeginLooksAtTheClient(t *testing.T) {
+	s, _ := newTestServer()
+	var leave func() error
+	Handle(s, "write", func(ctx context.Context, _ struct{}, _ Progress) (int, error) {
+		_, begin := Waiting(ctx)
+		if err := leave(); err != nil {
+			return 0, err
+		}
+		if err := begin(); err != nil {
+			return 0, err
+		}
+		return 1, nil
+	})
+	ln, path := listenUnix(t)
+	serve(t, s, ln)
+	for range 200 {
+		conn, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leave = conn.(*net.UnixConn).CloseWrite
+		send(t, conn, `{"op":"write","req":{}}`+"\n")
+		answer, err := io.ReadAll(conn)
+		conn.Close()
+		if err != nil || !strings.Contains(string(answer), "the client left") {
+			t.Fatalf("answer %q, %v", answer, err)
+		}
+	}
+}
+
 func TestShutdown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, _ := newTestServer()

@@ -29,6 +29,11 @@ func (s *Setup) firewall(ctx context.Context) error {
 	if err := s.closeOldSSH(ctx); err != nil {
 		return err
 	}
+	if limits, err := s.sshLimits(ctx); err != nil {
+		return err
+	} else if limits != "" {
+		s.note(limits + ". The setup leaves that as it is")
+	}
 	state, err := s.command(ctx, ufw, "status", "verbose")
 	if err != nil {
 		return err
@@ -36,9 +41,15 @@ func (s *Setup) firewall(ctx context.Context) error {
 	if strings.Contains(state, "Status: active\n") && strings.Contains(state, "\nDefault: deny (incoming)") {
 		return nil
 	}
-	// sshd may listen elsewhere by now. If so, this is the last moment.
+	// sshd may listen elsewhere by now, or somebody may have come from another address.
+	// If so, this is the last moment.
 	if err := errors.Join(s.openSSH(ctx)); err != nil {
 		return err
+	}
+	if reason, err := s.checkSSHLimits(ctx); err != nil {
+		return err
+	} else if reason != "" {
+		return errors.New(reason)
 	}
 	for _, args := range [][]string{{"default", "deny", "incoming"}, {"--force", "enable"}} {
 		if _, err := s.command(ctx, ufw, args...); err != nil {
@@ -100,7 +111,9 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 	}
 	var closed []string
 	for _, port := range ports {
-		if !hasRule(present, sshPurpose, fmt.Sprintf("%d/tcp", port)) {
+		// One that is open for some is as the owner wants it.
+		everybody, limited := whoGetsIn(present, port)
+		if !everybody && len(limited) == 0 {
 			closed = append(closed, fmt.Sprintf("port %d is not open in the firewall (try: ufw allow %d/tcp)", port, port))
 		}
 	}
@@ -176,17 +189,20 @@ func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error
 }
 
 // hasRule looks for a rule that lets in a port, given as "22/tcp", in the output of
-// "ufw show added". For SSH the owner may have chosen to limit the connections.
+// "ufw show added". For SSH the owner may have chosen to limit the connections, or to
+// let in only some addresses, which must not become everybody.
 func hasRule(added, purpose, port string) bool {
 	for line := range strings.Lines(added) {
 		rule, _, _ := strings.Cut(strings.TrimSpace(line), " comment ")
 		if rule == "ufw allow "+port {
 			return true
 		}
-		number, _, _ := strings.Cut(port, "/")
-		if purpose == sshPurpose && (rule == "ufw limit "+port || rule == "ufw limit "+number) {
-			return true
-		}
 	}
-	return false
+	if purpose != sshPurpose {
+		return false
+	}
+	number, _, _ := strings.Cut(port, "/")
+	n, err := strconv.Atoi(number)
+	everybody, limited := whoGetsIn(added, n)
+	return err == nil && (everybody || len(limited) > 0)
 }

@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -158,6 +159,58 @@ func TestAdministratorThatSSHRefuses(t *testing.T) {
 			t.Errorf("%s: something was written", tt.name)
 		}
 	}
+}
+
+// The key would be written, but not read by the SSH server.
+func TestKeyThatSSHWouldNotRead(t *testing.T) {
+	const file = "/etc/ssh/sshd_config.d/70-keys.conf"
+	for name, tt := range map[string]struct {
+		conf string
+		want string // part of the reason; "" if accepted
+	}{
+		"central directory":     {"AuthorizedKeysFile /etc/ssh/keys/%u\n", `reads /etc/ssh/keys/%u (` + file + ` has the line "AuthorizedKeysFile /etc/ssh/keys/%u"). Add .ssh/authorized_keys to that line`},
+		"none":                  {"AuthorizedKeysFile none\n", "reads none"},
+		"another name":          {"AuthorizedKeysFile .ssh/keys\n", "reads .ssh/keys"},
+		"one of several":        {"AuthorizedKeysFile /etc/ssh/keys/%u .ssh/authorized_keys\n", ""},
+		"with the home":         {"AuthorizedKeysFile %h/.ssh/authorized_keys\n", ""},
+		"with home and user":    {"AuthorizedKeysFile /home/%u/.ssh/./authorized_keys\n", ""},
+		"for the administrator": {"Match User admin\nAuthorizedKeysFile /etc/ssh/keys/%u\n", "reads /etc/ssh/keys/%u"},
+		"for somebody else":     {"Match User bob\nAuthorizedKeysFile /etc/ssh/keys/%u\n", ""},
+		"no keys at all":        {"PubkeyAuthentication no\n", "accepts no keys"},
+		"a key and a password":  {"AuthenticationMethods publickey,password\n", "wants more than a key"},
+		"a key or both":         {"AuthenticationMethods publickey,password publickey\n", ""},
+	} {
+		h := newHost(t)
+		h.write(file, tt.conf)
+		before := h.snapshot()
+		err := h.setup(answers())
+		if tt.want == "" {
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if !maps.Equal(h.snapshot(), before) {
+			t.Errorf("%s: something was changed", name)
+		}
+	}
+
+	// sshd ignores the keys in a directory that others can write to.
+	h := newHost(t)
+	h.addUser("eve:x:1000:1000:Eve:/home/eve:/bin/bash", "$y$hash")
+	if err := os.Chmod(h.at("/home/eve"), 0o775); err != nil {
+		t.Fatal(err)
+	}
+	a := answers()
+	a.AdminUser = "eve"
+	if err := h.setup(a); err == nil || !strings.Contains(err.Error(), "Run: chmod go-w /home/eve.") {
+		t.Errorf("%v", err)
+	}
+	h.write(file, "StrictModes no\n")
+	h.mustSetup(a)
 }
 
 func TestReplacedKeyDoesNotComeBack(t *testing.T) {

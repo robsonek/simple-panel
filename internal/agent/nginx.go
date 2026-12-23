@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -26,6 +27,10 @@ const (
 	nginxMarker = "nginx"
 
 	nginxPID = "/run/nginx.pid"
+
+	// authorities are the certificate authorities that the system trusts, from the
+	// package ca-certificates.
+	authorities = "/etc/ssl/certs/ca-certificates.crt"
 
 	// siteConnections is how many requests nginx serves at once for a site,
 	// including open WebSockets. A proxied one takes two of the 16384 connections
@@ -61,8 +66,10 @@ type vhostData struct {
 	Root                  string
 	Preset, Socket        string // for PHP
 	BodyMB, ReadTimeout   int    // for PHP
-	Proxy                 string
+	Proxy, ProxyHost      string
 	ProxyByName, ProxyTLS bool
+	AnyCertificate        bool   // for ProxyTLS
+	Authorities           string // for ProxyTLS
 }
 
 // vhostFile is the nginx configuration of a site.
@@ -91,6 +98,8 @@ func vhostFile(spec api.SiteSpec) file {
 		scheme, host, _ := strings.Cut(data.Proxy, "://")
 		data.ProxyTLS = scheme == "https"
 		data.ProxyByName = isNamed(host)
+		data.ProxyHost, _, _ = net.SplitHostPort(host)
+		data.AnyCertificate, data.Authorities = spec.AnyCertificate, authorities
 	}
 	return file{path: vhostPath(spec.Domain), data: render("site.conf", data), mode: 0o644}
 }
@@ -219,7 +228,8 @@ func (a *Agent) reloadNginx(ctx context.Context) error {
 
 // ApplyNginx changes files that nginx uses besides those of the sites. change
 // writes them through the transaction. If nginx rejects the result or does not
-// reload, the previous files come back.
+// reload, the previous files come back. It must be called within Exclusively, because
+// nginx reads the files of the sites as well.
 func ApplyNginx(ctx context.Context, r sysrun.Runner, change func(*sysrun.Txn) error) error {
 	return New(r).applyNginx(ctx, change)
 }
@@ -283,7 +293,7 @@ func (a *Agent) waitForWorkers(ctx context.Context, replaced []string) error {
 // main configuration for nginx that the package does not know, so that an update
 // never asks about it, and a default server that refuses unknown names. nginx
 // must be installed. If nothing needs to change, nothing is written or
-// restarted. p may be nil.
+// restarted. p may be nil. As with ApplyNginx, it belongs into Exclusively.
 func EnsureNginxBase(ctx context.Context, r sysrun.Runner, p rpc.Progress) error {
 	return New(r).ensureNginxBase(ctx, p)
 }
