@@ -1,7 +1,9 @@
 # Managed by simple-panel; changes are overwritten.
 [Service]
 Environment="CONFFILE=/etc/simple-panel/nginx/nginx.conf"
-# Link-local addresses belong to the network itself, such as the metadata service of
-# a cloud with the secrets of the server. The target of a proxy cannot be one of them,
-# but a name can lead there at any time. So the kernel drops what nginx sends to them.
-IPAddressDeny=169.254.0.0/16 fe80::/10
+# Clouds have their metadata services here, with the secrets of the server: at a
+# link-local address, or for IPv6 in AWS at one of its own. The target of a proxy cannot
+# be one of them, but a name can lead there at any time. So the kernel drops what nginx
+# sends to them. It also drops what comes from them, so a computer in the same network
+# cannot open a site or the panel by its link-local address.
+IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254/128

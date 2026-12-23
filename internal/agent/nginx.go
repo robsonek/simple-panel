@@ -39,9 +39,11 @@ var (
 	workerGrace = 10 * time.Second
 )
 
-// linkLocal are the addresses that ident.ParseProxyTarget refuses. nginx.service
+// unreachable are the addresses that ident.ParseProxyTarget refuses. nginx.service
 // cannot exchange anything with them.
-var linkLocal = []netip.Prefix{netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("fe80::/10")}
+var unreachable = []netip.Prefix{
+	netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("fe80::/10"), netip.MustParsePrefix("fd00:ec2::254/128"),
+}
 
 func vhostPath(domain ident.Domain) string {
 	return filepath.Join(vhostDir, domain.String()+".conf")
@@ -100,22 +102,62 @@ func isNamed(host string) bool {
 	return err != nil && !strings.HasPrefix(host, "localhost:")
 }
 
-// checkProxy refuses a proxy whose target nginx could never look up.
-func (a *Agent) checkProxy(spec api.SiteSpec) error {
+// needsLookup reports whether nginx has to look up a name for the site.
+func needsLookup(spec api.SiteSpec) bool {
 	if spec.Proxy == nil || !spec.Enabled {
-		return nil
+		return false
 	}
-	if _, host, _ := strings.Cut(spec.Proxy.String(), "://"); !isNamed(host) {
-		return nil
+	_, host, _ := strings.Cut(spec.Proxy.String(), "://")
+	return isNamed(host)
+}
+
+// proxyProblem says why nginx can never look up the target of a proxy, or returns
+// "".
+func (a *Agent) proxyProblem(spec api.SiteSpec) (string, error) {
+	if !needsLookup(spec) {
+		return "", nil
 	}
 	conf, err := os.ReadFile(a.at(nginxConf))
+	if err != nil || len(presentResolvers(conf)) > 0 {
+		return "", err
+	}
+	return "nginx cannot look up the name in the proxy target: when nginx was set up, /etc/resolv.conf had no name server that it may use, which leaves out link-local ones such as 169.254.169.254. Enter an IP address instead, or install systemd-resolved and set nginx up again", nil
+}
+
+// lostProxies returns the sites that cannot work if nginx has just these name
+// servers.
+func (a *Agent) lostProxies(resolvers []string) ([]string, error) {
+	if len(resolvers) > 0 {
+		return nil, nil
+	}
+	var sites []string
+	err := a.eachSpec(func(spec api.SiteSpec) {
+		if needsLookup(spec) {
+			sites = append(sites, spec.Domain.String())
+		}
+	})
+	return sites, err
+}
+
+// eachSpec calls f with the last applied spec of every site.
+func (a *Agent) eachSpec(f func(api.SiteSpec)) error {
+	entries, err := os.ReadDir(a.at(specDir))
 	if err != nil {
 		return err
 	}
-	if len(presentResolvers(conf)) > 0 {
-		return nil
+	for _, entry := range entries {
+		if filepath.Ext(entry.Name()) != ".json" {
+			continue // a temporary file
+		}
+		spec, err := a.loadSpec(filepath.Join(specDir, entry.Name()))
+		if err != nil {
+			return err
+		}
+		if spec != nil {
+			f(*spec)
+		}
 	}
-	return rpc.Conflict("nginx cannot look up the name in the proxy target: when nginx was set up, /etc/resolv.conf had no name server that it may use, which leaves out link-local ones such as 169.254.169.254. Enter an IP address instead, or install systemd-resolved and set nginx up again")
+	return nil
 }
 
 // presentResolvers returns the name servers in a main configuration of nginx that
@@ -128,14 +170,14 @@ func presentResolvers(conf []byte) []string {
 		}
 		return slices.DeleteFunc(strings.Fields(strings.TrimSuffix(servers, ";")), func(server string) bool {
 			ip, err := netip.ParseAddr(strings.Trim(server, "[]"))
-			return err == nil && isLinkLocal(ip)
+			return err == nil && isUnreachable(ip)
 		})
 	}
 	return nil
 }
 
-func isLinkLocal(ip netip.Addr) bool {
-	return slices.ContainsFunc(linkLocal, func(net netip.Prefix) bool { return net.Contains(ip.Unmap().WithZone("")) })
+func isUnreachable(ip netip.Addr) bool {
+	return slices.ContainsFunc(unreachable, func(net netip.Prefix) bool { return net.Contains(ip.Unmap().WithZone("")) })
 }
 
 // vhostNames returns the names in the present virtual host of a site, if any.
@@ -260,10 +302,15 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	if err != nil {
 		return err
 	}
+	if lost, err := a.lostProxies(resolvers); err != nil {
+		return err
+	} else if len(lost) > 0 {
+		p("Warning: nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work: " + strings.Join(lost, ", "))
+	}
 	conf := file{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
 		"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers,
 	})}
-	dropIn := file{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf, "Unreachable": linkLocal})}
+	dropIn := file{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf, "Unreachable": unreachable})}
 
 	c, err := a.newChange(nginxMarker, conf, dropIn)
 	if err != nil {
@@ -320,7 +367,7 @@ func (a *Agent) resolvers() ([]string, error) {
 		}
 		ip, err := netip.ParseAddr(fields[1])
 		switch {
-		case err != nil || isLinkLocal(ip):
+		case err != nil || isUnreachable(ip):
 		case ip.Is6():
 			servers = append(servers, "["+ip.String()+"]")
 		default:

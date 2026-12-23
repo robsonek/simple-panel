@@ -75,7 +75,7 @@ func TestNginxBaseGolden(t *testing.T) {
 
 func TestResolvers(t *testing.T) {
 	s := newServer(t)
-	s.write("/etc/resolv.conf", "# x\nnameserver 192.0.2.1\nsearch example.com\nnameserver 2001:db8::53\nnameserver fe80::1%eth0\nnameserver 169.254.169.254\nnameserver\n")
+	s.write("/etc/resolv.conf", "# x\nnameserver 192.0.2.1\nsearch example.com\nnameserver 2001:db8::53\nnameserver fe80::1%eth0\nnameserver 169.254.169.254\nnameserver fd00:ec2::254\nnameserver\n")
 	got, err := s.resolvers()
 	if want := "192.0.2.1 [2001:db8::53]"; err != nil || strings.Join(got, " ") != want {
 		t.Errorf("resolvers = %q, %v, want %q", got, err, want)
