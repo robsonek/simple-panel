@@ -9,6 +9,8 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -43,7 +45,7 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 	confirmed := s.record.SSHConfirmed
 	keep := closed{confirmed || !conf.Password, confirmed || !conf.Keyboard, confirmed || !conf.Root}
 	for _, line := range parseSSH(sshDropIn, string(present)) {
-		if len(line.args) == 0 || !strings.EqualFold(line.args[0], "no") {
+		if line.match != "" || len(line.args) == 0 || !strings.EqualFold(line.args[0], "no") {
 			continue
 		}
 		switch strings.ToLower(line.keyword) {
@@ -61,26 +63,49 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		}
 		return err
 	}
-	return s.changeSSH(ctx, keep, func(now sshd.Config) error {
+	again := ""
+	err = s.changeSSH(ctx, keep, nil, func(now sshd.Config) error {
 		switch {
 		case !now.ExposesAuthInfo:
 			return errors.New("sshd does not use ExposeAuthInfo from " + sshDropIn + "; another file in /etc/ssh sets it")
 		case now.Password && !conf.Password, now.Keyboard && !conf.Keyboard, now.Root && !conf.Root:
 			return errors.New("SSH would accept more than before")
 		}
+		again = turnedOff(conf, now)
 		return nil
 	})
+	if err == nil && confirmed && again != "" {
+		s.note("SSH accepted " + again + " again, although \"simple-panel ssh confirm\" had turned that off. It is off again.")
+	}
+	return err
+}
+
+// turnedOff names what sshd accepted before and does not accept now, or "".
+func turnedOff(before, now sshd.Config) string {
+	var names []string
+	if before.Passwords() && !now.Passwords() {
+		names = append(names, "passwords")
+	}
+	if before.Root && !now.Root {
+		names = append(names, "logins of root")
+	}
+	return strings.Join(names, " and ")
 }
 
 // changeSSH writes the drop-in and has sshd use it. If anything is not as
-// expected afterwards, the previous one comes back. Open sessions go on.
-func (s *Setup) changeSSH(ctx context.Context, off closed, expect func(sshd.Config) error) error {
-	// A reload must not move sshd to a port that the firewall closes.
+// expected afterwards, the previous one comes back. Open sessions go on. check, if
+// not nil, runs right before the reload.
+func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, expect func(sshd.Config) error) error {
+	// A reload must not move sshd to a port that the firewall closes, neither the
+	// one below nor that of somebody who follows the advice.
+	if err := s.keepSSHOpen(ctx); err != nil {
+		return err
+	}
 	conf, err := sshd.Effective(ctx, s.run)
 	if err != nil {
 		return err
 	}
-	if reason, err := s.checkSSHPorts(conf); err != nil {
+	if reason, err := s.checkSSHPorts(ctx, conf); err != nil {
 		return err
 	} else if reason != "" {
 		return errors.New(reason)
@@ -90,6 +115,9 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, expect func(sshd.Conf
 	err = txn.WriteOwned(s.at(sshDropIn), render("sshd.conf", off), 0o644, uid, gid)
 	if err == nil {
 		_, err = s.command(ctx, sshd.Program, "-t")
+	}
+	if err == nil && check != nil {
+		err = check()
 	}
 	if err != nil {
 		return errors.Join(err, txn.Rollback())
@@ -123,8 +151,8 @@ func (s *Setup) reloadSSH(ctx context.Context, expect func(sshd.Config) error) e
 	if err := expect(conf); err != nil {
 		return err
 	}
-	// The reload replaces the process that listens.
-	return poll(ctx, func() error {
+	// The reload replaces the process that listens, but not at once.
+	err = poll(ctx, func() error {
 		for _, at := range conf.Listen {
 			if at.Addr().IsUnspecified() {
 				local := netip.AddrFrom4([4]byte{127, 0, 0, 1})
@@ -140,9 +168,39 @@ func (s *Setup) reloadSSH(ctx context.Context, expect func(sshd.Config) error) e
 			if !strings.HasPrefix(greeting, "SSH-") {
 				return fmt.Errorf("something else than sshd answers at %s", at)
 			}
+			// The files prove nothing: this is what the running sshd offers.
+			methods, err := s.offered(ctx, at)
+			if err != nil {
+				return err
+			}
+			for method, on := range map[string]bool{"password": conf.Password, "keyboard-interactive": conf.Keyboard} {
+				if !on && slices.Contains(methods, method) {
+					return fmt.Errorf("sshd still offers %s at %s, although its files turn that off", method, at)
+				}
+			}
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return s.checkSSHOpen(ctx)
+}
+
+var deniedMethods = regexp.MustCompile(`Permission denied \(([^)]*)\)`)
+
+// offered asks the running sshd with which methods one can log in.
+func (s *Setup) offered(ctx context.Context, at netip.AddrPort) ([]string, error) {
+	res, err := s.run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/ssh", Args: []string{
+		"-F", "none", "-o", "BatchMode=yes", "-o", "PreferredAuthentications=none", "-o", "ConnectTimeout=5",
+		"-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
+		"-p", strconv.Itoa(int(at.Port())), "-l", s.record.AdminUser, "--", at.Addr().String(), "true",
+	}})
+	m := deniedMethods.FindStringSubmatch(res.Stderr)
+	if m == nil {
+		return nil, fmt.Errorf("sshd at %s does not say how one can log in: %w", at, withStderr(err))
+	}
+	return strings.Split(m[1], ","), nil
 }
 
 // sshGreeting returns the first line that the server at an address sends.
@@ -163,28 +221,20 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 	if err := s.loadFinished(); err != nil {
 		return err
 	}
-	if err := s.checkMatchBlocks(); err != nil {
-		return fmt.Errorf("%w\nNothing was changed", err)
-	}
-	conf, err := sshd.Effective(ctx, s.run)
-	if err != nil {
+	// Before anything is refused, because the reasons tell to reload sshd.
+	if err := s.keepSSHOpen(ctx); err != nil {
 		return err
 	}
-	if !conf.Passwords() && !conf.Root {
-		if err := s.checkUsers(ctx, conf); err != nil {
-			return fmt.Errorf("%w\nNothing was changed", err)
-		}
-		if err := s.recordConfirmation(); err != nil {
-			return err
-		}
-		fmt.Fprintln(s.out, "SSH accepts only keys and no logins of root already. Nothing was changed.")
-		return nil
+	if err := s.checkMatchBlocks(); err != nil {
+		return fmt.Errorf("%w\nSSH was not changed", err)
 	}
 	user, err := s.keySession(getenv)
 	if err != nil {
-		return fmt.Errorf("%w\nNothing was changed. SSH still accepts what it did before", err)
+		return fmt.Errorf("%w\nSSH was not changed and still accepts what it did before", err)
 	}
-	err = s.changeSSH(ctx, closed{true, true, true}, func(conf sshd.Config) error {
+	// Also if the files are like that already: sshd may have read other ones.
+	admitted := func() error { return s.admits(ctx, user) }
+	err = s.changeSSH(ctx, closed{true, true, true}, admitted, func(conf sshd.Config) error {
 		if conf.Passwords() || conf.Root {
 			return errors.New("SSH would still accept passwords or logins of root: a file in /etc/ssh/sshd_config.d that sorts before " + filepath.Base(sshDropIn) + ", or /etc/ssh/sshd_config itself, allows them")
 		}

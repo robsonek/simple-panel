@@ -104,10 +104,15 @@ func TestHomeOfAHalfCreatedAdministrator(t *testing.T) {
 
 func TestAdministratorThatSSHRefuses(t *testing.T) {
 	const file = "/etc/ssh/sshd_config.d/70-users.conf"
+	const limited = "SSH lets admin in from some addresses only"
 	for _, tt := range []struct {
 		name, user, conf string
 		want             []string // parts of the reason; nil if accepted
 	}{
+		{"denied from everywhere", "admin", "DenyUsers admin@*\n", []string{`"DenyUsers admin@*"`, "delete it"}},
+		{"everybody denied from everywhere", "admin", "DenyUsers bob *@*\n", []string{`"DenyUsers bob"`}},
+		{"allowed from nowhere", "admin", "AllowUsers admin@!10.0.0.1\n", []string{`"AllowUsers admin@!10.0.0.1 admin"`}},
+		{"allowed from everywhere", "admin", "AllowUsers admin@*\n", nil},
 		{"others only", "admin", "AllowUsers root bob\n", []string{file, `"AllowUsers root bob"`, `"AllowUsers root bob admin"`}},
 		{"two lines", "admin", "AllowUsers root\nAllowUsers bob\n", []string{`"AllowUsers root admin"`}},
 		{"named", "admin", "AllowUsers root\nAllowUsers admin\n", nil},
@@ -136,6 +141,11 @@ func TestAdministratorThatSSHRefuses(t *testing.T) {
 		if tt.want == nil {
 			if err != nil {
 				t.Errorf("%s: %v", tt.name, err)
+			}
+			// Before the first change, and at the end, where it is seen.
+			said := strings.Count(h.out.String(), limited)
+			if want := map[bool]int{true: 2}[strings.Contains(tt.name, "some addresses") || strings.Contains(tt.name, "elsewhere")]; said != want {
+				t.Errorf("%s: warned %d times, want %d:\n%s", tt.name, said, want, h.out)
 			}
 			continue
 		}

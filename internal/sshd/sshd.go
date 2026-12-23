@@ -89,30 +89,68 @@ func query(ctx context.Context, r sysrun.Runner, args ...string) (Config, error)
 	return c, nil
 }
 
-// Refusing returns the directive that keeps a user out, or "". groups are all
-// groups of the user. An entry for certain addresses, USER@HOST, is not taken for
-// a refusal.
-func (c Config) Refusing(user string, groups []string) string {
-	matches := func(patterns []string, names ...string) bool {
+// Scope says for which clients an entry of AllowUsers or DenyUsers, USER or
+// USER@HOST, means a user.
+type Scope int
+
+const (
+	Never Scope = iota
+	Sometimes
+	Always
+)
+
+// ScopeOf returns the Scope of an entry for a user. A list of hosts that is
+// neither "*" nor has only negations, which never match, is Sometimes.
+func ScopeOf(entry, user string) Scope {
+	name, hosts, limited := strings.Cut(entry, "@")
+	if !Match(name, user) {
+		return Never
+	}
+	if !limited || hosts == "*" {
+		return Always
+	}
+	for host := range strings.SplitSeq(hosts, ",") {
+		if !strings.HasPrefix(host, "!") {
+			return Sometimes
+		}
+	}
+	return Never
+}
+
+// Access tells where a user can log in from: Always means from everywhere. If it
+// is less, the directive is the reason. groups are all groups of the user.
+func (c Config) Access(user string, groups []string) (where Scope, directive string) {
+	widest := func(entries []string) Scope {
+		scope := Never
+		for _, entry := range entries {
+			scope = max(scope, ScopeOf(entry, user))
+		}
+		return scope
+	}
+	named := func(patterns []string) bool {
 		return slices.ContainsFunc(patterns, func(p string) bool {
-			return slices.ContainsFunc(names, func(name string) bool { return Match(p, name) })
+			return slices.ContainsFunc(groups, func(group string) bool { return Match(p, group) })
 		})
 	}
-	allowed := func(pattern string) bool {
-		name, _, _ := strings.Cut(pattern, "@")
-		return Match(name, user)
+	denied, allowed := widest(c.DenyUsers), Always
+	if len(c.AllowUsers) > 0 {
+		allowed = widest(c.AllowUsers)
 	}
 	switch {
-	case matches(c.DenyUsers, user):
-		return "DenyUsers"
-	case len(c.AllowUsers) > 0 && !slices.ContainsFunc(c.AllowUsers, allowed):
-		return "AllowUsers"
-	case matches(c.DenyGroups, groups...):
-		return "DenyGroups"
-	case len(c.AllowGroups) > 0 && !matches(c.AllowGroups, groups...):
-		return "AllowGroups"
+	case denied == Always:
+		return Never, "DenyUsers"
+	case allowed == Never:
+		return Never, "AllowUsers"
+	case named(c.DenyGroups):
+		return Never, "DenyGroups"
+	case len(c.AllowGroups) > 0 && !named(c.AllowGroups):
+		return Never, "AllowGroups"
+	case denied == Sometimes:
+		return Sometimes, "DenyUsers"
+	case allowed == Sometimes:
+		return Sometimes, "AllowUsers"
 	}
-	return ""
+	return Always, ""
 }
 
 // Match reports whether a name fits a pattern of sshd, which knows * and ?.

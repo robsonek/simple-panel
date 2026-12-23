@@ -78,6 +78,10 @@ func TestPreflightRefusesWithTheReason(t *testing.T) {
 		"one SSH port not loaded": {func(h *host) {
 			h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 22\nPort 2222\n")
 		}, []string{"listens on port 22,", "says port 22, 2222"}},
+		"a second sshd": {func(h *host) {
+			h.sshdListens(812, 0, "/usr/sbin/sshd", 2200)
+			h.write("/proc/812/cmdline", "sshd: /usr/sbin/sshd -f /etc/ssh/second [listener] 0 of 10-100 startups\x00\x00")
+		}, []string{"PID 812", "port 2200", "-f /etc/ssh/second", "another SSH server"}},
 		"SSH stopped": {func(h *host) { h.sshdListens(650, 0, "/usr/sbin/sshd") }, []string{"no SSH server is running"}},
 		"SSH replaced by an upgrade": {func(h *host) {
 			h.sshdListens(650, 0, "/usr/sbin/sshd (deleted)", 2200)
@@ -115,7 +119,7 @@ func TestPreflightRefusesWithTheReason(t *testing.T) {
 			}
 			for _, line := range h.lines() {
 				if !strings.Contains(line, "sshd -T") && !strings.Contains(line, "dpkg-query") &&
-					!strings.Contains(line, "systemd-detect-virt") && !strings.Contains(line, "is-active") && !strings.Contains(line, "--print-architecture") {
+					!strings.Contains(line, "systemd-detect-virt") && !strings.Contains(line, "is-active") && !strings.Contains(line, "systemctl show ") && !strings.Contains(line, "--print-architecture") {
 					t.Errorf("ran %s", line)
 				}
 			}

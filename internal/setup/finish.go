@@ -96,6 +96,13 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	host := strings.TrimSuffix(strings.TrimPrefix(urls[0], "https://"), ":"+panelPort)
 	host = strings.Trim(host, "[]")
 	line("  Administrator: ssh%s %s@%s", port, s.record.AdminUser, host)
+	limit, err := s.sshAccess(ctx, s.record.AdminUser)
+	if err != nil {
+		limit = err.Error()
+	}
+	if limit != "" {
+		line("                 %s", limit)
+	}
 	if emergency != "" {
 		line("  Emergency password of %s, for the console of your provider:", s.record.AdminUser)
 		line("                 %s", emergency)

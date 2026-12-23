@@ -119,6 +119,13 @@ func TestSSHConfirm(t *testing.T) {
 		t.Helper()
 		return ssh(t, clientIP(2), user+"@"+serverIP, by, command, "-p", fmt.Sprint(port))
 	}
+	// Each from another address, because fail2ban counts these.
+	stranger := 20
+	refusedLogin := func(user string, by proof) (string, error) {
+		t.Helper()
+		stranger++
+		return ssh(t, clientIP(stranger), user+"@"+serverIP, by, "true", "-p", fmt.Sprint(port))
+	}
 	attempts := []struct {
 		name, user string
 		by         proof
@@ -202,7 +209,7 @@ func TestSSHConfirm(t *testing.T) {
 		t.Fatalf("the administrator cannot log in any more: %v %s", err, out)
 	}
 	for _, a := range attempts {
-		if out, err := login(a.user, a.by, "true"); err == nil || !strings.Contains(out, "Permission denied (publickey)") {
+		if out, err := refusedLogin(a.user, a.by); err == nil || !strings.Contains(out, "Permission denied (publickey)") {
 			t.Errorf("after: %s: %v %s", a.name, err, out)
 		}
 	}
@@ -224,7 +231,15 @@ func TestSSHConfirm(t *testing.T) {
 	}
 	mustRun(t, "setup", "--non-interactive")
 	checkSSHClosed(t, true)
-	if out, err := login("root", proof{key: rootKey}, "true"); err == nil {
+	// Somebody has let root in again on purpose.
+	if err := os.WriteFile(dropIn, []byte("ExposeAuthInfo yes\nPasswordAuthentication no\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), "SSH accepted logins of root again") {
+		t.Errorf("the setup does not say that it turned something off again:\n%s", out)
+	}
+	checkSSHClosed(t, true)
+	if out, err := refusedLogin("root", proof{key: rootKey}); err == nil {
 		t.Errorf("root can log in again: %s", out)
 	}
 	// A Match block that would let root in is found, wherever it is.
@@ -240,6 +255,85 @@ func TestSSHConfirm(t *testing.T) {
 	if text, err := login("admin", proof{key: key}, "sudo simple-panel ssh confirm"); err == nil || !strings.Contains(text, "/etc/ssh/elsewhere.conf") {
 		t.Errorf("an open Match block: %v\n%s", err, text)
 	}
+	if err := os.WriteFile("/etc/ssh/elsewhere.conf", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	moveSSH(t, key, port, 2022)
+}
+
+// moveSSH gives SSH another port on a server that is set up, as its owner would,
+// and checks at each step from outside that nobody is locked out.
+func moveSSH(t *testing.T, key string, from, to int) {
+	t.Helper()
+	login := func(port int, command string) (string, error) {
+		t.Helper()
+		return ssh(t, clientIP(2), "admin@"+serverIP, proof{key: key}, command, "-p", fmt.Sprint(port))
+	}
+	const conf = "/etc/ssh/sshd_config.d/60-provider.conf"
+	if err := os.WriteFile(conf, []byte(fmt.Sprintf("Port %d\n", to)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refuses := func(name, text string, err error) {
+		t.Helper()
+		for _, want := range []string{fmt.Sprintf("listens on port %d,", from), fmt.Sprintf("says port %d", to), "open in the firewall"} {
+			if err == nil || !strings.Contains(text, want) {
+				t.Errorf("%s while sshd has not read its new port: no %q: %v\n%s", name, want, err, text)
+			}
+		}
+		if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, fmt.Sprintf("allow %d/tcp", from)) || !strings.Contains(rules, fmt.Sprintf("allow %d/tcp", to)) {
+			t.Errorf("%s left a port of SSH closed:\n%s", name, rules)
+		}
+	}
+	text, err := simplePanel("setup", "--non-interactive")
+	refuses("setup", text, err)
+	t.Logf("simple-panel setup after a change of the port:\n%s", text)
+	text, err = login(from, "sudo simple-panel ssh confirm")
+	refuses("ssh confirm", text, err)
+
+	output(t, "/usr/bin/systemctl", "reload", "ssh.service")
+	eventually(t, "a new connection to the new port", func() bool { _, err := login(to, "true"); return err == nil })
+	if reaches(clientIP(2), serverIP, from) {
+		t.Errorf("sshd still listens on port %d", from)
+	}
+	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), fmt.Sprintf("ssh -p %d admin@", to)) {
+		t.Errorf("the setup does not tell the new port:\n%s", out)
+	}
+	if out, err := login(to, "sudo simple-panel ssh confirm"); err != nil || !strings.Contains(out, "Done.") {
+		t.Errorf("confirm at the new port: %v\n%s", err, out)
+	}
+	if _, err := login(to, "true"); err != nil {
+		t.Errorf("the new port after the setup: %v", err)
+	}
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(rules, fmt.Sprintf("allow %d/tcp", from)) {
+		t.Errorf("the old port stays open:\n%s", rules)
+	}
+	if jails, err := os.ReadFile("/etc/fail2ban/jail.d/simple-panel.conf"); err != nil || strings.Count(string(jails), fmt.Sprintf("port = %d,8443\n", to)) != 3 {
+		t.Errorf("fail2ban does not know the new port: %v\n%s", err, jails)
+	}
+
+	// A second SSH server that somebody has started on purpose.
+	second := exec.Command("/usr/sbin/sshd", "-D", "-p", "2300", "-o", "PidFile=none")
+	if err := second.Start(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the second sshd listens", func() bool { return reachesHere(2300) })
+	text, err = simplePanel("setup", "--non-interactive")
+	for _, want := range []string{fmt.Sprintf("another SSH server (PID %d", second.Process.Pid), "-p 2300", "port 2300"} {
+		if err == nil || !strings.Contains(text, want) {
+			t.Errorf("a second sshd: no %q: %v\n%s", want, err, text)
+		}
+	}
+	second.Process.Kill()
+	second.Wait()
+}
+
+func reachesHere(port int) bool {
+	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
 }
 
 // checkDomain looks at the domain of the panel on port 80 and at who can have
@@ -514,12 +608,14 @@ func checkRefusals(t *testing.T, public string) {
 		{option, "[Service]\nExecStart=\nExecStart=/usr/sbin/sshd -D -p 2200\n", true, []string{"listens on port 2200", "says port 22"}},
 		{dropIn, "Port 2222\n", false, []string{"listens on port 22,", "says port 2222"}},
 		{dropIn, "AllowUsers root\n", true, []string{dropIn, `"AllowUsers root admin"`}},
+		{dropIn, "DenyUsers *@*\n", true, []string{dropIn, "delete it"}},
 	} {
 		if err := os.WriteFile(tt.path, []byte(tt.content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		restart := func() {
 			output(t, "/usr/bin/systemctl", "daemon-reload")
+			output(t, "/usr/bin/systemctl", "reset-failed", "ssh.service") // so many restarts are not allowed
 			output(t, "/usr/bin/systemctl", "restart", "ssh.service")
 		}
 		if tt.restart {

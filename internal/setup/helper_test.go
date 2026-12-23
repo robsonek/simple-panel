@@ -84,6 +84,7 @@ type host struct {
 	statuses   func(password string) int // of the panel
 	before     func(line string)         // is called before a program does anything
 	arch       string
+	deaf       bool // sshd does not read its configuration again when it is reloaded
 	half       bool // useradd is killed before it creates the home directory
 }
 
@@ -346,6 +347,9 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		for _, name := range c.Args {
 			h.packages[name] = "installed"
 		}
+		if slices.Contains(c.Args, "ufw") {
+			h.write(ufw, "")
+		}
 		if slices.Contains(c.Args, "fail2ban") {
 			h.mkdir("/etc/fail2ban/jail.d")
 			h.mkdir(filterDir)
@@ -360,6 +364,16 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 			}
 			return ok(h.sshdConfigFor(user))
 		}
+	case "/usr/bin/ssh":
+		// The running sshd tells which methods it offers.
+		offered := []string{"publickey"}
+		if strings.Contains(h.loaded[sshService], "passwordauthentication yes") {
+			offered = append(offered, "password")
+		}
+		if strings.Contains(h.loaded[sshService], "kbdinteractiveauthentication yes") {
+			offered = append(offered, "keyboard-interactive")
+		}
+		return exit(255, "", "x@127.0.0.1: Permission denied ("+strings.Join(offered, ",")+").\n")
 	case ufw:
 		return h.ufw(c.Args)
 	case "/usr/sbin/useradd":
@@ -410,6 +424,8 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 func (h *host) systemctl(args []string) (sysrun.Result, error) {
 	unit := args[len(args)-1]
 	switch args[0] {
+	case "show":
+		return sysrun.Result{Stdout: "650\n"}, nil // MainPID
 	case "is-active":
 		if h.units[unit] == "active" {
 			return sysrun.Result{Stdout: "active\n"}, nil
@@ -418,6 +434,9 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 	case "reload", "restart", "reload-or-restart":
 		switch unit {
 		case sshService:
+			if h.deaf {
+				break
+			}
 			h.loaded[unit] = h.sshdConfig()
 			var ports []int
 			for _, m := range regexp.MustCompile(`listenaddress \[::\]:(\d+)`).FindAllStringSubmatch(h.loaded[unit], -1) {
@@ -515,6 +534,14 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: deny (incoming), allow (outgoing), disabled (routed)\n"}, nil
 	case args[0] == "allow":
 		h.rules = append(h.rules, fmt.Sprintf("ufw allow %s comment '%s'\n", args[1], args[3]))
+	case args[0] == "delete":
+		rule := fmt.Sprintf("ufw allow %s comment '%s'\n", args[2], args[4])
+		i := slices.Index(h.rules, rule)
+		if i < 0 {
+			h.t.Errorf("there is no rule for ufw %s", line)
+			break
+		}
+		h.rules = slices.Delete(slices.Clone(h.rules), i, i+1)
 	case line == "--force enable":
 		h.filtering = true
 	}

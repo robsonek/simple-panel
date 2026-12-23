@@ -130,7 +130,7 @@ func (s *Setup) checkAdmin(ctx context.Context, name string) error {
 		} else if ok {
 			return fail("there is no such user, but /home/" + name + " exists")
 		}
-		return s.checkAllowed(ctx, name, []string{name})
+		return s.admits(ctx, name)
 	}
 	if user.uid < minPersonUID || user.uid == nobodyUID || user.gid == 0 {
 		return fail("it is an account of the system")
@@ -144,54 +144,81 @@ func (s *Setup) checkAdmin(ctx context.Context, name string) error {
 	if info, err := os.Stat(s.at(user.home)); (err != nil || !info.IsDir()) && !ours {
 		return fail("its home directory " + user.home + " does not exist")
 	}
-	groups, err := s.groupsOf(*user)
-	if err != nil {
-		return err
-	}
-	return s.checkAllowed(ctx, name, groups)
+	return s.admits(ctx, name)
 }
 
-// checkAllowed refuses a user whom sshd keeps out, with the line to change.
-func (s *Setup) checkAllowed(ctx context.Context, name string, groups []string) error {
+// admits refuses a user whom sshd keeps out, and tells if it lets him in from
+// some addresses only.
+func (s *Setup) admits(ctx context.Context, name string) error {
+	limit, err := s.sshAccess(ctx, name)
+	if err == nil && limit != "" {
+		s.note(limit)
+	}
+	return err
+}
+
+// sshAccess returns an error if sshd keeps a user out, with the line to change,
+// and otherwise what limits him to some addresses, or "". The user need not exist
+// yet.
+func (s *Setup) sshAccess(ctx context.Context, name string) (limit string, err error) {
+	groups := []string{name}
+	if user, err := s.lookup(name); err != nil {
+		return "", err
+	} else if user != nil {
+		if groups, err = s.groupsOf(*user); err != nil {
+			return "", err
+		}
+	}
 	conf, err := sshd.Effective(ctx, s.run)
 	if err != nil {
-		return err
+		return "", err
 	}
-	directive := conf.Refusing(name, groups)
-	if directive == "" {
-		return nil
-	}
-	who := []string{name}
-	if strings.HasSuffix(directive, "Groups") {
-		who = groups
-	}
-	fail := func(where, advice string) error {
-		return fmt.Errorf("the SSH server does not let the user %s in: %s. %s. Then run: systemctl reload ssh", name, where, advice)
+	where, directive := conf.Access(name, groups)
+	if where == sshd.Always {
+		return "", nil
 	}
 	lines, err := s.sshLines()
 	if err != nil {
-		return err
+		return "", err
+	}
+	scope := func(entry string) sshd.Scope {
+		if !strings.HasSuffix(directive, "Groups") {
+			return sshd.ScopeOf(entry, name)
+		}
+		if slices.ContainsFunc(groups, func(group string) bool { return sshd.Match(entry, group) }) {
+			return sshd.Always
+		}
+		return sshd.Never
 	}
 	for _, line := range lines {
 		if line.match != "" || !strings.EqualFold(line.keyword, directive) {
 			continue
 		}
-		where := fmt.Sprintf("%s has the line %q", line.file, line.text)
-		if strings.HasPrefix(directive, "Allow") {
-			return fail(where, fmt.Sprintf("Change it to %q", line.text+" "+who[0]))
+		found := fmt.Sprintf("%s has the line %q", line.file, line.text)
+		if where == sshd.Sometimes {
+			if slices.ContainsFunc(line.args, func(entry string) bool { return scope(entry) == sshd.Sometimes }) {
+				return fmt.Sprintf("SSH lets %s in from some addresses only, because %s. Make sure that yours is one of them.", name, found), nil
+			}
+			continue
 		}
-		kept := slices.DeleteFunc(slices.Clone(line.args), func(pattern string) bool {
-			return slices.ContainsFunc(who, func(w string) bool { return sshd.Match(pattern, w) })
-		})
+		advice := ""
+		kept := slices.DeleteFunc(slices.Clone(line.args), func(entry string) bool { return scope(entry) == sshd.Always })
 		switch {
-		case len(kept) == len(line.args): // another line does it
+		case strings.HasPrefix(directive, "Allow"):
+			advice = fmt.Sprintf("Change it to %q", line.text+" "+groups[0])
+			if directive == "AllowUsers" {
+				advice = fmt.Sprintf("Change it to %q", line.text+" "+name)
+			}
+		case len(kept) == len(line.args):
+			continue // another line does it
 		case len(kept) == 0:
-			return fail(where, "The user is all it names, so delete it")
+			advice = "The user is all it names, so delete it"
 		default:
-			return fail(where, fmt.Sprintf("Change it to %q", line.keyword+" "+strings.Join(kept, " ")))
+			advice = fmt.Sprintf("Change it to %q", line.keyword+" "+strings.Join(kept, " "))
 		}
+		return "", fmt.Errorf("the SSH server does not let the user %s in: %s. %s. Then run: systemctl reload ssh", name, found, advice)
 	}
-	return fail("its configuration has "+directive, "Let the user in there")
+	return "", fmt.Errorf("the SSH server does not let the user %s in, because of %s in its configuration", name, directive)
 }
 
 // groupsOf returns the groups of a user, the primary one first.
