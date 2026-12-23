@@ -16,8 +16,10 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 )
 
-// openOld makes a database as a program left it that knew only the first
-// migrations, runs the statements in it, and opens it with the present program.
+// openOld makes a database with the first migrations as they are now, as a program
+// would have that knew no others, runs the statements in it, and opens it with the
+// present program. Databases of development versions that had another 001_init.sql
+// are not covered: they cannot be brought up to date.
 func openOld(t *testing.T, migrationCount int, statements ...string) *Store {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "panel.db")
@@ -60,7 +62,7 @@ func oldSite(t *testing.T, id int, domain, attention string) string {
 		INSERT INTO site_names (name, site_id) VALUES ('%[2]s', %[1]d);`, id, domain, spec, attention, 1000, 2000)
 }
 
-// The first schema is out in the world. Change it by another migration.
+// Every database begins with this schema. Change it by another migration.
 func TestTheFirstMigrationIsFrozen(t *testing.T) {
 	data, err := fs.ReadFile(migrations, "migrations/001_init.sql")
 	if err != nil {

@@ -9,8 +9,8 @@ import (
 	"io/fs"
 )
 
-// The files are applied in the order of their names. Never edit one that has
-// been released: add another. A database that has applied it never sees the change.
+// The files are applied in the order of their names. Never edit one that a database
+// may have applied, because that database never sees the change: add another.
 //
 // Foreign keys are off while a file runs, and all of them are checked at its end. So
 // it can replace a table that others refer to without losing their rows, the way
