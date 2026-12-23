@@ -39,6 +39,10 @@ var (
 	workerGrace = 10 * time.Second
 )
 
+// linkLocal are the addresses that ident.ParseProxyTarget refuses. nginx.service
+// cannot exchange anything with them.
+var linkLocal = []netip.Prefix{netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("fe80::/10")}
+
 func vhostPath(domain ident.Domain) string {
 	return filepath.Join(vhostDir, domain.String()+".conf")
 }
@@ -84,11 +88,54 @@ func vhostFile(spec api.SiteSpec) file {
 		data.Proxy = spec.Proxy.String()
 		scheme, host, _ := strings.Cut(data.Proxy, "://")
 		data.ProxyTLS = scheme == "https"
-		// Addresses and localhost, which is in /etc/hosts, always resolve.
-		_, err := netip.ParseAddrPort(host)
-		data.ProxyByName = err != nil && !strings.HasPrefix(host, "localhost:")
+		data.ProxyByName = isNamed(host)
 	}
 	return file{path: vhostPath(spec.Domain), data: render("site.conf", data), mode: 0o644}
+}
+
+// isNamed reports whether nginx has to look up the target HOST:PORT of a proxy.
+// Addresses and localhost, which is in /etc/hosts, always resolve.
+func isNamed(host string) bool {
+	_, err := netip.ParseAddrPort(host)
+	return err != nil && !strings.HasPrefix(host, "localhost:")
+}
+
+// checkProxy refuses a proxy whose target nginx could never look up.
+func (a *Agent) checkProxy(spec api.SiteSpec) error {
+	if spec.Proxy == nil || !spec.Enabled {
+		return nil
+	}
+	if _, host, _ := strings.Cut(spec.Proxy.String(), "://"); !isNamed(host) {
+		return nil
+	}
+	conf, err := os.ReadFile(a.at(nginxConf))
+	if err != nil {
+		return err
+	}
+	if len(presentResolvers(conf)) > 0 {
+		return nil
+	}
+	return rpc.Conflict("nginx cannot look up the name in the proxy target: when nginx was set up, /etc/resolv.conf had no name server that it may use, which leaves out link-local ones such as 169.254.169.254. Enter an IP address instead, or install systemd-resolved and set nginx up again")
+}
+
+// presentResolvers returns the name servers in a main configuration of nginx that
+// it may use.
+func presentResolvers(conf []byte) []string {
+	for line := range strings.Lines(string(conf)) {
+		servers, ok := strings.CutPrefix(strings.TrimSpace(line), "resolver ")
+		if !ok {
+			continue
+		}
+		return slices.DeleteFunc(strings.Fields(strings.TrimSuffix(servers, ";")), func(server string) bool {
+			ip, err := netip.ParseAddr(strings.Trim(server, "[]"))
+			return err == nil && isLinkLocal(ip)
+		})
+	}
+	return nil
+}
+
+func isLinkLocal(ip netip.Addr) bool {
+	return slices.ContainsFunc(linkLocal, func(net netip.Prefix) bool { return net.Contains(ip.Unmap().WithZone("")) })
 }
 
 // vhostNames returns the names in the present virtual host of a site, if any.
@@ -216,7 +263,7 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	conf := file{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
 		"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers,
 	})}
-	dropIn := file{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf})}
+	dropIn := file{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf, "Unreachable": linkLocal})}
 
 	c, err := a.newChange(nginxMarker, conf, dropIn)
 	if err != nil {
@@ -258,7 +305,8 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	})
 }
 
-// resolvers returns the name servers of the system in the notation of nginx.
+// resolvers returns the name servers of the system in the notation of nginx,
+// without those that it cannot reach.
 func (a *Agent) resolvers() ([]string, error) {
 	data, err := os.ReadFile(a.at("/etc/resolv.conf"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -270,10 +318,9 @@ func (a *Agent) resolvers() ([]string, error) {
 		if len(fields) < 2 || fields[0] != "nameserver" {
 			continue
 		}
-		// nginx does not know zones, as in fe80::1%eth0.
 		ip, err := netip.ParseAddr(fields[1])
 		switch {
-		case err != nil || ip.Zone() != "":
+		case err != nil || isLinkLocal(ip):
 		case ip.Is6():
 			servers = append(servers, "["+ip.String()+"]")
 		default:
