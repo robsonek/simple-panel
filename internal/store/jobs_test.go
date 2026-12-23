@@ -1,0 +1,127 @@
+package store
+
+import (
+	"errors"
+	"slices"
+	"testing"
+	"time"
+)
+
+func createJob(t *testing.T, s *Store, op string) int64 {
+	t.Helper()
+	id, err := s.CreateJob(t.Context(), NewJob{Op: op, Title: "Title of " + op, Payload: []byte(`{"a":1}`)}, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestJobLifecycle(t *testing.T) {
+	s := openTemp(t)
+	ctx := t.Context()
+	s.mustExec(t, "INSERT INTO users (id, login, password_hash, totp_secret, totp_last_step, created_at) VALUES (7, 'admin', 'h', x'00', 0, 0)")
+	id, err := s.CreateJob(ctx, NewJob{Op: "site.apply", Title: "Add a.example", Payload: []byte(`{"a":1}`), ActorID: 7}, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := createJob(t, s, "second")
+
+	job, err := s.ClaimJob(ctx, testTime.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.ID != id || job.Op != "site.apply" || job.Title != "Add a.example" || string(job.Payload) != `{"a":1}` ||
+		job.ActorID != 7 || job.Status != JobRunning || !job.CreatedAt.Equal(testTime) ||
+		!job.StartedAt.Equal(testTime.Add(time.Second)) || !job.FinishedAt.IsZero() {
+		t.Errorf("claimed %+v", job)
+	}
+
+	if err := s.AppendJobLog(ctx, id, testTime, "one", "two"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendJobLog(ctx, id, testTime.Add(time.Minute), "three"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishJob(ctx, id, JobFailed, "nginx refused", testTime.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	job, log, err := s.JobWithLog(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.Status != JobFailed || job.Message != "nginx refused" || !job.FinishedAt.Equal(testTime.Add(time.Hour)) {
+		t.Errorf("finished %+v", job)
+	}
+	var lines []string
+	for _, l := range log {
+		lines = append(lines, l.Text)
+	}
+	if !slices.Equal(lines, []string{"one", "two", "three"}) || !log[2].At.Equal(testTime.Add(time.Minute)) {
+		t.Errorf("log %+v", log)
+	}
+
+	if job, err := s.ClaimJob(ctx, testTime); err != nil || job.ID != second || job.ActorID != 0 {
+		t.Errorf("second claim: %+v, %v", job, err)
+	}
+	if _, err := s.ClaimJob(ctx, testTime); !errors.Is(err, ErrNotFound) {
+		t.Errorf("claim from an empty queue: %v", err)
+	}
+}
+
+func TestFinishJobNeedsARunningJobAndAFinalStatus(t *testing.T) {
+	s := openTemp(t)
+	id := createJob(t, s, "op")
+	if err := s.FinishJob(t.Context(), id, JobSucceeded, "", testTime); err == nil {
+		t.Error("finished a queued job")
+	}
+	if _, err := s.ClaimJob(t.Context(), testTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishJob(t.Context(), id, JobQueued, "", testTime); err == nil {
+		t.Error("finished a job as queued")
+	}
+	if err := s.FinishJob(t.Context(), id, JobSucceeded, "", testTime); err != nil {
+		t.Error(err)
+	}
+	if err := s.FinishJob(t.Context(), id, JobFailed, "", testTime); err == nil {
+		t.Error("finished a job twice")
+	}
+}
+
+func TestInterruptRunningJobs(t *testing.T) {
+	s := openTemp(t)
+	running, queued := createJob(t, s, "running"), createJob(t, s, "queued")
+	if _, err := s.ClaimJob(t.Context(), testTime); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.InterruptRunningJobs(t.Context(), testTime.Add(time.Hour)); err != nil || n != 1 {
+		t.Fatalf("interrupted %d jobs, %v", n, err)
+	}
+	for id, want := range map[int64]JobStatus{running: JobInterrupted, queued: JobQueued} {
+		job, _, err := s.JobWithLog(t.Context(), id)
+		if err != nil || job.Status != want || job.FinishedAt.IsZero() != (want == JobQueued) {
+			t.Errorf("job %d: %+v, %v", id, job, err)
+		}
+	}
+}
+
+func TestUnknownJob(t *testing.T) {
+	s := openTemp(t)
+	if _, _, err := s.JobWithLog(t.Context(), 1); !errors.Is(err, ErrNotFound) {
+		t.Errorf("read: %v", err)
+	}
+	if err := s.AppendJobLog(t.Context(), 1, testTime, "x"); err == nil {
+		t.Error("logged to a job that does not exist")
+	}
+}
+
+func TestJobWithoutAPayload(t *testing.T) {
+	s := openTemp(t)
+	id, err := s.CreateJob(t.Context(), NewJob{Op: "op", Title: "No request"}, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job, _, err := s.JobWithLog(t.Context(), id); err != nil || string(job.Payload) != "null" {
+		t.Errorf("payload %q, %v", job.Payload, err)
+	}
+}

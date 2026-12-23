@@ -1,0 +1,60 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"time"
+)
+
+// AuditEntry records who did what, to what, from where and with what result.
+// It must not contain secrets.
+type AuditEntry struct {
+	ID     int64 // assigned by AppendAudit
+	At     time.Time
+	Actor  string // a login, or for example "root" for a command on the server
+	Action string
+	Target string
+	Addr   string
+	Result string
+}
+
+// AppendAudit adds an entry to the audit log. Nothing edits or deletes one.
+func (s *Store) AppendAudit(ctx context.Context, e AuditEntry) error {
+	_, err := s.db.ExecContext(ctx,
+		"INSERT INTO audit (at, actor, action, target, addr, result) VALUES (?, ?, ?, ?, ?, ?)",
+		millis(e.At), e.Actor, e.Action, e.Target, e.Addr, e.Result)
+	if err != nil {
+		return fmt.Errorf("append to the audit log: %w", err)
+	}
+	return nil
+}
+
+// ListAudit returns up to limit entries, the newest first. For the next page,
+// pass the ID of the last entry as before; 0 starts at the newest.
+func (s *Store) ListAudit(ctx context.Context, before int64, limit int) ([]AuditEntry, error) {
+	if before == 0 {
+		before = math.MaxInt64
+	}
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT id, at, actor, action, target, addr, result FROM audit WHERE id < ? ORDER BY id DESC LIMIT ?",
+		before, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list the audit log: %w", err)
+	}
+	defer rows.Close()
+	var entries []AuditEntry
+	for rows.Next() {
+		var e AuditEntry
+		var at int64
+		if err := rows.Scan(&e.ID, &at, &e.Actor, &e.Action, &e.Target, &e.Addr, &e.Result); err != nil {
+			return nil, fmt.Errorf("list the audit log: %w", err)
+		}
+		e.At = fromMillis(at)
+		entries = append(entries, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list the audit log: %w", err)
+	}
+	return entries, nil
+}

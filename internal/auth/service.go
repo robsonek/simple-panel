@@ -1,0 +1,220 @@
+// Package auth decides who may use the panel: passwords, one-time codes,
+// sessions, limits on failed attempts, and the links that create or reset an
+// account.
+package auth
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/netip"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+var (
+	// ErrInvalidCredentials is the only answer to a failed attempt. It does not
+	// tell which part was wrong, or whether the account exists.
+	ErrInvalidCredentials = errors.New("invalid login, password or code")
+
+	// ErrTooManyAttempts means that the attempt was not even checked.
+	ErrTooManyAttempts = errors.New("too many failed attempts, try again in 15 minutes")
+)
+
+// Service is the login of the panel. It is safe for concurrent use.
+type Service struct {
+	store  *store.Store
+	now    func() time.Time
+	random io.Reader
+	params argonParams
+
+	limiter  *limiter        // of logins
+	confirms *sessionLimiter // of Reauth and ChangePassword
+
+	// dummy is checked in place of an account that does not exist, which makes
+	// the attempt take as long as any other. Nothing matches its password.
+	dummy store.User
+}
+
+// New returns a service that keeps its accounts in db. Outside of tests, now is
+// time.Now and random is crypto/rand.Reader.
+func New(db *store.Store, now func() time.Time, random io.Reader) *Service {
+	return newService(db, now, random, productionParams)
+}
+
+func newService(db *store.Store, now func() time.Time, random io.Reader, params argonParams) *Service {
+	return &Service{
+		store: db, now: now, random: random, params: params,
+		limiter: newLimiter(maxTracked), confirms: newSessionLimiter(),
+		dummy: store.User{
+			PasswordHash: formatHash(params, make([]byte, saltSize), make([]byte, keySize)),
+			TOTPSecret:   make([]byte, totpSecretSize),
+		},
+	}
+}
+
+var loginPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._@+-]{0,63}$`)
+
+// normalizeLogin returns the stored form of a login, or "" if no account can
+// have it.
+func normalizeLogin(typed string) string {
+	login := strings.ToLower(strings.TrimSpace(typed))
+	if !loginPattern.MatchString(login) {
+		return ""
+	}
+	return login
+}
+
+// Login checks a login, a password and a code, which is a TOTP code or a
+// recovery code, for a request from addr. It uses the code up and returns the
+// cookie of a new session. The error is ErrInvalidCredentials,
+// ErrTooManyAttempts, or the reason why nothing could be checked.
+func (s *Service) Login(ctx context.Context, login, password, code string, addr netip.Addr) (*http.Cookie, error) {
+	login = normalizeLogin(login)
+	u, err := s.store.UserByLogin(ctx, login)
+	if errors.Is(err, store.ErrNotFound) {
+		u = s.dummy
+	} else if err != nil {
+		return nil, err
+	}
+	// It would be refused without computing a hash, for any account alike, and
+	// the size of the limiter relies on every counted failure costing one.
+	if len(password) > maxPassword {
+		return nil, ErrInvalidCredentials
+	}
+	if !s.limiter.take(login, addr, s.now()) {
+		return nil, ErrTooManyAttempts
+	}
+	c, ok, err := s.check(ctx, u, &password, code)
+	if err != nil {
+		s.limiter.refund(login, addr)
+		return nil, err
+	}
+	if !ok {
+		return nil, ErrInvalidCredentials
+	}
+	cookie, err := s.startSession(ctx, u, c)
+	if err != nil {
+		return nil, err
+	}
+	s.limiter.reset(login, addr)
+	return cookie, nil
+}
+
+// Reauth checks a code, as in Login, for one destructive operation. It uses the
+// code up, so the next operation needs another one.
+//
+// Failures of Reauth and ChangePassword count together, per account and
+// whatever the address, and separately from failed logins: neither blocks the
+// other.
+func (s *Service) Reauth(ctx context.Context, session *Session, code string, _ netip.Addr) error {
+	live, err := s.liveSession(ctx, session.tokenHash)
+	if err != nil {
+		return err
+	}
+	c, err := s.confirm(ctx, live.User, nil, code)
+	if err != nil {
+		return err
+	}
+	if err := s.store.UseCode(ctx, live.User, c); err != nil {
+		return invalidIfStale(err)
+	}
+	s.confirms.reset(live.User.Login)
+	return nil
+}
+
+// ChangePassword sets a new password for the user of the session, ends the
+// user's other sessions and invalidates a pending link that resets the account.
+// The session goes on with another token, whose cookie it returns: somebody may
+// have a copy of the present one.
+// It requires the current password and a code, is limited like Reauth, and
+// returns ErrPasswordLength for the new password.
+func (s *Service) ChangePassword(ctx context.Context, session *Session, current, next, code string, _ netip.Addr) (*http.Cookie, error) {
+	live, err := s.liveSession(ctx, session.tokenHash)
+	if err != nil {
+		return nil, err
+	}
+	if len(next) < minPassword || len(next) > maxPassword {
+		return nil, ErrPasswordLength
+	}
+	if len(current) > maxPassword {
+		return nil, ErrInvalidCredentials
+	}
+	c, err := s.confirm(ctx, live.User, &current, code)
+	if err != nil {
+		return nil, err
+	}
+	hash, err := hashPassword(ctx, s.random, s.params, next)
+	if err != nil {
+		return nil, err
+	}
+	token, err := newToken(s.random)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.ChangePassword(ctx, live.User, c, hash, session.tokenHash, tokenHash(token)); err != nil {
+		return nil, invalidIfStale(err)
+	}
+	s.confirms.reset(live.User.Login)
+	return sessionCookie(token), nil
+}
+
+// confirm is check for a user who is logged in, with the limit that applies to
+// one. The caller resets the limit once the code is used up.
+func (s *Service) confirm(ctx context.Context, u store.User, password *string, code string) (store.Code, error) {
+	if !s.confirms.take(u.Login, s.now()) {
+		return store.Code{}, ErrTooManyAttempts
+	}
+	c, ok, err := s.check(ctx, u, password, code)
+	if err != nil {
+		s.confirms.refund(u.Login)
+		return store.Code{}, err
+	}
+	if !ok {
+		return store.Code{}, ErrInvalidCredentials
+	}
+	return c, nil
+}
+
+// check verifies a code and, unless it is nil, a password. A valid code is
+// returned and not used up yet. An error means that nothing was found out, so
+// the attempt must not count.
+func (s *Service) check(ctx context.Context, u store.User, password *string, code string) (store.Code, bool, error) {
+	// Both parts are always checked, so the time does not tell them apart. The
+	// password comes last: once its hash is computed there is no error any more,
+	// and the computation always counts.
+	c, codeOK, err := s.matchCode(ctx, u, code)
+	if err != nil {
+		return store.Code{}, false, err
+	}
+	passwordOK := true
+	if password != nil {
+		if passwordOK, err = verifyPassword(ctx, u.PasswordHash, *password); err != nil {
+			return store.Code{}, false, err
+		}
+	}
+	return c, codeOK && passwordOK && u.ID != 0, nil
+}
+
+// matchCode finds out what a typed code is and whether it is valid for u.
+func (s *Service) matchCode(ctx context.Context, u store.User, typed string) (store.Code, bool, error) {
+	code := normalizeCode(typed)
+	if hash, ok := recoveryHash(code); ok {
+		ok, err := s.store.HasRecoveryCode(ctx, u.ID, hash)
+		return store.Code{RecoveryHash: hash}, ok, err
+	}
+	step, ok := TOTP{u.TOTPSecret}.Verify(code, s.now(), u.TOTPLastStep)
+	return store.Code{TOTPStep: step}, ok, nil
+}
+
+// invalidIfStale hides that credentials were valid a moment ago.
+func invalidIfStale(err error) error {
+	if errors.Is(err, store.ErrStale) {
+		return ErrInvalidCredentials
+	}
+	return err
+}
