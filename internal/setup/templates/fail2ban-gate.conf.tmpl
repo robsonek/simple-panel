@@ -1,0 +1,7 @@
+# Managed by simple-panel; changes are overwritten.
+# nginx writes a line for each request with a wrong gate password, and nothing in
+# it comes from the client:
+#   2026-12-23T10:00:00+01:00 192.0.2.1 gate login failed
+[Definition]
+datepattern = ^%%Y-%%m-%%dT%%H:%%M:%%S%%z
+failregex = ^\s*<ADDR> gate login failed$

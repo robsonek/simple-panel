@@ -1,0 +1,144 @@
+package setup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
+
+	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// ParseNetworks reads addresses and networks such as 192.0.2.7 and 2001:db8::/32.
+func ParseNetworks(args []string) ([]netip.Prefix, error) {
+	var networks []netip.Prefix
+	for _, arg := range args {
+		network, err := netip.ParsePrefix(arg)
+		if err != nil {
+			address, addressErr := netip.ParseAddr(arg)
+			if addressErr != nil || address.Zone() != "" {
+				return nil, fmt.Errorf("%q is not an address or network such as 192.0.2.7 or 192.0.2.0/24", arg)
+			}
+			network = netip.PrefixFrom(address, address.BitLen())
+		}
+		if network.Addr().Is4In6() {
+			return nil, fmt.Errorf("%q: write it as an IPv4 address", arg)
+		}
+		if network.Bits() == 0 {
+			return nil, fmt.Errorf("%q lets everybody in; use --any for that", arg)
+		}
+		if network = network.Masked(); !slices.Contains(networks, network) {
+			networks = append(networks, network)
+		}
+	}
+	return networks, nil
+}
+
+// AllowAccess lets only these networks reach the gate of the panel, or everybody
+// if there are none.
+func (s *Setup) AllowAccess(ctx context.Context, networks []netip.Prefix) error {
+	if err := s.loadFinished(); err != nil {
+		return err
+	}
+	err := agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+		if len(networks) == 0 {
+			return txn.Remove(s.at(allowList))
+		}
+		uid, gid := s.owner(0, 0)
+		return txn.WriteOwned(s.at(allowList), render("panel-access.conf", networks), 0o644, uid, gid)
+	})
+	if err != nil {
+		return err
+	}
+	if len(networks) == 0 {
+		fmt.Fprintln(s.out, "Every address can reach the password prompt of the panel now.")
+		return nil
+	}
+	fmt.Fprintf(s.out, "Only these can reach the panel now, and everybody else gets an error:\n%s"+
+		"To let everybody in again: simple-panel access allow --any\n", list(networks))
+	return nil
+}
+
+func list(networks []netip.Prefix) string {
+	var b strings.Builder
+	for _, network := range networks {
+		fmt.Fprintf(&b, "  %s\n", network)
+	}
+	return b.String()
+}
+
+// ResetGate replaces the password of the gate and shows the new one.
+func (s *Setup) ResetGate(ctx context.Context) error {
+	if err := s.loadFinished(); err != nil {
+		return err
+	}
+	password, err := s.newGatePassword(ctx)
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "The panel asks for these first:\n  User name:  %s\n  Password:   %s\n"+
+		"The previous password no longer works. The new one is not stored in clear text, so save it now.\n", gateUser, password)
+	if restricted, err := s.exists(allowList); err != nil {
+		return err
+	} else if restricted {
+		b.WriteString("Only some addresses can reach the panel. To let everybody in: simple-panel access allow --any\n")
+	}
+	b.WriteString("An address is blocked for an hour after 5 wrong passwords. To end that: fail2ban-client unban ADDRESS\n")
+	_, err = fmt.Fprint(s.out, b.String())
+	return err
+}
+
+// newGatePassword gives the gate a new password and returns it.
+func (s *Setup) newGatePassword(ctx context.Context) (string, error) {
+	gid, err := s.group(webGroup)
+	if err != nil {
+		return "", err
+	}
+	if gid < 0 {
+		return "", fmt.Errorf("there is no group %s", webGroup)
+	}
+	password := newPassword()
+	res, err := s.run.Run(ctx, sysrun.Cmd{
+		Path: "/usr/bin/openssl", Args: []string{"passwd", "-6", "-stdin"}, Stdin: strings.NewReader(password + "\n"),
+	})
+	if err != nil {
+		return "", err // without stderr, which may repeat the input
+	}
+	hash := strings.TrimSpace(res.Stdout)
+	if !strings.HasPrefix(hash, "$6$") || strings.ContainsAny(hash, ":\n") {
+		return "", errors.New("openssl did not return a SHA-512 hash")
+	}
+	return password, agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+		// Workers of nginx read it for each request.
+		uid, gid := s.owner(0, gid)
+		return txn.WriteOwned(s.at(gatePasswords), []byte(gateUser+":"+hash+"\n"), 0o640, uid, gid)
+	})
+}
+
+// ResetUser shows a link with which the owner of an account chooses a new
+// password and registers his authenticator again. Until then the account is
+// unchanged.
+func (s *Setup) ResetUser(ctx context.Context, login string) error {
+	if err := s.loadFinished(); err != nil {
+		return err
+	}
+	token, err := s.asPanel(ctx, "setup-link", "--", login)
+	if err != nil {
+		var exit *sysrun.ExitError
+		if errors.As(err, &exit) && strings.TrimSpace(exit.Stderr) != "" {
+			return errors.New(strings.TrimSpace(exit.Stderr))
+		}
+		return err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Open this link to choose a new password and to set up the authenticator app again.\nIt works once, for 30 minutes:\n")
+	for _, url := range s.panelURLs() {
+		fmt.Fprintf(&b, "  %s/setup/%s\n", url, token)
+	}
+	_, err = fmt.Fprint(s.out, b.String())
+	return err
+}

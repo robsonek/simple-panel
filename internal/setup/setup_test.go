@@ -1,0 +1,340 @@
+package setup
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
+)
+
+// field returns what follows a label in the output.
+func (h *host) field(label string) string {
+	h.t.Helper()
+	m := regexp.MustCompile(`(?m)^ *` + regexp.QuoteMeta(label) + ` +(\S+)$`).FindStringSubmatch(h.out.String())
+	if m == nil {
+		h.t.Fatalf("no %q in:\n%s", label, h.out)
+	}
+	return m[1]
+}
+
+func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	gate := h.field("Password:")
+	if !regexp.MustCompile(`^[A-Za-z0-9]{28}$`).MatchString(gate) {
+		t.Errorf("password of the gate: %q", gate)
+	}
+	if got := h.read(gatePasswords); got != "panel:"+sha512crypt(gate)+"\n" {
+		t.Errorf("%s: %q", gatePasswords, got)
+	}
+	emergency := h.passwords["admin"]
+	if len(emergency) != 28 || emergency == gate || !strings.Contains(h.out.String(), emergency) {
+		t.Errorf("emergency password %q", emergency)
+	}
+	link := h.field("First account:")
+	if link != "https://panel.example.com:8443/setup/FIRSTTOKEN" {
+		t.Errorf("link %s", link)
+	}
+	for _, want := range []string{"https://203.0.113.7:8443/", "ssh admin@panel.example.com", "sudo simple-panel ssh confirm", "NAT", "[13/13]"} {
+		if !strings.Contains(h.out.String(), want) {
+			t.Errorf("no %q in the output", want)
+		}
+	}
+	if !strings.Contains(h.out.String(), " https://203.0.113.7:8443/setup/FIRSTTOKEN\n") {
+		t.Error("no link that works before the domain does")
+	}
+	for _, secret := range []string{gate, emergency, "FIRSTTOKEN"} {
+		for path, content := range h.snapshot() {
+			if strings.Contains(content, secret) {
+				t.Errorf("%s has %q", path, secret)
+			}
+		}
+		for _, line := range h.lines() {
+			if strings.Contains(line, secret) {
+				t.Errorf("an argument has %q: %s", secret, line)
+			}
+		}
+	}
+
+	// Again: nothing changes, and there are no new secrets.
+	h.accounts = []string{"admin"}
+	files, passwords, calls := h.snapshot(), maps.Clone(h.passwords), len(h.Calls())
+	h.mustSetup(answers())
+	if after := h.snapshot(); !maps.Equal(after, files) {
+		t.Errorf("files changed: %v", after)
+	}
+	if !maps.Equal(h.passwords, passwords) {
+		t.Error("another emergency password")
+	}
+	asks := regexp.MustCompile(`^/usr/sbin/sshd -T$|dpkg-query|detect-virt|is-active|^/usr/sbin/ufw (show added|status verbose)$|visudo --check|fsop read-tail|setup-link|^/test/`)
+	for _, line := range h.lines()[calls:] {
+		if !asks.MatchString(line) {
+			t.Errorf("the second run changes something: %s", line)
+		}
+	}
+	if out := h.out.String(); strings.Contains(out, "First account") || strings.Contains(out, "Emergency") || !strings.Contains(out, "simple-panel access reset") {
+		t.Errorf("output of the second run:\n%s", out)
+	}
+	// The link has expired and nobody used it.
+	h.accounts = nil
+	h.mustSetup(answers())
+	h.field("First account:")
+
+	other := answers()
+	other.Domain = ident.Domain{}
+	if err := h.setup(other); err == nil || !strings.Contains(err.Error(), "cannot change the domain") {
+		t.Errorf("another domain afterwards: %v", err)
+	}
+}
+
+// server is what an interrupted and repeated setup must have in common with one
+// that was not interrupted.
+func (h *host) server() string {
+	h.t.Helper()
+	files := h.snapshot()
+	files[gatePasswords] = regexp.MustCompile(`\$6\$.*`).ReplaceAllString(files[gatePasswords], "HASH")
+	files[panelCertificate] = files[panelCertificate][:12]
+	certificate := regexp.MustCompile(`(?s)-----BEGIN.*`)
+	var b strings.Builder
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		fmt.Fprintf(&b, "%s: %s\n", path, files[path])
+	}
+	for _, unit := range slices.Sorted(maps.Keys(h.loaded)) {
+		fmt.Fprintf(&b, "%s uses %s\n", unit, certificate.ReplaceAllString(h.loaded[unit], "CERTIFICATE"))
+	}
+	fmt.Fprint(&b, h.rules, h.filtering, h.packages)
+	return b.String()
+}
+
+func TestSetupContinuesAfterEveryInterruption(t *testing.T) {
+	reference := newHost(t)
+	reference.mustSetup(answers())
+	want := reference.server()
+	total := len(reference.Calls())
+	if total < 30 {
+		t.Fatalf("only %d calls", total)
+	}
+	for _, before := range []bool{true, false} {
+		for n := 1; n <= total; n++ {
+			t.Run(fmt.Sprintf("before=%v/%d", before, n), func(t *testing.T) {
+				t.Parallel()
+				h := newHost(t)
+				h.kill, h.killBefore = n, before
+				t.Logf("killed at %s", h.killedAt())
+				h.kill = 0
+				h.mustSetup(answers())
+				if got := h.server(); got != want {
+					t.Errorf("the server is another one:\n%s\nwant\n%s", got, want)
+				}
+				// The administrator has seen every secret that is valid.
+				if gate := h.field("Password:"); h.read(gatePasswords) != "panel:"+sha512crypt(gate)+"\n" {
+					t.Error("the shown password is not that of the gate")
+				}
+				if h.passwords["admin"] == "" || !strings.Contains(h.out.String(), h.passwords["admin"]) {
+					t.Error("the emergency password was not shown")
+				}
+				h.field("First account:")
+			})
+		}
+	}
+}
+
+// killedAt runs a setup that is killed and returns the program it was running.
+func (h *host) killedAt() (line string) {
+	defer func() {
+		switch v := recover(); v {
+		case killed{}:
+			line = h.lines()[h.kill-1]
+		case nil:
+		default:
+			panic(v)
+		}
+	}()
+	h.mustSetup(answers())
+	h.t.Error("the setup was not killed")
+	return ""
+}
+
+func TestAnswersCanChangeUntilTheSetupHasFinished(t *testing.T) {
+	h := newHost(t)
+	h.fail["/test/install nginx"] = "no network"
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "no network") || !strings.Contains(err.Error(), "Installing nginx") {
+		t.Fatalf("error %v", err)
+	}
+	delete(h.fail, "/test/install nginx")
+	h.start(h.root)
+	if err := h.Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if earlier := h.Earlier(); earlier == nil || *earlier != answers() {
+		t.Errorf("earlier answers: %+v", earlier)
+	}
+	other := answers()
+	other.Domain = ident.Domain{}
+	h.mustSetup(other)
+	if conf := h.read(panelConf); strings.Contains(conf, "panel.example.com") || strings.Contains(conf, "listen 80") {
+		t.Errorf("the first domain is still there:\n%s", conf)
+	}
+	if link := h.field("First account:"); link != "https://203.0.113.7:8443/setup/FIRSTTOKEN" {
+		t.Errorf("link %s", link)
+	}
+}
+
+func TestOutputThatFailsDoesNotFinishTheSetup(t *testing.T) {
+	h := newHost(t)
+	h.start(h.root)
+	if err := h.Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	h.Setup.out = brokenTerminal{}
+	if err := h.Setup.Run(t.Context(), answers()); !errors.Is(err, errGone) {
+		t.Errorf("error %v", err)
+	}
+	h.mustSetup(answers())
+	h.field("Password:")
+}
+
+var errGone = errors.New("the terminal is gone")
+
+type brokenTerminal struct{}
+
+func (brokenTerminal) Write([]byte) (int, error) { return 0, errGone }
+
+func TestPanelThatDoesNotAnswerFailsTheSetup(t *testing.T) {
+	for name, statuses := range map[string]func(string) int{
+		"the gate is open":   func(string) int { return 200 },
+		"no panel behind it": func(p string) int { return map[bool]int{true: 401, false: 502}[p == ""] },
+		"nobody gets in":     func(string) int { return 401 },
+	} {
+		h := newHost(t)
+		h.statuses = statuses
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "status") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if strings.Contains(h.out.String(), "The server is ready") {
+			t.Errorf("%s: reported as ready", name)
+		}
+	}
+}
+
+func TestFirewallOpensTheRealSSHPortsFirst(t *testing.T) {
+	h := newHost(t)
+	h.write("/etc/ssh/sshd_config", "Port 2222\nPort 2200\n"+h.read("/etc/ssh/sshd_config"))
+	h.mustSetup(answers())
+	var rules []string
+	for _, line := range h.lines() {
+		if strings.HasPrefix(line, ufw+" ") && !strings.Contains(line, "show added") && !strings.Contains(line, "status") {
+			rules = append(rules, strings.TrimPrefix(line, ufw+" "))
+		}
+	}
+	want := "allow 2200/tcp comment simple-panel: SSH|allow 2222/tcp comment simple-panel: SSH|" +
+		"allow 80/tcp comment simple-panel: websites|allow 443/tcp comment simple-panel: websites|allow 443/udp comment simple-panel: websites|" +
+		"allow 8443/tcp comment simple-panel: panel|default deny incoming|--force enable"
+	if got := strings.Join(rules, "|"); got != want {
+		t.Errorf("ufw:\n%s\nwant\n%s", got, want)
+	}
+	if jails := h.read(jailConf); strings.Count(jails, "port = 2200,2222,8443\n") != 3 {
+		t.Errorf("jails:\n%s", jails)
+	}
+	if !strings.Contains(h.out.String(), "ssh -p 2200 admin@") {
+		t.Errorf("output:\n%s", h.out)
+	}
+
+	// Without a rule for SSH the firewall must stay off.
+	h = newHost(t)
+	h.fail[ufw+" allow 22/tcp"] = "broken"
+	if err := h.setup(answers()); err == nil || h.filtering {
+		t.Errorf("the firewall is on without a rule for SSH: %v", err)
+	}
+	// Rules of the owner stay, with their comments.
+	h = newHost(t)
+	h.rules, h.filtering = []string{"ufw allow 22/tcp\n", "ufw allow 80/tcp comment 'mine'\n", "ufw allow 9100/tcp\n"}, true
+	h.mustSetup(answers())
+	if h.ran(ufw+" allow 22/tcp comment simple-panel: SSH") >= 0 || h.ran(ufw+" allow 80/tcp comment simple-panel: websites") >= 0 || h.ran(ufw+" --force enable") >= 0 {
+		t.Errorf("rules were replaced: %v", h.rules)
+	}
+}
+
+func TestStockPHPServiceIsMaskedBeforeTheInstallation(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	mask := h.ran(systemctl + " mask php8.4-fpm.service")
+	install := slices.IndexFunc(h.lines(), func(l string) bool { return strings.HasPrefix(l, "/test/install php8.4-fpm ") })
+	if mask < 0 || install < mask {
+		t.Errorf("mask is call %d, the installation %d", mask, install)
+	}
+}
+
+func TestMariaDBMustOnlyListenLocally(t *testing.T) {
+	h := newHost(t)
+	h.listen("0100007F:0CEA", "mariadbd", 70)
+	h.write("/etc/simple-panel/setup.json", `{"Email": "a@example.com", "AdminUser": "admin", "AdminKey": "`+testKey+`"}`)
+	h.mustSetup(answers())
+	h = newHost(t)
+	h.listen("00000000:0CEA", "mariadbd", 70)
+	h.write("/etc/simple-panel/setup.json", `{"Email": "a@example.com", "AdminUser": "admin", "AdminKey": "`+testKey+`"}`)
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "MariaDB listens") {
+		t.Errorf("error %v", err)
+	}
+}
+
+func TestRenderedFiles(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	golden(t, "panel.conf", []byte(h.read(panelConf)))
+	golden(t, "fail2ban-jails.conf", []byte(h.read(jailConf)))
+	golden(t, "sudoers", []byte(h.read(sudoersPath)))
+	golden(t, "updates.conf", []byte(h.read(updatesConf)))
+	golden(t, "sshd.conf", []byte(h.read(sshDropIn)))
+
+	h = newHost(t)
+	a := answers()
+	a.Domain = ident.Domain{}
+	h.mustSetup(a)
+	golden(t, "panel-address.conf", []byte(h.read(panelConf)))
+	if h.read(agentSetupPath)[0] != '{' || strings.Contains(h.read(agentSetupPath), "Domain") {
+		t.Errorf("record: %s", h.read(agentSetupPath))
+	}
+}
+
+const agentSetupPath = "/etc/simple-panel/setup.json"
+
+func TestSetupUsesThePanelsUserForTheDatabase(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	i := slices.IndexFunc(h.Calls(), func(c sysruntest.Call) bool { return slices.Equal(c.Args, []string{"setup-link", "--first"}) })
+	if i < 0 || *h.Calls()[i].As != (sysrun.Cred{UID: 990, GID: 990}) {
+		t.Errorf("setup-link is call %d", i)
+	}
+}
+
+func TestLockLastsAsLongAsTheProcess(t *testing.T) {
+	lockPath = filepath.Join(t.TempDir(), "lock")
+	if err := Lock(); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		runtime.GC() // closes files that nobody refers to
+		time.Sleep(10 * time.Millisecond)
+	}
+	other, err := os.Open(lockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if err := syscall.Flock(int(other.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
+		t.Error("another setup can start")
+	}
+}

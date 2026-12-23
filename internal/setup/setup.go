@@ -1,0 +1,322 @@
+// Package setup turns a clean Debian 13 into a server with the panel. It also
+// has the commands with which root changes who gets into the panel and who logs
+// in over SSH. Everything here runs as root.
+package setup
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"text/template"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/apt"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+const (
+	configDir = "/etc/simple-panel"
+
+	systemctl = "/usr/bin/systemctl"
+
+	// webGroup is the group that nginx runs as.
+	webGroup = "www-data"
+)
+
+// Answers are what the administrator is asked for.
+type Answers struct {
+	Domain    ident.Domain `json:",omitzero"` // of the panel; unset if it only has an address
+	Email     string       // for Let's Encrypt
+	AdminUser string
+	AdminKey  ident.SSHKey
+}
+
+// record is the content of agent.SetupPath. It has no secrets.
+type record struct {
+	Answers
+	// EmergencyPassword: the administrator had no password, so the setup gives
+	// him one at its end.
+	EmergencyPassword bool
+	// Finished: every step was done and the secrets were shown.
+	Finished bool
+}
+
+// Setup prepares the server it runs on.
+type Setup struct {
+	run sysrun.Runner
+	out io.Writer
+
+	record  *record // nil before the first run
+	stepNow int
+	steps   []step
+
+	// Tests replace these.
+	root       string
+	owner      func(uid, gid int) (int, int)
+	ensureRepo func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error
+	install    func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+	minimal    func(context.Context, sysrun.Runner, rpc.Progress, ...string) error // install without recommended packages
+	nginxBase  func(context.Context, sysrun.Runner, rpc.Progress) error
+	address    func() (netip.Addr, error)
+	request    func(ctx context.Context, password string) (status int, err error)
+	greeting   func(ctx context.Context, address string) (string, error)
+}
+
+// New returns a Setup that starts programs with r and tells the user on out what
+// it does.
+func New(r sysrun.Runner, out io.Writer) *Setup {
+	s := &Setup{
+		run: r, out: out,
+		owner:      func(uid, gid int) (int, int) { return uid, gid },
+		ensureRepo: apt.EnsureRepo,
+		install:    apt.Install,
+		minimal:    apt.InstallMinimal,
+		nginxBase:  agent.EnsureNginxBase,
+		address:    serverAddress,
+		greeting:   sshGreeting,
+	}
+	s.request = s.requestPanel
+	s.steps = []step{
+		{"Adding the package repositories of PHP, nginx and MariaDB", s.repositories},
+		{"Installing the firewall, fail2ban and other tools", s.tools},
+		{"Closing all ports except those of SSH, the websites and the panel", s.firewall},
+		{"Preparing the administrator account", s.admin},
+		{"Letting SSH sessions tell how they were opened", s.sshSessions},
+		{"Turning on automatic security updates", s.updates},
+		{"Installing nginx", s.nginx},
+		{"Installing PHP " + defaultPHP, s.php},
+		{"Installing MariaDB, for programs on this server only", s.mariadb},
+		{"Putting the panel behind a password on port 8443", s.panel},
+		{"Blocking addresses that guess passwords", s.fail2ban},
+		{"Checking that the panel answers", s.finish},
+	}
+	return s
+}
+
+type step struct {
+	title string
+	do    func(context.Context) error
+}
+
+// begin prints the title of the next step. The first one is Check.
+func (s *Setup) begin(title string) {
+	s.stepNow++
+	fmt.Fprintf(s.out, "[%2d/%d] %s\n", s.stepNow, len(s.steps)+1, title)
+}
+
+// note prints a detail of the present step.
+func (s *Setup) note(message string) {
+	// One line per package is enough.
+	if !strings.HasPrefix(message, "Unpacking ") {
+		fmt.Fprintf(s.out, "        %s\n", message)
+	}
+}
+
+// Earlier returns the answers of an earlier run, or nil. Check must have been
+// called.
+func (s *Setup) Earlier() *Answers {
+	if s.record == nil {
+		return nil
+	}
+	return &s.record.Answers
+}
+
+// Run does everything that remains to be done after Check. If it fails or is
+// interrupted, another run continues. On a server where it has finished, it
+// only repairs what is no longer as it should be.
+func (s *Setup) Run(ctx context.Context, answers Answers) error {
+	if err := s.accept(answers); err != nil {
+		return err
+	}
+	for _, step := range s.steps {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		s.begin(step.title)
+		if err := step.do(ctx); err != nil {
+			return fmt.Errorf("step %d of %d, %q: %w", s.stepNow, len(s.steps)+1, step.title, err)
+		}
+	}
+	return nil
+}
+
+// accept checks the answers against the server and records them.
+func (s *Setup) accept(answers Answers) error {
+	old := s.record
+	if old != nil && old.Finished {
+		if answers == old.Answers {
+			return nil
+		}
+		return errors.New("the setup of this server has finished with other values; it cannot change the domain, the e-mail address or the administrator afterwards. Run it without these flags to check the server")
+	}
+	if err := s.checkAdmin(answers.AdminUser); err != nil {
+		return err
+	}
+	next := record{Answers: answers}
+	if old != nil && old.AdminUser == answers.AdminUser {
+		next.EmergencyPassword = old.EmergencyPassword
+	}
+	if err := os.MkdirAll(s.at(configDir), 0o711); err != nil {
+		return err
+	}
+	return s.save(next)
+}
+
+func (s *Setup) save(r record) error {
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	if _, err := s.ensure(agent.SetupPath, append(data, '\n'), 0o600, 0); err != nil {
+		return err
+	}
+	s.record = &r
+	return nil
+}
+
+// load reads the record of an earlier run into s.record.
+func (s *Setup) load() error {
+	data, err := os.ReadFile(s.at(agent.SetupPath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	r := new(record)
+	if err := json.Unmarshal(data, r); err != nil {
+		return fmt.Errorf("%s: %w", agent.SetupPath, err)
+	}
+	s.record = r
+	return nil
+}
+
+// loadFinished is for commands that need a server that is set up.
+func (s *Setup) loadFinished() error {
+	if err := s.load(); err != nil {
+		return err
+	}
+	if s.record == nil || !s.record.Finished {
+		return errors.New("this server is not set up yet; run: simple-panel setup")
+	}
+	return nil
+}
+
+var lockPath = "/run/simple-panel-setup.lock" // replaced by tests
+
+// lock keeps the locked file open: an unreachable one would be closed.
+var lock *os.File
+
+// Lock keeps two setups from running at the same time, until the process ends.
+func Lock() error {
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return errors.New("another \"simple-panel setup\" is running; wait until it ends")
+	}
+	lock = f
+	return err
+}
+
+// at returns where a path of the server is, which only differs in tests.
+func (s *Setup) at(path string) string { return filepath.Join(s.root, path) }
+
+func (s *Setup) exists(path string) (bool, error) {
+	_, err := os.Lstat(s.at(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// ensure writes a file of root unless it is there with this content, mode and
+// group.
+func (s *Setup) ensure(path string, data []byte, mode fs.FileMode, gid int) (changed bool, err error) {
+	uid, gid := s.owner(0, gid)
+	full := s.at(path)
+	if info, err := os.Lstat(full); err == nil && info.Mode() == mode {
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) == uid && int(st.Gid) == gid {
+			old, err := os.ReadFile(full)
+			if err != nil {
+				return false, err
+			}
+			if bytes.Equal(old, data) {
+				return false, nil
+			}
+		}
+	}
+	return true, sysrun.WriteFile(full, data, mode, uid, gid)
+}
+
+// due reports whether services have to read their configuration again. As long as
+// the setup has not finished, nobody knows whether an interrupted run got that
+// far.
+func (s *Setup) due(changed bool) bool { return changed || !s.record.Finished }
+
+// command runs a program that is given nothing secret, and returns its output.
+func (s *Setup) command(ctx context.Context, path string, args ...string) (string, error) {
+	res, err := s.run.Run(ctx, sysrun.Cmd{Path: path, Args: args})
+	return res.Stdout, withStderr(err)
+}
+
+// withStderr adds what a program complained about. It is only for programs that
+// know nothing secret.
+func withStderr(err error) error {
+	var exit *sysrun.ExitError
+	if errors.As(err, &exit) && strings.TrimSpace(exit.Stderr) != "" {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(exit.Stderr))
+	}
+	return err
+}
+
+// Replaced by tests.
+var (
+	pollDelay  = 200 * time.Millisecond
+	reloadWait = 20 * time.Second
+)
+
+// poll waits until ok returns nil, and gives its last error up after reloadWait.
+func poll(ctx context.Context, ok func() error) error {
+	deadline := time.Now().Add(reloadWait)
+	for {
+		err := ok()
+		if err == nil || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(pollDelay):
+		}
+	}
+}
+
+//go:embed templates
+var templateFiles embed.FS
+
+var templates = template.Must(template.New("").Option("missingkey=error").ParseFS(templateFiles, "templates/*.tmpl"))
+
+// render fills in a template with validated values, numbers and constants.
+func render(name string, data any) []byte {
+	var b bytes.Buffer
+	if err := templates.ExecuteTemplate(&b, name+".tmpl", data); err != nil {
+		panic(err) // the template does not fit its data
+	}
+	return b.Bytes()
+}

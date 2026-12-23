@@ -80,6 +80,24 @@ func TestInstall(t *testing.T) {
 	}
 }
 
+func TestInstallMinimal(t *testing.T) {
+	for name, minimal := range map[string]bool{"Install": false, "InstallMinimal": true} {
+		s := newSystem(t)
+		install := Install
+		if minimal {
+			install = InstallMinimal
+		}
+		if err := install(t.Context(), s.fake, nil, "cron"); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range s.calls(aptGet)[1:] {
+			if slices.Contains(c.Args, "--no-install-recommends") != minimal {
+				t.Errorf("%s: apt-get %v", name, c.Args)
+			}
+		}
+	}
+}
+
 func TestInstallDoesNothingWhenInstalled(t *testing.T) {
 	s := newSystem(t)
 	s.installed = []string{"nginx", "mariadb-server"}

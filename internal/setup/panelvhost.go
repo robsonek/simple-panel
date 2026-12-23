@@ -1,0 +1,228 @@
+package setup
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+const (
+	panelPort = "8443"
+	gateUser  = "panel"
+
+	// No domain is called "panel", because it has no dot, so these are never in
+	// the way of a site.
+	panelConf = configDir + "/nginx/sites/panel.conf"
+
+	// panelCertificate has the certificate and its key. nginx only needs a reload
+	// after another one was put in its place.
+	panelCertificate = configDir + "/tls/panel/certificate.pem"
+
+	gatePasswords = configDir + "/gate.htpasswd"
+	allowList     = configDir + "/nginx/panel-access.conf"
+
+	accessLog = "/var/log/simple-panel/nginx/panel-access.log"
+	gateLog   = "/var/log/simple-panel/nginx/panel-gate.log"
+
+	acmeDir     = "/var/lib/simple-panel/acme"
+	panelSocket = "/run/simple-panel-web/web.sock"
+)
+
+// panel makes nginx answer on port 8443. Until there is a file with a password,
+// it lets nobody in.
+func (s *Setup) panel(ctx context.Context) error {
+	renewed, err := s.certificate()
+	if err != nil {
+		return err
+	}
+	conf := render("panel.conf", map[string]any{
+		"Domain":      s.record.Domain.String(),
+		"Certificate": panelCertificate,
+		"AccessLog":   accessLog,
+		"GateLog":     gateLog,
+		"AllowList":   allowList,
+		"Passwords":   gatePasswords,
+		"Socket":      panelSocket,
+		"ACMEDir":     acmeDir,
+	})
+	present, err := os.ReadFile(s.at(panelConf))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if !s.due(renewed || string(present) != string(conf)) {
+		return nil
+	}
+	return agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+		uid, gid := s.owner(0, 0)
+		return txn.WriteOwned(s.at(panelConf), conf, 0o644, uid, gid)
+	})
+}
+
+// certificate makes sure that the panel has one. Any that is valid is kept, also
+// if it is not self-signed.
+func (s *Setup) certificate() (changed bool, err error) {
+	if s.usableCertificate() {
+		return false, nil
+	}
+	s.note("Creating a self-signed certificate")
+	var names []string
+	if domain := s.record.Domain.String(); domain != "" {
+		names = []string{domain}
+	}
+	var addresses []net.IP
+	if address, err := s.address(); err == nil {
+		addresses = []net.IP{address.AsSlice()}
+	} else if len(names) == 0 {
+		return false, err
+	}
+	data, err := agent.SelfSigned(names, addresses, time.Now())
+	if err != nil {
+		return false, err
+	}
+	if err := os.MkdirAll(s.at(filepath.Dir(panelCertificate)), 0o700); err != nil {
+		return false, err
+	}
+	return s.ensure(panelCertificate, data, 0o600, 0)
+}
+
+func (s *Setup) usableCertificate() bool {
+	pair, err := s.loadCertificate()
+	if err != nil || time.Now().Before(pair.Leaf.NotBefore) || time.Now().After(pair.Leaf.NotAfter) {
+		return false
+	}
+	domain := s.record.Domain.String()
+	return domain == "" || pair.Leaf.VerifyHostname(domain) == nil
+}
+
+func (s *Setup) loadCertificate() (tls.Certificate, error) {
+	path := s.at(panelCertificate)
+	return tls.LoadX509KeyPair(path, path)
+}
+
+// fingerprint is the SHA-256 fingerprint as browsers show it.
+func fingerprint(pair tls.Certificate) string {
+	return strings.ReplaceAll(fmt.Sprintf("% X", sha256.Sum256(pair.Certificate[0])), " ", ":")
+}
+
+// serverAddress returns the address that the server uses for connections to the
+// internet. Nothing is sent: this only asks the kernel for the route.
+func serverAddress() (netip.Addr, error) {
+	// Addresses for documentation, which only the default route covers.
+	for _, target := range []string{"192.0.2.1:9", "[2001:db8::1]:9"} {
+		conn, err := net.Dial("udp", target)
+		if err != nil {
+			continue
+		}
+		address := conn.LocalAddr().(*net.UDPAddr).AddrPort().Addr().Unmap()
+		conn.Close()
+		return address.WithZone(""), nil
+	}
+	return netip.Addr{}, errors.New("the server has no default route, so its address is not known")
+}
+
+// panelURLs returns the addresses of the panel, the best one first.
+func (s *Setup) panelURLs() []string {
+	var urls []string
+	if domain := s.record.Domain.String(); domain != "" {
+		urls = append(urls, "https://"+domain+":"+panelPort)
+	}
+	if address, err := s.address(); err == nil {
+		urls = append(urls, "https://"+net.JoinHostPort(address.String(), panelPort))
+	}
+	return urls
+}
+
+// requestPanel asks nginx for the login page and returns the status. Without a
+// password the gate has to refuse.
+func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) {
+	pair, err := s.loadCertificate()
+	if err != nil {
+		return 0, err
+	}
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		Transport: &http.Transport{
+			DisableKeepAlives: true,
+			TLSClientConfig: &tls.Config{
+				InsecureSkipVerify: true, // it has to be exactly this certificate instead
+				VerifyConnection: func(state tls.ConnectionState) error {
+					if !state.PeerCertificates[0].Equal(pair.Leaf) {
+						return errors.New("the panel has another certificate")
+					}
+					return nil
+				},
+			},
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://127.0.0.1:"+panelPort+"/login", nil)
+	if err != nil {
+		return 0, err
+	}
+	if password != "" {
+		req.SetBasicAuth(gateUser, password)
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	res.Body.Close()
+	return res.StatusCode, nil
+}
+
+// checkPanel makes sure that the gate is closed without the password, and that
+// with it the panel answers. The password may be empty, if nobody knows it.
+func (s *Setup) checkPanel(ctx context.Context, password string) error {
+	restricted, err := s.exists(allowList)
+	if err != nil {
+		return err
+	}
+	return poll(ctx, func() error {
+		for _, try := range []struct {
+			password string
+			want     int
+		}{{"", http.StatusUnauthorized}, {password, http.StatusOK}} {
+			if try.want == http.StatusOK && password == "" {
+				continue
+			}
+			status, err := s.request(ctx, try.password)
+			if err != nil {
+				return fmt.Errorf("the panel does not answer: %w", err)
+			}
+			// This server need not be on the list.
+			if status != try.want && !(restricted && status == http.StatusForbidden) {
+				return fmt.Errorf("the panel answers with status %d instead of %d; look at \"journalctl -u simple-panel\"", status, try.want)
+			}
+		}
+		return nil
+	})
+}
+
+// asPanel runs this program as the user of the panel, who owns the database.
+// Files that root creates there would keep the panel out.
+func (s *Setup) asPanel(ctx context.Context, args ...string) (string, error) {
+	user, err := s.lookup(api.PanelUser)
+	if err != nil {
+		return "", err
+	}
+	if user == nil {
+		return "", fmt.Errorf("there is no user %s; is the package simple-panel installed?", api.PanelUser)
+	}
+	res, err := s.run.Run(ctx, sysrun.Cmd{
+		Path: "/usr/bin/simple-panel", Args: args, As: &sysrun.Cred{UID: uint32(user.uid), GID: uint32(user.gid)},
+	})
+	return strings.TrimSpace(res.Stdout), withStderr(err)
+}

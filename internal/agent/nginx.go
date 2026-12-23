@@ -128,6 +128,32 @@ func (a *Agent) reloadNginx(ctx context.Context) error {
 	return a.systemctl(ctx, "reload-or-restart", nginxService)
 }
 
+// ApplyNginx changes files that nginx uses besides those of the sites. change
+// writes them through the transaction. If nginx rejects the result or does not
+// reload, the previous files come back.
+func ApplyNginx(ctx context.Context, r sysrun.Runner, change func(*sysrun.Txn) error) error {
+	return New(r).applyNginx(ctx, change)
+}
+
+func (a *Agent) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) error {
+	var txn sysrun.Txn
+	err := change(&txn)
+	if err == nil {
+		err = a.testNginx(ctx)
+	}
+	if err != nil {
+		return errors.Join(err, txn.Rollback())
+	}
+	if err = a.reloadNginx(ctx); err == nil {
+		return nil
+	}
+	// The end of ctx may be the reason for the failure.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	// nginx may have read the new files in spite of the failure.
+	return errors.Join(err, txn.Rollback(), a.reloadNginx(ctx))
+}
+
 // nginxWorkers returns the worker processes of nginx.
 func (a *Agent) nginxWorkers() ([]string, error) {
 	data, err := os.ReadFile(a.at(nginxPID))

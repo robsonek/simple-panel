@@ -1,0 +1,65 @@
+# Managed by simple-panel; changes are overwritten.
+
+# A page and its files are about ten requests, which the burst covers.
+limit_req_zone $binary_remote_addr zone=panel_requests:10m rate=10r/s;
+limit_conn_zone $binary_remote_addr zone=panel_connections:10m;
+
+# Whoever reads a setup link can create an account, so no log may have one. $uri
+# is decoded, as the panel sees it.
+map $uri $panel_path {
+    default   $uri;
+    "~*setup" "[setup link]";
+}
+log_format panel '$remote_addr [$time_local] "$request_method $panel_path" $status $body_bytes_sent "$http_user_agent"';
+
+# Requests with a wrong password, for fail2ban. A browser first asks without one,
+# which is not a failure. The line has nothing in it that the client chose.
+map "$status:$http_authorization" $panel_gate_failed {
+    default  0;
+    "~^401:." 1;
+}
+log_format panel_gate '$time_iso8601 $remote_addr gate login failed';
+
+server {
+    # Whatever name or address the browser uses: behind NAT the server does not
+    # know its public one.
+    listen 8443 ssl default_server;
+    listen [::]:8443 ssl default_server;
+    http2 on;
+    server_name _;
+    ssl_certificate /etc/simple-panel/tls/panel/certificate.pem;
+    ssl_certificate_key /etc/simple-panel/tls/panel/certificate.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    access_log /var/log/simple-panel/nginx/panel-access.log panel;
+    access_log /var/log/simple-panel/nginx/panel-gate.log panel_gate if=$panel_gate_failed;
+    # The error log would have the whole request, so also setup links, and the user
+    # name as the client sent it, even with line breaks.
+    error_log /dev/null;
+
+    limit_req zone=panel_requests burst=40 nodelay;
+    limit_req_status 429;
+    limit_conn panel_connections 40;
+    limit_conn_status 429;
+    client_max_body_size 128k;
+
+    # Written by "simple-panel access allow". It comes before the password.
+    include /etc/simple-panel/nginx/panel-access.conf*;
+
+    # For everything. A location must not turn it off.
+    auth_basic "simple-panel";
+    auth_basic_user_file /etc/simple-panel/gate.htpasswd;
+
+    location / {
+        proxy_pass http://unix:/run/simple-panel-web/web.sock;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host:$server_port;
+        # Replaces what the client sent. The panel believes it.
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For "";
+        # The panel has no use for the password of the gate.
+        proxy_set_header Authorization "";
+        proxy_read_timeout 75s;
+    }
+}

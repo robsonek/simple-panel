@@ -83,6 +83,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpSiteDelete, a.deleteSite)
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)
+	rpc.HandleRead(s, api.OpServerStatus, a.serverStatus)
 }
 
 // begin notes that an operation on a site runs, until end is called. The server

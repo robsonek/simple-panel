@@ -1,0 +1,3 @@
+# Managed by simple-panel; changes are overwritten.
+# Tells a session how it was opened, for "simple-panel ssh confirm".
+ExposeAuthInfo yes

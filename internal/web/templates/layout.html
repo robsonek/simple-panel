@@ -31,6 +31,7 @@
   </div>
 </header>
 <main id="main" class="container-xl content">
+{{if or .SSH.Passwords .SSH.Root}}{{template "ssh-warning" .SSH}}{{end}}
 {{template "content" .}}
 </main>
 {{- else -}}
@@ -50,5 +51,13 @@
 </body>
 </html>
 {{end}}
+
+{{/* It goes away by itself once the command has been run. */}}
+{{define "ssh-warning" -}}
+<div class="alert alert-warning" role="status">
+  <p class="mb-1">SSH on this server still accepts {{if .Passwords}}passwords{{if .Root}} and {{end}}{{end}}{{if .Root}}logins of root{{end}}. To turn that off, open a new SSH session with your key as the administrator of the server and run:</p>
+  <code>sudo simple-panel ssh confirm</code>
+</div>
+{{- end}}
 
 {{define "brand"}}<img src="{{static "icon.svg"}}" alt="" width="24" height="24">simple-panel{{end}}

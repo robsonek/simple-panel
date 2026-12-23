@@ -1,0 +1,9 @@
+# Managed by simple-panel; changes are overwritten.
+# Tells a session how it was opened, for "simple-panel ssh confirm".
+ExposeAuthInfo yes
+{{- if .}}
+# Only keys and no logins of root, since "simple-panel ssh confirm".
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+{{- end}}

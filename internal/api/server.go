@@ -1,0 +1,16 @@
+package api
+
+// OpServerStatus takes an empty object and returns a ServerStatus.
+const OpServerStatus = "server.status"
+
+// ServerStatus describes the server as a whole.
+type ServerStatus struct {
+	SSH SSHStatus
+}
+
+// SSHStatus says who can log in over SSH apart from users with a key. Both are
+// possible until "simple-panel ssh confirm" has turned them off.
+type SSHStatus struct {
+	Passwords bool // whoever knows the password of a user
+	Root      bool // root, in whatever way
+}

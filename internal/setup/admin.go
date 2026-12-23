@@ -1,0 +1,271 @@
+package setup
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+const (
+	// The number of IDs starts here for people, as in /etc/login.defs.
+	minPersonUID = 1000
+	nobodyUID    = 65534
+
+	sudoersPath = "/etc/sudoers.d/simple-panel"
+
+	// authorizedKeys is relative to the home directory.
+	authorizedKeys    = ".ssh/authorized_keys"
+	maxAuthorizedKeys = 1 << 20 // bytes
+)
+
+// account is a line of /etc/passwd.
+type account struct {
+	name, home, shell string
+	uid, gid          int
+}
+
+// lookup returns the account with this name, or nil.
+func (s *Setup) lookup(name string) (*account, error) {
+	fields, err := s.entry("/etc/passwd", name, 7)
+	if fields == nil || err != nil {
+		return nil, err
+	}
+	a := &account{name: name, home: fields[5], shell: fields[6]}
+	if a.uid, err = strconv.Atoi(fields[2]); err != nil {
+		return nil, fmt.Errorf("/etc/passwd: %w", err)
+	}
+	if a.gid, err = strconv.Atoi(fields[3]); err != nil {
+		return nil, fmt.Errorf("/etc/passwd: %w", err)
+	}
+	return a, nil
+}
+
+// group returns the number of a group, or -1.
+func (s *Setup) group(name string) (int, error) {
+	fields, err := s.entry("/etc/group", name, 4)
+	if fields == nil || err != nil {
+		return -1, err
+	}
+	return strconv.Atoi(fields[2])
+}
+
+// entry returns the fields of the line for name in a file like /etc/passwd, or
+// nil.
+func (s *Setup) entry(path, name string, fields int) ([]string, error) {
+	data, err := os.ReadFile(s.at(path))
+	if err != nil {
+		return nil, err
+	}
+	for line := range strings.Lines(string(data)) {
+		f := strings.Split(strings.TrimSuffix(line, "\n"), ":")
+		if f[0] == name && len(f) >= fields {
+			return f, nil
+		}
+	}
+	return nil, nil
+}
+
+var userName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,30}[a-z0-9]$|^[a-z]$`)
+
+// packageUsers are system users that packages of the setup may create later.
+var packageUsers = []string{"mysql", "nginx"}
+
+// ParseUserName checks the name for the administrator account.
+func ParseUserName(name string) (string, error) {
+	switch {
+	case !userName.MatchString(name):
+		return "", fmt.Errorf("invalid user name %q: use up to 32 lower-case letters, digits, - and _, with a letter first", name)
+	case slices.Contains(packageUsers, name) || strings.HasPrefix(name, "sp_"):
+		return "", fmt.Errorf("invalid user name %q: the server needs this name itself", name)
+	}
+	return name, nil
+}
+
+var mailbox = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$")
+
+// ParseEmail checks an address for Let's Encrypt.
+func ParseEmail(address string) (string, error) {
+	address = strings.TrimSpace(address)
+	local, host, _ := strings.Cut(address, "@")
+	domain, err := ident.ParseDomain(host)
+	if err != nil || !mailbox.MatchString(local) || len(local) > 64 || !strings.EqualFold(domain.String(), host) {
+		return "", fmt.Errorf("invalid e-mail address %q", address)
+	}
+	return address, nil
+}
+
+// checkAdmin refuses an administrator account that cannot be created or used.
+func (s *Setup) checkAdmin(name string) error {
+	if _, err := ParseUserName(name); err != nil {
+		return err
+	}
+	fail := func(reason string) error {
+		return fmt.Errorf("the user %s cannot be the administrator: %s", name, reason)
+	}
+	user, err := s.lookup(name)
+	if err != nil {
+		return err
+	}
+	if user == nil {
+		if gid, err := s.group(name); err != nil {
+			return err
+		} else if gid >= 0 {
+			return fail("there is no such user, but a group with this name")
+		}
+		if ok, err := s.exists("/home/" + name); err != nil {
+			return err
+		} else if ok {
+			return fail("there is no such user, but /home/" + name + " exists")
+		}
+		return nil
+	}
+	if user.uid < minPersonUID || user.uid == nobodyUID || user.gid == 0 {
+		return fail("it is an account of the system")
+	}
+	switch filepath.Base(user.shell) {
+	case "nologin", "false":
+		return fail("it cannot log in, because its shell is " + user.shell)
+	}
+	if info, err := os.Stat(s.at(user.home)); err != nil || !info.IsDir() {
+		return fail("its home directory " + user.home + " does not exist")
+	}
+	return nil
+}
+
+// admin creates the administrator if needed and lets him in with his key. Once
+// the setup has finished, the account is his: a key that he has replaced must not
+// come back.
+func (s *Setup) admin(ctx context.Context) error {
+	if s.record.Finished {
+		return nil
+	}
+	name := s.record.AdminUser
+	user, err := s.lookup(name)
+	if err != nil {
+		return err
+	}
+	if !s.record.EmergencyPassword {
+		usable := false
+		if user != nil {
+			if usable, err = s.hasPassword(name); err != nil {
+				return err
+			}
+		}
+		if !usable {
+			// First, so that an interrupted run does not take a new user for an old
+			// one.
+			next := *s.record
+			next.EmergencyPassword = true
+			if err := s.save(next); err != nil {
+				return err
+			}
+		}
+	}
+	if user == nil {
+		s.note("Creating the user " + name)
+		// useradd locks the password.
+		if _, err := s.command(ctx, "/usr/sbin/useradd", "--create-home", "--user-group", "--shell", "/bin/bash",
+			"--comment", "Administrator", name); err != nil {
+			return err
+		}
+		if user, err = s.lookup(name); err != nil {
+			return err
+		} else if user == nil {
+			return fmt.Errorf("useradd did not create the user %s", name)
+		}
+	}
+	if err := s.addKey(ctx, *user, s.record.AdminKey); err != nil {
+		return fmt.Errorf("add the SSH key of %s: %w", name, err)
+	}
+
+	rules := render("sudoers", name)
+	if _, err := s.run.Run(ctx, sysrun.Cmd{
+		Path: "/usr/sbin/visudo", Args: []string{"--check", "--file=-"}, Stdin: strings.NewReader(string(rules)),
+	}); err != nil {
+		return withStderr(err)
+	}
+	changed, err := s.ensure(sudoersPath, rules, 0o440, 0)
+	if changed && err == nil {
+		s.note(name + " can use sudo without a password")
+	}
+	return err
+}
+
+// hasPassword reports whether the user can log in with a password.
+func (s *Setup) hasPassword(name string) (bool, error) {
+	fields, err := s.entry("/etc/shadow", name, 2)
+	if fields == nil || err != nil {
+		return false, err
+	}
+	hash := fields[1]
+	return hash != "" && !strings.HasPrefix(hash, "!") && !strings.HasPrefix(hash, "*"), nil
+}
+
+// addKey adds a key to those that the user has. It works with the permissions of
+// the user, whose home directory may have anything in it.
+func (s *Setup) addKey(ctx context.Context, user account, key ident.SSHKey) error {
+	home, err := sysrun.NewSiteFS(s.run, user.home, sysrun.Cred{UID: uint32(user.uid), GID: uint32(user.gid)})
+	if err != nil {
+		return err
+	}
+	var present []byte
+	switch info, err := os.Lstat(s.at(filepath.Join(user.home, authorizedKeys))); {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return err
+	case info.Size() > maxAuthorizedKeys:
+		return fmt.Errorf("%s is larger than %d bytes", authorizedKeys, maxAuthorizedKeys)
+	default:
+		if present, err = home.ReadTail(ctx, authorizedKeys, maxAuthorizedKeys); err != nil {
+			return err
+		}
+	}
+	wanted := strings.Fields(key.String())
+	for line := range strings.Lines(string(present)) {
+		if fields := strings.Fields(line); len(fields) >= 2 && slices.Equal(fields[:2], wanted[:2]) {
+			return nil
+		}
+	}
+	if len(present) > 0 && present[len(present)-1] != '\n' {
+		present = append(present, '\n')
+	}
+	if err := home.MkdirAll(ctx, filepath.Dir(authorizedKeys), 0o700); err != nil {
+		return err
+	}
+	s.note("Adding the SSH key")
+	return home.WriteFile(ctx, authorizedKeys, append(present, key.String()+"\n"...), 0o600)
+}
+
+// setPassword gives a user a password.
+func (s *Setup) setPassword(ctx context.Context, name, password string) error {
+	_, err := s.run.Run(ctx, sysrun.Cmd{Path: "/usr/sbin/chpasswd", Stdin: strings.NewReader(name + ":" + password + "\n")})
+	return err // without stderr, which may repeat the input
+}
+
+const passwordLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+// newPassword returns a password of 28 letters and digits, with 166 bits of
+// randomness.
+func newPassword() string {
+	password := make([]byte, 0, 28)
+	for len(password) < cap(password) {
+		var b [1]byte
+		rand.Read(b[:]) // never fails
+		// The rest of the byte values would favour some letters.
+		if int(b[0]) < 256-256%len(passwordLetters) {
+			password = append(password, passwordLetters[int(b[0])%len(passwordLetters)])
+		}
+	}
+	return string(password)
+}

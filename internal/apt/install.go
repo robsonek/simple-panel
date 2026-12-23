@@ -48,15 +48,22 @@ var packageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*[a-z0-9+.]$`)
 // broken. The installation and the repair therefore run without the
 // cancellation of ctx, and Install returns only once they have ended.
 func Install(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+	return newWaiter(p).install(ctx, r, pkgs)
+}
+
+// InstallMinimal is Install without the packages that pkgs only recommend.
+func InstallMinimal(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+	w := newWaiter(p)
+	w.minimal = true
+	return w.install(ctx, r, pkgs)
+}
+
+func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) error {
 	for _, name := range pkgs {
 		if !packageName.MatchString(name) {
 			return fmt.Errorf("%q is not a package name", name)
 		}
 	}
-	return newWaiter(p).install(ctx, r, pkgs)
-}
-
-func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) error {
 	if len(pkgs) == 0 {
 		return nil
 	}
@@ -86,6 +93,9 @@ func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) er
 			"-o", "Dpkg::Options::=--force-confdef",
 			"-o", "Dpkg::Options::=--force-confold",
 		}, extra...)
+		if w.minimal {
+			args = append(args, "--no-install-recommends")
+		}
 		args = append(append(args, "--"), missing...)
 		_, err := w.aptGet(ctx, run, r, lines, args...)
 		var exit *sysrun.ExitError
@@ -145,6 +155,7 @@ type waiter struct {
 	p        rpc.Progress
 	retries  int
 	reported bool
+	minimal  bool // install leaves recommended packages out
 }
 
 func newWaiter(p rpc.Progress) *waiter {

@@ -14,7 +14,8 @@
 # PORT  where dev makes the panel available on localhost: 18080 by default
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
-# For tests named *Package* it also gets two versions of the .deb in /tmp.
+# For tests of the package and of the setup, see needs_packages, it also gets two
+# versions of the .deb in /tmp.
 # A test that leaves $reboot_file behind is run again after a reboot.
 # A clone is deleted when its test passes and kept when it fails. This script
 # never deletes any instance other than the sp-test-* clones it created.
@@ -137,6 +138,14 @@ guest_arch() {
 	esac
 }
 
+# needs_packages PATTERNS tells whether these tests install the package.
+needs_packages() {
+	case $1 in
+	*Package* | *Setup* | *SSHConfirm* | *Fail2ban*) ;;
+	*) return 1 ;;
+	esac
+}
+
 # build_packages DIR puts two versions of the package into DIR, see
 # package_test.go.
 build_packages() {
@@ -182,7 +191,7 @@ send_files() {
 
 # test_in NAME PATTERN
 test_in() {
-	lima shell --workdir / "$1" sudo /tmp/vm.test -test.v -test.timeout=10m "-test.run=$2"
+	lima shell --workdir / "$1" sudo /tmp/vm.test -test.v -test.timeout=30m "-test.run=$2"
 }
 
 # after_reboot NAME PATTERN BUILD_DIR runs the tests again after a reboot, if
@@ -313,9 +322,7 @@ run_tests() {
 	build=$root/dist/vm/$id
 	mkdir -p "$build"
 	build_binaries "$build"
-	case "$*" in
-	*Package*) build_packages "$build" ;;
-	esac
+	! needs_packages "$*" || build_packages "$build"
 
 	# shellcheck disable=SC2064 # expand id and build now, they are local
 	trap "interrupted '$id' '$build'" INT TERM

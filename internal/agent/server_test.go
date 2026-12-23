@@ -1,0 +1,100 @@
+package agent
+
+import (
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
+)
+
+func TestServerStatusTellsWhoCanLogIn(t *testing.T) {
+	for output, want := range map[string]api.SSHStatus{
+		"passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n":               {},
+		"passwordauthentication yes\nkbdinteractiveauthentication no\npermitrootlogin no\n":              {Passwords: true},
+		"passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin without-password\n": {Root: true},
+	} {
+		a := New(&sysruntest.Fake{Handle: func(sysruntest.Call) (sysrun.Result, error) {
+			return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\n" + output}, nil
+		}})
+		if got, err := a.serverStatus(t.Context(), struct{}{}, nil); err != nil || got.SSH != want {
+			t.Errorf("%q: %+v, %v", output, got, err)
+		}
+	}
+}
+
+func TestPanelDomainBelongsToNoSite(t *testing.T) {
+	s := newServer(t)
+	s.write(SetupPath, `{"Domain": "panel.example.com", "Email": "a@example.com"}`)
+	before := s.snapshot()
+	alias := phpSite(t, "example.com")
+	alias.Aliases = []ident.Domain{domain(t, "PANEL.example.com")}
+	for _, spec := range []api.SiteSpec{phpSite(t, "panel.example.com"), alias} {
+		_, err := s.applySite(t.Context(), spec, func(string) {})
+		var reported *rpc.Error
+		if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict || !strings.Contains(reported.Message, "panel.example.com is the address of the panel") {
+			t.Errorf("%s: %v", spec.Domain, err)
+		}
+	}
+	if after := s.snapshot(); len(after) != len(before) {
+		t.Errorf("something was written: %v", after)
+	}
+	s.apply(phpSite(t, "example.com"))
+
+	// Without a domain the panel only has an address.
+	s.write(SetupPath, `{"Email": "a@example.com"}`)
+	s.apply(phpSite(t, "panel.example.com"))
+	// Nobody knows whether a name is free if this cannot be read.
+	s.write(SetupPath, `{`)
+	if _, err := s.applySite(t.Context(), phpSite(t, "other.example.com"), func(string) {}); err == nil {
+		t.Error("a broken setup file was ignored")
+	}
+}
+
+func TestApplyNginxRollsBack(t *testing.T) {
+	for _, tt := range []struct {
+		name, failing, warning string
+		reloads                int
+	}{
+		{"test fails", "nginx -t", "", 0},
+		{"a name is taken", "", `nginx: [warn] conflicting server name "a.test" on 0.0.0.0:80, ignored`, 0},
+		{"reload fails", "reload-or-restart", "", 2},
+		{"all is well", "", "", 1},
+	} {
+		s := newServer(t)
+		s.write(vhostDir+"/panel.conf", "old")
+		if tt.failing != "" {
+			s.fail[tt.failing] = "broken here"
+		}
+		s.warning = tt.warning
+		err := s.applyNginx(t.Context(), func(txn *sysrun.Txn) error {
+			return errors.Join(
+				txn.Write(s.at(vhostDir+"/panel.conf"), []byte("new"), 0o644),
+				txn.Write(s.at(nginxDir+"/created.conf"), []byte("new"), 0o644))
+		})
+		fine := tt.failing == "" && tt.warning == ""
+		if (err == nil) != fine {
+			t.Errorf("%s: %v", tt.name, err)
+		}
+		want := "old"
+		if fine {
+			want = "new"
+		}
+		if got := s.read(vhostDir + "/panel.conf"); got != want {
+			t.Errorf("%s: the file is %q", tt.name, got)
+		}
+		if _, err := os.Stat(s.at(nginxDir + "/created.conf")); (err == nil) != fine {
+			t.Errorf("%s: created file: %v", tt.name, err)
+		}
+		reloads := slices.DeleteFunc(s.lines(), func(l string) bool { return !strings.Contains(l, "reload") })
+		if len(reloads) != tt.reloads {
+			t.Errorf("%s: %v", tt.name, reloads)
+		}
+	}
+}

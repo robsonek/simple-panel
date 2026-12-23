@@ -1,0 +1,7 @@
+# Managed by simple-panel; changes are overwritten.
+# The panel writes a line for each failed login, and nothing in it comes from the
+# client. fail2ban puts the name of the host and the program before it:
+#   server simple-panel[812]: 192.0.2.1 login failed
+[Definition]
+failregex = ^\s*\S+ simple-panel\[\d+\]: <ADDR> login failed$
+journalmatch = _SYSTEMD_UNIT=simple-panel.service

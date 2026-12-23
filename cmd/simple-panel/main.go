@@ -11,7 +11,12 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-const usage = `usage: simple-panel serve [--listen unix:PATH|HOST:PORT] [--db PATH] [--agent-socket PATH] [--socket-group NAME]
+const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--admin-key KEY] [--admin-user NAME] [--non-interactive]
+       simple-panel ssh confirm
+       simple-panel access allow ADDRESS|NETWORK... | --any
+       simple-panel access reset
+       simple-panel user reset LOGIN
+       simple-panel serve [--listen unix:PATH|HOST:PORT] [--db PATH] [--agent-socket PATH] [--socket-group NAME]
        simple-panel agent [--socket PATH] [--user NAME]
        simple-panel version
 
@@ -35,6 +40,16 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return serve(context.Background(), args[1:], stderr)
 	case "agent":
 		return agent(context.Background(), args[1:], stderr)
+	case "setup":
+		return setupServer(context.Background(), args[1:], stdout, stderr)
+	case "ssh":
+		return sshCommand(context.Background(), args[1:], stdout, stderr)
+	case "access":
+		return accessCommand(context.Background(), args[1:], stdout, stderr)
+	case "user":
+		return userCommand(context.Background(), args[1:], stdout, stderr)
+	case "setup-link": // internal, started by package setup
+		return setupLink(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
 	case "fsop": // internal, started by sysrun.SiteFS
 		return fsop(min(os.Getuid(), os.Geteuid()), args[1:], stdin, stdout, stderr)
 	default:
