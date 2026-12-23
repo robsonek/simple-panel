@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -24,19 +25,32 @@ type sshRule struct {
 	from    netip.Prefix // whom it is about, unset for everybody
 	unclear bool         // it depends on more than that, such as an interface
 	profile bool         // it names an application, which only ufw knows the ports of
+
+	// Its places among the rules for IPv4 and for IPv6, or -1. Without either, nobody
+	// knows for whom it is.
+	ipv4, ipv6 int
 }
 
-// limited reports whether the rule is not about everybody.
+// lost reports whether the rule is in no file of ufw.
+func (r sshRule) lost() bool { return r.ipv4 < 0 && r.ipv6 < 0 }
+
+// limited reports whether the rule is not about everybody with its kind of address.
 func (r sshRule) limited() bool { return r.from.IsValid() || r.unclear }
 
 // ruleWord splits a rule. The name of an application may have spaces.
 var ruleWord = regexp.MustCompile(`'[^']*'|\S+`)
 
-// sshRules returns the rules in the output of "ufw show added" that are or may be about
-// connections to a TCP port of the SSH server.
-func sshRules(added string, port int) []sshRule {
-	var rules []sshRule
-	for line := range strings.Lines(added) {
+// sshAccess is what the firewall has about a port of the SSH server.
+type sshAccess struct {
+	rules []sshRule
+	ipv6  bool // see firewall.Stored
+}
+
+// sshRules returns the rules of the firewall that are or may be about connections to a
+// TCP port of the SSH server.
+func (a added) sshRules(port int) sshAccess {
+	access := sshAccess{ipv6: a.stored.IPv6}
+	for line := range strings.Lines(a.text) {
 		text, _, _ := strings.Cut(strings.TrimSpace(line), " comment ")
 		words := ruleWord.FindAllString(text, -1)
 		if len(words) < 3 || words[0] != "ufw" || !slices.Contains([]string{"allow", "limit", "deny", "reject"}, words[1]) {
@@ -44,10 +58,31 @@ func sshRules(added string, port int) []sshRule {
 		}
 		if r, ok := parseSSHRule(words[2:], port); ok {
 			r.text, r.opens = text, words[1] == "allow" || words[1] == "limit"
+			r.ipv4, r.ipv6 = a.stored.Places(text)
+			access.rules = append(access.rules, r)
+		}
+	}
+	return access
+}
+
+// of returns the rules for the addresses of a kind, in the order in which they count,
+// and those of which nobody knows whether they are.
+func (a sshAccess) of(ipv6 bool) (rules, lost []sshRule) {
+	place := func(r sshRule) int {
+		if ipv6 {
+			return r.ipv6
+		}
+		return r.ipv4
+	}
+	for _, r := range a.rules {
+		if r.lost() {
+			lost = append(lost, r)
+		} else if place(r) >= 0 {
 			rules = append(rules, r)
 		}
 	}
-	return rules
+	slices.SortFunc(rules, func(a, b sshRule) int { return cmp.Compare(place(a), place(b)) })
+	return rules, lost
 }
 
 // parseSSHRule reads what follows the action of a rule: "22/tcp", "OpenSSH", or
@@ -125,28 +160,45 @@ func parseNetwork(text string) (netip.Prefix, error) {
 
 // whoGetsIn tells whether rules open the port for everybody or only for some. The owner
 // has chosen those, so the setup does not open it for everybody as well. If both are
-// false, it does. That is so for the application of everybody too, because nobody knows
-// whether it has the right port.
-func whoGetsIn(rules []sshRule) (everybody, some bool) {
-	for _, r := range rules {
-		switch {
-		case !r.opens:
-		case r.limited():
-			some = true
-		case r.profile:
-			return slices.ContainsFunc(rules, func(r sshRule) bool { return r.opens && !r.limited() && !r.profile }), false
-		default:
-			everybody = true
+// false, it does. That is so if the rule for one kind of addresses is missing, and for the
+// application of everybody too, because nobody knows whether it has the right port.
+func (a sshAccess) whoGetsIn() (everybody, some bool) {
+	everybody = true
+	for _, ipv6 := range []bool{false, true} {
+		if ipv6 && !a.ipv6 {
+			break
 		}
+		all, perhaps, limited := false, false, false
+		rules, lost := a.of(ipv6)
+		for _, r := range lost {
+			limited = limited || r.opens && r.limited()
+		}
+		for _, r := range rules {
+			if !r.opens && !r.limited() && !r.profile {
+				break // what comes later does not count
+			}
+			all = all || r.opens && !r.limited() && !r.profile
+			perhaps = perhaps || r.opens && !r.limited() && r.profile
+			limited = limited || r.opens && r.limited()
+		}
+		everybody = everybody && all
+		some = some || limited && !all && !perhaps
 	}
-	return everybody, some && !everybody
+	return everybody, some
 }
 
 // letsIn reports whether a client gets in at a port with these rules once the setup is
 // done. The first rule about a client counts. It is not certain if the rules depend on
 // more than the address.
-func letsIn(rules []sshRule, client netip.Addr) (in, certain bool) {
+func (a sshAccess) letsIn(client netip.Addr) (in, certain bool) {
+	if client.Is6() && !a.ipv6 {
+		return false, true
+	}
+	rules, lost := a.of(client.Is6())
 	mayOpen, mayClose := false, false
+	for _, r := range lost {
+		mayOpen, mayClose = mayOpen || r.opens, mayClose || !r.opens
+	}
 	for _, r := range rules {
 		switch {
 		case r.from.IsValid() && !r.from.Contains(client):
@@ -158,10 +210,10 @@ func letsIn(rules []sshRule, client netip.Addr) (in, certain bool) {
 			return false, !mayOpen
 		}
 	}
-	if _, some := whoGetsIn(rules); some {
+	if everybody, some := a.whoGetsIn(); everybody || some {
 		return false, !mayOpen
 	}
-	return true, !mayClose
+	return true, !mayClose // the setup opens it
 }
 
 // hasPort reports whether a list such as "80,443,3000:3010" has a port.
@@ -187,15 +239,15 @@ func (s *Setup) sshLimits(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	added, err := s.command(ctx, ufw, "show", "added")
+	added, err := s.added(ctx)
 	if err != nil {
 		return "", err
 	}
 	var found []string
 	for _, port := range ports {
-		rules := sshRules(added, port)
-		if _, some := whoGetsIn(rules); some {
-			found = append(found, fmt.Sprintf("Only some addresses can reach SSH at port %d, because of your firewall rules: %s", port, ruleTexts(rules)))
+		access := added.sshRules(port)
+		if _, some := access.whoGetsIn(); some {
+			found = append(found, fmt.Sprintf("Only some addresses can reach SSH at port %d, because of your firewall rules: %s", port, ruleTexts(access.rules)))
 		}
 	}
 	return strings.Join(found, ". "), nil
@@ -219,7 +271,7 @@ func (s *Setup) checkSSHLimits(ctx context.Context) (string, error) {
 	if ok, err := s.exists(ufw); err != nil || !ok {
 		return "", err
 	}
-	added, err := s.command(ctx, ufw, "show", "added")
+	added, err := s.added(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -227,21 +279,24 @@ func (s *Setup) checkSSHLimits(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", nil // checkSSH reports it
 	}
-	ports := map[int][]sshRule{}
+	ports := map[int]sshAccess{}
 	var rules []sshRule
 	for _, port := range conf.Ports() {
-		ports[port] = sshRules(added, port)
-		rules = append(rules, ports[port]...)
+		ports[port] = added.sshRules(port)
+		rules = append(rules, ports[port].rules...)
 	}
 	closes := func(r sshRule) bool { return !r.opens }
-	if !slices.ContainsFunc(rules, func(r sshRule) bool { return closes(r) || r.limited() }) {
+	if added.stored.IPv6 && !slices.ContainsFunc(rules, func(r sshRule) bool { return closes(r) || r.limited() || r.lost() }) {
 		return "", nil
 	}
 	state, err := s.command(ctx, ufw, "status", "verbose")
 	if err != nil {
 		return "", err
 	}
-	active := strings.Contains(state, "Status: active\n")
+	// If the firewall is on and closes everything else, the setup changes nothing about
+	// who gets in, and whoever is connected did. If it lets in everybody that no rule is
+	// about, that proves nothing: the setup is going to change it.
+	stays := strings.Contains(state, "Status: active\n") && !strings.Contains(state, "\nDefault: allow (incoming)")
 	clients, own, err := s.sshClients()
 	if err != nil {
 		return "", err
@@ -252,13 +307,12 @@ func (s *Setup) checkSSHLimits(ctx context.Context) (string, error) {
 			continue
 		}
 		reaches := false
-		for _, rules := range ports {
-			in, certain := letsIn(rules, client)
+		for _, access := range ports {
+			in, certain := access.letsIn(client)
 			if !certain {
 				does = "may not let that address in"
 			}
-			// If the firewall is on already, whoever is connected got in.
-			reaches = reaches || in && certain || !certain && active
+			reaches = reaches || in && certain || !certain && stays
 		}
 		if reaches {
 			continue
@@ -268,6 +322,9 @@ func (s *Setup) checkSSHLimits(ctx context.Context) (string, error) {
 		if !own {
 			who = fmt.Sprintf("there is an SSH connection from %s, which may be yours", client)
 			advice = " If it is not yours, run this command directly in an SSH session, without tmux or screen."
+		}
+		if client.Is6() && !added.stored.IPv6 {
+			return fmt.Sprintf("you could lock yourself out: %s, and /etc/default/ufw has IPV6=no, with which the firewall closes everything for IPv6. Set it to yes, or connect over IPv4.%s", who, advice), nil
 		}
 		add := "allow"
 		if slices.ContainsFunc(rules, closes) {
@@ -280,8 +337,8 @@ func (s *Setup) checkSSHLimits(ctx context.Context) (string, error) {
 }
 
 // sshClients returns the address from which the SSH session of this process comes. If
-// there is none, or it cannot be told, own is false and the addresses are those of all
-// connections to the SSH server.
+// there is none, or it cannot be told, own is false and the addresses are all that may be
+// it: those of all connections to the SSH server.
 func (s *Setup) sshClients() (clients []netip.Addr, own bool, err error) {
 	ports, err := s.runningSSH()
 	if err != nil {
@@ -301,18 +358,24 @@ func (s *Setup) sshClients() (clients []netip.Addr, own bool, err error) {
 			}
 		}
 	}
-	if fields := strings.Fields(s.getenv("SSH_CONNECTION")); len(fields) > 0 {
-		if client, err := netip.ParseAddr(fields[0]); err == nil {
-			return []netip.Addr{client.Unmap().WithZone("")}, true, nil
-		}
-	}
 	for _, client := range connections {
 		if !slices.Contains(clients, client) {
 			clients = append(clients, client)
 		}
 	}
+	// In tmux and screen this is the address of the connection that has started them, and
+	// the one that is attached now may come from elsewhere. With mosh there is no
+	// connection any more. So this is one more that may be it.
+	if fields := strings.Fields(s.getenv("SSH_CONNECTION")); len(fields) > 0 {
+		if client, err := netip.ParseAddr(fields[0]); err == nil {
+			if client = client.Unmap().WithZone(""); !slices.Contains(clients, client) {
+				clients = append(clients, client)
+			}
+			own = len(clients) == 1
+		}
+	}
 	slices.SortFunc(clients, netip.Addr.Compare)
-	return clients, false, nil
+	return clients, own, nil
 }
 
 // parent returns the PID of the parent of a process, or 0.

@@ -50,6 +50,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return userCommand(context.Background(), args[1:], stdout, stderr)
 	case "setup-link": // internal, started by package setup
 		return setupLink(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
+	case "audit": // internal, started by package setup
+		return audit(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stderr)
 	case "fsop": // internal, started by sysrun.SiteFS
 		return fsop(min(os.Getuid(), os.Geteuid()), args[1:], stdin, stdout, stderr)
 	default:
