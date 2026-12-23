@@ -223,14 +223,16 @@ func (a *Agent) changeNginx(ctx context.Context, marker string, files ...file) e
 		if err := a.testNginx(ctx); err != nil {
 			return err
 		}
-		if err := a.reloadNginx(ctx); err != nil {
+		// Often nobody has asked for this. An nginx that somebody has stopped stays so, and
+		// reads the files when it starts.
+		if err := a.forgetNginx(ctx); err != nil {
 			return rpc.Failed("nginx does not reload", err)
 		}
 		return nil
 	}, func() error { return nil }, func(ctx context.Context, restore func() error) error {
 		// nginx may have read the new files in spite of the failure, also without the
 		// agent: a package or logrotate can reload it at any time.
-		return errors.Join(restore(), a.reloadNginx(ctx))
+		return errors.Join(restore(), a.forgetNginx(ctx))
 	})
 }
 
@@ -752,6 +754,10 @@ func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (
 		return struct{}{}, rpc.Conflict(name + " does not use Let's Encrypt")
 	}
 	defer a.begin(ref.Domain)()
+	// Let's Encrypt asks it for the proof.
+	if err := a.startNginx(ctx, p); err != nil {
+		return struct{}{}, err
+	}
 	complete, message, err := a.certify(ctx, ref.Domain, askedFor, true, issueLockWait, p)
 	if err != nil {
 		return struct{}{}, rpc.Failed("There is no new certificate: "+reason(err), err)
@@ -800,6 +806,10 @@ func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress
 	spec.TLS.Mode = api.TLSCustom
 	record, err := specFile(*spec)
 	if err != nil {
+		return api.TLSUploaded{}, err
+	}
+	// Before anything changes: whoever uploads a certificate wants the site to be reached.
+	if err := a.startNginx(ctx, p); err != nil {
 		return api.TLSUploaded{}, err
 	}
 	p("Testing the certificate")
