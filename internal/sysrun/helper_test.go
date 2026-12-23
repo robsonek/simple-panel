@@ -51,14 +51,16 @@ func helper(mode string, args []string) int {
 			io.WriteString(f, strings.Repeat("x", n))
 			io.WriteString(f, "END")
 		}
-	case "spawn-and-sleep": // prints the PID of a child that also sleeps
+	case "spawn-and-sleep", "spawn-and-exit": // prints the PID of a child that sleeps
 		child := exec.Command(os.Args[0], "helper", "sleep")
 		child.Stdout = os.Stdout
 		if err := child.Start(); err != nil {
 			return 1
 		}
 		fmt.Println(child.Process.Pid)
-		time.Sleep(time.Minute)
+		if mode == "spawn-and-sleep" {
+			time.Sleep(time.Minute)
+		}
 	case "kill-self":
 		syscall.Kill(os.Getpid(), syscall.SIGTERM)
 		time.Sleep(time.Minute)
