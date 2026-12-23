@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/cloudflare"
@@ -143,6 +144,39 @@ func TestPasswordsAfterAnUpgrade(t *testing.T) {
 	hasDir(s)
 	if got := s.read(passwordPath(spec.Domain)); got != "bob:"+someHash+"\n" {
 		t.Errorf("file %q", got)
+	}
+}
+
+// The workers with the previous configuration ask for the password until they end, and
+// would refuse everybody without the file.
+func TestThePasswordFileStaysUntilTheOldWorkersHaveEnded(t *testing.T) {
+	oldDelay, oldGrace := workerDelay, workerGrace
+	t.Cleanup(func() { workerDelay, workerGrace = oldDelay, oldGrace })
+	workerDelay, workerGrace = time.Millisecond, time.Minute
+	s := newServer(t)
+	spec := staticSite(t, "a.test")
+	path := passwordPath(spec.Domain)
+	spec.Access.BasicAuth = &api.BasicAuth{User: "bob", Hash: someHash}
+	s.apply(spec)
+	s.workers("101")
+	reloads := 0
+	s.before = func(line string) {
+		if !strings.Contains(line, "reload-or-restart nginx") {
+			return
+		}
+		reloads++
+		s.workers("101", "102")
+		time.AfterFunc(20*time.Millisecond, func() {
+			if ok, _ := s.exists(path); !ok {
+				t.Error("the file is gone while an old worker runs")
+			}
+			os.RemoveAll(s.at("/proc/101"))
+		})
+	}
+	spec.Access.BasicAuth = nil
+	s.apply(spec)
+	if ok, _ := s.exists(path); ok || reloads != 1 {
+		t.Errorf("the file stays: %v, %d reloads", ok, reloads)
 	}
 }
 

@@ -458,20 +458,30 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		}
 		return nil
 	}, func() error {
-		if spec.Access.BasicAuth == nil {
-			// The previous workers, which may still ask for it, are about to end.
+		hasPassword, err := a.exists(passwordPath(spec.Domain))
+		if err != nil {
+			return err
+		}
+		openToAll := hasPassword && spec.Access.BasicAuth == nil
+		stopPHP := !php && (hadFPM || c.interrupted)
+		if stopPHP {
+			p("Stopping PHP")
+		}
+		if openToAll || stopPHP {
+			// Until the workers with the previous configuration have ended, nginx reads
+			// the password for requests, and refuses them without the file, and sends
+			// them to PHP. A worker that takes longer only finishes old requests.
+			if err := a.waitForWorkers(ctx, workers); err != nil {
+				return err
+			}
+		}
+		if openToAll {
 			if err := a.remove(passwordPath(spec.Domain)); err != nil {
 				return err
 			}
 		}
-		if php || !hadFPM && !c.interrupted {
+		if !stopPHP {
 			return nil
-		}
-		// Until the workers with the previous configuration have ended, nginx sends
-		// requests there.
-		p("Stopping PHP")
-		if err := a.waitForWorkers(ctx, workers); err != nil {
-			return err
 		}
 		if err := a.removeFPM(ctx, user); err != nil {
 			return rpc.Failed("cannot stop PHP-FPM, apply the site again", err)
