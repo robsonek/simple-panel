@@ -1,6 +1,7 @@
 package web
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -114,6 +115,9 @@ func (p *panel) activeSite(name string, fields ...string) store.Site {
 	i := slices.IndexFunc(sites, func(s store.Site) bool { return s.Spec.Domain == domain(name) })
 	return sites[i]
 }
+
+// version returns the version of the only site as a form has it.
+func (p *panel) version() string { return fmt.Sprint(p.site().Version()) }
 
 func sitePath(site store.Site) string { return fmt.Sprintf("/sites/%d", site.ID) }
 
@@ -247,8 +251,16 @@ func TestWWWIsProposedForRegistrableDomains(t *testing.T) {
 		if res.StatusCode != 200 || strings.Contains(res.body, "<html") {
 			t.Fatalf("%q: %d %s", name, res.StatusCode, res.body)
 		}
-		if got := strings.Contains(res.text(), want+" "); want != "" && !strings.Contains(res.text()+" ", want+" ") {
-			t.Errorf("%q: %q does not propose %q (%v)", name, res.text(), want, got)
+		_, err := ident.ParseDomain(name)
+		label := "Also answer for " + want
+		if want == "" && err != nil {
+			label = "Also answer for the www. name" // no proposal until the domain is complete
+		} else if want == "" {
+			label = "" // nor a checkbox
+		}
+		checkbox := strings.Contains(res.body, `type="checkbox"`)
+		if checkbox != (label != "") || !strings.HasPrefix(res.text(), label) || want == "" && strings.Contains(res.text(), "for www.") {
+			t.Errorf("%q: %q with a checkbox: %v, want %q", name, res.body, checkbox, label)
 		}
 		if name == "" || name == "example" {
 			continue // the form is not accepted
@@ -340,6 +352,7 @@ func TestFieldErrorsKeepTheOtherFields(t *testing.T) {
 		"URL":        {"domain", "without http://", []string{"domain", "https://a.example"}},
 		"alias":      {"aliases", "bad_name", []string{"aliases", "ok.example bad_name.example"}},
 		"directory":  {"public_dir", "..", []string{"public_dir", "../etc"}},
+		"of panel":   {"public_dir", "belongs to the panel", []string{"public_dir", ".sp/tmp"}},
 		"laravel":    {"laravel_dir", "..", []string{"kind", "laravel", "laravel_dir", "../etc"}},
 		"proxy":      {"proxy", "http://", []string{"kind", "proxy", "proxy", "127.0.0.1"}},
 		"no version": {"php", "Choose a PHP version", []string{"php", ""}},
@@ -460,7 +473,7 @@ func TestStateOnTheServer(t *testing.T) {
 func TestStateOnTheServerAfterAFailure(t *testing.T) {
 	p := sitesPanel(t)
 	site := p.activeSite("a.example")
-	p.post(sitePath(site) + "/apply")
+	p.post(sitePath(site)+"/apply", "version", p.version())
 	p.finish(store.JobFailed, "message")
 	res := p.get(sitePath(site) + "/server")
 	wantText(t, "healthy", res, "before the job that failed")
@@ -468,7 +481,7 @@ func TestStateOnTheServerAfterAFailure(t *testing.T) {
 		t.Errorf("the server is said to have the new settings: %s", res.text())
 	}
 	// It may have been complete when the panel lost sight of it.
-	p.post(sitePath(site) + "/apply")
+	p.post(sitePath(site)+"/apply", "version", p.version())
 	p.finish(store.JobInterrupted, "")
 	wantText(t, "interrupted", p.get(sitePath(site)+"/server"), "may or may not")
 	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) {
@@ -524,7 +537,7 @@ func TestSettings(t *testing.T) {
 	p := sitesPanel(t)
 	site := p.activeSite("a.example", "aliases", "old.example")
 	// Another tab will change the limits. The settings must keep them.
-	if _, err := p.Store.UpdateSite(t.Context(), site.ID, func(s *api.SiteSpec) { s.PHP.MemoryMB = 512 }, "", 0, p.time); err != nil {
+	if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(s *api.SiteSpec) { s.PHP.MemoryMB = 512 }, "", 0, p.time); err != nil {
 		t.Fatal(err)
 	}
 	p.finish(store.JobSucceeded, "")
@@ -533,7 +546,7 @@ func TestSettings(t *testing.T) {
 	form := p.get(path).form(path)
 	want := url.Values{
 		"aliases": {"www.a.example\nold.example"}, "kind": {"php"}, "php": {"8.4"}, "public_dir": {"public"},
-		"laravel_dir": {"current/public"}, "proxy": {""}, "enabled": {"on"},
+		"laravel_dir": {"current/public"}, "proxy": {""}, "enabled": {"on"}, "version": {p.version()},
 	}
 	if !reflect.DeepEqual(form, want) {
 		t.Errorf("form %v, want %v", form, want)
@@ -669,9 +682,9 @@ func TestAWorkingSiteIsReadOnly(t *testing.T) {
 		t.Errorf("the site can be deleted: %v", fields)
 	}
 	for _, res := range []response{
-		p.post(path+"/settings", "kind", "static"),
-		p.post(path + "/apply"),
-		p.post(path+"/delete", "confirm_domain", "a.example", codeField, p.code()),
+		p.post(path+"/settings", "version", p.version(), "kind", "static"),
+		p.post(path+"/apply", "version", p.version()),
+		p.post(path+"/delete", "version", p.version(), "confirm_domain", "a.example", codeField, p.code()),
 	} {
 		if res.StatusCode != 409 || !strings.Contains(res.text(), "has not ended yet") {
 			t.Errorf("%d %s", res.StatusCode, res.text())
@@ -742,6 +755,7 @@ func TestDeleteASite(t *testing.T) {
 	}
 	jobs := p.jobs()
 
+	unused := p.code()
 	for _, tt := range []struct {
 		domain, code string
 		status       int
@@ -749,28 +763,27 @@ func TestDeleteASite(t *testing.T) {
 	}{
 		{"a.example", "", 200, "enter a new code"},
 		{"a.example", "000000", 422, "Wrong code"},
-		{"", p.code(), 422, "Enter a.example to delete"},
-		{"b.example", p.code(), 422, "Enter a.example to delete"},
+		{"", unused, 422, "Enter a.example to delete"},
+		{"b.example", unused, 422, "Enter a.example to delete"},
+		{"b.example", "", 422, "Enter a.example to delete"}, // nor is it asked for
 	} {
-		res := p.post(path, "confirm_domain", tt.domain, codeField, tt.code)
+		res := p.post(path, "version", p.version(), "confirm_domain", tt.domain, codeField, tt.code)
 		if res.StatusCode != tt.status || !strings.Contains(res.text(), tt.want) {
 			t.Errorf("%q, %q: %d %s", tt.domain, tt.code, res.StatusCode, res.text())
 		}
 		wantText(t, "every page on the way", res, "all files in /var/www/a.example")
 	}
-	// Nothing to delete is no reason to use up a code.
-	code := p.code()
-	if res := p.post("/sites/99/delete", codeField, code); res.StatusCode != 404 {
+	if res := p.post("/sites/99/delete", codeField, unused); res.StatusCode != 404 {
 		t.Errorf("unknown site: %d", res.StatusCode)
 	}
-	if err := p.Auth.Reauth(t.Context(), p.session(), code); err != nil {
+	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
 		t.Errorf("the code is used up: %v", err)
 	}
 	if p.jobs() != jobs {
 		t.Fatal("deleted without a confirmation")
 	}
 
-	res := p.post(path, "confirm_domain", " A.example ", codeField, p.code())
+	res := p.post(path, "version", p.version(), "confirm_domain", " A.example ", codeField, p.code())
 	deleting := p.site()
 	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", deleting.Job.ID)) || deleting.Job.Op != api.OpSiteDelete {
 		t.Fatalf("%d %+v", res.StatusCode, deleting.Job)
@@ -784,7 +797,7 @@ func TestDeleteASite(t *testing.T) {
 	if strings.Contains(failed.text(), "Try again") {
 		t.Error("a failed deletion offers to apply the site")
 	}
-	p.post(path, "confirm_domain", "a.example", codeField, p.code())
+	p.post(path, "version", p.version(), "confirm_domain", "a.example", codeField, p.code())
 	p.finish(store.JobSucceeded, "")
 	if res := p.get(sitePath(site)); res.StatusCode != 404 {
 		t.Errorf("the site is still there: %d", res.StatusCode)
@@ -806,9 +819,238 @@ func TestJobPagesLeadToTheSite(t *testing.T) {
 			t.Errorf("%s does not lead to the site: %s", path, res.text())
 		}
 	}
-	job = p.post(sitePath(site)+"/delete", "confirm_domain", "a.example", codeField, p.code()).Header.Get("Location")
+	job = p.post(sitePath(site)+"/delete", "version", p.version(), "confirm_domain", "a.example", codeField, p.code()).Header.Get("Location")
 	p.finish(store.JobSucceeded, "")
 	if res := p.get(job + "/progress"); !link(res, "/sites") {
 		t.Errorf("after the deletion: %s", res.text())
+	}
+}
+
+// change fills in the settings form of a page and sends it.
+func (p *panel) change(page response, path string, fields ...string) response {
+	p.t.Helper()
+	form := page.form(path)
+	for pair := range slices.Chunk(fields, 2) {
+		if form.Set(pair[0], pair[1]); pair[1] == "-" {
+			form.Del(pair[0])
+		}
+	}
+	return p.submit(path, form)
+}
+
+func TestAnOldFormDoesNotUndoAChange(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example")
+	path := sitePath(site) + "/settings"
+	a, b := p.get(path), p.get(path)
+	if res := p.change(a, path, "enabled", "-", "php", "8.5", "aliases", "new.example"); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	want := p.site().Spec
+
+	for _, step := range []string{"during the change", "after it"} {
+		jobs, audited := p.jobs(), len(p.audited())
+		res := p.change(b, path, "public_dir", "web")
+		if res.StatusCode != 409 {
+			t.Errorf("%s: %d", step, res.StatusCode)
+		}
+		wantText(t, step, res, "This site was changed meanwhile", "new.example")
+		if got := p.site().Spec; !reflect.DeepEqual(got, want) || p.jobs() != jobs || len(p.audited()) != audited {
+			t.Errorf("%s: spec %+v %+v", step, got, got.PHP)
+		}
+		// What the form had is still there, next to what it is now.
+		for field, had := range map[string]string{
+			"public_dir": "web", "php": "8.4", "aliases": "www.a.example", "enabled": "enabled",
+		} {
+			if !strings.Contains(res.errorAt(field), had) {
+				t.Errorf("%s: %s: %q lacks %q", step, field, res.errorAt(field), had)
+			}
+		}
+		if res.errorAt("kind") != "" {
+			t.Errorf("%s: a note at a field that is the same: %s", step, res.errorAt("kind"))
+		}
+		// To load it again would send the form again.
+		if strings.Contains(res.body, "/sites/wait") {
+			t.Errorf("%s: the answer reloads itself", step)
+		}
+		if step == "after it" { // the new form works
+			if got := res.form(path); got.Get("php") != "8.5" || got.Get("public_dir") != "public" || got.Has("enabled") {
+				t.Errorf("the form has %v, want the current settings", got)
+			}
+			if res := p.change(res, path, "public_dir", "web"); res.StatusCode != 303 {
+				t.Errorf("the second attempt: %d", res.StatusCode)
+			}
+			if s := p.site().Spec; s.Enabled || s.PublicDir.String() != "web" || s.PHP.Version != version("8.5") {
+				t.Errorf("spec %+v", s)
+			}
+			break
+		}
+		p.finish(store.JobSucceeded, "")
+	}
+}
+
+func TestAFormWithoutAVersionIsRefused(t *testing.T) {
+	p := sitesPanel(t)
+	path := sitePath(p.activeSite("a.example")) + "/settings"
+	for _, version := range []string{"-", "x", "0"} {
+		if res := p.change(p.get(path), path, "version", version); res.StatusCode != 409 {
+			t.Errorf("%q: %d", version, res.StatusCode)
+		}
+	}
+}
+
+func TestAnOldPageDoesNotRepeatOrDelete(t *testing.T) {
+	p := sitesPanel(t)
+	p.createSite("domain", "a.example")
+	p.finish(store.JobFailed, "message")
+	path := sitePath(p.site())
+	old, settings := p.get(path), p.get(path+"/settings")
+	p.change(settings, path+"/settings", "php", "8.5")
+	p.finish(store.JobSucceeded, "")
+	jobs := p.jobs()
+
+	res := p.change(old, path+"/apply")
+	if res.StatusCode != 409 {
+		t.Errorf("apply: %d", res.StatusCode)
+	}
+	wantText(t, "apply", res, "This site was changed meanwhile", "PHP version 8.5")
+
+	code := p.code()
+	for _, c := range []string{"", code} {
+		res := p.change(settings, path+"/delete", "confirm_domain", "a.example", codeField, c)
+		if res.StatusCode != 409 {
+			t.Errorf("delete with the code %q: %d", c, res.StatusCode)
+		}
+		wantText(t, "delete", res, "This site was changed meanwhile")
+	}
+	if err := p.Auth.Reauth(t.Context(), p.session(), code); err != nil {
+		t.Errorf("the code is used up: %v", err)
+	}
+	if p.jobs() != jobs {
+		t.Error("a job was added")
+	}
+}
+
+func TestRequestedSettingsAreNotShownAsFacts(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example")
+	path := sitePath(site)
+	const note = "The server may still use earlier ones"
+	if res := p.get(path); strings.Contains(res.text(), "equested") || strings.Contains(p.get("/sites").text(), "equested") {
+		t.Errorf("an active site: %s", res.text())
+	}
+	p.change(p.get(path+"/settings"), path+"/settings", "php", "8.5")
+	for _, status := range []store.JobStatus{store.JobFailed, store.JobInterrupted} {
+		p.finish(status, "message")
+		wantText(t, string(status), p.get(path), note, "Requested addresses", "Requested settings")
+		wantText(t, "list", p.get("/sites"), "PHP application (requested) PHP 8.5 (requested) Needs attention")
+		p.change(p.get(path), path+"/apply")
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.get(path); strings.Contains(res.text(), "equested") {
+		t.Errorf("after the success: %s", res.text())
+	}
+}
+
+func TestSettingsAfterAFailedDeletion(t *testing.T) {
+	for name, tt := range map[string]struct {
+		state  any
+		err    error
+		status store.JobStatus
+		locked string // why, "" if the settings can be changed
+	}{
+		"refused":         {api.SiteState{Exists: true}, nil, store.JobFailed, ""},
+		"begun":           {api.SiteState{Exists: true, Deleting: true, Attention: "x"}, nil, store.JobFailed, "has begun"},
+		"cut off, begun":  {api.SiteState{Deleting: true, Attention: "x"}, nil, store.JobInterrupted, "has begun"},
+		"cut off, unread": {api.SiteState{Exists: true}, nil, store.JobInterrupted, ""},
+		"still running":   {api.SiteState{Exists: true, Busy: true}, nil, store.JobInterrupted, "has begun"},
+		"no agent":        {nil, fmt.Errorf("hang up"), store.JobFailed, "not known"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := sitesPanel(t)
+			path := sitePath(p.activeSite("a.example"))
+			before := p.get(path + "/settings")
+			p.post(path+"/delete", "version", p.version(), "confirm_domain", "a.example", codeField, p.code())
+			p.finish(tt.status, "message")
+			p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+				if op == api.OpPHPList {
+					return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
+				}
+				return tt.state, tt.err
+			})
+			page := p.get(path + "/settings")
+			wantText(t, "header", page, "Delete again")
+			if fields := page.form(path + "/delete"); !fields.Has("confirm_domain") {
+				t.Error("it cannot be deleted again")
+			}
+			if editable := len(page.form(path+"/settings")) > 0; editable != (tt.locked == "") {
+				t.Errorf("editable: %v", editable)
+			}
+			jobs := p.jobs()
+			form := before.form(path + "/settings")
+			form.Set("version", p.version())
+			if tt.locked == "" {
+				if res := p.submit(path+"/settings", form); res.StatusCode != 303 {
+					t.Errorf("settings: %d %s", res.StatusCode, res.text())
+				}
+				return
+			}
+			wantText(t, "page", page, tt.locked)
+			for _, res := range []response{
+				p.submit(path+"/settings", form),
+				p.post(path+"/apply", "version", p.version()),
+			} {
+				if res.StatusCode != 409 || !strings.Contains(res.text(), tt.locked) {
+					t.Errorf("%d %s", res.StatusCode, res.text())
+				}
+			}
+			if p.jobs() != jobs {
+				t.Error("a job was added")
+			}
+			if res := p.post(path+"/delete", "version", p.version(), "confirm_domain", "a.example", codeField, p.code()); res.StatusCode != 303 {
+				t.Errorf("delete again: %d", res.StatusCode)
+			}
+		})
+	}
+}
+
+// A failed site can be repeated while the agent is away: the job waits.
+func TestAFailedSiteCanBeRepeatedWithoutTheAgent(t *testing.T) {
+	p := sitesPanel(t)
+	p.createSite("domain", "a.example")
+	p.finish(store.JobFailed, "message")
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, fmt.Errorf("hang up") })
+	path := sitePath(p.site())
+	if res := p.change(p.get(path), path+"/apply"); res.StatusCode != 303 {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+}
+
+func TestAChangeThatIsNotStoredIsAudited(t *testing.T) {
+	p := sitesPanel(t)
+	path := sitePath(p.activeSite("a.example"))
+	db, err := sql.Open("sqlite", p.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TRIGGER full BEFORE INSERT ON jobs BEGIN SELECT RAISE(ABORT, 'disk full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		request func() response
+		entry   string
+	}{
+		{func() response { return p.createSite("domain", "b.example") }, "site.apply | Create b.example"},
+		{func() response { return p.change(p.get(path+"/settings"), path+"/settings") }, "site.apply | Change a.example"},
+		{func() response { return p.post(path+"/apply", "version", p.version()) }, "site.apply | Apply the settings of a.example"},
+		{func() response {
+			return p.post(path+"/delete", "version", p.version(), "confirm_domain", "a.example", codeField, p.code())
+		}, "site.delete | Delete a.example"},
+	} {
+		if res := tt.request(); res.StatusCode != 500 || strings.Contains(res.body, "disk full") {
+			t.Errorf("%s: %d", tt.entry, res.StatusCode)
+		}
+		p.wantAudit("admin | " + tt.entry + " | " + clientIP + " | not queued")
 	}
 }

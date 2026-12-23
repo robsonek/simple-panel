@@ -11,10 +11,12 @@
     <thead><tr><th scope="col">Domain</th><th scope="col">Kind</th><th scope="col">PHP</th><th scope="col">State</th></tr></thead>
     <tbody>
     {{range .Data.Sites -}}
+    {{/* The server may still use earlier settings. */ -}}
+    {{$note := ""}}{{if eq .Status "attention"}}{{$note = " (requested)"}}{{end -}}
     <tr>
       <td class="list-title"><a href="/sites/{{.ID}}">{{.Spec.Domain}}</a></td>
-      <td>{{(kindOf .Spec).Label}}</td>
-      <td>{{with .Spec.PHP}}<span class="phone-only">PHP </span>{{.Version}}{{end}}</td>
+      <td>{{(kindOf .Spec).Label}}{{$note}}</td>
+      <td>{{with .Spec.PHP}}<span class="phone-only">PHP </span>{{.Version}}{{$note}}{{end}}</td>
       <td class="list-state">{{template "site-status" .Status}}</td>
     </tr>
     {{end -}}

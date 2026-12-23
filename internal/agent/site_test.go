@@ -63,20 +63,17 @@ func TestInvalidSpecs(t *testing.T) {
 		"static with php":       {func(s *api.SiteSpec) { s.Kind = api.KindStatic }, "PHP settings"},
 		"php with proxy":        {func(s *api.SiteSpec) { s.Proxy = proxy }, "proxy target"},
 		"proxy without section": {func(s *api.SiteSpec) { s.Kind, s.PHP = api.KindProxy, nil }, "proxy target"},
-		"panel directory": {func(s *api.SiteSpec) {
-			s.PublicDir, _ = ident.ParsePublicDir(".sp/sessions")
-		}, ".sp"},
-		"preset":            {func(s *api.SiteSpec) { s.PHP.Preset = "drupal" }, "preset"},
-		"little memory":     {func(s *api.SiteSpec) { s.PHP.MemoryMB = 63 }, "MemoryMB must be from 64 to 4096"},
-		"much memory":       {func(s *api.SiteSpec) { s.PHP.MemoryMB = 4097 }, "MemoryMB"},
-		"no upload":         {func(s *api.SiteSpec) { s.PHP.UploadMB = 0 }, "UploadMB must be from 1 to 2048"},
-		"large upload":      {func(s *api.SiteSpec) { s.PHP.UploadMB = 2049 }, "UploadMB"},
-		"short execution":   {func(s *api.SiteSpec) { s.PHP.MaxExecSec = 9 }, "MaxExecSec must be from 10 to 3600"},
-		"long execution":    {func(s *api.SiteSpec) { s.PHP.MaxExecSec = 3601 }, "MaxExecSec"},
-		"few variables":     {func(s *api.SiteSpec) { s.PHP.MaxInputVars = 999 }, "MaxInputVars must be from 1000 to 100000"},
-		"many variables":    {func(s *api.SiteSpec) { s.PHP.MaxInputVars = 100001 }, "MaxInputVars"},
-		"no children":       {func(s *api.SiteSpec) { s.PHP.MaxChildren = 0 }, "MaxChildren must be from 1 to 200"},
-		"too many children": {func(s *api.SiteSpec) { s.PHP.MaxChildren = 201 }, "MaxChildren"},
+		"preset":                {func(s *api.SiteSpec) { s.PHP.Preset = "drupal" }, "preset"},
+		"little memory":         {func(s *api.SiteSpec) { s.PHP.MemoryMB = 63 }, "MemoryMB must be from 64 to 4096"},
+		"much memory":           {func(s *api.SiteSpec) { s.PHP.MemoryMB = 4097 }, "MemoryMB"},
+		"no upload":             {func(s *api.SiteSpec) { s.PHP.UploadMB = 0 }, "UploadMB must be from 1 to 2048"},
+		"large upload":          {func(s *api.SiteSpec) { s.PHP.UploadMB = 2049 }, "UploadMB"},
+		"short execution":       {func(s *api.SiteSpec) { s.PHP.MaxExecSec = 9 }, "MaxExecSec must be from 10 to 3600"},
+		"long execution":        {func(s *api.SiteSpec) { s.PHP.MaxExecSec = 3601 }, "MaxExecSec"},
+		"few variables":         {func(s *api.SiteSpec) { s.PHP.MaxInputVars = 999 }, "MaxInputVars must be from 1000 to 100000"},
+		"many variables":        {func(s *api.SiteSpec) { s.PHP.MaxInputVars = 100001 }, "MaxInputVars"},
+		"no children":           {func(s *api.SiteSpec) { s.PHP.MaxChildren = 0 }, "MaxChildren must be from 1 to 200"},
+		"too many children":     {func(s *api.SiteSpec) { s.PHP.MaxChildren = 201 }, "MaxChildren"},
 	} {
 		spec := phpSite(t, "a.test")
 		tt.change(&spec)
@@ -458,7 +455,7 @@ func TestInterruptedChangeIsReported(t *testing.T) {
 		s.applySite(t.Context(), spec, func(string) {})
 	}()
 	s.before = nil
-	if state := s.status(spec); !strings.Contains(state.Attention, "interrupted") {
+	if state := s.status(spec); !strings.Contains(state.Attention, "interrupted") || state.Deleting {
 		t.Errorf("status = %+v", state)
 	}
 	// An attempt that fails puts back the files of the interrupted one, about
@@ -470,7 +467,7 @@ func TestInterruptedChangeIsReported(t *testing.T) {
 		t.Error("no error")
 	}
 	clear(s.fail)
-	if state := s.status(spec); !strings.Contains(state.Attention, "interrupted") {
+	if state := s.status(spec); !strings.Contains(state.Attention, "interrupted") || state.Deleting {
 		t.Errorf("status after a failed attempt = %+v", state)
 	}
 	// The files are right, but PHP-FPM has not read them.
@@ -519,7 +516,7 @@ func TestDeleteRemovesEverythingAndCanBeRepeated(t *testing.T) {
 				t.Errorf("%s: %s is left (%v)", at, path, err)
 			}
 		}
-		if state := s.status(spec); state.Exists || state.Attention != "" {
+		if state := s.status(spec); state.Exists || state.Attention != "" || state.Deleting {
 			t.Errorf("%s: status = %+v", at, state)
 		}
 		if state := s.status(other); !state.Exists || len(state.Drift) > 0 {
@@ -528,7 +525,7 @@ func TestDeleteRemovesEverythingAndCanBeRepeated(t *testing.T) {
 	}
 	fresh()
 	interrupt(t, s, func() error { return s.delete(spec) }, func(at string) {
-		if state := s.status(spec); !strings.Contains(state.Attention, "deletion was interrupted") {
+		if state := s.status(spec); !strings.Contains(state.Attention, "deletion was interrupted") || !state.Deleting {
 			t.Errorf("before %s: status = %+v", at, state)
 		}
 		checkRefused(t, s, "apply during a deletion", spec, rpc.CodeConflict, "delete it again")
@@ -562,7 +559,7 @@ func TestDeleteNeedsAValidConfiguration(t *testing.T) {
 	if len(s.lines()) != 1 {
 		t.Errorf("the deletion went on: %q", s.lines())
 	}
-	if state := s.status(spec); !state.Exists || len(state.Drift) > 0 || state.Attention == "" {
+	if state := s.status(spec); !state.Exists || len(state.Drift) > 0 || state.Attention == "" || !state.Deleting {
 		t.Errorf("status = %+v", state)
 	}
 	clear(s.fail)
@@ -600,6 +597,9 @@ func TestDeleteRefusesMounts(t *testing.T) {
 	}
 	if len(s.Calls()) > 0 || !maps.Equal(before, s.snapshot()) {
 		t.Error("something was changed")
+	}
+	if state := s.status(spec); state.Deleting || state.Attention != "" {
+		t.Errorf("a refused deletion has begun: %+v", state)
 	}
 	s.write("/proc/self/mountinfo", mounts)
 	if err := s.delete(spec); err != nil {

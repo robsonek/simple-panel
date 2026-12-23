@@ -16,6 +16,10 @@ import (
 // cannot be changed yet.
 var ErrSiteBusy = errors.New("another change of this site has not ended yet")
 
+// ErrSiteChanged means that a change was made from an earlier version of the site
+// than the present one.
+var ErrSiteChanged = errors.New("the site was changed meanwhile")
+
 // ErrDomainTaken means that a domain or alias belongs to another site.
 type ErrDomainTaken struct {
 	Name  ident.Domain
@@ -32,6 +36,11 @@ type Site struct {
 	Spec api.SiteSpec
 	Job  Job // the last one that applied or deletes the site
 }
+
+// Version identifies the state of the site that a page shows. A change names the
+// version it was made from, see UpdateSite. Every change adds a job, so the last
+// job tells the versions apart.
+func (s Site) Version() int64 { return s.Job.ID }
 
 // SiteStatus is the state of a site for the user.
 type SiteStatus string
@@ -99,12 +108,15 @@ func (s *Store) CreateSite(ctx context.Context, spec api.SiteSpec, title string,
 
 // UpdateSite changes the spec of a site and adds the job that applies it. change
 // gets the stored spec, of which it must leave the domain alone; nil applies the
-// site again as it is. The error can be ErrNotFound, ErrSiteBusy and
-// *ErrDomainTaken.
-func (s *Store) UpdateSite(ctx context.Context, id int64, change func(*api.SiteSpec), title string, actorID int64, now time.Time) (Site, error) {
+// site again as it is.
+//
+// version is the Site.Version that the user saw. If the site has another one by
+// now, the error is ErrSiteChanged and nothing happens. The error can also be
+// ErrNotFound, ErrSiteBusy and *ErrDomainTaken.
+func (s *Store) UpdateSite(ctx context.Context, id, version int64, change func(*api.SiteSpec), title string, actorID int64, now time.Time) (Site, error) {
 	var site Site
 	err := s.write(ctx, func(tx *sql.Tx) (err error) {
-		if site, err = idleSite(ctx, tx, id); err != nil {
+		if site, err = idleSite(ctx, tx, id, version); err != nil {
 			return err
 		}
 		spec := site.Spec
@@ -140,11 +152,11 @@ func (s *Store) UpdateSite(ctx context.Context, id int64, change func(*api.SiteS
 }
 
 // DeleteSite adds the job that deletes a site from the server. The site stays
-// until that has succeeded. The error can be ErrNotFound and ErrSiteBusy.
-func (s *Store) DeleteSite(ctx context.Context, id int64, title string, actorID int64, now time.Time) (Site, error) {
+// until that has succeeded. For version and the errors see UpdateSite.
+func (s *Store) DeleteSite(ctx context.Context, id, version int64, title string, actorID int64, now time.Time) (Site, error) {
 	var site Site
 	err := s.write(ctx, func(tx *sql.Tx) (err error) {
-		if site, err = idleSite(ctx, tx, id); err != nil {
+		if site, err = idleSite(ctx, tx, id, version); err != nil {
 			return err
 		}
 		data, err := json.Marshal(api.SiteRef{Domain: site.Spec.Domain})
@@ -212,10 +224,14 @@ func siteBy(ctx context.Context, db queryer, column string, id int64) (Site, err
 	return site, nil
 }
 
-// idleSite returns a site that can be changed.
-func idleSite(ctx context.Context, tx *sql.Tx, id int64) (Site, error) {
+// idleSite returns a site that can be changed and still has this version.
+func idleSite(ctx context.Context, tx *sql.Tx, id, version int64) (Site, error) {
 	site, err := siteBy(ctx, tx, "sites.id", id)
-	if err == nil && site.Status() == SiteWorking {
+	switch {
+	case err != nil:
+	case site.Version() != version:
+		err = ErrSiteChanged
+	case site.Status() == SiteWorking:
 		err = ErrSiteBusy
 	}
 	return site, err

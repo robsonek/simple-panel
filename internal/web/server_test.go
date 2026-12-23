@@ -335,7 +335,7 @@ func TestMarkup(t *testing.T) {
 	pages["sites"] = p.get("/sites")
 	pages["failed site"] = p.get(site)
 	pages["failed site, settings"] = p.get(site + "/settings")
-	pages["not deleted"] = p.post(site+"/delete", codeField, p.code())
+	pages["not deleted"] = p.post(site+"/delete", "version", p.version())
 	pages["job of a site"] = p.get(fmt.Sprintf("/jobs/%d", p.site().Job.ID))
 	admin := p.cookie
 	p.cookie = nil

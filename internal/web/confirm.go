@@ -16,8 +16,9 @@ const (
 // with a page that asks for the code, or returns an error.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (confirmed bool, err error) {
 	var description string
-	if rt.describe != nil {
-		if description, err = rt.describe(r); err != nil {
+	if rt.prepare != nil {
+		var ok bool
+		if description, ok, err = rt.prepare(w, r); !ok || err != nil {
 			return false, err
 		}
 	}

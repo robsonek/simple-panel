@@ -2,8 +2,10 @@
 {{with .Data -}}
 {{template "site-header" .}}
 {{$busy := eq .Status "working" -}}
+{{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
 <form class="card form-card" method="post" action="/sites/{{.ID}}/settings">
-<fieldset{{if $busy}} disabled{{end}}>
+<fieldset{{if or $busy .Tab.Locked}} disabled{{end}}>
+  {{template "site-version" .}}
   <section class="card-body">
     <h2>Names</h2>
     <p>The domain of a site is fixed: its user and directory are named after it.</p>
@@ -17,7 +19,7 @@
   </section>
   <section class="card-body">
     <h2>Availability</h2>
-    {{template "checkbox" (args "name" "enabled" "label" "The site is enabled" "checked" .Tab.Form.Enabled "optional" true
+    {{template "checkbox" (args "name" "enabled" "label" "The site is enabled" "checked" .Tab.Form.Enabled "optional" true "error" .Tab.Form.Errors.enabled
       "hint" "A disabled site keeps its files, but answers every request with status 503.")}}
     <p>The new configuration is tested first. If the server refuses it, the site goes on as before.</p>
     <div><button class="btn btn-primary">Save and apply</button></div>
@@ -26,6 +28,7 @@
 </form>
 <form class="card form-card" id="delete" method="post" action="/sites/{{.ID}}/delete">
 <fieldset{{if $busy}} disabled{{end}}>
+  {{template "site-version" .}}
   <section class="card-body">
     <h2>Delete this site</h2>
     <p>{{.Tab.Deletion}}</p>

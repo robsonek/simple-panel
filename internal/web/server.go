@@ -85,7 +85,7 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/{id}/settings", s.siteSettingsPage)
 	s.handle("POST /sites/{id}/settings", s.changeSite)
 	s.handle("POST /sites/{id}/apply", s.applySite)
-	s.handle("POST /sites/{id}/delete", s.deleteSite, destructive("Delete the site"), describing(s.describeDeletion))
+	s.handle("POST /sites/{id}/delete", s.deleteSite, destructive("Delete the site"), prepared(s.prepareDeletion))
 	s.handle("GET /jobs", s.jobs)
 	s.handle("GET /jobs/{id}", s.jobPage)
 	s.handle("GET /jobs/{id}/progress", s.jobProgress)
@@ -105,7 +105,7 @@ type route struct {
 	public      bool
 	destructive string   // what the user has to confirm, empty if nothing
 	unechoed    []string // fields that the confirmation page must not repeat
-	describe    func(*http.Request) (string, error)
+	prepare     prepare
 }
 
 type routeOption func(*route)
@@ -130,11 +130,16 @@ func destructive(what string, unechoed ...string) routeOption {
 	return func(rt *route) { rt.destructive, rt.unechoed = what, unechoed }
 }
 
-// describing makes the confirmation page of a destructive route say what exactly
-// will happen, for example to which site. An error of describe refuses the request
-// before a code is used up.
-func describing(describe func(*http.Request) (string, error)) routeOption {
-	return func(rt *route) { rt.describe = describe }
+// prepare looks at a request to a destructive route before a code is asked for or
+// used up. It returns what exactly will happen, for example to which site, for the
+// confirmation page. Unless the request is ok, it has answered it, or returns an
+// error.
+type prepare func(http.ResponseWriter, *http.Request) (description string, ok bool, err error)
+
+// prepared adds a prepare to a destructive route. It runs for every request, so
+// the handler can rely on what it has checked.
+func prepared(p prepare) routeOption {
+	return func(rt *route) { rt.prepare = p }
 }
 
 // handle registers a route. All routes go through it. Without options, a route

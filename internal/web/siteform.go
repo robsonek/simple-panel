@@ -170,6 +170,46 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 	return len(f.Errors) == 0
 }
 
+// noteDifferences notes at each field what typed has there instead. It leaves out
+// the fields that do not belong to the kind in typed.
+func (f *siteForm) noteDifferences(typed siteForm) {
+	f.Errors = map[string]string{}
+	note := func(field, now, had string) {
+		if had = strings.TrimSpace(had); had == now {
+			return
+		}
+		if had == "" {
+			f.Errors[field] = "Your form had nothing here."
+		} else {
+			f.Errors[field] = "Your form had: " + had
+		}
+	}
+	list := func(names string) string { return strings.Join(strings.Fields(names), ", ") }
+	note("aliases", list(f.Aliases), list(typed.Aliases))
+	if typed.Enabled != f.Enabled {
+		f.Errors["enabled"] = "Your form had the site " + map[bool]string{true: "enabled", false: "disabled"}[typed.Enabled] + "."
+	}
+	i := slices.IndexFunc(siteKinds, func(k siteKind) bool { return k.Value == typed.Kind })
+	if i < 0 {
+		return
+	}
+	kind := siteKinds[i]
+	if typed.Kind != f.Kind {
+		f.Errors["kind"] = "Your form had: " + kind.Label
+	}
+	if kind.kind == api.KindPHP {
+		note("php", f.PHP, typed.PHP)
+	}
+	switch {
+	case kind.kind == api.KindProxy:
+		note("proxy", f.Proxy, typed.Proxy)
+	case kind.Value == "laravel":
+		note("laravel_dir", f.LaravelDir, typed.LaravelDir)
+	default:
+		note("public_dir", f.PublicDir, typed.PublicDir)
+	}
+}
+
 func (f *siteForm) fillAliases(spec *api.SiteSpec) error {
 	spec.Aliases = nil
 	if proposed, ok := f.proposedAlias(); ok && f.WWW {

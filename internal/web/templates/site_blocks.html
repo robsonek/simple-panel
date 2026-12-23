@@ -6,6 +6,10 @@
 {{/* Loads the page again when a job has ended. Argument: the result of waitURL. */}}
 {{define "site-wait"}}{{with .}}<div hx-get="{{.}}" hx-trigger="every 2s" hx-swap="none"></div>{{end}}{{end}}
 
+{{/* For every form that changes a site or repeats a job: the version of the site
+     that the page shows. Argument: a siteView or a store.Site. */}}
+{{define "site-version"}}<input type="hidden" name="version" value="{{.Version}}">{{end}}
+
 {{/* The top of every page of a site. Argument: a siteView. */}}
 {{define "site-header" -}}
 <p class="back"><a href="/sites">All sites</a></p>
@@ -19,6 +23,7 @@
   {{end -}}
 </nav>
 {{template "site-wait" .Wait}}
+{{with .Notice}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
 {{if eq .Status "working" -}}
 <div class="alert alert-info" role="status">
   <p><strong>{{.Job.Title}}:</strong> this job has not ended yet. The site cannot be changed until then.</p>
@@ -36,7 +41,7 @@
     {{if .Deleting -}}
     <a class="btn" href="/sites/{{.ID}}/settings#delete">Delete again</a>
     {{- else -}}
-    <form method="post" action="/sites/{{.ID}}/apply"><button class="btn">Try again</button></form>
+    <form method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">Try again</button></form>
     {{- end}}
     <a class="btn" href="/jobs/{{.Job.ID}}">Show the job</a>
   </div>

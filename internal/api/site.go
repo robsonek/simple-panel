@@ -81,6 +81,9 @@ type SiteState struct {
 	// Busy reports that the site is being applied or deleted right now. Drift and
 	// Attention are then empty, because they would describe a passing moment.
 	Busy bool
+	// Deleting reports that a deletion has begun and did not finish, so the site
+	// can only be deleted. A deletion that was refused at its start leaves it unset.
+	Deleting bool
 	// Drift lists what differs from the last applied SiteSpec. Applying the site
 	// again repairs it.
 	Drift []string

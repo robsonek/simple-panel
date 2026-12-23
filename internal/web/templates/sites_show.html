@@ -1,9 +1,12 @@
 {{define "content" -}}
 {{with .Data -}}
 {{template "site-header" .}}
+{{if .Requested -}}
+<p>The settings below were requested. The server may still use earlier ones{{if .Deleting}}, or have deleted parts of the site{{end}}.</p>
+{{- end}}
 <div class="card">
   <section class="card-body">
-    <h2>Addresses</h2>
+    <h2>{{if .Requested}}Requested addresses{{else}}Addresses{{end}}</h2>
     <ul class="addresses">
       <li><a href="https://{{.Spec.Domain}}">https://{{.Spec.Domain}}</a></li>
       {{range .Spec.Aliases}}<li><a href="https://{{.}}">https://{{.}}</a></li>
@@ -24,7 +27,7 @@
     {{- end}}
   </section>
   <section class="card-body">
-    <h2>Details</h2>
+    <h2>{{if .Requested}}Requested settings{{else}}Details{{end}}</h2>
     <dl class="facts">
       <div><dt>Kind</dt><dd>{{(kindOf .Spec).Label}}</dd></div>
       {{with .Spec.PHP}}<div><dt>PHP version</dt><dd>{{.Version}}</dd></div>{{end}}
@@ -53,6 +56,6 @@
 </ul>
 {{- end}}
 {{with .Repair -}}
-<form class="message" method="post" action="/sites/{{.}}/apply"><button class="btn">Apply the settings again</button></form>
+<form class="message" method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">Apply the settings again</button></form>
 {{- end}}
 {{- end}}

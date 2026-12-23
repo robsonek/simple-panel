@@ -11,6 +11,10 @@ var publicDirPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`
 
 const maxPublicDirLen = 255
 
+// PanelDir is the directory of the panel within that of a site. nginx cannot read
+// it, and its content is not for visitors.
+const PanelDir = ".sp"
+
 // PublicDir is the served directory, relative to the site root. The zero value
 // is the site root itself and is valid.
 type PublicDir struct{ path string }
@@ -30,6 +34,9 @@ func ParsePublicDir(s string) (PublicDir, error) {
 	}
 	if strings.Contains(s, "..") {
 		return fail(".. is not allowed")
+	}
+	if first, _, _ := strings.Cut(s, "/"); first == PanelDir {
+		return fail(PanelDir + " belongs to the panel")
 	}
 	for part := range strings.SplitSeq(s, "/") {
 		switch {

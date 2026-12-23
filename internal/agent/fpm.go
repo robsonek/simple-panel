@@ -49,7 +49,7 @@ func fpmFiles(spec api.SiteSpec, gid int) (pool, service, socket file) {
 		Socket:  fpmSocket(user),
 		Pool:    poolPath(user),
 		Home:    siteHome(spec.Domain),
-		RunDir:  filepath.Join(siteHome(spec.Domain), panelDir),
+		RunDir:  filepath.Join(siteHome(spec.Domain), ident.PanelDir),
 		LogDir:  siteLogs(spec.Domain),
 		Log:     phpLog(spec.Domain),
 		BodyMB:  bodyMB(spec.PHP.UploadMB),

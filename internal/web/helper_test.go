@@ -59,6 +59,7 @@ type panel struct {
 	log      *syncBuffer
 	failures *syncBuffer
 
+	path  string // of the database
 	mu    sync.Mutex
 	agent rpctest.Handler // nil answers everything with null
 
@@ -71,12 +72,13 @@ type panel struct {
 
 func newPanel(t *testing.T) *panel {
 	t.Helper()
-	db, err := store.Open(filepath.Join(t.TempDir(), "panel.db"))
+	path := filepath.Join(t.TempDir(), "panel.db")
+	db, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	p := &panel{t: t, time: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC), log: &syncBuffer{}, failures: &syncBuffer{}}
+	p := &panel{t: t, path: path, time: time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC), log: &syncBuffer{}, failures: &syncBuffer{}}
 	agent := rpc.NewClient(rpctest.Start(t, func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
 		p.mu.Lock()
 		h := p.agent

@@ -27,8 +27,19 @@ import (
 //   - templates/sites_logs.html, whose content starts with
 //     {{template "site-header" .Data}} and finds its own data in .Data.Tab.
 //
-// The header shows the name, the tabs, and what became of the last job. What
-// changes the site goes through store.UpdateSite and siteJob.
+// The header shows the name, the tabs, and what became of the last job.
+//
+// Several administrators can have the same site open, so every form that changes
+// or repeats something says which version of the site it was made from:
+//
+//   - the form contains {{template "site-version" .Data}},
+//   - the handler passes versionOf(r) to store.UpdateSite, whose callback changes
+//     only what the form is about,
+//   - what the store returns goes to siteJob. For store.ErrSiteChanged that shows
+//     the overview with a notice. A form with much to type should show itself again
+//     instead, with the current values, as changeSite does.
+//
+// While lockReason has a reason, the site can only be deleted.
 var siteTabs = []struct{ Path, Label, Page string }{
 	{"", "Overview", "sites_show"},
 	{"/settings", "Settings", "sites_settings"},
@@ -39,14 +50,34 @@ type siteView struct {
 	store.Site
 	Page string // the current one of siteTabs
 	Wait string // see waitURL; empty unless the site is working
-	Tab  any    // for the tab
+
+	Notice string // about the request, for the top of the page
+	Tab    any    // for the tab
 }
 
 // Deleting reports whether the last job was to delete the site.
 func (v siteView) Deleting() bool { return v.Job.Op == api.OpSiteDelete }
 
-func (s *server) renderSite(w http.ResponseWriter, r *http.Request, status int, page string, site store.Site, tab any) error {
-	return s.render(w, r, status, page, site.Spec.Domain.String(), siteView{site, page, waitURL(site), tab})
+// Requested reports whether the settings were asked for, but may not be those of
+// the server, because the last job did not succeed.
+func (v siteView) Requested() bool { return v.Status() == store.SiteAttention }
+
+func (s *server) renderSite(w http.ResponseWriter, r *http.Request, status int, page string, site store.Site, notice string, tab any) error {
+	view := siteView{Site: site, Page: page, Notice: notice, Tab: tab}
+	if r.Method == http.MethodGet { // to load the answer to a POST again would repeat that
+		view.Wait = waitURL(site)
+	}
+	return s.render(w, r, status, page, site.Spec.Domain.String(), view)
+}
+
+// versionOf returns the version of the site that the form of a request was made
+// from. No site has the version 0.
+func versionOf(r *http.Request) int64 {
+	version, err := strconv.ParseInt(r.PostForm.Get("version"), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return version
 }
 
 // siteOf returns the site that the path names.
@@ -63,18 +94,26 @@ func (s *server) siteOf(r *http.Request) (store.Site, error) {
 	return site, err
 }
 
-// siteJob finishes a request that changed a site, with what the store returned:
-// it starts the job, records it and leads to its progress. If nothing was
-// changed, it returns the error.
-func (s *server) siteJob(w http.ResponseWriter, r *http.Request, site store.Site, err error) error {
-	if errors.Is(err, store.ErrSiteBusy) {
+// siteJob finishes a request that was to change a site with this job, with what
+// the store returned: it starts the job, records it and leads to its progress, or
+// answers the error.
+func (s *server) siteJob(w http.ResponseWriter, r *http.Request, op, title string, site store.Site, err error) error {
+	switch {
+	case errors.Is(err, store.ErrSiteBusy):
 		return siteBusy()
-	}
-	if err != nil {
+	case errors.Is(err, store.ErrSiteChanged):
+		now, err := s.siteOf(r)
+		if err != nil {
+			return err
+		}
+		return s.renderOverview(w, r, http.StatusConflict, now,
+			"This site was changed meanwhile, so nothing was done. Look at it as it is now before you try again.")
+	case err != nil:
+		s.audit(r, visitOf(r).session.Login, op, title, "not queued")
 		return err
 	}
 	s.Queue.Wake()
-	s.showJob(w, r, site.Job.Op, site.Job.Title, site.Job.ID)
+	s.showJob(w, r, op, title, site.Job.ID)
 	return nil
 }
 
@@ -149,11 +188,12 @@ func (s *server) createSite(w http.ResponseWriter, r *http.Request) error {
 	if !form.fill(&spec) {
 		return s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}
-	site, err := s.Store.CreateSite(r.Context(), spec, "Create "+spec.Domain.String(), visitOf(r).session.UserID, time.Now())
+	title := "Create " + spec.Domain.String()
+	site, err := s.Store.CreateSite(r.Context(), spec, title, visitOf(r).session.UserID, time.Now())
 	if form.taken(err, spec) {
 		return s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}
-	return s.siteJob(w, r, site, err)
+	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
 }
 
 func (s *server) sitePage(w http.ResponseWriter, r *http.Request) error {
@@ -161,7 +201,11 @@ func (s *server) sitePage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.renderSite(w, r, http.StatusOK, "sites_show", site, struct{ Dir, Public, Logs string }{
+	return s.renderOverview(w, r, http.StatusOK, site, "")
+}
+
+func (s *server) renderOverview(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string) error {
+	return s.renderSite(w, r, status, "sites_show", site, notice, struct{ Dir, Public, Logs string }{
 		Dir:    path.Join(api.WebDir, site.Spec.Domain.String()),
 		Public: path.Join(api.WebDir, site.Spec.Domain.String(), site.Spec.PublicDir.String()),
 		Logs:   path.Join(api.SiteLogDir, site.Spec.Domain.String()),
@@ -173,7 +217,7 @@ type serverState struct {
 	Label, Class string // as for the status of a job
 	Text         string
 	Drift        []string
-	Repair       int64 // the site to apply again, 0 if that would not help
+	Repair       *store.Site // to apply again, nil if that would not help
 }
 
 // siteOnServer asks the agent about a site. The overview loads it separately,
@@ -184,7 +228,7 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
-	view := serverState{Class: "status-orange", Repair: site.ID}
+	view := serverState{Class: "status-orange", Repair: &site}
 	settled := site.Status() == store.SiteActive || site.Status() == store.SiteDisabled
 	switch {
 	case err != nil:
@@ -206,7 +250,7 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 		view = serverState{Label: "In order", Class: "status-green", Text: "The server matches the settings."}
 	}
 	if !settled {
-		view.Repair = 0 // the header says what to do
+		view.Repair = nil // the header says what to do
 	}
 	return s.renderBlock(w, "sites_show", "server-state", view)
 }
@@ -216,11 +260,12 @@ func (s *server) siteSettingsPage(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	return s.renderSettings(w, r, http.StatusOK, site, s.settingsOf(r, site))
+	return s.renderSettings(w, r, http.StatusOK, site, "", s.settingsOf(r, site))
 }
 
 type siteSettings struct {
 	Form        siteForm
+	Locked      string // why the form cannot be used, see lockReason
 	DeleteError string // about the domain that confirms a deletion
 	Deletion    string // what it does
 	NamePattern string // of the domain that confirms a deletion, for the browser
@@ -232,10 +277,46 @@ func (s *server) settingsOf(r *http.Request, site store.Site) siteSettings {
 	return siteSettings{Form: form}
 }
 
-func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status int, site store.Site, settings siteSettings) error {
+func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string, settings siteSettings) error {
+	settings.Locked = s.lockReason(r.Context(), site)
 	settings.Deletion = deletionOf(site)
 	settings.NamePattern = `\s*` + regexp.QuoteMeta(site.Spec.Domain.String()) + `\s*`
-	return s.renderSite(w, r, status, "sites_settings", site, settings)
+	return s.renderSite(w, r, status, "sites_settings", site, notice, settings)
+}
+
+// renderChangedSettings answers a form that was made from an earlier version of
+// the site: with the current settings and, where they differ, what the user had in
+// the form. typed is nil if the request was not about the settings.
+func (s *server) renderChangedSettings(w http.ResponseWriter, r *http.Request, typed *siteForm) error {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return err
+	}
+	settings := s.settingsOf(r, site)
+	notice := "This site was changed meanwhile, so nothing was done. These are its current settings."
+	if typed != nil {
+		settings.Form.noteDifferences(*typed)
+		notice = "This site was changed meanwhile, so nothing was saved. These are its current settings, with a note where your form had something else."
+	}
+	return s.renderSettings(w, r, http.StatusConflict, site, notice, settings)
+}
+
+// lockReason says why a site can only be deleted, or returns "". Its deletion may
+// have begun and not finished, which only the agent knows. A deletion that was
+// refused at its start changes nothing.
+func (s *server) lockReason(ctx context.Context, site store.Site) string {
+	if site.Status() != store.SiteAttention {
+		return ""
+	}
+	deletion := site.Job.Op == api.OpSiteDelete
+	state, err := callAgent[api.SiteState](ctx, s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
+	switch {
+	case state.Deleting || deletion && state.Busy:
+		return "The deletion of this site has begun, so its settings cannot be changed any more. Delete it again to finish that."
+	case err != nil && deletion:
+		return agentProblem(err) + " It is not known whether the deletion has begun, so the settings cannot be changed now."
+	}
+	return ""
 }
 
 func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
@@ -243,22 +324,30 @@ func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if site.Status() == store.SiteWorking {
-		return siteBusy()
-	}
 	form := readSiteForm(r.PostForm)
+	switch {
+	case versionOf(r) != site.Version():
+		return s.renderChangedSettings(w, r, &form)
+	case site.Status() == store.SiteWorking:
+		return siteBusy()
+	case s.lockReason(r.Context(), site) != "":
+		return s.renderSettings(w, r, http.StatusConflict, site, "", s.settingsOf(r, site))
+	}
 	s.offerPHP(r.Context(), &form)
 	spec := site.Spec
 	if !form.fill(&spec) {
-		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, siteSettings{Form: form})
+		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
 	}
-	// Filled in again, because somebody may have changed the site meanwhile.
-	changed, err := s.Store.UpdateSite(r.Context(), site.ID, func(spec *api.SiteSpec) { form.fill(spec) },
-		"Change "+spec.Domain.String(), visitOf(r).session.UserID, time.Now())
+	title := "Change " + spec.Domain.String()
+	changed, err := s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), func(spec *api.SiteSpec) { form.fill(spec) },
+		title, visitOf(r).session.UserID, time.Now())
+	if errors.Is(err, store.ErrSiteChanged) {
+		return s.renderChangedSettings(w, r, &form)
+	}
 	if form.taken(err, spec) {
-		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, siteSettings{Form: form})
+		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
 	}
-	return s.siteJob(w, r, changed, err)
+	return s.siteJob(w, r, api.OpSiteApply, title, changed, err)
 }
 
 // applySite brings the server to the settings as they are.
@@ -267,20 +356,33 @@ func (s *server) applySite(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	site, err = s.Store.UpdateSite(r.Context(), site.ID, nil,
-		"Apply the settings of "+site.Spec.Domain.String(), visitOf(r).session.UserID, time.Now())
-	return s.siteJob(w, r, site, err)
+	if versionOf(r) == site.Version() && s.lockReason(r.Context(), site) != "" {
+		return s.renderSettings(w, r, http.StatusConflict, site, "", s.settingsOf(r, site))
+	}
+	title := "Apply the settings of " + site.Spec.Domain.String()
+	site, err = s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), nil, title, visitOf(r).session.UserID, time.Now())
+	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
 }
 
-func (s *server) describeDeletion(r *http.Request) (string, error) {
+// prepareDeletion checks everything about a deletion except the code.
+func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	site, err := s.siteOf(r)
 	if err != nil {
-		return "", err
+		return "", false, err
+	}
+	if versionOf(r) != site.Version() {
+		return "", false, s.renderChangedSettings(w, r, nil)
 	}
 	if site.Status() == store.SiteWorking {
-		return "", siteBusy()
+		return "", false, siteBusy()
 	}
-	return deletionOf(site), nil
+	name := site.Spec.Domain.String()
+	if typed := strings.TrimSpace(r.PostForm.Get("confirm_domain")); !strings.EqualFold(typed, name) {
+		settings := s.settingsOf(r, site)
+		settings.DeleteError = fmt.Sprintf("Enter %s to delete this site.", name)
+		return "", false, s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", settings)
+	}
+	return deletionOf(site), true, nil
 }
 
 func deletionOf(site store.Site) string {
@@ -288,19 +390,18 @@ func deletionOf(site store.Site) string {
 		site.Spec.Domain, path.Join(api.WebDir, site.Spec.Domain.String()))
 }
 
+// deleteSite runs after prepareDeletion and with a valid code.
 func (s *server) deleteSite(w http.ResponseWriter, r *http.Request) error {
 	site, err := s.siteOf(r)
 	if err != nil {
 		return err
 	}
-	name := site.Spec.Domain.String()
-	if typed := strings.TrimSpace(r.PostForm.Get("confirm_domain")); !strings.EqualFold(typed, name) {
-		settings := s.settingsOf(r, site)
-		settings.DeleteError = fmt.Sprintf("Enter %s to delete this site. The code has been used up, so wait for a new one.", name)
-		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, settings)
+	title := "Delete " + site.Spec.Domain.String()
+	site, err = s.Store.DeleteSite(r.Context(), site.ID, versionOf(r), title, visitOf(r).session.UserID, time.Now())
+	if errors.Is(err, store.ErrSiteChanged) {
+		return s.renderChangedSettings(w, r, nil)
 	}
-	site, err = s.Store.DeleteSite(r.Context(), site.ID, "Delete "+name, visitOf(r).session.UserID, time.Now())
-	return s.siteJob(w, r, site, err)
+	return s.siteJob(w, r, api.OpSiteDelete, title, site, err)
 }
 
 // callAgent asks the agent something for a page, which must not wait for long.

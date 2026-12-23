@@ -40,6 +40,16 @@ func createSite(t *testing.T, s *Store, names ...string) Site {
 	return site
 }
 
+// version returns the present version of a site.
+func version(t *testing.T, s *Store, id int64) int64 {
+	t.Helper()
+	site, err := s.SiteByID(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return site.Version()
+}
+
 // finish runs the oldest waiting job to an end.
 func finish(t *testing.T, s *Store, status JobStatus) {
 	t.Helper()
@@ -107,7 +117,7 @@ func TestNamesBelongToOneSite(t *testing.T) {
 		taken(err, name)
 		_, err = s.CreateSite(t.Context(), staticSite(t, "c.example", name), "", 0, testTime)
 		taken(err, name)
-		_, err = s.UpdateSite(t.Context(), b.ID, func(spec *api.SiteSpec) {
+		_, err = s.UpdateSite(t.Context(), b.ID, version(t, s, b.ID), func(spec *api.SiteSpec) {
 			spec.Aliases = append(spec.Aliases, domain(t, name))
 		}, "", 0, testTime)
 		taken(err, name)
@@ -130,7 +140,7 @@ func TestUpdateSite(t *testing.T) {
 	s := openTemp(t)
 	site := createSite(t, s, "a.example", "old.example", "kept.example")
 	finish(t, s, JobSucceeded)
-	updated, err := s.UpdateSite(t.Context(), site.ID, func(spec *api.SiteSpec) {
+	updated, err := s.UpdateSite(t.Context(), site.ID, version(t, s, site.ID), func(spec *api.SiteSpec) {
 		spec.Aliases = []ident.Domain{domain(t, "kept.example"), domain(t, "new.example")}
 		spec.Enabled = false
 	}, "Change a.example", 0, testTime)
@@ -146,7 +156,7 @@ func TestUpdateSite(t *testing.T) {
 	}
 	createSite(t, s, "old.example") // not taken any more
 
-	if _, err := s.UpdateSite(t.Context(), 99, nil, "", 0, testTime); !errors.Is(err, ErrNotFound) {
+	if _, err := s.UpdateSite(t.Context(), 99, 0, nil, "", 0, testTime); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown site: %v", err)
 	}
 }
@@ -156,7 +166,7 @@ func TestTheDomainOfASiteIsFixed(t *testing.T) {
 	s := openTemp(t)
 	site := createSite(t, s, "a.example")
 	finish(t, s, JobSucceeded)
-	_, err := s.UpdateSite(t.Context(), site.ID, func(spec *api.SiteSpec) { spec.Domain = domain(t, "b.example") }, "", 0, testTime)
+	_, err := s.UpdateSite(t.Context(), site.ID, version(t, s, site.ID), func(spec *api.SiteSpec) { spec.Domain = domain(t, "b.example") }, "", 0, testTime)
 	if err == nil {
 		t.Error("the domain can be changed")
 	}
@@ -166,7 +176,7 @@ func TestApplyAgainUsesTheStoredSpec(t *testing.T) {
 	s := openTemp(t)
 	site := createSite(t, s, "a.example")
 	finish(t, s, JobFailed)
-	again, err := s.UpdateSite(t.Context(), site.ID, nil, "Apply a.example", 0, testTime)
+	again, err := s.UpdateSite(t.Context(), site.ID, version(t, s, site.ID), nil, "Apply a.example", 0, testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +197,7 @@ func TestSiteStatus(t *testing.T) {
 	}
 	apply := func(enabled bool) {
 		t.Helper()
-		if _, err := s.UpdateSite(t.Context(), site.ID, func(spec *api.SiteSpec) { spec.Enabled = enabled }, "", 0, testTime); err != nil {
+		if _, err := s.UpdateSite(t.Context(), site.ID, version(t, s, site.ID), func(spec *api.SiteSpec) { spec.Enabled = enabled }, "", 0, testTime); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -217,10 +227,10 @@ func TestASiteWithAnUnfinishedJobIsNotChanged(t *testing.T) {
 	site := createSite(t, s, "a.example")
 	refused := func(when string) {
 		t.Helper()
-		if _, err := s.UpdateSite(t.Context(), site.ID, nil, "", 0, testTime); !errors.Is(err, ErrSiteBusy) {
+		if _, err := s.UpdateSite(t.Context(), site.ID, version(t, s, site.ID), nil, "", 0, testTime); !errors.Is(err, ErrSiteBusy) {
 			t.Errorf("%s: update: %v", when, err)
 		}
-		if _, err := s.DeleteSite(t.Context(), site.ID, "", 0, testTime); !errors.Is(err, ErrSiteBusy) {
+		if _, err := s.DeleteSite(t.Context(), site.ID, version(t, s, site.ID), "", 0, testTime); !errors.Is(err, ErrSiteBusy) {
 			t.Errorf("%s: delete: %v", when, err)
 		}
 	}
@@ -241,7 +251,7 @@ func TestDeleteSite(t *testing.T) {
 	finish(t, s, JobSucceeded)
 	finish(t, s, JobSucceeded)
 
-	deleting, err := s.DeleteSite(t.Context(), site.ID, "Delete a.example", 0, testTime)
+	deleting, err := s.DeleteSite(t.Context(), site.ID, version(t, s, site.ID), "Delete a.example", 0, testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +263,7 @@ func TestDeleteSite(t *testing.T) {
 		t.Errorf("after a failed deletion: %+v, %v", got, err)
 	}
 
-	if _, err := s.DeleteSite(t.Context(), site.ID, "", 0, testTime); err != nil {
+	if _, err := s.DeleteSite(t.Context(), site.ID, version(t, s, site.ID), "", 0, testTime); err != nil {
 		t.Fatal(err)
 	}
 	finish(t, s, JobSucceeded)
@@ -273,7 +283,7 @@ func TestInterruptRunningJobsForgetsDeletedSites(t *testing.T) {
 	s := openTemp(t)
 	site := createSite(t, s, "a.example")
 	finish(t, s, JobSucceeded)
-	deleting, err := s.DeleteSite(t.Context(), site.ID, "", 0, testTime)
+	deleting, err := s.DeleteSite(t.Context(), site.ID, version(t, s, site.ID), "", 0, testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +318,7 @@ func TestSiteByJob(t *testing.T) {
 	s := openTemp(t)
 	first := createSite(t, s, "a.example")
 	finish(t, s, JobSucceeded)
-	second, err := s.UpdateSite(t.Context(), first.ID, nil, "", 0, testTime.Add(time.Hour))
+	second, err := s.UpdateSite(t.Context(), first.ID, version(t, s, first.ID), nil, "", 0, testTime.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,5 +327,35 @@ func TestSiteByJob(t *testing.T) {
 	}
 	if _, err := s.SiteByJob(t.Context(), first.Job.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("earlier job: %v", err)
+	}
+}
+
+// Two administrators have the settings open. The second one to save must not undo
+// what the first one did without having seen it.
+func TestAnOldVersionIsRefused(t *testing.T) {
+	s := openTemp(t)
+	seen := createSite(t, s, "a.example")
+	finish(t, s, JobSucceeded)
+	first, err := s.UpdateSite(t.Context(), seen.ID, seen.Version(), func(spec *api.SiteSpec) { spec.Enabled = false }, "", 0, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []string{"while the change runs", "afterwards"} {
+		_, err := s.UpdateSite(t.Context(), seen.ID, seen.Version(), func(*api.SiteSpec) { t.Error("change is called") }, "", 0, testTime)
+		if !errors.Is(err, ErrSiteChanged) {
+			t.Errorf("%s: update: %v", step, err)
+		}
+		if _, err := s.UpdateSite(t.Context(), seen.ID, seen.Version(), nil, "", 0, testTime); !errors.Is(err, ErrSiteChanged) {
+			t.Errorf("%s: apply again: %v", step, err)
+		}
+		if _, err := s.DeleteSite(t.Context(), seen.ID, seen.Version(), "", 0, testTime); !errors.Is(err, ErrSiteChanged) {
+			t.Errorf("%s: delete: %v", step, err)
+		}
+		if step == "while the change runs" {
+			finish(t, s, JobSucceeded)
+		}
+	}
+	if now, err := s.SiteByID(t.Context(), seen.ID); err != nil || now.Spec.Enabled || now.Job.ID != first.Job.ID {
+		t.Errorf("site %+v, %v", now, err)
 	}
 }
