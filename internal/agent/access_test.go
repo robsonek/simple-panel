@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"slices"
@@ -366,6 +367,12 @@ func TestRefreshCloudflare(t *testing.T) {
 	unchanged("an error page")
 	v4 = good + "0.0.0.0/1\n"
 	unchanged("half of the internet")
+	lines := strings.SplitAfter(good, "\n")
+	v4 = strings.Join(lines[:len(lines)-1-12], "")
+	for i := range 12 {
+		v4 += fmt.Sprintf("198.51.%d.0/24\n", 101+i)
+	}
+	unchanged("more than half of the ranges are gone")
 	v4 = good + "203.0.113.0/24\n"
 	s.fail["nginx -t"] = "no"
 	unchanged("nginx refuses it")

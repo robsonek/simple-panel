@@ -38,7 +38,7 @@
     <p class="form-hint">You are using {{$tab.Address}} now.</p>
   </section>
   <section class="card-body">
-    {{range $tab.Warnings}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+    {{range $tab.Warnings}}{{template "alert" (args "kind" "warning" "text" .Text)}}{{end}}
     {{with $tab.Accept}}<input type="hidden" name="accept" value="{{.}}">{{end}}
     <p>Let's Encrypt can always check the site, whatever is set here.{{if not .Spec.Enabled}} While the site is disabled, only the settings for Cloudflare and for blocked addresses have an effect.{{end}}</p>
     <div><button class="btn btn-primary">{{if $tab.Accept}}Save nevertheless{{else}}Save and apply{{end}}</button></div>
@@ -91,6 +91,6 @@
 {{- else if .On -}}
 <div class="alert alert-warning mb-0">{{range .Problems}}{{.}} {{end}}As long as a name does not lead to Cloudflare, nobody can open the site with it.</div>
 {{- else -}}
-<p class="form-hint">Not possible yet: {{range .Problems}}{{.}} {{end}}</p>
+<p class="form-hint">Wait with this until every name of the site leads to Cloudflare. {{range .Problems}}{{.}} {{end}}</p>
 {{- end}}
 {{- end}}

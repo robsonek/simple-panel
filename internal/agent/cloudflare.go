@@ -102,6 +102,9 @@ func (a *Agent) refreshCloudflare(ctx context.Context) (added, removed []netip.P
 	before, _ := a.cloudflare()
 	added = slices.DeleteFunc(slices.Clone(ranges), func(r netip.Prefix) bool { return slices.Contains(before, r) })
 	removed = slices.DeleteFunc(slices.Clone(before), func(r netip.Prefix) bool { return slices.Contains(ranges, r) })
+	if len(removed) > len(before)/2 {
+		return nil, nil, fmt.Errorf("the new list lacks %d of the present %d ranges", len(removed), len(before))
+	}
 	kind, err := a.unfinished(cloudflareMarker)
 	if err != nil || len(added)+len(removed) == 0 && kind == "" {
 		return nil, nil, err

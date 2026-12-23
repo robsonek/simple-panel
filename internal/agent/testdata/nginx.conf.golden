@@ -23,6 +23,9 @@ http {
     # For many names of the greatest possible length.
     server_names_hash_bucket_size 512;
     server_names_hash_max_size 8192;
+    # Sites that block addresses have variables of their own.
+    variables_hash_bucket_size 128;
+    variables_hash_max_size 32768;
 
     # nginx can enter every site directory. Without this a site could link to the
     # files of another one, or of the system, and have nginx serve them.

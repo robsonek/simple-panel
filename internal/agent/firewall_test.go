@@ -67,6 +67,11 @@ func (s *firewallServer) ufw(args []string) (sysrun.Result, error) {
 	if remove {
 		args = args[1:]
 	}
+	action := args[0]
+	if strings.HasPrefix(args[1], "log") {
+		action += " " + args[1]
+		args = args[1:]
+	}
 	i := slices.Index(args, "comment")
 	comment := args[i+1]
 	if i < 0 || strings.Contains(comment, "'") {
@@ -76,14 +81,15 @@ func (s *firewallServer) ufw(args []string) (sysrun.Result, error) {
 	if args[1] == "proto" { // it prints this in another order
 		rule = "from " + args[4] + " to any port " + args[8] + " proto " + args[2]
 	}
-	// The action and the comment of a rule can change, but are no reason for a second
-	// one.
+	// The action, the logging and the comment of a rule can change, but are no reason
+	// for a second one.
 	at := slices.IndexFunc(s.rules, func(present string) bool {
 		present, _, _ = strings.Cut(present, " comment ")
 		_, present, _ = strings.Cut(present, " ")
+		present = strings.TrimPrefix(strings.TrimPrefix(present, "log-all "), "log ")
 		return present == rule
 	})
-	line := args[0] + " " + rule + " comment '" + comment + "'"
+	line := action + " " + rule + " comment '" + comment + "'"
 	switch {
 	case remove && at >= 0 && s.rules[at] == line:
 		s.rules = slices.Delete(s.rules, at, at+1)
@@ -237,6 +243,75 @@ func TestFirewallLeavesEqualRulesOfTheOwnerAlone(t *testing.T) {
 	}
 }
 
+// Logging is part of a rule, but ufw also replaces a rule that differs in it only.
+func TestFirewallLeavesLoggingRulesOfTheOwnerAlone(t *testing.T) {
+	s := newFirewall(t)
+	const mine = "allow log 3000/tcp"
+	s.rules = append(s.rules, mine)
+	if log, err := s.applyRules(rule(t, "3000", "tcp", "", "App")); err != nil || !strings.Contains(log, "Port 3000/tcp is open already, by a rule that the panel has not made: ufw allow log 3000/tcp") {
+		t.Errorf("%v\n%s", err, log)
+	}
+	s.wantAdded("opened", mine)
+	if _, err := s.applyRules(); err != nil {
+		t.Fatal(err)
+	}
+	s.wantAdded("closed", mine)
+	for _, foreign := range []string{"deny log 3000/tcp", "reject log-all 3000/tcp", "limit log-all 3000/tcp comment 'mine'"} {
+		s.rules[len(s.rules)-1] = foreign
+		text, _, _ := strings.Cut("ufw "+foreign, " comment ")
+		var reported *rpc.Error
+		if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); !errors.As(err, &reported) || reported.Code != rpc.CodeConflict || !strings.HasSuffix(reported.Message, text) {
+			t.Errorf("%s: %v", foreign, err)
+		}
+		s.wantAdded(foreign, foreign)
+	}
+
+	// Somebody has turned on logging for rules of the panel.
+	s.rules = append(slices.Clone(setupRules), "allow log 3000/tcp comment 'simple-panel rule'", "allow log-all from 192.0.2.0/24 to any port 3001 proto tcp comment 'simple-panel rule'")
+	if _, err := s.applyRules(rule(t, "3000", "tcp", "", "App")); err != nil {
+		t.Fatal(err)
+	}
+	s.wantAdded("one is left", "allow log 3000/tcp comment 'simple-panel rule: App'")
+	if _, err := s.applyRules(); err != nil {
+		t.Fatal(err)
+	}
+	s.wantAdded("none is left")
+}
+
+// The first rule that fits counts. An allow behind a deny opens nothing.
+func TestFirewallRefusesPortsThatTheOwnerHasClosed(t *testing.T) {
+	for _, foreign := range []string{"deny 3005", "reject 3000:3010/tcp", "deny to any", "deny log 3005"} {
+		s := newFirewall(t)
+		s.rules = append(s.rules, foreign)
+		var reported *rpc.Error
+		if _, err := s.applyRules(rule(t, "3005", "tcp", "", "")); !errors.As(err, &reported) || reported.Code != rpc.CodeConflict ||
+			reported.Message != "The firewall has another rule about port 3005/tcp for everybody, which the panel has not made and leaves alone: ufw "+foreign {
+			t.Errorf("%s: %v", foreign, err)
+		}
+		s.wantAdded(foreign, foreign)
+	}
+	s := newFirewall(t)
+	s.rules = append(s.rules, "deny from 192.0.2.0/24")
+	if _, err := s.applyRules(rule(t, "3005", "tcp", "192.0.2.7/32", "")); err == nil {
+		t.Error("a source that is shut out is let in")
+	}
+	// Everybody else gets in.
+	if _, err := s.applyRules(rule(t, "3005", "tcp", "", "")); err != nil {
+		t.Error(err)
+	}
+	// A deny behind the rule has no effect on it.
+	s.rules = append(s.rules, "deny 3005")
+	if _, err := s.applyRules(rule(t, "3005", "tcp", "", "")); err != nil {
+		t.Error(err)
+	}
+
+	s = newFirewall(t)
+	s.rules = append(s.rules, "deny in on eth0")
+	if log, err := s.applyRules(rule(t, "3005", "tcp", "", "")); err != nil || !strings.Contains(log, "The panel cannot interpret this rule, which may keep port 3005/tcp closed: ufw deny in on eth0") {
+		t.Errorf("%v\n%s", err, log)
+	}
+}
+
 // The owner opens a port here, and then SSH moves there. Without this rule he would
 // lock himself out.
 func TestFirewallKeepsThePortOfSSHOpen(t *testing.T) {
@@ -330,7 +405,7 @@ func TestFirewallStatus(t *testing.T) {
 	if _, err := s.applyRules(rule(t, "3000", "tcp", "", "App"), rule(t, "3001", "udp", "192.0.2.0/24", "")); err != nil {
 		t.Fatal(err)
 	}
-	s.rules = append(s.rules, "deny 3005", "limit 3006/tcp", "allow in on eth0")
+	s.rules = append(s.rules, "deny 3005", "limit log 3006/tcp", "allow in on eth0")
 	state := func() api.FirewallStatus {
 		t.Helper()
 		got, err := s.firewallStatus(t.Context(), struct{}{}, nil)
@@ -353,17 +428,25 @@ func TestFirewallStatus(t *testing.T) {
 		t.Errorf("fixed %+v", got.Fixed)
 	}
 	if len(got.Rules) != 5 || !got.Rules[0].Own || !got.Rules[0].Rule.Same(rule(t, "3000", "tcp", "", "")) || !got.Rules[1].Own || got.Rules[1].Rule.From.String() != "192.0.2.0/24" ||
-		got.Rules[2].Own || got.Rules[2].Rule != nil || got.Rules[2].Text != "ufw deny 3005" ||
-		got.Rules[3].Action != "limit" || got.Rules[3].Rule == nil || got.Rules[4].Rule != nil {
+		got.Rules[2].Own || got.Rules[2].Rule != nil || got.Rules[2].Text != "ufw deny 3005" || !got.Rules[2].Covers(rule(t, "3005", "udp", "", "")) ||
+		got.Rules[3].Action != "limit" || got.Rules[3].Rule == nil || got.Rules[4].Rule != nil || !got.Rules[4].Unclear {
 		t.Errorf("rules %+v", got.Rules)
 	}
 	if want := []api.Service{{Port: "53", Proto: "udp", Local: true}, {Port: "3000", Proto: "tcp", Program: "node"}, {Port: "3306", Proto: "tcp", Local: true}}; !slices.Equal(got.Services, want) {
 		t.Errorf("services %+v, want %+v", got.Services, want)
 	}
 
+	// The first rule that fits counts.
+	s.rules = append([]string{"deny in on eth0", "deny 80"}, s.rules...)
+	for _, f := range state().Fixed {
+		if f.Open != (f.Port != "80") || (f.Unclear == "ufw deny in on eth0") != f.Open {
+			t.Errorf("%s/%s behind other rules: %+v", f.Port, f.Proto, f)
+		}
+	}
+
 	// What was changed by hand is told as it is.
 	s.active = false
-	s.rules = []string{"allow 80", "limit 22/tcp", "allow from 192.0.2.0/24 to any port 8443 proto tcp"}
+	s.rules = []string{"allow 80", "limit log 22/tcp", "allow from 192.0.2.0/24 to any port 8443 proto tcp"}
 	got = state()
 	if got.Active || got.Incoming != "" {
 		t.Errorf("%+v", got)

@@ -26,6 +26,10 @@ const (
 
 	accessBusy = "A job of this site has not ended yet, so nothing was saved. Send the form again once it has."
 
+	// maxAccessBody has room for as many redirects and blocked addresses of the
+	// greatest length as a site can have, every character encoded.
+	maxAccessBody = 320 << 10
+
 	// lookupTimeout is for the agent to look up all names of a site.
 	lookupTimeout = 8 * time.Second
 
@@ -231,8 +235,8 @@ func accessChanges(before, after api.AccessSpec) string {
 // accessTab is the data of the Access tab.
 type accessTab struct {
 	Form     accessForm
-	Warnings []string // about what the form asks for, which was not saved
-	Accept   string   // what the form then sends to save it nevertheless
+	Warnings []accessWarning // about what the form asks for, which was not saved
+	Accept   string          // their kinds, which the form then sends to save it nevertheless
 
 	User          string            // of the form for the password
 	PasswordError map[string]string // by field of that form
@@ -311,10 +315,13 @@ func (s *server) siteCloudflare(w http.ResponseWriter, r *http.Request) error {
 	return s.renderBlock(w, "sites_access", "cloudflare-names", cloudflareReport{site.Spec.Access.CloudflareOnly, s.cloudflareProblems(r, site)})
 }
 
-// accessWarnings are about changes that may keep out more people than somebody
-// expects.
-func (s *server) accessWarnings(r *http.Request, site store.Site, after api.AccessSpec) []string {
-	var warnings []string
+// accessWarning is about a change that may keep out more people than somebody
+// expects. The user accepts it by its Kind: the text can differ a moment later, for
+// example in the addresses of a name.
+type accessWarning struct{ Kind, Text string }
+
+func (s *server) accessWarnings(r *http.Request, site store.Site, after api.AccessSpec) []accessWarning {
+	var warnings []accessWarning
 	before, address := site.Spec.Access, visitOf(r).addr
 	covers := func(network netip.Prefix) bool { return network.Contains(address) }
 	if i := slices.IndexFunc(after.BlockedIPs, covers); i >= 0 && !slices.ContainsFunc(before.BlockedIPs, covers) {
@@ -322,11 +329,11 @@ func (s *server) accessWarnings(r *http.Request, site store.Site, after api.Acce
 		if name := networkName(after.BlockedIPs[i]); name != address.String() {
 			which = "It belongs to " + name + ", which is to be blocked."
 		}
-		warnings = append(warnings, fmt.Sprintf("%s is the address that you are using now. %s You could not open the site from here any more. The panel is not affected.", address, which))
+		warnings = append(warnings, accessWarning{"own-address", fmt.Sprintf("%s is the address that you are using now. %s You could not open the site from here any more. The panel is not affected.", address, which)})
 	}
 	if after.CloudflareOnly && !before.CloudflareOnly {
 		if problems := s.cloudflareProblems(r, site); len(problems) > 0 {
-			warnings = append(warnings, strings.Join(problems, " ")+" As long as a name does not lead to Cloudflare, nobody can open the site with it.")
+			warnings = append(warnings, accessWarning{"cloudflare", strings.Join(problems, " ") + " As long as a name does not lead to Cloudflare, nobody can open the site with it."})
 		}
 	}
 	return warnings
@@ -387,9 +394,14 @@ func (s *server) changeAccess(w http.ResponseWriter, r *http.Request) error {
 	if !tab.Form.fill(&spec) {
 		return s.renderAccess(w, r, http.StatusUnprocessableEntity, site, "", tab)
 	}
-	// Asked once: the form that asks has what it asks about.
+	// Asked once: the form that asks has the kinds of what it asks about.
 	tab.Warnings = s.accessWarnings(r, site, spec.Access)
-	if tab.Accept = strings.Join(tab.Warnings, " "); tab.Accept != "" && r.PostForm.Get("accept") != tab.Accept {
+	accepted, asks := strings.Fields(r.PostForm.Get("accept")), false
+	for _, warning := range tab.Warnings {
+		tab.Accept = strings.TrimSpace(tab.Accept + " " + warning.Kind)
+		asks = asks || !slices.Contains(accepted, warning.Kind)
+	}
+	if asks {
 		return s.renderAccess(w, r, http.StatusOK, site, "Nothing was saved yet. Read the warning at the end of the form first.", tab)
 	}
 	return s.storeAccess(w, r, site, "Change the access settings of ", tab, false, func(spec *api.SiteSpec) { tab.Form.fill(spec) })

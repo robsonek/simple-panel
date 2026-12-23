@@ -104,6 +104,9 @@ func TestBlockedIPs(t *testing.T) {
 	if err := check("192.0.2.1/32", "192.0.2.1/32"); err == nil {
 		t.Error("an address twice is accepted")
 	}
+	if err := check("0.0.0.0/1", "192.0.2.1/32", "128.0.0.0/1"); err == nil || err.Field != FieldBlocked {
+		t.Errorf("everybody in two parts: %v", err)
+	}
 	if err := (AccessSpec{BlockedIPs: make([]netip.Prefix, 1)}).Check(nil); err == nil {
 		t.Error("an unset range is accepted")
 	}

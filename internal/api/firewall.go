@@ -3,6 +3,8 @@ package api
 import (
 	"errors"
 	"net/netip"
+	"slices"
+	"strconv"
 
 	"github.com/robsonek/simple-panel/internal/ident"
 )
@@ -59,23 +61,80 @@ type FirewallStatus struct {
 	Active    bool
 	Incoming  string // what happens without a rule: "deny", "reject" or "allow"
 	Fixed     []FixedPort
-	Rules     []FirewallEntry // all others
+	Rules     []FirewallEntry // all others, in their order
 	Services  []Service
 }
 
 // FixedPort is a port that the setup opens and the panel does not touch.
 type FixedPort struct {
 	Port, Proto, Purpose string
-	Open                 bool // for everybody
+	Open                 bool   // for everybody
+	Unclear              string // as from ClosedBy
 }
 
-// FirewallEntry is a rule that the setup has not made.
+// FirewallEntry is a rule as it is on the server.
 type FirewallEntry struct {
-	Text   string // as ufw writes it
+	Text   string // as ufw writes it, without the comment
 	Own    bool   // made by OpFirewallApply
 	Action string // "allow", "limit", "deny" or "reject"
-	// Rule is nil if the rule cannot be expressed as one.
+
+	// Match is about which connections to this server the rule is. Unclear means that
+	// it is about some of them at most, and the panel cannot tell which. A rule about
+	// connections in the other direction has no Match.
+	Match   *FirewallMatch
+	Unclear bool
+
+	// Rule is what the panel would call this rule, or nil if it has none like it.
 	Rule *FirewallRule
+}
+
+// FirewallMatch is a set of connections.
+type FirewallMatch struct {
+	Ports []PortRange   // empty for every port
+	Proto string        // "" for every protocol
+	From  *netip.Prefix // nil for everybody
+}
+
+// PortRange has all ports from First to Last.
+type PortRange struct{ First, Last int }
+
+// Is reports whether ufw takes a rule of the panel for this one.
+func (e FirewallEntry) Is(r FirewallRule) bool { return e.Rule != nil && e.Rule.Same(r) }
+
+// Opens reports whether the rule lets connections in.
+func (e FirewallEntry) Opens() bool { return e.Action == "allow" || e.Action == "limit" }
+
+// Covers reports whether the rule is about every connection that r is about.
+func (e FirewallEntry) Covers(r FirewallRule) bool { return !e.Unclear && e.mayCover(r) }
+
+func (e FirewallEntry) mayCover(r FirewallRule) bool {
+	m := e.Match
+	if m == nil || m.Proto != "" && m.Proto != r.Proto {
+		return false
+	}
+	if m.From != nil && (r.From == nil || m.From.Bits() > r.From.Bits() || !m.From.Contains(r.From.Addr())) {
+		return false
+	}
+	port, err := strconv.Atoi(r.Port.String())
+	return err == nil && (len(m.Ports) == 0 || slices.ContainsFunc(m.Ports, func(p PortRange) bool { return p.First <= port && port <= p.Last }))
+}
+
+// ClosedBy tells whether other rules keep the connections of a rule out although it
+// would let them in. The first rule about a connection counts, and a new one comes
+// last. closed is the rule that does it. If there is none, unclear is one that may
+// do it, which the panel cannot interpret.
+func ClosedBy(entries []FirewallEntry, r FirewallRule) (closed, unclear string) {
+	for _, e := range entries {
+		switch {
+		case e.Covers(r) && e.Opens():
+			return "", unclear
+		case e.Covers(r):
+			return e.Text, ""
+		case e.Unclear && !e.Opens() && e.mayCover(r) && unclear == "":
+			unclear = e.Text
+		}
+	}
+	return "", unclear
 }
 
 // Service is a program that listens on a port.

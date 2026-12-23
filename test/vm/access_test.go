@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -250,6 +251,7 @@ func TestSiteAccess(t *testing.T) {
 	checkSitePassword(t, spec, a)
 	checkChallenges(t, spec)
 	checkProxy(t, ca)
+	checkManySites(t)
 
 	// A list that is not credible changes nothing, and neither does none at all.
 	before, err := os.ReadFile("/etc/simple-panel/nginx/cloudflare-ranges.conf")
@@ -622,6 +624,26 @@ func checkProxy(t *testing.T, ca issuer) {
 	mustDelete(t, spec)
 }
 
+// checkManySites makes sure that nginx has room for the variables of many sites. It
+// says so only if not, and an administrator would see that at every test.
+func checkManySites(t *testing.T) {
+	t.Helper()
+	const dir = "/etc/simple-panel/nginx/sites/"
+	var conf strings.Builder
+	for i := range 1000 {
+		user := fmt.Sprintf("sp_a_long_name_%04d_1a2b3c", i)
+		fmt.Fprintf(&conf, "geo $blocked_%[1]s { default 0; 192.0.2.7 1; }\nmap \"$is_challenge$blocked_%[1]s\" $refused_%[1]s { default 0; 01 1; }\n", user)
+	}
+	if err := os.WriteFile(dir+"many.conf", []byte(conf.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(dir + "many.conf")
+	out, err := exec.Command("/usr/sbin/nginx", "-t", "-q", "-c", "/etc/simple-panel/nginx/nginx.conf").CombinedOutput()
+	if err != nil || len(out) > 0 {
+		t.Errorf("nginx -t with many sites: %v\n%s", err, out)
+	}
+}
+
 func firewallRule(t *testing.T, port, proto, from, note string) api.FirewallRule {
 	t.Helper()
 	r := api.FirewallRule{Port: parse(t, ident.ParsePort, port), Proto: proto, Note: note}
@@ -645,6 +667,68 @@ func firewallState(t *testing.T) api.FirewallStatus {
 		t.Fatal(err)
 	}
 	return state
+}
+
+// checkOwnersRules has the owner make rules that are about the port of a rule of the
+// panel. app is for port 9100, on which something listens.
+func checkOwnersRules(t *testing.T, app api.FirewallRule, check func(what string, want map[string]bool)) {
+	t.Helper()
+	ufw := func(args ...string) string { t.Helper(); return output(t, "/usr/sbin/ufw", args...) }
+	added := func() string { return ufw("show", "added") }
+
+	// Rules that write a log. ufw would replace them.
+	for _, mine := range []string{"allow log 9100/tcp", "limit log-all 9100/tcp", "deny log 9100/tcp"} {
+		ufw(strings.Fields(mine)...)
+		before := added()
+		err := applyFirewall(t, app)
+		if allowed := strings.HasPrefix(mine, "allow"); allowed != (err == nil) || !allowed && !strings.HasSuffix(err.Error(), "leaves alone: ufw "+mine) {
+			t.Errorf("%s: %v", mine, err)
+		}
+		if err := applyFirewall(t); err != nil {
+			t.Errorf("%s: %v", mine, err)
+		}
+		if after := added(); after != before {
+			t.Errorf("%s was changed:\n%s", mine, after)
+		}
+		ufw(append([]string{"delete"}, strings.Fields(mine)...)...)
+	}
+
+	// Rules in front that close the port without being about exactly the same.
+	for _, mine := range []string{"deny 9100", "reject 9000:9200/tcp", "deny proto tcp from any"} {
+		ufw(strings.Fields(mine)...)
+		if err := applyFirewall(t, app); err == nil || !strings.Contains(err.Error(), "conflict: The firewall has another rule about port 9100/tcp for everybody") {
+			t.Errorf("%s: %v", mine, err)
+		}
+		check(mine, map[string]bool{clientIP(2) + " 9100": false})
+		ufw(append([]string{"delete"}, strings.Fields(mine)...)...)
+	}
+	// Behind the rule it changes nothing.
+	if err := applyFirewall(t, app); err != nil {
+		t.Error(err)
+	}
+	ufw("deny", "9100")
+	if err := applyFirewall(t, app); err != nil {
+		t.Errorf("a deny behind the rule: %v", err)
+	}
+	check("a deny behind the rule", map[string]bool{clientIP(2) + " 9100": true})
+	ufw("delete", "deny", "9100")
+
+	// The owner turns on logging for a rule of the panel. It can still be deleted.
+	ufw("allow", "log", "9100/tcp", "comment", "simple-panel rule")
+	if err := applyFirewall(t); err != nil {
+		t.Error(err)
+	}
+	check("a rule with a log is deleted", map[string]bool{clientIP(2) + " 9100": false})
+
+	// The setup leaves such rules alone too.
+	ufw("allow", "log", "443/tcp", "comment", "mine")
+	before := added()
+	mustRun(t, "setup", "--non-interactive")
+	stopDailyApt(t)
+	if after := added(); after != before {
+		t.Errorf("the setup changed the rules:\n%s\nbefore\n%s", after, before)
+	}
+	ufw("allow", "443/tcp", "comment", "simple-panel: websites")
 }
 
 // TestSetupFirewallRules uses the packaged agent on a server that was set up, and a
@@ -702,8 +786,16 @@ func TestSetupFirewallRules(t *testing.T) {
 	freshInstall(t)
 	outsideNetwork(t)
 	_, public := newKey(t, "admin")
-	mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	stopDailyApt(t)
+	b := newBrowser(clientIP(2))
+	b.gate = out.gate(t)
+	// The largest form has to get through nginx. Without a session it leads nowhere.
+	for size, want := range map[int]int{320 << 10: 303, 400 << 10: 413} {
+		if a := b.post(t, "/sites/1/access", url.Values{"redirects": {strings.Repeat("x", size-20)}}); a.status != want {
+			t.Errorf("a form of %d bytes: %d, want %d", size, a.status, want)
+		}
+	}
 	listen(9100)
 	listen(9101)
 	listen(9103)
@@ -776,6 +868,11 @@ func TestSetupFirewallRules(t *testing.T) {
 	output(t, "/usr/sbin/ufw", "delete", "allow", "9100/tcp", "comment", "simple-panel: SSH")
 	if left := output(t, "/usr/sbin/ufw", "show", "added"); left != setup {
 		t.Errorf("rules that are left:\n%s\nwant\n%s", left, setup)
+	}
+
+	checkOwnersRules(t, app, check)
+	if left := output(t, "/usr/sbin/ufw", "show", "added"); left != setup {
+		t.Errorf("rules after those of the owner:\n%s\nwant\n%s", left, setup)
 	}
 
 	// The firewall is turned off by hand. The panel says so and does not turn it on.

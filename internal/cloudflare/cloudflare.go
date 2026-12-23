@@ -5,8 +5,8 @@ package cloudflare
 
 import (
 	_ "embed"
-	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -42,7 +42,9 @@ func (r Ranges) Contains(address netip.Addr) bool {
 }
 
 const (
-	minRanges, maxRanges = 10, 200
+	// Cloudflare has 15 ranges of IPv4 and 7 of IPv6.
+	minRanges4, minRanges6 = 8, 4
+	maxRanges              = 200
 
 	// The broadest range that is credible. Those of Cloudflare have at least 13 and
 	// 29 bits.
@@ -63,15 +65,14 @@ var internal = []netip.Prefix{
 func Parse(v4, v6 string) (Ranges, error) {
 	var ranges Ranges
 	for _, list := range []struct {
+		name    string
 		text    string
 		is4     bool
 		minBits int
-	}{{v4, true, minBits4}, {v6, false, minBits6}} {
-		lines := strings.Fields(list.text)
-		if len(lines) == 0 {
-			return nil, errors.New("a list is empty")
-		}
-		for _, line := range lines {
+		least   int
+	}{{"IPv4", v4, true, minBits4, minRanges4}, {"IPv6", v6, false, minBits6, minRanges6}} {
+		found := map[netip.Prefix]bool{}
+		for line := range strings.FieldsSeq(list.text) {
 			network, err := netip.ParsePrefix(line)
 			switch {
 			case err != nil || network != network.Masked() || network.Addr().Is4() != list.is4 || network.Addr().Is4In6():
@@ -81,15 +82,16 @@ func Parse(v4, v6 string) (Ranges, error) {
 			case slices.ContainsFunc(internal, network.Overlaps):
 				return nil, fmt.Errorf("the range %s has internal addresses", network)
 			}
-			ranges = append(ranges, network)
+			found[network] = true
 		}
+		if len(found) < list.least {
+			return nil, fmt.Errorf("there are only %d ranges of %s", len(found), list.name)
+		}
+		ranges = slices.AppendSeq(ranges, maps.Keys(found))
 	}
 	if len(ranges) > maxRanges {
 		return nil, fmt.Errorf("there are %d ranges, too many", len(ranges))
 	}
 	slices.SortFunc(ranges, netip.Prefix.Compare)
-	if ranges = slices.Compact(ranges); len(ranges) < minRanges {
-		return nil, fmt.Errorf("there are only %d ranges", len(ranges))
-	}
 	return ranges, nil
 }

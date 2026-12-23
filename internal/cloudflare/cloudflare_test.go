@@ -1,6 +1,7 @@
 package cloudflare
 
 import (
+	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
@@ -47,6 +48,10 @@ func TestParse(t *testing.T) {
 		t.Errorf("in another order: %v, %v", again, err)
 	}
 
+	many := ""
+	for i := range 200 {
+		many += fmt.Sprintf("\n198.51.%d.0/24", i)
+	}
 	for name, lists := range map[string][2]string{
 		"empty":                {"", ""},
 		"no IPv4":              {"", v6},
@@ -68,8 +73,9 @@ func TestParse(t *testing.T) {
 		"internal addresses":   {v4 + "\n10.1.0.0/16", v6},
 		"internal ones inside": {v4 + "\n192.160.0.0/11", v6},
 		"internal IPv6":        {v4, v6 + "fd00::/32\n"},
-		"too few":              {"198.51.100.0/24\n203.0.113.0/24", v6},
-		"too many":             {v4 + "\n" + strings.Repeat("198.51.100.0/24\n", 500), v6},
+		"too few of IPv4":      {strings.Join(strings.Split(v4, "\n")[:7], "\n"), v6},
+		"too few of IPv6":      {v4, strings.Join(strings.Split(v6, "\n")[:3], "\n")},
+		"too many":             {v4 + many, v6},
 	} {
 		if got, err := Parse(lists[0], lists[1]); err == nil {
 			t.Errorf("%s: %v", name, got)

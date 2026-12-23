@@ -16,7 +16,7 @@ import (
 const (
 	contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
-	maxBody = 64 << 10 // bytes in a request
+	maxBody = 64 << 10 // bytes in a request, unless its route has largeForm
 )
 
 // visit is what is known about a request besides the request itself.
@@ -51,7 +51,6 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	s.handler.ServeHTTP(w, r)
 }
 

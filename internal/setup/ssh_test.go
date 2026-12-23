@@ -497,7 +497,7 @@ func TestOnlySSHServerIsNotToBeStopped(t *testing.T) {
 }
 
 func TestLimitedSSHPortIsLeftAlone(t *testing.T) {
-	for _, limit := range []string{"ufw limit 22/tcp\n", "ufw limit 22/tcp comment 'mine'\n", "ufw limit 22\n"} {
+	for _, limit := range []string{"ufw limit 22/tcp\n", "ufw limit 22/tcp comment 'mine'\n", "ufw limit 22\n", "ufw limit log 22/tcp\n", "ufw allow log 22/tcp\n", "ufw limit log-all 22\n"} {
 		h := newHost(t)
 		h.rules, h.filtering = []string{limit}, true
 		h.mustSetup(answers())
@@ -525,6 +525,29 @@ func TestLimitedSSHPortIsLeftAlone(t *testing.T) {
 	h.mustSetup(answers())
 	if h.ran(ufw+" allow 443/tcp comment simple-panel: websites") < 0 {
 		t.Errorf("rules %v", h.rules)
+	}
+}
+
+// ufw would replace the rule, and with it the logging that the owner wants.
+func TestLoggingRulesAreLeftAlone(t *testing.T) {
+	h := newHost(t)
+	mine := []string{"ufw allow log 443/tcp\n", "ufw allow log-all 8443/tcp comment 'mine'\n"}
+	h.rules, h.filtering = slices.Clone(mine), true
+	h.mustSetup(answers())
+	for _, port := range []string{"443/tcp", "8443/tcp"} {
+		if slices.ContainsFunc(h.rules, func(r string) bool { return strings.HasPrefix(r, "ufw allow "+port) }) {
+			t.Errorf("rules %v", h.rules)
+		}
+	}
+
+	// It also closes its own old port if somebody has turned on logging for it.
+	h = newHost(t)
+	old := "ufw allow log 22/tcp comment 'simple-panel: SSH'\n"
+	h.rules, h.filtering = []string{old}, true
+	h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
+	h.sshdListens(650, 0, "/usr/sbin/sshd", 2222)
+	if err := h.firewall(t.Context()); err != nil || slices.Contains(h.rules, old) {
+		t.Errorf("%v, rules %v", err, h.rules)
 	}
 }
 

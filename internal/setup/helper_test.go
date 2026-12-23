@@ -584,7 +584,8 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 	case args[0] == "allow":
 		h.rules = append(h.rules, fmt.Sprintf("ufw allow %s comment '%s'\n", args[1], args[3]))
 	case args[0] == "delete":
-		rule := fmt.Sprintf("ufw allow %s comment '%s'\n", args[2], args[4])
+		comment := slices.Index(args, "comment")
+		rule := fmt.Sprintf("ufw %s comment '%s'\n", strings.Join(args[1:comment], " "), args[comment+1])
 		i := slices.Index(h.rules, rule)
 		if i < 0 {
 			h.t.Errorf("there is no rule for ufw %s", line)

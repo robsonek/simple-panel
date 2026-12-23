@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	ufwProgram = "/usr/sbin/ufw"
+	ufwProgram = firewall.Program
 
 	// firewallTag begins the comment of every rule of the panel. The agent knows its
 	// rules by nothing else, and touches no others.
@@ -35,70 +35,42 @@ const (
 	everybody = "everybody"
 )
 
-// ufwRule is a line of "ufw show added", which has the rules in the files of ufw.
-type ufwRule struct {
-	text    string // without "ufw " and the comment
-	action  string
-	comment string
-	rule    *api.FirewallRule // nil if it cannot be expressed as one
-}
-
-func (r ufwRule) own() bool {
-	return r.comment == firewallTag || strings.HasPrefix(r.comment, firewallTag+": ")
-}
-
-var (
-	ufwLine    = regexp.MustCompile(`^ufw ((allow|deny|reject|limit) .*?)(?: comment '(.*)')?$`)
-	ufwForAll  = regexp.MustCompile(`^\w+ (\d+)/(tcp|udp)$`)
-	ufwForSome = regexp.MustCompile(`^\w+ from (\S+) to any port (\d+) proto (tcp|udp)$`)
-)
-
-func parseUfw(added string) []ufwRule {
-	var rules []ufwRule
-	for line := range strings.Lines(added) {
-		m := ufwLine.FindStringSubmatch(strings.TrimSpace(line))
-		if m == nil {
-			continue // a headline, or a rule for routed traffic
-		}
-		r := ufwRule{text: m[1], action: m[2], comment: m[3]}
-		port, proto, from := "", "", ""
-		if m := ufwForAll.FindStringSubmatch(r.text); m != nil {
-			port, proto = m[1], m[2]
-		} else if m := ufwForSome.FindStringSubmatch(r.text); m != nil {
-			from, port, proto = m[1], m[2], m[3]
-		}
-		if number, err := ident.ParsePort(port); err == nil {
-			rule := api.FirewallRule{Port: number, Proto: proto}
-			network, err := ident.ParseNetwork(from)
-			if err == nil {
-				rule.From = &network
-			}
-			if from == "" || err == nil {
-				r.rule = &rule
-			}
-		}
-		rules = append(rules, r)
-	}
-	return rules
-}
-
 func (a *Agent) ufw(ctx context.Context, args ...string) (string, error) {
 	res, err := a.run.Run(ctx, sysrun.Cmd{Path: ufwProgram, Args: args})
 	return res.Stdout, withStderr(err)
 }
 
-func (a *Agent) ufwRules(ctx context.Context) ([]ufwRule, error) {
+// ufwRules returns the rules in the files of ufw.
+func (a *Agent) ufwRules(ctx context.Context) ([]firewall.Rule, error) {
 	added, err := a.ufw(ctx, "show", "added")
-	return parseUfw(added), err
+	rules := firewall.Parse(added)
+	for i, r := range rules {
+		rules[i].Own = r.Comment == firewallTag || strings.HasPrefix(r.Comment, firewallTag+": ")
+	}
+	return rules, err
 }
 
-// ufwArgs are the arguments for a rule after its action.
-func ufwArgs(r api.FirewallRule, comment string) []string {
-	args := []string{r.Port.String() + "/" + r.Proto}
-	if r.From != nil {
-		args = []string{"proto", r.Proto, "from", ufwSource(*r.From), "to", "any", "port", r.Port.String()}
+// ufwArgs are the arguments for a rule. log is that of a present one, or "".
+func ufwArgs(action, log string, r api.FirewallRule, comment string) []string {
+	args := []string{action}
+	if log != "" {
+		args = append(args, log)
+	}
+	if r.From == nil {
+		args = append(args, r.Port.String()+"/"+r.Proto)
+	} else {
+		args = append(args, "proto", r.Proto, "from", ufwSource(*r.From), "to", "any", "port", r.Port.String())
 	}
 	return append(args, "comment", comment)
+}
+
+// entries returns rules as the panel gets them.
+func entries(rules []firewall.Rule) []api.FirewallEntry {
+	list := make([]api.FirewallEntry, len(rules))
+	for i, r := range rules {
+		list[i] = r.FirewallEntry
+	}
+	return list
 }
 
 // ufwSource writes a network as ufw does: a single address without its length.
@@ -187,46 +159,50 @@ type firewallStep struct {
 }
 
 // planFirewall returns what brings the rules of the panel from present to wanted.
-func planFirewall(present []ufwRule, wanted []api.FirewallRule, fixed []api.FixedPort, p rpc.Progress) ([]firewallStep, error) {
+func planFirewall(present []firewall.Rule, wanted []api.FirewallRule, fixed []api.FixedPort, p rpc.Progress) ([]firewallStep, error) {
 	var steps []firewallStep
 	for _, r := range wanted {
 		if purpose, ok := isFixed(fixed, r.Port); ok {
 			return nil, rpc.Conflict(fmt.Sprintf("Port %s is used by this server itself (%s). The setup manages it, so it needs no rule here. If there is one, delete it; the port stays open.", r.Port, purpose))
 		}
 		name := describeRule(r)
-		add := firewallStep{append([]string{"allow"}, ufwArgs(r, firewallComment(r.Note))...), "Opening port " + name}
 		// For ufw there is only one rule about the same connections. It would change
 		// one that somebody else has made.
-		i := slices.IndexFunc(present, func(u ufwRule) bool { return u.rule != nil && u.rule.Same(r) })
+		i := slices.IndexFunc(present, func(u firewall.Rule) bool { return u.Is(r) })
+		closed, unclear := api.ClosedBy(entries(present), r)
+		if i >= 0 && !present[i].Own && present[i].Action != "allow" {
+			closed = present[i].Text
+		}
 		switch {
+		case closed != "" && (i < 0 || closed != present[i].Text || !present[i].Own):
+			return nil, rpc.Conflict(fmt.Sprintf("The firewall has another rule about port %s, which the panel has not made and leaves alone: %s", name, closed))
+		case unclear != "":
+			p(fmt.Sprintf("The panel cannot interpret this rule, which may keep port %s/%s closed: %s", r.Port, r.Proto, unclear))
+		}
+		switch comment := firewallComment(r.Note); {
 		case i < 0:
-			steps = append(steps, add)
-		case present[i].own():
-			if present[i].action != "allow" || present[i].comment != firewallComment(r.Note) {
-				steps = append(steps, add)
-			}
-		case present[i].action == "allow":
-			p(fmt.Sprintf("Port %s/%s is open already, by a rule that the panel has not made: ufw %s", r.Port, r.Proto, present[i].text))
-		default:
-			return nil, rpc.Conflict(fmt.Sprintf("The firewall has another rule about port %s, which the panel has not made and leaves alone: ufw %s", name, present[i].text))
+			steps = append(steps, firewallStep{ufwArgs("allow", "", r, comment), "Opening port " + name})
+		case !present[i].Own:
+			p(fmt.Sprintf("Port %s/%s is open already, by a rule that the panel has not made: %s", r.Port, r.Proto, present[i].Text))
+		case present[i].Action != "allow" || present[i].Comment != comment:
+			steps = append(steps, firewallStep{ufwArgs("allow", present[i].Log, r, comment), "Opening port " + name})
 		}
 	}
 	for _, u := range present {
-		if !u.own() || u.rule != nil && slices.ContainsFunc(wanted, u.rule.Same) {
+		if !u.Own || slices.ContainsFunc(wanted, u.Is) {
 			continue
 		}
-		if u.rule == nil {
-			p("This rule was changed outside of the panel and stays: ufw " + u.text)
+		if u.Rule == nil {
+			p("This rule was changed outside of the panel and stays: " + u.Text)
 			continue
 		}
-		name := describeRule(*u.rule)
-		if _, ok := isFixed(fixed, u.rule.Port); ok {
+		if _, ok := isFixed(fixed, u.Rule.Port); ok {
 			// SSH has moved to this port since. The rule goes on as one of the setup.
-			steps = append(steps, firewallStep{append([]string{"allow"}, ufwArgs(*u.rule, sshTag)...),
-				fmt.Sprintf("Port %s/%s stays open, because this server itself uses it now", u.rule.Port, u.rule.Proto)})
+			steps = append(steps, firewallStep{ufwArgs("allow", u.Log, *u.Rule, sshTag),
+				fmt.Sprintf("Port %s/%s stays open, because this server itself uses it now", u.Rule.Port, u.Rule.Proto)})
 			continue
 		}
-		steps = append(steps, firewallStep{append([]string{"delete", u.action}, ufwArgs(*u.rule, u.comment)...), "Closing port " + name})
+		steps = append(steps, firewallStep{append([]string{"delete"}, ufwArgs(u.Action, u.Log, *u.Rule, u.Comment)...), "Closing port " + describeRule(*u.Rule)})
 	}
 	return steps, nil
 }
@@ -311,14 +287,20 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, _ rpc.Progress) 
 	if status.Fixed, err = a.fixedPorts(ctx); err != nil {
 		return status, err
 	}
+	all := entries(rules)
 	for i, f := range status.Fixed {
-		status.Fixed[i].Open = slices.ContainsFunc(rules, func(u ufwRule) bool {
-			return (u.action == "allow" || u.action == "limit") && (u.text == u.action+" "+f.Port+"/"+f.Proto || u.text == u.action+" "+f.Port)
-		})
+		port, err := ident.ParsePort(f.Port)
+		if err != nil {
+			return status, err
+		}
+		r := api.FirewallRule{Port: port, Proto: f.Proto}
+		closed, unclear := api.ClosedBy(all, r)
+		status.Fixed[i].Open = closed == "" && slices.ContainsFunc(all, func(e api.FirewallEntry) bool { return e.Opens() && e.Covers(r) })
+		status.Fixed[i].Unclear = unclear
 	}
-	for _, u := range rules {
-		if !strings.HasPrefix(u.comment, setupTag) {
-			status.Rules = append(status.Rules, api.FirewallEntry{Text: "ufw " + u.text, Own: u.own(), Action: u.action, Rule: u.rule})
+	for i, r := range rules {
+		if !strings.HasPrefix(r.Comment, setupTag) {
+			status.Rules = append(status.Rules, all[i])
 		}
 	}
 	status.Services, err = a.services()

@@ -133,6 +133,9 @@ func (s AccessSpec) Check(names []ident.Domain) *AccessError {
 		}
 		blocked[network] = true
 	}
+	if family := ident.CoveredFamily(s.BlockedIPs); family != "" {
+		return &AccessError{FieldBlocked, len(s.BlockedIPs) - 1, fmt.Errorf("together these cover every %s address, so nobody with one could open the site", family)}
+	}
 	if s.BasicAuth != nil {
 		if err := s.BasicAuth.check(); err != nil {
 			return &AccessError{Field: FieldUser, Reason: err}

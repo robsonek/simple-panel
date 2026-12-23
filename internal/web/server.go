@@ -104,7 +104,7 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/tls/mode", s.changeTLSMode)
 	s.handle("POST /sites/{id}/tls/upload", s.uploadCertificate)
 	s.handle("GET /sites/{id}/access", s.siteAccessPage)
-	s.handle("POST /sites/{id}/access", s.changeAccess)
+	s.handle("POST /sites/{id}/access", s.changeAccess, largeForm(maxAccessBody))
 	s.handle("GET /sites/{id}/access/cloudflare", s.siteCloudflare)
 	s.handle("POST /sites/{id}/access/password", s.setSitePassword)
 	s.handle("POST /sites/{id}/access/password/delete", s.removeSitePassword)
@@ -160,12 +160,17 @@ type route struct {
 	destructive string   // what the user has to confirm, empty if nothing
 	unechoed    []string // fields that the confirmation page must not repeat
 	prepare     prepare
+	maxBody     int64
 }
 
 type routeOption func(*route)
 
 // public makes a route available without a session.
 func public(rt *route) { rt.public = true }
+
+// largeForm lets the requests to a route have more than maxBody bytes. nginx has a
+// limit as well, see panel.conf.
+func largeForm(bytes int64) routeOption { return func(rt *route) { rt.maxBody = bytes } }
 
 // destructive makes a POST route ask for a fresh code before every request that
 // reaches the handler. The text says what the code confirms, for example
@@ -199,7 +204,7 @@ func prepared(p prepare) routeOption {
 // handle registers a route. All routes go through it. Without options, a route
 // needs a session.
 func (s *server) handle(pattern string, h handler, options ...routeOption) {
-	rt := route{pattern: pattern}
+	rt := route{pattern: pattern, maxBody: maxBody}
 	for _, option := range options {
 		option(&rt)
 	}
@@ -222,6 +227,7 @@ func (s *server) serve(rt route, h handler, w http.ResponseWriter, r *http.Reque
 		}
 		visitOf(r).session = session
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, rt.maxBody)
 	if err := parseForm(r); err != nil {
 		return err
 	}

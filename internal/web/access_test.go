@@ -146,6 +146,7 @@ func TestAccessErrorsAreAtTheirFieldsAndKeepWhatWasTyped(t *testing.T) {
 		{"redirects", "/.well-known/acme-challenge/x /y", "Line 1: This path belongs to the certificates"},
 		{"redirects", "/<script> /y", "Line 1: The old path can only have"},
 		{"blocked", "192.0.2.7\nexample.com", `Invalid address "example.com"`},
+		{"blocked", "192.0.2.7 ::/1 8000::/1", "Together these cover every IPv6 address, so nobody with one could open the site"},
 		{"blocked", "0.0.0.0/0", "0.0.0.0/0 covers every address, so nobody could open the site"},
 	} {
 		res := p.save(p.get(p.path), tt.field, tt.value, "http3", "on")
@@ -224,12 +225,12 @@ func TestBlockingYourselfNeedsASecondLook(t *testing.T) {
 	if form := res.form(p.path); form.Get("blocked") != "192.0.2.0/24" || !form.Has("http3") {
 		t.Errorf("form %q", form)
 	}
-	// The answer is about this question only.
-	other := p.save(res, "blocked", "192.0.2.1")
-	if other.StatusCode != 200 || p.jobs() != jobs {
-		t.Errorf("another range: %d", other.StatusCode)
+	// The answer is about this kind of question only.
+	p.names = api.CloudflareNames{Unknown: []string{"a.example"}}
+	if other := p.save(res, "cloudflare_only", "on"); other.StatusCode != 200 || p.jobs() != jobs {
+		t.Errorf("another question: %d", other.StatusCode)
 	}
-	if res := p.save(other); res.StatusCode != 303 {
+	if res := p.save(res, "blocked", "192.0.2.1"); res.StatusCode != 303 {
 		t.Fatalf("saved anyway: %d %s", res.StatusCode, res.text())
 	}
 	p.finish(store.JobSucceeded, "")
@@ -248,11 +249,13 @@ func TestCloudflareOnlyWarnsIfTheDNSLeadsElsewhere(t *testing.T) {
 		t.Fatalf("%d", res.StatusCode)
 	}
 	wantText(t, "the question", res, "a.example leads to 203.0.113.5", "www.a.example has no DNS record", "nobody can open the site")
+	// Many names have several addresses, in another order every time.
+	p.names.Elsewhere[0].Addresses[0] = netip.MustParseAddr("203.0.113.6")
 	if res := p.save(res); res.StatusCode != 303 || !p.access().CloudflareOnly {
 		t.Fatalf("saved anyway: %d", res.StatusCode)
 	}
 	p.finish(store.JobSucceeded, "")
-	wantText(t, "the state", p.get(p.path+"/cloudflare"), "a.example leads to 203.0.113.5", "nobody can open")
+	wantText(t, "the state", p.get(p.path+"/cloudflare"), "a.example leads to 203.0.113.6", "nobody can open")
 	if !strings.Contains(p.get(p.path).body, `hx-get="`+p.path+`/cloudflare"`) {
 		t.Error("the tab does not load the state")
 	}
@@ -265,6 +268,7 @@ func TestCloudflareOnlyWarnsIfTheDNSLeadsElsewhere(t *testing.T) {
 	p.save(p.get(p.path), "cloudflare_only", "-")
 	p.finish(store.JobSucceeded, "")
 	p.names = api.CloudflareNames{Unknown: []string{"a.example"}}
+	wantText(t, "the state before", p.get(p.path+"/cloudflare"), "Wait with this until every name of the site leads to Cloudflare. a.example could not be looked up")
 	wantText(t, "no answer", p.save(p.get(p.path), "cloudflare_only", "on"), "a.example could not be looked up")
 	p.namesErr = errors.New("broken")
 	wantText(t, "no agent", p.save(p.get(p.path), "cloudflare_only", "on"), "could not be checked")
@@ -400,5 +404,29 @@ func TestPasswordOverHTTPIsWarnedAbout(t *testing.T) {
 	p.redirect = true
 	if strings.Contains(p.get(p.path).text(), warning) {
 		t.Error("a warning with https")
+	}
+}
+
+// What the form promises has to fit, also if every character is sent encoded.
+func TestTheLargestAccessForm(t *testing.T) {
+	p := newAccessPanel(t)
+	var redirects, blocked []string
+	for i := range api.MaxRedirects {
+		from := fmt.Sprintf("/%03d", i)
+		redirects = append(redirects, from+strings.Repeat("@", 255-len(from))+" /"+strings.Repeat("@", 499)+" 302")
+	}
+	for i := range api.MaxBlockedIPs {
+		blocked = append(blocked, fmt.Sprintf("2001:db8:1111:2222:3333:4444:%x:0/127", 0x1000+i))
+	}
+	res := p.save(p.get(p.path), "redirects", strings.Join(redirects, "\r\n"), "blocked", strings.Join(blocked, "\r\n"))
+	if res.StatusCode != 303 || len(p.access().Redirects) != api.MaxRedirects || len(p.access().BlockedIPs) != api.MaxBlockedIPs {
+		t.Errorf("%d %.300s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.post(p.path, "version", p.version(), "redirects", strings.Repeat("x", maxAccessBody)); res.StatusCode != 413 {
+		t.Errorf("an even larger form: %d", res.StatusCode)
+	}
+	if res := p.post(p.path+"/password", "version", p.version(), "user", strings.Repeat("x", maxBody)); res.StatusCode != 413 {
+		t.Errorf("a large form of the other kind: %d", res.StatusCode)
 	}
 }

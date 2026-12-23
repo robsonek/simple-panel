@@ -3,6 +3,7 @@ package ident
 import (
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 )
 
@@ -41,4 +42,37 @@ func CheckNetwork(network netip.Prefix) error {
 		return ErrEverybody
 	}
 	return nil
+}
+
+// CoveredFamily returns "IPv4" or "IPv6" if networks together cover every address
+// of that kind, and "" otherwise.
+func CoveredFamily(networks []netip.Prefix) string {
+	byBits := map[int][]netip.Prefix{}
+	seen := map[netip.Prefix]bool{}
+	add := func(network netip.Prefix) {
+		if !seen[network] {
+			seen[network] = true
+			byBits[network.Bits()] = append(byBits[network.Bits()], network)
+		}
+	}
+	for _, network := range networks {
+		add(network)
+	}
+	// Two halves make a whole, from the smallest networks up.
+	for bits := 128; bits > 0; bits-- {
+		for _, half := range byBits[bits] {
+			whole := netip.PrefixFrom(half.Addr(), bits-1).Masked()
+			if !slices.ContainsFunc(byBits[bits], func(other netip.Prefix) bool { return other != half && whole.Contains(other.Addr()) }) {
+				continue
+			}
+			add(whole)
+		}
+	}
+	for _, network := range byBits[0] {
+		if network.Addr().Is4() {
+			return "IPv4"
+		}
+		return "IPv6"
+	}
+	return ""
 }

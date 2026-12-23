@@ -4,15 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
-const ufw = "/usr/sbin/ufw"
+const ufw = firewall.Program
 
 // firewall lets in SSH, the websites and the panel. Rules that exist already
 // stay.
@@ -138,13 +139,21 @@ func (s *Setup) closeOldSSH(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, m := range ownSSHRule.FindAllStringSubmatch(present, -1) {
-		if port, err := strconv.Atoi(m[1]); err != nil || slices.Contains(used, port) {
+	for _, r := range firewall.Parse(present) {
+		if r.Comment != comment(sshPurpose) || r.Action != "allow" || r.Rule == nil || r.Rule.From != nil || r.Rule.Proto != "tcp" {
 			continue
 		}
-		s.note("Closing port " + m[1] + "/tcp, which SSH no longer uses. Run \"simple-panel setup\" before you reload SSH with another port")
+		number := r.Rule.Port.String()
+		if port, err := strconv.Atoi(number); err != nil || slices.Contains(used, port) {
+			continue
+		}
+		s.note("Closing port " + number + "/tcp, which SSH no longer uses. Run \"simple-panel setup\" before you reload SSH with another port")
 		// With the comment, so that it never hits a rule of the owner.
-		if _, err := s.command(ctx, ufw, "delete", "allow", m[1]+"/tcp", "comment", comment(sshPurpose)); err != nil {
+		args := []string{"delete", "allow", number + "/tcp", "comment", comment(sshPurpose)}
+		if r.Log != "" {
+			args = slices.Insert(args, 2, r.Log)
+		}
+		if _, err := s.command(ctx, ufw, args...); err != nil {
 			return err
 		}
 	}
@@ -154,8 +163,6 @@ func (s *Setup) closeOldSSH(ctx context.Context) error {
 const sshPurpose = "SSH"
 
 func comment(purpose string) string { return "simple-panel: " + purpose }
-
-var ownSSHRule = regexp.MustCompile(`(?m)^ufw allow (\d+)/tcp comment '` + comment(sshPurpose) + `'$`)
 
 // open adds those rules that are missing.
 func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error {
@@ -178,15 +185,13 @@ func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error
 // hasRule looks for a rule that lets in a port, given as "22/tcp", in the output of
 // "ufw show added". For SSH the owner may have chosen to limit the connections.
 func hasRule(added, purpose, port string) bool {
-	for line := range strings.Lines(added) {
-		rule, _, _ := strings.Cut(strings.TrimSpace(line), " comment ")
-		if rule == "ufw allow "+port {
-			return true
+	text, proto, _ := strings.Cut(port, "/")
+	number, err := strconv.Atoi(text)
+	return err == nil && slices.ContainsFunc(firewall.Parse(added), func(r firewall.Rule) bool {
+		m := r.Match
+		if m == nil || m.From != nil || !slices.Equal(m.Ports, []api.PortRange{{First: number, Last: number}}) {
+			return false
 		}
-		number, _, _ := strings.Cut(port, "/")
-		if purpose == sshPurpose && (rule == "ufw limit "+port || rule == "ufw limit "+number) {
-			return true
-		}
-	}
-	return false
+		return r.Action == "allow" && m.Proto == proto || r.Action == "limit" && purpose == sshPurpose && (m.Proto == proto || m.Proto == "")
+	})
 }
