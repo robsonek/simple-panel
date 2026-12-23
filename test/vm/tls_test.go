@@ -635,13 +635,17 @@ func checkNginxUpdate(t *testing.T) {
 		t.Error("a key can be uploaded through the old virtual host of the panel")
 	}
 
+	updated := func(times int) {
+		t.Helper()
+		eventually(t, "the journal says that nginx was updated", func() bool {
+			return strings.Count(journalOf(t, agentUnit), "nginx has the configuration of this version now") == times
+		})
+	}
 	pid := property(t, "nginx.service", "MainPID")
 	output(t, "/usr/bin/systemctl", "restart", agentUnit)
 	eventually(t, "nginx has the configuration of this version", inFile(conf, "limit_conn_zone $limited_site "))
 	eventually(t, "so has the panel", inFile(panel, "client_body_buffer_size "))
-	eventually(t, "the journal says so", func() bool {
-		return strings.Count(journalOf(t, agentUnit), "nginx has the main configuration of this version now") == 1
-	})
+	updated(1)
 	if now := property(t, "nginx.service", "MainPID"); now != pid {
 		t.Errorf("nginx was restarted, not reloaded: %s, then %s", pid, now)
 	}
@@ -649,8 +653,11 @@ func checkNginxUpdate(t *testing.T) {
 		t.Error("no key can be uploaded after the update")
 	}
 
-	// nginx really uses the new files: it serves the site from before and a new one,
-	// and the settings of the first are brought up to date like those of any other.
+	// The site from before looks like one of this version, although nobody has applied
+	// it since.
+	checkHealthy(t, old)
+
+	// nginx really uses the new files: it serves that site and a new one.
 	answers(old)
 	fresh := static("fresh.test")
 	mustApply(t, fresh)
@@ -658,6 +665,32 @@ func checkNginxUpdate(t *testing.T) {
 	mustApply(t, old)
 	checkHealthy(t, old)
 	answers(old)
+
+	// Units from before IPAddressDeny. nginx has to be restarted for another one.
+	const unit = "/etc/systemd/system/nginx.service.d/simple-panel.conf"
+	present, err := os.ReadFile(unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unit, regexp.MustCompile(`(?m)^IPAddressDeny=.*\n`).ReplaceAll(present, nil), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	output(t, "/usr/bin/systemctl", "restart", "nginx.service")
+	if denied := property(t, "nginx.service", "IPAddressDeny"); denied != "" {
+		t.Fatalf("nginx has the new unit already: %q", denied)
+	}
+	pid = property(t, "nginx.service", "MainPID")
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	updated(2)
+	if now := property(t, "nginx.service", "MainPID"); now == pid || now == "0" {
+		t.Errorf("nginx was not restarted: %s, then %s", pid, now)
+	}
+	if denied := property(t, "nginx.service", "IPAddressDeny"); !strings.Contains(denied, "169.254.0.0/16") {
+		t.Errorf("nginx may reach %q", denied)
+	}
+	answers(old)
+	checkHealthy(t, old)
 	if log, err := os.ReadFile("/var/log/simple-panel/nginx/error.log"); err != nil || strings.Contains(string(log), "[emerg]") {
 		t.Errorf("log of nginx: %v\n%s", err, log)
 	}

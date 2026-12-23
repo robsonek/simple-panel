@@ -253,8 +253,10 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.checkState(spec, accts); err != nil {
 		return struct{}{}, err
 	}
-	if err := a.checkProxy(spec); err != nil {
+	if problem, err := a.proxyProblem(spec); err != nil {
 		return struct{}{}, err
+	} else if problem != "" {
+		return struct{}{}, rpc.Conflict(problem)
 	}
 
 	p("Preparing the user and the directories of the site")
@@ -496,6 +498,12 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 		return state, nil
 	}
 	state.Exists = true
+	// The name servers can have gone since the site was applied.
+	if problem, err := a.proxyProblem(*spec); err != nil {
+		return state, err
+	} else if problem != "" && state.Attention == "" {
+		state.Attention = "The site cannot reach its target: " + problem + "."
+	}
 	state.Drift, err = a.drift(ctx, *spec)
 	return state, err
 }
