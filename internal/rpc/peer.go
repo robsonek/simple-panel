@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"net"
+	"sync"
 	"syscall"
 )
 
@@ -10,6 +11,10 @@ import (
 type peer struct {
 	conn net.Conn
 	raw  syscall.RawConn // nil for the in-memory connections of tests
+
+	// peeking is held by peek. On macOS, a second call at the same time is told that
+	// there is nothing to read.
+	peeking sync.Mutex
 }
 
 func newPeer(conn net.Conn) *peer {
@@ -27,7 +32,7 @@ func (p *peer) check() error {
 		return nil
 	}
 	var state error
-	if err := p.raw.Control(func(fd uintptr) { state = peek(fd) }); err != nil {
+	if err := p.raw.Control(func(fd uintptr) { state = p.peek(fd) }); err != nil {
 		return errClientLeft
 	}
 	return state
@@ -44,7 +49,7 @@ func (p *peer) wait() error {
 	}
 	var state error
 	err := p.raw.Read(func(fd uintptr) (done bool) {
-		state = peek(fd)
+		state = p.peek(fd)
 		return state != nil
 	})
 	if err != nil {
@@ -55,7 +60,9 @@ func (p *peer) wait() error {
 
 // peek looks at what waits on a socket. It reads nothing, so that every call sees
 // the same.
-func peek(fd uintptr) error {
+func (p *peer) peek(fd uintptr) error {
+	p.peeking.Lock()
+	defer p.peeking.Unlock()
 	for {
 		n, _, err := syscall.Recvfrom(int(fd), make([]byte, 1), syscall.MSG_PEEK|syscall.MSG_DONTWAIT)
 		switch {
