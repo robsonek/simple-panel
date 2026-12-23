@@ -8,7 +8,9 @@
 //	<- {"result":...}                     or {"error":{"code":"...","message":"..."}}
 //
 // The client keeps the connection open until it has the answer; closing it,
-// even in one direction, means that nobody waits for the operation any more.
+// even in one direction, means that nobody waits for the operation any more. A
+// client that closes only its own direction still gets the answer, from which it
+// learns whether the operation had started, see CallWithin.
 //
 // Anything after the request line makes the request invalid as long as the
 // operation has not started. Bytes that arrive later cannot undo that: like the
@@ -53,6 +55,10 @@ const (
 	CodeConflict  = "conflict"   // the request does not fit the present state
 	CodeFailed    = "failed"     // the operation went wrong
 	CodeUnknownOp = "unknown_op" // no such operation
+
+	// CodeNotStarted means that the operation was not started, and never will be:
+	// the client took the request back in time, or the agent is stopping.
+	CodeNotStarted = "not_started"
 )
 
 // Error is an error reported by the agent. Its message is meant for the user.

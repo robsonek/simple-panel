@@ -56,9 +56,10 @@ func Install(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...strin
 	return newWaiter(p).install(ctx, r, pkgs)
 }
 
-// Remove removes those of pkgs that are installed, keeping their configuration
-// files. apt also removes what depends on them. It waits and repairs like Install,
-// and like Install does not stop dpkg when ctx is cancelled. p may be nil.
+// Remove removes those of pkgs that are installed, completely or not, keeping their
+// configuration files. apt also removes what depends on them. It waits and repairs
+// like Install, and like Install does not stop dpkg when ctx is cancelled. p may be
+// nil.
 func Remove(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
 	return newWaiter(p).remove(ctx, r, pkgs)
 }
@@ -142,11 +143,12 @@ func (w *waiter) remove(ctx context.Context, r sysrun.Runner, pkgs []string) err
 	if len(pkgs) == 0 {
 		return nil
 	}
-	missing, err := notInstalled(ctx, r, pkgs)
+	states, err := States(ctx, r, pkgs...)
 	if err != nil {
 		return err
 	}
-	installed := slices.DeleteFunc(slices.Clone(pkgs), func(name string) bool { return slices.Contains(missing, name) })
+	// What an interrupted installation has left has files as well.
+	installed := slices.DeleteFunc(slices.Clone(pkgs), func(name string) bool { return !Present(states[name]) })
 	if len(installed) == 0 {
 		return nil
 	}

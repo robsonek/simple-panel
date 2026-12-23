@@ -495,7 +495,7 @@ func TestRefreshStopsAtABatchThatDoesNotComeBack(t *testing.T) {
 		"try-restart sp-fpm-a.service sp-fpm-b.service sp-fpm-c.service sp-fpm-d.service sp-fpm-e.service",
 		"try-restart sp-fpm-z.service",
 	})
-	want := "error: not restarting sp-fpm-f.service, sp-fpm-g.service: none of the sites of PHP 8.3 restarted before them came back"
+	want := "error: not restarting sp-fpm-f.service, sp-fpm-g.service: no site of PHP 8.3 that was restarted before them is known to run again"
 	if !slices.Contains(reported, want) {
 		t.Errorf("reported %q", reported)
 	}
@@ -503,6 +503,38 @@ func TestRefreshStopsAtABatchThatDoesNotComeBack(t *testing.T) {
 	did, _ = sites(4)
 	if !slices.Contains(did, "try-restart sp-fpm-f.service sp-fpm-g.service") {
 		t.Errorf("did %q", did)
+	}
+}
+
+// That systemd does not say how the services are is no proof that they run.
+func TestRefreshStopsWhenItCannotTellWhetherABatchRuns(t *testing.T) {
+	for name, failing := range map[string]string{"the first check": "try-restart sp-fpm-a", "the second one": "restart sp-fpm-e.service"} {
+		t.Run(name, func(t *testing.T) {
+			s := upgraded(t)
+			s.fail["systemctl restart sp-fpm-"] = "no"
+			for i, name := range []string{"a", "b", "c", "d", "e", "f"} {
+				unitOf(s, name, "8.3")
+				s.process("sp-fpm-"+name+".service", 11+i, replaced)
+			}
+			s.before = func(line string) {
+				if strings.Contains(line, "try-restart sp-fpm-a.service") {
+					for _, name := range []string{"a", "b", "c", "d", "e"} {
+						s.states["sp-fpm-"+name+".service"] = "failed failed"
+					}
+				}
+				if strings.Contains(line, failing) {
+					s.fail["systemctl show"] = "broken"
+				}
+			}
+			did, reported := s.refreshWithin()
+			if slices.Contains(did, "try-restart sp-fpm-f.service") {
+				t.Errorf("did %q", did)
+			}
+			all := strings.Join(reported, "\n")
+			if !strings.Contains(all, "error: cannot tell whether sp-fpm-") || !strings.Contains(all, "error: not restarting sp-fpm-f.service: no site") {
+				t.Errorf("reported %q", reported)
+			}
+		})
 	}
 }
 

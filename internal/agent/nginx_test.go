@@ -2,12 +2,16 @@ package agent
 
 import (
 	"errors"
+	"log/slog"
 	"maps"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
@@ -113,6 +117,9 @@ func TestUpdateNginxBaseAfterAnUpgrade(t *testing.T) {
 	if got := s.read(nginxConf); got != want {
 		t.Errorf("configuration:\n%s", got)
 	}
+	if got := s.read(PanelVhost); got != string(PanelVhostConf(ident.Domain{})) {
+		t.Errorf("virtual host of the panel:\n%s", got)
+	}
 	if !slices.Equal(s.lines(), []string{test, reload}) {
 		t.Errorf("ran %q", s.lines())
 	}
@@ -134,5 +141,168 @@ func TestUpdateNginxBaseAfterAnUpgrade(t *testing.T) {
 	s.fail["nginx -t"] = "nginx: [emerg] no"
 	if changed, err := s.updateNginxBase(t.Context()); changed || err == nil || !maps.Equal(before, s.snapshot()) {
 		t.Errorf("nginx refuses it: %v, %v", changed, err)
+	}
+}
+
+// nginx refuses to reload if a zone that it has gets another key, while "nginx -t"
+// finds nothing wrong. If this fails, give the zone a new name.
+func TestZonesKeepTheirKeys(t *testing.T) {
+	s := newServer(t)
+	want := map[string]string{
+		"sites": "$server_name", "site_requests": "$limited_site",
+		"panel_requests": "$binary_remote_addr", "panel_connections": "$binary_remote_addr",
+	}
+	got := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?m)^ *limit_(?:conn|req)_zone (\S+) zone=(\w+):`).FindAllStringSubmatch(s.read(nginxConf)+string(PanelVhostConf(ident.Domain{})), -1) {
+		got[m[2]] = m[1]
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("keys by zone: %v, want %v", got, want)
+	}
+}
+
+// The virtual host that the panel had before there were uploads lets nginx write a
+// private key to a temporary file.
+func TestUploadsWaitForTheVirtualHostOfThePanel(t *testing.T) {
+	s := newServer(t)
+	s.running[nginxService] = true
+	d := domain(t, "panel.example")
+	s.write(SetupPath, `{"Domain": "panel.example", "Email": "a@example.com", "Finished": true}`)
+	s.write(PanelVhost, strings.Replace(string(PanelVhostConf(d)), "client_body_buffer_size", "# client_body_buffer_size", 1))
+	site := staticSite(t, "a.test")
+	s.apply(site)
+	blocked := func() bool {
+		t.Helper()
+		state, err := s.tlsStatus(t.Context(), api.SiteRef{Domain: site.Domain}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.uploadTLS(t.Context(), api.TLSUpload{Domain: site.Domain, Certificate: "x", Key: "x"}, func(string) {})
+		var reported *rpc.Error
+		if refused := errors.As(err, &reported) && reported.Code == rpc.CodeConflict; refused != (state.UploadsBlocked != "") || refused && reported.Message != state.UploadsBlocked {
+			t.Errorf("status says %q, an upload gives %v", state.UploadsBlocked, err)
+		}
+		return state.UploadsBlocked != ""
+	}
+	if !blocked() {
+		t.Error("a key can be uploaded through the old virtual host")
+	}
+
+	s.fail["nginx -t"] = "nginx: [emerg] no"
+	if _, err := s.updateNginxBase(t.Context()); err == nil || !blocked() {
+		t.Errorf("after an update that failed: %v", err)
+	}
+	delete(s.fail, "nginx -t")
+	if changed, err := s.updateNginxBase(t.Context()); !changed || err != nil || blocked() {
+		t.Errorf("after the update: %v, %v", changed, err)
+	}
+	if got := s.read(PanelVhost); got != string(PanelVhostConf(d)) {
+		t.Errorf("virtual host of the panel:\n%s", got)
+	}
+
+	// nginx may not have read the new file if the agent was killed in between.
+	if err := s.mark(nginxMarker, markApply); err != nil {
+		t.Fatal(err)
+	}
+	if !blocked() {
+		t.Error("a key can be uploaded although the update was interrupted")
+	}
+}
+
+// The virtual hosts that an earlier version wrote count their requests in the zone
+// of that version. If they stayed, every site would seem to be changed by hand, and
+// the agent would no longer correct how it uses its certificate.
+func TestUpdateBringsTheSitesUpToDate(t *testing.T) {
+	const old, current = "    limit_conn sites 1000;\n", "    limit_conn site_requests 1000;\n"
+	s := newServer(t)
+	s.running[nginxService] = true
+	plain, edited, limited := staticSite(t, "plain.test"), staticSite(t, "edited.test"), staticSite(t, "limited.test")
+	for _, spec := range []api.SiteSpec{plain, edited, limited} {
+		s.apply(spec)
+	}
+	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+	s.write(PanelVhost, string(PanelVhostConf(ident.Domain{})))
+	want := s.snapshot()
+	outdate := func(spec api.SiteSpec, line, more string) {
+		t.Helper()
+		path := vhostPath(spec.Domain)
+		conf := strings.Replace(s.read(path), current, line, 1)
+		if conf == s.read(path) {
+			t.Fatalf("%s has no such line", path)
+		}
+		s.write(path, conf+more)
+	}
+	outdate(plain, old, "")
+	outdate(edited, old, "# mine\n")
+	outdate(limited, "    limit_conn sites 50;\n", "") // a limit of the administrator
+	before := s.snapshot()
+
+	s.reset()
+	s.fail["nginx -t"] = "nginx: [emerg] no"
+	if changed, err := s.updateNginxBase(t.Context()); changed || err == nil || !maps.Equal(before, s.snapshot()) {
+		t.Errorf("nginx refuses it: %v, %v", changed, err)
+	}
+	delete(s.fail, "nginx -t")
+	s.reset()
+	if changed, err := s.updateNginxBase(t.Context()); !changed || err != nil {
+		t.Fatalf("%v, %v", changed, err)
+	}
+	test, reload := "/usr/sbin/nginx -t -q -c /etc/simple-panel/nginx/nginx.conf", systemctl+" reload-or-restart nginx.service"
+	if !slices.Equal(s.lines(), []string{test, reload}) {
+		t.Errorf("ran %q, want one change", s.lines())
+	}
+
+	if state := s.status(plain); len(state.Drift) > 0 || state.Attention != "" {
+		t.Errorf("state of an untouched site: %+v", state)
+	}
+	if use, ok := s.usedCertificate(plain); !ok || use != s.chooseCertificate(plain) {
+		t.Errorf("used certificate %+v, %v", use, ok)
+	}
+	if got := s.read(vhostPath(edited.Domain)); got != want[vhostPath(edited.Domain)]+"# mine\n" {
+		t.Errorf("the edited file:\n%s", got)
+	}
+	if len(s.status(edited).Drift) == 0 {
+		t.Error("the edited file does not count as changed any more")
+	}
+	if got := s.read(vhostPath(limited.Domain)); got != before[vhostPath(limited.Domain)] {
+		t.Errorf("the file with another limit:\n%s", got)
+	}
+	s.reset()
+	if changed, err := s.updateNginxBase(t.Context()); changed || err != nil || len(s.lines()) > 0 {
+		t.Errorf("again: %v, %v, %q", changed, err, s.lines())
+	}
+}
+
+// Earlier versions gave nginx link-local name servers, which it cannot use now.
+func TestUpdateReplacesNameServersThatAreOutOfReach(t *testing.T) {
+	for resolv, want := range map[string]string{
+		"nameserver 192.0.2.1\n":       "192.0.2.1",
+		"nameserver 169.254.169.254\n": "",
+	} {
+		s := newServer(t)
+		s.running[nginxService] = true
+		spec := proxySite(t, "name.test", "http://app.example.com")
+		s.apply(spec)
+		s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+		s.write(nginxConf, strings.Replace(s.read(nginxConf), "resolver 127.0.0.53;", "resolver 169.254.169.254;", 1))
+		s.write("/etc/resolv.conf", resolv)
+		var log strings.Builder
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+		changed, err := s.updateNginxBase(t.Context())
+		slog.SetDefault(previous)
+		if !changed || err != nil {
+			t.Fatalf("%v, %v", changed, err)
+		}
+		if got := strings.Join(presentResolvers([]byte(s.read(nginxConf))), " "); got != want {
+			t.Errorf("name servers %q, want %q", got, want)
+		}
+		lost := want == ""
+		if got := strings.Contains(log.String(), "level=ERROR") && strings.Contains(log.String(), "name.test"); got != lost {
+			t.Errorf("logged %q", log.String())
+		}
+		if got := s.status(spec).Attention != ""; got != lost {
+			t.Errorf("attention %q", s.status(spec).Attention)
+		}
 	}
 }

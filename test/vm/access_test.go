@@ -227,6 +227,8 @@ func TestSiteAccess(t *testing.T) {
 	fake := serveCloudflare(t, ca)
 	a := webServer(t)
 	within(t, 60*time.Second, "nginx has the list of Cloudflare", inFile("/etc/simple-panel/nginx/cloudflare-ranges.conf", "198.51.100.0/24 1;"))
+	// The agent says so once nginx has been reloaded, which is after it wrote the file.
+	eventually(t, "the agent logs the change", func() bool { return strings.Contains(a.logged(), "address ranges of Cloudflare have changed") })
 	if n := strings.Count(a.logged(), "address ranges of Cloudflare have changed"); n != 1 || !strings.Contains(a.logged(), "added=\"[198.51.100.0/24 2001:db8:cf::/48]\"") {
 		t.Errorf("%d lines about the change:\n%s", n, a.logged())
 	}

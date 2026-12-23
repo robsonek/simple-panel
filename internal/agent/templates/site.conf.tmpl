@@ -107,7 +107,7 @@ server {
     ssl_certificate_key {{.Certificate}};
 {{- template "logs" .}}
     # Requests of this site at the same time; further ones get status 503.
-    limit_conn sites {{.Connections}};
+    limit_conn site_requests {{.Connections}};
 {{- template "guard" .}}
 {{- if .MainDomainOnly}}
     set $asked_name $host;

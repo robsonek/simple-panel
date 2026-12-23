@@ -7,6 +7,9 @@
 # the signed repository, see build-repo.sh, whose variables apply. It uploads
 # and pushes nothing and creates no tag; it says what to do.
 #
+# All of that happens in a clone that has nothing but that commit, so it makes no
+# difference what changes here meanwhile.
+#
 # The version must be higher than every published one.
 #
 # Must work with the bash 3.2 that ships with macOS.
@@ -25,21 +28,22 @@ debian=$(echo "$version" | tr - '~')
 [[ ${SP_REPO_URL:-} == https://* ]] || die "set SP_REPO_URL to the https address where the repository is served"
 
 cd "$(dirname "$0")/.."
-out=${SP_REPO_DIR:-$PWD/dist/repo}
-check_clean() {
-	local changes
-	changes=$(git status --porcelain)
-	[ -z "$changes" ] || die "these changes are not committed:
-$changes"
-}
-check_clean
+out=${SP_REPO_DIR:-dist/repo}
+[[ $out == /* ]] || out=$PWD/$out
 head=$(git rev-parse HEAD)
+changes=$(git status --porcelain)
+[ -z "$changes" ] || die "these changes are not committed:
+$changes"
 ! git rev-parse -q --verify "refs/tags/v$version" >/dev/null || die "the tag v$version exists already"
 for deb in "$out"/pool/main/s/simple-panel/simple-panel_"$debian"_*.deb; do
 	[ ! -e "$deb" ] || die "$version is already in the repository; publish a higher version"
 done
+packages=$PWD/dist/release/$version
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+git clone -q --no-checkout . "$work/source"
+cd "$work/source"
+git -c advice.detachedHead=false checkout -q --detach "$head"
 # Refuses keys that are not named by fingerprint or that gpg does not have. This
 # one file goes into the packages and, through build-repo.sh, into install.sh.
 scripts/keyring.sh "$work/keyring.asc"
@@ -80,11 +84,6 @@ expiring=$(gpg --batch --with-colons --show-keys "$work/keyring.asc" |
 
 make check || die "make check failed"
 
-# What is built must be what was checked.
-check_clean
-[ "$(git rev-parse HEAD)" = "$head" ] || die "HEAD changed while the checks ran; run this again"
-
-packages=dist/release/$version
 rm -rf "$packages"
 mkdir -p "$packages"
 # The package ships the keys that servers accept, so a release can change them.
@@ -93,7 +92,7 @@ cp "$work/keyring.asc" "$keyring"
 for arch in amd64 arm64; do
 	make deb "ARCH=$arch" "VERSION=$debian" "OUT=$packages" "KEYRING=$keyring"
 done
-SP_KEYRING=$keyring scripts/build-repo.sh "$packages"/simple-panel_"$debian"_*.deb
+SP_KEYRING=$keyring SP_REPO_DIR=$out scripts/build-repo.sh "$packages"/simple-panel_"$debian"_*.deb
 
 cat <<MSG
 

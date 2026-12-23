@@ -126,7 +126,7 @@ func (a *Agent) brokenPHP(ctx context.Context) ([]ident.PHPVersion, error) {
 	for _, version := range ident.PHPVersions() {
 		present, complete := false, true
 		for _, name := range apt.PHPPackages(version) {
-			present = present || states[name] == "installed" || apt.Broken(states[name])
+			present = present || apt.Present(states[name])
 			complete = complete && states[name] == "installed"
 		}
 		if present && (!complete || apt.Broken(states["php"+version.String()+"-common"])) {

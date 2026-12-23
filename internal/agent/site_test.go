@@ -1009,3 +1009,58 @@ func TestListPHP(t *testing.T) {
 		t.Errorf("listPHP = %v, %v", list.Versions, err)
 	}
 }
+
+// nginx may not talk to link-local name servers, so with those alone a proxy to a
+// name would only ever answer with errors.
+func TestApplyProxyNeedsANameServer(t *testing.T) {
+	s := newServer(t)
+	s.write("/etc/resolv.conf", "nameserver 169.254.169.254\n")
+	if err := s.ensureNginxBase(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	s.apply(proxySite(t, "address.test", "http://127.0.0.1:3000"))
+	before := s.snapshot()
+	_, err := s.applySite(t.Context(), proxySite(t, "name.test", "http://app.example.com"), func(string) {})
+	var reported *rpc.Error
+	if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict || !strings.Contains(reported.Message, "resolv.conf") {
+		t.Errorf("error = %v", err)
+	}
+	if !maps.Equal(before, s.snapshot()) {
+		t.Error("something was written")
+	}
+
+	// The configuration of an earlier version may name such a server.
+	if got := presentResolvers([]byte("http {\n    resolver 169.254.169.254 192.0.2.1 [2001:db8::53] [fe80::1];\n")); strings.Join(got, " ") != "192.0.2.1 [2001:db8::53]" {
+		t.Errorf("present name servers = %q", got)
+	}
+}
+
+// The name servers can go while a proxy to a name exists: then its state says so.
+func TestAProxyThatLosesItsNameServer(t *testing.T) {
+	s := newServer(t)
+	named, address := proxySite(t, "name.test", "http://app.example.com"), proxySite(t, "address.test", "http://127.0.0.1:3000")
+	disabled := proxySite(t, "off.test", "http://app.example.com")
+	disabled.Enabled = false
+	for _, spec := range []api.SiteSpec{named, address, disabled} {
+		s.apply(spec)
+	}
+	if state := s.status(named); state.Attention != "" {
+		t.Fatalf("attention %q", state.Attention)
+	}
+	s.write("/etc/resolv.conf", "nameserver 169.254.169.254\n")
+	var said []string
+	if err := s.ensureNginxBase(t.Context(), func(m string) { said = append(said, m) }); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(said, func(m string) bool { return strings.HasPrefix(m, "Warning: ") && strings.HasSuffix(m, ": name.test") }) {
+		t.Errorf("said %q", said)
+	}
+	if state := s.status(named); !strings.Contains(state.Attention, "resolv.conf") || len(state.Drift) > 0 {
+		t.Errorf("state %+v", state)
+	}
+	for _, spec := range []api.SiteSpec{address, disabled} {
+		if state := s.status(spec); state.Attention != "" {
+			t.Errorf("%s: attention %q", spec.Domain, state.Attention)
+		}
+	}
+}

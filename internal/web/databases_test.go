@@ -265,9 +265,12 @@ func TestDatabaseFormsThatAreRefused(t *testing.T) {
 			409, "The database a_example already exists.", "refused"},
 		{"failure", func(rpc.Progress) (any, error) { return nil, rpc.Failed("MariaDB did not set up the database", nil) },
 			502, "MariaDB did not set up the database.", "failed"},
-		// Waiting for its turn, the agent says nothing.
-		{"busy", func(rpc.Progress) (any, error) { time.Sleep(time.Second); return nil, nil },
-			503, "busy with another change", "agent busy"},
+		{"busy", func(rpc.Progress) (any, error) {
+			return nil, &rpc.Error{Code: rpc.CodeNotStarted, Message: "the client left before the operation started"}
+		}, 503, "busy with another change", "agent busy"},
+		// That there was no progress does not prove that nothing has begun.
+		{"silent", func(rpc.Progress) (any, error) { time.Sleep(time.Second); return nil, nil },
+			502, "not known whether", "unknown"},
 		{"no answer", func(progress rpc.Progress) (any, error) {
 			progress("Creating")
 			time.Sleep(time.Second)
@@ -461,10 +464,10 @@ func TestATakenDatabaseNameStaysInTheForm(t *testing.T) {
 	}
 }
 
-// What the agent does after it has begun gets the full time again: the wait for
-// another change must not eat into it, or a password would change after the page
-// has said that the outcome is unknown.
-func TestTheWaitForTheAgentStartsAgainWhenItBegins(t *testing.T) {
+// The agent has the full time from when it begins, which can be at the last moment.
+// Otherwise a password would change after the page has said that the outcome is
+// unknown.
+func TestAnAgentThatBeginsLateIsWaitedFor(t *testing.T) {
 	p := newDBPanel(t)
 	_, path, page := p.open("a.example", "kind", "static")
 	p.databaseTimeout = 500 * time.Millisecond

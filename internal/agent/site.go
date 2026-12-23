@@ -263,6 +263,11 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.checkState(spec, accts); err != nil {
 		return struct{}{}, err
 	}
+	if problem, err := a.proxyProblem(spec); err != nil {
+		return struct{}{}, err
+	} else if problem != "" {
+		return struct{}{}, rpc.Conflict(problem)
+	}
 
 	p("Preparing the user and the directories of the site")
 	uid, err := a.ensureAccount(ctx, accts, spec.User, spec.Domain)
@@ -307,6 +312,13 @@ func (a *Agent) ensureSiteDirs(spec api.SiteSpec, uid int) error {
 	}
 	if err := a.ensureDir(filepath.Dir(certificatePath(spec.Domain)), 0o700, 0, 0); err != nil {
 		return err
+	}
+	// The setup of an earlier version did not make this one. The agent does when it
+	// starts, but a site must not depend on whether that has worked.
+	if spec.Access.BasicAuth != nil {
+		if err := a.ensureDir(passwordDir, 0o711, 0, 0); err != nil {
+			return err
+		}
 	}
 	// The site may read its logs, but only write to the one for PHP.
 	if err := a.ensureDir(siteLogs(spec.Domain), 0o750, 0, uid); err != nil {
@@ -550,6 +562,12 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 		return state, nil
 	}
 	state.Exists = true
+	// The name servers can have gone since the site was applied.
+	if problem, err := a.proxyProblem(*spec); err != nil {
+		return state, err
+	} else if problem != "" && state.Attention == "" {
+		state.Attention = "The site cannot reach its target: " + problem + "."
+	}
 	state.Drift, err = a.drift(ctx, *spec)
 	return state, err
 }

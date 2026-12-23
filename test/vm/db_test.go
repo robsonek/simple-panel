@@ -13,11 +13,13 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
 // sql runs statements as root.
@@ -447,5 +449,41 @@ func TestNewPasswordWhileTheSiteHoldsALock(t *testing.T) {
 		if !strings.Contains(dump, want) {
 			t.Errorf("the dump lacks %q: %s", want, dump)
 		}
+	}
+}
+
+// While a command of root changes the server, a new password has to wait. If the
+// panel gives up meanwhile, the password must not change later: nobody would have
+// the new one.
+func TestNewPasswordThatWasGivenUp(t *testing.T) {
+	webServer(t)
+	site := phpSpec(t, "late.test", "8.4")
+	mustApply(t, site)
+	name := parse(t, ident.ParseDBName, "late")
+	ref := api.DBRef{Site: site.Domain, Name: name}
+	secret, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: site.Domain, Name: name, User: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.OpenFile("/run/simple-panel-agent.lock", os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call[api.DBSecret](t, api.OpDBResetPassword, ref, giveUpEnv+"=1s"); err == nil || !strings.Contains(err.Error(), rpc.CodeNotStarted) {
+		t.Errorf("the request that was taken back: %v", err)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Second)
+	if out := client(t, site, "socket", "late", secret.Password, "SELECT 1;"); strings.TrimSpace(out) != "1" {
+		t.Errorf("the password has changed although the agent said that nothing was started: %q", out)
+	}
+	if fresh, err := call[api.DBSecret](t, api.OpDBResetPassword, ref, giveUpEnv+"=10s"); err != nil || fresh.Password == "" {
+		t.Errorf("the next request: %v", err)
 	}
 }

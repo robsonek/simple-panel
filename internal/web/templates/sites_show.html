@@ -4,14 +4,13 @@
 {{if .Requested -}}
 <p>The settings below were requested. The server may still use earlier ones{{if .Deleting}}, or have deleted parts of the site{{end}}.</p>
 {{- end}}
-<div class="card">
+<div class="card form-card">
   <section class="card-body">
     <h2>{{if .Requested}}Requested addresses{{else}}Addresses{{end}}</h2>
     <ul class="addresses">
-      <li><a href="https://{{.Spec.Domain}}">https://{{.Spec.Domain}}</a></li>
-      {{range .Spec.Aliases}}<li><a href="https://{{.}}">https://{{.}}</a></li>
+      {{template "addresses-of" .Spec.Domain}}
+      {{range .Spec.Aliases}}{{template "addresses-of" .}}
       {{end -}}
-      <li><a href="http://{{.Spec.Domain}}">http://{{.Spec.Domain}}</a></li>
     </ul>
     <div class="tls-summary"{{if ne .Status "working"}} hx-get="/sites/{{.ID}}/tls/summary" hx-trigger="load"{{end}}>
       <p class="mb-0"><a href="/sites/{{.ID}}/tls">Show the certificate</a></p>
@@ -65,4 +64,11 @@
 {{with .Repair -}}
 <form class="message" method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">Apply the settings again</button></form>
 {{- end}}
+{{- end}}
+
+{{/* The site answers for every one of its names with and without encryption.
+     Argument: the name. */}}
+{{define "addresses-of" -}}
+<li><a href="https://{{.}}">https://{{.}}</a></li>
+<li><a href="http://{{.}}">http://{{.}}</a></li>
 {{- end}}

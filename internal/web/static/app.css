@@ -150,12 +150,41 @@ body {
 	padding-top: 3rem;
 }
 
-.narrow {
-	max-width: 30rem;
-}
+/* On a wide screen the heading of a section stands on the left, and what
+   belongs to it fills the rest of the card. Sections without a heading line up
+   with the others of their card. A card without any heading keeps its whole
+   width. */
+@media (min-width: 992px) {
+	:is(.narrow .card, .form-card.card):has(h2) .card-body,
+	.narrow .card-body:has(> h2) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+		column-gap: 2rem;
+		align-content: start;
 
-.form-card {
-	max-width: 42rem;
+		> * {
+			grid-column: 2;
+			min-width: 0;
+		}
+
+		> h2 {
+			grid-column: 1;
+			grid-row: 1 / span 50;
+		}
+
+		> :is(.status, .btn) {
+			justify-self: start;
+		}
+
+		> :last-child {
+			margin-bottom: 0;
+		}
+
+		/* Margins do not collapse in a grid. */
+		> p:not(.message, .form-hint) + :is(.message, .form-hint) {
+			margin-top: 0;
+		}
+	}
 }
 
 .page-head {

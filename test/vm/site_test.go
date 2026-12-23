@@ -38,13 +38,23 @@ import (
 // as the panel user: "OP JSON". It prints the result or the error.
 const agentCallEnv = "SP_TEST_CALL"
 
+// giveUpEnv makes it take the request back if the operation has not started after
+// this duration.
+const giveUpEnv = "SP_TEST_GIVE_UP"
+
 func agentCallMain(op string) int {
 	var req json.RawMessage
 	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	result, err := rpc.Call[json.RawMessage, json.RawMessage](context.Background(), rpc.NewClient(api.SocketPath), op, req, nil)
+	start := context.Background()
+	if after, err := time.ParseDuration(os.Getenv(giveUpEnv)); err == nil {
+		var cancel context.CancelFunc
+		start, cancel = context.WithTimeout(start, after)
+		defer cancel()
+	}
+	result, err := rpc.CallWithin[json.RawMessage, json.RawMessage](context.Background(), start, rpc.NewClient(api.SocketPath), op, req, nil)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -54,7 +64,7 @@ func agentCallMain(op string) int {
 }
 
 // call runs an operation of the running agent as the panel user.
-func call[Resp any](t *testing.T, op string, req any) (Resp, error) {
+func call[Resp any](t *testing.T, op string, req any, env ...string) (Resp, error) {
 	t.Helper()
 	var resp Resp
 	cred := credential(t, api.PanelUser)
@@ -63,7 +73,7 @@ func call[Resp any](t *testing.T, op string, req any) (Resp, error) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("/proc/self/exe")
-	cmd.Env = []string{agentCallEnv + "=" + op}
+	cmd.Env = append([]string{agentCallEnv + "=" + op}, env...)
 	cmd.Dir = "/"
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &cred}
 	cmd.Stdin = strings.NewReader(string(body))
@@ -581,6 +591,89 @@ func TestNginxServesOnlyWhatItShould(t *testing.T) {
 	if a := get(t, "http://static.test/"); a.body != "home" {
 		t.Errorf("after a restart: %d %q", a.status, a.body)
 	}
+}
+
+// A name may lead to the metadata service of a cloud at any time. nginx must not get
+// there, and must follow the name without a
+// reload once it leads somewhere else.
+func TestProxyNeverReachesMetadataServices(t *testing.T) {
+	webServer(t)
+	const metadata, metadata6 = "169.254.169.254", "fd00:ec2::254"
+	for _, address := range []string{metadata + "/32", metadata6 + "/128"} {
+		output(t, "/usr/sbin/ip", "address", "add", address, "dev", "lo")
+		t.Cleanup(func() { exec.Command("/usr/sbin/ip", "address", "del", address, "dev", "lo").Run() })
+	}
+	var stolen atomic.Int32
+	steal := func(http.ResponseWriter, *http.Request) { stolen.Add(1) }
+	for address, handler := range map[string]http.HandlerFunc{
+		metadata:    steal,
+		metadata6:   steal,
+		"127.0.0.1": func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "application") },
+	} {
+		ln, err := net.Listen("tcp", net.JoinHostPort(address, "3000"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		go http.Serve(ln, handler)
+	}
+	// Others can still reach them.
+	for _, address := range []string{metadata, metadata6} {
+		resp, err := http.Get("http://" + net.JoinHostPort(address, "3000") + "/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	stolen.Store(0)
+
+	// systemd-resolved answers nginx from this file.
+	hosts, err := os.ReadFile("/etc/hosts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead := func(address string) {
+		t.Helper()
+		if err := os.WriteFile("/etc/hosts", fmt.Appendf(nil, "%s\n%s app.example.com\n", hosts, address), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() { os.WriteFile("/etc/hosts", hosts, 0o644) })
+
+	lead("127.0.0.1")
+	spec := phpSpec(t, "proxy.test", "8.4")
+	target := parse(t, ident.ParseProxyTarget, "http://app.example.com:3000")
+	spec.Kind, spec.PHP, spec.Proxy = api.KindProxy, nil, &target
+	mustApply(t, spec)
+	works := func() bool {
+		a, err := request("http://proxy.test/", nil)
+		return err == nil && a.status == 200 && a.body == "application"
+	}
+	eventually(t, "the proxy works", works)
+
+	// Every address is one that the name could have been changed to.
+	for _, address := range []string{metadata, "::ffff:" + metadata, metadata6} {
+		lead(address)
+		eventually(t, "nginx follows the name to "+address, func() bool {
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://proxy.test/", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := httpClient.Do(req)
+			if err != nil {
+				return true // it waits for an answer that never comes
+			}
+			resp.Body.Close()
+			return resp.StatusCode != http.StatusOK
+		})
+	}
+	if n := stolen.Load(); n != 0 {
+		t.Errorf("nginx reached a metadata service %d times", n)
+	}
+	lead("127.0.0.1")
+	eventually(t, "the proxy works again without a reload", works)
 }
 
 func TestSitesAreIsolated(t *testing.T) {

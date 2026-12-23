@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -209,39 +208,32 @@ func (s *server) resetDatabasePassword(w http.ResponseWriter, r *http.Request) e
 	return s.renderDatabases(w, r, http.StatusOK, site, "", databasesTab{Secret: secret})
 }
 
-// secretFromAgent runs an operation that returns a password and records it. It
-// waits databaseTimeout for the agent to begin, and from then as long again for
-// the answer: the agent is done within that. Without a password it says why, and
-// with which status; unknown ends the sentence for the case that the agent has
-// begun but not answered.
+// secretFromAgent runs an operation that returns a password and records it. The
+// agent has databaseTimeout to begin. After that the panel takes the request back,
+// and only if the agent confirms that it has not begun does the user hear so: the
+// password may otherwise have changed. Once it has begun, it is done within
+// databaseTimeout. Without a password this says why, and with which status; unknown
+// ends the sentence for the case that nobody can tell what has happened.
 func (s *server) secretFromAgent(r *http.Request, op string, site store.Site, name ident.DBName, req any, unknown string) (password string, status int, problem string) {
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, cancel := context.WithTimeout(r.Context(), 2*s.databaseTimeout)
 	defer cancel()
-	timer := time.AfterFunc(s.databaseTimeout, cancel)
-	defer timer.Stop()
-	// The agent reports progress once it begins. Until then it waits for another
-	// change to end, and gives up when the panel leaves.
-	begun := false
-	secret, err := rpc.Call[any, api.DBSecret](ctx, s.Agent, op, req, func(string) {
-		if !begun {
-			begun = true
-			timer.Reset(s.databaseTimeout)
-		}
-	})
+	begin, stop := context.WithTimeout(ctx, s.databaseTimeout)
+	defer stop()
+	secret, err := rpc.CallWithin[any, api.DBSecret](ctx, begin, s.Agent, op, req, nil)
 	domain := site.Spec.Domain.String()
 	result := resultOK
 	var reported *rpc.Error
 	switch {
 	case err == nil && secret.Password != "":
+	case errors.As(err, &reported) && reported.Code == rpc.CodeNotStarted:
+		result, status, problem = "agent busy", http.StatusServiceUnavailable,
+			"The server is busy with another change, such as the installation of a PHP version, so this was not started. Try again once that has ended; Jobs shows what runs."
 	case errors.As(err, &reported) && (reported.Code == rpc.CodeConflict || reported.Code == rpc.CodeInvalid):
 		result, status, problem = "refused", http.StatusConflict, sentence(errors.New(reported.Message))
 	case errors.As(err, &reported):
 		result, status, problem = "failed", http.StatusBadGateway, sentence(errors.New(reported.Message))
 	case errors.Is(err, rpc.ErrNotConnected):
 		result, status, problem = "not sent", http.StatusServiceUnavailable, "The panel cannot reach its agent, so nothing was changed. Try again in a moment."
-	case !begun && ctx.Err() != nil:
-		result, status, problem = "agent busy", http.StatusServiceUnavailable,
-			"The server is busy with another change, such as the installation of a PHP version, so this was not started. Try again once that has ended; Jobs shows what runs."
 	default:
 		result, status, problem = "unknown", http.StatusBadGateway, "The server agent did not answer, "+unknown
 	}

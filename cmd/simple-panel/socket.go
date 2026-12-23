@@ -7,20 +7,27 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 )
 
 // listenSocket creates a Unix socket that the group gid may connect to.
 // It creates the directory if needed and replaces a socket that a dead process
-// left behind.
+// left behind. Nobody else may be able to change anything on the way there.
 func listenSocket(path string, gid int) (net.Listener, error) {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir, err := makeTrustedDir(filepath.Dir(path))
+	if err != nil {
 		return nil, err
 	}
 	if err := checkSocketDir(dir); err != nil {
 		return nil, err
 	}
+	path = filepath.Join(dir, filepath.Base(path))
+	unlock, err := lockSocket(path)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	if err := removeStaleSocket(path); err != nil {
 		return nil, err
 	}
@@ -42,8 +49,69 @@ func listenSocket(path string, gid int) (net.Listener, error) {
 	return ln, nil
 }
 
-// checkSocketDir makes sure that nobody else can replace the socket by a link
-// while its group and mode are changed, or by their own socket later.
+// makeTrustedDir creates dir if it is missing and returns its path without links.
+// It refuses a directory that somebody else could replace, even through one far
+// above it: they could put a link in place of the socket while its group and mode
+// are changed, or their own socket later.
+func makeTrustedDir(dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	present, missing := dir, []string(nil)
+	for {
+		if _, err := os.Lstat(present); err == nil {
+			break
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		missing = append(missing, filepath.Base(present))
+		present = filepath.Dir(present)
+	}
+	// Nothing is created before it is known where that would be. Links are resolved
+	// once, and what counts is where they lead.
+	if present, err = filepath.EvalSymlinks(present); err != nil {
+		return "", err
+	}
+	if err := checkTrusted(present); err != nil {
+		return "", err
+	}
+	for _, name := range slices.Backward(missing) {
+		present = filepath.Join(present, name)
+		if err := os.Mkdir(present, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+	}
+	return present, checkTrusted(present)
+}
+
+// checkTrusted makes sure that only root and the user this program runs as can replace
+// dir or a directory above it. dir is absolute and has no links in it.
+func checkTrusted(dir string) error {
+	// From the top: a directory cannot be replaced once those above it are fine.
+	var dirs []string
+	for d := dir; ; d = filepath.Dir(d) {
+		dirs = append(dirs, d)
+		if d == filepath.Dir(d) {
+			break
+		}
+	}
+	for _, d := range slices.Backward(dirs) {
+		info, err := os.Lstat(d)
+		if err != nil {
+			return err
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		// In a directory such as /tmp, only the owner can replace what is in it.
+		writable := info.Mode()&0o022 != 0 && info.Mode()&fs.ModeSticky == 0
+		if !ok || !info.IsDir() || writable || st.Uid != 0 && int(st.Uid) != os.Geteuid() {
+			return fmt.Errorf("%s cannot be trusted: %s must be a directory that is owned by root or the user this program runs as and writable by nobody else", dir, d)
+		}
+	}
+	return nil
+}
+
+// checkSocketDir makes sure that nobody else can create or remove a socket in dir.
 func checkSocketDir(dir string) error {
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -54,6 +122,27 @@ func checkSocketDir(dir string) error {
 		return fmt.Errorf("%s must be owned by the user this program runs as and writable by nobody else", dir)
 	}
 	return nil
+}
+
+// lockSocket waits until no other process is about to replace the socket at path.
+// Otherwise two of them could find the same dead socket, and the slower one would
+// remove the new socket of the other. The lock file stays: whoever waits for the
+// lock has it open already.
+func lockSocket(path string) (unlock func(), err error) {
+	f, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != syscall.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		f.Close()
+		return nil, fmt.Errorf("lock %s: %w", f.Name(), err)
+	}
+	return func() { f.Close() }, nil
 }
 
 // removeStaleSocket removes the socket at path if nobody listens on it. It is

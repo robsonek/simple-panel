@@ -87,22 +87,34 @@ type sshForm struct {
 	Errors    map[string]string
 }
 
+// readSSHForm leaves out private keys. Nobody but its owner may have one, so no page
+// may repeat it, whatever else the form is refused for.
 func readSSHForm(values url.Values) sshForm {
-	return sshForm{Name: strings.TrimSpace(values.Get("key_name")), Key: strings.TrimSpace(values.Get("public_key"))}
+	f := sshForm{Name: strings.TrimSpace(values.Get("key_name")), Key: strings.TrimSpace(values.Get("public_key")), Errors: map[string]string{}}
+	for field, value := range map[string]*string{"key_name": &f.Name, "public_key": &f.Key} {
+		if hasPrivateKey(*value) {
+			*value = ""
+			f.Errors[field] = "This was a private key. It must never leave your computer: anybody who has it can log in as you. Paste the public key, from the file that ends in .pub."
+		}
+	}
+	return f
+}
+
+// hasPrivateKey looks for what the files of OpenSSH, OpenSSL and PuTTY begin with.
+func hasPrivateKey(s string) bool {
+	return strings.Contains(s, "PRIVATE KEY") || strings.Contains(s, "PuTTY-User-Key-File")
 }
 
 // parse returns the key of the form, with its comment as the name if it was given
 // none. ok is false if the form says at its fields what is wrong.
 func (f *sshForm) parse() (key api.SSHKey, ok bool) {
-	f.Errors = map[string]string{}
+	if len(f.Errors) > 0 {
+		return api.SSHKey{}, false
+	}
 	parsed, err := ident.ParseSSHKey(f.Key)
 	switch {
 	case f.Key == "":
 		f.Errors["public_key"] = "Paste a public key."
-	case strings.Contains(f.Key, "PRIVATE KEY"):
-		// Nobody but its owner may have it, so the page does not repeat it.
-		f.Key = ""
-		f.Errors["public_key"] = "This was a private key. It must never leave your computer: anybody who has it can log in as you. Paste the public key, from the file that ends in .pub."
 	case err != nil:
 		f.Errors["public_key"] = sentence(err)
 	}
