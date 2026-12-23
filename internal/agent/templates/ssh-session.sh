@@ -26,16 +26,17 @@ set -- --unshare-user --unshare-pid --die-with-parent --bind / / --dev /dev --pr
 # enter_tmp goes to the temporary directory of the site, which PHP uses as well. The
 # site can put links on the way there. What they lead to, such as /run/dbus, would be
 # in the session under another name, although it is hidden below. So this fails if
-# the directory is not really where it should be.
+# the directory is not really where it should be, or cannot be opened. Descriptors 3
+# and 4 then stay with it, whatever takes its place. Without "command", the shell would
+# end if exec fails.
 enter_tmp() {
 	home=$(cd "$HOME" && /usr/bin/pwd -P) || return
 	(umask 077 && /usr/bin/mkdir -p "$home/.sp/tmp") 2>/dev/null
-	cd "$home/.sp/tmp" 2>/dev/null && [ "$(/usr/bin/pwd -P)" = "$home/.sp/tmp" ]
+	cd "$home/.sp/tmp" 2>/dev/null && [ "$(/usr/bin/pwd -P)" = "$home/.sp/tmp" ] &&
+		{ command exec 3<. 4<.; } 2>/dev/null
 }
 # /tmp of the server shows the files of other sites.
 if enter_tmp; then
-	# Descriptors stay with this directory, whatever takes its place now.
-	exec 3<. 4<.
 	set -- "$@" --bind-fd 3 /tmp --bind-fd 4 /var/tmp
 else
 	set -- "$@" --tmpfs /tmp --tmpfs /var/tmp
