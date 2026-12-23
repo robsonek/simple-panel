@@ -204,6 +204,16 @@ func (a *Agent) checkState(spec api.SiteSpec, accts accounts) error {
 	return nil
 }
 
+// ownDirectives returns the files with directives of the owner for a site, or "" if
+// there are none. The panel never writes there, so they outlive the site.
+func (a *Agent) ownDirectives(domain ident.Domain) string {
+	pattern := filepath.Join(customDir, domain.String(), "*.conf")
+	if files, _ := filepath.Glob(a.at(pattern)); len(files) == 0 {
+		return ""
+	}
+	return pattern
+}
+
 func runsPHP(spec api.SiteSpec) bool { return spec.Enabled && spec.PHP != nil }
 
 // siteFiles returns the files of a site except for the certificate, the vhost
@@ -238,6 +248,15 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, err
 	} else if problem != "" {
 		return struct{}{}, rpc.Conflict(problem)
+	}
+
+	if err := a.limitPtrace(); err != nil {
+		slog.Error("processes of the same user can attach to each other", "error", err)
+	}
+	if ok, err := a.exists(specPath(spec.Domain)); err != nil {
+		return struct{}{}, err
+	} else if own := a.ownDirectives(spec.Domain); !ok && own != "" {
+		p("nginx also uses the directives of your own in " + own + " for this site")
 	}
 
 	p("Preparing the user and the directories of the site")
@@ -363,7 +382,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		return startPHP()
 	}
 	var workers []string // of nginx, before the reload
-	started, reloaded := false, false
+	started := false
 	return c.commit(func() error {
 		p("Testing the configuration")
 		if php && (changes.pool || changes.service) {
@@ -389,7 +408,6 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		if workers, err = a.nginxWorkers(); err != nil {
 			return err
 		}
-		reloaded = true
 		if err := a.reloadNginx(ctx); err != nil {
 			return rpc.Failed("nginx does not reload", err)
 		}
@@ -418,8 +436,9 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		default:
 			err = errors.Join(restore(), a.startFPM(ctx, user, fpmChanges{true, true, changes.socket}))
 		}
-		if reloaded {
-			// nginx may have read the new files in spite of the failure.
+		if c.changed(vhostPath(spec.Domain), certificate.path) {
+			// nginx may have read the new files in spite of the failure, also without the
+			// agent: a package or logrotate can reload it at any time.
 			err = errors.Join(err, a.reloadNginx(ctx))
 		}
 		return err
@@ -504,6 +523,9 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		return []string{"the system user " + user + " is missing"}, nil
 	}
 
+	if err := add(a.ptraceProblem()); err != nil {
+		return nil, err
+	}
 	files, err := siteFiles(spec, uid)
 	if err != nil {
 		return nil, err

@@ -2,6 +2,7 @@ package setup
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -48,6 +49,31 @@ func TestAllowAccess(t *testing.T) {
 	}
 	if ok, _ := h.exists(allowList); ok || strings.Contains(h.loaded["nginx.service"], "deny all") {
 		t.Error("the list is still there")
+	}
+}
+
+func TestTheAuditLogHasWhatRootDoes(t *testing.T) {
+	h := ready(t)
+	h.audited = nil
+	for _, do := range []func() error{
+		func() error {
+			return h.AllowAccess(t.Context(), must(ParseNetworks([]string{"192.0.2.7", "2001:db8::/32"})))
+		},
+		func() error { return h.AllowAccess(t.Context(), nil) },
+		func() error { return h.ResetGate(t.Context()) },
+		func() error { return h.setup(answers()) },
+	} {
+		if err := do(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"gate.allow 192.0.2.7/32 2001:db8::/32", "gate.allow everybody", "gate.password panel", "server.setup"}; !slices.Equal(h.audited, want) {
+		t.Errorf("%q, want %q", h.audited, want)
+	}
+	// Without the log the change counts nevertheless.
+	h.fail["simple-panel audit"] = "database is locked"
+	if err := h.ResetGate(t.Context()); err != nil || !strings.Contains(h.out.String(), "not in the audit log of the panel") {
+		t.Errorf("%v\n%s", err, h.out)
 	}
 }
 

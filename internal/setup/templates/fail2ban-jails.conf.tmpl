@@ -1,5 +1,8 @@
 # Managed by simple-panel; changes are overwritten.
 # To change something, for example bantime, use /etc/fail2ban/jail.local.
+#
+# Only single addresses are blocked. Whoever has a whole network of IPv6 can go on with
+# another one, but nginx and the login of the panel count such a network as one client.
 [sshd]
 enabled = true
 backend = systemd
