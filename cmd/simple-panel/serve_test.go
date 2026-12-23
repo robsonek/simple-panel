@@ -139,7 +139,7 @@ func TestServeOnAUnixSocket(t *testing.T) {
 		t.Errorf("log %q, want the line for fail2ban", s.stderr)
 	}
 
-	// A second instance must not touch the jobs of the first one.
+	// Another panel must not take the socket away.
 	var stderr bytes.Buffer
 	if code := serve(t.Context(), []string{"--listen", "unix:" + s.socket, "--db", s.db, "--socket-group", ownGroup(t)}, &stderr); code != 1 || !strings.Contains(stderr.String(), "another process") {
 		t.Errorf("second instance: %d %q", code, stderr.String())
@@ -150,6 +150,15 @@ func TestServeOnAUnixSocket(t *testing.T) {
 	}
 	if _, err := os.Lstat(s.socket); err == nil {
 		t.Error("the socket is still there")
+	}
+	db, err := store.Open(s.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	entries, err := db.ListAudit(t.Context(), 0, 1)
+	if err != nil || len(entries) == 0 || !strings.HasSuffix(entries[0].Result, " more times") {
+		t.Errorf("the last entries of the audit log: %+v, %v", entries, err)
 	}
 }
 

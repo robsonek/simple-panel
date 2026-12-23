@@ -76,6 +76,12 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 		return err
 	}
 	defer db.Close()
+	// No other instance runs these jobs, wherever it listens.
+	unlock, err := store.LockForPanel(o.db)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	ln, release, err := listenWeb(o.listen, o.group)
 	if err != nil {
@@ -84,7 +90,6 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 	defer release()
 	defer ln.Close()
 
-	// Having the listener means that no other instance runs these jobs.
 	queue := jobs.New(db, rpc.NewClient(o.agentSocket))
 	if err := queue.Recover(ctx); err != nil {
 		return err
