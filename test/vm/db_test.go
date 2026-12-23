@@ -459,7 +459,7 @@ func TestNewPasswordThatWasGivenUp(t *testing.T) {
 	webServer(t)
 	site := phpSpec(t, "late.test", "8.4")
 	mustApply(t, site)
-	name := parse(t, ident.ParseDBName, "shop")
+	name := parse(t, ident.ParseDBName, "late")
 	ref := api.DBRef{Site: site.Domain, Name: name}
 	secret, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: site.Domain, Name: name, User: name})
 	if err != nil {
@@ -480,7 +480,7 @@ func TestNewPasswordThatWasGivenUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(2 * time.Second)
-	if out := client(t, site, "socket", "shop", secret.Password, "SELECT 1;"); strings.TrimSpace(out) != "1" {
+	if out := client(t, site, "socket", "late", secret.Password, "SELECT 1;"); strings.TrimSpace(out) != "1" {
 		t.Errorf("the password has changed although the agent said that nothing was started: %q", out)
 	}
 	if fresh, err := call[api.DBSecret](t, api.OpDBResetPassword, ref, giveUpEnv+"=10s"); err != nil || fresh.Password == "" {
