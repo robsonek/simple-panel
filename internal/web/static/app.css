@@ -150,14 +150,36 @@ body {
 	padding-top: 3rem;
 }
 
-/* Cards are as wide as the page, but long lines are hard to read and wide
-   fields hard to fill in. */
-:is(.narrow, .form-card) :is(.form-control, .form-select) {
-	max-width: 36rem;
-}
+/* On a wide screen the heading of a section stands on the left, and what
+   belongs to it fills the rest of the card. */
+@media (min-width: 992px) {
+	:is(.narrow, .form-card) .card-body,
+	.form-card.card-body {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+		column-gap: 2rem;
+		align-content: start;
+	}
 
-:is(.narrow, .form-card) :is(p, .form-hint) {
-	max-width: 48rem;
+	:is(.narrow, .form-card) .card-body > *,
+	.form-card.card-body > * {
+		grid-column: 2;
+		min-width: 0;
+	}
+
+	:is(.narrow, .form-card) .card-body > h2,
+	.form-card.card-body > h2 {
+		grid-column: 1;
+		grid-row: 1 / span 50;
+	}
+
+	:is(.narrow, .form-card) .card-body > :is(.status, .btn) {
+		justify-self: start;
+	}
+
+	:is(.narrow, .form-card) .card-body > :last-child {
+		margin-bottom: 0;
+	}
 }
 
 .page-head {
