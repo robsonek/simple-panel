@@ -13,19 +13,35 @@ Group=sp_general_test_b472a5
 Environment=FPM_SOCKETS=/run/sp-fpm-sp_general_test_b472a5/fpm.sock=3
 ExecStart=/usr/sbin/php-fpm8.3 --nodaemonize --fpm-config /etc/simple-panel/fpm/sp_general_test_b472a5.conf
 ExecReload=/bin/kill -USR2 $MAINPID
-Restart=on-failure
-RestartSec=2s
+# The site can end PHP-FPM with every request. The pause keeps that from being work for
+# the whole system: until it is over, requests wait at the socket.
+Restart=always
+RestartSec=1s
 TimeoutStopSec=5s
 TasksMax=1024
 # When memory runs out, this site has to go before nginx, MariaDB and the panel.
 MemoryMax=75%
 OOMScoreAdjust=500
+# The panel, the database and maybe SSH have ports that everybody may listen on. While
+# one of them starts again, a site could take its place, or that of an application of
+# another site. Port 0 is not affected: programs that connect to others need it.
+SocketBindDeny=1-65535
+# As for nginx: here clouds hand out the secrets of the server to whoever asks.
+IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254/128
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/www/general.test /var/log/simple-panel/sites/general.test
 ProtectHome=yes
+# A site can open its own directory to everybody, on purpose or by accident. So there
+# are no other sites here, whatever the modes of their files are.
+TemporaryFileSystem=/var/www:ro
+BindPaths=/var/www/general.test
 PrivateTmp=yes
 PrivateDevices=yes
+# Shared memory and message queues belong to no directory at all, and what is in the
+# others is usually readable for everybody.
+PrivateIPC=yes
+TemporaryFileSystem=/dev/shm:mode=1777 /run/lock:mode=1777
 # Hides the processes of other users. systemd would still show them, with their
 # arguments, over the system bus. Outside of this service, in cron jobs and SSH
 # sessions, they are visible: secrets never belong in arguments.
