@@ -201,9 +201,14 @@ type portState struct {
 	// before any that lets them in.
 	closing, kind string
 
-	// half is the command for the other half of a rule for exactly this port of which only
-	// one is there.
-	half []string
+	// missing are the kinds of addresses for which no rule is about the port, as ufw calls
+	// all of them.
+	missing []string
+
+	// like is the action of a rule for exactly this port that is there for one kind only,
+	// with its log and its comment.
+	like []string
+	note string
 }
 
 // port looks at the rules for a port, given as "22/tcp". ufw replaces a rule by a new one
@@ -214,6 +219,7 @@ func (a added) port(port string) portState {
 	n, err := strconv.Atoi(number)
 	state := portState{open: err == nil}
 	for i, kind := range []string{"IPv4", "IPv6"} {
+		all := []string{"0.0.0.0/0", "::/0"}[i]
 		if i == 1 && !a.stored.IPv6 {
 			break
 		}
@@ -234,18 +240,39 @@ func (a added) port(port string) portState {
 			first, found = place, true
 			opens, closing = m[1] == "allow" || m[1] == "limit", text
 			if opens && m[2]+"/"+m[3] == port {
-				state.half = strings.Fields(text)[1:]
-				if note != "" {
-					state.half = append(state.half, "comment", strings.Trim(note, "'"))
-				}
+				words := strings.Fields(text)
+				state.like, state.note = words[1:len(words)-1], strings.Trim(note, "'")
 			}
 		}
 		state.open = state.open && found && opens
+		if !found {
+			state.missing = append(state.missing, all)
+		}
 		if found && !opens && state.closing == "" {
 			state.closing, state.kind = closing, kind
 		}
 	}
 	return state
+}
+
+// opening returns the arguments for ufw that open the port, with the comment of the setup
+// unless there is a rule like it. If only one kind of addresses is missing, the rule is
+// about that one alone: ufw would replace a rule of the owner for the other kind, even one
+// that has no effect behind others.
+func (a added) opening(state portState, port, note string) []string {
+	number, proto, _ := strings.Cut(port, "/")
+	action := []string{"allow"}
+	if state.like != nil {
+		action, note = state.like, state.note
+	}
+	args := append(slices.Clone(action), port)
+	if len(state.missing) == 1 && a.stored.IPv6 {
+		args = append(slices.Clone(action), "proto", proto, "from", state.missing[0], "to", "any", "port", number)
+	}
+	if note != "" {
+		args = append(args, "comment", note)
+	}
+	return args
 }
 
 // errClosed is a rule of the owner that keeps people from a port that the setup opens.
@@ -306,12 +333,8 @@ func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error
 			closed = errors.Join(closed, state.closed(port))
 			continue
 		}
-		args := state.half
-		if args == nil {
-			args = []string{"allow", port, "comment", comment(purpose)}
-		}
 		s.note("Opening port " + port + " for " + purpose)
-		if _, err := s.command(ctx, ufw, args...); err != nil {
+		if _, err := s.command(ctx, ufw, present.opening(state, port, comment(purpose))...); err != nil {
 			return err
 		}
 	}

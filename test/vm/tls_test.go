@@ -612,6 +612,7 @@ func checkNginxUpdate(t *testing.T) {
 		{vhost, `limit_conn site_requests (\d+;\n)(?:.*\n){3}`, "limit_conn sites $1"},
 		{panel, `(?m)^(limit_\w+_zone) \$client_network `, "$1 $$binary_remote_addr "},
 		{panel, `\bpanel_rate\b`, "panel_requests"},
+		{panel, `\bpanel_visitors\b`, "panel_connections"},
 		{panel, `(?m)^    client_body_buffer_size .*\n`, ""},
 	} {
 		present, err := os.ReadFile(edit.path)
