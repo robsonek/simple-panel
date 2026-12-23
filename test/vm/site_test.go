@@ -1501,7 +1501,7 @@ func TestStatusTellsTheTruth(t *testing.T) {
 	// The site makes its log unreadable for itself and ends PHP-FPM, which can
 	// then not start any more.
 	asSite(t, spec, "chmod 000 "+log+"; kill -TERM "+property(t, unit, "MainPID"))
-	eventually(t, "PHP-FPM has ended", func() bool { return property(t, unit, "ActiveState") == "inactive" })
+	eventually(t, "PHP-FPM has ended", func() bool { return property(t, unit, "ActiveState") == "activating" }) // again and again
 	pending := make(chan answer, 1)
 	go func() { a, _ := request("http://a.test/", nil); pending <- a }()
 	eventually(t, "the status tells about it", func() bool {
@@ -1525,7 +1525,7 @@ func TestStatusTellsTheTruth(t *testing.T) {
 	}
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	asSite(t, spec, "kill -TERM "+property(t, unit, "MainPID"))
-	eventually(t, "PHP-FPM has ended", func() bool { return property(t, unit, "ActiveState") == "inactive" })
+	eventually(t, "PHP-FPM has ended", func() bool { return property(t, unit, "ActiveState") == "activating" }) // again and again
 	if _, err := call[struct{}](t, api.OpSiteApply, spec); err == nil || !strings.Contains(err.Error(), "/does-not-exist") {
 		t.Errorf("error = %v, want the reason why PHP does not start", err)
 	}
@@ -1624,6 +1624,14 @@ func TestLiveSiteChangesKind(t *testing.T) {
 		}
 		checkHealthy(t, tt.to)
 		mustApply(t, php)
-		eventually(t, "PHP is back", func() bool { a, err := request("http://a.test/", nil); return err == nil && a.body == "dynamic" })
+		// The workers that a reload replaces take requests for a moment longer.
+		eventually(t, "PHP is back", func() bool {
+			for range 40 {
+				if a, err := request("http://a.test/", nil); err != nil || a.body != "dynamic" {
+					return false
+				}
+			}
+			return true
+		})
 	}
 }

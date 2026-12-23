@@ -73,17 +73,17 @@ const segmentKey = "21328"
 func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 	home := "/var/www/" + b.Domain.String()
 	return []string{
-			"bind 0.0.0.0 8443", "bind :: 8443", "bind 127.0.0.2 3306", "bind 127.0.0.1 2222", "bind 0.0.0.0 5353 udp",
-			"connect " + metadata + " " + metadataPort, "connect ::ffff:" + metadata + " " + metadataPort,
-			"read " + home + "/public/index.html", "read " + home + "/.env",
-			"read /dev/shm/of-b", "read /run/lock/of-b", "segment " + segmentKey,
-			"attach " + strconv.Itoa(helper),
-		}, []string{
-			"bind 127.0.0.1 0", "bind :: 0 udp",
-			"connect deb.debian.org 80", // also needs the DNS
-			"connect 127.0.0.1 3306 greeting", "unix /run/mysqld/mysqld.sock",
-			"write /dev/shm/own", "write /run/lock/own", "write /tmp/own", "segment 4711 make",
-		}
+		"bind 0.0.0.0 8443", "bind :: 8443", "bind 127.0.0.2 3306", "bind 127.0.0.1 2222", "bind 0.0.0.0 5354 udp",
+		"connect " + metadata + " " + metadataPort, "connect ::ffff:" + metadata + " " + metadataPort,
+		"read " + home + "/public/index.html", "read " + home + "/.env",
+		"read /dev/shm/of-b", "read /run/lock/of-b", "segment " + segmentKey,
+		"attach " + strconv.Itoa(helper),
+	}, []string{
+		"bind 127.0.0.1 0", "bind :: 0 udp",
+		"connect deb.debian.org 80", // also needs the DNS
+		"connect 127.0.0.1 3306 greeting", "unix /run/mysqld/mysqld.sock",
+		"write /dev/shm/own", "write /run/lock/own", "write /tmp/own", "segment 4711 make",
+	}
 }
 
 // prepareProbes puts in place what the probes look for. The other site has opened its
