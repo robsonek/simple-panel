@@ -21,7 +21,17 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	// The timers are part of the test. What they start would upgrade libc and with it start
 	// systemd again, at any moment.
-	output(t, "/usr/bin/systemctl", "mask", "--runtime", "--now", "apt-daily.service", "apt-daily-upgrade.service")
+	for _, name := range []string{"apt-daily", "apt-daily-upgrade"} {
+		dir := "/run/systemd/system/" + name + ".service.d"
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir+"/idle.conf", []byte("[Service]\nExecStartPre=\nExecStart=\nExecStart=/bin/true\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		output(t, "/usr/bin/systemctl", "stop", name+".service")
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
 	const ready, except = "\nThe server is ready.\n", "\nThe server is ready, except for what somebody has turned off:\n"
 	ctl := func(args ...string) { t.Helper(); output(t, "/usr/bin/systemctl", args...) }
 	again := func(name string) string {
