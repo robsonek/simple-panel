@@ -273,20 +273,24 @@ func readPHPFields(fields []limitField, form url.Values) (limits api.PHPSpec, ok
 	return limits, ok
 }
 
+// siteMemory is the part of the memory, in percent, that a site may use at most. It is
+// MemoryMax in the units of a site.
+const siteMemory = 75
+
 // memoryWarning warns if all the processes of a site together may use more
-// memory than the server has, or says that this cannot be checked. It is no
+// memory than a site can have, or says that this cannot be checked. It is no
 // error: they rarely all need that much.
 func (s *server) memoryWarning(r *http.Request, php api.PHPSpec) (warning string, exceeds bool) {
 	server, err := callAgent[api.ServerStatus](r.Context(), s, api.OpServerStatus, struct{}{})
 	if err != nil || server.MemoryMB == 0 {
 		return "The memory of this server could not be checked, so it is not known whether these limits fit.", false
 	}
-	need := php.MemoryMB * php.MaxChildren
-	if need <= server.MemoryMB {
+	need, most := php.MemoryMB*php.MaxChildren, server.MemoryMB*siteMemory/100
+	if need <= most {
 		return "", false
 	}
-	return fmt.Sprintf("%d processes of %d MB each can use %d MB, more than the %d MB of memory of this server. If they do, requests fail.",
-		php.MaxChildren, php.MemoryMB, need, server.MemoryMB), true
+	return fmt.Sprintf("%d processes of %d MB each can use %d MB, more than the %d MB that a site can have (%d%% of the memory of this server). If they do, requests fail.",
+		php.MaxChildren, php.MemoryMB, need, most, siteMemory), true
 }
 
 // phpSite returns the site that the path names, if it runs PHP.

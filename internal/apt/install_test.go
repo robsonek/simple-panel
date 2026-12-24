@@ -60,7 +60,7 @@ func TestInstall(t *testing.T) {
 		t.Fatalf("steps = %v, want %v", s.steps(), want)
 	}
 	c := s.calls(aptGet)[2]
-	for _, arg := range []string{"-y", "--no-upgrade", "Dpkg::Options::=--force-confold", "DPkg::Lock::Timeout=0", "APT::Cmd::Pattern-Only=true"} {
+	for _, arg := range []string{"-y", "--no-upgrade", "--no-remove", "Dpkg::Options::=--force-confold", "DPkg::Lock::Timeout=0", "APT::Cmd::Pattern-Only=true"} {
 		if !slices.Contains(c.Args, arg) {
 			t.Errorf("apt-get %v lacks %s", c.Args, arg)
 		}
@@ -78,6 +78,27 @@ func TestInstall(t *testing.T) {
 		"Unpacking php8.4-fpm (8.4.1) ...", "Setting up php8.4-fpm (8.4.1) ..."}
 	if !slices.Equal([]string(got), want) {
 		t.Errorf("progress = %q, want %q", got, want)
+	}
+}
+
+// The Debian package of ufw breaks iptables-persistent, so apt would remove the firewall
+// of the owner.
+func TestInstallRemovesNothing(t *testing.T) {
+	s := newSystem(t)
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if step(args) == "update" {
+			return sysrun.Result{}, nil
+		}
+		return sysrun.Result{Stdout: "Reading package lists...\nThe following additional packages will be installed:\n  iptables\n" +
+				"The following packages will be REMOVED:\n  iptables-persistent\n  netfilter-persistent\nThe following NEW packages will be installed:\n  ufw\n", Stderr: "E: Packages need to be removed but remove is disabled.\n"},
+			&sysrun.ExitError{Code: 100, Stderr: "E: Packages need to be removed but remove is disabled.\n"}
+	}
+	err := Install(t.Context(), s.fake, nil, "ufw")
+	if err == nil || !strings.Contains(err.Error(), "apt would remove iptables-persistent, netfilter-persistent, which") {
+		t.Errorf("%v", err)
+	}
+	if want := []string{"update", "download"}; !slices.Equal(s.steps(), want) {
+		t.Errorf("steps %v, want %v", s.steps(), want)
 	}
 }
 

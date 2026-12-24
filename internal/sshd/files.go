@@ -1,12 +1,16 @@
 package sshd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 const (
@@ -94,7 +98,12 @@ func Parse(file, text string) []Line {
 // the order in which sshd reads them. root is the directory that stands for /,
 // which only differs in tests.
 func Lines(root string) ([]Line, error) {
-	var lines []Line
+	lines, _, err := load(root)
+	return lines, err
+}
+
+// load returns the lines and the files that they are in.
+func load(root string) (lines []Line, paths []string, err error) {
 	var read func(file, match string, depth int) error
 	read = func(file, match string, depth int) error {
 		if depth > 16 { // as in sshd
@@ -104,6 +113,7 @@ func Lines(root string) ([]Line, error) {
 		if err != nil {
 			return err
 		}
+		paths = append(paths, file)
 		for _, line := range Parse(file, string(data)) {
 			if line.Match == "" {
 				line.Match = match // of the file that includes this one
@@ -129,8 +139,40 @@ func Lines(root string) ([]Line, error) {
 		}
 		return nil
 	}
-	err := read(mainFile, "", 0)
-	return lines, err
+	err = read(mainFile, "", 0)
+	return lines, paths, err
+}
+
+// Stale reports whether somebody has changed the files of the configuration after the
+// running server has read them. "sshd -T" starts a new program, which tells what is in the
+// files and not what the server does.
+func Stale(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
+	_, paths, err := load(root)
+	if err != nil {
+		return false, err
+	}
+	// A reload changes the state for a moment.
+	res, err := r.Run(ctx, sysrun.Cmd{Path: "/usr/bin/systemctl", Args: []string{"show", "--property=StateChangeTimestamp", "--timestamp=unix", "--value", "ssh.service"}})
+	if err != nil {
+		return false, err
+	}
+	since, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(res.Stdout), "@"), 10, 64)
+	if err != nil {
+		return false, nil // it has never run
+	}
+	for _, path := range append(paths, DropInDir) { // which changes when a file is deleted
+		info, err := os.Stat(filepath.Join(root, path))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if info.ModTime().Unix() > since {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // IncludesDropIns reports whether sshd reads DropInDir for all connections. conf

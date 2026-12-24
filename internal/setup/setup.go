@@ -86,6 +86,9 @@ type Setup struct {
 	stepNow int
 	steps   []step
 
+	turnedOff   map[string]string // by the unit, what somebody has turned off on purpose
+	rulesLoaded bool              // the kernel has the rules of the firewall since this run
+
 	// Tests replace these.
 	root       string
 	owner      func(uid, gid int) (int, int)
@@ -100,6 +103,7 @@ type Setup struct {
 	certify     func(context.Context, sysrun.Runner, rpc.Progress) (complete bool, message string, err error)
 	address     func() (netip.Addr, error)
 	request     func(ctx context.Context, password string) (status int, err error)
+	behindGate  func(ctx context.Context) (status int, err error)
 	addresses   func(ctx context.Context, name string) ([]netip.Addr, error)
 	greeting    func(ctx context.Context, address string) (string, error)
 	getenv      func(string) string
@@ -110,7 +114,7 @@ type Setup struct {
 // it does.
 func New(r sysrun.Runner, out io.Writer) *Setup {
 	s := &Setup{
-		run: r, out: out,
+		run: r, out: out, turnedOff: map[string]string{},
 		owner:       func(uid, gid int) (int, int) { return uid, gid },
 		ensureRepo:  apt.EnsureRepo,
 		install:     apt.Install,
@@ -127,7 +131,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		getenv:   os.Getenv,
 		self:     os.Getpid(),
 	}
-	s.request = s.requestPanel
+	s.request, s.behindGate = s.requestPanel, s.requestSocket
 	s.steps = []step{
 		{"Adding the package repositories of PHP, nginx and MariaDB", s.repositories},
 		{"Installing the firewall, fail2ban and other tools", s.tools},
@@ -201,7 +205,7 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 		}
 		return errors.New("the setup of this server has finished with other values. To change the domain, run: simple-panel domain NAME. The e-mail address and the administrator cannot change afterwards. Run the setup without these flags to check the server")
 	}
-	if err := s.checkAdmin(ctx, answers.AdminUser); err != nil {
+	if err := s.checkAdmin(ctx, answers.AdminUser, answers.AdminKey); err != nil {
 		return err
 	}
 	next := record{Answers: answers}
@@ -350,7 +354,7 @@ func (s *Setup) put(part string, files map[string][]byte) (due bool, err error) 
 // the files look right to the next run, which only then knows that the work is not
 // done. Until the setup has finished for the first time, every run does everything.
 func (s *Setup) mark(part string) error {
-	if !s.record.Finished || slices.Contains(s.record.Unfinished, part) {
+	if !s.finished() || slices.Contains(s.record.Unfinished, part) {
 		return nil
 	}
 	next := *s.record
@@ -360,7 +364,7 @@ func (s *Setup) mark(part string) error {
 
 // done takes the note of mark back.
 func (s *Setup) done(part string) error {
-	if !slices.Contains(s.record.Unfinished, part) {
+	if s.record == nil || !slices.Contains(s.record.Unfinished, part) {
 		return nil
 	}
 	next := *s.record
@@ -368,10 +372,13 @@ func (s *Setup) done(part string) error {
 	return s.save(next)
 }
 
+// finished reports whether the setup has been completed at least once.
+func (s *Setup) finished() bool { return s.record != nil && s.record.Finished }
+
 // due reports whether the services of a part have to read their configuration again:
 // if it has changed now, or if an earlier run may not have got that far.
 func (s *Setup) due(part string, changed bool) bool {
-	return changed || !s.record.Finished || slices.Contains(s.record.Unfinished, part)
+	return changed || !s.finished() || slices.Contains(s.record.Unfinished, part)
 }
 
 // command runs a program that is given nothing secret, and returns its output.

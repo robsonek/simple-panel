@@ -23,7 +23,7 @@ func (c *checkout) publish(version string) {
 		"dists/stable/main/binary-amd64/Packages":               packages,
 		"dists/stable/main/binary-amd64/by-hash/SHA256/" + hash: packages,
 		"dists/stable/InRelease":                                release, "dists/stable/Release": release, "dists/stable/Release.gpg": "signature " + version,
-		"install.sh": "installer " + version, "simple-panel-archive-keyring.asc": "key " + version,
+		"install.sh": "repo_url='https://packages.example.com'\n# installer " + version, "simple-panel-archive-keyring.asc": "key " + version,
 	} {
 		c.write("dist/repo/"+name, content, 0o644)
 	}
@@ -78,7 +78,7 @@ func TestUploadCanBeInterruptedBetweenItsStages(t *testing.T) {
 			t.Errorf("lost after %d stages, the server offers %s\n%s", after, deb, out)
 		}
 		// After a change of the signing key, only the previous installer accepts both.
-		if data, _ := os.ReadFile(filepath.Join(web, "install.sh")); string(data) != "installer 1.0.0" {
+		if data, _ := os.ReadFile(filepath.Join(web, "install.sh")); !strings.HasSuffix(string(data), "# installer 1.0.0") {
 			t.Errorf("lost after %d stages, the server has the %s", after, data)
 		}
 	}

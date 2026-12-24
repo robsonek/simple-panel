@@ -11,6 +11,8 @@
 # SP_KEYRING      the keyring of these keys, if keyring.sh has written it already
 # SP_REPLACE_LOST_KEY=yes  publish although the servers, which have the keyring
 #                 of the repository in the directory, will refuse the signature
+# SP_MOVE_REPOSITORY=yes  publish the repository in the directory for another
+#                 address than before
 # SP_REPO_DIR     the directory, by default dist/repo
 # GNUPGHOME       as for gpg
 #
@@ -49,6 +51,13 @@ trap 'rm -rf "$work"; unlock_repository' EXIT
 lock_repository "$out"
 [ -d "$out" ] || [ ! -e "$out.previous" ] ||
 	die "an earlier run was interrupted; put the repository back first: mv $out.previous $out"
+# install.sh gives every new server this address for good. That of a test repository, left
+# in the environment, would send them all there.
+if [ -f "$out/install.sh" ] && ! grep -qxF "repo_url='$url'" "$out/install.sh"; then
+	[ "${SP_MOVE_REPOSITORY:-}" = yes ] || die "$out was published for another address than $url: $(grep '^repo_url=' "$out/install.sh" || true)
+Set SP_REPO_URL to that one, or SP_REPO_DIR to the directory that belongs to $url. Only if the
+repository moves: SP_MOVE_REPOSITORY=yes, and keep the old address working for the servers that have it."
+fi
 work=$(cd "$(dirname "$out")" && mktemp -d "$PWD/.repo.XXXXXX")
 
 # This checks that the keys are named by fingerprint, before anything is made.

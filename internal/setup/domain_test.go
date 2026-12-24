@@ -2,6 +2,7 @@ package setup
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -101,6 +102,9 @@ func TestDomainMakesSureThatThePanelAnswers(t *testing.T) {
 	}
 	if !strings.Contains(h.read(agentSetupPath), "one.example.com") {
 		t.Error("it does not keep it")
+	}
+	if !slices.Contains(h.audited, "panel.domain one.example.com") {
+		t.Errorf("the audit log does not have it: %q", h.audited)
 	}
 }
 
