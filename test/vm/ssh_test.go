@@ -862,6 +862,7 @@ func checkServerThatKeepsSitesOut(t *testing.T, a api.SiteSpec, public string) {
 	time.Sleep(500 * time.Millisecond)
 }
 
+// reloadSSH also waits: systemctl returns before sshd has read its files.
 func reloadSSH(t *testing.T) {
 	t.Helper()
 	output(t, "/usr/bin/systemctl", "reload", "ssh.service")
