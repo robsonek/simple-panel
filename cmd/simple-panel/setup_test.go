@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/setup"
@@ -35,7 +37,7 @@ func collect(t *testing.T, earlier *setup.Answers, terminal func() (io.ReadWrite
 	if err != nil {
 		t.Fatalf("%v: %v", args, err)
 	}
-	return o.answers(earlier, terminal)
+	return o.answers(t.Context(), earlier, terminal)
 }
 
 func describe(a setup.Answers) string {
@@ -155,3 +157,32 @@ func TestRootCommandsCheckTheirArguments(t *testing.T) {
 		}
 	}
 }
+
+// Ctrl-C at a question. Nothing ends the read from the terminal.
+func TestSetupStopsAtAQuestion(t *testing.T) {
+	r, w := io.Pipe()
+	defer w.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	o, err := parseSetup(nil, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := make(chan struct{})
+	tty := &silentTerminal{Reader: r, asked: asked}
+	go func() { <-asked; cancel() }()
+	if _, err := o.answers(ctx, nil, func() (io.ReadWriteCloser, error) { return tty, nil }); !errors.Is(err, context.Canceled) {
+		t.Errorf("%v", err)
+	}
+}
+
+type silentTerminal struct {
+	io.Reader
+	asked chan struct{}
+	once  sync.Once
+}
+
+func (t *silentTerminal) Write(p []byte) (int, error) {
+	t.once.Do(func() { close(t.asked) })
+	return len(p), nil
+}
+func (*silentTerminal) Close() error { return nil }

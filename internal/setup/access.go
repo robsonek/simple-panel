@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
@@ -53,6 +54,9 @@ func (s *Setup) AllowAccess(ctx context.Context, networks []netip.Prefix) error 
 	if err != nil {
 		return err
 	}
+	if err := s.checkAccess(ctx, networks); err != nil {
+		return err
+	}
 	if len(networks) == 0 {
 		s.audit(ctx, "gate.allow", "everybody")
 		fmt.Fprintln(s.out, "Every address can reach the password prompt of the panel now.")
@@ -62,6 +66,26 @@ func (s *Setup) AllowAccess(ctx context.Context, networks []netip.Prefix) error 
 	fmt.Fprintf(s.out, "Only these can reach the panel now, and everybody else gets an error:\n%s"+
 		"To let everybody in again: simple-panel access allow --any\n", list(networks))
 	return nil
+}
+
+// checkAccess asks nginx from this server until it uses the new list. The reload is only a
+// signal to it.
+func (s *Setup) checkAccess(ctx context.Context, networks []netip.Prefix) error {
+	want := http.StatusForbidden
+	local := netip.AddrFrom4([4]byte{127, 0, 0, 1})
+	if len(networks) == 0 || slices.ContainsFunc(networks, func(n netip.Prefix) bool { return n.Contains(local) }) {
+		want = http.StatusUnauthorized
+	}
+	return poll(ctx, func() error {
+		status, err := s.request(ctx, "")
+		if err != nil {
+			return fmt.Errorf("the panel does not answer: %w", err)
+		}
+		if status != want {
+			return fmt.Errorf("nginx does not use the new list: it answers this server with status %d instead of %d; look at \"journalctl -u nginx\"", status, want)
+		}
+		return nil
+	})
 }
 
 // applyNginx is agent.ApplyNginx while the agent changes no site.
@@ -154,6 +178,9 @@ func (s *Setup) ResetUser(ctx context.Context, login string) error {
 	fmt.Fprintf(&b, "Open this link to choose a new password and to set up the authenticator app again.\nIt works once, for 30 minutes:\n")
 	for _, url := range s.panelURLs() {
 		fmt.Fprintf(&b, "  %s/setup/%s\n", url, token)
+	}
+	if advice := s.urlAdvice(); advice != "" {
+		fmt.Fprintln(&b, advice)
 	}
 	_, err = fmt.Fprint(s.out, b.String())
 	return err

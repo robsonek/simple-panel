@@ -126,6 +126,7 @@ func TestBuildRepoPublishesNothingUnlessEverythingWorked(t *testing.T) {
 		c.write("dist/repo/dists/stable/InRelease", "the published one", 0o644)
 		c.write("dist/repo/pool/main/s/simple-panel/simple-panel_1.0.0_arm64.deb", "older", 0o644)
 		c.write("dist/repo/simple-panel-archive-keyring.asc", "-----BEGIN PGP PUBLIC KEY BLOCK-----\n", 0o644)
+		c.write("dist/repo/install.sh", "repo_url='https://packages.example.com'\n", 0o755)
 		c.write("simple-panel.deb", "a package", 0o644)
 		return c
 	}
@@ -157,6 +158,8 @@ func TestBuildRepoPublishesNothingUnlessEverythingWorked(t *testing.T) {
 		"a key that is missing": {func(c *checkout) { c.fail("gpg", "--list-secret-keys") }, "gpg"},
 		"no address":            {func(c *checkout) { delete(c.env, "SP_REPO_URL") }, ""},
 		"a bad address":         {func(c *checkout) { c.env["SP_REPO_URL"] = "https://example.com/a'b" }, ""},
+		"that of a test server": {func(c *checkout) { c.env["SP_REPO_URL"] = "https://staging.example.com" }, ""},
+		"a similar address":     {func(c *checkout) { c.env["SP_REPO_URL"] = "https://packages-example.com" }, ""},
 		"no apt-ftparchive":     {func(c *checkout) { c.fail("docker", "/tools") }, "docker"},
 		"no indexes":            {func(c *checkout) { c.fail("docker", ":/work") }, "docker"},
 		"not signed":            {func(c *checkout) { c.fail("gpg", "--clearsign") }, "gpg"},
@@ -247,6 +250,23 @@ func TestOnlyOneScriptWorksWithTheRepository(t *testing.T) {
 
 // A release that stops half-way through the replacement must not be followed by
 // one that forgets the older versions.
+func TestBuildRepoMovesOnlyOnRequest(t *testing.T) {
+	c := newCheckout(t)
+	c.write("dist/repo/dists/stable/InRelease", "the published one", 0o644)
+	c.write("dist/repo/simple-panel-archive-keyring.asc", "-----BEGIN PGP PUBLIC KEY BLOCK-----\n", 0o644)
+	c.write("dist/repo/install.sh", "repo_url='https://old.example.com'\n", 0o755)
+	c.write("dist/repo/pool/main/s/simple-panel/simple-panel_1.0.0_arm64.deb", "older", 0o644)
+	c.write("simple-panel.deb", "a package", 0o644)
+	out, err := c.run("build-repo.sh", filepath.Join(c.dir, "simple-panel.deb"))
+	if err == nil || !strings.Contains(out, "repo_url='https://old.example.com'") || !strings.Contains(out, "SP_MOVE_REPOSITORY=yes") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	c.env["SP_MOVE_REPOSITORY"] = "yes"
+	if out, err := c.run("build-repo.sh", filepath.Join(c.dir, "simple-panel.deb")); err != nil || !strings.Contains(c.files("dist")["/dist/repo/install.sh"], "repo_url='https://packages.example.com'") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
 func TestBuildRepoNoticesAnInterruptedReplacement(t *testing.T) {
 	c := newCheckout(t)
 	c.write("dist/repo.previous/dists/stable/InRelease", "the published one", 0o644)

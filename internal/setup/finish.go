@@ -3,6 +3,8 @@ package setup
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/sshd"
@@ -12,10 +14,16 @@ import (
 // secrets for that. Nothing before this step does, because an interrupted run
 // could not have shown them, and they are stored nowhere.
 func (s *Setup) finish(ctx context.Context) error {
+	problems, err := s.result(ctx)
+	if err != nil {
+		return err
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("the server is not ready:\n  - %s", strings.Join(problems, "\n  - "))
+	}
 	first := !s.record.Finished
 	var gate, emergency string
-	if first {
-		var err error
+	if first || !s.gateHasPassword() {
 		if gate, err = s.newGatePassword(ctx); err != nil {
 			return err
 		}
@@ -63,10 +71,21 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 
-	line("\nThe server is ready.\n")
+	if len(s.turnedOff) == 0 {
+		line("\nThe server is ready.\n")
+	} else {
+		line("\nThe server is ready, except for what somebody has turned off:\n")
+		for _, unit := range slices.Sorted(maps.Keys(s.turnedOff)) {
+			line("  - %s", s.turnedOff[unit])
+		}
+		line("")
+	}
 	line("THE PANEL")
 	for _, url := range urls {
 		line("  Address:       %s/", url)
+	}
+	if advice := s.urlAdvice(); advice != "" {
+		line("                 %s", advice)
 	}
 	if address, err := s.address(); err == nil {
 		line("                 If the server is behind NAT, use its public address instead of %s.", address)
@@ -98,9 +117,12 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if ports := conf.Ports(); ports[0] != 22 {
 		port = fmt.Sprintf(" -p %d", ports[0])
 	}
-	host := strings.TrimSuffix(strings.TrimPrefix(urls[0], "https://"), ":"+panelPort)
-	host = strings.Trim(host, "[]")
-	line("  Administrator: ssh%s %s@%s", port, s.record.AdminUser, host)
+	label := "Administrator:"
+	for _, url := range urls { // the domain may not lead to the server yet, or to a proxy
+		host := strings.TrimSuffix(strings.TrimPrefix(url, "https://"), ":"+panelPort)
+		line("  %-14s ssh%s %s@%s", label, port, s.record.AdminUser, strings.Trim(host, "[]"))
+		label = ""
+	}
 	access, err := s.adminCanLogIn(ctx)
 	if err != nil {
 		access = append(access, err.Error())
