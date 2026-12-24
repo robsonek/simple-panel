@@ -501,6 +501,7 @@ func TestSandbox(t *testing.T) {
 		}
 	}
 	line := strings.ReplaceAll(strings.Join(args, " "), s.root, "")
+	line = strings.ReplaceAll(line, s.serverID(), "SERVERID")
 	golden(t, "restic-sandbox.args", []byte(strings.ReplaceAll(line, " --", "\n--")+"\n"))
 	if strings.Contains(line, "/proc") {
 		t.Error("the sandbox has /proc")

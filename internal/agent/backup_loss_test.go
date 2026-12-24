@@ -118,6 +118,18 @@ func TestLocksOfOthersStay(t *testing.T) {
 	}
 }
 
+// Two servers from one image have the same machine ID, and often the same name.
+func TestServersFromOneImageAreNotTheSame(t *testing.T) {
+	one, _, _ := makeBackupServer(t)
+	other, _, _ := makeBackupServer(t)
+	if one.read("/etc/machine-id") != other.read("/etc/machine-id") || one.read("/etc/hostname") != other.read("/etc/hostname") {
+		t.Fatal("this test needs two that look the same")
+	}
+	if one.lockName() == other.lockName() || one.lockName() != one.lockName() {
+		t.Errorf("both are %s", one.lockName())
+	}
+}
+
 // The old server was lost during its nightly prune, so its lock is in the storage.
 func TestRecoveryFromALockedPlace(t *testing.T) {
 	s, r, _ := backupServer(t)

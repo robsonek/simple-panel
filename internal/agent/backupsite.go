@@ -747,13 +747,20 @@ func (a *Agent) backUpPanel(ctx context.Context, r *repository) error {
 	return err
 }
 
-// serverID tells this server from an earlier one that has used the same repository.
+// serverID tells this server from another one that uses the same repository, or has used it.
+// Servers that were made from one image have the same machine ID, so the recovery key of the
+// local backups counts as well, which every setup makes anew. Nobody can find either from
+// this.
 func (a *Agent) serverID() string {
-	data, err := os.ReadFile(a.at("/etc/machine-id"))
+	machine, err := os.ReadFile(a.at("/etc/machine-id"))
 	if err != nil {
 		slog.Warn("this server has no ID", "error", err)
 	}
-	sum := sha256.Sum256(append([]byte("simple-panel "), data...)) // the ID itself is nobody's business
+	key, err := a.readKey(localKeyPath)
+	if err != nil {
+		slog.Warn("this server has no recovery key", "error", err)
+	}
+	sum := sha256.Sum256([]byte("simple-panel server " + string(machine) + key))
 	return hex.EncodeToString(sum[:8])
 }
 
