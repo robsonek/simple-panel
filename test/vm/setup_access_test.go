@@ -67,6 +67,9 @@ func checkSSHClosed(t *testing.T, want bool) {
 
 func TestSSHConfirm(t *testing.T) {
 	freshInstall(t)
+	// The setup turns the daily run of apt on. If that upgrades the C library, systemd starts itself
+	// anew, and for a moment systemctl fails.
+	defer holdDailyApt(t)()
 	outsideNetwork(t)
 	key, public := newKey(t, "admin")
 	rootKey, rootPublic := newKey(t, "root")
