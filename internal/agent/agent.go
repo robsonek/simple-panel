@@ -74,6 +74,8 @@ type Agent struct {
 	// cannot bring about.
 	locked func(path string) (bool, error)
 
+	guard func() error // guardPorts, which needs a kernel
+
 	// Tests set these to work in a directory of their own without being root.
 	root  string
 	owner func(uid, gid int) (int, int)
@@ -81,12 +83,14 @@ type Agent struct {
 	mu      sync.Mutex
 	busy    ident.Domain // site of the running operation, or the zero value
 	started int          // number of operations so far
+
+	unguarded error // why GuardPorts has failed
 }
 
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
-		run: r, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
+		run: r, guard: guardPorts, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
 		owner: func(uid, gid int) (int, int) { return uid, gid },
 	}
 	a.locked = a.isLocked

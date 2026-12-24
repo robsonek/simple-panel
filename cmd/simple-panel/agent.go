@@ -58,7 +58,9 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	// have ended, no other agent may start any.
 	defer release()
 	server := rpc.NewServer(uint32(uid), log)
-	operations.New(sysrun.Exec{}).Register(server)
+	a := operations.New(sysrun.Exec{})
+	a.GuardPorts()
+	a.Register(server)
 	log.Info("listening", "socket", ln.Addr().String(), "user", userName)
 	err = server.Serve(ctx, ln)
 	log.Info("stopped")

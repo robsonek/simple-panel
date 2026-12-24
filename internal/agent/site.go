@@ -250,6 +250,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.limitPtrace(); err != nil {
 		slog.Error("processes of the same user can attach to each other", "error", err)
 	}
+	a.GuardPorts()
 	if ok, err := a.exists(specPath(spec.Domain)); err != nil {
 		return struct{}{}, err
 	} else if own := a.ownDirectives(spec.Domain); !ok && own != "" {
@@ -526,6 +527,9 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 	}
 
 	if err := add(a.ptraceProblem()); err != nil {
+		return nil, err
+	}
+	if err := add(a.portsProblem(), nil); err != nil {
 		return nil, err
 	}
 	files, err := siteFiles(spec, uid)

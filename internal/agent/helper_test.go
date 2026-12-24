@@ -125,6 +125,7 @@ func newServer(t *testing.T) *server {
 	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
+	s.guard = func() error { return nil }
 	s.root = t.TempDir()
 	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
 	s.locked = func(path string) (bool, error) { return s.held[path], nil }
