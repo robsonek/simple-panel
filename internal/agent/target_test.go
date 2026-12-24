@@ -3,9 +3,13 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -110,8 +114,11 @@ func TestASiteKeepsTheTargetThatItHas(t *testing.T) {
 	// Somebody has run "sysctl --system".
 	s.write(reservedPorts, "8080\n")
 	s.apply(spec)
-	if got := s.read(reservedPorts); got != "8080,40000,50005\n" {
+	if got := s.read(reservedPorts); got != "8080,40000\n" {
 		t.Errorf("reserved %q after a change of a site", got)
+	}
+	if err := s.reserveTargets(t.Context()); err != nil || s.read(reservedPorts) != "8080,40000,50005\n" {
+		t.Errorf("reserved %q after a while, %v", s.read(reservedPorts), err)
 	}
 
 	another := proxySite(t, "a.test", "http://127.0.0.1:40001")
@@ -171,5 +178,106 @@ func TestATargetWhoseNameLeadsHereLater(t *testing.T) {
 	}
 	if state := s.status(spec); len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], "port 40000 of this server") {
 		t.Errorf("state %+v", state)
+	}
+}
+
+// Whoever changes one site must not wait for the names of all others: the lock is held then.
+func TestAChangeLooksUpNoTargetOfAnotherSite(t *testing.T) {
+	s := portServer(t)
+	s.write(portRange, "61000\t62000\n")
+	for _, name := range []string{"a", "b", "c"} {
+		s.apply(proxySite(t, name+".test", "http://"+name+".example:40000"))
+	}
+	s.write(portRange, "32768\t60999\n")
+	var mu sync.Mutex
+	asked := map[string]int{}
+	s.lookup = func(ctx context.Context, name string) ([]netip.Addr, error) {
+		mu.Lock()
+		asked[name]++
+		mu.Unlock()
+		if _, ok := ctx.Deadline(); !ok {
+			t.Errorf("%s is looked up without a limit", name)
+		}
+		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+	}
+	s.apply(staticSite(t, "static.test"))
+	if len(asked) > 0 {
+		t.Errorf("a static site looks up %v", asked)
+	}
+	if got := s.read(reservedPorts); got != "\n" {
+		t.Errorf("reserved %q", got)
+	}
+	// Its own target counts, once.
+	s.apply(proxySite(t, "a.test", "http://a.example:40000"))
+	if !maps.Equal(asked, map[string]int{"a.example": 1}) || s.read(reservedPorts) != "40000\n" {
+		t.Errorf("looked up %v, reserved %q", asked, s.read(reservedPorts))
+	}
+}
+
+// Name servers that do not answer hold up neither the others nor the lock.
+func TestTheScanLooksUpNamesSideBySide(t *testing.T) {
+	s := portServer(t)
+	old, oldAll := targetLookup, allLookups
+	targetLookup, allLookups = 200*time.Millisecond, 10*time.Second
+	defer func() { targetLookup, allLookups = old, oldAll }()
+	s.write(portRange, "61000\t62000\n")
+	for i := range 12 {
+		s.apply(proxySite(t, fmt.Sprintf("s%d.test", i), fmt.Sprintf("http://n%d.example:%d", i, 40000+i)))
+	}
+	s.apply(proxySite(t, "z.test", "http://127.0.0.1:50000"))
+	s.write(portRange, "32768\t60999\n")
+	s.lookup = func(ctx context.Context, name string) ([]netip.Addr, error) {
+		// Ports of addresses do not wait for any name.
+		s.reserving.Lock() // a file here, unlike that of the kernel, is empty for a moment
+		got := s.read(reservedPorts)
+		s.reserving.Unlock()
+		if !strings.HasPrefix(got, "50000") {
+			t.Errorf("%s is looked up before the port of an address is reserved: %q", name, got)
+		}
+		if name == "n3.example" {
+			if release, err := s.acquireWithin(ctx, changeLock, 100*time.Millisecond); err != nil {
+				t.Errorf("the lock is held during a lookup: %v", err)
+			} else {
+				release()
+			}
+			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	began := time.Now()
+	if err := s.reserveTargets(t.Context()); err != nil {
+		t.Error(err)
+	}
+	if took := time.Since(began); took > 1500*time.Millisecond { // one after the other, 2.4 s
+		t.Errorf("it took %v", took)
+	}
+	if got := s.read(reservedPorts); got != "50000,40003\n" {
+		t.Errorf("reserved %q", got)
+	}
+
+	// All of them together have a limit as well, and what is missing is said.
+	allLookups = 50 * time.Millisecond
+	if err := s.reserveTargets(t.Context()); err == nil || !strings.Contains(err.Error(), "not all names") {
+		t.Errorf("out of time: %v", err)
+	}
+}
+
+// The scan and a change of a site can both reserve something at the same moment.
+func TestReservationsDoNotOverwriteEachOther(t *testing.T) {
+	s := portServer(t)
+	var all sync.WaitGroup
+	for port := range 40 {
+		all.Go(func() {
+			if err := s.reserve(40000 + port); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	all.Wait()
+	for port := range 40 {
+		if !reserves(s.read(reservedPorts), 40000+port) {
+			t.Errorf("port %d is lost: %s", 40000+port, s.read(reservedPorts))
+		}
 	}
 }

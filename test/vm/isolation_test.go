@@ -467,6 +467,11 @@ func TestProxyTargetsThatAnotherSiteCouldTake(t *testing.T) {
 		t.Fatal(err)
 	}
 	ln.Close()
+	// A change of the site does not wait for the loop, after somebody has run "sysctl --system".
+	set(reserved, "7000-7003")
 	old.Aliases = []ident.Domain{parse(t, ident.ParseDomain, "www.old.test")}
 	mustApply(t, old)
+	if got := get(reserved); got != "7000-7003,40005" {
+		t.Errorf("after a change of the site, reserved is %s", got)
+	}
 }

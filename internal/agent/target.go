@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -33,8 +34,12 @@ const (
 	reserveEvery = 5 * time.Minute
 )
 
-// targetLookup is how long the names of targets may take to be looked up. Replaced by tests.
-var targetLookup = time.Second
+// How long the name of one target may take to be looked up, and those of all sites together.
+// Replaced by tests.
+var (
+	targetLookup = time.Second
+	allLookups   = time.Minute
+)
 
 // localRange returns the first and the last port that the kernel chooses by itself, or zeros if
 // it does not tell.
@@ -79,21 +84,28 @@ func (a *Agent) leadsHere(ctx context.Context, host string) (bool, error) {
 	}), nil
 }
 
+// hostPort returns the two parts of a target.
+func hostPort(target ident.ProxyTarget) (host string, port int, err error) {
+	_, address, _ := strings.Cut(target.String(), "://")
+	i := strings.LastIndex(address, ":")
+	port, err = strconv.Atoi(address[i+1:])
+	return strings.Trim(address[:i], "[]"), port, err
+}
+
 // loosePort returns the port of a target if it is on this server and one that the kernel gives
 // to anybody, and otherwise 0.
 func (a *Agent) loosePort(ctx context.Context, target ident.ProxyTarget) (port, first, last int, err error) {
 	if first, last, err = a.localRange(); err != nil {
 		return 0, 0, 0, err
 	}
-	_, address, _ := strings.Cut(target.String(), "://")
-	i := strings.LastIndex(address, ":")
-	if port, err = strconv.Atoi(address[i+1:]); err != nil {
+	host, port, err := hostPort(target)
+	if err != nil {
 		return 0, 0, 0, err
 	}
 	if port < first || port > last { // most of them, for which nothing has to be looked up
 		return 0, first, last, nil
 	}
-	here, err := a.leadsHere(ctx, strings.Trim(address[:i], "[]"))
+	here, err := a.leadsHere(ctx, host)
 	if err != nil || !here {
 		return 0, first, last, err
 	}
@@ -179,42 +191,77 @@ func (a *Agent) ReserveTargets(ctx context.Context) {
 // reserveTargets adds the ports to what the kernel has reserved. It never takes one away, neither
 // one of the owner nor one that no site needs any more: a reserved port is only one that nobody
 // gets by accident, and all of this is gone after a restart.
+//
+// It looks up the names of all sites, which can take as long as allLookups, so nobody may call it
+// with changeLock.
 func (a *Agent) reserveTargets(ctx context.Context) error {
-	var ports []int
+	var targets, names []ident.ProxyTarget
+	var mu sync.Mutex
 	var errs []error
+	failed := func(err error) {
+		if err != nil {
+			mu.Lock()
+			defer mu.Unlock()
+			errs = append(errs, err)
+		}
+	}
 	err := a.eachSpec(func(spec api.SiteSpec) {
 		if spec.Proxy == nil {
 			return
 		}
-		port, _, _, err := a.loosePort(ctx, *spec.Proxy)
-		if errs = append(errs, err); port != 0 {
-			ports = append(ports, port)
+		host, _, _ := hostPort(*spec.Proxy) // reserveTarget returns the error
+		if _, err := netip.ParseAddr(host); err == nil || host == "localhost" {
+			targets = append(targets, *spec.Proxy)
+		} else {
+			names = append(names, *spec.Proxy)
 		}
 	})
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil // the server is not set up yet
 	}
 	// One site that nobody can tell about is no reason to leave the others without it.
-	return errors.Join(append(errs, err, a.reserve(ports))...)
+	failed(err)
+	for _, target := range targets { // these wait for no name
+		failed(a.reserveTarget(ctx, target))
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, allLookups)
+	defer cancel()
+	slots := make(chan struct{}, parallelChecks)
+	var running sync.WaitGroup
+	for _, target := range names {
+		running.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			if ctx.Err() == nil {
+				failed(a.reserveTarget(ctx, target))
+			}
+		})
+	}
+	running.Wait()
+	if ctx.Err() != nil {
+		failed(fmt.Errorf("not all names of targets could be looked up: %w", ctx.Err()))
+	}
+	return errors.Join(errs...)
 }
 
-func (a *Agent) reserve(ports []int) error {
-	if len(ports) == 0 {
-		return nil
-	}
-	data, err := os.ReadFile(a.at(reservedPorts))
-	if err != nil {
+// reserveTarget reserves the port of one target, if it is one that looseTarget warns about.
+func (a *Agent) reserveTarget(ctx context.Context, target ident.ProxyTarget) error {
+	port, _, _, err := a.loosePort(ctx, target)
+	if err != nil || port == 0 {
 		return err
 	}
-	list := strings.TrimSpace(string(data))
-	present := list
-	for _, port := range ports {
-		if !reserves(list, port) {
-			list = strings.TrimPrefix(list+","+strconv.Itoa(port), ",")
-		}
+	return a.reserve(port)
+}
+
+// reserve is called by a change of a site and by the loop, maybe at the same moment.
+func (a *Agent) reserve(port int) error {
+	a.reserving.Lock()
+	defer a.reserving.Unlock()
+	data, err := os.ReadFile(a.at(reservedPorts))
+	if err != nil || reserves(string(data), port) {
+		return err
 	}
-	if list == present {
-		return nil
-	}
+	list := strings.TrimPrefix(strings.TrimSpace(string(data))+","+strconv.Itoa(port), ",")
 	return os.WriteFile(a.at(reservedPorts), []byte(list+"\n"), 0o644)
 }

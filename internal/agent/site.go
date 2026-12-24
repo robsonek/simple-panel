@@ -322,8 +322,12 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.configure(ctx, spec, uid, p); err != nil {
 		return struct{}{}, err
 	}
-	if err := a.reserveTargets(ctx); err != nil {
-		slog.Error("cannot reserve the ports that proxies lead to", "error", err)
+	// Only a target from before can need it, see refuseTarget. Those of the other sites are the
+	// work of ReserveTargets: to look up their names takes too long while everything waits.
+	if spec.Proxy != nil && present != nil && present.Proxy != nil && *present.Proxy == *spec.Proxy {
+		if err := a.reserveTarget(ctx, *spec.Proxy); err != nil {
+			slog.Error("cannot reserve the port that the proxy leads to", "error", err)
+		}
 	}
 	if err := a.followCron(ctx, spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)

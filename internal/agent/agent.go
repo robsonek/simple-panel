@@ -111,6 +111,8 @@ type Agent struct {
 
 	guard func() error // guardPorts, which needs a kernel
 
+	reserving sync.Mutex // for the change of the ports that the kernel has reserved
+
 	// Tests set these to work in a directory of their own without being root.
 	root  string
 	owner func(uid, gid int) (int, int)
