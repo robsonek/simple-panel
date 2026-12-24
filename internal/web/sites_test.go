@@ -35,7 +35,7 @@ func version(name string) ident.PHPVersion {
 
 // hasPHP makes the agent report these versions, and every site as healthy.
 func (p *panel) hasPHP(versions ...string) {
-	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
 		switch op {
 		case api.OpPHPList:
 			list := api.PHPList{}
@@ -44,7 +44,7 @@ func (p *panel) hasPHP(versions ...string) {
 			}
 			return list, nil
 		case api.OpSiteStatus:
-			return api.SiteState{Exists: true}, nil
+			return p.siteState(req), nil
 		}
 		return nil, nil
 	})
@@ -104,6 +104,9 @@ func (p *panel) finish(status store.JobStatus, message string) {
 func (p *panel) activeSite(name string, fields ...string) store.Site {
 	p.t.Helper()
 	res := p.createSite(append([]string{"domain", name}, fields...)...)
+	if res.isQuestion() {
+		res = p.confirm(res)
+	}
 	if res.StatusCode != 303 {
 		p.t.Fatalf("create %s: %d %s", name, res.StatusCode, res.text())
 	}
@@ -203,6 +206,13 @@ func TestCreateASiteOfEachKind(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := sitesPanel(t)
 			res := p.createSite(append([]string{"domain", " A.Example. ", "kind", name}, tt.fields...)...)
+			if res.isQuestion() != (name == "proxy") {
+				t.Fatalf("a question: %v\n%s", res.isQuestion(), res.text())
+			}
+			if res.isQuestion() {
+				wantText(t, "the question", res, "All requests for a.example", "are passed on to http://127.0.0.1:3000")
+				res = p.confirm(res)
+			}
 			site := p.site()
 			if !res.redirectsTo(fmt.Sprintf("/jobs/%d", site.Job.ID)) {
 				t.Fatalf("%d %q %s", res.StatusCode, res.Header.Get("Location"), res.text())
@@ -565,11 +575,13 @@ func TestPagesLoadWithoutTheAgent(t *testing.T) {
 		if res := p.createSite("domain", name+"-php.example"); !strings.Contains(res.errorAt("php"), "Choose a PHP version") {
 			t.Errorf("%s: PHP site without a version: %d %s", name, res.StatusCode, res.text())
 		}
-		if res := p.createSite("domain", name+".example", "kind", "static"); res.StatusCode != 303 {
+		question := p.createSite("domain", name+".example", "kind", "static")
+		wantText(t, name, question, "not known whether the server has a site "+name+".example already")
+		if res := p.confirm(question); res.StatusCode != 303 {
 			t.Errorf("%s: static site: %d %s", name, res.StatusCode, res.text())
 		}
 		// The form was loaded when the agent still answered.
-		if res := p.createSite("domain", name+"-old.example", "php", "8.4"); res.StatusCode != 303 {
+		if res := p.confirm(p.createSite("domain", name+"-old.example", "php", "8.4")); res.StatusCode != 303 {
 			t.Errorf("%s: known version: %d %s", name, res.StatusCode, res.text())
 		}
 		if d := time.Since(start); d > 5*time.Second {
@@ -603,6 +615,8 @@ func TestSettings(t *testing.T) {
 	form.Set("public_dir", "web")
 	form.Del("enabled")
 	res := p.submit(path, form)
+	wantText(t, "the question", res, "This changes a.example: Everybody can see what is in /var/www/a.example/web")
+	res = p.confirm(res)
 	site = p.site()
 	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", site.Job.ID)) {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
@@ -626,7 +640,7 @@ func TestTheKindCanChange(t *testing.T) {
 		for pair := range slices.Chunk(fields, 2) {
 			form.Set(pair[0], pair[1])
 		}
-		if res := p.submit(path, form); res.StatusCode != 303 {
+		if res := p.confirm(p.submit(path, form)); res.StatusCode != 303 {
 			t.Fatalf("%v: %d %s", fields, res.StatusCode, res.text())
 		}
 		p.finish(store.JobSucceeded, "")
@@ -945,7 +959,7 @@ func TestAnOldFormDoesNotUndoAChange(t *testing.T) {
 			if got := res.form(path); got.Get("php") != "8.5" || got.Get("public_dir") != "public" || got.Has("enabled") {
 				t.Errorf("the form has %v, want the current settings", got)
 			}
-			if res := p.change(res, path, "public_dir", "web"); res.StatusCode != 303 {
+			if res := p.confirmed(res, path, "public_dir", "web"); res.StatusCode != 303 {
 				t.Errorf("the second attempt: %d", res.StatusCode)
 			}
 			if s := p.site().Spec; s.Enabled || s.PublicDir.String() != "web" || s.PHP.Version != version("8.5") {
@@ -960,11 +974,11 @@ func TestAnOldFormDoesNotUndoAChange(t *testing.T) {
 // What the page only shows for another kind of site must not hold a note.
 func TestNotesAboutAnotherKindAreVisible(t *testing.T) {
 	p := sitesPanel(t)
-	p.createSite("domain", "a.example", "kind", "proxy", "proxy", "https://10.0.0.7:8443", "any_certificate", "on")
+	p.confirm(p.createSite("domain", "a.example", "kind", "proxy", "proxy", "https://10.0.0.7:8443", "any_certificate", "on"))
 	p.finish(store.JobSucceeded, "")
 	path := sitePath(p.site()) + "/settings"
 	old := p.get(path)
-	if res := p.change(old, path, "kind", "static", "public_dir", "web"); res.StatusCode != 303 {
+	if res := p.confirmed(old, path, "kind", "static", "public_dir", "web"); res.StatusCode != 303 {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
 	p.finish(store.JobSucceeded, "")
@@ -1016,7 +1030,7 @@ func TestKindFieldsAreThoseOfTheForm(t *testing.T) {
 
 func TestAnyCertificate(t *testing.T) {
 	p := sitesPanel(t)
-	p.createSite("domain", "a.example", "kind", "proxy", "proxy", "https://10.0.0.7:8443")
+	p.confirm(p.createSite("domain", "a.example", "kind", "proxy", "proxy", "https://10.0.0.7:8443"))
 	path := sitePath(p.site())
 	if p.site().Spec.AnyCertificate {
 		t.Error("on by default")
@@ -1030,7 +1044,13 @@ func TestAnyCertificate(t *testing.T) {
 		{[]string{"aliases", "b.example"}, true}, // the form keeps it
 		{[]string{"proxy", "http://10.0.0.7:8080"}, false},
 	} {
-		if res := p.change(p.get(path+"/settings"), path+"/settings", step.change...); res.StatusCode != 303 {
+		res := p.change(p.get(path+"/settings"), path+"/settings", step.change...)
+		if asks := step.change[0] != "aliases"; res.isQuestion() != asks {
+			t.Errorf("%v: a question: %v", step.change, !asks)
+		} else if asks {
+			res = p.confirm(res)
+		}
+		if res.StatusCode != 303 {
 			t.Fatalf("%v: %d %s", step.change, res.StatusCode, res.text())
 		}
 		if got := p.site().Spec.AnyCertificate; got != step.want {
@@ -1231,7 +1251,7 @@ func TestTargetsThatTheServerRefuses(t *testing.T) {
 		t.Errorf("new site: %d %q", res.StatusCode, res.errorAt("proxy"))
 	}
 	silent = true
-	if res := p.createSite("domain", "a.example", "kind", "proxy", "proxy", "http://127.0.0.1:40000"); res.StatusCode != 303 {
+	if res := p.createSite("domain", "a.example", "kind", "proxy", "proxy", "http://127.0.0.1:40000"); p.confirm(res).StatusCode != 303 {
 		t.Fatalf("without an answer: %d %s", res.StatusCode, res.text())
 	}
 	silent = false
@@ -1262,5 +1282,116 @@ func TestOverviewShowsWarnings(t *testing.T) {
 	wantText(t, "server", block, "In order, with a warning", "One <thing>.", "Another.")
 	if strings.Contains(block.body, "/apply") {
 		t.Error("applying the site again would not help")
+	}
+}
+
+// After a new installation the server has sites that the panel does not know.
+func TestCreatingASiteThatTheServerHas(t *testing.T) {
+	p := signedIn(t)
+	broken := false
+	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
+		switch op {
+		case api.OpSiteStatus:
+			return api.SiteState{Exists: strings.Contains(string(req), "old.example")}, nil
+		case api.OpSiteList:
+			return api.SiteList{Domains: []ident.Domain{domain("new.example"), domain("old.example")}}, nil
+		case api.OpDBList:
+			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop"), ID: "1"}}}, nil
+		case api.OpCronStatus:
+			return api.CronStatus{Jobs: []api.CronJobStatus{{ID: 1}, {ID: 2}}}, nil
+		case api.OpSSHKeysStatus:
+			if broken {
+				return nil, rpc.Failed("x", nil)
+			}
+			return api.SSHKeysStatus{Keys: []api.PresentKey{{ID: "a"}}}, nil
+		}
+		return nil, nil
+	})
+	if res := p.createSite("domain", "new.example", "kind", "static"); res.StatusCode != 303 {
+		t.Fatalf("a new site: %d %s", res.StatusCode, res.text())
+	}
+	if list := p.get("/sites"); !strings.Contains(list.body, `hx-get="/sites/unlisted"`) {
+		t.Error("the list does not load the sites of the server")
+	}
+	block := p.get("/sites/unlisted")
+	wantText(t, "the block", block, "The server also has a site that the panel does not know", "old.example")
+	if strings.Contains(block.body, "new.example") || strings.Contains(block.body, "<html") {
+		t.Errorf("the block: %s", block.body)
+	}
+
+	res := p.createSite("domain", "old.example", "kind", "static", "aliases", "www2.old.example")
+	wantText(t, "the question", res, "The server has a site old.example already", "It keeps its files, 1 database, 2 cron jobs and 1 SSH key.", "are replaced by those of this form")
+	broken = true
+	// What was counted is not known any more, so the question is another one.
+	unused := p.code()
+	form := res.form("/sites")
+	form.Set(codeField, unused)
+	again := p.submit("/sites", form)
+	wantText(t, "another question", again, "has changed since you have read it", "could not be counted")
+	form = again.form("/sites")
+	form.Set(codeField, unused)
+	if res := p.submit("/sites", form); res.StatusCode != 303 {
+		t.Errorf("with a code: %d %s", res.StatusCode, res.text())
+	}
+	if got := p.get("/sites/unlisted").text(); got != "" {
+		t.Errorf("all are known now, but: %s", got)
+	}
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("x", nil) })
+	if res := p.get("/sites/unlisted"); res.StatusCode != 200 || res.text() != "" {
+		t.Errorf("without an answer: %d %s", res.StatusCode, res.text())
+	}
+}
+
+// Some settings give visitors, or whoever has got into the site, more than they had.
+func TestWhichSettingsNeedACode(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example", "kind", "laravel")
+	path := sitePath(site) + "/settings"
+	for _, tt := range []struct {
+		fields []string
+		want   string // in the question, "" if there is none
+	}{
+		{[]string{"aliases", "b.example"}, ""},
+		{[]string{"php", "8.5"}, ""},
+		{[]string{"enabled", "-"}, ""},
+		{[]string{"enabled", "on"}, "It is enabled"},
+		{[]string{"kind", "php", "public_dir", "current/public"}, "It becomes PHP application instead of Laravel."},
+		{[]string{"public_dir", ""}, "Everybody can see what is in /var/www/a.example, which"},
+		{[]string{"kind", "proxy", "proxy", "https://10.0.0.7:8443"}, "are passed on to https://10.0.0.7:8443"},
+		{[]string{"any_certificate", "on"}, "Its certificate is not checked"},
+		{[]string{"any_certificate", "-"}, ""},
+		{[]string{"proxy", "https://10.0.0.8:8443"}, "are passed on to https://10.0.0.8:8443"},
+		{[]string{"kind", "static", "public_dir", "web"}, "Everybody can see what is in /var/www/a.example/web"},
+	} {
+		before, jobs := p.site().Spec, p.jobs()
+		res := p.change(p.get(path), path, tt.fields...)
+		if res.isQuestion() != (tt.want != "") {
+			t.Fatalf("%q: a question: %v\n%d %s", tt.fields, res.isQuestion(), res.StatusCode, res.text())
+		}
+		if tt.want != "" {
+			wantText(t, tt.want, res, "This changes a.example:", tt.want)
+			if !reflect.DeepEqual(p.site().Spec, before) || p.jobs() != jobs {
+				t.Errorf("%q: changed without a code", tt.fields)
+			}
+			res = p.confirm(res)
+		}
+		if res.StatusCode != 303 || reflect.DeepEqual(p.site().Spec, before) {
+			t.Fatalf("%q: %d %s", tt.fields, res.StatusCode, res.text())
+		}
+		p.finish(store.JobSucceeded, "")
+	}
+	// What is wrong with the form is said before anybody needs a code.
+	settings := p.get(path)
+	other := p.activeSite("c.example").Spec.Domain.String()
+	unused := p.code()
+	form := settings.form(path)
+	form.Set("kind", "php")
+	form.Set("aliases", other)
+	form.Set(codeField, unused)
+	if res := p.submit(path, form); res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), "already belongs") {
+		t.Errorf("a name of another site: %d %q", res.StatusCode, res.errorAt("aliases"))
+	}
+	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
+		t.Errorf("the code is used up: %v", err)
 	}
 }

@@ -39,6 +39,9 @@ func (s *Store) CronJobs(ctx context.Context, siteID int64) (CronList, error) {
 // AddCronJob stores a new cron job of a site, whose ID it chooses, together with
 // the job that applies all of them, and returns both.
 //
+// The ID is the time in seconds, or the next one if that was used: a new database must not
+// give out numbers that jobs on the server have from an earlier one.
+//
 // version is the Applied.Version that the user saw. If the list has another one
 // by now, the error is ErrSiteChanged and nothing happens. The error can also be
 // ErrNotFound, ErrSiteBusy while the site is being deleted, and
@@ -46,7 +49,7 @@ func (s *Store) CronJobs(ctx context.Context, siteID int64) (CronList, error) {
 //
 // Like the methods below it does not start the job: see jobs.Queue.Wake.
 func (s *Store) AddCronJob(ctx context.Context, siteID, version int64, job api.CronJob, title string, actorID int64, now time.Time) (api.CronJob, int64, error) {
-	applying, err := s.changeCron(ctx, siteID, version, title, actorID, now, func(tx *sql.Tx) error {
+	applying, err := s.changeCron(ctx, siteID, version, nil, title, actorID, now, func(tx *sql.Tx) error {
 		var n int
 		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM cron_jobs WHERE site_id = ?", siteID).Scan(&n); err != nil {
 			return err
@@ -55,8 +58,9 @@ func (s *Store) AddCronJob(ctx context.Context, siteID, version int64, job api.C
 			return ErrTooManyCronJobs
 		}
 		res, err := tx.ExecContext(ctx,
-			"INSERT INTO cron_jobs (site_id, schedule, command, enabled, created_at) VALUES (?, ?, ?, ?, ?)",
-			siteID, job.Schedule.String(), job.Command, job.Enabled, millis(now))
+			`INSERT INTO cron_jobs (id, site_id, schedule, command, enabled, created_at)
+			VALUES (max(?, 1 + coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'cron_jobs'), 0)), ?, ?, ?, ?, ?)`,
+			now.Unix(), siteID, job.Schedule.String(), job.Command, job.Enabled, millis(now))
 		if err != nil {
 			return err
 		}
@@ -72,7 +76,7 @@ func (s *Store) AddCronJob(ctx context.Context, siteID, version int64, job api.C
 // UpdateCronJob replaces the cron job of a site that has the ID of job, and
 // returns the job that applies the change. See AddCronJob.
 func (s *Store) UpdateCronJob(ctx context.Context, siteID, version int64, job api.CronJob, title string, actorID int64, now time.Time) (int64, error) {
-	return s.changeCron(ctx, siteID, version, title, actorID, now, func(tx *sql.Tx) error {
+	return s.changeCron(ctx, siteID, version, nil, title, actorID, now, func(tx *sql.Tx) error {
 		return oneRow(tx.ExecContext(ctx, "UPDATE cron_jobs SET schedule = ?, command = ?, enabled = ? WHERE id = ? AND site_id = ?",
 			job.Schedule.String(), job.Command, job.Enabled, job.ID, siteID))
 	})
@@ -80,21 +84,26 @@ func (s *Store) UpdateCronJob(ctx context.Context, siteID, version int64, job ap
 
 // DeleteCronJob removes a cron job of a site. See AddCronJob.
 func (s *Store) DeleteCronJob(ctx context.Context, siteID, version, id int64, title string, actorID int64, now time.Time) (int64, error) {
-	return s.changeCron(ctx, siteID, version, title, actorID, now, func(tx *sql.Tx) error {
+	return s.changeCron(ctx, siteID, version, []int64{id}, title, actorID, now, func(tx *sql.Tx) error {
 		return oneRow(tx.ExecContext(ctx, "DELETE FROM cron_jobs WHERE id = ? AND site_id = ?", id, siteID))
 	})
 }
 
-// ApplyCron adds a job that applies the cron jobs as they are. See AddCronJob.
-func (s *Store) ApplyCron(ctx context.Context, siteID, version int64, title string, actorID int64, now time.Time) (int64, error) {
-	return s.changeCron(ctx, siteID, version, title, actorID, now, func(*sql.Tx) error { return nil })
+// ApplyCron adds a job that applies the cron jobs as they are. remove are IDs of jobs that
+// only the server has and that go. See AddCronJob.
+func (s *Store) ApplyCron(ctx context.Context, siteID, version int64, title string, actorID int64, now time.Time, remove ...int64) (int64, error) {
+	return s.changeCron(ctx, siteID, version, remove, title, actorID, now, func(*sql.Tx) error { return nil })
 }
 
-func (s *Store) changeCron(ctx context.Context, siteID, version int64, title string, actorID int64, now time.Time, change func(*sql.Tx) error) (int64, error) {
+func (s *Store) changeCron(ctx context.Context, siteID, version int64, remove []int64, title string, actorID int64, now time.Time, change func(*sql.Tx) error) (int64, error) {
 	job := NewJob{Op: api.OpCronApply, Title: title, ActorID: actorID}
 	applying, err := s.changeList(ctx, cronJobColumn, siteID, version, job, now, change, func(tx *sql.Tx, site Site) (any, error) {
+		pending, err := pendingRemovals[int64](ctx, tx, cronJobColumn, siteID)
+		if err != nil {
+			return nil, err
+		}
 		jobs, err := cronJobs(ctx, tx, siteID)
-		return api.CronApply{Site: site.Spec.Domain, User: site.Spec.User, Jobs: jobs}, err
+		return api.CronApply{Site: site.Spec.Domain, User: site.Spec.User, Jobs: jobs, Remove: append(pending, remove...)}, err
 	})
 	if err != nil {
 		return 0, fmt.Errorf("change the cron jobs of site %d: %w", siteID, err)

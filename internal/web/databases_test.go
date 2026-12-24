@@ -40,7 +40,7 @@ func newDBPanel(t *testing.T) *dbPanel {
 		case api.OpPHPList:
 			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
 		case api.OpSiteStatus:
-			return api.SiteState{Exists: true}, nil
+			return p.siteState(req), nil
 		}
 		p.mu.Lock()
 		answer := p.answer
@@ -256,6 +256,7 @@ func TestDatabaseFormsThatAreRefused(t *testing.T) {
 		t.Fatalf("asked %q", got)
 	}
 
+	p.has("a.example", "shop")
 	for _, tt := range []struct {
 		name   string
 		answer func(rpc.Progress) (any, error)
@@ -290,10 +291,10 @@ func TestDatabaseFormsThatAreRefused(t *testing.T) {
 			t.Errorf("%s: %d %s", tt.name, res.StatusCode, res.text())
 		}
 		p.wantAudit("admin | db.create | a.example a_example | " + clientIP + " | " + tt.audit)
-		if res := p.post(path+"/password", "version", page.form(path).Get("version"), "name", "a_example", "id", "x", "passwords", "1"); res.StatusCode != tt.status {
+		if res := p.confirm(p.submit(path+"/password", p.get(path).form(path+"/password"))); res.StatusCode != tt.status {
 			t.Errorf("%s, new password: %d", tt.name, res.StatusCode)
 		}
-		p.wantAudit("admin | db.reset_password | a.example a_example | " + clientIP + " | " + tt.audit)
+		p.wantAudit("admin | db.reset_password | a.example shop | " + clientIP + " | " + tt.audit)
 	}
 
 	p.Agent = rpc.NewClient("/nonexistent")
@@ -309,7 +310,12 @@ func TestNewDatabasePassword(t *testing.T) {
 	_, path, _ := p.open("a.example", "kind", "static")
 	p.has("a.example", "shop")
 	form := p.get(path).form(path + "/password")
-	res := p.submit(path+"/password", form)
+	question := p.submit(path+"/password", form)
+	wantText(t, "the question", question, "gives the user shop_u of the database shop of a.example a new password", "cut off until they get the new one")
+	if got := p.asked(); len(got) > 0 {
+		t.Fatalf("without a code the agent was asked for %q", got)
+	}
+	res := p.confirm(question)
 	if res.StatusCode != 200 || res.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
@@ -321,15 +327,29 @@ func TestNewDatabasePassword(t *testing.T) {
 	p.wantAudit("admin | db.reset_password | a.example shop | " + clientIP + " | ok")
 	p.noSecret()
 
-	// Without the list, the password is still shown.
-	p.setAgent(func(op string, _ json.RawMessage, progress rpc.Progress) (any, error) {
-		if op == api.OpDBResetPassword {
+	// The question from before must not confirm another change of the password.
+	p.mu.Lock()
+	p.list["a.example"][0].Passwords++
+	present := slices.Clone(p.list["a.example"])
+	p.mu.Unlock()
+	if res := p.confirm(question); res.StatusCode != 409 || strings.Contains(res.body, dbPassword) || len(p.asked()) != 1 {
+		t.Errorf("an old question: %d %s", res.StatusCode, res.text())
+	}
+
+	// Without the list afterwards, the password is still shown.
+	done := false
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		switch {
+		case op == api.OpDBResetPassword:
+			done = true
 			return api.DBSecret{Password: dbPassword}, nil
+		case op == api.OpDBList && !done:
+			return api.DBList{Databases: present}, nil
 		}
 		return nil, rpc.Failed("no", nil)
 	})
-	res = p.submit(path+"/password", form)
-	wantText(t, "without the list", res, "Database shop", "Password "+dbPassword, "could not be listed")
+	res = p.confirm(p.submit(path+"/password", p.get(path).form(path+"/password")))
+	wantText(t, "without the list", res, "Database shop", "User shop_u", "Password "+dbPassword, "could not be listed")
 }
 
 func TestAnUnfinishedDatabaseSaysSo(t *testing.T) {
@@ -485,7 +505,7 @@ func TestDeletingASiteListsItsDatabases(t *testing.T) {
 		t.Errorf("without databases: %s", page.text())
 	}
 	p.has("a.example", "shop", "blog", "wiki")
-	const want = "its system user and its databases shop, blog and wiki with their users. It cannot be undone."
+	const want = "its system user and its databases shop, blog and wiki with their users. It has 0 cron jobs and 0 SSH keys, which go as well, and so do its certificates. It cannot be undone."
 	wantText(t, "settings", p.get(settings), want)
 	confirm := p.post(sitePath(site)+"/delete", "version", p.version(), "confirm_domain", "a.example")
 	wantText(t, "confirmation", confirm, want)

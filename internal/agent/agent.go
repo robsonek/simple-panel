@@ -140,6 +140,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpSiteApply, a.applyCertified)
 	rpc.Handle(s, api.OpSiteDelete, exclusively(a, a.deleteSite))
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
+	rpc.HandleRead(s, api.OpSiteList, a.listSites)
 	rpc.HandleRead(s, api.OpSiteHashPassword, a.hashPassword)
 	rpc.HandleRead(s, api.OpSiteCheckTarget, a.checkTarget)
 	rpc.HandleRead(s, api.OpSiteCloudflare, a.cloudflareNames)

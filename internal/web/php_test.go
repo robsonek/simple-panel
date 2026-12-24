@@ -21,7 +21,7 @@ func phpPanel(t *testing.T) *panel {
 	t.Helper()
 	p := sitesPanel(t)
 	p.now = func() time.Time { return p.time }
-	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
 		switch op {
 		case api.OpPHPList:
 			list := api.PHPList{}
@@ -32,7 +32,7 @@ func phpPanel(t *testing.T) *panel {
 		case api.OpServerStatus:
 			return api.ServerStatus{MemoryMB: 1967}, nil
 		case api.OpSiteStatus:
-			return api.SiteState{Exists: true}, nil
+			return p.siteState(req), nil
 		}
 		return nil, nil
 	})
@@ -284,9 +284,9 @@ func TestTheMemoryWarningIsAboutWhatIsTyped(t *testing.T) {
 	}
 	wantText(t, "with a wrong field", res, "5 processes of 4096 MB each can use 20480 MB")
 
-	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
 		if op == api.OpSiteStatus {
-			return api.SiteState{Exists: true}, nil
+			return p.siteState(req), nil
 		}
 		return api.ServerStatus{}, nil
 	})

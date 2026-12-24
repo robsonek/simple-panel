@@ -10,6 +10,9 @@ const (
 	OpSiteDelete = "site.delete"
 	OpSiteStatus = "site.status"
 
+	// OpSiteList takes an empty object and returns a SiteList.
+	OpSiteList = "site.list"
+
 	// OpPHPList takes an empty object and returns a PHPList.
 	OpPHPList = "php.list"
 
@@ -96,6 +99,10 @@ var (
 
 // SiteRef names a site.
 type SiteRef struct{ Domain ident.Domain }
+
+// SiteList has the domains of all sites that the server has, also of those that were not
+// completely created or deleted.
+type SiteList struct{ Domains []ident.Domain }
 
 // SiteTarget is a target that a site is to have.
 type SiteTarget struct{ Target ident.ProxyTarget }

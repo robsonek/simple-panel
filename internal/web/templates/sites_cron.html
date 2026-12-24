@@ -31,7 +31,7 @@
     <p>Jobs run as <code>{{.Spec.User}}</code> in <code>{{$tab.Dir}}</code> with bash.{{with $tab.PHP}} <code>php</code> is PHP {{.}}, the version of this site.{{end}} A job that is still running is not started again. Disabling or changing a job does not stop a run that is going on; a running job has a Stop button.</p>
     <p>Schedules are in the time zone of the server{{if $tab.Zone}}, <strong>{{$tab.Zone}}</strong>{{else if not $tab.Unknown}}, which could not be determined{{end}}.</p>
     <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
-    {{if not $tab.Jobs}}<p class="mt-3 mb-0">This site has no cron jobs.</p>{{end}}
+    {{if not $tab.Jobs}}<p class="mt-3 mb-0">{{if $tab.Unlisted}}The panel knows no cron jobs of this site, but the server has some, see below.{{else if $tab.Unknown}}The panel knows no cron jobs of this site.{{else}}This site has no cron jobs.{{end}}</p>{{end}}
   </div>
   {{if $tab.Jobs -}}
   <ul class="entries">
@@ -84,6 +84,36 @@
   </ul>
   {{- end}}
 </section>
+{{if $tab.Unlisted -}}
+<section class="card form-card mb-3" aria-labelledby="unlisted-title">
+  <div class="card-body">
+    <h2 id="unlisted-title">Only on the server</h2>
+    <p class="mb-0">The server has {{if eq (len $tab.Unlisted) 1}}a cron job of this site that the panel does not know, and it goes{{else}}cron jobs of this site that the panel does not know, and they go{{end}} on running. This happens if the panel was installed again, or if a deletion did not finish. To change such a job, add it below and delete the one here.</p>
+  </div>
+  <ul class="entries">
+    {{range $tab.Unlisted -}}
+    <li>
+      <code class="cron-command">{{.Shown}}</code>
+      <dl class="facts">
+        <div><dt>Schedule</dt><dd><code>{{.Schedule}}</code>{{with .Description}} ({{.}}){{end}}{{if not .Enabled}} {{template "status-label" (args "Label" "Disabled" "Class" "status-secondary")}}{{end}}</dd></div>
+        {{with .Run -}}
+        <div><dt>Last run</dt><dd>{{template "status-label" .Outcome}}{{with .Started}}<br>Started {{.}}{{end}}</dd></div>
+        {{with .Next}}<div><dt>Next run</dt><dd>{{.}}</dd></div>{{end}}
+        {{- end}}
+      </dl>
+      <div class="entry-actions">
+        <form method="post" action="/sites/{{$site.ID}}/cron/{{.ID}}/delete">
+          <fieldset{{if $tab.Locked}} disabled{{end}}>
+            <input type="hidden" name="cron_version" value="{{$tab.Version}}">
+            <button class="btn btn-sm">Delete<span class="visually-hidden">: {{.Shown}}</span></button>
+          </fieldset>
+        </form>
+      </div>
+    </li>
+    {{end -}}
+  </ul>
+</section>
+{{- end}}
 {{if $tab.Full -}}
 <div class="form-card">{{template "alert" (args "kind" "info" "text" "This site has 50 jobs, the most it can have. Delete one to add another.")}}</div>
 {{- end}}
@@ -96,7 +126,8 @@
     <h2>Add a cron job</h2>
     {{template "cron-fields" $tab.Form}}
     {{with $tab.Laravel}}<p>For the scheduler of Laravel, choose every minute and enter <code>{{.}}</code></p>{{end}}
-    <div><button class="btn btn-primary">Add</button></div>
+    <p>You confirm the next step with a code.</p>
+    <div><button class="btn btn-primary">Continue</button></div>
   </section>
 </fieldset>
 </form>

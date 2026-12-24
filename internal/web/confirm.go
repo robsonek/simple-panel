@@ -7,13 +7,14 @@ import (
 )
 
 const (
-	codeField = "confirm_code" // the code that confirms a destructive operation
+	codeField = "confirm_code" // the code that confirms an operation
 	backField = "confirm_back" // where the user came from
+	readField = "confirm_read" // the question that the user has read
 )
 
-// confirm checks and uses up the code of a request to a destructive route, and
-// takes it out of the form. Unless the request is confirmed, it has answered
-// with a page that asks for the code, or returns an error.
+// confirm checks and uses up the code of a request to a route that needs one, and takes it
+// out of the form. Unless the request is confirmed, it has answered with a page that asks for
+// the code, or returns an error.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (confirmed bool, err error) {
 	var description string
 	if rt.prepare != nil {
@@ -24,11 +25,23 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	}
 	code := r.PostForm.Get(codeField)
 	back := localPath(r.PostForm.Get(backField))
+	// Browsers send the end of a line as CR LF.
+	asked, read := r.PostForm.Has(readField), strings.ReplaceAll(r.PostForm.Get(readField), "\r\n", "\n")
 	r.PostForm.Del(codeField)
 	r.PostForm.Del(backField)
+	r.PostForm.Del(readField)
+	if rt.prepare != nil && description == "" {
+		return true, nil // it needs no code this time
+	}
 
 	status, message := http.StatusOK, ""
-	if code != "" {
+	switch {
+	case code == "" && rt.askAgain != nil:
+		status, message = http.StatusUnprocessableEntity, "Enter a new code to confirm this."
+	case code == "":
+	case asked && read != description:
+		status, message = http.StatusConflict, "What this does has changed since you have read it. Read it again, and then confirm it. Your code was not used."
+	default:
 		session := visitOf(r).session
 		err := s.Auth.Reauth(r.Context(), session, code)
 		if err == nil {
@@ -40,6 +53,9 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 			return false, err
 		}
 		s.audit(r, session.Login, "confirm", rt.destructive, result)
+	}
+	if rt.askAgain != nil {
+		return false, rt.askAgain(w, r, status, message)
 	}
 	if back == "" {
 		if from, err := url.Parse(r.Referer()); err == nil && from.Host == r.Host {

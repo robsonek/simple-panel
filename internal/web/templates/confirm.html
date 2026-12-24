@@ -3,12 +3,13 @@
 <div class="narrow">
 {{with .Data -}}
 <form class="card card-body" method="post" action="{{.Action}}">
-  {{with .Description}}<p>{{.}}</p>
+  {{range lines .Description}}<p class="message">{{.}}</p>
   {{end -}}
   <p>To confirm this, enter a new code. A code that you have already used, for example to sign in, does not work again.</p>
   {{range $name, $values := .Fields}}{{range $values}}<input type="hidden" name="{{$name}}" value="{{.}}">
   {{end}}{{end -}}
   <input type="hidden" name="{{backField}}" value="{{.Back}}">
+  {{with .Description}}<input type="hidden" name="{{readField}}" value="{{.}}">{{end}}
   {{template "code-field" .CodeError}}
   <div class="btn-list">
     <button class="btn btn-danger">{{$.Title}}</button>

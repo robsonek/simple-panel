@@ -251,7 +251,8 @@ func TestDatabases(t *testing.T) {
 	if form == nil {
 		t.Fatalf("no form for a new password: %s", page.body)
 	}
-	password := passwordOn(t, b.post(t, tab+"/password", url.Values{"version": {versionOn(t, page)}, "name": {"wp_site"}, "id": {form[1]}, "passwords": {form[2]}}))
+	question := b.post(t, tab+"/password", url.Values{"version": {versionOn(t, page)}, "name": {"wp_site"}, "id": {form[1]}, "passwords": {form[2]}})
+	password := passwordOn(t, b.confirm(t, tab+"/password", question, "gives the user wp_site of the database wp_site of one.test a new password"))
 	// The second site, whose database differs where the first has a _.
 	other, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{
 		Site: two.Domain, Name: parse(t, ident.ParseDBName, "wpxsite"), User: parse(t, ident.ParseDBName, "wpxsite"),

@@ -212,6 +212,12 @@ func (r Redirect) check(names []ident.Domain) (target string, err error) {
 	return target, nil
 }
 
+// LeadsElsewhere reports whether a redirect of a site with these names leads to another one.
+func (r Redirect) LeadsElsewhere(names []ident.Domain) bool {
+	host, _, err := splitTarget(r.To)
+	return err != nil || host != "" && !slices.ContainsFunc(names, func(name ident.Domain) bool { return name.String() == host })
+}
+
 // splitTarget returns the host that a redirect leads to, or "" if that is the site
 // itself, and the path as nginx would see it.
 func splitTarget(to string) (host, target string, err error) {

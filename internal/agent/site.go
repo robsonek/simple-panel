@@ -540,6 +540,20 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	})
 }
 
+// listSites implements api.OpSiteList.
+func (a *Agent) listSites(context.Context, struct{}, rpc.Progress) (api.SiteList, error) {
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return api.SiteList{}, err
+	}
+	var list api.SiteList
+	for _, acct := range accts.Users {
+		list.Domains = append(list.Domains, acct.Domain)
+	}
+	slices.SortFunc(list.Domains, func(x, y ident.Domain) int { return strings.Compare(x.String(), y.String()) })
+	return list, nil
+}
+
 // siteStatus implements api.OpSiteStatus.
 func (a *Agent) siteStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress) (api.SiteState, error) {
 	if len(ref.Domain.String()) > api.MaxSiteDomain {

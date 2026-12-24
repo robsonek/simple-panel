@@ -62,7 +62,7 @@ Trzy warstwy, w kolejności, w jakiej spotyka je przeglądarka:
 
 1. **Port 8443 z TLS**, limit zapytań na adres IP, opcjonalna lista dozwolonych adresów (domyślnie wyłączona).
 2. **Bramka nginx (Basic Auth)**, domyślnie włączona. Hasło losuje instalator, co najmniej 24 znaki. Zapytanie bez niego nie dociera do kodu panelu. Wyjątków nie ma, także dla plików statycznych. Przy losowym haśle wystarcza skrót SHA-512 crypt, którego sprawdzenie przy każdym zapytaniu jest tanie.
-3. **Konto w panelu**: hasło (Argon2id) i obowiązkowe TOTP, kody zapasowe, sesja w ciasteczku `Secure`, `HttpOnly`, `SameSite=Strict`, ochrona CSRF, wygasanie po bezczynności. Operacje niszczące wymagają ponownego podania kodu.
+3. **Konto w panelu**: hasło (Argon2id) i obowiązkowe TOTP, kody zapasowe, sesja w ciasteczku `Secure`, `HttpOnly`, `SameSite=Strict`, ochrona CSRF, wygasanie po bezczynności. Operacje niszczące wymagają ponownego podania kodu, tak samo operacje, które dają komuś trwały dostęp albo otwierają stronę: klucz SSH, zadanie cron, nowe hasło bazy, hasło strony, własny certyfikat, cel reverse proxy, rodzaj strony i jej katalog publiczny. Kod trzeba podać za każdym razem, bez zapamiętywania.
 
 fail2ban blokuje adresy po błędach obu logowań. Gdy ktoś zgubi dostęp, root na serwerze używa `simple-panel access reset` (bramka) albo `simple-panel user reset <login>` (konto).
 

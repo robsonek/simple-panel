@@ -199,3 +199,15 @@ func TestFirewallRules(t *testing.T) {
 		t.Error("Same compares wrongly")
 	}
 }
+
+func TestRedirectsThatLeadElsewhere(t *testing.T) {
+	own := names(t, "a.example", "www.a.example")
+	for to, want := range map[string]bool{
+		"/new": false, "https://a.example/new": false, "http://WWW.a.example:443/": false,
+		"https://b.example/": true, "https://a.example:8443/": true, "https://192.0.2.1/": true, "//b.example/": true,
+	} {
+		if got := (Redirect{From: "/old", To: to, Code: 301}).LeadsElsewhere(own); got != want {
+			t.Errorf("%s: %v, want %v", to, got, want)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -206,10 +209,22 @@ func (s *sshServer) handleSSH(c sysruntest.Call) (sysrun.Result, error) {
 	return sysrun.Result{}, nil
 }
 
-// applyKeys applies keys and returns the progress.
+// applyKeys makes the keys of a site these and no others, as a panel does that knows all of
+// them, and returns the progress.
 func (s *sshServer) applyKeys(spec api.SiteSpec, keys ...api.SSHKey) (string, error) {
+	s.t.Helper()
+	present, err := s.presentSSHKeys(spec.User.String())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	req := api.SSHKeysApply{Site: spec.Domain, User: spec.User, Keys: keys}
+	for _, key := range present {
+		if !slices.ContainsFunc(keys, func(k api.SSHKey) bool { return k.Key.Fingerprint() == key.ID }) {
+			req.Remove = append(req.Remove, key.ID)
+		}
+	}
 	var progress []string
-	_, err := s.applySSHKeys(s.t.Context(), api.SSHKeysApply{Site: spec.Domain, User: spec.User, Keys: keys}, func(m string) { progress = append(progress, m) })
+	_, err = s.applySSHKeys(s.t.Context(), req, func(m string) { progress = append(progress, m) })
 	return strings.Join(progress, "\n"), err
 }
 
@@ -293,7 +308,7 @@ func TestSSHKeysApply(t *testing.T) {
 			t.Errorf("the same keys again: %q", got)
 		}
 		status := s.keysStatus(spec)
-		if want := []string{siteKey(t, "", keyOfOla).Key.Fingerprint(), siteKey(t, "", keyOfJan).Key.Fingerprint()}; !slices.Equal(status.Fingerprints, want) || status.Problem != "" {
+		if want := []api.PresentKey{{ID: siteKey(t, "", keyOfOla).Key.Fingerprint(), Name: "Ola's laptop"}, {ID: siteKey(t, "", keyOfJan).Key.Fingerprint(), Name: "Jan"}}; !slices.Equal(status.Keys, want) || status.Problem != "" {
 			t.Errorf("status %+v", status)
 		}
 		if state := s.status(spec); len(state.Drift) > 0 {
@@ -407,7 +422,7 @@ func TestRemovingAnSSHKeyEndsSessions(t *testing.T) {
 	if s.has("/etc/ssh/authorized_keys.d/"+user) || s.shells[user] != "/usr/sbin/nologin" || !slices.Contains(s.lines(), stop) {
 		t.Errorf("without keys: shell %q, %q", s.shells[user], s.lines())
 	}
-	if status := s.keysStatus(spec); len(status.Fingerprints) != 0 || status.Problem != "" {
+	if status := s.keysStatus(spec); len(status.Keys) != 0 || status.Problem != "" {
 		t.Errorf("status %+v", status)
 	}
 	// Repeated after an interruption, it still makes sure of all of it.
@@ -629,7 +644,7 @@ func TestSSHKeysStatusTellsWhatIsMissing(t *testing.T) {
 	if s.has("/etc/ssh/authorized_keys.d/" + spec.User.String()) {
 		t.Error("the key is still there")
 	}
-	if status, err := s.sshKeysStatus(t.Context(), api.SiteRef{Domain: domain(t, "none.test")}, nil); err != nil || len(status.Fingerprints) > 0 {
+	if status, err := s.sshKeysStatus(t.Context(), api.SiteRef{Domain: domain(t, "none.test")}, nil); err != nil || len(status.Keys) > 0 {
 		t.Errorf("status of no site: %+v, %v", status, err)
 	}
 }
@@ -1572,5 +1587,70 @@ func TestSessionsWithoutTheSandboxEnd(t *testing.T) {
 		if s.shells[spec.User.String()] != sshShell {
 			t.Errorf("%s: shell %q", name, s.shells[spec.User.String()])
 		}
+	}
+}
+
+// Keys from before a new installation, and lines that root has added, are not the panel's to
+// delete without a word.
+func TestKeysThatThePanelDoesNotKnowStay(t *testing.T) {
+	s := newSSHServer(t)
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	ola, jan := siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan)
+	s.mustApplyKeys(spec, ola)
+	path := sshKeysPath(spec.User.String())
+	const strange = "ssh-unheard-of AAAA x"
+	limited := `from="192.0.2.7" ` + keyOfJan + " robot"
+	s.write(path, s.read(path)+limited+"\n"+strange+"\n")
+	os.Chmod(s.at(path), sshKeysMode)
+	apply := func(req api.SSHKeysApply) string {
+		t.Helper()
+		var log []string
+		req.Site, req.User = spec.Domain, spec.User
+		if _, err := s.applySSHKeys(t.Context(), req, func(m string) { log = append(log, m) }); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(log, "\n")
+	}
+	names := func() string {
+		var names []string
+		for _, key := range s.keysStatus(spec).Keys {
+			names = append(names, key.Name)
+		}
+		return strings.Join(names, ", ")
+	}
+	if got := names(); got != "Ola, robot (written by hand), a line that the panel cannot read" {
+		t.Errorf("names %q", got)
+	}
+	// A panel that knows nothing adds a key.
+	private := ed25519.NewKeyFromSeed(slices.Repeat([]byte{3}, ed25519.SeedSize))
+	public, err := ssh.NewPublicKey(private.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	third := siteKey(t, "Third", strings.TrimSpace(string(ssh.MarshalAuthorizedKey(public))))
+	log := apply(api.SSHKeysApply{Keys: []api.SSHKey{third}})
+	for _, want := range []string{keyOfOla + " Ola\n", limited + "\n", strange + "\n", third.Key.Bare().String()} {
+		if !strings.Contains(s.read(path), want) {
+			t.Errorf("the file lacks %q:\n%s", want, s.read(path))
+		}
+	}
+	if !strings.Contains(log, "Keeping 3 more keys") || strings.Contains(log, "Ending the SSH sessions") {
+		t.Errorf("log:\n%s", log)
+	}
+	// One of them goes when somebody says so, and sessions end.
+	keys := s.keysStatus(spec).Keys
+	log = apply(api.SSHKeysApply{Keys: []api.SSHKey{third}, Remove: []string{ola.Key.Fingerprint(), keys[len(keys)-1].ID}})
+	if got := s.read(path); strings.Contains(got, "Ola") || strings.Contains(got, strange) || !strings.Contains(got, limited) || !strings.Contains(log, "Ending the SSH sessions") {
+		t.Errorf("%s\nlog:\n%s", got, log)
+	}
+	// The same key without the limits of root: the panel knows it now.
+	apply(api.SSHKeysApply{Keys: []api.SSHKey{jan}, Remove: []string{third.Key.Fingerprint()}})
+	if got := s.read(path); strings.Contains(got, "from=") || !strings.Contains(got, keyOfJan+" Jan\n") {
+		t.Errorf("%s", got)
+	}
+	apply(api.SSHKeysApply{Remove: []string{jan.Key.Fingerprint()}})
+	if ok, _ := s.exists(path); ok {
+		t.Error("the file is still there")
 	}
 }

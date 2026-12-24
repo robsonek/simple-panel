@@ -1208,3 +1208,13 @@ func TestAProxyThatLosesItsNameServer(t *testing.T) {
 		}
 	}
 }
+
+func TestListSites(t *testing.T) {
+	s := newServer(t)
+	s.apply(staticSite(t, "b.test"))
+	s.apply(staticSite(t, "a.test"))
+	list, err := s.listSites(t.Context(), struct{}{}, nil)
+	if err != nil || len(list.Domains) != 2 || list.Domains[0].String() != "a.test" || list.Domains[1].String() != "b.test" {
+		t.Errorf("%v, %v", list, err)
+	}
+}
