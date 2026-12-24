@@ -20,7 +20,7 @@ var (
 	ErrSetupCode = errors.New("the code does not match; check the clock of your device")
 
 	// ErrInvalidLogin means that an account cannot have the login.
-	ErrInvalidLogin = errors.New("the login must have 1 to 64 letters, digits or . _ @ + - and start with a letter or digit")
+	ErrInvalidLogin = errors.New("the login must have 1 to 64 letters, digits or . _ @ + - and start with a letter or digit. It cannot be root or panel, which are others in the audit log")
 
 	// ErrLoginTaken means that another account has the login.
 	ErrLoginTaken = store.ErrLoginTaken
@@ -112,7 +112,9 @@ func (s *Service) RedeemSetupToken(ctx context.Context, token, login, password, 
 }
 
 func (s *Service) redeem(ctx context.Context, t store.SetupToken, login, password, code string) ([]string, error) {
-	if login == "" || t.UserID != 0 && login != t.Login {
+	// An account from before can have one of these and goes on.
+	reserved := t.UserID == 0 && (login == "root" || login == "panel")
+	if login == "" || reserved || t.UserID != 0 && login != t.Login {
 		return nil, ErrInvalidLogin
 	}
 	step, ok := TOTP{t.TOTPSecret}.Verify(normalizeCode(code), s.now(), 0)
