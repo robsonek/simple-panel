@@ -172,7 +172,7 @@ func TestApplyCreatesASite(t *testing.T) {
 	user := spec.User.String()
 	want := []string{
 		"/usr/sbin/groupadd --gid 20000 " + user,
-		"/usr/sbin/useradd --uid 20000 --gid 20000 --no-user-group --home-dir /var/www/a.test --no-create-home --shell /usr/sbin/nologin --key SUB_UID_COUNT=0 --key SUB_GID_COUNT=0 " + user,
+		"/usr/sbin/useradd --uid 20000 --gid 20000 --no-user-group --home-dir /var/www/a.test --no-create-home --shell /usr/sbin/nologin --expiredate 2 --inactive -1 --key PASS_MAX_DAYS=-1 --key SUB_UID_COUNT=0 --key SUB_GID_COUNT=0 " + user,
 		"/usr/bin/systemctl daemon-reload", // for the limits of its SSH sessions
 		"/usr/bin/simple-panel fsop mkdir-all /var/www/a.test .sp/sessions 0700",
 		"/usr/bin/simple-panel fsop mkdir-all /var/www/a.test .sp/tmp 0700",

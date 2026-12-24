@@ -1156,6 +1156,8 @@ func checkShellIsTaken(t *testing.T, ola visitorOf, public string) {
 	}
 	reload()
 
+	checkAccountIsClosed(t, ola)
+
 	// sshd knows the sites again before anybody has looked, but the session is still there.
 	ended = forget()
 	reload()
@@ -1171,6 +1173,118 @@ func checkShellIsTaken(t *testing.T, ola visitorOf, public string) {
 }
 
 // checkUnreadChanges has an administrator who has not told sshd about a change.
+// checkAccountIsClosed has an sshd without the rules for sites, which the panel may not reload.
+// Its site has no key of the panel, but one that it has written itself, with which a forwarding
+// needs no shell. As long as that is so, its account is closed, and PHP and cron go on.
+func checkAccountIsClosed(t *testing.T, ola visitorOf) {
+	t.Helper()
+	needCron(t)
+	const rules, off = "/etc/ssh/sshd_config.d/00-test.conf", "/etc/ssh/sshd_config.d/00-pam.conf"
+	c := phpSpec(t, "closed.test", "8.4")
+	mustApply(t, c)
+	put(t, c, "public/index.php", "<?php echo 'php ', getmypid() > 0 ? 'runs' : '';")
+	public, err := os.ReadFile(ola.key + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asSite(t, c, "umask 077; mkdir -p /var/www/closed.test/.ssh; cat >/var/www/closed.test/.ssh/authorized_keys <<'KEY'\n"+string(public)+"\nKEY\n")
+	thief := visitorOf{t, clientIP(8), c, ola.key}
+	expiry := func() string {
+		t.Helper()
+		return strings.Split(strings.TrimSpace(output(t, "/usr/bin/getent", "shadow", c.User.String())), ":")[7]
+	}
+	if day := expiry(); day != "" {
+		t.Errorf("the account expires on %q while all is well", day)
+	}
+	// forward opens a tunnel to MariaDB and returns it with whether it lets something through.
+	forward := func(port string) (*exec.Cmd, func() bool) {
+		cmd, _, _ := thief.start("", "-N", "-L", "127.0.0.1:"+port+":127.0.0.1:3306", "-o", "ExitOnForwardFailure=yes")
+		return cmd, func() bool {
+			conn, err := dialOutside(context.Background(), "127.0.0.1", "tcp", "127.0.0.1:"+port)
+			if err != nil {
+				return false
+			}
+			defer conn.Close()
+			conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+			n, _ := conn.Read(make([]byte, 1)) // MariaDB greets first
+			return n == 1
+		}
+	}
+	ends := func(what string, cmd *exec.Cmd) {
+		t.Helper()
+		ended := make(chan struct{})
+		go func() { cmd.Wait(); close(ended) }()
+		select {
+		case <-ended:
+		case <-time.After(20 * time.Second):
+			t.Errorf("%s: the forwarding goes on", what)
+			cmd.Process.Kill()
+		}
+	}
+	for i, tt := range []struct{ name, pam string }{{"with PAM", "UsePAM yes\n"}, {"without PAM", "UsePAM no\n"}} {
+		// sshd takes what is in ~/.ssh and starts no sandbox.
+		if err := os.WriteFile(off, []byte(tt.pam), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(rules, []byte("Match User sp_*\n    AuthorizedKeysFile .ssh/authorized_keys\n    AllowTcpForwarding yes\n    PermitOpen any\n    ForceCommand none\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		output(t, "/usr/bin/systemctl", "restart", "ssh.service")
+		eventually(t, "sshd is back", func() bool { return reachesHere(22) })
+		tunnel, open := forward(fmt.Sprint(3410 + i))
+		if !becomes(20*time.Second, open) {
+			t.Fatalf("%s: a key of the site opens no forwarding, so this proves nothing", tt.name)
+		}
+		mustApply(t, c) // as the loop does within five minutes
+		if day := expiry(); day != "2" {
+			t.Errorf("%s: the account expires on %q", tt.name, day)
+		}
+		ends(tt.name, tunnel)
+		if out, code := thief.run("id"); code == 0 || strings.Contains(out, "uid=") {
+			t.Errorf("%s: a key of the site logs in: exit %d %s", tt.name, code, out)
+		}
+		tunnel, open = forward(fmt.Sprint(3420 + i))
+		time.Sleep(3 * time.Second)
+		if open() {
+			t.Errorf("%s: a key of the site forwards a port", tt.name)
+		}
+		tunnel.Process.Kill()
+		tunnel.Wait()
+
+		// The site itself goes on.
+		output(t, "/usr/bin/systemctl", "restart", fpmUnit(c)+".service")
+		if a := get(t, "http://closed.test/"); !strings.Contains(a.body, "php runs") {
+			t.Errorf("%s: PHP: %d %s", tt.name, a.status, a.body)
+		}
+		applyCron(t, c, cronJobSpec(t, int64(40+i), "* * * * *", "id -un; echo done"))
+		if out := ranSince(t, c, int64(40+i), time.Now(), 2*time.Minute); !strings.Contains(string(out.Output), c.User.String()) || !strings.Contains(string(out.Output), "done") {
+			t.Errorf("%s: cron: %+v", tt.name, out)
+		}
+
+		for _, path := range []string{rules, off} {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		output(t, "/usr/bin/systemctl", "restart", "ssh.service")
+		eventually(t, "sshd is back", func() bool { return reachesHere(22) })
+		mustApply(t, c)
+		if day := expiry(); day != "" {
+			t.Errorf("%s: the account still expires on %q", tt.name, day)
+		}
+	}
+	// With the rules, only the keys of the panel count.
+	if _, code := thief.run("id"); code == 0 {
+		t.Error("a key of the site logs in although sshd knows the rules")
+	}
+	applyKeys(t, c, strings.TrimSpace(string(public)))
+	if out, code := thief.run("id -un"); code != 0 || out != c.User.String()+"\n" {
+		t.Errorf("a key of the panel after all that: exit %d %s", code, out)
+	}
+	mustApply(t, ola.spec)
+	mustDelete(t, c)
+}
+
 func checkUnreadChanges(t *testing.T, b api.SiteSpec, public string) {
 	t.Helper()
 	const path = "/etc/ssh/sshd_config.d/60-mine.conf"

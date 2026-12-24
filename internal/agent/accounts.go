@@ -152,11 +152,13 @@ func (a *Agent) ensureAccount(ctx context.Context, accts accounts, user ident.Si
 	if err := a.changeIDs(ctx, "/etc/group", exists, "/usr/sbin/groupadd", "--gid", id, name); err != nil {
 		return 0, err
 	}
-	// useradd locks the password.
+	// useradd locks the password. The defaults of the server can have accounts expire some time
+	// after their password was set, which nobody ever does here. Nobody can log in before it is
+	// certain what sshd does with sites, see letIn.
 	return acct.UID, a.changeIDs(ctx, "/etc/passwd", exists, "/usr/sbin/useradd",
 		"--uid", id, "--gid", id, "--no-user-group",
 		"--home-dir", siteHome(domain), "--no-create-home",
-		"--shell", noShell,
+		"--shell", noShell, "--expiredate", closedDay, "--inactive", "-1", "--key", "PASS_MAX_DAYS=-1",
 		// No further IDs for user namespaces.
 		"--key", "SUB_UID_COUNT=0", "--key", "SUB_GID_COUNT=0",
 		name)
@@ -169,6 +171,9 @@ func (a *Agent) removeAccount(ctx context.Context, name string) error {
 		return !ok, nil
 	}
 	if err := a.changeIDs(ctx, "/etc/passwd", gone, "/usr/sbin/userdel", name); err != nil {
+		return err
+	}
+	if err := a.keepExpiry(name, ""); err != nil {
 		return err
 	}
 	// userdel usually removes the group as well.

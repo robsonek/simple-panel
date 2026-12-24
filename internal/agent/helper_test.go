@@ -160,6 +160,7 @@ func newServer(t *testing.T) *server {
 	for path, content := range map[string]string{
 		"/etc/passwd":          "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\n",
 		"/etc/group":           "root:x:0:\nwww-data:x:33:\n",
+		"/etc/shadow":          "root:*:20000:0:99999:7:::\n",
 		"/etc/resolv.conf":     "nameserver 127.0.0.53\n",
 		"/proc/uptime":         "1000.00 900.00\n",
 		"/proc/self/mountinfo": "22 1 254:1 / / rw - ext4 /dev/vda1 rw\n",
@@ -255,6 +256,10 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	}
 	switch c.Path {
 	case "/usr/sbin/usermod":
+		if c.Args[0] == "--expiredate" {
+			s.setExpiryOf(name, c.Args[1])
+			break
+		}
 		s.shells[name] = c.Args[1]
 		lines := strings.SplitAfter(s.read("/etc/passwd"), "\n")
 		for i, l := range lines {
@@ -267,8 +272,11 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		s.write("/etc/group", s.read("/etc/group")+fmt.Sprintf("%s:x:%s:\n", name, c.Args[1]))
 	case "/usr/sbin/useradd":
 		s.write("/etc/passwd", s.read("/etc/passwd")+fmt.Sprintf("%s:x:%s:%s::/:/usr/sbin/nologin\n", name, c.Args[1], c.Args[3]))
+		s.write("/etc/shadow", s.read("/etc/shadow")+name+":!:20000:0::7:::\n")
+		s.setExpiryOf(name, c.Args[slices.Index(c.Args, "--expiredate")+1])
 	case "/usr/sbin/userdel":
 		s.dropLine("/etc/passwd", name)
+		s.dropLine("/etc/shadow", name)
 	case "/usr/sbin/groupdel":
 		s.dropLine("/etc/group", name)
 	case "/usr/bin/rm":
@@ -483,4 +491,20 @@ func (s *server) aptDump() string {
 		}
 	}
 	return b.String()
+}
+
+// setExpiryOf changes the day on which an account expires.
+func (s *server) setExpiryOf(user, day string) {
+	s.t.Helper()
+	if !strings.Contains(s.read("/etc/shadow"), user+":") {
+		s.write("/etc/shadow", s.read("/etc/shadow")+user+":!:20000:0::7:::\n")
+	}
+	lines := strings.SplitAfter(s.read("/etc/shadow"), "\n")
+	for i, line := range lines {
+		if fields := strings.Split(strings.TrimSpace(line), ":"); fields[0] == user {
+			fields[7] = day
+			lines[i] = strings.Join(fields, ":") + "\n"
+		}
+	}
+	s.write("/etc/shadow", strings.Join(lines, ""))
 }
