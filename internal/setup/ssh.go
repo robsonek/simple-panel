@@ -56,9 +56,17 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 			keep.Root = true
 		}
 	}
+	// sshd may have read older files than those that count after the reload.
+	admitted := func() error {
+		_, err := s.adminCanLogIn(ctx)
+		return err
+	}
 	if string(present) == string(render("sshd.conf", keep)) && conf.ExposesAuthInfo {
 		if !s.due(sshPart, false) {
 			return nil
+		}
+		if err := admitted(); err != nil {
+			return err
 		}
 		if _, err := s.command(ctx, systemctl, "reload", sshService); err != nil {
 			return err
@@ -66,7 +74,7 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		return s.done(sshPart)
 	}
 	again := ""
-	err = s.changeSSH(ctx, keep, nil, func(now sshd.Config) error {
+	err = s.changeSSH(ctx, keep, admitted, func(now sshd.Config) error {
 		switch {
 		case !now.ExposesAuthInfo:
 			return errors.New("sshd does not use ExposeAuthInfo from " + sshDropIn + "; another file in /etc/ssh sets it")
@@ -95,8 +103,8 @@ func turnedOff(before, now sshd.Config) string {
 }
 
 // changeSSH writes the drop-in and has sshd use it. If anything is not as
-// expected afterwards, the previous one comes back. Open sessions go on. check, if
-// not nil, runs right before the reload.
+// expected afterwards, the previous one comes back. Open sessions go on. check runs right
+// before the reload.
 func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, expect func(sshd.Config) error) error {
 	// A reload must not move sshd to a port that the firewall closes, neither the
 	// one below nor that of somebody who follows the advice.
@@ -123,7 +131,7 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 	if err == nil {
 		_, err = s.command(ctx, sshd.Program, "-t")
 	}
-	if err == nil && check != nil {
+	if err == nil {
 		err = check()
 	}
 	if err != nil {
@@ -213,7 +221,7 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 		return fmt.Errorf("%w\nSSH was not changed and still accepts what it did before", err)
 	}
 	// Also if the files are like that already: sshd may have read other ones.
-	admitted := func() error { return s.admits(ctx, user) }
+	admitted := func() error { return s.admits(ctx, user, user == s.record.AdminUser) }
 	err = s.changeSSH(ctx, closed{true, true, true}, admitted, func(conf sshd.Config) error {
 		if conf.Passwords() || conf.Root {
 			return errors.New("SSH would still accept passwords or logins of root: a file in /etc/ssh/sshd_config.d that sorts before " + filepath.Base(sshDropIn) + ", or /etc/ssh/sshd_config itself, allows them")
@@ -244,6 +252,11 @@ func (s *Setup) keySession(getenv func(string) string) (string, error) {
 	again := fmt.Sprintf("Open a new SSH session with your key (ssh %s@SERVER) and run it there", user)
 	path := getenv("SSH_USER_AUTH")
 	if path == "" {
+		if line, err := s.hidesAuthInfo(user); err != nil {
+			return "", err
+		} else if line != "" {
+			return "", fmt.Errorf("the SSH server does not tell this session how it was opened, because %s. Remove that line, run: systemctl reload ssh. %s", line, again)
+		}
 		return "", errors.New("this is not an SSH session, or it was opened before the setup. " + again)
 	}
 	// sshd creates the file for the user of the session and removes it at its end.
@@ -271,6 +284,29 @@ func (s *Setup) keySession(getenv func(string) string) (string, error) {
 		}
 	}
 	return user, nil
+}
+
+// hidesAuthInfo returns the line of a Match block that turns ExposeAuthInfo off for a
+// user, or "".
+func (s *Setup) hidesAuthInfo(name string) (string, error) {
+	user, err := s.lookup(name)
+	if err != nil || user == nil {
+		return "", err
+	}
+	groups, err := s.groupsOf(*user)
+	if err != nil {
+		return "", err
+	}
+	lines, err := sshd.Lines(s.root)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range lines {
+		if line.Match != "" && strings.EqualFold(line.Keyword, "ExposeAuthInfo") && !slices.Contains(line.Args, "yes") && line.MayApply(name, groups) {
+			return line.Where(), nil
+		}
+	}
+	return "", nil
 }
 
 // recordConfirmation makes later setups keep SSH closed, whatever happens to the

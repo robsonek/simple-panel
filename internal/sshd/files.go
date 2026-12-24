@@ -158,9 +158,10 @@ func (l Line) Where() string {
 	return text
 }
 
-// someConnections reports whether the line may count for some connections of a user
-// only, because its Match block names more than users and groups.
-func (l Line) someConnections() bool {
+// Uncertain reports whether nobody can tell from what is known about a connection of a
+// user if the line counts for it, because its Match block names more than users and groups.
+// known says for whom and from where the connection is.
+func (l Line) Uncertain(known Config) bool {
 	if l.Match == "" {
 		return false
 	}
@@ -168,14 +169,26 @@ func (l Line) someConnections() bool {
 	for i := 0; i < len(criteria); i++ {
 		switch strings.ToLower(criteria[i]) {
 		case "all", "invalid-user":
-		case "user", "group":
-			i++ // its value
+			continue
+		case "user":
+		case "group":
+			if known.Missing {
+				return true
+			}
+		case "address":
+			if !known.From.IsValid() {
+				return true
+			}
 		default:
 			return true
 		}
+		i++ // its value
 	}
 	return false
 }
+
+// Anywhere is what is known if the connection may come from anywhere.
+func (c Config) Anywhere() Config { return Config{Missing: c.Missing} }
 
 // addList adds the line to the lists of who can log in, if it is one of them.
 func (c *Config) addList(l Line) {
@@ -191,17 +204,17 @@ func (c *Config) addList(l Line) {
 // keptOutBySome says which Match block keeps a user out on some connections, for
 // example from certain addresses, or returns "". The lists of all blocks that apply
 // to a connection add up.
-func keptOutBySome(lines []Line, name string, groups []string) string {
+func keptOutBySome(lines []Line, conf Config, name string, groups []string) string {
 	type block struct{ file, match string }
 	some := map[block]*Config{} // each with the lists that always apply
 	for _, line := range lines {
-		if line.someConnections() && line.MayApply(name, groups) {
+		if line.Uncertain(conf.Anywhere()) && line.MayApply(name, groups) {
 			some[block{line.File, line.Match}] = &Config{}
 		}
 	}
 	for at, c := range some {
 		for _, line := range lines {
-			always := line.Match != "" && !line.someConnections() && line.MayApply(name, groups)
+			always := line.Match != "" && !line.Uncertain(conf.Anywhere()) && line.MayApply(name, groups)
 			if always || at == (block{line.File, line.Match}) {
 				c.addList(line)
 			}
@@ -210,18 +223,26 @@ func keptOutBySome(lines []Line, name string, groups []string) string {
 	for _, line := range lines {
 		if c := some[block{line.File, line.Match}]; c != nil {
 			if where, directive := c.Access(name, groups); where != Always && strings.EqualFold(line.Keyword, directive) {
-				return fmt.Sprintf("SSH does not let %s in on some connections, because %s.", name, line.Where())
+				return keptOutSometimes(line, conf, name)
 			}
 		}
 	}
 	return ""
 }
 
+func keptOutSometimes(line Line, conf Config, name string) string {
+	if conf.Missing && !line.Uncertain(Config{}) {
+		return fmt.Sprintf("SSH may refuse the user %s as soon as he exists, because %s.", name, line.Where())
+	}
+	return fmt.Sprintf("SSH does not let %s in on some connections, because %s.", name, line.Where())
+}
+
 // Admits returns an error if sshd keeps a user out, with the line to change, and
 // otherwise what limits him to some addresses, or "". groups are those of the
 // user. pattern is what the advice adds to a list of those who may log in: the
 // name of the user or a pattern that it fits. For a list of groups it is group.
-// Match blocks count if conf is that of the user, see EffectiveFor.
+// Match blocks count if conf is that of the user, see EffectiveFrom. One that depends on
+// more than is known about the connection only limits him.
 func Admits(root string, conf Config, name string, groups []string, pattern, group string) (limit string, err error) {
 	where, directive := conf.Access(name, groups)
 	if where == Always && conf.User == "" {
@@ -232,7 +253,7 @@ func Admits(root string, conf Config, name string, groups []string, pattern, gro
 		return "", err
 	}
 	if where == Always {
-		return keptOutBySome(lines, name, groups), nil
+		return keptOutBySome(lines, conf, name, groups), nil
 	}
 	// inEffect tells the lines that the directive comes from: those of a Match block
 	// replace the others.
@@ -258,6 +279,12 @@ func Admits(root string, conf Config, name string, groups []string, pattern, gro
 			continue
 		}
 		found := line.Where()
+		if where == Never && line.Uncertain(conf) {
+			if limit == "" {
+				limit = keptOutSometimes(line, conf, name)
+			}
+			continue // another line may do it on all connections
+		}
 		if where == Sometimes {
 			if slices.ContainsFunc(line.Args, func(entry string) bool { return scope(entry) == Sometimes }) {
 				return fmt.Sprintf("SSH lets %s in from some addresses only, because %s. Make sure that yours is one of them.", name, found), nil
@@ -280,6 +307,9 @@ func Admits(root string, conf Config, name string, groups []string, pattern, gro
 			advice = fmt.Sprintf("Change it to %q", line.Keyword+" "+strings.Join(kept, " "))
 		}
 		return "", fmt.Errorf("the SSH server does not let the user %s in: %s. %s. Then run: systemctl reload ssh", name, found, advice)
+	}
+	if limit != "" {
+		return limit, nil
 	}
 	return "", fmt.Errorf("the SSH server does not let the user %s in, because of %s in its configuration", name, directive)
 }

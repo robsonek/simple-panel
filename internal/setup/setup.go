@@ -205,9 +205,6 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	if err := s.checkAdmin(ctx, answers.AdminUser); err != nil {
 		return err
 	}
-	if err := s.checkKeyIsRead(ctx, answers); err != nil {
-		return err
-	}
 	next := record{Answers: answers}
 	if old != nil && old.AdminUser == answers.AdminUser {
 		next.EmergencyPassword, next.AdminCreated = old.EmergencyPassword, old.AdminCreated
