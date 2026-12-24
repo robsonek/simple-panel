@@ -109,13 +109,16 @@ func TestADatabaseThatItsUserHasDropped(t *testing.T) {
 		t.Errorf("the page shows %d backups, %+v", len(list.Snapshots), list.Places[0].Site)
 	}
 	// The one that has the database does not expire because of those.
-	clock = clock.AddDate(0, 0, 60)
-	s.RunBackups(t.Context(), quiet)
+	for range 60 {
+		clock = clock.AddDate(0, 0, 1)
+		s.RunBackups(t.Context(), quiet)
+	}
 	list := s.backups(t, "a.test").Snapshots
-	if len(list) != 2 || !list[1].Time.Before(clock.AddDate(0, 0, -50)) {
+	last := list[len(list)-1]
+	if len(list) != 16 || last.Lacking || !list[0].Lacking || !last.Time.Before(clock.AddDate(0, 0, -50)) {
 		t.Fatalf("after two months: %+v", list)
 	}
-	o := RestoreOptions{Site: domain(t, "a.test"), Snapshot: list[1].ID}
+	o := RestoreOptions{Site: domain(t, "a.test"), Snapshot: last.ID}
 
 	// A failure leaves it as it was.
 	before := siteContent(t, s, m)
@@ -269,7 +272,7 @@ func TestARemoteRepositoryThatIsHalfMade(t *testing.T) {
 	s, r, _ := backupServer(t)
 	config := s3Config()
 	r.fail["init "+config.Address()] = "Fatal: create key in repository at " + config.Address() + " failed: repository already contains keys"
-	_, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config}, quiet)
+	_, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, Create: true}, quiet)
 	if err == nil || !strings.Contains(err.Error(), "was interrupted") || !strings.Contains(err.Error(), config.Address()) {
 		t.Errorf("%v", err)
 	}

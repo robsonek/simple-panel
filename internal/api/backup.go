@@ -123,6 +123,7 @@ type BackupPlace struct {
 	Error       string    // why the last run was no success
 	Checked     time.Time
 	CheckError  string // what the last check found
+	ExpiryError string // why no old backup was deleted in the last run
 	KeepsAll    bool   // this server never deletes anything there
 	Site        *BackupSite
 	Failing     []BackupSite // whose last backup failed
@@ -143,6 +144,8 @@ type BackupSnapshot struct {
 	Time   time.Time
 	Size   int64 // of the files and dumps in it
 	Reason string
+	// Lacking: MariaDB had lost a database of the site, so it has everything but that.
+	Lacking bool
 }
 
 // DeletedSite has backups, but is not on this server.

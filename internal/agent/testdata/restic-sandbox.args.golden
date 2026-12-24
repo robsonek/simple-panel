@@ -10,6 +10,7 @@
 --symlink usr/lib64 /lib64
 --dev /dev
 --cap-drop ALL
+--hostname web1-f62e5eaa252f6e04
 --cap-add CAP_DAC_READ_SEARCH
 --bind /var/lib/simple-panel/backup/tmp /tmp
 --unshare-net

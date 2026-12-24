@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	operations "github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -34,6 +35,11 @@ func TestBackupArguments(t *testing.T) {
 		{"list --from elsewhere", false},
 		{"retention --days 30", true},
 		{"retention --days many", false},
+		{"limit --hours 24", true},
+		{"limit --hours many", false},
+		{"unlock", true},
+		{"unlock --from remote --force", true},
+		{"unlock x", false},
 		{"restore", false},
 		{"restore --site a.example", true},
 		{"restore --site a.example --snapshot " + id + " --from local --files --db --no-safety-backup", true},
@@ -49,6 +55,7 @@ func TestBackupArguments(t *testing.T) {
 		{"setup --append-only", true},
 		{"setup --append-only=false", true},
 		{"setup --append-only=maybe", false},
+		{"setup --unlock", true},
 		{"setup --non-interactive", false},
 		{"setup --non-interactive --s3-endpoint https://s3.example --s3-bucket b", false},
 		{"setup --non-interactive --s3-endpoint https://s3.example --s3-bucket b --s3-credentials-file f", true},
@@ -62,7 +69,7 @@ func TestBackupArguments(t *testing.T) {
 		flags.SetOutput(io.Discard)
 		flags.Usage = func() {}
 		command := map[string]func([]string, io.Writer, *flag.FlagSet) (func(context.Context) error, error){
-			"run": backupRun, "list": backupList, "retention": backupRetention, "restore": backupRestore, "setup": backupSetup,
+			"run": backupRun, "list": backupList, "retention": backupRetention, "restore": backupRestore, "setup": backupSetup, "limit": backupLimit, "unlock": backupUnlock,
 		}[args[0]]
 		if _, err := command(args[1:], io.Discard, flags); (err == nil) != test.ok {
 			t.Errorf("backup %s: error %v", test.args, err)
@@ -157,5 +164,49 @@ func TestBackupSetupStopsAtAQuestion(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("it goes on waiting for an answer")
+	}
+}
+
+// Whoever connects the storage of a lost server is asked before a new repository is made and
+// before the lock of another server goes. A script gets an error or says it with a flag.
+func TestBackupSetupAsksBeforeItDecides(t *testing.T) {
+	connect := func(typed string, nonInteractive bool, results ...error) (operations.RemoteOptions, string, error) {
+		screen, err := os.Create(filepath.Join(t.TempDir(), "screen"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer screen.Close()
+		f := &remoteFlags{nonInteractive: nonInteractive}
+		q := &asker{ctx: t.Context(), forbidden: nonInteractive}
+		if !nonInteractive {
+			q.tty, q.in = screen, bufio.NewReader(strings.NewReader(typed))
+		}
+		o := operations.RemoteOptions{Config: operations.RemoteConfig{S3: &operations.S3Config{Endpoint: "https://s3.example", Bucket: "b", Prefix: "mistyped"}}}
+		_, err = f.connect(q, &o, func() (operations.RemoteResult, error) {
+			err := results[0]
+			results = results[1:]
+			return operations.RemoteResult{}, err
+		})
+		shown, readErr := os.ReadFile(screen.Name())
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		return o, string(shown), err
+	}
+	locked := operations.NewLockedError("web-old", time.Now().Add(-5*time.Hour), time.Now())
+
+	o, shown, err := connect("no\nyes\n", false, operations.ErrNothingThere, nil)
+	if err != nil || !o.Create || !strings.Contains(shown, "s3:https://s3.example/b/mistyped") || !strings.Contains(shown, "If you expected some") {
+		t.Errorf("a new place: %+v, %v\n%s", o, err, shown)
+	}
+	o, shown, err = connect("yes\n", false, locked, nil)
+	if err != nil || !o.Unlock || o.Create || !strings.Contains(shown, "web-old") || !strings.Contains(shown, "5 hours ago") {
+		t.Errorf("a locked place: %+v, %v\n%s", o, err, shown)
+	}
+	if o, _, err = connect("", true, locked); err == nil || o.Unlock || !strings.Contains(err.Error(), "web-old") || !strings.Contains(err.Error(), "--unlock") {
+		t.Errorf("a locked place in a script: %+v, %v", o, err)
+	}
+	if _, _, err = connect("", true, operations.ErrOtherRecoveryKey); err == nil || !strings.Contains(err.Error(), "--recovery-key-file") {
+		t.Errorf("another key in a script: %v", err)
 	}
 }

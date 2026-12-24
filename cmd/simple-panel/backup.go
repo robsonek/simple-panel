@@ -23,14 +23,21 @@ import (
 )
 
 const backupUsage = `usage: simple-panel backup setup [FLAGS]            add or change the remote repository
-       simple-panel backup retention --days N      keep backups for N days, at least 3
+       simple-panel backup retention --days N      keep backups for N days, at least 3, and
+                                                   remove older ones from this server now
+       simple-panel backup limit --hours N         give the backup of each site N hours in
+                                                   each place, 6 unless you change it
+       simple-panel backup unlock [--from local|remote] [--force]
+                                                   remove what a program that was killed has
+                                                   left behind and that keeps others out
        simple-panel backup run [--site DOMAIN]     back up everything or one site now
        simple-panel backup list [--site DOMAIN] [--from local|remote]
        simple-panel backup restore --site DOMAIN [--snapshot ID] [--from local|remote]
                                    [--files] [--db] [--no-safety-backup]
        simple-panel backup restore --all [--from local|remote]
 
-restore brings back the newest backup unless you give an ID, which list shows. With
+restore brings back the newest backup unless you give an ID, which list shows. One that
+another restore has made of the state before it counts only if there is no other. With
 neither --files nor --db it restores both. A site that is not on this server is
 created with all its settings. --all does that for every site that is missing here.
 
@@ -42,6 +49,7 @@ backup setup asks for what is missing, or takes it from these flags:
   --recovery-key-file FILE         to use a repository that exists already
   --append-only                    never delete anything there, see docs/backups.md;
                                    this stays so until you give --append-only=false
+  --unlock                         remove the locks of a server that is gone
   --non-interactive                do not ask`
 
 func backupCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -55,6 +63,10 @@ func backupCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		command = backupSetup
 	case "retention":
 		command = backupRetention
+	case "limit":
+		command = backupLimit
+	case "unlock":
+		command = backupUnlock
 	case "run":
 		command = backupRun
 	case "list":
@@ -127,13 +139,42 @@ func backupRetention(args []string, stdout io.Writer, flags *flag.FlagSet) (func
 		return nil, err
 	}
 	return alone(func(ctx context.Context) error {
-		if err := operations.New(sysrun.Exec{}).SetRetention(*days); err != nil {
+		if err := operations.New(sysrun.Exec{}).SetRetention(ctx, *days, printTo(stdout)); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "Backups are kept for %d days. Older ones go after the next backup of everything.\n", *days)
 		setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.retention", fmt.Sprintf("%d days", *days))
 		return nil
 	}), nil
+}
+
+func backupLimit(args []string, stdout io.Writer, flags *flag.FlagSet) (func(context.Context) error, error) {
+	hours := flags.Int("hours", 0, "")
+	if err := parseFlags(flags, args); err != nil {
+		return nil, err
+	}
+	return alone(func(ctx context.Context) error {
+		if err := operations.New(sysrun.Exec{}).SetBackupLimit(*hours); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "From the next backup on, each site may take %d hours in each place.\n", *hours)
+		setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.limit", fmt.Sprintf("%d hours", *hours))
+		return nil
+	}), nil
+}
+
+func backupUnlock(args []string, stdout io.Writer, flags *flag.FlagSet) (func(context.Context) error, error) {
+	place := placeFlag(flags)
+	force := flags.Bool("force", false, "")
+	if err := parseFlags(flags, args); err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) error {
+		if err := operations.New(sysrun.Exec{}).Unlock(ctx, *place, *force, printTo(stdout)); err != nil {
+			return err
+		}
+		setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.unlock", *place)
+		return nil
+	}, nil
 }
 
 func backupRun(args []string, stdout io.Writer, flags *flag.FlagSet) (func(context.Context) error, error) {
@@ -172,6 +213,9 @@ func backupList(args []string, stdout io.Writer, flags *flag.FlagSet) (func(cont
 		}
 		for _, snap := range snaps {
 			remark := map[string]string{api.BackupBeforeDeletion: "before its deletion", api.BackupBeforeRestore: "before a restore"}[snap.Reason]
+			if snap.Lacking {
+				remark = strings.TrimPrefix(remark+", lacks a database", ", ")
+			}
 			fmt.Fprintf(table, "%.8s\t%s\t%s\t%s\t%s\t%s\n", snap.ID, snap.Time.Format("2006-01-02 15:04 UTC"), snap.Place, megabytes(snap.Size), snap.Site, remark)
 		}
 		return errors.Join(table.Flush(), err)
@@ -232,7 +276,7 @@ type remoteFlags struct {
 	port                                       int
 	credentialsFile, fingerprint, recoveryFile string
 	appendOnly                                 *bool // nil if nobody has said anything
-	nonInteractive                             bool
+	nonInteractive, unlock                     bool
 }
 
 func parseSFTP(s string) (operations.SFTPConfig, error) {
@@ -261,6 +305,7 @@ func backupSetup(args []string, stdout io.Writer, flags *flag.FlagSet) (func(con
 	flags.StringVar(&f.recoveryFile, "recovery-key-file", "", "")
 	flags.BoolFunc("append-only", "", given(&f.appendOnly, strconv.ParseBool))
 	flags.BoolVar(&f.nonInteractive, "non-interactive", false, "")
+	flags.BoolVar(&f.unlock, "unlock", false, "")
 	if err := parseFlags(flags, args); err != nil {
 		return nil, err
 	}
@@ -365,7 +410,8 @@ func anything(string) error { return nil }
 func (f *remoteFlags) setUp(ctx context.Context, a *operations.Agent, out io.Writer) error {
 	q := &asker{ctx: ctx, forbidden: f.nonInteractive}
 	defer q.close()
-	o := operations.RemoteOptions{KeepAppendOnly: f.appendOnly == nil}
+	// A script means what it says. Somebody at a terminal is asked before anything new is made.
+	o := operations.RemoteOptions{KeepAppendOnly: f.appendOnly == nil, Create: f.nonInteractive, Unlock: f.unlock}
 	if f.appendOnly != nil {
 		o.Config.AppendOnly = *f.appendOnly
 	}
@@ -401,20 +447,7 @@ func (f *remoteFlags) setUp(ctx context.Context, a *operations.Agent, out io.Wri
 			return err
 		}
 	}
-	result, err := a.SetUpRemote(ctx, o, printTo(out))
-	question := "There are backups at this place already. Enter their recovery key, which the setup of the server that made them has shown."
-	for errors.Is(err, operations.ErrOtherRecoveryKey) && !f.nonInteractive && f.recoveryFile == "" {
-		o.RecoveryKey, err = q.secret(question, notEmpty)
-		if err != nil {
-			return err
-		}
-		o.RecoveryKey = operations.NormalizeRecoveryKey(o.RecoveryKey)
-		result, err = a.SetUpRemote(ctx, o, printTo(out))
-		question = "This key does not open them. Enter their recovery key again, or press Ctrl-C to stop."
-	}
-	if errors.Is(err, operations.ErrOtherRecoveryKey) {
-		return fmt.Errorf("%w. Give it with --recovery-key-file", err)
-	}
+	result, err := f.connect(q, &o, func() (operations.RemoteResult, error) { return a.SetUpRemote(ctx, o, printTo(out)) })
 	if err != nil {
 		return err
 	}
@@ -423,12 +456,55 @@ func (f *remoteFlags) setUp(ctx context.Context, a *operations.Agent, out io.Wri
 	return nil
 }
 
+// connect calls try until it succeeds, and asks for what it needs in between.
+func (f *remoteFlags) connect(q *asker, o *operations.RemoteOptions, try func() (operations.RemoteResult, error)) (operations.RemoteResult, error) {
+	keyQuestion := "There are backups at this place already. Enter their recovery key, which the setup of the server that made them has shown."
+	for {
+		result, err := try()
+		locked, isLocked := errors.AsType[*operations.LockedError](err)
+		switch {
+		case errors.Is(err, operations.ErrOtherRecoveryKey) && (f.nonInteractive || f.recoveryFile != ""):
+			return result, fmt.Errorf("%w. Give it with --recovery-key-file", err)
+		case errors.Is(err, operations.ErrOtherRecoveryKey):
+			if o.RecoveryKey, err = q.secret(keyQuestion, notEmpty); err != nil {
+				return result, err
+			}
+			o.RecoveryKey = operations.NormalizeRecoveryKey(o.RecoveryKey)
+			keyQuestion = "This key does not open them. Enter their recovery key again, or press Ctrl-C to stop."
+		case errors.Is(err, operations.ErrNothingThere):
+			question := fmt.Sprintf("There are no backups at %s. If you expected some, this is not the place where they are: press Ctrl-C and run this command again with the right one.\nIs a new repository to be created there? Enter yes.", o.Config.Address())
+			if _, err := q.answer(question, yes); err != nil {
+				return result, err
+			}
+			o.Create = true
+		case isLocked && f.nonInteractive:
+			return result, fmt.Errorf("%s. If that server is gone or does not use this place any more, run this again with --unlock", locked.Facts())
+		case isLocked:
+			question := fmt.Sprintf("%s.\nIf that is a server that you have lost, or that does not use this place any more, the lock can go. If it may still be at work there, press Ctrl-C and turn its backups off first: two servers must never share a place, and backups could be damaged.\nIs the lock to be removed? Enter yes.", locked.Facts())
+			if _, err := q.answer(question, yes); err != nil {
+				return result, err
+			}
+			o.Unlock = true
+		default:
+			return result, err
+		}
+	}
+}
+
+func yes(s string) error {
+	if s != "yes" {
+		return errors.New("enter yes, or press Ctrl-C to stop")
+	}
+	return nil
+}
+
 func (f *remoteFlags) report(out io.Writer, result operations.RemoteResult) {
 	if result.AppendOnly {
 		fmt.Fprintln(out, "\nThis server deletes nothing there. To let it remove expired backups, use --append-only=false.")
 	}
 	if result.Created {
-		fmt.Fprintln(out, "\nThe remote repository is ready. It has the same recovery key as the backups on this server, which the setup has shown.")
+		fmt.Fprintln(out, "\nThe remote repository is new and empty. If you expected backups there, the place is wrong: run this again with the right one.")
+		fmt.Fprintln(out, "It has the same recovery key as the backups on this server, which the setup has shown.")
 		fmt.Fprintln(out, "The next backup goes there too. To make one now, run: sudo simple-panel backup run")
 		return
 	}
@@ -544,12 +620,7 @@ func (f *remoteFlags) askSFTP(ctx context.Context, q *asker, a *operations.Agent
 	case f.fingerprint != "":
 		return fmt.Errorf("%s has the fingerprint %s and not %s. Find out why before you go on: somebody may pose as that server", c.Host, fingerprint, f.fingerprint)
 	default:
-		if _, err := q.answer(fmt.Sprintf("%s has the host key %s.\nCompare it with what your provider says, or with \"ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub\" on that server. Is it the same? Enter yes.", c.Host, fingerprint), func(s string) error {
-			if s != "yes" {
-				return errors.New("enter yes, or press Ctrl-C to stop")
-			}
-			return nil
-		}); err != nil {
+		if _, err := q.answer(fmt.Sprintf("%s has the host key %s.\nCompare it with what your provider says, or with \"ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub\" on that server. Is it the same? Enter yes.", c.Host, fingerprint), yes); err != nil {
 			return err
 		}
 	}

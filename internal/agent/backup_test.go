@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -40,6 +41,14 @@ type fakeSnapshot struct {
 type fakeRepo struct {
 	password  string
 	snapshots []fakeSnapshot
+	locks     []fakeLock
+}
+
+// fakeLock is a lock that a program which was killed has left, or that somebody else holds.
+type fakeLock struct {
+	Time      time.Time `json:"time"`
+	Exclusive bool      `json:"exclusive"`
+	Hostname  string    `json:"hostname"`
 }
 
 // fakeRestic does what restic does in the sandbox, on repositories in memory.
@@ -54,6 +63,7 @@ type fakeRestic struct {
 	// unreadable makes the backups of a host lack a file, by host.
 	unreadable map[string]bool
 	n          int
+	hostname   string // in the sandbox, of the last command
 }
 
 func resticExit(code int, stderr string) (sysrun.Result, error) {
@@ -66,6 +76,9 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 	for j, arg := range c.Args[:i] {
 		if arg == "--bind" || arg == "--ro-bind" {
 			binds[c.Args[j+2]] = c.Args[j+1]
+		}
+		if arg == "--hostname" {
+			f.hostname = c.Args[j+1]
 		}
 	}
 	args := c.Args[i+1:]
@@ -110,7 +123,30 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 	case repo.password != env["RESTIC_PASSWORD"]:
 		return resticExit(12, "Fatal: wrong password or no key found")
 	}
+	needsAll := command == "forget" || command == "prune"
+	if command != "unlock" && !slices.Contains(args, "--no-lock") && slices.ContainsFunc(repo.locks, func(l fakeLock) bool { return l.Exclusive || needsAll }) {
+		return resticExit(11, "Fatal: unable to create lock in backend: repository is already locked")
+	}
 	switch command {
+	case "unlock":
+		repo.locks = slices.DeleteFunc(repo.locks, func(l fakeLock) bool {
+			return slices.Contains(args, "--remove-all") || f.now().Sub(l.Time) > 30*time.Minute
+		})
+	case "list":
+		var ids []string
+		if rest[0] == "locks" {
+			for i := range repo.locks {
+				ids = append(ids, fmt.Sprintf("%064x\n", i))
+			}
+		}
+		return sysrun.Result{Stdout: strings.Join(ids, "")}, nil
+	case "cat":
+		if rest[0] == "lock" {
+			var i int
+			fmt.Sscanf(rest[1], "%x", &i)
+			data, err := json.Marshal(repo.locks[i])
+			return sysrun.Result{Stdout: string(data)}, err
+		}
 	case "backup":
 		if f.during != nil {
 			f.during()
@@ -227,6 +263,8 @@ func makeBackupServer(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	if err := s.remove(localKeyPath); err != nil {
 		t.Fatal(err)
 	}
+	s.write("/etc/machine-id", "0123456789abcdef0123456789abcdef\n")
+	s.write("/etc/hostname", "web1\n")
 	made, err := s.SetUpBackups(t.Context(), quiet)
 	if err != nil || made.Key == "" || made.Lost {
 		t.Fatal(made, err)
@@ -246,7 +284,7 @@ func makeBackupServer(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 // remote adds a remote repository on S3.
 func (s *server) remote(t *testing.T) string {
 	t.Helper()
-	result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config()}, quiet)
+	result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), Create: true}, quiet)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -390,14 +428,14 @@ func wantErr(t *testing.T, err error, code string) {
 func TestRetention(t *testing.T) {
 	s, _, _ := backupServer(t)
 	for _, days := range []int{-1, 0, 1, 2} {
-		if err := s.SetRetention(days); err == nil {
+		if err := s.SetRetention(t.Context(), days, quiet); err == nil {
 			t.Errorf("%d days were accepted", days)
 		}
 	}
 	if days := s.backups(t, "").RetentionDays; days != 14 {
 		t.Errorf("%d days at first, want 14", days)
 	}
-	if err := s.SetRetention(3); err != nil {
+	if err := s.SetRetention(t.Context(), 3, quiet); err != nil {
 		t.Fatal(err)
 	}
 	if days := s.backups(t, "").RetentionDays; days != 3 {
@@ -697,7 +735,14 @@ func TestExpired(t *testing.T) {
 		at("lost.test", 90), at("lost.test", 103), at("lost.test", 105), at(panelHost, 0), at(panelHost, 20),
 	}
 	present := func(host string) bool { return host == "here.test" || host == "stuck.test" || host == panelHost }
-	want := []string{"here.test-15", "here.test-40", "stuck.test-35", "gone.test-15", "gone.test-16", "lost.test-105", panelHost + "-20"}
+	for days := 41; days <= 60; days++ {
+		all = append(all, at("here.test", days))
+	}
+	// Of the 14 last days that have one, here.test has 5 up to the day 40.
+	want := []string{"gone.test-15", "gone.test-16"}
+	for days := 50; days <= 60; days++ {
+		want = append(want, fmt.Sprintf("here.test-%d", days))
+	}
 	if got := expired(all, present, now, 14); !slices.Equal(got, want) {
 		t.Errorf("expired = %q\nwant %q", got, want)
 	}
@@ -727,6 +772,7 @@ func TestNothingExpiresWithoutNewBackups(t *testing.T) {
 		t.Error("the backup of a deleted site has expired although new backups fail")
 	}
 	delete(r.fail, "backup "+localAddress)
+	s.setClock(r, s.now().Add(time.Hour))
 	s.backUp(t)
 	if slices.Contains(hosts(repo), "deleted.test") {
 		t.Error("the backup of a deleted site stays for ever")
@@ -751,9 +797,17 @@ func TestAReplacementServerKeepsTheBackupsOfTheLostOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.backUp(t)
-	want := []string{"shop.test", "shop.test", panelHost, "a.test", panelHost} // of the lost server and of this one
+	// Of the lost server, and of this one. For the first run this looks like a clock that is
+	// far ahead, so nothing expires at all.
+	want := []string{"shop.test", "shop.test", "shop.test", "gone.test", "gone.test", panelHost, "a.test", panelHost}
 	if got := hosts(r.repos[remote]); !slices.Equal(got, want) {
 		t.Errorf("snapshots of %q, want %q", got, want)
+	}
+	s.setClock(r, s.now().AddDate(0, 0, 1))
+	s.backUp(t)
+	want = []string{"shop.test", "shop.test", "shop.test", panelHost, "a.test", panelHost, "a.test", panelHost}
+	if got := hosts(r.repos[remote]); !slices.Equal(got, want) {
+		t.Errorf("after two nights: snapshots of %q, want %q", got, want)
 	}
 }
 
@@ -766,6 +820,9 @@ func TestExpiredIgnoresTheFuture(t *testing.T) {
 		{ID: "recent", Host: "a.test", Time: now.AddDate(0, 0, -13)},
 		{ID: "old", Host: "a.test", Time: now.AddDate(0, 0, -15)},
 		{ID: "only", Host: "b.test", Time: now.AddDate(10, 0, 0)},
+	}
+	for days := 1; days <= 12; days++ {
+		snaps = append(snaps, snapshot{ID: strconv.Itoa(days), Host: "a.test", Time: now.AddDate(0, 0, -days)})
 	}
 	if got := expired(snaps, func(string) bool { return true }, now, 14); !slices.Equal(got, []string{"old"}) {
 		t.Errorf("expired = %q", got)
@@ -783,7 +840,7 @@ func TestIncompleteSnapshots(t *testing.T) {
 			s, r, _ := backupServer(t)
 			config := s3Config()
 			config.AppendOnly = test.appendOnly
-			if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config}, quiet); err != nil {
+			if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, Create: true}, quiet); err != nil {
 				t.Fatal(err)
 			}
 			remote := "s3:https://s3.example/bucket/server1"
@@ -1024,7 +1081,7 @@ func TestAppendOnlyRepositoryKeepsAll(t *testing.T) {
 	s, _, _ := backupServer(t)
 	config := s3Config()
 	config.AppendOnly = true
-	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config}, quiet); err != nil {
+	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, Create: true}, quiet); err != nil {
 		t.Fatal(err)
 	}
 	s.reset()
