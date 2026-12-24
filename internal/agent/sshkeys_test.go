@@ -1182,6 +1182,19 @@ func TestSSHSettingsOfSitesAreCheckedAgain(t *testing.T) {
 			t.Errorf("%q: problem %q, error %v", content, problem, err)
 		}
 	}
+	// Options come before all files.
+	for options, refused := range map[string]bool{"-4": false, `"-o ForceCommand=none"`: true, "-f /etc/ssh/other": true} {
+		s := newSSHServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		s.write("/etc/default/ssh", "SSHD_OPTS="+options+"\n")
+		problem := s.keysStatus(spec).Problem
+		_, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan))
+		if (problem != "") != refused || (err != nil) != refused || refused && (!strings.Contains(problem, "/etc/default/ssh") || !strings.Contains(err.Error(), "/etc/default/ssh")) {
+			t.Errorf("%q: problem %q, error %v", options, problem, err)
+		}
+	}
 	// Blocks after ours change nothing, because the first one counts. Only AcceptEnv
 	// adds up.
 	for content, refused := range map[string]bool{

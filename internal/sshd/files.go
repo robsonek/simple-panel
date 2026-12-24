@@ -226,6 +226,31 @@ func Options(root string) ([]string, error) {
 	return options, nil
 }
 
+// Overrides reports whether options from Options name another file of the configuration or
+// change a setting, unlike such as -4.
+func Overrides(options string) bool {
+	const withValue = "CEbcghkpu" // in the same word or in the next one
+	words := strings.Fields(strings.NewReplacer(`"`, "", `'`, "").Replace(options))
+	for i := 0; i < len(words); i++ {
+		letters, ok := strings.CutPrefix(words[i], "-")
+		if !ok {
+			continue
+		}
+		for at, letter := range letters {
+			if letter == 'f' || letter == 'o' {
+				return true
+			}
+			if strings.ContainsRune(withValue, letter) {
+				if at == len(letters)-1 {
+					i++
+				}
+				break
+			}
+		}
+	}
+	return false
+}
+
 // IncludesDropIns reports whether sshd reads DropInDir for all connections. conf
 // is the text of sshd_config.
 func IncludesDropIns(conf string) bool {

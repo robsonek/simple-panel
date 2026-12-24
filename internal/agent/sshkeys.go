@@ -130,6 +130,13 @@ func (a *Agent) siteConfig(ctx context.Context, user string) (sshd.Config, error
 // something else than sshDropIn says, and names the line to change. conf is what
 // siteConfig returns.
 func (a *Agent) checkSiteSettings(conf sshd.Config) error {
+	options, err := sshd.Options(a.at("/"))
+	if err != nil {
+		return err
+	}
+	if i := slices.IndexFunc(options, sshd.Overrides); i >= 0 { // conf is without them
+		return fmt.Errorf("/etc/default/ssh starts sshd with the options %s, which come before the rules for sites in %s. Move them to a file in %s and run: systemctl restart ssh", options[i], sshDropIn, sshd.DropInDir)
+	}
 	lines, err := sshd.Lines(a.root)
 	if err != nil {
 		return err
