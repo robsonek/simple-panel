@@ -711,13 +711,14 @@ func setupWithRules(t *testing.T, public string) setupOutput {
 	_, remove, _ := strings.Cut(refused, "to remove it, run: ufw ")
 	remove, _, _ = strings.Cut(remove, "\n")
 	output(t, "/usr/sbin/ufw", strings.Fields(remove)...)
-	// Rules that let in only some. Nobody outside comes this way. For SSH it would stay
-	// so, see TestSetupLooksAtSSHFirst.
+	// Rules that let in only some and name none of these ports, for example for a VPN. They
+	// say nothing about the websites and the panel, so the first setup opens those for
+	// everybody. For one that names the port, see checkOwnersRules.
 	some := [][]string{
 		{"allow", "OpenSSH"},
-		{"allow", "in", "on", "eth0", "to", "any", "port", "443", "proto", "tcp"},
-		{"allow", "from", "any", "to", "192.0.2.99", "port", "80", "proto", "tcp"},
-		{"allow", "from", "any", "port", "53", "to", "any", "port", "8443", "proto", "tcp"},
+		{"allow", "in", "on", "eth0"},
+		{"allow", "from", "10.0.0.0/8"},
+		{"allow", "from", "any", "port", "53"},
 	}
 	for _, args := range some {
 		output(t, "/usr/sbin/ufw", args...)
