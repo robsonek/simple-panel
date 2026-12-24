@@ -175,6 +175,42 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	ctl("enable", "--now", "cron.service")
 	again("the changes are taken back")
 
+	// He has locked himself out, and turned the firewall off to get in again.
+	output(t, "/usr/sbin/ufw", "disable")
+	output(t, "/usr/sbin/ufw", "deny", "22/tcp")
+	ctl("stop", "fail2ban.service")
+	out, err = simplePanel("setup", "--non-interactive")
+	if err == nil || !strings.Contains(out, "the firewall is off, and the setup leaves it off") || !strings.Contains(out, "run: ufw delete deny 22/tcp") {
+		t.Errorf("a rule that closes SSH: %v\n%s", err, out)
+	}
+	t.Logf("simple-panel setup with a rule that closes SSH:\n%s", out)
+	if status := output(t, "/usr/sbin/ufw", "status"); !strings.Contains(status, "Status: inactive") {
+		t.Errorf("the setup has closed SSH: %s", status)
+	}
+	if property(t, "fail2ban.service", "ActiveState") != "active" {
+		t.Error("the steps after the firewall did not come")
+	}
+	output(t, "/usr/sbin/ufw", "delete", "deny", "22/tcp")
+	again("without the rule that closed SSH")
+
+	// Nobody knows for certain which port the rule for an application closes.
+	output(t, "/usr/sbin/ufw", "disable")
+	output(t, "/usr/sbin/ufw", "delete", "allow", "22/tcp")
+	output(t, "/usr/sbin/ufw", "deny", "OpenSSH")
+	out, err = simplePanel("setup", "--non-interactive")
+	if err == nil || !strings.Contains(out, "the firewall is off, and the setup leaves it off") || !strings.Contains(out, `"ufw deny OpenSSH"`) || !strings.Contains(out, "run: ufw show added") {
+		t.Errorf("a rule that may close SSH: %v\n%s", err, out)
+	}
+	t.Logf("simple-panel setup with a rule that may close SSH:\n%s", out)
+	if status := output(t, "/usr/sbin/ufw", "status", "numbered"); !strings.Contains(status, "Status: inactive") || strings.Contains(status, "OpenSSH") {
+		t.Errorf("the firewall is on, or the advice how to look at its rules is wrong: %s", status)
+	}
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, "ufw deny OpenSSH") {
+		t.Errorf("the rule is gone, or the advice how to look at it is wrong:\n%s", rules)
+	}
+	output(t, "/usr/sbin/ufw", "delete", "deny", "OpenSSH")
+	again("without the rule that may have closed SSH")
+
 	// What it cannot repair is an error. These units fail at every start, and systemd starts
 	// them again each time.
 	for unit, want := range map[string]string{serveUnit: "the panel does not answer", agentUnit: "the agent does not answer the panel"} {
