@@ -253,7 +253,7 @@ func TestInstallFromLocalRepo(t *testing.T) {
 	if !strings.Contains(policy, "*** "+oldVersion+" 500") || !strings.Contains(policy, "-1 "+repoURL) {
 		t.Errorf("apt-cache policy:\n%s", policy)
 	}
-	debug := output(t, "/usr/bin/unattended-upgrade", "--dry-run", "--debug")
+	debug := unattendedUpgrade(t, "--dry-run", "--debug")
 	_, allowed, _ := strings.Cut(debug, "Allowed origins are: ")
 	allowed, _, _ = strings.Cut(allowed, "\n")
 	if !strings.Contains(allowed, "origin=simple-panel,codename=stable,site=repo.test") {
