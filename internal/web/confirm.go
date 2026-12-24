@@ -1,6 +1,8 @@
 package web
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -9,7 +11,7 @@ import (
 const (
 	codeField = "confirm_code" // the code that confirms an operation
 	backField = "confirm_back" // where the user came from
-	readField = "confirm_read" // the question that the user has read
+	readField = "confirm_read" // which question the user has read, see questionID
 )
 
 // confirm checks and uses up the code of a request to a route that needs one, and takes it
@@ -25,8 +27,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	}
 	code := r.PostForm.Get(codeField)
 	back := localPath(r.PostForm.Get(backField))
-	// Browsers send the end of a line as CR LF.
-	asked, read := r.PostForm.Has(readField), strings.ReplaceAll(r.PostForm.Get(readField), "\r\n", "\n")
+	asked, read := r.PostForm.Has(readField), r.PostForm.Get(readField)
 	r.PostForm.Del(codeField)
 	r.PostForm.Del(backField)
 	r.PostForm.Del(readField)
@@ -39,7 +40,7 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	case code == "" && rt.askAgain != nil:
 		status, message = http.StatusUnprocessableEntity, "Enter a new code to confirm this."
 	case code == "":
-	case asked && read != description:
+	case asked && read != questionID(description):
 		status, message = http.StatusConflict, "What this does has changed since you have read it. Read it again, and then confirm it. Your code was not used."
 	default:
 		session := visitOf(r).session
@@ -67,9 +68,16 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	}
 	return false, s.render(w, r, status, "confirm", rt.destructive, struct {
 		Action, Description, CodeError, Back string
+		Read                                 string
 		Fields                               url.Values
 		Destroys                             bool // something that cannot be had back
-	}{r.URL.RequestURI(), description, message, back, r.PostForm, strings.HasPrefix(rt.destructive, "Delete") || strings.HasPrefix(rt.destructive, "Remove")})
+	}{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, strings.HasPrefix(rt.destructive, "Delete") || strings.HasPrefix(rt.destructive, "Remove")})
+}
+
+// questionID tells a question from any other one. The text itself can be too long to be sent
+// back together with the form that it is about.
+func questionID(description string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(description)))
 }
 
 // localPath returns path if it leads to this server, and "" otherwise.

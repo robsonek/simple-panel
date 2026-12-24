@@ -9,7 +9,7 @@
   {{range $name, $values := .Fields}}{{range $values}}<input type="hidden" name="{{$name}}" value="{{.}}">
   {{end}}{{end -}}
   <input type="hidden" name="{{backField}}" value="{{.Back}}">
-  {{with .Description}}<input type="hidden" name="{{readField}}" value="{{.}}">{{end}}
+  {{if .Description}}<input type="hidden" name="{{readField}}" value="{{.Read}}">{{end}}
   {{template "code-field" .CodeError}}
   <div class="btn-list">
     <button class="btn {{if .Destroys}}btn-danger{{else}}btn-primary{{end}}">{{$.Title}}</button>

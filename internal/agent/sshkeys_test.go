@@ -1635,7 +1635,7 @@ func TestKeysThatThePanelDoesNotKnowStay(t *testing.T) {
 			t.Errorf("the file lacks %q:\n%s", want, s.read(path))
 		}
 	}
-	if !strings.Contains(log, "Keeping 3 more keys") || strings.Contains(log, "Ending the SSH sessions") {
+	if !strings.Contains(log, "Keeping 3 more that") || strings.Contains(log, "Ending the SSH sessions") {
 		t.Errorf("log:\n%s", log)
 	}
 	// One of them goes when somebody says so, and sessions end.

@@ -1081,7 +1081,7 @@ func (a *Agent) applySSHKeys(ctx context.Context, req api.SSHKeysApply, p rpc.Pr
 		return slices.Contains(req.Remove, key.ID) || slices.ContainsFunc(req.Keys, func(known api.SSHKey) bool { return known.Key.Fingerprint() == key.ID })
 	})
 	if n := len(unknown); n > 0 {
-		p(fmt.Sprintf("Keeping %d more keys that the server lets in and the panel does not know; the SSH tab of the site shows them", n))
+		p(fmt.Sprintf("Keeping %d more that the server lets in and the panel does not know; the SSH tab of the site shows them", n))
 	}
 	if len(req.Keys)+len(unknown) == 0 {
 		err = a.closeSSH(ctx, user, uid)

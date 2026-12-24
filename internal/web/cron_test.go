@@ -597,3 +597,18 @@ func TestCronJobsThatOnlyTheServerHas(t *testing.T) {
 		t.Errorf("without an answer: %d", res.StatusCode)
 	}
 }
+
+// The longest commands, every character encoded, fit into the form that a question sends.
+func TestTheLongestCommandCanBeConfirmed(t *testing.T) {
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	command := "echo " + strings.Repeat("'", 4091)
+	if err := ident.CheckCronCommand(command); err != nil {
+		t.Fatal(err)
+	}
+	p.add(path, "@daily", command)
+	jobPath := fmt.Sprintf("%s/%d", path, p.cron(site).Jobs[0].ID)
+	if res := p.confirmed(p.get(jobPath), jobPath, "command", command[:4095]+"~"); res.StatusCode != 303 {
+		t.Errorf("%d %.300s", res.StatusCode, res.text())
+	}
+}

@@ -36,8 +36,7 @@ import (
 //
 //   - changeLock is held while the files of a site or of the panel change.
 //   - certbotLock is held while DNS is checked and certbot runs. That can take
-//     minutes, for which nobody holds changeLock: commands of root and new databases
-//     would have to wait.
+//     minutes, for which nobody holds changeLock: commands of root would have to wait.
 //
 // Only the clean-up after a deletion needs both. It takes changeLock first, and does not
 // wait for certbotLock. Everybody else gives certbotLock back before he takes changeLock.

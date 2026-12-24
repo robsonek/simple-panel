@@ -1570,8 +1570,8 @@ func TestCertificatesAndAStoppedNginx(t *testing.T) {
 	}
 }
 
-// certbot can need minutes. Commands of root and new databases do not wait for it.
-func TestNobodyWaitsForCertbot(t *testing.T) {
+// certbot can need minutes, for which a command of root must not have to wait.
+func TestTheLockIsFreeWhileCertbotRuns(t *testing.T) {
 	s := newTLS(t)
 	s.running[nginxService] = true
 	s.records["a.test"] = ownAddress
