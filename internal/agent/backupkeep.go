@@ -172,8 +172,8 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 	}
 	paused := afterPause(found.good, began, days) && !place.Paused
 	if paused != place.Paused {
-		if err := a.changeBackupState(func(s *backupState) error {
-			s.place(r.place).Paused = paused
+		if err := a.changePlace(r, func(_ *backupState, place *placeState) error {
+			place.Paused = paused
 			return nil
 		}); err != nil {
 			return err
@@ -183,7 +183,7 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 		p("There was no backup in " + r.title() + " for more than " + strconv.Itoa(days) + " days, so nothing expires this time")
 		return nil
 	}
-	if err := a.forgetExpired(ctx, r, found, days, nil, p); err != nil {
+	if err := a.forgetExpired(ctx, r, found, nil, p); err != nil {
 		return err
 	}
 	since := pruneEvery
@@ -194,8 +194,8 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 	}
 	if since == unfinishedPrune && place.Pruned.IsZero() {
 		// The place is new, so the time begins now.
-		return a.changeBackupState(func(s *backupState) error {
-			s.place(r.place).Pruned = a.now()
+		return a.changePlace(r, func(_ *backupState, place *placeState) error {
+			place.Pruned = a.now()
 			return nil
 		})
 	}
@@ -206,8 +206,18 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 }
 
 // forgetExpired deletes the snapshots that have expired, except those in keep.
-func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents, days int, keep []string, p rpc.Progress) error {
+func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents, keep []string, p rpc.Progress) error {
 	if err := a.forgetIncomplete(ctx, r, found); err != nil {
+		return err
+	}
+	// Root may have changed the number since this run has begun, because something is wrong.
+	release, err := a.acquireWithin(ctx, expiryLock, repositoryLockWait)
+	if err != nil {
+		return fmt.Errorf("the time for which backups are kept is being changed: %w", err)
+	}
+	defer release()
+	days, err := a.retention()
+	if err != nil {
 		return err
 	}
 	domains, err := a.siteDomains()
@@ -266,8 +276,8 @@ func (a *Agent) prune(ctx context.Context, r *repository, thorough bool) error {
 	if _, err := a.restic(ctx, r, checkTimeout, args...); err != nil {
 		return err
 	}
-	return a.changeBackupState(func(s *backupState) error {
-		s.place(r.place).Pruned = a.now()
+	return a.changePlace(r, func(_ *backupState, place *placeState) error {
+		place.Pruned = a.now()
 		return nil
 	})
 }
@@ -280,11 +290,16 @@ func (a *Agent) SetRetention(ctx context.Context, days int, p rpc.Progress) erro
 	if days < minRetention {
 		return fmt.Errorf("backups must be kept for at least %d days", minRetention)
 	}
+	release, err := a.usePlaces(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	repos, err := a.repositories()
 	if err != nil {
 		return err
 	}
-	if err := a.writeFile(file{path: retentionPath, data: fmt.Appendf(nil, "%d\n", days), mode: 0o600}); err != nil {
+	if err := a.writeRetention(ctx, days, p); err != nil {
 		return err
 	}
 	p(fmt.Sprintf("Backups are kept for %d days from now on", days))
@@ -300,6 +315,20 @@ func (a *Agent) SetRetention(ctx context.Context, days int, p rpc.Progress) erro
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// writeRetention waits until nothing is deleted any more by the previous number.
+func (a *Agent) writeRetention(ctx context.Context, days int, p rpc.Progress) error {
+	release, err := a.acquireWithin(ctx, expiryLock, time.Second)
+	if err != nil && ctx.Err() == nil {
+		p("Waiting until a backup has deleted what is older than the present number of days")
+		release, err = a.acquireWithin(ctx, expiryLock, siteLockWait)
+	}
+	if err != nil {
+		return fmt.Errorf("nothing was changed, because a backup deletes old ones right now; run this again: %w", err)
+	}
+	defer release()
+	return a.writeFile(file{path: retentionPath, data: fmt.Appendf(nil, "%d\n", days), mode: 0o600})
 }
 
 // applyRetention removes from the local repository what has expired. In all places it notes
@@ -319,8 +348,8 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, days int, p r
 	if len(misdated) > 0 {
 		p(fmt.Sprintf("%d backups in %s have a time in the future. They stay until then and do not count for the others", len(misdated), r.title()))
 	}
-	if err := a.changeBackupState(func(s *backupState) error {
-		s.place(r.place).Misdated = misdated
+	if err := a.changePlace(r, func(_ *backupState, place *placeState) error {
+		place.Misdated = misdated
 		return nil
 	}); err != nil {
 		return err
@@ -349,7 +378,7 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, days int, p r
 	if err != nil {
 		return err
 	}
-	if err := a.forgetExpired(ctx, r, found, days, keep, p); err != nil {
+	if err := a.forgetExpired(ctx, r, found, keep, p); err != nil {
 		return err
 	}
 	p("Removing the data that no backup needs any more")

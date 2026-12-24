@@ -68,8 +68,9 @@ type restoredDatabase struct {
 	// Set right before anything of the present database changes.
 	Replacing                bool
 	HadTables                bool
-	Created                  bool // the panel had no such database before
-	Missing                  bool // it had one, but its user had dropped it
+	Created                  bool   // the panel had no such database before
+	CreatedID                string // of the one that this restore has created
+	Missing                  bool   // it had one, but its user had dropped it
 	OldCharset, OldCollation string
 	OldHash                  string
 }
@@ -89,42 +90,144 @@ func definitions(j *restoreJournal, db *restoredDatabase, which string) string {
 // socketAccount is an account that only connects through the socket.
 func socketAccount(name string) string { return quoteName(name) + "@`localhost`" }
 
+// A restore takes hours, and changeLock is free for most of them. So it reserves the names of
+// its databases and of their users: they are in the journal, which is written with changeLock
+// in the same moment in which they were checked, and stays until the restore has ended or is
+// undone and nothing of it is left. Whoever wants a name, which is the operation that creates
+// a database or another restore, looks there, also with changeLock.
+
+// reservedDatabase is a database that a restore is about to create or to change.
+type reservedDatabase struct {
+	Name, User ident.DBName
+	// ID is that of the database that the site has. It is empty if it has none.
+	ID string
+}
+
+// reservedFor returns the site whose restore has reserved the name of a database or of its
+// user, except for one site. The caller has changeLock.
+func (a *Agent) reservedFor(name string, user ident.DBName, except *ident.Domain) (site ident.Domain, reserved bool, err error) {
+	paths, err := filepath.Glob(a.at(filepath.Join(restoreDir, "*", journalFile)))
+	if err != nil {
+		return site, false, err
+	}
+	for _, path := range paths {
+		var j restoreJournal
+		if ok, err := a.readJSON(strings.TrimPrefix(path, a.root), &j); err != nil {
+			return site, false, fmt.Errorf("it is not known which databases a restore needs: %w", err)
+		} else if !ok || except != nil && j.Site == *except {
+			continue // it has ended since
+		}
+		for _, r := range j.Reserved {
+			if r.Name.String() == name || r.User == user {
+				return j.Site, true, nil
+			}
+		}
+		for _, db := range j.Databases { // all that a restore of an earlier version has noted
+			if db.Name.String() == name || db.User == user {
+				return j.Site, true, nil
+			}
+		}
+	}
+	return site, false, nil
+}
+
+// checkReserved refuses a database whose name or user a restore has reserved.
+func (a *Agent) checkReserved(name string, user ident.DBName, except *ident.Domain) error {
+	site, reserved, err := a.reservedFor(name, user, except)
+	if err == nil && reserved {
+		err = rpc.Conflict(fmt.Sprintf("a restore of %s needs the database %s or its user %s, so nothing can be done with them now; try again once it has ended", site, name, user))
+	}
+	return err
+}
+
 // checkDatabaseNames refuses a restore whose databases would get into the way of
-// something else.
-func (a *Agent) checkDatabaseNames(ctx context.Context, record *siteRecord, site ident.Domain) error {
+// something else, and returns what it needs. That holds only as long as the caller has
+// changeLock.
+func (a *Agent) checkDatabaseNames(ctx context.Context, wanted []databaseRecord, site ident.Domain) ([]reservedDatabase, error) {
+	dbs, err := a.loadDatabases()
+	if err != nil {
+		return nil, err
+	}
+	var needed []reservedDatabase
+	for _, db := range wanted {
+		if err := a.checkReserved(db.Name.String(), db.User, &site); err != nil {
+			return nil, err
+		}
+		need := reservedDatabase{Name: db.Name, User: db.User}
+		if present, ok := dbs.Databases[db.Name.String()]; ok {
+			need.ID = present.ID
+		}
+		if err := a.checkDatabase(ctx, dbs, need, site); err != nil {
+			return nil, err
+		}
+		needed = append(needed, need)
+	}
+	return needed, nil
+}
+
+// checkDatabase refuses a database of a restore unless it is the one that is meant, or there
+// is none if none is meant.
+func (a *Agent) checkDatabase(ctx context.Context, dbs databases, db reservedDatabase, site ident.Domain) error {
+	name := db.Name.String()
+	present, ok := dbs.Databases[name]
+	switch {
+	case ok && present.Site != site:
+		return rpc.Conflict(fmt.Sprintf("the database %s belongs to another site on this server, %s", name, present.Site))
+	case ok && !present.Complete:
+		return rpc.Conflict(fmt.Sprintf("the database %s was not completely created, give it a new password first", name))
+	case ok && present.User != db.User:
+		return rpc.Conflict(fmt.Sprintf("the database %s has the user %s now and had %s in the backup; delete it first if it can go", name, present.User, db.User))
+	case ok && present.ID != db.ID:
+		return rpc.Conflict(fmt.Sprintf("the database %s was created again since the restore has begun", name))
+	case ok:
+		return nil
+	case db.ID != "":
+		return rpc.Conflict(fmt.Sprintf("the database %s was deleted since the restore has begun", name))
+	}
+	for other, of := range dbs.Databases {
+		if of.User == db.User {
+			return rpc.Conflict(fmt.Sprintf("the database user %s belongs to the database %s of %s on this server", db.User, other, of.Site))
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
+	defer cancel()
+	there, err := a.existing(ctx, dbSetLockWait, name, &db.User)
+	if err != nil {
+		return fmt.Errorf("cannot ask MariaDB: %w", err)
+	}
+	if there != "" {
+		return rpc.Conflict(fmt.Sprintf("MariaDB has a database %s or a user %s already, which the panel has not created", name, db.User))
+	}
+	return nil
+}
+
+// checkStillReserved looks once more, right before a restore replaces anything: root may have
+// created or changed something by hand. The caller has changeLock.
+func (a *Agent) checkStillReserved(ctx context.Context, j *restoreJournal) error {
 	dbs, err := a.loadDatabases()
 	if err != nil {
 		return err
 	}
-	for _, db := range record.Databases {
-		name := db.Name.String()
-		present, ok := dbs.Databases[name]
-		switch {
-		case ok && present.Site != site:
-			return rpc.Conflict(fmt.Sprintf("the database %s belongs to another site on this server", name))
-		case ok && !present.Complete:
-			return rpc.Conflict(fmt.Sprintf("the database %s was not completely created, give it a new password first", name))
-		case ok && present.User != db.User:
-			return rpc.Conflict(fmt.Sprintf("the database %s has the user %s now and had %s in the backup; delete it first if it can go", name, present.User, db.User))
-		case ok:
-			continue
-		}
-		for other, of := range dbs.Databases {
-			if of.User == db.User {
-				return rpc.Conflict(fmt.Sprintf("the database user %s belongs to the database %s on this server", db.User, other))
-			}
-		}
-		ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
-		there, err := a.existing(ctx, dbSetLockWait, name, &db.User)
-		cancel()
-		if err != nil {
-			return fmt.Errorf("cannot ask MariaDB: %w", err)
-		}
-		if there != "" {
-			return rpc.Conflict(fmt.Sprintf("MariaDB has a database %s or a user %s already, which the panel has not created", name, db.User))
+	for _, db := range j.Reserved {
+		if err := a.checkDatabase(ctx, dbs, db, j.Site); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// ownsDatabase reports whether a database in the record is the one that a restore has changed
+// or created. An earlier version of the panel has not noted its ID.
+func (j *restoreJournal) ownsDatabase(db *restoredDatabase, of database) bool {
+	id := db.CreatedID
+	if !db.Created {
+		for _, r := range j.Reserved {
+			if r.Name == db.Name {
+				id = r.ID
+			}
+		}
+	}
+	return of.Site == j.Site && (id == "" || of.ID == id)
 }
 
 // rootSQL is runSQL for statements that may take as long as deleting a database.
@@ -514,7 +617,9 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 // createForRestore creates an empty database with its user and the password that it
 // had in the backup.
 func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJournal, db *restoredDatabase) error {
-	db.Created = true
+	// Requests about an earlier one with this name do not mean this one, and undoing the
+	// restore means no other.
+	db.Created, db.CreatedID = true, rand.Text()
 	if err := a.saveJournal(j); err != nil {
 		return err
 	}
@@ -522,8 +627,7 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 	if err := a.raiseConnections(ctx); err != nil {
 		slog.Error("MariaDB keeps the number of connections of an earlier version", "error", err)
 	}
-	// Requests about an earlier one with this name do not mean this one.
-	created := database{Site: j.Site, User: db.User, ID: rand.Text()}
+	created := database{Site: j.Site, User: db.User, ID: db.CreatedID}
 	dbs.Databases[name] = created
 	if err := a.saveDatabases(dbs); err != nil {
 		return err
@@ -556,18 +660,22 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 // tables come back, so the first step never meets one of them.
 func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *restoredDatabase) error {
 	name := db.Name.String()
+	dbs, err := a.loadDatabases()
+	if err != nil {
+		return err
+	}
+	of, ok := dbs.Databases[name]
 	if db.Created {
-		dbs, err := a.loadDatabases()
-		if err != nil {
-			return err
-		}
-		if _, ok := dbs.Databases[name]; !ok {
-			return nil
+		if !ok || !j.ownsDatabase(db, of) {
+			return nil // that of somebody else, if any
 		}
 		return a.removeDatabase(ctx, dbs, name)
 	}
 	if !db.Replacing {
 		return nil
+	}
+	if ok && !j.ownsDatabase(db, of) {
+		return fmt.Errorf("it belongs to %s now, or was created again, so it stays as it is. The tables that %s had before are in %s", of.Site, j.Site, db.previous())
 	}
 	if db.PasswordOnly {
 		if !db.changesPassword() {

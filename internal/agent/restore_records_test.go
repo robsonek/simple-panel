@@ -338,11 +338,11 @@ func TestAScheduleThatSystemdRefuses(t *testing.T) {
 // The state of the previous repository must not be written over that of the new one.
 func TestTheRemotePlaceDoesNotChangeDuringABackup(t *testing.T) {
 	s, _, _ := backupServer(t)
-	release, err := s.acquire(t.Context(), runLock)
+	release, err := s.usePlaces(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config()}, quiet); err == nil || !strings.Contains(err.Error(), "a backup is running") {
+	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config()}, quiet); err == nil || !strings.Contains(err.Error(), "running on this server") {
 		t.Errorf("error %v", err)
 	}
 	release()

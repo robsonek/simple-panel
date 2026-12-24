@@ -68,9 +68,12 @@ type restoreJournal struct {
 	Missing string
 	// Created: this restore has begun to create the site, so undoing removes it. As long
 	// as it is not set, a site with this name is that of somebody else.
-	Created   bool
-	Files     bool
-	NewFiles  uint64 // the inode of the new directory
+	Created  bool
+	Files    bool
+	NewFiles uint64 // the inode of the new directory
+	// Reserved are the databases that nobody else may create or delete meanwhile, see
+	// reservedFor.
+	Reserved  []reservedDatabase
 	Databases []*restoredDatabase
 }
 
@@ -148,6 +151,8 @@ type RestoreOptions struct {
 	Files, Databases bool
 	// WithoutBackup leaves out the backup of the present state.
 	WithoutBackup bool
+	// OnlyMissing refuses to replace a site that is on this server.
+	OnlyMissing bool
 	// NoWait refuses to restore a site that is busy instead of waiting for its turn. The
 	// agent has waited already, as long as somebody waited for the agent.
 	NoWait bool
@@ -163,6 +168,11 @@ type SiteSnapshot struct {
 // in all if that is empty. It asks the repositories, and returns what it got together
 // with the reasons why some gave no answer.
 func (a *Agent) Snapshots(ctx context.Context, site *ident.Domain, place string) ([]SiteSnapshot, error) {
+	release, err := a.usePlaces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	repos, err := a.repositoriesAt(place)
 	if err != nil {
 		return nil, err
@@ -357,12 +367,20 @@ func (a *Agent) checkRecord(record *siteRecord, domain ident.Domain) error {
 	return nil
 }
 
+// errPresent is the answer to RestoreOptions.OnlyMissing.
+var errPresent = errors.New("this site is on this server")
+
 // Restore brings back a site, or a part of it, from a backup. A site that is not on
 // this server is created with all its settings. If anything fails, the site is as it was.
 func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) error {
 	if err := a.backupsReady(); err != nil {
 		return err
 	}
+	releasePlaces, err := a.usePlaces(ctx)
+	if err != nil {
+		return err
+	}
+	defer releasePlaces()
 	if len(o.Site.String()) > api.MaxSiteDomain {
 		return rpc.Invalid("there cannot be such a site")
 	}
@@ -383,6 +401,10 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 	} else if a.restoreIsOpen(o.Site) {
 		// The record is about that one.
 		return nothingRestored(err)
+	}
+	if errors.Is(err, errPresent) {
+		a.forgetRestore(o.Site) // there was none
+		return err
 	}
 	err = nothingRestored(err)
 	state.Ended = a.now()
@@ -449,6 +471,9 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	}
 	acct, exists := accts.Users[ident.DeriveSiteUser(o.Site).String()]
 	exists = exists && acct.Domain == o.Site
+	if exists && o.OnlyMissing {
+		return errPresent
+	}
 	if !exists && (o.Files || o.Databases) {
 		return rpc.Conflict(fmt.Sprintf("%s is not on this server, so all of it has to be restored. Leave out --files and --db", o.Site))
 	}
@@ -496,7 +521,8 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	if !o.Databases {
 		record.Databases = nil
 	}
-	if err := a.checkDatabaseNames(ctx, record, o.Site); err != nil {
+	// This is only to say so early. What counts is beginJournal.
+	if _, err := a.checkDatabaseNames(ctx, record.Databases, o.Site); err != nil {
 		return err
 	}
 	if err := a.needForRestore(o, record, snap); err != nil {
@@ -520,16 +546,14 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	}
 
 	j := &restoreJournal{Site: o.Site, Began: began, Phase: phasePreparing, Files: o.Files}
-	if !o.Databases {
-		if j.Databases, err = a.passwordsOf(passwords, o.Site); err != nil {
-			return err
-		}
-		if len(j.Databases) > 0 {
-			p("The configuration in the files has the passwords that the databases had then, so they get those again")
-		}
+	if o.Databases {
+		passwords = nil
 	}
-	if err := a.beginJournal(j); err != nil {
+	if err := a.beginJournal(ctx, j, record.Databases, passwords); err != nil {
 		return err
+	}
+	if len(j.Databases) > 0 {
+		p("The configuration in the files has the passwords that the databases had then, so they get those again")
 	}
 	err = a.restore(restoring(ctx, o.Site), r, snap, record, j, !exists, p)
 	if err == nil {
@@ -598,21 +622,48 @@ func (a *Agent) needForRestore(o RestoreOptions, record *siteRecord, snap snapsh
 
 // passwordsOf returns what is to happen to the databases of a site if only its files
 // are restored: their content stays, but the application only knows the old password.
-func (a *Agent) passwordsOf(before []databaseRecord, site ident.Domain) ([]*restoredDatabase, error) {
+func (a *Agent) passwordsOf(before []databaseRecord, site ident.Domain) (changes []*restoredDatabase, needed []reservedDatabase, err error) {
 	dbs, err := a.loadDatabases()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var changes []*restoredDatabase
 	for _, db := range before {
 		if now, ok := dbs.Databases[db.Name.String()]; ok && now.Site == site && now.User == db.User && now.Complete {
 			changes = append(changes, &restoredDatabase{Name: db.Name, User: db.User, Hash: db.Hash, PasswordOnly: true})
+			needed = append(needed, reservedDatabase{db.Name, db.User, now.ID})
 		}
 	}
-	return changes, nil
+	return changes, needed, nil
 }
 
-func (a *Agent) beginJournal(j *restoreJournal) error {
+// beginJournal begins a restore of these databases, or only of these passwords. From here on
+// they are reserved.
+func (a *Agent) beginJournal(ctx context.Context, j *restoreJournal, wanted, passwords []databaseRecord) error {
+	// It is settled, but maybe not everything of it could be deleted, and this is the only
+	// record of that. The lock of the site is enough for this, which can take long.
+	if left, err := a.loadJournal(j.Site); err != nil {
+		return err
+	} else if left != nil {
+		if left.unsettled() {
+			return errors.New("an earlier restore of the site is not undone yet")
+		}
+		if err := a.cleanUpRestore(ctx, left); err != nil {
+			return fmt.Errorf("the leftovers of an earlier restore cannot be deleted: %w", err)
+		}
+	}
+	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+	if err != nil {
+		return fmt.Errorf("another command is changing this server: %w", err)
+	}
+	defer release()
+	if len(passwords) > 0 {
+		j.Databases, j.Reserved, err = a.passwordsOf(passwords, j.Site)
+	} else {
+		j.Reserved, err = a.checkDatabaseNames(ctx, wanted, j.Site)
+	}
+	if err != nil {
+		return err
+	}
 	dir := journalDir(j.Site)
 	if err := os.RemoveAll(a.at(dir)); err != nil {
 		return err
@@ -671,6 +722,10 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 	// Its settings may have changed since, which is no problem, but it must be there.
 	spec, uid, err := a.createdSite(j.Site)
 	if err != nil {
+		return err
+	}
+	// Until here nothing has changed, and if this refuses, nothing will.
+	if err := a.checkStillReserved(ctx, j); err != nil {
 		return err
 	}
 	j.Phase = phaseReplacing
@@ -1253,6 +1308,11 @@ func (a *Agent) halfRestored(domain ident.Domain) bool {
 // server, and returns those that are back now, also with an error. Sites that were deleted on
 // purpose stay away.
 func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (restored []ident.Domain, err error) {
+	release, err := a.usePlaces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	snaps, silent := a.Snapshots(ctx, nil, place)
 	if silent != nil {
 		if len(snaps) == 0 {
@@ -1289,9 +1349,14 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 			continue
 		}
 		p(host + ":")
-		if err := a.Restore(ctx, RestoreOptions{Site: domain, Place: last[host].Place}, p); err != nil {
+		if err := a.Restore(ctx, RestoreOptions{Site: domain, Place: last[host].Place, OnlyMissing: true}, p); err != nil {
 			if ctx.Err() != nil {
 				return restored, err
+			}
+			if errors.Is(err, errPresent) {
+				p("Somebody has created it meanwhile, so it stays as it is")
+				present++
+				continue
 			}
 			p("Failed: " + plain(err))
 			failed = append(failed, host)
