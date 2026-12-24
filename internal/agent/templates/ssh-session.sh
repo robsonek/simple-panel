@@ -52,8 +52,11 @@ for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel /
 	[ ! -d "$dir" ] || set -- "$@" --tmpfs "$dir"
 done
 # A site can open its own directory to everybody, so the others must not be here at all.
+# The logs of the others are closed anyway, but bubblewrap cannot mount anything below a
+# directory that it may not read.
 log=/var/log/simple-panel/sites/${HOME##*/}
-set -- "$@" --tmpfs /var/www --bind "$HOME" "$HOME" --remount-ro /var/www --bind-try "$log" "$log"
+set -- "$@" --tmpfs /var/www --bind "$HOME" "$HOME" --remount-ro /var/www \
+	--tmpfs /var/log/simple-panel --bind-try "$log" "$log" --remount-ro /var/log/simple-panel
 set -- "$@" --ro-bind-try "$bin" "$bin" --remount-ro /etc/simple-panel
 
 # Ctrl-C is for the command and not for bubblewrap, with which it would end at
