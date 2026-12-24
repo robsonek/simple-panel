@@ -135,7 +135,17 @@ func (s *Store) changeFirewall(ctx context.Context, version int64, title string,
 		if err != nil {
 			return err
 		}
+		pending, err := pendingClosings(ctx, tx, last)
+		if err != nil {
+			return err
+		}
 		req := api.FirewallApply{Remove: append([]api.FirewallRule{}, remove...)}
+		for _, rule := range pending {
+			// Somebody can have opened the port again since.
+			if !slices.ContainsFunc(rules, func(r FirewallRule) bool { return r.Same(rule) }) && !slices.ContainsFunc(remove, rule.Same) {
+				req.Remove = append(req.Remove, rule)
+			}
+		}
 		for _, rule := range rules {
 			req.Rules = append(req.Rules, rule.FirewallRule)
 		}
@@ -150,6 +160,23 @@ func (s *Store) changeFirewall(ctx context.Context, version int64, title string,
 		return 0, fmt.Errorf("change the firewall rules: %w", err)
 	}
 	return applying, nil
+}
+
+// pendingClosings returns what the last job was to remove, if it has not succeeded, see
+// pendingRemovals. The rules are out of the list since, but the ports can still be open.
+func pendingClosings(ctx context.Context, tx *sql.Tx, last int64) ([]api.FirewallRule, error) {
+	if last == 0 {
+		return nil, nil
+	}
+	job, err := jobByID(ctx, tx, last)
+	if err != nil || job.Status == JobSucceeded {
+		return nil, err
+	}
+	var req struct{ Remove []api.FirewallRule }
+	if err := json.Unmarshal(job.Payload, &req); err != nil {
+		return nil, fmt.Errorf("job %d: %w", last, err)
+	}
+	return req.Remove, nil
 }
 
 // lastFirewallJob returns the ID of the last job that applied the rules, or 0.

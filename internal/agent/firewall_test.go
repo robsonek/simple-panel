@@ -1007,3 +1007,24 @@ func TestRulesThatAreNotListedStay(t *testing.T) {
 	}
 	s.wantAdded("after the deletion", both[1], "allow 4000/tcp comment 'simple-panel rule'")
 }
+
+// SSH has moved to a port since somebody has asked to close it. A repeated request must not lock
+// anybody out.
+func TestARepeatedClosingLeavesThePortsOfTheServer(t *testing.T) {
+	s := newFirewall(t)
+	app := rule(t, "3000", "tcp", "", "")
+	if _, err := s.applyRules(app); err != nil {
+		t.Fatal(err)
+	}
+	s.sshPorts = "listenaddress 0.0.0.0:3000\nlistenaddress [::]:3000\n"
+	_, err := s.applyFirewall(t.Context(), api.FirewallApply{Remove: []api.FirewallRule{app, rule(t, "22", "tcp", "", ""), rule(t, "443", "tcp", "", "")}}, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(s.rules, "\n")
+	for _, port := range []string{"3000/tcp", "22/tcp", "443/tcp", "8443/tcp"} {
+		if !strings.Contains(all, "allow "+port) {
+			t.Errorf("port %s is closed:\n%s", port, all)
+		}
+	}
+}
