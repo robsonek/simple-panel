@@ -925,7 +925,7 @@ func TestAnOldFormDoesNotUndoAChange(t *testing.T) {
 	site := p.activeSite("a.example")
 	path := sitePath(site) + "/settings"
 	a, b := p.get(path), p.get(path)
-	if res := p.change(a, path, "enabled", "-", "php", "8.5", "aliases", "new.example"); res.StatusCode != 303 {
+	if res := p.confirmed(a, path, "enabled", "-", "php", "8.5", "aliases", "new.example"); res.StatusCode != 303 {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
 	want := p.site().Spec
@@ -1045,11 +1045,7 @@ func TestAnyCertificate(t *testing.T) {
 		{[]string{"proxy", "http://10.0.0.7:8080"}, false},
 	} {
 		res := p.change(p.get(path+"/settings"), path+"/settings", step.change...)
-		if asks := step.change[0] != "aliases"; res.isQuestion() != asks {
-			t.Errorf("%v: a question: %v", step.change, !asks)
-		} else if asks {
-			res = p.confirm(res)
-		}
+		res = p.confirm(res)
 		if res.StatusCode != 303 {
 			t.Fatalf("%v: %d %s", step.change, res.StatusCode, res.text())
 		}
@@ -1351,7 +1347,8 @@ func TestWhichSettingsNeedACode(t *testing.T) {
 		fields []string
 		want   string // in the question, "" if there is none
 	}{
-		{[]string{"aliases", "b.example"}, ""},
+		{[]string{"aliases", "b.example"}, "It also answers for b.example from then on."},
+		{[]string{"aliases", ""}, ""},
 		{[]string{"php", "8.5"}, ""},
 		{[]string{"enabled", "-"}, ""},
 		{[]string{"enabled", "on"}, "It is enabled"},
@@ -1393,5 +1390,61 @@ func TestWhichSettingsNeedACode(t *testing.T) {
 	}
 	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
 		t.Errorf("the code is used up: %v", err)
+	}
+}
+
+// Two steps without a code must not lead to what one step asks about.
+func TestNoWayAroundTheQuestionsAboutSettings(t *testing.T) {
+	p := sitesPanel(t)
+	a, b := p.activeSite("a.example", "kind", "laravel"), p.activeSite("b.example", "kind", "static")
+	settings := func(site store.Site) string { return sitePath(site) + "/settings" }
+	free := func(site store.Site, fields ...string) {
+		t.Helper()
+		if res := p.change(p.get(settings(site)), settings(site), fields...); res.StatusCode != 303 {
+			t.Fatalf("%q: %d %s", fields, res.StatusCode, res.text())
+		}
+		p.finish(store.JobSucceeded, "")
+	}
+	asks := func(site store.Site, want string, fields ...string) {
+		t.Helper()
+		res := p.change(p.get(settings(site)), settings(site), fields...)
+		if !res.isQuestion() {
+			t.Fatalf("%q: %d %s", fields, res.StatusCode, res.text())
+		}
+		wantText(t, want, res, want)
+	}
+	// A name moves to a site that somebody has got into: its visitors and their cookies too.
+	free(a, "aliases", "")
+	asks(b, "It also answers for www.a.example from then on.", "aliases", "www.a.example\nwww.b.example")
+
+	// While the site is disabled, every step asks as well, and so does the way back.
+	free(a, "enabled", "-")
+	asks(a, "It becomes PHP application instead of Laravel.", "kind", "php", "public_dir", "current/public")
+	asks(a, "Everybody can see what is in /var/www/a.example/storage", "laravel_dir", "storage")
+	asks(a, "are passed on to http://127.0.0.1:3000", "kind", "proxy", "proxy", "http://127.0.0.1:3000")
+	asks(a, "It is enabled", "enabled", "on")
+
+	// Twice: neither the way over another kind nor that back is free.
+	if res := p.confirmed(p.get(settings(a)), settings(a), "kind", "static", "public_dir", "current/public"); res.StatusCode != 303 {
+		t.Fatal(res.StatusCode)
+	}
+	p.finish(store.JobSucceeded, "")
+	asks(a, "It becomes PHP application instead of Static files.", "kind", "php", "public_dir", "current/public")
+	asks(a, "It becomes Laravel instead of Static files.", "kind", "laravel", "laravel_dir", "current/public")
+
+	// A harmless new site asks for the same as any other one afterwards.
+	c := p.activeSite("c.example", "kind", "static")
+	asks(c, "are passed on to http://127.0.0.1:3000", "kind", "proxy", "proxy", "http://127.0.0.1:3000")
+	asks(c, "Everybody can see what is in /var/www/c.example,", "public_dir", "")
+}
+
+// The job does everything that is in the form.
+func TestTheQuestionNamesTheOtherChangesToo(t *testing.T) {
+	p := sitesPanel(t)
+	path := sitePath(p.activeSite("a.example")) + "/settings"
+	res := p.change(p.get(path), path, "public_dir", "web", "aliases", "", "php", "8.5", "enabled", "-")
+	wantText(t, "the question", res, "Everybody can see what is in /var/www/a.example/web", "The form also changes: it does not answer for www.a.example any more; PHP 8.5 instead of 8.4; the site is disabled.")
+	if res := p.change(p.get(path), path, "public_dir", "web"); strings.Contains(res.text(), "also changes") {
+		t.Errorf("nothing else is changed: %s", res.text())
 	}
 }

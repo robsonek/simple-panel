@@ -519,7 +519,7 @@ func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (descript
 	if len(does) == 0 {
 		return "", true, nil
 	}
-	return "This changes " + spec.Domain.String() + ":\n" + strings.Join(does, "\n"), true, nil
+	return "This changes " + spec.Domain.String() + ":\n" + strings.Join(does, "\n") + alsoChanges(otherChanges(site.Spec, spec)), true, nil
 }
 
 // siteOpens says what a change of settings gives to visitors, or to whoever can put files into
@@ -541,7 +541,41 @@ func siteOpens(before, after api.SiteSpec) []string {
 	if after.Enabled && !before.Enabled {
 		does = append(does, "It is enabled: visitors reach it again, and its programs and enabled cron jobs run again. If it was disabled because somebody had broken in, clean it up first.")
 	}
+	// Another site may have given it up a moment ago, without a code: then its visitors get to
+	// this one, with their cookies.
+	if added := newNames(before.Aliases, after.Aliases); len(added) > 0 {
+		does = append(does, fmt.Sprintf("It also answers for %s from then on. Whoever opens such a name gets this site, also if it belonged to another one before.", strings.Join(added, ", ")))
+	}
 	return does
+}
+
+// otherChanges says what a change of settings does besides siteOpens.
+func otherChanges(before, after api.SiteSpec) string {
+	var changes []string
+	if gone := newNames(after.Aliases, before.Aliases); len(gone) > 0 {
+		changes = append(changes, "it does not answer for "+strings.Join(gone, ", ")+" any more")
+	}
+	if before.PHP != nil && after.PHP != nil && before.PHP.Version != after.PHP.Version {
+		changes = append(changes, fmt.Sprintf("PHP %s instead of %s", after.PHP.Version, before.PHP.Version))
+	}
+	if before.AnyCertificate && !after.AnyCertificate && after.Proxy != nil && strings.HasPrefix(after.Proxy.String(), "https://") {
+		changes = append(changes, "the certificate of the target is checked")
+	}
+	if before.Enabled && !after.Enabled {
+		changes = append(changes, "the site is disabled")
+	}
+	return strings.Join(changes, "; ")
+}
+
+// newNames returns those of after that are not in before.
+func newNames(before, after []ident.Domain) []string {
+	var names []string
+	for _, name := range after {
+		if !slices.Contains(before, name) {
+			names = append(names, name.String())
+		}
+	}
+	return names
 }
 
 // changeSite runs after prepareChange.

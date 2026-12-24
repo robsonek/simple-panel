@@ -201,9 +201,10 @@ func TestFirewallRules(t *testing.T) {
 }
 
 func TestRedirectsThatLeadElsewhere(t *testing.T) {
-	own := names(t, "a.example", "www.a.example")
+	own := names(t, "a.example")[0]
 	for to, want := range map[string]bool{
-		"/new": false, "https://a.example/new": false, "http://WWW.a.example:443/": false,
+		"/new": false, "https://a.example/new": false, "http://A.example:443/": false, "https://www.a.example/": true, // a name that may lead to any server
+
 		"https://b.example/": true, "https://a.example:8443/": true, "https://192.0.2.1/": true, "//b.example/": true,
 	} {
 		if got := (Redirect{From: "/old", To: to, Code: 301}).LeadsElsewhere(own); got != want {

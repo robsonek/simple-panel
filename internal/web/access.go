@@ -186,6 +186,17 @@ func shortList(entries []string) string {
 	return strings.Join(entries, ", ")
 }
 
+const noDifference = "no difference"
+
+// alsoChanges is the end of a question about a form that changes more than what needs the code,
+// because the job does all of it.
+func alsoChanges(rest string) string {
+	if rest == "" {
+		return ""
+	}
+	return "\nThe form also changes: " + rest + "."
+}
+
 // accessChanges says for the audit log how settings differ. It has no hash.
 func accessChanges(before, after api.AccessSpec) string {
 	var changes []string
@@ -227,7 +238,7 @@ func accessChanges(before, after api.AccessSpec) string {
 		changes = append(changes, "user of the password: "+is.User+" instead of "+was.User)
 	}
 	if len(changes) == 0 {
-		return "no difference"
+		return noDifference
 	}
 	return strings.Join(changes, "; ")
 }
@@ -399,27 +410,37 @@ func (s *server) newAccess(w http.ResponseWriter, r *http.Request) (site store.S
 }
 
 // accessOpens says what a change lets in or leads away that was kept before, one per line. For
-// the rest nobody needs a code.
-func accessOpens(names []ident.Domain, before, after api.AccessSpec) []string {
-	var opens []string
+// the rest, which it returns in the words of accessChanges, nobody needs a code.
+//
+// Every redirect that is new counts, also one within the site: it can lead to a file that a
+// visitor has uploaded, or to an alias, whose DNS may lead to any server.
+func accessOpens(domain ident.Domain, before, after api.AccessSpec) (opens []string, rest string) {
 	if before.CloudflareOnly && !after.CloudflareOnly {
 		opens = append(opens, "Everybody can reach the site directly, past Cloudflare and the rules there.")
+		before.CloudflareOnly = false
 	}
-	var free []string
-	for _, network := range before.BlockedIPs {
-		if !slices.ContainsFunc(after.BlockedIPs, func(n netip.Prefix) bool { return n.Bits() <= network.Bits() && n.Contains(network.Addr()) }) {
-			free = append(free, networkName(network))
-		}
-	}
+	free := slices.DeleteFunc(slices.Clone(before.BlockedIPs), func(network netip.Prefix) bool {
+		return slices.ContainsFunc(after.BlockedIPs, func(n netip.Prefix) bool { return n.Bits() <= network.Bits() && n.Contains(network.Addr()) })
+	})
 	if len(free) > 0 {
-		opens = append(opens, "These are no longer blocked: "+shortList(free)+".")
+		opens = append(opens, "These are no longer blocked: "+shortList(blockedNames(free))+".")
+		before.BlockedIPs = slices.DeleteFunc(slices.Clone(before.BlockedIPs), func(n netip.Prefix) bool { return slices.Contains(free, n) })
 	}
 	for _, r := range after.Redirects {
-		if !slices.Contains(before.Redirects, r) && r.LeadsElsewhere(names) {
-			opens = append(opens, fmt.Sprintf("Whoever opens %s is sent to another site: %s", r.From, r.To))
+		if slices.Contains(before.Redirects, r) {
+			continue
 		}
+		where := "."
+		if r.LeadsElsewhere(domain) {
+			where = ", which is not under " + domain.String() + "."
+		}
+		opens = append(opens, fmt.Sprintf("Whoever opens %s is sent to %s (%d)%s", r.From, r.To, r.Code, where))
 	}
-	return opens
+	after.Redirects = slices.DeleteFunc(slices.Clone(after.Redirects), func(r api.Redirect) bool { return !slices.Contains(before.Redirects, r) })
+	if rest = accessChanges(before, after); rest == noDifference {
+		rest = ""
+	}
+	return opens, rest
 }
 
 // prepareAccess checks everything about new settings except the code, which is only needed for
@@ -439,11 +460,11 @@ func (s *server) prepareAccess(w http.ResponseWriter, r *http.Request) (descript
 	if asks {
 		return "", false, s.renderAccess(w, r, http.StatusOK, site, "Nothing was saved yet. Read the warning at the end of the form first.", tab)
 	}
-	opens := accessOpens(append([]ident.Domain{site.Spec.Domain}, site.Spec.Aliases...), site.Spec.Access, after)
+	opens, rest := accessOpens(site.Spec.Domain, site.Spec.Access, after)
 	if len(opens) == 0 {
 		return "", true, nil
 	}
-	return "This changes who gets into " + site.Spec.Domain.String() + " and where its visitors are led:\n" + strings.Join(opens, "\n"), true, nil
+	return "This changes who gets into " + site.Spec.Domain.String() + " and where its visitors are led:\n" + strings.Join(opens, "\n") + alsoChanges(rest), true, nil
 }
 
 // changeAccess runs after prepareAccess.
