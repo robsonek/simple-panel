@@ -1,14 +1,17 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -124,5 +127,30 @@ func TestPanelCopy(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) > 3 {
 		t.Errorf("left: %v", entries)
+	}
+}
+
+// Nothing ends the reading from a terminal, so the question must not wait for that.
+func TestBackupSetupStopsAtAQuestion(t *testing.T) {
+	in, typing, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer typing.Close() // which also ends the reading
+	ctx, stop := context.WithCancel(t.Context())
+	q := &asker{ctx: ctx, tty: typing, in: bufio.NewReader(in)}
+	done := make(chan error, 1)
+	go func() {
+		_, err := q.answer("Where?", notEmpty)
+		done <- err
+	}()
+	stop()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("error %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("it goes on waiting for an answer")
 	}
 }
