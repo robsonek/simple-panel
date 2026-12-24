@@ -84,11 +84,11 @@ type packageManager struct {
 	pending       func(context.Context, sysrun.Runner, []apt.Repo) (apt.Pending, error)
 	unfinished    func(context.Context, sysrun.Runner) ([]string, error)
 	unmet         func(context.Context, sysrun.Runner) (bool, error)
-	finish        func(ctx context.Context, r sysrun.Runner, p rpc.Progress, listed []apt.Update) error
-	upgrade       func(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, listed []apt.Update, remember func([]string) error) error
+	finish        func(ctx context.Context, r apt.Runner, p rpc.Progress, listed []apt.Update) error
+	upgrade       func(ctx context.Context, r apt.Runner, p rpc.Progress, updates, listed []apt.Update, remember func([]string) error) error
 	markAutomatic func(context.Context, sysrun.Runner, []string) error
 	altered       func(apt.Repo) (string, error)
-	renew         func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) (apt.Key, error)
+	renew         func(context.Context, apt.Runner, apt.Repo, rpc.Progress) (apt.Key, error)
 }
 
 func realPackages() packageManager {
@@ -192,10 +192,12 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 	}
 	if a.due(record.Keys, every) {
 		problems, old, err := a.renewKeys(ctx)
-		if err != nil {
+		if _, ok := errors.AsType[mariaDBNeeded](err); ok {
+			// Nothing is wrong with the repository, and the next look tries it again.
+			slog.Info("looking at the keys of the repositories later", "reason", err)
+		} else if err != nil {
 			return err
-		}
-		if err := a.changeUpdates(func(record *updatesRecord) {
+		} else if err := a.changeUpdates(func(record *updatesRecord) {
 			record.Keys, record.KeyProblems, record.OldKeys = a.now().UTC(), problems, old
 		}); err != nil {
 			return err
@@ -250,7 +252,8 @@ func (a *Agent) noteWaiting(pending apt.Pending) error {
 
 // renewKeys calls RenewRepo for the repositories of the setup. One whose files somebody has
 // changed is left alone: the setup would write them again, and that has to be asked for. old are
-// the keys that end soon.
+// the keys that end soon. The error is mariaDBNeeded if something first has to be finished for which
+// MariaDB would restart.
 func (a *Agent) renewKeys(ctx context.Context) (problems []api.SourceProblem, old map[string]apt.Key, err error) {
 	old = map[string]apt.Key{}
 	for _, repo := range apt.Upstream {
@@ -261,13 +264,16 @@ func (a *Agent) renewKeys(ctx context.Context) (problems []api.SourceProblem, ol
 		if altered != "" {
 			continue // see api.UpdateSource
 		}
-		key, err := a.packages.renew(ctx, a.run, repo, func(string) {})
+		key, err := a.packages.renew(ctx, a.packageRunner(), repo, func(string) {})
 		if !key.Ends.IsZero() && key.Ends.Sub(a.now()) < keyEndsSoon {
 			old[repo.Name] = key
 		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, nil, ctx.Err()
+			}
+			if _, ok := errors.AsType[mariaDBNeeded](err); ok {
+				return nil, nil, err
 			}
 			slog.Error("a repository of packages cannot be used", "repository", repo.Name, "error", err)
 			problems = append(problems, api.SourceProblem{Source: repo.Name, Message: tail(err.Error())})
@@ -891,7 +897,7 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 	for _, u := range chosen {
 		names = append(names, u.Name)
 	}
-	runner, listed, err := a.sparesMariaDB(ctx, names, listed)
+	listed, err = a.sparesMariaDB(ctx, names, listed)
 	if needed, ok := errors.AsType[mariaDBNeeded](err); ok {
 		return rpc.Conflict("The updates were not installed, " + needed.because() + ", or install the others alone")
 	} else if err != nil {
@@ -908,7 +914,7 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 			p(fmt.Sprintf("Update: %s from %s to %s", u.Name, u.From, u.To))
 		}
 	}
-	err = a.packages.upgrade(ctx, runner, p, chosen, listed, func(automatic []string) error {
+	err = a.packages.upgrade(ctx, a.packageRunner(), p, chosen, listed, func(automatic []string) error {
 		run.Automatic = automatic
 		return a.saveUpdatesRun(run)
 	})
@@ -948,7 +954,7 @@ func (a *Agent) finishPackages(ctx context.Context, sources []string, listed []a
 			names = append(names, u.Name)
 		}
 	}
-	runner, listed, err := a.sparesMariaDB(ctx, names, listed)
+	listed, err = a.sparesMariaDB(ctx, names, listed)
 	if needed, ok := errors.AsType[mariaDBNeeded](err); ok {
 		return rpc.Conflict("What an earlier installation has left is not finished, " + needed.because())
 	} else if err != nil {
@@ -959,7 +965,7 @@ func (a *Agent) finishPackages(ctx context.Context, sources []string, listed []a
 	} else {
 		p("Finishing what an earlier installation has left: the versions of some packages do not go together")
 	}
-	err = a.packages.finish(ctx, runner, p, listed)
+	err = a.packages.finish(ctx, a.packageRunner(), p, listed)
 	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
 		return rpc.Conflict("An installation that was cut off is not finished yet, because that needs updates that were not chosen: " + versions(more.Updates) + ". The page Server lists them now: choose \"Finish the installation\" there")
 	}

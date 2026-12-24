@@ -40,11 +40,11 @@ type packages struct {
 
 func fakePackages(s *server) *packages {
 	f := &packages{}
-	s.ensureRepo = func(_ context.Context, _ sysrun.Runner, repo apt.Repo, _ rpc.Progress) error {
+	s.ensureRepo = func(_ context.Context, _ apt.Runner, repo apt.Repo, _ rpc.Progress) error {
 		f.did = append(f.did, "repository "+repo.Name)
 		return nil
 	}
-	s.install = func(_ context.Context, _ sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+	s.install = func(_ context.Context, _ apt.Runner, p rpc.Progress, pkgs ...string) error {
 		// The stock service must not get a chance to start.
 		f.did = append(f.did, s.lines()...)
 		f.did = append(f.did, "install "+strings.Join(pkgs, " "))
@@ -53,7 +53,7 @@ func fakePackages(s *server) *packages {
 	}
 	s.packages.unfinished = func(context.Context, sysrun.Runner) ([]string, error) { return f.broken, nil }
 	s.packages.unmet = func(context.Context, sysrun.Runner) (bool, error) { return f.unmet, nil }
-	s.packages.finish = func(_ context.Context, _ sysrun.Runner, _ rpc.Progress, listed []apt.Update) error {
+	s.packages.finish = func(_ context.Context, _ apt.Runner, _ rpc.Progress, listed []apt.Update) error {
 		if len(listed) > 0 {
 			s.t.Errorf("nobody has chosen %v", listed)
 		}
@@ -63,7 +63,7 @@ func fakePackages(s *server) *packages {
 		}
 		return f.unfinished
 	}
-	s.removePackages = func(_ context.Context, _ sysrun.Runner, _ rpc.Progress, pkgs ...string) error {
+	s.removePackages = func(_ context.Context, _ apt.Runner, _ rpc.Progress, pkgs ...string) error {
 		f.did = append(f.did, "remove "+strings.Join(pkgs, " "))
 		return f.fail
 	}
@@ -360,10 +360,10 @@ func TestPHPDoesNotRestartMariaDBDuringABackup(t *testing.T) {
 		s.free() // while apt waits for another package manager
 		return err
 	}
-	s.install = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+	s.install = func(ctx context.Context, r apt.Runner, p rpc.Progress, pkgs ...string) error {
 		return errors.Join(apts(ctx, r, "install"), install(ctx, r, p, pkgs...))
 	}
-	s.removePackages = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+	s.removePackages = func(ctx context.Context, r apt.Runner, p rpc.Progress, pkgs ...string) error {
 		return errors.Join(apts(ctx, r, "remove"), remove(ctx, r, p, pkgs...))
 	}
 	_, installing := s.installPHP(t.Context(), version, quiet)
@@ -377,7 +377,7 @@ func TestPHPDoesNotRestartMariaDBDuringABackup(t *testing.T) {
 		after()
 	}
 	// One begins between the look and the work of apt.
-	s.install = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress, _ ...string) error {
+	s.install = func(ctx context.Context, r apt.Runner, _ rpc.Progress, _ ...string) error {
 		release, err := s.useMariaDB(t.Context(), time.Second)
 		if err != nil {
 			t.Fatal(err)
@@ -391,7 +391,7 @@ func TestPHPDoesNotRestartMariaDBDuringABackup(t *testing.T) {
 	}
 	// Nothing of MariaDB is half installed, so nobody has to wait.
 	f.broken = []string{"x"}
-	s.install = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error {
+	s.install = func(context.Context, apt.Runner, rpc.Progress, ...string) error {
 		release, err := s.useMariaDB(t.Context(), time.Millisecond)
 		if err == nil {
 			release()
@@ -425,7 +425,7 @@ func TestAVersionThatIsBeingRemovedIsGivenToNobody(t *testing.T) {
 		s.running[nginxService] = true
 		fakePackages(s)
 		hold := make(chan struct{})
-		s.removePackages = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error { <-hold; return nil }
+		s.removePackages = func(context.Context, apt.Runner, rpc.Progress, ...string) error { <-hold; return nil }
 		version := phpVersion(t, "8.5")
 		if _, err := s.removePHP(t.Context(), version, quiet); err == nil || !strings.Contains(err.Error(), "It goes on") {
 			t.Fatalf("%v", err)
@@ -521,7 +521,7 @@ func TestWhatIsSaidIfMariaDBIsNeeded(t *testing.T) {
 	s := newServer(t)
 	f := fakePackages(s)
 	f.broken = []string{"mariadb-server"}
-	s.install = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress, _ ...string) error {
+	s.install = func(ctx context.Context, r apt.Runner, _ rpc.Progress, _ ...string) error {
 		_, err := r.Run(ctx, sysrun.Cmd{Path: "/usr/bin/dpkg", Args: []string{"--configure", "-a"}})
 		release, needed := s.useMariaDB(ctx, time.Second)
 		if err != nil || needed != nil {

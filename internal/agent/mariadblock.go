@@ -55,14 +55,32 @@ func (a *Agent) holdMariaDB(ctx context.Context) (release func(), what string, e
 	return nil, cmp.Or(what, "a backup, a restore or another restart is using it"), nil
 }
 
-// sparingRunner runs programs as a.run does, and holds databaseLock while one of them can work with
-// dpkg, whose scripts restart MariaDB. If another package manager is at work, apt and dpkg end at once
-// and are tried again later: the lock is free that long, and taken anew for each attempt.
+// sparingRunner is the only apt.Runner there is. It holds databaseLock while apt or dpkg can work on
+// packages of MariaDB, whose scripts restart it: if they are among those that are touched, or half
+// installed, which is finished with whatever apt is asked for. If another package manager is at work,
+// apt and dpkg end at once and are tried again later: the lock is free that long, and taken anew for
+// each attempt.
 type sparingRunner struct{ a *Agent }
 
+func (a *Agent) packageRunner() apt.Runner { return sparingRunner{a} }
+
+// Run is for what only looks. It does not rely on that.
 func (s sparingRunner) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
-	if !apt.Changes(c) {
-		return s.a.run.Run(ctx, c)
+	if apt.Changes(c) {
+		return s.Change(ctx, c, nil)
+	}
+	return s.a.run.Run(ctx, c)
+}
+
+func (s sparingRunner) Change(ctx context.Context, c sysrun.Cmd, touched []string) (sysrun.Result, error) {
+	if !slices.ContainsFunc(touched, ofMariaDB) {
+		unfinished, err := s.a.packages.unfinished(ctx, s.a.run)
+		if err != nil {
+			return sysrun.Result{}, fmt.Errorf("find out which packages are only half installed: %w", err)
+		}
+		if !slices.ContainsFunc(unfinished, ofMariaDB) {
+			return s.a.run.Run(ctx, c)
+		}
 	}
 	release, err := s.a.neededMariaDB(ctx, false)
 	if err != nil {
@@ -71,6 +89,8 @@ func (s sparingRunner) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, er
 	defer release()
 	return s.a.run.Run(ctx, c)
 }
+
+func ofMariaDB(name string) bool { return strings.HasPrefix(name, "mariadb-") }
 
 // mariaDBNeeded is the error if packages of MariaDB would restart it in the middle of something. Whoever
 // has begun the work says what has become of it, and because says the rest.
@@ -101,39 +121,41 @@ func (a *Agent) neededMariaDB(ctx context.Context, early bool) (release func(), 
 	return nil, mariaDBNeeded{what}
 }
 
-// sparesMariaDB keeps the packages of MariaDB from restarting it in the middle of a backup or a
-// restore. names are the packages that are worked on. If those of MariaDB are among them, and nothing
-// needs it now, run is what apt has to use for them. Otherwise they are not among allowed, which are
-// the others of listed.
-func (a *Agent) sparesMariaDB(ctx context.Context, names []string, listed []apt.Update) (run sysrun.Runner, allowed []apt.Update, err error) {
-	of := func(name string) bool { return strings.HasPrefix(name, "mariadb-") }
-	if !slices.ContainsFunc(names, of) {
-		return a.run, slices.DeleteFunc(slices.Clone(listed), func(u apt.Update) bool { return of(u.Name) }), nil
+// sparesMariaDB is a look before the work begins, so that it does not end in the middle; what counts is
+// packageRunner. names are the packages that are worked on. If those of MariaDB are among them and
+// something needs it now, the error is mariaDBNeeded. If they are not among them, they are not among
+// allowed either, which are the others of listed.
+func (a *Agent) sparesMariaDB(ctx context.Context, names []string, listed []apt.Update) (allowed []apt.Update, err error) {
+	if !slices.ContainsFunc(names, ofMariaDB) {
+		return slices.DeleteFunc(slices.Clone(listed), func(u apt.Update) bool { return ofMariaDB(u.Name) }), nil
 	}
 	release, err := a.neededMariaDB(ctx, true)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	release()
-	return sparingRunner{a}, listed, nil
+	return listed, nil
 }
 
-// runnerForPackages is for work on packages other than those of MariaDB. Apt and dpkg also finish
-// what is half installed then, and that can be MariaDB.
-func (a *Agent) runnerForPackages(ctx context.Context) (sysrun.Runner, error) {
+// runnerForPackages is packageRunner for work on packages other than those of MariaDB, with a look at
+// what is half installed.
+func (a *Agent) runnerForPackages(ctx context.Context) (apt.Runner, error) {
 	unfinished, err := a.packages.unfinished(ctx, a.run)
 	if err != nil {
 		return nil, rpc.Failed("it cannot be told which packages are only half installed", err)
 	}
-	run, _, err := a.sparesMariaDB(ctx, unfinished, nil)
+	_, err = a.sparesMariaDB(ctx, unfinished, nil)
 	if needed, ok := errors.AsType[mariaDBNeeded](err); ok {
 		return nil, rpc.Conflict("Packages of MariaDB are only half installed, and apt finishes those first. It has not begun, " + needed.because())
 	}
-	return run, err
+	if err != nil {
+		return nil, err
+	}
+	return a.packageRunner(), nil
 }
 
 // RunnerForPackages is that for the setup.
-func RunnerForPackages(ctx context.Context, r sysrun.Runner) (sysrun.Runner, error) {
+func RunnerForPackages(ctx context.Context, r sysrun.Runner) (apt.Runner, error) {
 	run, err := New(r).runnerForPackages(ctx)
 	if reported, ok := errors.AsType[*rpc.Error](err); ok {
 		return nil, errors.New(reported.Message)

@@ -71,7 +71,7 @@ func newUpdates(t *testing.T) *updateServer {
 		},
 		unfinished: func(context.Context, sysrun.Runner) ([]string, error) { return s.unfinished, nil },
 		unmet:      func(context.Context, sysrun.Runner) (bool, error) { return s.unmet, nil },
-		upgrade: func(ctx context.Context, _ sysrun.Runner, _ rpc.Progress, updates, listed []apt.Update, remember func([]string) error) error {
+		upgrade: func(ctx context.Context, _ apt.Runner, _ rpc.Progress, updates, listed []apt.Update, remember func([]string) error) error {
 			s.listed = listed
 			if err := remember([]string{"dbus"}); err != nil {
 				return err
@@ -89,12 +89,12 @@ func newUpdates(t *testing.T) *updateServer {
 		markAutomatic: func(_ context.Context, _ sysrun.Runner, names []string) error { s.marked = names; return nil },
 		altered:       func(repo apt.Repo) (string, error) { return s.altered[repo.Name], nil },
 	}
-	s.packages.finish = func(_ context.Context, _ sysrun.Runner, _ rpc.Progress, listed []apt.Update) error {
+	s.packages.finish = func(_ context.Context, _ apt.Runner, _ rpc.Progress, listed []apt.Update) error {
 		s.finishes = append(s.finishes, listed)
 		s.unfinished, s.unmet = nil, false
 		return nil
 	}
-	s.packages.renew = func(_ context.Context, _ sysrun.Runner, repo apt.Repo, _ rpc.Progress) (apt.Key, error) {
+	s.packages.renew = func(_ context.Context, _ apt.Runner, repo apt.Repo, _ rpc.Progress) (apt.Key, error) {
 		s.ensured = append(s.ensured, repo.Name)
 		return s.keys[repo.Name], nil
 	}
@@ -489,7 +489,7 @@ func TestKeepUpdates(t *testing.T) {
 			free("refresh")
 			return refresh(ctx, r, repos)
 		}
-		s.packages.renew = func(ctx context.Context, r sysrun.Runner, repo apt.Repo, p rpc.Progress) (apt.Key, error) {
+		s.packages.renew = func(ctx context.Context, r apt.Runner, repo apt.Repo, p rpc.Progress) (apt.Key, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			note(repo.Name)
@@ -600,7 +600,7 @@ func TestFinishingInstallsNoUpdates(t *testing.T) {
 		t.Errorf("said %q, upgraded %+v, read the lists %d times, %v", said, s.upgraded, s.refreshed, err)
 	}
 	s.unfinished = []string{"broken"}
-	s.packages.finish = func(context.Context, sysrun.Runner, rpc.Progress, []apt.Update) error {
+	s.packages.finish = func(context.Context, apt.Runner, rpc.Progress, []apt.Update) error {
 		return &apt.MoreNeededError{Updates: s.first[2:]}
 	}
 	_, err = s.install(updateB)

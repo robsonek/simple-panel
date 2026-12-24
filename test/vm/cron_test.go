@@ -19,6 +19,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // needCron installs cron the way the setup does, if the VM lacks it.
@@ -27,7 +28,7 @@ func needCron(t *testing.T) {
 	if _, err := os.Stat("/usr/sbin/cron"); err != nil {
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 		defer cancel()
-		if err := apt.InstallMinimal(ctx, sysrun.Exec{}, func(m string) { t.Log(m) }, "cron"); err != nil {
+		if err := apt.InstallMinimal(ctx, sysruntest.Changer{Runner: sysrun.Exec{}}, func(m string) { t.Log(m) }, "cron"); err != nil {
 			t.Fatal(err)
 		}
 	}

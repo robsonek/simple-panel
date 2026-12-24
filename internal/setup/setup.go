@@ -103,13 +103,13 @@ type Setup struct {
 	// Tests replace these.
 	root       string
 	owner      func(uid, gid int) (int, int)
-	ensureRepo func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error
-	install    func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
-	minimal    func(context.Context, sysrun.Runner, rpc.Progress, ...string) error // install without recommended packages
+	ensureRepo func(context.Context, apt.Runner, apt.Repo, rpc.Progress) error
+	install    func(context.Context, apt.Runner, rpc.Progress, ...string) error
+	minimal    func(context.Context, apt.Runner, rpc.Progress, ...string) error // install without recommended packages
 	nginxBase  func(context.Context, sysrun.Runner, rpc.Progress) error
 	// forPackages returns what apt has to use. If packages of MariaDB are only half installed, apt
 	// finishes them with whatever it does, and no backup and no restore may need MariaDB then.
-	forPackages func(ctx context.Context, r sysrun.Runner) (sysrun.Runner, error)
+	forPackages func(ctx context.Context, r sysrun.Runner) (apt.Runner, error)
 	// spareMariaDB calls restart while no backup and no restore needs MariaDB.
 	spareMariaDB func(ctx context.Context, r sysrun.Runner, restart func() error) error
 	// exclusively calls change while the agent changes no site. Whatever has nginx read

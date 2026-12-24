@@ -28,6 +28,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 const (
@@ -51,7 +52,7 @@ const (
 func prepareBackups(ctx context.Context) error {
 	for _, path := range []string{"/usr/bin/restic", "/usr/bin/bwrap"} {
 		if !exists(path)() {
-			if err := apt.InstallMinimal(ctx, sysrun.Exec{}, func(string) {}, "restic", "bubblewrap"); err != nil {
+			if err := apt.InstallMinimal(ctx, sysruntest.Changer{Runner: sysrun.Exec{}}, func(string) {}, "restic", "bubblewrap"); err != nil {
 				return err
 			}
 			break

@@ -173,7 +173,7 @@ func TestInstallRemovesNothing(t *testing.T) {
 func TestOnlyRemoveCanRemovePackages(t *testing.T) {
 	const guard = "--no-remove"
 	some := []string{"php8.4-fpm", "php8.4-cli"}
-	for name, change := range map[string]func(context.Context, sysrun.Runner, rpc.Progress, ...string) error{
+	for name, change := range map[string]func(context.Context, Runner, rpc.Progress, ...string) error{
 		"Install": Install, "InstallMinimal": InstallMinimal, "Remove": Remove,
 	} {
 		s := newSystem(t)
@@ -385,6 +385,10 @@ func (r ctxRunner) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error)
 		r.cancellable["dpkg"] = ctx.Done() != nil
 	}
 	return r.Runner.Run(ctx, c)
+}
+
+func (r ctxRunner) Change(ctx context.Context, c sysrun.Cmd, _ []string) (sysrun.Result, error) {
+	return r.Run(ctx, c)
 }
 
 func TestInstallNeverKillsDpkg(t *testing.T) {
@@ -633,6 +637,25 @@ func TestInstallDoesNotHideWhatWasCutOff(t *testing.T) {
 	err := Install(t.Context(), s.fake, nil, "php8.5-fpm")
 	if err == nil || !strings.Contains(err.Error(), "The page Server lists them") || planned != 1 {
 		t.Errorf("%v, planned %d times", err, planned)
+	}
+}
+
+// The lists or the packages change after the plan, and more would go than the job has said.
+func TestRemoveRemovesOnlyWhatItSays(t *testing.T) {
+	s := newSystem(t)
+	s.installed = []string{"php8.3-fpm"}
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if args[0] == "-s" {
+			return answer("Remv php8.3-fpm [8.3.1]\n")
+		}
+		if err := hooked(t, args, nil, "php8.3-fpm", "own-tool"); err != nil {
+			return exit(100, "E: Failure running script: "+err.Error())
+		}
+		t.Error("something else is gone")
+		return sysrun.Result{}, nil
+	}
+	if err := Remove(t.Context(), s.fake, nil, "php8.3-fpm"); err == nil || !strings.Contains(err.Error(), "apt would also remove own-tool") {
+		t.Errorf("%v", err)
 	}
 }
 

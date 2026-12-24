@@ -14,6 +14,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // prepareWebEnv makes the test binary turn a clone of sp-base into sp-base-web.
@@ -30,11 +31,11 @@ func prepareWeb() error {
 	exec.Command("cloud-init", "status", "--wait").Run()
 	progress := func(m string) { fmt.Println(m) }
 	for _, repo := range []apt.Repo{apt.Sury, apt.Nginx, apt.MariaDB} {
-		if err := apt.EnsureRepo(ctx, sysrun.Exec{}, repo, progress); err != nil {
+		if err := apt.EnsureRepo(ctx, sysruntest.Changer{Runner: sysrun.Exec{}}, repo, progress); err != nil {
 			return err
 		}
 	}
-	if err := apt.Install(ctx, sysrun.Exec{}, progress, strings.Fields(webPackages)...); err != nil {
+	if err := apt.Install(ctx, sysruntest.Changer{Runner: sysrun.Exec{}}, progress, strings.Fields(webPackages)...); err != nil {
 		return err
 	}
 	// Keeps the clones small.

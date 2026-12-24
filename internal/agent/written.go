@@ -61,7 +61,12 @@ func (a *Agent) hashesOf(path string) ([]string, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
-	return strings.Fields(string(data)), err
+	hashes := strings.Fields(string(data))
+	if err == nil && len(hashes) == 0 {
+		// None would say that the file is from before there were records, and so of the panel.
+		return []string{"damaged"}, nil
+	}
+	return hashes, err
 }
 
 // recordWritten has to be called before data is written to path.

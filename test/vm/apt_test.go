@@ -16,6 +16,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // recorder runs programs for real and notes their command lines.
@@ -172,7 +173,7 @@ func installWhileLocked(t *testing.T, ctx context.Context, lock, pkg string) {
 	t.Helper()
 	unlock := lockFile(t, lock)
 	var messages []string
-	err := apt.Install(ctx, sysrun.Exec{}, func(m string) {
+	err := apt.Install(ctx, sysruntest.Changer{Runner: sysrun.Exec{}}, func(m string) {
 		messages = append(messages, m)
 		if m == "Waiting for another package operation to finish" {
 			time.AfterFunc(2*time.Second, func() { unlock() })
@@ -224,7 +225,7 @@ func TestReposInstall(t *testing.T) {
 	// A repository whose signature the pinned key does not verify.
 	broken := apt.Sury
 	broken.Name, broken.KeyURL, broken.Fingerprints = "broken", apt.Nginx.KeyURL, apt.Nginx.Fingerprints
-	err := apt.EnsureRepo(ctx, run, broken, nil)
+	err := apt.EnsureRepo(ctx, sysruntest.Changer{Runner: run}, broken, nil)
 	if err == nil {
 		t.Fatal("a repository signed by another key was accepted")
 	}
@@ -248,7 +249,7 @@ func TestReposInstall(t *testing.T) {
 	}
 	conflicting := func() {
 		t.Helper()
-		err := apt.EnsureRepo(ctx, run, apt.Sury, nil)
+		err := apt.EnsureRepo(ctx, sysruntest.Changer{Runner: run}, apt.Sury, nil)
 		if err == nil || !strings.Contains(err.Error(), "Conflicting values set for option Signed-By") {
 			t.Fatalf("a conflicting source: %v", err)
 		}
@@ -266,7 +267,7 @@ func TestReposInstall(t *testing.T) {
 
 	repos := []apt.Repo{apt.Sury, apt.Nginx, apt.MariaDB}
 	for _, repo := range repos {
-		if err := apt.EnsureRepo(ctx, run, repo, nil); err != nil {
+		if err := apt.EnsureRepo(ctx, sysruntest.Changer{Runner: run}, repo, nil); err != nil {
 			t.Fatal(err)
 		}
 		ring := "/usr/share/keyrings/simple-panel-" + repo.Name + ".gpg"
@@ -281,7 +282,7 @@ func TestReposInstall(t *testing.T) {
 	}
 	run.ran = nil
 	for _, repo := range repos {
-		if err := apt.EnsureRepo(ctx, run, repo, nil); err != nil {
+		if err := apt.EnsureRepo(ctx, sysruntest.Changer{Runner: run}, repo, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -314,7 +315,7 @@ func TestReposInstall(t *testing.T) {
 	narrowNginx.Packages = []string{"nginx"}
 	narrowMariaDB.Packages = []string{"mariadb-*"}
 	for _, repo := range []apt.Repo{narrowNginx, narrowMariaDB} {
-		if err := apt.EnsureRepo(ctx, run, repo, nil); err != nil {
+		if err := apt.EnsureRepo(ctx, sysruntest.Changer{Runner: run}, repo, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -326,14 +327,14 @@ func TestReposInstall(t *testing.T) {
 		t.Errorf("galera-4 has the candidate %s, though MariaDB may not offer it", candidate(t, "galera-4"))
 	}
 	for _, repo := range []apt.Repo{apt.Nginx, apt.MariaDB} {
-		if err := apt.EnsureRepo(ctx, run, repo, nil); err != nil {
+		if err := apt.EnsureRepo(ctx, sysruntest.Changer{Runner: run}, repo, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	var progress []string
 	pkgs := []string{"php8.4-fpm", "nginx", "mariadb-server"}
-	if err := apt.Install(ctx, run, func(m string) { progress = append(progress, m) }, pkgs...); err != nil {
+	if err := apt.Install(ctx, sysruntest.Changer{Runner: run}, func(m string) { progress = append(progress, m) }, pkgs...); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("progress:\n%s", strings.Join(progress, "\n"))
@@ -355,7 +356,7 @@ func TestReposInstall(t *testing.T) {
 	t.Logf("galera-4 %q", version(t, "galera-4"))
 	output(t, "/usr/bin/apt-get", "check")
 	run.ran = nil
-	if err := apt.Install(ctx, run, nil, pkgs...); err != nil {
+	if err := apt.Install(ctx, sysruntest.Changer{Runner: run}, nil, pkgs...); err != nil {
 		t.Fatal(err)
 	}
 	if run.updated() {
@@ -373,7 +374,7 @@ func TestReposInstall(t *testing.T) {
 		t.Fatalf("nginx.org offers %q", versions)
 	}
 	aptGet(t, "install", "--allow-downgrades", "nginx="+versions[1])
-	if err := apt.Install(ctx, run, nil, "nginx", "jq"); err != nil {
+	if err := apt.Install(ctx, sysruntest.Changer{Runner: run}, nil, "nginx", "jq"); err != nil {
 		t.Fatal(err)
 	}
 	if v := version(t, "nginx"); v != versions[1] || version(t, "jq") == "" {
@@ -384,7 +385,7 @@ func TestReposInstall(t *testing.T) {
 	installWhileLocked(t, ctx, "/var/lib/dpkg/lock-frontend", "ncdu")
 
 	// The cloud image has it already, a minimal installation may not.
-	if err := apt.Install(ctx, run, nil, "unattended-upgrades"); err != nil {
+	if err := apt.Install(ctx, sysruntest.Changer{Runner: run}, nil, "unattended-upgrades"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -401,7 +402,7 @@ func TestReposInstall(t *testing.T) {
 		}
 	}
 	run.ran = nil
-	if err := apt.Install(ctx, run, func(m string) { messages = append(messages, m) }, "sl"); err != nil {
+	if err := apt.Install(ctx, sysruntest.Changer{Runner: run}, func(m string) { messages = append(messages, m) }, "sl"); err != nil {
 		t.Fatal(err)
 	}
 	run.before = nil

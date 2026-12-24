@@ -1,6 +1,7 @@
 package apt
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -643,5 +644,62 @@ func TestWhatChangesPackages(t *testing.T) {
 		if got := Changes(sysrun.Cmd{Path: f[0], Args: f[1:]}); got != want {
 			t.Errorf("%s: %v", line, got)
 		}
+	}
+}
+
+// plain is a runner that nobody has made for changing packages.
+type plain struct{ r sysrun.Runner }
+
+func (p plain) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) { return p.r.Run(ctx, c) }
+
+func TestAPlainRunnerChangesNoPackages(t *testing.T) {
+	s := newSystem(t)
+	w := newWaiter(nil)
+	if _, err := w.aptGet(t.Context(), t.Context(), plain{s.fake}, nil, "install", "x"); err == nil || len(s.fake.Calls()) > 0 {
+		t.Errorf("%v, ran %v", err, s.fake.Calls())
+	}
+	for _, args := range [][]string{{"update"}, {"install", "--download-only", "x"}} {
+		if _, err := w.aptGet(t.Context(), t.Context(), plain{s.fake}, nil, args...); err != nil {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+}
+
+// touching notes what a change is said to work on.
+type touching struct {
+	sysrun.Runner
+	said [][]string
+}
+
+func (r *touching) Change(ctx context.Context, c sysrun.Cmd, touched []string) (sysrun.Result, error) {
+	r.said = append(r.said, touched)
+	return r.Run(ctx, c)
+}
+
+// Whoever has to spare a service must hear if its packages come along.
+func TestAChangeSaysWhatItWorksOn(t *testing.T) {
+	s := newSystem(t)
+	s.installed = []string{"php8.3-fpm"}
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if args[0] == "-s" && slices.Contains(args, "remove") {
+			return answer("Remv php8.3-fpm [1]\nRemv php8.3 [1]\n")
+		}
+		if args[0] == "-s" {
+			return answer("Inst jq (1 y [all])\nInst mariadb-server [1] (2 y [all])\n")
+		}
+		return sysrun.Result{}, nil
+	}
+	r := &touching{Runner: s.fake}
+	if err := errors.Join(Install(t.Context(), r, nil, "jq"), Remove(t.Context(), r, nil, "php8.3-fpm")); err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]string{{"jq", "mariadb-server"}, {"php8.3-fpm", "php8.3"}}; !slices.EqualFunc(r.said, want, slices.Equal[[]string]) {
+		t.Errorf("%q, want %q", r.said, want)
+	}
+	// Those that are listed can come along although apt has not planned them.
+	u := newUpgrades(t)
+	r = &touching{Runner: u.fake}
+	if err := Upgrade(t.Context(), r, nil, twoUpdates[:1], twoUpdates, func([]string) error { return nil }); err != nil || len(r.said) != 1 || !slices.Equal(r.said[0], []string{"dbus", "library", "nginx"}) {
+		t.Errorf("%v, %q", err, r.said)
 	}
 }

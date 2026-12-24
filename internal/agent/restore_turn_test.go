@@ -15,7 +15,6 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/rpc"
-	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // These tests are about who may do something to a site while it is restored, and about
@@ -229,7 +228,7 @@ func TestNothingElseChangesWhilePHPIsRemoved(t *testing.T) {
 	s := newServer(t)
 	fakePackages(s)
 	alone := false
-	s.removePackages = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error {
+	s.removePackages = func(context.Context, apt.Runner, rpc.Progress, ...string) error {
 		release, err := s.acquireWithin(t.Context(), changeLock, time.Millisecond)
 		if alone = err != nil; !alone {
 			release()
@@ -377,7 +376,7 @@ func aptIsBusy(s *server) (began chan struct{}) {
 	began = make(chan struct{}, 1)
 	s.dpkg = "installed php8.5-fpm\n"
 	attempts := 0
-	s.removePackages = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error {
+	s.removePackages = func(context.Context, apt.Runner, rpc.Progress, ...string) error {
 		if attempts++; attempts > 1 {
 			return nil
 		}
