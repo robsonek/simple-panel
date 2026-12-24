@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -168,7 +169,9 @@ func Stale(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if info.ModTime().Unix() > since {
+		// The clock of a server can be ahead at its first start. Such a time says nothing,
+		// and would do so until it has passed.
+		if changed := info.ModTime(); changed.Unix() > since && !changed.After(time.Now()) {
 			return true, nil
 		}
 	}

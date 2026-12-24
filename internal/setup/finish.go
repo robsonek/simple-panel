@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -18,10 +19,14 @@ func (s *Setup) finish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(problems) > 0 {
-		return fmt.Errorf("the server is not ready:\n  - %s", strings.Join(problems, "\n  - "))
-	}
 	first := !s.record.Finished
+	if problems = append(slices.Clone(s.failed), problems...); len(problems) > 0 {
+		text := "the server is not ready:\n  - " + strings.Join(problems, "\n  - ")
+		if len(s.named) > 0 {
+			text += "\nSomebody has also changed this, which the setup leaves as it is:\n  - " + strings.Join(s.changes(), "\n  - ")
+		}
+		return errors.New(text)
+	}
 	var gate, emergency string
 	if first || !s.gateHasPassword() {
 		if gate, err = s.newGatePassword(ctx); err != nil {
@@ -56,6 +61,15 @@ func (s *Setup) finish(ctx context.Context) error {
 	return s.save(next)
 }
 
+// changes returns what the owner has changed since the setup, see Run.
+func (s *Setup) changes() []string {
+	var changes []string
+	for _, key := range slices.Sorted(maps.Keys(s.named)) {
+		changes = append(changes, s.named[key])
+	}
+	return changes
+}
+
 // summary is what the administrator needs to know at the end. Empty secrets are
 // left out.
 func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (string, error) {
@@ -71,12 +85,12 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 
-	if len(s.turnedOff) == 0 {
+	if len(s.named) == 0 {
 		line("\nThe server is ready.\n")
 	} else {
-		line("\nThe server is ready, except for what somebody has turned off:\n")
-		for _, unit := range slices.Sorted(maps.Keys(s.turnedOff)) {
-			line("  - %s", s.turnedOff[unit])
+		line("\nThe server is ready, except for:\n")
+		for _, change := range s.changes() {
+			line("  - %s", change)
 		}
 		line("")
 	}
@@ -100,6 +114,9 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	line("  User name:     %s", gateUser)
 	if gate != "" {
 		line("  Password:      %s", gate)
+		if s.record.Finished {
+			line("                 This is a new one: there was no password any more in %s.", gatePasswords)
+		}
 	} else {
 		line("  Password:      shown at the end of the first setup; for a new one: simple-panel access reset")
 	}
