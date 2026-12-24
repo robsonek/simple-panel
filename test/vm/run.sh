@@ -16,7 +16,9 @@
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
 # For tests of the package and of the setup, see needs_packages, it also gets two
 # versions of the .deb in /tmp; for tests of install.sh, see needs_repos, signed
-# package repositories, which takes Docker and gpg on this machine.
+# package repositories, which takes Docker and gpg on this machine; for tests of
+# certificates, see needs_pebble, the ACME server Pebble, which is kept in
+# dist/pebble.
 # A test that leaves $reboot_file behind is run again after a reboot.
 # A clone is deleted when its test passes and kept when it fails. This script
 # never deletes any instance other than the sp-test-* clones it created.
@@ -182,6 +184,42 @@ needs_repos() {
 	esac
 }
 
+# needs_pebble TESTS tells whether these tests order certificates.
+needs_pebble() {
+	case $1 in
+	*TLS*) ;;
+	*) return 1 ;;
+	esac
+}
+
+# get_pebble DIR puts the ACME server of Let's Encrypt for tests, and its DNS
+# server, into DIR. To update, take the version and the digests of a release from
+# https://github.com/letsencrypt/pebble/releases.
+get_pebble() {
+	local arch name file digest cache=$root/dist/pebble version=v2.10.3
+	arch=$(guest_arch)
+	mkdir -p "$cache"
+	for name in pebble pebble-challtestsrv; do
+		file=$name-linux-$arch.tar.gz
+		case $file in
+		pebble-linux-arm64.tar.gz) digest=1dc8fa9b1dd68529eb62fe685d3a40d5929cea8a17fefbff0940aed0901a1a47 ;;
+		pebble-linux-amd64.tar.gz) digest=7e33cf3e426b67e9e647c44e8cc91683caa8ab331f7a99e5e27fcee291c4c7e2 ;;
+		pebble-challtestsrv-linux-arm64.tar.gz) digest=3e8af6b09afbe06f8274caeeabccf4972fd433226d6592e6cc7bf90006cc1982 ;;
+		pebble-challtestsrv-linux-amd64.tar.gz) digest=00b2c5ef525cd8ad56cda898a7cac6169a10b0fd3f2a7456fe0cec92e7b36cb6 ;;
+		esac
+		if ! echo "$digest  $cache/$version-$file" | shasum -a 256 --check --status 2>/dev/null; then
+			curl -fsSL -o "$cache/$version-$file.part" "https://github.com/letsencrypt/pebble/releases/download/$version/$file" || return
+			echo "$digest  $cache/$version-$file.part" | shasum -a 256 --check --status || {
+				echo "$file has another digest than expected" >&2
+				return 1
+			}
+			mv "$cache/$version-$file.part" "$cache/$version-$file" || return
+		fi
+		tar -xzf "$cache/$version-$file" -O "$name-linux-$arch/linux/$arch/$name" >"$1/$name" || return
+		chmod 755 "$1/$name" || return
+	done
+}
+
 # build_repos DIR puts repos.tar into DIR, see install_test.go. Its keys live in
 # a temporary directory of gpg's and are deleted with it.
 build_repos() (
@@ -245,11 +283,10 @@ delete_clone() {
 # send_files NAME BUILD_DIR copies what the tests need into the guest. A reboot
 # empties /tmp.
 send_files() {
-	local files=("$2/vm.test" "$2/simple-panel") deb
-	for deb in "$2/simple-panel_old.deb" "$2/simple-panel_new.deb"; do
-		[ ! -f "$deb" ] || files+=("$deb")
+	local files=("$2/vm.test" "$2/simple-panel") more
+	for more in simple-panel_old.deb simple-panel_new.deb repos.tar pebble pebble-challtestsrv; do
+		[ ! -f "$2/$more" ] || files+=("$2/$more")
 	done
-	[ ! -f "$2/repos.tar" ] || files+=("$2/repos.tar")
 	lima copy "${files[@]}" "$1:/tmp/"
 }
 
@@ -397,6 +434,7 @@ run_tests() {
 	tests=$(selected "$@")
 	! needs_packages "$tests" || build_packages "$build"
 	! needs_repos "$tests" || build_repos "$build"
+	! needs_pebble "$tests" || get_pebble "$build"
 
 	# shellcheck disable=SC2064 # expand id and build now, they are local
 	trap "interrupted '$id' '$build'" INT TERM

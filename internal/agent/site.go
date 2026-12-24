@@ -52,6 +52,11 @@ func validate(spec api.SiteSpec) error {
 	default:
 		return rpc.Invalid("the kind of a site must be php, static or proxy")
 	}
+	switch spec.TLS.Mode {
+	case "", api.TLSSelfSigned, api.TLSLetsEncrypt, api.TLSCustom:
+	default:
+		return rpc.Invalid("the mode of the certificate must be selfsigned, letsencrypt or custom")
+	}
 	if (spec.PHP != nil) != (spec.Kind == api.KindPHP) {
 		return rpc.Invalid("PHP settings belong to a site of the kind php and to no other")
 	}
@@ -113,32 +118,43 @@ func (a *Agent) loadSpec(path string) (*api.SiteSpec, error) {
 // checkNames refuses a domain or alias that another site or the panel has.
 func (a *Agent) checkNames(spec api.SiteSpec) error {
 	names := siteNames(spec)
-	panel, err := a.panelDomain()
+	panel, err := a.panelSetup()
 	if err != nil {
 		return err
 	}
-	if slices.Contains(names, panel) {
-		return rpc.Conflict(panel + " is the address of the panel, so no site can have it")
+	if slices.Contains(names, panel.Domain.String()) {
+		return rpc.Conflict(panel.Domain.String() + " is the address of the panel, so no site can have it")
 	}
+	owner, conflict, err := a.ownerOf(names, spec.Domain)
+	if err != nil || owner == (ident.Domain{}) {
+		return err
+	}
+	return conflict
+}
+
+// ownerOf returns the site that has one of these names, or the zero value, and
+// what is wrong with giving the name to another one. The site except does not
+// count.
+func (a *Agent) ownerOf(names []string, except ident.Domain) (owner ident.Domain, conflict *rpc.Error, err error) {
 	entries, err := os.ReadDir(a.at(specDir))
 	if err != nil {
-		return err
+		return owner, nil, err
 	}
 	for _, entry := range entries {
 		path := filepath.Join(specDir, entry.Name())
-		if filepath.Ext(path) != ".json" || path == specPath(spec.Domain) {
+		if filepath.Ext(path) != ".json" || path == specPath(except) {
 			continue // a temporary file, or the site itself
 		}
 		other, err := a.loadSpec(path)
 		if err != nil {
-			return err
+			return owner, nil, err
 		}
 		if other == nil {
 			continue
 		}
 		for _, name := range siteNames(*other) {
 			if slices.Contains(names, name) {
-				return rpc.Conflict(fmt.Sprintf("%s already belongs to the site %s", name, other.Domain))
+				return other.Domain, rpc.Conflict(fmt.Sprintf("%s already belongs to the site %s", name, other.Domain)), nil
 			}
 		}
 	}
@@ -147,24 +163,24 @@ func (a *Agent) checkNames(spec api.SiteSpec) error {
 	// stored spec.
 	markers, err := os.ReadDir(a.at(unfinishedDir))
 	if err != nil {
-		return err
+		return owner, nil, err
 	}
 	for _, marker := range markers {
 		other, err := ident.ParseDomain(marker.Name())
-		if err != nil || other == spec.Domain {
-			continue // the marker of nginx itself, or a temporary file
+		if err != nil || other == except {
+			continue // the marker of nginx itself or of a certificate, or a temporary file
 		}
 		taken, err := a.vhostNames(other)
 		if err != nil {
-			return err
+			return owner, nil, err
 		}
 		for _, name := range taken {
 			if slices.Contains(names, name) {
-				return rpc.Conflict(fmt.Sprintf("%s still belongs to the site %s, whose last change was interrupted; repeat that one first", name, other))
+				return other, rpc.Conflict(fmt.Sprintf("%s still belongs to the site %s, whose last change was interrupted; repeat that one first", name, other)), nil
 			}
 		}
 	}
-	return nil
+	return owner, nil, nil
 }
 
 // checkState refuses a spec that does not fit the server, before anything is
@@ -213,19 +229,25 @@ func (a *Agent) ownDirectives(domain ident.Domain) string {
 
 func runsPHP(spec api.SiteSpec) bool { return spec.Enabled && spec.PHP != nil }
 
-// siteFiles returns the files of a site except for the certificate, the vhost
-// last. Any of them only refers to files before it.
-func siteFiles(spec api.SiteSpec, gid int) ([]file, error) {
+// specFile is where the agent keeps the spec of a site.
+func specFile(spec api.SiteSpec) (file, error) {
 	data, err := json.MarshalIndent(spec, "", "  ")
+	return file{path: specPath(spec.Domain), data: append(data, '\n'), mode: 0o600}, err
+}
+
+// siteFiles returns the files of a site except for certificates, the vhost last.
+// Any of them only refers to files before it.
+func siteFiles(spec api.SiteSpec, gid int, use certificateUse) ([]file, error) {
+	record, err := specFile(spec)
 	if err != nil {
 		return nil, err
 	}
-	files := []file{{path: specPath(spec.Domain), data: append(data, '\n'), mode: 0o600}}
+	files := []file{record}
 	if runsPHP(spec) {
 		pool, service, socket := fpmFiles(spec, gid)
 		files = append(files, pool, socket, service)
 	}
-	return append(files, vhostFile(spec)), nil
+	return append(files, vhostFile(spec, use)), nil
 }
 
 // applySite implements api.OpSiteApply.
@@ -268,7 +290,11 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.prepareHome(ctx, spec, uid, p); err != nil {
 		return struct{}{}, err
 	}
-	return struct{}{}, a.configure(ctx, spec, uid, p)
+	if err := a.configure(ctx, spec, uid, p); err != nil {
+		return struct{}{}, err
+	}
+	a.certifyApplied(ctx, spec, p)
+	return struct{}{}, nil
 }
 
 // ensureSiteDirs creates the directories of a site that are in places of root.
@@ -340,7 +366,7 @@ func (a *Agent) prepareHome(ctx context.Context, spec api.SiteSpec, uid int, p r
 
 // configure writes the files of a site and has nginx and PHP-FPM use them.
 func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc.Progress) error {
-	files, err := siteFiles(spec, uid)
+	files, err := siteFiles(spec, uid, a.chooseCertificate(spec))
 	if err != nil {
 		return err
 	}
@@ -526,13 +552,18 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		return []string{"the system user " + user + " is missing"}, nil
 	}
 
+	// The loop for certificates sees to it if this is no longer the right one.
+	use, ok := a.usedCertificate(spec)
+	if !ok {
+		use = a.chooseCertificate(spec)
+	}
 	if err := add(a.ptraceProblem()); err != nil {
 		return nil, err
 	}
 	if err := add(a.portsProblem(), nil); err != nil {
 		return nil, err
 	}
-	files, err := siteFiles(spec, uid)
+	files, err := siteFiles(spec, uid, use)
 	if err != nil {
 		return nil, err
 	}
@@ -549,6 +580,11 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		add(certificate.path+" is missing or cannot be used", nil)
 	} else if err := add(a.checkOwner(certificate.path, certificate.mode, 0, 0)); err != nil {
 		return nil, err
+	}
+	if use.path != certificate.path {
+		if err := add(a.checkOwner(use.path, 0o600, 0, 0)); err != nil {
+			return nil, err
+		}
 	}
 	if err := add(a.checkOwner(siteHome(spec.Domain), fs.ModeDir|0o710, uid, groups[webUser])); err != nil {
 		return nil, err

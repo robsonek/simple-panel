@@ -13,7 +13,9 @@
       {{end -}}
       <li><a href="http://{{.Spec.Domain}}">http://{{.Spec.Domain}}</a></li>
     </ul>
-    <p class="form-hint">The certificate is self-signed, so browsers show a warning.</p>
+    <div class="tls-summary"{{if ne .Status "working"}} hx-get="/sites/{{.ID}}/tls/summary" hx-trigger="load"{{end}}>
+      <p class="mb-0"><a href="/sites/{{.ID}}/tls">Show the certificate</a></p>
+    </div>
   </section>
   <section class="card-body">
     <h2>On the server</h2>
@@ -43,6 +45,11 @@
   </section>
 </div>
 {{- end}}
+{{- end}}
+
+{{/* The certificate in one sentence. Argument: a tlsSummary. */}}
+{{define "tls-summary" -}}
+<p class="mb-0">{{.Text}} <a href="/sites/{{.Site}}/tls">Show the certificate</a></p>
 {{- end}}
 
 {{/* How the site looks on the server. Argument: a serverState. */}}

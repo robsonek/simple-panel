@@ -118,7 +118,7 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 
 	other := answers()
 	other.Domain = ident.Domain{}
-	if err := h.setup(other); err == nil || !strings.Contains(err.Error(), "cannot change the domain") {
+	if err := h.setup(other); err == nil || !strings.Contains(err.Error(), "simple-panel domain NAME") {
 		t.Errorf("another domain afterwards: %v", err)
 	}
 }

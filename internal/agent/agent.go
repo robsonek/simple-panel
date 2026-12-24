@@ -14,12 +14,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
 	"text/template"
+	"time"
 	"unicode"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -74,6 +77,16 @@ type Agent struct {
 	// cannot bring about.
 	locked func(path string) (bool, error)
 
+	// The internet and the clock for certificates, which tests replace.
+	lookup    func(ctx context.Context, name string) ([]netip.Addr, error)
+	addresses func() ([]netip.Addr, error) // of this server, the public ones
+	fetch     func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
+	now       func() time.Time
+
+	// said is what the loop has logged last about the certificate of a domain. Only
+	// the loop uses it.
+	said map[ident.Domain]string
+
 	guard func() error // guardPorts, which needs a kernel
 
 	// Tests set these to work in a directory of their own without being root.
@@ -91,8 +104,10 @@ type Agent struct {
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
 		run: r, guard: guardPorts, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
+		addresses: publicAddresses, fetch: fetchFrom, now: time.Now, said: map[ident.Domain]string{},
 		owner: func(uid, gid int) (int, int) { return uid, gid },
 	}
+	a.lookup = a.lookupAddresses
 	a.locked = a.isLocked
 	return a
 }
@@ -102,6 +117,9 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpSiteApply, exclusively(a, a.applySite))
 	rpc.Handle(s, api.OpSiteDelete, exclusively(a, a.deleteSite))
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
+	rpc.Handle(s, api.OpTLSIssue, exclusively(a, a.issueTLS))
+	rpc.Handle(s, api.OpTLSUpload, exclusively(a, a.uploadTLS))
+	rpc.HandleRead(s, api.OpTLSStatus, a.tlsStatus)
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)
 	rpc.Handle(s, api.OpPHPInstall, a.installPHP)
 	rpc.Handle(s, api.OpPHPRemove, a.removePHP)
@@ -146,7 +164,7 @@ func (a *Agent) exists(path string) (bool, error) {
 //go:embed templates
 var templateFiles embed.FS
 
-var templates = template.Must(template.New("").Option("missingkey=error").ParseFS(templateFiles, "templates/*.tmpl"))
+var templates = template.Must(template.New("").Option("missingkey=error").Funcs(template.FuncMap{"pattern": regexp.QuoteMeta}).ParseFS(templateFiles, "templates/*.tmpl"))
 
 // render fills in a template. The values are validated identifiers, numbers and
 // constants, so they need no escaping.

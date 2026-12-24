@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -65,6 +67,7 @@ type vhostData struct {
 	Kind                  api.SiteKind
 	Enabled               bool
 	Certificate           string
+	Redirect              bool // from http to https
 	LogDir, ACMEDir       string
 	CustomDir             string
 	Connections           int // see siteConnections
@@ -79,13 +82,14 @@ type vhostData struct {
 }
 
 // vhostFile is the nginx configuration of a site.
-func vhostFile(spec api.SiteSpec) file {
+func vhostFile(spec api.SiteSpec, use certificateUse) file {
 	data := vhostData{
 		Domain:      spec.Domain,
 		Aliases:     spec.Aliases,
 		Kind:        spec.Kind,
 		Enabled:     spec.Enabled,
-		Certificate: certificatePath(spec.Domain),
+		Certificate: use.path,
+		Redirect:    use.redirect && spec.Enabled,
 		LogDir:      siteLogs(spec.Domain),
 		ACMEDir:     acmeDir,
 		CustomDir:   filepath.Join(customDir, spec.Domain.String()),
@@ -414,12 +418,7 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	} else if len(lost) > 0 {
 		p("Warning: nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work: " + strings.Join(lost, ", "))
 	}
-	conf := file{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
-		"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers,
-	})}
-	dropIn := file{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf, "Unreachable": unreachable})}
-
-	c, err := a.newChange(nginxMarker, conf, dropIn)
+	c, err := a.newChange(nginxMarker, nginxBaseFiles(resolvers)...)
 	if err != nil {
 		return err
 	}
@@ -432,26 +431,41 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 		return nil
 	}
 	p("Configuring nginx")
-	restart := func(ctx context.Context) error {
-		if err := a.systemctl(ctx, "daemon-reload"); err != nil {
-			return err
-		}
-		return a.systemctl(ctx, "restart", nginxService)
-	}
-	// How nginx is told about the files. It may read them by itself as soon as they are
-	// there: a package or logrotate can reload it at any time.
-	reread := restart
+	reread := a.restartNginx
 	if active && !c.changed(nginxDropIn) {
 		reread = a.reloadNginx
 	}
+	return a.commitNginxBase(ctx, c, active, reread, func() error { return a.systemctl(ctx, "enable", nginxService) })
+}
+
+// nginxBaseFiles are the main configuration of nginx and the unit that uses it.
+func nginxBaseFiles(resolvers []string) []file {
+	return []file{
+		{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
+			"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers,
+		})},
+		{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf, "Unreachable": unreachable})},
+	}
+}
+
+// restartNginx makes nginx use another unit as well.
+func (a *Agent) restartNginx(ctx context.Context) error {
+	if err := a.systemctl(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	return a.systemctl(ctx, "restart", nginxService)
+}
+
+// commitNginxBase writes the files of c and has nginx read them with reread. If
+// that fails, the previous ones come back, which nginx reads again if it was active: a
+// package or logrotate can reload it at any time, also while the new files are there.
+func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, reread func(context.Context) error, finish func() error) error {
 	return c.commit(func() error {
 		if err := a.testNginx(ctx); err != nil {
 			return err
 		}
 		return reread(ctx)
-	}, func() error {
-		return a.systemctl(ctx, "enable", nginxService)
-	}, func(ctx context.Context, restore func() error) error {
+	}, finish, func(ctx context.Context, restore func() error) error {
 		err := restore()
 		if active {
 			err = errors.Join(err, reread(ctx))
@@ -460,37 +474,131 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	})
 }
 
-// NameServers returns the name servers in a file such as /etc/resolv.conf, which need not
-// exist.
-func NameServers(path string) ([]netip.Addr, error) {
-	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+// UpdateNginxBase gives a server that was set up by an earlier version of the panel
+// the main configuration of this one, the virtual host of the panel itself, and those
+// of the sites, see updatedSites. The agent calls it when it starts.
+func (a *Agent) UpdateNginxBase(ctx context.Context) {
+	switch changed, err := a.updateNginxBase(ctx); {
+	case err != nil && ctx.Err() == nil:
+		slog.Error("nginx keeps the configuration of an earlier version", "error", err)
+	case changed:
+		slog.Info("nginx has the configuration of this version now")
+	}
+}
+
+// The lines of a virtual host that count its requests, as earlier versions wrote them and
+// as this one does.
+var (
+	visitorComment = "    # The same for one visitor, at all sites together. A browser asks for up to 128 files\n" +
+		"    # at once over HTTP/2.\n"
+	oldLimit  = fmt.Appendf(nil, "\n    limit_conn sites %d;\n", siteConnections)
+	oldLimits = fmt.Appendf(nil, "%s%s    limit_conn visitors %d;\n", oldLimit, visitorComment, visitorConnections)
+	newLimit  = fmt.Appendf(nil, "\n    limit_conn site_requests %d;\n%s    limit_conn site_visitors %d;\n",
+		siteConnections, visitorComment, visitorConnections)
+)
+
+// updatedSites returns the virtual hosts of sites that still have the limits of an earlier
+// version, with newLimit instead. They are then those of this version again, and nobody takes them for
+// changed by hand. Only a proxy to https is not: since then it checks the certificate of
+// its target. That is not turned on here, because a target with a self-signed one would be
+// gone. The page of the site shows the difference, and applying the site turns it on.
+//
+// A file that somebody did change by hand gets the new line as well and keeps
+// everything else. If they have changed that very line, such as the number in it, it
+// stays: the zone that it names is still there.
+func (a *Agent) updatedSites() ([]file, error) {
+	paths, err := filepath.Glob(a.at(filepath.Join(vhostDir, "*.conf")))
+	if err != nil {
 		return nil, err
 	}
-	var servers []netip.Addr
-	for line := range strings.Lines(string(data)) {
-		fields := strings.Fields(line)
-		if len(fields) < 2 || fields[0] != "nameserver" {
-			continue
+	var files []file
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
 		}
-		if ip, err := netip.ParseAddr(fields[1]); err == nil {
-			servers = append(servers, ip)
+		if bytes.Contains(data, oldLimit) {
+			files = append(files, file{path: filepath.Join(vhostDir, filepath.Base(path)), data: bytes.ReplaceAll(bytes.ReplaceAll(data, oldLimits, newLimit), oldLimit, newLimit), mode: 0o644})
 		}
 	}
-	return servers, nil
+	return files, nil
+}
+
+func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
+	if setup, err := a.panelSetup(); err != nil || !setup.Finished {
+		return false, err
+	}
+	release, err := a.acquire(ctx, changeLock)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	if err := a.limitPtrace(); err != nil {
+		slog.Error("processes of the same user can attach to each other", "error", err)
+	}
+	setup, err := a.panelSetup() // the domain cannot change any more
+	if err != nil {
+		return false, err
+	}
+	present, err := os.ReadFile(a.at(nginxConf))
+	if err != nil {
+		return false, err
+	}
+	// Those of the system may be missing while it starts, and are no matter of the
+	// version. The setup looks at them. But an earlier version may have used some
+	// that nginx cannot reach any more.
+	resolvers := presentResolvers(present)
+	if len(resolvers) == 0 {
+		if resolvers, err = a.resolvers(); err != nil {
+			return false, err
+		}
+	}
+	if lost, err := a.lostProxies(resolvers); err != nil {
+		slog.Error("cannot tell whether proxies need a name server", "error", err)
+	} else if len(lost) > 0 {
+		slog.Error("nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work", "sites", lost)
+	}
+	sites, err := a.updatedSites()
+	if err != nil {
+		return false, err
+	}
+	// The files of the sites refer to what is in the main configuration.
+	files := append(nginxBaseFiles(resolvers), panelVhostFile(setup))
+	c, err := a.newChange(nginxMarker, append(files, sites...)...)
+	if err != nil || !c.pending() {
+		return false, err
+	}
+	unit, err := a.unitState(ctx, nginxService)
+	if err != nil {
+		return false, err
+	}
+	active, newUnit := unit.running(), c.changed(nginxDropIn)
+	reread := func(ctx context.Context) error {
+		switch {
+		case active && newUnit:
+			return a.restartNginx(ctx)
+		case active:
+			return a.reloadNginx(ctx)
+		case newUnit:
+			return a.systemctl(ctx, "daemon-reload")
+		}
+		return nil // it reads the files when it starts
+	}
+	err = a.commitNginxBase(ctx, c, active, reread, func() error { return nil })
+	return err == nil, err
 }
 
 // resolvers returns the name servers of the system in the notation of nginx,
 // without those that it cannot reach.
 func (a *Agent) resolvers() ([]string, error) {
-	all, err := NameServers(a.at("/etc/resolv.conf"))
+	found, err := NameServers(a.at("/etc/resolv.conf"))
 	if err != nil {
 		return nil, err
 	}
 	var servers []string
-	for _, ip := range all {
+	for _, ip := range found {
 		switch {
-		case Unreachable(ip):
+		case Unreachable(ip) || ip.Zone() != "": // nginx does not know zones, as in fd00::1%eth0
 		case ip.Is6():
 			servers = append(servers, "["+ip.String()+"]")
 		default:

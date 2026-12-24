@@ -317,6 +317,11 @@ fieldset + fieldset:not([hidden]) {
 	margin: 0;
 }
 
+.message + .alert,
+.message + .facts {
+	margin-top: 0.75rem;
+}
+
 .facts > div {
 	display: grid;
 	grid-template-columns: 9rem minmax(0, 1fr);
@@ -347,6 +352,32 @@ fieldset + fieldset:not([hidden]) {
 
 .job-next {
 	margin: 1rem 0 0;
+}
+
+.tls-summary {
+	margin-top: 0.75rem;
+}
+
+.tls-names {
+	margin: 0 0 1rem;
+	padding: 0;
+	list-style: none;
+	overflow-wrap: anywhere;
+}
+
+.tls-names li + li {
+	margin-top: 0.75rem;
+}
+
+.tls-name {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem 0.75rem;
+}
+
+.tls-name strong {
+	min-width: 0;
 }
 
 /* Lists */

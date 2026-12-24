@@ -61,8 +61,17 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	a := operations.New(sysrun.Exec{})
 	a.GuardPorts()
 	a.Register(server)
+	ctx, cancel := context.WithCancel(ctx)
+	background := make(chan struct{})
+	go func() {
+		defer close(background)
+		a.UpdateNginxBase(ctx)
+		a.KeepCertificates(ctx)
+	}()
 	log.Info("listening", "socket", ln.Addr().String(), "user", userName)
 	err = server.Serve(ctx, ln)
+	cancel()
+	<-background
 	log.Info("stopped")
 	return err
 }

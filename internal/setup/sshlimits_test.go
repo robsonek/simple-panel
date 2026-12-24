@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/firewall"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -549,6 +550,9 @@ func TestNginxChangesOnlyWhileTheAgentWaits(t *testing.T) {
 		t.Error(err)
 	}
 	if err := h.ResetGate(t.Context()); err != nil {
+		t.Error(err)
+	}
+	if err := h.Setup.SetDomain(t.Context(), must(ident.ParseDomain("other.example.com"))); err != nil {
 		t.Error(err)
 	}
 }

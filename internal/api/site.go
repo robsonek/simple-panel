@@ -97,10 +97,6 @@ var (
 // AccessSpec restricts and redirects requests. It has no settings yet.
 type AccessSpec struct{}
 
-// TLSSpec selects the certificate. It has no settings yet: every site has a
-// self-signed one.
-type TLSSpec struct{}
-
 // SiteRef names a site.
 type SiteRef struct{ Domain ident.Domain }
 

@@ -48,6 +48,7 @@ var siteTabs = []struct {
 	{"", "Overview", "sites_show", false},
 	{"/settings", "Settings", "sites_settings", false},
 	{"/php", "PHP", "sites_php", true},
+	{"/tls", "Certificate", "sites_tls", false},
 }
 
 // siteView is the data of a site's page.
@@ -199,7 +200,7 @@ func (s *server) createSite(w http.ResponseWriter, r *http.Request) error {
 	form := readSiteForm(r.PostForm)
 	form.New = true
 	s.offerPHP(r.Context(), &form)
-	spec := api.SiteSpec{Enabled: true}
+	spec := api.SiteSpec{Enabled: true, TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt}}
 	if !form.fill(&spec) {
 		return s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}

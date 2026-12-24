@@ -1,6 +1,8 @@
 #!/bin/sh
 # Installation, upgrade and downgrade. An upgrade restarts the two services of
-# the panel and nothing else: sites do not depend on it.
+# the panel and nothing else here: sites do not depend on it. Once the new agent
+# runs, it may reload nginx, or restart it if its unit has changed, see
+# UpdateNginxBase.
 set -e
 
 sockets="simple-panel-agent.socket simple-panel.socket"

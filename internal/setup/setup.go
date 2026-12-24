@@ -106,6 +106,8 @@ type Setup struct {
 	// exclusively calls change while the agent changes no site. Whatever has nginx read
 	// its files belongs in there.
 	exclusively func(ctx context.Context, r sysrun.Runner, change func() error) error
+	nameOwner   func(r sysrun.Runner, name ident.Domain) (site string, err error)
+	certify     func(context.Context, sysrun.Runner, rpc.Progress) (complete bool, message string, err error)
 	address     func() (netip.Addr, error)
 	request     func(ctx context.Context, password string) (status int, err error)
 	behindGate  func(ctx context.Context) (status int, err error)
@@ -126,6 +128,8 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		minimal:     apt.InstallMinimal,
 		nginxBase:   agent.EnsureNginxBase,
 		exclusively: agent.Exclusively,
+		nameOwner:   agent.NameOwner,
+		certify:     agent.CertifyPanel,
 		address:     serverAddress,
 		addresses: func(ctx context.Context, name string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
@@ -228,7 +232,7 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 		if answers == old.Answers {
 			return nil
 		}
-		return errors.New("the setup of this server has finished with other values; it cannot change the domain, the e-mail address or the administrator afterwards. Run it without these flags to check the server")
+		return errors.New("the setup of this server has finished with other values. To change the domain, run: simple-panel domain NAME. The e-mail address and the administrator cannot change afterwards. Run the setup without these flags to check the server")
 	}
 	if err := s.checkAdmin(ctx, answers.AdminUser, answers.AdminKey); err != nil {
 		return err
@@ -249,12 +253,17 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 	return s.save(next)
 }
 
-func (s *Setup) save(r record) error {
+func (r record) encode() ([]byte, error) {
 	data, err := json.MarshalIndent(r, "", "  ")
+	return append(data, '\n'), err
+}
+
+func (s *Setup) save(r record) error {
+	data, err := r.encode()
 	if err != nil {
 		return err
 	}
-	if _, err := s.ensure(agent.SetupPath, append(data, '\n'), 0o600, 0); err != nil {
+	if _, err := s.ensure(agent.SetupPath, data, 0o600, 0); err != nil {
 		return err
 	}
 	s.record = &r

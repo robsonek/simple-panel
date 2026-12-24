@@ -1,0 +1,104 @@
+{{define "content" -}}
+{{with .Data -}}
+{{template "site-header" .}}
+{{$site := . -}}
+{{$busy := eq .Status "working" -}}
+{{$disabled := or (and $busy (not .Tab.Resend)) .Tab.Locked -}}
+{{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
+{{if and .Tab.Uploaded .Tab.InUse}}<div class="form-card">{{template "alert" (args "kind" "success" "text" "The site uses the new certificate.")}}</div>{{end}}
+<div class="card form-card">
+  <section class="card-body">
+    <h2>Certificate in use</h2>
+    {{template "status-label" .Tab.Summary}}
+    <p class="message">{{.Tab.Summary.Text}}</p>
+    {{range .Tab.State.Warnings}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+    {{with .Tab.State.Certificate -}}
+    <dl class="facts">
+      <div><dt>Names</dt><dd>{{range $i, $name := .Names}}{{if $i}}, {{end}}{{$name}}{{end}}</dd></div>
+      <div><dt>Issued by</dt><dd>{{if eq .Source "selfsigned"}}this server{{else}}{{.Issuer}}{{end}}</dd></div>
+      <div><dt>Valid until</dt><dd>{{template "time" .NotAfter}}</dd></div>
+      <div><dt>SHA-256</dt><dd><code>{{.Fingerprint}}</code></dd></div>
+    </dl>
+    <p class="message">{{if $site.Tab.State.Redirect -}}
+      Visitors who use http are sent to https.
+    {{- else if $site.Spec.Enabled -}}
+      For visitors, http works as well as https. They are only led from one to the other once a trusted certificate covers every name.
+    {{- else -}}
+      The site is disabled, so it answers every request with status 503.
+    {{- end}}</p>
+    {{- end}}
+  </section>
+  {{if .Tab.CanOrder -}}
+  <section class="card-body">
+    <h2>Let's Encrypt</h2>
+    {{with .Tab.State.Error -}}
+    <div class="alert alert-danger" role="alert">
+      <p class="mb-1"><strong>The last order failed.</strong></p>
+      <p class="mb-0">{{.}}</p>
+    </div>
+    {{- end}}
+    <ul class="tls-names">
+      {{range .Tab.State.Names -}}
+      <li>
+        <div class="tls-name"><strong>{{.Name}}</strong>
+          {{if .Covered}}{{template "status-label" (args "Label" "In the certificate" "Class" "status-green")}}
+          {{- else if .Problem}}{{template "status-label" (args "Label" "Not possible yet" "Class" "status-orange")}}
+          {{- else if $site.Tab.State.Checked.IsZero}}{{template "status-label" (args "Label" "Not checked yet" "Class" "status-secondary")}}
+          {{- else}}{{template "status-label" (args "Label" "Missing" "Class" "status-orange")}}{{end}}
+        </div>
+        {{with .Problem}}<p class="mb-0">{{.}}.</p>{{end}}
+        {{with .Advice}}<p class="mb-0">{{.}}</p>{{end}}
+        {{with .Warning}}<p class="mb-0">{{.}}</p>{{end}}
+      </li>
+      {{end -}}
+    </ul>
+    <p>
+      {{- if .Tab.State.Checked.IsZero}}The names were not checked yet.{{else}}The names were last checked on {{template "time" .Tab.State.Checked}}.{{end}}
+      As long as one is missing, the panel checks them every 15 minutes and orders a certificate by itself
+      {{- if .Tab.State.Next.IsZero}}.{{else}}, but because of the failure not before {{template "time" .Tab.State.Next}}.{{end}}
+    </p>
+    <form method="post" action="/sites/{{.ID}}/tls/issue">
+      <button class="btn"{{if $busy}} disabled{{end}}>Check and order now</button>
+    </form>
+  </section>
+  {{- end}}
+</div>
+<form class="card form-card" method="post" action="/sites/{{.ID}}/tls/mode">
+<fieldset{{if $disabled}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Which certificate</h2>
+    {{if .Tab.Unstored}}{{template "alert" (args "kind" "warning" "text" "The server uses your uploaded certificate. The settings of the site say something else, so its next change would bring the previous certificate back. Save to keep yours.")}}{{end}}
+    <fieldset class="mb-3 choices"{{if .Tab.Errors.mode}} aria-describedby="mode-error"{{end}}>
+      <legend class="form-label">The site uses</legend>
+      {{range .Tab.Modes -}}
+      <label class="form-check" for="mode-{{.Value}}">
+        <input class="form-check-input" type="radio" id="mode-{{.Value}}" name="mode" value="{{.Value}}"{{if eq .Value $site.Tab.Mode}} checked{{end}}>
+        <span class="form-check-label">{{.Label}}</span>
+        <span class="form-check-description">{{.Hint}}</span>
+      </label>
+      {{end -}}
+      {{with .Tab.Errors.mode}}<p class="field-error" id="mode-error">{{.}}</p>{{end}}
+    </fieldset>
+    <div><button class="btn btn-primary">Save and apply</button></div>
+  </section>
+</fieldset>
+</form>
+<form class="card form-card" id="upload" method="post" action="/sites/{{.ID}}/tls/upload" autocomplete="off">
+<fieldset{{if or $disabled .Tab.Blocked}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Upload your own certificate</h2>
+    {{with .Tab.Blocked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+    <p>The site uses it as soon as the server has checked it.</p>
+    {{with .Tab.State.Uploaded}}<p>There is one of yours on the server, valid until {{template "time" .NotAfter}}. A new one replaces it.</p>{{end}}
+    {{template "field" (args "name" "certificate" "label" "Certificate" "value" .Tab.Typed "rows" 6 "autocomplete" "off" "error" .Tab.Errors.certificate
+      "hint" "In PEM format, together with the intermediate certificates, in any order. Each begins with -----BEGIN CERTIFICATE-----")}}
+    {{template "field" (args "name" "key" "label" "Private key" "rows" 6 "autocomplete" "off" "error" .Tab.Errors.key
+      "hint" "Goes directly to the server and is never shown again.")}}
+    <div><button class="btn btn-primary">Upload and use</button></div>
+  </section>
+</fieldset>
+</form>
+{{- end}}
+{{- end}}

@@ -114,6 +114,8 @@ type server struct {
 	hang func(line string) bool
 	// held are the lock files that a package manager holds.
 	held map[string]bool
+	// certbot does what certbot does.
+	certbot func(sysruntest.Call) (sysrun.Result, error)
 }
 
 func newServer(t *testing.T) *server {
@@ -230,6 +232,8 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		return sysrun.Result{Stderr: s.warning}, nil
 	case "/usr/bin/dpkg-query":
 		return sysrun.Result{Stdout: s.dpkg}, nil
+	case certbot:
+		return s.certbot(c)
 	case "/usr/bin/mariadb":
 		return sysrun.Result{Stdout: s.plugins}, nil
 	case journalctl:

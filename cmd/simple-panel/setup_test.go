@@ -137,6 +137,7 @@ func TestRootCommandsRefuseOtherUsers(t *testing.T) {
 	for _, args := range [][]string{
 		{"setup", "--non-interactive", "--email", "a@example.com", "--admin-key", adminKey},
 		{"ssh", "confirm"}, {"access", "reset"}, {"access", "allow", "192.0.2.1"}, {"access", "allow", "--any"}, {"user", "reset", "bob"},
+		{"domain", "panel.example.com"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, strings.NewReader(""), &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "as root") {
@@ -150,6 +151,7 @@ func TestRootCommandsCheckTheirArguments(t *testing.T) {
 		{"ssh"}, {"ssh", "x"}, {"ssh", "confirm", "x"}, {"access"}, {"access", "x"}, {"access", "reset", "x"},
 		{"access", "allow"}, {"access", "allow", "--any", "192.0.2.1"}, {"access", "allow", "x"}, {"access", "allow", "0.0.0.0/0"},
 		{"user"}, {"user", "reset"}, {"user", "reset", ""}, {"user", "reset", "a", "b"}, {"user", "x", "a"}, {"setup", "x"},
+		{"domain"}, {"domain", ""}, {"domain", "https://panel.example.com"}, {"domain", "192.0.2.1"}, {"domain", "a.example.com", "b.example.com"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if code := run(args, strings.NewReader(""), &stdout, &stderr); code != 2 || stderr.Len() == 0 {

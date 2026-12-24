@@ -1,0 +1,704 @@
+//go:build vm
+
+package vm
+
+import (
+	"bytes"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+)
+
+const (
+	// The server has these addresses as if it were on the internet.
+	publicIP   = "198.51.100.7"
+	publicIPv6 = "2001:db8:5::7"
+	elsewhere  = "203.0.113.5"
+	floating   = "192.52.193.9" // leads to the server, which does not know it
+
+	pebbleURL = "https://localhost:14000/dir"
+	challtest = "http://127.0.0.1:8055/"
+
+	// refusedName is one that the authority does not issue certificates for.
+	refusedName = "refused.test"
+)
+
+// internet gives the server public addresses, an authority and a DNS for names
+// that nobody else knows. The agent and the authority ask only that one. The rest
+// of the system goes on with the real one, for packages.
+func internet(t *testing.T) *x509.CertPool {
+	t.Helper()
+	for _, command := range []string{
+		"link add sp-public type dummy", "link set sp-public up",
+		"route add unreachable " + elsewhere + "/32", // not to the real internet
+		"addr add " + publicIP + "/32 dev sp-public", "addr add " + publicIPv6 + "/128 dev sp-public nodad",
+	} {
+		output(t, "/usr/sbin/ip", strings.Fields(command)...)
+	}
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	// systemd-resolved asks the servers that it knows, and the agent those that are
+	// in here.
+	const upstream = "/run/systemd/resolve/resolv.conf"
+	resolv, err := os.ReadFile("/etc/resolv.conf")
+	if err != nil || !strings.Contains(string(resolv), "127.0.0.53") {
+		t.Fatalf("the VM does not use systemd-resolved: %v\n%s", err, resolv)
+	}
+	output(t, "/usr/bin/mount", "--bind", write("resolv.conf", "nameserver 127.0.0.1\n"), upstream)
+	t.Cleanup(func() { exec.Command("/usr/bin/umount", upstream).Run() })
+	background(t, nil, "/tmp/pebble-challtestsrv", "-dnsserver", "127.0.0.1:53", "-management", "127.0.0.1:8055",
+		"-defaultIPv4", "", "-defaultIPv6", "", "-http01", "", "-https01", "", "-tlsalpn01", "", "-doh", "")
+
+	certificate, err := agent.SelfSigned([]string{"localhost"}, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	both := write("pebble.pem", string(certificate))
+	config := write("pebble.json", fmt.Sprintf(`{"pebble": {
+		"listenAddress": "127.0.0.1:14000", "managementListenAddress": "127.0.0.1:15000",
+		"certificate": %q, "privateKey": %q, "httpPort": 80, "tlsPort": 443, "keyAlgorithm": "ecdsa",
+		"domainBlocklist": [%q], "retryAfter": {"authz": 1, "order": 1},
+		"profiles": {"default": {"description": "90 days", "validityPeriod": 7776000}}}}`, both, both, refusedName))
+	background(t, []string{"PEBBLE_VA_NOSLEEP=1", "PEBBLE_WFE_NONCEREJECT=0"}, "/tmp/pebble", "-config", config, "-dnsserver", "127.0.0.1:53")
+	eventually(t, "the DNS server answers", func() bool {
+		return tellDNS("add-a", map[string]any{"host": "x.test.", "addresses": []string{elsewhere}}) == nil
+	})
+	eventually(t, "Pebble answers", func() bool { conn, err := net.Dial("tcp", "127.0.0.1:14000"); return err == nil && conn.Close() == nil })
+
+	// certbot must trust Pebble's own certificate.
+	block, _ := pem.Decode(certificate)
+	if err := os.WriteFile("/usr/local/share/ca-certificates/pebble.crt", pem.EncodeToMemory(block), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/sbin/update-ca-certificates")
+	if err := os.MkdirAll("/etc/simple-panel", 0o711); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("/etc/simple-panel/acme-server", []byte(pebbleURL+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	res, err := client.Get("https://127.0.0.1:15000/roots/0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	root, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(root) {
+		t.Fatalf("no root certificate: %s", root)
+	}
+	return pool
+}
+
+// background runs a program until the test ends. Its output is shown if the test
+// fails.
+func background(t *testing.T, env []string, name string, args ...string) {
+	t.Helper()
+	cmd := exec.Command(name, args...)
+	cmd.Env = append(os.Environ(), env...)
+	var out lockedBuffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cmd.Process.Kill()
+		cmd.Wait()
+		if t.Failed() {
+			lines := strings.Split(out.String(), "\n")
+			t.Logf("%s:\n%s", name, strings.Join(lines[max(0, len(lines)-60):], "\n"))
+		}
+	})
+}
+
+func tellDNS(what string, request map[string]any) error {
+	body, err := json.Marshal(request)
+	if err != nil {
+		return err
+	}
+	res, err := http.Post(challtest+what, "application/json", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s: %s", what, res.Status)
+	}
+	return nil
+}
+
+// points sets the A record of a name, and its AAAA record if there is a second
+// address.
+func points(t *testing.T, name string, addresses ...string) {
+	t.Helper()
+	for i, kind := range []string{"a", "aaaa"} {
+		if err := tellDNS("clear-"+kind, map[string]any{"host": name + "."}); err != nil {
+			t.Fatal(err)
+		}
+		if i < len(addresses) {
+			if err := tellDNS("add-"+kind, map[string]any{"host": name + ".", "addresses": addresses[i : i+1]}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// served returns the certificate that nginx has for a name at a port.
+func served(t *testing.T, name, port string) *x509.Certificate {
+	t.Helper()
+	conn, err := tls.Dial("tcp", publicIP+":"+port, &tls.Config{ServerName: name, InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatalf("https://%s:%s: %v", name, port, err)
+	}
+	defer conn.Close()
+	return conn.ConnectionState().PeerCertificates[0]
+}
+
+// trusts reports whether a browser that knows the authority accepts a name.
+func trusts(roots *x509.CertPool, name, port string) bool {
+	conn, err := tls.Dial("tcp", publicIP+":"+port, &tls.Config{ServerName: name, RootCAs: roots})
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
+func tlsState(t *testing.T, spec api.SiteSpec) api.TLSState {
+	t.Helper()
+	state, err := call[api.TLSState](t, api.OpTLSStatus, api.SiteRef{Domain: spec.Domain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+func order(t *testing.T, spec api.SiteSpec) error {
+	t.Helper()
+	_, err := call[struct{}](t, api.OpTLSIssue, api.SiteRef{Domain: spec.Domain})
+	return err
+}
+
+func checkRedirect(t *testing.T, name string, want bool) {
+	t.Helper()
+	eventually(t, fmt.Sprintf("the redirect of %s is %v", name, want), func() bool {
+		a, err := request("http://"+name+"/x?y=z", nil)
+		return err == nil && (a.status == 301 && a.header.Get("Location") == "https://"+name+"/x?y=z") == want
+	})
+}
+
+func installCertbot(t *testing.T) {
+	t.Helper()
+	stopDailyApt(t)
+	aptGet(t, "update")
+	aptGet(t, "install", "--no-install-recommends", "certbot", "nftables")
+	output(t, "/usr/bin/systemctl", "stop", "certbot.timer") // the test renews
+}
+
+func TestTLSForSites(t *testing.T) {
+	needWebBase(t)
+	installCertbot(t)
+	a := webServer(t)
+	roots := internet(t)
+	spec := phpSpec(t, "a.test", "8.4")
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	points(t, "a.test", elsewhere)
+
+	// The DNS is wrong: the site works, and nobody asks the authority.
+	mustApply(t, spec)
+	put(t, spec, "public/index.php", "<?php echo 'fine';")
+	eventually(t, "the site answers", func() bool { a, err := request("https://a.test/", nil); return err == nil && a.body == "fine" })
+	const mismatch = "a.test points to 203.0.113.5, this server is 198.51.100.7"
+	if state := tlsState(t, spec); state.Names[0].Problem != mismatch || state.Certificate.Source != api.TLSSelfSigned {
+		t.Errorf("state %+v", state)
+	}
+	if err := order(t, spec); err == nil || !strings.Contains(err.Error(), "conflict: "+mismatch) {
+		t.Errorf("order: %v", err)
+	}
+	points(t, "a.test", publicIP, "2001:db8:5::8")
+	if err := order(t, spec); err == nil || !strings.Contains(err.Error(), "a.test points to 2001:db8:5::8, this server is "+publicIPv6) {
+		t.Errorf("order with a wrong AAAA record: %v", err)
+	}
+	if exists("/var/log/letsencrypt/letsencrypt.log")() {
+		t.Error("certbot was run")
+	}
+
+	// The right DNS.
+	points(t, "a.test", publicIP, publicIPv6)
+	if err := order(t, spec); err != nil {
+		t.Fatalf("order: %v\n%s", err, a.logged())
+	}
+	eventually(t, "a browser trusts the site", func() bool { return trusts(roots, "a.test", "443") })
+	checkRedirect(t, "a.test", true)
+	checkHealthy(t, spec)
+	if a := get(t, "http://a.test/.well-known/acme-challenge/none"); a.status != 404 {
+		t.Errorf("the path for challenges: %d", a.status)
+	}
+	if a := get(t, "https://a.test/"); a.body != "fine" {
+		t.Errorf("https: %d %q", a.status, a.body)
+	}
+
+	// An alias, whose DNS follows later. The old certificate stays in use, and the
+	// agent gets another one by itself.
+	first := served(t, "a.test", "443")
+	points(t, "www.a.test", elsewhere)
+	spec.Aliases = []ident.Domain{parse(t, ident.ParseDomain, "www.a.test")}
+	mustApply(t, spec)
+	checkRedirect(t, "a.test", false)
+	if !served(t, "a.test", "443").Equal(first) {
+		t.Error("the certificate was replaced")
+	}
+	points(t, "www.a.test", publicIP)
+	a.signal(t, syscall.SIGTERM)
+	a = startAgent(t) // begins to look after a few seconds
+	within(t, 90*time.Second, "the alias is trusted", func() bool { return trusts(roots, "www.a.test", "443") })
+	checkRedirect(t, "www.a.test", true)
+	checkHealthy(t, spec)
+
+	checkFloatingAddress(t, roots)
+	checkFailedOrders(t, &a, spec, roots)
+	checkRenewal(t, spec, roots)
+	checkKilledOrder(t, &a, roots)
+	checkUpload(t, spec)
+
+	mustDelete(t, spec)
+	for _, path := range []string{"/etc/letsencrypt/renewal/sp-a.test.conf", "/etc/letsencrypt/live/sp-a.test", "/etc/letsencrypt/archive/sp-a.test", "/etc/simple-panel/tls/a.test"} {
+		if exists(path)() {
+			t.Errorf("%s is left", path)
+		}
+	}
+	output(t, "/usr/sbin/nginx", "-t", "-q", "-c", "/etc/simple-panel/nginx/nginx.conf")
+
+	// The failed orders count for a new site of that name as well.
+	spec.Aliases, spec.TLS.Mode = nil, api.TLSLetsEncrypt
+	mustApply(t, spec)
+	if err := order(t, spec); err == nil || !strings.Contains(err.Error(), "3 orders have failed within an hour") {
+		t.Errorf("order for the site that was created again: %v", err)
+	}
+}
+
+func within(t *testing.T, limit time.Duration, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("not within %v: %s", limit, what)
+}
+
+// checkFloatingAddress maps an address to the server, as providers do outside of
+// it. The agent finds out by asking for its own file there.
+func checkFloatingAddress(t *testing.T, roots *x509.CertPool) {
+	t.Helper()
+	spec := phpSpec(t, "floating.test", "8.4")
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	points(t, "floating.test", floating)
+	output(t, "/usr/sbin/ip", "route", "add", "unreachable", floating+"/32")
+	mustApply(t, spec)
+	if problem := tlsState(t, spec).Names[0].Problem; problem != "floating.test points to "+floating+", this server is "+publicIP {
+		t.Errorf("before the address leads here: %q", problem)
+	}
+	output(t, "/usr/sbin/ip", "route", "del", "unreachable", floating+"/32")
+	output(t, "/usr/sbin/nft", "add", "table", "ip", "sp-test")
+	output(t, "/usr/sbin/nft", "add", "chain", "ip", "sp-test", "out", "{ type nat hook output priority -100; }")
+	output(t, "/usr/sbin/nft", "add", "rule", "ip", "sp-test", "out", "ip", "daddr", floating, "dnat", "to", publicIP)
+	if err := order(t, spec); err != nil {
+		t.Errorf("order: %v", err)
+	}
+	eventually(t, "a site behind a floating address is trusted", func() bool { return trusts(roots, "floating.test", "443") })
+	if name := tlsState(t, spec).Names[0]; name.Problem != "" || name.Warning != "" {
+		t.Errorf("state %+v", name)
+	}
+	mustDelete(t, spec)
+}
+
+// checkFailedOrders has the authority refuse a certificate. The site keeps its
+// own, and after three failures nobody asks again, not even a new agent.
+func checkFailedOrders(t *testing.T, a **agentProcess, spec api.SiteSpec, roots *x509.CertPool) {
+	t.Helper()
+	before := served(t, "a.test", "443")
+	points(t, refusedName, publicIP)
+	spec.Aliases = append(spec.Aliases, parse(t, ident.ParseDomain, refusedName))
+	mustApply(t, spec)
+	for range 2 {
+		if err := order(t, spec); err == nil || !strings.Contains(err.Error(), "Let's Encrypt") {
+			t.Errorf("order: %v", err)
+		}
+	}
+	count := func() int {
+		return strings.Count(output(t, "/usr/bin/journalctl", "--quiet", "--output=cat", "--identifier=simple-panel-certbot"), "Ordering a certificate for ")
+	}
+	orders := count()
+	(*a).signal(t, syscall.SIGKILL)
+	*a = startAgent(t)
+	if err := order(t, spec); err == nil || !strings.Contains(err.Error(), "3 orders have failed within an hour") {
+		t.Errorf("the fourth order: %v", err)
+	}
+	if n := count(); n != orders {
+		t.Errorf("certbot was run %d more times", n-orders)
+	}
+	if !served(t, "a.test", "443").Equal(before) || !trusts(roots, "a.test", "443") {
+		t.Error("the site has lost its certificate")
+	}
+	t.Logf("state after the failures: %+v", tlsState(t, spec))
+	spec.Aliases = spec.Aliases[:1]
+	mustApply(t, spec)
+	checkRedirect(t, "a.test", true)
+}
+
+// checkRenewal has certbot renew, as its timer does, while the agent works.
+func checkRenewal(t *testing.T, spec api.SiteSpec, roots *x509.CertPool) {
+	t.Helper()
+	before, pid := served(t, "a.test", "443"), property(t, "nginx.service", "MainPID")
+	failures := probe(t, "https://a.test/", "fine")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		other := phpSpec(t, "other.test", "8.4")
+		for i := range 6 {
+			other.PHP.MemoryMB = 128 + i
+			if _, err := call[struct{}](t, api.OpSiteApply, other); err != nil {
+				t.Errorf("apply during the renewal: %v", err)
+			}
+		}
+	}()
+	out := output(t, "/usr/bin/certbot", "renew", "--cert-name", "sp-a.test", "--force-renewal", "--no-random-sleep-on-renew")
+	<-done
+	eventually(t, "nginx has the renewed certificate", func() bool { return !served(t, "a.test", "443").Equal(before) })
+	if t.Failed() {
+		t.Logf("certbot renew:\n%s", out)
+	}
+	if n := failures(); n > 0 {
+		t.Errorf("%d requests failed during the renewal", n)
+	}
+	if !trusts(roots, "www.a.test", "443") {
+		t.Error("nobody trusts the renewed certificate")
+	}
+	if now := property(t, "nginx.service", "MainPID"); now != pid {
+		t.Errorf("nginx was restarted, not reloaded: %s, then %s", pid, now)
+	}
+	checkHealthy(t, spec)
+	// The sites go on after the panel was removed, and so do their renewals.
+	const program = "/usr/bin/simple-panel"
+	if err := os.Rename(program, program+".away"); err != nil {
+		t.Fatal(err)
+	}
+	before = served(t, "a.test", "443")
+	// If nginx refuses its configuration, for whatever reason, the certificate stays.
+	const pemPath, broken = "/etc/simple-panel/tls/a.test/letsencrypt.pem", "/etc/nginx/simple-panel.d/other.test/broken.conf"
+	old, err := os.ReadFile(pemPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(broken), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(broken, []byte("nonsense;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refused, _ := exec.Command("/usr/bin/certbot", "renew", "--cert-name", "sp-a.test", "--force-renewal", "--no-random-sleep-on-renew").CombinedOutput()
+	if now, err := os.ReadFile(pemPath); err != nil || !bytes.Equal(now, old) || exists(pemPath+".old")() || exists(pemPath+".new")() {
+		t.Errorf("the hook has not put the certificate back: %v\n%s", err, refused)
+	}
+	if err := os.Remove(broken); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/certbot", "renew", "--cert-name", "sp-a.test", "--force-renewal", "--no-random-sleep-on-renew")
+	eventually(t, "nginx has the certificate renewed without the panel", func() bool { return !served(t, "a.test", "443").Equal(before) })
+	if err := os.Rename(program+".away", program); err != nil {
+		t.Fatal(err)
+	}
+	checkHealthy(t, spec)
+	conf, err := os.ReadFile("/etc/letsencrypt/renewal/sp-a.test.conf")
+	if err != nil || strings.Contains(string(conf), "directory_hooks") || !strings.Contains(string(conf), "server = "+pebbleURL) {
+		t.Errorf("configuration of the renewal: %v\n%s", err, conf)
+	}
+}
+
+// checkKilledOrder kills the agent while certbot runs for a new site.
+func checkKilledOrder(t *testing.T, a **agentProcess, roots *x509.CertPool) {
+	t.Helper()
+	spec := phpSpec(t, "killed.test", "8.4")
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	points(t, "killed.test", publicIP)
+	if !killWhen(t, *a, func() bool { return exec.Command("/usr/bin/pgrep", "--full", "certbot certonly").Run() == nil },
+		func() { call[struct{}](t, api.OpSiteApply, spec) }) {
+		t.Error("the order was faster")
+	}
+	output(t, "/usr/sbin/nginx", "-t", "-q", "-c", "/etc/simple-panel/nginx/nginx.conf")
+	put(t, spec, "public/index.php", "<?php echo 'alive';")
+	for _, target := range []string{"http://killed.test/", "https://killed.test/"} {
+		eventually(t, target+" answers after the agent was killed", func() bool { a, err := request(target, nil); return err == nil && a.body == "alive" })
+	}
+	*a = startAgent(t)
+	if state := status(t, spec); state.Attention != "" || len(state.Drift) > 0 {
+		t.Errorf("status %+v", state)
+	}
+	// certbot may have ended the order without the agent, which then finds the
+	// certificate. Otherwise the user does not have to wait for the next one.
+	time.Sleep(5 * time.Second)
+	if err := order(t, spec); err != nil {
+		t.Errorf("order: %v", err)
+	}
+	eventually(t, "the site is trusted", func() bool { return trusts(roots, "killed.test", "443") })
+	mustDelete(t, spec)
+}
+
+func checkUpload(t *testing.T, spec api.SiteSpec) {
+	t.Helper()
+	mine, err := agent.SelfSigned([]string{"a.test", "www.a.test"}, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := bytes.Index(mine, []byte("-----BEGIN PRIVATE KEY-----"))
+	secret := strings.Split(string(mine[i:]), "\n")[1]
+	res, err := call[api.TLSUploaded](t, api.OpTLSUpload, api.TLSUpload{Domain: spec.Domain, Certificate: string(mine[:i]), Key: string(mine[i:])})
+	if err != nil || res.Refusal != "" {
+		t.Fatalf("upload: %+v, %v", res, err)
+	}
+	eventually(t, "nginx has the uploaded certificate", func() bool { return agent.Fingerprint(served(t, "a.test", "443")) == res.Certificate.Fingerprint })
+	spec.TLS.Mode = api.TLSCustom
+	mustApply(t, spec)
+	checkHealthy(t, spec)
+	checkRedirect(t, "a.test", false) // it is self-signed
+
+	files, _ := exec.Command("/usr/bin/grep", "-rlF", "--", secret, "/etc", "/var/lib/simple-panel", "/var/log", "/var/cache", "/run").Output()
+	if got := strings.TrimSpace(string(files)); got != "/etc/simple-panel/tls/a.test/custom.pem" {
+		t.Errorf("files with the private key: %q", got)
+	}
+	if strings.Contains(output(t, "/usr/bin/journalctl", "--quiet", "--no-pager"), secret) {
+		t.Error("the journal has the private key")
+	}
+	if a := asSite(t, spec, "cat /etc/simple-panel/tls/a.test/custom.pem"); strings.Contains(a, secret) || !strings.Contains(a, "Permission denied") {
+		t.Errorf("the user of the site can read the key: %s", a)
+	}
+}
+
+// TestSetupTLSDomain is about the certificate of the panel itself.
+func TestSetupTLSDomain(t *testing.T) {
+	freshInstall(t)
+	stopDailyApt(t)
+	outsideNetwork(t)
+	roots := internet(t)
+	points(t, "panel.test", publicIP)
+	_, public := newKey(t, "admin")
+	out := mustRun(t, "setup", "--non-interactive", "--domain", "panel.test", "--email", "admin@example.com", "--admin-key", public)
+	stopDailyApt(t) // the setup has turned it on, and it may upgrade systemd meanwhile
+	t.Logf("simple-panel setup:\n%s", out)
+	if !strings.Contains(string(out), "The certificate of Let's Encrypt covers panel.test.") || strings.Contains(string(out), "self-signed, so") {
+		t.Error("the setup did not get a certificate")
+	}
+	if !trusts(roots, "panel.test", "8443") {
+		t.Error("nobody trusts the panel")
+	}
+	checkDomain(t)
+	checkPanelNames(t, out.gate(t), "panel.test")
+	before := etc(t)
+	mustRun(t, "setup", "--non-interactive")
+	if changed := different(before, etc(t)); len(changed) > 0 {
+		t.Errorf("the second setup changed %v", changed)
+	}
+
+	checkNginxUpdate(t)
+
+	// Renewed like those of the sites, by the hook.
+	old := served(t, "panel.test", "8443")
+	output(t, "/usr/bin/certbot", "renew", "--cert-name", "sp-panel.test", "--force-renewal", "--no-random-sleep-on-renew")
+	eventually(t, "the panel has the renewed certificate", func() bool { return !served(t, "panel.test", "8443").Equal(old) })
+
+	// A domain of a site.
+	site := phpSpec(t, "shop.test", "8.4")
+	mustApply(t, site)
+	before = etc(t)
+	if text, err := simplePanel("domain", "Shop.test."); err == nil || !strings.Contains(text, "shop.test belongs to the site shop.test") {
+		t.Errorf("the domain of a site: %v\n%s", err, text)
+	}
+	if changed := different(before, etc(t)); len(changed) > 0 {
+		t.Errorf("the refused domain changed %v", changed)
+	}
+
+	// Another one, whose DNS is not right yet.
+	points(t, "new.test", elsewhere)
+	out = mustRun(t, "domain", "new.test")
+	t.Logf("simple-panel domain:\n%s", out)
+	for _, want := range []string{"new.test points to 203.0.113.5, this server is 198.51.100.7", "https://new.test:8443/", "Warning"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("no %q", want)
+		}
+	}
+	b := newBrowser(clientIP(8))
+	for name, want := range map[string]int{"new.test": 401, serverIP: 401, "panel.test": 421} {
+		if a := b.get(t, "https://"+name+":8443/"); a.status != want {
+			t.Errorf("https://%s:8443/: %d, want %d", name, a.status, want)
+		}
+	}
+	if want := out.find(t, `^ +((?:[0-9A-F]{2}:){31}[0-9A-F]{2})$`); b.peer != want {
+		t.Errorf("the certificate has the fingerprint %s, the command shows %s", b.peer, want)
+	}
+	if a := b.get(t, "http://new.test/"); a.status != 302 || a.header.Get("Location") != "https://new.test:8443/" {
+		t.Errorf("port 80: %d %s", a.status, a.header.Get("Location"))
+	}
+	points(t, "new.test", publicIP)
+	if out := mustRun(t, "domain", "new.test"); !strings.Contains(string(out), "covers new.test") || !trusts(roots, "new.test", "8443") {
+		t.Errorf("with the right DNS:\n%s", out)
+	}
+	// The previous one is free for a site, and the agent forgets its certificate.
+	mustApply(t, phpSpec(t, "panel.test", "8.4"))
+	mustDelete(t, phpSpec(t, "panel.test", "8.4"))
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	within(t, time.Minute, "the certificate of the previous domain is gone", missing("/etc/letsencrypt/renewal/sp-panel.test.conf"))
+	if !exists("/etc/letsencrypt/renewal/sp-new.test.conf")() {
+		t.Error("the certificate of the panel was deleted")
+	}
+}
+
+// checkNginxUpdate starts the agent on a server whose nginx runs with what an earlier
+// version wrote. nginx compares the shared memory that it has with what it is to
+// have, which "nginx -t" cannot do, so it must have loaded the old files.
+func checkNginxUpdate(t *testing.T) {
+	t.Helper()
+	const conf, panel, vhost = "/etc/simple-panel/nginx/nginx.conf", agent.PanelVhost, "/etc/simple-panel/nginx/sites/old.test.conf"
+	static := func(name string) api.SiteSpec {
+		spec := phpSpec(t, name, "8.4")
+		spec.Kind, spec.PHP = api.KindStatic, nil
+		return spec
+	}
+	answers := func(spec api.SiteSpec) {
+		t.Helper()
+		name := spec.Domain.String()
+		put(t, spec, "public/index.html", "home of "+name)
+		eventually(t, name+" is served", func() bool {
+			a, err := request("http://"+name+"/", nil)
+			return err == nil && a.body == "home of "+name
+		})
+	}
+	old := static("old.test")
+	mustApply(t, old)
+	answers(old)
+
+	for _, edit := range []struct{ path, pattern, with string }{
+		{conf, `(?m)^    limit_conn_zone \$limited_(?:site|visitor) .*\n`, ""},
+		{vhost, `limit_conn site_requests `, "limit_conn sites "},
+		{vhost, `limit_conn site_visitors `, "limit_conn visitors "},
+		{panel, `(?m)^(limit_\w+_zone) \$client_network `, "$1 $$binary_remote_addr "},
+		{panel, `\bpanel_rate\b`, "panel_requests"},
+		{panel, `\bpanel_visitors\b`, "panel_connections"},
+		{panel, `(?m)^    client_body_buffer_size .*\n`, ""},
+	} {
+		present, err := os.ReadFile(edit.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		earlier := regexp.MustCompile(edit.pattern).ReplaceAllString(string(present), edit.with)
+		if earlier == string(present) {
+			t.Fatalf("nothing to change in %s", edit.path)
+		}
+		if err := os.WriteFile(edit.path, []byte(earlier), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	output(t, "/usr/bin/systemctl", "restart", "nginx.service")
+	blocked := func() bool {
+		state, err := call[api.TLSState](t, api.OpTLSStatus, api.SiteRef{Domain: old.Domain})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state.UploadsBlocked != ""
+	}
+	if !blocked() {
+		t.Error("a key can be uploaded through the old virtual host of the panel")
+	}
+
+	updated := func(times int) {
+		t.Helper()
+		eventually(t, "the journal says that nginx was updated", func() bool {
+			return strings.Count(journalOf(t, agentUnit), "nginx has the configuration of this version now") == times
+		})
+	}
+	pid := property(t, "nginx.service", "MainPID")
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	eventually(t, "nginx has the configuration of this version", inFile(conf, "limit_conn_zone $limited_site "))
+	eventually(t, "so has the panel", inFile(panel, "client_body_buffer_size "))
+	updated(1)
+	if now := property(t, "nginx.service", "MainPID"); now != pid {
+		t.Errorf("nginx was restarted, not reloaded: %s, then %s", pid, now)
+	}
+	if blocked() {
+		t.Error("no key can be uploaded after the update")
+	}
+
+	// The site from before looks like one of this version, although nobody has applied
+	// it since.
+	checkHealthy(t, old)
+
+	// nginx really uses the new files: it serves that site and a new one.
+	answers(old)
+	fresh := static("fresh.test")
+	mustApply(t, fresh)
+	answers(fresh)
+	mustApply(t, old)
+	checkHealthy(t, old)
+	answers(old)
+
+	// Units from before IPAddressDeny. nginx has to be restarted for another one.
+	const unit = "/etc/systemd/system/nginx.service.d/simple-panel.conf"
+	present, err := os.ReadFile(unit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(unit, regexp.MustCompile(`(?m)^IPAddressDeny=.*\n`).ReplaceAll(present, nil), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	output(t, "/usr/bin/systemctl", "restart", "nginx.service")
+	if denied := property(t, "nginx.service", "IPAddressDeny"); denied != "" {
+		t.Fatalf("nginx has the new unit already: %q", denied)
+	}
+	pid = property(t, "nginx.service", "MainPID")
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	updated(2)
+	if now := property(t, "nginx.service", "MainPID"); now == pid || now == "0" {
+		t.Errorf("nginx was not restarted: %s, then %s", pid, now)
+	}
+	if denied := property(t, "nginx.service", "IPAddressDeny"); !strings.Contains(denied, "169.254.0.0/16") {
+		t.Errorf("nginx may reach %q", denied)
+	}
+	answers(old)
+	checkHealthy(t, old)
+	if log, err := os.ReadFile("/var/log/simple-panel/nginx/error.log"); err != nil || strings.Contains(string(log), "[emerg]") {
+		t.Errorf("log of nginx: %v\n%s", err, log)
+	}
+	mustDelete(t, old)
+	mustDelete(t, fresh)
+}
