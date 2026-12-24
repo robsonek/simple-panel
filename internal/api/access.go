@@ -19,6 +19,10 @@ const (
 	// a secret, so it must never go through the job queue.
 	OpSiteHashPassword = "site.hash-password"
 
+	// OpSiteCheckTarget takes a SiteTarget and returns a TargetVerdict. OpSiteApply refuses
+	// the same targets, unless the site has the target already.
+	OpSiteCheckTarget = "site.check-target"
+
 	// OpSiteCloudflare takes a SiteRef and returns a CloudflareNames.
 	OpSiteCloudflare = "site.cloudflare"
 )
@@ -206,6 +210,13 @@ func (r Redirect) check(names []ident.Domain) (target string, err error) {
 		return "", errors.New("it leads to itself")
 	}
 	return target, nil
+}
+
+// LeadsElsewhere reports whether a redirect of a site leads to another name than its domain. An
+// alias counts as another one: nobody knows whether its DNS leads to this server.
+func (r Redirect) LeadsElsewhere(domain ident.Domain) bool {
+	host, _, err := splitTarget(r.To)
+	return err != nil || host != "" && host != domain.String()
 }
 
 // splitTarget returns the host that a redirect leads to, or "" if that is the site

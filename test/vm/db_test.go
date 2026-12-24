@@ -251,7 +251,8 @@ func TestDatabases(t *testing.T) {
 	if form == nil {
 		t.Fatalf("no form for a new password: %s", page.body)
 	}
-	password := passwordOn(t, b.post(t, tab+"/password", url.Values{"version": {versionOn(t, page)}, "name": {"wp_site"}, "id": {form[1]}, "passwords": {form[2]}}))
+	question := b.post(t, tab+"/password", url.Values{"version": {versionOn(t, page)}, "name": {"wp_site"}, "id": {form[1]}, "passwords": {form[2]}})
+	password := passwordOn(t, b.confirm(t, tab+"/password", question, "gives the user wp_site of the database wp_site of one.test a new password"))
 	// The second site, whose database differs where the first has a _.
 	other, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{
 		Site: two.Domain, Name: parse(t, ident.ParseDBName, "wpxsite"), User: parse(t, ident.ParseDBName, "wpxsite"),
@@ -348,6 +349,35 @@ func TestDatabases(t *testing.T) {
 	})
 	if want := "75 1226\nlocalhost 1226\n127.0.0.1 1226\nthe other site connects"; limit != want {
 		t.Errorf("connections: %q, want %q", limit, want)
+	}
+
+	// With many databases, they share what one site can have. Nothing else about them changes.
+	limits := func() string {
+		return sql(t, "SELECT DISTINCT User, Host, max_user_connections FROM mysql.user WHERE User LIKE 'wp%' ORDER BY 1, 2")
+	}
+	for _, name := range []string{"wp_3", "wp_4"} {
+		if _, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: one.Domain, Name: parse(t, ident.ParseDBName, name), User: parse(t, ident.ParseDBName, name)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := limits(); strings.Count(got, "\t50") != 8 || strings.Count(got, "wpxsite\t127.0.0.1\t75") != 1 || strings.Count(got, "\n") != 9 {
+		t.Errorf("limits with four databases:\n%s", got)
+	}
+	for _, how := range []string{"socket", "tcp"} {
+		if out := client(t, one, how, "wp_site", password, "SELECT 1;"); strings.TrimSpace(out) != "1" {
+			t.Errorf("%s: the password from before: %q", how, out)
+		}
+	}
+	if out := get(t, "http://one.test/limit.php").body; !strings.HasPrefix(out, "50 1226\n") {
+		t.Errorf("connections with four databases: %q", out)
+	}
+	for _, name := range []string{"wp_3", "wp_4"} {
+		if _, err := call[any](t, api.OpDBDrop, api.DBDrop{Site: one.Domain, Name: parse(t, ident.ParseDBName, name), ID: idOf(t, one, name)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := limits(); strings.Count(got, "\t75") != 6 {
+		t.Errorf("limits with two databases again:\n%s", got)
 	}
 
 	// What somebody else has made is left alone.

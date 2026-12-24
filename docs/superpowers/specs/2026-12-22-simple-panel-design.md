@@ -62,7 +62,7 @@ Trzy warstwy, w kolejności, w jakiej spotyka je przeglądarka:
 
 1. **Port 8443 z TLS**, limit zapytań na adres IP, opcjonalna lista dozwolonych adresów (domyślnie wyłączona).
 2. **Bramka nginx (Basic Auth)**, domyślnie włączona. Hasło losuje instalator, co najmniej 24 znaki. Zapytanie bez niego nie dociera do kodu panelu. Wyjątków nie ma, także dla plików statycznych. Przy losowym haśle wystarcza skrót SHA-512 crypt, którego sprawdzenie przy każdym zapytaniu jest tanie.
-3. **Konto w panelu**: hasło (Argon2id) i obowiązkowe TOTP, kody zapasowe, sesja w ciasteczku `Secure`, `HttpOnly`, `SameSite=Strict`, ochrona CSRF, wygasanie po bezczynności. Operacje niszczące wymagają ponownego podania kodu.
+3. **Konto w panelu**: hasło (Argon2id) i obowiązkowe TOTP, kody zapasowe, sesja w ciasteczku `Secure`, `HttpOnly`, `SameSite=Strict`, ochrona CSRF, wygasanie po bezczynności. Operacje niszczące wymagają ponownego podania kodu, tak samo operacje, które dają komuś trwały dostęp albo otwierają stronę: klucz SSH, zadanie cron, nowe hasło bazy, hasło strony, własny certyfikat, cel reverse proxy, rodzaj strony i jej katalog publiczny. Kod trzeba podać za każdym razem, bez zapamiętywania.
 
 fail2ban blokuje adresy po błędach obu logowań. Gdy ktoś zgubi dostęp, root na serwerze używa `simple-panel access reset` (bramka) albo `simple-panel user reset <login>` (konto).
 
@@ -100,7 +100,7 @@ Ryzyko, które zostaje: kto przejmie proces `serve`, może zlecać dozwolone ope
 
 ## Funkcje: etap 1
 
-- **Strony**: PHP (ustawienia: ogólne, WordPress, Laravel), statyczna, reverse proxy. Dodanie, wyłączenie i usunięcie, aliasy, przekierowania, katalog publiczny (np. `public` lub `current/public`), HTTP/3, ruch tylko z Cloudflare, hasło na stronę, blokada adresów IP. Każda strona ma własnego użytkownika systemowego i katalog `/var/www/<domena>`. Procesy strony (PHP, zadania cron, sesje SSH) nie mogą nasłuchiwać na żadnym porcie, więc aplikacja, do której kieruje reverse proxy, działa jako osobna usługa, a nie jako proces strony. Numery użytkowników od 20000 do 29999 są zarezerwowane dla stron: jądro nie pozwala im otwierać portów, więc inny użytkownik serwera nie powinien mieć takiego numeru.
+- **Strony**: PHP (ustawienia: ogólne, WordPress, Laravel), statyczna, reverse proxy. Dodanie, wyłączenie i usunięcie, aliasy, przekierowania, katalog publiczny (np. `public` lub `current/public`), HTTP/3, ruch tylko z Cloudflare, hasło na stronę, blokada adresów IP. Każda strona ma własnego użytkownika systemowego i katalog `/var/www/<domena>`. Procesy strony (PHP, zadania cron, sesje SSH) nie mogą wybrać portu, na którym nasłuchują (port 0, dla którego numer dobiera jądro, jest dozwolony), więc aplikacja, do której kieruje reverse proxy, działa jako osobna usługa, a nie jako proces strony. Numery użytkowników od 20000 do 29999 są zarezerwowane dla stron: jądro nie pozwala im otwierać portów, więc inny użytkownik serwera nie powinien mieć takiego numeru.
 - **PHP**: wiele wersji naraz, wybór dla każdej strony, osobny proces PHP-FPM. Instalacja wersji z listy; niewspierane oznaczone ostrzeżeniem. Zmiana wybranych ustawień: `memory_limit`, limit wysyłki, `max_execution_time`, `max_input_vars`, liczba procesów.
 - **Certyfikaty**: Let's Encrypt przez HTTP-01 z odnawianiem, własny certyfikat, samopodpisany do czasu ustawienia DNS.
 - **Bazy**: MariaDB z mariadb.org, bazy i użytkownicy przypisani do strony, zmiana hasła. Dostęp tylko lokalny.

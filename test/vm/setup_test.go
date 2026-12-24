@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"maps"
@@ -117,6 +118,9 @@ type browser struct {
 	gate       string // user:password for the gate, or ""
 	proto      string // of the last answer
 	peer       string // SHA-256 of the certificate
+
+	totp auth.TOTP // of whoever has signed in
+	used string    // the last code
 }
 
 func newBrowser(from string) *browser {
@@ -229,10 +233,31 @@ func (b *browser) createAccount(t *testing.T, link, login string) auth.TOTP {
 // signIn waits for the next code, because each works once.
 func (b *browser) signIn(t *testing.T, login string, totp auth.TOTP) {
 	t.Helper()
-	a := b.post(t, "/login", url.Values{"login": {login}, "password": {accountPassword}, "code": {totp.Code(time.Now().Add(30 * time.Second))}})
+	b.totp, b.used = totp, totp.Code(time.Now().Add(30*time.Second))
+	a := b.post(t, "/login", url.Values{"login": {login}, "password": {accountPassword}, "code": {b.used}})
 	if a.status != http.StatusSeeOther {
 		t.Fatalf("login: %d\n%s", a.status, a.body)
 	}
+}
+
+var hiddenField = regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)">`)
+
+// confirm answers the question that a page asks before it does something, with a new code. It
+// waits for that, because each works once. want is what the question has to say.
+func (b *browser) confirm(t *testing.T, path string, question answer, want string) answer {
+	t.Helper()
+	if question.status != 200 || !strings.Contains(question.body, `name="confirm_code"`) || !strings.Contains(html.UnescapeString(question.body), want) {
+		t.Fatalf("no question with %q: %d %s", want, question.status, question.body)
+	}
+	form := url.Values{}
+	for _, field := range hiddenField.FindAllStringSubmatch(question.body, -1) {
+		form.Add(html.UnescapeString(field[1]), html.UnescapeString(field[2]))
+	}
+	code := func() string { return b.totp.Code(time.Now().Add(30 * time.Second)) }
+	within(t, time.Minute, "there is a new code", func() bool { return code() != b.used })
+	b.used = code()
+	form.Set("confirm_code", b.used)
+	return b.post(t, path, form)
 }
 
 // setupOutput is what "simple-panel setup" printed.

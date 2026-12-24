@@ -33,14 +33,14 @@ type sshPanel struct {
 func newSSHPanel(t *testing.T) *sshPanel {
 	t.Helper()
 	p := &sshPanel{panel: sitesPanel(t), port: 22}
-	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		switch op {
 		case api.OpPHPList:
 			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
 		case api.OpSiteStatus:
-			return api.SiteState{Exists: true}, nil
+			return p.siteState(req), nil
 		case api.OpServerStatus:
 			return api.ServerStatus{SSH: api.SSHStatus{Port: p.port}}, nil
 		case api.OpSSHKeysStatus:
@@ -86,7 +86,7 @@ func (p *sshPanel) lastJob() (store.Job, string) {
 // add adds a key, which the server then has.
 func (p *sshPanel) add(path, name, key string) {
 	p.t.Helper()
-	res := p.change(p.get(path), path, "key_name", name, "public_key", key)
+	res := p.confirmed(p.get(path), path, "key_name", name, "public_key", key)
 	if res.StatusCode != 303 {
 		p.t.Fatalf("add: %d %s", res.StatusCode, res.text())
 	}
@@ -95,7 +95,9 @@ func (p *sshPanel) add(path, name, key string) {
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	p.onServer(func() { p.keysState.Fingerprints = append(p.keysState.Fingerprints, parsed.Fingerprint()) })
+	p.onServer(func() {
+		p.keysState.Keys = append(p.keysState.Keys, api.PresentKey{ID: parsed.Fingerprint(), Name: name})
+	})
 }
 
 func TestSSHTabOfEveryKindOfSite(t *testing.T) {
@@ -199,6 +201,18 @@ func TestAddAnSSHKey(t *testing.T) {
 
 	// The comment is the name of a key without one.
 	res := p.change(page, path, "key_name", "", "public_key", "  "+keyOfOla+" ola@laptop\n")
+	wantText(t, "the question", res, "lets the SSH key ola@laptop (ED25519, "+printOla+") in to a.example as the user "+site.Spec.User.String(), "Another password for the panel does not end that")
+	if p.jobs() != jobs || len(p.keys(site).Keys) != 0 {
+		t.Fatal("a key without a code")
+	}
+	// A wrong code keeps the question with everything in it.
+	wrong := res.form(path)
+	wrong.Set(codeField, "123456")
+	if again := p.submit(path, wrong); again.StatusCode != 422 || again.form(path).Get("public_key") != res.form(path).Get("public_key") || !strings.HasPrefix(again.errorAt(codeField), "Wrong code") {
+		t.Errorf("a wrong code: %d %q", again.StatusCode, again.errorAt(codeField))
+	}
+	question := res
+	res = p.confirm(res)
 	job, payload := p.lastJob()
 	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpSSHKeysApply {
 		t.Fatalf("%d %q, job %+v", res.StatusCode, res.Header.Get("Location"), job)
@@ -219,6 +233,9 @@ func TestAddAnSSHKey(t *testing.T) {
 	res = p.change(page, path, "key_name", "Jan", "public_key", keyOfJan)
 	if form := res.form(path); res.StatusCode != 409 || form.Get("key_name") != "Jan" || form.Get("public_key") != keyOfJan {
 		t.Errorf("an old form: %d %v", res.StatusCode, form)
+	}
+	if res := p.confirm(question); res.StatusCode != 409 || len(p.keys(site).Keys) != 1 {
+		t.Errorf("an old question: %d", res.StatusCode)
 	}
 	// The same key once more.
 	res = p.change(p.get(path), path, "key_name", "again", "public_key", keyOfOla+" other")
@@ -310,10 +327,29 @@ func TestSSHTabComparesWithTheServer(t *testing.T) {
 	wantText(t, "missing", missing, "not on the server")
 	missing.form(path + "/apply")
 
-	p.onServer(func() { p.keysState.Fingerprints = []string{printOla, "SHA256:other"} })
+	p.onServer(func() {
+		p.keysState.Keys = []api.PresentKey{{ID: printOla, Name: "Ola"}, {ID: "SHA256:other", Name: "robot"}}
+	})
 	more := p.get(path)
-	wantText(t, "more", more, "still lets in 1 key that is not in the list")
-	more.form(path + "/apply")
+	wantText(t, "more", more, "also lets in a key that the panel does not know", "robot", "SHA256:other")
+	if strings.Contains(more.body, `action="`+path+`/apply"`) {
+		t.Error("applying the keys again would not change that")
+	}
+	unlisted := path + "/unlisted/delete"
+	question := p.submit(unlisted, more.form(unlisted))
+	wantText(t, "the question", question, "deletes the SSH key robot (SHA256:other) of a.example, which only the server has", "sessions of the site end")
+	if res := p.confirm(question); res.StatusCode != 303 {
+		t.Fatalf("delete: %d %s", res.StatusCode, res.text())
+	}
+	if job, payload := p.lastJob(); job.Op != api.OpSSHKeysApply || !strings.Contains(payload, `"Remove":["SHA256:other"]`) || !strings.Contains(payload, "Ola") {
+		t.Errorf("request %s", payload)
+	}
+	p.finish(store.JobSucceeded, "")
+	for _, key := range []string{printOla, "SHA256:nobody", ""} {
+		if res := p.post(unlisted, "ssh_version", p.get(path).form(unlisted).Get("ssh_version"), "key", key); res.StatusCode != 404 {
+			t.Errorf("key %q: %d", key, res.StatusCode)
+		}
+	}
 
 	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("x", nil) })
 	wantText(t, "no agent", p.get(path), "Ola", "could not check")

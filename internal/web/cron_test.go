@@ -24,14 +24,14 @@ type cronPanel struct {
 func newCronPanel(t *testing.T) *cronPanel {
 	t.Helper()
 	p := &cronPanel{panel: sitesPanel(t), cronState: api.CronStatus{Zone: "Europe/Warsaw"}}
-	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		switch op {
 		case api.OpPHPList:
 			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
 		case api.OpSiteStatus:
-			return api.SiteState{Exists: true}, nil
+			return p.siteState(req), nil
 		case api.OpCronStatus:
 			return p.cronState, nil
 		case api.OpCronOutput:
@@ -67,7 +67,7 @@ func (p *cronPanel) open(name string, fields ...string) (store.Site, string) {
 // add sends the form for a new job and ends the job that applies it.
 func (p *cronPanel) add(path, schedule, command string) {
 	p.t.Helper()
-	res := p.change(p.get(path), path, "schedule", schedule, "command", command)
+	res := p.confirmed(p.get(path), path, "schedule", schedule, "command", command)
 	if res.StatusCode != 303 {
 		p.t.Fatalf("add: %d %s", res.StatusCode, res.text())
 	}
@@ -137,6 +137,11 @@ func TestAddACronJob(t *testing.T) {
 
 	command := `date +%Y >> "a b"; echo '$(id)' <out>`
 	res := p.change(page, path, "preset", "*/5 * * * *", "schedule", "1 2 3 4 5", "command", "  "+command+" ")
+	wantText(t, "the question", res, "adds a cron job to a.example", "as the user sp_a_example", "Command: "+command, "Schedule: */5 * * * * (Every 5 minutes)")
+	if p.jobs() != jobs {
+		t.Fatal("a job without a code")
+	}
+	res = p.confirm(res)
 	job, payload := p.lastJob()
 	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpCronApply {
 		t.Fatalf("%d %q, job %+v", res.StatusCode, res.Header.Get("Location"), job)
@@ -231,6 +236,12 @@ func TestEditDisableRunAndDeleteACronJob(t *testing.T) {
 		t.Errorf("edit form %v", form)
 	}
 	res := p.change(edit, jobPath, "command", "backup --all", "schedule", "0 3 * * *")
+	wantText(t, "the question", res, "From then on: Command: backup --all Schedule: 0 3 * * * (Every day at 03:00). Until now: Command: backup Schedule: @daily")
+	if got := p.cron(site).Jobs[0]; got.Command != "backup" {
+		t.Fatalf("changed without a code: %+v", got)
+	}
+	question := res
+	res = p.confirm(res)
 	if res.StatusCode != 303 {
 		t.Fatalf("edit: %d %s", res.StatusCode, res.text())
 	}
@@ -241,6 +252,9 @@ func TestEditDisableRunAndDeleteACronJob(t *testing.T) {
 	// The form from before.
 	if res := p.change(edit, jobPath, "command", "old"); res.StatusCode != 409 {
 		t.Errorf("an old form: %d", res.StatusCode)
+	}
+	if res := p.confirm(question); res.StatusCode != 409 || p.cron(site).Jobs[0].Command != "backup --all" {
+		t.Errorf("an old question: %d", res.StatusCode)
 	}
 
 	page := p.get(path)
@@ -255,7 +269,11 @@ func TestEditDisableRunAndDeleteACronJob(t *testing.T) {
 	page = p.get(path)
 	wantText(t, "disabled", page, "Disabled", "Enable")
 
-	if res = p.submit(jobPath+"/run", page.form(jobPath+"/run")); res.StatusCode != 303 {
+	if res = p.submit(jobPath+"/run", page.form(jobPath+"/run")); !res.isQuestion() {
+		t.Fatalf("run without a code: %d %s", res.StatusCode, res.text())
+	}
+	wantText(t, "the question", res, "starts a cron job of a.example once now", "Command: backup --all")
+	if res = p.confirm(res); res.StatusCode != 303 {
 		t.Fatalf("run: %d %s", res.StatusCode, res.text())
 	}
 	queued, payload := p.lastJob()
@@ -267,6 +285,17 @@ func TestEditDisableRunAndDeleteACronJob(t *testing.T) {
 	if done := p.get(fmt.Sprintf("/jobs/%d", queued.ID)); !strings.Contains(done.body, `href="`+jobPath+`/output"`) {
 		t.Error("the job page does not lead to the output")
 	}
+
+	// To enable it needs a code, unlike the opposite.
+	res = p.submit(jobPath+"/enable", p.get(path).form(jobPath+"/enable"))
+	wantText(t, "the question", res, "enables a cron job of a.example", "backup --all")
+	if !res.isQuestion() || p.cron(site).Jobs[0].Enabled {
+		t.Fatalf("enabled without a code: %d", res.StatusCode)
+	}
+	if res = p.confirm(res); res.StatusCode != 303 || !p.cron(site).Jobs[0].Enabled {
+		t.Fatalf("enable: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
 
 	// A deletion needs a code.
 	res = p.submit(jobPath+"/delete", p.get(path).form(jobPath+"/delete"))
@@ -406,7 +435,7 @@ func TestCronPagesDoNotKeepTheSessionAlive(t *testing.T) {
 
 	p = newCronPanel(t)
 	_, path = p.open("a.example")
-	if res := p.change(p.get(path), path, "schedule", "@daily", "command", "true"); res.StatusCode != 303 {
+	if res := p.confirmed(p.get(path), path, "schedule", "@daily", "command", "true"); res.StatusCode != 303 {
 		t.Fatalf("%d", res.StatusCode)
 	}
 	p.wantSessionToEnd(polledEvery2s(t, p.get(path)))
@@ -477,7 +506,7 @@ func TestAConflictKeepsWhatWasTyped(t *testing.T) {
 	}
 	wantText(t, "edit", res, "changed meanwhile", "Edit a cron job")
 	// Sent again, from the current version.
-	if res = p.submit(jobPath, form); res.StatusCode != 303 {
+	if res = p.confirm(p.submit(jobPath, form)); res.StatusCode != 303 {
 		t.Errorf("again: %d %s", res.StatusCode, res.text())
 	}
 }
@@ -515,5 +544,71 @@ func TestUnknownTimeZone(t *testing.T) {
 	wantText(t, "unknown zone", page, "which could not be determined")
 	if strings.Contains(page.text(), "UTC") {
 		t.Errorf("UTC is claimed: %s", page.text())
+	}
+}
+
+// After a new installation the server still has the jobs from before. They are shown, and only go
+// when somebody says so.
+func TestCronJobsThatOnlyTheServerHas(t *testing.T) {
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	p.onServer(func() {
+		p.cronState.Jobs = []api.CronJobStatus{{ID: 7, Schedule: "@daily", Command: "backup <all>", Enabled: true}, {ID: 9, Schedule: "0 3 * * *", Command: "report"}}
+	})
+	page := p.get(path)
+	wantText(t, "the tab", page, "The panel knows no cron jobs of this site, but the server has some", "Only on the server", "backup <all>", "report", "go on running")
+	p.add(path, "@hourly", "new")
+	_, payload := p.lastJob()
+	if !strings.Contains(payload, `"Remove":[]`) {
+		t.Errorf("a new job deletes others: %s", payload)
+	}
+
+	action := path + "/7/delete"
+	res := p.submit(action, p.get(path).form(action))
+	wantText(t, "the question", res, "that only the server has", "backup <all>", "@daily")
+	// Another job may have got the number meanwhile, as far as anybody can tell.
+	form := res.form(action)
+	p.onServer(func() { p.cronState.Jobs[0].Command = "something else" })
+	unused := p.code()
+	form.Set(codeField, unused)
+	if again := p.submit(action, form); again.StatusCode != 409 || !strings.Contains(again.text(), "has changed since you have read it") || !strings.Contains(again.text(), "something else") {
+		t.Errorf("another job: %d %s", again.StatusCode, again.text())
+	} else {
+		form = again.form(action)
+	}
+	form.Set(codeField, unused)
+	if res = p.submit(action, form); res.StatusCode != 303 {
+		t.Fatalf("delete: %d %s", res.StatusCode, res.text())
+	}
+	job, payload := p.lastJob()
+	if !strings.Contains(payload, `"Remove":[7]`) || !strings.Contains(payload, `"Command":"new"`) {
+		t.Errorf("request %s", payload)
+	}
+	p.wantAudit(fmt.Sprintf("admin | cron.apply | a.example job 7 deleted: something else | %s | queued as job %d", clientIP, job.ID))
+	if waiting := p.get(path); strings.Contains(waiting.text(), "Only on the server") {
+		t.Error("a difference is shown while it is being applied")
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.post(path+"/8/delete", "cron_version", fmt.Sprint(p.cron(site).Version())); res.StatusCode != 404 {
+		t.Errorf("a job that nobody has: %d", res.StatusCode)
+	}
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("x", nil) })
+	if res := p.post(path+"/9/delete", "cron_version", fmt.Sprint(p.cron(site).Version())); res.StatusCode != 503 {
+		t.Errorf("without an answer: %d", res.StatusCode)
+	}
+}
+
+// The longest commands, every character encoded, fit into the form that a question sends.
+func TestTheLongestCommandCanBeConfirmed(t *testing.T) {
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	command := "echo " + strings.Repeat("'", 4091)
+	if err := ident.CheckCronCommand(command); err != nil {
+		t.Fatal(err)
+	}
+	p.add(path, "@daily", command)
+	jobPath := fmt.Sprintf("%s/%d", path, p.cron(site).Jobs[0].ID)
+	if res := p.confirmed(p.get(jobPath), jobPath, "command", command[:4095]+"~"); res.StatusCode != 303 {
+		t.Errorf("%d %.300s", res.StatusCode, res.text())
 	}
 }

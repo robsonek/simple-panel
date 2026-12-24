@@ -64,9 +64,11 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	a.Register(server)
 	ctx, cancel := context.WithCancel(ctx)
 	var background sync.WaitGroup
+	background.Go(func() { a.ReserveTargets(ctx) })
 	background.Go(func() {
 		a.UpdateNginxBase(ctx)
 		a.UpdateSSH(ctx)
+		a.ShareConnections(ctx)
 		background.Go(func() { a.WatchSSH(ctx) })
 		background.Go(func() { a.KeepCloudflare(ctx) })
 		a.KeepCertificates(ctx)

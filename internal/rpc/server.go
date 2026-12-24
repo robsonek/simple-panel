@@ -145,6 +145,20 @@ func tooManyValues(text []byte, limit int) bool {
 	return false
 }
 
+// Answer performs the request in line as if an allowed client had sent it, which stays until the
+// end. It is for tests: they cannot connect where there are no peer credentials.
+func (s *Server) Answer(ctx context.Context, line []byte) (json.RawMessage, error) {
+	name, op, do, err := s.prepare(line)
+	if err != nil {
+		return nil, s.report(name, 0, err)
+	}
+	result, duration, err := s.run(ctx, ctx, func() error { return nil }, op, do, func(string) {})
+	if reported := s.report(name, duration, err); reported != nil {
+		return nil, reported
+	}
+	return result, nil
+}
+
 // Serve answers connections until ctx ends or ln fails, and closes ln. It then
 // cancels reads at once and Handle operations after shutdownGrace, and returns
 // when all of them have ended. The result is nil if ctx ended.

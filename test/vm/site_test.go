@@ -714,18 +714,17 @@ func TestProxyChecksTheCertificateOfItsTarget(t *testing.T) {
 		os.Remove(trusted)
 		exec.Command("/usr/sbin/update-ca-certificates", "--fresh").Run()
 	})
-	target := func(cert tls.Certificate) (port string) {
-		ln, err := tls.Listen("tcp", ":0", &tls.Config{Certificates: []tls.Certificate{cert}})
+	target := func(port string, cert tls.Certificate) string {
+		ln, err := tls.Listen("tcp", ":"+port, &tls.Config{Certificates: []tls.Certificate{cert}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { ln.Close() })
 		go http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "application") }))
-		_, port, _ = net.SplitHostPort(ln.Addr().String())
 		return port
 	}
-	good := target(middle.issue(t, "app.example.com", "127.0.0.1"))
-	unknown := target(newSigner(t, nil).issue(t, "app.example.com", "127.0.0.1"))
+	good := target("3443", middle.issue(t, "app.example.com", "127.0.0.1"))
+	unknown := target("3444", newSigner(t, nil).issue(t, "app.example.com", "127.0.0.1"))
 
 	spec := phpSpec(t, "proxy.test", "8.4")
 	spec.Kind, spec.PHP = api.KindProxy, nil
@@ -1543,6 +1542,7 @@ func TestStatusTellsTheTruth(t *testing.T) {
 	put(t, spec, "public/index.php", "<?php echo 'fine';")
 	eventually(t, "the site answers", func() bool { a, err := request("http://a.test/", nil); return err == nil && a.body == "fine" })
 	checkHealthy(t, spec)
+	settled(t) // a connection to a worker that a reload is ending would be lost
 	unit, log := fpmUnit(spec)+".service", "/var/log/simple-panel/sites/a.test/php.log"
 
 	// The site makes its log unreadable for itself and ends PHP-FPM, which can

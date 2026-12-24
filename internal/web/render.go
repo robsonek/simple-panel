@@ -72,6 +72,8 @@ func loadPages(static *staticFiles) pages {
 		"maxDBName":      func() int { return ident.MaxDBName },
 		"codeField":      func() string { return codeField },
 		"backField":      func() string { return backField },
+		"readField":      func() string { return readField },
+		"lines":          func(text string) []string { return strings.FieldsFunc(text, func(r rune) bool { return r == '\n' }) },
 	}).ParseFS(files, sharedTemplates...))
 
 	all := pages{}

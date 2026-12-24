@@ -29,7 +29,7 @@ type Deps struct {
 	Queue *jobs.Queue
 	Log   *slog.Logger
 
-	// FailedLogins gets a line in LoginFailedFormat for each failed login.
+	// FailedLogins gets a line in LoginFailedFormat for each login with wrong credentials.
 	FailedLogins io.Writer
 }
 
@@ -94,14 +94,15 @@ func newServer(d Deps) *server {
 
 	s.handle("GET /{$}", s.home)
 	s.handle("GET /sites", s.sites)
-	s.handle("POST /sites", s.createSite)
+	s.handle("POST /sites", s.createSite, destructive("Create the site"), prepared(s.prepareCreation))
 	s.handle("GET /sites/new", s.newSitePage)
 	s.handle("GET /sites/new/www", s.newSiteWWW)
 	s.handle("GET /sites/wait", s.waitForSites, automatic)
+	s.handle("GET /sites/unlisted", s.unlistedSites)
 	s.handle("GET /sites/{id}", s.sitePage)
 	s.handle("GET /sites/{id}/server", s.siteOnServer)
 	s.handle("GET /sites/{id}/settings", s.siteSettingsPage)
-	s.handle("POST /sites/{id}/settings", s.changeSite)
+	s.handle("POST /sites/{id}/settings", s.changeSite, destructive("Change the site"), prepared(s.prepareChange))
 	s.handle("POST /sites/{id}/apply", s.applySite)
 	s.handle("POST /sites/{id}/delete", s.deleteSite, destructive("Delete the site"), prepared(s.prepareDeletion))
 	s.handle("GET /sites/{id}/php", s.sitePHPPage)
@@ -110,33 +111,34 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/{id}/tls/summary", s.siteTLSSummary)
 	s.handle("POST /sites/{id}/tls/issue", s.orderCertificate)
 	s.handle("POST /sites/{id}/tls/mode", s.changeTLSMode)
-	s.handle("POST /sites/{id}/tls/upload", s.uploadCertificate)
+	s.handle("POST /sites/{id}/tls/upload", s.uploadCertificate, destructive("Upload a certificate"), prepared(s.prepareUpload), inForm(s.askUploadAgain))
 	s.handle("GET /sites/{id}/access", s.siteAccessPage)
-	s.handle("POST /sites/{id}/access", s.changeAccess, largeForm(maxAccessBody))
+	s.handle("POST /sites/{id}/access", s.changeAccess, largeForm(maxAccessBody), destructive("Change the access settings"), prepared(s.prepareAccess))
 	s.handle("GET /sites/{id}/access/cloudflare", s.siteCloudflare)
-	s.handle("POST /sites/{id}/access/password", s.setSitePassword)
-	s.handle("POST /sites/{id}/access/password/delete", s.removeSitePassword)
+	s.handle("POST /sites/{id}/access/password", s.setSitePassword, destructive("Set the password of the site"), prepared(s.prepareSitePassword), inForm(s.askSitePasswordAgain))
+	s.handle("POST /sites/{id}/access/password/delete", s.removeSitePassword, destructive("Remove the password of the site"), prepared(s.preparePasswordRemoval))
 	s.handle("GET /sites/{id}/databases", s.siteDatabasesPage)
 	s.handle("POST /sites/{id}/databases", s.createDatabase)
-	s.handle("POST /sites/{id}/databases/password", s.resetDatabasePassword)
+	s.handle("POST /sites/{id}/databases/password", s.resetDatabasePassword, destructive("Set a new password for the database"), prepared(s.prepareDatabasePassword))
 	s.handle("POST /sites/{id}/databases/delete", s.deleteDatabase, destructive("Delete the database"), prepared(s.prepareDatabaseDeletion))
 	s.handle("GET /sites/{id}/cron", s.siteCronPage)
-	s.handle("POST /sites/{id}/cron", s.createCronJob)
+	s.handle("POST /sites/{id}/cron", s.createCronJob, destructive("Add the cron job"), prepared(s.prepareNewCronJob))
 	s.handle("GET /sites/{id}/cron/wait", s.waitForList, automatic)
 	s.handle("POST /sites/{id}/cron/apply", s.applyCronJobs)
 	s.handle("GET /sites/{id}/cron/{job}", s.cronJobPage)
-	s.handle("POST /sites/{id}/cron/{job}", s.changeCronJob)
-	s.handle("POST /sites/{id}/cron/{job}/enable", s.enableCronJob)
-	s.handle("POST /sites/{id}/cron/{job}/run", s.runCronJob)
+	s.handle("POST /sites/{id}/cron/{job}", s.changeCronJob, destructive("Change the cron job"), prepared(s.prepareCronChange))
+	s.handle("POST /sites/{id}/cron/{job}/enable", s.enableCronJob, destructive("Enable the cron job"), prepared(s.prepareEnabling))
+	s.handle("POST /sites/{id}/cron/{job}/run", s.runCronJob, destructive("Run the cron job now"), prepared(s.prepareCronRun))
 	s.handle("POST /sites/{id}/cron/{job}/stop", s.stopCronJob)
 	s.handle("POST /sites/{id}/cron/{job}/delete", s.deleteCronJob, destructive("Delete the cron job"), prepared(s.prepareCronDeletion))
 	s.handle("GET /sites/{id}/cron/{job}/output", s.cronOutputPage)
 	s.handle("GET /sites/{id}/cron/{job}/output/view", s.cronOutputBlock, automatic)
 	s.handle("GET /sites/{id}/ssh", s.siteSSHPage)
-	s.handle("POST /sites/{id}/ssh", s.addSSHKey)
+	s.handle("POST /sites/{id}/ssh", s.addSSHKey, destructive("Add the SSH key"), prepared(s.prepareNewKey))
 	s.handle("GET /sites/{id}/ssh/wait", s.waitForList, automatic)
 	s.handle("POST /sites/{id}/ssh/apply", s.applySSHKeys)
 	s.handle("POST /sites/{id}/ssh/{key}/delete", s.deleteSSHKey, destructive("Delete the SSH key"), prepared(s.prepareKeyDeletion))
+	s.handle("POST /sites/{id}/ssh/unlisted/delete", s.deleteUnlistedKey, destructive("Delete the SSH key"), prepared(s.prepareUnlistedKeyDeletion))
 	s.handle("GET /sites/{id}/logs", s.siteLogsPage)
 	s.handle("GET /sites/{id}/logs/view", s.siteLogText, automatic)
 	s.handle("GET /php", s.phpPage)
@@ -169,6 +171,7 @@ type route struct {
 	destructive string   // what the user has to confirm, empty if nothing
 	unechoed    []string // fields that the confirmation page must not repeat
 	prepare     prepare
+	askAgain    askAgain
 	maxBody     int64
 }
 
@@ -189,6 +192,10 @@ func automatic(rt *route) { rt.automatic = true }
 // reaches the handler. The text says what the code confirms, for example
 // "Delete the site".
 //
+// That is for whatever destroys something, and for whatever gives somebody more than the
+// session that he has: somebody at an unlocked computer or with a copied cookie has no
+// authenticator, and must not be able to get lasting access to a site or to its data.
+//
 // The form can contain the code already, in the field of the "code-field" block.
 // Without a valid one, the user gets a page that asks for it and repeats the
 // other fields. That is a whole page, so htmx must not send the form.
@@ -197,21 +204,36 @@ func automatic(rt *route) { rt.automatic = true }
 // field that can hold a secret in unechoed. Such a field is left out, so it is
 // missing from the request after the confirmation, and the handler must refuse
 // that instead of taking it for empty. A form with a secret should therefore
-// contain the "code-field" block: with a valid code the handler gets all fields.
+// have a field for the code itself, see inForm.
 func destructive(what string, unechoed ...string) routeOption {
 	return func(rt *route) { rt.destructive, rt.unechoed = what, unechoed }
 }
 
 // prepare looks at a request to a destructive route before a code is asked for or
 // used up. It returns what exactly will happen, for example to which site, for the
-// confirmation page. Unless the request is ok, it has answered it, or returns an
-// error.
+// confirmation page; each line of it is a paragraph. An empty text means that this
+// request needs no code. Unless the request is ok, prepare has answered it, or returns
+// an error.
+//
+// A question and the request that confirms it are two requests. If the text is another
+// one by then, the user is asked again. So it has to name everything that counts and can
+// change in between, or the form has to have the version that it was made from.
 type prepare func(http.ResponseWriter, *http.Request) (description string, ok bool, err error)
 
 // prepared adds a prepare to a destructive route. It runs for every request, so
 // the handler can rely on what it has checked.
 func prepared(p prepare) routeOption {
 	return func(rt *route) { rt.prepare = p }
+}
+
+// askAgain shows the form of a request again whose code is missing or wrong, with all that was
+// typed except secrets.
+type askAgain func(w http.ResponseWriter, r *http.Request, status int, codeError string) error
+
+// inForm is for a form that has a secret and a field for the code, and says itself what
+// happens. There is no confirmation page, which could not repeat the secret.
+func inForm(again askAgain) routeOption {
+	return func(rt *route) { rt.askAgain = again }
 }
 
 // handle registers a route. All routes go through it. Without options, a route

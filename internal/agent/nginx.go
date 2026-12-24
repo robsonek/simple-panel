@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -49,6 +50,10 @@ const (
 var (
 	workerDelay = 100 * time.Millisecond
 	workerGrace = 10 * time.Second
+
+	// statusTest is how long a test of nginx may take for the status of a site. The panel
+	// waits two seconds for that.
+	statusTest = time.Second
 )
 
 // unreachable are the addresses that ident.ParseProxyTarget refuses. nginx and
@@ -197,25 +202,26 @@ func (a *Agent) lostProxies(resolvers []string) ([]string, error) {
 	return sites, err
 }
 
-// eachSpec calls f with the last applied spec of every site.
+// eachSpec calls f with the last applied spec of every site. If one cannot be read, it goes on
+// with the others and returns the error afterwards.
 func (a *Agent) eachSpec(f func(api.SiteSpec)) error {
 	entries, err := os.ReadDir(a.at(specDir))
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, entry := range entries {
 		if filepath.Ext(entry.Name()) != ".json" {
 			continue // a temporary file
 		}
 		spec, err := a.loadSpec(filepath.Join(specDir, entry.Name()))
 		if err != nil {
-			return err
-		}
-		if spec != nil {
+			errs = append(errs, err)
+		} else if spec != nil {
 			f(*spec)
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // presentResolvers returns the name servers in a main configuration of nginx that
@@ -358,6 +364,32 @@ func (a *Agent) nginxProblem(ctx context.Context) (string, error) {
 	return "nginx does not run, so nobody can reach this site or any other one on this server. Apply the site again to start it", nil
 }
 
+// brokenNginx warns if the nginx that runs could not start again with its present files, or
+// returns "". Nobody tests the directives of the owner before the next change of a site.
+func (a *Agent) brokenNginx(ctx context.Context) string {
+	complaintOf := func() string {
+		ctx, cancel := context.WithTimeout(ctx, statusTest)
+		defer cancel()
+		_, err := a.run.Run(ctx, sysrun.Cmd{Path: nginxProgram, Args: []string{"-t", "-q", "-c", nginxConf}})
+		return complaint(err)
+	}
+	if complaintOf() == "" {
+		return ""
+	}
+	// A command of root may be in the middle of a change.
+	release, err := a.acquireWithin(ctx, changeLock, statusTest/2)
+	if err != nil {
+		return ""
+	}
+	defer release()
+	text := complaintOf()
+	if text == "" {
+		return ""
+	}
+	return "nginx refuses its present files: " + strings.TrimSuffix(text, ".") + ". It goes on with what it has read before, but it cannot start again, for example after a restart of the server, " +
+		"and then neither this site nor any other one nor the panel can be reached. Correct the file that it names."
+}
+
 // nginxWorkers returns the worker processes of nginx.
 func (a *Agent) nginxWorkers() ([]string, error) {
 	data, err := os.ReadFile(a.at(nginxPID))
@@ -451,9 +483,9 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	if err := a.ensureLogRotation(ctx); err != nil {
 		return err
 	}
-	if err := a.limitPtrace(); err != nil {
-		slog.Error("processes of the same user can attach to each other", "error", err)
-		p("Warning: could not set kernel.yama.ptrace_scope: " + err.Error())
+	if err := a.hardenKernel(); err != nil {
+		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
+		p("Warning: could not change settings of the kernel that keep sites apart: " + err.Error())
 	}
 	a.GuardPorts()
 	if problem := a.portsProblem(); problem != "" {
@@ -545,16 +577,36 @@ var (
 	oldLimits = fmt.Appendf(nil, "%s%s    limit_conn visitors %d;\n", oldLimit, visitorComment, visitorConnections)
 	newLimit  = fmt.Appendf(nil, "\n    limit_conn site_requests %d;\n%s    limit_conn site_visitors %d;\n",
 		siteConnections, visitorComment, visitorConnections)
+
+	// passwordLine is followed by passwordLimit since there is one.
+	passwordLine    = regexp.MustCompile(`(?m)^    auth_basic_user_file ` + regexp.QuoteMeta(passwordDir) + `/[^/;\s]+;\n`)
+	passwordComment = "    # Requests of one visitor with a password. nginx answers 200 at once and then 50 a second,\n" +
+		"    # which is what bounds the time that it spends on guesses. Up to 1000 more wait, and the\n" +
+		"    # rest gets status 429. That is enough for ten people behind one address who open a page\n" +
+		"    # with 100 files at the same moment: the last of these files comes after 16 seconds. It\n" +
+		"    # costs up to 1000 of the 16384 connections of a worker for as long as somebody goes on.\n"
+	passwordLimit = passwordComment + "    limit_req zone=site_passwords burst=1200 delay=200;\n"
 )
 
+// withPresentLimits returns a virtual host with the limits of this version in the place of
+// those of earlier ones. The zone is also in a line that somebody has commented out or changed,
+// which stays.
+func withPresentLimits(vhost []byte) []byte {
+	vhost = bytes.ReplaceAll(bytes.ReplaceAll(vhost, oldLimits, newLimit), oldLimit, newLimit)
+	if !bytes.Contains(vhost, []byte("site_passwords")) {
+		vhost = passwordLine.ReplaceAllFunc(vhost, func(line []byte) []byte { return append(slices.Clone(line), passwordLimit...) })
+	}
+	return vhost
+}
+
 // updatedSites returns the virtual hosts of sites that still have the limits of an earlier
-// version, with newLimit instead. They are then those of this version again, and nobody takes them for
+// version, with those of this one instead. They are then those of this version again, and nobody takes them for
 // changed by hand. Only a proxy to https is not: since then it checks the certificate of
 // its target. That is not turned on here, because a target with a self-signed one would be
 // gone. The page of the site shows the difference, and applying the site turns it on.
 //
-// A file that somebody did change by hand gets the new line as well and keeps
-// everything else. If they have changed that very line, such as the number in it, it
+// A file that somebody did change by hand gets the new lines as well and keeps
+// everything else. If they have changed one of those very lines, such as the number in it, it
 // stays: the zone that it names is still there.
 func (a *Agent) updatedSites() ([]file, error) {
 	paths, err := filepath.Glob(a.at(filepath.Join(vhostDir, "*.conf")))
@@ -567,8 +619,8 @@ func (a *Agent) updatedSites() ([]file, error) {
 		if err != nil {
 			return nil, err
 		}
-		if bytes.Contains(data, oldLimit) {
-			files = append(files, file{path: filepath.Join(vhostDir, filepath.Base(path)), data: bytes.ReplaceAll(bytes.ReplaceAll(data, oldLimits, newLimit), oldLimit, newLimit), mode: 0o644})
+		if updated := withPresentLimits(data); !bytes.Equal(updated, data) {
+			files = append(files, file{path: filepath.Join(vhostDir, filepath.Base(path)), data: updated, mode: 0o644})
 		}
 	}
 	return files, nil
@@ -590,8 +642,8 @@ func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
 	if err := a.ensureLogRotation(ctx); err != nil {
 		return false, err
 	}
-	if err := a.limitPtrace(); err != nil {
-		slog.Error("processes of the same user can attach to each other", "error", err)
+	if err := a.hardenKernel(); err != nil {
+		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
 	}
 	setup, err := a.panelSetup() // the domain cannot change any more
 	if err != nil {

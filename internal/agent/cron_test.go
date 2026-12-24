@@ -43,8 +43,20 @@ func cronServer(t *testing.T) *server {
 	return s
 }
 
+// applyCron makes the jobs of a site these and no others, as a panel does that knows all of them.
 func (s *server) applyCron(spec api.SiteSpec, jobs ...api.CronJob) error {
-	_, err := s.Agent.applyCron(s.t.Context(), api.CronApply{Site: spec.Domain, User: spec.User, Jobs: jobs}, func(string) {})
+	s.t.Helper()
+	present, err := s.loadCronJobs(spec.User.String())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	req := api.CronApply{Site: spec.Domain, User: spec.User, Jobs: jobs, Remove: []int64{}}
+	for _, job := range present {
+		if !slices.ContainsFunc(jobs, func(j api.CronJob) bool { return j.ID == job.ID }) {
+			req.Remove = append(req.Remove, job.ID)
+		}
+	}
+	_, err = s.Agent.applyCron(s.t.Context(), req, func(string) {})
 	return err
 }
 
@@ -840,4 +852,49 @@ func TestCronTimeZone(t *testing.T) {
 	check("a name that does not fit", "")
 	s.write("/usr/share/zoneinfo/Europe/Warsaw", "rules of Warsaw")
 	check("a copy with its name", "Europe/Warsaw")
+}
+
+// After a purge and a new installation the panel knows nothing about the jobs that still run.
+func TestJobsThatThePanelDoesNotKnowStay(t *testing.T) {
+	s := cronServer(t)
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyCron(spec, cronJob(t, 1, "@daily", "backup", true), cronJob(t, 2, "@weekly", "report", false))
+	apply := func(req api.CronApply) string {
+		t.Helper()
+		var log []string
+		req.Site, req.User = spec.Domain, spec.User
+		if _, err := s.Agent.applyCron(t.Context(), req, func(m string) { log = append(log, m) }); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(log, "\n")
+	}
+	list := func() string {
+		t.Helper()
+		state, err := s.cronStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var jobs []string
+		for _, job := range state.Jobs {
+			jobs = append(jobs, fmt.Sprintf("%d %s %s %v", job.ID, job.Schedule, job.Command, job.Enabled))
+		}
+		return strings.Join(jobs, ", ")
+	}
+	log := apply(api.CronApply{Jobs: []api.CronJob{cronJob(t, 90, "@hourly", "new", true)}, Remove: []int64{}})
+	if got := list(); got != "1 @daily backup true, 2 @weekly report false, 90 @hourly new true" || !strings.Contains(log, "Keeping 2 more") {
+		t.Errorf("jobs %q\n%s", got, log)
+	}
+	if table := s.read(cronTablePath(spec.User.String())); !strings.Contains(table, cronUnit(spec.User.String(), 1)) || !strings.Contains(table, cronUnit(spec.User.String(), 90)) {
+		t.Errorf("table of cron:\n%s", table)
+	}
+	if drift := s.status(spec).Drift; len(drift) > 0 {
+		t.Errorf("drift %q", drift)
+	}
+	if log := apply(api.CronApply{Remove: []int64{90, 1, 7}}); list() != "2 @weekly report false" || !strings.Contains(log, "Keeping 1 more") {
+		t.Errorf("jobs %q\n%s", list(), log)
+	}
+	if log := apply(api.CronApply{Remove: []int64{2}}); list() != "" || strings.Contains(log, "Keeping") || s.files(cronRecords(spec.User.String())) != "-" {
+		t.Errorf("jobs %q\n%s", list(), log)
+	}
 }

@@ -347,6 +347,10 @@ func TestMarkup(t *testing.T) {
 		switch op {
 		case api.OpDBList:
 			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop"), ID: "1"}, {Name: dbName("blog"), User: dbName("blog"), ID: "2"}}}, nil
+		case api.OpCronStatus:
+			return api.CronStatus{Jobs: []api.CronJobStatus{{ID: 1, Schedule: "@daily", Command: "old"}, {ID: 2, Schedule: "@daily", Command: "older"}}}, nil
+		case api.OpSSHKeysStatus:
+			return api.SSHKeysStatus{Keys: []api.PresentKey{{ID: "a", Name: "one"}, {ID: "b", Name: "two"}}}, nil
 		case api.OpDBResetPassword:
 			return api.DBSecret{Password: dbPassword}, nil
 		}
@@ -354,7 +358,8 @@ func TestMarkup(t *testing.T) {
 	})
 	pages["databases"] = p.get(site + "/databases")
 	pages["databases, bad name"] = p.post(site+"/databases", "version", p.version(), "new_name", "!", "new_user", "!")
-	pages["databases, password"] = p.post(site+"/databases/password", "version", p.version(), "name", "shop", "id", "x", "passwords", "1")
+	pages["databases, question"] = p.post(site+"/databases/password", "version", p.version(), "name", "shop", "id", "1", "passwords", "0")
+	pages["databases, password"] = p.confirm(pages["databases, question"])
 	pages["databases, not deleted"] = p.post(site+"/databases/delete", "version", p.version(), "database", "shop 1")
 	access := site + "/access"
 	pages["access"] = p.get(access)
@@ -362,6 +367,13 @@ func TestMarkup(t *testing.T) {
 	pages["access, warning"] = p.change(pages["access"], access, "blocked", clientIP, "cloudflare_only", "on")
 	pages["access, conflict"] = p.post(access, "version", "0", "redirects", "/a /b", "http3", "on", "main_domain_only", "on", "cloudflare_only", "on")
 	pages["access, password errors"] = p.change(pages["access"], access+"/password", "user", "!")
+	pages["access, no code"] = p.change(pages["access"], access+"/password", "user", "bob", "password", "long enough")
+	pages["access, question"] = p.change(pages["access"], access, "redirects", "/a https://elsewhere.example/")
+	pages["settings, question"] = p.change(pages["failed site, settings"], site+"/settings", "public_dir", "", "php", "8.4")
+	pages["TLS, no code"] = p.change(p.get(site+"/tls"), site+"/tls/upload", "certificate", "CERTIFICATE", "key", "x")
+	pages["SSH"] = p.get(site + "/ssh")
+	pages["SSH, question"] = p.change(pages["SSH"], site+"/ssh", "public_key", keyOfOla, "key_name", "Ola")
+	pages["SSH, another question"] = p.submit(site+"/ssh/unlisted/delete", pages["SSH"].form(site+"/ssh/unlisted/delete"))
 	firewall := p.get("/firewall")
 	pages["firewall, errors"] = p.change(firewall, "/firewall", "port", "x", "proto", "x", "source", "x", "note", "x\u202e")
 	pages["firewall, question"] = p.change(firewall, "/firewall", "port", "3000")
@@ -371,7 +383,8 @@ func TestMarkup(t *testing.T) {
 	cron := site + "/cron"
 	pages["cron"] = p.get(cron)
 	pages["cron, bad job"] = p.change(pages["cron"], cron, "schedule", "x", "command", "")
-	p.change(pages["cron"], cron, "preset", "@daily", "command", "true")
+	pages["cron, question"] = p.change(pages["cron"], cron, "preset", "@daily", "command", "true")
+	p.confirm(pages["cron, question"])
 	pages["cron, waiting"] = p.get(cron)
 	var cronID int64
 	for n := range pages["cron, waiting"].nodes() {
@@ -392,6 +405,9 @@ func TestMarkup(t *testing.T) {
 	pages["reset"] = p.get(p.setupLink("second"))
 
 	for name, res := range pages {
+		if strings.Contains(name, "question") && !res.isQuestion() {
+			t.Errorf("%s: this is no question: %d %s", name, res.StatusCode, res.text())
+		}
 		ids := map[string]bool{}
 		for n := range res.nodes() {
 			if id := attr(n, "id"); id != "" {
@@ -626,5 +642,59 @@ func TestFormsInAnotherFormatAreRefused(t *testing.T) {
 	r := httptest.NewRequest("POST", "/logout", nil)
 	if res := p.send(r); !res.redirectsTo("/login") {
 		t.Errorf("empty form without a type: %d", res.StatusCode)
+	}
+}
+
+// Somebody at an unlocked computer has a session and no authenticator. What he could gain with
+// that for good needs a code. A new route has to be added here, after an answer to the question
+// what it gives to somebody like him.
+func TestWhichRoutesNeedACode(t *testing.T) {
+	const always, sometimes, never = "always", "sometimes", "never"
+	want := map[string]string{
+		"POST /sites":                             sometimes, // a proxy, or a site that the server has already
+		"POST /sites/{id}/settings":               sometimes, // see siteOpens
+		"POST /sites/{id}/apply":                  never,     // only what somebody has confirmed before
+		"POST /sites/{id}/delete":                 always,
+		"POST /sites/{id}/php":                    never, // limits of PHP
+		"POST /sites/{id}/tls/issue":              never,
+		"POST /sites/{id}/tls/mode":               never, // chooses among certificates that are there
+		"POST /sites/{id}/tls/upload":             always,
+		"POST /sites/{id}/access":                 sometimes, // see accessOpens
+		"POST /sites/{id}/access/password":        always,
+		"POST /sites/{id}/access/password/delete": always,
+		"POST /sites/{id}/databases":              never, // a new and empty one, which nobody reaches from outside
+		"POST /sites/{id}/databases/password":     always,
+		"POST /sites/{id}/databases/delete":       always,
+		"POST /sites/{id}/cron":                   always,
+		"POST /sites/{id}/cron/apply":             never, // only what somebody has confirmed before
+		"POST /sites/{id}/cron/{job}":             always,
+		"POST /sites/{id}/cron/{job}/enable":      sometimes, // not to disable it
+		"POST /sites/{id}/cron/{job}/run":         always,
+		"POST /sites/{id}/cron/{job}/stop":        never,
+		"POST /sites/{id}/cron/{job}/delete":      always,
+		"POST /sites/{id}/ssh":                    always,
+		"POST /sites/{id}/ssh/apply":              never, // only what somebody has confirmed before
+		"POST /sites/{id}/ssh/{key}/delete":       always,
+		"POST /sites/{id}/ssh/unlisted/delete":    always,
+		"POST /php/install":                       never, // from the repositories of the server
+		"POST /php/remove":                        always,
+		"POST /firewall":                          always,
+		"POST /firewall/apply":                    never, // only what somebody has confirmed before
+		"POST /firewall/{rule}/delete":            never, // closes a port, and never one of the server
+		"POST /account/password":                  never, // asks for the password and a code itself
+		"POST /logout":                            never,
+	}
+	p := newPanel(t)
+	for _, rt := range p.routes {
+		if !strings.HasPrefix(rt.pattern, "POST ") || rt.public {
+			continue
+		}
+		needs, known := want[rt.pattern]
+		if delete(want, rt.pattern); !known || (needs != never) != (rt.destructive != "") {
+			t.Errorf("%s: a code: %q, want %q", rt.pattern, rt.destructive, needs)
+		}
+	}
+	for pattern := range want {
+		t.Errorf("there is no route %s", pattern)
 	}
 }

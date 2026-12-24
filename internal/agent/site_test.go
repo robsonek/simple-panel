@@ -901,11 +901,13 @@ func TestStatusDuringAnOperation(t *testing.T) {
 	s.apply(other)
 	s.apply(spec)
 	spec.PHP.MemoryMB = 512
-	asked := 0
+	asked, asking := 0, false
 	s.before = func(line string) {
-		if strings.Contains(line, "systemctl show") {
+		if asking {
 			return // that is the status itself
 		}
+		asking = true
+		defer func() { asking = false }()
 		asked++
 		if state := s.status(spec); !state.Busy || !state.Exists || state.Attention != "" || len(state.Drift) > 0 {
 			t.Errorf("before %s: status = %+v", line, state)
@@ -1204,5 +1206,15 @@ func TestAProxyThatLosesItsNameServer(t *testing.T) {
 		if state := s.status(spec); state.Attention != "" {
 			t.Errorf("%s: attention %q", spec.Domain, state.Attention)
 		}
+	}
+}
+
+func TestListSites(t *testing.T) {
+	s := newServer(t)
+	s.apply(staticSite(t, "b.test"))
+	s.apply(staticSite(t, "a.test"))
+	list, err := s.listSites(t.Context(), struct{}{}, nil)
+	if err != nil || len(list.Domains) != 2 || list.Domains[0].String() != "a.test" || list.Domains[1].String() != "b.test" {
+		t.Errorf("%v, %v", list, err)
 	}
 }

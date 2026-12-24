@@ -8,6 +8,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed" // for the constant files
 	"encoding/json"
 	"errors"
@@ -21,6 +22,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -925,20 +928,14 @@ func startOf(stat string) int64 {
 	return start
 }
 
-// revokeSSHKeys takes the keys of a site that are not in keep out of the file of
-// sshd and ends the sessions. If that does not get to its end, finishRevocation does
-// the rest.
-func (a *Agent) revokeSSHKeys(ctx context.Context, user string, uid int, keep []api.SSHKey, p rpc.Progress) error {
+// revokeSSHKeys takes the keys of a site that remove names out of the file of sshd and ends
+// the sessions. If that does not get to its end, finishRevocation does the rest.
+func (a *Agent) revokeSSHKeys(ctx context.Context, user string, uid int, remove []string, p rpc.Progress) error {
 	present, err := a.presentSSHKeys(user)
 	if err != nil {
 		return err
 	}
-	var kept []api.SSHKey
-	for _, key := range present {
-		if i := slices.IndexFunc(keep, func(k api.SSHKey) bool { return k.Key.Bare() == key }); i >= 0 {
-			kept = append(kept, keep[i])
-		}
-	}
+	kept := slices.DeleteFunc(slices.Clone(present), func(key presentKey) bool { return slices.Contains(remove, key.ID) })
 	if len(kept) < len(present) {
 		p("Ending the SSH sessions of the site, because a key is removed")
 		if err := a.mark(sshSessionsMarker(user), markApply); err != nil {
@@ -947,7 +944,7 @@ func (a *Agent) revokeSSHKeys(ctx context.Context, user string, uid int, keep []
 		if len(kept) == 0 {
 			err = a.remove(sshKeysPath(user))
 		} else {
-			err = a.writeFile(sshKeysFile(user, uid, kept))
+			err = a.writeFile(sshKeysFile(user, uid, nil, kept))
 		}
 		if err != nil {
 			return err
@@ -996,19 +993,28 @@ func (a *Agent) ensureShell(ctx context.Context, user, shell string) error {
 }
 
 // sshKeysFile has the keys of a site in the format of sshd, which reads it as the
-// user of the site.
-func sshKeysFile(user string, gid int, keys []api.SSHKey) file {
+// user of the site. others are lines that stay as they are.
+func sshKeysFile(user string, gid int, keys []api.SSHKey, others []presentKey) file {
 	var b bytes.Buffer
 	b.WriteString("# Managed by simple-panel; changes are overwritten.\n")
 	for _, key := range keys {
 		fmt.Fprintf(&b, "%s %s\n", key.Key.Bare(), key.Name)
 	}
+	for _, key := range others {
+		b.WriteString(key.line + "\n")
+	}
 	return file{path: sshKeysPath(user), data: b.Bytes(), mode: sshKeysMode, gid: gid}
 }
 
-// presentSSHKeys returns the keys that the server accepts for a site. A line that
-// the panel has not written, such as one with options, is a key without a value.
-func (a *Agent) presentSSHKeys(user string) ([]ident.SSHKey, error) {
+// presentKey is a line of the file of a site.
+type presentKey struct {
+	api.PresentKey
+	line string
+}
+
+// presentSSHKeys returns the keys that the server accepts for a site. The panel has not
+// written every line: root may have added one, with options for example.
+func (a *Agent) presentSSHKeys(user string) ([]presentKey, error) {
 	data, err := os.ReadFile(a.at(sshKeysPath(user)))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -1016,13 +1022,20 @@ func (a *Agent) presentSSHKeys(user string) ([]ident.SSHKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	var keys []ident.SSHKey
+	var keys []presentKey
 	for line := range strings.Lines(string(data)) {
 		if line = strings.TrimSpace(line); line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		key, _ := ident.ParseSSHKey(line)
-		keys = append(keys, key.Bare())
+		present := presentKey{line: line}
+		if key, err := ident.ParseSSHKey(line); err == nil {
+			present.PresentKey = api.PresentKey{ID: key.Fingerprint(), Name: key.Comment()}
+		} else if key, comment, _, _, err := ssh.ParseAuthorizedKey([]byte(line)); err == nil {
+			present.PresentKey = api.PresentKey{ID: ssh.FingerprintSHA256(key), Name: strings.TrimSpace(comment + " (written by hand)")}
+		} else {
+			present.PresentKey = api.PresentKey{ID: fmt.Sprintf("line %.8x", sha256.Sum256([]byte(line))), Name: "a line that the panel cannot read"}
+		}
+		keys = append(keys, present)
 	}
 	return keys, nil
 }
@@ -1052,6 +1065,9 @@ func (a *Agent) applySSHKeys(ctx context.Context, req api.SSHKeysApply, p rpc.Pr
 	if err := validateSSHKeys(req); err != nil {
 		return struct{}{}, err
 	}
+	if req.Remove == nil {
+		return struct{}{}, beforeRemove("SSH", "that key still lets people in")
+	}
 	defer a.begin(req.Site)()
 	spec, uid, err := a.changingSite(req.Site)
 	if err != nil {
@@ -1059,10 +1075,21 @@ func (a *Agent) applySSHKeys(ctx context.Context, req api.SSHKeysApply, p rpc.Pr
 	}
 	user := spec.User.String()
 	p("Setting up SSH for " + req.Site.String())
-	if len(req.Keys) == 0 {
+	unknown, err := a.presentSSHKeys(user)
+	if err != nil {
+		return struct{}{}, err
+	}
+	// What the panel does not know must not go without a word.
+	unknown = slices.DeleteFunc(unknown, func(key presentKey) bool {
+		return slices.Contains(req.Remove, key.ID) || slices.ContainsFunc(req.Keys, func(known api.SSHKey) bool { return known.Key.Fingerprint() == key.ID })
+	})
+	if n := len(unknown); n > 0 {
+		p(fmt.Sprintf("Keeping %d more that the server lets in and the panel does not know; the SSH tab of the site shows them", n))
+	}
+	if len(req.Keys)+len(unknown) == 0 {
 		err = a.closeSSH(ctx, user, uid)
 	} else {
-		err = a.openSSH(ctx, user, uid, req.Keys, p)
+		err = a.openSSH(ctx, user, uid, req.Keys, unknown, req.Remove, p)
 	}
 	var reported *rpc.Error
 	if err != nil && !errors.As(err, &reported) {
@@ -1082,10 +1109,10 @@ func (a *Agent) closeSSH(ctx context.Context, user string, uid int) error {
 	return errors.Join(err, a.ensureShell(ctx, user, noShell))
 }
 
-// openSSH lets in exactly these keys.
-func (a *Agent) openSSH(ctx context.Context, user string, uid int, keys []api.SSHKey, p rpc.Progress) error {
+// openSSH lets in exactly these keys and others, which are there already. Those in remove go.
+func (a *Agent) openSSH(ctx context.Context, user string, uid int, keys []api.SSHKey, others []presentKey, remove []string, p rpc.Progress) error {
 	// First, because everything after this can refuse to go on.
-	if err := a.revokeSSHKeys(ctx, user, uid, keys, p); err != nil {
+	if err := a.revokeSSHKeys(ctx, user, uid, remove, p); err != nil {
 		return err
 	}
 	for _, missing := range []func() (string, error){a.missingSandbox, a.keyDirProblem} {
@@ -1112,7 +1139,7 @@ func (a *Agent) openSSH(ctx context.Context, user string, uid int, keys []api.SS
 			return err
 		}
 	}
-	wanted := sshKeysFile(user, uid, keys)
+	wanted := sshKeysFile(user, uid, keys, others)
 	if wrong, err := a.check(wanted); err != nil {
 		return err
 	} else if wrong != "" {
@@ -1192,7 +1219,7 @@ func (a *Agent) sshKeysStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 		return status, err
 	}
 	for _, key := range keys {
-		status.Fingerprints = append(status.Fingerprints, key.Fingerprint())
+		status.Keys = append(status.Keys, key.PresentKey)
 	}
 	status.Problem, status.Repairable, err = a.sshProblem(ctx, spec.User.String(), uid)
 	return status, err

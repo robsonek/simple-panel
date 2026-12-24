@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 
@@ -112,7 +113,13 @@ func (s *Setup) ResetGate(ctx context.Context) error {
 	} else if restricted {
 		b.WriteString("Only some addresses can reach the panel. To let everybody in: simple-panel access allow --any\n")
 	}
-	b.WriteString("An address is blocked for an hour after 5 wrong passwords. To end that: fail2ban-client unban ADDRESS\n")
+	closed := "the panel for an hour. SSH stays open."
+	// The jails of an earlier version also close SSH. Only the setup writes them.
+	if jails, err := os.ReadFile(s.at(jailConf)); err == nil && strings.Count(string(jails), "\nport = "+panelPort+"\n") < 2 {
+		closed = "the panel and SSH for an hour, until \"simple-panel setup\" has been run again, which leaves SSH open."
+	}
+	b.WriteString("Reload every open page of the panel, and enter the new password there: until then, the browser can go on sending the previous one.\n" +
+		"After 5 wrong passwords within 10 minutes, an address cannot reach " + closed + " To end that sooner: fail2ban-client unban ADDRESS\n")
 	_, err = fmt.Fprint(s.out, b.String())
 	s.audit(ctx, "gate.password", gateUser)
 	return err

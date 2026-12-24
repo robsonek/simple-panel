@@ -65,17 +65,18 @@ func humanSize(n int64) string {
 
 // databasesTab is the data of the Databases tab.
 type databasesTab struct {
-	Databases   []api.Database
-	Unlisted    string // why the databases are not known
-	Silent      bool   // see api.DBList
-	Name, User  string // of the database to create
-	Errors      map[string]string
-	Secret      *dbSecret // that was just made, shown this once
-	DeleteName  string    // chosen to be deleted
-	DeleteError string    // about the name that confirms a deletion
-	Locked      string    // why the forms cannot be used, see lockReason
-	SSH         sshTarget
-	NoKey       bool // nobody can log in to the site over SSH
+	Databases                    []api.Database
+	Unlisted                     string // why the databases are not known
+	Silent                       bool   // see api.DBList
+	Connections, NextConnections int    // see api.DBList
+	Name, User                   string // of the database to create
+	Errors                       map[string]string
+	Secret                       *dbSecret // that was just made, shown this once
+	DeleteName                   string    // chosen to be deleted
+	DeleteError                  string    // about the name that confirms a deletion
+	Locked                       string    // why the forms cannot be used, see lockReason
+	SSH                          sshTarget
+	NoKey                        bool // nobody can log in to the site over SSH
 }
 
 // dbSecret is a new password together with what it is for.
@@ -99,6 +100,7 @@ func namesOf(list []api.Database) []string {
 func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string, tab databasesTab) error {
 	list, err := callAgent[api.DBList](r.Context(), s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
 	tab.Databases, tab.Silent = list.Databases, list.Silent
+	tab.Connections, tab.NextConnections = list.Connections, list.NextConnections
 	if err != nil {
 		tab.Unlisted = agentProblem(err) + " The databases of the site could not be listed."
 	}
@@ -180,37 +182,78 @@ func (s *server) createDatabase(w http.ResponseWriter, r *http.Request) error {
 	})
 }
 
-func (s *server) resetDatabasePassword(w http.ResponseWriter, r *http.Request) error {
+// passwordRequest is what the form for a new password is about.
+type passwordRequest struct {
+	site store.Site
+	db   api.Database
+}
+
+// databaseForPassword reads the form for a new password. ok is false if it has answered.
+func (s *server) databaseForPassword(w http.ResponseWriter, r *http.Request) (req passwordRequest, ok bool, err error) {
 	site, err := s.siteOf(r)
 	if err != nil {
-		return err
+		return req, false, err
 	}
 	if refused, err := s.refuseDatabaseForm(w, r, site); refused || err != nil {
-		return err
+		return req, false, err
+	}
+	refuse := func(status int, notice string) (passwordRequest, bool, error) {
+		return req, false, s.renderDatabases(w, r, status, site, notice, databasesTab{})
 	}
 	name, err := ident.ParseDBName(r.PostForm.Get("name"))
 	if err != nil {
-		return s.renderDatabases(w, r, http.StatusUnprocessableEntity, site, sentence(err), databasesTab{})
+		return refuse(http.StatusUnprocessableEntity, sentence(err))
 	}
 	passwords, err := strconv.Atoi(r.PostForm.Get("passwords"))
 	if err != nil {
-		return s.renderDatabases(w, r, http.StatusUnprocessableEntity, site, "This form is incomplete, so nothing was changed. Use the button in the list.", databasesTab{})
+		return refuse(http.StatusUnprocessableEntity, "This form is incomplete, so nothing was changed. Use the button in the list.")
 	}
-	// Loading the answer again sends the same request again, which must not make the
-	// password useless that was just copied.
-	password, status, problem := s.secretFromAgent(r, api.OpDBResetPassword, site, name,
-		api.DBReset{Site: site.Spec.Domain, Name: name, ID: r.PostForm.Get("id"), Passwords: passwords},
+	list, err := s.databasesOf(r.Context(), site)
+	if err != nil {
+		return refuse(http.StatusServiceUnavailable, agentProblem(err)+" So nothing was changed. Try again in a moment.")
+	}
+	i := slices.IndexFunc(list, func(db api.Database) bool { return db.Name == name })
+	switch {
+	case i < 0:
+		return refuse(http.StatusConflict, "The site has no such database any more, so nothing was changed.")
+	case list[i].ID != r.PostForm.Get("id") || list[i].Passwords != passwords:
+		// The agent refuses that as well. Loading the answer again sends the same request
+		// again, which must not make the password useless that was just copied.
+		return refuse(http.StatusConflict, fmt.Sprintf("A new password for the database %s was asked for since you have opened this page, or it was deleted and created again. So nothing was changed now. This is the present list.", name))
+	}
+	return passwordRequest{site, list[i]}, true, nil
+}
+
+// prepareDatabasePassword checks everything about a new password except the code.
+func (s *server) prepareDatabasePassword(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	req, ok, err := s.databaseForPassword(w, r)
+	if !ok {
+		return "", false, err
+	}
+	text := fmt.Sprintf("This gives the user %s of the database %s of %s a new password, which the next page shows once. Whoever has it can read and change everything in the database.\n"+
+		"Programs with the present password are cut off until they get the new one.", req.db.User, req.db.Name, req.site.Spec.Domain)
+	if req.db.Missing || req.db.Unfinished {
+		text = fmt.Sprintf("This creates the database %s of %s, empty, because MariaDB does not have it completely. Its user %s gets a new password, which the next page shows once.", req.db.Name, req.site.Spec.Domain, req.db.User)
+	}
+	return text, true, nil
+}
+
+// resetDatabasePassword runs after prepareDatabasePassword and with a valid code.
+func (s *server) resetDatabasePassword(w http.ResponseWriter, r *http.Request) error {
+	req, ok, err := s.databaseForPassword(w, r)
+	if !ok {
+		return err
+	}
+	site, db := req.site, req.db
+	password, status, problem := s.secretFromAgent(r, api.OpDBResetPassword, site, db.Name,
+		api.DBReset{Site: site.Spec.Domain, Name: db.Name, ID: db.ID, Passwords: db.Passwords},
 		"so it is not known whether the password was changed. Ask for a new password once more: programs need the new one then.")
 	if problem != "" {
 		return s.renderDatabases(w, r, status, site, problem, databasesTab{})
 	}
-	// The user is for the page only. If the list cannot be had, it says so.
-	secret := &dbSecret{Title: "The password was changed", Name: name.String(), Password: password}
-	list, _ := s.databasesOf(r.Context(), site)
-	if i := slices.IndexFunc(list, func(db api.Database) bool { return db.Name == name }); i >= 0 {
-		secret.User = list[i].User.String()
-	}
-	return s.renderDatabases(w, r, http.StatusOK, site, "", databasesTab{Secret: secret})
+	return s.renderDatabases(w, r, http.StatusOK, site, "", databasesTab{
+		Secret: &dbSecret{Title: "The password was changed", Name: db.Name.String(), User: db.User.String(), Password: password},
+	})
 }
 
 // secretFromAgent runs an operation that returns a password and records it. The

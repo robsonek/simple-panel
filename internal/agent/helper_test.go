@@ -360,7 +360,7 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 // apply applies a spec, which must succeed.
 func (s *server) apply(spec api.SiteSpec) {
 	s.t.Helper()
-	if _, err := s.applySite(s.t.Context(), spec, func(string) {}); err != nil {
+	if _, err := s.applyCertified(s.t.Context(), spec, func(string) {}); err != nil {
 		s.t.Fatal(err)
 	}
 }

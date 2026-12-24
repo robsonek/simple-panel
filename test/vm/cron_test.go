@@ -42,9 +42,20 @@ func cronJobSpec(t *testing.T, id int64, schedule, command string) api.CronJob {
 // never is a schedule that does not come up while a test runs.
 const never = "0 0 29 2 *"
 
+// applyCron makes the jobs of a site these and no others.
 func applyCron(t *testing.T, spec api.SiteSpec, jobs ...api.CronJob) {
 	t.Helper()
-	if _, err := call[struct{}](t, api.OpCronApply, api.CronApply{Site: spec.Domain, User: spec.User, Jobs: jobs}); err != nil {
+	present, err := call[api.CronStatus](t, api.OpCronStatus, api.SiteRef{Domain: spec.Domain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := api.CronApply{Site: spec.Domain, User: spec.User, Jobs: jobs, Remove: []int64{}}
+	for _, job := range present.Jobs {
+		if !slices.ContainsFunc(jobs, func(j api.CronJob) bool { return j.ID == job.ID }) {
+			req.Remove = append(req.Remove, job.ID)
+		}
+	}
+	if _, err := call[struct{}](t, api.OpCronApply, req); err != nil {
 		t.Fatalf("cron.apply %s: %v", spec.Domain, err)
 	}
 }
@@ -360,6 +371,11 @@ echo done
 		t.Errorf("a flood takes %d bytes of memory (%v)", memory, err)
 	}
 	small()
+	// A request that waited in the queue while the panel was updated does not say what goes.
+	stored := map[string]any{"Site": a.Domain, "User": a.User, "Jobs": append(jobs[:6:6], jobs[7:]...)}
+	if _, err := call[struct{}](t, api.OpCronApply, stored); err == nil || !strings.Contains(err.Error(), "The panel was updated since this was asked for") || !cronOutput(t, a, 7).Running {
+		t.Errorf("a stored request of the version before: %v", err)
+	}
 	applyCron(t, a, append(jobs[:6:6], jobs[7:]...)...)
 	if state := property(t, cronUnit(a, 7), "LoadState"); state != "not-found" || exists("/var/www/a.test/.sp/cron/7.log")() {
 		t.Errorf("the removed job: %s", state)

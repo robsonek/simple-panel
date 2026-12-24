@@ -54,9 +54,16 @@ func siteKeys(t *testing.T, public ...string) []api.SSHKey {
 	return keys
 }
 
+// applyKeys makes the keys of a site these and no others.
 func applyKeys(t *testing.T, spec api.SiteSpec, public ...string) {
 	t.Helper()
-	if _, err := call[struct{}](t, api.OpSSHKeysApply, api.SSHKeysApply{Site: spec.Domain, User: spec.User, Keys: siteKeys(t, public...)}); err != nil {
+	req := api.SSHKeysApply{Site: spec.Domain, User: spec.User, Keys: siteKeys(t, public...), Remove: []string{}}
+	for _, key := range keysStatus(t, spec).Keys {
+		if !slices.ContainsFunc(req.Keys, func(k api.SSHKey) bool { return k.Key.Fingerprint() == key.ID }) {
+			req.Remove = append(req.Remove, key.ID)
+		}
+	}
+	if _, err := call[struct{}](t, api.OpSSHKeysApply, req); err != nil {
 		t.Fatalf("sshkeys.apply %s: %v", spec.Domain, err)
 	}
 }
@@ -283,8 +290,13 @@ func TestSiteSSH(t *testing.T) {
 	jan := visitorOf{t, clientIP(2), a, other}
 	session, _, out := jan.start("echo in; sleep 600")
 	eventually(t, "Jan is logged in", func() bool { return strings.Contains(out.String(), "in\n") })
-	if status := keysStatus(t, a); len(status.Fingerprints) != 2 || status.Problem != "" {
+	if status := keysStatus(t, a); len(status.Keys) != 2 || status.Problem != "" {
 		t.Errorf("status %+v", status)
+	}
+	// A request that waited in the queue while the panel was updated does not say what goes.
+	stored := map[string]any{"Site": a.Domain, "User": a.User, "Keys": siteKeys(t, public)}
+	if _, err := call[struct{}](t, api.OpSSHKeysApply, stored); err == nil || !strings.Contains(err.Error(), "The panel was updated since this was asked for") || len(keysStatus(t, a).Keys) != 2 {
+		t.Errorf("a stored request of the version before: %v", err)
 	}
 	applyKeys(t, a, public)
 	ended := make(chan error, 1)
@@ -1129,7 +1141,7 @@ func checkShellIsTaken(t *testing.T, ola visitorOf, public string) {
 	if status := keysStatus(t, a); status.Repairable || !strings.Contains(status.Problem, path) || !strings.Contains(status.Problem, "nobody can log in to this site") {
 		t.Errorf("status %+v", status)
 	}
-	if _, err := call[struct{}](t, api.OpSSHKeysApply, api.SSHKeysApply{Site: a.Domain, User: a.User, Keys: siteKeys(t, public)}); err == nil || shell() != "/usr/sbin/nologin" {
+	if _, err := call[struct{}](t, api.OpSSHKeysApply, api.SSHKeysApply{Site: a.Domain, User: a.User, Keys: siteKeys(t, public), Remove: []string{}}); err == nil || shell() != "/usr/sbin/nologin" {
 		t.Errorf("the keys were applied: %v, shell %s", err, shell())
 	}
 	reload()
@@ -1161,7 +1173,7 @@ func checkUnreadChanges(t *testing.T, b api.SiteSpec, public string) {
 	t.Helper()
 	const path = "/etc/ssh/sshd_config.d/60-mine.conf"
 	apply := func() error {
-		_, err := call[struct{}](t, api.OpSSHKeysApply, api.SSHKeysApply{Site: b.Domain, User: b.User, Keys: siteKeys(t, public)})
+		_, err := call[struct{}](t, api.OpSSHKeysApply, api.SSHKeysApply{Site: b.Domain, User: b.User, Keys: siteKeys(t, public), Remove: []string{}})
 		return err
 	}
 	before, err := os.ReadFile(siteDropIn)
@@ -1270,7 +1282,11 @@ func TestSetupSiteSSH(t *testing.T) {
 	if version == nil {
 		t.Fatalf("no form: %d %s", page.status, page.body)
 	}
-	succeeds(b.post(t, "/sites/1/ssh", url.Values{"ssh_version": {version[1]}, "public_key": {public}}))
+	question := b.post(t, "/sites/1/ssh", url.Values{"ssh_version": {version[1]}, "public_key": {public}})
+	if exists("/etc/ssh/authorized_keys.d/" + phpSpec(t, "shop.test", "8.4").User.String())() {
+		t.Error("the key was added without a code")
+	}
+	succeeds(b.confirm(t, "/sites/1/ssh", question, "lets the SSH key ola@test"))
 	page = b.get(t, "/sites/1/ssh")
 	if !strings.Contains(page.body, "ola@test") || strings.Contains(page.body, "ot on the server") || strings.Contains(page.body, "alert-danger") {
 		t.Errorf("the tab with a key: %s", page.body)

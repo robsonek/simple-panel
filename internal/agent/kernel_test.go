@@ -22,7 +22,7 @@ func TestPtraceIsLimited(t *testing.T) {
 		"stricter, with the old one": {"2\n", line, "2\n"},
 	} {
 		s := newServer(t)
-		for path, content := range map[string]string{ptraceScope: tt.before, ptraceConf: tt.written} {
+		for path, content := range map[string]string{ptraceScope: tt.before, kernelConf: tt.written} {
 			if err := os.Remove(s.at(path)); err != nil && !os.IsNotExist(err) {
 				t.Fatal(err)
 			}
@@ -36,7 +36,7 @@ func TestPtraceIsLimited(t *testing.T) {
 		if tt.value != "" && s.read(ptraceScope) != tt.value {
 			t.Errorf("%s: %q", name, s.read(ptraceScope))
 		}
-		if ok, _ := s.exists(ptraceConf); !ok || !strings.HasSuffix(s.read(ptraceConf), line) {
+		if ok, _ := s.exists(kernelConf); !ok || !strings.Contains(s.read(kernelConf), "\n"+line) {
 			t.Errorf("%s: the file is there: %v", name, ok)
 		}
 	}
@@ -45,7 +45,7 @@ func TestPtraceIsLimited(t *testing.T) {
 // The last file counts, so ours must not come after one of the owner or of Debian.
 func TestPtraceNeverWeakensAnotherFile(t *testing.T) {
 	for _, other := range []string{"10-ptrace.conf", "50-default.conf", "60-mine.conf", "local.conf"} {
-		if ours := filepath.Base(ptraceConf); ours >= other {
+		if ours := filepath.Base(kernelConf); ours >= other {
 			t.Errorf("%s comes after %s", ours, other)
 		}
 	}
@@ -66,5 +66,39 @@ func TestPtraceIsPartOfTheStatus(t *testing.T) {
 	s.apply(spec)
 	if drift := s.status(spec).Drift; len(drift) > 0 || s.read(ptraceScope) != "1\n" {
 		t.Errorf("after applying the site: %q", drift)
+	}
+}
+
+// Debian has these on. Without them a site could have nginx serve files of others.
+func TestLinksToFilesOfOthersAreLimited(t *testing.T) {
+	const hard, soft = "/proc/sys/fs/protected_hardlinks", "/proc/sys/fs/protected_symlinks"
+	s := newServer(t)
+	spec := staticSite(t, "a.test")
+	s.write(hard, "1\n")
+	s.write(soft, "1\n")
+	s.apply(spec)
+	if drift := s.status(spec).Drift; len(drift) > 0 {
+		t.Errorf("drift %q", drift)
+	}
+	for _, setting := range []string{"fs.protected_hardlinks = 1\n", "fs.protected_symlinks = 1\n"} {
+		if !strings.Contains(s.read(kernelConf), "\n"+setting) {
+			t.Errorf("the file lacks %q", setting)
+		}
+	}
+	s.write(hard, "0\n")
+	s.write(soft, "0\n")
+	if drift := s.status(spec).Drift; len(drift) != 2 || !strings.Contains(drift[0], "protected_hardlinks is 0") || !strings.Contains(drift[1], "protected_symlinks is 0") {
+		t.Errorf("drift %q", drift)
+	}
+	for name, repair := range map[string]func(){
+		"applying the site": func() { s.apply(spec) },
+		"the setup":         func() { s.ensureNginxBase(t.Context(), nil) },
+		"a start":           func() { s.write(SetupPath, `{"Finished": true}`); s.updateNginxBase(t.Context()) },
+	} {
+		s.write(hard, "0\n")
+		s.write(soft, "0\n")
+		if repair(); s.read(hard) != "1\n" || s.read(soft) != "1\n" {
+			t.Errorf("%s: %q, %q", name, s.read(hard), s.read(soft))
+		}
 	}
 }

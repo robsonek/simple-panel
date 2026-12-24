@@ -46,6 +46,52 @@
 		}
 	});
 
+	// nginx counts every request with a wrong password of the gate, and five of them close the
+	// panel to this address. The panel itself never answers with 401. Once somebody has changed
+	// the password, a browser can go on sending the previous one, so after the first refusal no
+	// page asks for news by itself any more, in this tab or another one, until it is loaded again.
+	const loaded = Date.now();
+	let refused = false;
+	const stopAsking = () => {
+		if (refused) {
+			return;
+		}
+		refused = true;
+		const message = document.createElement("div");
+		message.className = "alert alert-warning";
+		message.setAttribute("role", "alert");
+		message.textContent = "This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one.";
+		document.getElementById("main").prepend(message);
+	};
+	const refusedElsewhere = () => {
+		try {
+			return Number(localStorage.getItem("gate-refused")) > loaded;
+		} catch {
+			return false;
+		}
+	};
+	document.addEventListener("htmx:beforeRequest", (event) => {
+		if (!refused && refusedElsewhere()) { // the browser may have frozen this tab meanwhile
+			stopAsking();
+		}
+		if (refused) {
+			event.preventDefault();
+		}
+	});
+	document.addEventListener("htmx:responseError", (event) => {
+		if (event.detail.xhr.status === 401) {
+			stopAsking();
+			try {
+				localStorage.setItem("gate-refused", Date.now());
+			} catch {}
+		}
+	});
+	window.addEventListener("storage", () => {
+		if (refusedElsewhere()) {
+			stopAsking();
+		}
+	});
+
 	// The parts of a form that belong to other kinds of sites. A disabled part is
 	// not sent and cannot stop the browser from sending the form.
 	const showKind = () => {
