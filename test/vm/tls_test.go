@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -589,6 +590,7 @@ func TestSetupTLSDomain(t *testing.T) {
 func checkNginxUpdate(t *testing.T) {
 	t.Helper()
 	const conf, panel, vhost = "/etc/simple-panel/nginx/nginx.conf", agent.PanelVhost, "/etc/simple-panel/nginx/sites/old.test.conf"
+	const guardedVhost = "/etc/simple-panel/nginx/sites/guarded.test.conf"
 	static := func(name string) api.SiteSpec {
 		spec := phpSpec(t, name, "8.4")
 		spec.Kind, spec.PHP = api.KindStatic, nil
@@ -606,9 +608,49 @@ func checkNginxUpdate(t *testing.T) {
 	old := static("old.test")
 	mustApply(t, old)
 	answers(old)
+	// One that asks for a password, from before there was a limit for guesses.
+	guarded := static("guarded.test")
+	hash, err := call[api.SitePasswordHash](t, api.OpSiteHashPassword, api.SitePassword{Password: "correct horse"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guarded.Access.BasicAuth = &api.BasicAuth{User: "bob", Hash: hash.Hash}
+	mustApply(t, guarded)
+	guess := func(n int) (refused int) {
+		t.Helper()
+		var mu sync.Mutex
+		var guesses sync.WaitGroup
+		for range n {
+			guesses.Go(func() {
+				req, err := http.NewRequest("GET", "http://guarded.test/", nil)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				req.SetBasicAuth("bob", "guess")
+				res, err := httpClient.Do(req)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				res.Body.Close()
+				mu.Lock()
+				defer mu.Unlock()
+				if res.StatusCode == http.StatusTooManyRequests {
+					refused++
+				} else if res.StatusCode != http.StatusUnauthorized {
+					t.Errorf("a guess: %d", res.StatusCode)
+				}
+			})
+		}
+		guesses.Wait()
+		return refused
+	}
 
 	for _, edit := range []struct{ path, pattern, with string }{
 		{conf, `(?m)^    limit_conn_zone \$limited_(?:site|visitor) .*\n`, ""},
+		{conf, `(?ms)^    # Requests with a password\..*^    limit_req_status 429;\n`, ""},
+		{guardedVhost, `(?m)^(?:    # .*\n)+    limit_req .*\n`, ""},
 		{vhost, `limit_conn site_requests `, "limit_conn sites "},
 		{vhost, `limit_conn site_visitors `, "limit_conn visitors "},
 		{panel, `(?m)^(limit_\w+_zone) \$client_network `, "$1 $$binary_remote_addr "},
@@ -629,6 +671,10 @@ func checkNginxUpdate(t *testing.T) {
 		}
 	}
 	output(t, "/usr/bin/systemctl", "restart", "nginx.service")
+	eventually(t, "the site asks for its password", func() bool { return get(t, "http://guarded.test/").status == 401 })
+	if n := guess(300) + guess(300) + guess(300); n != 0 {
+		t.Errorf("the earlier version has refused %d guesses", n)
+	}
 	blocked := func() bool {
 		state, err := call[api.TLSState](t, api.OpTLSStatus, api.SiteRef{Domain: old.Domain})
 		if err != nil {
@@ -661,6 +707,9 @@ func checkNginxUpdate(t *testing.T) {
 	// The site from before looks like one of this version, although nobody has applied
 	// it since.
 	checkHealthy(t, old)
+	checkHealthy(t, guarded)
+	eventually(t, "nginx refuses guesses", func() bool { return guess(300)+guess(300)+guess(300) > 0 })
+	mustDelete(t, guarded)
 
 	// nginx really uses the new files: it serves that site and a new one.
 	answers(old)

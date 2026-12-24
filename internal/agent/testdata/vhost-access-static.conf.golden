@@ -74,6 +74,9 @@ server {
     }
     auth_basic "Password required";
     auth_basic_user_file /etc/simple-panel/passwords/static.test;
+    # Requests of one visitor with a password: a page may have 200 files at once. After that
+    # there are 50 a second, and whoever sends more gets status 429.
+    limit_req zone=site_passwords burst=400 delay=200;
 
     location ^~ /.well-known/acme-challenge/ {
         auth_basic off;
