@@ -401,6 +401,9 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 		return err
 	}
 	p(fmt.Sprintf("Using the backup %.8s of %s from %s", snap.ID, snap.Time.Format("2 Jan 2006, 15:04 UTC"), r.title()))
+	if snap.Lacking {
+		p("Warning: this backup was made when MariaDB had lost a database of the site, so it lacks that. An earlier one may have it: simple-panel backup list --site " + o.Site.String())
+	}
 	record, err := a.readRecord(ctx, r, snap, o.Site)
 	if err != nil {
 		return err
@@ -1167,6 +1170,13 @@ func (a *Agent) finishRestores(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// halfRestored reports whether a site is only there because a restore has begun to create it.
+// Undoing that, which every restore does first, removes it again.
+func (a *Agent) halfRestored(domain ident.Domain) bool {
+	j, err := a.loadJournal(domain)
+	return err == nil && j != nil && j.Created && j.unsettled()
+}
+
 // RestoreAll restores every site that has a backup in a place and is not on this
 // server, and returns those that are back now, also with an error. Sites that were deleted on
 // purpose stay away.
@@ -1194,7 +1204,7 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 		domain := last[host].Site
 		p("")
 		switch {
-		case slices.Contains(here, domain):
+		case slices.Contains(here, domain) && !a.halfRestored(domain):
 			p(host + ": is on this server already and stays as it is")
 			continue
 		case last[host].Reason == api.BackupBeforeDeletion:

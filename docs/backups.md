@@ -119,6 +119,8 @@ In the panel, open the site, then **Backups**. Choose a backup and whether you w
 
 The tab also shows how the last restore of the site went. That matters if the panel or its agent is restarted meanwhile: a restore that has begun goes on by itself, although its job has ended. One that was still waiting for a backup of the site to end does not begin any more, so start it again.
 
+If you restore the databases, all tables in them are those of the backup. A database that was deleted since then comes back, and one that is not in the backup stays as it is.
+
 If you restore only the files, the databases keep their content but get the passwords of that time again, because the configuration in the files has those. Settings, cron jobs and SSH keys stay as they are.
 
 The same on the server:
@@ -209,7 +211,7 @@ sudo RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/back
 - **"The disk has only ... free"**: make room or use a larger disk. No earlier backup was removed. `sudo simple-panel backup retention --days 7` makes the next backup remove older ones, but only after a new one has succeeded.
 - **"No answer within 1m"**: the remote place cannot be reached or refuses the keys. The rest of the message says which. Run `sudo simple-panel backup setup` again to change them.
 - **One site fails, the others do not**: the page **Backups** names it with the reason. Its earlier backups stay.
-- **"MariaDB does not have the database ... any more"**: the site itself has deleted it, which its database user may do. The backup has everything else. Restore the databases of the site from a backup before that, as long as there is one, or delete the database in the panel.
+- **"MariaDB does not have the database ... any more"**: the site itself has deleted it, which its database user may do. New backups have everything else. The last one that has the database stays until you decide: restore the databases of the site from it, or delete the database in the panel if it can go.
 - **A timer that is off, or a repository that is gone**: `sudo simple-panel setup` can run at any time. It starts the backups again unless you have turned them off, makes a new repository if there is none, and says so.
 - **A check has failed**: something in the repository is damaged. Move the directory `/var/backups/simple-panel` away and run `sudo simple-panel setup`, or use another directory for the remote place, so that new backups are good. Keep the old repository: most of it can still be read.
 - **A restore was cut off**, for example because the server was restarted: the panel puts the site back as it was within a minute after the start.

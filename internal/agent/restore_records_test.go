@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -94,14 +95,25 @@ func TestADatabaseThatItsUserHasDropped(t *testing.T) {
 	clock := s.now().Add(time.Hour)
 	s.now = func() time.Time { return clock }
 	r.now = s.now
-	if err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet); err != nil {
+	// Everything else is saved, and somebody has to know.
+	const missing = "MariaDB does not have the database shop any more"
+	if err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet); err == nil || !strings.Contains(err.Error(), missing) {
 		t.Errorf("backup: %v", err)
 	}
-	if site := s.backups(t, "a.test").Places[0].Site; site == nil || !strings.Contains(site.Note, "shop") || !strings.Contains(site.Note, "MariaDB does not have") {
-		t.Errorf("the page shows %+v", site)
+	if err := s.RunBackups(t.Context(), quiet); err == nil || !strings.Contains(err.Error(), missing) {
+		t.Errorf("backup of everything: %v", err)
 	}
-	first := s.backups(t, "a.test").Snapshots
-	o := RestoreOptions{Site: domain(t, "a.test"), Snapshot: first[len(first)-1].ID}
+	if list := s.backups(t, "a.test"); len(list.Snapshots) != 3 || !strings.Contains(list.Places[0].Site.Error, missing) {
+		t.Errorf("the page shows %d backups, %+v", len(list.Snapshots), list.Places[0].Site)
+	}
+	// The one that has the database does not expire because of those.
+	clock = clock.AddDate(0, 0, 60)
+	s.RunBackups(t.Context(), quiet)
+	list := s.backups(t, "a.test").Snapshots
+	if len(list) != 2 || !list[1].Time.Before(clock.AddDate(0, 0, -50)) {
+		t.Fatalf("after two months: %+v", list)
+	}
+	o := RestoreOptions{Site: domain(t, "a.test"), Snapshot: list[1].ID}
 
 	// A failure leaves it as it was.
 	before := siteContent(t, s, m)
@@ -191,4 +203,90 @@ func TestRestoredKeysWaitForTheSSHServer(t *testing.T) {
 	if s.shells[spec.User.String()] != sshShell {
 		t.Errorf("the site has the shell %q", s.shells[spec.User.String()])
 	}
+}
+
+// What the page lists must be there.
+func TestALostRepositoryIsNotListed(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.backUp(t)
+	delete(r.repos, localAddress)
+	if _, err := s.SetUpBackups(t.Context(), quiet); err != nil {
+		t.Fatal(err)
+	}
+	if list := s.backups(t, "a.test"); len(list.Snapshots) > 0 || !list.Places[0].LastSuccess.IsZero() {
+		t.Errorf("the page shows %+v", list)
+	}
+}
+
+// The setup may have ended between the key and the repository. Then nothing was lost.
+func TestARepositoryThatWasNeverMadeIsNotLost(t *testing.T) {
+	s, r, _ := backupServer(t)
+	if err := errors.Join(s.remove(localKeyPath), s.remove(snapshotsPath(api.BackupLocal))); err != nil {
+		t.Fatal(err)
+	}
+	delete(r.repos, localAddress)
+	r.fail["init "+localAddress] = "Fatal: no space left on device"
+	if _, err := s.SetUpBackups(t.Context(), quiet); err == nil {
+		t.Fatal("no error")
+	}
+	clear(r.fail)
+	if made, err := s.SetUpBackups(t.Context(), quiet); err != nil || made.Lost {
+		t.Errorf("%+v, %v", made, err)
+	}
+}
+
+// Somebody repeats "restore --all" right after it was killed. The site that it had begun to
+// create is still there, until the agent removes it.
+func TestRestoreAllAgainAfterACrash(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.backUp(t)
+	if err := s.DeleteSite(t.Context(), domain(t, "a.test"), DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.before = func(line string) {
+		if strings.Contains(line, "fsop extract") {
+			panic(cutOff{})
+		}
+	}
+	if !crash(func() { s.RestoreAll(t.Context(), "", quiet) }) {
+		t.Fatal("not cut off")
+	}
+	s.before = nil
+	afterCrash(s)
+	restored, err := s.RestoreAll(t.Context(), "", quiet)
+	if err != nil || len(restored) != 1 || s.read("/var/www/a.test/public/index.html") != "one" {
+		t.Errorf("restored %v, %v", restored, err)
+	}
+}
+
+// The page shows the interval in the file, so that must be the one of the timer.
+func TestAScheduleThatSystemdRefuses(t *testing.T) {
+	s, _, _ := backupServer(t)
+	if _, err := s.scheduleBackups(t.Context(), api.BackupSchedule{Hours: 6}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	for _, refused := range []string{"enable " + backupTimer, "restart " + backupTimer} {
+		s.fail[refused] = "Unit is masked."
+		if _, err := s.scheduleBackups(t.Context(), api.BackupSchedule{Hours: 1}, quiet); err == nil {
+			t.Error("no error")
+		}
+		clear(s.fail)
+		if hours := s.backups(t, "").Hours; hours != 6 {
+			t.Errorf("%s: every %d hours", refused, hours)
+		}
+	}
+}
+
+// The state of the previous repository must not be written over that of the new one.
+func TestTheRemotePlaceDoesNotChangeDuringABackup(t *testing.T) {
+	s, _, _ := backupServer(t)
+	release, err := s.acquire(t.Context(), runLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config()}, quiet); err == nil || !strings.Contains(err.Error(), "a backup is running") {
+		t.Errorf("error %v", err)
+	}
+	release()
+	s.remote(t)
 }

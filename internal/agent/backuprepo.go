@@ -400,14 +400,17 @@ type snapshot struct {
 	Size   int64
 	Reason string `json:",omitempty"` // api.BackupBeforeRestore, api.BackupBeforeDeletion or ""
 	Server string `json:",omitempty"` // of the panel's own: which server made it, see serverID
+	// Lacking: it has everything of the site but a database that MariaDB did not have any more.
+	Lacking bool `json:",omitempty"`
 }
 
 // deleted reports whether the site was about to be deleted.
 func (s snapshot) deleted() bool { return s.Reason == api.BackupBeforeDeletion }
 
 const (
-	reasonTag = "reason="
-	serverTag = "server="
+	reasonTag  = "reason="
+	serverTag  = "server="
+	lackingTag = "lacking=database"
 
 	// A snapshot that lacks files, and that maybe cannot be deleted, is marked by another
 	// one: with this host, which is no domain, and a tag with its ID. That only adds
@@ -506,6 +509,7 @@ func (a *Agent) contentsOf(ctx context.Context, r *repository, host string) (con
 			if server, ok := strings.CutPrefix(tag, serverTag); ok {
 				snap.Server = server
 			}
+			snap.Lacking = snap.Lacking || tag == lackingTag
 		}
 		all.good = append(all.good, snap)
 	}
@@ -696,8 +700,8 @@ func (o *resticOutput) result(err error) (savedBackup, error) {
 }
 
 // save makes a snapshot of sources. If that fails, there is none that anybody would take
-// for a backup. tag is "" or for the snapshot.
-func (a *Agent) save(ctx context.Context, r *repository, host, tag string, sources []source, exclude ...string) (savedBackup, error) {
+// for a backup.
+func (a *Agent) save(ctx context.Context, r *repository, host string, tags []string, sources []source, exclude ...string) (savedBackup, error) {
 	disks := []string{backupVarDir}
 	if r.remote == nil {
 		disks = append(disks, localRepository)
@@ -708,7 +712,7 @@ func (a *Agent) save(ctx context.Context, r *repository, host, tag string, sourc
 		}
 	}
 	args := []string{"backup", "--json", "--host", host}
-	if tag != "" {
+	for _, tag := range tags {
 		args = append(args, "--tag", tag)
 	}
 	for _, pattern := range exclude {
@@ -887,6 +891,15 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	if err != nil {
 		return none, err
 	}
+	// It would write what it finds in the previous repository into the state of this one.
+	release, err := a.acquireWithin(ctx, runLock, time.Second)
+	if err != nil {
+		if ctx.Err() != nil {
+			return none, ctx.Err()
+		}
+		return none, errors.New("a backup is running; run this again once it has ended")
+	}
+	defer release()
 	before := new(RemoteConfig)
 	known, err := a.readJSON(remotePath, before)
 	if err != nil {

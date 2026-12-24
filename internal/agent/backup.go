@@ -341,7 +341,17 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 		if _, err := a.restic(ctx, repo, probeTimeout, "init"); err != nil {
 			return local, err
 		}
-		local.Lost = known
+		// The list for the panel is there since the repository was made.
+		if local.Lost, err = a.exists(snapshotsPath(api.BackupLocal)); err != nil {
+			return local, err
+		}
+		// What was known about one that is gone says nothing about this one.
+		if err := a.changeBackupState(func(s *backupState) error {
+			delete(s.Places, api.BackupLocal)
+			return a.writeJSON(snapshotsPath(api.BackupLocal), []snapshot{})
+		}); err != nil {
+			return local, err
+		}
 	case state == repositoryOtherKey:
 		if !known {
 			err = errors.Join(err, a.remove(localKeyPath))
@@ -397,14 +407,20 @@ func (a *Agent) scheduleBackups(ctx context.Context, req api.BackupSchedule, p r
 	if err := a.ensureDir(filepath.Dir(timerDropIn), 0o755, 0, 0); err != nil {
 		return struct{}{}, err
 	}
-	if err := a.writeFile(scheduleFile(req.Hours)); err != nil {
+	// The file is what the page shows, so it goes back if the timer does not follow it.
+	var txn sysrun.Txn
+	f := scheduleFile(req.Hours)
+	if err := txn.Write(a.at(f.path), f.data, f.mode); err != nil {
 		return struct{}{}, err
 	}
 	// Enabled too: a compromised web process cannot turn backups off, and whoever
 	// changes the schedule wants to have some.
 	for _, args := range [][]string{{"daemon-reload"}, {"enable", backupTimer}, {"restart", backupTimer}} {
 		if err := a.systemctl(ctx, args...); err != nil {
-			return struct{}{}, rpc.Failed("systemd does not accept the schedule", err)
+			undo, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			defer cancel()
+			err = errors.Join(err, txn.Rollback(), a.systemctl(undo, "daemon-reload"), a.systemctl(undo, "start", backupTimer))
+			return struct{}{}, rpc.Failed("systemd does not accept the schedule, so it is as before: "+complaint(err), err)
 		}
 	}
 	p(fmt.Sprintf("Backups run every %d hours", req.Hours))

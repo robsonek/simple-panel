@@ -262,9 +262,8 @@ func (a *Agent) dumpDatabase(ctx context.Context, db *databaseRecord, path strin
 
 // stage puts everything of a site that is not in its directory into a directory of
 // root, for restic to read. If anything is missing, so is the backup.
-//
-// notes are for the owner: what the backup does not have although it is no failure.
-func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, p rpc.Progress) (notes []string, err error) {
+// Only the databases in missing are left out, see collectRecord.
+func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, p rpc.Progress) (missing []string, err error) {
 	if err := os.RemoveAll(a.at(dir)); err != nil {
 		return nil, err
 	}
@@ -274,9 +273,6 @@ func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, p rp
 	record, databases, missing, err := a.collectRecord(ctx, domain)
 	if err != nil {
 		return nil, err
-	}
-	for _, name := range missing {
-		notes = append(notes, fmt.Sprintf("MariaDB does not have the database %s any more, so it is not in the backup. Restore it from an earlier one, or delete it in the panel if it can go.", name))
 	}
 	for i := range databases {
 		db := &databases[i]
@@ -299,7 +295,7 @@ func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, p rp
 		}
 		record.Databases = append(record.Databases, *db)
 	}
-	return notes, a.writeJSON(filepath.Join(dir, "site.json"), record)
+	return missing, a.writeJSON(filepath.Join(dir, "site.json"), record)
 }
 
 func (a *Agent) databaseGone(domain ident.Domain, name string) (bool, error) {
@@ -314,9 +310,16 @@ func (a *Agent) databaseGone(domain ident.Domain, name string) (bool, error) {
 func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason string, repos []*repository, p rpc.Progress) (failed map[string]error, staged error) {
 	dir := filepath.Join(stagingDir, ident.DeriveSiteUser(domain).String())
 	defer os.RemoveAll(a.at(dir))
-	notes, staged := a.stage(ctx, domain, dir, p)
-	for _, note := range notes {
-		p("Warning: " + note)
+	missing, staged := a.stage(ctx, domain, dir, p)
+	var tags []string
+	if reason != "" {
+		tags = append(tags, reasonTag+reason)
+	}
+	var lacks error
+	if len(missing) > 0 {
+		tags = append(tags, lackingTag)
+		lacks = fmt.Errorf("MariaDB does not have the database %s any more, so it is not in the new backup, which has everything else. Restore the databases from an earlier one, or delete this one in the panel if it can go", strings.Join(missing, ", "))
+		p("Warning: " + lacks.Error())
 	}
 	failed = map[string]error{}
 	for _, r := range repos {
@@ -324,11 +327,7 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 		var saved savedBackup
 		if err == nil {
 			p("Saving the files, databases and settings in " + r.title())
-			tag := ""
-			if reason != "" {
-				tag = reasonTag + reason
-			}
-			saved, err = a.save(ctx, r, domain.String(), tag, []source{
+			saved, err = a.save(ctx, r, domain.String(), tags, []source{
 				{siteHome(domain), sandboxFiles},
 				{filepath.Join(dir, "databases"), sandboxDatabases},
 				{filepath.Join(dir, "site.json"), sandboxRecord},
@@ -341,15 +340,20 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 		if err != nil {
 			failed[r.place] = err
 		} else {
-			note = strings.Join(notes, " ")
 			if saved.LeftOut > 0 {
 				left := fmt.Sprintf("%d directories or files are not in the backup, because their paths are too long for any program to open.", saved.LeftOut)
 				p(left)
-				note = strings.TrimSpace(note + " " + left)
+				note = left
 			}
-			snap := snapshot{ID: saved.ID, Host: domain.String(), Time: a.now().UTC(), Size: saved.Size, Reason: reason}
+			snap := snapshot{ID: saved.ID, Host: domain.String(), Time: a.now().UTC(), Size: saved.Size, Reason: reason, Lacking: lacks != nil}
 			if err := a.addSnapshot(r.place, snap); err != nil {
 				slog.Error("the panel does not show a backup yet", "site", domain.String(), "error", err)
+			}
+			// Before a deletion or a restore it is as good as it can be. Otherwise somebody has
+			// to know.
+			if lacks != nil && reason == "" {
+				err = lacks
+				failed[r.place] = err
 			}
 		}
 		a.recordSiteBackup(r, domain, err, note)
@@ -666,7 +670,7 @@ func (a *Agent) backUpPanel(ctx context.Context, r *repository) error {
 	} else if ok {
 		sources = append(sources, source{customDir, "/nginx"})
 	}
-	_, err = a.save(ctx, r, panelHost, serverTag+a.serverID(), sources, "/config/"+filepath.Base(backupDir))
+	_, err = a.save(ctx, r, panelHost, []string{serverTag + a.serverID()}, sources, "/config/"+filepath.Base(backupDir))
 	return err
 }
 
@@ -787,21 +791,30 @@ func (a *Agent) expire(ctx context.Context, r *repository, pruned time.Time, p r
 // so for the sites of a server that was lost, on the one that replaces it. Only a site
 // that somebody has deleted gets no new ones on purpose, so there days count from now.
 // The panel's own snapshots count for each server by itself.
+//
+// For a snapshot that has everything, only others that have everything are newer ones. So the
+// last one with a database that MariaDB has lost stays until somebody restores or deletes it.
 func expired(snaps []snapshot, present func(host string) bool, now time.Time, days int) []string {
 	type group struct{ host, server string }
-	newest := map[group]snapshot{}
+	newest, complete := map[group]snapshot{}, map[group]snapshot{}
 	for _, snap := range snaps {
 		of := group{snap.Host, snap.Server}
 		// One from the future was made with a wrong clock. It would make all others look
 		// old.
 		if !snap.Time.After(now) && !snap.Time.Before(newest[of].Time) {
 			newest[of] = snap
+			if !snap.Lacking {
+				complete[of] = snap
+			}
 		}
 	}
 	var ids []string
 	for _, snap := range snaps {
 		last := newest[group{snap.Host, snap.Server}]
 		end := last.Time
+		if !snap.Lacking {
+			end = complete[group{snap.Host, snap.Server}].Time
+		}
 		if last.deleted() && !present(snap.Host) {
 			end = now
 		}
