@@ -372,7 +372,7 @@ func TestMovingSSHLocksNobodyOut(t *testing.T) {
 		if slices.Contains(h.rules, rule("22")) || !slices.Contains(h.rules, rule("2222")) {
 			t.Errorf("%s: rules afterwards %v", name, h.rules)
 		}
-		if strings.Count(h.read(jailConf), "port = 2222,8443\n") != 3 {
+		if strings.Count(h.read(jailConf), "port = 2222,8443\n") != 1 { // the jail of SSH
 			t.Errorf("%s: jails\n%s", name, h.read(jailConf))
 		}
 		h.start(h.root)
