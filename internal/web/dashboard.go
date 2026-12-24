@@ -44,6 +44,7 @@ const (
 	servicesSection  = "services-title"
 	updatesSection   = "updates-title"
 	automaticSection = "automatic-title"
+	filesSection     = "files-title"
 )
 
 // health is what the panel knows about the server right now. What is nil is not known.
@@ -58,6 +59,7 @@ type health struct {
 	Updates      *api.UpdatesList
 	Backups      *api.BackupList
 	Certificates *api.TLSList
+	Files        *api.FileList
 }
 
 // ask has the agent answer something in the background. target stays nil without an answer.
@@ -80,14 +82,15 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		return nil, err
 	}
 	var all sync.WaitGroup
-	problems := make([]error, 5)
+	problems := make([]error, 6)
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[1])
 	ask(ctx, s, &all, api.OpUpdatesList, struct{}{}, &h.Updates, &problems[2])
 	ask(ctx, s, &all, api.OpBackupList, api.BackupQuery{}, &h.Backups, &problems[3])
 	ask(ctx, s, &all, api.OpTLSList, struct{}{}, &h.Certificates, &problems[4])
+	ask(ctx, s, &all, api.OpFileList, struct{}{}, &h.Files, &problems[5])
 	all.Wait()
-	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates"} {
+	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel"} {
 		if problems[i] != nil {
 			h.Unchecked = append(h.Unchecked, name)
 			h.Reason = agentProblem(problems[i])
@@ -104,6 +107,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutCertificates(s.now())
 	h.aboutSites(s.now())
 	h.aboutUpdates(s.now())
+	h.aboutFiles()
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
 	return h, nil
 }
@@ -321,6 +325,20 @@ func (h *health) aboutUpdates(now time.Time) {
 		} else if last.Error != "" {
 			add("warning", "The last installation of updates did not succeed", sentenceEnd(last.Error))
 		}
+	}
+}
+
+func (h *health) aboutFiles() {
+	if h.Files == nil {
+		return
+	}
+	if len(h.Files.Problems) > 0 {
+		h.warn(warning{Kind: "warning", Path: "/server", Section: filesSection, Title: "Some files are still those of an earlier version of the panel",
+			Text: "They could not be brought up to date, so what is new in them does not work yet. The panel tries again by itself. " + sentenceEnd(strings.Join(h.Files.Problems, "; "))})
+	}
+	if len(h.Files.Changed) > 0 {
+		h.warn(warning{Kind: "warning", Path: "/server", Section: filesSection, Title: "Files of the panel were changed or deleted by hand",
+			Text: "The panel leaves them like that, so new versions of it do not improve them: " + strings.Join(h.Files.Changed, ", ") + "."})
 	}
 }
 

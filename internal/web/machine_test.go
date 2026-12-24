@@ -362,3 +362,38 @@ func TestTheServerPageRepeatsNothing(t *testing.T) {
 		t.Error("the list of services says that already")
 	}
 }
+
+func TestAFileThatSomebodyHasChangedIsWrittenAgain(t *testing.T) {
+	p := newServerPanel(t)
+	if page := p.get("/server"); strings.Contains(page.body, "files-title") {
+		t.Error("a section about files although there is nothing to say")
+	}
+	p.files.Changed = []string{"/etc/x.conf", "/etc/y.conf"}
+	page := p.get("/server")
+	wantText(t, "server", page, "/etc/x.conf", "/etc/y.conf", "Write again")
+	jobs := p.jobs()
+	question := p.panel.change(page, "/server/files/repair", "path", "/etc/y.conf")
+	wantText(t, "question", question, "/etc/y.conf", "is lost")
+	if p.jobs() != jobs {
+		t.Fatal("written without a code")
+	}
+	if res := p.confirm(question); res.StatusCode != 303 {
+		t.Fatalf("with a code: %d %s", res.StatusCode, res.text())
+	}
+	if job, payload := p.lastJob(); job.Op != api.OpFilesRepair || payload != `{"Paths":["/etc/y.conf"]}` {
+		t.Errorf("%+v %s", job, payload)
+	}
+	if res := p.post("/server/files/repair", "path", "/etc/x.conf"); res.StatusCode != 409 {
+		t.Errorf("a second one: %d", res.StatusCode)
+	}
+	p.finish(store.JobSucceeded, "")
+	for _, path := range []string{"", "/etc/shadow"} {
+		if res := p.post("/server/files/repair", "path", path); res.StatusCode != 409 {
+			t.Errorf("%q: %d", path, res.StatusCode)
+		}
+	}
+	p.silent[api.OpFileList] = true
+	if res := p.post("/server/files/repair", "path", "/etc/x.conf"); res.StatusCode != 503 {
+		t.Errorf("without an answer: %d", res.StatusCode)
+	}
+}

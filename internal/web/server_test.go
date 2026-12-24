@@ -684,6 +684,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /server/updates/install":            never,     // from the repositories of the server
 		"POST /server/updates/mode":               sometimes, // not to have them installed by themselves
 		"POST /server/reboot":                     always,
+		"POST /server/files/repair":               always,
 		"POST /php/install":                       never, // from the repositories of the server
 		"POST /php/remove":                        always,
 		"POST /firewall":                          always,

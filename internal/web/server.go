@@ -164,6 +164,7 @@ func newServer(d Deps) *server {
 	s.handle("POST /server/updates/install", s.installUpdates)
 	s.handle("POST /server/updates/mode", s.changeUpdatesMode, destructive("Let these updates wait"), prepared(s.prepareMode))
 	s.handle("POST /server/reboot", s.rebootServer, destructive("Restart the server"), prepared(s.prepareReboot))
+	s.handle("POST /server/files/repair", s.repairFile, destructive("Write the file again"), prepared(s.prepareRepair))
 	s.handle("GET /server/audit", s.auditPage)
 	s.handle("GET /jobs", s.jobs)
 	s.handle("GET /jobs/{id}", s.jobPage)

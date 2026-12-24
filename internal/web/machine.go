@@ -19,7 +19,7 @@ import (
 // This is the page about the server as a whole: how it is, its services, and its updates.
 
 // serverOps are the operations that this page starts.
-var serverOps = []string{api.OpServiceRestart, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot}
+var serverOps = []string{api.OpServiceRestart, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpFilesRepair}
 
 // serviceTitle is what the pages call a service.
 func serviceTitle(ref api.ServiceRef) string {
@@ -306,6 +306,34 @@ func (s *server) changeUpdatesMode(w http.ResponseWriter, r *http.Request) error
 		title = "Install the updates of %s by themselves"
 	}
 	return s.startJob(w, r, api.OpUpdatesMode, mode, fmt.Sprintf(title, originName(mode.Source)))
+}
+
+// prepareRepair checks everything except the code, which is needed because the work of
+// somebody is lost.
+func (s *server) prepareRepair(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	path := r.PostForm.Get("path")
+	list, err := callAgent[api.FileList](r.Context(), s, api.OpFileList, struct{}{})
+	if err != nil {
+		return "", false, s.renderServer(w, r, http.StatusServiceUnavailable, agentProblem(err)+" So nothing was written.")
+	}
+	if !slices.Contains(list.Changed, path) {
+		return "", false, s.renderServer(w, r, http.StatusConflict, "This file is as the panel writes it, so there is nothing to do.")
+	}
+	pending, err := s.Store.PendingJobs(r.Context(), api.OpFilesRepair)
+	if err != nil {
+		return "", false, err
+	}
+	if len(pending) > 0 {
+		return "", false, s.renderServer(w, r, http.StatusConflict, "A file is being written already. Try again once that has ended.")
+	}
+	return fmt.Sprintf("This writes %s again as this version of the panel has it. What somebody has changed in it is lost, so copy it first if you still need it.\n"+
+		"The panel tests the file before anything uses it. If it does not pass, the present one stays.", path), true, nil
+}
+
+// repairFile runs after prepareRepair and with a valid code.
+func (s *server) repairFile(w http.ResponseWriter, r *http.Request) error {
+	path := r.PostForm.Get("path")
+	return s.startJob(w, r, api.OpFilesRepair, api.FilesRepair{Paths: []string{path}}, "Write "+path+" again")
 }
 
 // prepareReboot checks everything about a restart of the server except the code.
