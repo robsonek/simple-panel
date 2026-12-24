@@ -439,11 +439,11 @@ func TestAFileThatSomebodyHasChangedIsWrittenAgain(t *testing.T) {
 	if page := p.get("/server"); strings.Contains(page.body, "files-title") {
 		t.Error("a section about files although there is nothing to say")
 	}
-	p.files.Changed = []string{"/etc/x.conf", "/etc/y.conf"}
+	p.files.Changed = []api.ChangedFile{{Path: "/etc/x.conf", Hash: "1"}, {Path: "/etc/y.conf", Hash: "2"}}
 	page := p.get("/server")
 	wantText(t, "server", page, "/etc/x.conf", "/etc/y.conf", "Write again")
 	jobs := p.jobs()
-	question := p.panel.change(page, "/server/files/repair", "path", "/etc/y.conf")
+	question := p.panel.change(page, "/server/files/repair", "path", "/etc/y.conf", "hash", "2")
 	wantText(t, "question", question, "/etc/y.conf", "is lost")
 	if p.jobs() != jobs {
 		t.Fatal("written without a code")
@@ -451,10 +451,10 @@ func TestAFileThatSomebodyHasChangedIsWrittenAgain(t *testing.T) {
 	if res := p.confirm(question); res.StatusCode != 303 {
 		t.Fatalf("with a code: %d %s", res.StatusCode, res.text())
 	}
-	if job, payload := p.lastJob(); job.Op != api.OpFilesRepair || payload != `{"Paths":["/etc/y.conf"]}` {
+	if job, payload := p.lastJob(); job.Op != api.OpFilesRepair || payload != `{"Files":[{"Path":"/etc/y.conf","Hash":"2"}]}` {
 		t.Errorf("%+v %s", job, payload)
 	}
-	if res := p.post("/server/files/repair", "path", "/etc/x.conf"); res.StatusCode != 409 {
+	if res := p.post("/server/files/repair", "path", "/etc/x.conf", "hash", "1"); res.StatusCode != 409 {
 		t.Errorf("a second one: %d", res.StatusCode)
 	}
 	p.finish(store.JobSucceeded, "")
@@ -463,8 +463,20 @@ func TestAFileThatSomebodyHasChangedIsWrittenAgain(t *testing.T) {
 			t.Errorf("%q: %d", path, res.StatusCode)
 		}
 	}
+	// Somebody works at the same file.
+	jobs = p.jobs()
+	question = p.panel.change(p.get("/server"), "/server/files/repair", "path", "/etc/x.conf", "hash", "1")
+	p.files.Changed[0].Hash = "3"
+	for what, res := range map[string]response{"before the question": p.post("/server/files/repair", "path", "/etc/x.conf", "hash", "1"), "before the code": p.confirm(question)} {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "/etc/x.conf was changed since") || p.jobs() != jobs {
+			t.Errorf("changed %s: %d %s", what, res.StatusCode, res.text())
+		}
+	}
+	// MariaDB reads its files when it starts.
+	p.files.Changed = append(p.files.Changed, api.ChangedFile{Path: "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf", Hash: "4"})
+	wantText(t, "MariaDB", p.panel.change(p.get("/server"), "/server/files/repair", "path", "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf", "hash", "4"), "next start of MariaDB")
 	p.silent[api.OpFileList] = true
-	if res := p.post("/server/files/repair", "path", "/etc/x.conf"); res.StatusCode != 503 {
+	if res := p.post("/server/files/repair", "path", "/etc/x.conf", "hash", "1"); res.StatusCode != 503 {
 		t.Errorf("without an answer: %d", res.StatusCode)
 	}
 }

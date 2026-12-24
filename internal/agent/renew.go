@@ -547,7 +547,11 @@ func (a *Agent) listFiles(ctx context.Context, _ struct{}, _ rpc.Progress) (api.
 			return list, err
 		}
 		if !same {
-			list.Changed = append(list.Changed, f.path)
+			hash, err := a.presentHash(f.path)
+			if err != nil {
+				return list, err
+			}
+			list.Changed = append(list.Changed, api.ChangedFile{Path: f.path, Hash: hash})
 		}
 		stale = stale || same
 	}
@@ -580,25 +584,49 @@ func (a *Agent) repairFiles(ctx context.Context, req api.FilesRepair, p rpc.Prog
 	if err != nil {
 		return none, rpc.Failed("the files of the panel cannot be compared: "+plain(err), err)
 	}
-	if len(req.Paths) == 0 {
+	if len(req.Files) == 0 {
 		return none, rpc.Invalid("it is missing which files are meant")
 	}
-	for _, path := range req.Paths {
-		if !slices.ContainsFunc(known, func(f file) bool { return f.path == path }) {
-			return none, rpc.Invalid(fmt.Sprintf("%q is no file of the panel that can be written again", path))
+	for _, asked := range req.Files {
+		if !slices.ContainsFunc(known, func(f file) bool { return f.path == asked.Path }) {
+			return none, rpc.Invalid(fmt.Sprintf("%q is no file of the panel that can be written again", asked.Path))
 		}
 	}
-	for _, path := range req.Paths {
-		p("Writing " + path + " again")
+	// All of them before the first one is written, and each once more right before that.
+	waiting, begin := rpc.Waiting(ctx)
+	release, err := a.acquireSaying(waiting, changeLock, operationWait, p)
+	if gone := begin(); gone != nil {
+		if err == nil {
+			release()
+		}
+		return none, gone
+	}
+	if err != nil {
+		return none, rpc.Failed("another command is changing this server, try again in a moment", err)
+	}
+	for _, asked := range req.Files {
+		if err = a.asSeen(asked); err != nil {
+			break
+		}
+	}
+	release()
+	if err != nil {
+		return none, err
+	}
+	for _, asked := range req.Files {
+		p("Writing " + asked.Path + " again")
+		if asked.Path == MariaDBConf || asked.Path == mariadbDropIn {
+			p("It counts from the next start of MariaDB on")
+		}
 	}
 	r := &renewal{Sites: map[ident.Domain]string{}}
-	a.renewServer(gently(ctx, req.Paths...), r)
+	a.renewServer(gently(ctx, req.Files...), r)
 	if len(r.Problems) > 0 {
 		return none, rpc.Failed("not everything could be written again; what failed is as before: "+strings.Join(r.Problems, "; "), nil)
 	}
 	var left []string
 	for _, f := range known {
-		if !slices.Contains(req.Paths, f.path) {
+		if !slices.ContainsFunc(req.Files, func(asked api.ChangedFile) bool { return asked.Path == f.path }) {
 			continue
 		}
 		if wrong, err := a.check(f); err != nil {

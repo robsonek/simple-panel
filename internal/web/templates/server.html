@@ -164,11 +164,12 @@
     <ul class="entries">
       {{range . -}}
       <li>
-        <strong class="entry-title"><code>{{.}}</code></strong>
+        <strong class="entry-title"><code>{{.Path}}</code></strong>
         <div class="entry-actions">
           <form method="post" action="/server/files/repair">
-            <input type="hidden" name="path" value="{{.}}">
-            <button class="btn">Write again<span class="visually-hidden">: {{.}}</span></button>
+            <input type="hidden" name="path" value="{{.Path}}">
+            <input type="hidden" name="hash" value="{{.Hash}}">
+            <button class="btn">Write again<span class="visually-hidden">: {{.Path}}</span></button>
           </form>
         </div>
       </li>

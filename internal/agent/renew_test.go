@@ -206,7 +206,7 @@ func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 	if n := strings.Count(lines, "restart "+fail2banService); n != 1 || strings.Contains(lines, "restart "+mariadbService) {
 		t.Errorf("fail2ban needs one restart, and MariaDB none:\n%s", lines)
 	}
-	if list := s.listed(); !slices.Equal(list.Changed, []string{kernelConf}) || len(list.Problems) > 0 {
+	if list := s.listed(); !slices.Equal(changedPaths(list), []string{kernelConf}) || len(list.Problems) > 0 {
 		t.Errorf("%+v", list)
 	}
 	s.reset()
@@ -240,7 +240,7 @@ func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 	if !s.RenewFiles(t.Context()) || s.read(nginxDropIn) != dropIn || s.read(nginxConf) != want[nginxConf] || s.read(PanelVhost) != want[PanelVhost] || s.read(rotationPath) != want[rotationPath] {
 		t.Errorf("without records: %+v", s.renewal)
 	}
-	if changed := s.listed().Changed; !slices.Equal(changed, []string{MariaDBConf}) {
+	if changed := changedPaths(s.listed()); !slices.Equal(changed, []string{MariaDBConf}) {
 		t.Errorf("changed: %q", changed)
 	}
 	s.writeAsPanel(MariaDBConf, want[MariaDBConf])
@@ -265,33 +265,74 @@ func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 
 func TestRepairWritesOnlyWhatWasConfirmed(t *testing.T) {
 	s := installed(t)
-	want := s.read(kernelConf)
+	want, jails := s.read(kernelConf), s.read(jailConf)
 	s.write(kernelConf, "# mine\n")
 	s.write(PanelVhost, s.read(PanelVhost)+"# mine\n")
 	if err := os.Remove(s.at(jailConf)); err != nil {
 		t.Fatal(err)
 	}
-	if changed := s.listed().Changed; !slices.Equal(slices.Sorted(slices.Values(changed)), []string{jailConf, PanelVhost, kernelConf}) {
-		t.Errorf("changed: %q", changed)
+	if paths := changedPaths(s.listed()); !slices.Equal(slices.Sorted(slices.Values(paths)), []string{jailConf, PanelVhost, kernelConf}) {
+		t.Errorf("changed: %q", paths)
+	}
+	// as the page has shown them
+	seen := func(paths ...string) (req api.FilesRepair) {
+		for _, path := range paths {
+			hash, err := s.presentHash(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Files = append(req.Files, api.ChangedFile{Path: path, Hash: hash})
+		}
+		return req
+	}
+	repair := func(req api.FilesRepair) error {
+		_, err := s.repairFiles(t.Context(), req, quiet)
+		return err
 	}
 	for _, paths := range [][]string{nil, {"/etc/shadow"}, {kernelConf, "/etc/passwd"}, {vhostPath(domain(t, "a.test"))}} {
-		if _, err := s.repairFiles(t.Context(), api.FilesRepair{Paths: paths}, func(string) {}); err == nil || s.read(kernelConf) != "# mine\n" {
+		if err := repair(seen(paths...)); err == nil || s.read(kernelConf) != "# mine\n" {
 			t.Errorf("%q: %v", paths, err)
 		}
 	}
-	if _, err := s.repairFiles(t.Context(), api.FilesRepair{Paths: []string{kernelConf, jailConf}}, func(string) {}); err != nil {
+	// Somebody goes on with his work after the question.
+	stale := seen(jailConf, kernelConf)
+	s.write(kernelConf, "# mine, and more\n")
+	if err := repair(stale); err == nil || !strings.Contains(err.Error(), kernelConf+" was changed since you were asked about it") || s.read(kernelConf) != "# mine, and more\n" {
+		t.Errorf("changed since: %v", err)
+	}
+	if ok, _ := s.exists(jailConf); ok {
+		t.Error("one of the files was written nevertheless")
+	}
+	// The same if he does it while the others are being written.
+	stale = seen(kernelConf)
+	if due, err := s.mustWrite(gently(t.Context(), stale.Files...), kernelFile()); !due || err != nil {
+		t.Errorf("as seen: %v, %v", due, err)
+	}
+	s.write(kernelConf, "# mine\n")
+	if due, err := s.mustWrite(gently(t.Context(), stale.Files...), kernelFile()); due || err == nil {
+		t.Errorf("right before it is written: %v, %v", due, err)
+	}
+	if err := repair(seen(kernelConf, jailConf)); err != nil {
 		t.Fatal(err)
 	}
-	if s.read(kernelConf) != want || !strings.HasSuffix(s.read(PanelVhost), "# mine\n") {
+	if s.read(kernelConf) != want || s.read(jailConf) != jails || !strings.HasSuffix(s.read(PanelVhost), "# mine\n") {
 		t.Error("the wrong files were written")
 	}
-	if changed := s.listed().Changed; !slices.Equal(changed, []string{PanelVhost}) {
-		t.Errorf("changed: %q", changed)
+	if paths := changedPaths(s.listed()); !slices.Equal(paths, []string{PanelVhost}) {
+		t.Errorf("changed: %q", paths)
 	}
 	s.fail["nginx -t"] = "nginx: [emerg] no"
-	if _, err := s.repairFiles(t.Context(), api.FilesRepair{Paths: []string{PanelVhost}}, func(string) {}); err == nil || !strings.HasSuffix(s.read(PanelVhost), "# mine\n") {
+	if err := repair(seen(PanelVhost)); err == nil || !strings.HasSuffix(s.read(PanelVhost), "# mine\n") {
 		t.Errorf("nginx refuses it: %v", err)
 	}
+}
+
+func changedPaths(list api.FileList) []string {
+	var paths []string
+	for _, f := range list.Changed {
+		paths = append(paths, f.Path)
+	}
+	return paths
 }
 
 // If the agent is killed at any moment, the next start finishes the work, and nothing counts as

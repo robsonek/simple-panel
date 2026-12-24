@@ -199,7 +199,7 @@ func TestTheListOfCloudflareIsNotReadBackFromAnEditedFile(t *testing.T) {
 	s.write(cloudflareRanges, edited)
 	for range 2 {
 		s.RenewFiles(t.Context())
-		if changed := s.listed().Changed; s.read(cloudflareRanges) != edited || len(changed) != 1 || changed[0] != cloudflareRanges {
+		if changed := s.listed().Changed; s.read(cloudflareRanges) != edited || len(changed) != 1 || changed[0].Path != cloudflareRanges {
 			t.Errorf("changed %+v:\n%s", changed, s.read(cloudflareRanges))
 		}
 		if strings.Contains(s.read(cloudflareTrust), "192.0.2.0/24") {

@@ -389,8 +389,12 @@ func (h *health) aboutFiles() {
 			Text: "They could not be brought up to date, so what is new in them does not work yet. The panel tries again by itself. " + sentenceEnd(strings.Join(h.Files.Problems, "; "))})
 	}
 	if len(h.Files.Changed) > 0 {
+		var paths []string
+		for _, f := range h.Files.Changed {
+			paths = append(paths, f.Path)
+		}
 		h.warn(warning{Kind: "warning", Path: "/server", Section: filesSection, Title: "Files of the panel were changed or deleted by hand",
-			Text: "The panel leaves them like that, so new versions of it do not improve them: " + strings.Join(h.Files.Changed, ", ") + "."})
+			Text: "The panel leaves them like that, so new versions of it do not improve them: " + strings.Join(paths, ", ") + "."})
 	}
 }
 

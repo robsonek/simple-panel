@@ -170,15 +170,21 @@ var ManualSources = []string{SourceSury, SourceNginx, SourceMariaDB, SourcePanel
 type FileList struct {
 	// Changed are those that somebody has changed or deleted. They stay like that, also after an
 	// upgrade.
-	Changed []string
+	Changed []ChangedFile
 	// Problems say why files of an earlier version are still in use, those of sites included.
 	// The agent tries again by itself.
 	Problems []string
 }
 
+// ChangedFile is a file of the panel as somebody has left it.
+type ChangedFile struct {
+	Path string
+	Hash string // of its content, "" if it is gone
+}
+
 // FilesRepair has files of FileList.Changed written again. What somebody has changed in them is
-// lost.
-type FilesRepair struct{ Paths []string }
+// lost, and that is what somebody has seen: one with another content by now stays.
+type FilesRepair struct{ Files []ChangedFile }
 
 // Update is a package with a newer version.
 type Update struct {

@@ -377,13 +377,17 @@ func (s *server) changeEmail(w http.ResponseWriter, r *http.Request) error {
 // prepareRepair checks everything except the code, which is needed because the work of
 // somebody is lost.
 func (s *server) prepareRepair(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
-	path := r.PostForm.Get("path")
+	asked := changedFile(r)
 	list, err := callAgent[api.FileList](r.Context(), s, api.OpFileList, struct{}{})
 	if err != nil {
 		return "", false, s.renderServer(w, r, http.StatusServiceUnavailable, agentProblem(err)+" So nothing was written.")
 	}
-	if !slices.Contains(list.Changed, path) {
+	i := slices.IndexFunc(list.Changed, func(f api.ChangedFile) bool { return f.Path == asked.Path })
+	if i < 0 {
 		return "", false, s.renderServer(w, r, http.StatusConflict, "This file is as the panel writes it, so there is nothing to do.")
+	}
+	if list.Changed[i] != asked {
+		return "", false, s.renderServer(w, r, http.StatusConflict, asked.Path+" was changed since you have opened this page, so nothing was written. Look at the change first.")
 	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpFilesRepair)
 	if err != nil {
@@ -392,14 +396,23 @@ func (s *server) prepareRepair(w http.ResponseWriter, r *http.Request) (descript
 	if len(pending) > 0 {
 		return "", false, s.renderServer(w, r, http.StatusConflict, "A file is being written already. Try again once that has ended.")
 	}
-	return fmt.Sprintf("This writes %s again as this version of the panel has it. What somebody has changed in it is lost, so copy it first if you still need it.\n"+
-		"The panel tests the file before anything uses it. If it does not pass, the present one stays.", path), true, nil
+	text := fmt.Sprintf("This writes %s again as this version of the panel has it. What somebody has changed in it is lost, so copy it first if you still need it.\n"+
+		"If the program that reads it has a test for its files, the panel runs that first, and the present file stays if it does not pass.", asked.Path)
+	if strings.HasPrefix(asked.Path, "/etc/mysql/") || strings.Contains(asked.Path, "/mariadb.service.d/") {
+		text += "\nIt counts from the next start of MariaDB on."
+	}
+	return text, true, nil
+}
+
+// changedFile reads which file a form is about, and which content of it somebody has seen.
+func changedFile(r *http.Request) api.ChangedFile {
+	return api.ChangedFile{Path: r.PostForm.Get("path"), Hash: r.PostForm.Get("hash")}
 }
 
 // repairFile runs after prepareRepair and with a valid code.
 func (s *server) repairFile(w http.ResponseWriter, r *http.Request) error {
-	path := r.PostForm.Get("path")
-	return s.startJob(w, r, api.OpFilesRepair, api.FilesRepair{Paths: []string{path}}, "Write "+path+" again")
+	asked := changedFile(r)
+	return s.startJob(w, r, api.OpFilesRepair, api.FilesRepair{Files: []api.ChangedFile{asked}}, "Write "+asked.Path+" again")
 }
 
 // prepareReboot checks everything about a restart of the server except the code.

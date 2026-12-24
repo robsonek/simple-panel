@@ -13,7 +13,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -192,9 +194,28 @@ func alwaysWritten(path string) bool {
 type gentleKey struct{}
 
 // gently returns a context for a change that nobody has asked for: it leaves alone what
-// somebody has changed by hand, except for the paths in force.
-func gently(ctx context.Context, force ...string) context.Context {
+// somebody has changed by hand, except for the files in force. Those are written if they still
+// have the content that somebody has seen.
+func gently(ctx context.Context, force ...api.ChangedFile) context.Context {
 	return context.WithValue(ctx, gentleKey{}, force)
+}
+
+// presentHash returns the hash of a file, or "" if there is none.
+func (a *Agent) presentHash(path string) (string, error) {
+	data, err := os.ReadFile(a.at(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	return hashOf(data), err
+}
+
+// asSeen returns an error if a file has another content than somebody has seen.
+func (a *Agent) asSeen(f api.ChangedFile) error {
+	now, err := a.presentHash(f.Path)
+	if err == nil && now != f.Hash {
+		err = rpc.Conflict(f.Path + " was changed since you were asked about it, so it was not written. Look at the change, and then ask for it again on the page Server")
+	}
+	return err
 }
 
 // mustWrite reports whether a file has to be written: it is not as it should be, and if ctx is
@@ -204,13 +225,17 @@ func (a *Agent) mustWrite(ctx context.Context, f file) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	force, gentle := ctx.Value(gentleKey{}).([]string)
+	force, gentle := ctx.Value(gentleKey{}).([]api.ChangedFile)
 	if wrong == "" {
 		// It may be from before there were records.
 		return false, a.recordFile(f)
 	}
-	if !gentle || !fromTemplate(f.path) || slices.Contains(force, f.path) {
+	if !gentle || !fromTemplate(f.path) {
 		return true, nil
+	}
+	if i := slices.IndexFunc(force, func(seen api.ChangedFile) bool { return seen.Path == f.path }); i >= 0 {
+		err := a.asSeen(force[i])
+		return err == nil, err
 	}
 	return a.untouched(f)
 }

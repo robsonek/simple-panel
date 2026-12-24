@@ -129,7 +129,9 @@ func TestTheDashboardWarns(t *testing.T) {
 		}, "/sites/%d/tls", []string{"a.example has no trusted certificate"}},
 		{"certificate of the panel", func(p *serverPanel, _ store.Site) { p.certs.Certificates[0].NotAfter = p.time.Add(24 * time.Hour) }, "", []string{"certificate of the panel", "sudo simple-panel setup"}},
 
-		{"files changed by hand", func(p *serverPanel, _ store.Site) { p.files.Changed = []string{"/etc/x.conf"} }, "/server", []string{"changed or deleted by hand", "/etc/x.conf"}},
+		{"files changed by hand", func(p *serverPanel, _ store.Site) {
+			p.files.Changed = []api.ChangedFile{{Path: "/etc/x.conf", Hash: "1"}}
+		}, "/server", []string{"changed or deleted by hand", "/etc/x.conf"}},
 		{"files of an earlier version", func(p *serverPanel, _ store.Site) { p.files.Problems = []string{"fail2ban: no"} }, "/server", []string{"earlier version", "fail2ban: no."}},
 		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server", []string{"85%", "/"}},
 		{"PHP", func(p *serverPanel, _ store.Site) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); fresh(p) }, "/sites/%d/settings", []string{"a.example", "PHP 8.4 has had no security fixes since 31 Dec 2028"}},

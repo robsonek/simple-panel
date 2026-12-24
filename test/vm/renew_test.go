@@ -83,7 +83,11 @@ func checkFilesAreRenewed(t *testing.T) {
 		t.Helper()
 		eventually(t, "the files were compared", func() bool {
 			list, err := call[api.FileList](t, api.OpFileList, struct{}{})
-			return err == nil && slices.Equal(list.Changed, changed) && len(list.Problems) == 0
+			var paths []string
+			for _, f := range list.Changed {
+				paths = append(paths, f.Path)
+			}
+			return err == nil && slices.Equal(paths, changed) && len(list.Problems) == 0
 		})
 	}
 	compared()
@@ -119,10 +123,20 @@ func checkFilesAreRenewed(t *testing.T) {
 	if !strings.HasPrefix(read(kernel), "# mine\n") {
 		t.Error("a file of the server that somebody has changed was written again")
 	}
-	if _, err := call[struct{}](t, api.OpFilesRepair, api.FilesRepair{Paths: []string{"/etc/passwd"}}); err == nil {
+	list, err := call[api.FileList](t, api.OpFileList, struct{}{})
+	if err != nil || len(list.Changed) != 1 {
+		t.Fatalf("%+v, %v", list, err)
+	}
+	if _, err := call[struct{}](t, api.OpFilesRepair, api.FilesRepair{Files: []api.ChangedFile{{Path: "/etc/passwd"}}}); err == nil {
 		t.Error("/etc/passwd can be written")
 	}
-	if _, err := call[struct{}](t, api.OpFilesRepair, api.FilesRepair{Paths: []string{kernel}}); err != nil || strings.Contains(read(kernel), "# mine") {
+	seen := read(kernel)
+	write(kernel, seen+"# more\n")
+	if _, err := call[struct{}](t, api.OpFilesRepair, api.FilesRepair{Files: list.Changed}); err == nil || read(kernel) != seen+"# more\n" {
+		t.Errorf("a file that has changed since: %v", err)
+	}
+	write(kernel, seen)
+	if _, err := call[struct{}](t, api.OpFilesRepair, api.FilesRepair{Files: list.Changed}); err != nil || strings.Contains(read(kernel), "# mine") {
 		t.Errorf("repair: %v", err)
 	}
 	if list, err := call[api.FileList](t, api.OpFileList, struct{}{}); err != nil || len(list.Changed)+len(list.Problems) > 0 {
