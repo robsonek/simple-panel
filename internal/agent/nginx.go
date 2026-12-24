@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -295,6 +296,7 @@ func (a *Agent) testNginx(ctx context.Context) error {
 
 var (
 	conflictingName = regexp.MustCompile(`conflicting server name "([^"]*)"`)
+	includedFiles   = regexp.MustCompile(`(?m)^[^#\n]*\binclude\s+([^;\s]+)\s*;`)
 	serverNames     = regexp.MustCompile(`(?m)^[^#\n]*\bserver_name\s([^;]*);`)
 )
 
@@ -302,21 +304,16 @@ var (
 // Somebody may have added one by hand, and nothing about any site can be changed until it
 // is gone.
 func (a *Agent) conflicts(complaint string) string {
-	paths, err := filepath.Glob(a.at(vhostDir + "/*.conf"))
-	if err != nil {
-		return ""
-	}
 	files := map[string][]string{} // by name
-	for _, path := range paths {
-		data, err := os.ReadFile(path)
+	for _, path := range a.nginxFiles() {
+		data, err := os.ReadFile(a.at(path))
 		if err != nil {
 			continue
 		}
 		for _, m := range serverNames.FindAllStringSubmatch(string(data), -1) {
 			for _, name := range strings.Fields(m[1]) {
-				name = strings.ToLower(strings.Trim(name, `"'`))
-				if file := strings.TrimPrefix(path, a.root); !slices.Contains(files[name], file) {
-					files[name] = append(files[name], file)
+				if name = strings.ToLower(strings.Trim(name, `"'`)); !slices.Contains(files[name], path) {
+					files[name] = append(files[name], path)
 				}
 			}
 		}
@@ -324,15 +321,47 @@ func (a *Agent) conflicts(complaint string) string {
 	var where strings.Builder
 	told := map[string]bool{}
 	for _, m := range conflictingName.FindAllStringSubmatch(complaint, -1) {
-		if name := m[1]; !told[name] && len(files[name]) > 0 {
-			told[name] = true
-			fmt.Fprintf(&where, ". The name %q is in %s", name, strings.Join(files[name], " and "))
+		name := m[1]
+		if told[name] || len(files[name]) == 0 {
+			continue
+		}
+		told[name] = true
+		fmt.Fprintf(&where, ". The name %q is in %s", name, strings.Join(files[name], " and "))
+		if len(files[name]) == 1 {
+			where.WriteString(" more than once")
+		} else {
+			where.WriteString(". Remove the file that was added by hand, or the name from it")
 		}
 	}
-	if where.Len() == 0 {
-		return ""
+	return where.String()
+}
+
+// nginxFiles returns the files that nginx reads with its configuration, in no order.
+func (a *Agent) nginxFiles() []string {
+	seen := map[string]bool{}
+	var read func(path string)
+	read = func(path string) {
+		if seen[path] {
+			return
+		}
+		seen[path] = true
+		data, err := os.ReadFile(a.at(path))
+		if err != nil {
+			return
+		}
+		for _, m := range includedFiles.FindAllStringSubmatch(string(data), -1) {
+			pattern := strings.Trim(m[1], `"'`)
+			if !filepath.IsAbs(pattern) {
+				pattern = filepath.Join(filepath.Dir(nginxConf), pattern)
+			}
+			found, _ := filepath.Glob(a.at(pattern))
+			for _, file := range found {
+				read(strings.TrimPrefix(file, a.root))
+			}
+		}
 	}
-	return where.String() + ". Remove a file that was added by hand, or the name from it"
+	read(nginxConf)
+	return slices.Sorted(maps.Keys(seen))
 }
 
 // reloadNginx makes nginx use a tested configuration, and starts it if it does

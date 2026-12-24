@@ -1048,6 +1048,19 @@ func TestNameThatNginxKnowsTwiceIsAnError(t *testing.T) {
 	if want := `The name "b.test" is in ` + vhostPath(spec.Domain) + " and " + vhostDir + "/by-hand.conf. Remove"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("error = %v, want %q", err, want)
 	}
+	// Wherever nginx reads it.
+	s.mustRemove(vhostDir + "/by-hand.conf")
+	own := customDir + "/a.test/own.conf"
+	s.write(own, "server_name b.test;\n")
+	_, err = s.applySite(t.Context(), spec, func(string) {})
+	if want := `The name "b.test" is in ` + own + " and " + vhostPath(spec.Domain) + ". Remove"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %v, want %q", err, want)
+	}
+	s.mustRemove(own)
+	_, err = s.applySite(t.Context(), spec, func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "more than once") || strings.Contains(err.Error(), "Remove") {
+		t.Errorf("only in one file: %v", err)
+	}
 	s.warning = "nginx: [warn] something harmless"
 	s.apply(spec)
 }
