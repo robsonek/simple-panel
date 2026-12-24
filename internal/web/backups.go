@@ -391,7 +391,11 @@ func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (descrip
 	if req.Databases {
 		description += " A database that was deleted since then comes back, and one that is not in the backup stays as it is."
 	}
-	description += " Whatever else was added or changed there since then goes. A backup of the present state is made first, and if that fails, nothing is restored. The site is off for a moment at the end. Its settings, cron jobs and SSH keys stay as they are"
+	description += " Whatever else was added or changed there since then goes. A backup of the present state is made first, and if that fails, nothing is restored. The site is off for a moment at the end."
+	if site.Spec.Enabled {
+		description += " Until then it goes on working, and what is changed in what this replaces after that backup has begun, such as a new order, is lost: it is neither in the backup nor in the restored site. For a large site that can be an hour. If that matters, disable the site under Settings first, and enable it again afterwards. Then nobody can change anything any more, except over SSH."
+	}
+	description += " Its settings, cron jobs and SSH keys stay as they are"
 	if req.Files && req.Databases {
 		return description + ", but what somebody has changed by hand in the files of its configuration is replaced, as if you applied the site again.", true, nil
 	}

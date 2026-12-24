@@ -293,6 +293,7 @@ func TestRestoreABackup(t *testing.T) {
 		{"what somebody has changed", "local " + snapID, "both", p.version(), "", 200, "what somebody has changed by hand in the files of its configuration is replaced"},
 		{"what stays with files", "local " + snapID, "files", p.version(), "", 200, "SSH keys stay as they are, and so does what somebody has changed by hand in the files of its configuration"},
 		{"what stays with databases", "local " + snapID, "databases", p.version(), "", 200, "SSH keys stay as they are, and so does what somebody has changed by hand in the files of its configuration"},
+		{"what is lost meanwhile", "local " + snapID, "both", p.version(), "", 200, "it is neither in the backup nor in the restored site. For a large site that can be an hour. If that matters, disable the site"},
 		{"files", "local " + snapID, "files", p.version(), "", 200, "Its databases stay as they are, but get the passwords"},
 		{"databases", "local " + snapID, "databases", p.version(), "", 200, "Its files stay as they are"},
 		{"wrong code", "local " + snapID, "both", p.version(), "000000", 422, "Wrong code"},

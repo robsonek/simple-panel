@@ -321,6 +321,30 @@ func TestRestore(t *testing.T) {
 }
 
 // Whatever fails, and wherever it is cut off, the site is as it was afterwards.
+// The page recommends that to whoever must not lose what visitors do during a restore.
+func TestADisabledSiteCanBeRestored(t *testing.T) {
+	s, _, m := backupServer(t)
+	s.backUp(t)
+	spec, _, err := s.createdSite(domain(t, "a.test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.Enabled = false
+	s.apply(spec)
+	s.write("/var/www/a.test/public/index.html", "two")
+	m.tables["shop"] = map[string]string{"orders": "two"}
+	s.reset()
+	s.mustRestore(t, RestoreOptions{Site: spec.Domain})
+	if got := s.read("/var/www/a.test/public/index.html"); got != "one" || m.tables["shop"]["orders"] != "one" {
+		t.Errorf("file %q, tables %q", got, m.tables["shop"])
+	}
+	if lines := strings.Join(s.lines(), "\n"); strings.Contains(lines, "systemctl start "+fpmUnit(spec.User.String())) || !strings.Contains(s.read(vhostPath(spec.Domain)), "return 503") {
+		t.Errorf("the site is enabled: %s", lines)
+	}
+	spec.Enabled = true
+	s.apply(spec)
+}
+
 func TestFailedRestoreLeavesTheSiteAsItWas(t *testing.T) {
 	const newPool = "/usr/bin/systemctl restart sp-fpm-"
 	for name, prepare := range map[string]func(*server, *fakeRestic, *mariaServer){
