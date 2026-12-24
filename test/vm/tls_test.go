@@ -574,6 +574,14 @@ func TestSetupTLSDomain(t *testing.T) {
 	if out := mustRun(t, "domain", "new.test"); !strings.Contains(string(out), "covers new.test") || !trusts(roots, "new.test", "8443") {
 		t.Errorf("with the right DNS:\n%s", out)
 	}
+	// The address goes to the account that certbot has now.
+	mustRun(t, "email", "new-address@example.com")
+	if out := output(t, "/usr/bin/certbot", "show_account", "--server", pebbleURL); !strings.Contains(out, "new-address@example.com") {
+		t.Errorf("the account has not the new address:\n%s", out)
+	}
+	if state, err := call[api.ServerStatus](t, api.OpServerStatus, struct{}{}); err != nil || state.Email != "new-address@example.com" {
+		t.Errorf("the page shows %q, %v", state.Email, err)
+	}
 	// The previous one is free for a site, and the agent forgets its certificate.
 	mustApply(t, phpSpec(t, "panel.test", "8.4"))
 	mustDelete(t, phpSpec(t, "panel.test", "8.4"))
@@ -674,6 +682,10 @@ func checkNginxUpdate(t *testing.T) {
 		if err := os.WriteFile(edit.path, []byte(earlier), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// That version kept no records of what it wrote.
+	if err := os.RemoveAll("/var/lib/simple-panel/written"); err != nil {
+		t.Fatal(err)
 	}
 	output(t, "/usr/bin/systemctl", "restart", "nginx.service")
 	eventually(t, "the site asks for its password", func() bool { return get(t, "http://guarded.test/").status == 401 })

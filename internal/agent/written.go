@@ -116,13 +116,15 @@ func (a *Agent) untouched(f file) (bool, error) {
 		return slices.Contains(known, hashOf(present)), nil
 	}
 	// It was written before there were records.
+	if f.path == nginxConf || f.path == PanelVhost {
+		return true, nil // the agent wrote these again at each start, whatever was in them
+	}
 	return bytes.Equal(present, f.data) || slices.ContainsFunc(earlier(f), func(before []byte) bool { return bytes.Equal(before, present) }), nil
 }
 
 var (
 	openFiles = "# Each connection takes one, so no process can hold all ports that the kernel gives away by\n" +
 		"# itself. ssh-session.sh has the same number.\nLimitNOFILE=1024:16384\n"
-	passwordZone = regexp.MustCompile(`(?s)    # Requests with a password\. nginx computes.*?limit_req_status 429;\n\n`)
 	jailNote     = regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n# back in:.*\n`)
 	jailPort     = regexp.MustCompile(`(?m)^port = .*$`)
 )
@@ -131,8 +133,6 @@ var (
 // far as that differs. Virtual hosts of sites are the matter of withPresentLimits.
 func earlier(f file) [][]byte {
 	switch {
-	case f.path == nginxConf:
-		return [][]byte{passwordZone.ReplaceAll(f.data, nil)}
 	case f.path == jailConf:
 		// The first one is that of SSH and names all ports, which all of them had.
 		all := jailPort.Find(f.data)

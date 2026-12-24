@@ -1039,6 +1039,24 @@ func checkUserReset(t *testing.T, gate string) {
 	b := newBrowser(clientIP(7))
 	b.gate = gate
 	b.signIn(t, "admin", b.createAccount(t, link, "admin"))
+
+	// Another one, which is deleted while it is signed in.
+	other := newBrowser(clientIP(7))
+	other.gate = gate
+	other.signIn(t, "anna", other.createAccount(t, mustRun(t, "user", "add", "anna").find(t, `^  https://[^/]+(/setup/\S+)$`), "anna"))
+	if list := string(mustRun(t, "user", "list")); !strings.Contains(list, "\nadmin ") || !strings.Contains(list, "\nanna ") {
+		t.Errorf("accounts:\n%s", list)
+	}
+	if a := other.get(t, "/account"); a.status != 200 || !strings.Contains(a.body, "All accounts of this panel") {
+		t.Errorf("the page of the new account: %d", a.status)
+	}
+	mustRun(t, "user", "delete", "anna")
+	if a := other.get(t, "/account"); a.status != 303 {
+		t.Errorf("the session of the deleted account goes on: %d", a.status)
+	}
+	if out, err := simplePanel("user", "delete", "admin"); err == nil || !strings.Contains(out, "the last account") {
+		t.Errorf("the last account was deleted: %v\n%s", err, out)
+	}
 	checkOwnedByPanel(t)
 }
 
