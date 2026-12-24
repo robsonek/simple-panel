@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -340,33 +341,53 @@ type pendingUpdates struct {
 	err     error         // of the last question
 }
 
-// aptFiles are what the answer of apt depends on, besides the state of dpkg: files, and directories
-// with everything that is in them. An editor may change a file in place, which leaves the time of its
-// directory as it is.
+// aptFiles are what the answer of apt depends on, besides the state of dpkg and aptLists: files, and
+// directories with everything that is in them. An editor may change a file in place, which leaves the
+// time of its directory as it is.
 var aptFiles = []string{
 	"/etc/apt/apt.conf", "/etc/apt/apt.conf.d", "/etc/apt/preferences", "/etc/apt/preferences.d", "/etc/apt/sources.list", "/etc/apt/sources.list.d",
-	"/var/lib/apt/lists", "/var/lib/apt/extended_states", "/var/lib/dpkg/updates", "/var/lib/dpkg/arch",
+	"/var/lib/apt/extended_states", "/var/lib/dpkg/updates", "/var/lib/dpkg/arch",
 }
+
+// aptLists has the lists of packages. Only apt writes there, and every time that it looks for updates
+// it moves files that are the same as before. So only their times and sizes count, which it takes over
+// from the repository.
+const aptLists = "/var/lib/apt/lists"
 
 // updatesStamp changes with whatever changes the answer.
 func (a *Agent) updatesStamp() string {
 	var b strings.Builder
-	add := func(path string) {
-		info, err := os.Stat(path) // where a link leads
+	b.WriteString(a.packagesStamp())
+	add := func(path string, info fs.FileInfo, err error) {
 		if err != nil {
 			fmt.Fprintf(&b, "\n%s: %v", path, err)
 			return
 		}
-		// Unlike the other time, nobody can set this one back.
-		changed, err := sshd.Changed(path)
-		fmt.Fprintf(&b, "\n%s %d %d %d %v", path, info.Size(), info.ModTime().UnixNano(), changed.UnixNano(), err)
+		fmt.Fprintf(&b, "\n%s %d %d", path, info.Size(), info.ModTime().UnixNano())
 	}
-	b.WriteString(a.packagesStamp())
+	// Unlike the other time, nobody can set the one of the last change back.
+	exactly := func(path string) {
+		info, err := os.Stat(path) // where a link leads
+		add(path, info, err)
+		if changed, err := sshd.Changed(path); err == nil {
+			fmt.Fprintf(&b, " %d", changed.Unix())
+		}
+	}
 	for _, path := range aptFiles {
-		add(a.at(path))
+		exactly(a.at(path))
 		entries, _ := os.ReadDir(a.at(path)) // none if it is a file
 		for _, entry := range entries {
-			add(a.at(filepath.Join(path, entry.Name())))
+			exactly(a.at(filepath.Join(path, entry.Name())))
+		}
+	}
+	entries, err := os.ReadDir(a.at(aptLists))
+	if err != nil {
+		add(aptLists, nil, err)
+	}
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && entry.Name() != "lock" {
+			info, err := entry.Info()
+			add(entry.Name(), info, err)
 		}
 	}
 	return b.String()
@@ -477,7 +498,7 @@ func (a *Agent) listUpdates(ctx context.Context, _ struct{}, _ rpc.Progress) (ap
 	switch {
 	case unknown == nil:
 	case look.Err() != nil:
-		list.Unknown = "apt is still looking for them. Load this page again in a moment"
+		list.Unknown, list.Looking = "apt is still looking for them. Load this page again in a moment", true
 	default:
 		slog.Error("cannot tell which updates are pending", "error", unknown)
 		list.Unknown = tail(unknown.Error())

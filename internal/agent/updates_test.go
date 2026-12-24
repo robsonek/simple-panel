@@ -182,7 +182,7 @@ func TestAptMayTakeLongForAnAnswer(t *testing.T) {
 			time.Sleep(5 * time.Second)
 			return pending(ctx, r, repos)
 		}
-		if list := s.list(); !strings.Contains(list.Unknown, "still looking") || len(list.Sources) != 3 {
+		if list := s.list(); !strings.Contains(list.Unknown, "still looking") || !list.Looking || len(list.Sources) != 3 {
 			t.Errorf("%+v", list)
 		}
 		time.Sleep(10 * time.Second)
@@ -884,7 +884,7 @@ func TestARepairHasNoLimit(t *testing.T) {
 // give a file any time that he likes.
 func TestAChangedFileOfAptCounts(t *testing.T) {
 	s := newUpdates(t)
-	files := []string{"/etc/apt/preferences.d/mine", "/etc/apt/sources.list.d/mine.list", "/etc/apt/apt.conf.d/99mine", "/etc/apt/preferences", "/etc/apt/apt.conf", "/var/lib/apt/lists/x_Packages"}
+	files := []string{"/etc/apt/preferences.d/mine", "/etc/apt/sources.list.d/mine.list", "/etc/apt/apt.conf.d/99mine", "/etc/apt/preferences", "/etc/apt/apt.conf"}
 	at := time.Unix(1700000000, 0)
 	for _, path := range files {
 		s.write(path, "one")
@@ -911,6 +911,30 @@ func TestAChangedFileOfAptCounts(t *testing.T) {
 		if s.list(); s.asked != i+2 {
 			t.Errorf("%s: asked %d times", path, s.asked)
 		}
+	}
+}
+
+// Whoever looks for updates and finds nothing new must not have the next page wait for apt.
+func TestTheSameListsAgainAreNoChange(t *testing.T) {
+	s := newUpdates(t)
+	at := time.Unix(1700000000, 0)
+	list := func(text string, at time.Time) {
+		t.Helper()
+		s.write(aptLists+"/partial/x_Packages", text)
+		if err := errors.Join(os.Chtimes(s.at(aptLists+"/partial/x_Packages"), at, at), os.Rename(s.at(aptLists+"/partial/x_Packages"), s.at(aptLists+"/x_Packages"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list("one", at)
+	s.list()
+	time.Sleep(1100 * time.Millisecond)
+	list("one", at)
+	if s.list(); s.asked != 1 {
+		t.Errorf("asked %d times", s.asked)
+	}
+	list("two", at.Add(time.Hour))
+	if s.list(); s.asked != 2 {
+		t.Errorf("asked %d times after a change", s.asked)
 	}
 }
 

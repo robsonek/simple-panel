@@ -20,6 +20,10 @@ import (
 
 // This is the page about the server as a whole: how it is, its services, and its updates.
 
+// maxLooks is how often an installation asks again if apt is not ready yet. Each time takes the
+// agent about a second.
+const maxLooks = 8
+
 // serverOps are the operations that this page starts.
 var serverOps = []string{api.OpServiceRestart, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot}
 
@@ -289,6 +293,9 @@ func (s *server) installUpdates(w http.ResponseWriter, r *http.Request) error {
 	}
 	// Nobody installs what the page has not shown.
 	now, err := callAgent[api.UpdatesList](r.Context(), s, api.OpUpdatesList, struct{}{})
+	for try := 0; err == nil && now.Looking && try < maxLooks; try++ { // the packages have just changed
+		now, err = callAgent[api.UpdatesList](r.Context(), s, api.OpUpdatesList, struct{}{})
+	}
 	switch req.Listed = now.Pending; {
 	case err != nil:
 		return s.renderServer(w, r, http.StatusServiceUnavailable, agentProblem(err)+" So nothing was installed.")

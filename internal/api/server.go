@@ -167,6 +167,7 @@ type Update struct {
 type UpdatesList struct {
 	Pending []Update
 	Unknown string // why Pending is not known, or ""
+	Looking bool   // it is only not known yet
 	// Kept are packages with an update that is not installed, because somebody holds the
 	// package or because others would have to be removed for it.
 	Kept []string
