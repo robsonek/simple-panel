@@ -50,16 +50,7 @@ const (
 // panel makes nginx answer on port 8443. Until there is a file with a password,
 // it lets nobody in.
 func (s *Setup) panel(ctx context.Context) error {
-	conf := render("panel.conf", map[string]any{
-		"Domain":           s.record.Domain.String(),
-		"Certificate":      panelCertificate,
-		"AccessLog":        accessLog,
-		"GateLog":          gateLog,
-		"AllowListPattern": allowListPattern,
-		"Passwords":        gatePasswords,
-		"Socket":           panelSocket,
-		"ACMEDir":          acmeDir,
-	})
+	conf := s.panelHost()
 	for _, u := range panelUnits {
 		if _, err := s.keep(ctx, u); err != nil {
 			return err
@@ -91,6 +82,42 @@ func (s *Setup) panel(ctx context.Context) error {
 		return err
 	}
 	return s.done("panel")
+}
+
+func (s *Setup) panelHost() []byte {
+	return render("panel.conf", map[string]any{
+		"Domain":           s.record.Domain.String(),
+		"Certificate":      panelCertificate,
+		"AccessLog":        accessLog,
+		"GateLog":          gateLog,
+		"AllowListPattern": allowListPattern,
+		"Passwords":        gatePasswords,
+		"Socket":           panelSocket,
+		"ACMEDir":          acmeDir,
+	})
+}
+
+// repairPanelHost puts the virtual host of the panel and its certificate back, if an
+// earlier run had made them. nginx refuses all of its configuration if one of them is
+// broken, and then the step that would repair them never comes. That step still has nginx
+// read them.
+func (s *Setup) repairPanelHost() error {
+	if ok, err := s.exists(panelConf); err != nil || !ok {
+		return err
+	}
+	conf := s.panelHost()
+	changed, err := s.differs(panelConf, conf, 0o644, 0)
+	if err != nil || !changed && s.usableCertificate() {
+		return err
+	}
+	if err := s.mark("panel"); err != nil {
+		return err
+	}
+	if err := s.certificate(); err != nil {
+		return err
+	}
+	_, err = s.ensure(panelConf, conf, 0o644, 0)
+	return err
 }
 
 // panelFiles gives the certificate and the password of the gate their owners and modes

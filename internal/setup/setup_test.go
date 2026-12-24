@@ -571,6 +571,9 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"the panel fails all the time": {func(h *host) { h.broken = "simple-panel.service" }, named("the panel answers nginx with status 502 instead of 200")},
 		"its virtual host was changed": {func(h *host) { h.write(panelConf, "# mine\n") }, repaired(func(h *host) bool { return strings.Contains(h.read(panelConf), "listen 8443") })},
 		"its certificate is readable":  {func(h *host) { os.Chmod(h.at(panelCertificate), 0o644) }, repaired(mode(panelCertificate, 0o600))},
+		// nginx refuses everything then, also in the step before.
+		"its virtual host is broken":   {func(h *host) { h.write(panelConf, "server {\n"); h.strict = true }, repaired(func(h *host) bool { return strings.Contains(h.loaded["nginx.service"], "listen 8443") })},
+		"nginx cannot load it":         {func(h *host) { h.remove(panelCertificate); h.strict = true }, repaired(mode(panelCertificate, 0o600))},
 		"its certificate is gone":      {func(h *host) { h.remove(panelCertificate) }, repaired(mode(panelCertificate, 0o600))},
 		"the password file is private": {func(h *host) { os.Chmod(h.at(gatePasswords), 0o600) }, repaired(mode(gatePasswords, 0o640))},
 		"the password file is gone": {func(h *host) { h.remove(gatePasswords) }, func(t *testing.T, h *host, err error) {

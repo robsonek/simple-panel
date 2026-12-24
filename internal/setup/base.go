@@ -54,7 +54,12 @@ func (s *Setup) nginx(ctx context.Context) error {
 	if _, err := s.wanted(ctx, nginxUnit); err != nil {
 		return err
 	}
-	return s.exclusively(ctx, s.run, func() error { return s.nginxBase(ctx, s.run, s.note) })
+	return s.exclusively(ctx, s.run, func() error {
+		if err := s.repairPanelHost(); err != nil {
+			return err
+		}
+		return s.nginxBase(ctx, s.run, s.note)
+	})
 }
 
 // php installs the version for new sites. Once the setup has finished, the panel
