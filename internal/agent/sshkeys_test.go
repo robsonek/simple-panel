@@ -59,11 +59,15 @@ func newSSHServer(t *testing.T) *sshServer {
 	t.Cleanup(func() { sshDelay, sshWait = old, oldWait })
 	s := &sshServer{server: newServer(t), port: 22}
 	s.ssh = s.handleSSH
-	s.changed = func(info fs.FileInfo) time.Time {
-		if info.Name() == filepath.Base(sshDropIn) && s.back.After(info.ModTime()) {
-			return s.back
+	s.changed = func(path string) (time.Time, error) {
+		info, err := os.Stat(path)
+		if err != nil {
+			return time.Time{}, err
 		}
-		return info.ModTime()
+		if info.Name() == filepath.Base(sshDropIn) && s.back.After(info.ModTime()) {
+			return s.back, nil
+		}
+		return info.ModTime(), nil
 	}
 	s.greeting = func(_ context.Context, address string) (string, error) {
 		if s.gone || address != fmt.Sprintf("127.0.0.1:%d", s.port) {

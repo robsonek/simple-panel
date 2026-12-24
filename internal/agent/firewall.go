@@ -132,6 +132,11 @@ func (a *Agent) fixedPorts(ctx context.Context) ([]api.FixedPort, error) {
 		return nil, err
 	}
 	ports := append(conf.Ports(), sshd.RunningPorts(running)...)
+	socket, err := a.sshSocket(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ports = append(ports, socket...)
 	slices.Sort(ports)
 	var fixed []api.FixedPort
 	for _, port := range slices.Compact(ports) {
@@ -142,6 +147,28 @@ func (a *Agent) fixedPorts(ctx context.Context) ([]api.FixedPort, error) {
 		api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites"},
 		api.FixedPort{Port: "443", Proto: "udp", Purpose: "Websites with HTTP/3"},
 		api.FixedPort{Port: "8443", Proto: "tcp", Purpose: "The panel"}), nil
+}
+
+// sshSocket returns the ports at which systemd listens for SSH. sshd knows nothing of them, and
+// the setup leaves such a server alone.
+func (a *Agent) sshSocket(ctx context.Context) ([]int, error) {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"show", "--property=ActiveState,Listen", "ssh.socket"}})
+	if err != nil {
+		return nil, rpc.Failed("cannot ask systemd about SSH", withStderr(err))
+	}
+	if !strings.Contains(res.Stdout, "ActiveState=active\n") {
+		return nil, nil
+	}
+	var ports []int
+	for line := range strings.Lines(res.Stdout) {
+		if at, ok := strings.CutPrefix(line, "Listen="); ok { // such as "Listen=[::]:22 (Stream)"
+			at, _, _ = strings.Cut(at, " ")
+			if port, err := strconv.Atoi(strings.TrimSpace(at[strings.LastIndex(at, ":")+1:])); err == nil {
+				ports = append(ports, port)
+			}
+		}
+	}
+	return ports, nil
 }
 
 // fixedPort returns the port of the setup that a rule is about. The same number with
@@ -296,7 +323,7 @@ func planFirewall(present firewall.Rules, wanted []api.FirewallRule, fixed []api
 		if f, ok := fixedPort(fixed, *u.Rule); ok {
 			// SSH has moved to this port since. A rule that somebody may need to log in
 			// goes on as one of the setup, which removes it when SSH has moved away.
-			if state := present.Port(f.Port, f.Proto); u.Rule.From == nil || !state.Open || state.By != nil {
+			if everybody, _ := accessTo(present, f).WhoGetsIn(); u.Rule.From == nil || !everybody {
 				steps = append(steps, firewallStep{ufwArgs("allow", u.Log, *u.Rule, findSame(present, *u.Rule).kind(), setupComment(f)),
 					fmt.Sprintf("Port %s stays open, because this server itself uses it now", describeRule(*u.Rule))})
 				continue
@@ -459,12 +486,7 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, _ rpc.Progress) 
 	markLeft(rules, status.Fixed)
 	status.IPv6 = rules.IPv6
 	for i, f := range status.Fixed {
-		state := rules.Port(f.Port, f.Proto)
-		status.Fixed[i].Open = state.Open && !state.Certain
-		if state.By != nil && !state.Certain {
-			status.Fixed[i].Unclear = state.By.Text
-		}
-		status.Fixed[i].Only = onlyFor(state, rules.IPv6)
+		status.Fixed[i] = whoGetsIn(rules, f)
 	}
 	for _, r := range rules.All {
 		// Fixed says what there is to say about the rules of the setup.
@@ -480,23 +502,43 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, _ rpc.Progress) 
 	return status, err
 }
 
-// onlyFor returns the kind of address for which a port is open if it is not for the other
-// one, and otherwise "".
-func onlyFor(state firewall.Port, ipv6 bool) string {
-	if !ipv6 || state.By != nil && !state.Certain {
-		return ""
+// accessTo returns the rules about a port of the server, as the setup judges them.
+func accessTo(rules firewall.Rules, f api.FixedPort) firewall.Access {
+	if port, err := strconv.Atoi(f.Port); err == nil && f.Purpose == sshPurpose {
+		return rules.SSH(port)
 	}
+	return rules.Web(f.Port + "/" + f.Proto)
+}
+
+// whoGetsIn fills in what the rules say about a port of the server.
+func whoGetsIn(rules firewall.Rules, f api.FixedPort) api.FixedPort {
+	port := f.Port + "/" + f.Proto
+	access := accessTo(rules, f)
+	if f.Open, _ = access.WhoGetsIn(); f.Open {
+		f.Unclear = access.MayClose()
+		return f
+	}
+	what := map[string]string{sshPurpose: sshPurpose, "The panel": "the panel"}[f.Purpose]
+	if f.Limited = access.Limit(cmp.Or(what, "the websites"), port); f.Limited == "" && port == "443/udp" {
+		// The setup leaves that as it is as well, see firewall.Rules.Has.
+		f.Limited = rules.Web("443/tcp").Limit("the websites", "443/tcp")
+	}
+	if f.Limited != "" {
+		return f
+	}
+	state := rules.Port(port)
+	f.Closed = state.Closing
 	var open []string
-	for _, kind := range []string{"IPv4", "IPv6"} {
-		closed := slices.Contains(state.Missing, kind) || state.By != nil && (state.Kind == "" || state.Kind == kind)
-		if !closed {
+	for _, ipv6 := range []bool{false, true} {
+		kind := api.AddressKind(ipv6)
+		if rules.IPv6 && access.Closing(ipv6) == "" && !slices.Contains(state.Missing, firewall.Everybody(kind)) {
 			open = append(open, kind)
 		}
 	}
-	if len(open) != 1 {
-		return ""
+	if len(open) == 1 {
+		f.Only = open[0]
 	}
-	return open[0]
+	return f
 }
 
 // services returns what listens on the ports of this server, by port.

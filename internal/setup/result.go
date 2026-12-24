@@ -114,8 +114,12 @@ func (s *Setup) resultPackages(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	tools, _, err := s.toolNames(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var problems []string
-	for _, name := range slices.Concat(toolPackages, []string{"nginx", "mariadb-server"}) {
+	for _, name := range slices.Concat(tools, []string{"nginx", "mariadb-server"}) {
 		if state := states[name]; state != "installed" {
 			problems = append(problems, fmt.Sprintf("the package %s is not installed completely (%s)", name, orNone(state)))
 		}
@@ -178,7 +182,7 @@ func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
 	} else if !on && !s.firewallLeftOff {
 		problems = append(problems, "the firewall is off after the next start of the system")
 	}
-	rules, err := s.rules(ctx)
+	present, err := s.rules(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -188,15 +192,16 @@ func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
 	}
 	// A rule of the owner that closes a port is named by the step.
 	for _, port := range ports {
-		number := strconv.Itoa(port)
-		if name := number + "/tcp"; !isOpen(rules, sshPurpose, name) && (portState(rules, sshPurpose, name).By == nil || !s.finished()) {
+		if len(s.sshAlone) > 0 {
+			break
+		}
+		if name := strconv.Itoa(port) + "/tcp"; !present.Has(true, name) && (present.Port(name).Closing == "" || !s.finished()) {
 			problems = append(problems, fmt.Sprintf("the firewall does not let in port %s of SSH", name))
 		}
 	}
 	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", panelPort + "/tcp"} {
-		number, proto, _ := strings.Cut(port, "/")
-		if !isOpen(rules, "", port) && (rules.Port(number, proto).By == nil || !s.finished()) {
-			problems = append(problems, fmt.Sprintf("the firewall does not let everybody in at port %s", port))
+		if !present.Has(false, port) && (present.Port(port).Closing == "" || !s.finished()) {
+			problems = append(problems, fmt.Sprintf("the firewall does not let in port %s", port))
 		}
 	}
 	return problems, nil
@@ -238,10 +243,18 @@ func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	problems, err := s.unitProblems(ctx, sshUnit)
+	var problems []string
+	if s.record.SSHConfirmed && (conf.Passwords() || conf.Root) {
+		problems = append(problems, "SSH accepts passwords or logins of root, although \"simple-panel ssh confirm\" has turned that off")
+	}
+	if len(s.sshAlone) > 0 {
+		return problems, nil
+	}
+	more, err := s.unitProblems(ctx, sshUnit)
 	if err != nil {
 		return nil, err
 	}
+	problems = append(problems, more...)
 	reason, err := s.checkSSHPorts(ctx, conf)
 	if err != nil {
 		return nil, err
@@ -251,9 +264,6 @@ func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 	}
 	if !conf.ExposesAuthInfo {
 		problems = append(problems, s.changed("ssh ExposeAuthInfo", "another file in /etc/ssh turns ExposeAuthInfo off, so \"simple-panel ssh confirm\" cannot tell how a session was opened")...)
-	}
-	if s.record.SSHConfirmed && (conf.Passwords() || conf.Root) {
-		problems = append(problems, "SSH accepts passwords or logins of root, although \"simple-panel ssh confirm\" has turned that off")
 	}
 	if reason, err := s.sshStale(ctx, conf); err != nil {
 		return nil, err
@@ -298,6 +308,9 @@ func (s *Setup) resultWeb(ctx context.Context) ([]string, error) {
 	}
 	if data, err := os.ReadFile(s.at("/proc/sys/kernel/yama/ptrace_scope")); err == nil && strings.TrimSpace(string(data)) == "0" {
 		problems = append(problems, "kernel.yama.ptrace_scope is 0, so programs of a site can take over others of the same site")
+	}
+	if _, cron, err := s.toolNames(ctx); err != nil || !cron {
+		return problems, err
 	}
 	more, err := s.unitProblems(ctx, cronUnit)
 	return append(problems, more...), err

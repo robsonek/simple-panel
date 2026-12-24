@@ -245,7 +245,7 @@ func TestAnOldPortOfSSH(t *testing.T) {
 	left.Left = true
 	p.state.Rules = inOrder(left)
 	page := p.get("/firewall")
-	wantText(t, "the page", page, "22/tcp Left over from SSH Open", "Everybody can still connect. To close it, run sudo simple-panel setup")
+	wantText(t, "the page", page, "22/tcp Left over from SSH Open", "Everybody can still connect. To close it, run sudo ufw delete allow 22/tcp")
 	if strings.Contains(page.text(), "Somebody made these") {
 		t.Error("the rule is shown as that of somebody else")
 	}
@@ -255,7 +255,7 @@ func TestAnOldPortOfSSH(t *testing.T) {
 	}
 	p.finish(store.JobSucceeded, "")
 	page = p.get("/firewall")
-	wantText(t, "not taken over", page, "22/tcp Open for now", "the next setup closes it", "Apply the rules again")
+	wantText(t, "not taken over", page, "22/tcp Open for now", "the next setup will close it", "Apply the rules again")
 	if strings.Contains(page.text(), "by a rule that the panel has not made") {
 		t.Error("the rule is shown as that of somebody else")
 	}
@@ -395,7 +395,11 @@ func TestPortsThatOtherRulesClose(t *testing.T) {
 	wantText(t, "the owner has opened the other half", p.get("/firewall"), "3005/tcp Open", "ufw allow 3005/tcp (only for IPv6)")
 	p.state.Fixed[0].Open, p.state.Fixed[0].Only = false, "IPv4"
 	wantText(t, "half a port of the server", p.get("/firewall"), "SSH Only for IPv4")
-	p.state.Fixed[0].Open, p.state.Fixed[0].Only = true, ""
+	p.state.Fixed[0].Only, p.state.Fixed[0].Limited = "", "Only some addresses can reach SSH at port 22"
+	wantText(t, "a limited port of the server", p.get("/firewall"), "SSH Only for some Only some addresses can reach SSH at port 22. The setup leaves that as it is")
+	p.state.Fixed[0].Limited, p.state.Fixed[0].Closed = "", "ufw deny 22"
+	wantText(t, "a closed port of the server", p.get("/firewall"), "SSH Closed by the rule ufw deny 22")
+	p.state.Fixed[0].Open, p.state.Fixed[0].Closed = true, ""
 
 	p.state.Fixed[0].Unclear = "ufw deny in on eth0"
 	wantText(t, "a port of the server", p.get("/firewall"), "SSH Not certain")

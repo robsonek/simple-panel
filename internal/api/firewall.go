@@ -72,7 +72,9 @@ type FixedPort struct {
 	Port, Proto, Purpose string
 	Open                 bool   // for everybody
 	Only                 string // "IPv4" or "IPv6" if only those get in, because there is no rule for the others
-	Unclear              string // a rule that may keep connections out, see ClosedBy
+	Unclear              string // a rule that may keep connections out although it is Open
+	Limited              string // says for whom the owner has opened it, if not for everybody
+	Closed               string // the rule that closes it
 }
 
 // Is reports whether a rule is about this port.

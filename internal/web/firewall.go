@@ -138,7 +138,10 @@ type firewallView struct {
 }
 
 // leftPort is one that SSH has used before and that is still open.
-type leftPort struct{ Name, From string }
+type leftPort struct {
+	Name, From string
+	Close      string // the command that closes it
+}
 
 func (s *server) firewallState(r *http.Request) (api.FirewallStatus, error) {
 	return callAgent[api.FirewallStatus](r.Context(), s, api.OpFirewallStatus, struct{}{})
@@ -201,7 +204,7 @@ func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status i
 		switch {
 		case e.Left:
 			if !inList {
-				port := leftPort{Name: portName(*e.Rule), From: "Everybody"}
+				port := leftPort{Name: portName(*e.Rule), From: "Everybody", Close: "ufw delete " + strings.TrimPrefix(e.Text, "ufw ")}
 				if e.Rule.From != nil {
 					port.From = networkName(*e.Rule.From)
 				}

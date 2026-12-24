@@ -5,6 +5,7 @@
 package firewall
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -41,6 +42,11 @@ func (r Rule) Remove() string { return "ufw delete " + strings.TrimPrefix(r.Text
 type Rules struct {
 	All  []Rule
 	IPv6 bool // see Stored
+
+	First bool // the setup has not finished yet, see Web
+
+	text   string // as "ufw show added" prints them
+	stored Stored
 }
 
 // Entries returns the rules without what only the agent and the setup need.
@@ -50,55 +56,6 @@ func (rules Rules) Entries() []api.FirewallEntry {
 		entries[i] = r.FirewallEntry
 	}
 	return entries
-}
-
-// Port is what the rules say about a port.
-type Port struct {
-	// Open means that rules without any restriction let everybody in, with every kind of
-	// address. By is a rule that nevertheless keeps connections out, or may do so if that
-	// is not Certain. Only with Open and without By can everybody connect.
-	Open    bool
-	By      *Rule
-	Certain bool
-	Kind    string // for which kind of address By closes the port, "" for all
-
-	// Missing are the kinds of addresses for which there is no rule that lets everybody
-	// in: "IPv4", "IPv6". Like is the rule for exactly this port that the other kind has.
-	Missing []string
-	Like    *Rule
-}
-
-// Port looks at the rules about a port.
-func (rules Rules) Port(port, proto string) Port {
-	number, err := ident.ParsePort(port)
-	if err != nil {
-		return Port{}
-	}
-	everybody := api.FirewallRule{Port: number, Proto: proto}
-	var p Port
-	for _, ipv6 := range everybody.Families() {
-		if ipv6 && !rules.IPv6 {
-			continue // there are no rules for it, and nobody gets in
-		}
-		if !slices.ContainsFunc(rules.All, func(r Rule) bool { return r.In(ipv6) > 0 && r.Opens() && r.Covers(everybody) }) {
-			p.Missing = append(p.Missing, api.AddressKind(ipv6))
-		}
-	}
-	p.Open = len(p.Missing) == 0
-	if i, certain := api.ClosedBy(rules.Entries(), everybody); i >= 0 {
-		p.By, p.Certain = &rules.All[i], certain
-		for _, ipv6 := range everybody.Families() {
-			if by, _ := api.ClosedIn(rules.Entries(), everybody, ipv6); by < 0 && (rules.IPv6 || !ipv6) {
-				p.Kind = api.AddressKind(!ipv6)
-			}
-		}
-	}
-	if len(p.Missing) == 1 && rules.IPv6 {
-		if i := slices.IndexFunc(rules.All, func(r Rule) bool { return r.Is(everybody) && r.Opens() }); i >= 0 {
-			p.Like = &rules.All[i]
-		}
-	}
-	return p
 }
 
 // Everybody returns all addresses of a kind, with which ufw makes a rule for that one
@@ -121,7 +78,7 @@ var (
 // Parse reads the output of "ufw show added". It leaves out rules for traffic that
 // the server only passes on. stored has what ufw does not print.
 func Parse(added string, stored Stored) Rules {
-	rules := Rules{IPv6: stored.IPv6}
+	rules := Rules{IPv6: stored.IPv6, text: added, stored: stored}
 	for line := range strings.Lines(added) {
 		m := ruleLine.FindStringSubmatch(strings.TrimSpace(line))
 		if m == nil {
@@ -139,6 +96,9 @@ func Parse(added string, stored Stored) Rules {
 				r.Rule = asRule(r.Match)
 			} else {
 				r.Unclear = widest(what)
+				if limitTo(r.Unclear, stored.Ports(m[1])) && forApplication.MatchString(what) {
+					r.Match, r.Unclear = r.Unclear, nil
+				}
 			}
 		}
 		rules.All = append(rules.All, r)
@@ -165,6 +125,35 @@ func widest(what string) *api.FirewallMatch {
 	}
 	return &api.FirewallMatch{}
 }
+
+// limitTo limits a match to the ports that the files of ufw have for a rule. Only they tell
+// those of an application. exact is false if the match is still wider than the rule.
+func limitTo(match *api.FirewallMatch, ports []string) (exact bool) {
+	protos := map[string]bool{}
+	var found []api.PortRange
+	for _, text := range ports {
+		list, proto, _ := strings.Cut(text, "/")
+		m := parseMatch(list)
+		if m == nil { // "any"
+			return false
+		}
+		protos[strings.TrimSuffix(proto, "any")] = true
+		found = append(found, m.Ports...)
+	}
+	if len(found) == 0 {
+		return false
+	}
+	match.Ports = found
+	if len(protos) > 1 {
+		return false
+	}
+	match.Proto = slices.Collect(maps.Keys(protos))[0]
+	return true
+}
+
+// forApplication is a rule that depends on nothing but the port of an application and the
+// sender: "OpenSSH", "'My App'", or "from 192.0.2.7 to any app OpenSSH".
+var forApplication = regexp.MustCompile(`^(?:from \S+ to any app )?('[^']+'|[^\s']+)$`)
 
 func parseMatch(what string) *api.FirewallMatch {
 	var match api.FirewallMatch

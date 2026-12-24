@@ -26,6 +26,9 @@ type Ufw struct {
 	Halves map[string]string
 
 	NoIPv6 bool // IPV6=no in its settings
+
+	// Applications has the ports of applications by their name in a rule. The others have 22.
+	Applications map[string]string
 }
 
 var word = regexp.MustCompile(`'[^']*'|\S+`)
@@ -149,7 +152,7 @@ func (u *Ufw) Files() map[string]string {
 	var files [2]strings.Builder
 	for _, r := range u.Rules {
 		text, comment := split(r)
-		tuple, _ := Tuple(text)
+		tuple := u.tuple(text)
 		if tuple == "" {
 			continue
 		}
@@ -199,7 +202,7 @@ func (u *Ufw) Kernel(ipv6 bool, without map[string]bool) string {
 	fmt.Fprintf(&b, "-N %s\n", chain)
 	for _, rule := range u.Rules {
 		text, _ := split(rule)
-		tuple, _ := Tuple(text)
+		tuple := u.tuple(text)
 		if tuple == "" {
 			continue
 		}
@@ -259,6 +262,19 @@ func Parse(t *testing.T, added string, halves map[string]string) firewall.Rules 
 		t.Fatal(err)
 	}
 	return firewall.Parse(added, stored)
+}
+
+// tuple is Tuple with the ports of u.Applications.
+func (u *Ufw) tuple(text string) string {
+	tuple, _ := Tuple(text)
+	for name, ports := range u.Applications {
+		if f := strings.Fields(tuple); slices.Contains(word.FindAllString(text, -1), name) {
+			port, proto, _ := strings.Cut(ports, "/")
+			f[1], f[2] = proto, port
+			tuple = strings.Join(f, " ")
+		}
+	}
+	return tuple
 }
 
 // Tuple is what the files of ufw have for a rule that it prints, with ANY for every

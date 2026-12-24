@@ -29,6 +29,7 @@ type firewallServer struct {
 	unloaded map[string]bool // rules that are not in the kernel, by their line without the comment
 	broken   bool            // the kernel does not take them from a reload either
 	kept     []string        // rules that only the kernel has
+	socket   string          // what systemd says about ssh.socket
 	changes  int
 	cutAt    int // the change that ufw does not survive, 0 for none
 }
@@ -54,7 +55,12 @@ func newFirewall(t *testing.T) *firewallServer {
 		}
 		return u.Kernel(ipv6, s.unloaded)
 	}
-	s.ssh = func(sysruntest.Call) (sysrun.Result, error) { return sysrun.Result{Stdout: s.sshPorts}, nil }
+	s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
+		if c.Path == systemctl {
+			return sysrun.Result{Stdout: s.socket}, nil
+		}
+		return sysrun.Result{Stdout: s.sshPorts}, nil
+	}
 	return s
 }
 
@@ -771,5 +777,74 @@ func TestFirewallStatus(t *testing.T) {
 		if want := f.Port == "80" || f.Port == "22"; f.Open != want {
 			t.Errorf("%s/%s: open %v", f.Port, f.Proto, f.Open)
 		}
+	}
+}
+
+// The page says about the ports of the server what the setup would say, and nothing that the
+// panel starts opens more than the owner wants.
+func TestLimitedPortsOfTheServer(t *testing.T) {
+	const web, panel = "allow from 192.0.2.0/24 to any port 443 proto tcp", "allow in on tailscale0 to any port 8443 proto tcp"
+	s := newFirewall(t)
+	s.rules = []string{setupRules[0], setupRules[1], web, panel}
+	fixed := map[string]api.FixedPort{}
+	look := func() {
+		t.Helper()
+		for _, f := range s.present().Fixed {
+			fixed[f.Port+"/"+f.Proto] = f
+		}
+	}
+	look()
+	for port, want := range map[string]string{
+		"443/tcp":  "Only some addresses can reach the websites at port 443, because of your firewall rules: \"ufw " + web + "\"",
+		"443/udp":  "Only some addresses can reach the websites at port 443, because of your firewall rules: \"ufw " + web + "\"",
+		"8443/tcp": "The firewall opens port 8443 only under conditions, because of your firewall rules: \"ufw " + panel + "\"",
+	} {
+		if f := fixed[port]; f.Open || f.Limited != want {
+			t.Errorf("%s: %+v", port, f)
+		}
+	}
+	if !fixed["22/tcp"].Open || !fixed["80/tcp"].Open || fixed["80/tcp"].Limited != "" {
+		t.Errorf("%+v", fixed)
+	}
+	before := slices.Clone(s.rules)
+	if _, err := s.applyRules(rule(t, "443", "tcp", "", "")); err == nil || !slices.Equal(s.rules, before) {
+		t.Errorf("a rule for everybody: %v, rules %q", err, s.rules)
+	}
+
+	// SSH for some, a rule that closes the websites, and one that may do that for the panel.
+	s.rules = append([]string{"allow from 192.0.2.0/24 to any port 22 proto tcp", "deny 80", "deny in on eth0 to any port 8443"}, setupRules[1:]...)
+	look()
+	if f := fixed["22/tcp"]; f.Open || !strings.Contains(f.Limited, "can reach SSH at port 22") {
+		t.Errorf("%+v", f)
+	}
+	if f := fixed["80/tcp"]; f.Open || f.Closed != "ufw deny 80" || f.Limited != "" {
+		t.Errorf("%+v", f)
+	}
+	if f := fixed["8443/tcp"]; !f.Open || f.Unclear != "ufw deny in on eth0 to any port 8443" {
+		t.Errorf("%+v", f)
+	}
+	// Whom a rule names is kept out, and the others are not.
+	s.rules = append([]string{"deny from 192.0.2.9"}, setupRules...)
+	look()
+	if f := fixed["8443/tcp"]; !f.Open || f.Unclear != "" {
+		t.Errorf("%+v", f)
+	}
+}
+
+// With ssh.socket, sshd knows nothing of its port.
+func TestThePortOfTheSSHSocketBelongsToTheServer(t *testing.T) {
+	s := newFirewall(t)
+	s.socket = "ActiveState=active\nListen=0.0.0.0:2222 (Stream)\nListen=[::]:2222 (Stream)\n"
+	const own = "allow 2222/tcp comment 'simple-panel rule'"
+	s.rules = append(s.rules, own)
+	if !slices.ContainsFunc(s.present().Fixed, func(f api.FixedPort) bool { return f.Port == "2222" && f.Purpose == sshPurpose }) {
+		t.Errorf("%+v", s.present().Fixed)
+	}
+	if _, err := s.applyRules(); err != nil || !slices.Contains(s.rules, "allow 2222/tcp comment 'simple-panel: SSH'") {
+		t.Errorf("%v, rules %q", err, s.rules)
+	}
+	s.socket = "ActiveState=inactive\nListen=[::]:2222 (Stream)\n"
+	if slices.ContainsFunc(s.present().Fixed, func(f api.FixedPort) bool { return f.Port == "2222" }) {
+		t.Error("a socket that nobody has started")
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -148,6 +150,40 @@ func load(root string) (lines []Line, paths []string, err error) {
 // running server has read them. "sshd -T" starts a new program, which tells what is in the
 // files and not what the server does.
 func Stale(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
+	return newer(ctx, r, root, func(path string, since int64) (bool, error) {
+		info, err := os.Stat(path)
+		if err != nil {
+			return false, err
+		}
+		// The clock of a server can be ahead at its first start. Such a time says nothing,
+		// and would do so until it has passed.
+		changed := info.ModTime()
+		return changed.Unix() > since && !changed.After(time.Now()), nil
+	})
+}
+
+// Touched is Stale for when a wrong no does harm. It looks at when the files were really
+// put there or changed, whatever time they have, and counts the second of the reload.
+func Touched(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
+	return newer(ctx, r, root, func(path string, since int64) (bool, error) {
+		changed, err := Changed(path)
+		return err == nil && changed.Unix() >= since, err
+	})
+}
+
+// Changed returns when a file was put where it is or changed last. Nobody can set that
+// back, unlike the time of its content, which copies and backups keep.
+func Changed(path string) (time.Time, error) {
+	var st unix.Stat_t
+	if err := unix.Stat(path, &st); err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(st.Ctim.Unix()), nil
+}
+
+// newer reports whether changed is true for a file of the configuration. since is when the
+// running server has read them.
+func newer(ctx context.Context, r sysrun.Runner, root string, changed func(path string, since int64) (bool, error)) (bool, error) {
 	_, paths, err := load(root)
 	if err != nil {
 		return false, err
@@ -162,17 +198,12 @@ func Stale(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
 		return false, nil // it has never run
 	}
 	for _, path := range append(paths, DropInDir) { // which changes when a file is deleted
-		info, err := os.Stat(filepath.Join(root, path))
+		found, err := changed(filepath.Join(root, path), since)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if err != nil {
-			return false, err
-		}
-		// The clock of a server can be ahead at its first start. Such a time says nothing,
-		// and would do so until it has passed.
-		if changed := info.ModTime(); changed.Unix() > since && !changed.After(time.Now()) {
-			return true, nil
+		if err != nil || found {
+			return found, err
 		}
 	}
 	return false, nil
@@ -182,12 +213,14 @@ func Stale(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
 // is the text of sshd_config.
 func IncludesDropIns(conf string) bool {
 	for line := range strings.Lines(conf) {
-		fields := strings.Fields(line)
+		fields := fieldsOf(line)
 		switch {
 		case len(fields) == 0:
 		case strings.EqualFold(fields[0], "Match"):
 			return false
-		case strings.EqualFold(fields[0], "Include") && slices.Contains(fields[1:], DropInDir+"/*.conf"):
+		case strings.EqualFold(fields[0], "Include") && slices.ContainsFunc(fields[1:], func(pattern string) bool {
+			return pattern == DropInDir+"/*.conf" || pattern == "sshd_config.d/*.conf" // in /etc/ssh
+		}):
 			return true
 		}
 	}

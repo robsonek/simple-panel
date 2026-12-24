@@ -18,7 +18,22 @@ import (
 func TestSetupRepairsAFinishedServer(t *testing.T) {
 	freshInstall(t)
 	_, public := newKey(t, "admin")
-	mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	// A rule for a VPN is no decision about the ports of a panel that is not there yet.
+	aptGet(t, "update")
+	aptGet(t, "install", "ufw")
+	output(t, "/usr/sbin/ip", "link", "add", "vpn0", "type", "dummy")
+	output(t, "/usr/sbin/ufw", "allow", "22/tcp")
+	output(t, "/usr/sbin/ufw", "allow", "in", "on", "vpn0")
+	first := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	rules := output(t, "/usr/sbin/ufw", "show", "added")
+	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", "8443/tcp"} {
+		if !strings.Contains(rules, "\nufw allow "+port+" comment ") {
+			t.Errorf("the first setup has not opened port %s:\n%s", port, rules)
+		}
+	}
+	if !strings.Contains(string(first), "\nThe server is ready.\n") {
+		t.Errorf("the first setup:\n%s", first)
+	}
 	// The timers are part of the test. What they start would upgrade libc and with it start
 	// systemd again, at any moment.
 	for _, name := range []string{"apt-daily", "apt-daily-upgrade"} {
@@ -32,6 +47,17 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		output(t, "/usr/bin/systemctl", "stop", name+".service")
 	}
 	output(t, "/usr/bin/systemctl", "daemon-reload")
+	// Later it may be the way in that the owner has left.
+	output(t, "/usr/sbin/ufw", "delete", "allow", "8443/tcp")
+	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), `The firewall opens port 8443 only under conditions, because of your firewall rules: "ufw allow in on vpn0"`) {
+		t.Errorf("a later setup does not name the rule:\n%s", out)
+	}
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(rules, "8443") {
+		t.Errorf("a later setup has opened the panel for everybody:\n%s", rules)
+	}
+	output(t, "/usr/sbin/ufw", "delete", "allow", "in", "on", "vpn0")
+	output(t, "/usr/sbin/ip", "link", "delete", "vpn0")
+	mustRun(t, "setup", "--non-interactive")
 	const ready, except = "\nThe server is ready.\n", "\nThe server is ready, except for:\n"
 	ctl := func(args ...string) { t.Helper(); output(t, "/usr/bin/systemctl", args...) }
 	again := func(name string) string {
@@ -113,7 +139,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 			t.Errorf("the setup does not say %q", want)
 		}
 	}
-	if rules := output(t, "/usr/sbin/iptables", "-S", "ufw-user-input"); !strings.Contains(rules, "--dport 8443 -j ACCEPT") {
+	if rules = output(t, "/usr/sbin/iptables", "-S", "ufw-user-input"); !strings.Contains(rules, "--dport 8443 -j ACCEPT") {
 		t.Errorf("the rule is not in the kernel:\n%s", rules)
 	}
 
@@ -125,6 +151,69 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	if out := again("a file of tomorrow"); strings.Contains(out, "Letting sshd read its files again") {
 		t.Errorf("sshd was reloaded for a file of tomorrow:\n%s", out)
 	}
+
+	// Match blocks of the owner: what sshd offers to the administrator from this server is
+	// not what it offers to everybody.
+	const blocks, notRead = "/etc/ssh/sshd_config.d/95-blocks.conf", "Letting sshd read its files again: sshd still offers"
+	for _, match := range []string{"User admin", "Group admin", "Address 127.0.0.0/8,::1/128", "LocalPort 22", "LocalAddress ::1", "Host localhost"} {
+		general := "PasswordAuthentication no\n"
+		if strings.HasPrefix(match, "Host ") {
+			general += "UseDNS yes\n"
+		}
+		block := func(value string) {
+			t.Helper()
+			if err := os.WriteFile(blocks, []byte(general+"Match "+match+"\nPasswordAuthentication "+value+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		block("yes")
+		ctl("reload", "ssh.service")
+		again(match) // may write the drop-in for the general setting
+		time.Sleep(1100 * time.Millisecond)
+		if out := again(match); strings.Contains(out, "Letting sshd read its files again") {
+			t.Errorf("%s: sshd has read its files:\n%s", match, out)
+		}
+		// The reverse, and the time of the file does not tell it.
+		block("no")
+		earlier := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(blocks, earlier, earlier); err != nil {
+			t.Fatal(err)
+		}
+		if out := again(match); !strings.Contains(out, notRead) {
+			t.Errorf("%s: sshd has not read that passwords are off:\n%s", match, out)
+		}
+	}
+	if err := os.Remove(blocks); err != nil {
+		t.Fatal(err)
+	}
+	again("without Match blocks")
+
+	// Files with their old times, as after "cp -p", that would keep the administrator out.
+	const drop, dropIn = "/etc/ssh/sshd_config.d", "/etc/ssh/sshd_config.d/00-simple-panel.conf"
+	present, err := os.ReadFile(dropIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{blocks: "AllowUsers somebody-else\n", dropIn: "# of an older version\n" + string(present)} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{blocks, dropIn, drop} {
+		earlier := time.Now().Add(-24 * time.Hour)
+		if err := os.Chtimes(path, earlier, earlier); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reloaded := property(t, "ssh.service", "StateChangeTimestamp")
+	kept, err := simplePanel("setup", "--non-interactive")
+	if err == nil || !strings.Contains(kept, `Change it to "AllowUsers somebody-else admin"`) || property(t, "ssh.service", "StateChangeTimestamp") != reloaded {
+		t.Errorf("files that keep the administrator out: %v, reloaded %v before, %v after\n%s", err, reloaded, property(t, "ssh.service", "StateChangeTimestamp"), kept)
+	}
+	if err := os.Remove(blocks); err != nil {
+		t.Fatal(err)
+	}
+	again("without AllowUsers")
 
 	// What the owner has changed stays, and is named. The steps after it still come.
 	write := func(path, content string) {
@@ -144,7 +233,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	ctl("disable", "--now", "cron.service")
 	ctl("stop", "fail2ban.service", serveSock, serveUnit)
 	began := time.Now()
-	out, err := simplePanel("setup", "--non-interactive")
+	out, err = simplePanel("setup", "--non-interactive")
 	if err != nil || !strings.Contains(out, except) {
 		t.Errorf("changes of the owner: %v\n%s", err, out)
 	}
@@ -210,6 +299,61 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	}
 	output(t, "/usr/sbin/ufw", "delete", "deny", "OpenSSH")
 	again("without the rule that may have closed SSH")
+
+	// He lets only some addresses reach the panel and the websites. Nothing is opened next to
+	// that, in no half.
+	allowed := func() string {
+		t.Helper()
+		return output(t, "/usr/sbin/iptables", "-S", "ufw-user-input") + output(t, "/usr/sbin/ip6tables", "-S", "ufw6-user-input")
+	}
+	output(t, "/usr/sbin/ufw", "delete", "allow", "8443/tcp")
+	output(t, "/usr/sbin/ufw", "allow", "from", "192.0.2.0/24", "to", "any", "port", "8443", "proto", "tcp")
+	if out := again("the panel for some addresses"); strings.Count(out, `Only some addresses can reach the panel at port 8443, because of your firewall rules: "ufw allow from 192.0.2.0/24 to any port 8443 proto tcp"`) != 2 {
+		t.Errorf("the setup does not name the protection of the panel:\n%s", out)
+	}
+	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
+		output(t, "/usr/sbin/ufw", "delete", "allow", port)
+	}
+	output(t, "/usr/sbin/ufw", "allow", "from", "192.0.2.0/24", "to", "any", "app", "WWW Full") // 80,443/tcp
+	limited := allowed()
+	out, err = simplePanel("setup", "--non-interactive")
+	if err != nil || !strings.Contains(out, except) || !strings.Contains(out, "Only some addresses can reach the websites at port 80") || !strings.Contains(out, "need port 80 from everywhere") {
+		t.Errorf("the websites for some addresses: %v\n%s", err, out)
+	}
+	t.Logf("simple-panel setup with limited ports:\n%s", out)
+	if now := allowed(); now != limited || strings.Contains(now, "--dport 8443 -j ACCEPT") != strings.Contains(now, "-s 192.0.2.0/24 -p tcp -m tcp --dport 8443 -j ACCEPT") {
+		t.Errorf("rules before:\n%s\nand after:\n%s", limited, now)
+	}
+	output(t, "/usr/sbin/ufw", "delete", "allow", "from", "192.0.2.0/24", "to", "any", "app", "WWW Full")
+	output(t, "/usr/sbin/ufw", "delete", "allow", "from", "192.0.2.0/24", "to", "any", "port", "8443", "proto", "tcp")
+	again("without the limited rules")
+	if now := allowed(); strings.Count(now, "-p tcp -m tcp --dport 8443 -j ACCEPT") != 2 || strings.Count(now, "--dport 80 -j ACCEPT") != 2 {
+		t.Errorf("the ports were not opened again:\n%s", now)
+	}
+
+	// The setup does not know what these options do. The other steps still come.
+	const options = "/etc/default/ssh"
+	before, err := os.ReadFile(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(options, "SSHD_OPTS=-4\n")
+	ctl("stop", "fail2ban.service")
+	out, err = simplePanel("setup", "--non-interactive")
+	if err != nil || !strings.Contains(out, except) || !strings.Contains(out, "starts sshd with the options -4") || property(t, "fail2ban.service", "ActiveState") != "active" {
+		t.Errorf("options for sshd: %v\n%s", err, out)
+	}
+	write(options, string(before))
+	again("without options for sshd")
+
+	// Another cron daemon stays, and apt is not asked to replace it.
+	aptGet(t, "install", "systemd-cron")
+	out, err = simplePanel("setup", "--non-interactive")
+	if err != nil || !strings.Contains(out, except) || !strings.Contains(out, "the package systemd-cron is installed instead") || version(t, "systemd-cron") == "" {
+		t.Errorf("another cron daemon: %v\n%s", err, out)
+	}
+	aptGet(t, "install", "cron")
+	again("with cron")
 
 	// What it cannot repair is an error. These units fail at every start, and systemd starts
 	// them again each time.

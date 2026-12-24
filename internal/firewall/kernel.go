@@ -6,7 +6,6 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -119,22 +118,6 @@ func kernelOpens(rules string, port int, proto string, everybody bool) bool {
 			continue
 		}
 		if m := kernelPorts.FindStringSubmatch(line); m == nil || hasPort(m[1], port) {
-			return true
-		}
-	}
-	return false
-}
-
-// hasPort reports whether a list such as "80,443,3000:3010" has a port.
-func hasPort(ports string, port int) bool {
-	for part := range strings.SplitSeq(ports, ",") {
-		first, last, isRange := strings.Cut(part, ":")
-		if !isRange {
-			last = first
-		}
-		a, errFirst := strconv.Atoi(first)
-		b, errLast := strconv.Atoi(last)
-		if errFirst == nil && errLast == nil && a <= port && port <= b {
 			return true
 		}
 	}
