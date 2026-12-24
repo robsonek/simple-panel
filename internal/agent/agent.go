@@ -107,6 +107,8 @@ type Agent struct {
 	// disk describes the file system of a path and returns its device, which tests replace.
 	disk func(path string) (d api.Disk, device uint64, err error)
 
+	disks diskLook
+
 	packages packageManager
 	updates  pendingUpdates
 	updating sync.Mutex // held by the operation that installs updates

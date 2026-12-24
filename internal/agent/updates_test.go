@@ -7,6 +7,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -43,6 +44,7 @@ func newUpdates(t *testing.T) *updateServer {
 	s := &updateServer{server: newServer(t), altered: map[string]string{}}
 	s.write(SetupPath, `{"Finished": true}`)
 	s.write(apt.AutomaticConf, string(apt.RenderAutomatic(apt.Upstream, nil)))
+	s.write(unattendedUpgrade, "")
 	for _, timer := range aptTimers {
 		s.running[timer] = true
 	}
@@ -260,10 +262,18 @@ func TestAnotherAgentFollowsTheInstallation(t *testing.T) {
 		s.upgrade = func(context.Context) error { <-end; return nil }
 		s.installs = func(id string) error {
 			s.running[updatesUnit] = true
+			ended := make(chan struct{})
 			go func() {
+				defer close(ended)
 				s.RunUpdates(context.Background(), id, quiet)
-				delete(s.running, updatesUnit)
 			}()
+			s.before = func(string) {
+				select {
+				case <-ended:
+					delete(s.running, updatesUnit)
+				default:
+				}
+			}
 			return nil
 		}
 		agent, stop := context.WithTimeout(t.Context(), 3*time.Second)
@@ -318,6 +328,20 @@ func TestAnInstallationThatWasCutOffGoesOn(t *testing.T) {
 	wantError(t, err, rpc.CodeFailed, "cut off several times")
 	if starts != updateAttempts {
 		t.Errorf("started %d times", starts)
+	}
+}
+
+// Nobody has asked for the outcome of the one that was cut off, but what it has left stays to do.
+func TestAnotherInstallationPutsRightWhatOneHasLeft(t *testing.T) {
+	s := newUpdates(t)
+	if err := os.MkdirAll(s.at(updatesDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.saveUpdatesRun(&updatesRun{ID: updateA, Automatic: []string{"libssl3t64"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.install(updateB, "nginx"); err != nil || !slices.Equal(s.marked, []string{"libssl3t64"}) {
+		t.Errorf("marked %q, %v", s.marked, err)
 	}
 }
 
@@ -385,7 +409,14 @@ func TestKeepUpdates(t *testing.T) {
 		s.altered["sury"] = "/etc/apt/sources.list.d/simple-panel-sury.sources"
 		var ran []string
 		note := func(what string) { ran = append(ran, what) }
-		refresh, ensure := s.packages.refresh, s.Agent.ensureRepo
+		refresh := s.packages.refresh
+		var mu sync.Mutex // for what the test changes while the loop runs
+		var expired error
+		change := func(f func()) {
+			mu.Lock()
+			defer mu.Unlock()
+			f()
+		}
 		free := func(what string) {
 			release, err := s.acquireWithin(t.Context(), changeLock, time.Millisecond)
 			if err != nil {
@@ -395,14 +426,18 @@ func TestKeepUpdates(t *testing.T) {
 			release()
 		}
 		s.packages.refresh = func(ctx context.Context, r sysrun.Runner, repos []apt.Repo) ([]apt.Problem, error) {
+			mu.Lock()
+			defer mu.Unlock()
 			note("refresh")
 			free("refresh")
 			return refresh(ctx, r, repos)
 		}
 		s.Agent.ensureRepo = func(ctx context.Context, r sysrun.Runner, repo apt.Repo, p rpc.Progress) error {
+			mu.Lock()
+			defer mu.Unlock()
 			note(repo.Name)
 			free(repo.Name)
-			return ensure(ctx, r, repo, p)
+			return expired
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -411,10 +446,12 @@ func TestKeepUpdates(t *testing.T) {
 			t.Helper()
 			time.Sleep(d)
 			synctest.Wait()
-			if !slices.Equal(ran, want) {
-				t.Errorf("after %s: %q, want %q", d, ran, want)
-			}
-			ran = nil
+			change(func() {
+				if !slices.Equal(ran, want) {
+					t.Errorf("after %s: %q, want %q", d, ran, want)
+				}
+				ran = nil
+			})
 		}
 		after(time.Minute)
 		after(2*time.Minute, "nginx", "mariadb", "refresh") // whoever has changed Sury keeps it
@@ -423,21 +460,19 @@ func TestKeepUpdates(t *testing.T) {
 		}
 		after(5 * time.Hour)
 		after(70*time.Minute, "refresh")
-		s.problems = []apt.Problem{{Source: "nginx", Message: "Missing key"}}
+		change(func() { s.problems = []apt.Problem{{Source: "nginx", Message: "Missing key"}} })
 		after(6*time.Hour, "refresh")
 		list := s.list()
 		if len(list.Problems) != 1 || list.Problems[0].Source != "nginx" || !list.Refreshed.Before(list.Tried) {
 			t.Errorf("%+v", list)
 		}
 		after(65*time.Minute, "refresh") // sooner after a failure
-		s.problems = nil
+		change(func() { s.problems = nil })
 		after(65*time.Minute, "refresh")
 		if list := s.list(); len(list.Problems) > 0 || !list.Refreshed.Equal(list.Tried) {
 			t.Errorf("%+v", list)
 		}
-		s.Agent.ensureRepo = func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error {
-			return errors.New("the key has expired")
-		}
+		change(func() { expired = errors.New("the key has expired") })
 		time.Sleep(20 * time.Hour)
 		if list := s.list(); len(list.Problems) != 2 || !strings.Contains(list.Problems[0].Message, "the key has expired") {
 			t.Errorf("%+v", list.Problems)

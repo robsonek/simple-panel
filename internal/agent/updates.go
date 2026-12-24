@@ -56,6 +56,8 @@ var (
 	followPoll   = 500 * time.Millisecond
 )
 
+const unattendedUpgrade = "/usr/bin/unattended-upgrade"
+
 // aptTimers start unattended-upgrades and what it needs.
 var aptTimers = []string{"apt-daily.timer", "apt-daily-upgrade.timer"}
 
@@ -368,6 +370,11 @@ func (a *Agent) describeAutomatic(ctx context.Context, list *api.UpdatesList, re
 	for _, setting := range automatic.Off() {
 		list.Off = append(list.Off, "a file in /etc/apt/apt.conf.d turns "+setting+" off")
 	}
+	if ok, err := a.exists(unattendedUpgrade); err != nil {
+		return err
+	} else if !ok {
+		list.Off = append(list.Off, "the package unattended-upgrades is not installed")
+	}
 	shown, err := a.showUnits(ctx, "Id,LoadState,ActiveState", aptTimers)
 	if err != nil {
 		return err
@@ -439,7 +446,12 @@ func (a *Agent) installUpdates(ctx context.Context, req api.UpdatesInstall, p rp
 		} else if running {
 			return none, errUpdatesBusy
 		}
-		run = &updatesRun{ID: req.ID, Sources: req.Sources, Began: a.now().UTC()}
+		// What one that was cut off has left to put right is the work of this one.
+		var left []string
+		if run != nil && run.Ended.IsZero() {
+			left = run.Automatic
+		}
+		run = &updatesRun{ID: req.ID, Sources: req.Sources, Began: a.now().UTC(), Automatic: left}
 		if err := a.ensureDir(updatesDir, 0o700, 0, 0); err != nil {
 			return none, err
 		}
@@ -574,6 +586,7 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 		if err := a.packages.markAutomatic(ctx, a.run, run.Automatic); err != nil {
 			return err
 		}
+		run.Automatic = nil
 	}
 	p("Updating package lists")
 	record, err := a.loadUpdates()

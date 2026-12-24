@@ -64,7 +64,7 @@
   <div class="card-body">
     <h2 id="updates-title">Pending updates</h2>
     {{if .Busy}}<p><strong>Packages are being installed or removed right now.</strong> This list is about to change.</p>{{end}}
-    <p>{{if .Refreshed.IsZero}}The server has not looked for updates yet.{{else}}The server last looked for updates at {{template "time" .Refreshed}}. It does that every 6 hours, and before an installation.{{end}}</p>
+    <p>{{if .Refreshed.IsZero}}The server has not looked for updates yet.{{else}}The server last looked for updates at {{template "time" .Refreshed}}. It does that every 6 hours, and before an installation.{{end}}{{if .Problems}} The last try, at {{template "time" .Tried}}, did not succeed completely, see above.{{end}}</p>
     {{if .Unfinished}}<p>Only half installed: {{join .Unfinished}}.</p>{{end}}
     {{if .Unknown}}<p>{{.Unknown}}</p>
     {{- else if $view.Groups -}}

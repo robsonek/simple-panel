@@ -151,7 +151,9 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"a repository that was changed", func(p *serverPanel, _ store.Site) {
 			p.source("mariadb").Altered = "/etc/apt/sources.list.d/simple-panel-mariadb.sources"
 		}, "/server", []string{"simple-panel-mariadb.sources", "sudo simple-panel setup"}},
-		{"old lists", func(p *serverPanel, _ store.Site) { p.updates.Refreshed = p.time.Add(-73 * time.Hour) }, "/server", []string{"not been looked for since 20 Dec 2026"}},
+		{"old lists", func(p *serverPanel, _ store.Site) {
+			p.updates.Refreshed, p.updates.Tried = p.time.Add(-73*time.Hour), p.time.Add(-73*time.Hour)
+		}, "/server", []string{"not been looked for since 20 Dec 2026"}},
 		{"half an installation", func(p *serverPanel, _ store.Site) { p.updates.Unfinished = []string{"libc6"} }, "/server", []string{"libc6", "only half installed"}},
 		{"an installation that failed", func(p *serverPanel, _ store.Site) {
 			p.updates.Last = &api.UpdatesRun{Began: p.time, Ended: p.time, Error: "not installed: nginx"}

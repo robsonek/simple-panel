@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -82,6 +83,46 @@ func (a *Agent) machine() api.ServerStatus {
 			s.Started = a.now().Add(-time.Duration(up * float64(time.Second))).Truncate(time.Second).UTC()
 		}
 	}
+	s.Disks = a.disks.look(a.findDisks)
+	return s
+}
+
+// diskLook keeps a disk that does not answer, such as one in the network, from holding up every
+// page: nobody waits longer than diskWait, and while one question is open there is no other.
+type diskLook struct {
+	mu   sync.Mutex
+	last chan struct{} // closed once the last question is answered
+}
+
+const diskWait = 300 * time.Millisecond
+
+// look returns nil if the disks do not answer in time.
+func (l *diskLook) look(find func() []api.Disk) []api.Disk {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.last != nil {
+		select {
+		case <-l.last:
+		default:
+			return nil
+		}
+	}
+	answered := make(chan struct{})
+	l.last = answered
+	var disks []api.Disk
+	go func() {
+		defer close(answered)
+		disks = find()
+	}()
+	select {
+	case <-answered:
+		return disks
+	case <-time.After(diskWait):
+		return nil
+	}
+}
+
+func (a *Agent) findDisks() (disks []api.Disk) {
 	seen := map[uint64]bool{}
 	for _, path := range diskPaths {
 		disk, device, err := a.disk(a.at(path))
@@ -94,10 +135,10 @@ func (a *Agent) machine() api.ServerStatus {
 		}
 		if disk.Path = path; !seen[device] {
 			seen[device] = true
-			s.Disks = append(s.Disks, disk)
+			disks = append(disks, disk)
 		}
 	}
-	return s
+	return disks
 }
 
 // diskPaths are the directories that can have a disk of their own and that nothing works

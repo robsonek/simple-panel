@@ -7,7 +7,9 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -361,6 +363,28 @@ func TestRebootServer(t *testing.T) {
 		_, err := ask(s, t.Context(), "one")
 		if wantError(t, err, rpc.CodeFailed, "SSH server would not start again: Bad configuration option"); asked(s) {
 			t.Errorf("ran %q", s.lines())
+		}
+	})
+}
+
+// A disk in the network that does not answer must not hold up every page.
+func TestADiskThatDoesNotAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var l diskLook
+		var asked atomic.Int32
+		slow := func() []api.Disk { asked.Add(1); time.Sleep(time.Minute); return []api.Disk{{Path: "/"}} }
+		for range 3 {
+			began := time.Now()
+			if got := l.look(slow); got != nil || time.Since(began) > diskWait {
+				t.Errorf("%+v after %s", got, time.Since(began))
+			}
+		}
+		if n := asked.Load(); n != 1 {
+			t.Errorf("asked %d times", n)
+		}
+		time.Sleep(2 * time.Minute)
+		if got := l.look(func() []api.Disk { return []api.Disk{{Path: "/"}} }); len(got) != 1 {
+			t.Errorf("once it answers: %+v", got)
 		}
 	})
 }

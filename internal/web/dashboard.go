@@ -296,9 +296,10 @@ func (h *health) aboutUpdates(now time.Time) {
 		add("warning", title, "There are no updates from it until that works again: "+sentenceEnd(problem.Message))
 	}
 	switch {
-	case !u.Refreshed.IsZero() && now.Sub(u.Refreshed) > staleLists:
-		add("warning", "Updates have not been looked for since "+u.Refreshed.UTC().Format("2 Jan 2006"), "What is pending may therefore not be all.")
-	case u.Refreshed.IsZero() && h.Server != nil && now.Sub(h.Server.Started) > day:
+	// If only some of them could not be read, that is said above.
+	case !u.Tried.IsZero() && now.Sub(u.Tried) > staleLists:
+		add("warning", "Updates have not been looked for since "+u.Tried.UTC().Format("2 Jan 2006"), "What is pending may therefore not be all.")
+	case u.Tried.IsZero() && h.Server != nil && now.Sub(h.Server.Started) > day:
 		add("warning", "Updates were never looked for", "What is pending may therefore not be all.")
 	}
 	if len(u.Unfinished) > 0 {
