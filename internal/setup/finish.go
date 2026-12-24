@@ -1,0 +1,181 @@
+package setup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/robsonek/simple-panel/internal/sshd"
+)
+
+// finish checks the panel and shows how to get in. The first time it creates the
+// secrets for that. Nothing before this step does, because an interrupted run
+// could not have shown them, and they are stored nowhere.
+func (s *Setup) finish(ctx context.Context) error {
+	problems, err := s.result(ctx)
+	if err != nil {
+		return err
+	}
+	first := !s.record.Finished
+	if problems = append(slices.Clone(s.failed), problems...); len(problems) > 0 {
+		if !first && !s.gateHasPassword() {
+			problems = append(problems, fmt.Sprintf("there is no password in %s, so nobody can log in to the panel; for a new one, run: simple-panel access reset", gatePasswords))
+		}
+		return errors.New("the server is not ready:\n  - " + strings.Join(problems, "\n  - ") + s.alsoChanged())
+	}
+	var gate, emergency string
+	if first || !s.gateHasPassword() {
+		if gate, err = s.newGatePassword(ctx); err != nil {
+			return err
+		}
+	}
+	if err := s.checkPanel(ctx, gate); err != nil {
+		return err
+	}
+	if first && s.record.EmergencyPassword {
+		emergency = newPassword()
+		if err := s.setPassword(ctx, s.record.AdminUser, emergency); err != nil {
+			return err
+		}
+	}
+	// Empty if there is an account already.
+	token, err := s.asPanel(ctx, "setup-link", "--first")
+	if err != nil {
+		return err
+	}
+	// Before the end: a run that is cut off here shows the secrets once more.
+	s.audit(ctx, "server.setup", "")
+	text, err := s.summary(ctx, gate, emergency, token)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprint(s.out, text); err != nil {
+		return fmt.Errorf("show the passwords: %w", err)
+	}
+	next := *s.record
+	next.Finished = true
+	return s.save(next)
+}
+
+// changes returns what the owner has changed since the setup, see Run.
+func (s *Setup) changes() []string {
+	var changes []string
+	for _, key := range slices.Sorted(maps.Keys(s.named)) {
+		changes = append(changes, s.named[key])
+	}
+	return changes
+}
+
+// alsoChanged is what an error says about changes, "" if there are none.
+func (s *Setup) alsoChanged() string {
+	if len(s.named) == 0 {
+		return ""
+	}
+	return "\nSomebody has also changed this, which the setup leaves as it is:\n  - " + strings.Join(s.changes(), "\n  - ")
+}
+
+// summary is what the administrator needs to know at the end. Empty secrets are
+// left out.
+func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (string, error) {
+	conf, err := sshd.Effective(ctx, s.run)
+	if err != nil {
+		return "", err
+	}
+	pair, err := s.loadCertificate()
+	if err != nil {
+		return "", err
+	}
+	urls := s.panelURLs()
+	var b strings.Builder
+	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
+
+	if len(s.named) == 0 {
+		line("\nThe server is ready.\n")
+	} else {
+		line("\nThe server is ready, except for:\n")
+		for _, change := range s.changes() {
+			line("  - %s", change)
+		}
+		line("")
+	}
+	line("THE PANEL")
+	for _, url := range urls {
+		line("  Address:       %s/", url)
+	}
+	if advice := s.urlAdvice(); advice != "" {
+		line("                 %s", advice)
+	}
+	if address, err := s.address(); err == nil {
+		line("                 If the server is behind NAT, use its public address instead of %s.", address)
+	}
+	if pair.Leaf.Issuer.String() == pair.Leaf.Subject.String() {
+		line("  Certificate:   self-signed, so the browser warns. Compare the SHA-256 fingerprint before you continue:")
+		line("                 %s", fingerprint(pair))
+	}
+	if advice := s.proxyAdvice(ctx); advice != "" {
+		line("                 %s", advice)
+	}
+	if present, err := s.added(ctx); err != nil {
+		return "", err
+	} else if limit := present.webLimit(panelPort + "/tcp"); limit != "" {
+		line("                 %s.%s", limit, present.openForAll(panelPort+"/tcp"))
+	}
+	line("  User name:     %s", gateUser)
+	if gate != "" {
+		line("  Password:      %s", gate)
+		if s.record.Finished {
+			line("                 This is a new one: there was no password any more in %s.", gatePasswords)
+		}
+	} else {
+		line("  Password:      shown at the end of the first setup; for a new one: simple-panel access reset")
+	}
+	if token != "" {
+		label := "First account:"
+		for _, url := range urls { // the domain may not point to the server yet
+			line("  %-14s %s/setup/%s", label, url, token)
+			label = ""
+		}
+		line("                 This link works once, for 30 minutes. For a new one, run: simple-panel setup")
+	}
+
+	line("\nTHE SERVER")
+	port := ""
+	if ports := conf.Ports(); ports[0] != 22 {
+		port = fmt.Sprintf(" -p %d", ports[0])
+	}
+	label := "Administrator:"
+	for _, url := range urls { // the domain may not lead to the server yet, or to a proxy
+		host := strings.TrimSuffix(strings.TrimPrefix(url, "https://"), ":"+panelPort)
+		line("  %-14s ssh%s %s@%s", label, port, s.record.AdminUser, strings.Trim(host, "[]"))
+		label = ""
+	}
+	access, err := s.adminCanLogIn(ctx)
+	if err != nil {
+		access = append(access, err.Error())
+	}
+	for _, limit := range access {
+		line("                 %s", limit)
+	}
+	if limits, err := s.sshLimits(ctx); err != nil {
+		return "", err
+	} else if limits != "" {
+		line("                 %s.", limits)
+	}
+	if emergency != "" {
+		line("  Emergency password of %s, for the console of your provider:", s.record.AdminUser)
+		line("                 %s", emergency)
+	}
+	if gate != "" {
+		line("\nThe passwords and the link are not stored in clear text and are not shown again. Save them now.")
+	}
+	if conf.Passwords() || conf.Root {
+		line("\nNEXT STEP")
+		line("  SSH still accepts what it did before. Log in with your key in a new terminal, with the command above, and run:")
+		line("                 sudo simple-panel ssh confirm")
+		line("  This turns off passwords and logins of root for SSH.")
+	}
+	return b.String(), nil
+}

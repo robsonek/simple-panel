@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -36,6 +37,8 @@ type page struct {
 	Title   string
 	Path    string
 	Session *auth.Session // nil hides the menu
+	SSH     api.SSHStatus // for a warning
+	NoSSH   string        // why SSH is not known, or ""
 	Data    any
 }
 
@@ -130,7 +133,11 @@ func siteStatusOf(s store.SiteStatus) statusLabel {
 
 // render sends a page. If it returns an error, it has sent nothing.
 func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name, title string, data any) error {
-	return s.execute(w, status, name, "layout", page{title, r.URL.Path, visitOf(r).session, data})
+	p := page{Title: title, Path: r.URL.Path, Session: visitOf(r).session, Data: data}
+	if p.Session != nil {
+		p.SSH, p.NoSSH = s.sshStatus(r.Context())
+	}
+	return s.execute(w, status, name, "layout", p)
 }
 
 // renderBlock sends a single block of a page, for htmx.

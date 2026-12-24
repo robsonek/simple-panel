@@ -1,0 +1,130 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
+)
+
+const confirmCommand = "sudo simple-panel ssh confirm"
+
+func TestOpenSSHIsReportedOnEveryPage(t *testing.T) {
+	p := signedIn(t)
+	open := api.SSHStatus{Passwords: true, Root: true}
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpServerStatus {
+			return api.ServerStatus{SSH: open}, nil
+		}
+		return nil, nil
+	})
+	for _, path := range []string{"/sites", "/sites/new", "/jobs", "/account", "/no-such-page"} {
+		if res := p.get(path); !strings.Contains(res.body, confirmCommand) {
+			t.Errorf("%s has no warning", path)
+		}
+	}
+	for want, ssh := range map[string]api.SSHStatus{
+		"accepts passwords and logins of root": {Passwords: true, Root: true},
+		"accepts passwords.":                   {Passwords: true},
+		"accepts logins of root.":              {Root: true},
+	} {
+		open = ssh
+		if res := p.get("/jobs"); !strings.Contains(res.text(), want) {
+			t.Errorf("%+v: no %q in %s", ssh, want, res.text())
+		}
+	}
+	// The next page after the confirmation no longer has it.
+	open = api.SSHStatus{}
+	if res := p.get("/jobs"); strings.Contains(res.body, confirmCommand) {
+		t.Error("the warning stays")
+	}
+	if res := p.get("/jobs"); strings.Contains(res.text(), "SSH state unknown") {
+		t.Error("the state is known")
+	}
+	// Whoever has not signed in is not told.
+	open = api.SSHStatus{Passwords: true}
+	p.cookie = nil
+	if res := p.get("/login"); strings.Contains(res.body, confirmCommand) {
+		t.Error("the login page tells how SSH is configured")
+	}
+}
+
+func TestExceptionsOfSSHAreReported(t *testing.T) {
+	p := signedIn(t)
+	var ssh api.SSHStatus
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpServerStatus {
+			return api.ServerStatus{SSH: ssh}, nil
+		}
+		return nil, nil
+	})
+	const exceptions, unclear = "SSH on this server makes exceptions", "cannot tell whether SSH lets some people in"
+	if text := p.get("/jobs").text(); strings.Contains(text, exceptions) || strings.Contains(text, unclear) {
+		t.Errorf("without a reason: %s", text)
+	}
+	ssh.Exceptions = []string{`FILE allows "PasswordAuthentication yes" below "Match Address 192.0.2.0/24"`}
+	wantText(t, "exceptions", p.get("/jobs"), exceptions, ssh.Exceptions[0])
+	ssh = api.SSHStatus{Unclear: true}
+	wantText(t, "unclear", p.get("/jobs"), unclear)
+	ssh = api.SSHStatus{Stale: true}
+	wantText(t, "stale", p.get("/jobs"), "it has not read them since", "sudo systemctl reload ssh")
+}
+
+// The agent works and says that sshd cannot read its files.
+func TestABrokenSSHServerIsNotAnAgentThatIsSilent(t *testing.T) {
+	p := signedIn(t)
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpServerStatus {
+			return api.ServerStatus{SSH: api.SSHStatus{Broken: true}}, nil
+		}
+		return nil, nil
+	})
+	for range 2 {
+		page := p.get("/jobs")
+		wantText(t, "broken", page, "the SSH server cannot read its configuration", "sshd -t")
+		if strings.Contains(page.text(), "the server agent does not answer") {
+			t.Error("the agent is blamed")
+		}
+	}
+	// Any other error says nothing about sshd, for example while the agent stops.
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) {
+		return nil, rpc.Failed("the agent is stopping", nil)
+	})
+	if text := p.get("/jobs").text(); !strings.Contains(text, "the server agent does not answer") || strings.Contains(text, "cannot read its configuration") {
+		t.Errorf("another error: %s", text)
+	}
+}
+
+func TestAgentThatHangsDelaysOnlyOnePage(t *testing.T) {
+	p := signedIn(t)
+	p.agentTimeout = 50 * time.Millisecond
+	var asked atomic.Int32
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpServerStatus {
+			asked.Add(1)
+			<-release
+		}
+		return nil, errors.New("died")
+	})
+	for range 3 {
+		if res := p.get("/jobs"); res.StatusCode != http.StatusOK || strings.Contains(res.body, confirmCommand) || !strings.Contains(res.text(), "SSH state unknown") {
+			t.Errorf("status %d: %s", res.StatusCode, res.text())
+		}
+	}
+	if n := asked.Load(); n != 1 {
+		t.Errorf("asked %d times", n)
+	}
+	p.sshAskAfter = time.Now()
+	p.get("/jobs")
+	if n := asked.Load(); n != 2 {
+		t.Errorf("asked %d times after the pause", n)
+	}
+}

@@ -1,0 +1,106 @@
+package sshd
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
+)
+
+func effective(t *testing.T, output string) (Config, error) {
+	t.Helper()
+	return Effective(t.Context(), &sysruntest.Fake{Handle: func(c sysruntest.Call) (sysrun.Result, error) {
+		if c.Path != Program || fmt.Sprint(c.Args) != "[-T]" {
+			t.Errorf("ran %s %v", c.Path, c.Args)
+		}
+		return sysrun.Result{Stdout: output}, nil
+	}})
+}
+
+func TestEffectiveReadsThePorts(t *testing.T) {
+	for _, tt := range []struct{ name, output, ports, listen string }{
+		{"default", "port 22\nlistenaddress [::]:22\nlistenaddress 0.0.0.0:22\n", "[22]", "[[::]:22 0.0.0.0:22]"},
+		{"two ports", "port 2222\nport 22\nlistenaddress [::]:2222\nlistenaddress 0.0.0.0:2222\nlistenaddress [::]:22\n", "[22 2222]", ""},
+		// The address decides where sshd listens, whatever Port says.
+		{"address with a port", "port 22\nlistenaddress 192.0.2.1:2200\n", "[2200]", "[192.0.2.1:2200]"},
+		{"routing domain", "port 22\nlistenaddress 192.0.2.1:2200 rdomain red\n", "[2200]", ""},
+	} {
+		c, err := effective(t, tt.output)
+		if err != nil {
+			t.Errorf("%s: %v", tt.name, err)
+			continue
+		}
+		if got := fmt.Sprint(c.Ports()); got != tt.ports {
+			t.Errorf("%s: ports %s, want %s", tt.name, got, tt.ports)
+		}
+		if got := fmt.Sprint(c.Listen); tt.listen != "" && got != tt.listen {
+			t.Errorf("%s: listens at %s, want %s", tt.name, got, tt.listen)
+		}
+	}
+	for _, output := range []string{"", "port 22\n", "listenaddress nonsense\n"} {
+		if c, err := effective(t, output); err == nil {
+			t.Errorf("%q: %+v, want an error", output, c)
+		}
+	}
+}
+
+func TestEffectiveReadsWhoCanLogIn(t *testing.T) {
+	const listen = "listenaddress 0.0.0.0:22\n"
+	for _, tt := range []struct {
+		output                    string
+		passwords, root, authInfo bool
+	}{
+		{"passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\nexposeauthinfo yes\n", false, false, true},
+		{"passwordauthentication yes\nkbdinteractiveauthentication no\npermitrootlogin no\n", true, false, false},
+		{"passwordauthentication no\nkbdinteractiveauthentication yes\npermitrootlogin no\n", true, false, false},
+		{"passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin without-password\n", false, true, false},
+		// What sshd does not say is not taken for safe.
+		{"", true, true, false},
+	} {
+		c, err := effective(t, listen+tt.output)
+		if err != nil || c.Passwords() != tt.passwords || c.Root != tt.root || c.ExposesAuthInfo != tt.authInfo {
+			t.Errorf("%q: %+v, %v", tt.output, c, err)
+		}
+	}
+}
+
+func TestEffectiveSaysWhySshdFailed(t *testing.T) {
+	_, err := Effective(t.Context(), &sysruntest.Fake{Handle: func(sysruntest.Call) (sysrun.Result, error) {
+		return sysrun.Result{}, &sysrun.ExitError{Cmd: Program, Code: 255, Stderr: "line 3: Bad configuration option: x\n"}
+	}})
+	if want := "/usr/sbin/sshd: exit status 255: line 3: Bad configuration option: x"; err == nil || err.Error() != want {
+		t.Errorf("error %v, want %s", err, want)
+	}
+}
+
+func TestMayApply(t *testing.T) {
+	for match, want := range map[string]bool{
+		"": true, "Match all": true, "Match User sp_*": true, "match user=sp_*": true, `Match User "x,sp_*"`: true,
+		"Match User x": false, "Match User *,!sp_*": false, "Match Group sp_a": true, "Match Group staff": false,
+		"Match Address 192.0.2.0/24": true, "Match Address 192.0.2.1 User x": false, "Match LocalPort 22 User sp_a": true,
+		"Match Invalid-User": false, "Match User": false,
+	} {
+		if got := (Line{Match: match}).MayApply("sp_a", []string{"sp_a"}); got != want {
+			t.Errorf("%q: %v", match, got)
+		}
+	}
+}
+
+func TestIncludesDropIns(t *testing.T) {
+	for conf, want := range map[string]bool{
+		"Include /etc/ssh/sshd_config.d/*.conf\n":                     true,
+		"# x\n  include\t/etc/a.conf /etc/ssh/sshd_config.d/*.conf\n": true,
+		"Include \"/etc/ssh/sshd_config.d/*.conf\"\n":                 true,
+		"Include=/etc/ssh/sshd_config.d/*.conf\n":                     true,
+		"Include sshd_config.d/*.conf\n":                              true,
+		"#Include /etc/ssh/sshd_config.d/*.conf\n":                    false,
+		"Include /etc/ssh/other.d/*.conf\n":                           false,
+		"Match User bob\nInclude /etc/ssh/sshd_config.d/*.conf\n":     false,
+		"": false,
+	} {
+		if got := IncludesDropIns(conf); got != want {
+			t.Errorf("%q: %v", conf, got)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package agent
 import (
 	"crypto/x509"
 	"encoding/pem"
+	"net"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 func TestSelfSignedCertificate(t *testing.T) {
 	now := time.Now()
 	names := []string{"a.test", "www.a.test"}
-	data, err := selfSigned(names, now)
+	data, err := SelfSigned(names, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,5 +65,22 @@ func TestCertificateIsKeptUntilTheNamesChange(t *testing.T) {
 	s.apply(spec)
 	if s.read(certificatePath(spec.Domain)) == first {
 		t.Error("the certificate does not have the new alias")
+	}
+}
+
+func TestSelfSignedForAnAddress(t *testing.T) {
+	data, err := SelfSigned(nil, []net.IP{net.ParseIP("192.0.2.7"), net.ParseIP("2001:db8::7")}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(data)
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range []string{"192.0.2.7", "2001:db8::7"} {
+		if err := cert.VerifyHostname(address); err != nil {
+			t.Error(err)
+		}
 	}
 }

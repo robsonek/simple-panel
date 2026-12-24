@@ -42,21 +42,31 @@ var packageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*[a-z0-9+.]$`)
 // first lets it finish. It waits up to ten minutes for other package operations.
 // p may be nil.
 //
+// It never removes a package, which apt would do for one that breaks another: that may
+// be something of the owner. The error names them.
+//
 // Cancelling ctx stops the wait, the update of the package lists and the
 // download. It does not stop dpkg: the Runner kills the whole process group of a
 // cancelled program, and dpkg killed in the middle of its work leaves packages
 // broken. The installation and the repair therefore run without the
 // cancellation of ctx, and Install returns only once they have ended.
 func Install(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+	return newWaiter(p).install(ctx, r, pkgs)
+}
+
+// InstallMinimal is Install without the packages that pkgs only recommend.
+func InstallMinimal(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+	w := newWaiter(p)
+	w.minimal = true
+	return w.install(ctx, r, pkgs)
+}
+
+func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) error {
 	for _, name := range pkgs {
 		if !packageName.MatchString(name) {
 			return fmt.Errorf("%q is not a package name", name)
 		}
 	}
-	return newWaiter(p).install(ctx, r, pkgs)
-}
-
-func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) error {
 	if len(pkgs) == 0 {
 		return nil
 	}
@@ -80,12 +90,15 @@ func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) er
 
 	// apt runs apt-get install, and lets dpkg finish first if apt says so.
 	install := func(run context.Context, extra ...string) error {
-		args := append([]string{"install", "-y", "--no-upgrade",
+		args := append([]string{"install", "-y", "--no-upgrade", "--no-remove",
 			// A name is a name: no patterns, even if no package has it.
 			"-o", "APT::Cmd::Pattern-Only=true",
 			"-o", "Dpkg::Options::=--force-confdef",
 			"-o", "Dpkg::Options::=--force-confold",
 		}, extra...)
+		if w.minimal {
+			args = append(args, "--no-install-recommends")
+		}
 		args = append(append(args, "--"), missing...)
 		_, err := w.aptGet(ctx, run, r, lines, args...)
 		var exit *sysrun.ExitError
@@ -101,6 +114,9 @@ func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) er
 	list := strings.Join(missing, ", ")
 	w.p("Downloading packages")
 	if err := install(ctx, "--download-only"); err != nil {
+		if len(lines.removals) > 0 {
+			return fmt.Errorf("install %s: apt would remove %s, which does not go together with that. Nothing was installed. If you do not need it, remove it yourself and try again: %w", list, strings.Join(lines.removals, ", "), err)
+		}
 		return fmt.Errorf("download %s: %w", list, err)
 	}
 	w.p("Installing " + list)
@@ -145,6 +161,7 @@ type waiter struct {
 	p        rpc.Progress
 	retries  int
 	reported bool
+	minimal  bool // install leaves recommended packages out
 }
 
 func newWaiter(p rpc.Progress) *waiter {
@@ -238,6 +255,9 @@ func withStderr(err error) error {
 type progressLines struct {
 	p    rpc.Progress
 	rest []byte // of an unfinished line
+
+	removals []string // the packages that apt wants to remove
+	listing  bool     // the present lines name them
 }
 
 var usefulLine = regexp.MustCompile(`^(Need to get [1-9]|Unpacking |Setting up )`)
@@ -251,6 +271,13 @@ func (l *progressLines) Write(data []byte) (int, error) {
 		}
 		if usefulLine.Match(line) {
 			l.p(string(line))
+		}
+		// The names follow in lines that begin with spaces.
+		if l.listing = l.listing && bytes.HasPrefix(line, []byte(" ")); l.listing {
+			l.removals = append(l.removals, strings.Fields(string(line))...)
+		}
+		if bytes.HasPrefix(line, []byte("The following packages will be REMOVED")) {
+			l.listing, l.removals = true, nil
 		}
 		l.rest = rest
 	}

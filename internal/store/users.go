@@ -75,6 +75,13 @@ func (s *Store) UserByLogin(ctx context.Context, login string) (User, error) {
 	return u, nil
 }
 
+// HasUsers reports whether there is any account.
+func (s *Store) HasUsers(ctx context.Context) (bool, error) {
+	var has bool
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM users)").Scan(&has)
+	return has, err
+}
+
 // HasRecoveryCode reports whether the user has an unused recovery code with
 // the hash.
 func (s *Store) HasRecoveryCode(ctx context.Context, userID int64, hash []byte) (bool, error) {

@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/auth"
@@ -55,6 +56,9 @@ type server struct {
 	routes       []route
 	mux          *http.ServeMux
 	handler      http.Handler // the mux behind the check for requests from other sites
+
+	sshMu       sync.Mutex
+	sshAskAfter time.Time // the agent did not answer and is left alone until then
 }
 
 func newServer(d Deps) *server {

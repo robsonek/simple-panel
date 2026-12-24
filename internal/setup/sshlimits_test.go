@@ -1,0 +1,726 @@
+package setup
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"net/netip"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/firewall"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// rulesOf returns the rules of a firewall, one per line. halves are as in host.
+func rulesOf(t *testing.T, text, settings string, halves map[string]string) added {
+	t.Helper()
+	h := &host{Setup: New(nil, nil), t: t, settings: settings, halves: halves}
+	h.root = t.TempDir()
+	h.rules = slices.DeleteFunc(strings.SplitAfter(text, "\n"), func(r string) bool { return strings.TrimSpace(r) == "" })
+	h.storeRules()
+	stored, err := firewall.ReadStored(h.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return added{"Added user rules (see 'ufw status' for running firewall):\n" + text, stored, false}
+}
+
+func TestWhoGetsIn(t *testing.T) {
+	for rule, want := range map[string]struct {
+		everybody bool
+		from      string // of a limited rule; "?" if it depends on more
+		profile   bool   // for everybody, but at which port?
+	}{
+		"ufw allow 22/tcp":                                  {everybody: true},
+		"ufw limit 22/tcp comment 'mine'":                   {everybody: true},
+		"ufw allow 22":                                      {everybody: true},
+		"ufw allow log 22/tcp":                              {everybody: true},
+		"ufw allow 20:30/tcp":                               {everybody: true},
+		"ufw allow 22,80/tcp":                               {everybody: true},
+		"ufw allow OpenSSH":                                 {profile: true},
+		"ufw allow 'My SSH'":                                {profile: true},
+		"ufw allow from 192.0.2.7 to any app 'My SSH'":      {from: "?"},
+		"ufw allow 22/udp":                                  {},
+		"ufw allow 2222/tcp":                                {},
+		"ufw allow 'Nginx Full'":                            {},
+		"ufw deny 22/tcp":                                   {},
+		"ufw deny from 192.0.2.7 to any port 22 proto tcp":  {},
+		"ufw allow out 22/tcp":                              {},
+		"ufw allow out on eth0 to any port 22":              {},
+		"ufw allow from 192.0.2.7 to any port 22 proto tcp": {from: "192.0.2.7/32"},
+		"ufw limit from 192.0.2.7 to any port 22 proto tcp comment 'x'": {from: "192.0.2.7/32"},
+		"ufw allow from 2001:db8::/32 to any port 22":                   {from: "2001:db8::/32"},
+		"ufw allow from 10.0.0.0/8":                                     {from: "10.0.0.0/8"},
+		"ufw allow from 192.0.2.7 to any port 80,22 proto tcp":          {from: "192.0.2.7/32"},
+		"ufw allow from 192.0.2.7 to any port 22 proto udp":             {},
+		"ufw allow from 192.0.2.7 to any port 80 proto tcp":             {},
+		"ufw allow from 192.0.2.7 to any app OpenSSH":                   {from: "192.0.2.7/32"},
+		"ufw allow from 192.0.2.7 to any app 'Nginx Full'":              {},
+		"ufw allow in on wg0 to any port 22 proto tcp":                  {from: "?"},
+		"ufw allow in on wg0":                                           {from: "?"},
+		"ufw allow in on eth0 from 192.0.2.7 to any port 22":            {from: "?"},
+		"ufw allow from 192.0.2.7 port 1000 to any port 22 proto tcp":   {from: "?"},
+		"ufw allow from any to 203.0.113.7 port 22 proto tcp":           {from: "?"},
+		"ufw route allow from 192.0.2.7 to any port 22":                 {},
+	} {
+		access := rulesOf(t, rule+"\n", "", nil).sshRules(22)
+		everybody, some := access.whoGetsIn()
+		from, profile := "", false
+		for _, r := range access.rules {
+			switch {
+			case !r.opens:
+			case r.unclear:
+				from = "?"
+			case r.from.IsValid():
+				from = r.from.String()
+			default:
+				profile = r.profile
+			}
+		}
+		if everybody != want.everybody || some != (want.from != "") || from != want.from || profile != want.profile {
+			t.Errorf("%s: everybody %v, some %v, from %q, profile %v", rule, everybody, some, from, profile)
+		}
+	}
+
+	// The application of Debian is for port 22 only, and the SSH server may have another.
+	for _, rule := range []string{"ufw allow OpenSSH", "ufw allow from 192.0.2.7 to any app OpenSSH"} {
+		if access := rulesOf(t, rule+"\n", "", nil).sshRules(2222); len(access.rules) > 0 {
+			t.Errorf("%s: %+v", rule, access.rules)
+		}
+	}
+}
+
+// The first rule about a client counts.
+func TestLetsIn(t *testing.T) {
+	const office = "ufw allow from 192.0.2.0/24 to any port 22 proto tcp"
+	for _, tt := range []struct {
+		rules       string
+		in, certain bool // for 192.0.2.9
+	}{
+		{"", true, true}, // the setup is going to open the port
+		{office, true, true},
+		{office + "\nufw deny 22", true, true},
+		{"ufw deny 22\n" + office, false, true},
+		{"ufw deny 22", false, true},
+		{"ufw deny 22\nufw allow 22/tcp", false, true},
+		{"ufw deny from 192.0.2.9\nufw allow 22/tcp", false, true},
+		{"ufw deny from 198.51.100.7\nufw allow 22/tcp", true, true},
+		{"ufw allow 22/tcp\nufw deny from 192.0.2.9", true, true},
+		{"ufw deny in on eth0\nufw allow 22/tcp", true, false},
+		{"ufw deny in on eth0 from 198.51.100.7\nufw allow 22/tcp", true, true},
+		{"ufw deny OpenSSH", true, false},
+		{"ufw allow OpenSSH", true, true},
+		{"ufw allow in on eth0", false, false},
+		{"ufw allow in on eth0 from 198.51.100.7", false, true},
+		{"ufw allow from 198.51.100.7", false, true},
+		{"ufw allow from 192.0.2.9 to any app OpenSSH", true, true},
+	} {
+		if in, certain := rulesOf(t, tt.rules+"\n", "", nil).sshRules(22).letsIn(netip.MustParseAddr("192.0.2.9")); in != tt.in || certain != tt.certain {
+			t.Errorf("%q: %v, certain %v", tt.rules, in, certain)
+		}
+	}
+}
+
+// With an SSH server at another port, the rule for the application lets nobody in.
+func TestTheApplicationOpenSSHDoesNotCountAsOpen(t *testing.T) {
+	h := newHost(t)
+	h.write(ufw, "")
+	h.rules = []string{"ufw allow OpenSSH\n"}
+	h.mustSetup(answers())
+	if !slices.Contains(h.rules, "ufw allow 22/tcp comment 'simple-panel: SSH'\n") {
+		t.Errorf("rules %q", h.rules)
+	}
+}
+
+// connect makes a client connected to a port of this server, through a process of sshd.
+func (h *host) connect(client string, port, pid int) {
+	h.t.Helper()
+	inode := pid*1000 + 7
+	address, file, local := netip.MustParseAddr(client), "/proc/net/tcp", "0700A8C0"
+	if address.Is6() {
+		file, local = "/proc/net/tcp6", "B80D0120000000000000000007000000"
+	}
+	data, remote := address.AsSlice(), ""
+	for word := range slices.Chunk(data, 4) {
+		remote += fmt.Sprintf("%02X%02X%02X%02X", word[3], word[2], word[1], word[0])
+	}
+	h.write(file, h.read(file)+strings.Replace(procSocket(fmt.Sprintf("%s:%04X", local, port), "01", inode), "00000000:0000", remote+":C001", 1))
+	h.mkdir(fmt.Sprintf("/proc/%d/fd", pid))
+	if err := os.Symlink(fmt.Sprintf("socket:[%d]", inode), h.at(fmt.Sprintf("/proc/%d/fd/4", pid))); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// inSession makes the setup a process of an SSH session from this address.
+func (h *host) inSession(client string, port int) {
+	h.t.Helper()
+	h.connect(client, port, 690)
+	h.write("/proc/690/status", "Name:\tsshd-session\nPPid:\t650\n")
+	h.write("/proc/695/status", "Name:\tbash\nPPid:\t690\n")
+	h.write("/proc/700/status", "Name:\tsimple-panel\nPPid:\t695\n")
+}
+
+const officeRule = "ufw allow from 192.0.2.0/24 to any port 22 proto tcp\n"
+
+func TestSSHStaysOpenForSomeAddressesOnly(t *testing.T) {
+	for _, active := range []bool{false, true} {
+		h := newHost(t)
+		h.write(ufw, "")
+		h.rules, h.filtering = []string{officeRule}, active
+		h.inSession("192.0.2.9", 22)
+		h.connect("198.51.100.66", 22, 691) // somebody who guesses passwords
+		h.mustSetup(answers())
+		if !h.filtering || !slices.Contains(h.rules, officeRule) {
+			t.Errorf("active %v: %v %q", active, h.filtering, h.rules)
+		}
+		h.mustSetup(answers())
+		if slices.ContainsFunc(h.rules, func(r string) bool { return strings.Contains(r, "22/tcp") }) {
+			t.Errorf("active %v: SSH was opened for everybody: %q", active, h.rules)
+		}
+		if n := strings.Count(h.out.String(), `Only some addresses can reach SSH at port 22, because of your firewall rules: "ufw allow from 192.0.2.0/24 to any port 22 proto tcp"`); n != 2 {
+			t.Errorf("active %v: said %d times:\n%s", active, n, h.out)
+		}
+	}
+}
+
+// Nobody may be locked out by the firewall that the setup turns on.
+func TestSetupDoesNotCutOffTheSessionItRunsIn(t *testing.T) {
+	const other = "198.51.100.9"
+	for name, tt := range map[string]struct {
+		rule   string
+		active bool
+		client func(h *host)
+		want   string // part of the reason; "" if it goes on
+	}{
+		"another address":          {officeRule, false, func(h *host) { h.inSession(other, 22) }, "this session comes from " + other + ", and the rules of the firewall for SSH do not let that address in"},
+		"another address, active":  {officeRule, true, func(h *host) { h.inSession(other, 22) }, "ufw allow from " + other + " to any port 22 proto tcp"},
+		"an interface":             {"ufw allow in on wg0 to any port 22\n", false, func(h *host) { h.inSession(other, 22) }, "may not let that address in"},
+		"an interface, active":     {"ufw allow in on wg0 to any port 22\n", true, func(h *host) { h.inSession(other, 22) }, ""},
+		"no session, the variable": {officeRule, false, func(h *host) { h.getenv = func(string) string { return other + " 50000 203.0.113.7 22" } }, "this session comes from " + other},
+		"an unknown session":       {officeRule, false, func(h *host) { h.connect(other, 22, 690) }, "which may be yours"},
+		"the console":              {officeRule, false, func(*host) {}, ""},
+		"a tunnel":                 {officeRule, false, func(h *host) { h.inSession("127.0.0.1", 22) }, ""},
+		"another port":             {officeRule, false, func(h *host) { h.connect(other, 443, 690) }, ""},
+		"a rule against it":        {"ufw deny from " + other + "\nufw allow 22/tcp\n", false, func(h *host) { h.inSession(other, 22) }, "ufw prepend allow from " + other},
+		"closed for the others":    {officeRule + "ufw deny 22\n", false, func(h *host) { h.inSession("192.0.2.9", 22) }, ""},
+		"closed for everybody":     {"ufw deny 22\n", false, func(h *host) { h.inSession(other, 22) }, "do not let that address in"},
+		"everybody":                {officeRule + "ufw limit 22/tcp\n", false, func(h *host) { h.inSession(other, 22) }, ""},
+	} {
+		h := newHost(t)
+		h.write(ufw, "")
+		h.rules, h.filtering = strings.SplitAfter(strings.TrimSuffix(tt.rule, "\n")+"\n", "\n"), tt.active
+		h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return r == "" })
+		tt.client(h)
+		before, rules := h.snapshot(), slices.Clone(h.rules)
+		err := h.Check(t.Context())
+		if tt.want == "" {
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if !maps.Equal(h.snapshot(), before) || !slices.Equal(h.rules, rules) || h.filtering != tt.active {
+			t.Errorf("%s: something was changed", name)
+		}
+	}
+}
+
+const (
+	office, home, office6 = "192.0.2.9", "198.51.100.9", "2001:db8::9"
+
+	// What the setup does with a firewall that is off, on, or on but lets in what no rule
+	// is about.
+	opens = "opens" // it goes on, and SSH is open for everybody afterwards
+	keeps = "keeps" // it goes on, and the rules for SSH are the same
+	stops = "stops" // it ends before any change
+)
+
+// Whoever is connected must be able to connect again. Wherever that is not certain, and
+// the setup would change who gets in, it stops.
+func TestRulesOfTheFirewallAndThePresentSession(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		rules, half     string // half is the kind of addresses that is left of the first rule
+		client          string
+		off, on, allows string
+	}{
+		{"", "", office, opens, opens, opens},
+		// For everybody.
+		{"allow 22/tcp", "", office, keeps, keeps, keeps},
+		{"allow 22/tcp", "", office6, keeps, keeps, keeps},
+		{"limit 22", "", home, keeps, keeps, keeps},
+		{"allow 22/tcp", "4", office, opens, opens, opens},
+		{"allow 22/tcp", "6", office, opens, opens, opens},
+		{"allow 22/tcp", "4", office6, opens, opens, opens},
+		{"limit log 22", "6", office, opens, opens, opens},
+		// For an interface.
+		{"allow in on wg0 to any port 22", "", office, stops, keeps, stops},
+		{"allow in on wg0", "", office6, stops, keeps, stops},
+		{"allow in on wg0 to any port 22", "6", office, stops, stops, stops},
+		// For an application.
+		{"allow OpenSSH", "", office, opens, opens, opens},
+		{"allow OpenSSH", "6", office, opens, opens, opens},
+		{"allow from 192.0.2.0/24 to any app OpenSSH", "", office, keeps, keeps, keeps},
+		{"allow from 192.0.2.0/24 to any app 'My SSH'", "", office, stops, keeps, stops},
+		// For an address.
+		{"allow from 192.0.2.0/24 to any port 22 proto tcp", "", office, keeps, keeps, keeps},
+		{"allow from 192.0.2.0/24 to any port 22 proto tcp", "", home, stops, stops, stops},
+		{"allow from 192.0.2.0/24 to any port 22 proto tcp", "", office6, stops, stops, stops},
+		{"allow from 2001:db8::/32 to any port 22", "", office6, keeps, keeps, keeps},
+		{"allow from 2001:db8::/32 to any port 22", "", office, stops, stops, stops},
+		// Both.
+		{"allow in on wg0\nallow from 192.0.2.9", "", office, keeps, keeps, keeps},
+		{"allow 22/tcp\nallow from 192.0.2.0/24", "6", office, keeps, keeps, keeps},
+		{"allow 22/tcp\nallow from 192.0.2.0/24", "6", home, stops, stops, stops},
+		{"allow 22/tcp\nallow from 2001:db8::/32", "4", home, keeps, keeps, keeps},
+		// Against somebody.
+		{"deny 22", "", office, stops, stops, stops},
+		{"deny 22", "6", office, stops, stops, stops},
+		{"deny from 192.0.2.9\nallow 22/tcp", "", office, stops, stops, stops},
+		{"allow 22/tcp\ndeny from 192.0.2.9", "", office, keeps, keeps, keeps},
+		{"deny in on eth0\nallow 22/tcp", "", office, stops, keeps, stops},
+		{"allow from 192.0.2.9\ndeny 22", "", office, keeps, keeps, keeps},
+	} {
+		for state, want := range map[string]string{"off": tt.off, "on": tt.on, "on, lets everybody in": tt.allows} {
+			name := fmt.Sprintf("%q (%s) for %s, the firewall is %s", tt.rules, tt.half, tt.client, state)
+			h := newHost(t)
+			h.write(ufw, "")
+			var rules []string
+			for rule := range strings.Lines(tt.rules) {
+				rules = append(rules, "ufw "+strings.TrimSpace(rule)+"\n")
+			}
+			h.rules, h.filtering, h.allows = slices.Clone(rules), state != "off", state == "on, lets everybody in"
+			if tt.half != "" {
+				h.halves = map[string]string{strings.TrimSpace(rules[0]): tt.half}
+			}
+			h.inSession(tt.client, 22)
+			open := func() bool {
+				present, err := h.added(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				return present.port("22/tcp").open
+			}
+			before, was := h.snapshot(), open()
+			err := h.Check(t.Context())
+			if want == stops {
+				if err == nil || !strings.Contains(err.Error(), "you could lock yourself out") && !strings.Contains(err.Error(), "closes port 22/tcp") || !maps.Equal(before, h.snapshot()) || !slices.Equal(h.rules, rules) {
+					t.Errorf("%s: %v, rules %q", name, err, h.rules)
+				}
+				continue
+			}
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+				continue
+			}
+			// Only the step of the firewall matters here.
+			h.record = new(record)
+			if err := h.firewall(t.Context()); err != nil || !h.filtering || h.allows {
+				t.Errorf("%s: %v, on %v, lets everybody in %v", name, err, h.filtering, h.allows)
+			}
+			if is := open(); is != (was || want == opens) || was && want == opens {
+				t.Errorf("%s: open for everybody: %v, before %v, rules %q", name, is, was, h.rules)
+			}
+			for _, rule := range rules {
+				if !slices.Contains(h.rules, rule) {
+					t.Errorf("%s: %q is gone", name, rule)
+				}
+			}
+		}
+	}
+}
+
+// Which address counts, with a rule for the office only. The variable is SSH_CONNECTION.
+func TestWhereThePresentSessionComesFrom(t *testing.T) {
+	for name, tt := range map[string]struct {
+		parent, variable string // of this process
+		connected        []string
+		goesOn           bool
+	}{
+		"direct, office": {office, office, nil, true},
+		"direct, home":   {home, home, nil, false},
+		// sudo takes the variable away.
+		"sudo, office": {office, "", []string{home}, true},
+		"sudo, home":   {home, "", []string{office}, false},
+		// Neither tmux nor screen are below sshd.
+		"tmux, office": {"", office, []string{office}, true},
+		"tmux, started in the office, attached from home":   {"", office, []string{home}, false},
+		"tmux, the connection of the office is still there": {"", office, []string{office, home}, false},
+		"tmux, started at home, attached from the office":   {"", home, []string{office}, false},
+		"tmux with sudo, office":                            {"", "", []string{office}, true},
+		"tmux with sudo, home":                              {"", "", []string{home}, false},
+		// mosh has no connection.
+		"mosh, office":                      {"", office, nil, true},
+		"mosh, home":                        {"", home, nil, false},
+		"mosh, home, a colleague is there":  {"", home, []string{office}, false},
+		"mosh, office, a stranger is there": {"", office, []string{home}, false},
+		"the console":                       {"", "", nil, true},
+		"the console, a stranger is there":  {"", "", []string{home}, false},
+	} {
+		for _, active := range []bool{false, true} { // with a default that lets everybody in
+			h := newHost(t)
+			h.write(ufw, "")
+			h.rules, h.filtering, h.allows = []string{officeRule}, active, active
+			h.getenv = func(string) string {
+				if tt.variable == "" {
+					return ""
+				}
+				return tt.variable + " 50000 203.0.113.7 22"
+			}
+			if tt.parent != "" {
+				h.inSession(tt.parent, 22)
+			}
+			for i, client := range tt.connected {
+				h.connect(client, 22, 800+i)
+			}
+			if err := h.Check(t.Context()); (err == nil) != tt.goesOn || err != nil && !strings.Contains(err.Error(), "you could lock yourself out") {
+				t.Errorf("%s, active %v: %v", name, active, err)
+			}
+		}
+	}
+}
+
+// Without rules for IPv6, ufw closes everything there.
+func TestSetupOverIPv6WithoutRulesForIt(t *testing.T) {
+	for client, goesOn := range map[string]bool{office: true, office6: false} {
+		h := newHost(t)
+		h.write(ufw, "")
+		h.rules, h.settings = []string{"ufw allow 22/tcp\n"}, map[bool]string{true: "IPV6=no\n", false: "# IPV6=yes\n"}[goesOn] // without a line it is off
+		h.inSession(client, 22)
+		if err := h.Check(t.Context()); (err == nil) != goesOn || err != nil && !strings.Contains(err.Error(), "IPV6=no") {
+			t.Errorf("%s: %v", client, err)
+		}
+		if goesOn {
+			h.record = new(record)
+			if err := h.firewall(t.Context()); err != nil || !slices.Contains(h.rules, "ufw allow 22/tcp\n") {
+				t.Errorf("%v, rules %q", err, h.rules)
+			}
+		}
+	}
+}
+
+// What the owner has chosen for one half of a rule counts. ufw would replace it by the
+// rule of the setup.
+func TestHalvesOfTheOwnerAreNeverReplaced(t *testing.T) {
+	type half struct{ rule, family string }
+	for name, tt := range map[string]struct {
+		halves  []half
+		port    string // of the reason, "" if the setup goes on
+		closing half
+		want    []string // rules afterwards
+	}{
+		"IPv6 denied":               {[]half{{"ufw allow 22/tcp", "4"}, {"ufw deny 22/tcp", "6"}}, "22/tcp", half{"ufw deny 22/tcp", "IPv6"}, nil},
+		"IPv4 rejected, with a log": {[]half{{"ufw reject log 443/udp", "4"}, {"ufw allow 443/udp", "6"}}, "443/udp", half{"ufw reject log 443/udp", "IPv4"}, nil},
+		"denied, nothing else":      {[]half{{"ufw deny 80/tcp", "6"}}, "80/tcp", half{"ufw deny 80/tcp", "IPv6"}, nil},
+		"denied for every protocol": {[]half{{"ufw deny 8443", "6"}}, "8443/tcp", half{"ufw deny 8443", "IPv6"}, nil},
+		"both denied":               {[]half{{"ufw deny 22/tcp", "46"}}, "22/tcp", half{"ufw deny 22/tcp", "IPv4"}, nil},
+		// The other half gets what this one has.
+		"a limit":                       {[]half{{"ufw limit 22/tcp comment 'mine'", "6"}}, "", half{}, []string{"ufw limit 22/tcp comment 'mine'\n"}},
+		"a limit for websites":          {[]half{{"ufw limit log 443/tcp", "4"}}, "", half{}, []string{"ufw limit log 443/tcp\n"}},
+		"a log":                         {[]half{{"ufw allow log 80/tcp", "4"}}, "", half{}, []string{"ufw allow log 80/tcp\n"}},
+		"each half for itself":          {[]half{{"ufw limit 22/tcp", "4"}, {"ufw allow 22/tcp", "6"}}, "", half{}, []string{"ufw limit 22/tcp\n", "ufw allow 22/tcp\n"}},
+		"without effect behind another": {[]half{{"ufw allow 443", "4"}, {"ufw deny 443/tcp", "4"}}, "", half{}, []string{"ufw allow 443\n", "ufw deny 443/tcp\n", "ufw allow 443/tcp comment 'simple-panel: websites'\n"}},
+		// It comes too late to close anything.
+		"denied behind an open port": {[]half{{"ufw allow 22/tcp", "46"}, {"ufw deny 22", "6"}}, "", half{}, []string{"ufw allow 22/tcp\n", "ufw deny 22\n"}},
+	} {
+		h := newHost(t)
+		h.write(ufw, "")
+		h.halves = map[string]string{}
+		for _, half := range tt.halves {
+			h.rules = append(h.rules, half.rule+"\n")
+			if text, _, _ := strings.Cut(half.rule, " comment "); half.family != "46" {
+				h.halves[text] = half.family
+			}
+		}
+		before, rules, halves := h.snapshot(), slices.Clone(h.rules), maps.Clone(h.halves)
+		err := h.Check(t.Context())
+		if tt.port != "" {
+			want := fmt.Sprintf("the firewall rule %q closes port %s for %s, which this server needs; to remove it, run: ufw delete %s", tt.closing.rule, tt.port, tt.closing.family, strings.TrimPrefix(tt.closing.rule, "ufw "))
+			if err == nil || !strings.Contains(err.Error(), want) || !maps.Equal(before, h.snapshot()) {
+				t.Errorf("%s: no %q in %v", name, want, err)
+			}
+			// Also if the rule comes while the setup runs.
+			h.record = new(record)
+			if err := h.firewall(t.Context()); err == nil || !strings.Contains(err.Error(), want) || h.filtering {
+				t.Errorf("%s, later: %v, on %v", name, err, h.filtering)
+			}
+			for _, rule := range rules {
+				if text := strings.TrimSpace(rule); !slices.Contains(h.rules, rule) || h.halves[text] != halves[text] {
+					t.Errorf("%s: %q was changed: %q %v", name, rule, h.rules, h.halves)
+				}
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		h.record = new(record)
+		if err := h.firewall(t.Context()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		for _, rule := range tt.want {
+			if !slices.Contains(h.rules, rule) {
+				t.Errorf("%s: no %q in %q", name, rule, h.rules)
+			}
+		}
+	}
+}
+
+// Of the ports of the websites and of the panel, one half can be gone as well.
+func TestMissingHalvesAreOpened(t *testing.T) {
+	h := newHost(t)
+	h.write(ufw, "")
+	h.halves = map[string]string{}
+	for port, half := range map[string]string{"22/tcp": "6", "80/tcp": "6", "443/tcp": "4", "443/udp": "6", "8443/tcp": "4"} {
+		h.rules = append(h.rules, "ufw allow "+port+"\n")
+		h.halves["ufw allow "+port] = half
+	}
+	h.record = new(record)
+	if err := h.firewall(t.Context()); err != nil || len(h.halves) > 0 {
+		t.Errorf("%v, only half: %v", err, h.halves)
+	}
+}
+
+// The last look is right before the firewall is turned on.
+func TestFirewallStaysOffForASessionThatCameLater(t *testing.T) {
+	h := newHost(t)
+	h.write(ufw, "")
+	h.rules = []string{officeRule}
+	h.before = func(line string) {
+		if strings.HasSuffix(line, "443/udp comment simple-panel: websites") {
+			h.inSession("198.51.100.9", 22)
+		}
+	}
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "you could lock yourself out") || h.filtering {
+		t.Errorf("%v, active %v", err, h.filtering)
+	}
+}
+
+func TestParseProcAddress(t *testing.T) {
+	for text, want := range map[string]string{
+		"090200C0":                         "192.0.2.9",
+		"0000000000000000FFFF0000090200C0": "192.0.2.9",
+		"B80D0120000000000000000001000000": "2001:db8::1",
+	} {
+		if got, err := parseProcAddress(text); err != nil || got.String() != want {
+			t.Errorf("%s: %v, %v", text, got, err)
+		}
+	}
+	for _, text := range []string{"", "x", "0902", "090200C000"} {
+		if got, err := parseProcAddress(text); err == nil {
+			t.Errorf("%q: %v", text, got)
+		}
+	}
+}
+
+// All that the setup does with nginx has to wait for the agent.
+func TestNginxChangesOnlyWhileTheAgentWaits(t *testing.T) {
+	h := ready(t)
+	inside := false
+	exclusively := func(s *Setup) {
+		s.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error {
+			inside = true
+			defer func() { inside = false }()
+			return change()
+		}
+	}
+	h.before = func(line string) {
+		if !inside && (strings.HasPrefix(line, "/usr/sbin/nginx") || strings.HasSuffix(line, "nginx.service") && !strings.Contains(line, "systemctl show ") || strings.HasPrefix(line, "/test/nginx-base")) {
+			t.Errorf("%q while the agent may change a site", line)
+		}
+	}
+	h.remove(panelConf)
+	exclusively(h.Setup)
+	if err := h.Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Setup.Run(t.Context(), answers()); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.AllowAccess(t.Context(), must(ParseNetworks([]string{"192.0.2.0/24"}))); err != nil {
+		t.Error(err)
+	}
+	if err := h.ResetGate(t.Context()); err != nil {
+		t.Error(err)
+	}
+}
+
+// Whoever lets only some addresses reach the panel or the websites has a reason. The setup
+// opens a port only if nothing does.
+func TestLimitedPortsOfTheServerAreNotOpened(t *testing.T) {
+	const (
+		opensAll   = ". To let everybody in, run: ufw "
+		conditions = "The firewall opens port 8443 only under conditions, because of"
+		panelSays  = `Only some addresses can reach the panel at port 8443, because of your firewall rules: "`
+		webSays    = "Certificates of Let's Encrypt need port 80 from everywhere"
+		ready      = "\nThe server is ready.\n"
+		except     = "\nThe server is ready, except for:\n"
+	)
+	office := func(to string) string { return "ufw allow from 192.0.2.0/24 to any " + to + "\n" }
+	for name, tt := range map[string]struct {
+		about  string // the ports, whose other rules go
+		rules  string
+		half   string   // is left of the first rule
+		opened []string // by the setup, for everybody
+		says   string
+	}{
+		"nothing":                    {"8443", "", "", []string{"8443/tcp"}, ready},
+		"the panel":                  {"8443", office("port 8443 proto tcp"), "", nil, panelSays},
+		"the panel, IPv6":            {"8443", "ufw allow from 2001:db8::/32 to any port 8443\n", "", nil, panelSays},
+		"the panel, a limit":         {"8443", "ufw limit from 192.0.2.9 to any port 8443 proto tcp\n", "", nil, panelSays},
+		"an interface":               {"8443", "ufw allow in on wg0 to any port 8443\n", "", nil, conditions},
+		"one half":                   {"8443", "ufw allow 8443/tcp\nufw allow from 2001:db8::/32 to any port 8443\n", "4", nil, panelSays},
+		"the other half":             {"8443", "ufw allow 8443/tcp\n" + office("port 8443"), "6", nil, panelSays},
+		"closed for the others":      {"8443", office("port 8443") + "ufw deny 8443\n", "", nil, opensAll + "delete deny 8443 && ufw allow 8443/tcp"},
+		"a way for everybody":        {"8443", office("port 8443"), "", nil, `"ufw allow from 192.0.2.0/24 to any port 8443"` + opensAll + "allow 8443/tcp\n"}, // below the address
+		"a server address":           {"8443", "ufw allow from any to 203.0.113.7 port 8443\n", "", nil, conditions},
+		"another port":               {"8443", office("port 9000 proto tcp"), "", []string{"8443/tcp"}, ready},
+		"another protocol":           {"8443", office("port 8443 proto udp"), "", []string{"8443/tcp"}, ready},
+		"against somebody":           {"8443", "ufw deny from 192.0.2.9 to any port 8443 proto tcp\n", "", []string{"8443/tcp"}, ready},
+		"port 80":                    {"80", office("port 80 proto tcp"), "", nil, webSays},
+		"port 443":                   {"443", office("port 443"), "", nil, webSays},
+		"port 443, only TCP":         {"443", office("port 443 proto tcp"), "", nil, webSays}, // HTTP/3 would be a way around it
+		"port 443, only UDP":         {"443", office("port 443 proto udp"), "", []string{"443/tcp"}, webSays},
+		"an application":             {"80 443", office("app 'Nginx Full'"), "", nil, webSays},
+		"an open application":        {"80 443", "ufw allow 'Nginx Full'\n", "", []string{"443/udp"}, ready},
+		"port 80, denied after it":   {"80", office("port 80 proto tcp") + "ufw deny 80\n", "", nil, opensAll + "delete deny 80 && ufw allow 80/tcp"},
+		"port 80, on an interface":   {"80", "ufw allow in on eth0 to any port 80 proto tcp\n", "", nil, "The firewall opens port 80 only under conditions, because of"},
+		"port 443, denied in a list": {"443", office("port 443") + "ufw deny 440:450/tcp\n", "", nil, opensAll + "delete deny 440:450/tcp && ufw allow 443/tcp"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			about := func(rule string) bool {
+				return slices.ContainsFunc(strings.Fields(tt.about), func(port string) bool {
+					return strings.HasPrefix(rule, "ufw allow "+port+"/")
+				})
+			}
+			check := func(when string, h *host, err error) {
+				t.Helper()
+				var opened []string
+				for _, rule := range h.rules {
+					if about(rule) && !strings.Contains(tt.rules, rule) {
+						opened = append(opened, strings.Fields(rule)[2])
+					}
+				}
+				slices.Sort(opened)
+				out := h.out.String()
+				if err != nil || !h.filtering || !slices.Equal(opened, tt.opened) || !strings.Contains(out, tt.says) {
+					t.Errorf("%s: %v, opened %q, rules %q\n%s", when, err, opened, h.rules, out)
+				}
+				if limited := tt.about != "8443" && tt.says != ready; strings.Contains(out, except) != limited || strings.Contains(out, ready) == limited {
+					t.Errorf("%s:\n%s", when, out)
+				}
+				for rule := range strings.Lines(tt.rules) {
+					if text := strings.TrimSpace(rule); !slices.Contains(h.rules, rule) || rule == h.rules[0] && h.halves[text] != tt.half {
+						t.Errorf("%s: %q was changed: %q %q", when, rule, h.rules, h.halves)
+					}
+				}
+			}
+			limit := func(h *host) {
+				h.rules = slices.DeleteFunc(h.rules, about)
+				h.rules = append(slices.DeleteFunc(strings.SplitAfter(tt.rules, "\n"), func(r string) bool { return r == "" }), h.rules...)
+				if tt.half != "" {
+					h.halves = map[string]string{strings.TrimSpace(h.rules[0]): tt.half}
+				}
+			}
+			h := newHost(t)
+			h.write(ufw, "")
+			limit(h)
+			check("first setup", h, h.setup(answers()))
+			h = newHost(t)
+			h.mustSetup(answers())
+			h.accounts = []string{"admin"}
+			limit(h)
+			check("later setup", h, h.setup(answers()))
+		})
+	}
+}
+
+// A rule without a port, for a VPN or a private network, is no decision about the ports of
+// a panel that is not there yet. Afterwards it can be the way in that the owner has left.
+func TestRulesWithoutAPortLimitOnlyALaterSetup(t *testing.T) {
+	ports := []string{"443/tcp", "443/udp", "80/tcp", "8443/tcp"}
+	for _, rule := range []string{"ufw allow in on tailscale0\n", "ufw allow from 10.0.0.0/8\n", "ufw allow from 10.0.0.0/8 to any proto tcp\n"} {
+		for _, on := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, on %v", strings.TrimSpace(rule), on), func(t *testing.T) {
+				t.Parallel()
+				opened := func(h *host) (found []string) {
+					for _, port := range ports {
+						if slices.ContainsFunc(h.rules, func(r string) bool { return strings.HasPrefix(r, "ufw allow "+port) }) {
+							found = append(found, port)
+						}
+					}
+					return found
+				}
+				h := newHost(t)
+				h.write(ufw, "")
+				h.rules, h.filtering = []string{"ufw allow 22/tcp\n", rule}, on
+				if err := h.setup(answers()); err != nil || !slices.Equal(opened(h), ports) || !strings.Contains(h.out.String(), "\nThe server is ready.\n") {
+					t.Errorf("first setup: %v, rules %q\n%s", err, h.rules, h.out)
+				}
+				h.accounts = []string{"admin"}
+				h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, "8443") })
+				if err := h.setup(answers()); err != nil || !slices.Equal(opened(h), ports[:3]) || !strings.Contains(h.out.String(), "because of your firewall rules: "+strconv.Quote(strings.TrimSpace(rule))) {
+					t.Errorf("later setup: %v, rules %q\n%s", err, h.rules, h.out)
+				}
+			})
+		}
+	}
+}
+
+// The first rule about a port counts, whatever way it names it. One behind it has no effect.
+func TestARuleThatClosesAPortFirstIsNoticed(t *testing.T) {
+	for _, tt := range []struct{ rule, port string }{
+		{"ufw deny 'Nginx Full'", "80/tcp"},
+		{"ufw reject 'Nginx Full'", "443/tcp"},
+		{"ufw deny log 'Nginx Full'", "443/tcp"},
+		{"ufw deny to any", "8443/tcp"},
+		{"ufw deny OpenSSH", "22/tcp"},
+		{"ufw deny to any", "22/tcp"},
+	} {
+		t.Run(tt.rule+" "+tt.port, func(t *testing.T) {
+			t.Parallel()
+			want := fmt.Sprintf("the firewall rule %q closes port %s for IPv4, which this server needs; to remove it, run: ufw delete %s", tt.rule, tt.port, strings.TrimPrefix(tt.rule, "ufw "))
+			h := newHost(t)
+			h.write(ufw, "")
+			h.rules = []string{tt.rule + "\n"}
+			before := h.snapshot()
+			if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), want) || !maps.Equal(before, h.snapshot()) {
+				t.Errorf("first setup: %v", err)
+			}
+			// The rule of the setup is behind it, or not there at all.
+			for _, behind := range []bool{true, false} {
+				h = newHost(t)
+				h.mustSetup(answers())
+				h.accounts = []string{"admin"}
+				if !behind {
+					h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " "+tt.port) })
+				}
+				if tt.rule == "ufw deny OpenSSH" && behind {
+					continue // for SSH the port of an application is not certain, see doubts
+				}
+				h.rules = append([]string{tt.rule + "\n"}, h.rules...)
+				before := slices.Clone(h.rules)
+				if err := h.setup(answers()); err != nil || !strings.Contains(h.out.String(), want) || !slices.Equal(before, h.rules) {
+					t.Errorf("later setup, behind %v: %v, rules %q\n%s", behind, err, h.rules, h.out)
+				}
+			}
+		})
+	}
+	// An allow rule that comes first counts.
+	h := newHost(t)
+	h.write(ufw, "")
+	h.rules = []string{"ufw allow 22/tcp\n", "ufw allow 80\n", "ufw allow 443\n", "ufw allow 8443/tcp\n", "ufw deny 'Nginx Full'\n", "ufw deny to any\n"}
+	before := slices.Clone(h.rules)
+	if err := h.setup(answers()); err != nil || !slices.Equal(before, h.rules) || !strings.Contains(h.out.String(), "\nThe server is ready.\n") {
+		t.Errorf("%v, rules %q\n%s", err, h.rules, h.out)
+	}
+}

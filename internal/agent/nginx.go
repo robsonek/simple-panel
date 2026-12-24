@@ -136,7 +136,7 @@ func (a *Agent) proxyProblem(spec api.SiteSpec) (string, error) {
 	if err != nil || len(presentResolvers(conf)) > 0 {
 		return "", err
 	}
-	return "nginx cannot look up the name in the proxy target: when nginx was set up, /etc/resolv.conf had no name server that it may use, which leaves out link-local ones such as 169.254.169.254. Enter an IP address instead, or install systemd-resolved and set nginx up again", nil
+	return "nginx cannot look up the name in the proxy target: when nginx was set up, /etc/resolv.conf had no name server that it may use, which leaves out link-local ones such as 169.254.169.254. Enter an IP address instead, or install systemd-resolved and run \"simple-panel setup\" again", nil
 }
 
 // lostProxies returns the sites that cannot work if nginx has just these name
@@ -185,13 +185,14 @@ func presentResolvers(conf []byte) []string {
 		}
 		return slices.DeleteFunc(strings.Fields(strings.TrimSuffix(servers, ";")), func(server string) bool {
 			ip, err := netip.ParseAddr(strings.Trim(server, "[]"))
-			return err == nil && isUnreachable(ip)
+			return err == nil && Unreachable(ip)
 		})
 	}
 	return nil
 }
 
-func isUnreachable(ip netip.Addr) bool {
+// Unreachable reports whether an address is one of unreachable.
+func Unreachable(ip netip.Addr) bool {
 	return slices.ContainsFunc(unreachable, func(net netip.Prefix) bool { return net.Contains(ip.Unmap().WithZone("")) })
 }
 
@@ -230,6 +231,33 @@ func (a *Agent) testNginx(ctx context.Context) error {
 // not run.
 func (a *Agent) reloadNginx(ctx context.Context) error {
 	return a.systemctl(ctx, "reload-or-restart", nginxService)
+}
+
+// ApplyNginx changes files that nginx uses besides those of the sites. change
+// writes them through the transaction. If nginx rejects the result or does not
+// reload, the previous files come back. It must be called within Exclusively, because
+// nginx reads the files of the sites as well.
+func ApplyNginx(ctx context.Context, r sysrun.Runner, change func(*sysrun.Txn) error) error {
+	return New(r).applyNginx(ctx, change)
+}
+
+func (a *Agent) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) error {
+	var txn sysrun.Txn
+	err := change(&txn)
+	if err == nil {
+		err = a.testNginx(ctx)
+	}
+	if err == nil {
+		err = a.loadNginx(ctx)
+	}
+	if err == nil {
+		return nil
+	}
+	// The end of ctx may be the reason for the failure.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	// nginx may have read the new files in spite of the failure.
+	return errors.Join(err, txn.Rollback(), a.forgetNginx(ctx))
 }
 
 // loadNginx makes nginx use a tested configuration for a site that somebody wants to be
@@ -327,7 +355,7 @@ func (a *Agent) waitForWorkers(ctx context.Context, replaced []string) error {
 // main configuration for nginx that the package does not know, so that an update
 // never asks about it, and a default server that refuses unknown names. nginx
 // must be installed. If nothing needs to change, nothing is written or
-// restarted. p may be nil.
+// restarted. p may be nil. As with ApplyNginx, it belongs into Exclusively.
 func EnsureNginxBase(ctx context.Context, r sysrun.Runner, p rpc.Progress) error {
 	return New(r).ensureNginxBase(ctx, p)
 }
@@ -428,22 +456,37 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	})
 }
 
-// resolvers returns the name servers of the system in the notation of nginx,
-// without those that it cannot reach.
-func (a *Agent) resolvers() ([]string, error) {
-	data, err := os.ReadFile(a.at("/etc/resolv.conf"))
+// NameServers returns the name servers in a file such as /etc/resolv.conf, which need not
+// exist.
+func NameServers(path string) ([]netip.Addr, error) {
+	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	var servers []string
+	var servers []netip.Addr
 	for line := range strings.Lines(string(data)) {
 		fields := strings.Fields(line)
 		if len(fields) < 2 || fields[0] != "nameserver" {
 			continue
 		}
-		ip, err := netip.ParseAddr(fields[1])
+		if ip, err := netip.ParseAddr(fields[1]); err == nil {
+			servers = append(servers, ip)
+		}
+	}
+	return servers, nil
+}
+
+// resolvers returns the name servers of the system in the notation of nginx,
+// without those that it cannot reach.
+func (a *Agent) resolvers() ([]string, error) {
+	all, err := NameServers(a.at("/etc/resolv.conf"))
+	if err != nil {
+		return nil, err
+	}
+	var servers []string
+	for _, ip := range all {
 		switch {
-		case err != nil || isUnreachable(ip):
+		case Unreachable(ip):
 		case ip.Is6():
 			servers = append(servers, "["+ip.String()+"]")
 		default:

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io/fs"
 	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,7 +53,7 @@ func (a *Agent) certificateFile(spec api.SiteSpec) (f file, usable bool, err err
 	if usableCertificate(f.data, names, time.Now()) {
 		return f, true, nil
 	}
-	f.data, err = selfSigned(names, time.Now())
+	f.data, err = SelfSigned(names, nil, time.Now())
 	return f, false, err
 }
 
@@ -62,8 +63,8 @@ func usableCertificate(data []byte, names []string, now time.Time) bool {
 		now.After(pair.Leaf.NotBefore) && now.Add(certificateRenew).Before(pair.Leaf.NotAfter)
 }
 
-// selfSigned returns a new key and a certificate for names.
-func selfSigned(names []string, now time.Time) ([]byte, error) {
+// SelfSigned returns a new key and a certificate for domain names and addresses.
+func SelfSigned(names []string, addresses []net.IP, now time.Time) ([]byte, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -77,6 +78,7 @@ func selfSigned(names []string, now time.Time) ([]byte, error) {
 		// A domain can be longer than the 64 characters of a common name.
 		Subject:               pkix.Name{CommonName: "simple-panel self-signed"},
 		DNSNames:              names,
+		IPAddresses:           addresses,
 		NotBefore:             now.Add(-time.Hour), // for clients whose clock is late
 		NotAfter:              now.Add(certificateLife),
 		KeyUsage:              x509.KeyUsageDigitalSignature,

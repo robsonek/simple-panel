@@ -1,0 +1,39 @@
+# Managed by simple-panel; changes are overwritten.
+# To change something, for example bantime, use /etc/fail2ban/jail.local.
+#
+# Only single addresses are blocked. Whoever has a whole network of IPv6 can go on with
+# another one, but nginx and the login of the panel count such a network as one client.
+[sshd]
+enabled = true
+backend = systemd
+# Only the service itself. Debian also accepts every process that is called sshd,
+# so any user of the server could have others banned.
+journalmatch = _SYSTEMD_UNIT=ssh.service
+port = {{.Ports}}
+banaction = nftables
+maxretry = 5
+findtime = 10m
+bantime = 1h
+
+[simple-panel-gate]
+enabled = true
+backend = auto
+filter = simple-panel-gate
+logpath = {{.GateLog}}
+# Without the file only this jail is missing. Otherwise none would start.
+skip_if_nologs = true
+port = {{.Ports}}
+banaction = nftables
+maxretry = 5
+findtime = 10m
+bantime = 1h
+
+[simple-panel-login]
+enabled = true
+backend = systemd
+filter = simple-panel-login
+port = {{.Ports}}
+banaction = nftables
+maxretry = 5
+findtime = 10m
+bantime = 1h

@@ -14,8 +14,8 @@
 # PORT  where dev makes the panel available on localhost: 18080 by default
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
-# For tests of the package, see needs_packages, it also gets two versions of the .deb
-# in /tmp.
+# For tests of the package and of the setup, see needs_packages, it also gets two
+# versions of the .deb in /tmp.
 # A test that leaves $reboot_file behind is run again after a reboot.
 # A clone is deleted when its test passes and kept when it fails. This script
 # never deletes any instance other than the sp-test-* clones it created.
@@ -152,10 +152,10 @@ selected() (
 			}' "$@"
 )
 
-# needs_packages TESTS tells whether some of these tests install the package.
+# needs_packages TESTS tells whether these tests install the package.
 needs_packages() {
 	case $1 in
-	*Package*) ;;
+	*Package* | *Setup* | *SSHConfirm* | *Fail2ban*) ;;
 	*) return 1 ;;
 	esac
 }
@@ -205,7 +205,7 @@ send_files() {
 
 # test_in NAME PATTERN
 test_in() {
-	lima shell --workdir / "$1" sudo /tmp/vm.test -test.v -test.timeout=10m "-test.run=$2"
+	lima shell --workdir / "$1" sudo /tmp/vm.test -test.v -test.timeout=30m "-test.run=$2"
 }
 
 # after_reboot NAME PATTERN BUILD_DIR runs the tests again after a reboot, if

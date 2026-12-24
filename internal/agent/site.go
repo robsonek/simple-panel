@@ -109,13 +109,20 @@ func (a *Agent) loadSpec(path string) (*api.SiteSpec, error) {
 	return spec, nil
 }
 
-// checkNames refuses a domain or alias that another site has.
+// checkNames refuses a domain or alias that another site or the panel has.
 func (a *Agent) checkNames(spec api.SiteSpec) error {
+	names := siteNames(spec)
+	panel, err := a.panelDomain()
+	if err != nil {
+		return err
+	}
+	if slices.Contains(names, panel) {
+		return rpc.Conflict(panel + " is the address of the panel, so no site can have it")
+	}
 	entries, err := os.ReadDir(a.at(specDir))
 	if err != nil {
 		return err
 	}
-	names := siteNames(spec)
 	for _, entry := range entries {
 		path := filepath.Join(specDir, entry.Name())
 		if filepath.Ext(path) != ".json" || path == specPath(spec.Domain) {
