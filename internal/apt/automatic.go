@@ -40,8 +40,13 @@ APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 `
 
+// ErrNoAddress means that the file of a repository does not say where it is, so somebody has
+// changed it.
+var ErrNoAddress = errors.New("it has no address of the repository; run install.sh again")
+
 // ReadPanelRepo returns the repository of the panel from the file that install.sh has written,
-// or nil if there is none: the package may have been installed in another way.
+// or nil if there is none: the package may have been installed in another way. The owner may
+// have written the file in another way, as deb822 allows it.
 func ReadPanelRepo(path string) (*Repo, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -50,12 +55,31 @@ func ReadPanelRepo(path string) (*Repo, error) {
 	if err != nil {
 		return nil, err
 	}
-	for line := range strings.Lines(string(data)) {
-		if uri, ok := strings.CutPrefix(strings.TrimSpace(line), "URIs: "); ok {
-			return &Repo{Name: PanelName, Origin: "simple-panel", Suite: "stable", Components: []string{"main"}, URI: uri}, nil
+	if uri := firstURI(string(data)); uri != "" {
+		return &Repo{Name: PanelName, Origin: "simple-panel", Suite: "stable", Components: []string{"main"}, URI: uri}, nil
+	}
+	return nil, fmt.Errorf("%s: %w", path, ErrNoAddress)
+}
+
+// firstURI returns the first address in a deb822 source file, or "". The names of fields can be
+// written in any letters, and a value can go on in lines that begin with a space.
+func firstURI(source string) string {
+	in := false
+	for line := range strings.Lines(source) {
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
+		value := line
+		if !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
+			var name string
+			name, value, _ = strings.Cut(line, ":")
+			in = strings.EqualFold(strings.TrimSpace(name), "URIs")
+		}
+		if fields := strings.Fields(value); in && len(fields) > 0 && strings.Contains(fields[0], "://") {
+			return fields[0]
 		}
 	}
-	return nil, fmt.Errorf("%s has no address of the repository; run install.sh again", path)
+	return ""
 }
 
 // RenderAutomatic returns the content of AutomaticConf. The repositories whose names are in
@@ -69,10 +93,12 @@ func RenderAutomatic(repos []Repo, manual []string) []byte {
 type Automatic struct {
 	patterns  []string // of Origins-Pattern and Allowed-Origins, as in Origins-Pattern
 	Blacklist []string // regular expressions of packages that are left out
+	Only      []string // if there are any, all other packages are left out
+	Days      []string // if there are any, nothing is installed on others
 	values    map[string]string
 }
 
-var configLine = regexp.MustCompile(`^(APT::Periodic::[A-Za-z-]+|Unattended-Upgrade::(?:Origins-Pattern|Allowed-Origins|Package-Blacklist)::) "(.*)";$`)
+var configLine = regexp.MustCompile(`^(APT::Periodic::[A-Za-z-]+|Unattended-Upgrade::(?:Origins-Pattern|Allowed-Origins|Package-Blacklist|Package-Whitelist|Update-Days)::) "(.*)";$`)
 
 // ReadAutomatic asks apt.
 func ReadAutomatic(ctx context.Context, r sysrun.Runner) (Automatic, error) {
@@ -102,6 +128,10 @@ func parseAutomatic(dump string) Automatic {
 			a.patterns = append(a.patterns, "o="+strings.TrimSpace(origin)+",a="+strings.TrimSpace(archive))
 		case "Unattended-Upgrade::Package-Blacklist::":
 			a.Blacklist = append(a.Blacklist, value)
+		case "Unattended-Upgrade::Package-Whitelist::":
+			a.Only = append(a.Only, value)
+		case "Unattended-Upgrade::Update-Days::":
+			a.Days = append(a.Days, value)
 		default:
 			a.values[name] = value
 		}

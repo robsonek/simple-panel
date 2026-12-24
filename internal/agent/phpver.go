@@ -28,16 +28,54 @@ var packagesPoll = 5 * time.Second
 
 // installPHP implements api.OpPHPInstall.
 func (a *Agent) installPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) (struct{}, error) {
+	return struct{}{}, a.whileItSays(followLimit, "The installation", p, func(p rpc.Progress) error { return a.installVersion(ctx, ref, p) })
+}
+
+// whileItSays does something with packages. A script of a package can wait for ever, for example
+// for an answer. So if do says nothing for as long as limit, this returns an error, and do goes
+// on without anybody who waits for it. What it does then is on the page about the server.
+func (a *Agent) whileItSays(limit time.Duration, what string, p rpc.Progress, do func(rpc.Progress) error) error {
+	says, ended, given := make(chan string), make(chan error, 1), make(chan struct{})
+	defer close(given)
+	go func() {
+		defer func() {
+			if v := recover(); v != nil { // here it would end the agent
+				ended <- fmt.Errorf("panic: %v", v)
+			}
+		}()
+		ended <- do(func(line string) {
+			select {
+			case says <- line:
+			case <-given:
+			}
+		})
+	}()
+	for {
+		silence := time.NewTimer(limit)
+		select {
+		case line := <-says:
+			silence.Stop()
+			p(line)
+		case err := <-ended:
+			silence.Stop()
+			return err
+		case <-silence.C:
+			return rpc.Failed(fmt.Sprintf("%s has said nothing for %d minutes. It goes on, but nothing else waits for it any more. %sThe page Server shows what becomes of it", what, int(limit/time.Minute), a.whatHangs()), nil)
+		}
+	}
+}
+
+func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progress) error {
 	version := ref.Version
 	p("Checking the package repository of PHP")
 	if err := a.ensureRepo(ctx, a.run, apt.Sury, p); err != nil {
-		return struct{}{}, rpc.Failed("cannot set up the package repository of PHP", err)
+		return rpc.Failed("cannot set up the package repository of PHP", err)
 	}
 	// Masked before the installation, the service of the package never starts.
 	// One that is installed already may run, so it is stopped as well.
 	installed, err := a.exists(fpmProgram(version))
 	if err != nil {
-		return struct{}{}, err
+		return err
 	}
 	switch {
 	case installed:
@@ -46,11 +84,11 @@ func (a *Agent) installPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) 
 		err = a.systemctl(ctx, "mask", stockUnit(version))
 	}
 	if err != nil {
-		return struct{}{}, rpc.Failed("cannot turn off the default PHP-FPM service", err)
+		return rpc.Failed("cannot turn off the default PHP-FPM service", err)
 	}
 	states, err := a.phpStates(ctx)
 	if err != nil {
-		return struct{}{}, rpc.Failed("cannot find out what is installed of PHP "+version.String(), err)
+		return rpc.Failed("cannot find out what is installed of PHP "+version.String(), err)
 	}
 	var broken []string
 	for _, name := range versionPackages(version) {
@@ -61,15 +99,15 @@ func (a *Agent) installPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) 
 	if len(broken) > 0 {
 		p("Repairing " + strings.Join(broken, ", "))
 		if err := a.repair(ctx, a.run, p, broken...); err != nil {
-			return struct{}{}, rpc.Failed(fmt.Sprintf("cannot repair PHP %s%s", version, aptErrors(err)), err)
+			return rpc.Failed(fmt.Sprintf("cannot repair PHP %s%s", version, aptErrors(err)), err)
 		}
 	}
 	p("Installing PHP " + version.String())
 	if err := a.install(ctx, a.run, p, apt.PHPPackages(version)...); err != nil {
-		return struct{}{}, rpc.Failed(fmt.Sprintf("cannot install PHP %s%s", version, aptErrors(err)), err)
+		return rpc.Failed(fmt.Sprintf("cannot install PHP %s%s", version, aptErrors(err)), err)
 	}
 	p("PHP " + version.String() + " is installed")
-	return struct{}{}, nil
+	return nil
 }
 
 // aptErrors returns what apt said went wrong, to be appended to a message.
@@ -123,7 +161,14 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 			version, listSites(sites)))
 	}
 	p("Removing PHP " + version.String())
-	if err := a.removePackages(ctx, a.run, p, versionPackages(version)...); err != nil {
+	// Meanwhile nobody can change any site, so this gives up earlier.
+	err = a.whileItSays(packagesWait, "The removal", p, func(p rpc.Progress) error {
+		return a.removePackages(ctx, a.run, p, versionPackages(version)...)
+	})
+	if reported, ok := errors.AsType[*rpc.Error](err); ok {
+		return struct{}{}, reported
+	}
+	if err != nil {
 		failed := rpc.Failed(fmt.Sprintf("cannot remove PHP %s%s", version, aptErrors(err)), err)
 		if errors.Is(err, apt.ErrLocked) {
 			p("Waiting for another package operation to finish")

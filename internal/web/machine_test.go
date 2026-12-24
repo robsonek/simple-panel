@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,8 @@ func TestServerPage(t *testing.T) {
 		t.Errorf("%s", page.text())
 	}
 	// Nobody can stop what lets people in.
+	p.services.Services[1].Disabled = true
+	wantText(t, "a service that is off after a restart", p.get("/server"), "It does not start again with the server", "sudo systemctl enable mariadb.service")
 	forms := 0
 	for n := range page.nodes() {
 		if n.Data == "form" && attr(n, "action") == "/server/services/restart" {
@@ -103,13 +106,11 @@ func TestInstallingUpdates(t *testing.T) {
 	p := newServerPanel(t)
 	p.updates.Pending = []api.Update{{Name: "libc6", From: "1", To: "2", Source: api.SourceSecurity}, {Name: "nginx", From: "1", To: "2", Source: api.SourceNginx}}
 	page := p.get("/server")
-	if form := page.form("/server/updates/install"); len(form["source"]) == 0 {
-		t.Fatalf("form %v", form)
-	}
-	res := p.post("/server/updates/install", "source", api.SourceNginx)
+	list := page.form("/server/updates/install").Get("list")
+	res := p.post("/server/updates/install", "source", api.SourceNginx, "list", list)
 	job, payload := p.lastJob()
 	var first api.UpdatesInstall
-	if err := json.Unmarshal([]byte(payload), &first); err != nil || first.Check() != nil || len(first.Sources) != 1 || first.Sources[0] != api.SourceNginx {
+	if err := json.Unmarshal([]byte(payload), &first); err != nil || first.Check() != nil || len(first.Sources) != 1 || first.Sources[0] != api.SourceNginx || !slices.Equal(first.Listed, p.updates.Pending) {
 		t.Fatalf("payload %s, %v", payload, err)
 	}
 	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpUpdatesInstall || job.Title != "Install the updates of nginx" {
@@ -119,7 +120,7 @@ func TestInstallingUpdates(t *testing.T) {
 	if !strings.Contains(p.get("/server").body, `hx-get="/server/wait?job=`) {
 		t.Error("the page does not wait for the end")
 	}
-	if res := p.post("/server/updates/install", "source", api.SourceSecurity); res.StatusCode != 409 {
+	if res := p.post("/server/updates/install", "source", api.SourceSecurity, "list", list); res.StatusCode != 409 {
 		t.Errorf("a second one: %d", res.StatusCode)
 	}
 	if res := p.get(fmt.Sprintf("/server/wait?job=%d", job.ID)); res.StatusCode != 204 {
@@ -130,7 +131,7 @@ func TestInstallingUpdates(t *testing.T) {
 		t.Errorf("after the end: %d", res.StatusCode)
 	}
 
-	p.do("POST", "/server/updates/install", map[string][]string{"source": {api.SourceSecurity, api.SourceNginx}}, "Sec-Fetch-Site", "same-origin")
+	p.do("POST", "/server/updates/install", map[string][]string{"source": {api.SourceSecurity, api.SourceNginx}, "list": {list}}, "Sec-Fetch-Site", "same-origin")
 	job, payload = p.lastJob()
 	var second api.UpdatesInstall
 	if err := json.Unmarshal([]byte(payload), &second); err != nil || second.ID == first.ID || len(second.Sources) != 2 || job.Title != "Install the updates of Debian (security) and nginx" {
@@ -139,12 +140,37 @@ func TestInstallingUpdates(t *testing.T) {
 	p.finish(store.JobFailed, "x")
 	jobs := p.jobs()
 	for _, source := range []string{"", "x", "--force"} {
-		if res := p.post("/server/updates/install", "source", source); res.StatusCode != 400 {
+		if res := p.post("/server/updates/install", "source", source, "list", list); res.StatusCode != 400 {
 			t.Errorf("%q: %d", source, res.StatusCode)
 		}
 	}
+	// Nobody installs what the page has not shown.
+	p.updates.Pending[1].To = "3"
+	res = p.post("/server/updates/install", "source", api.SourceNginx, "list", list)
+	if wantText(t, "another list", res, "has changed since you have opened this page"); res.StatusCode != 409 {
+		t.Errorf("another list: %d", res.StatusCode)
+	}
+	p.updates.Unknown = "apt is still looking"
+	if res := p.post("/server/updates/install", "source", api.SourceNginx, "list", list); res.StatusCode != 503 {
+		t.Errorf("no list: %d", res.StatusCode)
+	}
+	p.silent[api.OpUpdatesList] = true
+	if res := p.post("/server/updates/install", "source", api.SourceNginx, "list", list); res.StatusCode != 503 {
+		t.Errorf("no answer: %d", res.StatusCode)
+	}
 	if p.jobs() != jobs {
 		t.Error("something was queued")
+	}
+}
+
+// What only others need has no button of its own.
+func TestNewPackagesComeWithThoseThatNeedThem(t *testing.T) {
+	p := newServerPanel(t)
+	p.updates.Pending = []api.Update{{Name: "libnew", To: "2", Source: api.SourceDebian}, {Name: "nginx", From: "1", To: "2", Source: api.SourceNginx}}
+	page := p.get("/server")
+	wantText(t, "server", page, "libnew")
+	if n := strings.Count(page.body, "Install now"); n != 1 {
+		t.Errorf("%d buttons for one source", n)
 	}
 }
 
@@ -159,8 +185,19 @@ func TestFinishingAnInstallation(t *testing.T) {
 	p.updates.Unfinished = []string{"libc6"}
 	page = p.get("/server")
 	wantText(t, "half installed", page, "libc6", "Finish the installation")
-	if form := page.form("/server/updates/install"); len(form["source"]) != 7 {
+	form := page.form("/server/updates/install")
+	if len(form["source"]) != 0 {
 		t.Errorf("form %v", form)
+	}
+	// Something has come since, which nobody has seen.
+	p.updates.Pending = []api.Update{{Name: "mariadb-server", From: "1", To: "2", Source: api.SourceMariaDB}}
+	if res := p.submit("/server/updates/install", form); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	job, payload := p.lastJob()
+	var req api.UpdatesInstall
+	if err := json.Unmarshal([]byte(payload), &req); err != nil || req.Check() != nil || len(req.Sources)+len(req.Listed) != 0 || job.Title != "Finish the installation of packages" {
+		t.Errorf("%+v %s, %v", job, payload, err)
 	}
 }
 
@@ -219,6 +256,15 @@ func TestRestartingTheServerNeedsACode(t *testing.T) {
 		t.Errorf("%+v %s", job, payload)
 	}
 	p.finish(store.JobSucceeded, "")
+
+	// So that there is time to log in over SSH, see api.RebootAfter.
+	p.status.Started = p.time.Add(-api.RebootAfter + time.Minute)
+	early := p.get("/server")
+	wantText(t, "just started", early, "The panel can restart it again at")
+	if res := p.submit("/server/reboot", page.form("/server/reboot")); strings.Contains(early.body, `action="/server/reboot"`) || res.StatusCode != 409 || !strings.Contains(res.text(), "sudo systemctl reboot") {
+		t.Errorf("just started: %d %s", res.StatusCode, res.text())
+	}
+	p.status.Started = p.time.Add(-api.RebootAfter)
 
 	// The page is from before a restart.
 	p.status.Boot, p.status.Reboot = "two", nil
@@ -417,5 +463,17 @@ func TestTheEmailForLetsEncryptIsChangedHere(t *testing.T) {
 	}
 	if res := p.post("/server/email", "email", "newer@example.com"); res.StatusCode != 409 {
 		t.Errorf("a second one: %d", res.StatusCode)
+	}
+}
+
+func TestWhatTheOwnerHasLimited(t *testing.T) {
+	p := newServerPanel(t)
+	wantText(t, "no limits", p.get("/server"), "every day by itself", "They are always installed by themselves")
+	p.updates.Days, p.updates.Only = []string{"Mon", "Fri"}, []string{"nginx"}
+	p.updates.Busy, p.updates.Script = true, &api.PackageScript{Command: "dpkg", PID: "1", Since: p.time.Add(-time.Minute)}
+	page := p.get("/server")
+	wantText(t, "limits", page, "only on some days", "Mon, Fri", "only packages with these names", "nginx")
+	if strings.Contains(page.text(), "always installed") || strings.Contains(page.text(), "sudo kill") {
+		t.Errorf("%s", page.text())
 	}
 }

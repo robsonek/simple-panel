@@ -28,6 +28,9 @@ import (
 // reads there.
 const SetupPath = configDir + "/setup.json"
 
+// panelSocketUnit is the unit through which nginx reaches the panel.
+const panelSocketUnit = "simple-panel.socket"
+
 // maxExceptions is how many exceptions of the SSH server every page lists.
 const maxExceptions = 5
 
@@ -82,11 +85,8 @@ func (a *Agent) machine() api.ServerStatus {
 			}
 		}
 	}
-	if data, err := os.ReadFile(a.at("/proc/uptime")); err == nil {
-		seconds, _, _ := strings.Cut(string(data), " ")
-		if up, err := strconv.ParseFloat(seconds, 64); err == nil {
-			s.Started = a.now().Add(-time.Duration(up * float64(time.Second))).Truncate(time.Second).UTC()
-		}
+	if up, err := a.uptime(); err == nil {
+		s.Started = a.now().Add(-time.Duration(up) * tick).Truncate(time.Second).UTC()
 	}
 	s.Disks = a.disks.look(a.findDisks)
 	return s
@@ -281,10 +281,30 @@ func (a *Agent) rebootServer(ctx context.Context, req api.ServerReboot, p rpc.Pr
 // The caller has changeLock, so nothing changes the sites meanwhile.
 func (a *Agent) mayReboot(ctx context.Context) error {
 	const force = ". If you want to restart it nevertheless, run on the server: sudo systemctl reboot"
+	if ticks, err := a.uptime(); err != nil {
+		return rpc.Failed("it cannot be told how long the server has been running, so it was not restarted"+force, err)
+	} else if up := time.Duration(ticks) * tick; up < api.RebootAfter {
+		return rpc.Conflict(fmt.Sprintf("the server was not restarted, because it has only been running for %s. The panel waits until %d minutes after a start, so that there is always time to log in over SSH%s", up.Truncate(time.Second), api.RebootAfter/time.Minute, force))
+	}
 	if what, err := a.longWork(ctx); err != nil {
 		return rpc.Failed("it cannot be told whether something would be cut off, so the server was not restarted"+force, err)
 	} else if what != "" {
 		return rpc.Conflict("the server was not restarted, because " + what + ". Try again once that has ended" + force)
+	}
+	// Without its boot loader, its kernel or the initramfs of that, it may not come back.
+	if broken, err := a.packages.unfinished(ctx, a.run); err != nil {
+		return rpc.Failed("it cannot be told whether packages are only half installed, so the server was not restarted"+force, err)
+	} else if len(broken) > 0 {
+		return rpc.Conflict("the server was not restarted, because these packages are only half installed, and it may not start without them: " + strings.Join(broken, ", ") + ". Choose \"Finish the installation\" on the page Server first" + force)
+	}
+	units, err := a.showUnits(ctx, "Id,LoadState,UnitFileState", []string{nginxService, panelSocketUnit})
+	if err != nil {
+		return rpc.Failed("systemd does not answer, so the server was not restarted"+force, err)
+	}
+	for _, unit := range []string{nginxService, panelSocketUnit} {
+		if !startsAlone(units[unit]) {
+			return rpc.Conflict(fmt.Sprintf("the server was not restarted, because %[1]s would not start with it, and then nobody could reach this panel. To change that, run on the server: sudo systemctl enable %[1]s", unit))
+		}
 	}
 	if err := a.testNginxPatiently(ctx); err != nil {
 		return rpc.Failed("the server was not restarted, because nginx would not start again, and then nobody could reach the sites or this panel: "+plain(err)+force, err)

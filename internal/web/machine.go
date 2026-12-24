@@ -2,6 +2,8 @@ package web
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -57,6 +59,7 @@ type serviceRow struct {
 	Title, Effect string
 	Without       string // what is missing because it does not run, or ""
 	SiteID        int64  // for the PHP of a site that the panel knows
+	Enable        string // the command that has it start again with the server, or ""
 	Button        string // "" if it cannot be restarted here
 }
 
@@ -74,6 +77,12 @@ func (h *health) serviceRows() []serviceRow {
 		switch service.State {
 		case api.ServiceRuns:
 			row.statusLabel = statusLabel{"Running", "status-green"}
+			if service.Disabled {
+				row.statusLabel = statusLabel{"Running, but turned off", "status-orange"}
+				if service.Site == nil {
+					row.Enable = "sudo systemctl enable " + service.Name + ".service"
+				}
+			}
 		case api.ServiceStarting:
 			row.statusLabel = statusLabel{"Starting", "status-blue"}
 		case api.ServiceStopped:
@@ -103,6 +112,16 @@ type updateGroup struct {
 	Source, Title string
 	Updates       []api.Update
 	Interrupts    string // what their installation interrupts, or ""
+	Alone         bool   // they can be installed, and not only together with what needs them
+}
+
+// listOf stands for a list of updates, so that nobody installs another one than the page has shown.
+func listOf(pending []api.Update) string {
+	h := sha256.New()
+	for _, u := range pending {
+		fmt.Fprintf(h, "%q %q %q %q\n", u.Name, u.From, u.To, u.Source)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func updateGroups(u *api.UpdatesList) []updateGroup {
@@ -115,6 +134,7 @@ func updateGroups(u *api.UpdatesList) []updateGroup {
 		for _, update := range u.Pending {
 			if update.Source == source.name {
 				group.Updates = append(group.Updates, update)
+				group.Alone = group.Alone || update.From != ""
 			}
 		}
 		switch source.name {
@@ -143,8 +163,10 @@ type machineView struct {
 
 	Services []serviceRow
 	Uptime   string
+	Reboot   time.Time // from when on the server can be restarted, if that is not possible yet
 	Groups   []updateGroup
 	All      []string // the sources of all groups
+	List     string   // see listOf
 	Jobs     []store.Job
 	Wait     string // see waitForServer
 	Notice   string
@@ -183,13 +205,14 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 	for _, group := range view.Groups {
 		view.All = append(view.All, group.Source)
 	}
-	if h.Updates != nil && len(view.All) == 0 && len(h.Updates.Unfinished) > 0 {
-		for _, source := range updateSources {
-			view.All = append(view.All, source.name)
-		}
+	if h.Updates != nil {
+		view.List = listOf(h.Updates.Pending)
 	}
 	if h.Server != nil {
 		view.Uptime = uptime(h.Server.Started, s.now())
+		if at := h.Server.Started.Add(api.RebootAfter); s.now().Before(at) {
+			view.Reboot = at
+		}
 	}
 	ids := url.Values{}
 	for _, job := range jobs {
@@ -253,8 +276,19 @@ func (s *server) restartService(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) installUpdates(w http.ResponseWriter, r *http.Request) error {
 	req := api.UpdatesInstall{ID: rand.Text(), Sources: r.PostForm["source"]}
-	if req.Check() != nil {
-		return &statusError{http.StatusBadRequest, "The panel does not know what is to be updated."}
+	title := "Finish the installation of packages"
+	if len(req.Sources) > 0 || r.PostForm.Get("finish") == "" {
+		req.Listed = []api.Update{{}} // follows below
+		if req.Check() != nil {
+			return &statusError{http.StatusBadRequest, "The panel does not know what is to be updated."}
+		}
+		var names []string
+		for _, source := range updateSources {
+			if slices.Contains(req.Sources, source.name) {
+				names = append(names, source.title)
+			}
+		}
+		title = "Install the updates of " + enumerate(names)
 	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpUpdatesInstall)
 	if err != nil {
@@ -263,15 +297,17 @@ func (s *server) installUpdates(w http.ResponseWriter, r *http.Request) error {
 	if len(pending) > 0 {
 		return s.renderServer(w, r, http.StatusConflict, "Updates are being installed already. Try again once that has ended.")
 	}
-	var names []string
-	for _, source := range updateSources {
-		if slices.Contains(req.Sources, source.name) {
-			names = append(names, source.title)
+	if len(req.Sources) > 0 {
+		now, err := callAgent[api.UpdatesList](r.Context(), s, api.OpUpdatesList, struct{}{})
+		switch {
+		case err != nil:
+			return s.renderServer(w, r, http.StatusServiceUnavailable, agentProblem(err)+" So nothing was installed.")
+		case now.Unknown != "":
+			return s.renderServer(w, r, http.StatusServiceUnavailable, "It is not known right now which updates are pending, so nothing was installed. Try again in a moment.")
+		case len(now.Pending) == 0 || listOf(now.Pending) != r.PostForm.Get("list"):
+			return s.renderServer(w, r, http.StatusConflict, "The list of updates has changed since you have opened this page, so nothing was installed. Look at it again.")
 		}
-	}
-	title := "Install all updates"
-	if len(names) < len(updateSources) {
-		title = "Install the updates of " + enumerate(names)
+		req.Listed = now.Pending
 	}
 	return s.startJob(w, r, api.OpUpdatesInstall, req, title)
 }
@@ -376,6 +412,9 @@ func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (descript
 	if status.Boot != r.PostForm.Get("boot") {
 		return "", false, s.renderServer(w, r, http.StatusConflict, "The server has restarted since you have opened this page, so it was not restarted again.")
 	}
+	if at := status.Started.Add(api.RebootAfter); s.now().Before(at) {
+		return "", false, s.renderServer(w, r, http.StatusConflict, "The server has only just started, so it was not restarted. The panel can do that again at "+at.UTC().Format("2 Jan 2006, 15:04 UTC")+". Until then, run on the server: sudo systemctl reboot")
+	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpServerReboot)
 	if err != nil {
 		return "", false, err
@@ -384,7 +423,7 @@ func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (descript
 		return "", false, s.renderServer(w, r, http.StatusConflict, "The server is being restarted already.")
 	}
 	text := "This restarts the server. For a minute or two all sites, their databases and this panel cannot be reached. Cron jobs and SSH sessions that are running are cut off.\n" +
-		"Jobs of the panel that are waiting come first. If packages are being installed, or a backup or a restore is running, the server is not restarted."
+		"Jobs of the panel that are waiting come first. If packages are being installed or only half installed, or a backup or a restore is running, the server is not restarted."
 	if status.Reboot != nil {
 		text += "\n" + rebootReason(status.Reboot)
 	}

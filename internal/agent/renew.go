@@ -160,8 +160,20 @@ func (a *Agent) mariadbFiles() ([]file, error) {
 }
 
 func (a *Agent) automaticFile() (file, error) {
-	repos, manual, err := a.updateRepos()
-	return file{path: apt.AutomaticConf, data: apt.RenderAutomatic(repos, manual), mode: 0o644}, err
+	repos, manual, unclear, err := a.updateRepos()
+	f := file{path: apt.AutomaticConf, data: apt.RenderAutomatic(repos, manual), mode: 0o644}
+	if err != nil || unclear == "" {
+		return f, err
+	}
+	// Without the repository of the panel, its updates would no longer be installed by
+	// themselves. The page names its file.
+	present, err := os.ReadFile(a.at(f.path))
+	if err == nil {
+		f.data = present
+	} else if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	return f, err
 }
 
 func (a *Agent) renewAutomatic(ctx context.Context) error {

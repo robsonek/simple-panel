@@ -23,7 +23,9 @@
       {{end}}
       <div><dt>Running since</dt><dd>{{template "time" .Started}} ({{$view.Uptime}})</dd></div>
     </dl>
-    {{if .Boot -}}
+    {{if not $view.Reboot.IsZero -}}
+    <p>The server has only just started. The panel can restart it again at {{template "time" $view.Reboot}}, so that there is always time to log in over SSH.</p>
+    {{- else if .Boot -}}
     <form method="post" action="/server/reboot">
       <input type="hidden" name="boot" value="{{.Boot}}">
       <p>A restart takes a minute or two, in which neither the sites nor this panel can be reached. Before it begins, the panel asks for a code.</p>
@@ -43,6 +45,7 @@
       <li>
         <strong class="entry-title">{{.Title}}</strong> {{template "status-label" .}}
         {{if not .Since.IsZero}}<p class="mb-0">Since {{template "time" .Since}}</p>{{end}}
+        {{with .Enable}}<p class="mb-0">It does not start again with the server. To change that, run on the server: <code>{{.}}</code></p>{{end}}
         {{if .Button -}}
         {{with .Without}}<p class="mb-0">{{.}}</p>{{end}}{{with .Effect}}<p class="mb-0">{{.}}</p>{{end}}
         <div class="entry-actions">
@@ -75,10 +78,13 @@
         <ul class="drift">{{range .Updates}}<li>{{.Name}}: {{if .From}}{{.From}} → {{.To}}{{else}}{{.To}}, new{{end}}</li>{{end}}</ul>
         {{with .Interrupts}}<p class="mt-2 mb-0">{{.}}</p>{{end}}
         <div class="entry-actions">
+          {{if .Alone -}}
           <form method="post" action="/server/updates/install">
             <input type="hidden" name="source" value="{{.Source}}">
+            <input type="hidden" name="list" value="{{$view.List}}">
             <button class="btn">Install now<span class="visually-hidden">: {{.Title}}</span></button>
           </form>
+          {{- end}}
         </div>
       </li>
       {{end -}}
@@ -86,10 +92,18 @@
     {{- else -}}
     <p>Nothing is waiting to be installed.</p>
     {{- end}}
-    {{if and $view.All (or .Unfinished (gt (len $view.All) 1)) -}}
+    {{if .Unfinished -}}
+    <form class="mb-3" method="post" action="/server/updates/install">
+      <input type="hidden" name="finish" value="yes">
+      <p>This finishes what is only half installed. It installs no update.</p>
+      <button class="btn">Finish the installation</button>
+    </form>
+    {{- end}}
+    {{if gt (len $view.All) 1 -}}
     <form method="post" action="/server/updates/install">
       {{range $view.All}}<input type="hidden" name="source" value="{{.}}">{{end}}
-      <button class="btn btn-primary">{{if $view.Groups}}Install all updates{{else}}Finish the installation{{end}}</button>
+      <input type="hidden" name="list" value="{{$view.List}}">
+      <button class="btn btn-primary">Install all updates</button>
     </form>
     {{- end}}
     {{if .Kept -}}
@@ -105,28 +119,29 @@
   <div class="card-body">
     <h2 id="automatic-title">Automatic updates</h2>
     {{with index $view.About "automatic-title"}}<div>{{template "warnings" .}}</div>{{end}}
-    <p>The server installs these every day by itself. If you want to choose the moment, for example because MariaDB stops for some seconds, let the updates wait. Then you have to come for security updates, too.</p>
+    <p>The server installs these {{if .Days}}by itself, but only on some days, because a file of your own says so: {{join .Days}}.{{else}}every day by itself.{{end}} If you want to choose the moment, for example because MariaDB stops for some seconds, let the updates wait. Then you have to come for security updates, too.</p>
     <ul class="entries">
       <li>
-        <strong class="entry-title">Security updates of Debian</strong> {{if and .Security (not .Off)}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{else}}{{template "status-label" (args "Label" "Off" "Class" "status-red")}}{{end}}
-        <p class="mb-0">{{if and .Security (not .Off)}}They are always installed by themselves. The panel has no way to turn that off.{{else}}Something on the server keeps them from being installed, see above.{{end}}</p>
+        <strong class="entry-title">Security updates of Debian</strong> {{if and .Security (not .Off)}}{{if .Overdue}}{{template "status-label" (args "Label" "Waiting" "Class" "status-orange")}}{{else}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{end}}{{else}}{{template "status-label" (args "Label" "Off" "Class" "status-red")}}{{end}}
+        <p class="mb-0">{{if and .Security (not .Off)}}{{if .Only}}They are installed by themselves, but only the packages that a file of your own names, see below.{{else}}They are always installed by themselves. The panel has no way to turn that off.{{end}}{{else}}Something on the server keeps them from being installed, see above.{{end}}</p>
       </li>
       {{$off := .Off -}}
       {{range .Sources -}}
       <li>
         <strong class="entry-title">{{if eq .Name "panel"}}{{capital (originName .Name)}}{{else}}{{originName .Name}}{{end}}</strong>
-        {{if and .Really (not $off)}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{else if .Auto}}{{template "status-label" (args "Label" "Off" "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" "By hand" "Class" "status-orange")}}{{end}}
-        <p class="mb-0">From {{.Host}}</p>
+        {{if not .Host}}{{template "status-label" (args "Label" "Not known" "Class" "status-orange")}}{{else if and .Really (not $off)}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{else if .Auto}}{{template "status-label" (args "Label" "Off" "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" "By hand" "Class" "status-orange")}}{{end}}
+        {{if .Host}}<p class="mb-0">From {{.Host}}</p>
         <div class="entry-actions">
           <form method="post" action="/server/updates/mode">
             <input type="hidden" name="source" value="{{.Name}}">
             <input type="hidden" name="mode" value="{{if .Auto}}manual{{else}}auto{{end}}">
             <button class="btn">{{if .Auto}}Let updates wait{{else}}Install by themselves{{end}}<span class="visually-hidden">: {{originName .Name}}</span></button>
           </form>
-        </div>
+        </div>{{end}}
       </li>
       {{end -}}
     </ul>
+    {{if .Only}}<p>A file of your own has only packages with these names updated by themselves: {{range $i, $name := .Only}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
     {{if .Left}}<p>A file of your own keeps packages with these names from being updated by themselves: {{range $i, $name := .Left}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
   </div>
 </section>

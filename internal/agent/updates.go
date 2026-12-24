@@ -1,10 +1,12 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -37,6 +39,7 @@ const (
 	// keys of the repositories are looked at. retryEvery is the time after a failure.
 	updatesEvery = 6 * time.Hour
 	keysEvery    = 24 * time.Hour
+	keyEndsSoon  = 30 * 24 * time.Hour // before that, there is often no newer one yet
 	retryEvery   = time.Hour
 	updatesTick  = 5 * time.Minute
 
@@ -47,6 +50,15 @@ const (
 	// waits for that. The panel waits two seconds for all of its answer.
 	lookLimit = 2 * time.Minute
 	lookWait  = 1200 * time.Millisecond
+
+	// updatesTurn is how long an installation waits for another request about one. If the panel
+	// was restarted and asks again, the agent may not have noticed yet that nobody waits for
+	// the first answer.
+	updatesTurn = 15 * time.Second
+
+	// followLimit is how long the agent waits for a sign of an installation. After that, other jobs
+	// go on without waiting for its end. It is longer than apt waits for others.
+	followLimit = time.Hour
 )
 
 // Replaced by tests.
@@ -66,13 +78,15 @@ type packageManager struct {
 	refresh       func(context.Context, sysrun.Runner, []apt.Repo) ([]apt.Problem, error)
 	pending       func(context.Context, sysrun.Runner, []apt.Repo) (apt.Pending, error)
 	unfinished    func(context.Context, sysrun.Runner) ([]string, error)
-	upgrade       func(context.Context, sysrun.Runner, rpc.Progress, []apt.Update, func([]string) error) error
+	finish        func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+	upgrade       func(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, listed []apt.Update, remember func([]string) error) error
 	markAutomatic func(context.Context, sysrun.Runner, []string) error
 	altered       func(apt.Repo) (string, error)
+	renew         func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) (apt.Key, error)
 }
 
 func realPackages() packageManager {
-	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered}
+	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Finish, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered, apt.RenewRepo}
 }
 
 // updatesRecord is what the agent remembers about the lists of packages.
@@ -81,14 +95,19 @@ type updatesRecord struct {
 	Tried     time.Time
 	Problems  []api.SourceProblem
 
+	// Security is since when security updates of Debian have been pending, by package.
+	Security map[string]time.Time
+
 	Keys        time.Time // when the keys were last looked at
 	KeyProblems []api.SourceProblem
+	OldKeys     map[string]apt.Key // those that end soon, by repository
 }
 
 // updatesRun is an installation, in updatesRunFile.
 type updatesRun struct {
 	ID       string
-	Sources  []string
+	Sources  []string     // none: it only finishes what dpkg has begun
+	Listed   []apt.Update // see api.UpdatesInstall
 	Began    time.Time
 	Attempts int
 	Ended    time.Time // zero if it goes on or was cut off
@@ -100,18 +119,21 @@ type updatesRun struct {
 }
 
 // updateRepos returns the repositories of the server that updates can wait from, and the names
-// of those that wait.
-func (a *Agent) updateRepos() (repos []apt.Repo, manual []string, err error) {
+// of those that wait. unclear is the file of the one of the panel if that does not say where it is;
+// the others do not depend on it.
+func (a *Agent) updateRepos() (repos []apt.Repo, manual []string, unclear string, err error) {
 	repos = slices.Clone(apt.Upstream)
 	panel, err := apt.ReadPanelRepo(a.at(apt.PanelSource))
-	if err != nil {
-		return nil, nil, err
+	if errors.Is(err, apt.ErrNoAddress) {
+		unclear = apt.PanelSource
+	} else if err != nil {
+		return nil, nil, "", err
 	}
 	if panel != nil {
 		repos = append(repos, *panel)
 	}
 	manual, err = apt.ReadManual(a.at(apt.ManualPath))
-	return repos, manual, err
+	return repos, manual, unclear, err
 }
 
 // KeepUpdates reads the lists of packages again every few hours and renews the keys of the
@@ -149,7 +171,7 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 	if err != nil || !setup.Finished {
 		return err // the setup still works with apt itself
 	}
-	repos, _, err := a.updateRepos()
+	repos, _, _, err := a.updateRepos()
 	if err != nil {
 		return err
 	}
@@ -162,11 +184,11 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 		every = retryEvery
 	}
 	if a.due(record.Keys, every) {
-		problems, err := a.renewKeys(ctx)
+		problems, old, err := a.renewKeys(ctx)
 		if err != nil {
 			return err
 		}
-		record.Keys, record.KeyProblems = a.now().UTC(), problems
+		record.Keys, record.KeyProblems, record.OldKeys = a.now().UTC(), problems, old
 		if err := a.saveUpdates(record); err != nil {
 			return err
 		}
@@ -175,38 +197,80 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 	if len(record.Problems) > 0 {
 		every = retryEvery
 	}
-	if !a.due(record.Tried, every) {
-		return nil
+	if a.due(record.Tried, every) {
+		if err := a.refreshUpdates(ctx, repos, record); errors.Is(err, apt.ErrLocked) {
+			slog.Info("looking for updates later, because another program reads the lists of packages")
+		} else if err != nil {
+			return err
+		}
 	}
-	return a.refreshUpdates(ctx, repos, record)
+	// So that the first page after a change does not wait for apt.
+	pending, err := a.findPending(ctx, repos)
+	if err != nil {
+		return ctx.Err() // the page says what is wrong
+	}
+	return a.noteSecurity(pending)
 }
 
-// renewKeys calls EnsureRepo for the repositories of the setup. One whose files somebody has
-// changed is left alone: the setup would write them again, and that has to be asked for.
-func (a *Agent) renewKeys(ctx context.Context) (problems []api.SourceProblem, err error) {
+// noteSecurity remembers since when security updates of Debian have been pending.
+func (a *Agent) noteSecurity(pending apt.Pending) error {
+	record, err := a.loadUpdates()
+	if err != nil {
+		return err
+	}
+	since := map[string]time.Time{}
+	for _, u := range pending.Updates {
+		if u.Source != apt.SourceSecurity {
+			continue
+		}
+		first, ok := record.Security[u.Name]
+		if now := a.now().UTC(); !ok || first.After(now) {
+			first = now
+		}
+		since[u.Name] = first
+	}
+	if maps.Equal(since, record.Security) {
+		return nil
+	}
+	record.Security = since
+	return a.saveUpdates(record)
+}
+
+// renewKeys calls RenewRepo for the repositories of the setup. One whose files somebody has
+// changed is left alone: the setup would write them again, and that has to be asked for. old are
+// the keys that end soon.
+func (a *Agent) renewKeys(ctx context.Context) (problems []api.SourceProblem, old map[string]apt.Key, err error) {
+	old = map[string]apt.Key{}
 	for _, repo := range apt.Upstream {
 		altered, err := a.packages.altered(repo)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if altered != "" {
 			continue // see api.UpdateSource
 		}
-		if err := a.ensureRepo(ctx, a.run, repo, func(string) {}); err != nil {
+		key, err := a.packages.renew(ctx, a.run, repo, func(string) {})
+		if !key.Ends.IsZero() && key.Ends.Sub(a.now()) < keyEndsSoon {
+			old[repo.Name] = key
+		}
+		if err != nil {
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return nil, nil, ctx.Err()
 			}
 			slog.Error("a repository of packages cannot be used", "repository", repo.Name, "error", err)
 			problems = append(problems, api.SourceProblem{Source: repo.Name, Message: tail(err.Error())})
 		}
 	}
-	return problems, nil
+	return problems, old, nil
 }
 
 func (a *Agent) refreshUpdates(ctx context.Context, repos []apt.Repo, record updatesRecord) error {
 	problems, err := a.packages.refresh(ctx, a.run, repos)
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if errors.Is(err, apt.ErrLocked) {
+		return err // which says nothing about the sources
 	}
 	if err != nil {
 		problems = []apt.Problem{{Message: tail(err.Error())}}
@@ -303,7 +367,7 @@ func (a *Agent) findPending(ctx context.Context, repos []apt.Repo) (apt.Pending,
 // listUpdates implements api.OpUpdatesList.
 func (a *Agent) listUpdates(ctx context.Context, _ struct{}, _ rpc.Progress) (api.UpdatesList, error) {
 	var list api.UpdatesList
-	repos, manual, err := a.updateRepos()
+	repos, manual, unclear, err := a.updateRepos()
 	if err != nil {
 		return list, err
 	}
@@ -311,6 +375,17 @@ func (a *Agent) listUpdates(ctx context.Context, _ struct{}, _ rpc.Progress) (ap
 	if err != nil {
 		return list, err
 	}
+	// All of this shares the time that a page waits.
+	look, cancel := context.WithTimeout(ctx, lookWait)
+	defer cancel()
+	var pending apt.Pending
+	var unknown error
+	looked := make(chan struct{})
+	go func() {
+		defer close(looked)
+		pending, unknown = a.findPending(look, repos)
+	}()
+	defer func() { <-looked }()
 	list.Refreshed, list.Tried = record.Refreshed, record.Tried
 	list.Problems = slices.Concat(record.KeyProblems, record.Problems)
 	for _, path := range packageLocks {
@@ -323,6 +398,14 @@ func (a *Agent) listUpdates(ctx context.Context, _ struct{}, _ rpc.Progress) (ap
 	if err := a.describeAutomatic(ctx, &list, repos, manual); err != nil {
 		return list, err
 	}
+	for i := range list.Sources {
+		if key, ok := record.OldKeys[list.Sources[i].Name]; ok {
+			list.Sources[i].KeyEnds, list.Sources[i].KeyProblem = key.Ends, key.Problem
+		}
+	}
+	if unclear != "" {
+		list.Sources = append(list.Sources, api.UpdateSource{Name: apt.PanelName, Altered: unclear, Auto: !slices.Contains(manual, apt.PanelName)})
+	}
 	if list.Last, err = a.lastUpdates(ctx); err != nil {
 		return list, err
 	}
@@ -330,21 +413,29 @@ func (a *Agent) listUpdates(ctx context.Context, _ struct{}, _ rpc.Progress) (ap
 		if list.Unfinished, err = a.packages.unfinished(ctx, a.run); err != nil {
 			return list, err
 		}
+	} else if list.Script, err = a.packageScript(); err != nil {
+		slog.Warn("cannot tell what the package manager does", "error", err)
 	}
 	// The rest is of use without this.
-	look, cancel := context.WithTimeout(ctx, lookWait)
-	defer cancel()
-	pending, err := a.findPending(look, repos)
+	<-looked
 	switch {
+	case unknown == nil:
 	case look.Err() != nil:
 		list.Unknown = "apt is still looking for them. Load this page again in a moment"
-	case err != nil:
-		slog.Error("cannot tell which updates are pending", "error", err)
-		list.Unknown = tail(err.Error())
+	default:
+		slog.Error("cannot tell which updates are pending", "error", unknown)
+		list.Unknown = tail(unknown.Error())
 	}
 	list.Kept = pending.Kept
 	for _, u := range pending.Updates {
 		list.Pending = append(list.Pending, api.Update(u))
+		since, ok := record.Security[u.Name]
+		if ok && u.Source == apt.SourceSecurity && a.now().Sub(since) > api.OverdueAfter {
+			list.Overdue = append(list.Overdue, u.Name)
+			if list.OverdueSince.IsZero() || since.Before(list.OverdueSince) {
+				list.OverdueSince = since
+			}
+		}
 	}
 	return list, nil
 }
@@ -367,6 +458,7 @@ func (a *Agent) describeAutomatic(ctx context.Context, list *api.UpdatesList, re
 		list.Sources = append(list.Sources, source)
 	}
 	list.Security, list.Left = automatic.CoversSecurity(), automatic.ForeignBlacklist()
+	list.Days, list.Only = automatic.Days, automatic.Only
 	for _, setting := range automatic.Off() {
 		list.Off = append(list.Off, "a file in /etc/apt/apt.conf.d turns "+setting+" off")
 	}
@@ -432,8 +524,16 @@ func (a *Agent) installUpdates(ctx context.Context, req api.UpdatesInstall, p rp
 	if err := req.Check(); err != nil {
 		return none, rpc.Invalid(err.Error())
 	}
-	if !a.updating.TryLock() {
-		return none, errUpdatesBusy
+	stopping, begin := rpc.Waiting(ctx)
+	for began := time.Now(); !a.updating.TryLock(); {
+		if time.Since(began) >= updatesTurn {
+			return none, errUpdatesBusy
+		}
+		select {
+		case <-stopping.Done():
+			return none, cmp.Or(begin(), stopping.Err())
+		case <-time.After(followPoll):
+		}
 	}
 	defer a.updating.Unlock()
 	run, err := a.loadUpdatesRun()
@@ -451,7 +551,13 @@ func (a *Agent) installUpdates(ctx context.Context, req api.UpdatesInstall, p rp
 		if run != nil && run.Ended.IsZero() {
 			left = run.Automatic
 		}
+		if err := a.oncePer("an installation of updates was begun", maxInstallations, ". Until then, run on the server: sudo apt upgrade"); err != nil {
+			return none, err
+		}
 		run = &updatesRun{ID: req.ID, Sources: req.Sources, Began: a.now().UTC(), Automatic: left}
+		for _, u := range req.Listed {
+			run.Listed = append(run.Listed, apt.Update(u))
+		}
 		if err := a.ensureDir(updatesDir, 0o700, 0, 0); err != nil {
 			return none, err
 		}
@@ -462,8 +568,7 @@ func (a *Agent) installUpdates(ctx context.Context, req api.UpdatesInstall, p rp
 			return none, err
 		}
 	}
-	stopping, begin := rpc.Waiting(ctx)
-	said := 0
+	said, sign := 0, time.Now()
 	for {
 		// In this order: the outcome is written last, and then the service ends.
 		running, err := a.updatesRunning(ctx)
@@ -476,8 +581,15 @@ func (a *Agent) installUpdates(ctx context.Context, req api.UpdatesInstall, p rp
 		if run == nil || run.ID != req.ID {
 			return none, rpc.Failed("the record of the installation is gone, so its outcome is not known. The page Server shows what is still pending", nil)
 		}
+		before := said
 		if said, err = a.followUpdates(said, p); err != nil {
 			return none, err
+		}
+		if said > before {
+			sign = time.Now()
+		}
+		if !run.Ended.IsZero() {
+			a.lookAhead()
 		}
 		switch {
 		case !run.Ended.IsZero() && run.Error != "":
@@ -492,6 +604,8 @@ func (a *Agent) installUpdates(ctx context.Context, req api.UpdatesInstall, p rp
 				return none, err
 			}
 			continue
+		case time.Since(sign) >= followLimit:
+			return none, rpc.Failed("The installation has said nothing for an hour. It goes on, but other jobs do not wait for it any more. "+a.whatHangs()+"The page Server shows what becomes of it", nil)
 		}
 		select {
 		case <-stopping.Done():
@@ -499,6 +613,30 @@ func (a *Agent) installUpdates(ctx context.Context, req api.UpdatesInstall, p rp
 		case <-time.After(followPoll):
 		}
 	}
+}
+
+// whatHangs is a sentence about the script that is running, or "".
+func (a *Agent) whatHangs() string {
+	script, err := a.packageScript()
+	if err != nil || script == nil {
+		return ""
+	}
+	text := "This is running: " + script.Command
+	if script.Waits != "" {
+		text += ", which waits for: " + script.Waits
+	}
+	return text + ". "
+}
+
+// lookAhead has apt look for what is pending now, so that the next page has the answer.
+func (a *Agent) lookAhead() {
+	repos, _, _, err := a.updateRepos()
+	if err != nil {
+		return // the page says why
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	a.findPending(ctx, repos) // which goes on
 }
 
 // startUpdates starts the service that installs, for the first time or again after it was cut
@@ -578,7 +716,7 @@ func (a *Agent) RunUpdates(ctx context.Context, id string, p rpc.Progress) error
 }
 
 func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progress) error {
-	repos, _, err := a.updateRepos()
+	repos, manual, _, err := a.updateRepos()
 	if err != nil {
 		return err
 	}
@@ -588,38 +726,65 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 		}
 		run.Automatic = nil
 	}
-	p("Updating package lists")
-	record, err := a.loadUpdates()
-	if err != nil {
-		return err
-	}
-	if err := a.refreshUpdates(ctx, repos, record); err != nil {
-		return err
-	}
-	if record, err = a.loadUpdates(); err != nil {
-		return err
-	}
-	for _, problem := range record.Problems {
-		p("Warning: " + problemText(problem) + ". Installing what the present list offers")
-	}
-	broken, err := a.packages.unfinished(ctx, a.run)
-	if err != nil {
-		return err
-	}
-	if len(broken) > 0 {
-		p("Finishing what an earlier installation has left: " + strings.Join(broken, ", "))
-		if err := a.repair(ctx, a.run, p, broken...); err != nil {
-			return fmt.Errorf("an earlier installation cannot be finished: %w", err)
+	if len(run.Sources) > 0 {
+		p("Updating package lists")
+		record, err := a.loadUpdates()
+		if err != nil {
+			return err
 		}
+		if err := a.refreshUpdates(ctx, repos, record); errors.Is(err, apt.ErrLocked) {
+			p("Warning: another program has been reading the lists of packages for long. Installing what the present ones offer")
+			// What was wrong before was said before.
+			record.Problems = nil
+		} else if err != nil {
+			return err
+		} else if record, err = a.loadUpdates(); err != nil {
+			return err
+		}
+		for _, problem := range record.Problems {
+			p("Warning: " + problemText(problem) + ". Installing what the present list offers")
+		}
+	}
+	if err := a.finishPackages(ctx, p); err != nil {
+		return err
+	}
+	if len(run.Sources) == 0 {
+		p("No package is only half installed any more")
+		return nil
 	}
 	pending, err := a.packages.pending(ctx, a.run, repos)
 	if err != nil {
 		return err
 	}
-	chosen := slices.DeleteFunc(pending.Updates, func(u apt.Update) bool { return !slices.Contains(run.Sources, u.Source) })
-	if !slices.ContainsFunc(chosen, func(u apt.Update) bool { return u.From != "" }) {
+	var chosen, since []apt.Update
+	for _, u := range pending.Updates {
+		switch {
+		case !slices.Contains(run.Sources, u.Source):
+		case slices.Contains(run.Listed, u):
+			chosen = append(chosen, u)
+		default:
+			since = append(since, u)
+		}
+	}
+	upgrades := func(updates []apt.Update) bool {
+		return slices.ContainsFunc(updates, func(u apt.Update) bool { return u.From != "" })
+	}
+	const again = "Look at the list on the page Server again"
+	switch {
+	case !upgrades(chosen) && upgrades(since):
+		return rpc.Conflict("They were not installed, because the list of updates has changed since it was shown. There is now: " + versions(since) + ". " + again)
+	case !upgrades(chosen):
 		p("Nothing is left to install")
 		return nil
+	case len(since) > 0:
+		p("Not installed now, because they came after the list was shown: " + versions(since))
+	}
+	var names []string
+	for _, u := range chosen {
+		names = append(names, u.Name)
+	}
+	if err := a.sparesMariaDB(ctx, names...); err != nil {
+		return err
 	}
 	run.Updates = chosen
 	if err := a.saveUpdatesRun(run); err != nil {
@@ -632,16 +797,68 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 			p(fmt.Sprintf("Update: %s from %s to %s", u.Name, u.From, u.To))
 		}
 	}
-	err = a.packages.upgrade(ctx, a.run, p, chosen, func(automatic []string) error {
+	// Some of them may need others. Those come too if they were on the page, unless the owner lets
+	// them wait: nobody has said that then.
+	listed := slices.DeleteFunc(slices.Clone(run.Listed), func(u apt.Update) bool {
+		return u.From != "" && !slices.Contains(run.Sources, u.Source) && (u.Source == apt.SourceOther || slices.Contains(manual, u.Source))
+	})
+	err = a.packages.upgrade(ctx, a.run, p, chosen, listed, func(automatic []string) error {
 		run.Automatic = automatic
 		return a.saveUpdatesRun(run)
 	})
+	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
+		return rpc.Conflict("Nothing was installed, because these updates need others that were not chosen: " + versions(more.Updates) + ". " + again + ", and install them together")
+	}
 	if err != nil {
 		return err
 	}
 	run.Automatic = nil
 	p("All of them are installed. Services that still use a replaced file are restarted within the next minutes")
 	return nil
+}
+
+// finishPackages finishes what dpkg has only partly.
+func (a *Agent) finishPackages(ctx context.Context, p rpc.Progress) error {
+	broken, err := a.packages.unfinished(ctx, a.run)
+	if err != nil || len(broken) == 0 {
+		return err
+	}
+	if err := a.sparesMariaDB(ctx, broken...); err != nil {
+		return err
+	}
+	p("Finishing what an earlier installation has left: " + strings.Join(broken, ", "))
+	err = a.packages.finish(ctx, a.run, p, broken...)
+	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
+		return rpc.Conflict("An earlier installation was not finished, because that needs updates that nobody has chosen: " + versions(more.Updates) + ". To install them with it, run on the server: sudo apt --fix-broken install")
+	}
+	if err != nil {
+		return fmt.Errorf("an earlier installation cannot be finished: %w", err)
+	}
+	return nil
+}
+
+// sparesMariaDB returns an error if work on these packages restarts MariaDB in the middle of a backup
+// or a restore.
+func (a *Agent) sparesMariaDB(ctx context.Context, packages ...string) error {
+	if !slices.ContainsFunc(packages, func(name string) bool { return strings.HasPrefix(name, "mariadb-") }) {
+		return nil
+	}
+	what, err := a.backupWork(ctx)
+	if err != nil {
+		return rpc.Failed("it cannot be told whether something needs MariaDB right now, so nothing was installed", err)
+	}
+	if what != "" {
+		return rpc.Conflict("Nothing was installed, because " + what + ", which needs MariaDB, and its packages restart it. Try again once that has ended, or install the others alone")
+	}
+	return nil
+}
+
+func versions(updates []apt.Update) string {
+	var list []string
+	for _, u := range updates {
+		list = append(list, u.Name+" "+u.To)
+	}
+	return strings.Join(list, ", ")
 }
 
 func problemText(problem api.SourceProblem) string {
@@ -665,9 +882,17 @@ func (a *Agent) setUpdatesMode(ctx context.Context, req api.UpdatesMode, p rpc.P
 	if !setup.Finished {
 		return none, rpc.Conflict("the setup of this server has not finished; run on the server: sudo simple-panel setup")
 	}
-	repos, manual, err := a.updateRepos()
+	if !req.Auto {
+		if err := a.oncePer("updates were made to wait", maxModes, ""); err != nil {
+			return none, err
+		}
+	}
+	repos, manual, unclear, err := a.updateRepos()
 	if err != nil {
 		return none, err
+	}
+	if unclear != "" { // the file below would lose that repository
+		return none, rpc.Conflict(unclear + " does not say where the repository of the panel is, so the setting was not changed. Run install.sh again")
 	}
 	i := slices.IndexFunc(repos, func(repo apt.Repo) bool { return repo.Name == req.Source })
 	if i < 0 {

@@ -124,7 +124,7 @@ func TestStrangeNamesAreRefused(t *testing.T) {
 		}
 	}
 	for _, u := range []Update{{Name: "-o", From: "1", To: "2"}, {Name: "abc", From: "1", To: "2 x"}, {Name: "abc", From: "1", To: "-"}} {
-		if err := Upgrade(t.Context(), &sysruntest.Fake{}, nil, []Update{u}, nil); err == nil {
+		if err := Upgrade(t.Context(), &sysruntest.Fake{}, nil, []Update{u}, nil, nil); err == nil {
 			t.Errorf("%+v: no error", u)
 		}
 	}
@@ -143,6 +143,7 @@ E: Failed to fetch https://packages.sury.org/php/dists/trixie/InRelease  Sub-pro
 		{"a word of advice", "W: https://nginx.org/x: Key is stored in legacy trusted.gpg keyring\n", 0, nil},
 		{"a signature", signature + "E: Some index files failed to download. They have been ignored, or old ones used instead.\n", 100, []string{"sury"}},
 		{"several", signature + "E: Failed to fetch https://nothing.invalid:8000/x/dists/trixie/InRelease  Could not resolve 'nothing.invalid'\n", 100, []string{"sury", "nothing.invalid:8000"}},
+		{"a password", "E: Failed to fetch https://ola:s3cret@tools.example/apt/dists/trixie/InRelease  401  Unauthorized\n", 100, []string{"tools.example"}},
 		{"two sources that contradict each other", "E: Conflicting values set for option Signed-By\nE: The list of sources could not be read.\n", 100, []string{""}},
 		{"no reason", "", 100, []string{""}},
 	} {
@@ -157,6 +158,9 @@ E: Failed to fetch https://packages.sury.org/php/dists/trixie/InRelease  Sub-pro
 		var got []string
 		for _, p := range problems {
 			got = append(got, p.Source)
+			if strings.Contains(p.Message+p.Source, "s3cret") {
+				t.Errorf("%s: message %q", tt.name, p.Message)
+			}
 			if p.Message == "" || len(p.Message) > maxProblem+3 {
 				t.Errorf("%s: message %q", tt.name, p.Message)
 			}
@@ -176,6 +180,8 @@ type upgrades struct {
 	ran       []string
 	// installs says what an installation does.
 	installs func(install []string) (sysrun.Result, error)
+	// drags are updates that apt would install as well.
+	drags []Update
 }
 
 func newUpgrades(t *testing.T) *upgrades {
@@ -194,6 +200,17 @@ func newUpgrades(t *testing.T) *upgrades {
 		case aptGet:
 			if slices.Contains(c.Args, "--download-only") {
 				return sysrun.Result{}, nil
+			}
+			if c.Args[0] == "-s" {
+				var out strings.Builder
+				for _, arg := range named {
+					name, version, _ := strings.Cut(arg, "=")
+					fmt.Fprintf(&out, "Inst %s [%s] (%s x [arm64])\n", name, u.has[name], version)
+				}
+				for _, d := range u.drags {
+					fmt.Fprintf(&out, "Inst %s [%s] (%s x [arm64])\n", d.Name, d.From, d.To)
+				}
+				return answer(out.String())
 			}
 			u.automatic = nil // apt takes what is named for installed by hand
 			return u.installs(named)
@@ -225,7 +242,7 @@ var twoUpdates = []Update{{"dbus", "1.0", "1.1", SourceSecurity}, {"library", ""
 func TestUpgrade(t *testing.T) {
 	u := newUpgrades(t)
 	var remembered []string
-	err := Upgrade(t.Context(), u.fake, nil, twoUpdates[:1], func(automatic []string) error { remembered = automatic; return nil })
+	err := Upgrade(t.Context(), u.fake, nil, twoUpdates[:1], twoUpdates, func(automatic []string) error { remembered = automatic; return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +253,7 @@ func TestUpgrade(t *testing.T) {
 		if !strings.HasPrefix(line, aptGet) {
 			continue
 		}
-		for _, want := range []string{"install --no-remove -y --only-upgrade", "--force-confold", "Pattern-Only=true", "-- dbus=1.1"} {
+		for _, want := range []string{"--no-remove", "-y --only-upgrade", "--force-confold", "Pattern-Only=true", "-- dbus=1.1"} {
 			if !strings.Contains(line, want) {
 				t.Errorf("without %s: %s", want, line)
 			}
@@ -250,11 +267,11 @@ func TestUpgradeLooksAtWhatIsInstalled(t *testing.T) {
 	u := newUpgrades(t)
 	u.has["library"] = "3"
 	u.installs = func([]string) (sysrun.Result, error) { u.has["dbus"] = "1.1"; return sysrun.Result{}, nil }
-	if err := Upgrade(t.Context(), u.fake, nil, twoUpdates, remember); err == nil || !strings.Contains(err.Error(), "not installed: nginx") {
+	if err := Upgrade(t.Context(), u.fake, nil, twoUpdates, twoUpdates, remember); err == nil || !strings.Contains(err.Error(), "not installed: nginx") {
 		t.Errorf("one was left out: %v", err)
 	}
 	u = newUpgrades(t)
-	if err := Upgrade(t.Context(), u.fake, nil, twoUpdates, remember); err == nil || !strings.Contains(err.Error(), "not installed: library") {
+	if err := Upgrade(t.Context(), u.fake, nil, twoUpdates, twoUpdates, remember); err == nil || !strings.Contains(err.Error(), "not installed: library") {
 		t.Errorf("a new package did not come: %v", err)
 	}
 	u = newUpgrades(t)
@@ -262,7 +279,7 @@ func TestUpgradeLooksAtWhatIsInstalled(t *testing.T) {
 		u.has["dbus"] = "1.1"
 		return exit(100, "E: Sub-process /usr/bin/dpkg returned an error code (1)")
 	}
-	err := Upgrade(t.Context(), u.fake, nil, twoUpdates[:1], remember)
+	err := Upgrade(t.Context(), u.fake, nil, twoUpdates[:1], twoUpdates, remember)
 	if err == nil || !strings.Contains(err.Error(), "all updates are installed, but") {
 		t.Errorf("an error of another package: %v", err)
 	}
@@ -274,7 +291,7 @@ func TestUpgradeLooksAtWhatIsInstalled(t *testing.T) {
 func TestUpgradeStopsIfNothingCanBeRemembered(t *testing.T) {
 	u := newUpgrades(t)
 	disk := errors.New("the disk is full")
-	if err := Upgrade(t.Context(), u.fake, nil, twoUpdates[:1], func([]string) error { return disk }); !errors.Is(err, disk) || u.has["dbus"] != "1.0" {
+	if err := Upgrade(t.Context(), u.fake, nil, twoUpdates[:1], twoUpdates, func([]string) error { return disk }); !errors.Is(err, disk) || u.has["dbus"] != "1.0" {
 		t.Errorf("%v, has %v", err, u.has)
 	}
 }
@@ -290,7 +307,67 @@ func TestUpgradeSaysWhatWouldBeRemoved(t *testing.T) {
 		res.Stdout = "The following packages will be REMOVED:\n  own-tool\n"
 		return res, err
 	}
-	if err := Upgrade(t.Context(), u.fake, nil, twoUpdates[:1], nil); err == nil || !strings.Contains(err.Error(), "apt would remove own-tool") {
+	if err := Upgrade(t.Context(), u.fake, nil, twoUpdates[:1], twoUpdates, nil); err == nil || !strings.Contains(err.Error(), "apt would remove own-tool") {
 		t.Errorf("%v", err)
+	}
+}
+
+// A page has listed some updates, and nothing else may come with them.
+func TestUpgradeInstallsNothingThatWasNotListed(t *testing.T) {
+	remember := func([]string) error { return nil }
+	for _, tt := range []struct {
+		name   string
+		drags  Update
+		refuse bool
+	}{
+		{"another update", Update{Name: "libssl3t64", From: "3.0", To: "3.1"}, true},
+		{"a new package", Update{Name: "own-new", To: "1"}, true},
+		{"another version of a listed one", Update{Name: "nginx", From: "1.0", To: "1.3"}, true},
+		{"a listed one", twoUpdates[2], false},
+	} {
+		u := newUpgrades(t)
+		u.drags = []Update{tt.drags}
+		err := Upgrade(t.Context(), u.fake, nil, twoUpdates[:1], twoUpdates, remember)
+		var more *MoreNeededError
+		if errors.As(err, &more) != tt.refuse || tt.refuse && (u.has["dbus"] != "1.0" || len(more.Updates) != 1 || more.Updates[0].Name != tt.drags.Name) {
+			t.Errorf("%s: %v, has %v", tt.name, err, u.has)
+		}
+	}
+}
+
+func TestFinishUpdatesNothingElse(t *testing.T) {
+	for plan, refused := range map[string]bool{
+		"Inst broken [1] (1 x [all])\n":                                      false,
+		"Inst broken:armhf [1] (2 x [armhf])\nInst needed (1 x [all])\n":     false,
+		"Inst broken [1] (2 x [all])\nInst mariadb-server [1] (2 x [all])\n": true,
+	} {
+		s := newSystem(t)
+		installed := false
+		s.apt = func(args []string) (sysrun.Result, error) {
+			if args[0] == "-s" {
+				return answer(plan)
+			}
+			installed = true
+			return sysrun.Result{}, nil
+		}
+		err := Finish(t.Context(), s.fake, nil, "broken")
+		var more *MoreNeededError
+		if errors.As(err, &more) != refused || installed == refused || refused && more.Updates[0].Name != "mariadb-server" {
+			t.Errorf("%s: %v, installed: %v", plan, err, installed)
+		}
+	}
+}
+
+func TestNoErrorHasAPassword(t *testing.T) {
+	s := newSystem(t)
+	const stderr = "E: The repository 'http://ola:s3@cret@tools.example/@scope trixie' is not signed.\n"
+	s.apt = func([]string) (sysrun.Result, error) { return exit(100, stderr) }
+	_, pending := FindPending(t.Context(), s.fake, nil)
+	s.states = map[string]string{"nginx": "unpacked"}
+	for name, err := range map[string]error{"pending": pending, "install": Install(t.Context(), s.fake, nil, "nginx"), "finish": Finish(t.Context(), s.fake, nil, "nginx")} {
+		var exit *sysrun.ExitError
+		if err == nil || !errors.As(err, &exit) || strings.Contains(err.Error()+s.log.String(), "cret") || !strings.Contains(err.Error(), "http://tools.example/@scope") {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

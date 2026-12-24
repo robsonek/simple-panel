@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -19,7 +20,7 @@ func States(ctx context.Context, r sysrun.Runner, patterns ...string) (map[strin
 	})
 	// Status 1 means that a pattern matches nothing.
 	var exit *sysrun.ExitError
-	if err != nil && !(errors.As(err, &exit) && exit.Code == 1) {
+	if err != nil && !(errors.As(err, &exit) && exit.Code == 1 && len(patterns) > 0) {
 		return nil, fmt.Errorf("query installed packages: %w", withStderr(err))
 	}
 	states := map[string]string{}
@@ -49,6 +50,16 @@ func Present(state string) bool { return state == "installed" || Broken(state) }
 // lets dpkg configure what is left, and installs again what that does not mend.
 // It waits and protects dpkg like Install. p may be nil.
 func Repair(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+	return repair(ctx, r, p, false, pkgs)
+}
+
+// Finish is Repair for a caller who was told that nothing else is updated. If apt would have to do
+// that to install one of them again, it returns a MoreNeededError.
+func Finish(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+	return repair(ctx, r, p, true, pkgs)
+}
+
+func repair(ctx context.Context, r sysrun.Runner, p rpc.Progress, alone bool, pkgs []string) error {
 	if err := checkPackageNames(pkgs); err != nil || len(pkgs) == 0 {
 		return err
 	}
@@ -66,6 +77,14 @@ func Repair(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string
 		"-o", "Dpkg::Options::=--force-confdef",
 		"-o", "Dpkg::Options::=--force-confold",
 		"--"}, broken...)
+	if alone {
+		if err := onlyThese(ctx, r, slices.Insert(slices.Clone(args), 1, "--no-remove"), func(u Update) bool {
+			name, _, _ := strings.Cut(u.Name, ":")
+			return u.From == "" || slices.Contains(broken, name)
+		}); err != nil {
+			return errors.Join(err, configured)
+		}
+	}
 	if _, err := w.aptGet(ctx, context.WithoutCancel(ctx), r, lines, args...); err != nil {
 		return fmt.Errorf("repair %s: %w", strings.Join(broken, ", "), errors.Join(lines.explain(err), configured))
 	}

@@ -109,6 +109,8 @@ type Agent struct {
 
 	disks diskLook
 
+	requests sync.Mutex // for requestsPath
+
 	packages packageManager
 	updates  pendingUpdates
 	updating sync.Mutex // held by the operation that installs updates

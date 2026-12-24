@@ -47,17 +47,21 @@ func TestWhichUpdatesCanWait(t *testing.T) {
 
 func TestUpdatesInstallCheck(t *testing.T) {
 	const id = "ABCDEFGHIJKLMNOPQRSTUVWX23"
-	if err := (UpdatesInstall{id, []string{SourceSecurity, SourceNginx}}).Check(); err != nil {
-		t.Error(err)
+	listed := []Update{{Name: "nginx", From: "1", To: "2", Source: SourceNginx}}
+	for _, r := range []UpdatesInstall{{id, []string{SourceSecurity, SourceNginx}, listed}, {ID: id}} {
+		if err := r.Check(); err != nil {
+			t.Error(err)
+		}
 	}
 	for name, r := range map[string]UpdatesInstall{
-		"no ID":           {"", []string{SourceNginx}},
-		"a path as ID":    {"../../../../etc/passwd", []string{SourceNginx}},
-		"a long ID":       {strings.Repeat("A", 65), []string{SourceNginx}},
-		"nothing":         {id, nil},
-		"unknown":         {id, []string{"--force-yes"}},
-		"twice":           {id, []string{SourceNginx, SourceNginx}},
-		"one of them bad": {id, slices.Concat(ManualSources, []string{"x"})},
+		"no ID":           {"", []string{SourceNginx}, listed},
+		"a path as ID":    {"../../../../etc/passwd", []string{SourceNginx}, listed},
+		"a long ID":       {strings.Repeat("A", 65), []string{SourceNginx}, listed},
+		"no list":         {id, []string{SourceNginx}, nil},
+		"only a list":     {id, nil, listed},
+		"unknown":         {id, []string{"--force-yes"}, listed},
+		"twice":           {id, []string{SourceNginx, SourceNginx}, listed},
+		"one of them bad": {id, slices.Concat(ManualSources, []string{"x"}), listed},
 	} {
 		if err := r.Check(); err == nil {
 			t.Errorf("%s: no error", name)

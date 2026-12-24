@@ -135,6 +135,7 @@ func TestServerInstallFromRepo(t *testing.T) {
 	checkServices(t, b)
 	older := olderNginx(t)
 	checkManualMode(t, b, older)
+	checkFinish(t, b, older)
 	checkInstallation(t, b, older)
 	checkCutOffInstallation(t, b, older)
 	checkDrift(t, b)
@@ -171,10 +172,6 @@ func checkServices(t *testing.T, b *browser) {
 	status, _ := b.jobEnds(t, "restart nginx with a broken file", started(t, "restart nginx", b.post(t, "/server/services/restart", url.Values{"service": {"nginx"}})))
 	if after := property(t, "nginx.service", "MainPID"); status != "Failed" || after != before {
 		t.Errorf("a broken file: %s, PID %s, then %s", status, before, after)
-	}
-	boot := bootID(t)
-	if _, err := call[struct{}](t, api.OpServerReboot, api.ServerReboot{Boot: boot}); err == nil || !strings.Contains(err.Error(), "nginx would not start again") {
-		t.Errorf("a restart of the server with a broken file: %v", err)
 	}
 	if err := os.Remove(broken); err != nil {
 		t.Fatal(err)
@@ -262,10 +259,87 @@ func checkManualMode(t *testing.T, b *browser, older string) {
 	}
 }
 
+// installs is the form of the page as it is now, for these sources.
+func (b *browser) installs(t *testing.T, sources ...string) url.Values {
+	t.Helper()
+	updates(t) // the page has the answer then
+	m := regexp.MustCompile(`name="list" value="([0-9a-f]+)"`).FindStringSubmatch(b.get(t, "/server").body)
+	if m == nil {
+		t.Fatal("the page has nothing to install")
+	}
+	return url.Values{"source": sources, "list": {m[1]}}
+}
+
+const halfPackage, halfAllowed = "sp-half", "/root/sp-half-allowed"
+
+// halfInstalled leaves halfPackage, which dpkg cannot configure until there is a file halfAllowed.
+func halfInstalled(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(dir+"/x/DEBIAN", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, file := range map[string]struct {
+		text string
+		mode os.FileMode
+	}{
+		"control":  {"Package: " + halfPackage + "\nVersion: 1\nArchitecture: all\nMaintainer: x <x@example.com>\nDescription: x\n", 0o644},
+		"postinst": {"#!/bin/sh\nset -e\n[ -e " + halfAllowed + " ]\nsleep 8\n", 0o755},
+	} {
+		if err := os.WriteFile(dir+"/x/DEBIAN/"+name, []byte(file.text), file.mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer holdDailyApt(t)()
+	output(t, "/usr/bin/dpkg-deb", "--root-owner-group", "--build", dir+"/x", dir+"/x.deb")
+	os.Remove(halfAllowed)
+	if out, err := exec.Command("/usr/bin/dpkg", "--install", dir+"/x.deb").CombinedOutput(); err == nil {
+		t.Fatalf("dpkg has installed it: %s", out)
+	}
+}
+
+// "Finish the installation" installs no update, although one is pending. The script that it runs
+// is named meanwhile.
+func checkFinish(t *testing.T, b *browser, older string) {
+	t.Helper()
+	halfInstalled(t)
+	if list := updates(t); !slices.Equal(list.Unfinished, []string{halfPackage}) || pendingOf(list, "nginx") == nil {
+		t.Fatalf("%+v", list)
+	}
+	wantPage(t, "server page", b.get(t, "/server"), "Packages are only half installed", halfPackage, "Finish the installation")
+	if err := os.WriteFile(halfAllowed, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path := started(t, "finish", b.post(t, "/server/updates/install", url.Values{"finish": {"yes"}}))
+	within(t, time.Minute, "the script is named", func() bool {
+		list, err := call[api.UpdatesList](t, api.OpUpdatesList, struct{}{})
+		script := list.Script
+		return err == nil && script != nil && script.Package == halfPackage && strings.Contains(script.Command, "/var/lib/dpkg/info/"+halfPackage+".postinst configure") && script.Waits == "sleep 8" && time.Since(script.Since) < time.Minute
+	})
+	if status, _ := b.jobEnds(t, "finish", path); status != "Succeeded" {
+		t.Error(status)
+	}
+	if got := version(t, halfPackage); got != "1" {
+		t.Errorf("%s %q is installed", halfPackage, got)
+	}
+	if got := version(t, "nginx"); got != older {
+		t.Errorf("nginx %s was installed with it", got)
+	}
+}
+
 func checkInstallation(t *testing.T, b *browser, older string) {
 	t.Helper()
 	wantPage(t, "server page", b.get(t, "/server"), older)
-	log := b.does(t, "install nginx", "/server/updates/install", url.Values{"source": {"nginx"}})
+	// Something else than what was shown.
+	form := b.installs(t, "nginx")
+	if a := b.post(t, "/server/updates/install", url.Values{"source": {"nginx"}, "list": {"00"}}); a.status != http.StatusConflict {
+		t.Errorf("another list: %d", a.status)
+	}
+	shown := api.UpdatesInstall{ID: "CCCCCCCCCCCCCCCCCCCC", Sources: []string{"nginx"}, Listed: []api.Update{{Name: "nginx", From: older, To: older + "+x", Source: api.SourceNginx}}}
+	if _, err := call[struct{}](t, api.OpUpdatesInstall, shown); err == nil || !strings.Contains(err.Error(), "has changed since it was shown. There is now: nginx ") || version(t, "nginx") != older {
+		t.Errorf("another version than the page has shown: %v, nginx %s", err, version(t, "nginx"))
+	}
+	log := b.does(t, "install nginx", "/server/updates/install", form)
 	list := updates(t)
 	if got := version(t, "nginx"); got == older || pendingOf(list, "nginx") != nil {
 		t.Errorf("nginx %s is installed, pending %+v", got, list.Pending)
@@ -282,7 +356,7 @@ func checkInstallation(t *testing.T, b *browser, older string) {
 	if out := output(t, "/usr/bin/apt-mark", "showauto", "nginx"); strings.TrimSpace(out) != "nginx" {
 		t.Errorf("apt takes nginx for installed by hand: %q", out)
 	}
-	if a, err := call[struct{}](t, api.OpUpdatesInstall, api.UpdatesInstall{ID: "AAAAAAAAAAAAAAAAAAAA", Sources: []string{"--force"}}); err == nil {
+	if a, err := call[struct{}](t, api.OpUpdatesInstall, api.UpdatesInstall{ID: "AAAAAAAAAAAAAAAAAAAA", Sources: []string{"--force"}, Listed: []api.Update{{Name: "nginx"}}}); err == nil {
 		t.Errorf("another source: %v", a)
 	}
 }
@@ -294,7 +368,7 @@ func checkCutOffInstallation(t *testing.T, b *browser, older string) {
 	if pendingOf(updates(t), "nginx") == nil {
 		t.Fatal("nginx is not pending")
 	}
-	path := started(t, "install nginx", b.post(t, "/server/updates/install", url.Values{"source": {"nginx"}}))
+	path := started(t, "install nginx", b.post(t, "/server/updates/install", b.installs(t, "nginx")))
 	killed := becomes(5*time.Minute, func() bool {
 		data, _ := os.ReadFile("/var/lib/simple-panel/updates/run.log")
 		return strings.Contains(string(data), "\nUnpacking nginx") && exec.Command("/usr/bin/systemctl", "kill", "--signal=KILL", "simple-panel-updates.service").Run() == nil
@@ -350,7 +424,7 @@ func checkPanelUpdate(t *testing.T, b *browser, repo *packageServer) {
 	}
 	wantPage(t, "server page", b.get(t, "/server"), "This panel is restarted")
 	pids := property(t, agentUnit, "MainPID") + " " + property(t, serveUnit, "MainPID")
-	log := b.does(t, "update the panel", "/server/updates/install", url.Values{"source": {"panel"}})
+	log := b.does(t, "update the panel", "/server/updates/install", b.installs(t, "panel"))
 	checkVersion(t, newVersion)
 	within(t, time.Minute, "agent and panel were restarted", func() bool {
 		now := strings.Fields(property(t, agentUnit, "MainPID") + " " + property(t, serveUnit, "MainPID"))
@@ -389,7 +463,10 @@ func checkRepositories(t *testing.T, b *browser) {
 	if err := os.WriteFile(key, other, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b.does(t, "install with a repository that cannot be verified", "/server/updates/install", url.Values{"source": {"mariadb"}})
+	old := api.UpdatesInstall{ID: "DDDDDDDDDDDDDDDDDDDD", Sources: []string{"mariadb"}, Listed: []api.Update{{Name: "mariadb-server", From: "1", To: "2", Source: api.SourceMariaDB}}}
+	if _, err := call[struct{}](t, api.OpUpdatesInstall, old); err != nil {
+		t.Errorf("install with a repository that cannot be verified: %v", err)
+	}
 	list := updates(t)
 	if !slices.ContainsFunc(list.Problems, func(p api.SourceProblem) bool { return p.Source == api.SourceNginx }) {
 		t.Errorf("problems %+v", list.Problems)
@@ -400,8 +477,45 @@ func checkRepositories(t *testing.T, b *browser) {
 	}
 }
 
+// checkRefusedReboots looks at everything that keeps the panel from restarting the server.
+func checkRefusedReboots(t *testing.T, b *browser) {
+	t.Helper()
+	refused := func(what, says string) {
+		t.Helper()
+		if _, err := call[struct{}](t, api.OpServerReboot, api.ServerReboot{Boot: bootID(t)}); err == nil || !strings.Contains(err.Error(), says) {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	var up float64
+	if _, err := fmt.Sscan(string(readOptional("/proc/uptime")), &up); err != nil {
+		t.Fatal(err)
+	}
+	if left := api.RebootAfter - time.Duration(up*float64(time.Second)); left > 0 {
+		refused("a server that has just started", "has only been running for")
+		wantPage(t, "server page", b.get(t, "/server"), "The panel can restart it again at")
+		t.Logf("waiting %s until the server can be restarted", left)
+		time.Sleep(left + time.Second)
+	}
+	halfInstalled(t)
+	refused("half a package", halfPackage)
+	output(t, "/usr/bin/dpkg", "--purge", halfPackage)
+	output(t, "/usr/bin/systemctl", "disable", "nginx.service")
+	refused("nginx is turned off", "sudo systemctl enable nginx.service")
+	wantPage(t, "server page", b.get(t, "/server"), "It does not start again with the server")
+	output(t, "/usr/bin/systemctl", "enable", "nginx.service")
+	const broken = "/etc/simple-panel/nginx/sites/zz-broken.conf"
+	if err := os.WriteFile(broken, []byte("nonsense;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refused("a broken file", "nginx would not start again")
+	if err := os.Remove(broken); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func restartServer(t *testing.T, b *browser, state serverState) {
 	t.Helper()
+	checkRefusedReboots(t, b)
 	if err := os.WriteFile("/run/reboot-required", []byte("*** System restart required ***\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -467,5 +581,9 @@ func serverAfterReboot(t *testing.T, state serverState) {
 	}
 	if _, err := call[struct{}](t, api.OpServerReboot, api.ServerReboot{Boot: state.Boot}); err != nil {
 		t.Errorf("an old request: %v", err)
+	}
+	// Nor can somebody who knows the new one.
+	if _, err := call[struct{}](t, api.OpServerReboot, api.ServerReboot{Boot: bootID(t)}); err == nil || !strings.Contains(err.Error(), "has only been running for") {
+		t.Errorf("at once again: %v", err)
 	}
 }

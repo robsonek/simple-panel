@@ -98,7 +98,7 @@ func (a *Agent) renewJails(ctx context.Context, p rpc.Progress) error {
 		if unit.stopped() {
 			return nil // it reads the files when somebody starts it
 		}
-		if err := a.restartUnit(ctx, fail2banService, restartLimit, p); err != nil {
+		if err := a.restartCounted(ctx, fail2banService, restartLimit, false, p); err != nil {
 			return err
 		}
 		return await(ctx, func() error {

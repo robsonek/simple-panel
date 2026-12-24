@@ -123,6 +123,9 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"no certificate", func(p *serverPanel, site store.Site) {
 			p.certs.Certificates = append(p.certs.Certificates, api.UsedCertificate{Site: &site.Spec.Domain})
 		}, "/sites/%d/tls", []string{"a.example", "no certificate"}},
+		{"a certificate that never came", func(p *serverPanel, site store.Site) {
+			p.certs.Certificates = append(p.certs.Certificates, api.UsedCertificate{Site: &site.Spec.Domain, NotAfter: p.time.Add(1000 * 24 * time.Hour), SelfSigned: true})
+		}, "/sites/%d/tls", []string{"a.example has no trusted certificate"}},
 		{"certificate of the panel", func(p *serverPanel, _ store.Site) { p.certs.Certificates[0].NotAfter = p.time.Add(24 * time.Hour) }, "", []string{"certificate of the panel", "sudo simple-panel setup"}},
 
 		{"files changed by hand", func(p *serverPanel, _ store.Site) { p.files.Changed = []string{"/etc/x.conf"} }, "/server", []string{"changed or deleted by hand", "/etc/x.conf"}},
@@ -136,6 +139,7 @@ func TestTheDashboardWarns(t *testing.T) {
 
 		{"service", func(p *serverPanel, _ store.Site) { p.services.Services[1].State = api.ServiceFailed }, "/server", []string{"MariaDB", "does not run"}},
 		{"service that is off", func(p *serverPanel, _ store.Site) { p.services.Services[2].State = api.ServiceOff }, "/server", []string{"fail2ban", "turned off"}},
+		{"service that does not start again", func(p *serverPanel, _ store.Site) { p.services.Services[1].Disabled = true }, "/server", []string{"MariaDB", "does not start again with the server"}},
 		{"PHP of a site", func(p *serverPanel, site store.Site) {
 			p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceFailed})
 		}, "/server", []string{"PHP of a.example", "does not run"}},
@@ -149,6 +153,12 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"manual mode that does not work", func(p *serverPanel, _ store.Site) { p.source("nginx").Auto = false }, "/server", []string{"installed by themselves nevertheless"}},
 		{"automatic mode that does not work", func(p *serverPanel, _ store.Site) { p.source("sury").Really = false }, "/server", []string{"PHP", "not installed by themselves"}},
 		{"security updates are off", func(p *serverPanel, _ store.Site) { p.updates.Security = false }, "/server", []string{"Security updates of Debian are not installed by themselves"}},
+		{"security updates that do not come", func(p *serverPanel, _ store.Site) {
+			p.updates.Overdue, p.updates.OverdueSince = []string{"a1", "a2", "a3", "a4", "a5", "a6", "a7"}, p.time.Add(-73*time.Hour)
+		}, "/server", []string{"have been waiting since 20 Dec 2026", "a5 and 2 more", "unattended-upgrades.log"}},
+		{"a script that hangs", func(p *serverPanel, _ store.Site) {
+			p.updates.Busy, p.updates.Script = true, &api.PackageScript{Package: "mariadb-server", Command: "sh mariadb-server.postinst", Waits: "systemctl start mariadb", PID: "4711", Since: p.time.Add(-2 * time.Hour)}
+		}, "/server", []string{"script of the package mariadb-server has been running", "sh mariadb-server.postinst", "systemctl start mariadb", "sudo kill 4711"}},
 		{"everything is off", func(p *serverPanel, _ store.Site) { p.updates.Off = []string{"apt-daily-upgrade.timer does not run"} }, "/server", []string{"No updates are installed by themselves", "apt-daily-upgrade.timer"}},
 		{"a repository without a signature", func(p *serverPanel, _ store.Site) {
 			p.updates.Problems = []api.SourceProblem{{Source: "sury", Message: "Missing key"}}
@@ -156,6 +166,12 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"a repository that was changed", func(p *serverPanel, _ store.Site) {
 			p.source("mariadb").Altered = "/etc/apt/sources.list.d/simple-panel-mariadb.sources"
 		}, "/server", []string{"simple-panel-mariadb.sources", "sudo simple-panel setup"}},
+		{"a repository of the panel that nobody understands", func(p *serverPanel, _ store.Site) {
+			*p.source("panel") = api.UpdateSource{Name: "panel", Auto: true, Altered: "/etc/apt/sources.list.d/simple-panel.sources"}
+		}, "/server", []string{"simple-panel.sources does not say", "install.sh"}},
+		{"a key that ends", func(p *serverPanel, _ store.Site) {
+			p.source("nginx").KeyEnds, p.source("nginx").KeyProblem = p.time.Add(20*24*time.Hour), "connection refused"
+		}, "/server", []string{"The key of the repository of nginx ends on 12 Jan 2027", "connection refused."}},
 		{"old lists", func(p *serverPanel, _ store.Site) {
 			p.updates.Refreshed, p.updates.Tried = p.time.Add(-73*time.Hour), p.time.Add(-73*time.Hour)
 		}, "/server", []string{"not been looked for since 20 Dec 2026"}},

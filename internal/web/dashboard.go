@@ -27,6 +27,10 @@ const (
 
 	// firstBackup is how long a server can run without one. The timer is a daily one.
 	firstBackup = 48 * time.Hour
+
+	// longScript is how long a script of a package can run before the panel says so. Few need more
+	// than some minutes.
+	longScript = 30 * time.Minute
 )
 
 // warning is something that needs somebody.
@@ -149,6 +153,11 @@ func (h *health) aboutServices() {
 			w.Kind, w.Title, w.Text = "danger", title+" does not run", fmt.Sprintf("As long as that is so, %s.", without)
 		case api.ServiceOff:
 			w.Kind, w.Title, w.Text = "warning", title+" is turned off", fmt.Sprintf("Somebody has done that on the server. As long as that is so, %s.", without)
+		case api.ServiceRuns:
+			if !service.Disabled {
+				continue
+			}
+			w.Kind, w.Title, w.Text = "warning", title+" does not start again with the server", fmt.Sprintf("Somebody has turned it off, and it was started again since. After the next restart of the server, %s.", without)
 		default:
 			continue
 		}
@@ -244,6 +253,9 @@ func (h *health) aboutCertificates(now time.Time) {
 			w.Title, w.Text = strings.Replace(what, "The certificate of", "There is no certificate for", 1), "It is missing or cannot be read. Browsers refuse the connection."
 		case left <= 0:
 			w.Title, w.Text = what+" has expired", "Browsers warn everybody who opens it."
+		case h.waitsForLetsEncrypt(cert):
+			w.Kind = "warning"
+			w.Title, w.Text = cert.Site.String()+" has no trusted certificate", "It is to have one from Let's Encrypt, but still uses one that the server has signed itself, so browsers warn everybody who opens it. The page of the certificate says what is in the way."
 		case left < soonExpired:
 			w.Kind = "warning"
 			w.Title, w.Text = what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC"), "One from Let's Encrypt should have been renewed long before that. One that you have uploaded needs a new one from you."
@@ -252,6 +264,14 @@ func (h *health) aboutCertificates(now time.Time) {
 		}
 		h.warn(w)
 	}
+}
+
+func (h *health) waitsForLetsEncrypt(cert api.UsedCertificate) bool {
+	if cert.Site == nil || !cert.SelfSigned {
+		return false
+	}
+	site := h.site(*cert.Site)
+	return site != nil && site.Spec.TLS.Mode == api.TLSLetsEncrypt
 }
 
 func (h *health) aboutSites(now time.Time) {
@@ -287,9 +307,25 @@ func (h *health) aboutUpdates(now time.Time) {
 	} else if !u.Security {
 		automatic("danger", "Security updates of Debian are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out of Unattended-Upgrade::Origins-Pattern.")
 	}
+	if len(u.Overdue) > 0 && len(u.Off) == 0 && u.Security {
+		automatic("warning", "Security updates of Debian have been waiting since "+u.OverdueSince.UTC().Format("2 Jan 2006, 15:04 UTC"),
+			"They should have been installed by themselves: "+some(u.Overdue)+". What keeps them from it is in /var/log/unattended-upgrades/unattended-upgrades.log on the server. The list of pending updates has a button that installs them now.")
+	}
+	if script := u.Script; script != nil && now.Sub(script.Since) > longScript {
+		title, text := "Work on packages has been going on since "+script.Since.UTC().Format("2 Jan 2006, 15:04 UTC"), "This is running: "+script.Command+"\n"
+		if script.Package != "" {
+			title = "A script of the package " + script.Package + " has been running since " + script.Since.UTC().Format("2 Jan 2006, 15:04 UTC")
+		}
+		if script.Waits != "" {
+			text += "It waits for: " + script.Waits + "\n"
+		}
+		h.warn(warning{Kind: "warning", Path: "/server", Section: updatesSection, Title: title, Command: "sudo kill " + script.PID,
+			Text: text + "Until it ends, nothing else can be installed, not even security updates. The installation then fails if somebody ends it, and the page of the server can finish that. If it hangs, end it on the server:"})
+	}
 	for _, source := range u.Sources {
 		name := originName(source.Name)
 		switch {
+		case source.Host == "": // see below
 		case !source.Auto && source.Really:
 			automatic("warning", "Updates of "+name+" are installed by themselves nevertheless", fmt.Sprintf("The panel was told to let them wait, but a file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
 		case !source.Auto:
@@ -297,9 +333,14 @@ func (h *health) aboutUpdates(now time.Time) {
 		case !source.Really && len(u.Off) == 0:
 			automatic("warning", "Updates of "+name+" are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out.")
 		}
-		if source.Altered != "" {
+		switch {
+		case source.Altered != "" && source.Host == "":
+			automatic("warning", "The repository of "+name+" was changed", source.Altered+" does not say where the repository is, so the panel does not know its updates. If that was not on purpose, run install.sh again.")
+		case source.Altered != "":
 			h.warn(warning{Kind: "warning", Path: "/server", Section: automaticSection, Title: "The repository of " + name + " was changed", Command: "sudo simple-panel setup",
 				Text: fmt.Sprintf("%s is gone or has another content than the panel gives it, so the panel does not renew the key of the repository. If that was not on purpose, run this on the server:", source.Altered)})
+		case !source.KeyEnds.IsZero():
+			automatic("warning", "The key of the repository of "+name+" ends on "+source.KeyEnds.UTC().Format("2 Jan 2006, 15:04 UTC"), "After that there are no updates from it, not even security updates. The panel looks for a newer one every day, but has none: "+sentenceEnd(source.KeyProblem))
 		}
 	}
 	for _, problem := range u.Problems {
@@ -340,6 +381,15 @@ func (h *health) aboutFiles() {
 		h.warn(warning{Kind: "warning", Path: "/server", Section: filesSection, Title: "Files of the panel were changed or deleted by hand",
 			Text: "The panel leaves them like that, so new versions of it do not improve them: " + strings.Join(h.Files.Changed, ", ") + "."})
 	}
+}
+
+// some names a few of many.
+func some(names []string) string {
+	const most = 5
+	if len(names) <= most {
+		return enumerate(names)
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:most], ", "), len(names)-most)
 }
 
 // waitingUpdates counts the updates of a source.

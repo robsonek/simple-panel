@@ -131,7 +131,7 @@ func TestSessionsWithoutPAMEnd(t *testing.T) {
 	user := spec.User.String()
 	process(700, "0", sshd.SessionProgram, "sshd-session: "+user+" [priv]", "/system.slice/ssh.service", 100)
 	process(701, "20000", sshd.SessionProgram, "sshd-session: "+user, "/system.slice/ssh.service", 100)
-	process(702, "20000", "/usr/bin/dash", "sh -c x", "/system.slice/system-ssh.slice/ssh@1-2.service", 100)
+	process(702, "20000", "/usr/bin/dash", "sh x", "/system.slice/system-ssh.slice/ssh@1-2.service", 100)
 	process(703, "20000", "/usr/sbin/php-fpm8.4", "php-fpm: pool "+user, "/sp.slice/sp-fpm-"+user+".service", 100)
 	process(704, "20000", "/usr/bin/bash", "bash", "/sp.slice/sp-cron-"+user+"-1.service", 100)
 	process(705, "0", sshd.SessionProgram, "sshd-session: "+user+" [priv]", "/system.slice/ssh.service", 20000) // began later

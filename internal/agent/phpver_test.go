@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
@@ -249,4 +251,40 @@ func TestBrokenPHPVersions(t *testing.T) {
 	if repair < 0 || install < repair {
 		t.Errorf("%q", f.did)
 	}
+}
+
+// The script of a package that never ends must not hold up everything behind it.
+func TestAnInstallationThatHangsIsNotWaitedFor(t *testing.T) {
+	s := newServer(t)
+	synctest.Test(t, func(t *testing.T) {
+		var said []string
+		p := func(line string) { said = append(said, line) }
+		release, over := make(chan struct{}), false
+		began := time.Now()
+		err := s.whileItSays(time.Hour, "The installation", p, func(p rpc.Progress) error {
+			for range 3 {
+				time.Sleep(50 * time.Minute)
+				p("still at work")
+			}
+			<-release
+			p("nobody hears this")
+			over = true
+			return nil
+		})
+		var reported *rpc.Error
+		if !errors.As(err, &reported) || !strings.Contains(reported.Message, "has said nothing for 60 minutes. It goes on") || len(said) != 3 {
+			t.Errorf("%v, said %q", err, said)
+		}
+		if d := time.Since(began); d != 210*time.Minute {
+			t.Errorf("after %s", d)
+		}
+		close(release)
+		synctest.Wait()
+		if !over || len(said) != 3 {
+			t.Errorf("it was ended, or somebody listened: %v %q", over, said)
+		}
+		if err := s.whileItSays(time.Hour, "x", p, func(rpc.Progress) error { panic("oh") }); err == nil || !strings.Contains(err.Error(), "oh") {
+			t.Errorf("a panic: %v", err)
+		}
+	})
 }

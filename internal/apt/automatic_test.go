@@ -1,6 +1,7 @@
 package apt
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -78,6 +79,10 @@ func TestSettingsThatTurnUpdatesOff(t *testing.T) {
 }
 
 func TestPackagesThatTheOwnerKeepsFromUpdates(t *testing.T) {
+	limits := parseAutomatic(`Unattended-Upgrade::Package-Whitelist:: "nginx";` + "\n" + `Unattended-Upgrade::Update-Days:: "Mon";` + "\n" + `Unattended-Upgrade::Update-Days:: "5";` + "\n")
+	if !slices.Equal(limits.Only, []string{"nginx"}) || !slices.Equal(limits.Days, []string{"Mon", "5"}) {
+		t.Errorf("%+v", limits)
+	}
 	dump := `Unattended-Upgrade::Package-Blacklist:: "libphp-embed$";` + "\n" + `Unattended-Upgrade::Package-Blacklist:: "linux-";` + "\n"
 	if got := parseAutomatic(dump).ForeignBlacklist(); !slices.Equal(got, []string{"linux-"}) {
 		t.Errorf("%q", got)
@@ -104,9 +109,17 @@ func TestPanelRepository(t *testing.T) {
 	if repo, err := ReadPanelRepo(path); err != nil || repo.Host() != "panel.example" || repo.Name != PanelName {
 		t.Errorf("%+v, %v", repo, err)
 	}
-	writeFile(t, path, "Types: deb\n")
-	if _, err := ReadPanelRepo(path); err == nil {
-		t.Error("no address, but no error")
+	for _, text := range []string{"types: deb\nuris: https://panel.example/apt/\n", "# URIs: https://old.example/\nURIs:\n https://panel.example/apt/\n https://second.example/\n", "URIS:https://panel.example/apt/"} {
+		writeFile(t, path, text)
+		if repo, err := ReadPanelRepo(path); err != nil || repo.URI != "https://panel.example/apt/" {
+			t.Errorf("%q: %+v, %v", text, repo, err)
+		}
+	}
+	for _, text := range []string{"Types: deb\n", "URIs:\nSuites: https://x.example/\n", ""} {
+		writeFile(t, path, text)
+		if _, err := ReadPanelRepo(path); !errors.Is(err, ErrNoAddress) {
+			t.Errorf("%q: %v", text, err)
+		}
 	}
 }
 

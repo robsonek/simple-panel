@@ -27,8 +27,8 @@ const (
 	// OpUpdatesList takes an empty object and returns an UpdatesList.
 	OpUpdatesList = "updates.list"
 
-	// OpUpdatesInstall takes an UpdatesInstall and installs what is pending then. It is one
-	// of GoingOn: the packages can restart the agent and the panel.
+	// OpUpdatesInstall takes an UpdatesInstall. It is one of GoingOn: the packages can restart
+	// the agent and the panel.
 	OpUpdatesInstall = "updates.install"
 
 	// OpUpdatesMode takes an UpdatesMode.
@@ -85,6 +85,11 @@ type RebootNeeded struct {
 	Packages []string // can be empty
 }
 
+// RebootAfter is how long the server has to run before the panel can restart it. Whoever has got
+// into the panel could otherwise restart it for ever, and the owner would have no time to log in
+// over SSH.
+const RebootAfter = 15 * time.Minute
+
 // ServerReboot asks for a restart. Boot is that of the ServerStatus that somebody has seen: if
 // the server has restarted since, there is nothing left to do.
 type ServerReboot struct{ Boot string }
@@ -137,6 +142,8 @@ type ServiceState struct {
 	ServiceRef
 	State string
 	Since time.Time // when it came into this state, zero if that is not known
+	// Disabled: it runs, but does not start again with the server.
+	Disabled bool
 }
 
 // ServiceList has the services of the server and those of enabled PHP sites.
@@ -191,6 +198,8 @@ type UpdatesList struct {
 	Unfinished []string
 	// Busy: packages are being installed or removed right now, so the rest is about to change.
 	Busy bool
+	// Script is what these packages run right now, or nil if that is not known.
+	Script *PackageScript
 
 	Refreshed time.Time // when all package lists were last read, zero if never
 	Tried     time.Time // when that was last tried
@@ -201,10 +210,30 @@ type UpdatesList struct {
 	Security bool
 	// Off says what keeps everything from being installed by itself.
 	Off []string
+	// Days are those to which the owner has limited that, and Only patterns of the only packages
+	// that he has it done for, in files of his own.
+	Days, Only []string
+	// Overdue are security updates of Debian that have been pending for longer than OverdueAfter,
+	// although they are to be installed every day. OverdueSince is when the first one came.
+	Overdue      []string
+	OverdueSince time.Time
 	// Left are patterns of packages that the owner has left out in files of his own.
 	Left []string
 
 	Last *UpdatesRun // the last installation from the panel
+}
+
+// OverdueAfter is how long a security update of Debian can be pending without anything being wrong.
+const OverdueAfter = 3 * 24 * time.Hour
+
+// PackageScript is a script of a package, or dpkg itself. As long as it does not end, nobody can
+// install anything.
+type PackageScript struct {
+	Package string // "" if that is not known
+	Command string
+	Waits   string // the command that it waits for, or ""
+	PID     string
+	Since   time.Time
 }
 
 // SourceProblem says why the package list of a source could not be read or verified, or why its
@@ -222,8 +251,13 @@ type UpdateSource struct {
 	Really  bool
 	Pattern string
 	// Altered is a file of the repository that is gone or was changed, or "". The panel does
-	// not renew its key then.
+	// not renew its key then. If that file does not say where the repository is, Host is
+	// empty and nothing else is known.
 	Altered string
+	// KeyEnds is when its key ends, or zero if that is not soon or a newer one will come.
+	// KeyProblem is why there is none.
+	KeyEnds    time.Time
+	KeyProblem string
 }
 
 // UpdatesRun is an installation of updates.
@@ -236,11 +270,16 @@ type UpdatesRun struct {
 	Updates []Update // that it was about
 }
 
-// UpdatesInstall asks for the installation of what is pending from these sources.
+// UpdatesInstall asks for the installation of those updates that somebody has seen. Without
+// Sources it only finishes what dpkg has begun, see UpdatesList.Unfinished.
 type UpdatesInstall struct {
 	// ID tells one installation from another, see GoingOn.
-	ID      string
+	ID string
+	// Sources are those whose updates are installed.
 	Sources []string
+	// Listed are all updates that were on the page. Whatever is pending since then is not
+	// installed.
+	Listed []Update
 }
 
 // Check returns what is wrong with r.
@@ -253,7 +292,7 @@ func (r UpdatesInstall) Check() error {
 			return errors.New("the ID of the installation has other characters than letters and digits")
 		}
 	}
-	if len(r.Sources) == 0 {
+	if (len(r.Sources) == 0) != (len(r.Listed) == 0) {
 		return errors.New("it is missing what is to be updated")
 	}
 	for i, source := range r.Sources {

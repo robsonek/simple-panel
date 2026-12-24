@@ -17,10 +17,6 @@ import (
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
-// SetupLock is held by a command of root that changes the record of the setup or what it
-// describes.
-const SetupLock = "/run/simple-panel-setup.lock"
-
 // accountLimit is for certbot, which only asks Let's Encrypt for a small change.
 const accountLimit = time.Minute
 

@@ -27,14 +27,17 @@ const (
 type updateServer struct {
 	*server
 	pending    apt.Pending
+	first      []apt.Update // what was pending at the beginning
 	unfinished []string
 	problems   []apt.Problem
 	upgraded   [][]apt.Update
+	listed     []apt.Update // that may be installed with them
 	marked     []string
 	altered    map[string]string
-	asked      int      // how often apt was asked what is pending
-	refreshed  int      // how often the lists were read
-	ensured    []string // repositories whose keys were looked at
+	keys       map[string]apt.Key // that end soon
+	asked      int                // how often apt was asked what is pending
+	refreshed  int                // how often the lists were read
+	ensured    []string           // repositories whose keys were looked at
 	// upgrade is what happens when the updates are installed.
 	upgrade func(ctx context.Context) error
 }
@@ -53,6 +56,7 @@ func newUpdates(t *testing.T) *updateServer {
 		{Name: "linux-new", To: "6.13", Source: apt.SourceSecurity},
 		{Name: "nginx", From: "1.31", To: "1.32", Source: "nginx"},
 	}}
+	s.first = slices.Clone(s.pending.Updates)
 	s.packages = packageManager{
 		refresh: func(context.Context, sysrun.Runner, []apt.Repo) ([]apt.Problem, error) {
 			s.refreshed++
@@ -63,7 +67,8 @@ func newUpdates(t *testing.T) *updateServer {
 			return apt.Pending{Updates: slices.Clone(s.pending.Updates), Kept: s.pending.Kept}, nil
 		},
 		unfinished: func(context.Context, sysrun.Runner) ([]string, error) { return s.unfinished, nil },
-		upgrade: func(ctx context.Context, _ sysrun.Runner, _ rpc.Progress, updates []apt.Update, remember func([]string) error) error {
+		upgrade: func(ctx context.Context, _ sysrun.Runner, _ rpc.Progress, updates, listed []apt.Update, remember func([]string) error) error {
+			s.listed = listed
 			if err := remember([]string{"dbus"}); err != nil {
 				return err
 			}
@@ -80,13 +85,13 @@ func newUpdates(t *testing.T) *updateServer {
 		markAutomatic: func(_ context.Context, _ sysrun.Runner, names []string) error { s.marked = names; return nil },
 		altered:       func(repo apt.Repo) (string, error) { return s.altered[repo.Name], nil },
 	}
-	s.Agent.repair = func(_ context.Context, _ sysrun.Runner, _ rpc.Progress, names ...string) error {
+	s.packages.finish = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error {
 		s.unfinished = nil
 		return nil
 	}
-	s.Agent.ensureRepo = func(_ context.Context, _ sysrun.Runner, repo apt.Repo, _ rpc.Progress) error {
+	s.packages.renew = func(_ context.Context, _ sysrun.Runner, repo apt.Repo, _ rpc.Progress) (apt.Key, error) {
 		s.ensured = append(s.ensured, repo.Name)
-		return nil
+		return s.keys[repo.Name], nil
 	}
 	s.installs = func(id string) error { s.RunUpdates(s.t.Context(), id, quiet); return nil }
 	return s
@@ -103,7 +108,30 @@ func (s *updateServer) list() api.UpdatesList {
 
 func (s *updateServer) install(id string, sources ...string) (said []string, err error) {
 	s.t.Helper()
-	_, err = s.installUpdates(s.t.Context(), api.UpdatesInstall{ID: id, Sources: sources}, func(line string) { said = append(said, line) })
+	return s.request(s.chosen(id, sources...))
+}
+
+// chosen is the request of a page that has just been loaded.
+func (s *updateServer) chosen(id string, sources ...string) api.UpdatesInstall {
+	req := api.UpdatesInstall{ID: id, Sources: sources}
+	for _, u := range s.first {
+		if len(sources) > 0 {
+			req.Listed = append(req.Listed, api.Update(u))
+		}
+	}
+	return req
+}
+
+func (s *updateServer) request(req api.UpdatesInstall) (said []string, err error) {
+	s.t.Helper()
+	_, err = s.installUpdates(s.t.Context(), req, func(line string) { said = append(said, line) })
+	// The agent has begun to ask apt again, see lookAhead.
+	s.updates.mu.Lock()
+	looking := s.updates.looking
+	s.updates.mu.Unlock()
+	if looking != nil {
+		<-looking
+	}
 	return said, err
 }
 
@@ -170,7 +198,7 @@ func TestUpdatesListRespectsTheOwner(t *testing.T) {
 	s := newUpdates(t)
 	s.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx", "sury"})))
 	s.write(apt.AutomaticConf, string(apt.RenderAutomatic(apt.Upstream, []string{"nginx", "sury"})))
-	s.write("/etc/apt/apt.conf.d/99mine", "Unattended-Upgrade::Origins-Pattern {\n\"site=packages.sury.*\";\n};\nUnattended-Upgrade::Package-Blacklist {\n\"linux-\";\n};\nAPT::Periodic::Unattended-Upgrade \"0\";\n")
+	s.write("/etc/apt/apt.conf.d/99mine", "Unattended-Upgrade::Origins-Pattern {\n\"site=packages.sury.*\";\n};\nUnattended-Upgrade::Package-Blacklist {\n\"linux-\";\n};\nUnattended-Upgrade::Update-Days {\n\"Mon\";\n};\nUnattended-Upgrade::Package-Whitelist {\n\"nginx\";\n};\nAPT::Periodic::Unattended-Upgrade \"0\";\n")
 	s.running[aptTimers[1]] = false
 	s.altered["mariadb"] = "/etc/apt/sources.list.d/simple-panel-mariadb.sources"
 	s.write(apt.PanelSource, "URIs: https://panel.example/\n")
@@ -183,6 +211,9 @@ func TestUpdatesListRespectsTheOwner(t *testing.T) {
 	}
 	if !slices.Equal(list.Sources, want) {
 		t.Errorf("sources\n%+v\nwant\n%+v", list.Sources, want)
+	}
+	if !slices.Equal(list.Days, []string{"Mon"}) || !slices.Equal(list.Only, []string{"nginx"}) {
+		t.Errorf("days %q, only %q", list.Days, list.Only)
 	}
 	if !slices.Equal(list.Left, []string{"linux-"}) || len(list.Off) != 2 || !strings.Contains(list.Off[0], "APT::Periodic::Unattended-Upgrade") || !strings.Contains(list.Off[1], "apt-daily-upgrade.timer") {
 		t.Errorf("left %q, off %q", list.Left, list.Off)
@@ -239,7 +270,7 @@ func TestInstallUpdatesFails(t *testing.T) {
 	_, err = s.install(updateA, "nginx") // after a restart of the panel
 	wantError(t, err, rpc.CodeFailed, "not installed: nginx")
 
-	for name, req := range map[string]api.UpdatesInstall{"no source": {ID: updateB}, "another ID": {ID: "../x", Sources: []string{"nginx"}}, "an unknown source": {ID: updateB, Sources: []string{"x"}}} {
+	for name, req := range map[string]api.UpdatesInstall{"no list": {ID: updateB, Sources: []string{"nginx"}}, "another ID": {ID: "../x", Sources: []string{"nginx"}}, "an unknown source": {ID: updateB, Sources: []string{"x"}}} {
 		if _, err := s.installUpdates(t.Context(), req, quiet); err == nil {
 			t.Errorf("%s: no error", name)
 		} else {
@@ -279,7 +310,7 @@ func TestAnotherAgentFollowsTheInstallation(t *testing.T) {
 		agent, stop := context.WithTimeout(t.Context(), 3*time.Second)
 		defer stop()
 		var first []string
-		_, err := s.installUpdates(rpc.Attached(t.Context(), agent), api.UpdatesInstall{ID: updateA, Sources: []string{"nginx"}}, func(line string) { first = append(first, line) })
+		_, err := s.installUpdates(rpc.Attached(t.Context(), agent), s.chosen(updateA, "nginx"), func(line string) { first = append(first, line) })
 		wantErr(t, err, rpc.CodeGoesOn)
 		if last := s.list().Last; !last.Running || !last.Ended.IsZero() {
 			t.Errorf("last %+v", last)
@@ -432,12 +463,12 @@ func TestKeepUpdates(t *testing.T) {
 			free("refresh")
 			return refresh(ctx, r, repos)
 		}
-		s.Agent.ensureRepo = func(ctx context.Context, r sysrun.Runner, repo apt.Repo, p rpc.Progress) error {
+		s.packages.renew = func(ctx context.Context, r sysrun.Runner, repo apt.Repo, p rpc.Progress) (apt.Key, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			note(repo.Name)
 			free(repo.Name)
-			return expired
+			return apt.Key{}, expired
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -455,7 +486,12 @@ func TestKeepUpdates(t *testing.T) {
 		}
 		after(time.Minute)
 		after(2*time.Minute, "nginx", "mariadb", "refresh") // whoever has changed Sury keeps it
-		if list := s.list(); list.Refreshed.IsZero() || !list.Refreshed.Equal(list.Tried) || len(list.Problems) > 0 {
+		change(func() {
+			if s.asked != 1 { // before any page
+				t.Errorf("apt was asked %d times", s.asked)
+			}
+		})
+		if list := s.list(); list.Unknown != "" || list.Refreshed.IsZero() || !list.Refreshed.Equal(list.Tried) || len(list.Problems) > 0 {
 			t.Errorf("%+v", list)
 		}
 		after(5 * time.Hour)
@@ -489,5 +525,258 @@ func TestNoLookForUpdatesBeforeTheSetup(t *testing.T) {
 	}
 	if err := s.tendUpdates(t.Context()); err != nil || s.refreshed > 0 || len(s.ensured) > 0 {
 		t.Errorf("%v, refreshed %d times, looked at %q", err, s.refreshed, s.ensured)
+	}
+}
+
+// Whatever comes after the page was loaded waits for the next look at it.
+func TestOnlyWhatWasListedIsInstalled(t *testing.T) {
+	newer := apt.Update{Name: "nginx", From: "1.31", To: "1.33", Source: "nginx"}
+	t.Run("another version", func(t *testing.T) {
+		s := newUpdates(t)
+		s.pending.Updates[2] = newer
+		_, err := s.install(updateA, "nginx")
+		if wantError(t, err, rpc.CodeFailed, "has changed since it was shown. There is now: nginx 1.33"); len(s.upgraded) > 0 {
+			t.Errorf("upgraded %+v", s.upgraded)
+		}
+	})
+	t.Run("one more", func(t *testing.T) {
+		s := newUpdates(t)
+		s.pending.Updates = append(s.pending.Updates, apt.Update{Name: "nginx-module", From: "1", To: "2", Source: "nginx"})
+		said, err := s.install(updateA, "nginx", "security")
+		if err != nil || len(s.upgraded) != 1 || !slices.Equal(s.upgraded[0], s.first) || !strings.Contains(strings.Join(said, "\n"), "came after the list was shown: nginx-module 2") {
+			t.Errorf("said %q, upgraded %+v, %v", said, s.upgraded, err)
+		}
+	})
+	t.Run("they need others", func(t *testing.T) {
+		s := newUpdates(t)
+		s.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx"})))
+		s.upgrade = func(context.Context) error {
+			return &apt.MoreNeededError{Updates: []apt.Update{newer}}
+		}
+		_, err := s.install(updateA, "security")
+		wantError(t, err, rpc.CodeFailed, "need others that were not chosen: nginx 1.33")
+		// Those that are installed by themselves anyway may come with them, others not.
+		if !slices.Equal(s.listed, s.first[:2]) {
+			t.Errorf("allowed %+v", s.listed)
+		}
+		if _, err := s.install(updateB, "nginx"); err == nil || !slices.Equal(s.listed, s.first) {
+			t.Errorf("allowed %+v, %v", s.listed, err)
+		}
+	})
+}
+
+// The page offers it if nothing is pending. What has come since is not installed.
+func TestFinishingInstallsNoUpdates(t *testing.T) {
+	s := newUpdates(t)
+	s.unfinished = []string{"linux-image-6.12"}
+	said, err := s.install(updateA)
+	if err != nil || len(s.unfinished) > 0 || len(s.upgraded) > 0 || s.refreshed > 0 || !strings.Contains(strings.Join(said, "\n"), "linux-image-6.12") {
+		t.Errorf("said %q, upgraded %+v, read the lists %d times, %v", said, s.upgraded, s.refreshed, err)
+	}
+	s.unfinished = []string{"broken"}
+	s.packages.finish = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error {
+		return &apt.MoreNeededError{Updates: s.first[2:]}
+	}
+	_, err = s.install(updateB)
+	wantError(t, err, rpc.CodeFailed, "nobody has chosen: nginx 1.32")
+}
+
+func TestInstallationsHaveALimit(t *testing.T) {
+	s := newUpdates(t)
+	for i := range maxInstallations {
+		if _, err := s.install(fmt.Sprintf("%s%d", updateA, i), "nginx"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := s.install(updateB, "nginx")
+	wantError(t, err, rpc.CodeConflict, "20 times within the last hour")
+	// Known ones are still told about.
+	if _, err := s.install(fmt.Sprintf("%s%d", updateA, maxInstallations-1), "nginx"); err != nil {
+		t.Error(err)
+	}
+	mode := func(auto bool) error {
+		_, err := s.setUpdatesMode(t.Context(), api.UpdatesMode{Source: "nginx", Auto: auto}, quiet)
+		return err
+	}
+	for range maxModes {
+		if err := mode(false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantErr(t, mode(false), rpc.CodeConflict)
+	if err := mode(true); err != nil {
+		t.Errorf("back to automatic updates: %v", err)
+	}
+}
+
+// Its packages restart it, which would cut off a backup or undo a restore.
+func TestMariaDBIsNotUpdatedDuringABackup(t *testing.T) {
+	s := newUpdates(t)
+	s.pending.Updates = append(s.pending.Updates, apt.Update{Name: "mariadb-server", From: "12.3.1", To: "12.3.2", Source: "mariadb"})
+	s.first = slices.Clone(s.pending.Updates)
+	release, err := s.acquire(t.Context(), runLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.install(updateA, "nginx", "mariadb")
+	if wantError(t, err, rpc.CodeFailed, "a backup is running"); len(s.upgraded) > 0 {
+		t.Errorf("upgraded %+v", s.upgraded)
+	}
+	if _, err := s.install(updateB, "nginx"); err != nil {
+		t.Errorf("nginx has nothing to do with it: %v", err)
+	}
+	s.unfinished = []string{"mariadb-server"}
+	_, err = s.install(updateA + "2")
+	wantError(t, err, rpc.CodeFailed, "a backup is running")
+	release()
+	if _, err := s.install(updateB+"2", "mariadb"); err != nil || len(s.upgraded) != 2 {
+		t.Errorf("after the backup: %v", err)
+	}
+}
+
+// The panel was restarted and asks again, before the agent has noticed that nobody waits any more.
+func TestTheSameRequestWaitsForItsTurn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newUpdates(t)
+		s.updating.Lock()
+		time.AfterFunc(updatesTurn-time.Second, s.updating.Unlock)
+		if _, err := s.install(updateA, "nginx"); err != nil {
+			t.Error(err)
+		}
+		s.updating.Lock()
+		defer s.updating.Unlock()
+		_, err := s.install(updateB, "nginx")
+		wantError(t, err, rpc.CodeConflict, "other updates are being installed")
+		gone, leave := context.WithCancel(t.Context())
+		leave()
+		began := time.Now()
+		if _, err := s.installUpdates(rpc.Attached(t.Context(), gone), s.chosen(updateB, "nginx"), quiet); err == nil || time.Since(began) > time.Second {
+			t.Errorf("nobody waits: %v after %s", err, time.Since(began))
+		}
+		synctest.Wait()
+	})
+}
+
+// A script of a package can wait for ever. The queue must not.
+func TestAnInstallationThatHangsHoldsUpNothingElse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newUpdates(t)
+		s.now = time.Now
+		s.write("/proc/uptime", "9000.00 1.00\n")
+		s.scripted(61, 1, 0, 1800, "/bin/sh", "/var/lib/dpkg/info/hangs.postinst", "configure")
+		s.installs = func(string) error { s.running[updatesUnit] = true; return nil }
+		began := time.Now()
+		_, err := s.install(updateA, "nginx")
+		if wantError(t, err, rpc.CodeFailed, "/var/lib/dpkg/info/hangs.postinst configure"); time.Since(began) > followLimit+time.Minute {
+			t.Errorf("after %s", time.Since(began))
+		}
+		s.held[packageLocks[0]] = true
+		if list := s.list(); !list.Last.Running || list.Script == nil || list.Script.Package != "hangs" {
+			t.Errorf("%+v", list)
+		}
+		synctest.Wait()
+	})
+}
+
+func TestSecurityUpdatesThatDoNotCome(t *testing.T) {
+	s := newUpdates(t)
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	first := now
+	look := func() api.UpdatesList {
+		t.Helper()
+		if err := s.tendUpdates(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return s.list()
+	}
+	if list := look(); len(list.Overdue) > 0 {
+		t.Errorf("at once: %+v", list)
+	}
+	now = now.Add(api.OverdueAfter)
+	if list := look(); len(list.Overdue) > 0 {
+		t.Errorf("after three days: %q", list.Overdue)
+	}
+	now = now.Add(time.Hour)
+	if list := look(); !slices.Equal(list.Overdue, []string{"dbus", "linux-new"}) || !list.OverdueSince.Equal(first) {
+		t.Errorf("an hour later: %q since %s", list.Overdue, list.OverdueSince)
+	}
+	s.pending.Updates = s.pending.Updates[1:]
+	s.write(dpkgStatus, "dbus was installed")
+	if list := look(); !slices.Equal(list.Overdue, []string{"linux-new"}) {
+		t.Errorf("one was installed: %q", list.Overdue)
+	}
+}
+
+// Somebody else reads the lists for longer than apt waits, which is nothing wrong with a source.
+func TestListsThatAreLocked(t *testing.T) {
+	s := newUpdates(t)
+	refresh := s.packages.refresh
+	s.packages.refresh = func(context.Context, sysrun.Runner, []apt.Repo) ([]apt.Problem, error) {
+		return nil, fmt.Errorf("update the package lists: %w", apt.ErrLocked)
+	}
+	if err := s.tendUpdates(t.Context()); err != nil {
+		t.Error(err)
+	}
+	if list := s.list(); len(list.Problems) > 0 || !list.Tried.IsZero() || len(list.Pending) != 3 {
+		t.Errorf("%+v", list)
+	}
+	if said, err := s.install(updateA, "nginx"); err != nil || len(s.upgraded) != 1 || !strings.Contains(strings.Join(said, "\n"), "another program has been reading") {
+		t.Errorf("%q, %v", said, err)
+	}
+	s.packages.refresh = refresh
+	if err := s.tendUpdates(t.Context()); err != nil || s.refreshed != 1 || s.list().Tried.IsZero() {
+		t.Errorf("the next time: %v", err)
+	}
+}
+
+func TestAKeyThatEndsIsNamed(t *testing.T) {
+	s := newUpdates(t)
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	s.keys = map[string]apt.Key{"nginx": {Ends: now.Add(keyEndsSoon + time.Hour), Problem: "connection refused"}}
+	ends := func() (at time.Time, problem string) {
+		t.Helper()
+		if err := s.tendUpdates(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		list := s.list()
+		if len(list.Problems) > 0 {
+			t.Errorf("it still works: %+v", list.Problems)
+		}
+		i := slices.IndexFunc(list.Sources, func(u api.UpdateSource) bool { return u.Name == "nginx" })
+		return list.Sources[i].KeyEnds, list.Sources[i].KeyProblem
+	}
+	if at, _ := ends(); !at.IsZero() {
+		t.Errorf("a month before: %s", at)
+	}
+	now = now.Add(keysEvery)
+	if at, problem := ends(); !at.Equal(s.keys["nginx"].Ends) || problem != "connection refused" {
+		t.Errorf("%s, %q", at, problem)
+	}
+	now, s.keys = now.Add(keysEvery), nil
+	if at, _ := ends(); !at.IsZero() {
+		t.Errorf("after it was renewed: %s", at)
+	}
+}
+
+// The owner has written the file in a way that nobody understands. The rest goes on.
+func TestARepositoryOfThePanelWithoutAnAddress(t *testing.T) {
+	s := newUpdates(t)
+	s.write(apt.PanelSource, "Types: deb\n")
+	list := s.list()
+	if last := list.Sources[len(list.Sources)-1]; len(list.Sources) != 4 || len(list.Pending) != 3 || last.Name != "panel" || last.Altered != apt.PanelSource || last.Host != "" {
+		t.Errorf("%+v", list)
+	}
+	if err := s.tendUpdates(t.Context()); err != nil || s.refreshed != 1 || len(s.ensured) != 3 {
+		t.Errorf("%v, read the lists %d times", err, s.refreshed)
+	}
+	if _, err := s.install(updateA, "nginx"); err != nil {
+		t.Error(err)
+	}
+	before := s.read(apt.AutomaticConf)
+	_, err := s.setUpdatesMode(t.Context(), api.UpdatesMode{Source: "nginx"}, quiet)
+	if wantError(t, err, rpc.CodeConflict, "install.sh"); s.read(apt.AutomaticConf) != before {
+		t.Error("the file was changed")
 	}
 }

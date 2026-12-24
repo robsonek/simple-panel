@@ -71,8 +71,15 @@ func (a *Agent) listServices(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 	shown := parseUnits(res.Stdout)
 	for i, unit := range units {
 		list.Services[i].State, list.Services[i].Since = serviceState(shown[unit])
+		list.Services[i].Disabled = list.Services[i].State == api.ServiceRuns && !startsAlone(shown[unit])
 	}
 	return list, nil
+}
+
+// startsAlone reports whether a unit starts together with the server. unit has its LoadState and
+// UnitFileState.
+func startsAlone(unit map[string]string) bool {
+	return unit["LoadState"] != "masked" && unit["UnitFileState"] == "enabled"
 }
 
 func serviceState(unit map[string]string) (state string, since time.Time) {
@@ -170,9 +177,15 @@ func (a *Agent) restartMariaDB(ctx context.Context, p rpc.Progress) error {
 	return a.restartUnit(ctx, mariadbService, databaseRestart, p)
 }
 
-// restartUnit restarts a unit, or starts it, and makes sure that it stays up.
+// restartUnit restarts a unit, or starts it, because somebody has asked for it, and makes sure
+// that it stays up.
 func (a *Agent) restartUnit(ctx context.Context, unit string, limit time.Duration, p rpc.Progress) error {
-	shown, err := a.showUnits(ctx, "Id,LoadState", []string{unit})
+	return a.restartCounted(ctx, unit, limit, true, p)
+}
+
+// restartCounted is restartUnit, which only counts for the limit if counts is true.
+func (a *Agent) restartCounted(ctx context.Context, unit string, limit time.Duration, counts bool, p rpc.Progress) error {
+	shown, err := a.showUnits(ctx, "Id,LoadState,ActiveState", []string{unit})
 	if err != nil {
 		return rpc.Failed("systemd does not answer", err)
 	}
@@ -181,6 +194,12 @@ func (a *Agent) restartUnit(ctx context.Context, unit string, limit time.Duratio
 		return rpc.Conflict(fmt.Sprintf("somebody has turned %s off for good. To turn it on, run on the server: sudo systemctl unmask %s", unit, unit))
 	case "not-found":
 		return rpc.Conflict(unit + " is not on this server")
+	}
+	// One that does not run can always be started.
+	if active := shown[unit]["ActiveState"]; counts && active != "inactive" && active != "failed" {
+		if err := a.oncePer(unit+" was restarted", maxRestarts, ". Until then, run on the server: sudo systemctl restart "+unit); err != nil {
+			return err
+		}
 	}
 	p("Restarting " + unit)
 	began := time.Now()
@@ -211,12 +230,34 @@ func (a *Agent) longWork(ctx context.Context) (string, error) {
 			return "packages are being installed or removed", nil
 		}
 	}
+	if running, err := a.updatesRunning(ctx); err != nil {
+		return "", err
+	} else if running {
+		return "updates are being installed", nil
+	}
+	if held, err := a.isHeld(SetupLock); err != nil {
+		return "", err
+	} else if held {
+		return "a command of the panel is changing the server", nil
+	}
+	return a.backupWork(ctx)
+}
+
+// backupWork says which backup or restore is running, or returns "". Those that somebody has
+// started in a terminal have no unit, but locks.
+func (a *Agent) backupWork(ctx context.Context) (string, error) {
+	const all = "a backup is running"
+	if held, err := a.isHeld(runLock); err != nil {
+		return "", err
+	} else if held {
+		return all, nil
+	}
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return "", err
 	}
-	units := []string{backupService, updatesUnit}
-	names := map[string]string{backupService: "a backup is running", updatesUnit: "updates are being installed"}
+	units := []string{backupService}
+	names := map[string]string{backupService: all}
 	for _, acct := range accts.Users {
 		j, err := a.loadJournal(acct.Domain)
 		if err != nil {
@@ -238,6 +279,13 @@ func (a *Agent) longWork(ctx context.Context) (string, error) {
 	for _, unit := range units {
 		if jobRuns(shown[unit]) {
 			return names[unit], nil
+		}
+	}
+	for _, acct := range accts.Users {
+		if held, err := a.isHeld(siteLock(acct.Domain)); err != nil {
+			return "", err
+		} else if held {
+			return fmt.Sprintf("a backup, restore or deletion of %s is running", acct.Domain), nil
 		}
 	}
 	return "", nil

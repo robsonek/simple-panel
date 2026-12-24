@@ -55,7 +55,8 @@ func needs(job store.Job) []need {
 		}
 	case api.OpUpdatesInstall:
 		list = append(list, need{needPackages, true}, need{needDatabases, true})
-		if slices.Contains(req.Sources, api.SourceSury) {
+		// Without sources, it finishes what somebody has begun, which can be PHP.
+		if len(req.Sources) == 0 || slices.Contains(req.Sources, api.SourceSury) {
 			list = append(list, need{needPHP, true})
 		}
 	case api.OpPHPInstall, api.OpPHPRemove:

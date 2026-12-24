@@ -232,7 +232,38 @@ func shorten(message string) string {
 	return message
 }
 
-// Upgrade installs exactly these updates, and what they newly need. It keeps changed
+// MoreNeededError means that apt would have to update packages that nobody has chosen. Nothing was
+// installed then.
+type MoreNeededError struct{ Updates []Update }
+
+func (e *MoreNeededError) Error() string {
+	var names []string
+	for _, u := range e.Updates {
+		names = append(names, u.Name+" "+u.To)
+	}
+	return "apt would also have to install " + strings.Join(names, ", ")
+}
+
+// onlyThese asks apt what it would do with these arguments, and returns a MoreNeededError if that is
+// something that is not allowed. Nobody else may work with packages between this and the real run.
+func onlyThese(ctx context.Context, r sysrun.Runner, args []string, allowed func(Update) bool) error {
+	res, err := r.Run(ctx, sysrun.Cmd{
+		Path: aptGet,
+		Args: append([]string{"-s", "-o", "Debug::NoLocking=true"}, args...),
+		Env:  []string{noninteractive},
+	})
+	if err != nil {
+		return fmt.Errorf("ask apt what it would install: %w", withStderr(err))
+	}
+	plan, _ := parseUpgrade(res.Stdout)
+	if more := slices.DeleteFunc(plan.Updates, allowed); len(more) > 0 {
+		return &MoreNeededError{more}
+	}
+	return nil
+}
+
+// Upgrade installs exactly these updates, and what they newly need. If apt would also have to
+// install something that is not in listed, it returns a MoreNeededError. It keeps changed
 // configuration files, never removes a package, and leaves alone which packages apt takes for
 // installed by hand. It repairs and protects dpkg like Install, and waits up
 // to half an hour for other package operations. p may be nil.
@@ -242,7 +273,7 @@ func shorten(message string) string {
 //
 // An error tells which updates are not installed. Nothing else may be the reason why a caller
 // takes them for installed.
-func Upgrade(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates []Update, remember func(automatic []string) error) error {
+func Upgrade(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, listed []Update, remember func(automatic []string) error) error {
 	w := newWaiter(p)
 	w.retries = 3 * lockRetries // unattended-upgrades can have a lot to do
 	var named, install []string
@@ -259,13 +290,16 @@ func Upgrade(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates []Upd
 		return nil
 	}
 	lines := &progressLines{p: w.p}
-	run := func(run context.Context, extra ...string) error {
+	args := func(extra ...string) []string {
 		args := append([]string{"install", "-y", "--only-upgrade",
 			"-o", "APT::Cmd::Pattern-Only=true",
 			"-o", "Dpkg::Options::=--force-confdef",
 			"-o", "Dpkg::Options::=--force-confold",
 		}, extra...)
-		return w.repairing(ctx, run, r, lines, append(append(args, "--"), install...))
+		return append(append(args, "--"), install...)
+	}
+	run := func(run context.Context, extra ...string) error {
+		return w.repairing(ctx, run, r, lines, args(extra...))
 	}
 	w.p("Downloading packages")
 	if err := run(ctx, "--download-only"); err != nil {
@@ -273,6 +307,11 @@ func Upgrade(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates []Upd
 			return lines.explain(err)
 		}
 		return fmt.Errorf("download the updates: %w", err)
+	}
+	if err := onlyThese(ctx, r, args("--no-remove"), func(u Update) bool {
+		return slices.ContainsFunc(listed, func(l Update) bool { return l.Name == u.Name && l.To == u.To })
+	}); err != nil {
+		return err
 	}
 	// To name a package makes it one that was installed by hand, which would then stay for ever.
 	res, err := r.Run(ctx, sysrun.Cmd{Path: aptMark, Args: append([]string{"showauto", "--"}, named...)})
