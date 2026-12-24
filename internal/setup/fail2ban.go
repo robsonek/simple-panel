@@ -53,10 +53,14 @@ func (s *Setup) fail2ban(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	jails, err := s.enabledJails(ctx)
+	if err != nil {
+		return err
+	}
 	if !due {
 		reason := errors.New("it does not run")
 		if state.running() { // maybe only since a moment ago, without all jails yet
-			reason = poll(ctx, func() error { return s.checkJails(ctx) })
+			reason = poll(ctx, func() error { return s.checkJails(ctx, jails) })
 		}
 		if reason == nil {
 			return nil
@@ -70,14 +74,36 @@ func (s *Setup) fail2ban(ctx context.Context) error {
 	if err := s.restart(ctx, fail2banUnit); err != nil {
 		return err
 	}
-	if err := poll(ctx, func() error { return s.checkJails(ctx) }); err != nil {
+	if err := poll(ctx, func() error { return s.checkJails(ctx, jails) }); err != nil {
 		return err
 	}
 	return s.done("fail2ban")
 }
 
-// checkJails makes sure that fail2ban runs with all jails.
-func (s *Setup) checkJails(ctx context.Context) error {
+// enabledJails returns those jails that the files of fail2ban turn on. Our own file says
+// that jail.local is the place for changes, so the owner may have turned one off there. That
+// is his decision after the setup.
+func (s *Setup) enabledJails(ctx context.Context) ([]string, error) {
+	if !s.finished() {
+		return jails, nil
+	}
+	out, err := s.command(ctx, fail2banClient, "-d")
+	if err != nil {
+		return nil, err
+	}
+	var enabled []string
+	for _, jail := range jails {
+		if strings.Contains(out, "['add', '"+jail+"'") {
+			enabled = append(enabled, jail)
+			continue
+		}
+		s.named["jail "+jail] = fmt.Sprintf("the jail %s of fail2ban is turned off in its files, for example in /etc/fail2ban/jail.local, so nobody is blocked by it", jail)
+	}
+	return enabled, nil
+}
+
+// checkJails makes sure that fail2ban runs with these jails.
+func (s *Setup) checkJails(ctx context.Context, jails []string) error {
 	out, err := s.command(ctx, fail2banClient, "status")
 	if err != nil {
 		return err

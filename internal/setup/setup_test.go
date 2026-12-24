@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -101,7 +102,7 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	if !maps.Equal(h.passwords, passwords) {
 		t.Error("another emergency password")
 	}
-	asks := regexp.MustCompile(`^/usr/sbin/sshd -T( -C user=admin,\S+)?$|^/usr/bin/systemctl show |^/usr/bin/ssh .* true$|^/usr/sbin/ip6?tables -S ufw6?-user-input$|apt-get indextargets|^/usr/bin/apt-config dump$|^/usr/bin/sudo -n -l -U admin$|mariadb-admin ping$|^/usr/bin/fail2ban-client status|dpkg-query|print-architecture|detect-virt|is-active|^/usr/sbin/ufw (show added|status verbose)$|visudo --check|fsop read-tail|setup-link|simple-panel audit -- server.setup|^/test/`)
+	asks := regexp.MustCompile(`^/usr/sbin/sshd -T( -C user=admin,\S+)?$|^/usr/bin/systemctl show |^/usr/bin/ssh .* true$|^/usr/sbin/ip6?tables -S ufw6?-user-input$|apt-get indextargets|^/usr/bin/apt-config dump$|^/usr/bin/sudo -n -l -U admin$|mariadb-admin ping$|^/usr/bin/(?:fail2ban-client (?:status|-d)|simple-panel ask-agent$)|dpkg-query|print-architecture|detect-virt|is-active|^/usr/sbin/ufw (show added|status verbose)$|visudo --check|fsop read-tail|setup-link|simple-panel audit -- server.setup|^/test/`)
 	for _, line := range h.lines()[calls:] {
 		if !asks.MatchString(line) {
 			t.Errorf("the second run changes something: %s", line)
@@ -488,7 +489,7 @@ func TestLockLastsAsLongAsTheProcess(t *testing.T) {
 // its files being right: the services can have stopped, and others can have changed what
 // the files do.
 func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
-	const ready, except = "\nThe server is ready.\n", "\nThe server is ready, except for what somebody has turned off:\n"
+	const ready, except = "\nThe server is ready.\n", "\nThe server is ready, except for:\n"
 	off := func(unit, state string) func(*host) {
 		return func(h *host) { h.enabled[unit] = state; h.stop(unit) }
 	}
@@ -523,6 +524,24 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			}
 		}
 	}
+	// kept is for what the owner has changed: it stays, the other steps still come, and the
+	// end names it.
+	kept := func(ok func(h *host) bool, parts ...string) func(*testing.T, *host, error) {
+		return func(t *testing.T, h *host, err error) {
+			if err != nil || !ok(h) || !strings.Contains(h.out.String(), except) {
+				t.Errorf("kept %v, error %v\n%s", ok(h), err, h.out)
+			}
+			for _, part := range parts {
+				if !strings.Contains(h.out.String(), part) {
+					t.Errorf("no %q in\n%s", part, h.out)
+				}
+			}
+		}
+	}
+	has := func(path, text string) func(*host) bool {
+		return func(h *host) bool { return h.optional(path) == text }
+	}
+	const askFirst, damaged = "admin ALL=(ALL:ALL) ALL\n", "admin ALL=damaged"
 	mode := func(path string, mode os.FileMode) func(*host) bool {
 		return func(h *host) bool { info, err := os.Stat(h.at(path)); return err == nil && info.Mode() == mode }
 	}
@@ -539,9 +558,17 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"cron is off on purpose": {off("cron.service", "disabled"), left("cron.service", "no cron job runs", "systemctl enable --now cron.service")},
 
 		// The firewall.
-		"the firewall is off":       {func(h *host) { h.filtering = false }, repaired(func(h *host) bool { return h.filtering })},
-		"it is off after a restart": {func(h *host) { h.write("/etc/ufw/ufw.conf", "ENABLED=no\n") }, repaired(func(h *host) bool { return h.read("/etc/ufw/ufw.conf") == "ENABLED=yes\n" })},
-		"it lets everybody in":      {func(h *host) { h.allows = true }, repaired(func(h *host) bool { return !h.allows })},
+		"the firewall is off":        {func(h *host) { h.filtering = false }, repaired(func(h *host) bool { return h.filtering })},
+		"it is off after a restart":  {func(h *host) { h.write("/etc/ufw/ufw.conf", "ENABLED=no\n") }, repaired(func(h *host) bool { return h.read("/etc/ufw/ufw.conf") == "ENABLED=yes\n" })},
+		"it lets everybody in":       {func(h *host) { h.allows = true }, repaired(func(h *host) bool { return !h.allows })},
+		"the owner refuses the rest": {func(h *host) { h.rejects = true }, repaired(func(h *host) bool { return h.rejects })},
+		"the owner closes a port": {func(h *host) {
+			h.rules = append([]string{"ufw deny 80/tcp\n"}, slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 80/tcp") })...)
+			h.stop("simple-panel.service")
+		}, kept(func(h *host) bool {
+			return h.rules[0] == "ufw deny 80/tcp\n" && h.active("simple-panel.service") == "active"
+		}, `the firewall rule "ufw deny 80/tcp" closes port 80/tcp`)},
+		"the server has less memory": {func(h *host) { h.write("/proc/meminfo", "MemTotal: 1015000 kB\n") }, kept(func(*host) bool { return true }, "2 GB of memory")},
 		"a rule is missing": {func(h *host) {
 			h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, "8443") })
 		}, repaired(func(h *host) bool {
@@ -552,25 +579,41 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"ufw.service is disabled":    {func(h *host) { h.enabled["ufw.service"] = "disabled" }, left("ufw.service", "every port is open after the next start")},
 
 		// The administrator.
-		"sudo was taken away":       {func(h *host) { h.remove(sudoersPath) }, repaired(func(h *host) bool { return h.optional(sudoersPath) != "" })},
-		"another file forbids sudo": {func(h *host) { h.fail["/usr/bin/sudo"] = "sudo: no" }, named("the administrator admin cannot use sudo")},
+		"sudo was taken away": {func(h *host) { h.remove(sudoersPath) }, kept(has(sudoersPath, ""), "the administrator admin cannot use sudo", "NOPASSWD: ALL' >/etc/sudoers.d/simple-panel")},
+		"sudo asks for a password": {func(h *host) {
+			h.remove(sudoersPath)
+			h.write(sudoersPath, askFirst)
+			os.Chmod(h.at(sudoersPath), 0o440)
+		}, kept(has(sudoersPath, askFirst), "without a password")},
+		"a later file asks for it": {func(h *host) { h.write("/etc/sudoers.d/zz-mine", askFirst) }, kept(has("/etc/sudoers.d/zz-mine", askFirst), "without a password")},
+		"sudo cannot read it":      {func(h *host) { h.remove(sudoersPath); h.write(sudoersPath, damaged) }, repaired(func(h *host) bool { return strings.Contains(h.read(sudoersPath), "NOPASSWD") })},
+		"sudo ignores it":          {func(h *host) { os.Chmod(h.at(sudoersPath), 0o666) }, repaired(mode(sudoersPath, 0o440))},
 		"his keys are gone": {func(h *host) { h.write("/home/admin/.ssh/authorized_keys", "# none\n") }, func(t *testing.T, h *host, err error) {
-			if err != nil || !strings.Contains(h.out.String(), "There is no SSH key in /home/admin/.ssh/authorized_keys any more") || strings.Contains(h.read("/home/admin/.ssh/authorized_keys"), "ssh-") {
+			if err != nil || !strings.Contains(h.out.String(), "sshd finds no key of admin in /home/admin/.ssh/authorized_keys") || strings.Contains(h.read("/home/admin/.ssh/authorized_keys"), "ssh-") {
 				t.Errorf("%v\n%s", err, h.out)
 			}
 		}},
 		"his account is gone": {func(h *host) {
 			h.write("/etc/passwd", strings.Replace(h.read("/etc/passwd"), "admin:x:1000", "other:x:1000", 1))
-		}, named("the administrator admin does not exist any more")},
+			h.stop("simple-panel.service")
+		}, kept(func(h *host) bool { return h.active("simple-panel.service") == "active" }, "the administrator admin does not exist any more")},
 
 		// SSH.
-		"sshd has older files":    {func(h *host) { h.sshRead = time.Now().Add(-time.Hour) }, repaired(func(h *host) bool { return h.sshRead.IsZero() })},
+		"sshd has older files": {func(h *host) { h.sshRead = time.Now().Add(-time.Hour) }, repaired(func(h *host) bool { return h.sshRead.IsZero() })},
+		"a file of tomorrow": {func(h *host) {
+			h.sshRead = time.Now().Add(-time.Hour)
+			tomorrow := time.Now().Add(24 * time.Hour)
+			h.touchSSH(tomorrow)
+		}, repaired(func(h *host) bool { return !h.sshRead.IsZero() })},
+		"no ExposeAuthInfo":       {func(h *host) { h.write("/etc/ssh/sshd_config.d/00-a.conf", "ExposeAuthInfo no\n") }, kept(func(*host) bool { return true }, "turns ExposeAuthInfo off")},
 		"ssh.service is disabled": {func(h *host) { h.enabled[sshService] = "disabled" }, left(sshService, "nobody can log in over SSH after the next start")},
 
 		// Updates.
 		"a timer does not run":       {func(h *host) { h.stop("apt-daily-upgrade.timer") }, runs("apt-daily-upgrade.timer")},
 		"a timer is off on purpose":  {off("apt-daily.timer", "masked"), left("apt-daily.timer", "does not look for security updates", "systemctl unmask apt-daily.timer && systemctl enable --now apt-daily.timer")},
-		"another file stops updates": {func(h *host) { h.noUpdates = true }, named("there are no automatic security updates, because another file in /etc/apt/apt.conf.d sets APT::Periodic::Unattended-Upgrade")},
+		"another file stops updates": {func(h *host) { h.upgrades = "0" }, kept(func(*host) bool { return true }, "there are no automatic security updates", "APT::Periodic::Unattended-Upgrade")},
+		"updates every second day":   {func(h *host) { h.upgrades = "2" }, repaired(func(*host) bool { return true })},
+		"updates always":             {func(h *host) { h.upgrades = "always" }, repaired(func(*host) bool { return true })},
 
 		// The servers.
 		"nginx does not run":            {func(h *host) { h.stop("nginx.service") }, runs("nginx.service")},
@@ -579,9 +622,21 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"PHP is half there":             {func(h *host) { h.packages["php8.4-gd"] = "unpacked" }, repaired(func(h *host) bool { return h.packages["php8.4-gd"] == "installed" })},
 		"MariaDB does not run":          {func(h *host) { h.stop("mariadb.service") }, runs("mariadb.service")},
 		"MariaDB is off on purpose":     {off("mariadb.service", "masked"), left("mariadb.service", "sites have no database")},
-		"MariaDB listens everywhere": {func(h *host) { h.listen("00000000:0CEA", "mariadbd", 900) }, func(t *testing.T, h *host, err error) {
-			if err == nil || !strings.Contains(err.Error(), "MariaDB listens at more than 127.0.0.1") {
-				t.Errorf("%v", err)
+		"MariaDB listens everywhere": {func(h *host) {
+			h.listen("00000000:0CEA", "mariadbd", 900)
+			h.stop("simple-panel.service")
+			h.stop("fail2ban.service")
+		}, kept(func(h *host) bool {
+			return h.active("simple-panel.service") == "active" && h.active("fail2ban.service") == "active"
+		}, "MariaDB listens at more than 127.0.0.1")},
+		"MariaDB does not start": {func(h *host) {
+			h.stop("mariadb.service")
+			h.fail["restart mariadb"] = "disk full"
+			h.stop("simple-panel.service")
+		}, func(t *testing.T, h *host, err error) {
+			named("step 10 of 13", "disk full", "sites have no database")(t, h, err)
+			if h.active("simple-panel.service") != "active" {
+				t.Error("the steps after it did not come")
 			}
 		}},
 
@@ -591,6 +646,22 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"the agent does not run":       {func(h *host) { h.stop("simple-panel-agent.service") }, runs("simple-panel-agent.service")},
 		"the agent is masked":          {off("simple-panel-agent.service", "masked"), runs("simple-panel-agent.service")},
 		"the panel fails all the time": {func(h *host) { h.broken = "simple-panel.service" }, named("the panel answers nginx with status 502 instead of 200")},
+		"the agent fails all the time": {func(h *host) { h.crashing = "simple-panel-agent.service" }, named("the agent does not answer the panel", "simple-panel-agent.service fails and is started again all the time")},
+		"MariaDB fails all the time":   {func(h *host) { h.crashing = "mariadb.service" }, named("mariadb.service fails and is started again all the time")},
+		"its certificate is a link": {func(h *host) {
+			h.write("/etc/ssl/mine.pem", h.read(panelCertificate))
+			h.remove(panelCertificate)
+			if err := os.Symlink(h.at("/etc/ssl/mine.pem"), h.at(panelCertificate)); err != nil {
+				h.t.Fatal(err)
+			}
+		}, kept(func(h *host) bool {
+			info, err := os.Lstat(h.at(panelCertificate))
+			return err == nil && !info.Mode().IsRegular()
+		}, "is not a file of the setup but a link")},
+		"another kind of password": {func(h *host) {
+			h.write(gatePasswords, "bob:$2y$05$x\n"+h.read(gatePasswords))
+			h.statuses = func(string) int { return 401 }
+		}, repaired(func(h *host) bool { return strings.HasPrefix(h.read(gatePasswords), "bob:$2y$05$x\n") })},
 		"its virtual host was changed": {func(h *host) { h.write(panelConf, "# mine\n") }, repaired(func(h *host) bool { return strings.Contains(h.read(panelConf), "listen 8443") })},
 		"its certificate is readable":  {func(h *host) { os.Chmod(h.at(panelCertificate), 0o644) }, repaired(mode(panelCertificate, 0o600))},
 		// nginx refuses everything then, also in the step before.
@@ -599,7 +670,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"its certificate is gone":      {func(h *host) { h.remove(panelCertificate) }, repaired(mode(panelCertificate, 0o600))},
 		"the password file is private": {func(h *host) { os.Chmod(h.at(gatePasswords), 0o600) }, repaired(mode(gatePasswords, 0o640))},
 		"the password file is gone": {func(h *host) { h.remove(gatePasswords) }, func(t *testing.T, h *host, err error) {
-			if err != nil || h.read(gatePasswords) != "panel:"+sha512crypt(h.field("Password:"))+"\n" {
+			if err != nil || h.read(gatePasswords) != "panel:"+sha512crypt(h.field("Password:"))+"\n" || !strings.Contains(h.out.String(), "This is a new one") {
 				t.Errorf("%v\n%s", err, h.out)
 			}
 		}},
@@ -607,6 +678,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		// fail2ban.
 		"fail2ban does not run":      {func(h *host) { h.stop("fail2ban.service") }, runs("fail2ban.service")},
 		"a jail is missing":          {func(h *host) { h.jails = []string{gateJail} }, repaired(func(h *host) bool { return h.jails == nil })},
+		"a jail is off on purpose":   {func(h *host) { h.jailsOff = []string{loginJail}; h.stop("fail2ban.service") }, kept(func(h *host) bool { return h.active("fail2ban.service") == "active" }, "the jail simple-panel-login of fail2ban is turned off", "jail.local")},
 		"fail2ban is off on purpose": {off("fail2ban.service", "disabled"), left("fail2ban.service", "nobody is blocked who guesses passwords", "systemctl enable --now fail2ban.service")},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -736,5 +808,57 @@ func TestSystemdStartsAgainMeanwhile(t *testing.T) {
 	}
 	if err := h.setup(answers()); err != nil || tries != 2 {
 		t.Errorf("%v after %d tries", err, tries)
+	}
+}
+
+// ufw does a change in several steps, and one that is killed in between can leave the
+// firewall off or every port closed. The end of the context must not do that, and the note
+// is there until the change is done.
+func TestChangesOfTheFirewallAreNotCutOff(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.start(h.root)
+	if err := h.load(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // the imitation runs nothing with a context that has ended
+	h.before = func(line string) {
+		if strings.HasPrefix(line, ufw+" reload") {
+			if !strings.Contains(h.read(agentSetupPath), firewallPart) {
+				t.Error("there is no note while ufw works")
+			}
+		}
+	}
+	if err := h.changeFirewall(ctx, "reload"); err != nil {
+		t.Errorf("it was cut off: %v", err)
+	}
+	if strings.Contains(h.read(agentSetupPath), firewallPart) {
+		t.Error("the note is left")
+	}
+	// Every other call only reads.
+	for _, name := range must(filepath.Glob("*.go")) {
+		data := string(must(os.ReadFile(name)))
+		for _, m := range regexp.MustCompile(`ctx, ufw, ("\w+"|\S+)`).FindAllStringSubmatch(data, -1) {
+			if !strings.HasSuffix(name, "_test.go") && m[1] != `"status"` && m[1] != `"show"` {
+				t.Errorf("%s runs ufw %s without changeFirewall", name, m[1])
+			}
+		}
+	}
+}
+
+// Killed in the middle of a reload, ufw has turned itself off, also for the next start.
+func TestInterruptedReloadOfTheFirewall(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.start(h.root)
+	if err := errors.Join(h.load(), h.mark(firewallPart)); err != nil {
+		t.Fatal(err)
+	}
+	h.filtering = false
+	h.write("/etc/ufw/ufw.conf", "ENABLED=no\n")
+	h.mustSetup(answers())
+	if !h.filtering || h.read("/etc/ufw/ufw.conf") != "ENABLED=yes\n" || strings.Contains(h.read(agentSetupPath), firewallPart) {
+		t.Errorf("on %v, %q", h.filtering, h.read(agentSetupPath))
 	}
 }

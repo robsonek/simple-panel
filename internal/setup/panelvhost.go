@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -115,10 +116,18 @@ func (s *Setup) panelFiles() error {
 		mode fs.FileMode
 		gid  int
 	}{panelCertificate: {0o600, 0}, gatePasswords: {0o640, max(gid, 0)}} {
-		data, err := os.ReadFile(s.at(path))
+		info, err := os.Lstat(s.at(path))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() { // for example a link to a certificate that the owner renews
+			s.named["file "+path] = path + " is not a file of the setup but a link, so its owner and mode are not looked at"
+			continue
+		}
+		data, err := os.ReadFile(s.at(path))
 		if err != nil {
 			return err
 		}
@@ -131,11 +140,15 @@ func (s *Setup) panelFiles() error {
 	return nil
 }
 
+// gateLine is a user with a password, however that is stored. nginx takes more than what
+// the setup writes, and the owner may have added others.
+var gateLine = regexp.MustCompile(`(?m)^[^#:\s][^:\n]*:\S`)
+
 // gateHasPassword reports whether there is a password for the gate. Without one it lets
 // nobody in.
 func (s *Setup) gateHasPassword() bool {
 	data, err := os.ReadFile(s.at(gatePasswords))
-	return err == nil && strings.HasPrefix(string(data), gateUser+":$6$")
+	return err == nil && gateLine.Match(data)
 }
 
 // certificate makes sure that the panel has one. Any that is valid is kept, also
@@ -336,6 +349,12 @@ func (s *Setup) checkPanel(ctx context.Context, password string) error {
 		}
 		return nil
 	})
+}
+
+// askAgent finds out if the agent answers, as the panel asks it.
+func (s *Setup) askAgent(ctx context.Context) error {
+	_, err := s.asPanel(ctx, "ask-agent")
+	return err
 }
 
 // asPanel runs this program as the user of the panel, who owns the database.
