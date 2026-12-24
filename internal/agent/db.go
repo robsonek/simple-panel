@@ -83,7 +83,8 @@ type database struct {
 	// created and removed after everything of it is gone, so it is known at every
 	// moment of its existence.
 	Complete bool
-	// Passwords is how many it has had.
+	// Passwords is how many were asked for. It is written before MariaDB gets a new one, so
+	// no request, which names it, can ever run twice.
 	Passwords int
 }
 
@@ -215,6 +216,11 @@ func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.
 	if err != nil {
 		return api.DBSecret{}, rpc.Failed("cannot ask MariaDB, so nothing was changed", err)
 	}
+	db.Passwords++
+	dbs.Databases[name] = db
+	if err := a.saveDatabases(dbs); err != nil {
+		return api.DBSecret{}, rpc.Failed("the panel cannot write its record of the databases, so the password was not changed", err)
+	}
 	password := newPassword()
 	identified := " IDENTIFIED BY PASSWORD " + sqlString(nativeHash(password))
 	_, err = a.runSQL(ctx, dbSetLockWait,
@@ -233,13 +239,12 @@ func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.
 	case err != nil:
 		return api.DBSecret{}, rpc.Failed("MariaDB did not set up the database, a new password finishes that", err)
 	}
-	unfinished := !db.Complete
-	db.Complete, db.Passwords = true, db.Passwords+1
-	dbs.Databases[name] = db
-	if err := a.saveDatabases(dbs); err != nil && unfinished {
-		return api.DBSecret{}, err
-	} else if err != nil {
-		slog.Error("the number of passwords of a database was not recorded", "database", name, "error", err)
+	if !db.Complete {
+		db.Complete = true
+		dbs.Databases[name] = db
+		if err := a.saveDatabases(dbs); err != nil {
+			return api.DBSecret{}, rpc.Failed("the database is there, but the panel cannot write its record of the databases, a new password finishes that", err)
+		}
 	}
 	return api.DBSecret{Password: password}, nil
 }
@@ -364,7 +369,7 @@ func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBReset, p rp
 	case db.ID != req.ID:
 		return none, rpc.Conflict(fmt.Sprintf("the database %s was deleted and created again since this page was opened, so its password was not changed; load the page again", name))
 	case db.Passwords != req.Passwords:
-		return none, rpc.Conflict(fmt.Sprintf("the database %s got another password since this page was opened, so nothing was changed; load the page again if you need a new one", name))
+		return none, rpc.Conflict(fmt.Sprintf("a new password for the database %s was asked for since this page was opened, so nothing was changed now; load the page again if you need another one", name))
 	}
 	return a.provision(ctx, dbs, name)
 }
@@ -403,7 +408,7 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress
 	}
 	p("Deleting the database " + req.Name.String())
 	if err := a.removeDatabase(ctx, dbs, req.Name.String()); err != nil {
-		return none, rpc.Failed("MariaDB did not delete the database, delete it again", err)
+		return none, rpc.Failed("the deletion did not finish, delete the database again", err)
 	}
 	return none, nil
 }
