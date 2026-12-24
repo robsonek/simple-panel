@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -72,6 +73,9 @@ func (s *server) files(dir string) string {
 	}
 	return strings.Join(names, " ")
 }
+
+// drift returns how a site differs from what it should be, in one text.
+func (s *server) drift(spec api.SiteSpec) string { return strings.Join(s.status(spec).Drift, "\n") }
 
 func (s *server) cronUnits() []string {
 	s.t.Helper()
@@ -216,6 +220,97 @@ func TestCronApplyRemovesWhatIsGone(t *testing.T) {
 	s.mustApplyCron(spec)
 	if got := s.files("/etc/simple-panel/cron/" + other.User.String()); got != "3.command 3.json" || len(s.cronUnits()) != 1 {
 		t.Errorf("the other site has %q and the units %q", got, s.cronUnits())
+	}
+}
+
+// The agent can stop at any moment while it deletes a job. Whatever is left must still be
+// found, and nothing may take the job for one that the site has.
+func TestCronDeletionThatWasCutOff(t *testing.T) {
+	const records = "/etc/simple-panel/cron/"
+	readOnly := func(s *server, dir string) (restore func()) {
+		if err := os.Chmod(s.at(dir), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		return func() { os.Chmod(s.at(dir), 0o755) }
+	}
+	for name, cut := range map[string]func(s *server) (restore func()){
+		"stop":          func(s *server) func() { s.fail["systemctl stop"] = "cut off"; return func() { clear(s.fail) } },
+		"unit":          func(s *server) func() { return readOnly(s, unitDir) },
+		"daemon-reload": func(s *server) func() { s.fail["daemon-reload"] = "cut off"; return func() { clear(s.fail) } },
+	} {
+		for _, others := range []bool{true, false} {
+			for _, again := range []string{"the change", "the site"} {
+				s := cronServer(t)
+				spec := phpSite(t, "a.test")
+				s.apply(spec)
+				user := spec.User.String()
+				gone, stays := cronJob(t, 3, "*/5 * * * *", secretCommand, true), cronJob(t, 4, "@daily", "true", true)
+				var kept []api.CronJob
+				want := "-"
+				if others {
+					kept, want = []api.CronJob{stays}, "4.command 4.json"
+				}
+				s.mustApplyCron(spec, append(slices.Clone(kept), gone)...)
+				restore := cut(s)
+				err := s.applyCron(spec, kept...)
+				restore()
+				if err == nil {
+					t.Fatalf("%s: it was not cut off", name)
+				}
+				what := fmt.Sprintf("%s, others %v, then %s", name, others, again)
+				if jobs, err := s.loadCronJobs(user); err != nil || !slices.Equal(jobs, kept) {
+					t.Errorf("%s: jobs %+v, %v", what, jobs, err)
+				}
+				if drift := s.drift(spec); !strings.Contains(drift, "cron job 3") {
+					t.Errorf("%s: nobody sees it: %q", what, drift)
+				}
+				if again == "the site" {
+					s.apply(spec)
+				} else {
+					s.mustApplyCron(spec, kept...)
+				}
+				if got := s.files(records + user); got != want {
+					t.Errorf("%s: records %q, want %q", what, got, want)
+				}
+				if units := s.cronUnits(); len(units) != len(kept) {
+					t.Errorf("%s: units %q", what, units)
+				}
+				for path, content := range s.snapshot() {
+					if strings.Contains(content, "MARKER") {
+						t.Errorf("%s: %s has the command", what, path)
+					}
+				}
+				if drift := s.drift(spec); drift != "" {
+					t.Errorf("%s: still %q", what, drift)
+				}
+			}
+		}
+	}
+}
+
+// Earlier versions deleted the record first.
+func TestCronFilesWithoutARecordAreFound(t *testing.T) {
+	for _, jobs := range [][]api.CronJob{nil, {cronJob(t, 4, "@daily", "true", true)}} {
+		s := cronServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		dir := "/etc/simple-panel/cron/" + spec.User.String()
+		s.mustApplyCron(spec, append(slices.Clone(jobs), cronJob(t, 3, "@daily", secretCommand, true))...)
+		for _, path := range []string{dir + "/3.json", unitDir + "/" + cronUnit(spec.User.String(), 3)} {
+			if err := os.Remove(s.at(path)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if drift := s.drift(spec); !strings.Contains(drift, "cron job 3") {
+			t.Errorf("nobody sees it: %q", drift)
+		}
+		s.apply(spec)
+		if got := s.files(dir); strings.Contains(got, "3.") {
+			t.Errorf("records %q", got)
+		}
+		if drift := s.drift(spec); drift != "" {
+			t.Errorf("drift %q", drift)
+		}
 	}
 }
 
