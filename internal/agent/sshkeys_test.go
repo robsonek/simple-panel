@@ -1477,7 +1477,9 @@ func TestShellOnlyWhileTheRunningServerKnowsTheSites(t *testing.T) {
 			spec, key := staticSite(t, "a.test"), siteKey(t, "Ola", keyOfOla)
 			without := staticSite(t, "b.test")
 			s.apply(spec)
-			s.apply(without)
+			if what == "the agent starts" {
+				s.apply(without)
+			}
 			s.mustApplyKeys(spec, key)
 			time.Sleep(15 * time.Millisecond)
 			tt.happens(s)
@@ -1513,24 +1515,17 @@ func TestShellOnlyWhileTheRunningServerKnowsTheSites(t *testing.T) {
 			if left := s.files(unfinishedDir); left != "" && left != "-" && !strings.Contains(name, "gone") {
 				t.Errorf("%s: markers %q", where, left)
 			}
-		}
-		// The page says why.
-		s := newSSHServer(t)
-		spec := staticSite(t, "a.test")
-		s.apply(spec)
-		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
-		time.Sleep(15 * time.Millisecond)
-		tt.happens(s)
-		s.watchSSH(t.Context())
-		if name == "the files are broken, not read" {
-			continue // the status cannot be asked for then
-		}
-		problem := s.keysStatus(spec).Problem
-		if (problem == "") != (tt.says == "") || !strings.Contains(problem, tt.says) || !tt.looped && !strings.Contains(problem, "nobody can log in to this site") {
-			t.Errorf("%s: the page says %q", name, problem)
-		}
-		if drift := strings.Join(s.status(spec).Drift, "\n"); !tt.looped && drift == "" {
-			t.Errorf("%s: the site looks right", name)
+			// The page says why, unless nobody can ask for the status.
+			if what != "the loop" || name == "the files are broken, not read" {
+				continue
+			}
+			problem := s.keysStatus(spec).Problem
+			if (problem == "") != (tt.says == "") || !strings.Contains(problem, tt.says) || !tt.looped && !strings.Contains(problem, "nobody can log in to this site") {
+				t.Errorf("%s: the page says %q", name, problem)
+			}
+			if drift := strings.Join(s.status(spec).Drift, "\n"); !tt.looped && drift == "" {
+				t.Errorf("%s: the site looks right", name)
+			}
 		}
 	}
 }
