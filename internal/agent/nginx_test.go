@@ -287,7 +287,7 @@ func TestUpdateBringsTheSitesUpToDate(t *testing.T) {
 // Every guess of the password of a site costs nginx a hash. Sites that had a password before
 // there was a limit get it as well, and no others.
 func TestUpdateLimitsGuessesAtProtectedSites(t *testing.T) {
-	const limit = "    limit_req zone=site_passwords burst=400 delay=200;\n"
+	const limit = "    limit_req zone=site_passwords burst=1200 delay=200;\n"
 	s := newServer(t)
 	s.running[nginxService] = true
 	plain, protected, edited, commented := staticSite(t, "plain.test"), staticSite(t, "protected.test"), staticSite(t, "edited.test"), staticSite(t, "commented.test")
@@ -315,7 +315,7 @@ func TestUpdateLimitsGuessesAtProtectedSites(t *testing.T) {
 	}
 	s.write(vhostPath(protected.Domain), earlier(protected))
 	s.write(vhostPath(edited.Domain), strings.Replace(earlier(edited), "auth_basic \"Password required\"", "auth_basic \"Only for Ola\"", 1)+"# mine\n")
-	s.write(vhostPath(commented.Domain), strings.Replace(s.read(vhostPath(commented.Domain)), limit, "    # limit_req zone=site_passwords burst=400 delay=200;\n", 1))
+	s.write(vhostPath(commented.Domain), strings.Replace(s.read(vhostPath(commented.Domain)), limit, "    # limit_req zone=site_passwords burst=1200 delay=200;\n", 1))
 	kept := s.read(vhostPath(commented.Domain))
 	conf := s.read(nginxConf)
 	i, j := strings.Index(conf, "    map $http_authorization"), strings.Index(conf, "    limit_req_status 429;\n")

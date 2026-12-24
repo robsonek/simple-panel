@@ -536,55 +536,67 @@ func checkSitePassword(t *testing.T, spec api.SiteSpec, a *agentProcess) {
 		t.Errorf("without a password again: %d", status)
 	}
 	// A site that asks for no password limits nobody, whatever the browser sends.
-	if got := rush(t, strangerIP, 1000, "--user", "bob:guess"); got["200"] != 1000 {
+	if got := rush(t, strangerIP, 4, 250, "--user", "bob:guess"); got["200"] != 1000 {
 		t.Errorf("a site without a password: %v", got)
 	}
 }
 
-// rush sends n requests for a file of a.test as fast as it can, and counts the answers by
-// their status.
-func rush(t *testing.T, from string, n int, args ...string) map[string]int {
+// rush has several people at one address send n requests each for a file of a.test, as fast as
+// they can, and counts the answers by their status.
+func rush(t *testing.T, from string, people, n int, args ...string) map[string]int {
 	t.Helper()
 	server := webIP
 	if strings.Contains(from, ":") {
 		server = "[" + webIPv6 + "]"
 	}
 	args = append(append([]string{"netns", "exec", outside, "/usr/bin/curl", "--silent", "--insecure", "--interface", from,
-		"--resolve", "a.test:443:" + server, "--parallel", "--parallel-immediate", "--parallel-max", "250", "--max-time", "60",
+		"--resolve", "a.test:443:" + server, "--parallel", "--parallel-immediate", "--parallel-max", "250", "--max-time", "90",
 		"--output", "/dev/null", "--write-out", "%{http_code}\n"}, args...), fmt.Sprintf("https://a.test/page.html?[1-%d]", n))
-	out, err := exec.Command("/usr/sbin/ip", args...).Output()
-	if err != nil {
-		t.Errorf("curl from %s: %v", from, err)
-	}
 	counts := map[string]int{}
-	for _, status := range strings.Fields(string(out)) {
-		counts[status]++
+	var mu sync.Mutex
+	var all sync.WaitGroup
+	for range people {
+		all.Go(func() {
+			out, err := exec.Command("/usr/sbin/ip", args...).Output()
+			if err != nil {
+				t.Errorf("curl from %s: %v", from, err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, status := range strings.Fields(string(out)) {
+				counts[status]++
+			}
+		})
 	}
+	all.Wait()
 	return counts
 }
 
 // checkGuesses tries passwords of a.test as fast as it can.
 func checkGuesses(t *testing.T, right string) {
 	t.Helper()
-	if got := rush(t, strangerIP, 1500, "--user", "bob:guess"); got["401"] < 400 || got["429"] < 500 || got["401"]+got["429"] != 1500 {
-		t.Errorf("1500 guesses at once: %v", got)
+	// Ten people behind one address open a page with 100 files.
+	began := time.Now()
+	if got := rush(t, strangerIP, 10, 101, "--user", right); got["200"] != 1010 {
+		t.Errorf("ten people at once: %v", got)
 	}
-	// Somebody else gets a page of many files at once, but not the same visitor right afterwards.
-	if got := rush(t, strangerIP, 300, "--user", right); got["429"] == 0 {
-		t.Errorf("the right password of the same visitor right afterwards: %v", got)
-	}
-	if got := rush(t, cloudIP, 300, "--user", right); got["200"] != 300 {
-		t.Errorf("another visitor: %v", got)
-	}
+	t.Logf("ten people had their pages after %v", time.Since(began).Round(100*time.Millisecond))
+
 	// Whoever has one address of IPv6 has all that begin with the same half.
-	if got := rush(t, strangerIPv6, 1000, "--user", "bob:guess"); got["429"] == 0 {
-		t.Errorf("over IPv6: %v", got)
+	guesses := make(chan map[string]int)
+	go func() { guesses <- rush(t, strangerIPv6, 10, 250, "--user", "bob:guess") }()
+	time.Sleep(3 * time.Second)
+	if got := rush(t, neighbourIP6, 2, 250, "--user", right); got["429"] == 0 {
+		t.Errorf("another address of the same visitor, during the guesses: %v", got)
 	}
-	if got := rush(t, neighbourIP6, 300, "--user", right); got["429"] == 0 {
-		t.Errorf("another address of the same visitor: %v", got)
+	if got := rush(t, cloudIP, 3, 100, "--user", right); got["200"] != 300 {
+		t.Errorf("another visitor, during the guesses: %v", got)
+	}
+	if got := <-guesses; got["401"] < 1000 || got["429"] < 500 || got["401"]+got["429"] != 2500 {
+		t.Errorf("2500 guesses at once: %v", got)
 	}
 	// Without a password there is nothing to guess: a browser asks like that first.
-	if got := rush(t, strangerIP, 1000); got["401"] != 1000 {
+	if got := rush(t, strangerIP, 4, 250); got["401"] != 1000 {
 		t.Errorf("without a password: %v", got)
 	}
 }

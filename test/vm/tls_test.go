@@ -616,6 +616,8 @@ func checkNginxUpdate(t *testing.T) {
 	}
 	guarded.Access.BasicAuth = &api.BasicAuth{User: "bob", Hash: hash.Hash}
 	mustApply(t, guarded)
+	patient := *httpClient
+	patient.Timeout = time.Minute // for those that nginx lets wait
 	guess := func(n int) (refused int) {
 		t.Helper()
 		var mu sync.Mutex
@@ -628,7 +630,7 @@ func checkNginxUpdate(t *testing.T) {
 					return
 				}
 				req.SetBasicAuth("bob", "guess")
-				res, err := httpClient.Do(req)
+				res, err := patient.Do(req)
 				if err != nil {
 					t.Error(err)
 					return
@@ -710,7 +712,10 @@ func checkNginxUpdate(t *testing.T) {
 	// it since.
 	checkHealthy(t, old)
 	checkHealthy(t, guarded)
-	eventually(t, "nginx refuses guesses", func() bool { return guess(300)+guess(300)+guess(300) > 0 })
+	settled(t)
+	if n := guess(2000); n < 100 {
+		t.Errorf("%d of 2000 guesses at once were refused", n)
+	}
 	mustDelete(t, guarded)
 
 	// nginx really uses the new files: it serves that site and a new one.

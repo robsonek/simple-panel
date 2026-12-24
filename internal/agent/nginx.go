@@ -202,25 +202,26 @@ func (a *Agent) lostProxies(resolvers []string) ([]string, error) {
 	return sites, err
 }
 
-// eachSpec calls f with the last applied spec of every site.
+// eachSpec calls f with the last applied spec of every site. If one cannot be read, it goes on
+// with the others and returns the error afterwards.
 func (a *Agent) eachSpec(f func(api.SiteSpec)) error {
 	entries, err := os.ReadDir(a.at(specDir))
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, entry := range entries {
 		if filepath.Ext(entry.Name()) != ".json" {
 			continue // a temporary file
 		}
 		spec, err := a.loadSpec(filepath.Join(specDir, entry.Name()))
 		if err != nil {
-			return err
-		}
-		if spec != nil {
+			errs = append(errs, err)
+		} else if spec != nil {
 			f(*spec)
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // presentResolvers returns the name servers in a main configuration of nginx that
@@ -579,9 +580,12 @@ var (
 
 	// passwordLine is followed by passwordLimit since there is one.
 	passwordLine    = regexp.MustCompile(`(?m)^    auth_basic_user_file ` + regexp.QuoteMeta(passwordDir) + `/[^/;\s]+;\n`)
-	passwordComment = "    # Requests of one visitor with a password: a page may have 200 files at once. After that\n" +
-		"    # there are 50 a second, and whoever sends more gets status 429.\n"
-	passwordLimit = passwordComment + "    limit_req zone=site_passwords burst=400 delay=200;\n"
+	passwordComment = "    # Requests of one visitor with a password. nginx answers 200 at once and then 50 a second,\n" +
+		"    # which is what bounds the time that it spends on guesses. Up to 1000 more wait, and the\n" +
+		"    # rest gets status 429. That is enough for ten people behind one address who open a page\n" +
+		"    # with 100 files at the same moment: the last of these files comes after 16 seconds. It\n" +
+		"    # costs up to 1000 of the 16384 connections of a worker for as long as somebody goes on.\n"
+	passwordLimit = passwordComment + "    limit_req zone=site_passwords burst=1200 delay=200;\n"
 )
 
 // withPresentLimits returns a virtual host with the limits of this version in the place of
