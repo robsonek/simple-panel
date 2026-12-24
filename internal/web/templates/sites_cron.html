@@ -29,12 +29,12 @@
   <div class="card-body">
     <h2 id="list-title">Cron jobs</h2>
     <p>Jobs run as <code>{{.Spec.User}}</code> in <code>{{$tab.Dir}}</code> with bash.{{with $tab.PHP}} <code>php</code> is PHP {{.}}, the version of this site.{{end}} A job that is still running is not started again. Disabling or changing a job does not stop a run that is going on; a running job has a Stop button.</p>
-    <p>Schedules are in the time zone of the server{{if $tab.Zone}}, <strong>{{$tab.Zone}}</strong>{{else if not $tab.Unknown}}, which could not be determined{{end}}.</p>
+    <p>Schedules and the times of the runs are in the time zone of the server{{if $tab.Zone}}, <strong>{{$tab.Zone}}</strong>{{else if not $tab.Unknown}}, which could not be determined{{end}}.</p>
     <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
     {{if not $tab.Jobs}}<p class="mt-3 mb-0">{{if $tab.Unlisted}}The panel knows no cron jobs of this site, but the server has some, see below.{{else if $tab.Unknown}}The panel knows no cron jobs of this site.{{else}}This site has no cron jobs.{{end}}</p>{{end}}
   </div>
   {{if $tab.Jobs -}}
-  <ul class="entries">
+  <ul class="entries" data-times="server">
     {{range $tab.Jobs -}}
     <li>
       <code class="cron-command">{{.Shown}}</code>
@@ -90,7 +90,7 @@
     <h2 id="unlisted-title">Only on the server</h2>
     <p class="mb-0">The server has {{if eq (len $tab.Unlisted) 1}}a cron job of this site that the panel does not know, and it goes{{else}}cron jobs of this site that the panel does not know, and they go{{end}} on running. This happens if the panel was installed again, or if a deletion did not finish. To change such a job, add it below and delete the one here.</p>
   </div>
-  <ul class="entries">
+  <ul class="entries" data-times="server">
     {{range $tab.Unlisted -}}
     <li>
       <code class="cron-command">{{.Shown}}</code>

@@ -246,7 +246,7 @@ func (h *health) aboutCertificates(now time.Time) {
 			w.Title, w.Text = what+" has expired", "Browsers warn everybody who opens it."
 		case left < soonExpired:
 			w.Kind = "warning"
-			w.Title, w.Text = what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006"), "One from Let's Encrypt should have been renewed long before that. One that you have uploaded needs a new one from you."
+			w.Title, w.Text = what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC"), "One from Let's Encrypt should have been renewed long before that. One that you have uploaded needs a new one from you."
 		default:
 			continue
 		}
@@ -312,7 +312,7 @@ func (h *health) aboutUpdates(now time.Time) {
 	switch {
 	// If only some of them could not be read, that is said above.
 	case !u.Tried.IsZero() && now.Sub(u.Tried) > staleLists:
-		add("warning", "Updates have not been looked for since "+u.Tried.UTC().Format("2 Jan 2006"), "What is pending may therefore not be all.")
+		add("warning", "Updates have not been looked for since "+u.Tried.UTC().Format("2 Jan 2006, 15:04 UTC"), "What is pending may therefore not be all.")
 	case u.Tried.IsZero() && h.Server != nil && now.Sub(h.Server.Started) > day:
 		add("warning", "Updates were never looked for", "What is pending may therefore not be all.")
 	}

@@ -63,7 +63,7 @@ func summarizeTLS(state api.TLSState, err error, now time.Time) tlsSummary {
 	case cert.Source == api.TLSSelfSigned:
 		return tlsSummary{Label: "Self-signed", Class: "status-secondary", Text: "The site has a self-signed certificate, so browsers warn about https."}
 	case !now.Before(cert.NotAfter):
-		return tlsSummary{Label: "Expired", Class: "status-red", Text: "The certificate expired on " + cert.NotAfter.UTC().Format("2 Jan 2006") + ", so browsers warn about https."}
+		return tlsSummary{Label: "Expired", Class: "status-red", Text: "The certificate expired on " + cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC") + ", so browsers warn about https."}
 	}
 	complete := true
 	for _, name := range state.Names {
@@ -72,13 +72,13 @@ func summarizeTLS(state api.TLSState, err error, now time.Time) tlsSummary {
 	own := cert.Source == api.TLSCustom
 	switch {
 	case cert.NotAfter.Sub(now) < expiresSoon:
-		text := "The certificate expires on " + cert.NotAfter.UTC().Format("2 Jan 2006")
+		text := "The certificate expires on " + cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC")
 		if own {
 			return tlsSummary{Label: "Expires soon", Class: "status-orange", Text: text + ". Upload a new one before that."}
 		}
 		return tlsSummary{Label: "Expires soon", Class: "status-orange", Text: text + " and was not renewed yet, although it should have been."}
 	case own:
-		return tlsSummary{Label: "Your certificate", Class: "status-green", Text: "The site has the certificate that you uploaded. It expires on " + cert.NotAfter.UTC().Format("2 Jan 2006") + ", and nobody renews it but you."}
+		return tlsSummary{Label: "Your certificate", Class: "status-green", Text: "The site has the certificate that you uploaded. It expires on " + cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC") + ", and nobody renews it but you."}
 	case !complete:
 		return tlsSummary{Label: "Incomplete", Class: "status-orange", Text: "The certificate from Let's Encrypt does not cover all names of the site yet."}
 	}

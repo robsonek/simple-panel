@@ -526,7 +526,7 @@ func (a *Agent) runBackup(ctx context.Context, req api.BackupRun, p rpc.Progress
 		s.Manual = slices.DeleteFunc(s.Manual, func(t time.Time) bool { return a.now().Sub(t) >= time.Hour })
 		if len(s.Manual) >= api.MaxManualBackups {
 			next := s.Manual[0].Add(time.Hour)
-			return rpc.Conflict(fmt.Sprintf("%d backups were started within the last hour, which is the most that is possible from the panel. The next one can start at %s", len(s.Manual), next.UTC().Format("15:04 UTC")))
+			return rpc.Conflict(fmt.Sprintf("%d backups were started within the last hour, which is the most that is possible from the panel. The next one can start at %s", len(s.Manual), next.UTC().Format("2 Jan 2006, 15:04 UTC")))
 		}
 		s.Manual = append(s.Manual, a.now())
 		return nil

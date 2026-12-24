@@ -103,7 +103,7 @@ func readCertificate(certificate, key, domain string, now time.Time) (uploaded, 
 	case leaf.IsCA && len(leaf.DNSNames) == 0:
 		return refuse("certificate", "This is the certificate of an authority, not one for a website.")
 	case now.After(leaf.NotAfter):
-		return refuse("certificate", "This certificate expired on %s.", leaf.NotAfter.UTC().Format("2 Jan 2006"))
+		return refuse("certificate", "This certificate expired on %s.", leaf.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC"))
 	case now.Before(leaf.NotBefore):
 		return refuse("certificate", "This certificate is not valid before %s.", leaf.NotBefore.UTC().Format("2 Jan 2006, 15:04 UTC"))
 	case len(leaf.ExtKeyUsage) > 0 && !slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageServerAuth) && !slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageAny):

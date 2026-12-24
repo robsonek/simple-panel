@@ -575,17 +575,17 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 		return false, "", err
 	}
 	if until := blockedUntil(r.recent(a.now()), maxFailures); !until.IsZero() {
-		return false, fmt.Sprintf("%d orders have failed within an hour. The next one is possible at %s. The last one: %s", maxFailures, until.UTC().Format("15:04 UTC"), r.Error), nil
+		return false, fmt.Sprintf("%d orders have failed within an hour. The next one is possible at %s. The last one: %s", maxFailures, until.UTC().Format("2 Jan 2006, 15:04 UTC"), r.Error), nil
 	}
 	all, err := a.serverAttempts()
 	if err != nil {
 		return false, "", err
 	}
 	if until := blockedUntil(all, maxServerFailures); !until.IsZero() {
-		return false, fmt.Sprintf("%d orders of this server have failed within an hour. The next one is possible at %s.", maxServerFailures, until.UTC().Format("15:04 UTC")), nil
+		return false, fmt.Sprintf("%d orders of this server have failed within an hour. The next one is possible at %s.", maxServerFailures, until.UTC().Format("2 Jan 2006, 15:04 UTC")), nil
 	}
 	if until := r.nextByItself(a.now()); when == byItself && !until.IsZero() {
-		return false, "The last order failed. The next one is at " + until.UTC().Format("15:04 UTC") + ".", nil
+		return false, "The last order failed. The next one is at " + until.UTC().Format("2 Jan 2006, 15:04 UTC") + ".", nil
 	}
 
 	setup, err := a.panelSetup()

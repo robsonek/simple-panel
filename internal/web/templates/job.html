@@ -50,8 +50,9 @@
   <div class="card-body">
     <h2>Log</h2>
     {{if .Log -}}
+    <p class="mb-2">Times are in <span data-zone>UTC</span>.</p>
     <ol class="job-log">
-      {{range .Log}}<li><time datetime="{{machine .At}}">{{clock .At}}</time> <span>{{.Text}}</span></li>
+      {{range .Log}}<li><time datetime="{{machine .At}}" data-clock>{{clock .At}}</time> <span>{{.Text}}</span></li>
       {{end -}}
     </ol>
     {{- else -}}

@@ -615,7 +615,7 @@ func TestOnlyThreeFailedOrdersPerHour(t *testing.T) {
 	again := New(s)
 	again.root, again.owner, again.lookup, again.addresses, again.fetch, again.now = s.root, s.owner, s.lookup, s.addresses, s.fetch, s.now
 	_, err := again.issueTLS(t.Context(), api.SiteRef{Domain: spec.Domain}, func(string) {})
-	want := "3 orders have failed within an hour. The next one is possible at " + s.time.Add(time.Hour).UTC().Format("15:04 UTC")
+	want := "3 orders have failed within an hour. The next one is possible at " + s.time.Add(time.Hour).UTC().Format("2 Jan 2006, 15:04 UTC")
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("the fourth: %v, want %q", err, want)
 	}
@@ -680,7 +680,7 @@ func TestLimitForTheWholeServer(t *testing.T) {
 	spec := leSite(t, "a.test")
 	s.records["a.test"] = ownAddress
 	s.apply(spec)
-	want := fmt.Sprintf("%d orders of this server have failed within an hour. The next one is possible at %s", maxServerFailures, s.time.Add(failureWindow).UTC().Format("15:04 UTC"))
+	want := fmt.Sprintf("%d orders of this server have failed within an hour. The next one is possible at %s", maxServerFailures, s.time.Add(failureWindow).UTC().Format("2 Jan 2006, 15:04 UTC"))
 	if _, err := s.issue(spec); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("another site: %v, want %q", err, want)
 	}
