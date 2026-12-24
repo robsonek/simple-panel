@@ -871,3 +871,64 @@ func TestPackageReboot(t *testing.T) {
 	}
 	mustApply(t, spec)
 }
+
+// A site has filled the disk of the server. The part that ext4 keeps for root helps the agent,
+// but not the panel.
+func TestPackageOnAFullDisk(t *testing.T) {
+	spec := installedSite(t)
+	link := setupLink(t)
+	const reserve = "/var/lib/simple-panel/panel/panel.db-reserve"
+	if !becomes(30*time.Second, exists(reserve)) {
+		t.Fatal("the panel has no reserve")
+	}
+	site := "/var/www/" + spec.Domain.String()
+	free := func() (kilobytes int) {
+		fmt.Sscan(strings.Fields(output(t, "/usr/bin/df", "--output=avail", "/var/www"))[1], &kilobytes)
+		return kilobytes
+	}
+	fill := func(name string) {
+		t.Helper()
+		// What fallocate takes needs no room on the disk of the developer.
+		asSite(t, spec, fmt.Sprintf("fallocate -l %dK %s/filler-%s; cat /dev/zero >%s/rest-%s", max(4, free()-50_000), site, name, site, name))
+		if got := free(); got > 0 {
+			t.Fatalf("%d KB are free", got)
+		}
+	}
+	signInPage := func() bool {
+		status, body := panel(t, "GET", "/login", nil)
+		return status == http.StatusOK && strings.Contains(body, "Sign in")
+	}
+	fill("one")
+	// The start needs a little room, for which the reserve goes.
+	output(t, "/usr/bin/systemctl", "restart", serveUnit)
+	eventually(t, "the panel starts on a full disk", signInPage)
+	if status, _ := panel(t, "GET", link, nil); status != http.StatusOK {
+		t.Errorf("setup link: %d", status)
+	}
+	if exists(reserve)() {
+		t.Error("the reserve is still there")
+	}
+
+	// The site takes that as well.
+	output(t, "/usr/bin/systemctl", "stop", serveUnit)
+	fill("two")
+	output(t, "/usr/bin/systemctl", "start", serveUnit)
+	eventually(t, "the panel says why it does not start", func() bool {
+		status, body := panel(t, "GET", "/sites", nil)
+		return status == http.StatusServiceUnavailable && strings.Contains(body, "The disk of the server is full")
+	})
+	if log := output(t, "/usr/bin/journalctl", "--output=cat", "--unit="+serveUnit); !strings.Contains(log, "the disk is full") {
+		t.Errorf("the journal does not say it:\n%s", log)
+	}
+	if state := status(t, spec); !state.Exists {
+		t.Errorf("the agent says %+v", state)
+	}
+	asSite(t, spec, "rm "+site+"/filler-* "+site+"/rest-*")
+	if !becomes(time.Minute, signInPage) {
+		t.Error("the panel does not come back by itself")
+	}
+	if !becomes(30*time.Second, exists(reserve)) {
+		t.Error("the panel has no reserve again")
+	}
+	checkSite(t, spec)
+}

@@ -320,9 +320,9 @@ delete_clone() {
 # send_files NAME BUILD_DIR copies what the tests need into the guest. A reboot
 # empties /tmp.
 send_files() {
-	# The units are for tests of backups that do not install the package, and backups.md has
-	# the commands that they try.
-	local files=("$2/vm.test" "$2/simple-panel" "$root/packaging/simple-panel-backup.service" "$root/packaging/simple-panel-backup.timer" "$root/docs/backups.md") more
+	# The units are for tests of backups that do not install the package, and the documentation
+	# has the commands that some tests try.
+	local files=("$2/vm.test" "$2/simple-panel" "$root/packaging/simple-panel-backup.service" "$root/packaging/simple-panel-backup.timer" "$root/docs/backups.md" "$root/docs/php-without-sury.md") more
 	for more in simple-panel_old.deb simple-panel_new.deb repos.tar pebble pebble-challtestsrv versitygw; do
 		[ ! -f "$2/$more" ] || files+=("$2/$more")
 	done

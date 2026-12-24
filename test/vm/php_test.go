@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -519,4 +520,76 @@ func TestPHPUpgradeWithAHangingPHP(t *testing.T) {
 	if out, err := exec.Command("/usr/bin/pgrep", "--full", "sleep 1000").CombinedOutput(); err == nil {
 		t.Errorf("the test of PHP still runs: %s", out)
 	}
+}
+
+// Sury has stopped working for good. The commands are those of docs/php-without-sury.md.
+func TestPHPUpgradeToDebianWithoutSury(t *testing.T) {
+	panelWithWeb(t)
+	docs, err := os.ReadFile("/tmp/php-without-sury.md") // run.sh puts it there
+	if err != nil {
+		t.Fatal(err)
+	}
+	var blocks []string
+	for _, m := range regexp.MustCompile("(?ms)^ *```sh\n(.*?)^ *```$").FindAllStringSubmatch(string(docs), -1) {
+		blocks = append(blocks, m[1])
+	}
+	run := func(want string, parts ...string) {
+		t.Helper()
+		var script string
+		for _, part := range parts {
+			i := slices.IndexFunc(blocks, func(block string) bool { return strings.Contains(block, part) })
+			if i < 0 {
+				t.Fatalf("the documentation has no commands with %q", part)
+			}
+			script += blocks[i]
+		}
+		// Nobody is there who answers apt.
+		script = strings.ReplaceAll(script, "sudo apt install ", "sudo DEBIAN_FRONTEND=noninteractive apt-get -y install ")
+		out, err := exec.CommandContext(t.Context(), "/bin/bash", "-c", script).CombinedOutput()
+		t.Logf("$ %s\n%s", script, out)
+		if err != nil || !strings.Contains(string(out), want) {
+			t.Fatalf("%v, want %q", err, want)
+		}
+	}
+
+	spec := phpSpec(t, "a.test", "8.4")
+	mustApply(t, spec)
+	put(t, spec, "public/index.php", `<?php echo PHP_VERSION, " "; $all = get_loaded_extensions(); sort($all); echo implode(",", $all);`)
+	answersPHP(t, spec, "8.4")
+	extensions := func() string {
+		t.Helper()
+		a, err := request("http://a.test/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, all, _ := strings.Cut(a.body, " ")
+		return all
+	}
+	before := extensions()
+	for _, version := range []string{"8.3", "8.5"} {
+		if _, err := call[struct{}](t, api.OpPHPRemove, api.PHPRef{Version: parse(t, ident.ParsePHPVersion, version)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refreshed(t)
+	unit := fpmUnit(spec) + ".service"
+	pids := mainPIDs(t, unit)
+
+	run("", "mv /etc/apt/sources.list.d/simple-panel-sury.sources")
+	run("php8.4-fpm", "sury=$(", "--allow-downgrades")
+	for _, line := range strings.Split(output(t, "/usr/bin/dpkg-query", "-W", "-f", "${db:Status-Status} ${Package} ${Version}\n"), "\n") {
+		if strings.HasPrefix(line, "installed ") && strings.Contains(line, "debsuryorg") {
+			t.Errorf("left from Sury: %s", line)
+		}
+	}
+	if got := version(t, "php8.4-fpm"); !strings.Contains(got, "deb13") {
+		t.Errorf("PHP is %s", got)
+	}
+	refreshed(t)
+	restarted(t, pids, unit)
+	answersPHP(t, spec, "8.4")
+	if after := extensions(); after != before {
+		t.Errorf("extensions before\n%s\nafter\n%s", before, after)
+	}
+	checkHealthy(t, spec)
 }
