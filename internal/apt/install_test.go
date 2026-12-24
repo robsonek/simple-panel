@@ -640,6 +640,25 @@ func TestInstallDoesNotHideWhatWasCutOff(t *testing.T) {
 	}
 }
 
+// The lists or the packages change after the plan, and more would go than the job has said.
+func TestRemoveRemovesOnlyWhatItSays(t *testing.T) {
+	s := newSystem(t)
+	s.installed = []string{"php8.3-fpm"}
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if args[0] == "-s" {
+			return answer("Remv php8.3-fpm [8.3.1]\n")
+		}
+		if err := hooked(t, args, nil, "php8.3-fpm", "own-tool"); err != nil {
+			return exit(100, "E: Failure running script: "+err.Error())
+		}
+		t.Error("something else is gone")
+		return sysrun.Result{}, nil
+	}
+	if err := Remove(t.Context(), s.fake, nil, "php8.3-fpm"); err == nil || !strings.Contains(err.Error(), "apt would also remove own-tool") {
+		t.Errorf("%v", err)
+	}
+}
+
 // Something that stays can need one of several packages. If the one that it has goes, apt installs
 // another one, which nobody has asked for.
 func TestRemoveInstallsNothing(t *testing.T) {

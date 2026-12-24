@@ -31,7 +31,7 @@ var guardDir = "/run"
 // allowance is what an apt-get may do besides installing again what is there in the same version.
 type allowance struct {
 	Updates []Update // with their versions, new packages included
-	Removed []string // packages that go, with those that need them. Without any, nothing may go
+	Removed []string // packages that may go, with those that need them
 }
 
 // guarded has run start apt-get with these arguments so that it does no more than is allowed.
@@ -88,8 +88,8 @@ func CheckPlan(in io.Reader, dir string) error {
 	if err != nil {
 		return err
 	}
-	if len(removed) > 0 && len(allowed.Removed) == 0 {
-		return fmt.Errorf("apt would remove %s", strings.Join(removed, ", "))
+	if more := slices.DeleteFunc(removed, func(name string) bool { return slices.Contains(allowed.Removed, name) }); len(more) > 0 {
+		return fmt.Errorf("apt would also remove %s", strings.Join(more, ", "))
 	}
 	more, ok := errors.AsType[*MoreNeededError](onlyThese(plan, allowed.Updates))
 	if !ok {
