@@ -108,6 +108,7 @@ func TestTheDashboardWarns(t *testing.T) {
 		}, "/backups", []string{"no backup was ever made"}},
 		{"failed backup", func(p *serverPanel, _ store.Site) { p.backups.Places[1].Error = "the bucket is gone" }, "/backups", []string{"Remote", "the bucket is gone"}},
 		{"damaged backup", func(p *serverPanel, _ store.Site) { p.backups.Places[1].CheckError = "pack 12 is damaged" }, "/backups", []string{"pack 12 is damaged"}},
+		{"nothing expires", func(p *serverPanel, _ store.Site) { p.backups.Places[1].ExpiryError = "the clock is wrong" }, "/backups", []string{"Remote", "no old one is deleted", "the clock is wrong."}},
 		{"no remote", func(p *serverPanel, _ store.Site) { p.backups.Places = p.backups.Places[:1] }, "/backups", []string{"only on this server"}},
 		{"no schedule", func(p *serverPanel, _ store.Site) { p.backups.Next = time.Time{} }, "/backups", []string{"No backup is scheduled"}},
 
@@ -125,7 +126,7 @@ func TestTheDashboardWarns(t *testing.T) {
 		}, "/sites/%d/tls", []string{"a.example has no trusted certificate"}},
 		{"certificate of the panel", func(p *serverPanel, _ store.Site) { p.certs.Certificates[0].NotAfter = p.time.Add(24 * time.Hour) }, "", []string{"certificate of the panel", "sudo simple-panel setup"}},
 
-		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server", []string{"85%", "/"}},
+		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server", []string{"85%", "/", "backups on this server stop"}},
 		{"PHP", func(p *serverPanel, _ store.Site) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); fresh(p) }, "/sites/%d/settings", []string{"a.example", "PHP 8.4 has had no security fixes since 31 Dec 2028"}},
 		{"a job that failed", func(p *serverPanel, site store.Site) {
 			p.submitApply(site)

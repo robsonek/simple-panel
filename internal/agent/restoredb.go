@@ -154,7 +154,7 @@ func (a *Agent) fetchDatabase(ctx context.Context, r *repository, snap snapshot,
 		return err
 	}
 
-	watched, stop := a.watchSpace(ctx, "/var/lib")
+	watched, stop := a.watchSpace(ctx, reserve, "/var/lib")
 	defer stop()
 	err := a.fromSnapshot(watched, r, []string{snap.ID, sandboxDatabases + "/" + databaseDump(db.Name.String())}, func(ctx context.Context, in io.Reader) error {
 		dump := &dumpReader{in: in, hash: sha256.New()}

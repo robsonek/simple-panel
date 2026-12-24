@@ -306,6 +306,11 @@ func describeBackup(snap api.BackupSnapshot) siteBackup {
 	case api.BackupBeforeDeletion:
 		b.Remark = "Before a deletion"
 	}
+	if snap.Lacking {
+		// MariaDB did not have it any more then.
+		b.Remark = strings.TrimPrefix(b.Remark+", lacks a database", ", ")
+		b.Remark = strings.ToUpper(b.Remark[:1]) + b.Remark[1:]
+	}
 	return b
 }
 
@@ -432,7 +437,7 @@ func (s *server) backupOf(ctx context.Context, job store.Job) (about bool, site 
 // afterDeletion says what remains of a site once it is deleted.
 func (s *server) afterDeletion(ctx context.Context, site store.Site) string {
 	list, err := s.backupList(ctx, nil)
-	const first = "A last backup is made first. If that fails, nothing is deleted. "
+	const first = "A last backup is made first. If that fails, nothing is deleted. What the site writes after that backup has begun, until the site is stopped, may not be in it. "
 	restore := "Until then it can be brought back on the server with: sudo simple-panel backup restore --site " + site.Spec.Domain.String()
 	switch {
 	case err != nil:

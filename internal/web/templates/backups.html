@@ -28,6 +28,7 @@
 {{if .Stale}}<div class="alert alert-danger" role="alert"><strong>{{.Title}}:</strong> {{.Stale}}{{with .Error}} The last attempt did not succeed: <span class="multiline">{{.}}</span>{{end}}</div>
 {{- else if .Error}}<div class="alert alert-warning" role="status"><strong>{{.Title}}:</strong> the last backup is not complete: <span class="multiline">{{.Error}}</span></div>{{end}}
 {{if .CheckError}}<div class="alert alert-danger" role="alert"><strong>{{.Title}}:</strong> the last check has found a problem, so backups there may be damaged: <span class="multiline">{{.CheckError}}</span></div>{{end}}
+{{if .ExpiryError}}<div class="alert alert-warning" role="status"><strong>{{.Title}}:</strong> new backups are made, but no old one is deleted at present, so they need more and more space: <span class="multiline">{{.ExpiryError}}</span></div>{{end}}
 {{- end}}
 <section class="card form-card mb-3" aria-labelledby="places-title">
   <div class="card-body">
@@ -94,7 +95,7 @@
     <p>These are not possible in the panel, so that nobody who gets into it can harm the backups. Log in over SSH and run them there.</p>
     <ul class="entries">
       <li><p class="mb-1">Add or change the remote place:</p><code>sudo simple-panel backup setup</code></li>
-      <li><p class="mb-1">Keep backups for another time, at least 3 days:</p><code>sudo simple-panel backup retention --days {{.List.RetentionDays}}</code></li>
+      <li><p class="mb-1">Keep backups for another time, at least 3 days. This also makes room at once if the disk is full:</p><code>sudo simple-panel backup retention --days {{.List.RetentionDays}}</code></li>
       <li><p class="mb-1">List all backups:</p><code>sudo simple-panel backup list</code></li>
       <li><p class="mb-1">Bring all sites to a new server. Run these there, one after the other. The first asks for the recovery key:</p><code>sudo simple-panel backup setup</code><br><code>sudo simple-panel backup restore --all</code></li>
     </ul>

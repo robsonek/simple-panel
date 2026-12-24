@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -133,6 +134,8 @@ type repository struct {
 	remote   *RemoteConfig // nil for the local one
 	// For SFTP, files of root.
 	key, knownHosts string
+	// broken is why nothing can be done there, because the settings cannot be read.
+	broken error
 }
 
 // Address is where the backups go, in the notation of restic. It has nothing secret.
@@ -174,7 +177,8 @@ func (r *repository) hide(message string) string {
 
 func (a *Agent) readKey(path string) (string, error) {
 	data, err := os.ReadFile(a.at(path))
-	key := strings.TrimSpace(string(data))
+	// Somebody may have typed it, to use the repository of an earlier server.
+	key := NormalizeRecoveryKey(string(data))
 	if err == nil && key == "" {
 		err = fmt.Errorf("%s is empty", path)
 	}
@@ -186,17 +190,27 @@ func (a *Agent) localRepository() (*repository, error) {
 	return &repository{place: api.BackupLocal, password: key}, err
 }
 
-// remoteRepository returns nil if none is set up.
-func (a *Agent) remoteRepository() (*repository, error) {
+// remoteRepository returns nil if none is set up. If its settings cannot be read, it is
+// broken, and everything that opens it says so: that must not stop the local backups.
+func (a *Agent) remoteRepository() *repository {
 	config := new(RemoteConfig)
-	if ok, err := a.readJSON(remotePath, config); err != nil || !ok {
-		return nil, err
+	r := &repository{place: api.BackupRemote, remote: config, key: sftpKeyPath, knownHosts: sftpHostsPath}
+	ok, err := a.readJSON(remotePath, config)
+	if err == nil && !ok {
+		return nil
 	}
-	if err := config.Check(); err != nil {
-		return nil, fmt.Errorf("%s: %w", remotePath, err)
+	if err == nil {
+		if err = config.Check(); err != nil {
+			err = fmt.Errorf("%s: %w", remotePath, err)
+		}
 	}
-	key, err := a.readKey(remoteKeyPath)
-	return &repository{place: api.BackupRemote, password: key, remote: config, key: sftpKeyPath, knownHosts: sftpHostsPath}, err
+	if err == nil {
+		r.password, err = a.readKey(remoteKeyPath)
+	}
+	if err != nil {
+		r.broken = fmt.Errorf("its settings cannot be read. Run \"sudo simple-panel backup setup\" again: %w", err)
+	}
+	return r
 }
 
 // repositories returns the local repository and, if there is one, the remote one.
@@ -208,11 +222,10 @@ func (a *Agent) repositories() ([]*repository, error) {
 	if err != nil {
 		return nil, err
 	}
-	remote, err := a.remoteRepository()
-	if err != nil || remote == nil {
-		return []*repository{local}, err
+	if remote := a.remoteRepository(); remote != nil {
+		return []*repository{local, remote}, nil
 	}
-	return []*repository{local, remote}, nil
+	return []*repository{local}, nil
 }
 
 // repositoriesAt returns the repository in one place, or all if that is empty.
@@ -257,7 +270,7 @@ type source struct{ path, as string }
 // guess, and the parent of that cannot be listed through a link, because restic does
 // not follow one at the end of a path.
 func (a *Agent) resticCommand(r *repository, sources []source, args ...string) sysrun.Cmd {
-	sandbox := append(emptySandbox(), "--cap-add", "CAP_DAC_READ_SEARCH", "--bind", a.at(resticTempDir), "/tmp")
+	sandbox := append(emptySandbox(), "--hostname", a.lockName(), "--cap-add", "CAP_DAC_READ_SEARCH", "--bind", a.at(resticTempDir), "/tmp")
 	env := []string{"RESTIC_PASSWORD=" + r.password, "TMPDIR=/tmp", "HOME=/tmp", "RESTIC_PROGRESS_FPS=0.05"}
 	run := []string{resticProgram, "-r", r.address(), "--retry-lock", retryLock}
 	if r.remote == nil {
@@ -345,9 +358,13 @@ const (
 	repositoryOtherKey                        // the password is wrong
 )
 
-// probe finds out whether a repository can be opened. The error is nil only if it can.
+// probe finds out whether a repository can be opened. The error is nil only if it can. A
+// lock is no obstacle, see backuplocks.go.
 func (a *Agent) probe(ctx context.Context, r *repository) (repositoryState, error) {
-	_, err := a.restic(ctx, r, probeTimeout, "cat", "config")
+	if r.broken != nil {
+		return repositoryUnknown, r.broken
+	}
+	_, err := a.restic(ctx, r, probeTimeout, "cat", "config", "--no-lock")
 	var exit *sysrun.ExitError
 	switch {
 	case err == nil:
@@ -370,26 +387,6 @@ func (a *Agent) lockRepository(ctx context.Context, r *repository, how int, wait
 		err = fmt.Errorf("%s is busy with something else", r.title())
 	}
 	return release, err
-}
-
-// clearLocks removes locks of restic that a killed process has left behind.
-func (a *Agent) clearLocks(ctx context.Context, r *repository) error {
-	if r.appendOnly() {
-		return nil
-	}
-	args := []string{"unlock"}
-	if r.remote == nil {
-		// Only this server uses it, so with the lock nobody else is at work. In the
-		// remote one restic removes only those that are old.
-		args = append(args, "--remove-all")
-	}
-	release, err := a.lockRepository(ctx, r, syscall.LOCK_EX, time.Second)
-	if err != nil {
-		return nil // it is in use, and will be cleared another time
-	}
-	defer release()
-	_, err = a.restic(ctx, r, listTimeout, args...)
-	return err
 }
 
 // snapshot is a backup of a site or of the panel.
@@ -633,7 +630,9 @@ type resticOutput struct {
 	id      string
 	size    int64
 	leftOut int
-	broken  []string // what could not be read although it is there
+	broken  []string     // what could not be read although it is there
+	moved   atomic.Int64 // changes whenever restic has got further
+	done    [3]int64
 	onBreak func()   // is called at the first of them
 	said    []string // the last other lines
 }
@@ -650,6 +649,10 @@ func (o *resticOutput) read(line string) {
 		Error    struct{ Message string }
 		Snapshot string `json:"snapshot_id"`
 		Size     int64  `json:"total_bytes_processed"`
+		// Of the status, which restic repeats also if it is stuck.
+		Files     int64 `json:"total_files"`
+		FilesDone int64 `json:"files_done"`
+		BytesDone int64 `json:"bytes_done"`
 	}
 	if json.Unmarshal([]byte(line), &m) != nil {
 		if o.said = append(o.said, line); len(o.said) > 20 {
@@ -658,14 +661,21 @@ func (o *resticOutput) read(line string) {
 		return
 	}
 	switch m.Type {
+	case "status":
+		if done := [3]int64{m.Files, m.FilesDone, m.BytesDone}; done != o.done {
+			o.done = done
+			o.moved.Add(1)
+		}
 	case "summary":
 		o.id, o.size = m.Snapshot, m.Size
 	case "error":
 		text := m.Error.Message
 		switch {
 		// A site that works changes all the time. What went while restic was on its
-		// way is not missing in the backup.
-		case strings.HasSuffix(text, "no such file or directory"), strings.HasSuffix(text, "not a directory"), strings.HasSuffix(text, "too many levels of symbolic links"):
+		// way is not missing in the backup, and neither is what has become something else. If
+		// that counted, a site could keep itself from being deleted.
+		case strings.HasSuffix(text, "no such file or directory"), strings.HasSuffix(text, "not a directory"), strings.HasSuffix(text, "too many levels of symbolic links"),
+			strings.HasSuffix(text, "changed type, refusing to archive"):
 		// Longer than any program can use. A site must not be able to keep itself from
 		// being deleted this way.
 		case strings.HasSuffix(text, "file name too long"):
@@ -699,17 +709,33 @@ func (o *resticOutput) result(err error) (savedBackup, error) {
 	return savedBackup{o.id, o.size, o.leftOut}, nil
 }
 
-// save makes a snapshot of sources. If that fails, there is none that anybody would take
-// for a backup.
-func (a *Agent) save(ctx context.Context, r *repository, host string, tags []string, sources []source, exclude ...string) (savedBackup, error) {
-	disks := []string{backupVarDir}
+// disks are the directories to which a backup in a repository writes on this server.
+func (r *repository) disks() []string {
 	if r.remote == nil {
-		disks = append(disks, localRepository)
+		return []string{backupVarDir, localRepository}
 	}
-	for _, disk := range disks {
-		if err := a.needSpace(disk, 0); err != nil {
-			return savedBackup{}, err
+	return []string{backupVarDir}
+}
+
+// roomFor refuses to begin with a backup if a disk is too full for it.
+func (a *Agent) roomFor(r *repository) error {
+	for _, disk := range r.disks() {
+		if err := a.needRoom(disk, 0, r.spareFor()); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// save makes a snapshot of sources. If that fails, there is none that anybody would take
+// for a backup. spent is what its preparation has taken of the time that it may take.
+func (a *Agent) save(ctx context.Context, spent time.Duration, r *repository, host string, tags []string, sources []source, exclude ...string) (savedBackup, error) {
+	if err := a.roomFor(r); err != nil {
+		return savedBackup{}, err
+	}
+	whole, stall, err := a.backupLimits()
+	if err != nil {
+		return savedBackup{}, err
 	}
 	args := []string{"backup", "--json", "--host", host}
 	for _, tag := range tags {
@@ -730,8 +756,6 @@ func (a *Agent) save(ctx context.Context, r *repository, host string, tags []str
 	if err := a.discardSuspects(ctx, r, host); err != nil {
 		return savedBackup{}, err
 	}
-	watched, stop := a.watchSpace(ctx, disks...)
-	defer stop()
 	// Noted while restic still runs: if this process is killed right after it has ended,
 	// nobody else knows that the snapshot lacks files.
 	this := suspect{host, a.now().UTC()}
@@ -740,6 +764,10 @@ func (a *Agent) save(ctx context.Context, r *repository, host string, tags []str
 			slog.Error("a backup that lacks files is not noted", "error", err)
 		}
 	}}
+	limited, why, cancel := withinLimits(ctx, whole, stall, whole-spent, &out.moved)
+	defer cancel()
+	watched, stop := a.watchSpace(limited, r.spareFor(), r.disks()...)
+	defer stop()
 	c := a.resticCommand(r, sources, args...)
 	c.Stdout, c.MergeStderr = out, true
 	_, err = a.run.Run(watched, c)
@@ -750,14 +778,11 @@ func (a *Agent) save(ctx context.Context, r *repository, host string, tags []str
 		return a.discard(context.WithoutCancel(ctx), r, out.id, this)
 	}
 	full := spaceError(watched, err)
-	if full == err && err != nil && ctx.Err() == nil {
+	if full == err && err != nil && limited.Err() == nil {
 		// restic may have filled the disk and failed since watchSpace has last looked.
-		for _, disk := range disks {
-			if tight, ok := errors.AsType[*noSpace](a.needSpace(disk, 0)); ok {
-				// It need not be the reason, above all for a remote repository.
-				full = fmt.Errorf("%w. Also, %w", r.explain(err, strings.Join(out.said, "\n")), tight)
-				break
-			}
+		if tight, ok := errors.AsType[*noSpace](a.roomFor(r)); ok {
+			// It need not be the reason, above all for a remote repository.
+			full = fmt.Errorf("%w. Also, %w", r.explain(err, strings.Join(out.said, "\n")), tight)
 		}
 	}
 	if full != err {
@@ -765,6 +790,9 @@ func (a *Agent) save(ctx context.Context, r *repository, host string, tags []str
 		release()
 		release = func() {}
 		return savedBackup{}, errors.Join(err, a.dropUnfinished(r))
+	}
+	if slow, ok := errors.AsType[*slowError](why(err)); ok {
+		return savedBackup{}, errors.Join(slow, discard())
 	}
 	saved, err := out.result(err)
 	if err != nil {
@@ -779,7 +807,8 @@ func (a *Agent) dropUnfinished(r *repository) error {
 	if r.remote != nil {
 		return nil // only the cache was on this server
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
+	// If it is stopped, what it should remove stays.
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
 	if err := a.clearLocks(ctx, r); err != nil {
 		return err
@@ -789,7 +818,7 @@ func (a *Agent) dropUnfinished(r *repository) error {
 		return err
 	}
 	defer release()
-	_, err = a.restic(ctx, r, listTimeout, "prune", "--max-unused", "unlimited")
+	_, err = a.restic(ctx, r, checkTimeout, "prune", "--max-unused", "unlimited")
 	return err
 }
 
@@ -825,7 +854,7 @@ func (a *Agent) fromSnapshot(ctx context.Context, r *repository, args []string, 
 	out, in := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		c := a.resticCommand(r, nil, append([]string{"dump"}, args...)...)
+		c := a.resticCommand(r, nil, append([]string{"dump", "--no-lock"}, args...)...)
 		c.Stdout = in
 		res, err := a.run.Run(ctx, c)
 		err = r.explain(err, res.Stderr)
@@ -854,6 +883,10 @@ type RemoteOptions struct {
 	// KeepAppendOnly: nobody has said anything about Config.AppendOnly, so it stays as it
 	// was.
 	KeepAppendOnly bool
+	// Create makes a new repository if there is none. Without it, that is ErrNothingThere.
+	Create bool
+	// Unlock removes the locks of others, about which a LockedError has told.
+	Unlock bool
 	// HostKey is the line of known_hosts for SFTP, see SFTPHostKeys.
 	HostKey string
 }
@@ -876,6 +909,10 @@ var (
 	// ErrOtherRecoveryKey means that the repository exists and needs another key.
 	ErrOtherRecoveryKey = errors.New("there is a repository already, and it needs another recovery key")
 
+	// ErrNothingThere means that there is no repository, and nobody has said that there is to
+	// be a new one. In a recovery, a mistyped place would look like a success otherwise.
+	ErrNothingThere = errors.New("there is no repository at this place yet")
+
 	// ErrNoRepository means that a key was given for a repository that does not exist.
 	ErrNoRepository = errors.New("there is no repository at this place. Check the bucket and prefix or the directory. To create a new repository, leave the recovery key out")
 )
@@ -887,7 +924,10 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	if err := o.Config.Check(); err != nil {
 		return none, err
 	}
-	local, err := a.repositories()
+	if err := a.backupsReady(); err != nil {
+		return none, err
+	}
+	local, err := a.localRepository()
 	if err != nil {
 		return none, err
 	}
@@ -903,21 +943,25 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	before := new(RemoteConfig)
 	known, err := a.readJSON(remotePath, before)
 	if err != nil {
-		return none, err
+		if o.KeepAppendOnly {
+			return none, fmt.Errorf("the present settings cannot be read, so it is not known whether this server may delete backups there. Say so with --append-only or --append-only=false: %w", err)
+		}
+		p("Warning: the present settings cannot be read and are replaced: " + plain(err))
 	}
 	if o.KeepAppendOnly {
 		o.Config.AppendOnly = before.AppendOnly
 	}
 	passwords := []string{o.RecoveryKey}
 	if o.RecoveryKey == "" {
-		passwords = []string{local[0].password}
+		passwords = []string{local.password}
 		if known {
 			// It may be that of an earlier server.
 			key, err := a.readKey(remoteKeyPath)
-			if err != nil {
-				return none, err
+			if err == nil {
+				passwords = append(passwords, key)
+			} else {
+				p("Warning: the present recovery key of the remote repository cannot be read: " + plain(err))
 			}
-			passwords = append(passwords, key)
 		}
 	}
 	r := &repository{place: api.BackupRemote, remote: &o.Config, key: sftpKeyPath, knownHosts: sftpHostsPath + ".new"}
@@ -940,6 +984,8 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 		return none, ErrOtherRecoveryKey
 	case state == repositoryMissing && o.RecoveryKey != "":
 		return none, ErrNoRepository
+	case state == repositoryMissing && !o.Create:
+		return none, ErrNothingThere
 	case state == repositoryMissing: // seen with the first password, that of this server
 		p("Creating the repository")
 		if _, err := a.restic(ctx, r, 5*time.Minute, "init"); err != nil {
@@ -952,6 +998,14 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 		result.Created = true
 	case err != nil:
 		return none, err
+	}
+	if err := a.clearLocks(ctx, r); err != nil {
+		if _, ok := errors.AsType[*LockedError](err); !ok || !o.Unlock {
+			return none, err
+		}
+		if err := a.unlock(ctx, r, true, p); err != nil {
+			return none, err
+		}
 	}
 	// This makes a lock of restic, which shows that this server can write there. An
 	// append-only account must be able to do that as well.
