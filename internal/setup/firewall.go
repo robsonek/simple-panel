@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -17,14 +19,24 @@ const ufw = "/usr/sbin/ufw"
 
 // firewall lets in SSH, the websites and the panel. Rules that exist already
 // stay.
+//
+// The page of the panel can change the rules at the same time, and ufw only locks its
+// single commands, so this holds the lock of the agent.
 func (s *Setup) firewall(ctx context.Context) error {
-	if err := errors.Join(s.openSSH(ctx)); err != nil {
+	return s.exclusively(ctx, s.run, func() error { return s.closePorts(ctx) })
+}
+
+func (s *Setup) closePorts(ctx context.Context) error {
+	if err := s.reloadFirewall(ctx); err != nil {
 		return err
 	}
-	if err := s.open(ctx, "websites", "80/tcp", "443/tcp", "443/udp"); err != nil {
+	if err := s.nameClosed(errors.Join(s.openSSH(ctx))); err != nil {
 		return err
 	}
-	if err := s.open(ctx, "panel", panelPort+"/tcp"); err != nil {
+	if err := s.nameClosed(s.open(ctx, "websites", "80/tcp", "443/tcp", "443/udp")); err != nil {
+		return err
+	}
+	if err := s.nameClosed(s.open(ctx, "panel", panelPort+"/tcp")); err != nil {
 		return err
 	}
 	if err := s.closeOldSSH(ctx); err != nil {
@@ -39,12 +51,31 @@ func (s *Setup) firewall(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if strings.Contains(state, "Status: active\n") && strings.Contains(state, "\nDefault: deny (incoming)") {
-		return nil
+	active := strings.Contains(state, "Status: active\n")
+	staysOn, err := s.firewallStaysOn()
+	if err != nil {
+		return err
+	}
+	if _, err := s.wanted(ctx, ufwUnit); err != nil {
+		return err
+	}
+	closes := strings.Contains(state, "\nDefault: deny (incoming)") || strings.Contains(state, "\nDefault: reject (incoming)")
+	if active && staysOn && closes {
+		return s.firewallLoaded(ctx)
+	}
+	if s.finished() {
+		switch {
+		case !active:
+			s.note("Turning on the firewall, which was off")
+		case !staysOn:
+			s.note("Turning on the firewall for the next start of the system as well")
+		case !closes:
+			s.note("The firewall let in whatever no rule was about. Closing that")
+		}
 	}
 	// sshd may listen elsewhere by now, or somebody may have come from another address.
 	// If so, this is the last moment.
-	if err := errors.Join(s.openSSH(ctx)); err != nil {
+	if err := s.nameClosed(errors.Join(s.openSSH(ctx))); err != nil {
 		return err
 	}
 	if reason, err := s.checkSSHLimits(ctx); err != nil {
@@ -52,12 +83,158 @@ func (s *Setup) firewall(ctx context.Context) error {
 	} else if reason != "" {
 		return errors.New(reason)
 	}
-	for _, args := range [][]string{{"default", "deny", "incoming"}, {"--force", "enable"}} {
-		if _, err := s.command(ctx, ufw, args...); err != nil {
+	changes := [][]string{{"--force", "enable"}}
+	if !closes {
+		changes = [][]string{{"default", "deny", "incoming"}, {"--force", "enable"}}
+	}
+	for _, args := range changes {
+		if err := s.changeFirewall(ctx, args...); err != nil {
 			return err
 		}
 	}
+	s.rulesLoaded = true
+	return s.firewallLoaded(ctx)
+}
+
+const firewallPart = "firewall" // for mark
+
+// changeFirewall runs ufw for a change. Every one has to go through this. ufw does it in
+// several steps: a reload first turns the firewall off, also for the next start of the
+// system, and a deletion first empties the rules in the kernel. So neither the end of ctx
+// nor a lost connection may kill it in between. If this program is killed, the note makes
+// the next run put the firewall right.
+func (s *Setup) changeFirewall(ctx context.Context, args ...string) error {
+	if err := s.mark(firewallPart); err != nil {
+		return err
+	}
+	if _, err := s.command(context.WithoutCancel(ctx), ufw, args...); err != nil {
+		return err
+	}
+	return s.done(firewallPart)
+}
+
+// reloadFirewall gives the kernel the rules in the files of ufw, if the firewall is on and
+// an earlier run may not have got that far. ufw writes a rule to its files first, so one
+// that was ended in between has a rule that is only there.
+func (s *Setup) reloadFirewall(ctx context.Context) error {
+	if on, err := s.firewallOn(ctx); err != nil || !on || s.rulesLoaded || !s.due(firewallPart, false) {
+		return err
+	}
+	if err := s.changeFirewall(ctx, "reload"); err != nil {
+		return err
+	}
+	s.rulesLoaded = true
 	return nil
+}
+
+// firewallLoaded makes sure that the kernel has what the files of ufw say about the ports
+// of this server. ufw also ends without an error if the kernel refuses a rule.
+func (s *Setup) firewallLoaded(ctx context.Context) error {
+	closed, err := s.closedInKernel(ctx)
+	if err != nil || len(closed) == 0 {
+		return err
+	}
+	s.note("Loading the rules of the firewall again, because the kernel does not have all of them")
+	if err := s.changeFirewall(ctx, "reload"); err != nil {
+		return err
+	}
+	if closed, err = s.closedInKernel(ctx); err != nil || len(closed) == 0 {
+		return err
+	}
+	return errors.New(strings.Join(closed, "; "))
+}
+
+// closedInKernel returns those ports of this server that are open in the files of ufw and
+// closed in the kernel.
+func (s *Setup) closedInKernel(ctx context.Context) ([]string, error) {
+	present, err := s.added(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ssh, err := s.sshPorts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	kernel := map[string]string{}
+	for kind, args := range map[string][]string{"IPv4": {"/usr/sbin/iptables", "ufw-user-input"}, "IPv6": {"/usr/sbin/ip6tables", "ufw6-user-input"}} {
+		if kind == "IPv6" && !present.stored.IPv6 {
+			continue
+		}
+		if kernel[kind], err = s.command(ctx, args[0], "-S", args[1]); err != nil {
+			return nil, err
+		}
+	}
+	var closed []string
+	look := func(port string, everybody bool) {
+		number, proto, _ := strings.Cut(port, "/")
+		n, _ := strconv.Atoi(number)
+		found := 0
+		for _, kind := range slices.Sorted(maps.Keys(kernel)) {
+			if kernelOpens(kernel[kind], n, proto, everybody) {
+				found++
+			} else if everybody {
+				closed = append(closed, fmt.Sprintf("port %s is open in the files of the firewall and closed in the kernel for %s; run: ufw reload", port, kind))
+			}
+		}
+		if !everybody && found == 0 {
+			closed = append(closed, fmt.Sprintf("port %s is open for some in the files of the firewall and closed in the kernel; run: ufw reload", port))
+		}
+	}
+	for _, port := range ssh {
+		if everybody, some := present.sshRules(port).whoGetsIn(); everybody || some {
+			look(fmt.Sprintf("%d/tcp", port), everybody)
+		}
+	}
+	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", panelPort + "/tcp"} {
+		if present.port(port).open {
+			look(port, true)
+		}
+	}
+	return closed, nil
+}
+
+var (
+	kernelAccepts = regexp.MustCompile(` -j (ACCEPT|ufw6?-user-limit-accept)$`)
+	kernelProto   = regexp.MustCompile(` -p (\w+)`)
+	kernelPorts   = regexp.MustCompile(` --dports? ([\d,:]+)`)
+	kernelSome    = regexp.MustCompile(` -(s|d|i) | --sports? `)
+)
+
+// kernelOpens reports whether rules, as "iptables -S" prints them, let people in at a port:
+// everybody, or at least some.
+func kernelOpens(rules string, port int, proto string, everybody bool) bool {
+	for line := range strings.Lines(rules) {
+		line = strings.TrimSpace(line)
+		if !kernelAccepts.MatchString(line) || everybody && kernelSome.MatchString(line) {
+			continue
+		}
+		if m := kernelProto.FindStringSubmatch(line); m != nil && m[1] != proto {
+			continue
+		}
+		if m := kernelPorts.FindStringSubmatch(line); m == nil || hasPort(m[1], port) {
+			return true
+		}
+	}
+	return false
+}
+
+// firewallStaysOn reports whether ufw turns the firewall on when the system starts. Its
+// output only says if it is on now.
+func (s *Setup) firewallStaysOn() (bool, error) {
+	data, err := os.ReadFile(s.at("/etc/ufw/ufw.conf"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	on := false
+	for line := range strings.Lines(string(data)) {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "ENABLED="); ok {
+			on = strings.EqualFold(strings.Trim(value, `"'`), "yes")
+		}
+	}
+	return on, nil
 }
 
 // firewallOn reports whether the firewall works and an earlier run may have
@@ -78,7 +255,14 @@ func (s *Setup) keepSSHOpen(ctx context.Context) (firewall, ssh error) {
 	if on, err := s.firewallOn(ctx); !on || err != nil {
 		return err, nil
 	}
-	return s.openSSH(ctx)
+	err := s.exclusively(ctx, s.run, func() error {
+		if err := s.reloadFirewall(ctx); err != nil {
+			return err
+		}
+		firewall, ssh = s.openSSH(ctx)
+		return nil
+	})
+	return errors.Join(err, firewall), ssh
 }
 
 // openSSH opens the ports of the running sshd and those it will have once it
@@ -116,6 +300,12 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 		if everybody, some := present.sshRules(port).whoGetsIn(); !everybody && !some {
 			closed = append(closed, fmt.Sprintf("port %d is not open in the firewall (try: ufw allow %d/tcp)", port, port))
 		}
+	}
+	if len(closed) > 0 {
+		return errors.New(strings.Join(closed, ", "))
+	}
+	if closed, err = s.closedInKernel(ctx); err != nil {
+		return err
 	}
 	if len(closed) > 0 {
 		return errors.New(strings.Join(closed, ", "))
@@ -161,7 +351,7 @@ func (s *Setup) closeOldSSH(ctx context.Context) error {
 		}
 		s.note("Closing port " + m[1] + "/tcp, which SSH no longer uses. Run \"simple-panel setup\" before you reload SSH with another port")
 		// With the comment, so that it never hits a rule of the owner.
-		if _, err := s.command(ctx, ufw, "delete", "allow", m[1]+"/tcp", "comment", comment(sshPurpose)); err != nil {
+		if err := s.changeFirewall(ctx, "delete", "allow", m[1]+"/tcp", "comment", comment(sshPurpose)); err != nil {
 			return err
 		}
 	}
@@ -275,6 +465,27 @@ func (a added) opening(state portState, port, note string) []string {
 	return args
 }
 
+// nameClosed takes the rules of the owner that close a port out of an error after the
+// setup, when they are his decision, and returns the rest.
+func (s *Setup) nameClosed(err error) error {
+	if err == nil || !s.finished() {
+		return err
+	}
+	var closed errClosed
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		var rest error
+		for _, err := range joined.Unwrap() {
+			rest = errors.Join(rest, s.nameClosed(err))
+		}
+		return rest
+	}
+	if !errors.As(err, &closed) {
+		return err
+	}
+	s.named["firewall "+closed.Error()] = closed.Error()
+	return nil
+}
+
 // errClosed is a rule of the owner that keeps people from a port that the setup opens.
 // The setup neither replaces it nor opens a port behind it.
 type errClosed string
@@ -334,7 +545,7 @@ func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error
 			continue
 		}
 		s.note("Opening port " + port + " for " + purpose)
-		if _, err := s.command(ctx, ufw, present.opening(state, port, comment(purpose))...); err != nil {
+		if err := s.changeFirewall(ctx, present.opening(state, port, comment(purpose))...); err != nil {
 			return err
 		}
 	}

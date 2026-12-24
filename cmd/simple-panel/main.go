@@ -59,6 +59,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return cronRunCommand(min(os.Getuid(), os.Geteuid()), args[1:], stderr)
 	case "audit": // internal, started by package setup
 		return audit(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stderr)
+	case "ask-agent": // internal, started by package setup
+		return askAgent(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stderr)
 	case "fsop": // internal, started by sysrun.SiteFS
 		return fsop(min(os.Getuid(), os.Geteuid()), args[1:], stdin, stdout, stderr)
 	default:

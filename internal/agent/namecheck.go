@@ -95,9 +95,13 @@ func (a *Agent) inspectNames(ctx context.Context, names []string) ([]nameCheck, 
 
 // testHere makes sure that nginx answers for a name.
 func (a *Agent) testHere(ctx context.Context, check *nameCheck, file, content string) {
-	if check.Problem != "" || a.waitHere(ctx, check.Name, file, content) {
-		return
+	if check.Problem == "" && !a.waitHere(ctx, check.Name, file, content) {
+		check.silentHere()
 	}
+}
+
+// silentHere notes that this server is the problem, whatever the DNS says.
+func (check *nameCheck) silentHere() {
 	check.Problem = "the web server of this server does not answer for " + check.Name + " on port 80"
 	check.Advice = "Apply the site again. If you have directives of your own in " + customDir + ", look at them as well."
 	check.Unsure = true
@@ -165,12 +169,15 @@ func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, 
 	// passes requests on. The file shows whether it does. Nobody asks internal
 	// addresses, to which an authority could not connect either.
 	if slices.ContainsFunc(addresses, func(address netip.Addr) bool { return !slices.Contains(own, address) && isPublic(address) }) {
-		a.waitHere(ctx, name, file, content) // testHere reports it if this fails
+		if !a.waitHere(ctx, name, file, content) && ctx.Err() == nil {
+			check.silentHere()
+			return check
+		}
 		time.Sleep(workersEnd)
 	}
 	var wrong []netip.Addr
 	var foreign netip.Addr // of another server
-	proxied, unclear := false, false
+	proxied, unclear, failed := false, false, 0
 	for _, address := range addresses {
 		if slices.Contains(own, address) {
 			continue
@@ -180,13 +187,17 @@ func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, 
 			continue
 		}
 		status, body, err := a.fetch(ctx, address, name, file)
+		failure := err != nil || status >= 500
 		switch {
-		case err == nil && status == http.StatusOK && body == content:
+		case !failure && status == http.StatusOK && body == content:
 		case cloudflare.Contains(address):
 			proxied = true
 		case hasLike(address, own):
 			wrong = append(wrong, address)
-		case err != nil || status >= 500 || status >= 300 && status < 400:
+			if failure {
+				failed++
+			}
+		case failure || status >= 300 && status < 400:
 			unclear = true
 		default:
 			foreign = address
@@ -195,6 +206,8 @@ func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, 
 	switch {
 	case len(wrong) > 0:
 		check.Problem, check.Advice = mismatch(name, wrong, own)
+		// An address that leads here can fail to do so for a moment.
+		check.Unsure = failed == len(wrong)
 	case foreign.IsValid():
 		check.Problem = fmt.Sprintf("%s points to %s, where another server answers", name, foreign)
 		check.Advice = "Change " + recordOf(foreign) + " of the name to " + target(nil) + ". If that is this address, make sure that port 80 is passed on to this server."
@@ -202,6 +215,10 @@ func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, 
 		check.Warning = fmt.Sprintf("This server has no public address of its own, for example because it is behind NAT, and the panel could not check whether %s leads to it.", name)
 	case proxied:
 		check.Warning = fmt.Sprintf("%s is behind Cloudflare, and the panel could not reach this server through it. If the certificate is refused, look at the settings there.", name)
+	}
+	if check.Problem == "" && slices.ContainsFunc(addresses, cloudflare.Contains) {
+		// With "Flexible" it asks this server over http, and is sent to https each time.
+		check.Warning = strings.TrimSpace(check.Warning + fmt.Sprintf(" %s is behind Cloudflare: choose \"Full (strict)\" there for SSL/TLS. With \"Flexible\" visitors only see an error about too many redirects.", name))
 	}
 	return check
 }

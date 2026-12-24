@@ -72,6 +72,33 @@ func TestExceptionsOfSSHAreReported(t *testing.T) {
 	wantText(t, "exceptions", p.get("/jobs"), exceptions, ssh.Exceptions[0])
 	ssh = api.SSHStatus{Unclear: true}
 	wantText(t, "unclear", p.get("/jobs"), unclear)
+	ssh = api.SSHStatus{Stale: true}
+	wantText(t, "stale", p.get("/jobs"), "it has not read them since", "sudo systemctl reload ssh")
+}
+
+// The agent works and says that sshd cannot read its files.
+func TestABrokenSSHServerIsNotAnAgentThatIsSilent(t *testing.T) {
+	p := signedIn(t)
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpServerStatus {
+			return api.ServerStatus{SSH: api.SSHStatus{Broken: true}}, nil
+		}
+		return nil, nil
+	})
+	for range 2 {
+		page := p.get("/jobs")
+		wantText(t, "broken", page, "the SSH server cannot read its configuration", "sshd -t")
+		if strings.Contains(page.text(), "the server agent does not answer") {
+			t.Error("the agent is blamed")
+		}
+	}
+	// Any other error says nothing about sshd, for example while the agent stops.
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) {
+		return nil, rpc.Failed("the agent is stopping", nil)
+	})
+	if text := p.get("/jobs").text(); !strings.Contains(text, "the server agent does not answer") || strings.Contains(text, "cannot read its configuration") {
+		t.Errorf("another error: %s", text)
+	}
 }
 
 func TestAgentThatHangsDelaysOnlyOnePage(t *testing.T) {

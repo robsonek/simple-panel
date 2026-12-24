@@ -19,7 +19,7 @@ func RenderOrigins(repos []Repo) []byte {
 		"Unattended-Upgrade::Origins-Pattern {\n")
 	var blacklist []string
 	for _, r := range repos {
-		fmt.Fprintf(&b, "\t\"origin=%s,codename=%s,site=%s\";\n", r.Origin, r.Suite, r.site())
+		fmt.Fprintf(&b, "\t\"origin=%s,codename=%s,site=%s\";\n", r.Origin, r.Suite, r.Host())
 		blacklist = append(blacklist, r.Unversioned...)
 	}
 	b.WriteString("};\n")

@@ -53,7 +53,7 @@ func (s *server) sshTargetOf(r *http.Request, site store.Site) sshTarget {
 	} else if host == "localhost" {
 		target.Host = host
 	}
-	if status, known := s.sshStatus(r.Context()); known && status.Port > 0 {
+	if status, unknown := s.sshStatus(r.Context()); unknown == "" && status.Port > 0 {
 		target.Port = status.Port
 	}
 	return target

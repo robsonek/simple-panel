@@ -97,6 +97,13 @@ type tlsTab struct {
 	Blocked  string            // why nothing can be uploaded
 }
 
+// InUse reports whether the site really has the uploaded certificate: its nginx file can
+// name another one, which somebody has put there by hand.
+func (t tlsTab) InUse() bool {
+	c, uploaded := t.State.Certificate, t.State.Uploaded
+	return !t.State.Foreign && c != nil && uploaded != nil && c.Source == api.TLSCustom && c.Fingerprint == uploaded.Fingerprint
+}
+
 // CanOrder reports whether the server gets certificates from Let's Encrypt for
 // the site.
 func (t tlsTab) CanOrder() bool {
@@ -192,7 +199,7 @@ func (s *server) changeTLSMode(w http.ResponseWriter, r *http.Request) error {
 		return refuse("Choose what the site is to use.")
 	}
 	mode := tlsModes[i]
-	name := site.Spec.Domain.String()
+	name, fingerprint := site.Spec.Domain.String(), ""
 	if mode.Value == api.TLSCustom {
 		state, err := callAgent[api.TLSState](r.Context(), s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
 		switch {
@@ -200,10 +207,15 @@ func (s *server) changeTLSMode(w http.ResponseWriter, r *http.Request) error {
 			return refuse(agentProblem(err))
 		case state.Uploaded == nil:
 			return refuse("There is no certificate of yours on the server. Upload one below. The site uses it then.")
+		case !s.now().Before(state.Uploaded.NotAfter):
+			return refuse("Your certificate on the server has expired, so browsers would refuse the site. Upload a new one below.")
 		}
-		s.audit(r, visitOf(r).session.Login, "tls.use", name, "SHA-256 "+state.Uploaded.Fingerprint)
+		fingerprint = state.Uploaded.Fingerprint
 	}
 	title, changed, err := s.storeTLSMode(r, site, mode)
+	if err == nil && fingerprint != "" {
+		s.audit(r, visitOf(r).session.Login, "tls.use", name, "SHA-256 "+fingerprint)
+	}
 	return s.siteJob(w, r, api.OpSiteApply, title, changed, err)
 }
 

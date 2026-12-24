@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -61,9 +62,16 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		_, err := s.adminCanLogIn(ctx)
 		return err
 	}
+	if _, err := s.wanted(ctx, sshUnit); err != nil {
+		return err
+	}
 	if string(present) == string(render("sshd.conf", keep)) && conf.ExposesAuthInfo {
 		if !s.due(sshPart, false) {
-			return nil
+			reason, err := s.sshStale(ctx, conf)
+			if err != nil || reason == "" {
+				return err
+			}
+			s.note("Letting sshd read its files again: " + reason)
 		}
 		if err := admitted(); err != nil {
 			return err
@@ -72,6 +80,10 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 			return err
 		}
 		return s.done(sshPart)
+	}
+	if s.finished() && !conf.ExposesAuthInfo && string(present) == string(render("sshd.conf", keep)) {
+		s.named["ssh ExposeAuthInfo"] = "another file in /etc/ssh turns ExposeAuthInfo off, so \"simple-panel ssh confirm\" cannot tell how a session was opened"
+		return nil
 	}
 	again := ""
 	err = s.changeSSH(ctx, keep, admitted, func(now sshd.Config) error {
@@ -173,33 +185,51 @@ func (s *Setup) reloadSSH(ctx context.Context, expect func(sshd.Config) error) e
 		return err
 	}
 	// The reload replaces the process that listens, but not at once.
-	err = poll(ctx, func() error {
-		for _, at := range conf.Listen {
-			at = sshd.Local(at)
-			greeting, err := s.greeting(ctx, at.String())
-			if err != nil {
-				return fmt.Errorf("sshd does not answer at %s: %w", at, err)
-			}
-			if !strings.HasPrefix(greeting, "SSH-") {
-				return fmt.Errorf("something else than sshd answers at %s", at)
-			}
-			// The files prove nothing: this is what the running sshd offers.
-			methods, err := sshd.Offered(ctx, s.run, s.record.AdminUser, at)
-			if err != nil {
-				return err
-			}
-			for method, on := range map[string]bool{"password": conf.Password, "keyboard-interactive": conf.Keyboard} {
-				if !on && slices.Contains(methods, method) {
-					return fmt.Errorf("sshd still offers %s at %s, although its files turn that off", method, at)
-				}
-			}
-		}
-		return nil
-	})
-	if err != nil {
+	if err := poll(ctx, func() error { return s.sshAnswers(ctx, conf) }); err != nil {
 		return err
 	}
 	return s.checkSSHOpen(ctx)
+}
+
+// sshStale says how one can see that the running sshd has not read its files as they are
+// now, or returns "".
+func (s *Setup) sshStale(ctx context.Context, conf sshd.Config) (string, error) {
+	stale, err := sshd.Stale(ctx, s.run, s.at("/"))
+	if err != nil {
+		return "", err
+	}
+	if stale {
+		return "they were changed after it has read them", nil
+	}
+	if err := s.sshAnswers(ctx, conf); err != nil {
+		return err.Error(), nil
+	}
+	return "", nil
+}
+
+// sshAnswers makes sure that the running sshd is as its files say.
+func (s *Setup) sshAnswers(ctx context.Context, conf sshd.Config) error {
+	for _, at := range conf.Listen {
+		at = sshd.Local(at)
+		greeting, err := s.greeting(ctx, at.String())
+		if err != nil {
+			return fmt.Errorf("sshd does not answer at %s: %w", at, err)
+		}
+		if !strings.HasPrefix(greeting, "SSH-") {
+			return fmt.Errorf("something else than sshd answers at %s", at)
+		}
+		// The files prove nothing: this is what the running sshd offers.
+		methods, err := sshd.Offered(ctx, s.run, s.record.AdminUser, at)
+		if err != nil {
+			return err
+		}
+		for method, on := range map[string]bool{"password": conf.Password, "keyboard-interactive": conf.Keyboard} {
+			if !on && slices.Contains(methods, method) {
+				return fmt.Errorf("sshd still offers %s at %s, although its files turn that off", method, at)
+			}
+		}
+	}
+	return nil
 }
 
 // ConfirmSSH turns off passwords and logins of root for SSH. It has to run in a
@@ -216,12 +246,17 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 	if err := s.checkMatchBlocks(); err != nil {
 		return fmt.Errorf("%w\nSSH was not changed", err)
 	}
-	user, err := s.keySession(getenv)
+	user, used, err := s.keySession(getenv)
 	if err != nil {
 		return fmt.Errorf("%w\nSSH was not changed and still accepts what it did before", err)
 	}
 	// Also if the files are like that already: sshd may have read other ones.
-	admitted := func() error { return s.admits(ctx, user, user == s.record.AdminUser) }
+	// If it is still the one that the setup knows, it is also known where that is.
+	key := ident.SSHKey{}
+	if user == s.record.AdminUser && slices.ContainsFunc(used, func(line string) bool { return isKey(line, s.record.AdminKey) }) {
+		key = s.record.AdminKey
+	}
+	admitted := func() error { return s.admits(ctx, user, key) }
 	err = s.changeSSH(ctx, closed{true, true, true}, admitted, func(conf sshd.Config) error {
 		if conf.Passwords() || conf.Root {
 			return errors.New("SSH would still accept passwords or logins of root: a file in /etc/ssh/sshd_config.d that sorts before " + filepath.Base(sshDropIn) + ", or /etc/ssh/sshd_config itself, allows them")
@@ -242,35 +277,35 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 
 // keySession makes sure that this process belongs to an SSH session that was
 // opened with a key and nothing else, by the user who called sudo, and returns
-// his name.
-func (s *Setup) keySession(getenv func(string) string) (string, error) {
-	user := getenv("SUDO_USER")
+// his name and the key.
+func (s *Setup) keySession(getenv func(string) string) (user string, keys []string, err error) {
+	user = getenv("SUDO_USER")
 	uid, err := strconv.Atoi(getenv("SUDO_UID"))
 	if user == "" || err != nil || uid == 0 {
-		return "", fmt.Errorf("run this as the administrator with sudo, not as root: ssh %s@SERVER, then: sudo simple-panel ssh confirm", s.record.AdminUser)
+		return "", nil, fmt.Errorf("run this as the administrator with sudo, not as root: ssh %s@SERVER, then: sudo simple-panel ssh confirm", s.record.AdminUser)
 	}
 	again := fmt.Sprintf("Open a new SSH session with your key (ssh %s@SERVER) and run it there", user)
 	path := getenv("SSH_USER_AUTH")
 	if path == "" {
 		if line, err := s.hidesAuthInfo(user); err != nil {
-			return "", err
+			return "", nil, err
 		} else if line != "" {
-			return "", fmt.Errorf("the SSH server does not tell this session how it was opened, because %s. Remove that line, run: systemctl reload ssh. %s", line, again)
+			return "", nil, fmt.Errorf("the SSH server does not tell this session how it was opened, because %s. Remove that line, run: systemctl reload ssh. %s", line, again)
 		}
-		return "", errors.New("this is not an SSH session, or it was opened before the setup. " + again)
+		return "", nil, errors.New("this is not an SSH session, or it was opened before the setup. " + again)
 	}
 	// sshd creates the file for the user of the session and removes it at its end.
 	info, err := os.Lstat(s.at(path))
 	if err != nil {
-		return "", errors.New("the SSH session that this terminal came from has ended. " + again)
+		return "", nil, errors.New("the SSH session that this terminal came from has ended. " + again)
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if owner, _ := s.owner(uid, 0); !ok || !info.Mode().IsRegular() || int(st.Uid) != owner {
-		return "", fmt.Errorf("the SSH session was not opened by %s. %s", user, again)
+		return "", nil, fmt.Errorf("the SSH session was not opened by %s. %s", user, again)
 	}
 	data, err := os.ReadFile(s.at(path))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	// There is a line for each method that was needed: "publickey TYPE KEY",
 	// "password", "keyboard-interactive".
@@ -280,10 +315,11 @@ func (s *Setup) keySession(getenv func(string) string) (string, error) {
 			if method == "" {
 				method = "an unknown method"
 			}
-			return "", fmt.Errorf("this session was opened with %s, which would stop working. %s", method, again)
+			return "", nil, fmt.Errorf("this session was opened with %s, which would stop working. %s", method, again)
 		}
+		keys = append(keys, strings.TrimPrefix(line, "publickey "))
 	}
-	return user, nil
+	return user, keys, nil
 }
 
 // hidesAuthInfo returns the line of a Match block that turns ExposeAuthInfo off for a
