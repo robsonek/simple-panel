@@ -2,12 +2,17 @@ package agent
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -428,7 +433,7 @@ func TestTheListMissesNothingThatHappensMeanwhile(t *testing.T) {
 	if err := s.forget(t.Context(), local, there()[:1]); err != nil {
 		t.Fatal(err)
 	}
-	if stale, err := s.changeList(local, found.changes, func([]snapshot) []snapshot { return found.good }); err != nil || !stale {
+	if stale, err := s.changeList(local, &found.notes, func([]snapshot) []snapshot { return found.good }); err != nil || !stale {
 		t.Errorf("what was read before a deletion is written after it: %v", err)
 	}
 	if got, want := listed(), there(); !slices.Equal(got, want) || len(got) != 1 {
@@ -551,4 +556,243 @@ func TestALongerRetentionCountsAtOnce(t *testing.T) {
 		t.Errorf("error %v, %s days", err, s.read(retentionPath))
 	}
 	release()
+}
+
+// byHand is what root can make in MariaDB without the panel.
+var byHand = map[string]func(*mariaServer){
+	"a database with a table": func(m *mariaServer) {
+		m.tables["shop"], m.definitions["shop"] = map[string]string{"theirs": "theirs"}, map[string]string{}
+	},
+	"a user for the socket": func(m *mariaServer) { m.accounts["shop@localhost"], m.users["shop"] = "of root", "of root" },
+	"a user for 127.0.0.1":  func(m *mariaServer) { m.accounts["shop@127.0.0.1"], m.users["shop"] = "of root", "of root" },
+}
+
+// shop tells what MariaDB has with that name.
+func (m *mariaServer) shop() string {
+	tables, there := m.tables["shop"]
+	return fmt.Sprint(there, tables, m.accounts["shop@localhost"], m.accounts["shop@127.0.0.1"])
+}
+
+// lostSite is lostDatabase, or a server that has lost all of a.test.
+func lostSite(t *testing.T, whole bool) (*server, *mariaServer) {
+	t.Helper()
+	s, _, m := lostDatabase(t)
+	if whole {
+		if err := s.DeleteSite(t.Context(), domain(t, "a.test"), DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s, m
+}
+
+// Root makes a database or a user by hand after the last look of a restore.
+func TestARestoreLeavesAloneWhatRootHasMade(t *testing.T) {
+	for _, whole := range []bool{false, true} {
+		for what, make := range byHand {
+			for _, at := range []string{"CREATE DATABASE `shop`", "CREATE USER `shop`"} {
+				if strings.Contains(at, "USER") && strings.Contains(what, "database") {
+					continue // it is there by then
+				}
+				s, m := lostSite(t, whole)
+				ran, want := false, ""
+				m.during = func(statement string) error {
+					if !ran && strings.HasPrefix(statement, at) {
+						ran = true
+						only := &mariaServer{accounts: map[string]string{}, users: map[string]string{}, tables: map[string]map[string]string{}, definitions: map[string]map[string]string{}}
+						make(only)
+						want = only.shop()
+						make(m)
+					}
+					return nil
+				}
+				name := fmt.Sprintf("%s at %q, the whole site: %v", what, at, whole)
+				err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet)
+				if err == nil || !strings.Contains(err.Error(), "which the panel has not created") || !ran {
+					t.Errorf("%s: ran %v, error %v", name, ran, err)
+				}
+				if got := m.shop(); got != want {
+					t.Errorf("%s: MariaDB has %s, want only what root has made, %s", name, got, want)
+				}
+				if dbs, _ := s.loadDatabases(); len(dbs.Databases) > 0 {
+					t.Errorf("%s: the record has %v", name, dbs.Databases)
+				}
+				if left, _ := s.loadJournal(domain(t, "a.test")); left != nil {
+					t.Errorf("%s: a journal is left", name)
+				}
+			}
+		}
+	}
+}
+
+// The server loses power at each statement with which a restore creates a database. Everything
+// of the restore goes, and nothing that root makes before it is undone.
+func TestACutOffRestoreRemovesOnlyItsOwn(t *testing.T) {
+	statements := []string{"CREATE DATABASE `shop`", "CREATE USER `shop`@`localhost`", "CREATE USER `shop`@`127.0.0.1`", "GRANT ALL PRIVILEGES ON `shop`", "RENAME TABLE"}
+	for _, whole := range []bool{false, true} {
+		for i, at := range statements {
+			for what, make := range byHand {
+				s, m := lostSite(t, whole)
+				m.during = func(statement string) error {
+					if strings.HasPrefix(statement, at) {
+						m.during = nil
+						panic(cutOff{})
+					}
+					return nil
+				}
+				if !crash(func() {
+					s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet)
+				}) {
+					t.Fatalf("not cut off at %s", at)
+				}
+				afterCrash(s)
+				// Only what does not exist yet can be made by hand.
+				free := i == 0 || i == 1 && what != "a database with a table" || i == 2 && what == "a user for 127.0.0.1"
+				want := (&mariaServer{}).shop()
+				if free {
+					only := &mariaServer{accounts: map[string]string{}, users: map[string]string{}, tables: map[string]map[string]string{}, definitions: map[string]map[string]string{}}
+					make(only)
+					want = only.shop()
+					make(m)
+				}
+				if err := s.finishRestores(t.Context()); err != nil {
+					t.Errorf("cut off at %s: %v", at, err)
+				}
+				if got := m.shop(); got != want {
+					t.Errorf("cut off at %s, then %s (%v), the whole site: %v: MariaDB has %s, want %s", at, what, free, whole, got, want)
+				}
+				if dbs, _ := s.loadDatabases(); len(dbs.Databases) > 0 {
+					t.Errorf("cut off at %s: the record has %v", at, dbs.Databases)
+				}
+			}
+		}
+	}
+}
+
+// Whoever asks for the deletion of a site still gets rid of all of it.
+func TestDeletionAfterACutOffRestore(t *testing.T) {
+	s, m := lostSite(t, true)
+	m.during = func(statement string) error {
+		if strings.HasPrefix(statement, "RENAME TABLE") {
+			m.during = nil
+			panic(cutOff{})
+		}
+		return nil
+	}
+	if !crash(func() {
+		s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet)
+	}) {
+		t.Fatal("not cut off")
+	}
+	afterCrash(s)
+	if err := s.DeleteSite(t.Context(), domain(t, "a.test"), DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.shop(); got != (&mariaServer{}).shop() || len(m.tables) > 0 {
+		t.Errorf("left: %s, %v", got, m.tables)
+	}
+}
+
+// Other sites are backed up all the time while somebody looks for a backup of this one.
+func TestBackupsOfOtherSitesDoNotStopASearch(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.backUp(t)
+	repos, err := s.repositories()
+	if err != nil {
+		t.Fatal(err)
+	}
+	readings := 0
+	r.listed = func() {
+		readings++
+		id := fmt.Sprintf("%064x", 5000+readings)
+		if err := s.addSnapshot(repos[0], snapshot{ID: id, Host: "b.test", Time: s.now()}); err != nil {
+			t.Error(err)
+		}
+	}
+	s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true})
+	if readings != 1 {
+		t.Errorf("the repository was read %d times", readings)
+	}
+}
+
+// Somebody has copied the local repository to the storage and uses both.
+func TestNotesOfACopyAreItsOwn(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.backUp(t)
+	local := r.repos[localAddress]
+	r.repos[remoteAddress] = &fakeRepo{password: local.password, id: local.identity(), snapshots: slices.Clone(local.snapshots)}
+	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config()}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	repos, err := s.repositories()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.setClock(r, s.now().Add(time.Hour))
+	if err := s.changeSuspects(repos[0], func(all []suspect) []suspect { return append(all, suspect{"a.test", s.now()}) }); err != nil {
+		t.Fatal(err)
+	}
+	s.setClock(r, s.now().Add(time.Hour))
+	good := madeAt("a.test", "", s.now())
+	r.repos[remoteAddress].snapshots = append(r.repos[remoteAddress].snapshots, good)
+	site := domain(t, "a.test")
+	snaps, err := s.Snapshots(t.Context(), &site, api.BackupRemote)
+	if err != nil || len(snaps) != 2 || snaps[1].ID != good.ID {
+		t.Errorf("a note about the local repository hides backups in the remote one: %+v, %v", snaps, err)
+	}
+}
+
+// The command of the agent goes on if the agent is stopped, so it must not be the one that
+// waits.
+func TestARestoreFromThePanelDoesNotBeginLate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		s.backUp(t)
+		release, err := s.changePlaces(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		began := time.Now()
+		err = s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true, NoWait: true}, quiet)
+		if err == nil || !strings.Contains(err.Error(), "being set up") || time.Since(began) > 2*restoreTurn {
+			t.Errorf("after %s: %v", time.Since(began), err)
+		}
+
+		// The agent waits instead, as long as somebody waits for it.
+		s.reset()
+		time.AfterFunc(time.Minute, release)
+		if _, err := s.restoreBackup(rpc.Attached(t.Context(), t.Context()), restoreRequest(t), quiet); err != nil {
+			t.Errorf("once the place is free: %v", err)
+		}
+		if lines := strings.Join(s.lines(), "\n"); !strings.Contains(lines, "backup restore --no-wait") {
+			t.Errorf("no restore was started: %s", lines)
+		}
+		if release, err = s.changePlaces(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		s.reset()
+		client, leave := context.WithCancel(t.Context())
+		time.AfterFunc(time.Minute, leave)
+		if _, err := s.restoreBackup(rpc.Attached(t.Context(), client), restoreRequest(t), quiet); err == nil || len(s.lines()) > 0 {
+			t.Errorf("the client has left: %v, %q", err, s.lines())
+		}
+	})
+}
+
+func TestAnUnreadableJournalIsNamed(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.apply(staticSite(t, "b.test"))
+	path := filepath.Join(journalDir(domain(t, "gone.test")), journalFile)
+	if err := os.MkdirAll(s.at(filepath.Dir(path)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s.write(path, "{")
+	err := s.newDB("b.test", "free", "free")
+	wantErr(t, err, rpc.CodeConflict)
+	if err == nil || !strings.Contains(err.Error(), path) {
+		t.Errorf("error %v", err)
+	}
+	if dbs, _ := s.loadDatabases(); len(dbs.Databases) != 1 {
+		t.Errorf("it was created nevertheless: %v", dbs.Databases)
+	}
 }

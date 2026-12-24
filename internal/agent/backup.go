@@ -145,7 +145,7 @@ func lockFor(waiting context.Context, begin func() error, take func(context.Cont
 // commands.
 type backupState struct {
 	Places   map[string]*placeState
-	Notes    map[string]*repositoryNotes `json:",omitempty"` // by the ID of the repository
+	Notes    map[string]*repositoryNotes `json:",omitempty"` // see backupState.notes
 	Manual   []time.Time                 // starts of backups by the web process within the last hour
 	Restores map[string]siteRestoreState `json:",omitempty"` // the last one of each site, by domain
 }
@@ -626,11 +626,22 @@ func (a *Agent) restoreBackup(ctx context.Context, req api.BackupRestore, p rpc.
 	// The command goes on without this operation, so it must not be the one that waits: it
 	// would replace the site when nobody expects that any more.
 	waiting, begin := rpc.Waiting(ctx)
-	release, err := lockFor(waiting, begin, func(ctx context.Context) (func(), error) { return a.lockSite(ctx, req.Site, p) })
+	release, err := lockFor(waiting, begin, func(ctx context.Context) (func(), error) {
+		releasePlaces, err := a.usePlaces(ctx)
+		if err != nil {
+			return nil, err
+		}
+		releaseSite, err := a.lockSite(ctx, req.Site, p)
+		if err != nil {
+			releasePlaces()
+			return nil, err
+		}
+		return func() { releaseSite(); releasePlaces() }, nil
+	})
 	if err != nil {
 		return none, err
 	}
-	release() // the command takes it itself
+	release() // the command takes them itself
 	args := []string{"backup", "restore", "--no-wait", "--site=" + req.Site.String(), "--from=" + req.Place, "--snapshot=" + req.Snapshot}
 	if req.Files {
 		args = append(args, "--files")

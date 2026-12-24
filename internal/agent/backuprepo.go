@@ -459,11 +459,11 @@ const (
 
 // contents is what is in a repository.
 type contents struct {
-	good       []snapshot // the oldest first
-	incomplete []string   // IDs of snapshots that must not be used
-	marks      []string   // IDs of the snapshots that say so
-	unmarked   []string   // those of incomplete that nothing in the repository tells about
-	changes    int        // see repositoryNotes, when this was read
+	good       []snapshot      // the oldest first
+	incomplete []string        // IDs of snapshots that must not be used
+	marks      []string        // IDs of the snapshots that say so
+	unmarked   []string        // those of incomplete that nothing in the repository tells about
+	notes      repositoryNotes // when this was read
 }
 
 // snapshotsIn asks a repository for its snapshots, the oldest first, without incomplete
@@ -486,7 +486,7 @@ func (a *Agent) contentsOf(ctx context.Context, r *repository, host string) (con
 		if err != nil {
 			return contents{}, err
 		}
-		before := *state.notes(r.id)
+		before := *state.notes(r)
 		found, err := a.readContents(ctx, r, host, before)
 		if err != nil {
 			return contents{}, err
@@ -494,8 +494,8 @@ func (a *Agent) contentsOf(ctx context.Context, r *repository, host string) (con
 		if state, err = a.loadBackupState(); err != nil {
 			return contents{}, err
 		}
-		if state.notes(r.id).Changes == before.Changes {
-			found.changes = before.Changes
+		if state.notes(r).Changes == before.Changes {
+			found.notes = before
 			return found, nil
 		}
 	}
@@ -607,7 +607,7 @@ func (a *Agent) discardSuspects(ctx context.Context, r *repository, host string)
 		return err
 	}
 	of := func(s suspect) bool { return s.Host == host }
-	if !slices.ContainsFunc(state.notes(r.id).Suspects, of) {
+	if !slices.ContainsFunc(state.notes(r).Suspects, of) {
 		return nil
 	}
 	found, err := a.contentsOf(ctx, r, host)
@@ -642,7 +642,7 @@ func (a *Agent) markIncompletes(ctx context.Context, r *repository) error {
 		return err
 	}
 	var errs []error
-	for _, id := range state.notes(r.id).Unmarked {
+	for _, id := range state.notes(r).Unmarked {
 		release, err := a.lockRepository(ctx, r, syscall.LOCK_SH, repositoryLockWait)
 		if err != nil {
 			return err

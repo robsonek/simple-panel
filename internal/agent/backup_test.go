@@ -1032,8 +1032,8 @@ func TestAnIncompleteSnapshotIsKnownIfTheDiskGetsFull(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Without the ID, the note is all that is known.
-			if noted := len(state.notes(local.id).Suspects) > 0; noted == id {
-				t.Errorf("ID %v: suspects %+v", id, state.notes(local.id).Suspects)
+			if noted := len(state.notes(local).Suspects) > 0; noted == id {
+				t.Errorf("ID %v: suspects %+v", id, state.notes(local).Suspects)
 			}
 		}
 	})

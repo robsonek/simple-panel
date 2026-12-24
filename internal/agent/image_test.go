@@ -200,7 +200,7 @@ func (m *mariaServer) clone() *mariaServer {
 		}
 		return clone
 	}
-	return &mariaServer{tables: nested(m.tables), definitions: nested(m.definitions),
+	return &mariaServer{accounts: maps.Clone(m.accounts), tables: nested(m.tables), definitions: nested(m.definitions),
 		users: maps.Clone(m.users), grants: maps.Clone(m.grants), charsets: maps.Clone(m.charsets)}
 }
 

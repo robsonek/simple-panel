@@ -376,7 +376,11 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 	if err := a.backupsReady(); err != nil {
 		return err
 	}
-	releasePlaces, err := a.usePlaces(ctx)
+	wait := siteLockWait
+	if o.NoWait {
+		wait = restoreTurn
+	}
+	releasePlaces, err := a.usePlacesWithin(ctx, wait)
 	if err != nil {
 		return err
 	}
@@ -1035,7 +1039,15 @@ func (a *Agent) undo(ctx context.Context, j *restoreJournal) error {
 	defer release()
 	switch {
 	case j.Created:
-		// Its databases are the new ones, which go with it.
+		// Its databases are the new ones, which go with it, unless it is not certain that they
+		// are.
+		for _, db := range j.Databases {
+			if db.Created && !db.Own {
+				if err := a.removeCreated(ctx, j, db); err != nil {
+					return fmt.Errorf("the database %s: %w", db.Name, err)
+				}
+			}
+		}
 		if err := a.removeSite(ctx, j.Site, func(string) {}); err != nil {
 			return err
 		}

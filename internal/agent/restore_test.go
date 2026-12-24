@@ -30,6 +30,7 @@ import (
 type mariaServer struct {
 	tables      map[string]map[string]string // content, by database and table
 	definitions map[string]map[string]string // their owners, by database and "PROCEDURE p"
+	accounts    map[string]string            // hashes, by user@host
 	users       map[string]string            // hashes; "" if nobody can log in
 	grants      map[string]string            // databases, by user
 	charsets    map[string]string
@@ -48,7 +49,7 @@ type mariaServer struct {
 }
 
 func newMariaServer() *mariaServer {
-	return &mariaServer{tables: map[string]map[string]string{}, definitions: map[string]map[string]string{},
+	return &mariaServer{accounts: map[string]string{}, tables: map[string]map[string]string{}, definitions: map[string]map[string]string{},
 		users: map[string]string{}, grants: map[string]string{}, charsets: map[string]string{}}
 }
 
@@ -80,6 +81,7 @@ var (
 	rename       = regexp.MustCompile("`([^`]+)`\\.`([^`]+)` TO `([^`]+)`\\.`([^`]+)`")
 	literal      = regexp.MustCompile(`= '([^']+)'`)
 	hashLiteral  = regexp.MustCompile(`PASSWORD '([^']+)'`)
+	accountNames = regexp.MustCompile("`([^`]+)`@`([^`]+)`")
 	charsetNames = regexp.MustCompile(`CHARACTER SET (\w+) COLLATE (\w+)`)
 )
 
@@ -137,6 +139,14 @@ func (m *mariaServer) run(input string) (string, error) {
 			if all := literal.FindAllStringSubmatch(statement, -1); m.users[all[1][1]] != "" {
 				out.WriteString(m.users[all[1][1]] + "\n")
 			}
+		case strings.HasPrefix(statement, "SELECT Host, JSON_VALUE"):
+			for _, account := range slices.Sorted(maps.Keys(m.accounts)) {
+				if name, host, _ := strings.Cut(account, "@"); name == literal.FindAllStringSubmatch(statement, -1)[0][1] {
+					out.WriteString(host + "\t" + m.accounts[account] + "\n")
+				}
+			}
+		case strings.HasPrefix(statement, "SELECT (SELECT COUNT(*)"):
+			fmt.Fprintln(&out, len(m.tables[about])+len(m.definitions[about]))
 		case strings.HasPrefix(statement, "SELECT COUNT(*)"):
 			out.WriteString("0\n")
 		case strings.HasPrefix(statement, "SELECT HEX(table_name)") && strings.HasSuffix(statement, "<> 'VIEW'"):
@@ -153,6 +163,8 @@ func (m *mariaServer) run(input string) (string, error) {
 			if m.tables[quoted[0]] == nil {
 				m.tables[quoted[0]], m.definitions[quoted[0]] = map[string]string{}, map[string]string{}
 				m.charsets[quoted[0]] = "utf8mb4 utf8mb4_uca1400_ai_ci"
+			} else if !strings.Contains(statement, "IF NOT EXISTS") {
+				return out.String(), errors.New("ERROR 1007 (HY000) at line 1: Can't create database; database exists")
 			}
 			fallthrough
 		case strings.HasPrefix(statement, "ALTER DATABASE"):
@@ -170,12 +182,26 @@ func (m *mariaServer) run(input string) (string, error) {
 			} else if strings.HasPrefix(statement, "ALTER USER") {
 				continue // that is about something else
 			}
-			if _, ok := m.users[quoted[0]]; !ok || !strings.Contains(statement, "IF NOT EXISTS") {
-				m.users[quoted[0]] = hash
+			// MariaDB creates those that do not exist, also if it reports the others.
+			failed := false
+			for _, account := range accountNames.FindAllStringSubmatch(statement, -1) {
+				if _, exists := m.accounts[account[1]+"@"+account[2]]; exists && strings.HasPrefix(statement, "CREATE USER") {
+					failed = failed || !strings.Contains(statement, "IF NOT EXISTS")
+					continue
+				}
+				m.accounts[account[1]+"@"+account[2]], m.users[account[1]] = hash, hash
+			}
+			if failed {
+				return out.String(), errors.New("ERROR 1396 (HY000) at line 1: Operation CREATE USER failed")
 			}
 		case strings.HasPrefix(statement, "DROP USER"):
-			delete(m.users, quoted[0])
-			delete(m.grants, quoted[0])
+			for _, account := range accountNames.FindAllStringSubmatch(statement, -1) {
+				delete(m.accounts, account[1]+"@"+account[2])
+				if !slices.ContainsFunc(slices.Collect(maps.Keys(m.accounts)), func(other string) bool { return strings.HasPrefix(other, account[1]+"@") }) {
+					delete(m.users, account[1])
+					delete(m.grants, account[1])
+				}
+			}
 		case strings.HasPrefix(statement, "GRANT"):
 			m.grants[quoted[1]] = quoted[0]
 		case strings.HasPrefix(statement, "RENAME TABLE"):

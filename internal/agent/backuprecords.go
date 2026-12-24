@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
 // A backup or a restore takes hours, and what it records must be true at its end. So:
@@ -25,11 +26,15 @@ const placesLock = "/run/simple-panel-backup-places.lock"
 
 // usePlaces keeps the settings of the places as they are until release is called.
 func (a *Agent) usePlaces(ctx context.Context) (release func(), err error) {
-	limited, cancel := context.WithTimeout(ctx, siteLockWait)
+	return a.usePlacesWithin(ctx, siteLockWait)
+}
+
+func (a *Agent) usePlacesWithin(ctx context.Context, limit time.Duration) (release func(), err error) {
+	limited, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	release, err = a.acquireAs(limited, placesLock, syscall.LOCK_SH)
 	if err != nil && ctx.Err() == nil {
-		err = errors.New("the places for backups are being set up; try again once that has ended")
+		err = rpc.Conflict("the places for backups are being set up; try again once that has ended")
 	}
 	return release, err
 }
@@ -49,20 +54,23 @@ type repositoryNotes struct {
 	Unmarked []string `json:",omitempty"` // incomplete snapshots, see Agent.discard
 	// Suspects are backups that could not read something and have not come to their end.
 	Suspects []suspect `json:",omitempty"`
-	// Changes counts all changes of these notes and of the list for the panel.
-	Changes int
+	// Changes counts the changes of these notes, and Listed those of the list for the panel.
+	// The second only matters to who writes that list: it changes with every backup of any site.
+	Changes, Listed int
 }
 
-// notes returns the notes about a repository. They stay if the place changes, because the
-// repository may be used again.
-func (s *backupState) notes(id string) *repositoryNotes {
+// notes returns the notes about a repository in a place. They stay if the place gets another
+// one, because this one may be used again. The place counts as well: somebody may have copied
+// the local repository to the storage, and both have the same ID then.
+func (s *backupState) notes(r *repository) *repositoryNotes {
+	key := r.place + " " + r.id
 	if s.Notes == nil {
 		s.Notes = map[string]*repositoryNotes{}
 	}
-	if s.Notes[id] == nil {
-		s.Notes[id] = &repositoryNotes{}
+	if s.Notes[key] == nil {
+		s.Notes[key] = &repositoryNotes{}
 	}
-	return s.Notes[id]
+	return s.Notes[key]
 }
 
 // errLate means that a place has another repository by now than the one that a result is
@@ -99,13 +107,13 @@ func (a *Agent) changePlace(r *repository, change func(*backupState, *placeState
 	})
 }
 
-// changeNotes changes the notes about a repository, wherever that is now.
+// changeNotes changes the notes about a repository, also if the place has another one by now.
 func (a *Agent) changeNotes(r *repository, change func(*repositoryNotes)) error {
 	if r.id == "" {
 		return fmt.Errorf("%s has no ID yet", r.title())
 	}
 	return a.changeBackupState(func(s *backupState) error {
-		notes := s.notes(r.id)
+		notes := s.notes(r)
 		change(notes)
 		notes.Changes++
 		return nil
@@ -117,18 +125,18 @@ func (a *Agent) replacePlace(r *repository, snaps []snapshot) error {
 	return a.changeBackupState(func(s *backupState) error {
 		delete(s.Places, r.place)
 		s.place(r.place).Repository = r.id
-		s.notes(r.id).Changes++
+		s.notes(r).Listed++
 		return a.writeJSON(snapshotsPath(r.place), snaps)
 	})
 }
 
-// changeList changes the list of snapshots for the panel, sorted by their time. seen is the
-// number of changes that the caller knows of, or -1 if it does not matter. If there were more,
+// changeList changes the list of snapshots for the panel, sorted by their time. seen are the
+// notes that the caller knows of, or nil if they do not matter. If anything has changed since,
 // nothing happens, and stale is true.
-func (a *Agent) changeList(r *repository, seen int, change func([]snapshot) []snapshot) (stale bool, err error) {
+func (a *Agent) changeList(r *repository, seen *repositoryNotes, change func([]snapshot) []snapshot) (stale bool, err error) {
 	err = a.changePlace(r, func(s *backupState, _ *placeState) error {
-		notes := s.notes(r.id)
-		if seen >= 0 && notes.Changes != seen {
+		notes := s.notes(r)
+		if seen != nil && (notes.Changes != seen.Changes || notes.Listed != seen.Listed) {
 			stale = true
 			return nil
 		}
@@ -142,7 +150,7 @@ func (a *Agent) changeList(r *repository, seen int, change func([]snapshot) []sn
 			snaps = []snapshot{}
 		}
 		slices.SortStableFunc(snaps, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
-		notes.Changes++
+		notes.Listed++
 		return a.writeJSON(snapshotsPath(r.place), snaps)
 	})
 	return stale, err
@@ -151,7 +159,7 @@ func (a *Agent) changeList(r *repository, seen int, change func([]snapshot) []sn
 // addSnapshot adds one to the list for the panel. Somebody who has just read the repository may
 // have done that already.
 func (a *Agent) addSnapshot(r *repository, snap snapshot) error {
-	_, err := a.changeList(r, -1, func(snaps []snapshot) []snapshot {
+	_, err := a.changeList(r, nil, func(snaps []snapshot) []snapshot {
 		return append(slices.DeleteFunc(snaps, func(s snapshot) bool { return s.ID == snap.ID }), snap)
 	})
 	return err
@@ -159,7 +167,7 @@ func (a *Agent) addSnapshot(r *repository, snap snapshot) error {
 
 // removeSnapshots takes some out of the list for the panel.
 func (a *Agent) removeSnapshots(r *repository, ids []string) error {
-	_, err := a.changeList(r, -1, func(snaps []snapshot) []snapshot {
+	_, err := a.changeList(r, nil, func(snaps []snapshot) []snapshot {
 		return slices.DeleteFunc(snaps, func(s snapshot) bool { return slices.Contains(ids, s.ID) })
 	})
 	return err
@@ -177,7 +185,7 @@ func (a *Agent) refreshSnapshots(ctx context.Context, r *repository) ([]snapshot
 		if err != nil {
 			return nil, err
 		}
-		stale, err := a.changeList(r, found.changes, func([]snapshot) []snapshot { return found.good })
+		stale, err := a.changeList(r, &found.notes, func([]snapshot) []snapshot { return found.good })
 		if err != nil || !stale {
 			return found.good, err
 		}

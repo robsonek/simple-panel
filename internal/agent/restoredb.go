@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -70,6 +71,7 @@ type restoredDatabase struct {
 	HadTables                bool
 	Created                  bool   // the panel had no such database before
 	CreatedID                string // of the one that this restore has created
+	Own                      bool   // MariaDB has created it and its user for this restore
 	Missing                  bool   // it had one, but its user had dropped it
 	OldCharset, OldCollation string
 	OldHash                  string
@@ -113,7 +115,9 @@ func (a *Agent) reservedFor(name string, user ident.DBName, except *ident.Domain
 	for _, path := range paths {
 		var j restoreJournal
 		if ok, err := a.readJSON(strings.TrimPrefix(path, a.root), &j); err != nil {
-			return site, false, fmt.Errorf("it is not known which databases a restore needs: %w", err)
+			// To go on could give away a name that the restore needs.
+			slog.Error("the journal of a restore cannot be read", "error", err)
+			return site, false, rpc.Conflict(fmt.Sprintf("nothing was changed, because it is not known which databases a restore needs: its journal %s cannot be read. Root has to look at this file", strings.TrimPrefix(path, a.root)))
 		} else if !ok || except != nil && j.Site == *except {
 			continue // it has ended since
 		}
@@ -614,8 +618,19 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 	return a.setPasswordHash(ctx, db, db.Hash)
 }
 
+// Numbers of errors of MariaDB.
+const (
+	databaseExists = "ERROR 1007 "
+	userExists     = "ERROR 1396 "
+)
+
 // createForRestore creates an empty database with its user and the password that it
 // had in the backup.
+//
+// Root can create something with the same name by hand at any moment. So MariaDB says whose
+// it is: each statement creates one thing and fails if that exists. Then the restore refuses
+// and leaves it alone. That MariaDB has created everything is in the journal before the first
+// table comes. If the restore is cut off before that, see removeUnproven.
 func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJournal, db *restoredDatabase) error {
 	// Requests about an earlier one with this name do not mean this one, and undoing the
 	// restore means no other.
@@ -632,11 +647,48 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 	if err := a.saveDatabases(dbs); err != nil {
 		return err
 	}
-	if _, err := a.rootSQL(ctx,
-		"CREATE USER "+accountsOf(db.User, " IDENTIFIED BY PASSWORD "+sqlString(db.Hash))+fmt.Sprintf(" WITH MAX_USER_CONNECTIONS %d", connectionsEach(len(dbs.of(j.Site)))),
-		"CREATE DATABASE "+quoteName(name)+" CHARACTER SET "+db.Charset+" COLLATE "+db.Collation,
-		"GRANT ALL PRIVILEGES ON "+grantPattern(name)+".* TO "+accountsOf(db.User, ""),
-	); err != nil {
+	// refuse takes back what was created and recorded so far.
+	refuse := func(what string, accounts ...string) error {
+		conflict := rpc.Conflict(fmt.Sprintf("MariaDB has a %s already, which the panel has not created", what))
+		if len(accounts) > 0 {
+			if _, err := a.rootSQL(ctx, "DROP USER "+strings.Join(accounts, ", ")); err != nil {
+				return errors.Join(conflict, err)
+			}
+		}
+		if what != "database "+name {
+			if err := a.dropIfEmpty(ctx, name); err != nil {
+				return errors.Join(conflict, err)
+			}
+		}
+		delete(dbs.Databases, name)
+		if err := a.saveDatabases(dbs); err != nil {
+			return errors.Join(conflict, err)
+		}
+		db.Created, db.CreatedID = false, ""
+		return cmp.Or[error](a.saveJournal(j), conflict)
+	}
+	if _, err := a.rootSQL(ctx, "CREATE DATABASE "+quoteName(name)+" CHARACTER SET "+db.Charset+" COLLATE "+db.Collation); err != nil {
+		if strings.Contains(err.Error(), databaseExists) {
+			return refuse("database " + name)
+		}
+		return err
+	}
+	var accounts []string
+	// One by one: if one of several exists, MariaDB creates the others nevertheless.
+	for account := range strings.SplitSeq(accountsOf(db.User, ""), ", ") {
+		if _, err := a.rootSQL(ctx, "CREATE USER "+account+" IDENTIFIED BY PASSWORD "+sqlString(db.Hash)+fmt.Sprintf(" WITH MAX_USER_CONNECTIONS %d", connectionsEach(len(dbs.of(j.Site))))); err != nil {
+			if strings.Contains(err.Error(), userExists) {
+				return refuse("user "+db.User.String(), accounts...)
+			}
+			return err
+		}
+		accounts = append(accounts, account)
+	}
+	if _, err := a.rootSQL(ctx, "GRANT ALL PRIVILEGES ON "+grantPattern(name)+".* TO "+accountsOf(db.User, "")); err != nil {
+		return err
+	}
+	db.Own = true
+	if err := a.saveJournal(j); err != nil {
 		return err
 	}
 	created.Complete = true
@@ -650,6 +702,72 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 	return nil
 }
 
+// dropIfEmpty deletes a database that a restore has just created, unless somebody has put
+// something into it.
+func (a *Agent) dropIfEmpty(ctx context.Context, name string) error {
+	in := sqlString(name)
+	out, err := a.rootSQL(ctx, "SELECT (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = "+in+")"+
+		" + (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = "+in+")"+
+		" + (SELECT COUNT(*) FROM information_schema.events WHERE event_schema = "+in+")")
+	if err != nil {
+		return err
+	}
+	switch strings.TrimSpace(out) {
+	case "0":
+		_, err = a.rootSQL(ctx, "DROP DATABASE IF EXISTS "+quoteName(name))
+		return err
+	case "":
+		return errors.New("MariaDB does not tell what is in a database")
+	}
+	slog.Warn("a database is not from the restore and stays", "database", name)
+	return nil
+}
+
+// removeUnproven undoes createForRestore if that was cut off before the journal could say that
+// MariaDB has created everything. What has these names may be made by root since. So the
+// database goes only if it is empty, as that of the restore still is, and an account only if
+// it has the password from the backup.
+func (a *Agent) removeUnproven(ctx context.Context, dbs databases, db *restoredDatabase) error {
+	name := db.Name.String()
+	out, err := a.rootSQL(ctx, "SELECT Host, JSON_VALUE(Priv, '$.authentication_string') FROM mysql.global_priv WHERE User = "+sqlString(db.User.String())+" AND Host IN ('localhost', '127.0.0.1')")
+	if err != nil {
+		return err
+	}
+	var own []string
+	for line := range strings.Lines(out) {
+		if host, hash, _ := strings.Cut(strings.TrimSpace(line), "\t"); hash == db.Hash {
+			own = append(own, quoteName(db.User.String())+"@"+quoteName(host))
+		}
+	}
+	if len(own) > 0 {
+		if _, err := a.rootSQL(ctx, "DROP USER IF EXISTS "+strings.Join(own, ", ")); err != nil {
+			return err
+		}
+	}
+	if err := a.dropIfEmpty(ctx, name); err != nil {
+		return err
+	}
+	delete(dbs.Databases, name)
+	return a.saveDatabases(dbs)
+}
+
+// removeCreated undoes createForRestore.
+func (a *Agent) removeCreated(ctx context.Context, j *restoreJournal, db *restoredDatabase) error {
+	dbs, err := a.loadDatabases()
+	if err != nil {
+		return err
+	}
+	name := db.Name.String()
+	of, ok := dbs.Databases[name]
+	switch {
+	case !ok || !j.ownsDatabase(db, of):
+		return nil // that of somebody else, if any
+	case db.Own || db.Moved:
+		return a.removeDatabase(ctx, dbs, name)
+	}
+	return a.removeUnproven(ctx, dbs, db)
+}
+
 // putBackDatabase undoes replaceDatabase, however far that has got, except for what is not
 // a table, see putBackDefinitions. It can be repeated, whatever has happened to the
 // database since the last attempt: the site is stopped, but somebody may be faster over
@@ -659,21 +777,18 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 // everything leaves the present database that is not from before. Only then the previous
 // tables come back, so the first step never meets one of them.
 func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *restoredDatabase) error {
+	if db.Created {
+		return a.removeCreated(ctx, j, db)
+	}
+	if !db.Replacing {
+		return nil
+	}
 	name := db.Name.String()
 	dbs, err := a.loadDatabases()
 	if err != nil {
 		return err
 	}
 	of, ok := dbs.Databases[name]
-	if db.Created {
-		if !ok || !j.ownsDatabase(db, of) {
-			return nil // that of somebody else, if any
-		}
-		return a.removeDatabase(ctx, dbs, name)
-	}
-	if !db.Replacing {
-		return nil
-	}
 	if ok && !j.ownsDatabase(db, of) {
 		return fmt.Errorf("it belongs to %s now, or was created again, so it stays as it is. The tables that %s had before are in %s", of.Site, j.Site, db.previous())
 	}
