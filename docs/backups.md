@@ -276,6 +276,12 @@ sudo simple-panel backup list --site shop.example.com
 sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd
 ```
 
+If the whole directory of a site in `/var/www` is gone, neither works, and the message says what to do. First make sure that the disk with it is mounted (`findmnt`). If the files are really lost, make an empty directory, apply the site in the panel (**Overview**), and then restore it:
+
+```sh
+sudo mkdir /var/www/shop.example.com
+```
+
 The present state is saved first, so you can go back. If that fails because the disk is full, and the present state can go, add `--no-safety-backup`. If the site was deleted, the second command brings it back with everything.
 
 ### After a recovery

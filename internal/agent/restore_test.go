@@ -363,6 +363,73 @@ func TestARestoredSiteIsBackedUp(t *testing.T) {
 	}
 }
 
+// There is nothing that could change places with the new files.
+func TestRestoreNeedsTheDirectoryOfTheSite(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.backUp(t)
+	site := domain(t, "a.test")
+	home := s.at(siteHome(site))
+	if err := os.RemoveAll(home); err != nil {
+		t.Fatal(err)
+	}
+	before := s.snapshot()
+	for _, o := range []RestoreOptions{{Site: site}, {Site: site, WithoutBackup: true}, {Site: site, Databases: true, WithoutBackup: true}} {
+		err := s.Restore(t.Context(), o, quiet)
+		wantError(t, err, rpc.CodeConflict, "sudo mkdir /var/www/a.test")
+	}
+	after := s.snapshot()
+	delete(before, backupStatePath)
+	delete(after, backupStatePath)
+	if !maps.Equal(before, after) {
+		t.Error("something was changed")
+	}
+	if j, err := s.loadJournal(site); err != nil || j != nil {
+		t.Errorf("journal %+v, %v", j, err)
+	}
+	if err := os.Mkdir(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.apply(phpSite(t, "a.test"))
+	s.mustRestore(t, RestoreOptions{Site: site})
+	if got := s.read("/var/www/a.test/public/index.html"); got != "one" {
+		t.Errorf("restored %q", got)
+	}
+}
+
+// However late the directory goes away, the site must not stay in between two states.
+func TestADirectoryThatGoesAwayDuringARestore(t *testing.T) {
+	for at, back := range map[string]string{"Stopping the site for a moment": "", "Starting the site": "two"} {
+		s, _, m := backupServer(t)
+		s.backUp(t)
+		site := domain(t, "a.test")
+		s.write("/var/www/a.test/public/index.html", "two")
+		m.tables["shop"] = map[string]string{"orders": "two"}
+		err := s.Restore(t.Context(), RestoreOptions{Site: site, WithoutBackup: true}, func(line string) {
+			if line == at {
+				if err := os.RemoveAll(s.at(siteHome(site))); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+		if err == nil {
+			t.Errorf("%s: no error", at)
+		}
+		if j, err := s.loadJournal(site); err != nil || j != nil {
+			t.Errorf("%s: it goes on for ever: %+v, %v", at, j, err)
+		}
+		if got := m.tables["shop"]["orders"]; got != "two" {
+			t.Errorf("%s: tables %q", at, got)
+		}
+		content, _ := os.ReadFile(s.at("/var/www/a.test/public/index.html"))
+		if string(content) != back {
+			t.Errorf("%s: the previous file is %q, want %q", at, content, back)
+		}
+		if state := s.status(phpSite(t, "a.test")); back == "" && !strings.Contains(state.Attention, "sudo mkdir /var/www/a.test") {
+			t.Errorf("%s: %+v", at, state)
+		}
+	}
+}
+
 // The page recommends that to whoever must not lose what visitors do during a restore.
 func TestADisabledSiteCanBeRestored(t *testing.T) {
 	s, _, m := backupServer(t)

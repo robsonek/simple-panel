@@ -659,6 +659,13 @@ func (a *Agent) checkRestorable(ctx context.Context, domain ident.Domain) error 
 	if kind != "" {
 		return rpc.Conflict(errInterrupted.Error())
 	}
+	// The new files change places with the present ones. And if only the disk is not mounted,
+	// they would come to the wrong one.
+	if problem, err := a.filesGone(domain); err != nil {
+		return err
+	} else if problem != "" {
+		return rpc.Conflict(problem)
+	}
 	mounts, err := a.mountsIn(siteHome(domain))
 	if err != nil {
 		return err
@@ -1253,14 +1260,34 @@ func (a *Agent) putBackFiles(ctx context.Context, j *restoreJournal) error {
 	if j.NewFiles == 0 {
 		return nil
 	}
-	info, err := os.Lstat(a.at(siteHome(j.Site)))
-	if err != nil {
-		return err
+	isNew := func(path string) (new, exists bool, err error) {
+		info, err := os.Lstat(a.at(path))
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, false, nil
+		}
+		if err != nil {
+			return false, false, err
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		return ok && st.Ino == j.NewFiles, true, nil
 	}
-	if st, ok := info.Sys().(*syscall.Stat_t); !ok || st.Ino != j.NewFiles {
+	new, here, err := isNew(siteHome(j.Site))
+	switch {
+	case err != nil:
+		return err
+	case new:
+		return a.exchangeFiles(ctx, j)
+	case here:
 		return nil
 	}
-	return a.exchangeFiles(ctx, j)
+	// Somebody has taken the directory away meanwhile. The previous one may be next to it.
+	if new, left, err := isNew(newFiles(j.Site)); err != nil || new || !left {
+		return err
+	}
+	if err := os.Rename(a.at(newFiles(j.Site)), a.at(siteHome(j.Site))); err != nil {
+		return err
+	}
+	return a.syncFiles(ctx)
 }
 
 // exchangeFiles makes the new and the present directory of a site change places. That is on
