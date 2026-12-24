@@ -712,6 +712,29 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 	}
 }
 
+// The refresh of the panel restarts services after an upgrade of packages, which can meet the
+// last look of a setup.
+func TestSetupWaitsForAServiceThatIsBeingRestarted(t *testing.T) {
+	for _, unit := range []string{"nginx.service", "mariadb.service"} {
+		h := newHost(t)
+		h.mustSetup(answers())
+		looked := 0
+		h.before = func(line string) {
+			switch {
+			case strings.Contains(line, "indextargets") && looked == 0:
+				looked = 1
+			case looked == 1 && strings.Contains(line, " show ") && strings.HasSuffix(line, " "+unit):
+				looked, h.units[unit] = 2, "deactivating"
+			case looked == 2 && strings.Contains(line, " show ") && strings.HasSuffix(line, " "+unit):
+				looked, h.units[unit] = 3, "active"
+			}
+		}
+		if err := h.setup(answers()); err != nil || looked != 3 {
+			t.Errorf("%s: looked %d times: %v", unit, looked, err)
+		}
+	}
+}
+
 // apt can bring these back at any time, and then the rules of ufw are gone at the next
 // start or stop of the service.
 func TestAnotherFirewallStopsALaterSetup(t *testing.T) {

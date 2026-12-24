@@ -58,7 +58,7 @@ func (s *Setup) result(ctx context.Context) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if state.restarts != before[u.unit] {
+		if state.restarts != before[u.unit] && state.restarts != "0" { // it is 0 after somebody has started it again
 			problems = append(problems, fmt.Sprintf("%s fails and is started again all the time, so %s; look at \"journalctl -u %s\"", u.unit, u.without, u.unit))
 		} else if problem, err := s.unitProblem(ctx, u); err != nil {
 			return nil, err
@@ -91,7 +91,21 @@ func (s *Setup) unitProblem(ctx context.Context, u service) (string, error) {
 	case state.disabled():
 		return fmt.Sprintf("%s does not start with the system, and then %s", u.unit, u.without), nil
 	case !state.running() && !u.once:
-		return fmt.Sprintf("%s does not run, so %s", u.unit, u.without), nil
+		// After an upgrade of packages, the refresh of the panel may be starting it again at
+		// this moment.
+		stopped := errors.New("stopped")
+		err := poll(ctx, func() error {
+			if state, err := s.unitState(ctx, u.unit); err != nil || !state.running() {
+				return errors.Join(stopped, err)
+			}
+			return nil
+		})
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if err != nil {
+			return fmt.Sprintf("%s does not run, so %s", u.unit, u.without), nil
+		}
 	}
 	return "", nil
 }
@@ -297,15 +311,26 @@ func (s *Setup) resultWeb(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	sockets, err := sshd.Listeners(s.root)
-	if err != nil {
+	var closed []string
+	if err := poll(ctx, func() error { // see unitProblem
+		sockets, err := sshd.Listeners(s.root)
+		if err != nil {
+			return err
+		}
+		closed = nil
+		for _, port := range []int{80, 443, 8443} {
+			if !slices.ContainsFunc(sockets, func(l sshd.Listener) bool { return l.Port == port && l.Program == "nginx" }) {
+				closed = append(closed, fmt.Sprintf("nginx does not listen on port %d", port))
+			}
+		}
+		if len(closed) > 0 {
+			return errors.New(closed[0])
+		}
+		return nil
+	}); err != nil && len(closed) == 0 {
 		return nil, err
 	}
-	for _, port := range []int{80, 443, 8443} {
-		if !slices.ContainsFunc(sockets, func(l sshd.Listener) bool { return l.Port == port && l.Program == "nginx" }) {
-			problems = append(problems, fmt.Sprintf("nginx does not listen on port %d", port))
-		}
-	}
+	problems = append(problems, closed...)
 	if data, err := os.ReadFile(s.at("/proc/sys/kernel/yama/ptrace_scope")); err == nil && strings.TrimSpace(string(data)) == "0" {
 		problems = append(problems, "kernel.yama.ptrace_scope is 0, so programs of a site can take over others of the same site")
 	}
