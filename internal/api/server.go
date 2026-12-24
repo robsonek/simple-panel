@@ -20,6 +20,8 @@ type SSHStatus struct {
 	Exceptions []string
 	// Unclear means that the agent cannot tell whether there are Exceptions.
 	Unclear bool
+	// Broken means that the server cannot read its configuration, so nothing else is known.
+	Broken bool
 	// Stale means that all of this is what the files say, and that they were changed after
 	// the running server has read them.
 	Stale bool
