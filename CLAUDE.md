@@ -39,6 +39,10 @@ The binary has two long-running roles with a security boundary between them:
 
 How a change travels: a form in `internal/web` saves the new desired state and a job in one transaction, `jobs.Queue` sends the job to the agent, and the agent brings the server to the state in the request. A request always carries the full description of a site (`api.SiteSpec`), not a difference, so repeating it is safe. The agent keeps what it last applied in `/etc/simple-panel/sites/<domain>.json`; the pages compare this with the real files and show differences.
 
+The queue runs most jobs one at a time, and those of `api.LongRunning` next to them. `jobs.plan` decides which job waits for which other one, by what each of them needs (a site, MariaDB, the packages, a version of PHP), and the page of a job says it. A new operation that can take minutes belongs into `api.LongRunning` and is registered with `rpc.HandleLong`; one that needs something that others can take away belongs into `needs`.
+
+All files from templates are written through `writeFile`, a `change` or `RecordWritten`, which first record the hash of the new content in `/var/lib/simple-panel/written`. After an upgrade the agent renders everything again (`RenewFiles`): what has a known hash is replaced, tested and rolled back per part and per site, and what somebody has changed by hand stays, is shown, and is only written again after a code. A new file from a template belongs into `ownFiles`, and into `templateFiles` of a site or `serverFiles`.
+
 Updates of packages are installed by `simple-panel run-updates` in a systemd service of its own, because the package of the panel restarts both roles. Such an operation is listed in `api.GoingOn`: the queue sends the same request again after a restart, and the agent answers with all progress from the start and the outcome. The agent looks for updates and renews the pinned keys by itself (`KeepUpdates`), and `internal/apt` knows what unattended-upgrades really does.
 
 Each site has a system user, `/var/www/<domain>`, a virtual host, and for PHP an own PHP-FPM service that is started by its socket. Their configuration comes from `internal/agent/templates`. PHP and cron jobs of a site share one sandbox and one slice (`sandbox.tmpl`), SSH sessions have their own (`ssh-session.sh` and `user.slice.tmpl`), so a new restriction usually has to go into both. Each of them sees only its own processes and no other site. What the agent runs as the user of a site, such as `fsop`, runs outside of these sandboxes.
@@ -60,6 +64,9 @@ Each site has a system user, `/var/www/<domain>`, a virtual host, and for PHP an
 - A setting of apt in a file of the owner counts more than one of the panel: name it on the page of the server, do not change it. The security updates of Debian cannot be turned off in the panel.
 - Whoever controls the panel's process can ask the agent for anything, as often as he likes. What interrupts sites or keeps the server busy has a limit in the agent (`internal/agent/limits.go`, `api.RebootAfter`), and refuses with the command for SSH. An installation gets the list that the page has shown and installs nothing else.
 - `server.status` is asked by every page, so it only has what can be had at once. What takes longer is an operation of its own, for the dashboard or the page of the server. A warning that cannot be checked says so.
+- While it is not certain that the running sshd knows the rules for the users of sites, their accounts have no shell and are expired (`shutOut`), because a site can write its own `~/.ssh/authorized_keys` and a forwarding needs no shell. PHP and cron jobs go on with an expired account.
+- What the server has and the list of the panel has not (rules of the firewall, cron jobs, SSH keys) stays until somebody deletes it by name: a request says in `Remove` what goes.
+- Accounts of the panel are only created, reset and deleted by root (`simple-panel user`). Whoever has taken over a session must not get an account that stays.
 - Whatever changes SSH or the firewall must not lock the owner out: if it is not certain that the present connection stays possible, stop before any change.
 - The frontend libraries are committed and pinned in `web-vendor.lock`; change them only with `scripts/vendor-frontend.sh update NAME VERSION`.
 - Shell scripts that run on the developer's machine must work with the bash 3.2 of macOS.
@@ -67,5 +74,6 @@ Each site has a system user, `/var/www/<domain>`, a virtual host, and for PHP an
 ## Conventions
 
 - Pages use `.form-card .card-body` with an `h2` as direct child: the heading stands on the left and the content fills the rest of the width. Cards get no `max-width`.
+- Times are written in UTC as `2 Jan 2006, 15:04 UTC` or with the block `time`; `app.js` shows them in the time zone of the browser. What is about the schedules of cron jobs keeps the zone of the server, within `data-times="server"`.
 - Do not write prose in Markdown with hard line breaks at a fixed column; one paragraph or list item is one line.
 - Commits and pull requests carry no `Co-Authored-By` and no "Generated with" lines.

@@ -64,7 +64,7 @@ Trzy warstwy, w kolejności, w jakiej spotyka je przeglądarka:
 2. **Bramka nginx (Basic Auth)**, domyślnie włączona. Hasło losuje instalator, co najmniej 24 znaki. Zapytanie bez niego nie dociera do kodu panelu. Wyjątków nie ma, także dla plików statycznych. Przy losowym haśle wystarcza skrót SHA-512 crypt, którego sprawdzenie przy każdym zapytaniu jest tanie.
 3. **Konto w panelu**: hasło (Argon2id) i obowiązkowe TOTP, kody zapasowe, sesja w ciasteczku `Secure`, `HttpOnly`, `SameSite=Strict`, ochrona CSRF, wygasanie po bezczynności. Operacje niszczące wymagają ponownego podania kodu, tak samo operacje, które dają komuś trwały dostęp albo otwierają stronę: klucz SSH, zadanie cron, nowe hasło bazy, hasło strony, własny certyfikat, cel reverse proxy, rodzaj strony i jej katalog publiczny. Kod trzeba podać za każdym razem, bez zapamiętywania.
 
-fail2ban blokuje adresy po błędach obu logowań. Gdy ktoś zgubi dostęp, root na serwerze używa `simple-panel access reset` (bramka) albo `simple-panel user reset <login>` (konto).
+fail2ban blokuje adresy po błędach obu logowań. Gdy ktoś zgubi dostęp, root na serwerze używa `simple-panel access reset` (bramka) albo `simple-panel user reset <login>` (konto). Kolejne konta zakłada i usuwa też tylko root (`simple-panel user add|delete <login>`), a panel pokazuje ich listę: kto przejmie sesję, nie może dać sobie trwałego konta. Ostatniego konta nie da się usunąć, a usunięte od razu traci sesje.
 
 Panel korzysta z tego samego nginx co strony. Każda zmiana przechodzi `nginx -t` przed przeładowaniem, a przy błędzie wraca poprzednia konfiguracja, więc błędna strona nie odcina panelu.
 
@@ -128,6 +128,7 @@ Lista wynika z konfiguracji jedynego serwera produkcyjnego na `berth`:
 - Panel sprawdza dostępność aktualizacji co 6 godzin i pokazuje je z przyciskiem natychmiastowej instalacji dla każdego źródła. Instalacja działa jako osobna usługa, więc przeżywa restart panelu, zachowuje zmienione pliki konfiguracji i niczego nie usuwa. Raz dziennie agent odnawia przypięte klucze repozytoriów.
 - Jeśli Sury przestanie działać, strony na PHP 8.4 można przełączyć na pakiety z Debiana. W pierwszym etapie to opisana procedura, nie przycisk.
 - Pakiety panelu podpisuje klucz trzymany poza serwerem z repozytorium i poza CI. Aktualizacja panelu nie przerywa działania stron.
+- Po aktualizacji panelu agent zapisuje od nowa pliki pochodzące z szablonów: najpierw wspólne, potem strona po stronie, każdą część z testem i wycofaniem. Suma kontrolna zapisana przed każdym zapisem mówi, czy ktoś zmienił plik ręcznie; taki plik zostaje, panel go pokazuje i po podaniu kodu zapisuje od nowa.
 - CI sprawdza podatności zależności Go i bibliotek frontendu codziennie. Poprawka bezpieczeństwa Go lub biblioteki oznacza nowe wydanie panelu.
 - Biblioteki frontendu są spisane w jednym pliku: nazwa, wersja, adres źródłowy i suma kontrolna. Jedno polecenie pobiera wskazaną wersję, podmienia plik i zapisuje nową sumę. CI porównuje pliki z sumami, a gdy pojawi się nowsza wersja, otwiera propozycję zmiany. Scala ją człowiek po przejściu testów interfejsu.
 

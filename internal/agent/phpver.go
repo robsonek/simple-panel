@@ -26,7 +26,17 @@ const packagesWait = 10 * time.Minute
 
 var packagesPoll = 5 * time.Second
 
-// installPHP implements api.OpPHPInstall.
+// countedPHP is an operation that installs or removes a version, with the limit for those.
+func (a *Agent) countedPHP(h func(context.Context, api.PHPRef, rpc.Progress) (struct{}, error)) func(context.Context, api.PHPRef, rpc.Progress) (struct{}, error) {
+	return func(ctx context.Context, ref api.PHPRef, p rpc.Progress) (struct{}, error) {
+		if err := a.oncePer("a version of PHP was installed or removed", maxPHP, ""); err != nil {
+			return struct{}{}, err
+		}
+		return h(ctx, ref, p)
+	}
+}
+
+// installPHP implements api.OpPHPInstall, together with countedPHP. A restore uses it as well.
 func (a *Agent) installPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) (struct{}, error) {
 	return struct{}{}, a.whileItSays(followLimit, "The installation", p, func(p rpc.Progress) error { return a.installVersion(ctx, ref, p) })
 }
