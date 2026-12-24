@@ -3,7 +3,9 @@
 package vm
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -138,6 +140,7 @@ func TestServerInstallFromRepo(t *testing.T) {
 	checkFinish(t, b, older)
 	checkInstallation(t, b, older)
 	checkCutOffInstallation(t, b, older)
+	checkCutBetweenTwo(t, b)
 	checkDrift(t, b)
 	checkPanelUpdate(t, b, repo)
 	checkRepositories(t, b)
@@ -270,6 +273,17 @@ func (b *browser) installs(t *testing.T, sources ...string) url.Values {
 	return url.Values{"source": sources, "list": {m[1]}}
 }
 
+// finishes is the form of "Finish the installation" as it is now.
+func (b *browser) finishes(t *testing.T) url.Values {
+	t.Helper()
+	updates(t)
+	m := regexp.MustCompile(`(?s)name="finish" value="yes">\s*<input type="hidden" name="list" value="([0-9a-f]+)"`).FindStringSubmatch(b.get(t, "/server").body)
+	if m == nil {
+		t.Fatal("the page has nothing to finish")
+	}
+	return url.Values{"finish": {"yes"}, "list": {m[1]}}
+}
+
 const halfPackage, halfAllowed = "sp-half", "/root/sp-half-allowed"
 
 // halfInstalled leaves halfPackage, which dpkg cannot configure until there is a file halfAllowed.
@@ -310,7 +324,7 @@ func checkFinish(t *testing.T, b *browser, older string) {
 	if err := os.WriteFile(halfAllowed, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	path := started(t, "finish", b.post(t, "/server/updates/install", url.Values{"finish": {"yes"}}))
+	path := started(t, "finish", b.post(t, "/server/updates/install", b.finishes(t)))
 	within(t, time.Minute, "the script is named", func() bool {
 		list, err := call[api.UpdatesList](t, api.OpUpdatesList, struct{}{})
 		script := list.Script
@@ -385,6 +399,115 @@ func checkCutOffInstallation(t *testing.T, b *browser, older string) {
 	}
 	if audit := output(t, "/usr/bin/dpkg", "--audit"); audit != "" {
 		t.Errorf("dpkg --audit: %s", audit)
+	}
+}
+
+const twoSource, twoDir = "/etc/apt/sources.list.d/sp-two.list", "/srv/sp-two"
+
+// twoPackages offers sp-a and sp-b in these versions, which need each other in the same one. The
+// unpacking of the newest sp-b takes a while.
+func twoPackages(t *testing.T, versions ...int) {
+	t.Helper()
+	if err := os.MkdirAll(twoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var index strings.Builder
+	for _, v := range versions {
+		for name, other := range map[string]string{"sp-a": "sp-b", "sp-b": "sp-a"} {
+			dir, deb := t.TempDir(), fmt.Sprintf("%s_%d.deb", name, v)
+			control := fmt.Sprintf("Package: %s\nVersion: %d\nArchitecture: all\nMaintainer: x <x@example.com>\nDepends: %s (= %d)\nDescription: x\n", name, v, other, v)
+			preinst := "#!/bin/sh\n"
+			if name == "sp-b" && v == 2 {
+				preinst += "[ ! -e /run/sp-two-slow ] || { rm /run/sp-two-slow; sleep 60; }\n"
+			}
+			if err := os.MkdirAll(dir+"/DEBIAN", 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(os.Chmod(dir, 0o755), os.WriteFile(dir+"/DEBIAN/control", []byte(control), 0o644), os.WriteFile(dir+"/DEBIAN/preinst", []byte(preinst), 0o755)); err != nil {
+				t.Fatal(err)
+			}
+			output(t, "/usr/bin/dpkg-deb", "--root-owner-group", "--build", dir, twoDir+"/"+deb)
+			data, err := os.ReadFile(twoDir + "/" + deb)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprintf(&index, "%sFilename: ./%s\nSize: %d\nSHA256: %x\n\n", control, deb, len(data), sha256.Sum256(data))
+		}
+	}
+	if err := errors.Join(os.WriteFile(twoDir+"/Packages", []byte(index.String()), 0o644), os.WriteFile(twoSource, []byte("deb [trusted=yes] file:"+twoDir+" ./\n"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	aptGet(t, "update", "-o", "Dir::Etc::sourcelist="+twoSource, "-o", "Dir::Etc::sourceparts=-", "-o", "APT::Get::List-Cleanup=0")
+}
+
+// An installation is killed between two packages that need each other in the same version.
+func checkCutBetweenTwo(t *testing.T, b *browser) {
+	t.Helper()
+	both := func(what, want string) {
+		t.Helper()
+		if x, y := version(t, "sp-a"), version(t, "sp-b"); x != want || y != want {
+			t.Fatalf("%s: sp-a %q, sp-b %q, want %s", what, x, y, want)
+		}
+		if out := output(t, "/usr/bin/apt-get", "-s", "check"); strings.Contains(out, "Unmet") {
+			t.Errorf("%s: %s", what, out)
+		}
+	}
+	twoPackages(t, 1)
+	aptGet(t, "install", "sp-a", "sp-b")
+	both("at the beginning", "1")
+
+	// It goes on by itself, with what it was asked for.
+	twoPackages(t, 1, 2)
+	if err := os.WriteFile("/run/sp-two-slow", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path := started(t, "install two", b.post(t, "/server/updates/install", b.installs(t, "other")))
+	within(t, 5*time.Minute, "the second one is being unpacked", func() bool { return !exists("/run/sp-two-slow")() })
+	output(t, "/usr/bin/systemctl", "kill", "--signal=KILL", "simple-panel-updates.service")
+	if status, log := b.jobEnds(t, "an installation that is killed between two packages", path); status != "Succeeded" || !slices.Contains(log, "The installation was cut off. Going on with it") {
+		t.Errorf("%s: %q", status, log)
+	}
+	both("after an installation that was killed", "2")
+
+	// Somebody else was cut off. The page says what the repair needs, and a source that waits stays.
+	twoPackages(t, 1, 2, 3)
+	func() {
+		defer holdDailyApt(t)()
+		exec.Command("/usr/bin/dpkg", "--unpack", twoDir+"/sp-a_3.deb").Run()
+	}()
+	finish := func(what, unfinished string, repair ...string) {
+		t.Helper()
+		list := updates(t)
+		var needed []string
+		for _, u := range list.Repair {
+			needed = append(needed, u.Name+" "+u.From+" "+u.To)
+		}
+		if !list.Unmet || strings.Join(list.Unfinished, " ") != unfinished || !slices.Equal(needed, repair) {
+			t.Fatalf("%s: %+v", what, list)
+		}
+		wantPage(t, what, b.get(t, "/server"), "This finishes the installation that was cut off")
+		b.does(t, what, "/server/updates/install", b.finishes(t))
+	}
+	finish("one is unpacked, and the other is not", "sp-a", "sp-b 2 3")
+	both("after it was finished", "3")
+
+	// Nothing is half installed, and apt refuses everything.
+	twoPackages(t, 1, 2, 3, 4)
+	func() {
+		defer holdDailyApt(t)()
+		output(t, "/usr/bin/dpkg", "--force-depends", "--install", twoDir+"/sp-b_4.deb")
+	}()
+	finish("versions that do not go together", "", "sp-a 3 4")
+	both("after the versions go together again", "4")
+
+	output(t, "/usr/bin/dpkg", "--purge", "sp-a", "sp-b")
+	if err := os.Remove(twoSource); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"sp-a", "sp-b"} {
+		if v := version(t, name); v != "" {
+			t.Errorf("%s %s is still there", name, v)
+		}
 	}
 }
 

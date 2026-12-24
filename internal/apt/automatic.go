@@ -276,6 +276,20 @@ func (a Automatic) CoversSecurity() bool {
 	})
 }
 
+// LeavesOut reports whether the owner has kept a package from being updated by itself, by its name.
+// The patterns count from the beginning of the name, as in unattended-upgrades. One that only
+// Python understands does not count.
+func (a Automatic) LeavesOut(name string) bool {
+	name, _, _ = strings.Cut(name, ":")
+	has := func(patterns []string) bool {
+		return slices.ContainsFunc(patterns, func(pattern string) bool {
+			re, err := regexp.Compile(`^(?:` + pattern + `)`)
+			return err == nil && re.MatchString(name)
+		})
+	}
+	return has(a.ForeignBlacklist()) || len(a.Only) > 0 && !has(a.Only)
+}
+
 // ForeignBlacklist are the packages that the owner has kept from being updated by themselves.
 func (a Automatic) ForeignBlacklist() []string {
 	var own []string

@@ -29,6 +29,8 @@ type updateServer struct {
 	pending    apt.Pending
 	first      []apt.Update // what was pending at the beginning
 	unfinished []string
+	unmet      bool
+	finishes   [][]apt.Update // what each repair was allowed to update
 	problems   []apt.Problem
 	upgraded   [][]apt.Update
 	listed     []apt.Update // that may be installed with them
@@ -64,9 +66,10 @@ func newUpdates(t *testing.T) *updateServer {
 		},
 		pending: func(context.Context, sysrun.Runner, []apt.Repo) (apt.Pending, error) {
 			s.asked++
-			return apt.Pending{Updates: slices.Clone(s.pending.Updates), Kept: s.pending.Kept}, nil
+			return apt.Pending{Updates: slices.Clone(s.pending.Updates), Kept: s.pending.Kept, Unmet: s.pending.Unmet, Repair: s.pending.Repair}, nil
 		},
 		unfinished: func(context.Context, sysrun.Runner) ([]string, error) { return s.unfinished, nil },
+		unmet:      func(context.Context, sysrun.Runner) (bool, error) { return s.unmet, nil },
 		upgrade: func(ctx context.Context, _ sysrun.Runner, _ rpc.Progress, updates, listed []apt.Update, remember func([]string) error) error {
 			s.listed = listed
 			if err := remember([]string{"dbus"}); err != nil {
@@ -85,8 +88,9 @@ func newUpdates(t *testing.T) *updateServer {
 		markAutomatic: func(_ context.Context, _ sysrun.Runner, names []string) error { s.marked = names; return nil },
 		altered:       func(repo apt.Repo) (string, error) { return s.altered[repo.Name], nil },
 	}
-	s.packages.finish = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error {
-		s.unfinished = nil
+	s.packages.finish = func(_ context.Context, _ sysrun.Runner, _ rpc.Progress, listed []apt.Update) error {
+		s.finishes = append(s.finishes, listed)
+		s.unfinished, s.unmet = nil, false
 		return nil
 	}
 	s.packages.renew = func(_ context.Context, _ sysrun.Runner, repo apt.Repo, _ rpc.Progress) (apt.Key, error) {
@@ -574,11 +578,11 @@ func TestFinishingInstallsNoUpdates(t *testing.T) {
 		t.Errorf("said %q, upgraded %+v, read the lists %d times, %v", said, s.upgraded, s.refreshed, err)
 	}
 	s.unfinished = []string{"broken"}
-	s.packages.finish = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error {
+	s.packages.finish = func(context.Context, sysrun.Runner, rpc.Progress, []apt.Update) error {
 		return &apt.MoreNeededError{Updates: s.first[2:]}
 	}
 	_, err = s.install(updateB)
-	wantError(t, err, rpc.CodeFailed, "nobody has chosen: nginx 1.32")
+	wantError(t, err, rpc.CodeFailed, "were not chosen: nginx 1.32")
 }
 
 func TestInstallationsHaveALimit(t *testing.T) {
@@ -706,6 +710,29 @@ func TestSecurityUpdatesThatDoNotCome(t *testing.T) {
 	if list := look(); !slices.Equal(list.Overdue, []string{"linux-new"}) {
 		t.Errorf("one was installed: %q", list.Overdue)
 	}
+	// An installation was cut off, so apt does not say what is pending. That ends no wait.
+	pending := s.pending
+	s.pending = apt.Pending{Unmet: true}
+	s.write(dpkgStatus, "cut off")
+	look()
+	s.pending = pending
+	s.write(dpkgStatus, "finished it")
+	if list := look(); !list.OverdueSince.Equal(first) {
+		t.Errorf("since %s", list.OverdueSince)
+	}
+	// What the owner has set is no fault.
+	s.write("/etc/apt/apt.conf.d/99mine", "Unattended-Upgrade::Package-Blacklist {\n\"linux-\";\n};\n")
+	if list := look(); len(list.Overdue) > 0 {
+		t.Errorf("one that the owner leaves out: %q", list.Overdue)
+	}
+	s.write("/etc/apt/apt.conf.d/99mine", "Unattended-Upgrade::Update-Days {\n\"Sun\";\n};\n")
+	if list := look(); len(list.Overdue) > 0 {
+		t.Errorf("only on Sundays: %q", list.Overdue)
+	}
+	now = first.Add(api.OverdueAfterDays + time.Hour)
+	if list := look(); len(list.Overdue) != 1 {
+		t.Errorf("after more than a week: %q", list.Overdue)
+	}
 }
 
 // Somebody else reads the lists for longer than apt waits, which is nothing wrong with a source.
@@ -778,5 +805,55 @@ func TestARepositoryOfThePanelWithoutAnAddress(t *testing.T) {
 	_, err := s.setUpdatesMode(t.Context(), api.UpdatesMode{Source: "nginx"}, quiet)
 	if wantError(t, err, rpc.CodeConflict, "install.sh"); s.read(apt.AutomaticConf) != before {
 		t.Error("the file was changed")
+	}
+}
+
+// Two packages need each other in the same version, and the installation was killed between them.
+func TestACutOffInstallationFinishesWhatItWasAskedFor(t *testing.T) {
+	s := newUpdates(t)
+	s.unmet = true
+	if _, err := s.install(updateA, "security"); err != nil || len(s.finishes) != 1 || !slices.Equal(s.finishes[0], s.first) {
+		t.Errorf("%v, allowed %+v", err, s.finishes)
+	}
+	// Those of a source that waits only if they were chosen.
+	s = newUpdates(t)
+	s.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx"})))
+	s.unfinished = []string{"dbus"}
+	if _, err := s.install(updateA, "security"); err != nil || len(s.finishes) != 1 || !slices.Equal(s.finishes[0], s.first[:2]) {
+		t.Errorf("%v, allowed %+v", err, s.finishes)
+	}
+}
+
+// The page says what the repair needs, and its button installs that and nothing else.
+func TestTheRepairIsListed(t *testing.T) {
+	s := newUpdates(t)
+	needed := apt.Update{Name: "sp-b", From: "1", To: "2", Source: "other"}
+	s.pending, s.unmet = apt.Pending{Unmet: true, Repair: []apt.Update{needed}}, true
+	list := s.list()
+	if !list.Unmet || !slices.Equal(list.Repair, []api.Update{api.Update(needed)}) || list.Unknown != "" || len(list.Pending) > 0 {
+		t.Errorf("%+v", list)
+	}
+	if _, err := s.request(api.UpdatesInstall{ID: updateA, Listed: list.Repair}); err != nil || len(s.finishes) != 1 || !slices.Equal(s.finishes[0], []apt.Update{needed}) || len(s.upgraded) > 0 {
+		t.Errorf("%v, allowed %+v", err, s.finishes)
+	}
+}
+
+// A repair is never refused because of the number of installations.
+func TestARepairHasNoLimit(t *testing.T) {
+	s := newUpdates(t)
+	for i := range maxInstallations {
+		if _, err := s.install(fmt.Sprintf("%s%d", updateA, i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := s.install(updateB)
+	wantErr(t, err, rpc.CodeConflict) // there is nothing to repair
+	s.unfinished = []string{"broken"}
+	if _, err := s.install(updateB); err != nil {
+		t.Error(err)
+	}
+	s.unmet = true
+	if _, err := s.install(updateB + "2"); err != nil {
+		t.Error(err)
 	}
 }

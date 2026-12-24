@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"regexp"
 	"slices"
@@ -43,6 +44,13 @@ type Pending struct {
 	// Kept are packages with an update that apt does not install, because somebody holds the
 	// package or because others would have to be removed for it.
 	Kept []string
+
+	// Unmet: the versions of installed packages do not go together, because an installation was
+	// cut off between them. Apt tells nothing else until that is finished.
+	Unmet bool
+	// Repair are the updates and new packages that Finish needs, besides installing again what is
+	// there.
+	Repair []Update
 }
 
 var (
@@ -61,36 +69,89 @@ var (
 // other package operations. repos are those that Update.Source can name. The answer is as old as
 // the package lists, see Refresh.
 func FindPending(ctx context.Context, r sysrun.Runner, repos []Repo) (Pending, error) {
-	res, err := r.Run(ctx, sysrun.Cmd{
-		Path: aptGet,
-		// As root, apt would also lock what it only looks at.
-		Args: []string{"-s", "-o", "Debug::NoLocking=true", "upgrade", "--with-new-pkgs"},
-		Env:  []string{noninteractive},
-	})
+	broken, err := Unfinished(ctx, r)
 	if err != nil {
+		return Pending{}, err
+	}
+	var p Pending
+	res, err := simulate(ctx, r, "upgrade", "--with-new-pkgs")
+	if p.Unmet = isUnmet(err); err != nil && !p.Unmet {
 		return Pending{}, fmt.Errorf("ask apt for updates: %w", withStderr(err))
 	}
-	p, labels := parseUpgrade(res.Stdout)
-	if len(p.Updates) == 0 {
+	if !p.Unmet {
+		var labels []string
+		p, labels = parseUpgrade(res.Stdout)
+		if err := findSources(ctx, r, p.Updates, labels, repos); err != nil {
+			return Pending{}, err
+		}
+	}
+	if len(broken) == 0 && !p.Unmet {
 		return p, nil
 	}
-	names := make([]string, len(p.Updates))
-	for i, u := range p.Updates {
+	plan, labels, err := planRepair(ctx, r, broken)
+	if err == nil {
+		err = findSources(ctx, r, plan, labels, repos)
+	}
+	if err != nil && p.Unmet {
+		return Pending{}, fmt.Errorf("the versions of installed packages do not go together, and apt cannot put that right by itself: %w", err)
+	}
+	if err != nil {
+		slog.Warn("cannot tell what half installed packages need", "error", err)
+		return p, nil // Finish says it as well
+	}
+	p.Repair = plan
+	return p, nil
+}
+
+// simulate has apt-get only say what it would do.
+func simulate(ctx context.Context, r sysrun.Runner, args ...string) (sysrun.Result, error) {
+	return r.Run(ctx, sysrun.Cmd{
+		Path: aptGet,
+		// As root, apt would also lock what it only looks at.
+		Args: append([]string{"-s", "-o", "Debug::NoLocking=true"}, args...),
+		Env:  []string{noninteractive},
+	})
+}
+
+// unmet matches what apt says if the versions of installed packages do not go together.
+var unmet = regexp.MustCompile(`(?m)^E: Unmet dependencies`)
+
+func isUnmet(err error) bool {
+	var exit *sysrun.ExitError
+	return errors.As(err, &exit) && unmet.MatchString(exit.Stderr)
+}
+
+// Unmet reports whether the versions of installed packages do not go together, see Pending.
+func Unmet(ctx context.Context, r sysrun.Runner) (bool, error) {
+	_, err := simulate(ctx, r, "check")
+	if err != nil && !isUnmet(err) {
+		return false, fmt.Errorf("ask apt whether packages go together: %w", withStderr(err))
+	}
+	return err != nil, nil
+}
+
+// findSources sets the Source of updates, given what apt says about their origin, and sorts them.
+func findSources(ctx context.Context, r sysrun.Runner, updates []Update, labels []string, repos []Repo) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	names := make([]string, len(updates))
+	for i, u := range updates {
 		if !upgradeName.MatchString(u.Name) || !packageVersion.MatchString(u.To) {
-			return Pending{}, fmt.Errorf("apt has answered %q in version %q", u.Name, u.To)
+			return fmt.Errorf("apt has answered %q in version %q", u.Name, u.To)
 		}
 		names[i] = u.Name
 	}
-	res, err = r.Run(ctx, sysrun.Cmd{Path: aptCache, Args: append([]string{"policy", "--"}, names...)})
+	res, err := r.Run(ctx, sysrun.Cmd{Path: aptCache, Args: append([]string{"policy", "--"}, names...)})
 	if err != nil {
-		return Pending{}, fmt.Errorf("ask apt where updates come from: %w", withStderr(err))
+		return fmt.Errorf("ask apt where updates come from: %w", withStderr(err))
 	}
 	from := parsePolicy(res.Stdout)
-	for i, u := range p.Updates {
-		p.Updates[i].Source = sourceOf(from[u.Name][u.To], labels[i], repos)
+	for i, u := range updates {
+		updates[i].Source = sourceOf(from[u.Name][u.To], labels[i], repos)
 	}
-	slices.SortFunc(p.Updates, func(x, y Update) int { return strings.Compare(x.Name, y.Name) })
-	return p, nil
+	slices.SortFunc(updates, func(x, y Update) int { return strings.Compare(x.Name, y.Name) })
+	return nil
 }
 
 // parseUpgrade reads the output of a simulated upgrade. labels are what apt says about the
@@ -244,22 +305,32 @@ func (e *MoreNeededError) Error() string {
 	return "apt would also have to install " + strings.Join(names, ", ")
 }
 
-// onlyThese asks apt what it would do with these arguments, and returns a MoreNeededError if that is
-// something that is not allowed. Nobody else may work with packages between this and the real run.
-func onlyThese(ctx context.Context, r sysrun.Runner, args []string, allowed func(Update) bool) error {
-	res, err := r.Run(ctx, sysrun.Cmd{
-		Path: aptGet,
-		Args: append([]string{"-s", "-o", "Debug::NoLocking=true"}, args...),
-		Env:  []string{noninteractive},
-	})
-	if err != nil {
-		return fmt.Errorf("ask apt what it would install: %w", withStderr(err))
+// planOf asks apt what an installation with these arguments would do.
+func planOf(ctx context.Context, r sysrun.Runner, args []string) (updates []Update, labels []string, err error) {
+	if len(args) == 0 || !slices.Contains(args, "--no-remove") {
+		return nil, nil, errors.New("this could remove packages")
 	}
-	plan, _ := parseUpgrade(res.Stdout)
-	if more := slices.DeleteFunc(plan.Updates, allowed); len(more) > 0 {
+	res, err := simulate(ctx, r, args...)
+	if err != nil {
+		lines := &progressLines{p: func(string) {}}
+		lines.Write([]byte(res.Stdout))
+		return nil, nil, fmt.Errorf("ask apt what it would install: %w", lines.explain(withStderr(err)))
+	}
+	plan, labels := parseUpgrade(res.Stdout)
+	return plan.Updates, labels, nil
+}
+
+// onlyThese returns a MoreNeededError if a plan has something that is not allowed. Nobody else may
+// work with packages between the plan and the real run.
+func onlyThese(plan []Update, allowed func(Update) bool) error {
+	if more := slices.DeleteFunc(slices.Clone(plan), allowed); len(more) > 0 {
 		return &MoreNeededError{more}
 	}
 	return nil
+}
+
+func isIn(listed []Update, u Update) bool {
+	return slices.ContainsFunc(listed, func(l Update) bool { return l.Name == u.Name && l.To == u.To })
 }
 
 // Upgrade installs exactly these updates, and what they newly need. If apt would also have to
@@ -308,9 +379,11 @@ func Upgrade(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, list
 		}
 		return fmt.Errorf("download the updates: %w", err)
 	}
-	if err := onlyThese(ctx, r, args("--no-remove"), func(u Update) bool {
-		return slices.ContainsFunc(listed, func(l Update) bool { return l.Name == u.Name && l.To == u.To })
-	}); err != nil {
+	plan, _, err := planOf(ctx, r, args("--no-remove"))
+	if err != nil {
+		return err
+	}
+	if err := onlyThese(plan, func(u Update) bool { return isIn(listed, u) }); err != nil {
 		return err
 	}
 	// To name a package makes it one that was installed by hand, which would then stay for ever.

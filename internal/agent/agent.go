@@ -81,7 +81,6 @@ type Agent struct {
 	ensureRepo     func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error
 	install        func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
 	removePackages func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
-	repair         func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
 
 	// locked tells whether a package manager holds a lock file, which tests
 	// cannot bring about.
@@ -143,7 +142,7 @@ type Agent struct {
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
-		run: r, guard: guardPorts, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
+		run: r, guard: guardPorts, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,

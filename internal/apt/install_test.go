@@ -113,7 +113,7 @@ func TestOnlyRemoveCanRemovePackages(t *testing.T) {
 	const guard = "--no-remove"
 	some := []string{"php8.4-fpm", "php8.4-cli"}
 	for name, change := range map[string]func(context.Context, sysrun.Runner, rpc.Progress, ...string) error{
-		"Install": Install, "InstallMinimal": InstallMinimal, "Repair": Repair, "Remove": Remove,
+		"Install": Install, "InstallMinimal": InstallMinimal, "Remove": Remove,
 	} {
 		s := newSystem(t)
 		s.installed = []string{"php8.4-cli"}
@@ -128,7 +128,7 @@ func TestOnlyRemoveCanRemovePackages(t *testing.T) {
 			}
 			return sysrun.Result{}, nil
 		}
-		if err := change(t.Context(), s.fake, nil, some...); err != nil && name != "Repair" {
+		if err := change(t.Context(), s.fake, nil, some...); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 		calls := 0
@@ -181,17 +181,6 @@ func TestOnlyRemoveCanRemovePackages(t *testing.T) {
 	}
 	if found < 2 {
 		t.Errorf("%d calls in scripts, so this test does not find them", found)
-	}
-}
-
-func TestRepairSaysWhatIsInTheWay(t *testing.T) {
-	s := newSystem(t)
-	s.apt = func([]string) (sysrun.Result, error) {
-		return sysrun.Result{Stdout: "The following packages will be REMOVED:\n  mine\nThe following NEW packages will be installed:\n  php8.4-gd\n", Stderr: "E: Packages need to be removed but remove is disabled.\n"},
-			&sysrun.ExitError{Code: 100, Stderr: "E: Packages need to be removed but remove is disabled.\n"}
-	}
-	if err := Repair(t.Context(), s.fake, nil, "php8.4-gd"); err == nil || !strings.Contains(err.Error(), "apt would remove mine, which does not go together with that") {
-		t.Errorf("%v", err)
 	}
 }
 
@@ -560,24 +549,5 @@ func TestPHPPackages(t *testing.T) {
 		"php8.3-intl", "php8.3-zip", "php8.3-gd", "php8.3-redis", "php8.3-mysql"}
 	if got := PHPPackages(v); !slices.Equal(got, want) {
 		t.Errorf("%v", got)
-	}
-}
-
-func TestRepair(t *testing.T) {
-	s := newSystem(t)
-	var states []string
-	s.dpkg = func() (sysrun.Result, error) { return exit(1, "a postinst failed\n") }
-	s.installed = []string{"php8.3-cli"}
-	s.apt = func(args []string) (sysrun.Result, error) {
-		states = append(states, strings.Join(args, " "))
-		return sysrun.Result{}, nil
-	}
-	var got messages
-	if err := Repair(t.Context(), s.fake, got.add, "php8.3-cli", "php8.3-gd"); err != nil {
-		t.Fatal(err)
-	}
-	// What dpkg cannot finish is installed again.
-	if len(s.calls(dpkg)) != 1 || len(states) != 1 || !strings.Contains(states[0], "--reinstall") || !strings.HasSuffix(states[0], "-- php8.3-gd") {
-		t.Errorf("dpkg %v, apt-get %q", s.calls(dpkg), states)
 	}
 }

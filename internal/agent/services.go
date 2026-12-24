@@ -195,8 +195,8 @@ func (a *Agent) restartCounted(ctx context.Context, unit string, limit time.Dura
 	case "not-found":
 		return rpc.Conflict(unit + " is not on this server")
 	}
-	// One that does not run can always be started.
-	if active := shown[unit]["ActiveState"]; counts && active != "inactive" && active != "failed" {
+	// One that does not run can always be started, also if systemd tries that again and again.
+	if active := shown[unit]["ActiveState"]; counts && (active == "active" || active == "reloading") {
 		if err := a.oncePer(unit+" was restarted", maxRestarts, ". Until then, run on the server: sudo systemctl restart "+unit); err != nil {
 			return err
 		}

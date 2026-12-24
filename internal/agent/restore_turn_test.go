@@ -374,9 +374,10 @@ func TestTheLastRestoreIsKnown(t *testing.T) {
 func aptIsBusy(s *server) (began chan struct{}) {
 	began = make(chan struct{}, 1)
 	s.dpkg = "installed php8.5-fpm\n"
-	s.fail["/usr/bin/apt-get"], s.failOnce = "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1 (unattended-upgr)\n", true
+	// What only looks, with "-s", needs no lock.
+	s.fail["/usr/bin/apt-get -o DPkg::Lock"], s.failOnce = "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1 (unattended-upgr)\n", true
 	s.before = func(line string) {
-		if strings.HasPrefix(line, "/usr/bin/apt-get") {
+		if strings.HasPrefix(line, "/usr/bin/apt-get -o DPkg::Lock") {
 			select {
 			case began <- struct{}{}:
 			default:

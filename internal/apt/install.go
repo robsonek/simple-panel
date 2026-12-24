@@ -171,14 +171,25 @@ func (w *waiter) remove(ctx context.Context, r sysrun.Runner, pkgs []string) err
 	return nil
 }
 
-// repairing runs apt-get, and lets dpkg finish first if apt says so.
+// repairing runs apt-get. If apt says that an earlier run was cut off, that is finished first,
+// see Finish. It updates nothing but what is half installed: nobody has chosen anything else.
 func (w *waiter) repairing(ctx, run context.Context, r sysrun.Runner, out *progressLines, args []string) error {
 	_, err := w.aptGet(ctx, run, r, out, args...)
 	var exit *sysrun.ExitError
-	if !errors.As(err, &exit) || !dpkgInterrupted.MatchString(exit.Stderr) {
+	if errors.As(err, &exit) && dpkgInterrupted.MatchString(exit.Stderr) {
+		// This fails for packages that need another version of others, for which apt has to help.
+		configured := w.configurePending(ctx, r, out)
+		if _, err = w.aptGet(ctx, run, r, out, args...); err != nil && configured != nil && !isUnmet(err) {
+			return fmt.Errorf("finish the interrupted installation: %w", errors.Join(configured, err))
+		}
+	}
+	if !isUnmet(err) {
 		return err
 	}
-	if err := w.configurePending(ctx, r, out); err != nil {
+	if err := w.finish(ctx, r, out, nil); err != nil {
+		if _, ok := errors.AsType[*MoreNeededError](err); ok {
+			return fmt.Errorf("an installation that was cut off has to be finished first, which needs updates that nobody has chosen. To install them, run on the server: sudo apt --fix-broken install. %w", err)
+		}
 		return fmt.Errorf("finish the interrupted installation: %w", err)
 	}
 	_, err = w.aptGet(ctx, run, r, out, args...)
@@ -243,8 +254,8 @@ func newWaiter(p rpc.Progress) *waiter {
 // the two contexts. An installation never removes other packages: with "-y", apt would do
 // that without asking, whatever they are.
 func (w *waiter) aptGet(ctx, run context.Context, r sysrun.Runner, out *progressLines, args ...string) (sysrun.Result, error) {
-	if args[0] == "install" {
-		args = slices.Insert(slices.Clone(args), 1, "--no-remove")
+	if args[0] == "install" || args[0] == fixBroken[0] {
+		args = noRemove(args)
 	}
 	cmd := sysrun.Cmd{
 		Path: aptGet,

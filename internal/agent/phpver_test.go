@@ -31,8 +31,10 @@ func phpVersion(t *testing.T, s string) api.PHPRef {
 // packages records what the agent asks of package apt, among the calls of the
 // server.
 type packages struct {
-	did  []string
-	fail error
+	did        []string
+	fail       error
+	unmet      bool  // versions of packages do not go together
+	unfinished error // why that cannot be put right
 }
 
 func fakePackages(s *server) *packages {
@@ -48,9 +50,16 @@ func fakePackages(s *server) *packages {
 		p("Setting up " + pkgs[0])
 		return f.fail
 	}
-	s.repair = func(_ context.Context, _ sysrun.Runner, _ rpc.Progress, pkgs ...string) error {
-		f.did = append(f.did, "repair "+strings.Join(pkgs, " "))
-		return nil
+	s.packages.unmet = func(context.Context, sysrun.Runner) (bool, error) { return f.unmet, nil }
+	s.packages.finish = func(_ context.Context, _ sysrun.Runner, _ rpc.Progress, listed []apt.Update) error {
+		if len(listed) > 0 {
+			s.t.Errorf("nobody has chosen %v", listed)
+		}
+		f.did = append(f.did, "finish")
+		if f.unfinished == nil {
+			f.unmet = false
+		}
+		return f.unfinished
 	}
 	s.removePackages = func(_ context.Context, _ sysrun.Runner, _ rpc.Progress, pkgs ...string) error {
 		f.did = append(f.did, "remove "+strings.Join(pkgs, " "))
@@ -246,10 +255,28 @@ func TestBrokenPHPVersions(t *testing.T) {
 	if _, err := s.installPHP(t.Context(), phpVersion(t, "8.5"), func(string) {}); err != nil {
 		t.Fatal(err)
 	}
-	repair := slices.Index(f.did, "repair php8.5-fpm php8.5-common")
+	repair := slices.Index(f.did, "finish")
 	install := slices.IndexFunc(f.did, func(l string) bool { return strings.HasPrefix(l, "install ") })
 	if repair < 0 || install < repair {
 		t.Errorf("%q", f.did)
+	}
+}
+
+// An installation of something else was cut off, and apt refuses everything until that is finished.
+func TestPHPAfterAnInstallationThatWasCutOff(t *testing.T) {
+	s := newServer(t)
+	f := fakePackages(s)
+	f.unmet = true
+	if _, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), quiet); err == nil || !strings.Contains(err.Error(), "Finish the installation") || len(f.did) > 0 {
+		t.Errorf("remove: %v, %q", err, f.did)
+	}
+	f.unfinished = &apt.MoreNeededError{Updates: []apt.Update{{Name: "nginx", From: "1.31", To: "1.32"}}}
+	if _, err := s.installPHP(t.Context(), phpVersion(t, "8.5"), quiet); err == nil || !strings.Contains(err.Error(), "nginx") || !strings.Contains(err.Error(), "The page Server lists them") || slices.ContainsFunc(f.did, func(l string) bool { return strings.HasPrefix(l, "install") }) {
+		t.Errorf("updates that nobody has chosen: %v, %q", err, f.did)
+	}
+	f.unfinished, f.did = nil, nil
+	if _, err := s.installPHP(t.Context(), phpVersion(t, "8.5"), quiet); err != nil || slices.Index(f.did, "finish") < 0 {
+		t.Errorf("%v, %q", err, f.did)
 	}
 }
 

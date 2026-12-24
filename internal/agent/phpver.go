@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -96,20 +97,18 @@ func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progre
 	if err != nil {
 		return rpc.Failed("cannot turn off the default PHP-FPM service", err)
 	}
-	states, err := a.phpStates(ctx)
-	if err != nil {
+	if cut, err := a.cutOffPHP(ctx, version); err != nil {
 		return rpc.Failed("cannot find out what is installed of PHP "+version.String(), err)
-	}
-	var broken []string
-	for _, name := range versionPackages(version) {
-		if apt.Broken(states[name]) {
-			broken = append(broken, name)
-		}
-	}
-	if len(broken) > 0 {
-		p("Repairing " + strings.Join(broken, ", "))
-		if err := a.repair(ctx, a.run, p, broken...); err != nil {
-			return rpc.Failed(fmt.Sprintf("cannot repair PHP %s%s", version, aptErrors(err)), err)
+	} else if cut {
+		if err := a.finishPackages(ctx, nil, p); err != nil {
+			// That can be about something else, which does not keep PHP from being installed.
+			if cut, again := a.cutOffPHP(ctx, version); again != nil || cut {
+				if reported, ok := errors.AsType[*rpc.Error](err); ok {
+					return reported
+				}
+				return rpc.Failed(fmt.Sprintf("cannot repair PHP %s%s", version, aptErrors(err)), err)
+			}
+			slog.Warn("packages other than those of PHP are only half installed", "error", err)
 		}
 	}
 	p("Installing PHP " + version.String())
@@ -118,6 +117,20 @@ func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progre
 	}
 	p("PHP " + version.String() + " is installed")
 	return nil
+}
+
+// cutOffPHP reports whether an installation was cut off so that PHP cannot be installed: some of
+// this version is only half installed, or apt refuses everything because versions of other
+// packages do not go together.
+func (a *Agent) cutOffPHP(ctx context.Context, version ident.PHPVersion) (bool, error) {
+	states, err := a.phpStates(ctx)
+	if err != nil {
+		return false, err
+	}
+	if slices.ContainsFunc(versionPackages(version), func(name string) bool { return apt.Broken(states[name]) }) {
+		return true, nil
+	}
+	return a.packages.unmet(ctx, a.run)
 }
 
 // aptErrors returns what apt said went wrong, to be appended to a message.
@@ -169,6 +182,12 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 	if len(sites) > 0 {
 		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %s still runs for %s, although their settings name another version: a change was interrupted. Apply them again first.",
 			version, listSites(sites)))
+	}
+	// To finish that first could take minutes, in which nobody can change a site.
+	if unmet, err := a.packages.unmet(ctx, a.run); err != nil {
+		return struct{}{}, rpc.Failed("cannot find out whether packages can be removed", err)
+	} else if unmet {
+		return struct{}{}, rpc.Conflict("An installation was cut off, and until it is finished apt removes nothing. Choose \"Finish the installation\" on the page Server first")
 	}
 	p("Removing PHP " + version.String())
 	// Meanwhile nobody can change any site, so this gives up earlier.

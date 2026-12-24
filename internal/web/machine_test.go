@@ -195,9 +195,34 @@ func TestFinishingAnInstallation(t *testing.T) {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
 	job, payload := p.lastJob()
+	p.finish(store.JobSucceeded, "")
 	var req api.UpdatesInstall
 	if err := json.Unmarshal([]byte(payload), &req); err != nil || req.Check() != nil || len(req.Sources)+len(req.Listed) != 0 || job.Title != "Finish the installation of packages" {
 		t.Errorf("%+v %s, %v", job, payload, err)
+	}
+}
+
+// A cut between two packages that need each other: the button says what else it installs.
+func TestFinishingNeedsOtherUpdates(t *testing.T) {
+	p := newServerPanel(t)
+	p.updates.Unmet, p.updates.Repair = true, []api.Update{{Name: "php8.4-common", From: "8.4.1", To: "8.4.2", Source: api.SourceSury}}
+	page := p.get("/server")
+	wantText(t, "server", page, "do not go together", "php8.4-common: 8.4.1 → 8.4.2", "only known once")
+	if strings.Contains(page.text(), "Nothing is waiting") || strings.Contains(page.text(), "sudo kill") {
+		t.Errorf("%s", page.text())
+	}
+	form := page.form("/server/updates/install")
+	p.updates.Repair[0].To = "8.4.3"
+	if res := p.submit("/server/updates/install", form); res.StatusCode != 409 {
+		t.Errorf("another repair than the page has shown: %d", res.StatusCode)
+	}
+	if res := p.submit("/server/updates/install", p.get("/server").form("/server/updates/install")); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	_, payload := p.lastJob()
+	var req api.UpdatesInstall
+	if err := json.Unmarshal([]byte(payload), &req); err != nil || req.Check() != nil || len(req.Sources) > 0 || !slices.Equal(req.Listed, p.updates.Repair) {
+		t.Errorf("%s, %v", payload, err)
 	}
 }
 
@@ -463,6 +488,18 @@ func TestTheEmailForLetsEncryptIsChangedHere(t *testing.T) {
 	}
 	if res := p.post("/server/email", "email", "newer@example.com"); res.StatusCode != 409 {
 		t.Errorf("a second one: %d", res.StatusCode)
+	}
+}
+
+// To end dpkg in the middle of its work leaves half installed packages.
+func TestNobodyIsToldToEndDpkg(t *testing.T) {
+	p := newServerPanel(t)
+	for pid, want := range map[string]bool{"": false, "4711": true} {
+		p.updates.Busy, p.updates.Script = true, &api.PackageScript{Command: "dpkg --unpack x.deb", PID: pid, Since: p.time.Add(-2 * time.Hour)}
+		page := p.get("/server")
+		if wantText(t, "server", page, "dpkg --unpack x.deb"); strings.Contains(page.text(), "sudo kill") != want {
+			t.Errorf("PID %q: %s", pid, page.text())
+		}
 	}
 }
 
