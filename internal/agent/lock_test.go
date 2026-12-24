@@ -57,9 +57,8 @@ func TestOperationsWaitForOtherCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	remove := exclusively(s.Agent, s.deleteSite)
 	go func() {
-		_, err := remove(t.Context(), api.SiteRef{Domain: domain(t, "a.test")}, func(string) {})
+		_, err := s.deleteSite(t.Context(), api.SiteRef{Domain: domain(t, "a.test")}, func(string) {})
 		done <- err
 	}()
 	select {

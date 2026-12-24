@@ -356,7 +356,7 @@ func (a *Agent) raiseConnections(ctx context.Context) error {
 
 // checkSite refuses to give anything to a site that is not on this server or is
 // being deleted.
-func (a *Agent) checkSite(domain ident.Domain) error {
+func (a *Agent) checkSite(ctx context.Context, domain ident.Domain) error {
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return err
@@ -371,7 +371,7 @@ func (a *Agent) checkSite(domain ident.Domain) error {
 	if kind == markDelete {
 		return rpc.Conflict(fmt.Sprintf("the site %s is being deleted", domain))
 	}
-	return nil
+	return a.checkRestored(ctx, domain)
 }
 
 // createDatabase implements api.OpDBCreate.
@@ -380,7 +380,7 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
 	var none api.DBSecret
-	if err := a.checkSite(req.Site); err != nil {
+	if err := a.checkSite(ctx, req.Site); err != nil {
 		return none, err
 	}
 	dbs, err := a.loadDatabases()
@@ -390,6 +390,9 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 	name := req.Name.String()
 	exists := func(what string, n ident.DBName) error {
 		return rpc.Conflict(fmt.Sprintf("the %s %s already exists", what, n))
+	}
+	if err := a.checkReserved(name, req.User, nil); err != nil {
+		return none, err
 	}
 	db, ok := dbs.Databases[name]
 	switch {
@@ -429,7 +432,7 @@ func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBReset, p rp
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
 	var none api.DBSecret
-	if err := a.checkSite(req.Site); err != nil {
+	if err := a.checkSite(ctx, req.Site); err != nil {
 		return none, err
 	}
 	dbs, err := a.loadDatabases()
@@ -455,6 +458,10 @@ func noDatabase(site ident.Domain, name ident.DBName) error {
 // dropDatabase implements api.OpDBDrop.
 func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress) (struct{}, error) {
 	var none struct{}
+	// Undoing a restore needs the database and its user.
+	if err := a.checkRestored(ctx, req.Site); err != nil {
+		return none, err
+	}
 	dbs, err := a.loadDatabases()
 	if err != nil {
 		return none, err
@@ -479,6 +486,9 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress
 		return none, rpc.Conflict(fmt.Sprintf("this deletion does not say which database called %s it is about, because an earlier version of the panel has asked for it, so nothing was deleted. Delete the database again", req.Name))
 	case db.ID != req.ID:
 		return none, rpc.Conflict(fmt.Sprintf("the database %s was deleted and created again since this deletion was asked for, so nothing was deleted", req.Name))
+	}
+	if err := a.checkReserved(req.Name.String(), db.User, nil); err != nil {
+		return none, err
 	}
 	p("Deleting the database " + req.Name.String())
 	if err := a.removeDatabase(ctx, dbs, req.Name.String()); err != nil {

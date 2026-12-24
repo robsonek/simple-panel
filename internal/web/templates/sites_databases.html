@@ -39,7 +39,7 @@
     <tbody>
       {{range .Tab.Databases -}}
       <tr>
-        <td class="list-title"><strong>{{.Name}}</strong>{{if .Unfinished}} {{template "status-label" (args "Label" "Not complete" "Class" "status-orange")}}{{else if .Missing}} {{template "status-label" (args "Label" "Missing" "Class" "status-red")}} MariaDB does not have it any more. A new password creates it again, empty.{{end}}</td>
+        <td class="list-title"><strong>{{.Name}}</strong>{{if .Unfinished}} {{template "status-label" (args "Label" "Not complete" "Class" "status-orange")}}{{else if .Missing}} {{template "status-label" (args "Label" "Missing" "Class" "status-red")}} MariaDB does not have it any more. A new password creates it again, empty. With its data, it comes back from a backup, on the tab <a href="/sites/{{$site.ID}}/backups">Backups</a>.{{end}}</td>
         <td><span class="phone-only">User </span>{{.User}}</td>
         <td>{{size .Size}}</td>
         <td class="list-action">
@@ -90,7 +90,7 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
   {{template "site-version" .}}
   <section class="card-body">
     <h2>Delete a database</h2>
-    <p>This deletes the database with all its data, and its user. It cannot be undone.</p>
+    <p>This deletes the database with all its data, and its user. {{.Tab.Remains}}</p>
     <div class="mb-3">
       <label class="form-label" for="database">Database</label>
       <select class="form-select" id="database" name="database" required>

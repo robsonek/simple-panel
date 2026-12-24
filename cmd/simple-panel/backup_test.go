@@ -1,0 +1,212 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"flag"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	operations "github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+func TestBackupArguments(t *testing.T) {
+	const id = "0123abcd"
+	for _, test := range []struct {
+		args string
+		ok   bool
+	}{
+		{"run", true},
+		{"run --site a.example", true},
+		{"run --site a.example --reason deletion", true},
+		{"run --reason deletion", false},
+		{"run --site a.example --reason manual", false},
+		{"run --site ..", false},
+		{"run a.example", false},
+		{"list", true},
+		{"list --site a.example --from remote", true},
+		{"list --from elsewhere", false},
+		{"retention --days 30", true},
+		{"retention --days many", false},
+		{"limit --hours 24", true},
+		{"limit --hours many", false},
+		{"unlock", true},
+		{"unlock --from remote --force", true},
+		{"unlock x", false},
+		{"restore", false},
+		{"restore --site a.example", true},
+		{"restore --site a.example --snapshot " + id + " --from local --files --db --no-safety-backup", true},
+		{"restore --site a.example --snapshot latest", true},
+		{"restore --site a.example --snapshot ../x", false},
+		{"restore --site a.example --no-wait", true},
+		{"restore --all --no-wait", false},
+		{"restore --all", true},
+		{"restore --all --from remote", true},
+		{"restore --all --files", false},
+		{"restore --all --site a.example", false},
+		{"setup", true},
+		{"setup --append-only", true},
+		{"setup --append-only=false", true},
+		{"setup --append-only=maybe", false},
+		{"setup --unlock", true},
+		{"setup --non-interactive", false},
+		{"setup --non-interactive --s3-endpoint https://s3.example --s3-bucket b", false},
+		{"setup --non-interactive --s3-endpoint https://s3.example --s3-bucket b --s3-credentials-file f", true},
+		{"setup --non-interactive --sftp u@h:d", false},
+		{"setup --non-interactive --sftp u@h:d --sftp-fingerprint SHA256:x", true},
+		{"setup --sftp u@h", false},
+		{"setup --sftp u@h:d --s3-bucket b", false},
+	} {
+		args := strings.Fields(test.args)
+		flags := flag.NewFlagSet("test", flag.ContinueOnError)
+		flags.SetOutput(io.Discard)
+		flags.Usage = func() {}
+		command := map[string]func([]string, io.Writer, *flag.FlagSet) (func(context.Context) error, error){
+			"run": backupRun, "list": backupList, "retention": backupRetention, "restore": backupRestore, "setup": backupSetup, "limit": backupLimit, "unlock": backupUnlock,
+		}[args[0]]
+		if _, err := command(args[1:], io.Discard, flags); (err == nil) != test.ok {
+			t.Errorf("backup %s: error %v", test.args, err)
+		}
+	}
+}
+
+func TestWrongBackupCommandsShowTheUsage(t *testing.T) {
+	for _, args := range [][]string{{"backup"}, {"backup", "delete"}, {"backup", "forget"}, {"backup", "run", "--days", "3"}, {"site"}, {"site", "delete"}, {"site", "delete", "x"}, {"site", "stop", "a.example"}, {"site", "delete", "a.example", "--drop-previous-tables"}} {
+		var stderr bytes.Buffer
+		if code := run(args, nil, io.Discard, &stderr); code != 2 || !strings.Contains(stderr.String(), "usage: simple-panel "+args[0]) {
+			t.Errorf("%q: %d\n%s", args, code, stderr.String())
+		}
+	}
+}
+
+// There is no way to give a secret as an argument, which every user of the server could
+// read in the list of processes.
+func TestNoFlagTakesASecret(t *testing.T) {
+	flags := flag.NewFlagSet("test", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	if _, err := backupSetup(nil, io.Discard, flags); err != nil {
+		t.Fatal(err)
+	}
+	flags.VisitAll(func(f *flag.Flag) {
+		name := f.Name
+		if (strings.Contains(name, "key") || strings.Contains(name, "secret") || strings.Contains(name, "credential") || strings.Contains(name, "password")) && !strings.HasSuffix(name, "-file") {
+			t.Errorf("--%s", name)
+		}
+	})
+}
+
+func TestParseSFTP(t *testing.T) {
+	c, err := parseSFTP("backup@storage.example:dir/server1")
+	if err != nil || c.User != "backup" || c.Host != "storage.example" || c.Path != "dir/server1" || c.Port != 22 {
+		t.Errorf("%+v, %v", c, err)
+	}
+	c, err = parseSFTP("backup@[2001:db8::1]:/srv/backups")
+	if err != nil || c.Host != "2001:db8::1" || c.Path != "/srv/backups" {
+		t.Errorf("%+v, %v", c, err)
+	}
+	for _, text := range []string{"", "host:dir", "user@host", "@host:dir", "user@:dir", "user@host:"} {
+		if _, err := parseSFTP(text); err == nil {
+			t.Errorf("%q was accepted", text)
+		}
+	}
+}
+
+func TestPanelCopy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.db")
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var out, stderr bytes.Buffer
+	if code := panelCopy(t.Context(), 1000, []string{path}, &out, &stderr); code != 0 || !strings.HasPrefix(out.String(), "SQLite format 3") {
+		t.Errorf("exit %d, %d bytes, %s", code, out.Len(), stderr.String())
+	}
+	if code := panelCopy(t.Context(), 0, []string{path}, io.Discard, &stderr); code != 1 {
+		t.Errorf("as root: exit %d", code)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(path)); len(entries) > 3 {
+		t.Errorf("left: %v", entries)
+	}
+}
+
+// Nothing ends the reading from a terminal, so the question must not wait for that.
+func TestBackupSetupStopsAtAQuestion(t *testing.T) {
+	in, typing, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer typing.Close() // which also ends the reading
+	screen, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Close()
+	ctx, stop := context.WithCancel(t.Context())
+	q := &asker{ctx: ctx, tty: screen, in: bufio.NewReader(in)}
+	done := make(chan error, 1)
+	go func() {
+		_, err := q.answer("Where?", notEmpty)
+		done <- err
+	}()
+	stop()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("error %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("it goes on waiting for an answer")
+	}
+}
+
+// Whoever connects the storage of a lost server is asked before a new repository is made and
+// before the lock of another server goes. A script gets an error or says it with a flag.
+func TestBackupSetupAsksBeforeItDecides(t *testing.T) {
+	connect := func(typed string, nonInteractive bool, results ...error) (operations.RemoteOptions, string, error) {
+		screen, err := os.Create(filepath.Join(t.TempDir(), "screen"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer screen.Close()
+		f := &remoteFlags{nonInteractive: nonInteractive}
+		q := &asker{ctx: t.Context(), forbidden: nonInteractive}
+		if !nonInteractive {
+			q.tty, q.in = screen, bufio.NewReader(strings.NewReader(typed))
+		}
+		o := operations.RemoteOptions{Config: operations.RemoteConfig{S3: &operations.S3Config{Endpoint: "https://s3.example", Bucket: "b", Prefix: "mistyped"}}}
+		_, err = f.connect(q, &o, func() (operations.RemoteResult, error) {
+			err := results[0]
+			results = results[1:]
+			return operations.RemoteResult{}, err
+		})
+		shown, readErr := os.ReadFile(screen.Name())
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		return o, string(shown), err
+	}
+	locked := operations.NewLockedError("web-old", time.Now().Add(-5*time.Hour), time.Now())
+
+	o, shown, err := connect("no\nyes\n", false, operations.ErrNothingThere, nil)
+	if err != nil || !o.Create || !strings.Contains(shown, "s3:https://s3.example/b/mistyped") || !strings.Contains(shown, "If you expected some") {
+		t.Errorf("a new place: %+v, %v\n%s", o, err, shown)
+	}
+	o, shown, err = connect("yes\n", false, locked, nil)
+	if err != nil || !o.Unlock || o.Create || !strings.Contains(shown, "web-old") || !strings.Contains(shown, "5 hours ago") {
+		t.Errorf("a locked place: %+v, %v\n%s", o, err, shown)
+	}
+	if o, _, err = connect("", true, locked); err == nil || o.Unlock || !strings.Contains(err.Error(), "web-old") || !strings.Contains(err.Error(), "--unlock") {
+		t.Errorf("a locked place in a script: %+v, %v", o, err)
+	}
+	if _, _, err = connect("", true, operations.ErrOtherRecoveryKey); err == nil || !strings.Contains(err.Error(), "--recovery-key-file") {
+		t.Errorf("another key in a script: %v", err)
+	}
+}

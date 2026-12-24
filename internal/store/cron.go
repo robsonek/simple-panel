@@ -57,10 +57,13 @@ func (s *Store) AddCronJob(ctx context.Context, siteID, version int64, job api.C
 		if n >= api.MaxCronJobs {
 			return ErrTooManyCronJobs
 		}
+		id, err := nextCronID(ctx, tx, now)
+		if err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO cron_jobs (id, site_id, schedule, command, enabled, created_at)
-			VALUES (max(?, 1 + coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'cron_jobs'), 0)), ?, ?, ?, ?, ?)`,
-			now.Unix(), siteID, job.Schedule.String(), job.Command, job.Enabled, millis(now))
+			"INSERT INTO cron_jobs (id, site_id, schedule, command, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+			id, siteID, job.Schedule.String(), job.Command, job.Enabled, millis(now))
 		if err != nil {
 			return err
 		}
@@ -71,6 +74,12 @@ func (s *Store) AddCronJob(ctx context.Context, siteID, version int64, job api.C
 		return api.CronJob{}, 0, err
 	}
 	return job, applying, nil
+}
+
+// nextCronID returns the ID for a new cron job, see AddCronJob.
+func nextCronID(ctx context.Context, tx *sql.Tx, now time.Time) (id int64, err error) {
+	err = tx.QueryRowContext(ctx, "SELECT max(?, 1 + coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'cron_jobs'), 0))", now.Unix()).Scan(&id)
+	return id, err
 }
 
 // UpdateCronJob replaces the cron job of a site that has the ID of job, and

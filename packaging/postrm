@@ -17,8 +17,9 @@ esac
 [ "$1" = purge ] || exit 0
 
 deb-systemd-helper purge simple-panel-agent.socket simple-panel.socket \
+	simple-panel-backup.timer \
 	simple-panel-agent.service simple-panel.service >/dev/null || true
-rm -rf /var/lib/simple-panel/panel
+rm -rf /var/lib/simple-panel/panel /etc/systemd/system/simple-panel-backup.timer.d
 # userdel refuses while a process of the user runs. The purge goes on.
 user=", and the system user simple-panel"
 if getent passwd simple-panel >/dev/null && ! userdel simple-panel; then
@@ -33,9 +34,10 @@ Deleted: the database of the panel, with its accounts and settings$user.
 Kept: the files of the sites in /var/www, their nginx and PHP-FPM configuration
 and certificates in /etc/simple-panel and /etc/systemd/system, their SSH keys in
 /etc/ssh/authorized_keys.d, their logs in /var/log/simple-panel and the record of
-their users in /var/lib/simple-panel.
+their users in /var/lib/simple-panel, and the backups in /var/backups/simple-panel
+with their recovery key in /etc/simple-panel/backup.
 The sites, their cron jobs and their SSH access keep working, but no results of
-jobs are recorded.
+jobs are recorded, and nothing is backed up any more.
 After the next start of the system one protection is weaker: once any package
 reloads systemd, code of a site can listen on ports of this server above 1023
 that nothing else uses. The firewall still closes them.

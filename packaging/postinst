@@ -5,7 +5,8 @@
 # UpdateNginxBase.
 set -e
 
-sockets="simple-panel-agent.socket simple-panel.socket"
+# These are started if they do not run. A backup that runs is left alone.
+activators="simple-panel-agent.socket simple-panel.socket simple-panel-backup.timer"
 services="simple-panel-agent.service simple-panel.service"
 
 # A unit that cannot be started must not leave the package half configured,
@@ -35,7 +36,7 @@ systemd-sysusers simple-panel.conf
 systemd-tmpfiles --create simple-panel.conf
 
 # Enables the units, unless the administrator has disabled them before.
-for unit in $sockets $services; do
+for unit in $activators $services; do
 	deb-systemd-helper unmask "$unit" >/dev/null || true
 	if deb-systemd-helper --quiet was-enabled "$unit"; then
 		deb-systemd-helper enable "$unit" >/dev/null || true
@@ -46,7 +47,7 @@ done
 
 [ -d /run/systemd/system ] || exit 0
 systemctl daemon-reload || warn "systemctl daemon-reload failed"
-for unit in $sockets; do
+for unit in $activators; do
 	if systemctl --quiet is-enabled "$unit" && allowed "$unit" start; then
 		systemctl start "$unit" || warn "cannot start $unit"
 	fi

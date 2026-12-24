@@ -1,0 +1,13 @@
+/usr/bin/systemd-run
+--quiet
+--collect
+--unit=simple-panel-backup-sp_a_test_52dcf5.service
+--service-type=exec
+--property=Nice=19
+--property=IOSchedulingClass=idle
+--property=CPUWeight=20
+--property=IOWeight=20
+--property=OOMScoreAdjust=600
+--no-block
+-- /usr/bin/simple-panel backup run
+--site=a.test

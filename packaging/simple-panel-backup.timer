@@ -1,0 +1,14 @@
+# The panel changes the times in a drop-in, simple-panel-backup.timer.d/schedule.conf.
+# These are for every night.
+[Unit]
+Description=simple-panel: back up the sites regularly
+
+[Timer]
+OnCalendar=*-*-* 02:07:00
+# So that not all servers of a provider begin at the same time.
+RandomizedDelaySec=30min
+# A server that was off at that time does it when it starts.
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

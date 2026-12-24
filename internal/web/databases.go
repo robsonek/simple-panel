@@ -76,7 +76,8 @@ type databasesTab struct {
 	DeleteError                  string    // about the name that confirms a deletion
 	Locked                       string    // why the forms cannot be used, see lockReason
 	SSH                          sshTarget
-	NoKey                        bool // nobody can log in to the site over SSH
+	NoKey                        bool   // nobody can log in to the site over SSH
+	Remains                      string // of a database after its deletion
 }
 
 // dbSecret is a new password together with what it is for.
@@ -107,6 +108,9 @@ func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status 
 	if tab.Errors == nil {
 		tab.Name = proposeDBName(site.Spec.Domain, namesOf(tab.Databases))
 		tab.User = tab.Name
+	}
+	if len(tab.Databases) > 0 {
+		tab.Remains = s.databaseAfterDeletion(r.Context(), site)
 	}
 	tab.Locked = s.lockReason(r.Context(), site)
 	keys, err := s.Store.SSHKeys(r.Context(), site.ID)
@@ -328,7 +332,7 @@ func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request)
 	if !strings.EqualFold(strings.TrimSpace(r.PostForm.Get("confirm_name")), name) {
 		return refuse(fmt.Sprintf("Enter %s to delete this database.", name))
 	}
-	return fmt.Sprintf("This deletes the database %s of %s with all its data, and %s. It cannot be undone.", name, site.Spec.Domain, user), true, nil
+	return fmt.Sprintf("This deletes the database %s of %s with all its data, and %s. %s", name, site.Spec.Domain, user, s.databaseAfterDeletion(r.Context(), site)), true, nil
 }
 
 // deleteDatabase runs after prepareDatabaseDeletion and with a valid code.

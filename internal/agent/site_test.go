@@ -681,10 +681,18 @@ func TestDeleteRemovesEverythingAndCanBeRepeated(t *testing.T) {
 	}
 	fresh()
 	interrupt(t, s, func() error { return s.delete(spec) }, func(at string) {
-		if state := s.status(spec); !strings.Contains(state.Attention, "deletion was interrupted") || !state.Deleting {
-			t.Errorf("before %s: status = %+v", at, state)
+		state := s.status(spec)
+		if strings.Contains(at, "--reason=deletion") {
+			// The last backup comes first, and until it is made nothing happens.
+			if !state.Exists || len(state.Drift) > 0 || state.Attention != "" || state.Deleting {
+				t.Errorf("before %s: status = %+v", at, state)
+			}
+		} else {
+			if !strings.Contains(state.Attention, "deletion was interrupted") || !state.Deleting {
+				t.Errorf("before %s: status = %+v", at, state)
+			}
+			checkRefused(t, s, "apply during a deletion", spec, rpc.CodeConflict, "delete it again")
 		}
-		checkRefused(t, s, "apply during a deletion", spec, rpc.CodeConflict, "delete it again")
 		s.reset()
 		if err := s.delete(spec); err != nil {
 			t.Fatalf("before %s: second attempt: %v", at, err)
@@ -712,7 +720,7 @@ func TestDeleteNeedsAValidConfiguration(t *testing.T) {
 	if !errors.As(err, &reported) || !strings.Contains(reported.Message, "broken by root") {
 		t.Errorf("error = %v", err)
 	}
-	if len(s.lines()) != 1 {
+	if len(s.lines()) != 2 { // with the last backup
 		t.Errorf("the deletion went on: %q", s.lines())
 	}
 	if state := s.status(spec); !state.Exists || len(state.Drift) > 0 || state.Attention == "" || !state.Deleting {
@@ -903,8 +911,8 @@ func TestStatusDuringAnOperation(t *testing.T) {
 	spec.PHP.MemoryMB = 512
 	asked, asking := 0, false
 	s.before = func(line string) {
-		if asking {
-			return // that is the status itself
+		if asking || strings.Contains(line, "--reason=deletion") {
+			return // that is the status itself, or nothing has begun yet
 		}
 		asking = true
 		defer func() { asking = false }()
@@ -1206,15 +1214,5 @@ func TestAProxyThatLosesItsNameServer(t *testing.T) {
 		if state := s.status(spec); state.Attention != "" {
 			t.Errorf("%s: attention %q", spec.Domain, state.Attention)
 		}
-	}
-}
-
-func TestListSites(t *testing.T) {
-	s := newServer(t)
-	s.apply(staticSite(t, "b.test"))
-	s.apply(staticSite(t, "a.test"))
-	list, err := s.listSites(t.Context(), struct{}{}, nil)
-	if err != nil || len(list.Domains) != 2 || list.Domains[0].String() != "a.test" || list.Domains[1].String() != "b.test" {
-		t.Errorf("%v, %v", list, err)
 	}
 }

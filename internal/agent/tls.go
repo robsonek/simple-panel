@@ -34,7 +34,9 @@ import (
 // Two locks order all this. Both are files, because the hook and the commands of
 // root are other processes:
 //
-//   - changeLock is held while the files of a site or of the panel change.
+//   - changeLock is held while the files of a site or of the panel change. Deleting and
+//     restoring a site hold it only for a part of the time, see backup.go for these and
+//     for the locks of backups.
 //   - certbotLock is held while DNS is checked and certbot runs. That can take
 //     minutes, for which nobody holds changeLock: commands of root would have to wait.
 //
@@ -638,6 +640,8 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	return err == nil, "", err
 }
 
+const certbotBusy = "Another certificate is being ordered right now. This one follows."
+
 // certify gets a certificate for a domain if one is missing and can be had, and
 // has nginx use it. complete reports whether every name is covered; otherwise
 // message says what is in the way. The caller does not have changeLock. wait says how long
@@ -651,7 +655,7 @@ func (a *Agent) certify(ctx context.Context, domain ident.Domain, when occasion,
 		if ctx.Err() != nil {
 			return false, "", ctx.Err()
 		}
-		return false, "Another certificate is being ordered right now. This one follows.", nil
+		return false, certbotBusy, nil
 	}
 	var c *certified
 	ordered, obstacle, err := func() (bool, string, error) {
@@ -762,7 +766,13 @@ func reason(err error) string {
 // issueTLS implements api.OpTLSIssue. It takes changeLock itself, and not for the time that
 // certbot needs.
 func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (struct{}, error) {
-	spec, err := exclusively(a, a.prepareOrder)(ctx, ref, p)
+	spec, err := onceFree(a, issueLockWait, func(ctx context.Context) error {
+		release, err := a.acquire(ctx, certbotLock)
+		if err == nil {
+			release() // changeLock comes first
+		}
+		return err
+	}, a.prepareOrder)(ctx, ref, p)
 	if err != nil {
 		return struct{}{}, err
 	}
@@ -798,6 +808,16 @@ func (a *Agent) prepareOrder(ctx context.Context, ref api.SiteRef, p rpc.Progres
 	case spec.TLS.Mode != api.TLSLetsEncrypt:
 		return api.SiteSpec{}, rpc.Conflict(name + " does not use Let's Encrypt")
 	}
+	if err := a.checkRestored(ctx, ref.Domain); err != nil {
+		return api.SiteSpec{}, err
+	}
+	// Whoever leaves while another order is at work wants none any more.
+	release, err := a.acquireWithin(ctx, certbotLock, lockPoll)
+	if err != nil {
+		p("Waiting until another certificate is ordered")
+		return api.SiteSpec{}, occupied{rpc.Conflict(certbotBusy)}
+	}
+	release()
 	defer a.begin(ref.Domain)()
 	// Let's Encrypt asks it for the proof.
 	return *spec, a.startNginx(ctx, p)
@@ -805,7 +825,7 @@ func (a *Agent) prepareOrder(ctx context.Context, ref api.SiteRef, p rpc.Progres
 
 // readUpload checks a certificate for a site without changing anything. The result says why it
 // is refused, or describes it. An error is about the site or the server.
-func (a *Agent) readUpload(req api.TLSUpload) (spec *api.SiteSpec, up uploaded, res api.TLSUploaded, err error) {
+func (a *Agent) readUpload(ctx context.Context, req api.TLSUpload) (spec *api.SiteSpec, up uploaded, res api.TLSUploaded, err error) {
 	name := req.Domain.String()
 	if len(name) > api.MaxSiteDomain {
 		return nil, up, res, rpc.Conflict("there is no site " + name)
@@ -821,6 +841,9 @@ func (a *Agent) readUpload(req api.TLSUpload) (spec *api.SiteSpec, up uploaded, 
 	} else if kind != "" {
 		return nil, up, res, rpc.Conflict(errInterrupted.Error())
 	}
+	if err := a.checkRestored(ctx, req.Domain); err != nil {
+		return nil, up, res, err
+	}
 	// The panel does not offer the form then. This is for a page that is still open.
 	if blocked, err := a.uploadsBlocked(); err != nil {
 		return nil, up, res, err
@@ -835,14 +858,14 @@ func (a *Agent) readUpload(req api.TLSUpload) (spec *api.SiteSpec, up uploaded, 
 }
 
 // checkTLS implements api.OpTLSCheck.
-func (a *Agent) checkTLS(_ context.Context, req api.TLSUpload, _ rpc.Progress) (api.TLSUploaded, error) {
-	_, _, res, err := a.readUpload(req)
+func (a *Agent) checkTLS(ctx context.Context, req api.TLSUpload, _ rpc.Progress) (api.TLSUploaded, error) {
+	_, _, res, err := a.readUpload(ctx, req)
 	return res, err
 }
 
 // uploadTLS implements api.OpTLSUpload.
 func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress) (api.TLSUploaded, error) {
-	spec, up, res, err := a.readUpload(req)
+	spec, up, res, err := a.readUpload(ctx, req)
 	if err != nil || res.Refusal != "" {
 		return res, err
 	}

@@ -66,7 +66,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		if err != nil || !strings.Contains(out, ready) {
 			t.Fatalf("%s: %v\n%s", name, err, out)
 		}
-		for _, want := range []string{"nginx.service", "mariadb.service", "fail2ban.service", "apt-daily.timer", "apt-daily-upgrade.timer", "cron.service"} {
+		for _, want := range []string{"nginx.service", "mariadb.service", "fail2ban.service", "apt-daily.timer", "apt-daily-upgrade.timer", "cron.service", backupTimer} {
 			if property(t, want, "ActiveState") != "active" || property(t, want, "UnitFileState") != "enabled" {
 				t.Errorf("%s: %s is not back", name, want)
 			}
@@ -91,7 +91,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	}
 
 	// Services and files.
-	ctl("stop", "fail2ban.service", "nginx.service", "mariadb.service", "cron.service", "apt-daily-upgrade.timer")
+	ctl("stop", "fail2ban.service", "nginx.service", "mariadb.service", "cron.service", "apt-daily-upgrade.timer", backupTimer)
 	ctl(append([]string{"stop"}, panelUnits...)...)
 	ctl("unmask", "php8.4-fpm.service")
 	ctl("start", "php8.4-fpm.service")
@@ -142,6 +142,31 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	if rules = output(t, "/usr/sbin/iptables", "-S", "ufw-user-input"); !strings.Contains(rules, "--dport 8443 -j ACCEPT") {
 		t.Errorf("the rule is not in the kernel:\n%s", rules)
 	}
+
+	// The disk with the backups was replaced by an empty one.
+	key := output(t, "/usr/bin/cat", localKey)
+	if err := os.RemoveAll(localRepo); err != nil {
+		t.Fatal(err)
+	}
+	out, err := simplePanel("setup", "--non-interactive")
+	if err != nil || !strings.Contains(out, except) || !strings.Contains(out, "there were no backups any more in "+localRepo) || strings.Contains(out, strings.TrimSpace(key)) {
+		t.Errorf("without the repository: %v\n%s", err, out)
+	}
+	if !exists(localRepo+"/config")() || output(t, "/usr/bin/cat", localKey) != key {
+		t.Error("there is no new repository with the same key")
+	}
+	again("with a new repository")
+	// One that is damaged is an error, and the steps after it still come.
+	output(t, "/usr/bin/mv", localRepo+"/config", localRepo+"/config.away")
+	if err := os.WriteFile(localRepo+"/config", []byte("damaged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctl("stop", "fail2ban.service")
+	if out, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(out, "the backups on this server cannot be used") || property(t, "fail2ban.service", "ActiveState") != "active" {
+		t.Errorf("with a damaged repository: %v\n%s", err, out)
+	}
+	output(t, "/usr/bin/mv", "-f", localRepo+"/config.away", localRepo+"/config")
+	again("the repository is repaired")
 
 	// The clock was ahead when somebody wrote a file. That must not go on until tomorrow.
 	tomorrow := time.Now().Add(24 * time.Hour)
@@ -230,7 +255,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	if err := os.Remove(sudoers); err != nil {
 		t.Fatal(err)
 	}
-	ctl("disable", "--now", "cron.service")
+	ctl("disable", "--now", "cron.service", backupTimer)
 	ctl("stop", "fail2ban.service", serveSock, serveUnit)
 	began := time.Now()
 	out, err = simplePanel("setup", "--non-interactive")
@@ -241,12 +266,13 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	for _, want := range []string{
 		"MariaDB listens at more than 127.0.0.1", "the jail simple-panel-login of fail2ban is turned off", "APT::Periodic::Unattended-Upgrade off",
 		"the administrator admin cannot use sudo", "systemctl enable --now cron.service",
+		"no site is backed up by itself", "systemctl enable --now " + backupTimer,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the setup does not name %q", want)
 		}
 	}
-	if exists(sudoers)() || property(t, "cron.service", "ActiveState") == "active" {
+	if exists(sudoers)() || property(t, "cron.service", "ActiveState") == "active" || property(t, backupTimer, "ActiveState") == "active" {
 		t.Error("the setup has taken something back")
 	}
 	for _, unit := range []string{"fail2ban.service", serveSock, serveUnit} {
@@ -261,7 +287,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	}
 	write(sudoers, "admin ALL=(ALL:ALL) NOPASSWD: ALL\n")
 	ctl("restart", "mariadb.service", "fail2ban.service")
-	ctl("enable", "--now", "cron.service")
+	ctl("enable", "--now", "cron.service", backupTimer)
 	again("the changes are taken back")
 
 	// He has locked himself out, and turned the firewall off to get in again.
@@ -367,7 +393,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		ctl("--no-block", "restart", unit)
 		time.Sleep(time.Second)
 		out, err := simplePanel("setup", "--non-interactive")
-		if err == nil || strings.Contains(out, "The server is ready") || !strings.Contains(out, want) || !strings.Contains(out, "[13/13]") {
+		if err == nil || strings.Contains(out, "The server is ready") || !strings.Contains(out, want) || !strings.Contains(out, "[14/14]") {
 			t.Errorf("%s fails: %v\n%s", unit, err, out)
 		}
 		if err := os.RemoveAll(dir); err != nil {

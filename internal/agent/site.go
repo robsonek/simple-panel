@@ -188,7 +188,7 @@ func (a *Agent) ownerOf(names []string, except ident.Domain) (owner ident.Domain
 
 // checkState refuses a spec that does not fit the server, before anything is
 // changed.
-func (a *Agent) checkState(spec api.SiteSpec, accts accounts) error {
+func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts accounts) error {
 	if ok, err := a.exists(nginxConf); err != nil {
 		return err
 	} else if !ok {
@@ -200,6 +200,9 @@ func (a *Agent) checkState(spec api.SiteSpec, accts accounts) error {
 	}
 	if kind == markDelete {
 		return rpc.Conflict(fmt.Sprintf("the deletion of %s was interrupted, delete it again first", spec.Domain))
+	}
+	if err := a.checkRestored(ctx, spec.Domain); err != nil {
+		return err
 	}
 	if err := a.checkAccount(accts, spec.User, spec.Domain); err != nil {
 		return err
@@ -277,7 +280,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err != nil {
 		return struct{}{}, err
 	}
-	if err := a.checkState(spec, accts); err != nil {
+	if err := a.checkState(ctx, spec, accts); err != nil {
 		return struct{}{}, err
 	}
 	if problem, err := a.proxyProblem(spec); err != nil {
@@ -289,7 +292,11 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err != nil {
 		return struct{}{}, err
 	}
-	if err := a.refuseTarget(ctx, spec, present); err != nil {
+	before := present // what the site had
+	if before == nil && ctx.Value(restoringKey{}) == spec.Domain {
+		before = &spec // on the server that the backup is from
+	}
+	if err := a.refuseTarget(ctx, spec, before); err != nil {
 		return struct{}{}, err
 	}
 
@@ -324,13 +331,16 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	}
 	// Only a target from before can need it, see refuseTarget. Those of the other sites are the
 	// work of ReserveTargets: to look up their names takes too long while everything waits.
-	if spec.Proxy != nil && present != nil && present.Proxy != nil && *present.Proxy == *spec.Proxy {
+	if spec.Proxy != nil && before != nil && before.Proxy != nil && *before.Proxy == *spec.Proxy {
 		if err := a.reserveTarget(ctx, *spec.Proxy); err != nil {
 			slog.Error("cannot reserve the port that the proxy leads to", "error", err)
 		}
 	}
 	if err := a.followCron(ctx, spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
+	}
+	if err := a.remove(repairPath(spec.Domain)); err != nil {
+		return struct{}{}, err
 	}
 	a.repeatCertificates(ctx, spec)
 	return struct{}{}, nil
@@ -544,20 +554,6 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	})
 }
 
-// listSites implements api.OpSiteList.
-func (a *Agent) listSites(context.Context, struct{}, rpc.Progress) (api.SiteList, error) {
-	accts, err := a.loadAccounts()
-	if err != nil {
-		return api.SiteList{}, err
-	}
-	var list api.SiteList
-	for _, acct := range accts.Users {
-		list.Domains = append(list.Domains, acct.Domain)
-	}
-	slices.SortFunc(list.Domains, func(x, y ident.Domain) int { return strings.Compare(x.String(), y.String()) })
-	return list, nil
-}
-
 // siteStatus implements api.OpSiteStatus.
 func (a *Agent) siteStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress) (api.SiteState, error) {
 	if len(ref.Domain.String()) > api.MaxSiteDomain {
@@ -584,9 +580,24 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 	if err != nil {
 		return state, err
 	}
+	// Before the mark for applying, which undoing can set and which is of no use yet.
+	if kind != markDelete {
+		journal, err := a.loadJournal(domain)
+		if err != nil {
+			return state, err
+		}
+		if journal != nil && journal.unsettled() {
+			state.Attention = journal.attention()
+			state.Exists = true
+			return state, nil // everything else would describe a passing moment
+		}
+	}
 	switch kind {
 	case markApply:
 		state.Attention = "The last change was interrupted. Apply the site again."
+		if reason, err := os.ReadFile(a.at(repairPath(domain))); err == nil {
+			state.Attention = "After a restore that failed, " + string(reason) + ". Apply the site again."
+		}
 	case markDelete:
 		state.Deleting = true
 		state.Attention = "The deletion was interrupted. Delete the site again."

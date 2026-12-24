@@ -1,0 +1,1313 @@
+package agent
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
+)
+
+// fakeSnapshot is a snapshot of fakeRestic, with the content of its files.
+type fakeSnapshot struct {
+	snapshot
+	host  string
+	tags  []string
+	files map[string]string // by path in the sandbox
+}
+
+type fakeRepo struct {
+	password  string
+	snapshots []fakeSnapshot
+	locks     []fakeLock
+	id        string // of the repository, see identity
+}
+
+// identity is the ID that restic gives a repository when it makes it.
+func (r *fakeRepo) identity() string {
+	if r.id == "" {
+		sum := sha256.Sum256([]byte(rand.Text()))
+		r.id = hex.EncodeToString(sum[:])
+	}
+	return r.id
+}
+
+// fakeLock is a lock that a program which was killed has left, or that somebody else holds.
+type fakeLock struct {
+	Time      time.Time `json:"time"`
+	Exclusive bool      `json:"exclusive"`
+	Hostname  string    `json:"hostname"`
+	Damaged   bool      `json:"-"` // nobody can read it, so restic refuses to work next to it
+}
+
+// fakeRestic does what restic does in the sandbox, on repositories in memory.
+type fakeRestic struct {
+	s     *server
+	repos map[string]*fakeRepo // by address
+	now   func() time.Time
+	// fail makes a command of restic fail with this output, by "COMMAND ADDRESS".
+	fail map[string]string
+	// during is called while a backup runs.
+	during func()
+	// listed is called when the snapshots were read, before the caller gets them.
+	listed func()
+	// unreadable makes the backups of a host lack a file, by host.
+	unreadable map[string]bool
+	n          int
+	hostname   string // in the sandbox, of the last command
+}
+
+func resticExit(code int, stderr string) (sysrun.Result, error) {
+	return sysrun.Result{Stderr: stderr}, &sysrun.ExitError{Cmd: bubblewrap, Code: code, Stderr: stderr}
+}
+
+func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
+	binds := map[string]string{} // by path in the sandbox
+	i := slices.Index(c.Args, resticProgram)
+	for j, arg := range c.Args[:i] {
+		if arg == "--bind" || arg == "--ro-bind" {
+			binds[c.Args[j+2]] = c.Args[j+1]
+		}
+		if arg == "--hostname" {
+			f.hostname = c.Args[j+1]
+		}
+	}
+	args := c.Args[i+1:]
+	address := args[slices.Index(args, "-r")+1]
+	env := map[string]string{}
+	for _, e := range c.Env {
+		name, value, _ := strings.Cut(e, "=")
+		env[name] = value
+	}
+	var command string
+	var rest []string
+	for j := 0; j < len(args); j++ {
+		switch arg := args[j]; {
+		case slices.Contains([]string{"-r", "--cache-dir", "-o", "--retry-lock", "--host", "--exclude", "--tag", "--max-unused", "--read-data-subset", "--archive", "--stdin-filename"}, arg):
+			if arg == "--host" {
+				rest = append(rest, "host="+args[j+1])
+			}
+			if arg == "--tag" {
+				rest = append(rest, "tag="+args[j+1])
+			}
+			j++
+		case strings.HasPrefix(arg, "-"):
+		case command == "":
+			command = arg
+		default:
+			rest = append(rest, arg)
+		}
+	}
+	if stderr, ok := f.fail[command+" "+address]; ok {
+		return resticExit(1, stderr)
+	}
+	repo := f.repos[address]
+	switch {
+	case command == "init":
+		if keys, _ := os.ReadDir(f.s.at(localRepository + "/keys")); address == localAddress && len(keys) > 0 {
+			return resticExit(1, "Fatal: create key in repository at "+address+" failed: repository already contains keys")
+		}
+		f.repos[address] = &fakeRepo{password: env["RESTIC_PASSWORD"]}
+		return sysrun.Result{}, nil
+	case repo == nil:
+		return resticExit(10, "Fatal: repository does not exist")
+	case repo.password != env["RESTIC_PASSWORD"]:
+		return resticExit(12, "Fatal: wrong password or no key found")
+	}
+	needsAll := command == "forget" || command == "prune"
+	if command != "unlock" && !slices.Contains(args, "--no-lock") && slices.ContainsFunc(repo.locks, func(l fakeLock) bool { return l.Exclusive || l.Damaged || needsAll }) {
+		return resticExit(11, "Fatal: unable to create lock in backend: repository is already locked")
+	}
+	switch command {
+	case "unlock":
+		repo.locks = slices.DeleteFunc(repo.locks, func(l fakeLock) bool {
+			return slices.Contains(args, "--remove-all") || f.now().Sub(l.Time) > 30*time.Minute
+		})
+	case "list":
+		var ids []string
+		if rest[0] == "locks" {
+			for i := range repo.locks {
+				ids = append(ids, fmt.Sprintf("%064x\n", i))
+			}
+		}
+		return sysrun.Result{Stdout: strings.Join(ids, "")}, nil
+	case "cat":
+		if rest[0] == "lock" {
+			var i int
+			fmt.Sscanf(rest[1], "%x", &i)
+			if repo.locks[i].Damaged {
+				return resticExit(1, "Fatal: ciphertext verification failed")
+			}
+			data, err := json.Marshal(repo.locks[i])
+			return sysrun.Result{Stdout: string(data)}, err
+		}
+		return sysrun.Result{Stdout: fmt.Sprintf(`{"version": 2, "id": %q}`+"\n", repo.identity())}, nil
+	case "backup":
+		if f.during != nil {
+			f.during()
+		}
+		f.n++
+		snap := fakeSnapshot{files: map[string]string{}}
+		snap.ID, snap.Time = fmt.Sprintf("%064x", f.n), f.now()
+		for _, arg := range rest {
+			if host, ok := strings.CutPrefix(arg, "host="); ok {
+				snap.host = host
+			} else if tag, ok := strings.CutPrefix(arg, "tag="); ok {
+				snap.tags = append(snap.tags, tag)
+				if reason, ok := strings.CutPrefix(tag, "reason="); ok {
+					snap.Reason = reason
+				}
+			} else if err := snap.add(binds[arg], arg); err != nil {
+				return sysrun.Result{}, err
+			}
+		}
+		repo.snapshots = append(repo.snapshots, snap)
+		if f.unreadable[snap.host] {
+			out := `{"message_type":"error","error":{"message":"read /files/x: input/output error"},"item":"/files/x"}` + "\n" +
+				fmt.Sprintf(`{"message_type":"summary","snapshot_id":%q}`+"\n", snap.ID)
+			return sysrun.Result{Stdout: out}, &sysrun.ExitError{Cmd: bubblewrap, Code: 3}
+		}
+		return sysrun.Result{Stdout: fmt.Sprintf(`{"message_type":"summary","snapshot_id":%q,"total_bytes_processed":%d}`+"\n", snap.ID, snap.size())}, nil
+	case "snapshots":
+		if f.listed != nil {
+			defer f.listed()
+		}
+		var list []map[string]any
+		for _, snap := range repo.snapshots {
+			list = append(list, map[string]any{"id": snap.ID, "time": snap.Time, "hostname": snap.host, "tags": snap.tags,
+				"summary": map[string]any{"total_bytes_processed": snap.size()}})
+		}
+		data, err := json.Marshal(list)
+		return sysrun.Result{Stdout: string(data)}, err
+	case "forget":
+		repo.snapshots = slices.DeleteFunc(repo.snapshots, func(snap fakeSnapshot) bool { return slices.Contains(rest, snap.ID) })
+	case "dump":
+		id, tree, isTree := strings.Cut(rest[0], ":")
+		j := slices.IndexFunc(repo.snapshots, func(snap fakeSnapshot) bool { return snap.ID == id })
+		if j < 0 {
+			return resticExit(1, "Fatal: failed to find snapshot")
+		}
+		if isTree {
+			return sysrun.Result{Stdout: repo.snapshots[j].tar(tree)}, nil
+		}
+		content, ok := repo.snapshots[j].files[rest[1]]
+		if !ok {
+			return resticExit(1, "Fatal: cannot dump file: path not found in snapshot")
+		}
+		return sysrun.Result{Stdout: content}, nil
+	}
+	return sysrun.Result{}, nil
+}
+
+func (snap *fakeSnapshot) add(source, target string) error {
+	return filepath.WalkDir(source, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() || strings.Contains(path, "/.sp/") {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		snap.files[target+strings.TrimPrefix(path, source)] = string(data)
+		return err
+	})
+}
+
+func (snap *fakeSnapshot) size() (n int) {
+	for _, content := range snap.files {
+		n += len(content)
+	}
+	return n
+}
+
+// tar returns the files below a directory as an archive.
+func (snap *fakeSnapshot) tar(tree string) string {
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	for _, path := range slices.Sorted(maps.Keys(snap.files)) {
+		if name, ok := strings.CutPrefix(path, tree+"/"); ok {
+			w.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o644, Size: int64(len(snap.files[path]))})
+			io.WriteString(w, snap.files[path])
+		}
+	}
+	w.Close()
+	return b.String()
+}
+
+const (
+	localAddress = "/repository"
+	gigabyte     = 1 << 30
+	secretKey    = "very-secret-s3-key"
+	accessKey    = "AKIDEXAMPLE"
+)
+
+// backupServer is a server with backups, the site a.test with the file
+// public/index.html, and the database shop of a.test. The time is that of clock.
+func backupServer(t *testing.T) (*server, *fakeRestic, *mariaServer) {
+	t.Helper()
+	return withBackups.start(t, makeBackupServer)
+}
+
+var withBackups made
+
+func makeBackupServer(t *testing.T) (*server, *fakeRestic, *mariaServer) {
+	t.Helper()
+	s := newServer(t)
+	m := newMariaServer()
+	s.mariadb = m.run
+	s.mariadbDump = m.dump
+	clock := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+	r := &fakeRestic{s: s, repos: map[string]*fakeRepo{}, now: func() time.Time { return clock }, fail: map[string]string{}, unreadable: map[string]bool{}}
+	s.restic = r.run
+	s.space = func(string) (uint64, uint64, error) { return 50 * gigabyte, 100 * gigabyte, nil }
+	if err := s.remove(localKeyPath); err != nil {
+		t.Fatal(err)
+	}
+	s.write("/etc/machine-id", "0123456789abcdef0123456789abcdef\n")
+	s.write("/etc/hostname", "web1\n")
+	made, err := s.SetUpBackups(t.Context(), quiet)
+	if err != nil || made.Key == "" || made.Lost {
+		t.Fatal(made, err)
+	}
+	if again, err := s.SetUpBackups(t.Context(), quiet); again != made || err != nil {
+		t.Errorf("%+v, and then %+v, %v", made, again, err)
+	}
+	s.apply(phpSite(t, "a.test"))
+	s.write("/var/www/a.test/public/index.html", "one")
+	s.createDB(t, "a.test", "shop", "shop")
+	m.tables["shop"]["orders"] = "one"
+	m.definitions["shop"] = map[string]string{"PROCEDURE p": "shop"}
+	s.reset()
+	return s, r, m
+}
+
+// remote adds a remote repository on S3.
+func (s *server) remote(t *testing.T) string {
+	t.Helper()
+	result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), Create: true}, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Created {
+		t.Fatalf("result = %+v", result)
+	}
+	return "s3:https://s3.example/bucket/server1"
+}
+
+func s3Config() RemoteConfig {
+	return RemoteConfig{S3: &S3Config{Endpoint: "https://s3.example", Bucket: "bucket", Prefix: "server1", AccessKey: accessKey, SecretKey: secretKey}}
+}
+
+func (s *server) backUp(t *testing.T) {
+	t.Helper()
+	if err := s.RunBackups(t.Context(), quiet); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func hosts(r *fakeRepo) []string {
+	var all []string
+	for _, snap := range r.snapshots {
+		all = append(all, snap.host)
+	}
+	return all
+}
+
+// A later setup finds out what is missing and repairs what it can.
+func TestSetUpBackupsRepairs(t *testing.T) {
+	s, r, _ := backupServer(t)
+	key := s.read(localKeyPath)
+	if err := s.CheckLocalBackups(t.Context()); err != nil {
+		t.Error(err)
+	}
+	if err := errors.Join(os.Chmod(s.at(localKeyPath), 0o644), os.Chmod(s.at(localRepository), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	delete(r.repos, localAddress)
+	if err := s.CheckLocalBackups(t.Context()); err == nil {
+		t.Error("the repository is gone, and nobody says so")
+	}
+	made, err := s.SetUpBackups(t.Context(), quiet)
+	if err != nil || !made.Lost || made.Key != strings.TrimSpace(key) || r.repos[localAddress] == nil {
+		t.Errorf("%+v, %v", made, err)
+	}
+	if a, b := s.mode(localKeyPath), s.mode(localRepository); a != 0o600 || b.Perm() != 0o700 {
+		t.Errorf("modes %v and %v", a, b)
+	}
+	r.repos[localAddress].password = "another"
+	if err := s.CheckLocalBackups(t.Context()); err == nil {
+		t.Error("the key does not fit, and nobody says so")
+	}
+	// The timer is the matter of the setup: its owner may have turned it off.
+	if lines := strings.Join(s.lines(), "\n"); strings.Contains(lines, backupTimer) {
+		t.Errorf("the timer was touched: %s", lines)
+	}
+}
+
+// The web process may have been taken over. Whoever has it must not be able to get
+// rid of backups.
+func TestNoOperationEndangersBackups(t *testing.T) {
+	server := rpc.NewServer(990, slog.New(slog.DiscardHandler))
+	newServer(t).Register(server)
+	want := []string{
+		"backup.list", "backup.restore", "backup.run", "backup.schedule",
+		"cron.apply", "cron.output", "cron.run", "cron.status", "cron.stop",
+		"db.create", "db.drop", "db.list", "db.reset_password",
+		"firewall.apply", "firewall.status", "logs.tail",
+		"php.install", "php.list", "php.remove", "server.status",
+		"site.apply", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.status",
+		"sshkeys.apply", "sshkeys.status", "tls.check", "tls.issue", "tls.status", "tls.upload",
+	}
+	// Before you add an operation here: it must not delete or expire a backup,
+	// change how long backups are kept, turn them off or tell a secret of theirs.
+	if got := server.Operations(); !slices.Equal(got, want) {
+		t.Errorf("operations = %q\nwant %q", got, want)
+	}
+	// Nor may an existing one learn to do that by a field of its request.
+	for name, want := range map[string]string{
+		fmt.Sprintf("%#v", api.BackupRun{}):      `api.BackupRun{Site:(*ident.Domain)(nil)}`,
+		fmt.Sprintf("%#v", api.BackupQuery{}):    `api.BackupQuery{Site:(*ident.Domain)(nil)}`,
+		fmt.Sprintf("%#v", api.BackupSchedule{}): `api.BackupSchedule{Hours:0}`,
+		fmt.Sprintf("%#v", api.SiteRef{}):        `api.SiteRef{Domain:ident.Domain{name:""}}`,
+		fmt.Sprintf("%#v", api.BackupRestore{}):  `api.BackupRestore{Site:ident.Domain{name:""}, Place:"", Snapshot:"", Files:false, Databases:false}`,
+	} {
+		if name != want {
+			t.Errorf("request %s, want %s", name, want)
+		}
+	}
+}
+
+func TestSchedule(t *testing.T) {
+	s, _, _ := backupServer(t)
+	for _, hours := range []int{-1, 0, 2, 5, 23, 25, 168} {
+		_, err := s.scheduleBackups(t.Context(), api.BackupSchedule{Hours: hours}, quiet)
+		wantErr(t, err, rpc.CodeInvalid)
+	}
+	if list := s.backups(t, ""); list.Hours != 24 || list.Next.Format(time.DateTime) != "2026-12-24 01:25:13" {
+		t.Errorf("at first every %d hours, next at %v", list.Hours, list.Next)
+	}
+	for _, hours := range api.BackupHours {
+		s.reset()
+		if _, err := s.scheduleBackups(t.Context(), api.BackupSchedule{Hours: hours}, quiet); err != nil {
+			t.Fatal(err)
+		}
+		if list := s.backups(t, ""); list.Hours != hours {
+			t.Errorf("hours = %d, want %d", list.Hours, hours)
+		}
+		want := []string{"/usr/bin/systemctl daemon-reload", "/usr/bin/systemctl enable simple-panel-backup.timer", "/usr/bin/systemctl restart simple-panel-backup.timer"}
+		if got := s.lines(); !slices.Equal(got, want) {
+			t.Errorf("commands = %q", got)
+		}
+	}
+	golden(t, "backup-timer.conf", []byte(s.read(timerDropIn)))
+}
+
+// backups asks for the state, and for the snapshots of a site unless it is "".
+func (s *server) backups(t *testing.T, site string) api.BackupList {
+	t.Helper()
+	var query api.BackupQuery
+	if site != "" {
+		d := domain(t, site)
+		query.Site = &d
+	}
+	list, err := s.listBackups(t.Context(), query, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+func wantErr(t *testing.T, err error, code string) {
+	t.Helper()
+	var reported *rpc.Error
+	if !errors.As(err, &reported) || reported.Code != code {
+		t.Errorf("error = %v, want the code %s", err, code)
+	}
+}
+
+func TestRetention(t *testing.T) {
+	s, _, _ := backupServer(t)
+	for _, days := range []int{-1, 0, 1, 2} {
+		if err := s.SetRetention(t.Context(), days, quiet); err == nil {
+			t.Errorf("%d days were accepted", days)
+		}
+	}
+	if days := s.backups(t, "").RetentionDays; days != 14 {
+		t.Errorf("%d days at first, want 14", days)
+	}
+	if err := s.SetRetention(t.Context(), 3, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if days := s.backups(t, "").RetentionDays; days != 3 {
+		t.Errorf("%d days, want 3", days)
+	}
+}
+
+func TestSecretsStayOutOfArgumentsAndAnswers(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := s.remote(t)
+	r.fail["forget "+remote] = "Fatal: access denied for " + accessKey + " with " + secretKey
+	r.fail["check "+remote] = "Fatal: " + secretKey
+	s.backUp(t)
+	r.fail["backup "+remote] = "Fatal: the key " + accessKey + " is not known, secret " + secretKey
+	if err := s.RunBackups(t.Context(), quiet); err == nil || strings.Contains(err.Error(), secretKey) {
+		t.Errorf("error = %v", err)
+	}
+	if _, err := s.restoreBackup(t.Context(), api.BackupRestore{Site: domain(t, "a.test"), Place: api.BackupRemote, Snapshot: r.repos[remote].snapshots[0].ID, Files: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	password := strings.TrimSpace(s.read(localKeyPath))
+	if len(password) < 40 {
+		t.Fatalf("password %q", password)
+	}
+	answer, err := json.Marshal([]any{s.backups(t, ""), s.backups(t, "a.test")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, c := range s.Calls() {
+		said = append(said, strings.Join(c.Args, " "))
+	}
+	for _, secret := range []string{password, secretKey, accessKey} {
+		if bytes.Contains(answer, []byte(secret)) {
+			t.Errorf("an answer has %q: %s", secret, answer)
+		}
+		if strings.Contains(strings.Join(said, "\n"), secret) {
+			t.Errorf("a program got %q as an argument", secret)
+		}
+	}
+	for _, path := range []string{localKeyPath, remoteKeyPath, remotePath, backupStatePath} {
+		info, err := os.Stat(s.at(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("%s has the mode %v", path, info.Mode())
+		}
+	}
+	if info, _ := os.Stat(s.at(backupDir)); info.Mode().Perm() != 0o700 {
+		t.Errorf("%s has the mode %v", backupDir, info.Mode())
+	}
+}
+
+// What restic gets to see decides what a site can smuggle into its backup.
+func TestSandbox(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.backUp(t)
+	var args []string
+	for _, c := range s.Calls() {
+		if c.Path == bubblewrap && slices.Contains(c.Args, "a.test") {
+			args = c.Args
+		}
+	}
+	line := strings.ReplaceAll(strings.Join(args, " "), s.root, "")
+	line = strings.ReplaceAll(line, s.serverID(), "SERVERID")
+	golden(t, "restic-sandbox.args", []byte(strings.ReplaceAll(line, " --", "\n--")+"\n"))
+	if strings.Contains(line, "/proc") {
+		t.Error("the sandbox has /proc")
+	}
+}
+
+func TestBackupOfASite(t *testing.T) {
+	s, r, m := backupServer(t)
+	s.write("/var/www/a.test/.sp/sessions/sess_1", "session")
+	s.write("/etc/cron.d/.placeholder", "")
+	s.mustApplyCron(phpSite(t, "a.test"), cronJob(t, 7, "0 3 * * *", "php artisan", true))
+	s.write(customPath(domain(t, "a.test")), "uploaded certificate")
+	s.backUp(t)
+	repo := r.repos[localAddress]
+	if got := hosts(repo); !slices.Equal(got, []string{"a.test", panelHost}) {
+		t.Fatalf("snapshots of %q", got)
+	}
+	snap := repo.snapshots[0]
+	if got := slices.Sorted(maps.Keys(snap.files)); !slices.Equal(got, []string{"/databases/shop.sql", "/files/public/index.html", "/site.json"}) {
+		t.Errorf("files = %q", got)
+	}
+	var record siteRecord
+	if err := json.Unmarshal([]byte(snap.files["/site.json"]), &record); err != nil {
+		t.Fatal(err)
+	}
+	switch {
+	case record.Spec.Domain.String() != "a.test",
+		len(record.CronJobs) != 1 || record.CronJobs[0].Command != "php artisan",
+		record.Certificates["custom.pem"] != "uploaded certificate",
+		len(record.Databases) != 1 || record.Databases[0].Hash != m.users["shop"]:
+		t.Errorf("record = %+v", record)
+	}
+	list := s.backups(t, "a.test")
+	if len(list.Snapshots) != 1 || list.Snapshots[0].ID != snap.ID || list.Places[0].Site.LastSuccess.IsZero() || list.Places[0].LastSuccess.IsZero() {
+		t.Errorf("list = %+v", list)
+	}
+	// Nothing of it stays outside of the repository.
+	if left, _ := filepath.Glob(s.at(stagingDir + "/*")); len(left) > 0 {
+		t.Errorf("left: %q", left)
+	}
+}
+
+func TestFailingDumpLeavesNoSnapshot(t *testing.T) {
+	s, r, m := backupServer(t)
+	m.failDump = "mariadb-dump: Got error: 1412: Table definition has changed"
+	err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet)
+	if err == nil || !strings.Contains(err.Error(), "the database shop") {
+		t.Errorf("error = %v", err)
+	}
+	if got := hosts(r.repos[localAddress]); len(got) > 0 {
+		t.Errorf("snapshots of %q", got)
+	}
+	m.failDump = ""
+	m.cutDump = true // it ends early without an error
+	if err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet); err == nil {
+		t.Error("an incomplete dump was accepted")
+	}
+	if got := hosts(r.repos[localAddress]); len(got) > 0 {
+		t.Errorf("snapshots of %q", got)
+	}
+	place := s.backups(t, "a.test").Places[0]
+	if place.Site == nil || !strings.Contains(place.Site.Error, "shop") || len(place.Failing) != 1 {
+		t.Errorf("place = %+v", place)
+	}
+}
+
+func TestSourcesThatCannotBeRead(t *testing.T) {
+	message := func(text string) string {
+		data, _ := json.Marshal(map[string]any{"message_type": "error", "item": "/files/x", "error": map[string]string{"message": text}})
+		return string(data) + "\n"
+	}
+	const done = `{"message_type":"summary","snapshot_id":"abc","total_bytes_processed":5}` + "\n"
+	for _, test := range []struct {
+		output  string
+		left    int
+		refused bool
+	}{
+		{message("lstat /files/x: no such file or directory") + done, 0, false},
+		{message("open /files/x: too many levels of symbolic links") + message("open /files/x/y: not a directory") + done, 0, false},
+		{message("lstat /files/"+strings.Repeat("d/", 100)+": file name too long") + done, 1, false},
+		{message("read /files/x: input/output error") + done, 0, true},
+		{"", 0, true}, // it ended without a snapshot
+	} {
+		var out resticOutput
+		io.WriteString(&out, test.output)
+		result, err := out.result(&sysrun.ExitError{Code: 3})
+		if (err != nil) != test.refused || result.LeftOut != test.left {
+			t.Errorf("%.80q: %+v, %v", test.output, result, err)
+		}
+	}
+	var out resticOutput
+	if _, err := out.result(&sysrun.ExitError{Code: 1}); err == nil {
+		t.Error("another failure was accepted")
+	}
+}
+
+func TestNoSpaceLeft(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, r, _ := backupServer(t)
+		s.backUp(t)
+		r.repos[localAddress].snapshots[0].Time = s.now().AddDate(0, 0, -400) // long expired
+		before := hosts(r.repos[localAddress])
+
+		// Before it begins.
+		s.space = func(string) (uint64, uint64, error) { return gigabyte / 2, 100 * gigabyte, nil }
+		err := s.RunBackups(t.Context(), quiet)
+		if err == nil || !strings.Contains(err.Error(), "free") || !strings.Contains(err.Error(), "512.0 MB") {
+			t.Errorf("error = %v", err)
+		}
+		if got := hosts(r.repos[localAddress]); !slices.Equal(got, before) {
+			t.Errorf("snapshots of %q, before %q", got, before)
+		}
+
+		// While it runs.
+		var free atomic.Uint64
+		free.Store(50 * gigabyte)
+		s.space = func(string) (uint64, uint64, error) { return free.Load(), 100 * gigabyte, nil }
+		s.hang = func(line string) bool {
+			if strings.Contains(line, " backup ") && strings.Contains(line, resticProgram) {
+				free.Store(gigabyte / 2)
+				return true
+			}
+			return false
+		}
+		r.fail["backup "+localAddress] = "" // it has not saved anything when it is stopped
+		err = s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet)
+		if err == nil || !strings.Contains(err.Error(), "free") {
+			t.Errorf("error = %v", err)
+		}
+		if got := hosts(r.repos[localAddress]); !slices.Equal(got, before) {
+			t.Errorf("snapshots of %q, before %q", got, before)
+		}
+		if !slices.ContainsFunc(s.lines(), func(line string) bool { return strings.Contains(line, " prune ") }) {
+			t.Error("what the attempt has written stays")
+		}
+		if slices.ContainsFunc(s.lines(), func(line string) bool { return strings.Contains(line, " forget ") }) {
+			t.Error("a backup that failed for lack of space has deleted old ones")
+		}
+	})
+}
+
+// A fast disk is full before anybody looks how much space is left. What restic has written
+// must go then as well, or no later backup would fit.
+func TestTheDiskIsFullBeforeAnybodyLooks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, r, _ := backupServer(t)
+		s.backUp(t)
+		before := hosts(r.repos[localAddress])
+		var free atomic.Uint64
+		free.Store(50 * gigabyte)
+		s.space = func(string) (uint64, uint64, error) { return free.Load(), 100 * gigabyte, nil }
+		s.before = func(line string) {
+			if strings.Contains(line, " backup ") && strings.Contains(line, resticProgram) {
+				synctest.Wait() // until the space was looked at, which happens once a second
+				free.Store(10 << 20)
+			}
+		}
+		r.fail["backup "+localAddress] = "Save(<data/be0860b494>) failed: write /repository/data/be/x: no space left on device"
+		s.reset()
+		err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet)
+		if err == nil || !strings.Contains(err.Error(), "has only 10.0 MB free") {
+			t.Errorf("error = %v", err)
+		}
+		if !slices.ContainsFunc(s.lines(), func(line string) bool { return strings.Contains(line, " prune ") }) {
+			t.Error("what the attempt has written stays")
+		}
+		if got := hosts(r.repos[localAddress]); !slices.Equal(got, before) {
+			t.Errorf("snapshots of %q, before %q", got, before)
+		}
+	})
+}
+
+// The network fails while the disk of this server is a little too full as well.
+func TestALowDiskDoesNotHideTheReason(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, r, _ := backupServer(t)
+		remote := s.remote(t)
+		var free atomic.Uint64
+		free.Store(50 * gigabyte)
+		s.space = func(string) (uint64, uint64, error) { return free.Load(), 100 * gigabyte, nil }
+		s.restic = func(c sysruntest.Call) (sysrun.Result, error) {
+			if slices.Contains(c.Args, remote) && slices.Contains(c.Args, "backup") {
+				synctest.Wait() // until the space was looked at, which happens once a second
+				free.Store(10 << 20)
+				return sysrun.Result{Stdout: "Fatal: network is unreachable\n"}, &sysrun.ExitError{Cmd: bubblewrap, Code: 1}
+			}
+			return r.run(c)
+		}
+		err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet)
+		if err == nil || !strings.Contains(err.Error(), "network is unreachable") || !strings.Contains(err.Error(), "has only 10.0 MB free") {
+			t.Errorf("error = %v", err)
+		}
+	})
+}
+
+func TestPlacesAreIndependent(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := s.remote(t)
+	r.fail["cat "+remote] = "Fatal: the network is down"
+	err := s.RunBackups(t.Context(), quiet)
+	if err == nil || !strings.Contains(err.Error(), "the network is down") {
+		t.Errorf("error = %v", err)
+	}
+	if got := hosts(r.repos[localAddress]); len(got) != 2 {
+		t.Errorf("local snapshots of %q", got)
+	}
+	list := s.backups(t, "")
+	if len(list.Places) != 2 || list.Places[0].Error != "" || list.Places[0].LastSuccess.IsZero() || !strings.Contains(list.Places[1].Error, "network") || !list.Places[1].LastSuccess.IsZero() {
+		t.Errorf("places = %+v", list.Places)
+	}
+	delete(r.fail, "cat "+remote)
+	r.fail["cat "+localAddress] = "Fatal: broken"
+	if err := s.RunBackups(t.Context(), quiet); err == nil {
+		t.Error("no error for the local repository")
+	}
+	if got := hosts(r.repos[remote]); len(got) != 2 {
+		t.Errorf("remote snapshots of %q", got)
+	}
+}
+
+func TestExpired(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	at := func(site string, days int) snapshot {
+		return snapshot{ID: fmt.Sprintf("%s-%d", site, days), Host: site, Time: now.AddDate(0, 0, -days)}
+	}
+	deleted := at("gone.test", 10)
+	deleted.Reason = api.BackupBeforeDeletion
+	all := []snapshot{
+		at("here.test", 0), at("here.test", 13), at("here.test", 14), at("here.test", 15), at("here.test", 40),
+		at("stuck.test", 20), at("stuck.test", 30), at("stuck.test", 35), // its backups do not work any more
+		deleted, at("gone.test", 13), at("gone.test", 15), at("gone.test", 16),
+		at("lost.test", 90), at("lost.test", 103), at("lost.test", 105), at(panelHost, 0), at(panelHost, 20),
+	}
+	present := func(host string) bool { return host == "here.test" || host == "stuck.test" || host == panelHost }
+	for days := 41; days <= 60; days++ {
+		all = append(all, at("here.test", days))
+	}
+	// Of the 14 last days that have one, here.test has 5 up to the day 40.
+	want := []string{"gone.test-15", "gone.test-16"}
+	for days := 50; days <= 60; days++ {
+		want = append(want, fmt.Sprintf("here.test-%d", days))
+	}
+	if got := expired(all, present, now, 14); !slices.Equal(got, want) {
+		t.Errorf("expired = %q\nwant %q", got, want)
+	}
+}
+
+func madeAt(host, reason string, at time.Time) fakeSnapshot {
+	snap := fakeSnapshot{snapshot: snapshot{ID: fmt.Sprintf("%064x", sha256.Sum256([]byte(host+at.String())))[:64], Time: at, Reason: reason}, host: host}
+	if reason != "" {
+		snap.tags = []string{"reason=" + reason}
+	}
+	return snap
+}
+
+// If nothing can be saved, nothing may expire, also not what is left of deleted sites.
+// And a site that is not here counts as deleted only if somebody has deleted it.
+func TestNothingExpiresWithoutNewBackups(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.backUp(t)
+	repo := r.repos[localAddress]
+	old := s.now().AddDate(0, 0, -20)
+	repo.snapshots = append(repo.snapshots, madeAt("deleted.test", api.BackupBeforeDeletion, old), madeAt("lost.test", "", old))
+	r.fail["backup "+localAddress] = "Fatal: disk error"
+	if err := s.RunBackups(t.Context(), quiet); err == nil {
+		t.Fatal("no error")
+	}
+	if !slices.Contains(hosts(repo), "deleted.test") {
+		t.Error("the backup of a deleted site has expired although new backups fail")
+	}
+	delete(r.fail, "backup "+localAddress)
+	s.setClock(r, s.now().Add(time.Hour))
+	s.backUp(t)
+	if slices.Contains(hosts(repo), "deleted.test") {
+		t.Error("the backup of a deleted site stays for ever")
+	}
+	if !slices.Contains(hosts(repo), "lost.test") {
+		t.Error("the only backup of a site that nobody has deleted has expired")
+	}
+}
+
+// A new server is connected to the repository of one that was lost long ago. Its nightly
+// backup must not touch what is to be restored.
+func TestAReplacementServerKeepsTheBackupsOfTheLostOne(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := "s3:https://s3.example/bucket/server1"
+	at := func(days int) time.Time { return s.now().AddDate(0, 0, -days) }
+	r.repos[remote] = &fakeRepo{password: "old key", snapshots: []fakeSnapshot{
+		madeAt("shop.test", "", at(90)), madeAt("shop.test", "", at(61)), madeAt("shop.test", "", at(60)),
+		madeAt("gone.test", "", at(70)), madeAt("gone.test", api.BackupBeforeDeletion, at(69)),
+		madeAt(panelHost, "", at(60)),
+	}}
+	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.backUp(t)
+	// Of the lost server, and of this one. For the first run this looks like a clock that is
+	// far ahead, so nothing expires at all.
+	want := []string{"shop.test", "shop.test", "shop.test", "gone.test", "gone.test", panelHost, "a.test", panelHost}
+	if got := hosts(r.repos[remote]); !slices.Equal(got, want) {
+		t.Errorf("snapshots of %q, want %q", got, want)
+	}
+	s.setClock(r, s.now().AddDate(0, 0, 1))
+	s.backUp(t)
+	want = []string{"shop.test", "shop.test", "shop.test", panelHost, "a.test", panelHost, "a.test", panelHost}
+	if got := hosts(r.repos[remote]); !slices.Equal(got, want) {
+		t.Errorf("after two nights: snapshots of %q, want %q", got, want)
+	}
+}
+
+// The clock of the server was once far ahead.
+func TestExpiredIgnoresTheFuture(t *testing.T) {
+	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	snaps := []snapshot{
+		{ID: "future", Host: "a.test", Time: now.AddDate(10, 0, 0)},
+		{ID: "now", Host: "a.test", Time: now},
+		{ID: "recent", Host: "a.test", Time: now.AddDate(0, 0, -13)},
+		{ID: "old", Host: "a.test", Time: now.AddDate(0, 0, -15)},
+		{ID: "only", Host: "b.test", Time: now.AddDate(10, 0, 0)},
+	}
+	for days := 1; days <= 12; days++ {
+		snaps = append(snaps, snapshot{ID: strconv.Itoa(days), Host: "a.test", Time: now.AddDate(0, 0, -days)})
+	}
+	if got := expired(snaps, func(string) bool { return true }, now, 14); !slices.Equal(got, []string{"old"}) {
+		t.Errorf("expired = %q", got)
+	}
+}
+
+// A snapshot that lacks files must not pass for a backup, wherever it cannot be deleted.
+func TestIncompleteSnapshots(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, test := range []struct {
+			name       string
+			appendOnly bool
+			busy       bool // something else uses the repository
+		}{{"it can be deleted", false, false}, {"append-only", true, false}, {"the lock is taken", false, true}} {
+			s, r, _ := backupServer(t)
+			config := s3Config()
+			config.AppendOnly = test.appendOnly
+			if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, Create: true}, quiet); err != nil {
+				t.Fatal(err)
+			}
+			remote := "s3:https://s3.example/bucket/server1"
+			s.backUp(t)
+			good := r.repos[remote].snapshots[0].ID
+			clock := s.now()
+			s.now = func() time.Time { return clock.Add(time.Hour) }
+			r.now = s.now
+			var release func()
+			if test.busy {
+				var err error
+				if release, err = s.acquireAs(t.Context(), "/run/simple-panel-backup-remote.lock", syscall.LOCK_SH); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.unreadable["a.test"] = true
+			if err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet); err == nil || !strings.Contains(err.Error(), "input/output error") {
+				t.Errorf("%s: error %v", test.name, err)
+			}
+			r.unreadable["a.test"] = false
+			if release != nil {
+				release()
+			}
+			check := func(which string, s *server) {
+				t.Helper()
+				site := domain(t, "a.test")
+				snaps, err := s.Snapshots(t.Context(), &site, api.BackupRemote)
+				if err != nil || len(snaps) != 1 || snaps[0].ID != good {
+					t.Errorf("%s, %s: snapshots %+v, %v", test.name, which, snaps, err)
+				}
+			}
+			check("this server", s)
+			if state := s.backups(t, "a.test").Places[1].Site; !state.LastSuccess.Equal(clock) || state.Error == "" {
+				t.Errorf("%s: state %+v", test.name, state)
+			}
+
+			next, other, _ := makeBackupServer(t) // with a key of its own
+			other.repos[remote] = r.repos[remote]
+			if _, err := next.SetUpRemote(t.Context(), RemoteOptions{Config: config, RecoveryKey: r.repos[remote].password}, quiet); err != nil {
+				t.Fatal(err)
+			}
+			check("a new server", next)
+
+			// It neither stays for ever nor takes good ones with it.
+			s.now = func() time.Time { return clock.AddDate(0, 0, 13) }
+			r.now = s.now
+			s.backUp(t)
+			if !slices.ContainsFunc(r.repos[remote].snapshots, func(snap fakeSnapshot) bool { return snap.ID == good }) {
+				t.Errorf("%s: the good backup has expired", test.name)
+			}
+			if got := len(r.repos[remote].snapshots); !test.appendOnly && got != 4 { // two of the site and two of the panel
+				t.Errorf("%s: %d snapshots are left: %q", test.name, got, hosts(r.repos[remote]))
+			}
+		}
+	})
+}
+
+// killedRunner lets the process die after restic has made an incomplete snapshot.
+type killedRunner struct {
+	sysrun.Runner
+	r *fakeRepo
+	s *server
+}
+
+func (k killedRunner) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	if !slices.Contains(c.Args, resticProgram) || !slices.Contains(c.Args, "backup") {
+		return k.Runner.Run(ctx, c)
+	}
+	io.WriteString(c.Stdout, `{"message_type":"error","error":{"message":"read /files/x: input/output error"},"item":"/files/x"}`+"\n")
+	k.r.snapshots = append(k.r.snapshots, madeAt("a.test", "", k.s.now()))
+	panic(cutOff{})
+}
+
+func TestAnIncompleteSnapshotIsKnownAfterACrash(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.backUp(t)
+	repo := r.repos[localAddress]
+	good := repo.snapshots[0].ID
+	clock := s.now().Add(time.Hour)
+	s.now = func() time.Time { return clock }
+	r.now = s.now
+	before := s.run
+	s.run = killedRunner{before, repo, s}
+	if !crash(func() { s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet) }) {
+		t.Fatal("not cut off")
+	}
+	s.run = before
+	only := func(when string, want ...string) {
+		t.Helper()
+		snaps, err := s.snapshotsIn(t.Context(), &repository{place: api.BackupLocal, password: repo.password}, "a.test")
+		var ids []string
+		for _, snap := range snaps {
+			ids = append(ids, snap.ID)
+		}
+		if err != nil || !slices.Equal(ids, want) {
+			t.Errorf("%s: snapshots %q, %v", when, ids, err)
+		}
+	}
+	only("after the crash", good)
+	// The next backup of the site must not be taken for it, and every server gets to know.
+	clock = clock.Add(time.Hour)
+	if err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet); err != nil {
+		t.Fatal(err)
+	}
+	only("after the next backup", good, fmt.Sprintf("%064x", r.n))
+	if err := s.remove(backupStatePath); err != nil {
+		t.Fatal(err)
+	}
+	only("for another server", good, fmt.Sprintf("%064x", r.n))
+}
+
+// fullRunner lets the disk get too full right after restic has made an incomplete snapshot.
+type fullRunner struct {
+	killedRunner
+	fill func()
+	id   bool // restic still tells the ID
+}
+
+func (f fullRunner) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	if !slices.Contains(c.Args, resticProgram) || !slices.Contains(c.Args, "a.test") || !slices.Contains(c.Args, "backup") {
+		return f.Runner.Run(ctx, c)
+	}
+	io.WriteString(c.Stdout, `{"message_type":"error","error":{"message":"read /files/x: input/output error"},"item":"/files/x"}`+"\n")
+	snap := madeAt("a.test", "", f.s.now())
+	f.r.snapshots = append(f.r.snapshots, snap)
+	if f.id {
+		fmt.Fprintf(c.Stdout, `{"message_type":"summary","snapshot_id":%q}`+"\n", snap.ID)
+	}
+	f.fill()
+	<-ctx.Done()
+	return sysrun.Result{}, &sysrun.ExitError{Cmd: bubblewrap, Code: 3}
+}
+
+func TestAnIncompleteSnapshotIsKnownIfTheDiskGetsFull(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, id := range []bool{true, false} {
+			s, r, _ := backupServer(t)
+			s.backUp(t)
+			repo := r.repos[localAddress]
+			good := repo.snapshots[0].ID
+			clock := s.now().Add(time.Hour)
+			s.now = func() time.Time { return clock }
+			r.now = s.now
+			var full atomic.Bool
+			s.space = func(string) (uint64, uint64, error) {
+				if full.Load() {
+					return gigabyte / 2, 100 * gigabyte, nil
+				}
+				return 50 * gigabyte, 100 * gigabyte, nil
+			}
+			before := s.run
+			s.run = fullRunner{killedRunner{before, repo, s}, func() { full.Store(true) }, id}
+			err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet)
+			if err == nil || !strings.Contains(err.Error(), "free") {
+				t.Errorf("ID %v: error %v", id, err)
+			}
+			s.run = before
+			full.Store(false)
+			local := &repository{place: api.BackupLocal, password: repo.password}
+			snaps, err := s.snapshotsIn(t.Context(), local, "a.test")
+			if err != nil || len(snaps) != 1 || snaps[0].ID != good {
+				t.Errorf("ID %v: snapshots %+v, %v", id, snaps, err)
+			}
+			state, err := s.loadBackupState()
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Without the ID, the note is all that is known.
+			if noted := len(state.notes(local).Suspects) > 0; noted == id {
+				t.Errorf("ID %v: suspects %+v", id, state.notes(local).Suspects)
+			}
+		}
+	})
+}
+
+func TestSkippedSitesAreProblems(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.apply(staticSite(t, "b.test"))
+	if err := s.mark("b.test", markDelete); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RunBackups(t.Context(), quiet); err == nil || !strings.Contains(err.Error(), "b.test") {
+		t.Errorf("error = %v", err)
+	}
+	if place := s.backups(t, "").Places[0]; !place.LastSuccess.IsZero() || !strings.Contains(place.Error, "b.test") {
+		t.Errorf("place = %+v", place)
+	}
+}
+
+// A restore or a deletion that is running has just made a backup.
+func TestABusySiteWithAFreshBackupIsNoProblem(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		release, err := s.acquire(t.Context(), siteLock(domain(t, "a.test")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		if err := s.RunBackups(t.Context(), quiet); err == nil || !strings.Contains(err.Error(), "still running") {
+			t.Errorf("without a backup: %v", err)
+		}
+		if err := s.changeBackupState(func(state *backupState) error {
+			state.place(api.BackupLocal).Sites["a.test"] = siteBackupState{LastSuccess: s.now().Add(-time.Minute)}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RunBackups(t.Context(), quiet); err != nil {
+			t.Errorf("with a fresh one: %v", err)
+		}
+	})
+}
+
+// Backups of a site that was lost and not deleted do not end some day.
+func TestOnlyDeletedSitesExpire(t *testing.T) {
+	s, r, _ := backupServer(t)
+	repo := r.repos[localAddress]
+	repo.snapshots = append(repo.snapshots, madeAt("deleted.test", api.BackupBeforeDeletion, s.now()), madeAt("lost.test", "", s.now()))
+	s.backUp(t)
+	list := s.backups(t, "").Deleted
+	if len(list) != 2 || !list[0].Expires || list[1].Expires {
+		t.Errorf("sites = %+v", list)
+	}
+}
+
+func TestALockThatCannotBeOpenedIsAProblem(t *testing.T) {
+	s, _, _ := backupServer(t)
+	if err := os.Mkdir(s.at(siteLock(domain(t, "a.test"))), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err := s.RunBackups(t.Context(), quiet)
+	if err == nil || !strings.Contains(err.Error(), "a.test") || strings.Contains(err.Error(), "is running") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestAppendOnlyRepositoryKeepsAll(t *testing.T) {
+	s, _, _ := backupServer(t)
+	config := s3Config()
+	config.AppendOnly = true
+	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, Create: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.reset()
+	s.backUp(t)
+	for _, line := range s.lines() {
+		if strings.Contains(line, "s3:") && (strings.Contains(line, " forget ") || strings.Contains(line, " prune ") || strings.Contains(line, " unlock")) {
+			t.Errorf("in an append-only repository: %s", line)
+		}
+	}
+	if places := s.backups(t, "").Places; !places[1].KeepsAll || places[0].KeepsAll {
+		t.Errorf("places = %+v", places)
+	}
+}
+
+func TestManualBackups(t *testing.T) {
+	s, _, _ := backupServer(t)
+	clock := s.now()
+	s.now = func() time.Time { return clock }
+	site := domain(t, "a.test")
+	for range api.MaxManualBackups {
+		if _, err := s.runBackup(t.Context(), api.BackupRun{Site: &site}, quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lines := s.lines()
+	golden(t, "backup-start.args", []byte(strings.ReplaceAll(lines[len(lines)-1], " --", "\n--")+"\n"))
+	_, err := s.runBackup(t.Context(), api.BackupRun{}, quiet)
+	wantErr(t, err, rpc.CodeConflict)
+	clock = clock.Add(61 * time.Minute)
+	s.reset()
+	if _, err := s.runBackup(t.Context(), api.BackupRun{}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.lines(); !slices.Equal(got, []string{"/usr/bin/systemctl start --no-block simple-panel-backup.service"}) {
+		t.Errorf("commands = %q", got)
+	}
+	other := domain(t, "other.test")
+	_, err = s.runBackup(t.Context(), api.BackupRun{Site: &other}, quiet)
+	wantErr(t, err, rpc.CodeConflict)
+}
+
+func TestDeletionNeedsABackup(t *testing.T) {
+	s, _, _ := backupServer(t)
+	spec := phpSite(t, "a.test")
+	before := s.snapshot()
+	s.fail["--reason=deletion"] = "simple-panel backup run: the disk is full\n"
+	err := s.delete(spec)
+	wantErr(t, err, rpc.CodeFailed)
+	if err == nil || !strings.Contains(err.Error(), "the disk is full") || strings.Contains(err.Error(), "simple-panel backup run") {
+		t.Errorf("error = %v", err)
+	}
+	if after := s.snapshot(); !maps.Equal(before, after) {
+		t.Error("the refused deletion has changed something")
+	}
+	if state := s.status(spec); !state.Exists || state.Deleting || state.Attention != "" {
+		t.Errorf("state = %+v", state)
+	}
+	// Root can.
+	if err := s.DeleteSite(t.Context(), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if state := s.status(spec); state.Exists {
+		t.Errorf("state = %+v", state)
+	}
+}
+
+// As every other operation, a deletion that waits for its turn does not begin for a client
+// that has given up. Once its last backup has begun, it goes on.
+func TestADeletionDoesNotBeginWithoutItsClient(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		spec := phpSite(t, "a.test")
+		remove := func(client context.Context) error {
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			_, err := s.deleteSite(rpc.Attached(ctx, client), api.SiteRef{Domain: spec.Domain}, quiet)
+			return err
+		}
+
+		release, err := s.acquire(t.Context(), siteLock(spec.Domain))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := s.snapshot()
+		s.reset()
+		short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		wantErr(t, remove(short), rpc.CodeNotStarted)
+		release()
+		if lines := s.lines(); len(lines) > 0 || !maps.Equal(before, s.snapshot()) {
+			t.Errorf("something was done: %q", lines)
+		}
+
+		client, leave := context.WithCancel(t.Context())
+		s.before = func(line string) {
+			if strings.Contains(line, "last-backup") {
+				leave()
+			}
+		}
+		if err := remove(client); err != nil {
+			t.Errorf("the client left during the last backup: %v", err)
+		}
+		if ok, err := s.exists(specPath(spec.Domain)); ok || err != nil {
+			t.Errorf("the site is still there: %v, %v", ok, err)
+		}
+	})
+}
+
+func TestInterruptedDeletionNeedsNoSecondBackup(t *testing.T) {
+	s, _, _ := backupServer(t)
+	spec := phpSite(t, "a.test")
+	s.fail["/usr/sbin/userdel"] = "no"
+	if err := s.delete(spec); err == nil {
+		t.Fatal("no error")
+	}
+	delete(s.fail, "/usr/sbin/userdel")
+	s.fail["--reason=deletion"] = "half of the site is gone"
+	if err := s.delete(spec); err != nil {
+		t.Error(err)
+	}
+}
+
+// nginx refuses to let the site go, so it works on, maybe for days.
+func TestDeletionThatChangedNothingNeedsAnotherBackup(t *testing.T) {
+	s, _, _ := backupServer(t)
+	spec := phpSite(t, "a.test")
+	s.fail["nginx -t"] = "broken by root"
+	if err := s.delete(spec); err == nil {
+		t.Fatal("no error")
+	}
+	delete(s.fail, "nginx -t")
+	s.reset()
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	if lines := s.lines(); !strings.Contains(lines[0], "--reason=deletion") {
+		t.Errorf("no backup of what was added since: %q", lines)
+	}
+}
+
+func TestDeletionWithoutBackupsIsRefused(t *testing.T) {
+	s := newServer(t)
+	if err := s.remove(localKeyPath); err != nil {
+		t.Fatal(err)
+	}
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	err := s.delete(spec)
+	wantErr(t, err, rpc.CodeConflict)
+	if err == nil || !strings.Contains(err.Error(), "simple-panel setup") {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestSiteList(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.apply(staticSite(t, "b.test"))
+	s.apply(staticSite(t, "c.test"))
+	if err := s.mark("c.test", markDelete); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.listSites(t.Context(), api.SiteListQuery{Except: []ident.Domain{domain(t, "b.test")}}, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Sites) != 1 || list.Sites[0].Spec.Domain.String() != "a.test" {
+		t.Errorf("sites = %+v", list.Sites)
+	}
+	if len(list.Unsettled) != 1 || list.Unsettled[0].String() != "c.test" {
+		t.Errorf("unsettled = %+v", list.Unsettled)
+	}
+	s.begin(domain(t, "c.test")) // it is being deleted
+	if list, err := s.listSites(t.Context(), api.SiteListQuery{}, quiet); err != nil || len(list.Sites) != 2 || len(list.Unsettled) != 0 {
+		t.Errorf("while a site changes: %+v, %v", list, err)
+	}
+}
+
+func TestRecoveryKeyAsTyped(t *testing.T) {
+	const key = "ABCDE-FGHIJ-KLMNO-PQRST-UVWXY-Z2345-67ABC-DEFGH"
+	for typed, want := range map[string]string{
+		key:                               key,
+		" " + strings.ToLower(key):        key,
+		strings.ReplaceAll(key, "-", " "): key,
+		strings.ReplaceAll(key, "-", ""):  key,
+		"my own password":                 "my own password", // of a repository from elsewhere
+	} {
+		if got := NormalizeRecoveryKey(typed); got != want {
+			t.Errorf("%q = %q", typed, got)
+		}
+	}
+	if got := newRecoveryKey(); NormalizeRecoveryKey(got) != got || len(got) != len(key) {
+		t.Errorf("new key %q", got)
+	}
+}
+
+func TestUnlockOnlyTouchesOwnLocks(t *testing.T) {
+	s, _, _ := backupServer(t)
+	remote := s.remote(t)
+	s.reset()
+	s.backUp(t)
+	for _, line := range s.lines() {
+		if strings.Contains(line, remote) && strings.Contains(line, "--remove-all") {
+			t.Errorf("locks of others were removed: %s", line)
+		}
+	}
+}

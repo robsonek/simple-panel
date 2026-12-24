@@ -365,7 +365,7 @@ func TestAnUnfinishedDatabaseSaysSo(t *testing.T) {
 	p.mu.Lock()
 	p.list["a.example"][0].Unfinished, p.list["a.example"][0].Missing = false, true
 	p.mu.Unlock()
-	wantText(t, "missing", p.get(path), "Missing", "A new password creates it again, empty", "takes effect at once")
+	wantText(t, "missing", p.get(path), "Missing", "A new password creates it again, empty", "it comes back from a backup", "takes effect at once")
 	p.mu.Lock()
 	p.silent = true
 	p.mu.Unlock()
@@ -506,7 +506,7 @@ func TestDeletingASiteListsItsDatabases(t *testing.T) {
 		t.Errorf("without databases: %s", page.text())
 	}
 	p.has("a.example", "shop", "blog", "wiki")
-	const want = "its system user and its databases shop, blog and wiki with their users. It has 0 cron jobs and 0 SSH keys, which go as well, and so do its certificates. It cannot be undone."
+	const want = "its system user and its databases shop, blog and wiki with their users. It has 0 cron jobs and 0 SSH keys, which go as well, and so do its certificates. There are no backups"
 	wantText(t, "settings", p.get(settings), want)
 	confirm := p.post(sitePath(site)+"/delete", "version", p.version(), "confirm_domain", "a.example")
 	wantText(t, "confirmation", confirm, want)

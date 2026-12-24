@@ -2,6 +2,8 @@ package setup
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -210,4 +212,28 @@ func (s *Setup) onlyLocalMariaDB() error {
 		}
 	}
 	return nil
+}
+
+// backups makes the repository on this server and has the timer start the backups. The
+// recovery key is shown at the end, like the other secrets, but unlike them it is stored,
+// because every backup needs it. So an interrupted setup loses nothing.
+func (s *Setup) backups(ctx context.Context) error {
+	local, err := s.backupsOn(ctx, s.run, s.note)
+	s.recoveryKey = local.Key
+	if err != nil {
+		return err
+	}
+	if local.Lost && s.finished() {
+		s.named["backups lost"] = "there were no backups any more in /var/backups/simple-panel, so the setup has made a new, empty place for them there, with the same recovery key. " +
+			"If the earlier ones are on a disk that is not mounted, mount it and run the setup again. Remote backups are not affected"
+	}
+	_, err = s.keep(ctx, backupTimer)
+	return err
+}
+
+// keyID tells one recovery key from another. Nobody can find the key from it: that has 200
+// random bits.
+func keyID(key string) string {
+	sum := sha256.Sum256([]byte("simple-panel recovery key " + key))
+	return hex.EncodeToString(sum[:8])
 }

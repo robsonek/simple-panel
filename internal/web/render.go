@@ -31,6 +31,7 @@ var menu = []struct{ Path, Label, Section string }{
 	{"/sites", "Sites", "/sites/"},
 	{"/php", "PHP", "/php/"},
 	{"/firewall", "Firewall", "/firewall/"},
+	{"/backups", "Backups", "/backups/"},
 	{"/jobs", "Jobs", "/jobs/"},
 	{"/account", "Account", "/account/"},
 }

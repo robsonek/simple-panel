@@ -37,7 +37,7 @@
 {{define "unlisted-sites" -}}
 {{if . -}}
 <div class="alert alert-warning mt-3 mb-0">
-  <p>The server also has {{if eq (len .) 1}}a site that the panel does not know. It goes{{else}}sites that the panel does not know. They go{{end}} on as before. This happens if the panel was installed again. To manage {{if eq (len .) 1}}it{{else}}one{{end}} here, add a site with the same domain: the panel says what that changes before it does it.</p>
+  <p>The server also has {{if eq (len .) 1}}a site that the panel does not know. It goes{{else}}sites that the panel does not know. They go{{end}} on as before. The panel usually takes over such a site by itself, unless a job is still running, its last change was interrupted, or another site has one of its names. Load this page again once all jobs have ended. If it is still here, add a site with the same domain: the panel says what that changes before it does it.</p>
   <ul class="drift">
     {{range .}}<li>{{.}}</li>
     {{end -}}

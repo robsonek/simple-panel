@@ -601,6 +601,7 @@ func TestWritesRunOneAtATimeAndReadsInParallel(t *testing.T) {
 		Handle(s, "write1", sleep)
 		Handle(s, "write2", sleep)
 		HandleRead(s, "read", sleep)
+		HandleLong(s, "long", sleep)
 		ln := newPipeListener()
 		serve(t, s, ln)
 
@@ -631,14 +632,26 @@ func TestWritesRunOneAtATimeAndReadsInParallel(t *testing.T) {
 		if d := all("write1", "read", "read"); d != time.Minute || most.Load() != 3 {
 			t.Errorf("reads beside a write took %v with up to %d at once, want 1m and 3", d, most.Load())
 		}
+		if d := all("write1", "long", "long"); d != time.Minute || most.Load() != 3 {
+			t.Errorf("long operations beside a write took %v with up to %d at once, want 1m and 3", d, most.Load())
+		}
 	})
 }
 
 func TestClientLeavingDoesNotStopAWrite(t *testing.T) {
+	testClientLeaving(t, Handle[struct{}, int])
+}
+
+func TestClientLeavingDoesNotStopALongOperation(t *testing.T) {
+	testClientLeaving(t, HandleLong[struct{}, int])
+}
+
+// testClientLeaving registers an operation, which must run to its end.
+func testClientLeaving(t *testing.T, handle func(*Server, string, func(context.Context, struct{}, Progress) (int, error))) {
 	synctest.Test(t, func(t *testing.T) {
 		s, log := newTestServer()
 		finished := false
-		Handle(s, "write", func(ctx context.Context, _ struct{}, p Progress) (int, error) {
+		handle(s, "write", func(ctx context.Context, _ struct{}, p Progress) (int, error) {
 			for range 10 {
 				time.Sleep(time.Second)
 				p("step")

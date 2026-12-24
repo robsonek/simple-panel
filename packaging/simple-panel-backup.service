@@ -1,0 +1,29 @@
+# Backs up all sites and the panel, see "simple-panel backup". Started by
+# simple-panel-backup.timer, and by the agent when somebody asks for it in the panel.
+#
+# It is not part of the agent: an upgrade of the package restarts that, and a backup
+# goes on. It reads everything as root and starts restic in a sandbox of bubblewrap,
+# so options that restrict namespaces or mounts are missing on purpose.
+[Unit]
+Description=simple-panel: back up the sites
+Documentation=https://github.com/robsonek/simple-panel/blob/main/docs/backups.md
+# Before the setup there is nothing to do.
+ConditionPathExists=/etc/simple-panel/backup/local.key
+Wants=network-online.target
+After=network-online.target time-sync.target mariadb.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/simple-panel backup run
+SyslogIdentifier=simple-panel-backup
+# Sites go first. When memory runs out, the backup ends and not they.
+Nice=19
+CPUWeight=20
+IOWeight=20
+IOSchedulingClass=idle
+OOMScoreAdjust=600
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

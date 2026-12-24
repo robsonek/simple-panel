@@ -108,7 +108,11 @@ func (s SiteFS) fsop(ctx context.Context, op, rel string, c Cmd) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, fsopTimeout)
 	defer cancel()
+	return s.run(ctx, op, rel, c)
+}
 
+// run is fsop without its limit.
+func (s SiteFS) run(ctx context.Context, op, rel string, c Cmd) error {
 	c.Path = fsopProgram
 	c.Args = append([]string{"fsop", op, s.base, rel}, c.Args...)
 	c.As = &s.cred

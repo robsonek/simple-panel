@@ -102,6 +102,7 @@ func mustApply(t *testing.T, spec api.SiteSpec) {
 
 func mustDelete(t *testing.T, spec api.SiteSpec) {
 	t.Helper()
+	needBackups(t)
 	if _, err := call[struct{}](t, api.OpSiteDelete, api.SiteRef{Domain: spec.Domain}); err != nil {
 		t.Fatalf("delete %s: %v", spec.Domain, err)
 	}
@@ -1285,6 +1286,7 @@ func remains(t *testing.T, spec api.SiteSpec, uid uint32) []string {
 
 func TestDeleteRemovesEverything(t *testing.T) {
 	a := webServer(t)
+	needBackups(t)
 	kept, longer := phpSpec(t, "kept.test", "8.4"), phpSpec(t, "gone.test.example", "8.4")
 	for _, spec := range []api.SiteSpec{kept, longer} {
 		mustApply(t, spec)

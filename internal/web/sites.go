@@ -20,13 +20,13 @@ import (
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
-// siteTabs are the pages of a site, in the order of their tabs. A new tab, for
-// example for backups, needs
+// siteTabs are the pages of a site, in the order of their tabs. A new tab with the
+// name x needs
 //
 //   - an entry here,
-//   - a route "GET /sites/{id}/backups", whose handler gets the site from siteOf
-//     and ends in renderSite,
-//   - templates/sites_backups.html, whose content starts with
+//   - a route "GET /sites/{id}/x", whose handler gets the site from siteOf and ends
+//     in renderSite,
+//   - templates/sites_x.html, whose content starts with
 //     {{template "site-header" .Data}} and finds its own data in .Data.Tab.
 //
 // The header shows the name, the tabs, and what became of the last job.
@@ -54,6 +54,7 @@ var siteTabs = []struct {
 	{"/databases", "Databases", "sites_databases", false},
 	{"/cron", "Cron", "sites_cron", false},
 	{"/ssh", "SSH", "sites_ssh", false},
+	{"/backups", "Backups", "sites_backups", false},
 	{"/logs", "Logs", "sites_logs", false},
 }
 
@@ -159,6 +160,7 @@ func siteBusy() error {
 }
 
 func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
+	s.importSites(r)
 	sites, err := s.Store.Sites(r.Context())
 	if err != nil {
 		return err
@@ -326,9 +328,9 @@ func (s *server) createSite(w http.ResponseWriter, r *http.Request) error {
 }
 
 // unlistedSites is a part of the list of sites that is loaded separately: those that only the
-// server has.
+// server has and that importSites could not take over.
 func (s *server) unlistedSites(w http.ResponseWriter, r *http.Request) error {
-	present, err := callAgent[api.SiteList](r.Context(), s, api.OpSiteList, struct{}{})
+	present, err := callAgent[api.SiteList](r.Context(), s, api.OpSiteList, api.SiteListQuery{})
 	if err != nil {
 		return s.renderBlock(w, "sites_list", "unlisted-sites", []string(nil)) // the page works without
 	}
@@ -336,8 +338,13 @@ func (s *server) unlistedSites(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	domains := present.Unsettled
+	for _, record := range present.Sites {
+		domains = append(domains, record.Spec.Domain)
+	}
+	slices.SortFunc(domains, func(x, y ident.Domain) int { return strings.Compare(x.String(), y.String()) })
 	var unlisted []string
-	for _, domain := range present.Domains {
+	for _, domain := range domains {
 		if !slices.ContainsFunc(sites, func(site store.Site) bool { return site.Spec.Domain == domain }) {
 			unlisted = append(unlisted, domain.String())
 		}
@@ -659,7 +666,7 @@ func (s *server) deletionOf(ctx context.Context, site store.Site) string {
 		what = "its logs, its system user and its databases " + strings.Join(names[:last], ", ") + " and " + names[last] + " with their users"
 	}
 	text := fmt.Sprintf("This deletes the site %s with all files in %s, %s.", site.Spec.Domain, path.Join(api.WebDir, site.Spec.Domain.String()), what)
-	return text + " " + s.alsoDeleted(ctx, site) + " It cannot be undone."
+	return text + " " + s.alsoDeleted(ctx, site) + " " + s.afterDeletion(ctx, site)
 }
 
 // alsoDeleted names what else goes with a site.

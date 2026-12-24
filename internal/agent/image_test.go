@@ -1,0 +1,223 @@
+package agent
+
+import (
+	"io/fs"
+	"maps"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
+)
+
+// The agent brings everything that it writes to the disk before it goes on, which takes
+// several milliseconds a file on many machines. So what many tests begin with is made only
+// once, and kept in memory as an image. A new server is then filled from that.
+//
+// An image is also what a crash leaves: the files, and what MariaDB, restic and systemd have
+// at that moment, without any process or lock.
+
+// image is a server at one moment.
+type image struct {
+	files   []imageFile // a directory comes before what is in it
+	running map[string]bool
+	enabled map[string]bool
+	states  map[string]string
+	shown   map[string]string
+	shells  map[string]string
+	pids    map[string]int
+	maria   *mariaServer
+	repos   map[string]*fakeRepo
+	n       int // see fakeRestic
+}
+
+type imageFile struct {
+	path    string
+	mode    fs.FileMode
+	inode   uint64
+	content string // or where a link leads
+}
+
+func imageOf(t *testing.T, s *server, r *fakeRestic, m *mariaServer) *image {
+	t.Helper()
+	i := &image{
+		running: maps.Clone(s.running), enabled: maps.Clone(s.enabled), states: maps.Clone(s.states), shown: maps.Clone(s.shown),
+		shells: maps.Clone(s.shells), pids: maps.Clone(s.pids),
+		maria: m.clone(), repos: cloneRepos(r.repos), n: r.n,
+	}
+	err := filepath.WalkDir(s.root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		f := imageFile{path: strings.TrimPrefix(path, s.root), mode: info.Mode(), inode: info.Sys().(*syscall.Stat_t).Ino}
+		switch {
+		case f.mode.IsRegular():
+			var data []byte
+			data, err = os.ReadFile(path)
+			f.content = string(data)
+		case f.mode&fs.ModeSymlink != 0:
+			f.content, err = os.Readlink(path)
+		case !f.mode.IsDir():
+			t.Fatalf("an image cannot have %s: %v", path, f.mode)
+		}
+		if strings.Contains(f.content, s.root) {
+			t.Fatalf("%s names the directory of the test", path)
+		}
+		i.files = append(i.files, f)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return i
+}
+
+// start returns a new server with everything of the image.
+func (i *image) start(t *testing.T) (*server, *fakeRestic, *mariaServer) {
+	t.Helper()
+	// What newServer does, without the files.
+	old := accountDelay
+	accountDelay = time.Millisecond
+	t.Cleanup(func() { accountDelay = old })
+	s := &server{Fake: &sysruntest.Fake{}, t: t, fail: map[string]string{}, held: map[string]bool{},
+		running: maps.Clone(i.running), enabled: maps.Clone(i.enabled), states: maps.Clone(i.states), shown: maps.Clone(i.shown),
+		shells: maps.Clone(i.shells), pids: maps.Clone(i.pids)}
+	s.Agent = New(s.Fake)
+	s.guard = func() error { return nil }
+	s.root = t.TempDir()
+	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
+	s.locked = func(path string) (bool, error) { return s.held[path], nil }
+	s.reset()
+
+	m := i.maria.clone()
+	s.mariadb, s.mariadbDump = m.run, m.dump
+	clock := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+	r := &fakeRestic{s: s, repos: cloneRepos(i.repos), n: i.n, now: s.now, fail: map[string]string{}, unreadable: map[string]bool{}}
+	s.restic = r.run
+	s.space = func(string) (uint64, uint64, error) { return 50 * gigabyte, 100 * gigabyte, nil }
+
+	inodes := map[uint64]uint64{}
+	for _, f := range i.files {
+		path := s.at(f.path)
+		var err error
+		switch {
+		case f.path == "":
+		case f.mode.IsDir():
+			err = os.Mkdir(path, 0o700)
+		case f.mode.IsRegular():
+			err = os.WriteFile(path, []byte(f.content), 0o600)
+		default:
+			err = os.Symlink(f.content, path)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inodes[f.inode] = info.Sys().(*syscall.Stat_t).Ino
+	}
+	for _, f := range slices.Backward(i.files) { // a directory may be read-only
+		if f.mode&fs.ModeSymlink == 0 {
+			if err := os.Chmod(s.at(f.path), f.mode); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// A journal knows the new directory of a site by its inode.
+	journals, err := filepath.Glob(s.at(filepath.Join(restoreDir, "*", journalFile)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range journals {
+		var j restoreJournal
+		if _, err := s.readJSON(strings.TrimPrefix(path, s.root), &j); err != nil {
+			t.Fatal(err)
+		}
+		if j.NewFiles == 0 {
+			continue
+		}
+		inode, ok := inodes[j.NewFiles]
+		if j.NewFiles = inode; !ok { // it is gone
+			j.NewFiles = math.MaxUint64
+		}
+		if err := s.saveJournal(&j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s, r, m
+}
+
+// made is an image that the first test which needs it makes.
+type made struct {
+	once  sync.Once
+	image *image
+}
+
+func (o *made) start(t *testing.T, make func(t *testing.T) (*server, *fakeRestic, *mariaServer)) (*server, *fakeRestic, *mariaServer) {
+	t.Helper()
+	o.once.Do(func() {
+		s, r, m := make(t)
+		o.image = imageOf(t, s, r, m)
+	})
+	if o.image == nil {
+		t.Fatal("what this test begins with could not be made, see the first one that failed")
+	}
+	return o.image.start(t)
+}
+
+func cloneRepos(repos map[string]*fakeRepo) map[string]*fakeRepo {
+	clone := map[string]*fakeRepo{}
+	for address, repo := range repos {
+		c := &fakeRepo{password: repo.password, id: repo.identity()}
+		for _, snap := range repo.snapshots {
+			snap.files, snap.tags = maps.Clone(snap.files), slices.Clone(snap.tags)
+			c.snapshots = append(c.snapshots, snap)
+		}
+		clone[address] = c
+	}
+	return clone
+}
+
+// clone copies the content, but not what a test wants to happen.
+func (m *mariaServer) clone() *mariaServer {
+	nested := func(all map[string]map[string]string) map[string]map[string]string {
+		clone := map[string]map[string]string{}
+		for name, one := range all {
+			clone[name] = maps.Clone(one)
+		}
+		return clone
+	}
+	return &mariaServer{accounts: maps.Clone(m.accounts), tables: nested(m.tables), definitions: nested(m.definitions),
+		users: maps.Clone(m.users), grants: maps.Clone(m.grants), charsets: maps.Clone(m.charsets)}
+}
+
+// crashes collects an image before every program that s runs, as if its process was killed at
+// that moment.
+type crashes []crashPoint
+
+type crashPoint struct {
+	line string // of the program that did not run any more
+	*image
+}
+
+func (c *crashes) watch(t *testing.T, s *server, r *fakeRestic, m *mariaServer) {
+	s.before = func(line string) {
+		// restic runs next to the program that reads what it writes, so that one is enough.
+		if !strings.Contains(line, resticProgram) {
+			*c = append(*c, crashPoint{line, imageOf(t, s, r, m)})
+		}
+	}
+}

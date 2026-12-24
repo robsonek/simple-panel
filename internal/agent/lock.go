@@ -27,12 +27,17 @@ var lockPoll = 50 * time.Millisecond
 // acquire takes a lock that other processes may have. It is free again when
 // release is called, or when the process ends.
 func (a *Agent) acquire(ctx context.Context, path string) (release func(), err error) {
+	return a.acquireAs(ctx, path, syscall.LOCK_EX)
+}
+
+// acquireAs is acquire for an exclusive or shared lock: syscall.LOCK_EX or LOCK_SH.
+func (a *Agent) acquireAs(ctx context.Context, path string, how int) (release func(), err error) {
 	f, err := os.OpenFile(a.at(path), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	for {
-		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB)
 		if err == nil {
 			return func() { f.Close() }, nil
 		}
@@ -77,6 +82,44 @@ func exclusivelyWithin[Req, Resp any](a *Agent, wait time.Duration, h func(conte
 			return none, rpc.Failed("another command is changing this server, try again in a moment", err)
 		}
 		return h(ctx, req, p)
+	}
+}
+
+// occupied is what an operation returns that has changed nothing yet, because something else
+// is at work that can take minutes, such as another package manager. See onceFree.
+type occupied struct{ error }
+
+func (o occupied) Unwrap() error { return o.error }
+
+// onceFree is exclusively for an operation that can return occupied. changeLock is free while
+// wait waits. Then the operation begins again with all of its checks, because everything may
+// have changed meanwhile. After limit, the error in occupied is the result. If the client
+// leaves during the wait, nothing happens.
+func onceFree[Req, Resp any](a *Agent, limit time.Duration, wait func(context.Context) error, h func(context.Context, Req, rpc.Progress) (Resp, error)) func(context.Context, Req, rpc.Progress) (Resp, error) {
+	return func(ctx context.Context, req Req, p rpc.Progress) (Resp, error) {
+		waiting, begin := rpc.Waiting(ctx)
+		waiting, cancel := context.WithTimeout(waiting, limit)
+		defer cancel()
+		said := map[string]bool{}
+		once := func(line string) { // every attempt says the same
+			if !said[line] {
+				said[line] = true
+				p(line)
+			}
+		}
+		for {
+			resp, err := exclusively(a, h)(ctx, req, once)
+			busy, ok := errors.AsType[occupied](err)
+			if !ok {
+				return resp, err
+			}
+			if wait(waiting) != nil || waiting.Err() != nil {
+				if gone := begin(); gone != nil {
+					return resp, gone
+				}
+				return resp, busy.error
+			}
+		}
 	}
 }
 

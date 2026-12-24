@@ -1,0 +1,177 @@
+package api
+
+import (
+	"errors"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/ident"
+)
+
+// Operations on backups. There is none that deletes a backup, shortens how long
+// they are kept, turns them off or tells anything secret about where they are:
+// backups have to survive a web process that somebody else has taken over. Root
+// does all that on the server with "simple-panel backup".
+const (
+	// OpBackupRun takes a BackupRun and starts a backup, which goes on by itself
+	// after the answer. OpBackupList tells what became of it. At most
+	// MaxManualBackups can be started within an hour.
+	OpBackupRun = "backup.run"
+
+	// OpBackupList takes a BackupQuery and returns a BackupList. It tells what is
+	// known on this server, without asking the remote repository.
+	OpBackupList = "backup.list"
+
+	// OpBackupRestore takes a BackupRestore. The site must exist. It makes a backup
+	// of the present state first, and does nothing if that fails.
+	OpBackupRestore = "backup.restore"
+
+	// OpBackupSchedule takes a BackupSchedule.
+	OpBackupSchedule = "backup.schedule"
+
+	// OpSiteList takes a SiteListQuery and returns a SiteList: what a panel that has
+	// lost its database, or never had these sites, needs to know about them.
+	OpSiteList = "site.list"
+)
+
+// Values of BackupPlace.Name and BackupRestore.Place.
+const (
+	BackupLocal  = "local"  // on this server
+	BackupRemote = "remote" // on S3 or SFTP
+)
+
+// Values of BackupSnapshot.Reason. It is empty for all others.
+const (
+	BackupBeforeRestore  = "restore"
+	BackupBeforeDeletion = "deletion"
+)
+
+// MaxManualBackups is how many backups can be started within an hour.
+const MaxManualBackups = 4
+
+// BackupHours are the values of BackupSchedule.Hours.
+var BackupHours = []int{1, 6, 12, 24}
+
+// BackupRun asks for a backup of one site, or of everything.
+type BackupRun struct{ Site *ident.Domain }
+
+// BackupQuery asks for the state of the backups, and for the snapshots of a site
+// if one is given.
+type BackupQuery struct{ Site *ident.Domain }
+
+// BackupSchedule says how often everything is backed up.
+type BackupSchedule struct{ Hours int }
+
+func (s BackupSchedule) Check() error {
+	if !slices.Contains(BackupHours, s.Hours) {
+		return errors.New("backups run every 1, 6, 12 or 24 hours")
+	}
+	return nil
+}
+
+// BackupRestore replaces the files or the databases of a site, or both.
+type BackupRestore struct {
+	Site      ident.Domain
+	Place     string // BackupLocal or BackupRemote
+	Snapshot  string // BackupSnapshot.ID
+	Files     bool
+	Databases bool
+}
+
+var snapshotID = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func (r BackupRestore) Check() error {
+	switch {
+	case r.Place != BackupLocal && r.Place != BackupRemote:
+		return errors.New("the place of the backup must be local or remote")
+	case !snapshotID.MatchString(r.Snapshot):
+		return errors.New("this is not the ID of a backup")
+	case !r.Files && !r.Databases:
+		return errors.New("choose the files, the databases or both")
+	}
+	return nil
+}
+
+// BackupList is the state of the backups of this server.
+type BackupList struct {
+	Ready         bool // there is a repository on this server
+	RetentionDays int
+	Hours         int       // see BackupSchedule
+	Next          time.Time // zero if none is scheduled
+	Running       bool      // of everything, or of the site that was asked for
+	Places        []BackupPlace
+	Snapshots     []BackupSnapshot // of the site that was asked for, the newest first
+	Deleted       []DeletedSite    // that can still be restored
+	LastRestore   *BackupRestored  // of the site that was asked for, if there was one
+}
+
+// BackupRestored is how a restore went.
+type BackupRestored struct {
+	Began time.Time
+	// Ended is zero if the restore has not come to its end: it goes on if
+	// BackupList.Running is set, and otherwise it was cut off.
+	Ended time.Time
+	Error string // why the site was not restored
+}
+
+// BackupPlace is a repository. The times are zero if there was none yet.
+type BackupPlace struct {
+	Name        string
+	LastRun     time.Time // of everything
+	LastSuccess time.Time // the last run in which everything was saved
+	Error       string    // why the last run was no success
+	Checked     time.Time
+	CheckError  string // what the last check found
+	ExpiryError string // why no old backup was deleted in the last run
+	KeepsAll    bool   // this server never deletes anything there
+	Site        *BackupSite
+	Failing     []BackupSite // whose last backup failed
+}
+
+// BackupSite is how the backups of one site go.
+type BackupSite struct {
+	Domain      ident.Domain
+	LastSuccess time.Time
+	Error       string // of the last one
+	Note        string // what the last one had to leave out
+}
+
+// BackupSnapshot is a backup of a site.
+type BackupSnapshot struct {
+	Place  string
+	ID     string
+	Time   time.Time
+	Size   int64 // of the files and dumps in it
+	Reason string
+	// Lacking: MariaDB had lost a database of the site, so it has everything but that.
+	Lacking bool
+}
+
+// DeletedSite has backups, but is not on this server.
+type DeletedSite struct {
+	Domain ident.Domain
+	Last   time.Time // of its last backup
+	Places []string
+	// Expires: somebody has deleted it, and its backups go in all places once they are
+	// old enough. Those of a site that was lost in another way stay.
+	Expires bool
+}
+
+// SiteListQuery asks for all sites but these.
+type SiteListQuery struct{ Except []ident.Domain }
+
+// SiteList is the answer. A site that is being created, deleted or restored right now is in
+// neither list.
+type SiteList struct {
+	Sites []SiteRecord
+	// Unsettled are sites whose last change did not finish or whose settings cannot be read.
+	Unsettled []ident.Domain
+}
+
+// SiteRecord is everything that the panel stores about a site.
+type SiteRecord struct {
+	Spec     SiteSpec
+	CronJobs []CronJob
+	SSHKeys  []SSHKey
+}

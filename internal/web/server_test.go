@@ -676,7 +676,11 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/ssh/apply":              never, // only what somebody has confirmed before
 		"POST /sites/{id}/ssh/{key}/delete":       always,
 		"POST /sites/{id}/ssh/unlisted/delete":    always,
-		"POST /php/install":                       never, // from the repositories of the server
+		"POST /sites/{id}/backups/run":            never, // a copy, which only root can read
+		"POST /sites/{id}/backups/restore":        always,
+		"POST /backups/run":                       never,
+		"POST /backups/schedule":                  sometimes, // not for more backups than now
+		"POST /php/install":                       never,     // from the repositories of the server
 		"POST /php/remove":                        always,
 		"POST /firewall":                          always,
 		"POST /firewall/apply":                    never, // only what somebody has confirmed before

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/netip"
 	"os"
@@ -131,6 +132,19 @@ func (s *Setup) audit(ctx context.Context, action, target string) {
 	if _, err := s.asPanel(ctx, "audit", "--", action, target); err != nil {
 		fmt.Fprintf(s.out, "Warning: this is not in the audit log of the panel: %v\n", err)
 	}
+}
+
+// Audit is audit for commands of root that are not in this package. A server without a
+// database of the panel has no such log.
+func Audit(ctx context.Context, r sysrun.Runner, out io.Writer, action, target string) {
+	New(r, out).auditIfThere(ctx, action, target)
+}
+
+func (s *Setup) auditIfThere(ctx context.Context, action, target string) {
+	if ok, err := s.exists(agent.PanelDatabase); err == nil && !ok {
+		return
+	}
+	s.audit(ctx, action, target)
 }
 
 // newGatePassword gives the gate a new password and returns it.

@@ -41,6 +41,19 @@ echo fpr:::::::::0123:
 `
 )
 
+// fakeShasum says that every server for tests was downloaded already, and fakeTar unpacks
+// nothing from these.
+const (
+	fakeShasum = `#!/bin/sh
+case "$*" in *--check*) exit 0 ;; esac
+exec /usr/bin/shasum "$@"
+`
+	fakeTar = `#!/bin/sh
+[ "$1" != -xzf ] || exit 0
+exec /usr/bin/tar "$@"
+`
+)
+
 // runScript runs a copy of run.sh with a fake limactl, a fake compiler and packages
 // without content. It returns the output, the exit status and the calls of limactl.
 func runScript(t *testing.T, jobs, run string, undeletable bool) (out string, status int, calls string) {
@@ -72,6 +85,8 @@ func runScript(t *testing.T, jobs, run string, undeletable bool) (out string, st
 	}
 	write("bin/limactl", fakeLima)
 	write("bin/go", "#!/bin/sh\n")
+	write("bin/shasum", fakeShasum)
+	write("bin/tar", fakeTar)
 	write("bin/gpg", fakeGPG)
 	write("bin/gpgconf", fakeGPG)
 	write("repo/scripts/build-deb.sh", fakeBuildDeb)
@@ -149,6 +164,22 @@ func TestRunScriptBuildsRepositoriesForThoseWhoNeedThem(t *testing.T) {
 		}
 		if got := strings.Contains(calls, "repos.tar"); got != want {
 			t.Errorf("%s: repositories were built = %v, want %v", pattern, got, want)
+		}
+	}
+}
+
+func TestRunScriptGetsServersForThoseWhoNeedThem(t *testing.T) {
+	for pattern, want := range map[string][2]bool{
+		"^Test.*ForSites$":         {true, false},
+		"^TestB.*Restore$":         {false, true},
+		"TestSmokeIsCleanDebian13": {false, false},
+	} {
+		out, status, calls := runScript(t, "1", pattern, false)
+		if status != 0 {
+			t.Fatalf("%s: status %d, output:\n%s", pattern, status, out)
+		}
+		if got := [2]bool{strings.Contains(calls, "/pebble "), strings.Contains(calls, "/versitygw ")}; got != want {
+			t.Errorf("%s: ACME and S3 server = %v, want %v:\n%s", pattern, got, want, calls)
 		}
 	}
 }

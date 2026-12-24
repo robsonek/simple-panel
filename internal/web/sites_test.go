@@ -827,7 +827,7 @@ func TestDeleteASite(t *testing.T) {
 	site := p.activeSite("a.example")
 	path := sitePath(site) + "/delete"
 	page := p.get(sitePath(site) + "/settings")
-	wantText(t, "settings", page, "/var/www/a.example", "cannot be undone")
+	wantText(t, "settings", page, "/var/www/a.example", "There are no backups on this server yet")
 	if form := page.form(path); !form.Has("confirm_domain") || !form.Has(codeField) {
 		t.Errorf("form %v", form)
 	}
@@ -1290,7 +1290,7 @@ func TestCreatingASiteThatTheServerHas(t *testing.T) {
 		case api.OpSiteStatus:
 			return api.SiteState{Exists: strings.Contains(string(req), "old.example")}, nil
 		case api.OpSiteList:
-			return api.SiteList{Domains: []ident.Domain{domain("new.example"), domain("old.example")}}, nil
+			return api.SiteList{Unsettled: []ident.Domain{domain("new.example"), domain("old.example")}}, nil
 		case api.OpDBList:
 			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop"), ID: "1"}}}, nil
 		case api.OpCronStatus:

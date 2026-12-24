@@ -517,6 +517,22 @@ func TestRemove(t *testing.T) {
 	}
 }
 
+// Whoever calls it has to look again after a wait whether somebody needs the packages.
+func TestRemoveDoesNotWaitForLock(t *testing.T) {
+	s := newSystem(t)
+	s.installed = []string{"php8.3-fpm"}
+	s.apt = func([]string) (sysrun.Result, error) {
+		return exit(100, "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1 (apt)\n")
+	}
+	var got messages
+	if err := Remove(t.Context(), s.fake, got.add, "php8.3-fpm"); !errors.Is(err, ErrLocked) {
+		t.Errorf("error = %v, want ErrLocked", err)
+	}
+	if n := len(s.calls(aptGet)); n != 1 || slices.Contains(got, waitingMessage) {
+		t.Errorf("%d attempts, progress %q", n, got)
+	}
+}
+
 // An interrupted installation leaves packages that are not installed, but whose files
 // are there.
 func TestRemoveWhatIsHalfInstalled(t *testing.T) {

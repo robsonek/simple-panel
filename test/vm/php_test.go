@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -210,9 +211,7 @@ func TestPHPInstallAndRemove(t *testing.T) {
 	spec.PHP.Version = parse(t, ident.ParsePHPVersion, "8.4")
 	mustApply(t, spec)
 	answersPHP(t, spec, "8.4")
-	if _, err := call[struct{}](t, api.OpPHPRemove, ref); err != nil {
-		t.Fatal(err)
-	}
+	removeNextToApt(t, ref)
 	if slices.Contains(installed(), ref.Version) {
 		t.Errorf("still installed: %v", installed())
 	}
@@ -224,6 +223,33 @@ func TestPHPInstallAndRemove(t *testing.T) {
 	// The agent ran apt inside its own service, and the hook with it.
 	refreshed(t)
 	noErrors(t)
+}
+
+// removeNextToApt removes a version while another package manager is at work. Until that has
+// ended, the removal must not keep others from changing the server.
+func removeNextToApt(t *testing.T, ref api.PHPRef) {
+	t.Helper()
+	unlock := lockFile(t, "/var/lib/dpkg/lock-frontend")
+	done := make(chan error, 1)
+	go func() {
+		_, err := call[struct{}](t, api.OpPHPRemove, ref)
+		done <- err
+	}()
+	time.Sleep(3 * time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := agent.Exclusively(ctx, sysrun.Exec{}, func() error { return nil }); err != nil {
+		t.Errorf("nothing else can change the server: %v", err)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("the removal did not wait: %v", err)
+	default:
+	}
+	unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 }
 
 // refreshed waits until the restarts that follow a run of dpkg are done.

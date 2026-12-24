@@ -1,0 +1,5 @@
+# Managed by simple-panel; changes are overwritten.
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* 02:07:00
+RandomizedDelaySec=30min

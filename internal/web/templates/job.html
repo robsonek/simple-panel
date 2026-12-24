@@ -34,6 +34,11 @@
       <a class="btn btn-primary" href="/sites/{{.ID}}/cron">Go to the cron jobs of {{.Spec.Domain}}</a>
     {{- end}}</p>{{end}}
     {{with .SSHSite}}<p class="job-next"><a class="btn btn-primary" href="/sites/{{.ID}}/ssh">Go to the SSH keys of {{.Spec.Domain}}</a></p>{{end}}
+    {{if .Backup}}<p class="job-next">{{with .BackupOf -}}
+      <a class="btn btn-primary" href="/sites/{{.ID}}/backups">Go to the backups of {{.Spec.Domain}}</a>
+    {{- else -}}
+      <a class="btn btn-primary" href="/backups">Go to the backups</a>
+    {{- end}}</p>{{end}}
     {{if and .PHP (not .Active)}}<p class="job-next"><a class="btn btn-primary" href="/php">Go to PHP</a></p>{{end}}
     {{if and .Firewall (not .Active)}}<p class="job-next"><a class="btn btn-primary" href="/firewall">Go to the firewall</a></p>{{end}}
     {{if .DeletedSite}}<p class="job-next"><a class="btn btn-primary" href="/sites">Go to all sites</a></p>{{end}}

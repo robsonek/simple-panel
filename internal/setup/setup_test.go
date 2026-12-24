@@ -71,10 +71,13 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	if link != "https://panel.example.com:8443/setup/FIRSTTOKEN" {
 		t.Errorf("link %s", link)
 	}
-	for _, want := range []string{"https://203.0.113.7:8443/", "ssh admin@panel.example.com", "sudo simple-panel ssh confirm", "NAT", "[13/13]"} {
+	for _, want := range []string{"https://203.0.113.7:8443/", "ssh admin@panel.example.com", "sudo simple-panel ssh confirm", "NAT", "[14/14]"} {
 		if !strings.Contains(h.out.String(), want) {
 			t.Errorf("no %q in the output", want)
 		}
+	}
+	if got := h.field("Recovery key:"); got != recoveryKey {
+		t.Errorf("recovery key %q", got)
 	}
 	if !strings.Contains(h.out.String(), " https://203.0.113.7:8443/setup/FIRSTTOKEN\n") {
 		t.Error("no link that works before the domain does")
@@ -108,13 +111,33 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 			t.Errorf("the second run changes something: %s", line)
 		}
 	}
-	if out := h.out.String(); strings.Contains(out, "First account") || strings.Contains(out, "Emergency") || !strings.Contains(out, "simple-panel access reset") {
+	if out := h.out.String(); strings.Contains(out, "First account") || strings.Contains(out, "Emergency") || strings.Contains(out, recoveryKey) || !strings.Contains(out, "simple-panel access reset") {
 		t.Errorf("output of the second run:\n%s", out)
 	}
 	// The link has expired and nobody used it.
 	h.accounts = nil
 	h.mustSetup(answers())
 	h.field("First account:")
+
+	// A server that was set up before there were backups gets them, and their key.
+	h.remove("/etc/simple-panel/backup")
+	h.remove(backupConfig)
+	h.newKey = "ANOTH-ERKEY-23456"
+	h.fail["restart mariadb"] = "disk full"
+	h.stop("mariadb.service")
+	if err := h.setup(answers()); err == nil || strings.Contains(h.out.String(), h.newKey) {
+		t.Errorf("a run that has failed: %v\n%s", err, h.out)
+	}
+	// The run that made the key could not show it, so the next one does, once.
+	delete(h.fail, "restart mariadb")
+	h.mustSetup(answers())
+	if got := h.field("Recovery key:"); got != h.newKey || !strings.Contains(h.out.String(), "The recovery key is not shown again. Save it now.") {
+		t.Errorf("recovery key %q\n%s", got, h.out)
+	}
+	h.mustSetup(answers())
+	if strings.Contains(h.out.String(), h.newKey) {
+		t.Errorf("shown again:\n%s", h.out)
+	}
 
 	other := answers()
 	other.Domain = ident.Domain{}
@@ -662,7 +685,19 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			h.fail["restart mariadb"] = "disk full"
 			h.stop("simple-panel.service")
 		}, func(t *testing.T, h *host, err error) {
-			named("step 10 of 13", "disk full", "sites have no database")(t, h, err)
+			named("step 10 of 14", "disk full", "sites have no database")(t, h, err)
+			if h.active("simple-panel.service") != "active" {
+				t.Error("the steps after it did not come")
+			}
+		}},
+
+		// Backups.
+		"no backups by themselves":   {func(h *host) { h.stop("simple-panel-backup.timer") }, runs("simple-panel-backup.timer")},
+		"backups are off on purpose": {off("simple-panel-backup.timer", "disabled"), left("simple-panel-backup.timer", "no site is backed up by itself", "systemctl enable --now simple-panel-backup.timer")},
+		"the backups are gone": {func(h *host) { h.remove(backupConfig) }, kept(func(h *host) bool { return h.read(backupConfig) == "a repository" },
+			"there were no backups any more in /var/backups/simple-panel", "a disk that is not mounted")},
+		"the backups are damaged": {func(h *host) { h.write(backupConfig, "x"); h.stop("simple-panel.service") }, func(t *testing.T, h *host, err error) {
+			named("the backups on this server cannot be used", "the config file is damaged")(t, h, err)
 			if h.active("simple-panel.service") != "active" {
 				t.Error("the steps after it did not come")
 			}

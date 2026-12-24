@@ -5,7 +5,8 @@
 // A site consists of a system user, /var/www/<domain>, a virtual host of nginx
 // and, for PHP, an own PHP-FPM service. What was last applied is kept in
 // /etc/simple-panel/sites/<domain>.json. A site can have databases in MariaDB,
-// scheduled jobs, which cron starts as services of their own, and SSH keys.
+// scheduled jobs, which cron starts as services of their own, and SSH keys. All of
+// it is backed up by commands of root, which use this package as well.
 package agent
 
 import (
@@ -100,6 +101,9 @@ type Agent struct {
 	// greeting returns what a server says first, which tests replace.
 	greeting func(ctx context.Context, address string) (string, error)
 
+	// space returns the free and the whole space of a file system, which tests replace.
+	space func(path string) (free, total uint64, err error)
+
 	// said is what the loop has logged last about the certificate of a domain. Only
 	// the loop uses it.
 	said map[ident.Domain]string
@@ -128,7 +132,7 @@ type Agent struct {
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
 		run: r, guard: guardPorts, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
-		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting,
+		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
 		owner: func(uid, gid int) (int, int) { return uid, gid },
 	}
@@ -140,12 +144,15 @@ func New(r sysrun.Runner) *Agent {
 // Register adds the operations to s.
 func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpSiteApply, a.applyCertified)
-	rpc.Handle(s, api.OpSiteDelete, exclusively(a, a.deleteSite))
+	// These take as long as the backup that they begin with, and longer.
+	rpc.HandleLong(s, api.OpSiteDelete, a.deleteSite)
+	rpc.HandleLong(s, api.OpBackupRestore, a.restoreBackup)
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
 	rpc.HandleRead(s, api.OpSiteList, a.listSites)
 	rpc.HandleRead(s, api.OpSiteHashPassword, a.hashPassword)
 	rpc.HandleRead(s, api.OpSiteCheckTarget, a.checkTarget)
 	rpc.HandleRead(s, api.OpSiteCloudflare, a.cloudflareNames)
+	// This one, OpSiteApply and the removal of PHP take changeLock themselves.
 	rpc.Handle(s, api.OpTLSIssue, a.issueTLS)
 	rpc.Handle(s, api.OpTLSUpload, exclusively(a, a.uploadTLS))
 	rpc.HandleRead(s, api.OpTLSCheck, a.checkTLS)
@@ -168,10 +175,13 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpSSHKeysApply, exclusively(a, a.applySSHKeys))
 	rpc.HandleRead(s, api.OpSSHKeysStatus, a.sshKeysStatus)
 	rpc.HandleRead(s, api.OpLogsTail, a.tailLog)
+	rpc.Handle(s, api.OpBackupRun, a.runBackup)
+	rpc.Handle(s, api.OpBackupSchedule, exclusively(a, a.scheduleBackups))
+	rpc.HandleRead(s, api.OpBackupList, a.listBackups)
 }
 
-// begin notes that an operation on a site runs, until end is called. The server
-// runs only one at a time.
+// begin notes that an operation changes a site, until end is called. There is only one
+// at a time, because the caller has changeLock.
 func (a *Agent) begin(domain ident.Domain) (end func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

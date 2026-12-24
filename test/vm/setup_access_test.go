@@ -748,22 +748,27 @@ func TestSetupInterrupted(t *testing.T) {
 	first.answer("invalid domain", "panel.test")
 	first.answer("E-mail address", "eve@example.com")
 	first.answer("public SSH key", public)
-	first.killAt("[ 2/13]")
+	first.killAt("[ 2/14]")
 	for _, stop := range []struct {
 		step  string
 		after time.Duration
 		sig   syscall.Signal
 	}{
 		{"Setting up fail2ban", 0, syscall.SIGKILL}, // in the middle of dpkg
-		{"[ 4/13]", 0, syscall.SIGKILL},
-		{"[ 5/13]", 0, syscall.SIGKILL},
-		{"[ 8/13]", 2 * time.Second, syscall.SIGHUP}, // the connection is lost
+		{"[ 4/14]", 0, syscall.SIGKILL},
+		{"[ 5/14]", 0, syscall.SIGKILL},
+		{"[ 8/14]", 2 * time.Second, syscall.SIGHUP}, // the connection is lost
 		{"Setting up php8.4-common", 0, syscall.SIGKILL},
-		{"[10/13]", 0, syscall.SIGINT},
-		{"[11/13]", 0, syscall.SIGKILL},
-		{"[13/13]", 0, syscall.SIGKILL},
+		{"[10/14]", 0, syscall.SIGINT},
+		{"Creating the repository", 0, syscall.SIGKILL},
+		{"[12/14]", 0, syscall.SIGKILL},
+		{"[14/14]", 0, syscall.SIGKILL},
 	} {
 		runUntil(t, stop.step, stop.after, stop.sig)
+	}
+	// As if restic had been killed after the key of the repository and before its config.
+	if err := os.Remove("/var/backups/simple-panel/config"); err != nil {
+		t.Fatal(err)
 	}
 
 	out := mustRun(t, "setup", "--non-interactive")
