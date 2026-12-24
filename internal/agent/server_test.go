@@ -396,11 +396,15 @@ func TestRebootServer(t *testing.T) {
 		"packages begin right after the look": {"one", func(s *sshServer) {
 			s.Agent.holdPackages = func() (func(), error) { return nil, nil }
 		}, rpc.CodeConflict, "packages are being installed"},
-		"SSH is off":               {"one", func(s *sshServer) { delete(s.enabled, sshService) }, rpc.CodeConflict, "sudo systemctl enable ssh.service"},
-		"SSH is masked":            {"one", func(s *sshServer) { s.shown[sshService] = "LoadState=masked\nUnitFileState=masked\n" }, rpc.CodeConflict, "sudo systemctl unmask ssh.service"},
-		"another target":           {"one", func(s *sshServer) { s.notInTree[sshService] = true }, rpc.CodeConflict, "systemctl get-default"},
-		"no SSH server of systemd": {"one", func(s *sshServer) { s.running[sshService] = false }, rpc.CodeConflict, "it is not known who lets you in now"},
-		"the socket is off":        {"one", func(s *sshServer) { s.running[sshSocket] = true }, rpc.CodeConflict, "sudo systemctl enable ssh.socket"},
+		"SSH is off":     {"one", func(s *sshServer) { delete(s.enabled, sshService) }, rpc.CodeConflict, "sudo systemctl enable ssh.service"},
+		"SSH is masked":  {"one", func(s *sshServer) { s.shown[sshService] = "LoadState=masked\nUnitFileState=masked\n" }, rpc.CodeConflict, "sudo systemctl unmask ssh.service"},
+		"another target": {"one", func(s *sshServer) { s.notInTree[sshService] = true }, rpc.CodeConflict, "systemctl get-default"},
+		"an SSH server that systemd does not know": {"one", func(s *sshServer) { s.running[sshService] = false }, rpc.CodeConflict, "sudo kill 650 && sudo systemctl enable --now ssh.service"},
+		"no SSH server": {"one", func(s *sshServer) {
+			s.running[sshService] = false
+			s.write("/proc/net/tcp", "")
+		}, rpc.CodeConflict, "no SSH server runs"},
+		"the socket is off": {"one", func(s *sshServer) { s.running[sshSocket] = true }, rpc.CodeConflict, "sudo systemctl enable ssh.socket"},
 		"the service of the socket": {"one", func(s *sshServer) {
 			s.running[sshSocket], s.enabled[sshSocket], s.running[sshService] = true, true, false
 			s.shown[sshService] = "LoadState=masked\n"

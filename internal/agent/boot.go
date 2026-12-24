@@ -101,7 +101,16 @@ func (a *Agent) comesBack(ctx context.Context) error {
 			return refused(why, ssh)
 		}
 	case !running(sshService):
-		return refused("neither ssh.service nor ssh.socket runs, so it is not known who lets you in now. Run on the server: sudo systemctl enable --now ssh.service", ssh)
+		processes, err := sshd.Processes(a.at("/"))
+		if err != nil {
+			return unknown(err)
+		}
+		if len(processes) > 0 {
+			// Somebody has started it by hand, or masked ssh.service for a while: systemd then takes
+			// it for ended, although it goes on. Its sessions are other processes.
+			return refused(fmt.Sprintf("the SSH server that lets you in now (PID %[1]s) is not one of systemd. Keep your session open and run on the server: sudo kill %[1]s && sudo systemctl enable --now ssh.service. Then try in a second terminal whether you can log in", processes[0].PID), ssh)
+		}
+		return refused("no SSH server runs. To start it, run on the server: sudo systemctl enable --now ssh.service", ssh)
 	}
 	why, need := b.starts(provider)
 	if why != "" {
