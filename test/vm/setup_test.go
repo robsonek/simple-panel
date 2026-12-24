@@ -408,6 +408,7 @@ func TestSetupFromScratch(t *testing.T) {
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	t.Logf("simple-panel setup:\n%s", out)
 	gate, link, token := out.gate(t), out.link(t), strings.TrimPrefix(out.link(t), "/setup/")
+	refreshed(t) // PHP brings a newer library that nginx uses, so nginx starts once more
 
 	checkGate(t, clientIP(2))
 	b := newBrowser(clientIP(2))
