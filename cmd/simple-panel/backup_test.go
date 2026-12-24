@@ -137,8 +137,13 @@ func TestBackupSetupStopsAtAQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer typing.Close() // which also ends the reading
+	screen, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Close()
 	ctx, stop := context.WithCancel(t.Context())
-	q := &asker{ctx: ctx, tty: typing, in: bufio.NewReader(in)}
+	q := &asker{ctx: ctx, tty: screen, in: bufio.NewReader(in)}
 	done := make(chan error, 1)
 	go func() {
 		_, err := q.answer("Where?", notEmpty)

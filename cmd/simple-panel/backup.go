@@ -546,7 +546,7 @@ func (f *remoteFlags) askSFTP(ctx context.Context, q *asker, a *operations.Agent
 	default:
 		if _, err := q.answer(fmt.Sprintf("%s has the host key %s.\nCompare it with what your provider says, or with \"ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub\" on that server. Is it the same? Enter yes.", c.Host, fingerprint), func(s string) error {
 			if s != "yes" {
-				return errors.New("enter yes, or press Ctrl-C twice to stop")
+				return errors.New("enter yes, or press Ctrl-C to stop")
 			}
 			return nil
 		}); err != nil {
