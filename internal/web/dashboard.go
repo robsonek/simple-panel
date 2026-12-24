@@ -415,6 +415,9 @@ func some(names []string) string {
 
 // waitingUpdates counts the updates of a source.
 func waitingUpdates(u *api.UpdatesList, source string) string {
+	if u.Unknown != "" || u.Unmet {
+		return "How many there are is not known right now."
+	}
 	n := 0
 	for _, update := range u.Pending {
 		if update.Source == source {

@@ -20,7 +20,7 @@
       {{end}}
       {{- end}}
       {{if .Backups}}<div><dt>Last backup</dt><dd>{{if .Backup.IsZero}}None yet{{else}}{{template "time" .Backup}}{{end}}</dd></div>{{end}}
-      {{with .Updates}}<div><dt>Updates</dt><dd>{{if .Unknown}}Not known{{else if .Pending}}<a href="/server#updates-title">{{len .Pending}} pending</a>{{else}}None pending{{end}}</dd></div>{{end}}
+      {{with .Updates}}<div><dt>Updates</dt><dd>{{if or .Unknown .Unmet .Tried.IsZero}}Not known{{else if .Pending}}<a href="/server#updates-title">{{len .Pending}} pending</a>{{else}}None pending{{end}}</dd></div>{{end}}
     </dl>
   </div>
 </section>

@@ -262,7 +262,7 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	if len(c.Args) > 0 {
 		name = c.Args[len(c.Args)-1]
 	}
-	if s.ssh != nil && !strings.Contains(line, "--property=Id,") && (strings.Contains(line, "ssh.service") || strings.HasSuffix(line, " ssh.socket") || c.Path == sshd.Program || c.Path == "/usr/bin/ssh") {
+	if s.ssh != nil && !strings.Contains(line, "--property=Id,LoadState") && (strings.Contains(line, "ssh.service") || strings.HasSuffix(line, " ssh.socket") || c.Path == sshd.Program || c.Path == "/usr/bin/ssh") {
 		return s.ssh(c)
 	}
 	switch c.Path {

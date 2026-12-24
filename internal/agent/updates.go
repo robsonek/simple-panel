@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -313,7 +315,14 @@ func (a *Agent) changeUpdates(change func(*updatesRecord)) error {
 	if err != nil {
 		return err
 	}
+	before, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
 	change(&record)
+	if after, err := json.Marshal(record); err != nil || bytes.Equal(after, before) {
+		return err // the loop asks every few minutes, and mostly nothing has changed
+	}
 	if err := a.ensureDir(updatesDir, 0o700, 0, 0); err != nil {
 		return err
 	}

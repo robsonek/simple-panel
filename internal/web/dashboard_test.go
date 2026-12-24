@@ -270,11 +270,20 @@ func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 		}
 	}
 	p.status.UnknownDisks = nil
+	// The same for the number of updates.
+	p = newServerPanel(t)
+	p.updates.Unmet = true
+	*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
+	page := p.get("/")
+	if wantText(t, "updates", page, "Updates Not known", "How many there are is not known"); strings.Contains(page.text(), "None pending") || strings.Contains(page.text(), "There is none") {
+		t.Errorf("%s", page.text())
+	}
+	p.silent[api.OpServerStatus], p.status.Disks = false, nil
 	// One reason is enough.
 	for _, op := range []string{api.OpServerStatus, api.OpBackupList, api.OpTLSList, api.OpUpdatesList, api.OpServiceList} {
 		p.silent[op] = true
 	}
-	page := p.get("/")
+	page = p.get("/")
 	if n := strings.Count(page.text(), "could not be checked"); n != 1 {
 		t.Errorf("said %d times: %s", n, page.text())
 	}
