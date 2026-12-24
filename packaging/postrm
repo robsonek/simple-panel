@@ -34,6 +34,7 @@ Kept: the files of the sites in /var/www, their nginx and PHP-FPM configuration
 and certificates in /etc/simple-panel and /etc/systemd/system, their logs in
 /var/log/simple-panel and the record of their users in /var/lib/simple-panel.
 The sites and their cron jobs keep working, but no results of jobs are recorded.
-After the next start of the system one protection is weaker: once any package reloads systemd, code of a site can listen on ports of
-this server above 1023 that nothing else uses. The firewall still closes them.
+After the next start of the system one protection is weaker: once any package
+reloads systemd, code of a site can listen on ports of this server above 1023
+that nothing else uses. The firewall still closes them.
 MSG

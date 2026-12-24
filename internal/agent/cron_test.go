@@ -297,7 +297,7 @@ func TestSiteApplyKeepsCronAndPHPRight(t *testing.T) {
 	if got := s.files("/etc/simple-panel/cron/" + user); got != "1.command 1.json" || !slices.Contains(s.cronUnits(), unit) {
 		t.Errorf("the job was lost: %q %q", got, s.cronUnits())
 	}
-	if _, err := s.runCron(t.Context(), api.CronRef{Site: spec.Domain, ID: 1}, func(string) {}); err == nil || !strings.Contains(err.Error(), "disabled") {
+	if _, err := s.runCron(t.Context(), api.CronStart{Site: spec.Domain, ID: 1}, func(string) {}); err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Errorf("run on a disabled site: %v", err)
 	}
 	spec.Enabled = true
@@ -359,12 +359,17 @@ func TestCronRunNow(t *testing.T) {
 	unit := "sp-cron-" + spec.User.String() + "-1.service"
 	run := func(id int64) error {
 		s.reset()
-		_, err := s.runCron(t.Context(), api.CronRef{Site: spec.Domain, ID: id}, func(string) {})
+		_, err := s.runCron(t.Context(), api.CronStart{Site: spec.Domain, ID: id, Command: "true"}, func(string) {})
 		return err
 	}
 	// Also a disabled job, to try it out.
 	if err := run(1); err != nil || !slices.Equal(s.lines(), []string{systemctl + " start --no-block " + unit}) {
 		t.Errorf("run: %q, %v", s.lines(), err)
+	}
+	// The page has another command than the server, because the change has failed.
+	s.reset()
+	if _, err := s.runCron(t.Context(), api.CronStart{Site: spec.Domain, ID: 1, Command: "false"}, func(string) {}); err == nil || !strings.Contains(err.Error(), "still has another command") || len(s.lines()) != 0 {
+		t.Errorf("another command: %q, %v", s.lines(), err)
 	}
 	if err := run(2); err == nil || len(s.lines()) != 0 {
 		t.Errorf("a job that does not exist: %q, %v", s.lines(), err)
@@ -682,7 +687,7 @@ func TestCronJobThatIsAboutToStart(t *testing.T) {
 	}
 	s.shown[unit] = "Job=417\n"
 	s.reset()
-	if _, err := s.runCron(t.Context(), ref, func(string) {}); err != nil || len(s.lines()) != 0 {
+	if _, err := s.runCron(t.Context(), api.CronStart{Site: spec.Domain, ID: 1, Command: "true"}, func(string) {}); err != nil || len(s.lines()) != 0 {
 		t.Errorf("started twice: %q, %v", s.lines(), err)
 	}
 	if _, err := s.stopCron(t.Context(), ref, func(string) {}); err != nil || !slices.Equal(s.lines(), []string{systemctl + " stop " + unit}) {
