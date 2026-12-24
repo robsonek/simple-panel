@@ -1094,9 +1094,9 @@ func checkShellIsTaken(t *testing.T, ola visitorOf, public string) {
 		if shell() != "/bin/sh" {
 			t.Fatalf("the shell is %s, so this proves nothing", shell())
 		}
-		session, _, out := ola.start("ls /var/www; echo in; sleep 600")
+		session, _, out := ola.start("ls -d /var/www/b.test; echo in; sleep 600") // which nobody may list
 		eventually(t, "there is a session without the sandbox", func() bool { return strings.Contains(out.String(), "in\n") })
-		if !strings.Contains(out.String(), "b.test") {
+		if !strings.Contains(out.String(), "/var/www/b.test\n") {
 			t.Fatalf("it is in the sandbox, so this proves nothing: %s", out.String())
 		}
 		ended = make(chan error, 1)
