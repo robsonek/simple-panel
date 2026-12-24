@@ -130,8 +130,10 @@ func load(root string) (lines []Line, paths, dirs []string, err error) {
 				if !filepath.IsAbs(pattern) {
 					pattern = filepath.Join("/etc/ssh", pattern)
 				}
-				// Editors and the package of sshd have files in /etc/ssh that say nothing.
-				if dir := filepath.Dir(pattern); dir != "/etc/ssh" && !strings.ContainsAny(dir, `*?[\`) {
+				// Only the directory tells that a file has gone. But one such as /etc changes all the
+				// time for other reasons, and so does /etc/ssh itself with every editor.
+				dir, wildcards := filepath.Dir(pattern), `*?[\`
+				if dir != "/etc/ssh" && !strings.ContainsAny(dir, wildcards) && (strings.HasPrefix(dir, "/etc/ssh/") || strings.ContainsAny(filepath.Base(pattern), wildcards)) {
 					dirs = append(dirs, dir)
 				}
 				files, err := filepath.Glob(filepath.Join(root, pattern))

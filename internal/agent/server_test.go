@@ -121,7 +121,8 @@ func TestServerStatusTellsThatFilesWereNotRead(t *testing.T) {
 		return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\npasswordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n"}, nil
 	}
 	const conf, dir, more = "/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d", "/etc/ssh/more"
-	s.write(conf, "Include /etc/ssh/sshd_config.d/*.conf\nInclude more/a.conf\nInclude b.conf\n")
+	s.write(conf, "Include /etc/ssh/sshd_config.d/*.conf\nInclude more/a.conf\nInclude b.conf\nInclude /etc/extra.conf\n")
+	s.write("/etc/extra.conf", "")
 	s.write(dir+"/10-a.conf", "")
 	s.write(more+"/c.conf", "") // a.conf was deleted
 	stale := func() bool {
@@ -142,7 +143,8 @@ func TestServerStatusTellsThatFilesWereNotRead(t *testing.T) {
 	}
 	older, newer := started.Add(-time.Minute), started.Add(time.Minute)
 	touch(older, conf, dir+"/10-a.conf", dir, more)
-	touch(newer, "/etc/ssh") // as after every editor
+	touch(older, "/etc/extra.conf")
+	touch(newer, "/etc/ssh", "/etc") // as after every editor, and after each new site
 	if stale() {
 		t.Error("nothing was changed")
 	}
