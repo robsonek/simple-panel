@@ -759,10 +759,15 @@ func TestSetupInterrupted(t *testing.T) {
 		{"[ 8/14]", 2 * time.Second, syscall.SIGHUP}, // the connection is lost
 		{"Setting up php8.4-common", 0, syscall.SIGKILL},
 		{"[10/14]", 0, syscall.SIGINT},
+		{"Creating the repository", 0, syscall.SIGKILL},
 		{"[12/14]", 0, syscall.SIGKILL},
 		{"[14/14]", 0, syscall.SIGKILL},
 	} {
 		runUntil(t, stop.step, stop.after, stop.sig)
+	}
+	// As if restic had been killed after the key of the repository and before its config.
+	if err := os.Remove("/var/backups/simple-panel/config"); err != nil {
+		t.Fatal(err)
 	}
 
 	out := mustRun(t, "setup", "--non-interactive")

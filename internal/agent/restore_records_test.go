@@ -2,6 +2,8 @@ package agent
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -232,6 +234,44 @@ func TestARepositoryThatWasNeverMadeIsNotLost(t *testing.T) {
 	clear(r.fail)
 	if made, err := s.SetUpBackups(t.Context(), quiet); err != nil || made.Lost {
 		t.Errorf("%+v, %v", made, err)
+	}
+}
+
+// restic writes the key of a new repository first and its config last, and never goes on with
+// one that has a key. The setup may be killed in between.
+func TestARepositoryThatIsHalfMade(t *testing.T) {
+	s, r, _ := backupServer(t)
+	delete(r.repos, localAddress)
+	key := s.at(localRepository + "/keys/0123abcd")
+	pack := s.at(localRepository + "/data/01/0123abcd")
+	for _, path := range []string{key, pack} {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte("x"), 0o400)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// This one has backups and has lost its config. Without the key they would be worth nothing.
+	if _, err := s.SetUpBackups(t.Context(), quiet); err == nil || !strings.Contains(err.Error(), "/var/backups/simple-panel/config is missing") {
+		t.Errorf("with backups in it: %v", err)
+	}
+	if _, err := os.Stat(key); err != nil {
+		t.Errorf("the key of backups is gone: %v", err)
+	}
+	if err := os.Remove(pack); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetUpBackups(t.Context(), quiet); err != nil || r.repos[localAddress] == nil {
+		t.Errorf("without backups in it: %v", err)
+	}
+}
+
+// The panel deletes nothing at another place, so its owner has to.
+func TestARemoteRepositoryThatIsHalfMade(t *testing.T) {
+	s, r, _ := backupServer(t)
+	config := s3Config()
+	r.fail["init "+config.Address()] = "Fatal: create key in repository at " + config.Address() + " failed: repository already contains keys"
+	_, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config}, quiet)
+	if err == nil || !strings.Contains(err.Error(), "was interrupted") || !strings.Contains(err.Error(), config.Address()) {
+		t.Errorf("%v", err)
 	}
 }
 

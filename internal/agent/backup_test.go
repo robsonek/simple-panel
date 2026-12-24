@@ -100,6 +100,9 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 	repo := f.repos[address]
 	switch {
 	case command == "init":
+		if keys, _ := os.ReadDir(f.s.at(localRepository + "/keys")); address == localAddress && len(keys) > 0 {
+			return resticExit(1, "Fatal: create key in repository at "+address+" failed: repository already contains keys")
+		}
 		f.repos[address] = &fakeRepo{password: env["RESTIC_PASSWORD"]}
 		return sysrun.Result{}, nil
 	case repo == nil:

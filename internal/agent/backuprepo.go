@@ -943,6 +943,10 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	case state == repositoryMissing: // seen with the first password, that of this server
 		p("Creating the repository")
 		if _, err := a.restic(ctx, r, 5*time.Minute, "init"); err != nil {
+			if strings.Contains(err.Error(), "already contains keys") {
+				// restic writes the key first and the config last.
+				err = fmt.Errorf("there is a repository without its file config at %s. If its directories data and snapshots are empty, an earlier attempt to create it was interrupted: delete what is there, or choose another place, and run this again", r.address())
+			}
 			return none, err
 		}
 		result.Created = true

@@ -337,6 +337,9 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 	local.Key = repo.password
 	switch state, err := a.probe(ctx, repo); {
 	case state == repositoryMissing:
+		if err := a.clearHalfRepository(); err != nil {
+			return local, err
+		}
 		p("Creating the repository " + localRepository)
 		if _, err := a.restic(ctx, repo, probeTimeout, "init"); err != nil {
 			return local, err
@@ -362,6 +365,25 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 		return local, err
 	}
 	return local, nil
+}
+
+// clearHalfRepository removes what is left if the setup was killed while restic made the
+// repository. restic writes the key first and the config last, and refuses to go on with a
+// repository that has a key. One with backups in it needs that key and is left alone.
+func (a *Agent) clearHalfRepository() error {
+	for _, dir := range []string{"data", "index", "snapshots"} {
+		err := filepath.WalkDir(a.at(filepath.Join(localRepository, dir)), func(_ string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				err = fmt.Errorf("%s/config is missing, but there are backups in this directory. If you have that file, put it back. If not, move the directory away: mv %s %s.old. Then run this again",
+					localRepository, localRepository, localRepository)
+			}
+			return err
+		})
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return os.RemoveAll(a.at(filepath.Join(localRepository, "keys")))
 }
 
 // CheckLocalBackups finds out whether the repository on this server can be used.
