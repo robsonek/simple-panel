@@ -79,7 +79,7 @@ What remains: somebody who takes over the web process of the panel cannot become
 
 The project is young. Many reviews and tests on real Debian machines have gone into it, but no independent security audit yet.
 
-For questions and mistakes, [open an issue](https://github.com/robsonek/simple-panel/issues). If you have found a security problem, do not write the details there: say only that you have found one, and you will be told where to send them.
+To report a security problem, use [a private report](https://github.com/robsonek/simple-panel/security/advisories/new) and not a public issue. For everything else, [open an issue](https://github.com/robsonek/simple-panel/issues).
 
 ## Building it yourself
 
