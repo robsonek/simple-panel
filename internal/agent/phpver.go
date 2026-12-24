@@ -124,6 +124,9 @@ func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progre
 		if err := a.finishPackages(ctx, nil, nil, p); err != nil {
 			// That can be about something else, which does not keep PHP from being installed.
 			if cut, again := a.cutOffPHP(ctx, version); again != nil || cut {
+				if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
+					return rpc.Conflict("PHP " + version.String() + " was not repaired completely, " + needed.because())
+				}
 				if reported, ok := errors.AsType[*rpc.Error](err); ok {
 					return reported
 				}

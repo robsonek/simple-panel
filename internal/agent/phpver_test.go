@@ -277,6 +277,10 @@ func TestPHPAfterAnInstallationThatWasCutOff(t *testing.T) {
 	if _, err := s.installPHP(t.Context(), phpVersion(t, "8.5"), quiet); err == nil || !strings.Contains(err.Error(), "nginx") || !strings.Contains(err.Error(), "The page Server lists them") || slices.ContainsFunc(f.did, func(l string) bool { return strings.HasPrefix(l, "install") }) {
 		t.Errorf("updates that nobody has chosen: %v, %q", err, f.did)
 	}
+	// A backup has begun after the look at the packages.
+	f.unfinished = fmt.Errorf("finish: %w", mariaDBNeeded{"a backup is running"})
+	_, err := s.installPHP(t.Context(), phpVersion(t, "8.5"), quiet)
+	wantError(t, err, rpc.CodeConflict, "PHP 8.5 was not repaired completely, because MariaDB is needed right now: a backup is running")
 	f.unfinished, f.did = nil, nil
 	if _, err := s.installPHP(t.Context(), phpVersion(t, "8.5"), quiet); err != nil || slices.Index(f.did, "finish") < 0 {
 		t.Errorf("%v, %q", err, f.did)
