@@ -131,6 +131,9 @@ func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progre
 		if err := a.finishPackages(ctx, nil, nil, p); err != nil {
 			// That can be about something else, which does not keep PHP from being installed.
 			if cut, again := a.cutOffPHP(ctx, version); again != nil || cut {
+				if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
+					return rpc.Conflict("PHP " + version.String() + " was not repaired completely, " + needed.because())
+				}
 				if reported, ok := errors.AsType[*rpc.Error](err); ok {
 					return reported
 				}
@@ -267,6 +270,9 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 	}
 	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
 		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %[1]s was not removed, because apt would also install this: %[2]s. Something that stays on this server needs one of them, or an installation was cut off, which the page Server can finish. To see what apt would do, run on the server: sudo apt-get -s remove php%[1]s-common", version, versions(more.Updates)))
+	}
+	if more, ok := errors.AsType[*apt.MoreRemovedError](err); ok {
+		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %s was not removed, because apt would also remove this, which the job has not named: %s. It has come since the job began. If it can go, remove PHP again", version, strings.Join(more.Names, ", ")))
 	}
 	if err != nil {
 		failed := rpc.Failed(fmt.Sprintf("cannot remove PHP %s%s", version, aptErrors(err)), err)

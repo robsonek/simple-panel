@@ -649,12 +649,13 @@ func TestRemoveRemovesOnlyWhatItSays(t *testing.T) {
 			return answer("Remv php8.3-fpm [8.3.1]\n")
 		}
 		if err := hooked(t, args, nil, "php8.3-fpm", "own-tool"); err != nil {
-			return exit(100, "E: Failure running script: "+err.Error())
+			return exit(100, "E: Failure running script")
 		}
 		t.Error("something else is gone")
 		return sysrun.Result{}, nil
 	}
-	if err := Remove(t.Context(), s.fake, nil, "php8.3-fpm"); err == nil || !strings.Contains(err.Error(), "apt would also remove own-tool") {
+	err := Remove(t.Context(), s.fake, nil, "php8.3-fpm")
+	if more, ok := errors.AsType[*MoreRemovedError](err); !ok || !slices.Equal(more.Names, []string{"own-tool"}) || !strings.Contains(err.Error(), "apt would also remove own-tool") {
 		t.Errorf("%v", err)
 	}
 }

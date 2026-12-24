@@ -510,10 +510,19 @@ func TestADamagedRecordProtectsTheFile(t *testing.T) {
 func TestADamagedJournalIsNoEndOfARestore(t *testing.T) {
 	s, _, _ := backupServer(t)
 	site := domain(t, "a.test")
-	for _, journal := range []string{"{}", "null", `{"Site":"b.test","Phase":"done"}`} {
-		s.write(journalDir(site)+"/"+journalFile, journal)
-		if j, err := s.loadJournal(site); err == nil {
-			t.Errorf("%s: %+v", journal, j)
+	for _, journal := range []string{"{}", "null", `{"Site":"b.test","Phase":"done"}`, "", `{"Site":"a.te`, `{"Site":7}`} {
+		path := journalDir(site) + "/" + journalFile
+		s.write(path, journal)
+		_, loading := s.loadJournal(site)
+		shop, err := ident.ParseDBName("shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, reserving := s.reservedFor("shop", shop, nil)
+		for name, err := range map[string]error{"the site": loading, "the agent": s.finishRestores(t.Context()), "the databases": reserving} {
+			if err == nil || !strings.Contains(err.Error(), path+" is damaged") || !strings.Contains(err.Error(), "delete it if none is") {
+				t.Errorf("%q, %s: %v", journal, name, err)
+			}
 		}
 		if _, err := s.applyCertified(t.Context(), phpSite(t, "a.test"), quiet); err == nil {
 			t.Errorf("%s: the site was applied", journal)

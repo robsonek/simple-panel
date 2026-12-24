@@ -87,7 +87,14 @@ func (s sparingRunner) Change(ctx context.Context, c sysrun.Cmd, touched []strin
 	return s.a.run.Run(ctx, c)
 }
 
-func ofMariaDB(name string) bool { return strings.HasPrefix(name, "mariadb-") }
+// ofMariaDB reports whether a package belongs to MariaDB: it is to be ready before MariaDB is restarted,
+// and is worked on only while nothing needs MariaDB. Of all packages of Debian 13 and of mariadb.org
+// (12.3), only the scripts of mariadb-server stop and start it, and those of a plugin when it goes.
+// Whatever changes a file below /etc/mysql, such as mysql-common, triggers no more than a daemon-reload
+// under systemd. The libraries count as well: MariaDB is restarted soon after they were replaced.
+func ofMariaDB(name string) bool {
+	return name == "mysql-common" || slices.ContainsFunc([]string{"mariadb-", "libmariadb", "libmysqlclient", "galera-"}, func(prefix string) bool { return strings.HasPrefix(name, prefix) })
+}
 
 // mariaDBNeeded is the error if packages of MariaDB would restart it in the middle of something. Whoever
 // has begun the work says what has become of it, and because says the rest.

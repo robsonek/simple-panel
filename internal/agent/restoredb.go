@@ -108,17 +108,17 @@ type reservedDatabase struct {
 // reservedFor returns the site whose restore has reserved the name of a database or of its
 // user, except for one site. The caller has changeLock.
 func (a *Agent) reservedFor(name string, user ident.DBName, except *ident.Domain) (site ident.Domain, reserved bool, err error) {
-	paths, err := filepath.Glob(a.at(filepath.Join(restoreDir, "*", journalFile)))
+	paths, err := a.journals()
 	if err != nil {
 		return site, false, err
 	}
 	for _, path := range paths {
-		var j restoreJournal
-		if ok, err := a.readJSON(strings.TrimPrefix(path, a.root), &j); err != nil {
+		j, err := a.readJournal(path)
+		if err != nil {
 			// To go on could give away a name that the restore needs.
 			slog.Error("the journal of a restore cannot be read", "error", err)
-			return site, false, rpc.Conflict(fmt.Sprintf("nothing was changed, because it is not known which databases a restore needs: its journal %s cannot be read. Root has to look at this file", strings.TrimPrefix(path, a.root)))
-		} else if !ok || except != nil && j.Site == *except {
+			return site, false, rpc.Conflict("nothing was changed, because it is not known which databases a restore needs: " + plain(err))
+		} else if j == nil || except != nil && j.Site == *except {
 			continue // it has ended since
 		}
 		for _, r := range j.Reserved {

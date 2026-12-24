@@ -248,7 +248,7 @@ func (a *Agent) waitForPackages(ctx context.Context, report report) (hold held, 
 	hold = held{reason: reason, locked: busy, mariadb: busy, php: map[string]bool{}}
 	for _, name := range broken {
 		switch {
-		case strings.HasPrefix(name, "mariadb"), strings.HasPrefix(name, "libmariadb"), strings.HasPrefix(name, "galera"), name == "mysql-common":
+		case ofMariaDB(name):
 			hold.mariadb = true
 		case strings.HasPrefix(name, "nginx"):
 			hold.nginx = true

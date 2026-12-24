@@ -98,19 +98,33 @@ func newFiles(domain ident.Domain) string {
 
 // loadJournal returns nil if nothing is being restored.
 func (a *Agent) loadJournal(domain ident.Domain) (*restoreJournal, error) {
+	return a.readJournal(filepath.Join(journalDir(domain), journalFile))
+}
+
+// readJournal returns nil if there is none. One that is empty, cut off or about another site is an
+// error: it would say that nothing is unsettled and nothing reserved.
+func (a *Agent) readJournal(path string) (*restoreJournal, error) {
 	j := new(restoreJournal)
-	ok, err := a.readJSON(filepath.Join(journalDir(domain), journalFile), j)
-	if err != nil || !ok {
+	ok, err := a.readJSON(path, j)
+	if _, disk := errors.AsType[*fs.PathError](err); disk {
 		return nil, err
 	}
-	if j.Site != domain { // such as an empty one, which would say that nothing is unsettled
-		return nil, damagedJournal(filepath.Join(journalDir(domain), journalFile))
+	if err == nil && !ok {
+		return nil, nil
+	}
+	if err != nil || j.Site == (ident.Domain{}) || path != filepath.Join(journalDir(j.Site), journalFile) {
+		return nil, rpc.Failed(path+" is damaged, so nobody knows whether a restore of the site is still open. Look at it on the server, and delete it if none is", err)
 	}
 	return j, nil
 }
 
-func damagedJournal(path string) error {
-	return rpc.Failed(path+" is damaged, so nobody knows whether a restore of the site is still open. Look at it on the server, and delete it if none is", nil)
+// journals returns the paths of all of them.
+func (a *Agent) journals() ([]string, error) {
+	paths, err := filepath.Glob(a.at(filepath.Join(restoreDir, "*", journalFile)))
+	for i := range paths {
+		paths[i] = strings.TrimPrefix(paths[i], a.root)
+	}
+	return paths, err
 }
 
 func (a *Agent) saveJournal(j *restoreJournal) error {
@@ -1353,22 +1367,17 @@ func (a *Agent) finishUnlessRunning(ctx context.Context, domain ident.Domain) er
 }
 
 func (a *Agent) finishRestores(ctx context.Context) error {
-	paths, err := filepath.Glob(a.at(filepath.Join(restoreDir, "*", journalFile)))
+	paths, err := a.journals()
 	if err != nil {
 		return err
 	}
 	var errs []error
 	for _, path := range paths {
-		var j restoreJournal
-		if _, err := a.readJSON(strings.TrimPrefix(path, a.root), &j); err != nil {
-			errs = append(errs, err)
-			continue
+		j, err := a.readJournal(path)
+		if err == nil && j != nil {
+			err = a.finishUnlessRunning(ctx, j.Site)
 		}
-		if j.Site == (ident.Domain{}) || path != a.at(filepath.Join(journalDir(j.Site), journalFile)) {
-			errs = append(errs, damagedJournal(strings.TrimPrefix(path, a.root)))
-			continue
-		}
-		errs = append(errs, a.finishUnlessRunning(ctx, j.Site))
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
