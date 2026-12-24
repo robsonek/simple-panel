@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -371,5 +372,57 @@ func TestTheListOfCloudflareDoesNotWaitForNews(t *testing.T) {
 		if len(s.acts()) > 0 {
 			t.Errorf("%s: ran %q", name, s.acts())
 		}
+	}
+}
+
+// A restore of the databases is not about the configuration, and undoing one is about nothing that
+// was not there before. Only applying the site and a restore of all of it replace the work of
+// somebody, as the question for that says.
+func TestARestoreLeavesTheConfigurationOfSomebodyAlone(t *testing.T) {
+	const mine = "# mine\n"
+	spec := phpSite(t, "a.test")
+	user := spec.User.String()
+	paths := []string{vhostPath(spec.Domain), poolPath(user), servicePath(user), slicePath(user), sshLimitsPath(20000), cronTablePath(user), filepath.Join(unitDir, cronUnit(user, 1))}
+	for name, tt := range map[string]struct {
+		options  RestoreOptions
+		refuse   string // by MariaDB
+		replaces bool
+	}{
+		"the databases":        {RestoreOptions{Databases: true}, "", false},
+		"the files":            {RestoreOptions{Files: true}, "", false},
+		"all of it":            {RestoreOptions{}, "", true},
+		"all, chosen as such":  {RestoreOptions{Files: true, Databases: true}, "", true},
+		"undone":               {RestoreOptions{Databases: true}, "CREATE PROCEDURE p", false},
+		"a whole one, undone":  {RestoreOptions{}, "CREATE PROCEDURE p", false},
+		"undone by the agent ": {RestoreOptions{}, "`sp-new-shop`.`orders` TO", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, m := changedShopWithBackups(t)
+			s.write("/etc/cron.d/.placeholder", "")
+			s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true))
+			want := map[string]string{}
+			for _, path := range paths {
+				want[path] = s.read(path)
+				s.write(path, want[path]+mine)
+			}
+			m.fail = tt.refuse
+			tt.options.Site = spec.Domain
+			err := s.Restore(t.Context(), tt.options, quiet)
+			if (err != nil) != (tt.refuse != "") {
+				t.Fatalf("%v", err)
+			}
+			m.fail = ""
+			if err := s.finishRestores(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range paths {
+				if got := s.read(path); (got == want[path]) != tt.replaces || !tt.replaces && got != want[path]+mine {
+					t.Errorf("%s:\n%s", path, got)
+				}
+			}
+			if s.apply(spec); s.read(cronTablePath(user)) != want[cronTablePath(user)] || s.read(vhostPath(spec.Domain)) != want[vhostPath(spec.Domain)] {
+				t.Error("applying the site does not write them again")
+			}
+		})
 	}
 }

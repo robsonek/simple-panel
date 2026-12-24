@@ -226,7 +226,8 @@ type gentleKey struct{}
 type overwriteKey struct{}
 
 // overwriting returns a context for a change that replaces what somebody has changed by hand.
-// Within gently it makes no difference.
+// Within gently it makes no difference. Everything that is called with it may do the same, without a
+// place on the list of TestWhoMayReplaceAFile.
 func overwriting(ctx context.Context) context.Context {
 	return context.WithValue(ctx, overwriteKey{}, true)
 }

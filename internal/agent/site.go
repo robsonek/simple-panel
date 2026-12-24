@@ -263,16 +263,17 @@ func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse) ([]file, 
 // applyCertified implements api.OpSiteApply. It takes changeLock itself, and not for the time
 // that a certificate needs.
 func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
-	if _, err := exclusively(a, a.applySite)(ctx, spec, p); err != nil {
+	// The page of the site shows what somebody has changed, and offers this.
+	if _, err := exclusively(a, a.applySite)(overwriting(ctx), spec, p); err != nil {
 		return struct{}{}, err
 	}
 	a.certifyApplied(ctx, spec, p)
 	return struct{}{}, nil
 }
 
-// applySite brings the server to a spec. The caller has changeLock.
+// applySite brings the server to a spec. What somebody has changed by hand is only replaced with a
+// context of overwriting. The caller has changeLock.
 func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
-	ctx = overwriting(ctx) // the page of the site shows what somebody has changed, and offers this
 	if err := validate(spec); err != nil {
 		return struct{}{}, err
 	}

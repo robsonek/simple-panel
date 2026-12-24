@@ -19,8 +19,13 @@ import (
 // the context as it is, which leave his file alone.
 var mayReplace = map[string]string{
 	// overwriting: his work is replaced.
-	"agent.applySite: overwriting":       "the page of the site shows what was changed and offers to apply the site again, and a restore puts a site in place as a whole",
-	"agent.syncCron: overwriting":        "the units and the table are the jobs that somebody has just chosen; the slice and the script of all sites are left out, and so is a renewal, which is gentle",
+	"agent.applyCertified: overwriting":  "the page of the site shows what was changed and offers to apply the site again",
+	"agent.restoreSite: overwriting":     "only for a restore of the files and the databases together, whose question says so",
+	"agent.recreateSite: overwriting":    "the site is not on this server, so nothing of it belongs to somebody",
+	"agent.applyCron: overwriting":       "the units and the table are the jobs that somebody has just chosen; the slice and the script of all sites are left out",
+	"agent.overwriting: overwriting":     "this is the context",
+	"agent.mustWrite: overwriting":       "asks whether it is one",
+	"agent.replace: overwriting":         "asks whether it is one, for the table of cron",
 	"agent.ensureNginxBase: overwriting": "a command of root, whose files say that the setup overwrites them",
 	"agent.scheduleBackups: overwriting": "the file is nothing but the schedule, which somebody has just chosen",
 
@@ -30,6 +35,7 @@ var mayReplace = map[string]string{
 	// byHand: the content is his, with something changed that the panel has to change.
 	"agent.derived: byHand":       "only if the present content is not one of the panel",
 	"agent.staleHosts: byHand":    "the limits for a virtual host from before there were records",
+	"agent.startSite: byHand":     "the table of cron as somebody has left it, which a restore takes away for a while",
 	"agent.automaticFile: byHand": "the present content, which is not written",
 
 	// recordWritten: without the check of recordFile.
@@ -125,6 +131,10 @@ func replaces(n ast.Node) string {
 		return ""
 	}
 	switch n := n.(type) {
+	case *ast.CompositeLit:
+		if key, ok := n.Type.(*ast.Ident); ok && key.Name == "overwriteKey" {
+			return "overwriting" // around the function of that name
+		}
 	case *ast.KeyValueExpr:
 		return field(n.Key)
 	case *ast.AssignStmt:
@@ -149,11 +159,39 @@ func replaces(n ast.Node) string {
 			return name
 		case name == "WriteOwned", name == "WriteFile" && (of == "sysrun" || of == "os"),
 			name == "Write" && len(n.Args) == 3, // of a sysrun.Txn
-			of == "os" && (name == "Create" || name == "OpenFile" || name == "Rename"):
+			of == "os" && (name == "Create" || name == "OpenFile"),
+			strings.HasPrefix(name, "Rename"): // of any package
 			return "writes"
 		}
 	}
 	return ""
+}
+
+// What the test looks for, in ways to write it that are easy to miss.
+func TestWhatCountsAsReplacing(t *testing.T) {
+	for code, want := range map[string]string{
+		`context.WithValue(ctx, overwriteKey{}, true)`: "overwriting",
+		`overwriting(ctx)`:                   "overwriting",
+		`syscall.Rename(tmp, path)`:          "writes",
+		`unix.Renameat2(a, tmp, a, path, 0)`: "writes",
+		`root.Rename(tmp, path)`:             "writes",
+		`os.Remove(path)`:                    "",
+	} {
+		parsed, err := parser.ParseExpr(code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ""
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			if what := replaces(n); what != "" {
+				got = what
+			}
+			return true
+		})
+		if got != want {
+			t.Errorf("%s: %q, want %q", code, got, want)
+		}
+	}
 }
 
 // Whoever writes without asking first gets an error, and nothing is lost.

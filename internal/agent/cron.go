@@ -203,16 +203,15 @@ func (a *Agent) followCron(ctx context.Context, spec api.SiteSpec, uid int) erro
 	if err != nil {
 		return err
 	}
-	return a.syncCron(ctx, spec, uid, jobs)
+	return a.syncCron(ctx, ctx, spec, uid, jobs)
 }
 
 // syncCron makes the files and units of the jobs of a site those of jobs, which
 // are all of them. It can be repeated after an interruption at any point. A job
-// that goes is stopped, and so is every job of a disabled site.
-func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs []api.CronJob) error {
+// that goes is stopped, and so is every job of a disabled site. own is the context for the units
+// and the table, which are the jobs themselves, and ctx that for what others use as well.
+func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, jobs []api.CronJob) error {
 	user := spec.User.String()
-	// The units and the table are the jobs themselves, which somebody has just chosen.
-	own := overwriting(ctx)
 	installed, err := a.cronIDs(unitDir, "sp-cron-"+user+"-", ".service")
 	if err != nil {
 		return err
@@ -421,7 +420,7 @@ func (a *Agent) removeCronResults(ctx context.Context, spec api.SiteSpec, uid in
 // PHP of the site must be gone.
 func (a *Agent) removeCron(ctx context.Context, domain ident.Domain) error {
 	spec := api.SiteSpec{Domain: domain, User: ident.DeriveSiteUser(domain)}
-	if err := a.syncCron(ctx, spec, 0, nil); err != nil {
+	if err := a.syncCron(ctx, ctx, spec, 0, nil); err != nil {
 		return err
 	}
 	user := spec.User.String()
@@ -597,7 +596,7 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 		err = a.joinSlice(ctx, spec, uid, p) // before the first job can start
 	}
 	if err == nil {
-		err = a.syncCron(ctx, spec, uid, jobs)
+		err = a.syncCron(ctx, overwriting(ctx), spec, uid, jobs) // somebody has just chosen them
 	}
 	var reported *rpc.Error
 	if errors.As(err, &reported) {

@@ -75,6 +75,9 @@ type restoreJournal struct {
 	// reservedFor.
 	Reserved  []reservedDatabase
 	Databases []*restoredDatabase
+	// CronTable is the table of cron if somebody has changed it by hand. A site is stopped
+	// without it.
+	CronTable []byte
 }
 
 func journalDir(domain ident.Domain) string {
@@ -553,13 +556,17 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	if o.Databases {
 		passwords = nil
 	}
-	if err := a.beginJournal(ctx, j, record.Databases, passwords); err != nil {
+	if err := a.beginJournal(ctx, j, record.Databases, passwords, p); err != nil {
 		return err
 	}
 	if len(j.Databases) > 0 {
 		p("The configuration in the files has the passwords that the databases had then, so they get those again")
 	}
-	err = a.restore(restoring(ctx, o.Site), r, snap, record, j, !exists, p)
+	work := restoring(ctx, o.Site)
+	if o.Files && o.Databases {
+		work = overwriting(work) // the question says so; it can be what the site needs to run again
+	}
+	err = a.restore(work, r, snap, record, j, !exists, p)
 	if err == nil {
 		return nil
 	}
@@ -642,7 +649,7 @@ func (a *Agent) passwordsOf(before []databaseRecord, site ident.Domain) (changes
 
 // beginJournal begins a restore of these databases, or only of these passwords. From here on
 // they are reserved.
-func (a *Agent) beginJournal(ctx context.Context, j *restoreJournal, wanted, passwords []databaseRecord) error {
+func (a *Agent) beginJournal(ctx context.Context, j *restoreJournal, wanted, passwords []databaseRecord, p rpc.Progress) error {
 	// It is settled, but maybe not everything of it could be deleted, and this is the only
 	// record of that. The lock of the site is enough for this, which can take long.
 	if left, err := a.loadJournal(j.Site); err != nil {
@@ -655,7 +662,7 @@ func (a *Agent) beginJournal(ctx context.Context, j *restoreJournal, wanted, pas
 			return fmt.Errorf("the leftovers of an earlier restore cannot be deleted: %w", err)
 		}
 	}
-	release, err := a.acquireWithin(ctx, changeLock, operationWait)
+	release, err := a.acquireSaying(ctx, changeLock, operationWait, p)
 	if err != nil {
 		return fmt.Errorf("another command is changing this server: %w", err)
 	}
@@ -732,6 +739,9 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 	if err := a.checkStillReserved(ctx, j); err != nil {
 		return err
 	}
+	if j.CronTable, err = a.changedTable(spec.User.String()); err != nil {
+		return err
+	}
 	j.Phase = phaseReplacing
 	if err := a.saveJournal(j); err != nil {
 		return err
@@ -757,7 +767,11 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 		}
 	}
 	p("Starting the site")
-	if err := a.startSite(ctx, spec); err != nil {
+	table := j.CronTable
+	if ctx.Value(overwriteKey{}) != nil {
+		table = nil
+	}
+	if err := a.startSite(ctx, spec, table); err != nil {
 		return fmt.Errorf("the site does not start with what was restored: %w", err)
 	}
 	if j.Created {
@@ -817,7 +831,7 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 		}
 	}
 	p("Creating the site")
-	_, err = a.applySite(ctx, spec, p)
+	_, err = a.applySite(overwriting(ctx), spec, p) // nothing here belongs to anybody else
 	return err
 }
 
@@ -975,10 +989,26 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 	return a.killAll(ctx, uid)
 }
 
-// startSite is the opposite of stopSite.
-func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec) error {
-	_, err := a.applySite(ctx, spec, func(string) {})
-	return err
+// startSite is the opposite of stopSite. table is what changedTable has returned before that.
+func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec, table []byte) error {
+	if _, err := a.applySite(ctx, spec, func(string) {}); err != nil || len(table) == 0 {
+		return err
+	}
+	// Without jobs that start by themselves there is none.
+	path := cronTablePath(spec.User.String())
+	if ok, err := a.exists(path); err != nil || !ok {
+		return err
+	}
+	return a.writeFile(file{path: path, data: table, mode: 0o644, byHand: true})
+}
+
+// changedTable returns the table of cron of a site if somebody has changed it by hand, or nil.
+func (a *Agent) changedTable(user string) ([]byte, error) {
+	path := cronTablePath(user)
+	if edit, err := a.edited(path); err != nil || edit == "" {
+		return nil, err
+	}
+	return os.ReadFile(a.at(path))
 }
 
 // settle brings a site whose restore has not ended into one of the two states: the new
@@ -1103,7 +1133,7 @@ func (a *Agent) putBack(ctx context.Context, j *restoreJournal) (missing string,
 			refused[db] = reason
 		}
 	}
-	if err := a.startSite(ctx, spec); err != nil {
+	if err := a.startSite(ctx, spec, j.CronTable); err != nil {
 		if a.goingDown(ctx) {
 			return "", err
 		}

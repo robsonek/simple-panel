@@ -209,7 +209,7 @@ func TestMariaDBIsNotRestartedDuringOtherWork(t *testing.T) {
 	if err := os.MkdirAll(s.at(restoreDir), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.beginJournal(t.Context(), &restoreJournal{Site: spec.Domain, Phase: phasePreparing}, nil, nil); err != nil {
+	if err := s.beginJournal(t.Context(), &restoreJournal{Site: spec.Domain, Phase: phasePreparing}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	restart("a restore of root", "shop.test is being restored")
