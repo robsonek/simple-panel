@@ -1,0 +1,416 @@
+//go:build vm
+
+package vm
+
+import (
+	"encoding/json"
+	"fmt"
+	"html"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/auth"
+)
+
+// serverState is what the first half of the test leaves for the one after the reboot.
+type serverState struct {
+	Gate   string
+	Secret []byte
+	Job    string // path of the page about the restart
+	Boot   string
+}
+
+// started returns the page of the job that an answer leads to.
+func started(t *testing.T, what string, a answer) string {
+	t.Helper()
+	path := a.header.Get("Location")
+	if a.status != http.StatusSeeOther || !strings.HasPrefix(path, "/jobs/") {
+		t.Fatalf("%s: %d %s", what, a.status, a.body)
+	}
+	return path
+}
+
+// jobEnds waits for the end of a job. The panel may be restarted meanwhile.
+func (b *browser) jobEnds(t *testing.T, what, path string) (status string, log []string) {
+	t.Helper()
+	var page answer
+	within(t, 20*time.Minute, what+" ends", func() bool {
+		a, err := b.try("GET", path, nil)
+		if err != nil || a.status != http.StatusOK {
+			return false
+		}
+		page = a
+		return !strings.Contains(a.body, "/progress?seen=")
+	})
+	m := regexp.MustCompile(`status-dot" aria-hidden="true"></span>(\w+)`).FindStringSubmatch(page.body)
+	if m == nil {
+		t.Fatalf("%s has no status: %s", what, page.body)
+	}
+	for _, line := range regexp.MustCompile(`</time> <span>([^<]*)</span>`).FindAllStringSubmatch(page.body, -1) {
+		log = append(log, html.UnescapeString(line[1]))
+	}
+	t.Logf("%s: %s\n%s", what, m[1], strings.Join(log, "\n"))
+	return m[1], log
+}
+
+func (b *browser) does(t *testing.T, what, path string, form url.Values) (log []string) {
+	t.Helper()
+	status, log := b.jobEnds(t, what, started(t, what, b.post(t, path, form)))
+	if status != "Succeeded" {
+		t.Errorf("%s: %s", what, status)
+	}
+	return log
+}
+
+func wantPage(t *testing.T, what string, page answer, want ...string) {
+	t.Helper()
+	text := html.UnescapeString(page.body)
+	for _, w := range want {
+		if page.status != http.StatusOK || !strings.Contains(text, w) {
+			t.Errorf("%s: status %d, lacks %q", what, page.status, w)
+		}
+	}
+}
+
+func updates(t *testing.T) api.UpdatesList {
+	t.Helper()
+	var list api.UpdatesList
+	// The first answer after a change takes apt a moment.
+	within(t, time.Minute, "apt says what is pending", func() bool {
+		var err error
+		if list, err = call[api.UpdatesList](t, api.OpUpdatesList, struct{}{}); err != nil {
+			t.Fatal(err)
+		}
+		return list.Unknown == ""
+	})
+	return list
+}
+
+func pendingOf(list api.UpdatesList, name string) *api.Update {
+	for i := range list.Pending {
+		if list.Pending[i].Name == name {
+			return &list.Pending[i]
+		}
+	}
+	return nil
+}
+
+// Everything about the page of the server on a server from install.sh, whose repository can
+// also bring a new version of the panel. It ends with a restart of the server.
+func TestServerInstallFromRepo(t *testing.T) {
+	if data, err := os.ReadFile(rebootFile); err == nil {
+		var state serverState
+		if err := json.Unmarshal(data, &state); err != nil {
+			t.Fatal(err)
+		}
+		serverAfterReboot(t, state)
+		return
+	}
+	exec.Command("cloud-init", "status", "--wait").Run()
+	if err := os.Remove("/usr/bin/simple-panel"); err != nil {
+		t.Fatal(err)
+	}
+	repo := servePackages(t)
+	outsideNetwork(t)
+	_, public := newKey(t, "admin")
+	out, err := oneLine(t, "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	if err != nil {
+		t.Fatalf("install.sh: %v\n%s", err, out)
+	}
+	stopAptTimers(t)
+	printed := setupOutput(out)
+	b := newBrowser(clientIP(2))
+	b.gate = printed.gate(t)
+	totp := b.createAccount(t, printed.link(t), "admin")
+	b.signIn(t, "admin", totp)
+
+	checkServices(t, b)
+	older := olderNginx(t)
+	checkManualMode(t, b, older)
+	checkInstallation(t, b, older)
+	checkPanelUpdate(t, b, repo)
+	checkRepositories(t, b)
+
+	wantPage(t, "audit log", b.get(t, "/server/audit"), "updates.install", "updates.mode", "service.restart", "server.setup", "on the server", clientIP(2))
+	restartServer(t, b, serverState{Gate: b.gate, Secret: totp.Secret})
+}
+
+func checkServices(t *testing.T, b *browser) {
+	t.Helper()
+	wantPage(t, "server page", b.get(t, "/server"), "nginx", "MariaDB", "fail2ban", "cron", "Running since")
+	output(t, "/usr/bin/systemctl", "stop", "cron.service")
+	wantPage(t, "dashboard", b.get(t, "/"), "cron does not run", `href="/server#services-title"`)
+	b.does(t, "start cron", "/server/services/restart", url.Values{"service": {"cron"}})
+	if state := property(t, "cron.service", "ActiveState"); state != "active" {
+		t.Errorf("cron is %s", state)
+	}
+	for _, name := range []string{"nginx", "mariadb", "fail2ban"} {
+		before := property(t, name+".service", "MainPID")
+		b.does(t, "restart "+name, "/server/services/restart", url.Values{"service": {name}})
+		if after := property(t, name+".service", "MainPID"); after == before || after == "0" {
+			t.Errorf("%s: PID %s, then %s", name, before, after)
+		}
+	}
+
+	// A file that nginx refuses keeps it from being restarted, and the server too.
+	const broken = "/etc/simple-panel/nginx/sites/zz-broken.conf"
+	if err := os.WriteFile(broken, []byte("nonsense;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := property(t, "nginx.service", "MainPID")
+	status, _ := b.jobEnds(t, "restart nginx with a broken file", started(t, "restart nginx", b.post(t, "/server/services/restart", url.Values{"service": {"nginx"}})))
+	if after := property(t, "nginx.service", "MainPID"); status != "Failed" || after != before {
+		t.Errorf("a broken file: %s, PID %s, then %s", status, before, after)
+	}
+	boot := bootID(t)
+	if _, err := call[struct{}](t, api.OpServerReboot, api.ServerReboot{Boot: boot}); err == nil || !strings.Contains(err.Error(), "nginx would not start again") {
+		t.Errorf("a restart of the server with a broken file: %v", err)
+	}
+	if err := os.Remove(broken); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ssh", "ufw", "nginx.service", ""} {
+		if _, err := call[struct{}](t, api.OpServiceRestart, api.ServiceRef{Name: name}); err == nil {
+			t.Errorf("%q was restarted", name)
+		}
+	}
+}
+
+func bootID(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(data))
+}
+
+// olderNginx installs an older version of nginx, which is one of those that apt has installed
+// for others, with a configuration file that somebody has changed.
+func olderNginx(t *testing.T) string {
+	t.Helper()
+	newest := version(t, "nginx")
+	older := ""
+	for _, m := range regexp.MustCompile(`(?m)^     (\S+~trixie) `).FindAllStringSubmatch(output(t, "/usr/bin/apt-cache", "policy", "nginx"), -1) {
+		if m[1] != newest {
+			older = m[1]
+			break
+		}
+	}
+	if older == "" {
+		t.Fatal("nginx.org has only one version")
+	}
+	aptGet(t, "install", "--allow-downgrades", "nginx="+older)
+	output(t, "/usr/bin/apt-mark", "auto", "nginx")
+	f, err := os.OpenFile("/etc/nginx/nginx.conf", os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("# changed by hand\n"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	list := updates(t)
+	if u := pendingOf(list, "nginx"); u == nil || u.From != older || u.To != newest || u.Source != api.SourceNginx {
+		t.Fatalf("nginx is not pending: %+v", list)
+	}
+	if !list.Security || len(list.Off) != 2 { // stopAptTimers has stopped both
+		t.Errorf("automatic updates: %+v", list)
+	}
+	return older
+}
+
+func checkManualMode(t *testing.T, b *browser, older string) {
+	t.Helper()
+	manual := url.Values{"source": {"nginx"}, "mode": {"manual"}}
+	what := "let nginx wait"
+	status, _ := b.jobEnds(t, what, started(t, what, b.confirm(t, "/server/updates/mode", b.post(t, "/server/updates/mode", manual), "security updates too")))
+	if status != "Succeeded" {
+		t.Fatalf("%s: %s", what, status)
+	}
+	wantPage(t, "dashboard", b.get(t, "/"), "Updates of nginx wait for you")
+	before := updates(t)
+	unattended := unattendedUpgrade(t, "--verbose")
+	if got := version(t, "nginx"); got != older {
+		t.Errorf("unattended-upgrades has installed nginx %s:\n%s", got, unattended)
+	}
+	// Whatever else was pending came: the security updates of Debian go on.
+	after := updates(t)
+	for _, u := range before.Pending {
+		if u.Source == api.SourceSecurity && pendingOf(after, u.Name) != nil {
+			t.Errorf("a security update of Debian was left out: %+v\n%s", u, unattended)
+		}
+	}
+	// The setup keeps the choice.
+	if out, err := simplePanel("setup"); !strings.Contains(out, "wait until somebody installs them") {
+		t.Errorf("the setup, again: %v\n%s", err, out)
+	}
+	stopAptTimers(t)
+	b.does(t, "nginx by itself again", "/server/updates/mode", url.Values{"source": {"nginx"}, "mode": {"auto"}})
+	if debug := unattendedUpgrade(t, "--dry-run", "--debug"); !strings.Contains(debug, "origin=nginx,codename=trixie,site=nginx.org") {
+		t.Errorf("unattended-upgrades does not cover nginx:\n%s", debug)
+	}
+}
+
+func checkInstallation(t *testing.T, b *browser, older string) {
+	t.Helper()
+	wantPage(t, "server page", b.get(t, "/server"), older)
+	log := b.does(t, "install nginx", "/server/updates/install", url.Values{"source": {"nginx"}})
+	list := updates(t)
+	if got := version(t, "nginx"); got == older || pendingOf(list, "nginx") != nil {
+		t.Errorf("nginx %s is installed, pending %+v", got, list.Pending)
+	}
+	if last := list.Last; last == nil || last.Error != "" || last.Ended.IsZero() || len(last.Updates) != 1 || last.Updates[0].From != older {
+		t.Errorf("the last installation: %+v", last)
+	}
+	if !slices.ContainsFunc(log, func(line string) bool { return strings.HasPrefix(line, "Update: nginx from "+older) }) {
+		t.Errorf("log %q", log)
+	}
+	if data, err := os.ReadFile("/etc/nginx/nginx.conf"); err != nil || !strings.Contains(string(data), "# changed by hand") {
+		t.Errorf("the configuration file was replaced: %v", err)
+	}
+	if out := output(t, "/usr/bin/apt-mark", "showauto", "nginx"); strings.TrimSpace(out) != "nginx" {
+		t.Errorf("apt takes nginx for installed by hand: %q", out)
+	}
+	if a, err := call[struct{}](t, api.OpUpdatesInstall, api.UpdatesInstall{ID: "AAAAAAAAAAAAAAAAAAAA", Sources: []string{"--force"}}); err == nil {
+		t.Errorf("another source: %v", a)
+	}
+}
+
+// The package restarts the agent and the panel in the middle of the job.
+func checkPanelUpdate(t *testing.T, b *browser, repo *packageServer) {
+	t.Helper()
+	repo.publish(reposDir + "/new")
+	aptUpdate(t)
+	if u := pendingOf(updates(t), "simple-panel"); u == nil || u.Source != api.SourcePanel || u.To != newVersion {
+		t.Fatalf("the panel is not pending: %+v", u)
+	}
+	wantPage(t, "server page", b.get(t, "/server"), "This panel is restarted")
+	pids := property(t, agentUnit, "MainPID") + " " + property(t, serveUnit, "MainPID")
+	log := b.does(t, "update the panel", "/server/updates/install", url.Values{"source": {"panel"}})
+	checkVersion(t, newVersion)
+	within(t, time.Minute, "agent and panel were restarted", func() bool {
+		now := strings.Fields(property(t, agentUnit, "MainPID") + " " + property(t, serveUnit, "MainPID"))
+		before := strings.Fields(pids)
+		return len(now) == 2 && now[0] != before[0] && now[1] != before[1]
+	})
+	for _, line := range []string{"Updating package lists", "Update: simple-panel from " + oldVersion + " to " + newVersion} {
+		n := 0
+		for _, l := range log {
+			if l == line {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("the log has %q %d times: %q", line, n, log)
+		}
+	}
+	if !strings.HasPrefix(log[len(log)-1], "All of them are installed") {
+		t.Errorf("the log ends with %q", log[len(log)-1])
+	}
+}
+
+// The agent looks for updates by itself, and says which repository does not work.
+func checkRepositories(t *testing.T, b *browser) {
+	t.Helper()
+	within(t, 6*time.Minute, "the agent has looked for updates", func() bool { return !updates(t).Refreshed.IsZero() })
+	const key = "/usr/share/keyrings/simple-panel-nginx.gpg"
+	good, err := os.ReadFile(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := os.ReadFile("/usr/share/keyrings/simple-panel-sury.gpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(key, other, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b.does(t, "install with a repository that cannot be verified", "/server/updates/install", url.Values{"source": {"mariadb"}})
+	list := updates(t)
+	if !slices.ContainsFunc(list.Problems, func(p api.SourceProblem) bool { return p.Source == api.SourceNginx }) {
+		t.Errorf("problems %+v", list.Problems)
+	}
+	wantPage(t, "dashboard", b.get(t, "/"), "nginx (nginx.org) cannot be read or verified")
+	if err := os.WriteFile(key, good, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func restartServer(t *testing.T, b *browser, state serverState) {
+	t.Helper()
+	if err := os.WriteFile("/run/reboot-required", []byte("*** System restart required ***\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("/run/reboot-required.pkgs", []byte("linux-image-of-this-test\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wantPage(t, "dashboard", b.get(t, "/"), "The server has to be restarted", "linux-image-of-this-test")
+	state.Boot = bootID(t)
+	form := url.Values{"boot": {state.Boot}}
+	question := b.post(t, "/server/reboot", form)
+	// Everything that is known afterwards has to be on the disk before.
+	state.Job = fmt.Sprintf("/jobs/%d", lastJob(t, b)+1)
+	data, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rebootFile, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/sync")
+	if t.Failed() {
+		return // the VM stays as it is
+	}
+	if path := started(t, "restart the server", b.confirm(t, "/server/reboot", question, "linux-image-of-this-test")); path != state.Job {
+		t.Errorf("the job is %s, not %s", path, state.Job)
+	}
+	// The end of this program comes before that of the server.
+}
+
+func lastJob(t *testing.T, b *browser) (id int) {
+	t.Helper()
+	m := regexp.MustCompile(`href="/jobs/(\d+)"`).FindStringSubmatch(b.get(t, "/jobs").body)
+	if m == nil {
+		t.Fatal("no jobs")
+	}
+	fmt.Sscan(m[1], &id)
+	return id
+}
+
+func serverAfterReboot(t *testing.T, state serverState) {
+	outsideNetwork(t)
+	if bootID(t) == state.Boot {
+		t.Fatal("the server has not restarted")
+	}
+	b := newBrowser(clientIP(2))
+	b.gate = state.Gate
+	within(t, 2*time.Minute, "the panel answers", func() bool {
+		a, err := b.try("GET", "/login", nil)
+		return err == nil && a.status == http.StatusOK
+	})
+	b.signIn(t, "admin", auth.TOTP{Secret: state.Secret})
+	if status, log := b.jobEnds(t, "the restart", state.Job); status != "Succeeded" || len(log) != 2 || !strings.Contains(log[1], "has restarted") {
+		t.Errorf("the restart: %s, %q", status, log)
+	}
+	page := b.get(t, "/server")
+	wantPage(t, "server page", page, "less than an hour")
+	if strings.Contains(page.body, "has to be restarted") {
+		t.Error("the server is still to be restarted")
+	}
+	// The same page again must not restart it again.
+	if a := b.post(t, "/server/reboot", url.Values{"boot": {state.Boot}}); a.status != http.StatusConflict {
+		t.Errorf("an old page: %d", a.status)
+	}
+	if _, err := call[struct{}](t, api.OpServerReboot, api.ServerReboot{Boot: state.Boot}); err != nil {
+		t.Errorf("an old request: %v", err)
+	}
+}

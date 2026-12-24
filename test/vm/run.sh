@@ -334,8 +334,13 @@ test_in() {
 # after_reboot NAME PATTERN BUILD_DIR runs the tests again after a reboot, if
 # they asked for one.
 after_reboot() {
-	local asked
-	asked=$(lima shell --workdir / "$1" sudo sh -c "[ ! -e $reboot_file ] || echo yes") || return
+	local asked try
+	# A test may have restarted the server itself, which then does not answer for a moment.
+	for ((try = 1; ; try++)); do
+		asked=$(lima shell --workdir / "$1" sudo sh -c "[ ! -e $reboot_file ] || echo yes") && break
+		[ "$try" -lt 30 ] || return
+		sleep 2
+	done
 	[ "$asked" = yes ] || return 0
 	echo "Rebooting $1..."
 	lima stop "$1" >&2 && lima start "$1" >&2 && send_files "$1" "$3" >&2 && test_in "$1" "$2"
