@@ -131,7 +131,8 @@ func blockedUntil(attempts []time.Time, limit int) time.Time {
 }
 
 // serverAttempts returns the attempts for all sites and the panel that count, the
-// oldest first. The records of deleted sites stay for that long.
+// oldest first. The records of deleted sites stay for that long. One that cannot
+// be read only stops the orders of its own site.
 func (a *Agent) serverAttempts() ([]time.Time, error) {
 	domains, err := a.recordedDomains()
 	if err != nil {
@@ -141,7 +142,8 @@ func (a *Agent) serverAttempts() ([]time.Time, error) {
 	for _, domain := range domains {
 		r, err := a.loadRecord(domain)
 		if err != nil {
-			return nil, err
+			slog.Error("certificates: the orders of a site do not count for the limit of the server, because its record cannot be read", "domain", domain.String(), "error", err)
+			continue
 		}
 		all = append(all, r.recent(a.now())...)
 	}

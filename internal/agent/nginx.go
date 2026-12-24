@@ -486,18 +486,19 @@ func (a *Agent) UpdateNginxBase(ctx context.Context) {
 	}
 }
 
-// The line of a virtual host that counts its requests, as an earlier version wrote it
-// and as this one does.
+// The lines of a virtual host that count its requests, as earlier versions wrote them and
+// as this one does.
 var (
-	oldLimit = fmt.Appendf(nil, "\n    limit_conn sites %d;\n", siteConnections)
-	newLimit = fmt.Appendf(nil, "\n    limit_conn site_requests %d;\n"+
-		"    # The same for one visitor, at all sites together. A browser asks for up to 128 files\n"+
-		"    # at once over HTTP/2.\n"+
-		"    limit_conn site_visitors %d;\n", siteConnections, visitorConnections)
+	visitorComment = "    # The same for one visitor, at all sites together. A browser asks for up to 128 files\n" +
+		"    # at once over HTTP/2.\n"
+	oldLimit  = fmt.Appendf(nil, "\n    limit_conn sites %d;\n", siteConnections)
+	oldLimits = fmt.Appendf(nil, "%s%s    limit_conn visitors %d;\n", oldLimit, visitorComment, visitorConnections)
+	newLimit  = fmt.Appendf(nil, "\n    limit_conn site_requests %d;\n%s    limit_conn site_visitors %d;\n",
+		siteConnections, visitorComment, visitorConnections)
 )
 
-// updatedSites returns the virtual hosts of sites that still have oldLimit, with
-// newLimit instead. They are then those of this version again, and nobody takes them for
+// updatedSites returns the virtual hosts of sites that still have the limits of an earlier
+// version, with newLimit instead. They are then those of this version again, and nobody takes them for
 // changed by hand. Only a proxy to https is not: since then it checks the certificate of
 // its target. That is not turned on here, because a target with a self-signed one would be
 // gone. The page of the site shows the difference, and applying the site turns it on.
@@ -517,7 +518,7 @@ func (a *Agent) updatedSites() ([]file, error) {
 			return nil, err
 		}
 		if bytes.Contains(data, oldLimit) {
-			files = append(files, file{path: filepath.Join(vhostDir, filepath.Base(path)), data: bytes.ReplaceAll(data, oldLimit, newLimit), mode: 0o644})
+			files = append(files, file{path: filepath.Join(vhostDir, filepath.Base(path)), data: bytes.ReplaceAll(bytes.ReplaceAll(data, oldLimits, newLimit), oldLimit, newLimit), mode: 0o644})
 		}
 	}
 	return files, nil
