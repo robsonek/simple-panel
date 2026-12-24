@@ -188,12 +188,17 @@ func (a *Agent) unitState(ctx context.Context, unit string) (unitState, error) {
 // showUnits returns properties of several units by name. Id has to be among the
 // properties.
 func (a *Agent) showUnits(ctx context.Context, properties string, units []string) (map[string]map[string]string, error) {
-	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: append([]string{"show", "--property=" + properties}, units...)})
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: append([]string{"show", "--property=" + properties, "--"}, units...)})
 	if err != nil {
 		return nil, withStderr(err)
 	}
+	return parseUnits(res.Stdout), nil
+}
+
+// parseUnits reads the output of "systemctl show" about several units.
+func parseUnits(out string) map[string]map[string]string {
 	shown := map[string]map[string]string{}
-	for block := range strings.SplitSeq(res.Stdout, "\n\n") {
+	for block := range strings.SplitSeq(out, "\n\n") {
 		of := map[string]string{}
 		for line := range strings.Lines(block) {
 			key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
@@ -201,7 +206,7 @@ func (a *Agent) showUnits(ctx context.Context, properties string, units []string
 		}
 		shown[of["Id"]] = of
 	}
-	return shown, nil
+	return shown
 }
 
 // stockUnit is the PHP-FPM service that comes with a PHP package.

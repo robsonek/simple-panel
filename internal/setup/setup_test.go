@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
@@ -215,7 +216,7 @@ func TestRepairContinuesAfterEveryInterruption(t *testing.T) {
 		h := ready(t)
 		h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n") // the owner moves SSH
 		h.systemctl([]string{"reload", sshService})
-		for _, path := range []string{mariadbConf, updatesConf, panelConf, panelCertificate, sshDropIn} {
+		for _, path := range []string{mariadbConf, apt.AutomaticConf, panelConf, panelCertificate, sshDropIn} {
 			h.remove(path)
 		}
 		h.loaded = map[string]string{}
@@ -471,7 +472,7 @@ func TestRenderedFiles(t *testing.T) {
 		}
 	}
 	golden(t, "sudoers", []byte(h.read(sudoersPath)))
-	golden(t, "updates.conf", []byte(h.read(updatesConf)))
+	golden(t, "updates.conf", []byte(h.read(apt.AutomaticConf)))
 	golden(t, "sshd.conf", []byte(h.read(sshDropIn)))
 
 	h = newHost(t)
@@ -491,19 +492,19 @@ const agentSetupPath = "/etc/simple-panel/setup.json"
 func TestPanelRepositoryIsUpdatedAutomatically(t *testing.T) {
 	h := newHost(t)
 	h.mustSetup(answers())
-	if got := h.read(updatesConf); strings.Contains(got, "simple-panel,") {
+	if got := h.read(apt.AutomaticConf); strings.Contains(got, "simple-panel,") {
 		t.Errorf("without the repository:\n%s", got)
 	}
-	h.write(panelSource, "# Managed by simple-panel; changes are overwritten.\n"+
+	h.write(apt.PanelSource, "# Managed by simple-panel; changes are overwritten.\n"+
 		"Types: deb\nURIs: https://packages.example.com:8080/panel/\nSuites: stable\nComponents: main\n"+
 		"Signed-By: /usr/share/keyrings/simple-panel-archive-keyring.asc\n")
 	h.mustSetup(answers())
 	want := "\t\"origin=simple-panel,codename=stable,site=packages.example.com\";\n"
-	if got := h.read(updatesConf); !strings.Contains(got, want) || !strings.Contains(got, "site=nginx.org") {
+	if got := h.read(apt.AutomaticConf); !strings.Contains(got, want) || !strings.Contains(got, "site=nginx.org") {
 		t.Errorf("no %s in:\n%s", want, got)
 	}
-	h.write(panelSource, "Types: deb\n")
-	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), panelSource) {
+	h.write(apt.PanelSource, "Types: deb\n")
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), apt.PanelSource) {
 		t.Errorf("a source without an address: %v", err)
 	}
 }
@@ -665,6 +666,17 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"another file stops updates": {func(h *host) { h.upgrades = "0" }, kept(func(*host) bool { return true }, "there are no automatic security updates", "APT::Periodic::Unattended-Upgrade")},
 		"updates every second day":   {func(h *host) { h.upgrades = "2" }, repaired(func(*host) bool { return true })},
 		"updates always":             {func(h *host) { h.upgrades = "always" }, repaired(func(*host) bool { return true })},
+		"security updates are left out": {func(h *host) { h.noDebian = true },
+			kept(func(*host) bool { return true }, "the security updates of Debian are not installed by themselves", "Origins-Pattern")},
+		"updates wait for somebody": {func(h *host) { h.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx"}))) },
+			kept(func(h *host) bool {
+				return !strings.Contains(h.read(apt.AutomaticConf), "origin=nginx") && strings.Contains(h.read(apt.AutomaticConf), "origin=MariaDB")
+			},
+				"updates from the repositories of nginx wait until somebody installs them", "on the page Server")},
+		"another file has updates installed nevertheless": {func(h *host) {
+			h.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx"})))
+			h.write("/etc/apt/apt.conf.d/99mine", "Unattended-Upgrade::Origins-Pattern {\n\"origin=nginx\";\n};\n")
+		}, kept(func(h *host) bool { return h.read("/etc/apt/apt.conf.d/99mine") != "" }, "updates from the repositories of nginx are installed by themselves nevertheless", "origin=nginx")},
 
 		// The servers.
 		"nginx does not run":            {func(h *host) { h.stop("nginx.service") }, runs("nginx.service")},
@@ -1233,5 +1245,35 @@ func TestAnotherCronDaemon(t *testing.T) {
 		if slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "restart cron") || strings.Contains(l, "enable cron") }) {
 			t.Errorf("%s: %q", name, h.lines()[calls:])
 		}
+	}
+}
+
+// A dump or a restore would be cut off.
+func TestSetupRestartsMariaDBOnlyIfNothingNeedsIt(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.write(mariadbConf, "changed by hand")
+	restarted := false
+	run := func(busy error) error {
+		t.Helper()
+		h.start(h.root)
+		h.spareMariaDB = func(_ context.Context, _ sysrun.Runner, restart func() error) error {
+			if busy != nil {
+				return busy
+			}
+			restarted = true
+			return restart()
+		}
+		if err := h.Check(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return h.Setup.Run(t.Context(), answers())
+	}
+	if err := run(errors.New("a backup is running")); err == nil || !strings.Contains(err.Error(), "a backup is running") || restarted {
+		t.Errorf("during a backup: %v, restarted %v", err, restarted)
+	}
+	// What it has put off is still to do, although the file is right by now.
+	if err := run(nil); err != nil || !restarted {
+		t.Errorf("after it: %v, restarted %v", err, restarted)
 	}
 }

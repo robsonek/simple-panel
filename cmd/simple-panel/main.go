@@ -59,6 +59,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return backupCommand(context.Background(), args[1:], stdout, stderr)
 	case "panel-copy": // internal, started by a backup
 		return panelCopy(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
+	case "run-updates": // internal, started by the agent
+		return runUpdates(context.Background(), args[1:], stdout, stderr)
 	case "hook": // internal, started by apt and certbot
 		return hookCommand(context.Background(), args[1:], stdout, stderr)
 	case "setup-link": // internal, started by package setup

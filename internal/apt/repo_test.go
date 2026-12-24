@@ -319,6 +319,30 @@ func TestEnsureRepoRenewsExpiringKey(t *testing.T) {
 	}
 }
 
+// The caller warns before a key ends for which there is no other.
+func TestRenewRepoSaysHowLongTheKeyWorks(t *testing.T) {
+	for _, tt := range []struct {
+		present, published string
+		days               int // 0: long enough
+	}{
+		{expiresIn(20), expiresIn(20), 20},
+		{expiresIn(20), expiresIn(90), 90},
+		{expiresIn(20), expiresIn(400), 0},
+		{expiresIn(20), "", 0},
+		{expiresIn(300), expiresIn(300), 0},
+	} {
+		s := works(t, Sury, suryList, suryKey+tt.present)
+		s.downloads[Sury.KeyURL] = "KEYS " + suryKey + tt.published
+		key, err := RenewRepo(t.Context(), s.fake, Sury, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if key.Ends.IsZero() != (tt.days == 0) || tt.days > 0 && (key.Problem == "" || int(time.Until(key.Ends).Hours()+1)/24 != tt.days) {
+			t.Errorf("%+v: %+v", tt, key)
+		}
+	}
+}
+
 func TestEnsureRepoLeavesLastingKeyAlone(t *testing.T) {
 	s := works(t, Sury, suryList, suryKey+expiresIn(200))
 	if err := EnsureRepo(t.Context(), s.fake, Sury, nil); err != nil {
@@ -339,8 +363,12 @@ func TestEnsureRepoKeepsWorkingKeyring(t *testing.T) {
 				s.downloads[rotating.KeyURL] = download
 			}
 			s.apt = func([]string) (sysrun.Result, error) { return exit(100, "E: GPG error") }
-			if err := EnsureRepo(t.Context(), s.fake, rotating, nil); err != nil {
+			key, err := RenewRepo(t.Context(), s.fake, rotating, nil)
+			if err != nil {
 				t.Fatalf("a working repository must not fail: %v", err)
+			}
+			if days := time.Until(key.Ends).Hours() / 24; days < 99 || days > 100 || key.Problem == "" {
+				t.Errorf("%+v", key)
 			}
 			if !strings.Contains(s.log.String(), "level=WARN") {
 				t.Errorf("the problem was not reported: %q", s.log.String())

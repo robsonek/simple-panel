@@ -93,3 +93,31 @@ id="{{.name}}" name="{{.name}}"
   "error" .password "hint" (printf "At least %d characters." minPassword))}}
 {{template "field" (args "name" "password2" "label" "Repeat the new password" "password" true "autocomplete" "new-password" "error" .password2)}}
 {{- end}}
+
+{{/* What needs somebody. Argument: a list of warning. */}}
+{{define "warnings" -}}
+{{range . -}}
+<div class="alert alert-{{.Kind}} notice" role="{{if eq .Kind "danger"}}alert{{else}}status{{end}}">
+  <div class="notice-text">
+    <strong>{{.Title}}</strong>
+    <p class="mb-0 multiline">{{.Text}}</p>
+    {{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
+  </div>
+  {{if .Path}}<a class="btn" href="{{.Path}}{{with .Section}}#{{.}}{{end}}">{{.Link}}<span class="visually-hidden">: {{.Title}}</span></a>{{end}}
+</div>
+{{end -}}
+{{- end}}
+
+{{/* What nobody could look at. Argument: a health. */}}
+{{define "unchecked" -}}
+{{if .Unchecked -}}
+<div class="alert alert-warning" role="status">
+  <p class="mb-0">This could not be checked, so it may need you: {{join .Unchecked}}. {{.Reason}}</p>
+</div>
+{{- end}}
+{{- end}}
+
+{{/* Facts about the server. Argument: an api.ServerStatus, for "disk" an api.Disk. */}}
+{{define "load"}}{{if lt (index .Load 0) 0.0}}Not known{{else}}{{printf "%.2f" (index .Load 0)}} now, {{printf "%.2f" (index .Load 1)}} within 5 minutes, {{printf "%.2f" (index .Load 2)}} within 15 minutes, on {{.CPUs}} {{if eq .CPUs 1}}processor{{else}}processors{{end}}{{end}}{{end}}
+{{define "memory"}}{{if .MemoryMB}}{{megabytes (minus .MemoryMB .FreeMB)}} of {{megabytes .MemoryMB}} used{{else}}Not known{{end}}{{end}}
+{{define "disk"}}{{.Percent}}% used, {{bytes .Used}} of {{bytes .Total}}{{end}}

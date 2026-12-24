@@ -4,6 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/auth"
@@ -93,4 +97,76 @@ func refusal(ctx context.Context, err error, wrong string) (status int, message,
 		return http.StatusServiceUnavailable, "The server is busy. Try again in a moment.", resultBusy, true
 	}
 	return 0, "", "", false
+}
+
+// auditPageSize is how many entries are on a page, and maxAuditSearch how long the text to
+// look for can be.
+const (
+	auditPageSize  = 50
+	maxAuditSearch = 200
+)
+
+// auditRow is an entry as the page shows it.
+type auditRow struct {
+	store.AuditEntry
+	Job int64 // that the entry is about, 0 if there is none or if it is deleted
+}
+
+// auditView is the data of the page.
+type auditView struct {
+	Rows  []auditRow
+	Text  string // that was looked for
+	Older string // the path of the next page, "" if this is the last one
+	Paged bool   // this is not the first page
+}
+
+var auditJob = regexp.MustCompile(`\bjob ([0-9]{1,18})\b`)
+
+// auditPage shows the audit log. There is no way to change it: neither here nor in the store.
+func (s *server) auditPage(w http.ResponseWriter, r *http.Request) error {
+	view := auditView{Text: strings.TrimSpace(r.Form.Get("q"))}
+	if len(view.Text) > maxAuditSearch {
+		view.Text = strings.ToValidUTF8(view.Text[:maxAuditSearch], "")
+	}
+	var before int64
+	if from := r.Form.Get("before"); from != "" {
+		var err error
+		if before, err = strconv.ParseInt(from, 10, 64); err != nil || before < 1 {
+			return store.ErrNotFound
+		}
+		view.Paged = true
+	}
+	// What was counted since the last entry about a refusal belongs to what somebody sees here.
+	s.refusals.flush(time.Now())
+	entries, err := s.Store.SearchAudit(r.Context(), view.Text, before, auditPageSize+1)
+	if err != nil {
+		return err
+	}
+	if len(entries) > auditPageSize {
+		entries = entries[:auditPageSize]
+		older := url.Values{"before": {strconv.FormatInt(entries[auditPageSize-1].ID, 10)}}
+		if view.Text != "" {
+			older.Set("q", view.Text)
+		}
+		view.Older = "/server/audit?" + older.Encode()
+	}
+	var ids []int64
+	for _, e := range entries {
+		row := auditRow{AuditEntry: e}
+		if m := auditJob.FindStringSubmatch(e.Result); m != nil {
+			row.Job, _ = strconv.ParseInt(m[1], 10, 64)
+			ids = append(ids, row.Job)
+		}
+		view.Rows = append(view.Rows, row)
+	}
+	known, err := s.Store.KnownJobs(r.Context(), ids)
+	if err != nil {
+		return err
+	}
+	for i := range view.Rows {
+		if !known[view.Rows[i].Job] {
+			view.Rows[i].Job = 0
+		}
+	}
+	return s.render(w, r, http.StatusOK, "audit", "Audit log", view)
 }

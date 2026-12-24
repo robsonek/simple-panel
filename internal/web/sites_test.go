@@ -135,9 +135,6 @@ func wantText(t *testing.T, name string, res response, want ...string) {
 
 func TestSitesList(t *testing.T) {
 	p := sitesPanel(t)
-	if res := p.get("/"); !res.redirectsTo("/sites") {
-		t.Errorf("the start page: %d %q", res.StatusCode, res.Header.Get("Location"))
-	}
 	empty := p.get("/sites")
 	wantText(t, "empty", empty, "No sites yet")
 	if n := strings.Count(empty.body, `href="/sites/new"`); n != 1 {

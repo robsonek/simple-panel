@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -297,11 +298,12 @@ type refreshRun struct {
 	report report
 	stamp  string          // of the packages at the start
 	tried  map[string]bool // by unit, in this pass and those before it
+	busy   map[string]bool // those that something else needs now
 	left   bool            // a service was not tried
 }
 
 func (a *Agent) newRefreshRun(stamp string, report report) *refreshRun {
-	r := &refreshRun{a: a, report: report, stamp: stamp, tried: map[string]bool{}}
+	r := &refreshRun{a: a, report: report, stamp: stamp, tried: map[string]bool{}, busy: map[string]bool{}}
 	data, err := os.ReadFile(a.at(triedFile))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		report(true, err.Error())
@@ -338,8 +340,14 @@ func (r *refreshRun) step(ctx context.Context, services []outdated, do func()) {
 		return
 	}
 	for _, s := range services {
-		r.tried[s.unit] = true
+		r.tried[s.unit] = !r.busy[s.unit]
 	}
+	maps.DeleteFunc(r.tried, func(_ string, tried bool) bool { return !tried })
+}
+
+// later leaves a service to the next pass, because something else needs it now.
+func (r *refreshRun) later(s outdated) {
+	r.busy[s.unit], r.left = true, true
 }
 
 // end keeps what was tried for the next pass if there is to be one.
@@ -421,6 +429,18 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 			test = a.testNginxPatiently
 		}
 		run.step(ctx, []outdated{s}, func() {
+			if s.unit == mariadbService {
+				release, what, err := a.holdMariaDB(ctx)
+				if ctx.Err() != nil {
+					return
+				}
+				if err != nil || what != "" {
+					report(err != nil, fmt.Sprintf("not restarting %s, which uses a replaced %q, now: %s", s.unit, s.file, cmp.Or(what, fmt.Sprint(err))))
+					run.later(s)
+					return
+				}
+				defer release()
+			}
 			if err := test(ctx); ctx.Err() != nil {
 				return // that is no answer, and step remembers that it was not tried
 			} else if err != nil {
@@ -801,6 +821,26 @@ func (a *Agent) replacedFile(pid int) (file, gone string) {
 func replacedPath(path string) (string, bool) {
 	path, replaced := strings.CutSuffix(path, deletedMark)
 	return strings.TrimSuffix(path, ".dpkg-tmp"), replaced
+}
+
+// lockPackages takes the lock that apt and dpkg take before anything else, as they do it. It belongs
+// to the open file and not to the process: otherwise it would be gone as soon as isLocked, in this
+// process, closes the same file.
+func (a *Agent) lockPackages() (release func(), err error) {
+	f, err := os.OpenFile(a.at(packageLocks[0]), os.O_RDWR|os.O_CREATE, 0o640)
+	if err != nil {
+		return nil, err
+	}
+	lock := syscall.Flock_t{Type: syscall.F_WRLCK}
+	err = syscall.FcntlFlock(f.Fd(), setOpenFileLock, &lock)
+	if err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EAGAIN) || errors.Is(err, syscall.EACCES) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return func() { f.Close() }, nil
 }
 
 // isLocked reports whether a process holds a lock on the file, as apt and dpkg

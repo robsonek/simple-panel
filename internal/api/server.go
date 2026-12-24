@@ -1,12 +1,320 @@
 package api
 
-// OpServerStatus takes an empty object and returns a ServerStatus.
-const OpServerStatus = "server.status"
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/ident"
+)
+
+const (
+	// OpServerStatus takes an empty object and returns a ServerStatus. Every page asks for
+	// it, so it only has what can be had at once.
+	OpServerStatus = "server.status"
+
+	// OpServerReboot takes a ServerReboot. It is one of GoingOn: the answer comes after the
+	// restart.
+	OpServerReboot = "server.reboot"
+
+	// OpServiceList takes an empty object and returns a ServiceList.
+	OpServiceList = "service.list"
+
+	// OpServiceRestart takes a ServiceRef. It also starts a service that does not run.
+	OpServiceRestart = "service.restart"
+
+	// OpUpdatesList takes an empty object and returns an UpdatesList.
+	OpUpdatesList = "updates.list"
+
+	// OpUpdatesInstall takes an UpdatesInstall. It is one of GoingOn: the packages can restart
+	// the agent and the panel.
+	OpUpdatesInstall = "updates.install"
+
+	// OpUpdatesMode takes an UpdatesMode.
+	OpUpdatesMode = "updates.mode"
+)
+
+// GoingOn are the operations that go on if the agent or the panel is restarted. The same
+// request, sent again, does nothing a second time: it returns the outcome, after all progress
+// messages from the start.
+var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
 
 // ServerStatus describes the server as a whole.
 type ServerStatus struct {
 	SSH      SSHStatus
 	MemoryMB int // RAM of the server, 0 if it is not known
+
+	FreeMB int        // of MemoryMB, what programs can still have
+	Load   [3]float64 // within the last 1, 5 and 15 minutes, below 0 if it is not known
+	CPUs   int
+	Disks  []Disk // those that sites, databases and the system are on
+	// UnknownDisks are directories whose disk does not answer as it should. If Disks is empty as
+	// well, nothing is known about any.
+	UnknownDisks []string
+
+	// Boot changes with every start of the system, which was at Started.
+	Boot    string
+	Started time.Time
+	// Reboot, if not nil, says that packages wait for a restart of the server.
+	Reboot *RebootNeeded
+}
+
+// Disk is a file system.
+type Disk struct {
+	Path        string // of the first directory that is on it, for example "/"
+	Used, Total uint64 // in bytes. Used and what is left for programs can be less than Total
+	Percent     int    // that is used, of space or of files, whichever is more
+}
+
+// FullDisk is the Percent from which on the panel warns.
+const FullDisk = 85
+
+// RebootNeeded says which packages use what is new only after a restart, such as the kernel.
+type RebootNeeded struct {
+	Since    time.Time
+	Packages []string // can be empty
+}
+
+// RebootAfter is how long the server has to run before the panel can restart it. Whoever has got
+// into the panel could otherwise restart it for ever, and the owner would have no time to log in
+// over SSH.
+const RebootAfter = 15 * time.Minute
+
+// ServerReboot asks for a restart. Boot is that of the ServerStatus that somebody has seen: if
+// the server has restarted since, there is nothing left to do.
+type ServerReboot struct{ Boot string }
+
+// Values of ServiceRef.Name. There are no others: the panel must not be able to stop what
+// lets people in, such as SSH, or the firewall.
+const (
+	ServiceNginx    = "nginx"
+	ServiceMariaDB  = "mariadb"
+	ServiceFail2ban = "fail2ban"
+	ServiceCron     = "cron"
+	ServicePHP      = "php" // of the site that ServiceRef names
+)
+
+// ServiceRef names a service that the panel can restart.
+type ServiceRef struct {
+	Name string
+	Site *ident.Domain // for ServicePHP only
+}
+
+// Check returns what is wrong with r.
+func (r ServiceRef) Check() error {
+	switch r.Name {
+	case ServiceNginx, ServiceMariaDB, ServiceFail2ban, ServiceCron:
+		if r.Site != nil {
+			return fmt.Errorf("the service %s belongs to no site", r.Name)
+		}
+		return nil
+	case ServicePHP:
+		if r.Site == nil {
+			return errors.New("it is missing whose PHP is meant")
+		}
+		return nil
+	}
+	return fmt.Errorf("the panel cannot restart a service %q", r.Name)
+}
+
+// Values of ServiceState.State.
+const (
+	ServiceRuns     = "running"
+	ServiceStarting = "starting"
+	ServiceStopped  = "stopped" // although it should run
+	ServiceFailed   = "failed"
+	ServiceOff      = "off" // somebody has disabled it
+	ServiceMissing  = "missing"
+)
+
+// ServiceState is a service as systemd sees it.
+type ServiceState struct {
+	ServiceRef
+	State string
+	Since time.Time // when it came into this state, zero if that is not known
+	// Disabled: it runs, but does not start again with the server.
+	Disabled bool
+	// Instead is the package that somebody has installed in place of a missing one, or "". Only
+	// cron can be replaced: others of Debian read the same files.
+	Instead string
+}
+
+// ServiceList has the services of the server and those of enabled PHP sites.
+type ServiceList struct{ Services []ServiceState }
+
+// Names of sources of updates, in Update.Source. All other values are the host of a repository
+// that the panel does not know, or "" in SourceProblem if apt does not tell.
+const (
+	SourceSecurity = "security" // security updates of Debian
+	SourceDebian   = "debian"   // everything else from Debian
+	SourceSury     = "sury"
+	SourceNginx    = "nginx"
+	SourceMariaDB  = "mariadb"
+	SourcePanel    = "panel"
+	SourceOther    = "other"
+)
+
+// ManualSources are those for which UpdatesMode can turn automatic updates off. Those of
+// Debian are not among them.
+var ManualSources = []string{SourceSury, SourceNginx, SourceMariaDB, SourcePanel}
+
+// Update is a package with a newer version.
+type Update struct {
+	Name     string
+	From, To string // From is empty for a package that others newly need
+	Source   string
+}
+
+// UpdatesList is what is known about updates.
+type UpdatesList struct {
+	Pending []Update
+	Unknown string // why Pending is not known, or ""
+	Looking bool   // it is only not known yet
+	// Kept are packages with an update that is not installed, because somebody holds the
+	// package or because others would have to be removed for it.
+	Kept []string
+	// Held are those of them that somebody holds on purpose.
+	Held []string
+	// KeptSince is since when one of the others has been waiting, if that is longer than
+	// OverdueAfter.
+	KeptSince time.Time
+	// Unfinished are packages that dpkg has only partly, and Unmet says that the versions of
+	// installed packages do not go together. Both come from an installation that was cut off, and
+	// as long as there is an Unmet, Pending is not known and nothing else can be installed.
+	// OpUpdatesInstall finishes it, for which it needs Repair.
+	Unfinished []string
+	Unmet      bool
+	Repair     []Update
+	// RepairProblem is why it is not known what the repair needs, or "".
+	RepairProblem string
+	// Busy: packages are being installed or removed right now, so the rest is about to change.
+	Busy bool
+	// Script is what these packages run right now, or nil if that is not known.
+	Script *PackageScript
+
+	Refreshed time.Time // when all package lists were last read, zero if never
+	Tried     time.Time // when that was last tried
+	Problems  []SourceProblem
+
+	Sources []UpdateSource
+	// Security: those of Debian are installed by themselves.
+	Security bool
+	// Off says what keeps everything from being installed by itself.
+	Off []string
+	// Days are those to which the owner has limited that, and Only patterns of the only packages
+	// that he has it done for, in files of his own.
+	Days, Only []string
+	// Overdue are security updates of Debian that should have been installed by themselves long
+	// ago, see OverdueAfter, also by what the owner has set. OverdueSince is when the first one
+	// came.
+	Overdue      []string
+	OverdueSince time.Time
+	// Left are patterns of packages that the owner has left out in files of his own.
+	Left []string
+
+	Last *UpdatesRun // the last installation from the panel
+}
+
+// OverdueAfter is how long a security update of Debian can be pending without anything being wrong,
+// and OverdueAfterDays the same if the owner has them installed only on some days of the week.
+const (
+	OverdueAfter     = 3 * 24 * time.Hour
+	OverdueAfterDays = 8 * 24 * time.Hour
+)
+
+// PackageScript is a script of a package, or dpkg itself. As long as it does not end, nobody can
+// install anything.
+type PackageScript struct {
+	Package string // "" if that is not known
+	Command string
+	Waits   string // the command that it waits for, or ""
+	PID     string // "" if this is dpkg itself, which nobody should end
+	Since   time.Time
+}
+
+// SourceProblem says why the package list of a source could not be read or verified, or why its
+// key could not be renewed.
+type SourceProblem struct{ Source, Message string }
+
+// UpdateSource is a repository of ManualSources that the server has.
+type UpdateSource struct {
+	Name string
+	Host string
+	Auto bool // what the panel was told
+	// Really is what unattended-upgrades does. The owner may have changed that in files of
+	// his own. Pattern is then the one that lets it install from the repository, if there is
+	// one.
+	Really  bool
+	Pattern string
+	// Altered is a file of the repository that is gone or was changed, or "". The panel does
+	// not renew its key then. If that file does not say where the repository is, Host is
+	// empty and nothing else is known.
+	Altered string
+	// KeyEnds is when its key ends, or zero if that is not soon or a newer one will come.
+	// KeyProblem is why there is none.
+	KeyEnds    time.Time
+	KeyProblem string
+}
+
+// UpdatesRun is an installation of updates.
+type UpdatesRun struct {
+	Sources []string
+	Began   time.Time
+	Ended   time.Time // zero if it goes on or was cut off
+	Running bool
+	Error   string
+	Updates []Update // that it was about
+}
+
+// UpdatesInstall asks for the installation of those updates that somebody has seen. Without
+// Sources it only finishes what was cut off, see UpdatesList.Unfinished.
+type UpdatesInstall struct {
+	// ID tells one installation from another, see GoingOn.
+	ID string
+	// Sources are those whose updates are installed.
+	Sources []string
+	// Listed are all updates that were on the page, or without Sources the UpdatesList.Repair.
+	// Whatever else is pending or needed since then is not installed.
+	Listed []Update
+}
+
+// Check returns what is wrong with r.
+func (r UpdatesInstall) Check() error {
+	if len(r.ID) < 16 || len(r.ID) > 64 {
+		return errors.New("the installation needs an ID")
+	}
+	for _, c := range r.ID {
+		if (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			return errors.New("the ID of the installation has other characters than letters and digits")
+		}
+	}
+	if len(r.Sources) > 0 && len(r.Listed) == 0 {
+		return errors.New("it is missing what is to be updated")
+	}
+	for i, source := range r.Sources {
+		if !slices.Contains(ManualSources, source) && !slices.Contains([]string{SourceSecurity, SourceDebian, SourceOther}, source) {
+			return fmt.Errorf("there are no updates from %q", source)
+		}
+		if slices.Contains(r.Sources[:i], source) {
+			return fmt.Errorf("%s is there twice", source)
+		}
+	}
+	return nil
+}
+
+// UpdatesMode says whether updates of a source are installed by themselves.
+type UpdatesMode struct {
+	Source string // one of ManualSources
+	Auto   bool
+}
+
+// Check returns what is wrong with m.
+func (m UpdatesMode) Check() error {
+	if !slices.Contains(ManualSources, m.Source) {
+		return fmt.Errorf("automatic updates of %q cannot be turned off", m.Source)
+	}
+	return nil
 }
 
 // SSHStatus says where the SSH server is and who can log in apart from users with
@@ -20,7 +328,8 @@ type SSHStatus struct {
 	// Passwords and Root only tell what holds for all others. Nobody can say for whom
 	// they count: that can depend on the address of the client.
 	Exceptions []string
-	// Unclear means that the agent cannot tell whether there are Exceptions.
+	// Unclear means that the agent cannot tell whether there are Exceptions, or whether the server
+	// is Stale.
 	Unclear bool
 	// Broken means that the server cannot read its configuration, so nothing else is known.
 	Broken bool

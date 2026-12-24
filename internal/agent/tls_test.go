@@ -1632,3 +1632,32 @@ func TestCheckingACertificateChangesNothing(t *testing.T) {
 		t.Error("a site that does not exist")
 	}
 }
+
+func TestCertificateList(t *testing.T) {
+	s := newTLS(t)
+	if list, err := s.listCertificates(t.Context(), struct{}{}, nil); err != nil || len(list.Certificates) != 0 {
+		t.Errorf("without a site: %+v, %v", list, err)
+	}
+	spec := leSite(t, "a.test")
+	s.records["a.test"] = ownAddress
+	s.apply(spec)
+	s.apply(staticSite(t, "b.test"))
+	off := staticSite(t, "off.test")
+	off.Enabled = false
+	s.apply(off)
+	s.write(PanelVhost, "")
+	list, err := s.listCertificates(t.Context(), struct{}{}, nil)
+	if err != nil || len(list.Certificates) != 3 {
+		t.Fatalf("%+v, %v", list, err)
+	}
+	panel, a, b := list.Certificates[0], list.Certificates[1], list.Certificates[2]
+	if panel.Site != nil || !panel.NotAfter.IsZero() {
+		t.Errorf("the panel, which has none: %+v", panel)
+	}
+	if *a.Site != spec.Domain || a.SelfSigned || !a.NotAfter.After(s.now()) {
+		t.Errorf("a: %+v", a)
+	}
+	if !b.SelfSigned || b.NotAfter.IsZero() {
+		t.Errorf("b: %+v", b)
+	}
+}

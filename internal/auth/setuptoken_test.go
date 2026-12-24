@@ -117,6 +117,8 @@ func TestRefusedSetupKeepsTheLink(t *testing.T) {
 		{"", goodPassword, code, ErrInvalidLogin},
 		{"two words", goodPassword, code, ErrInvalidLogin},
 		{"-flag", goodPassword, code, ErrInvalidLogin},
+		{"Root", goodPassword, code, ErrInvalidLogin}, // the audit log would not tell them apart
+		{"panel", goodPassword, code, ErrInvalidLogin},
 		{"second", "short", code, ErrPasswordLength},
 		{"second", goodPassword, "000000", ErrSetupCode},
 		{"second", goodPassword, "", ErrSetupCode},

@@ -154,14 +154,8 @@ func (r Repo) Host() string {
 // indexed reports whether apt has a downloaded Release file of the repository,
 // which it keeps only after checking the signature.
 func (r Repo) indexed() bool {
-	_, rest, _ := strings.Cut(r.URI, "://")
-	name := strings.ReplaceAll(strings.TrimSuffix(rest, "/"), "/", "_") + "_dists_" + r.Suite
-	for _, file := range []string{"_InRelease", "_Release"} {
-		if _, err := os.Stat(filepath.Join(listsDir, name+file)); err == nil {
-			return true
-		}
-	}
-	return false
+	_, err := r.releaseFile()
+	return err == nil
 }
 
 // EnsureRepo adds repo to apt, or brings it up to date: the keyring holds the
@@ -177,10 +171,23 @@ func (r Repo) indexed() bool {
 // A key that expires within 180 days is downloaded again. If that does not give
 // a working repository, the present keyring stays and only a warning is logged.
 func EnsureRepo(ctx context.Context, r sysrun.Runner, repo Repo, p rpc.Progress) error {
-	if err := ensureRepo(ctx, r, repo, newWaiter(p)); err != nil {
-		return fmt.Errorf("repository %s: %w", repo.Name, err)
+	_, err := RenewRepo(ctx, r, repo, p)
+	return err
+}
+
+// Key says how long the key of a repository works, for one that ends within 180 days.
+type Key struct {
+	Ends    time.Time // zero if it works for longer
+	Problem string    // why there is no newer one
+}
+
+// RenewRepo is EnsureRepo for a caller who warns before a key ends.
+func RenewRepo(ctx context.Context, r sysrun.Runner, repo Repo, p rpc.Progress) (Key, error) {
+	key, err := ensureRepo(ctx, r, repo, newWaiter(p))
+	if err != nil {
+		return key, fmt.Errorf("repository %s: %w", repo.Name, err)
 	}
-	return nil
+	return key, nil
 }
 
 // file is a file of a repository as it is and as it should be; nil is none.
@@ -192,17 +199,17 @@ type file struct {
 
 func (f file) changed() bool { return !bytes.Equal(f.old, f.want) || f.hidden }
 
-func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo, w *waiter) error {
+func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo, w *waiter) (key Key, err error) {
 	if _, err := os.Stat(gpgPath); errors.Is(err, fs.ErrNotExist) {
 		if err := w.install(ctx, r, []string{"gnupg"}); err != nil {
-			return err
+			return key, err
 		}
 	} else if err != nil {
-		return err
+		return key, err
 	}
 	gpg, err := newGPG(r)
 	if err != nil {
-		return err
+		return key, err
 	}
 	defer gpg.close()
 
@@ -211,7 +218,7 @@ func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo, w *waiter) erro
 	source := file{path: repo.sourcePath(), want: repo.source()}
 	for _, f := range []*file{&ring, &preferences, &source} {
 		if f.old, err = readOptional(f.path); err != nil {
-			return err
+			return key, err
 		}
 		if info, err := os.Stat(f.path); err == nil {
 			f.hidden = info.Mode().Perm()&0o444 != 0o444
@@ -223,11 +230,13 @@ func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo, w *waiter) erro
 	if ring.old != nil {
 		keys, expires, err := gpg.keys(ctx, ring.old)
 		if err != nil && ctx.Err() != nil {
-			return ctx.Err()
+			return key, ctx.Err()
 		}
 		if err == nil && onlyPinned(keys, repo) {
 			usable = expires.IsZero() || time.Until(expires) > 0
-			due = !expires.IsZero() && time.Until(expires) < renewBefore
+			if due = !expires.IsZero() && time.Until(expires) < renewBefore; due {
+				key.Ends = expires
+			}
 		}
 	}
 
@@ -237,11 +246,13 @@ func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo, w *waiter) erro
 		switch {
 		case err == nil:
 			ring.want = fresh
+			key.Problem = "the repository has not published a newer one"
 		case ctx.Err() != nil:
-			return ctx.Err()
+			return key, ctx.Err()
 		case !usable:
-			return err
+			return key, err
 		default:
+			key.Problem = shorten(err.Error())
 			slog.Warn("keeping the present repository key, which expires soon", "repository", repo.Name, "error", err)
 		}
 	}
@@ -250,7 +261,7 @@ func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo, w *waiter) erro
 	indexed := repo.indexed()
 	// With a key that has expired, only a download tells whether apt still works.
 	if usable && !ring.changed() && !configChanged && indexed {
-		return checkSources(ctx, r)
+		return key, checkSources(ctx, r)
 	}
 
 	var txn sysrun.Txn
@@ -274,18 +285,25 @@ func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo, w *waiter) erro
 	unverified := err != nil
 	if err == nil {
 		if err = checkSources(ctx, r); err == nil {
-			return nil
+			if ring.changed() {
+				_, expires, err := gpg.keys(ctx, ring.want)
+				if key.Ends = expires; err != nil || expires.IsZero() || time.Until(expires) >= renewBefore {
+					key = Key{}
+				}
+			}
+			return key, nil
 		}
 	}
 	if rollback := txn.Rollback(); rollback != nil {
-		return errors.Join(err, rollback)
+		return key, errors.Join(err, rollback)
 	}
 	// Only the key was renewed, so what worked before works again.
 	if unverified && usable && !configChanged && indexed && ctx.Err() == nil {
 		slog.Warn("keeping the present repository key: the new one does not work", "repository", repo.Name, "error", err)
-		return checkSources(ctx, r)
+		key.Problem = shorten("the new one does not work: " + err.Error())
+		return key, checkSources(ctx, r)
 	}
-	return err
+	return key, err
 }
 
 // verify downloads the index of this one source. A plain "apt-get update" exits

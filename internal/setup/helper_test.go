@@ -123,6 +123,7 @@ type host struct {
 	jails     []string // of fail2ban that are missing until it starts again
 	lostRepos []string // that apt does not use
 	upgrades  string   // what another file sets for them
+	noDebian  bool     // somebody has cleared what Debian lets unattended-upgrades install
 	jailsOff  []string // by the owner
 	rejects   bool     // the policy of the firewall is his
 	crashing  string   // a service that fails again and again
@@ -255,6 +256,7 @@ func (h *host) start(root string) {
 		return nil
 	}
 	h.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error { return change() }
+	h.spareMariaDB = h.exclusively
 	h.nameOwner = func(_ sysrun.Runner, name ident.Domain) (string, error) { return h.owned[name.String()], nil }
 	h.certify = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) (bool, string, error) {
 		if h.trust != "" {
@@ -573,7 +575,23 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		}
 		return ok(strings.Join(hosts, "\n") + "\n")
 	case "/usr/bin/apt-config":
-		conf := h.optional(updatesConf)
+		// All of its files, as "apt-config dump" shows them.
+		var b strings.Builder
+		list := ""
+		for line := range strings.Lines(h.debianUpdates() + h.optional(apt.AutomaticConf) + h.optional("/etc/apt/apt.conf.d/99mine")) {
+			line = strings.TrimSpace(line)
+			switch name, begins := strings.CutSuffix(line, " {"); {
+			case begins:
+				list = name
+			case line == "};":
+				list = ""
+			case list != "" && strings.HasPrefix(line, `"`):
+				fmt.Fprintf(&b, "%s:: %s\n", list, line)
+			default:
+				b.WriteString(line + "\n")
+			}
+		}
+		conf := b.String()
 		if h.upgrades != "" {
 			conf = strings.Replace(conf, `Unattended-Upgrade "1"`, `Unattended-Upgrade "`+h.upgrades+`"`, 1)
 		}
@@ -961,3 +979,11 @@ func (h *host) stored() *firewalltest.Ufw {
 
 // kernel returns the rules as "iptables -S" prints them.
 func (h *host) kernel(ipv6 bool) string { return h.stored().Kernel(ipv6, h.unloaded) }
+
+// debianUpdates is what Debian has unattended-upgrades install.
+func (h *host) debianUpdates() string {
+	if h.noDebian {
+		return ""
+	}
+	return "Unattended-Upgrade::Origins-Pattern {\n\t\"origin=Debian,codename=${distro_codename}-security,label=Debian-Security\";\n};\n"
+}

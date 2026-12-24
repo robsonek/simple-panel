@@ -124,8 +124,8 @@ Lista wynika z konfiguracji jedynego serwera produkcyjnego na `berth`:
 
 ## Aktualizacje
 
-- `unattended-upgrades` obejmuje poprawki bezpieczeństwa Debiana oraz Sury, nginx.org, MariaDB i repozytorium panelu. Zasady wykluczania metapakietów są przeniesione z `berth`. Dla każdego źródła można włączyć tryb ręczny.
-- Panel sprawdza dostępność aktualizacji co kilka godzin i pokazuje je z przyciskiem natychmiastowej instalacji.
+- `unattended-upgrades` obejmuje poprawki bezpieczeństwa Debiana oraz Sury, nginx.org, MariaDB i repozytorium panelu. Zasady wykluczania metapakietów są przeniesione z `berth`. Dla Sury, nginx.org, MariaDB i repozytorium panelu można włączyć tryb ręczny: aktualizacje z tego źródła czekają wtedy na kliknięcie, a panel stale o tym ostrzega. Poprawek bezpieczeństwa Debiana nie da się wyłączyć z panelu. Własne pliki apt właściciela mają pierwszeństwo, a panel pokazuje, co z nich wynika.
+- Panel sprawdza dostępność aktualizacji co 6 godzin i pokazuje je z przyciskiem natychmiastowej instalacji dla każdego źródła. Instalacja działa jako osobna usługa, więc przeżywa restart panelu, zachowuje zmienione pliki konfiguracji i niczego nie usuwa. Raz dziennie agent odnawia przypięte klucze repozytoriów.
 - Jeśli Sury przestanie działać, strony na PHP 8.4 można przełączyć na pakiety z Debiana. W pierwszym etapie to opisana procedura, nie przycisk.
 - Pakiety panelu podpisuje klucz trzymany poza serwerem z repozytorium i poza CI. Aktualizacja panelu nie przerywa działania stron.
 - CI sprawdza podatności zależności Go i bibliotek frontendu codziennie. Poprawka bezpieczeństwa Go lub biblioteki oznacza nowe wydanie panelu.

@@ -287,25 +287,6 @@ func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 	return problems, nil
 }
 
-func (s *Setup) resultUpdates(ctx context.Context) ([]string, error) {
-	problems, err := s.unitProblems(ctx, updateTimers...)
-	if err != nil {
-		return nil, err
-	}
-	out, err := s.command(ctx, "/usr/bin/apt-config", "dump")
-	if err != nil {
-		return nil, err
-	}
-	for _, setting := range []string{"APT::Periodic::Enable", "APT::Periodic::Update-Package-Lists", "APT::Periodic::Unattended-Upgrade"} {
-		// A number of days, "12h" and "always" are other ways to turn it on.
-		m := regexp.MustCompile(`(?m)^` + setting + ` "([^"]*)";`).FindStringSubmatch(out)
-		if m == nil || m[1] == "" || strings.Trim(m[1], "0") == "" {
-			problems = append(problems, s.changed("updates "+setting, fmt.Sprintf("there are no automatic security updates, because /etc/apt/apt.conf or another file in /etc/apt/apt.conf.d turns %s off", setting))...)
-		}
-	}
-	return problems, nil
-}
-
 func (s *Setup) resultWeb(ctx context.Context) ([]string, error) {
 	problems, err := s.unitProblems(ctx, nginxUnit)
 	if err != nil {

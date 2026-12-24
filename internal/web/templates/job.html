@@ -41,6 +41,7 @@
     {{- end}}</p>{{end}}
     {{if and .PHP (not .Active)}}<p class="job-next"><a class="btn btn-primary" href="/php">Go to PHP</a></p>{{end}}
     {{if and .Firewall (not .Active)}}<p class="job-next"><a class="btn btn-primary" href="/firewall">Go to the firewall</a></p>{{end}}
+    {{if and .Server (not .Active)}}<p class="job-next"><a class="btn btn-primary" href="/server">Go to the server</a></p>{{end}}
     {{if .DeletedSite}}<p class="job-next"><a class="btn btn-primary" href="/sites">Go to all sites</a></p>{{end}}
   </div>
   <div class="card-body">

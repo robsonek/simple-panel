@@ -2,57 +2,39 @@ package setup
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"slices"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/apt"
 )
 
-// apt merges its lists over all files and takes the last of single values, so
-// this name has to sort after those of Debian: 20auto-upgrades and
-// 50unattended-upgrades.
-const updatesConf = "/etc/apt/apt.conf.d/52simple-panel-unattended-upgrades"
-
-// periodic turns the daily run on. A file that apt reads later can turn it off again,
-// which resultUpdates looks at.
-const periodic = `APT::Periodic::Enable "1";
-APT::Periodic::Update-Package-Lists "1";
-APT::Periodic::Unattended-Upgrade "1";
-`
-
-// panelSource is the source of the panel's own repository, which install.sh
-// writes.
-const panelSource = "/etc/apt/sources.list.d/simple-panel.sources"
-
-// updateOrigins are the repositories that unattended-upgrades installs from,
-// besides Debian's: also that of the panel, if the server has it.
-func (s *Setup) updateOrigins() ([]apt.Repo, error) {
-	data, err := os.ReadFile(s.at(panelSource))
-	if errors.Is(err, fs.ErrNotExist) {
-		return repositories, nil
-	}
+// updateOrigins are the repositories that unattended-upgrades can install from, besides
+// Debian's: also that of the panel, if the server has it. manual are the names of those that
+// wait for somebody, which is chosen in the panel.
+func (s *Setup) updateOrigins() (repos []apt.Repo, manual []string, err error) {
+	repos = slices.Clone(repositories)
+	panel, err := apt.ReadPanelRepo(s.at(apt.PanelSource))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	for line := range strings.Lines(string(data)) {
-		if uri, ok := strings.CutPrefix(strings.TrimSpace(line), "URIs: "); ok {
-			panel := apt.Repo{Origin: "simple-panel", Suite: "stable", URI: uri}
-			return append(slices.Clone(repositories), panel), nil
-		}
+	if panel != nil {
+		repos = append(repos, *panel)
 	}
-	return nil, fmt.Errorf("%s has no address of the repository; run install.sh again", panelSource)
+	manual, err = apt.ReadManual(s.at(apt.ManualPath))
+	return repos, manual, err
 }
 
 func (s *Setup) updates(ctx context.Context) error {
-	origins, err := s.updateOrigins()
-	if err != nil {
+	// The agent changes the same file when somebody chooses another mode.
+	var due bool
+	err := s.exclusively(ctx, s.run, func() error {
+		origins, manual, err := s.updateOrigins()
+		if err == nil {
+			due, err = s.put("updates", map[string][]byte{apt.AutomaticConf: apt.RenderAutomatic(origins, manual)})
+		}
 		return err
-	}
-	due, err := s.put("updates", map[string][]byte{updatesConf: append(apt.RenderOrigins(origins), periodic...)})
+	})
 	if err != nil {
 		return err
 	}
@@ -66,4 +48,44 @@ func (s *Setup) updates(ctx context.Context) error {
 		return nil
 	}
 	return s.done("updates")
+}
+
+func (s *Setup) resultUpdates(ctx context.Context) ([]string, error) {
+	problems, err := s.unitProblems(ctx, updateTimers...)
+	if err != nil {
+		return nil, err
+	}
+	automatic, err := apt.ReadAutomatic(ctx, s.run)
+	if err != nil {
+		return nil, err
+	}
+	const others = "/etc/apt/apt.conf or another file in /etc/apt/apt.conf.d"
+	for _, setting := range automatic.Off() {
+		problems = append(problems, s.changed("updates "+setting, fmt.Sprintf("there are no automatic security updates, because %s turns %s off", others, setting))...)
+	}
+	if !automatic.CoversSecurity() {
+		problems = append(problems, s.changed("updates security", fmt.Sprintf("the security updates of Debian are not installed by themselves, because %s leaves them out of Unattended-Upgrade::Origins-Pattern", others))...)
+	}
+	repos, manual, err := s.updateOrigins()
+	if err != nil {
+		return append(problems, err.Error()), nil
+	}
+	var left, waiting []string
+	for _, repo := range repos {
+		switch pattern, manual := automatic.Covers(repo), slices.Contains(manual, repo.Name); {
+		case manual && pattern != "":
+			problems = append(problems, s.changed("updates origin "+repo.Name, fmt.Sprintf("updates from the repositories of %s are installed by themselves nevertheless, although the panel was told to wait: %s has the pattern %q", repo.Name, others, pattern))...)
+		case manual:
+			waiting = append(waiting, repo.Name)
+		case pattern == "":
+			left = append(left, repo.Name)
+		}
+	}
+	if len(left) > 0 {
+		problems = append(problems, s.changed("updates origins", fmt.Sprintf("updates from the repositories of %s are not installed by themselves, because %s leaves them out", strings.Join(left, ", "), others))...)
+	}
+	if len(waiting) > 0 {
+		s.named["updates manual"] = fmt.Sprintf("updates from the repositories of %s wait until somebody installs them, security updates too. That was chosen in the panel, on the page Server, and can be changed there", strings.Join(waiting, ", "))
+	}
+	return problems, nil
 }

@@ -1,0 +1,512 @@
+package web
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// The dashboard is the first page after the login. It says what needs somebody, and where that
+// can be solved. The warnings about SSH are not here, because every page has them.
+
+const (
+	// soonExpired is how long before its end a certificate is warned about. Let's Encrypt
+	// renews its own long before that.
+	soonExpired = 14 * day
+
+	// staleLists is the age of the package lists from which on the panel warns.
+	staleLists = 3 * day
+
+	// firstBackup is how long a server can run without one. The timer is a daily one.
+	firstBackup = 48 * time.Hour
+
+	// longScript is how long a script of a package can run before the panel says so. Few need more
+	// than some minutes.
+	longScript = 30 * time.Minute
+
+	// longStart is how long a service can take to start before the panel says so.
+	longStart = 10 * time.Minute
+)
+
+// warning is something that needs somebody.
+type warning struct {
+	Kind        string // danger or warning
+	Title, Text string
+	Command     string // for the server, "" if there is none
+	Path, Link  string // where it can be solved, "" if only on the server
+	Section     string // of the page of the server that is about it, or ""
+}
+
+// The sections of the page of the server, by the IDs of their headings.
+const (
+	stateSection     = "state-title"
+	servicesSection  = "services-title"
+	updatesSection   = "updates-title"
+	automaticSection = "automatic-title"
+)
+
+// health is what the panel knows about the server right now. What is nil is not known.
+type health struct {
+	Warnings  []warning
+	Unchecked []string // what could not be checked
+	Reason    string   // why
+
+	Sites        []store.Site
+	Server       *api.ServerStatus
+	Services     *api.ServiceList
+	Updates      *api.UpdatesList
+	Backups      *api.BackupList
+	Certificates *api.TLSList
+}
+
+// ask has the agent answer something in the background. target stays nil without an answer.
+func ask[Resp any](ctx context.Context, s *server, all *sync.WaitGroup, op string, req any, target **Resp, problem *error) {
+	all.Go(func() {
+		resp, err := callAgent[Resp](ctx, s, op, req)
+		if err != nil {
+			*problem = err
+			return
+		}
+		*target = &resp
+	})
+}
+
+// health asks for everything at once, so it takes as long as the slowest answer.
+func (s *server) health(ctx context.Context) (*health, error) {
+	h := new(health)
+	var err error
+	if h.Sites, err = s.Store.Sites(ctx); err != nil {
+		return nil, err
+	}
+	var all sync.WaitGroup
+	problems := make([]error, 5)
+	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
+	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[1])
+	ask(ctx, s, &all, api.OpUpdatesList, struct{}{}, &h.Updates, &problems[2])
+	ask(ctx, s, &all, api.OpBackupList, api.BackupQuery{}, &h.Backups, &problems[3])
+	ask(ctx, s, &all, api.OpTLSList, struct{}{}, &h.Certificates, &problems[4])
+	all.Wait()
+	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates"} {
+		if problems[i] != nil {
+			h.Unchecked = append(h.Unchecked, name)
+			h.Reason = agentProblem(problems[i])
+		}
+	}
+	if h.Server != nil && len(h.Server.Disks)+len(h.Server.UnknownDisks) == 0 {
+		h.Unchecked = append(h.Unchecked, "the disks")
+		h.Reason = "The reason is in the log of the agent."
+	}
+
+	if h.Server != nil && len(h.Server.UnknownDisks) > 0 {
+		h.Unchecked = append(h.Unchecked, "the disk with "+enumerate(h.Server.UnknownDisks))
+		h.Reason = cmp.Or(h.Reason, "The reason is in the log of the agent.")
+	}
+
+	h.aboutServices(s.now())
+	h.aboutServer()
+	h.aboutBackups(s)
+	h.aboutCertificates(s.now())
+	h.aboutSites(s.now())
+	h.aboutUpdates(s.now())
+	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
+	return h, nil
+}
+
+func severity(w warning) int {
+	if w.Kind == "danger" {
+		return 0
+	}
+	return 1
+}
+
+func (h *health) warn(w warning) {
+	if w.Path == "/server" {
+		w.Link = "Go to the server"
+	}
+	h.Warnings = append(h.Warnings, w)
+}
+
+// site returns a site by its name, or nil.
+func (h *health) site(domain ident.Domain) *store.Site {
+	for i := range h.Sites {
+		if h.Sites[i].Spec.Domain == domain {
+			return &h.Sites[i]
+		}
+	}
+	return nil
+}
+
+func (h *health) aboutServices(now time.Time) {
+	if h.Services == nil {
+		return
+	}
+	for _, service := range h.Services.Services {
+		w := warning{Path: "/server", Section: servicesSection}
+		title := serviceTitle(service.ServiceRef)
+		_, without := serviceEffect(service.Name)
+		switch service.State {
+		case api.ServiceFailed, api.ServiceStopped:
+			w.Kind, w.Title, w.Text = "danger", title+" does not run", fmt.Sprintf("As long as that is so, %s.", without)
+		case api.ServiceOff:
+			w.Kind, w.Title, w.Text = "warning", title+" is turned off", fmt.Sprintf("Somebody has done that on the server. As long as that is so, %s.", without)
+		case api.ServiceRuns:
+			if !service.Disabled {
+				continue
+			}
+			w.Kind, w.Title, w.Text = "warning", title+" does not start again with the server", fmt.Sprintf("Somebody has turned it off, and it was started again since. After the next restart of the server, %s.", without)
+		case api.ServiceMissing:
+			if service.Instead != "" {
+				w.Kind, w.Title, w.Command = "warning", title+" was replaced by "+service.Instead, "sudo apt-get install cron"
+				w.Text = "Cron jobs of sites may run with it, but the panel cannot tell whether they do. To have the one back that it knows, run on the server:"
+				break
+			}
+			// The setup installs all of them, and a site has its own as long as it is enabled, so
+			// no other one is missing on purpose.
+			w.Kind, w.Title, w.Text = "danger", title+" is not installed", fmt.Sprintf("As long as that is so, %s. ", without)
+			if service.Site == nil {
+				w.Text += "The setup installs it again. Run on the server:"
+				w.Command = "sudo simple-panel setup"
+			} else if site := h.site(*service.Site); site != nil {
+				w.Text += "Apply the site again: that puts its files back."
+				w.Path, w.Link, w.Section = fmt.Sprintf("/sites/%d/server", site.ID), "Go to the site", ""
+			}
+		case api.ServiceStarting:
+			if service.Since.IsZero() || now.Sub(service.Since) < longStart {
+				continue
+			}
+			w.Kind, w.Title, w.Text = "danger", title+" does not come to the end of its start", fmt.Sprintf("As long as that is so, %s.", without)
+		default:
+			continue
+		}
+		h.warn(w)
+	}
+}
+
+func (h *health) aboutServer() {
+	if h.Server == nil {
+		return
+	}
+	for _, disk := range h.Server.Disks {
+		if disk.Percent < api.FullDisk {
+			continue
+		}
+		w := warning{Kind: "warning", Path: "/server", Section: stateSection, Title: fmt.Sprintf("The disk with %s is %d%% full", disk.Path, disk.Percent),
+			Text: "Once it is full, databases stop and uploads fail, and backups on this server stop a little before that. Delete what is not needed, or get a larger one. The page Backups has the command that keeps backups for a shorter time, which makes room at once."}
+		if disk.Percent >= 95 {
+			w.Kind = "danger"
+		}
+		h.warn(w)
+	}
+	if h.Server.Reboot != nil {
+		h.warn(warning{Kind: "warning", Path: "/server", Section: stateSection, Title: "The server has to be restarted", Text: rebootReason(h.Server.Reboot)})
+	}
+}
+
+// rebootReason says what waits for a restart of the server.
+func rebootReason(needed *api.RebootNeeded) string {
+	if len(needed.Packages) == 0 {
+		return "Updates that are installed only take effect after that."
+	}
+	return "These updates are installed, but only take effect after that: " + strings.Join(needed.Packages, ", ") + "."
+}
+
+func (h *health) aboutBackups(s *server) {
+	if h.Backups == nil {
+		return
+	}
+	add := func(kind, title, text string) {
+		h.warn(warning{Kind: kind, Title: title, Text: text, Path: "/backups", Link: "Go to the backups"})
+	}
+	if !h.Backups.Ready {
+		add("danger", "This server makes no backups", "What is lost or deleted cannot be had back.")
+		return
+	}
+	if h.Backups.Next.IsZero() {
+		add("danger", "No backup is scheduled", "Somebody has turned the timer off.")
+	}
+	remote := false
+	for _, p := range h.Backups.Places {
+		remote = remote || p.Name == api.BackupRemote
+		place := s.describePlace(p)
+		title := "Backups: " + place.Title
+		switch {
+		case place.Stale != "":
+			text := place.Stale
+			if p.Error != "" {
+				text += " The last attempt did not succeed: " + p.Error
+			}
+			add("danger", title, text)
+		case p.Error != "":
+			add("danger", title, "The last backup did not succeed: "+p.Error)
+		case p.LastRun.IsZero() && h.Server != nil && s.now().Sub(h.Server.Started) > firstBackup:
+			add("danger", title, "The server has been running for more than two days, but no backup was ever made here.")
+		}
+		if p.CheckError != "" {
+			add("danger", title, "The last check has found a problem, so backups there may be damaged: "+p.CheckError)
+		}
+		if p.ExpiryError != "" {
+			add("warning", title, "New backups are made, but no old one is deleted at present, so they need more and more space: "+sentenceEnd(p.ExpiryError))
+		}
+	}
+	if !remote {
+		add("warning", "The backups are only on this server", "If its disk breaks or somebody takes the server over, they are lost with the sites.")
+	}
+}
+
+func (h *health) aboutCertificates(now time.Time) {
+	if h.Certificates == nil {
+		return
+	}
+	for _, cert := range h.Certificates.Certificates {
+		w := warning{Kind: "danger"}
+		what := "The certificate of the panel"
+		if cert.Site != nil {
+			what = "The certificate of " + cert.Site.String()
+			if site := h.site(*cert.Site); site != nil {
+				w.Path, w.Link = fmt.Sprintf("/sites/%d/tls", site.ID), "Go to the certificate"
+			}
+		} else {
+			w.Command = "sudo simple-panel setup"
+		}
+		switch left := cert.NotAfter.Sub(now); {
+		case cert.NotAfter.IsZero():
+			w.Title, w.Text = strings.Replace(what, "The certificate of", "There is no certificate for", 1), "It is missing or cannot be read. Browsers refuse the connection."
+		case left <= 0:
+			w.Title, w.Text = what+" has expired", "Browsers warn everybody who opens it."
+		case h.waitsForLetsEncrypt(cert):
+			w.Kind = "warning"
+			w.Title, w.Text = cert.Site.String()+" has no trusted certificate", "It is to have one from Let's Encrypt, but still uses one that the server has signed itself, so browsers warn everybody who opens it. The page of the certificate says what is in the way."
+		case left < soonExpired:
+			w.Kind = "warning"
+			w.Title, w.Text = what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006"), "One from Let's Encrypt should have been renewed long before that. One that you have uploaded needs a new one from you."
+		default:
+			continue
+		}
+		h.warn(w)
+	}
+}
+
+func (h *health) waitsForLetsEncrypt(cert api.UsedCertificate) bool {
+	if cert.Site == nil || !cert.SelfSigned {
+		return false
+	}
+	site := h.site(*cert.Site)
+	return site != nil && site.Spec.TLS.Mode == api.TLSLetsEncrypt
+}
+
+func (h *health) aboutSites(now time.Time) {
+	for _, site := range h.Sites {
+		name, path := site.Spec.Domain.String(), fmt.Sprintf("/sites/%d", site.ID)
+		if site.Status() == store.SiteAttention {
+			h.warn(warning{Kind: "danger", Title: name + " needs attention", Text: "Its last change did not succeed, so the server may not have what the panel shows.", Path: path, Link: "Go to the site"})
+		}
+		if site.Spec.PHP == nil {
+			continue
+		}
+		if text := unsupported(site.Spec.PHP.Version, now); text != "" {
+			h.warn(warning{Kind: "warning", Title: name + " runs an old PHP", Text: text + " Choose a newer version.", Path: path + "/settings", Link: "Go to its settings"})
+		}
+	}
+}
+
+func (h *health) aboutUpdates(now time.Time) {
+	u := h.Updates
+	if u == nil {
+		return
+	}
+	addTo := func(section, kind, title, text string) {
+		h.warn(warning{Kind: kind, Title: title, Text: text, Path: "/server", Section: section})
+	}
+	add := func(kind, title, text string) { addTo(updatesSection, kind, title, text) }
+	automatic := func(kind, title, text string) { addTo(automaticSection, kind, title, text) }
+	if u.Unknown != "" {
+		add("warning", "The pending updates are not known", sentenceEnd(u.Unknown))
+	}
+	if len(u.Off) > 0 {
+		automatic("danger", "No updates are installed by themselves", "Security updates of Debian are not either. The reason: "+strings.Join(u.Off, "; ")+".")
+	} else if !u.Security {
+		automatic("danger", "Security updates of Debian are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out of Unattended-Upgrade::Origins-Pattern.")
+	}
+	if len(u.Overdue) > 0 && len(u.Off) == 0 && u.Security {
+		automatic("warning", "Security updates of Debian have been waiting since "+u.OverdueSince.UTC().Format("2 Jan 2006"),
+			"They should have been installed by themselves: "+some(u.Overdue)+". What keeps them from it is in /var/log/unattended-upgrades/unattended-upgrades.log on the server. The list of pending updates has a button that installs them now.")
+	}
+	if script := u.Script; script != nil && now.Sub(script.Since) > longScript {
+		title, text := "Work on packages has been going on since "+script.Since.UTC().Format("2 Jan 2006, 15:04 UTC"), "This is running: "+script.Command+"\n"
+		if script.Package != "" {
+			title = "A script of the package " + script.Package + " has been running since " + script.Since.UTC().Format("2 Jan 2006, 15:04 UTC")
+		}
+		if script.Waits != "" {
+			text += "It waits for: " + script.Waits + "\n"
+		}
+		w := warning{Kind: "warning", Path: "/server", Section: updatesSection, Title: title, Text: text + "Until it ends, nothing else can be installed, not even security updates. "}
+		if script.PID == "" {
+			w.Text += "Do not end dpkg itself: that leaves packages half installed. The log on the server may say more: /var/log/dpkg.log"
+		} else {
+			w.Text += "The installation then fails if somebody ends it, and the page of the server can finish that. If it hangs, end it on the server:"
+			w.Command = "sudo kill " + script.PID
+		}
+		h.warn(w)
+	}
+	if !u.KeptSince.IsZero() {
+		back := slices.DeleteFunc(slices.Clone(u.Kept), func(name string) bool { return slices.Contains(u.Held, name) })
+		add("warning", "Updates of "+some(back)+" are held back", "The first one has been waiting since "+u.KeptSince.UTC().Format("2 Jan 2006")+". Nobody installs them, not even if they are security updates, because they do not go together with what is installed, or others would have to be removed for them. The page of the server says how to look at that.")
+	}
+	for _, source := range u.Sources {
+		name := originName(source.Name)
+		switch {
+		case source.Host == "": // see below
+		case !source.Auto && source.Really:
+			automatic("warning", "Updates of "+name+" are installed by themselves nevertheless", fmt.Sprintf("The panel was told to let them wait, but a file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
+		case !source.Auto:
+			automatic("warning", "Updates of "+name+" wait for you", waitingUpdates(u, source.Name)+" Nothing from there is installed by itself, not even security updates, until you change that.")
+		case !source.Really && len(u.Off) == 0:
+			automatic("warning", "Updates of "+name+" are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out.")
+		}
+		switch {
+		case source.Altered != "" && source.Host == "":
+			automatic("warning", "The repository of "+name+" was changed", source.Altered+" does not say where the repository is, so the panel does not know its updates. If that was not on purpose, run install.sh again.")
+		case source.Altered != "":
+			h.warn(warning{Kind: "warning", Path: "/server", Section: automaticSection, Title: "The repository of " + name + " was changed", Command: "sudo simple-panel setup",
+				Text: fmt.Sprintf("%s is gone or has another content than the panel gives it, so the panel does not renew the key of the repository. If that was not on purpose, run this on the server:", source.Altered)})
+		case !source.KeyEnds.IsZero():
+			automatic("warning", "The key of the repository of "+name+" ends on "+source.KeyEnds.UTC().Format("2 Jan 2006"), "After that there are no updates from it, not even security updates. The panel looks for a newer one every day, but has none: "+sentenceEnd(source.KeyProblem))
+		}
+	}
+	for _, problem := range u.Problems {
+		title := "A list of packages cannot be read"
+		if problem.Source != "" {
+			title = "The repository " + sourceHost(u, problem.Source) + " cannot be read or verified"
+		}
+		add("warning", title, "There are no updates from it until that works again: "+sentenceEnd(problem.Message))
+	}
+	switch {
+	// If only some of them could not be read, that is said above.
+	case !u.Tried.IsZero() && now.Sub(u.Tried) > staleLists:
+		add("warning", "Updates have not been looked for since "+u.Tried.UTC().Format("2 Jan 2006"), "What is pending may therefore not be all.")
+	case u.Tried.IsZero() && h.Server != nil && now.Sub(h.Server.Started) > day:
+		add("warning", "Updates were never looked for", "What is pending may therefore not be all.")
+	}
+	if len(u.Unfinished) > 0 {
+		add("danger", "Packages are only half installed", strings.Join(u.Unfinished, ", ")+". Whatever needs them may not work. The page of the server can finish that.")
+	} else if u.Unmet {
+		add("danger", "The versions of some packages do not go together", "An installation was cut off between packages that need each other. Until that is finished, nothing else can be installed, not even security updates. The page of the server can finish it.")
+	}
+	if last := u.Last; last != nil && !last.Running {
+		if last.Ended.IsZero() {
+			add("danger", "The last installation of updates was cut off", "It began at "+last.Began.UTC().Format("2 Jan 2006, 15:04 UTC")+". Install the updates again: that finishes it.")
+		} else if last.Error != "" {
+			add("warning", "The last installation of updates did not succeed", sentenceEnd(last.Error))
+		}
+	}
+}
+
+// some names a few of many.
+func some(names []string) string {
+	const most = 5
+	if len(names) <= most {
+		return enumerate(names)
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:most], ", "), len(names)-most)
+}
+
+// waitingUpdates counts the updates of a source.
+func waitingUpdates(u *api.UpdatesList, source string) string {
+	if u.Unknown != "" || u.Unmet {
+		return "How many there are is not known right now."
+	}
+	n := 0
+	for _, update := range u.Pending {
+		if update.Source == source {
+			n++
+		}
+	}
+	if n == 0 {
+		return "There is none right now."
+	}
+	if n == 1 {
+		return "There is 1 now."
+	}
+	return fmt.Sprintf("There are %d now.", n)
+}
+
+// sentenceEnd makes sure that a text of somebody else ends like a sentence.
+func sentenceEnd(text string) string {
+	if text = strings.TrimSpace(text); text == "" || strings.HasSuffix(text, ".") {
+		return text
+	}
+	return text + "."
+}
+
+// updateSources are the sources of updates in the order of the pages, and what they are called.
+var updateSources = []struct{ name, title string }{
+	{api.SourceSecurity, "Debian (security)"},
+	{api.SourceDebian, "Debian"},
+	{api.SourceNginx, "nginx"},
+	{api.SourceSury, "PHP"},
+	{api.SourceMariaDB, "MariaDB"},
+	{api.SourcePanel, "this panel"},
+	{api.SourceOther, "other repositories"},
+}
+
+func originName(name string) string {
+	for _, source := range updateSources {
+		if source.name == name {
+			return source.title
+		}
+	}
+	return name // the host of one that the panel does not know
+}
+
+// sourceHost is originName with the address, for a message about the repository.
+func sourceHost(u *api.UpdatesList, name string) string {
+	for _, source := range u.Sources {
+		if source.Name == name {
+			return fmt.Sprintf("of %s (%s)", originName(name), source.Host)
+		}
+	}
+	return name
+}
+
+// dashboard is the data of the page.
+type dashboard struct {
+	*health
+	Calm   bool // nothing needs anybody, not even SSH, and everything was checked
+	Jobs   []store.Job
+	Backup time.Time // the last complete one, zero if there is none or it is not known
+}
+
+const shownJobs = 5
+
+func (s *server) home(w http.ResponseWriter, r *http.Request) error {
+	h, err := s.health(r.Context())
+	if err != nil {
+		return err
+	}
+	view := dashboard{health: h, Calm: len(h.Warnings) == 0 && len(h.Unchecked) == 0 && h.Server != nil && !sshNeedsAttention(h.Server.SSH)}
+	if view.Jobs, err = s.Store.RecentJobs(r.Context(), shownJobs); err != nil {
+		return err
+	}
+	if h.Backups != nil {
+		for _, place := range h.Backups.Places {
+			if place.LastSuccess.After(view.Backup) {
+				view.Backup = place.LastSuccess
+			}
+		}
+	}
+	return s.render(w, r, http.StatusOK, "dashboard", "Dashboard", view)
+}
+
+// sshNeedsAttention reports whether the layout shows a warning about SSH.
+func sshNeedsAttention(ssh api.SSHStatus) bool {
+	return ssh.Passwords || ssh.Root || len(ssh.Exceptions) > 0 || ssh.Unclear || ssh.Stale || ssh.Broken
+}

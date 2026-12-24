@@ -416,8 +416,15 @@ func attr(n *html.Node, name string) string {
 }
 
 // audited returns the audit log as "actor action target addr result" lines, the
-// oldest first.
+// oldest first, without how jobs have ended.
 func (p *panel) audited() []string {
+	p.t.Helper()
+	return slices.DeleteFunc(p.allAudited(), jobOutcome.MatchString)
+}
+
+var jobOutcome = regexp.MustCompile(` \|  \| job [0-9]+ [a-z]+$`)
+
+func (p *panel) allAudited() []string {
 	p.t.Helper()
 	entries, err := p.Store.ListAudit(context.Background(), 0, 1000)
 	if err != nil {

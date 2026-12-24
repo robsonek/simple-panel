@@ -25,7 +25,7 @@ const (
 )
 
 // repositories are those of upstream projects that the server gets packages from.
-var repositories = []apt.Repo{apt.Sury, apt.Nginx, apt.MariaDB}
+var repositories = apt.Upstream
 
 func (s *Setup) repositories(ctx context.Context) error {
 	for _, repo := range repositories {
@@ -183,7 +183,7 @@ func (s *Setup) mariadb(ctx context.Context) error {
 		}
 	}
 	if on && due {
-		if err := s.restart(ctx, mariadbUnit); err != nil {
+		if err := s.spareMariaDB(ctx, s.run, func() error { return s.restart(ctx, mariadbUnit) }); err != nil {
 			return err
 		}
 	}

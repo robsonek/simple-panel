@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -102,6 +103,77 @@ func TestInterruptRunningJobs(t *testing.T) {
 		if err != nil || job.Status != want || job.FinishedAt.IsZero() != (want == JobQueued) {
 			t.Errorf("job %d: %+v, %v", id, job, err)
 		}
+	}
+}
+
+// The entry about a request does not say what became of it, and the job is deleted long before.
+func TestTheAuditLogHasTheOutcomeOfJobs(t *testing.T) {
+	s := openTemp(t)
+	s.mustExec(t, "INSERT INTO users (id, login, password_hash, totp_secret, totp_last_step, created_at) VALUES (7, 'admin', 'h', x'00', 0, 0)")
+	for _, actor := range []int64{7, 0, 7} {
+		if _, err := s.CreateJob(t.Context(), NewJob{Op: "op", Title: "Do it", ActorID: actor}, testTime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.mustExec(t, "UPDATE jobs SET status = 'running'")
+	if err := s.FinishJob(t.Context(), 1, JobFailed, "a detail that stays with the job", testTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishJob(t.Context(), 2, JobSucceeded, "", testTime); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InterruptRunningJobs(t.Context(), testTime); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := s.ListAudit(t.Context(), 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range slices.Backward(entries) {
+		got = append(got, strings.Join([]string{e.Actor, e.Action, e.Target, e.Addr, e.Result}, "|"))
+	}
+	if want := []string{"admin|op|Do it||job 1 failed", "panel|op|Do it||job 2 succeeded", "admin|op|Do it||job 3 interrupted"}; !slices.Equal(got, want) {
+		t.Errorf("audit log %q, want %q", got, want)
+	}
+}
+
+func TestAJobThatGoesOnKeepsItsStartAndItsLog(t *testing.T) {
+	s := openTemp(t)
+	ctx := t.Context()
+	first, second := createJob(t, s, "first"), createJob(t, s, "second")
+	again := func(step string, resume func() error) {
+		t.Helper()
+		if err := resume(); err != nil {
+			t.Fatal(err)
+		}
+		job, log, err := s.JobWithLog(ctx, first)
+		if err != nil || job.Status != JobQueued || !job.StartedAt.Equal(testTime) || len(log) != 1 {
+			t.Errorf("%s: %+v, %v, %v", step, job, log, err)
+		}
+		if job, err := s.ClaimJob(ctx, testTime.Add(time.Hour)); err != nil || job.ID != first || !job.StartedAt.Equal(testTime) {
+			t.Errorf("%s: claimed %+v, %v", step, job, err)
+		}
+	}
+	if _, err := s.ClaimJob(ctx, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendJobLog(ctx, first, testTime, "a line"); err != nil {
+		t.Fatal(err)
+	}
+	again("the agent has stopped", func() error { return s.ResumeJob(ctx, first) })
+	again("the panel has stopped", func() error {
+		n, err := s.InterruptRunningJobs(ctx, testTime, "another", "first")
+		if n != 0 {
+			t.Errorf("%d interrupted", n)
+		}
+		return err
+	})
+	if err := s.ResumeJob(ctx, second); err == nil {
+		t.Error("a job that does not run was resumed")
+	}
+	if entries, err := s.ListAudit(ctx, 0, 10); err != nil || len(entries) > 0 {
+		t.Errorf("nothing has ended, but the audit log has %+v, %v", entries, err)
 	}
 }
 

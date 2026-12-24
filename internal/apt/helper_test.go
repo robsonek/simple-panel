@@ -52,6 +52,7 @@ func newSystem(t *testing.T) *system {
 	set(t, &sourcesDir, filepath.Join(dir, "sources"))
 	set(t, &listsDir, filepath.Join(dir, "lists"))
 	set(t, &preferencesDir, filepath.Join(dir, "preferences"))
+	set(t, &guardDir, t.TempDir())
 	set(t, &gpgPath, filepath.Join(dir, "gpg"))
 	set(t, &lockDelay, 0)
 	set(t, &indexDelay, 0)

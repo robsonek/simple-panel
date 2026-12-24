@@ -1,0 +1,42 @@
+{{define "content" -}}
+<p class="back"><a href="/server">Server</a></p>
+<h1>{{.Title}}</h1>
+{{with .Data -}}
+<form class="card card-body mb-3" method="get" action="/server/audit">
+  <div class="search-form">
+    {{template "field" (args "name" "q" "label" "Only entries with these words" "value" .Text "maxlength" 200 "autocomplete" "off" "optional" true
+      "hint" "For example a name, an address, a site or a result.")}}
+    <div class="mb-3"><button class="btn btn-primary">Search</button></div>
+  </div>
+</form>
+{{if .Rows -}}
+<div class="card">
+  <table class="table table-vcenter card-table list-table audit-table">
+    <caption class="visually-hidden">Entries of the audit log, the newest first</caption>
+    <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">On what</th><th scope="col">From</th><th scope="col">Result</th></tr></thead>
+    <tbody>
+    {{range .Rows -}}
+    <tr>
+      <td>{{template "time" .At}}</td>
+      <td class="audit-who">{{.Actor}}</td>
+      <td><code>{{.Action}}</code></td>
+      <td>{{.Target}}</td>
+      <td>{{if .Addr}}{{.Addr}}{{else if eq .Actor "root"}}on the server{{end}}</td>
+      <td>{{if .Job}}<a href="/jobs/{{.Job}}">{{.Result}}</a>{{else}}{{.Result}}{{end}}</td>
+    </tr>
+    {{end -}}
+    </tbody>
+  </table>
+</div>
+{{- else -}}
+<div class="card card-body"><p class="mb-0">{{if .Text}}No entry has this.{{else}}There are no entries.{{end}}</p></div>
+{{- end}}
+{{if or .Older .Paged -}}
+<nav class="btn-list mt-3" aria-label="Pages of the audit log">
+  {{if .Paged}}<a class="btn" href="/server/audit{{with .Text}}?q={{.}}{{end}}">Newest entries</a>{{end}}
+  {{with .Older}}<a class="btn" href="{{.}}">Older entries</a>{{end}}
+</nav>
+{{- end}}
+<p class="note">Entries stay for a year at least. What was typed into a wrong field is never here, because it can be a password. For what root does on the server, only the commands of the panel are recorded.</p>
+{{- end}}
+{{- end}}

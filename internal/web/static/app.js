@@ -46,6 +46,19 @@
 		}
 	});
 
+	// All pages show UTC, like the logs and the messages of jobs. Pointing at a time shows it in
+	// the time zone of the browser.
+	const localTimes = () => {
+		for (const time of document.querySelectorAll("time[datetime]:not([title])")) {
+			const at = new Date(time.dateTime);
+			if (!Number.isNaN(at.getTime())) {
+				time.title = "Here: " + at.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "long" });
+			}
+		}
+	};
+	document.addEventListener("DOMContentLoaded", localTimes);
+	document.addEventListener("htmx:afterSwap", localTimes);
+
 	// nginx counts every request with a wrong password of the gate, and five of them close the
 	// panel to this address. The panel itself never answers with 401. Once somebody has changed
 	// the password, a browser can go on sending the previous one, so after the first refusal no
