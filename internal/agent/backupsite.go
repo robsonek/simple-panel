@@ -712,11 +712,19 @@ func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, r *reposi
 		p("Not saved: " + plain(err))
 		return err
 	}
+	saved := func() time.Time { // what cannot be read does not count
+		state, err := a.loadBackupState()
+		if err != nil {
+			return time.Time{}
+		}
+		return state.place(r.place).Sites[domain.String()].LastSuccess
+	}
+	before := saved()
 	release, err := a.acquireWithin(ctx, siteLock(domain), siteTurn)
 	if errors.Is(err, context.DeadlineExceeded) {
 		// A restore and a deletion begin with a backup of their own.
 		err := skip(errors.New("another backup, a restore or the deletion of this site is still running"))
-		if state, stateErr := a.loadBackupState(); stateErr == nil && a.now().Sub(state.place(r.place).Sites[domain.String()].LastSuccess) < time.Hour {
+		if a.now().Sub(saved()) < time.Hour {
 			return nil
 		}
 		return err
@@ -731,6 +739,12 @@ func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, r *reposi
 	}
 	if acct, ok := accts.Users[ident.DeriveSiteUser(domain).String()]; !ok || acct.Domain != domain {
 		p("It was deleted meanwhile")
+		return nil
+	}
+	// That was maybe the last backup before the deletion, which goes on now. It has to stay the
+	// newest one, or the site would count as lost and not as deleted.
+	if saved().After(before) {
+		p("Another backup has saved it meanwhile")
 		return nil
 	}
 	if _, _, err := a.changingSite(ctx, domain); err != nil {

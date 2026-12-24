@@ -514,6 +514,38 @@ func TestRestoreAllWithNothingToDo(t *testing.T) {
 	}
 }
 
+// A backup of all sites waits while the last one of a site is made that is about to be deleted.
+// If it came between that and the deletion, the site would count as lost and come back.
+func TestNoBackupBetweenTheLastOneAndTheDeletion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, r, _ := backupServer(t)
+		s.now = time.Now
+		r.now = s.now
+		site := domain(t, "a.test")
+		release, err := s.acquire(t.Context(), siteLock(site))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan error)
+		go func() { ended <- s.RunBackups(t.Context(), quiet) }()
+		time.Sleep(10 * time.Second)
+		repos, err := s.repositories()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.backUpNow(t.Context(), site, api.BackupBeforeDeletion, repos, quiet); err != nil {
+			t.Fatal(err)
+		}
+		release()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+		if repo := r.repos[localAddress]; count(repo, "a.test") != 1 || repo.snapshots[0].Reason != api.BackupBeforeDeletion {
+			t.Errorf("snapshots %+v", repo.snapshots)
+		}
+	})
+}
+
 // "The newest one" is what somebody wants back who does not say more.
 func TestWhichBackupIsTheNewest(t *testing.T) {
 	s, r, _ := backupServer(t)
