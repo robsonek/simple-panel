@@ -1,0 +1,689 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// The cron jobs of a site are in the store of the panel, and every change goes
+// to the agent with all of them, as a job of the queue. The agent knows how they
+// ran.
+
+const (
+	cronVersionField = "cron_version" // see store.CronList.Version
+
+	// auditedCommand is how much of a command an entry of the audit log repeats,
+	// in characters.
+	auditedCommand = 200
+
+	cronChanged = "The cron jobs of this site were changed meanwhile, so nothing was done. What you typed is still in the form."
+)
+
+// cronPresets are the common schedules that a form offers.
+var cronPresets = []option{
+	{Value: "* * * * *", Label: "Every minute"},
+	{Value: "*/5 * * * *", Label: "Every 5 minutes"},
+	{Value: "*/15 * * * *", Label: "Every 15 minutes"},
+	{Value: "@hourly", Label: "Every hour"},
+	{Value: "@daily", Label: "Every day at midnight"},
+	{Value: "@weekly", Label: "Every Sunday at midnight"},
+	{Value: "@monthly", Label: "On the first day of every month"},
+}
+
+// describeSchedule says in words when a job runs, or returns "" for a schedule
+// that is not one of the common ones.
+func describeSchedule(c ident.CronExpr) string {
+	f := c.Fields()
+	if len(f) != 5 || f[3] != "*" {
+		return ""
+	}
+	number := func(s string) (int, bool) {
+		n, err := strconv.Atoi(s)
+		return n, err == nil
+	}
+	// A step is only even if it divides the hour or the day.
+	every := func(s string, of int) (int, bool) {
+		rest, ok := strings.CutPrefix(s, "*/")
+		n, isNumber := number(rest)
+		return n, ok && isNumber && n > 1 && of%n == 0
+	}
+	minute, hour, day, weekday := f[0], f[1], f[2], f[4]
+	m, oneMinute := number(minute)
+	h, oneHour := number(hour)
+	anyDay := day == "*" && weekday == "*"
+	switch {
+	case anyDay && hour == "*":
+		if minute == "*" {
+			return "Every minute"
+		}
+		if n, ok := every(minute, 60); ok {
+			return fmt.Sprintf("Every %d minutes", n)
+		}
+		if oneMinute && m == 0 {
+			return "Every hour"
+		}
+		if oneMinute {
+			return fmt.Sprintf("Every hour at minute %d", m)
+		}
+	case anyDay && oneMinute:
+		if n, ok := every(hour, 24); ok {
+			return fmt.Sprintf("Every %d hours at minute %d", n, m)
+		}
+	}
+	if !oneMinute || !oneHour {
+		return ""
+	}
+	at := fmt.Sprintf(" at %02d:%02d", h, m)
+	switch {
+	case anyDay:
+		return "Every day" + at
+	case day == "*":
+		if d, ok := number(weekday); ok {
+			return "Every " + time.Weekday(d%7).String() + at
+		}
+	case weekday == "*":
+		if d, ok := number(day); ok {
+			return fmt.Sprintf("Every month on day %d%s", d, at)
+		}
+	}
+	return ""
+}
+
+// visible makes text that a site or a command chose harmless to read: control
+// and formatting characters, which could hide or reorder text, are shown.
+func visible(data []byte) string {
+	var b strings.Builder
+	for len(data) > 0 {
+		r, size := utf8.DecodeRune(data)
+		data = data[size:]
+		switch {
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case r == '\r' && len(data) > 0 && data[0] == '\n': // the end of a line of Windows
+		case r < 0x20:
+			b.WriteRune('\u2400' + r) // a picture of the character
+		case r == 0x7f:
+			b.WriteRune('\u2421')
+		case unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp):
+			fmt.Fprintf(&b, "⟨U+%04X⟩", r)
+		default:
+			b.WriteRune(r) // bytes that are not UTF-8 become U+FFFD
+		}
+	}
+	return b.String()
+}
+
+var signalNames = map[int]string{1: "SIGHUP", 2: "SIGINT", 6: "SIGABRT", 9: "SIGKILL", 11: "SIGSEGV", 13: "SIGPIPE", 15: "SIGTERM"}
+
+func duration(d time.Duration) string {
+	switch s := int(d.Round(time.Second) / time.Second); {
+	case d < time.Second:
+		return "less than a second"
+	case s < 60:
+		return fmt.Sprintf("%d s", s)
+	case s < 3600:
+		return fmt.Sprintf("%d min %d s", s/60, s%60)
+	default:
+		return fmt.Sprintf("%d h %d min", s/3600, s/60%60)
+	}
+}
+
+// cronRun is what is known about the runs of a job, in words.
+type cronRun struct {
+	Outcome     statusLabel
+	Started     string // when the last run began, "" if unknown
+	Note        string // about the outcome
+	Next        string // when it starts next, "" if it does not
+	Problem     string
+	Running     bool
+	NotOnServer bool
+}
+
+// cronTime writes a time in the time zone of the server.
+func cronTime(t time.Time, zone *time.Location) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.In(zone).Format("2 Jan 2006, 15:04 MST")
+}
+
+func zoneOf(name string) *time.Location {
+	if loc, err := time.LoadLocation(name); err == nil {
+		return loc
+	}
+	return time.UTC
+}
+
+// describeRun describes the last run of a job that has this command now.
+func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cronRun {
+	run := &cronRun{Next: cronTime(s.Next, zone), Problem: s.Problem, Running: s.Running}
+	last := s.Last
+	if last != nil {
+		run.Started = cronTime(last.Start, zone)
+	}
+	label := func(text, class string) { run.Outcome = statusLabel{text, class} }
+	switch {
+	case s.Running && last != nil && last.End.IsZero() && run.Started != "":
+		label("Running since "+run.Started, "status-blue")
+		run.Started = ""
+	case s.Running:
+		label("Starting", "status-blue")
+		run.Started = ""
+	case last == nil:
+		label("Not run yet", "status-secondary")
+	case last.Error != "":
+		label("Could not run", "status-red")
+		run.Note = string(visible([]byte(last.Error)))
+	case last.End.IsZero():
+		label("Ended without a result", "status-orange")
+		run.Note = "The server may have restarted, or the job was stopped."
+	default:
+		took := ""
+		if !last.Start.IsZero() && !last.End.Before(last.Start) {
+			took = ", took " + duration(last.End.Sub(last.Start))
+		}
+		switch {
+		case last.Signal != 0:
+			name, ok := signalNames[last.Signal]
+			if !ok {
+				name = "signal " + strconv.Itoa(last.Signal)
+			}
+			label("Killed by "+name+took, "status-red")
+			if name == "SIGKILL" {
+				run.Note = "This happens when the job takes too much memory, or was stopped."
+			}
+		case last.ExitCode != 0:
+			meaning := map[int]string{126: " (not executable)", 127: " (command not found)"}[last.ExitCode]
+			label(fmt.Sprintf("Failed with exit code %d%s%s", last.ExitCode, meaning, took), "status-red")
+		default:
+			label("Succeeded"+took, "status-green")
+		}
+	}
+	if last != nil && last.Of != "" && last.Of != api.CronCommandID(command) {
+		run.Note = strings.TrimSpace(run.Note + " This was the command from before the last change.")
+	}
+	return run
+}
+
+// cronForm is the form for a job.
+type cronForm struct {
+	Preset, Schedule, Command string
+	Enabled                   bool
+	Errors                    map[string]string
+}
+
+// Presets returns the choices of the list of common schedules.
+func (f cronForm) Presets() []option {
+	options := []option{{Label: "Choose one, or write your own below", Selected: f.Preset == ""}}
+	for _, p := range cronPresets {
+		p.Selected = p.Value == f.Preset
+		options = append(options, p)
+	}
+	return options
+}
+
+func readCronForm(values url.Values) cronForm {
+	return cronForm{
+		Preset: values.Get("preset"), Schedule: strings.TrimSpace(values.Get("schedule")),
+		Command: strings.Trim(values.Get("command"), " "), Enabled: values.Has("enabled"),
+	}
+}
+
+// fill puts the form into a job. It returns false and says why at the fields if
+// it cannot.
+func (f *cronForm) fill(job *api.CronJob) bool {
+	f.Errors = map[string]string{}
+	schedule := f.Preset // a chosen one counts
+	if schedule == "" {
+		schedule = f.Schedule
+	}
+	parsed, err := ident.ParseCronExpr(schedule)
+	switch {
+	case schedule == "":
+		f.Errors["schedule"] = "Choose a schedule or write one."
+	case err != nil:
+		f.Errors["schedule"] = sentence(err)
+	}
+	switch err := ident.CheckCronCommand(f.Command); {
+	case f.Command == "":
+		f.Errors["command"] = "Enter a command."
+	case err != nil:
+		f.Errors["command"] = sentence(err)
+	}
+	if len(f.Errors) > 0 {
+		return false
+	}
+	job.Schedule, job.Command, job.Enabled = parsed, f.Command, f.Enabled
+	return true
+}
+
+// cronRow is a job of the list.
+type cronRow struct {
+	api.CronJob
+	Shown       string // the command, see visible
+	Description string
+	Run         *cronRun // nil if the agent has not told
+}
+
+func rowOf(job api.CronJob) cronRow {
+	return cronRow{CronJob: job, Shown: visible([]byte(job.Command)), Description: describeSchedule(job.Schedule)}
+}
+
+// cronTab is the data of the Cron tab and of the page of a job.
+type cronTab struct {
+	Jobs    []cronRow
+	Job     cronRow // of the page of a job
+	Version int64
+	Form    cronForm
+	Full    bool // no more jobs can be added
+
+	Dir     string // where the commands run
+	PHP     string // version of php, "" without PHP
+	Laravel string // the command of Laravel's scheduler
+	Zone    string
+
+	Unknown string     // why nothing is known about the runs
+	Problem string     // why no job starts by itself
+	Locked  string     // why the forms cannot be used
+	Pending *store.Job // that applies the jobs and has not ended
+	Failed  *store.Job // the one that applied them last, if it did not succeed
+	Reapply bool       // applying the jobs again would help
+	Wait    string     // to poll while Pending
+}
+
+// cronSiteOf returns the site that the path names and its jobs.
+func (s *server) cronSiteOf(r *http.Request) (store.Site, store.CronList, error) {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return site, store.CronList{}, err
+	}
+	list, err := s.Store.CronJobs(r.Context(), site.ID)
+	return site, list, err
+}
+
+// cronJobOf returns the job that the path names, which must be one of the site.
+func cronJobOf(r *http.Request, list store.CronList) (api.CronJob, error) {
+	id, err := strconv.ParseInt(r.PathValue("job"), 10, 64)
+	if i := slices.IndexFunc(list.Jobs, func(j api.CronJob) bool { return j.ID == id }); err == nil && i >= 0 {
+		return list.Jobs[i], nil
+	}
+	return api.CronJob{}, &statusError{http.StatusNotFound, "This cron job does not exist. It may have been deleted."}
+}
+
+// cronLock says why the jobs of a site cannot be changed, or returns "".
+func (s *server) cronLock(r *http.Request, site store.Site) string {
+	if site.Job.Op == api.OpSiteDelete && site.Status() == store.SiteWorking {
+		return "The site is being deleted, so its cron jobs cannot be changed any more."
+	}
+	return s.lockReason(r.Context(), site)
+}
+
+func (s *server) cronData(r *http.Request, site store.Site, list store.CronList, form cronForm) cronTab {
+	tab := cronTab{
+		Version: list.Version(), Form: form, Full: len(list.Jobs) >= api.MaxCronJobs,
+		Dir: path.Join(api.WebDir, site.Spec.Domain.String()), Locked: s.cronLock(r, site),
+	}
+	if php := site.Spec.PHP; php != nil {
+		tab.PHP = php.Version.String()
+		tab.Laravel = "php artisan schedule:run"
+		// With Deployer the release is behind the link current.
+		if strings.HasPrefix(site.Spec.PublicDir.String(), "current/") {
+			tab.Laravel = "php current/artisan schedule:run"
+		}
+	}
+	for _, job := range list.Jobs {
+		tab.Jobs = append(tab.Jobs, rowOf(job))
+	}
+	return tab
+}
+
+func (s *server) renderCron(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.CronList, notice string, form cronForm) error {
+	tab := s.cronData(r, site, list, form)
+	if apply := list.Apply; apply != nil {
+		switch apply.Status {
+		case store.JobQueued, store.JobRunning:
+			tab.Pending = apply
+			if r.Method == http.MethodGet {
+				tab.Wait = fmt.Sprintf("/sites/%d/cron/wait?job=%d", site.ID, apply.ID)
+			}
+		case store.JobSucceeded:
+		default:
+			tab.Failed, tab.Reapply = apply, true
+		}
+	}
+	state, err := callAgent[api.CronStatus](r.Context(), s, api.OpCronStatus, api.SiteRef{Domain: site.Spec.Domain})
+	if err != nil {
+		tab.Unknown = agentProblem(err) + " It is therefore not known how the jobs ran."
+	} else {
+		tab.Zone, tab.Problem = state.Zone, state.Problem
+		zone := zoneOf(state.Zone)
+		for i := range tab.Jobs {
+			j := slices.IndexFunc(state.Jobs, func(s api.CronJobStatus) bool { return s.ID == tab.Jobs[i].ID })
+			switch {
+			case j >= 0:
+				tab.Jobs[i].Run = describeRun(state.Jobs[j], tab.Jobs[i].Command, zone)
+			case tab.Pending == nil && site.Status() != store.SiteWorking:
+				tab.Jobs[i].Run = &cronRun{Outcome: statusLabel{"Not run yet", "status-secondary"}, NotOnServer: true}
+				tab.Reapply = true
+			}
+		}
+	}
+	return s.renderSite(w, r, status, "sites_cron", site, notice, tab)
+}
+
+func (s *server) siteCronPage(w http.ResponseWriter, r *http.Request) error {
+	site, list, err := s.cronSiteOf(r)
+	if err != nil {
+		return err
+	}
+	return s.renderCron(w, r, http.StatusOK, site, list, "", cronForm{Enabled: true})
+}
+
+// waitForCron loads the tab again once the job that applies the cron jobs has
+// ended.
+func (s *server) waitForCron(w http.ResponseWriter, r *http.Request) error {
+	id, err := strconv.ParseInt(r.Form.Get("job"), 10, 64)
+	if err != nil {
+		return store.ErrNotFound
+	}
+	job, _, err := s.Store.JobWithLog(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	if job.Status == store.JobQueued || job.Status == store.JobRunning {
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}
+	w.Header().Set("HX-Refresh", "true")
+	return nil
+}
+
+// cronConflict answers a form that cannot be used now with the current jobs.
+// What was typed stays in its form: that of a new job, or that of the edited one
+// on its own page.
+func (s *server) cronConflict(w http.ResponseWriter, r *http.Request, site store.Site, list store.CronList, notice string) error {
+	form := cronForm{Enabled: true}
+	if r.PostForm.Has("command") {
+		form = readCronForm(r.PostForm)
+		if r.PathValue("job") != "" {
+			job, err := cronJobOf(r, list)
+			if err != nil {
+				return err
+			}
+			return s.renderCronJob(w, r, http.StatusConflict, site, list, job, notice, form)
+		}
+	}
+	return s.renderCron(w, r, http.StatusConflict, site, list, notice, form)
+}
+
+// refuseCronForm answers a form that cannot be used now. It returns false if it
+// can.
+func (s *server) refuseCronForm(w http.ResponseWriter, r *http.Request, site store.Site, list store.CronList) (refused bool, err error) {
+	version, err := strconv.ParseInt(r.PostForm.Get(cronVersionField), 10, 64)
+	switch {
+	case err != nil || version != list.Version():
+		return true, s.cronConflict(w, r, site, list, cronChanged)
+	case s.cronLock(r, site) != "":
+		return true, s.cronConflict(w, r, site, list, "")
+	}
+	return false, nil
+}
+
+// cronQueued finishes a request that was to add this job to the queue, with what
+// the store or the queue returned: it records it and leads to its progress, or
+// answers the error. what tells the audit log about the change.
+func (s *server) cronQueued(w http.ResponseWriter, r *http.Request, op, what string, id int64, err error) error {
+	switch {
+	case errors.Is(err, store.ErrSiteBusy):
+		return siteBusy()
+	case errors.Is(err, store.ErrSiteChanged), errors.Is(err, store.ErrTooManyCronJobs):
+		site, list, readErr := s.cronSiteOf(r)
+		if readErr != nil {
+			return readErr
+		}
+		notice := cronChanged
+		if errors.Is(err, store.ErrTooManyCronJobs) {
+			notice = fmt.Sprintf("This site has %d jobs, the most it can have, so nothing was added.", api.MaxCronJobs)
+		}
+		return s.cronConflict(w, r, site, list, notice)
+	case err != nil:
+		s.audit(r, visitOf(r).session.Login, op, what, "not queued")
+		return err
+	}
+	s.Queue.Wake()
+	s.audit(r, visitOf(r).session.Login, op, what, fmt.Sprintf("queued as job %d", id))
+	http.Redirect(w, r, fmt.Sprintf("/jobs/%d", id), http.StatusSeeOther)
+	return nil
+}
+
+// auditedJob names a job and the start of its command for the audit log.
+func auditedJob(site store.Site, job api.CronJob, did string) string {
+	command := job.Command
+	if runes := []rune(command); len(runes) > auditedCommand {
+		command = string(runes[:auditedCommand]) + "…"
+	}
+	return fmt.Sprintf("%s job %d%s: %s", site.Spec.Domain, job.ID, did, command)
+}
+
+func cronTitle(site store.Site) string {
+	return "Change the cron jobs of " + site.Spec.Domain.String()
+}
+
+func (s *server) createCronJob(w http.ResponseWriter, r *http.Request) error {
+	site, list, err := s.cronSiteOf(r)
+	if err != nil {
+		return err
+	}
+	if refused, err := s.refuseCronForm(w, r, site, list); refused || err != nil {
+		return err
+	}
+	form := readCronForm(r.PostForm)
+	var job api.CronJob
+	if !form.fill(&job) {
+		return s.renderCron(w, r, http.StatusUnprocessableEntity, site, list, "", form)
+	}
+	job, id, err := s.Store.AddCronJob(r.Context(), site.ID, list.Version(), job, cronTitle(site), visitOf(r).session.UserID, time.Now())
+	return s.cronQueued(w, r, api.OpCronApply, auditedJob(site, job, " added"), id, err)
+}
+
+func (s *server) applyCronJobs(w http.ResponseWriter, r *http.Request) error {
+	site, list, err := s.cronSiteOf(r)
+	if err != nil {
+		return err
+	}
+	if refused, err := s.refuseCronForm(w, r, site, list); refused || err != nil {
+		return err
+	}
+	title := "Apply the cron jobs of " + site.Spec.Domain.String()
+	id, err := s.Store.ApplyCron(r.Context(), site.ID, list.Version(), title, visitOf(r).session.UserID, time.Now())
+	return s.cronQueued(w, r, api.OpCronApply, title, id, err)
+}
+
+func (s *server) renderCronJob(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.CronList, job api.CronJob, notice string, form cronForm) error {
+	tab := s.cronData(r, site, list, form)
+	tab.Job = rowOf(job)
+	return s.renderSitePage(w, r, status, "sites_cron_job", "sites_cron", site, notice, tab)
+}
+
+func (s *server) cronJobPage(w http.ResponseWriter, r *http.Request) error {
+	site, list, err := s.cronSiteOf(r)
+	if err != nil {
+		return err
+	}
+	job, err := cronJobOf(r, list)
+	if err != nil {
+		return err
+	}
+	form := cronForm{Schedule: job.Schedule.String(), Command: job.Command, Enabled: job.Enabled}
+	return s.renderCronJob(w, r, http.StatusOK, site, list, job, "", form)
+}
+
+// cronAction reads what a form about one job needs. ok is false if it has
+// answered.
+func (s *server) cronAction(w http.ResponseWriter, r *http.Request) (site store.Site, list store.CronList, job api.CronJob, ok bool, err error) {
+	if site, list, err = s.cronSiteOf(r); err != nil {
+		return
+	}
+	if job, err = cronJobOf(r, list); err != nil {
+		return
+	}
+	refused, err := s.refuseCronForm(w, r, site, list)
+	return site, list, job, !refused && err == nil, err
+}
+
+func (s *server) changeCronJob(w http.ResponseWriter, r *http.Request) error {
+	site, list, job, ok, err := s.cronAction(w, r)
+	if !ok {
+		return err
+	}
+	form := readCronForm(r.PostForm)
+	if !form.fill(&job) {
+		return s.renderCronJob(w, r, http.StatusUnprocessableEntity, site, list, job, "", form)
+	}
+	id, err := s.Store.UpdateCronJob(r.Context(), site.ID, list.Version(), job, cronTitle(site), visitOf(r).session.UserID, time.Now())
+	return s.cronQueued(w, r, api.OpCronApply, auditedJob(site, job, " changed"), id, err)
+}
+
+func (s *server) enableCronJob(w http.ResponseWriter, r *http.Request) error {
+	site, list, job, ok, err := s.cronAction(w, r)
+	if !ok {
+		return err
+	}
+	job.Enabled = r.PostForm.Get("enable") == "on"
+	did := " disabled"
+	if job.Enabled {
+		did = " enabled"
+	}
+	id, err := s.Store.UpdateCronJob(r.Context(), site.ID, list.Version(), job, cronTitle(site), visitOf(r).session.UserID, time.Now())
+	return s.cronQueued(w, r, api.OpCronApply, auditedJob(site, job, did), id, err)
+}
+
+func (s *server) runCronJob(w http.ResponseWriter, r *http.Request) error {
+	site, list, job, ok, err := s.cronAction(w, r)
+	if !ok {
+		return err
+	}
+	if !site.Spec.Enabled {
+		return s.renderCron(w, r, http.StatusConflict, site, list, "The site is disabled, so nothing was started.", cronForm{Enabled: true})
+	}
+	title := fmt.Sprintf("Run a cron job of %s now", site.Spec.Domain)
+	id, err := s.Queue.Enqueue(r.Context(), api.OpCronRun, api.CronStart{Site: site.Spec.Domain, ID: job.ID, Command: job.Command}, title, visitOf(r).session.UserID)
+	return s.cronQueued(w, r, api.OpCronRun, auditedJob(site, job, ""), id, err)
+}
+
+// stopCronJob ends the run of a job. The job stays scheduled.
+func (s *server) stopCronJob(w http.ResponseWriter, r *http.Request) error {
+	site, _, job, ok, err := s.cronAction(w, r)
+	if !ok {
+		return err
+	}
+	title := fmt.Sprintf("Stop a cron job of %s", site.Spec.Domain)
+	id, err := s.Queue.Enqueue(r.Context(), api.OpCronStop, api.CronRef{Site: site.Spec.Domain, ID: job.ID}, title, visitOf(r).session.UserID)
+	return s.cronQueued(w, r, api.OpCronStop, auditedJob(site, job, ""), id, err)
+}
+
+// prepareCronDeletion checks everything about a deletion except the code.
+func (s *server) prepareCronDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	site, _, job, ok, err := s.cronAction(w, r)
+	if !ok {
+		return "", false, err
+	}
+	return fmt.Sprintf("This deletes the cron job of %s with the schedule %s and the command %s. If it is running, it is stopped.",
+		site.Spec.Domain, job.Schedule, visible([]byte(job.Command))), true, nil
+}
+
+// deleteCronJob runs after prepareCronDeletion and with a valid code.
+func (s *server) deleteCronJob(w http.ResponseWriter, r *http.Request) error {
+	site, list, job, ok, err := s.cronAction(w, r)
+	if !ok {
+		return err
+	}
+	id, err := s.Store.DeleteCronJob(r.Context(), site.ID, list.Version(), job.ID, cronTitle(site), visitOf(r).session.UserID, time.Now())
+	return s.cronQueued(w, r, api.OpCronApply, auditedJob(site, job, " deleted"), id, err)
+}
+
+// cronOutputView is the last run of a job, for the "cron-output" block.
+type cronOutputView struct {
+	Poll      string // where the block is loaded from again, "" once nothing changes
+	Run       *cronRun
+	Output    string
+	Truncated bool
+	Unknown   string
+}
+
+func (s *server) cronOutputOf(r *http.Request, site store.Site, job api.CronJob) cronOutputView {
+	view := cronOutputView{}
+	poll := fmt.Sprintf("/sites/%d/cron/%d/output/view", site.ID, job.ID)
+	out, err := callAgent[api.CronOutput](r.Context(), s, api.OpCronOutput, api.CronRef{Site: site.Spec.Domain, ID: job.ID})
+	if err != nil {
+		view.Unknown, view.Poll = agentProblem(err)+" The output could not be read.", poll
+		return view
+	}
+	view.Run = describeRun(out.CronJobStatus, job.Command, zoneOf(out.Zone))
+	view.Output = visible(out.Output)
+	view.Truncated = out.Last != nil && out.Last.Truncated
+	if out.Running {
+		view.Poll = poll
+	}
+	return view
+}
+
+func (s *server) cronOutputPage(w http.ResponseWriter, r *http.Request) error {
+	site, list, err := s.cronSiteOf(r)
+	if err != nil {
+		return err
+	}
+	job, err := cronJobOf(r, list)
+	if err != nil {
+		return err
+	}
+	return s.renderSitePage(w, r, http.StatusOK, "sites_cron_output", "sites_cron", site, "", struct {
+		Job    cronRow
+		Output cronOutputView
+	}{rowOf(job), s.cronOutputOf(r, site, job)})
+}
+
+func (s *server) cronOutputBlock(w http.ResponseWriter, r *http.Request) error {
+	site, list, err := s.cronSiteOf(r)
+	if err != nil {
+		return err
+	}
+	job, err := cronJobOf(r, list)
+	if err != nil {
+		return err
+	}
+	return s.renderBlock(w, "sites_cron_output", "cron-output", s.cronOutputOf(r, site, job))
+}
+
+// cronSiteOfJob sets in view what a job of the queue leads back to, if it was
+// about cron jobs.
+func (s *server) cronSiteOfJob(r *http.Request, view *jobView) error {
+	var ref api.CronRef                                          // a CronApply has no ID
+	run := view.Op == api.OpCronRun || view.Op == api.OpCronStop // about one run
+	if !run && view.Op != api.OpCronApply {
+		return nil
+	}
+	if err := json.Unmarshal(view.Payload, &ref); err != nil {
+		return fmt.Errorf("job %d: %w", view.ID, err)
+	}
+	var err error
+	view.CronSite, err = s.siteNamed(r.Context(), ref.Site)
+	if view.CronSite != nil && run && view.Status == store.JobSucceeded {
+		view.CronRun = ref.ID
+	}
+	return err
+}

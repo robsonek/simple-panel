@@ -50,6 +50,7 @@ var siteTabs = []struct {
 	{"/php", "PHP", "sites_php", true},
 	{"/tls", "Certificate", "sites_tls", false},
 	{"/databases", "Databases", "sites_databases", false},
+	{"/cron", "Cron", "sites_cron", false},
 }
 
 // siteView is the data of a site's page.
@@ -72,6 +73,12 @@ func (v siteView) Deleting() bool { return v.Job.Op == api.OpSiteDelete }
 func (v siteView) Requested() bool { return v.Status() == store.SiteAttention }
 
 func (s *server) renderSite(w http.ResponseWriter, r *http.Request, status int, page string, site store.Site, notice string, tab any) error {
+	return s.renderSitePage(w, r, status, page, page, site, notice, tab)
+}
+
+// renderSitePage is renderSite for a page below a tab, whose template is name and
+// whose tab is that of page.
+func (s *server) renderSitePage(w http.ResponseWriter, r *http.Request, status int, name, page string, site store.Site, notice string, tab any) error {
 	view := siteView{Site: site, Page: page, Notice: notice, Tab: tab}
 	if site.Spec.PHP != nil {
 		view.Unsupported = unsupported(site.Spec.PHP.Version, s.now())
@@ -79,7 +86,7 @@ func (s *server) renderSite(w http.ResponseWriter, r *http.Request, status int, 
 	if r.Method == http.MethodGet { // to load the answer to a POST again would repeat that
 		view.Wait = waitURL(site)
 	}
-	return s.render(w, r, status, page, site.Spec.Domain.String(), view)
+	return s.render(w, r, status, name, site.Spec.Domain.String(), view)
 }
 
 // versionOf returns the version of the site that the form of a request was made

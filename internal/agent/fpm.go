@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +22,16 @@ func fpmSocket(user string) string   { return "/run/" + fpmUnit(user) + "/fpm.so
 func poolPath(user string) string    { return filepath.Join(fpmDir, user+".conf") }
 func servicePath(user string) string { return filepath.Join(unitDir, fpmUnit(user)+".service") }
 func socketPath(user string) string  { return filepath.Join(unitDir, fpmUnit(user)+".socket") }
+
+// sliceName is the slice of everything that runs as the user of a site.
+func sliceName(user string) string { return "sp-site-" + user + ".slice" }
+func slicePath(user string) string { return filepath.Join(unitDir, sliceName(user)) }
+
+// sliceFile is the same whether PHP or a cron job needs it.
+func sliceFile(domain ident.Domain, user string) file {
+	return file{path: slicePath(user), data: render("site.slice", struct{ Domain ident.Domain }{domain}), mode: 0o644}
+}
+
 func fpmProgram(version ident.PHPVersion) string {
 	return "/usr/sbin/php-fpm" + version.String()
 }
@@ -34,9 +43,9 @@ type fpmData struct {
 	api.PHPSpec
 	Domain                    ident.Domain
 	User, Unit, Socket, Pool  string
+	Slice                     string
 	Home, RunDir, LogDir, Log string
 	BodyMB                    int
-	Unreachable               []netip.Prefix
 }
 
 // fpmFiles are the pool configuration and the units of a PHP site. Only the
@@ -48,6 +57,7 @@ func fpmFiles(spec api.SiteSpec, gid int) (pool, service, socket file) {
 		Domain:  spec.Domain,
 		User:    user,
 		Unit:    fpmUnit(user),
+		Slice:   sliceName(user),
 		Socket:  fpmSocket(user),
 		Pool:    poolPath(user),
 		Home:    siteHome(spec.Domain),
@@ -55,8 +65,6 @@ func fpmFiles(spec api.SiteSpec, gid int) (pool, service, socket file) {
 		LogDir:  siteLogs(spec.Domain),
 		Log:     phpLog(spec.Domain),
 		BodyMB:  bodyMB(spec.PHP.UploadMB),
-
-		Unreachable: unreachable,
 	}
 	return file{path: poolPath(user), data: render("fpm.conf", data), mode: 0o640, gid: gid},
 		file{path: servicePath(user), data: render("fpm.service", data), mode: 0o644},
@@ -175,6 +183,25 @@ func (a *Agent) unitState(ctx context.Context, unit string) (unitState, error) {
 		properties[key] = value
 	}
 	return unitState{properties["ActiveState"], properties["SubState"], properties["UnitFileState"] == "enabled"}, nil
+}
+
+// showUnits returns properties of several units by name. Id has to be among the
+// properties.
+func (a *Agent) showUnits(ctx context.Context, properties string, units []string) (map[string]map[string]string, error) {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: append([]string{"show", "--property=" + properties}, units...)})
+	if err != nil {
+		return nil, withStderr(err)
+	}
+	shown := map[string]map[string]string{}
+	for block := range strings.SplitSeq(res.Stdout, "\n\n") {
+		of := map[string]string{}
+		for line := range strings.Lines(block) {
+			key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+			of[key] = value
+		}
+		shown[of["Id"]] = of
+	}
+	return shown, nil
 }
 
 // stockUnit is the PHP-FPM service that comes with a PHP package.

@@ -4,7 +4,8 @@
 //
 // A site consists of a system user, /var/www/<domain>, a virtual host of nginx
 // and, for PHP, an own PHP-FPM service. What was last applied is kept in
-// /etc/simple-panel/sites/<domain>.json. A site can have databases in MariaDB.
+// /etc/simple-panel/sites/<domain>.json. A site can have databases in MariaDB and
+// scheduled jobs, which cron starts as services of their own.
 package agent
 
 import (
@@ -54,6 +55,9 @@ const (
 	// customDir has a directory per domain with nginx directives that only root
 	// can add. The panel never writes there.
 	customDir = "/etc/nginx/simple-panel.d"
+
+	// crontabDir belongs to the cron daemon.
+	crontabDir = "/etc/cron.d"
 
 	nginxProgram = "/usr/sbin/nginx"
 	systemctl    = "/usr/bin/systemctl"
@@ -128,6 +132,11 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpDBDrop, exclusively(a, a.dropDatabase))
 	rpc.Handle(s, api.OpDBResetPassword, exclusivelyWithin(a, dbChangeWait, a.resetDatabasePassword))
 	rpc.HandleRead(s, api.OpDBList, a.listDatabases)
+	rpc.Handle(s, api.OpCronApply, exclusively(a, a.applyCron))
+	rpc.Handle(s, api.OpCronRun, exclusively(a, a.runCron))
+	rpc.Handle(s, api.OpCronStop, exclusively(a, a.stopCron))
+	rpc.HandleRead(s, api.OpCronStatus, a.cronStatus)
+	rpc.HandleRead(s, api.OpCronOutput, a.cronOutput)
 }
 
 // begin notes that an operation on a site runs, until end is called. The server
@@ -168,7 +177,7 @@ func (a *Agent) exists(path string) (bool, error) {
 //go:embed templates
 var templateFiles embed.FS
 
-var templates = template.Must(template.New("").Option("missingkey=error").Funcs(template.FuncMap{"pattern": regexp.QuoteMeta}).ParseFS(templateFiles, "templates/*.tmpl"))
+var templates = template.Must(template.New("").Option("missingkey=error").Funcs(template.FuncMap{"pattern": regexp.QuoteMeta, "unreachable": unreachableList}).ParseFS(templateFiles, "templates/*.tmpl"))
 
 // render fills in a template. The values are validated identifiers, numbers and
 // constants, so they need no escaping.

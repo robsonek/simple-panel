@@ -9,6 +9,8 @@ StartLimitIntervalSec=0
 Type=notify
 User=sp_general_test_b472a5
 Group=sp_general_test_b472a5
+# Shared with the cron jobs of the site.
+Slice=sp-site-sp_general_test_b472a5.slice
 # How PHP-FPM learns that systemd has opened its socket as descriptor 3.
 Environment=FPM_SOCKETS=/run/sp-fpm-sp_general_test_b472a5/fpm.sock=3
 ExecStart=/usr/sbin/php-fpm8.3 --nodaemonize --fpm-config /etc/simple-panel/fpm/sp_general_test_b472a5.conf
@@ -19,16 +21,23 @@ ExecReload=+/bin/kill -USR2 $MAINPID
 Restart=always
 RestartSec=1s
 TimeoutStopSec=5s
+# In the namespace below, PHP-FPM is process 1 and tells systemd so, which then writes "New
+# main PID 1 is the manager, refusing" to the journal at every start. That does no harm:
+# systemd knows the right number. PHP 7.4 and 8.0 also report "unknown child" in the log of
+# the site if a script leaves a process behind.
 TasksMax=1024
 # When memory runs out, this site has to go before nginx, MariaDB and the panel.
 MemoryMax=75%
-OOMScoreAdjust=500
+# When everybody wants to compute, all sites together get as much as all services of the
+# system, because they are in a slice of their own, and among them all are equal.
+CPUWeight=20
 # The panel, the database and maybe SSH have ports that everybody may listen on. While
 # one of them starts again, a site could take its place, or that of an application of
 # another site. Port 0 is not affected: programs that connect to others need it.
 SocketBindDeny=1-65535
 # As for nginx: here clouds hand out the secrets of the server to whoever asks.
 IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254/128
+OOMScoreAdjust=500
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/www/general.test /var/log/simple-panel/sites/general.test
@@ -46,13 +55,8 @@ TemporaryFileSystem=/dev/shm:mode=1777 /run/lock:mode=1777
 # Only its own processes are visible. The agent runs programs as the user of the site
 # outside of this sandbox, and through /proc one could see all that they see. systemd
 # would still show the processes of others, with their arguments, over the system bus.
-# Outside of this service, in cron jobs and SSH sessions, they are visible: secrets
-# never belong in arguments.
-#
-# PHP-FPM is process 1 there and tells systemd so, which then writes "New main PID 1 is the
-# manager, refusing" to the journal at every start. That does no harm: systemd knows the
-# right number. PHP 7.4 and 8.0 also report "unknown child" in the log of the site if a
-# script leaves a process behind.
+# Outside of these services, in SSH sessions, they are visible: secrets never belong in
+# arguments.
 PrivatePIDs=yes
 ProtectProc=invisible
 InaccessiblePaths=-/run/dbus

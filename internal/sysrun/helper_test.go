@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -62,6 +63,9 @@ func helper(mode string, args []string) int {
 		if mode == "spawn-and-sleep" {
 			time.Sleep(time.Minute)
 		}
+	case "kill-self":
+		syscall.Kill(os.Getpid(), syscall.SIGTERM)
+		time.Sleep(time.Minute)
 	case "sleep":
 		time.Sleep(time.Minute)
 	default:

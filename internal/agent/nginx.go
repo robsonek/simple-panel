@@ -57,6 +57,15 @@ var unreachable = []netip.Prefix{
 	netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("fe80::/10"), netip.MustParsePrefix("fd00:ec2::254/128"),
 }
 
+// unreachableList is unreachable in the notation of systemd.
+func unreachableList() string {
+	var list []string
+	for _, network := range unreachable {
+		list = append(list, network.String())
+	}
+	return strings.Join(list, " ")
+}
+
 func vhostPath(domain ident.Domain) string {
 	return filepath.Join(vhostDir, domain.String()+".conf")
 }
@@ -444,7 +453,7 @@ func nginxBaseFiles(resolvers []string) []file {
 		{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
 			"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers,
 		})},
-		{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf, "Unreachable": unreachable})},
+		{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf})},
 	}
 }
 

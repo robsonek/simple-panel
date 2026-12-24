@@ -10,6 +10,7 @@ package sysrun
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -71,6 +72,12 @@ type Cmd struct {
 	Args []string
 	// Env is added to the minimal environment, as "NAME=value".
 	Env []string
+	// Dir is the working directory, an absolute path; "/" if empty. It cannot be
+	// combined with As, because the caller would enter it with its own rights.
+	Dir string
+	// MergeStderr sends stderr where Stdout goes, in the order in which the
+	// program writes. Result.Stderr is then empty.
+	MergeStderr bool
 	// Stdin is empty if nil. If it fails, so does Run, unless the program does.
 	//
 	// Run does not wait for a Read that blocks after the program has ended, so
@@ -112,6 +119,9 @@ func (c Cmd) Validate() error {
 		if strings.IndexByte(e, '=') < 1 {
 			return fmt.Errorf("run %s: malformed environment entry", c.Path)
 		}
+	}
+	if c.Dir != "" && (!filepath.IsAbs(c.Dir) || c.As != nil) {
+		return fmt.Errorf("run %s: a working directory must be absolute and without As", c.Path)
 	}
 	if c.As != nil {
 		if err := c.As.validate(); err != nil {
@@ -165,9 +175,10 @@ type Result struct {
 
 // ExitError reports a program that ran but did not exit with status 0.
 type ExitError struct {
-	Cmd    string // path of the program, without its arguments
-	Code   int    // exit status, or -1 if a signal ended the program
-	Stderr string // as in Result
+	Cmd    string         // path of the program, without its arguments
+	Code   int            // exit status, or -1 if a signal ended the program
+	Signal syscall.Signal // that ended the program, or 0
+	Stderr string         // as in Result
 }
 
 // Error leaves out the arguments and Stderr, because programs like to repeat
@@ -204,7 +215,7 @@ func (Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 	// Not CommandContext, which may still kill the group when cmd.Wait has just given
 	// up its ID.
 	cmd := exec.Command(path, args...)
-	cmd.Dir = "/"
+	cmd.Dir = cmp.Or(c.Dir, "/")
 	cmd.Env = append(append([]string{}, baseEnv...), c.Env...)
 	// A new session also makes the program the leader of a new process group,
 	// whose ID equals its PID.
@@ -215,7 +226,11 @@ func (Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 	if c.Stdout == nil {
 		c.Stdout = captured
 	}
-	s, err := connect(cmd, c.Stdin, c.Stdout, stderr)
+	var errOut io.Writer = stderr
+	if c.MergeStderr {
+		errOut = nil
+	}
+	s, err := connect(cmd, c.Stdin, c.Stdout, errOut)
 	if err != nil {
 		return Result{}, fmt.Errorf("run %s: %w", c.Path, err)
 	}
@@ -244,7 +259,11 @@ func (Exec) Run(ctx context.Context, c Cmd) (Result, error) {
 		// Not an ExitError, because that promises that Stdout is not in use.
 		err = fmt.Errorf("%v, but its output could not be delivered: %w", cmd.ProcessState, stdoutErr)
 	case errors.As(err, &exit):
-		err = &ExitError{Cmd: c.Path, Code: exit.ExitCode(), Stderr: res.Stderr}
+		failed := &ExitError{Cmd: c.Path, Code: exit.ExitCode(), Stderr: res.Stderr}
+		if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+			failed.Signal = status.Signal()
+		}
+		err = failed
 		if stdoutErr != nil && !abandoned {
 			err = errors.Join(err, fmt.Errorf("write stdout: %w", stdoutErr))
 		}

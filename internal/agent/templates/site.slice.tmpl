@@ -1,0 +1,9 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# Everything that runs as the site is in here, its PHP and its cron jobs: these
+# limits hold for all of it together.
+[Unit]
+Description=Site {{.Domain}}
+
+[Slice]
+{{template "limits"}}

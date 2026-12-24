@@ -1,0 +1,37 @@
+{{define "content" -}}
+{{with .Data -}}
+{{template "site-header" .}}
+<p class="back"><a href="/sites/{{.ID}}/cron">All cron jobs of this site</a></p>
+<section class="card" aria-labelledby="output-title">
+  <div class="card-body">
+    <h2 id="output-title">Output of the last run</h2>
+    <code class="cron-command">{{.Tab.Job.Shown}}</code>
+    {{template "cron-output" .Tab.Output}}
+  </div>
+</section>
+{{- end}}
+{{- end}}
+
+{{/* The last run of a job. It replaces itself while the job runs. Argument: a
+     cronOutputView. */}}
+{{define "cron-output" -}}
+<div{{with .Poll}} hx-get="{{.}}" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
+  {{with .Unknown -}}
+  <p class="message">{{.}}</p>
+  {{- end}}
+  {{with .Run -}}
+  <p class="mb-0 cron-result">{{template "status-label" .Outcome}}{{with .Started}} · started {{.}}{{end}}</p>
+  {{with .Note}}<p class="message">{{.}}</p>{{end}}
+  {{with .Problem}}<p class="message">{{.}}</p>{{end}}
+  {{- end}}
+  {{if .Truncated}}<p class="message">The job wrote more. Only the last 64 KB are kept.</p>{{end}}
+  {{if .Output -}}
+  <pre class="cron-output" tabindex="0">
+{{.Output}}</pre>
+  {{- else}}{{if not .Unknown -}}
+  <p class="message">The job wrote nothing{{if .Run}}{{if .Run.Running}} yet{{end}}{{end}}.</p>
+  {{- end}}{{end}}
+  {{if not .Run}}{{else if .Run.Running}}<p class="message">This is refreshed while the job runs.</p>{{end}}
+  <noscript><p class="message">Reload the page to see more.</p></noscript>
+</div>
+{{- end}}

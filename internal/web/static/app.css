@@ -395,6 +395,63 @@ fieldset + fieldset:not([hidden]) {
 	overflow-wrap: anywhere;
 }
 
+/* Cron */
+
+.cron-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.cron-list > li {
+	padding: 1rem 1.25rem;
+	border-top: 1px solid var(--tblr-border-color);
+}
+
+.cron-command {
+	display: block;
+	margin-bottom: 0.5rem;
+	padding: 0.5rem 0.75rem;
+	background: var(--tblr-bg-surface-secondary);
+	border-radius: var(--tblr-border-radius);
+	color: var(--tblr-body-color);
+	font-size: 0.875rem;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.cron-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin-top: 0.75rem;
+}
+
+.cron-actions form {
+	margin: 0;
+}
+
+.cron-actions fieldset {
+	min-width: 0;
+}
+
+/* Outcomes in words can take two lines. */
+.cron-list .status,
+.cron-result .status {
+	height: auto;
+	padding-top: 0.125rem;
+	padding-bottom: 0.125rem;
+	line-height: 1.4;
+	white-space: normal;
+}
+
+/* As long as it is: a box that scrolls would jump to its top at every refresh. */
+.cron-output {
+	margin: 0.75rem 0 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
 /* Lists */
 
 .list-title {

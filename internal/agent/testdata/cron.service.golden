@@ -1,0 +1,56 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# cron only starts this unit; see /etc/cron.d. While the job runs, another start
+# does nothing.
+[Unit]
+Description=Cron job 3 of a.test
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=sp_a_test_52dcf5
+Group=sp_a_test_52dcf5
+Slice=sp-site-sp_a_test_52dcf5.slice
+# It runs "simple-panel cron-run", and the command by itself once the panel is gone.
+ExecStart=/etc/simple-panel/cron/run 3
+TimeoutStopSec=5s
+# The program that records the result stays when memory runs out for the command.
+OOMPolicy=continue
+# systemd would ignore it, and a shell does not.
+IgnoreSIGPIPE=no
+TasksMax=1024
+# When memory runs out, this site has to go before nginx, MariaDB and the panel.
+MemoryMax=75%
+# When everybody wants to compute, all sites together get as much as all services of the
+# system, because they are in a slice of their own, and among them all are equal.
+CPUWeight=20
+# The panel, the database and maybe SSH have ports that everybody may listen on. While
+# one of them starts again, a site could take its place, or that of an application of
+# another site. Port 0 is not affected: programs that connect to others need it.
+SocketBindDeny=1-65535
+# As for nginx: here clouds hand out the secrets of the server to whoever asks.
+IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254/128
+OOMScoreAdjust=500
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/www/a.test /var/log/simple-panel/sites/a.test
+ProtectHome=yes
+# A site can open its own directory to everybody, on purpose or by accident. So there
+# are no other sites here, whatever the modes of their files are.
+TemporaryFileSystem=/var/www:ro
+BindPaths=/var/www/a.test
+PrivateTmp=yes
+PrivateDevices=yes
+# Shared memory and message queues belong to no directory at all, and what is in the
+# others is usually readable for everybody.
+PrivateIPC=yes
+TemporaryFileSystem=/dev/shm:mode=1777 /run/lock:mode=1777
+# Only its own processes are visible. The agent runs programs as the user of the site
+# outside of this sandbox, and through /proc one could see all that they see. systemd
+# would still show the processes of others, with their arguments, over the system bus.
+# Outside of these services, in SSH sessions, they are visible: secrets never belong in
+# arguments.
+PrivatePIDs=yes
+ProtectProc=invisible
+InaccessiblePaths=-/run/dbus
+RestrictSUIDSGID=yes

@@ -245,7 +245,7 @@ func siteFiles(spec api.SiteSpec, gid int, use certificateUse) ([]file, error) {
 	files := []file{record}
 	if runsPHP(spec) {
 		pool, service, socket := fpmFiles(spec, gid)
-		files = append(files, pool, socket, service)
+		files = append(files, pool, sliceFile(spec.Domain, spec.User.String()), socket, service)
 	}
 	return append(files, vhostFile(spec, use)), nil
 }
@@ -292,6 +292,9 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	}
 	if err := a.configure(ctx, spec, uid, p); err != nil {
 		return struct{}{}, err
+	}
+	if err := a.followCron(ctx, spec, uid); err != nil {
+		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
 	}
 	a.certifyApplied(ctx, spec, p)
 	return struct{}{}, nil
@@ -382,7 +385,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 
 	user := spec.User.String()
 	php := runsPHP(spec)
-	changes := fpmChanges{pool: c.changed(poolPath(user)), service: c.changed(servicePath(user)), socket: c.changed(socketPath(user))}
+	changes := fpmChanges{pool: c.changed(poolPath(user)), service: c.changed(servicePath(user), slicePath(user)), socket: c.changed(socketPath(user))}
 	startPHP := func() error {
 		if !php {
 			return nil
@@ -597,6 +600,10 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		if err := add(a.checkOwner(phpLog(spec.Domain), phpLogMode, uid, uid)); err != nil {
 			return nil, err
 		}
+	}
+
+	if err := a.cronDrift(spec, uid, add); err != nil {
+		return nil, err
 	}
 
 	service := fpmUnit(user) + ".service"

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -131,27 +132,36 @@ func prepareProbes(t *testing.T, a, b api.SiteSpec) (helper int) {
 	return cmd.Process.Pid
 }
 
-// checkSandbox tries all of it in a process of a site, which run starts.
-func checkSandbox(t *testing.T, where string, b api.SiteSpec, helper int, run func(command string) string) {
+// checkSandbox tries all of it in one process of site a, which run starts with a command.
+func checkSandbox(t *testing.T, where string, a, b api.SiteSpec, helper int, run func(command string) string) {
 	t.Helper()
+	forbidden, allowed := sandboxProbes(b, helper)
+	script := "exec 2>&1\nls /var/www\necho ===\ncat /proc/[0-9]*/cmdline | tr '\\0' ' '\n"
+	for _, p := range append(slices.Clone(forbidden), allowed...) {
+		script += "echo ===; python3 " + probePath + " " + p + "\n"
+	}
+	put(t, a, "probes.sh", script)
+	out := strings.Split(run("bash /var/www/"+a.Domain.String()+"/probes.sh"), "===\n")
+	if len(out) != 2+len(forbidden)+len(allowed) {
+		t.Fatalf("%s: %d answers: %q", where, len(out), out)
+	}
+	if got := strings.TrimSpace(out[0]); got != a.Domain.String() {
+		t.Errorf("%s: ls /var/www: %q", where, got)
+	}
+	if !strings.Contains(out[1], "cat /proc/") || strings.Contains(out[1], "sleep 1000") || strings.Contains(out[1], "systemd") {
+		t.Errorf("%s: other processes are visible: %s", where, out[1])
+	}
 	// A connection that the kernel drops has no error of its own.
 	refused := regexp.MustCompile(`refused: (EPERM|EACCES|ENOENT|EROFS|timeout) `)
-	forbidden, allowed := sandboxProbes(b, helper)
-	for _, p := range forbidden {
-		if out := run("python3 " + probePath + " " + p); !refused.MatchString(out) {
-			t.Errorf("%s: %s: %s", where, p, out)
+	for i, p := range forbidden {
+		if answer := out[2+i]; !refused.MatchString(answer) {
+			t.Errorf("%s: %s: %s", where, p, answer)
 		}
 	}
-	for _, p := range allowed {
-		if out := run("python3 " + probePath + " " + p); !strings.Contains(out, "done") {
-			t.Errorf("%s: %s: %s", where, p, out)
+	for i, p := range allowed {
+		if answer := out[2+len(forbidden)+i]; !strings.Contains(answer, "done") {
+			t.Errorf("%s: %s: %s", where, p, answer)
 		}
-	}
-	if out := run("cat /proc/[0-9]*/cmdline | tr '\\0' ' '"); !strings.Contains(out, "cat /proc/") || strings.Contains(out, "sleep 1000") || strings.Contains(out, "systemd") {
-		t.Errorf("%s: other processes are visible: %s", where, out)
-	}
-	if out := strings.TrimSpace(run("ls /var/www")); out == "" || strings.Contains(out, "\n") || strings.Contains(out, b.Domain.String()) {
-		t.Errorf("%s: ls /var/www: %q", where, out)
 	}
 }
 
@@ -224,7 +234,12 @@ func TestProcessesOfASiteStayInTheirSandbox(t *testing.T) {
 
 	// systemd forgets SocketBindDeny of what runs when it reads its units again.
 	output(t, "/usr/bin/systemctl", "daemon-reload")
-	checkSandbox(t, "PHP", b, helper, func(command string) string { return php(t, a, command) })
+	checkSandbox(t, "PHP", a, b, helper, func(command string) string { return php(t, a, command) })
+	needCron(t)
+	checkSandbox(t, "a cron job", a, b, helper, func(command string) string {
+		applyCron(t, a, cronJobSpec(t, 1, never, command))
+		return string(runNow(t, a, 1).Output)
+	})
 
 	// A site that ends its PHP-FPM all the time neither keeps systemd busy nor stays down.
 	unit := fpmUnit(a) + ".service"

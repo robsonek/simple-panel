@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +96,8 @@ type server struct {
 	// states overrides ActiveState and SubState of a unit until it is started,
 	// restarted or stopped: "activating auto-restart".
 	states map[string]string
+	// shown are further lines that "systemctl show" prints about a unit.
+	shown map[string]string
 	// journal is what journalctl prints.
 	journal string
 	// warning is what nginx says about a configuration that it accepts.
@@ -126,7 +129,7 @@ func newServer(t *testing.T) *server {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 
-	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}}
+	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
 	s.guard = func() error { return nil }
@@ -245,10 +248,32 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 			return sysrun.Result{Stderr: err.Error()}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}
 		}
 		return sysrun.Result{Stdout: out}, nil
+	case "/usr/bin/simple-panel": // fsop
+		return s.fsop(c)
 	case journalctl:
 		return sysrun.Result{Stdout: s.journal}, nil
 	case systemctl:
 		return s.systemctlCall(c.Args), nil
+	}
+	return sysrun.Result{}, nil
+}
+
+// fsop does what the child of sysrun.SiteFS does.
+func (s *server) fsop(c sysruntest.Call) (sysrun.Result, error) {
+	path := s.at(filepath.Join(c.Args[2], c.Args[3]))
+	switch c.Args[1] {
+	case "read-tail":
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}
+		}
+		limit, err := strconv.Atoi(c.Args[4])
+		if err != nil {
+			s.t.Error(err)
+		}
+		return sysrun.Result{Stdout: string(data[max(0, len(data)-limit):])}, nil
+	case "remove":
+		os.Remove(path)
 	}
 	return sysrun.Result{}, nil
 }
@@ -294,7 +319,7 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 			state, sub = map[bool]string{true: "active", false: "inactive"}[s.running[unit]], "running"
 		}
 		enabled := map[bool]string{true: "enabled", false: "disabled"}[s.enabled[unit]]
-		blocks = append(blocks, fmt.Sprintf("Id=%s\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\n", unit, s.pids[unit], state, sub, enabled))
+		blocks = append(blocks, fmt.Sprintf("Id=%s\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\n%s", unit, s.pids[unit], state, sub, enabled, s.shown[unit]))
 	}
 	return sysrun.Result{Stdout: strings.Join(blocks, "\n")}
 }

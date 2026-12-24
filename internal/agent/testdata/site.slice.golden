@@ -1,0 +1,20 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# Everything that runs as the site is in here, its PHP and its cron jobs: these
+# limits hold for all of it together.
+[Unit]
+Description=Site a.test
+
+[Slice]
+TasksMax=1024
+# When memory runs out, this site has to go before nginx, MariaDB and the panel.
+MemoryMax=75%
+# When everybody wants to compute, all sites together get as much as all services of the
+# system, because they are in a slice of their own, and among them all are equal.
+CPUWeight=20
+# The panel, the database and maybe SSH have ports that everybody may listen on. While
+# one of them starts again, a site could take its place, or that of an application of
+# another site. Port 0 is not affected: programs that connect to others need it.
+SocketBindDeny=1-65535
+# As for nginx: here clouds hand out the secrets of the server to whoever asks.
+IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254/128

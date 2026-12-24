@@ -15,6 +15,9 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 func TestProgressArrivesInOrderBeforeTheResult(t *testing.T) {
@@ -1180,4 +1183,32 @@ func TestAcceptErrors(t *testing.T) {
 			t.Errorf("Serve = %v, want %v", err, broken)
 		}
 	})
+}
+
+// The largest request of the panel: every cron job of a site, with commands that
+// grow the most when JSON escapes them.
+func TestAllCronJobsOfASiteFitARequest(t *testing.T) {
+	s, _ := newTestServer()
+	HandleRead(s, "cron", func(_ context.Context, r api.CronApply, _ Progress) (int, error) { return len(r.Jobs), nil })
+	ln, path := listenUnix(t)
+	serve(t, s, ln)
+
+	schedule, err := ident.ParseCronExpr("1,2,3,4,5,6,7,8,9 * * * *")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := domain(t, "a.test")
+	req := api.CronApply{Site: site, User: ident.DeriveSiteUser(site)}
+	for i := range api.MaxCronJobs {
+		req.Jobs = append(req.Jobs, api.CronJob{ID: int64(i + 1), Schedule: schedule, Command: strings.Repeat("<", ident.MaxCronCommand), Enabled: true})
+	}
+	// As the queue sends it: stored as JSON and passed on as it is.
+	stored, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := Call[json.RawMessage, int](t.Context(), NewClient(path), "cron", stored, nil)
+	if err != nil || n != api.MaxCronJobs {
+		t.Errorf("%d bytes: %d jobs, %v", len(stored), n, err)
+	}
 }

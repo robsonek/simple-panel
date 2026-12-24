@@ -98,3 +98,13 @@
     "hint" "Only matters for https. Turn it on only for a target that you trust and that has no valid certificate, for example a self-signed one: whoever gets in between can then read and change everything that is sent, passwords included. Without it, the certificate has to be valid for the name or address above.")}}
 </fieldset>
 {{- end}}
+
+{{/* The fields of a cron job. Argument: a cronForm. */}}
+{{define "cron-fields" -}}
+{{template "select" (args "name" "preset" "label" "Common schedules" "options" .Presets "optional" true)}}
+{{template "field" (args "name" "schedule" "label" "Schedule" "value" .Schedule "maxlength" 256 "autocomplete" "off" "optional" true "error" .Errors.schedule
+  "hint" "Five fields: minute, hour, day of month, month, day of week. For example 30 2 * * * is every day at 02:30.")}}
+{{template "field" (args "name" "command" "label" "Command" "value" .Command "maxlength" 4096 "autocomplete" "off" "error" .Errors.command
+  "hint" "One line, run by bash.")}}
+{{template "checkbox" (args "name" "enabled" "label" "Runs at the times of the schedule" "checked" .Enabled "optional" true)}}
+{{- end}}

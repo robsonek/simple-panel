@@ -25,7 +25,7 @@ func (rt route) path() (method, path string) {
 	if path == "" {
 		method, path = "GET", rt.pattern
 	}
-	return method, strings.NewReplacer("{id}", "1", "{token}", "x", "{$}", "").Replace(path)
+	return method, strings.NewReplacer("{id}", "1", "{job}", "1", "{token}", "x", "{$}", "").Replace(path)
 }
 
 // New routes are covered without a change to this test. To make one public, add
@@ -356,6 +356,19 @@ func TestMarkup(t *testing.T) {
 	pages["databases, bad name"] = p.post(site+"/databases", "version", p.version(), "new_name", "!", "new_user", "!")
 	pages["databases, password"] = p.post(site+"/databases/password", "version", p.version(), "name", "shop", "id", "x", "passwords", "1")
 	pages["databases, not deleted"] = p.post(site+"/databases/delete", "version", p.version(), "database", "shop 1")
+	cron := site + "/cron"
+	pages["cron"] = p.get(cron)
+	pages["cron, bad job"] = p.change(pages["cron"], cron, "schedule", "x", "command", "")
+	p.change(pages["cron"], cron, "preset", "@daily", "command", "true")
+	pages["cron, waiting"] = p.get(cron)
+	var cronID int64
+	for n := range pages["cron, waiting"].nodes() {
+		if rest, ok := strings.CutPrefix(attr(n, "action"), cron+"/"); ok && strings.HasSuffix(rest, "/run") {
+			fmt.Sscan(strings.TrimSuffix(rest, "/run"), &cronID)
+		}
+	}
+	pages["cron job"] = p.get(fmt.Sprintf("%s/%d", cron, cronID))
+	pages["cron job, output"] = p.get(fmt.Sprintf("%s/%d/output", cron, cronID))
 	admin := p.cookie
 	p.cookie = nil
 	pages["login"] = p.get("/login")
