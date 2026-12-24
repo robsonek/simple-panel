@@ -210,6 +210,7 @@ func (a *Agent) waitForPackages(ctx context.Context, report report) (hold held, 
 	states, err := apt.States(check, a.run)
 	if err != nil {
 		report(true, err.Error())
+		reasons = append(reasons, "it is not known whether dpkg has finished")
 	}
 	var broken []string
 	for _, name := range slices.Sorted(maps.Keys(states)) {
@@ -420,7 +421,9 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 			test = a.testNginxPatiently
 		}
 		run.step(ctx, []outdated{s}, func() {
-			if err := test(ctx); err != nil {
+			if err := test(ctx); ctx.Err() != nil {
+				return // that is no answer, and step remembers that it was not tried
+			} else if err != nil {
 				report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q: %v", s.unit, s.file, err))
 				return
 			}
@@ -430,7 +433,8 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 
 	// Those that an earlier pass did not get to come first.
 	slices.SortStableFunc(sites, func(x, y outdated) int { return order(run.tried[x.unit]) - order(run.tried[y.unit]) })
-	versions := a.startable(ctx, sites, hold, report)
+	versions, cut := a.startable(ctx, sites, hold, report)
+	run.left = run.left || cut
 	slices.SortStableFunc(versions, func(x, y versionSites) int {
 		return order(run.tried[x.sites[0].unit]) - order(run.tried[y.sites[0].unit])
 	})
@@ -479,6 +483,7 @@ func (a *Agent) withWorkingPool(ctx context.Context, version string, sites []out
 		return nil
 	}
 	// At once, because the user of a site can also hold up the test.
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, checkLimit)
 	defer cancel()
 	problems := make([]error, len(sites))
@@ -499,6 +504,9 @@ func (a *Agent) withWorkingPool(ctx context.Context, version string, sites []out
 		})
 	}
 	tests.Wait()
+	if parent.Err() != nil {
+		return nil // that is no answer
+	}
 	var ready []outdated
 	for i, s := range sites {
 		if problems[i] != nil {
@@ -568,8 +576,9 @@ type versionSites struct {
 }
 
 // startable returns those services of sites whose version of PHP starts, by
-// version. Each version is tested once.
-func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, report report) []versionSites {
+// version. Each version is tested once. cut is true if the time was over before that: it
+// says nothing about the version, whose sites have to be looked at again.
+func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, report report) (ok []versionSites, cut bool) {
 	byVersion := map[string][]outdated{}
 	for _, s := range sites {
 		unit, err := os.ReadFile(a.at(filepath.Join(unitDir, s.unit)))
@@ -586,20 +595,23 @@ func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, repo
 		}
 		byVersion[version] = append(byVersion[version], s)
 	}
-	var ok []versionSites
 	for _, version := range slices.Sorted(maps.Keys(byVersion)) {
 		names := unitNames(byVersion[version])
 		if hold.php[version] {
 			report(true, fmt.Sprintf("not restarting %s while the packages of PHP %s are not ready", names, version))
 			continue
 		}
-		if err := a.testVersion(ctx, version); err != nil {
+		err := a.testVersion(ctx, version)
+		if ctx.Err() != nil {
+			return ok, true
+		}
+		if err != nil {
 			report(true, fmt.Sprintf("PHP %s does not start, so these keep running: %s: %v", version, names, err))
 			continue
 		}
 		ok = append(ok, versionSites{version, byVersion[version]})
 	}
-	return ok
+	return ok, false
 }
 
 // testVersion has PHP-FPM of a version start as far as reading a configuration.
