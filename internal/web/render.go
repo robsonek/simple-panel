@@ -76,6 +76,7 @@ func loadPages(static *staticFiles) pages {
 		"minus":          func(a, b int) int { return a - b },
 		"join":           func(parts []string) string { return strings.Join(parts, ", ") },
 		"originName":     originName,
+		"capital":        capital,
 		"databaseChoice": databaseChoice,
 		"maxDBName":      func() int { return ident.MaxDBName },
 		"codeField":      func() string { return codeField },
@@ -177,10 +178,12 @@ func (s *server) execute(w http.ResponseWriter, status int, name, block string, 
 }
 
 // sentence turns the text of an error into a sentence.
-func sentence(err error) string {
-	text := err.Error()
+func sentence(err error) string { return capital(err.Error()) + "." }
+
+// capital writes the first letter of a text large.
+func capital(text string) string {
 	first, size := utf8.DecodeRuneInString(text)
-	return string(unicode.ToUpper(first)) + text[size:] + "."
+	return string(unicode.ToUpper(first)) + text[size:]
 }
 
 // staticFiles are the files in static/. Their URLs contain a hash of the

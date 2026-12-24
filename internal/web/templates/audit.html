@@ -18,10 +18,10 @@
     {{range .Rows -}}
     <tr>
       <td>{{template "time" .At}}</td>
-      <td class="list-title">{{.Actor}}</td>
+      <td class="audit-who">{{.Actor}}</td>
       <td><code>{{.Action}}</code></td>
       <td>{{.Target}}</td>
-      <td>{{or .Addr "on the server"}}</td>
+      <td>{{if .Addr}}{{.Addr}}{{else if eq .Actor "root"}}on the server{{end}}</td>
       <td>{{if .Job}}<a href="/jobs/{{.Job}}">{{.Result}}</a>{{else}}{{.Result}}{{end}}</td>
     </tr>
     {{end -}}

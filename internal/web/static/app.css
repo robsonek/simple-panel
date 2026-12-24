@@ -754,6 +754,10 @@ fieldset + fieldset:not([hidden]) {
 	}
 }
 
-.audit-table td {
+.search-form > .mb-3 {
+	margin-bottom: 0 !important;
+}
+
+.audit-table td:not(.audit-who) {
 	overflow-wrap: anywhere;
 }

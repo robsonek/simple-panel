@@ -71,7 +71,7 @@
     <ul class="entries">
       {{range $view.Groups -}}
       <li>
-        <strong class="entry-title">{{.Title}}</strong>
+        <strong class="entry-title">{{if eq .Source "panel" "other"}}{{capital .Title}}{{else}}{{.Title}}{{end}}</strong>
         <ul class="drift">{{range .Updates}}<li>{{.Name}}: {{if .From}}{{.From}} → {{.To}}{{else}}{{.To}}, new{{end}}</li>{{end}}</ul>
         {{with .Interrupts}}<p class="mt-2 mb-0">{{.}}</p>{{end}}
         <div class="entry-actions">
@@ -113,7 +113,7 @@
       {{$off := .Off -}}
       {{range .Sources -}}
       <li>
-        <strong class="entry-title">{{originName .Name}}</strong>
+        <strong class="entry-title">{{if eq .Name "panel"}}{{capital (originName .Name)}}{{else}}{{originName .Name}}{{end}}</strong>
         {{if and .Really (not $off)}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{else if .Auto}}{{template "status-label" (args "Label" "Off" "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" "By hand" "Class" "status-orange")}}{{end}}
         <p class="mb-0">From {{.Host}}</p>
         <div class="entry-actions">

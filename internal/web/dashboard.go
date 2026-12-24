@@ -279,7 +279,7 @@ func (h *health) aboutUpdates(now time.Time) {
 		case !source.Auto && source.Really:
 			add("warning", "Updates of "+name+" are installed by themselves nevertheless", fmt.Sprintf("The panel was told to let them wait, but a file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
 		case !source.Auto:
-			add("warning", "Updates of "+name+" wait for you", waitingUpdates(u, source.Name)+" They are not installed by themselves, security updates too, until you change that.")
+			add("warning", "Updates of "+name+" wait for you", waitingUpdates(u, source.Name)+" Nothing from there is installed by itself, not even security updates, until you change that.")
 		case !source.Really && len(u.Off) == 0:
 			add("warning", "Updates of "+name+" are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out.")
 		}
