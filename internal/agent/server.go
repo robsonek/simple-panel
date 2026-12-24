@@ -14,6 +14,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // SetupPath is where "simple-panel setup" keeps what it was told. The agent only
@@ -26,9 +27,13 @@ const maxExceptions = 5
 // serverStatus implements api.OpServerStatus.
 func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (api.ServerStatus, error) {
 	conf, err := sshd.Effective(ctx, a.run)
-	if err != nil {
+	var exit *sysrun.ExitError
+	if errors.As(err, &exit) && exit.Code > 0 && ctx.Err() == nil { // not ended by a signal, as at the end of the agent
 		slog.Error("cannot read the configuration of the SSH server", "error", err)
 		return api.ServerStatus{SSH: api.SSHStatus{Broken: true}}, nil
+	}
+	if err != nil {
+		return api.ServerStatus{}, rpc.Failed("cannot read the configuration of the SSH server", err)
 	}
 	status := api.SSHStatus{Passwords: conf.Passwords(), Root: conf.Root}
 	// sshd leaves out what only holds for some connections.
