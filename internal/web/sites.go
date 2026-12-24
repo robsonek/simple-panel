@@ -419,6 +419,9 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 		view.Label, view.Text = "Missing", "The site does not exist on the server."
 	case len(state.Drift) > 0:
 		view.Label, view.Text, view.Drift = "Changed", "This is no longer as the panel left it:", state.Drift
+	// Somebody may have deleted the site on the server and restored an older backup of it.
+	case settled && state.Applied != "" && state.Applied != site.Spec.Fingerprint():
+		view.Label, view.Text = "Changed", "The server has other settings for this site than the panel, most likely because somebody has restored it on the server. So what the panel shows here and under Settings, PHP and Access is not in force. Apply the settings again to use those of the panel."
 	case site.Job.Status == store.JobInterrupted:
 		// The agent knows only what it applied last, not the present settings.
 		view = serverState{Label: "In order", Class: "status-green", Text: "The site is complete. It may or may not have the changes of the job that was cut off."}
@@ -434,6 +437,20 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 		view.Label, view.Class = view.Label+", with a warning", "status-orange"
 	}
 	return s.renderBlock(w, "sites_show", "server-state", view)
+}
+
+// changedByHand is a part of the pages whose forms apply a site. It names the files that
+// somebody has changed on the server, because each of these forms writes them again.
+func (s *server) changedByHand(w http.ResponseWriter, r *http.Request) error {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return err
+	}
+	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
+	if err != nil {
+		slog.Warn("it is not known whether somebody has changed files of a site", "site", site.Spec.Domain.String(), "error", err)
+	}
+	return s.renderBlock(w, "sites_settings", "changed-by-hand", state.ByHand)
 }
 
 func (s *server) siteSettingsPage(w http.ResponseWriter, r *http.Request) error {

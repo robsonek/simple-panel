@@ -264,7 +264,7 @@ func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse) ([]file, 
 // that a certificate needs.
 func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
 	// The page of the site shows what somebody has changed, and offers this.
-	if _, err := exclusively(a, a.applySite)(overwriting(ctx), spec, p); err != nil {
+	if _, err := exclusively(a, a.applySite)(overwriting(ctx, p), spec, p); err != nil {
 		return struct{}{}, err
 	}
 	a.certifyApplied(ctx, spec, p)
@@ -676,8 +676,38 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 	} else if warning != "" {
 		state.Warnings = append(state.Warnings, warning)
 	}
+	state.Applied = spec.Fingerprint()
+	if state.ByHand, err = a.byHandOf(*spec); err != nil {
+		return state, err
+	}
 	state.Drift, err = a.drift(ctx, *spec)
 	return state, err
+}
+
+// byHandOf returns the files of a site that somebody has changed, and that applying it replaces.
+func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
+	files, err := siteFiles(spec, 0, 0, a.chooseCertificate(spec)) // only the names matter
+	if err != nil {
+		return nil, err
+	}
+	jobs, err := a.loadCronJobs(spec.User.String())
+	if err != nil {
+		return nil, err
+	}
+	units, table, err := cronFiles(spec, 0, jobs)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range slices.Concat(files, units, []file{table}) {
+		edit, err := a.edited(f.path)
+		if err != nil {
+			return nil, err
+		}
+		if edit != "" && !slices.Contains(changed, f.path) {
+			changed = append(changed, f.path)
+		}
+	}
+	return changed, nil
 }
 
 // drift lists how the server differs from the spec of a site.

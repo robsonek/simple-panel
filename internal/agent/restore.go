@@ -601,7 +601,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	}
 	work := restoring(ctx, o.Site)
 	if o.Files && o.Databases {
-		work = overwriting(work) // the question says so; it can be what the site needs to run again
+		work = overwriting(work, p) // the question says so; it can be what the site needs to run again
 	}
 	err = a.restore(work, r, snap, record, j, !exists, p)
 	if err == nil {
@@ -756,6 +756,9 @@ func (a *Agent) restore(ctx context.Context, r *repository, snap snapshot, recor
 		slog.Error("the previous state of a restored site is not deleted yet", "site", j.Site.String(), "error", err)
 	}
 	p("The site was restored")
+	if create {
+		p("If the panel still lists it from before, with other settings, the page of the site says so and offers to use those of the panel again")
+	}
 	return nil
 }
 
@@ -868,7 +871,7 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 		}
 	}
 	p("Creating the site")
-	_, err = a.applySite(overwriting(ctx), spec, p) // nothing here belongs to anybody else
+	_, err = a.applySite(overwriting(ctx, p), spec, p) // nothing here belongs to anybody else
 	return err
 }
 

@@ -1,6 +1,12 @@
 package api
 
-import "github.com/robsonek/simple-panel/internal/ident"
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+
+	"github.com/robsonek/simple-panel/internal/ident"
+)
 
 // Operations on sites. OpSiteApply takes a SiteSpec and brings the server to
 // that state, creating the site if needed. OpSiteDelete and OpSiteStatus take a
@@ -68,6 +74,50 @@ type SiteSpec struct {
 	TLS            TLSSpec
 }
 
+// Fingerprint is the same for two specs only if they mean the same. What an earlier version did
+// not know, or wrote in another way, such as an empty list, makes no difference.
+func (s SiteSpec) Fingerprint() string {
+	var all any
+	data, err := json.Marshal(s)
+	if err == nil {
+		err = json.Unmarshal(data, &all)
+	}
+	if err == nil {
+		data, err = json.Marshal(withoutEmpty(all)) // which sorts the names
+	}
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+// withoutEmpty leaves out the fields of objects that have nothing in them.
+func withoutEmpty(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		for name, field := range v {
+			if v[name] = withoutEmpty(field); v[name] == nil {
+				delete(v, name)
+			}
+		}
+		if len(v) == 0 {
+			return nil
+		}
+	case []any:
+		if len(v) == 0 {
+			return nil
+		}
+		for i, entry := range v {
+			v[i] = withoutEmpty(entry)
+		}
+	case string, bool, float64:
+		if v == "" || v == false || v == 0.0 {
+			return nil
+		}
+	}
+	return value
+}
+
 // PHPSpec configures the PHP-FPM process of a site.
 type PHPSpec struct {
 	Version      ident.PHPVersion
@@ -116,6 +166,11 @@ type SiteState struct {
 	// Drift lists what differs from the last applied SiteSpec. Applying the site
 	// again repairs it.
 	Drift []string
+	// ByHand are the files of the site that somebody has changed. Applying the site, also with
+	// other settings, writes them again.
+	ByHand []string
+	// Applied is SiteSpec.Fingerprint of what was applied last.
+	Applied string
 	// Attention, if not empty, says why the site needs somebody to act.
 	Attention string
 	// Warnings are sentences about what the owner has to change himself, although the site

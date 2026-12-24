@@ -497,6 +497,8 @@ func TestStateOnTheServer(t *testing.T) {
 		repair bool
 	}{
 		"in order": {api.SiteState{Exists: true}, nil, "matches the settings", false},
+		"the same": {api.SiteState{Exists: true, Applied: site.Spec.Fingerprint()}, nil, "matches the settings", false},
+		"another":  {api.SiteState{Exists: true, Applied: "x"}, nil, "The server has other settings for this site than the panel", true},
 		"busy":     {api.SiteState{Exists: true, Busy: true}, nil, "is being changed", false},
 		"missing":  {api.SiteState{}, nil, "does not exist on the server", true},
 		"drift":    {api.SiteState{Exists: true, Drift: []string{"/etc/<b> was changed"}}, nil, "/etc/<b> was changed", true},
@@ -520,6 +522,24 @@ func TestStateOnTheServer(t *testing.T) {
 			t.Errorf("%s: offers to repair: %v", name, got)
 		}
 	}
+}
+
+func TestFormsNameWhatTheyReplace(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example")
+	path := sitePath(site) + "/changed-by-hand"
+	for _, tab := range []string{"settings", "php", "tls", "access"} {
+		if page := p.get(sitePath(site) + "/" + tab); !strings.Contains(page.body, `hx-get="`+path+`"`) {
+			t.Errorf("%s does not ask", tab)
+		}
+	}
+	state := api.SiteState{Exists: true}
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return state, nil })
+	if res := p.get(path, "HX-Request", "true"); res.StatusCode != 200 || res.text() != "" {
+		t.Errorf("nothing was changed: %d %s", res.StatusCode, res.text())
+	}
+	state.ByHand = []string{"/etc/x/<b>.conf"}
+	wantText(t, "changed", p.get(path, "HX-Request", "true"), "these changes are lost", "/etc/x/<b>.conf")
 }
 
 // The agent compares the server with what it applied last, which is not what the

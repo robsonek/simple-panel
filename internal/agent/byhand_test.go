@@ -111,6 +111,30 @@ func TestApplyingASiteLeavesTheFilesOfTheServer(t *testing.T) {
 	}
 }
 
+// The page names what goes before, and the job when it goes.
+func TestApplyingSaysWhatItReplaces(t *testing.T) {
+	shop := phpSite(t, "shop.test")
+	s := installed(t, shop)
+	path := vhostPath(shop.Domain)
+	if got := s.status(shop); len(got.ByHand) > 0 || got.Applied != shop.Fingerprint() {
+		t.Errorf("before: %+v", got)
+	}
+	s.write(path, s.read(path)+"# mine\n")
+	if got := s.status(shop); !slices.Equal(got.ByHand, []string{path}) {
+		t.Errorf("changed: %+v", got)
+	}
+	var said []string
+	if _, err := s.applyCertified(t.Context(), shop, func(line string) { said = append(said, line) }); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(strings.Join(said, "\n"), "Replacing what somebody has changed by hand in "+path); n != 1 {
+		t.Errorf("said %d times: %q", n, said)
+	}
+	if strings.Contains(s.read(path), "# mine") || len(s.status(shop).ByHand) > 0 {
+		t.Error("the change is still there")
+	}
+}
+
 // Every attempt records what it is about to write. The file that comes back each time stays one
 // of the panel, and the work of somebody does not become one.
 func TestFailedAttemptsDoNotForgetTheFileOfThePanel(t *testing.T) {

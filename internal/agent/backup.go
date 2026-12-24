@@ -476,7 +476,7 @@ func (a *Agent) scheduleBackups(ctx context.Context, req api.BackupSchedule, p r
 	var txn sysrun.Txn
 	f := scheduleFile(req.Hours)
 	// Whatever is in it is the schedule, which somebody has just chosen.
-	if _, err := a.mustWrite(overwriting(ctx), &f); err != nil {
+	if _, err := a.mustWrite(overwriting(ctx, nil), &f); err != nil {
 		return struct{}{}, err
 	}
 	if err := a.recordFile(f); err != nil {

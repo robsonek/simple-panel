@@ -528,7 +528,7 @@ func (a *Agent) ensureBaseDirs() error {
 }
 
 func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
-	ctx = overwriting(ctx) // the setup says that it does
+	ctx = overwriting(ctx, nil) // the setup says that it does
 	if p == nil {
 		p = func(string) {}
 	}

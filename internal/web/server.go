@@ -101,6 +101,7 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/unlisted", s.unlistedSites)
 	s.handle("GET /sites/{id}", s.sitePage)
 	s.handle("GET /sites/{id}/server", s.siteOnServer)
+	s.handle("GET /sites/{id}/changed-by-hand", s.changedByHand)
 	s.handle("GET /sites/{id}/settings", s.siteSettingsPage)
 	s.handle("POST /sites/{id}/settings", s.changeSite, destructive("Change the site"), prepared(s.prepareChange))
 	s.handle("POST /sites/{id}/apply", s.applySite)

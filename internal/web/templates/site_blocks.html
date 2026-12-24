@@ -10,6 +10,24 @@
      that the page shows. Argument: a siteView or a store.Site. */}}
 {{define "site-version"}}<input type="hidden" name="version" value="{{.Version}}">{{end}}
 
+{{/* For the pages whose forms apply a site. Argument: a siteView. */}}
+{{define "ask-changed-by-hand" -}}
+{{if ne .Status "working"}}<div class="form-card" hx-get="/sites/{{.ID}}/changed-by-hand" hx-trigger="load" aria-live="polite"></div>{{end}}
+{{- end}}
+
+{{/* Argument: the paths of the files. */}}
+{{define "changed-by-hand" -}}
+{{with . -}}
+<div class="alert alert-warning" role="status">
+  <p class="mb-1">Somebody has changed files of this site on the server by hand. Whatever you save here writes them again, and these changes are lost:</p>
+  <ul class="mb-0">
+    {{range .}}<li><code>{{.}}</code></li>
+    {{end -}}
+  </ul>
+</div>
+{{- end}}
+{{- end}}
+
 {{/* The top of every page of a site. Argument: a siteView. */}}
 {{define "site-header" -}}
 <p class="back"><a href="/sites">All sites</a></p>

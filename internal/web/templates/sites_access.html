@@ -1,6 +1,7 @@
 {{define "content" -}}
 {{with .Data -}}
 {{template "site-header" .}}
+{{template "ask-changed-by-hand" .}}
 {{$tab := .Tab -}}
 {{$form := $tab.Form -}}
 {{$disabled := or (and (eq .Status "working") (not $tab.Resend)) $tab.Locked -}}

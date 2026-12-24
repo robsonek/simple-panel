@@ -1,6 +1,7 @@
 {{define "content" -}}
 {{with .Data -}}
 {{template "site-header" .}}
+{{template "ask-changed-by-hand" .}}
 {{$busy := eq .Status "working" -}}
 {{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
 <form class="card form-card" method="post" action="/sites/{{.ID}}/settings">
