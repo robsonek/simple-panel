@@ -67,10 +67,10 @@ func (a *Agent) packageScript() (*api.PackageScript, error) {
 	}
 	oldest := func(x, y process) int { return cmp.Compare(x.began, y.began) }
 	top := slices.MinFunc(found, oldest)
-	script := &api.PackageScript{PID: top.pid, Command: shown(top.command), Since: a.now().Add(-time.Duration(up-top.began) * tick).UTC().Truncate(time.Second)}
+	script := &api.PackageScript{Command: shown(top.command), Since: a.now().Add(-time.Duration(up-top.began) * tick).UTC().Truncate(time.Second)}
 	for _, arg := range top.command {
 		if m := dpkgScript.FindStringSubmatch(arg); m != nil {
-			script.Package = m[1]
+			script.Package, script.PID = m[1], top.pid
 		}
 	}
 	// What it waits for itself says more: a script can have hundreds of lines.

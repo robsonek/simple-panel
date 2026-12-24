@@ -254,6 +254,12 @@ func TestAServiceIsNotRestartedForEver(t *testing.T) {
 	if err := s.restartOf(mariadb); err != nil {
 		t.Error(err)
 	}
+	for _, state := range []string{"activating auto-restart", "failed failed"} {
+		s.states[mariadbService] = state
+		if err := s.restartOf(mariadb); err != nil {
+			t.Errorf("%s: %v", state, err)
+		}
+	}
 	now = now.Add(time.Hour)
 	if err := s.restartOf(mariadb); err != nil {
 		t.Errorf("an hour later: %v", err)

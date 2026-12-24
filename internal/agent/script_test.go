@@ -26,7 +26,7 @@ func TestWhichScriptIsRunning(t *testing.T) {
 		t.Errorf("nobody installs anything: %+v, %v", got, err)
 	}
 	s.scripted(60, 1, 0, 1700, "/usr/bin/dpkg", "--configure", "-a")
-	if got, err := s.packageScript(); err != nil || got == nil || got.Command != "/usr/bin/dpkg --configure -a" || got.PID != "60" || got.Package != "" {
+	if got, err := s.packageScript(); err != nil || got == nil || got.Command != "/usr/bin/dpkg --configure -a" || got.PID != "" || got.Package != "" {
 		t.Errorf("dpkg itself: %+v, %v", got, err)
 	}
 	s.scripted(61, 60, 0, 1800, "/usr/bin/perl", "-w", "/usr/share/debconf/frontend", "/var/lib/dpkg/info/mariadb-server.postinst", "configure", "1:12.3")
