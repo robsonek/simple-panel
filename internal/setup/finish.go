@@ -25,11 +25,10 @@ func (s *Setup) finish(ctx context.Context) error {
 	}
 	first := !s.record.Finished
 	if problems = append(slices.Clone(s.failed), problems...); len(problems) > 0 {
-		text := "the server is not ready:\n  - " + strings.Join(problems, "\n  - ")
-		if len(s.named) > 0 {
-			text += "\nSomebody has also changed this, which the setup leaves as it is:\n  - " + strings.Join(s.changes(), "\n  - ")
+		if !first && !s.gateHasPassword() {
+			problems = append(problems, fmt.Sprintf("there is no password in %s, so nobody can log in to the panel; for a new one, run: simple-panel access reset", gatePasswords))
 		}
-		return errors.New(text)
+		return errors.New("the server is not ready:\n  - " + strings.Join(problems, "\n  - ") + s.alsoChanged())
 	}
 	var gate, emergency string
 	if first || !s.gateHasPassword() {
@@ -74,6 +73,14 @@ func (s *Setup) changes() []string {
 	return changes
 }
 
+// alsoChanged is what an error says about changes, "" if there are none.
+func (s *Setup) alsoChanged() string {
+	if len(s.named) == 0 {
+		return ""
+	}
+	return "\nSomebody has also changed this, which the setup leaves as it is:\n  - " + strings.Join(s.changes(), "\n  - ")
+}
+
 // summary is what the administrator needs to know at the end. Empty secrets are
 // left out.
 func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (string, error) {
@@ -116,6 +123,11 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	}
 	if advice := s.proxyAdvice(ctx); advice != "" {
 		line("                 %s", advice)
+	}
+	if present, err := s.added(ctx); err != nil {
+		return "", err
+	} else if limit := present.webLimit(panelPort + "/tcp"); limit != "" {
+		line("                 %s.%s", limit, present.openForAll(panelPort+"/tcp"))
 	}
 	line("  User name:     %s", gateUser)
 	if gate != "" {

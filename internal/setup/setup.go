@@ -91,6 +91,12 @@ type Setup struct {
 	failed      []string          // steps of a later run that ended with an error
 	rulesLoaded bool              // the kernel has the rules of the firewall since this run
 
+	firewallLeftOff bool // see leftOff
+
+	// sshAlone are the reasons for which a later run changes nothing about SSH and its ports
+	// in the firewall: the owner runs it in a way that the setup does not understand.
+	sshAlone []string
+
 	// Tests replace these.
 	root       string
 	owner      func(uid, gid int) (int, int)

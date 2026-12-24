@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,6 +35,9 @@ type closed struct{ Password, Keyboard, Root bool }
 // stays as it is, until ConfirmSSH: what is turned off already, by whomever, is
 // never turned on again.
 func (s *Setup) sshSessions(ctx context.Context) error {
+	if len(s.sshAlone) > 0 {
+		return nil
+	}
 	present, err := os.ReadFile(s.at(sshDropIn))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -57,9 +61,22 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 			keep.Root = true
 		}
 	}
-	// sshd may have read older files than those that count after the reload.
+	// sshd may have read older files than those that count after the reload. If it certainly
+	// has not, or there is no administrator any more, the reload changes nothing for him.
+	unread := true
+	if _, err := s.adminCanLogIn(ctx); err != nil && s.finished() && !s.due(sshPart, false) {
+		if unread, err = s.sshUnread(ctx, conf); err != nil {
+			return err
+		}
+	}
 	admitted := func() error {
 		_, err := s.adminCanLogIn(ctx)
+		if err == nil || !s.finished() {
+			return err
+		}
+		if user, lookupErr := s.lookup(s.record.AdminUser); lookupErr == nil && user == nil || !unread {
+			return nil // the end tells it
+		}
 		return err
 	}
 	if _, err := s.wanted(ctx, sshUnit); err != nil {
@@ -120,7 +137,8 @@ func turnedOff(before, now sshd.Config) string {
 func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, expect func(sshd.Config) error) error {
 	// A reload must not move sshd to a port that the firewall closes, neither the
 	// one below nor that of somebody who follows the advice.
-	if err := errors.Join(s.keepSSHOpen(ctx)); err != nil {
+	firewall, err := s.keepSSHOpen(ctx)
+	if err := errors.Join(s.nameClosed(firewall), err); err != nil {
 		return err
 	}
 	conf, err := sshd.Effective(ctx, s.run)
@@ -188,7 +206,16 @@ func (s *Setup) reloadSSH(ctx context.Context, expect func(sshd.Config) error) e
 	if err := poll(ctx, func() error { return s.sshAnswers(ctx, conf) }); err != nil {
 		return err
 	}
-	return s.checkSSHOpen(ctx)
+	return s.nameClosed(s.checkSSHOpen(ctx))
+}
+
+// sshUnread reports whether the running sshd may not have read its files as they are now.
+// The times that sshStale looks at do not tell if somebody has copied a file with its time.
+func (s *Setup) sshUnread(ctx context.Context, conf sshd.Config) (bool, error) {
+	if reason, err := s.sshStale(ctx, conf); err != nil || reason != "" {
+		return true, err
+	}
+	return sshd.Touched(ctx, s.run, s.at("/"))
 }
 
 // sshStale says how one can see that the running sshd has not read its files as they are
@@ -223,13 +250,30 @@ func (s *Setup) sshAnswers(ctx context.Context, conf sshd.Config) error {
 		if err != nil {
 			return err
 		}
-		for method, on := range map[string]bool{"password": conf.Password, "keyboard-interactive": conf.Keyboard} {
+		// Match blocks can say something else for him or for this connection than for
+		// everybody.
+		own, err := sshd.EffectiveHere(ctx, s.run, s.record.AdminUser, s.clientName(ctx, conf, at.Addr()), at)
+		if err != nil {
+			return err
+		}
+		for method, on := range map[string]bool{"password": own.Password, "keyboard-interactive": own.Keyboard} {
 			if !on && slices.Contains(methods, method) {
 				return fmt.Errorf("sshd still offers %s at %s, although its files turn that off", method, at)
 			}
 		}
 	}
 	return nil
+}
+
+// clientName returns what sshd takes for the name of a client at an address of this server.
+func (s *Setup) clientName(ctx context.Context, conf sshd.Config, address netip.Addr) string {
+	if conf.Setting("usedns") == "yes" {
+		out, err := s.command(ctx, "/usr/bin/getent", "hosts", address.String())
+		if fields := strings.Fields(out); err == nil && len(fields) > 1 {
+			return strings.ToLower(fields[1])
+		}
+	}
+	return address.String()
 }
 
 // ConfirmSSH turns off passwords and logins of root for SSH. It has to run in a

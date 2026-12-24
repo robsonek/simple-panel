@@ -45,6 +45,7 @@ func TestAdministratorIsCreated(t *testing.T) {
 }
 
 func TestExistingAdministratorKeepsWhatHeHas(t *testing.T) {
+	t.Parallel()
 	const user = "eve:x:1000:1000:Eve:/home/eve:/bin/bash"
 	a := answers()
 	a.AdminUser = "eve"
@@ -110,6 +111,7 @@ func TestHomeOfAHalfCreatedAdministrator(t *testing.T) {
 }
 
 func TestAdministratorThatSSHRefuses(t *testing.T) {
+	t.Parallel()
 	const file = "/etc/ssh/sshd_config.d/70-users.conf"
 	const limited = "SSH lets admin in from some addresses only"
 	for _, tt := range []struct {
@@ -170,6 +172,7 @@ func TestAdministratorThatSSHRefuses(t *testing.T) {
 // sshd leaves Match blocks out unless it is asked about a user, and what is in them replaces
 // the general lists.
 func TestAdministratorThatAMatchBlockRefuses(t *testing.T) {
+	t.Parallel()
 	const file = "/etc/ssh/sshd_config.d/70-users.conf"
 	const session = "192.0.2.9"
 	const some = "SSH does not let %s in on some connections, because " + file
@@ -243,6 +246,7 @@ func TestAdministratorThatAMatchBlockRefuses(t *testing.T) {
 
 // The key would be written, but not read by the SSH server.
 func TestKeyThatSSHWouldNotRead(t *testing.T) {
+	t.Parallel()
 	const file = "/etc/ssh/sshd_config.d/70-keys.conf"
 	for name, tt := range map[string]struct {
 		conf string

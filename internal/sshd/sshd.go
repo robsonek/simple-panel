@@ -70,10 +70,23 @@ func EffectiveFrom(ctx context.Context, r sysrun.Runner, user string, from netip
 	if from.IsValid() {
 		host, address = from.String(), from.String()
 	}
-	// It refuses to answer if a Match block needs something that is missing here.
-	c, err := query(ctx, r, "-T", "-C", fmt.Sprintf("user=%s,host=%s,addr=%s,laddr=127.0.0.1,lport=%d", user, host, address, port))
+	c, err := effectiveOn(ctx, r, user, host, address, netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), uint16(port)))
 	c.User, c.From = user, from
 	return c, err
+}
+
+// EffectiveHere is Effective with the Match blocks that apply to a user whom this server
+// itself connects to one of its addresses: he then comes from that address. host is what
+// sshd takes for the name of the client.
+func EffectiveHere(ctx context.Context, r sysrun.Runner, user, host string, at netip.AddrPort) (Config, error) {
+	c, err := effectiveOn(ctx, r, user, host, at.Addr().String(), at)
+	c.User, c.From = user, at.Addr()
+	return c, err
+}
+
+func effectiveOn(ctx context.Context, r sysrun.Runner, user, host, address string, to netip.AddrPort) (Config, error) {
+	// It refuses to answer if a Match block needs something that is missing here.
+	return query(ctx, r, "-T", "-C", fmt.Sprintf("user=%s,host=%s,addr=%s,laddr=%s,lport=%d", user, host, address, to.Addr(), to.Port()))
 }
 
 func query(ctx context.Context, r sysrun.Runner, args ...string) (Config, error) {

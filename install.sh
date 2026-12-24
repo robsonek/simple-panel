@@ -96,9 +96,10 @@ add_repository() {
 	host=${repo_url#*://}
 	host=${host%%/*}
 	host=${host%%:*}
-	# Also after Ctrl-C or a lost connection.
+	# Also after Ctrl-C or a lost connection. That brings several signals at once, and an
+	# exit during the EXIT trap ends that trap, so the files are put back before the exit.
 	trap restore_files EXIT
-	trap 'exit 130' INT TERM HUP PIPE
+	trap 'restore_files; exit 130' INT TERM HUP PIPE
 	saved=$(mktemp -d)
 	for file in "$keyring" "$preferences" "$source_list"; do
 		[[ ! -e $file ]] || cp -p "$file" "$saved/"
@@ -161,8 +162,9 @@ main() {
 	add_repository
 	echo "Installing simple-panel..."
 	run_apt update || die "apt-get update failed (see above); run this again once it works"
-	# Nobody can answer a question of dpkg about a configuration file that was changed.
-	run_apt -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y simple-panel ||
+	# Nobody can answer a question of dpkg about a configuration file that was changed, and
+	# apt must not remove other packages without asking.
+	run_apt -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y --no-remove simple-panel ||
 		die "the package could not be installed (see above); run this again once that is solved"
 	# The setup asks its questions on the terminal, not on stdin.
 	exec simple-panel setup "$@" </dev/null

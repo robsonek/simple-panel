@@ -412,9 +412,9 @@ func (a *Agent) sshUnread(conf sshd.Config, broken error) string {
 		return err.Error()
 	}
 	for _, path := range append(files, sshDropIn, sshd.DropInDir) { // which changes when a file is added or removed
-		if info, err := os.Stat(a.at(path)); err != nil {
+		if changed, err := a.changed(a.at(path)); err != nil {
 			return err.Error()
-		} else if a.changed(info).After(read.ModTime()) {
+		} else if changed.After(read.ModTime()) {
 			return notRead
 		}
 	}
@@ -424,12 +424,12 @@ func (a *Agent) sshUnread(conf sshd.Config, broken error) string {
 // dropInUnread reports whether the drop-in has come back or changed since sshd has read its
 // files. The change of its directory is then no sign of somebody else.
 func (a *Agent) dropInUnread(conf sshd.Config) bool {
-	info, err := os.Stat(a.at(sshDropIn))
+	changed, err := a.changed(a.at(sshDropIn))
 	if err != nil {
 		return false
 	}
 	read, err := a.sshRead(conf)
-	return err == nil && a.changed(info).After(read.ModTime())
+	return err == nil && changed.After(read.ModTime())
 }
 
 // sshDoubt says why a session of a site could get around the sandbox, now or once sshd

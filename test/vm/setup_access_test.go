@@ -290,9 +290,24 @@ func TestSSHConfirm(t *testing.T) {
 	if text, err := login("admin", proof{key: key}, "sudo simple-panel ssh confirm"); err == nil || !strings.Contains(text, "/etc/ssh/elsewhere.conf") {
 		t.Errorf("an open Match block: %v\n%s", err, text)
 	}
+	// The owner may let the administrator use a password again. That is no reason for a later
+	// setup to fail, and the command still refuses.
+	time.Sleep(1100 * time.Millisecond) // systemd says when sshd was reloaded in seconds
+	if err := os.WriteFile("/etc/ssh/elsewhere.conf", []byte("Match User admin\nPasswordAuthentication yes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "reload", "ssh.service")
+	eventually(t, "admin with a password", func() bool { _, err := login("admin", proof{password: emergency}, "true"); return err == nil })
+	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), "\nThe server is ready.\n") || strings.Contains(string(out), "Letting sshd read its files again") {
+		t.Errorf("a Match block of the owner:\n%s", out)
+	}
+	if text, err := login("admin", proof{key: key}, "sudo simple-panel ssh confirm"); err == nil || !strings.Contains(text, "/etc/ssh/elsewhere.conf") {
+		t.Errorf("a Match block for the administrator: %v\n%s", err, text)
+	}
 	if err := os.WriteFile("/etc/ssh/elsewhere.conf", nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	output(t, "/usr/bin/systemctl", "reload", "ssh.service")
 	moveSSH(t, key, port, 2022)
 }
 

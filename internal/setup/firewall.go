@@ -30,8 +30,10 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if err := s.reloadFirewall(ctx); err != nil {
 		return err
 	}
-	if err := s.nameClosed(errors.Join(s.openSSH(ctx))); err != nil {
-		return err
+	if len(s.sshAlone) == 0 {
+		if err := s.nameClosed(errors.Join(s.openSSH(ctx))); err != nil {
+			return err
+		}
 	}
 	if err := s.nameClosed(s.open(ctx, "websites", "80/tcp", "443/tcp", "443/udp")); err != nil {
 		return err
@@ -39,13 +41,18 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if err := s.nameClosed(s.open(ctx, "panel", panelPort+"/tcp")); err != nil {
 		return err
 	}
-	if err := s.closeOldSSH(ctx); err != nil {
-		return err
+	if len(s.sshAlone) == 0 {
+		if err := s.closeOldSSH(ctx); err != nil {
+			return err
+		}
 	}
 	if limits, err := s.sshLimits(ctx); err != nil {
 		return err
 	} else if limits != "" {
 		s.note(limits + ". The setup leaves that as it is")
+	}
+	if err := s.nameWebLimits(ctx); err != nil {
+		return err
 	}
 	state, err := s.command(ctx, ufw, "status", "verbose")
 	if err != nil {
@@ -63,6 +70,35 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if active && staysOn && closes {
 		return s.firewallLoaded(ctx)
 	}
+	later := s.finished() && !(active && staysOn)
+	if len(s.sshAlone) > 0 {
+		unknown := "it does not know for certain at which ports SSH has to stay open: " + strings.Join(s.sshAlone, "; ")
+		if later {
+			return s.leftOff(active, unknown)
+		}
+		return errors.New("the firewall lets in whatever no rule is about, and the setup does not close that, because " + unknown)
+	}
+	// sshd may listen elsewhere by now, or somebody may have come from another address.
+	// If so, this is the last moment.
+	err = errors.Join(s.openSSH(ctx))
+	if later && errors.As(err, new(errClosed)) {
+		return s.leftOff(active, "it would close SSH: "+strings.ReplaceAll(err.Error(), "\n", "; "))
+	}
+	if err := s.nameClosed(err); err != nil {
+		return err
+	}
+	reason, err := s.checkSSHLimits(ctx)
+	if err == nil && reason == "" && later {
+		reason, err = s.doubtsAboutSSH(ctx)
+	}
+	switch {
+	case err != nil:
+		return err
+	case reason != "" && later:
+		return s.leftOff(active, reason)
+	case reason != "":
+		return errors.New(reason)
+	}
 	if s.finished() {
 		switch {
 		case !active:
@@ -72,16 +108,6 @@ func (s *Setup) closePorts(ctx context.Context) error {
 		case !closes:
 			s.note("The firewall let in whatever no rule was about. Closing that")
 		}
-	}
-	// sshd may listen elsewhere by now, or somebody may have come from another address.
-	// If so, this is the last moment.
-	if err := s.nameClosed(errors.Join(s.openSSH(ctx))); err != nil {
-		return err
-	}
-	if reason, err := s.checkSSHLimits(ctx); err != nil {
-		return err
-	} else if reason != "" {
-		return errors.New(reason)
 	}
 	changes := [][]string{{"--force", "enable"}}
 	if !closes {
@@ -94,6 +120,48 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	}
 	s.rulesLoaded = true
 	return s.firewallLoaded(ctx)
+}
+
+// nameWebLimits tells which ports of the panel and the websites the owner has opened for
+// some addresses only.
+func (s *Setup) nameWebLimits(ctx context.Context) error {
+	present, err := s.added(ctx)
+	if err != nil {
+		return err
+	}
+	if limit := present.webLimit(panelPort + "/tcp"); limit != "" {
+		s.note(limit + ". That protects the panel, and the setup leaves it as it is." + present.openForAll(panelPort+"/tcp"))
+	}
+	for _, port := range []string{"80/tcp", "443/udp", "443/tcp"} { // the last one tells for both
+		if limit := present.webLimit(port); limit != "" {
+			s.named[limit] = limit + ". Certificates of Let's Encrypt need port 80 from everywhere." + present.openForAll(port)
+		}
+	}
+	return nil
+}
+
+// openForAll says how to open a limited port for everybody.
+func (a added) openForAll(port string) string {
+	remove := ""
+	if closing := a.port(port).closing; closing != "" { // a rule behind it would have no effect
+		remove = "ufw delete " + strings.TrimPrefix(closing, "ufw ") + " && "
+	}
+	return " To let everybody in, run: " + remove + "ufw allow " + port
+}
+
+// leftOff is the error of a later run that does not turn the firewall on, because a rule of
+// the owner closes SSH or may close it. That is his decision only while the firewall is on:
+// he may have turned it off to get in again.
+func (s *Setup) leftOff(active bool, because string) error {
+	s.firewallLeftOff = true
+	// The error names the rules, so the list of what he has changed need not.
+	maps.DeleteFunc(s.named, func(_, change string) bool { return strings.Contains(because, change) })
+	off := "off"
+	if active {
+		off = "off after the next start of the system"
+	}
+	return fmt.Errorf("the firewall is %s, and the setup leaves it off, because %s. To look at the rules, run: ufw show added (\"ufw status numbered\" lists them only while the firewall is on). Then run this command again",
+		off, strings.TrimSuffix(because, "."))
 }
 
 const firewallPart = "firewall" // for mark
@@ -186,8 +254,8 @@ func (s *Setup) closedInKernel(ctx context.Context) ([]string, error) {
 		}
 	}
 	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", panelPort + "/tcp"} {
-		if present.port(port).open {
-			look(port, true)
+		if everybody, some := present.webRules(port).whoGetsIn(); everybody || some {
+			look(port, everybody)
 		}
 	}
 	return closed, nil
@@ -250,7 +318,8 @@ func (s *Setup) firewallOn(ctx context.Context) (bool, error) {
 	return strings.Contains(state, "Status: active\n"), err
 }
 
-// keepSSHOpen is openSSH if the firewall is on.
+// keepSSHOpen is openSSH if the firewall is on. If it is off, SSH is open, and this leaves
+// both as they are.
 func (s *Setup) keepSSHOpen(ctx context.Context) (firewall, ssh error) {
 	if on, err := s.firewallOn(ctx); !on || err != nil {
 		return err, nil
@@ -294,23 +363,28 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var byRule error
 	var closed []string
 	for _, port := range ports {
 		// One that is open for some is as the owner wants it.
 		if everybody, some := present.sshRules(port).whoGetsIn(); !everybody && !some {
+			name := fmt.Sprintf("%d/tcp", port)
+			if state := present.port(name); state.closing != "" {
+				byRule = errors.Join(byRule, state.closed(name))
+				continue
+			}
 			closed = append(closed, fmt.Sprintf("port %d is not open in the firewall (try: ufw allow %d/tcp)", port, port))
 		}
 	}
+	if len(closed) == 0 {
+		if closed, err = s.closedInKernel(ctx); err != nil {
+			return err
+		}
+	}
 	if len(closed) > 0 {
-		return errors.New(strings.Join(closed, ", "))
+		return errors.Join(errors.New(strings.Join(closed, ", ")), byRule)
 	}
-	if closed, err = s.closedInKernel(ctx); err != nil {
-		return err
-	}
-	if len(closed) > 0 {
-		return errors.New(strings.Join(closed, ", "))
-	}
-	return nil
+	return byRule
 }
 
 // sshAdvice is what a refusal can tell the owner to do: the advice, if every port
@@ -369,6 +443,7 @@ var ownSSHRule = regexp.MustCompile(`(?m)^ufw allow (\d+)/tcp comment '` + comme
 type added struct {
 	text   string
 	stored firewall.Stored
+	first  bool // the setup has not finished yet, see webRules
 }
 
 func (s *Setup) added(ctx context.Context) (added, error) {
@@ -377,7 +452,7 @@ func (s *Setup) added(ctx context.Context) (added, error) {
 		return added{}, err
 	}
 	stored, err := firewall.ReadStored(s.at("/"))
-	return added{text, stored}, err
+	return added{text, stored, !s.finished()}, err
 }
 
 // general is a rule for a port that is about nobody in particular.
@@ -387,8 +462,8 @@ var general = regexp.MustCompile(`^ufw (allow|limit|deny|reject)(?: (?:log|log-a
 type portState struct {
 	open bool // for everybody
 
-	// closing is a rule that keeps out everybody with an address of this kind, and comes
-	// before any that lets them in.
+	// closing is a rule that keeps out everybody with an address of this kind, see
+	// sshAccess.closing.
 	closing, kind string
 
 	// missing are the kinds of addresses for which no rule is about the port, as ufw calls
@@ -408,6 +483,7 @@ func (a added) port(port string) portState {
 	number, proto, _ := strings.Cut(port, "/")
 	n, err := strconv.Atoi(number)
 	state := portState{open: err == nil}
+	access := a.webRules(port) // which is exact for the ports of SSH as well
 	for i, kind := range []string{"IPv4", "IPv6"} {
 		all := []string{"0.0.0.0/0", "::/0"}[i]
 		if i == 1 && !a.stored.IPv6 {
@@ -415,7 +491,6 @@ func (a added) port(port string) portState {
 		}
 		first, found := len(a.text), false
 		var opens bool
-		var closing string
 		for line := range strings.Lines(a.text) {
 			text, note, _ := strings.Cut(strings.TrimSpace(line), " comment ")
 			m := general.FindStringSubmatch(text)
@@ -428,17 +503,18 @@ func (a added) port(port string) portState {
 				continue
 			}
 			first, found = place, true
-			opens, closing = m[1] == "allow" || m[1] == "limit", text
+			opens = m[1] == "allow" || m[1] == "limit"
 			if opens && m[2]+"/"+m[3] == port {
 				words := strings.Fields(text)
 				state.like, state.note = words[1:len(words)-1], strings.Trim(note, "'")
 			}
 		}
-		state.open = state.open && found && opens
+		closing := access.closing(i == 1)
+		state.open = state.open && found && opens && closing == ""
 		if !found {
 			state.missing = append(state.missing, all)
 		}
-		if found && !opens && state.closing == "" {
+		if closing != "" && state.closing == "" {
 			state.closing, state.kind = closing, kind
 		}
 	}
@@ -482,7 +558,7 @@ func (s *Setup) nameClosed(err error) error {
 	if !errors.As(err, &closed) {
 		return err
 	}
-	s.named["firewall "+closed.Error()] = closed.Error()
+	s.named[closed.Error()] = closed.Error()
 	return nil
 }
 
@@ -553,14 +629,18 @@ func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error
 }
 
 // has reports whether nothing is to be done about a port, given as "22/tcp", because
-// everybody gets in. For SSH the owner may have chosen to let in only some addresses, which
+// everybody gets in, or because the owner has chosen to let in only some addresses, which
 // must not become everybody.
 func (a added) has(purpose, port string) bool {
 	if a.port(port).open {
 		return true
 	}
 	if purpose != sshPurpose {
-		return false
+		everybody, some := a.webRules(port).whoGetsIn()
+		if port == "443/udp" && !everybody && !some { // the same websites, over HTTP/3
+			_, some = a.webRules("443/tcp").whoGetsIn()
+		}
+		return everybody || some
 	}
 	number, _, _ := strings.Cut(port, "/")
 	n, err := strconv.Atoi(number)

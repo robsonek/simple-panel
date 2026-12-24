@@ -101,3 +101,21 @@ func TestMayApply(t *testing.T) {
 		}
 	}
 }
+
+func TestIncludesDropIns(t *testing.T) {
+	for conf, want := range map[string]bool{
+		"Include /etc/ssh/sshd_config.d/*.conf\n":                     true,
+		"# x\n  include\t/etc/a.conf /etc/ssh/sshd_config.d/*.conf\n": true,
+		"Include \"/etc/ssh/sshd_config.d/*.conf\"\n":                 true,
+		"Include=/etc/ssh/sshd_config.d/*.conf\n":                     true,
+		"Include sshd_config.d/*.conf\n":                              true,
+		"#Include /etc/ssh/sshd_config.d/*.conf\n":                    false,
+		"Include /etc/ssh/other.d/*.conf\n":                           false,
+		"Match User bob\nInclude /etc/ssh/sshd_config.d/*.conf\n":     false,
+		"": false,
+	} {
+		if got := IncludesDropIns(conf); got != want {
+			t.Errorf("%q: %v", conf, got)
+		}
+	}
+}

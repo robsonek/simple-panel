@@ -17,6 +17,7 @@ type Stored struct {
 	IPv6 bool
 
 	places [2]map[string]int // of IPv4 and IPv6, by the text of the rule
+	ports  map[string][]string
 }
 
 // ReadStored reads the files of ufw below root, which is / except in tests.
@@ -34,6 +35,7 @@ func ReadStored(root string) (Stored, error) {
 	if _, err := os.Stat(filepath.Join(root, "/proc/sys/net/ipv6")); err != nil {
 		s.IPv6 = false // as in ufw
 	}
+	s.ports = map[string][]string{}
 	for i, path := range []string{"/etc/ufw/user.rules", "/etc/ufw/user6.rules"} {
 		s.places[i] = map[string]int{}
 		if i == 1 && !s.IPv6 {
@@ -49,6 +51,9 @@ func ReadStored(root string) (Stored, error) {
 				continue
 			}
 			text := textOf(tuple)
+			if f := strings.Fields(tuple); text != "" {
+				s.ports[text] = append(s.ports[text], f[2]+"/"+f[1])
+			}
 			if _, known := s.places[i][text]; text != "" && !known {
 				s.places[i][text] = len(s.places[i])
 			}
@@ -77,6 +82,10 @@ func (s Stored) Places(text string) (ipv4, ipv6 int) {
 	}
 	return places[0], places[1]
 }
+
+// Ports returns what a rule is about, such as "80,443/tcp" or "any/any". Only the files tell
+// it for an application. text is as for Places.
+func (s Stored) Ports(text string) []string { return s.ports[text] }
 
 // Whole reports whether a rule that names no address is for everybody: for all kinds
 // of addresses that ufw lets in at all.

@@ -50,20 +50,36 @@ var toolPackages = []string{"ufw", "fail2ban", "nftables", "python3-pyinotify", 
 	"libbpf1"} // systemd needs it for SocketBindDeny, and ignores that without it
 
 func (s *Setup) tools(ctx context.Context) error {
-	if err := s.minimal(ctx, s.run, s.note, toolPackages...); err != nil {
+	names, cron, err := s.toolNames(ctx)
+	if err != nil {
 		return err
 	}
-	if _, err := s.keep(ctx, cronUnit); err != nil {
+	if err := s.minimal(ctx, s.run, s.note, names...); err != nil {
 		return err
+	}
+	if cron {
+		if _, err := s.keep(ctx, cronUnit); err != nil {
+			return err
+		}
 	}
 	// Some are here because the package of the panel needs them. Sites do too, for
 	// SSH and for their logs, so they must stay when that is removed.
-	auto, err := s.command(ctx, aptMark, append([]string{"showauto"}, toolPackages...)...)
+	auto, err := s.command(ctx, aptMark, append([]string{"showauto"}, names...)...)
 	if err != nil || strings.TrimSpace(auto) == "" {
 		return err
 	}
 	_, err = s.command(ctx, aptMark, append([]string{"manual"}, strings.Fields(auto)...)...)
 	return err
+}
+
+// toolNames returns toolPackages, without cron if somebody has replaced it after the setup.
+// Check names that.
+func (s *Setup) toolNames(ctx context.Context) (names []string, cron bool, err error) {
+	other, err := s.anotherCron(ctx)
+	if err != nil || other == "" || !s.finished() {
+		return toolPackages, true, err
+	}
+	return slices.DeleteFunc(slices.Clone(toolPackages), func(name string) bool { return name == "cron" }), false, nil
 }
 
 func (s *Setup) nginx(ctx context.Context) error {

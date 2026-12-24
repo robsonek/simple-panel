@@ -32,7 +32,18 @@ func (s *Setup) Check(ctx context.Context) error {
 	var reasons []string
 	// checkSSH reports what is wrong with sshd itself.
 	// checkFirewall reports rules that keep the setup from that.
-	if err, _ := s.keepSSHOpen(ctx); err != nil && !errors.As(err, new(errClosed)) {
+	if s.finished() {
+		var err error
+		if s.sshAlone, _, err = s.sshProblems(ctx); err != nil {
+			return err
+		}
+		for _, reason := range s.sshAlone {
+			s.named[reason] = reason
+		}
+	}
+	if len(s.sshAlone) > 0 {
+		s.note("Leaving SSH and its ports in the firewall alone")
+	} else if err, _ := s.keepSSHOpen(ctx); err != nil && !errors.As(err, new(errClosed)) {
 		reasons = append(reasons, "the firewall could not be told to let in every port of SSH: "+err.Error())
 	}
 	for _, check := range []struct {
@@ -55,13 +66,13 @@ func (s *Setup) Check(ctx context.Context) error {
 			continue
 		}
 		for _, reason := range found {
-			s.named["server "+reason] = reason
+			s.named[reason] = reason // the same key as in nameClosed
 		}
 	}
 	if len(reasons) == 0 {
 		return nil
 	}
-	list := "\n  - " + strings.Join(append(reasons, s.changes()...), "\n  - ")
+	list := "\n  - " + strings.Join(reasons, "\n  - ") + s.alsoChanged()
 	if s.record != nil {
 		return fmt.Errorf("the setup cannot go on, for these reasons:%s", list)
 	}
@@ -189,16 +200,28 @@ func (s *Setup) checkPanels(context.Context) ([]string, error) {
 }
 
 var (
-	ownPackage   = regexp.MustCompile(`^(nginx|mariadb-server.*)$`) // the setup installs these
+	ownPackage = regexp.MustCompile(`^(nginx|mariadb-server.*)$`) // the setup installs these
+	// otherCron are the packages of Debian 13 that provide cron-daemon besides cron. They read
+	// /etc/cron.d as well, but the panel looks at cron.service to tell whether jobs start,
+	// which none of them has. And if a job names a day of the month and one of the week,
+	// systemd-cron waits for a day that is both, where cron takes either.
+	otherCron    = regexp.MustCompile(`^(cronie|systemd-cron|bcron)$`)
 	otherPackage = regexp.MustCompile(`^(nginx-(core|full|light|extras)|apache2|(mysql|percona)-server.*|mysql-community-server)$`)
 )
 
 func (s *Setup) checkPackages(ctx context.Context) ([]string, error) {
+	cron, err := s.anotherCron(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out, err := s.command(ctx, "/usr/bin/dpkg-query", "-W", "-f=${Package} ${db:Status-Status}\n")
 	if err != nil {
 		return nil, err
 	}
 	var reasons []string
+	if cron != "" {
+		reasons = append(reasons, fmt.Sprintf("it needs the package cron, because the panel looks at its service cron.service to tell whether the jobs of sites start, and the package %s is installed instead. The two exclude each other. To replace it, run: apt-get install cron", cron))
+	}
 	for line := range strings.Lines(out) {
 		name, status, _ := strings.Cut(strings.TrimSpace(line), " ")
 		if status == "not-installed" || status == "config-files" {
@@ -209,6 +232,20 @@ func (s *Setup) checkPackages(ctx context.Context) ([]string, error) {
 		}
 	}
 	return reasons, nil
+}
+
+// anotherCron returns the package that somebody has installed instead of cron, or "".
+func (s *Setup) anotherCron(ctx context.Context) (string, error) {
+	states, err := s.packageStates(ctx)
+	if err != nil {
+		return "", err
+	}
+	for name, state := range states {
+		if otherCron.MatchString(name) && state != "not-installed" && state != "config-files" {
+			return name, nil
+		}
+	}
+	return "", nil
 }
 
 // checkOtherFirewalls refuses a server with another firewall than ufw. Two of them work
@@ -288,30 +325,37 @@ func (s *Setup) runningSSH() ([]int, error) {
 // checkSSHPorts returns how the ports of the running sshd differ from those in
 // its configuration and what to do about it, or "".
 func (s *Setup) checkSSHPorts(ctx context.Context, conf sshd.Config) (string, error) {
+	others, wrong, err := s.sshPortProblems(ctx, conf)
+	return strings.Join(append(others, wrong...), "; "), err
+}
+
+// sshPortProblems is checkSSHPorts, with the SSH servers besides that of ssh.service first.
+func (s *Setup) sshPortProblems(ctx context.Context, conf sshd.Config) (others, wrong []string, err error) {
 	processes, err := sshd.Processes(s.root)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
 	if len(processes) == 0 {
-		return "no SSH server is running; run: systemctl enable --now ssh.service", nil
+		return nil, []string{"no SSH server is running; run: systemctl enable --now ssh.service"}, nil
 	}
 	if running, err := s.runningSSH(); err != nil || slices.Equal(running, conf.Ports()) {
-		return "", err
+		return nil, nil, err
 	}
 	main, err := s.command(ctx, systemctl, "show", "--property=MainPID", "--value", sshService)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
 	main = strings.TrimSpace(main)
 	configured := portList(conf.Ports())
-	var reasons []string
 	for _, p := range processes {
 		var found, advice string
+		reasons := &wrong
 		switch {
 		case main == "0":
 			found = fmt.Sprintf("ssh.service does not run, and an SSH server that was started by hand (PID %s, %q) listens on port %s", p.PID, p.Command, portList(p.Ports))
 			advice = fmt.Sprintf("Run: systemctl enable --now ssh.service. Only when you can log in at port %s, end the other one", configured)
 		case p.PID != main:
+			reasons = &others
 			found = fmt.Sprintf("another SSH server (PID %s, %q) listens on port %s. The setup only knows the one of ssh.service and could not tell whom this one lets in", p.PID, p.Command, portList(p.Ports))
 			advice = "Stop it, or give its port to ssh.service with a file in /etc/ssh/sshd_config.d"
 		case !slices.Equal(p.Ports, conf.Ports()):
@@ -322,11 +366,11 @@ func (s *Setup) checkSSHPorts(ctx context.Context, conf sshd.Config) (string, er
 		}
 		advice, err := s.sshAdvice(ctx, advice+". Then run this command again")
 		if err != nil {
-			return "", err
+			return nil, nil, err
 		}
-		reasons = append(reasons, found+". "+advice)
+		*reasons = append(*reasons, found+". "+advice)
 	}
-	return strings.Join(reasons, "; "), nil
+	return others, wrong, nil
 }
 
 func portList(ports []int) string {
@@ -349,8 +393,13 @@ func (s *Setup) sshPorts(ctx context.Context) ([]int, error) {
 	return slices.Compact(ports), nil
 }
 
-// checkWhoIsConnected is checkSSHLimits for Check.
+// checkWhoIsConnected is checkSSHLimits for Check. A later run mostly changes nothing about
+// who gets in. If it is going to, the step of the firewall looks again, and the others can
+// come.
 func (s *Setup) checkWhoIsConnected(ctx context.Context) ([]string, error) {
+	if s.finished() {
+		return nil, nil
+	}
 	reason, err := s.checkSSHLimits(ctx)
 	if err != nil || reason == "" {
 		return nil, err
@@ -359,63 +408,70 @@ func (s *Setup) checkWhoIsConnected(ctx context.Context) ([]string, error) {
 }
 
 // checkSSH makes sure that "sshd -T" tells the truth about the ports, because
-// the firewall closes all others.
+// the firewall closes all others. In a later run see sshAlone.
 func (s *Setup) checkSSH(ctx context.Context) ([]string, error) {
-	if ok, err := s.exists(sshd.Program); err != nil {
-		return nil, err
-	} else if !ok {
-		return []string{"the OpenSSH server is not installed (package openssh-server)"}, nil
+	unknown, wrong, err := s.sshProblems(ctx)
+	if s.finished() {
+		return wrong, err
 	}
-	var reasons []string
+	return append(unknown, wrong...), err
+}
+
+// sshProblems returns how the owner runs SSH in a way that the setup does not understand,
+// and what cannot be right.
+func (s *Setup) sshProblems(ctx context.Context) (unknown, wrong []string, err error) {
+	if ok, err := s.exists(sshd.Program); err != nil {
+		return nil, nil, err
+	} else if !ok {
+		return nil, []string{"the OpenSSH server is not installed (package openssh-server)"}, nil
+	}
 	options, err := os.ReadFile(s.at("/etc/default/ssh"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return nil, nil, err
 	}
 	for line := range strings.Lines(string(options)) {
 		value, ok := strings.CutPrefix(strings.TrimSpace(line), "SSHD_OPTS=")
 		if ok && !slices.Contains([]string{"", `""`, "''"}, value) {
-			reasons = append(reasons, fmt.Sprintf("/etc/default/ssh starts sshd with the options %s, which override its configuration; move them to a file in /etc/ssh/sshd_config.d", value))
+			unknown = append(unknown, fmt.Sprintf("/etc/default/ssh starts sshd with the options %s, which override its configuration; move them to a file in /etc/ssh/sshd_config.d", value))
 		}
 	}
 	// The exit status only says whether it is active.
 	state, err := s.command(ctx, systemctl, "is-active", "ssh.socket")
 	var exit *sysrun.ExitError
 	if err != nil && !errors.As(err, &exit) {
-		return nil, err
+		return nil, nil, err
 	}
 	socketActive := strings.TrimSpace(state) == "active"
 	if socketActive {
 		advice, err := s.sshAdvice(ctx, "Run: systemctl disable --now ssh.socket && systemctl enable --now ssh.service")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		reasons = append(reasons, "systemd listens for SSH (ssh.socket), so sshd does not know its ports. "+advice)
+		unknown = append(unknown, "systemd listens for SSH (ssh.socket), so sshd does not know its ports. "+advice)
 	}
 	effective, err := sshd.Effective(ctx, s.run)
 	if err != nil {
 		reason := "the configuration of the SSH server does not work: " + err.Error() + ". Correct it and run this command again"
 		if on, err := s.firewallOn(ctx); err != nil {
-			return nil, err
+			return nil, nil, err
 		} else if on {
 			reason += " before you reload sshd or restart the machine: a new port of SSH is not open in the firewall yet"
 		}
-		return append(reasons, reason), nil
+		return unknown, append(wrong, reason), nil
 	}
 	if !socketActive {
-		reason, err := s.checkSSHPorts(ctx, effective)
+		others, ports, err := s.sshPortProblems(ctx, effective)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if reason != "" {
-			reasons = append(reasons, reason)
-		}
+		unknown, wrong = append(unknown, others...), append(wrong, ports...)
 	}
 	conf, err := os.ReadFile(s.at("/etc/ssh/sshd_config"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !sshd.IncludesDropIns(string(conf)) {
-		reasons = append(reasons, "/etc/ssh/sshd_config does not read the files in /etc/ssh/sshd_config.d; add this as its first line: "+sshd.IncludeLine)
+		unknown = append(unknown, "/etc/ssh/sshd_config does not read the files in /etc/ssh/sshd_config.d; add this as its first line: "+sshd.IncludeLine)
 	}
-	return reasons, nil
+	return unknown, wrong, nil
 }
