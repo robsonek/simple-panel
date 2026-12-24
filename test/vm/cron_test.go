@@ -223,6 +223,10 @@ echo done
 	if err := os.WriteFile(service, []byte(strings.Replace(string(unit), inSlice, "\n", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// That version kept no records of what it wrote. With them, this would be the work of somebody.
+	if err := os.RemoveAll("/var/lib/simple-panel/written"); err != nil {
+		t.Fatal(err)
+	}
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "restart", fpmUnit(b)+".service")
 	if group := property(t, fpmUnit(b)+".service", "ControlGroup"); !strings.HasPrefix(group, "/system.slice/") {
