@@ -66,7 +66,10 @@ type ServerStatus struct {
 	// Reboot, if not nil, says that packages wait for a restart of the server.
 	Reboot *RebootNeeded
 
-	Email string // for Let's Encrypt, "" if it is not known
+	// Email is the address for Let's Encrypt, "" if there is none. EmailUnknown says that nobody can
+	// tell, and EmailPending that the account at Let's Encrypt may still have the previous one.
+	Email                      string
+	EmailUnknown, EmailPending bool
 }
 
 // Disk is a file system.
@@ -174,6 +177,8 @@ type FileList struct {
 	// Problems say why files of an earlier version are still in use, those of sites included.
 	// The agent tries again by itself.
 	Problems []string
+	// Looking is true as long as the agent has not looked at all of them since it has started.
+	Looking bool
 }
 
 // ChangedFile is a file of the panel as somebody has left it.

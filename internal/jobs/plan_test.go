@@ -36,6 +36,8 @@ func TestPlan(t *testing.T) {
 		firewall = job(api.OpFirewallApply, `{}`)
 		odd      = job("x", `[1]`)
 		remove   = job(api.OpPHPRemove, `{"Version":"8.5"}`)
+		email    = job(api.OpTLSEmail, `{"Email":"a@example.com"}`)
+		unread   = job(api.OpSiteDelete, `{"Domain":["b.test"]}`)
 		drop     = job(api.OpDBDrop, `{"Site":"d.test","Name":"shop","ID":"x"}`)
 	)
 	for name, tt := range map[string]struct {
@@ -58,6 +60,8 @@ func TestPlan(t *testing.T) {
 		"no site changes while PHP is removed":                 {[]store.Job{run(remove), applyA, firewall, deleteB}, "r 1 1 s"},
 		"the removal of PHP waits for a change":                {[]store.Job{run(applyA), remove}, "r 1"},
 		"a database is not deleted during updates":             {[]store.Job{run(nginx), drop, static}, "r 1 s"},
+		"the last address counts":                              {[]store.Job{run(email), email, restoreA}, "r 1 s"},
+		"nobody knows what it needs, so it runs alone":         {[]store.Job{run(restoreA), unread, applyB}, "r 1 2"},
 		"nothing runs during a restart":                        {[]store.Job{run(reboot), applyA, restoreA}, "r 1 1"},
 		"one that runs already counts, although it is younger": {[]store.Job{applyA, run(restoreA)}, "2 r"},
 	} {
@@ -141,8 +145,8 @@ func TestAJobThatEndsTheAgentIsGivenUp(t *testing.T) {
 	q.start()
 	id := q.enqueue(api.OpUpdatesInstall, nil)
 	next := q.enqueue("next", nil)
-	job := q.wait(id, store.JobFailed)
-	if n := calls.Load(); n != 3 || !strings.Contains(job.Message, "ended 3 times in a row") || !strings.Contains(job.Message, "journalctl") {
+	job := q.wait(id, store.JobInterrupted) // the installation goes on without the agent
+	if n := calls.Load(); n != 3 || !strings.Contains(job.Message, "ended 3 times in a row") || !strings.Contains(job.Message, "journalctl") || !strings.Contains(job.Message, "It is not known what has become of it") {
 		t.Errorf("asked %d times: %s", n, job.Message)
 	}
 	q.wait(next, store.JobSucceeded)

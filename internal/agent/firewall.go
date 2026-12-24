@@ -394,7 +394,8 @@ func planFirewall(present firewall.Rules, wanted, remove []api.FirewallRule, fix
 		if !u.Own || slices.ContainsFunc(wanted, u.Is) {
 			continue
 		}
-		if u.Rule == nil {
+		// To delete one that closes a port could open it.
+		if u.Rule == nil || !u.Opens() {
 			p("This rule was changed outside of the panel and stays: " + u.Text)
 			continue
 		}
@@ -508,6 +509,9 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 		}
 		return rpc.Failed("the kernel does not have what the files of the firewall say about port "+strings.Join(missing, ", port ")+". Restarting the server may help", nil)
 	})
+	if err == nil {
+		a.sayStillOpen(ctx, req.Remove, fixed, p)
+	}
 	if err == nil && len(refused) > 0 {
 		if len(steps) > 0 {
 			refused = append(refused, "All other changes were made.")
@@ -515,6 +519,32 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 		err = rpc.Conflict(strings.Join(refused, "\n"))
 	}
 	return struct{}{}, err
+}
+
+// sayStillOpen tells which ports of deleted rules somebody can still reach: to delete one was to
+// close its port. For the ports of the server itself, planFirewall has said it.
+func (a *Agent) sayStillOpen(ctx context.Context, deleted []api.FirewallRule, fixed []api.FixedPort, p rpc.Progress) {
+	if len(deleted) == 0 {
+		return
+	}
+	present, err := a.ufwRules(ctx)
+	if err != nil {
+		slog.Warn("cannot read the rules of the firewall", "error", err)
+		p("Whether another rule still opens a port that was closed is not known, because the firewall does not show its rules")
+		return
+	}
+	entries := present.Entries()
+	for _, r := range deleted {
+		if _, ok := fixedPort(fixed, r); ok {
+			continue
+		}
+		if _, certain := api.ClosedBy(entries, r); certain {
+			continue
+		}
+		if i := slices.IndexFunc(entries, func(e api.FirewallEntry) bool { return e.Opens() && e.Overlaps(r) }); i >= 0 {
+			p(fmt.Sprintf("Port %s/%s can still be reached, at least by some, because of another rule: %s", r.Port, r.Proto, entries[i].Text))
+		}
+	}
 }
 
 // notInKernel returns those rules of the panel about which the kernel and the files of ufw

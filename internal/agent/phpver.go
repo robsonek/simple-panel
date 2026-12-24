@@ -248,8 +248,11 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 	err = a.whileItSays(packagesWait, "The removal", p, func(p rpc.Progress) error {
 		// It can go on after this has given up, see checkInstalled.
 		release, err := a.acquireWithin(ctx, removalLock(version), quietWait)
-		if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
 			return rpc.Conflict(fmt.Sprintf("PHP %s is being removed already", version))
+		}
+		if err != nil {
+			return err
 		}
 		defer release()
 		return a.removePackages(ctx, a.run, p, versionPackages(version)...)

@@ -402,6 +402,16 @@ func (s *server) prepareRepair(w http.ResponseWriter, r *http.Request) (descript
 	if strings.HasPrefix(asked.Path, "/etc/mysql/") || strings.Contains(asked.Path, "/mariadb.service.d/") {
 		text += "\nIt counts from the next start of MariaDB on."
 	}
+	for part, effect := range map[string]string{
+		"/etc/fail2ban/":           "fail2ban restarts then, and keeps the addresses that it has banned.",
+		"/nginx.service.d/":        "nginx restarts then, which cuts off whoever loads something from a site at that moment.",
+		"/etc/simple-panel/nginx/": "nginx reads it at once, without an interruption.",
+		"/etc/sysctl.d/":           "The settings count at once, unless somebody has set a stricter value.",
+	} {
+		if strings.Contains(asked.Path, part) {
+			text += "\n" + effect
+		}
+	}
 	return text, true, nil
 }
 

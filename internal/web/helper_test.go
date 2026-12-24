@@ -168,7 +168,10 @@ func (p *panel) setupLink(login string) string {
 // account creates an account without the browser.
 func (p *panel) account(login string) {
 	p.t.Helper()
-	token := strings.TrimPrefix(p.setupLink(""), "/setup/")
+	token, err := p.Auth.CreateAccountToken(p.t.Context(), login)
+	if err != nil {
+		p.t.Fatal(err)
+	}
 	pending, err := p.Auth.PendingSetup(p.t.Context(), token)
 	if err != nil {
 		p.t.Fatal(err)

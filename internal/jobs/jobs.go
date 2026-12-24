@@ -259,8 +259,8 @@ func (q *Queue) resume(ctx context.Context, job store.Job, quick bool, reason er
 		if losses < maxLosses {
 			return q.store.ResumeJob(ctx, job.ID)
 		}
-		return q.store.FinishJob(ctx, job.ID, store.JobFailed,
-			fmt.Sprintf("The agent has ended %d times in a row right after it began with this, so the panel does not ask again. Why it ends is in its log: sudo journalctl -u simple-panel-agent. The last error: %v", losses, reason), time.Now())
+		return q.store.FinishJob(ctx, job.ID, store.JobInterrupted, // it can go on without the agent
+			fmt.Sprintf("The agent has ended %d times in a row right after it was asked for this, so the panel does not ask again. It is not known what has become of it; look at the page Server. Why it ends is in its log: sudo journalctl -u simple-panel-agent. The last error: %v", losses, reason), time.Now())
 	})
 }
 

@@ -125,6 +125,7 @@ type firewallView struct {
 	State   api.FirewallStatus
 	Rows    []firewallRow
 	Extra   []extraRule // rules of the panel that the server has and the list has not
+	Closing []string    // rules that the next change deletes, see store.FirewallRules
 	Left    []leftPort
 	Others  []string // rules that the panel has not made
 	Version int64
@@ -145,7 +146,7 @@ type extraRule struct {
 
 func newExtraRule(e api.FirewallEntry) extraRule {
 	extra := extraRule{Text: entryName(e)}
-	if e.Rule != nil {
+	if e.Rule != nil && e.Opens() {
 		extra.Name, extra.From = portName(*e.Rule), sourceName(*e.Rule)
 		extra.Port, extra.Proto = e.Rule.Port.String(), e.Rule.Proto
 		if e.Rule.From != nil {
@@ -230,6 +231,8 @@ func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status i
 			}
 		case !e.Own:
 			view.Others = append(view.Others, entryName(e))
+		case compare && !inList && slices.ContainsFunc(list.Closing, e.Is) && e.Opens():
+			view.Closing = append(view.Closing, portName(*e.Rule)+" to "+sourceName(*e.Rule))
 		case compare && !inList:
 			view.Extra = append(view.Extra, newExtraRule(e))
 		}
@@ -406,7 +409,7 @@ func (s *server) closeUnlisted(w http.ResponseWriter, r *http.Request) error {
 		return s.renderFirewall(w, r, http.StatusServiceUnavailable, list, agentProblem(err)+" So nothing was deleted.", firewallForm{})
 	}
 	listed := slices.ContainsFunc(list.Rules, func(known store.FirewallRule) bool { return known.Same(rule) })
-	if listed || !slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Own && !e.Left && e.Is(rule) }) {
+	if listed || !slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Own && !e.Left && e.Opens() && e.Is(rule) }) {
 		return s.renderFirewall(w, r, http.StatusConflict, list, "This rule is not there any more, or it is in your list now. Nothing was deleted.", firewallForm{})
 	}
 	title := fmt.Sprintf("Close port %s to %s", portName(rule), sourceName(rule))

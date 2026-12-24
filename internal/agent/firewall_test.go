@@ -1028,3 +1028,34 @@ func TestARepeatedClosingLeavesThePortsOfTheServer(t *testing.T) {
 		}
 	}
 }
+
+// To delete a rule is to close a port. Somebody can have made one of the panel close it, and without
+// that the port could be open.
+func TestARuleThatClosesAPortIsNotDeletedToCloseIt(t *testing.T) {
+	s := newFirewall(t)
+	s.rules = append(s.rules, "deny 3000/tcp comment 'simple-panel rule'", "allow 3000:3010/tcp")
+	want := s.added()
+	log := ""
+	_, err := s.applyFirewall(t.Context(), api.FirewallApply{Remove: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}}, func(m string) { log += m + "\n" })
+	if err != nil || !slices.Equal(s.added(), want) || !strings.Contains(log, "was changed outside of the panel and stays: ufw deny 3000/tcp") {
+		t.Errorf("%v\n%s\n%q", err, log, s.added())
+	}
+}
+
+// The job is called "Close port 3000/tcp", so it says if somebody can still get in.
+func TestAPortThatStaysOpenByAnotherRule(t *testing.T) {
+	for other, warns := range map[string]bool{
+		"allow 3000:3010/tcp":                                true,
+		"allow from 192.0.2.0/24 to any port 3000 proto tcp": true,
+		"allow 3001/tcp":                                     false,
+		"allow 3000/udp":                                     false,
+	} {
+		s := newFirewall(t)
+		s.rules = append(s.rules, "allow 3000/tcp comment 'simple-panel rule'", other)
+		log := ""
+		_, err := s.applyFirewall(t.Context(), api.FirewallApply{Remove: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}}, func(m string) { log += m + "\n" })
+		if err != nil || strings.Contains(log, "Port 3000/tcp can still be reached") != warns || warns && !strings.Contains(log, "ufw "+other) {
+			t.Errorf("%s: %v\n%s", other, err, log)
+		}
+	}
+}

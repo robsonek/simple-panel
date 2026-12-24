@@ -29,6 +29,7 @@
   {{with .Failed -}}
   <p><strong>{{.Title}}: this job {{if eq .Status "interrupted"}}was cut off{{else}}failed{{end}}.</strong> The firewall may still have earlier rules than the ones below.</p>
   {{with .Message}}<p class="message">{{.}}</p>{{end}}
+  {{with $view.Closing}}<p>The next change of the firewall, whatever it is about, also closes: {{join .}}.</p>{{end}}
   {{- else -}}
   <p>Some of the rules below are not on the server.</p>
   {{- end}}

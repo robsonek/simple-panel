@@ -33,6 +33,7 @@ const (
 	mariadbMarker = "mariadb"
 
 	// renewAgain is how long the agent waits after a failure, which doubles up to renewSlowly.
+	// That is also how often it looks if all is well.
 	renewAgain  = 5 * time.Minute
 	renewSlowly = 6 * time.Hour
 )
@@ -45,6 +46,11 @@ type renewal struct {
 	Problems []string
 	// Sites that could not be brought up to date.
 	Sites map[ident.Domain]string
+	// NotFiles: there are problems although all files are right, so those say nothing about whether
+	// the problems are solved.
+	NotFiles bool
+	// Broken: it has ended in the middle, so nobody knows about the rest.
+	Broken bool
 }
 
 func (r *renewal) add(what string, err error) {
@@ -54,17 +60,25 @@ func (r *renewal) add(what string, err error) {
 	}
 }
 
-// KeepFiles goes on with what RenewFiles has not managed, until ctx ends or all is done: no
-// other version comes before the next start of the agent.
-func (a *Agent) KeepFiles(ctx context.Context) {
-	for wait := renewAgain; ; wait = min(2*wait, renewSlowly) {
+// KeepFiles goes on with what RenewFiles has not managed, until ctx ends. done is what that has
+// returned. If all is well it looks now and then nevertheless: a site can have been in the middle
+// of a restore, and the port of SSH, which fail2ban has to know, can change.
+func (a *Agent) KeepFiles(ctx context.Context, done bool) {
+	for wait := renewAgain; ; { // after a failure
+		pause := wait
+		if done {
+			pause = renewSlowly
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-time.After(pause):
 		}
-		if a.RenewFiles(ctx) {
-			return
+		before := done
+		if done = a.RenewFiles(ctx); done {
+			wait = renewAgain
+		} else if !before {
+			wait = min(2*wait, renewSlowly)
 		}
 	}
 }
@@ -85,19 +99,24 @@ func (a *Agent) RenewFilesAnd(ctx context.Context, server func()) (done bool) {
 		if v := recover(); v != nil { // it must not end the agent
 			slog.Error("files of an earlier version stay: panic", "panic", v)
 			done = false
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			a.renewal = &renewal{Broken: true}
 		}
 	}()
-	setup, err := a.panelSetup()
-	if err == nil && !setup.Finished {
-		return true // the setup writes them all
-	}
 	r := &renewal{Sites: map[ident.Domain]string{}}
-	if err != nil {
+	switch setup, err := a.panelSetup(); {
+	case err != nil:
 		r.add("the record of the setup", err)
-	} else {
-		a.renewServer(gently(ctx), r)
+	case setup.Finished: // otherwise the setup writes them all
+		a.renewServer(gently(ctx), r, nil)
 		ready()
 		a.renewSites(gently(ctx), r)
+	}
+	if len(r.Problems) > 0 {
+		if _, stale, _, err := a.compareServer(ctx); err == nil {
+			r.NotFiles = !stale
+		}
 	}
 	if ctx.Err() != nil {
 		return false
@@ -108,10 +127,14 @@ func (a *Agent) RenewFilesAnd(ctx context.Context, server func()) (done bool) {
 	return len(r.Problems)+len(r.Sites) == 0
 }
 
-// renewServer writes the files that no single site has. ctx is from gently.
-func (a *Agent) renewServer(ctx context.Context, r *renewal) {
-	locked := func(what string, do func() error) {
-		if ctx.Err() != nil {
+// renewServer writes the files that no single site has. ctx is from gently. If only is not nil, it
+// leaves out every part without one of these files: each is tested and used as a whole.
+func (a *Agent) renewServer(ctx context.Context, r *renewal, only []api.ChangedFile) {
+	part := func(what string, do func() error, places ...string) {
+		wanted := only == nil || slices.ContainsFunc(only, func(f api.ChangedFile) bool {
+			return slices.ContainsFunc(places, func(place string) bool { return strings.HasPrefix(f.Path, place) })
+		})
+		if ctx.Err() != nil || !wanted {
 			return
 		}
 		err := func() error {
@@ -126,19 +149,19 @@ func (a *Agent) renewServer(ctx context.Context, r *renewal) {
 			r.add(what, err)
 		}
 	}
-	locked("the rotation of logs", func() error { return a.ensureLogRotation(ctx) })
-	locked("the settings of the kernel", func() error { return a.hardenKernel(ctx) })
-	locked("nginx", func() error {
+	part("the rotation of logs", func() error { return a.ensureLogRotation(ctx) }, rotationPath, rotationTimer)
+	part("the settings of the kernel", func() error { return a.hardenKernel(ctx) }, kernelConf)
+	part("nginx", func() error {
 		changed, err := a.renewNginx(ctx)
 		if changed {
 			slog.Info("nginx has the configuration of this version now")
 		}
 		return err
-	})
-	locked("fail2ban", func() error { return a.renewJails(ctx, func(m string) { slog.Info(m) }) })
-	locked("MariaDB", func() error { return a.renewMariaDB(ctx) })
-	locked("automatic updates", func() error { return a.renewAutomatic(ctx) })
-	locked("the hook of certbot", func() error { return a.renewHook(ctx) })
+	}, nginxDir+"/", nginxDropIn)
+	part("fail2ban", func() error { return a.renewJails(ctx, func(m string) { slog.Info(m) }) }, "/etc/fail2ban/")
+	part("MariaDB", func() error { return a.renewMariaDB(ctx) }, MariaDBConf, mariadbDropIn)
+	part("automatic updates", func() error { return a.renewAutomatic(ctx) }, apt.AutomaticConf)
+	part("the hook of certbot", func() error { return a.renewHook(ctx) }, renewalHook)
 }
 
 // renewMariaDB does not restart MariaDB: what is new counts from its next start on.
@@ -163,8 +186,18 @@ func (a *Agent) renewMariaDB(ctx context.Context) error {
 }
 
 func (a *Agent) mariadbFiles() ([]file, error) {
-	if ok, err := a.exists(MariaDBConf); err != nil || !ok {
-		return nil, err // the owner has it his way, or there is no MariaDB
+	if ok, err := a.exists(MariaDBConf); err != nil {
+		return nil, err
+	} else if !ok {
+		// Either the setup has left MariaDB to the owner, or somebody has deleted the file, or
+		// MariaDB with it.
+		known, err := a.hashesOf(MariaDBConf)
+		if err != nil || len(known) == 0 {
+			return nil, err
+		}
+		if ok, err := a.exists(mariadbProgram); err != nil || !ok {
+			return nil, err
+		}
 	}
 	return []file{{path: MariaDBConf, data: []byte(MariaDBOptions), mode: 0o644}, {path: mariadbDropIn, data: MariaDBDropIn(), mode: 0o644}}, nil
 }
@@ -208,9 +241,19 @@ func (a *Agent) renewAutomatic(ctx context.Context) error {
 	return nil
 }
 
+// hasHook reports whether there is a hook of certbot, or was one: it comes with the first
+// certificate.
+func (a *Agent) hasHook() (bool, error) {
+	if ok, err := a.exists(renewalHook); err != nil || ok {
+		return ok, err
+	}
+	known, err := a.hashesOf(renewalHook)
+	return len(known) > 0, err
+}
+
 func (a *Agent) renewHook(ctx context.Context) error {
-	if ok, err := a.exists(renewalHook); err != nil || !ok {
-		return err // it comes with the first certificate
+	if ok, err := a.hasHook(); err != nil || !ok {
+		return err
 	}
 	hook := hookFile()
 	due, err := a.mustWrite(ctx, &hook)
@@ -504,12 +547,53 @@ func (a *Agent) serverFiles(ctx context.Context) ([]file, error) {
 		return nil, err
 	}
 	files = append(slices.Concat(files, nginx, jails, mariadb), automatic)
-	if ok, err := a.exists(renewalHook); err != nil {
+	if ok, err := a.hasHook(); err != nil {
 		return nil, err
 	} else if ok {
 		files = append(files, hookFile())
 	}
 	return files, nil
+}
+
+// compareServer compares the files that no single site has with those of this version. changed are
+// those that somebody has changed. stale says that something is still to be done by itself, and
+// since what that is for files that are no longer as the last look has left them.
+func (a *Agent) compareServer(ctx context.Context) (changed []api.ChangedFile, stale bool, since []string, err error) {
+	files, err := a.serverFiles(ctx)
+	if err != nil {
+		return nil, false, nil, rpc.Failed("the files of the panel cannot be compared: "+plain(err), err)
+	}
+	for _, marker := range []string{nginxMarker, jailsMarker, mariadbMarker, rotationMarker} {
+		if kind, err := a.unfinished(marker); err != nil {
+			return nil, false, nil, err
+		} else if kind != "" {
+			stale = true
+		}
+	}
+	for _, f := range files {
+		if wrong, err := a.check(f); err != nil {
+			return nil, false, nil, err
+		} else if wrong == "" {
+			continue
+		}
+		same, err := a.untouched(f)
+		if err != nil {
+			return nil, false, nil, err
+		}
+		if same {
+			stale, since = true, append(since, f.path+" does not fit this server any more. The agent looks every few hours and when it starts, and writes it again")
+			continue
+		}
+		hash, err := a.presentHash(f.path)
+		if err != nil {
+			return nil, false, nil, err
+		}
+		changed = append(changed, api.ChangedFile{Path: f.path, Hash: hash})
+	}
+	if err := a.eachSpec(func(api.SiteSpec) {}); err != nil {
+		stale, since = true, append(since, "sites: "+plain(err)) // renewSites cannot get at a site
+	}
+	return changed, stale, since, nil
 }
 
 // listFiles implements api.OpFileList.
@@ -519,49 +603,33 @@ func (a *Agent) listFiles(ctx context.Context, _ struct{}, _ rpc.Progress) (api.
 	if err != nil || !setup.Finished {
 		return list, err
 	}
-	files, err := a.serverFiles(ctx)
+	changed, stale, since, err := a.compareServer(ctx)
 	if err != nil {
-		return list, rpc.Failed("the files of the panel cannot be compared: "+plain(err), err)
+		return list, err
 	}
-	stale := false // something is still to be done, by itself
-	for _, marker := range []string{nginxMarker, jailsMarker, mariadbMarker, rotationMarker} {
-		if kind, err := a.unfinished(marker); err != nil {
-			return list, err
-		} else if kind != "" {
-			stale = true
-		}
-	}
-	for _, f := range files {
-		if wrong, err := a.check(f); err != nil {
-			return list, err
-		} else if wrong == "" {
-			continue
-		}
-		same, err := a.untouched(f)
-		if err != nil {
-			return list, err
-		}
-		if !same {
-			hash, err := a.presentHash(f.path)
-			if err != nil {
-				return list, err
-			}
-			list.Changed = append(list.Changed, api.ChangedFile{Path: f.path, Hash: hash})
-		}
-		stale = stale || same
-	}
-	if err := a.eachSpec(func(api.SiteSpec) {}); err != nil {
-		stale = true // renewSites cannot get at a site
-	}
+	list.Changed = changed
 	a.mu.Lock()
 	last := a.renewal // nobody changes one that is there
 	a.mu.Unlock()
 	if last == nil {
+		list.Looking = true
 		return list, nil
 	}
 	// The next attempt can be hours away. What somebody has solved meanwhile is no problem.
-	if stale {
+	if stale || last.NotFiles {
 		list.Problems = slices.Clone(last.Problems)
+	}
+	if len(list.Problems) == 0 {
+		list.Problems = since
+	}
+	const kernel = "the settings of the kernel: "
+	if now, err := a.kernelProblems(); err != nil {
+		return list, err
+	} else if len(now) > 0 && !slices.ContainsFunc(list.Problems, func(p string) bool { return strings.HasPrefix(p, kernel) }) {
+		list.Problems = append(list.Problems, kernel+strings.Join(now, "; "))
+	}
+	if last.Broken {
+		list.Problems = append(list.Problems, "The last look at the files has ended in the middle. The reason is in the log of the agent: sudo journalctl -u simple-panel-agent")
 	}
 	for _, domain := range slices.SortedFunc(maps.Keys(last.Sites), func(x, y ident.Domain) int { return strings.Compare(x.String(), y.String()) }) {
 		if due, err := a.staleSite(ctx, domain); err != nil || due {
@@ -615,7 +683,7 @@ func (a *Agent) repairFiles(ctx context.Context, req api.FilesRepair, p rpc.Prog
 		}
 	}
 	r := &renewal{Sites: map[ident.Domain]string{}}
-	a.renewServer(gently(ctx, req.Files...), r)
+	a.renewServer(gently(ctx, req.Files...), r, req.Files)
 	if len(r.Problems) > 0 {
 		return none, rpc.Failed("not everything could be written again; what failed is as before: "+strings.Join(r.Problems, "; "), nil)
 	}

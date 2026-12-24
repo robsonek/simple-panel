@@ -17,6 +17,10 @@ import (
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
+// emailMarker, which is no domain, is there while the account at Let's Encrypt may have another
+// address than the record.
+const emailMarker = "email"
+
 // accountLimit is for certbot, which only asks Let's Encrypt for a small change.
 const accountLimit = time.Minute
 
@@ -62,6 +66,9 @@ func (a *Agent) setEmail(ctx context.Context, email ident.Email, p rpc.Progress)
 	if data, err = json.MarshalIndent(record, "", "  "); err != nil {
 		return err
 	}
+	if err := a.mark(emailMarker, markApply); err != nil {
+		return err
+	}
 	p("Saving the address for new certificates")
 	if err := a.writeFile(file{path: SetupPath, data: append(data, '\n'), mode: 0o600}); err != nil {
 		return err
@@ -72,10 +79,18 @@ func (a *Agent) setEmail(ctx context.Context, email ident.Email, p rpc.Progress)
 		}
 		return rpc.Failed("the address is saved, but the present account at Let's Encrypt still has the previous one. Try again later. The reason: "+plain(err), err)
 	}
-	return nil
+	return a.remove(markerPath(emailMarker))
 }
 
 func (a *Agent) updateAccount(ctx context.Context, email ident.Email, p rpc.Progress) error {
+	// First of all: the order of the first certificate makes the account, with the address from
+	// before if it has begun before.
+	p("Waiting until no certificate is being ordered")
+	release, err := a.acquireWithin(ctx, certbotLock, orderLimit)
+	if err != nil {
+		return errors.New("a certificate is being ordered right now")
+	}
+	defer release()
 	server, err := a.acmeServer()
 	if err != nil {
 		return err
@@ -91,12 +106,6 @@ func (a *Agent) updateAccount(ctx context.Context, email ident.Email, p rpc.Prog
 	} else if !ok {
 		return errors.New("certbot is not installed on this server")
 	}
-	p("Waiting until no certificate is being ordered")
-	release, err := a.acquireWithin(ctx, certbotLock, orderLimit)
-	if err != nil {
-		return errors.New("a certificate is being ordered right now")
-	}
-	defer release()
 	p("Changing the account at Let's Encrypt")
 	ctx, cancel := context.WithTimeout(ctx, accountLimit)
 	defer cancel()

@@ -141,3 +141,44 @@ func TestSessionsWithoutPAMEnd(t *testing.T) {
 		t.Errorf("%q, %v, want %q", got, err, want)
 	}
 }
+
+// What cannot be found out about a site is no reason to leave it open while there is a doubt.
+func TestADoubtCountsAlthoughSomethingElseIsNotKnown(t *testing.T) {
+	const stop = systemctl + " stop user-20000.slice"
+	for name, broken := range map[string]func(s *sshServer, user string){
+		"when the account expires": func(s *sshServer, _ string) {
+			s.mustRemove("/etc/shadow")
+			s.write("/etc/shadow/x", "")
+		},
+		"whether it has keys": func(s *sshServer, _ string) {
+			if err := os.RemoveAll(s.at(sshKeyDir)); err != nil {
+				t.Fatal(err)
+			}
+			s.write(sshKeyDir, "")
+		},
+		"whether a session is in the sandbox": func(s *sshServer, _ string) {
+			if err := errors.Join(os.MkdirAll(s.at("/proc/1/ns"), 0o755), os.Symlink("mnt:[1]", s.at("/proc/1/ns/mnt"))); err != nil {
+				t.Fatal(err)
+			}
+			s.write("/proc/uptime", "x")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSSHServer(t)
+			spec := staticSite(t, "a.test")
+			user := spec.User.String()
+			s.apply(spec)
+			s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+			s.withoutRules()
+			broken(s, user)
+			s.reset()
+			s.watchSSH(t.Context())
+			if s.shells[user] != noShell || !slices.Contains(s.lines(), stop) && !strings.Contains(name, "sandbox") {
+				t.Errorf("shell %s, ran %q", s.shells[user], s.lines())
+			}
+			if name != "when the account expires" && s.accountIsOpen(user) {
+				t.Error("the account is open")
+			}
+		})
+	}
+}

@@ -183,6 +183,7 @@
 <section class="card form-card mb-3" aria-labelledby="email-title">
   <div class="card-body">
     <h2 id="email-title">Let's Encrypt</h2>
+    {{with index $view.About "email-title"}}<div>{{template "warnings" .}}</div>{{end}}
     <p>Let's Encrypt can write to this address about the certificates of this server. It is that of the whole server, not of one site.</p>
     <form method="post" action="/server/email">
       {{template "field" (args "name" "email" "label" "E-mail address" "value" .Email "maxlength" 254 "autocomplete" "email" "error" .EmailError)}}

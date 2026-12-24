@@ -31,6 +31,7 @@ const (
 	needPHP       = "php"       // that its packages stay as they are
 	needSite      = "site "     // and the domain
 	needVersion   = "php "      // and the version
+	needEmail     = "email"     // that the last address is the one that counts
 )
 
 // needs reads what a job needs from its request.
@@ -42,7 +43,7 @@ func needs(job store.Job) []need {
 		PHP                         *struct{ Version string }
 	}
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
-		req.Domain, req.Site = "", ""
+		return []need{{needServer, true}} // nobody knows what it needs
 	}
 	list := []need{{needServer, job.Op == api.OpServerReboot}}
 	switch job.Op {
@@ -61,6 +62,8 @@ func needs(job store.Job) []need {
 		}
 	case api.OpPHPInstall, api.OpPHPRemove:
 		list = append(list, need{needPackages, true}, need{needVersion + req.Version, true})
+	case api.OpTLSEmail:
+		list = append(list, need{needEmail, true})
 	}
 	if req.PHP != nil {
 		list = append(list, need{needPHP, false}, need{needVersion + req.PHP.Version, false})
@@ -148,9 +151,10 @@ func because(what string) string {
 		return "Both are about PHP " + version + "."
 	}
 	return map[string]string{
-		needServer:    "Nothing else runs while the server restarts.",
+		needServer:    "One of them has to run alone, such as a restart of the server.",
 		needDatabases: "One of them needs MariaDB, which the other one can stop.",
 		needPackages:  "Packages can only be changed by one job, and no service is restarted meanwhile.",
 		needPHP:       "The packages of PHP are being updated.",
+		needEmail:     "Both change the e-mail address for Let's Encrypt.",
 	}[what]
 }

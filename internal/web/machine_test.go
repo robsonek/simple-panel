@@ -534,3 +534,43 @@ func TestWhatTheOwnerHasLimited(t *testing.T) {
 		t.Errorf("%s", page.text())
 	}
 }
+
+func TestTheServerPageSaysWhatItDoesNotKnow(t *testing.T) {
+	p := newServerPanel(t)
+	p.status.Email = "new@example.com"
+	if page := p.get("/"); !strings.Contains(page.text(), "is in order") {
+		t.Fatalf("%s", page.text())
+	}
+	p.status.EmailPending = true
+	for _, path := range []string{"/", "/server"} {
+		if page := p.get(path); strings.Contains(page.text(), "is in order") {
+			t.Errorf("%s: %s", path, page.text())
+		} else {
+			wantText(t, path, page, "Let's Encrypt may still have the earlier e-mail address", "new@example.com")
+		}
+	}
+	p.status.Email, p.status.EmailPending, p.status.EmailUnknown = "", false, true
+	for _, path := range []string{"/", "/server"} {
+		wantText(t, path, p.get(path), "could not be checked", "the e-mail address for Let's Encrypt")
+	}
+	p.status.EmailUnknown = false
+	p.files.Looking = true
+	page := p.get("/")
+	if wantText(t, "files", page, "could not be checked", "the files of the panel", "has only just started"); strings.Contains(page.text(), "is in order") {
+		t.Errorf("%s", page.text())
+	}
+}
+
+// The question names what the job does besides writing the file.
+func TestTheQuestionAboutAFileSaysWhatRestarts(t *testing.T) {
+	p := newServerPanel(t)
+	for path, want := range map[string]string{
+		"/etc/fail2ban/jail.d/simple-panel.conf":                "fail2ban restarts then",
+		"/etc/systemd/system/nginx.service.d/simple-panel.conf": "nginx restarts then",
+		"/etc/simple-panel/nginx/nginx.conf":                    "nginx reads it at once",
+		"/etc/sysctl.d/00-simple-panel.conf":                    "The settings count at once",
+	} {
+		p.files.Changed = []api.ChangedFile{{Path: path, Hash: "1"}}
+		wantText(t, path, p.panel.change(p.get("/server"), "/server/files/repair", "path", path, "hash", "1"), want)
+	}
+}

@@ -84,7 +84,6 @@ func TestSetupResetsAnAccount(t *testing.T) {
 
 func TestSetupReportsErrorsNextToTheField(t *testing.T) {
 	p := newPanel(t)
-	p.account("taken")
 	link := p.setupLink("")
 	p.totp = secretOf(t, p.get(link))
 	const typed = "typed password"
@@ -93,7 +92,6 @@ func TestSetupReportsErrorsNextToTheField(t *testing.T) {
 		field                         string
 	}{
 		"login":        {"-x", typed, typed, p.code(), "login"},
-		"taken login":  {"taken", typed, typed, p.code(), "login"},
 		"short":        {"new", "short", "short", p.code(), "password"},
 		"repeat":       {"new", typed, "typed passwort", p.code(), "password2"},
 		"wrong code":   {"new", typed, typed, "000000", "code"},
@@ -149,6 +147,7 @@ func TestSetupAuditNamesTheAccount(t *testing.T) {
 	p.wantAudit("kasia | account.reset | kasia | " + clientIP + " | ok")
 
 	// Nobody has an account yet, and what was typed may be a password.
+	p = newPanel(t)
 	p.post(p.setupLink(""), "login", "typed", "password", goodPassword, "password2", goodPassword, "code", "000000")
 	p.wantAudit("(unknown) | account.create | (unknown) | " + clientIP + " | wrong code")
 }

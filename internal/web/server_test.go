@@ -315,7 +315,6 @@ func TestMarkup(t *testing.T) {
 	p := signedIn(t)
 	id := p.createJob("Job")
 	p.handle("POST /test/delete", func(http.ResponseWriter, *http.Request) error { return nil }, destructive("Delete it"))
-	link := p.setupLink("")
 	pages := map[string]response{
 		"jobs":    p.get("/jobs"),
 		"job":     p.get(fmt.Sprintf("/jobs/%d", id)),
@@ -398,9 +397,12 @@ func TestMarkup(t *testing.T) {
 	p.cookie = nil
 	pages["login"] = p.get("/login")
 	pages["failed login"] = p.post("/login", "login", "admin")
-	pages["setup"] = p.get(link)
-	pages["failed setup"] = p.post(link, "login", "!", "password", "a", "password2", "b")
-	pages["recovery codes"] = p.setup(link, "second")
+	fresh := newPanel(t)
+	link := fresh.setupLink("")
+	pages["setup"] = fresh.get(link)
+	pages["failed setup"] = fresh.post(link, "login", "!", "password", "a", "password2", "b")
+	pages["recovery codes"] = fresh.setup(link, "first")
+	p.account("second")
 	p.cookie = admin
 	pages["reset"] = p.get(p.setupLink("second"))
 

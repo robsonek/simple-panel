@@ -1,12 +1,15 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -471,4 +474,172 @@ func TestOthersBeginBetweenTheServerAndTheSites(t *testing.T) {
 		}
 		s.before = nil
 	}
+}
+
+// Nobody has to act for these, but the page must not say that all is well.
+func TestThePageSaysWhatIsNotKnownAboutTheFiles(t *testing.T) {
+	shop := phpSite(t, "shop.test")
+	s := installed(t, shop)
+	if list := s.listed(); list.Looking || len(list.Changed)+len(list.Problems) > 0 {
+		t.Fatalf("at first: %+v", list)
+	}
+	// The agent began before the setup had ended, which writes all files itself.
+	last := s.renewal
+	s.renewal = nil
+	record := s.read(SetupPath)
+	s.write(SetupPath, `{"Email": "a@example.com"}`)
+	s.RenewFiles(t.Context())
+	s.write(SetupPath, record)
+	if list := s.listed(); list.Looking || len(list.Problems) > 0 {
+		t.Errorf("after the setup: %+v", list)
+	}
+	// The agent has just started.
+	s.renewal = nil
+	if list := s.listed(); !list.Looking {
+		t.Errorf("before the first look: %+v", list)
+	}
+	s.renewal = last
+	// SSH has another port since, and nobody writes the jails again before the next look.
+	ssh := s.ssh
+	s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
+		if slices.Contains(c.Args, "-T") {
+			return sysrun.Result{Stdout: "port 22\nport 2222\nport 4022\nlistenaddress 0.0.0.0:22\nlistenaddress 0.0.0.0:2222\nlistenaddress 0.0.0.0:4022\n"}, nil
+		}
+		return ssh(c)
+	}
+	if list := s.listed(); len(list.Changed) > 0 || len(list.Problems) != 1 || !strings.Contains(list.Problems[0], jailConf) {
+		t.Errorf("jails without the port of SSH: %+v", list)
+	}
+	if !s.RenewFiles(t.Context()) || len(s.listed().Problems) > 0 {
+		t.Errorf("the next look: %+v", s.listed())
+	}
+	// The settings of the kernel are no file, and somebody can have changed them since.
+	s.write(ptraceScope, "0\n")
+	if list := s.listed(); len(list.Problems) != 1 || !strings.Contains(list.Problems[0], "kernel.yama.ptrace_scope is 0") {
+		t.Errorf("the kernel: %+v", list)
+	}
+	s.write(ptraceScope, "1\n")
+	// Nobody can say anything about a site.
+	s.write(specPath(shop.Domain), "{")
+	if list := s.listed(); len(list.Problems) != 1 || !strings.Contains(list.Problems[0], specPath(shop.Domain)) {
+		t.Errorf("a record that nobody can read: %+v", list)
+	}
+}
+
+// Not every problem leaves a file behind that is not right.
+func TestAProblemWithoutAFileIsShown(t *testing.T) {
+	s := installed(t)
+	s.mustRemove(siteLogDir)
+	s.write(siteLogDir, "") // a file in the place of a directory that nginx needs
+	if s.RenewFiles(t.Context()) || len(s.listed().Problems) != 1 {
+		t.Errorf("%+v", s.listed())
+	}
+	s.mustRemove(siteLogDir)
+	if !s.RenewFiles(t.Context()) || len(s.listed().Problems) > 0 {
+		t.Errorf("afterwards: %+v", s.listed())
+	}
+}
+
+// A look that ends in the middle has found out nothing.
+func TestAPanicWhileFilesAreWrittenIsShown(t *testing.T) {
+	s := installed(t)
+	s.ssh = func(sysruntest.Call) (sysrun.Result, error) { panic("odd") }
+	if s.RenewFiles(t.Context()) {
+		t.Error("it is done")
+	}
+	s.ssh = func(sysruntest.Call) (sysrun.Result, error) {
+		return sysrun.Result{Stdout: "port 22\nlistenaddress 0.0.0.0:22\n"}, nil
+	}
+	if list := s.listed(); !strings.Contains(strings.Join(list.Problems, " "), "journalctl -u simple-panel-agent") {
+		t.Errorf("%+v", list)
+	}
+}
+
+// A file that is gone was deleted by somebody if the panel has written it before.
+func TestDeletedFilesOfTheServerAreShown(t *testing.T) {
+	s := installed(t)
+	s.writeAsPanel(renewalHook, string(renewalHookScript))
+	s.write(mariadbProgram, "")
+	conf := s.read(MariaDBConf)
+	for _, path := range []string{MariaDBConf, renewalHook} {
+		if err := os.Remove(s.at(path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !s.RenewFiles(t.Context()) {
+		t.Errorf("%+v", s.renewal)
+	}
+	if got := changedPaths(s.listed()); !slices.Equal(slices.Sorted(slices.Values(got)), []string{renewalHook, MariaDBConf}) {
+		t.Errorf("shown: %q", got)
+	}
+	if _, err := s.repairFiles(t.Context(), api.FilesRepair{Files: []api.ChangedFile{{Path: MariaDBConf}, {Path: renewalHook}}}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if s.read(MariaDBConf) != conf || s.read(renewalHook) != string(renewalHookScript) || len(s.listed().Changed) > 0 {
+		t.Errorf("%+v", s.listed())
+	}
+	// Without MariaDB there is nothing to write.
+	for _, path := range []string{MariaDBConf, mariadbProgram} {
+		if err := os.Remove(s.at(path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := changedPaths(s.listed()); len(got) > 0 {
+		t.Errorf("MariaDB is gone: %q", got)
+	}
+}
+
+// Somebody has confirmed one file. What the others need, such as a restart of fail2ban, is the
+// matter of the next look, and what goes wrong with them does not count here.
+func TestRepairDoesNothingElse(t *testing.T) {
+	s := installed(t)
+	want, jails := s.read(kernelConf), s.read(jailConf)
+	s.write(kernelConf, "# mine\n")
+	s.outdate(jailConf, PanelVhost)
+	s.fail["fail2ban-client --test"] = "no"
+	hash, err := s.presentHash(kernelConf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.reset()
+	if _, err := s.repairFiles(t.Context(), api.FilesRepair{Files: []api.ChangedFile{{Path: kernelConf, Hash: hash}}}, quiet); err != nil || s.read(kernelConf) != want {
+		t.Errorf("%v\n%s", err, s.read(kernelConf))
+	}
+	if s.read(jailConf) == jails || !strings.HasSuffix(s.read(PanelVhost), "# earlier\n") || strings.Contains(strings.Join(s.lines(), "\n"), "restart") {
+		t.Errorf("something else was written, or restarted: %q", s.lines())
+	}
+}
+
+// A site that was in the middle of a restore gets its turn later, and so does the server if
+// something else changes that a file depends on.
+func TestFilesAreLookedAtAgainAndAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := installed(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		ended := make(chan struct{})
+		go func() { s.KeepFiles(ctx, true); close(ended) }()
+		time.Sleep(time.Hour)
+		want := s.read(PanelVhost)
+		s.outdate(PanelVhost)
+		time.Sleep(renewSlowly)
+		synctest.Wait()
+		if s.read(PanelVhost) != want {
+			t.Error("nobody has looked again")
+		}
+		// After a failure it does not take as long.
+		s.outdate(PanelVhost)
+		s.fail["nginx -t"] = "nginx: [emerg] no"
+		time.Sleep(renewSlowly - time.Hour + time.Minute)
+		synctest.Wait()
+		if len(s.listed().Problems) != 1 {
+			t.Errorf("%+v", s.listed())
+		}
+		delete(s.fail, "nginx -t")
+		time.Sleep(renewAgain)
+		if synctest.Wait(); s.read(PanelVhost) != want || len(s.listed().Problems) > 0 {
+			t.Errorf("after the failure: %+v", s.listed())
+		}
+		cancel()
+		<-ended
+	})
 }

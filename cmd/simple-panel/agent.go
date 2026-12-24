@@ -70,9 +70,8 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 		background.Go(func() { a.WatchSSH(ctx) })
 		// To undo a restore applies the site, for which nginx has to be up to date. But it does
 		// not wait for all other sites.
-		if !a.RenewFilesAnd(ctx, func() { background.Go(func() { a.KeepRestores(ctx) }) }) {
-			background.Go(func() { a.KeepFiles(ctx) })
-		}
+		done := a.RenewFilesAnd(ctx, func() { background.Go(func() { a.KeepRestores(ctx) }) })
+		background.Go(func() { a.KeepFiles(ctx, done) })
 		a.ShareConnections(ctx)
 		background.Go(func() { a.KeepCloudflare(ctx) })
 		background.Go(func() { a.KeepUpdates(ctx) })

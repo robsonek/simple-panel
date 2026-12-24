@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -96,5 +97,72 @@ func TestTheEmailForLetsEncryptCanChange(t *testing.T) {
 	}
 	if _, err := s.changeEmail(ctx, api.TLSEmail{Email: email}, func(string) {}); err == nil || saved() != "newer@example.com" {
 		t.Errorf("while the setup runs: %v, %q", err, saved())
+	}
+}
+
+// The first certificate can be on its way with the previous address. Its account comes later, and
+// has to get the new one.
+func TestAnAccountThatIsBeingMadeGetsTheNewEmail(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newServer(t)
+		s.write(SetupPath, `{"Email": "old@example.com", "Finished": true}`)
+		s.write(certbot, "")
+		var calls [][]string
+		s.certbot = func(c sysruntest.Call) (sysrun.Result, error) {
+			calls = append(calls, c.Args)
+			return sysrun.Result{}, nil
+		}
+		release, err := s.acquire(t.Context(), certbotLock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.AfterFunc(time.Minute, func() {
+			s.write(letsencryptDir+"/accounts/acme-v02.api.letsencrypt.org/directory/abc/regr.json", "{}")
+			release()
+		})
+		email, err := ident.ParseEmail("new@example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.changeEmail(t.Context(), api.TLSEmail{Email: email}, quiet); err != nil || len(calls) != 1 || !slices.Contains(calls[0], "--email=new@example.com") {
+			t.Errorf("%v, certbot %q", err, calls)
+		}
+	})
+}
+
+// The page has the address from the record. That Let's Encrypt has another one must not be lost
+// with the job, nor that nobody knows the address.
+func TestThePageKnowsWhetherTheEmailHasArrived(t *testing.T) {
+	s := newServer(t)
+	s.write(SetupPath, `{"Email": "old@example.com", "Finished": true}`)
+	s.write(letsencryptDir+"/accounts/acme-v02.api.letsencrypt.org/directory/abc/regr.json", "{}")
+	email, err := ident.ParseEmail("new@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := func() error {
+		_, err := s.changeEmail(t.Context(), api.TLSEmail{Email: email}, quiet)
+		return err
+	}
+	if got := s.machine(); got.EmailUnknown || got.EmailPending {
+		t.Errorf("at first: %+v", got)
+	}
+	if err := change(); err == nil { // there is no certbot
+		t.Fatal("no error")
+	}
+	if got := s.machine(); got.Email != "new@example.com" || !got.EmailPending {
+		t.Errorf("the account has the previous one: %+v", got)
+	}
+	s.write(certbot, "")
+	s.certbot = func(sysruntest.Call) (sysrun.Result, error) { return sysrun.Result{}, nil }
+	if err := change(); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.machine(); got.EmailPending {
+		t.Errorf("afterwards: %+v", got)
+	}
+	s.write(SetupPath, "{")
+	if got := s.machine(); !got.EmailUnknown {
+		t.Errorf("a record that nobody can read: %+v", got)
 	}
 }

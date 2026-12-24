@@ -128,27 +128,18 @@ func (a *Agent) accountDrift(user, doubt string) (string, error) {
 
 // shutOut keeps everybody out of a site while there is a doubt about the sandbox: it has no
 // shell, its account is closed, and its sessions and forwardings end, because nobody knows
-// how they were let in. It can be repeated and does nothing if all of that is so.
+// how they were let in. It can be repeated and does nothing if all of that is so. If one of these
+// does not work, the others happen nevertheless.
 func (a *Agent) shutOut(ctx context.Context, user string, uid int, end func()) error {
-	shell, err := a.shellOf(user)
-	if err != nil {
-		return err
-	}
+	shell, unknown := a.shellOf(user)
 	day, err := a.expiryOf(user)
-	if err != nil {
-		return err
-	}
-	if shell == noShell && a.expired(day) {
+	if unknown = errors.Join(unknown, err); unknown == nil && shell == noShell && a.expired(day) {
 		return nil
 	}
 	// The marker first: if this is cut off, the sessions still end.
-	if err := a.mark(sshSessionsMarker(user), markApply); err != nil {
-		return err
-	}
+	marked := a.mark(sshSessionsMarker(user), markApply)
 	_, closing := a.closeAccount(ctx, user)
-	if err := errors.Join(closing, a.ensureShell(ctx, user, noShell)); err != nil {
-		return err
-	}
+	err = errors.Join(marked, closing, a.ensureShell(ctx, user, noShell))
 	end()
-	return nil
+	return err
 }

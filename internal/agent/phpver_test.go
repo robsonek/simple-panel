@@ -416,3 +416,16 @@ func TestAnOperationWaitsForALongOne(t *testing.T) {
 		}
 	})
 }
+
+// Only a lock that somebody has says that a version is being removed.
+func TestARemovalSaysWhatIsWrong(t *testing.T) {
+	s := newServer(t)
+	fakePackages(s)
+	version := phpVersion(t, "8.5")
+	if err := os.MkdirAll(s.at(removalLock(version.Version)), 0o700); err != nil { // so it cannot be opened
+		t.Fatal(err)
+	}
+	if _, err := s.removePHP(t.Context(), version, quiet); err == nil || strings.Contains(err.Error(), "is being removed already") {
+		t.Errorf("%v", err)
+	}
+}

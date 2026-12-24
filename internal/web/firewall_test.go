@@ -447,3 +447,33 @@ func TestRulesThatAreNotInTheListAreDeletedOneByOne(t *testing.T) {
 		t.Errorf("%+v, %v", jobs, err)
 	}
 }
+
+// A rule of the panel that somebody has made close a port opens nothing.
+func TestAnUnlistedRuleThatClosesIsLeftAlone(t *testing.T) {
+	p := newFirewallPanel(t)
+	p.state.Rules = inOrder(serverRule(t, "ufw deny 5432/tcp", true))
+	page := p.get("/firewall")
+	if wantText(t, "firewall", page, "ufw deny 5432/tcp", "Somebody has changed this rule"); strings.Contains(page.text(), "Open to") || strings.Contains(page.body, "/firewall/unlisted/delete") {
+		t.Errorf("%s", page.text())
+	}
+	if res := p.post("/firewall/unlisted/delete", "firewall_version", fmt.Sprint(p.rules().Version()), "port", "5432", "proto", "tcp"); res.StatusCode != 409 {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+}
+
+// Somebody has asked to close a port, and that has failed. The next change does it, whatever it is
+// about, so the page must not say that the rule stays until somebody decides.
+func TestThePageSaysWhichPortsTheNextChangeCloses(t *testing.T) {
+	p := newFirewallPanel(t)
+	p.add("port", "3000")
+	p.finish(store.JobSucceeded, "")
+	p.state.Rules = inOrder(serverRule(t, "ufw allow 3000/tcp", true), serverRule(t, "ufw allow 9000/tcp", true))
+	rule := p.rules().Rules[0]
+	p.change(p.get("/firewall"), fmt.Sprintf("/firewall/%d/delete", rule.ID))
+	p.finish(store.JobFailed, "no")
+	page := p.get("/firewall")
+	wantText(t, "firewall", page, "Not in your list", "9000/tcp", "The next change of the firewall, whatever it is about, also closes: 3000/tcp to everybody")
+	if strings.Count(page.body, `action="/firewall/unlisted/delete"`) != 1 {
+		t.Errorf("%s", page.text())
+	}
+}

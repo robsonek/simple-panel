@@ -49,6 +49,7 @@ const (
 	updatesSection   = "updates-title"
 	automaticSection = "automatic-title"
 	filesSection     = "files-title"
+	emailSection     = "email-title"
 )
 
 // health is what the panel knows about the server right now. What is nil is not known.
@@ -105,6 +106,15 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		h.Reason = "The reason is in the log of the agent."
 	}
 
+	if h.Server != nil && h.Server.EmailUnknown {
+		h.Unchecked = append(h.Unchecked, "the e-mail address for Let's Encrypt")
+		h.Reason = "The reason is in the log of the agent."
+	}
+	if h.Files != nil && h.Files.Looking {
+		h.Unchecked = append(h.Unchecked, "the files of the panel")
+		h.Reason = "The agent has only just started, and is still writing those of this version."
+	}
+
 	h.aboutServices()
 	h.aboutServer()
 	h.aboutBackups(s)
@@ -112,6 +122,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutSites(s.now())
 	h.aboutUpdates(s.now())
 	h.aboutFiles()
+	h.aboutEmail()
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
 	return h, nil
 }
@@ -377,6 +388,13 @@ func (h *health) aboutUpdates(now time.Time) {
 		} else if last.Error != "" {
 			add("warning", "The last installation of updates did not succeed", sentenceEnd(last.Error))
 		}
+	}
+}
+
+func (h *health) aboutEmail() {
+	if h.Server != nil && h.Server.EmailPending {
+		h.warn(warning{Kind: "warning", Path: "/server", Section: emailSection, Title: "Let's Encrypt may still have the earlier e-mail address",
+			Text: "The panel has " + h.Server.Email + ", but the account at Let's Encrypt has not got that yet, or it is not known. If no job is about it right now, change the address again. The last job says what was in the way."})
 	}
 }
 

@@ -229,14 +229,32 @@ func (s *Store) ChangePassword(ctx context.Context, u User, c Code, passwordHash
 	return nil
 }
 
+// ErrHasAccounts means that a link for a new account has to name it.
+var ErrHasAccounts = errors.New("there is an account already")
+
 // CreateSetupToken stores a token and removes the older ones of its kind: for
 // a new account with the same login or with none yet, or for a reset of the same
 // account. A link that names a new account also ends the one with no login yet: that is for the
 // first account of a panel, and whoever has seen it could make an account of any name. Expired
 // ones go too. For a reset, the login of t does not matter.
+//
+// The error is ErrLoginTaken if there is an account with the login of a new one, and
+// ErrHasAccounts if a link without a login is no longer for the first account.
 func (s *Store) CreateSetupToken(ctx context.Context, t SetupToken, now time.Time) error {
 	newLogin := sql.NullString{String: t.Login, Valid: t.UserID == 0 && t.Login != ""}
 	err := s.write(ctx, func(tx *sql.Tx) error {
+		if t.UserID == 0 {
+			var taken bool
+			err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE ? IS NULL OR login = ?)", newLogin, newLogin).Scan(&taken)
+			switch {
+			case err != nil:
+				return err
+			case taken && newLogin.Valid:
+				return ErrLoginTaken
+			case taken:
+				return ErrHasAccounts
+			}
+		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM setup_tokens WHERE user_id IS ? AND login IS ? OR expires_at <= ?",
 			nullID(t.UserID), newLogin, millis(now)); err != nil {
 			return err
@@ -289,6 +307,10 @@ func (s *Store) RedeemSetupToken(ctx context.Context, t SetupToken, c Credential
 		userID := t.UserID
 		if userID == 0 {
 			if err := endFirstLink(ctx, tx); err != nil { // of another setup, for example
+				return err
+			}
+			// Neither does one of "user add" for the same name.
+			if _, err := tx.ExecContext(ctx, "DELETE FROM setup_tokens WHERE login = ?", c.Login); err != nil {
 				return err
 			}
 			userID, err = insertUser(ctx, tx, t, c, now)

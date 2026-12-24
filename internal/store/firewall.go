@@ -37,6 +37,10 @@ type FirewallRule struct {
 type FirewallRules struct {
 	Rules []FirewallRule
 	Applied
+
+	// Closing are rules that go with the next change, because the last one was to delete them and
+	// has not succeeded. While that waits or runs, there are none.
+	Closing []api.FirewallRule
 }
 
 // Firewall returns the rules of the panel.
@@ -54,7 +58,10 @@ func (s *Store) Firewall(ctx context.Context) (FirewallRules, error) {
 			}
 			list.Apply = &job
 		}
-		list.Rules, err = firewallRules(ctx, tx)
+		if list.Rules, err = firewallRules(ctx, tx); err != nil || list.Apply == nil || list.Apply.Status == JobQueued || list.Apply.Status == JobRunning {
+			return err
+		}
+		list.Closing, err = pendingClosings(ctx, tx, last, list.Rules)
 		return err
 	})
 	if err != nil {
@@ -135,14 +142,13 @@ func (s *Store) changeFirewall(ctx context.Context, version int64, title string,
 		if err != nil {
 			return err
 		}
-		pending, err := pendingClosings(ctx, tx, last)
+		pending, err := pendingClosings(ctx, tx, last, rules)
 		if err != nil {
 			return err
 		}
 		req := api.FirewallApply{Remove: append([]api.FirewallRule{}, remove...)}
 		for _, rule := range pending {
-			// Somebody can have opened the port again since.
-			if !slices.ContainsFunc(rules, func(r FirewallRule) bool { return r.Same(rule) }) && !slices.ContainsFunc(remove, rule.Same) {
+			if !slices.ContainsFunc(remove, rule.Same) {
 				req.Remove = append(req.Remove, rule)
 			}
 		}
@@ -164,7 +170,9 @@ func (s *Store) changeFirewall(ctx context.Context, version int64, title string,
 
 // pendingClosings returns what the last job was to remove, if it has not succeeded, see
 // pendingRemovals. The rules are out of the list since, but the ports can still be open.
-func pendingClosings(ctx context.Context, tx *sql.Tx, last int64) ([]api.FirewallRule, error) {
+//
+// One that is among rules, the present list, is not: somebody has opened the port again since.
+func pendingClosings(ctx context.Context, tx *sql.Tx, last int64, rules []FirewallRule) ([]api.FirewallRule, error) {
 	if last == 0 {
 		return nil, nil
 	}
@@ -176,7 +184,9 @@ func pendingClosings(ctx context.Context, tx *sql.Tx, last int64) ([]api.Firewal
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return nil, fmt.Errorf("job %d: %w", last, err)
 	}
-	return req.Remove, nil
+	return slices.DeleteFunc(req.Remove, func(rule api.FirewallRule) bool {
+		return slices.ContainsFunc(rules, func(r FirewallRule) bool { return r.Same(rule) })
+	}), nil
 }
 
 // lastFirewallJob returns the ID of the last job that applied the rules, or 0.

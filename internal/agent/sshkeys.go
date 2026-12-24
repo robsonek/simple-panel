@@ -612,37 +612,32 @@ func (a *Agent) prepareSSH(ctx context.Context, user string, p rpc.Progress) {
 // repairSSH puts the owner and mode of the keys of a site and its shell right, and
 // finishes the removal of a key. Whoever has a key only gets a shell without a doubt about
 // the sandbox, see sshDoubt. Sessions that do not end keep nobody from changing the site.
+//
+// What cannot be found out keeps nobody from closing the site, only from opening it.
 func (a *Agent) repairSSH(ctx context.Context, user string, uid int, p rpc.Progress) error {
-	loose, err := a.unsandboxed(uid)
-	if err != nil {
-		return err
-	}
+	loose, unknown := a.unsandboxed(uid)
 	if loose {
 		p("Ending the SSH sessions of the site, because one of them is not in the sandbox")
-		if err := a.mark(sshSessionsMarker(user), markApply); err != nil {
-			return err
-		}
+		unknown = a.mark(sshSessionsMarker(user), markApply)
 	}
 	a.endRevoked(ctx, user, uid, p)
 	keys, err := a.exists(sshKeysPath(user))
-	if err != nil {
-		return err
-	}
-	if keys {
-		if wrong, err := a.checkOwner(sshKeysPath(user), sshKeysMode, 0, uid); err != nil {
-			return err
-		} else if wrong != "" {
-			if err := a.setOwner(sshKeysPath(user), sshKeysMode, 0, uid); err != nil {
-				return err
-			}
+	if err == nil && keys {
+		wrong := ""
+		if wrong, err = a.checkOwner(sshKeysPath(user), sshKeysMode, 0, uid); err == nil && wrong != "" {
+			err = a.setOwner(sshKeysPath(user), sshKeysMode, 0, uid)
 		}
 	}
+	unknown = errors.Join(unknown, err)
 	// Also for a site without keys of the panel: it can have some of its own.
 	if doubt := a.sshDoubt(ctx, user); doubt != "" {
-		if keys {
+		if keys || err != nil {
 			p("Warning: " + withoutShell(doubt))
 		}
-		return a.shutOut(ctx, user, uid, func() { a.endRevoked(ctx, user, uid, p) })
+		return errors.Join(unknown, a.shutOut(ctx, user, uid, func() { a.endRevoked(ctx, user, uid, p) }))
+	}
+	if unknown != nil {
+		return unknown
 	}
 	shell := noShell
 	if keys {

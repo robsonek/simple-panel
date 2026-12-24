@@ -99,6 +99,9 @@ func createLink(ctx context.Context, path, login string, add bool) (string, erro
 		target = "a new account"
 	}
 	token, err := create(ctx, login)
+	if errors.Is(err, auth.ErrHasAccounts) {
+		return "", nil // since the look above
+	}
 	if err != nil {
 		return "", err
 	}

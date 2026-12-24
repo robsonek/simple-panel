@@ -25,6 +25,9 @@ var (
 	// ErrLoginTaken means that another account has the login.
 	ErrLoginTaken = store.ErrLoginTaken
 
+	// ErrHasAccounts means that a link for any login is no longer possible.
+	ErrHasAccounts = store.ErrHasAccounts
+
 	// ErrUnknownLogin means that there is no account to reset.
 	ErrUnknownLogin = errors.New("there is no account with this login")
 )
@@ -38,7 +41,8 @@ type PendingSetup struct {
 }
 
 // CreateSetupToken returns the secret part of a link that is valid for 30
-// minutes and works once. With an empty login the link creates a new account.
+// minutes and works once. With an empty login the link creates the first account, or the error is
+// ErrHasAccounts.
 // Otherwise it replaces the password, the TOTP secret and the recovery codes of
 // that account and ends its sessions; until then the account is unchanged. An
 // older link of the same kind stops working.
@@ -85,6 +89,11 @@ func (s *Service) createToken(ctx context.Context, userID int64, login string) (
 	err = s.store.CreateSetupToken(ctx, store.SetupToken{
 		TokenHash: tokenHash(token), UserID: userID, Login: login, TOTPSecret: secret, ExpiresAt: now.Add(setupLife),
 	}, now)
+	for _, known := range []error{ErrLoginTaken, ErrHasAccounts} {
+		if errors.Is(err, known) {
+			return "", known
+		}
+	}
 	if err != nil {
 		return "", err
 	}
