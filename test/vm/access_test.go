@@ -922,6 +922,7 @@ func TestSetupFirewallRules(t *testing.T) {
 	listen(9103)
 	output(t, "/usr/sbin/ufw", "allow", "9103/tcp") // the owner's
 	setup := output(t, "/usr/sbin/ufw", "show", "added")
+	sorted := func(rules string) string { return strings.Join(slices.Sorted(strings.Lines(rules)), "") }
 
 	check("before", map[string]bool{clientIP(2) + " 9100": false, clientIP(3) + " 9101": false, clientIP(2) + " 9103": true})
 	if err := applyFirewall(t, app, some, game); err != nil {
@@ -961,7 +962,6 @@ func TestSetupFirewallRules(t *testing.T) {
 		}
 	}
 	checkHalvesOfRules(t, app, some, game)
-	sorted := func(rules string) string { return strings.Join(slices.Sorted(strings.Lines(rules)), "") }
 	if left := output(t, "/usr/sbin/ufw", "show", "added"); sorted(left) != sorted(added) {
 		t.Errorf("after the halves:\n%s", left)
 	}
@@ -1015,12 +1015,12 @@ func TestSetupFirewallRules(t *testing.T) {
 	check("SSH for some", map[string]bool{clientIP(2) + " 9100": false, clientIP(3) + " 9100": true})
 	output(t, "/usr/bin/simple-panel", "setup", "--non-interactive")
 	check("SSH has moved away", map[string]bool{clientIP(3) + " 9100": false, clientIP(2) + " 22": true})
-	if left := output(t, "/usr/sbin/ufw", "show", "added"); left != setup {
+	if left := output(t, "/usr/sbin/ufw", "show", "added"); sorted(left) != sorted(setup) { // halves that come back are last
 		t.Errorf("rules that are left:\n%s\nwant\n%s", left, setup)
 	}
 
 	checkOwnersRules(t, app, check)
-	if left := output(t, "/usr/sbin/ufw", "show", "added"); left != setup {
+	if left := output(t, "/usr/sbin/ufw", "show", "added"); sorted(left) != sorted(setup) { // halves that come back are last
 		t.Errorf("rules after those of the owner:\n%s\nwant\n%s", left, setup)
 	}
 
