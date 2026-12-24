@@ -9,6 +9,8 @@ The PHP of all sites comes from [packages.sury.org](https://packages.sury.org/ph
 - Only PHP 8.4 is left afterwards. A site that needs another version has to be made ready for 8.4 first, or has to move to another server.
 - Debian has the same packages as the panel installs from Sury, with the same extensions. If you have installed more extensions yourself, see step 4.
 - **Do not run `sudo simple-panel setup` afterwards**, until a version of the panel no longer needs Sury: the setup adds the source of Sury again and stops with an error if that does not answer. Updates of the panel, the backups and everything on its pages work without it, except for the installation of PHP versions.
+- From then on the dashboard warns that the repository of PHP was changed, and recommends just that setup. Leave it: the warning is right, and this is what you wanted.
+- A restore of a site that still exists keeps its present version. A site that does not exist any more, and used another version than 8.4 when the backup was made, cannot be restored: the restore wants to install that version from Sury and fails. Create the site with PHP 8.4 instead, and take the files and databases from the backup, see [Reading a backup without the panel](backups.md#reading-a-backup-without-the-panel).
 
 ## The change
 
