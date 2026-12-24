@@ -435,6 +435,28 @@ func TestRenderedFiles(t *testing.T) {
 
 const agentSetupPath = "/etc/simple-panel/setup.json"
 
+// A server that install.sh has given the panel's repository also gets new
+// versions of the panel by itself.
+func TestPanelRepositoryIsUpdatedAutomatically(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	if got := h.read(updatesConf); strings.Contains(got, "simple-panel,") {
+		t.Errorf("without the repository:\n%s", got)
+	}
+	h.write(panelSource, "# Managed by simple-panel; changes are overwritten.\n"+
+		"Types: deb\nURIs: https://packages.example.com:8080/panel/\nSuites: stable\nComponents: main\n"+
+		"Signed-By: /usr/share/keyrings/simple-panel-archive-keyring.asc\n")
+	h.mustSetup(answers())
+	want := "\t\"origin=simple-panel,codename=stable,site=packages.example.com\";\n"
+	if got := h.read(updatesConf); !strings.Contains(got, want) || !strings.Contains(got, "site=nginx.org") {
+		t.Errorf("no %s in:\n%s", want, got)
+	}
+	h.write(panelSource, "Types: deb\n")
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), panelSource) {
+		t.Errorf("a source without an address: %v", err)
+	}
+}
+
 func TestSetupUsesThePanelsUserForTheDatabase(t *testing.T) {
 	h := newHost(t)
 	h.mustSetup(answers())

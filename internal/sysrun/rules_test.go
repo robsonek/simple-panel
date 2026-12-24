@@ -18,7 +18,9 @@ import (
 // ruleExceptions lists the files that may break a rule of
 // TestOnlySysrunStartsProcesses, by path from the root of the repo, with the
 // reason. Keep it as short as possible.
-var ruleExceptions = map[string]string{}
+var ruleExceptions = map[string]string{
+	"scripts/install_test.go": `pipes install.sh into bash, as "curl | sudo bash" does; no -c`,
+}
 
 // TestOnlySysrunStartsProcesses enforces two rules for every Go file in the
 // repo, whatever its build tags:

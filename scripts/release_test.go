@@ -1,0 +1,128 @@
+package scripts
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+func (c *checkout) git(args ...string) {
+	c.t.Helper()
+	result, err := sysrun.Exec{}.Run(c.t.Context(), sysrun.Cmd{
+		Path: "/usr/bin/git",
+		Args: append([]string{"-C", c.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"}, args...),
+		Env:  []string{"HOME=" + c.bin, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"},
+	})
+	if err != nil {
+		c.t.Fatalf("git %v: %v\n%s%s", args, err, result.Stdout, result.Stderr)
+	}
+}
+
+func TestReleaseRefuses(t *testing.T) {
+	for name, r := range map[string]struct {
+		broken func(*checkout)
+		args   []string
+		want   string
+	}{
+		"no version":    {args: []string{}, want: "usage"},
+		"not a version": {args: []string{"v1.2"}, want: "version"},
+		"a dirty tree":  {func(c *checkout) { c.write("new-file", "x", 0o644) }, []string{"1.2.0"}, "not committed"},
+		"a tag":         {func(c *checkout) { c.git("tag", "v1.2.0") }, []string{"1.2.0"}, "already"},
+		"a package": {func(c *checkout) {
+			c.write("dist/repo/pool/main/s/simple-panel/simple-panel_1.2.0_amd64.deb", "x", 0o644)
+		}, []string{"1.2.0"}, "already"},
+		"a pre-release": {func(c *checkout) {
+			c.write("dist/repo/pool/main/s/simple-panel/simple-panel_1.2.0~rc1_arm64.deb", "x", 0o644)
+		}, []string{"1.2.0-rc1"}, "already"},
+		"no key":             {func(c *checkout) { delete(c.env, "SP_SIGNING_KEY") }, []string{"1.2.0"}, "SP_SIGNING_KEY"},
+		"a missing key":      {func(c *checkout) { c.fail("gpg", "--list-secret-keys") }, []string{"1.2.0"}, "secret key"},
+		"no address":         {func(c *checkout) { delete(c.env, "SP_REPO_URL") }, []string{"1.2.0"}, "SP_REPO_URL"},
+		"not HTTPS":          {func(c *checkout) { c.env["SP_REPO_URL"] = "http://packages.example.com" }, []string{"1.2.0"}, "https"},
+		"no docker":          {func(c *checkout) { c.fail("docker", "info") }, []string{"1.2.0"}, "Docker"},
+		"a failed check":     {func(c *checkout) { c.fail("make", "check") }, []string{"1.2.0"}, "make check"},
+		"a key by name":      {func(c *checkout) { c.env["SP_SIGNING_KEY"] = "releases@example.com" }, []string{"1.2.0"}, "fingerprint"},
+		"an empty extra key": {func(c *checkout) { c.env["SP_EXTRA_KEYS"] = "" }, []string{"1.2.0"}, "SP_EXTRA_KEYS"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCheckout(t)
+			c.write(".gitignore", "/dist/\n", 0o644)
+			c.git("init", "-q")
+			c.git("add", "-A")
+			c.git("commit", "-qm", "x")
+			if r.broken != nil {
+				r.broken(c)
+			}
+			out, err := c.run("release.sh", r.args...)
+			if err == nil || !strings.Contains(out, r.want) {
+				t.Errorf("%v, want %q:\n%s", err, r.want, out)
+			}
+			if log := c.log(); strings.Contains(log, "make deb") || strings.Contains(log, "docker run") {
+				t.Errorf("it went on:\n%s", log)
+			}
+		})
+	}
+}
+
+// What is changed or committed while a release is built is not part of it: every
+// step gets the commit that the release started from.
+func TestReleaseIsMadeOfOneCommit(t *testing.T) {
+	c := newCheckout(t)
+	c.write(".gitignore", "/dist/\n", 0o644)
+	c.write("code", "the release", 0o644)
+	// Every run of make sees the code and then changes it, with and without a commit.
+	c.program("make", stub+`cat code >>"$dir/seen"
+echo >>"$dir/seen"
+echo "after $1" >'`+c.dir+`/code'
+/usr/bin/git -C '`+c.dir+`' -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qam "$1"
+echo "and more" >>'`+c.dir+`/code'
+for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*) o=${arg#*=} ;; esac; done
+[ "$1" != deb ] || echo x >"$o/simple-panel_${v}_$a.deb"
+`)
+	c.git("init", "-q")
+	c.git("add", "-A")
+	c.git("commit", "-qm", "x")
+	head, err := os.ReadFile(filepath.Join(c.dir, ".git", "HEAD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err = os.ReadFile(filepath.Join(c.dir, ".git", strings.TrimSpace(strings.TrimPrefix(string(head), "ref: "))))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := c.run("release.sh", "1.2.0")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	seen, err := os.ReadFile(filepath.Join(c.bin, "seen"))
+	if want := strings.Repeat("the release\n", 3); err != nil || string(seen) != want {
+		t.Errorf("the check and the two builds saw %q, %v, want %q", seen, err, want)
+	}
+	if !strings.Contains(out, `-m "simple-panel 1.2.0" `+string(head[:7])) {
+		t.Errorf("another commit than %s is to be tagged:\n%s", head[:7], out)
+	}
+	if files := c.files("dist"); files["/dist/repo/dists/stable/InRelease"] == "" || files["/dist/release/1.2.0/simple-panel_1.2.0_arm64.deb"] == "" {
+		t.Errorf("the repository or a package is not where it belongs: %v", slices.Sorted(maps.Keys(files)))
+	}
+
+	// Only one release at a time: the next one compares its version with what is there.
+	lock := filepath.Join(c.dir, "dist", "repo.lock")
+	if _, err := os.Stat(lock); err == nil {
+		t.Error("the lock is still there")
+	}
+	if err := os.Mkdir(lock, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c.git("commit", "-qam", "y")
+	if out, err := c.run("release.sh", "1.3.0"); err == nil || !strings.Contains(out, "rmdir "+lock) {
+		t.Errorf("another release: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(lock); err != nil {
+		t.Errorf("the lock of somebody else is gone: %v", err)
+	}
+}
