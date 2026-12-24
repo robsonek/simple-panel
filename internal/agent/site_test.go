@@ -1008,6 +1008,12 @@ func TestNameThatNginxKnowsTwiceIsAnError(t *testing.T) {
 	if !maps.Equal(before, s.snapshot()) {
 		t.Error("not rolled back")
 	}
+	// It does not say where they are.
+	s.write(vhostDir+"/by-hand.conf", "server {\n    # server_name commented.test;\n    server_name www.c.test\n        \"B.test\";\n}\n")
+	_, err = s.applySite(t.Context(), spec, func(string) {})
+	if want := `The name "b.test" is in ` + vhostPath(spec.Domain) + " and " + vhostDir + "/by-hand.conf. Remove"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("error = %v, want %q", err, want)
+	}
 	s.warning = "nginx: [warn] something harmless"
 	s.apply(spec)
 }

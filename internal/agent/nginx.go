@@ -38,7 +38,8 @@ const (
 
 	// siteConnections is how many requests nginx serves at once for a site,
 	// including open WebSockets. A proxied one takes two of the 16384 connections
-	// of a worker, so several sites can be at their limit without harm to others.
+	// of a worker, of which there is one per CPU. So about eight proxied sites per CPU
+	// can be at their limit without harm to others.
 	siteConnections = 1000
 
 	// visitorConnections is the same for one address, or a /64 of IPv6. There can be a
@@ -287,9 +288,51 @@ func (a *Agent) testNginx(ctx context.Context) error {
 	case err != nil:
 		return rpc.Failed("cannot test the configuration of nginx", err)
 	case strings.Contains(res.Stderr, "conflicting server name"):
-		return rpc.Failed("nginx rejected the configuration: "+tail(res.Stderr), nil)
+		return rpc.Failed("nginx rejected the configuration: "+tail(res.Stderr)+a.conflicts(res.Stderr), nil)
 	}
 	return nil
+}
+
+var (
+	conflictingName = regexp.MustCompile(`conflicting server name "([^"]*)"`)
+	serverNames     = regexp.MustCompile(`(?m)^[^#\n]*\bserver_name\s([^;]*);`)
+)
+
+// conflicts says in which files the names are that nginx complains about, which it does not.
+// Somebody may have added one by hand, and nothing about any site can be changed until it
+// is gone.
+func (a *Agent) conflicts(complaint string) string {
+	paths, err := filepath.Glob(a.at(vhostDir + "/*.conf"))
+	if err != nil {
+		return ""
+	}
+	files := map[string][]string{} // by name
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		for _, m := range serverNames.FindAllStringSubmatch(string(data), -1) {
+			for _, name := range strings.Fields(m[1]) {
+				name = strings.ToLower(strings.Trim(name, `"'`))
+				if file := strings.TrimPrefix(path, a.root); !slices.Contains(files[name], file) {
+					files[name] = append(files[name], file)
+				}
+			}
+		}
+	}
+	var where strings.Builder
+	told := map[string]bool{}
+	for _, m := range conflictingName.FindAllStringSubmatch(complaint, -1) {
+		if name := m[1]; !told[name] && len(files[name]) > 0 {
+			told[name] = true
+			fmt.Fprintf(&where, ". The name %q is in %s", name, strings.Join(files[name], " and "))
+		}
+	}
+	if where.Len() == 0 {
+		return ""
+	}
+	return where.String() + ". Remove a file that was added by hand, or the name from it"
 }
 
 // reloadNginx makes nginx use a tested configuration, and starts it if it does
