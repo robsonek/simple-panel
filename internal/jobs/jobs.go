@@ -170,6 +170,9 @@ func (q *Queue) startJobs(ctx context.Context, active map[int64]bool, start func
 	}
 	ready, _ := plan(unfinished)
 	for _, job := range ready {
+		if active[job.ID] {
+			continue // it is in the queue again, and the end of its last call is on its way
+		}
 		if job, err = q.store.StartJob(ctx, job.ID, time.Now()); err != nil {
 			return err
 		}

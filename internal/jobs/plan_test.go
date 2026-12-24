@@ -158,3 +158,22 @@ func TestLossesAreCountedInARow(t *testing.T) {
 		}
 	}
 }
+
+// A job that was put back into the queue starts again only after Run has heard of the end of
+// its last call. Otherwise that end would count for the next one, which nobody would wait for.
+func TestAJobIsNotStartedTwice(t *testing.T) {
+	q := newQueue(t, nil)
+	first, second := q.enqueue(api.OpBackupRestore, map[string]string{"Site": "a.test"}), q.enqueue(api.OpBackupRestore, map[string]string{"Site": "b.test"})
+	var started []int64
+	start := func(job store.Job) { started = append(started, job.ID) }
+	if err := q.startJobs(t.Context(), map[int64]bool{first: true}, start); err != nil || len(started) != 1 || started[0] != second {
+		t.Errorf("started %v, %v", started, err)
+	}
+	if job, _ := q.job(first); job.Status != store.JobQueued {
+		t.Errorf("the first one is %s", job.Status)
+	}
+	started = nil
+	if err := q.startJobs(t.Context(), map[int64]bool{second: true}, start); err != nil || len(started) != 1 || started[0] != first {
+		t.Errorf("then started %v, %v", started, err)
+	}
+}
