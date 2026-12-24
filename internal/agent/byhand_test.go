@@ -427,43 +427,96 @@ func TestARestoreLeavesTheConfigurationOfSomebodyAlone(t *testing.T) {
 	}
 }
 
-// Whoever deletes the table of cron wants no job to start. A restore that is not about the
-// configuration does not bring them back, and neither does undoing one.
-func TestARestoreLeavesADeletedTableOfCronAlone(t *testing.T) {
+// Whoever deletes or empties the table of cron wants no job to start. A restore that is not about the
+// configuration does not bring them back, and neither does undoing one, also after a crash.
+func TestARestoreLeavesATableOfCronWithoutJobsAlone(t *testing.T) {
 	spec := phpSite(t, "a.test")
 	table := cronTablePath(spec.User.String())
-	for name, tt := range map[string]struct {
-		options RestoreOptions
-		refuse  string
-		back    bool
-	}{
-		"the databases": {RestoreOptions{Databases: true}, "", false},
-		"the files":     {RestoreOptions{Files: true}, "", false},
-		"all of it":     {RestoreOptions{}, "", true},
-		"undone":        {RestoreOptions{}, "`sp-new-shop`.`orders` TO", false},
+	for state, change := range map[string]func(s *server){
+		"deleted":        func(s *server) { s.mustRemove(table) },
+		"empty":          func(s *server) { s.write(table, "") },
+		"only a comment": func(s *server) { s.write(table, "# stopped for now\n") },
 	} {
-		s, _, m := changedShopWithBackups(t)
-		s.write("/etc/cron.d/.placeholder", "")
-		s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true))
-		s.mustRemove(table)
-		drift := s.status(spec).Drift
-		m.fail = tt.refuse
-		tt.options.Site = spec.Domain
-		if err := s.Restore(t.Context(), tt.options, quiet); (err != nil) != (tt.refuse != "") {
-			t.Fatalf("%s: %v", name, err)
+		for name, tt := range map[string]struct {
+			options RestoreOptions
+			refuse  string
+			back    bool
+		}{
+			"the databases": {RestoreOptions{Databases: true}, "", false},
+			"the files":     {RestoreOptions{Files: true}, "", false},
+			"all of it":     {RestoreOptions{}, "", true},
+			"undone":        {RestoreOptions{}, "`sp-new-shop`.`orders` TO", false},
+		} {
+			name = state + ", " + name
+			s, _, m := changedShopWithBackups(t)
+			s.write("/etc/cron.d/.placeholder", "")
+			s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true))
+			full := s.read(table)
+			change(s)
+			look := func() string {
+				if !s.has(table) {
+					return "deleted"
+				}
+				return "is there: " + s.read(table)
+			}
+			before, drift := look(), s.status(spec).Drift
+			m.fail = tt.refuse
+			tt.options.Site = spec.Domain
+			if err := s.Restore(t.Context(), tt.options, quiet); (err != nil) != (tt.refuse != "") {
+				t.Fatalf("%s: %v", name, err)
+			}
+			m.fail = ""
+			if err := s.finishRestores(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := look(); tt.back && got != "is there: "+full || !tt.back && got != before {
+				t.Errorf("%s: the table %s", name, got)
+			}
+			if got := s.status(spec).Drift; !tt.back && !slices.Equal(got, drift) {
+				t.Errorf("%s: the page says %q, before it was %q", name, got, drift)
+			}
+			if s.apply(spec); look() != "is there: "+full {
+				t.Errorf("%s: applying the site does not write it again", name)
+			}
 		}
-		m.fail = ""
-		if err := s.finishRestores(t.Context()); err != nil {
+	}
+}
+
+// A record without a hash is not the same as none: something has happened to it, so nobody knows
+// whose file that is.
+func TestADamagedRecordProtectsTheFile(t *testing.T) {
+	s := installed(t)
+	want := s.read(kernelConf)
+	for _, record := range []string{"", "\n", "not a hash\n"} {
+		s.write(kernelConf, "# mine\n")
+		s.write(writtenPath(kernelConf), record)
+		if s.RenewFiles(t.Context()); s.read(kernelConf) != "# mine\n" {
+			t.Errorf("%q: the file is gone", record)
+		}
+		if got := changedPaths(s.listed()); !slices.Equal(got, []string{kernelConf}) {
+			t.Errorf("%q: shown %q", record, got)
+		}
+		hash, err := s.presentHash(kernelConf)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if ok, _ := s.exists(table); ok != tt.back {
-			t.Errorf("%s: the table is there: %v", name, ok)
+		if _, err := s.repairFiles(t.Context(), api.FilesRepair{Files: []api.ChangedFile{{Path: kernelConf, Hash: hash}}}, quiet); err != nil || s.read(kernelConf) != want || len(s.listed().Changed) > 0 {
+			t.Errorf("%q: %v, %+v", record, err, s.listed())
 		}
-		if got := s.status(spec).Drift; !tt.back && !slices.Equal(got, drift) {
-			t.Errorf("%s: the page says %q, before it was %q", name, got, drift)
+	}
+}
+
+// Nor is a journal without a site no journal.
+func TestADamagedJournalIsNoEndOfARestore(t *testing.T) {
+	s, _, _ := backupServer(t)
+	site := domain(t, "a.test")
+	for _, journal := range []string{"{}", "null", `{"Site":"b.test","Phase":"done"}`} {
+		s.write(journalDir(site)+"/"+journalFile, journal)
+		if j, err := s.loadJournal(site); err == nil {
+			t.Errorf("%s: %+v", journal, j)
 		}
-		if s.apply(spec); !s.has(table) {
-			t.Errorf("%s: applying the site does not write it again", name)
+		if _, err := s.applyCertified(t.Context(), phpSite(t, "a.test"), quiet); err == nil {
+			t.Errorf("%s: the site was applied", journal)
 		}
 	}
 }

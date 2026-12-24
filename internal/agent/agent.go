@@ -78,9 +78,9 @@ type Agent struct {
 	run sysrun.Runner
 
 	// Package apt, which tests replace.
-	ensureRepo     func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error
-	install        func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
-	removePackages func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+	ensureRepo     func(context.Context, apt.Runner, apt.Repo, rpc.Progress) error
+	install        func(context.Context, apt.Runner, rpc.Progress, ...string) error
+	removePackages func(context.Context, apt.Runner, rpc.Progress, ...string) error
 
 	// locked tells whether a package manager holds a lock file, which tests
 	// cannot bring about.

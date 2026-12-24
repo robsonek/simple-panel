@@ -99,8 +99,15 @@ func (a *Agent) WaitForPackages(p rpc.Progress) {
 
 func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progress) error {
 	version := ref.Version
+	runner, err := a.runnerForPHP(ctx)
+	if err != nil {
+		return err
+	}
 	p("Checking the package repository of PHP")
-	if err := a.ensureRepo(ctx, a.run, apt.Sury, p); err != nil {
+	if err := a.ensureRepo(ctx, runner, apt.Sury, p); err != nil {
+		if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
+			return rpc.Conflict("The package repository of PHP is not set up, " + needed.because())
+		}
 		return rpc.Failed("cannot set up the package repository of PHP", err)
 	}
 	// Masked before the installation, the service of the package never starts.
@@ -131,10 +138,6 @@ func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progre
 			}
 			slog.Warn("packages other than those of PHP are only half installed", "error", err)
 		}
-	}
-	runner, err := a.runnerForPHP(ctx)
-	if err != nil {
-		return err
 	}
 	p("Installing PHP " + version.String())
 	if err := a.install(ctx, runner, p, apt.PHPPackages(version)...); err != nil {
@@ -168,7 +171,7 @@ func (a *Agent) cutOffPHP(ctx context.Context, version ident.PHPVersion) (bool, 
 }
 
 // runnerForPHP is runnerForPackages with the way out that the panel has.
-func (a *Agent) runnerForPHP(ctx context.Context) (sysrun.Runner, error) {
+func (a *Agent) runnerForPHP(ctx context.Context) (apt.Runner, error) {
 	run, err := a.runnerForPackages(ctx)
 	if reported, ok := errors.AsType[*rpc.Error](err); ok && reported.Code == rpc.CodeConflict {
 		return nil, rpc.Conflict(reported.Message + ". The page Server has the button \"Finish the installation\" for them")

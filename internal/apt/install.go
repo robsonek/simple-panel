@@ -56,7 +56,7 @@ var packageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*[a-z0-9+.]$`)
 // cancelled program, and dpkg killed in the middle of its work leaves packages
 // broken. The installation and the repair therefore run without the
 // cancellation of ctx, and Install returns only once they have ended.
-func Install(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+func Install(ctx context.Context, r Runner, p rpc.Progress, pkgs ...string) error {
 	return newWaiter(p).install(ctx, r, pkgs)
 }
 
@@ -67,7 +67,7 @@ func Install(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...strin
 //
 // It does not wait for other package operations: with ErrLocked, it has removed nothing.
 // Whoever waits has to look again afterwards whether something needs the packages by now.
-func Remove(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+func Remove(ctx context.Context, r Runner, p rpc.Progress, pkgs ...string) error {
 	w := newWaiter(p)
 	w.retries = 0
 	return w.remove(ctx, r, pkgs)
@@ -83,13 +83,13 @@ func PHPPackages(version ident.PHPVersion) []string {
 }
 
 // InstallMinimal is Install without the packages that pkgs only recommend.
-func InstallMinimal(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+func InstallMinimal(ctx context.Context, r Runner, p rpc.Progress, pkgs ...string) error {
 	w := newWaiter(p)
 	w.minimal = true
 	return w.install(ctx, r, pkgs)
 }
 
-func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) error {
+func (w *waiter) install(ctx context.Context, r Runner, pkgs []string) error {
 	if err := checkPackageNames(pkgs); err != nil {
 		return err
 	}
@@ -182,7 +182,7 @@ var removeLine = regexp.MustCompile(`(?m)^(?:Remv|Purg) (\S+)`)
 // installAttempts is how often an installation plans again if apt then wants something else.
 const installAttempts = 3
 
-func (w *waiter) remove(ctx context.Context, r sysrun.Runner, pkgs []string) error {
+func (w *waiter) remove(ctx context.Context, r Runner, pkgs []string) error {
 	if err := checkPackageNames(pkgs); err != nil {
 		return err
 	}
@@ -211,16 +211,16 @@ func (w *waiter) remove(ctx context.Context, r sysrun.Runner, pkgs []string) err
 	if len(plan.Updates) > 0 {
 		return fmt.Errorf("remove %s: %w", list, &MoreNeededError{plan.Updates})
 	}
-	var others []string
+	others, removed := []string(nil), slices.Clone(installed)
 	for _, m := range removeLine.FindAllStringSubmatch(res.Stdout, -1) {
 		if name, _, _ := strings.Cut(m[1], ":"); !slices.Contains(installed, name) {
-			others = append(others, m[1])
+			others, removed = append(others, m[1]), append(removed, name)
 		}
 	}
 	if len(others) > 0 {
 		w.p("Also removing, because it needs them: " + strings.Join(others, ", "))
 	}
-	err = w.guarded(allowance{Removal: true}, args, func(args []string) error {
+	err = w.guarded(allowance{Removed: removed}, args, func(args []string) error {
 		return w.repairing(ctx, context.WithoutCancel(ctx), r, &progressLines{p: w.p}, args)
 	})
 	if err != nil {
@@ -231,7 +231,7 @@ func (w *waiter) remove(ctx context.Context, r sysrun.Runner, pkgs []string) err
 
 // repairing runs apt-get. If apt says that an earlier run was cut off, that is finished first,
 // see Finish. That installs again what is there and updates nothing, because nobody has chosen that.
-func (w *waiter) repairing(ctx, run context.Context, r sysrun.Runner, out *progressLines, args []string) error {
+func (w *waiter) repairing(ctx, run context.Context, r Runner, out *progressLines, args []string) error {
 	_, err := w.aptGet(ctx, run, r, out, args...)
 	var exit *sysrun.ExitError
 	if errors.As(err, &exit) && dpkgInterrupted.MatchString(exit.Stderr) {
@@ -264,7 +264,7 @@ func checkPackageNames(pkgs []string) error {
 }
 
 // configurePending lets dpkg configure what an interrupted run left behind.
-func (w *waiter) configurePending(ctx context.Context, r sysrun.Runner, out *progressLines) error {
+func (w *waiter) configurePending(ctx context.Context, r Runner, out *progressLines) error {
 	w.p(repairMessage)
 	_, err := w.run(ctx, context.WithoutCancel(ctx), r, sysrun.Cmd{
 		Path:   dpkg,
@@ -298,7 +298,8 @@ type waiter struct {
 	p        rpc.Progress
 	retries  int
 	reported bool
-	minimal  bool // install leaves recommended packages out
+	minimal  bool     // install leaves recommended packages out
+	touched  []string // what the present apt-get may work on, see Runner
 }
 
 func newWaiter(p rpc.Progress) *waiter {
@@ -334,7 +335,7 @@ func (w *waiter) run(ctx, run context.Context, r sysrun.Runner, cmd sysrun.Cmd) 
 		if err := ctx.Err(); err != nil {
 			return sysrun.Result{}, err
 		}
-		res, err := r.Run(run, cmd)
+		res, err := w.start(run, r, cmd)
 		res.Stderr = hideLogins(res.Stderr)
 		var exit *sysrun.ExitError
 		if !errors.As(err, &exit) {

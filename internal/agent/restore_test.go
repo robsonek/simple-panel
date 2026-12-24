@@ -613,8 +613,8 @@ func TestRestoreDoesNotUndoTheSiteOfSomebodyElse(t *testing.T) {
 		if err := s.remove("/usr/sbin/php-fpm8.3"); err != nil {
 			t.Fatal(err)
 		}
-		s.ensureRepo = func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error { return nil }
-		s.install = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error {
+		s.ensureRepo = func(context.Context, apt.Runner, apt.Repo, rpc.Progress) error { return nil }
+		s.install = func(context.Context, apt.Runner, rpc.Progress, ...string) error {
 			s.apply(staticSite(t, "a.test"))
 			s.write("/var/www/a.test/public/index.html", "new")
 			return then(s)

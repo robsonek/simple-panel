@@ -363,7 +363,7 @@ func onlyThese(plan, listed []Update) error {
 //
 // An error tells which updates are not installed. Nothing else may be the reason why a caller
 // takes them for installed.
-func Upgrade(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, listed []Update, remember func(automatic []string) error) error {
+func Upgrade(ctx context.Context, r Runner, p rpc.Progress, updates, listed []Update, remember func(automatic []string) error) error {
 	w := newWaiter(p)
 	w.retries = 3 * lockRetries // unattended-upgrades can have a lot to do
 	var named, install []string

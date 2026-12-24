@@ -10,8 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // Between a plan of apt and the real run, the lists of packages can change, or somebody else can
@@ -33,7 +31,7 @@ var guardDir = "/run"
 // allowance is what an apt-get may do besides installing again what is there in the same version.
 type allowance struct {
 	Updates []Update // with their versions, new packages included
-	Removal bool     // it may remove packages
+	Removed []string // packages that go, with those that need them. Without any, nothing may go
 }
 
 // guarded has run start apt-get with these arguments so that it does no more than is allowed.
@@ -57,7 +55,10 @@ func (w *waiter) guarded(allowed allowance, args []string, run func(args []strin
 		// apt puts this after those that it has in its files, and runs it with a shell.
 		"-o", "DPkg::Pre-Install-Pkgs::="+panelProgram+" hook packages "+dir,
 		"-o", "DPkg::Tools::Options::"+panelProgram+"::Version=3")
+	before := w.touched // a repair in between has its own
+	w.touched = append(names(allowed.Updates), allowed.Removed...)
 	err = run(args)
+	w.touched = before
 	if err == nil {
 		return nil
 	}
@@ -70,14 +71,6 @@ func (w *waiter) guarded(allowed allowance, args []string, run func(args []strin
 		return err
 	}
 	return &MoreNeededError{refused}
-}
-
-// Changes reports whether a program of this package can change packages and run their scripts, and
-// does not only look, download or read lists.
-func Changes(c sysrun.Cmd) bool {
-	return c.Path == dpkg || c.Path == aptGet && !slices.ContainsFunc(c.Args, func(arg string) bool {
-		return slices.Contains([]string{"-s", "--download-only", "update", "indextargets"}, arg)
-	})
 }
 
 // CheckPlan reads what apt is going to do, in version 3 of the format of DPkg::Pre-Install-Pkgs, and
@@ -95,7 +88,7 @@ func CheckPlan(in io.Reader, dir string) error {
 	if err != nil {
 		return err
 	}
-	if len(removed) > 0 && !allowed.Removal {
+	if len(removed) > 0 && len(allowed.Removed) == 0 {
 		return fmt.Errorf("apt would remove %s", strings.Join(removed, ", "))
 	}
 	more, ok := errors.AsType[*MoreNeededError](onlyThese(plan, allowed.Updates))

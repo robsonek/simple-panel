@@ -173,7 +173,7 @@ func TestInstallRemovesNothing(t *testing.T) {
 func TestOnlyRemoveCanRemovePackages(t *testing.T) {
 	const guard = "--no-remove"
 	some := []string{"php8.4-fpm", "php8.4-cli"}
-	for name, change := range map[string]func(context.Context, sysrun.Runner, rpc.Progress, ...string) error{
+	for name, change := range map[string]func(context.Context, Runner, rpc.Progress, ...string) error{
 		"Install": Install, "InstallMinimal": InstallMinimal, "Remove": Remove,
 	} {
 		s := newSystem(t)
@@ -385,6 +385,10 @@ func (r ctxRunner) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error)
 		r.cancellable["dpkg"] = ctx.Done() != nil
 	}
 	return r.Runner.Run(ctx, c)
+}
+
+func (r ctxRunner) Change(ctx context.Context, c sysrun.Cmd, _ []string) (sysrun.Result, error) {
+	return r.Run(ctx, c)
 }
 
 func TestInstallNeverKillsDpkg(t *testing.T) {

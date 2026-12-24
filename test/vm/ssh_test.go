@@ -30,6 +30,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 const siteDropIn = "/etc/ssh/sshd_config.d/01-simple-panel-sites.conf"
@@ -40,7 +41,7 @@ func needSandbox(t *testing.T) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 	defer cancel()
-	if err := apt.InstallMinimal(ctx, sysrun.Exec{}, func(m string) { t.Log(m) }, "bubblewrap", "libpam-systemd", "logrotate", "git", "rsync"); err != nil {
+	if err := apt.InstallMinimal(ctx, sysruntest.Changer{Runner: sysrun.Exec{}}, func(m string) { t.Log(m) }, "bubblewrap", "libpam-systemd", "logrotate", "git", "rsync"); err != nil {
 		t.Fatal(err)
 	}
 }

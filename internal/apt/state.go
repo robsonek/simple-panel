@@ -95,12 +95,12 @@ func planRepair(ctx context.Context, r sysrun.Runner, broken []string) (updates 
 // removes a package. It installs again what is there, and otherwise only what is listed with its
 // version, also if a package is half installed or new. If that is not enough, it returns a
 // MoreNeededError; what dpkg could do by itself is done then. p may be nil.
-func Finish(ctx context.Context, r sysrun.Runner, p rpc.Progress, listed []Update) error {
+func Finish(ctx context.Context, r Runner, p rpc.Progress, listed []Update) error {
 	w := newWaiter(p)
 	return w.finish(ctx, r, &progressLines{p: w.p}, listed)
 }
 
-func (w *waiter) finish(ctx context.Context, r sysrun.Runner, lines *progressLines, listed []Update) error {
+func (w *waiter) finish(ctx context.Context, r Runner, lines *progressLines, listed []Update) error {
 	// It fails for those that need another version of others.
 	configured := w.configurePending(ctx, r, lines)
 	step := func(args []string) error {

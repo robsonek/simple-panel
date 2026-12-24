@@ -83,8 +83,9 @@ type restoreJournal struct {
 
 // handmadeTable is what somebody has made of a table of cron, or the zero value.
 type handmadeTable struct {
-	Content []byte
+	Changed bool // to Content, which can be empty: no job starts then
 	Deleted bool
+	Content []byte
 }
 
 func journalDir(domain ident.Domain) string {
@@ -102,7 +103,14 @@ func (a *Agent) loadJournal(domain ident.Domain) (*restoreJournal, error) {
 	if err != nil || !ok {
 		return nil, err
 	}
+	if j.Site != domain { // such as an empty one, which would say that nothing is unsettled
+		return nil, damagedJournal(filepath.Join(journalDir(domain), journalFile))
+	}
 	return j, nil
+}
+
+func damagedJournal(path string) error {
+	return rpc.Failed(path+" is damaged, so nobody knows whether a restore of the site is still open. Look at it on the server, and delete it if none is", nil)
 }
 
 func (a *Agent) saveJournal(j *restoreJournal) error {
@@ -1002,7 +1010,7 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 
 // startSite is the opposite of stopSite. table is what handmadeTableOf has returned before that.
 func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec, table handmadeTable) error {
-	if _, err := a.applySite(ctx, spec, func(string) {}); err != nil || !table.Deleted && len(table.Content) == 0 {
+	if _, err := a.applySite(ctx, spec, func(string) {}); err != nil || !table.Deleted && !table.Changed {
 		return err
 	}
 	// Without jobs that start by themselves there is none.
@@ -1021,11 +1029,11 @@ func (a *Agent) handmadeTableOf(user string) (table handmadeTable, err error) {
 	if byHand, err := a.handmade(path); err != nil || !byHand {
 		return table, err
 	}
-	table.Content, err = os.ReadFile(a.at(path))
+	data, err := os.ReadFile(a.at(path))
 	if errors.Is(err, fs.ErrNotExist) {
-		table.Deleted, err = true, nil
+		return handmadeTable{Deleted: true}, nil
 	}
-	return table, err
+	return handmadeTable{Changed: err == nil, Content: data}, err
 }
 
 // settle brings a site whose restore has not ended into one of the two states: the new
@@ -1354,6 +1362,10 @@ func (a *Agent) finishRestores(ctx context.Context) error {
 		var j restoreJournal
 		if _, err := a.readJSON(strings.TrimPrefix(path, a.root), &j); err != nil {
 			errs = append(errs, err)
+			continue
+		}
+		if j.Site == (ident.Domain{}) || path != a.at(filepath.Join(journalDir(j.Site), journalFile)) {
+			errs = append(errs, damagedJournal(strings.TrimPrefix(path, a.root)))
 			continue
 		}
 		errs = append(errs, a.finishUnlessRunning(ctx, j.Site))

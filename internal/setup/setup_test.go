@@ -1283,11 +1283,11 @@ func TestSetupRestartsMariaDBOnlyIfNothingNeedsIt(t *testing.T) {
 func TestSetupWaitsWithPackagesWhileMariaDBIsNeeded(t *testing.T) {
 	h := newHost(t)
 	busy := errors.New("a backup is running")
-	h.forPackages = func(context.Context, sysrun.Runner) (sysrun.Runner, error) { return nil, busy }
+	h.forPackages = func(context.Context, sysrun.Runner) (apt.Runner, error) { return nil, busy }
 	touched := false
-	h.install = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error { touched = true; return nil }
+	h.install = func(context.Context, apt.Runner, rpc.Progress, ...string) error { touched = true; return nil }
 	h.minimal = h.install
-	h.ensureRepo = func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error { touched = true; return nil }
+	h.ensureRepo = func(context.Context, apt.Runner, apt.Repo, rpc.Progress) error { touched = true; return nil }
 	for name, step := range map[string]func(context.Context) error{
 		"packages": func(ctx context.Context) error { return h.Setup.packages(ctx, "nginx") },
 		"tools":    h.Setup.tools,
