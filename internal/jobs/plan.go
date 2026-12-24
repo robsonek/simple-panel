@@ -55,8 +55,13 @@ func needs(job store.Job) []need {
 			list = append(list, need{needDatabases, true})
 		}
 	case api.OpUpdatesInstall:
-		list = append(list, need{needPackages, true}, need{needDatabases, true})
-		// Without sources, it finishes what somebody has begun, which can be PHP.
+		list = append(list, need{needPackages, true})
+		// Without sources, it finishes what somebody has begun, which can be anything. The
+		// agent looks at the packages themselves. This only keeps jobs from failing there, and
+		// must not make all of them wait for a restore whenever Debian has an update.
+		if len(req.Sources) == 0 || slices.Contains(req.Sources, api.SourceMariaDB) || slices.Contains(req.Sources, api.SourceOther) {
+			list = append(list, need{needDatabases, true})
+		}
 		if len(req.Sources) == 0 || slices.Contains(req.Sources, api.SourceSury) {
 			list = append(list, need{needPHP, true})
 		}

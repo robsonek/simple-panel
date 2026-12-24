@@ -30,6 +30,9 @@ func TestPlan(t *testing.T) {
 		install4 = job(api.OpPHPInstall, `{"Version":"8.4"}`)
 		updates  = job(api.OpUpdatesInstall, `{"ID":"x","Sources":["debian","sury"]}`)
 		nginx    = job(api.OpUpdatesInstall, `{"ID":"x","Sources":["nginx"]}`)
+		database = job(api.OpUpdatesInstall, `{"ID":"x","Sources":["debian","mariadb"]}`)
+		others   = job(api.OpUpdatesInstall, `{"ID":"x","Sources":["other"]}`)
+		finish   = job(api.OpUpdatesInstall, `{"ID":"x"}`)
 		reboot   = job(api.OpServerReboot, `{"Boot":"x"}`)
 		mariadb  = job(api.OpServiceRestart, `{"Name":"mariadb","Site":null}`)
 		phpOfA   = job(api.OpServiceRestart, `{"Name":"php","Site":"a.test"}`)
@@ -54,12 +57,14 @@ func TestPlan(t *testing.T) {
 		"only one installs":                                    {[]store.Job{run(install), updates, static}, "r 1 s"},
 		"updates of PHP":                                       {[]store.Job{run(updates), applyA, static}, "r 1 s"},
 		"updates of something else":                            {[]store.Job{run(nginx), applyA}, "r s"},
-		"updates can restart MariaDB":                          {[]store.Job{run(restoreA), nginx, applyB}, "r 1 s"},
+		"updates can restart MariaDB":                          {[]store.Job{run(restoreA), database, applyB}, "r 1 s"},
+		"unknown updates can too":                              {[]store.Job{run(restoreA), others, finish}, "r 1 1"},
+		"other updates hold up nothing":                        {[]store.Job{run(deleteB), nginx, updates, restoreA, drop}, "r s 2 s s"},
 		"MariaDB is not restarted in between":                  {[]store.Job{run(restoreA), mariadb, deleteB}, "r 1 2"},
 		"a restart of the server comes last":                   {[]store.Job{run(restoreA), applyB, reboot, static}, "r s 1 3"},
 		"no site changes while PHP is removed":                 {[]store.Job{run(remove), applyA, firewall, deleteB}, "r 1 1 s"},
 		"the removal of PHP waits for a change":                {[]store.Job{run(applyA), remove}, "r 1"},
-		"a database is not deleted during updates":             {[]store.Job{run(nginx), drop, static}, "r 1 s"},
+		"a database is not deleted during its updates":         {[]store.Job{run(database), drop, static}, "r 1 s"},
 		"the last address counts":                              {[]store.Job{run(email), email, restoreA}, "r 1 s"},
 		"nobody knows what it needs, so it runs alone":         {[]store.Job{run(restoreA), unread, applyB}, "r 1 2"},
 		"nothing runs during a restart":                        {[]store.Job{run(reboot), applyA, restoreA}, "r 1 1"},
