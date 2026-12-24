@@ -616,6 +616,7 @@ func checkNginxUpdate(t *testing.T) {
 	}
 	guarded.Access.BasicAuth = &api.BasicAuth{User: "bob", Hash: hash.Hash}
 	mustApply(t, guarded)
+	settled(t) // nginx must not be reading the files that are overwritten below
 	patient := *httpClient
 	patient.Timeout = time.Minute // for those that nginx lets wait
 	guess := func(n int) (refused int) {
