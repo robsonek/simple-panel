@@ -4,7 +4,10 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"net/netip"
+	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -132,7 +135,7 @@ func (a *Agent) fixedPorts(ctx context.Context) ([]api.FixedPort, error) {
 		return nil, err
 	}
 	ports := append(conf.Ports(), sshd.RunningPorts(running)...)
-	socket, err := a.sshSocket(ctx)
+	socket, _, err := a.sshSocket(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -149,26 +152,100 @@ func (a *Agent) fixedPorts(ctx context.Context) ([]api.FixedPort, error) {
 		api.FixedPort{Port: "8443", Proto: "tcp", Purpose: "The panel"}), nil
 }
 
-// sshSocket returns the ports at which systemd listens for SSH. sshd knows nothing of them, and
-// the setup leaves such a server alone.
-func (a *Agent) sshSocket(ctx context.Context) ([]int, error) {
+// sshSocket returns the ports at which systemd listens for SSH, and whether it does. sshd
+// knows nothing of them, and the setup leaves such a server alone. The panel could close a
+// port that is missing here, so this does not depend on how systemd divides its lines, and
+// fails for what it cannot read.
+func (a *Agent) sshSocket(ctx context.Context) (ports []int, active bool, err error) {
 	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"show", "--property=ActiveState,Listen", "ssh.socket"}})
 	if err != nil {
-		return nil, rpc.Failed("cannot ask systemd about SSH", withStderr(err))
+		return nil, false, rpc.Failed("cannot ask systemd about SSH", withStderr(err))
 	}
-	if !strings.Contains(res.Stdout, "ActiveState=active\n") {
-		return nil, nil
+	unreadable := func(what string) error {
+		return rpc.Failed("cannot read what systemd says about ssh.socket", fmt.Errorf("%s in %q", what, res.Stdout))
 	}
-	var ports []int
+	state, property := "", ""
+	var listen []string
 	for line := range strings.Lines(res.Stdout) {
-		if at, ok := strings.CutPrefix(line, "Listen="); ok { // such as "Listen=[::]:22 (Stream)"
-			at, _, _ = strings.Cut(at, " ")
-			if port, err := strconv.Atoi(strings.TrimSpace(at[strings.LastIndex(at, ":")+1:])); err == nil {
-				ports = append(ports, port)
-			}
+		value := strings.TrimSpace(line)
+		if m := unitProperty.FindStringSubmatch(value); m != nil {
+			property, value = m[1], m[2]
+		}
+		switch property {
+		case "ActiveState":
+			state += value
+		case "Listen": // such as "[::]:22 (Stream)"
+			listen = append(listen, strings.Fields(value)...)
 		}
 	}
-	return ports, nil
+	switch state {
+	case "":
+		return nil, false, unreadable("no state")
+	case "inactive", "failed":
+		return nil, false, nil
+	}
+	if len(listen) == 0 {
+		return nil, false, unreadable("no address")
+	}
+	other := false // within something that is no address of the network, up to its kind
+	for _, word := range listen {
+		port, ok := socketPort(word)
+		switch {
+		case ok:
+			ports = append(ports, port)
+		case strings.HasPrefix(word, "("):
+			other = false
+		case strings.HasPrefix(word, "/"), strings.HasPrefix(word, "@"), strings.HasPrefix(word, "vsock:"):
+			other = true
+		case !other:
+			return nil, false, unreadable(fmt.Sprintf("no address with a port: %q", word))
+		}
+	}
+	return ports, true, nil
+}
+
+var unitProperty = regexp.MustCompile(`^([A-Za-z0-9]+)=(.*)$`)
+
+// socketPort returns the port of an address as systemd writes it. The interface of one that
+// needs it follows the address or the port.
+func socketPort(address string) (int, bool) {
+	if i := strings.LastIndex(address, "]:"); i >= 0 {
+		port, _, _ := strings.Cut(address[i:], "%")
+		address = address[:i] + port
+	}
+	at, err := netip.ParseAddrPort(address)
+	return int(at.Port()), err == nil && at.Port() > 0
+}
+
+// sshAlone reports whether the setup leaves the SSH server and its ports in the firewall as
+// they are, because the owner runs it in a way that it does not understand. This follows
+// sshProblems in package setup.
+func (a *Agent) sshAlone(ctx context.Context) (bool, error) {
+	options, err := sshd.Options(a.at("/"))
+	if err != nil || len(options) > 0 {
+		return err == nil, err
+	}
+	main, err := os.ReadFile(a.at("/etc/ssh/sshd_config"))
+	if err != nil || !sshd.IncludesDropIns(string(main)) {
+		return err == nil, err
+	}
+	if _, active, err := a.sshSocket(ctx); err != nil || active {
+		return active, err
+	}
+	processes, err := sshd.Processes(a.at("/"))
+	if err != nil {
+		return false, err
+	}
+	conf, err := sshd.Effective(ctx, a.run)
+	if err != nil || slices.Equal(sshd.RunningPorts(processes), conf.Ports()) {
+		return false, err
+	}
+	shown, err := a.showUnits(ctx, "Id,MainPID", []string{sshService})
+	if err != nil {
+		return false, err
+	}
+	pid := shown[sshService]["MainPID"]
+	return pid != "0" && slices.ContainsFunc(processes, func(p sshd.Process) bool { return p.PID != pid }), nil
 }
 
 // fixedPort returns the port of the setup that a rule is about. The same number with
@@ -486,7 +563,14 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, _ rpc.Progress) 
 	markLeft(rules, status.Fixed)
 	status.IPv6 = rules.IPv6
 	for i, f := range status.Fixed {
-		status.Fixed[i] = whoGetsIn(rules, f)
+		f = whoGetsIn(rules, f)
+		if f.Purpose == sshPurpose && f.Only != "" {
+			// It is only about the advice, and the setup says itself what is wrong.
+			if f.Alone, err = a.sshAlone(ctx); err != nil {
+				slog.Warn("cannot tell whether the setup leaves the SSH server alone", "error", err)
+			}
+		}
+		status.Fixed[i] = f
 	}
 	for _, r := range rules.All {
 		// Fixed says what there is to say about the rules of the setup.
@@ -514,7 +598,16 @@ func accessTo(rules firewall.Rules, f api.FixedPort) firewall.Access {
 func whoGetsIn(rules firewall.Rules, f api.FixedPort) api.FixedPort {
 	port := f.Port + "/" + f.Proto
 	access := accessTo(rules, f)
-	if f.Open, _ = access.WhoGetsIn(); f.Open {
+	all, some := access.WhoGetsIn()
+	if f.Purpose == sshPurpose && !all && !some {
+		// The setup does not trust the name of an application. Its ports are in the files of
+		// ufw, and they tell who gets in now.
+		exact := rules.Web(port)
+		if all, _ = exact.WhoGetsIn(); all {
+			access = exact
+		}
+	}
+	if f.Open = all; f.Open {
 		f.Unclear = access.MayClose()
 		return f
 	}

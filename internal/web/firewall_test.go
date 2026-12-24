@@ -395,6 +395,21 @@ func TestPortsThatOtherRulesClose(t *testing.T) {
 	wantText(t, "the owner has opened the other half", p.get("/firewall"), "3005/tcp Open", "ufw allow 3005/tcp (only for IPv6)")
 	p.state.Fixed[0].Open, p.state.Fixed[0].Only = false, "IPv4"
 	wantText(t, "half a port of the server", p.get("/firewall"), "SSH Only for IPv4")
+	wantText(t, "half a port of the server", p.get("/firewall"), "Run sudo simple-panel setup to open it for all")
+	const advice = "simple-panel setup to open it"
+	p.state.Fixed[0].Closed = "ufw deny 22/tcp"
+	page = p.get("/firewall")
+	wantText(t, "a rule closes the other half", page, "SSH Only for IPv4 because of the rule ufw deny 22/tcp . The setup leaves that as it is")
+	if strings.Contains(page.text(), advice) {
+		t.Error("the page asks for the setup, which leaves the rule")
+	}
+	p.state.Fixed[0].Closed, p.state.Fixed[0].Alone = "", true
+	page = p.get("/firewall")
+	wantText(t, "an SSH server that the setup leaves alone", page, "SSH Only for IPv4 The setup leaves this SSH server and its port as they are")
+	if strings.Contains(page.text(), advice) {
+		t.Error("the page asks for the setup, which leaves SSH alone")
+	}
+	p.state.Fixed[0].Alone = false
 	p.state.Fixed[0].Only, p.state.Fixed[0].Limited = "", "Only some addresses can reach SSH at port 22"
 	wantText(t, "a limited port of the server", p.get("/firewall"), "SSH Only for some Only some addresses can reach SSH at port 22. The setup leaves that as it is")
 	p.state.Fixed[0].Limited, p.state.Fixed[0].Closed = "", "ufw deny 22"

@@ -74,7 +74,8 @@ type FixedPort struct {
 	Only                 string // "IPv4" or "IPv6" if only those get in, because there is no rule for the others
 	Unclear              string // a rule that may keep connections out although it is Open
 	Limited              string // says for whom the owner has opened it, if not for everybody
-	Closed               string // the rule that closes it
+	Closed               string // the rule that closes it, or the half that Only leaves out
+	Alone                bool   // it is of an SSH server that the setup leaves as it is; only set with Only
 }
 
 // Is reports whether a rule is about this port.

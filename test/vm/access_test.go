@@ -850,6 +850,28 @@ func checkOwnersRules(t *testing.T, app api.FirewallRule, check func(what string
 	if err := os.Remove(profile); err != nil {
 		t.Fatal(err)
 	}
+
+	// SSH that is only open through an application, and websites that a rule closes for one
+	// kind of address.
+	ufw("allow", "OpenSSH")
+	ufw("delete", "allow", "22/tcp")
+	ufw("deny", "proto", "tcp", "from", "::/0", "to", "any", "port", "80")
+	for _, f := range firewallState(t).Fixed {
+		switch f.Port {
+		case "22":
+			if !f.Open {
+				t.Errorf("SSH through an application: %+v", f)
+			}
+		case "80":
+			if f.Open || f.Only != "IPv4" || f.Closed != "ufw deny 80/tcp" {
+				t.Errorf("a rule closes port 80 for IPv6: %+v", f)
+			}
+		}
+	}
+	check("SSH through an application", map[string]bool{clientIP(2) + " 22": true, clientIP(2) + " 80": true, "fd00:5::2 80": false})
+	ufw("allow", "22/tcp", "comment", "simple-panel: SSH")
+	ufw("delete", "allow", "OpenSSH")
+	ufw("allow", "80/tcp", "comment", "simple-panel: websites")
 }
 
 // checkOldSSHPort opens a port on the page that SSH has used before, while the rule from

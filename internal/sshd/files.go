@@ -209,6 +209,23 @@ func newer(ctx context.Context, r sysrun.Runner, root string, changed func(path 
 	return false, nil
 }
 
+// Options returns the options with which /etc/default/ssh starts sshd, one for each line that
+// has any. They override its configuration.
+func Options(root string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(root, "/etc/default/ssh"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	var options []string
+	for line := range strings.Lines(string(data)) {
+		value, ok := strings.CutPrefix(strings.TrimSpace(line), "SSHD_OPTS=")
+		if ok && !slices.Contains([]string{"", `""`, "''"}, value) {
+			options = append(options, value)
+		}
+	}
+	return options, nil
+}
+
 // IncludesDropIns reports whether sshd reads DropInDir for all connections. conf
 // is the text of sshd_config.
 func IncludesDropIns(conf string) bool {
