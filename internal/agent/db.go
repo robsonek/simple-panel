@@ -544,6 +544,7 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 		list.Databases = append(list.Databases, api.Database{Name: n, User: db.User, ID: db.ID, Passwords: db.Passwords, Unfinished: !db.Complete})
 		literals = append(literals, sqlString(name))
 	}
+	list.Connections, list.NextConnections = connectionsEach(len(list.Databases)), connectionsEach(len(list.Databases)+1)
 	if len(literals) == 0 {
 		return list, nil
 	}

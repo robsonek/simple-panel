@@ -22,6 +22,7 @@ const dbPassword = "Sup3rSecretSup3rSecretSup3rSec12"
 
 // dbPanel is a sitesPanel whose agent knows about databases.
 type dbPanel struct {
+	connections, next int // see api.DBList
 	*panel
 	list   map[string][]api.Database // by domain
 	silent bool
@@ -46,7 +47,7 @@ func newDBPanel(t *testing.T) *dbPanel {
 		answer := p.answer
 		var ref api.SiteRef
 		json.Unmarshal(req, &ref)
-		list := api.DBList{Databases: p.list[ref.Domain.String()], Silent: p.silent}
+		list := api.DBList{Databases: p.list[ref.Domain.String()], Silent: p.silent, Connections: p.connections, NextConnections: p.next}
 		if op == api.OpDBCreate || op == api.OpDBResetPassword || op == api.OpDBDrop {
 			p.requests = append(p.requests, op+" "+string(req))
 		}
@@ -565,4 +566,22 @@ func TestAnAgentThatBeginsLateIsWaitedFor(t *testing.T) {
 	p.mu.Unlock()
 	res := p.submit(path, page.form(path))
 	wantText(t, "after a wait", res, "Password "+dbPassword)
+}
+
+// With many databases the main one can run out of connections, so the tab says how many it has.
+func TestTheTabTellsTheConnections(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.connections, p.next = 75, 75
+	if text := p.get(path).text(); strings.Contains(text, "connections at once") {
+		t.Errorf("without a database: %s", text)
+	}
+	p.has("a.example", "shop", "blog")
+	page := p.get(path)
+	wantText(t, "two databases", page, "Each user can have 75 connections at once")
+	if strings.Contains(page.text(), "one more database") {
+		t.Errorf("one more changes nothing: %s", page.text())
+	}
+	p.next = 66
+	wantText(t, "before the third", p.get(path), "With one more database, every database user of this site can only have 66 connections at once, instead of 75.")
 }

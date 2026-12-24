@@ -65,17 +65,18 @@ func humanSize(n int64) string {
 
 // databasesTab is the data of the Databases tab.
 type databasesTab struct {
-	Databases   []api.Database
-	Unlisted    string // why the databases are not known
-	Silent      bool   // see api.DBList
-	Name, User  string // of the database to create
-	Errors      map[string]string
-	Secret      *dbSecret // that was just made, shown this once
-	DeleteName  string    // chosen to be deleted
-	DeleteError string    // about the name that confirms a deletion
-	Locked      string    // why the forms cannot be used, see lockReason
-	SSH         sshTarget
-	NoKey       bool // nobody can log in to the site over SSH
+	Databases                    []api.Database
+	Unlisted                     string // why the databases are not known
+	Silent                       bool   // see api.DBList
+	Connections, NextConnections int    // see api.DBList
+	Name, User                   string // of the database to create
+	Errors                       map[string]string
+	Secret                       *dbSecret // that was just made, shown this once
+	DeleteName                   string    // chosen to be deleted
+	DeleteError                  string    // about the name that confirms a deletion
+	Locked                       string    // why the forms cannot be used, see lockReason
+	SSH                          sshTarget
+	NoKey                        bool // nobody can log in to the site over SSH
 }
 
 // dbSecret is a new password together with what it is for.
@@ -99,6 +100,7 @@ func namesOf(list []api.Database) []string {
 func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string, tab databasesTab) error {
 	list, err := callAgent[api.DBList](r.Context(), s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
 	tab.Databases, tab.Silent = list.Databases, list.Silent
+	tab.Connections, tab.NextConnections = list.Connections, list.NextConnections
 	if err != nil {
 		tab.Unlisted = agentProblem(err) + " The databases of the site could not be listed."
 	}

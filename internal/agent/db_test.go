@@ -834,6 +834,10 @@ func TestTheDatabasesOfASiteShareItsConnections(t *testing.T) {
 	want(t, s, "the first", map[string]string{"one": "75"})
 	s.createDB(t, "a.test", "two", "two")
 	want(t, s, "the second", map[string]string{"two": "75"})
+	if list, err := s.listDatabases(t.Context(), api.SiteRef{Domain: domain(t, "a.test")}, quiet); err != nil || list.Connections != 75 || list.NextConnections != 66 {
+		t.Errorf("list %+v, %v", list, err)
+	}
+	s.reset()
 	s.createDB(t, "a.test", "three", "three")
 	want(t, s, "the third", map[string]string{"one": "66", "two": "66", "three": "66"})
 	s.createDB(t, "a.test", "four", "four")
