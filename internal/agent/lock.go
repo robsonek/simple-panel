@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"syscall"
 	"time"
@@ -58,6 +59,27 @@ func (a *Agent) acquireWithin(ctx context.Context, path string, limit time.Durat
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	return a.acquire(ctx, path)
+}
+
+// SetupLock is held by the commands of the panel that change the server, such as the setup.
+const SetupLock = "/run/simple-panel-setup.lock"
+
+// isHeld reports whether somebody holds a lock of acquire. It is only taken together with others
+// who ask, and for no longer than that takes.
+func (a *Agent) isHeld(path string) (bool, error) {
+	f, err := os.Open(a.at(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return true, nil
+	}
+	return false, err
 }
 
 // exclusively makes an operation hold changeLock. If the client leaves before the

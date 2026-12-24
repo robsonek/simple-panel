@@ -131,6 +131,7 @@ func TestTheDashboardWarns(t *testing.T) {
 
 		{"service", func(p *serverPanel, _ store.Site) { p.services.Services[1].State = api.ServiceFailed }, "/server", []string{"MariaDB", "does not run"}},
 		{"service that is off", func(p *serverPanel, _ store.Site) { p.services.Services[2].State = api.ServiceOff }, "/server", []string{"fail2ban", "turned off"}},
+		{"service that does not start again", func(p *serverPanel, _ store.Site) { p.services.Services[1].Disabled = true }, "/server", []string{"MariaDB", "does not start again with the server"}},
 		{"PHP of a site", func(p *serverPanel, site store.Site) {
 			p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceFailed})
 		}, "/server", []string{"PHP of a.example", "does not run"}},

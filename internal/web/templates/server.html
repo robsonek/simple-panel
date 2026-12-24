@@ -23,7 +23,9 @@
       {{end}}
       <div><dt>Running since</dt><dd>{{template "time" .Started}} ({{$view.Uptime}})</dd></div>
     </dl>
-    {{if .Boot -}}
+    {{if not $view.Reboot.IsZero -}}
+    <p>The server has only just started. The panel can restart it again at {{template "time" $view.Reboot}}, so that there is always time to log in over SSH.</p>
+    {{- else if .Boot -}}
     <form method="post" action="/server/reboot">
       <input type="hidden" name="boot" value="{{.Boot}}">
       <p>A restart takes a minute or two, in which neither the sites nor this panel can be reached. Before it begins, the panel asks for a code.</p>
@@ -43,6 +45,7 @@
       <li>
         <strong class="entry-title">{{.Title}}</strong> {{template "status-label" .}}
         {{if not .Since.IsZero}}<p class="mb-0">Since {{template "time" .Since}}</p>{{end}}
+        {{with .Enable}}<p class="mb-0">It does not start again with the server. To change that, run on the server: <code>{{.}}</code></p>{{end}}
         {{if .Button -}}
         {{with .Without}}<p class="mb-0">{{.}}</p>{{end}}{{with .Effect}}<p class="mb-0">{{.}}</p>{{end}}
         <div class="entry-actions">

@@ -239,7 +239,7 @@ func TestServerStatusDescribesTheMachine(t *testing.T) {
 	s.now = func() time.Time { return time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC) }
 	s.write("/proc/loadavg", "0.50 1.25 2.00 1/200 3000\n")
 	s.write("/proc/meminfo", "MemTotal:        2048000 kB\nMemFree: 100 kB\nMemAvailable:    1024000 kB\n")
-	s.write("/proc/uptime", "3600.5 100\n")
+	s.write("/proc/uptime", "3600.50 100.00\n")
 	s.write("/proc/sys/kernel/random/boot_id", "one\n")
 	devices := map[string]uint64{"/": 1, "/var": 1, "/var/www": 2, "/boot": 3}
 	s.disk = func(path string) (api.Disk, uint64, error) {
@@ -297,6 +297,7 @@ func TestRebootServer(t *testing.T) {
 	start := func(t *testing.T) *sshServer {
 		s := newSSHServer(t)
 		s.write("/proc/sys/kernel/random/boot_id", "one\n")
+		s.enabled[nginxService], s.enabled[panelSocketUnit] = true, true
 		s.reset()
 		return s
 	}
@@ -304,6 +305,9 @@ func TestRebootServer(t *testing.T) {
 		_, err = s.rebootServer(ctx, api.ServerReboot{Boot: boot}, func(line string) { said += line + "\n" })
 		return said, err
 	}
+	old := rebootWait
+	rebootWait = time.Second // for what is not refused, although it should be
+	defer func() { rebootWait = old }()
 	asked := func(s *sshServer) bool { return slices.Contains(s.lines(), reboot) }
 
 	t.Run("the server stops the agent", func(t *testing.T) {
@@ -338,9 +342,19 @@ func TestRebootServer(t *testing.T) {
 		change     func(*sshServer)
 		code, says string
 	}{
-		"no boot":            {"", func(*sshServer) {}, rpc.CodeInvalid, "which start"},
-		"packages":           {"one", func(s *sshServer) { s.held[packageLocks[1]] = true }, rpc.CodeConflict, "packages are being installed"},
-		"a backup":           {"one", func(s *sshServer) { s.running[backupService] = true }, rpc.CodeConflict, "a backup is running"},
+		"no boot":             {"", func(*sshServer) {}, rpc.CodeInvalid, "which start"},
+		"packages":            {"one", func(s *sshServer) { s.held[packageLocks[1]] = true }, rpc.CodeConflict, "packages are being installed"},
+		"a backup":            {"one", func(s *sshServer) { s.running[backupService] = true }, rpc.CodeConflict, "a backup is running"},
+		"it has just started": {"one", func(s *sshServer) { s.write("/proc/uptime", "899.99 1.00\n") }, rpc.CodeConflict, "sudo systemctl reboot"},
+		"no uptime":           {"one", func(s *sshServer) { s.write("/proc/uptime", "x\n") }, rpc.CodeFailed, "how long"},
+		"half a kernel": {"one", func(s *sshServer) {
+			s.dpkg = "installed nginx\nunpacked linux-image-6.12\nconfig-files old\n"
+		}, rpc.CodeConflict, "linux-image-6.12"},
+		"half an initramfs":  {"one", func(s *sshServer) { s.dpkg = "triggers-pending initramfs-tools\n" }, rpc.CodeConflict, "\"Finish the installation\""},
+		"a boot loader":      {"one", func(s *sshServer) { s.dpkg = "half-configured grub-efi-arm64\n" }, rpc.CodeConflict, "grub-efi-arm64"},
+		"dpkg says nothing":  {"one", func(s *sshServer) { s.fail["dpkg-query"] = "no such file" }, rpc.CodeFailed, "half installed"},
+		"nginx is off":       {"one", func(s *sshServer) { delete(s.enabled, nginxService) }, rpc.CodeConflict, "sudo systemctl enable nginx.service"},
+		"the panel is off":   {"one", func(s *sshServer) { delete(s.enabled, panelSocketUnit) }, rpc.CodeConflict, "sudo systemctl enable simple-panel.socket"},
 		"nginx is broken":    {"one", func(s *sshServer) { s.fail[nginxProgram+" -t"] = "unknown directive" }, rpc.CodeFailed, "unknown directive"},
 		"systemd refuses it": {"one", func(s *sshServer) { s.fail[reboot] = "Operation inhibited" }, rpc.CodeFailed, "Operation inhibited"},
 	} {

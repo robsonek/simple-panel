@@ -145,6 +145,11 @@ func (h *health) aboutServices() {
 			w.Kind, w.Title, w.Text = "danger", title+" does not run", fmt.Sprintf("As long as that is so, %s.", without)
 		case api.ServiceOff:
 			w.Kind, w.Title, w.Text = "warning", title+" is turned off", fmt.Sprintf("Somebody has done that on the server. As long as that is so, %s.", without)
+		case api.ServiceRuns:
+			if !service.Disabled {
+				continue
+			}
+			w.Kind, w.Title, w.Text = "warning", title+" does not start again with the server", fmt.Sprintf("Somebody has turned it off, and it was started again since. After the next restart of the server, %s.", without)
 		default:
 			continue
 		}

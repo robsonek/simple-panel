@@ -19,7 +19,7 @@ func States(ctx context.Context, r sysrun.Runner, patterns ...string) (map[strin
 	})
 	// Status 1 means that a pattern matches nothing.
 	var exit *sysrun.ExitError
-	if err != nil && !(errors.As(err, &exit) && exit.Code == 1) {
+	if err != nil && !(errors.As(err, &exit) && exit.Code == 1 && len(patterns) > 0) {
 		return nil, fmt.Errorf("query installed packages: %w", withStderr(err))
 	}
 	states := map[string]string{}

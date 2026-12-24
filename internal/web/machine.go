@@ -56,6 +56,7 @@ type serviceRow struct {
 	Title, Effect string
 	Without       string // what is missing because it does not run, or ""
 	SiteID        int64  // for the PHP of a site that the panel knows
+	Enable        string // the command that has it start again with the server, or ""
 	Button        string // "" if it cannot be restarted here
 }
 
@@ -73,6 +74,12 @@ func (h *health) serviceRows() []serviceRow {
 		switch service.State {
 		case api.ServiceRuns:
 			row.statusLabel = statusLabel{"Running", "status-green"}
+			if service.Disabled {
+				row.statusLabel = statusLabel{"Running, but turned off", "status-orange"}
+				if service.Site == nil {
+					row.Enable = "sudo systemctl enable " + service.Name + ".service"
+				}
+			}
 		case api.ServiceStarting:
 			row.statusLabel = statusLabel{"Starting", "status-blue"}
 		case api.ServiceStopped:
@@ -142,6 +149,7 @@ type machineView struct {
 
 	Services []serviceRow
 	Uptime   string
+	Reboot   time.Time // from when on the server can be restarted, if that is not possible yet
 	Groups   []updateGroup
 	All      []string // the sources of all groups
 	Jobs     []store.Job
@@ -179,6 +187,9 @@ func (s *server) renderServer(w http.ResponseWriter, r *http.Request, status int
 	}
 	if h.Server != nil {
 		view.Uptime = uptime(h.Server.Started, s.now())
+		if at := h.Server.Started.Add(api.RebootAfter); s.now().Before(at) {
+			view.Reboot = at
+		}
 	}
 	ids := url.Values{}
 	for _, job := range jobs {
@@ -320,6 +331,9 @@ func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (descript
 	if status.Boot != r.PostForm.Get("boot") {
 		return "", false, s.renderServer(w, r, http.StatusConflict, "The server has restarted since you have opened this page, so it was not restarted again.")
 	}
+	if at := status.Started.Add(api.RebootAfter); s.now().Before(at) {
+		return "", false, s.renderServer(w, r, http.StatusConflict, "The server has only just started, so it was not restarted. The panel can do that again at "+at.UTC().Format("15:04 UTC")+". Until then, run on the server: sudo systemctl reboot")
+	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpServerReboot)
 	if err != nil {
 		return "", false, err
@@ -328,7 +342,7 @@ func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (descript
 		return "", false, s.renderServer(w, r, http.StatusConflict, "The server is being restarted already.")
 	}
 	text := "This restarts the server. For a minute or two all sites, their databases and this panel cannot be reached. Cron jobs and SSH sessions that are running are cut off.\n" +
-		"Jobs of the panel that are waiting come first. If packages are being installed, or a backup or a restore is running, the server is not restarted."
+		"Jobs of the panel that are waiting come first. If packages are being installed or only half installed, or a backup or a restore is running, the server is not restarted."
 	if status.Reboot != nil {
 		text += "\n" + rebootReason(status.Reboot)
 	}

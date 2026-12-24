@@ -882,6 +882,9 @@ func (a *Agent) endSSHSessions(ctx context.Context, user string, uid int) error 
 	}
 }
 
+// tick is the unit of uptime.
+const tick = time.Second / 100
+
 // uptime returns the time since the start of the system in hundredths of a second,
 // which is also how /proc tells when a process has begun.
 func (a *Agent) uptime() (int64, error) {

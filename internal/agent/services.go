@@ -71,8 +71,15 @@ func (a *Agent) listServices(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 	shown := parseUnits(res.Stdout)
 	for i, unit := range units {
 		list.Services[i].State, list.Services[i].Since = serviceState(shown[unit])
+		list.Services[i].Disabled = list.Services[i].State == api.ServiceRuns && !startsAlone(shown[unit])
 	}
 	return list, nil
+}
+
+// startsAlone reports whether a unit starts together with the server. unit has its LoadState and
+// UnitFileState.
+func startsAlone(unit map[string]string) bool {
+	return unit["LoadState"] != "masked" && unit["UnitFileState"] == "enabled"
 }
 
 func serviceState(unit map[string]string) (state string, since time.Time) {
@@ -172,7 +179,7 @@ func (a *Agent) restartMariaDB(ctx context.Context, p rpc.Progress) error {
 
 // restartUnit restarts a unit, or starts it, and makes sure that it stays up.
 func (a *Agent) restartUnit(ctx context.Context, unit string, limit time.Duration, p rpc.Progress) error {
-	shown, err := a.showUnits(ctx, "Id,LoadState", []string{unit})
+	shown, err := a.showUnits(ctx, "Id,LoadState,ActiveState", []string{unit})
 	if err != nil {
 		return rpc.Failed("systemd does not answer", err)
 	}
@@ -181,6 +188,12 @@ func (a *Agent) restartUnit(ctx context.Context, unit string, limit time.Duratio
 		return rpc.Conflict(fmt.Sprintf("somebody has turned %s off for good. To turn it on, run on the server: sudo systemctl unmask %s", unit, unit))
 	case "not-found":
 		return rpc.Conflict(unit + " is not on this server")
+	}
+	// One that does not run can always be started.
+	if active := shown[unit]["ActiveState"]; active != "inactive" && active != "failed" {
+		if err := a.oncePer(unit+" was restarted", maxRestarts, ". Until then, run on the server: sudo systemctl restart "+unit); err != nil {
+			return err
+		}
 	}
 	p("Restarting " + unit)
 	began := time.Now()
@@ -211,6 +224,14 @@ func (a *Agent) longWork(ctx context.Context) (string, error) {
 			return "packages are being installed or removed", nil
 		}
 	}
+	// Commands that somebody runs in a terminal have a lock, but no unit.
+	for lock, says := range map[string]string{runLock: "a backup is running", SetupLock: "a command of the panel is changing the server"} {
+		if held, err := a.isHeld(lock); err != nil {
+			return "", err
+		} else if held {
+			return says, nil
+		}
+	}
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return "", err
@@ -238,6 +259,13 @@ func (a *Agent) longWork(ctx context.Context) (string, error) {
 	for _, unit := range units {
 		if jobRuns(shown[unit]) {
 			return names[unit], nil
+		}
+	}
+	for _, acct := range accts.Users {
+		if held, err := a.isHeld(siteLock(acct.Domain)); err != nil {
+			return "", err
+		} else if held {
+			return fmt.Sprintf("a backup, restore or deletion of %s is running", acct.Domain), nil
 		}
 	}
 	return "", nil

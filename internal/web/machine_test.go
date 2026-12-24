@@ -43,6 +43,8 @@ func TestServerPage(t *testing.T) {
 		t.Errorf("%s", page.text())
 	}
 	// Nobody can stop what lets people in.
+	p.services.Services[1].Disabled = true
+	wantText(t, "a service that is off after a restart", p.get("/server"), "It does not start again with the server", "sudo systemctl enable mariadb.service")
 	forms := 0
 	for n := range page.nodes() {
 		if n.Data == "form" && attr(n, "action") == "/server/services/restart" {
@@ -219,6 +221,15 @@ func TestRestartingTheServerNeedsACode(t *testing.T) {
 		t.Errorf("%+v %s", job, payload)
 	}
 	p.finish(store.JobSucceeded, "")
+
+	// So that there is time to log in over SSH, see api.RebootAfter.
+	p.status.Started = p.time.Add(-api.RebootAfter + time.Minute)
+	early := p.get("/server")
+	wantText(t, "just started", early, "The panel can restart it again at")
+	if res := p.submit("/server/reboot", page.form("/server/reboot")); strings.Contains(early.body, `action="/server/reboot"`) || res.StatusCode != 409 || !strings.Contains(res.text(), "sudo systemctl reboot") {
+		t.Errorf("just started: %d %s", res.StatusCode, res.text())
+	}
+	p.status.Started = p.time.Add(-api.RebootAfter)
 
 	// The page is from before a restart.
 	p.status.Boot, p.status.Reboot = "two", nil

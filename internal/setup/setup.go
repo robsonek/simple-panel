@@ -314,7 +314,7 @@ func (s *Setup) loadFinished() error {
 	return nil
 }
 
-var lockPath = "/run/simple-panel-setup.lock" // replaced by tests
+var lockPath = agent.SetupLock // replaced by tests
 
 // lock keeps the locked file open: an unreachable one would be closed.
 var lock *os.File
