@@ -7,10 +7,14 @@ import (
 	"github.com/robsonek/simple-panel/internal/auth"
 )
 
-// LoginFailedFormat is the line that is logged for each failed login, with the
-// address of the client. fail2ban reads it. Every other line of the log starts
+// LoginFailedFormat is the line that is logged for each login with wrong credentials, with
+// the address of the client. fail2ban reads it. Every other line of the log starts
 // with something else, and this one contains nothing that the client chose.
 const LoginFailedFormat = "%s login failed"
+
+// banNote says what the jails of the setup do with those lines, unless the owner has
+// changed them. See internal/setup/templates/fail2ban-jails.conf.tmpl.
+const banNote = " After five failures within ten minutes, the server can close the panel to your address for an hour. SSH stays open."
 
 type loginForm struct{ Login, Error string }
 
@@ -37,8 +41,13 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 		if !ok {
 			return err
 		}
-		if result != resultBusy {
+		// What was not checked says nothing about who sent it.
+		switch result {
+		case resultInvalid:
 			s.failedLogins.Printf(LoginFailedFormat, addr)
+			message += banNote
+		case resultTooMany:
+			message = "This was not checked, because too many attempts have failed before it. Try again in 15 minutes. If the panel stops answering you, it answers your address again within an hour."
 		}
 		s.audit(r, actor(account), "login", actor(account), result)
 		return s.render(w, r, status, "login", "Sign in", loginForm{typed, message})

@@ -15,6 +15,8 @@ maxretry = 5
 findtime = 10m
 bantime = 1h
 
+# These two leave SSH open. With it, somebody who has mistyped his own password can get
+# back in: "simple-panel access reset", "simple-panel user reset" or "fail2ban-client unban".
 [simple-panel-gate]
 enabled = true
 backend = auto
@@ -22,7 +24,7 @@ filter = simple-panel-gate
 logpath = /var/log/simple-panel/nginx/panel-gate.log
 # Without the file only this jail is missing. Otherwise none would start.
 skip_if_nologs = true
-port = 22,8443
+port = 8443
 banaction = nftables
 maxretry = 5
 findtime = 10m
@@ -32,7 +34,7 @@ bantime = 1h
 enabled = true
 backend = systemd
 filter = simple-panel-login
-port = 22,8443
+port = 8443
 banaction = nftables
 maxretry = 5
 findtime = 10m

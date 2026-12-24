@@ -460,7 +460,8 @@ func checkBanned(t *testing.T, jail, address string) {
 	if strings.Contains(address, ":") {
 		host = serverIPv6
 	}
-	for port, want := range map[int]bool{22: false, 8443: false, 443: true, 80: true} {
+	// Whoever fails at the panel needs SSH to help himself.
+	for port, want := range map[int]bool{22: jail != "sshd", 8443: false, 443: true, 80: true} {
 		eventually(t, fmt.Sprintf("%s reaches port %d: %v", address, port, want), func() bool { return reaches(address, host, port) == want })
 	}
 }

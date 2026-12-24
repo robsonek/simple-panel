@@ -64,6 +64,7 @@ func TestFailedLogin(t *testing.T) {
 		if res.StatusCode != 422 || !strings.Contains(res.text(), "Wrong login, password or code") || p.cookie != nil {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
 		}
+		wantText(t, name, res, "After five failures", "for an hour", "SSH stays open")
 		if got := res.inputs(); got.Get("login") != strings.ReplaceAll(tt.login, "\n", "") && got.Get("login") != tt.login || got.Get("password") != "" || got.Get("code") != "" {
 			t.Errorf("%s: fields %v", name, got)
 		}
@@ -84,12 +85,14 @@ func TestTooManyLogins(t *testing.T) {
 		p.post("/login", "login", "admin", "password", "wrong", "code", "000000")
 	}
 	res := p.post("/login", "login", "admin", "password", p.password, "code", p.code())
-	if res.StatusCode != http.StatusTooManyRequests || !strings.Contains(res.text(), "15 minutes") {
+	if res.StatusCode != http.StatusTooManyRequests {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
+	wantText(t, "too many", res, "was not checked", "15 minutes", "within an hour")
 	p.wantAudit("admin | login | admin | " + clientIP + " | too many attempts")
-	if n := strings.Count(p.failures.String(), "\n"); n != 6 {
-		t.Errorf("%d failures logged, want 6", n)
+	// The sixth was not checked, so it says nothing about who sent it.
+	if n := strings.Count(p.failures.String(), "\n"); n != 5 {
+		t.Errorf("%d failures logged, want 5", n)
 	}
 }
 

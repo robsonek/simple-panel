@@ -99,6 +99,12 @@ func TestResetGate(t *testing.T) {
 	if got := h.read(gatePasswords); got == before || got != "panel:"+sha512crypt(password)+"\n" {
 		t.Errorf("password %q, file %q", password, got)
 	}
+	// Browsers go on sending the previous one, and a ban leaves SSH alone.
+	for _, want := range []string{"Reload every open page of the panel", "5 wrong passwords within 10 minutes", "for an hour", "SSH stays open", "fail2ban-client unban ADDRESS"} {
+		if !strings.Contains(h.out.String(), want) {
+			t.Errorf("the output lacks %q:\n%s", want, h.out)
+		}
+	}
 }
 
 func TestResetUser(t *testing.T) {

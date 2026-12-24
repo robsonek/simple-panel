@@ -29,7 +29,7 @@ type Deps struct {
 	Queue *jobs.Queue
 	Log   *slog.Logger
 
-	// FailedLogins gets a line in LoginFailedFormat for each failed login.
+	// FailedLogins gets a line in LoginFailedFormat for each login with wrong credentials.
 	FailedLogins io.Writer
 }
 

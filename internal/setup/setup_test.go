@@ -439,6 +439,14 @@ func TestRenderedFiles(t *testing.T) {
 	h.mustSetup(answers())
 	golden(t, "panel.conf", []byte(h.read(panelConf)))
 	golden(t, "fail2ban-jails.conf", []byte(h.read(jailConf)))
+	// Whoever mistypes a password of the panel needs SSH to help himself.
+	for jail, want := range map[string]string{"sshd": "22,8443", gateJail: "8443", loginJail: "8443"} {
+		_, section, _ := strings.Cut(h.read(jailConf), "\n["+jail+"]\n")
+		section, _, _ = strings.Cut(section, "\n\n")
+		if !strings.Contains(section, "\nport = "+want+"\n") {
+			t.Errorf("the jail %s closes something else than port %s:\n%s", jail, want, section)
+		}
+	}
 	golden(t, "sudoers", []byte(h.read(sudoersPath)))
 	golden(t, "updates.conf", []byte(h.read(updatesConf)))
 	golden(t, "sshd.conf", []byte(h.read(sshDropIn)))

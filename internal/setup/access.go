@@ -112,7 +112,8 @@ func (s *Setup) ResetGate(ctx context.Context) error {
 	} else if restricted {
 		b.WriteString("Only some addresses can reach the panel. To let everybody in: simple-panel access allow --any\n")
 	}
-	b.WriteString("An address is blocked for an hour after 5 wrong passwords. To end that: fail2ban-client unban ADDRESS\n")
+	b.WriteString("Reload every open page of the panel, and enter the new password there: until then, the browser can go on sending the previous one.\n" +
+		"After 5 wrong passwords within 10 minutes, an address cannot reach the panel for an hour. SSH stays open. To end that sooner: fail2ban-client unban ADDRESS\n")
 	_, err = fmt.Fprint(s.out, b.String())
 	s.audit(ctx, "gate.password", gateUser)
 	return err
