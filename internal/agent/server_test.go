@@ -120,9 +120,10 @@ func TestServerStatusTellsThatFilesWereNotRead(t *testing.T) {
 		}
 		return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\npasswordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n"}, nil
 	}
-	const conf, dir = "/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d"
-	s.write(conf, "Include /etc/ssh/sshd_config.d/*.conf\n")
+	const conf, dir, more = "/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d", "/etc/ssh/more"
+	s.write(conf, "Include /etc/ssh/sshd_config.d/*.conf\nInclude more/a.conf\nInclude b.conf\n")
 	s.write(dir+"/10-a.conf", "")
+	s.write(more+"/c.conf", "") // a.conf was deleted
 	stale := func() bool {
 		t.Helper()
 		got, err := s.serverStatus(t.Context(), struct{}{}, nil)
@@ -140,11 +141,12 @@ func TestServerStatusTellsThatFilesWereNotRead(t *testing.T) {
 		}
 	}
 	older, newer := started.Add(-time.Minute), started.Add(time.Minute)
-	touch(older, conf, dir+"/10-a.conf", dir)
+	touch(older, conf, dir+"/10-a.conf", dir, more)
+	touch(newer, "/etc/ssh") // as after every editor
 	if stale() {
 		t.Error("nothing was changed")
 	}
-	for _, path := range []string{conf, dir + "/10-a.conf", dir} { // that of the directory: a file was deleted
+	for _, path := range []string{conf, dir + "/10-a.conf", dir, more} { // that of the directory: a file was deleted
 		touch(newer, path)
 		if !stale() {
 			t.Errorf("%s was changed", path)

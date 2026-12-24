@@ -101,12 +101,13 @@ func Parse(file, text string) []Line {
 // the order in which sshd reads them. root is the directory that stands for /,
 // which only differs in tests.
 func Lines(root string) ([]Line, error) {
-	lines, _, err := load(root)
+	lines, _, _, err := load(root)
 	return lines, err
 }
 
-// load returns the lines and the files that they are in.
-func load(root string) (lines []Line, paths []string, err error) {
+// load returns the lines and the files that they are in. dirs are the directories of files that
+// Include names. They change when such a file is deleted, which sshd does not complain about.
+func load(root string) (lines []Line, paths, dirs []string, err error) {
 	var read func(file, match string, depth int) error
 	read = func(file, match string, depth int) error {
 		if depth > 16 { // as in sshd
@@ -129,6 +130,10 @@ func load(root string) (lines []Line, paths []string, err error) {
 				if !filepath.IsAbs(pattern) {
 					pattern = filepath.Join("/etc/ssh", pattern)
 				}
+				// Editors and the package of sshd have files in /etc/ssh that say nothing.
+				if dir := filepath.Dir(pattern); dir != "/etc/ssh" && !strings.ContainsAny(dir, `*?[\`) {
+					dirs = append(dirs, dir)
+				}
 				files, err := filepath.Glob(filepath.Join(root, pattern))
 				if err != nil {
 					return err
@@ -143,7 +148,7 @@ func load(root string) (lines []Line, paths []string, err error) {
 		return nil
 	}
 	err = read(mainFile, "", 0)
-	return lines, paths, err
+	return lines, paths, dirs, err
 }
 
 // Stale reports whether somebody has changed the files of the configuration after the
@@ -184,7 +189,7 @@ func Changed(path string) (time.Time, error) {
 // newer reports whether changed is true for a file of the configuration. since is when the
 // running server has read them.
 func newer(ctx context.Context, r sysrun.Runner, root string, changed func(path string, since int64) (bool, error)) (bool, error) {
-	_, paths, err := load(root)
+	_, paths, dirs, err := load(root)
 	if err != nil {
 		return false, err
 	}
@@ -197,7 +202,7 @@ func newer(ctx context.Context, r sysrun.Runner, root string, changed func(path 
 	if err != nil {
 		return false, nil // it has never run
 	}
-	for _, path := range append(paths, DropInDir) { // which changes when a file is deleted
+	for _, path := range append(append(paths, DropInDir), dirs...) {
 		found, err := changed(filepath.Join(root, path), since)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
