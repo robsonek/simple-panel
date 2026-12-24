@@ -207,9 +207,22 @@ func TestProcessesOfASiteStayInTheirSandbox(t *testing.T) {
 	// Without a sandbox all of it is possible, so the probes prove something.
 	os.WriteFile(yama, []byte("0\n"), 0o644)
 	forbidden, allowed := sandboxProbes(b, helper)
+	outside := func(p string) string { return asSite(t, a, "python3 "+probePath+" "+p) }
 	for _, p := range append(forbidden, allowed...) {
-		if out := asSite(t, a, "python3 "+probePath+" "+p); !strings.Contains(out, "done") {
+		if out := outside(p); !strings.Contains(out, "done") && !strings.HasPrefix(p, "bind ") {
 			t.Errorf("outside of a sandbox: %s: %s", p, out)
+		}
+	}
+	// Ports are closed for the user of a site everywhere, and only for him.
+	for _, p := range forbidden {
+		if !strings.HasPrefix(p, "bind ") {
+			continue
+		}
+		if out := outside(p); !strings.Contains(out, "refused: EPERM") {
+			t.Errorf("as the user of a site: %s: %s", p, out)
+		}
+		if out := output(t, "/usr/bin/setpriv", append([]string{"--reuid", "www-data", "--regid", "www-data", "--clear-groups", "python3", probePath}, strings.Fields(p)...)...); !strings.Contains(out, "done") {
+			t.Errorf("as another user: %s: %s", p, out)
 		}
 	}
 	if drift := status(t, a).Drift; len(drift) != 1 || !strings.Contains(drift[0], "ptrace_scope") {
@@ -219,6 +232,8 @@ func TestProcessesOfASiteStayInTheirSandbox(t *testing.T) {
 	checkHealthy(t, a)
 	asSite(t, a, "rm -f /dev/shm/own /run/lock/own /tmp/own")
 
+	// systemd forgets SocketBindDeny of what runs when it reads its units again.
+	output(t, "/usr/bin/systemctl", "daemon-reload")
 	checkProbes(t, "PHP", a, b, helper, func(command string) string { return php(t, a, command) })
 	needCron(t)
 	checkProbes(t, "a cron job", a, b, helper, func(command string) string {
