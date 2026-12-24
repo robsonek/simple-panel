@@ -61,6 +61,29 @@ func ParseSSHKey(s string) (SSHKey, error) {
 
 func (k SSHKey) String() string { return k.line }
 
+// Type returns the kind of the key, such as "ssh-ed25519".
+func (k SSHKey) Type() string {
+	kind, _, _ := strings.Cut(k.line, " ")
+	return kind
+}
+
+// RSABits returns the size of an RSA key, and 0 for all others.
+func (k SSHKey) RSABits() int {
+	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(k.line))
+	if err != nil {
+		return 0
+	}
+	wrapped, ok := key.(ssh.CryptoPublicKey)
+	if !ok {
+		return 0
+	}
+	public, ok := wrapped.CryptoPublicKey().(*rsa.PublicKey)
+	if !ok {
+		return 0
+	}
+	return public.N.BitLen()
+}
+
 func (k SSHKey) MarshalJSON() ([]byte, error) { return marshalString("SSH key", k.line) }
 
 func (k *SSHKey) UnmarshalJSON(data []byte) error {

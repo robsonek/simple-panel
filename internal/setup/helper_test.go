@@ -18,10 +18,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -67,7 +69,8 @@ type host struct {
 
 	container string
 	packages  map[string]string // name to status
-	units     map[string]string // ActiveState
+	units     map[string]string // ActiveState, if not that of a service that runs
+	enabled   map[string]string // UnitFileState, if not "enabled"
 	rules     []string          // of ufw, as it prints them
 	dns       map[string][]netip.Addr
 	halves    map[string]string // "4" or "6" for a rule of which only that half is left
@@ -94,6 +97,16 @@ type host struct {
 	lost       string // a rule that ufw says it has added, but has not
 	deaf       bool   // sshd does not read its configuration again when it is reloaded
 	half       bool   // useradd is killed before it creates the home directory
+
+	unloaded  map[string]bool // rules that are only in the files of ufw
+	deadRules bool            // the kernel takes no more rules
+	sshRead   time.Time       // when sshd has read its files, if not just now
+
+	inodes    int      // of sockets so far
+	jails     []string // of fail2ban that are missing until it starts again
+	lostRepos []string // that apt does not use
+	noUpdates bool     // another file turns them off
+	broken    string   // a service that ends as soon as it has started
 }
 
 // killed is what panics when the setup is killed.
@@ -104,7 +117,7 @@ func newHost(t *testing.T) *host {
 	h := &host{
 		Fake: &sysruntest.Fake{}, t: t, container: "none", arch: "arm64",
 		packages: map[string]string{"openssh-server": "installed", "apache2-bin": "installed", "nginx": "config-files", "libmariadb3": "installed"},
-		units:    map[string]string{}, passwords: map[string]string{}, loaded: map[string]string{}, fail: map[string]string{},
+		units:    map[string]string{"nftables.service": "inactive"}, enabled: map[string]string{"nftables.service": "disabled"}, passwords: map[string]string{}, loaded: map[string]string{}, fail: map[string]string{},
 	}
 	h.Handle = h.handle
 	h.start(t.TempDir())
@@ -182,8 +195,15 @@ func (h *host) start(root string) {
 	h.nginxBase = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) error {
 		h.mkdir("/etc/simple-panel/nginx/sites")
 		h.mkdir("/etc/simple-panel/tls")
+		h.serve("nginx.service")
 		_, err := r.Run(ctx, sysrun.Cmd{Path: "/test/nginx-base"})
 		return err
+	}
+	h.behindGate = func(context.Context) (int, error) {
+		if h.active("simple-panel.service") != "active" || h.broken == "simple-panel.service" {
+			return 502, nil
+		}
+		return 200, nil
 	}
 	h.address = func() (netip.Addr, error) { return netip.MustParseAddr("203.0.113.7"), nil }
 	h.greeting = func(context.Context, string) (string, error) { return "SSH-2.0-OpenSSH_10.0\r\n", nil }
@@ -191,9 +211,15 @@ func (h *host) start(root string) {
 		if h.statuses != nil {
 			return h.statuses(password), nil
 		}
+		if h.active("nginx.service") != "active" {
+			return 0, errors.New("connection refused")
+		}
+		if conf := h.loaded["nginx.service"]; strings.Contains(conf, "deny all") && !strings.Contains(conf, "allow 127.0.0.") {
+			return 403, nil
+		}
 		file, err := os.ReadFile(h.at(gatePasswords))
-		if err != nil {
-			return 500, nil
+		if err != nil && password != "" {
+			return 403, nil
 		}
 		if string(file) == "panel:"+sha512crypt(password)+"\n" {
 			return 200, nil
@@ -270,7 +296,8 @@ func procSocket(address, state string, inode int) string {
 // listen makes a program wait for connections at an address of /proc/net/tcp.
 func (h *host) listen(address, program string, pid int) {
 	h.t.Helper()
-	inode := 1000 + len(h.read("/proc/net/tcp"))
+	h.inodes++
+	inode := 1000 + h.inodes
 	h.write("/proc/net/tcp", h.read("/proc/net/tcp")+procSocket(address, "0A", inode))
 	dir := "/proc/" + strconv.Itoa(pid)
 	h.write(dir+"/comm", program+"\n")
@@ -393,6 +420,8 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		return exit(255, "", "x@127.0.0.1: Permission denied ("+strings.Join(offered, ",")+").\n")
 	case ufw:
 		return h.ufw(c.Args)
+	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
+		return ok(h.kernel(c.Path == "/usr/sbin/ip6tables"))
 	case "/usr/sbin/useradd":
 		h.write("/etc/passwd", h.read("/etc/passwd")+name+":x:1000:1000:Administrator:/home/"+name+":/bin/bash\n")
 		h.write("/etc/group", h.read("/etc/group")+name+":x:1000:\n")
@@ -411,9 +440,43 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 	case "/usr/bin/openssl":
 		return ok(sha512crypt(strings.TrimSuffix(c.Stdin, "\n")) + "\n")
 	case fail2banClient:
-		if name == "status" {
-			return ok("Status\n|- Number of jail:\t3\n`- Jail list:\tsimple-panel-gate, simple-panel-login, sshd\n")
+		if name == "-t" {
+			break
 		}
+		if h.active("fail2ban.service") != "active" {
+			return exit(255, "", "ERROR   Failed to access socket path: /var/run/fail2ban/fail2ban.sock. Is fail2ban running?")
+		}
+		running := slices.DeleteFunc([]string{"simple-panel-gate", "simple-panel-login", "sshd"}, func(jail string) bool { return slices.Contains(h.jails, jail) })
+		if name == "status" {
+			return ok(fmt.Sprintf("Status\n|- Number of jail:\t%d\n`- Jail list:\t%s\n", len(running), strings.Join(running, ", ")))
+		}
+		if c.Args[0] == "status" && !slices.Contains(running, name) {
+			return exit(255, "", "Sorry but the jail '"+name+"' does not exist")
+		}
+	case "/usr/bin/apt-get": // indextargets
+		var hosts []string
+		for _, repo := range repositories {
+			if !slices.Contains(h.lostRepos, repo.Name) {
+				hosts = append(hosts, "https://"+repo.Host()+"/")
+			}
+		}
+		return ok(strings.Join(hosts, "\n") + "\n")
+	case "/usr/bin/apt-config":
+		conf := h.optional(updatesConf)
+		if h.noUpdates {
+			conf = strings.Replace(conf, `Unattended-Upgrade "1"`, `Unattended-Upgrade "0"`, 1)
+		}
+		return ok(conf)
+	case "/usr/bin/sudo":
+		if h.optional(sudoersPath) == "" {
+			return ok("User " + name + " is not allowed to run sudo on server.\n")
+		}
+		return ok("User " + name + " may run the following commands on server:\n    (ALL : ALL) NOPASSWD: ALL\n")
+	case "/usr/bin/mariadb-admin":
+		if h.active("mariadb.service") != "active" {
+			return exit(1, "", "Can't connect to local server through socket '/run/mysqld/mysqld.sock' (2)")
+		}
+		return ok("mysqld is alive\n")
 	case "/usr/bin/simple-panel":
 		if c.As == nil {
 			h.t.Errorf("%s runs as root", line)
@@ -446,21 +509,44 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 	unit := args[len(args)-1]
 	switch args[0] {
 	case "show":
-		if unit == "nginx.service" {
-			return sysrun.Result{Stdout: "ActiveState=" + cmp.Or(h.units[unit], "active") + "\nSubState=running\nUnitFileState=enabled\n"}, nil
+		if slices.Contains(args, "--property=StateChangeTimestamp") {
+			at := h.sshRead
+			if at.IsZero() {
+				at = time.Now().Add(time.Hour)
+			}
+			return sysrun.Result{Stdout: fmt.Sprintf("@%d\n", at.Unix())}, nil
 		}
-		return sysrun.Result{Stdout: cmp.Or(h.mainPID, "650") + "\n"}, nil
+		if slices.Contains(args, "--property=MainPID") {
+			return sysrun.Result{Stdout: cmp.Or(h.mainPID, "650") + "\n"}, nil
+		}
+		file := cmp.Or(h.enabled[unit], "enabled")
+		load := "loaded"
+		if file == "masked" {
+			load = file
+		}
+		return sysrun.Result{Stdout: fmt.Sprintf("LoadState=%s\nActiveState=%s\nSubState=running\nUnitFileState=%s\n", load, h.active(unit), file)}, nil
+	case "enable":
+		delete(h.enabled, unit)
+	case "unmask":
+		h.enabled[unit] = "disabled"
+	case "mask":
+		h.enabled[unit], h.units[unit] = "masked", "inactive"
 	case "is-active":
 		if h.units[unit] == "active" {
 			return sysrun.Result{Stdout: "active\n"}, nil
 		}
 		return sysrun.Result{Stdout: "inactive\n"}, &sysrun.ExitError{Cmd: systemctl, Code: 3}
-	case "reload", "restart", "reload-or-restart":
+	case "reload", "restart", "reload-or-restart", "start":
+		if h.enabled[unit] == "masked" {
+			return sysrun.Result{}, &sysrun.ExitError{Cmd: systemctl, Code: 1, Stderr: "Unit " + unit + " is masked."}
+		}
+		h.serve(unit)
 		switch unit {
 		case sshService:
 			if h.deaf {
 				break
 			}
+			h.sshRead = time.Time{}
 			h.loaded[unit] = h.sshdConfig()
 			var ports []int
 			for _, m := range regexp.MustCompile(`listenaddress \[::\]:(\d+)`).FindAllStringSubmatch(h.loaded[unit], -1) {
@@ -476,6 +562,43 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 		}
 	}
 	return sysrun.Result{}, nil
+}
+
+func (h *host) active(unit string) string { return cmp.Or(h.units[unit], "active") }
+
+// serve makes a service run and listen.
+func (h *host) serve(unit string) {
+	h.t.Helper()
+	delete(h.units, unit)
+	h.jails = nil
+	for _, own := range ownPorts {
+		if map[string]string{"nginx.service": "nginx", "mariadb.service": "mariadbd"}[unit] != own.program {
+			continue
+		}
+		address := fmt.Sprintf("%s:%04X", loopback, own.port)
+		if !strings.Contains(h.read("/proc/net/tcp"), address) {
+			h.listen(address, own.program, 800+own.port)
+		}
+	}
+}
+
+// stop ends a service.
+func (h *host) stop(unit string) {
+	h.t.Helper()
+	h.units[unit] = "failed"
+	for _, own := range ownPorts {
+		if own.program[:5] != unit[:min(5, len(unit))] {
+			continue
+		}
+		var kept []string
+		for line := range strings.Lines(h.read("/proc/net/tcp")) {
+			if !strings.Contains(line, fmt.Sprintf(":%04X", own.port)) {
+				kept = append(kept, line)
+			}
+		}
+		h.write("/proc/net/tcp", strings.Join(kept, ""))
+		h.remove("/proc/" + strconv.Itoa(800+own.port))
+	}
 }
 
 func (h *host) optional(path string) string {
@@ -528,6 +651,7 @@ func (h *host) sshdConfigFor(user, address string) string {
 	values := map[string]string{
 		"passwordauthentication": "yes", "kbdinteractiveauthentication": "yes", "permitrootlogin": "without-password", "exposeauthinfo": "no",
 		"pubkeyauthentication": "yes", "authenticationmethods": "any", "authorizedkeysfile": ".ssh/authorized_keys .ssh/authorized_keys2", "strictmodes": "yes",
+		"pubkeyacceptedalgorithms": "ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256", "requiredrsasize": "1024",
 	}
 	set := map[string]bool{}
 	var ports []string
@@ -574,6 +698,13 @@ func (h *host) sshdConfigFor(user, address string) string {
 		}
 	}
 	maps.Copy(values, matched)
+	// sshd prints the names that are left.
+	if list := values["pubkeyacceptedalgorithms"]; strings.ContainsAny(list[:1], "+-^") {
+		const usual = "ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256"
+		values["pubkeyacceptedalgorithms"] = strings.Join(slices.DeleteFunc(strings.Split(usual, ","), func(name string) bool {
+			return list[0] == '-' && slices.ContainsFunc(strings.Split(list[1:], ","), func(p string) bool { return sshd.Match(p, name) })
+		}), ",")
+	}
 	maps.Copy(lists, matchedLists) // those of all blocks together replace the general one
 	if ports == nil {
 		ports = []string{"22"}
@@ -605,6 +736,10 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 		policy := map[bool]string{true: "allow", false: "deny"}[h.allows]
 		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: " + policy + " (incoming), allow (outgoing), disabled (routed)\n"}, nil
 	case args[0] == "allow" && args[1] == h.lost:
+	case line == "reload":
+		if !h.deadRules {
+			h.unloaded = nil
+		}
 	case args[0] == "allow" || args[0] == "limit" || args[0] == "deny":
 		what, note := args, ""
 		if i := slices.Index(args, "comment"); i >= 0 {
@@ -667,6 +802,7 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 	case line == "default deny incoming":
 		h.allows = false
 	case line == "--force enable":
+		h.write("/etc/ufw/ufw.conf", "ENABLED=yes\n")
 		h.filtering = true
 	}
 	return sysrun.Result{}, nil
@@ -711,9 +847,60 @@ func (h *host) storeRules() {
 		}
 	}
 	h.mkdir("/proc/sys/net/ipv6")
+	if h.filtering && h.optional("/etc/ufw/ufw.conf") == "" { // a test has turned it on
+		h.write("/etc/ufw/ufw.conf", "ENABLED=yes\n")
+	}
 	h.write("/etc/default/ufw", cmp.Or(h.settings, "IPV6=yes\n"))
 	h.write("/etc/ufw/user.rules", "*filter\n"+files[0].String())
 	h.write("/etc/ufw/user6.rules", "*filter\n"+files[1].String())
+}
+
+// kernel returns the rules as "iptables -S" prints them.
+func (h *host) kernel(ipv6 bool) string {
+	chain, family, any := "ufw-user-input", "4", "0.0.0.0/0"
+	if ipv6 {
+		chain, family, any = "ufw6-user-input", "6", "::/0"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "-N %s\n", chain)
+	for _, rule := range h.rules {
+		text, _, _ := strings.Cut(strings.TrimSpace(rule), " comment ")
+		tuple, families := tupleOf(h.t, text)
+		families = cmp.Or(h.halves[text], families)
+		f := strings.Fields(strings.ReplaceAll(tuple, "ANY", any))
+		if h.unloaded[text] || !strings.Contains(families, family) || strings.HasPrefix(f[len(f)-1], "out") {
+			continue
+		}
+		action, _, _ := strings.Cut(f[0], "_")
+		line := "-A " + chain
+		if f[5] != any {
+			line += " -s " + f[5]
+		}
+		if f[3] != any {
+			line += " -d " + f[3]
+		}
+		if _, network, ok := strings.Cut(f[len(f)-1], "_"); ok {
+			line += " -i " + network
+		}
+		protos := []string{f[1]}
+		if f[1] == "any" && f[2] != "any" {
+			protos = []string{"tcp", "udp"}
+		}
+		for _, proto := range protos {
+			line := line
+			if proto != "any" {
+				line += " -p " + proto + " -m " + proto
+			}
+			if f[4] != "any" {
+				line += " --sport " + f[4]
+			}
+			if f[2] != "any" {
+				line += " --dport " + f[2]
+			}
+			fmt.Fprintf(&b, "%s -j %s\n", line, map[string]string{"allow": "ACCEPT", "limit": strings.Split(chain, "-")[0] + "-user-limit-accept", "deny": "DROP", "reject": "REJECT"}[action])
+		}
+	}
+	return b.String()
 }
 
 // tupleOf is what the files of ufw have for a rule that it prints, with ANY for every

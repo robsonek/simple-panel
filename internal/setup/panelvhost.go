@@ -60,11 +60,19 @@ func (s *Setup) panel(ctx context.Context) error {
 		"Socket":           panelSocket,
 		"ACMEDir":          acmeDir,
 	})
-	present, err := os.ReadFile(s.at(panelConf))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	for _, u := range panelUnits {
+		if _, err := s.keep(ctx, u); err != nil {
+			return err
+		}
+	}
+	if err := s.panelFiles(); err != nil {
 		return err
 	}
-	if !s.due("panel", !s.usableCertificate() || string(present) != string(conf)) {
+	changed, err := s.differs(panelConf, conf, 0o644, 0)
+	if err != nil {
+		return err
+	}
+	if !s.due("panel", !s.usableCertificate() || changed) {
 		return nil
 	}
 	if err := s.mark("panel"); err != nil {
@@ -83,6 +91,40 @@ func (s *Setup) panel(ctx context.Context) error {
 		return err
 	}
 	return s.done("panel")
+}
+
+// panelFiles gives the certificate and the password of the gate their owners and modes
+// back. nginx reads the first as root and the second as its own user.
+func (s *Setup) panelFiles() error {
+	gid, err := s.group(webGroup)
+	if err != nil {
+		return err
+	}
+	for path, want := range map[string]struct {
+		mode fs.FileMode
+		gid  int
+	}{panelCertificate: {0o600, 0}, gatePasswords: {0o640, max(gid, 0)}} {
+		data, err := os.ReadFile(s.at(path))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if changed, err := s.ensure(path, data, want.mode, want.gid); err != nil {
+			return err
+		} else if changed {
+			s.note("Correcting the owner and the mode of " + path)
+		}
+	}
+	return nil
+}
+
+// gateHasPassword reports whether there is a password for the gate. Without one it lets
+// nobody in.
+func (s *Setup) gateHasPassword() bool {
+	data, err := os.ReadFile(s.at(gatePasswords))
+	return err == nil && strings.HasPrefix(string(data), gateUser+":$6$")
 }
 
 // certificate makes sure that the panel has one. Any that is valid is kept, also
@@ -165,7 +207,10 @@ func (s *Setup) proxyAdvice(ctx context.Context) string {
 	return fmt.Sprintf("If the DNS of %s is at Cloudflare, leave its proxy off for this name (\"DNS only\"): %s.", domain, why)
 }
 
-// panelURLs returns the addresses of the panel, the best one first.
+// unknownAddress stands for the address of a server that has no default route now.
+const unknownAddress = "ADDRESS"
+
+// panelURLs returns the addresses of the panel, the best one first. There is always one.
 func (s *Setup) panelURLs() []string {
 	var urls []string
 	if domain := s.record.Domain.String(); domain != "" {
@@ -174,7 +219,21 @@ func (s *Setup) panelURLs() []string {
 	if address, err := s.address(); err == nil {
 		urls = append(urls, "https://"+net.JoinHostPort(address.String(), panelPort))
 	}
+	if len(urls) == 0 {
+		urls = []string{"https://" + unknownAddress + ":" + panelPort}
+	}
 	return urls
+}
+
+// urlAdvice says what is missing in the result of panelURLs, or returns "".
+func (s *Setup) urlAdvice() string {
+	if s.record.Domain.String() != "" {
+		return ""
+	}
+	if _, err := s.address(); err != nil {
+		return "The address of this server is not known, because it has no default route now. Put it in the place of " + unknownAddress + "."
+	}
+	return ""
 }
 
 // requestPanel asks nginx for the login page and returns the status. Without a
@@ -210,6 +269,28 @@ func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) 
 	if password != "" {
 		req.SetBasicAuth(gateUser, password)
 	}
+	res, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	res.Body.Close()
+	return res.StatusCode, nil
+}
+
+// requestSocket asks the panel itself for its login page, in the way of nginx, and returns
+// the status. Nobody knows the password of the gate later on.
+func (s *Setup) requestSocket(ctx context.Context) (int, error) {
+	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", panelSocket)
+		},
+	}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+panelPort+"/login", nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("X-Real-IP", "127.0.0.1")
 	res, err := client.Do(req)
 	if err != nil {
 		return 0, err
