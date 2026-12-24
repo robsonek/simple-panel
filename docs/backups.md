@@ -347,6 +347,8 @@ sudo flock /run/simple-panel-backup-local.lock env RESTIC_PASSWORD_FILE=/etc/sim
 
 ### The disk is full
 
+The panel needs a little room as well, to let somebody sign in and to begin a job. It keeps 8 MB for that, which it frees when nothing can be stored any more: then try once more, and disable or delete the site that fills the disk. If that room is used up too, pages of somebody who is signed in can still be read for up to an hour, but nobody can sign in, and after a restart the panel only shows a page that says so. Everything here works over SSH, also then. The panel starts by itself once there is room.
+
 1. Keep backups for a shorter time. This works on a disk that is full, removes the older ones at once and says how much room that has made. The newest backup of every site stays:
 
    ```sh

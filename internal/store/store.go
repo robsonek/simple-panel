@@ -28,12 +28,21 @@ const maxConns = 8
 
 // Store is the panel database. It is safe for concurrent use, also by several
 // processes.
-type Store struct{ db *sql.DB }
+type Store struct {
+	db   *sql.DB
+	path string
+}
 
 // Open opens the database at path, creates it if necessary and brings its
 // schema up to date. It refuses a database written by a newer program.
 func Open(path string) (*Store, error) {
 	s, err := open(path)
+	if err = orFull(err, path); err != nil {
+		if full, ok := errors.AsType[*FullError](err); ok && full.Freed {
+			s, err = open(path)
+			err = orFull(err, path)
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("open database %s: %w", path, err)
 	}
@@ -81,7 +90,7 @@ func open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db}, nil
+	return &Store{db, path}, nil
 }
 
 // lockDir waits until no one else, in this process or another, is opening a
@@ -114,7 +123,7 @@ func (s *Store) Close() error { return s.db.Close() }
 // write runs f in a transaction that holds the write lock from its start, so
 // what f reads cannot change before it writes.
 func (s *Store) write(ctx context.Context, f func(*sql.Tx) error) error {
-	return inTx(ctx, s.db, nil, f)
+	return orFull(inTx(ctx, s.db, nil, f), s.path)
 }
 
 // read runs f on one consistent snapshot.

@@ -183,7 +183,7 @@ func (s *Store) SessionByHash(ctx context.Context, tokenHash []byte) (Session, e
 
 // TouchSession records that a session was seen.
 func (s *Store) TouchSession(ctx context.Context, tokenHash []byte, now time.Time) error {
-	_, err := s.db.ExecContext(ctx,
+	_, err := s.exec(ctx,
 		"UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?", millis(now), tokenHash)
 	if err != nil {
 		return fmt.Errorf("touch session: %w", err)
@@ -193,7 +193,7 @@ func (s *Store) TouchSession(ctx context.Context, tokenHash []byte, now time.Tim
 
 // DeleteSession ends a session. Ending one that does not exist is no error.
 func (s *Store) DeleteSession(ctx context.Context, tokenHash []byte) error {
-	if _, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE token_hash = ?", tokenHash); err != nil {
+	if _, err := s.exec(ctx, "DELETE FROM sessions WHERE token_hash = ?", tokenHash); err != nil {
 		return fmt.Errorf("delete session: %w", err)
 	}
 	return nil

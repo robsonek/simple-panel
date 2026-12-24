@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -91,8 +92,10 @@ func (s *Service) SessionFromRequest(r *http.Request) (*Session, error) {
 		return nil, err
 	}
 	if now := s.now(); now.Sub(session.LastSeenAt) >= lastSeenEvery {
+		// Without room on the disk, all pages have to go on that only read. The session then
+		// ends an hour after the last time that could be stored.
 		if err := s.store.TouchSession(r.Context(), session.TokenHash, now); err != nil {
-			return nil, err
+			slog.Error("it cannot be stored that a session is used", "error", err)
 		}
 	}
 	return newSession(session), nil

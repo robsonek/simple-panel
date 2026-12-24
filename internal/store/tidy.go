@@ -38,7 +38,8 @@ const neededJobs = `SELECT last_job_id FROM sites
 	UNION SELECT ssh_job_id FROM sites WHERE ssh_job_id IS NOT NULL
 	UNION SELECT max(id) FROM jobs WHERE op = '` + api.OpFirewallApply + `' HAVING max(id) IS NOT NULL`
 
-// KeepTidy deletes old jobs and entries of the audit log now and then, until ctx ends.
+// KeepTidy deletes old jobs and entries of the audit log now and then, until ctx ends, and
+// keeps the reserve for a full disk.
 func (s *Store) KeepTidy(ctx context.Context, log *slog.Logger) {
 	for {
 		jobs, entries, err := s.Tidy(ctx, time.Now())
@@ -48,10 +49,15 @@ func (s *Store) KeepTidy(ctx context.Context, log *slog.Logger) {
 		if jobs+entries > 0 {
 			log.Info("deleted what is old", "jobs", jobs, "audit entries", entries)
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(tidyEvery):
+		for range tidyEvery / reserveEvery {
+			if err := s.keepReserve(); err != nil {
+				log.Error("the panel has no reserve for a full disk", "error", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(reserveEvery):
+			}
 		}
 	}
 }

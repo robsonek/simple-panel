@@ -91,6 +91,7 @@ func (e *statusError) Error() string { return e.message }
 // the details of an unexpected error go to the log.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var known *statusError
+	var full *store.FullError
 	switch {
 	case errors.Is(err, auth.ErrNoSession):
 		toLogin(w, r)
@@ -100,6 +101,15 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		known = &statusError{http.StatusNotFound, "This page does not exist."}
 	case r.Context().Err() != nil:
 		return // the client has left, which is also the likely reason of err
+	case errors.As(err, &full):
+		s.Log.Error("the disk is full", "route", r.Pattern, "error", err)
+		text := "The disk of the server is full, so the panel cannot store anything. "
+		if full.Freed {
+			text += "It has just freed the small reserve that it keeps for this, so try the same once more, and then disable or delete what fills the disk. If it does not work, free"
+		} else {
+			text += "Free"
+		}
+		known = &statusError{http.StatusInsufficientStorage, text + " some space over SSH, for example by deleting backups that are older than 7 days: sudo simple-panel backup retention --days 7. More about that is in docs/backups.md, \"The disk is full\"."}
 	default:
 		// Not the path: that of a setup link is secret.
 		s.Log.Error("request failed", "route", r.Pattern, "error", err)

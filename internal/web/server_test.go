@@ -711,3 +711,20 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		t.Errorf("there is no route %s", pattern)
 	}
 }
+
+// Whoever is told to look into a log cannot free the disk.
+func TestAFullDiskIsNamed(t *testing.T) {
+	p := newPanel(t)
+	var freed bool
+	p.handle("GET /test/full", func(http.ResponseWriter, *http.Request) error {
+		return fmt.Errorf("start session: %w", &store.FullError{Freed: freed, Err: errors.New("detail")})
+	}, public)
+	for _, want := range []string{"Free some space over SSH", "try the same once more"} {
+		res := p.get("/test/full")
+		wantText(t, want, res, "The disk of the server is full", want, "sudo simple-panel backup retention --days 7")
+		if res.StatusCode != http.StatusInsufficientStorage || strings.Contains(res.body, "detail") {
+			t.Errorf("%d %s", res.StatusCode, res.text())
+		}
+		freed = true
+	}
+}
