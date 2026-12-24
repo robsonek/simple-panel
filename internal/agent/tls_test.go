@@ -186,7 +186,7 @@ func (s *tlsServer) wantOrders(what string, want ...string) {
 func (s *tlsServer) applied(spec api.SiteSpec) string {
 	s.t.Helper()
 	var log []string
-	if _, err := s.applySite(s.t.Context(), spec, func(m string) { log = append(log, m) }); err != nil {
+	if _, err := s.applyCertified(s.t.Context(), spec, func(m string) { log = append(log, m) }); err != nil {
 		s.t.Fatal(err)
 	}
 	return strings.Join(log, "\n")
@@ -863,7 +863,7 @@ func TestOrderCutOffCounts(t *testing.T) {
 		func() {
 			defer func() { recover() }()
 			s.during = func() { panic("killed") }
-			s.applySite(t.Context(), spec, func(string) {})
+			s.applyCertified(t.Context(), spec, func(string) {})
 		}()
 	}
 	s.during = nil
@@ -943,7 +943,7 @@ func TestChangeThatWasCutOffIsReadAgain(t *testing.T) {
 				}
 			}
 		}
-		s.applySite(t.Context(), spec, func(string) {})
+		s.applyCertified(t.Context(), spec, func(string) {})
 	}()
 	s.before = nil
 	s.reset()
@@ -1567,5 +1567,35 @@ func TestCertificatesAndAStoppedNginx(t *testing.T) {
 	s.reset()
 	if up, err := s.uploadTLS(t.Context(), upload, func(string) {}); err != nil || up.Refusal != "" || !started() {
 		t.Errorf("an upload: %+v, %v, ran %q", up, err, s.lines())
+	}
+}
+
+// certbot can need minutes. Commands of root and new databases do not wait for it.
+func TestNobodyWaitsForCertbot(t *testing.T) {
+	s := newTLS(t)
+	s.running[nginxService] = true
+	s.records["a.test"] = ownAddress
+	calls := 0
+	s.during = func() {
+		calls++
+		release, err := s.acquireWithin(t.Context(), changeLock, 50*time.Millisecond)
+		if err != nil {
+			t.Errorf("while certbot runs, nobody can change anything: %v", err)
+			return
+		}
+		release()
+	}
+	spec := leSite(t, "a.test")
+	s.applied(spec)
+	s.life = time.Hour // the next order gets another one
+	s.time = s.time.Add(80 * 24 * time.Hour)
+	if _, err := s.issue(spec); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Errorf("certbot ran %d times, want 2", calls)
+	}
+	if use := s.chooseCertificate(spec); sourceOf(use.path) != api.TLSLetsEncrypt || !strings.Contains(s.read(vhostPath(spec.Domain)), use.path) {
+		t.Errorf("the site uses %+v", use)
 	}
 }

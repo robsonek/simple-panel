@@ -137,13 +137,13 @@ func New(r sysrun.Runner) *Agent {
 
 // Register adds the operations to s.
 func (a *Agent) Register(s *rpc.Server) {
-	rpc.Handle(s, api.OpSiteApply, exclusively(a, a.applySite))
+	rpc.Handle(s, api.OpSiteApply, a.applyCertified)
 	rpc.Handle(s, api.OpSiteDelete, exclusively(a, a.deleteSite))
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
 	rpc.HandleRead(s, api.OpSiteHashPassword, a.hashPassword)
 	rpc.HandleRead(s, api.OpSiteCheckTarget, a.checkTarget)
 	rpc.HandleRead(s, api.OpSiteCloudflare, a.cloudflareNames)
-	rpc.Handle(s, api.OpTLSIssue, exclusively(a, a.issueTLS))
+	rpc.Handle(s, api.OpTLSIssue, a.issueTLS)
 	rpc.Handle(s, api.OpTLSUpload, exclusively(a, a.uploadTLS))
 	rpc.HandleRead(s, api.OpTLSStatus, a.tlsStatus)
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)

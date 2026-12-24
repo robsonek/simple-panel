@@ -257,7 +257,17 @@ func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse) ([]file, 
 	return append(files, vhostFile(spec, use)), nil
 }
 
-// applySite implements api.OpSiteApply.
+// applyCertified implements api.OpSiteApply. It takes changeLock itself, and not for the time
+// that a certificate needs.
+func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
+	if _, err := exclusively(a, a.applySite)(ctx, spec, p); err != nil {
+		return struct{}{}, err
+	}
+	a.certifyApplied(ctx, spec, p)
+	return struct{}{}, nil
+}
+
+// applySite brings the server to a spec. The caller has changeLock.
 func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
 	if err := validate(spec); err != nil {
 		return struct{}{}, err
@@ -318,7 +328,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.followCron(ctx, spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
 	}
-	a.certifyApplied(ctx, spec, p)
+	a.repeatCertificates(ctx, spec)
 	return struct{}{}, nil
 }
 
