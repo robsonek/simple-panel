@@ -33,7 +33,7 @@ func cronList(t *testing.T, s *Store, site int64) CronList {
 // apply cron jobs, and ends it.
 func applied(t *testing.T, s *Store) api.CronApply {
 	t.Helper()
-	job, err := s.ClaimJob(t.Context(), testTime)
+	job, err := claimOldest(s, t.Context(), testTime)
 	if err != nil {
 		t.Fatal(err)
 	}

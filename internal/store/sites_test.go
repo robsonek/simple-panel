@@ -53,7 +53,7 @@ func version(t *testing.T, s *Store, id int64) int64 {
 // finish runs the oldest waiting job to an end.
 func finish(t *testing.T, s *Store, status JobStatus) {
 	t.Helper()
-	job, err := s.ClaimJob(t.Context(), testTime)
+	job, err := claimOldest(s, t.Context(), testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestCreateSiteAddsItsJob(t *testing.T) {
 	if !reflect.DeepEqual(stored, site) || !reflect.DeepEqual(site.Spec, spec) || site.Status() != SiteWorking {
 		t.Errorf("created %+v, stored %+v", site, stored)
 	}
-	job, err := s.ClaimJob(t.Context(), testTime)
+	job, err := claimOldest(s, t.Context(), testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestAGivenNameIsReservedUntilTheChangeHasSucceeded(t *testing.T) {
 	finish(t, s, JobFailed)
 	taken("after a failure", "old.example", true)
 	update(names("newer.example"))
-	if _, err := s.ClaimJob(t.Context(), testTime); err != nil {
+	if _, err := claimOldest(s, t.Context(), testTime); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.InterruptRunningJobs(t.Context(), testTime); err != nil {
@@ -252,7 +252,7 @@ func TestSiteStatus(t *testing.T) {
 		}
 	}
 	want("queued", SiteWorking)
-	job, err := s.ClaimJob(t.Context(), testTime)
+	job, err := claimOldest(s, t.Context(), testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestASiteWithAnUnfinishedJobIsNotChanged(t *testing.T) {
 		}
 	}
 	refused("queued")
-	if _, err := s.ClaimJob(t.Context(), testTime); err != nil {
+	if _, err := claimOldest(s, t.Context(), testTime); err != nil {
 		t.Fatal(err)
 	}
 	refused("running")

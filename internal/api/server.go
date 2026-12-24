@@ -46,6 +46,10 @@ const (
 // messages from the start.
 var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
 
+// LongRunning are the operations that can take minutes or hours, for a site or a package. The
+// agent does them next to all others, see rpc.HandleLong.
+var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpTLSEmail}
+
 // ServerStatus describes the server as a whole.
 type ServerStatus struct {
 	SSH      SSHStatus

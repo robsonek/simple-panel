@@ -495,3 +495,17 @@ func (p *panel) setup(link, login string) response {
 	p.totp = secretOf(p.t, p.get(link))
 	return p.post(link, "login", login, "password", goodPassword, "password2", goodPassword, "code", p.code())
 }
+
+// startOldest marks the oldest job that waits as running.
+func (p *panel) startOldest() (store.Job, error) {
+	jobs, err := p.Store.UnfinishedJobs(p.t.Context())
+	if err != nil {
+		return store.Job{}, err
+	}
+	for _, job := range jobs {
+		if job.Status == store.JobQueued {
+			return p.Store.StartJob(p.t.Context(), job.ID, p.time)
+		}
+	}
+	return store.Job{}, store.ErrNotFound
+}

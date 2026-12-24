@@ -52,7 +52,7 @@ func TestImportSite(t *testing.T) {
 		t.Errorf("keys = %+v, %v", keys, err)
 	}
 	// Nothing is left to do on the server.
-	if _, err := s.ClaimJob(t.Context(), testTime); !errors.Is(err, ErrNotFound) {
+	if _, err := claimOldest(s, t.Context(), testTime); !errors.Is(err, ErrNotFound) {
 		t.Errorf("a job waits: %v", err)
 	}
 }
@@ -72,7 +72,7 @@ func TestImportSiteRenumbersCronJobs(t *testing.T) {
 		t.Errorf("cron jobs = %+v, %v", jobs, err)
 	}
 	// The server has to learn the new numbers.
-	job, err := s.ClaimJob(t.Context(), testTime)
+	job, err := claimOldest(s, t.Context(), testTime)
 	if err != nil || job.Op != api.OpCronApply || jobs.Apply == nil || jobs.Apply.ID != job.ID {
 		t.Errorf("job = %+v, %v", job, err)
 	}

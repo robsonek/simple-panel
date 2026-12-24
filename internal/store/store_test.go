@@ -279,3 +279,17 @@ func TestSiteNamesAreUniqueAcrossSites(t *testing.T) {
 	s.mustExec(t, "DELETE FROM sites WHERE id = 1")
 	s.mustExec(t, "INSERT INTO site_names (name, site_id) VALUES ('www.a.example', 2)")
 }
+
+// claimOldest starts the oldest job that waits.
+func claimOldest(s *Store, ctx context.Context, now time.Time) (Job, error) {
+	jobs, err := s.UnfinishedJobs(ctx)
+	if err != nil {
+		return Job{}, err
+	}
+	for _, job := range jobs {
+		if job.Status == JobQueued {
+			return s.StartJob(ctx, job.ID, now)
+		}
+	}
+	return Job{}, ErrNotFound
+}

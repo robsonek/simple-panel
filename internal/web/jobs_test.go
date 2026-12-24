@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/jobs"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -53,7 +54,7 @@ func TestJobProgress(t *testing.T) {
 		url = polled(res)
 		return res
 	}
-	step("the start", func() error { _, err := p.Store.ClaimJob(ctx, p.time); return err }, "Running")
+	step("the start", func() error { _, err := p.startOldest(); return err }, "Running")
 	step("a line", func() error { return p.Store.AppendJobLog(ctx, id, p.time, "Reading package lists") }, "Reading package lists")
 	step("another line", func() error { return p.Store.AppendJobLog(ctx, id, p.time, "Unpacking") }, "Reading package lists", "Unpacking")
 	last := step("the end", func() error {
@@ -74,7 +75,7 @@ func TestJobsAreEscapedAndListed(t *testing.T) {
 		t.Errorf("empty list: %s", res.text())
 	}
 	id := p.createJob("Create " + name)
-	if _, err := p.Store.ClaimJob(t.Context(), p.time); err != nil {
+	if _, err := p.startOldest(); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.Store.AppendJobLog(t.Context(), id, p.time, "Log of "+name); err != nil {
@@ -164,5 +165,25 @@ func (p *panel) wantSessionToEnd(url string) {
 	p.time = p.time.Add(time.Minute)
 	if res := p.get(url, "HX-Request", "true"); res.Header.Get("HX-Redirect") != "/login" {
 		p.t.Errorf("%s keeps the session alive: %d %v", url, res.StatusCode, res.Header)
+	}
+}
+
+func TestAWaitingJobSaysWhatItWaitsFor(t *testing.T) {
+	p := signedIn(t)
+	restore, err := p.Queue.Enqueue(t.Context(), api.OpBackupRestore, map[string]string{"Site": "a.example"}, "Restore a.example", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.startOldest(); err != nil {
+		t.Fatal(err)
+	}
+	apply, err := p.Queue.Enqueue(t.Context(), api.OpSiteApply, map[string]string{"Domain": "a.example"}, "Apply a.example", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := p.get(fmt.Sprintf("/jobs/%d", apply))
+	wantText(t, "job", page, "This job starts once Restore a.example has ended. Both are about a.example.")
+	if !strings.Contains(page.body, fmt.Sprintf(`<a href="/jobs/%d">Restore a.example</a>`, restore)) {
+		t.Error("no link to the other job")
 	}
 }

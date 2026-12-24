@@ -83,7 +83,7 @@ func TestNeededJobsStay(t *testing.T) {
 	var needed []int64
 	finish := func(id int64) {
 		t.Helper()
-		if job, err := s.ClaimJob(ctx, testTime); err != nil || job.ID != id {
+		if job, err := claimOldest(s, ctx, testTime); err != nil || job.ID != id {
 			t.Fatalf("claimed %+v, %v, want %d", job, err, id)
 		}
 		if err := s.FinishJob(ctx, id, JobFailed, "x", testTime); err != nil {
@@ -116,7 +116,7 @@ func TestNeededJobsStay(t *testing.T) {
 	}
 	finish(keys)
 	running := createJob(t, s, "running")
-	if job, err := s.ClaimJob(ctx, testTime); err != nil || job.ID != running {
+	if job, err := claimOldest(s, ctx, testTime); err != nil || job.ID != running {
 		t.Fatal(job, err)
 	}
 	queued := createJob(t, s, "queued")

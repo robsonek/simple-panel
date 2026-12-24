@@ -325,6 +325,10 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 	if got := server.Operations(); !slices.Equal(got, want) {
 		t.Errorf("operations = %q\nwant %q", got, want)
 	}
+	// The panel starts others next to these, see jobs.
+	if got, want := server.Long(), slices.Sorted(slices.Values(api.LongRunning)); !slices.Equal(got, want) {
+		t.Errorf("long operations = %q, want %q", got, want)
+	}
 	// Nor may an existing one learn to do that by a field of its request.
 	for name, want := range map[string]string{
 		fmt.Sprintf("%#v", api.BackupRun{}):      `api.BackupRun{Site:(*ident.Domain)(nil)}`,

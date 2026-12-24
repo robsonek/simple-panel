@@ -91,7 +91,7 @@ func (p *panel) jobs() int {
 // finish ends the oldest waiting job.
 func (p *panel) finish(status store.JobStatus, message string) {
 	p.t.Helper()
-	job, err := p.Store.ClaimJob(p.t.Context(), p.time)
+	job, err := p.startOldest()
 	if err != nil {
 		p.t.Fatal(err)
 	}

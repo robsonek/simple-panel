@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/jobs"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -26,6 +27,7 @@ type jobView struct {
 	store.Job
 	Log      []store.LogLine
 	NoAgent  bool        // the job is waiting for the agent
+	Wait     *jobs.Wait  // what else it is waiting for, if anything
 	Site     *store.Site // whose last job this is, once it has ended
 	TLSSite  *store.Site // whose certificate it was about, once it has ended
 	DBSite   *store.Site // whose database it was about, once it has ended
@@ -93,6 +95,15 @@ func (s *server) jobView(r *http.Request) (jobView, error) {
 	if job.Status == store.JobQueued && s.Queue.WaitingForAgent() {
 		view.NoAgent = true
 		view.Seen += "-no-agent"
+	} else if job.Status == store.JobQueued {
+		wait, ok, err := s.Queue.WaitOf(r.Context(), id)
+		if err != nil {
+			return jobView{}, err
+		}
+		if ok {
+			view.Wait = &wait
+			view.Seen += fmt.Sprintf("-%d", wait.For.ID)
+		}
 	}
 	return view, nil
 }

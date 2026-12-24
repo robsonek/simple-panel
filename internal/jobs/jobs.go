@@ -1,5 +1,5 @@
-// Package jobs runs the operations of the agent one after another and keeps
-// their progress and outcome in the database.
+// Package jobs runs the operations of the agent in turn, see plan, and keeps their
+// progress and outcome in the database.
 package jobs
 
 import (
@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -18,7 +19,7 @@ import (
 )
 
 // Queue is the job queue. Enqueue may be called concurrently; Run must be
-// called once, which makes jobs run one at a time.
+// called once.
 type Queue struct {
 	store   *store.Store
 	agent   *rpc.Client
@@ -83,56 +84,126 @@ func (q *Queue) Recover(ctx context.Context) error {
 // reached.
 func (q *Queue) WaitingForAgent() bool { return q.waiting.Load() }
 
+// maxLosses is how often in a row the agent may end within quickLoss of the start of a job that
+// goes on, before the job counts as the reason. See resume.
+const maxLosses = 3
+
+// quickLoss: a job that has run for longer has not ended the agent by its start.
+const quickLoss = 30 * time.Second
+
+// ended is a job that no longer runs. agent is set if the agent has to be reachable again
+// before anything else makes sense.
+type ended struct {
+	id    int64
+	agent error
+}
+
 // Run runs jobs until ctx ends. It then returns without waiting for the agent
-// and leaves the job it was running to Recover, at the next start.
+// and leaves the jobs it was running to Recover, at the next start.
 //
 // While the agent cannot be reached, the jobs wait in the queue.
 func (q *Queue) Run(ctx context.Context) {
+	var calls sync.WaitGroup
+	defer calls.Wait() // which end with ctx
+	active := map[int64]bool{}
+	ends := make(chan ended)
+	recovered := false
 	for ctx.Err() == nil {
-		// No job runs at this point, so one that is marked as running was cut
-		// off, for example because the agent died.
-		err := q.Recover(ctx)
-		for err == nil {
-			err = q.next(ctx)
+		var err error
+		if !recovered {
+			err = q.Recover(ctx)
+			recovered = err == nil
 		}
-		if ctx.Err() != nil {
-			return
+		if err == nil {
+			err = q.startJobs(ctx, active, func(job store.Job) {
+				active[job.ID] = true
+				calls.Go(func() {
+					end := ended{job.ID, q.run(ctx, job)}
+					select {
+					case ends <- end:
+					case <-ctx.Done():
+					}
+				})
+			})
 		}
-		q.log.Error("job queue", "error", err)
+		var again <-chan time.Time
+		if err != nil && ctx.Err() == nil {
+			q.log.Error("job queue", "error", err)
+			again = time.After(q.pause)
+		}
 		select {
-		case <-time.After(q.pause):
 		case <-ctx.Done():
+		case <-again:
+		case <-q.wake:
+		case end := <-ends:
+			delete(active, end.id)
+			if end.agent != nil {
+				q.untilAgent(ctx, end.agent)
+			}
 		}
 	}
 }
 
-// next runs the oldest waiting job, or waits for a new one. An error means that
-// the outcome of a job is unknown or could not be stored, or that the database
-// does not work.
-func (q *Queue) next(ctx context.Context) error {
-	job, err := q.store.ClaimJob(ctx, time.Now())
-	if errors.Is(err, store.ErrNotFound) {
-		select {
-		case <-q.wake:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
+// startJobs starts every waiting job that can run now. active are those that it has started
+// before and that have not ended.
+func (q *Queue) startJobs(ctx context.Context, active map[int64]bool, start func(store.Job)) error {
+	unfinished, err := q.store.UnfinishedJobs(ctx)
 	if err != nil {
 		return err
 	}
+	for _, job := range unfinished {
+		if job.Status != store.JobRunning || active[job.ID] {
+			continue
+		}
+		// Its outcome could not be stored.
+		if slices.Contains(api.GoingOn, job.Op) {
+			err = q.store.ResumeJob(ctx, job.ID)
+		} else {
+			err = q.store.FinishJob(ctx, job.ID, store.JobInterrupted, "", time.Now())
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if unfinished, err = q.store.UnfinishedJobs(ctx); err != nil {
+		return err
+	}
+	ready, _ := plan(unfinished)
+	for _, job := range ready {
+		if job, err = q.store.StartJob(ctx, job.ID, time.Now()); err != nil {
+			return err
+		}
+		start(job)
+	}
+	return nil
+}
 
+// WaitOf says what a job waits for. ok is false if it does not wait, or only for the queue to
+// look at it.
+func (q *Queue) WaitOf(ctx context.Context, jobID int64) (wait Wait, ok bool, err error) {
+	unfinished, err := q.store.UnfinishedJobs(ctx)
+	if err != nil {
+		return Wait{}, false, err
+	}
+	_, waits := plan(unfinished)
+	wait, ok = waits[jobID]
+	return wait, ok, nil
+}
+
+// run runs a job and stores its outcome. The error is not nil if the agent has to be reachable
+// again first.
+func (q *Queue) run(ctx context.Context, job store.Job) error {
 	// One that goes on says everything again that it has said.
 	known, goesOn := 0, slices.Contains(api.GoingOn, job.Op)
 	if goesOn {
 		_, log, err := q.store.JobWithLog(ctx, job.ID)
 		if err != nil {
-			return err
+			q.log.Warn("the progress of a job may be there twice", "job", job.ID, "error", err)
 		}
 		known = len(log)
 	}
-	_, err = rpc.Call[json.RawMessage, json.RawMessage](ctx, q.agent, job.Op, job.Payload, func(msg string) {
+	began := time.Now()
+	_, err := rpc.Call[json.RawMessage, json.RawMessage](ctx, q.agent, job.Op, job.Payload, func(msg string) {
 		if known > 0 {
 			known--
 			return
@@ -141,46 +212,80 @@ func (q *Queue) next(ctx context.Context) error {
 			q.log.Warn("progress of a job is lost", "job", job.ID, "error", err)
 		}
 	})
-	if errors.Is(err, rpc.ErrNotConnected) {
-		return q.waitForAgent(ctx, job.ID, err)
-	}
-	status, message := store.JobSucceeded, ""
 	var reported *rpc.Error
 	switch {
+	case err == nil:
+		q.keep(ctx, job.ID, func(ctx context.Context) error {
+			return q.store.FinishJob(ctx, job.ID, store.JobSucceeded, "", time.Now())
+		})
+	case errors.Is(err, rpc.ErrNotConnected):
+		// Nothing was sent. The job must not look interrupted if the panel is stopping.
+		q.keep(ctx, job.ID, func(ctx context.Context) error { return q.store.RequeueJob(ctx, job.ID) })
+		return err
 	case goesOn && errors.As(err, &reported) && (reported.Code == rpc.CodeGoesOn || reported.Code == rpc.CodeNotStarted):
-		return q.resume(ctx, job.ID, reported)
+		q.keep(ctx, job.ID, func(ctx context.Context) error { return q.store.ResumeJob(ctx, job.ID) })
+		return err
 	case errors.As(err, &reported):
-		status, message = store.JobFailed, reported.Message
 		q.log.Warn("job failed", "job", job.ID, "op", job.Op, "error", reported)
-	case err != nil:
-		return fmt.Errorf("job %d: %w", job.ID, err)
-	}
-	// The outcome is known, so it is stored even if the panel is stopping.
-	return q.store.FinishJob(context.WithoutCancel(ctx), job.ID, status, message, time.Now())
-}
-
-// resume puts a job that goes on without the agent back into the queue and returns once the
-// agent accepts connections, or with an error if ctx ends first.
-func (q *Queue) resume(ctx context.Context, jobID int64, reason error) error {
-	if err := q.store.ResumeJob(context.WithoutCancel(ctx), jobID); err != nil {
+		q.keep(ctx, job.ID, func(ctx context.Context) error {
+			return q.store.FinishJob(ctx, job.ID, store.JobFailed, reported.Message, time.Now())
+		})
+	case ctx.Err() != nil: // see Recover
+	default:
+		q.log.Error("the outcome of a job is not known", "job", job.ID, "op", job.Op, "error", err)
+		if goesOn {
+			q.resume(ctx, job, time.Since(began) < quickLoss, err)
+		} else {
+			q.keep(ctx, job.ID, func(ctx context.Context) error {
+				return q.store.FinishJob(ctx, job.ID, store.JobInterrupted, "", time.Now())
+			})
+		}
 		return err
 	}
-	return q.untilAgent(ctx, reason)
+	return nil
 }
 
-// waitForAgent puts a job that was never sent back into the queue and returns
-// once the agent accepts connections, or with an error if ctx ends first.
-func (q *Queue) waitForAgent(ctx context.Context, jobID int64, reason error) error {
-	// It must not look interrupted if the panel is stopping.
-	if err := q.store.RequeueJob(context.WithoutCancel(ctx), jobID); err != nil {
-		return err
+// resume asks for a job again that goes on without the agent. If the agent has ended each time
+// right after it was asked, it would do that for ever, and no other job would get its turn.
+func (q *Queue) resume(ctx context.Context, job store.Job, quick bool, reason error) {
+	q.keep(ctx, job.ID, func(ctx context.Context) error {
+		losses, err := q.store.LoseJob(ctx, job.ID, quick)
+		if err != nil {
+			return err
+		}
+		if losses < maxLosses {
+			return q.store.ResumeJob(ctx, job.ID)
+		}
+		return q.store.FinishJob(ctx, job.ID, store.JobFailed,
+			fmt.Sprintf("The agent has ended %d times in a row right after it began with this, so the panel does not ask again. Why it ends is in its log: sudo journalctl -u simple-panel-agent. The last error: %v", losses, reason), time.Now())
+	})
+}
+
+// keep stores what has become of a job, also if the panel is stopping. If that does not work
+// even after some attempts, startJobs finds the job later.
+func (q *Queue) keep(ctx context.Context, jobID int64, change func(context.Context) error) {
+	pause := q.pause
+	for attempt := 1; ; attempt++ {
+		err := change(context.WithoutCancel(ctx))
+		if err == nil {
+			return
+		}
+		q.log.Error("what has become of a job is not stored", "job", jobID, "error", err)
+		if attempt == 5 {
+			return
+		}
+		select {
+		case <-time.After(pause):
+		case <-ctx.Done():
+			return
+		}
+		pause = min(2*pause, q.maxPause)
 	}
-	return q.untilAgent(ctx, reason)
 }
 
-// untilAgent returns once the agent accepts connections. The job that needs it must be in the
-// queue already, for whoever sees WaitingForAgent.
-func (q *Queue) untilAgent(ctx context.Context, reason error) error {
+// untilAgent returns once the agent accepts connections, or ctx ends. The job that needs it must
+// be in the queue already, for whoever sees WaitingForAgent.
+func (q *Queue) untilAgent(ctx context.Context, reason error) {
 	q.waiting.Store(true)
 	defer q.waiting.Store(false)
 	q.log.Warn("jobs wait for the agent", "error", reason)
@@ -188,11 +293,11 @@ func (q *Queue) untilAgent(ctx context.Context, reason error) error {
 		select {
 		case <-time.After(pause):
 		case <-ctx.Done():
-			return ctx.Err()
+			return
 		}
 		if q.agent.Ping(ctx) == nil {
 			q.log.Info("the agent can be reached again")
-			return nil
+			return
 		}
 	}
 }

@@ -27,7 +27,7 @@ func TestJobLifecycle(t *testing.T) {
 	}
 	second := createJob(t, s, "second")
 
-	job, err := s.ClaimJob(ctx, testTime.Add(time.Second))
+	job, err := claimOldest(s, ctx, testTime.Add(time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,10 +61,10 @@ func TestJobLifecycle(t *testing.T) {
 		t.Errorf("log %+v", log)
 	}
 
-	if job, err := s.ClaimJob(ctx, testTime); err != nil || job.ID != second || job.ActorID != 0 {
+	if job, err := claimOldest(s, ctx, testTime); err != nil || job.ID != second || job.ActorID != 0 {
 		t.Errorf("second claim: %+v, %v", job, err)
 	}
-	if _, err := s.ClaimJob(ctx, testTime); !errors.Is(err, ErrNotFound) {
+	if _, err := claimOldest(s, ctx, testTime); !errors.Is(err, ErrNotFound) {
 		t.Errorf("claim from an empty queue: %v", err)
 	}
 }
@@ -75,7 +75,7 @@ func TestFinishJobNeedsARunningJobAndAFinalStatus(t *testing.T) {
 	if err := s.FinishJob(t.Context(), id, JobSucceeded, "", testTime); err == nil {
 		t.Error("finished a queued job")
 	}
-	if _, err := s.ClaimJob(t.Context(), testTime); err != nil {
+	if _, err := claimOldest(s, t.Context(), testTime); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.FinishJob(t.Context(), id, JobQueued, "", testTime); err == nil {
@@ -92,7 +92,7 @@ func TestFinishJobNeedsARunningJobAndAFinalStatus(t *testing.T) {
 func TestInterruptRunningJobs(t *testing.T) {
 	s := openTemp(t)
 	running, queued := createJob(t, s, "running"), createJob(t, s, "queued")
-	if _, err := s.ClaimJob(t.Context(), testTime); err != nil {
+	if _, err := claimOldest(s, t.Context(), testTime); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := s.InterruptRunningJobs(t.Context(), testTime.Add(time.Hour)); err != nil || n != 1 {
@@ -151,11 +151,11 @@ func TestAJobThatGoesOnKeepsItsStartAndItsLog(t *testing.T) {
 		if err != nil || job.Status != JobQueued || !job.StartedAt.Equal(testTime) || len(log) != 1 {
 			t.Errorf("%s: %+v, %v, %v", step, job, log, err)
 		}
-		if job, err := s.ClaimJob(ctx, testTime.Add(time.Hour)); err != nil || job.ID != first || !job.StartedAt.Equal(testTime) {
+		if job, err := claimOldest(s, ctx, testTime.Add(time.Hour)); err != nil || job.ID != first || !job.StartedAt.Equal(testTime) {
 			t.Errorf("%s: claimed %+v, %v", step, job, err)
 		}
 	}
-	if _, err := s.ClaimJob(ctx, testTime); err != nil {
+	if _, err := claimOldest(s, ctx, testTime); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.AppendJobLog(ctx, first, testTime, "a line"); err != nil {
@@ -234,7 +234,7 @@ func TestRequeuedJobKeepsItsPlace(t *testing.T) {
 	if err := s.RequeueJob(ctx, first); err == nil {
 		t.Error("a job that does not run was requeued")
 	}
-	if _, err := s.ClaimJob(ctx, testTime); err != nil {
+	if _, err := claimOldest(s, ctx, testTime); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RequeueJob(ctx, first); err != nil {
@@ -244,7 +244,7 @@ func TestRequeuedJobKeepsItsPlace(t *testing.T) {
 		t.Errorf("requeued %+v, %v", job, err)
 	}
 	for _, want := range []int64{first, second} {
-		if job, err := s.ClaimJob(ctx, testTime); err != nil || job.ID != want {
+		if job, err := claimOldest(s, ctx, testTime); err != nil || job.ID != want {
 			t.Errorf("claimed %d, %v, want %d", job.ID, err, want)
 		}
 	}
@@ -260,7 +260,7 @@ func TestPendingJobs(t *testing.T) {
 	}
 	claim := func() {
 		t.Helper()
-		if _, err := s.ClaimJob(t.Context(), now); err != nil {
+		if _, err := claimOldest(s, t.Context(), now); err != nil {
 			t.Fatal(err)
 		}
 	}

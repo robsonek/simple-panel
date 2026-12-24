@@ -1,0 +1,160 @@
+package jobs
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+func TestPlan(t *testing.T) {
+	job := func(op, payload string) store.Job {
+		return store.Job{Op: op, Payload: json.RawMessage(payload), Status: store.JobQueued}
+	}
+	run := func(j store.Job) store.Job { j.Status = store.JobRunning; return j }
+	var (
+		restoreA = job(api.OpBackupRestore, `{"Site":"a.test"}`)
+		deleteB  = job(api.OpSiteDelete, `{"Domain":"b.test"}`)
+		applyA   = job(api.OpSiteApply, `{"Domain":"a.test","PHP":{"Version":"8.4"}}`)
+		applyB   = job(api.OpSiteApply, `{"Domain":"b.test","PHP":{"Version":"8.4"}}`)
+		static   = job(api.OpSiteApply, `{"Domain":"c.test"}`)
+		cronB    = job(api.OpCronApply, `{"Site":"b.test"}`)
+		install  = job(api.OpPHPInstall, `{"Version":"8.5"}`)
+		install4 = job(api.OpPHPInstall, `{"Version":"8.4"}`)
+		updates  = job(api.OpUpdatesInstall, `{"ID":"x","Sources":["debian","sury"]}`)
+		nginx    = job(api.OpUpdatesInstall, `{"ID":"x","Sources":["nginx"]}`)
+		reboot   = job(api.OpServerReboot, `{"Boot":"x"}`)
+		mariadb  = job(api.OpServiceRestart, `{"Name":"mariadb","Site":null}`)
+		phpOfA   = job(api.OpServiceRestart, `{"Name":"php","Site":"a.test"}`)
+		firewall = job(api.OpFirewallApply, `{}`)
+		odd      = job("x", `[1]`)
+	)
+	for name, tt := range map[string]struct {
+		jobs []store.Job
+		want string // per job: s starts, r runs, or the number of the job that it waits for
+	}{
+		"others go on during a restore":                        {[]store.Job{run(restoreA), applyB, static}, "r s 2"},
+		"the same site waits":                                  {[]store.Job{run(restoreA), applyA, applyB}, "r 1 s"},
+		"one site stays in order":                              {[]store.Job{run(restoreA), applyA, phpOfA, cronB}, "r 1 1 s"},
+		"two long ones at once":                                {[]store.Job{restoreA, deleteB, static}, "s s s"},
+		"short ones one at a time":                             {[]store.Job{run(applyA), applyB, firewall, odd}, "r 1 1 1"},
+		"PHP of another version":                               {[]store.Job{run(install), applyA}, "r s"},
+		"PHP of this version":                                  {[]store.Job{run(install4), applyA, static}, "r 1 s"},
+		"only one installs":                                    {[]store.Job{run(install), updates, static}, "r 1 s"},
+		"updates of PHP":                                       {[]store.Job{run(updates), applyA, static}, "r 1 s"},
+		"updates of something else":                            {[]store.Job{run(nginx), applyA}, "r s"},
+		"updates can restart MariaDB":                          {[]store.Job{run(restoreA), nginx, applyB}, "r 1 s"},
+		"MariaDB is not restarted in between":                  {[]store.Job{run(restoreA), mariadb, deleteB}, "r 1 2"},
+		"a restart of the server comes last":                   {[]store.Job{run(restoreA), applyB, reboot, static}, "r s 1 3"},
+		"nothing runs during a restart":                        {[]store.Job{run(reboot), applyA, restoreA}, "r 1 1"},
+		"one that runs already counts, although it is younger": {[]store.Job{applyA, run(restoreA)}, "2 r"},
+	} {
+		for i := range tt.jobs {
+			tt.jobs[i].ID = int64(i + 1)
+		}
+		start, waits := plan(tt.jobs)
+		var got []string
+		for _, j := range tt.jobs {
+			text := "?"
+			if j.Status == store.JobRunning {
+				text = "r"
+			}
+			for _, s := range start {
+				if s.ID == j.ID {
+					text = "s"
+				}
+			}
+			if w, ok := waits[j.ID]; ok {
+				text = fmt.Sprint(w.For.ID)
+				if !strings.HasSuffix(w.Why, ".") {
+					t.Errorf("%s: job %d waits because %q", name, j.ID, w.Why)
+				}
+			}
+			got = append(got, text)
+		}
+		if strings.Join(got, " ") != tt.want {
+			t.Errorf("%s: %q, want %q", name, strings.Join(got, " "), tt.want)
+		}
+	}
+
+	var many []store.Job
+	for i := range maxLong + 2 {
+		j := job(api.OpBackupRestore, fmt.Sprintf(`{"Site":"s%d.test"}`, i))
+		j.ID = int64(i + 1)
+		many = append(many, j)
+	}
+	if start, waits := plan(many); len(start) != maxLong || len(waits) != 2 {
+		t.Errorf("%d start and %d wait", len(start), len(waits))
+	}
+}
+
+func TestOtherSitesDoNotWaitForARestore(t *testing.T) {
+	release := make(chan struct{})
+	q := newQueue(t, func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpBackupRestore {
+			<-release
+		}
+		return nil, nil
+	})
+	q.start()
+	site := func(domain string) any { return map[string]string{"Site": domain} }
+	restore := q.enqueue(api.OpBackupRestore, site("a.test"))
+	same, other := q.enqueue(api.OpCronApply, site("a.test")), q.enqueue(api.OpCronApply, site("b.test"))
+	q.wait(other, store.JobSucceeded)
+	if job, _ := q.job(same); job.Status != store.JobQueued {
+		t.Errorf("the job of the same site is %s", job.Status)
+	}
+	if wait, ok, err := q.WaitOf(t.Context(), same); err != nil || !ok || wait.For.ID != restore || wait.Why != "Both are about a.test." {
+		t.Errorf("it waits for %+v, %v, %v", wait, ok, err)
+	}
+	close(release)
+	q.wait(restore, store.JobSucceeded)
+	q.wait(same, store.JobSucceeded)
+	if _, ok, err := q.WaitOf(t.Context(), same); ok || err != nil {
+		t.Errorf("it waits after its end: %v", err)
+	}
+}
+
+// A job that goes on is asked for again after the agent has ended. If it is the reason for
+// that, the others would never get their turn.
+func TestAJobThatEndsTheAgentIsGivenUp(t *testing.T) {
+	var calls atomic.Int32
+	q := newQueue(t, func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpUpdatesInstall {
+			calls.Add(1)
+			return nil, errors.New("hang up")
+		}
+		return nil, nil
+	})
+	q.start()
+	id := q.enqueue(api.OpUpdatesInstall, nil)
+	next := q.enqueue("next", nil)
+	job := q.wait(id, store.JobFailed)
+	if n := calls.Load(); n != 3 || !strings.Contains(job.Message, "ended 3 times in a row") || !strings.Contains(job.Message, "journalctl") {
+		t.Errorf("asked %d times: %s", n, job.Message)
+	}
+	q.wait(next, store.JobSucceeded)
+}
+
+func TestLossesAreCountedInARow(t *testing.T) {
+	q := newQueue(t, nil)
+	id := q.enqueue(api.OpUpdatesInstall, nil)
+	if _, err := q.store.StartJob(t.Context(), id, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for i, tt := range []struct {
+		soon bool
+		want int
+	}{{true, 1}, {true, 2}, {false, 0}, {true, 1}} {
+		if n, err := q.store.LoseJob(t.Context(), id, tt.soon); err != nil || n != tt.want {
+			t.Errorf("loss %d: %d, %v, want %d", i, n, err, tt.want)
+		}
+	}
+}
