@@ -24,7 +24,7 @@ import (
 // ran.
 
 const (
-	cronVersionField = "cron_version" // see store.CronList.Version
+	cronVersionField = "cron_version" // see store.Applied.Version
 
 	// auditedCommand is how much of a command an entry of the audit log repeats,
 	// in characters.
@@ -324,18 +324,10 @@ func cronJobOf(r *http.Request, list store.CronList) (api.CronJob, error) {
 	return api.CronJob{}, &statusError{http.StatusNotFound, "This cron job does not exist. It may have been deleted."}
 }
 
-// cronLock says why the jobs of a site cannot be changed, or returns "".
-func (s *server) cronLock(r *http.Request, site store.Site) string {
-	if site.Job.Op == api.OpSiteDelete && site.Status() == store.SiteWorking {
-		return "The site is being deleted, so its cron jobs cannot be changed any more."
-	}
-	return s.lockReason(r.Context(), site)
-}
-
 func (s *server) cronData(r *http.Request, site store.Site, list store.CronList, form cronForm) cronTab {
 	tab := cronTab{
 		Version: list.Version(), Form: form, Full: len(list.Jobs) >= api.MaxCronJobs,
-		Dir: path.Join(api.WebDir, site.Spec.Domain.String()), Locked: s.cronLock(r, site),
+		Dir: path.Join(api.WebDir, site.Spec.Domain.String()), Locked: s.listLock(r, site, "cron jobs"),
 	}
 	if php := site.Spec.PHP; php != nil {
 		tab.PHP = php.Version.String()
@@ -353,17 +345,10 @@ func (s *server) cronData(r *http.Request, site store.Site, list store.CronList,
 
 func (s *server) renderCron(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.CronList, notice string, form cronForm) error {
 	tab := s.cronData(r, site, list, form)
-	if apply := list.Apply; apply != nil {
-		switch apply.Status {
-		case store.JobQueued, store.JobRunning:
-			tab.Pending = apply
-			if r.Method == http.MethodGet {
-				tab.Wait = fmt.Sprintf("/sites/%d/cron/wait?job=%d", site.ID, apply.ID)
-			}
-		case store.JobSucceeded:
-		default:
-			tab.Failed, tab.Reapply = apply, true
-		}
+	tab.Pending, tab.Failed = splitApply(list.Applied)
+	tab.Reapply = tab.Failed != nil
+	if tab.Pending != nil && r.Method == http.MethodGet {
+		tab.Wait = fmt.Sprintf("/sites/%d/cron/wait?job=%d", site.ID, tab.Pending.ID)
 	}
 	state, err := callAgent[api.CronStatus](r.Context(), s, api.OpCronStatus, api.SiteRef{Domain: site.Spec.Domain})
 	if err != nil {
@@ -393,25 +378,6 @@ func (s *server) siteCronPage(w http.ResponseWriter, r *http.Request) error {
 	return s.renderCron(w, r, http.StatusOK, site, list, "", cronForm{Enabled: true})
 }
 
-// waitForCron loads the tab again once the job that applies the cron jobs has
-// ended.
-func (s *server) waitForCron(w http.ResponseWriter, r *http.Request) error {
-	id, err := strconv.ParseInt(r.Form.Get("job"), 10, 64)
-	if err != nil {
-		return store.ErrNotFound
-	}
-	job, _, err := s.Store.JobWithLog(r.Context(), id)
-	if err != nil {
-		return err
-	}
-	if job.Status == store.JobQueued || job.Status == store.JobRunning {
-		w.WriteHeader(http.StatusNoContent)
-		return nil
-	}
-	w.Header().Set("HX-Refresh", "true")
-	return nil
-}
-
 // cronConflict answers a form that cannot be used now with the current jobs.
 // What was typed stays in its form: that of a new job, or that of the edited one
 // on its own page.
@@ -437,37 +403,27 @@ func (s *server) refuseCronForm(w http.ResponseWriter, r *http.Request, site sto
 	switch {
 	case err != nil || version != list.Version():
 		return true, s.cronConflict(w, r, site, list, cronChanged)
-	case s.cronLock(r, site) != "":
+	case s.listLock(r, site, "cron jobs") != "":
 		return true, s.cronConflict(w, r, site, list, "")
 	}
 	return false, nil
 }
 
-// cronQueued finishes a request that was to add this job to the queue, with what
-// the store or the queue returned: it records it and leads to its progress, or
-// answers the error. what tells the audit log about the change.
+// cronQueued finishes a request that was to change the jobs or to start one, with
+// what the store or the queue returned. what tells the audit log about it.
 func (s *server) cronQueued(w http.ResponseWriter, r *http.Request, op, what string, id int64, err error) error {
+	notice := cronChanged
 	switch {
-	case errors.Is(err, store.ErrSiteBusy):
-		return siteBusy()
-	case errors.Is(err, store.ErrSiteChanged), errors.Is(err, store.ErrTooManyCronJobs):
-		site, list, readErr := s.cronSiteOf(r)
-		if readErr != nil {
-			return readErr
-		}
-		notice := cronChanged
-		if errors.Is(err, store.ErrTooManyCronJobs) {
-			notice = fmt.Sprintf("This site has %d jobs, the most it can have, so nothing was added.", api.MaxCronJobs)
-		}
-		return s.cronConflict(w, r, site, list, notice)
-	case err != nil:
-		s.audit(r, visitOf(r).session.Login, op, what, "not queued")
+	case errors.Is(err, store.ErrTooManyCronJobs):
+		notice = fmt.Sprintf("This site has %d jobs, the most it can have, so nothing was added.", api.MaxCronJobs)
+	case !errors.Is(err, store.ErrSiteChanged):
+		return s.listQueued(w, r, op, what, id, err)
+	}
+	site, list, err := s.cronSiteOf(r)
+	if err != nil {
 		return err
 	}
-	s.Queue.Wake()
-	s.audit(r, visitOf(r).session.Login, op, what, fmt.Sprintf("queued as job %d", id))
-	http.Redirect(w, r, fmt.Sprintf("/jobs/%d", id), http.StatusSeeOther)
-	return nil
+	return s.cronConflict(w, r, site, list, notice)
 }
 
 // auditedJob names a job and the start of its command for the audit log.

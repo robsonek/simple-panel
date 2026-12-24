@@ -27,6 +27,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -134,7 +135,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		addresses: func(ctx context.Context, name string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
 		},
-		greeting: sshGreeting,
+		greeting: sshd.Greeting,
 		getenv:   os.Getenv,
 		self:     os.Getpid(),
 	}

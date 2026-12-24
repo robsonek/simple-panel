@@ -166,13 +166,19 @@ func Stale(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
 // put there or changed, whatever time they have, and counts the second of the reload.
 func Touched(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
 	return newer(ctx, r, root, func(path string, since int64) (bool, error) {
-		var st unix.Stat_t
-		if err := unix.Stat(path, &st); err != nil {
-			return false, err
-		}
-		changed, _ := st.Ctim.Unix()
-		return changed >= since, nil
+		changed, err := Changed(path)
+		return err == nil && changed.Unix() >= since, err
 	})
+}
+
+// Changed returns when a file was put where it is or changed last. Nobody can set that
+// back, unlike the time of its content, which copies and backups keep.
+func Changed(path string) (time.Time, error) {
+	var st unix.Stat_t
+	if err := unix.Stat(path, &st); err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(st.Ctim.Unix()), nil
 }
 
 // newer reports whether changed is true for a file of the configuration. since is when the

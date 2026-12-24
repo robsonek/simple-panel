@@ -70,6 +70,93 @@
 		}
 	});
 
+	// The log is loaded again every few seconds as long as somebody looks at its
+	// end. Whoever reads further up, or selects text, is left alone.
+	document.addEventListener("DOMContentLoaded", () => {
+		const log = document.getElementById("log");
+		const auto = document.getElementById("log-auto");
+		const state = document.getElementById("log-state");
+		if (!log || !auto) {
+			return;
+		}
+		const every = 5000;
+		// A forgotten page stops asking. The session ends by itself an hour after the last
+		// page was loaded, because these requests do not count as somebody being there.
+		const patience = 30 * 60 * 1000;
+		let loading = false;
+		let touched = Date.now();
+		const atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 8;
+		const toEnd = () => {
+			log.scrollTop = log.scrollHeight;
+		};
+		const say = (text) => {
+			if (state.textContent !== text) {
+				state.textContent = text;
+			}
+		};
+		const stop = (reason) => {
+			auto.checked = false;
+			say(reason);
+		};
+		const selecting = () => {
+			const selection = getSelection();
+			return !selection.isCollapsed && log.contains(selection.anchorNode);
+		};
+		const refresh = () => {
+			if (!auto.checked || document.hidden || loading) {
+				return;
+			}
+			if (Date.now() - touched > patience) {
+				stop("Stopped, because nobody has used this page for half an hour.");
+			} else if (!atEnd() || selecting()) {
+				say("Paused while you read. It goes on at the end of the text.");
+			} else {
+				say("");
+				htmx.trigger(log, "refresh-log");
+			}
+		};
+
+		try {
+			auto.checked = localStorage.getItem("log-refresh") !== "off";
+		} catch {}
+		auto.addEventListener("change", () => {
+			try {
+				localStorage.setItem("log-refresh", auto.checked ? "on" : "off");
+			} catch {}
+			say("");
+			refresh();
+		});
+		for (const event of ["pointerdown", "pointermove", "keydown", "wheel"]) {
+			document.addEventListener(event, () => {
+				touched = Date.now();
+			}, { passive: true });
+		}
+		document.addEventListener("visibilitychange", refresh);
+
+		log.addEventListener("htmx:beforeRequest", () => {
+			loading = true;
+		});
+		log.addEventListener("htmx:beforeOnLoad", (event) => {
+			// Otherwise the login would take the place of what somebody is reading.
+			if (event.detail.xhr.getResponseHeader("HX-Redirect")) {
+				event.preventDefault();
+				stop("Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again.");
+			}
+		});
+		log.addEventListener("htmx:afterRequest", (event) => {
+			loading = false;
+			if (!event.detail.successful) {
+				stop("Stopped, because the log could not be loaded.");
+			}
+		});
+		log.addEventListener("htmx:afterSwap", toEnd); // where it was before
+		if (log.querySelector("[data-failed]")) {
+			stop("");
+		}
+		toEnd();
+		setInterval(refresh, every);
+	});
+
 	// A second click must not send a form twice: a setup link works once, and
 	// the answer to the first request would be lost.
 	const setButtons = (form, disabled) => {

@@ -1,7 +1,7 @@
 # Managed by simple-panel; changes are overwritten.
 #
-# Everything that runs as the site is in here, its PHP and its cron jobs: these
-# limits hold for all of it together.
+# The PHP and the cron jobs of the site are in here: these limits hold for all of
+# them together. SSH sessions are in the slice that systemd has for each user.
 [Unit]
 Description=Site a.test
 
@@ -11,6 +11,7 @@ TasksMax=1024
 MemoryMax=75%
 # When everybody wants to compute, all sites together get as much as all services of the
 # system, because they are in a slice of their own, and among them all are equal.
+# Its SSH sessions come after those of other users, who have 100.
 CPUWeight=20
 # The panel, the database and maybe SSH have ports that everybody may listen on. While
 # one of them starts again, a site could take its place, or that of an application of

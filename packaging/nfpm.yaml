@@ -15,10 +15,15 @@ description: |
   the web server, the database and the firewall.
 # What the program runs, apart from the essential packages (util-linux for
 # setpriv, coreutils, init-system-helpers). kill is in procps, useradd in passwd.
+# SSH sessions of sites run in a sandbox of bubblewrap, and outside of ssh.service
+# because of libpam-systemd.
 depends:
   - apt
+  - bubblewrap
   - ca-certificates
   - gpg
+  - libpam-systemd
+  - logrotate
   - passwd
   - procps
   - systemd

@@ -16,6 +16,9 @@ import (
 // Program is the SSH server.
 const Program = "/usr/sbin/sshd"
 
+// SessionProgram is what it starts for every connection.
+const SessionProgram = "/usr/lib/openssh/sshd-session"
+
 // Config is what the server does with its configuration as a whole: all files,
 // defaults included. Match blocks are left out.
 type Config struct {

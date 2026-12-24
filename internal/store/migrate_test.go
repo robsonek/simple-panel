@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 // openOld makes a database with the first migrations as they are now, as a program
@@ -167,6 +169,34 @@ func TestSitesOfAnOldDatabaseCanHaveCronJobs(t *testing.T) {
 	// A job applies the cron jobs of one site only.
 	if _, err := s.db.Exec("UPDATE sites SET cron_job_id = (SELECT cron_job_id FROM sites WHERE id = 1) WHERE id = 2"); err == nil {
 		t.Error("two sites share a job")
+	}
+}
+
+func TestSSHKeysOfAnOldDatabaseGetNames(t *testing.T) {
+	insert := func(id, site int, key string) string {
+		return fmt.Sprintf("INSERT INTO ssh_keys (id, site_id, public_key, created_at) VALUES (%d, %d, '%s', 1000)", id, site, key)
+	}
+	one, two := sshKey(t, "", 1).Key.String(), sshKey(t, "", 2).Key.String()
+	s := openOld(t, 4, siteWithJob(t, 1, "a.example"), siteWithJob(t, 2, "b.example"),
+		insert(1, 1, one+" ola@home of Ola"), insert(3, 1, two), insert(4, 1, one+" the same again"),
+		insert(5, 2, one+" "+strings.Repeat("ż", 70)))
+	a, b := keyList(t, s, 1), keyList(t, s, 2)
+	var got []string
+	for _, key := range append(a.Keys, b.Keys...) {
+		if err := ident.CheckSSHKeyName(key.Name); err != nil {
+			t.Error(err)
+		}
+		got = append(got, fmt.Sprint(key.ID, " ", key.Name, " ", key.Key, " ", key.AddedAt.UnixMilli()))
+	}
+	if want := []string{"1 ola@home of Ola " + one + " 1000", "3 Key 3 " + two + " 1000", "5 " + strings.Repeat("ż", 64) + " " + one + " 1000"}; !slices.Equal(got, want) {
+		t.Errorf("keys %q, want %q", got, want)
+	}
+
+	if _, err := s.AddSSHKey(t.Context(), 1, a.Version(), sshKey(t, "new", 3), "Change", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if keys := keyList(t, s, 1).Keys; len(keys) != 3 || keys[2].ID != 6 {
+		t.Errorf("after another one: %+v", keys)
 	}
 }
 

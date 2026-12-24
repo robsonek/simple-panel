@@ -132,8 +132,8 @@ func prepareProbes(t *testing.T, a, b api.SiteSpec) (helper int) {
 	return cmd.Process.Pid
 }
 
-// checkSandbox tries all of it in one process of site a, which run starts with a command.
-func checkSandbox(t *testing.T, where string, a, b api.SiteSpec, helper int, run func(command string) string) {
+// checkProbes tries all of it in one process of site a, which run starts with a command.
+func checkProbes(t *testing.T, where string, a, b api.SiteSpec, helper int, run func(command string) string) {
 	t.Helper()
 	forbidden, allowed := sandboxProbes(b, helper)
 	script := "exec 2>&1\nls /var/www\necho ===\ncat /proc/[0-9]*/cmdline | tr '\\0' ' '\n"
@@ -234,9 +234,9 @@ func TestProcessesOfASiteStayInTheirSandbox(t *testing.T) {
 
 	// systemd forgets SocketBindDeny of what runs when it reads its units again.
 	output(t, "/usr/bin/systemctl", "daemon-reload")
-	checkSandbox(t, "PHP", a, b, helper, func(command string) string { return php(t, a, command) })
+	checkProbes(t, "PHP", a, b, helper, func(command string) string { return php(t, a, command) })
 	needCron(t)
-	checkSandbox(t, "a cron job", a, b, helper, func(command string) string {
+	checkProbes(t, "a cron job", a, b, helper, func(command string) string {
 		applyCron(t, a, cronJobSpec(t, 1, never, command))
 		return string(runNow(t, a, 1).Output)
 	})

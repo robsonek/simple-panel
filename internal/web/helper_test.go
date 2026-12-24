@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base32"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -148,6 +149,15 @@ func signedIn(t *testing.T) *panel {
 	return p
 }
 
+// signIn logs the browser in again.
+func (p *panel) signIn() {
+	p.t.Helper()
+	p.cookie = nil
+	if res := p.post("/login", "login", p.login, "password", p.password, "code", p.code()); p.cookie == nil {
+		p.t.Fatalf("login: %d\n%s", res.StatusCode, res.body)
+	}
+}
+
 type response struct {
 	*http.Response
 	body string
@@ -199,6 +209,11 @@ func (p *panel) send(r *http.Request) response {
 		p.t.Fatal(err)
 	}
 	res.body = string(body)
+	if strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") {
+		for _, problem := range wrongIDs(res) {
+			p.t.Errorf("%s %s: %s", r.Method, r.URL, problem)
+		}
+	}
 	for _, c := range res.Cookies() {
 		p.cookie = c
 		if c.MaxAge < 0 {
@@ -206,6 +221,46 @@ func (p *panel) send(r *http.Request) response {
 		}
 	}
 	return res
+}
+
+// wrongIDs looks at a page or a part of one: an ID must be there once, because a script and
+// a label only find the first one, and what names an ID needs an element that has it. Every
+// page that any test loads goes through this.
+func wrongIDs(res response) (problems []string) {
+	ids := map[string]bool{}
+	for n := range res.nodes() {
+		if id := attr(n, "id"); id != "" {
+			if ids[id] {
+				problems = append(problems, fmt.Sprintf("the ID %q is there twice", id))
+			}
+			ids[id] = true
+		}
+	}
+	if !strings.Contains(res.body, "<html") {
+		return problems // the rest of the page may have what it names
+	}
+	for n := range res.nodes() {
+		for _, a := range n.Attr {
+			var names []string
+			switch a.Key {
+			case "for", "form", "list", "data-copy", "aria-labelledby", "aria-describedby", "aria-controls", "aria-owns", "aria-details", "aria-errormessage", "aria-activedescendant":
+				names = strings.Fields(a.Val)
+			case "href", "hx-target", "hx-include", "hx-indicator", "hx-select", "hx-disabled-elt", "hx-sync":
+				for part := range strings.SplitSeq(a.Val, ",") {
+					if name, ok := strings.CutPrefix(strings.TrimSpace(part), "#"); ok {
+						name, _, _ = strings.Cut(name, ":")
+						names = append(names, name)
+					}
+				}
+			}
+			for _, name := range names {
+				if !ids[name] {
+					problems = append(problems, fmt.Sprintf("<%s %s=%q> leads to nothing", n.Data, a.Key, a.Val))
+				}
+			}
+		}
+	}
+	return problems
 }
 
 func (r response) redirectsTo(path string) bool {

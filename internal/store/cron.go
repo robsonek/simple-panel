@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -17,33 +16,16 @@ var ErrTooManyCronJobs = errors.New("the site has as many cron jobs as it can ha
 
 // CronList is what the panel wants the cron jobs of a site to be.
 type CronList struct {
-	Jobs  []api.CronJob // the oldest first
-	Apply *Job          // the last job that applied them, nil if there was none
-}
-
-// Version identifies the state of the list that a page shows, as Site.Version
-// does that of a site. A change names the version it was made from.
-func (l CronList) Version() int64 {
-	if l.Apply == nil {
-		return 0
-	}
-	return l.Apply.ID
+	Jobs []api.CronJob // the oldest first
+	Applied
 }
 
 // CronJobs returns the cron jobs of a site, or ErrNotFound if there is no site.
 func (s *Store) CronJobs(ctx context.Context, siteID int64) (CronList, error) {
 	var list CronList
 	err := s.read(ctx, func(tx *sql.Tx) (err error) {
-		last, err := lastCronJob(ctx, tx, siteID)
-		if err != nil {
+		if list.Applied, err = appliedBy(ctx, tx, cronJobColumn, siteID); err != nil {
 			return err
-		}
-		if last != 0 {
-			job, err := jobByID(ctx, tx, last)
-			if err != nil {
-				return err
-			}
-			list.Apply = &job
 		}
 		list.Jobs, err = cronJobs(ctx, tx, siteID)
 		return err
@@ -57,7 +39,7 @@ func (s *Store) CronJobs(ctx context.Context, siteID int64) (CronList, error) {
 // AddCronJob stores a new cron job of a site, whose ID it chooses, together with
 // the job that applies all of them, and returns both.
 //
-// version is the CronList.Version that the user saw. If the list has another one
+// version is the Applied.Version that the user saw. If the list has another one
 // by now, the error is ErrSiteChanged and nothing happens. The error can also be
 // ErrNotFound, ErrSiteBusy while the site is being deleted, and
 // ErrTooManyCronJobs.
@@ -108,64 +90,16 @@ func (s *Store) ApplyCron(ctx context.Context, siteID, version int64, title stri
 	return s.changeCron(ctx, siteID, version, title, actorID, now, func(*sql.Tx) error { return nil })
 }
 
-// oneRow refuses a statement that changed nothing.
-func oneRow(res sql.Result, err error) error {
-	if err != nil {
-		return err
-	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
-		return errors.Join(ErrNotFound, err)
-	}
-	return nil
-}
-
 func (s *Store) changeCron(ctx context.Context, siteID, version int64, title string, actorID int64, now time.Time, change func(*sql.Tx) error) (int64, error) {
-	var applying int64
-	err := s.write(ctx, func(tx *sql.Tx) error {
-		last, err := lastCronJob(ctx, tx, siteID)
-		if err != nil {
-			return err
-		}
-		if last != version {
-			return ErrSiteChanged
-		}
-		site, err := siteBy(ctx, tx, "sites.id", siteID)
-		if err != nil {
-			return err
-		}
-		if site.Job.Op == api.OpSiteDelete && site.Status() == SiteWorking {
-			return ErrSiteBusy
-		}
-		if err := change(tx); err != nil {
-			return err
-		}
+	job := NewJob{Op: api.OpCronApply, Title: title, ActorID: actorID}
+	applying, err := s.changeList(ctx, cronJobColumn, siteID, version, job, now, change, func(tx *sql.Tx, site Site) (any, error) {
 		jobs, err := cronJobs(ctx, tx, siteID)
-		if err != nil {
-			return err
-		}
-		data, err := json.Marshal(api.CronApply{Site: site.Spec.Domain, User: site.Spec.User, Jobs: jobs})
-		if err != nil {
-			return err
-		}
-		applying, err = insertJob(ctx, tx, NewJob{Op: api.OpCronApply, Title: title, Payload: data, ActorID: actorID}, now)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "UPDATE sites SET cron_job_id = ? WHERE id = ?", applying, siteID)
-		return err
+		return api.CronApply{Site: site.Spec.Domain, User: site.Spec.User, Jobs: jobs}, err
 	})
 	if err != nil {
 		return 0, fmt.Errorf("change the cron jobs of site %d: %w", siteID, err)
 	}
 	return applying, nil
-}
-
-// lastCronJob returns the ID of the last job that applied the cron jobs of a
-// site, or 0.
-func lastCronJob(ctx context.Context, tx *sql.Tx, siteID int64) (int64, error) {
-	var id sql.NullInt64
-	err := tx.QueryRowContext(ctx, "SELECT cron_job_id FROM sites WHERE id = ?", siteID).Scan(&id)
-	return id.Int64, notFound(err)
 }
 
 func cronJobs(ctx context.Context, tx *sql.Tx, siteID int64) ([]api.CronJob, error) {

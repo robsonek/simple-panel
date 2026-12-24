@@ -156,7 +156,7 @@ func (a *Agent) ensureAccount(ctx context.Context, accts accounts, user ident.Si
 	return acct.UID, a.changeIDs(ctx, "/etc/passwd", exists, "/usr/sbin/useradd",
 		"--uid", id, "--gid", id, "--no-user-group",
 		"--home-dir", siteHome(domain), "--no-create-home",
-		"--shell", "/usr/sbin/nologin",
+		"--shell", noShell,
 		// No further IDs for user namespaces.
 		"--key", "SUB_UID_COUNT=0", "--key", "SUB_GID_COUNT=0",
 		name)
@@ -178,17 +178,25 @@ func (a *Agent) removeAccount(ctx context.Context, name string) error {
 // Replaced by tests.
 var accountDelay = time.Second
 
-// changeIDs runs a program that changes path until done accepts the entries
-// there. The program may fail because another one holds the lock of these files;
-// that can even be the same command, started by an agent that was killed.
+// changeIDs is changePasswd for a program that adds or removes an entry of path.
+// done looks at the numbers of all entries.
 func (a *Agent) changeIDs(ctx context.Context, path string, done func(map[string]int) (bool, error), program string, args ...string) error {
-	failed := fmt.Errorf("%s did not change %s as expected", program, path)
-	for attempt := range 11 {
+	return a.changePasswd(ctx, path, func() (bool, error) {
 		ids, err := a.ids(path)
 		if err != nil {
-			return err
+			return false, err
 		}
-		if ok, err := done(ids); ok || err != nil {
+		return done(ids)
+	}, program, args...)
+}
+
+// changePasswd runs a program that changes path until done accepts what is there.
+// The program may fail because another one holds the lock of these files; that can
+// even be the same command, started by an agent that was killed.
+func (a *Agent) changePasswd(ctx context.Context, path string, done func() (bool, error), program string, args ...string) error {
+	failed := fmt.Errorf("%s did not change %s as expected", program, path)
+	for attempt := range 11 {
+		if ok, err := done(); ok || err != nil {
 			return err
 		}
 		if attempt > 0 {

@@ -19,9 +19,9 @@ import (
 
 func TestServerStatusTellsWhoCanLogIn(t *testing.T) {
 	for output, want := range map[string]api.SSHStatus{
-		"passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n":               {},
-		"passwordauthentication yes\nkbdinteractiveauthentication no\npermitrootlogin no\n":              {Passwords: true},
-		"passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin without-password\n": {Root: true},
+		"passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n":               {Port: 22},
+		"passwordauthentication yes\nkbdinteractiveauthentication no\npermitrootlogin no\n":              {Passwords: true, Port: 22},
+		"passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin without-password\n": {Root: true, Port: 22},
 	} {
 		a := New(&sysruntest.Fake{Handle: func(sysruntest.Call) (sysrun.Result, error) {
 			return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\n" + output}, nil

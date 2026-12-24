@@ -4,18 +4,23 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
 // defaultPHP is the version that new sites get.
 const defaultPHP = "8.4"
 
-const mariadbConf = agent.MariaDBConf
+const (
+	mariadbConf   = agent.MariaDBConf
+	mariadbDropIn = "/etc/systemd/system/mariadb.service.d/simple-panel.conf"
+)
 
 // repositories are those of upstream projects that the server gets packages from.
 var repositories = []apt.Repo{apt.Sury, apt.Nginx, apt.MariaDB}
@@ -33,10 +38,15 @@ func (s *Setup) packages(ctx context.Context, names ...string) error {
 	return s.install(ctx, s.run, s.note, names...)
 }
 
+// aptMark tells apt which packages are there for their own sake.
+const aptMark = "/usr/bin/apt-mark"
+
 // toolPackages are those besides the servers. cron recommends a mail server, which this
-// server is not to be. What fail2ban recommends is named instead.
+// server is not to be. What fail2ban recommends is named instead. git and rsync are for
+// deployments over SSH.
 var toolPackages = []string{"ufw", "fail2ban", "nftables", "python3-pyinotify", "python3-setuptools",
 	"certbot", "restic", "cron", "unattended-upgrades", "sudo", "openssl",
+	"bubblewrap", "libpam-systemd", "logrotate", "git", "rsync",
 	"libbpf1"} // systemd needs it for SocketBindDeny, and ignores that without it
 
 func (s *Setup) tools(ctx context.Context) error {
@@ -44,10 +54,21 @@ func (s *Setup) tools(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := s.minimal(ctx, s.run, s.note, names...); err != nil || !cron {
+	if err := s.minimal(ctx, s.run, s.note, names...); err != nil {
 		return err
 	}
-	_, err = s.keep(ctx, cronUnit)
+	if cron {
+		if _, err := s.keep(ctx, cronUnit); err != nil {
+			return err
+		}
+	}
+	// Some are here because the package of the panel needs them. Sites do too, for
+	// SSH and for their logs, so they must stay when that is removed.
+	auto, err := s.command(ctx, aptMark, append([]string{"showauto"}, names...)...)
+	if err != nil || strings.TrimSpace(auto) == "" {
+		return err
+	}
+	_, err = s.command(ctx, aptMark, append([]string{"manual"}, strings.Fields(auto)...)...)
 	return err
 }
 
@@ -140,7 +161,10 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	if err := os.MkdirAll(s.at("/etc/mysql/mariadb.conf.d"), 0o755); err != nil {
 		return err
 	}
-	due, err := s.put("mariadb", map[string][]byte{mariadbConf: []byte(agent.MariaDBOptions)})
+	if err := os.MkdirAll(s.at(filepath.Dir(mariadbDropIn)), 0o755); err != nil {
+		return err
+	}
+	due, err := s.put("mariadb", map[string][]byte{mariadbConf: []byte(agent.MariaDBOptions), mariadbDropIn: render("mariadb.service", nil)})
 	if err != nil {
 		return err
 	}
@@ -150,6 +174,11 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	on, err := s.keep(ctx, mariadbUnit)
 	if err != nil {
 		return err
+	}
+	if due {
+		if _, err := s.command(ctx, systemctl, "daemon-reload"); err != nil {
+			return err
+		}
 	}
 	if on && due {
 		if err := s.restart(ctx, mariadbUnit); err != nil {
@@ -171,12 +200,12 @@ func (s *Setup) askMariaDB(ctx context.Context) error {
 }
 
 func (s *Setup) onlyLocalMariaDB() error {
-	sockets, err := s.listeners()
+	sockets, err := sshd.Listeners(s.root)
 	if err != nil {
 		return err
 	}
 	for _, socket := range sockets {
-		if socket.port == 3306 && socket.address != loopback {
+		if socket.Port == 3306 && socket.Address != sshd.Loopback {
 			return fmt.Errorf("MariaDB listens at more than 127.0.0.1, although %s forbids it", mariadbConf)
 		}
 	}

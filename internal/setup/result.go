@@ -297,12 +297,12 @@ func (s *Setup) resultWeb(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	sockets, err := s.listeners()
+	sockets, err := sshd.Listeners(s.root)
 	if err != nil {
 		return nil, err
 	}
 	for _, port := range []int{80, 443, 8443} {
-		if !slices.ContainsFunc(sockets, func(l listener) bool { return l.port == port && l.program == "nginx" }) {
+		if !slices.ContainsFunc(sockets, func(l sshd.Listener) bool { return l.Port == port && l.Program == "nginx" }) {
 			problems = append(problems, fmt.Sprintf("nginx does not listen on port %d", port))
 		}
 	}

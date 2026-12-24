@@ -7,3 +7,5 @@ Environment="CONFFILE={{.Conf}}"
 # sends to them. It also drops what comes from them, so a computer in the same network
 # cannot open a site or the panel by its link-local address.
 IPAddressDeny={{unreachable}}
+# When memory runs out, sites go first.
+OOMScoreAdjust=-500

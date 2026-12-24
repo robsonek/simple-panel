@@ -364,10 +364,10 @@ func (a *Agent) waitForWorkers(ctx context.Context, replaced []string) error {
 	return nil
 }
 
-// EnsureNginxBase prepares the server for sites: the directories they share, a
-// main configuration for nginx that the package does not know, so that an update
-// never asks about it, and a default server that refuses unknown names. nginx
-// must be installed. If nothing needs to change, nothing is written or
+// EnsureNginxBase prepares the server for sites: the directories they share, the
+// rotation of logs, a main configuration for nginx that the package does not know,
+// so that an update never asks about it, and a default server that refuses unknown
+// names. nginx must be installed. If nothing needs to change, nothing is written or
 // restarted. p may be nil. As with ApplyNginx, it belongs into Exclusively.
 func EnsureNginxBase(ctx context.Context, r sysrun.Runner, p rpc.Progress) error {
 	return New(r).ensureNginxBase(ctx, p)
@@ -409,6 +409,9 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 		if err := a.ensureDir(dir.path, dir.mode, 0, 0); err != nil {
 			return err
 		}
+	}
+	if err := a.ensureLogRotation(ctx); err != nil {
+		return err
 	}
 	if err := a.limitPtrace(); err != nil {
 		slog.Error("processes of the same user can attach to each other", "error", err)
@@ -542,6 +545,9 @@ func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
 		return false, err
 	}
 	defer release()
+	if err := a.ensureLogRotation(ctx); err != nil {
+		return false, err
+	}
 	if err := a.limitPtrace(); err != nil {
 		slog.Error("processes of the same user can attach to each other", "error", err)
 	}

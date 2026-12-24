@@ -1,0 +1,27 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# The users of sites. Only keys that the panel has let in count: ~/.ssh belongs
+# to the site, and so to whoever breaks into it.
+Match User sp_*
+    AuthenticationMethods publickey
+    PubkeyAuthentication yes
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    AuthorizedKeysFile /etc/ssh/authorized_keys.d/%u
+    AuthorizedKeysCommand none
+    TrustedUserCAKeys none
+    # A session gets nothing from the client that could change how the program
+    # below starts.
+    AcceptEnv LANG LC_* COLORTERM NO_COLOR
+    PermitUserRC no
+    ExposeAuthInfo no
+    # The database, and nothing else.
+    AllowTcpForwarding local
+    PermitOpen 127.0.0.1:3306
+    PermitListen none
+    AllowStreamLocalForwarding no
+    AllowAgentForwarding no
+    X11Forwarding no
+    PermitTunnel no
+    # Without exec, a shell would stay in between and end at Ctrl-C.
+    ForceCommand exec /etc/simple-panel/ssh/session

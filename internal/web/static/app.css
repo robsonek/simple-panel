@@ -395,15 +395,15 @@ fieldset + fieldset:not([hidden]) {
 	overflow-wrap: anywhere;
 }
 
-/* Cron */
+/* Lists of cron jobs and SSH keys */
 
-.cron-list {
+.entries {
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
-.cron-list > li {
+.entries > li {
 	padding: 1rem 1.25rem;
 	border-top: 1px solid var(--tblr-border-color);
 }
@@ -420,23 +420,27 @@ fieldset + fieldset:not([hidden]) {
 	overflow-wrap: anywhere;
 }
 
-.cron-actions {
+.entry-title {
+	overflow-wrap: anywhere;
+}
+
+.entry-actions {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.5rem;
 	margin-top: 0.75rem;
 }
 
-.cron-actions form {
+.entry-actions form {
 	margin: 0;
 }
 
-.cron-actions fieldset {
+.entry-actions fieldset {
 	min-width: 0;
 }
 
 /* Outcomes in words can take two lines. */
-.cron-list .status,
+.entries .status,
 .cron-result .status {
 	height: auto;
 	padding-top: 0.125rem;
@@ -450,6 +454,70 @@ fieldset + fieldset:not([hidden]) {
 	margin: 0.75rem 0 0;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+
+/* Logs */
+
+@media (min-width: 768px) {
+	.log-form {
+		display: grid;
+		grid-template-columns: 12rem minmax(0, 1fr) 7rem auto;
+		gap: 0 1rem;
+	}
+
+	/* Next to the fields, below their labels. */
+	.log-form .btn {
+		margin-top: 1.75rem;
+	}
+}
+
+.log-auto {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 1rem;
+	margin-bottom: 0.5rem;
+}
+
+.log-auto[hidden] {
+	display: none;
+}
+
+.log-auto .form-check {
+	margin-bottom: 0;
+}
+
+#log-state {
+	color: var(--tblr-secondary);
+}
+
+.log {
+	max-height: 70vh;
+	padding: 0.75rem;
+	overflow: auto;
+	border: 1px solid var(--tblr-border-color);
+	border-radius: var(--tblr-border-radius);
+	background: var(--tblr-bg-surface-secondary);
+	overflow-anchor: none; /* app.js decides where it is scrolled to */
+}
+
+.log-lines {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--tblr-body-color);
+	font-size: 0.8125rem;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.log-lines + .cron-command {
+	margin-top: 1rem;
+}
+
+.log-note {
+	margin: 0.5rem 0 0;
+	color: var(--tblr-secondary);
 }
 
 /* Lists */

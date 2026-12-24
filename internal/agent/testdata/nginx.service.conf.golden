@@ -7,3 +7,5 @@ Environment="CONFFILE=/etc/simple-panel/nginx/nginx.conf"
 # sends to them. It also drops what comes from them, so a computer in the same network
 # cannot open a site or the panel by its link-local address.
 IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254/128
+# When memory runs out, sites go first.
+OOMScoreAdjust=-500

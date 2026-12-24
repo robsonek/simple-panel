@@ -111,6 +111,7 @@ type host struct {
 	// issues a certificate.
 	trust string
 	owned map[string]string // sites by their names
+	auto  []string          // packages that apt would remove once nothing needs them
 
 	unloaded  map[string]bool // rules that are only in the files of ufw
 	deadRules bool            // the kernel takes no more rules
@@ -441,6 +442,12 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 			h.mkdir("/etc/fail2ban/jail.d")
 			h.mkdir(filterDir)
 		}
+	case aptMark:
+		named := func(name string) bool { return slices.Contains(c.Args[1:], name) }
+		if c.Args[0] == "showauto" {
+			return ok(strings.Join(slices.DeleteFunc(slices.Clone(h.auto), func(name string) bool { return !named(name) }), "\n") + "\n")
+		}
+		h.auto = slices.DeleteFunc(h.auto, named)
 	case systemctl:
 		return h.systemctl(c.Args)
 	case "/usr/sbin/sshd":
@@ -681,7 +688,7 @@ func (h *host) serve(unit string) {
 		if map[string]string{"nginx.service": "nginx", "mariadb.service": "mariadbd"}[unit] != own.program {
 			continue
 		}
-		address := fmt.Sprintf("%s:%04X", loopback, own.port)
+		address := fmt.Sprintf("%s:%04X", sshd.Loopback, own.port)
 		if !strings.Contains(h.read("/proc/net/tcp"), address) {
 			h.listen(address, own.program, 800+own.port)
 		}
@@ -734,7 +741,7 @@ func (h *host) matches(criteria string, of map[string]string) bool {
 		var ok bool
 		switch strings.ToLower(fields[i]) {
 		case "user":
-			ok = fields[i+1] == user
+			ok = sshd.Match(fields[i+1], user)
 		case "group":
 			ok = slices.Contains(groups, fields[i+1])
 		case "host":

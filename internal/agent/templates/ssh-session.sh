@@ -1,0 +1,78 @@
+#!/bin/sh
+# Managed by simple-panel; changes are overwritten.
+#
+# sshd starts this as the user of a site for every session, whatever the client
+# asks for, which is in SSH_ORIGINAL_COMMAND. The session has the usual file system, of
+# which it can only change the directory and the log of the site. It sees no other site,
+# no processes of others, not even of this script, no shared memory of others and nothing
+# of D-Bus or the panel, and all of it ends with the connection. The slice of the user has
+# the rules about ports and addresses. This needs no program of the panel, so
+# that it also works when that was removed.
+user=$(/usr/bin/id -un) || exit 1
+uid=$(/usr/bin/id -u) || exit 1
+
+# fail2ban believes what processes of ssh.service write to the journal, and
+# blocks addresses for it. pam_systemd takes sessions out of that service.
+if ! /usr/bin/grep -q "^0::/user\.slice/user-$uid\.slice/" /proc/self/cgroup; then
+	echo "This server does not separate SSH sessions from its SSH service. Is libpam-systemd installed?" >&2
+	exit 1
+fi
+# When memory runs out, sites have to go before nginx, MariaDB and the panel. A session
+# can take this back, so those also have a value of their own that is lower than any here.
+echo 500 >/proc/self/oom_score_adj
+
+bin=/etc/simple-panel/bin/$user # its php is the version of the site
+export PATH="$bin:/usr/local/bin:/usr/bin:/bin" SHELL=/bin/bash
+
+set -- --unshare-user --unshare-pid --unshare-ipc --die-with-parent --ro-bind / / --dev /dev --proc /proc
+
+# enter_tmp goes to the temporary directory of the site, which PHP uses as well. The
+# site can put links on the way there. What they lead to, such as /run/dbus, would be
+# in the session under another name, although it is hidden below. So this fails if
+# the directory is not really where it should be, or cannot be opened. Descriptors 3
+# and 4 then stay with it, whatever takes its place. Without "command", the shell would
+# end if exec fails.
+enter_tmp() {
+	home=$(cd "$HOME" && /usr/bin/pwd -P) || return
+	(umask 077 && /usr/bin/mkdir -p "$home/.sp/tmp") 2>/dev/null
+	cd "$home/.sp/tmp" 2>/dev/null && [ "$(/usr/bin/pwd -P)" = "$home/.sp/tmp" ] &&
+		{ command exec 3<. 4<.; } 2>/dev/null
+}
+# /tmp of the server shows the files of other sites.
+if enter_tmp; then
+	set -- "$@" --bind-fd 3 /tmp --bind-fd 4 /var/tmp
+else
+	set -- "$@" --tmpfs /tmp --tmpfs /var/tmp
+fi
+cd "$HOME" || cd /
+# In the sandbox, files of root seem to belong to nobody. ssh refuses to read
+# such files in ssh_config.d, so git could not reach any server.
+# The last two are open to everybody and would be shared with other sites.
+for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel /run/lock /var/lib/php/sessions; do
+	[ ! -d "$dir" ] || set -- "$@" --tmpfs "$dir"
+done
+# A site can open its own directory to everybody, so the others must not be here at all.
+# The logs of the others are closed anyway, but bubblewrap cannot mount anything below a
+# directory that it may not read.
+log=/var/log/simple-panel/sites/${HOME##*/}
+set -- "$@" --tmpfs /var/www --bind "$HOME" "$HOME" --remount-ro /var/www \
+	--tmpfs /var/log/simple-panel --bind-try "$log" "$log" --remount-ro /var/log/simple-panel
+set -- "$@" --ro-bind-try "$bin" "$bin" --remount-ro /etc/simple-panel
+
+# Ctrl-C is for the command and not for bubblewrap, with which it would end at
+# once.
+trap '' INT QUIT TSTP
+set -- "$@" -- /usr/bin/env --default-signal=INT,QUIT,TSTP
+
+case ${SSH_ORIGINAL_COMMAND-} in
+'') exec /usr/bin/bwrap "$@" /bin/bash --login ;;
+# Without a shell, whose startup files could write into the transfer.
+internal-sftp | internal-sftp\ * | /usr/lib/openssh/sftp-server | /usr/lib/openssh/sftp-server\ *)
+	# The options are those of the Subsystem line in the configuration of sshd.
+	program=${SSH_ORIGINAL_COMMAND%% *}
+	set -f
+	# shellcheck disable=SC2086 # each option is an argument
+	exec /usr/bin/bwrap "$@" /usr/lib/openssh/sftp-server ${SSH_ORIGINAL_COMMAND#"$program"}
+	;;
+*) exec /usr/bin/bwrap "$@" /bin/bash -c -- "$SSH_ORIGINAL_COMMAND" ;;
+esac

@@ -173,19 +173,23 @@ func (a *Agent) ensureSitePHP(spec api.SiteSpec, uid int) error {
 	if err := a.ensureDir(dir, 0o750, 0, uid); err != nil {
 		return err
 	}
-	link, target := a.at(filepath.Join(dir, "php")), phpProgram(spec.PHP.Version)
-	if now, err := os.Readlink(link); err == nil && now == target {
+	return a.ensureLink(filepath.Join(dir, "php"), phpProgram(spec.PHP.Version))
+}
+
+// ensureLink makes path a link to target. Renaming replaces an earlier one in one
+// step, while somebody may be looking.
+func (a *Agent) ensureLink(path, target string) error {
+	if now, err := os.Readlink(a.at(path)); err == nil && now == target {
 		return nil
 	}
-	// Renaming replaces it in one step, while jobs may be looking.
-	tmp := a.at(filepath.Join(dir, ".php.tmp"))
-	if err := a.remove(filepath.Join(dir, ".php.tmp")); err != nil {
+	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".tmp")
+	if err := a.remove(tmp); err != nil {
 		return err
 	}
-	if err := os.Symlink(target, tmp); err != nil {
+	if err := os.Symlink(target, a.at(tmp)); err != nil {
 		return err
 	}
-	return os.Rename(tmp, link)
+	return os.Rename(a.at(tmp), a.at(path))
 }
 
 // followCron brings the php and the jobs of a site in line with its spec, after
@@ -468,9 +472,9 @@ func (a *Agent) cronDrift(spec api.SiteSpec, uid int, add func(string, error) er
 	return nil
 }
 
-// cronSite returns the spec and the user ID of a site that the panel has
+// createdSite returns the spec and the user ID of a site that the panel has
 // created.
-func (a *Agent) cronSite(domain ident.Domain) (api.SiteSpec, int, error) {
+func (a *Agent) createdSite(domain ident.Domain) (api.SiteSpec, int, error) {
 	none := rpc.Conflict(fmt.Sprintf("there is no site %s on this server", domain))
 	if len(domain.String()) > api.MaxSiteDomain {
 		return api.SiteSpec{}, 0, none
@@ -493,7 +497,7 @@ func (a *Agent) cronSite(domain ident.Domain) (api.SiteSpec, int, error) {
 	return *spec, acct.UID, nil
 }
 
-// changingSite is cronSite for an operation that changes something.
+// changingSite is createdSite for an operation that changes something.
 func (a *Agent) changingSite(domain ident.Domain) (api.SiteSpec, int, error) {
 	kind, err := a.unfinished(domain.String())
 	if err != nil {
@@ -502,7 +506,7 @@ func (a *Agent) changingSite(domain ident.Domain) (api.SiteSpec, int, error) {
 	if kind == markDelete {
 		return api.SiteSpec{}, 0, rpc.Conflict(fmt.Sprintf("the deletion of %s was interrupted, delete it again first", domain))
 	}
-	return a.cronSite(domain)
+	return a.createdSite(domain)
 }
 
 func validateCron(req api.CronApply) error {
@@ -808,7 +812,7 @@ func (a *Agent) readCronRun(ctx context.Context, home sysrun.SiteFS, id int64) *
 func (a *Agent) cronStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress) (api.CronStatus, error) {
 	status := api.CronStatus{}
 	status.Zone, _ = a.zone()
-	spec, uid, err := a.cronSite(ref.Domain)
+	spec, uid, err := a.createdSite(ref.Domain)
 	var reported *rpc.Error
 	if errors.As(err, &reported) {
 		status.Problem = "The site is not on the server yet."
@@ -829,7 +833,7 @@ func (a *Agent) cronStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress)
 func (a *Agent) cronOutput(ctx context.Context, ref api.CronRef, _ rpc.Progress) (api.CronOutput, error) {
 	out := api.CronOutput{}
 	out.Zone, _ = a.zone()
-	spec, uid, err := a.cronSite(ref.Site)
+	spec, uid, err := a.createdSite(ref.Site)
 	if err != nil {
 		return out, err
 	}

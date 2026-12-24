@@ -74,6 +74,21 @@ func TestEffectiveSaysWhySshdFailed(t *testing.T) {
 	}
 }
 
+// A block for a port makes sshd refuse the plain question, whatever is in it.
+func TestEffectiveWithABlockForAPort(t *testing.T) {
+	var asked []string
+	c, err := Effective(t.Context(), &sysruntest.Fake{Handle: func(c sysruntest.Call) (sysrun.Result, error) {
+		asked = append(asked, fmt.Sprint(c.Args))
+		if len(c.Args) == 1 {
+			return sysrun.Result{}, &sysrun.ExitError{Cmd: Program, Code: 255, Stderr: "'Match LocalPort' in configuration but 'lport' not in connection test specification.\r\n"}
+		}
+		return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\n"}, nil
+	}})
+	if err != nil || fmt.Sprint(c.Ports()) != "[22]" || fmt.Sprint(asked) != "[[-T] [-T -C lport=1]]" {
+		t.Errorf("%+v, %v, asked %q", c, err, asked)
+	}
+}
+
 func TestMayApply(t *testing.T) {
 	for match, want := range map[string]bool{
 		"": true, "Match all": true, "Match User sp_*": true, "match user=sp_*": true, `Match User "x,sp_*"`: true,

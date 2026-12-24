@@ -177,6 +177,25 @@ func TestConfirmSSHRefusesOpenMatchBlocks(t *testing.T) {
 	}
 }
 
+// What the agent writes for the users of sites is in the way of nothing.
+func TestSetupAcceptsTheRulesForSites(t *testing.T) {
+	rules, err := os.ReadFile("../agent/templates/sshd-sites.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := ready(t)
+	const path = "/etc/ssh/sshd_config.d/01-simple-panel-sites.conf"
+	h.write(path, string(rules))
+	h.write("/etc/passwd", h.read("/etc/passwd")+"sp_shop_test_123456:x:20000:20000::/:/bin/sh\n")
+	if err := h.ConfirmSSH(t.Context(), session()); err != nil || open(h) {
+		t.Errorf("confirm: %v, open: %v", err, open(h))
+	}
+	h.mustSetup(answers())
+	if h.read(path) != string(rules) || open(h) {
+		t.Error("another setup changed SSH")
+	}
+}
+
 // Everything is closed already, but not for everybody.
 func TestConfirmSSHLooksAtMatchBlocksFirst(t *testing.T) {
 	h := ready(t)

@@ -2,8 +2,12 @@ package ident
 
 import (
 	"crypto/rsa"
+	"crypto/sha256"
 	"encoding/base64"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -61,10 +65,65 @@ func ParseSSHKey(s string) (SSHKey, error) {
 
 func (k SSHKey) String() string { return k.line }
 
-// Type returns the kind of the key, such as "ssh-ed25519".
+// parts returns the type of the key, the key itself in base64 and the comment.
+func (k SSHKey) parts() (keyType, blob, comment string) {
+	keyType, rest, _ := strings.Cut(k.line, " ")
+	blob, comment, _ = strings.Cut(rest, " ")
+	return keyType, blob, comment
+}
+
+// Type returns the algorithm, for example "ssh-ed25519".
 func (k SSHKey) Type() string {
-	kind, _, _ := strings.Cut(k.line, " ")
-	return kind
+	keyType, _, _ := k.parts()
+	return keyType
+}
+
+// Comment returns the comment, or "" if there is none.
+func (k SSHKey) Comment() string {
+	_, _, comment := k.parts()
+	return comment
+}
+
+// Bare returns the key without its comment. The same key is then equal, whoever
+// wrote it down.
+func (k SSHKey) Bare() SSHKey {
+	keyType, blob, _ := k.parts()
+	if blob == "" {
+		return SSHKey{}
+	}
+	return SSHKey{keyType + " " + blob}
+}
+
+// Fingerprint returns the SHA-256 fingerprint as ssh and ssh-keygen show it.
+func (k SSHKey) Fingerprint() string {
+	_, blob, _ := k.parts()
+	data, err := base64.StdEncoding.DecodeString(blob)
+	if err != nil || len(data) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
+}
+
+// MaxSSHKeyName is the longest name for a key, in characters.
+const MaxSSHKeyName = 64
+
+// CheckSSHKeyName checks what the panel calls a key. The error is safe to show
+// next to a form field.
+func CheckSSHKeyName(s string) error {
+	fail := func(reason string) error { return invalid("name", s, reason) }
+	switch {
+	case strings.TrimSpace(s) == "":
+		return fail("it is empty")
+	case strings.TrimSpace(s) != s:
+		return fail("it starts or ends with a space")
+	case utf8.RuneCountInString(s) > MaxSSHKeyName:
+		return fail("it is longer than " + strconv.Itoa(MaxSSHKeyName) + " characters")
+	// Formatting characters could hide or reorder text.
+	case hasControl(s) || strings.ContainsFunc(s, func(r rune) bool { return unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) }):
+		return fail("use one line without control or formatting characters")
+	}
+	return nil
 }
 
 // RSABits returns the size of an RSA key, and 0 for all others.
