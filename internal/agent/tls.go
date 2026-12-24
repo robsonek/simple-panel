@@ -175,14 +175,13 @@ func (a *Agent) vhostWith(spec api.SiteSpec, use certificateUse) (file, error) {
 	}) {
 		return f, nil
 	}
-	f.data = certificateLine.ReplaceAllFunc(present, func(line []byte) []byte {
+	return a.derived(f, certificateLine.ReplaceAllFunc(present, func(line []byte) []byte {
 		m := certificateLine.FindSubmatch(line)
 		if !slices.Contains(sitePaths(spec.Domain), string(m[2])) {
 			return line
 		}
 		return slices.Concat(m[1], []byte(use.path), m[3])
-	})
-	return f, nil
+	}))
 }
 
 // sitePaths are the certificates that a site can have.
@@ -218,6 +217,9 @@ func (a *Agent) foreignCertificate(domain ident.Domain) string {
 // ones come back.
 func (a *Agent) changeNginx(ctx context.Context, marker string, files ...file) error {
 	c, err := a.newChange(marker, files...)
+	if err == nil {
+		err = c.leave(ctx)
+	}
 	if err != nil || !c.pending() {
 		return err
 	}

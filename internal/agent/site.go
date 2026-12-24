@@ -300,7 +300,8 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, err
 	}
 
-	if err := a.hardenKernel(ctx); err != nil {
+	// The file may be the work of somebody else, and has nothing to do with this site.
+	if err := a.hardenKernel(gently(ctx)); err != nil {
 		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
 	}
 	a.GuardPorts()

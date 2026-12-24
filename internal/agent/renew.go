@@ -136,14 +136,9 @@ func (a *Agent) renewMariaDB(ctx context.Context) error {
 	if err != nil || len(files) == 0 {
 		return err
 	}
-	// The running MariaDB has to get this as well. Only a file from before there were records
-	// can lack it without somebody having taken it out.
-	if known, err := a.hashesOf(MariaDBConf); err != nil {
+	// The running MariaDB has to get this as well.
+	if err := a.raiseConnections(ctx); err != nil {
 		return err
-	} else if len(known) == 0 {
-		if err := a.raiseConnections(ctx); err != nil {
-			return err
-		}
 	}
 	c, err := a.newChange(mariadbMarker, files...)
 	if err == nil {
@@ -176,7 +171,7 @@ func (a *Agent) automaticFile() (file, error) {
 	// themselves. The page names its file.
 	present, err := os.ReadFile(a.at(f.path))
 	if err == nil {
-		f.data = present
+		f.data, f.byHand = present, true // whosever it is
 	} else if errors.Is(err, fs.ErrNotExist) {
 		err = nil
 	}

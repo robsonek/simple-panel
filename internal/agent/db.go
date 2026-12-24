@@ -348,6 +348,10 @@ func (a *Agent) raiseConnections(ctx context.Context) error {
 	if err != nil || strings.Contains(string(data), "max_connections") || !strings.HasPrefix(string(data), "# Managed by simple-panel") {
 		return err
 	}
+	// Only a file from before there were records can lack it without somebody having taken it out.
+	if byHand, err := a.handmade(MariaDBConf); err != nil || byHand {
+		return err
+	}
 	if _, err := a.runSQL(ctx, dbSetLockWait, fmt.Sprintf("SET GLOBAL max_connections = GREATEST(@@GLOBAL.max_connections, %d)", maxConnections)); err != nil {
 		return err
 	}

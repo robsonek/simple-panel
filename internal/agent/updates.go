@@ -945,6 +945,11 @@ func (a *Agent) setUpdatesMode(ctx context.Context, req api.UpdatesMode, p rpc.P
 	if i < 0 {
 		return none, rpc.Conflict("this server does not have the repository " + req.Source)
 	}
+	if byHand, err := a.handmade(apt.AutomaticConf); err != nil {
+		return none, err
+	} else if byHand {
+		return none, rpc.Conflict("Somebody has changed " + apt.AutomaticConf + ", which this setting would replace, so nothing was changed. Write the file again on the page Server first")
+	}
 	manual = slices.DeleteFunc(manual, func(name string) bool { return name == req.Source })
 	if !req.Auto {
 		manual = append(manual, req.Source)

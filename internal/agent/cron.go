@@ -371,7 +371,11 @@ func (a *Agent) dropCronLines(table string, units []string) error {
 	case !jobs:
 		return a.remove(table)
 	}
-	return a.writeFile(file{path: table, data: kept, mode: 0o644})
+	f, err := a.derived(file{path: table, mode: 0o644}, kept)
+	if err != nil {
+		return err
+	}
+	return a.writeFile(f)
 }
 
 // stopUnits stops services of jobs. A start that was under way, which cron asked
@@ -618,11 +622,19 @@ func (a *Agent) joinSlice(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	}
 	// The process stays where it was started, whatever its file says since.
 	group := shown[unit]["ControlGroup"] // empty if it does not run
-	if bytes.Contains(present, []byte("\nSlice="+sliceName(user)+"\n")) && (group == "" || strings.Contains(group, "/"+sliceName(user)+"/")) {
+	inSlice := bytes.Contains(present, []byte("\nSlice="+sliceName(user)+"\n"))
+	if inSlice && (group == "" || strings.Contains(group, "/"+sliceName(user)+"/")) {
 		return nil
 	}
 	if kind, err := a.unfinished(spec.Domain.String()); err != nil || kind != "" {
 		return errors.Join(err, rpc.Conflict(errInterrupted.Error()))
+	}
+	byHand, err := a.handmade(servicePath(user))
+	if err != nil {
+		return err
+	}
+	if byHand && !inSlice {
+		return rpc.Conflict(fmt.Sprintf("somebody has changed %s, so PHP does not share the limits of the site with its cron jobs, and nothing was changed. Apply the site first, which writes that file again", servicePath(user)))
 	}
 	p("Restarting PHP, which shares the limits of the site with the jobs from now on")
 	// The site may have changed the mode of its log, and then PHP does not start.
@@ -630,7 +642,11 @@ func (a *Agent) joinSlice(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		return err
 	}
 	_, service, _ := fpmFiles(spec, uid)
-	c, err := a.newChange(spec.Domain.String(), sliceFile(spec.Domain, user), service)
+	files := []file{sliceFile(spec.Domain, user)}
+	if !byHand {
+		files = append(files, service)
+	}
+	c, err := a.newChange(spec.Domain.String(), files...)
 	if err != nil {
 		return err
 	}

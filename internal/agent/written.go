@@ -75,11 +75,49 @@ func (a *Agent) recordWritten(path string, data []byte) error {
 		return nil
 	}
 	known = append([]string{hash}, slices.DeleteFunc(known, func(h string) bool { return h == hash })...)
+	if len(known) > keptHashes {
+		// If this attempt fails, the present file comes back. After some of those it must still
+		// be known as one of the panel, but only if it was.
+		present, err := os.ReadFile(a.at(path))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if now := hashOf(present); err == nil && slices.Contains(known[keptHashes:], now) {
+			known[keptHashes-1] = now
+		}
+		known = known[:keptHashes]
+	}
 	uid, gid := a.owner(0, 0)
 	if err := os.MkdirAll(a.at(writtenDir), 0o700); err != nil {
 		return err
 	}
-	return sysrun.WriteFile(a.at(writtenPath(path)), []byte(strings.Join(known[:min(len(known), keptHashes)], "\n")+"\n"), 0o600, uid, gid)
+	return sysrun.WriteFile(a.at(writtenPath(path)), []byte(strings.Join(known, "\n")+"\n"), 0o600, uid, gid)
+}
+
+// handmade reports whether somebody has changed or deleted a file after the panel wrote it. Of a
+// file from before there were records nobody knows that, and it counts as not changed.
+func (a *Agent) handmade(path string) (bool, error) {
+	known, err := a.hashesOf(path)
+	if err != nil || len(known) == 0 {
+		return false, err
+	}
+	present, err := os.ReadFile(a.at(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	return err == nil && !slices.Contains(known, hashOf(present)), err
+}
+
+// derived returns f for content that was made from what is on the disk now. Only if that is a
+// file of the panel, the new one is as well: the work of somebody stays his.
+func (a *Agent) derived(f file, data []byte) (file, error) {
+	known, err := a.hashesOf(f.path)
+	if err != nil {
+		return f, err
+	}
+	present, err := os.ReadFile(a.at(f.path))
+	f.data, f.byHand = data, !slices.Contains(known, hashOf(present))
+	return f, err
 }
 
 // recordFile is recordWritten for a file that is about to be written.
@@ -169,7 +207,7 @@ func (a *Agent) mustWrite(ctx context.Context, f file) (bool, error) {
 	force, gentle := ctx.Value(gentleKey{}).([]string)
 	if wrong == "" {
 		// It may be from before there were records.
-		return false, a.recordWritten(f.path, f.data)
+		return false, a.recordFile(f)
 	}
 	if !gentle || !fromTemplate(f.path) || slices.Contains(force, f.path) {
 		return true, nil

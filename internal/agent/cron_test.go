@@ -711,7 +711,7 @@ func TestCronApplyMovesPHPIntoTheSlice(t *testing.T) {
 	current := s.read(service)
 	outside := strings.Replace(current, "Slice=sp-site-"+user+".slice\n", "", 1)
 	earlier := func() {
-		s.write(service, outside)
+		s.writeAsPanel(service, outside)
 		if err := os.Remove(s.at(slice)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			t.Fatal(err)
 		}
