@@ -307,6 +307,7 @@ func TestSiteSSH(t *testing.T) {
 	checkServerThatKeepsSitesOut(t, a, public)
 	checkReloads(t, a, public)
 	checkUnreadChanges(t, b, public)
+	checkShellIsTaken(t, ola, public)
 	boss()
 
 	// The last key.
@@ -1057,6 +1058,100 @@ func checkReloads(t *testing.T, a api.SiteSpec, public string) {
 	log := output(t, "/usr/bin/journalctl", "--no-pager", "--output=cat", "--unit=ssh.service", fmt.Sprintf("--since=@%d", since.Unix()))
 	if m := regexp.MustCompile(`.*from \[(127\.0\.0\.1|::1)\].*penalty.*`).FindString(log); m != "" {
 		t.Errorf("sshd refuses the agent: %s", m)
+	}
+}
+
+// checkShellIsTaken has an sshd that has started without the rules for sites, although the
+// files are right again. The key that the site has put into its own directory then counts, and
+// there is no sandbox.
+func checkShellIsTaken(t *testing.T, ola visitorOf, public string) {
+	t.Helper()
+	const path, away = "/etc/ssh/sshd_config.d/60-mine.conf", "/root/sp-test-drop-in"
+	a := ola.spec
+	reload := func() {
+		t.Helper()
+		output(t, "/usr/bin/systemctl", "reload", "ssh.service")
+		time.Sleep(1100 * time.Millisecond)
+	}
+	shell := func() string {
+		t.Helper()
+		return strings.Split(strings.TrimSpace(output(t, "/usr/bin/getent", "passwd", a.User.String())), ":")[6]
+	}
+	if out := asSite(t, a, "umask 077; mkdir -p /var/www/a.test/.ssh; cat >/var/www/a.test/.ssh/authorized_keys <<'KEY'\n"+public+"\nKEY\n"); out != "" {
+		t.Fatal(out)
+	}
+	defer asSite(t, a, "rm -r /var/www/a.test/.ssh")
+	// forget returns an open session that is not in the sandbox.
+	forget := func() (ended chan error) {
+		t.Helper()
+		if err := os.Rename(siteDropIn, away); err != nil {
+			t.Fatal(err)
+		}
+		reload()
+		if err := os.Rename(away, siteDropIn); err != nil {
+			t.Fatal(err)
+		}
+		if shell() != "/bin/sh" {
+			t.Fatalf("the shell is %s, so this proves nothing", shell())
+		}
+		session, _, out := ola.start("ls -d /var/www/b.test; echo in; sleep 600") // which nobody may list
+		eventually(t, "there is a session without the sandbox", func() bool { return strings.Contains(out.String(), "in\n") })
+		if !strings.Contains(out.String(), "/var/www/b.test\n") {
+			t.Fatalf("it is in the sandbox, so this proves nothing: %s", out.String())
+		}
+		ended = make(chan error, 1)
+		go func() { ended <- session.Wait() }()
+		return ended
+	}
+	wantEnd := func(what string, ended chan error) {
+		t.Helper()
+		select {
+		case <-ended:
+		case <-time.After(20 * time.Second):
+			t.Errorf("%s: a session without the sandbox goes on", what)
+		}
+	}
+
+	// Another file keeps the panel from a reload.
+	ended := forget()
+	if err := os.WriteFile(path, []byte("X11Forwarding no\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, a)
+	wantEnd("the site was applied", ended)
+	if got := shell(); got != "/usr/sbin/nologin" {
+		t.Errorf("the shell is %s, although sshd does not know the sites", got)
+	}
+	if out, code := ola.run("ls /var/www"); code == 0 || strings.Contains(out, "a.test") {
+		t.Errorf("a login without the sandbox: exit %d %s", code, out)
+	}
+	if status := keysStatus(t, a); status.Repairable || !strings.Contains(status.Problem, path) || !strings.Contains(status.Problem, "nobody can log in to this site") {
+		t.Errorf("status %+v", status)
+	}
+	if _, err := call[struct{}](t, api.OpSSHKeysApply, api.SSHKeysApply{Site: a.Domain, User: a.User, Keys: siteKeys(t, public)}); err == nil || shell() != "/usr/sbin/nologin" {
+		t.Errorf("the keys were applied: %v, shell %s", err, shell())
+	}
+	reload()
+	mustApply(t, a)
+	if out, code := ola.run("ls /var/www"); code != 0 || out != "a.test\n" {
+		t.Errorf("after the administrator has reloaded sshd: exit %d %s", code, out)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	reload()
+
+	// sshd knows the sites again before anybody has looked, but the session is still there.
+	ended = forget()
+	reload()
+	time.Sleep(6 * time.Second)
+	mustApply(t, a)
+	wantEnd("sshd was reloaded", ended)
+	if got := shell(); got != "/bin/sh" {
+		t.Errorf("the shell is %s, although sshd knows the sites", got)
+	}
+	if status := keysStatus(t, a); status.Problem != "" {
+		t.Errorf("in the end: %+v", status)
 	}
 }
 
