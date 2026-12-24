@@ -15,7 +15,7 @@ func (c *checkout) git(args ...string) {
 	c.t.Helper()
 	result, err := sysrun.Exec{}.Run(c.t.Context(), sysrun.Cmd{
 		Path: "/usr/bin/git",
-		Args: append([]string{"-C", c.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"}, args...),
+		Args: append([]string{"-C", c.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0"}, args...),
 		Env:  []string{"HOME=" + c.bin, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"},
 	})
 	if err != nil {
@@ -78,7 +78,7 @@ func TestReleaseIsMadeOfOneCommit(t *testing.T) {
 	c.program("make", stub+`cat code >>"$dir/seen"
 echo >>"$dir/seen"
 echo "after $1" >'`+c.dir+`/code'
-/usr/bin/git -C '`+c.dir+`' -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qam "$1"
+/usr/bin/git -C '`+c.dir+`' -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c maintenance.auto=false -c gc.auto=0 commit -qam "$1"
 echo "and more" >>'`+c.dir+`/code'
 for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*) o=${arg#*=} ;; esac; done
 [ "$1" != deb ] || echo x >"$o/simple-panel_${v}_$a.deb"
