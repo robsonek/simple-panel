@@ -84,6 +84,9 @@ func versionOn(t *testing.T, page answer) string {
 	return m[1]
 }
 
+// newPasswordForm finds which database the button for a new password of wp_site is about.
+var newPasswordForm = regexp.MustCompile(`name="name" value="wp_site">\s*<input type="hidden" name="id" value="([^"]+)">\s*<input type="hidden" name="passwords" value="(\d+)">`)
+
 // passwordOn reads the password that a page shows.
 func passwordOn(t *testing.T, page answer) string {
 	t.Helper()
@@ -243,7 +246,12 @@ func TestDatabases(t *testing.T) {
 	}
 	first := create("wp_site")
 	spare := create("wp_spare")
-	password := passwordOn(t, b.post(t, tab+"/password", url.Values{"version": {versionOn(t, b.get(t, tab))}, "name": {"wp_site"}}))
+	page := b.get(t, tab)
+	form := newPasswordForm.FindStringSubmatch(page.body)
+	if form == nil {
+		t.Fatalf("no form for a new password: %s", page.body)
+	}
+	password := passwordOn(t, b.post(t, tab+"/password", url.Values{"version": {versionOn(t, page)}, "name": {"wp_site"}, "id": {form[1]}, "passwords": {form[2]}}))
 	// The second site, whose database differs where the first has a _.
 	other, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{
 		Site: two.Domain, Name: parse(t, ident.ParseDBName, "wpxsite"), User: parse(t, ident.ParseDBName, "wpxsite"),
