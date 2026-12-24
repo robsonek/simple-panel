@@ -13,7 +13,7 @@ A backup is made for each site by itself, so you can restore one site without to
 
 - all files in `/var/www/DOMAIN`, including hidden ones and links;
 - each database of the site with its tables, views, triggers, routines and events, as it was at one moment;
-- the settings of the site: domain, aliases, whether visitors are sent to the main domain, PHP version and limits, the target of a proxy, redirects, passwords for visitors (as hashes), blocked addresses, whether only Cloudflare may connect, HTTP/3, cron jobs and SSH keys;
+- the settings of the site: domain, aliases, whether visitors are sent to the main domain, PHP version and limits, the target of a proxy and whether its certificate is checked, redirects, passwords for visitors (as hashes), blocked addresses, whether only Cloudflare may connect, HTTP/3, cron jobs and SSH keys;
 - the certificate that you have uploaded or that Let's Encrypt has issued, with its key;
 - the hashes of the database passwords, so that the password in the configuration of your application still works after a restore.
 
@@ -165,6 +165,8 @@ You need the recovery key of the lost server, and the data of your storage: for 
 
    This creates each site with its user, PHP version (which is installed if it is missing), certificate, files, databases, cron jobs and SSH keys. Sites that you had deleted on purpose are left out, as far as their last backup is in this storage: if it was only on the lost server, such a site comes back, and you can delete it again. If one site fails, the others go on, and you can repeat the command. It is also safe to wait: backups of the lost server that are not restored yet do not expire. For a single site use `--site DOMAIN` instead of `--all`.
 
+   The new server also needs an SSH server that is fit for sites, as after the setup. Otherwise the keys of a site are stored, but nobody can log in to it with them until that is solved, and the message says what to do.
+
    A site that is a proxy to a name, and not to an address, needs a name server that nginx can use on the new server. Without one, it is not restored, and the message says what to do.
 
 4. Open **Sites** in the panel. All of them are there. To look at a site before you change the DNS, add it to the `hosts` file of your computer with the address of the new server.
@@ -207,6 +209,8 @@ sudo RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/back
 - **"The disk has only ... free"**: make room or use a larger disk. No earlier backup was removed. `sudo simple-panel backup retention --days 7` makes the next backup remove older ones, but only after a new one has succeeded.
 - **"No answer within 1m"**: the remote place cannot be reached or refuses the keys. The rest of the message says which. Run `sudo simple-panel backup setup` again to change them.
 - **One site fails, the others do not**: the page **Backups** names it with the reason. Its earlier backups stay.
+- **"MariaDB does not have the database ... any more"**: the site itself has deleted it, which its database user may do. The backup has everything else. Restore the databases of the site from a backup before that, as long as there is one, or delete the database in the panel.
+- **A timer that is off, or a repository that is gone**: `sudo simple-panel setup` can run at any time. It starts the backups again unless you have turned them off, makes a new repository if there is none, and says so.
 - **A check has failed**: something in the repository is damaged. Move the directory `/var/backups/simple-panel` away and run `sudo simple-panel setup`, or use another directory for the remote place, so that new backups are good. Keep the old repository: most of it can still be read.
 - **A restore was cut off**, for example because the server was restarted: the panel puts the site back as it was within a minute after the start.
 - **"... could not all be created again"** after a restore that failed: the tables and files are as before, but MariaDB has refused one of the views, triggers or routines, usually because root had made it and the user of the site may not. The message ends with a command, for example `sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | sudo mariadb shop`. Run it, which also does no harm if some of them exist already, and then apply the site again in the panel.
