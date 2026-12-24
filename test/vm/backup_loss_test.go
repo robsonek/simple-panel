@@ -37,7 +37,9 @@ func documented(t *testing.T, line string, replace ...string) (string, error) {
 	if !regexp.MustCompile(`(?m)^ *` + regexp.QuoteMeta(line) + `( +#.*)?$`).Match(docs) {
 		t.Fatalf("docs/backups.md does not have the line %q", line)
 	}
-	out, err := exec.Command("/bin/bash", "-c", strings.NewReplacer(replace...).Replace(line)).CombinedOutput()
+	cmd := exec.Command("/bin/bash", "-s")
+	cmd.Stdin = strings.NewReader(strings.NewReplacer(replace...).Replace(line) + "\n")
+	out, err := cmd.CombinedOutput()
 	t.Logf("$ %s\n%s", line, out)
 	return string(out), err
 }
