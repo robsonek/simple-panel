@@ -624,7 +624,7 @@ func TestConfirmKeepsTheAdministratorIn(t *testing.T) {
 func TestLaterSetupKeepsTheAdministratorIn(t *testing.T) {
 	for name, change := range map[string]func(h *host){
 		"another drop-in": func(h *host) { h.write(sshDropIn, "# changed\n") },
-		"unfinished":      func(h *host) {
+		"unfinished": func(h *host) {
 			if err := errors.Join(h.loadFinished(), h.mark(sshPart)); err != nil {
 				t.Fatal(err)
 			}
