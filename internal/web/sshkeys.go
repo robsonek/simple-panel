@@ -136,9 +136,25 @@ type sshKeyRow struct {
 	Missing bool // the server does not have it
 }
 
+// unlistedKey is a key that only the server has.
+type unlistedKey struct {
+	ID   string // api.PresentKey.ID
+	Name string // see visible
+}
+
+func unlistedKeyOf(key api.PresentKey) unlistedKey {
+	name := visible([]byte(key.Name))
+	if name == "" {
+		name = "No name"
+	}
+	return unlistedKey{visible([]byte(key.ID)), name}
+}
+
 // Kind returns the type of the key as ssh-keygen calls it.
-func (r sshKeyRow) Kind() string {
-	switch kind := r.Key.Type(); {
+func (r sshKeyRow) Kind() string { return keyKind(r.Key) }
+
+func keyKind(key ident.SSHKey) string {
+	switch kind := key.Type(); {
 	case strings.HasPrefix(kind, "sk-ssh-ed25519"):
 		return "ED25519-SK"
 	case strings.HasPrefix(kind, "sk-ecdsa"):
@@ -160,15 +176,15 @@ type sshTab struct {
 	Dir     string // where sessions start
 	PHP     string // version of php, "" without PHP
 
-	Unknown    string     // why nothing is known about the server
-	Problem    string     // why nobody can log in
-	Repairable bool       // applying the keys again mends Problem
-	Extra      int        // keys that the server has and the list has not
-	Locked     string     // why the forms cannot be used
-	Pending    *store.Job // that applies the keys and has not ended
-	Failed     *store.Job // the one that applied them last, if it did not succeed
-	Reapply    bool       // applying the keys again would help
-	Wait       string     // to poll while Pending
+	Unknown    string        // why nothing is known about the server
+	Problem    string        // why nobody can log in
+	Repairable bool          // applying the keys again mends Problem
+	Unlisted   []unlistedKey // that the server has and the list has not
+	Locked     string        // why the forms cannot be used
+	Pending    *store.Job    // that applies the keys and has not ended
+	Failed     *store.Job    // the one that applied them last, if it did not succeed
+	Reapply    bool          // applying the keys again would help
+	Wait       string        // to poll while Pending
 }
 
 // sshSiteOf returns the site that the path names and its keys.
@@ -198,7 +214,7 @@ func (s *server) renderSSH(w http.ResponseWriter, r *http.Request, status int, s
 	// While something is being applied, a difference is only a matter of time.
 	compare := err == nil && tab.Pending == nil && site.Status() != store.SiteWorking
 	for _, key := range list.Keys {
-		missing := compare && !slices.Contains(state.Fingerprints, key.Key.Fingerprint())
+		missing := compare && !slices.ContainsFunc(state.Keys, func(present api.PresentKey) bool { return present.ID == key.Key.Fingerprint() })
 		tab.Keys = append(tab.Keys, sshKeyRow{SSHKey: key, Missing: missing})
 		tab.Reapply = tab.Reapply || missing
 	}
@@ -210,10 +226,9 @@ func (s *server) renderSSH(w http.ResponseWriter, r *http.Request, status int, s
 		tab.Reapply = tab.Reapply || tab.Repairable
 	}
 	if compare {
-		for _, fingerprint := range state.Fingerprints {
-			if !slices.ContainsFunc(list.Keys, func(k store.SSHKey) bool { return k.Key.Fingerprint() == fingerprint }) {
-				tab.Extra++
-				tab.Reapply = true
+		for _, key := range state.Keys {
+			if !slices.ContainsFunc(list.Keys, func(k store.SSHKey) bool { return k.Key.Fingerprint() == key.ID }) {
+				tab.Unlisted = append(tab.Unlisted, unlistedKeyOf(key))
 			}
 		}
 	}
@@ -266,22 +281,45 @@ func sshTitle(site store.Site) string {
 	return "Change the SSH keys of " + site.Spec.Domain.String()
 }
 
-func (s *server) addSSHKey(w http.ResponseWriter, r *http.Request) error {
-	site, list, err := s.sshSiteOf(r)
-	if err != nil {
-		return err
+// newSSHKey reads the form for a new key. ok is false if it has answered.
+func (s *server) newSSHKey(w http.ResponseWriter, r *http.Request) (site store.Site, list store.SSHKeyList, key api.SSHKey, ok bool, err error) {
+	if site, list, err = s.sshSiteOf(r); err != nil {
+		return
 	}
 	if refused, err := s.refuseSSHForm(w, r, site, list); refused || err != nil {
-		return err
+		return site, list, key, false, err
 	}
 	form := readSSHForm(r.PostForm)
-	key, ok := form.parse()
+	key, ok = form.parse()
 	if i := slices.IndexFunc(list.Keys, func(k store.SSHKey) bool { return k.Key == key.Key }); ok && i >= 0 {
 		form.Errors["public_key"] = fmt.Sprintf("The site has this key already, with the name %s.", list.Keys[i].Name)
 		ok = false
 	}
+	switch {
+	case !ok:
+		err = s.renderSSH(w, r, http.StatusUnprocessableEntity, site, list, "", form)
+	case len(list.Keys) >= api.MaxSSHKeys:
+		ok, err = false, s.sshQueued(w, r, "", 0, store.ErrTooManySSHKeys)
+	}
+	return site, list, key, ok, err
+}
+
+// prepareNewKey checks everything about a new key except the code.
+func (s *server) prepareNewKey(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	site, _, key, ok, err := s.newSSHKey(w, r)
 	if !ok {
-		return s.renderSSH(w, r, http.StatusUnprocessableEntity, site, list, "", form)
+		return "", false, err
+	}
+	return fmt.Sprintf("This lets the SSH key %s (%s, %s) in to %s as the user %s.\n"+
+		"Whoever has it can change all files of the site, read the passwords in them and run programs, until the key is deleted here. Another password for the panel does not end that.",
+		key.Name, keyKind(key.Key), key.Key.Fingerprint(), site.Spec.Domain, site.Spec.User), true, nil
+}
+
+// addSSHKey runs after prepareNewKey and with a valid code.
+func (s *server) addSSHKey(w http.ResponseWriter, r *http.Request) error {
+	site, list, key, ok, err := s.newSSHKey(w, r)
+	if !ok {
+		return err
 	}
 	id, err := s.Store.AddSSHKey(r.Context(), site.ID, list.Version(), key, sshTitle(site), visitOf(r).session.UserID, time.Now())
 	return s.sshQueued(w, r, auditedKey(site, "added", key), id, err)
@@ -333,6 +371,48 @@ func (s *server) deleteSSHKey(w http.ResponseWriter, r *http.Request) error {
 	}
 	id, err := s.Store.DeleteSSHKey(r.Context(), site.ID, list.Version(), key.ID, sshTitle(site), visitOf(r).session.UserID, time.Now())
 	return s.sshQueued(w, r, auditedKey(site, "deleted", key.SSHKey), id, err)
+}
+
+// unlistedKeyOn returns the key that a form is to delete and that only the server has. ok is
+// false if it has answered.
+func (s *server) unlistedKeyOn(w http.ResponseWriter, r *http.Request) (site store.Site, list store.SSHKeyList, key unlistedKey, ok bool, err error) {
+	if site, list, err = s.sshSiteOf(r); err != nil {
+		return
+	}
+	if refused, err := s.refuseSSHForm(w, r, site, list); refused || err != nil {
+		return site, list, key, false, err
+	}
+	state, err := callAgent[api.SSHKeysStatus](r.Context(), s, api.OpSSHKeysStatus, api.SiteRef{Domain: site.Spec.Domain})
+	if err != nil {
+		return site, list, key, false, &statusError{http.StatusServiceUnavailable, "The server could not be asked about its SSH keys, so nothing was deleted. Try again in a moment."}
+	}
+	for _, present := range state.Keys {
+		known := slices.ContainsFunc(list.Keys, func(k store.SSHKey) bool { return k.Key.Fingerprint() == present.ID })
+		if present.ID == r.PostForm.Get("key") && !known {
+			return site, list, unlistedKeyOf(present), true, nil
+		}
+	}
+	return site, list, key, false, &statusError{http.StatusNotFound, "The server does not have this SSH key any more, or the panel knows it by now. Nothing was deleted. Load the page with the keys again."}
+}
+
+// prepareUnlistedKeyDeletion checks everything about a deletion except the code.
+func (s *server) prepareUnlistedKeyDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	site, _, key, ok, err := s.unlistedKeyOn(w, r)
+	if !ok {
+		return "", false, err
+	}
+	return fmt.Sprintf("This deletes the SSH key %s (%s) of %s, which only the server has, so nobody can log in with it any more. All open SSH sessions of the site end, whoever has opened them.",
+		key.Name, key.ID, site.Spec.Domain), true, nil
+}
+
+// deleteUnlistedKey runs after prepareUnlistedKeyDeletion and with a valid code.
+func (s *server) deleteUnlistedKey(w http.ResponseWriter, r *http.Request) error {
+	site, list, key, ok, err := s.unlistedKeyOn(w, r)
+	if !ok {
+		return err
+	}
+	id, err := s.Store.ApplySSHKeys(r.Context(), site.ID, list.Version(), sshTitle(site), visitOf(r).session.UserID, time.Now(), r.PostForm.Get("key"))
+	return s.sshQueued(w, r, fmt.Sprintf("%s SSH key deleted that only the server had: %s (%s)", site.Spec.Domain, key.Name, key.ID), id, err)
 }
 
 // sshSiteOfJob returns the site whose SSH keys a job was about, or nil.

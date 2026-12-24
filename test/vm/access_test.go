@@ -46,7 +46,8 @@ const (
 	cloudListIP  = "198.51.100.20" // www.cloudflare.com
 	strangerIP   = "203.0.113.9"
 	strangerIPv6 = "2001:db8:bad::9"
-	visitorIP    = "192.0.2.55" // whom Cloudflare speaks for
+	neighbourIP6 = "2001:db8:bad::a" // the same customer of a provider, as far as anybody can tell
+	visitorIP    = "192.0.2.55"      // whom Cloudflare speaks for
 
 	webIP, webIPv6 = "198.51.100.1", "2001:db8:cf::1" // of this server
 )
@@ -59,6 +60,7 @@ func accessNetwork(t *testing.T) {
 		"addr add " + webIPv6 + "/64 dev sp0 nodad", "addr add 2001:db8:bad::1/64 dev sp0 nodad",
 		"-n outside addr add " + cloudIP + "/24 dev sp1", "-n outside addr add " + cloudListIP + "/24 dev sp1", "-n outside addr add " + strangerIP + "/24 dev sp1",
 		"-n outside addr add " + cloudIPv6 + "/64 dev sp1 nodad", "-n outside addr add " + strangerIPv6 + "/64 dev sp1 nodad",
+		"-n outside addr add " + neighbourIP6 + "/64 dev sp1 nodad",
 	} {
 		output(t, "/usr/sbin/ip", strings.Fields(command)...)
 	}
@@ -503,6 +505,7 @@ func checkSitePassword(t *testing.T, spec api.SiteSpec, a *agentProcess) {
 			}
 		}
 	}
+	checkGuesses(t, "bob:"+password)
 	// Nobody is asked for it on the way to https.
 	if status, _, _ := curl(t, strangerIP, "http://a.test/"); status != 301 {
 		t.Errorf("over http: %d", status)
@@ -531,6 +534,70 @@ func checkSitePassword(t *testing.T, spec api.SiteSpec, a *agentProcess) {
 	}
 	if status, _, _ := curl(t, strangerIP, "https://a.test/"); status != 200 {
 		t.Errorf("without a password again: %d", status)
+	}
+	// A site that asks for no password limits nobody, whatever the browser sends.
+	if got := rush(t, strangerIP, 4, 250, "--user", "bob:guess"); got["200"] != 1000 {
+		t.Errorf("a site without a password: %v", got)
+	}
+}
+
+// rush has several people at one address send n requests each for a file of a.test, as fast as
+// they can, and counts the answers by their status.
+func rush(t *testing.T, from string, people, n int, args ...string) map[string]int {
+	t.Helper()
+	server := webIP
+	if strings.Contains(from, ":") {
+		server = "[" + webIPv6 + "]"
+	}
+	args = append(append([]string{"netns", "exec", outside, "/usr/bin/curl", "--silent", "--insecure", "--interface", from,
+		"--resolve", "a.test:443:" + server, "--parallel", "--parallel-immediate", "--parallel-max", "250", "--max-time", "90",
+		"--output", "/dev/null", "--write-out", "%{http_code}\n"}, args...), fmt.Sprintf("https://a.test/page.html?[1-%d]", n))
+	counts := map[string]int{}
+	var mu sync.Mutex
+	var all sync.WaitGroup
+	for range people {
+		all.Go(func() {
+			out, err := exec.Command("/usr/sbin/ip", args...).Output()
+			if err != nil {
+				t.Errorf("curl from %s: %v", from, err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, status := range strings.Fields(string(out)) {
+				counts[status]++
+			}
+		})
+	}
+	all.Wait()
+	return counts
+}
+
+// checkGuesses tries passwords of a.test as fast as it can.
+func checkGuesses(t *testing.T, right string) {
+	t.Helper()
+	// Ten people behind one address open a page with 100 files.
+	began := time.Now()
+	if got := rush(t, strangerIP, 10, 101, "--user", right); got["200"] != 1010 {
+		t.Errorf("ten people at once: %v", got)
+	}
+	t.Logf("ten people had their pages after %v", time.Since(began).Round(100*time.Millisecond))
+
+	// Whoever has one address of IPv6 has all that begin with the same half.
+	guesses := make(chan map[string]int)
+	go func() { guesses <- rush(t, strangerIPv6, 10, 250, "--user", "bob:guess") }()
+	time.Sleep(3 * time.Second)
+	if got := rush(t, neighbourIP6, 2, 250, "--user", right); got["429"] == 0 {
+		t.Errorf("another address of the same visitor, during the guesses: %v", got)
+	}
+	if got := rush(t, cloudIP, 3, 100, "--user", right); got["200"] != 300 {
+		t.Errorf("another visitor, during the guesses: %v", got)
+	}
+	if got := <-guesses; got["401"] < 1000 || got["429"] < 500 || got["401"]+got["429"] != 2500 {
+		t.Errorf("2500 guesses at once: %v", got)
+	}
+	// Without a password there is nothing to guess: a browser asks like that first.
+	if got := rush(t, strangerIP, 4, 250); got["401"] != 1000 {
+		t.Errorf("without a password: %v", got)
 	}
 }
 
@@ -601,7 +668,7 @@ func checkChallenges(t *testing.T, spec api.SiteSpec) {
 // PHP.
 func checkProxy(t *testing.T, ca issuer) {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen("tcp", "127.0.0.1:3998")
 	if err != nil {
 		t.Fatal(err)
 	}

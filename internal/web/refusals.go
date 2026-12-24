@@ -10,7 +10,7 @@ import (
 )
 
 // Anybody can be refused as often as they like, and each refusal is worth an entry of
-// the audit log, which nothing ever deletes. So the first ones of every hour get
+// the audit log, where it stays for a year at least. So the first ones of every hour get
 // entries of their own, and those after them are counted and share one.
 const (
 	refusalPeriod = time.Hour

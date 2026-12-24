@@ -146,13 +146,40 @@ func (s *server) runBackups(w http.ResponseWriter, r *http.Request) error {
 	return s.startJob(w, r, api.OpBackupRun, api.BackupRun{}, "Back up everything")
 }
 
-func (s *server) scheduleBackups(w http.ResponseWriter, r *http.Request) error {
-	hours, err := strconv.Atoi(r.PostForm.Get("hours"))
-	schedule := api.BackupSchedule{Hours: hours}
+// chosenSchedule reads the form for the schedule. ok is false if it has answered.
+func (s *server) chosenSchedule(w http.ResponseWriter, r *http.Request) (schedule api.BackupSchedule, ok bool, err error) {
+	schedule.Hours, err = strconv.Atoi(r.PostForm.Get("hours"))
 	if err != nil || schedule.Check() != nil {
-		return s.renderBackups(w, r, http.StatusUnprocessableEntity, "Choose one of these.")
+		return schedule, false, s.renderBackups(w, r, http.StatusUnprocessableEntity, "Choose one of these.")
 	}
-	return s.startJob(w, r, api.OpBackupSchedule, schedule, "Back up "+intervalName(hours))
+	return schedule, true, nil
+}
+
+// prepareSchedule checks everything about a new schedule except the code. That is needed
+// for fewer backups than now: they are what is left after an attack.
+func (s *server) prepareSchedule(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	schedule, ok, err := s.chosenSchedule(w, r)
+	if !ok {
+		return "", false, err
+	}
+	loss := fmt.Sprintf("What was changed since the last backup, up to %d hours before, cannot be restored after a failure.", schedule.Hours)
+	list, err := s.backupList(r.Context(), nil)
+	switch {
+	case err != nil:
+		return fmt.Sprintf("Everything is backed up %s from then on. %s It is therefore not known how often that happens now. %s", intervalName(schedule.Hours), agentProblem(err), loss), true, nil
+	case list.Hours != 0 && schedule.Hours > list.Hours:
+		return fmt.Sprintf("Everything is backed up %s instead of %s. %s", intervalName(schedule.Hours), intervalName(list.Hours), loss), true, nil
+	}
+	return "", true, nil
+}
+
+// scheduleBackups runs after prepareSchedule.
+func (s *server) scheduleBackups(w http.ResponseWriter, r *http.Request) error {
+	schedule, ok, err := s.chosenSchedule(w, r)
+	if !ok {
+		return err
+	}
+	return s.startJob(w, r, api.OpBackupSchedule, schedule, "Back up "+intervalName(schedule.Hours))
 }
 
 // waitForBackups loads a page again once the backup that it shows has ended.

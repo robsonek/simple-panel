@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -223,13 +224,100 @@ func (s *server) newSiteWWW(w http.ResponseWriter, r *http.Request) error {
 	return s.renderBlock(w, "sites_new", "site-www", siteForm{New: true, Domain: r.Form.Get("domain"), WWW: r.Form.Has("www")})
 }
 
-func (s *server) createSite(w http.ResponseWriter, r *http.Request) error {
-	form := readSiteForm(r.PostForm)
+// newSite reads the form for a new site. ok is false if it has answered.
+func (s *server) newSite(w http.ResponseWriter, r *http.Request) (form siteForm, spec api.SiteSpec, ok bool, err error) {
+	form = readSiteForm(r.PostForm)
 	form.New = true
 	s.offerPHP(r.Context(), &form)
-	spec := api.SiteSpec{Enabled: true, TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt}}
-	if !form.fill(&spec) {
-		return s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
+	spec = api.SiteSpec{Enabled: true, TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt}}
+	if !form.fill(&spec) || !s.acceptTarget(r.Context(), &form, spec, nil) {
+		return form, spec, false, s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
+	}
+	// Before somebody uses up a code for it.
+	if err := s.Store.CheckNames(r.Context(), 0, spec); form.taken(err, spec) {
+		return form, spec, false, s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
+	} else if err != nil {
+		return form, spec, false, err
+	}
+	return form, spec, true, nil
+}
+
+// prepareCreation checks everything about a new site except the code. That is needed for a
+// proxy, which can lead to what nobody reaches from outside, and to take over a site that the
+// server has already.
+func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	_, spec, ok, err := s.newSite(w, r)
+	if !ok {
+		return "", false, err
+	}
+	var does []string
+	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: spec.Domain})
+	switch {
+	case err != nil:
+		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs and SSH keys stay, and its settings are replaced by those of this form.", agentProblem(err), spec.Domain))
+	case state.Exists:
+		does = append(does, s.takeover(r.Context(), spec))
+	}
+	if spec.Proxy != nil {
+		does = append(does, proxyQuestion(spec))
+	}
+	if len(does) == 0 {
+		return "", true, nil
+	}
+	return strings.Join(does, "\n"), true, nil
+}
+
+// takeover says what it means to create a site that the server has already.
+func (s *server) takeover(ctx context.Context, spec api.SiteSpec) string {
+	cron, keys, err := s.belongings(ctx, spec.Domain)
+	databases, databasesErr := callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: spec.Domain})
+	has := fmt.Sprintf("It keeps its files, %s, %s and %s.", counted(len(databases.Databases), "database"), counted(cron, "cron job"), counted(keys, "SSH key"))
+	if err != nil || databasesErr != nil {
+		has = "It keeps its files, databases, cron jobs and SSH keys, which could not be counted right now."
+	}
+	return fmt.Sprintf("The server has a site %s already, which the panel does not know, for example because the panel was installed again. This takes it over. %s\n"+
+		"Its settings, such as its kind, public directory, PHP version, other names, redirects, password and certificate, are replaced by those of this form, and what the form does not have is reset.", spec.Domain, has)
+}
+
+// belongings returns how many cron jobs and SSH keys a site has on the server, which can be
+// more than the panel knows.
+func (s *server) belongings(ctx context.Context, domain ident.Domain) (cron, keys int, err error) {
+	var jobs api.CronStatus
+	var access api.SSHKeysStatus
+	var jobsErr, accessErr error
+	var both sync.WaitGroup
+	both.Go(func() {
+		jobs, jobsErr = callAgent[api.CronStatus](ctx, s, api.OpCronStatus, api.SiteRef{Domain: domain})
+	})
+	both.Go(func() {
+		access, accessErr = callAgent[api.SSHKeysStatus](ctx, s, api.OpSSHKeysStatus, api.SiteRef{Domain: domain})
+	})
+	both.Wait()
+	return len(jobs.Jobs), len(access.Keys), errors.Join(jobsErr, accessErr)
+}
+
+// counted writes a number of things: "1 cron job" or "2 cron jobs".
+func counted(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
+}
+
+// proxyQuestion says what a proxy does with the requests for a site.
+func proxyQuestion(spec api.SiteSpec) string {
+	text := fmt.Sprintf("All requests for %s, with the passwords and cookies in them, are passed on to %s. If that is inside of this server or its network, visitors get to a program that they may not reach otherwise.", spec.Domain, spec.Proxy)
+	if spec.AnyCertificate {
+		text += " Its certificate is not checked, so whoever gets in between can read and change everything."
+	}
+	return text
+}
+
+// createSite runs after prepareCreation.
+func (s *server) createSite(w http.ResponseWriter, r *http.Request) error {
+	form, spec, ok, err := s.newSite(w, r)
+	if !ok {
+		return err
 	}
 	title := "Create " + spec.Domain.String()
 	site, err := s.Store.CreateSite(r.Context(), spec, title, visitOf(r).session.UserID, time.Now())
@@ -237,6 +325,31 @@ func (s *server) createSite(w http.ResponseWriter, r *http.Request) error {
 		return s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}
 	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
+}
+
+// unlistedSites is a part of the list of sites that is loaded separately: those that only the
+// server has and that importSites could not take over.
+func (s *server) unlistedSites(w http.ResponseWriter, r *http.Request) error {
+	present, err := callAgent[api.SiteList](r.Context(), s, api.OpSiteList, api.SiteListQuery{})
+	if err != nil {
+		return s.renderBlock(w, "sites_list", "unlisted-sites", []string(nil)) // the page works without
+	}
+	sites, err := s.Store.Sites(r.Context()) // afterwards, because one may just have been created
+	if err != nil {
+		return err
+	}
+	domains := present.Unsettled
+	for _, record := range present.Sites {
+		domains = append(domains, record.Spec.Domain)
+	}
+	slices.SortFunc(domains, func(x, y ident.Domain) int { return strings.Compare(x.String(), y.String()) })
+	var unlisted []string
+	for _, domain := range domains {
+		if !slices.ContainsFunc(sites, func(site store.Site) bool { return site.Spec.Domain == domain }) {
+			unlisted = append(unlisted, domain.String())
+		}
+	}
+	return s.renderBlock(w, "sites_list", "unlisted-sites", unlisted)
 }
 
 func (s *server) sitePage(w http.ResponseWriter, r *http.Request) error {
@@ -260,6 +373,7 @@ type serverState struct {
 	Label, Class string // as for the status of a job
 	Text         string
 	Drift        []string
+	Warnings     []string    // see api.SiteState
 	Repair       *store.Site // to apply again, nil if that would not help
 }
 
@@ -294,6 +408,9 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 	}
 	if !settled {
 		view.Repair = nil // the header says what to do
+	}
+	if view.Warnings = state.Warnings; len(view.Warnings) > 0 && view.Class == "status-green" {
+		view.Label, view.Class = view.Label+", with a warning", "status-orange"
 	}
 	return s.renderBlock(w, "sites_show", "server-state", view)
 }
@@ -366,26 +483,113 @@ func (s *server) lockReason(ctx context.Context, site store.Site) string {
 	return ""
 }
 
-func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
+// changedSite reads the form for the settings of a site. ok is false if it has answered.
+func (s *server) changedSite(w http.ResponseWriter, r *http.Request) (site store.Site, form siteForm, spec api.SiteSpec, ok bool, err error) {
+	if site, err = s.siteOf(r); err != nil {
+		return
 	}
-	form := readSiteForm(r.PostForm)
+	form = readSiteForm(r.PostForm)
 	switch {
 	case versionOf(r) != site.Version():
-		return s.renderChangedSettings(w, r, &form)
+		return site, form, spec, false, s.renderChangedSettings(w, r, &form)
 	case site.Status() == store.SiteWorking:
 		s.offerPHP(r.Context(), &form)
-		return s.renderSettings(w, r, http.StatusConflict, site, busyNotice, siteSettings{Form: form, Resend: true})
+		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, busyNotice, siteSettings{Form: form, Resend: true})
 	case s.lockReason(r.Context(), site) != "":
 		s.offerPHP(r.Context(), &form)
-		return s.renderSettings(w, r, http.StatusConflict, site, "", siteSettings{Form: form})
+		return site, form, spec, false, s.renderSettings(w, r, http.StatusConflict, site, "", siteSettings{Form: form})
 	}
 	s.offerPHP(r.Context(), &form)
-	spec := site.Spec
-	if !form.fill(&spec) {
-		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
+	spec = site.Spec
+	refused := !form.fill(&spec) || !s.acceptTarget(r.Context(), &form, spec, site.Spec.Proxy)
+	if !refused { // before somebody uses up a code for it
+		if err = s.Store.CheckNames(r.Context(), site.ID, spec); form.taken(err, spec) {
+			refused = true
+		} else if err != nil {
+			return site, form, spec, false, err
+		}
+	}
+	if refused {
+		return site, form, spec, false, s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
+	}
+	return site, form, spec, true, nil
+}
+
+// prepareChange checks everything about new settings except the code. That is needed for those
+// which show or run other files, lead the requests elsewhere, or bring a site back.
+func (s *server) prepareChange(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	site, _, spec, ok, err := s.changedSite(w, r)
+	if !ok {
+		return "", false, err
+	}
+	does := siteOpens(site.Spec, spec)
+	if len(does) == 0 {
+		return "", true, nil
+	}
+	return "This changes " + spec.Domain.String() + ":\n" + strings.Join(does, "\n") + alsoChanges(otherChanges(site.Spec, spec)), true, nil
+}
+
+// siteOpens says what a change of settings gives to visitors, or to whoever can put files into
+// the site, that they did not have before.
+func siteOpens(before, after api.SiteSpec) []string {
+	var does []string
+	if was, is := kindOf(before), kindOf(after); was != is {
+		does = append(does, fmt.Sprintf("It becomes %s instead of %s. Other files than before can be shown to visitors or run as programs.", is.Label, was.Label))
+	}
+	public := func(spec api.SiteSpec) string {
+		return path.Join(api.WebDir, spec.Domain.String(), spec.PublicDir.String())
+	}
+	if after.Kind != api.KindProxy && (before.Kind == api.KindProxy || before.PublicDir != after.PublicDir) {
+		does = append(does, "Everybody can see what is in "+public(after)+", which is the public directory from then on.")
+	}
+	if after.Proxy != nil && (before.Proxy == nil || *before.Proxy != *after.Proxy || after.AnyCertificate && !before.AnyCertificate) {
+		does = append(does, proxyQuestion(after))
+	}
+	if after.Enabled && !before.Enabled {
+		does = append(does, "It is enabled: visitors reach it again, and its programs and enabled cron jobs run again. If it was disabled because somebody had broken in, clean it up first.")
+	}
+	// Another site may have given it up a moment ago, without a code: then its visitors get to
+	// this one, with their cookies.
+	if added := newNames(before.Aliases, after.Aliases); len(added) > 0 {
+		does = append(does, fmt.Sprintf("It also answers for %s from then on. Whoever opens such a name gets this site, also if it belonged to another one before.", strings.Join(added, ", ")))
+	}
+	return does
+}
+
+// otherChanges says what a change of settings does besides siteOpens.
+func otherChanges(before, after api.SiteSpec) string {
+	var changes []string
+	if gone := newNames(after.Aliases, before.Aliases); len(gone) > 0 {
+		changes = append(changes, "it does not answer for "+strings.Join(gone, ", ")+" any more")
+	}
+	if before.PHP != nil && after.PHP != nil && before.PHP.Version != after.PHP.Version {
+		changes = append(changes, fmt.Sprintf("PHP %s instead of %s", after.PHP.Version, before.PHP.Version))
+	}
+	if before.AnyCertificate && !after.AnyCertificate && after.Proxy != nil && strings.HasPrefix(after.Proxy.String(), "https://") {
+		changes = append(changes, "the certificate of the target is checked")
+	}
+	if before.Enabled && !after.Enabled {
+		changes = append(changes, "the site is disabled")
+	}
+	return strings.Join(changes, "; ")
+}
+
+// newNames returns those of after that are not in before.
+func newNames(before, after []ident.Domain) []string {
+	var names []string
+	for _, name := range after {
+		if !slices.Contains(before, name) {
+			names = append(names, name.String())
+		}
+	}
+	return names
+}
+
+// changeSite runs after prepareChange.
+func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
+	site, form, spec, ok, err := s.changedSite(w, r)
+	if !ok {
+		return err
 	}
 	title := "Change " + spec.Domain.String()
 	changed, err := s.Store.UpdateSite(r.Context(), site.ID, versionOf(r), func(spec *api.SiteSpec) { form.fill(spec) },
@@ -461,8 +665,22 @@ func (s *server) deletionOf(ctx context.Context, site store.Site) string {
 	case last > 0:
 		what = "its logs, its system user and its databases " + strings.Join(names[:last], ", ") + " and " + names[last] + " with their users"
 	}
-	return fmt.Sprintf("This deletes the site %s with all files in %s, %s. %s",
-		site.Spec.Domain, path.Join(api.WebDir, site.Spec.Domain.String()), what, s.afterDeletion(ctx, site))
+	text := fmt.Sprintf("This deletes the site %s with all files in %s, %s.", site.Spec.Domain, path.Join(api.WebDir, site.Spec.Domain.String()), what)
+	return text + " " + s.alsoDeleted(ctx, site) + " " + s.afterDeletion(ctx, site)
+}
+
+// alsoDeleted names what else goes with a site.
+func (s *server) alsoDeleted(ctx context.Context, site store.Site) string {
+	cron, keys, err := s.belongings(ctx, site.Spec.Domain)
+	tls, tlsErr := callAgent[api.TLSState](ctx, s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
+	text := fmt.Sprintf("It has %s and %s, which go as well, and so do its certificates.", counted(cron, "cron job"), counted(keys, "SSH key"))
+	if err != nil || tlsErr != nil {
+		return "Its cron jobs, SSH keys and certificates go as well, also a certificate that you have uploaded, whose key you cannot get back from the panel."
+	}
+	if tls.Uploaded != nil {
+		text += " One of them is the certificate that you have uploaded: you cannot get it or its key back from the panel."
+	}
+	return text
 }
 
 // deleteSite runs after prepareDeletion and with a valid code.
@@ -477,6 +695,21 @@ func (s *server) deleteSite(w http.ResponseWriter, r *http.Request) error {
 		return s.renderChangedSettings(w, r, nil)
 	}
 	return s.siteJob(w, r, api.OpSiteDelete, title, site, err)
+}
+
+// acceptTarget asks the agent whether a site can have the target of its spec, and notes at the
+// field of the form why not. present is the one that the site has, which can stay. Without an
+// answer the form is accepted: the agent looks again when it applies the site.
+func (s *server) acceptTarget(ctx context.Context, form *siteForm, spec api.SiteSpec, present *ident.ProxyTarget) bool {
+	if spec.Proxy == nil || present != nil && *present == *spec.Proxy {
+		return true
+	}
+	verdict, err := callAgent[api.TargetVerdict](ctx, s, api.OpSiteCheckTarget, api.SiteTarget{Target: *spec.Proxy})
+	if err != nil || verdict.Refusal == "" {
+		return true
+	}
+	form.Errors["proxy"] = sentence(errors.New(verdict.Refusal))
+	return false
 }
 
 // callAgent asks the agent something for a page, which must not wait for long.

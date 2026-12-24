@@ -34,15 +34,14 @@ import (
 // Two locks order all this. Both are files, because the hook and the commands of
 // root are other processes:
 //
-//   - changeLock is held while the files of a site or of the panel change. The
-//     operations on sites hold it from beginning to end, except for deleting and
-//     restoring one, see backup.go for these and for the locks of backups. Who has to
-//     wait for minutes gives it back meanwhile, see onceFree.
+//   - changeLock is held while the files of a site or of the panel change. Deleting and
+//     restoring a site hold it only for a part of the time, see backup.go for these and
+//     for the locks of backups.
 //   - certbotLock is held while DNS is checked and certbot runs. That can take
-//     minutes, so the loop does it without changeLock.
+//     minutes, for which nobody holds changeLock: commands of root would have to wait.
 //
-// Who needs both takes changeLock first. The loop gives certbotLock back before it
-// takes changeLock.
+// Only the clean-up after a deletion needs both. It takes changeLock first, and does not
+// wait for certbotLock. Everybody else gives certbotLock back before he takes changeLock.
 
 const (
 	// PanelCertificate has the certificate of the panel and its key.
@@ -408,26 +407,24 @@ func (a *Agent) correctUse(ctx context.Context, domain ident.Domain) error {
 var errInterrupted = errors.New("the last change of the site was interrupted, apply it again first")
 
 // useRenewed makes nginx use the certificate that certbot has for a domain, if it
-// does not yet. locked says whether the caller has changeLock.
-func (a *Agent) useRenewed(ctx context.Context, domain ident.Domain, locked bool) error {
+// does not yet. The caller does not have changeLock.
+func (a *Agent) useRenewed(ctx context.Context, domain ident.Domain) error {
 	c, err := a.findCertified(domain)
 	if err != nil || c == nil {
 		return err
 	}
-	if !locked {
-		// Without the lock this is only good for not taking it in vain.
-		if _, due, err := a.newerCertificate(*c); err != nil || !due {
-			return err
-		}
-		release, err := a.acquire(ctx, changeLock)
-		if err != nil {
-			return err
-		}
-		defer release()
-		defer a.begin(domain)()
-		if c, err = a.findCertified(domain); err != nil || c == nil {
-			return err
-		}
+	// Without the lock this is only good for not taking it in vain.
+	if _, due, err := a.newerCertificate(*c); err != nil || !due {
+		return err
+	}
+	release, err := a.acquire(ctx, changeLock)
+	if err != nil {
+		return err
+	}
+	defer release()
+	defer a.begin(domain)()
+	if c, err = a.findCertified(domain); err != nil || c == nil {
+		return err
 	}
 	fresh, due, err := a.newerCertificate(*c)
 	if err != nil || !due {
@@ -462,7 +459,7 @@ func (a *Agent) CertRenewed(ctx context.Context, lineage string) error {
 	if err != nil {
 		return nil
 	}
-	return a.useRenewed(ctx, domain, false)
+	return a.useRenewed(ctx, domain)
 }
 
 // otherServer is a reason of missing. certbot itself would see none to replace the
@@ -643,25 +640,14 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	return err == nil, "", err
 }
 
-var errCertbotBusy = errors.New("another certificate is being ordered")
-
 const certbotBusy = "Another certificate is being ordered right now. This one follows."
 
 // certify gets a certificate for a domain if one is missing and can be had, and
 // has nginx use it. complete reports whether every name is covered; otherwise
-// message says what is in the way. locked says whether the caller has changeLock,
-// and wait how long this may wait for certbotLock.
-func (a *Agent) certify(ctx context.Context, domain ident.Domain, when occasion, locked bool, wait time.Duration, p rpc.Progress) (complete bool, message string, err error) {
-	complete, message, err = a.certifyUnlessBusy(ctx, domain, when, locked, wait, p)
-	if errors.Is(err, errCertbotBusy) {
-		return false, certbotBusy, nil
-	}
-	return complete, message, err
-}
-
-// certifyUnlessBusy is certify, but returns errCertbotBusy if it has not got certbotLock.
-func (a *Agent) certifyUnlessBusy(ctx context.Context, domain ident.Domain, when occasion, locked bool, wait time.Duration, p rpc.Progress) (complete bool, message string, err error) {
-	if err := a.useRenewed(ctx, domain, locked); err != nil {
+// message says what is in the way. The caller does not have changeLock. wait says how long
+// this may wait for certbotLock.
+func (a *Agent) certify(ctx context.Context, domain ident.Domain, when occasion, wait time.Duration, p rpc.Progress) (complete bool, message string, err error) {
+	if err := a.useRenewed(ctx, domain); err != nil {
 		return false, "", err
 	}
 	release, err := a.acquireWithin(ctx, certbotLock, wait)
@@ -669,7 +655,7 @@ func (a *Agent) certifyUnlessBusy(ctx context.Context, domain ident.Domain, when
 		if ctx.Err() != nil {
 			return false, "", ctx.Err()
 		}
-		return false, "", errCertbotBusy
+		return false, certbotBusy, nil
 	}
 	var c *certified
 	ordered, obstacle, err := func() (bool, string, error) {
@@ -690,7 +676,7 @@ func (a *Agent) certifyUnlessBusy(ctx context.Context, domain ident.Domain, when
 		return false, "", err
 	}
 	if ordered {
-		if err := a.useRenewed(ctx, domain, locked); err != nil {
+		if err := a.useRenewed(ctx, domain); err != nil {
 			return false, "", fmt.Errorf("the certificate has arrived but cannot be used yet: %w", err)
 		}
 	}
@@ -729,19 +715,23 @@ func (a *Agent) describe(c certified, obstacle string) (complete bool, message s
 
 const followsByItself = "The panel checks this every 15 minutes and orders the certificate by itself."
 
-// certifyApplied follows up on a change of a site. A certificate never makes that
-// fail: the site has another one.
-func (a *Agent) certifyApplied(ctx context.Context, spec api.SiteSpec, p rpc.Progress) {
-	// An earlier change of certificates may have been cut off.
+// repeatCertificates finishes a change of the certificates of a site that was cut off. The
+// caller has changeLock.
+func (a *Agent) repeatCertificates(ctx context.Context, spec api.SiteSpec) {
 	if kind, err := a.unfinished(tlsMarker(spec.Domain)); err == nil && kind != "" {
 		if err := a.useCertificates(ctx, spec); err != nil {
 			slog.Error("cannot repeat the change of certificates", "site", spec.Domain.String(), "error", err)
 		}
 	}
+}
+
+// certifyApplied follows up on a change of a site. A certificate never makes that
+// fail: the site has another one. The caller does not have changeLock.
+func (a *Agent) certifyApplied(ctx context.Context, spec api.SiteSpec, p rpc.Progress) {
 	if spec.TLS.Mode != api.TLSLetsEncrypt {
 		return
 	}
-	complete, message, err := a.certify(ctx, spec.Domain, afterward, true, applyLockWait, p)
+	complete, message, err := a.certify(ctx, spec.Domain, afterward, applyLockWait, p)
 	switch {
 	case err != nil:
 		slog.Error("no certificate", "site", spec.Domain.String(), "error", err)
@@ -773,45 +763,20 @@ func reason(err error) string {
 	return "the reason is in the log of the agent"
 }
 
-// issueTLS implements api.OpTLSIssue.
+// issueTLS implements api.OpTLSIssue. It takes changeLock itself, and not for the time that
+// certbot needs.
 func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (struct{}, error) {
-	return onceFree(a, issueLockWait, func(ctx context.Context) error {
+	spec, err := onceFree(a, issueLockWait, func(ctx context.Context) error {
 		release, err := a.acquire(ctx, certbotLock)
 		if err == nil {
 			release() // changeLock comes first
 		}
 		return err
-	}, a.orderTLS)(ctx, ref, p)
-}
-
-// orderTLS is issueTLS for a caller with changeLock. It does not wait for certbotLock.
-func (a *Agent) orderTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (struct{}, error) {
-	name := ref.Domain.String()
-	if len(name) > api.MaxSiteDomain {
-		return struct{}{}, rpc.Conflict("there is no site " + name)
-	}
-	spec, err := a.loadSpec(specPath(ref.Domain))
-	switch {
-	case err != nil:
-		return struct{}{}, err
-	case spec == nil:
-		return struct{}{}, rpc.Conflict("there is no site " + name)
-	case spec.TLS.Mode != api.TLSLetsEncrypt:
-		return struct{}{}, rpc.Conflict(name + " does not use Let's Encrypt")
-	}
-	if err := a.checkRestored(ctx, ref.Domain); err != nil {
+	}, a.prepareOrder)(ctx, ref, p)
+	if err != nil {
 		return struct{}{}, err
 	}
-	defer a.begin(ref.Domain)()
-	// Let's Encrypt asks it for the proof.
-	if err := a.startNginx(ctx, p); err != nil {
-		return struct{}{}, err
-	}
-	complete, message, err := a.certifyUnlessBusy(ctx, ref.Domain, askedFor, true, lockPoll, p)
-	if errors.Is(err, errCertbotBusy) {
-		p("Waiting until another certificate is ordered")
-		return struct{}{}, occupied{rpc.Conflict(certbotBusy)}
-	}
+	complete, message, err := a.certify(ctx, ref.Domain, askedFor, issueLockWait, p)
 	if err != nil {
 		return struct{}{}, rpc.Failed("There is no new certificate: "+reason(err), err)
 	}
@@ -819,7 +784,7 @@ func (a *Agent) orderTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (
 	if err != nil {
 		return struct{}{}, err
 	}
-	cert := a.trusted(certified{domain: ref.Domain, site: spec})
+	cert := a.trusted(certified{domain: ref.Domain, site: &spec})
 	if !complete && (cert == nil || r.Error != "") {
 		return struct{}{}, rpc.Conflict(message)
 	}
@@ -827,36 +792,82 @@ func (a *Agent) orderTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (
 	return struct{}{}, nil
 }
 
-// uploadTLS implements api.OpTLSUpload.
-func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress) (api.TLSUploaded, error) {
+// prepareOrder makes sure that a site can get a certificate from Let's Encrypt, and returns
+// its spec.
+func (a *Agent) prepareOrder(ctx context.Context, ref api.SiteRef, p rpc.Progress) (api.SiteSpec, error) {
+	name := ref.Domain.String()
+	if len(name) > api.MaxSiteDomain {
+		return api.SiteSpec{}, rpc.Conflict("there is no site " + name)
+	}
+	spec, err := a.loadSpec(specPath(ref.Domain))
+	switch {
+	case err != nil:
+		return api.SiteSpec{}, err
+	case spec == nil:
+		return api.SiteSpec{}, rpc.Conflict("there is no site " + name)
+	case spec.TLS.Mode != api.TLSLetsEncrypt:
+		return api.SiteSpec{}, rpc.Conflict(name + " does not use Let's Encrypt")
+	}
+	if err := a.checkRestored(ctx, ref.Domain); err != nil {
+		return api.SiteSpec{}, err
+	}
+	// Whoever leaves while another order is at work wants none any more.
+	release, err := a.acquireWithin(ctx, certbotLock, lockPoll)
+	if err != nil {
+		p("Waiting until another certificate is ordered")
+		return api.SiteSpec{}, occupied{rpc.Conflict(certbotBusy)}
+	}
+	release()
+	defer a.begin(ref.Domain)()
+	// Let's Encrypt asks it for the proof.
+	return *spec, a.startNginx(ctx, p)
+}
+
+// readUpload checks a certificate for a site without changing anything. The result says why it
+// is refused, or describes it. An error is about the site or the server.
+func (a *Agent) readUpload(ctx context.Context, req api.TLSUpload) (spec *api.SiteSpec, up uploaded, res api.TLSUploaded, err error) {
 	name := req.Domain.String()
 	if len(name) > api.MaxSiteDomain {
-		return api.TLSUploaded{}, rpc.Conflict("there is no site " + name)
+		return nil, up, res, rpc.Conflict("there is no site " + name)
 	}
-	spec, err := a.loadSpec(specPath(req.Domain))
-	if err != nil {
-		return api.TLSUploaded{}, err
+	if spec, err = a.loadSpec(specPath(req.Domain)); err != nil {
+		return nil, up, res, err
 	}
 	if spec == nil {
-		return api.TLSUploaded{}, rpc.Conflict("there is no site " + name)
+		return nil, up, res, rpc.Conflict("there is no site " + name)
 	}
 	if kind, err := a.unfinished(name); err != nil {
-		return api.TLSUploaded{}, err
+		return nil, up, res, err
 	} else if kind != "" {
-		return api.TLSUploaded{}, rpc.Conflict(errInterrupted.Error())
+		return nil, up, res, rpc.Conflict(errInterrupted.Error())
 	}
 	if err := a.checkRestored(ctx, req.Domain); err != nil {
-		return api.TLSUploaded{}, err
+		return nil, up, res, err
 	}
 	// The panel does not offer the form then. This is for a page that is still open.
 	if blocked, err := a.uploadsBlocked(); err != nil {
-		return api.TLSUploaded{}, err
+		return nil, up, res, err
 	} else if blocked != "" {
-		return api.TLSUploaded{}, rpc.Conflict(blocked)
+		return nil, up, res, rpc.Conflict(blocked)
 	}
 	up, refused := readCertificate(req.Certificate, req.Key, name, a.now())
 	if refused != nil {
-		return api.TLSUploaded{Field: refused.field, Refusal: refused.reason}, nil
+		return spec, up, api.TLSUploaded{Field: refused.field, Refusal: refused.reason}, nil
+	}
+	return spec, up, api.TLSUploaded{Certificate: describeCertificate(api.TLSCustom, up.leaf)}, nil
+}
+
+// checkTLS implements api.OpTLSCheck.
+func (a *Agent) checkTLS(ctx context.Context, req api.TLSUpload, _ rpc.Progress) (api.TLSUploaded, error) {
+	_, _, res, err := a.readUpload(ctx, req)
+	return res, err
+}
+
+// uploadTLS implements api.OpTLSUpload.
+func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress) (api.TLSUploaded, error) {
+	spec, up, res, err := a.readUpload(ctx, req)
+	if err != nil || res.Refusal != "" {
+		return res, err
 	}
 	defer a.begin(req.Domain)()
 	spec.TLS.Mode = api.TLSCustom
@@ -872,7 +883,7 @@ func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress
 	if err := a.useCertificates(ctx, *spec, file{path: customPath(req.Domain), data: up.pem, mode: 0o600}, record); err != nil {
 		return api.TLSUploaded{}, err
 	}
-	return api.TLSUploaded{Certificate: describeCertificate(api.TLSCustom, up.leaf)}, nil
+	return res, nil
 }
 
 // tlsStatus implements api.OpTLSStatus.
@@ -986,7 +997,7 @@ func (a *Agent) tendCertificate(ctx context.Context, domain ident.Domain) {
 }
 
 func (a *Agent) keepCertificate(ctx context.Context, domain ident.Domain) (complete bool, message string, err error) {
-	if err := a.useRenewed(ctx, domain, false); err != nil {
+	if err := a.useRenewed(ctx, domain); err != nil {
 		return false, "", err
 	}
 	c, err := a.findCertified(domain)
@@ -1005,7 +1016,7 @@ func (a *Agent) keepCertificate(ctx context.Context, domain ident.Domain) (compl
 	}
 	// Whoever waits for the lock gets it between two sites.
 	time.Sleep(4 * lockPoll)
-	return a.certify(ctx, domain, byItself, false, issueLockWait, func(string) {})
+	return a.certify(ctx, domain, byItself, issueLockWait, func(string) {})
 }
 
 // sweep deletes what is left of sites that are gone, and of the previous domain of
@@ -1118,7 +1129,7 @@ func (a *Agent) certifyPanel(ctx context.Context, p rpc.Progress) (complete bool
 	if setup.Domain == (ident.Domain{}) {
 		return false, "The panel has no domain, and Let's Encrypt has no certificate for an address.", nil
 	}
-	return a.certify(ctx, setup.Domain, afterward, false, issueLockWait, p)
+	return a.certify(ctx, setup.Domain, afterward, issueLockWait, p)
 }
 
 // CertifyPanel gets a certificate from Let's Encrypt for the domain in SetupPath,

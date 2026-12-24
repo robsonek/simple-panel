@@ -186,7 +186,7 @@ func (s *tlsServer) wantOrders(what string, want ...string) {
 func (s *tlsServer) applied(spec api.SiteSpec) string {
 	s.t.Helper()
 	var log []string
-	if _, err := s.applySite(s.t.Context(), spec, func(m string) { log = append(log, m) }); err != nil {
+	if _, err := s.applyCertified(s.t.Context(), spec, func(m string) { log = append(log, m) }); err != nil {
 		s.t.Fatal(err)
 	}
 	return strings.Join(log, "\n")
@@ -863,7 +863,7 @@ func TestOrderCutOffCounts(t *testing.T) {
 		func() {
 			defer func() { recover() }()
 			s.during = func() { panic("killed") }
-			s.applySite(t.Context(), spec, func(string) {})
+			s.applyCertified(t.Context(), spec, func(string) {})
 		}()
 	}
 	s.during = nil
@@ -943,7 +943,7 @@ func TestChangeThatWasCutOffIsReadAgain(t *testing.T) {
 				}
 			}
 		}
-		s.applySite(t.Context(), spec, func(string) {})
+		s.applyCertified(t.Context(), spec, func(string) {})
 	}()
 	s.before = nil
 	s.reset()
@@ -1567,5 +1567,68 @@ func TestCertificatesAndAStoppedNginx(t *testing.T) {
 	s.reset()
 	if up, err := s.uploadTLS(t.Context(), upload, func(string) {}); err != nil || up.Refusal != "" || !started() {
 		t.Errorf("an upload: %+v, %v, ran %q", up, err, s.lines())
+	}
+}
+
+// certbot can need minutes, for which a command of root must not have to wait.
+func TestTheLockIsFreeWhileCertbotRuns(t *testing.T) {
+	s := newTLS(t)
+	s.running[nginxService] = true
+	s.records["a.test"] = ownAddress
+	calls := 0
+	s.during = func() {
+		calls++
+		release, err := s.acquireWithin(t.Context(), changeLock, 50*time.Millisecond)
+		if err != nil {
+			t.Errorf("while certbot runs, nobody can change anything: %v", err)
+			return
+		}
+		release()
+	}
+	spec := leSite(t, "a.test")
+	s.applied(spec)
+	s.life = time.Hour // the next order gets another one
+	s.time = s.time.Add(80 * 24 * time.Hour)
+	if _, err := s.issue(spec); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Errorf("certbot ran %d times, want 2", calls)
+	}
+	if use := s.chooseCertificate(spec); sourceOf(use.path) != api.TLSLetsEncrypt || !strings.Contains(s.read(vhostPath(spec.Domain)), use.path) {
+		t.Errorf("the site uses %+v", use)
+	}
+}
+
+// A mistake is found without an upload, in the same words.
+func TestCheckingACertificateChangesNothing(t *testing.T) {
+	s := newTLS(t)
+	s.running[nginxService] = true
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	chain, key := s.ca.issue(-time.Hour, 24*time.Hour, "a.test")
+	other, _ := s.ca.issue(-time.Hour, 24*time.Hour, "b.test")
+	s.reset()
+	before := s.snapshot()
+	for name, req := range map[string]api.TLSUpload{
+		"good":           {Domain: spec.Domain, Certificate: chain, Key: key},
+		"another domain": {Domain: spec.Domain, Certificate: other, Key: key},
+		"nonsense":       {Domain: spec.Domain, Certificate: "x", Key: "x"},
+	} {
+		res, err := s.checkTLS(t.Context(), req, nil)
+		if err != nil || (res.Refusal == "") != (name == "good") {
+			t.Errorf("%s: %+v, %v", name, res, err)
+		}
+		if name != "good" {
+			if up, err := s.uploadTLS(t.Context(), req, func(string) {}); err != nil || up.Refusal != res.Refusal || up.Field != res.Field {
+				t.Errorf("%s: the upload says %+v, %v, the check %+v", name, up, err, res)
+			}
+		}
+	}
+	if !maps.Equal(before, s.snapshot()) || len(s.lines()) > 0 {
+		t.Errorf("something was changed, ran %q", s.lines())
+	}
+	if _, err := s.checkTLS(t.Context(), api.TLSUpload{Domain: domain(t, "none.test"), Certificate: chain, Key: key}, nil); err == nil {
+		t.Error("a site that does not exist")
 	}
 }

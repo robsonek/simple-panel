@@ -5,6 +5,7 @@
 {{$tab := .Tab -}}
 {{with $tab.Wait}}<div hx-get="{{.}}" hx-trigger="every 2s" hx-swap="none"></div>{{end}}
 {{with $tab.Locked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{if not .Spec.Enabled}}{{template "alert" (args "kind" "warning" "text" "The site is disabled, but its SSH keys still let people in, open sessions go on, and so do tunnels to MariaDB. Delete the keys to end that.")}}{{end}}
 {{with $tab.Problem}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}
 {{with $tab.Unknown}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
 {{with $tab.Pending -}}
@@ -17,10 +18,9 @@
   {{with .Message}}<p class="message">{{.}}</p>{{end}}
   {{- else}}{{if $tab.Repairable -}}
   <p>Something that the panel has set up for SSH was changed on the server. Applying the keys puts it right.</p>
-  {{- else if not $tab.Extra -}}
+  {{- else -}}
   <p>Some of these keys are not on the server.</p>
   {{- end}}{{end}}
-  {{with $tab.Extra}}<p><strong>The server still lets in {{.}} {{if eq . 1}}key that is{{else}}keys that are{{end}} not in the list below.</strong></p>{{end}}
   <form method="post" action="/sites/{{.ID}}/ssh/apply">
     <input type="hidden" name="ssh_version" value="{{$tab.Version}}">
     <button class="btn">Apply the SSH keys again</button>
@@ -30,7 +30,7 @@
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
     <h2 id="list-title">SSH keys</h2>
-    <p class="mb-0">{{if $tab.Keys}}Whoever has one of these keys can log in as <code>{{.Spec.User}}</code>, change all files of the site and run programs. There are no passwords.{{else}}This site has no SSH key, so nobody can log in as its user <code>{{.Spec.User}}</code>.{{end}}</p>
+    <p class="mb-0">{{if $tab.Keys}}Whoever has one of these keys can log in as <code>{{.Spec.User}}</code>, change all files of the site and run programs. There are no passwords.{{else if $tab.Unlisted}}The panel knows no SSH key of this site, but the server lets some in, see below.{{else if $tab.Unknown}}The panel knows no SSH key of this site.{{else}}This site has no SSH key, so nobody can log in as its user <code>{{.Spec.User}}</code>.{{end}}</p>
   </div>
   {{if $tab.Keys -}}
   <ul class="entries">
@@ -55,6 +55,33 @@
   </ul>
   {{- end}}
 </section>
+{{if $tab.Unlisted -}}
+<section class="card form-card mb-3" aria-labelledby="unlisted-title">
+  <div class="card-body">
+    <h2 id="unlisted-title">Only on the server</h2>
+    <p class="mb-0"><strong>The server also lets in {{if eq (len $tab.Unlisted) 1}}a key that the panel does not know.{{else}}{{len $tab.Unlisted}} keys that the panel does not know.{{end}}</strong> This happens if the panel was installed again, if a deletion did not finish, or if somebody has added a key on the server. The panel leaves {{if eq (len $tab.Unlisted) 1}}it{{else}}them{{end}} alone until you delete {{if eq (len $tab.Unlisted) 1}}it{{else}}them{{end}} here.</p>
+  </div>
+  <ul class="entries">
+    {{range $tab.Unlisted -}}
+    <li>
+      <strong class="entry-title">{{.Name}}</strong>
+      <dl class="facts">
+        <div><dt>Fingerprint</dt><dd><code>{{.ID}}</code></dd></div>
+      </dl>
+      <div class="entry-actions">
+        <form method="post" action="/sites/{{$site.ID}}/ssh/unlisted/delete">
+          <fieldset{{if $tab.Locked}} disabled{{end}}>
+            <input type="hidden" name="ssh_version" value="{{$tab.Version}}">
+            <input type="hidden" name="key" value="{{.ID}}">
+            <button class="btn btn-sm">Delete<span class="visually-hidden">: {{.Name}}</span></button>
+          </fieldset>
+        </form>
+      </div>
+    </li>
+    {{end -}}
+  </ul>
+</section>
+{{- end}}
 {{if $tab.Full -}}
 <div class="form-card">{{template "alert" (args "kind" "info" "text" "This site has 50 keys, the most it can have. Delete one to add another.")}}</div>
 {{- end}}
@@ -69,7 +96,8 @@
       "hint" "The content of the .pub file, one line. On your computer, ssh-keygen -t ed25519 makes a new pair; the public key is then in ~/.ssh/id_ed25519.pub.")}}
     {{template "field" (args "name" "key_name" "label" "Name" "value" $tab.Form.Name "maxlength" 64 "autocomplete" "off" "optional" true "error" $tab.Form.Errors.key_name
       "hint" "Whose key it is, or of which computer. Without one, the comment at the end of the key is used.")}}
-    <div><button class="btn btn-primary">Add</button></div>
+    <p>You confirm the next step with a code.</p>
+    <div><button class="btn btn-primary">Continue</button></div>
   </section>
 </fieldset>
 </form>

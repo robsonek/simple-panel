@@ -6,8 +6,8 @@ import "github.com/robsonek/simple-panel/internal/ident"
 // apart from the processes and files of other sites. There are no passwords, so a
 // site without a key has no access.
 const (
-	// OpSSHKeysApply takes an SSHKeysApply with all keys of a site, and removes
-	// the others. If one is removed, open sessions of the site end: nobody knows
+	// OpSSHKeysApply takes an SSHKeysApply with all keys of a site that the panel knows,
+	// and removes those that it names. If one is removed, open sessions of the site end: nobody knows
 	// which of them it had opened.
 	OpSSHKeysApply = "sshkeys.apply"
 
@@ -24,16 +24,26 @@ type SSHKey struct {
 	Key  ident.SSHKey // its comment is ignored
 }
 
-// SSHKeysApply has all keys of a site.
+// SSHKeysApply has all keys of a site that the panel knows. The server can have more, for
+// example from before the panel was installed again. Those stay unless Remove names them.
 type SSHKeysApply struct {
 	Site ident.Domain
 	User ident.SiteUser // ident.DeriveSiteUser(Site)
 	Keys []SSHKey       // at most MaxSSHKeys, each only once
+	// Remove has the PresentKey.ID of keys that go, if they are there. It must be there even if
+	// it is empty: a request of an earlier version has none, and meant that all others go.
+	Remove []string
+}
+
+// PresentKey is a key that the server accepts.
+type PresentKey struct {
+	ID   string // its fingerprint, see ident.SSHKey, or something else for a line that is no key
+	Name string // the end of the line, or what is special about it
 }
 
 // SSHKeysStatus describes the SSH access of a site as it is on the server.
 type SSHKeysStatus struct {
-	Fingerprints []string // of the keys that the server accepts, see ident.SSHKey
+	Keys []PresentKey // that the server accepts
 	// Problem says why nobody can log in although there are keys, or from where
 	// only, and what to do about it. Otherwise it is empty.
 	Problem string

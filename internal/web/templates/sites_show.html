@@ -61,6 +61,8 @@
   {{end -}}
 </ul>
 {{- end}}
+{{range .Warnings}}<div class="alert alert-warning message" role="status">{{.}}</div>
+{{end -}}
 {{with .Repair -}}
 <form class="message" method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">Apply the settings again</button></form>
 {{- end}}

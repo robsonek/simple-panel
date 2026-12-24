@@ -20,6 +20,9 @@ const (
 	// whole request has a minute.
 	uploadTimeout = 30 * time.Second
 
+	// uploadCheckTimeout is for the agent to read a certificate, which waits for nobody.
+	uploadCheckTimeout = 5 * time.Second
+
 	expiresSoon = 14 * day
 )
 
@@ -84,17 +87,18 @@ func summarizeTLS(state api.TLSState, err error, now time.Time) tlsSummary {
 
 // tlsTab is the data of the Certificate tab.
 type tlsTab struct {
-	Summary  tlsSummary
-	State    api.TLSState
-	Uploaded bool // a moment ago
-	Mode     string
-	Modes    []tlsMode
-	Errors   map[string]string // by field
-	Typed    string            // the certificate of an upload that was refused
-	Unstored bool              // the server uses an uploaded certificate, but the settings do not say so
-	Resend   bool              // the forms can be sent again although a job runs
-	Locked   string            // why the forms cannot be used, see lockReason
-	Blocked  string            // why nothing can be uploaded
+	Summary   tlsSummary
+	State     api.TLSState
+	Uploaded  bool // a moment ago
+	Mode      string
+	Modes     []tlsMode
+	Errors    map[string]string // by field
+	Typed     string            // the certificate of an upload that was refused
+	CodeError string            // of the code in that form
+	Unstored  bool              // the server uses an uploaded certificate, but the settings do not say so
+	Resend    bool              // the forms can be sent again although a job runs
+	Locked    string            // why the forms cannot be used, see lockReason
+	Blocked   string            // why nothing can be uploaded
 }
 
 // InUse reports whether the site really has the uploaded certificate: its nginx file can
@@ -226,9 +230,68 @@ func (s *server) storeTLSMode(r *http.Request, site store.Site, mode tlsMode) (t
 	return title, changed, err
 }
 
-// uploadCertificate gives a certificate and its key to the agent, directly: what
-// goes through the job queue is stored. The key is never shown, stored or logged
-// here, and has to be entered again after any mistake.
+// typedCertificate returns the certificate of an upload, to be shown again.
+func typedCertificate(r *http.Request) string {
+	typed := r.PostForm.Get("certificate")
+	// People also paste the key here.
+	if strings.Contains(typed, "CERTIFICATE") && !strings.Contains(typed, "PRIVATE") {
+		return typed
+	}
+	return ""
+}
+
+// prepareUpload checks everything about an upload except the code, and whether nginx takes the
+// certificate, which only the upload itself finds out. The form says what happens.
+func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return "", false, err
+	}
+	tab := tlsTab{Typed: typedCertificate(r), Errors: map[string]string{}}
+	if refused, err := s.refuseTLSForm(w, r, site, tab); refused || err != nil {
+		return "", false, err
+	}
+	for field, missing := range map[string]string{"certificate": "Paste the certificate.", "key": "Paste the private key."} {
+		if strings.TrimSpace(r.PostForm.Get(field)) == "" {
+			tab.Errors[field] = missing
+		}
+	}
+	if len(tab.Errors) > 0 {
+		return "", false, s.renderTLS(w, r, http.StatusUnprocessableEntity, site, "", tab)
+	}
+	upload := api.TLSUpload{Domain: site.Spec.Domain, Certificate: r.PostForm.Get("certificate"), Key: r.PostForm.Get("key")}
+	res, err := callAgentWithin[api.TLSUploaded](r.Context(), s, uploadCheckTimeout, api.OpTLSCheck, upload)
+	var reported *rpc.Error
+	refused := func(status int, notice string) (string, bool, error) {
+		s.audit(r, visitOf(r).session.Login, api.OpTLSUpload, site.Spec.Domain.String(), "refused")
+		return "", false, s.renderTLS(w, r, status, site, notice, tab)
+	}
+	switch {
+	case errors.As(err, &reported):
+		return refused(http.StatusUnprocessableEntity, "The certificate was not accepted, and nothing was changed. Your code was not used. "+sentence(errors.New(reported.Message)))
+	case err != nil:
+		return "", false, s.renderTLS(w, r, http.StatusServiceUnavailable, site, "The server agent did not answer, so the certificate could not be checked and nothing was changed. Your code was not used. Try again in a moment.", tab)
+	case res.Refusal != "":
+		tab.Errors = map[string]string{res.Field: res.Refusal}
+		return refused(http.StatusUnprocessableEntity, "")
+	}
+	return "This uploads a certificate for " + site.Spec.Domain.String() + ".", true, nil
+}
+
+// askUploadAgain shows the form again if the code is missing or wrong.
+func (s *server) askUploadAgain(w http.ResponseWriter, r *http.Request, status int, codeError string) error {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return err
+	}
+	return s.renderTLS(w, r, status, site, "", tlsTab{
+		Typed: typedCertificate(r), CodeError: codeError, Errors: map[string]string{"key": "Paste the private key again."},
+	})
+}
+
+// uploadCertificate runs after prepareUpload and with a valid code. It gives a certificate and
+// its key to the agent, directly: what goes through the job queue is stored. The key is never
+// shown, stored or logged here, and has to be entered again after any mistake.
 func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error {
 	site, err := s.siteOf(r)
 	if err != nil {
@@ -236,11 +299,7 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 	}
 	upload := api.TLSUpload{Domain: site.Spec.Domain, Certificate: r.PostForm.Get("certificate"), Key: r.PostForm.Get("key")}
 	r.PostForm.Del("key")
-	var tab tlsTab
-	// People also paste the key here.
-	if strings.Contains(upload.Certificate, "CERTIFICATE") && !strings.Contains(upload.Certificate, "PRIVATE") {
-		tab.Typed = upload.Certificate
-	}
+	tab := tlsTab{Typed: typedCertificate(r)}
 	if refused, err := s.refuseTLSForm(w, r, site, tab); refused || err != nil {
 		return err
 	}

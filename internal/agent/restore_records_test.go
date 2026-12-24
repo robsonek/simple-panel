@@ -194,7 +194,7 @@ func TestRestoredKeysWaitForTheSSHServer(t *testing.T) {
 	if s.shells[spec.User.String()] == sshShell {
 		t.Error("the site has a shell")
 	}
-	if status := s.keysStatus(spec); !slices.Equal(status.Fingerprints, []string{key.Key.Fingerprint()}) || status.Problem == "" {
+	if status := s.keysStatus(spec); !slices.Equal(status.Keys, []api.PresentKey{{ID: key.Key.Fingerprint(), Name: "laptop"}}) || status.Problem == "" {
 		t.Errorf("status %+v", status)
 	}
 	record2, ok, err := s.siteSettings(spec.Domain)
@@ -207,6 +207,21 @@ func TestRestoredKeysWaitForTheSSHServer(t *testing.T) {
 	s.watchSSH(t.Context())
 	if s.shells[spec.User.String()] != sshShell {
 		t.Errorf("the site has the shell %q", s.shells[spec.User.String()])
+	}
+}
+
+// Root may have added a line that the panel cannot store. That is no reason to go without a
+// backup or to leave the site out of the panel.
+func TestKeysWrittenByHandDoNotStopABackup(t *testing.T) {
+	s := newSSHServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyKeys(spec, siteKey(t, "laptop", keyOfOla))
+	path := sshKeysPath(spec.User.String())
+	s.write(path, s.read(path)+"no-pty "+keyOfJan+"\n"+keyOfOla+" again\n")
+	record, ok, err := s.siteSettings(spec.Domain)
+	if err != nil || !ok || len(record.SSHKeys) != 1 || record.SSHKeys[0].Name != "laptop" {
+		t.Errorf("%+v, %v, %v", record.SSHKeys, ok, err)
 	}
 }
 

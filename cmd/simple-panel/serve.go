@@ -14,6 +14,7 @@ import (
 	"os/user"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -100,14 +101,12 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	worker := make(chan struct{})
-	go func() {
-		defer close(worker)
-		queue.Run(ctx)
-	}()
+	var background sync.WaitGroup
+	background.Go(func() { queue.Run(ctx) })
+	background.Go(func() { db.KeepTidy(ctx, log) })
 	defer func() {
 		cancel()
-		<-worker
+		background.Wait()
 	}()
 
 	handler, finish := web.New(web.Deps{

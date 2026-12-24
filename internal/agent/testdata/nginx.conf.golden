@@ -64,6 +64,16 @@ http {
     limit_conn_zone $client_network zone=visitors:10m;
     limit_conn_status 503;
 
+    # Requests with a password. nginx computes a slow hash for each of them, whether the
+    # password is right or not, and serves nobody else meanwhile. See the virtual hosts of
+    # the sites that ask for one. This status also counts for limits of your own.
+    map $http_authorization $password_visitor {
+        default $limited_visitor;
+        ""      "";
+    }
+    limit_req_zone $password_visitor zone=site_passwords:10m rate=50r/s;
+    limit_req_status 429;
+
     gzip on;
     gzip_vary on;
     gzip_proxied any;

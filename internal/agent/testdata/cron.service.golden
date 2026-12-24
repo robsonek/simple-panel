@@ -32,6 +32,9 @@ SocketBindDeny=1-65535
 # As for nginx: here clouds hand out the secrets of the server to whoever asks.
 IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254/128
 OOMScoreAdjust=500
+# Each connection takes one, so no process can hold all ports that the kernel gives away by
+# itself. ssh-session.sh has the same number.
+LimitNOFILE=1024:16384
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/www/a.test /var/log/simple-panel/sites/a.test

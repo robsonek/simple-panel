@@ -95,12 +95,17 @@ func importCronJobs(ctx context.Context, tx *sql.Tx, siteID int64, record api.Si
 		}
 		renumber = renumber || taken
 	}
+	remove := []int64{}
 	for _, job := range record.CronJobs {
 		if renumber {
-			job.ID = 0
+			remove = append(remove, job.ID)
+			var err error
+			if job.ID, err = nextCronID(ctx, tx, now); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO cron_jobs (id, site_id, schedule, command, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-			nullID(job.ID), siteID, job.Schedule.String(), job.Command, job.Enabled, millis(now)); err != nil {
+			job.ID, siteID, job.Schedule.String(), job.Command, job.Enabled, millis(now)); err != nil {
 			return err
 		}
 	}
@@ -111,7 +116,7 @@ func importCronJobs(ctx context.Context, tx *sql.Tx, siteID int64, record api.Si
 	if err != nil {
 		return err
 	}
-	payload, err := json.Marshal(api.CronApply{Site: record.Spec.Domain, User: record.Spec.User, Jobs: jobs})
+	payload, err := json.Marshal(api.CronApply{Site: record.Spec.Domain, User: record.Spec.User, Jobs: jobs, Remove: remove})
 	if err != nil {
 		return err
 	}

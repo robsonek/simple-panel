@@ -38,7 +38,7 @@ func newAccessPanel(t *testing.T) *accessPanel {
 		defer p.mu.Unlock()
 		switch op {
 		case api.OpSiteStatus:
-			return api.SiteState{Exists: true}, nil
+			return p.siteState(req), nil
 		case api.OpSiteCloudflare:
 			return p.names, p.namesErr
 		case api.OpTLSStatus:
@@ -87,6 +87,9 @@ func TestAccessSettings(t *testing.T) {
 	wantText(t, "the tab", page, "Redirects", "HTTP/3", "Cloudflare", "Blocked addresses", "Password", "www.a.example")
 	res := p.save(page, "redirects", "/old /new\n\n  /shop   https://shop.example.com/  302\n", "main_domain_only", "on", "http3", "on",
 		"blocked", "192.0.2.7, 198.51.100.9/24\n2001:DB8::/32 192.0.2.7")
+	wantText(t, "the question", res, "Whoever opens /old is sent to /new (301).", "Whoever opens /shop is sent to https://shop.example.com/ (302), which is not under a.example.",
+		"The form also changes: all other names redirect to the domain: on; HTTP/3: on; blocked addresses added: 192.0.2.7, 198.51.100.0/24, 2001:db8::/32.")
+	res = p.confirm(res)
 	if res.StatusCode != 303 {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
@@ -121,7 +124,9 @@ func TestAccessSettings(t *testing.T) {
 	if changes := p.changes(); len(changes) != 2 || !strings.HasSuffix(changes[1], "| no difference") {
 		t.Errorf("audit log %q", changes)
 	}
-	if res := p.save(p.get(p.path), "redirects", "/shop https://shop.example.com/ 301", "blocked", "", "http3", "-", "main_domain_only", "-"); res.StatusCode != 303 {
+	res = p.save(p.get(p.path), "redirects", "/shop https://shop.example.com/ 301", "blocked", "", "http3", "-", "main_domain_only", "-")
+	wantText(t, "the question", res, "These are no longer blocked: 192.0.2.7, 198.51.100.0/24, 2001:db8::/32.", "/shop is sent", "The form also changes: redirects removed: /old to /new (301), /shop to https://shop.example.com/ (302); all other names redirect to the domain: off; HTTP/3: off.")
+	if res := p.confirm(res); res.StatusCode != 303 {
 		t.Fatal(res.StatusCode)
 	}
 	want = "redirects added: /shop to https://shop.example.com/ (301); redirects removed: /old to /new (301), /shop to https://shop.example.com/ (302); all other names redirect to the domain: off; HTTP/3: off; blocked addresses removed: 192.0.2.7, 198.51.100.0/24, 2001:db8::/32"
@@ -136,7 +141,7 @@ func TestAccessSettings(t *testing.T) {
 // A redirect that leads to another site leads to this one once that name is an alias.
 func TestAliasesThatMakeARedirectLeadToItself(t *testing.T) {
 	p := newAccessPanel(t)
-	if res := p.save(p.get(p.path), "redirects", "/shop https://shop.example/shop\n/old https://shop.example/new"); res.StatusCode != 303 {
+	if res := p.confirm(p.save(p.get(p.path), "redirects", "/shop https://shop.example/shop\n/old https://shop.example/new")); res.StatusCode != 303 {
 		t.Fatal(res.StatusCode)
 	}
 	p.finish(store.JobSucceeded, "")
@@ -152,7 +157,7 @@ func TestAliasesThatMakeARedirectLeadToItself(t *testing.T) {
 	if p.jobs() != jobs || fmt.Sprint(p.site().Spec) != fmt.Sprint(before.Spec) {
 		t.Errorf("saved: %+v", p.site().Spec)
 	}
-	if res := p.save(p.get(p.path), "redirects", "/old https://shop.example/new\n/new /old"); res.StatusCode != 303 {
+	if res := p.confirmed(p.get(p.path), p.path, "redirects", "/old https://shop.example/new\n/new /old"); res.StatusCode != 303 {
 		t.Fatal(res.StatusCode)
 	}
 	p.finish(store.JobSucceeded, "")
@@ -163,7 +168,7 @@ func TestAliasesThatMakeARedirectLeadToItself(t *testing.T) {
 		t.Fatal(res.StatusCode)
 	}
 	p.finish(store.JobSucceeded, "")
-	if res := p.change(p.get(settings), settings, "aliases", "shop.example"); res.StatusCode != 303 {
+	if res := p.confirmed(p.get(settings), settings, "aliases", "shop.example"); res.StatusCode != 303 {
 		t.Errorf("without it: %d %q", res.StatusCode, res.errorAt("aliases"))
 	}
 }
@@ -206,7 +211,7 @@ func TestAccessErrorsAreAtTheirFieldsAndKeepWhatWasTyped(t *testing.T) {
 func TestAccessConflictKeepsWhatWasTyped(t *testing.T) {
 	p := newAccessPanel(t)
 	mine, other := p.get(p.path), p.get(p.path)
-	if res := p.save(other, "redirects", "/theirs /x", "http3", "on"); res.StatusCode != 303 {
+	if res := p.confirmed(other, p.path, "redirects", "/theirs /x", "http3", "on"); res.StatusCode != 303 {
 		t.Fatal(res.StatusCode)
 	}
 	for _, step := range []string{"during the change", "after it"} {
@@ -229,7 +234,7 @@ func TestAccessConflictKeepsWhatWasTyped(t *testing.T) {
 			if form := res.form(p.path); form.Get("redirects") != "/mine /y" || form.Get("blocked") != "192.0.2.7" || form.Has("http3") {
 				t.Errorf("the form has %q", form)
 			}
-			if res := p.save(res); res.StatusCode != 303 || p.access().Redirects[0].From != "/mine" {
+			if res := p.confirm(p.save(res)); res.StatusCode != 303 || p.access().Redirects[0].From != "/mine" {
 				t.Errorf("sent again: %d %+v", res.StatusCode, p.access())
 			}
 			break
@@ -301,7 +306,12 @@ func TestCloudflareOnlyWarnsIfTheDNSLeadsElsewhere(t *testing.T) {
 	}
 	p.finish(store.JobSucceeded, "")
 
-	p.save(p.get(p.path), "cloudflare_only", "-")
+	res = p.save(p.get(p.path), "cloudflare_only", "-")
+	wantText(t, "the question", res, "Everybody can reach the site directly, past Cloudflare")
+	if strings.Contains(res.text(), "also changes") {
+		t.Errorf("nothing else is changed: %s", res.text())
+	}
+	p.confirm(res)
 	p.finish(store.JobSucceeded, "")
 	p.names = api.CloudflareNames{Unknown: []string{"a.example"}}
 	wantText(t, "the state before", p.get(p.path+"/cloudflare"), "Wait with this until every name of the site leads to Cloudflare. a.example could not be looked up")
@@ -318,7 +328,7 @@ func TestCloudflareOnlyWarnsIfTheDNSLeadsElsewhere(t *testing.T) {
 func TestPasswordOfASite(t *testing.T) {
 	p := newAccessPanel(t)
 	path := p.path + "/password"
-	res := p.change(p.get(p.path), path, "user", "bob", "password", sitePassword)
+	res := p.change(p.get(p.path), path, "user", "bob", "password", sitePassword, codeField, p.code())
 	if res.StatusCode != 303 {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
@@ -337,7 +347,7 @@ func TestPasswordOfASite(t *testing.T) {
 	}
 
 	// Another name keeps the password. So does every other change.
-	if res := p.change(page, path, "user", "eve"); res.StatusCode != 303 || len(p.hashed) != 1 || *p.access().BasicAuth != (api.BasicAuth{User: "eve", Hash: siteHash}) {
+	if res := p.change(page, path, "user", "eve", codeField, p.code()); res.StatusCode != 303 || len(p.hashed) != 1 || *p.access().BasicAuth != (api.BasicAuth{User: "eve", Hash: siteHash}) {
 		t.Errorf("%d, hashed %d, %+v", res.StatusCode, len(p.hashed), p.access().BasicAuth)
 	}
 	p.finish(store.JobSucceeded, "")
@@ -346,7 +356,9 @@ func TestPasswordOfASite(t *testing.T) {
 	}
 	p.finish(store.JobSucceeded, "")
 
-	if res := p.change(p.get(p.path), path+"/delete"); res.StatusCode != 303 || p.access().BasicAuth != nil || !p.access().HTTP3 {
+	res = p.change(p.get(p.path), path+"/delete")
+	wantText(t, "the question", res, "removes the password of a.example", "user name eve", "Everybody on the internet")
+	if res := p.confirm(res); res.StatusCode != 303 || p.access().BasicAuth != nil || !p.access().HTTP3 {
 		t.Errorf("%d %+v", res.StatusCode, p.access())
 	}
 	p.finish(store.JobSucceeded, "")
@@ -381,7 +393,7 @@ func TestPasswordErrors(t *testing.T) {
 	}
 	old := p.get(p.path)
 	p.hashErr = rpc.Failed("the password could not be hashed", nil)
-	res := p.change(old, path, "user", "bob", "password", sitePassword)
+	res := p.change(old, path, "user", "bob", "password", sitePassword, codeField, p.code())
 	if res.StatusCode != 502 || p.jobs() != jobs {
 		t.Errorf("the agent fails: %d", res.StatusCode)
 	}
@@ -406,13 +418,15 @@ func TestPasswordErrors(t *testing.T) {
 func TestSitePasswordStaysSecret(t *testing.T) {
 	p := newAccessPanel(t)
 	path := p.path + "/password"
-	bodies := p.change(p.get(p.path), path, "user", "bob", "password", sitePassword).body
+	bodies := p.change(p.get(p.path), path, "user", "bob", "password", sitePassword).body // without a code
+	bodies += p.change(p.get(p.path), path, "user", "bob", "password", sitePassword, codeField, "123456").body
+	bodies += p.change(p.get(p.path), path, "user", "bob", "password", sitePassword, codeField, p.code()).body
 	bodies += p.get(fmt.Sprintf("/jobs/%d", p.site().Job.ID)).body
 	p.finish(store.JobSucceeded, "")
 	bodies += p.change(p.get(p.path), path, "user", "a:b", "password", sitePassword).body
 	bodies += p.post(path, "version", "1", "user", "bob", "password", sitePassword).body
 	p.hashErr = rpc.Failed("no", nil)
-	bodies += p.change(p.get(p.path), path, "user", "bob", "password", sitePassword).body
+	bodies += p.change(p.get(p.path), path, "user", "bob", "password", sitePassword, codeField, p.code()).body
 	bodies += p.get(p.path).body
 	if strings.Contains(bodies, sitePassword) || strings.Contains(bodies, "$6$") {
 		t.Error("a page has the password or its hash")
@@ -434,7 +448,7 @@ func TestPasswordOverHTTPIsWarnedAbout(t *testing.T) {
 	if strings.Contains(p.get(p.path).text(), warning) {
 		t.Error("a warning without a password")
 	}
-	p.change(p.get(p.path), p.path+"/password", "user", "bob", "password", sitePassword)
+	p.change(p.get(p.path), p.path+"/password", "user", "bob", "password", sitePassword, codeField, p.code())
 	p.finish(store.JobSucceeded, "")
 	wantText(t, "without https", p.get(p.path), warning)
 	p.redirect = true
@@ -454,7 +468,7 @@ func TestTheLargestAccessForm(t *testing.T) {
 	for i := range api.MaxBlockedIPs {
 		blocked = append(blocked, fmt.Sprintf("2001:db8:1111:2222:3333:4444:%x:0/127", 0x1000+i))
 	}
-	res := p.save(p.get(p.path), "redirects", strings.Join(redirects, "\r\n"), "blocked", strings.Join(blocked, "\r\n"))
+	res := p.confirm(p.save(p.get(p.path), "redirects", strings.Join(redirects, "\r\n"), "blocked", strings.Join(blocked, "\r\n")))
 	if res.StatusCode != 303 || len(p.access().Redirects) != api.MaxRedirects || len(p.access().BlockedIPs) != api.MaxBlockedIPs {
 		t.Errorf("%d %.300s", res.StatusCode, res.text())
 	}
@@ -464,5 +478,111 @@ func TestTheLargestAccessForm(t *testing.T) {
 	}
 	if res := p.post(p.path+"/password", "version", p.version(), "user", strings.Repeat("x", maxBody)); res.StatusCode != 413 {
 		t.Errorf("a large form of the other kind: %d", res.StatusCode)
+	}
+}
+
+// Whoever has only the session must not get around the password of a site.
+func TestThePasswordOfASiteNeedsACode(t *testing.T) {
+	p := newAccessPanel(t)
+	path := p.path + "/password"
+	jobs := p.jobs()
+	for code, want := range map[string]string{"": "Enter a new code to confirm this.", "123456": "Wrong code."} {
+		res := p.change(p.get(p.path), path, "user", "bob", "password", sitePassword, codeField, code)
+		if res.StatusCode != 422 || !strings.HasPrefix(res.errorAt(codeField), want) || res.form(path).Get("user") != "bob" || res.form(path).Get("password") != "" ||
+			res.errorAt("password") != "Enter the password again." {
+			t.Errorf("code %q: %d %q %q", code, res.StatusCode, res.errorAt(codeField), res.errorAt("password"))
+		}
+	}
+	// What cannot work does not use up a code.
+	unused := p.code()
+	if res := p.change(p.get(p.path), path, "user", "a:b", "password", sitePassword, codeField, unused); res.StatusCode != 422 || res.errorAt("user") == "" {
+		t.Errorf("a wrong user name: %d", res.StatusCode)
+	}
+	if p.jobs() != jobs || len(p.hashed) > 0 {
+		t.Error("something was changed without a code")
+	}
+	if res := p.change(p.get(p.path), path, "user", "bob", "password", sitePassword, codeField, unused); res.StatusCode != 303 {
+		t.Errorf("with a code: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	p.wantAudit(fmt.Sprintf("admin | site.apply | Set the password of a.example | %s | queued as job %d", clientIP, p.site().Job.ID))
+
+	// Neither does it need a code to make the site less open.
+	if res := p.save(p.get(p.path), "blocked", "198.51.100.0/24", "http3", "on"); res.StatusCode != 303 {
+		t.Errorf("more blocked addresses: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.save(p.get(p.path), "blocked", "198.51.100.0/23"); res.StatusCode != 303 {
+		t.Errorf("a larger network: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	wantText(t, "a smaller one", p.save(p.get(p.path), "blocked", "198.51.100.0/24"), "no longer blocked: 198.51.100.0/23")
+	removal := path + "/delete"
+	res := p.change(p.get(p.path), removal)
+	if !res.isQuestion() || p.access().BasicAuth == nil {
+		t.Errorf("the password went without a code: %d", res.StatusCode)
+	}
+}
+
+// Somebody without the authenticator must not get in several steps what one step refuses him.
+func TestNoWayAroundTheQuestionAboutRedirects(t *testing.T) {
+	p := newAccessPanel(t)
+	site := p.site()
+	settings := sitePath(site) + "/settings"
+
+	// The panel never knows where the DNS of a name leads, also not that of an alias.
+	if res := p.confirmed(p.get(settings), settings, "aliases", "evil.example"); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	res := p.save(p.get(p.path), "redirects", "/app.js https://evil.example/x.js")
+	if !res.isQuestion() || len(p.access().Redirects) > 0 {
+		t.Fatalf("a redirect to an alias: %d %s", res.StatusCode, res.text())
+	}
+	wantText(t, "an alias", res, "Whoever opens /app.js is sent to https://evil.example/x.js (301), which is not under a.example.")
+
+	// What a visitor has uploaded is in the site itself.
+	if res := p.save(p.get(p.path), "redirects", "/ /uploads/1.html"); !res.isQuestion() {
+		t.Errorf("a redirect within the site: %d", res.StatusCode)
+	}
+	// A present one is changed bit by bit, with the site disabled or not.
+	if res := p.confirm(p.save(p.get(p.path), "redirects", "/a /b 302")); res.StatusCode != 303 {
+		t.Fatal(res.StatusCode)
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.change(p.get(settings), settings, "enabled", "-"); res.StatusCode != 303 {
+		t.Fatal(res.StatusCode)
+	}
+	p.finish(store.JobSucceeded, "")
+	for _, redirects := range []string{"/a /b 301", "/a /c 302", "/b /b2 302", "/a /b 302\n/x /y"} {
+		if res := p.save(p.get(p.path), "redirects", redirects); !res.isQuestion() {
+			t.Errorf("%q: %d", redirects, res.StatusCode)
+		}
+	}
+	for _, redirects := range []string{"/a /b 302", ""} { // the same, or none
+		if res := p.save(p.get(p.path), "redirects", redirects); res.StatusCode != 303 {
+			t.Errorf("%q: %d", redirects, res.StatusCode)
+		}
+		p.finish(store.JobSucceeded, "")
+	}
+}
+
+// Blocking more first does not help to unblock something later.
+func TestNoWayAroundTheQuestionAboutBlockedAddresses(t *testing.T) {
+	p := newAccessPanel(t)
+	for _, step := range []struct {
+		blocked string
+		asks    bool
+	}{
+		{"198.51.100.0/24", false}, {"198.51.100.0/24 198.51.0.0/16", false}, {"198.51.0.0/16", false}, // covers the first
+		{"198.51.100.0/24", true}, {"198.51.0.0/17 198.51.128.0/18", true}, {"", true},
+	} {
+		res := p.save(p.get(p.path), "blocked", step.blocked)
+		if res.isQuestion() != step.asks {
+			t.Fatalf("%q: a question: %v", step.blocked, !step.asks)
+		}
+		if !step.asks {
+			p.finish(store.JobSucceeded, "")
+		}
 	}
 }

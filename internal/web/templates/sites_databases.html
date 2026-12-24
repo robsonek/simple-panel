@@ -29,7 +29,8 @@
     <p class="mb-0">This site has no database.</p>
     {{- else}}
     {{- if .Tab.Silent}}{{template "alert" (args "kind" "warning" "text" "MariaDB does not answer, so it is not known whether these databases are complete. Programs that need them do not work now. To look at it, run as root: systemctl status mariadb")}}{{end}}
-    <p class="mb-0">A new password takes effect at once: programs with the old one are cut off until they get the new one.</p>
+    <p{{if not .Tab.Connections}} class="mb-0"{{end}}>A new password takes effect at once: programs with the old one are cut off until they get the new one.</p>
+    {{with .Tab.Connections}}<p class="mb-0">Each user can have {{.}} connections at once. The databases of a site share what one site can have, so with many databases it is less for each. PHP usually needs one for each request at the same time.</p>{{end}}
     {{- end}}{{end}}
   </div>
   {{if .Tab.Databases -}}
@@ -67,6 +68,7 @@
     {{template "field" (args "name" "new_user" "label" "User name" "value" .Tab.User "maxlength" maxDBName "autocomplete" "off" "error" .Tab.Errors.new_user
       "hint" "The user can do everything in this database and nothing outside of it.")}}
     <p>The server makes up the password. It is shown once, on the next page. If that page does not arrive, use New password.</p>
+    {{if and .Tab.Databases (lt .Tab.NextConnections .Tab.Connections)}}<p>With one more database, every database user of this site can only have {{.Tab.NextConnections}} connections at once, instead of {{.Tab.Connections}}.</p>{{end}}
     <div><button class="btn btn-primary">Create</button></div>
   </section>
 </fieldset>

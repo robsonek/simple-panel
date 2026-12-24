@@ -748,8 +748,7 @@ func (a *Agent) nextBackup(ctx context.Context) (time.Time, error) {
 	return time.UnixMicro(*timers[0].Next).UTC(), nil
 }
 
-// listSites implements api.OpSiteList. Sites that are being created, deleted or
-// restored are left out until that has ended.
+// listSites implements api.OpSiteList.
 func (a *Agent) listSites(_ context.Context, req api.SiteListQuery, _ rpc.Progress) (api.SiteList, error) {
 	list := api.SiteList{Sites: []api.SiteRecord{}}
 	accts, err := a.loadAccounts()
@@ -761,28 +760,37 @@ func (a *Agent) listSites(_ context.Context, req api.SiteListQuery, _ rpc.Progre
 		if slices.Contains(req.Except, domain) {
 			continue
 		}
+		if moving, err := a.moving(domain); err != nil || moving {
+			if err != nil {
+				slog.Error("cannot tell the panel about a site", "site", domain.String(), "error", err)
+			}
+			continue
+		}
 		record, ok, err := a.settledSite(domain)
 		if err != nil {
 			slog.Error("cannot tell the panel about a site", "site", domain.String(), "error", err)
-			continue
 		}
 		if ok {
 			list.Sites = append(list.Sites, record)
+		} else {
+			list.Unsettled = append(list.Unsettled, domain)
 		}
 	}
 	return list, nil
 }
 
-// settledSite is siteSettings for a site that nothing changes and whose last change was
-// not interrupted.
-func (a *Agent) settledSite(domain ident.Domain) (record api.SiteRecord, ok bool, err error) {
+// moving reports whether a site is being changed or restored right now.
+func (a *Agent) moving(domain ident.Domain) (bool, error) {
 	if busy, _ := a.running(); busy == domain {
-		return record, false, nil
+		return true, nil
 	}
+	journal, err := a.loadJournal(domain)
+	return err == nil && journal != nil && journal.unsettled(), err
+}
+
+// settledSite is siteSettings for a site whose last change was not interrupted.
+func (a *Agent) settledSite(domain ident.Domain) (record api.SiteRecord, ok bool, err error) {
 	if kind, err := a.unfinished(domain.String()); err != nil || kind != "" {
-		return record, false, err
-	}
-	if journal, err := a.loadJournal(domain); err != nil || journal != nil && journal.unsettled() {
 		return record, false, err
 	}
 	return a.siteSettings(domain)
@@ -803,7 +811,9 @@ func (a *Agent) siteSettings(domain ident.Domain) (record api.SiteRecord, ok boo
 }
 
 // namedSSHKeys returns the keys of a site with their names, which are in the
-// comments of the file of sshd.
+// comments of the file of sshd. A line that somebody has written by hand and that the panel
+// cannot store, such as one with options, is left out: it must not be what keeps the site
+// from its backups. The SSH tab of the site shows it.
 func (a *Agent) namedSSHKeys(user string) ([]api.SSHKey, error) {
 	data, err := os.ReadFile(a.at(sshKeysPath(user)))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -819,8 +829,8 @@ func (a *Agent) namedSSHKeys(user string) ([]api.SSHKey, error) {
 			continue
 		}
 		key, err := ident.ParseSSHKey(fields[0] + " " + fields[1])
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", sshKeysPath(user), err)
+		if err != nil || len(keys) == api.MaxSSHKeys || slices.ContainsFunc(keys, func(k api.SSHKey) bool { return k.Key == key }) {
+			continue
 		}
 		name := "key"
 		if len(fields) == 3 && ident.CheckSSHKeyName(fields[2]) == nil {

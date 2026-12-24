@@ -529,7 +529,7 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 		return err
 	}
 	if _, err := a.rootSQL(ctx,
-		"CREATE USER "+accountsOf(db.User, " IDENTIFIED BY PASSWORD "+sqlString(db.Hash))+fmt.Sprintf(" WITH MAX_USER_CONNECTIONS %d", maxDBConnections),
+		"CREATE USER "+accountsOf(db.User, " IDENTIFIED BY PASSWORD "+sqlString(db.Hash))+fmt.Sprintf(" WITH MAX_USER_CONNECTIONS %d", connectionsEach(len(dbs.of(j.Site)))),
 		"CREATE DATABASE "+quoteName(name)+" CHARACTER SET "+db.Charset+" COLLATE "+db.Collation,
 		"GRANT ALL PRIVILEGES ON "+grantPattern(name)+".* TO "+accountsOf(db.User, ""),
 	); err != nil {
@@ -537,7 +537,13 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 	}
 	created.Complete = true
 	dbs.Databases[name] = created
-	return a.saveDatabases(dbs)
+	if err := a.saveDatabases(dbs); err != nil {
+		return err
+	}
+	if len(dbs.of(j.Site)) > fullShares {
+		a.shareConnections(ctx, dbs, j.Site)
+	}
+	return nil
 }
 
 // putBackDatabase undoes replaceDatabase, however far that has got, except for what is not

@@ -66,6 +66,9 @@ type DBList struct {
 	Databases []Database // sorted by name
 	// Silent: MariaDB does not answer, so Size and Missing are not known.
 	Silent bool
+	// Connections is how many connections each user of these databases can have at once, and
+	// NextConnections how many each could have if there was one more database.
+	Connections, NextConnections int
 }
 
 // Database is a database of a site.

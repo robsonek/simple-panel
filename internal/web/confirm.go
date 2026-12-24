@@ -1,19 +1,22 @@
 package web
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 )
 
 const (
-	codeField = "confirm_code" // the code that confirms a destructive operation
+	codeField = "confirm_code" // the code that confirms an operation
 	backField = "confirm_back" // where the user came from
+	readField = "confirm_read" // which question the user has read, see questionID
 )
 
-// confirm checks and uses up the code of a request to a destructive route, and
-// takes it out of the form. Unless the request is confirmed, it has answered
-// with a page that asks for the code, or returns an error.
+// confirm checks and uses up the code of a request to a route that needs one, and takes it
+// out of the form. Unless the request is confirmed, it has answered with a page that asks for
+// the code, or returns an error.
 func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (confirmed bool, err error) {
 	var description string
 	if rt.prepare != nil {
@@ -24,11 +27,22 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	}
 	code := r.PostForm.Get(codeField)
 	back := localPath(r.PostForm.Get(backField))
+	asked, read := r.PostForm.Has(readField), r.PostForm.Get(readField)
 	r.PostForm.Del(codeField)
 	r.PostForm.Del(backField)
+	r.PostForm.Del(readField)
+	if rt.prepare != nil && description == "" {
+		return true, nil // it needs no code this time
+	}
 
 	status, message := http.StatusOK, ""
-	if code != "" {
+	switch {
+	case code == "" && rt.askAgain != nil:
+		status, message = http.StatusUnprocessableEntity, "Enter a new code to confirm this."
+	case code == "":
+	case asked && read != questionID(description):
+		status, message = http.StatusConflict, "What this does has changed since you have read it. Read it again, and then confirm it. Your code was not used."
+	default:
 		session := visitOf(r).session
 		err := s.Auth.Reauth(r.Context(), session, code)
 		if err == nil {
@@ -41,6 +55,9 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 		}
 		s.audit(r, session.Login, "confirm", rt.destructive, result)
 	}
+	if rt.askAgain != nil {
+		return false, rt.askAgain(w, r, status, message)
+	}
 	if back == "" {
 		if from, err := url.Parse(r.Referer()); err == nil && from.Host == r.Host {
 			back = localPath(from.RequestURI())
@@ -51,8 +68,16 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	}
 	return false, s.render(w, r, status, "confirm", rt.destructive, struct {
 		Action, Description, CodeError, Back string
+		Read                                 string
 		Fields                               url.Values
-	}{r.URL.RequestURI(), description, message, back, r.PostForm})
+		Destroys                             bool // something that cannot be had back
+	}{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, strings.HasPrefix(rt.destructive, "Delete") || strings.HasPrefix(rt.destructive, "Remove")})
+}
+
+// questionID tells a question from any other one. The text itself can be too long to be sent
+// back together with the form that it is about.
+func questionID(description string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(description)))
 }
 
 // localPath returns path if it leads to this server, and "" otherwise.

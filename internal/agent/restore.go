@@ -371,7 +371,15 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 	if err == nil {
 		defer release()
 		a.recordRestore(o.Site, state)
-		err = a.restoreSite(ctx, o, state.Began, p)
+		var known bool
+		if known, err = a.exists(specPath(o.Site)); err == nil {
+			err = a.restoreSite(ctx, o, state.Began, p)
+		}
+		if err == nil && !known {
+			// The site is back, whatever comes of the certificate. That needs changeLock to be
+			// free, unlike the rest of what creates a site.
+			defer a.certifyRestored(ctx, o.Site, p)
+		}
 	} else if a.restoreIsOpen(o.Site) {
 		// The record is about that one.
 		return nothingRestored(err)
@@ -383,6 +391,17 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 	}
 	a.recordRestore(o.Site, state)
 	return err
+}
+
+// certifyRestored gets a certificate for a site that was created from a backup, unless that had
+// one that is still good.
+func (a *Agent) certifyRestored(ctx context.Context, domain ident.Domain, p rpc.Progress) {
+	spec, err := a.loadSpec(specPath(domain))
+	if err != nil {
+		slog.Error("no certificate for a restored site", "site", domain.String(), "error", err)
+	} else if spec != nil {
+		a.certifyApplied(ctx, *spec, p)
+	}
 }
 
 func nothingRestored(err error) error {
@@ -758,14 +777,14 @@ func (a *Agent) wakeNginx(ctx context.Context, p rpc.Progress) error {
 func (a *Agent) recreateLists(ctx context.Context, record *siteRecord, p rpc.Progress) error {
 	domain, user := record.Spec.Domain, record.Spec.User
 	if len(record.CronJobs) > 0 {
-		if _, err := a.applyCron(ctx, api.CronApply{Site: domain, User: user, Jobs: record.CronJobs}, p); err != nil {
+		if _, err := a.applyCron(ctx, api.CronApply{Site: domain, User: user, Jobs: record.CronJobs, Remove: []int64{}}, p); err != nil {
 			return err
 		}
 	}
 	if len(record.SSHKeys) == 0 {
 		return nil
 	}
-	if _, err := a.applySSHKeys(ctx, api.SSHKeysApply{Site: domain, User: user, Keys: record.SSHKeys}, p); err != nil {
+	if _, err := a.applySSHKeys(ctx, api.SSHKeysApply{Site: domain, User: user, Keys: record.SSHKeys, Remove: []string{}}, p); err != nil {
 		// The SSH server of this machine may need something first. That is no reason to
 		// go without the site. The site has no shell then.
 		slog.Error("the SSH access of a restored site is not set up", "site", domain.String(), "error", err)
@@ -796,7 +815,7 @@ func (a *Agent) keepSSHKeys(user string, keys []api.SSHKey) error {
 			return err
 		}
 	}
-	return a.writeFile(sshKeysFile(user, accts.Users[user].UID, keys))
+	return a.writeFile(sshKeysFile(user, accts.Users[user].UID, keys, nil))
 }
 
 // fetchFiles extracts the files of a snapshot next to the site, with the rights of the
