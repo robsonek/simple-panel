@@ -1496,7 +1496,6 @@ func TestShellOnlyWhileTheRunningServerKnowsTheSites(t *testing.T) {
 				t.Errorf("%s: a site without keys has a shell", where)
 			}
 			// The rule behind the table.
-			clear(s.fail)
 			running := s.read("/proc/net/tcp") != ""
 			for who, lines := range map[string][]sshd.Line{"runs": s.loaded, "would start": s.configured()} {
 				if who == "runs" && !running {
