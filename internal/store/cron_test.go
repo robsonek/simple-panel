@@ -173,7 +173,9 @@ func TestAFailedDeletionIsRepeatedWithTheNextChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	applied(t, s)
+	if req := applied(t, s); req.Remove == nil {
+		t.Error("the first request does not say what goes")
+	}
 	remove := func() []int64 {
 		t.Helper()
 		var req api.CronApply
@@ -199,7 +201,7 @@ func TestAFailedDeletionIsRepeatedWithTheNextChange(t *testing.T) {
 	if _, _, err = s.AddCronJob(t.Context(), site.ID, version, cronJob(t, "two"), "Add", 0, testTime); err != nil {
 		t.Fatal(err)
 	}
-	if got := remove(); len(got) > 0 {
+	if got := remove(); len(got) > 0 || got == nil { // the agent refuses a request that does not say
 		t.Errorf("after a success, %v is removed again", got)
 	}
 }

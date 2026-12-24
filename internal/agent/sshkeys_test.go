@@ -217,7 +217,7 @@ func (s *sshServer) applyKeys(spec api.SiteSpec, keys ...api.SSHKey) (string, er
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	req := api.SSHKeysApply{Site: spec.Domain, User: spec.User, Keys: keys}
+	req := api.SSHKeysApply{Site: spec.Domain, User: spec.User, Keys: keys, Remove: []string{}}
 	for _, key := range present {
 		if !slices.ContainsFunc(keys, func(k api.SSHKey) bool { return k.Key.Fingerprint() == key.ID }) {
 			req.Remove = append(req.Remove, key.ID)
@@ -1629,7 +1629,7 @@ func TestKeysThatThePanelDoesNotKnowStay(t *testing.T) {
 		t.Fatal(err)
 	}
 	third := siteKey(t, "Third", strings.TrimSpace(string(ssh.MarshalAuthorizedKey(public))))
-	log := apply(api.SSHKeysApply{Keys: []api.SSHKey{third}})
+	log := apply(api.SSHKeysApply{Keys: []api.SSHKey{third}, Remove: []string{}})
 	for _, want := range []string{keyOfOla + " Ola\n", limited + "\n", strange + "\n", third.Key.Bare().String()} {
 		if !strings.Contains(s.read(path), want) {
 			t.Errorf("the file lacks %q:\n%s", want, s.read(path))

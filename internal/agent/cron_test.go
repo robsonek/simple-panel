@@ -50,7 +50,7 @@ func (s *server) applyCron(spec api.SiteSpec, jobs ...api.CronJob) error {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	req := api.CronApply{Site: spec.Domain, User: spec.User, Jobs: jobs}
+	req := api.CronApply{Site: spec.Domain, User: spec.User, Jobs: jobs, Remove: []int64{}}
 	for _, job := range present {
 		if !slices.ContainsFunc(jobs, func(j api.CronJob) bool { return j.ID == job.ID }) {
 			req.Remove = append(req.Remove, job.ID)
@@ -881,7 +881,7 @@ func TestJobsThatThePanelDoesNotKnowStay(t *testing.T) {
 		}
 		return strings.Join(jobs, ", ")
 	}
-	log := apply(api.CronApply{Jobs: []api.CronJob{cronJob(t, 90, "@hourly", "new", true)}})
+	log := apply(api.CronApply{Jobs: []api.CronJob{cronJob(t, 90, "@hourly", "new", true)}, Remove: []int64{}})
 	if got := list(); got != "1 @daily backup true, 2 @weekly report false, 90 @hourly new true" || !strings.Contains(log, "Keeping 2 more") {
 		t.Errorf("jobs %q\n%s", got, log)
 	}

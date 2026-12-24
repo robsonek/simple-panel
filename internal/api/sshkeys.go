@@ -27,10 +27,12 @@ type SSHKey struct {
 // SSHKeysApply has all keys of a site that the panel knows. The server can have more, for
 // example from before the panel was installed again. Those stay unless Remove names them.
 type SSHKeysApply struct {
-	Site   ident.Domain
-	User   ident.SiteUser // ident.DeriveSiteUser(Site)
-	Keys   []SSHKey       // at most MaxSSHKeys, each only once
-	Remove []string       `json:",omitempty"` // PresentKey.ID of keys that go, if they are there
+	Site ident.Domain
+	User ident.SiteUser // ident.DeriveSiteUser(Site)
+	Keys []SSHKey       // at most MaxSSHKeys, each only once
+	// Remove has the PresentKey.ID of keys that go, if they are there. It must be there even if
+	// it is empty: a request of an earlier version has none, and meant that all others go.
+	Remove []string
 }
 
 // PresentKey is a key that the server accepts.

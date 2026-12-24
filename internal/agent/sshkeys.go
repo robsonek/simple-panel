@@ -1065,6 +1065,9 @@ func (a *Agent) applySSHKeys(ctx context.Context, req api.SSHKeysApply, p rpc.Pr
 	if err := validateSSHKeys(req); err != nil {
 		return struct{}{}, err
 	}
+	if req.Remove == nil {
+		return struct{}{}, beforeRemove("SSH", "that key still lets people in")
+	}
 	defer a.begin(req.Site)()
 	spec, uid, err := a.changingSite(req.Site)
 	if err != nil {

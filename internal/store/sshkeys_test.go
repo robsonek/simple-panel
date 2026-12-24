@@ -202,4 +202,11 @@ func TestAFailedDeletionOfAKeyIsRepeated(t *testing.T) {
 	if got := remove(); !slices.Equal(got, []string{"other"}) {
 		t.Errorf("after the key was added again: %q", got)
 	}
+	finish(t, s, JobSucceeded)
+	if _, err := s.ApplySSHKeys(t.Context(), site.ID, keyList(t, s, site.ID).Version(), "Apply", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if got := remove(); len(got) > 0 || got == nil { // the agent refuses a request that does not say
+		t.Errorf("a request that removes nothing has %#v", got)
+	}
 }

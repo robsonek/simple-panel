@@ -559,7 +559,7 @@ func TestCronJobsThatOnlyTheServerHas(t *testing.T) {
 	wantText(t, "the tab", page, "The panel knows no cron jobs of this site, but the server has some", "Only on the server", "backup <all>", "report", "go on running")
 	p.add(path, "@hourly", "new")
 	_, payload := p.lastJob()
-	if strings.Contains(payload, "Remove") {
+	if !strings.Contains(payload, `"Remove":[]`) {
 		t.Errorf("a new job deletes others: %s", payload)
 	}
 

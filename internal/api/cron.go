@@ -79,10 +79,12 @@ type CronJob struct {
 // CronApply has all jobs of a site that the panel knows. The server can have more, for
 // example from before the panel was installed again. Those stay unless Remove names them.
 type CronApply struct {
-	Site   ident.Domain
-	User   ident.SiteUser // ident.DeriveSiteUser(Site)
-	Jobs   []CronJob
-	Remove []int64 `json:",omitempty"` // IDs of jobs that go, if they are there
+	Site ident.Domain
+	User ident.SiteUser // ident.DeriveSiteUser(Site)
+	Jobs []CronJob
+	// Remove has the IDs of jobs that go, if they are there. It must be there even if it is
+	// empty: a request of an earlier version has none, and meant that all others go.
+	Remove []int64
 }
 
 // CronRef names a job of a site.
