@@ -275,8 +275,9 @@ func TestBackupRestore(t *testing.T) {
 
 	restore := func(place string, files, databases bool) {
 		t.Helper()
+		// The oldest one: a restore makes one before and one after it.
 		list := siteBackups(t, spec)
-		// The first backup, not one that a restore has made.
+		slices.Reverse(list.Snapshots)
 		i := slices.IndexFunc(list.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Place == place && snap.Reason == "" })
 		if _, err := call[struct{}](t, api.OpBackupRestore, api.BackupRestore{Site: spec.Domain, Place: place, Snapshot: list.Snapshots[i].ID, Files: files, Databases: databases}); err != nil {
 			t.Fatalf("restore from %s: %v", place, err)
