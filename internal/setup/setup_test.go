@@ -357,7 +357,7 @@ func TestFirewallOpensTheRealSSHPortsFirst(t *testing.T) {
 	if got := strings.Join(rules, "|"); got != want {
 		t.Errorf("ufw:\n%s\nwant\n%s", got, want)
 	}
-	if jails := h.read(jailConf); strings.Count(jails, "port = 2200,2222,8443\n") != 3 {
+	if jails := h.read(jailConf); strings.Count(jails, "port = 2200,2222,8443\n") != 1 {
 		t.Errorf("jails:\n%s", jails)
 	}
 	if !strings.Contains(h.out.String(), "ssh -p 2200 admin@") {
