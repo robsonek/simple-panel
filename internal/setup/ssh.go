@@ -85,6 +85,10 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		}
 		return s.done(sshPart)
 	}
+	if s.finished() && !conf.ExposesAuthInfo && string(present) == string(render("sshd.conf", keep)) {
+		s.named["ssh ExposeAuthInfo"] = "another file in /etc/ssh turns ExposeAuthInfo off, so \"simple-panel ssh confirm\" cannot tell how a session was opened"
+		return nil
+	}
 	again := ""
 	err = s.changeSSH(ctx, keep, admitted, func(now sshd.Config) error {
 		switch {

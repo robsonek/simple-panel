@@ -67,6 +67,17 @@ func TestServerStatusNamesExceptions(t *testing.T) {
 	}
 }
 
+// The agent works then, and only sshd does not.
+func TestServerStatusWithABrokenSSHServer(t *testing.T) {
+	s := newServer(t)
+	s.Handle = func(sysruntest.Call) (sysrun.Result, error) {
+		return sysrun.Result{}, &sysrun.ExitError{Code: 255, Stderr: "line 3: Bad configuration option"}
+	}
+	if got, err := s.serverStatus(t.Context(), struct{}{}, nil); err != nil || !got.SSH.Broken {
+		t.Errorf("%+v, %v", got, err)
+	}
+}
+
 // "sshd -T" reads the files, and the server that runs may not have.
 func TestServerStatusTellsThatFilesWereNotRead(t *testing.T) {
 	s := newServer(t)
@@ -108,6 +119,12 @@ func TestServerStatusTellsThatFilesWereNotRead(t *testing.T) {
 			t.Errorf("%s was changed", path)
 		}
 		touch(older, path)
+	}
+	touch(newer, conf)
+	// The clock was ahead when the file was written.
+	touch(time.Now().Add(2*time.Hour), conf)
+	if stale() {
+		t.Error("a time that has not come yet counts")
 	}
 	touch(newer, conf)
 	since = fmt.Sprintf("@%d\n", newer.Unix()) // a reload in the same second

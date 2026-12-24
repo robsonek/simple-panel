@@ -218,7 +218,7 @@ func (s *Setup) keyProblem(ctx context.Context, name string) (string, error) {
 		line = strings.TrimSpace(line)
 		return line != "" && !strings.HasPrefix(line, "#")
 	}) {
-		return fmt.Sprintf("There is no SSH key in %s any more, so %s can only log in at the console of your provider. Put one there. The setup does not bring the first one back, because you may have removed it on purpose", file, name), nil
+		return fmt.Sprintf("sshd finds no key of %s in %s. The setup does not bring the first one back, because you may have removed it on purpose", name, file), nil
 	}
 	if conf.Setting("strictmodes") != "no" {
 		if reason, advice := s.distrusted(*user); reason != "" {
@@ -302,7 +302,7 @@ func (s *Setup) admin(ctx context.Context) error {
 		if user == nil {
 			return nil // the last step names it
 		}
-		return s.sudo(ctx, name)
+		return s.repairSudo(ctx, name)
 	}
 	if !s.record.EmergencyPassword {
 		usable := false
@@ -358,6 +358,35 @@ func (s *Setup) admin(ctx context.Context) error {
 		return err
 	}
 	return s.sudo(ctx, name)
+}
+
+// repairSudo writes the file for sudo again if it is damaged: if sudo cannot read it, or
+// ignores it because of its owner or mode. Whether the administrator may still become root
+// is the decision of the owner after the setup. Somebody may have left, or sudo may be
+// meant to ask for a password.
+func (s *Setup) repairSudo(ctx context.Context, name string) error {
+	present, err := os.ReadFile(s.at(sudoersPath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // resultAdmin names it
+	}
+	if err != nil {
+		return err
+	}
+	_, err = s.run.Run(ctx, sysrun.Cmd{Path: "/usr/sbin/visudo", Args: []string{"--check", "--file=-"}, Stdin: strings.NewReader(string(present))})
+	var exit *sysrun.ExitError
+	if errors.As(err, &exit) {
+		s.note(sudoersPath + " is damaged, so sudo does not read it. Writing it again")
+		return s.sudo(ctx, name)
+	}
+	if err != nil {
+		return err
+	}
+	if changed, err := s.ensure(sudoersPath, present, 0o440, 0); err != nil {
+		return err
+	} else if changed {
+		s.note("Correcting the owner and the mode of " + sudoersPath)
+	}
+	return nil
 }
 
 // sudo lets the administrator become root. Without that he could only do so at the

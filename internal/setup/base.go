@@ -2,7 +2,6 @@ package setup
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -144,7 +143,7 @@ func (s *Setup) mariadb(ctx context.Context) error {
 		}
 	}
 	if on {
-		if err := errors.Join(s.askMariaDB(ctx), s.onlyLocalMariaDB()); err != nil {
+		if err := s.askMariaDB(ctx); err != nil {
 			return err
 		}
 	}

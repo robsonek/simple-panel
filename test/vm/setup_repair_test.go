@@ -32,7 +32,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		output(t, "/usr/bin/systemctl", "stop", name+".service")
 	}
 	output(t, "/usr/bin/systemctl", "daemon-reload")
-	const ready, except = "\nThe server is ready.\n", "\nThe server is ready, except for what somebody has turned off:\n"
+	const ready, except = "\nThe server is ready.\n", "\nThe server is ready, except for:\n"
 	ctl := func(args ...string) { t.Helper(); output(t, "/usr/bin/systemctl", args...) }
 	again := func(name string) string {
 		t.Helper()
@@ -72,10 +72,11 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	output(t, "/usr/sbin/ufw", "disable")
 	aptGet(t, "remove", "restic")
 	const sudoers, gate, source = "/etc/sudoers.d/simple-panel", "/etc/simple-panel/gate.htpasswd", "/etc/apt/sources.list.d/simple-panel-nginx.sources"
-	for _, path := range []string{sudoers, source} {
-		if err := os.Remove(path); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sudoers, []byte("admin ALL=(ALL:ALL\n"), 0o440); err != nil { // cut off
+		t.Fatal(err)
 	}
 	if err := os.Chmod(gate, 0o600); err != nil {
 		t.Fatal(err)
@@ -116,47 +117,83 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Errorf("the rule is not in the kernel:\n%s", rules)
 	}
 
-	// What the owner has turned off stays off, and is named.
-	ctl("disable", "--now", "fail2ban.service")
-	ctl("mask", "--now", "mariadb.service")
-	out, err := simplePanel("setup", "--non-interactive")
-	if err != nil || !strings.Contains(out, except) || !strings.Contains(out, "systemctl enable --now fail2ban.service") || !strings.Contains(out, "systemctl unmask mariadb.service") {
-		t.Errorf("turned off: %v\n%s", err, out)
+	// The clock was ahead when somebody wrote a file. That must not go on until tomorrow.
+	tomorrow := time.Now().Add(24 * time.Hour)
+	if err := os.Chtimes("/etc/ssh/sshd_config.d/90-later.conf", tomorrow, tomorrow); err != nil {
+		t.Fatal(err)
 	}
-	if property(t, "fail2ban.service", "ActiveState") == "active" || property(t, "mariadb.service", "UnitFileState") != "masked" {
-		t.Error("the setup has turned something on")
+	if out := again("a file of tomorrow"); strings.Contains(out, "Letting sshd read its files again") {
+		t.Errorf("sshd was reloaded for a file of tomorrow:\n%s", out)
 	}
-	ctl("unmask", "mariadb.service")
-	ctl("enable", "--now", "mariadb.service", "fail2ban.service")
 
-	// What it cannot repair it names, and does not call the server ready.
-	const later, dropIn = "/etc/apt/apt.conf.d/99-mine", "/etc/systemd/system/simple-panel.service.d"
-	if err := os.WriteFile(later, []byte("APT::Periodic::Unattended-Upgrade \"0\";\n"), 0o644); err != nil {
+	// What the owner has changed stays, and is named. The steps after it still come.
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const mine, local, later = "/etc/mysql/mariadb.conf.d/99-mine.cnf", "/etc/fail2ban/jail.local", "/etc/apt/apt.conf.d/99-mine"
+	write(mine, "[mariadbd]\nbind-address = 0.0.0.0\n")
+	write(local, "[simple-panel-login]\nenabled = false\n")
+	write(later, "APT::Periodic::Unattended-Upgrade \"0\";\n")
+	ctl("restart", "mariadb.service")
+	if err := os.Remove(sudoers); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(dropIn, 0o755); err != nil {
-		t.Fatal(err)
+	ctl("disable", "--now", "cron.service")
+	ctl("stop", "fail2ban.service", serveSock, serveUnit)
+	began := time.Now()
+	out, err := simplePanel("setup", "--non-interactive")
+	if err != nil || !strings.Contains(out, except) {
+		t.Errorf("changes of the owner: %v\n%s", err, out)
 	}
-	if err := os.WriteFile(dropIn+"/broken.conf", []byte("[Service]\nEnvironment=GODEBUG=\nExecStart=\nExecStart=/bin/false\n"), 0o644); err != nil {
-		t.Fatal(err)
+	t.Logf("simple-panel setup after changes of the owner, in %v:\n%s", time.Since(began), out)
+	for _, want := range []string{
+		"MariaDB listens at more than 127.0.0.1", "the jail simple-panel-login of fail2ban is turned off", "APT::Periodic::Unattended-Upgrade off",
+		"the administrator admin cannot use sudo", "systemctl enable --now cron.service",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the setup does not name %q", want)
+		}
 	}
-	ctl("daemon-reload")
-	ctl("--no-block", "restart", serveUnit)
-	time.Sleep(time.Second)
-	out, err = simplePanel("setup", "--non-interactive")
-	if err == nil || strings.Contains(out, "The server is ready") || !strings.Contains(out, "simple-panel.service") && !strings.Contains(out, "the panel does not answer") {
-		t.Errorf("a panel that does not start: %v\n%s", err, out)
+	if exists(sudoers)() || property(t, "cron.service", "ActiveState") == "active" {
+		t.Error("the setup has taken something back")
 	}
-	if err := os.RemoveAll(dropIn); err != nil {
-		t.Fatal(err)
+	for _, unit := range []string{"fail2ban.service", serveSock, serveUnit} {
+		if property(t, unit, "ActiveState") != "active" {
+			t.Errorf("%s does not run: the setup has ended before it", unit)
+		}
 	}
-	ctl("daemon-reload")
-	out, err = simplePanel("setup", "--non-interactive")
-	if err == nil || strings.Contains(out, "The server is ready") || !strings.Contains(out, "sets APT::Periodic::Unattended-Upgrade") {
-		t.Errorf("updates are off: %v\n%s", err, out)
+	for _, path := range []string{mine, local, later} {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.Remove(later); err != nil {
-		t.Fatal(err)
+	write(sudoers, "admin ALL=(ALL:ALL) NOPASSWD: ALL\n")
+	ctl("restart", "mariadb.service", "fail2ban.service")
+	ctl("enable", "--now", "cron.service")
+	again("the changes are taken back")
+
+	// What it cannot repair is an error. These units fail at every start, and systemd starts
+	// them again each time.
+	for unit, want := range map[string]string{serveUnit: "the panel does not answer", agentUnit: "the agent does not answer the panel"} {
+		dir := "/etc/systemd/system/" + unit + ".d"
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(dir+"/broken.conf", "[Service]\nExecStart=\nExecStart=/bin/false\nRestart=always\nRestartSec=2s\n")
+		ctl("daemon-reload")
+		ctl("--no-block", "restart", unit)
+		time.Sleep(time.Second)
+		out, err := simplePanel("setup", "--non-interactive")
+		if err == nil || strings.Contains(out, "The server is ready") || !strings.Contains(out, want) || !strings.Contains(out, "[13/13]") {
+			t.Errorf("%s fails: %v\n%s", unit, err, out)
+		}
+		if err := os.RemoveAll(dir); err != nil {
+			t.Fatal(err)
+		}
+		ctl("daemon-reload")
 	}
 	again("everything is repaired")
 }

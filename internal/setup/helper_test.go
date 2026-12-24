@@ -116,9 +116,13 @@ type host struct {
 	inodes    int      // of sockets so far
 	jails     []string // of fail2ban that are missing until it starts again
 	lostRepos []string // that apt does not use
-	noUpdates bool     // another file turns them off
-	strict    bool     // nginx reads the files of the panel when it gets its main one
-	broken    string   // a service that ends as soon as it has started
+	upgrades  string   // what another file sets for them
+	jailsOff  []string // by the owner
+	rejects   bool     // the policy of the firewall is his
+	crashing  string   // a service that fails again and again
+	crashes   int
+	strict    bool   // nginx reads the files of the panel when it gets its main one
+	broken    string // a service that ends as soon as it has started
 }
 
 // killed is what panics when the setup is killed.
@@ -482,10 +486,21 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		if name == "-t" {
 			break
 		}
+		if name == "-d" {
+			var b strings.Builder
+			for _, jail := range jails {
+				if !slices.Contains(h.jailsOff, jail) {
+					fmt.Fprintf(&b, "['add', '%s', 'systemd']\n", jail)
+				}
+			}
+			return ok(b.String())
+		}
 		if h.active("fail2ban.service") != "active" {
 			return exit(255, "", "ERROR   Failed to access socket path: /var/run/fail2ban/fail2ban.sock. Is fail2ban running?")
 		}
-		running := slices.DeleteFunc([]string{"simple-panel-gate", "simple-panel-login", "sshd"}, func(jail string) bool { return slices.Contains(h.jails, jail) })
+		running := slices.DeleteFunc([]string{"simple-panel-gate", "simple-panel-login", "sshd"}, func(jail string) bool {
+			return slices.Contains(h.jails, jail) || slices.Contains(h.jailsOff, jail)
+		})
 		if name == "status" {
 			return ok(fmt.Sprintf("Status\n|- Number of jail:\t%d\n`- Jail list:\t%s\n", len(running), strings.Join(running, ", ")))
 		}
@@ -502,15 +517,24 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		return ok(strings.Join(hosts, "\n") + "\n")
 	case "/usr/bin/apt-config":
 		conf := h.optional(updatesConf)
-		if h.noUpdates {
-			conf = strings.Replace(conf, `Unattended-Upgrade "1"`, `Unattended-Upgrade "0"`, 1)
+		if h.upgrades != "" {
+			conf = strings.Replace(conf, `Unattended-Upgrade "1"`, `Unattended-Upgrade "`+h.upgrades+`"`, 1)
 		}
 		return ok(conf)
 	case "/usr/bin/sudo":
-		if h.optional(sudoersPath) == "" {
-			return ok("User " + name + " is not allowed to run sudo on server.\n")
+		// It reads all files, and leaves out a damaged one.
+		var b strings.Builder
+		fmt.Fprintf(&b, "Matching Defaults entries for %[1]s on server:\n    env_reset, mail_badpass\n\nUser %[1]s may run the following commands on server:\n", name)
+		for _, file := range []string{sudoersPath, "/etc/sudoers.d/zz-mine"} {
+			for _, m := range regexp.MustCompile(`(?m)^`+name+` ALL=(\(.*)$`).FindAllStringSubmatch(h.optional(file), -1) {
+				fmt.Fprintf(&b, "    %s\n", strings.Replace(strings.Replace(m[1], "(ALL:ALL)", "(ALL : ALL)", 1), "NOPASSWD:ALL", "NOPASSWD: ALL", 1))
+			}
 		}
-		return ok("User " + name + " may run the following commands on server:\n    (ALL : ALL) NOPASSWD: ALL\n")
+		return ok(b.String())
+	case "/usr/sbin/visudo":
+		if strings.Contains(c.Stdin, "damaged") {
+			return exit(1, "", "stdin:1:9: syntax error")
+		}
 	case "/usr/bin/mariadb-admin":
 		if h.active("mariadb.service") != "active" {
 			return exit(1, "", "Can't connect to local server through socket '/run/mysqld/mysqld.sock' (2)")
@@ -525,6 +549,12 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		}
 		if c.As.UID != 990 || c.As.GID != 990 {
 			h.t.Errorf("%s runs as %+v", line, *c.As)
+		}
+		if c.Args[0] == "ask-agent" {
+			if h.crashing == "simple-panel-agent.service" || h.active("simple-panel-agent.service") != "active" {
+				return exit(1, "", "ask-agent: connection refused")
+			}
+			return ok("")
 		}
 		if c.Args[0] == "audit" {
 			h.audited = append(h.audited, strings.TrimSpace(strings.Join(c.Args[2:], " ")))
@@ -563,7 +593,12 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 		if file == "masked" {
 			load = file
 		}
-		return sysrun.Result{Stdout: fmt.Sprintf("LoadState=%s\nActiveState=%s\nSubState=running\nUnitFileState=%s\n", load, h.active(unit), file)}, nil
+		active, sub, restarts := h.active(unit), "running", 0
+		if unit == h.crashing { // systemd starts it again each time
+			h.crashes++
+			active, sub, restarts = []string{"active", "activating"}[h.crashes%2], []string{"running", "auto-restart"}[h.crashes%2], h.crashes
+		}
+		return sysrun.Result{Stdout: fmt.Sprintf("LoadState=%s\nActiveState=%s\nSubState=%s\nUnitFileState=%s\nNRestarts=%d\n", load, active, sub, file, restarts)}, nil
 	case "enable":
 		delete(h.enabled, unit)
 	case "unmask":
@@ -601,6 +636,16 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 		}
 	}
 	return sysrun.Result{}, nil
+}
+
+// touchSSH gives the files of sshd another time.
+func (h *host) touchSSH(at time.Time) {
+	h.t.Helper()
+	for _, path := range []string{"/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d", sshDropIn} {
+		if err := os.Chtimes(h.at(path), at, at); err != nil {
+			h.t.Fatal(err)
+		}
+	}
 }
 
 func (h *host) active(unit string) string { return cmp.Or(h.units[unit], "active") }
@@ -773,6 +818,9 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 			return sysrun.Result{Stdout: "Status: inactive\n"}, nil
 		}
 		policy := map[bool]string{true: "allow", false: "deny"}[h.allows]
+		if h.rejects {
+			policy = "reject"
+		}
 		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: " + policy + " (incoming), allow (outgoing), disabled (routed)\n"}, nil
 	case args[0] == "allow" && args[1] == h.lost:
 	case line == "reload":
