@@ -39,6 +39,9 @@ import (
 //
 // These locks belong together with those in tls.go, and are taken in this order:
 //
+//   - placesLock is held, shared, by everything that uses a repository, from beginning to
+//     end, and exclusively while a place is set up, see backuprecords.go. Whoever has it
+//     exclusively never waits for a siteLock.
 //   - siteLock is held while a site is backed up, restored or deleted, from
 //     beginning to end. So a site cannot be deleted while restic reads it, which
 //     would leave a snapshot of half a site, and neither can a restore.
@@ -47,6 +50,8 @@ import (
 //     of a site, and all changes of others, go on during a backup. A file or
 //     database that appears, changes or goes meanwhile is in the backup as it was
 //     when its turn came. A database is consistent in itself.
+//   - expiryLock is held while expired backups are deleted, from reading for how long they
+//     are kept, and while root changes that.
 //   - repositoryLock is shared by everything that adds to or reads from a
 //     repository, and exclusive for what removes something from it. restic has
 //     locks too, see backuplocks.go.
@@ -75,6 +80,9 @@ const (
 
 	runLock         = "/run/simple-panel-backup.lock" // a backup of everything
 	backupStateLock = "/run/simple-panel-backup-state.lock"
+	// expiryLock is held from reading for how many days backups are kept until those that
+	// are older are deleted, and while that number changes.
+	expiryLock = "/run/simple-panel-backup-expiry.lock"
 
 	// panelHost is no domain, so no site can have it.
 	panelHost = "simple-panel"
@@ -137,6 +145,7 @@ func lockFor(waiting context.Context, begin func() error, take func(context.Cont
 // commands.
 type backupState struct {
 	Places   map[string]*placeState
+	Notes    map[string]*repositoryNotes `json:",omitempty"` // see backupState.notes
 	Manual   []time.Time                 // starts of backups by the web process within the last hour
 	Restores map[string]siteRestoreState `json:",omitempty"` // the last one of each site, by domain
 }
@@ -147,6 +156,8 @@ type siteRestoreState struct {
 }
 
 type placeState struct {
+	// Repository is the ID of the one that all of this is about.
+	Repository           string `json:",omitempty"`
 	LastRun, LastSuccess time.Time
 	Error                string
 	Checked              time.Time
@@ -157,11 +168,8 @@ type placeState struct {
 	// Misdated are snapshots with a time in the future. Root has looked at the clock since.
 	Misdated []string `json:",omitempty"`
 	// Paused: nothing has expired in the last run, because no backup was made for so long.
-	Paused   bool     `json:",omitempty"`
-	Unmarked []string `json:",omitempty"` // incomplete snapshots, see Agent.discard
-	// Suspects are backups that could not read something and have not come to their end.
-	Suspects []suspect                  `json:",omitempty"`
-	Sites    map[string]siteBackupState // by domain
+	Paused bool                       `json:",omitempty"`
+	Sites  map[string]siteBackupState // by domain
 }
 
 // suspect stands for all snapshots of a host that were begun at this time or later. The ID
@@ -340,7 +348,35 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 			return local, err
 		}
 	}
-	switch state, err := a.probe(ctx, repo); {
+	state, err := a.probe(ctx, repo)
+	if state == repositoryMissing || state == repositoryAnother {
+		// The records begin anew, so nothing may be at work that writes some. Then it is
+		// looked at again.
+		release, busy := a.changePlaces(ctx)
+		if busy != nil {
+			return local, busy
+		}
+		defer release()
+		if repo, err = a.localRepository(); err != nil {
+			return local, err
+		}
+		state, err = a.probe(ctx, repo)
+	}
+	switch {
+	case state == repositoryAnother:
+		// Somebody has put it there, for example from the disk of an earlier server, and runs
+		// the setup because of that.
+		repo.id = ""
+		if _, err := a.probe(ctx, repo); err != nil {
+			return local, err
+		}
+		found, err := a.contentsOf(ctx, repo, "")
+		if err != nil {
+			return local, err
+		}
+		if err := a.replacePlace(repo, found.good); err != nil {
+			return local, err
+		}
 	case state == repositoryMissing:
 		if err := a.clearHalfRepository(); err != nil {
 			return local, err
@@ -354,10 +390,11 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 			return local, err
 		}
 		// What was known about one that is gone says nothing about this one.
-		if err := a.changeBackupState(func(s *backupState) error {
-			delete(s.Places, api.BackupLocal)
-			return a.writeJSON(snapshotsPath(api.BackupLocal), []snapshot{})
-		}); err != nil {
+		repo.id = ""
+		if _, err := a.probe(ctx, repo); err != nil {
+			return local, err
+		}
+		if err := a.replacePlace(repo, []snapshot{}); err != nil {
 			return local, err
 		}
 	case state == repositoryOtherKey:
@@ -589,11 +626,22 @@ func (a *Agent) restoreBackup(ctx context.Context, req api.BackupRestore, p rpc.
 	// The command goes on without this operation, so it must not be the one that waits: it
 	// would replace the site when nobody expects that any more.
 	waiting, begin := rpc.Waiting(ctx)
-	release, err := lockFor(waiting, begin, func(ctx context.Context) (func(), error) { return a.lockSite(ctx, req.Site, p) })
+	release, err := lockFor(waiting, begin, func(ctx context.Context) (func(), error) {
+		releasePlaces, err := a.usePlaces(ctx)
+		if err != nil {
+			return nil, err
+		}
+		releaseSite, err := a.lockSite(ctx, req.Site, p)
+		if err != nil {
+			releasePlaces()
+			return nil, err
+		}
+		return func() { releaseSite(); releasePlaces() }, nil
+	})
 	if err != nil {
 		return none, err
 	}
-	release() // the command takes it itself
+	release() // the command takes them itself
 	args := []string{"backup", "restore", "--no-wait", "--site=" + req.Site.String(), "--from=" + req.Place, "--snapshot=" + req.Snapshot}
 	if req.Files {
 		args = append(args, "--files")
@@ -648,13 +696,16 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	}
 	deleted := map[ident.Domain]*api.DeletedSite{}
 	for _, name := range places {
-		list.Places = append(list.Places, describePlace(name, state.place(name), here, req.Site))
+		of, current := a.currentPlace(state, name, remote)
+		list.Places = append(list.Places, describePlace(name, of, here, req.Site))
 		if name == api.BackupRemote {
 			list.Places[len(list.Places)-1].KeepsAll = remote.AppendOnly
 		}
 		var snaps []snapshot
-		if _, err := a.readJSON(snapshotsPath(name), &snaps); err != nil {
-			return list, err
+		if current {
+			if _, err := a.readJSON(snapshotsPath(name), &snaps); err != nil {
+				return list, err
+			}
 		}
 		newest := map[ident.Domain]snapshot{} // of sites that are not here
 		for _, snap := range snaps {

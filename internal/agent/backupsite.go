@@ -75,6 +75,8 @@ type databaseRecord struct {
 	// Of the dump, to recognize an incomplete one.
 	Size   int64
 	SHA256 string
+
+	id string // in the record of the agent, only while the backup is made
 }
 
 // certificateNames are the certificates that a backup has. The self-signed one is
@@ -130,6 +132,7 @@ func (a *Agent) collectRecord(ctx context.Context, domain ident.Domain) (record 
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("the database %s: %w", name, err)
 		}
+		db.id = dbs.Databases[name].ID
 		found = append(found, db)
 	}
 	return record, found, missing, nil
@@ -285,10 +288,24 @@ func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, leav
 		db := &databases[i]
 		path := filepath.Join(dir, "databases", databaseDump(db.Name.String()))
 		p("Dumping the database " + db.Name.String())
+		// gone reports whether somebody has deleted the database since its name was read.
+		// Another site may have one with this name now, whose data is in the dump then. No
+		// other database ever gets the same ID, so what is checked after the dump was so all
+		// the time.
+		gone := func() (bool, error) {
+			gone, err := a.databaseGone(domain, db)
+			if err == nil && gone {
+				p("The database " + db.Name.String() + " was deleted meanwhile, so it is not in the backup")
+				err = a.remove(path)
+			}
+			return gone, err
+		}
 		err := a.dumpDatabase(ctx, db, path, leaves, p)
 		if err != nil && ctx.Err() == nil {
-			// Somebody may have deleted the database meanwhile, or changed a table.
-			if gone, goneErr := a.databaseGone(domain, db.Name.String()); goneErr == nil && gone {
+			// That may be the reason, or somebody has changed a table.
+			if gone, err := gone(); err != nil {
+				return nil, err
+			} else if gone {
 				continue
 			}
 			if err := a.remove(path); err != nil {
@@ -300,15 +317,20 @@ func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, leav
 		if err != nil {
 			return nil, fmt.Errorf("the database %s could not be dumped: %w", db.Name, err)
 		}
+		if gone, err := gone(); err != nil {
+			return nil, err
+		} else if gone {
+			continue
+		}
 		record.Databases = append(record.Databases, *db)
 	}
 	return missing, a.writeJSON(filepath.Join(dir, "site.json"), record)
 }
 
-func (a *Agent) databaseGone(domain ident.Domain, name string) (bool, error) {
+func (a *Agent) databaseGone(domain ident.Domain, db *databaseRecord) (bool, error) {
 	dbs, err := a.loadDatabases()
-	db, ok := dbs.Databases[name]
-	return !ok || db.Site != domain, err
+	now, ok := dbs.Databases[db.Name.String()]
+	return !ok || now.Site != domain || now.ID != db.id, err
 }
 
 // backUpSite makes a snapshot of a site in each repository. The caller has the lock
@@ -397,7 +419,7 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 				note = left
 			}
 			snap := snapshot{ID: saved.ID, Host: domain.String(), Time: a.now().UTC(), Size: saved.Size, Reason: reason, Lacking: lacks != nil}
-			if err := a.addSnapshot(r.place, snap); err != nil {
+			if err := a.addSnapshot(r, snap); err != nil {
 				slog.Error("the panel does not show a backup yet", "site", domain.String(), "error", err)
 			}
 			// Before a deletion or a restore it is as good as it can be. Otherwise somebody has
@@ -414,8 +436,8 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 
 // recordSiteBackup notes for the panel what became of a backup of a site.
 func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, err error, note string) {
-	stateErr := a.changeBackupState(func(s *backupState) error {
-		of := s.place(r.place).Sites[domain.String()]
+	stateErr := a.changePlace(r, func(_ *backupState, place *placeState) error {
+		of := place.Sites[domain.String()]
 		_, slow := errors.AsType[*slowError](err)
 		of.Error, of.Note, of.Slow = "", note, slow
 		if err != nil {
@@ -423,7 +445,7 @@ func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, err error, 
 		} else {
 			of.LastSuccess = a.now()
 		}
-		s.place(r.place).Sites[domain.String()] = of
+		place.Sites[domain.String()] = of
 		return nil
 	})
 	if stateErr != nil {
@@ -463,6 +485,11 @@ func (a *Agent) reachable(ctx context.Context, repos []*repository) (open []*rep
 // RunBackup backs up one site now. The reason is one of the constants in package api,
 // or "". If something is about to happen to the site, one place is enough.
 func (a *Agent) RunBackup(ctx context.Context, domain ident.Domain, reason string, p rpc.Progress) error {
+	releasePlaces, err := a.usePlaces(ctx)
+	if err != nil {
+		return err
+	}
+	defer releasePlaces()
 	repos, err := a.repositories()
 	if err != nil {
 		return err
@@ -533,6 +560,11 @@ func (a *Agent) backUpNow(ctx context.Context, domain ident.Domain, reason strin
 // dumped twice. But as long as the remote part goes on, the timer starts no new run, so there
 // is no new local backup either.
 func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
+	releasePlaces, err := a.usePlaces(ctx)
+	if err != nil {
+		return err
+	}
+	defer releasePlaces()
 	repos, err := a.repositories()
 	if err != nil {
 		return err
@@ -590,22 +622,28 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 	}
 
 	var errs []error
-	err = a.changeBackupState(func(s *backupState) error {
-		for _, r := range repos {
-			place := s.place(r.place)
-			place.LastRun, place.Error = a.now(), summarize(problems[r.place])
-			maps.DeleteFunc(place.Sites, func(host string, _ siteBackupState) bool {
-				return !slices.ContainsFunc(domains, func(d ident.Domain) bool { return d.String() == host })
-			})
-			if place.Error == "" {
-				place.LastSuccess = place.LastRun
-			} else {
-				errs = append(errs, fmt.Errorf("not everything is saved in %s: %s", r.title(), place.Error))
-			}
+	for _, r := range repos {
+		problem := summarize(problems[r.place])
+		if problem != "" {
+			errs = append(errs, fmt.Errorf("not everything is saved in %s: %s", r.title(), problem))
 		}
-		return nil
-	})
-	return errors.Join(append(errs, err)...)
+		errs = append(errs, a.changePlace(r, func(_ *backupState, place *placeState) error {
+			// Sites that were created since the beginning have a state as well.
+			present, err := a.siteDomains()
+			if err != nil {
+				return err
+			}
+			place.LastRun, place.Error = a.now(), problem
+			maps.DeleteFunc(place.Sites, func(host string, _ siteBackupState) bool {
+				return !slices.ContainsFunc(present, func(d ident.Domain) bool { return d.String() == host })
+			})
+			if problem == "" {
+				place.LastSuccess = place.LastRun
+			}
+			return nil
+		}))
+	}
+	return errors.Join(errs...)
 }
 
 // slowLast returns the sites with those at the end whose last backup in a repository was given
@@ -787,8 +825,8 @@ func (a *Agent) tendRepository(ctx context.Context, r *repository, works bool, b
 			p("Warning: no old backup was deleted in " + r.title() + ": " + why)
 		}
 		// Everything is saved nevertheless, so this is no failure of the backup.
-		errs = append(errs, a.changeBackupState(func(s *backupState) error {
-			s.place(r.place).ExpiryError = why
+		errs = append(errs, a.changePlace(r, func(_ *backupState, place *placeState) error {
+			place.ExpiryError = why
 			return nil
 		}))
 	}
@@ -801,8 +839,7 @@ func (a *Agent) tendRepository(ctx context.Context, r *repository, works bool, b
 		if err != nil {
 			p("The check has failed: " + plain(err))
 		}
-		errs = append(errs, a.changeBackupState(func(s *backupState) error {
-			place := s.place(r.place)
+		errs = append(errs, a.changePlace(r, func(_ *backupState, place *placeState) error {
 			place.Checked, place.CheckError = a.now(), ""
 			if err != nil {
 				// Tried again with the next backup.

@@ -196,6 +196,11 @@ func (a *Agent) clearLocks(ctx context.Context, r *repository) error {
 // Unlock removes all locks of restic in one place, or in all if that is empty. Only the
 // command of root calls it. With force it also removes those that may be in use.
 func (a *Agent) Unlock(ctx context.Context, place string, force bool, p rpc.Progress) error {
+	release, err := a.usePlaces(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
 	repos, err := a.repositoriesAt(place)
 	if err != nil {
 		return err

@@ -391,6 +391,9 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 	exists := func(what string, n ident.DBName) error {
 		return rpc.Conflict(fmt.Sprintf("the %s %s already exists", what, n))
 	}
+	if err := a.checkReserved(name, req.User, nil); err != nil {
+		return none, err
+	}
 	db, ok := dbs.Databases[name]
 	switch {
 	case !ok:
@@ -483,6 +486,9 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress
 		return none, rpc.Conflict(fmt.Sprintf("this deletion does not say which database called %s it is about, because an earlier version of the panel has asked for it, so nothing was deleted. Delete the database again", req.Name))
 	case db.ID != req.ID:
 		return none, rpc.Conflict(fmt.Sprintf("the database %s was deleted and created again since this deletion was asked for, so nothing was deleted", req.Name))
+	}
+	if err := a.checkReserved(req.Name.String(), db.User, nil); err != nil {
+		return none, err
 	}
 	p("Deleting the database " + req.Name.String())
 	if err := a.removeDatabase(ctx, dbs, req.Name.String()); err != nil {
