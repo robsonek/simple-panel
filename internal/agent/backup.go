@@ -121,7 +121,14 @@ func (a *Agent) lockSiteWithin(ctx context.Context, domain ident.Domain, limit t
 	if release, err := a.acquireWithin(ctx, siteLock(domain), time.Second); err == nil || ctx.Err() != nil {
 		return release, err
 	}
-	p("Waiting until another backup, restore or deletion of " + domain.String() + " has ended")
+	what := "Waiting until another backup, restore or deletion of " + domain.String() + " has ended"
+	// After a restore there is always one, and somebody who has chosen the wrong backup need not
+	// wait for it.
+	unit := backupUnit("backup", domain)
+	if shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit}); err == nil && jobRuns(shown[unit]) {
+		what = "Waiting until the backup of " + domain.String() + " has ended, which goes on in the background. If you do not need it, end it on the server: sudo systemctl stop " + unit
+	}
+	p(what)
 	release, err = a.acquireWithin(ctx, siteLock(domain), limit)
 	if err != nil && ctx.Err() == nil {
 		return nil, rpc.Conflict(fmt.Sprintf("a backup, restore or deletion of %s is still running, try again once it has ended", domain))
@@ -182,7 +189,9 @@ type suspect struct {
 
 type siteBackupState struct {
 	LastSuccess time.Time
-	Error, Note string
+	// LastDeletion is LastSuccess of the last backup that was made for the deletion of the site.
+	LastDeletion time.Time `json:",omitzero"`
+	Error, Note  string
 	// Slow: the last backup was given up because of its limits. It comes last next time.
 	Slow bool `json:",omitempty"`
 }

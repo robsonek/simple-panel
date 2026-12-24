@@ -299,7 +299,7 @@ func TestALateResultIsNotRecorded(t *testing.T) {
 	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: otherPlace(), Create: true}, quiet); err != nil {
 		t.Fatal(err)
 	}
-	s.recordSiteBackup(old, domain(t, "a.test"), nil, "late")
+	s.recordSiteBackup(old, domain(t, "a.test"), nil, "late", "")
 	s.addSnapshot(old, snapshot{ID: strings.Repeat("e", 64), Host: "a.test", Time: s.now()})
 	s.refreshSnapshots(t.Context(), old)
 	s.tendRepository(t.Context(), old, true, s.now(), quiet)

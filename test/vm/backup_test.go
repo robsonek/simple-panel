@@ -226,6 +226,7 @@ func checkObjects(t *testing.T, spec api.SiteSpec, database, password string) {
 // checkNoLeftovers makes sure that a restore has left nothing.
 func checkNoLeftovers(t *testing.T) {
 	t.Helper()
+	afterRestoreBackup(t)
 	if got := sql(t, "SHOW DATABASES LIKE 'sp-%'; SELECT User FROM mysql.global_priv WHERE User LIKE 'sp-%'"); got != "" {
 		t.Errorf("left in MariaDB: %s", got)
 	}
@@ -238,6 +239,7 @@ func checkNoLeftovers(t *testing.T) {
 
 func siteBackups(t *testing.T, spec api.SiteSpec) api.BackupList {
 	t.Helper()
+	afterRestoreBackup(t)
 	list, err := call[api.BackupList](t, api.OpBackupList, api.BackupQuery{Site: &spec.Domain})
 	if err != nil {
 		t.Fatal(err)
@@ -322,7 +324,62 @@ func TestBackupRestore(t *testing.T) {
 	checkUndoWithoutMariaDB(t, a, spec, password)
 	checkKeptDefinitions(t, spec, password)
 	checkLostDatabase(t, spec, password)
+	checkLostDirectory(t, spec, password)
 	checkHostileSite(t, other)
+}
+
+// afterRestoreBackup waits for the backup that begins by itself after a restore. Until its end,
+// nobody knows how many backups there are, and it has the lock of the site.
+func afterRestoreBackup(t *testing.T) {
+	t.Helper()
+	within(t, 3*time.Minute, "the backup after a restore ends", func() bool {
+		out := output(t, "/usr/bin/systemctl", "list-units", "--plain", "--no-legend", "--state=active,activating,deactivating", "simple-panel-backup-*.service")
+		return strings.TrimSpace(out) == ""
+	})
+}
+
+// checkLostDirectory deletes the directory of the site and does what the messages say, until all
+// is well again.
+func checkLostDirectory(t *testing.T, spec api.SiteSpec, password string) {
+	t.Helper()
+	const home = "/var/www/shop.test"
+	changeShop(t, spec, "shop", password)
+	list := siteBackups(t, spec)
+	first := list.Snapshots[len(list.Snapshots)-1]
+	restore := api.BackupRestore{Site: spec.Domain, Place: first.Place, Snapshot: first.ID, Files: true, Databases: true}
+	if err := os.RemoveAll(home); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(what string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "sudo mkdir "+home) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	_, err := call[struct{}](t, api.OpBackupRestore, restore)
+	refused("a restore in the panel", err)
+	out, err := simplePanel("backup", "restore", "--site", "shop.test", "--no-safety-backup")
+	if err == nil {
+		t.Error("the command has restored a site without its directory")
+	}
+	refused("the command", fmt.Errorf("%s", out))
+	_, err = call[struct{}](t, api.OpSiteApply, spec)
+	refused("applying the site", err)
+	if state := status(t, spec); !strings.Contains(state.Attention, "sudo mkdir "+home) {
+		t.Errorf("state %+v", state)
+	}
+	if got := sql(t, "SHOW TABLES FROM shop LIKE 'added'"); got == "" {
+		t.Error("the databases have changed")
+	}
+	mustDocumented(t, "sudo mkdir /var/www/shop.example.com", "shop.example.com", "shop.test")
+	mustApply(t, spec)
+	if _, err := call[struct{}](t, api.OpBackupRestore, restore); err != nil {
+		t.Fatal(err)
+	}
+	checkNoLeftovers(t)
+	checkShop(t, spec, "apple one")
+	checkRestoredFiles(t, spec)
+	checkHealthy(t, spec)
 }
 
 // checkLostDatabase has the user of the site drop the database, which he may do.

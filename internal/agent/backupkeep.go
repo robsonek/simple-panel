@@ -234,7 +234,20 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 		return nil
 	}
 	p("Removing " + strconv.Itoa(len(old)) + " expired backups from " + r.title())
-	return a.forget(ctx, r, old)
+	// Those of deletions go last, in a call of their own. If restic is ended in the middle, what is
+	// left must not look like the backups of a site that was lost, which stay for ever.
+	var rest, deletions []string
+	for _, id := range old {
+		if slices.ContainsFunc(found.good, func(snap snapshot) bool { return snap.ID == id && snap.deleted() }) {
+			deletions = append(deletions, id)
+		} else {
+			rest = append(rest, id)
+		}
+	}
+	if err := a.forget(ctx, r, rest); err != nil {
+		return err
+	}
+	return a.forget(ctx, r, deletions)
 }
 
 // leastRepack is what has to be free above the reserve for a prune to copy anything.

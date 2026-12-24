@@ -546,6 +546,90 @@ func TestNoBackupBetweenTheLastOneAndTheDeletion(t *testing.T) {
 	})
 }
 
+// The same for a backup of this site alone, such as the one after a restore.
+func TestNoSingleBackupBetweenTheLastOneAndTheDeletion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, r, _ := backupServer(t)
+		s.now = time.Now
+		r.now = s.now
+		site := domain(t, "a.test")
+		release, err := s.acquire(t.Context(), siteLock(site))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan error)
+		go func() { ended <- s.RunBackup(t.Context(), site, "", quiet) }()
+		time.Sleep(10 * time.Second)
+		repos, err := s.repositories()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.backUpNow(t.Context(), site, api.BackupBeforeDeletion, repos, quiet); err != nil {
+			t.Fatal(err)
+		}
+		release()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+		// Nor one that comes in this very moment.
+		if err := s.RunBackup(t.Context(), site, "", quiet); err != nil {
+			t.Error(err)
+		}
+		if repo := r.repos[localAddress]; count(repo, "a.test") != 1 {
+			t.Errorf("snapshots %+v", repo.snapshots)
+		}
+		// The deletion has failed, so the site needs backups again.
+		time.Sleep(2 * time.Minute)
+		if err := s.RunBackup(t.Context(), site, "", quiet); err != nil || count(r.repos[localAddress], "a.test") != 2 {
+			t.Errorf("later: %v", err)
+		}
+	})
+}
+
+// The backup after a restore has nobody who reads its output.
+func TestABackupThatGetsNoTurnSaysSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		site := domain(t, "a.test")
+		release, err := s.acquire(t.Context(), siteLock(site))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		var said []string
+		s.shown[backupUnit("backup", site)] = "ActiveState=active\n"
+		if err := s.RunBackup(t.Context(), site, "", func(line string) { said = append(said, line) }); err == nil {
+			t.Error("no error")
+		}
+		if of := s.backups(t, "a.test").Places[0].Site; of == nil || !strings.Contains(of.Error, "still running") {
+			t.Errorf("the page says %+v", of)
+		}
+		if text := strings.Join(said, "\n"); !strings.Contains(text, "sudo systemctl stop simple-panel-backup-sp_") {
+			t.Errorf("said %s", text)
+		}
+	})
+}
+
+// If restic is ended in the middle, the rest must still be known as that of a deleted site.
+func TestTheBackupOfADeletionExpiresLast(t *testing.T) {
+	s, r, _ := backupServer(t)
+	r.repos[localAddress].snapshots = append(daily(s, "gone.test", 20, 16), madeAt("gone.test", api.BackupBeforeDeletion, s.now().AddDate(0, 0, -15)))
+	last := r.repos[localAddress].snapshots[5].ID
+	s.backUp(t) // after the pause nothing expires
+	s.reset()
+	s.setClock(r, s.now().Add(time.Hour))
+	s.backUp(t)
+	var calls []string
+	for _, line := range s.lines() {
+		if strings.Contains(line, " forget ") {
+			calls = append(calls, line)
+		}
+	}
+	if len(calls) != 2 || strings.Contains(calls[0], last) || !strings.HasSuffix(calls[1], " forget "+last) {
+		t.Errorf("calls %q", calls)
+	}
+}
+
 // "The newest one" is what somebody wants back who does not say more.
 func TestWhichBackupIsTheNewest(t *testing.T) {
 	s, r, _ := backupServer(t)
