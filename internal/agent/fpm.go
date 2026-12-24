@@ -188,7 +188,7 @@ func (a *Agent) unitState(ctx context.Context, unit string) (unitState, error) {
 // showUnits returns properties of several units by name. Id has to be among the
 // properties.
 func (a *Agent) showUnits(ctx context.Context, properties string, units []string) (map[string]map[string]string, error) {
-	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: append([]string{"show", "--property=" + properties}, units...)})
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: append([]string{"show", "--property=" + properties, "--"}, units...)})
 	if err != nil {
 		return nil, withStderr(err)
 	}

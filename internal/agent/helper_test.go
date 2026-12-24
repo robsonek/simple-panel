@@ -422,9 +422,13 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 		return sysrun.Result{}
 	}
 	var blocks []string
+	names := false
 	for _, unit := range args[1:] {
-		if strings.HasPrefix(unit, "--") {
+		if names = names || unit == "--"; !names && strings.HasPrefix(unit, "--") || unit == "--" {
 			continue
+		}
+		if !names && strings.HasPrefix(unit, "-") { // "-.mount" is the root of the file system
+			s.t.Errorf("systemctl takes %s for an option", unit)
 		}
 		state, sub, ok := strings.Cut(s.states[unit], " ")
 		if !ok {

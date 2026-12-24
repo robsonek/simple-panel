@@ -433,7 +433,7 @@ func TestRebootServer(t *testing.T) {
 		"the network is off":      {"one", func(s *sshServer) { delete(s.enabled, "systemd-networkd.service") }, rpc.CodeConflict, "sudo systemctl enable systemd-networkd.service"},
 		"no network that we know": {"one", func(s *sshServer) { s.running["systemd-networkd.service"] = false }, rpc.CodeConflict, "what brings up its network"},
 		"something it needs is masked": {"one", func(s *sshServer) {
-			s.shown[sshService], s.shown["keys.service"] = "Requires=sysinit.target keys.service\n", "LoadState=masked\n"
+			s.shown[sshService], s.shown["keys.service"] = "Requires=sysinit.target -.mount keys.service\n", "LoadState=masked\n"
 		}, rpc.CodeConflict, "sudo systemctl unmask keys.service"},
 		"systemd is silent":  {"one", func(s *sshServer) { s.fail["list-dependencies"] = "Connection timed out" }, rpc.CodeFailed, "whether you could log in"},
 		"nginx is broken":    {"one", func(s *sshServer) { s.fail[nginxProgram+" -t"] = "unknown directive" }, rpc.CodeFailed, "unknown directive"},
