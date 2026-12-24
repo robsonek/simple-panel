@@ -283,8 +283,8 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, err
 	}
 
-	if err := a.limitPtrace(); err != nil {
-		slog.Error("processes of the same user can attach to each other", "error", err)
+	if err := a.hardenKernel(); err != nil {
+		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
 	}
 	a.GuardPorts()
 	if own := a.ownDirectives(spec.Domain); present == nil && own != "" {
@@ -583,6 +583,8 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 		return state, err
 	} else if problem != "" {
 		state.Attention = strings.TrimSpace(state.Attention + " " + problem + ".")
+	} else if warning := a.brokenNginx(ctx); warning != "" {
+		state.Warnings = append(state.Warnings, warning)
 	}
 	// The name servers can have gone since the site was applied.
 	if problem, err := a.proxyProblem(*spec); err != nil {
@@ -623,7 +625,7 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 	if !ok {
 		use = a.chooseCertificate(spec)
 	}
-	if err := add(a.ptraceProblem()); err != nil {
+	if drift, err = a.kernelProblems(); err != nil {
 		return nil, err
 	}
 	if err := add(a.portsProblem(), nil); err != nil {

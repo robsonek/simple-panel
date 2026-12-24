@@ -901,11 +901,13 @@ func TestStatusDuringAnOperation(t *testing.T) {
 	s.apply(other)
 	s.apply(spec)
 	spec.PHP.MemoryMB = 512
-	asked := 0
+	asked, asking := 0, false
 	s.before = func(line string) {
-		if strings.Contains(line, "systemctl show") {
+		if asking {
 			return // that is the status itself
 		}
+		asking = true
+		defer func() { asking = false }()
 		asked++
 		if state := s.status(spec); !state.Busy || !state.Exists || state.Attention != "" || len(state.Drift) > 0 {
 			t.Errorf("before %s: status = %+v", line, state)

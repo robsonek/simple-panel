@@ -50,6 +50,10 @@ const (
 var (
 	workerDelay = 100 * time.Millisecond
 	workerGrace = 10 * time.Second
+
+	// statusTest is how long a test of nginx may take for the status of a site. The panel
+	// waits two seconds for that.
+	statusTest = time.Second
 )
 
 // unreachable are the addresses that ident.ParseProxyTarget refuses. nginx and
@@ -359,6 +363,32 @@ func (a *Agent) nginxProblem(ctx context.Context) (string, error) {
 	return "nginx does not run, so nobody can reach this site or any other one on this server. Apply the site again to start it", nil
 }
 
+// brokenNginx warns if the nginx that runs could not start again with its present files, or
+// returns "". Nobody tests the directives of the owner before the next change of a site.
+func (a *Agent) brokenNginx(ctx context.Context) string {
+	complaintOf := func() string {
+		ctx, cancel := context.WithTimeout(ctx, statusTest)
+		defer cancel()
+		_, err := a.run.Run(ctx, sysrun.Cmd{Path: nginxProgram, Args: []string{"-t", "-q", "-c", nginxConf}})
+		return complaint(err)
+	}
+	if complaintOf() == "" {
+		return ""
+	}
+	// A command of root may be in the middle of a change.
+	release, err := a.acquireWithin(ctx, changeLock, statusTest/2)
+	if err != nil {
+		return ""
+	}
+	defer release()
+	text := complaintOf()
+	if text == "" {
+		return ""
+	}
+	return "nginx refuses its present files: " + strings.TrimSuffix(text, ".") + ". It goes on with what it has read before, but it cannot start again, for example after a restart of the server, " +
+		"and then neither this site nor any other one nor the panel can be reached. Correct the file that it names."
+}
+
 // nginxWorkers returns the worker processes of nginx.
 func (a *Agent) nginxWorkers() ([]string, error) {
 	data, err := os.ReadFile(a.at(nginxPID))
@@ -452,9 +482,9 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	if err := a.ensureLogRotation(ctx); err != nil {
 		return err
 	}
-	if err := a.limitPtrace(); err != nil {
-		slog.Error("processes of the same user can attach to each other", "error", err)
-		p("Warning: could not set kernel.yama.ptrace_scope: " + err.Error())
+	if err := a.hardenKernel(); err != nil {
+		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
+		p("Warning: could not change settings of the kernel that keep sites apart: " + err.Error())
 	}
 	a.GuardPorts()
 	if problem := a.portsProblem(); problem != "" {
@@ -608,8 +638,8 @@ func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
 	if err := a.ensureLogRotation(ctx); err != nil {
 		return false, err
 	}
-	if err := a.limitPtrace(); err != nil {
-		slog.Error("processes of the same user can attach to each other", "error", err)
+	if err := a.hardenKernel(); err != nil {
+		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
 	}
 	setup, err := a.panelSetup() // the domain cannot change any more
 	if err != nil {
