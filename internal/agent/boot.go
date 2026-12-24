@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -107,14 +108,25 @@ func (a *Agent) comesBack(ctx context.Context) error {
 		if err != nil {
 			return unknown(err)
 		}
+		for _, p := range processes {
+			// If ssh.service was turned off, masked and turned on again, systemd 257 takes it for
+			// ended, although it goes on. When it really ends then, systemd itself can crash, so
+			// nobody may be told to end it. A restart of the server puts this right.
+			if group, _ := os.ReadFile(a.at(filepath.Join("/proc", p.PID, "cgroup"))); strings.Contains(string(group), "/"+sshService) {
+				return rpc.Conflict("the server was not restarted, because systemd takes ssh.service for ended, although it still lets you in, so it cannot be told whether everything is as it should be. That can happen after somebody has turned it off and on again. " +
+					"Do not end or restart the SSH server now: systemd can crash then. Restarting the whole server puts it right. Look first whether \"systemctl is-enabled ssh.service\" says enabled, and then run on the server: sudo systemctl reboot")
+			}
+		}
 		if len(processes) > 0 {
-			// Somebody has started it by hand, or masked ssh.service for a while: systemd then takes
-			// it for ended, although it goes on. Its sessions are other processes.
-			return refused(fmt.Sprintf("the SSH server that lets you in now (PID %[1]s) is not one of systemd. Keep your session open and run on the server: sudo kill %[1]s && sudo systemctl enable --now ssh.service. Then try in a second terminal whether you can log in", processes[0].PID), ssh)
+			return refused(fmt.Sprintf("the SSH server that lets you in now (PID %s) was not started by systemd. Run on the server: sudo systemctl enable --now ssh.service. If that fails, the other one may have its port", processes[0].PID), ssh)
 		}
 		return refused("no SSH server runs. To start it, run on the server: sudo systemctl enable --now ssh.service", ssh)
 	}
 	why, need := b.starts(provider)
+	if why != "" && b.shown[provider]["LoadState"] == "masked" {
+		// Not only turned on again, see above.
+		return refused(fmt.Sprintf("%[1]s is turned off for good. To turn it on and restart the server, run there: sudo systemctl unmask %[1]s && sudo systemctl enable %[1]s && sudo systemctl reboot", provider), ssh)
+	}
 	if why != "" {
 		return refused(why, ssh)
 	}

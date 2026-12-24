@@ -397,9 +397,13 @@ func TestRebootServer(t *testing.T) {
 			s.Agent.holdPackages = func() (func(), error) { return nil, nil }
 		}, rpc.CodeConflict, "packages are being installed"},
 		"SSH is off":     {"one", func(s *sshServer) { delete(s.enabled, sshService) }, rpc.CodeConflict, "sudo systemctl enable ssh.service"},
-		"SSH is masked":  {"one", func(s *sshServer) { s.shown[sshService] = "LoadState=masked\nUnitFileState=masked\n" }, rpc.CodeConflict, "sudo systemctl unmask ssh.service"},
+		"SSH is masked":  {"one", func(s *sshServer) { s.shown[sshService] = "LoadState=masked\nUnitFileState=masked\n" }, rpc.CodeConflict, "sudo systemctl unmask ssh.service && sudo systemctl enable ssh.service && sudo systemctl reboot"},
 		"another target": {"one", func(s *sshServer) { s.notInTree[sshService] = true }, rpc.CodeConflict, "systemctl get-default"},
-		"an SSH server that systemd does not know": {"one", func(s *sshServer) { s.running[sshService] = false }, rpc.CodeConflict, "sudo kill 650 && sudo systemctl enable --now ssh.service"},
+		"an SSH server that systemd does not know": {"one", func(s *sshServer) { s.running[sshService] = false }, rpc.CodeConflict, "(PID 650) was not started by systemd"},
+		"an SSH server that systemd has lost": {"one", func(s *sshServer) {
+			s.running[sshService] = false
+			s.write("/proc/650/cgroup", "0::/system.slice/ssh.service\n")
+		}, rpc.CodeConflict, "Do not end or restart the SSH server now"},
 		"no SSH server": {"one", func(s *sshServer) {
 			s.running[sshService] = false
 			s.write("/proc/net/tcp", "")

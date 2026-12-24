@@ -664,19 +664,13 @@ func checkRefusedReboots(t *testing.T, b *browser) {
 	// Its sessions go on, and nobody could come back.
 	output(t, "/usr/bin/systemctl", "disable", "ssh.service")
 	refused("SSH is turned off", "sudo systemctl enable ssh.service")
-	output(t, "/usr/bin/systemctl", "mask", "ssh.service")
-	refused("SSH is masked", "sudo systemctl unmask ssh.service")
-	output(t, "/usr/bin/systemctl", "unmask", "ssh.service")
 	output(t, "/usr/bin/systemctl", "enable", "ssh.service")
-	// Now systemd takes it for ended, although it still listens. The refusal has the way out.
-	_, err := call[struct{}](t, api.OpServerReboot, api.ServerReboot{Boot: bootID(t)})
-	m := regexp.MustCompile(`sudo kill (\d+) && sudo systemctl enable --now ssh\.service`).FindStringSubmatch(fmt.Sprint(err))
-	if m == nil {
-		t.Fatalf("SSH that systemd has lost: %v", err)
+	output(t, "/usr/bin/systemctl", "mask", "ssh.service")
+	refused("SSH is masked", "sudo systemctl unmask ssh.service && sudo systemctl enable ssh.service && sudo systemctl reboot")
+	output(t, "/usr/bin/systemctl", "unmask", "ssh.service")
+	if state := property(t, "ssh.service", "ActiveState"); state != "active" {
+		t.Fatalf("systemd takes ssh.service for %s", state)
 	}
-	output(t, "/usr/bin/kill", m[1])
-	output(t, "/usr/bin/systemctl", "enable", "--now", "ssh.service")
-	waitActive(t, "ssh.service")
 	was := strings.TrimSpace(output(t, "/usr/bin/systemctl", "get-default"))
 	output(t, "/usr/bin/systemctl", "set-default", "rescue.target")
 	refused("another target", "systemctl get-default")
