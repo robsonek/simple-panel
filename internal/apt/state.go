@@ -112,7 +112,7 @@ func (w *waiter) finish(ctx context.Context, r sysrun.Runner, lines *progressLin
 			return err
 		}
 		// Not with repairing, which would call this again.
-		if err = w.guarded(listed, args, func(args []string) error {
+		if err = w.guarded(allowance{Updates: listed}, args, func(args []string) error {
 			_, err := w.aptGet(ctx, context.WithoutCancel(ctx), r, lines, args...)
 			return err
 		}); err != nil {

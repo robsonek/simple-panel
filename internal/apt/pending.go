@@ -411,7 +411,7 @@ func Upgrade(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, list
 	if err := remember(automatic); err != nil {
 		return err
 	}
-	failed := w.guarded(listed, args(), func(args []string) error { return w.repairing(ctx, context.WithoutCancel(ctx), r, lines, args) })
+	failed := w.guarded(allowance{Updates: listed}, args(), func(args []string) error { return w.repairing(ctx, context.WithoutCancel(ctx), r, lines, args) })
 	done := context.WithoutCancel(ctx)
 	marked := MarkAutomatic(done, r, automatic)
 	if _, ok := errors.AsType[*MoreNeededError](failed); ok {

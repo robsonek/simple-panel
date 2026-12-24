@@ -892,7 +892,9 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 		names = append(names, u.Name)
 	}
 	runner, listed, err := a.sparesMariaDB(ctx, names, listed)
-	if err != nil {
+	if needed, ok := errors.AsType[mariaDBNeeded](err); ok {
+		return rpc.Conflict("The updates were not installed, " + needed.because() + ", or install the others alone")
+	} else if err != nil {
 		return err
 	}
 	run.Updates = chosen
@@ -947,7 +949,9 @@ func (a *Agent) finishPackages(ctx context.Context, sources []string, listed []a
 		}
 	}
 	runner, listed, err := a.sparesMariaDB(ctx, names, listed)
-	if err != nil {
+	if needed, ok := errors.AsType[mariaDBNeeded](err); ok {
+		return rpc.Conflict("What an earlier installation has left is not finished, " + needed.because())
+	} else if err != nil {
 		return err
 	}
 	if len(broken) > 0 {

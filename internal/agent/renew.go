@@ -629,10 +629,16 @@ func (a *Agent) compareServer(ctx context.Context) (now comparison, err error) {
 		if err != nil {
 			return now, err
 		}
-		if part := partOf(f.path); same && part == jailPart {
-			now.stale[part] = "fail2ban does not know all ports of the SSH server yet, which are in " + f.path + ". The agent adds them within some hours. To do it now, run on the server: sudo simple-panel setup"
-			continue
-		} else if same {
+		part := partOf(f.path)
+		if same && f.path == jailConf {
+			if ports, err := a.onlyPortsDiffer(f); err != nil {
+				return now, err
+			} else if ports {
+				now.stale[part] = "fail2ban does not know all ports of the SSH server yet, which are in " + f.path + ". The agent adds them within some hours. To do it now, run on the server: sudo simple-panel setup"
+				continue
+			}
+		}
+		if same {
 			now.stale[part] = f.path + " does not fit this server any more. The agent writes it again within some hours, or when it starts"
 			continue
 		}
@@ -646,6 +652,15 @@ func (a *Agent) compareServer(ctx context.Context) (now comparison, err error) {
 		now.stale[sitesPart] = "The files of a site cannot be compared: " + plain(err)
 	}
 	return now, nil
+}
+
+// onlyPortsDiffer reports whether the jails on the disk are those of this version but for the ports.
+func (a *Agent) onlyPortsDiffer(f file) (bool, error) {
+	present, err := os.ReadFile(a.at(f.path))
+	if err != nil || bytes.Equal(present, f.data) {
+		return false, err
+	}
+	return bytes.Equal(jailPort.ReplaceAllLiteral(present, nil), jailPort.ReplaceAllLiteral(f.data, nil)), nil
 }
 
 func texts(problems []partProblem) []string {

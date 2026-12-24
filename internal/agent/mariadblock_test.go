@@ -191,7 +191,7 @@ func TestNothingBeginsWhileMariaDBIsUpdated(t *testing.T) {
 		}
 	}
 	_, err := s.install(updateA+"2", "mariadb")
-	if wantError(t, err, rpc.CodeFailed, "which needs MariaDB"); installed != 0 || release == nil {
+	if wantError(t, err, rpc.CodeFailed, "MariaDB is needed right now"); installed != 0 || release == nil {
 		t.Errorf("installed %d times", installed)
 	}
 
@@ -225,9 +225,9 @@ func TestPHPDoesNotRestartMariaDBDuringADump(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = s.installPHP(t.Context(), phpVersion(t, "8.2"), quiet)
-	wantError(t, err, rpc.CodeConflict, "which needs MariaDB")
+	wantError(t, err, rpc.CodeConflict, "MariaDB is needed right now")
 	_, err = s.removePHP(t.Context(), phpVersion(t, "8.2"), quiet)
-	if wantError(t, err, rpc.CodeConflict, "which needs MariaDB"); slices.ContainsFunc(f.did, func(did string) bool { return strings.HasPrefix(did, "install") || strings.HasPrefix(did, "remove") }) {
+	if wantError(t, err, rpc.CodeConflict, "MariaDB is needed right now"); slices.ContainsFunc(f.did, func(did string) bool { return strings.HasPrefix(did, "install") || strings.HasPrefix(did, "remove") }) {
 		t.Errorf("did %q", f.did)
 	}
 	release()

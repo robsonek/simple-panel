@@ -199,7 +199,7 @@ type upgrades struct {
 }
 
 // hooked does what apt does with DPkg::Pre-Install-Pkgs right before it changes something.
-func hooked(t *testing.T, args []string, plan []Update) error {
+func hooked(t *testing.T, args []string, plan []Update, removed ...string) error {
 	t.Helper()
 	i := slices.IndexFunc(args, func(arg string) bool {
 		return strings.HasPrefix(arg, "DPkg::Pre-Install-Pkgs::=/usr/bin/simple-panel hook packages ")
@@ -208,7 +208,11 @@ func hooked(t *testing.T, args []string, plan []Update) error {
 		t.Errorf("nobody looks at what apt does: %q", args)
 		return nil
 	}
-	return CheckPlan(strings.NewReader(planText(plan)), args[i][strings.LastIndex(args[i], " ")+1:])
+	text := planText(plan)
+	for _, name := range removed {
+		text += name + " 1 arm64 none > - - none **REMOVE**\n"
+	}
+	return CheckPlan(strings.NewReader(text), args[i][strings.LastIndex(args[i], " ")+1:])
 }
 
 // planText is what apt writes about a plan.
@@ -456,7 +460,7 @@ func newCutOff(t *testing.T, a, b string, half ...string) *cutOff {
 			case strings.Contains(line, "upgrade"):
 				plan = []string{"Inst other [1] (2 x [all])"}
 			}
-			if c.Args[0] != "-s" {
+			if c.Args[0] != "-s" && !strings.HasSuffix(line, " update") && !strings.Contains(line, "--download-only") {
 				if err := hooked(t, c.Args, updates); err != nil {
 					return exit(100, "E: Failure running script")
 				}
@@ -595,7 +599,7 @@ func TestNoErrorHasAPassword(t *testing.T) {
 func TestWhatAptSaysItIsGoingToDo(t *testing.T) {
 	allow := func(listed ...Update) string {
 		dir := t.TempDir()
-		data, err := json.Marshal(listed)
+		data, err := json.Marshal(allowance{Updates: listed})
 		if err != nil {
 			t.Fatal(err)
 		}
