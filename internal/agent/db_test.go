@@ -804,6 +804,26 @@ func TestFirstDatabaseRaisesTheConnections(t *testing.T) {
 	}
 }
 
+// A session of the panel alone can create databases, and each takes connections from the others.
+func TestASiteCannotHaveAnyNumberOfDatabases(t *testing.T) {
+	s, _ := dbServer(t)
+	for i := range api.MaxSiteDatabases {
+		name := fmt.Sprintf("db%d", i)
+		s.createDB(t, "a.test", name, name)
+	}
+	req := api.DBCreate{Site: domain(t, "a.test"), Name: dbName(t, "more"), User: dbName(t, "more")}
+	s.reset()
+	_, err := s.createDatabase(t.Context(), req, quiet)
+	wantError(t, err, rpc.CodeConflict, "20 at most")
+	if sql := s.statements(); strings.Contains(sql, "CREATE") {
+		t.Errorf("something was created: %s", sql)
+	}
+	s.createDB(t, "b.test", "more", "more")
+	if n := connectionsEach(api.MaxSiteDatabases); n < 10 {
+		t.Errorf("%d connections are left for each", n)
+	}
+}
+
 // One site with many databases must not use up the connections of all.
 func TestTheDatabasesOfASiteShareItsConnections(t *testing.T) {
 	limits := func(t *testing.T, s *server) map[string]string {

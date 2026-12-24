@@ -401,6 +401,9 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 	db, ok := dbs.Databases[name]
 	switch {
 	case !ok:
+		if n := len(dbs.of(req.Site)); n >= api.MaxSiteDatabases {
+			return none, rpc.Conflict(fmt.Sprintf("%s has %d databases, and a site can have %d at most, because they share the connections to MariaDB that the site can have. Delete one that nobody needs", req.Site, n, api.MaxSiteDatabases))
+		}
 		for _, other := range dbs.Databases {
 			if other.User == req.User {
 				return none, exists("user", req.User)
