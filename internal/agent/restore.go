@@ -188,11 +188,52 @@ func (a *Agent) Snapshots(ctx context.Context, site *ident.Domain, place string)
 			if err != nil {
 				continue // that of the panel
 			}
-			all = append(all, SiteSnapshot{domain, api.BackupSnapshot{Place: r.place, ID: snap.ID, Time: snap.Time, Size: snap.Size, Reason: snap.Reason}})
+			all = append(all, SiteSnapshot{domain, snap.shown(r.place)})
 		}
 	}
 	return all, errors.Join(errs...)
 }
+
+// shown is a snapshot as the panel and the commands know it.
+func (s snapshot) shown(place string) api.BackupSnapshot {
+	return api.BackupSnapshot{Place: place, ID: s.ID, Time: s.Time, Size: s.Size, Reason: s.Reason, Lacking: s.Lacking}
+}
+
+// better reports whether somebody who asks for the newest backup of a site wants a snapshot
+// rather than another. One from the future was made with a wrong clock and is the newest one
+// only by accident. One that a restore has made has the state that was given up then. Both are
+// better than none.
+func better(snap, other snapshot, now time.Time) bool {
+	if a, b := snap.Time.After(now.Add(clockSkew)), other.Time.After(now.Add(clockSkew)); a != b {
+		return b
+	}
+	return preferred(snap, other)
+}
+
+// passedOver tells about snapshots that look newer than the one that is used.
+func passedOver(best snapshot, all []snapshot, now time.Time) (warnings []string) {
+	id := func(snap snapshot) string { return fmt.Sprintf("%.8s from %s", snap.ID, backupTime(snap.Time)) }
+	if best.Time.After(now.Add(clockSkew)) {
+		warnings = append(warnings, "the time of this backup is in the future, so a clock was or is wrong. See what \"timedatectl\" says")
+	}
+	if best.Reason == api.BackupBeforeRestore {
+		warnings = append(warnings, "this backup was made before a restore, so it has the state that was replaced then. There is no other one")
+	}
+	for i := len(all) - 1; i >= 0; i-- {
+		switch snap := all[i]; {
+		case !snap.Time.After(best.Time):
+		case snap.Time.After(now.Add(clockSkew)):
+			warnings = append(warnings, "the backup "+id(snap)+" has a time in the future and is left out. See what \"timedatectl\" says. To use it nevertheless, give its ID with --site and --snapshot")
+			return warnings
+		case snap.Reason == api.BackupBeforeRestore:
+			warnings = append(warnings, "the backup "+id(snap)+" is newer, but was made before a restore, so it has the state that was replaced then. To use it nevertheless, give its ID with --site and --snapshot")
+			return warnings
+		}
+	}
+	return warnings
+}
+
+func backupTime(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") }
 
 // findSnapshot returns the snapshot that o means and where it is. It must be one of
 // the site: an ID from elsewhere would bring the files of another site.
@@ -203,6 +244,7 @@ func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions, p rpc.Progre
 	}
 	var in *repository
 	var best snapshot
+	var all []snapshot
 	var errs []error
 	for _, r := range repos {
 		_, err := a.probe(ctx, r)
@@ -220,7 +262,8 @@ func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions, p rpc.Progre
 				continue
 			}
 			matching++
-			if in == nil || snap.Time.After(best.Time) {
+			all = append(all, snap)
+			if in == nil || better(snap, best, a.now()) {
 				in, best = r, snap
 			}
 		}
@@ -231,6 +274,10 @@ func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions, p rpc.Progre
 	if in != nil && o.Snapshot == "" {
 		for _, err := range errs {
 			p("Warning: a place did not answer, so a newer backup may be there. " + plain(err))
+		}
+		slices.SortStableFunc(all, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
+		for _, warning := range passedOver(best, all, a.now()) {
+			p("Warning: " + warning)
 		}
 	}
 	switch {
@@ -419,7 +466,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	if err != nil {
 		return err
 	}
-	p(fmt.Sprintf("Using the backup %.8s of %s from %s", snap.ID, snap.Time.Format("2 Jan 2006, 15:04 UTC"), r.title()))
+	p(fmt.Sprintf("Using the backup %.8s of %s from %s", snap.ID, backupTime(snap.Time), r.title()))
 	if snap.Lacking {
 		p("Warning: this backup was made when MariaDB had lost a database of the site, so it lacks that. An earlier one may have it: simple-panel backup list --site " + o.Site.String())
 	}
@@ -462,7 +509,13 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 			err = a.backUpNow(ctx, o.Site, api.BackupBeforeRestore, repos, p)
 		}
 		if err != nil {
-			return rpc.Failed("nothing was restored, because the backup of the present state failed: "+plain(err), err)
+			only := ""
+			if !o.Databases {
+				only = " --files"
+			} else if !o.Files {
+				only = " --db"
+			}
+			return rpc.Failed(fmt.Sprintf("nothing was restored, because the backup of the present state failed: %s\nIf that state can go, root can restore without a backup of it: sudo simple-panel backup restore --site %s --snapshot %.8s%s --no-safety-backup", plain(err), o.Site, snap.ID, only), err)
 		}
 	}
 
@@ -801,7 +854,7 @@ func (a *Agent) fetchFiles(ctx context.Context, r *repository, snap snapshot, j 
 	if err != nil {
 		return err
 	}
-	watched, stop := a.watchSpace(ctx, webDir)
+	watched, stop := a.watchSpace(ctx, reserve, webDir)
 	defer stop()
 	if err := a.fromSnapshot(watched, r, []string{"--archive", "tar", snap.ID + ":" + sandboxFiles, "/"}, site.Extract); err != nil {
 		return spaceError(watched, err)
@@ -1209,7 +1262,8 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 	}
 	last := map[string]SiteSnapshot{}
 	for _, snap := range snaps {
-		if name := snap.Site.String(); snap.Time.After(last[name].Time) {
+		name := snap.Site.String()
+		if other, ok := last[name]; !ok || better(fromShown(snap), fromShown(other), a.now()) {
 			last[name] = snap
 		}
 	}
@@ -1217,6 +1271,7 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 	if err != nil {
 		return nil, err
 	}
+	present, deleted := 0, 0
 	var failed []string
 	var reasons []error
 	for _, host := range slices.Sorted(maps.Keys(last)) {
@@ -1225,9 +1280,12 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 		switch {
 		case slices.Contains(here, domain) && !a.halfRestored(domain):
 			p(host + ": is on this server already and stays as it is")
+			present++
 			continue
 		case last[host].Reason == api.BackupBeforeDeletion:
-			p(fmt.Sprintf("%s: was deleted on %s. To restore it nevertheless, run: simple-panel backup restore --site %s", host, last[host].Time.Format("2 Jan 2006"), host))
+			// The deletion may not have come to its end.
+			p(fmt.Sprintf("%s: stays away, because its last backup of %s was made for its deletion. To restore it nevertheless, run: sudo simple-panel backup restore --site %s", host, last[host].Time.Format("2 Jan 2006"), host))
+			deleted++
 			continue
 		}
 		p(host + ":")
@@ -1251,8 +1309,39 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 	if silent != nil {
 		problems = append(problems, "not every place has answered, so sites may be missing. Run this again once it does: "+plain(silent))
 	}
+	// Whoever recovers a server must not take an empty or mistyped place for a success. If all
+	// are here, there was nothing to do.
+	if len(problems) == 0 && len(restored)+present == 0 {
+		problems = append(problems, a.nothingThere(place, deleted))
+	}
 	if len(problems) > 0 {
 		return restored, errors.New(strings.Join(problems, "\n"))
 	}
 	return restored, nil
 }
+
+// nothingThere says why there was no site to restore.
+func (a *Agent) nothingThere(place string, deleted int) string {
+	if deleted > 0 {
+		return "every site with a backup was about to be deleted then, so none was restored. To restore one nevertheless, use --site"
+	}
+	var where []string
+	repos, err := a.repositoriesAt(place)
+	if err != nil {
+		return plain(err)
+	}
+	for _, r := range repos {
+		at := localRepository
+		if r.remote != nil {
+			at = r.address()
+		}
+		where = append(where, r.title()+" at "+at)
+	}
+	text := "there is no backup of any site in " + strings.Join(where, " and in ") + ". If you expected some, this is not the place where they are"
+	if place != api.BackupLocal {
+		text += ". Look at the bucket and the directory with your storage provider, and run \"sudo simple-panel backup setup\" again with the right ones"
+	}
+	return text
+}
+
+func fromShown(s SiteSnapshot) snapshot { return snapshot{ID: s.ID, Time: s.Time, Reason: s.Reason} }

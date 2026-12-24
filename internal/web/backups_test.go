@@ -90,6 +90,7 @@ func TestBackupsPage(t *testing.T) {
 			l.Places[0].Error = "the disk with /var/backups/simple-panel has only 1.0 GB free"
 		}, []string{"never", "only 1.0 GB free"}},
 		{"check", func(l *api.BackupList) { l.Places[0].CheckError = "pack 1234 is damaged" }, []string{"check", "pack 1234 is damaged"}},
+		{"nothing expires", func(l *api.BackupList) { l.Places[1].ExpiryError = "the clock of this server is not synchronized" }, []string{"no old one is deleted", "the clock of this server is not synchronized", "In order"}},
 		{"failing site", func(l *api.BackupList) {
 			l.Places[0].Error = "a.example: x"
 			l.Places[0].Failing = []api.BackupSite{{Domain: domain("a.example"), Error: "the database shop could not be dumped"}}
@@ -327,7 +328,7 @@ func TestDeletionTextsAreTrue(t *testing.T) {
 	site := p.activeSite("a.example")
 	p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupLocal, ID: snapID, Time: p.time.Add(-time.Hour)}}
 	settings, databases := sitePath(site)+"/settings", sitePath(site)+"/databases"
-	wantText(t, "site", p.get(settings), "A last backup is made first", "If that fails, nothing is deleted", "kept for 14 days", "sudo simple-panel backup restore --site a.example")
+	wantText(t, "site", p.get(settings), "A last backup is made first", "If that fails, nothing is deleted", "until the site is stopped, may not be in it", "kept for 14 days", "sudo simple-panel backup restore --site a.example")
 	wantText(t, "database", p.get(databases), "at the last backup of the site, from "+backupTime(p.list.Snapshots[0].Time))
 	for _, path := range []string{settings, databases} {
 		if text := p.get(path).text(); strings.Contains(text, "cannot be undone") {
@@ -373,5 +374,21 @@ func TestSitesOfTheServerAreImported(t *testing.T) {
 	q.get("/sites")
 	if sites, _ := q.Store.Sites(t.Context()); len(sites) != 1 {
 		t.Errorf("imported while a job runs: %+v", sites)
+	}
+}
+
+// A backup without a database must not look like one that has everything.
+func TestRemarksOfBackups(t *testing.T) {
+	for _, test := range []struct {
+		reason  string
+		lacking bool
+		want    string
+	}{
+		{"", false, ""}, {"", true, "Lacks a database"},
+		{api.BackupBeforeRestore, false, "Before a restore"}, {api.BackupBeforeDeletion, true, "Before a deletion, lacks a database"},
+	} {
+		if got := describeBackup(api.BackupSnapshot{Reason: test.reason, Lacking: test.lacking}).Remark; got != test.want {
+			t.Errorf("%+v: %q", test, got)
+		}
 	}
 }

@@ -130,7 +130,7 @@ func TestAppendOnlyStaysUntilSomebodySaysOtherwise(t *testing.T) {
 		t.Helper()
 		config := s3Config()
 		config.AppendOnly = appendOnly
-		result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, KeepAppendOnly: keep}, quiet)
+		result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, KeepAppendOnly: keep, Create: true}, quiet)
 		if err != nil {
 			t.Fatal(err)
 		}

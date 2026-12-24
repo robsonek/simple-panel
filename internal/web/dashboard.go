@@ -227,6 +227,9 @@ func (h *health) aboutBackups(s *server) {
 		if p.CheckError != "" {
 			add("danger", title, "The last check has found a problem, so backups there may be damaged: "+p.CheckError)
 		}
+		if p.ExpiryError != "" {
+			add("warning", title, "New backups are made, but no old one is deleted at present, so they need more and more space: "+sentenceEnd(p.ExpiryError))
+		}
 	}
 	if !remote {
 		add("warning", "The backups are only on this server", "If its disk breaks or somebody takes the server over, they are lost with the sites.")

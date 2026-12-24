@@ -49,7 +49,7 @@ import (
 //     when its turn came. A database is consistent in itself.
 //   - repositoryLock is shared by everything that adds to or reads from a
 //     repository, and exclusive for what removes something from it. restic has
-//     locks too, but those of a process that was killed stay behind.
+//     locks too, see backuplocks.go.
 
 const (
 	backupDir       = configDir + "/backup" // for root only
@@ -59,6 +59,7 @@ const (
 	sftpKeyPath     = backupDir + "/sftp_key"
 	sftpHostsPath   = backupDir + "/sftp_known_hosts"
 	retentionPath   = backupDir + "/retention"
+	limitPath       = backupDir + "/limit" // see backuplimits.go
 	localRepository = "/var/backups/simple-panel"
 
 	backupVarDir    = stateDir + "/backup" // for root only
@@ -151,7 +152,13 @@ type placeState struct {
 	Checked              time.Time
 	CheckError           string
 	Pruned               time.Time
-	Unmarked             []string `json:",omitempty"` // incomplete snapshots, see Agent.discard
+	// ExpiryError is why nothing expires there. That is no reason to call the backups bad.
+	ExpiryError string `json:",omitempty"`
+	// Misdated are snapshots with a time in the future. Root has looked at the clock since.
+	Misdated []string `json:",omitempty"`
+	// Paused: nothing has expired in the last run, because no backup was made for so long.
+	Paused   bool     `json:",omitempty"`
+	Unmarked []string `json:",omitempty"` // incomplete snapshots, see Agent.discard
 	// Suspects are backups that could not read something and have not come to their end.
 	Suspects []suspect                  `json:",omitempty"`
 	Sites    map[string]siteBackupState // by domain
@@ -167,6 +174,8 @@ type suspect struct {
 type siteBackupState struct {
 	LastSuccess time.Time
 	Error, Note string
+	// Slow: the last backup was given up because of its limits. It comes last next time.
+	Slow bool `json:",omitempty"`
 }
 
 func (s *backupState) place(name string) *placeState {
@@ -246,18 +255,6 @@ func (a *Agent) retention() (int, error) {
 	return days, nil
 }
 
-// SetRetention sets for how many days backups are kept. Only the command of root
-// calls it.
-func (a *Agent) SetRetention(days int) error {
-	if days < minRetention {
-		return fmt.Errorf("backups must be kept for at least %d days", minRetention)
-	}
-	if err := a.backupsReady(); err != nil {
-		return err
-	}
-	return a.writeFile(file{path: retentionPath, data: fmt.Appendf(nil, "%d\n", days), mode: 0o600})
-}
-
 // backupsReady refuses to go on if this server has no repository.
 func (a *Agent) backupsReady() error {
 	ok, err := a.exists(localKeyPath)
@@ -335,6 +332,14 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 		return local, err
 	}
 	local.Key = repo.password
+	// Somebody may have typed it. restic by hand gets this file and takes it as it is.
+	if data, err := os.ReadFile(a.at(localKeyPath)); err != nil {
+		return local, err
+	} else if proper := repo.password + "\n"; string(data) != proper {
+		if err := a.writeFile(file{path: localKeyPath, data: []byte(proper), mode: 0o600}); err != nil {
+			return local, err
+		}
+	}
 	switch state, err := a.probe(ctx, repo); {
 	case state == repositoryMissing:
 		if err := a.clearHalfRepository(); err != nil {
@@ -521,7 +526,10 @@ func (a *Agent) runBackup(ctx context.Context, req api.BackupRun, p rpc.Progress
 			return none, err
 		}
 	}
-	// Whoever could start any number would keep the server busy and fill the disk.
+	// Whoever could start any number would keep the server busy and fill the disk. Restores,
+	// which make a backup too, do not count: somebody who looks for the right one needs
+	// several. Whoever has taken over the web process can fill the disk with the files of a
+	// site as well; what is in the repository stays in both cases.
 	err := a.changeBackupState(func(s *backupState) error {
 		s.Manual = slices.DeleteFunc(s.Manual, func(t time.Time) bool { return a.now().Sub(t) >= time.Hour })
 		if len(s.Manual) >= api.MaxManualBackups {
@@ -564,7 +572,7 @@ func (a *Agent) lastBackup(ctx context.Context, domain ident.Domain, p rpc.Progr
 	case err != nil && ctx.Err() != nil:
 		return rpc.Failed("the site was not deleted, because that was stopped. Its last backup goes on. Delete the site again", err)
 	case err != nil:
-		return rpc.Failed("the site was not deleted, because its last backup failed: "+commandComplaint(err), withStderr(err))
+		return rpc.Failed(fmt.Sprintf("the site was not deleted, because its last backup failed: %s\nIf its data can go, root can delete it without one: sudo simple-panel site delete %s --without-backup", commandComplaint(err), domain), withStderr(err))
 	}
 	return nil
 }
@@ -654,7 +662,7 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		newest := map[ident.Domain]snapshot{} // of sites that are not here
 		for _, snap := range snaps {
 			if req.Site != nil && snap.Host == req.Site.String() {
-				list.Snapshots = append(list.Snapshots, api.BackupSnapshot{Place: name, ID: snap.ID, Time: snap.Time, Size: snap.Size, Reason: snap.Reason})
+				list.Snapshots = append(list.Snapshots, snap.shown(name))
 			}
 			domain, err := ident.ParseDomain(snap.Host)
 			if err != nil || here[snap.Host] {
@@ -716,7 +724,7 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 }
 
 func describePlace(name string, s *placeState, here map[string]bool, site *ident.Domain) api.BackupPlace {
-	place := api.BackupPlace{Name: name, LastRun: s.LastRun, LastSuccess: s.LastSuccess, Error: s.Error, Checked: s.Checked, CheckError: s.CheckError}
+	place := api.BackupPlace{Name: name, LastRun: s.LastRun, LastSuccess: s.LastSuccess, Error: s.Error, Checked: s.Checked, CheckError: s.CheckError, ExpiryError: s.ExpiryError}
 	for _, host := range slices.Sorted(maps.Keys(s.Sites)) {
 		domain, err := ident.ParseDomain(host)
 		if err != nil || !here[host] {
@@ -865,6 +873,19 @@ func reserve(total uint64) uint64 {
 	return min(max(total/20, gigabyte), 10*gigabyte, total/4)
 }
 
+// lastReserve is what a backup leaves free that goes to another place. It only has its dumps
+// here, and only for a moment. A disk that is nearly full must not keep the sites from having
+// a new backup there: that is when they need it most.
+func lastReserve(total uint64) uint64 { return reserve(total) / 5 }
+
+// spareFor is what a backup in a repository has to leave free on this server.
+func (r *repository) spareFor() func(total uint64) uint64 {
+	if r.remote == nil {
+		return reserve
+	}
+	return lastReserve
+}
+
 // noSpace says that a disk is too full. It is for the user.
 type noSpace struct {
 	path              string
@@ -888,12 +909,15 @@ func formatSize(n uint64) string {
 }
 
 // needSpace refuses to begin with something that writes about need bytes to path.
-func (a *Agent) needSpace(path string, need uint64) error {
+func (a *Agent) needSpace(path string, need uint64) error { return a.needRoom(path, need, reserve) }
+
+// needRoom is needSpace for something that leaves another amount free.
+func (a *Agent) needRoom(path string, need uint64, leaves func(total uint64) uint64) error {
 	free, total, err := a.space(a.at(path))
 	if err != nil {
 		return err
 	}
-	if spare := reserve(total); free < need+spare {
+	if spare := leaves(total); free < need+spare {
 		return &noSpace{path, free, need, spare}
 	}
 	return nil
@@ -901,12 +925,12 @@ func (a *Agent) needSpace(path string, need uint64) error {
 
 // watchSpace returns a context that ends when one of these disks gets too full.
 // context.Cause then has a noSpace. The caller must call stop.
-func (a *Agent) watchSpace(ctx context.Context, paths ...string) (watched context.Context, stop func()) {
+func (a *Agent) watchSpace(ctx context.Context, leaves func(total uint64) uint64, paths ...string) (watched context.Context, stop func()) {
 	watched, cancel := context.WithCancelCause(ctx)
 	go func() {
 		for {
 			for _, path := range paths {
-				if err := a.needSpace(path, 0); err != nil {
+				if err := a.needRoom(path, 0, leaves); err != nil {
 					cancel(err)
 					return
 				}

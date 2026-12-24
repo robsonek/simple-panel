@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -130,6 +131,8 @@ type server struct {
 	mariadbDump func(args []string) (string, error)
 	// restic does what restic does in its sandbox.
 	restic func(sysruntest.Call) (sysrun.Result, error)
+	// synchronized is what timedatectl says about the clock, "yes" if empty.
+	synchronized string
 	// ssh does what sshd, its client and its service do.
 	ssh func(sysruntest.Call) (sysrun.Result, error)
 	// shells are those that usermod has set, by user.
@@ -264,6 +267,8 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		return s.ssh(c)
 	}
 	switch c.Path {
+	case "/usr/bin/timedatectl":
+		return sysrun.Result{Stdout: cmp.Or(s.synchronized, "yes") + "\n"}, nil
 	case "/usr/sbin/usermod":
 		if c.Args[0] == "--expiredate" {
 			s.setExpiryOf(name, c.Args[1])

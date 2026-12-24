@@ -111,6 +111,7 @@ func TestTheDashboardWarns(t *testing.T) {
 		}, "/backups", []string{"no backup was ever made"}},
 		{"failed backup", func(p *serverPanel, _ store.Site) { p.backups.Places[1].Error = "the bucket is gone" }, "/backups", []string{"Remote", "the bucket is gone"}},
 		{"damaged backup", func(p *serverPanel, _ store.Site) { p.backups.Places[1].CheckError = "pack 12 is damaged" }, "/backups", []string{"pack 12 is damaged"}},
+		{"nothing expires", func(p *serverPanel, _ store.Site) { p.backups.Places[1].ExpiryError = "the clock is wrong" }, "/backups", []string{"Remote", "no old one is deleted", "the clock is wrong."}},
 		{"no remote", func(p *serverPanel, _ store.Site) { p.backups.Places = p.backups.Places[:1] }, "/backups", []string{"only on this server"}},
 		{"no schedule", func(p *serverPanel, _ store.Site) { p.backups.Next = time.Time{} }, "/backups", []string{"No backup is scheduled"}},
 

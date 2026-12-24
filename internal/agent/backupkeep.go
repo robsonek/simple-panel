@@ -1,0 +1,379 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+const timedatectl = "/usr/bin/timedatectl"
+
+// clockSkew is how far the clocks of two servers may be apart, or that of one before and
+// after it is synchronized, without anybody having to care.
+const clockSkew = 10 * time.Minute
+
+// expired returns the IDs of the snapshots that are not kept any longer. Of each site these
+// stay:
+//
+//   - all from the last days before its newest snapshot, and
+//   - the newest of each of the last days that have one.
+//
+// Days count from the newest snapshot, as with the option --keep-within of restic: if the
+// backups of a site stop, for whatever reason, the old ones stay. Above all that is so for the
+// sites of a server that was lost, on the one that replaces it. The second rule is for the
+// moment in which they start again: the new one may have nothing but the damage, and must not
+// push out all others at once.
+//
+// Only a site that somebody has deleted gets no new ones on purpose, so there days count from
+// now, and in the end all go. The panel's own snapshots count for each server by itself.
+//
+// For a snapshot that has everything, only others that have everything are newer ones. So the
+// last one with a database that MariaDB has lost stays until somebody restores or deletes it.
+func expired(snaps []snapshot, present func(host string) bool, now time.Time, days int) []string {
+	type group struct {
+		host, server string
+		complete     bool // only those that have everything
+	}
+	newest := map[group]snapshot{}
+	daily := map[group]map[string]snapshot{} // by day
+	for _, snap := range snaps {
+		// One from the future was made with a wrong clock. It would make all others look
+		// old.
+		if snap.Time.After(now) {
+			continue
+		}
+		groups := []group{{snap.Host, snap.Server, false}}
+		if !snap.Lacking {
+			groups = append(groups, group{snap.Host, snap.Server, true})
+		}
+		for _, of := range groups {
+			if !snap.Time.Before(newest[of].Time) {
+				newest[of] = snap
+			}
+			if daily[of] == nil {
+				daily[of] = map[string]snapshot{}
+			}
+			day := snap.Time.UTC().Format(time.DateOnly)
+			if other, ok := daily[of][day]; !ok || preferred(snap, other) {
+				daily[of][day] = snap
+			}
+		}
+	}
+	kept := map[string]bool{}
+	for of, byDay := range daily {
+		if newest[of].deleted() && !present(of.host) {
+			continue
+		}
+		var last []snapshot
+		for _, snap := range byDay {
+			last = append(last, snap)
+		}
+		slices.SortFunc(last, func(a, b snapshot) int { return b.Time.Compare(a.Time) })
+		for _, snap := range last[:min(len(last), days)] {
+			kept[snap.ID] = true
+		}
+	}
+	var ids []string
+	for _, snap := range snaps {
+		end := newest[group{snap.Host, snap.Server, !snap.Lacking}].Time
+		if newest[group{snap.Host, snap.Server, false}].deleted() && !present(snap.Host) {
+			end = now
+		}
+		if snap.Time.Before(end.AddDate(0, 0, -days)) && !kept[snap.ID] {
+			ids = append(ids, snap.ID)
+		}
+	}
+	return ids
+}
+
+// preferred reports whether a snapshot is a better one to go back to than another. What a
+// restore has saved before it began is the state that somebody wanted to get rid of.
+func preferred(snap, other snapshot) bool {
+	if a, b := snap.Reason == api.BackupBeforeRestore, other.Reason == api.BackupBeforeRestore; a != b {
+		return b
+	}
+	return snap.Time.After(other.Time)
+}
+
+// notExpiring is why nothing expires at present. That is for the user, but no reason to call
+// the backups bad.
+type notExpiring struct{ why string }
+
+func (e *notExpiring) Error() string { return e.why }
+
+// checkClock finds out whether the time of this server can be trusted. With a clock that is
+// wrong, a backup looks like the newest or the oldest one and is neither.
+func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot, misdated []string, days int) error {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: timedatectl, Args: []string{"show", "--property=NTPSynchronized", "--value"}})
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if answer := strings.TrimSpace(res.Stdout); err != nil || answer != "yes" {
+		return &notExpiring{fmt.Sprintf("the clock of this server is not synchronized with the internet, so its time (%s) may be wrong. Until that is solved, no old backup is deleted. See what \"timedatectl\" says. Usually this helps: sudo apt install systemd-timesyncd && sudo timedatectl set-ntp true", backupTime(a.now()))}
+	}
+	if future := fromTheFuture(snaps, a.now(), misdated); len(future) > 0 {
+		last := slices.MaxFunc(future, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
+		return &notExpiring{fmt.Sprintf("%d backups in %s have a time in the future, the last one %s. Either the clock of this server is wrong now, or it was wrong then. Until that is clear, no old backup is deleted. If it is really %s now, run: sudo simple-panel backup retention --days %d", len(future), r.title(), backupTime(last.Time), backupTime(a.now()), days)}
+	}
+	return nil
+}
+
+func fromTheFuture(snaps []snapshot, now time.Time, except []string) []snapshot {
+	return slices.DeleteFunc(slices.Clone(snaps), func(snap snapshot) bool {
+		return !snap.Time.After(now.Add(clockSkew)) || slices.Contains(except, snap.ID)
+	})
+}
+
+// afterPause reports whether the last backup before this run is older than backups are kept.
+// Either the server was off for that long, or its clock is far ahead now. The next run knows:
+// in the first case it comes soon after this one.
+func afterPause(snaps []snapshot, began time.Time, days int) bool {
+	var last time.Time
+	for _, snap := range snaps {
+		if snap.Time.Before(began) && snap.Time.After(last) {
+			last = snap.Time
+		}
+	}
+	return !last.IsZero() && last.Before(began.AddDate(0, 0, -days))
+}
+
+// expire removes the snapshots that are older than root wants to keep them, and once
+// a day their data. began is when the run began that has just made new ones.
+func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rpc.Progress) error {
+	// Somebody else at work there would make forget wait and then fail.
+	if err := a.clearLocks(ctx, r); err != nil {
+		return err
+	}
+	days, err := a.retention()
+	if err != nil {
+		return err
+	}
+	state, err := a.loadBackupState()
+	if err != nil {
+		return err
+	}
+	place := state.place(r.place)
+	found, err := a.contentsOf(ctx, r, "")
+	if err != nil {
+		return err
+	}
+	if err := a.checkClock(ctx, r, found.good, place.Misdated, days); err != nil {
+		return err
+	}
+	paused := afterPause(found.good, began, days) && !place.Paused
+	if paused != place.Paused {
+		if err := a.changeBackupState(func(s *backupState) error {
+			s.place(r.place).Paused = paused
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	if paused {
+		p("There was no backup in " + r.title() + " for more than " + strconv.Itoa(days) + " days, so nothing expires this time")
+		return nil
+	}
+	if err := a.forgetExpired(ctx, r, found, days, nil, p); err != nil {
+		return err
+	}
+	since := pruneEvery
+	for _, site := range place.Sites {
+		if site.Slow && r.remote != nil {
+			since = unfinishedPrune
+		}
+	}
+	if since == unfinishedPrune && place.Pruned.IsZero() {
+		// The place is new, so the time begins now.
+		return a.changeBackupState(func(s *backupState) error {
+			s.place(r.place).Pruned = a.now()
+			return nil
+		})
+	}
+	if a.now().Sub(place.Pruned) < since {
+		return nil
+	}
+	return a.prune(ctx, r, true)
+}
+
+// forgetExpired deletes the snapshots that have expired, except those in keep.
+func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents, days int, keep []string, p rpc.Progress) error {
+	if err := a.forgetIncomplete(ctx, r, found); err != nil {
+		return err
+	}
+	domains, err := a.siteDomains()
+	if err != nil {
+		return err
+	}
+	present := func(host string) bool {
+		return slices.ContainsFunc(domains, func(d ident.Domain) bool { return d.String() == host })
+	}
+	old := slices.DeleteFunc(expired(found.good, present, a.now(), days), func(id string) bool { return slices.Contains(keep, id) })
+	if len(old) == 0 {
+		return nil
+	}
+	p("Removing " + strconv.Itoa(len(old)) + " expired backups from " + r.title())
+	return a.forget(ctx, r, old)
+}
+
+// leastRepack is what has to be free above the reserve for a prune to copy anything.
+const leastRepack = 100 << 20
+
+// roomToRepack returns how much a prune may copy in the local repository.
+func (a *Agent) roomToRepack() (uint64, error) {
+	free, total, err := a.space(a.at(localRepository))
+	if err != nil {
+		return 0, err
+	}
+	room := free - min(free, reserve(total))
+	if room < leastRepack {
+		return 0, nil
+	}
+	return room, nil
+}
+
+// prune deletes the data that no snapshot needs any more. Some of it is in one file with data
+// that is needed. If thorough is set, restic copies that into new files, until no more than a
+// tenth is unused. It deletes the old files only at the end, so on this server it may copy
+// only as much as there is room above the reserve; the next prune goes on with the rest.
+func (a *Agent) prune(ctx context.Context, r *repository, thorough bool) error {
+	release, err := a.lockRepository(ctx, r, syscall.LOCK_EX, repositoryLockWait)
+	if err != nil {
+		return err
+	}
+	defer release()
+	args := []string{"prune", "--max-unused", "10%"}
+	if r.remote == nil {
+		room, err := a.roomToRepack()
+		if err != nil {
+			return err
+		}
+		if thorough && room > 0 {
+			args = append(args, "--max-repack-size", strconv.FormatUint(room, 10))
+		} else {
+			args[2] = "unlimited"
+		}
+	}
+	if _, err := a.restic(ctx, r, checkTimeout, args...); err != nil {
+		return err
+	}
+	return a.changeBackupState(func(s *backupState) error {
+		s.place(r.place).Pruned = a.now()
+		return nil
+	})
+}
+
+// SetRetention sets for how many days backups are kept, and removes at once from this server
+// what is older now. The backups of everything do that only after a new one has succeeded,
+// which never happens on a disk that is too full. Here root asks for it, and the newest
+// backup of every site stays in any case. Only the command of root calls it.
+func (a *Agent) SetRetention(ctx context.Context, days int, p rpc.Progress) error {
+	if days < minRetention {
+		return fmt.Errorf("backups must be kept for at least %d days", minRetention)
+	}
+	repos, err := a.repositories()
+	if err != nil {
+		return err
+	}
+	if err := a.writeFile(file{path: retentionPath, data: fmt.Appendf(nil, "%d\n", days), mode: 0o600}); err != nil {
+		return err
+	}
+	p(fmt.Sprintf("Backups are kept for %d days from now on", days))
+	var errs []error
+	for _, r := range repos {
+		if err := a.applyRetention(ctx, r, days, p); err != nil {
+			if r.remote != nil {
+				// The next backup of everything does the same.
+				p("Warning: what is in the remote repository was not looked at: " + plain(err))
+				continue
+			}
+			errs = append(errs, fmt.Errorf("older backups on this server could not be removed: %w", err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// applyRetention removes from the local repository what has expired. In all places it notes
+// which snapshots are from the future: root has read that and says that the clock is right.
+func (a *Agent) applyRetention(ctx context.Context, r *repository, days int, p rpc.Progress) error {
+	if _, err := a.probe(ctx, r); err != nil {
+		return err
+	}
+	found, err := a.contentsOf(ctx, r, "")
+	if err != nil {
+		return err
+	}
+	var misdated []string
+	for _, snap := range fromTheFuture(found.good, a.now(), nil) {
+		misdated = append(misdated, snap.ID)
+	}
+	if len(misdated) > 0 {
+		p(fmt.Sprintf("%d backups in %s have a time in the future. They stay until then and do not count for the others", len(misdated), r.title()))
+	}
+	if err := a.changeBackupState(func(s *backupState) error {
+		s.place(r.place).Misdated = misdated
+		return nil
+	}); err != nil {
+		return err
+	}
+	if r.remote != nil {
+		if !r.appendOnly() {
+			p("What is older in the remote repository goes after the next backup of everything that succeeds")
+		}
+		return nil
+	}
+
+	if err := a.clearLocks(ctx, r); err != nil {
+		return err
+	}
+	last := map[string]snapshot{}
+	for _, snap := range found.good { // the newest last
+		if !snap.Time.After(a.now()) {
+			last[snap.Host] = snap
+		}
+	}
+	var keep []string
+	for _, snap := range last {
+		keep = append(keep, snap.ID)
+	}
+	before, _, err := a.space(a.at(localRepository))
+	if err != nil {
+		return err
+	}
+	if err := a.forgetExpired(ctx, r, found, days, keep, p); err != nil {
+		return err
+	}
+	p("Removing the data that no backup needs any more")
+	// This writes next to nothing. Then there may be room for the thorough way.
+	if err := a.prune(ctx, r, false); err != nil {
+		return err
+	}
+	if room, err := a.roomToRepack(); err != nil {
+		return err
+	} else if room > 0 {
+		if err := a.prune(ctx, r, true); err != nil {
+			return err
+		}
+	}
+	if _, err := a.refreshSnapshots(ctx, r); err != nil {
+		return err
+	}
+	after, _, err := a.space(a.at(localRepository))
+	if err != nil {
+		return err
+	}
+	p(fmt.Sprintf("That has freed %s. The disk with the backups has %s free now", formatSize(after-min(before, after)), formatSize(after)))
+	if err := a.roomFor(r); err != nil {
+		p("Warning: that is still too little for a new backup on this server. " + strings.ToUpper(err.Error()[:1]) + err.Error()[1:])
+	}
+	return nil
+}
