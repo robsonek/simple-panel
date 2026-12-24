@@ -20,6 +20,7 @@ const (
 	maxModes         = 20 // changes of a source to manual mode, within an hour
 	maxPHP           = 20 // installations and removals of PHP versions, within an hour
 	maxEmails        = 10 // changes of the address that Let's Encrypt has, within an hour
+	maxRestores      = 20 // of sites, within an hour: each makes a backup and stops the site
 )
 
 // oncePer notes that something is done now, or refuses that if it was done most times within

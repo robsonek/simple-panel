@@ -59,7 +59,7 @@ Nothing expires while the clock of the server is not synchronized, or if there a
 
 Backups on the server leave 5 % of its disk free (at least 1 GB and at most 10 GB). When one would need more, it stops with an error, removes what it has written so far and leaves the earlier backups alone. Remote backups go on until a fifth of that is left, because only the dumps of the databases need room on the server, and only for a moment.
 
-The panel can start backups, change how often they run and restore one of a site that exists. It cannot delete a backup, shorten how long they are kept or turn them off. Only root can do that on the server. So somebody who gets into the panel, but not onto the server, cannot destroy your backups at once. But he can delete a site or ruin it, and then its backups expire as described above. That is the time you have to notice it: 14 days, or what you have set, and never less than 3.
+The panel can start backups, change how often they run and restore one of a site that exists. It cannot delete a backup, shorten how long they are kept or turn them off. Only root can do that on the server. Within an hour, it can start at most 4 backups and 20 restores; there is no such limit on the server. So somebody who gets into the panel, but not onto the server, cannot destroy your backups at once. But he can delete a site or ruin it, and then its backups expire as described above. That is the time you have to notice it: 14 days, or what you have set, and never less than 3.
 
 ## A remote place on S3
 

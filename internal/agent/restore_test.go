@@ -525,6 +525,32 @@ func TestRestoreFromThePanel(t *testing.T) {
 	golden(t, "backup-restore.args", []byte(strings.ReplaceAll(s.lines()[len(s.lines())-1], " --", "\n--")+"\n"))
 }
 
+// Each one makes a backup and keeps the site down.
+func TestRestoresFromThePanelHaveALimit(t *testing.T) {
+	s, _, _ := backupServer(t)
+	now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	req := api.BackupRestore{Site: domain(t, "a.test"), Place: api.BackupLocal, Snapshot: strings.Repeat("ab", 32), Files: true}
+	for range maxRestores {
+		if _, err := s.restoreBackup(t.Context(), req, quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.reset()
+	_, err := s.restoreBackup(t.Context(), req, quiet)
+	wantErr(t, err, rpc.CodeConflict)
+	if err == nil || !strings.Contains(err.Error(), "11:00 UTC") || !strings.Contains(err.Error(), "backup restore --site a.test") {
+		t.Errorf("error = %v", err)
+	}
+	if slices.ContainsFunc(s.lines(), func(line string) bool { return strings.HasPrefix(line, systemdRun) }) {
+		t.Error("the restore was started")
+	}
+	now = now.Add(time.Hour)
+	if _, err := s.restoreBackup(t.Context(), req, quiet); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestDumpFilter(t *testing.T) {
 	long := strings.Repeat("x", 200_000)
 	const in = "-- a comment\n" +
