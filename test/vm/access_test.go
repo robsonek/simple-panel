@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"net"
@@ -207,6 +208,17 @@ func curl(t *testing.T, from, target string, args ...string) (status int, header
 		"--resolve", host + ":80:" + server, "--resolve", host + ":443:" + server, "--write-out", "\n%{http_code}", "--path-as-is",
 	}, append(args, target)...)
 	out, err := exec.Command("/usr/sbin/ip", args...).Output()
+	// Between curl 8.14 and nginx 1.31, up to one request over HTTP/3 in a hundred gets no
+	// answer at all, also with an nginx that has nothing of the panel, one worker and no
+	// reload. That says nothing about the site, so it asks again.
+	for range 2 {
+		var exit *exec.ExitError
+		if !slices.Contains(args, "--http3-only") || !errors.As(err, &exit) || exit.ExitCode() != 28 { // out of time
+			break
+		}
+		t.Logf("no answer over HTTP/3 from %s, asking again", target)
+		out, err = exec.Command("/usr/sbin/ip", args...).Output()
+	}
 	i := strings.LastIndex(string(out), "\n")
 	if i < 0 {
 		t.Fatalf("curl %s: %v\n%s", target, err, out)
@@ -280,8 +292,8 @@ func TestSiteAccess(t *testing.T) {
 
 // settled waits until nginx has read the configuration that was just applied and only the
 // workers with that are left. nginx starts them some time after the reload has ended, and
-// tells the earlier ones to stop still later, so this has to be so for a while. An earlier
-// worker can take packets of HTTP/3 that are not for it, and then the request hangs.
+// tells the earlier ones to stop still later, so this has to be so for a while. Right after
+// a reload, requests over HTTP/3 often get no answer.
 func settled(t *testing.T) {
 	t.Helper()
 	const pause = 100 * time.Millisecond
