@@ -242,6 +242,7 @@ func TestSiteSSH(t *testing.T) {
 	checkProbes(t, "PHP next to SSH sessions", a, b, helper, func(command string) string { return php(t, a, command) })
 	// The helper runs as the user of a, which the tests below count, and b is open to all.
 	syscall.Kill(helper, syscall.SIGKILL)
+	syscall.Wait4(helper, nil, 0, nil)
 	mustApply(t, b)
 	checkTools(t, ola)
 	checkConnectionEnds(t, ola)
