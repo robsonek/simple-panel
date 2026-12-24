@@ -113,15 +113,11 @@ func planRepair(ctx context.Context, r sysrun.Runner, broken []string) (updates 
 }
 
 // Finish finishes what an installation has left that was cut off: packages that dpkg has only
-// partly, and versions that do not go together. It repairs and protects dpkg like Install, never
-// removes a package, and may update those that are half installed and those in listed. If anything
-// else has to be updated, it returns a MoreNeededError; what dpkg could do by itself is done
-// then. p may be nil.
+// partly, and versions that do not go together. It repairs and protects dpkg like Install, and never
+// removes a package. It installs again what is there, and otherwise only what is listed with its
+// version, also if a package is half installed or new. If that is not enough, it returns a
+// MoreNeededError; what dpkg could do by itself is done then. p may be nil.
 func Finish(ctx context.Context, r sysrun.Runner, p rpc.Progress, listed []Update) error {
-	named, err := Unfinished(ctx, r)
-	if err != nil {
-		return err
-	}
 	w := newWaiter(p)
 	lines := &progressLines{p: w.p}
 	// It fails for those that need another version of others.
@@ -131,13 +127,10 @@ func Finish(ctx context.Context, r sysrun.Runner, p rpc.Progress, listed []Updat
 		if err != nil {
 			return err
 		}
-		if err := onlyThese(plan, func(u Update) bool {
-			name, _, _ := strings.Cut(u.Name, ":")
-			return u.From == "" || slices.Contains(named, name) || isIn(listed, u)
-		}); err != nil || len(plan) == 0 {
+		if err := onlyThese(plan, listed); err != nil || len(plan) == 0 {
 			return err
 		}
-		if _, err = w.aptGet(ctx, context.WithoutCancel(ctx), r, lines, args...); err != nil {
+		if err = w.guarded(ctx, context.WithoutCancel(ctx), r, lines, listed, args); err != nil {
 			err = lines.explain(err)
 		}
 		return err

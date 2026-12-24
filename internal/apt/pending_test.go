@@ -1,8 +1,10 @@
 package apt
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -189,8 +191,41 @@ type upgrades struct {
 	ran       []string
 	// installs says what an installation does.
 	installs func(install []string) (sysrun.Result, error)
-	// drags are updates that apt would install as well.
-	drags []Update
+	// drags are updates that apt would install as well, and late those that it has found only
+	// after it was asked for its plan.
+	drags, late []Update
+}
+
+// hooked does what apt does with DPkg::Pre-Install-Pkgs right before it changes something.
+func hooked(t *testing.T, args []string, plan []Update) error {
+	t.Helper()
+	i := slices.IndexFunc(args, func(arg string) bool {
+		return strings.HasPrefix(arg, "DPkg::Pre-Install-Pkgs::=/usr/bin/simple-panel hook packages ")
+	})
+	if i < 0 || !slices.Contains(args, "DPkg::Tools::Options::/usr/bin/simple-panel::Version=3") {
+		t.Errorf("nobody looks at what apt does: %q", args)
+		return nil
+	}
+	return CheckPlan(strings.NewReader(planText(plan)), args[i][strings.LastIndex(args[i], " ")+1:])
+}
+
+// planText is what apt writes about a plan.
+func planText(plan []Update) string {
+	text := "VERSION 3\nAPT=\nAPT::Architecture=arm64\nAPT::Architectures=\n\n"
+	for _, action := range []string{"/var/cache/apt/archives/x_1.deb", "**CONFIGURE**"} {
+		for _, u := range plan {
+			name, arch, foreign := strings.Cut(u.Name, ":")
+			if !foreign {
+				arch = "all"
+			}
+			from := u.From + " " + arch
+			if u.From == "" {
+				from = "- -"
+			}
+			text += fmt.Sprintf("%s %s none < %s %s none %s\n", name, from, u.To, arch, action)
+		}
+	}
+	return text
 }
 
 func newUpgrades(t *testing.T) *upgrades {
@@ -220,6 +255,14 @@ func newUpgrades(t *testing.T) *upgrades {
 					fmt.Fprintf(&out, "Inst %s [%s] (%s x [arm64])\n", d.Name, d.From, d.To)
 				}
 				return answer(out.String())
+			}
+			plan := slices.Concat(u.drags, u.late)
+			for _, arg := range named {
+				name, version, _ := strings.Cut(arg, "=")
+				plan = append(plan, Update{Name: name, From: u.has[name], To: version})
+			}
+			if err := hooked(t, c.Args, plan); err != nil {
+				return exit(100, "E: Sub-process /usr/bin/simple-panel hook packages returned an error code (1)")
 			}
 			u.automatic = nil // apt takes what is named for installed by hand
 			return u.installs(named)
@@ -341,6 +384,13 @@ func TestUpgradeInstallsNothingThatWasNotListed(t *testing.T) {
 		if errors.As(err, &more) != tt.refuse || tt.refuse && (u.has["dbus"] != "1.0" || len(more.Updates) != 1 || more.Updates[0].Name != tt.drags.Name) {
 			t.Errorf("%s: %v, has %v", tt.name, err, u.has)
 		}
+		// The lists change, or somebody installs something, after apt was asked.
+		u = newUpgrades(t)
+		u.late = []Update{tt.drags}
+		err = Upgrade(t.Context(), u.fake, nil, twoUpdates[:1], twoUpdates, remember)
+		if more = nil; errors.As(err, &more) != tt.refuse || tt.refuse && (u.has["dbus"] != "1.0" || len(more.Updates) != 1 || more.Updates[0].Name != tt.drags.Name || !slices.Equal(u.marked, []string{"dbus"})) {
+			t.Errorf("%s, after the plan: %v, has %v, marked %q", tt.name, err, u.has, u.marked)
+		}
 	}
 }
 
@@ -351,6 +401,7 @@ type cutOff struct {
 	a, b   string   // versions
 	half   []string // packages that are only half installed
 	newest string
+	late   string   // the newest version from the real run on, if that is another one
 	broken string   // the postinst of this one always fails
 	ran    []string // what has changed something
 }
@@ -387,18 +438,26 @@ func newCutOff(t *testing.T, a, b string, half ...string) *cutOff {
 			if s.a != s.b && !fix {
 				return exit(100, refused)
 			}
+			if c.Args[0] != "-s" && s.late != "" {
+				s.newest = s.late
+			}
 			var plan []string
+			var updates []Update
 			switch {
 			case fix && s.a != s.b, strings.Contains(line, "--reinstall"):
 				for _, p := range [][2]string{{"sp-a", s.a}, {"sp-b", s.b}} {
 					if p[1] != s.newest || strings.HasSuffix(line, " "+p[0]) {
 						plan = append(plan, fmt.Sprintf("Inst %s [%s] (%s x [all])", p[0], p[1], s.newest))
+						updates = append(updates, Update{Name: p[0], From: p[1], To: s.newest})
 					}
 				}
 			case strings.Contains(line, "upgrade"):
 				plan = []string{"Inst other [1] (2 x [all])"}
 			}
 			if c.Args[0] != "-s" {
+				if err := hooked(t, c.Args, updates); err != nil {
+					return exit(100, "E: Failure running script")
+				}
 				s.ran = append(s.ran, line)
 				s.a, s.b, s.half = s.newest, s.newest, nil
 				if s.broken != "" {
@@ -414,31 +473,37 @@ func newCutOff(t *testing.T, a, b string, half ...string) *cutOff {
 }
 
 func TestFinishAfterACutBetweenTwoPackages(t *testing.T) {
+	a2, b2, a3, b3 := Update{Name: "sp-a", To: "2"}, Update{Name: "sp-b", To: "2"}, Update{Name: "sp-a", To: "3"}, Update{Name: "sp-b", To: "3"}
 	for _, tt := range []struct {
 		name   string
 		a, b   string
 		half   []string
 		newest string
+		late   string
 		listed []Update
 		more   string // that nobody has listed
 		step   string // the command that finishes it
 	}{
-		{"one is unpacked, the other listed", "2", "1", []string{"sp-a"}, "2", []Update{{Name: "sp-b", To: "2"}}, "", "--fix-broken"},
-		{"the other is not listed", "2", "1", []string{"sp-a"}, "2", nil, "sp-b", ""},
-		{"another version is listed", "2", "1", []string{"sp-a"}, "3", []Update{{Name: "sp-b", To: "2"}}, "sp-b", ""},
-		{"both are half installed", "2", "1", []string{"sp-a", "sp-b"}, "2", nil, "", "--fix-broken"},
-		{"none is half installed", "2", "1", nil, "2", []Update{{Name: "sp-b", To: "2"}}, "", "--fix-broken"},
-		{"none is half installed, and none listed", "2", "1", nil, "2", nil, "sp-b", ""},
-		{"cut off while the first was unpacked", "1", "1", []string{"sp-a"}, "2", []Update{{Name: "sp-b", To: "2"}}, "", "--reinstall"},
-		{"and the other is not listed", "1", "1", []string{"sp-a"}, "2", nil, "sp-b", ""},
-		{"its postinst fails", "2", "2", []string{"sp-a"}, "2", nil, "", "--reinstall"},
+		{"one is unpacked, the other listed", "2", "1", []string{"sp-a"}, "2", "", []Update{b2}, "", "--fix-broken"},
+		{"the other is not listed", "2", "1", []string{"sp-a"}, "2", "", nil, "sp-b 2", ""},
+		{"another version is listed", "2", "1", []string{"sp-a"}, "3", "", []Update{a2, b2}, "sp-a 3, sp-b 3", ""},
+		{"only that of the other is listed", "2", "1", []string{"sp-a"}, "3", "", []Update{b3}, "sp-a 3", ""},
+		{"both newer ones are listed", "2", "1", []string{"sp-a"}, "3", "", []Update{a3, b3}, "", "--fix-broken"},
+		{"both are half installed, and one is old", "2", "1", []string{"sp-a", "sp-b"}, "2", "", nil, "sp-b 2", ""},
+		{"none is half installed", "2", "1", nil, "2", "", []Update{b2}, "", "--fix-broken"},
+		{"none is half installed, and none listed", "2", "1", nil, "2", "", nil, "sp-b 2", ""},
+		{"cut off while the first was unpacked", "1", "1", []string{"sp-a"}, "2", "", []Update{a2, b2}, "", "--reinstall"},
+		{"and the other is not listed", "1", "1", []string{"sp-a"}, "2", "", []Update{a2}, "sp-b 2", ""},
+		{"its postinst fails", "2", "2", []string{"sp-a"}, "2", "", nil, "", "--reinstall"},
+		{"the lists change after the plan", "2", "1", []string{"sp-a"}, "2", "3", []Update{b2}, "sp-a 3, sp-b 3", ""},
+		{"and when it is installed again", "1", "1", []string{"sp-a"}, "2", "3", []Update{a2, b2}, "sp-a 3, sp-b 3", ""},
 	} {
 		s := newCutOff(t, tt.a, tt.b, tt.half...)
-		s.newest = tt.newest
+		s.newest, s.late = tt.newest, tt.late
 		err := Finish(t.Context(), s.fake, nil, tt.listed)
 		var more *MoreNeededError
 		if errors.As(err, &more); tt.more != "" {
-			if more == nil || len(more.Updates) != 1 || more.Updates[0].Name != tt.more || len(s.ran) != 1 {
+			if more == nil || !strings.HasSuffix(more.Error(), "install "+tt.more) || len(s.ran) != 1 {
 				t.Errorf("%s: %v, ran %q", tt.name, err, s.ran)
 			}
 			continue
@@ -511,5 +576,42 @@ func TestNoErrorHasAPassword(t *testing.T) {
 		if err == nil || !errors.As(err, &exit) || strings.Contains(err.Error()+s.log.String(), "cret") || !strings.Contains(err.Error(), "http://tools.example/@scope") {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestWhatAptSaysItIsGoingToDo(t *testing.T) {
+	allow := func(listed ...Update) string {
+		dir := t.TempDir()
+		data, err := json.Marshal(listed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, allowedFile), string(data))
+		return dir
+	}
+	const head = "VERSION 3\nAPT::Architecture=arm64\n\n"
+	const real = "sp-b 1 arm64 none < 2 arm64 none /srv/r/./sp-b_2_arm64.deb\nlibc6 2.41 armhf same < 2.42 armhf same /x/libc6.deb\nsp-new - - none < 1 all none /srv/with a space/sp-new.deb\n" +
+		"sp-same 1 all none = 1 all none /x/sp-same.deb\nsp-old 1 all none = 1 all none **CONFIGURE**\n"
+	all := []Update{{Name: "sp-b", To: "2"}, {Name: "libc6:armhf", To: "2.42"}, {Name: "sp-new", To: "1"}}
+	if err := CheckPlan(strings.NewReader(head+real), allow(all...)); err != nil {
+		t.Error(err)
+	}
+	for i, left := range all {
+		dir := allow(slices.Delete(slices.Clone(all), i, i+1)...)
+		err := CheckPlan(strings.NewReader(head+real), dir)
+		if err == nil || !strings.Contains(err.Error(), left.Name+" "+left.To) || !strings.Contains(read(t, filepath.Join(dir, refusedFile)), left.Name) {
+			t.Errorf("without %s: %v", left.Name, err)
+		}
+	}
+	for name, text := range map[string]string{
+		"nothing": "", "an older format": "/srv/r/sp-b_2_arm64.deb\n", "no architecture": "VERSION 3\n\n" + real, "half a line": head + "sp-b 1 arm64\n",
+		"a removal": head + "sp-b 2 arm64 none > - - none **REMOVE**\n",
+	} {
+		if err := CheckPlan(strings.NewReader(text), allow(all...)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if err := CheckPlan(strings.NewReader(head+real), t.TempDir()); err == nil {
+		t.Error("nobody has said what is allowed")
 	}
 }
