@@ -63,6 +63,28 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if active && staysOn && closes {
 		return s.firewallLoaded(ctx)
 	}
+	// sshd may listen elsewhere by now, or somebody may have come from another address.
+	// If so, this is the last moment.
+	err = errors.Join(s.openSSH(ctx))
+	later := s.finished() && !(active && staysOn)
+	if later && errors.As(err, new(errClosed)) {
+		return s.leftOff(active, "it would close SSH: "+strings.ReplaceAll(err.Error(), "\n", "; "))
+	}
+	if err := s.nameClosed(err); err != nil {
+		return err
+	}
+	reason, err := s.checkSSHLimits(ctx)
+	if err == nil && reason == "" && later {
+		reason, err = s.doubtsAboutSSH(ctx)
+	}
+	switch {
+	case err != nil:
+		return err
+	case reason != "" && later:
+		return s.leftOff(active, reason)
+	case reason != "":
+		return errors.New(reason)
+	}
 	if s.finished() {
 		switch {
 		case !active:
@@ -72,16 +94,6 @@ func (s *Setup) closePorts(ctx context.Context) error {
 		case !closes:
 			s.note("The firewall let in whatever no rule was about. Closing that")
 		}
-	}
-	// sshd may listen elsewhere by now, or somebody may have come from another address.
-	// If so, this is the last moment.
-	if err := s.nameClosed(errors.Join(s.openSSH(ctx))); err != nil {
-		return err
-	}
-	if reason, err := s.checkSSHLimits(ctx); err != nil {
-		return err
-	} else if reason != "" {
-		return errors.New(reason)
 	}
 	changes := [][]string{{"--force", "enable"}}
 	if !closes {
@@ -94,6 +106,21 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	}
 	s.rulesLoaded = true
 	return s.firewallLoaded(ctx)
+}
+
+// leftOff is the error of a later run that does not turn the firewall on, because a rule of
+// the owner closes SSH or may close it. That is his decision only while the firewall is on:
+// he may have turned it off to get in again.
+func (s *Setup) leftOff(active bool, because string) error {
+	s.firewallLeftOff = true
+	// The error names the rules, so the list of what he has changed need not.
+	maps.DeleteFunc(s.named, func(_, change string) bool { return strings.Contains(because, change) })
+	off := "off"
+	if active {
+		off = "off after the next start of the system"
+	}
+	return fmt.Errorf("the firewall is %s, and the setup leaves it off, because %s. To look at the rules, run: ufw show added (\"ufw status numbered\" lists them only while the firewall is on). Then run this command again",
+		off, strings.TrimSuffix(because, "."))
 }
 
 const firewallPart = "firewall" // for mark
@@ -250,7 +277,8 @@ func (s *Setup) firewallOn(ctx context.Context) (bool, error) {
 	return strings.Contains(state, "Status: active\n"), err
 }
 
-// keepSSHOpen is openSSH if the firewall is on.
+// keepSSHOpen is openSSH if the firewall is on. If it is off, SSH is open, and this leaves
+// both as they are.
 func (s *Setup) keepSSHOpen(ctx context.Context) (firewall, ssh error) {
 	if on, err := s.firewallOn(ctx); !on || err != nil {
 		return err, nil
@@ -482,7 +510,7 @@ func (s *Setup) nameClosed(err error) error {
 	if !errors.As(err, &closed) {
 		return err
 	}
-	s.named["firewall "+closed.Error()] = closed.Error()
+	s.named[closed.Error()] = closed.Error()
 	return nil
 }
 
