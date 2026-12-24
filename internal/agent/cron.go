@@ -8,6 +8,7 @@ package agent
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	_ "embed" // for the script of the units
 	"encoding/json"
@@ -512,6 +513,13 @@ func (a *Agent) changingSite(ctx context.Context, domain ident.Domain) (api.Site
 	return a.createdSite(domain)
 }
 
+// beforeRemove refuses a request that waited in the queue of the panel while that was updated,
+// see api.CronApply.Remove. To do a part of it would say that something is gone which is not.
+func beforeRemove(tab, rest string) error {
+	return rpc.Conflict(fmt.Sprintf("The panel was updated since this was asked for. Nothing was changed; ask for it again. "+
+		"If this was to delete something, %s: the %s tab of the site has it below \"Only on the server\", where you can delete it.", rest, tab))
+}
+
 func validateCron(req api.CronApply) error {
 	if req.User != ident.DeriveSiteUser(req.Site) {
 		return rpc.Invalid(fmt.Sprintf("the user of %s must be %s", req.Site, ident.DeriveSiteUser(req.Site)))
@@ -537,6 +545,9 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 	if err := validateCron(req); err != nil {
 		return struct{}{}, err
 	}
+	if req.Remove == nil {
+		return struct{}{}, beforeRemove("Cron", "it still runs")
+	}
 	defer a.begin(req.Site)()
 	spec, uid, err := a.changingSite(ctx, req.Site)
 	if err != nil {
@@ -550,7 +561,18 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 		}
 	}
 	p("Setting up the cron jobs of " + req.Site.String())
-	jobs := slices.SortedFunc(slices.Values(req.Jobs), func(a, b api.CronJob) int { return int(a.ID - b.ID) })
+	present, err := a.loadCronJobs(spec.User.String())
+	if err != nil {
+		return struct{}{}, err
+	}
+	// What the panel does not know must not go without a word.
+	unknown := slices.DeleteFunc(present, func(job api.CronJob) bool {
+		return slices.Contains(req.Remove, job.ID) || slices.ContainsFunc(req.Jobs, func(known api.CronJob) bool { return known.ID == job.ID })
+	})
+	if n := len(unknown); n > 0 {
+		p(fmt.Sprintf("Keeping %d more that the server has and the panel does not know; the Cron tab of the site shows them", n))
+	}
+	jobs := slices.SortedFunc(slices.Values(append(unknown, req.Jobs...)), func(a, b api.CronJob) int { return cmp.Compare(a.ID, b.ID) })
 	// The jobs of a site that was applied by an earlier version lack its php.
 	err = a.ensureSitePHP(spec, uid)
 	if err == nil && len(jobs) > 0 {
@@ -760,7 +782,7 @@ func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs 
 	_, location := a.zone()
 	for _, job := range jobs {
 		unit := cronUnit(user, job.ID)
-		state := api.CronJobStatus{ID: job.ID, Running: jobRuns(shown[unit])}
+		state := api.CronJobStatus{ID: job.ID, Running: jobRuns(shown[unit]), Schedule: job.Schedule.String(), Command: job.Command, Enabled: job.Enabled}
 		if ok, err := a.exists(filepath.Join(unitDir, unit)); err != nil {
 			return "", nil, err
 		} else if !ok {

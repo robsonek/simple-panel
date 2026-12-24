@@ -20,6 +20,9 @@ fi
 # When memory runs out, sites have to go before nginx, MariaDB and the panel. A session
 # can take this back, so those also have a value of their own that is lower than any here.
 echo 500 >/proc/self/oom_score_adj
+# As LimitNOFILE of PHP and the cron jobs. Nobody but root can raise it again.
+# shellcheck disable=SC3045 # dash and bash know it
+ulimit -Hn 16384 2>/dev/null # fails if it is lower already
 
 bin=/etc/simple-panel/bin/$user # its php is the version of the site
 export PATH="$bin:/usr/local/bin:/usr/bin:/bin" SHELL=/bin/bash

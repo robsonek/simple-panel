@@ -53,6 +53,12 @@ server {
     }
     auth_basic "Password required";
     auth_basic_user_file /etc/simple-panel/passwords/php.test;
+    # Requests of one visitor with a password. nginx answers 200 at once and then 50 a second,
+    # which is what bounds the time that it spends on guesses. Up to 1000 more wait, and the
+    # rest gets status 429. That is enough for ten people behind one address who open a page
+    # with 100 files at the same moment: the last of these files comes after 16 seconds. It
+    # costs up to 1000 of the 16384 connections of a worker for as long as somebody goes on.
+    limit_req zone=site_passwords burst=1200 delay=200;
 
     location ^~ /.well-known/acme-challenge/ {
         auth_basic off;

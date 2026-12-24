@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -166,6 +167,8 @@ func (m *mariaServer) run(input string) (string, error) {
 			hash := ""
 			if found := hashLiteral.FindStringSubmatch(statement); found != nil {
 				hash = found[1]
+			} else if strings.HasPrefix(statement, "ALTER USER") {
+				continue // that is about something else
 			}
 			if _, ok := m.users[quoted[0]]; !ok || !strings.Contains(statement, "IF NOT EXISTS") {
 				m.users[quoted[0]] = hash
@@ -1131,6 +1134,92 @@ func TestRestoreFreesTheServerBeforeItCleansUp(t *testing.T) {
 
 // A proxy that could not start afterwards is refused at once, with the reason, instead of
 // being restored and undone.
+// What a new server refuses a new site, a site from a backup has had all the time.
+func TestARestoredSiteKeepsItsTarget(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.write(reservedPorts, "\n")
+	spec := proxySite(t, "app.test", "http://127.0.0.1:40000")
+	s.apply(spec)
+	s.backUp(t)
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	s.write(portRange, "32768\t60999\n")
+	if _, err := s.applySite(t.Context(), spec, quiet); err == nil {
+		t.Error("a new site got such a target")
+	}
+	s.mustRestore(t, RestoreOptions{Site: spec.Domain})
+	if state := s.status(spec); !state.Exists || len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], "port 40000") {
+		t.Errorf("state %+v", state)
+	}
+	if got := s.read(reservedPorts); got != "40000\n" {
+		t.Errorf("reserved %q", got)
+	}
+}
+
+func TestRestoredDatabasesShareTheConnectionsOfTheSite(t *testing.T) {
+	s, _, m := backupServer(t)
+	spec := phpSite(t, "a.test")
+	s.createDB(t, "a.test", "blog", "blog")
+	s.createDB(t, "a.test", "wiki", "wiki")
+	hash := m.users["blog"]
+	s.backUp(t)
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	m.asRoot = nil
+	s.mustRestore(t, RestoreOptions{Site: spec.Domain})
+	last := ""
+	for _, statement := range m.asRoot {
+		if strings.Contains(statement, "MAX_USER_CONNECTIONS") {
+			last = statement
+		}
+	}
+	for _, want := range []string{"`blog`", "`shop`", "`wiki`", "MAX_USER_CONNECTIONS 66"} {
+		if !strings.Contains(last, want) {
+			t.Errorf("the limits end with %q, without %s", last, want)
+		}
+	}
+	if m.users["blog"] != hash {
+		t.Errorf("the password %q became %q", hash, m.users["blog"])
+	}
+}
+
+// The order of a certificate takes minutes. The site is back before that, and others can work.
+func TestARestoredSiteGetsItsCertificateInTheEnd(t *testing.T) {
+	s, _, _ := backupServer(t)
+	spec := leSite(t, "le.test")
+	s.lookup = func(context.Context, string) ([]netip.Addr, error) { return nil, errors.New("no answer") }
+	s.apply(spec)
+	s.backUp(t)
+	restore := func() (asked int) {
+		s.lookup = func(ctx context.Context, name string) ([]netip.Addr, error) {
+			asked++
+			release, err := s.acquireWithin(t.Context(), changeLock, time.Second)
+			if err != nil {
+				t.Error("nothing else can change the server")
+			} else {
+				release()
+			}
+			if got := s.backups(t, "le.test").LastRestore; got == nil || got.Ended.IsZero() || got.Error != "" {
+				t.Errorf("the restore: %+v", got)
+			}
+			return nil, errors.New("no answer")
+		}
+		s.mustRestore(t, RestoreOptions{Site: spec.Domain})
+		return asked
+	}
+	if asked := restore(); asked > 0 {
+		t.Error("a site that was here has asked for a certificate")
+	}
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	if asked := restore(); asked == 0 {
+		t.Error("nobody has asked for a certificate")
+	}
+}
+
 func TestRestoreOfAProxyNeedsANameServer(t *testing.T) {
 	s, _, _ := backupServer(t)
 	spec := proxySite(t, "name.test", "http://app.example.com")

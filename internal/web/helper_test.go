@@ -22,6 +22,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/jobs"
 	"github.com/robsonek/simple-panel/internal/rpc"
@@ -104,6 +105,48 @@ func (p *panel) setAgent(h rpctest.Handler) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.agent = h
+}
+
+// siteState is what an agent without any trouble says about a site: the server has those that
+// the panel knows. req is the request.
+func (p *panel) siteState(req json.RawMessage) api.SiteState {
+	var ref api.SiteRef
+	if err := json.Unmarshal(req, &ref); err != nil {
+		p.t.Error(err)
+	}
+	sites, err := p.Store.Sites(context.Background())
+	if err != nil {
+		p.t.Error(err)
+	}
+	return api.SiteState{Exists: slices.ContainsFunc(sites, func(site store.Site) bool { return site.Spec.Domain == ref.Domain })}
+}
+
+// isQuestion reports whether a page asks for a code and repeats what was sent.
+func (r response) isQuestion() bool {
+	return r.StatusCode == http.StatusOK && r.inputs().Has(readField)
+}
+
+// confirm answers the question of a page with a new code.
+func (p *panel) confirm(question response) response {
+	p.t.Helper()
+	if !question.isQuestion() {
+		p.t.Fatalf("no question: %d %s", question.StatusCode, question.text())
+	}
+	var action string
+	for n := range question.nodes() {
+		if n.Data == "form" && attr(n, "action") != "/logout" {
+			action = attr(n, "action")
+		}
+	}
+	form := question.form(action)
+	form.Set(codeField, p.code())
+	return p.submit(action, form)
+}
+
+// confirmed is change for a form that leads to a question, which it answers.
+func (p *panel) confirmed(page response, path string, fields ...string) response {
+	p.t.Helper()
+	return p.confirm(p.change(page, path, fields...))
 }
 
 // code returns a code that has not been used yet.

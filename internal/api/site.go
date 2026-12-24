@@ -97,6 +97,12 @@ var (
 // SiteRef names a site.
 type SiteRef struct{ Domain ident.Domain }
 
+// SiteTarget is a target that a site is to have.
+type SiteTarget struct{ Target ident.ProxyTarget }
+
+// TargetVerdict says why this server does not accept a target, or is empty.
+type TargetVerdict struct{ Refusal string }
+
 // SiteState describes a site as it is on the server.
 type SiteState struct {
 	// Exists reports whether a SiteSpec was applied and the site not deleted.
@@ -112,6 +118,9 @@ type SiteState struct {
 	Drift []string
 	// Attention, if not empty, says why the site needs somebody to act.
 	Attention string
+	// Warnings are sentences about what the owner has to change himself, although the site
+	// works now. Applying it again does not help.
+	Warnings []string
 }
 
 // PHPList is the result of OpPHPList.

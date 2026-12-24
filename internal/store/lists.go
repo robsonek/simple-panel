@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -86,6 +87,23 @@ func (s *Store) changeList(ctx context.Context, column string, siteID, version i
 		return err
 	})
 	return applying, err
+}
+
+// pendingRemovals returns what the last job that applied a list of a site was to remove, if it
+// has not succeeded: the server may still have it, and nobody has to ask for that again. entries
+// are in the field Remove of its request.
+//
+// The result is never nil: the agent refuses a request that does not say what goes.
+func pendingRemovals[T any](ctx context.Context, tx *sql.Tx, column string, siteID int64) ([]T, error) {
+	last, err := appliedBy(ctx, tx, column, siteID)
+	if err != nil || last.Apply == nil || last.Apply.Status == JobSucceeded {
+		return []T{}, err
+	}
+	var request struct{ Remove []T }
+	if err := json.Unmarshal(last.Apply.Payload, &request); err != nil {
+		return nil, fmt.Errorf("job %d: %w", last.Apply.ID, err)
+	}
+	return append([]T{}, request.Remove...), nil
 }
 
 // oneRow refuses a statement that changed nothing.

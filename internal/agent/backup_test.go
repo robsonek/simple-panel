@@ -317,8 +317,8 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 		"db.create", "db.drop", "db.list", "db.reset_password",
 		"firewall.apply", "firewall.status", "logs.tail",
 		"php.install", "php.list", "php.remove", "server.status",
-		"site.apply", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.status",
-		"sshkeys.apply", "sshkeys.status", "tls.issue", "tls.status", "tls.upload",
+		"site.apply", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.status",
+		"sshkeys.apply", "sshkeys.status", "tls.check", "tls.issue", "tls.status", "tls.upload",
 	}
 	// Before you add an operation here: it must not delete or expire a backup,
 	// change how long backups are kept, turn them off or tell a secret of theirs.
@@ -1192,6 +1192,13 @@ func TestSiteList(t *testing.T) {
 	}
 	if len(list.Sites) != 1 || list.Sites[0].Spec.Domain.String() != "a.test" {
 		t.Errorf("sites = %+v", list.Sites)
+	}
+	if len(list.Unsettled) != 1 || list.Unsettled[0].String() != "c.test" {
+		t.Errorf("unsettled = %+v", list.Unsettled)
+	}
+	s.begin(domain(t, "c.test")) // it is being deleted
+	if list, err := s.listSites(t.Context(), api.SiteListQuery{}, quiet); err != nil || len(list.Sites) != 2 || len(list.Unsettled) != 0 {
+		t.Errorf("while a site changes: %+v, %v", list, err)
 	}
 }
 

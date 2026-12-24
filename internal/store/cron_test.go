@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -160,5 +161,72 @@ func TestCronJobsOfASite(t *testing.T) {
 	}
 	if _, err := s.CronJobs(t.Context(), site.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("jobs of a site that is gone: %v", err)
+	}
+}
+
+// What was to be deleted and may still be on the server goes with the next change.
+func TestAFailedDeletionIsRepeatedWithTheNextChange(t *testing.T) {
+	s := openTemp(t)
+	site := createSite(t, s, "a.example")
+	finish(t, s, JobSucceeded)
+	one, version, err := s.AddCronJob(t.Context(), site.ID, 0, cronJob(t, "one"), "Add", 0, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req := applied(t, s); req.Remove == nil {
+		t.Error("the first request does not say what goes")
+	}
+	remove := func() []int64 {
+		t.Helper()
+		var req api.CronApply
+		if err := json.Unmarshal(cronList(t, s, site.ID).Apply.Payload, &req); err != nil {
+			t.Fatal(err)
+		}
+		return req.Remove
+	}
+	if version, err = s.DeleteCronJob(t.Context(), site.ID, version, one.ID, "Delete", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	finish(t, s, JobFailed)
+	if got := remove(); !slices.Equal(got, []int64{one.ID}) {
+		t.Errorf("the deletion removes %v", got)
+	}
+	if version, err = s.ApplyCron(t.Context(), site.ID, version, "Apply", 0, testTime, 7); err != nil {
+		t.Fatal(err)
+	}
+	if got := remove(); !slices.Equal(got, []int64{one.ID, 7}) {
+		t.Errorf("the next change removes %v", got)
+	}
+	finish(t, s, JobSucceeded)
+	if _, _, err = s.AddCronJob(t.Context(), site.ID, version, cronJob(t, "two"), "Add", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if got := remove(); len(got) > 0 || got == nil { // the agent refuses a request that does not say
+		t.Errorf("after a success, %v is removed again", got)
+	}
+}
+
+// The server can have jobs from an earlier database, which has begun at 1 as well.
+func TestCronJobsNeverGetTheNumberOfAnEarlierDatabase(t *testing.T) {
+	first := int64(0)
+	for i, at := range []time.Time{testTime, testTime.Add(time.Hour)} {
+		s := openTemp(t)
+		site := createSite(t, s, "a.example")
+		version, last := int64(0), int64(0)
+		for range 3 {
+			job, id, err := s.AddCronJob(t.Context(), site.ID, version, cronJob(t, "true"), "Add", 0, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if job.ID <= last || job.ID <= first {
+				t.Errorf("database %d: ID %d after %d and %d", i, job.ID, last, first)
+			}
+			version, last = id, job.ID
+		}
+		// A clock that was set back.
+		if job, _, err := s.AddCronJob(t.Context(), site.ID, version, cronJob(t, "true"), "Add", 0, at.Add(-9000*time.Hour)); err != nil || job.ID != last+1 {
+			t.Errorf("database %d: ID %d after %d, %v", i, job.ID, last, err)
+		}
+		first = last + 1
 	}
 }

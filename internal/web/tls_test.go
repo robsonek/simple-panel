@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -18,6 +20,7 @@ const secretKey = "MIIEvSECRETSECRETSECRET"
 
 // tlsPanel is a sitesPanel whose agent knows about certificates.
 type tlsPanel struct {
+	checkErr error // what the agent says about a certificate before the upload
 	*panel
 	state    api.TLSState
 	stateErr error
@@ -38,9 +41,11 @@ func newTLSPanel(t *testing.T) *tlsPanel {
 		case api.OpPHPList:
 			return api.PHPList{Versions: nil}, nil
 		case api.OpSiteStatus:
-			return api.SiteState{Exists: true}, nil
+			return p.siteState(req), nil
 		case api.OpTLSStatus:
 			return p.state, p.stateErr
+		case api.OpTLSCheck:
+			return p.answer, p.checkErr
 		case api.OpTLSUpload:
 			var up api.TLSUpload
 			if err := json.Unmarshal(req, &up); err != nil {
@@ -229,6 +234,50 @@ func (p *tlsPanel) withVersion(form map[string][]string) map[string][]string {
 	return form
 }
 
+// upload sends a form for a certificate with a new code.
+func (p *tlsPanel) upload(action string, form url.Values) response {
+	p.t.Helper()
+	form = maps.Clone(form)
+	form.Set(codeField, p.code())
+	return p.submit(action, form)
+}
+
+// Whoever has only the session must not make the site use a key that he knows.
+func TestAnUploadNeedsACode(t *testing.T) {
+	p := newTLSPanel(t)
+	site := p.staticSite("a.example")
+	page, action := sitePath(site)+"/tls", sitePath(site)+"/tls/upload"
+	form := p.get(page).form(action)
+	unused := p.code()
+	for _, field := range []string{"certificate", "key"} {
+		form.Set("certificate", "CERTIFICATE")
+		form.Set("key", secretKey)
+		form.Set(field, " ")
+		form.Set(codeField, unused)
+		if res := p.submit(action, form); res.StatusCode != 422 || !strings.HasPrefix(res.errorAt(field), "Paste the") {
+			t.Errorf("without the %s: %d %q", field, res.StatusCode, res.errorAt(field))
+		}
+	}
+	form.Set("certificate", "CERTIFICATE")
+	form.Set("key", secretKey)
+	for code, want := range map[string]string{"": "Enter a new code", "123456": "Wrong code."} {
+		form.Set(codeField, code)
+		res := p.submit(action, form)
+		if res.StatusCode != 422 || !strings.HasPrefix(res.errorAt(codeField), want) || res.errorAt("key") != "Paste the private key again." ||
+			!strings.Contains(res.body, ">CERTIFICATE</textarea>") || strings.Contains(res.body, secretKey) {
+			t.Errorf("code %q: %d %q %q", code, res.StatusCode, res.errorAt(codeField), res.errorAt("key"))
+		}
+	}
+	if len(p.uploads) > 0 {
+		t.Errorf("the agent got %d uploads", len(p.uploads))
+	}
+	p.answer = api.TLSUploaded{Certificate: *p.certificate(api.TLSCustom, 80*24*time.Hour, "a.example")}
+	form.Set(codeField, unused)
+	if res := p.submit(action, form); res.StatusCode != 303 || len(p.uploads) != 1 {
+		t.Errorf("with a code: %d %s", res.StatusCode, res.text())
+	}
+}
+
 func TestUploadCertificate(t *testing.T) {
 	p := newTLSPanel(t)
 	site := p.staticSite("a.example")
@@ -238,22 +287,37 @@ func TestUploadCertificate(t *testing.T) {
 	form.Set("certificate", "CERTIFICATE")
 	form.Set("key", secretKey)
 
-	// Refused: the errors are at the fields, and the key has to be entered again.
+	// Refused: the errors are at the fields, and the key has to be entered again, but the code
+	// is still good.
 	p.answer = api.TLSUploaded{Field: "key", Refusal: "This key does not belong to the certificate."}
+	unused := p.code()
+	form.Set(codeField, unused)
 	res := p.submit(action, form)
+	for _, p.checkErr = range []error{rpc.Conflict("the last change of the site was interrupted, apply it again first"), errors.New("gone")} {
+		if res := p.submit(action, form); res.StatusCode/100 == 3 || !strings.Contains(res.text(), "Your code was not used") || strings.Contains(res.body, secretKey) {
+			t.Errorf("%v: %d %s", p.checkErr, res.StatusCode, res.text())
+		}
+	}
+	p.checkErr = nil
+	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil || len(p.uploads) > 0 {
+		t.Errorf("the code is used up: %v, or the agent was told to use the certificate: %d", err, len(p.uploads))
+	}
 	if res.StatusCode != 422 || res.errorAt("key") != p.answer.Refusal || !strings.Contains(res.body, ">CERTIFICATE</textarea>") || strings.Contains(res.body, secretKey) {
 		t.Errorf("refused: %d %q\n%s", res.StatusCode, res.errorAt("key"), res.body)
 	}
 	if p.jobs() != 1 || p.site().Spec.TLS.Mode != api.TLSLetsEncrypt {
 		t.Error("a refused upload changed the site")
 	}
-	p.wantAudit("admin | tls.upload | a.example | 192.0.2.1 | refused")
+	if audit := strings.Join(p.audited(), "\n"); !strings.Contains(audit, "admin | tls.upload | a.example | 192.0.2.1 | refused") {
+		t.Errorf("audit log:\n%s", audit)
+	}
 	// A key in the wrong field is not repeated either.
 	swapped := p.get(page).form(action)
 	swapped.Set("certificate", "-----BEGIN PRIVATE KEY-----\n"+secretKey)
-	if res := p.submit(action, swapped); strings.Contains(res.body, secretKey) {
+	if res := p.upload(action, swapped); strings.Contains(res.body, secretKey) {
 		t.Error("the page repeats the key")
 	}
+	p.answer = api.TLSUploaded{} // the certificate itself is good
 	for name, tt := range map[string]struct {
 		err    error
 		status int
@@ -263,14 +327,14 @@ func TestUploadCertificate(t *testing.T) {
 		"no answer":        {errors.New("gone"), 502, "not known yet whether"},
 	} {
 		p.refusal = tt.err
-		if res := p.submit(action, form); res.StatusCode != tt.status || !strings.Contains(res.text(), tt.want) || strings.Contains(res.body, secretKey) {
+		if res := p.upload(action, form); res.StatusCode != tt.status || !strings.Contains(res.text(), tt.want) || strings.Contains(res.body, secretKey) {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
 		}
 	}
 	p.refusal = nil
 
 	p.answer = api.TLSUploaded{Certificate: *p.certificate(api.TLSCustom, 80*24*time.Hour, "a.example")}
-	res = p.submit(action, form)
+	res = p.upload(action, form)
 	if res.StatusCode != 303 || !strings.HasPrefix(res.Header.Get("Location"), "/jobs/") || p.site().Spec.TLS.Mode != api.TLSCustom {
 		t.Fatalf("accepted: %d %s %q", res.StatusCode, res.text(), p.site().Spec.TLS.Mode)
 	}
@@ -281,17 +345,17 @@ func TestUploadCertificate(t *testing.T) {
 		t.Errorf("audit log:\n%s", audit)
 	}
 	uploads := len(p.uploads)
-	if res := p.submit(action, p.withVersion(form)); res.StatusCode != 409 || len(p.uploads) != uploads {
+	if res := p.upload(action, p.withVersion(form)); res.StatusCode != 409 || len(p.uploads) != uploads {
 		t.Errorf("busy: %d", res.StatusCode)
 	}
 	p.finish(store.JobSucceeded, "")
-	if res := p.submit(action, stale); res.StatusCode != 409 || len(p.uploads) != uploads {
+	if res := p.upload(action, stale); res.StatusCode != 409 || len(p.uploads) != uploads {
 		t.Errorf("stale: %d", res.StatusCode)
 	}
 
 	// The next one replaces it at once, without a job.
 	jobs := p.jobs()
-	res = p.submit(action, p.withVersion(form))
+	res = p.upload(action, p.withVersion(form))
 	if !res.redirectsTo(page+"?uploaded=1") || p.jobs() != jobs {
 		t.Errorf("replaced: %d %s", res.StatusCode, res.Header.Get("Location"))
 	}
@@ -369,7 +433,7 @@ func TestUploadThatCouldNotBeStored(t *testing.T) {
 			p.state = api.TLSState{Mode: api.TLSCustom, Certificate: cert, Uploaded: cert}
 			tt.meanwhile(p, site)
 		}
-		res := p.submit(action, form)
+		res := p.upload(action, form)
 		p.during = nil
 		if res.StatusCode != 409 || strings.Contains(res.text(), "nothing was") || !strings.Contains(res.text(), "The certificate was accepted") || !strings.Contains(res.text(), tt.want) {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())

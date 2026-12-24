@@ -186,6 +186,17 @@ func shortList(entries []string) string {
 	return strings.Join(entries, ", ")
 }
 
+const noDifference = "no difference"
+
+// alsoChanges is the end of a question about a form that changes more than what needs the code,
+// because the job does all of it.
+func alsoChanges(rest string) string {
+	if rest == "" {
+		return ""
+	}
+	return "\nThe form also changes: " + rest + "."
+}
+
 // accessChanges says for the audit log how settings differ. It has no hash.
 func accessChanges(before, after api.AccessSpec) string {
 	var changes []string
@@ -227,7 +238,7 @@ func accessChanges(before, after api.AccessSpec) string {
 		changes = append(changes, "user of the password: "+is.User+" instead of "+was.User)
 	}
 	if len(changes) == 0 {
-		return "no difference"
+		return noDifference
 	}
 	return strings.Join(changes, "; ")
 }
@@ -240,6 +251,7 @@ type accessTab struct {
 
 	User          string            // of the form for the password
 	PasswordError map[string]string // by field of that form
+	CodeError     string            // of the code in that form
 
 	Address     string // of the user
 	Unencrypted bool   // the password goes over http
@@ -380,73 +392,161 @@ func (s *server) storeAccess(w http.ResponseWriter, r *http.Request, site store.
 	return s.siteJob(w, r, api.OpSiteApply, title, changed, err)
 }
 
-func (s *server) changeAccess(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
+// newAccess reads the main form of the tab. ok is false if it has answered.
+func (s *server) newAccess(w http.ResponseWriter, r *http.Request) (site store.Site, tab accessTab, after api.AccessSpec, ok bool, err error) {
+	if site, err = s.siteOf(r); err != nil {
+		return
 	}
-	tab := accessTabOf(site)
+	tab = accessTabOf(site)
 	tab.Form = readAccessForm(r.PostForm)
 	if refused, err := s.refuseAccessForm(w, r, site, tab, false); refused || err != nil {
-		return err
+		return site, tab, after, false, err
 	}
 	spec := site.Spec
 	if !tab.Form.fill(&spec) {
-		return s.renderAccess(w, r, http.StatusUnprocessableEntity, site, "", tab)
+		return site, tab, after, false, s.renderAccess(w, r, http.StatusUnprocessableEntity, site, "", tab)
+	}
+	return site, tab, spec.Access, true, nil
+}
+
+// accessOpens says what a change lets in or leads away that was kept before, one per line. For
+// the rest, which it returns in the words of accessChanges, nobody needs a code.
+//
+// Every redirect that is new counts, also one within the site: it can lead to a file that a
+// visitor has uploaded, or to an alias, whose DNS may lead to any server.
+func accessOpens(domain ident.Domain, before, after api.AccessSpec) (opens []string, rest string) {
+	if before.CloudflareOnly && !after.CloudflareOnly {
+		opens = append(opens, "Everybody can reach the site directly, past Cloudflare and the rules there.")
+		before.CloudflareOnly = false
+	}
+	free := slices.DeleteFunc(slices.Clone(before.BlockedIPs), func(network netip.Prefix) bool {
+		return slices.ContainsFunc(after.BlockedIPs, func(n netip.Prefix) bool { return n.Bits() <= network.Bits() && n.Contains(network.Addr()) })
+	})
+	if len(free) > 0 {
+		opens = append(opens, "These are no longer blocked: "+shortList(blockedNames(free))+".")
+		before.BlockedIPs = slices.DeleteFunc(slices.Clone(before.BlockedIPs), func(n netip.Prefix) bool { return slices.Contains(free, n) })
+	}
+	for _, r := range after.Redirects {
+		if slices.Contains(before.Redirects, r) {
+			continue
+		}
+		where := "."
+		if r.LeadsElsewhere(domain) {
+			where = ", which is not under " + domain.String() + "."
+		}
+		opens = append(opens, fmt.Sprintf("Whoever opens %s is sent to %s (%d)%s", r.From, r.To, r.Code, where))
+	}
+	after.Redirects = slices.DeleteFunc(slices.Clone(after.Redirects), func(r api.Redirect) bool { return !slices.Contains(before.Redirects, r) })
+	if rest = accessChanges(before, after); rest == noDifference {
+		rest = ""
+	}
+	return opens, rest
+}
+
+// prepareAccess checks everything about new settings except the code, which is only needed for
+// some of them.
+func (s *server) prepareAccess(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	site, tab, after, ok, err := s.newAccess(w, r)
+	if !ok {
+		return "", false, err
 	}
 	// Asked once: the form that asks has the kinds of what it asks about.
-	tab.Warnings = s.accessWarnings(r, site, spec.Access)
+	tab.Warnings = s.accessWarnings(r, site, after)
 	accepted, asks := strings.Fields(r.PostForm.Get("accept")), false
 	for _, warning := range tab.Warnings {
 		tab.Accept = strings.TrimSpace(tab.Accept + " " + warning.Kind)
 		asks = asks || !slices.Contains(accepted, warning.Kind)
 	}
 	if asks {
-		return s.renderAccess(w, r, http.StatusOK, site, "Nothing was saved yet. Read the warning at the end of the form first.", tab)
+		return "", false, s.renderAccess(w, r, http.StatusOK, site, "Nothing was saved yet. Read the warning at the end of the form first.", tab)
+	}
+	opens, rest := accessOpens(site.Spec.Domain, site.Spec.Access, after)
+	if len(opens) == 0 {
+		return "", true, nil
+	}
+	return "This changes who gets into " + site.Spec.Domain.String() + " and where its visitors are led:\n" + strings.Join(opens, "\n") + alsoChanges(rest), true, nil
+}
+
+// changeAccess runs after prepareAccess.
+func (s *server) changeAccess(w http.ResponseWriter, r *http.Request) error {
+	site, tab, _, ok, err := s.newAccess(w, r)
+	if !ok {
+		return err
 	}
 	return s.storeAccess(w, r, site, "Change the access settings of ", tab, false, func(spec *api.SiteSpec) { tab.Form.fill(spec) })
 }
 
-// setSitePassword has the agent hash a password, directly: what goes through the
-// job queue is stored. The password is never shown, stored or logged here.
-func (s *server) setSitePassword(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
+// newSitePassword reads the form for the user name and password. ok is false if it has
+// answered. If the password stays, it returns "" for it.
+func (s *server) newSitePassword(w http.ResponseWriter, r *http.Request) (site store.Site, tab accessTab, password string, ok bool, err error) {
+	if site, err = s.siteOf(r); err != nil {
+		return
 	}
-	password := r.PostForm.Get("password")
-	r.PostForm.Del("password")
-	tab := accessTabOf(site)
+	password = r.PostForm.Get("password")
+	tab = accessTabOf(site)
 	tab.User = strings.TrimSpace(r.PostForm.Get("user"))
 	if refused, err := s.refuseAccessForm(w, r, site, tab, true); refused || err != nil {
-		return err
+		return site, tab, "", false, err
 	}
-	auth := api.BasicAuth{User: tab.User}
 	tab.PasswordError = map[string]string{}
-	if err := api.CheckSiteUser(auth.User); err != nil {
+	if err := api.CheckSiteUser(tab.User); err != nil {
 		tab.PasswordError["user"] = sentence(err)
 	}
-	present := site.Spec.Access.BasicAuth
 	switch {
-	case password == "" && present != nil:
-		auth.Hash = present.Hash
+	case password == "" && site.Spec.Access.BasicAuth != nil:
 	case password == "":
 		tab.PasswordError["password"] = "Enter a password."
 	default:
 		if err := api.CheckSitePassword(password); err != nil {
 			tab.PasswordError["password"] = sentence(err)
 		} else if len(tab.PasswordError) > 0 {
-			tab.PasswordError["password"] = "Enter the password again."
+			tab.PasswordError["password"] = passwordAgain
 		}
 	}
 	if len(tab.PasswordError) > 0 {
-		return s.renderAccess(w, r, http.StatusUnprocessableEntity, site, "", tab)
+		return site, tab, "", false, s.renderAccess(w, r, http.StatusUnprocessableEntity, site, "", tab)
 	}
-	if auth.Hash == "" {
-		if auth.Hash, err = s.hashSitePassword(r.Context(), password); err != nil {
-			s.Log.Warn("a password of a site was not hashed", "site", site.Spec.Domain.String(), "error", err)
-			return s.renderAccess(w, r, http.StatusBadGateway, site, "The server agent could not hash the password, so nothing was changed. Enter it again in a moment.", tab)
-		}
+	return site, tab, password, true, nil
+}
+
+const passwordAgain = "Enter the password again."
+
+// prepareSitePassword checks everything about a new password except the code. The form itself
+// says what happens.
+func (s *server) prepareSitePassword(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	site, _, _, ok, err := s.newSitePassword(w, r)
+	return "This sets the password of " + site.Spec.Domain.String() + ".", ok, err
+}
+
+// askSitePasswordAgain shows the form again if the code is missing or wrong.
+func (s *server) askSitePasswordAgain(w http.ResponseWriter, r *http.Request, status int, codeError string) error {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return err
+	}
+	tab := accessTabOf(site)
+	tab.User, tab.CodeError = strings.TrimSpace(r.PostForm.Get("user")), codeError
+	if r.PostForm.Get("password") != "" {
+		tab.PasswordError = map[string]string{"password": passwordAgain}
+	}
+	return s.renderAccess(w, r, status, site, "", tab)
+}
+
+// setSitePassword runs after prepareSitePassword and with a valid code. It has the agent hash
+// a password, directly: what goes through the job queue is stored. The password is never
+// shown, stored or logged here.
+func (s *server) setSitePassword(w http.ResponseWriter, r *http.Request) error {
+	site, tab, password, ok, err := s.newSitePassword(w, r)
+	r.PostForm.Del("password")
+	if !ok {
+		return err
+	}
+	auth := api.BasicAuth{User: tab.User}
+	if password == "" {
+		auth.Hash = site.Spec.Access.BasicAuth.Hash
+	} else if auth.Hash, err = s.hashSitePassword(r.Context(), password); err != nil {
+		s.Log.Warn("a password of a site was not hashed", "site", site.Spec.Domain.String(), "error", err)
+		return s.renderAccess(w, r, http.StatusBadGateway, site, "The server agent could not hash the password, so nothing was changed. Enter it again in a moment.", tab)
 	}
 	return s.storeAccess(w, r, site, "Set the password of ", tab, true, func(spec *api.SiteSpec) { spec.Access.BasicAuth = &auth })
 }
@@ -461,16 +561,39 @@ func (s *server) hashSitePassword(ctx context.Context, password string) (string,
 	return res.Hash, err
 }
 
-func (s *server) removeSitePassword(w http.ResponseWriter, r *http.Request) error {
-	site, err := s.siteOf(r)
-	if err != nil {
-		return err
+// protectedSite returns the site whose password a form is to remove. ok is false if it has
+// answered.
+func (s *server) protectedSite(w http.ResponseWriter, r *http.Request) (site store.Site, tab accessTab, ok bool, err error) {
+	if site, err = s.siteOf(r); err != nil {
+		return
 	}
-	tab := accessTabOf(site)
+	tab = accessTabOf(site)
 	if versionOf(r) != site.Version() {
-		return s.renderAccess(w, r, http.StatusConflict, site, "This site was changed meanwhile, so nothing was done. This is its current state.", tab)
+		return site, tab, false, s.renderAccess(w, r, http.StatusConflict, site, "This site was changed meanwhile, so nothing was done. This is its current state.", tab)
 	}
 	if refused, err := s.refuseAccessForm(w, r, site, tab, false); refused || err != nil {
+		return site, tab, false, err
+	}
+	if site.Spec.Access.BasicAuth == nil {
+		return site, tab, false, s.renderAccess(w, r, http.StatusConflict, site, "This site has no password.", tab)
+	}
+	return site, tab, true, nil
+}
+
+// preparePasswordRemoval checks everything about a removal except the code.
+func (s *server) preparePasswordRemoval(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	site, _, ok, err := s.protectedSite(w, r)
+	if !ok {
+		return "", false, err
+	}
+	return fmt.Sprintf("This removes the password of %s, which visitors have to enter with the user name %s now. Everybody on the internet can open the site then, as far as its other access settings let them.",
+		site.Spec.Domain, site.Spec.Access.BasicAuth.User), true, nil
+}
+
+// removeSitePassword runs after preparePasswordRemoval and with a valid code.
+func (s *server) removeSitePassword(w http.ResponseWriter, r *http.Request) error {
+	site, tab, ok, err := s.protectedSite(w, r)
+	if !ok {
 		return err
 	}
 	return s.storeAccess(w, r, site, "Remove the password of ", tab, false, func(spec *api.SiteSpec) { spec.Access.BasicAuth = nil })

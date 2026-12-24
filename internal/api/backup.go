@@ -158,7 +158,13 @@ type DeletedSite struct {
 // SiteListQuery asks for all sites but these.
 type SiteListQuery struct{ Except []ident.Domain }
 
-type SiteList struct{ Sites []SiteRecord }
+// SiteList is the answer. A site that is being created, deleted or restored right now is in
+// neither list.
+type SiteList struct {
+	Sites []SiteRecord
+	// Unsettled are sites whose last change did not finish or whose settings cannot be read.
+	Unsettled []ident.Domain
+}
 
 // SiteRecord is everything that the panel stores about a site.
 type SiteRecord struct {

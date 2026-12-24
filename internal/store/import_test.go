@@ -2,9 +2,11 @@ package store
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -66,13 +68,18 @@ func TestImportSiteRenumbersCronJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	jobs, err := s.CronJobs(t.Context(), site.ID)
-	if err != nil || len(jobs.Jobs) != 2 || jobs.Jobs[0].ID != 10 || jobs.Jobs[1].ID != 11 {
+	if err != nil || len(jobs.Jobs) != 2 || jobs.Jobs[0].ID != testTime.Unix() || jobs.Jobs[1].ID != testTime.Unix()+1 {
 		t.Errorf("cron jobs = %+v, %v", jobs, err)
 	}
 	// The server has to learn the new numbers.
 	job, err := s.ClaimJob(t.Context(), testTime)
 	if err != nil || job.Op != api.OpCronApply || jobs.Apply == nil || jobs.Apply.ID != job.ID {
 		t.Errorf("job = %+v, %v", job, err)
+	}
+	// Otherwise it would keep them next to the new ones, and everything would run twice.
+	var apply api.CronApply
+	if err := json.Unmarshal(job.Payload, &apply); err != nil || !slices.Equal(apply.Remove, []int64{7, 9}) || len(apply.Jobs) != 2 {
+		t.Errorf("request %s, %v", job.Payload, err)
 	}
 }
 

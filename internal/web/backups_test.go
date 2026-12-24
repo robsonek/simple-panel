@@ -186,6 +186,28 @@ func TestBackupsAreStartedAndScheduled(t *testing.T) {
 	}
 }
 
+func TestFewerBackupsNeedACode(t *testing.T) {
+	p := newBackupPanel(t)
+	p.list.Hours = 6
+	jobs := p.jobs()
+	page := p.get("/backups")
+	question := p.panel.change(page, "/backups/schedule", "hours", "24")
+	wantText(t, "fewer", question, "every day instead of every 6 hours", "up to 24 hours")
+	if p.jobs() != jobs {
+		t.Fatal("changed without a code")
+	}
+	if res := p.confirm(question); res.StatusCode != 303 || p.jobs() != jobs+1 {
+		t.Errorf("with a code: %d %s", res.StatusCode, res.text())
+	}
+	for _, hours := range []string{"6", "1"} {
+		if res := p.post("/backups/schedule", "hours", hours); res.StatusCode != 303 {
+			t.Errorf("every %s hours: %d %s", hours, res.StatusCode, res.text())
+		}
+	}
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("x", nil) })
+	wantText(t, "not known", p.post("/backups/schedule", "hours", "1"), "not known how often that happens now")
+}
+
 func TestBackupsPageWaitsForTheEnd(t *testing.T) {
 	p := newBackupPanel(t)
 	site := p.activeSite("a.example")

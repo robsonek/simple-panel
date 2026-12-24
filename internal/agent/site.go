@@ -260,7 +260,17 @@ func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse) ([]file, 
 	return append(files, vhostFile(spec, use)), nil
 }
 
-// applySite implements api.OpSiteApply.
+// applyCertified implements api.OpSiteApply. It takes changeLock itself, and not for the time
+// that a certificate needs.
+func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
+	if _, err := exclusively(a, a.applySite)(ctx, spec, p); err != nil {
+		return struct{}{}, err
+	}
+	a.certifyApplied(ctx, spec, p)
+	return struct{}{}, nil
+}
+
+// applySite brings the server to a spec. The caller has changeLock.
 func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
 	if err := validate(spec); err != nil {
 		return struct{}{}, err
@@ -278,14 +288,23 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	} else if problem != "" {
 		return struct{}{}, rpc.Conflict(problem)
 	}
+	present, err := a.loadSpec(specPath(spec.Domain))
+	if err != nil {
+		return struct{}{}, err
+	}
+	before := present // what the site had
+	if before == nil && ctx.Value(restoringKey{}) == spec.Domain {
+		before = &spec // on the server that the backup is from
+	}
+	if err := a.refuseTarget(ctx, spec, before); err != nil {
+		return struct{}{}, err
+	}
 
-	if err := a.limitPtrace(); err != nil {
-		slog.Error("processes of the same user can attach to each other", "error", err)
+	if err := a.hardenKernel(); err != nil {
+		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
 	}
 	a.GuardPorts()
-	if ok, err := a.exists(specPath(spec.Domain)); err != nil {
-		return struct{}{}, err
-	} else if own := a.ownDirectives(spec.Domain); !ok && own != "" {
+	if own := a.ownDirectives(spec.Domain); present == nil && own != "" {
 		p("nginx also uses the directives of your own in " + own + " for this site")
 	}
 
@@ -310,13 +329,20 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.configure(ctx, spec, uid, p); err != nil {
 		return struct{}{}, err
 	}
+	// Only a target from before can need it, see refuseTarget. Those of the other sites are the
+	// work of ReserveTargets: to look up their names takes too long while everything waits.
+	if spec.Proxy != nil && before != nil && before.Proxy != nil && *before.Proxy == *spec.Proxy {
+		if err := a.reserveTarget(ctx, *spec.Proxy); err != nil {
+			slog.Error("cannot reserve the port that the proxy leads to", "error", err)
+		}
+	}
 	if err := a.followCron(ctx, spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
 	}
 	if err := a.remove(repairPath(spec.Domain)); err != nil {
 		return struct{}{}, err
 	}
-	a.certifyApplied(ctx, spec, p)
+	a.repeatCertificates(ctx, spec)
 	return struct{}{}, nil
 }
 
@@ -596,12 +622,19 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 		return state, err
 	} else if problem != "" {
 		state.Attention = strings.TrimSpace(state.Attention + " " + problem + ".")
+	} else if warning := a.brokenNginx(ctx); warning != "" {
+		state.Warnings = append(state.Warnings, warning)
 	}
 	// The name servers can have gone since the site was applied.
 	if problem, err := a.proxyProblem(*spec); err != nil {
 		return state, err
 	} else if problem != "" && state.Attention == "" {
 		state.Attention = "The site cannot reach its target: " + problem + "."
+	}
+	if warning, err := a.looseTarget(ctx, *spec); err != nil {
+		return state, err
+	} else if warning != "" {
+		state.Warnings = append(state.Warnings, warning)
 	}
 	state.Drift, err = a.drift(ctx, *spec)
 	return state, err
@@ -631,7 +664,7 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 	if !ok {
 		use = a.chooseCertificate(spec)
 	}
-	if err := add(a.ptraceProblem()); err != nil {
+	if drift, err = a.kernelProblems(); err != nil {
 		return nil, err
 	}
 	if err := add(a.portsProblem(), nil); err != nil {

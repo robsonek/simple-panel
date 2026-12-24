@@ -65,6 +65,9 @@
     {{template "field" (args "name" "password" "label" "Password" "password" true "maxlength" 128 "autocomplete" "new-password" "error" $tab.PasswordError.password
       "hint" "At least 8 characters. It cannot be shown later.")}}
     {{- end}}
+    <p>{{if .Spec.Access.BasicAuth}}From then on, {{.Spec.Domain}} only accepts this user name and, if you enter one, this password. Whoever has the present one is kept out.{{else}}From then on, nobody opens {{.Spec.Domain}} without this user name and password.{{end}} Whoever knows them can open the site.</p>
+    {{template "field" (args "name" codeField "label" "Authentication code" "code" true "autocomplete" "one-time-code" "error" $tab.CodeError
+      "hint" "A new one from your authenticator app, or one of your recovery codes.")}}
     <div><button class="btn btn-primary">{{if .Spec.Access.BasicAuth}}Change{{else}}Ask for a password{{end}}</button></div>
   </section>
 </fieldset>

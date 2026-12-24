@@ -32,7 +32,7 @@ func newLogPanel(t *testing.T) *logPanel {
 		case api.OpPHPList:
 			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
 		case api.OpSiteStatus:
-			return api.SiteState{Exists: true}, nil
+			return p.siteState(req), nil
 		case api.OpLogsTail:
 			if err := json.Unmarshal(req, &p.asked); err != nil {
 				return nil, err

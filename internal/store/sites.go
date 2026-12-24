@@ -275,6 +275,16 @@ func siteNames(spec api.SiteSpec) []ident.Domain {
 	return append([]ident.Domain{spec.Domain}, spec.Aliases...)
 }
 
+// CheckNames returns the error that CreateSite, for the ID 0, or UpdateSite would return because
+// of the names of a spec, for a form that is not to be stored yet.
+func (s *Store) CheckNames(ctx context.Context, id int64, spec api.SiteSpec) error {
+	err := s.read(ctx, func(tx *sql.Tx) error { return checkNames(ctx, tx, id, spec) })
+	if err != nil {
+		return fmt.Errorf("names of %s: %w", spec.Domain, err)
+	}
+	return nil
+}
+
 // checkNames makes sure that no site but the one with this ID has the names. The
 // table would refuse them too, but not say whose they are.
 func checkNames(ctx context.Context, tx *sql.Tx, id int64, spec api.SiteSpec) error {

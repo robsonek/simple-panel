@@ -406,8 +406,8 @@ func TestNothingWaitsForAptWithTheLock(t *testing.T) {
 		}
 		spec := phpSite(t, "a.test")
 		spec.PHP.Version = phpVersion(t, "8.5").Version
+		release() // s.apply takes it itself, long before the next attempt
 		s.apply(spec)
-		release()
 		wantError(t, <-done, rpc.CodeConflict, "PHP 8.5 is used by a.test")
 		if n := len(said) - len(slices.Compact(slices.Sorted(slices.Values(said)))); n > 0 || !slices.Contains(said, "Waiting for another package operation to finish") {
 			t.Errorf("said %q", said)

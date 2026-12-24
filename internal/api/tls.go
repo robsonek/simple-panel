@@ -19,6 +19,11 @@ const (
 	// never go through the job queue.
 	OpTLSUpload = "tls.upload"
 
+	// OpTLSCheck takes a TLSUpload and returns a TLSUploaded with the same refusals. It changes
+	// nothing, so that a mistake is found before somebody uses up a code for the upload.
+	// The same holds for its private key.
+	OpTLSCheck = "tls.check"
+
 	// OpTLSStatus takes a SiteRef and returns a TLSState. It only tells what is
 	// known, without asking anybody.
 	OpTLSStatus = "tls.status"

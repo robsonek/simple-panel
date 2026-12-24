@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -151,6 +152,7 @@ func TestZonesKeepTheirKeys(t *testing.T) {
 	want := map[string]string{
 		"sites": "$server_name", "visitors": "$client_network", "site_requests": "$limited_site",
 		"site_visitors": "$limited_visitor", "panel_rate": "$client_network", "panel_visitors": "$client_network",
+		"site_passwords": "$password_visitor",
 	}
 	got := map[string]string{}
 	for _, m := range regexp.MustCompile(`(?m)^ *limit_(?:conn|req)_zone (\S+) zone=(\w+):`).FindAllStringSubmatch(s.read(nginxConf)+string(PanelVhostConf(ident.Domain{})), -1) {
@@ -282,6 +284,69 @@ func TestUpdateBringsTheSitesUpToDate(t *testing.T) {
 	}
 }
 
+// Every guess of the password of a site costs nginx a hash. Sites that had a password before
+// there was a limit get it as well, and no others.
+func TestUpdateLimitsGuessesAtProtectedSites(t *testing.T) {
+	const limit = "    limit_req zone=site_passwords burst=1200 delay=200;\n"
+	s := newServer(t)
+	s.running[nginxService] = true
+	plain, protected, edited, commented := staticSite(t, "plain.test"), staticSite(t, "protected.test"), staticSite(t, "edited.test"), staticSite(t, "commented.test")
+	for _, spec := range []*api.SiteSpec{&protected, &edited, &commented} {
+		spec.Access.BasicAuth = &api.BasicAuth{User: "ola", Hash: someHash}
+	}
+	for _, spec := range []api.SiteSpec{plain, protected, edited, commented} {
+		s.apply(spec)
+		if got := strings.Contains(s.read(vhostPath(spec.Domain)), limit); got != (spec.Access.BasicAuth != nil) {
+			t.Errorf("%s has a limit for passwords: %v", spec.Domain, got)
+		}
+	}
+	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+	s.write(PanelVhost, string(PanelVhostConf(ident.Domain{})))
+	want := s.snapshot()
+
+	// An earlier version, whose main configuration has no such zone either.
+	earlier := func(spec api.SiteSpec) string {
+		conf := s.read(vhostPath(spec.Domain))
+		before, rest, ok := strings.Cut(conf, passwordComment+limit)
+		if !ok {
+			t.Fatalf("no limit in\n%s", conf)
+		}
+		return before + rest
+	}
+	s.write(vhostPath(protected.Domain), earlier(protected))
+	s.write(vhostPath(edited.Domain), strings.Replace(earlier(edited), "auth_basic \"Password required\"", "auth_basic \"Only for Ola\"", 1)+"# mine\n")
+	s.write(vhostPath(commented.Domain), strings.Replace(s.read(vhostPath(commented.Domain)), limit, "    # limit_req zone=site_passwords burst=1200 delay=200;\n", 1))
+	kept := s.read(vhostPath(commented.Domain))
+	conf := s.read(nginxConf)
+	i, j := strings.Index(conf, "    map $http_authorization"), strings.Index(conf, "    limit_req_status 429;\n")
+	if i < 0 || j < i {
+		t.Fatalf("no zone in\n%s", conf)
+	}
+	s.write(nginxConf, conf[:i]+conf[j+len("    limit_req_status 429;\n"):])
+
+	if changed, err := s.updateNginxBase(t.Context()); !changed || err != nil {
+		t.Fatalf("%v, %v", changed, err)
+	}
+	for _, path := range []string{nginxConf, vhostPath(plain.Domain), vhostPath(protected.Domain)} {
+		if got := s.read(path); got != want[path] {
+			t.Errorf("%s:\n%s", path, got)
+		}
+	}
+	if drift := s.status(protected).Drift; len(drift) > 0 {
+		t.Errorf("the site seems to be changed by hand: %q", drift)
+	}
+	if got := s.read(vhostPath(edited.Domain)); strings.Count(got, limit) != 1 || !strings.Contains(got, "Only for Ola") || !strings.HasSuffix(got, "# mine\n") {
+		t.Errorf("the edited file:\n%s", got)
+	}
+	if got := s.read(vhostPath(commented.Domain)); got != kept {
+		t.Errorf("somebody has turned the limit off, but:\n%s", got)
+	}
+	s.reset()
+	if changed, err := s.updateNginxBase(t.Context()); changed || err != nil || len(s.lines()) > 0 {
+		t.Errorf("again: %v, %v, %q", changed, err, s.lines())
+	}
+}
+
 // Earlier versions gave nginx link-local name servers, which it cannot use now.
 func TestUpdateReplacesNameServersThatAreOutOfReach(t *testing.T) {
 	for resolv, want := range map[string]string{
@@ -313,5 +378,48 @@ func TestUpdateReplacesNameServersThatAreOutOfReach(t *testing.T) {
 		if got := s.status(spec).Attention != ""; got != lost {
 			t.Errorf("attention %q", s.status(spec).Attention)
 		}
+	}
+}
+
+// Directives of the owner are read at the next reload, which may be the next start of the
+// server. Then nothing answers any more, so somebody has to say it before.
+func TestStatusWarnsBeforeNginxCannotStart(t *testing.T) {
+	s := newServer(t)
+	s.running[nginxService] = true
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	if state := s.status(spec); len(state.Warnings) > 0 {
+		t.Errorf("warnings %q", state.Warnings)
+	}
+	s.fail["nginx -t"] = `nginx: [emerg] unknown directive "x" in /etc/nginx/simple-panel.d/a.test/x.conf:1`
+	state := s.status(spec)
+	if len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], "a.test/x.conf:1. It goes on") || state.Attention != "" || len(state.Drift) > 0 {
+		t.Errorf("%+v", state)
+	}
+
+	// While somebody else changes the files, they may not fit together for a moment.
+	old := statusTest
+	statusTest = 100 * time.Millisecond
+	defer func() { statusTest = old }()
+	release, err := s.acquire(t.Context(), changeLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state := s.status(spec); len(state.Warnings) > 0 {
+		t.Errorf("during a change: %q", state.Warnings)
+	}
+	release()
+	// One that does not end says nothing.
+	delete(s.fail, "nginx -t")
+	s.hang = func(line string) bool { return strings.Contains(line, "nginx -t") }
+	if state := s.status(spec); len(state.Warnings) > 0 {
+		t.Errorf("without an answer: %q", state.Warnings)
+	}
+	s.hang = nil
+
+	s.running[nginxService] = false
+	s.fail["nginx -t"] = "nginx: [emerg] no"
+	if state := s.status(spec); len(state.Warnings) > 0 || !strings.Contains(state.Attention, "nginx does not run") {
+		t.Errorf("without nginx: %+v", state)
 	}
 }
