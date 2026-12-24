@@ -28,10 +28,12 @@ var files embed.FS
 // menu lists the pages of the main menu. An entry is also current on the pages
 // below Section.
 var menu = []struct{ Path, Label, Section string }{
+	{"/", "Dashboard", "/ "}, // no page is below it
 	{"/sites", "Sites", "/sites/"},
 	{"/php", "PHP", "/php/"},
 	{"/firewall", "Firewall", "/firewall/"},
 	{"/backups", "Backups", "/backups/"},
+	{"/server", "Server", "/server/"},
 	{"/jobs", "Jobs", "/jobs/"},
 	{"/account", "Account", "/account/"},
 }
@@ -69,6 +71,11 @@ func loadPages(static *staticFiles) pages {
 		"machine":        func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 		"minPassword":    func() int { return auth.MinPassword },
 		"size":           humanSize,
+		"bytes":          func(n uint64) string { return humanSize(int64(min(n, 1<<62))) },
+		"megabytes":      func(n int) string { return humanSize(int64(n) << 20) },
+		"minus":          func(a, b int) int { return a - b },
+		"join":           func(parts []string) string { return strings.Join(parts, ", ") },
+		"originName":     originName,
 		"databaseChoice": databaseChoice,
 		"maxDBName":      func() int { return ident.MaxDBName },
 		"codeField":      func() string { return codeField },

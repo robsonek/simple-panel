@@ -738,3 +738,22 @@ fieldset + fieldset:not([hidden]) {
 		width: 100%;
 	}
 }
+
+/* Audit log */
+
+@media (min-width: 576px) {
+	.search-form {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 0 1rem;
+	}
+
+	/* Next to the field, below its label. */
+	.search-form .btn {
+		margin-top: 1.75rem;
+	}
+}
+
+.audit-table td {
+	overflow-wrap: anywhere;
+}

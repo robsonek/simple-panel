@@ -135,7 +135,7 @@ func TestSecurityHeaders(t *testing.T) {
 	p.handle("GET /test/panic", func(http.ResponseWriter, *http.Request) error { panic("test") })
 	p.handle("GET /test/error", func(http.ResponseWriter, *http.Request) error { return errors.New("test") })
 	for request, status := range map[string]int{
-		"GET /":                         303,
+		"GET /":                         200,
 		"GET /sites":                    200,
 		"GET /sites/new":                200,
 		"GET /sites/7":                  404,
@@ -680,7 +680,11 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/backups/restore":        always,
 		"POST /backups/run":                       never,
 		"POST /backups/schedule":                  sometimes, // not for more backups than now
-		"POST /php/install":                       never,     // from the repositories of the server
+		"POST /server/services/restart":           never,     // only what cannot lock anybody out, and it comes back
+		"POST /server/updates/install":            never,     // from the repositories of the server
+		"POST /server/updates/mode":               sometimes, // not to have them installed by themselves
+		"POST /server/reboot":                     always,
+		"POST /php/install":                       never, // from the repositories of the server
 		"POST /php/remove":                        always,
 		"POST /firewall":                          always,
 		"POST /firewall/apply":                    never, // only what somebody has confirmed before

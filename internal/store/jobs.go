@@ -241,6 +241,23 @@ func (s *Store) JobWithLog(ctx context.Context, jobID int64) (Job, []LogLine, er
 	return job, log, nil
 }
 
+// KnownJobs returns those of the IDs whose jobs are not deleted yet.
+func (s *Store) KnownJobs(ctx context.Context, ids []int64) (map[int64]bool, error) {
+	list, err := json.Marshal(append([]int64{}, ids...))
+	if err != nil {
+		return nil, err
+	}
+	jobs, err := s.queryJobs(ctx, selectJob+" WHERE jobs.id IN (SELECT value FROM json_each(?))", string(list))
+	if err != nil {
+		return nil, fmt.Errorf("look for jobs: %w", err)
+	}
+	known := map[int64]bool{}
+	for _, job := range jobs {
+		known[job.ID] = true
+	}
+	return known, nil
+}
+
 // PendingJobs returns the jobs of these operations that wait or run, the oldest
 // first.
 func (s *Store) PendingJobs(ctx context.Context, ops ...string) ([]Job, error) {

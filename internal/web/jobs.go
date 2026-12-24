@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -11,12 +12,6 @@ import (
 )
 
 const recentJobs = 50
-
-// home leads to what people come for.
-func (s *server) home(w http.ResponseWriter, r *http.Request) error {
-	http.Redirect(w, r, "/sites", http.StatusSeeOther)
-	return nil
-}
 
 func (s *server) jobs(w http.ResponseWriter, r *http.Request) error {
 	jobs, err := s.Store.RecentJobs(r.Context(), recentJobs)
@@ -58,6 +53,9 @@ func (v jobView) PHP() bool { return v.Op == api.OpPHPInstall || v.Op == api.OpP
 
 // Firewall reports whether the job applied the rules of the firewall.
 func (v jobView) Firewall() bool { return v.Op == api.OpFirewallApply }
+
+// Server reports whether the job was one of the page about the server.
+func (v jobView) Server() bool { return slices.Contains(serverOps, v.Op) }
 
 func (s *server) jobView(r *http.Request) (jobView, error) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)

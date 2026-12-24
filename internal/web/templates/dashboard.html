@@ -1,0 +1,38 @@
+{{define "content" -}}
+<h1>{{.Title}}</h1>
+{{with .Data -}}
+{{template "warnings" .Warnings}}
+{{template "unchecked" .}}
+{{if .Calm -}}
+<div class="alert alert-success" role="status">Everything that the panel checks is in order.</div>
+{{- end}}
+<section class="card form-card mb-3" aria-labelledby="state-title">
+  <div class="card-body">
+    <h2 id="state-title">This server</h2>
+    <dl class="facts">
+      <div><dt>Sites</dt><dd><a href="/sites">{{len .Sites}} {{if eq (len .Sites) 1}}site{{else}}sites{{end}}</a></dd></div>
+      {{with .Server -}}
+      <div><dt>Load</dt><dd>{{template "load" .}}</dd></div>
+      <div><dt>Memory</dt><dd>{{template "memory" .}}</dd></div>
+      {{range .Disks}}<div><dt>Disk {{.Path}}</dt><dd>{{template "disk" .}}</dd></div>
+      {{end}}
+      {{- end}}
+      {{if .Backups}}<div><dt>Last backup</dt><dd>{{if .Backup.IsZero}}None yet{{else}}{{template "time" .Backup}}{{end}}</dd></div>{{end}}
+      {{with .Updates}}<div><dt>Updates</dt><dd>{{if .Unknown}}Not known{{else if .Pending}}<a href="/server#updates-title">{{len .Pending}} pending</a>{{else}}None pending{{end}}</dd></div>{{end}}
+    </dl>
+  </div>
+</section>
+{{if .Jobs -}}
+<section class="card form-card" aria-labelledby="jobs-title">
+  <div class="card-body">
+    <h2 id="jobs-title">Last jobs</h2>
+    <ul class="entries">
+      {{range .Jobs}}<li><a class="entry-title" href="/jobs/{{.ID}}">{{.Title}}</a> {{template "job-status" .Status}}<p class="mb-0">{{template "time" .CreatedAt}}, {{or .Actor "panel"}}</p></li>
+      {{end -}}
+    </ul>
+    <p class="mb-0"><a href="/jobs">All jobs</a></p>
+  </div>
+</section>
+{{- end}}
+{{- end}}
+{{- end}}

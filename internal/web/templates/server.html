@@ -1,0 +1,141 @@
+{{define "content" -}}
+<h1>{{.Title}}</h1>
+{{with .Data -}}
+{{$view := . -}}
+{{template "site-wait" .Wait}}
+{{with .Notice}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{range .Jobs -}}
+<div class="alert alert-info" role="status">
+  <p><strong>{{.Title}}:</strong> this job has not ended yet.</p>
+  <a class="btn" href="/jobs/{{.ID}}">Show progress</a>
+</div>
+{{- end}}
+{{template "warnings" .Here}}
+{{template "unchecked" .}}
+{{with .Server -}}
+<section class="card form-card mb-3" aria-labelledby="state-title">
+  <div class="card-body">
+    <h2 id="state-title">State</h2>
+    <dl class="facts mb-3">
+      <div><dt>Load</dt><dd>{{template "load" .}}</dd></div>
+      <div><dt>Memory</dt><dd>{{template "memory" .}}</dd></div>
+      {{range .Disks}}<div><dt>Disk {{.Path}}</dt><dd>{{template "disk" .}}</dd></div>
+      {{end}}
+      <div><dt>Running since</dt><dd>{{template "time" .Started}} ({{$view.Uptime}})</dd></div>
+    </dl>
+    {{if .Boot -}}
+    <form method="post" action="/server/reboot">
+      <input type="hidden" name="boot" value="{{.Boot}}">
+      <p>A restart takes a minute or two, in which neither the sites nor this panel can be reached. Before it begins, the panel asks for a code.</p>
+      <button class="btn">Restart the server</button>
+    </form>
+    {{- end}}
+  </div>
+</section>
+{{- end}}
+{{if .Services -}}
+<section class="card form-card mb-3" aria-labelledby="services-title">
+  <div class="card-body">
+    <h2 id="services-title">Services</h2>
+    <p>Before a restart, the panel tests whether the service can start again with its present files. SSH and the firewall are not here: a mistake with them would lock you out.</p>
+    <ul class="entries">
+      {{range .Services -}}
+      <li>
+        <strong class="entry-title">{{.Title}}</strong> {{template "status-label" .}}
+        {{if not .Since.IsZero}}<p class="mb-0">Since {{template "time" .Since}}</p>{{end}}
+        {{if .Button -}}
+        <p class="mb-0">{{.Effect}}</p>
+        <div class="entry-actions">
+          <form method="post" action="/server/services/restart">
+            <input type="hidden" name="service" value="{{.Name}}">
+            {{if .SiteID}}<input type="hidden" name="site" value="{{.SiteID}}">{{end}}
+            <button class="btn">{{.Button}}<span class="visually-hidden"> {{.Title}}</span></button>
+          </form>
+        </div>
+        {{- end}}
+      </li>
+      {{end -}}
+    </ul>
+  </div>
+</section>
+{{- end}}
+{{with .Updates -}}
+<section class="card form-card mb-3" aria-labelledby="updates-title">
+  <div class="card-body">
+    <h2 id="updates-title">Pending updates</h2>
+    {{if .Busy}}<p><strong>Packages are being installed or removed right now.</strong> This list is about to change.</p>{{end}}
+    <p>{{if .Refreshed.IsZero}}The server has not looked for updates yet.{{else}}The server last looked for updates at {{template "time" .Refreshed}}. It does that every 6 hours, and before an installation.{{end}}</p>
+    {{if .Unfinished}}<p>Only half installed: {{join .Unfinished}}.</p>{{end}}
+    {{if .Unknown}}<p>{{.Unknown}}</p>
+    {{- else if $view.Groups -}}
+    <ul class="entries">
+      {{range $view.Groups -}}
+      <li>
+        <strong class="entry-title">{{.Title}}</strong>
+        <ul class="drift">{{range .Updates}}<li>{{.Name}}: {{if .From}}{{.From}} → {{.To}}{{else}}{{.To}}, new{{end}}</li>{{end}}</ul>
+        {{with .Interrupts}}<p class="mt-2 mb-0">{{.}}</p>{{end}}
+        <div class="entry-actions">
+          <form method="post" action="/server/updates/install">
+            <input type="hidden" name="source" value="{{.Source}}">
+            <button class="btn">Install now<span class="visually-hidden">: {{.Title}}</span></button>
+          </form>
+        </div>
+      </li>
+      {{end -}}
+    </ul>
+    {{- else -}}
+    <p>Nothing is waiting to be installed.</p>
+    {{- end}}
+    {{if and $view.All (or .Unfinished (gt (len $view.All) 1)) -}}
+    <form method="post" action="/server/updates/install">
+      {{range $view.All}}<input type="hidden" name="source" value="{{.}}">{{end}}
+      <button class="btn btn-primary">{{if $view.Groups}}Install all updates{{else}}Finish the installation{{end}}</button>
+    </form>
+    {{- end}}
+    {{if .Kept -}}
+    <p class="mt-3">These have an update that the panel does not install, because somebody holds the package or because others would have to be removed for it: {{join .Kept}}. To see what it would do, run on the server: <code>sudo apt full-upgrade</code></p>
+    {{- end}}
+    <p class="mt-3">Your own changes to configuration files stay, and nothing is ever removed. Services that use a replaced file are restarted by themselves shortly afterwards.</p>
+    {{with .Last -}}
+    <p>The last installation from here began at {{template "time" .Began}}{{if .Running}} and goes on.{{else if .Ended.IsZero}} and was cut off.{{else if .Error}} and did not succeed.{{else}} and succeeded{{with .Updates}}: {{range $i, $u := .}}{{if $i}}, {{end}}{{$u.Name}} {{$u.To}}{{end}}{{end}}.{{end}}</p>
+    {{- end}}
+  </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="automatic-title">
+  <div class="card-body">
+    <h2 id="automatic-title">Automatic updates</h2>
+    <p>The server installs these every day by itself. If you want to choose the moment, for example because MariaDB stops for some seconds, let the updates wait. Then you have to come for security updates, too.</p>
+    <ul class="entries">
+      <li>
+        <strong class="entry-title">Security updates of Debian</strong> {{if and .Security (not .Off)}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{else}}{{template "status-label" (args "Label" "Off" "Class" "status-red")}}{{end}}
+        <p class="mb-0">{{if and .Security (not .Off)}}They are always installed by themselves. The panel has no way to turn that off.{{else}}Something on the server keeps them from being installed, see above.{{end}}</p>
+      </li>
+      {{$off := .Off -}}
+      {{range .Sources -}}
+      <li>
+        <strong class="entry-title">{{originName .Name}}</strong>
+        {{if and .Really (not $off)}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{else if .Auto}}{{template "status-label" (args "Label" "Off" "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" "By hand" "Class" "status-orange")}}{{end}}
+        <p class="mb-0">From {{.Host}}</p>
+        <div class="entry-actions">
+          <form method="post" action="/server/updates/mode">
+            <input type="hidden" name="source" value="{{.Name}}">
+            <input type="hidden" name="mode" value="{{if .Auto}}manual{{else}}auto{{end}}">
+            <button class="btn">{{if .Auto}}Let updates wait{{else}}Install by themselves{{end}}<span class="visually-hidden">: {{originName .Name}}</span></button>
+          </form>
+        </div>
+      </li>
+      {{end -}}
+    </ul>
+    {{if .Left}}<p>A file of your own keeps packages with these names from being updated by themselves: {{range $i, $name := .Left}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
+  </div>
+</section>
+{{- end}}
+<section class="card form-card" aria-labelledby="audit-title">
+  <div class="card-body">
+    <h2 id="audit-title">Audit log</h2>
+    <p>Who has done what, from where and with which result, in the panel and with its commands on the server. Nobody can change it here.</p>
+    <a class="btn" href="/server/audit">Show the audit log</a>
+  </div>
+</section>
+{{- end}}
+{{- end}}

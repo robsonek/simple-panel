@@ -1,0 +1,256 @@
+package web
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// serverPanel is a panel whose agent says that all is well, until a test changes that.
+type serverPanel struct {
+	*panel
+	status   api.ServerStatus
+	services api.ServiceList
+	updates  api.UpdatesList
+	backups  api.BackupList
+	certs    api.TLSList
+	silent   map[string]bool // operations that get no answer
+}
+
+func newServerPanel(t *testing.T) *serverPanel {
+	t.Helper()
+	p := &serverPanel{panel: sitesPanel(t), silent: map[string]bool{}}
+	p.now = func() time.Time { return p.time }
+	hour := func(n int) time.Time { return p.time.Add(time.Duration(n) * time.Hour) }
+	p.status = api.ServerStatus{
+		SSH: api.SSHStatus{Port: 22}, MemoryMB: 4000, FreeMB: 1000, CPUs: 2, Load: [3]float64{0.42, 0.5, 0.6}, Boot: "one", Started: hour(-100),
+		Disks: []api.Disk{{Path: "/", Used: 40 << 30, Total: 100 << 30, Percent: 41}},
+	}
+	for _, name := range []string{api.ServiceNginx, api.ServiceMariaDB, api.ServiceFail2ban, api.ServiceCron} {
+		p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: name}, State: api.ServiceRuns, Since: hour(-100)})
+	}
+	p.updates = api.UpdatesList{Refreshed: hour(-2), Tried: hour(-2), Security: true}
+	for name, host := range map[string]string{api.SourceSury: "packages.sury.org", api.SourceNginx: "nginx.org", api.SourceMariaDB: "dlm.mariadb.com", api.SourcePanel: "panel.example"} {
+		p.updates.Sources = append(p.updates.Sources, api.UpdateSource{Name: name, Host: host, Auto: true, Really: true, Pattern: "x"})
+	}
+	p.backups = api.BackupList{Ready: true, RetentionDays: 14, Hours: 24, Next: hour(10), Places: []api.BackupPlace{
+		{Name: api.BackupLocal, LastRun: hour(-8), LastSuccess: hour(-8)}, {Name: api.BackupRemote, LastRun: hour(-8), LastSuccess: hour(-8)}}}
+	p.certs = api.TLSList{Certificates: []api.UsedCertificate{{NotAfter: hour(24 * 60)}}}
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if p.silent[op] {
+			return nil, rpc.Failed("no", nil)
+		}
+		switch op {
+		case api.OpServerStatus:
+			return p.status, nil
+		case api.OpServiceList:
+			return p.services, nil
+		case api.OpUpdatesList:
+			return p.updates, nil
+		case api.OpBackupList:
+			return p.backups, nil
+		case api.OpTLSList:
+			return p.certs, nil
+		case api.OpPHPList:
+			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
+		}
+		return nil, nil
+	})
+	return p
+}
+
+func (p *serverPanel) source(name string) *api.UpdateSource {
+	for i := range p.updates.Sources {
+		if p.updates.Sources[i].Name == name {
+			return &p.updates.Sources[i]
+		}
+	}
+	p.t.Fatalf("no source %s", name)
+	return nil
+}
+
+func TestTheDashboardIsTheFirstPage(t *testing.T) {
+	p := newServerPanel(t)
+	p.activeSite("a.example")
+	page := p.get("/")
+	wantText(t, "dashboard", page, "Dashboard", "Everything that the panel checks is in order", "1 site", "3.9 GB", "41%")
+	if strings.Contains(page.body, "alert-warning") || strings.Contains(page.body, "Needs attention") {
+		t.Errorf("a warning although all is well: %s", page.text())
+	}
+	if menu := p.get("/sites"); !strings.Contains(menu.body, `<a href="/">Dashboard</a>`) || !strings.Contains(menu.body, `<a href="/server">Server</a>`) {
+		t.Error("the menu has no way there")
+	}
+}
+
+func TestTheDashboardWarns(t *testing.T) {
+	const link = `href="%s"`
+	for _, tt := range []struct {
+		name   string
+		change func(p *serverPanel, site store.Site)
+		path   string // %d is the site
+		want   []string
+	}{
+		{"SSH", func(p *serverPanel, _ store.Site) { p.status.SSH.Passwords, p.status.SSH.Root = true, true }, "", []string{"still accepts passwords and logins of root", "sudo simple-panel ssh confirm", "may only print a hint"}},
+
+		{"no backups", func(p *serverPanel, _ store.Site) { p.backups = api.BackupList{} }, "/backups", []string{"makes no backups"}},
+		{"old backup", func(p *serverPanel, _ store.Site) { p.backups.Places[0].LastSuccess = p.time.Add(-49 * time.Hour) }, "/backups", []string{"On this server", "more than 48 hours"}},
+		{"never a backup", func(p *serverPanel, _ store.Site) {
+			p.backups.Places[0].LastSuccess, p.backups.Places[0].LastRun = time.Time{}, time.Time{}
+		}, "/backups", []string{"no backup was ever made"}},
+		{"failed backup", func(p *serverPanel, _ store.Site) { p.backups.Places[1].Error = "the bucket is gone" }, "/backups", []string{"Remote", "the bucket is gone"}},
+		{"damaged backup", func(p *serverPanel, _ store.Site) { p.backups.Places[1].CheckError = "pack 12 is damaged" }, "/backups", []string{"pack 12 is damaged"}},
+		{"no remote", func(p *serverPanel, _ store.Site) { p.backups.Places = p.backups.Places[:1] }, "/backups", []string{"only on this server"}},
+		{"no schedule", func(p *serverPanel, _ store.Site) { p.backups.Next = time.Time{} }, "/backups", []string{"No backup is scheduled"}},
+
+		{"certificate", func(p *serverPanel, site store.Site) {
+			p.certs.Certificates = append(p.certs.Certificates, api.UsedCertificate{Site: &site.Spec.Domain, NotAfter: p.time.Add(13 * 24 * time.Hour)})
+		}, "/sites/%d/tls", []string{"a.example", "ends on 5 Jan 2027"}},
+		{"expired certificate", func(p *serverPanel, site store.Site) {
+			p.certs.Certificates = append(p.certs.Certificates, api.UsedCertificate{Site: &site.Spec.Domain, NotAfter: p.time.Add(-time.Hour)})
+		}, "/sites/%d/tls", []string{"a.example", "has expired"}},
+		{"no certificate", func(p *serverPanel, site store.Site) {
+			p.certs.Certificates = append(p.certs.Certificates, api.UsedCertificate{Site: &site.Spec.Domain})
+		}, "/sites/%d/tls", []string{"a.example", "no certificate"}},
+		{"certificate of the panel", func(p *serverPanel, _ store.Site) { p.certs.Certificates[0].NotAfter = p.time.Add(24 * time.Hour) }, "", []string{"certificate of the panel", "sudo simple-panel setup"}},
+
+		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server", []string{"85%", "/"}},
+		{"PHP", func(p *serverPanel, _ store.Site) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); fresh(p) }, "/sites/%d/settings", []string{"a.example", "PHP 8.4 has had no security fixes since 31 Dec 2028"}},
+		{"a job that failed", func(p *serverPanel, site store.Site) {
+			p.submitApply(site)
+			p.finish(store.JobFailed, "nginx rejected it")
+		}, "/sites/%d", []string{"a.example", "last change"}},
+
+		{"service", func(p *serverPanel, _ store.Site) { p.services.Services[1].State = api.ServiceFailed }, "/server", []string{"MariaDB", "does not run"}},
+		{"service that is off", func(p *serverPanel, _ store.Site) { p.services.Services[2].State = api.ServiceOff }, "/server", []string{"fail2ban", "turned off"}},
+		{"PHP of a site", func(p *serverPanel, site store.Site) {
+			p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceFailed})
+		}, "/server", []string{"PHP of a.example", "does not run"}},
+		{"restart needed", func(p *serverPanel, _ store.Site) {
+			p.status.Reboot = &api.RebootNeeded{Since: p.time, Packages: []string{"linux-image-6.13"}}
+		}, "/server", []string{"has to be restarted", "linux-image-6.13"}},
+
+		{"manual mode", func(p *serverPanel, _ store.Site) {
+			*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
+		}, "/server", []string{"Updates of nginx wait for you", "security updates too"}},
+		{"manual mode that does not work", func(p *serverPanel, _ store.Site) { p.source("nginx").Auto = false }, "/server", []string{"installed by themselves nevertheless"}},
+		{"automatic mode that does not work", func(p *serverPanel, _ store.Site) { p.source("sury").Really = false }, "/server", []string{"PHP", "not installed by themselves"}},
+		{"security updates are off", func(p *serverPanel, _ store.Site) { p.updates.Security = false }, "/server", []string{"Security updates of Debian are not installed by themselves"}},
+		{"everything is off", func(p *serverPanel, _ store.Site) { p.updates.Off = []string{"apt-daily-upgrade.timer does not run"} }, "/server", []string{"No updates are installed by themselves", "apt-daily-upgrade.timer"}},
+		{"a repository without a signature", func(p *serverPanel, _ store.Site) {
+			p.updates.Problems = []api.SourceProblem{{Source: "sury", Message: "Missing key"}}
+		}, "/server", []string{"PHP (packages.sury.org)", "Missing key"}},
+		{"a repository that was changed", func(p *serverPanel, _ store.Site) {
+			p.source("mariadb").Altered = "/etc/apt/sources.list.d/simple-panel-mariadb.sources"
+		}, "/server", []string{"simple-panel-mariadb.sources", "sudo simple-panel setup"}},
+		{"old lists", func(p *serverPanel, _ store.Site) { p.updates.Refreshed = p.time.Add(-73 * time.Hour) }, "/server", []string{"not been looked for since 20 Dec 2026"}},
+		{"half an installation", func(p *serverPanel, _ store.Site) { p.updates.Unfinished = []string{"libc6"} }, "/server", []string{"libc6", "only half installed"}},
+		{"an installation that failed", func(p *serverPanel, _ store.Site) {
+			p.updates.Last = &api.UpdatesRun{Began: p.time, Ended: p.time, Error: "not installed: nginx"}
+		}, "/server", []string{"not installed: nginx"}},
+		{"an installation that was cut off", func(p *serverPanel, _ store.Site) { p.updates.Last = &api.UpdatesRun{Began: p.time} }, "/server", []string{"was cut off"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newServerPanel(t)
+			site := p.activeSite("a.example")
+			tt.change(p, site)
+			page := p.get("/")
+			wantText(t, tt.name, page, tt.want...)
+			if strings.Contains(page.text(), "is in order") {
+				t.Errorf("all is well, too: %s", page.text())
+			}
+			path := tt.path
+			if strings.Contains(path, "%d") {
+				path = fmt.Sprintf(path, site.ID)
+			}
+			if path == "" {
+				return
+			}
+			found := false
+			for n := range page.nodes() {
+				href, _, _ := strings.Cut(attr(n, "href"), "#")
+				found = found || href == path && strings.Contains(attr(n, "class"), "btn")
+			}
+			if !found {
+				t.Errorf("no button to "+link, path)
+			}
+		})
+	}
+}
+
+// fresh moves everything that depends on the time to the present one.
+func fresh(p *serverPanel) {
+	p.updates.Refreshed, p.updates.Tried = p.time, p.time
+	p.certs.Certificates[0].NotAfter = p.time.AddDate(1, 0, 0)
+	p.backups.Next = p.time.Add(time.Hour)
+	for i := range p.backups.Places {
+		p.backups.Places[i].LastRun, p.backups.Places[i].LastSuccess = p.time, p.time
+	}
+	p.signIn()
+}
+
+// submitApply has a site applied again.
+func (p *serverPanel) submitApply(site store.Site) {
+	p.t.Helper()
+	if res := p.post(sitePath(site)+"/apply", "version", p.version()); res.StatusCode != 303 {
+		p.t.Fatalf("apply: %d %s", res.StatusCode, res.text())
+	}
+}
+
+// What nobody could look at is not in order.
+func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
+	for op, want := range map[string]string{
+		api.OpServerStatus: "the disks",
+		api.OpBackupList:   "the backups",
+		api.OpTLSList:      "the certificates",
+		api.OpUpdatesList:  "the updates",
+		api.OpServiceList:  "the services",
+	} {
+		p := newServerPanel(t)
+		p.silent[op] = true
+		page := p.get("/")
+		wantText(t, op, page, "could not be checked", want)
+		if strings.Contains(page.text(), "is in order") {
+			t.Errorf("%s: %s", op, page.text())
+		}
+	}
+	p := newServerPanel(t)
+	p.updates.Unknown = "E: Unmet dependencies"
+	wantText(t, "pending updates", p.get("/"), "Unmet dependencies")
+	p = newServerPanel(t)
+	p.status.Disks = nil
+	wantText(t, "no disks", p.get("/"), "could not be checked", "the disks")
+	// One reason is enough.
+	for _, op := range []string{api.OpServerStatus, api.OpBackupList, api.OpTLSList, api.OpUpdatesList, api.OpServiceList} {
+		p.silent[op] = true
+	}
+	page := p.get("/")
+	if n := strings.Count(page.text(), "could not be checked"); n != 1 {
+		t.Errorf("said %d times: %s", n, page.text())
+	}
+}
+
+// Only the dashboard asks for all of that.
+func TestTheListOfSitesDoesNotWaitForTheDashboard(t *testing.T) {
+	p := newServerPanel(t)
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		switch op {
+		case api.OpUpdatesList, api.OpServiceList, api.OpTLSList, api.OpBackupList:
+			t.Errorf("the list of sites asks for %s", op)
+		case api.OpServerStatus:
+			return p.status, nil
+		case api.OpSiteList:
+			return api.SiteList{}, nil
+		}
+		return nil, nil
+	})
+	p.get("/sites")
+}

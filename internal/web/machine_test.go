@@ -1,0 +1,302 @@
+package web
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// lastJob returns the newest job and its request.
+func (p *serverPanel) lastJob() (store.Job, string) {
+	p.t.Helper()
+	jobs, err := p.Store.RecentJobs(p.t.Context(), 1)
+	if err != nil || len(jobs) == 0 {
+		p.t.Fatal("no job: ", err)
+	}
+	return jobs[0], string(jobs[0].Payload)
+}
+
+func TestServerPage(t *testing.T) {
+	p := newServerPanel(t)
+	site := p.activeSite("a.example")
+	p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceRuns})
+	p.updates.Pending = []api.Update{
+		{Name: "libc6", From: "2.41-1", To: "2.41-2", Source: api.SourceSecurity},
+		{Name: "linux-image-new", To: "6.13", Source: api.SourceSecurity},
+		{Name: "nginx", From: "1.31", To: "1.32", Source: api.SourceNginx},
+		{Name: "own-tool", From: "1", To: "2", Source: api.SourceOther},
+	}
+	p.updates.Kept = []string{"sudo"}
+	p.updates.Left = []string{"linux-"}
+	page := p.get("/server")
+	wantText(t, "server", page, "0.42", "2 processors", "41%", "Running since",
+		"nginx", "All sites and this panel cannot be reached for a moment", "MariaDB", "fail2ban", "cron", "PHP of a.example",
+		"libc6", "2.41-1", "2.41-2", "linux-image-new", "new", "own-tool", "sudo", "linux-",
+		"Security updates of Debian", "always installed by themselves")
+	if strings.Contains(page.text(), "Restart needed") || strings.Contains(page.body, "SSH</") {
+		t.Errorf("%s", page.text())
+	}
+	// Nobody can stop what lets people in.
+	forms := 0
+	for n := range page.nodes() {
+		if n.Data == "form" && attr(n, "action") == "/server/services/restart" {
+			forms++
+		}
+		if value := attr(n, "value"); attr(n, "name") == "service" && (strings.Contains(value, "ssh") || strings.Contains(value, "ufw")) {
+			t.Errorf("a button for %s", value)
+		}
+	}
+	if forms != 5 {
+		t.Errorf("%d services can be restarted", forms)
+	}
+
+	p.silent[api.OpServerStatus], p.silent[api.OpServiceList], p.silent[api.OpUpdatesList] = true, true, true
+	silent := p.get("/server")
+	wantText(t, "without answers", silent, "could not check")
+	if silent.StatusCode != 200 || strings.Contains(silent.body, "/server/updates/install") || strings.Contains(silent.body, "/server/reboot") {
+		t.Errorf("without answers: %d %s", silent.StatusCode, silent.text())
+	}
+}
+
+func TestRestartingAService(t *testing.T) {
+	p := newServerPanel(t)
+	site := p.activeSite("a.example")
+	for _, tt := range []struct {
+		fields         []string
+		title, payload string
+	}{
+		{[]string{"service", "nginx"}, "Restart nginx", `{"Name":"nginx","Site":null}`},
+		{[]string{"service", "php", "site", fmt.Sprint(site.ID)}, "Restart the PHP of a.example", `{"Name":"php","Site":"a.example"}`},
+	} {
+		res := p.post("/server/services/restart", tt.fields...)
+		job, payload := p.lastJob()
+		if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpServiceRestart || job.Title != tt.title || payload != tt.payload {
+			t.Errorf("%q: %d, %+v %s", tt.fields, res.StatusCode, job, payload)
+		}
+		p.wantAudit(fmt.Sprintf("admin | service.restart | %s | %s | queued as job %d", tt.title, clientIP, job.ID))
+		if res := p.post("/server/services/restart", tt.fields...); res.StatusCode != 409 {
+			t.Errorf("%q, twice: %d", tt.fields, res.StatusCode)
+		}
+		p.finish(store.JobSucceeded, "")
+		if done := p.get(fmt.Sprintf("/jobs/%d", job.ID)); !strings.Contains(done.body, `href="/server"`) {
+			t.Errorf("%q: no way back", tt.fields)
+		}
+	}
+	jobs := p.jobs()
+	for _, fields := range [][]string{{"service", "ssh"}, {"service", ""}, {"service", "nginx.service"}, {"service", "php"}, {"service", "php", "site", "99"}, {"service", "nginx", "site", fmt.Sprint(site.ID)}} {
+		if res := p.post("/server/services/restart", fields...); res.StatusCode != 400 && res.StatusCode != 404 {
+			t.Errorf("%q: %d", fields, res.StatusCode)
+		}
+	}
+	if p.jobs() != jobs {
+		t.Error("something was queued")
+	}
+}
+
+func TestInstallingUpdates(t *testing.T) {
+	p := newServerPanel(t)
+	p.updates.Pending = []api.Update{{Name: "libc6", From: "1", To: "2", Source: api.SourceSecurity}, {Name: "nginx", From: "1", To: "2", Source: api.SourceNginx}}
+	page := p.get("/server")
+	if form := page.form("/server/updates/install"); len(form["source"]) == 0 {
+		t.Fatalf("form %v", form)
+	}
+	res := p.post("/server/updates/install", "source", api.SourceNginx)
+	job, payload := p.lastJob()
+	var first api.UpdatesInstall
+	if err := json.Unmarshal([]byte(payload), &first); err != nil || first.Check() != nil || len(first.Sources) != 1 || first.Sources[0] != api.SourceNginx {
+		t.Fatalf("payload %s, %v", payload, err)
+	}
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpUpdatesInstall || job.Title != "Install the updates of nginx" {
+		t.Errorf("%d %+v", res.StatusCode, job)
+	}
+	wantText(t, "while it runs", p.get("/server"), "has not ended yet", "Install the updates of nginx")
+	if !strings.Contains(p.get("/server").body, `hx-get="/server/wait?job=`) {
+		t.Error("the page does not wait for the end")
+	}
+	if res := p.post("/server/updates/install", "source", api.SourceSecurity); res.StatusCode != 409 {
+		t.Errorf("a second one: %d", res.StatusCode)
+	}
+	if res := p.get(fmt.Sprintf("/server/wait?job=%d", job.ID)); res.StatusCode != 204 {
+		t.Errorf("wait: %d", res.StatusCode)
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.get(fmt.Sprintf("/server/wait?job=%d", job.ID)); res.Header.Get("HX-Refresh") != "true" {
+		t.Errorf("after the end: %d", res.StatusCode)
+	}
+
+	p.do("POST", "/server/updates/install", map[string][]string{"source": {api.SourceSecurity, api.SourceNginx}}, "Sec-Fetch-Site", "same-origin")
+	job, payload = p.lastJob()
+	var second api.UpdatesInstall
+	if err := json.Unmarshal([]byte(payload), &second); err != nil || second.ID == first.ID || len(second.Sources) != 2 || job.Title != "Install the updates of Debian (security) and nginx" {
+		t.Errorf("%+v %s, %v", job, payload, err)
+	}
+	p.finish(store.JobFailed, "x")
+	jobs := p.jobs()
+	for _, source := range []string{"", "x", "--force"} {
+		if res := p.post("/server/updates/install", "source", source); res.StatusCode != 400 {
+			t.Errorf("%q: %d", source, res.StatusCode)
+		}
+	}
+	if p.jobs() != jobs {
+		t.Error("something was queued")
+	}
+}
+
+// What was only half installed can be finished although nothing is pending.
+func TestFinishingAnInstallation(t *testing.T) {
+	p := newServerPanel(t)
+	page := p.get("/server")
+	wantText(t, "nothing", page, "Nothing is waiting")
+	if strings.Contains(page.body, "/server/updates/install") {
+		t.Error("there is something to install")
+	}
+	p.updates.Unfinished = []string{"libc6"}
+	page = p.get("/server")
+	wantText(t, "half installed", page, "libc6", "Finish the installation")
+	if form := page.form("/server/updates/install"); len(form["source"]) != 7 {
+		t.Errorf("form %v", form)
+	}
+}
+
+func TestManualModeNeedsACode(t *testing.T) {
+	p := newServerPanel(t)
+	jobs := p.jobs()
+	question := p.panel.change(p.get("/server"), "/server/updates/mode", "source", "nginx", "mode", "manual")
+	wantText(t, "question", question, "nginx.org", "security updates too", "wait until somebody installs them")
+	if p.jobs() != jobs {
+		t.Fatal("changed without a code")
+	}
+	if res := p.confirm(question); res.StatusCode != 303 {
+		t.Fatalf("with a code: %d %s", res.StatusCode, res.text())
+	}
+	job, payload := p.lastJob()
+	if job.Op != api.OpUpdatesMode || payload != `{"Source":"nginx","Auto":false}` || job.Title != "Let the updates of nginx wait" {
+		t.Errorf("%+v %s", job, payload)
+	}
+	p.finish(store.JobSucceeded, "")
+	*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
+	wantText(t, "a permanent warning", p.get("/server"), "Updates of nginx wait for you")
+	if res := p.post("/server/updates/mode", "source", "nginx", "mode", "auto"); res.StatusCode != 303 {
+		t.Errorf("back again: %d %s", res.StatusCode, res.text())
+	}
+	if _, payload := p.lastJob(); payload != `{"Source":"nginx","Auto":true}` {
+		t.Errorf("payload %s", payload)
+	}
+	p.finish(store.JobSucceeded, "")
+	jobs = p.jobs()
+	for _, fields := range [][]string{{"source", "security", "mode", "manual"}, {"source", "debian", "mode", "manual"}, {"source", "x", "mode", "manual"}, {"source", "nginx", "mode", ""}} {
+		if res := p.post("/server/updates/mode", fields...); res.StatusCode != 400 {
+			t.Errorf("%q: %d", fields, res.StatusCode)
+		}
+	}
+	if p.jobs() != jobs {
+		t.Error("something was queued")
+	}
+}
+
+func TestRestartingTheServerNeedsACode(t *testing.T) {
+	p := newServerPanel(t)
+	p.status.Reboot = &api.RebootNeeded{Since: p.time, Packages: []string{"linux-image-6.13"}}
+	jobs := p.jobs()
+	page := p.get("/server")
+	wantText(t, "page", page, "linux-image-6.13")
+	question := p.submit("/server/reboot", page.form("/server/reboot"))
+	wantText(t, "question", question, "all sites", "a minute or two", "linux-image-6.13")
+	if p.jobs() != jobs {
+		t.Fatal("restarted without a code")
+	}
+	if res := p.confirm(question); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	job, payload := p.lastJob()
+	if job.Op != api.OpServerReboot || payload != `{"Boot":"one"}` || job.Title != "Restart the server" {
+		t.Errorf("%+v %s", job, payload)
+	}
+	p.finish(store.JobSucceeded, "")
+
+	// The page is from before a restart.
+	p.status.Boot, p.status.Reboot = "two", nil
+	jobs = p.jobs()
+	old := p.submit("/server/reboot", page.form("/server/reboot"))
+	if old.StatusCode != 409 || p.jobs() != jobs {
+		t.Errorf("%d %s", old.StatusCode, old.text())
+	}
+	p.silent[api.OpServerStatus] = true
+	if res := p.post("/server/reboot", "boot", "two"); res.StatusCode != 503 || p.jobs() != jobs {
+		t.Errorf("without an answer: %d", res.StatusCode)
+	}
+}
+
+func TestAuditPage(t *testing.T) {
+	p := newServerPanel(t)
+	p.activeSite("a.example")
+	add := func(actor, action, target, addr, result string) {
+		t.Helper()
+		if err := p.Store.AppendAudit(t.Context(), store.AuditEntry{At: p.time, Actor: actor, Action: action, Target: target, Addr: addr, Result: result}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("root", "ssh.confirm", "ola", "", "ok")
+	add(unknownActor, "login", unknownActor, "203.0.113.7", "invalid credentials, 25 more times")
+	add("admin", "x", "100% of <b>it</b>", "192.0.2.1", "ok")
+	page := p.get("/server/audit")
+	wantText(t, "audit", page, "root", "ssh.confirm", "ola", "on the server", unknownActor, "203.0.113.7", "25 more times", "<b>it</b>", "Create a.example", "job 1 succeeded")
+	if !strings.Contains(page.body, `href="/jobs/1"`) {
+		t.Error("no way to the job")
+	}
+	for n := range page.nodes() {
+		if n.Data == "form" && attr(n, "action") != "/logout" && !strings.EqualFold(attr(n, "method"), "get") {
+			t.Errorf("a form that could change something: %s", attr(n, "action"))
+		}
+	}
+	for q, want := range map[string]string{"ROOT": "ssh.confirm", "203.0.113.7": "25 more times", "login 25": "invalid credentials", "100%": "100% of"} {
+		found := p.get("/server/audit?q=" + strings.ReplaceAll(strings.ReplaceAll(q, "%", "%25"), " ", "+"))
+		wantText(t, q, found, want)
+		if strings.Contains(found.text(), "Create a.example") {
+			t.Errorf("%s: also finds %s", q, found.text())
+		}
+	}
+	wantText(t, "nothing", p.get("/server/audit?q=nonesuch"), "No entry has this")
+	for _, rt := range p.routes {
+		if strings.Contains(rt.pattern, "audit") && !strings.HasPrefix(rt.pattern, "GET ") {
+			t.Errorf("route %s", rt.pattern)
+		}
+	}
+	if res := p.post("/server/audit"); res.StatusCode != 404 && res.StatusCode != 405 {
+		t.Errorf("something takes changes: %d", res.StatusCode)
+	}
+}
+
+func TestAuditPages(t *testing.T) {
+	p := newServerPanel(t)
+	for i := range 120 {
+		if err := p.Store.AppendAudit(t.Context(), store.AuditEntry{At: p.time.Add(time.Duration(i) * time.Second), Actor: "admin", Action: "x", Target: fmt.Sprintf("entry-%03d", i), Result: "ok"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen, path := 0, "/server/audit?q=entry"
+	for pages := 1; path != ""; pages++ {
+		page := p.get(path)
+		if page.StatusCode != 200 || pages > 3 {
+			t.Fatalf("%s: %d, page %d", path, page.StatusCode, pages)
+		}
+		seen += strings.Count(page.text(), "entry-")
+		path = ""
+		for n := range page.nodes() {
+			if n.Data == "a" && n.FirstChild != nil && n.FirstChild.Data == "Older entries" {
+				path = attr(n, "href")
+			}
+		}
+	}
+	if seen != 120 {
+		t.Errorf("%d entries on all pages", seen)
+	}
+	if res := p.get("/server/audit?before=x"); res.StatusCode != 404 {
+		t.Errorf("another page: %d", res.StatusCode)
+	}
+}

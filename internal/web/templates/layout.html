@@ -60,6 +60,7 @@
 <div class="alert alert-warning" role="status">
   <p class="mb-1">SSH on this server still accepts {{if .Passwords}}passwords{{if .Root}} and {{end}}{{end}}{{if .Root}}logins of root{{end}}. To turn that off, open a new SSH session with your key as the administrator of the server and run:</p>
   <code>sudo simple-panel ssh confirm</code>
+  {{if .Root}}<p class="mt-2 mb-0">On a server of a cloud provider, a login as root may only print a hint to use another name. That hint belongs to one key in the files of root: SSH itself still lets root in with a key.</p>{{end}}
 </div>
 {{- end}}
 

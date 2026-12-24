@@ -1,0 +1,346 @@
+package web
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// This is the page about the server as a whole: how it is, its services, and its updates.
+
+// serverOps are the operations that this page starts.
+var serverOps = []string{api.OpServiceRestart, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot}
+
+// serviceTitle is what the pages call a service.
+func serviceTitle(ref api.ServiceRef) string {
+	switch ref.Name {
+	case api.ServiceMariaDB:
+		return "MariaDB"
+	case api.ServicePHP:
+		return "PHP of " + ref.Site.String()
+	}
+	return ref.Name
+}
+
+// serviceEffect says what a restart of a service interrupts, and what is missing without it.
+func serviceEffect(name string) (restart, without string) {
+	switch name {
+	case api.ServiceNginx:
+		return "All sites and this panel cannot be reached for a moment, and downloads that are running are cut off.", "nobody can reach any site"
+	case api.ServiceMariaDB:
+		return "All databases are gone for some seconds, on a busy server for longer. Until then, sites that need one show errors.", "sites have no database"
+	case api.ServiceFail2ban:
+		return "Sites are not affected. Addresses that are blocked stay blocked.", "nobody is kept from guessing passwords"
+	case api.ServiceCron:
+		return "Sites are not affected. Jobs that are running go on, and one that is due in this moment may be left out.", "no cron job of any site runs"
+	case api.ServicePHP:
+		return "Requests that this site is answering are cut off.", "the site shows only errors"
+	}
+	return "", "it cannot do its work"
+}
+
+// serviceRow is a service in the list.
+type serviceRow struct {
+	api.ServiceState
+	statusLabel
+	Title, Effect string
+	SiteID        int64  // for the PHP of a site that the panel knows
+	Button        string // "" if it cannot be restarted here
+}
+
+func (h *health) serviceRows() []serviceRow {
+	if h.Services == nil {
+		return nil
+	}
+	var rows []serviceRow
+	for _, service := range h.Services.Services {
+		row := serviceRow{ServiceState: service, Title: serviceTitle(service.ServiceRef), Button: "Restart"}
+		row.Effect, _ = serviceEffect(service.Name)
+		switch service.State {
+		case api.ServiceRuns:
+			row.statusLabel = statusLabel{"Running", "status-green"}
+		case api.ServiceStarting:
+			row.statusLabel = statusLabel{"Starting", "status-blue"}
+		case api.ServiceStopped:
+			row.statusLabel, row.Button = statusLabel{"Stopped", "status-red"}, "Start"
+		case api.ServiceFailed:
+			row.statusLabel, row.Button = statusLabel{"Failed", "status-red"}, "Start"
+		case api.ServiceOff:
+			row.statusLabel, row.Button = statusLabel{"Turned off", "status-orange"}, "Start"
+		default:
+			row.statusLabel, row.Button = statusLabel{"Not installed", "status-secondary"}, ""
+		}
+		if service.Site != nil {
+			site := h.site(*service.Site)
+			if site == nil {
+				row.Button = ""
+			} else {
+				row.SiteID = site.ID
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// updateGroup are the pending updates of one source.
+type updateGroup struct {
+	Source, Title string
+	Updates       []api.Update
+	Interrupts    string // what their installation interrupts, or ""
+}
+
+func updateGroups(u *api.UpdatesList) []updateGroup {
+	if u == nil {
+		return nil
+	}
+	var groups []updateGroup
+	for _, source := range updateSources {
+		group := updateGroup{Source: source.name, Title: source.title}
+		for _, update := range u.Pending {
+			if update.Source == source.name {
+				group.Updates = append(group.Updates, update)
+			}
+		}
+		switch source.name {
+		case api.SourceNginx:
+			group.Interrupts, _ = serviceEffect(api.ServiceNginx)
+		case api.SourceMariaDB:
+			group.Interrupts, _ = serviceEffect(api.ServiceMariaDB)
+		case api.SourceSury:
+			group.Interrupts = "The PHP of the sites is restarted afterwards, which cuts off the requests that it is answering."
+		case api.SourcePanel:
+			group.Interrupts = "This panel is restarted, so it does not answer for a moment. The sites go on."
+		}
+		if len(group.Updates) > 0 {
+			groups = append(groups, group)
+		}
+	}
+	return groups
+}
+
+// machineView is the data of the page.
+type machineView struct {
+	*health
+	Here     []warning // those that this page is about
+	Services []serviceRow
+	Uptime   string
+	Groups   []updateGroup
+	All      []string // the sources of all groups
+	Jobs     []store.Job
+	Wait     string // see waitForServer
+	Notice   string
+}
+
+func (s *server) serverPage(w http.ResponseWriter, r *http.Request) error {
+	return s.renderServer(w, r, http.StatusOK, "")
+}
+
+func (s *server) renderServer(w http.ResponseWriter, r *http.Request, status int, notice string) error {
+	jobs, err := s.Store.PendingJobs(r.Context(), serverOps...)
+	if err != nil {
+		return err
+	}
+	h, err := s.health(r.Context())
+	if err != nil {
+		return err
+	}
+	view := machineView{health: h, Services: h.serviceRows(), Groups: updateGroups(h.Updates), Jobs: jobs, Notice: notice}
+	for _, w := range h.Warnings {
+		if w.Path == "/server" {
+			w.Path = "" // it leads here
+			view.Here = append(view.Here, w)
+		}
+	}
+	for _, group := range view.Groups {
+		view.All = append(view.All, group.Source)
+	}
+	if h.Updates != nil && len(view.All) == 0 && len(h.Updates.Unfinished) > 0 {
+		for _, source := range updateSources {
+			view.All = append(view.All, source.name)
+		}
+	}
+	if h.Server != nil {
+		view.Uptime = uptime(h.Server.Started, s.now())
+	}
+	ids := url.Values{}
+	for _, job := range jobs {
+		ids.Add("job", strconv.FormatInt(job.ID, 10))
+	}
+	if len(ids) > 0 {
+		view.Wait = "/server/wait?" + ids.Encode()
+	}
+	return s.render(w, r, status, "server", "Server", view)
+}
+
+// waitForServer has the page loaded again once one of its jobs has ended.
+func (s *server) waitForServer(w http.ResponseWriter, r *http.Request) error {
+	pending, err := s.Store.PendingJobs(r.Context(), serverOps...)
+	if err != nil {
+		return err
+	}
+	for _, id := range r.Form["job"] {
+		if !slices.ContainsFunc(pending, func(job store.Job) bool { return strconv.FormatInt(job.ID, 10) == id }) {
+			w.Header().Set("HX-Refresh", "true")
+			return nil
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *server) restartService(w http.ResponseWriter, r *http.Request) error {
+	ref := api.ServiceRef{Name: r.PostForm.Get("service")}
+	if id := r.PostForm.Get("site"); id != "" {
+		n, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			return store.ErrNotFound
+		}
+		site, err := s.Store.SiteByID(r.Context(), n)
+		if err != nil {
+			return err
+		}
+		ref.Site = &site.Spec.Domain
+	}
+	if ref.Check() != nil {
+		return &statusError{http.StatusBadRequest, "The panel cannot restart this."}
+	}
+	title := "Restart " + serviceTitle(ref)
+	if ref.Site != nil {
+		title = "Restart the PHP of " + ref.Site.String()
+	}
+	payload, err := json.Marshal(ref)
+	if err != nil {
+		return err
+	}
+	pending, err := s.Store.PendingJobs(r.Context(), api.OpServiceRestart)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(pending, func(job store.Job) bool { return string(job.Payload) == string(payload) }) {
+		return s.renderServer(w, r, http.StatusConflict, "This service is being restarted already.")
+	}
+	return s.startJob(w, r, api.OpServiceRestart, ref, title)
+}
+
+func (s *server) installUpdates(w http.ResponseWriter, r *http.Request) error {
+	req := api.UpdatesInstall{ID: rand.Text(), Sources: r.PostForm["source"]}
+	if req.Check() != nil {
+		return &statusError{http.StatusBadRequest, "The panel does not know what is to be updated."}
+	}
+	pending, err := s.Store.PendingJobs(r.Context(), api.OpUpdatesInstall)
+	if err != nil {
+		return err
+	}
+	if len(pending) > 0 {
+		return s.renderServer(w, r, http.StatusConflict, "Updates are being installed already. Try again once that has ended.")
+	}
+	var names []string
+	for _, source := range updateSources {
+		if slices.Contains(req.Sources, source.name) {
+			names = append(names, source.title)
+		}
+	}
+	title := "Install all updates"
+	if len(names) < len(updateSources) {
+		title = "Install the updates of " + enumerate(names)
+	}
+	return s.startJob(w, r, api.OpUpdatesInstall, req, title)
+}
+
+// enumerate writes "a, b and c".
+func enumerate(names []string) string {
+	last := len(names) - 1
+	if last < 1 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:last], ", ") + " and " + names[last]
+}
+
+// chosenMode reads the form that says how the updates of a source are installed.
+func chosenMode(r *http.Request) (api.UpdatesMode, error) {
+	mode := api.UpdatesMode{Source: r.PostForm.Get("source"), Auto: r.PostForm.Get("mode") == "auto"}
+	if mode.Check() != nil || !mode.Auto && r.PostForm.Get("mode") != "manual" {
+		return mode, &statusError{http.StatusBadRequest, "These updates cannot be changed."}
+	}
+	return mode, nil
+}
+
+// prepareMode checks everything except the code. That is needed to let updates wait: from then
+// on, known holes stay open until somebody comes.
+func (s *server) prepareMode(_ http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	mode, err := chosenMode(r)
+	if err != nil || mode.Auto {
+		return "", err == nil, err
+	}
+	host := map[string]string{api.SourceSury: "packages.sury.org", api.SourceNginx: "nginx.org", api.SourceMariaDB: "dlm.mariadb.com", api.SourcePanel: "the repository of the panel"}[mode.Source]
+	return fmt.Sprintf("Updates of %s from %s are then no longer installed by themselves, security updates too. They wait until somebody installs them on this page.\n"+
+		"Until you change that again, the dashboard warns about it. Security updates of Debian go on as before.", originName(mode.Source), host), true, nil
+}
+
+// changeUpdatesMode runs after prepareMode.
+func (s *server) changeUpdatesMode(w http.ResponseWriter, r *http.Request) error {
+	mode, err := chosenMode(r)
+	if err != nil {
+		return err
+	}
+	title := "Let the updates of %s wait"
+	if mode.Auto {
+		title = "Install the updates of %s by themselves"
+	}
+	return s.startJob(w, r, api.OpUpdatesMode, mode, fmt.Sprintf(title, originName(mode.Source)))
+}
+
+// prepareReboot checks everything about a restart of the server except the code.
+func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	status, err := callAgent[api.ServerStatus](r.Context(), s, api.OpServerStatus, struct{}{})
+	if err != nil || status.Boot == "" {
+		if err == nil {
+			err = errors.New("no boot ID")
+		}
+		return "", false, s.renderServer(w, r, http.StatusServiceUnavailable, agentProblem(err)+" So the server was not restarted.")
+	}
+	if status.Boot != r.PostForm.Get("boot") {
+		return "", false, s.renderServer(w, r, http.StatusConflict, "The server has restarted since you have opened this page, so it was not restarted again.")
+	}
+	pending, err := s.Store.PendingJobs(r.Context(), api.OpServerReboot)
+	if err != nil {
+		return "", false, err
+	}
+	if len(pending) > 0 {
+		return "", false, s.renderServer(w, r, http.StatusConflict, "The server is being restarted already.")
+	}
+	text := "This restarts the server. For a minute or two all sites, their databases and this panel cannot be reached. Cron jobs and SSH sessions that are running are cut off.\n" +
+		"Jobs of the panel that are waiting come first. If packages are being installed, or a backup or a restore is running, the server is not restarted."
+	if status.Reboot != nil {
+		text += "\n" + rebootReason(status.Reboot)
+	}
+	return text, true, nil
+}
+
+// rebootServer runs after prepareReboot and with a valid code.
+func (s *server) rebootServer(w http.ResponseWriter, r *http.Request) error {
+	return s.startJob(w, r, api.OpServerReboot, api.ServerReboot{Boot: r.PostForm.Get("boot")}, "Restart the server")
+}
+
+// uptime says how long something has been like that.
+func uptime(since, now time.Time) string {
+	switch d := now.Sub(since); {
+	case d < time.Hour:
+		return "less than an hour"
+	case d < 2*day:
+		return counted(int(d/time.Hour), "hour")
+	default:
+		return counted(int(d/day), "day")
+	}
+}

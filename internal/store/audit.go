@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
 
@@ -31,15 +32,19 @@ func (s *Store) AppendAudit(ctx context.Context, e AuditEntry) error {
 	return nil
 }
 
-// ListAudit returns up to limit entries, the newest first. For the next page,
-// pass the ID of the last entry as before; 0 starts at the newest.
-func (s *Store) ListAudit(ctx context.Context, before int64, limit int) ([]AuditEntry, error) {
+// SearchAudit is ListAudit for the entries that have every word of text somewhere, whatever its
+// case.
+func (s *Store) SearchAudit(ctx context.Context, text string, before int64, limit int) ([]AuditEntry, error) {
 	if before == 0 {
 		before = math.MaxInt64
 	}
+	where, args := "id < ?", []any{before}
+	for word := range strings.FieldsSeq(text) {
+		where += ` AND actor || ' ' || action || ' ' || target || ' ' || addr || ' ' || result LIKE ? ESCAPE '\'`
+		args = append(args, "%"+likeSigns.Replace(word)+"%")
+	}
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT id, at, actor, action, target, addr, result FROM audit WHERE id < ? ORDER BY id DESC LIMIT ?",
-		before, limit)
+		"SELECT id, at, actor, action, target, addr, result FROM audit WHERE "+where+" ORDER BY id DESC LIMIT ?", append(args, limit)...)
 	if err != nil {
 		return nil, fmt.Errorf("list the audit log: %w", err)
 	}
@@ -58,4 +63,12 @@ func (s *Store) ListAudit(ctx context.Context, before int64, limit int) ([]Audit
 		return nil, fmt.Errorf("list the audit log: %w", err)
 	}
 	return entries, nil
+}
+
+var likeSigns = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
+
+// ListAudit returns up to limit entries, the newest first. For the next page,
+// pass the ID of the last entry as before; 0 starts at the newest.
+func (s *Store) ListAudit(ctx context.Context, before int64, limit int) ([]AuditEntry, error) {
+	return s.SearchAudit(ctx, "", before, limit)
 }
