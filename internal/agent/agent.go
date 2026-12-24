@@ -104,6 +104,13 @@ type Agent struct {
 	// space returns the free and the whole space of a file system, which tests replace.
 	space func(path string) (free, total uint64, err error)
 
+	// disk describes the file system of a path and returns its device, which tests replace.
+	disk func(path string) (d api.Disk, device uint64, err error)
+
+	packages packageManager
+	updates  pendingUpdates
+	updating sync.Mutex // held by the operation that installs updates
+
 	// said is what the loop has logged last about the certificate of a domain. Only
 	// the loop uses it.
 	said map[ident.Domain]string
@@ -133,6 +140,7 @@ func New(r sysrun.Runner) *Agent {
 	a := &Agent{
 		run: r, guard: guardPorts, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
+		disk: diskOf, packages: realPackages(),
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
 		owner: func(uid, gid int) (int, int) { return uid, gid },
 	}
@@ -160,7 +168,15 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)
 	rpc.Handle(s, api.OpPHPInstall, a.installPHP)
 	rpc.Handle(s, api.OpPHPRemove, a.removePHP)
+	rpc.HandleRead(s, api.OpTLSList, a.listCertificates)
 	rpc.HandleRead(s, api.OpServerStatus, a.serverStatus)
+	rpc.Handle(s, api.OpServerReboot, a.rebootServer)
+	rpc.HandleRead(s, api.OpServiceList, a.listServices)
+	rpc.Handle(s, api.OpServiceRestart, a.restartService)
+	rpc.HandleRead(s, api.OpUpdatesList, a.listUpdates)
+	// Next to the others: it only follows a service that installs.
+	rpc.HandleLong(s, api.OpUpdatesInstall, a.installUpdates)
+	rpc.Handle(s, api.OpUpdatesMode, exclusively(a, a.setUpdatesMode))
 	rpc.Handle(s, api.OpFirewallApply, exclusively(a, a.applyFirewall))
 	rpc.HandleRead(s, api.OpFirewallStatus, a.firewallStatus)
 	rpc.Handle(s, api.OpDBCreate, exclusivelyWithin(a, dbChangeWait, a.createDatabase))

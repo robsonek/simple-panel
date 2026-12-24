@@ -231,3 +231,136 @@ func TestApplyNginxRollsBack(t *testing.T) {
 		}
 	}
 }
+
+func TestServerStatusDescribesTheMachine(t *testing.T) {
+	s := newSSHServer(t)
+	s.now = func() time.Time { return time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC) }
+	s.write("/proc/loadavg", "0.50 1.25 2.00 1/200 3000\n")
+	s.write("/proc/meminfo", "MemTotal:        2048000 kB\nMemFree: 100 kB\nMemAvailable:    1024000 kB\n")
+	s.write("/proc/uptime", "3600.5 100\n")
+	s.write("/proc/sys/kernel/random/boot_id", "one\n")
+	devices := map[string]uint64{"/": 1, "/var": 1, "/var/www": 2, "/boot": 3}
+	s.disk = func(path string) (api.Disk, uint64, error) {
+		path = "/" + strings.TrimPrefix(strings.TrimPrefix(path, s.root), "/")
+		device, ok := devices[path]
+		if !ok {
+			return api.Disk{}, 0, os.ErrNotExist
+		}
+		return api.Disk{Used: 1, Total: 2, Percent: 50}, device, nil
+	}
+	status := func() api.ServerStatus {
+		t.Helper()
+		got, err := s.serverStatus(t.Context(), struct{}{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := status()
+	if got.MemoryMB != 2000 || got.FreeMB != 1000 || got.Load != [3]float64{0.5, 1.25, 2} || got.CPUs < 1 || got.Boot != "one" || !got.Started.Equal(time.Date(2026, 12, 24, 8, 59, 59, 0, time.UTC)) || got.Reboot != nil {
+		t.Errorf("%+v", got)
+	}
+	var paths []string
+	for _, disk := range got.Disks {
+		paths = append(paths, disk.Path)
+	}
+	if !slices.Equal(paths, []string{"/", "/var/www", "/boot"}) {
+		t.Errorf("disks %q", paths)
+	}
+
+	s.write(rebootFile, "*** System restart required ***\n")
+	if got := status().Reboot; got == nil || len(got.Packages) > 0 || got.Since.IsZero() {
+		t.Errorf("without a list: %+v", got)
+	}
+	s.write(rebootFile+".pkgs", "linux-image-6.12\nlibc6\nlibc6\n<script>\n")
+	if got := status().Reboot; got == nil || !slices.Equal(got.Packages, []string{"linux-image-6.12", "libc6"}) {
+		t.Errorf("%+v", got)
+	}
+}
+
+func TestDiskOf(t *testing.T) {
+	d, device, err := diskOf(t.TempDir())
+	if err != nil || device == 0 || d.Total == 0 || d.Used > d.Total || d.Percent < 0 || d.Percent > 100 {
+		t.Errorf("%+v, %d, %v", d, device, err)
+	}
+	for _, tt := range [][3]uint64{{0, 0, 0}, {0, 10, 0}, {10, 10, 100}, {1, 1000, 1}, {849, 1000, 85}} {
+		if got := percent(tt[0], tt[1]); got != int(tt[2]) {
+			t.Errorf("percent(%d, %d) = %d, want %d", tt[0], tt[1], got, tt[2])
+		}
+	}
+}
+
+func TestRebootServer(t *testing.T) {
+	const reboot = systemctl + " reboot"
+	start := func(t *testing.T) *sshServer {
+		s := newSSHServer(t)
+		s.write("/proc/sys/kernel/random/boot_id", "one\n")
+		s.reset()
+		return s
+	}
+	ask := func(s *sshServer, ctx context.Context, boot string) (said string, err error) {
+		_, err = s.rebootServer(ctx, api.ServerReboot{Boot: boot}, func(line string) { said += line + "\n" })
+		return said, err
+	}
+	asked := func(s *sshServer) bool { return slices.Contains(s.lines(), reboot) }
+
+	t.Run("the server stops the agent", func(t *testing.T) {
+		s := start(t)
+		stopping, stop := context.WithCancel(t.Context())
+		s.before = func(line string) {
+			if line == reboot {
+				stop()
+			}
+		}
+		before, err := ask(s, rpc.Attached(t.Context(), stopping), "one")
+		if wantErr(t, err, rpc.CodeGoesOn); !asked(s) {
+			t.Errorf("ran %q", s.lines())
+		}
+		// The agent after the restart is asked the same.
+		s.write("/proc/sys/kernel/random/boot_id", "two\n")
+		s.reset()
+		after, err := ask(s, t.Context(), "one")
+		if err != nil || asked(s) || !strings.HasPrefix(after, before) || !strings.Contains(after, "has restarted") {
+			t.Errorf("before %q, after %q, %v", before, after, err)
+		}
+	})
+	t.Run("nothing happens", func(t *testing.T) {
+		old := rebootWait
+		rebootWait = time.Millisecond
+		defer func() { rebootWait = old }()
+		_, err := ask(start(t), t.Context(), "one")
+		wantError(t, err, rpc.CodeFailed, "has not restarted within")
+	})
+	for name, tt := range map[string]struct {
+		boot       string
+		change     func(*sshServer)
+		code, says string
+	}{
+		"no boot":            {"", func(*sshServer) {}, rpc.CodeInvalid, "which start"},
+		"packages":           {"one", func(s *sshServer) { s.held[packageLocks[1]] = true }, rpc.CodeConflict, "packages are being installed"},
+		"a backup":           {"one", func(s *sshServer) { s.running[backupService] = true }, rpc.CodeConflict, "a backup is running"},
+		"nginx is broken":    {"one", func(s *sshServer) { s.fail[nginxProgram+" -t"] = "unknown directive" }, rpc.CodeFailed, "unknown directive"},
+		"systemd refuses it": {"one", func(s *sshServer) { s.fail[reboot] = "Operation inhibited" }, rpc.CodeFailed, "Operation inhibited"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			instantChecks(t)
+			s := start(t)
+			tt.change(s)
+			_, err := ask(s, t.Context(), tt.boot)
+			wantError(t, err, tt.code, tt.says)
+			if name != "systemd refuses it" && asked(s) {
+				t.Errorf("ran %q", s.lines())
+			}
+		})
+	}
+	t.Run("nobody could log in", func(t *testing.T) {
+		s := start(t)
+		s.ssh = func(sysruntest.Call) (sysrun.Result, error) {
+			return sysrun.Result{Stderr: "Bad configuration option"}, &sysrun.ExitError{Code: 255, Stderr: "Bad configuration option"}
+		}
+		_, err := ask(s, t.Context(), "one")
+		if wantError(t, err, rpc.CodeFailed, "SSH server would not start again: Bad configuration option"); asked(s) {
+			t.Errorf("ran %q", s.lines())
+		}
+	})
+}

@@ -138,6 +138,8 @@ type server struct {
 	ufw func(args []string) (sysrun.Result, error)
 	// iptables returns the rules of ufw in the kernel.
 	iptables func(ipv6 bool) string
+	// installs does what the service with "run-updates" does.
+	installs func(id string) error
 	// context sees the context of every call before it is made.
 	context func(ctx context.Context, c sysrun.Cmd)
 }
@@ -281,6 +283,12 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		return sysrun.Result{Stdout: s.iptables(c.Path == "/usr/sbin/ip6tables")}, nil
 	case "/usr/bin/openssl":
 		return sysrun.Result{Stdout: someHash + "\n"}, nil
+	case "/usr/bin/apt-config":
+		return sysrun.Result{Stdout: s.aptDump()}, nil
+	case systemdRun:
+		if s.installs != nil && strings.Contains(line, " run-updates ") {
+			return sysrun.Result{}, s.installs(name)
+		}
 	case "/usr/bin/dpkg-query":
 		return sysrun.Result{Stdout: s.dpkg}, nil
 	case certbot:
@@ -446,4 +454,33 @@ func (s *server) snapshot() map[string]string {
 		}
 	}
 	return files
+}
+
+// aptDump is what "apt-config dump" prints: what Debian has unattended-upgrades install, and the
+// files below /etc/apt/apt.conf.d.
+func (s *server) aptDump() string {
+	b := new(strings.Builder)
+	b.WriteString("Unattended-Upgrade::Origins-Pattern:: \"origin=Debian,codename=${distro_codename}-security,label=Debian-Security\";\n" +
+		"APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n")
+	paths, err := filepath.Glob(s.at("/etc/apt/apt.conf.d/*"))
+	if err != nil {
+		s.t.Error(err)
+	}
+	list := ""
+	for _, path := range paths {
+		for line := range strings.Lines(s.read(strings.TrimPrefix(path, s.root))) {
+			line = strings.TrimSpace(line)
+			switch name, begins := strings.CutSuffix(line, " {"); {
+			case begins:
+				list = name
+			case line == "};":
+				list = ""
+			case list != "" && strings.HasPrefix(line, `"`):
+				fmt.Fprintf(b, "%s:: %s\n", list, line)
+			default:
+				b.WriteString(line + "\n")
+			}
+		}
+	}
+	return b.String()
 }

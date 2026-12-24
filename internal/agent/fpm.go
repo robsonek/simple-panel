@@ -192,8 +192,13 @@ func (a *Agent) showUnits(ctx context.Context, properties string, units []string
 	if err != nil {
 		return nil, withStderr(err)
 	}
+	return parseUnits(res.Stdout), nil
+}
+
+// parseUnits reads the output of "systemctl show" about several units.
+func parseUnits(out string) map[string]map[string]string {
 	shown := map[string]map[string]string{}
-	for block := range strings.SplitSeq(res.Stdout, "\n\n") {
+	for block := range strings.SplitSeq(out, "\n\n") {
 		of := map[string]string{}
 		for line := range strings.Lines(block) {
 			key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
@@ -201,7 +206,7 @@ func (a *Agent) showUnits(ctx context.Context, properties string, units []string
 		}
 		shown[of["Id"]] = of
 	}
-	return shown, nil
+	return shown
 }
 
 // stockUnit is the PHP-FPM service that comes with a PHP package.

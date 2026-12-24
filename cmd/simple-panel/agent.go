@@ -72,6 +72,7 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 		background.Go(func() { a.WatchSSH(ctx) })
 		background.Go(func() { a.KeepCloudflare(ctx) })
 		background.Go(func() { a.KeepRestores(ctx) })
+		background.Go(func() { a.KeepUpdates(ctx) })
 		a.KeepCertificates(ctx)
 	})
 	log.Info("listening", "socket", ln.Addr().String(), "user", userName)

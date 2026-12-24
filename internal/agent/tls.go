@@ -886,6 +886,38 @@ func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress
 	return res, nil
 }
 
+// listCertificates implements api.OpTLSList.
+func (a *Agent) listCertificates(context.Context, struct{}, rpc.Progress) (api.TLSList, error) {
+	var list api.TLSList
+	add := func(site *ident.Domain, path string) {
+		used := api.UsedCertificate{Site: site}
+		if cert := a.loadCertificate(path); cert != nil {
+			used.NotAfter = cert.NotAfter.UTC()
+			used.SelfSigned = cert.Issuer.String() == cert.Subject.String()
+		}
+		list.Certificates = append(list.Certificates, used)
+	}
+	if ok, err := a.exists(PanelVhost); err != nil {
+		return list, err
+	} else if ok {
+		add(nil, PanelCertificate)
+	}
+	if ok, err := a.exists(specDir); err != nil || !ok {
+		return list, err
+	}
+	err := a.eachSpec(func(spec api.SiteSpec) {
+		if !spec.Enabled {
+			return
+		}
+		use, ok := a.usedCertificate(spec)
+		if !ok {
+			use = a.chooseCertificate(spec)
+		}
+		add(&spec.Domain, use.path)
+	})
+	return list, err
+}
+
 // tlsStatus implements api.OpTLSStatus.
 func (a *Agent) tlsStatus(_ context.Context, ref api.SiteRef, _ rpc.Progress) (api.TLSState, error) {
 	var state api.TLSState
