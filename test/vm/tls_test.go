@@ -572,9 +572,11 @@ func TestSetupTLSDomain(t *testing.T) {
 		t.Errorf("port 80: %d %s", a.status, a.header.Get("Location"))
 	}
 	points(t, "new.test", publicIP)
-	if out := mustRun(t, "domain", "new.test"); !strings.Contains(string(out), "covers new.test") || !trusts(roots, "new.test", "8443") {
+	if out := mustRun(t, "domain", "new.test"); !strings.Contains(string(out), "covers new.test") {
 		t.Errorf("with the right DNS:\n%s", out)
 	}
+	// The workers of nginx from before the reload still answer for a moment.
+	eventually(t, "a browser trusts the panel at its new domain", func() bool { return trusts(roots, "new.test", "8443") })
 	// The address goes to the account that certbot has now.
 	mustRun(t, "email", "new-address@example.com")
 	if out := output(t, "/usr/bin/certbot", "show_account", "--server", pebbleURL); !strings.Contains(out, "new-address@example.com") {
