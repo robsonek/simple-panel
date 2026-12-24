@@ -91,6 +91,8 @@ type Setup struct {
 	failed      []string          // steps of a later run that ended with an error
 	rulesLoaded bool              // the kernel has the rules of the firewall since this run
 
+	firewallLeftOff bool // see leftOff
+
 	// Tests replace these.
 	root       string
 	owner      func(uid, gid int) (int, int)
