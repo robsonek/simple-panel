@@ -231,13 +231,20 @@ func (s *Store) ChangePassword(ctx context.Context, u User, c Code, passwordHash
 
 // CreateSetupToken stores a token and removes the older ones of its kind: for
 // a new account with the same login or with none yet, or for a reset of the same
-// account. Expired ones go too. For a reset, the login of t does not matter.
+// account. A link that names a new account also ends the one with no login yet: that is for the
+// first account of a panel, and whoever has seen it could make an account of any name. Expired
+// ones go too. For a reset, the login of t does not matter.
 func (s *Store) CreateSetupToken(ctx context.Context, t SetupToken, now time.Time) error {
 	newLogin := sql.NullString{String: t.Login, Valid: t.UserID == 0 && t.Login != ""}
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM setup_tokens WHERE user_id IS ? AND login IS ? OR expires_at <= ?",
 			nullID(t.UserID), newLogin, millis(now)); err != nil {
 			return err
+		}
+		if newLogin.Valid {
+			if err := endFirstLink(ctx, tx); err != nil {
+				return err
+			}
 		}
 		_, err := tx.ExecContext(ctx,
 			"INSERT INTO setup_tokens (token_hash, user_id, login, totp_secret, expires_at) VALUES (?, ?, ?, ?, ?)",
@@ -281,6 +288,9 @@ func (s *Store) RedeemSetupToken(ctx context.Context, t SetupToken, c Credential
 		}
 		userID := t.UserID
 		if userID == 0 {
+			if err := endFirstLink(ctx, tx); err != nil { // of another setup, for example
+				return err
+			}
 			userID, err = insertUser(ctx, tx, t, c, now)
 		} else {
 			err = resetUser(ctx, tx, t, c)
@@ -300,6 +310,12 @@ func (s *Store) RedeemSetupToken(ctx context.Context, t SetupToken, c Credential
 		return fmt.Errorf("redeem setup token: %w", err)
 	}
 	return nil
+}
+
+// endFirstLink deletes a link for a new account that names none.
+func endFirstLink(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM setup_tokens WHERE user_id IS NULL AND login IS NULL")
+	return err
 }
 
 func insertUser(ctx context.Context, tx *sql.Tx, t SetupToken, c Credentials, now time.Time) (int64, error) {

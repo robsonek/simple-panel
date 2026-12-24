@@ -285,12 +285,11 @@ func TestLinksForNamedAccounts(t *testing.T) {
 		}
 		return token
 	}
-	first := p.setupToken("")
 	replaced, anna, bob := link("anna"), link("Anna"), link("bob")
 	if err := p.pendingErr(replaced); err != ErrSetupToken {
 		t.Errorf("an older link for the same account: %v", err)
 	}
-	for token, login := range map[string]string{first: "", anna: "anna", bob: "bob"} {
+	for token, login := range map[string]string{anna: "anna", bob: "bob"} {
 		if pending, err := p.PendingSetup(t.Context(), token); err != nil || pending.Login != login || pending.Reset {
 			t.Errorf("%q: %+v, %v", login, pending, err)
 		}
@@ -356,5 +355,28 @@ func TestDeleteAccount(t *testing.T) {
 	}
 	if err := p.pendingErr(token); err != ErrSetupToken {
 		t.Errorf("the link: %v", err)
+	}
+}
+
+// The link that the setup prints makes an account of any name, and no list shows it. It must not
+// outlive the first account that root makes in another way.
+func TestTheLinkOfTheSetupEndsWithTheFirstAccount(t *testing.T) {
+	p := newPanel(t)
+	first := p.setupToken("")
+	named, err := p.CreateAccountToken(t.Context(), "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.pendingErr(first); err != ErrSetupToken {
+		t.Errorf("after \"user add\": %v", err)
+	}
+	// The setup runs again before anybody has used the other one.
+	first = p.setupToken("")
+	if err := p.pendingErr(named); err != nil {
+		t.Errorf("the link of \"user add\" after the setup: %v", err)
+	}
+	p.redeem(named, "bob", goodPassword)
+	if err := p.pendingErr(first); err != ErrSetupToken {
+		t.Errorf("after the first account: %v", err)
 	}
 }

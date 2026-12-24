@@ -103,6 +103,10 @@ func TestAccountsOnTheServer(t *testing.T) {
 	}
 	defer db.Close()
 	service := auth.NewWeak(db, time.Now, rand.Reader)
+	if code := run(link, "--first"); code != 0 {
+		t.Fatalf("%d %s", code, &stderr)
+	}
+	first := strings.TrimSpace(stdout.String()) // as the setup prints it
 	for _, login := range []string{"bob", "anna"} {
 		if code := run(link, "--new", "--", login); code != 0 {
 			t.Fatalf("%d %s", code, &stderr)
@@ -119,6 +123,9 @@ func TestAccountsOnTheServer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := service.PendingSetup(t.Context(), first); err != auth.ErrSetupToken {
+		t.Errorf("the link of the setup after \"user add\": %v", err)
+	}
 	for login, want := range map[string]string{"root": "It cannot be root or panel", "a b": "the login must have", "bob": "already taken"} {
 		if code := run(link, "--new", "--", login); code != 1 || !strings.Contains(stderr.String(), want) || stdout.Len() > 0 {
 			t.Errorf("a link for %q: %d %s", login, code, &stderr)
@@ -127,7 +134,7 @@ func TestAccountsOnTheServer(t *testing.T) {
 	if code := run(manage, "--delete", "--", "eve"); code != 1 || !strings.Contains(stderr.String(), "no account with this login") {
 		t.Errorf("delete an unknown one: %d %s", code, &stderr)
 	}
-	if code := run(manage, "--delete", "--", "bob"); code != 0 || !strings.Contains(stdout.String(), "The account is deleted, and its sessions have ended.") {
+	if code := run(manage, "--delete", "--", "bob"); code != 0 || !strings.Contains(stdout.String(), "The account is deleted, and its sessions have ended.") || !strings.Contains(stdout.String(), "sudo simple-panel access reset") {
 		t.Errorf("delete: %d %s", code, &stderr)
 	}
 	if code := run(manage, "--delete", "--", "anna"); code != 1 || !strings.Contains(stderr.String(), "the last account") {
