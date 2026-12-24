@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"github.com/robsonek/simple-panel/internal/sysrun/internal/disk"
 )
 
 // ErrNotRegular means that a path names something other than a regular file,
@@ -98,7 +100,7 @@ func WriteIn(dir *os.Root, name string, data []byte, mode fs.FileMode, uid, gid 
 	if err := f.Chmod(mode); err != nil {
 		return err
 	}
-	if err := f.Sync(); err != nil {
+	if err := disk.Sync(f); err != nil {
 		return err
 	}
 	if err := f.Close(); err != nil {
@@ -141,5 +143,5 @@ func syncDir(dir *os.Root) error {
 		return err
 	}
 	defer f.Close()
-	return f.Sync()
+	return disk.Sync(f)
 }

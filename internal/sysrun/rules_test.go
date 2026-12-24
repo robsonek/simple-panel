@@ -6,13 +6,17 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/robsonek/simple-panel/internal/sysrun/internal/disk"
 )
 
 // ruleExceptions lists the files that may break a rule of
@@ -27,7 +31,8 @@ var ruleExceptions = map[string]string{
 // repo, whatever its build tags:
 //
 //   - only internal/sysrun starts processes; tests in test/vm may too,
-//   - nothing passes -c to a shell.
+//   - nothing passes -c to a shell;
+//   - nothing but tests imports the test helper of this package.
 //
 // It is a safety net against mistakes and not a proof. It knows string literals
 // and names that are set to one within the same package. A shell goes unnoticed
@@ -82,11 +87,26 @@ func TestOnlySysrunStartsProcesses(t *testing.T) {
 			if !mayStartProcesses(rel) {
 				found = processStarts(file)
 			}
+			found = append(found, testHelpers(rel, file)...)
 			for _, v := range append(found, shellCommands(file, names)...) {
 				t.Errorf("%s: %s", fset.Position(v.pos), v.what)
 			}
 		}
 	}
+}
+
+// testHelpers finds imports that only tests may have: sysruntest can stop package sysrun from
+// writing files to the disk for certain.
+func testHelpers(rel string, file *ast.File) (found []violation) {
+	if strings.HasSuffix(rel, "_test.go") || strings.HasPrefix(rel, "internal/sysrun/") {
+		return nil
+	}
+	for _, i := range file.Imports {
+		if strings.HasPrefix(i.Path.Value, `"github.com/robsonek/simple-panel/internal/sysrun/`) {
+			found = append(found, violation{i.Pos(), "imports " + i.Path.Value + ", which is for tests"})
+		}
+	}
+	return found
 }
 
 func mayStartProcesses(rel string) bool {
@@ -361,5 +381,23 @@ func TestRuleChecksNoticeViolations(t *testing.T) {
 		if mayStartProcesses(rel) != want {
 			t.Errorf("mayStartProcesses(%q) = %v, want %v", rel, !want, want)
 		}
+	}
+}
+
+func TestTheProgramCannotLeaveOutSync(t *testing.T) {
+	const text = `package x
+import _ "github.com/robsonek/simple-panel/internal/sysrun/sysruntest"`
+	file, err := parser.ParseFile(token.NewFileSet(), "x.go", text, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rel, want := range map[string]int{"internal/agent/x.go": 1, "cmd/simple-panel/x.go": 1, "internal/agent/x_test.go": 0} {
+		if got := testHelpers(rel, file); len(got) != want {
+			t.Errorf("%s: %d violations", rel, len(got))
+		}
+	}
+	// The tests of this package do not leave it out.
+	if reflect.ValueOf(disk.Sync).Pointer() != reflect.ValueOf((*os.File).Sync).Pointer() {
+		t.Error("files are not written to the disk for certain")
 	}
 }

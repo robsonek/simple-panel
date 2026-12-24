@@ -18,6 +18,8 @@ import (
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
+var _ = sysruntest.WithoutSync()
+
 // system stands in for gpg, apt-get and dpkg-query. A "key file" is text of the
 // form "KEYS <fingerprint>[@<expiry>[+<expiry of a signing subkey>]] ...".
 type system struct {

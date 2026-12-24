@@ -20,6 +20,8 @@ import (
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
+var _ = sysruntest.WithoutSync()
+
 var update = flag.Bool("update", false, "rewrite the golden files")
 
 // golden compares got with a file in testdata.
