@@ -34,9 +34,10 @@ type updateServer struct {
 	listed     []apt.Update // that may be installed with them
 	marked     []string
 	altered    map[string]string
-	asked      int      // how often apt was asked what is pending
-	refreshed  int      // how often the lists were read
-	ensured    []string // repositories whose keys were looked at
+	keys       map[string]apt.Key // that end soon
+	asked      int                // how often apt was asked what is pending
+	refreshed  int                // how often the lists were read
+	ensured    []string           // repositories whose keys were looked at
 	// upgrade is what happens when the updates are installed.
 	upgrade func(ctx context.Context) error
 }
@@ -88,9 +89,9 @@ func newUpdates(t *testing.T) *updateServer {
 		s.unfinished = nil
 		return nil
 	}
-	s.Agent.ensureRepo = func(_ context.Context, _ sysrun.Runner, repo apt.Repo, _ rpc.Progress) error {
+	s.packages.renew = func(_ context.Context, _ sysrun.Runner, repo apt.Repo, _ rpc.Progress) (apt.Key, error) {
 		s.ensured = append(s.ensured, repo.Name)
-		return nil
+		return s.keys[repo.Name], nil
 	}
 	s.installs = func(id string) error { s.RunUpdates(s.t.Context(), id, quiet); return nil }
 	return s
@@ -462,12 +463,12 @@ func TestKeepUpdates(t *testing.T) {
 			free("refresh")
 			return refresh(ctx, r, repos)
 		}
-		s.Agent.ensureRepo = func(ctx context.Context, r sysrun.Runner, repo apt.Repo, p rpc.Progress) error {
+		s.packages.renew = func(ctx context.Context, r sysrun.Runner, repo apt.Repo, p rpc.Progress) (apt.Key, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			note(repo.Name)
 			free(repo.Name)
-			return expired
+			return apt.Key{}, expired
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
@@ -726,5 +727,56 @@ func TestListsThatAreLocked(t *testing.T) {
 	s.packages.refresh = refresh
 	if err := s.tendUpdates(t.Context()); err != nil || s.refreshed != 1 || s.list().Tried.IsZero() {
 		t.Errorf("the next time: %v", err)
+	}
+}
+
+func TestAKeyThatEndsIsNamed(t *testing.T) {
+	s := newUpdates(t)
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	s.keys = map[string]apt.Key{"nginx": {Ends: now.Add(keyEndsSoon + time.Hour), Problem: "connection refused"}}
+	ends := func() (at time.Time, problem string) {
+		t.Helper()
+		if err := s.tendUpdates(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		list := s.list()
+		if len(list.Problems) > 0 {
+			t.Errorf("it still works: %+v", list.Problems)
+		}
+		i := slices.IndexFunc(list.Sources, func(u api.UpdateSource) bool { return u.Name == "nginx" })
+		return list.Sources[i].KeyEnds, list.Sources[i].KeyProblem
+	}
+	if at, _ := ends(); !at.IsZero() {
+		t.Errorf("a month before: %s", at)
+	}
+	now = now.Add(keysEvery)
+	if at, problem := ends(); !at.Equal(s.keys["nginx"].Ends) || problem != "connection refused" {
+		t.Errorf("%s, %q", at, problem)
+	}
+	now, s.keys = now.Add(keysEvery), nil
+	if at, _ := ends(); !at.IsZero() {
+		t.Errorf("after it was renewed: %s", at)
+	}
+}
+
+// The owner has written the file in a way that nobody understands. The rest goes on.
+func TestARepositoryOfThePanelWithoutAnAddress(t *testing.T) {
+	s := newUpdates(t)
+	s.write(apt.PanelSource, "Types: deb\n")
+	list := s.list()
+	if last := list.Sources[len(list.Sources)-1]; len(list.Sources) != 4 || len(list.Pending) != 3 || last.Name != "panel" || last.Altered != apt.PanelSource || last.Host != "" {
+		t.Errorf("%+v", list)
+	}
+	if err := s.tendUpdates(t.Context()); err != nil || s.refreshed != 1 || len(s.ensured) != 3 {
+		t.Errorf("%v, read the lists %d times", err, s.refreshed)
+	}
+	if _, err := s.install(updateA, "nginx"); err != nil {
+		t.Error(err)
+	}
+	before := s.read(apt.AutomaticConf)
+	_, err := s.setUpdatesMode(t.Context(), api.UpdatesMode{Source: "nginx"}, quiet)
+	if wantError(t, err, rpc.CodeConflict, "install.sh"); s.read(apt.AutomaticConf) != before {
+		t.Error("the file was changed")
 	}
 }

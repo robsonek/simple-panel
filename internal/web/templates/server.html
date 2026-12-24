@@ -129,15 +129,15 @@
       {{range .Sources -}}
       <li>
         <strong class="entry-title">{{if eq .Name "panel"}}{{capital (originName .Name)}}{{else}}{{originName .Name}}{{end}}</strong>
-        {{if and .Really (not $off)}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{else if .Auto}}{{template "status-label" (args "Label" "Off" "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" "By hand" "Class" "status-orange")}}{{end}}
-        <p class="mb-0">From {{.Host}}</p>
+        {{if not .Host}}{{template "status-label" (args "Label" "Not known" "Class" "status-orange")}}{{else if and .Really (not $off)}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{else if .Auto}}{{template "status-label" (args "Label" "Off" "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" "By hand" "Class" "status-orange")}}{{end}}
+        {{if .Host}}<p class="mb-0">From {{.Host}}</p>
         <div class="entry-actions">
           <form method="post" action="/server/updates/mode">
             <input type="hidden" name="source" value="{{.Name}}">
             <input type="hidden" name="mode" value="{{if .Auto}}manual{{else}}auto{{end}}">
             <button class="btn">{{if .Auto}}Let updates wait{{else}}Install by themselves{{end}}<span class="visually-hidden">: {{originName .Name}}</span></button>
           </form>
-        </div>
+        </div>{{end}}
       </li>
       {{end -}}
     </ul>

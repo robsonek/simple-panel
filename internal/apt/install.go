@@ -266,10 +266,12 @@ func (w *waiter) run(ctx, run context.Context, r sysrun.Runner, cmd sysrun.Cmd) 
 			return sysrun.Result{}, err
 		}
 		res, err := r.Run(run, cmd)
+		res.Stderr = hideLogins(res.Stderr)
 		var exit *sysrun.ExitError
 		if !errors.As(err, &exit) {
 			return res, err
 		}
+		exit.Stderr = hideLogins(exit.Stderr)
 		if !lockBusy(res.Stderr) {
 			return res, withStderr(err)
 		}
@@ -309,6 +311,13 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// hideLogins takes names and passwords out of addresses such as https://user:secret@host/, which the
+// owner can have in a source or in the settings of a proxy. apt repeats the address in messages, and
+// those are stored and shown.
+func hideLogins(text string) string { return login.ReplaceAllString(text, "://") }
+
+var login = regexp.MustCompile(`://[^/\s]*@`)
+
 // withStderr adds the end of what a program complained about. It is only for
 // programs that are given nothing secret.
 func withStderr(err error) error {
@@ -316,7 +325,7 @@ func withStderr(err error) error {
 	if !errors.As(err, &exit) {
 		return err
 	}
-	msg := strings.TrimSpace(exit.Stderr)
+	msg := strings.TrimSpace(hideLogins(exit.Stderr))
 	if len(msg) > 2000 {
 		msg = "..." + msg[len(msg)-2000:]
 	}

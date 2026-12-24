@@ -249,6 +249,9 @@ func (h *health) aboutCertificates(now time.Time) {
 			w.Title, w.Text = strings.Replace(what, "The certificate of", "There is no certificate for", 1), "It is missing or cannot be read. Browsers refuse the connection."
 		case left <= 0:
 			w.Title, w.Text = what+" has expired", "Browsers warn everybody who opens it."
+		case h.waitsForLetsEncrypt(cert):
+			w.Kind = "warning"
+			w.Title, w.Text = cert.Site.String()+" has no trusted certificate", "It is to have one from Let's Encrypt, but still uses one that the server has signed itself, so browsers warn everybody who opens it. The page of the certificate says what is in the way."
 		case left < soonExpired:
 			w.Kind = "warning"
 			w.Title, w.Text = what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006"), "One from Let's Encrypt should have been renewed long before that. One that you have uploaded needs a new one from you."
@@ -257,6 +260,14 @@ func (h *health) aboutCertificates(now time.Time) {
 		}
 		h.warn(w)
 	}
+}
+
+func (h *health) waitsForLetsEncrypt(cert api.UsedCertificate) bool {
+	if cert.Site == nil || !cert.SelfSigned {
+		return false
+	}
+	site := h.site(*cert.Site)
+	return site != nil && site.Spec.TLS.Mode == api.TLSLetsEncrypt
 }
 
 func (h *health) aboutSites(now time.Time) {
@@ -310,6 +321,7 @@ func (h *health) aboutUpdates(now time.Time) {
 	for _, source := range u.Sources {
 		name := originName(source.Name)
 		switch {
+		case source.Host == "": // see below
 		case !source.Auto && source.Really:
 			automatic("warning", "Updates of "+name+" are installed by themselves nevertheless", fmt.Sprintf("The panel was told to let them wait, but a file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
 		case !source.Auto:
@@ -317,9 +329,14 @@ func (h *health) aboutUpdates(now time.Time) {
 		case !source.Really && len(u.Off) == 0:
 			automatic("warning", "Updates of "+name+" are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out.")
 		}
-		if source.Altered != "" {
+		switch {
+		case source.Altered != "" && source.Host == "":
+			automatic("warning", "The repository of "+name+" was changed", source.Altered+" does not say where the repository is, so the panel does not know its updates. If that was not on purpose, run install.sh again.")
+		case source.Altered != "":
 			h.warn(warning{Kind: "warning", Path: "/server", Section: automaticSection, Title: "The repository of " + name + " was changed", Command: "sudo simple-panel setup",
 				Text: fmt.Sprintf("%s is gone or has another content than the panel gives it, so the panel does not renew the key of the repository. If that was not on purpose, run this on the server:", source.Altered)})
+		case !source.KeyEnds.IsZero():
+			automatic("warning", "The key of the repository of "+name+" ends on "+source.KeyEnds.UTC().Format("2 Jan 2006"), "After that there are no updates from it, not even security updates. The panel looks for a newer one every day, but has none: "+sentenceEnd(source.KeyProblem))
 		}
 	}
 	for _, problem := range u.Problems {

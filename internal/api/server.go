@@ -224,8 +224,13 @@ type UpdateSource struct {
 	Really  bool
 	Pattern string
 	// Altered is a file of the repository that is gone or was changed, or "". The panel does
-	// not renew its key then.
+	// not renew its key then. If that file does not say where the repository is, Host is
+	// empty and nothing else is known.
 	Altered string
+	// KeyEnds is when its key ends, or zero if that is not soon or a newer one will come.
+	// KeyProblem is why there is none.
+	KeyEnds    time.Time
+	KeyProblem string
 }
 
 // UpdatesRun is an installation of updates.

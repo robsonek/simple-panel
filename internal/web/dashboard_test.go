@@ -120,6 +120,9 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"no certificate", func(p *serverPanel, site store.Site) {
 			p.certs.Certificates = append(p.certs.Certificates, api.UsedCertificate{Site: &site.Spec.Domain})
 		}, "/sites/%d/tls", []string{"a.example", "no certificate"}},
+		{"a certificate that never came", func(p *serverPanel, site store.Site) {
+			p.certs.Certificates = append(p.certs.Certificates, api.UsedCertificate{Site: &site.Spec.Domain, NotAfter: p.time.Add(1000 * 24 * time.Hour), SelfSigned: true})
+		}, "/sites/%d/tls", []string{"a.example has no trusted certificate"}},
 		{"certificate of the panel", func(p *serverPanel, _ store.Site) { p.certs.Certificates[0].NotAfter = p.time.Add(24 * time.Hour) }, "", []string{"certificate of the panel", "sudo simple-panel setup"}},
 
 		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server", []string{"85%", "/"}},
@@ -158,6 +161,12 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"a repository that was changed", func(p *serverPanel, _ store.Site) {
 			p.source("mariadb").Altered = "/etc/apt/sources.list.d/simple-panel-mariadb.sources"
 		}, "/server", []string{"simple-panel-mariadb.sources", "sudo simple-panel setup"}},
+		{"a repository of the panel that nobody understands", func(p *serverPanel, _ store.Site) {
+			*p.source("panel") = api.UpdateSource{Name: "panel", Auto: true, Altered: "/etc/apt/sources.list.d/simple-panel.sources"}
+		}, "/server", []string{"simple-panel.sources does not say", "install.sh"}},
+		{"a key that ends", func(p *serverPanel, _ store.Site) {
+			p.source("nginx").KeyEnds, p.source("nginx").KeyProblem = p.time.Add(20*24*time.Hour), "connection refused"
+		}, "/server", []string{"The key of the repository of nginx ends on 12 Jan 2027", "connection refused."}},
 		{"old lists", func(p *serverPanel, _ store.Site) {
 			p.updates.Refreshed, p.updates.Tried = p.time.Add(-73*time.Hour), p.time.Add(-73*time.Hour)
 		}, "/server", []string{"not been looked for since 20 Dec 2026"}},

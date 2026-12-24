@@ -143,6 +143,7 @@ E: Failed to fetch https://packages.sury.org/php/dists/trixie/InRelease  Sub-pro
 		{"a word of advice", "W: https://nginx.org/x: Key is stored in legacy trusted.gpg keyring\n", 0, nil},
 		{"a signature", signature + "E: Some index files failed to download. They have been ignored, or old ones used instead.\n", 100, []string{"sury"}},
 		{"several", signature + "E: Failed to fetch https://nothing.invalid:8000/x/dists/trixie/InRelease  Could not resolve 'nothing.invalid'\n", 100, []string{"sury", "nothing.invalid:8000"}},
+		{"a password", "E: Failed to fetch https://ola:s3cret@tools.example/apt/dists/trixie/InRelease  401  Unauthorized\n", 100, []string{"tools.example"}},
 		{"two sources that contradict each other", "E: Conflicting values set for option Signed-By\nE: The list of sources could not be read.\n", 100, []string{""}},
 		{"no reason", "", 100, []string{""}},
 	} {
@@ -157,6 +158,9 @@ E: Failed to fetch https://packages.sury.org/php/dists/trixie/InRelease  Sub-pro
 		var got []string
 		for _, p := range problems {
 			got = append(got, p.Source)
+			if strings.Contains(p.Message+p.Source, "s3cret") {
+				t.Errorf("%s: message %q", tt.name, p.Message)
+			}
 			if p.Message == "" || len(p.Message) > maxProblem+3 {
 				t.Errorf("%s: message %q", tt.name, p.Message)
 			}
@@ -350,6 +354,20 @@ func TestFinishUpdatesNothingElse(t *testing.T) {
 		var more *MoreNeededError
 		if errors.As(err, &more) != refused || installed == refused || refused && more.Updates[0].Name != "mariadb-server" {
 			t.Errorf("%s: %v, installed: %v", plan, err, installed)
+		}
+	}
+}
+
+func TestNoErrorHasAPassword(t *testing.T) {
+	s := newSystem(t)
+	const stderr = "E: The repository 'http://ola:s3@cret@tools.example/@scope trixie' is not signed.\n"
+	s.apt = func([]string) (sysrun.Result, error) { return exit(100, stderr) }
+	_, pending := FindPending(t.Context(), s.fake, nil)
+	s.states = map[string]string{"nginx": "unpacked"}
+	for name, err := range map[string]error{"pending": pending, "install": Install(t.Context(), s.fake, nil, "nginx"), "finish": Finish(t.Context(), s.fake, nil, "nginx")} {
+		var exit *sysrun.ExitError
+		if err == nil || !errors.As(err, &exit) || strings.Contains(err.Error()+s.log.String(), "cret") || !strings.Contains(err.Error(), "http://tools.example/@scope") {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

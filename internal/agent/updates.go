@@ -39,6 +39,7 @@ const (
 	// keys of the repositories are looked at. retryEvery is the time after a failure.
 	updatesEvery = 6 * time.Hour
 	keysEvery    = 24 * time.Hour
+	keyEndsSoon  = 30 * 24 * time.Hour // before that, there is often no newer one yet
 	retryEvery   = time.Hour
 	updatesTick  = 5 * time.Minute
 
@@ -81,10 +82,11 @@ type packageManager struct {
 	upgrade       func(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, listed []apt.Update, remember func([]string) error) error
 	markAutomatic func(context.Context, sysrun.Runner, []string) error
 	altered       func(apt.Repo) (string, error)
+	renew         func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) (apt.Key, error)
 }
 
 func realPackages() packageManager {
-	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Finish, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered}
+	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Finish, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered, apt.RenewRepo}
 }
 
 // updatesRecord is what the agent remembers about the lists of packages.
@@ -98,6 +100,7 @@ type updatesRecord struct {
 
 	Keys        time.Time // when the keys were last looked at
 	KeyProblems []api.SourceProblem
+	OldKeys     map[string]apt.Key // those that end soon, by repository
 }
 
 // updatesRun is an installation, in updatesRunFile.
@@ -116,18 +119,21 @@ type updatesRun struct {
 }
 
 // updateRepos returns the repositories of the server that updates can wait from, and the names
-// of those that wait.
-func (a *Agent) updateRepos() (repos []apt.Repo, manual []string, err error) {
+// of those that wait. unclear is the file of the one of the panel if that does not say where it is;
+// the others do not depend on it.
+func (a *Agent) updateRepos() (repos []apt.Repo, manual []string, unclear string, err error) {
 	repos = slices.Clone(apt.Upstream)
 	panel, err := apt.ReadPanelRepo(a.at(apt.PanelSource))
-	if err != nil {
-		return nil, nil, err
+	if errors.Is(err, apt.ErrNoAddress) {
+		unclear = apt.PanelSource
+	} else if err != nil {
+		return nil, nil, "", err
 	}
 	if panel != nil {
 		repos = append(repos, *panel)
 	}
 	manual, err = apt.ReadManual(a.at(apt.ManualPath))
-	return repos, manual, err
+	return repos, manual, unclear, err
 }
 
 // KeepUpdates reads the lists of packages again every few hours and renews the keys of the
@@ -165,7 +171,7 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 	if err != nil || !setup.Finished {
 		return err // the setup still works with apt itself
 	}
-	repos, _, err := a.updateRepos()
+	repos, _, _, err := a.updateRepos()
 	if err != nil {
 		return err
 	}
@@ -178,11 +184,11 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 		every = retryEvery
 	}
 	if a.due(record.Keys, every) {
-		problems, err := a.renewKeys(ctx)
+		problems, old, err := a.renewKeys(ctx)
 		if err != nil {
 			return err
 		}
-		record.Keys, record.KeyProblems = a.now().UTC(), problems
+		record.Keys, record.KeyProblems, record.OldKeys = a.now().UTC(), problems, old
 		if err := a.saveUpdates(record); err != nil {
 			return err
 		}
@@ -230,26 +236,32 @@ func (a *Agent) noteSecurity(pending apt.Pending) error {
 	return a.saveUpdates(record)
 }
 
-// renewKeys calls EnsureRepo for the repositories of the setup. One whose files somebody has
-// changed is left alone: the setup would write them again, and that has to be asked for.
-func (a *Agent) renewKeys(ctx context.Context) (problems []api.SourceProblem, err error) {
+// renewKeys calls RenewRepo for the repositories of the setup. One whose files somebody has
+// changed is left alone: the setup would write them again, and that has to be asked for. old are
+// the keys that end soon.
+func (a *Agent) renewKeys(ctx context.Context) (problems []api.SourceProblem, old map[string]apt.Key, err error) {
+	old = map[string]apt.Key{}
 	for _, repo := range apt.Upstream {
 		altered, err := a.packages.altered(repo)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if altered != "" {
 			continue // see api.UpdateSource
 		}
-		if err := a.ensureRepo(ctx, a.run, repo, func(string) {}); err != nil {
+		key, err := a.packages.renew(ctx, a.run, repo, func(string) {})
+		if !key.Ends.IsZero() && key.Ends.Sub(a.now()) < keyEndsSoon {
+			old[repo.Name] = key
+		}
+		if err != nil {
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return nil, nil, ctx.Err()
 			}
 			slog.Error("a repository of packages cannot be used", "repository", repo.Name, "error", err)
 			problems = append(problems, api.SourceProblem{Source: repo.Name, Message: tail(err.Error())})
 		}
 	}
-	return problems, nil
+	return problems, old, nil
 }
 
 func (a *Agent) refreshUpdates(ctx context.Context, repos []apt.Repo, record updatesRecord) error {
@@ -355,7 +367,7 @@ func (a *Agent) findPending(ctx context.Context, repos []apt.Repo) (apt.Pending,
 // listUpdates implements api.OpUpdatesList.
 func (a *Agent) listUpdates(ctx context.Context, _ struct{}, _ rpc.Progress) (api.UpdatesList, error) {
 	var list api.UpdatesList
-	repos, manual, err := a.updateRepos()
+	repos, manual, unclear, err := a.updateRepos()
 	if err != nil {
 		return list, err
 	}
@@ -385,6 +397,14 @@ func (a *Agent) listUpdates(ctx context.Context, _ struct{}, _ rpc.Progress) (ap
 	}
 	if err := a.describeAutomatic(ctx, &list, repos, manual); err != nil {
 		return list, err
+	}
+	for i := range list.Sources {
+		if key, ok := record.OldKeys[list.Sources[i].Name]; ok {
+			list.Sources[i].KeyEnds, list.Sources[i].KeyProblem = key.Ends, key.Problem
+		}
+	}
+	if unclear != "" {
+		list.Sources = append(list.Sources, api.UpdateSource{Name: apt.PanelName, Altered: unclear, Auto: !slices.Contains(manual, apt.PanelName)})
 	}
 	if list.Last, err = a.lastUpdates(ctx); err != nil {
 		return list, err
@@ -610,7 +630,7 @@ func (a *Agent) whatHangs() string {
 
 // lookAhead has apt look for what is pending now, so that the next page has the answer.
 func (a *Agent) lookAhead() {
-	repos, _, err := a.updateRepos()
+	repos, _, _, err := a.updateRepos()
 	if err != nil {
 		return // the page says why
 	}
@@ -696,7 +716,7 @@ func (a *Agent) RunUpdates(ctx context.Context, id string, p rpc.Progress) error
 }
 
 func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progress) error {
-	repos, manual, err := a.updateRepos()
+	repos, manual, _, err := a.updateRepos()
 	if err != nil {
 		return err
 	}
@@ -867,9 +887,12 @@ func (a *Agent) setUpdatesMode(ctx context.Context, req api.UpdatesMode, p rpc.P
 			return none, err
 		}
 	}
-	repos, manual, err := a.updateRepos()
+	repos, manual, unclear, err := a.updateRepos()
 	if err != nil {
 		return none, err
+	}
+	if unclear != "" { // the file below would lose that repository
+		return none, rpc.Conflict(unclear + " does not say where the repository of the panel is, so the setting was not changed. Run install.sh again")
 	}
 	i := slices.IndexFunc(repos, func(repo apt.Repo) bool { return repo.Name == req.Source })
 	if i < 0 {
