@@ -22,6 +22,8 @@ import (
 
 var _ = sysruntest.WithoutSync()
 
+func init() { databaseTurn = 20 * time.Millisecond }
+
 var update = flag.Bool("update", false, "rewrite the golden files")
 
 // golden compares got with a file in testdata.

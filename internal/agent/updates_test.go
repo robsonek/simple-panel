@@ -892,6 +892,7 @@ func TestAChangedFileOfAptCounts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	time.Sleep(1100 * time.Millisecond) // see sshd.Changed, which knows only seconds
 	s.list()
 	for i, path := range files {
 		dir := filepath.Dir(s.at(path))
@@ -899,7 +900,6 @@ func TestAChangedFileOfAptCounts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(1100 * time.Millisecond) // see sshd.Changed, which knows only seconds
 		s.write(path, "two")
 		if err := os.Chtimes(s.at(path), at, at); err != nil {
 			t.Fatal(err)
