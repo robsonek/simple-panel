@@ -21,7 +21,9 @@
       <div><dt>Memory</dt><dd>{{template "memory" .}}</dd></div>
       {{range .Disks}}<div><dt>Disk {{.Path}}</dt><dd>{{template "disk" .}}</dd></div>
       {{end}}
-      <div><dt>Running since</dt><dd>{{template "time" .Started}} ({{$view.Uptime}})</dd></div>
+      {{range .UnknownDisks}}<div><dt>Disk with {{.}}</dt><dd>Not known: it does not answer as it should</dd></div>
+      {{end}}
+      <div><dt>Running since</dt><dd>{{if .Started.IsZero}}Not known{{else}}{{template "time" .Started}} ({{$view.Uptime}}){{end}}</dd></div>
     </dl>
     {{if not $view.Reboot.IsZero -}}
     <p>The server has only just started. The panel can restart it again at {{template "time" $view.Reboot}}, so that there is always time to log in over SSH.</p>
@@ -45,6 +47,7 @@
       <li>
         <strong class="entry-title">{{.Title}}</strong> {{template "status-label" .}}
         {{if not .Since.IsZero}}<p class="mb-0">Since {{template "time" .Since}}</p>{{end}}
+        {{with .Missing}}<p class="mb-0">{{.}}</p>{{end}}{{with .Install}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
         {{with .Enable}}<p class="mb-0">It does not start again with the server. To change that, run on the server: <code>{{.}}</code></p>{{end}}
         {{if .Button -}}
         {{with .Without}}<p class="mb-0">{{.}}</p>{{end}}{{with .Effect}}<p class="mb-0">{{.}}</p>{{end}}
@@ -101,6 +104,8 @@
       {{if .Repair -}}
       <p>This finishes the installation that was cut off. That needs these, and installs nothing else:</p>
       <ul class="drift mb-3">{{range .Repair}}<li>{{.Name}}: {{if .From}}{{.From}} → {{.To}}{{else}}{{.To}}, new{{end}}</li>{{end}}</ul>
+      {{- else if .RepairProblem -}}
+      <p>This finishes what is only half installed, as far as that needs no update. What else it needs is not known: {{.RepairProblem}}</p>
       {{- else -}}
       <p>This finishes what is only half installed. It installs no update.</p>
       {{- end}}

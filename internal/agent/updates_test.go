@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -181,7 +182,7 @@ func TestAptMayTakeLongForAnAnswer(t *testing.T) {
 			time.Sleep(5 * time.Second)
 			return pending(ctx, r, repos)
 		}
-		if list := s.list(); !strings.Contains(list.Unknown, "still looking") || len(list.Sources) != 3 {
+		if list := s.list(); !strings.Contains(list.Unknown, "still looking") || !list.Looking || len(list.Sources) != 3 {
 			t.Errorf("%+v", list)
 		}
 		time.Sleep(10 * time.Second)
@@ -876,5 +877,126 @@ func TestARepairHasNoLimit(t *testing.T) {
 	s.unmet = true
 	if _, err := s.install(updateB + "2"); err != nil {
 		t.Error(err)
+	}
+}
+
+// Editors change a file in place, which leaves the time of its directory as it is, and somebody can
+// give a file any time that he likes.
+func TestAChangedFileOfAptCounts(t *testing.T) {
+	s := newUpdates(t)
+	files := []string{"/etc/apt/preferences.d/mine", "/etc/apt/sources.list.d/mine.list", "/etc/apt/apt.conf.d/99mine", "/etc/apt/preferences", "/etc/apt/apt.conf"}
+	at := time.Unix(1700000000, 0)
+	for _, path := range files {
+		s.write(path, "one")
+		if err := os.Chtimes(s.at(path), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.list()
+	for i, path := range files {
+		dir := filepath.Dir(s.at(path))
+		before, err := os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(1100 * time.Millisecond) // see sshd.Changed, which knows only seconds
+		s.write(path, "two")
+		if err := os.Chtimes(s.at(path), at, at); err != nil {
+			t.Fatal(err)
+		}
+		if after, err := os.Stat(dir); err != nil || !after.ModTime().Equal(before.ModTime()) {
+			t.Fatalf("the directory of %s has changed: %v", path, err)
+		}
+		s.list()
+		if s.list(); s.asked != i+2 {
+			t.Errorf("%s: asked %d times", path, s.asked)
+		}
+	}
+}
+
+// Whoever looks for updates and finds nothing new must not have the next page wait for apt.
+func TestTheSameListsAgainAreNoChange(t *testing.T) {
+	s := newUpdates(t)
+	at := time.Unix(1700000000, 0)
+	list := func(text string, at time.Time) {
+		t.Helper()
+		s.write(aptLists+"/partial/x_Packages", text)
+		if err := errors.Join(os.Chtimes(s.at(aptLists+"/partial/x_Packages"), at, at), os.Rename(s.at(aptLists+"/partial/x_Packages"), s.at(aptLists+"/x_Packages"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list("one", at)
+	s.list()
+	time.Sleep(1100 * time.Millisecond)
+	list("one", at)
+	if s.list(); s.asked != 1 {
+		t.Errorf("asked %d times", s.asked)
+	}
+	list("two", at.Add(time.Hour))
+	if s.list(); s.asked != 2 {
+		t.Errorf("asked %d times after a change", s.asked)
+	}
+}
+
+// The agent and an installation, which is another process, remember things in the same file.
+func TestNothingThatIsRememberedAboutUpdatesIsLost(t *testing.T) {
+	s := newUpdates(t)
+	refresh := s.packages.refresh
+	s.packages.refresh = func(ctx context.Context, r sysrun.Runner, repos []apt.Repo) ([]apt.Problem, error) {
+		if err := s.changeUpdates(func(record *updatesRecord) {
+			record.Security = map[string]time.Time{"libc6": time.Unix(1, 0)}
+			record.OldKeys = map[string]apt.Key{"nginx": {Problem: "x"}}
+		}); err != nil {
+			t.Error(err)
+		}
+		return refresh(ctx, r, repos)
+	}
+	if err := s.refreshUpdates(t.Context(), apt.Upstream); err != nil {
+		t.Fatal(err)
+	}
+	if record, err := s.loadUpdates(); err != nil || record.Tried.IsZero() || len(record.Security) != 1 || len(record.OldKeys) != 1 {
+		t.Errorf("%+v, %v", record, err)
+	}
+}
+
+func TestUpdatesThatAreHeldBack(t *testing.T) {
+	s := newUpdates(t)
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	first := now
+	s.now = func() time.Time { return now }
+	s.pending.Kept = []string{"sudo"}
+	since := func() time.Time {
+		t.Helper()
+		if err := s.tendUpdates(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return s.list().KeptSince
+	}
+	if got := since(); !got.IsZero() {
+		t.Errorf("at once: %s", got)
+	}
+	now = now.Add(api.OverdueAfter + time.Hour)
+	if got := since(); !got.Equal(first) {
+		t.Errorf("after three days: %s", got)
+	}
+}
+
+// Apt says nothing about updates then, which does not mean that there are none.
+func TestNothingIsLeftOnlyIfThatIsKnown(t *testing.T) {
+	s := newUpdates(t)
+	s.packages.pending = func(context.Context, sysrun.Runner, []apt.Repo) (apt.Pending, error) {
+		return apt.Pending{Unmet: true}, nil
+	}
+	said, err := s.install(updateA, "nginx")
+	if wantError(t, err, rpc.CodeFailed, "do not go together any more"); slices.Contains(said, "Nothing is left to install") {
+		t.Errorf("said %q", said)
+	}
+	s.packages.pending = func(context.Context, sysrun.Runner, []apt.Repo) (apt.Pending, error) {
+		return apt.Pending{RepairProblem: "apt would remove own-tool"}, nil
+	}
+	s.unfinished = []string{"broken"}
+	s.write(dpkgStatus, "broken")
+	if list := s.list(); list.RepairProblem != "apt would remove own-tool" {
+		t.Errorf("%+v", list)
 	}
 }

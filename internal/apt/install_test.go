@@ -3,6 +3,7 @@ package apt
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -35,6 +36,8 @@ func step(args []string) string {
 		return "update"
 	case slices.Contains(args, "--download-only"):
 		return "download"
+	case args[0] == "-s":
+		return "plan"
 	}
 	return "install"
 }
@@ -61,10 +64,10 @@ func TestInstall(t *testing.T) {
 	if err := Install(t.Context(), s.fake, got.add, "nginx", "php8.4-fpm"); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"update", "download", "install"}; !slices.Equal(s.steps(), want) {
+	if want := []string{"update", "download", "plan", "install"}; !slices.Equal(s.steps(), want) {
 		t.Fatalf("steps = %v, want %v", s.steps(), want)
 	}
-	c := s.calls(aptGet)[2]
+	c := s.calls(aptGet)[3]
 	for _, arg := range []string{"-y", "--no-upgrade", "--no-remove", "Dpkg::Options::=--force-confold", "DPkg::Lock::Timeout=0", "APT::Cmd::Pattern-Only=true"} {
 		if !slices.Contains(c.Args, arg) {
 			t.Errorf("apt-get %v lacks %s", c.Args, arg)
@@ -83,6 +86,62 @@ func TestInstall(t *testing.T) {
 		"Unpacking php8.4-fpm (8.4.1) ...", "Setting up php8.4-fpm (8.4.1) ..."}
 	if !slices.Equal([]string(got), want) {
 		t.Errorf("progress = %q, want %q", got, want)
+	}
+}
+
+// Nobody can confirm what a package needs besides, but the job says what it changes, and apt does
+// just that, whatever it finds in the end.
+func TestInstallDoesWhatItSays(t *testing.T) {
+	want := Update{Name: "php8.5-fpm", To: "8.5.1"}
+	library := Update{Name: "libpcre2-8-0", From: "10.42", To: "10.46"}
+	for name, tt := range map[string]struct {
+		plans, runs []Update // the update that comes with each attempt, if it has a name
+		tries       int
+		says        string
+		refused     bool
+	}{
+		"alone":              {[]Update{{}}, []Update{{}}, 1, "", false},
+		"with a library":     {[]Update{library}, []Update{library}, 1, "Also updating what is there, because the new packages need it: libpcre2-8-0 from 10.42 to 10.46", false},
+		"the lists change":   {[]Update{{}, library}, []Update{library, library}, 2, "libpcre2-8-0 from 10.42 to 10.46", false},
+		"they always change": {[]Update{{}, {}, {}}, []Update{library, library, library}, 3, "", true},
+	} {
+		s := newSystem(t)
+		plans, runs := 0, 0
+		with := func(more Update) []Update {
+			if more.Name == "" {
+				return []Update{want}
+			}
+			return []Update{want, more}
+		}
+		s.apt = func(args []string) (sysrun.Result, error) {
+			switch step(args) {
+			case "plan":
+				var out strings.Builder
+				for _, u := range with(tt.plans[plans]) {
+					from := ""
+					if u.From != "" {
+						from = "[" + u.From + "] "
+					}
+					fmt.Fprintf(&out, "Inst %s %s(%s x [arm64])\n", u.Name, from, u.To)
+				}
+				plans++
+				return answer(out.String())
+			case "install":
+				err := hooked(t, args, with(tt.runs[runs]))
+				if runs++; err != nil {
+					return exit(100, "E: Failure running script")
+				}
+			}
+			return sysrun.Result{}, nil
+		}
+		var got messages
+		err := Install(t.Context(), s.fake, got.add, "php8.5-fpm")
+		if _, more := errors.AsType[*MoreNeededError](err); more != tt.refused || err != nil && !tt.refused || runs != tt.tries {
+			t.Errorf("%s: %v after %d attempts", name, err, runs)
+		}
+		if text := strings.Join(got, "\n"); !strings.Contains(text, tt.says) || tt.says == "" && strings.Contains(text, "Also updating") {
+			t.Errorf("%s: said %q", name, got)
+		}
 	}
 }
 
@@ -250,8 +309,8 @@ func TestInstallWaitsForLock(t *testing.T) {
 	if err := Install(t.Context(), s.fake, got.add, "nginx"); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(s.calls(aptGet)); n != 8 {
-		t.Errorf("%d apt-get calls, want 8", n)
+	if n := len(s.calls(aptGet)); n != 9 {
+		t.Errorf("%d apt-get calls, want 9", n)
 	}
 	count := 0
 	for _, m := range got {
@@ -386,7 +445,7 @@ func TestInstallRepairsInterruptedDpkg(t *testing.T) {
 	if err := Install(ctx, r, got.add, "nginx"); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"update", "download", "download", "install"}; !slices.Equal(s.steps(), want) {
+	if want := []string{"update", "download", "download", "plan", "install"}; !slices.Equal(s.steps(), want) {
 		t.Errorf("steps = %v, want %v", s.steps(), want)
 	}
 	calls := s.calls(dpkg)
@@ -456,7 +515,7 @@ func TestInstallGoesOnWhenTheUpdateFails(t *testing.T) {
 	if err := Install(t.Context(), s.fake, got.add, "php8.3-fpm"); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"update", "download", "install"}; !slices.Equal(s.steps(), want) {
+	if want := []string{"update", "download", "plan", "install"}; !slices.Equal(s.steps(), want) {
 		t.Errorf("steps = %v, want %v", s.steps(), want)
 	}
 	if !slices.ContainsFunc(got, func(m string) bool { return strings.HasPrefix(m, "Warning: ") }) {

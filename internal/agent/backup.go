@@ -45,6 +45,7 @@ import (
 //   - siteLock is held while a site is backed up, restored or deleted, from
 //     beginning to end. So a site cannot be deleted while restic reads it, which
 //     would leave a snapshot of half a site, and neither can a restore.
+//   - databaseLock is held, shared, while MariaDB is needed, see mariadblock.go.
 //   - changeLock is only held for moments: while the settings of a site are read,
 //     and while a restore puts the new files and databases in place. Other changes
 //     of a site, and all changes of others, go on during a backup. A file or

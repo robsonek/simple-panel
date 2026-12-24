@@ -31,6 +31,9 @@ const (
 	// longScript is how long a script of a package can run before the panel says so. Few need more
 	// than some minutes.
 	longScript = 30 * time.Minute
+
+	// longStart is how long a service can take to start before the panel says so.
+	longStart = 10 * time.Minute
 )
 
 // warning is something that needs somebody.
@@ -118,10 +121,12 @@ func (s *server) health(ctx context.Context) (*health, error) {
 			h.cannotCheck(name, agentProblem(problems[i]))
 		}
 	}
-	if h.Server != nil && len(h.Server.Disks) == 0 {
+	if h.Server != nil && len(h.Server.Disks)+len(h.Server.UnknownDisks) == 0 {
 		h.cannotCheck("the disks", inAgentLog)
 	}
-
+	if h.Server != nil && len(h.Server.UnknownDisks) > 0 {
+		h.cannotCheck("the disk with "+enumerate(h.Server.UnknownDisks), inAgentLog)
+	}
 	if h.Server != nil && h.Server.EmailUnknown {
 		h.cannotCheck("the e-mail address for Let's Encrypt", inAgentLog)
 	}
@@ -129,7 +134,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		h.cannotCheck("the files of the panel", "The agent has started and has not looked at all of them yet.")
 	}
 
-	h.aboutServices()
+	h.aboutServices(s.now())
 	h.aboutServer()
 	h.aboutBackups(s)
 	h.aboutCertificates(s.now())
@@ -165,7 +170,7 @@ func (h *health) site(domain ident.Domain) *store.Site {
 	return nil
 }
 
-func (h *health) aboutServices() {
+func (h *health) aboutServices(now time.Time) {
 	if h.Services == nil {
 		return
 	}
@@ -183,6 +188,27 @@ func (h *health) aboutServices() {
 				continue
 			}
 			w.Kind, w.Title, w.Text = "warning", title+" does not start again with the server", fmt.Sprintf("Somebody has turned it off, and it was started again since. After the next restart of the server, %s.", without)
+		case api.ServiceMissing:
+			if service.Instead != "" {
+				w.Kind, w.Title, w.Command = "warning", title+" was replaced by "+service.Instead, "sudo apt-get install cron"
+				w.Text = "Cron jobs of sites may run with it, but the panel cannot tell whether they do. To have the one back that it knows, run on the server:"
+				break
+			}
+			// The setup installs all of them, and a site has its own as long as it is enabled, so
+			// no other one is missing on purpose.
+			w.Kind, w.Title, w.Text = "danger", title+" is not installed", fmt.Sprintf("As long as that is so, %s. ", without)
+			if service.Site == nil {
+				w.Text += "The setup installs it again. Run on the server:"
+				w.Command = "sudo simple-panel setup"
+			} else if site := h.site(*service.Site); site != nil {
+				w.Text += "Apply the site again: that puts its files back."
+				w.Path, w.Link, w.Section = fmt.Sprintf("/sites/%d/server", site.ID), "Go to the site", ""
+			}
+		case api.ServiceStarting:
+			if service.Since.IsZero() || now.Sub(service.Since) < longStart {
+				continue
+			}
+			w.Kind, w.Title, w.Text = "danger", title+" does not come to the end of its start", fmt.Sprintf("As long as that is so, %s.", without)
 		default:
 			continue
 		}
@@ -356,6 +382,9 @@ func (h *health) aboutUpdates(now time.Time) {
 		}
 		h.warn(w)
 	}
+	if !u.KeptSince.IsZero() {
+		add("warning", "Updates of "+some(u.Kept)+" are held back", "The first one has been waiting since "+u.KeptSince.UTC().Format("2 Jan 2006")+". Nobody installs them, not even if they are security updates, because somebody holds the package or because others would have to be removed for it. The page of the server says how to look at that.")
+	}
 	for _, source := range u.Sources {
 		name := originName(source.Name)
 		switch {
@@ -448,6 +477,9 @@ func some(names []string) string {
 
 // waitingUpdates counts the updates of a source.
 func waitingUpdates(u *api.UpdatesList, source string) string {
+	if u.Unknown != "" || u.Unmet {
+		return "How many there are is not known right now."
+	}
 	n := 0
 	for _, update := range u.Pending {
 		if update.Source == source {

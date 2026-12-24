@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -44,6 +45,9 @@ func TestServerPage(t *testing.T) {
 		t.Errorf("%s", page.text())
 	}
 	// Nobody can stop what lets people in.
+	p.services.Services[1].State = api.ServiceMissing
+	wantText(t, "a missing service", p.get("/server"), "Not installed", "Sites have no database. The setup installs it again", "sudo simple-panel setup")
+	p.services.Services[1].State = api.ServiceRuns
 	p.services.Services[1].Disabled = true
 	wantText(t, "a service that is off after a restart", p.get("/server"), "It does not start again with the server", "sudo systemctl enable mariadb.service")
 	forms := 0
@@ -150,7 +154,7 @@ func TestInstallingUpdates(t *testing.T) {
 	if wantText(t, "another list", res, "has changed since you have opened this page"); res.StatusCode != 409 {
 		t.Errorf("another list: %d", res.StatusCode)
 	}
-	p.updates.Unknown = "apt is still looking"
+	p.updates.Unknown = "Unmet dependencies"
 	if res := p.post("/server/updates/install", "source", api.SourceNginx, "list", list); res.StatusCode != 503 {
 		t.Errorf("no list: %d", res.StatusCode)
 	}
@@ -160,6 +164,33 @@ func TestInstallingUpdates(t *testing.T) {
 	}
 	if p.jobs() != jobs {
 		t.Error("something was queued")
+	}
+}
+
+// Apt needs a second or more after every change of packages.
+func TestAnInstallationWaitsForApt(t *testing.T) {
+	p := newServerPanel(t)
+	p.updates.Pending = []api.Update{{Name: "nginx", From: "1", To: "2", Source: api.SourceNginx}}
+	list := p.get("/server").form("/server/updates/install").Get("list")
+	asked, ready := 0, 3
+	p.mu.Lock()
+	agent := p.agent
+	p.mu.Unlock()
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpUpdatesList {
+			if asked++; asked < ready {
+				return api.UpdatesList{Unknown: "apt is still looking", Looking: true}, nil
+			}
+		}
+		return agent(op, req, progress)
+	})
+	if res := p.post("/server/updates/install", "source", api.SourceNginx, "list", list); res.StatusCode != 303 || asked != 3 {
+		t.Errorf("%d, asked %d times: %s", res.StatusCode, asked, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	asked, ready = 0, 1000
+	if res := p.post("/server/updates/install", "source", api.SourceNginx, "list", list); res.StatusCode != 503 || asked > maxLooks+2 {
+		t.Errorf("%d, asked %d times", res.StatusCode, asked)
 	}
 }
 

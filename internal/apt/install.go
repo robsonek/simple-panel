@@ -48,7 +48,8 @@ var packageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*[a-z0-9+.]$`)
 // if the packages cannot be installed.
 //
 // It never removes a package, which apt would do for one that breaks another: that may
-// be something of the owner. The error names them.
+// be something of the owner. The error names them. If it has to update something else that is
+// installed, p hears that, and apt then does just what was said.
 //
 // Cancelling ctx stops the wait, the update of the package lists and the
 // download. It does not stop dpkg: the Runner kills the whole process group of a
@@ -119,7 +120,7 @@ func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) er
 		}
 	}
 
-	install := func(run context.Context, extra ...string) error {
+	arguments := func(extra ...string) []string {
 		args := append([]string{"install", "-y", "--no-upgrade",
 			// A name is a name: no patterns, even if no package has it.
 			"-o", "APT::Cmd::Pattern-Only=true",
@@ -129,22 +130,45 @@ func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) er
 		if w.minimal {
 			args = append(args, "--no-install-recommends")
 		}
-		return w.repairing(ctx, run, r, lines, append(append(args, "--"), missing...))
+		return append(append(args, "--"), missing...)
 	}
 	list := strings.Join(missing, ", ")
 	w.p("Downloading packages")
-	if err := install(ctx, "--download-only"); err != nil {
+	if err := w.repairing(ctx, ctx, r, lines, arguments("--download-only")); err != nil {
 		if len(lines.removals) > 0 {
 			return fmt.Errorf("install %s: %w", list, lines.explain(err))
 		}
 		return fmt.Errorf("download %s: %w", list, err)
 	}
 	w.p("Installing " + list)
-	if err := install(context.WithoutCancel(ctx)); err != nil {
-		return fmt.Errorf("install %s: %w", list, err)
+	// Nobody has seen a list, but apt does no more than what is said here.
+	for attempt := 1; ; attempt++ {
+		plan, _, err := planOf(ctx, r, arguments("--no-remove"))
+		if err != nil {
+			return fmt.Errorf("install %s: %w", list, err)
+		}
+		var updated []string
+		for _, u := range plan {
+			if u.From != "" && u.From != u.To {
+				updated = append(updated, fmt.Sprintf("%s from %s to %s", u.Name, u.From, u.To))
+			}
+		}
+		if len(updated) > 0 {
+			w.p("Also updating what is there, because the new packages need it: " + strings.Join(updated, ", "))
+		}
+		err = w.guarded(plan, arguments(), func(args []string) error { return w.repairing(ctx, context.WithoutCancel(ctx), r, lines, args) })
+		if _, more := errors.AsType[*MoreNeededError](err); more && attempt < installAttempts {
+			continue // the lists of packages have changed since
+		}
+		if err != nil {
+			return fmt.Errorf("install %s: %w", list, err)
+		}
+		return nil
 	}
-	return nil
 }
+
+// installAttempts is how often an installation plans again if apt then wants something else.
+const installAttempts = 3
 
 func (w *waiter) remove(ctx context.Context, r sysrun.Runner, pkgs []string) error {
 	if err := checkPackageNames(pkgs); err != nil {
@@ -172,7 +196,7 @@ func (w *waiter) remove(ctx context.Context, r sysrun.Runner, pkgs []string) err
 }
 
 // repairing runs apt-get. If apt says that an earlier run was cut off, that is finished first,
-// see Finish. It updates nothing but what is half installed: nobody has chosen anything else.
+// see Finish. That installs again what is there and updates nothing, because nobody has chosen that.
 func (w *waiter) repairing(ctx, run context.Context, r sysrun.Runner, out *progressLines, args []string) error {
 	_, err := w.aptGet(ctx, run, r, out, args...)
 	var exit *sysrun.ExitError
@@ -188,7 +212,7 @@ func (w *waiter) repairing(ctx, run context.Context, r sysrun.Runner, out *progr
 	}
 	if err := w.finish(ctx, r, out, nil); err != nil {
 		if _, ok := errors.AsType[*MoreNeededError](err); ok {
-			return fmt.Errorf("an installation that was cut off has to be finished first, which needs updates that nobody has chosen. To install them, run on the server: sudo apt --fix-broken install. %w", err)
+			return fmt.Errorf("an installation that was cut off has to be finished first, which needs updates that nobody has chosen. The page Server lists them: choose \"Finish the installation\" there, or run on the server: sudo apt --fix-broken install. %w", err)
 		}
 		return fmt.Errorf("finish the interrupted installation: %w", err)
 	}

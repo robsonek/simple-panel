@@ -15,7 +15,11 @@ func TestHook(t *testing.T) {
 			t.Errorf("%s: exit %d, %q %q", name, code, out.String(), errOut.String())
 		}
 	}
-	for _, args := range [][]string{{"hook"}, {"hook", "pre-dpkg"}, {"hook", "post-dpkg", "x"}, {"hook", "cert-renewed", "x"}} {
+	// Apt installs nothing if this one fails.
+	if code := run([]string{"hook", "packages", t.TempDir()}, nil, io.Discard, io.Discard); code != 1 {
+		t.Errorf("nobody has said what may be installed: exit %d", code)
+	}
+	for _, args := range [][]string{{"hook"}, {"hook", "pre-dpkg"}, {"hook", "packages"}, {"hook", "post-dpkg", "x"}, {"hook", "cert-renewed", "x"}} {
 		if code := run(args, nil, io.Discard, io.Discard); code != 2 {
 			t.Errorf("%v: exit %d", args, code)
 		}

@@ -341,6 +341,56 @@ func TestPHPDoesNotRestartMariaDBDuringABackup(t *testing.T) {
 	if _, err := s.installPHP(t.Context(), version, quiet); err != nil || !touched() {
 		t.Errorf("without a backup: %v, %q", err, f.did)
 	}
+	// And none begins meanwhile.
+	asked := 0
+	install, remove := s.install, s.removePackages
+	s.install = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+		asked++
+		s.notUsable("while PHP is installed")
+		return install(ctx, r, p, pkgs...)
+	}
+	s.removePackages = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+		asked++
+		s.notUsable("while PHP is removed")
+		return remove(ctx, r, p, pkgs...)
+	}
+	_, installing := s.installPHP(t.Context(), version, quiet)
+	_, removing := s.removePHP(t.Context(), version, quiet)
+	if installing != nil || removing != nil || asked != 2 {
+		t.Errorf("%v, %v, asked %d times", installing, removing, asked)
+	}
+	if after, err := s.useMariaDB(t.Context(), time.Second); err != nil {
+		t.Errorf("afterwards: %v", err)
+	} else {
+		after()
+	}
+	// Nothing of MariaDB is half installed, so nobody has to wait.
+	f.broken = []string{"x"}
+	s.install = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error {
+		release, err := s.useMariaDB(t.Context(), time.Millisecond)
+		if err == nil {
+			release()
+		}
+		return err
+	}
+	if _, err := s.installPHP(t.Context(), version, quiet); err != nil {
+		t.Errorf("a backup waits for nothing: %v", err)
+	}
+}
+
+// What nobody has confirmed is not installed. The way to confirm it is on the page Server.
+func TestPHPThatNeedsMoreLeadsToThePageServer(t *testing.T) {
+	more := &apt.MoreNeededError{Updates: []apt.Update{{Name: "php-common", From: "95", To: "96"}}}
+	for name, prepare := range map[string]func(f *packages){
+		"to finish what was cut off": func(f *packages) { f.unmet, f.unfinished = true, more },
+		"for the installation":       func(f *packages) { f.fail = fmt.Errorf("install php8.5-fpm: %w", more) },
+	} {
+		s := newServer(t)
+		prepare(fakePackages(s))
+		if _, err := s.installPHP(t.Context(), phpVersion(t, "8.5"), quiet); err == nil || !strings.Contains(err.Error(), "php-common 96") || !strings.Contains(err.Error(), "page Server") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }
 
 // The removal gives the lock of the sites back after a while, but goes on.

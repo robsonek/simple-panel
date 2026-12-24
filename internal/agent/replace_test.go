@@ -54,6 +54,7 @@ var mayReplace = map[string]string{
 	"agent.ensureLink: writes":       "the php of a site, and the mask that keeps systemd from running programs of a site outside of its sandbox",
 	"agent.SetUpRemote: writes":      "keys and addresses of the remote backups",
 	"agent.acquireAs: writes":        "a lock",
+	"agent.lockPackages: writes":     "the lock of apt and dpkg",
 	"agent.backUpPanel: writes":      "a copy for a backup",
 	"agent.dumpDatabase: writes":     "a copy for a backup",
 	"agent.exchangePaths: writes":    "the directories of a site, during a restore",
@@ -68,6 +69,9 @@ var mayReplace = map[string]string{
 	"setup.newGatePassword: writes":  "a password",
 	"setup.changeSSH: writes":        "SSH, by a command of root, with a test that he still gets in",
 	"setup.Lock: writes":             "a lock",
+	"apt.guarded: writes":            "what apt may do, for the hook",
+	"apt.CheckPlan: writes":          "what apt wanted besides, for whoever has started it",
+	"apt.ensureRepo: writes":         "the key and the source of a repository, by the setup and before PHP is installed. There is no record of them; the page Server says if one is not as the panel writes it, and that the setup puts it back",
 	"main.lockSocket: writes":        "a lock",
 	"main.open: writes":              "a terminal",
 	"main.openTerminal: writes":      "a terminal",
@@ -75,7 +79,7 @@ var mayReplace = map[string]string{
 
 func TestWhoMayReplaceAFile(t *testing.T) {
 	found := map[string]bool{}
-	for name, dir := range map[string]string{"agent": ".", "setup": "../setup", "main": "../../cmd/simple-panel"} {
+	for name, dir := range map[string]string{"agent": ".", "setup": "../setup", "apt": "../apt", "main": "../../cmd/simple-panel"} {
 		fset := token.NewFileSet()
 		paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil || len(paths) == 0 {

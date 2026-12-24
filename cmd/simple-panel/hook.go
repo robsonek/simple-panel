@@ -8,6 +8,7 @@ import (
 	"time"
 
 	operations "github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -24,8 +25,16 @@ const (
 // hookCommand runs "hook post-dpkg", which apt calls after dpkg, see
 // packaging/99simple-panel-apt, "hook refresh", which the timer that it arms
 // starts, and "hook cert-renewed", which certbot calls after a renewal. The first
-// two only fail if the call is wrong: apt must go on.
+// two only fail if the call is wrong: apt must go on. "hook packages DIR" is the opposite: apt
+// calls it in an installation from the panel, and installs nothing if it fails.
 func hookCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 2 && args[0] == "packages" {
+		if err := apt.CheckPlan(os.Stdin, args[1]); err != nil {
+			fmt.Fprintln(stderr, "simple-panel:", err)
+			return 1
+		}
+		return 0
+	}
 	if len(args) != 1 || args[0] != "post-dpkg" && args[0] != "refresh" && args[0] != "cert-renewed" {
 		fmt.Fprintln(stderr, usage)
 		return 2

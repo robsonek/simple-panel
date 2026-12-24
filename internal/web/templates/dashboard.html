@@ -16,9 +16,11 @@
       <div><dt>Memory</dt><dd>{{template "memory" .}}</dd></div>
       {{range .Disks}}<div><dt>Disk {{.Path}}</dt><dd>{{template "disk" .}}</dd></div>
       {{end}}
+      {{range .UnknownDisks}}<div><dt>Disk with {{.}}</dt><dd>Not known: it does not answer as it should</dd></div>
+      {{end}}
       {{- end}}
       {{if .Backups}}<div><dt>Last backup</dt><dd>{{if .Backup.IsZero}}None yet{{else}}{{template "time" .Backup}}{{end}}</dd></div>{{end}}
-      {{with .Updates}}<div><dt>Updates</dt><dd>{{if .Unknown}}Not known{{else if .Pending}}<a href="/server#updates-title">{{len .Pending}} pending</a>{{else}}None pending{{end}}</dd></div>{{end}}
+      {{with .Updates}}<div><dt>Updates</dt><dd>{{if or .Unknown .Unmet .Tried.IsZero}}Not known{{else if .Pending}}<a href="/server#updates-title">{{len .Pending}} pending</a>{{else}}None pending{{end}}</dd></div>{{end}}
     </dl>
   </div>
 </section>

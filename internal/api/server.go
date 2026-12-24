@@ -56,9 +56,12 @@ type ServerStatus struct {
 	MemoryMB int // RAM of the server, 0 if it is not known
 
 	FreeMB int        // of MemoryMB, what programs can still have
-	Load   [3]float64 // within the last 1, 5 and 15 minutes
+	Load   [3]float64 // within the last 1, 5 and 15 minutes, below 0 if it is not known
 	CPUs   int
 	Disks  []Disk // those that sites, databases and the system are on
+	// UnknownDisks are directories whose disk does not answer as it should. If Disks is empty as
+	// well, nothing is known about any.
+	UnknownDisks []string
 
 	// Boot changes with every start of the system, which was at Started.
 	Boot    string
@@ -147,6 +150,9 @@ type ServiceState struct {
 	Since time.Time // when it came into this state, zero if that is not known
 	// Disabled: it runs, but does not start again with the server.
 	Disabled bool
+	// Instead is the package that somebody has installed in place of a missing one, or "". Only
+	// cron can be replaced: others of Debian read the same files.
+	Instead string
 }
 
 // ServiceList has the services of the server and those of enabled PHP sites.
@@ -205,9 +211,12 @@ type Update struct {
 type UpdatesList struct {
 	Pending []Update
 	Unknown string // why Pending is not known, or ""
+	Looking bool   // it is only not known yet
 	// Kept are packages with an update that is not installed, because somebody holds the
 	// package or because others would have to be removed for it.
 	Kept []string
+	// KeptSince is since when one of them has been waiting, if that is longer than OverdueAfter.
+	KeptSince time.Time
 	// Unfinished are packages that dpkg has only partly, and Unmet says that the versions of
 	// installed packages do not go together. Both come from an installation that was cut off, and
 	// as long as there is an Unmet, Pending is not known and nothing else can be installed.
@@ -215,6 +224,8 @@ type UpdatesList struct {
 	Unfinished []string
 	Unmet      bool
 	Repair     []Update
+	// RepairProblem is why it is not known what the repair needs, or "".
+	RepairProblem string
 	// Busy: packages are being installed or removed right now, so the rest is about to change.
 	Busy bool
 	// Script is what these packages run right now, or nil if that is not known.

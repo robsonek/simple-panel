@@ -1,13 +1,16 @@
 package agent
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
-	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +19,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -34,6 +38,7 @@ const (
 	updatesLog     = updatesDir + "/run.log" // a line per message
 
 	updatesUnit = "simple-panel-updates.service"
+	updatesLock = "/run/simple-panel-updates.lock" // for updatesState
 
 	// updatesEvery is how often the lists of packages are read, and keysEvery how often the
 	// keys of the repositories are looked at. retryEvery is the time after a failure.
@@ -96,8 +101,9 @@ type updatesRecord struct {
 	Tried     time.Time
 	Problems  []api.SourceProblem
 
-	// Security is since when security updates of Debian have been pending, by package.
-	Security map[string]time.Time
+	// Security is since when security updates of Debian have been pending, and Kept since when
+	// updates have been held back, by package.
+	Security, Kept map[string]time.Time
 
 	Keys        time.Time // when the keys were last looked at
 	KeyProblems []api.SourceProblem
@@ -189,8 +195,9 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		record.Keys, record.KeyProblems, record.OldKeys = a.now().UTC(), problems, old
-		if err := a.saveUpdates(record); err != nil {
+		if err := a.changeUpdates(func(record *updatesRecord) {
+			record.Keys, record.KeyProblems, record.OldKeys = a.now().UTC(), problems, old
+		}); err != nil {
 			return err
 		}
 	}
@@ -199,7 +206,7 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 		every = retryEvery
 	}
 	if a.due(record.Tried, every) {
-		if err := a.refreshUpdates(ctx, repos, record); errors.Is(err, apt.ErrLocked) {
+		if err := a.refreshUpdates(ctx, repos); errors.Is(err, apt.ErrLocked) {
 			slog.Info("looking for updates later, because another program reads the lists of packages")
 		} else if err != nil {
 			return err
@@ -213,31 +220,32 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 	if pending.Unmet {
 		return nil // nobody knows what is pending
 	}
-	return a.noteSecurity(pending)
+	return a.noteWaiting(pending)
 }
 
-// noteSecurity remembers since when security updates of Debian have been pending.
-func (a *Agent) noteSecurity(pending apt.Pending) error {
-	record, err := a.loadUpdates()
-	if err != nil {
-		return err
-	}
-	since := map[string]time.Time{}
+// noteWaiting remembers since when security updates of Debian have been pending, and since when
+// others have been held back.
+func (a *Agent) noteWaiting(pending apt.Pending) error {
+	var security []string
 	for _, u := range pending.Updates {
-		if u.Source != apt.SourceSecurity {
-			continue
+		if u.Source == apt.SourceSecurity {
+			security = append(security, u.Name)
 		}
-		first, ok := record.Security[u.Name]
-		if now := a.now().UTC(); !ok || first.After(now) {
-			first = now
+	}
+	return a.changeUpdates(func(record *updatesRecord) {
+		note := func(before map[string]time.Time, names []string) map[string]time.Time {
+			since := map[string]time.Time{}
+			for _, name := range names {
+				first, ok := before[name]
+				if now := a.now().UTC(); !ok || first.After(now) {
+					first = now
+				}
+				since[name] = first
+			}
+			return since
 		}
-		since[u.Name] = first
-	}
-	if maps.Equal(since, record.Security) {
-		return nil
-	}
-	record.Security = since
-	return a.saveUpdates(record)
+		record.Security, record.Kept = note(record.Security, security), note(record.Kept, pending.Kept)
+	})
 }
 
 // renewKeys calls RenewRepo for the repositories of the setup. One whose files somebody has
@@ -268,7 +276,7 @@ func (a *Agent) renewKeys(ctx context.Context) (problems []api.SourceProblem, ol
 	return problems, old, nil
 }
 
-func (a *Agent) refreshUpdates(ctx context.Context, repos []apt.Repo, record updatesRecord) error {
+func (a *Agent) refreshUpdates(ctx context.Context, repos []apt.Repo) error {
 	problems, err := a.packages.refresh(ctx, a.run, repos)
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -279,15 +287,16 @@ func (a *Agent) refreshUpdates(ctx context.Context, repos []apt.Repo, record upd
 	if err != nil {
 		problems = []apt.Problem{{Message: tail(err.Error())}}
 	}
-	record.Tried, record.Problems = a.now().UTC(), nil
-	for _, problem := range problems {
-		slog.Warn("a list of packages cannot be read", "source", problem.Source, "reason", problem.Message)
-		record.Problems = append(record.Problems, api.SourceProblem(problem))
-	}
-	if len(problems) == 0 {
-		record.Refreshed = record.Tried
-	}
-	return a.saveUpdates(record)
+	return a.changeUpdates(func(record *updatesRecord) {
+		record.Tried, record.Problems = a.now().UTC(), nil
+		for _, problem := range problems {
+			slog.Warn("a list of packages cannot be read", "source", problem.Source, "reason", problem.Message)
+			record.Problems = append(record.Problems, api.SourceProblem(problem))
+		}
+		if len(problems) == 0 {
+			record.Refreshed = record.Tried
+		}
+	})
 }
 
 func (a *Agent) loadUpdates() (record updatesRecord, err error) {
@@ -295,7 +304,26 @@ func (a *Agent) loadUpdates() (record updatesRecord, err error) {
 	return record, err
 }
 
-func (a *Agent) saveUpdates(record updatesRecord) error {
+// changeUpdates changes what is remembered. An installation is another process than the agent, and
+// both do that.
+func (a *Agent) changeUpdates(change func(*updatesRecord)) error {
+	release, err := a.acquireWithin(context.Background(), updatesLock, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	defer release()
+	record, err := a.loadUpdates()
+	if err != nil {
+		return err
+	}
+	before, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	change(&record)
+	if after, err := json.Marshal(record); err != nil || bytes.Equal(after, before) {
+		return err // the loop asks every few minutes, and mostly nothing has changed
+	}
 	if err := a.ensureDir(updatesDir, 0o700, 0, 0); err != nil {
 		return err
 	}
@@ -313,17 +341,56 @@ type pendingUpdates struct {
 	err     error         // of the last question
 }
 
+// aptFiles are what the answer of apt depends on, besides the state of dpkg and aptLists: files, and
+// directories with everything that is in them. An editor may change a file in place, which leaves the
+// time of its directory as it is.
+var aptFiles = []string{
+	"/etc/apt/apt.conf", "/etc/apt/apt.conf.d", "/etc/apt/preferences", "/etc/apt/preferences.d", "/etc/apt/sources.list", "/etc/apt/sources.list.d",
+	"/var/lib/apt/extended_states", "/var/lib/dpkg/updates", "/var/lib/dpkg/arch",
+}
+
+// aptLists has the lists of packages. Only apt writes there, and every time that it looks for updates
+// it moves files that are the same as before. So only their times and sizes count, which it takes over
+// from the repository.
+const aptLists = "/var/lib/apt/lists"
+
 // updatesStamp changes with whatever changes the answer.
 func (a *Agent) updatesStamp() string {
-	stamp := a.packagesStamp()
-	for _, path := range []string{"/var/lib/apt/lists", "/etc/apt/sources.list", "/etc/apt/sources.list.d", "/etc/apt/preferences", "/etc/apt/preferences.d"} {
-		if info, err := os.Stat(a.at(path)); err == nil {
-			stamp += fmt.Sprintf(" %d", info.ModTime().UnixNano())
-		} else {
-			stamp += " -"
+	var b strings.Builder
+	b.WriteString(a.packagesStamp())
+	add := func(path string, info fs.FileInfo, err error) {
+		if err != nil {
+			fmt.Fprintf(&b, "\n%s: %v", path, err)
+			return
+		}
+		fmt.Fprintf(&b, "\n%s %d %d", path, info.Size(), info.ModTime().UnixNano())
+	}
+	// Unlike the other time, nobody can set the one of the last change back.
+	exactly := func(path string) {
+		info, err := os.Stat(path) // where a link leads
+		add(path, info, err)
+		if changed, err := sshd.Changed(path); err == nil {
+			fmt.Fprintf(&b, " %d", changed.Unix())
 		}
 	}
-	return stamp
+	for _, path := range aptFiles {
+		exactly(a.at(path))
+		entries, _ := os.ReadDir(a.at(path)) // none if it is a file
+		for _, entry := range entries {
+			exactly(a.at(filepath.Join(path, entry.Name())))
+		}
+	}
+	entries, err := os.ReadDir(a.at(aptLists))
+	if err != nil {
+		add(aptLists, nil, err)
+	}
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && entry.Name() != "lock" {
+			info, err := entry.Info()
+			add(entry.Name(), info, err)
+		}
+	}
+	return b.String()
 }
 
 // findPending returns what is pending. If ctx ends first, the question goes on, and the next
@@ -400,7 +467,7 @@ func (a *Agent) listUpdates(ctx context.Context, _ struct{}, _ rpc.Progress) (ap
 	for _, path := range packageLocks {
 		locked, err := a.locked(path)
 		if err != nil {
-			slog.Warn("cannot tell whether a package manager works", "error", err)
+			return list, rpc.Failed("it cannot be told whether packages are being installed", err)
 		}
 		list.Busy = list.Busy || locked
 	}
@@ -431,14 +498,20 @@ func (a *Agent) listUpdates(ctx context.Context, _ struct{}, _ rpc.Progress) (ap
 	switch {
 	case unknown == nil:
 	case look.Err() != nil:
-		list.Unknown = "apt is still looking for them. Load this page again in a moment"
+		list.Unknown, list.Looking = "apt is still looking for them. Load this page again in a moment", true
 	default:
 		slog.Error("cannot tell which updates are pending", "error", unknown)
 		list.Unknown = tail(unknown.Error())
 	}
 	list.Kept = pending.Kept
+	for _, name := range pending.Kept {
+		since, ok := record.Kept[name]
+		if ok && a.now().Sub(since) > api.OverdueAfter && (list.KeptSince.IsZero() || since.Before(list.KeptSince)) {
+			list.KeptSince = since
+		}
+	}
 	if !list.Busy {
-		list.Unmet = pending.Unmet
+		list.Unmet, list.RepairProblem = pending.Unmet, pending.RepairProblem
 		for _, u := range pending.Repair {
 			list.Repair = append(list.Repair, api.Update(u))
 		}
@@ -756,14 +829,9 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 	}
 	if len(run.Sources) > 0 {
 		p("Updating package lists")
-		record, err := a.loadUpdates()
-		if err != nil {
-			return err
-		}
-		if err := a.refreshUpdates(ctx, repos, record); errors.Is(err, apt.ErrLocked) {
+		var record updatesRecord
+		if err := a.refreshUpdates(ctx, repos); errors.Is(err, apt.ErrLocked) {
 			p("Warning: another program has been reading the lists of packages for long. Installing what the present ones offer")
-			// What was wrong before was said before.
-			record.Problems = nil
 		} else if err != nil {
 			return err
 		} else if record, err = a.loadUpdates(); err != nil {
@@ -782,7 +850,7 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 		})
 	}
 	// Maybe this installation itself was cut off, between packages that need each other.
-	if err := a.finishPackages(ctx, listed, p); err != nil {
+	if err := a.finishPackages(ctx, run.Sources, listed, p); err != nil {
 		return err
 	}
 	if len(run.Sources) == 0 {
@@ -792,6 +860,9 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 	pending, err := a.packages.pending(ctx, a.run, repos)
 	if err != nil {
 		return err
+	}
+	if pending.Unmet {
+		return rpc.Conflict("Nothing was installed, because the versions of some packages do not go together any more. Choose \"Finish the installation\" on the page Server first")
 	}
 	var chosen, since []apt.Update
 	for _, u := range pending.Updates {
@@ -820,9 +891,11 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 	for _, u := range chosen {
 		names = append(names, u.Name)
 	}
-	if err := a.sparesMariaDB(ctx, names...); err != nil {
+	release, listed, err := a.sparesMariaDB(ctx, names, listed)
+	if err != nil {
 		return err
 	}
+	release() // the download comes first
 	run.Updates = chosen
 	if err := a.saveUpdatesRun(run); err != nil {
 		return err
@@ -834,10 +907,15 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 			p(fmt.Sprintf("Update: %s from %s to %s", u.Name, u.From, u.To))
 		}
 	}
+	release = func() {}
 	err = a.packages.upgrade(ctx, a.run, p, chosen, listed, func(automatic []string) error {
+		if release, _, err = a.sparesMariaDB(ctx, names, nil); err != nil {
+			return err
+		}
 		run.Automatic = automatic
 		return a.saveUpdatesRun(run)
 	})
+	release()
 	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
 		return rpc.Conflict("Nothing was installed, because these updates need others that were not chosen: " + versions(more.Updates) + ". " + again + ", and install them together")
 	}
@@ -857,9 +935,10 @@ func (a *Agent) cutOff(ctx context.Context) (bool, error) {
 	return a.packages.unmet(ctx, a.run)
 }
 
-// finishPackages finishes what an installation has left that was cut off. It updates nothing that
-// is not listed, besides what is half installed.
-func (a *Agent) finishPackages(ctx context.Context, listed []apt.Update, p rpc.Progress) error {
+// finishPackages finishes what an installation has left that was cut off. It installs nothing that
+// is not listed, besides what is there already. sources are those that were chosen, or none if this
+// is all that somebody has asked for.
+func (a *Agent) finishPackages(ctx context.Context, sources []string, listed []apt.Update, p rpc.Progress) error {
 	if left, err := a.cutOff(ctx); err != nil || !left {
 		return err
 	}
@@ -869,11 +948,15 @@ func (a *Agent) finishPackages(ctx context.Context, listed []apt.Update, p rpc.P
 	}
 	names := slices.Clone(broken)
 	for _, u := range listed {
-		names = append(names, u.Name)
+		if len(sources) == 0 || slices.Contains(sources, u.Source) {
+			names = append(names, u.Name)
+		}
 	}
-	if err := a.sparesMariaDB(ctx, names...); err != nil {
+	release, listed, err := a.sparesMariaDB(ctx, names, listed)
+	if err != nil {
 		return err
 	}
+	defer release()
 	if len(broken) > 0 {
 		p("Finishing what an earlier installation has left: " + strings.Join(broken, ", "))
 	} else {
@@ -889,20 +972,29 @@ func (a *Agent) finishPackages(ctx context.Context, listed []apt.Update, p rpc.P
 	return nil
 }
 
-// sparesMariaDB returns an error if work on these packages restarts MariaDB in the middle of a backup
-// or a restore.
-func (a *Agent) sparesMariaDB(ctx context.Context, packages ...string) error {
-	if !slices.ContainsFunc(packages, ofMariaDB) {
-		return nil
+// sparesMariaDB keeps the packages of MariaDB from restarting it in the middle of a backup or a
+// restore. names are the packages that are worked on. If those of MariaDB are among them, nobody can
+// begin a backup or a restore that needs it until release is called, and if one is running, that is
+// an error. Otherwise those of MariaDB are not among allowed, which are the others of listed.
+func (a *Agent) sparesMariaDB(ctx context.Context, names []string, listed []apt.Update) (release func(), allowed []apt.Update, err error) {
+	if !slices.ContainsFunc(names, ofMariaDB) {
+		allowed = slices.DeleteFunc(slices.Clone(listed), func(u apt.Update) bool { return ofMariaDB(u.Name) })
+		return func() {}, allowed, nil
 	}
-	what, err := a.backupWork(ctx)
+	release, what, err := a.holdMariaDB(ctx)
+	if err == nil && what == "" {
+		what, err = a.backupWork(ctx)
+	}
+	if err == nil && what == "" {
+		return release, listed, nil
+	}
+	if release != nil {
+		release()
+	}
 	if err != nil {
-		return rpc.Failed("it cannot be told whether something needs MariaDB right now, so nothing was installed", err)
+		return func() {}, nil, rpc.Failed("it cannot be told whether something needs MariaDB right now, so nothing was installed", err)
 	}
-	if what != "" {
-		return rpc.Conflict("Nothing was installed, because " + what + ", which needs MariaDB, and its packages restart it. Try again once that has ended, or install the others alone")
-	}
-	return nil
+	return func() {}, nil, rpc.Conflict("Nothing was installed, because " + what + ", which needs MariaDB, and its packages restart it. Try again once that has ended, or install the others alone")
 }
 
 func ofMariaDB(name string) bool { return strings.HasPrefix(name, "mariadb-") }

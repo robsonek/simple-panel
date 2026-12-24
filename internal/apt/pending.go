@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"regexp"
 	"slices"
@@ -51,6 +50,8 @@ type Pending struct {
 	// Repair are the updates and new packages that Finish needs, besides installing again what is
 	// there.
 	Repair []Update
+	// RepairProblem is why that is not known, or "".
+	RepairProblem string
 }
 
 var (
@@ -96,8 +97,8 @@ func FindPending(ctx context.Context, r sysrun.Runner, repos []Repo) (Pending, e
 		return Pending{}, fmt.Errorf("the versions of installed packages do not go together, and apt cannot put that right by itself: %w", err)
 	}
 	if err != nil {
-		slog.Warn("cannot tell what half installed packages need", "error", err)
-		return p, nil // Finish says it as well
+		p.RepairProblem = shorten(err.Error())
+		return p, nil
 	}
 	p.Repair = plan
 	return p, nil
@@ -320,17 +321,16 @@ func planOf(ctx context.Context, r sysrun.Runner, args []string) (updates []Upda
 	return plan.Updates, labels, nil
 }
 
-// onlyThese returns a MoreNeededError if a plan has something that is not allowed. Nobody else may
-// work with packages between the plan and the real run.
-func onlyThese(plan []Update, allowed func(Update) bool) error {
-	if more := slices.DeleteFunc(slices.Clone(plan), allowed); len(more) > 0 {
+// onlyThese returns a MoreNeededError if a plan has something that is not listed with this version.
+// What is there already in the same version may be installed again.
+func onlyThese(plan, listed []Update) error {
+	more := slices.DeleteFunc(slices.Clone(plan), func(u Update) bool {
+		return u.From == u.To || slices.ContainsFunc(listed, func(l Update) bool { return l.Name == u.Name && l.To == u.To })
+	})
+	if len(more) > 0 {
 		return &MoreNeededError{more}
 	}
 	return nil
-}
-
-func isIn(listed []Update, u Update) bool {
-	return slices.ContainsFunc(listed, func(l Update) bool { return l.Name == u.Name && l.To == u.To })
 }
 
 // Upgrade installs exactly these updates, and what they newly need. If apt would also have to
@@ -369,11 +369,8 @@ func Upgrade(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, list
 		}, extra...)
 		return append(append(args, "--"), install...)
 	}
-	run := func(run context.Context, extra ...string) error {
-		return w.repairing(ctx, run, r, lines, args(extra...))
-	}
 	w.p("Downloading packages")
-	if err := run(ctx, "--download-only"); err != nil {
+	if err := w.repairing(ctx, ctx, r, lines, args("--download-only")); err != nil {
 		if len(lines.removals) > 0 {
 			return lines.explain(err)
 		}
@@ -383,7 +380,7 @@ func Upgrade(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, list
 	if err != nil {
 		return err
 	}
-	if err := onlyThese(plan, func(u Update) bool { return isIn(listed, u) }); err != nil {
+	if err := onlyThese(plan, listed); err != nil {
 		return err
 	}
 	// To name a package makes it one that was installed by hand, which would then stay for ever.
@@ -395,9 +392,12 @@ func Upgrade(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, list
 	if err := remember(automatic); err != nil {
 		return err
 	}
-	failed := run(context.WithoutCancel(ctx))
+	failed := w.guarded(listed, args(), func(args []string) error { return w.repairing(ctx, context.WithoutCancel(ctx), r, lines, args) })
 	done := context.WithoutCancel(ctx)
 	marked := MarkAutomatic(done, r, automatic)
+	if _, ok := errors.AsType[*MoreNeededError](failed); ok {
+		return errors.Join(failed, marked)
+	}
 	left, err := notUpgraded(done, r, updates)
 	switch {
 	case err != nil:
