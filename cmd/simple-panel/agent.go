@@ -67,13 +67,14 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	background.Go(func() { a.ReserveTargets(ctx) })
 	background.Go(func() {
 		a.UpdateSSH(ctx) // first, because it closes what must not be open
-		if !a.RenewFiles(ctx) {
+		background.Go(func() { a.WatchSSH(ctx) })
+		// To undo a restore applies the site, for which nginx has to be up to date. But it does
+		// not wait for all other sites.
+		if !a.RenewFilesAnd(ctx, func() { background.Go(func() { a.KeepRestores(ctx) }) }) {
 			background.Go(func() { a.KeepFiles(ctx) })
 		}
 		a.ShareConnections(ctx)
-		background.Go(func() { a.WatchSSH(ctx) })
 		background.Go(func() { a.KeepCloudflare(ctx) })
-		background.Go(func() { a.KeepRestores(ctx) })
 		background.Go(func() { a.KeepUpdates(ctx) })
 		a.KeepCertificates(ctx)
 	})
@@ -81,6 +82,7 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	err = server.Serve(ctx, ln)
 	cancel()
 	background.Wait()
+	a.WaitForPackages()
 	log.Info("stopped")
 	return err
 }

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"maps"
 	"os"
 	"slices"
@@ -328,4 +329,104 @@ func TestAnInterruptedRenewalIsFinished(t *testing.T) {
 		}
 	}
 
+}
+
+// A site that takes away the mode of its log keeps PHP from starting. That must not keep it from
+// getting a stricter sandbox.
+func TestASiteCannotKeepItsOldSandbox(t *testing.T) {
+	shop := phpSite(t, "shop.test")
+	s := installed(t, shop)
+	unit, log := servicePath(shop.User.String()), phpLog(shop.Domain)
+	want := s.read(unit)
+	s.outdate(unit)
+	if err := os.Chmod(s.at(log), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	s.before = func(line string) {
+		if !strings.Contains(line, "php-fpm8.3 --test") {
+			return
+		}
+		if info, err := os.Stat(s.at(log)); err != nil || info.Mode().Perm() != phpLogMode {
+			t.Errorf("PHP cannot write to its log: %v, %v", info, err)
+		}
+	}
+	if !s.RenewFiles(t.Context()) || s.read(unit) != want {
+		t.Errorf("%+v", s.renewal)
+	}
+}
+
+// One site about which nobody can find out anything is no reason to leave the others and nginx
+// itself with the files of an earlier version.
+func TestOneUnreadableSiteHoldsUpNothingElse(t *testing.T) {
+	for name, damage := range map[string]func(s *server, spec api.SiteSpec){
+		"its hashes": func(s *server, spec api.SiteSpec) {
+			path := s.at(writtenPath(vhostPath(spec.Domain)))
+			if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o700)); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"its settings": func(s *server, spec api.SiteSpec) { s.write(specPath(spec.Domain), "{") },
+		"its restore":  func(s *server, spec api.SiteSpec) { s.write(journalDir(spec.Domain)+"/"+journalFile, "{") },
+	} {
+		shop, blog := phpSite(t, "shop.test"), phpSite(t, "blog.test")
+		s := installed(t, shop, blog)
+		files := []string{nginxConf, PanelVhost, vhostPath(blog.Domain), poolPath(blog.User.String())}
+		var want []string
+		for _, path := range files {
+			want = append(want, s.read(path))
+		}
+		s.outdate(append(files, vhostPath(shop.Domain))...)
+		damage(s, shop)
+		if s.RenewFiles(t.Context()) {
+			t.Errorf("%s: it counts as done", name)
+		}
+		for i, path := range files {
+			if s.read(path) != want[i] {
+				t.Errorf("%s: %s is still old", name, path)
+			}
+		}
+		if problems := strings.Join(s.listed().Problems, "\n"); !strings.Contains(problems, "shop.test") && !strings.Contains(problems, specPath(shop.Domain)) {
+			t.Errorf("%s: the page does not name the site: %q", name, problems)
+		}
+	}
+}
+
+// What was cut off, such as a restore, is finished once nginx is up to date, but before the many
+// sites are.
+func TestOthersBeginBetweenTheServerAndTheSites(t *testing.T) {
+	shop := phpSite(t, "shop.test")
+	s := installed(t, shop)
+	want, pool := s.read(nginxConf), poolPath(shop.User.String())
+	s.outdate(nginxConf, pool)
+	old := s.read(pool)
+	calls := 0
+	begin := func() {
+		calls++
+		if s.read(nginxConf) != want {
+			t.Error("nginx is not up to date")
+		}
+		if s.read(pool) != old {
+			t.Error("the sites came first")
+		}
+	}
+	if !s.RenewFilesAnd(t.Context(), begin) || calls != 1 {
+		t.Errorf("called %d times, %+v", calls, s.renewal)
+	}
+	// Nor may anything keep them from beginning at all.
+	for name, prepare := range map[string]func(){
+		"the setup has not ended": func() { s.write(SetupPath, `{"Finished": false}`) },
+		"a damaged record":        func() { s.write(SetupPath, "{") },
+		"a panic": func() {
+			s.write(SetupPath, `{"Finished": true}`)
+			s.outdate(nginxConf)
+			s.before = func(string) { panic("oh") }
+		},
+	} {
+		calls = 0
+		prepare()
+		if s.RenewFilesAnd(t.Context(), func() { calls++ }); calls != 1 {
+			t.Errorf("%s: called %d times", name, calls)
+		}
+		s.before = nil
+	}
 }

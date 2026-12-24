@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -71,6 +72,15 @@ func (a *Agent) KeepFiles(ctx context.Context) {
 // RenewFiles does that once and reports whether everything is up to date, apart from what
 // somebody has changed.
 func (a *Agent) RenewFiles(ctx context.Context) (done bool) {
+	return a.RenewFilesAnd(ctx, func() {})
+}
+
+// RenewFilesAnd is RenewFiles, and calls server once the files are done that no single site has,
+// whatever came of them. From then on others can apply sites: their virtual hosts need what is in
+// the main configuration of nginx. The sites themselves can take long.
+func (a *Agent) RenewFilesAnd(ctx context.Context, server func()) (done bool) {
+	ready := sync.OnceFunc(server)
+	defer ready()
 	defer func() {
 		if v := recover(); v != nil { // it must not end the agent
 			slog.Error("files of an earlier version stay: panic", "panic", v)
@@ -86,6 +96,7 @@ func (a *Agent) RenewFiles(ctx context.Context) (done bool) {
 		r.add("the record of the setup", err)
 	} else {
 		a.renewServer(gently(ctx), r)
+		ready()
 		a.renewSites(gently(ctx), r)
 	}
 	if ctx.Err() != nil {
@@ -215,6 +226,10 @@ func (a *Agent) renewHook(ctx context.Context) error {
 // the sites, all at once, so that nginx reads them only once. If it refuses that, it gets the
 // first two alone, and the sites follow one by one. nginx is not started by this. The caller has
 // changeLock.
+//
+// The pools and units of the sites follow later, one site after the other, and some may fail. So
+// a new version must not change something here that both name, such as the path of a socket,
+// without having the old name work as well.
 func (a *Agent) renewNginx(ctx context.Context) (changed bool, err error) {
 	// This version may need some that the setup of an earlier one did not make.
 	if err := a.ensureBaseDirs(); err != nil {
@@ -232,8 +247,8 @@ func (a *Agent) renewNginx(ctx context.Context) (changed bool, err error) {
 		}
 	}
 	sites, err := a.staleHosts()
-	if err != nil {
-		return false, err
+	if err != nil { // renewSites reports it with the site; the others must not wait for that one
+		slog.Error("the virtual hosts of some sites cannot be compared", "error", err)
 	}
 	changed, err = a.changeNginxServer(ctx, append(slices.Clone(base), sites...))
 	if err == nil || len(sites) == 0 || ctx.Err() != nil {
@@ -384,6 +399,11 @@ func (a *Agent) renewSite(ctx context.Context, domain ident.Domain) error {
 	}
 	// With its marker, so that the next start knows who has left the site unfinished.
 	return a.once(renewMarker(domain), true, func() error {
+		// The site can have taken away the mode of its log, and then PHP does not start. It must
+		// not get out of a stricter sandbox that way.
+		if err := a.ensureSiteDirs(spec, uid); err != nil {
+			return err
+		}
 		if err := a.configure(ctx, spec, uid, func(string) {}); err != nil {
 			return err
 		}
@@ -530,6 +550,9 @@ func (a *Agent) listFiles(ctx context.Context, _ struct{}, _ rpc.Progress) (api.
 			list.Changed = append(list.Changed, f.path)
 		}
 		stale = stale || same
+	}
+	if err := a.eachSpec(func(api.SiteSpec) {}); err != nil {
+		stale = true // renewSites cannot get at a site
 	}
 	a.mu.Lock()
 	last := a.renewal // nobody changes one that is there
