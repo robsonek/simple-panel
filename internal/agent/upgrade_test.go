@@ -387,6 +387,21 @@ func TestRefreshReportsWhatItCannotDo(t *testing.T) {
 	}
 }
 
+// Without an answer of dpkg it is not known whether everything is ready.
+func TestRefreshWaitsIfItCannotAskDpkg(t *testing.T) {
+	s := upgraded(t)
+	s.process("sp-fpm-a.service", 11, replaced)
+	s.hang = func(line string) bool { return strings.Contains(line, "dpkg-query") }
+	did, reported := s.refresh()
+	wantCalls(t, did, []string{armed})
+	if got := strings.Join(reported, "\n"); !strings.Contains(got, "error: ") || !strings.Contains(got, "it is not known whether dpkg has finished") {
+		t.Errorf("reported %q", reported)
+	}
+	s.hang = nil
+	did, _ = s.refresh()
+	wantCalls(t, restarts(did), []string{"try-restart sp-fpm-a.service"})
+}
+
 // refreshWithin is refresh, which must not need more than a few seconds.
 func (s *server) refreshWithin() (did, reported []string) {
 	s.t.Helper()
@@ -626,6 +641,45 @@ func TestRefreshGoesOnAfterItsDeadline(t *testing.T) {
 	}
 	if ok, _ := s.exists(triedFile); ok {
 		t.Error("the next upgrade would not begin anew")
+	}
+}
+
+// That the time is over says nothing about what was being tested. It is tested again.
+func TestRefreshTakesTheEndOfItsTimeForNoAnswer(t *testing.T) {
+	for name, test := range map[string]string{
+		"a version of PHP": "php-fpm8.3 --test --fpm-config /run/", "the pools": "php-fpm8.3 --test --fpm-config " + fpmDir,
+		"MariaDB": mariadbProgram + " --verbose", "nginx": nginxProgram + " -t",
+	} {
+		s := upgraded(t)
+		unitOf(s, "z", "8.5")
+		s.process(mariadbService, 9, "r-xp "+mariadbProgram, oldSSL)
+		s.process(nginxService, 10, "r-xp /usr/sbin/nginx (deleted)")
+		s.process("sp-fpm-a.service", 11, replaced)
+		s.process("sp-fpm-b.service", 12, replaced)
+		s.process("sp-fpm-z.service", 13, current, oldSSL)
+		checkLimit = 10 * time.Second
+		ctx, cancel := context.WithCancel(t.Context())
+		cut := false
+		s.before = func(line string) {
+			if strings.Contains(line, test) {
+				cut = true
+				cancel()
+			}
+		}
+		s.hang = func(line string) bool { return strings.Contains(line, test) }
+		did, reported := s.refreshIn(ctx)
+		if !cut || !slices.Contains(did, armed) {
+			t.Errorf("%s: cut off %v, did %q, want that it comes back", name, cut, did)
+		}
+		if got := strings.Join(reported, "\n"); strings.Contains(got, "error: ") {
+			t.Errorf("%s: an answer that nobody has given: %q", name, reported)
+		}
+		s.before, s.hang = nil, nil
+		did, reported = s.refresh()
+		want := []string{"try-restart mariadb.service", "try-restart nginx.service", "try-restart sp-fpm-a.service sp-fpm-b.service", "try-restart sp-fpm-z.service"}
+		if got := slices.Sorted(slices.Values(restarts(did))); !slices.Equal(got, want) {
+			t.Errorf("%s: the next time: did %q, reported %q", name, did, reported)
+		}
 	}
 }
 

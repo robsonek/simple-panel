@@ -26,7 +26,7 @@ func (s *Setup) finish(ctx context.Context) error {
 	first := !s.record.Finished
 	if problems = append(slices.Clone(s.failed), problems...); len(problems) > 0 {
 		if !first && !s.gateHasPassword() {
-			problems = append(problems, "there is no password for the panel any more, so nobody can open it. The setup makes one when the rest is right, and \"simple-panel access reset\" makes one now")
+			problems = append(problems, fmt.Sprintf("there is no password in %s, so nobody can log in to the panel; for a new one, run: simple-panel access reset", gatePasswords))
 		}
 		return errors.New("the server is not ready:\n  - " + strings.Join(problems, "\n  - ") + s.alsoChanged())
 	}
@@ -73,8 +73,7 @@ func (s *Setup) changes() []string {
 	return changes
 }
 
-// alsoChanged is what a run that fails says about the changes of the owner. They are not
-// the reason.
+// alsoChanged is what an error says about changes, "" if there are none.
 func (s *Setup) alsoChanged() string {
 	if len(s.named) == 0 {
 		return ""

@@ -79,22 +79,31 @@ func TestServerStatusWithABrokenSSHServer(t *testing.T) {
 	}
 }
 
-// Nothing is known about sshd if only the question was cut off or could not be asked.
-func TestServerStatusThatWasCutOff(t *testing.T) {
-	s := newServer(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	s.Handle = func(sysruntest.Call) (sysrun.Result, error) {
+// Only sshd itself can say that. Anything else, such as the end of the agent, proves nothing
+// about its configuration.
+func TestServerStatusBlamesSSHOnlyForItsOwnAnswer(t *testing.T) {
+	refused := &sysrun.ExitError{Code: 255, Stderr: "line 3: Bad configuration option"}
+	for name, tt := range map[string]struct {
+		err   error
+		ended bool // the context, while sshd works
+	}{
+		"not started":           {errors.New("fork/exec /usr/sbin/sshd: resource temporarily unavailable"), false},
+		"cut off":               {context.Canceled, true},
+		"ended by a signal":     {&sysrun.ExitError{Code: -1}, false},
+		"refused, but too late": {refused, true},
+	} {
+		s := newServer(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		s.Handle = func(sysruntest.Call) (sysrun.Result, error) {
+			if tt.ended {
+				cancel()
+			}
+			return sysrun.Result{}, tt.err
+		}
+		if got, err := s.serverStatus(ctx, struct{}{}, nil); err == nil || got.SSH.Broken {
+			t.Errorf("%s: %+v, %v", name, got, err)
+		}
 		cancel()
-		return sysrun.Result{}, &sysrun.ExitError{Code: -1}
-	}
-	if got, err := s.serverStatus(ctx, struct{}{}, nil); err == nil || got.SSH.Broken {
-		t.Errorf("cut off: %+v, %v", got, err)
-	}
-	s.Handle = func(sysruntest.Call) (sysrun.Result, error) {
-		return sysrun.Result{}, errors.New("fork/exec /usr/sbin/sshd: resource temporarily unavailable")
-	}
-	if got, err := s.serverStatus(t.Context(), struct{}{}, nil); err == nil || got.SSH.Broken {
-		t.Errorf("not started: %+v, %v", got, err)
 	}
 }
 

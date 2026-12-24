@@ -67,7 +67,7 @@ func Repair(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string
 		"-o", "Dpkg::Options::=--force-confold",
 		"--"}, broken...)
 	if _, err := w.aptGet(ctx, context.WithoutCancel(ctx), r, lines, args...); err != nil {
-		return fmt.Errorf("repair %s: %w", strings.Join(broken, ", "), errors.Join(err, configured))
+		return fmt.Errorf("repair %s: %w", strings.Join(broken, ", "), errors.Join(lines.explain(err), configured))
 	}
 	return nil
 }

@@ -116,7 +116,7 @@ func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) er
 	}
 
 	install := func(run context.Context, extra ...string) error {
-		args := append([]string{"install", "-y", "--no-upgrade", "--no-remove",
+		args := append([]string{"install", "-y", "--no-upgrade",
 			// A name is a name: no patterns, even if no package has it.
 			"-o", "APT::Cmd::Pattern-Only=true",
 			"-o", "Dpkg::Options::=--force-confdef",
@@ -131,7 +131,7 @@ func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) er
 	w.p("Downloading packages")
 	if err := install(ctx, "--download-only"); err != nil {
 		if len(lines.removals) > 0 {
-			return fmt.Errorf("install %s: apt would remove %s, which does not go together with that. Nothing was installed. If you do not need it, remove it yourself and try again: %w", list, strings.Join(lines.removals, ", "), err)
+			return fmt.Errorf("install %s: %w", list, lines.explain(err))
 		}
 		return fmt.Errorf("download %s: %w", list, err)
 	}
@@ -236,8 +236,12 @@ func newWaiter(p rpc.Progress) *waiter {
 }
 
 // aptGet runs apt-get, whose output goes to out if that is not nil. See run for
-// the two contexts.
+// the two contexts. An installation never removes other packages: with "-y", apt would do
+// that without asking, whatever they are.
 func (w *waiter) aptGet(ctx, run context.Context, r sysrun.Runner, out *progressLines, args ...string) (sysrun.Result, error) {
+	if args[0] == "install" {
+		args = slices.Insert(slices.Clone(args), 1, "--no-remove")
+	}
 	cmd := sysrun.Cmd{
 		Path: aptGet,
 		// apt-get is to fail at once on a lock, so that the wait can be shown.
@@ -325,6 +329,14 @@ type progressLines struct {
 
 	removals []string // the packages that apt wants to remove
 	listing  bool     // the present lines name them
+}
+
+// explain says which packages apt would have to remove, if that is why it has failed.
+func (l *progressLines) explain(err error) error {
+	if len(l.removals) == 0 {
+		return err
+	}
+	return fmt.Errorf("apt would remove %s, which does not go together with that. Nothing was installed. If you do not need it, remove it yourself and try again: %w", strings.Join(l.removals, ", "), err)
 }
 
 var usefulLine = regexp.MustCompile(`^(Need to get [1-9]|Unpacking |Setting up |Removing )`)

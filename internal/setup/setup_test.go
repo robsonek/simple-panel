@@ -578,17 +578,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"cron is off on purpose": {off("cron.service", "disabled"), left("cron.service", "no cron job runs", "systemctl enable --now cron.service")},
 
 		// The firewall.
-		"the firewall is off": {func(h *host) { h.filtering = false }, repaired(func(h *host) bool { return h.filtering })},
-		"it is off and would close SSH": {func(h *host) {
-			h.filtering = false
-			h.rules = append([]string{"ufw deny 22/tcp\n"}, h.rules...)
-			h.stop("simple-panel.service")
-		}, func(t *testing.T, h *host, err error) {
-			named("the firewall is off", "it stays off, because it would close SSH", "ufw delete deny 22/tcp")(t, h, err)
-			if h.filtering || h.rules[0] != "ufw deny 22/tcp\n" || h.active("simple-panel.service") != "active" {
-				t.Errorf("on %v, rules %q", h.filtering, h.rules)
-			}
-		}},
+		"the firewall is off":        {func(h *host) { h.filtering = false }, repaired(func(h *host) bool { return h.filtering })},
 		"it is off after a restart":  {func(h *host) { h.write("/etc/ufw/ufw.conf", "ENABLED=no\n") }, repaired(func(h *host) bool { return h.read("/etc/ufw/ufw.conf") == "ENABLED=yes\n" })},
 		"it lets everybody in":       {func(h *host) { h.allows = true }, repaired(func(h *host) bool { return !h.allows })},
 		"the owner refuses the rest": {func(h *host) { h.rejects = true }, repaired(func(h *host) bool { return h.rejects })},
@@ -678,14 +668,13 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		}},
 
 		// The panel.
-		"the panel does not run":                    {func(h *host) { h.stop("simple-panel.service") }, runs("simple-panel.service")},
-		"its socket is disabled":                    {off("simple-panel.socket", "disabled"), runs("simple-panel.socket")},
-		"the agent does not run":                    {func(h *host) { h.stop("simple-panel-agent.service") }, runs("simple-panel-agent.service")},
-		"the agent is masked":                       {off("simple-panel-agent.service", "masked"), runs("simple-panel-agent.service")},
-		"MariaDB fails and nobody has the password": {func(h *host) { h.crashing = "mariadb.service"; h.remove(gatePasswords) }, named("mariadb.service fails", "there is no password for the panel", "simple-panel access reset")},
-		"the panel fails all the time":              {func(h *host) { h.broken = "simple-panel.service" }, named("the panel answers nginx with status 502 instead of 200")},
-		"the agent fails all the time":              {func(h *host) { h.crashing = "simple-panel-agent.service" }, named("the agent does not answer the panel", "simple-panel-agent.service fails and is started again all the time")},
-		"MariaDB fails all the time":                {func(h *host) { h.crashing = "mariadb.service" }, named("mariadb.service fails and is started again all the time")},
+		"the panel does not run":       {func(h *host) { h.stop("simple-panel.service") }, runs("simple-panel.service")},
+		"its socket is disabled":       {off("simple-panel.socket", "disabled"), runs("simple-panel.socket")},
+		"the agent does not run":       {func(h *host) { h.stop("simple-panel-agent.service") }, runs("simple-panel-agent.service")},
+		"the agent is masked":          {off("simple-panel-agent.service", "masked"), runs("simple-panel-agent.service")},
+		"the panel fails all the time": {func(h *host) { h.broken = "simple-panel.service" }, named("the panel answers nginx with status 502 instead of 200")},
+		"the agent fails all the time": {func(h *host) { h.crashing = "simple-panel-agent.service" }, named("the agent does not answer the panel", "simple-panel-agent.service fails and is started again all the time")},
+		"MariaDB fails all the time":   {func(h *host) { h.crashing = "mariadb.service" }, named("mariadb.service fails and is started again all the time")},
 		"its certificate is a link": {func(h *host) {
 			h.write("/etc/ssl/mine.pem", h.read(panelCertificate))
 			h.remove(panelCertificate)
@@ -741,22 +730,6 @@ func TestAnotherFirewallStopsALaterSetup(t *testing.T) {
 	}
 	if !maps.Equal(before, h.snapshot()) {
 		t.Error("something was changed")
-	}
-}
-
-// What the owner has changed is not a reason to refuse.
-func TestARefusalTellsReasonsAndChangesApart(t *testing.T) {
-	h := newHost(t)
-	h.mustSetup(answers())
-	h.write("/etc/default/ssh", "SSHD_OPTS=\"-p 2200\"\n")
-	h.write("/proc/meminfo", "MemTotal: 1015000 kB\n")
-	err := h.setup(answers())
-	if err == nil {
-		t.Fatal("not refused")
-	}
-	reasons, changes, ok := strings.Cut(err.Error(), "\nSomebody has also changed this")
-	if !ok || !strings.Contains(reasons, "SSHD_OPTS") && !strings.Contains(reasons, "-p 2200") || strings.Contains(reasons, "memory") || !strings.Contains(changes, "2 GB of memory") {
-		t.Errorf("%v", err)
 	}
 }
 
@@ -889,5 +862,197 @@ func TestInterruptedReloadOfTheFirewall(t *testing.T) {
 	h.mustSetup(answers())
 	if !h.filtering || h.read("/etc/ufw/ufw.conf") != "ENABLED=yes\n" || strings.Contains(h.read(agentSetupPath), firewallPart) {
 		t.Errorf("on %v, %q", h.filtering, h.read(agentSetupPath))
+	}
+}
+
+// Leaving SSH closed is the decision of the owner only while the firewall is on. If it is
+// off, he may have turned it off to get in again.
+func TestLaterSetupTurnsOnNoFirewallThatClosesSSH(t *testing.T) {
+	const deny = "ufw deny 22/tcp\n"
+	const named = `the firewall rule "ufw deny 22/tcp" closes port 22/tcp, which this server needs; to remove it, run: ufw delete deny 22/tcp`
+	for name, tt := range map[string]struct {
+		on     bool
+		conf   string // whether it is on after the next start
+		client string // who is connected
+		says   string // part of the error, "" if there is none
+	}{
+		"off":                      {false, "ENABLED=no\n", "", "the firewall is off, and the setup leaves it off"},
+		"off, somebody connected":  {false, "ENABLED=no\n", "198.51.100.9", "the firewall is off, and the setup leaves it off"},
+		"off after the next start": {true, "ENABLED=no\n", "", "the firewall is off after the next start of the system, and the setup leaves it off"},
+		"on":                       {true, "ENABLED=yes\n", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := ready(t)
+			h.accounts = []string{"admin"}
+			h.rules = append([]string{deny}, slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 22/tcp") })...)
+			h.filtering = tt.on
+			h.write("/etc/ufw/ufw.conf", tt.conf)
+			h.stop("simple-panel.service")
+			if tt.client != "" {
+				h.inSession(tt.client, 22)
+			}
+			same := func() bool {
+				return h.filtering == tt.on && h.read("/etc/ufw/ufw.conf") == tt.conf && slices.Contains(h.rules, deny)
+			}
+			err := h.setup(answers())
+			end := h.out.String()
+			if err != nil {
+				end = err.Error()
+			}
+			if (err == nil) != (tt.says == "") || !strings.Contains(end, tt.says) || strings.Count(end, named) != 1 || strings.Contains(end, "\n  - the firewall is off") {
+				t.Errorf("%v\n%s", err, h.out)
+			}
+			if !same() || strings.Contains(h.out.String(), "Turning on the firewall") {
+				t.Errorf("on %v, %q, rules %q\n%s", h.filtering, h.read("/etc/ufw/ufw.conf"), h.rules, h.out)
+			}
+			if h.active("simple-panel.service") != "active" {
+				t.Error("the steps after it did not come")
+			}
+
+			// The command does not touch the firewall either, and refuses only if that is on.
+			h.start(h.root)
+			err = h.ConfirmSSH(t.Context(), session())
+			if tt.on && (err == nil || !strings.Contains(err.Error(), named)) || !tt.on && err != nil || !same() {
+				t.Errorf("ssh confirm: %v, on %v, rules %q", err, h.filtering, h.rules)
+			}
+
+			// The advice leads on.
+			h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return r == deny })
+			if err := h.setup(answers()); err != nil || !h.filtering || h.read("/etc/ufw/ufw.conf") != "ENABLED=yes\n" || !slices.Contains(h.rules, "ufw allow 22/tcp comment 'simple-panel: SSH'\n") {
+				t.Errorf("without the rule: %v, on %v, rules %q", err, h.filtering, h.rules)
+			}
+		})
+	}
+}
+
+// A rule that only may close SSH is reason enough to leave the firewall off.
+func TestLaterSetupTurnsTheFirewallOnOnlyIfSSHCertainlyStaysOpen(t *testing.T) {
+	const stranger = "ufw deny from 203.0.113.0/24"
+	for _, tt := range []struct {
+		rules  string // about SSH, in this order
+		client string // who is connected, "" if nobody is
+		on     bool
+		says   string // part of the error if it stays off
+	}{
+		// Everybody gets in, at the latest when the setup has opened the port.
+		{"", "", true, ""},
+		{"ufw allow 22/tcp", "", true, ""},
+		{"ufw limit 22", "", true, ""},
+		{"ufw allow 20:30/tcp", "", true, ""},
+		{"ufw allow OpenSSH", "", true, ""},
+		{"ufw deny 2200:2300/tcp", "", true, ""},
+		{"ufw deny 'Nginx Full'", "", true, ""},
+		// An application.
+		{"ufw deny OpenSSH", "", false, "run: ufw delete deny OpenSSH"},
+		{"ufw reject OpenSSH", "", false, "run: ufw delete reject OpenSSH"},
+		{"ufw deny OpenSSH", office, false, "ufw prepend allow from " + office},
+		{"ufw deny 'My SSH'", "", false, "run: ufw delete deny 'My SSH'"},
+		{"ufw deny OpenSSH\nufw allow 22/tcp", "", false, "run: ufw delete deny OpenSSH"},
+		{"ufw allow 22/tcp\nufw deny OpenSSH", "", true, ""},
+		// An interface.
+		{"ufw deny in on eth0 to any port 22", "", false, "run: ufw delete deny in on eth0 to any port 22"},
+		{"ufw deny in on eth0", office, false, "may not let that address in"},
+		{"ufw allow 22/tcp\nufw deny in on eth0", "", true, ""},
+		{"ufw allow in on wg0 to any port 22", "", false, "run: ufw allow 22/tcp"},
+		// A range, and everything.
+		{"ufw deny 20:30/tcp", "", false, "run: ufw delete deny 20:30/tcp"},
+		{"ufw allow 22/tcp\nufw deny 20:30/tcp", "", true, ""},
+		{"ufw deny to any", "", false, "run: ufw delete deny to any"},
+		// Some addresses.
+		{stranger, "", false, "run: ufw delete deny from 203.0.113.0/24"},
+		{stranger, office, true, ""},
+		{stranger, "203.0.113.9", false, "do not let that address in"},
+		{"ufw allow 22/tcp\n" + stranger, "", true, ""},
+		{strings.TrimSpace(officeRule), "", false, "run: ufw allow 22/tcp"},
+		{strings.TrimSpace(officeRule), office, true, ""},
+		{strings.TrimSpace(officeRule), home, false, "do not let that address in"},
+		{officeRule + "ufw deny 22", "", false, "run: ufw delete deny 22"},
+		{officeRule + "ufw deny 22", office, true, ""},
+	} {
+		t.Run(tt.rules+" "+tt.client, func(t *testing.T) {
+			h := ready(t)
+			h.accounts = []string{"admin"}
+			h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 22/tcp") })
+			var mine []string
+			for rule := range strings.Lines(tt.rules) {
+				mine = append(mine, strings.TrimSpace(rule)+"\n")
+			}
+			h.rules = append(slices.Clone(mine), h.rules...)
+			h.filtering = false
+			h.write("/etc/ufw/ufw.conf", "ENABLED=no\n")
+			h.stop("simple-panel.service")
+			if tt.client != "" {
+				h.inSession(tt.client, 22)
+			}
+			err := h.setup(answers())
+			if h.filtering != tt.on || (h.read("/etc/ufw/ufw.conf") == "ENABLED=yes\n") != tt.on || (err == nil) != tt.on {
+				t.Errorf("on %v, %v", h.filtering, err)
+			}
+			if h.active("simple-panel.service") != "active" {
+				t.Error("the steps after it did not come")
+			}
+			for _, rule := range mine {
+				if !slices.Contains(h.rules, rule) {
+					t.Errorf("%q is gone: %q", rule, h.rules)
+				}
+			}
+			if !tt.on && err != nil {
+				rule, _, _ := strings.Cut(tt.rules, "\n")
+				for _, want := range []string{"the firewall is off, and the setup leaves it off", rule, "ufw show added", "ufw status numbered", tt.says} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("no %q in %v", want, err)
+					}
+				}
+				if strings.Contains(err.Error(), "\n  - the firewall is off") {
+					t.Errorf("said again: %v", err)
+				}
+			}
+
+			// If the owner turns it on, that is his decision.
+			if !tt.on && tt.client == "" {
+				h.filtering = true
+				h.write("/etc/ufw/ufw.conf", "ENABLED=yes\n")
+				if err := h.setup(answers()); err != nil || !h.filtering {
+					t.Errorf("already on: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestEveryChangeOfTheOwnerIsNamedOnce(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.rules = append([]string{"ufw deny 80/tcp\n"}, slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 80/tcp") })...)
+	if err := h.setup(answers()); err != nil || strings.Count(h.out.String(), "ufw delete deny 80/tcp") != 1 {
+		t.Errorf("%v\n%s", err, h.out)
+	}
+}
+
+func TestRefusalOfALaterSetupTellsReasonsFromChanges(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.write("/proc/meminfo", "MemTotal: 1015000 kB\n")
+	h.write("/etc/default/ssh", "SSHD_OPTS=-4\n")
+	err := h.setup(answers())
+	if err == nil {
+		t.Fatal("it goes on")
+	}
+	reasons, changes, _ := strings.Cut(err.Error(), "\nSomebody has also changed this, which the setup leaves as it is:\n")
+	if !strings.Contains(reasons, "with the options -4") || strings.Contains(reasons, "2 GB") || !strings.Contains(changes, "2 GB of memory") || strings.Contains(changes, "options") {
+		t.Errorf("%v", err)
+	}
+}
+
+// The last step makes a new one only if everything else is right.
+func TestMissingPasswordIsNamedBesidesOtherProblems(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.remove(gatePasswords)
+	h.stop("mariadb.service")
+	h.fail["restart mariadb"] = "disk full"
+	err := h.setup(answers())
+	if err == nil || !strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), "simple-panel access reset") {
+		t.Errorf("%v", err)
 	}
 }
