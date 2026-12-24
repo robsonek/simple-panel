@@ -2,12 +2,22 @@ package sshd
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-const mainFile = "/etc/ssh/sshd_config"
+const (
+	// DropInDir is where the files belong that change the configuration.
+	DropInDir = "/etc/ssh/sshd_config.d"
+
+	// IncludeLine makes sshd read them. Debian has it at the top of sshd_config.
+	IncludeLine = "Include " + DropInDir + "/*.conf"
+
+	mainFile = "/etc/ssh/sshd_config"
+)
 
 // Line is a line in the configuration of sshd.
 type Line struct {
@@ -20,6 +30,46 @@ type Line struct {
 // fieldsOf splits a line. A value may be quoted or follow a "=".
 func fieldsOf(line string) []string {
 	return strings.Fields(strings.NewReplacer("=", " ", `"`, " ").Replace(line))
+}
+
+// MayApply reports whether the line counts for an existing user, be it only for
+// connections from some address or to some port.
+func (l Line) MayApply(user string, groups []string) bool {
+	if l.Match == "" {
+		return true
+	}
+	fits := func(patterns, name string) bool {
+		found := false
+		for pattern := range strings.SplitSeq(patterns, ",") {
+			pattern, not := strings.CutPrefix(pattern, "!")
+			if Match(pattern, name) {
+				if not {
+					return false
+				}
+				found = true
+			}
+		}
+		return found
+	}
+	criteria := fieldsOf(l.Match)[1:]
+	for i := 0; i < len(criteria); i++ {
+		switch strings.ToLower(criteria[i]) {
+		case "all":
+			return true
+		case "invalid-user":
+			return false
+		case "user", "group":
+			names := []string{user}
+			if strings.EqualFold(criteria[i], "group") {
+				names = groups
+			}
+			if i+1 == len(criteria) || !slices.ContainsFunc(names, func(name string) bool { return fits(criteria[i+1], name) }) {
+				return false
+			}
+		}
+		i++ // its value
+	}
+	return true
 }
 
 // Parse splits a file into its lines, without comments.
@@ -81,4 +131,185 @@ func Lines(root string) ([]Line, error) {
 	}
 	err := read(mainFile, "", 0)
 	return lines, err
+}
+
+// IncludesDropIns reports whether sshd reads DropInDir for all connections. conf
+// is the text of sshd_config.
+func IncludesDropIns(conf string) bool {
+	for line := range strings.Lines(conf) {
+		fields := strings.Fields(line)
+		switch {
+		case len(fields) == 0:
+		case strings.EqualFold(fields[0], "Match"):
+			return false
+		case strings.EqualFold(fields[0], "Include") && slices.Contains(fields[1:], DropInDir+"/*.conf"):
+			return true
+		}
+	}
+	return false
+}
+
+// Where names the line for people.
+func (l Line) Where() string {
+	text := fmt.Sprintf("%s has the line %q", l.File, l.Text)
+	if l.Match != "" {
+		text += fmt.Sprintf(" below %q", l.Match)
+	}
+	return text
+}
+
+// Uncertain reports whether nobody can tell from what is known about a connection of a
+// user if the line counts for it, because its Match block names more than users and groups.
+// known says for whom and from where the connection is.
+func (l Line) Uncertain(known Config) bool {
+	if l.Match == "" {
+		return false
+	}
+	criteria := fieldsOf(l.Match)[1:]
+	for i := 0; i < len(criteria); i++ {
+		switch strings.ToLower(criteria[i]) {
+		case "all", "invalid-user":
+			continue
+		case "user":
+		case "group":
+			if known.Missing {
+				return true
+			}
+		case "address":
+			if !known.From.IsValid() {
+				return true
+			}
+		default:
+			return true
+		}
+		i++ // its value
+	}
+	return false
+}
+
+// Anywhere is what is known if the connection may come from anywhere.
+func (c Config) Anywhere() Config { return Config{Missing: c.Missing} }
+
+// addList adds the line to the lists of who can log in, if it is one of them.
+func (c *Config) addList(l Line) {
+	for keyword, list := range map[string]*[]string{
+		"allowusers": &c.AllowUsers, "denyusers": &c.DenyUsers, "allowgroups": &c.AllowGroups, "denygroups": &c.DenyGroups,
+	} {
+		if strings.EqualFold(l.Keyword, keyword) {
+			*list = append(*list, l.Args...)
+		}
+	}
+}
+
+// keptOutBySome says which Match block keeps a user out on some connections, for
+// example from certain addresses, or returns "". The lists of all blocks that apply
+// to a connection add up.
+func keptOutBySome(lines []Line, conf Config, name string, groups []string) string {
+	type block struct{ file, match string }
+	some := map[block]*Config{} // each with the lists that always apply
+	for _, line := range lines {
+		if line.Uncertain(conf.Anywhere()) && line.MayApply(name, groups) {
+			some[block{line.File, line.Match}] = &Config{}
+		}
+	}
+	for at, c := range some {
+		for _, line := range lines {
+			always := line.Match != "" && !line.Uncertain(conf.Anywhere()) && line.MayApply(name, groups)
+			if always || at == (block{line.File, line.Match}) {
+				c.addList(line)
+			}
+		}
+	}
+	for _, line := range lines {
+		if c := some[block{line.File, line.Match}]; c != nil {
+			if where, directive := c.Access(name, groups); where != Always && strings.EqualFold(line.Keyword, directive) {
+				return keptOutSometimes(line, conf, name)
+			}
+		}
+	}
+	return ""
+}
+
+func keptOutSometimes(line Line, conf Config, name string) string {
+	if conf.Missing && !line.Uncertain(Config{}) {
+		return fmt.Sprintf("SSH may refuse the user %s as soon as he exists, because %s.", name, line.Where())
+	}
+	return fmt.Sprintf("SSH does not let %s in on some connections, because %s.", name, line.Where())
+}
+
+// Admits returns an error if sshd keeps a user out, with the line to change, and
+// otherwise what limits him to some addresses, or "". groups are those of the
+// user. pattern is what the advice adds to a list of those who may log in: the
+// name of the user or a pattern that it fits. For a list of groups it is group.
+// Match blocks count if conf is that of the user, see EffectiveFrom. One that depends on
+// more than is known about the connection only limits him.
+func Admits(root string, conf Config, name string, groups []string, pattern, group string) (limit string, err error) {
+	where, directive := conf.Access(name, groups)
+	if where == Always && conf.User == "" {
+		return "", nil
+	}
+	lines, err := Lines(root)
+	if err != nil {
+		return "", err
+	}
+	if where == Always {
+		return keptOutBySome(lines, conf, name, groups), nil
+	}
+	// inEffect tells the lines that the directive comes from: those of a Match block
+	// replace the others.
+	inEffect := func(line Line) bool {
+		if conf.User == "" {
+			return line.Match == ""
+		}
+		return line.MayApply(name, groups) && !slices.ContainsFunc(line.Args, func(entry string) bool {
+			return !slices.Contains(conf.Settings[strings.ToLower(directive)], entry)
+		})
+	}
+	scope := func(entry string) Scope {
+		if !strings.HasSuffix(directive, "Groups") {
+			return ScopeOf(entry, name)
+		}
+		if slices.ContainsFunc(groups, func(group string) bool { return Match(entry, group) }) {
+			return Always
+		}
+		return Never
+	}
+	for _, line := range lines {
+		if !strings.EqualFold(line.Keyword, directive) || !inEffect(line) {
+			continue
+		}
+		found := line.Where()
+		if where == Never && line.Uncertain(conf) {
+			if limit == "" {
+				limit = keptOutSometimes(line, conf, name)
+			}
+			continue // another line may do it on all connections
+		}
+		if where == Sometimes {
+			if slices.ContainsFunc(line.Args, func(entry string) bool { return scope(entry) == Sometimes }) {
+				return fmt.Sprintf("SSH lets %s in from some addresses only, because %s. Make sure that yours is one of them.", name, found), nil
+			}
+			continue
+		}
+		advice := ""
+		kept := slices.DeleteFunc(slices.Clone(line.Args), func(entry string) bool { return scope(entry) == Always })
+		switch {
+		case strings.HasPrefix(directive, "Allow"):
+			advice = fmt.Sprintf("Change it to %q", line.Text+" "+group)
+			if directive == "AllowUsers" {
+				advice = fmt.Sprintf("Change it to %q", line.Text+" "+pattern)
+			}
+		case len(kept) == len(line.Args):
+			continue // another line does it
+		case len(kept) == 0:
+			advice = "The user is all it names, so delete it"
+		default:
+			advice = fmt.Sprintf("Change it to %q", line.Keyword+" "+strings.Join(kept, " "))
+		}
+		return "", fmt.Errorf("the SSH server does not let the user %s in: %s. %s. Then run: systemctl reload ssh", name, found, advice)
+	}
+	if limit != "" {
+		return limit, nil
+	}
+	return "", fmt.Errorf("the SSH server does not let the user %s in, because of %s in its configuration", name, directive)
 }
