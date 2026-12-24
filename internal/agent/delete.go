@@ -96,7 +96,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 		}
 	}
 	release, err := lock(func(ctx context.Context) (func(), error) {
-		release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+		release, err := a.acquireSaying(ctx, changeLock, operationWait, p)
 		if err != nil {
 			err = rpc.Failed("another command is changing this server, try again in a moment", err)
 		}

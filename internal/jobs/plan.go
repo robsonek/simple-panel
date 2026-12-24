@@ -46,7 +46,7 @@ func needs(job store.Job) []need {
 	}
 	list := []need{{needServer, job.Op == api.OpServerReboot}}
 	switch job.Op {
-	case api.OpBackupRestore, api.OpSiteDelete:
+	case api.OpBackupRestore, api.OpSiteDelete, api.OpDBDrop:
 		list = append(list, need{needDatabases, false})
 	case api.OpServiceRestart:
 		list = append(list, need{needPackages, true})
@@ -73,7 +73,11 @@ func needs(job store.Job) []need {
 	return list
 }
 
-func long(job store.Job) bool { return slices.Contains(api.LongRunning, job.Op) }
+// long reports whether a job runs next to others. The removal of PHP does not, although the agent
+// can do it next to others: nothing can change a site while its packages go away.
+func long(job store.Job) bool {
+	return slices.Contains(api.LongRunning, job.Op) && job.Op != api.OpPHPRemove
+}
 
 // Wait says for which other job a job waits, and why.
 type Wait struct {

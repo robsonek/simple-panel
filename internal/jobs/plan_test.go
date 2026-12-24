@@ -35,6 +35,8 @@ func TestPlan(t *testing.T) {
 		phpOfA   = job(api.OpServiceRestart, `{"Name":"php","Site":"a.test"}`)
 		firewall = job(api.OpFirewallApply, `{}`)
 		odd      = job("x", `[1]`)
+		remove   = job(api.OpPHPRemove, `{"Version":"8.5"}`)
+		drop     = job(api.OpDBDrop, `{"Site":"d.test","Name":"shop","ID":"x"}`)
 	)
 	for name, tt := range map[string]struct {
 		jobs []store.Job
@@ -53,6 +55,9 @@ func TestPlan(t *testing.T) {
 		"updates can restart MariaDB":                          {[]store.Job{run(restoreA), nginx, applyB}, "r 1 s"},
 		"MariaDB is not restarted in between":                  {[]store.Job{run(restoreA), mariadb, deleteB}, "r 1 2"},
 		"a restart of the server comes last":                   {[]store.Job{run(restoreA), applyB, reboot, static}, "r s 1 3"},
+		"no site changes while PHP is removed":                 {[]store.Job{run(remove), applyA, firewall, deleteB}, "r 1 1 s"},
+		"the removal of PHP waits for a change":                {[]store.Job{run(applyA), remove}, "r 1"},
+		"a database is not deleted during updates":             {[]store.Job{run(nginx), drop, static}, "r 1 s"},
 		"nothing runs during a restart":                        {[]store.Job{run(reboot), applyA, restoreA}, "r 1 1"},
 		"one that runs already counts, although it is younger": {[]store.Job{applyA, run(restoreA)}, "2 r"},
 	} {

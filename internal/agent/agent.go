@@ -112,8 +112,11 @@ type Agent struct {
 
 	packages packageManager
 	updates  pendingUpdates
-	updating sync.Mutex // held by the operation that installs updates
-	renewal  *renewal   // the last one, nil before there was one; with mu
+	updating sync.Mutex                // held by the operation that installs updates
+	removing map[ident.PHPVersion]bool // versions whose packages are going away; with mu
+	// packageWork is work with packages, also such that nobody waits for any more.
+	packageWork sync.WaitGroup
+	renewal     *renewal // the last one, nil before there was one; with mu
 
 	// said is what the loop has logged last about the certificate of a domain. Only
 	// the loop uses it.

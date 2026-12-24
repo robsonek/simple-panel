@@ -19,8 +19,17 @@ import (
 // else. It is a file, because the commands of root are other processes.
 const changeLock = "/run/simple-panel-agent.lock"
 
-// changeLockWait is how long an operation waits for changeLock.
+// changeLockWait is how long everything else waits for changeLock, such as a command of root.
 const changeLockWait = 2 * time.Minute
+
+// operationWait is how long an operation waits for changeLock that somebody has asked for. The
+// deletion of a large site has it for minutes, and the removal of PHP for as long as its packages
+// take. Meanwhile the panel can start jobs of other sites, which had better wait than fail.
+// Whoever does not want to wait leaves: see rpc.Waiting.
+const operationWait = 30 * time.Minute
+
+// quietWait is how long acquireSaying waits without a word.
+const quietWait = 5 * time.Second
 
 // lockPoll is how often a lock is tried. Tests replace it.
 var lockPoll = 50 * time.Millisecond
@@ -61,6 +70,18 @@ func (a *Agent) acquireWithin(ctx context.Context, path string, limit time.Durat
 	return a.acquire(ctx, path)
 }
 
+// acquireSaying is acquireWithin for somebody who watches, and tells him that it waits.
+func (a *Agent) acquireSaying(ctx context.Context, path string, limit time.Duration, p rpc.Progress) (release func(), err error) {
+	if limit > quietWait && p != nil {
+		if release, err = a.acquireWithin(ctx, path, quietWait); err == nil || ctx.Err() != nil {
+			return release, err
+		}
+		p("Waiting until something else that changes this server has ended")
+		limit -= quietWait
+	}
+	return a.acquireWithin(ctx, path, limit)
+}
+
 // SetupLock is held by the commands of the panel that change the server, such as the setup.
 const SetupLock = "/run/simple-panel-setup.lock"
 
@@ -85,7 +106,7 @@ func (a *Agent) isHeld(path string) (bool, error) {
 // exclusively makes an operation hold changeLock. If the client leaves before the
 // operation has it, nothing happens.
 func exclusively[Req, Resp any](a *Agent, h func(context.Context, Req, rpc.Progress) (Resp, error)) func(context.Context, Req, rpc.Progress) (Resp, error) {
-	return exclusivelyWithin(a, changeLockWait, h)
+	return exclusivelyWithin(a, operationWait, h)
 }
 
 // exclusivelyWithin is exclusively for an operation that cannot wait as long.
@@ -93,7 +114,7 @@ func exclusivelyWithin[Req, Resp any](a *Agent, wait time.Duration, h func(conte
 	return func(ctx context.Context, req Req, p rpc.Progress) (Resp, error) {
 		var none Resp
 		waiting, begin := rpc.Waiting(ctx)
-		release, err := a.acquireWithin(waiting, changeLock, wait)
+		release, err := a.acquireSaying(waiting, changeLock, wait, p)
 		if err == nil {
 			defer release()
 		}

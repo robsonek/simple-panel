@@ -887,7 +887,7 @@ func (a *Agent) finishPackages(ctx context.Context, listed []apt.Update, p rpc.P
 // sparesMariaDB returns an error if work on these packages restarts MariaDB in the middle of a backup
 // or a restore.
 func (a *Agent) sparesMariaDB(ctx context.Context, packages ...string) error {
-	if !slices.ContainsFunc(packages, func(name string) bool { return strings.HasPrefix(name, "mariadb-") }) {
+	if !slices.ContainsFunc(packages, ofMariaDB) {
 		return nil
 	}
 	what, err := a.backupWork(ctx)
@@ -899,6 +899,8 @@ func (a *Agent) sparesMariaDB(ctx context.Context, packages ...string) error {
 	}
 	return nil
 }
+
+func ofMariaDB(name string) bool { return strings.HasPrefix(name, "mariadb-") }
 
 func versions(updates []apt.Update) string {
 	var list []string

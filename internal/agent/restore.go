@@ -662,7 +662,7 @@ func (a *Agent) restore(ctx context.Context, r *repository, snap snapshot, recor
 
 // replace puts everything that was fetched in place.
 func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJournal, p rpc.Progress) error {
-	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+	release, err := a.acquireSaying(ctx, changeLock, operationWait, p)
 	if err != nil {
 		return fmt.Errorf("another command is changing this server: %w", err)
 	}
@@ -724,7 +724,7 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 			}
 		}
 	}
-	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+	release, err := a.acquireSaying(ctx, changeLock, operationWait, p)
 	if err != nil {
 		return fmt.Errorf("another command is changing this server: %w", err)
 	}
@@ -764,7 +764,7 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 
 // wakeNginx is startNginx for a caller without changeLock.
 func (a *Agent) wakeNginx(ctx context.Context, p rpc.Progress) error {
-	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+	release, err := a.acquireSaying(ctx, changeLock, operationWait, p)
 	if err != nil {
 		return fmt.Errorf("another command is changing this server: %w", err)
 	}
@@ -973,7 +973,7 @@ func (a *Agent) noteFailure(domain ident.Domain, reason string) {
 }
 
 func (a *Agent) undo(ctx context.Context, j *restoreJournal) error {
-	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+	release, err := a.acquireWithin(ctx, changeLock, operationWait)
 	if err != nil {
 		return err
 	}

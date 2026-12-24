@@ -33,8 +33,9 @@ func phpVersion(t *testing.T, s string) api.PHPRef {
 type packages struct {
 	did        []string
 	fail       error
-	unmet      bool  // versions of packages do not go together
-	unfinished error // why that cannot be put right
+	broken     []string // packages that are only half installed
+	unmet      bool     // versions of packages do not go together
+	unfinished error    // why that cannot be put right
 }
 
 func fakePackages(s *server) *packages {
@@ -50,6 +51,7 @@ func fakePackages(s *server) *packages {
 		p("Setting up " + pkgs[0])
 		return f.fail
 	}
+	s.packages.unfinished = func(context.Context, sysrun.Runner) ([]string, error) { return f.broken, nil }
 	s.packages.unmet = func(context.Context, sysrun.Runner) (bool, error) { return f.unmet, nil }
 	s.packages.finish = func(_ context.Context, _ sysrun.Runner, _ rpc.Progress, listed []apt.Update) error {
 		if len(listed) > 0 {
@@ -242,6 +244,7 @@ func dpkgStates(t *testing.T, version string, other map[string]string) string {
 func TestBrokenPHPVersions(t *testing.T) {
 	s := newServer(t)
 	f := fakePackages(s)
+	f.broken = []string{"php8.5-common", "php8.5-fpm"}
 	s.dpkg = dpkgStates(t, "8.3", nil) +
 		dpkgStates(t, "8.4", map[string]string{"php8.4-gd": "config-files"}) +
 		dpkgStates(t, "8.5", map[string]string{"php8.5-common": "half-configured", "php8.5-fpm": "unpacked"}) +
@@ -312,6 +315,97 @@ func TestAnInstallationThatHangsIsNotWaitedFor(t *testing.T) {
 		}
 		if err := s.whileItSays(time.Hour, "x", p, func(rpc.Progress) error { panic("oh") }); err == nil || !strings.Contains(err.Error(), "oh") {
 			t.Errorf("a panic: %v", err)
+		}
+	})
+}
+
+// apt finishes what is half installed whatever it is asked for, and MariaDB is restarted by that.
+func TestPHPDoesNotRestartMariaDBDuringABackup(t *testing.T) {
+	s := newServer(t)
+	f := fakePackages(s)
+	f.broken = []string{"mariadb-server", "x"}
+	release, err := s.acquire(t.Context(), runLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := phpVersion(t, "8.5")
+	touched := func() bool {
+		return slices.ContainsFunc(f.did, func(l string) bool { return strings.HasPrefix(l, "install ") || strings.HasPrefix(l, "remove ") })
+	}
+	for name, do := range map[string]func(context.Context, api.PHPRef, rpc.Progress) (struct{}, error){"install": s.installPHP, "remove": s.removePHP} {
+		if _, err := do(t.Context(), version, quiet); err == nil || !strings.Contains(err.Error(), "a backup is running") || !strings.Contains(err.Error(), "Finish the installation") || touched() {
+			t.Errorf("%s: %v, %q", name, err, f.did)
+		}
+	}
+	release()
+	if _, err := s.installPHP(t.Context(), version, quiet); err != nil || !touched() {
+		t.Errorf("without a backup: %v, %q", err, f.did)
+	}
+}
+
+// The removal gives the lock of the sites back after a while, but goes on.
+func TestAVersionThatIsBeingRemovedIsGivenToNobody(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newServer(t)
+		s.running[nginxService] = true
+		fakePackages(s)
+		hold := make(chan struct{})
+		s.removePackages = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error { <-hold; return nil }
+		version := phpVersion(t, "8.5")
+		if _, err := s.removePHP(t.Context(), version, quiet); err == nil || !strings.Contains(err.Error(), "It goes on") {
+			t.Fatalf("%v", err)
+		}
+		spec := phpSite(t, "a.test")
+		spec.PHP.Version = version.Version
+		if _, err := s.applyCertified(t.Context(), spec, quiet); err == nil || !strings.Contains(err.Error(), "PHP 8.5 is being removed") {
+			t.Errorf("a site with that version: %v", err)
+		}
+		other := phpSite(t, "b.test")
+		s.apply(other)
+		// Nor does the agent end, because nobody would read what dpkg writes.
+		ended := false
+		go func() { s.WaitForPackages(); ended = true }()
+		if synctest.Wait(); ended {
+			t.Error("the agent ends in the middle of it")
+		}
+		close(hold)
+		if synctest.Wait(); !ended {
+			t.Error("the agent does not end")
+		}
+		s.apply(spec) // its program is still there in this test
+	})
+}
+
+// The deletion of a large site has the lock for longer than a command of root would wait.
+func TestAnOperationWaitsForALongOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newServer(t)
+		release, err := s.acquire(t.Context(), changeLock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			time.Sleep(20 * time.Minute)
+			release()
+		}()
+		var said []string
+		if _, err := s.applyCertified(t.Context(), staticSite(t, "a.test"), func(m string) { said = append(said, m) }); err != nil {
+			t.Fatal(err)
+		}
+		if len(said) == 0 || said[0] != "Waiting until something else that changes this server has ended" {
+			t.Errorf("said %q", said)
+		}
+		// Whoever has left does not get it later.
+		if release, err = s.acquire(t.Context(), changeLock); err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		client, leave := context.WithTimeout(t.Context(), time.Minute)
+		defer leave()
+		_, err = s.applyCertified(rpc.Attached(t.Context(), client), staticSite(t, "b.test"), quiet)
+		wantErr(t, err, rpc.CodeNotStarted)
+		if ok, _ := s.exists(vhostPath(domain(t, "b.test"))); ok {
+			t.Error("done for a client that has left")
 		}
 	})
 }

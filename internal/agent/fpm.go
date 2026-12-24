@@ -284,6 +284,12 @@ func (a *Agent) listPHP(ctx context.Context, _ struct{}, _ rpc.Progress) (api.PH
 }
 
 func (a *Agent) checkInstalled(version ident.PHPVersion) error {
+	a.mu.Lock()
+	removing := a.removing[version]
+	a.mu.Unlock()
+	if removing { // its files can still be there
+		return rpc.Conflict(fmt.Sprintf("PHP %s is being removed from this server", version))
+	}
 	ok, err := a.exists(fpmProgram(version))
 	if err == nil && !ok {
 		err = rpc.Conflict(fmt.Sprintf("PHP %s is not installed on this server", version))

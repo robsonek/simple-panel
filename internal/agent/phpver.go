@@ -48,7 +48,7 @@ func (a *Agent) installPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) 
 func (a *Agent) whileItSays(limit time.Duration, what string, p rpc.Progress, do func(rpc.Progress) error) error {
 	says, ended, given := make(chan string), make(chan error, 1), make(chan struct{})
 	defer close(given)
-	go func() {
+	a.packageWork.Go(func() {
 		defer func() {
 			if v := recover(); v != nil { // here it would end the agent
 				ended <- fmt.Errorf("panic: %v", v)
@@ -60,7 +60,7 @@ func (a *Agent) whileItSays(limit time.Duration, what string, p rpc.Progress, do
 			case <-given:
 			}
 		})
-	}()
+	})
 	for {
 		silence := time.NewTimer(limit)
 		select {
@@ -75,6 +75,10 @@ func (a *Agent) whileItSays(limit time.Duration, what string, p rpc.Progress, do
 		}
 	}
 }
+
+// WaitForPackages returns when nothing of whileItSays is at work any more. The agent does not end
+// before: apt and dpkg go on without it, but would have nobody who reads what they write.
+func (a *Agent) WaitForPackages() { a.packageWork.Wait() }
 
 func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progress) error {
 	version := ref.Version
@@ -111,6 +115,9 @@ func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progre
 			slog.Warn("packages other than those of PHP are only half installed", "error", err)
 		}
 	}
+	if err := a.sparesUnfinished(ctx); err != nil {
+		return err
+	}
 	p("Installing PHP " + version.String())
 	if err := a.install(ctx, a.run, p, apt.PHPPackages(version)...); err != nil {
 		return rpc.Failed(fmt.Sprintf("cannot install PHP %s%s", version, aptErrors(err)), err)
@@ -131,6 +138,36 @@ func (a *Agent) cutOffPHP(ctx context.Context, version ident.PHPVersion) (bool, 
 		return true, nil
 	}
 	return a.packages.unmet(ctx, a.run)
+}
+
+// sparesUnfinished returns an error if packages of MariaDB are only half installed while a backup
+// or a restore is running. Whatever apt is asked for, it first finishes those, which restarts
+// MariaDB.
+func (a *Agent) sparesUnfinished(ctx context.Context) error {
+	broken, err := a.packages.unfinished(ctx, a.run)
+	if err != nil {
+		return rpc.Failed("cannot find out which packages are only half installed", err)
+	}
+	if !slices.ContainsFunc(broken, ofMariaDB) {
+		return nil
+	}
+	what, err := a.backupWork(ctx)
+	if err != nil {
+		return rpc.Failed("it cannot be told whether something needs MariaDB right now, so nothing was done", err)
+	}
+	if what == "" {
+		return nil
+	}
+	return rpc.Conflict("Packages of MariaDB are only half installed. apt would finish them first and restart MariaDB, but " + what + ". Once that has ended, choose \"Finish the installation\" on the page Server, and then try this again")
+}
+
+func (a *Agent) setRemoving(version ident.PHPVersion, now bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.removing == nil {
+		a.removing = map[ident.PHPVersion]bool{}
+	}
+	a.removing[version] = now
 }
 
 // aptErrors returns what apt said went wrong, to be appended to a message.
@@ -189,9 +226,15 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 	} else if unmet {
 		return struct{}{}, rpc.Conflict("An installation was cut off, and until it is finished apt removes nothing. Choose \"Finish the installation\" on the page Server first")
 	}
+	if err := a.sparesUnfinished(ctx); err != nil {
+		return struct{}{}, err
+	}
 	p("Removing PHP " + version.String())
 	// Meanwhile nobody can change any site, so this gives up earlier.
 	err = a.whileItSays(packagesWait, "The removal", p, func(p rpc.Progress) error {
+		// It can go on after this has given up, see checkInstalled.
+		a.setRemoving(version, true)
+		defer a.setRemoving(version, false)
 		return a.removePackages(ctx, a.run, p, versionPackages(version)...)
 	})
 	if reported, ok := errors.AsType[*rpc.Error](err); ok {
