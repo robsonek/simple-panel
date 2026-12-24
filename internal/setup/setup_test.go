@@ -1247,3 +1247,33 @@ func TestAnotherCronDaemon(t *testing.T) {
 		}
 	}
 }
+
+// A dump or a restore would be cut off.
+func TestSetupRestartsMariaDBOnlyIfNothingNeedsIt(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.write(mariadbConf, "changed by hand")
+	restarted := false
+	run := func(busy error) error {
+		t.Helper()
+		h.start(h.root)
+		h.spareMariaDB = func(_ context.Context, _ sysrun.Runner, restart func() error) error {
+			if busy != nil {
+				return busy
+			}
+			restarted = true
+			return restart()
+		}
+		if err := h.Check(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return h.Setup.Run(t.Context(), answers())
+	}
+	if err := run(errors.New("a backup is running")); err == nil || !strings.Contains(err.Error(), "a backup is running") || restarted {
+		t.Errorf("during a backup: %v, restarted %v", err, restarted)
+	}
+	// What it has put off is still to do, although the file is right by now.
+	if err := run(nil); err != nil || !restarted {
+		t.Errorf("after it: %v, restarted %v", err, restarted)
+	}
+}

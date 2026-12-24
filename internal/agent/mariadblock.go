@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"syscall"
@@ -113,4 +114,18 @@ func (a *Agent) runnerForPHP(ctx context.Context) (sysrun.Runner, error) {
 	}
 	run, _, err := a.sparesMariaDB(ctx, unfinished, nil)
 	return run, err
+}
+
+// WhileNobodyNeedsMariaDB is for a command that restarts MariaDB. It returns an error if a backup or a
+// restore needs it.
+func WhileNobodyNeedsMariaDB(ctx context.Context, r sysrun.Runner, change func() error) error {
+	release, what, err := New(r).holdMariaDB(ctx)
+	if err != nil {
+		return fmt.Errorf("find out whether something needs MariaDB: %w", err)
+	}
+	if what != "" {
+		return fmt.Errorf("MariaDB has to be restarted, but %s. Run this again once that has ended", what)
+	}
+	defer release()
+	return change()
 }

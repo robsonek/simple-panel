@@ -107,6 +107,8 @@ type Setup struct {
 	install    func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
 	minimal    func(context.Context, sysrun.Runner, rpc.Progress, ...string) error // install without recommended packages
 	nginxBase  func(context.Context, sysrun.Runner, rpc.Progress) error
+	// spareMariaDB calls restart while no backup and no restore needs MariaDB.
+	spareMariaDB func(ctx context.Context, r sysrun.Runner, restart func() error) error
 	// exclusively calls change while the agent changes no site. Whatever has nginx read
 	// its files belongs in there.
 	exclusively func(ctx context.Context, r sysrun.Runner, change func() error) error
@@ -130,15 +132,16 @@ type Setup struct {
 func New(r sysrun.Runner, out io.Writer) *Setup {
 	s := &Setup{
 		run: r, out: out, named: map[string]string{},
-		owner:       func(uid, gid int) (int, int) { return uid, gid },
-		ensureRepo:  apt.EnsureRepo,
-		install:     apt.Install,
-		minimal:     apt.InstallMinimal,
-		nginxBase:   agent.EnsureNginxBase,
-		exclusively: agent.Exclusively,
-		nameOwner:   agent.NameOwner,
-		certify:     agent.CertifyPanel,
-		address:     serverAddress,
+		owner:        func(uid, gid int) (int, int) { return uid, gid },
+		ensureRepo:   apt.EnsureRepo,
+		install:      apt.Install,
+		minimal:      apt.InstallMinimal,
+		nginxBase:    agent.EnsureNginxBase,
+		exclusively:  agent.Exclusively,
+		spareMariaDB: agent.WhileNobodyNeedsMariaDB,
+		nameOwner:    agent.NameOwner,
+		certify:      agent.CertifyPanel,
+		address:      serverAddress,
 		addresses: func(ctx context.Context, name string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
 		},

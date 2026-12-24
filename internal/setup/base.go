@@ -183,7 +183,7 @@ func (s *Setup) mariadb(ctx context.Context) error {
 		}
 	}
 	if on && due {
-		if err := s.restart(ctx, mariadbUnit); err != nil {
+		if err := s.spareMariaDB(ctx, s.run, func() error { return s.restart(ctx, mariadbUnit) }); err != nil {
 			return err
 		}
 	}

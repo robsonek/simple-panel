@@ -256,6 +256,7 @@ func (h *host) start(root string) {
 		return nil
 	}
 	h.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error { return change() }
+	h.spareMariaDB = h.exclusively
 	h.nameOwner = func(_ sysrun.Runner, name ident.Domain) (string, error) { return h.owned[name.String()], nil }
 	h.certify = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) (bool, string, error) {
 		if h.trust != "" {
