@@ -106,6 +106,7 @@ type host struct {
 	jails     []string // of fail2ban that are missing until it starts again
 	lostRepos []string // that apt does not use
 	noUpdates bool     // another file turns them off
+	strict    bool     // nginx reads the files of the panel when it gets its main one
 	broken    string   // a service that ends as soon as it has started
 }
 
@@ -193,6 +194,9 @@ func (h *host) start(root string) {
 	h.addresses = func(_ context.Context, name string) ([]netip.Addr, error) { return h.dns[name], nil }
 	h.self, h.getenv = 700, func(string) string { return "" }
 	h.nginxBase = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) error {
+		if h.strict && (!strings.Contains(h.read(panelConf), "listen 8443") || h.optional(panelCertificate) == "") {
+			return errors.New("nginx rejected the configuration")
+		}
 		h.mkdir("/etc/simple-panel/nginx/sites")
 		h.mkdir("/etc/simple-panel/tls")
 		h.serve("nginx.service")

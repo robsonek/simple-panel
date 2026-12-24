@@ -47,7 +47,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		}
 		return out
 	}
-	if out := again("nothing is broken"); strings.Contains(out, "Starting ") || strings.Contains(out, "Turning ") || strings.Contains(out, "again:") {
+	if out := again("nothing is broken"); strings.Contains(out, "which does not run") || strings.Contains(out, " again: ") || strings.Contains(out, "Masking ") || strings.Contains(out, "Correcting ") {
 		t.Errorf("something was repaired:\n%s", out)
 	}
 
