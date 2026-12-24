@@ -136,6 +136,8 @@ func TestServerInstallFromRepo(t *testing.T) {
 	older := olderNginx(t)
 	checkManualMode(t, b, older)
 	checkInstallation(t, b, older)
+	checkCutOffInstallation(t, b, older)
+	checkDrift(t, b)
 	checkPanelUpdate(t, b, repo)
 	checkRepositories(t, b)
 
@@ -282,6 +284,59 @@ func checkInstallation(t *testing.T, b *browser, older string) {
 	}
 	if a, err := call[struct{}](t, api.OpUpdatesInstall, api.UpdatesInstall{ID: "AAAAAAAAAAAAAAAAAAAA", Sources: []string{"--force"}}); err == nil {
 		t.Errorf("another source: %v", a)
+	}
+}
+
+// Somebody kills everything that installs, dpkg included, as a loss of power would.
+func checkCutOffInstallation(t *testing.T, b *browser, older string) {
+	t.Helper()
+	aptGet(t, "install", "--allow-downgrades", "nginx="+older)
+	if pendingOf(updates(t), "nginx") == nil {
+		t.Fatal("nginx is not pending")
+	}
+	path := started(t, "install nginx", b.post(t, "/server/updates/install", url.Values{"source": {"nginx"}}))
+	killed := becomes(5*time.Minute, func() bool {
+		data, _ := os.ReadFile("/var/lib/simple-panel/updates/run.log")
+		return strings.Contains(string(data), "\nUnpacking nginx") && exec.Command("/usr/bin/systemctl", "kill", "--signal=KILL", "simple-panel-updates.service").Run() == nil
+	})
+	status, log := b.jobEnds(t, "an installation that is killed", path)
+	if !killed || status != "Succeeded" || !slices.Contains(log, "The installation was cut off. Going on with it") {
+		t.Errorf("killed: %v, %s", killed, status)
+	}
+	if got := version(t, "nginx"); got == older || got == "" {
+		t.Errorf("nginx %q is installed", got)
+	}
+	if list := updates(t); len(list.Unfinished) > 0 {
+		t.Errorf("only half installed: %q", list.Unfinished)
+	}
+	if audit := output(t, "/usr/bin/dpkg", "--audit"); audit != "" {
+		t.Errorf("dpkg --audit: %s", audit)
+	}
+}
+
+// A file of a site that somebody has changed shows up on its page, and the button there puts it
+// right.
+func checkDrift(t *testing.T, b *browser) {
+	t.Helper()
+	a := b.post(t, "/sites", url.Values{"domain": {"drift.test"}, "kind": {"static"}, "public_dir": {"public"}})
+	if status, _ := b.jobEnds(t, "create a site", started(t, "create a site", a)); status != "Succeeded" {
+		t.Fatal(status)
+	}
+	m := regexp.MustCompile(`href="(/sites/\d+)"`).FindStringSubmatch(b.get(t, "/sites").body)
+	if m == nil {
+		t.Fatal("the site is not in the list")
+	}
+	const vhost = "/etc/simple-panel/nginx/sites/drift.test.conf"
+	f, err := os.OpenFile(vhost, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintln(f, "# changed by hand")
+	f.Close()
+	wantPage(t, "the site", b.get(t, m[1]+"/server"), vhost+" was changed", m[1]+"/apply")
+	b.does(t, "apply the site again", m[1]+"/apply", url.Values{"version": {versionOn(t, b.get(t, m[1]+"/settings"))}})
+	if page := b.get(t, m[1]+"/server"); strings.Contains(page.body, "was changed") {
+		t.Errorf("still changed: %s", page.body)
 	}
 }
 
