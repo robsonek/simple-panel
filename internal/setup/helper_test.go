@@ -408,11 +408,14 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		return h.systemctl(c.Args)
 	case "/usr/sbin/sshd":
 		if c.Args[0] == "-T" {
-			user := ""
+			of := map[string]string{}
 			if len(c.Args) == 3 {
-				user = strings.TrimPrefix(strings.Split(c.Args[2], ",")[0], "user=")
+				for _, field := range strings.Split(c.Args[2], ",") {
+					key, value, _ := strings.Cut(field, "=")
+					of[key] = value
+				}
 			}
-			return ok(h.sshdConfigFor(user))
+			return ok(h.sshdConfigFor(of["user"], of["addr"]))
 		}
 	case "/usr/bin/ssh":
 		// The running sshd tells which methods it offers.
@@ -517,17 +520,55 @@ func (h *host) optional(path string) string {
 }
 
 // sshdConfig is the output of "sshd -T": the first value counts.
-func (h *host) sshdConfig() string { return h.sshdConfigFor("") }
+func (h *host) sshdConfig() string { return h.sshdConfigFor("", "") }
 
-// sshdConfigFor also applies the "Match User" blocks for a user.
-func (h *host) sshdConfigFor(user string) string {
+// matches tells whether a Match block for users, groups and addresses applies, as sshd
+// does it. It knows no groups of a user who does not exist.
+func (h *host) matches(criteria, user, address string) bool {
+	groups := []string{}
+	for line := range strings.Lines(h.read("/etc/passwd")) {
+		if f := strings.Split(line, ":"); f[0] == user {
+			for line := range strings.Lines(h.read("/etc/group")) {
+				if g := strings.Split(strings.TrimSpace(line), ":"); g[2] == f[3] || slices.Contains(strings.Split(g[3], ","), user) {
+					groups = append(groups, g[0])
+				}
+			}
+		}
+	}
+	fields := strings.Fields(criteria)
+	for i := 0; i+1 < len(fields); i += 2 {
+		var ok bool
+		switch strings.ToLower(fields[i]) {
+		case "user":
+			ok = fields[i+1] == user
+		case "group":
+			ok = slices.Contains(groups, fields[i+1])
+		case "address":
+			network, err := netip.ParsePrefix(fields[i+1])
+			if err != nil {
+				h.t.Fatal(err)
+			}
+			ok = network.Contains(netip.MustParseAddr(address))
+		default:
+			h.t.Fatalf("Match %s", criteria)
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// sshdConfigFor also applies the Match blocks for a user who comes from an address.
+func (h *host) sshdConfigFor(user, address string) string {
 	values := map[string]string{
 		"passwordauthentication": "yes", "kbdinteractiveauthentication": "yes", "permitrootlogin": "without-password", "exposeauthinfo": "no",
 		"pubkeyauthentication": "yes", "authenticationmethods": "any", "authorizedkeysfile": ".ssh/authorized_keys .ssh/authorized_keys2", "strictmodes": "yes",
 	}
 	set := map[string]bool{}
-	var ports, lists []string
+	var ports []string
 	matched := map[string]string{}
+	lists, matchedLists := map[string][]string{}, map[string][]string{}
 	files, err := filepath.Glob(h.at("/etc/ssh/sshd_config.d/*.conf"))
 	if err != nil {
 		h.t.Fatal(err)
@@ -542,29 +583,34 @@ func (h *host) sshdConfigFor(user string) string {
 			key, value, _ := strings.Cut(strings.Replace(strings.TrimSpace(line), "=", " ", 1), " ")
 			key = strings.Replace(strings.ToLower(key), "challengeresponse", "kbdinteractive", 1) // its old name
 			if key == "match" {
-				match = strings.ToLower(value)
+				match = value
 				continue
 			}
+			_, known := values[key]
+			list := strings.HasPrefix(key, "allow") || strings.HasPrefix(key, "deny")
 			if match != "" {
-				if _, known := values[key]; known && user != "" && match == "user "+user && matched[key] == "" {
+				switch {
+				case user == "" || !known && !list || !h.matches(match, user, address):
+				case list:
+					matchedLists[key] = append(matchedLists[key], strings.Fields(value)...)
+				case matched[key] == "":
 					matched[key] = value
 				}
 				continue
 			}
-			if strings.HasPrefix(key, "allow") || strings.HasPrefix(key, "deny") {
-				for _, v := range strings.Fields(value) {
-					lists = append(lists, key+" "+v)
-				}
+			if list {
+				lists[key] = append(lists[key], strings.Fields(value)...)
 			}
 			if key == "port" {
 				ports = append(ports, value)
 			}
-			if _, known := values[key]; known && !set[key] {
+			if known && !set[key] {
 				values[key], set[key] = value, true
 			}
 		}
 	}
 	maps.Copy(values, matched)
+	maps.Copy(lists, matchedLists) // those of all blocks together replace the general one
 	if ports == nil {
 		ports = []string{"22"}
 	}
@@ -575,8 +621,10 @@ func (h *host) sshdConfigFor(user string) string {
 	for _, key := range slices.Sorted(maps.Keys(values)) {
 		fmt.Fprintf(&b, "%s %s\n", key, values[key])
 	}
-	for _, line := range lists {
-		fmt.Fprintln(&b, line)
+	for _, key := range slices.Sorted(maps.Keys(lists)) {
+		for _, entry := range lists[key] {
+			fmt.Fprintln(&b, key, entry)
+		}
 	}
 	return b.String()
 }

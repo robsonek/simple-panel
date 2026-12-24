@@ -95,8 +95,27 @@ func TestSSHConfirm(t *testing.T) {
 	}
 	output(t, "/usr/bin/systemctl", "restart", "ssh.service")
 
-	out := mustRun(t, "setup", "--non-interactive", "--domain", "panel.test", "--email", "admin@example.com", "--admin-key", public)
+	// sshd does not know the groups of a user who does not exist: the setup stops once he does.
+	const blocks = "/etc/ssh/sshd_config.d/70-blocks.conf"
+	block := func(conf string) {
+		t.Helper()
+		if err := os.WriteFile(blocks, []byte(conf), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answers := []string{"setup", "--non-interactive", "--domain", "panel.test", "--email", "admin@example.com", "--admin-key", public}
+	block("Match Group admin\nAllowGroups wheel\n")
+	if text, err := simplePanel(answers...); err == nil || !strings.Contains(text, "SSH may refuse the user admin as soon as he exists") || !strings.Contains(text, `does not let the user admin in: `+blocks+` has the line "AllowGroups wheel" below "Match Group admin"`) {
+		t.Errorf("a block for the group of the administrator: %v\n%s", err, text)
+	}
+	// It cannot know from where he will come.
+	const elsewhere = "Match Address 10.0.0.0/8\nDenyUsers admin\n"
+	block(elsewhere)
+	out := mustRun(t, answers...)
 	t.Logf("simple-panel setup:\n%s", out)
+	if strings.Count(string(out), "SSH does not let admin in on some connections, because "+blocks) != 2 {
+		t.Error("the setup does not warn about the block for some addresses")
+	}
 	emergency := out.emergency(t)
 	if !strings.Contains(string(out), fmt.Sprintf("ssh -p %d admin@panel.test", port)) {
 		t.Error("the setup does not tell the port of SSH")
@@ -180,6 +199,22 @@ func TestSSHConfirm(t *testing.T) {
 	if err := os.Remove(first); err != nil {
 		t.Fatal(err)
 	}
+
+	// The administrator would be locked out by what sshd has not read yet.
+	for conf, want := range map[string]string{
+		"Match User admin\nDenyUsers admin\n":                     `"DenyUsers admin" below "Match User admin"`,
+		"Match Group admin\nAllowGroups wheel\n":                  `"AllowGroups wheel" below "Match Group admin"`,
+		"Match Address " + clientIP(2) + "/32\nAllowUsers root\n": `"AllowUsers root" below "Match Address`,
+		"Match User admin\nPubkeyAuthentication no\n":             "accepts no keys",
+	} {
+		block(conf)
+		text, _ = login("admin", proof{key: key}, "sudo simple-panel ssh confirm")
+		refused(conf, text, want)
+		if out, err := login("admin", proof{key: key}, "true"); err != nil {
+			t.Errorf("%q was loaded: %v %s", conf, err, out)
+		}
+	}
+	block(elsewhere)
 
 	// A session with the key. Another one that is open meanwhile goes on.
 	open := sshClient(t, clientIP(2), "admin@"+serverIP, proof{key: key}, "echo ready; read word; echo got-$word", "-p", fmt.Sprint(port))
