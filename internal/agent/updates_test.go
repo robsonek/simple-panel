@@ -198,6 +198,27 @@ func TestAptMayTakeLongForAnAnswer(t *testing.T) {
 	})
 }
 
+// Whoever comes while apt still answers an earlier question must not get that answer, if the
+// packages have changed since: the rest of the page is about what is there now.
+func TestAnAnswerFromBeforeAChangeIsNotUsed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newUpdates(t)
+		pending := s.packages.pending
+		s.packages.pending = func(ctx context.Context, r sysrun.Runner, repos []apt.Repo) (apt.Pending, error) {
+			answer, err := pending(ctx, r, repos)
+			time.Sleep(300 * time.Millisecond)
+			return answer, err
+		}
+		s.lookAhead()
+		synctest.Wait()
+		s.unfinished, s.pending = []string{"sp-a"}, apt.Pending{Unmet: true}
+		s.write(dpkgStatus, "one package is only unpacked")
+		if list := s.list(); !list.Unmet || len(list.Unfinished) != 1 || len(list.Pending) > 0 || s.asked != 2 {
+			t.Errorf("%+v, asked %d times", list, s.asked)
+		}
+	})
+}
+
 func TestUpdatesListRespectsTheOwner(t *testing.T) {
 	s := newUpdates(t)
 	s.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx", "sury"})))

@@ -309,6 +309,7 @@ type pendingUpdates struct {
 	stamp   string // of what the answer is about
 	pending apt.Pending
 	looking chan struct{} // closed once the present question is answered
+	about   string        // the stamp of the present question
 	err     error         // of the last question
 }
 
@@ -339,7 +340,7 @@ func (a *Agent) findPending(ctx context.Context, repos []apt.Repo) (apt.Pending,
 		looking := c.looking
 		if looking == nil {
 			looking = make(chan struct{})
-			c.looking = looking
+			c.looking, c.about = looking, stamp
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), lookLimit)
 				defer cancel()
@@ -354,16 +355,20 @@ func (a *Agent) findPending(ctx context.Context, repos []apt.Repo) (apt.Pending,
 				close(looking)
 			}()
 		}
+		current := c.about == stamp
 		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return apt.Pending{}, ctx.Err()
 		case <-looking:
 		}
+		if !current {
+			continue // that question was from before a change
+		}
 		c.mu.Lock()
 		pending, err := c.pending, c.err
 		c.mu.Unlock()
-		// It may have changed again since, which the next page shows.
+		// It may have changed since the question, which the next page shows.
 		return pending, err
 	}
 }
