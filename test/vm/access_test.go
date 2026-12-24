@@ -795,6 +795,60 @@ func checkOwnersRules(t *testing.T, app api.FirewallRule, check func(what string
 		t.Errorf("the setup changed the rules:\n%s\nbefore\n%s", after, before)
 	}
 	ufw("allow", "443/tcp", "comment", "simple-panel: websites")
+
+	// He lets only some reach the panel. The page says so, and nothing opens it for others.
+	limit := []string{"from", clientIP(2), "to", "any", "port", "8443", "proto", "tcp"}
+	ufw("delete", "allow", "8443/tcp")
+	ufw(append([]string{"allow"}, limit...)...)
+	before = added()
+	limited := func() string {
+		t.Helper()
+		for _, f := range firewallState(t).Fixed {
+			if f.Port == "8443" && !f.Open {
+				return f.Limited
+			}
+		}
+		return ""
+	}
+	if got := limited(); !strings.HasPrefix(got, "Only some addresses can reach the panel at port 8443") || !strings.Contains(got, clientIP(2)) {
+		t.Errorf("the limited panel: %q", got)
+	}
+	if err := applyFirewall(t); err != nil {
+		t.Error(err)
+	}
+	out := mustRun(t, "setup", "--non-interactive")
+	if !strings.Contains(string(out), limited()) {
+		t.Errorf("the page says %q, and the setup\n%s", limited(), out)
+	}
+	if after := added(); after != before {
+		t.Errorf("rules with a limited panel:\n%s\nbefore\n%s", after, before)
+	}
+	check("a limited panel", map[string]bool{clientIP(2) + " 8443": true, clientIP(3) + " 8443": false})
+	ufw("allow", "8443/tcp", "comment", "simple-panel: panel")
+	ufw(append([]string{"delete", "allow"}, limit...)...)
+
+	// An application is known by the ports that ufw has for it.
+	const profile = "/etc/ufw/applications.d/sp-test"
+	if err := os.WriteFile(profile, []byte("[My App]\ntitle=x\ndescription=x\nports=9100/tcp\n\n[Other App]\ntitle=x\ndescription=x\nports=9200/tcp\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ufw("deny", "Other App")
+	if err := applyFirewall(t, app); err != nil {
+		t.Errorf("a rule for another application: %v", err)
+	}
+	if err := applyFirewall(t); err != nil {
+		t.Error(err)
+	}
+	ufw("deny", "My App")
+	if err := applyFirewall(t, app); err == nil || !strings.Contains(err.Error(), "ufw deny 'My App'") {
+		t.Errorf("behind a rule for the application: %v", err)
+	}
+	for _, name := range []string{"My App", "Other App"} {
+		ufw("delete", "deny", name)
+	}
+	if err := os.Remove(profile); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // checkOldSSHPort opens a port on the page that SSH has used before, while the rule from
