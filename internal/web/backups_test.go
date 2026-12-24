@@ -19,6 +19,8 @@ type backupPanel struct {
 	list    api.BackupList
 	records []api.SiteRecord // of the server
 	state   api.SiteState
+	// listFails: the agent answers everything but the list of the backups.
+	listFails bool
 }
 
 func newBackupPanel(t *testing.T) *backupPanel {
@@ -45,6 +47,9 @@ func newBackupPanel(t *testing.T) *backupPanel {
 			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop")}}}, nil
 		case api.OpBackupList:
 			list := p.list
+			if p.listFails {
+				return nil, rpc.Failed("no", nil)
+			}
 			var query api.BackupQuery
 			if err := json.Unmarshal(req, &query); err != nil {
 				return nil, err
@@ -338,6 +343,9 @@ func TestANewSiteWithOldBackupsIsAQuestion(t *testing.T) {
 	if res := p.createSite("domain", "other.example", "kind", "static"); res.StatusCode != 303 {
 		t.Fatalf("a site without backups: %d %s", res.StatusCode, res.text())
 	}
+	p.change(func() { p.listFails = true })
+	wantText(t, "not known", p.createSite("domain", "third.example", "kind", "static"), "not known whether there are backups of a site third.example")
+	p.change(func() { p.listFails = false })
 	res := p.createSite("domain", "lost.example", "kind", "static")
 	wantText(t, "the question", res, "There are backups of a site lost.example", "the last one from "+backupTime(p.time.Add(-20*24*time.Hour)), "sudo simple-panel backup restore --site lost.example")
 	form := res.form("/sites")
@@ -360,7 +368,7 @@ func TestDeletionTextsAreTrue(t *testing.T) {
 		}
 	}
 	p.change(func() { p.list.Places[1].KeepsAll = true })
-	wantText(t, "append-only", p.get(settings), "at least 14 days")
+	wantText(t, "append-only", p.get(settings), "at least 14 days", "In the remote place, this server deletes nothing")
 	wantText(t, "append-only", p.get(databases), "at least 14 days")
 	wantText(t, "append-only", p.get(sitePath(site)+"/backups"), "at least 14 days")
 	p.change(func() { p.list.Snapshots = nil })

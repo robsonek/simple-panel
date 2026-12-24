@@ -277,8 +277,7 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 func (s *server) earlierBackups(ctx context.Context, domain ident.Domain) string {
 	list, err := s.backupList(ctx, nil)
 	if err != nil {
-		slog.Warn("it is not known whether there are backups of a new site", "site", domain.String(), "error", err)
-		return ""
+		return fmt.Sprintf("%s It is therefore not known whether there are backups of a site %s, for example of a server that was lost. If there are, those of the new site take their place day by day.", agentProblem(err), domain)
 	}
 	i := slices.IndexFunc(list.Deleted, func(d api.DeletedSite) bool { return d.Domain == domain })
 	if i < 0 {

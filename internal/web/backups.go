@@ -453,7 +453,11 @@ func (s *server) afterDeletion(ctx context.Context, site store.Site) string {
 	case !list.Ready:
 		return "There are no backups on this server yet, and without a last one the panel does not delete a site. To set them up, run on the server: sudo simple-panel setup"
 	}
-	return first + "The backup is kept for " + keptFor(list) + ". After that, all earlier backups of " + site.Spec.Domain.String() + " are deleted together with it, also those of a server that was lost. " + restore
+	except := ""
+	if slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.KeepsAll }) {
+		except = ". In the remote place, this server deletes nothing"
+	}
+	return first + "The backup is kept for " + keptFor(list) + ". After that, all earlier backups of " + site.Spec.Domain.String() + " are deleted together with it, also those of a server that was lost" + except + ". " + restore
 }
 
 // databaseAfterDeletion says what remains of a database once it is deleted.

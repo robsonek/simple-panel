@@ -65,15 +65,6 @@ The panel can start backups, change how often they run and restore one of a site
 
 Any provider with an S3 interface works. You need a bucket, which must exist, and an access key that may read, write and delete in it. Use a bucket or at least a directory (prefix) of its own for each server: two servers must never share one.
 
-**A copy of the server uses the same place as the original.** If you make a second server from an image or a snapshot of your provider, for example to try something, both save under the same names every night, and each takes the locks of the other for its own. So first of all, before the first night, run this on the copy:
-
-```sh
-sudo systemctl disable --now simple-panel-backup.timer
-sudo mv /etc/simple-panel/backup/remote.json /root/
-```
-
-If the copy is to have remote backups as well, run `sudo simple-panel backup setup` there with a directory of its own. The first command also turns off the backups on the copy itself; `sudo systemctl enable --now simple-panel-backup.timer` turns them on again.
-
 ```sh
 sudo simple-panel backup setup
 ```
@@ -140,6 +131,18 @@ Leave out neither of the two: with `--keep-within` alone, the first new backup a
 
 In any case, keep the recovery key and the login of your storage provider away from the server.
 
+## A copy of the server
+
+If you make a second server from an image or a snapshot of your provider, for example to try something, it uses the same remote place as the original: both save under the same names, and each takes the locks of the other for its own. A copy also makes up for a backup that it has missed, within about half an hour after its first start. So run this on the copy **right after the first start**, or while it has no way to the internet yet:
+
+```sh
+sudo systemctl disable --now simple-panel-backup.timer
+sudo systemctl stop simple-panel-backup.service
+sudo mv /etc/simple-panel/backup/remote.json /root/
+```
+
+If the copy is to have remote backups as well, run `sudo simple-panel backup setup` there with a directory of its own. The first command also turns off the backups on the copy itself; `sudo systemctl enable --now simple-panel-backup.timer` turns them on again.
+
 ## Restoring a site
 
 In the panel, open the site, then **Backups**. Choose a backup and whether you want the files, the databases or both. The panel first makes a backup of the present state, so you can go back. The site works while the backup is fetched and is off only for a moment at the end. If anything fails, the site stays as it was.
@@ -164,7 +167,7 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd --f
 
 After a restore, "the newest one" is still the last ordinary backup, and not the one of the state that the restore has replaced. The command says so. To go back to that state, give its ID.
 
-Once a site was restored, a backup of it as it is now begins by itself in the background. When that has ended, "the newest one" is this state, also for `backup restore --all` on a new server. If it fails, for example because the disk is full, the restore has succeeded nevertheless, and the page **Backups** shows the reason. `backup restore --all` leaves this to the next backup of all sites.
+Once a site was restored, a backup of it as it is now begins by itself in the background. Another restore, or the deletion of the site, waits until it has ended. If you have chosen the wrong backup and do not want to wait, the job says how to end it. When that has ended, "the newest one" is this state, also for `backup restore --all` on a new server. If it fails, for example because the disk is full, the restore has succeeded nevertheless, and the page **Backups** shows the reason. `backup restore --all` leaves this to the next backup of all sites.
 
 ### A site that was deleted
 
