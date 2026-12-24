@@ -128,6 +128,10 @@ type server struct {
 	shells map[string]string
 	// ufw does what ufw does.
 	ufw func(args []string) (sysrun.Result, error)
+	// iptables returns the rules of ufw in the kernel.
+	iptables func(ipv6 bool) string
+	// context sees the context of every call before it is made.
+	context func(ctx context.Context, c sysrun.Cmd)
 }
 
 func newServer(t *testing.T) *server {
@@ -188,6 +192,9 @@ func (s *server) read(path string) string {
 
 // Run is the Fake, except for programs that hang.
 func (s *server) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	if s.context != nil {
+		s.context(ctx, c)
+	}
 	res, err := s.Fake.Run(ctx, c)
 	if s.hang != nil && s.hang(c.Path+" "+strings.Join(c.Args, " ")) {
 		<-ctx.Done()
@@ -257,6 +264,8 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		return sysrun.Result{Stderr: s.warning}, nil
 	case ufwProgram:
 		return s.ufw(c.Args)
+	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
+		return sysrun.Result{Stdout: s.iptables(c.Path == "/usr/sbin/ip6tables")}, nil
 	case "/usr/bin/openssl":
 		return sysrun.Result{Stdout: someHash + "\n"}, nil
 	case "/usr/bin/dpkg-query":

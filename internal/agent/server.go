@@ -15,6 +15,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // SetupPath is where "simple-panel setup" keeps what it was told. The agent only
@@ -28,6 +29,11 @@ const maxExceptions = 5
 func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (api.ServerStatus, error) {
 	conf, err := sshd.Effective(ctx, a.run)
 	if err != nil {
+		// Only sshd itself can say that its files are wrong. The question can also be cut
+		// off, or not be asked at all.
+		if exit := (*sysrun.ExitError)(nil); ctx.Err() != nil || !errors.As(err, &exit) || exit.Code < 0 {
+			return api.ServerStatus{}, rpc.Failed("cannot read the configuration of the SSH server", err)
+		}
 		slog.Error("cannot read the configuration of the SSH server", "error", err)
 		return api.ServerStatus{SSH: api.SSHStatus{Broken: true}}, nil
 	}

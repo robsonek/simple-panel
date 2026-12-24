@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -75,6 +76,25 @@ func TestServerStatusWithABrokenSSHServer(t *testing.T) {
 	}
 	if got, err := s.serverStatus(t.Context(), struct{}{}, nil); err != nil || !got.SSH.Broken {
 		t.Errorf("%+v, %v", got, err)
+	}
+}
+
+// Nothing is known about sshd if only the question was cut off or could not be asked.
+func TestServerStatusThatWasCutOff(t *testing.T) {
+	s := newServer(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	s.Handle = func(sysruntest.Call) (sysrun.Result, error) {
+		cancel()
+		return sysrun.Result{}, &sysrun.ExitError{Code: -1}
+	}
+	if got, err := s.serverStatus(ctx, struct{}{}, nil); err == nil || got.SSH.Broken {
+		t.Errorf("cut off: %+v, %v", got, err)
+	}
+	s.Handle = func(sysruntest.Call) (sysrun.Result, error) {
+		return sysrun.Result{}, errors.New("fork/exec /usr/sbin/sshd: resource temporarily unavailable")
+	}
+	if got, err := s.serverStatus(t.Context(), struct{}{}, nil); err == nil || got.SSH.Broken {
+		t.Errorf("not started: %+v, %v", got, err)
 	}
 }
 

@@ -578,7 +578,17 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"cron is off on purpose": {off("cron.service", "disabled"), left("cron.service", "no cron job runs", "systemctl enable --now cron.service")},
 
 		// The firewall.
-		"the firewall is off":        {func(h *host) { h.filtering = false }, repaired(func(h *host) bool { return h.filtering })},
+		"the firewall is off": {func(h *host) { h.filtering = false }, repaired(func(h *host) bool { return h.filtering })},
+		"it is off and would close SSH": {func(h *host) {
+			h.filtering = false
+			h.rules = append([]string{"ufw deny 22/tcp\n"}, h.rules...)
+			h.stop("simple-panel.service")
+		}, func(t *testing.T, h *host, err error) {
+			named("the firewall is off", "it stays off, because it would close SSH", "ufw delete deny 22/tcp")(t, h, err)
+			if h.filtering || h.rules[0] != "ufw deny 22/tcp\n" || h.active("simple-panel.service") != "active" {
+				t.Errorf("on %v, rules %q", h.filtering, h.rules)
+			}
+		}},
 		"it is off after a restart":  {func(h *host) { h.write("/etc/ufw/ufw.conf", "ENABLED=no\n") }, repaired(func(h *host) bool { return h.read("/etc/ufw/ufw.conf") == "ENABLED=yes\n" })},
 		"it lets everybody in":       {func(h *host) { h.allows = true }, repaired(func(h *host) bool { return !h.allows })},
 		"the owner refuses the rest": {func(h *host) { h.rejects = true }, repaired(func(h *host) bool { return h.rejects })},
@@ -588,6 +598,13 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		}, kept(func(h *host) bool {
 			return h.rules[0] == "ufw deny 80/tcp\n" && h.active("simple-panel.service") == "active"
 		}, `the firewall rule "ufw deny 80/tcp" closes port 80/tcp`)},
+		"it is said once": {func(h *host) {
+			h.rules = append([]string{"ufw deny 443\n"}, h.rules...)
+		}, func(t *testing.T, h *host, err error) {
+			if err != nil || strings.Count(h.out.String(), `"ufw deny 443"`) != 1 {
+				t.Errorf("%v\n%s", err, h.out)
+			}
+		}},
 		"the server has less memory": {func(h *host) { h.write("/proc/meminfo", "MemTotal: 1015000 kB\n") }, kept(func(*host) bool { return true }, "2 GB of memory")},
 		"a rule is missing": {func(h *host) {
 			h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, "8443") })
@@ -661,13 +678,14 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		}},
 
 		// The panel.
-		"the panel does not run":       {func(h *host) { h.stop("simple-panel.service") }, runs("simple-panel.service")},
-		"its socket is disabled":       {off("simple-panel.socket", "disabled"), runs("simple-panel.socket")},
-		"the agent does not run":       {func(h *host) { h.stop("simple-panel-agent.service") }, runs("simple-panel-agent.service")},
-		"the agent is masked":          {off("simple-panel-agent.service", "masked"), runs("simple-panel-agent.service")},
-		"the panel fails all the time": {func(h *host) { h.broken = "simple-panel.service" }, named("the panel answers nginx with status 502 instead of 200")},
-		"the agent fails all the time": {func(h *host) { h.crashing = "simple-panel-agent.service" }, named("the agent does not answer the panel", "simple-panel-agent.service fails and is started again all the time")},
-		"MariaDB fails all the time":   {func(h *host) { h.crashing = "mariadb.service" }, named("mariadb.service fails and is started again all the time")},
+		"the panel does not run":                    {func(h *host) { h.stop("simple-panel.service") }, runs("simple-panel.service")},
+		"its socket is disabled":                    {off("simple-panel.socket", "disabled"), runs("simple-panel.socket")},
+		"the agent does not run":                    {func(h *host) { h.stop("simple-panel-agent.service") }, runs("simple-panel-agent.service")},
+		"the agent is masked":                       {off("simple-panel-agent.service", "masked"), runs("simple-panel-agent.service")},
+		"MariaDB fails and nobody has the password": {func(h *host) { h.crashing = "mariadb.service"; h.remove(gatePasswords) }, named("mariadb.service fails", "there is no password for the panel", "simple-panel access reset")},
+		"the panel fails all the time":              {func(h *host) { h.broken = "simple-panel.service" }, named("the panel answers nginx with status 502 instead of 200")},
+		"the agent fails all the time":              {func(h *host) { h.crashing = "simple-panel-agent.service" }, named("the agent does not answer the panel", "simple-panel-agent.service fails and is started again all the time")},
+		"MariaDB fails all the time":                {func(h *host) { h.crashing = "mariadb.service" }, named("mariadb.service fails and is started again all the time")},
 		"its certificate is a link": {func(h *host) {
 			h.write("/etc/ssl/mine.pem", h.read(panelCertificate))
 			h.remove(panelCertificate)
@@ -723,6 +741,22 @@ func TestAnotherFirewallStopsALaterSetup(t *testing.T) {
 	}
 	if !maps.Equal(before, h.snapshot()) {
 		t.Error("something was changed")
+	}
+}
+
+// What the owner has changed is not a reason to refuse.
+func TestARefusalTellsReasonsAndChangesApart(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.write("/etc/default/ssh", "SSHD_OPTS=\"-p 2200\"\n")
+	h.write("/proc/meminfo", "MemTotal: 1015000 kB\n")
+	err := h.setup(answers())
+	if err == nil {
+		t.Fatal("not refused")
+	}
+	reasons, changes, ok := strings.Cut(err.Error(), "\nSomebody has also changed this")
+	if !ok || !strings.Contains(reasons, "SSHD_OPTS") && !strings.Contains(reasons, "-p 2200") || strings.Contains(reasons, "memory") || !strings.Contains(changes, "2 GB of memory") {
+		t.Errorf("%v", err)
 	}
 }
 

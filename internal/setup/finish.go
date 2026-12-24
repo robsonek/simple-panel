@@ -25,11 +25,10 @@ func (s *Setup) finish(ctx context.Context) error {
 	}
 	first := !s.record.Finished
 	if problems = append(slices.Clone(s.failed), problems...); len(problems) > 0 {
-		text := "the server is not ready:\n  - " + strings.Join(problems, "\n  - ")
-		if len(s.named) > 0 {
-			text += "\nSomebody has also changed this, which the setup leaves as it is:\n  - " + strings.Join(s.changes(), "\n  - ")
+		if !first && !s.gateHasPassword() {
+			problems = append(problems, "there is no password for the panel any more, so nobody can open it. The setup makes one when the rest is right, and \"simple-panel access reset\" makes one now")
 		}
-		return errors.New(text)
+		return errors.New("the server is not ready:\n  - " + strings.Join(problems, "\n  - ") + s.alsoChanged())
 	}
 	var gate, emergency string
 	if first || !s.gateHasPassword() {
@@ -72,6 +71,15 @@ func (s *Setup) changes() []string {
 		changes = append(changes, s.named[key])
 	}
 	return changes
+}
+
+// alsoChanged is what a run that fails says about the changes of the owner. They are not
+// the reason.
+func (s *Setup) alsoChanged() string {
+	if len(s.named) == 0 {
+		return ""
+	}
+	return "\nSomebody has also changed this, which the setup leaves as it is:\n  - " + strings.Join(s.changes(), "\n  - ")
 }
 
 // summary is what the administrator needs to know at the end. Empty secrets are

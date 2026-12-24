@@ -11,7 +11,7 @@
   <section class="card-body">
     <h2>Redirects</h2>
     {{template "field" (args "name" "redirects" "label" "Single paths" "value" $form.Redirects "rows" 5 "optional" true "error" $form.Errors.redirects
-      "hint" "One per line: the old path, a space, and the new path or address, for example /old /new or /shop https://shop.example.com/. Only the exact path is redirected, together with its query. Add 302 at the end if it is not for good.")}}
+      "hint" "One per line: the old path, a space, and the new path or address, for example /old /new or /shop https://shop.example.com/. Only the exact path is redirected, together with its query. Add 302 at the end if it is not for good. Redirects also work without the password of the site.")}}
     {{template "checkbox" (args "name" "main_domain_only" "label" (printf "Send all other names to %s" .Spec.Domain) "checked" $form.MainDomainOnly "optional" true "error" $form.Errors.main_domain_only
       "hint" "Visitors get to the same page there.")}}
     {{if .Spec.Aliases -}}
@@ -28,7 +28,7 @@
   <section class="card-body">
     <h2>Cloudflare</h2>
     {{template "checkbox" (args "name" "cloudflare_only" "label" "Only answer visitors who come through Cloudflare" "checked" $form.CloudflareOnly "optional" true "error" $form.Errors.cloudflare_only
-      "hint" "Closes every connection that does not come from Cloudflare, so nobody can get around it; for that, all names of the site must be proxied at Cloudflare.")}}
+      "hint" "Closes every connection that does not come from Cloudflare, so nobody reaches the site directly; for that, all names of the site must be proxied at Cloudflare. Other customers of Cloudflare can still send requests through it, past the rules of your own zone. Against that, Cloudflare has Authenticated Origin Pulls with a certificate of your own, which the panel does not set up.")}}
     <div{{if ne .Status "working"}} hx-get="/sites/{{.ID}}/access/cloudflare" hx-trigger="load"{{end}} aria-live="polite"></div>
   </section>
   <section class="card-body">
@@ -52,7 +52,7 @@
   <section class="card-body">
     <h2>Password</h2>
     {{with .Spec.Access.BasicAuth -}}
-    <p>Visitors have to enter the user name <strong>{{.User}}</strong> and the password before they see anything.</p>
+    <p>Visitors have to enter the user name <strong>{{.User}}</strong> and the password before they see anything but the redirects.</p>
     {{- else -}}
     <p>Everybody can open the site. With a password, the browser asks for it before anything is shown.</p>
     {{- end}}

@@ -776,8 +776,60 @@ func checkOwnersRules(t *testing.T, app api.FirewallRule, check func(what string
 	ufw("allow", "443/tcp", "comment", "simple-panel: websites")
 }
 
-// TestSetupFirewallRules uses the packaged agent on a server that was set up, and a
-// reboot.
+// checkOldSSHPort opens a port on the page that SSH has used before, while the rule from
+// that time is still there. app is for port 9100.
+func checkOldSSHPort(t *testing.T, app api.FirewallRule, check func(what string, want map[string]bool)) {
+	t.Helper()
+	output(t, "/usr/sbin/ufw", "allow", "9100/tcp", "comment", "simple-panel: SSH")
+	left := func() (texts []string) {
+		for _, e := range firewallState(t).Rules {
+			if e.Left {
+				texts = append(texts, e.Text)
+			}
+		}
+		return texts
+	}
+	if got := left(); !slices.Equal(got, []string{"ufw allow 9100/tcp"}) {
+		t.Errorf("left over from SSH: %q", got)
+	}
+	if err := applyFirewall(t, app); err != nil {
+		t.Error(err)
+	}
+	if got := left(); len(got) > 0 {
+		t.Errorf("still left over: %q", got)
+	}
+	mustRun(t, "setup", "--non-interactive")
+	check("a port that SSH has left, after the setup", map[string]bool{clientIP(2) + " 9100": true})
+	if err := applyFirewall(t); err != nil {
+		t.Error(err)
+	}
+	check("closed on the page", map[string]bool{clientIP(2) + " 9100": false})
+}
+
+// checkKernelRules takes rules of the panel out of the kernel, as if it had refused them.
+func checkKernelRules(t *testing.T, app api.FirewallRule, check func(what string, want map[string]bool)) {
+	t.Helper()
+	const v6 = "fd00:5::2"
+	for client, args := range map[string][]string{
+		clientIP(2): {"/usr/sbin/iptables", "-D", "ufw-user-input"},
+		v6:          {"/usr/sbin/ip6tables", "-D", "ufw6-user-input"},
+	} {
+		if err := applyFirewall(t, app); err != nil {
+			t.Error(err)
+		}
+		output(t, args[0], append(args[1:], "-p", "tcp", "--dport", "9100", "-j", "ACCEPT")...)
+		check("without the rule in the kernel", map[string]bool{client + " 9100": false})
+		if err := applyFirewall(t, app); err != nil {
+			t.Error(err)
+		}
+		check("applied again", map[string]bool{clientIP(2) + " 9100": true, v6 + " 9100": true})
+	}
+	if err := applyFirewall(t); err != nil {
+		t.Error(err)
+	}
+	check("deleted", map[string]bool{clientIP(2) + " 9100": false, v6 + " 9100": false})
+}
+
 // checkHalvesOfRules deletes halves of rules by their numbers, as somebody does who
 // reads "ufw status numbered". Port 9100 is one of the panel, 9103 one of the owner.
 func checkHalvesOfRules(t *testing.T, rules ...api.FirewallRule) {
@@ -855,6 +907,8 @@ func checkHalvesOfRules(t *testing.T, rules ...api.FirewallRule) {
 	}
 }
 
+// TestSetupFirewallRules uses the packaged agent on a server that was set up, and a
+// reboot.
 func TestSetupFirewallRules(t *testing.T) {
 	const note = `it's "mine" $(reboot); ż`
 	app, some := firewallRule(t, "9100", "tcp", "", note), firewallRule(t, "9101", "tcp", clientIP(3), "")
@@ -1018,6 +1072,12 @@ func TestSetupFirewallRules(t *testing.T) {
 	if left := output(t, "/usr/sbin/ufw", "show", "added"); sorted(left) != sorted(setup) { // halves that come back are last
 		t.Errorf("rules that are left:\n%s\nwant\n%s", left, setup)
 	}
+
+	checkOldSSHPort(t, app, check)
+	if left := output(t, "/usr/sbin/ufw", "show", "added"); sorted(left) != sorted(setup) {
+		t.Errorf("rules after the old port of SSH:\n%s\nwant\n%s", left, setup)
+	}
+	checkKernelRules(t, app, check)
 
 	checkOwnersRules(t, app, check)
 	if left := output(t, "/usr/sbin/ufw", "show", "added"); sorted(left) != sorted(setup) { // halves that come back are last

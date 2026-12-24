@@ -3,10 +3,13 @@ package firewall
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -45,6 +48,52 @@ func (k Kernel) Closed(port int, proto string) (closed []string) {
 func (k Kernel) OpenForSome(port int, proto string) bool {
 	for _, rules := range k.rules {
 		if kernelOpens(rules, port, proto, false) {
+			return true
+		}
+	}
+	return false
+}
+
+// Agrees reports whether the kernel has a rule of the panel exactly if the files, whose
+// rules are present, have it.
+func (k Kernel) Agrees(present Rules, r api.FirewallRule) bool {
+	for _, ipv6 := range r.Families() {
+		if ipv6 && !present.IPv6 {
+			continue
+		}
+		inFiles, maybe := false, false
+		for _, e := range present.All {
+			switch here := e.In(ipv6) > 0; {
+			case !e.Opens():
+			case here && e.Is(r):
+				inFiles = true
+			case e.IPv4 == 0 && e.IPv6 == 0, here && (e.Match == nil || e.Covers(r)):
+				maybe = true // it can look the same in the kernel, such as "allow 22" for 22/tcp
+			}
+		}
+		if inKernel := kernelHas(k.rules[api.AddressKind(ipv6)], r); inFiles && !inKernel || inKernel && !inFiles && !maybe {
+			return false
+		}
+	}
+	return true
+}
+
+// kernelHas reports whether rules, as "iptables -S" prints them, have one that lets in
+// exactly those that r is about.
+func kernelHas(rules string, r api.FirewallRule) bool {
+	for line := range strings.Lines(rules) {
+		words := strings.Fields(line)
+		after := func(option string) string {
+			if i := slices.Index(words, option); i >= 0 && i+1 < len(words) {
+				return words[i+1]
+			}
+			return ""
+		}
+		if !kernelAccepts.MatchString(strings.TrimSpace(line)) || after("-p") != r.Proto || after("--dport") != r.Port.String() || after("-d")+after("-i")+after("--sport") != "" {
+			continue
+		}
+		from, err := netip.ParsePrefix(after("-s"))
+		if r.From == nil && after("-s") == "" || r.From != nil && err == nil && from == *r.From {
 			return true
 		}
 	}

@@ -73,7 +73,16 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	}
 	// sshd may listen elsewhere by now, or somebody may have come from another address.
 	// If so, this is the last moment.
-	if err := s.nameClosed(errors.Join(s.openSSH(ctx))); err != nil {
+	err = errors.Join(s.openSSH(ctx))
+	if !active {
+		// The owner may have turned the firewall off because of a rule that keeps him out.
+		if errors.As(err, new(errClosed)) {
+			return fmt.Errorf("it stays off, because it would close SSH: %w", err)
+		}
+	} else {
+		err = s.nameClosed(err)
+	}
+	if err != nil {
 		return err
 	}
 	if reason, err := s.checkSSHLimits(ctx); err != nil {

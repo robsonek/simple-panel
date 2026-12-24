@@ -210,6 +210,68 @@ func TestFirewallFormErrors(t *testing.T) {
 	}
 }
 
+// Without rules for IPv6, nobody gets in that way.
+func TestAFirewallWithoutIPv6(t *testing.T) {
+	p := newFirewallPanel(t)
+	const none = "The firewall of this server has no rules for IPv6"
+	res := p.change(p.get("/firewall"), "/firewall", "port", "3000", "source", "2001:db8::/32")
+	if res.StatusCode != 422 || !strings.HasPrefix(res.errorAt("source"), none) {
+		t.Errorf("%d %q", res.StatusCode, res.errorAt("source"))
+	}
+	wantText(t, "everybody", p.change(p.get("/firewall"), "/firewall", "port", "3000"), "This opens port 3000/tcp to everybody on the internet", none+", so nobody gets in over IPv6")
+	res = p.change(p.get("/firewall"), "/firewall", "port", "3000", "source", "192.0.2.7")
+	if res.StatusCode != 200 || strings.Contains(res.text(), "IPv6") {
+		t.Errorf("an address of IPv4: %d %s", res.StatusCode, res.text())
+	}
+	p.state.IPv6 = true
+	for _, source := range []string{"", "2001:db8::/32"} {
+		if res := p.change(p.get("/firewall"), "/firewall", "port", "3000", "source", source); res.StatusCode != 200 || strings.Contains(res.text(), "no rules for IPv6") {
+			t.Errorf("with IPv6, for %q: %d %s", source, res.StatusCode, res.text())
+		}
+	}
+	// If nothing is known, the agent refuses it.
+	p.state, p.stateErr = api.FirewallStatus{}, errors.New("no")
+	if res := p.change(p.get("/firewall"), "/firewall", "port", "3000", "source", "2001:db8::/32"); res.StatusCode != 200 || strings.Contains(res.text(), "no rules for IPv6") {
+		t.Errorf("without the agent: %d %s", res.StatusCode, res.text())
+	}
+}
+
+// SSH has moved, and the setup has not closed its old port yet.
+func TestAnOldPortOfSSH(t *testing.T) {
+	p := newFirewallPanel(t)
+	p.state.IPv6 = true
+	p.state.Fixed[0].Port = "2222"
+	left := serverRule(t, "ufw allow 22/tcp", false)
+	left.Left = true
+	p.state.Rules = inOrder(left)
+	page := p.get("/firewall")
+	wantText(t, "the page", page, "22/tcp Left over from SSH Open", "Everybody can still connect. To close it, run sudo simple-panel setup")
+	if strings.Contains(page.text(), "Somebody made these") {
+		t.Error("the rule is shown as that of somebody else")
+	}
+	wantText(t, "the question", p.change(page, "/firewall", "port", "22"), "SSH has used this port before, and it is still open")
+	if res := p.add("port", "22", "note", "Git"); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	page = p.get("/firewall")
+	wantText(t, "not taken over", page, "22/tcp Open for now", "the next setup closes it", "Apply the rules again")
+	if strings.Contains(page.text(), "by a rule that the panel has not made") {
+		t.Error("the rule is shown as that of somebody else")
+	}
+	p.state.Rules = inOrder(serverRule(t, "ufw allow 22/tcp", true))
+	page = p.get("/firewall")
+	wantText(t, "taken over", page, "22/tcp Open")
+	if strings.Contains(page.text(), "Left over") || strings.Contains(page.text(), "Apply the rules again") {
+		t.Error(page.text())
+	}
+
+	some := serverRule(t, "ufw allow from 192.0.2.0/24 to any port 23 proto tcp", false)
+	some.Left = true
+	p.state.Rules = inOrder(some)
+	wantText(t, "for some", p.get("/firewall"), "23/tcp Left over from SSH Open", "192.0.2.0/24 can still connect")
+}
+
 func TestDescriptionsOfPorts(t *testing.T) {
 	p := newFirewallPanel(t)
 	for port, want := range map[string]string{
@@ -317,12 +379,12 @@ func TestPortsThatOtherRulesClose(t *testing.T) {
 	wantText(t, "a rule that says too much", p.get("/firewall"), "3005/tcp Not certain", "It is not certain whether this rule keeps the port closed: ufw deny in on eth0")
 	wantText(t, "the question", p.change(p.get("/firewall"), "/firewall", "port", "3000"), "It is not certain whether this rule keeps the port closed: ufw deny in on eth0")
 	// IPv6 has an order of its own.
+	p.state.IPv6 = true
 	p.add("port", "3006", "source", "2001:db8::7")
 	p.finish(store.JobSucceeded, "")
 	p.state.Rules = inOrder(serverRule(t, "ufw deny 3006", false), serverRule(t, "ufw allow from 2001:db8::7 to any port 3006 proto tcp", true))
 	wantText(t, "IPv6", p.get("/firewall"), "3006/tcp Closed", "ufw deny 3006")
 	// Half of a rule was deleted by its number.
-	p.state.IPv6 = true
 	for _, kind := range []string{"IPv4", "IPv6"} {
 		p.state.Rules = inOrder(half(own, kind))
 		wantText(t, "half a rule", p.get("/firewall"), "3005/tcp Only for "+kind, "Apply the rules again")

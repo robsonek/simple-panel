@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"net/netip"
 	"os"
@@ -24,7 +25,10 @@ type firewallServer struct {
 	noIPv6   bool
 	active   bool
 	incoming string
-	sshPorts string // what sshd -T prints
+	sshPorts string          // what sshd -T prints
+	unloaded map[string]bool // rules that are not in the kernel, by their line without the comment
+	broken   bool            // the kernel does not take them from a reload either
+	kept     []string        // rules that only the kernel has
 	changes  int
 	cutAt    int // the change that ufw does not survive, 0 for none
 }
@@ -43,6 +47,13 @@ func newFirewall(t *testing.T) *firewallServer {
 	s.write(ufwProgram, "")
 	s.write("/proc/net/tcp", "")
 	s.server.ufw = s.ufw
+	s.iptables = func(ipv6 bool) string {
+		u := s.stored()
+		for _, rule := range s.kept {
+			u.Rules = append(u.Rules, "ufw "+rule)
+		}
+		return u.Kernel(ipv6, s.unloaded)
+	}
 	s.ssh = func(sysruntest.Call) (sysrun.Result, error) { return sysrun.Result{Stdout: s.sshPorts}, nil }
 	return s
 }
@@ -62,6 +73,9 @@ func (s *firewallServer) ufw(args []string) (sysrun.Result, error) {
 		}
 		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: " + s.incoming + " (incoming), allow (outgoing), disabled (routed)\nNew profiles: skip\n"}, nil
 	case "reload":
+		if s.kept = nil; !s.broken {
+			s.unloaded = nil
+		}
 		return sysrun.Result{}, nil
 	}
 	if s.changes++; s.changes == s.cutAt {
@@ -532,6 +546,147 @@ func TestFirewallChecksWhatUfwHasDone(t *testing.T) {
 	}
 	if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err == nil {
 		t.Error("no error")
+	}
+}
+
+// ufw writes a rule to its files first, and says nothing if the kernel then refuses it.
+func TestFirewallChecksWhatTheKernelHas(t *testing.T) {
+	everybody, some, six := rule(t, "3000", "tcp", "", ""), rule(t, "3001", "udp", "192.0.2.7/32", ""), rule(t, "3002", "tcp", "2001:db8::/32", "")
+	reload := ufwProgram + " reload"
+	for text, want := range map[string]api.FirewallRule{
+		"ufw allow 3000/tcp": everybody,
+		"ufw allow from 192.0.2.7 to any port 3001 proto udp":     some,
+		"ufw allow from 2001:db8::/32 to any port 3002 proto tcp": six,
+	} {
+		s := newFirewall(t)
+		s.unloaded = map[string]bool{text: true}
+		log, err := s.applyRules(want)
+		if err != nil || !slices.Contains(s.lines(), reload) || !strings.Contains(log, "the kernel does not have all of them") {
+			t.Errorf("%s: %v, %s, ran %q", text, err, log, s.lines())
+		}
+		s.reset()
+		if _, err := s.applyRules(want); err != nil || slices.Contains(s.lines(), reload) {
+			t.Errorf("%s again: %v, ran %q", text, err, s.lines())
+		}
+
+		s = newFirewall(t)
+		s.unloaded, s.broken = map[string]bool{text: true}, true
+		for range 2 { // the second time there is nothing to do for the files
+			if _, err := s.applyRules(want); err == nil || !strings.Contains(err.Error(), "port "+want.Port.String()+"/"+want.Proto) || !strings.Contains(err.Error(), "kernel") {
+				t.Errorf("%s: %v", text, err)
+			}
+		}
+		s.broken = false
+		if _, err := s.applyRules(want); err != nil {
+			t.Errorf("%s: later: %v", text, err)
+		}
+	}
+
+	// A rule that is gone from the files is still in the kernel.
+	s := newFirewall(t)
+	if _, err := s.applyRules(everybody, some); err != nil {
+		t.Fatal(err)
+	}
+	s.kept = []string{"allow 3000/tcp"}
+	s.reset()
+	if _, err := s.applyRules(some); err != nil || !slices.Contains(s.lines(), reload) {
+		t.Errorf("a closed port: %v, ran %q", err, s.lines())
+	}
+
+	// Rules of the owner that open the same port in another way, and what others miss.
+	s = newFirewall(t)
+	s.rules = append(s.rules, "allow 3000", "allow 4000/tcp", "allow OpenSSH")
+	s.unloaded = map[string]bool{"ufw allow 4000/tcp": true}
+	if _, err := s.applyRules(some); err != nil || slices.Contains(s.lines(), reload) {
+		t.Errorf("rules of the owner: %v, ran %q", err, s.lines())
+	}
+	if _, err := s.applyRules(everybody); err != nil {
+		t.Errorf("the same port: %v", err)
+	}
+	if _, err := s.applyRules(); err != nil || slices.Contains(s.lines(), reload) {
+		t.Errorf("the same port, closed: %v, ran %q", err, s.lines())
+	}
+
+	// A firewall that is off has no rules in the kernel, and without IPv6 only half.
+	s = newFirewall(t)
+	s.active, s.unloaded = false, map[string]bool{"ufw allow 3000/tcp": true}
+	if _, err := s.applyRules(everybody); err != nil || slices.Contains(s.lines(), reload) {
+		t.Errorf("off: %v, ran %q", err, s.lines())
+	}
+	s = newFirewall(t)
+	s.noIPv6 = true
+	if _, err := s.applyRules(everybody); err != nil || slices.Contains(s.lines(), reload) {
+		t.Errorf("without IPv6: %v, ran %q", err, s.lines())
+	}
+}
+
+// ufw empties the rules of the kernel before it loads them again, so nothing may end it in
+// between.
+func TestFirewallChangesAreNotCutOff(t *testing.T) {
+	s := newFirewall(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	ufw := s.server.ufw
+	s.server.ufw = func(args []string) (sysrun.Result, error) {
+		if args[0] == "allow" {
+			cancel()
+		}
+		return ufw(args)
+	}
+	s.context = func(ctx context.Context, c sysrun.Cmd) {
+		if c.Path == ufwProgram && slices.Contains([]string{"allow", "delete", "reload"}, c.Args[0]) && ctx.Done() != nil {
+			t.Errorf("ufw %q can be ended", c.Args)
+		}
+	}
+	if _, err := s.applyFirewall(ctx, api.FirewallApply{Rules: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}}, func(string) {}); err == nil {
+		t.Error("the job has not noticed that it was given up")
+	}
+	s.wantAdded("a change that nobody waits for", "allow 3000/tcp comment 'simple-panel rule'")
+}
+
+// SSH has moved to 2222, and the setup has not run since.
+func TestFirewallTakesOverAnOldPortOfSSH(t *testing.T) {
+	s := newFirewall(t)
+	const some = "allow from 192.0.2.0/24 to any port 23 proto tcp comment 'simple-panel: SSH'"
+	s.rules = append(s.rules, "allow 2222/tcp comment 'simple-panel: SSH'", some)
+	s.sshPorts = "listenaddress 0.0.0.0:2222\nlistenaddress [::]:2222\n"
+	left := func() (texts []string) {
+		for _, e := range s.present().Rules {
+			if e.Left {
+				texts = append(texts, e.Text)
+			}
+			if e.Own && e.Left {
+				t.Errorf("%+v is both", e)
+			}
+		}
+		return texts
+	}
+	if got := left(); !slices.Equal(got, []string{"ufw allow 22/tcp", "ufw allow from 192.0.2.0/24 to any port 23 proto tcp"}) {
+		t.Errorf("left %q", got)
+	}
+	// Without a rule of the owner for them they stay as they are, for the setup.
+	if _, err := s.applyRules(rule(t, "3000", "tcp", "", "")); err != nil || !slices.Contains(s.rules, setupRules[0]) || !slices.Contains(s.rules, some) {
+		t.Errorf("%v, rules %q", err, s.rules)
+	}
+	want := []api.FirewallRule{rule(t, "22", "tcp", "", "Git"), rule(t, "23", "tcp", "192.0.2.0/24", "")}
+	log, err := s.applyRules(want...)
+	if err != nil || strings.Contains(log, "not made") {
+		t.Errorf("%v %s", err, log)
+	}
+	if slices.Contains(s.rules, setupRules[0]) || slices.Contains(s.rules, some) || !slices.Contains(s.rules, "allow 22/tcp comment 'simple-panel rule: Git'") ||
+		!slices.Contains(s.rules, "allow from 192.0.2.0/24 to any port 23 proto tcp comment 'simple-panel rule'") {
+		t.Errorf("the setup would close the port: %q", s.rules)
+	}
+	if got := left(); len(got) > 0 {
+		t.Errorf("left %q", got)
+	}
+	if _, err := s.applyRules(); err != nil || slices.ContainsFunc(s.rules, func(r string) bool { return strings.Contains(r, " 22/tcp") || strings.Contains(r, "port 23 ") }) {
+		t.Errorf("deleted: %v, rules %q", err, s.rules)
+	}
+
+	// While SSH uses the port, nobody takes the rule.
+	s = newFirewall(t)
+	if _, err := s.applyRules(rule(t, "22", "tcp", "", "")); err == nil || !slices.Contains(s.rules, setupRules[0]) {
+		t.Errorf("%v, rules %q", err, s.rules)
 	}
 }
 

@@ -27,6 +27,9 @@ const (
 	// Rules of the setup have comments that begin with setupTag, see package setup.
 	setupTag = "simple-panel: "
 
+	// sshRule is that of a port of SSH.
+	sshRule = setupTag + "SSH"
+
 	sshPurpose = "SSH"
 
 	firewallMarker = "firewall" // no domain
@@ -97,6 +100,17 @@ func firewallComment(note string) string {
 	}, note)
 }
 
+// markLeft finds the rules of the setup for ports that SSH has left. They are there until
+// the setup runs again and removes them, so the panel can have them.
+func markLeft(present firewall.Rules, fixed []api.FixedPort) {
+	for i, r := range present.All {
+		if r.Comment == sshRule && r.Action == "allow" && r.Rule != nil && r.Rule.Proto == "tcp" {
+			_, used := fixedPort(fixed, *r.Rule)
+			present.All[i].Left = !used
+		}
+	}
+}
+
 // describeRule returns, for example, "3000/tcp for everybody".
 func describeRule(r api.FirewallRule) string {
 	from := everybody
@@ -143,7 +157,7 @@ func fixedPort(fixed []api.FixedPort, r api.FirewallRule) (api.FixedPort, bool) 
 func setupComment(f api.FixedPort) string {
 	switch {
 	case f.Purpose == sshPurpose:
-		return setupTag + "SSH"
+		return sshRule
 	case f.Port == "8443":
 		return setupTag + "panel"
 	}
@@ -175,9 +189,9 @@ type firewallStep struct {
 // For ufw there is only one rule about them for each kind of address, and a new one takes
 // its place, whoever has made it.
 type sameRule struct {
-	own, foreign *firewall.Rule
-	missing      []string // the kinds of addresses without any, "IPv4" or "IPv6"
-	foreignKind  string   // the one where foreign is, if own or nothing is at the other
+	own, foreign *firewall.Rule // own can also be one that is Left
+	missing      []string       // the kinds of addresses without any, "IPv4" or "IPv6"
+	foreignKind  string         // the one where foreign is, if own or nothing is at the other
 }
 
 func findSame(present firewall.Rules, r api.FirewallRule) sameRule {
@@ -194,7 +208,7 @@ func findSame(present firewall.Rules, r api.FirewallRule) sameRule {
 		switch {
 		case i < 0:
 			same.missing = append(same.missing, kind)
-		case present.All[i].Own:
+		case present.All[i].Own, present.All[i].Left:
 			same.own = &present.All[i]
 		default:
 			kinds = append(kinds, kind)
@@ -311,15 +325,38 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 	if err != nil {
 		return struct{}{}, rpc.Failed("cannot read the rules of the firewall", err)
 	}
+	markLeft(present, fixed)
 	steps, refused := planFirewall(present, req.Rules, fixed, p)
 	interrupted, err := a.unfinished(firewallMarker)
 	if err != nil {
 		return struct{}{}, err
 	}
-	err = a.once(firewallMarker, len(steps) > 0, func() error {
+	mine := slices.Clone(req.Rules) // and those that go away
+	for _, u := range present.All {
+		if u.Own && u.Rule != nil {
+			mine = append(mine, *u.Rule)
+		}
+	}
+	missing, err := a.notInKernel(ctx, mine)
+	if err != nil {
+		return struct{}{}, err
+	}
+	// ufw makes a change in several steps: a reload first turns the firewall off, and a
+	// deletion first empties the rules in the kernel. So nothing may end it in between.
+	whole := context.WithoutCancel(ctx)
+	reload := func() error {
+		if _, err := a.ufw(whole, "reload"); err != nil {
+			return rpc.Failed("the firewall does not load its rules again", err)
+		}
+		return nil
+	}
+	err = a.once(firewallMarker, len(steps) > 0 || len(missing) > 0, func() error {
 		for _, step := range steps {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			p(step.progress)
-			if _, err := a.ufw(ctx, step.args...); err != nil {
+			if _, err := a.ufw(whole, step.args...); err != nil {
 				return rpc.Failed("ufw has refused a rule: "+complaint(err)+". Apply the rules again", err)
 			}
 		}
@@ -327,8 +364,8 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 			// The files of ufw may have rules that the kernel does not have, and the
 			// other way round.
 			p("Loading all rules again")
-			if _, err := a.ufw(ctx, "reload"); err != nil {
-				return rpc.Failed("the firewall does not load its rules again", err)
+			if err := reload(); err != nil {
+				return err
 			}
 		}
 		// ufw also ends without an error if there was nothing to do for it.
@@ -336,10 +373,25 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 		if err != nil {
 			return rpc.Failed("cannot read the rules of the firewall", err)
 		}
+		markLeft(present, fixed)
 		if left, _ := planFirewall(present, req.Rules, fixed, func(string) {}); len(left) > 0 {
 			return rpc.Failed("the firewall does not have the rules that it was given", fmt.Errorf("left to do: %v", left))
 		}
-		return nil
+		// And neither if the kernel has refused a rule.
+		missing, err := a.notInKernel(ctx, mine)
+		if err != nil || len(missing) == 0 {
+			return err
+		}
+		if interrupted == "" {
+			p("Loading all rules again, because the kernel does not have all of them")
+			if err := reload(); err != nil {
+				return err
+			}
+			if missing, err = a.notInKernel(ctx, mine); err != nil || len(missing) == 0 {
+				return err
+			}
+		}
+		return rpc.Failed("the kernel does not have what the files of the firewall say about port "+strings.Join(missing, ", port ")+". Restarting the server may help", nil)
 	})
 	if err == nil && len(refused) > 0 {
 		if len(steps) > 0 {
@@ -348,6 +400,33 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 		err = rpc.Conflict(strings.Join(refused, "\n"))
 	}
 	return struct{}{}, err
+}
+
+// notInKernel returns those rules of the panel about which the kernel and the files of ufw
+// do not agree. If the firewall is off, the kernel has none.
+func (a *Agent) notInKernel(ctx context.Context, rules []api.FirewallRule) ([]string, error) {
+	state, err := a.ufw(ctx, "status", "verbose")
+	if err != nil {
+		return nil, rpc.Failed("cannot read the state of the firewall", err)
+	}
+	if !strings.Contains(state, "Status: active\n") {
+		return nil, nil
+	}
+	present, err := a.ufwRules(ctx)
+	if err != nil {
+		return nil, rpc.Failed("cannot read the rules of the firewall", err)
+	}
+	kernel, err := firewall.ReadKernel(ctx, a.run, present.IPv6)
+	if err != nil {
+		return nil, rpc.Failed("cannot read the rules of the firewall in the kernel", err)
+	}
+	var missing []string
+	for _, r := range rules {
+		if name := describeRule(r); !kernel.Agrees(present, r) && !slices.Contains(missing, name) {
+			missing = append(missing, name)
+		}
+	}
+	return missing, nil
 }
 
 // firewallStatus implements api.OpFirewallStatus.
@@ -377,6 +456,7 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, _ rpc.Progress) 
 	if status.Fixed, err = a.fixedPorts(ctx); err != nil {
 		return status, err
 	}
+	markLeft(rules, status.Fixed)
 	status.IPv6 = rules.IPv6
 	for i, f := range status.Fixed {
 		state := rules.Port(f.Port, f.Proto)
@@ -387,7 +467,12 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, _ rpc.Progress) 
 		status.Fixed[i].Only = onlyFor(state, rules.IPv6)
 	}
 	for _, r := range rules.All {
-		if !strings.HasPrefix(r.Comment, setupTag) {
+		// Fixed says what there is to say about the rules of the setup.
+		managed := false
+		if strings.HasPrefix(r.Comment, setupTag) && r.Rule != nil {
+			_, managed = fixedPort(status.Fixed, *r.Rule)
+		}
+		if !managed {
 			status.Rules = append(status.Rules, r.FirewallEntry)
 		}
 	}

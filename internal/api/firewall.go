@@ -82,6 +82,7 @@ func (f FixedPort) Is(r FirewallRule) bool { return f.Port == r.Port.String() &&
 type FirewallEntry struct {
 	Text   string // as ufw writes it, without the comment
 	Own    bool   // made by OpFirewallApply
+	Left   bool   // made by the setup for a port that SSH has left; the next setup removes it
 	Action string // "allow", "limit", "deny" or "reject"
 
 	// Match is about which connections to this server the rule is, exactly. It is nil

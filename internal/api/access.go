@@ -106,13 +106,25 @@ func (e *AccessError) Error() string {
 // these names, or nil.
 func (s AccessSpec) Check(names []ident.Domain) *AccessError {
 	from := map[string]bool{}
+	next := map[string]string{} // where the site itself leads on
 	for i, r := range s.Redirects {
-		err := r.check(names)
+		target, err := r.check(names)
 		switch {
 		case i >= MaxRedirects:
 			err = fmt.Errorf("a site can have at most %d redirects", MaxRedirects)
 		case err == nil && from[r.From]:
 			err = fmt.Errorf("%s is redirected twice", r.From)
+		}
+		if err == nil && target != "" {
+			// Browsers remember a circle even after it is gone. The paths before this one
+			// have none, so this ends.
+			circle := []string{r.From}
+			for at, ok := target, true; ok && err == nil; at, ok = next[at] {
+				if circle = append(circle, at); at == r.From {
+					err = fmt.Errorf("it closes a circle: %s", strings.Join(circle, ", "))
+				}
+			}
+			next[r.From] = target
 		}
 		if err != nil {
 			return &AccessError{FieldRedirects, i, err}
@@ -158,38 +170,42 @@ var (
 	badEncoding  = regexp.MustCompile(`%([^0-9A-Fa-f]|.[^0-9A-Fa-f]|.?$)`)
 )
 
-func (r Redirect) check(names []ident.Domain) error {
+// check returns the path of the same site that the redirect leads to, or "" if it leads to
+// another one.
+func (r Redirect) check(names []ident.Domain) (target string, err error) {
 	switch {
 	case !strings.HasPrefix(r.From, "/"):
-		return errors.New("the old path must begin with /")
+		return "", errors.New("the old path must begin with /")
 	case strings.ContainsAny(r.From, "?#"):
-		return errors.New("the old path must not have a ? or #; the query of a request does not matter")
+		return "", errors.New("the old path must not have a ? or #; the query of a request does not matter")
 	case !redirectFrom.MatchString(r.From):
-		return errors.New("the old path can only have the letters a to z, digits and / . _ ~ ! * + , = : @ & ( ) -")
+		return "", errors.New("the old path can only have the letters a to z, digits and / . _ ~ ! * + , = : @ & ( ) -")
 	case len(r.From) > maxRedirectFrom:
-		return fmt.Errorf("the old path is longer than %d characters", maxRedirectFrom)
+		return "", fmt.Errorf("the old path is longer than %d characters", maxRedirectFrom)
 	case r.From != tidyPath(r.From):
-		return errors.New("the old path must not have //, /./ or /../")
+		return "", errors.New("the old path must not have //, /./ or /../")
 	case r.From == challengePath || strings.HasPrefix(r.From, challengePath+"/"):
-		return errors.New("this path belongs to the certificates of Let's Encrypt")
+		return "", errors.New("this path belongs to the certificates of Let's Encrypt")
 	case r.Code != 301 && r.Code != 302:
-		return errors.New("the code must be 301 or 302")
+		return "", errors.New("the code must be 301 or 302")
 	case !redirectTo.MatchString(r.To):
-		return errors.New("the new address must be a path or begin with http:// or https://, without spaces, quotes and $ ; { }. Write other characters encoded, such as %20, and international domains as xn--")
+		return "", errors.New("the new address must be a path or begin with http:// or https://, without spaces, quotes and $ ; { }. Write other characters encoded, such as %20, and international domains as xn--")
 	case len(r.To) > maxRedirectTo:
-		return fmt.Errorf("the new address is longer than %d characters", maxRedirectTo)
+		return "", fmt.Errorf("the new address is longer than %d characters", maxRedirectTo)
 	case badEncoding.MatchString(r.To):
-		return errors.New("a % in the new address must have two digits after it, as in %20")
+		return "", errors.New("a % in the new address must have two digits after it, as in %20")
 	}
 	host, target, err := splitTarget(r.To)
 	if err != nil {
-		return err
+		return "", err
 	}
-	own := host == "" || slices.ContainsFunc(names, func(name ident.Domain) bool { return name.String() == host })
-	if own && target == r.From {
-		return errors.New("it leads to itself")
+	if host != "" && !slices.ContainsFunc(names, func(name ident.Domain) bool { return name.String() == host }) {
+		return "", nil
 	}
-	return nil
+	if target == r.From {
+		return "", errors.New("it leads to itself")
+	}
+	return target, nil
 }
 
 // splitTarget returns the host that a redirect leads to, or "" if that is the site

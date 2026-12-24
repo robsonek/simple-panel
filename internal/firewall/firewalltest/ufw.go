@@ -188,6 +188,61 @@ func (u *Ufw) Write(t *testing.T, root string) {
 	}
 }
 
+// Kernel is what "iptables -S ufw-user-input" prints, or ip6tables with ufw6-user-input. The
+// kernel lacks the rules whose text is in without.
+func (u *Ufw) Kernel(ipv6 bool, without map[string]bool) string {
+	chain, family, any := "ufw-user-input", "4", "0.0.0.0/0"
+	if ipv6 {
+		chain, family, any = "ufw6-user-input", "6", "::/0"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "-N %s\n", chain)
+	for _, rule := range u.Rules {
+		text, _ := split(rule)
+		tuple, _ := Tuple(text)
+		if tuple == "" {
+			continue
+		}
+		f := strings.Fields(strings.ReplaceAll(tuple, "ANY", any))
+		if without[text] || !strings.Contains(u.families(rule), family) || strings.HasPrefix(f[len(f)-1], "out") {
+			continue
+		}
+		action, _, _ := strings.Cut(f[0], "_")
+		line := "-A " + chain
+		if f[5] != any {
+			sender := f[5]
+			if !strings.Contains(sender, "/") { // it always prints the length
+				sender += map[bool]string{false: "/32", true: "/128"}[ipv6]
+			}
+			line += " -s " + sender
+		}
+		if f[3] != any {
+			line += " -d " + f[3]
+		}
+		if _, network, ok := strings.Cut(f[len(f)-1], "_"); ok {
+			line += " -i " + network
+		}
+		protos := []string{f[1]}
+		if f[1] == "any" && f[2] != "any" {
+			protos = []string{"tcp", "udp"}
+		}
+		for _, proto := range protos {
+			line := line
+			if proto != "any" {
+				line += " -p " + proto + " -m " + proto
+			}
+			if f[4] != "any" {
+				line += " --sport " + f[4]
+			}
+			if f[2] != "any" {
+				line += " --dport " + f[2]
+			}
+			fmt.Fprintf(&b, "%s -j %s\n", line, map[string]string{"allow": "ACCEPT", "limit": strings.Split(chain, "-")[0] + "-user-limit-accept", "deny": "DROP", "reject": "REJECT"}[action])
+		}
+	}
+	return b.String()
+}
+
 // Parse returns the rules that ufw has if it prints this. halves are as in Ufw.
 func Parse(t *testing.T, added string, halves map[string]string) firewall.Rules {
 	t.Helper()

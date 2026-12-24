@@ -61,7 +61,7 @@ func (s *Setup) Check(ctx context.Context) error {
 	if len(reasons) == 0 {
 		return nil
 	}
-	list := "\n  - " + strings.Join(append(reasons, s.changes()...), "\n  - ")
+	list := "\n  - " + strings.Join(reasons, "\n  - ") + s.alsoChanged()
 	if s.record != nil {
 		return fmt.Errorf("the setup cannot go on, for these reasons:%s", list)
 	}

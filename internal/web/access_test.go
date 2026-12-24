@@ -152,6 +152,13 @@ func TestAliasesThatMakeARedirectLeadToItself(t *testing.T) {
 	if p.jobs() != jobs || fmt.Sprint(p.site().Spec) != fmt.Sprint(before.Spec) {
 		t.Errorf("saved: %+v", p.site().Spec)
 	}
+	if res := p.save(p.get(p.path), "redirects", "/old https://shop.example/new\n/new /old"); res.StatusCode != 303 {
+		t.Fatal(res.StatusCode)
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.change(p.get(settings), settings, "aliases", "shop.example"); res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), "the redirect from /new to /old cannot stay: it closes a circle: /new, /old, /new.") {
+		t.Errorf("a circle: %d %q", res.StatusCode, res.errorAt("aliases"))
+	}
 	if res := p.save(p.get(p.path), "redirects", "/old https://shop.example/new"); res.StatusCode != 303 {
 		t.Fatal(res.StatusCode)
 	}
@@ -171,6 +178,7 @@ func TestAccessErrorsAreAtTheirFieldsAndKeepWhatWasTyped(t *testing.T) {
 		{"redirects", "/a /b\n/old /x$host", "Line 2: The new address must be"},
 		{"redirects", "/a /b\n/c /d\n/a /e", "Line 3: /a is redirected twice"},
 		{"redirects", "/a https://www.a.example/a", "Line 1: It leads to itself"},
+		{"redirects", "/a /b\n\n/x /y\n/b https://www.a.example/a", "Line 4: It closes a circle: /b, /a, /b"},
 		{"redirects", "/.well-known/acme-challenge/x /y", "Line 1: This path belongs to the certificates"},
 		{"redirects", "/<script> /y", "Line 1: The old path can only have"},
 		{"blocked", "192.0.2.7\nexample.com", `Invalid address "example.com"`},

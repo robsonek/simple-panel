@@ -892,58 +892,7 @@ func (h *host) storeRules() {
 }
 
 // kernel returns the rules as "iptables -S" prints them.
-func (h *host) kernel(ipv6 bool) string {
-	chain, family, any := "ufw-user-input", "4", "0.0.0.0/0"
-	if ipv6 {
-		chain, family, any = "ufw6-user-input", "6", "::/0"
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "-N %s\n", chain)
-	for _, rule := range h.rules {
-		text, _, _ := strings.Cut(strings.TrimSpace(rule), " comment ")
-		tuple, families := firewalltest.Tuple(text)
-		if tuple == "" {
-			continue
-		}
-		families = cmp.Or(h.halves[strings.TrimSpace(rule)], h.halves[text], families)
-		if h.stored().NoIPv6 {
-			families = strings.Trim(families, "6")
-		}
-		f := strings.Fields(strings.ReplaceAll(tuple, "ANY", any))
-		if h.unloaded[text] || !strings.Contains(families, family) || strings.HasPrefix(f[len(f)-1], "out") {
-			continue
-		}
-		action, _, _ := strings.Cut(f[0], "_")
-		line := "-A " + chain
-		if f[5] != any {
-			line += " -s " + f[5]
-		}
-		if f[3] != any {
-			line += " -d " + f[3]
-		}
-		if _, network, ok := strings.Cut(f[len(f)-1], "_"); ok {
-			line += " -i " + network
-		}
-		protos := []string{f[1]}
-		if f[1] == "any" && f[2] != "any" {
-			protos = []string{"tcp", "udp"}
-		}
-		for _, proto := range protos {
-			line := line
-			if proto != "any" {
-				line += " -p " + proto + " -m " + proto
-			}
-			if f[4] != "any" {
-				line += " --sport " + f[4]
-			}
-			if f[2] != "any" {
-				line += " --dport " + f[2]
-			}
-			fmt.Fprintf(&b, "%s -j %s\n", line, map[string]string{"allow": "ACCEPT", "limit": strings.Split(chain, "-")[0] + "-user-limit-accept", "deny": "DROP", "reject": "REJECT"}[action])
-		}
-	}
-	return b.String()
-}
+func (h *host) kernel(ipv6 bool) string { return h.stored().Kernel(ipv6, h.unloaded) }
 
 // stored returns the rules as ufw has them.
 func (h *host) stored() *firewalltest.Ufw {
