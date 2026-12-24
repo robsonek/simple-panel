@@ -899,9 +899,14 @@ func TestPackageOnAFullDisk(t *testing.T) {
 		return status == http.StatusOK && strings.Contains(body, "Sign in")
 	}
 	fill("one")
-	// The start needs a little room, for which the reserve goes.
+	// What the panel gives back when it stops is enough for its next start.
 	output(t, "/usr/bin/systemctl", "restart", serveUnit)
 	eventually(t, "the panel starts on a full disk", signInPage)
+	// If the site takes that, the reserve goes.
+	output(t, "/usr/bin/systemctl", "stop", serveUnit)
+	fill("two")
+	output(t, "/usr/bin/systemctl", "start", serveUnit)
+	eventually(t, "the panel starts with its reserve", signInPage)
 	if status, _ := panel(t, "GET", link, nil); status != http.StatusOK {
 		t.Errorf("setup link: %d", status)
 	}
@@ -911,7 +916,7 @@ func TestPackageOnAFullDisk(t *testing.T) {
 
 	// The site takes that as well.
 	output(t, "/usr/bin/systemctl", "stop", serveUnit)
-	fill("two")
+	fill("three")
 	output(t, "/usr/bin/systemctl", "start", serveUnit)
 	eventually(t, "the panel says why it does not start", func() bool {
 		status, body := panel(t, "GET", "/sites", nil)
