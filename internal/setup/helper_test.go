@@ -82,6 +82,9 @@ type host struct {
 	audited   []string          // in its audit log, by root
 	// loaded is what services have read, by the name of the unit.
 	loaded map[string]string
+	// running has the files that sshd has read, and runs is what it does for everybody
+	// because of them. A test that changes loaded means a server that does something else.
+	running, runs string
 	// fail makes a program fail with this stderr if its command line contains the
 	// key.
 	fail map[string]string
@@ -414,18 +417,33 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 					of[key] = value
 				}
 			}
-			return ok(h.sshdConfigFor(of["user"], of["addr"]))
+			return ok(h.sshdConfigIn(h.root, of))
 		}
 	case "/usr/bin/ssh":
 		// The running sshd tells which methods it offers.
+		conf := h.loaded[sshService]
+		if h.running != "" && conf == h.runs {
+			args := map[string]string{}
+			for i, arg := range c.Args[:len(c.Args)-1] {
+				args[arg] = c.Args[i+1]
+			}
+			at := args["--"] // a connection to an address of this server comes from there
+			of := map[string]string{"user": args["-l"], "host": at, "addr": at, "laddr": at, "lport": args["-p"]}
+			if strings.Contains(conf, "usedns yes") {
+				of["host"] = "localhost"
+			}
+			conf = h.sshdConfigIn(h.running, of)
+		}
 		offered := []string{"publickey"}
-		if strings.Contains(h.loaded[sshService], "passwordauthentication yes") {
+		if strings.Contains(conf, "passwordauthentication yes") {
 			offered = append(offered, "password")
 		}
-		if strings.Contains(h.loaded[sshService], "kbdinteractiveauthentication yes") {
+		if strings.Contains(conf, "kbdinteractiveauthentication yes") {
 			offered = append(offered, "keyboard-interactive")
 		}
 		return exit(255, "", "x@127.0.0.1: Permission denied ("+strings.Join(offered, ",")+").\n")
+	case "/usr/bin/getent":
+		return ok(name + "         localhost\n")
 	case ufw:
 		return h.ufw(c.Args)
 	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
@@ -587,6 +605,10 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 			}
 			h.sshRead = time.Time{}
 			h.loaded[unit] = h.sshdConfig()
+			h.running, h.runs = h.t.TempDir(), h.loaded[unit]
+			if err := os.CopyFS(h.running+"/etc/ssh", os.DirFS(h.at("/etc/ssh"))); err != nil {
+				h.t.Fatal(err)
+			}
 			var ports []int
 			for _, m := range regexp.MustCompile(`listenaddress \[::\]:(\d+)`).FindAllStringSubmatch(h.loaded[unit], -1) {
 				ports = append(ports, must(strconv.Atoi(m[1])))
@@ -656,11 +678,12 @@ func (h *host) optional(path string) string {
 }
 
 // sshdConfig is the output of "sshd -T": the first value counts.
-func (h *host) sshdConfig() string { return h.sshdConfigFor("", "") }
+func (h *host) sshdConfig() string { return h.sshdConfigIn(h.root, nil) }
 
-// matches tells whether a Match block for users, groups and addresses applies, as sshd
-// does it. It knows no groups of a user who does not exist.
-func (h *host) matches(criteria, user, address string) bool {
+// matches tells whether a Match block applies to a connection, as sshd does it. It knows no
+// groups of a user who does not exist.
+func (h *host) matches(criteria string, of map[string]string) bool {
+	user := of["user"]
 	groups := []string{}
 	for line := range strings.Lines(h.read("/etc/passwd")) {
 		if f := strings.Split(line, ":"); f[0] == user {
@@ -679,12 +702,18 @@ func (h *host) matches(criteria, user, address string) bool {
 			ok = fields[i+1] == user
 		case "group":
 			ok = slices.Contains(groups, fields[i+1])
+		case "host":
+			ok = fields[i+1] == of["host"]
+		case "localaddress":
+			ok = fields[i+1] == of["laddr"]
+		case "localport":
+			ok = fields[i+1] == of["lport"]
 		case "address":
 			network, err := netip.ParsePrefix(fields[i+1])
 			if err != nil {
 				h.t.Fatal(err)
 			}
-			ok = network.Contains(netip.MustParseAddr(address))
+			ok = network.Contains(netip.MustParseAddr(of["addr"]))
 		default:
 			h.t.Fatalf("Match %s", criteria)
 		}
@@ -695,22 +724,25 @@ func (h *host) matches(criteria, user, address string) bool {
 	return true
 }
 
-// sshdConfigFor also applies the Match blocks for a user who comes from an address.
-func (h *host) sshdConfigFor(user, address string) string {
+// sshdConfigIn reads the files below root, and also applies the Match blocks for a
+// connection, given as for "sshd -T -C".
+func (h *host) sshdConfigIn(root string, of map[string]string) string {
+	user := of["user"]
 	values := map[string]string{
 		"passwordauthentication": "yes", "kbdinteractiveauthentication": "yes", "permitrootlogin": "without-password", "exposeauthinfo": "no",
 		"pubkeyauthentication": "yes", "authenticationmethods": "any", "authorizedkeysfile": ".ssh/authorized_keys .ssh/authorized_keys2", "strictmodes": "yes",
 		"pubkeyacceptedalgorithms": "ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256", "requiredrsasize": "1024",
+		"usedns": "no",
 	}
 	set := map[string]bool{}
 	var ports []string
 	matched := map[string]string{}
 	lists, matchedLists := map[string][]string{}, map[string][]string{}
-	files, err := filepath.Glob(h.at("/etc/ssh/sshd_config.d/*.conf"))
+	files, err := filepath.Glob(filepath.Join(root, "/etc/ssh/sshd_config.d/*.conf"))
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	for _, file := range append(files, h.at("/etc/ssh/sshd_config")) {
+	for _, file := range append(files, filepath.Join(root, "/etc/ssh/sshd_config")) {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			h.t.Fatal(err)
@@ -727,7 +759,7 @@ func (h *host) sshdConfigFor(user, address string) string {
 			list := strings.HasPrefix(key, "allow") || strings.HasPrefix(key, "deny")
 			if match != "" {
 				switch {
-				case user == "" || !known && !list || !h.matches(match, user, address):
+				case user == "" || !known && !list || !h.matches(match, of):
 				case list:
 					matchedLists[key] = append(matchedLists[key], strings.Fields(value)...)
 				case matched[key] == "":

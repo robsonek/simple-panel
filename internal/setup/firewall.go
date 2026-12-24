@@ -322,23 +322,28 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var byRule error
 	var closed []string
 	for _, port := range ports {
 		// One that is open for some is as the owner wants it.
 		if everybody, some := present.sshRules(port).whoGetsIn(); !everybody && !some {
+			name := fmt.Sprintf("%d/tcp", port)
+			if state := present.port(name); state.closing != "" {
+				byRule = errors.Join(byRule, state.closed(name))
+				continue
+			}
 			closed = append(closed, fmt.Sprintf("port %d is not open in the firewall (try: ufw allow %d/tcp)", port, port))
 		}
 	}
+	if len(closed) == 0 {
+		if closed, err = s.closedInKernel(ctx); err != nil {
+			return err
+		}
+	}
 	if len(closed) > 0 {
-		return errors.New(strings.Join(closed, ", "))
+		return errors.Join(errors.New(strings.Join(closed, ", ")), byRule)
 	}
-	if closed, err = s.closedInKernel(ctx); err != nil {
-		return err
-	}
-	if len(closed) > 0 {
-		return errors.New(strings.Join(closed, ", "))
-	}
-	return nil
+	return byRule
 }
 
 // sshAdvice is what a refusal can tell the owner to do: the advice, if every port

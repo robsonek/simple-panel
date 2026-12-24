@@ -476,15 +476,15 @@ func (s *Setup) sshPorts(ctx context.Context) ([]int, error) {
 	return slices.Compact(ports), nil
 }
 
-// checkWhoIsConnected is checkSSHLimits for Check.
+// checkWhoIsConnected is checkSSHLimits for Check. A later run mostly changes nothing about
+// who gets in. If it is going to, the step of the firewall looks again, and the others can
+// come.
 func (s *Setup) checkWhoIsConnected(ctx context.Context) ([]string, error) {
+	if s.finished() {
+		return nil, nil
+	}
 	reason, err := s.checkSSHLimits(ctx)
 	if err != nil || reason == "" {
-		return nil, err
-	}
-	// While the firewall is off, nobody is locked out. The step of the firewall looks again
-	// and leaves it off, and the others can come.
-	if on, err := s.firewallOn(ctx); err != nil || !on && s.finished() {
 		return nil, err
 	}
 	return []string{reason}, nil

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
@@ -632,6 +633,7 @@ func TestLaterSetupKeepsTheAdministratorIn(t *testing.T) {
 	} {
 		h := ready(t)
 		change(h)
+		h.sshRead = time.Now().Add(-time.Hour) // before somebody wrote this
 		h.write("/etc/ssh/sshd_config.d/70-users.conf", "Match User admin\nDenyUsers admin\n")
 		loaded := h.loaded[sshService]
 		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), `"DenyUsers admin" below "Match User admin"`) {
@@ -668,5 +670,122 @@ func TestConfirmWithoutTheMethodsOfTheSession(t *testing.T) {
 	err := h.ConfirmSSH(t.Context(), session("SSH_USER_AUTH", ""))
 	if err == nil || !strings.Contains(err.Error(), `70-users.conf has the line "ExposeAuthInfo no" below "Match User admin"`) || strings.Contains(err.Error(), "bob") {
 		t.Errorf("%v", err)
+	}
+}
+
+// What sshd offers to one user on one connection says nothing about the settings for
+// everybody.
+func TestSSHIsComparedWithWhatItsFilesSayAboutTheConnection(t *testing.T) {
+	const (
+		file    = "/etc/ssh/sshd_config.d/70-users.conf"
+		no, yes = "PasswordAuthentication no\nKbdInteractiveAuthentication no\n", "PasswordAuthentication yes\nKbdInteractiveAuthentication yes\n"
+		notRead = "Letting sshd read its files again"
+	)
+	for _, match := range []string{
+		"User admin", "Group admin", "Address 127.0.0.0/8", "Address ::1/128", "LocalPort 22", "LocalAddress 127.0.0.1", "LocalAddress ::1", "Host 127.0.0.1",
+		"User admin Address 127.0.0.0/8 LocalPort 22",
+		"UseDNS yes, Host localhost",
+	} {
+		general, match, more := strings.Cut(match, ", ")
+		if !more {
+			general, match = "", general
+		}
+		for name, tt := range map[string]struct{ before, after string }{ // for everybody, and in the block
+			"allowed": {no, yes},
+			"refused": {yes, no},
+		} {
+			t.Run(match+" "+name, func(t *testing.T) {
+				h := ready(t)
+				h.accounts = []string{"admin"}
+				conf := func(everybody, block string) {
+					h.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", general+"\n"+everybody)
+					h.write(file, "Match "+match+"\n"+block)
+				}
+				// The owner writes it and lets sshd read it.
+				h.write("/etc/ssh/sshd_config", strings.Replace(h.read("/etc/ssh/sshd_config"), "KbdInteractiveAuthentication no\n", "", 1))
+				h.remove(sshDropIn)
+				conf(tt.before, tt.after)
+				h.systemctl([]string{"reload", sshService})
+				h.mustSetup(answers()) // brings its drop-in back
+				h.mustSetup(answers())
+				if out := h.out.String(); strings.Contains(out, notRead) || !strings.Contains(out, "\nThe server is ready.\n") {
+					t.Errorf("sshd has read its files:\n%s", out)
+				}
+				if name == "refused" {
+					return
+				}
+				// Now the files refuse what this sshd still offers, and their times do not tell.
+				conf(tt.before, no)
+				h.mustSetup(answers())
+				if out := h.out.String(); !strings.Contains(out, notRead) {
+					t.Errorf("sshd has not read its files:\n%s", out)
+				}
+				h.write(file, "Match "+match+"\n"+yes)
+				h.systemctl([]string{"reload", sshService})
+				h.write(file, "Match "+match+"\n"+no)
+				h.deaf = true
+				if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "the SSH server does not do what its files say: sshd still offers") {
+					t.Errorf("sshd does not read its files: %v", err)
+				}
+			})
+		}
+	}
+	// It forbids something for him alone, and the settings for everybody do not say so.
+	h := ready(t)
+	h.write(file, "Match User admin\n"+no)
+	h.mustSetup(answers())
+	if !strings.Contains(h.out.String(), notRead+": sshd still offers") {
+		t.Errorf("sshd has not read the block:\n%s", h.out)
+	}
+}
+
+// The drop-in has to be written again whenever the owner turns something off for
+// everybody. Whom he lets in, and from where, is up to him.
+func TestLaterSetupChangesSSHAlsoIfTheOwnerClosedIt(t *testing.T) {
+	const deny = "ufw deny 22/tcp\n"
+	for name, tt := range map[string]struct {
+		change func(h *host)
+		says   string
+	}{
+		"for the administrator": {func(h *host) {
+			h.write("/etc/ssh/sshd_config.d/70-users.conf", "AllowUsers bob\n")
+			h.systemctl([]string{"reload", sshService})
+		}, "the SSH server does not let the user admin in"},
+		"the administrator is gone": {func(h *host) {
+			h.write("/etc/ssh/sshd_config.d/70-users.conf", "AllowUsers bob\n")
+			h.write("/etc/passwd", strings.Replace(h.read("/etc/passwd"), "admin:x:1000", "bob:x:1000", 1))
+			h.sshRead = time.Now().Add(-time.Hour)
+		}, "the administrator admin does not exist any more"},
+		"in the firewall": {func(h *host) {
+			h.rules = append([]string{deny}, slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 22/tcp") })...)
+		}, "to remove it, run: ufw delete deny 22/tcp"},
+	} {
+		h := ready(t)
+		h.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "PasswordAuthentication no\n")
+		tt.change(h)
+		if err := h.setup(answers()); err != nil || !strings.Contains(h.out.String(), tt.says) {
+			t.Errorf("%s: %v\n%s", name, err, h.out)
+		}
+		if h.read(sshDropIn) != string(render("sshd.conf", closed{Password: true, Keyboard: true})) || !strings.Contains(h.loaded[sshService], "passwordauthentication no") {
+			t.Errorf("%s: the drop-in was not written, or sshd has not read it:\n%s", name, h.read(sshDropIn))
+		}
+	}
+}
+
+// Nothing changes about who gets in if the firewall is on, whoever is still connected.
+func TestLaterSetupGoesOnForSomebodyWhomTheRulesKeepOut(t *testing.T) {
+	for _, rules := range [][]string{{officeRule}, {"ufw deny from " + home + "\n", "ufw allow 22/tcp\n"}} {
+		h := ready(t)
+		h.rules = append(rules, slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 22/tcp") })...)
+		h.inSession(home, 22)
+		before := slices.Clone(h.rules)
+		if err := h.setup(answers()); err != nil || !slices.Equal(h.rules, before) {
+			t.Errorf("%q: %v, rules %q", rules, err, h.rules)
+		}
+		// The firewall lets in everybody, and closing that would keep him out.
+		h.allows = true
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "you could lock yourself out") || !h.allows {
+			t.Errorf("%q: %v, lets everybody in %v", rules, err, h.allows)
+		}
 	}
 }

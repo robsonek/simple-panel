@@ -182,12 +182,14 @@ func Stale(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
 // is the text of sshd_config.
 func IncludesDropIns(conf string) bool {
 	for line := range strings.Lines(conf) {
-		fields := strings.Fields(line)
+		fields := fieldsOf(line)
 		switch {
 		case len(fields) == 0:
 		case strings.EqualFold(fields[0], "Match"):
 			return false
-		case strings.EqualFold(fields[0], "Include") && slices.Contains(fields[1:], DropInDir+"/*.conf"):
+		case strings.EqualFold(fields[0], "Include") && slices.ContainsFunc(fields[1:], func(pattern string) bool {
+			return pattern == DropInDir+"/*.conf" || pattern == "sshd_config.d/*.conf" // in /etc/ssh
+		}):
 			return true
 		}
 	}

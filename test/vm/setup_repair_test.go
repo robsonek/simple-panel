@@ -126,6 +126,42 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Errorf("sshd was reloaded for a file of tomorrow:\n%s", out)
 	}
 
+	// Match blocks of the owner: what sshd offers to the administrator from this server is
+	// not what it offers to everybody.
+	const blocks, notRead = "/etc/ssh/sshd_config.d/95-blocks.conf", "Letting sshd read its files again: sshd still offers"
+	for _, match := range []string{"User admin", "Group admin", "Address 127.0.0.0/8,::1/128", "LocalPort 22", "LocalAddress ::1", "Host localhost"} {
+		general := "PasswordAuthentication no\n"
+		if strings.HasPrefix(match, "Host ") {
+			general += "UseDNS yes\n"
+		}
+		block := func(value string) {
+			t.Helper()
+			if err := os.WriteFile(blocks, []byte(general+"Match "+match+"\nPasswordAuthentication "+value+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		block("yes")
+		ctl("reload", "ssh.service")
+		again(match) // may write the drop-in for the general setting
+		time.Sleep(1100 * time.Millisecond)
+		if out := again(match); strings.Contains(out, "Letting sshd read its files again") {
+			t.Errorf("%s: sshd has read its files:\n%s", match, out)
+		}
+		// The reverse, and the time of the file does not tell it.
+		block("no")
+		earlier := time.Now().Add(-time.Hour)
+		if err := os.Chtimes(blocks, earlier, earlier); err != nil {
+			t.Fatal(err)
+		}
+		if out := again(match); !strings.Contains(out, notRead) {
+			t.Errorf("%s: sshd has not read that passwords are off:\n%s", match, out)
+		}
+	}
+	if err := os.Remove(blocks); err != nil {
+		t.Fatal(err)
+	}
+	again("without Match blocks")
+
 	// What the owner has changed stays, and is named. The steps after it still come.
 	write := func(path, content string) {
 		t.Helper()
