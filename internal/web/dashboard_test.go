@@ -145,6 +145,12 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"manual mode that does not work", func(p *serverPanel, _ store.Site) { p.source("nginx").Auto = false }, "/server", []string{"installed by themselves nevertheless"}},
 		{"automatic mode that does not work", func(p *serverPanel, _ store.Site) { p.source("sury").Really = false }, "/server", []string{"PHP", "not installed by themselves"}},
 		{"security updates are off", func(p *serverPanel, _ store.Site) { p.updates.Security = false }, "/server", []string{"Security updates of Debian are not installed by themselves"}},
+		{"security updates that do not come", func(p *serverPanel, _ store.Site) {
+			p.updates.Overdue, p.updates.OverdueSince = []string{"a1", "a2", "a3", "a4", "a5", "a6", "a7"}, p.time.Add(-73*time.Hour)
+		}, "/server", []string{"have been waiting since 20 Dec 2026", "a5 and 2 more", "unattended-upgrades.log"}},
+		{"a script that hangs", func(p *serverPanel, _ store.Site) {
+			p.updates.Busy, p.updates.Script = true, &api.PackageScript{Package: "mariadb-server", Command: "sh mariadb-server.postinst", Waits: "systemctl start mariadb", PID: "4711", Since: p.time.Add(-2 * time.Hour)}
+		}, "/server", []string{"script of the package mariadb-server has been running", "sh mariadb-server.postinst", "systemctl start mariadb", "sudo kill 4711"}},
 		{"everything is off", func(p *serverPanel, _ store.Site) { p.updates.Off = []string{"apt-daily-upgrade.timer does not run"} }, "/server", []string{"No updates are installed by themselves", "apt-daily-upgrade.timer"}},
 		{"a repository without a signature", func(p *serverPanel, _ store.Site) {
 			p.updates.Problems = []api.SourceProblem{{Source: "sury", Message: "Missing key"}}

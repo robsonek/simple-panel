@@ -119,11 +119,11 @@
   <div class="card-body">
     <h2 id="automatic-title">Automatic updates</h2>
     {{with index $view.About "automatic-title"}}<div>{{template "warnings" .}}</div>{{end}}
-    <p>The server installs these every day by itself. If you want to choose the moment, for example because MariaDB stops for some seconds, let the updates wait. Then you have to come for security updates, too.</p>
+    <p>The server installs these {{if .Days}}by itself, but only on some days, because a file of your own says so: {{join .Days}}.{{else}}every day by itself.{{end}} If you want to choose the moment, for example because MariaDB stops for some seconds, let the updates wait. Then you have to come for security updates, too.</p>
     <ul class="entries">
       <li>
-        <strong class="entry-title">Security updates of Debian</strong> {{if and .Security (not .Off)}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{else}}{{template "status-label" (args "Label" "Off" "Class" "status-red")}}{{end}}
-        <p class="mb-0">{{if and .Security (not .Off)}}They are always installed by themselves. The panel has no way to turn that off.{{else}}Something on the server keeps them from being installed, see above.{{end}}</p>
+        <strong class="entry-title">Security updates of Debian</strong> {{if and .Security (not .Off)}}{{if .Overdue}}{{template "status-label" (args "Label" "Waiting" "Class" "status-orange")}}{{else}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{end}}{{else}}{{template "status-label" (args "Label" "Off" "Class" "status-red")}}{{end}}
+        <p class="mb-0">{{if and .Security (not .Off)}}{{if .Only}}They are installed by themselves, but only the packages that a file of your own names, see below.{{else}}They are always installed by themselves. The panel has no way to turn that off.{{end}}{{else}}Something on the server keeps them from being installed, see above.{{end}}</p>
       </li>
       {{$off := .Off -}}
       {{range .Sources -}}
@@ -141,6 +141,7 @@
       </li>
       {{end -}}
     </ul>
+    {{if .Only}}<p>A file of your own has only packages with these names updated by themselves: {{range $i, $name := .Only}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
     {{if .Left}}<p>A file of your own keeps packages with these names from being updated by themselves: {{range $i, $name := .Left}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}</p>{{end}}
   </div>
 </section>

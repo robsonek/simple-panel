@@ -124,6 +124,13 @@ func (s *updateServer) chosen(id string, sources ...string) api.UpdatesInstall {
 func (s *updateServer) request(req api.UpdatesInstall) (said []string, err error) {
 	s.t.Helper()
 	_, err = s.installUpdates(s.t.Context(), req, func(line string) { said = append(said, line) })
+	// The agent has begun to ask apt again, see lookAhead.
+	s.updates.mu.Lock()
+	looking := s.updates.looking
+	s.updates.mu.Unlock()
+	if looking != nil {
+		<-looking
+	}
 	return said, err
 }
 
@@ -190,7 +197,7 @@ func TestUpdatesListRespectsTheOwner(t *testing.T) {
 	s := newUpdates(t)
 	s.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx", "sury"})))
 	s.write(apt.AutomaticConf, string(apt.RenderAutomatic(apt.Upstream, []string{"nginx", "sury"})))
-	s.write("/etc/apt/apt.conf.d/99mine", "Unattended-Upgrade::Origins-Pattern {\n\"site=packages.sury.*\";\n};\nUnattended-Upgrade::Package-Blacklist {\n\"linux-\";\n};\nAPT::Periodic::Unattended-Upgrade \"0\";\n")
+	s.write("/etc/apt/apt.conf.d/99mine", "Unattended-Upgrade::Origins-Pattern {\n\"site=packages.sury.*\";\n};\nUnattended-Upgrade::Package-Blacklist {\n\"linux-\";\n};\nUnattended-Upgrade::Update-Days {\n\"Mon\";\n};\nUnattended-Upgrade::Package-Whitelist {\n\"nginx\";\n};\nAPT::Periodic::Unattended-Upgrade \"0\";\n")
 	s.running[aptTimers[1]] = false
 	s.altered["mariadb"] = "/etc/apt/sources.list.d/simple-panel-mariadb.sources"
 	s.write(apt.PanelSource, "URIs: https://panel.example/\n")
@@ -203,6 +210,9 @@ func TestUpdatesListRespectsTheOwner(t *testing.T) {
 	}
 	if !slices.Equal(list.Sources, want) {
 		t.Errorf("sources\n%+v\nwant\n%+v", list.Sources, want)
+	}
+	if !slices.Equal(list.Days, []string{"Mon"}) || !slices.Equal(list.Only, []string{"nginx"}) {
+		t.Errorf("days %q, only %q", list.Days, list.Only)
 	}
 	if !slices.Equal(list.Left, []string{"linux-"}) || len(list.Off) != 2 || !strings.Contains(list.Off[0], "APT::Periodic::Unattended-Upgrade") || !strings.Contains(list.Off[1], "apt-daily-upgrade.timer") {
 		t.Errorf("left %q, off %q", list.Left, list.Off)
@@ -475,7 +485,12 @@ func TestKeepUpdates(t *testing.T) {
 		}
 		after(time.Minute)
 		after(2*time.Minute, "nginx", "mariadb", "refresh") // whoever has changed Sury keeps it
-		if list := s.list(); list.Refreshed.IsZero() || !list.Refreshed.Equal(list.Tried) || len(list.Problems) > 0 {
+		change(func() {
+			if s.asked != 1 { // before any page
+				t.Errorf("apt was asked %d times", s.asked)
+			}
+		})
+		if list := s.list(); list.Unknown != "" || list.Refreshed.IsZero() || !list.Refreshed.Equal(list.Tried) || len(list.Problems) > 0 {
 			t.Errorf("%+v", list)
 		}
 		after(5 * time.Hour)
@@ -615,5 +630,101 @@ func TestMariaDBIsNotUpdatedDuringABackup(t *testing.T) {
 	release()
 	if _, err := s.install(updateB+"2", "mariadb"); err != nil || len(s.upgraded) != 2 {
 		t.Errorf("after the backup: %v", err)
+	}
+}
+
+// The panel was restarted and asks again, before the agent has noticed that nobody waits any more.
+func TestTheSameRequestWaitsForItsTurn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newUpdates(t)
+		s.updating.Lock()
+		time.AfterFunc(updatesTurn-time.Second, s.updating.Unlock)
+		if _, err := s.install(updateA, "nginx"); err != nil {
+			t.Error(err)
+		}
+		s.updating.Lock()
+		defer s.updating.Unlock()
+		_, err := s.install(updateB, "nginx")
+		wantError(t, err, rpc.CodeConflict, "other updates are being installed")
+		gone, leave := context.WithCancel(t.Context())
+		leave()
+		began := time.Now()
+		if _, err := s.installUpdates(rpc.Attached(t.Context(), gone), s.chosen(updateB, "nginx"), quiet); err == nil || time.Since(began) > time.Second {
+			t.Errorf("nobody waits: %v after %s", err, time.Since(began))
+		}
+		synctest.Wait()
+	})
+}
+
+// A script of a package can wait for ever. The queue must not.
+func TestAnInstallationThatHangsHoldsUpNothingElse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newUpdates(t)
+		s.now = time.Now
+		s.write("/proc/uptime", "9000.00 1.00\n")
+		s.scripted(61, 1, 0, 1800, "/bin/sh", "/var/lib/dpkg/info/hangs.postinst", "configure")
+		s.installs = func(string) error { s.running[updatesUnit] = true; return nil }
+		began := time.Now()
+		_, err := s.install(updateA, "nginx")
+		if wantError(t, err, rpc.CodeFailed, "/var/lib/dpkg/info/hangs.postinst configure"); time.Since(began) > followLimit+time.Minute {
+			t.Errorf("after %s", time.Since(began))
+		}
+		s.held[packageLocks[0]] = true
+		if list := s.list(); !list.Last.Running || list.Script == nil || list.Script.Package != "hangs" {
+			t.Errorf("%+v", list)
+		}
+		synctest.Wait()
+	})
+}
+
+func TestSecurityUpdatesThatDoNotCome(t *testing.T) {
+	s := newUpdates(t)
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	first := now
+	look := func() api.UpdatesList {
+		t.Helper()
+		if err := s.tendUpdates(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return s.list()
+	}
+	if list := look(); len(list.Overdue) > 0 {
+		t.Errorf("at once: %+v", list)
+	}
+	now = now.Add(api.OverdueAfter)
+	if list := look(); len(list.Overdue) > 0 {
+		t.Errorf("after three days: %q", list.Overdue)
+	}
+	now = now.Add(time.Hour)
+	if list := look(); !slices.Equal(list.Overdue, []string{"dbus", "linux-new"}) || !list.OverdueSince.Equal(first) {
+		t.Errorf("an hour later: %q since %s", list.Overdue, list.OverdueSince)
+	}
+	s.pending.Updates = s.pending.Updates[1:]
+	s.write(dpkgStatus, "dbus was installed")
+	if list := look(); !slices.Equal(list.Overdue, []string{"linux-new"}) {
+		t.Errorf("one was installed: %q", list.Overdue)
+	}
+}
+
+// Somebody else reads the lists for longer than apt waits, which is nothing wrong with a source.
+func TestListsThatAreLocked(t *testing.T) {
+	s := newUpdates(t)
+	refresh := s.packages.refresh
+	s.packages.refresh = func(context.Context, sysrun.Runner, []apt.Repo) ([]apt.Problem, error) {
+		return nil, fmt.Errorf("update the package lists: %w", apt.ErrLocked)
+	}
+	if err := s.tendUpdates(t.Context()); err != nil {
+		t.Error(err)
+	}
+	if list := s.list(); len(list.Problems) > 0 || !list.Tried.IsZero() || len(list.Pending) != 3 {
+		t.Errorf("%+v", list)
+	}
+	if said, err := s.install(updateA, "nginx"); err != nil || len(s.upgraded) != 1 || !strings.Contains(strings.Join(said, "\n"), "another program has been reading") {
+		t.Errorf("%q, %v", said, err)
+	}
+	s.packages.refresh = refresh
+	if err := s.tendUpdates(t.Context()); err != nil || s.refreshed != 1 || s.list().Tried.IsZero() {
+		t.Errorf("the next time: %v", err)
 	}
 }

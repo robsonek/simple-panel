@@ -171,6 +171,8 @@ type UpdatesList struct {
 	Unfinished []string
 	// Busy: packages are being installed or removed right now, so the rest is about to change.
 	Busy bool
+	// Script is what these packages run right now, or nil if that is not known.
+	Script *PackageScript
 
 	Refreshed time.Time // when all package lists were last read, zero if never
 	Tried     time.Time // when that was last tried
@@ -181,10 +183,30 @@ type UpdatesList struct {
 	Security bool
 	// Off says what keeps everything from being installed by itself.
 	Off []string
+	// Days are those to which the owner has limited that, and Only patterns of the only packages
+	// that he has it done for, in files of his own.
+	Days, Only []string
+	// Overdue are security updates of Debian that have been pending for longer than OverdueAfter,
+	// although they are to be installed every day. OverdueSince is when the first one came.
+	Overdue      []string
+	OverdueSince time.Time
 	// Left are patterns of packages that the owner has left out in files of his own.
 	Left []string
 
 	Last *UpdatesRun // the last installation from the panel
+}
+
+// OverdueAfter is how long a security update of Debian can be pending without anything being wrong.
+const OverdueAfter = 3 * 24 * time.Hour
+
+// PackageScript is a script of a package, or dpkg itself. As long as it does not end, nobody can
+// install anything.
+type PackageScript struct {
+	Package string // "" if that is not known
+	Command string
+	Waits   string // the command that it waits for, or ""
+	PID     string
+	Since   time.Time
 }
 
 // SourceProblem says why the package list of a source could not be read or verified, or why its

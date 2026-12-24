@@ -27,6 +27,10 @@ const (
 
 	// firstBackup is how long a server can run without one. The timer is a daily one.
 	firstBackup = 48 * time.Hour
+
+	// longScript is how long a script of a package can run before the panel says so. Few need more
+	// than some minutes.
+	longScript = 30 * time.Minute
 )
 
 // warning is something that needs somebody.
@@ -288,6 +292,21 @@ func (h *health) aboutUpdates(now time.Time) {
 	} else if !u.Security {
 		automatic("danger", "Security updates of Debian are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out of Unattended-Upgrade::Origins-Pattern.")
 	}
+	if len(u.Overdue) > 0 && len(u.Off) == 0 && u.Security {
+		automatic("warning", "Security updates of Debian have been waiting since "+u.OverdueSince.UTC().Format("2 Jan 2006"),
+			"They should have been installed by themselves: "+some(u.Overdue)+". What keeps them from it is in /var/log/unattended-upgrades/unattended-upgrades.log on the server. The list of pending updates has a button that installs them now.")
+	}
+	if script := u.Script; script != nil && now.Sub(script.Since) > longScript {
+		title, text := "Work on packages has been going on since "+script.Since.UTC().Format("2 Jan 2006, 15:04 UTC"), "This is running: "+script.Command+"\n"
+		if script.Package != "" {
+			title = "A script of the package " + script.Package + " has been running since " + script.Since.UTC().Format("2 Jan 2006, 15:04 UTC")
+		}
+		if script.Waits != "" {
+			text += "It waits for: " + script.Waits + "\n"
+		}
+		h.warn(warning{Kind: "warning", Path: "/server", Section: updatesSection, Title: title, Command: "sudo kill " + script.PID,
+			Text: text + "Until it ends, nothing else can be installed, not even security updates. If it hangs, end it on the server. The installation then fails, and the page of the server can finish it:"})
+	}
 	for _, source := range u.Sources {
 		name := originName(source.Name)
 		switch {
@@ -327,6 +346,15 @@ func (h *health) aboutUpdates(now time.Time) {
 			add("warning", "The last installation of updates did not succeed", sentenceEnd(last.Error))
 		}
 	}
+}
+
+// some names a few of many.
+func some(names []string) string {
+	const most = 5
+	if len(names) <= most {
+		return enumerate(names)
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:most], ", "), len(names)-most)
 }
 
 // waitingUpdates counts the updates of a source.

@@ -1,10 +1,12 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -47,6 +49,15 @@ const (
 	// waits for that. The panel waits two seconds for all of its answer.
 	lookLimit = 2 * time.Minute
 	lookWait  = 1200 * time.Millisecond
+
+	// updatesTurn is how long an installation waits for another request about one. If the panel
+	// was restarted and asks again, the agent may not have noticed yet that nobody waits for
+	// the first answer.
+	updatesTurn = 15 * time.Second
+
+	// followLimit is how long the agent waits for a sign of an installation. After that, other jobs
+	// go on without waiting for its end. It is longer than apt waits for others.
+	followLimit = time.Hour
 )
 
 // Replaced by tests.
@@ -81,6 +92,9 @@ type updatesRecord struct {
 	Refreshed time.Time // the last time that all of them could be read
 	Tried     time.Time
 	Problems  []api.SourceProblem
+
+	// Security is since when security updates of Debian have been pending, by package.
+	Security map[string]time.Time
 
 	Keys        time.Time // when the keys were last looked at
 	KeyProblems []api.SourceProblem
@@ -177,10 +191,43 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 	if len(record.Problems) > 0 {
 		every = retryEvery
 	}
-	if !a.due(record.Tried, every) {
+	if a.due(record.Tried, every) {
+		if err := a.refreshUpdates(ctx, repos, record); errors.Is(err, apt.ErrLocked) {
+			slog.Info("looking for updates later, because another program reads the lists of packages")
+		} else if err != nil {
+			return err
+		}
+	}
+	// So that the first page after a change does not wait for apt.
+	pending, err := a.findPending(ctx, repos)
+	if err != nil {
+		return ctx.Err() // the page says what is wrong
+	}
+	return a.noteSecurity(pending)
+}
+
+// noteSecurity remembers since when security updates of Debian have been pending.
+func (a *Agent) noteSecurity(pending apt.Pending) error {
+	record, err := a.loadUpdates()
+	if err != nil {
+		return err
+	}
+	since := map[string]time.Time{}
+	for _, u := range pending.Updates {
+		if u.Source != apt.SourceSecurity {
+			continue
+		}
+		first, ok := record.Security[u.Name]
+		if now := a.now().UTC(); !ok || first.After(now) {
+			first = now
+		}
+		since[u.Name] = first
+	}
+	if maps.Equal(since, record.Security) {
 		return nil
 	}
-	return a.refreshUpdates(ctx, repos, record)
+	record.Security = since
+	return a.saveUpdates(record)
 }
 
 // renewKeys calls EnsureRepo for the repositories of the setup. One whose files somebody has
@@ -209,6 +256,9 @@ func (a *Agent) refreshUpdates(ctx context.Context, repos []apt.Repo, record upd
 	problems, err := a.packages.refresh(ctx, a.run, repos)
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if errors.Is(err, apt.ErrLocked) {
+		return err // which says nothing about the sources
 	}
 	if err != nil {
 		problems = []apt.Problem{{Message: tail(err.Error())}}
@@ -313,6 +363,17 @@ func (a *Agent) listUpdates(ctx context.Context, _ struct{}, _ rpc.Progress) (ap
 	if err != nil {
 		return list, err
 	}
+	// All of this shares the time that a page waits.
+	look, cancel := context.WithTimeout(ctx, lookWait)
+	defer cancel()
+	var pending apt.Pending
+	var unknown error
+	looked := make(chan struct{})
+	go func() {
+		defer close(looked)
+		pending, unknown = a.findPending(look, repos)
+	}()
+	defer func() { <-looked }()
 	list.Refreshed, list.Tried = record.Refreshed, record.Tried
 	list.Problems = slices.Concat(record.KeyProblems, record.Problems)
 	for _, path := range packageLocks {
@@ -332,21 +393,29 @@ func (a *Agent) listUpdates(ctx context.Context, _ struct{}, _ rpc.Progress) (ap
 		if list.Unfinished, err = a.packages.unfinished(ctx, a.run); err != nil {
 			return list, err
 		}
+	} else if list.Script, err = a.packageScript(); err != nil {
+		slog.Warn("cannot tell what the package manager does", "error", err)
 	}
 	// The rest is of use without this.
-	look, cancel := context.WithTimeout(ctx, lookWait)
-	defer cancel()
-	pending, err := a.findPending(look, repos)
+	<-looked
 	switch {
+	case unknown == nil:
 	case look.Err() != nil:
 		list.Unknown = "apt is still looking for them. Load this page again in a moment"
-	case err != nil:
-		slog.Error("cannot tell which updates are pending", "error", err)
-		list.Unknown = tail(err.Error())
+	default:
+		slog.Error("cannot tell which updates are pending", "error", unknown)
+		list.Unknown = tail(unknown.Error())
 	}
 	list.Kept = pending.Kept
 	for _, u := range pending.Updates {
 		list.Pending = append(list.Pending, api.Update(u))
+		since, ok := record.Security[u.Name]
+		if ok && u.Source == apt.SourceSecurity && a.now().Sub(since) > api.OverdueAfter {
+			list.Overdue = append(list.Overdue, u.Name)
+			if list.OverdueSince.IsZero() || since.Before(list.OverdueSince) {
+				list.OverdueSince = since
+			}
+		}
 	}
 	return list, nil
 }
@@ -369,6 +438,7 @@ func (a *Agent) describeAutomatic(ctx context.Context, list *api.UpdatesList, re
 		list.Sources = append(list.Sources, source)
 	}
 	list.Security, list.Left = automatic.CoversSecurity(), automatic.ForeignBlacklist()
+	list.Days, list.Only = automatic.Days, automatic.Only
 	for _, setting := range automatic.Off() {
 		list.Off = append(list.Off, "a file in /etc/apt/apt.conf.d turns "+setting+" off")
 	}
@@ -434,8 +504,16 @@ func (a *Agent) installUpdates(ctx context.Context, req api.UpdatesInstall, p rp
 	if err := req.Check(); err != nil {
 		return none, rpc.Invalid(err.Error())
 	}
-	if !a.updating.TryLock() {
-		return none, errUpdatesBusy
+	stopping, begin := rpc.Waiting(ctx)
+	for began := time.Now(); !a.updating.TryLock(); {
+		if time.Since(began) >= updatesTurn {
+			return none, errUpdatesBusy
+		}
+		select {
+		case <-stopping.Done():
+			return none, cmp.Or(begin(), stopping.Err())
+		case <-time.After(followPoll):
+		}
 	}
 	defer a.updating.Unlock()
 	run, err := a.loadUpdatesRun()
@@ -470,8 +548,7 @@ func (a *Agent) installUpdates(ctx context.Context, req api.UpdatesInstall, p rp
 			return none, err
 		}
 	}
-	stopping, begin := rpc.Waiting(ctx)
-	said := 0
+	said, sign := 0, time.Now()
 	for {
 		// In this order: the outcome is written last, and then the service ends.
 		running, err := a.updatesRunning(ctx)
@@ -484,8 +561,15 @@ func (a *Agent) installUpdates(ctx context.Context, req api.UpdatesInstall, p rp
 		if run == nil || run.ID != req.ID {
 			return none, rpc.Failed("the record of the installation is gone, so its outcome is not known. The page Server shows what is still pending", nil)
 		}
+		before := said
 		if said, err = a.followUpdates(said, p); err != nil {
 			return none, err
+		}
+		if said > before {
+			sign = time.Now()
+		}
+		if !run.Ended.IsZero() {
+			a.lookAhead()
 		}
 		switch {
 		case !run.Ended.IsZero() && run.Error != "":
@@ -500,6 +584,8 @@ func (a *Agent) installUpdates(ctx context.Context, req api.UpdatesInstall, p rp
 				return none, err
 			}
 			continue
+		case time.Since(sign) >= followLimit:
+			return none, rpc.Failed("The installation has said nothing for an hour. It goes on, but other jobs do not wait for it any more. "+a.whatHangs()+"The page Server shows what becomes of it", nil)
 		}
 		select {
 		case <-stopping.Done():
@@ -507,6 +593,30 @@ func (a *Agent) installUpdates(ctx context.Context, req api.UpdatesInstall, p rp
 		case <-time.After(followPoll):
 		}
 	}
+}
+
+// whatHangs is a sentence about the script that is running, or "".
+func (a *Agent) whatHangs() string {
+	script, err := a.packageScript()
+	if err != nil || script == nil {
+		return ""
+	}
+	text := "This is running: " + script.Command
+	if script.Waits != "" {
+		text += ", which waits for: " + script.Waits
+	}
+	return text + ". "
+}
+
+// lookAhead has apt look for what is pending now, so that the next page has the answer.
+func (a *Agent) lookAhead() {
+	repos, _, err := a.updateRepos()
+	if err != nil {
+		return // the page says why
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	a.findPending(ctx, repos) // which goes on
 }
 
 // startUpdates starts the service that installs, for the first time or again after it was cut
@@ -602,10 +712,13 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 		if err != nil {
 			return err
 		}
-		if err := a.refreshUpdates(ctx, repos, record); err != nil {
+		if err := a.refreshUpdates(ctx, repos, record); errors.Is(err, apt.ErrLocked) {
+			p("Warning: another program has been reading the lists of packages for long. Installing what the present ones offer")
+			// What was wrong before was said before.
+			record.Problems = nil
+		} else if err != nil {
 			return err
-		}
-		if record, err = a.loadUpdates(); err != nil {
+		} else if record, err = a.loadUpdates(); err != nil {
 			return err
 		}
 		for _, problem := range record.Problems {

@@ -69,10 +69,12 @@ func RenderAutomatic(repos []Repo, manual []string) []byte {
 type Automatic struct {
 	patterns  []string // of Origins-Pattern and Allowed-Origins, as in Origins-Pattern
 	Blacklist []string // regular expressions of packages that are left out
+	Only      []string // if there are any, all other packages are left out
+	Days      []string // if there are any, nothing is installed on others
 	values    map[string]string
 }
 
-var configLine = regexp.MustCompile(`^(APT::Periodic::[A-Za-z-]+|Unattended-Upgrade::(?:Origins-Pattern|Allowed-Origins|Package-Blacklist)::) "(.*)";$`)
+var configLine = regexp.MustCompile(`^(APT::Periodic::[A-Za-z-]+|Unattended-Upgrade::(?:Origins-Pattern|Allowed-Origins|Package-Blacklist|Package-Whitelist|Update-Days)::) "(.*)";$`)
 
 // ReadAutomatic asks apt.
 func ReadAutomatic(ctx context.Context, r sysrun.Runner) (Automatic, error) {
@@ -102,6 +104,10 @@ func parseAutomatic(dump string) Automatic {
 			a.patterns = append(a.patterns, "o="+strings.TrimSpace(origin)+",a="+strings.TrimSpace(archive))
 		case "Unattended-Upgrade::Package-Blacklist::":
 			a.Blacklist = append(a.Blacklist, value)
+		case "Unattended-Upgrade::Package-Whitelist::":
+			a.Only = append(a.Only, value)
+		case "Unattended-Upgrade::Update-Days::":
+			a.Days = append(a.Days, value)
 		default:
 			a.values[name] = value
 		}

@@ -78,6 +78,10 @@ func TestSettingsThatTurnUpdatesOff(t *testing.T) {
 }
 
 func TestPackagesThatTheOwnerKeepsFromUpdates(t *testing.T) {
+	limits := parseAutomatic(`Unattended-Upgrade::Package-Whitelist:: "nginx";` + "\n" + `Unattended-Upgrade::Update-Days:: "Mon";` + "\n" + `Unattended-Upgrade::Update-Days:: "5";` + "\n")
+	if !slices.Equal(limits.Only, []string{"nginx"}) || !slices.Equal(limits.Days, []string{"Mon", "5"}) {
+		t.Errorf("%+v", limits)
+	}
 	dump := `Unattended-Upgrade::Package-Blacklist:: "libphp-embed$";` + "\n" + `Unattended-Upgrade::Package-Blacklist:: "linux-";` + "\n"
 	if got := parseAutomatic(dump).ForeignBlacklist(); !slices.Equal(got, []string{"linux-"}) {
 		t.Errorf("%q", got)

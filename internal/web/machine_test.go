@@ -408,3 +408,15 @@ func TestTheServerPageRepeatsNothing(t *testing.T) {
 		t.Error("the list of services says that already")
 	}
 }
+
+func TestWhatTheOwnerHasLimited(t *testing.T) {
+	p := newServerPanel(t)
+	wantText(t, "no limits", p.get("/server"), "every day by itself", "They are always installed by themselves")
+	p.updates.Days, p.updates.Only = []string{"Mon", "Fri"}, []string{"nginx"}
+	p.updates.Busy, p.updates.Script = true, &api.PackageScript{Command: "dpkg", PID: "1", Since: p.time.Add(-time.Minute)}
+	page := p.get("/server")
+	wantText(t, "limits", page, "only on some days", "Mon, Fri", "only packages with these names", "nginx")
+	if strings.Contains(page.text(), "always installed") || strings.Contains(page.text(), "sudo kill") {
+		t.Errorf("%s", page.text())
+	}
+}
