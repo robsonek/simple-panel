@@ -117,6 +117,8 @@ func checkHealthy(t *testing.T, spec api.SiteSpec) {
 func webServer(t *testing.T) *agentProcess {
 	t.Helper()
 	needWebBase(t)
+	// An upgrade of libc starts systemd again, and whatever talks to it at that moment fails.
+	stopDailyApt(t)
 	if err := agent.EnsureNginxBase(t.Context(), sysrun.Exec{}, nil); err != nil {
 		t.Fatal(err)
 	}
