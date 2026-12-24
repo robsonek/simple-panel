@@ -66,15 +66,23 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	// sshd may listen elsewhere by now, or somebody may have come from another address.
 	// If so, this is the last moment.
 	err = errors.Join(s.openSSH(ctx))
-	if s.finished() && !(active && staysOn) && errors.As(err, new(errClosed)) {
-		return s.leftOff(active, err)
+	later := s.finished() && !(active && staysOn)
+	if later && errors.As(err, new(errClosed)) {
+		return s.leftOff(active, "it would close SSH: "+strings.ReplaceAll(err.Error(), "\n", "; "))
 	}
 	if err := s.nameClosed(err); err != nil {
 		return err
 	}
-	if reason, err := s.checkSSHLimits(ctx); err != nil {
+	reason, err := s.checkSSHLimits(ctx)
+	if err == nil && reason == "" && later {
+		reason, err = s.doubtsAboutSSH(ctx)
+	}
+	switch {
+	case err != nil:
 		return err
-	} else if reason != "" {
+	case reason != "" && later:
+		return s.leftOff(active, reason)
+	case reason != "":
 		return errors.New(reason)
 	}
 	if s.finished() {
@@ -101,33 +109,18 @@ func (s *Setup) closePorts(ctx context.Context) error {
 }
 
 // leftOff is the error of a later run that does not turn the firewall on, because a rule of
-// the owner closes SSH. That is his decision only while the firewall is on: he may have
-// turned it off to get in again. closed has the rules.
-func (s *Setup) leftOff(active bool, closed error) error {
-	// The error names them, so the list of what he has changed need not.
-	maps.DeleteFunc(s.named, func(_, change string) bool { return strings.Contains(closed.Error(), change) })
+// the owner closes SSH or may close it. That is his decision only while the firewall is on:
+// he may have turned it off to get in again.
+func (s *Setup) leftOff(active bool, because string) error {
+	s.firewallLeftOff = true
+	// The error names the rules, so the list of what he has changed need not.
+	maps.DeleteFunc(s.named, func(_, change string) bool { return strings.Contains(because, change) })
 	off := "off"
 	if active {
 		off = "off after the next start of the system"
 	}
-	return fmt.Errorf("the firewall is %s, and the setup leaves it off, because it would close SSH: %s. Then run this command again",
-		off, strings.ReplaceAll(closed.Error(), "\n", "; "))
-}
-
-// staysOff reports whether the firewall is off and a later run will end in leftOff.
-func (s *Setup) staysOff(ctx context.Context) (bool, error) {
-	if on, err := s.firewallOn(ctx); on || err != nil || !s.finished() {
-		return false, err
-	}
-	present, err := s.added(ctx)
-	if err != nil {
-		return false, err
-	}
-	ports, err := s.sshPorts(ctx)
-	return slices.ContainsFunc(ports, func(port int) bool {
-		name := fmt.Sprintf("%d/tcp", port)
-		return present.port(name).closing != "" && !present.has(sshPurpose, name)
-	}), err
+	return fmt.Errorf("the firewall is %s, and the setup leaves it off, because %s. To look at the rules, run: ufw show added (\"ufw status numbered\" lists them only while the firewall is on). Then run this command again",
+		off, strings.TrimSuffix(because, "."))
 }
 
 const firewallPart = "firewall" // for mark

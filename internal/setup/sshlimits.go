@@ -336,6 +336,66 @@ func (s *Setup) checkSSHLimits(ctx context.Context) (string, error) {
 	return "", nil
 }
 
+// doubts reports whether everybody certainly gets in at the port with these rules as they
+// are. If not, it also returns the rules that are the reason.
+func (a sshAccess) doubts() (certain bool, reasons []sshRule) {
+	certain = true
+	for _, ipv6 := range []bool{false, true} {
+		if ipv6 && !a.ipv6 {
+			break
+		}
+		open := false
+		rules, before := a.of(ipv6) // nobody knows the places of the second ones
+		for _, r := range rules {
+			if open = r.opens && !r.limited() && !r.profile; open {
+				break // what comes later does not count
+			}
+			before = append(before, r)
+		}
+		if open { // unless one before it closes the port
+			before = slices.DeleteFunc(before, func(r sshRule) bool { return r.opens })
+			open = len(before) == 0
+		}
+		certain, reasons = certain && open, append(reasons, before...)
+	}
+	return certain, reasons
+}
+
+// doubtsAboutSSH returns why it is not certain that every port of SSH stays open once the
+// firewall is on, for everybody or for whoever is connected, or "". It is for a firewall
+// that is off, and for the rules that it has after openSSH.
+func (s *Setup) doubtsAboutSSH(ctx context.Context) (string, error) {
+	added, err := s.added(ctx)
+	if err != nil {
+		return "", err
+	}
+	ports, err := s.sshPorts(ctx)
+	if err != nil {
+		return "", err
+	}
+	clients, _, err := s.sshClients()
+	if err != nil {
+		return "", err
+	}
+	clients = slices.DeleteFunc(clients, netip.Addr.IsLoopback)
+	for _, port := range ports {
+		access := added.sshRules(port)
+		certain, rules := access.doubts()
+		if certain || len(clients) > 0 && !slices.ContainsFunc(clients, func(client netip.Addr) bool {
+			in, certain := access.letsIn(client)
+			return !in || !certain
+		}) {
+			continue
+		}
+		fix := fmt.Sprintf("open the port, run: ufw allow %d/tcp", port)
+		if i := slices.IndexFunc(rules, func(r sshRule) bool { return !r.opens }); i >= 0 {
+			fix = "remove what closes it, run: ufw delete " + strings.TrimPrefix(rules[i].text, "ufw ")
+		}
+		return fmt.Sprintf("it is not certain that SSH stays open at port %d with your firewall rules: %s. If you can log in with them, run: ufw enable. If not, %s", port, ruleTexts(rules), fix), nil
+	}
+	return "", nil
+}
+
 // sshClients returns the address from which the SSH session of this process comes. If
 // there is none, or it cannot be told, own is false and the addresses are all that may be
 // it: those of all connections to the SSH server.

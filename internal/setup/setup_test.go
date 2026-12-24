@@ -875,7 +875,7 @@ func TestLaterSetupTurnsOnNoFirewallThatClosesSSH(t *testing.T) {
 			if err != nil {
 				end = err.Error()
 			}
-			if (err == nil) != (tt.says == "") || !strings.Contains(end, tt.says) || strings.Count(end, named) != 1 {
+			if (err == nil) != (tt.says == "") || !strings.Contains(end, tt.says) || strings.Count(end, named) != 1 || strings.Contains(end, "\n  - the firewall is off") {
 				t.Errorf("%v\n%s", err, h.out)
 			}
 			if !same() || strings.Contains(h.out.String(), "Turning on the firewall") {
@@ -896,6 +896,101 @@ func TestLaterSetupTurnsOnNoFirewallThatClosesSSH(t *testing.T) {
 			h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return r == deny })
 			if err := h.setup(answers()); err != nil || !h.filtering || h.read("/etc/ufw/ufw.conf") != "ENABLED=yes\n" || !slices.Contains(h.rules, "ufw allow 22/tcp comment 'simple-panel: SSH'\n") {
 				t.Errorf("without the rule: %v, on %v, rules %q", err, h.filtering, h.rules)
+			}
+		})
+	}
+}
+
+// A rule that only may close SSH is reason enough to leave the firewall off.
+func TestLaterSetupTurnsTheFirewallOnOnlyIfSSHCertainlyStaysOpen(t *testing.T) {
+	const stranger = "ufw deny from 203.0.113.0/24"
+	for _, tt := range []struct {
+		rules  string // about SSH, in this order
+		client string // who is connected, "" if nobody is
+		on     bool
+		says   string // part of the error if it stays off
+	}{
+		// Everybody gets in, at the latest when the setup has opened the port.
+		{"", "", true, ""},
+		{"ufw allow 22/tcp", "", true, ""},
+		{"ufw limit 22", "", true, ""},
+		{"ufw allow 20:30/tcp", "", true, ""},
+		{"ufw allow OpenSSH", "", true, ""},
+		{"ufw deny 2200:2300/tcp", "", true, ""},
+		{"ufw deny 'Nginx Full'", "", true, ""},
+		// An application.
+		{"ufw deny OpenSSH", "", false, "run: ufw delete deny OpenSSH"},
+		{"ufw reject OpenSSH", "", false, "run: ufw delete reject OpenSSH"},
+		{"ufw deny OpenSSH", office, false, "ufw prepend allow from " + office},
+		{"ufw deny 'My SSH'", "", false, "run: ufw delete deny 'My SSH'"},
+		{"ufw deny OpenSSH\nufw allow 22/tcp", "", false, "run: ufw delete deny OpenSSH"},
+		{"ufw allow 22/tcp\nufw deny OpenSSH", "", true, ""},
+		// An interface.
+		{"ufw deny in on eth0 to any port 22", "", false, "run: ufw delete deny in on eth0 to any port 22"},
+		{"ufw deny in on eth0", office, false, "may not let that address in"},
+		{"ufw allow 22/tcp\nufw deny in on eth0", "", true, ""},
+		{"ufw allow in on wg0 to any port 22", "", false, "run: ufw allow 22/tcp"},
+		// A range, and everything.
+		{"ufw deny 20:30/tcp", "", false, "run: ufw delete deny 20:30/tcp"},
+		{"ufw allow 22/tcp\nufw deny 20:30/tcp", "", true, ""},
+		{"ufw deny to any", "", false, "run: ufw delete deny to any"},
+		// Some addresses.
+		{stranger, "", false, "run: ufw delete deny from 203.0.113.0/24"},
+		{stranger, office, true, ""},
+		{stranger, "203.0.113.9", false, "do not let that address in"},
+		{"ufw allow 22/tcp\n" + stranger, "", true, ""},
+		{strings.TrimSpace(officeRule), "", false, "run: ufw allow 22/tcp"},
+		{strings.TrimSpace(officeRule), office, true, ""},
+		{strings.TrimSpace(officeRule), home, false, "do not let that address in"},
+		{officeRule + "ufw deny 22", "", false, "run: ufw delete deny 22"},
+		{officeRule + "ufw deny 22", office, true, ""},
+	} {
+		t.Run(tt.rules+" "+tt.client, func(t *testing.T) {
+			h := ready(t)
+			h.accounts = []string{"admin"}
+			h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 22/tcp") })
+			var mine []string
+			for rule := range strings.Lines(tt.rules) {
+				mine = append(mine, strings.TrimSpace(rule)+"\n")
+			}
+			h.rules = append(slices.Clone(mine), h.rules...)
+			h.filtering = false
+			h.write("/etc/ufw/ufw.conf", "ENABLED=no\n")
+			h.stop("simple-panel.service")
+			if tt.client != "" {
+				h.inSession(tt.client, 22)
+			}
+			err := h.setup(answers())
+			if h.filtering != tt.on || (h.read("/etc/ufw/ufw.conf") == "ENABLED=yes\n") != tt.on || (err == nil) != tt.on {
+				t.Errorf("on %v, %v", h.filtering, err)
+			}
+			if h.active("simple-panel.service") != "active" {
+				t.Error("the steps after it did not come")
+			}
+			for _, rule := range mine {
+				if !slices.Contains(h.rules, rule) {
+					t.Errorf("%q is gone: %q", rule, h.rules)
+				}
+			}
+			if !tt.on && err != nil {
+				rule, _, _ := strings.Cut(tt.rules, "\n")
+				for _, want := range []string{"the firewall is off, and the setup leaves it off", rule, "ufw show added", "ufw status numbered", tt.says} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("no %q in %v", want, err)
+					}
+				}
+				if strings.Contains(err.Error(), "\n  - the firewall is off") {
+					t.Errorf("said again: %v", err)
+				}
+			}
+
+			// If the owner turns it on, that is his decision.
+			if !tt.on && tt.client == "" {
+				h.filtering = true
+				h.write("/etc/ufw/ufw.conf", "ENABLED=yes\n")
+				if err := h.setup(answers()); err != nil || !h.filtering {
+					t.Errorf("already on: %v", err)
+				}
 			}
 		})
 	}

@@ -167,13 +167,15 @@ func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	if !strings.Contains(state, "Status: active\n") {
-		problems = append(problems, "the firewall is off")
+		if !s.firewallLeftOff { // the step has told it, with the reason
+			problems = append(problems, "the firewall is off")
+		}
 	} else if !strings.Contains(state, "\nDefault: deny (incoming)") && !strings.Contains(state, "\nDefault: reject (incoming)") {
 		problems = append(problems, "the firewall lets in whatever no rule is about")
 	}
 	if on, err := s.firewallStaysOn(); err != nil {
 		return nil, err
-	} else if !on {
+	} else if !on && !s.firewallLeftOff {
 		problems = append(problems, "the firewall is off after the next start of the system")
 	}
 	present, err := s.added(ctx)

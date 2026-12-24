@@ -482,8 +482,9 @@ func (s *Setup) checkWhoIsConnected(ctx context.Context) ([]string, error) {
 	if err != nil || reason == "" {
 		return nil, err
 	}
-	// Then nobody can be locked out, and the other steps can come.
-	if off, err := s.staysOff(ctx); err != nil || off {
+	// While the firewall is off, nobody is locked out. The step of the firewall looks again
+	// and leaves it off, and the others can come.
+	if on, err := s.firewallOn(ctx); err != nil || !on && s.finished() {
 		return nil, err
 	}
 	return []string{reason}, nil
