@@ -242,7 +242,7 @@ func TestNewSiteGetsACertificate(t *testing.T) {
 	}
 	i := slices.IndexFunc(s.Calls(), func(c sysruntest.Call) bool { return c.Path == certbot })
 	want := []string{
-		"certonly", "--non-interactive", "--agree-tos", "--email", "admin@example.com", "--webroot", "--webroot-path", "/var/lib/simple-panel/acme",
+		"certonly", "--non-interactive", "--agree-tos", "--email=admin@example.com", "--webroot", "--webroot-path", "/var/lib/simple-panel/acme",
 		"--cert-name", "sp-a.test", "--key-type", "ecdsa", "--server", "https://acme-v02.api.letsencrypt.org/directory",
 		"--keep-until-expiring", "--renew-with-new-domains", "--no-directory-hooks", "-d", "a.test", "-d", "www.a.test",
 	}

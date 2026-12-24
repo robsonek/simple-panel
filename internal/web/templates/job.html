@@ -19,7 +19,7 @@
     <p class="message">The panel is waiting for its agent, the service that makes the changes on this server. The job starts as soon as the agent can be reached. If this takes more than a minute, check the service on the server.</p>
     {{- end}}
     {{with .Wait -}}
-    <p class="message">This job starts once <a href="/jobs/{{.For.ID}}">{{.For.Title}}</a> has ended. {{.Why}}</p>
+    <p class="message">This job waits for <a href="/jobs/{{.For.ID}}">{{.For.Title}}</a>, which has to end first. {{.Why}}</p>
     {{- end}}
     {{with .Message}}<p class="message">{{.}}</p>{{end}}
     <dl class="job-facts">

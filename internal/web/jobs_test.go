@@ -182,7 +182,7 @@ func TestAWaitingJobSaysWhatItWaitsFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := p.get(fmt.Sprintf("/jobs/%d", apply))
-	wantText(t, "job", page, "This job starts once Restore a.example has ended. Both are about a.example.")
+	wantText(t, "job", page, "This job waits for Restore a.example", "which has to end first. Both are about a.example.")
 	if !strings.Contains(page.body, fmt.Sprintf(`<a href="/jobs/%d">Restore a.example</a>`, restore)) {
 		t.Error("no link to the other job")
 	}

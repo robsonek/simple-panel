@@ -357,7 +357,8 @@ func (s *server) changeUpdatesMode(w http.ResponseWriter, r *http.Request) error
 	return s.startJob(w, r, api.OpUpdatesMode, mode, fmt.Sprintf(title, originName(mode.Source)))
 }
 
-// changeEmail needs no code: nobody gets access by the address, and nothing depends on it.
+// changeEmail needs no code: nobody gets access by the address. A wrong one can keep new
+// certificates from being ordered, which the page of the certificate then says.
 func (s *server) changeEmail(w http.ResponseWriter, r *http.Request) error {
 	typed := r.PostForm.Get("email")
 	email, err := ident.ParseEmail(typed)

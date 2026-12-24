@@ -14,7 +14,7 @@ const page = (zone, ...elements) => {
 	const closest = (element, selector) => selector.split(", ").some((s) => s === element.tag || (s === "[data-times=server]" && element.server));
 	for (const element of elements) {
 		element.dataset ??= {};
-		element.closest = (selector) => (closest(element, selector) ? element : null);
+		element.closest = (selector) => (selector === ".card" ? { querySelector: () => element.log ?? null } : closest(element, selector) ? element : null);
 		if (element.tag === "time" || element.dataset.zone !== undefined) {
 			element.textContent = element.text;
 			continue;
@@ -70,6 +70,13 @@ assert.equal(shown(retry), "retry after <24 Dec 2026, 11:00 CET|2026-12-24 10:00
 assert.equal(`${option.node.data}|${option.title}`, " 24 Dec 2026, 11:00 CET, on this server|24 Dec 2026, 10:00 UTC, on this server");
 for (const element of [code, schedule, plain]) {
 	assert(!element.parts && element.node.data === element.text, element.text);
+}
+
+// The zone of a log is that of its own date, whenever somebody reads it.
+for (const [date, name, hour] of [["2026-07-01", "CEST", "12"], ["2026-12-01", "CET", "11"]]) {
+	const log = { tag: "time", dateTime: `${date}T10:00:00Z`, text: "10:00:00", dataset: { clock: "" } };
+	const [heading] = page("Europe/Warsaw", { tag: "span", text: "UTC", dataset: { zone: "" }, log }, log);
+	assert.equal(`${heading.textContent} ${log.textContent}`, `${name} ${hour}:00:00`);
 }
 
 const [inUTC] = page("UTC", { tag: "time", dateTime: "2026-12-31T23:30:05Z", text: "31 Dec 2026, 23:30 UTC" });

@@ -63,13 +63,25 @@ func TestTheEmailForLetsEncryptCanChange(t *testing.T) {
 	if err := change("newer@example.com"); err != nil {
 		t.Error(err)
 	}
-	want := []string{"update_account", "--non-interactive", "--agree-tos", "--email", "newer@example.com", "--server", defaultACME}
+	want := []string{"update_account", "--non-interactive", "--agree-tos", "--email=newer@example.com", "--server", defaultACME}
 	if len(calls) != 1 || !slices.Equal(calls[0], want) {
 		t.Errorf("certbot %q, want %q", calls, want)
 	}
 	if got := s.machine().Email; got != "newer@example.com" {
 		t.Errorf("the page shows %q", got)
 	}
+	// An earlier version has accepted what this one refuses. The page still opens, certificates
+	// are still ordered, and somebody can correct it.
+	s.write(SetupPath, `{"Email": "-x@example.com", "Finished": true}`)
+	if got := s.machine().Email; got != "-x@example.com" {
+		t.Errorf("the page shows %q", got)
+	}
+	calls = nil
+	if err := s.Agent.runCertbot(t.Context(), domain(t, "a.test"), []string{"a.test"}, defaultACME, s.machine().Email, false); err != nil || !slices.Contains(calls[0], "--email=-x@example.com") {
+		t.Errorf("an order: %v, %q", err, calls)
+	}
+	s.write(SetupPath, `{"Domain": "panel.example", "Email": "newer@example.com", "AdminUser": "admin", "Replaced": [{"User": "x"}], "Finished": true}`)
+
 	// A command of root has the record in memory and would write its own again.
 	release, err := s.acquire(t.Context(), SetupLock)
 	if err != nil {

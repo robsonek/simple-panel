@@ -487,7 +487,15 @@ func TestTheEmailForLetsEncryptIsChangedHere(t *testing.T) {
 	if form := p.get("/server").form("/server/email"); form.Get("email") != "old@example.com" {
 		t.Errorf("form %v", form)
 	}
+	// An earlier version has accepted this one.
+	p.status.Email = "-x@example.com"
+	if page := p.get("/server"); page.StatusCode != 200 || page.form("/server/email").Get("email") != "-x@example.com" {
+		t.Errorf("an address that is refused now: %d", page.StatusCode)
+	}
 	jobs := p.jobs()
+	if res := p.post("/server/email", "email", "-x@example.com"); res.StatusCode != 422 {
+		t.Errorf("an address that begins like an option: %d", res.StatusCode)
+	}
 	res := p.post("/server/email", "email", "nobody")
 	if form := res.form("/server/email"); res.StatusCode != 422 || form.Get("email") != "nobody" || !strings.Contains(res.text(), "Invalid e-mail address") || p.jobs() != jobs {
 		t.Errorf("a mistake: %d %v", res.StatusCode, form)

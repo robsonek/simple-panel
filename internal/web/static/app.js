@@ -77,7 +77,10 @@
 			return;
 		}
 		for (const element of main.querySelectorAll("[data-zone]")) {
-			element.textContent = zone;
+			// Of the log below it, which can be from the other half of the year.
+			const clock = element.closest(".card")?.querySelector("time[data-clock]");
+			const at = clock ? new Date(clock.dateTime) : new Date();
+			element.textContent = Number.isNaN(at.getTime()) ? zone : local(at).timeZoneName;
 		}
 		for (const time of main.querySelectorAll("time[datetime]:not([title])")) {
 			const at = new Date(time.dateTime);

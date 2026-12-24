@@ -7,12 +7,12 @@ import (
 )
 
 func TestEmail(t *testing.T) {
-	for _, ok := range []string{"a@example.com", " first.last+tag@Example.com "} {
+	for _, ok := range []string{"a@example.com", " first.last+tag@Example.com ", "a-b@example.com"} {
 		if e, err := ParseEmail(ok); err != nil || e.String() != strings.TrimSpace(ok) {
 			t.Errorf("%q: %q, %v", ok, e, err)
 		}
 	}
-	for _, bad := range []string{"", "a", "@example.com", "a@", "a b@example.com", "a@example.com\nb", "a@b@example.com", "-a..b@example.com", `"a"@example.com`, "a@192.0.2.1", strings.Repeat("a", 65) + "@example.com"} {
+	for _, bad := range []string{"", "a", "@example.com", "a@", "a b@example.com", "a@example.com\nb", "a@b@example.com", "-a..b@example.com", `"a"@example.com`, "a@192.0.2.1", "-x@example.com", "--config=/tmp/x@example.com", strings.Repeat("a", 65) + "@example.com"} {
 		if e, err := ParseEmail(bad); err == nil {
 			t.Errorf("%q was accepted as %q", bad, e)
 		}

@@ -314,7 +314,7 @@ func (a *Agent) runCertbot(ctx context.Context, domain ident.Domain, names []str
 	}
 	args := []string{"certonly", "--non-interactive", "--agree-tos"}
 	if email != "" {
-		args = append(args, "--email", email)
+		args = append(args, "--email="+email) // in one word, whatever it begins with
 	} else {
 		args = append(args, "--register-unsafely-without-email")
 	}

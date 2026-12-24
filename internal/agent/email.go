@@ -100,7 +100,7 @@ func (a *Agent) updateAccount(ctx context.Context, email ident.Email, p rpc.Prog
 	p("Changing the account at Let's Encrypt")
 	ctx, cancel := context.WithTimeout(ctx, accountLimit)
 	defer cancel()
-	res, err := a.run.Run(ctx, sysrun.Cmd{Path: certbot, Args: []string{"update_account", "--non-interactive", "--agree-tos", "--email", email.String(), "--server", server}})
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: certbot, Args: []string{"update_account", "--non-interactive", "--agree-tos", "--email=" + email.String(), "--server", server}})
 	output := strings.TrimSpace(res.Stdout + "\n" + res.Stderr)
 	a.toJournal(ctx, certbotLog, output)
 	var exit *sysrun.ExitError
