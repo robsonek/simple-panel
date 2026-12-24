@@ -372,17 +372,21 @@ func moveSSH(t *testing.T, key string, from, to int) {
 		t.Errorf("the rule of the owner was replaced:\n%s", rules)
 	}
 
-	// A second SSH server that somebody has started on purpose.
+	// A second SSH server that somebody has started on purpose. A later run respects that: it
+	// leaves SSH and its ports alone, does everything else, and names it.
 	second := exec.Command("/usr/sbin/sshd", "-D", "-p", "2300", "-o", "PidFile=none")
 	if err := second.Start(); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the second sshd listens", func() bool { return reachesHere(2300) })
 	text, err = simplePanel("setup", "--non-interactive")
-	for _, want := range []string{fmt.Sprintf("another SSH server (PID %d", second.Process.Pid), "-p 2300", "port 2300"} {
-		if err == nil || !strings.Contains(text, want) {
+	for _, want := range []string{"Leaving SSH and its ports in the firewall alone", "The server is ready, except for:", fmt.Sprintf("another SSH server (PID %d", second.Process.Pid), "-p 2300", "port 2300"} {
+		if err != nil || !strings.Contains(text, want) {
 			t.Errorf("a second sshd: no %q: %v\n%s", want, err, text)
 		}
+	}
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, limit) || strings.Contains(rules, "2300") {
+		t.Errorf("rules after a run with a second sshd:\n%s", rules)
 	}
 	second.Process.Kill()
 	second.Wait()
