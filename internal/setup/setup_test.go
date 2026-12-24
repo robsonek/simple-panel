@@ -840,3 +840,100 @@ func TestInterruptedReloadOfTheFirewall(t *testing.T) {
 		t.Errorf("on %v, %q", h.filtering, h.read(agentSetupPath))
 	}
 }
+
+// Leaving SSH closed is the decision of the owner only while the firewall is on. If it is
+// off, he may have turned it off to get in again.
+func TestLaterSetupTurnsOnNoFirewallThatClosesSSH(t *testing.T) {
+	const deny = "ufw deny 22/tcp\n"
+	const named = `the firewall rule "ufw deny 22/tcp" closes port 22/tcp for IPv4, which this server needs; to remove it, run: ufw delete deny 22/tcp`
+	for name, tt := range map[string]struct {
+		on     bool
+		conf   string // whether it is on after the next start
+		client string // who is connected
+		says   string // part of the error, "" if there is none
+	}{
+		"off":                      {false, "ENABLED=no\n", "", "the firewall is off, and the setup leaves it off"},
+		"off, somebody connected":  {false, "ENABLED=no\n", "198.51.100.9", "the firewall is off, and the setup leaves it off"},
+		"off after the next start": {true, "ENABLED=no\n", "", "the firewall is off after the next start of the system, and the setup leaves it off"},
+		"on":                       {true, "ENABLED=yes\n", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := ready(t)
+			h.accounts = []string{"admin"}
+			h.rules = append([]string{deny}, slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 22/tcp") })...)
+			h.filtering = tt.on
+			h.write("/etc/ufw/ufw.conf", tt.conf)
+			h.stop("simple-panel.service")
+			if tt.client != "" {
+				h.inSession(tt.client, 22)
+			}
+			same := func() bool {
+				return h.filtering == tt.on && h.read("/etc/ufw/ufw.conf") == tt.conf && slices.Contains(h.rules, deny)
+			}
+			err := h.setup(answers())
+			end := h.out.String()
+			if err != nil {
+				end = err.Error()
+			}
+			if (err == nil) != (tt.says == "") || !strings.Contains(end, tt.says) || strings.Count(end, named) != 1 {
+				t.Errorf("%v\n%s", err, h.out)
+			}
+			if !same() || strings.Contains(h.out.String(), "Turning on the firewall") {
+				t.Errorf("on %v, %q, rules %q\n%s", h.filtering, h.read("/etc/ufw/ufw.conf"), h.rules, h.out)
+			}
+			if h.active("simple-panel.service") != "active" {
+				t.Error("the steps after it did not come")
+			}
+
+			// The command does not touch the firewall either, and refuses only if that is on.
+			h.start(h.root)
+			err = h.ConfirmSSH(t.Context(), session())
+			if tt.on && (err == nil || !strings.Contains(err.Error(), named)) || !tt.on && err != nil || !same() {
+				t.Errorf("ssh confirm: %v, on %v, rules %q", err, h.filtering, h.rules)
+			}
+
+			// The advice leads on.
+			h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return r == deny })
+			if err := h.setup(answers()); err != nil || !h.filtering || h.read("/etc/ufw/ufw.conf") != "ENABLED=yes\n" || !slices.Contains(h.rules, "ufw allow 22/tcp comment 'simple-panel: SSH'\n") {
+				t.Errorf("without the rule: %v, on %v, rules %q", err, h.filtering, h.rules)
+			}
+		})
+	}
+}
+
+func TestEveryChangeOfTheOwnerIsNamedOnce(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.rules = append([]string{"ufw deny 80/tcp\n"}, slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 80/tcp") })...)
+	if err := h.setup(answers()); err != nil || strings.Count(h.out.String(), "ufw delete deny 80/tcp") != 1 {
+		t.Errorf("%v\n%s", err, h.out)
+	}
+}
+
+func TestRefusalOfALaterSetupTellsReasonsFromChanges(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.write("/proc/meminfo", "MemTotal: 1015000 kB\n")
+	h.write("/etc/default/ssh", "SSHD_OPTS=-4\n")
+	err := h.setup(answers())
+	if err == nil {
+		t.Fatal("it goes on")
+	}
+	reasons, changes, _ := strings.Cut(err.Error(), "\nSomebody has also changed this, which the setup leaves as it is:\n")
+	if !strings.Contains(reasons, "with the options -4") || strings.Contains(reasons, "2 GB") || !strings.Contains(changes, "2 GB of memory") || strings.Contains(changes, "options") {
+		t.Errorf("%v", err)
+	}
+}
+
+// The last step makes a new one only if everything else is right.
+func TestMissingPasswordIsNamedBesidesOtherProblems(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.remove(gatePasswords)
+	h.stop("mariadb.service")
+	h.fail["restart mariadb"] = "disk full"
+	err := h.setup(answers())
+	if err == nil || !strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), "simple-panel access reset") {
+		t.Errorf("%v", err)
+	}
+}

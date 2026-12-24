@@ -57,13 +57,13 @@ func (s *Setup) Check(ctx context.Context) error {
 			continue
 		}
 		for _, reason := range found {
-			s.named["server "+reason] = reason
+			s.named[reason] = reason // the same key as in nameClosed
 		}
 	}
 	if len(reasons) == 0 {
 		return nil
 	}
-	list := "\n  - " + strings.Join(append(reasons, s.changes()...), "\n  - ")
+	list := "\n  - " + strings.Join(reasons, "\n  - ") + s.alsoChanged()
 	if s.record != nil {
 		return fmt.Errorf("the setup cannot go on, for these reasons:%s", list)
 	}
@@ -480,6 +480,10 @@ func (s *Setup) sshPorts(ctx context.Context) ([]int, error) {
 func (s *Setup) checkWhoIsConnected(ctx context.Context) ([]string, error) {
 	reason, err := s.checkSSHLimits(ctx)
 	if err != nil || reason == "" {
+		return nil, err
+	}
+	// Then nobody can be locked out, and the other steps can come.
+	if off, err := s.staysOff(ctx); err != nil || off {
 		return nil, err
 	}
 	return []string{reason}, nil
