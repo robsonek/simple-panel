@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sshd"
@@ -16,7 +18,7 @@ import (
 const defaultPHP = "8.4"
 
 const (
-	mariadbConf   = "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf"
+	mariadbConf   = agent.MariaDBConf
 	mariadbDropIn = "/etc/systemd/system/mariadb.service.d/simple-panel.conf"
 )
 
@@ -39,19 +41,24 @@ func (s *Setup) packages(ctx context.Context, names ...string) error {
 // aptMark tells apt which packages are there for their own sake.
 const aptMark = "/usr/bin/apt-mark"
 
+// toolPackages are those besides the servers. cron recommends a mail server, which this
+// server is not to be. What fail2ban recommends is named instead. git and rsync are for
+// deployments over SSH.
+var toolPackages = []string{"ufw", "fail2ban", "nftables", "python3-pyinotify", "python3-setuptools",
+	"certbot", "restic", "cron", "unattended-upgrades", "sudo", "openssl",
+	"bubblewrap", "libpam-systemd", "logrotate", "git", "rsync",
+	"libbpf1"} // systemd needs it for SocketBindDeny, and ignores that without it
+
 func (s *Setup) tools(ctx context.Context) error {
-	// cron recommends a mail server, which this server is not to be. What fail2ban
-	// recommends is named instead. git and rsync are for deployments over SSH.
-	tools := []string{"ufw", "fail2ban", "nftables", "python3-pyinotify", "python3-setuptools",
-		"certbot", "restic", "cron", "unattended-upgrades", "sudo", "openssl",
-		"bubblewrap", "libpam-systemd", "logrotate", "git", "rsync",
-		"libbpf1"} // systemd needs it for SocketBindDeny, and ignores that without it
-	if err := s.minimal(ctx, s.run, s.note, tools...); err != nil {
+	if err := s.minimal(ctx, s.run, s.note, toolPackages...); err != nil {
+		return err
+	}
+	if _, err := s.keep(ctx, cronUnit); err != nil {
 		return err
 	}
 	// Some are here because the package of the panel needs them. Sites do too, for
 	// SSH and for their logs, so they must stay when that is removed.
-	auto, err := s.command(ctx, aptMark, append([]string{"showauto"}, tools...)...)
+	auto, err := s.command(ctx, aptMark, append([]string{"showauto"}, toolPackages...)...)
 	if err != nil || strings.TrimSpace(auto) == "" {
 		return err
 	}
@@ -63,18 +70,28 @@ func (s *Setup) nginx(ctx context.Context) error {
 	if err := s.packages(ctx, "nginx"); err != nil {
 		return err
 	}
-	return s.exclusively(ctx, s.run, func() error { return s.nginxBase(ctx, s.run, s.note) })
+	// nginxBase starts it, with the right configuration.
+	if _, err := s.wanted(ctx, nginxUnit); err != nil {
+		return err
+	}
+	return s.exclusively(ctx, s.run, func() error {
+		if err := s.repairPanelHost(); err != nil {
+			return err
+		}
+		return s.nginxBase(ctx, s.run, s.note)
+	})
 }
 
 // php installs the version for new sites. Once the setup has finished, the panel
-// manages the versions.
+// manages the versions, and only what dpkg has not finished is left to do.
 func (s *Setup) php(ctx context.Context) error {
 	if s.record.Finished {
-		return nil
+		return s.repairPHP(ctx)
 	}
-	// Every site has a PHP-FPM service of its own. Masked before the installation,
-	// the one of the package never starts.
-	if _, err := s.command(ctx, systemctl, "mask", "php"+defaultPHP+"-fpm.service"); err != nil {
+	// Every site has a PHP-FPM service of its own. Masked before the installation, the
+	// one of the package never starts. If the server has it already, it ends now: it runs
+	// as the user of nginx, who can enter the directories of all sites.
+	if _, err := s.command(ctx, systemctl, "mask", "--now", "php"+defaultPHP+"-fpm.service"); err != nil {
 		return err
 	}
 	version, err := ident.ParsePHPVersion(defaultPHP)
@@ -82,6 +99,45 @@ func (s *Setup) php(ctx context.Context) error {
 		return err
 	}
 	return s.packages(ctx, apt.PHPPackages(version)...)
+}
+
+// repairPHP finishes interrupted installations, and keeps the services of the packages
+// from running.
+func (s *Setup) repairPHP(ctx context.Context) error {
+	states, err := s.packageStates(ctx)
+	if err != nil {
+		return err
+	}
+	var broken []string
+	for name, state := range states {
+		if strings.HasPrefix(name, "php") && !slices.Contains([]string{"installed", "not-installed", "config-files"}, state) {
+			broken = append(broken, name)
+		}
+	}
+	slices.Sort(broken)
+	if len(broken) > 0 {
+		if err := s.packages(ctx, broken...); err != nil {
+			return err
+		}
+	}
+	units, err := s.packagedFPM(ctx)
+	if err != nil {
+		return err
+	}
+	for _, unit := range units {
+		state, err := s.unitState(ctx, unit)
+		if err != nil {
+			return err
+		}
+		if state.masked() && !state.running() {
+			continue
+		}
+		s.note("Masking " + unit + ": every site has a service of its own")
+		if _, err := s.command(ctx, systemctl, "mask", "--now", unit); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Setup) mariadb(ctx context.Context) error {
@@ -92,22 +148,42 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	if err := os.MkdirAll(s.at(filepath.Dir(mariadbDropIn)), 0o755); err != nil {
 		return err
 	}
-	due, err := s.put("mariadb", map[string][]byte{mariadbConf: render("mariadb.cnf", nil), mariadbDropIn: render("mariadb.service", nil)})
+	due, err := s.put("mariadb", map[string][]byte{mariadbConf: []byte(agent.MariaDBOptions), mariadbDropIn: render("mariadb.service", nil)})
 	if err != nil {
 		return err
 	}
 	if err := s.packages(ctx, "mariadb-server"); err != nil {
 		return err
 	}
-	if !due {
-		return nil
-	}
-	if _, err := s.command(ctx, systemctl, "daemon-reload"); err != nil {
+	on, err := s.keep(ctx, mariadbUnit)
+	if err != nil {
 		return err
 	}
-	if _, err := s.command(ctx, systemctl, "restart", "mariadb.service"); err != nil {
-		return err
+	if due {
+		if _, err := s.command(ctx, systemctl, "daemon-reload"); err != nil {
+			return err
+		}
 	}
+	if on && due {
+		if err := s.restart(ctx, mariadbUnit); err != nil {
+			return err
+		}
+	}
+	if on {
+		if err := s.askMariaDB(ctx); err != nil {
+			return err
+		}
+	}
+	return s.done("mariadb")
+}
+
+// askMariaDB finds out if the server answers.
+func (s *Setup) askMariaDB(ctx context.Context) error {
+	_, err := s.command(ctx, "/usr/bin/mariadb-admin", "ping")
+	return err
+}
+
+func (s *Setup) onlyLocalMariaDB() error {
 	sockets, err := sshd.Listeners(s.root)
 	if err != nil {
 		return err
@@ -117,5 +193,5 @@ func (s *Setup) mariadb(ctx context.Context) error {
 			return fmt.Errorf("MariaDB listens at more than 127.0.0.1, although %s forbids it", mariadbConf)
 		}
 	}
-	return s.done("mariadb")
+	return nil
 }

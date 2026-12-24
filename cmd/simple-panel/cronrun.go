@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync"
@@ -117,6 +118,7 @@ func (e cronEnv) run(ctx context.Context, id int64) error {
 		record.Error, record.End = "the command of the job cannot be read", time.Now()
 		return errors.Join(err, save(out))
 	}
+	record.Of = api.CronCommandID(job.Command)
 	save(out) // the last one tells whether the result can be recorded
 
 	r, w, err := os.Pipe()
@@ -153,6 +155,7 @@ func (e cronEnv) run(ctx context.Context, id int64) error {
 		}
 	}()
 
+	reserveThreads(cronThreads)
 	_, err = sysrun.Exec{}.Run(ctx, sysrun.Cmd{
 		Path: "/bin/bash", Args: []string{"-c", "--", job.Command},
 		Dir: e.home,
@@ -187,6 +190,28 @@ func (e cronEnv) run(ctx context.Context, id int64) error {
 		return errors.Join(err, save(out))
 	}
 	return save(out)
+}
+
+// cronThreads is enough for all that happens while a command runs.
+const cronThreads = 16
+
+// reserveThreads makes sure that the runtime has n threads to spare. A command can use up
+// all tasks that its site may have. The runtime ends the program if it then wants another
+// thread and gets none, and nobody would record how the command has ended.
+func reserveThreads(n int) {
+	var all sync.WaitGroup
+	enough := make(chan struct{})
+	for range n {
+		all.Add(1)
+		go func() {
+			runtime.LockOSThread() // for itself, so that the others need more
+			defer runtime.UnlockOSThread()
+			all.Done()
+			<-enough
+		}()
+	}
+	all.Wait()
+	close(enough) // the threads stay for whoever needs one
 }
 
 // resultDir opens the directory of the results, below that of the site. The

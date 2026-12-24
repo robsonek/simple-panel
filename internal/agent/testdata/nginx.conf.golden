@@ -57,10 +57,11 @@ http {
     }
     limit_conn_zone $limited_site zone=site_requests:10m;
     limit_conn_zone $limited_visitor zone=site_visitors:10m;
-    # For virtual hosts of an earlier version whose limit somebody has changed. A zone keeps its key for ever:
-    # nginx refuses to reload if a zone that it has gets another one, and "nginx -t"
-    # does not notice. A new key needs a new name.
+    # For virtual hosts of an earlier version whose limits somebody has changed. A zone
+    # keeps its key for ever: nginx refuses to reload if a zone that it has gets another
+    # one, and "nginx -t" does not notice. A new key needs a new name.
     limit_conn_zone $server_name zone=sites:10m;
+    limit_conn_zone $client_network zone=visitors:10m;
     limit_conn_status 503;
 
     gzip on;

@@ -205,9 +205,16 @@ func TestChooseTheMode(t *testing.T) {
 	if res := p.submit(action, stale); res.StatusCode != 409 || !strings.Contains(res.text(), "changed meanwhile") || p.site().Spec.TLS.Mode != api.TLSSelfSigned {
 		t.Errorf("stale: %d %s", res.StatusCode, res.text())
 	}
-	p.state.Uploaded = p.certificate(api.TLSCustom, time.Hour, "a.example")
 	form = p.get(page).form(action)
 	form.Set("mode", api.TLSCustom)
+	p.state.Uploaded = p.certificate(api.TLSCustom, -time.Minute, "a.example")
+	if res := p.submit(action, form); res.StatusCode != 422 || !strings.Contains(res.errorAt("mode"), "has expired") {
+		t.Errorf("an expired one: %d %q", res.StatusCode, res.errorAt("mode"))
+	}
+	p.state.Uploaded = p.certificate(api.TLSCustom, time.Hour, "a.example")
+	if res := p.submit(action, stale); res.StatusCode != 409 || strings.Contains(strings.Join(p.audited(), "\n"), "tls.use") {
+		t.Errorf("nothing was changed: %d, audit log %q", res.StatusCode, p.audited())
+	}
 	if res := p.submit(action, form); res.StatusCode != 303 || p.site().Spec.TLS.Mode != api.TLSCustom {
 		t.Errorf("custom: %d", res.StatusCode)
 	}
@@ -288,7 +295,16 @@ func TestUploadCertificate(t *testing.T) {
 	if !res.redirectsTo(page+"?uploaded=1") || p.jobs() != jobs {
 		t.Errorf("replaced: %d %s", res.StatusCode, res.Header.Get("Location"))
 	}
-	wantText(t, "replaced", p.get(page+"?uploaded=1"), "The site uses the new certificate")
+	const inUse = "The site uses the new certificate"
+	p.state.Uploaded = p.certificate(api.TLSCustom, time.Hour, "a.example")
+	p.state.Certificate = p.state.Uploaded
+	wantText(t, "replaced", p.get(page+"?uploaded=1"), inUse)
+	// The owner has put another one into the nginx file by hand.
+	p.state.Foreign = true
+	if text := p.get(page + "?uploaded=1").text(); strings.Contains(text, inUse) {
+		t.Errorf("another certificate: %s", text)
+	}
+	p.state.Foreign = false
 
 	// The key is nowhere in the database or the log.
 	if _, err := p.Store.Sites(t.Context()); err != nil {

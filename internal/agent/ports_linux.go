@@ -94,7 +94,8 @@ func guardBind(cgroup *os.File, pin string, kind uint32) error {
 	}
 	file := bpfPath{path: unsafe.Pointer(path)}
 	fd, err := bpf(unix.BPF_OBJ_GET, unsafe.Pointer(&file), unsafe.Sizeof(file))
-	if errors.Is(err, fs.ErrNotExist) {
+	loaded := errors.Is(err, fs.ErrNotExist)
+	if loaded {
 		var log [4096]byte
 		insns, license := portGuard(minUID, maxUID), [4]byte{'M', 'I', 'T'}
 		load := bpfLoad{
@@ -119,8 +120,8 @@ func guardBind(cgroup *os.File, pin string, kind uint32) error {
 	}
 	attach := bpfAttach{target: uint32(cgroup.Fd()), prog: uint32(fd), kind: kind, flags: unix.BPF_F_ALLOW_MULTI}
 	_, err = bpf(unix.BPF_PROG_ATTACH, unsafe.Pointer(&attach), unsafe.Sizeof(attach))
-	if errors.Is(err, unix.EINVAL) {
-		return nil // it is attached already
+	if errors.Is(err, unix.EINVAL) && !loaded {
+		return nil // it is attached already, by the agent that has loaded it
 	}
 	return err
 }

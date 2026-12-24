@@ -149,7 +149,7 @@ func TestUpdateNginxBaseAfterAnUpgrade(t *testing.T) {
 func TestZonesKeepTheirKeys(t *testing.T) {
 	s := newServer(t)
 	want := map[string]string{
-		"sites": "$server_name", "site_requests": "$limited_site",
+		"sites": "$server_name", "visitors": "$client_network", "site_requests": "$limited_site",
 		"site_visitors": "$limited_visitor", "panel_rate": "$client_network", "panel_visitors": "$client_network",
 	}
 	got := map[string]string{}
@@ -217,8 +217,8 @@ func TestUpdateBringsTheSitesUpToDate(t *testing.T) {
 	current := strings.TrimPrefix(string(newLimit), "\n")
 	s := newServer(t)
 	s.running[nginxService] = true
-	plain, edited, limited := staticSite(t, "plain.test"), staticSite(t, "edited.test"), staticSite(t, "limited.test")
-	for _, spec := range []api.SiteSpec{plain, edited, limited} {
+	plain, edited, limited, both := staticSite(t, "plain.test"), staticSite(t, "edited.test"), staticSite(t, "limited.test"), staticSite(t, "both.test")
+	for _, spec := range []api.SiteSpec{plain, edited, limited, both} {
 		s.apply(spec)
 	}
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
@@ -235,6 +235,8 @@ func TestUpdateBringsTheSitesUpToDate(t *testing.T) {
 		s.write(path, conf+more)
 	}
 	outdate(plain, old, "")
+	// Between two versions there was also a limit for a visitor, in a zone of another name.
+	outdate(both, old+visitorComment+"    limit_conn visitors 400;\n", "")
 	outdate(edited, old, "# mine\n")
 	outdate(limited, "    limit_conn sites 50;\n", "") // a limit of the administrator
 	before := s.snapshot()
@@ -257,8 +259,10 @@ func TestUpdateBringsTheSitesUpToDate(t *testing.T) {
 		t.Errorf("ptrace_scope is %q after a start of the agent", got)
 	}
 
-	if state := s.status(plain); len(state.Drift) > 0 || state.Attention != "" {
-		t.Errorf("state of an untouched site: %+v", state)
+	for _, spec := range []api.SiteSpec{plain, both} {
+		if state := s.status(spec); len(state.Drift) > 0 || state.Attention != "" {
+			t.Errorf("state of the untouched site %s: %+v", spec.Domain, state)
+		}
 	}
 	if use, ok := s.usedCertificate(plain); !ok || use != s.chooseCertificate(plain) {
 		t.Errorf("used certificate %+v, %v", use, ok)

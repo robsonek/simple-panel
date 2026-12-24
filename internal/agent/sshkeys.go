@@ -200,6 +200,18 @@ func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
 		if err != nil {
 			return rpc.Conflict("the SSH server cannot be used for sites: " + err.Error())
 		}
+		// All of that is about files. The server that runs may not have read them.
+		unread, err := a.sshLacksSites(ctx)
+		if err != nil || !unread {
+			return err
+		}
+		conf, err := a.checkSSHServer(ctx, true)
+		if err != nil {
+			return err
+		}
+		if err := a.reloadSSH(ctx, user, conf); err != nil {
+			return rpc.Failed(fmt.Sprintf("the SSH server cannot be used for sites: %v", err), err)
+		}
 		return nil
 	}
 	conf, err := a.checkSSHServer(ctx, c.interrupted)
@@ -268,20 +280,9 @@ func (a *Agent) checkSSHServer(ctx context.Context, interrupted bool) (conf sshd
 	if !sshd.IncludesDropIns(string(main)) {
 		return conf, rpc.Conflict(fmt.Sprintf("/etc/ssh/sshd_config does not read the files in %s; add this as its first line: %s", sshd.DropInDir, sshd.IncludeLine))
 	}
-	processes, err := sshd.Processes(a.root)
+	read, err := a.sshRuns(conf)
 	if err != nil {
 		return conf, err
-	}
-	switch running := sshd.RunningPorts(processes); {
-	case len(running) == 0:
-		return conf, rpc.Conflict("no SSH server is running; run: systemctl enable --now ssh.service")
-	case !slices.Equal(running, conf.Ports()):
-		return conf, rpc.Conflict(fmt.Sprintf("the SSH server listens on port %s, but its configuration says port %s. Run \"sudo simple-panel setup\" on the server, which says what to do, and then try again",
-			list(running), list(conf.Ports())))
-	}
-	read, err := a.sshRead(conf)
-	if err != nil {
-		return conf, rpc.Conflict(fmt.Sprintf("the SSH server has no file with its PID (%v), so nobody can tell which configuration it has read. Remove PidFile from its configuration, and restart it while you keep a session open", err))
 	}
 	if path, err := a.unreadSSHFile(read, interrupted); err != nil {
 		return conf, err
@@ -307,6 +308,51 @@ func (a *Agent) sshRead(conf sshd.Config) (fs.FileInfo, error) {
 		err = fmt.Errorf("%s is no file", conf.Setting("pidfile"))
 	}
 	return info, err
+}
+
+// sshRuns refuses a server on which sshd does not run as its files say. read tells when it
+// has read them.
+func (a *Agent) sshRuns(conf sshd.Config) (read fs.FileInfo, err error) {
+	processes, err := sshd.Processes(a.root)
+	if err != nil {
+		return nil, err
+	}
+	switch running := sshd.RunningPorts(processes); {
+	case len(running) == 0:
+		return nil, rpc.Conflict("no SSH server is running; run: systemctl enable --now ssh.service")
+	case !slices.Equal(running, conf.Ports()):
+		return nil, rpc.Conflict(fmt.Sprintf("the SSH server listens on port %s, but its configuration says port %s. Run \"sudo simple-panel setup\" on the server, which says what to do, and then try again",
+			list(running), list(conf.Ports())))
+	}
+	if read, err = a.sshRead(conf); err != nil {
+		return nil, rpc.Conflict(fmt.Sprintf("the SSH server has no file with its PID (%v), so nobody can tell which configuration it has read. Remove PidFile from its configuration, and restart it while you keep a session open", err))
+	}
+	return read, nil
+}
+
+// sshLacksSites reports whether the running sshd may lack the block for sites, although
+// the file is right. It can have come back without a reload, for example from a backup.
+// Without it sshd would read keys that a site has written itself, and start sessions
+// without the sandbox. A file from a backup has its old time, but not its directory.
+func (a *Agent) sshLacksSites(ctx context.Context) (bool, error) {
+	conf, err := sshd.Effective(ctx, a.run)
+	if err != nil {
+		return false, rpc.Conflict("the configuration of the SSH server does not work, correct it first: " + err.Error())
+	}
+	read, err := a.sshRuns(conf)
+	if err != nil {
+		return false, err
+	}
+	for _, path := range []string{sshDropIn, sshd.DropInDir} {
+		info, err := os.Stat(a.at(path))
+		if err != nil {
+			return false, err
+		}
+		if info.ModTime().After(read.ModTime()) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // unreadSSHFile returns a file of the configuration that has changed since sshd
@@ -480,6 +526,16 @@ func (a *Agent) repairSSH(ctx context.Context, user string, uid int, ready bool,
 		}
 	}
 	if !ready {
+		// Without the drop-in, sshd takes keys that the site has written itself, and starts
+		// no sandbox. If only another check has failed, the access stays as it is.
+		for _, f := range sshServerFiles() {
+			if wrong, err := a.check(f); err != nil {
+				return err
+			} else if wrong != "" {
+				p("Warning: nobody can log in to this site over SSH until that is solved")
+				return a.ensureShell(ctx, user, noShell)
+			}
+		}
 		return nil
 	}
 	return a.ensureShell(ctx, user, sshShell)
@@ -948,6 +1004,16 @@ func (a *Agent) sshProblem(ctx context.Context, user string, uid int) (problem s
 	}
 	if err := a.checkSiteSettings(conf); err != nil {
 		return err.Error(), false, nil
+	}
+	unread, err := a.sshLacksSites(ctx)
+	var reported *rpc.Error
+	switch {
+	case errors.As(err, &reported):
+		return reported.Message, false, nil
+	case err != nil:
+		return "", false, err
+	case unread:
+		return "the SSH server may not have read its configuration for sites" + remedy, true, nil
 	}
 	return a.sshAccess(conf), false, nil
 }

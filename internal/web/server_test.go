@@ -354,7 +354,7 @@ func TestMarkup(t *testing.T) {
 	})
 	pages["databases"] = p.get(site + "/databases")
 	pages["databases, bad name"] = p.post(site+"/databases", "version", p.version(), "new_name", "!", "new_user", "!")
-	pages["databases, password"] = p.post(site+"/databases/password", "version", p.version(), "name", "shop")
+	pages["databases, password"] = p.post(site+"/databases/password", "version", p.version(), "name", "shop", "id", "x", "passwords", "1")
 	pages["databases, not deleted"] = p.post(site+"/databases/delete", "version", p.version(), "database", "shop 1")
 	access := site + "/access"
 	pages["access"] = p.get(access)

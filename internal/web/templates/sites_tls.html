@@ -5,7 +5,7 @@
 {{$busy := eq .Status "working" -}}
 {{$disabled := or (and $busy (not .Tab.Resend)) .Tab.Locked -}}
 {{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
-{{if .Tab.Uploaded}}<div class="form-card">{{template "alert" (args "kind" "success" "text" "The site uses the new certificate.")}}</div>{{end}}
+{{if and .Tab.Uploaded .Tab.InUse}}<div class="form-card">{{template "alert" (args "kind" "success" "text" "The site uses the new certificate.")}}</div>{{end}}
 <div class="card form-card">
   <section class="card-body">
     <h2>Certificate in use</h2>

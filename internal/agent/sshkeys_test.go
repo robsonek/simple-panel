@@ -1273,3 +1273,82 @@ func TestKeyDirectoryThatSitesCannotEnter(t *testing.T) {
 		t.Errorf("problem %q", problem)
 	}
 }
+
+// The files are right, but that is all that is right. sshd would take keys that the site
+// has written itself, and start sessions without the sandbox.
+func TestKeysNeedAnSSHServerThatKnowsTheSites(t *testing.T) {
+	ready := func() (*sshServer, api.SiteSpec, api.SSHKey) {
+		s := newSSHServer(t)
+		spec, key := staticSite(t, "a.test"), siteKey(t, "Ola", keyOfOla)
+		s.apply(spec)
+		s.mustApplyKeys(spec, key)
+		if status := s.keysStatus(spec); status.Problem != "" {
+			t.Fatalf("status %+v", status)
+		}
+		return s, spec, key
+	}
+	knows := func(s *sshServer) bool {
+		return slices.ContainsFunc(s.loaded, func(l sshd.Line) bool { return l.File == sshDropIn })
+	}
+
+	// The drop-in was gone for a while, sshd has started without it, and it came back from a
+	// backup, with its old time.
+	s, spec, key := ready()
+	content := s.read(sshDropIn)
+	info, err := os.Stat(s.at(sshDropIn))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(s.at(sshDropIn)); err != nil {
+		t.Fatal(err)
+	}
+	s.readSSH()
+	time.Sleep(20 * time.Millisecond)
+	s.write(sshDropIn, content)
+	if err := errors.Join(os.Chmod(s.at(sshDropIn), info.Mode()), os.Chtimes(s.at(sshDropIn), info.ModTime(), info.ModTime())); err != nil {
+		t.Fatal(err)
+	}
+	if knows(s) {
+		t.Fatal("the imitation has read it")
+	}
+	if status := s.keysStatus(spec); !strings.Contains(status.Problem, "may not have read its configuration for sites") || !status.Repairable {
+		t.Errorf("status %+v", status)
+	}
+	s.mustApplyKeys(spec, key)
+	if status := s.keysStatus(spec); !knows(s) || status.Problem != "" {
+		t.Errorf("knows the sites: %v, status %+v", knows(s), status)
+	}
+
+	// It has ended.
+	s, spec, key = ready()
+	s.write("/proc/net/tcp", "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n")
+	if _, err := s.applyKeys(spec, key); err == nil || !strings.Contains(err.Error(), "no SSH server is running") {
+		t.Errorf("without sshd: %v", err)
+	}
+	if status := s.keysStatus(spec); !strings.Contains(status.Problem, "no SSH server is running") || status.Repairable {
+		t.Errorf("status %+v", status)
+	}
+}
+
+// The owner has deleted the drop-in, and the agent may not write it again, because somebody
+// has changed another file that sshd has not read.
+func TestSiteWithoutTheSandboxHasNoShell(t *testing.T) {
+	s := newSSHServer(t)
+	spec := staticSite(t, "a.test")
+	user := spec.User.String()
+	s.apply(spec)
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	time.Sleep(20 * time.Millisecond)
+	s.write("/etc/ssh/sshd_config.d/50-provider.conf", "X11Forwarding no\n")
+	s.apply(spec)
+	if s.shells[user] != sshShell {
+		t.Errorf("shell %q, although only another file is not read yet", s.shells[user])
+	}
+	if err := os.Remove(s.at(sshDropIn)); err != nil {
+		t.Fatal(err)
+	}
+	s.apply(spec)
+	if s.shells[user] != noShell {
+		t.Errorf("shell %q without the sandbox", s.shells[user])
+	}
+}

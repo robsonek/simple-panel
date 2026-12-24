@@ -571,7 +571,7 @@ func (a *Agent) joinSlice(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 }
 
 // runCron implements api.OpCronRun.
-func (a *Agent) runCron(ctx context.Context, ref api.CronRef, p rpc.Progress) (struct{}, error) {
+func (a *Agent) runCron(ctx context.Context, ref api.CronStart, p rpc.Progress) (struct{}, error) {
 	spec, _, err := a.changingSite(ref.Site)
 	if err != nil {
 		return struct{}{}, err
@@ -586,6 +586,13 @@ func (a *Agent) runCron(ctx context.Context, ref api.CronRef, p rpc.Progress) (s
 	}
 	if !ok || ref.ID <= 0 {
 		return struct{}{}, rpc.Conflict("the job is not on the server; save it again")
+	}
+	jobs, err := a.loadCronJobs(spec.User.String())
+	if err != nil {
+		return struct{}{}, err
+	}
+	if !slices.ContainsFunc(jobs, func(job api.CronJob) bool { return job.ID == ref.ID && job.Command == ref.Command }) {
+		return struct{}{}, rpc.Conflict("the job was changed and the change is not on the server, which still has another command, so nothing was started; apply the cron jobs again")
 	}
 	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit})
 	if err != nil {

@@ -245,6 +245,27 @@ func TestSiteSSH(t *testing.T) {
 	syscall.Wait4(helper, nil, 0, nil)
 	mustApply(t, b)
 	checkTools(t, ola)
+	// The block for sites is gone when sshd reads its files, and comes back without a reload.
+	// Then sshd knows no sandbox, although the files are right.
+	const away = "/root/sp-test-drop-in"
+	if err := os.Rename(siteDropIn, away); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "reload", "ssh.service")
+	time.Sleep(1100 * time.Millisecond)
+	if err := os.Rename(away, siteDropIn); err != nil {
+		t.Fatal(err)
+	}
+	if status := keysStatus(t, a); !strings.Contains(status.Problem, "may not have read its configuration for sites") || !status.Repairable {
+		t.Errorf("sshd without the block for sites: %+v", status)
+	}
+	applyKeys(t, a, public)
+	if status := keysStatus(t, a); status.Problem != "" {
+		t.Errorf("after applying the keys: %+v", status)
+	}
+	if out, _ := ola.run("ls /var/www"); strings.TrimSpace(out) != "a.test" {
+		t.Errorf("not in the sandbox: %q", out)
+	}
 	checkConnectionEnds(t, ola)
 	checkSSHLimits(t, ola, uidA)
 

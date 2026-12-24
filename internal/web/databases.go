@@ -67,6 +67,7 @@ func humanSize(n int64) string {
 type databasesTab struct {
 	Databases   []api.Database
 	Unlisted    string // why the databases are not known
+	Silent      bool   // see api.DBList
 	Name, User  string // of the database to create
 	Errors      map[string]string
 	Secret      *dbSecret // that was just made, shown this once
@@ -96,8 +97,9 @@ func namesOf(list []api.Database) []string {
 }
 
 func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string, tab databasesTab) error {
-	var err error
-	if tab.Databases, err = s.databasesOf(r.Context(), site); err != nil {
+	list, err := callAgent[api.DBList](r.Context(), s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
+	tab.Databases, tab.Silent = list.Databases, list.Silent
+	if err != nil {
 		tab.Unlisted = agentProblem(err) + " The databases of the site could not be listed."
 	}
 	if tab.Errors == nil {
@@ -190,7 +192,14 @@ func (s *server) resetDatabasePassword(w http.ResponseWriter, r *http.Request) e
 	if err != nil {
 		return s.renderDatabases(w, r, http.StatusUnprocessableEntity, site, sentence(err), databasesTab{})
 	}
-	password, status, problem := s.secretFromAgent(r, api.OpDBResetPassword, site, name, api.DBRef{Site: site.Spec.Domain, Name: name},
+	passwords, err := strconv.Atoi(r.PostForm.Get("passwords"))
+	if err != nil {
+		return s.renderDatabases(w, r, http.StatusUnprocessableEntity, site, "This form is incomplete, so nothing was changed. Use the button in the list.", databasesTab{})
+	}
+	// Loading the answer again sends the same request again, which must not make the
+	// password useless that was just copied.
+	password, status, problem := s.secretFromAgent(r, api.OpDBResetPassword, site, name,
+		api.DBReset{Site: site.Spec.Domain, Name: name, ID: r.PostForm.Get("id"), Passwords: passwords},
 		"so it is not known whether the password was changed. Ask for a new password once more: programs need the new one then.")
 	if problem != "" {
 		return s.renderDatabases(w, r, status, site, problem, databasesTab{})

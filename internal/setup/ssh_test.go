@@ -635,8 +635,13 @@ func TestRulesThatCloseANeededPortAreRefused(t *testing.T) {
 		h = ready(t)
 		rules := append([]string{rule + "\n"}, h.rules...)
 		h.rules = slices.Clone(rules)
-		if err := h.setup(answers()); err == nil || strings.Count(err.Error(), rule+"\"") != 1 || !strings.Contains(err.Error(), want) {
-			t.Errorf("later: %v", err)
+		// It is the owner's: the setup names it and leaves it.
+		h.out.Reset()
+		if err := h.setup(answers()); err != nil {
+			t.Errorf("%s: later: %v", rule, err)
+		}
+		if _, end, _ := strings.Cut(h.out.String(), "The server is ready, except for:"); strings.Count(end, rule+"\"") != 1 || !strings.Contains(end, want) {
+			t.Errorf("no %q at the end of %s", want, h.out)
 		}
 		if !slices.Equal(h.rules, rules) {
 			t.Errorf("%s: rules %q", rule, h.rules)

@@ -347,7 +347,9 @@ func TestNameThatReachesThisServerIsRight(t *testing.T) {
 		s.apply(spec)
 		s.wantOrders(name, "a.test")
 		s.uses(name, spec, api.TLSLetsEncrypt, true)
-		if got := s.tls(spec).Names[0]; got.Problem != "" || got.Warning != "" {
+		// Its mode "Flexible" makes a loop with the redirect to https.
+		warns := strings.Contains(name, "Cloudflare")
+		if got := s.tls(spec).Names[0]; got.Problem != "" || (got.Warning != "") != warns || warns && !strings.Contains(got.Warning, "Full (strict)") {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
@@ -514,6 +516,40 @@ func TestFailedOrderKeepsTheOldCertificate(t *testing.T) {
 
 // One alias that the authority cannot reach must not keep the others without a
 // certificate for ever.
+// The name that made an order fail is taken out of the site. Nothing is left to order, and
+// the page must not go on to say that something is wrong.
+func TestFailureEndsWithItsReason(t *testing.T) {
+	for name, end := range map[string]func(s *tlsServer, spec api.SiteSpec){
+		"the site is applied":  func(s *tlsServer, spec api.SiteSpec) { s.apply(spec) },
+		"the loop looks at it": func(s *tlsServer, spec api.SiteSpec) { s.apply(spec); s.tendCertificates(t.Context()) },
+		"somebody asks":        func(s *tlsServer, spec api.SiteSpec) { s.apply(spec); s.issue(spec) },
+	} {
+		s := newTLS(t)
+		s.records["a.test"] = ownAddress
+		spec := leSite(t, "a.test")
+		s.apply(spec)
+		s.uses(name, spec, api.TLSLetsEncrypt, true)
+		r, err := s.loadRecord(spec.Domain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Error, r.Failures, r.Attempts = "b.test: CAA record forbids it", 3, []time.Time{s.now()}
+		if err := s.saveRecord(spec.Domain, r); err != nil {
+			t.Fatal(err)
+		}
+		if s.tls(spec).Error == "" {
+			t.Fatal("the failure is not shown at all")
+		}
+		end(s, spec)
+		if state := s.tls(spec); state.Error != "" || !state.Next.IsZero() {
+			t.Errorf("%s: %q, next %v", name, state.Error, state.Next)
+		}
+		if r, err := s.loadRecord(spec.Domain); err != nil || len(r.Attempts) != 1 {
+			t.Errorf("%s: the attempts are gone: %+v, %v", name, r, err)
+		}
+	}
+}
+
 func TestRefusedAliasIsLeftOutForADay(t *testing.T) {
 	s := newTLS(t)
 	s.records["a.test"], s.records["b.test"] = ownAddress, "104.16.0.1"
@@ -1055,8 +1091,8 @@ func TestRenewalKeepsWhatWasChangedByHand(t *testing.T) {
 	if s.read(path) != foreign {
 		t.Errorf("another certificate was put in its place:\n%s", s.read(path))
 	}
-	if w := s.tls(spec).Warnings; len(w) != 1 || !strings.Contains(w[0], "/etc/ssl/mine.pem") {
-		t.Errorf("warnings %q", w)
+	if state := s.tls(spec); len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], "/etc/ssl/mine.pem") || !state.Foreign {
+		t.Errorf("%+v", state)
 	}
 
 	// Applying the site puts everything back.

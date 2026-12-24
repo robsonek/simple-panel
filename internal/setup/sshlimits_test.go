@@ -547,7 +547,7 @@ func TestNginxChangesOnlyWhileTheAgentWaits(t *testing.T) {
 		}
 	}
 	h.before = func(line string) {
-		if !inside && (strings.HasPrefix(line, "/usr/sbin/nginx") || strings.HasSuffix(line, "nginx.service") || strings.HasPrefix(line, "/test/nginx-base")) {
+		if !inside && (strings.HasPrefix(line, "/usr/sbin/nginx") || strings.HasSuffix(line, "nginx.service") && !strings.Contains(line, "systemctl show ") || strings.HasPrefix(line, "/test/nginx-base")) {
 			t.Errorf("%q while the agent may change a site", line)
 		}
 	}

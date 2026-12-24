@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -22,7 +23,8 @@ const dbPassword = "Sup3rSecretSup3rSecretSup3rSec12"
 // dbPanel is a sitesPanel whose agent knows about databases.
 type dbPanel struct {
 	*panel
-	list map[string][]api.Database // by domain
+	list   map[string][]api.Database // by domain
+	silent bool
 	// answer handles db.create and db.reset_password instead of returning
 	// dbPassword.
 	answer   func(progress rpc.Progress) (any, error)
@@ -44,7 +46,7 @@ func newDBPanel(t *testing.T) *dbPanel {
 		answer := p.answer
 		var ref api.SiteRef
 		json.Unmarshal(req, &ref)
-		list := api.DBList{Databases: p.list[ref.Domain.String()]}
+		list := api.DBList{Databases: p.list[ref.Domain.String()], Silent: p.silent}
 		if op == api.OpDBCreate || op == api.OpDBResetPassword || op == api.OpDBDrop {
 			p.requests = append(p.requests, op+" "+string(req))
 		}
@@ -68,7 +70,7 @@ func (p *dbPanel) has(domain string, names ...string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, name := range names {
-		p.list[domain] = append(p.list[domain], api.Database{Name: dbName(name), User: dbName(name + "_u"), ID: "id-" + name, Size: 49152})
+		p.list[domain] = append(p.list[domain], api.Database{Name: dbName(name), User: dbName(name + "_u"), ID: "id-" + name, Passwords: 3, Size: 49152})
 	}
 }
 
@@ -288,7 +290,7 @@ func TestDatabaseFormsThatAreRefused(t *testing.T) {
 			t.Errorf("%s: %d %s", tt.name, res.StatusCode, res.text())
 		}
 		p.wantAudit("admin | db.create | a.example a_example | " + clientIP + " | " + tt.audit)
-		if res := p.post(path+"/password", "version", page.form(path).Get("version"), "name", "a_example"); res.StatusCode != tt.status {
+		if res := p.post(path+"/password", "version", page.form(path).Get("version"), "name", "a_example", "id", "x", "passwords", "1"); res.StatusCode != tt.status {
 			t.Errorf("%s, new password: %d", tt.name, res.StatusCode)
 		}
 		p.wantAudit("admin | db.reset_password | a.example a_example | " + clientIP + " | " + tt.audit)
@@ -312,7 +314,7 @@ func TestNewDatabasePassword(t *testing.T) {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
 	wantText(t, "password", res, "Database shop", "User shop_u", "Password "+dbPassword, "does not store")
-	want := []string{`db.reset_password {"Site":"a.example","Name":"shop"}`}
+	want := []string{`db.reset_password {"Site":"a.example","Name":"shop","ID":"id-shop","Passwords":3}`}
 	if got := p.asked(); !reflect.DeepEqual(got, want) {
 		t.Errorf("asked %q", got)
 	}
@@ -338,6 +340,42 @@ func TestAnUnfinishedDatabaseSaysSo(t *testing.T) {
 	p.list["a.example"][0].Unfinished, p.list["a.example"][0].Size = true, -1
 	p.mu.Unlock()
 	wantText(t, "list", p.get(path), "Not complete", "Unknown")
+	// Its user has dropped it, or MariaDB does not answer.
+	p.mu.Lock()
+	p.list["a.example"][0].Unfinished, p.list["a.example"][0].Missing = false, true
+	p.mu.Unlock()
+	wantText(t, "missing", p.get(path), "Missing", "A new password creates it again, empty", "takes effect at once")
+	p.mu.Lock()
+	p.silent = true
+	p.mu.Unlock()
+	wantText(t, "silent", p.get(path), "MariaDB does not answer", "systemctl status mariadb")
+}
+
+// A database can be created after somebody has read what the deletion of the site deletes.
+func TestDeletionOfASiteNamesAllDatabases(t *testing.T) {
+	p := newDBPanel(t)
+	site := p.activeSite("a.example", "kind", "static")
+	p.has("a.example", "shop")
+	action := sitePath(site) + "/delete"
+	form := p.get(sitePath(site) + "/settings").form(action)
+	form.Set("confirm_domain", "a.example")
+	asked := p.submit(action, form)
+	wantText(t, "the question", asked, "enter a new code", "its database shop with its user")
+	p.has("a.example", "blog")
+	jobs := p.jobs()
+	for name, form := range map[string]url.Values{"the settings": form, "the question": asked.form(action)} {
+		form.Set(codeField, p.code())
+		res := p.submit(action, form)
+		if res.StatusCode != 409 || p.jobs() != jobs || !strings.Contains(res.text(), "What this deletes has changed") || !strings.Contains(res.text(), "shop and blog") {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+	form = p.get(sitePath(site) + "/settings").form(action)
+	form.Set("confirm_domain", "a.example")
+	form.Set(codeField, p.code())
+	if res := p.submit(action, form); res.StatusCode != 303 {
+		t.Errorf("after reading it again: %d %s", res.StatusCode, res.text())
+	}
 }
 
 func TestDatabasesOfAWorkingSite(t *testing.T) {

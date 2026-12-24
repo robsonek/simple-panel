@@ -2,7 +2,10 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/agent"
@@ -16,10 +19,20 @@ func (s *Setup) finish(ctx context.Context) error {
 	if err := s.trustedCertificate(ctx); err != nil {
 		return err
 	}
+	problems, err := s.result(ctx)
+	if err != nil {
+		return err
+	}
 	first := !s.record.Finished
+	if problems = append(slices.Clone(s.failed), problems...); len(problems) > 0 {
+		text := "the server is not ready:\n  - " + strings.Join(problems, "\n  - ")
+		if len(s.named) > 0 {
+			text += "\nSomebody has also changed this, which the setup leaves as it is:\n  - " + strings.Join(s.changes(), "\n  - ")
+		}
+		return errors.New(text)
+	}
 	var gate, emergency string
-	if first {
-		var err error
+	if first || !s.gateHasPassword() {
 		if gate, err = s.newGatePassword(ctx); err != nil {
 			return err
 		}
@@ -52,6 +65,15 @@ func (s *Setup) finish(ctx context.Context) error {
 	return s.save(next)
 }
 
+// changes returns what the owner has changed since the setup, see Run.
+func (s *Setup) changes() []string {
+	var changes []string
+	for _, key := range slices.Sorted(maps.Keys(s.named)) {
+		changes = append(changes, s.named[key])
+	}
+	return changes
+}
+
 // summary is what the administrator needs to know at the end. Empty secrets are
 // left out.
 func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (string, error) {
@@ -67,10 +89,21 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 
-	line("\nThe server is ready.\n")
+	if len(s.named) == 0 {
+		line("\nThe server is ready.\n")
+	} else {
+		line("\nThe server is ready, except for:\n")
+		for _, change := range s.changes() {
+			line("  - %s", change)
+		}
+		line("")
+	}
 	line("THE PANEL")
 	for _, url := range urls {
 		line("  Address:       %s/", url)
+	}
+	if advice := s.urlAdvice(); advice != "" {
+		line("                 %s", advice)
 	}
 	if address, err := s.address(); err == nil {
 		line("                 If the server is behind NAT, use its public address instead of %s.", address)
@@ -87,6 +120,9 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	line("  User name:     %s", gateUser)
 	if gate != "" {
 		line("  Password:      %s", gate)
+		if s.record.Finished {
+			line("                 This is a new one: there was no password any more in %s.", gatePasswords)
+		}
 	} else {
 		line("  Password:      shown at the end of the first setup; for a new one: simple-panel access reset")
 	}
@@ -104,9 +140,12 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if ports := conf.Ports(); ports[0] != 22 {
 		port = fmt.Sprintf(" -p %d", ports[0])
 	}
-	host := strings.TrimSuffix(strings.TrimPrefix(urls[0], "https://"), ":"+panelPort)
-	host = strings.Trim(host, "[]")
-	line("  Administrator: ssh%s %s@%s", port, s.record.AdminUser, host)
+	label := "Administrator:"
+	for _, url := range urls { // the domain may not lead to the server yet, or to a proxy
+		host := strings.TrimSuffix(strings.TrimPrefix(url, "https://"), ":"+panelPort)
+		line("  %-14s ssh%s %s@%s", label, port, s.record.AdminUser, strings.Trim(host, "[]"))
+		label = ""
+	}
 	access, err := s.adminCanLogIn(ctx)
 	if err != nil {
 		access = append(access, err.Error())

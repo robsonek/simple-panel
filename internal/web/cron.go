@@ -168,7 +168,8 @@ func zoneOf(name string) *time.Location {
 	return time.UTC
 }
 
-func describeRun(s api.CronJobStatus, zone *time.Location) *cronRun {
+// describeRun describes the last run of a job that has this command now.
+func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cronRun {
 	run := &cronRun{Next: cronTime(s.Next, zone), Problem: s.Problem, Running: s.Running}
 	last := s.Last
 	if last != nil {
@@ -211,6 +212,9 @@ func describeRun(s api.CronJobStatus, zone *time.Location) *cronRun {
 		default:
 			label("Succeeded"+took, "status-green")
 		}
+	}
+	if last != nil && last.Of != "" && last.Of != api.CronCommandID(command) {
+		run.Note = strings.TrimSpace(run.Note + " This was the command from before the last change.")
 	}
 	return run
 }
@@ -356,7 +360,7 @@ func (s *server) renderCron(w http.ResponseWriter, r *http.Request, status int, 
 			j := slices.IndexFunc(state.Jobs, func(s api.CronJobStatus) bool { return s.ID == tab.Jobs[i].ID })
 			switch {
 			case j >= 0:
-				tab.Jobs[i].Run = describeRun(state.Jobs[j], zone)
+				tab.Jobs[i].Run = describeRun(state.Jobs[j], tab.Jobs[i].Command, zone)
 			case tab.Pending == nil && site.Status() != store.SiteWorking:
 				tab.Jobs[i].Run = &cronRun{Outcome: statusLabel{"Not run yet", "status-secondary"}, NotOnServer: true}
 				tab.Reapply = true
@@ -533,7 +537,7 @@ func (s *server) runCronJob(w http.ResponseWriter, r *http.Request) error {
 		return s.renderCron(w, r, http.StatusConflict, site, list, "The site is disabled, so nothing was started.", cronForm{Enabled: true})
 	}
 	title := fmt.Sprintf("Run a cron job of %s now", site.Spec.Domain)
-	id, err := s.Queue.Enqueue(r.Context(), api.OpCronRun, api.CronRef{Site: site.Spec.Domain, ID: job.ID}, title, visitOf(r).session.UserID)
+	id, err := s.Queue.Enqueue(r.Context(), api.OpCronRun, api.CronStart{Site: site.Spec.Domain, ID: job.ID, Command: job.Command}, title, visitOf(r).session.UserID)
 	return s.cronQueued(w, r, api.OpCronRun, auditedJob(site, job, ""), id, err)
 }
 
@@ -585,7 +589,7 @@ func (s *server) cronOutputOf(r *http.Request, site store.Site, job api.CronJob)
 		view.Unknown, view.Poll = agentProblem(err)+" The output could not be read.", poll
 		return view
 	}
-	view.Run = describeRun(out.CronJobStatus, zoneOf(out.Zone))
+	view.Run = describeRun(out.CronJobStatus, job.Command, zoneOf(out.Zone))
 	view.Output = visible(out.Output)
 	view.Truncated = out.Last != nil && out.Last.Truncated
 	if out.Running {

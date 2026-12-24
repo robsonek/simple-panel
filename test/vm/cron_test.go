@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -59,7 +60,11 @@ func cronOutput(t *testing.T, spec api.SiteSpec, id int64) api.CronOutput {
 
 func startCron(t *testing.T, spec api.SiteSpec, id int64) {
 	t.Helper()
-	if _, err := call[struct{}](t, api.OpCronRun, api.CronRef{Site: spec.Domain, ID: id}); err != nil {
+	command, err := os.ReadFile(filepath.Join(api.CronDir, spec.User.String(), api.CronCommandFile(id)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call[struct{}](t, api.OpCronRun, api.CronStart{Site: spec.Domain, ID: id, Command: strings.TrimSuffix(string(command), "\n")}); err != nil {
 		t.Fatalf("cron.run %s %d: %v", spec.Domain, id, err)
 	}
 }
@@ -434,7 +439,7 @@ echo done
 	if state := property(t, cronUnit(a, 5), "ActiveState"); state == "activating" || state == "active" {
 		t.Errorf("job 5 of the disabled site is %s", state)
 	}
-	if _, err := call[struct{}](t, api.OpCronRun, api.CronRef{Site: a.Domain, ID: 1}); err == nil || !strings.Contains(err.Error(), "disabled") {
+	if _, err := call[struct{}](t, api.OpCronRun, api.CronStart{Site: a.Domain, ID: 1}); err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Errorf("run on a disabled site: %v", err)
 	}
 	checkHealthy(t, a)

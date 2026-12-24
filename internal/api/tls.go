@@ -72,6 +72,9 @@ type TLSState struct {
 	// Uploaded is the last one that was uploaded, also if the site does not use it,
 	// or nil.
 	Uploaded *Certificate
+	// Foreign means that the nginx file of the site names another certificate, which is
+	// not of the panel. Certificate is then the one that applying the site brings back.
+	Foreign bool
 	// UploadsBlocked says why no certificate may be uploaded now, "" if one may. A
 	// private key must then not even be sent to the panel.
 	UploadsBlocked string

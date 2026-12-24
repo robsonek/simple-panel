@@ -28,7 +28,8 @@ const maxExceptions = 5
 func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (api.ServerStatus, error) {
 	conf, err := sshd.Effective(ctx, a.run)
 	if err != nil {
-		return api.ServerStatus{}, rpc.Failed("cannot read the configuration of the SSH server", err)
+		slog.Error("cannot read the configuration of the SSH server", "error", err)
+		return api.ServerStatus{SSH: api.SSHStatus{Broken: true}}, nil
 	}
 	status := api.SSHStatus{Passwords: conf.Passwords(), Root: conf.Root, Port: conf.Ports()[0]}
 	// sshd leaves out what only holds for some connections.
@@ -43,6 +44,9 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 			break
 		}
 		status.Exceptions = append(status.Exceptions, line.InBlock())
+	}
+	if status.Stale, err = sshd.Stale(ctx, a.run, a.at("/")); err != nil {
+		slog.Warn("cannot tell whether the SSH server has read its files", "error", err)
 	}
 	return api.ServerStatus{SSH: status, MemoryMB: a.memoryMB()}, nil
 }
