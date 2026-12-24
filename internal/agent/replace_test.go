@@ -58,6 +58,7 @@ var mayReplace = map[string]string{
 	"agent.backUpPanel: writes":      "a copy for a backup",
 	"agent.dumpDatabase: writes":     "a copy for a backup",
 	"agent.exchangePaths: writes":    "the directories of a site, during a restore",
+	"agent.putBackFiles: writes":     "the directory that a site had before a restore",
 	"agent.hardenKernel: writes":     "the running kernel, in /proc/sys",
 	"agent.reserve: writes":          "the running kernel, in /proc/sys",
 	"agent.sayUpdates: writes":       "a log",
