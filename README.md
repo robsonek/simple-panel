@@ -12,7 +12,7 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 - **PHP:** several versions side by side, one chosen for each site, with its own limits.
 - **Certificates:** from Let's Encrypt, ordered and renewed automatically, or your own.
 - **Databases:** MariaDB, with databases and users that belong to a site.
-- **Cron jobs** with their last output, **SSH and SFTP** with a key for each site, and **logs** of nginx, PHP and cron.
+- **Cron jobs** with their last output, **SSH and SFTP** for each site, with keys and never with a password, and **logs** of nginx, PHP and cron.
 - **Backups:** encrypted, every day, on the server and at S3 or SFTP. You restore a site, only its files or only its databases, or all sites on a new server.
 - **Firewall**, services, pending updates, a restart of the server, and an audit log of who has done what.
 
@@ -34,7 +34,7 @@ Then run this on the server:
 curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 ```
 
-It asks for the domain, an e-mail address for Let's Encrypt and your public SSH key. After some minutes it shows what you need to log in. Save it at once, because the passwords and the link are not shown again:
+It asks for the domain, an e-mail address for Let's Encrypt and your public SSH key. After some minutes it shows what you need to log in. Save it at once, because none of it is shown again:
 
 - the address of the panel (port 8443), with the name and password that the browser asks for first,
 - a link for your account in the panel, which works for 30 minutes,
@@ -52,7 +52,7 @@ If the installation is interrupted, run the same command again: it goes on and r
 
 ## Commands on the server
 
-Most things happen in the browser. What gives somebody access to the server or destroys backups is only possible as root:
+Most things happen in the browser. New accounts, the password in front of the panel, SSH of the server itself, and where backups are and how long they are kept are only in the hands of root:
 
 | Command | What it does |
 |---|---|
@@ -75,7 +75,7 @@ The panel is made to be reached from the internet, without a VPN.
 - **Isolated sites:** each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs and SSH.
 - **Careful changes:** configuration is tested before it is used, and the previous one comes back if something fails. Upgrades leave files alone that you have changed by hand, and the panel shows them to you.
 
-What remains: somebody who takes over the web process of the panel cannot become root, but can change and delete sites. Backups cannot be deleted from there. Only a remote place that refuses deletions helps against somebody who is root; [Backups](docs/backups.md) explains how to set one up.
+What remains: somebody who takes over the web process of the panel cannot become root, but can change and delete sites. It cannot delete a backup, but the backups of a site that was deleted expire after two weeks, unless you chose another time. Only a remote place that refuses deletions helps against somebody who is root; [Backups](docs/backups.md) explains how to set one up.
 
 The project is young. Many reviews and tests on real Debian machines have gone into it, but no independent security audit yet.
 
@@ -96,6 +96,8 @@ Copy the package to a clean Debian 13, then run:
 sudo apt install ./simple-panel_VERSION_amd64.deb
 sudo simple-panel setup
 ```
+
+Such an installation gets updates of everything except the panel itself: for a new version, build and install the package again.
 
 Tests that change a whole server run in disposable virtual machines with [Lima](https://lima-vm.io) (`make vm-base vm-base-web`, then `make vm-test RUN=TestName`).
 
