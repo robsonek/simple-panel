@@ -9,7 +9,11 @@ import "log/slog"
 //
 // SocketBindDeny in the units says the same, but systemd 257 forgets it for everything
 // that runs whenever its units are read again, which any package can cause. It still
-// counts from the start of a unit on, so that nothing is open before the agent runs.
+// counts from the start of a unit on, so that nothing is open before the agent runs, and
+// it is all that is left on a server whose panel was removed, after its next start.
+//
+// The rule is about the numbers from minUID to maxUID, which belong to sites. Another user
+// with such a number cannot open ports either.
 func (a *Agent) GuardPorts() {
 	err := a.guard()
 	if err != nil {

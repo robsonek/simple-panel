@@ -43,6 +43,9 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 		}
 		status.Exceptions = append(status.Exceptions, line.InBlock())
 	}
+	if status.Stale, err = sshd.Stale(ctx, a.run, a.at("/")); err != nil {
+		slog.Warn("cannot tell whether the SSH server has read its files", "error", err)
+	}
 	return api.ServerStatus{SSH: status, MemoryMB: a.memoryMB()}, nil
 }
 

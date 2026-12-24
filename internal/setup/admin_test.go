@@ -1,11 +1,16 @@
 package setup
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"errors"
 	"maps"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
@@ -260,6 +265,12 @@ func TestKeyThatSSHWouldNotRead(t *testing.T) {
 		"another way there":     {"Match Address 10.0.0.0/8\nAuthenticationMethods publickey,password\n", "some"},
 		"another file there":    {"Match Address 10.0.0.0/8\nAuthorizedKeysFile none\n", "some"},
 		"for his group":         {"Match Group admin\nPubkeyAuthentication no\n", "later"},
+		"another type":          {"PubkeyAcceptedAlgorithms rsa-sha2-512,ecdsa-*\n", `keys of the type ssh-ed25519 (` + file + ` has the line "PubkeyAcceptedAlgorithms rsa-sha2-512,ecdsa-*"). Add ssh-ed25519 to that line`},
+		"without this type":     {"PubkeyAcceptedAlgorithms -ssh-ed*\n", "keys of the type ssh-ed25519"},
+		"with this type":        {"PubkeyAcceptedAlgorithms rsa-sha2-512,ssh-ed25519\n", ""},
+		"one type more":         {"PubkeyAcceptedAlgorithms +ssh-rsa\n", ""},
+		"large RSA keys":        {"RequiredRSASize 4096\n", ""}, // his is another one
+		"another type there":    {"Match Address 10.0.0.0/8\nPubkeyAcceptedAlgorithms ecdsa-*\n", "some"},
 		"a key or both":         {"AuthenticationMethods publickey,password publickey\n", ""},
 	} {
 		h := newHost(t)
@@ -302,8 +313,45 @@ func TestKeyThatSSHWouldNotRead(t *testing.T) {
 	if err := h.setup(a); err == nil || !strings.Contains(err.Error(), "Run: chmod go-w /home/eve.") {
 		t.Errorf("%v", err)
 	}
+	// Nor the file itself, whoever has made it.
+	if err := errors.Join(os.Chmod(h.at("/home/eve"), 0o755), os.MkdirAll(h.at("/home/eve/.ssh"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	h.write("/home/eve/.ssh/authorized_keys", testKey+"\n")
+	if err := os.Chmod(h.at("/home/eve/.ssh/authorized_keys"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.setup(a); err == nil || !strings.Contains(err.Error(), "Run: chmod go-w /home/eve/.ssh/authorized_keys.") {
+		t.Errorf("%v", err)
+	}
 	h.write(file, "StrictModes no\n")
 	h.mustSetup(a)
+}
+
+func TestAlgorithmsOfRSA(t *testing.T) {
+	// This is a key of 3072 bits.
+	key := rsaKey(t)
+	for list, want := range map[string]bool{"rsa-sha2-512": true, "rsa-sha2-256,ssh-ed25519": true, "ssh-rsa": false, "ssh-ed25519": false, "-rsa-sha2-512": true, "-rsa-*": false, "^ssh-ed25519": true} {
+		if algorithmAccepted(list, key) != want {
+			t.Errorf("%s: %v", list, !want)
+		}
+	}
+	if key.RSABits() != 3072 {
+		t.Errorf("%d bits", key.RSABits())
+	}
+}
+
+func rsaKey(t *testing.T) ident.SSHKey {
+	t.Helper()
+	private, err := rsa.GenerateKey(rand.Reader, 3072)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := ssh.NewPublicKey(&private.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return must(ident.ParseSSHKey(string(ssh.MarshalAuthorizedKey(public))))
 }
 
 // The first run got wrong answers and stopped. What it has let in must not stay.

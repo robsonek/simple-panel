@@ -39,7 +39,7 @@ type page struct {
 	Path    string
 	Session *auth.Session // nil hides the menu
 	SSH     api.SSHStatus // for a warning
-	NoSSH   bool          // SSH is not known, because the agent did not tell
+	NoSSH   string        // why SSH is not known, or ""
 	Data    any
 }
 
@@ -136,9 +136,7 @@ func siteStatusOf(s store.SiteStatus) statusLabel {
 func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name, title string, data any) error {
 	p := page{Title: title, Path: r.URL.Path, Session: visitOf(r).session, Data: data}
 	if p.Session != nil {
-		var known bool
-		p.SSH, known = s.sshStatus(r.Context())
-		p.NoSSH = !known
+		p.SSH, p.NoSSH = s.sshStatus(r.Context())
 	}
 	return s.execute(w, status, name, "layout", p)
 }

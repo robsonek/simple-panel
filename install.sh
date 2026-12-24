@@ -30,14 +30,24 @@ die() {
 	exit 1
 }
 
-# update runs "apt-get update", with further options, and waits while another
-# run of apt is at work. It leaves what apt printed in apt_output.
-update() {
-	local try status
+# run_apt runs apt-get, shows what it prints and also leaves that in apt_output. It
+# waits while another run of apt is at work, which a new server does by itself.
+run_apt() {
+	local try status line
 	for ((try = 1; ; try++)); do
-		status=0
-		apt_output=$(apt-get ${1+"$@"} update </dev/null 2>&1) || status=$?
-		printf '%s\n' "$apt_output"
+		status=1
+		apt_output=
+		# The last line has the exit status.
+		while IFS= read -r line; do
+			case $line in
+			'') ;;
+			exit-status:*) status=${line#*:} ;;
+			*)
+				printf '%s\n' "$line"
+				apt_output+=$line$'\n'
+				;;
+			esac
+		done < <(apt-get "$@" </dev/null 2>&1 && printf '\nexit-status:0\n' || printf '\nexit-status:%s\n' "$?")
 		if [[ $status == 0 || $apt_output != *'Could not get lock'* || $try == 120 ]]; then
 			return "$status"
 		fi
@@ -119,9 +129,14 @@ SOURCE
 
 	# This source alone, and strictly: a plain update succeeds even if a source
 	# cannot be verified.
-	if ! update -o Dir::Etc::sourcelist="$source_list" -o Dir::Etc::sourceparts=- \
-		-o APT::Get::List-Cleanup=0 -o APT::Update::Error-Mode=any; then
+	if ! run_apt -o Dir::Etc::sourcelist="$source_list" -o Dir::Etc::sourceparts=- \
+		-o APT::Get::List-Cleanup=0 -o APT::Update::Error-Mode=any update; then
 		die "apt cannot read or verify the repository at $repo_url$(cause); nothing was installed"
+	fi
+	# And together with all others. If another file has the same repository with another
+	# key, apt refuses everything, also the security updates.
+	if ! apt_output=$(apt-get indextargets 2>&1 >/dev/null </dev/null); then
+		die "apt cannot use the repository at $repo_url together with the other sources of this server$(cause); nothing was installed"
 	fi
 	unverified=
 	restore_files
@@ -145,8 +160,9 @@ main() {
 	echo "Adding the package repository of simple-panel..."
 	add_repository
 	echo "Installing simple-panel..."
-	update || die "apt-get update failed (see above); run this again once it works"
-	apt-get -o DPkg::Lock::Timeout=600 install -y simple-panel </dev/null ||
+	run_apt update || die "apt-get update failed (see above); run this again once it works"
+	# Nobody can answer a question of dpkg about a configuration file that was changed.
+	run_apt -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install -y simple-panel ||
 		die "the package could not be installed (see above); run this again once that is solved"
 	# The setup asks its questions on the terminal, not on stdin.
 	exec simple-panel setup "$@" </dev/null
