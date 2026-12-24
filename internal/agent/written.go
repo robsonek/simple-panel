@@ -116,8 +116,8 @@ func (a *Agent) untouched(f file) (bool, error) {
 		return slices.Contains(known, hashOf(present)), nil
 	}
 	// It was written before there were records.
-	if f.path == nginxConf || f.path == PanelVhost {
-		return true, nil // the agent wrote these again at each start, whatever was in them
+	if alwaysWritten(f.path) {
+		return true, nil
 	}
 	return bytes.Equal(present, f.data) || slices.ContainsFunc(earlier(f), func(before []byte) bool { return bytes.Equal(before, present) }), nil
 }
@@ -141,6 +141,14 @@ func earlier(f file) [][]byte {
 		return [][]byte{bytes.Replace(f.data, []byte(openFiles), nil, 1)}
 	}
 	return nil
+}
+
+// alwaysWritten reports whether the version before there were records wrote a file again at each
+// start of the agent, whatever was in it: all of nginx but the virtual hosts of sites, the
+// settings of the kernel and the rotation of logs.
+func alwaysWritten(path string) bool {
+	return path == PanelVhost || path == nginxDropIn || path == kernelConf || path == rotationPath || path == rotationTimer ||
+		strings.HasPrefix(path, nginxDir+"/") && !strings.HasPrefix(path, vhostDir+"/")
 }
 
 type gentleKey struct{}

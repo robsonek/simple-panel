@@ -227,6 +227,23 @@ func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 		t.Errorf("without records:\n%s", s.read(jailConf))
 	}
 
+	// Nor for what that version wrote again at each start, whatever was in it.
+	if err := os.RemoveAll(s.at(writtenDir)); err != nil {
+		t.Fatal(err)
+	}
+	dropIn := s.read(nginxDropIn)
+	for _, path := range []string{nginxDropIn, nginxConf, PanelVhost, rotationPath} {
+		s.write(path, s.read(path)+"# earlier\n")
+	}
+	s.write(MariaDBConf, s.read(MariaDBConf)+"# mine\n")
+	if !s.RenewFiles(t.Context()) || s.read(nginxDropIn) != dropIn || s.read(nginxConf) != want[nginxConf] || s.read(PanelVhost) != want[PanelVhost] || s.read(rotationPath) != want[rotationPath] {
+		t.Errorf("without records: %+v", s.renewal)
+	}
+	if changed := s.listed().Changed; !slices.Equal(changed, []string{MariaDBConf}) {
+		t.Errorf("changed: %q", changed)
+	}
+	s.writeAsPanel(MariaDBConf, want[MariaDBConf])
+
 	// fail2ban refuses them.
 	s.outdate(jailConf)
 	old := s.read(jailConf)

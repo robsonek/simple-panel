@@ -68,7 +68,6 @@ func checkFilesAreRenewed(t *testing.T) {
 	}
 	write(unit(blog), read(unit(blog))+"# mine\n")
 	mine := read(unit(blog))
-	write(kernel, "# mine\n"+read(kernel))
 	if err := os.RemoveAll(records); err != nil {
 		t.Fatal(err)
 	}
@@ -80,10 +79,14 @@ func checkFilesAreRenewed(t *testing.T) {
 			t.Fatalf("not everything was written again:\n%s", output(t, "/usr/bin/journalctl", "-u", "simple-panel-agent", "-n", "40", "--no-pager"))
 		}
 	}
-	eventually(t, "the files were compared", func() bool {
-		list, err := call[api.FileList](t, api.OpFileList, struct{}{})
-		return err == nil && slices.Equal(list.Changed, []string{kernel}) && len(list.Problems) == 0
-	})
+	compared := func(changed ...string) {
+		t.Helper()
+		eventually(t, "the files were compared", func() bool {
+			list, err := call[api.FileList](t, api.OpFileList, struct{}{})
+			return err == nil && slices.Equal(list.Changed, changed) && len(list.Problems) == 0
+		})
+	}
+	compared()
 	if got := read(unit(blog)); got != mine {
 		t.Errorf("a file that somebody has changed was written again:\n%s", got)
 	}
@@ -108,7 +111,14 @@ func checkFilesAreRenewed(t *testing.T) {
 		t.Errorf("the site: %d %s", a.status, a.body)
 	}
 
-	// The buttons that repair what somebody has changed.
+	// What somebody changes from now on stays, and the buttons repair it.
+	write(kernel, "# mine\n"+read(kernel))
+	output(t, "/usr/bin/systemctl", "restart", "simple-panel-agent.service")
+	compared(kernel)
+	time.Sleep(3 * time.Second)
+	if !strings.HasPrefix(read(kernel), "# mine\n") {
+		t.Error("a file of the server that somebody has changed was written again")
+	}
 	if _, err := call[struct{}](t, api.OpFilesRepair, api.FilesRepair{Paths: []string{"/etc/passwd"}}); err == nil {
 		t.Error("/etc/passwd can be written")
 	}

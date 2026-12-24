@@ -749,6 +749,9 @@ func checkNginxUpdate(t *testing.T) {
 	if err := os.WriteFile(unit, regexp.MustCompile(`(?m)^IPAddressDeny=.*\n`).ReplaceAll(present, nil), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.RemoveAll("/var/lib/simple-panel/written"); err != nil {
+		t.Fatal(err)
+	}
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "restart", "nginx.service")
 	if denied := property(t, "nginx.service", "IPAddressDeny"); denied != "" {
