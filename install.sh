@@ -96,9 +96,10 @@ add_repository() {
 	host=${repo_url#*://}
 	host=${host%%/*}
 	host=${host%%:*}
-	# Also after Ctrl-C or a lost connection.
+	# Also after Ctrl-C or a lost connection. That brings several signals at once, and an
+	# exit during the EXIT trap ends that trap, so the files are put back before the exit.
 	trap restore_files EXIT
-	trap 'exit 130' INT TERM HUP PIPE
+	trap 'restore_files; exit 130' INT TERM HUP PIPE
 	saved=$(mktemp -d)
 	for file in "$keyring" "$preferences" "$source_list"; do
 		[[ ! -e $file ]] || cp -p "$file" "$saved/"

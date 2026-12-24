@@ -256,6 +256,38 @@ func TestInstallInterruptedPutsThePreviousFilesBack(t *testing.T) {
 	}
 }
 
+// A dropped connection brings more than one signal: sudo sends HUP and then TERM, and
+// bash passes on a HUP that ends a process substitution.
+func TestInstallInterruptedAgainPutsThePreviousFilesBack(t *testing.T) {
+	for name, aptGet := range map[string]string{
+		"interrupted": "kill -HUP 0; /bin/sleep 5",
+		"refused":     "exit 100",
+	} {
+		for _, previous := range [][3]string{{}, {"old key\n", "old pin\n", "old source\n"}} {
+			s := newSandbox(t, aptGet)
+			for i, path := range []string{s.keyring, s.pinning, s.source} {
+				if previous[i] != "" {
+					if err := os.WriteFile(path, []byte(previous[i]), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			// The next signal arrives when the script begins to put the files back. The HUP of
+			// bash may come here too, so the output comes first.
+			const begin = "restore_files() {\n"
+			script := strings.Replace(s.script, begin, begin+"\t[[ -n ${again-} ]] || { echo again; again=yes; kill -TERM $$; }\n", 1)
+			out, _, err := s.run(t, script)
+			if err == nil || !strings.Contains(out, "again\n") {
+				t.Errorf("%s: %v\n%s", name, err, out)
+			}
+			if got := s.files(); got != previous {
+				t.Errorf("%s: the files are %q, want %q", name, got, previous)
+			}
+			s.checkNoTemporaryFiles()
+		}
+	}
+}
+
 // A download that is cut short must not run anything.
 func TestInstallTruncatedDoesNothing(t *testing.T) {
 	// The processor is unsupported, so that even the whole script stops before
