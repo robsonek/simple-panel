@@ -409,6 +409,9 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	if err := a.checkNginxVersion(); err != nil {
 		return err
 	}
+	if err := a.wakeNginx(ctx, p); err != nil {
+		return err
+	}
 	spec := record.Spec
 	if exists {
 		if spec, _, err = a.createdSite(o.Site); err != nil {
@@ -684,6 +687,16 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 	return err
 }
 
+// wakeNginx is startNginx for a caller without changeLock.
+func (a *Agent) wakeNginx(ctx context.Context, p rpc.Progress) error {
+	release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+	if err != nil {
+		return fmt.Errorf("another command is changing this server: %w", err)
+	}
+	defer release()
+	return a.startNginx(ctx, p)
+}
+
 // recreateLists brings back the cron jobs and SSH keys of a site that was created
 // anew. The caller has changeLock.
 func (a *Agent) recreateLists(ctx context.Context, record *siteRecord, p rpc.Progress) error {
@@ -698,11 +711,36 @@ func (a *Agent) recreateLists(ctx context.Context, record *siteRecord, p rpc.Pro
 	}
 	if _, err := a.applySSHKeys(ctx, api.SSHKeysApply{Site: domain, User: user, Keys: record.SSHKeys}, p); err != nil {
 		// The SSH server of this machine may need something first. That is no reason to
-		// go without the site.
-		slog.Error("the SSH keys of a restored site are missing", "site", domain.String(), "error", err)
-		p("Warning: nobody can log in to the site over SSH yet: " + plain(err) + ". Add the keys again in the panel once that is solved")
+		// go without the site. The site has no shell then.
+		slog.Error("the SSH access of a restored site is not set up", "site", domain.String(), "error", err)
+		next := "The keys are stored, so apply them again in the panel once that is solved"
+		if kept := a.keepSSHKeys(user.String(), record.SSHKeys); kept != nil {
+			slog.Error("the SSH keys of a restored site are lost", "site", domain.String(), "error", kept)
+			next = "Add the keys again in the panel once that is solved"
+		}
+		p("Warning: nobody can log in to the site over SSH yet: " + strings.TrimSuffix(plain(err), ".") + ". " + next)
 	}
 	return nil
+}
+
+// keepSSHKeys stores keys that cannot be used yet. Their file is the only record of them, and
+// it lets nobody in as long as the site has no shell.
+func (a *Agent) keepSSHKeys(user string, keys []api.SSHKey) error {
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return err
+	}
+	if problem, err := a.keyDirProblem(); err != nil || problem != "" {
+		return errors.Join(err, errors.New(problem))
+	}
+	if ok, err := a.exists(sshKeyDir); err != nil {
+		return err
+	} else if !ok {
+		if err := a.ensureDir(sshKeyDir, 0o711, 0, 0); err != nil {
+			return err
+		}
+	}
+	return a.writeFile(sshKeysFile(user, accts.Users[user].UID, keys))
 }
 
 // fetchFiles extracts the files of a snapshot next to the site, with the rights of the

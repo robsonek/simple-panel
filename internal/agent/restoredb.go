@@ -3,12 +3,14 @@ package agent
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"hash"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -66,7 +68,8 @@ type restoredDatabase struct {
 	// Set right before anything of the present database changes.
 	Replacing                bool
 	HadTables                bool
-	Created                  bool // there was none before
+	Created                  bool // the panel had no such database before
+	Missing                  bool // it had one, but its user had dropped it
 	OldCharset, OldCollation string
 	OldHash                  string
 }
@@ -405,8 +408,22 @@ func (a *Agent) setCharacterSet(ctx context.Context, name, charset, collation st
 	return err
 }
 
-func (a *Agent) setPasswordHash(ctx context.Context, user ident.DBName, hash string) error {
-	_, err := a.rootSQL(ctx, "ALTER USER "+accountsOf(user, " IDENTIFIED BY PASSWORD "+sqlString(hash)))
+// setPasswordHash gives the user of a database another password. As for one that somebody
+// has asked for, the record counts it before MariaDB gets it, so a request that names the
+// password from before is refused.
+func (a *Agent) setPasswordHash(ctx context.Context, db *restoredDatabase, hash string) error {
+	dbs, err := a.loadDatabases()
+	if err != nil {
+		return err
+	}
+	if of, ok := dbs.Databases[db.Name.String()]; ok {
+		of.Passwords++
+		dbs.Databases[db.Name.String()] = of
+		if err := a.saveDatabases(dbs); err != nil {
+			return err
+		}
+	}
+	_, err = a.rootSQL(ctx, "ALTER USER "+accountsOf(db.User, " IDENTIFIED BY PASSWORD "+sqlString(hash)))
 	return err
 }
 
@@ -427,7 +444,7 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 		}
 	} else {
 		now, err := a.describeDatabase(ctx, db.Name, db.User)
-		if err != nil {
+		if db.Missing = errors.Is(err, errDatabaseMissing); err != nil && !db.Missing {
 			return err
 		}
 		db.OldCharset, db.OldCollation, db.OldHash = now.Charset, now.Collation, now.Hash
@@ -437,8 +454,10 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 				return err
 			}
 			db.HadTables = len(present) > 0 // until the move is due, see below
-			if err := a.writeDefinitions(ctx, name, definitions(j, db, "old")); err != nil {
-				return err
+			if !db.Missing {
+				if err := a.writeDefinitions(ctx, name, definitions(j, db, "old")); err != nil {
+					return err
+				}
 			}
 		}
 		db.Replacing = true
@@ -450,6 +469,11 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 		}
 	}
 	if !db.PasswordOnly {
+		if db.Missing {
+			if _, err := a.rootSQL(ctx, "CREATE DATABASE IF NOT EXISTS "+quoteName(name)); err != nil {
+				return err
+			}
+		}
 		if err := a.dropDefinitions(ctx, name); err != nil {
 			return err
 		}
@@ -484,7 +508,7 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 	if !db.changesPassword() {
 		return nil
 	}
-	return a.setPasswordHash(ctx, db.User, db.Hash)
+	return a.setPasswordHash(ctx, db, db.Hash)
 }
 
 // createForRestore creates an empty database with its user and the password that it
@@ -495,7 +519,12 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 		return err
 	}
 	name := db.Name.String()
-	dbs.Databases[name] = database{Site: j.Site, User: db.User}
+	if err := a.raiseConnections(ctx); err != nil {
+		slog.Error("MariaDB keeps the number of connections of an earlier version", "error", err)
+	}
+	// Requests about an earlier one with this name do not mean this one.
+	created := database{Site: j.Site, User: db.User, ID: rand.Text()}
+	dbs.Databases[name] = created
 	if err := a.saveDatabases(dbs); err != nil {
 		return err
 	}
@@ -506,7 +535,8 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 	); err != nil {
 		return err
 	}
-	dbs.Databases[name] = database{Site: j.Site, User: db.User, Complete: true}
+	created.Complete = true
+	dbs.Databases[name] = created
 	return a.saveDatabases(dbs)
 }
 
@@ -537,7 +567,7 @@ func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *rest
 		if !db.changesPassword() {
 			return nil
 		}
-		return a.setPasswordHash(ctx, db.User, db.OldHash)
+		return a.setPasswordHash(ctx, db, db.OldHash)
 	}
 	if _, err := a.rootSQL(ctx,
 		"KILL CONNECTION USER "+quoteName(db.User.String()),
@@ -586,13 +616,18 @@ func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *rest
 	if err := a.moveTables(ctx, moves(previous, db.previous(), name)); err != nil {
 		return err
 	}
-	if err := a.setCharacterSet(ctx, name, db.OldCharset, db.OldCollation); err != nil {
+	if db.Missing {
+		_, err = a.rootSQL(ctx, "DROP DATABASE "+quoteName(name))
+	} else {
+		err = a.setCharacterSet(ctx, name, db.OldCharset, db.OldCollation)
+	}
+	if err != nil {
 		return err
 	}
 	if !db.changesPassword() {
 		return nil
 	}
-	return a.setPasswordHash(ctx, db.User, db.OldHash)
+	return a.setPasswordHash(ctx, db, db.OldHash)
 }
 
 // newTablesArrived reports whether tables from the backup have come into the present
@@ -662,7 +697,7 @@ func refusalOf(stderr string) *sqlRefused {
 // database had. refused says why MariaDB does not take them: the user of the site may not
 // be able to create one that root had made. The rest of them can be missing then as well.
 func (a *Agent) putBackDefinitions(ctx context.Context, j *restoreJournal, db *restoredDatabase) (refused, err error) {
-	if db.Created || !db.Replacing || db.PasswordOnly {
+	if db.Created || db.Missing || !db.Replacing || db.PasswordOnly {
 		return nil, nil
 	}
 	err = a.readDefinitions(ctx, db, db.Name.String(), definitions(j, db, "old"))

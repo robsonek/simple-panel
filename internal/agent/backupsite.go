@@ -77,11 +77,13 @@ var certificateNames = []string{"custom.pem", "letsencrypt.pem"}
 
 func databaseDump(name string) string { return name + ".sql" }
 
-// collectRecord reads the settings of a site, without the databases.
-func (a *Agent) collectRecord(ctx context.Context, domain ident.Domain) (*siteRecord, []databaseRecord, error) {
+// collectRecord reads the settings of a site, without the databases. missing are those that
+// their user has dropped. That must not keep the rest of the site from being saved, nor the
+// site from being deleted or restored.
+func (a *Agent) collectRecord(ctx context.Context, domain ident.Domain) (record *siteRecord, found []databaseRecord, missing []string, err error) {
 	release, err := a.acquireWithin(ctx, changeLock, collectTimeout)
 	if err != nil {
-		return nil, nil, fmt.Errorf("another command is changing this server: %w", err)
+		return nil, nil, nil, fmt.Errorf("another command is changing this server: %w", err)
 	}
 	defer release()
 	settings, ok, err := a.siteSettings(domain)
@@ -89,46 +91,53 @@ func (a *Agent) collectRecord(ctx context.Context, domain ident.Domain) (*siteRe
 		err = rpc.Conflict("the site was not completely created, apply it again first")
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	record := &siteRecord{Version: recordVersion, SiteRecord: settings, Certificates: map[string]string{}}
+	record = &siteRecord{Version: recordVersion, SiteRecord: settings, Certificates: map[string]string{}}
 	for _, name := range certificateNames {
 		data, err := os.ReadFile(a.at(filepath.Join(tlsDir, domain.String(), name)))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		record.Certificates[name] = string(data)
 	}
 	dbs, err := a.loadDatabases()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	var found []databaseRecord
 	for _, name := range dbs.of(domain) {
 		if !dbs.Databases[name].Complete {
 			continue // nobody has its password yet, so there is nothing in it
 		}
 		parsed, err := ident.ParseDBName(name)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		db, err := a.describeDatabase(ctx, parsed, dbs.Databases[name].User)
+		if errors.Is(err, errDatabaseMissing) {
+			missing = append(missing, name)
+			continue
+		}
 		if err != nil {
-			return nil, nil, fmt.Errorf("the database %s: %w", name, err)
+			return nil, nil, nil, fmt.Errorf("the database %s: %w", name, err)
 		}
 		found = append(found, db)
 	}
-	return record, found, nil
+	return record, found, missing, nil
 }
+
+// errDatabaseMissing: MariaDB has the user of a database, but not the database.
+var errDatabaseMissing = errors.New("MariaDB does not have it any more")
 
 var (
 	passwordHashSQL = regexp.MustCompile(`^\*[0-9A-F]{40}$`)
 	charsetName     = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
 )
 
+// describeDatabase asks MariaDB. With errDatabaseMissing, only the hash is known.
 func (a *Agent) describeDatabase(ctx context.Context, name, user ident.DBName) (databaseRecord, error) {
 	db := databaseRecord{Name: name, User: user}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -140,6 +149,10 @@ func (a *Agent) describeDatabase(ctx context.Context, name, user ident.DBName) (
 		return db, err
 	}
 	fields := strings.Fields(out)
+	if len(fields) == 1 && passwordHashSQL.MatchString(fields[0]) {
+		db.Hash = fields[0]
+		return db, errDatabaseMissing
+	}
 	if len(fields) != 3 || !charsetName.MatchString(fields[0]) || !charsetName.MatchString(fields[1]) || !passwordHashSQL.MatchString(fields[2]) {
 		return db, errors.New("MariaDB does not have it, or its user, as the panel has left it")
 	}
@@ -249,16 +262,21 @@ func (a *Agent) dumpDatabase(ctx context.Context, db *databaseRecord, path strin
 
 // stage puts everything of a site that is not in its directory into a directory of
 // root, for restic to read. If anything is missing, so is the backup.
-func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, p rpc.Progress) (*siteRecord, error) {
+//
+// notes are for the owner: what the backup does not have although it is no failure.
+func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, p rpc.Progress) (notes []string, err error) {
 	if err := os.RemoveAll(a.at(dir)); err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(a.at(filepath.Join(dir, "databases")), 0o700); err != nil {
 		return nil, err
 	}
-	record, databases, err := a.collectRecord(ctx, domain)
+	record, databases, missing, err := a.collectRecord(ctx, domain)
 	if err != nil {
 		return nil, err
+	}
+	for _, name := range missing {
+		notes = append(notes, fmt.Sprintf("MariaDB does not have the database %s any more, so it is not in the backup. Restore it from an earlier one, or delete it in the panel if it can go.", name))
 	}
 	for i := range databases {
 		db := &databases[i]
@@ -281,7 +299,7 @@ func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, p rp
 		}
 		record.Databases = append(record.Databases, *db)
 	}
-	return record, a.writeJSON(filepath.Join(dir, "site.json"), record)
+	return notes, a.writeJSON(filepath.Join(dir, "site.json"), record)
 }
 
 func (a *Agent) databaseGone(domain ident.Domain, name string) (bool, error) {
@@ -296,7 +314,10 @@ func (a *Agent) databaseGone(domain ident.Domain, name string) (bool, error) {
 func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason string, repos []*repository, p rpc.Progress) (failed map[string]error, staged error) {
 	dir := filepath.Join(stagingDir, ident.DeriveSiteUser(domain).String())
 	defer os.RemoveAll(a.at(dir))
-	_, staged = a.stage(ctx, domain, dir, p)
+	notes, staged := a.stage(ctx, domain, dir, p)
+	for _, note := range notes {
+		p("Warning: " + note)
+	}
 	failed = map[string]error{}
 	for _, r := range repos {
 		err := staged
@@ -320,9 +341,11 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 		if err != nil {
 			failed[r.place] = err
 		} else {
+			note = strings.Join(notes, " ")
 			if saved.LeftOut > 0 {
-				note = fmt.Sprintf("%d directories or files are not in the backup, because their paths are too long for any program to open.", saved.LeftOut)
-				p(note)
+				left := fmt.Sprintf("%d directories or files are not in the backup, because their paths are too long for any program to open.", saved.LeftOut)
+				p(left)
+				note = strings.TrimSpace(note + " " + left)
 			}
 			snap := snapshot{ID: saved.ID, Host: domain.String(), Time: a.now().UTC(), Size: saved.Size, Reason: reason}
 			if err := a.addSnapshot(r.place, snap); err != nil {

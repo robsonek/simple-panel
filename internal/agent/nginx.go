@@ -192,7 +192,7 @@ func (a *Agent) checkNginxVersion() error {
 		return rpc.Conflict("the server is not set up for sites yet")
 	case err != nil:
 		return err
-	case !bytes.Contains(conf, []byte(" zone=site_requests:")):
+	case slices.ContainsFunc([]string{"site_requests", "site_visitors"}, func(zone string) bool { return !bytes.Contains(conf, []byte(" zone="+zone+":")) }):
 		return rpc.Conflict("nginx still has the configuration of an earlier version of the panel. The agent updates it when it starts, so try again in a minute. If that does not help, the reason is in the journal: sudo journalctl -u simple-panel-agent")
 	}
 	return nil
