@@ -50,6 +50,11 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	} else if limits != "" {
 		s.note(limits + ". The setup leaves that as it is")
 	}
+	if !s.finished() && len(s.sshAlone) == 0 {
+		if err := s.nameSSHDoubts(ctx); err != nil {
+			return err
+		}
+	}
 	if err := s.nameWebLimits(ctx); err != nil {
 		return err
 	}
