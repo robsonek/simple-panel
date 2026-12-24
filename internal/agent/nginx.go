@@ -405,6 +405,10 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 		slog.Error("processes of the same user can attach to each other", "error", err)
 		p("Warning: could not set kernel.yama.ptrace_scope: " + err.Error())
 	}
+	a.GuardPorts()
+	if problem := a.portsProblem(); problem != "" {
+		p("Warning: " + problem)
+	}
 	resolvers, err := a.resolvers()
 	if err != nil {
 		return err
