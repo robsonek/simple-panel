@@ -193,7 +193,7 @@ func onlyVariables(entries []string, allowed string) bool {
 // one of them. If anything is not as expected afterwards, the previous files come
 // back. Open sessions go on, and so does the access of everybody else.
 func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
-	c, err := a.newChange(sshMarker, sshServerFiles()...)
+	c, err := a.newChange(ctx, sshMarker, sshServerFiles()...)
 	if err != nil {
 		return err
 	}
@@ -821,7 +821,7 @@ func sshLimits(uid int) file {
 // ~/.config/systemd/user of the site, outside of any sandbox.
 func (a *Agent) ensureSSHLimits(ctx context.Context, uid int) error {
 	limits := sshLimits(uid)
-	due, err := a.mustWrite(ctx, limits)
+	due, err := a.mustWrite(ctx, &limits)
 	if err != nil {
 		return err
 	}

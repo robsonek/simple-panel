@@ -98,10 +98,7 @@ func (a *Agent) renewJails(ctx context.Context, p rpc.Progress) error {
 	if err != nil || len(files) == 0 {
 		return err
 	}
-	c, err := a.newChange(jailsMarker, files...)
-	if err == nil {
-		err = c.leave(ctx)
-	}
+	c, err := a.newChange(ctx, jailsMarker, files...)
 	if err != nil || !c.pending() {
 		return err
 	}

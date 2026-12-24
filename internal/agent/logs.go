@@ -63,7 +63,7 @@ func (a *Agent) ensureLogRotation(ctx context.Context) error {
 		return a.writeFile(f)
 	}
 	files := rotationFiles()
-	due, err := a.mustWrite(ctx, files[0])
+	due, err := a.mustWrite(ctx, &files[0])
 	if err == nil && due {
 		err = write(files[0])
 	}
@@ -71,12 +71,14 @@ func (a *Agent) ensureLogRotation(ctx context.Context) error {
 		return err
 	}
 	timer := files[1]
-	if due, err = a.mustWrite(ctx, timer); err != nil {
+	if due, err = a.mustWrite(ctx, &timer); err != nil {
 		return err
 	}
 	return a.once(rotationMarker, due, func() error {
-		if err := write(timer); err != nil {
-			return err
+		if due {
+			if err := write(timer); err != nil {
+				return err
+			}
 		}
 		if err := a.systemctl(ctx, "daemon-reload"); err != nil {
 			return err

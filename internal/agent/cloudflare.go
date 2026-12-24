@@ -60,7 +60,7 @@ func cloudflareFiles(ranges cloudflare.Ranges, fetched bool) []file {
 // cloudflare returns the ranges that were fetched last, or else those that came
 // with the program.
 func (a *Agent) cloudflare() (ranges cloudflare.Ranges, fetched bool) {
-	if ok, err := a.readJSON(cloudflareList, &ranges); err == nil && ok {
+	if ok, err := a.readJSON(cloudflareList, &ranges); err == nil && ok && len(ranges) > 0 {
 		return ranges, true
 	}
 	// Before there was that file, only nginx had the list. What somebody has written into it is
@@ -118,15 +118,23 @@ func (a *Agent) refreshCloudflare(ctx context.Context) (added, removed []netip.P
 		return nil, nil, fmt.Errorf("the new list lacks %d of the present %d ranges", len(removed), len(before))
 	}
 	kind, err := a.unfinished(cloudflareMarker)
-	if err != nil || len(added)+len(removed) == 0 && kind == "" {
-		return nil, nil, err
-	}
-	list, err := json.Marshal(ranges)
 	if err != nil {
 		return nil, nil, err
 	}
+	data, err := json.Marshal(ranges)
+	if err != nil {
+		return nil, nil, err
+	}
+	list := file{path: cloudflareList, data: data, mode: 0o600}
+	if len(added)+len(removed) == 0 && kind == "" {
+		// It can still be missing, or be damaged. Then it must not wait for news.
+		if wrong, err := a.check(list); err != nil || wrong == "" {
+			return nil, nil, err
+		}
+		return nil, nil, a.writeFile(list)
+	}
 	// Gently: somebody can have added other addresses to the files of nginx.
-	if err := a.changeNginx(gently(ctx), cloudflareMarker, append(cloudflareFiles(ranges, true), file{path: cloudflareList, data: list, mode: 0o600})...); err != nil {
+	if err := a.changeNginx(gently(ctx), cloudflareMarker, append(cloudflareFiles(ranges, true), list)...); err != nil {
 		return nil, nil, err
 	}
 	return added, removed, nil

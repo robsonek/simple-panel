@@ -285,7 +285,7 @@ func hookFile() file { return file{path: renewalHook, data: renewalHookScript, m
 func (a *Agent) ensureRenewalHook(ctx context.Context) error {
 	hook := hookFile()
 	// What somebody has changed stays: the loop also finds what certbot has renewed.
-	if due, err := a.mustWrite(gently(ctx), hook); err != nil || !due {
+	if due, err := a.mustWrite(gently(ctx), &hook); err != nil || !due {
 		return err
 	}
 	if err := os.MkdirAll(a.at(filepath.Dir(renewalHook)), 0o755); err != nil {

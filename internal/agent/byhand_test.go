@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -244,5 +245,129 @@ func TestCronJobsLeaveTheUnitOfPHP(t *testing.T) {
 	s.write(path, edited)
 	if err := apply(); err == nil || !strings.Contains(err.Error(), "Apply the site first") || s.read(path) != edited {
 		t.Errorf("without the slice: %v\n%s", err, s.read(path))
+	}
+}
+
+// The limits of a site are the usual thing that somebody changes. Nothing but applying the site
+// replaces them, and nothing leaves a site without any.
+func TestLimitsOfSomebodyStay(t *testing.T) {
+	const mine = "# mine\n"
+	for name, tt := range map[string]struct {
+		path func(user string, uid int) string
+		do   func(t *testing.T, s *sshServer, spec api.SiteSpec)
+	}{
+		"SSH at the start of the agent": {
+			func(_ string, uid int) string { return sshLimitsPath(uid) },
+			func(t *testing.T, s *sshServer, _ api.SiteSpec) {
+				if err := s.updateSSH(t.Context()); err != nil {
+					t.Error(err)
+				}
+			},
+		},
+		"SSH with another key": {
+			func(_ string, uid int) string { return sshLimitsPath(uid) },
+			func(t *testing.T, s *sshServer, spec api.SiteSpec) {
+				s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+			},
+		},
+		"the slice with a cron job": {
+			func(user string, _ int) string { return slicePath(user) },
+			func(t *testing.T, s *sshServer, spec api.SiteSpec) {
+				s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true))
+			},
+		},
+		"the slice, and PHP moves into it": {
+			func(user string, _ int) string { return slicePath(user) },
+			func(t *testing.T, s *sshServer, spec api.SiteSpec) {
+				unit := fpmUnit(spec.User.String()) + ".service"
+				s.shown[unit] = "ControlGroup=/system.slice/" + unit + "\n"
+				s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true))
+			},
+		},
+		"the script of all cron jobs": {
+			func(string, int) string { return cronScript },
+			func(t *testing.T, s *sshServer, spec api.SiteSpec) {
+				s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true), cronJob(t, 2, "@weekly", "true", true))
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSSHServer(t)
+			s.write("/etc/cron.d/.placeholder", "")
+			s.write("/usr/bin/php8.3", "")
+			spec := phpSite(t, "a.test")
+			s.apply(spec)
+			s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true))
+			path := tt.path(spec.User.String(), 20000)
+			want := s.read(path)
+			s.write(path, want+mine)
+			if tt.do(t, s, spec); s.read(path) != want+mine {
+				t.Errorf("the change is gone:\n%s", s.read(path))
+			}
+			if err := os.Remove(s.at(path)); err != nil {
+				t.Fatal(err)
+			}
+			tt.do(t, s, spec)
+			if ok, err := s.exists(path); err != nil || !ok || s.read(path) != want {
+				t.Errorf("the site is without its limits: %v", err)
+			}
+			s.write(path, want+mine)
+			if s.apply(spec); s.read(path) != want {
+				t.Error("applying the site does not write it again")
+			}
+		})
+	}
+}
+
+// Somebody has changed the timer since a change of it was cut off.
+func TestTheTimerOfLogrotateStays(t *testing.T) {
+	s := installed(t)
+	if err := s.mark(rotationMarker, markApply); err != nil {
+		t.Fatal(err)
+	}
+	edited := s.read(rotationTimer) + "# mine\n"
+	s.write(rotationTimer, edited)
+	if !s.RenewFiles(t.Context()) || s.read(rotationTimer) != edited {
+		t.Errorf("%+v\n%s", s.renewal, s.read(rotationTimer))
+	}
+	if kind, err := s.unfinished(rotationMarker); err != nil || kind != "" {
+		t.Errorf("not finished: %q, %v", kind, err)
+	}
+}
+
+// A server that has the list only in the file of nginx gets it in one of its own at once.
+func TestTheListOfCloudflareDoesNotWaitForNews(t *testing.T) {
+	s := installed(t)
+	lists := map[bool]string{}
+	for _, r := range testRanges("198.51.100.0/24") {
+		lists[r.Addr().Is4()] += r.String() + "\n"
+	}
+	s.download = func(_ context.Context, url string) (string, error) { return lists[strings.HasSuffix(url, "/ips-v4/")], nil }
+	refresh := func() {
+		t.Helper()
+		if _, _, err := s.refreshCloudflare(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refresh()
+	for name, lose := range map[string]func(){
+		"missing": func() {
+			if err := os.Remove(s.at(cloudflareList)); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"damaged": func() { s.write(cloudflareList, "{") },
+		"empty":   func() { s.write(cloudflareList, "[]") },
+	} {
+		lose()
+		if s.reset(); s.RenewFiles(t.Context()) {
+			refresh()
+		}
+		if ranges, fetched := s.cloudflare(); !fetched || !strings.Contains(s.read(cloudflareList), "198.51.100.0/24") || len(ranges) != len(testRanges("198.51.100.0/24")) {
+			t.Errorf("%s: %v %s", name, fetched, s.read(cloudflareList))
+		}
+		if len(s.acts()) > 0 {
+			t.Errorf("%s: ran %q", name, s.acts())
+		}
 	}
 }

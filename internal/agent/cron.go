@@ -211,6 +211,8 @@ func (a *Agent) followCron(ctx context.Context, spec api.SiteSpec, uid int) erro
 // that goes is stopped, and so is every job of a disabled site.
 func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs []api.CronJob) error {
 	user := spec.User.String()
+	// The units and the table are the jobs themselves, which somebody has just chosen.
+	own := overwriting(ctx)
 	installed, err := a.cronIDs(unitDir, "sp-cron-"+user+"-", ".service")
 	if err != nil {
 		return err
@@ -300,7 +302,11 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 		for _, f := range files {
 			// Records and commands always: they say what is to be done.
 			if fromTemplate(f.path) {
-				if due, err := a.mustWrite(ctx, f); err != nil {
+				dealing := own
+				if f.path == cronScript || f.path == slicePath(user) {
+					dealing = ctx // others use them as well
+				}
+				if due, err := a.mustWrite(dealing, &f); err != nil {
 					return err
 				} else if !due {
 					continue
@@ -336,7 +342,7 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 		return nil
 	}
 	// A new table makes cron read all of them again, so only when it differs.
-	if due, err := a.mustWrite(ctx, table); err != nil || !due {
+	if due, err := a.mustWrite(own, &table); err != nil || !due {
 		return err
 	}
 	return a.writeFile(table)
@@ -642,11 +648,7 @@ func (a *Agent) joinSlice(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		return err
 	}
 	_, service, _ := fpmFiles(spec, uid)
-	files := []file{sliceFile(spec.Domain, user)}
-	if !byHand {
-		files = append(files, service)
-	}
-	c, err := a.newChange(spec.Domain.String(), files...)
+	c, err := a.newChange(ctx, spec.Domain.String(), sliceFile(spec.Domain, user), service)
 	if err != nil {
 		return err
 	}

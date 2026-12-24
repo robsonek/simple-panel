@@ -241,7 +241,10 @@ func backupRestore(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 			return nil, errors.New("--all goes only with --from")
 		}
 		return func(ctx context.Context) error {
-			restored, err := operations.New(sysrun.Exec{}).RestoreAll(ctx, *place, printTo(stdout))
+			a := operations.New(sysrun.Exec{})
+			// A restore can install PHP, and give up before that has ended.
+			defer a.WaitForPackages(printTo(stdout))
+			restored, err := a.RestoreAll(ctx, *place, printTo(stdout))
 			for _, site := range restored {
 				setup.Audit(context.WithoutCancel(ctx), sysrun.Exec{}, stdout, "backup.restore", site.String())
 			}
@@ -259,7 +262,9 @@ func backupRestore(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 	}
 	o.Site, o.Place = **site, *place
 	return func(ctx context.Context) error {
-		if err := operations.New(sysrun.Exec{}).Restore(ctx, o, printTo(stdout)); err != nil {
+		a := operations.New(sysrun.Exec{})
+		defer a.WaitForPackages(printTo(stdout))
+		if err := a.Restore(ctx, o, printTo(stdout)); err != nil {
 			return err
 		}
 		if !o.NoWait { // the panel has asked for that one, and has its own entry

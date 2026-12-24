@@ -305,11 +305,12 @@ func TestRepairWritesOnlyWhatWasConfirmed(t *testing.T) {
 	}
 	// The same if he does it while the others are being written.
 	stale = seen(kernelConf)
-	if due, err := s.mustWrite(gently(t.Context(), stale.Files...), kernelFile()); !due || err != nil {
+	kernel := kernelFile()
+	if due, err := s.mustWrite(gently(t.Context(), stale.Files...), &kernel); !due || err != nil {
 		t.Errorf("as seen: %v, %v", due, err)
 	}
 	s.write(kernelConf, "# mine\n")
-	if due, err := s.mustWrite(gently(t.Context(), stale.Files...), kernelFile()); due || err == nil {
+	if due, err := s.mustWrite(gently(t.Context(), stale.Files...), &kernel); due || err == nil {
 		t.Errorf("right before it is written: %v, %v", due, err)
 	}
 	if err := repair(seen(kernelConf, jailConf)); err != nil {

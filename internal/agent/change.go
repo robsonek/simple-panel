@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -21,21 +22,28 @@ type change struct {
 	txn         sysrun.Txn
 }
 
-// newChange compares files with those on disk. They will be written in the given
-// order, in which each must only refer to earlier ones: other sites need a valid
-// configuration even if the agent is killed in between.
-func (a *Agent) newChange(name string, files ...file) (*change, error) {
+// newChange compares files with those on disk, and leaves out what ctx says to leave alone, see
+// mustWrite. They will be written in the given order, in which each must only refer to earlier
+// ones: other sites need a valid configuration even if the agent is killed in between.
+func (a *Agent) newChange(ctx context.Context, name string, files ...file) (*change, error) {
 	kind, err := a.unfinished(name)
 	if err != nil {
 		return nil, err
 	}
-	c := &change{a: a, name: name, files: files, differ: map[string]bool{}, interrupted: kind != ""}
-	for _, f := range files {
-		wrong, err := a.check(f)
+	c := &change{a: a, name: name, files: slices.Clone(files), differ: map[string]bool{}, interrupted: kind != ""}
+	for i := range c.files {
+		f := &c.files[i]
+		var due bool
+		if f.byHand {
+			wrong, checkErr := a.check(*f)
+			due, err = wrong != "", checkErr
+		} else {
+			due, err = a.mustWrite(ctx, f)
+		}
 		if err != nil {
 			return nil, err
 		}
-		if wrong != "" {
+		if due {
 			c.differ[f.path] = true
 		}
 	}

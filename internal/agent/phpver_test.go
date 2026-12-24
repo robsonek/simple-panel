@@ -360,15 +360,22 @@ func TestAVersionThatIsBeingRemovedIsGivenToNobody(t *testing.T) {
 		if _, err := s.applyCertified(t.Context(), spec, quiet); err == nil || !strings.Contains(err.Error(), "PHP 8.5 is being removed") {
 			t.Errorf("a site with that version: %v", err)
 		}
+		// A restore is another process, which cannot ask this one.
+		another := New(s.Fake)
+		another.root = s.root
+		if err := another.checkInstalled(version.Version); err == nil || !strings.Contains(err.Error(), "PHP 8.5 is being removed") {
+			t.Errorf("in another process: %v", err)
+		}
 		other := phpSite(t, "b.test")
 		s.apply(other)
 		// Nor does the agent end, because nobody would read what dpkg writes.
 		ended := false
-		go func() { s.WaitForPackages(); ended = true }()
+		go func() { s.WaitForPackages(nil); ended = true }()
 		if synctest.Wait(); ended {
 			t.Error("the agent ends in the middle of it")
 		}
 		close(hold)
+		time.Sleep(time.Second)
 		if synctest.Wait(); !ended {
 			t.Error("the agent does not end")
 		}

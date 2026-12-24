@@ -71,14 +71,31 @@ func (a *Agent) whileItSays(limit time.Duration, what string, p rpc.Progress, do
 			silence.Stop()
 			return err
 		case <-silence.C:
-			return rpc.Failed(fmt.Sprintf("%s has said nothing for %d minutes. It goes on, but nothing else waits for it any more. %sThe page Server shows what becomes of it", what, int(limit/time.Minute), a.whatHangs()), nil)
+			return rpc.Failed(fmt.Sprintf("%s has said nothing for %d minutes. It goes on, but nothing else waits for it any more. %sThe page Server shows what becomes of it. As long as it is at work, a restart of the server or of the agent waits for it for up to 15 minutes", what, int(limit/time.Minute), a.whatHangs()), nil)
 		}
 	}
 }
 
 // WaitForPackages returns when nothing of whileItSays is at work any more. The agent does not end
 // before: apt and dpkg go on without it, but would have nobody who reads what they write.
-func (a *Agent) WaitForPackages() { a.packageWork.Wait() }
+// The same goes for a command of root, whose unit systemd would clean up. p, which may be nil,
+// hears if that takes long.
+func (a *Agent) WaitForPackages(p rpc.Progress) {
+	done := make(chan struct{})
+	go func() {
+		a.packageWork.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return
+	case <-time.After(time.Second):
+	}
+	if p != nil {
+		p("Waiting for dpkg, which is still at work and must not be cut off")
+	}
+	<-done
+}
 
 func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progress) error {
 	version := ref.Version
@@ -161,13 +178,10 @@ func (a *Agent) sparesUnfinished(ctx context.Context) error {
 	return rpc.Conflict("Packages of MariaDB are only half installed. apt would finish them first and restart MariaDB, but " + what + ". Once that has ended, choose \"Finish the installation\" on the page Server, and then try this again")
 }
 
-func (a *Agent) setRemoving(version ident.PHPVersion, now bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.removing == nil {
-		a.removing = map[ident.PHPVersion]bool{}
-	}
-	a.removing[version] = now
+// removalLock is held while the packages of a version go away. It is a file, because a restore is
+// another process, and a lock, because that ends with whoever holds it.
+func removalLock(version ident.PHPVersion) string {
+	return "/run/simple-panel-removing-php" + version.String() + ".lock"
 }
 
 // aptErrors returns what apt said went wrong, to be appended to a message.
@@ -233,8 +247,11 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 	// Meanwhile nobody can change any site, so this gives up earlier.
 	err = a.whileItSays(packagesWait, "The removal", p, func(p rpc.Progress) error {
 		// It can go on after this has given up, see checkInstalled.
-		a.setRemoving(version, true)
-		defer a.setRemoving(version, false)
+		release, err := a.acquireWithin(ctx, removalLock(version), quietWait)
+		if err != nil {
+			return rpc.Conflict(fmt.Sprintf("PHP %s is being removed already", version))
+		}
+		defer release()
 		return a.removePackages(ctx, a.run, p, versionPackages(version)...)
 	})
 	if reported, ok := errors.AsType[*rpc.Error](err); ok {

@@ -151,10 +151,7 @@ func (a *Agent) renewMariaDB(ctx context.Context) error {
 	if err := a.raiseConnections(ctx); err != nil {
 		return err
 	}
-	c, err := a.newChange(mariadbMarker, files...)
-	if err == nil {
-		err = c.leave(ctx)
-	}
+	c, err := a.newChange(ctx, mariadbMarker, files...)
 	if err != nil || !c.pending() {
 		return err
 	}
@@ -194,11 +191,11 @@ func (a *Agent) renewAutomatic(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	due, err := a.mustWrite(ctx, f)
+	due, err := a.mustWrite(ctx, &f)
 	if err != nil || !due {
 		return err
 	}
-	if err := a.recordWritten(f.path, f.data); err != nil {
+	if err := a.recordFile(f); err != nil {
 		return err
 	}
 	var txn sysrun.Txn
@@ -215,11 +212,12 @@ func (a *Agent) renewHook(ctx context.Context) error {
 	if ok, err := a.exists(renewalHook); err != nil || !ok {
 		return err // it comes with the first certificate
 	}
-	due, err := a.mustWrite(ctx, hookFile())
+	hook := hookFile()
+	due, err := a.mustWrite(ctx, &hook)
 	if err != nil || !due {
 		return err
 	}
-	return a.writeFile(hookFile())
+	return a.writeFile(hook)
 }
 
 // renewNginx writes the main configuration of nginx, the virtual host of the panel and those of
@@ -282,10 +280,7 @@ func (a *Agent) nginxServerFiles() ([]file, error) {
 }
 
 func (a *Agent) changeNginxServer(ctx context.Context, files []file) (changed bool, err error) {
-	c, err := a.newChange(nginxMarker, files...)
-	if err == nil {
-		err = c.leave(ctx)
-	}
+	c, err := a.newChange(ctx, nginxMarker, files...)
 	if err != nil || !c.pending() {
 		return false, err
 	}
@@ -442,7 +437,7 @@ func (a *Agent) staleSite(ctx context.Context, domain ident.Domain) (due bool, e
 		return false, err
 	}
 	for _, f := range files {
-		must, err := a.mustWrite(ctx, f)
+		must, err := a.mustWrite(ctx, &f)
 		if err != nil {
 			return false, err
 		}

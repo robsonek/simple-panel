@@ -112,8 +112,7 @@ type Agent struct {
 
 	packages packageManager
 	updates  pendingUpdates
-	updating sync.Mutex                // held by the operation that installs updates
-	removing map[ident.PHPVersion]bool // versions whose packages are going away; with mu
+	updating sync.Mutex // held by the operation that installs updates
 	// packageWork is work with packages, also such that nobody waits for any more.
 	packageWork sync.WaitGroup
 	renewal     *renewal // the last one, nil before there was one; with mu
@@ -264,6 +263,8 @@ type file struct {
 	uid, gid int
 	// byHand: the content is not one of the panel, but that of somebody else with a small change.
 	byHand bool
+	// replaces is the hash of the work of somebody that this may replace, see mustWrite.
+	replaces string
 }
 
 // check returns how the file on disk differs from f, or "".

@@ -272,6 +272,7 @@ func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Pro
 
 // applySite brings the server to a spec. The caller has changeLock.
 func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
+	ctx = overwriting(ctx) // the page of the site shows what somebody has changed, and offers this
 	if err := validate(spec); err != nil {
 		return struct{}{}, err
 	}
@@ -447,12 +448,8 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		return err
 	}
 	files = slices.Insert(files, len(files)-1, certificate)
-	c, err := a.newChange(spec.Domain.String(), files...)
+	c, err := a.newChange(ctx, spec.Domain.String(), files...)
 	if err != nil {
-		return err
-	}
-
-	if err := c.leave(ctx); err != nil {
 		return err
 	}
 

@@ -173,7 +173,8 @@ func (a *Agent) vhostWith(spec api.SiteSpec, use certificateUse) (file, error) {
 	if slices.ContainsFunc(certificateUses(spec.Domain), func(use certificateUse) bool {
 		return bytes.Equal(vhostFile(spec, use).data, present)
 	}) {
-		return f, nil
+		// Also if it is so by hand: there is nothing in it that would be lost.
+		return f, a.recordWritten(f.path, present)
 	}
 	return a.derived(f, certificateLine.ReplaceAllFunc(present, func(line []byte) []byte {
 		m := certificateLine.FindSubmatch(line)
@@ -216,10 +217,7 @@ func (a *Agent) foreignCertificate(domain ident.Domain) string {
 // changeNginx writes files that nginx reads. Either it uses them, or the previous
 // ones come back.
 func (a *Agent) changeNginx(ctx context.Context, marker string, files ...file) error {
-	c, err := a.newChange(marker, files...)
-	if err == nil {
-		err = c.leave(ctx)
-	}
+	c, err := a.newChange(ctx, marker, files...)
 	if err != nil || !c.pending() {
 		return err
 	}

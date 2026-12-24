@@ -485,6 +485,7 @@ func (a *Agent) ensureBaseDirs() error {
 }
 
 func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
+	ctx = overwriting(ctx) // the setup says that it does
 	if p == nil {
 		p = func(string) {}
 	}
@@ -516,7 +517,7 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	} else if len(lost) > 0 {
 		p("Warning: nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work: " + strings.Join(lost, ", "))
 	}
-	c, err := a.newChange(nginxMarker, a.nginxBaseFiles(resolvers)...)
+	c, err := a.newChange(ctx, nginxMarker, a.nginxBaseFiles(resolvers)...)
 	if err != nil {
 		return err
 	}

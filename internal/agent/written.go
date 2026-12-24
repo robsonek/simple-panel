@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -122,12 +123,34 @@ func (a *Agent) derived(f file, data []byte) (file, error) {
 	return f, err
 }
 
-// recordFile is recordWritten for a file that is about to be written.
+// recordFile is recordWritten for a file that is about to be written, and the last word about
+// whether it may be: it refuses to replace the work of somebody, unless mustWrite has said for
+// this very content that it goes. So a writer that has forgotten to ask fails.
 func (a *Agent) recordFile(f file) error {
 	if f.byHand {
 		return nil
 	}
+	edit, err := a.edited(f.path)
+	if err != nil {
+		return err
+	}
+	if edit != "" && edit != f.replaces && edit != hashOf(f.data) {
+		return fmt.Errorf("%s was changed by somebody, and is not replaced without a word", f.path)
+	}
 	return a.recordWritten(f.path, f.data)
+}
+
+// edited returns the hash of the present content of a file if somebody has changed that after
+// the panel wrote it, or "". One that is gone has nothing to lose.
+func (a *Agent) edited(path string) (hash string, err error) {
+	if !fromTemplate(path) {
+		return "", nil
+	}
+	byHand, err := a.handmade(path)
+	if err != nil || !byHand {
+		return "", err
+	}
+	return a.presentHash(path)
 }
 
 // RecordWritten is recordWritten for the setup, which writes some of these files itself.
@@ -191,7 +214,22 @@ func alwaysWritten(path string) bool {
 		strings.HasPrefix(path, nginxDir+"/") && !strings.HasPrefix(path, vhostDir+"/")
 }
 
+// Three ways to deal with what somebody has changed, by the context of a change:
+//
+//   - Without a word, his file stays, and everything else is written, also what is gone.
+//   - gently is for what nobody has asked for: what is gone stays gone as well.
+//   - overwriting replaces it. Only what somebody has asked for in just these words may do that:
+//     see TestWhoMayReplaceAFile, which has all of them.
+
 type gentleKey struct{}
+
+type overwriteKey struct{}
+
+// overwriting returns a context for a change that replaces what somebody has changed by hand.
+// Within gently it makes no difference.
+func overwriting(ctx context.Context) context.Context {
+	return context.WithValue(ctx, overwriteKey{}, true)
+}
 
 // gently returns a context for a change that nobody has asked for: it leaves alone what
 // somebody has changed by hand, except for the files in force. Those are written if they still
@@ -218,44 +256,38 @@ func (a *Agent) asSeen(f api.ChangedFile) error {
 	return err
 }
 
-// mustWrite reports whether a file has to be written: it is not as it should be, and if ctx is
-// from gently, nobody has changed it.
-func (a *Agent) mustWrite(ctx context.Context, f file) (bool, error) {
-	wrong, err := a.check(f)
+// mustWrite reports whether a file has to be written: it is not as it should be, and ctx does not
+// say to leave it alone. Then f may be written, for which it is changed.
+func (a *Agent) mustWrite(ctx context.Context, f *file) (bool, error) {
+	wrong, err := a.check(*f)
 	if err != nil {
 		return false, err
 	}
-	force, gentle := ctx.Value(gentleKey{}).([]api.ChangedFile)
 	if wrong == "" {
 		// It may be from before there were records.
-		return false, a.recordFile(f)
+		return false, a.recordFile(*f)
 	}
-	if !gentle || !fromTemplate(f.path) {
+	if !fromTemplate(f.path) {
 		return true, nil
 	}
-	if i := slices.IndexFunc(force, func(seen api.ChangedFile) bool { return seen.Path == f.path }); i >= 0 {
-		err := a.asSeen(force[i])
+	if seen, gentle := ctx.Value(gentleKey{}).([]api.ChangedFile); gentle {
+		i := slices.IndexFunc(seen, func(s api.ChangedFile) bool { return s.Path == f.path })
+		if i < 0 {
+			return a.untouched(*f)
+		}
+		f.replaces = seen[i].Hash
+		err := a.asSeen(seen[i])
 		return err == nil, err
 	}
-	return a.untouched(f)
-}
-
-// leave takes the files out of a change that ctx says to leave alone.
-func (c *change) leave(ctx context.Context) error {
-	for _, f := range c.files {
-		if !c.differ[f.path] {
-			continue
-		}
-		if f.byHand {
-			continue
-		}
-		if due, err := c.a.mustWrite(ctx, f); err != nil {
-			return err
-		} else if !due {
-			delete(c.differ, f.path)
-		}
+	edit, err := a.edited(f.path)
+	if err != nil || edit == "" {
+		return err == nil, err
 	}
-	return nil
+	if ctx.Value(overwriteKey{}) == nil {
+		return false, nil
+	}
+	f.replaces = edit
+	return true, nil
 }
 
 // checkWritten is check for the pages: it says whether a difference is one of the version or

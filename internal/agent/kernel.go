@@ -73,10 +73,11 @@ func (a *Agent) hardenKernel(ctx context.Context) error {
 	if err := a.ensureDir("/etc/sysctl.d", 0o755, 0, 0); err != nil {
 		return err
 	}
-	if due, err := a.mustWrite(ctx, kernelFile()); err != nil {
+	f := kernelFile()
+	if due, err := a.mustWrite(ctx, &f); err != nil {
 		return err
 	} else if due {
-		if err := a.writeFile(kernelFile()); err != nil {
+		if err := a.writeFile(f); err != nil {
 			return err
 		}
 	}

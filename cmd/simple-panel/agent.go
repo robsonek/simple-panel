@@ -82,7 +82,7 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	err = server.Serve(ctx, ln)
 	cancel()
 	background.Wait()
-	a.WaitForPackages()
+	a.WaitForPackages(func(m string) { log.Info(m) })
 	log.Info("stopped")
 	return err
 }
