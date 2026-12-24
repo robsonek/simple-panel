@@ -321,7 +321,38 @@ func TestBackupRestore(t *testing.T) {
 	checkKilledRestores(t, spec, password)
 	checkUndoWithoutMariaDB(t, a, spec, password)
 	checkKeptDefinitions(t, spec, password)
+	checkLostDatabase(t, spec, password)
 	checkHostileSite(t, other)
+}
+
+// checkLostDatabase has the user of the site drop the database, which he may do.
+func checkLostDatabase(t *testing.T, spec api.SiteSpec, password string) {
+	t.Helper()
+	name := parse(t, ident.ParseDBName, "shop")
+	before := resetOf(t, spec, name)
+	if out := shopClient(t, spec, "shop", password, "DROP DATABASE shop;"); out != "" {
+		t.Fatal(out)
+	}
+	list := siteBackups(t, spec)
+	first := list.Snapshots[len(list.Snapshots)-1]
+	out, err := simplePanel("backup", "run", "--site", "shop.test")
+	if err == nil || !strings.Contains(out, "MariaDB does not have the database shop any more") {
+		t.Errorf("a backup without the database: %v\n%s", err, out)
+	}
+	if after := siteBackups(t, spec); len(after.Snapshots) != len(list.Snapshots)+2 {
+		t.Errorf("%d backups before, %d after", len(list.Snapshots), len(after.Snapshots))
+	}
+	// With a backup of the present state first.
+	if _, err := call[struct{}](t, api.OpBackupRestore, api.BackupRestore{Site: spec.Domain, Place: first.Place, Snapshot: first.ID, Databases: true}); err != nil {
+		t.Fatal(err)
+	}
+	checkShop(t, spec, "apple one")
+	checkObjects(t, spec, "shop", password)
+	checkHealthy(t, spec)
+	checkNoLeftovers(t)
+	if after := resetOf(t, spec, name); after != before {
+		t.Errorf("it was %+v and is %+v", before, after)
+	}
 }
 
 func checkRestoredFiles(t *testing.T, spec api.SiteSpec) {
