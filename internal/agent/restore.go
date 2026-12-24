@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"os"
@@ -75,9 +76,15 @@ type restoreJournal struct {
 	// reservedFor.
 	Reserved  []reservedDatabase
 	Databases []*restoredDatabase
-	// CronTable is the table of cron if somebody has changed it by hand. A site is stopped
-	// without it.
-	CronTable []byte
+	// CronTable is the table of cron if somebody has changed or deleted it by hand. A site is
+	// stopped without it.
+	CronTable handmadeTable
+}
+
+// handmadeTable is what somebody has made of a table of cron, or the zero value.
+type handmadeTable struct {
+	Content []byte
+	Deleted bool
 }
 
 func journalDir(domain ident.Domain) string {
@@ -739,7 +746,7 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 	if err := a.checkStillReserved(ctx, j); err != nil {
 		return err
 	}
-	if j.CronTable, err = a.changedTable(spec.User.String()); err != nil {
+	if j.CronTable, err = a.handmadeTableOf(spec.User.String()); err != nil {
 		return err
 	}
 	j.Phase = phaseReplacing
@@ -769,7 +776,7 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 	p("Starting the site")
 	table := j.CronTable
 	if ctx.Value(overwriteKey{}) != nil {
-		table = nil
+		table = handmadeTable{}
 	}
 	if err := a.startSite(ctx, spec, table); err != nil {
 		return fmt.Errorf("the site does not start with what was restored: %w", err)
@@ -989,9 +996,9 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 	return a.killAll(ctx, uid)
 }
 
-// startSite is the opposite of stopSite. table is what changedTable has returned before that.
-func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec, table []byte) error {
-	if _, err := a.applySite(ctx, spec, func(string) {}); err != nil || len(table) == 0 {
+// startSite is the opposite of stopSite. table is what handmadeTableOf has returned before that.
+func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec, table handmadeTable) error {
+	if _, err := a.applySite(ctx, spec, func(string) {}); err != nil || !table.Deleted && len(table.Content) == 0 {
 		return err
 	}
 	// Without jobs that start by themselves there is none.
@@ -999,16 +1006,22 @@ func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec, table []byte) 
 	if ok, err := a.exists(path); err != nil || !ok {
 		return err
 	}
-	return a.writeFile(file{path: path, data: table, mode: 0o644, byHand: true})
+	if table.Deleted {
+		return os.Remove(a.at(path)) // its record stays, so that the page still says that it is missing
+	}
+	return a.writeFile(file{path: path, data: table.Content, mode: 0o644, byHand: true})
 }
 
-// changedTable returns the table of cron of a site if somebody has changed it by hand, or nil.
-func (a *Agent) changedTable(user string) ([]byte, error) {
+func (a *Agent) handmadeTableOf(user string) (table handmadeTable, err error) {
 	path := cronTablePath(user)
-	if edit, err := a.edited(path); err != nil || edit == "" {
-		return nil, err
+	if byHand, err := a.handmade(path); err != nil || !byHand {
+		return table, err
 	}
-	return os.ReadFile(a.at(path))
+	table.Content, err = os.ReadFile(a.at(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		table.Deleted, err = true, nil
+	}
+	return table, err
 }
 
 // settle brings a site whose restore has not ended into one of the two states: the new

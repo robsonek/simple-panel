@@ -77,7 +77,7 @@ func (a *Agent) setEmail(ctx context.Context, email ident.Email, p rpc.Progress)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return rpc.Failed("the address is saved, but the present account at Let's Encrypt still has the previous one. Try again later. The reason: "+plain(err), err)
+		return rpc.Failed("the address is saved, but it is not certain that the account at Let's Encrypt has it. Try again later. The reason: "+plain(err), err)
 	}
 	return a.remove(markerPath(emailMarker))
 }

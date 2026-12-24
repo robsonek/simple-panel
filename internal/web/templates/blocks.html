@@ -112,7 +112,8 @@ id="{{.name}}" name="{{.name}}"
 {{define "unchecked" -}}
 {{if .Unchecked -}}
 <div class="alert alert-warning" role="status">
-  <p class="mb-0">This could not be checked, so it may need you: {{join .Unchecked}}. {{.Reason}}</p>
+  <p{{if eq (len .Unchecked) 1}} class="mb-0"{{end}}>This could not be checked, so it may need you{{if eq (len .Unchecked) 1}}: {{with index .Unchecked 0}}{{join .What}}. {{.Reason}}{{end}}{{else}}:{{end}}</p>
+  {{if gt (len .Unchecked) 1}}<ul class="mb-0">{{range .Unchecked}}<li>{{join .What}}: {{.Reason}}</li>{{end}}</ul>{{end}}
 </div>
 {{- end}}
 {{- end}}

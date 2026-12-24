@@ -426,3 +426,44 @@ func TestARestoreLeavesTheConfigurationOfSomebodyAlone(t *testing.T) {
 		})
 	}
 }
+
+// Whoever deletes the table of cron wants no job to start. A restore that is not about the
+// configuration does not bring them back, and neither does undoing one.
+func TestARestoreLeavesADeletedTableOfCronAlone(t *testing.T) {
+	spec := phpSite(t, "a.test")
+	table := cronTablePath(spec.User.String())
+	for name, tt := range map[string]struct {
+		options RestoreOptions
+		refuse  string
+		back    bool
+	}{
+		"the databases": {RestoreOptions{Databases: true}, "", false},
+		"the files":     {RestoreOptions{Files: true}, "", false},
+		"all of it":     {RestoreOptions{}, "", true},
+		"undone":        {RestoreOptions{}, "`sp-new-shop`.`orders` TO", false},
+	} {
+		s, _, m := changedShopWithBackups(t)
+		s.write("/etc/cron.d/.placeholder", "")
+		s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true))
+		s.mustRemove(table)
+		drift := s.status(spec).Drift
+		m.fail = tt.refuse
+		tt.options.Site = spec.Domain
+		if err := s.Restore(t.Context(), tt.options, quiet); (err != nil) != (tt.refuse != "") {
+			t.Fatalf("%s: %v", name, err)
+		}
+		m.fail = ""
+		if err := s.finishRestores(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if ok, _ := s.exists(table); ok != tt.back {
+			t.Errorf("%s: the table is there: %v", name, ok)
+		}
+		if got := s.status(spec).Drift; !tt.back && !slices.Equal(got, drift) {
+			t.Errorf("%s: the page says %q, before it was %q", name, got, drift)
+		}
+		if s.apply(spec); !s.has(table) {
+			t.Errorf("%s: applying the site does not write it again", name)
+		}
+	}
+}

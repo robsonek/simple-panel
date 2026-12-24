@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
 // Without its rules for sites, sshd takes the keys that a site has written into its own
@@ -54,14 +57,14 @@ func (a *Agent) setExpiry(ctx context.Context, user, day string) error {
 }
 
 // closeAccount keeps everybody from logging in to an account, whatever sshd accepts. closed is
-// false if it was closed before.
+// false if it was closed before. It also does that if the date of the owner cannot be kept.
 func (a *Agent) closeAccount(ctx context.Context, user string) (closed bool, err error) {
 	day, err := a.expiryOf(user)
 	if err != nil || a.expired(day) {
 		return false, err // also by the owner
 	}
 	if err := a.keepExpiry(user, day); err != nil { // a day to come is the owner's
-		return false, err
+		slog.Error("the date on which an account expires is lost, because the panel has to close it now and cannot keep the date", "user", user, "days since 1970", day, "error", err)
 	}
 	return true, a.setExpiry(ctx, user, closedDay)
 }
@@ -74,7 +77,7 @@ func (a *Agent) openAccount(ctx context.Context, user string) error {
 	}
 	kept, err := a.keptExpiry()
 	if err != nil {
-		return err
+		return rpc.Failed(fmt.Sprintf("the account %s stays closed, because the panel cannot read %s, where it keeps the dates that somebody has set for accounts. Repair that file, or delete it if there are none", user, expiryPath), err)
 	}
 	if err := a.setExpiry(ctx, user, kept[user]); err != nil {
 		return err

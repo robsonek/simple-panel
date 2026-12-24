@@ -546,7 +546,7 @@ func TestTheServerPageSaysWhatItDoesNotKnow(t *testing.T) {
 		if page := p.get(path); strings.Contains(page.text(), "is in order") {
 			t.Errorf("%s: %s", path, page.text())
 		} else {
-			wantText(t, path, page, "Let's Encrypt may still have the earlier e-mail address", "new@example.com")
+			wantText(t, path, page, "Let's Encrypt may still have the earlier e-mail address", "new@example.com", "The last attempt says")
 		}
 	}
 	p.status.Email, p.status.EmailPending, p.status.EmailUnknown = "", false, true
@@ -556,7 +556,7 @@ func TestTheServerPageSaysWhatItDoesNotKnow(t *testing.T) {
 	p.status.EmailUnknown = false
 	p.files.Looking = true
 	page := p.get("/")
-	if wantText(t, "files", page, "could not be checked", "the files of the panel", "has only just started"); strings.Contains(page.text(), "is in order") {
+	if wantText(t, "files", page, "could not be checked", "the files of the panel", "has not looked at all of them yet"); strings.Contains(page.text(), "is in order") {
 		t.Errorf("%s", page.text())
 	}
 }

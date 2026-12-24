@@ -739,13 +739,20 @@ func (a *Agent) updateSSH(ctx context.Context) error {
 func (a *Agent) repairAllSSH(ctx context.Context, accts accounts) error {
 	var failed error
 	for name, acct := range accts.Users {
-		if kind, err := a.unfinished(acct.Domain.String()); err != nil || kind == markDelete {
-			failed = errors.Join(failed, err)
+		kind, unknown := a.unfinished(acct.Domain.String())
+		if kind == markDelete {
 			continue // its user may be gone
 		}
-		if now, err := a.shellOf(name); err != nil || now == "" {
-			failed = errors.Join(failed, err)
+		now, err := a.shellOf(name)
+		if err == nil && now == "" {
 			continue // it was not completely created
+		}
+		if unknown = errors.Join(unknown, err); unknown != nil {
+			failed = errors.Join(failed, unknown)
+			if a.sshDoubt(ctx, name) != "" {
+				failed = errors.Join(failed, a.shutOut(ctx, name, acct.UID, func() { a.endRevoked(ctx, name, acct.UID, func(string) {}) }))
+			}
+			continue
 		}
 		var said []string
 		failed = errors.Join(failed, a.repairSSH(ctx, name, acct.UID, func(m string) { said = append(said, m) }))

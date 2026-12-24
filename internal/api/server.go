@@ -177,6 +177,9 @@ type FileList struct {
 	// Problems say why files of an earlier version are still in use, those of sites included.
 	// The agent tries again by itself.
 	Problems []string
+	// Notes are other things about these files that somebody should know, sentences without a full
+	// stop at the end.
+	Notes []string
 	// Looking is true as long as the agent has not looked at all of them since it has started.
 	Looking bool
 }

@@ -1059,3 +1059,24 @@ func TestAPortThatStaysOpenByAnotherRule(t *testing.T) {
 		}
 	}
 }
+
+// A deleted rule closes nothing if the firewall lets everybody in anyway.
+func TestAPortIsNotClosedWithoutAFirewall(t *testing.T) {
+	for name, tt := range map[string]struct {
+		prepare func(s *firewallServer)
+		want    string
+	}{
+		"off":               {func(s *firewallServer) { s.active = false }, "The firewall is off, so port 3000/tcp can still be reached"},
+		"lets everybody in": {func(s *firewallServer) { s.incoming = "allow" }, "lets in every connection that no rule is about, so port 3000/tcp can still be reached"},
+		"as it should be":   {func(*firewallServer) {}, ""},
+	} {
+		s := newFirewall(t)
+		s.rules = append(s.rules, "allow 3000/tcp comment 'simple-panel rule'")
+		tt.prepare(s)
+		log := ""
+		_, err := s.applyFirewall(t.Context(), api.FirewallApply{Remove: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}}, func(m string) { log += m + "\n" })
+		if err != nil || !strings.Contains(log, tt.want) || (tt.want == "") == strings.Contains(log, "still be reached") {
+			t.Errorf("%s: %v\n%s", name, err, log)
+		}
+	}
+}

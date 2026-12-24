@@ -162,6 +162,12 @@ func TestADoubtCountsAlthoughSomethingElseIsNotKnown(t *testing.T) {
 			}
 			s.write("/proc/uptime", "x")
 		},
+		"which date the owner has set": func(s *sshServer, _ string) { s.write(expiryPath, "{") },
+		"whether it is being deleted": func(s *sshServer, _ string) {
+			if err := os.MkdirAll(s.at(markerPath("a.test")), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newSSHServer(t)
@@ -180,5 +186,33 @@ func TestADoubtCountsAlthoughSomethingElseIsNotKnown(t *testing.T) {
 				t.Error("the account is open")
 			}
 		})
+	}
+}
+
+// Nobody opens an account whose date the panel cannot read, and the owner hears where that is.
+func TestAnAccountStaysClosedWithoutTheDateOfTheOwner(t *testing.T) {
+	s := newSSHServer(t)
+	spec := staticSite(t, "a.test")
+	user := spec.User.String()
+	s.apply(spec)
+	s.setExpiryOf(user, "40000")
+	undo := s.withoutRules()
+	s.write(expiryPath, "{")
+	s.watchSSH(t.Context())
+	undo()
+	s.watchSSH(t.Context())
+	if s.accountIsOpen(user) {
+		t.Error("it is open")
+	}
+	if _, err := s.applyCertified(t.Context(), spec, quiet); err == nil || !strings.Contains(err.Error(), expiryPath) {
+		t.Errorf("applying the site: %v", err)
+	}
+	// A site that is being deleted is left alone, whatever sshd does.
+	s.mustRemove(expiryPath)
+	s.setExpiryOf(user, "")
+	s.withoutRules()
+	s.write(markerPath("a.test"), markDelete)
+	if s.watchSSH(t.Context()); !s.accountIsOpen(user) {
+		t.Error("the deletion does not have the account for itself")
 	}
 }

@@ -133,6 +133,9 @@ func TestTheDashboardWarns(t *testing.T) {
 			p.files.Changed = []api.ChangedFile{{Path: "/etc/x.conf", Hash: "1"}}
 		}, "/server", []string{"changed or deleted by hand", "/etc/x.conf"}},
 		{"files of an earlier version", func(p *serverPanel, _ store.Site) { p.files.Problems = []string{"fail2ban: no"} }, "/server", []string{"earlier version", "fail2ban: no."}},
+		{"something else about files", func(p *serverPanel, _ store.Site) {
+			p.files.Notes = []string{"fail2ban does not know the port", "The kernel allows too much"}
+		}, "/server", []string{"Something about the files of the panel is not as it should be", "fail2ban does not know the port. The kernel allows too much."}},
 		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server", []string{"85%", "/", "backups on this server stop"}},
 		{"PHP", func(p *serverPanel, _ store.Site) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); fresh(p) }, "/sites/%d/settings", []string{"a.example", "PHP 8.4 has had no security fixes since 31 Dec 2028"}},
 		{"a job that failed", func(p *serverPanel, site store.Site) {
@@ -284,4 +287,21 @@ func TestTheListOfSitesDoesNotWaitForTheDashboard(t *testing.T) {
 		return nil, nil
 	})
 	p.get("/sites")
+}
+
+// Each reason belongs to what it is about.
+func TestTheDashboardDoesNotMixReasons(t *testing.T) {
+	p := newServerPanel(t)
+	p.status.Disks = nil
+	p.status.EmailUnknown = true
+	p.files.Looking = true
+	page := p.get("/")
+	wantText(t, "/", page, "could not be checked", "the disks, the e-mail address for Let's Encrypt: The reason is in the log of the agent.", "the files of the panel: The agent has started")
+	if n := strings.Count(page.text(), "could not be checked"); n != 1 {
+		t.Errorf("said %d times", n)
+	}
+	p.files.Notes = []string{"x"}
+	if text := p.get("/").text(); strings.Contains(text, "earlier version of the panel") {
+		t.Errorf("%s", text)
+	}
 }

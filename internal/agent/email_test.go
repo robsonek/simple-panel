@@ -56,7 +56,7 @@ func TestTheEmailForLetsEncryptCanChange(t *testing.T) {
 	}
 	s.write(letsencryptDir+"/accounts/acme-v02.api.letsencrypt.org/directory/abc/regr.json", "{}")
 	refuse = "An unexpected error occurred: Connection refused"
-	if err := change("newer@example.com"); err == nil || !strings.Contains(err.Error(), "still has the previous one") || !strings.Contains(err.Error(), "cannot reach Let's Encrypt") || saved() != "newer@example.com" {
+	if err := change("newer@example.com"); err == nil || !strings.Contains(err.Error(), "it is not certain that the account at Let's Encrypt has it") || !strings.Contains(err.Error(), "cannot reach Let's Encrypt") || saved() != "newer@example.com" {
 		t.Errorf("without an answer: %v, %q", err, saved())
 	}
 	// The record has it already, but the account does not.

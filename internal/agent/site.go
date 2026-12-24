@@ -321,7 +321,11 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	}
 	a.prepareSSH(ctx, spec.User.String(), p)
 	if err := a.repairSSH(ctx, spec.User.String(), uid, p); err != nil {
-		return struct{}{}, rpc.Failed("cannot repair the SSH access of the site, apply it again", err)
+		message := "cannot repair the SSH access of the site, apply it again"
+		if reported, ok := errors.AsType[*rpc.Error](err); ok {
+			message = "cannot repair the SSH access of the site: " + reported.Message
+		}
+		return struct{}{}, rpc.Failed(message, err)
 	}
 	if err := a.ensureSiteDirs(spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot create the directories of the site", err)

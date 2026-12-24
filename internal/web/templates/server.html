@@ -154,7 +154,7 @@
   </div>
 </section>
 {{- end}}
-{{with .Files}}{{if or .Changed .Problems -}}
+{{with .Files}}{{if or .Changed .Problems .Notes -}}
 <section class="card form-card mb-3" aria-labelledby="files-title">
   <div class="card-body">
     <h2 id="files-title">Files of the panel</h2>

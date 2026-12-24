@@ -55,8 +55,7 @@ const (
 // health is what the panel knows about the server right now. What is nil is not known.
 type health struct {
 	Warnings  []warning
-	Unchecked []string // what could not be checked
-	Reason    string   // why
+	Unchecked []unchecked
 
 	Sites        []store.Site
 	Server       *api.ServerStatus
@@ -66,6 +65,25 @@ type health struct {
 	Certificates *api.TLSList
 	Files        *api.FileList
 }
+
+// unchecked is what could not be checked for the same reason.
+type unchecked struct {
+	What   []string
+	Reason string
+}
+
+func (h *health) cannotCheck(what, reason string) {
+	for i := range h.Unchecked {
+		if h.Unchecked[i].Reason == reason {
+			h.Unchecked[i].What = append(h.Unchecked[i].What, what)
+			return
+		}
+	}
+	h.Unchecked = append(h.Unchecked, unchecked{[]string{what}, reason})
+}
+
+// inAgentLog is the reason if the agent has none for the page.
+const inAgentLog = "The reason is in the log of the agent."
 
 // ask has the agent answer something in the background. target stays nil without an answer.
 func ask[Resp any](ctx context.Context, s *server, all *sync.WaitGroup, op string, req any, target **Resp, problem *error) {
@@ -97,22 +115,18 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	all.Wait()
 	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel"} {
 		if problems[i] != nil {
-			h.Unchecked = append(h.Unchecked, name)
-			h.Reason = agentProblem(problems[i])
+			h.cannotCheck(name, agentProblem(problems[i]))
 		}
 	}
 	if h.Server != nil && len(h.Server.Disks) == 0 {
-		h.Unchecked = append(h.Unchecked, "the disks")
-		h.Reason = "The reason is in the log of the agent."
+		h.cannotCheck("the disks", inAgentLog)
 	}
 
 	if h.Server != nil && h.Server.EmailUnknown {
-		h.Unchecked = append(h.Unchecked, "the e-mail address for Let's Encrypt")
-		h.Reason = "The reason is in the log of the agent."
+		h.cannotCheck("the e-mail address for Let's Encrypt", inAgentLog)
 	}
 	if h.Files != nil && h.Files.Looking {
-		h.Unchecked = append(h.Unchecked, "the files of the panel")
-		h.Reason = "The agent has only just started, and is still writing those of this version."
+		h.cannotCheck("the files of the panel", "The agent has started and has not looked at all of them yet.")
 	}
 
 	h.aboutServices()
@@ -394,7 +408,7 @@ func (h *health) aboutUpdates(now time.Time) {
 func (h *health) aboutEmail() {
 	if h.Server != nil && h.Server.EmailPending {
 		h.warn(warning{Kind: "warning", Path: "/server", Section: emailSection, Title: "Let's Encrypt may still have the earlier e-mail address",
-			Text: "The panel has " + h.Server.Email + ", but the account at Let's Encrypt has not got that yet, or it is not known. If no job is about it right now, change the address again. The last job says what was in the way."})
+			Text: "The panel has " + h.Server.Email + ", but the account at Let's Encrypt has not got that yet, or it is not known. If no job is about it right now, change the address again. The last attempt says what was in the way."})
 	}
 }
 
@@ -405,6 +419,13 @@ func (h *health) aboutFiles() {
 	if len(h.Files.Problems) > 0 {
 		h.warn(warning{Kind: "warning", Path: "/server", Section: filesSection, Title: "Some files are still those of an earlier version of the panel",
 			Text: "They could not be brought up to date, so what is new in them does not work yet. The panel tries again by itself. " + sentenceEnd(strings.Join(h.Files.Problems, "; "))})
+	}
+	if len(h.Files.Notes) > 0 {
+		var text []string
+		for _, note := range h.Files.Notes {
+			text = append(text, sentenceEnd(note))
+		}
+		h.warn(warning{Kind: "warning", Path: "/server", Section: filesSection, Title: "Something about the files of the panel is not as it should be", Text: strings.Join(text, " ")})
 	}
 	if len(h.Files.Changed) > 0 {
 		var paths []string

@@ -507,21 +507,21 @@ func TestThePageSaysWhatIsNotKnownAboutTheFiles(t *testing.T) {
 		}
 		return ssh(c)
 	}
-	if list := s.listed(); len(list.Changed) > 0 || len(list.Problems) != 1 || !strings.Contains(list.Problems[0], jailConf) {
+	if list := s.listed(); len(list.Changed)+len(list.Problems) > 0 || len(list.Notes) != 1 || !strings.Contains(list.Notes[0], jailConf) || !strings.Contains(list.Notes[0], "sudo simple-panel setup") {
 		t.Errorf("jails without the port of SSH: %+v", list)
 	}
-	if !s.RenewFiles(t.Context()) || len(s.listed().Problems) > 0 {
+	if !s.RenewFiles(t.Context()) || len(s.listed().Notes) > 0 {
 		t.Errorf("the next look: %+v", s.listed())
 	}
 	// The settings of the kernel are no file, and somebody can have changed them since.
 	s.write(ptraceScope, "0\n")
-	if list := s.listed(); len(list.Problems) != 1 || !strings.Contains(list.Problems[0], "kernel.yama.ptrace_scope is 0") {
+	if list := s.listed(); len(list.Problems) > 0 || len(list.Notes) != 1 || !strings.Contains(list.Notes[0], "kernel.yama.ptrace_scope is 0") {
 		t.Errorf("the kernel: %+v", list)
 	}
 	s.write(ptraceScope, "1\n")
 	// Nobody can say anything about a site.
 	s.write(specPath(shop.Domain), "{")
-	if list := s.listed(); len(list.Problems) != 1 || !strings.Contains(list.Problems[0], specPath(shop.Domain)) {
+	if list := s.listed(); len(list.Problems) > 0 || len(list.Notes) != 1 || !strings.Contains(list.Notes[0], specPath(shop.Domain)) {
 		t.Errorf("a record that nobody can read: %+v", list)
 	}
 }
@@ -540,6 +540,23 @@ func TestAProblemWithoutAFileIsShown(t *testing.T) {
 	}
 }
 
+// One problem is solved, and the other one is not, whichever of them has a file that shows it.
+func TestAProblemDoesNotHideAnother(t *testing.T) {
+	s := installed(t)
+	s.mustRemove(siteLogDir)
+	s.write(siteLogDir, "")
+	jails := s.read(jailConf)
+	s.outdate(jailConf)
+	s.fail["fail2ban-client --test"] = "no"
+	if s.RenewFiles(t.Context()) || len(s.listed().Problems) != 2 {
+		t.Fatalf("%+v", s.listed())
+	}
+	s.writeAsPanel(jailConf, jails)
+	if problems := s.listed().Problems; len(problems) != 1 || !strings.HasPrefix(problems[0], "nginx: ") {
+		t.Errorf("with the right jails: %q", problems)
+	}
+}
+
 // A look that ends in the middle has found out nothing.
 func TestAPanicWhileFilesAreWrittenIsShown(t *testing.T) {
 	s := installed(t)
@@ -550,7 +567,7 @@ func TestAPanicWhileFilesAreWrittenIsShown(t *testing.T) {
 	s.ssh = func(sysruntest.Call) (sysrun.Result, error) {
 		return sysrun.Result{Stdout: "port 22\nlistenaddress 0.0.0.0:22\n"}, nil
 	}
-	if list := s.listed(); !strings.Contains(strings.Join(list.Problems, " "), "journalctl -u simple-panel-agent") {
+	if list := s.listed(); !strings.Contains(strings.Join(list.Notes, " "), "journalctl -u simple-panel-agent") {
 		t.Errorf("%+v", list)
 	}
 }

@@ -533,9 +533,19 @@ func (a *Agent) sayStillOpen(ctx context.Context, deleted []api.FirewallRule, fi
 		p("Whether another rule still opens a port that was closed is not known, because the firewall does not show its rules")
 		return
 	}
+	active, incoming, err := a.firewallMode(ctx)
+	if err != nil {
+		slog.Warn("cannot read the state of the firewall", "error", err)
+		p("Whether the firewall is on is not known, and without it every port can be reached")
+		return
+	}
 	entries := present.Entries()
 	for _, r := range deleted {
 		if _, ok := fixedPort(fixed, r); ok {
+			continue
+		}
+		if !active {
+			p(fmt.Sprintf("The firewall is off, so port %s/%s can still be reached, whatever the rules say. To turn it on, run on the server: sudo simple-panel setup", r.Port, r.Proto))
 			continue
 		}
 		if _, certain := api.ClosedBy(entries, r); certain {
@@ -544,18 +554,34 @@ func (a *Agent) sayStillOpen(ctx context.Context, deleted []api.FirewallRule, fi
 		if i := slices.IndexFunc(entries, func(e api.FirewallEntry) bool { return e.Opens() && e.Overlaps(r) }); i >= 0 {
 			p(fmt.Sprintf("Port %s/%s can still be reached, at least by some, because of another rule: %s", r.Port, r.Proto, entries[i].Text))
 		}
+		if incoming == "allow" {
+			p(fmt.Sprintf("The firewall lets in every connection that no rule is about, so port %s/%s can still be reached. To change that, run on the server: sudo ufw default deny incoming", r.Port, r.Proto))
+		}
 	}
+}
+
+// firewallMode reports whether the firewall is on, and what it does with incoming connections that
+// no rule is about: see api.FirewallStatus.
+func (a *Agent) firewallMode(ctx context.Context) (active bool, incoming string, err error) {
+	state, err := a.ufw(ctx, "status", "verbose")
+	if err != nil {
+		return false, "", rpc.Failed("cannot read the state of the firewall", err)
+	}
+	for line := range strings.Lines(state) {
+		line = strings.TrimSpace(line)
+		active = active || line == "Status: active"
+		if policies, ok := strings.CutPrefix(line, "Default: "); ok {
+			incoming, _, _ = strings.Cut(policies, " (incoming)")
+		}
+	}
+	return active, incoming, nil
 }
 
 // notInKernel returns those rules of the panel about which the kernel and the files of ufw
 // do not agree. If the firewall is off, the kernel has none.
 func (a *Agent) notInKernel(ctx context.Context, rules []api.FirewallRule) ([]string, error) {
-	state, err := a.ufw(ctx, "status", "verbose")
-	if err != nil {
-		return nil, rpc.Failed("cannot read the state of the firewall", err)
-	}
-	if !strings.Contains(state, "Status: active\n") {
-		return nil, nil
+	if active, _, err := a.firewallMode(ctx); err != nil || !active {
+		return nil, err
 	}
 	present, err := a.ufwRules(ctx)
 	if err != nil {
@@ -581,18 +607,8 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, _ rpc.Progress) 
 	if status.Installed, err = a.exists(ufwProgram); err != nil || !status.Installed {
 		return status, err
 	}
-	state, err := a.ufw(ctx, "status", "verbose")
-	if err != nil {
-		return status, rpc.Failed("cannot read the state of the firewall", err)
-	}
-	for line := range strings.Lines(state) {
-		line = strings.TrimSpace(line)
-		if line == "Status: active" {
-			status.Active = true
-		}
-		if policies, ok := strings.CutPrefix(line, "Default: "); ok {
-			status.Incoming, _, _ = strings.Cut(policies, " (incoming)")
-		}
+	if status.Active, status.Incoming, err = a.firewallMode(ctx); err != nil {
+		return status, err
 	}
 	rules, err := a.ufwRules(ctx)
 	if err != nil {
