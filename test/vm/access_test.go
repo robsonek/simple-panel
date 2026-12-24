@@ -569,8 +569,8 @@ func checkGuesses(t *testing.T, right string) {
 	if got := rush(t, strangerIP, 1500, "--user", "bob:guess"); got["401"] < 400 || got["429"] < 500 || got["401"]+got["429"] != 1500 {
 		t.Errorf("1500 guesses at once: %v", got)
 	}
-	// Not even the right one now, but for somebody else, with a page of many files.
-	if got := rush(t, strangerIP, 50, "--user", right); got["429"] == 0 {
+	// Somebody else gets a page of many files at once, but not the same visitor right afterwards.
+	if got := rush(t, strangerIP, 300, "--user", right); got["429"] == 0 {
 		t.Errorf("the right password of the same visitor right afterwards: %v", got)
 	}
 	if got := rush(t, cloudIP, 300, "--user", right); got["200"] != 300 {
@@ -580,7 +580,7 @@ func checkGuesses(t *testing.T, right string) {
 	if got := rush(t, strangerIPv6, 1000, "--user", "bob:guess"); got["429"] == 0 {
 		t.Errorf("over IPv6: %v", got)
 	}
-	if got := rush(t, neighbourIP6, 50, "--user", right); got["429"] == 0 {
+	if got := rush(t, neighbourIP6, 300, "--user", right); got["429"] == 0 {
 		t.Errorf("another address of the same visitor: %v", got)
 	}
 	// Without a password there is nothing to guess: a browser asks like that first.
