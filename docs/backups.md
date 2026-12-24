@@ -65,6 +65,15 @@ The panel can start backups, change how often they run and restore one of a site
 
 Any provider with an S3 interface works. You need a bucket, which must exist, and an access key that may read, write and delete in it. Use a bucket or at least a directory (prefix) of its own for each server: two servers must never share one.
 
+**A copy of the server uses the same place as the original.** If you make a second server from an image or a snapshot of your provider, for example to try something, both save under the same names every night, and each takes the locks of the other for its own. So first of all, before the first night, run this on the copy:
+
+```sh
+sudo systemctl disable --now simple-panel-backup.timer
+sudo mv /etc/simple-panel/backup/remote.json /root/
+```
+
+If the copy is to have remote backups as well, run `sudo simple-panel backup setup` there with a directory of its own. The first command also turns off the backups on the copy itself; `sudo systemctl enable --now simple-panel-backup.timer` turns them on again.
+
 ```sh
 sudo simple-panel backup setup
 ```
