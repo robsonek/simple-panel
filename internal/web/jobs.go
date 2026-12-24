@@ -33,6 +33,7 @@ type jobView struct {
 	NoAgent  bool        // the job is waiting for the agent
 	Site     *store.Site // whose last job this is, once it has ended
 	TLSSite  *store.Site // whose certificate it was about, once it has ended
+	DBSite   *store.Site // whose database it was about, once it has ended
 	Seen     string      // changes whenever there is something new to show
 	Fragment bool        // the block replaces an earlier one
 }
@@ -68,6 +69,9 @@ func (s *server) jobView(r *http.Request) (jobView, error) {
 			return jobView{}, err
 		}
 		if view.TLSSite, err = s.certificateOf(r.Context(), job); err != nil {
+			return jobView{}, err
+		}
+		if view.DBSite, err = s.databaseOf(r.Context(), job); err != nil {
 			return jobView{}, err
 		}
 	}

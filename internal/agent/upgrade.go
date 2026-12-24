@@ -540,7 +540,7 @@ var pluginLibrary = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*\.so$`)
 // can install them with SQL, and then the test, which does not read that table, would not
 // know their settings. One whose file is gone is left out: the start would do that, too.
 func (a *Agent) mariadbPlugins(ctx context.Context) []string {
-	res, err := a.run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/mariadb", Args: []string{
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: mariadbClient, Args: []string{
 		"--no-defaults", "--batch", "--skip-column-names", "--connect-timeout=5",
 		"--execute=SELECT DISTINCT PLUGIN_LIBRARY, @@plugin_dir FROM information_schema.PLUGINS WHERE PLUGIN_LIBRARY IS NOT NULL",
 	}})

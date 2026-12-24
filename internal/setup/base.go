@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 )
@@ -14,7 +15,7 @@ import (
 // defaultPHP is the version that new sites get.
 const defaultPHP = "8.4"
 
-const mariadbConf = "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf"
+const mariadbConf = agent.MariaDBConf
 
 // repositories are those of upstream projects that the server gets packages from.
 var repositories = []apt.Repo{apt.Sury, apt.Nginx, apt.MariaDB}
@@ -139,7 +140,7 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	if err := os.MkdirAll(s.at("/etc/mysql/mariadb.conf.d"), 0o755); err != nil {
 		return err
 	}
-	due, err := s.put("mariadb", map[string][]byte{mariadbConf: render("mariadb.cnf", nil)})
+	due, err := s.put("mariadb", map[string][]byte{mariadbConf: []byte(agent.MariaDBOptions)})
 	if err != nil {
 		return err
 	}

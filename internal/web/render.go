@@ -18,6 +18,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -52,21 +53,24 @@ type pages map[string]*template.Template
 
 func loadPages(static *staticFiles) pages {
 	shared := template.Must(template.New("").Funcs(template.FuncMap{
-		"static":      static.url,
-		"menu":        func() any { return menu },
-		"current":     func(path, page, section string) bool { return path == page || strings.HasPrefix(path, section) },
-		"args":        args,
-		"status":      statusOf,
-		"siteStatus":  siteStatusOf,
-		"siteKinds":   func() []siteKind { return siteKinds },
-		"siteTabs":    func() any { return siteTabs },
-		"kindOf":      kindOf,
-		"datetime":    func(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") },
-		"clock":       func(t time.Time) string { return t.UTC().Format("15:04:05") },
-		"machine":     func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
-		"minPassword": func() int { return auth.MinPassword },
-		"codeField":   func() string { return codeField },
-		"backField":   func() string { return backField },
+		"static":         static.url,
+		"menu":           func() any { return menu },
+		"current":        func(path, page, section string) bool { return path == page || strings.HasPrefix(path, section) },
+		"args":           args,
+		"status":         statusOf,
+		"siteStatus":     siteStatusOf,
+		"siteKinds":      func() []siteKind { return siteKinds },
+		"siteTabs":       func() any { return siteTabs },
+		"kindOf":         kindOf,
+		"datetime":       func(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") },
+		"clock":          func(t time.Time) string { return t.UTC().Format("15:04:05") },
+		"machine":        func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
+		"minPassword":    func() int { return auth.MinPassword },
+		"size":           humanSize,
+		"databaseChoice": databaseChoice,
+		"maxDBName":      func() int { return ident.MaxDBName },
+		"codeField":      func() string { return codeField },
+		"backField":      func() string { return backField },
 	}).ParseFS(files, sharedTemplates...))
 
 	all := pages{}

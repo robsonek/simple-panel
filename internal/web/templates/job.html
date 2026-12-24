@@ -27,6 +27,7 @@
     </dl>
     {{with .Site}}<p class="job-next"><a class="btn btn-primary" href="/sites/{{.ID}}">Go to {{.Spec.Domain}}</a></p>{{end}}
     {{with .TLSSite}}<p class="job-next"><a class="btn btn-primary" href="/sites/{{.ID}}/tls">Go to the certificate of {{.Spec.Domain}}</a></p>{{end}}
+    {{with .DBSite}}<p class="job-next"><a class="btn btn-primary" href="/sites/{{.ID}}/databases">Go to the databases of {{.Spec.Domain}}</a></p>{{end}}
     {{if and .PHP (not .Active)}}<p class="job-next"><a class="btn btn-primary" href="/php">Go to PHP</a></p>{{end}}
     {{if .DeletedSite}}<p class="job-next"><a class="btn btn-primary" href="/sites">Go to all sites</a></p>{{end}}
   </div>

@@ -228,8 +228,8 @@ func (s *Server) allowed(conn net.Conn) bool {
 }
 
 var (
-	errClientLeft   = Failed("the client left before the operation started", nil)
-	errStopping     = Failed("the agent is shutting down, the operation was not started", nil)
+	errClientLeft   = &Error{Code: CodeNotStarted, Message: "the client left before the operation started"}
+	errStopping     = &Error{Code: CodeNotStarted, Message: "the agent is shutting down, the operation was not started"}
 	errTrailingData = Invalid("unexpected data after the request")
 )
 

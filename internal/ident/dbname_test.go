@@ -6,7 +6,7 @@ import (
 )
 
 func TestParseDBName(t *testing.T) {
-	max48 := strings.Repeat("a", 48)
+	max48 := strings.Repeat("a", MaxDBName)
 	runParse(t, ParseDBName, []parseCase{
 		{"a", "a", true},
 		{"wp_site2", "wp_site2", true},

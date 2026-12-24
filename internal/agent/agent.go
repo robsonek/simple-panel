@@ -4,7 +4,7 @@
 //
 // A site consists of a system user, /var/www/<domain>, a virtual host of nginx
 // and, for PHP, an own PHP-FPM service. What was last applied is kept in
-// /etc/simple-panel/sites/<domain>.json.
+// /etc/simple-panel/sites/<domain>.json. A site can have databases in MariaDB.
 package agent
 
 import (
@@ -124,6 +124,10 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpPHPInstall, a.installPHP)
 	rpc.Handle(s, api.OpPHPRemove, a.removePHP)
 	rpc.HandleRead(s, api.OpServerStatus, a.serverStatus)
+	rpc.Handle(s, api.OpDBCreate, exclusivelyWithin(a, dbChangeWait, a.createDatabase))
+	rpc.Handle(s, api.OpDBDrop, exclusively(a, a.dropDatabase))
+	rpc.Handle(s, api.OpDBResetPassword, exclusivelyWithin(a, dbChangeWait, a.resetDatabasePassword))
+	rpc.HandleRead(s, api.OpDBList, a.listDatabases)
 }
 
 // begin notes that an operation on a site runs, until end is called. The server

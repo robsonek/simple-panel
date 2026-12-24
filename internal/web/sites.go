@@ -49,6 +49,7 @@ var siteTabs = []struct {
 	{"/settings", "Settings", "sites_settings", false},
 	{"/php", "PHP", "sites_php", true},
 	{"/tls", "Certificate", "sites_tls", false},
+	{"/databases", "Databases", "sites_databases", false},
 }
 
 // siteView is the data of a site's page.
@@ -103,6 +104,20 @@ func (s *server) siteOf(r *http.Request) (store.Site, error) {
 		return store.Site{}, missing
 	}
 	return site, err
+}
+
+// siteNamed returns the site with this domain, or nil if there is none.
+func (s *server) siteNamed(ctx context.Context, domain ident.Domain) (*store.Site, error) {
+	sites, err := s.Store.Sites(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, site := range sites {
+		if site.Spec.Domain == domain {
+			return &site, nil
+		}
+	}
+	return nil, nil // deleted since
 }
 
 // siteJob finishes a request that was to change a site with this job, with what
@@ -299,7 +314,7 @@ func (s *server) settingsOf(r *http.Request, site store.Site) siteSettings {
 
 func (s *server) renderSettings(w http.ResponseWriter, r *http.Request, status int, site store.Site, notice string, settings siteSettings) error {
 	settings.Locked = s.lockReason(r.Context(), site)
-	settings.Deletion = deletionOf(site)
+	settings.Deletion = s.deletionOf(r.Context(), site)
 	settings.NamePattern = `\s*` + regexp.QuoteMeta(site.Spec.Domain.String()) + `\s*`
 	return s.renderSite(w, r, status, "sites_settings", site, notice, settings)
 }
@@ -386,6 +401,9 @@ func (s *server) applySite(w http.ResponseWriter, r *http.Request) error {
 	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
 }
 
+// deletionField has what somebody has read about a deletion before he confirms it.
+const deletionField = "deletes"
+
 // prepareDeletion checks everything about a deletion except the code.
 func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	site, err := s.siteOf(r)
@@ -404,12 +422,35 @@ func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (descri
 		settings.DeleteError = fmt.Sprintf("Enter %s to delete this site.", name)
 		return "", false, s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", settings)
 	}
-	return deletionOf(site), true, nil
+	// A new database changes no version of the site, but nobody has read its name yet.
+	description = s.deletionOf(r.Context(), site)
+	if r.PostForm.Has(deletionField) && r.PostForm.Get(deletionField) != description {
+		settings := s.settingsOf(r, site)
+		settings.DeleteError = "What this deletes has changed since you have read it. Read it again, and then confirm it."
+		return "", false, s.renderSettings(w, r, http.StatusConflict, site, "", settings)
+	}
+	r.PostForm.Set(deletionField, description)
+	return description, true, nil
 }
 
-func deletionOf(site store.Site) string {
-	return fmt.Sprintf("This deletes the site %s with all files in %s, its logs and its system user. It cannot be undone.",
-		site.Spec.Domain, path.Join(api.WebDir, site.Spec.Domain.String()))
+// deletionOf says what the deletion of a site deletes.
+func (s *server) deletionOf(ctx context.Context, site store.Site) string {
+	what := "its logs and its system user"
+	list, err := callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
+	var names []string
+	for _, db := range list.Databases {
+		names = append(names, db.Name.String())
+	}
+	switch last := len(names) - 1; {
+	case err != nil:
+		what += ". Any databases it has are deleted too, but they cannot be listed right now"
+	case last == 0:
+		what = "its logs, its system user and its database " + names[0] + " with its user"
+	case last > 0:
+		what = "its logs, its system user and its databases " + strings.Join(names[:last], ", ") + " and " + names[last] + " with their users"
+	}
+	return fmt.Sprintf("This deletes the site %s with all files in %s, %s. It cannot be undone.",
+		site.Spec.Domain, path.Join(api.WebDir, site.Spec.Domain.String()), what)
 }
 
 // deleteSite runs after prepareDeletion and with a valid code.

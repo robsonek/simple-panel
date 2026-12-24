@@ -244,13 +244,22 @@ func TestMigrationNamesAreNumbered(t *testing.T) {
 func TestSchema(t *testing.T) {
 	s := openTemp(t)
 	for _, table := range []string{
-		"users", "recovery_codes", "sessions", "setup_tokens", "sites", "site_names", "databases",
+		"users", "recovery_codes", "sessions", "setup_tokens", "sites", "site_names",
 		"cron_jobs", "ssh_keys", "firewall_rules", "jobs", "job_log", "audit", "settings",
 	} {
 		var n int
 		if err := s.db.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+// Which databases there are is the agent's to record, and only its.
+func TestSchemaHasNoListOfDatabases(t *testing.T) {
+	s := openTemp(t)
+	var n int
+	if err := s.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE name LIKE 'databases%'").Scan(&n); err != nil || n != 0 {
+		t.Errorf("%d objects, %v", n, err)
 	}
 }
 

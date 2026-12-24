@@ -7,6 +7,7 @@ import (
 	"net"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
 )
@@ -97,5 +98,47 @@ func TestPing(t *testing.T) {
 	defer ln.Close()
 	if err := NewClient(path).Ping(t.Context()); err != nil {
 		t.Errorf("an agent that listens: %v", err)
+	}
+}
+
+// A client that has waited long enough learns whether the operation has started.
+func TestCallWithin(t *testing.T) {
+	s, _ := newTestServer()
+	running, release := make(chan struct{}, 10), make(chan struct{})
+	Handle(s, "write", func(_ context.Context, name string, _ Progress) (string, error) {
+		running <- struct{}{}
+		<-release
+		return name, nil
+	})
+	ln, path := listenUnix(t)
+	serve(t, s, ln)
+	c := NewClient(path)
+	start, stop := context.WithCancel(t.Context())
+	defer stop()
+	type outcome struct {
+		name string
+		err  error
+	}
+	first := make(chan outcome, 1)
+	go func() {
+		name, err := CallWithin[string, string](t.Context(), start, c, "write", "first", nil)
+		first <- outcome{name, err}
+	}()
+	<-running
+	stop() // it has started already
+
+	short, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	_, err := CallWithin[string, string](t.Context(), short, c, "write", "second", nil)
+	asError(t, err, CodeNotStarted)
+
+	close(release)
+	if got := <-first; got.name != "first" || got.err != nil {
+		t.Errorf("first = %q, %v", got.name, got.err)
+	}
+	select {
+	case <-running:
+		t.Error("the second operation started after the client had taken it back")
+	case <-time.After(50 * time.Millisecond):
 	}
 }

@@ -38,7 +38,7 @@ func TestMain(m *testing.M) {
 	}
 	for env, run := range map[string]func() error{
 		prepareWebEnv: prepareWeb,
-		devEnv:        func() error { return devMain(os.Getenv(devEnv)) },
+		devEnv:        func() error { return devCommand(os.Getenv(devEnv)) },
 		devLinkEnv:    devLinkMain,
 	} {
 		if os.Getenv(env) == "" {

@@ -380,6 +380,21 @@ fieldset + fieldset:not([hidden]) {
 	min-width: 0;
 }
 
+/* Databases */
+
+/* One click selects a value to copy. */
+.copyable {
+	font-size: 1rem;
+	overflow-wrap: anywhere;
+	user-select: all;
+}
+
+.commands {
+	margin: 0 0 0.75rem;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
 /* Lists */
 
 .list-title {

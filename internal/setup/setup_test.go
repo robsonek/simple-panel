@@ -414,6 +414,16 @@ func TestMariaDBMustOnlyListenLocally(t *testing.T) {
 	}
 }
 
+// Each database user may have 75 connections, which the default of 151 would
+// not survive twice.
+func TestMariaDBHasRoomForManyUsers(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	if conf := h.read(mariadbConf); !strings.Contains(conf, "\nmax_connections = 400\n") {
+		t.Errorf("%s: %s", mariadbConf, conf)
+	}
+}
+
 func TestRenderedFiles(t *testing.T) {
 	h := newHost(t)
 	h.mustSetup(answers())

@@ -60,6 +60,9 @@ func (a *Agent) deleteSite(ctx context.Context, ref api.SiteRef, p rpc.Progress)
 		{"Removing the site from nginx", func() error { return a.removeVhost(ctx, domain) }},
 		{"Stopping PHP", func() error { return a.removeFPM(ctx, user) }},
 		{"Ending the processes of the site", func() error { return a.killAll(ctx, acct.UID) }},
+		// Nothing of the site runs any more, and its data is still complete: a
+		// last backup belongs here, before the next two steps.
+		{"Deleting the databases of the site", func() error { return a.dropSiteDatabases(ctx, domain) }},
 		{"Deleting the files of the site", func() error { return a.removeTree(ctx, home) }},
 		{"Deleting the system user", func() error { return a.removeAccount(ctx, user) }},
 		// These belong to root, so the site could not put anything into them.
