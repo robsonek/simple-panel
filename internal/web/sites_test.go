@@ -1208,3 +1208,59 @@ func TestAChangeThatIsNotStoredIsAudited(t *testing.T) {
 		p.wantAudit("admin | " + tt.entry + " | " + clientIP + " | not queued")
 	}
 }
+
+// The agent knows which ports of the server the kernel gives to anybody.
+func TestTargetsThatTheServerRefuses(t *testing.T) {
+	const reason = "port 40000 of this server is taken by anybody"
+	p := signedIn(t)
+	silent := false
+	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
+		if op != api.OpSiteCheckTarget {
+			return nil, nil
+		}
+		if silent {
+			return nil, rpc.Failed("x", nil)
+		}
+		if strings.Contains(string(req), "40000") {
+			return api.TargetVerdict{Refusal: reason}, nil
+		}
+		return api.TargetVerdict{}, nil
+	})
+	res := p.createSite("domain", "a.example", "kind", "proxy", "proxy", "http://127.0.0.1:40000")
+	if res.StatusCode != 422 || res.errorAt("proxy") != "Port 40000 of this server is taken by anybody." || res.form("/sites").Get("proxy") != "http://127.0.0.1:40000" {
+		t.Errorf("new site: %d %q", res.StatusCode, res.errorAt("proxy"))
+	}
+	silent = true
+	if res := p.createSite("domain", "a.example", "kind", "proxy", "proxy", "http://127.0.0.1:40000"); res.StatusCode != 303 {
+		t.Fatalf("without an answer: %d %s", res.StatusCode, res.text())
+	}
+	silent = false
+	p.finish(store.JobSucceeded, "")
+
+	// It has the target now, whoever has accepted it, and can change everything else.
+	path := sitePath(p.site()) + "/settings"
+	if res := p.change(p.get(path), path, "aliases", "www.a.example"); res.StatusCode != 303 {
+		t.Errorf("another setting: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.change(p.get(path), path, "proxy", "https://127.0.0.1:40000"); res.StatusCode != 422 || res.errorAt("proxy") == "" {
+		t.Errorf("another target: %d %s", res.StatusCode, res.text())
+	}
+}
+
+// What the owner has to change himself is said although the site works.
+func TestOverviewShowsWarnings(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example")
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpSiteStatus {
+			return api.SiteState{Exists: true, Warnings: []string{"One <thing>.", "Another."}}, nil
+		}
+		return nil, nil
+	})
+	block := p.get(sitePath(site) + "/server")
+	wantText(t, "server", block, "In order, with a warning", "One <thing>.", "Another.")
+	if strings.Contains(block.body, "/apply") {
+		t.Error("applying the site again would not help")
+	}
+}

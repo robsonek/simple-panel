@@ -262,19 +262,25 @@ func isPublic(address netip.Addr) bool {
 // publicAddresses returns the addresses of this server that can be reached from
 // the internet. Behind NAT there are none.
 func publicAddresses() ([]netip.Addr, error) {
-	all, err := net.InterfaceAddrs()
+	all, err := allAddresses()
+	return slices.DeleteFunc(all, func(address netip.Addr) bool { return !isPublic(address) }), err
+}
+
+// allAddresses returns the addresses of this server, each once.
+func allAddresses() ([]netip.Addr, error) {
+	interfaces, err := net.InterfaceAddrs()
 	if err != nil {
 		return nil, err
 	}
-	var public []netip.Addr
-	for _, address := range all {
+	var all []netip.Addr
+	for _, address := range interfaces {
 		network, ok := address.(*net.IPNet)
 		if !ok {
 			continue
 		}
-		if ip, ok := netip.AddrFromSlice(network.IP); ok && isPublic(ip.Unmap()) && !slices.Contains(public, ip.Unmap()) {
-			public = append(public, ip.Unmap())
+		if ip, ok := netip.AddrFromSlice(network.IP); ok && !slices.Contains(all, ip.Unmap()) {
+			all = append(all, ip.Unmap())
 		}
 	}
-	return public, nil
+	return all, nil
 }

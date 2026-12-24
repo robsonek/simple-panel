@@ -275,14 +275,19 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	} else if problem != "" {
 		return struct{}{}, rpc.Conflict(problem)
 	}
+	present, err := a.loadSpec(specPath(spec.Domain))
+	if err != nil {
+		return struct{}{}, err
+	}
+	if err := a.refuseTarget(ctx, spec, present); err != nil {
+		return struct{}{}, err
+	}
 
 	if err := a.limitPtrace(); err != nil {
 		slog.Error("processes of the same user can attach to each other", "error", err)
 	}
 	a.GuardPorts()
-	if ok, err := a.exists(specPath(spec.Domain)); err != nil {
-		return struct{}{}, err
-	} else if own := a.ownDirectives(spec.Domain); !ok && own != "" {
+	if own := a.ownDirectives(spec.Domain); present == nil && own != "" {
 		p("nginx also uses the directives of your own in " + own + " for this site")
 	}
 
@@ -306,6 +311,9 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	}
 	if err := a.configure(ctx, spec, uid, p); err != nil {
 		return struct{}{}, err
+	}
+	if err := a.reserveTargets(ctx); err != nil {
+		slog.Error("cannot reserve the ports that proxies lead to", "error", err)
 	}
 	if err := a.followCron(ctx, spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
@@ -581,6 +589,11 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 		return state, err
 	} else if problem != "" && state.Attention == "" {
 		state.Attention = "The site cannot reach its target: " + problem + "."
+	}
+	if warning, err := a.looseTarget(ctx, *spec); err != nil {
+		return state, err
+	} else if warning != "" {
+		state.Warnings = append(state.Warnings, warning)
 	}
 	state.Drift, err = a.drift(ctx, *spec)
 	return state, err

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 const (
@@ -136,18 +137,22 @@ func prepareProbes(t *testing.T, a, b api.SiteSpec) (helper int) {
 func checkProbes(t *testing.T, where string, a, b api.SiteSpec, helper int, run func(command string) string) {
 	t.Helper()
 	forbidden, allowed := sandboxProbes(b, helper)
-	script := "exec 2>&1\nls /var/www\necho ===\ncat /proc/[0-9]*/cmdline | tr '\\0' ' '\n"
+	script := "exec 2>&1\nls /var/www\necho ===\nulimit -Sn; ulimit -Hn\necho ===\ncat /proc/[0-9]*/cmdline | tr '\\0' ' '\n"
 	for _, p := range append(slices.Clone(forbidden), allowed...) {
 		script += "echo ===; python3 " + probePath + " " + p + "\n"
 	}
 	put(t, a, "probes.sh", script)
 	out := strings.Split(run("bash /var/www/"+a.Domain.String()+"/probes.sh"), "===\n")
-	if len(out) != 2+len(forbidden)+len(allowed) {
+	if len(out) != 3+len(forbidden)+len(allowed) {
 		t.Fatalf("%s: %d answers: %q", where, len(out), out)
 	}
 	if got := strings.TrimSpace(out[0]); got != a.Domain.String() {
 		t.Errorf("%s: ls /var/www: %q", where, got)
 	}
+	if got := strings.Join(strings.Fields(out[1]), " "); got != "1024 16384" {
+		t.Errorf("%s: open files: %s", where, got)
+	}
+	out = out[1:]
 	if !strings.Contains(out[1], "cat /proc/") || strings.Contains(out[1], "sleep 1000") || strings.Contains(out[1], "systemd") {
 		t.Errorf("%s: other processes are visible: %s", where, out[1])
 	}
@@ -364,4 +369,103 @@ func TestOneVisitorCannotTakeAllConnections(t *testing.T) {
 	if n := open("127.0.0.8", 130); n != 0 { // as many as a browser sends at once
 		t.Errorf("%d requests of another visitor were refused", n)
 	}
+}
+
+// collectScript takes every port that the kernel gives to a program that asks for any, and
+// prints them.
+const collectScript = `
+import socket
+held = []
+while True:
+    s = socket.socket()
+    try:
+        s.bind(("127.0.0.1", 0))
+    except OSError:
+        break
+    held.append(s)
+print(*sorted(s.getsockname()[1] for s in held))
+`
+
+// The kernel gives ports of a range to whoever asks for any, also to a site. A proxy must not
+// lead to such a port, and one from before has it reserved.
+func TestProxyTargetsThatAnotherSiteCouldTake(t *testing.T) {
+	const kernelRange, reserved = "/proc/sys/net/ipv4/ip_local_port_range", "/proc/sys/net/ipv4/ip_local_reserved_ports"
+	set := func(path, value string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(value+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	get := func(path string) string {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(strings.Fields(string(data)), " ")
+	}
+	a := webServer(t)
+	usual := get(kernelRange)
+	if usual != "32768 60999" {
+		t.Errorf("the range is %s", usual)
+	}
+	proxy := func(name, target string) api.SiteSpec {
+		spec, to := phpSpec(t, name, "8.4"), parse(t, ident.ParseProxyTarget, target)
+		spec.Kind, spec.PHP, spec.PublicDir, spec.Proxy = api.KindProxy, nil, ident.PublicDir{}, &to
+		return spec
+	}
+	own := ""
+	addresses, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, address := range addresses {
+		if ip := address.(*net.IPNet).IP; !ip.IsLoopback() && ip.To4() != nil {
+			own = ip.String()
+		}
+	}
+	for _, target := range []string{"http://127.0.0.1:40000", "https://localhost:40000", "http://[::1]:60999", "http://" + own + ":32768"} {
+		if _, err := call[struct{}](t, api.OpSiteApply, proxy("refused.test", target)); err == nil || !strings.Contains(err.Error(), "a port below 32768") {
+			t.Errorf("%s: %v", target, err)
+		}
+		verdict, err := call[api.TargetVerdict](t, api.OpSiteCheckTarget, api.SiteTarget{Target: parse(t, ident.ParseProxyTarget, target)})
+		if err != nil || verdict.Refusal == "" {
+			t.Errorf("the form accepts %s: %+v, %v", target, verdict, err)
+		}
+	}
+	if exists("/var/www/refused.test")() {
+		t.Error("the refused site left something")
+	}
+
+	// From before there was a check, on a server whose owner has reserved something himself.
+	set(kernelRange, "50000 50010")
+	set(reserved, "7000-7003")
+	old, other := proxy("old.test", "http://127.0.0.1:40005"), phpSpec(t, "other.test", "8.4")
+	mustApply(t, old)
+	mustApply(t, other)
+	put(t, other, "public/shell.php", shell)
+	put(t, other, "collect.py", collectScript)
+	set(kernelRange, "40000 40010")
+	defer set(kernelRange, usual)
+	collect := func() string { return strings.TrimSpace(php(t, other, "python3 /var/www/other.test/collect.py")) }
+	if got := collect(); !strings.Contains(got, "40005") {
+		t.Errorf("without a reservation the other site gets %s, so this proves nothing", got)
+	}
+	a.signal(t, syscall.SIGTERM)
+	startAgent(t)
+	eventually(t, "the port is reserved", func() bool { return get(reserved) == "7000-7003,40005" })
+	if got := collect(); got != "40000 40001 40002 40003 40004 40006 40007 40008 40009 40010" {
+		t.Errorf("the other site gets %s", got)
+	}
+	if state := status(t, old); len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], "The panel has reserved it") || len(state.Drift) > 0 || state.Attention != "" {
+		t.Errorf("state %+v", state)
+	}
+	// The application itself asks for the very number.
+	ln, err := net.Listen("tcp", "127.0.0.1:40005")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.Close()
+	old.Aliases = []ident.Domain{parse(t, ident.ParseDomain, "www.old.test")}
+	mustApply(t, old)
 }

@@ -19,6 +19,10 @@ const (
 	// a secret, so it must never go through the job queue.
 	OpSiteHashPassword = "site.hash-password"
 
+	// OpSiteCheckTarget takes a SiteTarget and returns a TargetVerdict. OpSiteApply refuses
+	// the same targets, unless the site has the target already.
+	OpSiteCheckTarget = "site.check-target"
+
 	// OpSiteCloudflare takes a SiteRef and returns a CloudflareNames.
 	OpSiteCloudflare = "site.cloudflare"
 )

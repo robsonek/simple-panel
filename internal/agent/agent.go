@@ -89,8 +89,10 @@ type Agent struct {
 	// The internet and the clock for certificates, which tests replace.
 	lookup    func(ctx context.Context, name string) ([]netip.Addr, error)
 	addresses func() ([]netip.Addr, error) // of this server, the public ones
-	fetch     func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
-	now       func() time.Time
+	// interfaces returns all addresses of this server.
+	interfaces func() ([]netip.Addr, error)
+	fetch      func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
+	now        func() time.Time
 
 	// download returns what a URL answers, which tests replace.
 	download func(ctx context.Context, url string) (string, error)
@@ -124,7 +126,7 @@ type Agent struct {
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
 		run: r, guard: guardPorts, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
-		addresses: publicAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting,
+		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting,
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
 		owner: func(uid, gid int) (int, int) { return uid, gid },
 	}
@@ -139,6 +141,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpSiteDelete, exclusively(a, a.deleteSite))
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
 	rpc.HandleRead(s, api.OpSiteHashPassword, a.hashPassword)
+	rpc.HandleRead(s, api.OpSiteCheckTarget, a.checkTarget)
 	rpc.HandleRead(s, api.OpSiteCloudflare, a.cloudflareNames)
 	rpc.Handle(s, api.OpTLSIssue, exclusively(a, a.issueTLS))
 	rpc.Handle(s, api.OpTLSUpload, exclusively(a, a.uploadTLS))

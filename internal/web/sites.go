@@ -226,7 +226,7 @@ func (s *server) createSite(w http.ResponseWriter, r *http.Request) error {
 	form.New = true
 	s.offerPHP(r.Context(), &form)
 	spec := api.SiteSpec{Enabled: true, TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt}}
-	if !form.fill(&spec) {
+	if !form.fill(&spec) || !s.acceptTarget(r.Context(), &form, spec, nil) {
 		return s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}
 	title := "Create " + spec.Domain.String()
@@ -258,6 +258,7 @@ type serverState struct {
 	Label, Class string // as for the status of a job
 	Text         string
 	Drift        []string
+	Warnings     []string    // see api.SiteState
 	Repair       *store.Site // to apply again, nil if that would not help
 }
 
@@ -292,6 +293,9 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 	}
 	if !settled {
 		view.Repair = nil // the header says what to do
+	}
+	if view.Warnings = state.Warnings; len(view.Warnings) > 0 && view.Class == "status-green" {
+		view.Label, view.Class = view.Label+", with a warning", "status-orange"
 	}
 	return s.renderBlock(w, "sites_show", "server-state", view)
 }
@@ -382,7 +386,7 @@ func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.offerPHP(r.Context(), &form)
 	spec := site.Spec
-	if !form.fill(&spec) {
+	if !form.fill(&spec) || !s.acceptTarget(r.Context(), &form, spec, site.Spec.Proxy) {
 		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
 	}
 	title := "Change " + spec.Domain.String()
@@ -475,6 +479,21 @@ func (s *server) deleteSite(w http.ResponseWriter, r *http.Request) error {
 		return s.renderChangedSettings(w, r, nil)
 	}
 	return s.siteJob(w, r, api.OpSiteDelete, title, site, err)
+}
+
+// acceptTarget asks the agent whether a site can have the target of its spec, and notes at the
+// field of the form why not. present is the one that the site has, which can stay. Without an
+// answer the form is accepted: the agent looks again when it applies the site.
+func (s *server) acceptTarget(ctx context.Context, form *siteForm, spec api.SiteSpec, present *ident.ProxyTarget) bool {
+	if spec.Proxy == nil || present != nil && *present == *spec.Proxy {
+		return true
+	}
+	verdict, err := callAgent[api.TargetVerdict](ctx, s, api.OpSiteCheckTarget, api.SiteTarget{Target: *spec.Proxy})
+	if err != nil || verdict.Refusal == "" {
+		return true
+	}
+	form.Errors["proxy"] = sentence(errors.New(verdict.Refusal))
+	return false
 }
 
 // callAgent asks the agent something for a page, which must not wait for long.
