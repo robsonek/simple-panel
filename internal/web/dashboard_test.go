@@ -147,7 +147,7 @@ func TestTheDashboardWarns(t *testing.T) {
 			p.services.Services[1].State, p.services.Services[1].Since = api.ServiceStarting, p.time.Add(-11*time.Minute)
 		}, "/server", []string{"MariaDB does not come to the end of its start"}},
 		{"updates that are held back", func(p *serverPanel, _ store.Site) {
-			p.updates.Kept, p.updates.KeptSince = []string{"sudo"}, p.time.Add(-73*time.Hour)
+			p.updates.Kept, p.updates.Held, p.updates.KeptSince = []string{"mine", "sudo"}, []string{"mine"}, p.time.Add(-73*time.Hour)
 		}, "/server", []string{"Updates of sudo are held back", "since 20 Dec 2026"}},
 		{"PHP of a site", func(p *serverPanel, site store.Site) {
 			p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceFailed})

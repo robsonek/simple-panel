@@ -63,6 +63,7 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 	}
 	if status.Stale, err = sshd.Stale(ctx, a.run, a.at("/")); err != nil {
 		slog.Warn("cannot tell whether the SSH server has read its files", "error", err)
+		status.Unclear = true
 	}
 	server.SSH = status
 	return server, nil

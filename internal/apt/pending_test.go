@@ -75,6 +75,8 @@ func TestFindPending(t *testing.T) {
 			return answer(policy)
 		case dpkgQuery:
 			return answer("installed nginx\n")
+		case aptMark:
+			return answer("sudo\nother\n")
 		}
 		return answer(simulated)
 	}}
@@ -95,8 +97,8 @@ func TestFindPending(t *testing.T) {
 	if !slices.Equal(p.Updates, want) {
 		t.Errorf("updates:\n%+v\nwant\n%+v", p.Updates, want)
 	}
-	if !slices.Equal(p.Kept, []string{"sudo", "tar"}) {
-		t.Errorf("kept %q", p.Kept)
+	if !slices.Equal(p.Kept, []string{"sudo", "tar"}) || !slices.Equal(p.Held, []string{"sudo"}) || !slices.Equal(p.HeldBack(), []string{"tar"}) {
+		t.Errorf("kept %q, held %q", p.Kept, p.Held)
 	}
 	if !strings.Contains(calls[1], " -s ") || !strings.Contains(calls[1], "Debug::NoLocking=true") || !strings.HasPrefix(calls[2], aptCache+" policy -- nginx dbus ") {
 		t.Errorf("ran %q", calls)
@@ -613,5 +615,18 @@ func TestWhatAptSaysItIsGoingToDo(t *testing.T) {
 	}
 	if err := CheckPlan(strings.NewReader(head+real), t.TempDir()); err == nil {
 		t.Error("nobody has said what is allowed")
+	}
+}
+
+func TestWhatChangesPackages(t *testing.T) {
+	for line, want := range map[string]bool{
+		"/usr/bin/apt-get install -y -- x": true, "/usr/bin/apt-get --fix-broken install": true, "/usr/bin/apt-get remove -- x": true, "/usr/bin/dpkg --configure -a": true,
+		"/usr/bin/apt-get -s install x": false, "/usr/bin/apt-get install --download-only -- x": false, "/usr/bin/apt-get update": false, "/usr/bin/apt-get indextargets": false,
+		"/usr/bin/dpkg-query -W": false, "/usr/bin/apt-mark auto -- x": false,
+	} {
+		f := strings.Fields(line)
+		if got := Changes(sysrun.Cmd{Path: f[0], Args: f[1:]}); got != want {
+			t.Errorf("%s: %v", line, got)
+		}
 	}
 }

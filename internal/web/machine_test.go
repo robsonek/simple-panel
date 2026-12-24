@@ -34,12 +34,12 @@ func TestServerPage(t *testing.T) {
 		{Name: "nginx", From: "1.31", To: "1.32", Source: api.SourceNginx},
 		{Name: "own-tool", From: "1", To: "2", Source: api.SourceOther},
 	}
-	p.updates.Kept = []string{"sudo"}
+	p.updates.Kept, p.updates.Held = []string{"mine", "sudo"}, []string{"mine"}
 	p.updates.Left = []string{"linux-"}
 	page := p.get("/server")
 	wantText(t, "server", page, "0.42", "2 processors", "41%", "Running since",
 		"nginx", "All sites and this panel cannot be reached for a moment", "MariaDB", "fail2ban", "cron", "PHP of a.example",
-		"libc6", "2.41-1", "2.41-2", "linux-image-new", "new", "own-tool", "sudo", "linux-",
+		"libc6", "2.41-1", "2.41-2", "linux-image-new", "new", "own-tool", "mine, sudo", "apt-mark hold : mine", "linux-",
 		"Security updates of Debian", "always installed by themselves")
 	if strings.Contains(page.text(), "Restart needed") || strings.Contains(page.body, "SSH</") {
 		t.Errorf("%s", page.text())

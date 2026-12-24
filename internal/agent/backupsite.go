@@ -280,14 +280,29 @@ func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, leav
 	if err := os.MkdirAll(a.at(filepath.Join(dir, "databases")), 0o700); err != nil {
 		return nil, err
 	}
-	release, err := a.useMariaDB(ctx, siteLockWait)
+	// A site without databases does not have to wait for MariaDB.
+	dbs, err := a.loadDatabases()
 	if err != nil {
 		return nil, err
 	}
-	defer release()
-	record, databases, missing, err := a.collectRecord(ctx, domain)
-	if err != nil {
-		return nil, err
+	needed := len(dbs.of(domain)) > 0
+	var record *siteRecord
+	var databases []databaseRecord
+	for held := false; ; needed = true {
+		if needed {
+			release, err := a.useMariaDB(ctx, siteLockWait)
+			if err != nil {
+				return nil, err
+			}
+			defer release()
+			held = true
+		}
+		if record, databases, missing, err = a.collectRecord(ctx, domain); err != nil {
+			return nil, err
+		}
+		if held || len(databases)+len(missing) == 0 {
+			break // and not one that was created since
+		}
 	}
 	for i := range databases {
 		db := &databases[i]

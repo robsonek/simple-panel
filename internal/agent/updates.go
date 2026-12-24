@@ -244,7 +244,7 @@ func (a *Agent) noteWaiting(pending apt.Pending) error {
 			}
 			return since
 		}
-		record.Security, record.Kept = note(record.Security, security), note(record.Kept, pending.Kept)
+		record.Security, record.Kept = note(record.Security, security), note(record.Kept, pending.HeldBack())
 	})
 }
 
@@ -503,8 +503,8 @@ func (a *Agent) listUpdates(ctx context.Context, _ struct{}, _ rpc.Progress) (ap
 		slog.Error("cannot tell which updates are pending", "error", unknown)
 		list.Unknown = tail(unknown.Error())
 	}
-	list.Kept = pending.Kept
-	for _, name := range pending.Kept {
+	list.Kept, list.Held = pending.Kept, pending.Held
+	for _, name := range pending.HeldBack() {
 		since, ok := record.Kept[name]
 		if ok && a.now().Sub(since) > api.OverdueAfter && (list.KeptSince.IsZero() || since.Before(list.KeptSince)) {
 			list.KeptSince = since
@@ -891,11 +891,10 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 	for _, u := range chosen {
 		names = append(names, u.Name)
 	}
-	release, listed, err := a.sparesMariaDB(ctx, names, listed)
+	runner, listed, err := a.sparesMariaDB(ctx, names, listed)
 	if err != nil {
 		return err
 	}
-	release() // the download comes first
 	run.Updates = chosen
 	if err := a.saveUpdatesRun(run); err != nil {
 		return err
@@ -907,15 +906,10 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 			p(fmt.Sprintf("Update: %s from %s to %s", u.Name, u.From, u.To))
 		}
 	}
-	release = func() {}
-	err = a.packages.upgrade(ctx, a.run, p, chosen, listed, func(automatic []string) error {
-		if release, _, err = a.sparesMariaDB(ctx, names, nil); err != nil {
-			return err
-		}
+	err = a.packages.upgrade(ctx, runner, p, chosen, listed, func(automatic []string) error {
 		run.Automatic = automatic
 		return a.saveUpdatesRun(run)
 	})
-	release()
 	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
 		return rpc.Conflict("Nothing was installed, because these updates need others that were not chosen: " + versions(more.Updates) + ". " + again + ", and install them together")
 	}
@@ -952,17 +946,16 @@ func (a *Agent) finishPackages(ctx context.Context, sources []string, listed []a
 			names = append(names, u.Name)
 		}
 	}
-	release, listed, err := a.sparesMariaDB(ctx, names, listed)
+	runner, listed, err := a.sparesMariaDB(ctx, names, listed)
 	if err != nil {
 		return err
 	}
-	defer release()
 	if len(broken) > 0 {
 		p("Finishing what an earlier installation has left: " + strings.Join(broken, ", "))
 	} else {
 		p("Finishing what an earlier installation has left: the versions of some packages do not go together")
 	}
-	err = a.packages.finish(ctx, a.run, p, listed)
+	err = a.packages.finish(ctx, runner, p, listed)
 	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
 		return rpc.Conflict("An installation that was cut off is not finished yet, because that needs updates that were not chosen: " + versions(more.Updates) + ". The page Server lists them now: choose \"Finish the installation\" there")
 	}
@@ -970,32 +963,6 @@ func (a *Agent) finishPackages(ctx context.Context, sources []string, listed []a
 		return fmt.Errorf("an earlier installation cannot be finished: %w", err)
 	}
 	return nil
-}
-
-// sparesMariaDB keeps the packages of MariaDB from restarting it in the middle of a backup or a
-// restore. names are the packages that are worked on. If those of MariaDB are among them, nobody can
-// begin a backup or a restore that needs it until release is called, and if one is running, that is
-// an error. Otherwise those of MariaDB are not among allowed, which are the others of listed.
-func (a *Agent) sparesMariaDB(ctx context.Context, names []string, listed []apt.Update) (release func(), allowed []apt.Update, err error) {
-	of := func(name string) bool { return strings.HasPrefix(name, "mariadb-") }
-	if !slices.ContainsFunc(names, of) {
-		allowed = slices.DeleteFunc(slices.Clone(listed), func(u apt.Update) bool { return of(u.Name) })
-		return func() {}, allowed, nil
-	}
-	release, what, err := a.holdMariaDB(ctx)
-	if err == nil && what == "" {
-		what, err = a.backupWork(ctx)
-	}
-	if err == nil && what == "" {
-		return release, listed, nil
-	}
-	if release != nil {
-		release()
-	}
-	if err != nil {
-		return func() {}, nil, rpc.Failed("it cannot be told whether something needs MariaDB right now, so nothing was installed", err)
-	}
-	return func() {}, nil, rpc.Conflict("Nothing was installed, because " + what + ", which needs MariaDB, and its packages restart it. Try again once that has ended, or install the others alone")
 }
 
 func versions(updates []apt.Update) string {

@@ -52,6 +52,10 @@ func (a *Agent) installPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) 
 	if err != nil {
 		return struct{}{}, rpc.Failed("cannot find out what is installed of PHP "+version.String(), err)
 	}
+	runner, err := a.runnerForPHP(ctx)
+	if err != nil {
+		return struct{}{}, err
+	}
 	var broken []string
 	for _, name := range versionPackages(version) {
 		if apt.Broken(states[name]) {
@@ -60,12 +64,12 @@ func (a *Agent) installPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) 
 	}
 	if len(broken) > 0 {
 		p("Repairing " + strings.Join(broken, ", "))
-		if err := a.repair(ctx, a.run, p, broken...); err != nil {
+		if err := a.repair(ctx, runner, p, broken...); err != nil {
 			return struct{}{}, rpc.Failed(fmt.Sprintf("cannot repair PHP %s%s", version, aptErrors(err)), err)
 		}
 	}
 	p("Installing PHP " + version.String())
-	if err := a.install(ctx, a.run, p, apt.PHPPackages(version)...); err != nil {
+	if err := a.install(ctx, runner, p, apt.PHPPackages(version)...); err != nil {
 		return struct{}{}, rpc.Failed(fmt.Sprintf("cannot install PHP %s%s", version, aptErrors(err)), err)
 	}
 	p("PHP " + version.String() + " is installed")
@@ -122,8 +126,12 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %s still runs for %s, although their settings name another version: a change was interrupted. Apply them again first.",
 			version, listSites(sites)))
 	}
+	runner, err := a.runnerForPHP(ctx)
+	if err != nil {
+		return struct{}{}, err
+	}
 	p("Removing PHP " + version.String())
-	if err := a.removePackages(ctx, a.run, p, versionPackages(version)...); err != nil {
+	if err := a.removePackages(ctx, runner, p, versionPackages(version)...); err != nil {
 		failed := rpc.Failed(fmt.Sprintf("cannot remove PHP %s%s", version, aptErrors(err)), err)
 		if errors.Is(err, apt.ErrLocked) {
 			p("Waiting for another package operation to finish")

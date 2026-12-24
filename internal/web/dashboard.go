@@ -358,7 +358,8 @@ func (h *health) aboutUpdates(now time.Time) {
 		h.warn(w)
 	}
 	if !u.KeptSince.IsZero() {
-		add("warning", "Updates of "+some(u.Kept)+" are held back", "The first one has been waiting since "+u.KeptSince.UTC().Format("2 Jan 2006")+". Nobody installs them, not even if they are security updates, because somebody holds the package or because others would have to be removed for it. The page of the server says how to look at that.")
+		back := slices.DeleteFunc(slices.Clone(u.Kept), func(name string) bool { return slices.Contains(u.Held, name) })
+		add("warning", "Updates of "+some(back)+" are held back", "The first one has been waiting since "+u.KeptSince.UTC().Format("2 Jan 2006")+". Nobody installs them, not even if they are security updates, because they do not go together with what is installed, or others would have to be removed for them. The page of the server says how to look at that.")
 	}
 	for _, source := range u.Sources {
 		name := originName(source.Name)
