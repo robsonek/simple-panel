@@ -307,7 +307,7 @@ func TestSSHConfirm(t *testing.T) {
 	if err := os.WriteFile("/etc/ssh/elsewhere.conf", nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	output(t, "/usr/bin/systemctl", "reload", "ssh.service")
+	reloadSSH(t) // or sshd could read the new port of the next step already
 	moveSSH(t, key, port, 2022)
 }
 
