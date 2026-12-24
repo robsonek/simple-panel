@@ -36,23 +36,25 @@ func TestWhoGetsIn(t *testing.T) {
 		from      string // of a limited rule; "?" if it depends on more
 		profile   bool   // for everybody, but at which port?
 	}{
-		"ufw allow 22/tcp":                                  {everybody: true},
-		"ufw limit 22/tcp comment 'mine'":                   {everybody: true},
-		"ufw allow 22":                                      {everybody: true},
-		"ufw allow log 22/tcp":                              {everybody: true},
-		"ufw allow 20:30/tcp":                               {everybody: true},
-		"ufw allow 22,80/tcp":                               {everybody: true},
-		"ufw allow OpenSSH":                                 {profile: true},
-		"ufw allow 'My SSH'":                                {profile: true},
-		"ufw allow from 192.0.2.7 to any app 'My SSH'":      {from: "?"},
-		"ufw allow 22/udp":                                  {},
-		"ufw allow 2222/tcp":                                {},
-		"ufw allow 'Nginx Full'":                            {},
-		"ufw deny 22/tcp":                                   {},
-		"ufw deny from 192.0.2.7 to any port 22 proto tcp":  {},
-		"ufw allow out 22/tcp":                              {},
-		"ufw allow out on eth0 to any port 22":              {},
-		"ufw allow from 192.0.2.7 to any port 22 proto tcp": {from: "192.0.2.7/32"},
+		"ufw allow 22/tcp":                                              {everybody: true},
+		"ufw limit 22/tcp comment 'mine'":                               {everybody: true},
+		"ufw allow 22":                                                  {everybody: true},
+		"ufw allow log 22/tcp":                                          {everybody: true},
+		"ufw allow 20:30/tcp":                                           {everybody: true},
+		"ufw allow 22,80/tcp":                                           {everybody: true},
+		"ufw allow OpenSSH":                                             {profile: true},
+		"ufw allow 'My SSH'":                                            {profile: true},
+		"ufw allow from 192.0.2.7 to any app 'My SSH'":                  {from: "?"},
+		"ufw allow Remote":                                              {profile: true}, // which has port 22 too
+		"ufw allow from 192.0.2.7 to any app Remote":                    {from: "?"},
+		"ufw allow 22/udp":                                              {},
+		"ufw allow 2222/tcp":                                            {},
+		"ufw allow 'Nginx Full'":                                        {},
+		"ufw deny 22/tcp":                                               {},
+		"ufw deny from 192.0.2.7 to any port 22 proto tcp":              {},
+		"ufw allow out 22/tcp":                                          {},
+		"ufw allow out on eth0 to any port 22":                          {},
+		"ufw allow from 192.0.2.7 to any port 22 proto tcp":             {from: "192.0.2.7/32"},
 		"ufw limit from 192.0.2.7 to any port 22 proto tcp comment 'x'": {from: "192.0.2.7/32"},
 		"ufw allow from 2001:db8::/32 to any port 22":                   {from: "2001:db8::/32"},
 		"ufw allow from 10.0.0.0/8":                                     {from: "10.0.0.0/8"},
@@ -184,6 +186,32 @@ func TestSSHStaysOpenForSomeAddressesOnly(t *testing.T) {
 		}
 		if n := strings.Count(h.out.String(), `Only some addresses can reach SSH at port 22, because of your firewall rules: "ufw allow from 192.0.2.0/24 to any port 22 proto tcp"`); n != 2 {
 			t.Errorf("active %v: said %d times:\n%s", active, n, h.out)
+		}
+	}
+}
+
+// Nobody is connected who would notice.
+func TestTheConsoleIsToldWhatMayCloseSSH(t *testing.T) {
+	const (
+		mayClose   = `Your firewall rule "ufw deny OpenSSH" may keep people from SSH at port 22`
+		conditions = `The firewall opens port 22 only under conditions, because of your firewall rules: "ufw allow in on wg0 to any port 22"`
+	)
+	for rules, want := range map[string]string{
+		"ufw deny OpenSSH\nufw allow 22/tcp\n":    mayClose,
+		"ufw allow 22/tcp\nufw deny OpenSSH\n":    "",
+		"ufw deny from 192.0.2.7\nufw allow 22\n": "",
+		"ufw allow in on wg0 to any port 22\n":    conditions,
+		"ufw allow in on wg0\nufw limit 22/tcp\n": "",
+	} {
+		h := newHost(t)
+		h.write(ufw, "")
+		h.rules = strings.SplitAfter(strings.TrimSuffix(rules, "\n"), "\n")
+		h.rules[len(h.rules)-1] += "\n"
+		h.mustSetup(answers())
+		for _, text := range []string{mayClose, conditions} {
+			if got := strings.Contains(h.out.String(), text); got != (text == want) {
+				t.Errorf("%q: %v, want %q:\n%s", rules, got, want, h.out)
+			}
 		}
 	}
 }
