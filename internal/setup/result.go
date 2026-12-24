@@ -10,14 +10,33 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/sshd"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
+
+// Replaced by tests.
+var resultPause = 4 * time.Second
 
 // result looks at the server as it is after all steps and returns what is wrong with it.
 // It does not rely on what the steps have done or found: that they have ended without an
-// error is no proof. What somebody has turned off on purpose is not wrong, see wanted.
+// error is no proof. What the owner has changed after the setup is not wrong and goes into
+// s.named, see Run.
+//
+// A service that fails at its start is started again by systemd and runs for a moment each
+// time, so this looks at all of them twice.
 func (s *Setup) result(ctx context.Context) ([]string, error) {
+	services := slices.Concat([]service{nginxUnit, mariadbUnit, fail2banUnit}, panelUnits)
+	before := map[string]string{}
+	for _, u := range services {
+		state, err := s.unitState(ctx, u.unit)
+		if err != nil {
+			return nil, err
+		}
+		before[u.unit] = state.restarts
+	}
+	began := time.Now()
 	var problems []string
 	for _, check := range []func(context.Context) ([]string, error){
 		s.resultPackages, s.resultFirewall, s.resultAdmin, s.resultSSH, s.resultUpdates,
@@ -29,7 +48,35 @@ func (s *Setup) result(ctx context.Context) ([]string, error) {
 		}
 		problems = append(problems, found...)
 	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(resultPause - time.Since(began)):
+	}
+	for _, u := range services {
+		state, err := s.unitState(ctx, u.unit)
+		if err != nil {
+			return nil, err
+		}
+		if state.restarts != before[u.unit] {
+			problems = append(problems, fmt.Sprintf("%s fails and is started again all the time, so %s; look at \"journalctl -u %s\"", u.unit, u.without, u.unit))
+		} else if problem, err := s.unitProblem(ctx, u); err != nil {
+			return nil, err
+		} else if problem != "" && !slices.Contains(problems, problem) {
+			problems = append(problems, problem)
+		}
+	}
 	return problems, nil
+}
+
+// changed returns a problem before the end of the first setup, and otherwise names it as a
+// change of the owner.
+func (s *Setup) changed(key, text string) []string {
+	if !s.finished() {
+		return []string{text}
+	}
+	s.named[key] = text
+	return nil
 }
 
 // unitProblem says what is wrong with a unit, or returns "". One that somebody has turned
@@ -137,13 +184,14 @@ func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A rule of the owner that closes a port is named by the step.
 	for _, port := range ports {
-		if name := strconv.Itoa(port) + "/tcp"; !present.has(sshPurpose, name) {
+		if name := strconv.Itoa(port) + "/tcp"; !present.has(sshPurpose, name) && (present.port(name).closing == "" || !s.finished()) {
 			problems = append(problems, fmt.Sprintf("the firewall does not let in port %s of SSH", name))
 		}
 	}
 	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", panelPort + "/tcp"} {
-		if !present.has("", port) {
+		if !present.has("", port) && (present.port(port).closing == "" || !s.finished()) {
 			problems = append(problems, fmt.Sprintf("the firewall does not let everybody in at port %s", port))
 		}
 	}
@@ -157,15 +205,29 @@ func (s *Setup) resultAdmin(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	if user == nil {
-		return []string{fmt.Sprintf("the administrator %s does not exist any more", name)}, nil
+		return s.changed("admin", fmt.Sprintf("the administrator %s does not exist any more. The panel does not need him; make sure that somebody else can log in and use sudo", name)), nil
 	}
-	// The last rule counts, wherever it is.
 	out, err := s.command(ctx, "/usr/bin/sudo", "-n", "-l", "-U", name)
-	if err != nil || !regexp.MustCompile(`(?m)^\s*\(ALL : ALL\) NOPASSWD: ALL$`).MatchString(out) {
-		return []string{fmt.Sprintf("the administrator %s cannot use sudo for everything without a password: another file in /etc/sudoers.d takes that away, or /etc/sudoers does not read them", name)}, nil
+	var exit *sysrun.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		return nil, err
 	}
-	return nil, nil
+	// The last rule about a command counts, wherever it is.
+	last := ""
+	for line := range strings.Lines(out) {
+		if m := sudoRule.FindStringSubmatch(strings.TrimRight(line, "\n")); m != nil {
+			last = m[1]
+		}
+	}
+	if err == nil && strings.Contains(last, "NOPASSWD:") {
+		return nil, nil
+	}
+	return s.changed("sudo", fmt.Sprintf("the administrator %s cannot use sudo for everything without a password, because of what is in /etc/sudoers and /etc/sudoers.d. "+
+		"If you want that back: echo '%s ALL=(ALL:ALL) NOPASSWD: ALL' >%s && chmod 440 %s", name, name, sudoersPath, sudoersPath)), nil
 }
+
+// sudoRule is a rule in the output of "sudo -l" that is about all commands of all users.
+var sudoRule = regexp.MustCompile(`^\s+\(ALL(?: : ALL)?\) ((?:[A-Z_]+: )*)ALL$`)
 
 func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 	conf, err := sshd.Effective(ctx, s.run)
@@ -184,7 +246,7 @@ func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 		problems = append(problems, reason)
 	}
 	if !conf.ExposesAuthInfo {
-		problems = append(problems, "SSH does not tell a session how it was opened, which \"simple-panel ssh confirm\" needs")
+		problems = append(problems, s.changed("ssh ExposeAuthInfo", "another file in /etc/ssh turns ExposeAuthInfo off, so \"simple-panel ssh confirm\" cannot tell how a session was opened")...)
 	}
 	if s.record.SSHConfirmed && (conf.Passwords() || conf.Root) {
 		problems = append(problems, "SSH accepts passwords or logins of root, although \"simple-panel ssh confirm\" has turned that off")
@@ -207,8 +269,10 @@ func (s *Setup) resultUpdates(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	for _, setting := range []string{"APT::Periodic::Enable", "APT::Periodic::Update-Package-Lists", "APT::Periodic::Unattended-Upgrade"} {
-		if !strings.Contains(out, setting+` "1";`) {
-			problems = append(problems, fmt.Sprintf("there are no automatic security updates, because another file in /etc/apt/apt.conf.d sets %s", setting))
+		// A number of days, "12h" and "always" are other ways to turn it on.
+		m := regexp.MustCompile(`(?m)^` + setting + ` "([^"]*)";`).FindStringSubmatch(out)
+		if m == nil || m[1] == "" || strings.Trim(m[1], "0") == "" {
+			problems = append(problems, s.changed("updates "+setting, fmt.Sprintf("there are no automatic security updates, because /etc/apt/apt.conf or another file in /etc/apt/apt.conf.d turns %s off", setting))...)
 		}
 	}
 	return problems, nil
@@ -253,14 +317,17 @@ func (s *Setup) resultPHP(ctx context.Context) ([]string, error) {
 
 func (s *Setup) resultMariaDB(ctx context.Context) ([]string, error) {
 	problems, err := s.unitProblems(ctx, mariadbUnit)
-	if err != nil || len(problems) > 0 || s.turnedOff[mariadbUnit.unit] != "" {
+	if err != nil {
 		return problems, err
+	}
+	if err := s.onlyLocalMariaDB(); err != nil {
+		problems = append(problems, s.changed("mariadb address", err.Error()+". The firewall closes its port, unless you have opened it")...)
+	}
+	if len(problems) > 0 || s.named[mariadbUnit.unit] != "" {
+		return problems, nil
 	}
 	if err := s.askMariaDB(ctx); err != nil {
 		problems = append(problems, "MariaDB does not answer: "+err.Error())
-	}
-	if err := s.onlyLocalMariaDB(); err != nil {
-		problems = append(problems, err.Error())
 	}
 	return problems, nil
 }
@@ -274,6 +341,9 @@ func (s *Setup) resultPanel(ctx context.Context) ([]string, error) {
 		problems = append(problems, "the panel does not answer nginx: "+err.Error())
 	} else if status != 200 {
 		problems = append(problems, fmt.Sprintf("the panel answers nginx with status %d instead of 200; look at \"journalctl -u simple-panel\"", status))
+	}
+	if err := poll(ctx, func() error { return s.askAgent(ctx) }); err != nil {
+		problems = append(problems, "the agent does not answer the panel, which can therefore change nothing; look at \"journalctl -u simple-panel-agent\": "+err.Error())
 	}
 	gid, err := s.group(webGroup)
 	if err != nil {
@@ -300,6 +370,9 @@ func (s *Setup) fileProblem(path string, mode os.FileMode, gid int) string {
 	if err != nil {
 		return err.Error()
 	}
+	if s.finished() && !info.Mode().IsRegular() {
+		return "" // see panelFiles
+	}
 	uid, gid := s.owner(0, gid)
 	if st, ok := info.Sys().(*syscall.Stat_t); !ok || info.Mode() != mode || int(st.Uid) != uid || int(st.Gid) != gid {
 		return path + " has another owner or mode than it should have"
@@ -309,10 +382,14 @@ func (s *Setup) fileProblem(path string, mode os.FileMode, gid int) string {
 
 func (s *Setup) resultFail2ban(ctx context.Context) ([]string, error) {
 	problems, err := s.unitProblems(ctx, fail2banUnit)
-	if err != nil || len(problems) > 0 || s.turnedOff[fail2banUnit.unit] != "" {
+	if err != nil || len(problems) > 0 || s.named[fail2banUnit.unit] != "" {
 		return problems, err
 	}
-	for _, jail := range jails {
+	enabled, err := s.enabledJails(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, jail := range enabled {
 		if _, err := s.command(ctx, fail2banClient, "status", jail); err != nil {
 			problems = append(problems, fmt.Sprintf("fail2ban runs without the jail %s: %v", jail, err))
 		}

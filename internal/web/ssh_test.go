@@ -81,7 +81,7 @@ func TestABrokenSSHServerIsNotAnAgentThatIsSilent(t *testing.T) {
 	p := signedIn(t)
 	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
 		if op == api.OpServerStatus {
-			return nil, rpc.Failed("cannot read the configuration of the SSH server", errors.New("line 3: Bad configuration option"))
+			return api.ServerStatus{SSH: api.SSHStatus{Broken: true}}, nil
 		}
 		return nil, nil
 	})
@@ -91,6 +91,13 @@ func TestABrokenSSHServerIsNotAnAgentThatIsSilent(t *testing.T) {
 		if strings.Contains(page.text(), "the server agent does not answer") {
 			t.Error("the agent is blamed")
 		}
+	}
+	// Any other error says nothing about sshd, for example while the agent stops.
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) {
+		return nil, rpc.Failed("the agent is stopping", nil)
+	})
+	if text := p.get("/jobs").text(); !strings.Contains(text, "the server agent does not answer") || strings.Contains(text, "cannot read its configuration") {
+		t.Errorf("another error: %s", text)
 	}
 }
 

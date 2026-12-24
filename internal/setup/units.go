@@ -44,7 +44,10 @@ var (
 )
 
 // unitState is what systemd says about a unit.
-type unitState struct{ load, active, file string }
+type unitState struct {
+	load, active, sub, file string
+	restarts                string // how often systemd has started it again by itself
+}
 
 func (u unitState) masked() bool { return u.load == "masked" || strings.HasPrefix(u.file, "masked") }
 
@@ -52,12 +55,14 @@ func (u unitState) masked() bool { return u.load == "masked" || strings.HasPrefi
 // [Install] section have other states.
 func (u unitState) disabled() bool { return u.file == "disabled" || u.masked() }
 
+// running is false for a service that has failed and waits for its next start, which systemd
+// calls "activating" as well.
 func (u unitState) running() bool {
-	return u.active == "active" || u.active == "reloading" || u.active == "activating"
+	return u.active == "active" || u.active == "reloading" || u.active == "activating" && !strings.HasPrefix(u.sub, "auto-restart")
 }
 
 func (s *Setup) unitState(ctx context.Context, unit string) (unitState, error) {
-	out, err := s.command(ctx, systemctl, "show", "--property=LoadState,ActiveState,UnitFileState", unit)
+	out, err := s.command(ctx, systemctl, "show", "--property=LoadState,ActiveState,SubState,UnitFileState,NRestarts", unit)
 	if err != nil {
 		return unitState{}, err
 	}
@@ -66,7 +71,7 @@ func (s *Setup) unitState(ctx context.Context, unit string) (unitState, error) {
 		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
 		values[key] = value
 	}
-	return unitState{values["LoadState"], values["ActiveState"], values["UnitFileState"]}, nil
+	return unitState{values["LoadState"], values["ActiveState"], values["SubState"], values["UnitFileState"], values["NRestarts"]}, nil
 }
 
 // wanted makes a unit start with the system. on is false if somebody has turned it off
@@ -102,7 +107,7 @@ func (s *Setup) leaveOff(u service, state unitState) bool {
 	if state.masked() {
 		is, turnOn = "masked", "systemctl unmask "+u.unit+" && "+turnOn
 	}
-	s.turnedOff[u.unit] = fmt.Sprintf("%s is %s, so %s. To turn it on, run: %s", u.unit, is, u.without, turnOn)
+	s.named[u.unit] = fmt.Sprintf("%s is %s, so %s. To turn it on, run: %s", u.unit, is, u.without, turnOn)
 	return true
 }
 

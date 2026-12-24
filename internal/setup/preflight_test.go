@@ -165,6 +165,6 @@ func TestPreflightAcceptsItsOwnEarlierRun(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
-	reloadWait, pollDelay = 0, 0
+	reloadWait, pollDelay, resultPause = 0, 0, 0
 	os.Exit(m.Run())
 }

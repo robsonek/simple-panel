@@ -2,11 +2,9 @@ package web
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/rpc"
 )
 
 // sshPause is how long pages say that the SSH state is unknown, without asking
@@ -28,10 +26,6 @@ func (s *server) sshStatus(ctx context.Context) (status api.SSHStatus, unknown s
 		return api.SSHStatus{}, sshNoAgent
 	}
 	server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{})
-	var reported *rpc.Error
-	if errors.As(err, &reported) { // the agent works, and this is all that can go wrong there
-		return api.SSHStatus{}, sshBroken
-	}
 	if err != nil && ctx.Err() == nil { // not because the client has left
 		s.sshMu.Lock()
 		s.sshAskAfter = time.Now().Add(sshPause)
@@ -39,6 +33,9 @@ func (s *server) sshStatus(ctx context.Context) (status api.SSHStatus, unknown s
 	}
 	if err != nil {
 		return api.SSHStatus{}, sshNoAgent
+	}
+	if server.SSH.Broken {
+		return api.SSHStatus{}, sshBroken
 	}
 	return server.SSH, ""
 }

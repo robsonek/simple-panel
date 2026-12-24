@@ -37,19 +37,33 @@ func (s *Setup) Check(ctx context.Context) error {
 	if err, _ := s.keepSSHOpen(ctx); err != nil && !errors.As(err, new(errClosed)) {
 		reasons = append(reasons, "the firewall could not be told to let in every port of SSH: "+err.Error())
 	}
-	for _, check := range []func(context.Context) ([]string, error){
-		s.checkArchitecture, s.checkSystem, s.checkMemory, s.checkPanels, s.checkPackages, s.checkPorts, s.checkOtherFirewalls, s.checkFirewall, s.checkIPv6, s.checkNameServers, s.checkSSH, s.checkWhoIsConnected,
+	for _, check := range []struct {
+		look func(context.Context) ([]string, error)
+		// always: a later run must not go on either, because it could lock somebody out or
+		// work against another firewall. The others are about whether a server is suitable
+		// for the setup. After it they are what the owner has changed.
+		always bool
+	}{
+		{s.checkArchitecture, true}, {s.checkSystem, true}, {s.checkMemory, false}, {s.checkPanels, false}, {s.checkPackages, false},
+		{s.checkPorts, false}, {s.checkOtherFirewalls, true}, {s.checkFirewall, false}, {s.checkIPv6, false}, {s.checkNameServers, false},
+		{s.checkSSH, true}, {s.checkWhoIsConnected, true},
 	} {
-		found, err := check(ctx)
+		found, err := check.look(ctx)
 		if err != nil {
 			return err
 		}
-		reasons = append(reasons, found...)
+		if check.always || !s.finished() {
+			reasons = append(reasons, found...)
+			continue
+		}
+		for _, reason := range found {
+			s.named["server "+reason] = reason
+		}
 	}
 	if len(reasons) == 0 {
 		return nil
 	}
-	list := "\n  - " + strings.Join(reasons, "\n  - ")
+	list := "\n  - " + strings.Join(append(reasons, s.changes()...), "\n  - ")
 	if s.record != nil {
 		return fmt.Errorf("the setup cannot go on, for these reasons:%s", list)
 	}
@@ -218,7 +232,7 @@ func (s *Setup) checkOtherFirewalls(ctx context.Context) ([]string, error) {
 	var reasons []string
 	for _, name := range []string{"iptables-persistent", "netfilter-persistent"} {
 		if state := states[name]; state != "" && state != "not-installed" && state != "config-files" {
-			reasons = append(reasons, fmt.Sprintf("%s: the package %s is installed. Look at its rules with \"iptables-save\" and \"ip6tables-save\", run: apt-get remove iptables-persistent netfilter-persistent%s%s%s",
+			reasons = append(reasons, fmt.Sprintf("%s: the package %s is installed. Look at its rules with \"iptables-save\" and \"ip6tables-save\", run: netfilter-persistent flush && apt-get remove iptables-persistent netfilter-persistent%s%s%s",
 				why, name, install, reload, then))
 			break
 		}

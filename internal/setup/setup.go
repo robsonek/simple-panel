@@ -86,7 +86,8 @@ type Setup struct {
 	stepNow int
 	steps   []step
 
-	turnedOff   map[string]string // by the unit, what somebody has turned off on purpose
+	named       map[string]string // what the owner has changed, by a key: see Run
+	failed      []string          // steps of a later run that ended with an error
 	rulesLoaded bool              // the kernel has the rules of the firewall since this run
 
 	// Tests replace these.
@@ -112,7 +113,7 @@ type Setup struct {
 // it does.
 func New(r sysrun.Runner, out io.Writer) *Setup {
 	s := &Setup{
-		run: r, out: out, turnedOff: map[string]string{},
+		run: r, out: out, named: map[string]string{},
 		owner:       func(uid, gid int) (int, int) { return uid, gid },
 		ensureRepo:  apt.EnsureRepo,
 		install:     apt.Install,
@@ -174,19 +175,41 @@ func (s *Setup) Earlier() *Answers {
 }
 
 // Run does everything that remains to be done after Check. If it fails or is
-// interrupted, another run continues. On a server where it has finished, it
-// only repairs what is no longer as it should be.
+// interrupted, another run continues.
+//
+// The first run is strict: it ends at the first error, and only a server on which
+// everything is as it should be is ready. On a server where the setup has finished, a run
+// checks and repairs, and every step has to follow this:
+//
+//   - Look at what really runs, not only at files, and repair what is broken: a service
+//     that has stopped, a file that is damaged or gone, a rule that the kernel lacks.
+//   - Respect what the owner has changed on purpose, such as a service that is disabled or
+//     a setting in a file of his own. Do not change it back, but put it into s.named with
+//     what it means and how to undo it. Never take a right or a key as broken that he may
+//     have taken away.
+//   - Do not end at the first deviation. Whatever a step cannot do goes on the list, and
+//     the other steps still come: they may repair what is more urgent.
+//
+// Such a run ends with "ready, except for" what is in s.named. It ends with an error if
+// something stays broken, if the panel cannot work, or if the server is not protected as
+// the setup has promised.
 func (s *Setup) Run(ctx context.Context, answers Answers) error {
 	if err := s.accept(ctx, answers); err != nil {
 		return err
 	}
+	later := s.finished()
 	for _, step := range s.steps {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		s.begin(step.title)
 		if err := step.do(ctx); err != nil {
-			return fmt.Errorf("step %d of %d, %q: %w", s.stepNow, len(s.steps)+1, step.title, err)
+			err = fmt.Errorf("step %d of %d, %q: %w", s.stepNow, len(s.steps)+1, step.title, err)
+			if !later || ctx.Err() != nil || s.stepNow > len(s.steps) {
+				return err
+			}
+			s.note("This failed: " + err.Error())
+			s.failed = append(s.failed, err.Error())
 		}
 	}
 	return nil
