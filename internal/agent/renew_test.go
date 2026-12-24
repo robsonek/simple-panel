@@ -660,3 +660,23 @@ func TestFilesAreLookedAtAgainAndAgain(t *testing.T) {
 		<-ended
 	})
 }
+
+// Only the jail has ports. What is wrong with another file of fail2ban is something else.
+func TestTheSentenceAboutPortsIsOnlyAboutPorts(t *testing.T) {
+	filter := filterDir + "/" + GateJail + ".conf"
+	for name, change := range map[string]func(s *server){
+		"a filter of an earlier version": func(s *server) { s.outdate(filter) },
+		"the mode of a filter": func(s *server) {
+			if err := os.Chmod(s.at(filter), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a jail with something else": func(s *server) { s.outdate(jailConf) },
+	} {
+		s := installed(t)
+		change(s)
+		if notes := s.listed().Notes; len(notes) != 1 || strings.Contains(notes[0], "ports") || !strings.Contains(notes[0], "/etc/fail2ban/") {
+			t.Errorf("%s: %q", name, notes)
+		}
+	}
+}

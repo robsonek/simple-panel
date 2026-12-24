@@ -141,7 +141,10 @@ func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progre
 		if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
 			return rpc.Conflict("PHP " + version.String() + " was not installed, because apt also needs this for it: " + versions(more.Updates) + ". Install the updates on the page Server first, or finish there what was cut off, and then try this again")
 		}
-		if reported, ok := errors.AsType[*rpc.Error](err); ok { // something needs MariaDB by now
+		if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
+			return rpc.Conflict("PHP " + version.String() + " was not installed completely, " + needed.because())
+		}
+		if reported, ok := errors.AsType[*rpc.Error](err); ok {
 			return reported
 		}
 		return rpc.Failed(fmt.Sprintf("cannot install PHP %s%s", version, aptErrors(err)), err)
@@ -255,6 +258,12 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 	})
 	if reported, ok := errors.AsType[*rpc.Error](err); ok {
 		return struct{}{}, reported
+	}
+	if needed, ok := errors.AsType[mariaDBNeeded](err); ok {
+		return struct{}{}, rpc.Conflict("PHP " + version.String() + " was not removed completely, " + needed.because())
+	}
+	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
+		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %[1]s was not removed, because apt would also install this: %[2]s. Something that stays on this server needs one of them, or an installation was cut off, which the page Server can finish. To see what apt would do, run on the server: sudo apt-get -s remove php%[1]s-common", version, versions(more.Updates)))
 	}
 	if err != nil {
 		failed := rpc.Failed(fmt.Sprintf("cannot remove PHP %s%s", version, aptErrors(err)), err)

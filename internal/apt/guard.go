@@ -30,23 +30,29 @@ const (
 // guardDir has a directory for each run. Replaced by tests.
 var guardDir = "/run"
 
-// guarded has run start apt-get with these arguments so that it installs nothing but what is listed,
-// and what is there already in the same version. Otherwise nothing is changed, and the error is a
-// MoreNeededError.
-func (w *waiter) guarded(listed []Update, args []string, run func(args []string) error) error {
+// allowance is what an apt-get may do besides installing again what is there in the same version.
+type allowance struct {
+	Updates []Update // with their versions, new packages included
+	Removal bool     // it may remove packages
+}
+
+// guarded has run start apt-get with these arguments so that it does no more than is allowed.
+// Otherwise nothing is changed, and the error is a MoreNeededError. That is wrapped in nothing, which
+// tells it from one that run returns because something else has to be finished first.
+func (w *waiter) guarded(allowed allowance, args []string, run func(args []string) error) error {
 	dir, err := os.MkdirTemp(guardDir, "simple-panel-apt-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	data, err := json.Marshal(listed)
+	data, err := json.Marshal(allowed)
 	if err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dir, allowedFile), data, 0o600); err != nil {
 		return err
 	}
-	i := slices.Index(args, "install") + 1
+	i := slices.IndexFunc(args, func(arg string) bool { return arg == "install" || arg == "remove" }) + 1
 	args = slices.Insert(slices.Clone(args), i,
 		// apt puts this after those that it has in its files, and runs it with a shell.
 		"-o", "DPkg::Pre-Install-Pkgs::="+panelProgram+" hook packages "+dir,
@@ -81,15 +87,18 @@ func CheckPlan(in io.Reader, dir string) error {
 	if err != nil {
 		return err
 	}
-	var allowed []Update
+	var allowed allowance
 	if err := json.Unmarshal(data, &allowed); err != nil {
 		return err
 	}
-	plan, err := readPlan(in)
+	plan, removed, err := readPlan(in)
 	if err != nil {
 		return err
 	}
-	more, ok := errors.AsType[*MoreNeededError](onlyThese(plan, allowed))
+	if len(removed) > 0 && !allowed.Removal {
+		return fmt.Errorf("apt would remove %s", strings.Join(removed, ", "))
+	}
+	more, ok := errors.AsType[*MoreNeededError](onlyThese(plan, allowed.Updates))
 	if !ok {
 		return nil
 	}
@@ -99,12 +108,13 @@ func CheckPlan(in io.Reader, dir string) error {
 	return errors.Join(more, os.WriteFile(filepath.Join(dir, refusedFile), data, 0o600))
 }
 
-// readPlan returns the packages whose files apt is going to install.
-func readPlan(in io.Reader) (plan []Update, err error) {
+// readPlan returns the packages whose files apt is going to install, and the names of those that it is
+// going to remove.
+func readPlan(in io.Reader) (plan []Update, removed []string, err error) {
 	lines := bufio.NewScanner(in)
 	lines.Buffer(nil, 1<<20)
 	if !lines.Scan() || lines.Text() != "VERSION 3" {
-		return nil, errors.Join(errors.New("apt does not say what it is going to do"), lines.Err())
+		return nil, nil, errors.Join(errors.New("apt does not say what it is going to do"), lines.Err())
 	}
 	native := ""
 	for lines.Scan() && lines.Text() != "" { // its configuration
@@ -113,20 +123,21 @@ func readPlan(in io.Reader) (plan []Update, err error) {
 		}
 	}
 	if native == "" {
-		return nil, errors.New("apt does not say for which architecture this is")
+		return nil, nil, errors.New("apt does not say for which architecture this is")
 	}
 	for lines.Scan() {
 		// NAME OLD ARCHITECTURE MULTIARCH DIRECTION NEW ARCHITECTURE MULTIARCH FILE, with "-" for
 		// what there is not, and a word such as **CONFIGURE** instead of the file.
 		f := strings.SplitN(lines.Text(), " ", 9)
 		if len(f) != 9 {
-			return nil, fmt.Errorf("apt says %q", lines.Text())
+			return nil, nil, fmt.Errorf("apt says %q", lines.Text())
 		}
 		switch f[8] {
 		case "**CONFIGURE**": // which is there already, or has a line of its own
 			continue
 		case "**REMOVE**":
-			return nil, fmt.Errorf("apt would remove %s", f[0])
+			removed = append(removed, f[0])
+			continue
 		}
 		u := Update{Name: f[0], From: strings.TrimPrefix(f[1], "-"), To: f[5]}
 		if arch := f[6]; arch != native && arch != "all" {
@@ -134,5 +145,5 @@ func readPlan(in io.Reader) (plan []Update, err error) {
 		}
 		plan = append(plan, u)
 	}
-	return plan, lines.Err()
+	return plan, removed, lines.Err()
 }

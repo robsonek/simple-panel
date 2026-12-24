@@ -382,7 +382,7 @@ func TestPHPDoesNotRestartMariaDBDuringABackup(t *testing.T) {
 		_, err = r.Run(ctx, sysrun.Cmd{Path: "/usr/bin/apt-get", Args: []string{"install"}})
 		return fmt.Errorf("install: %w", err)
 	}
-	if _, err := s.installPHP(t.Context(), version, quiet); err == nil || !strings.Contains(err.Error(), "which needs MariaDB") {
+	if _, err := s.installPHP(t.Context(), version, quiet); err == nil || !strings.Contains(err.Error(), "MariaDB is needed right now") {
 		t.Errorf("a backup that began meanwhile: %v", err)
 	}
 	// Nothing of MariaDB is half installed, so nobody has to wait.
@@ -498,5 +498,48 @@ func TestARemovalSaysWhatIsWrong(t *testing.T) {
 	}
 	if _, err := s.removePHP(t.Context(), version, quiet); err == nil || strings.Contains(err.Error(), "is being removed already") {
 		t.Errorf("%v", err)
+	}
+}
+
+// Apt would install something else in the place of PHP, which nobody has asked for.
+func TestPHPIsNotReplacedByItsRemoval(t *testing.T) {
+	s := newServer(t)
+	f := fakePackages(s)
+	f.fail = fmt.Errorf("remove php8.5-common: %w", &apt.MoreNeededError{Updates: []apt.Update{{Name: "libapache2-mod-php8.4", To: "8.4.1"}}})
+	_, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), quiet)
+	wantError(t, err, rpc.CodeConflict, "libapache2-mod-php8.4 8.4.1")
+	wantError(t, err, rpc.CodeConflict, "sudo apt-get -s remove php8.5-common")
+}
+
+// Dpkg can have done some of it before something needs MariaDB, and advice about updates helps
+// nobody who installs PHP.
+func TestWhatIsSaidIfMariaDBIsNeeded(t *testing.T) {
+	s := newServer(t)
+	f := fakePackages(s)
+	f.broken = []string{"mariadb-server"}
+	s.install = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress, _ ...string) error {
+		_, err := r.Run(ctx, sysrun.Cmd{Path: "/usr/bin/dpkg", Args: []string{"--configure", "-a"}})
+		release, needed := s.useMariaDB(ctx, time.Second)
+		if err != nil || needed != nil {
+			t.Fatal(err, needed)
+		}
+		defer release()
+		_, err = r.Run(ctx, sysrun.Cmd{Path: "/usr/bin/apt-get", Args: []string{"install"}})
+		return fmt.Errorf("install: %w", err)
+	}
+	_, begun := s.installPHP(t.Context(), phpVersion(t, "8.5"), quiet)
+	wantError(t, begun, rpc.CodeConflict, "PHP 8.5 was not installed completely")
+	release, err := s.useMariaDB(t.Context(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	_, install := s.installPHP(t.Context(), phpVersion(t, "8.5"), quiet)
+	_, remove := s.removePHP(t.Context(), phpVersion(t, "8.5"), quiet)
+	_, setup := s.runnerForPackages(t.Context())
+	for name, err := range map[string]error{"in the middle": begun, "installation": install, "removal": remove, "setup": setup} {
+		if err == nil || !strings.Contains(err.Error(), "MariaDB is needed right now") || strings.Contains(err.Error(), "Nothing was installed") || strings.Contains(err.Error(), "install the others alone") || name == "setup" && strings.Contains(err.Error(), "page Server") {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

@@ -72,7 +72,17 @@ func (s sparingRunner) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, er
 	return s.a.run.Run(ctx, c)
 }
 
-// neededMariaDB is holdMariaDB for the packages of MariaDB, with an error if something needs it. With
+// mariaDBNeeded is the error if packages of MariaDB would restart it in the middle of something. Whoever
+// has begun the work says what has become of it, and because says the rest.
+type mariaDBNeeded struct{ what string }
+
+func (e mariaDBNeeded) because() string {
+	return "because MariaDB is needed right now: " + e.what + ". Its packages would restart it, so try again once that has ended"
+}
+
+func (e mariaDBNeeded) Error() string { return "it was not finished, " + e.because() }
+
+// neededMariaDB is holdMariaDB for the packages of MariaDB, with mariaDBNeeded if something needs it. With
 // early, a backup that only saves files right now counts as well: it could need MariaDB again soon.
 func (a *Agent) neededMariaDB(ctx context.Context, early bool) (release func(), err error) {
 	release, what, err := a.holdMariaDB(ctx)
@@ -86,9 +96,9 @@ func (a *Agent) neededMariaDB(ctx context.Context, early bool) (release func(), 
 		release()
 	}
 	if err != nil {
-		return nil, rpc.Failed("it cannot be told whether something needs MariaDB right now, so nothing was installed", err)
+		return nil, rpc.Failed("it cannot be told whether something needs MariaDB right now", err)
 	}
-	return nil, rpc.Conflict("Nothing was installed, because " + what + ", which needs MariaDB, and its packages restart it. Try again once that has ended, or install the others alone")
+	return nil, mariaDBNeeded{what}
 }
 
 // sparesMariaDB keeps the packages of MariaDB from restarting it in the middle of a backup or a
@@ -116,8 +126,8 @@ func (a *Agent) runnerForPackages(ctx context.Context) (sysrun.Runner, error) {
 		return nil, rpc.Failed("it cannot be told which packages are only half installed", err)
 	}
 	run, _, err := a.sparesMariaDB(ctx, unfinished, nil)
-	if reported, ok := errors.AsType[*rpc.Error](err); ok && reported.Code == rpc.CodeConflict {
-		return nil, rpc.Conflict("Packages of MariaDB are only half installed, and apt finishes those first. " + reported.Message)
+	if needed, ok := errors.AsType[mariaDBNeeded](err); ok {
+		return nil, rpc.Conflict("Packages of MariaDB are only half installed, and apt finishes those first. It has not begun, " + needed.because())
 	}
 	return run, err
 }

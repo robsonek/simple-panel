@@ -48,8 +48,8 @@ var packageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*[a-z0-9+.]$`)
 // if the packages cannot be installed.
 //
 // It never removes a package, which apt would do for one that breaks another: that may
-// be something of the owner. The error names them. If it has to update something else that is
-// installed, p hears that, and apt then does just what was said.
+// be something of the owner. The error names them. p hears which other packages come along or are
+// updated, and apt then does just what was said.
 //
 // Cancelling ctx stops the wait, the update of the package lists and the
 // download. It does not stop dpkg: the Runner kills the whole process group of a
@@ -61,7 +61,8 @@ func Install(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...strin
 }
 
 // Remove removes those of pkgs that are installed, completely or not, keeping their
-// configuration files. apt also removes what depends on them. It repairs like Install,
+// configuration files. apt also removes what depends on them, which p hears. If apt would install
+// something, nothing is removed, and the error is a MoreNeededError. It repairs like Install,
 // and like Install does not stop dpkg when ctx is cancelled. p may be nil.
 //
 // It does not wait for other package operations: with ErrLocked, it has removed nothing.
@@ -140,25 +141,33 @@ func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) er
 		}
 		return fmt.Errorf("download %s: %w", list, err)
 	}
-	w.p("Installing " + list)
 	// Nobody has seen a list, but apt does no more than what is said here.
 	for attempt := 1; ; attempt++ {
 		plan, _, err := planOf(ctx, r, arguments("--no-remove"))
 		if err != nil {
 			return fmt.Errorf("install %s: %w", list, err)
 		}
-		var updated []string
+		w.p("Installing " + list)
+		var added, updated []string
 		for _, u := range plan {
-			if u.From != "" && u.From != u.To {
+			name, _, _ := strings.Cut(u.Name, ":")
+			switch {
+			case u.From == "" && !slices.Contains(missing, name):
+				added = append(added, u.Name+" "+u.To)
+			case u.From != "" && u.From != u.To:
 				updated = append(updated, fmt.Sprintf("%s from %s to %s", u.Name, u.From, u.To))
 			}
 		}
-		if len(updated) > 0 {
-			w.p("Also updating what is there, because the new packages need it: " + strings.Join(updated, ", "))
+		if len(added) > 0 {
+			w.p("Also installing, because they need it: " + strings.Join(added, ", "))
 		}
-		err = w.guarded(plan, arguments(), func(args []string) error { return w.repairing(ctx, context.WithoutCancel(ctx), r, lines, args) })
-		if _, more := errors.AsType[*MoreNeededError](err); more && attempt < installAttempts {
-			continue // the lists of packages have changed since
+		if len(updated) > 0 {
+			w.p("Also updating what is there, because they need it: " + strings.Join(updated, ", "))
+		}
+		err = w.guarded(allowance{Updates: plan}, arguments(), func(args []string) error { return w.repairing(ctx, context.WithoutCancel(ctx), r, lines, args) })
+		if _, refused := err.(*MoreNeededError); refused && attempt < installAttempts {
+			w.p("The lists of packages have changed, so apt plans again")
+			continue
 		}
 		if err != nil {
 			return fmt.Errorf("install %s: %w", list, err)
@@ -166,6 +175,9 @@ func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) er
 		return nil
 	}
 }
+
+// removeLine is what a simulation prints for a package that would go.
+var removeLine = regexp.MustCompile(`(?m)^(?:Remv|Purg) (\S+)`)
 
 // installAttempts is how often an installation plans again if apt then wants something else.
 const installAttempts = 3
@@ -189,7 +201,29 @@ func (w *waiter) remove(ctx context.Context, r sysrun.Runner, pkgs []string) err
 	list := strings.Join(installed, ", ")
 	w.p("Removing " + list)
 	args := append([]string{"remove", "-y", "-o", "APT::Cmd::Pattern-Only=true", "--"}, installed...)
-	if err := w.repairing(ctx, context.WithoutCancel(ctx), r, &progressLines{p: w.p}, args); err != nil {
+	res, err := simulate(ctx, r, args...)
+	if err != nil && !isUnmet(err) { // for that, repairing says what to do
+		return fmt.Errorf("ask apt what it would remove: %w", withStderr(err))
+	}
+	// Something that stays can need one of several packages. If the one that it has goes, apt would
+	// install another one.
+	plan, _ := parseUpgrade(res.Stdout)
+	if len(plan.Updates) > 0 {
+		return fmt.Errorf("remove %s: %w", list, &MoreNeededError{plan.Updates})
+	}
+	var others []string
+	for _, m := range removeLine.FindAllStringSubmatch(res.Stdout, -1) {
+		if name, _, _ := strings.Cut(m[1], ":"); !slices.Contains(installed, name) {
+			others = append(others, m[1])
+		}
+	}
+	if len(others) > 0 {
+		w.p("Also removing, because it needs them: " + strings.Join(others, ", "))
+	}
+	err = w.guarded(allowance{Removal: true}, args, func(args []string) error {
+		return w.repairing(ctx, context.WithoutCancel(ctx), r, &progressLines{p: w.p}, args)
+	})
+	if err != nil {
 		return fmt.Errorf("remove %s: %w", list, err)
 	}
 	return nil
