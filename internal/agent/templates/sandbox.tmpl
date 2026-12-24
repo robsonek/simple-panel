@@ -45,9 +45,14 @@ PrivatePIDs=yes
 ProtectProc=invisible
 InaccessiblePaths=-/run/dbus
 # Services of systemd answer everybody here as well: with the name and the kernel of the server
-# and the records of its users, and some would do things if a policy lets them. ssh-unix-local is
-# another way to the SSH server, on which neither the firewall nor fail2ban see an address. The
-# names of hosts and the journal, which are next to these, stay. ssh-session.sh has the same.
+# and the records of its users, and some would do things if a policy lets them. ssh-unix-local
+# leads to the SSH server without an address, for which its rules about addresses do not hold.
+# 127.0.0.1 leads there too, which only a rule of the firewall for the users of sites could
+# close. The names of hosts and the journal, which are next to these, stay. A socket that systemd
+# makes anew, for example after its upgrade, is visible until PHP starts again. That is no harm:
+# it only tells what is no secret, and refuses the rest. To hide /run/systemd as a whole would take
+# the names of hosts away from what runs if systemd-resolved is installed later. ssh-session.sh
+# has the same list.
 InaccessiblePaths=-/run/ssh-unix-local -/run/systemd/userdb -/run/systemd/machine -/run/systemd/oom
 InaccessiblePaths=-/run/systemd/io.systemd.Credentials -/run/systemd/io.systemd.Hostname
 InaccessiblePaths=-/run/systemd/io.systemd.Import -/run/systemd/io.systemd.ManagedOOM

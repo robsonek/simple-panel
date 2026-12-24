@@ -159,13 +159,18 @@ func checkProbes(t *testing.T, where string, a, b api.SiteSpec, helper int, run 
 		t.Errorf("%s: open files: %s", where, got)
 	}
 	out = out[1:]
-	if !strings.Contains(out[1], "cat /proc/") || strings.Contains(out[1], "sleep 1000") || strings.Contains(out[1], "systemd") {
+	// The first process of an SSH session is bubblewrap, whose arguments name what it hides.
+	processes := strings.ReplaceAll(out[1], "/run/systemd/", "")
+	if !strings.Contains(processes, "cat /proc/") || strings.Contains(processes, "sleep 1000") || strings.Contains(strings.ReplaceAll(processes, "io.systemd.", ""), "systemd") {
 		t.Errorf("%s: other processes are visible: %s", where, out[1])
 	}
 	// A connection that the kernel drops has no error of its own.
 	refused := regexp.MustCompile(`refused: (EPERM|EACCES|ENOENT|EROFS|timeout) `)
 	for i, p := range forbidden {
-		if answer := out[2+i]; !refused.MatchString(answer) {
+		answer := out[2+i]
+		// In an SSH session there is /dev/null in the place of a socket.
+		hidden := strings.HasPrefix(p, "reach /run/systemd/") && strings.Contains(answer, "refused: ECONNREFUSED ")
+		if !refused.MatchString(answer) && !hidden {
 			t.Errorf("%s: %s: %s", where, p, answer)
 		}
 	}
