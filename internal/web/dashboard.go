@@ -316,7 +316,7 @@ func (h *health) aboutUpdates(now time.Time) {
 			text += "It waits for: " + script.Waits + "\n"
 		}
 		h.warn(warning{Kind: "warning", Path: "/server", Section: updatesSection, Title: title, Command: "sudo kill " + script.PID,
-			Text: text + "Until it ends, nothing else can be installed, not even security updates. If it hangs, end it on the server. The installation then fails, and the page of the server can finish it:"})
+			Text: text + "Until it ends, nothing else can be installed, not even security updates. The installation then fails if somebody ends it, and the page of the server can finish that. If it hangs, end it on the server:"})
 	}
 	for _, source := range u.Sources {
 		name := originName(source.Name)

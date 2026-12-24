@@ -58,6 +58,7 @@ Each site has a system user, `/var/www/<domain>`, a virtual host, and for PHP an
 - Never edit a migration in `internal/store/migrations` that a database may have applied; add the next number.
 - Destructive actions in the panel, and whatever gives lasting access or stops protection, need a fresh authentication code (`destructive(...)` in `internal/web/server.go`), and the job names exactly the thing that was confirmed. `TestWhichRoutesNeedACode` lists every POST route.
 - A setting of apt in a file of the owner counts more than one of the panel: name it on the page of the server, do not change it. The security updates of Debian cannot be turned off in the panel.
+- Whoever controls the panel's process can ask the agent for anything, as often as he likes. What interrupts sites or keeps the server busy has a limit in the agent (`internal/agent/limits.go`, `api.RebootAfter`), and refuses with the command for SSH. An installation gets the list that the page has shown and installs nothing else.
 - `server.status` is asked by every page, so it only has what can be had at once. What takes longer is an operation of its own, for the dashboard or the page of the server. A warning that cannot be checked says so.
 - Whatever changes SSH or the firewall must not lock the owner out: if it is not certain that the present connection stays possible, stop before any change.
 - The frontend libraries are committed and pinned in `web-vendor.lock`; change them only with `scripts/vendor-frontend.sh update NAME VERSION`.

@@ -772,7 +772,7 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 	const again = "Look at the list on the page Server again"
 	switch {
 	case !upgrades(chosen) && upgrades(since):
-		return rpc.Conflict("Nothing was installed, because the list of updates has changed since it was shown. There is now: " + versions(since) + ". " + again)
+		return rpc.Conflict("They were not installed, because the list of updates has changed since it was shown. There is now: " + versions(since) + ". " + again)
 	case !upgrades(chosen):
 		p("Nothing is left to install")
 		return nil
