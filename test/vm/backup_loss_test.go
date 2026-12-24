@@ -170,7 +170,16 @@ func TestBackupAfterAKilledPrune(t *testing.T) {
 	// The lock of another server stays until root says so.
 	key := strings.TrimSpace(output(t, "/usr/bin/cat", localKey))
 	killPrune(t, api.BackupRemote, s3Locks)
-	output(t, "/usr/bin/sed", "-i", "s/^./x/", "/etc/hostname") // as if this was another server
+	output(t, "/usr/bin/sed", "-i", "s/^./x/", "/etc/hostname")
+	mustRun(t, "backup", "run") // it is the same server under another name
+	if left := resticLocks(s3Locks); len(left) > 0 {
+		t.Errorf("after another name: locks are left: %q", left)
+	}
+	killPrune(t, api.BackupRemote, s3Locks)
+	machine := output(t, "/usr/bin/cat", "/etc/machine-id")
+	if err := os.WriteFile("/etc/machine-id", []byte("0123456789abcdef0123456789abcdef\n"), 0o444); err != nil { // as if this was another server
+		t.Fatal(err)
+	}
 	out, err := simplePanel("backup", "run")
 	if err == nil || !strings.Contains(out, "is locked by others") || !strings.Contains(out, "sudo simple-panel backup unlock") || !strings.Contains(out, "deleting backups there") {
 		t.Errorf("with a lock of another server: %v\n%s", err, out)
@@ -182,6 +191,9 @@ func TestBackupAfterAKilledPrune(t *testing.T) {
 		t.Errorf("unlock at once: %v\n%s", err, out)
 	}
 	mustRun(t, "backup", "unlock", "--force")
+	if err := os.WriteFile("/etc/machine-id", []byte(machine), 0o444); err != nil {
+		t.Fatal(err)
+	}
 	mustRun(t, "backup", "run")
 	resticS3(t, key, "check")
 
@@ -326,7 +338,7 @@ func TestBackupPruneOnASmallDisk(t *testing.T) {
 
 	spec := phpSpec(t, "large.test", "8.4")
 	mustApply(t, spec)
-	asSite(t, spec, "cd /var/www/large.test && for i in $(seq 100 579); do head -c 1M /dev/urandom >file$i; done")
+	asSite(t, spec, "cd /var/www/large.test && for i in $(seq 100 659); do head -c 1M /dev/urandom >file$i; done")
 	mustRun(t, "backup", "run")
 	key := strings.TrimSpace(output(t, "/usr/bin/cat", localKey))
 	restic := func(args ...string) string {
@@ -340,7 +352,7 @@ func TestBackupPruneOnASmallDisk(t *testing.T) {
 		return string(out)
 	}
 	restic("rewrite", "--forget", "--new-time", time.Now().AddDate(0, 0, -20).Format(time.DateTime), "--host", "large.test")
-	asSite(t, spec, "cd /var/www/large.test && for i in $(seq 100 3 579); do rm file$i; done")
+	asSite(t, spec, "cd /var/www/large.test && for i in $(seq 100 3 659); do rm file$i; done")
 	for days := 5; days > 0; days-- {
 		mustRun(t, "backup", "run", "--site", "large.test")
 		id := siteBackups(t, spec).Snapshots[0].ID
@@ -368,7 +380,7 @@ func TestBackupPruneOnASmallDisk(t *testing.T) {
 		}
 	}
 	if free() < before+110 {
-		t.Errorf("%d MB are free, %d MB before; 160 MB are not needed any more", free(), before)
+		t.Errorf("%d MB are free, %d MB before; 187 MB are not needed any more", free(), before)
 	}
 	restic("check", "--read-data")
 }
