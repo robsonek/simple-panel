@@ -16,6 +16,8 @@ const siteUsage = `usage: simple-panel site delete DOMAIN [--without-backup [--d
 
 Deletes a site with its files, databases and settings, after a last backup of it.
 If that backup fails, nothing is deleted, unless you give --without-backup.
+Once that backup is older than backups are kept, all earlier ones of the site
+are deleted together with it.
 --drop-previous-tables is only for a site whose restore was cut off and cannot be
 undone; without it, the command says where the tables from before the restore are.`
 

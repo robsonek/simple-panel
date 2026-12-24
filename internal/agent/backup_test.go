@@ -753,12 +753,24 @@ func TestExpired(t *testing.T) {
 	at := func(site string, days int) snapshot {
 		return snapshot{ID: fmt.Sprintf("%s-%d", site, days), Host: site, Time: now.AddDate(0, 0, -days)}
 	}
-	deleted := at("gone.test", 10)
-	deleted.Reason = api.BackupBeforeDeletion
+	deletion := func(site string, days int) snapshot {
+		snap := at(site, days)
+		snap.Reason = api.BackupBeforeDeletion
+		return snap
+	}
+	lacking := func(snap snapshot) snapshot {
+		snap.Lacking = true
+		return snap
+	}
 	all := []snapshot{
 		at("here.test", 0), at("here.test", 13), at("here.test", 14), at("here.test", 15), at("here.test", 40),
 		at("stuck.test", 20), at("stuck.test", 30), at("stuck.test", 35), // its backups do not work any more
-		deleted, at("gone.test", 13), at("gone.test", 15), at("gone.test", 16),
+		// Days count from the backup of the deletion, and then all go. Those of a site with that
+		// name on a server that was lost may be older.
+		deletion("gone.test", 10), at("gone.test", 13), at("gone.test", 15), at("gone.test", 16), at("gone.test", 90),
+		deletion("over.test", 15), at("over.test", 16), at("over.test", 17),
+		// The last one could not dump a database.
+		lacking(deletion("part.test", 15)), at("part.test", 16),
 		at("lost.test", 90), at("lost.test", 103), at("lost.test", 105), at(panelHost, 0), at(panelHost, 20),
 	}
 	present := func(host string) bool { return host == "here.test" || host == "stuck.test" || host == panelHost }
@@ -766,7 +778,7 @@ func TestExpired(t *testing.T) {
 		all = append(all, at("here.test", days))
 	}
 	// Of the 14 last days that have one, here.test has 5 up to the day 40.
-	want := []string{"gone.test-15", "gone.test-16"}
+	want := []string{"over.test-15", "over.test-16", "over.test-17", "part.test-15", "part.test-16"}
 	for days := 50; days <= 60; days++ {
 		want = append(want, fmt.Sprintf("here.test-%d", days))
 	}
@@ -836,6 +848,78 @@ func TestAReplacementServerKeepsTheBackupsOfTheLostOne(t *testing.T) {
 	if got := hosts(r.repos[remote]); !slices.Equal(got, want) {
 		t.Errorf("after two nights: snapshots of %q, want %q", got, want)
 	}
+}
+
+// Somebody creates a site of the lost server by hand, sees that it is empty and deletes it, to
+// restore it. The backup of the empty site must not take those of the real one with it.
+func TestASiteCreatedByHandLeavesTheBackupsOfTheLostOne(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := "s3:https://s3.example/bucket/server1"
+	const days = 14 // that have a backup, the last one 16 days ago
+	r.repos[remote] = &fakeRepo{password: "old key", snapshots: append(daily(s, "shop.test", days+15, 16), madeAt(panelHost, "", s.now().AddDate(0, 0, -16)))}
+	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	night := func() {
+		t.Helper()
+		s.setClock(r, s.now().AddDate(0, 0, 1))
+		s.backUp(t)
+	}
+	left := func(when string, want int) {
+		t.Helper()
+		if n := count(r.repos[remote], "shop.test"); n != want {
+			t.Errorf("%s: %d backups of the site, want %d", when, n, want)
+		}
+	}
+	night()
+	night()
+	left("nothing done", days)
+	shop := phpSite(t, "shop.test")
+	s.apply(shop)
+	night()
+	left("created by hand", days) // the new one takes the place of the oldest
+	s.setClock(r, s.now().Add(time.Hour))
+	if err := s.RunBackup(t.Context(), shop.Domain, api.BackupBeforeDeletion, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteSite(t.Context(), shop.Domain, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	night()
+	real := count(r.repos[remote], "shop.test")
+	if real < days {
+		t.Errorf("the night after the deletion: %d backups", real)
+	}
+
+	// Both ways to restore say that there is more than the empty one.
+	newest := ""
+	for _, snap := range r.repos[remote].snapshots {
+		if snap.host == "shop.test" && snap.Reason == "" {
+			newest = fmt.Sprintf("before the deletion is %.8s from %s", snap.ID, backupTime(snap.Time))
+		}
+	}
+	var said []string
+	say := func(line string) { said = append(said, line) }
+	if _, err := s.RestoreAll(t.Context(), "", say); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Restore(t.Context(), RestoreOptions{Site: shop.Domain}, say); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Join(said, "\n")
+	if strings.Count(text, newest) != 2 || strings.Count(text, "sudo simple-panel backup list --site shop.test") != 2 {
+		t.Errorf("not twice: %s\n\n%s", newest, text)
+	}
+	if err := s.DeleteSite(t.Context(), shop.Domain, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+
+	for range days - 1 {
+		night()
+	}
+	left("as long as backups are kept", real)
+	night()
+	left("after that", 0)
 }
 
 // The clock of the server was once far ahead.

@@ -326,12 +326,32 @@ func TestRestoreABackup(t *testing.T) {
 	p.wantAudit(fmt.Sprintf("admin | backup.restore | %s | %s | queued as job %d", job.Title, clientIP, job.ID))
 }
 
+// Whoever has lost a server and creates a site by hand gets an empty one, whose backups take
+// the place of those that he needs.
+func TestANewSiteWithOldBackupsIsAQuestion(t *testing.T) {
+	p := newBackupPanel(t)
+	p.change(func() {
+		p.state = api.SiteState{}
+		p.list.Deleted = []api.DeletedSite{{Domain: domain("lost.example"), Last: p.time.Add(-20 * 24 * time.Hour), Places: []string{"remote"}}}
+	})
+	if res := p.createSite("domain", "other.example", "kind", "static"); res.StatusCode != 303 {
+		t.Fatalf("a site without backups: %d %s", res.StatusCode, res.text())
+	}
+	res := p.createSite("domain", "lost.example", "kind", "static")
+	wantText(t, "the question", res, "There are backups of a site lost.example", "the last one from "+backupTime(p.time.Add(-20*24*time.Hour)), "sudo simple-panel backup restore --site lost.example")
+	form := res.form("/sites")
+	form.Set(codeField, p.code())
+	if res := p.submit("/sites", form); res.StatusCode != 303 {
+		t.Errorf("with a code: %d %s", res.StatusCode, res.text())
+	}
+}
+
 func TestDeletionTextsAreTrue(t *testing.T) {
 	p := newBackupPanel(t)
 	site := p.activeSite("a.example")
 	p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupLocal, ID: snapID, Time: p.time.Add(-time.Hour)}}
 	settings, databases := sitePath(site)+"/settings", sitePath(site)+"/databases"
-	wantText(t, "site", p.get(settings), "A last backup is made first", "If that fails, nothing is deleted", "until the site is stopped, may not be in it", "kept for 14 days", "sudo simple-panel backup restore --site a.example")
+	wantText(t, "site", p.get(settings), "A last backup is made first", "If that fails, nothing is deleted", "until the site is stopped, may not be in it", "kept for 14 days", "After that, all earlier backups of a.example are deleted together with it", "sudo simple-panel backup restore --site a.example")
 	wantText(t, "database", p.get(databases), "at the last backup of the site, from "+backupTime(p.list.Snapshots[0].Time))
 	for _, path := range []string{settings, databases} {
 		if text := p.get(path).text(); strings.Contains(text, "cannot be undone") {

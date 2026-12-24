@@ -53,7 +53,7 @@ So if the backups of a site stop working, or if the whole server is lost, the ol
 
 To keep backups for another time, at least 3 days, run `sudo simple-panel backup retention --days 30`. That also removes at once from the server what is too old then. The newest backup of every site stays in any case.
 
-Only for a site that was deleted in the panel or with `simple-panel site delete`, the days count from its last backup, and then all of them go. If that last backup did not reach the remote place, for example because it was down, the older ones stay there until you remove them, see [below](#removing-backups-by-hand). The same is true everywhere if you delete a site with `--without-backup`, and then `backup restore --all` on a new server also brings the site back.
+Only for a site that was deleted in the panel or with `simple-panel site delete`, all backups go in the end: once the last one, which was made for the deletion, is older than 14 days. Until then the rules above hold for it as well. If that last backup did not reach the remote place, for example because it was down, the older ones stay there until you remove them, see [below](#removing-backups-by-hand). The same is true everywhere if you delete a site with `--without-backup`, and then `backup restore --all` on a new server also brings the site back.
 
 Nothing expires while the clock of the server is not synchronized, or if there are backups from the future: with a wrong clock, a good backup looks old. The page **Backups** says so.
 
@@ -160,6 +160,8 @@ The panel makes a last backup before it deletes a site, and does not delete it i
 ```sh
 sudo simple-panel backup restore --site shop.example.com
 ```
+
+If there are older backups, the command names the last one before the deletion, in case the site was empty or broken when it was deleted. `sudo simple-panel backup list --site shop.example.com` shows all, and `--snapshot` with its ID restores another one.
 
 It shows up in the panel by itself when you open **Sites**. To delete a site without a last backup, run `sudo simple-panel site delete shop.example.com --without-backup`.
 
@@ -279,7 +281,8 @@ The present state is saved first, so you can go back. If that fails because the 
 
 - A restore creates each site with its user, PHP version (which is installed if it is missing), certificate, files, databases, cron jobs and SSH keys.
 - Sites that you had deleted on purpose are left out, as far as their last backup is in this place. If it was only on the lost server, or if you had deleted the site with `--without-backup`, it comes back, and you can delete it again. For a single site, use `--site DOMAIN` instead of `--all`.
-- It is safe to wait: backups of the lost server that are not restored yet do not expire. But do not create a site by hand first and leave it like that: the panel then makes backups of the empty site, and after about two weeks these have taken the place of the real ones.
+- It is safe to wait: backups of the lost server that are not restored yet do not expire. But do not create a site by hand first and leave it like that: the panel then makes backups of the empty site, and after about two weeks these have taken the place of the real ones. The panel asks before it creates a site of which there are backups.
+- **If you have created a site by hand already**, delete it and restore the real one from an older backup, because the newest ones are those of the empty site: `sudo simple-panel backup list --site DOMAIN` shows all with their dates and sizes, and `sudo simple-panel backup restore --site DOMAIN --snapshot ID` brings one back, with its settings, cron jobs and SSH keys. Do not wait with that. If the empty site was deleted in the panel, that has made a last backup of it, and 14 days later all backups of that name go, also those of the lost server. `backup restore --all` does not bring back the real one either: it leaves out a site that was deleted, or takes the newest backup.
 - The new server also needs an SSH server that is fit for sites, as after the setup. Otherwise the keys of a site are stored, but nobody can log in to it with them until that is solved, and the message says what to do.
 - A site that is a proxy to a name, and not to an address, needs a name server that nginx can use on the new server. Without one, it is not restored, and the message says what to do.
 - If the PHP version of an old backup cannot be installed any more, the site cannot be restored as it was. Create it by hand with a newer version, and take the files and databases from the backup, see below. Settings, cron jobs and SSH keys have to be entered again; `site.json` in the backup has them.

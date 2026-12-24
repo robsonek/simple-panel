@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"path"
@@ -257,6 +258,10 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs and SSH keys stay, and its settings are replaced by those of this form.", agentProblem(err), spec.Domain))
 	case state.Exists:
 		does = append(does, s.takeover(r.Context(), spec))
+	default:
+		if text := s.earlierBackups(r.Context(), spec.Domain); text != "" {
+			does = append(does, text)
+		}
 	}
 	if spec.Proxy != nil {
 		does = append(does, proxyQuestion(spec))
@@ -265,6 +270,22 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 		return "", true, nil
 	}
 	return strings.Join(does, "\n"), true, nil
+}
+
+// earlierBackups says what it means to create a site of which there are only backups, or
+// returns "". Whoever has lost a server may want to have that one back.
+func (s *server) earlierBackups(ctx context.Context, domain ident.Domain) string {
+	list, err := s.backupList(ctx, nil)
+	if err != nil {
+		slog.Warn("it is not known whether there are backups of a new site", "site", domain.String(), "error", err)
+		return ""
+	}
+	i := slices.IndexFunc(list.Deleted, func(d api.DeletedSite) bool { return d.Domain == domain })
+	if i < 0 {
+		return ""
+	}
+	return fmt.Sprintf("There are backups of a site %s that is not on this server any more, the last one from %s. This creates a new site without its files and databases, and the backups of the new site take the place of the old ones day by day. "+
+		"To have the old site back, do not create it here, but run on the server: sudo simple-panel backup restore --site %s", domain, backupTime(list.Deleted[i].Last), domain)
 }
 
 // takeover says what it means to create a site that the server has already.

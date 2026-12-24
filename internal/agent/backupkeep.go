@@ -34,8 +34,11 @@ const clockSkew = 10 * time.Minute
 // moment in which they start again: the new one may have nothing but the damage, and must not
 // push out all others at once.
 //
-// Only a site that somebody has deleted gets no new ones on purpose, so there days count from
-// now, and in the end all go. The panel's own snapshots count for each server by itself.
+// Only a site that somebody has deleted gets no new ones on purpose, so there all go in the
+// end: once the backup that was made for the deletion is too old itself. Until then the same
+// rules hold as for any other site, because the deletion may have been a mistake, or that of a
+// site which somebody has created by hand on a new server, with nothing in it but the name of
+// the lost one. The panel's own snapshots count for each server by itself.
 //
 // For a snapshot that has everything, only others that have everything are newer ones. So the
 // last one with a database that MariaDB has lost stays until somebody restores or deletes it.
@@ -69,11 +72,13 @@ func expired(snaps []snapshot, present func(host string) bool, now time.Time, da
 			}
 		}
 	}
+	oldest := now.AddDate(0, 0, -days)
+	gone := func(snap snapshot) bool { // together with all others of its site
+		last := newest[group{snap.Host, snap.Server, false}]
+		return last.deleted() && last.Time.Before(oldest) && !present(snap.Host)
+	}
 	kept := map[string]bool{}
-	for of, byDay := range daily {
-		if newest[of].deleted() && !present(of.host) {
-			continue
-		}
+	for _, byDay := range daily {
 		var last []snapshot
 		for _, snap := range byDay {
 			last = append(last, snap)
@@ -86,10 +91,7 @@ func expired(snaps []snapshot, present func(host string) bool, now time.Time, da
 	var ids []string
 	for _, snap := range snaps {
 		end := newest[group{snap.Host, snap.Server, !snap.Lacking}].Time
-		if newest[group{snap.Host, snap.Server, false}].deleted() && !present(snap.Host) {
-			end = now
-		}
-		if snap.Time.Before(end.AddDate(0, 0, -days)) && !kept[snap.ID] {
+		if gone(snap) && !snap.Time.After(now) || snap.Time.Before(end.AddDate(0, 0, -days)) && !kept[snap.ID] {
 			ids = append(ids, snap.ID)
 		}
 	}

@@ -253,6 +253,29 @@ func passedOver(best snapshot, all []snapshot, now time.Time) (warnings []string
 	return warnings
 }
 
+// beforeDeletion tells about the backups of a site that are older than the one that was made for
+// its deletion, or returns "". That one may be of no use: somebody may have created the site
+// by hand on a new server, and deleted it as soon as he saw that it was empty.
+func beforeDeletion(site ident.Domain, best snapshot, all []snapshot) string {
+	var last, oldest snapshot
+	for _, snap := range all {
+		if snap.Reason != "" || !snap.Time.Before(best.Time) {
+			continue
+		}
+		if last.ID == "" || snap.Time.After(last.Time) {
+			last = snap
+		}
+		if oldest.ID == "" || snap.Time.Before(oldest.Time) {
+			oldest = snap
+		}
+	}
+	if best.Reason != api.BackupBeforeDeletion || last.ID == "" {
+		return ""
+	}
+	return fmt.Sprintf("There are older backups of the site: the last one before the deletion is %.8s from %s, the oldest one is from %s. If the site was empty or broken when it was deleted, for example because somebody had created it by hand on a new server, use one of them. To see all, run: sudo simple-panel backup list --site %s. To restore one, add --snapshot with its ID to: sudo simple-panel backup restore --site %s",
+		last.ID, backupTime(last.Time), oldest.Time.UTC().Format("2 Jan 2006"), site, site)
+}
+
 func backupTime(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") }
 
 // findSnapshot returns the snapshot that o means and where it is. It must be one of
@@ -298,6 +321,9 @@ func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions, p rpc.Progre
 		slices.SortStableFunc(all, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
 		for _, warning := range passedOver(best, all, a.now()) {
 			p("Warning: " + warning)
+		}
+		if older := beforeDeletion(o.Site, best, all); older != "" {
+			p("Warning: this backup was made for the deletion of the site. " + older)
 		}
 	}
 	switch {
@@ -1384,9 +1410,10 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 		}
 		p("Warning: " + plain(silent) + ". Sites and newer backups may be missing below")
 	}
-	last := map[string]SiteSnapshot{}
+	last, all := map[string]SiteSnapshot{}, map[string][]snapshot{}
 	for _, snap := range snaps {
 		name := snap.Site.String()
+		all[name] = append(all[name], fromShown(snap))
 		if other, ok := last[name]; !ok || better(fromShown(snap), fromShown(other), a.now()) {
 			last[name] = snap
 		}
@@ -1409,6 +1436,9 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 		case last[host].Reason == api.BackupBeforeDeletion:
 			// The deletion may not have come to its end.
 			p(fmt.Sprintf("%s: stays away, because its last backup of %s was made for its deletion. To restore it nevertheless, run: sudo simple-panel backup restore --site %s", host, last[host].Time.Format("2 Jan 2006"), host))
+			if older := beforeDeletion(domain, fromShown(last[host]), all[host]); older != "" {
+				p(older)
+			}
 			deleted++
 			continue
 		}
