@@ -653,6 +653,8 @@ func checkNginxUpdate(t *testing.T) {
 		{guardedVhost, `(?m)^(?:    # .*\n)+    limit_req .*\n`, ""},
 		{vhost, `limit_conn site_requests `, "limit_conn sites "},
 		{vhost, `limit_conn site_visitors `, "limit_conn visitors "},
+		{guardedVhost, `limit_conn site_requests `, "limit_conn sites "},
+		{guardedVhost, `limit_conn site_visitors `, "limit_conn visitors "},
 		{panel, `(?m)^(limit_\w+_zone) \$client_network `, "$1 $$binary_remote_addr "},
 		{panel, `\bpanel_rate\b`, "panel_requests"},
 		{panel, `\bpanel_visitors\b`, "panel_connections"},
