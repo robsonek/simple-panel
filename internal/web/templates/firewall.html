@@ -41,7 +41,7 @@
 <section class="card form-card mb-3" aria-labelledby="own-title">
   <div class="card-body">
     <h2 id="own-title">Your ports</h2>
-    <p class="mb-0">{{if .Rows}}Ports that you have opened for programs of your own.{{else}}The panel has opened no other ports than those of the server itself.{{end}}</p>
+    <p class="mb-0">{{if .Rows}}Ports that you have opened for programs of your own.{{else if .Extra}}There is no rule in your list.{{else}}The panel has opened no other ports than those of the server itself.{{end}}</p>
   </div>
   {{if .Rows -}}
   <ul class="entries">
