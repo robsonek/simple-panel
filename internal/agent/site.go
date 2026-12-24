@@ -300,7 +300,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, err
 	}
 
-	if err := a.hardenKernel(); err != nil {
+	if err := a.hardenKernel(ctx); err != nil {
 		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
 	}
 	a.GuardPorts()
@@ -446,6 +446,10 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	files = slices.Insert(files, len(files)-1, certificate)
 	c, err := a.newChange(spec.Domain.String(), files...)
 	if err != nil {
+		return err
+	}
+
+	if err := c.leave(ctx); err != nil {
 		return err
 	}
 
@@ -675,7 +679,7 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		return nil, err
 	}
 	for _, f := range files {
-		if err := add(a.check(f)); err != nil {
+		if err := add(a.checkWritten(f)); err != nil {
 			return nil, err
 		}
 	}

@@ -298,6 +298,14 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 			return err
 		}
 		for _, f := range files {
+			// Records and commands always: they say what is to be done.
+			if fromTemplate(f.path) {
+				if due, err := a.mustWrite(ctx, f); err != nil {
+					return err
+				} else if !due {
+					continue
+				}
+			}
 			if err := a.writeFile(f); err != nil {
 				return err
 			}
@@ -328,7 +336,7 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 		return nil
 	}
 	// A new table makes cron read all of them again, so only when it differs.
-	if wrong, err := a.check(table); err != nil || wrong == "" {
+	if due, err := a.mustWrite(ctx, table); err != nil || !due {
 		return err
 	}
 	return a.writeFile(table)

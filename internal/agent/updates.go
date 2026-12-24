@@ -680,6 +680,9 @@ func (a *Agent) setUpdatesMode(ctx context.Context, req api.UpdatesMode, p rpc.P
 	slices.Sort(manual)
 	var txn sysrun.Txn
 	// The record first: the setup writes the other one from it.
+	if err := a.recordWritten(apt.AutomaticConf, apt.RenderAutomatic(repos, manual)); err != nil {
+		return none, err
+	}
 	err = errors.Join(txn.Write(a.at(apt.ManualPath), apt.RenderManual(manual), 0o644), txn.Write(a.at(apt.AutomaticConf), apt.RenderAutomatic(repos, manual), 0o644))
 	var automatic apt.Automatic
 	if err == nil {

@@ -88,6 +88,9 @@ func (c *change) write() error {
 		if !c.differ[f.path] {
 			continue
 		}
+		if err := c.a.recordFile(f); err != nil {
+			return err
+		}
 		uid, gid := c.a.owner(f.uid, f.gid)
 		if err := c.txn.WriteOwned(c.a.at(f.path), f.data, f.mode, uid, gid); err != nil {
 			return err

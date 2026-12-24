@@ -4,19 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
+
+	"github.com/robsonek/simple-panel/internal/agent"
 )
 
 const (
 	fail2banClient = "/usr/bin/fail2ban-client"
 
-	gateJail  = "simple-panel-gate"
-	loginJail = "simple-panel-login"
-
-	// The last file wins, so this name has to sort after defaults-debian.conf.
+	gateJail  = agent.GateJail
+	loginJail = agent.LoginJail
 	jailConf  = "/etc/fail2ban/jail.d/simple-panel.conf"
-	filterDir = "/etc/fail2ban/filter.d"
 )
 
 var jails = []string{"sshd", gateJail, loginJail}
@@ -30,17 +28,7 @@ func (s *Setup) fail2ban(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var ports []string
-	for _, port := range numbers {
-		ports = append(ports, strconv.Itoa(port))
-	}
-	due, err := s.put("fail2ban", map[string][]byte{
-		filterDir + "/" + gateJail + ".conf":  render("fail2ban-gate.conf", nil),
-		filterDir + "/" + loginJail + ".conf": render("fail2ban-login.conf", nil),
-		jailConf: render("fail2ban-jails.conf", map[string]any{
-			"AllPorts": strings.Join(append(ports, panelPort), ","), "PanelPort": panelPort, "GateLog": gateLog,
-		}),
-	})
+	due, err := s.put("fail2ban", agent.JailFiles(numbers))
 	if err != nil {
 		return err
 	}

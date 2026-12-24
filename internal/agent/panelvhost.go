@@ -60,6 +60,13 @@ func (a *Agent) uploadsBlocked() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if outdated != "" {
+		if same, err := a.untouched(panelVhostFile(setup)); err != nil {
+			return "", err
+		} else if !same {
+			return "Somebody has changed " + PanelVhost + ", so it is not certain that nginx keeps a private key out of its temporary files, and nothing can be uploaded. The page Server can write the file again.", nil
+		}
+	}
 	// The file may be new while nginx has not read it.
 	unfinished, err := a.unfinished(nginxMarker)
 	if err != nil {
@@ -69,5 +76,5 @@ func (a *Agent) uploadsBlocked() (string, error) {
 		return "", nil
 	}
 	return "nginx still has the settings of an earlier version for the panel, with which it could write a private key to a temporary file, so nothing can be uploaded yet. " +
-		"Run \"systemctl restart simple-panel-agent\" on the server, which updates them. If that does not help, \"journalctl -u simple-panel-agent\" says why.", nil
+		"The agent updates them when it starts, so try again in a minute. If that does not help, the page Server says why.", nil
 }

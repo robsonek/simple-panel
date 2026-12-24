@@ -112,6 +112,7 @@ type Agent struct {
 	packages packageManager
 	updates  pendingUpdates
 	updating sync.Mutex // held by the operation that installs updates
+	renewal  *renewal   // the last one, nil before there was one; with mu
 
 	// said is what the loop has logged last about the certificate of a domain. Only
 	// the loop uses it.
@@ -179,6 +180,8 @@ func (a *Agent) Register(s *rpc.Server) {
 	// Next to the others: it only follows a service that installs.
 	rpc.HandleLong(s, api.OpUpdatesInstall, a.installUpdates)
 	rpc.Handle(s, api.OpUpdatesMode, exclusively(a, a.setUpdatesMode))
+	rpc.HandleRead(s, api.OpFileList, a.listFiles)
+	rpc.Handle(s, api.OpFilesRepair, a.repairFiles)
 	rpc.Handle(s, api.OpFirewallApply, exclusively(a, a.applyFirewall))
 	rpc.HandleRead(s, api.OpFirewallStatus, a.firewallStatus)
 	rpc.Handle(s, api.OpDBCreate, exclusivelyWithin(a, dbChangeWait, a.createDatabase))
@@ -254,6 +257,8 @@ type file struct {
 	data     []byte
 	mode     fs.FileMode
 	uid, gid int
+	// byHand: the content is not one of the panel, but that of somebody else with a small change.
+	byHand bool
 }
 
 // check returns how the file on disk differs from f, or "".
@@ -325,6 +330,9 @@ func (a *Agent) setOwner(path string, mode fs.FileMode, uid, gid int) error {
 
 // writeFile writes a single file outside of any transaction.
 func (a *Agent) writeFile(f file) error {
+	if err := a.recordFile(f); err != nil {
+		return err
+	}
 	uid, gid := a.owner(f.uid, f.gid)
 	return sysrun.WriteFile(a.at(f.path), f.data, f.mode, uid, gid)
 }

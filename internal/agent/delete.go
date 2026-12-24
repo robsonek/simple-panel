@@ -224,6 +224,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		{"", removeAll(filepath.Dir(certificatePath(domain)))},
 		{"", func() error { return a.remove(passwordPath(domain)) }},
 		{"", func() error { return a.remove(markerPath(tlsMarker(domain))) }},
+		{"", func() error { return a.remove(markerPath(renewMarker(domain))) }},
 		{"", func() error {
 			if err := a.forgetCertificate(ctx, domain); err != nil {
 				slog.Warn("cannot delete a certificate of certbot yet", "site", domain.String(), "error", err)

@@ -393,7 +393,8 @@ func (h *host) snapshot() map[string]string {
 	h.storeRules()
 	files := map[string]string{}
 	err := filepath.WalkDir(h.root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() {
+		// What was about to be written is recorded before.
+		if err != nil || !d.Type().IsRegular() || filepath.Dir(path) == h.at("/var/lib/simple-panel/written") {
 			return err
 		}
 		info, err := d.Info()
@@ -473,7 +474,7 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		}
 		if slices.Contains(c.Args, "fail2ban") {
 			h.mkdir("/etc/fail2ban/jail.d")
-			h.mkdir(filterDir)
+			h.mkdir("/etc/fail2ban/filter.d")
 		}
 	case aptMark:
 		named := func(name string) bool { return slices.Contains(c.Args[1:], name) }

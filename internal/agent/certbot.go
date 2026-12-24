@@ -278,10 +278,12 @@ func (a *Agent) acmeServer() (string, error) {
 //go:embed templates/cert-renewed.sh
 var renewalHookScript []byte
 
+func hookFile() file { return file{path: renewalHook, data: renewalHookScript, mode: 0o755} }
+
 // ensureRenewalHook has certbot call the panel after a renewal. The package does
 // not ship the file, because sites outlive the panel.
 func (a *Agent) ensureRenewalHook() error {
-	hook := file{path: renewalHook, data: renewalHookScript, mode: 0o755}
+	hook := hookFile()
 	if wrong, err := a.check(hook); err != nil || wrong == "" {
 		return err
 	}

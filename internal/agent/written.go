@@ -1,0 +1,208 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/robsonek/simple-panel/internal/apt"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// A new version of the panel can bring other templates. The agent then writes the files again
+// that nobody has changed since the panel wrote them. What somebody has changed by hand stays;
+// the pages show it and offer to write it again.
+//
+// To tell one from the other, the hash of what is about to be written is recorded before each
+// file, next to those from before. So a file is that of the panel at every moment, also if a
+// change is cut off or rolled back.
+
+const (
+	writtenDir = stateDir + "/written"
+
+	// keptHashes is how many contents of a file are remembered.
+	keptHashes = 4
+)
+
+// ownFiles are the places of files that come from templates. Records, keys, passwords and
+// certificates are not among them: they are data, and nobody may change them by hand.
+var ownFiles = []string{nginxDir + "/", fpmDir + "/", unitDir + "/", crontabDir + "/", kernelConf, "/etc/fail2ban/", rotationPath, renewalHook, "/etc/mysql/", cronScript, apt.AutomaticConf}
+
+func fromTemplate(path string) bool {
+	return slices.ContainsFunc(ownFiles, func(place string) bool {
+		return path == place || strings.HasSuffix(place, "/") && strings.HasPrefix(path, place)
+	})
+}
+
+func writtenPath(path string) string {
+	sum := sha256.Sum256([]byte(path))
+	return filepath.Join(writtenDir, hex.EncodeToString(sum[:16]))
+}
+
+func hashOf(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// hashesOf returns what the panel has written to path, the last one first.
+func (a *Agent) hashesOf(path string) ([]string, error) {
+	data, err := os.ReadFile(a.at(writtenPath(path)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return strings.Fields(string(data)), err
+}
+
+// recordWritten has to be called before data is written to path.
+func (a *Agent) recordWritten(path string, data []byte) error {
+	if !fromTemplate(path) {
+		return nil
+	}
+	known, err := a.hashesOf(path)
+	if err != nil {
+		return err
+	}
+	hash := hashOf(data)
+	if len(known) > 0 && known[0] == hash {
+		return nil
+	}
+	known = append([]string{hash}, slices.DeleteFunc(known, func(h string) bool { return h == hash })...)
+	uid, gid := a.owner(0, 0)
+	if err := os.MkdirAll(a.at(writtenDir), 0o700); err != nil {
+		return err
+	}
+	return sysrun.WriteFile(a.at(writtenPath(path)), []byte(strings.Join(known[:min(len(known), keptHashes)], "\n")+"\n"), 0o600, uid, gid)
+}
+
+// recordFile is recordWritten for a file that is about to be written.
+func (a *Agent) recordFile(f file) error {
+	if f.byHand {
+		return nil
+	}
+	return a.recordWritten(f.path, f.data)
+}
+
+// RecordWritten is recordWritten for the setup, which writes some of these files itself.
+func RecordWritten(root string, owner func(uid, gid int) (int, int), path string, data []byte) error {
+	a := New(nil)
+	a.root, a.owner = root, owner
+	return a.recordWritten(path, data)
+}
+
+// untouched reports whether nobody has changed a file since the panel wrote it, whatever the
+// version was. One that is gone was deleted by somebody, unless this version is the first that
+// has it.
+func (a *Agent) untouched(f file) (bool, error) {
+	known, err := a.hashesOf(f.path)
+	if err != nil {
+		return false, err
+	}
+	present, err := os.ReadFile(a.at(f.path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return len(known) == 0, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if len(known) > 0 {
+		return slices.Contains(known, hashOf(present)), nil
+	}
+	// It was written before there were records.
+	return bytes.Equal(present, f.data) || slices.ContainsFunc(earlier(f), func(before []byte) bool { return bytes.Equal(before, present) }), nil
+}
+
+var (
+	openFiles = "# Each connection takes one, so no process can hold all ports that the kernel gives away by\n" +
+		"# itself. ssh-session.sh has the same number.\nLimitNOFILE=1024:16384\n"
+	passwordZone = regexp.MustCompile(`(?s)    # Requests with a password\. nginx computes.*?limit_req_status 429;\n\n`)
+	jailNote     = regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n# back in:.*\n`)
+	jailPort     = regexp.MustCompile(`(?m)^port = .*$`)
+)
+
+// earlier returns what the version before there were records has written in the place of f, as
+// far as that differs. Virtual hosts of sites are the matter of withPresentLimits.
+func earlier(f file) [][]byte {
+	switch {
+	case f.path == nginxConf:
+		return [][]byte{passwordZone.ReplaceAll(f.data, nil)}
+	case f.path == jailConf:
+		// The first one is that of SSH and names all ports, which all of them had.
+		all := jailPort.Find(f.data)
+		return [][]byte{jailPort.ReplaceAllLiteral(jailNote.ReplaceAll(f.data, nil), all)}
+	case strings.HasPrefix(f.path, unitDir+"/"):
+		return [][]byte{bytes.Replace(f.data, []byte(openFiles), nil, 1)}
+	}
+	return nil
+}
+
+type gentleKey struct{}
+
+// gently returns a context for a change that nobody has asked for: it leaves alone what
+// somebody has changed by hand, except for the paths in force.
+func gently(ctx context.Context, force ...string) context.Context {
+	return context.WithValue(ctx, gentleKey{}, force)
+}
+
+// mustWrite reports whether a file has to be written: it is not as it should be, and if ctx is
+// from gently, nobody has changed it.
+func (a *Agent) mustWrite(ctx context.Context, f file) (bool, error) {
+	wrong, err := a.check(f)
+	if err != nil {
+		return false, err
+	}
+	force, gentle := ctx.Value(gentleKey{}).([]string)
+	if wrong == "" {
+		// It may be from before there were records.
+		return false, a.recordWritten(f.path, f.data)
+	}
+	if !gentle || !fromTemplate(f.path) || slices.Contains(force, f.path) {
+		return true, nil
+	}
+	return a.untouched(f)
+}
+
+// leave takes the files out of a change that ctx says to leave alone.
+func (c *change) leave(ctx context.Context) error {
+	for _, f := range c.files {
+		if !c.differ[f.path] {
+			continue
+		}
+		if f.byHand {
+			continue
+		}
+		if due, err := c.a.mustWrite(ctx, f); err != nil {
+			return err
+		} else if !due {
+			delete(c.differ, f.path)
+		}
+	}
+	return nil
+}
+
+// checkWritten is check for the pages: it says whether a difference is one of the version or
+// of somebody.
+func (a *Agent) checkWritten(f file) (string, error) {
+	wrong, err := a.check(f)
+	if err != nil || wrong == "" || !fromTemplate(f.path) {
+		return wrong, err
+	}
+	if ok, err := a.exists(f.path); err != nil || !ok {
+		return wrong, err
+	}
+	present, err := os.ReadFile(a.at(f.path))
+	if err != nil || bytes.Equal(present, f.data) {
+		return wrong, err
+	}
+	if same, err := a.untouched(f); err != nil || !same {
+		return wrong, err
+	}
+	return f.path + " is still that of an earlier version of the panel", nil
+}

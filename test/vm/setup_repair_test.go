@@ -402,6 +402,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		ctl("daemon-reload")
 	}
 	again("everything is repaired")
+	checkFilesAreRenewed(t)
 }
 
 // Two firewalls work against each other, and apt removes one for the other.

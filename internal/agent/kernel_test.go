@@ -93,7 +93,7 @@ func TestLinksToFilesOfOthersAreLimited(t *testing.T) {
 	for name, repair := range map[string]func(){
 		"applying the site": func() { s.apply(spec) },
 		"the setup":         func() { s.ensureNginxBase(t.Context(), nil) },
-		"a start":           func() { s.write(SetupPath, `{"Finished": true}`); s.updateNginxBase(t.Context()) },
+		"a start":           func() { s.write(SetupPath, `{"Finished": true}`); s.RenewFiles(t.Context()) },
 	} {
 		s.write(hard, "0\n")
 		s.write(soft, "0\n")

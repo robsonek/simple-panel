@@ -33,6 +33,12 @@ const (
 
 	// OpUpdatesMode takes an UpdatesMode.
 	OpUpdatesMode = "updates.mode"
+
+	// OpFileList takes an empty object and returns a FileList.
+	OpFileList = "files.list"
+
+	// OpFilesRepair takes a FilesRepair.
+	OpFilesRepair = "files.repair"
 )
 
 // GoingOn are the operations that go on if the agent or the panel is restarted. The same
@@ -145,6 +151,21 @@ const (
 // ManualSources are those for which UpdatesMode can turn automatic updates off. Those of
 // Debian are not among them.
 var ManualSources = []string{SourceSury, SourceNginx, SourceMariaDB, SourcePanel}
+
+// FileList is about the files of the panel that no single site has, such as the main
+// configuration of nginx.
+type FileList struct {
+	// Changed are those that somebody has changed or deleted. They stay like that, also after an
+	// upgrade.
+	Changed []string
+	// Problems say why files of an earlier version are still in use, those of sites included.
+	// The agent tries again by itself.
+	Problems []string
+}
+
+// FilesRepair has files of FileList.Changed written again. What somebody has changed in them is
+// lost.
+type FilesRepair struct{ Paths []string }
 
 // Update is a package with a newer version.
 type Update struct {

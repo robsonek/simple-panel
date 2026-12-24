@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -88,7 +89,7 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 				return err
 			}
 		}
-		return txn.WriteOwned(s.at(panelConf), s.panelHost(), 0o644, uid, gid)
+		return errors.Join(s.wrote(panelConf, s.panelHost()), txn.WriteOwned(s.at(panelConf), s.panelHost(), 0o644, uid, gid))
 	})
 	if err != nil {
 		s.record = previous

@@ -166,7 +166,7 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	if err := os.MkdirAll(s.at(filepath.Dir(mariadbDropIn)), 0o755); err != nil {
 		return err
 	}
-	due, err := s.put("mariadb", map[string][]byte{mariadbConf: []byte(agent.MariaDBOptions), mariadbDropIn: render("mariadb.service", nil)})
+	due, err := s.put("mariadb", map[string][]byte{mariadbConf: []byte(agent.MariaDBOptions), mariadbDropIn: agent.MariaDBDropIn()})
 	if err != nil {
 		return err
 	}

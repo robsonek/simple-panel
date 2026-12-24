@@ -131,7 +131,7 @@ func TestPasswordsAfterAnUpgrade(t *testing.T) {
 		}
 	}
 	s := upgraded()
-	if _, err := s.updateNginxBase(t.Context()); err != nil {
+	if _, err := s.renewNginx(gently(t.Context())); err != nil {
 		t.Error(err)
 	}
 	hasDir(s)
@@ -409,7 +409,7 @@ func TestRefreshCloudflare(t *testing.T) {
 	// Neither the setup nor a new version of the agent brings the old list back.
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
 	s.write(PanelVhost, string(PanelVhostConf(ident.Domain{})))
-	if changed, err := s.updateNginxBase(t.Context()); changed || err != nil {
+	if changed, err := s.renewNginx(gently(t.Context())); changed || err != nil {
 		t.Errorf("update: %v %v", changed, err)
 	}
 	if err := s.ensureNginxBase(t.Context(), nil); err != nil || !strings.Contains(s.read(cloudflareRanges), "198.51.100.0/24") {

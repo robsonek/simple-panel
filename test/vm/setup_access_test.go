@@ -130,7 +130,7 @@ func TestSSHConfirm(t *testing.T) {
 		}
 		probe.Close()
 	}
-	if jails, err := os.ReadFile("/etc/fail2ban/jail.d/simple-panel.conf"); err != nil || strings.Count(string(jails), "port = 2222,8443\n") != 3 {
+	if jails, err := os.ReadFile("/etc/fail2ban/jail.d/simple-panel.conf"); err != nil || strings.Count(string(jails), "port = 2222,8443\n") != 1 {
 		t.Errorf("fail2ban does not know the port of SSH: %v\n%s", err, jails)
 	}
 
@@ -357,7 +357,7 @@ func moveSSH(t *testing.T, key string, from, to int) {
 	if rules := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(rules, fmt.Sprintf("allow %d/tcp", from)) {
 		t.Errorf("the old port stays open:\n%s", rules)
 	}
-	if jails, err := os.ReadFile("/etc/fail2ban/jail.d/simple-panel.conf"); err != nil || strings.Count(string(jails), fmt.Sprintf("port = %d,8443\n", to)) != 3 {
+	if jails, err := os.ReadFile("/etc/fail2ban/jail.d/simple-panel.conf"); err != nil || strings.Count(string(jails), fmt.Sprintf("port = %d,8443\n", to)) != 1 {
 		t.Errorf("fail2ban does not know the new port: %v\n%s", err, jails)
 	}
 

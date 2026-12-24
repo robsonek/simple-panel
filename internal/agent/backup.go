@@ -432,6 +432,9 @@ func (a *Agent) scheduleBackups(ctx context.Context, req api.BackupSchedule, p r
 	// The file is what the page shows, so it goes back if the timer does not follow it.
 	var txn sysrun.Txn
 	f := scheduleFile(req.Hours)
+	if err := a.recordFile(f); err != nil {
+		return struct{}{}, err
+	}
 	if err := txn.Write(a.at(f.path), f.data, f.mode); err != nil {
 		return struct{}{}, err
 	}

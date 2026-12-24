@@ -66,8 +66,10 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	var background sync.WaitGroup
 	background.Go(func() { a.ReserveTargets(ctx) })
 	background.Go(func() {
-		a.UpdateNginxBase(ctx)
-		a.UpdateSSH(ctx)
+		a.UpdateSSH(ctx) // first, because it closes what must not be open
+		if !a.RenewFiles(ctx) {
+			background.Go(func() { a.KeepFiles(ctx) })
+		}
 		a.ShareConnections(ctx)
 		background.Go(func() { a.WatchSSH(ctx) })
 		background.Go(func() { a.KeepCloudflare(ctx) })

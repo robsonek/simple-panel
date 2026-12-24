@@ -194,6 +194,15 @@ func (s *server) write(path, content string) {
 	}
 }
 
+// writeAsPanel writes what an earlier version of the panel has written there.
+func (s *server) writeAsPanel(path, content string) {
+	s.t.Helper()
+	if err := s.recordWritten(path, []byte(content)); err != nil {
+		s.t.Fatal(err)
+	}
+	s.write(path, content)
+}
+
 func (s *server) read(path string) string {
 	s.t.Helper()
 	data, err := os.ReadFile(s.at(path))
@@ -299,6 +308,10 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		}
 	case "/usr/bin/dpkg-query":
 		return sysrun.Result{Stdout: s.dpkg}, nil
+	case fail2banClient:
+		if name == "status" {
+			return sysrun.Result{Stdout: "Status\n|- Number of jail:\t2\n`- Jail list:\t" + GateJail + ", " + LoginJail + "\n"}, nil
+		}
 	case certbot:
 		return s.certbot(c)
 	case mariadbClient:
