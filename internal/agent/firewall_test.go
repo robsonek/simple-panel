@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"slices"
@@ -30,6 +31,7 @@ type firewallServer struct {
 	broken   bool            // the kernel does not take them from a reload either
 	kept     []string        // rules that only the kernel has
 	socket   string          // what systemd says about ssh.socket
+	mainPID  int             // of ssh.service
 	changes  int
 	cutAt    int // the change that ufw does not survive, 0 for none
 }
@@ -44,7 +46,7 @@ var setupRules = []string{
 
 func newFirewall(t *testing.T) *firewallServer {
 	t.Helper()
-	s := &firewallServer{server: newServer(t), rules: slices.Clone(setupRules), active: true, incoming: "deny", sshPorts: "listenaddress 0.0.0.0:22\nlistenaddress [::]:22\n"}
+	s := &firewallServer{server: newServer(t), rules: slices.Clone(setupRules), active: true, incoming: "deny", socket: "ActiveState=inactive\n", mainPID: 650, sshPorts: "listenaddress 0.0.0.0:22\nlistenaddress [::]:22\n"}
 	s.write(ufwProgram, "")
 	s.write("/proc/net/tcp", "")
 	s.server.ufw = s.ufw
@@ -56,6 +58,9 @@ func newFirewall(t *testing.T) *firewallServer {
 		return u.Kernel(ipv6, s.unloaded)
 	}
 	s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
+		if c.Path == systemctl && slices.Contains(c.Args, "ssh.service") {
+			return sysrun.Result{Stdout: fmt.Sprintf("Id=ssh.service\nMainPID=%d\n", s.mainPID)}, nil
+		}
 		if c.Path == systemctl {
 			return sysrun.Result{Stdout: s.socket}, nil
 		}
@@ -104,7 +109,7 @@ func (s *firewallServer) ufw(args []string) (sysrun.Result, error) {
 
 // stored returns the rules as ufw has them.
 func (s *firewallServer) stored() *firewalltest.Ufw {
-	u := &firewalltest.Ufw{Halves: s.halves, NoIPv6: s.noIPv6}
+	u := &firewalltest.Ufw{Halves: s.halves, NoIPv6: s.noIPv6, Applications: map[string]string{"'Nginx Full'": "80,443/tcp"}}
 	for _, rule := range s.rules {
 		u.Rules = append(u.Rules, "ufw "+rule)
 	}
@@ -846,5 +851,120 @@ func TestThePortOfTheSSHSocketBelongsToTheServer(t *testing.T) {
 	s.socket = "ActiveState=inactive\nListen=[::]:2222 (Stream)\n"
 	if slices.ContainsFunc(s.present().Fixed, func(f api.FixedPort) bool { return f.Port == "2222" }) {
 		t.Error("a socket that nobody has started")
+	}
+}
+
+// A mistake here would let the panel close a port of SSH.
+func TestEveryPortOfTheSSHSocketIsRead(t *testing.T) {
+	for name, tt := range map[string]struct {
+		shown string
+		want  []int
+		fails bool
+	}{
+		"systemd 257": {"ActiveState=active\nListen=[::1]:39022 (Stream)\nListen=127.0.0.1:39023 (Stream)\nListen=[::]:39024 (Stream)\n", []int{39022, 39023, 39024}, false},
+		"one line":    {"Listen=[::]:22 (Stream) 0.0.0.0:2222 (Stream) 127.0.0.1:39023 (Stream)\nActiveState=active\n", []int{22, 2222, 39023}, false},
+		"both, and other properties": {"FileDescriptorName=ssh:9999\nListen=[::]:22 (Stream) 0.0.0.0:2222 (Stream)\nAccept=no\nActiveState=active\nTriggers=ssh.service\nListen=[::]:2223 (Stream)\nBindIPv6Only=both\n",
+			[]int{22, 2222, 2223}, false},
+		"a line without a name":   {"ActiveState=active\nListen=[::]:22 (Stream)\n0.0.0.0:2222 (Stream)\n", []int{22, 2222}, false},
+		"without the kind":        {"ActiveState=active\nListen=[::]:22 0.0.0.0:2222\n", []int{22, 2222}, false},
+		"an interface":            {"ActiveState=active\nListen=[fe80::1%eth0]:22 (Stream) [fe80::1]:2222%eth0 (Stream)\n", []int{22, 2222}, false},
+		"a path":                  {"ActiveState=active\nListen=/run/ssh.sock (Stream) [::]:2222 (Stream)\n", []int{2222}, false},
+		"a path, no kind":         {"ActiveState=active\nListen=/run/ssh.sock [::]:2222\n", []int{2222}, false},
+		"a path with a space":     {"ActiveState=active\nListen=/run/my ssh:23.sock (Stream)\nListen=[::]:2222 (Stream)\n", []int{2222}, false},
+		"only Unix sockets":       {"ActiveState=active\nListen=/run/ssh.sock (Stream)\nListen=@ssh (Stream)\n", nil, false},
+		"vsock":                   {"ActiveState=active\nListen=vsock:2:22 (Stream)\nListen=vsock::23 (Stream) 0.0.0.0:2222 (Stream)\n", []int{2222}, false},
+		"inactive":                {"ActiveState=inactive\nListen=[::]:2222 (Stream)\n", nil, false},
+		"failed":                  {"ActiveState=failed\nListen=[::]:2222 (Stream)\n", nil, false},
+		"not there":               {"ActiveState=inactive\n", nil, false},
+		"no answer":               {"", nil, true},
+		"active without a socket": {"ActiveState=active\n", nil, true},
+		"an empty list":           {"ActiveState=active\nListen=\n", nil, true},
+		"something new":           {"ActiveState=active\nListen=[::]:22 (Stream) tcp!0.0.0.0!2222 (Stream)\n", nil, true},
+		"no port":                 {"ActiveState=active\nListen=0.0.0.0 (Stream)\n", nil, true},
+	} {
+		s := newFirewall(t)
+		s.socket = tt.shown
+		got, _, err := s.sshSocket(t.Context())
+		if (err != nil) != tt.fails || !slices.Equal(got, tt.want) {
+			t.Errorf("%s: %v, %v", name, got, err)
+		}
+		if _, err := s.fixedPorts(t.Context()); (err != nil) != tt.fails {
+			t.Errorf("%s: the ports of the server: %v", name, err)
+		}
+	}
+}
+
+// The page asks for the setup only if that helps.
+func TestThePageKnowsWhenTheSetupLeavesSSHAlone(t *testing.T) {
+	const main, dropIns = "/etc/ssh/sshd_config", "Include /etc/ssh/sshd_config.d/*.conf\n"
+	// Two sshd, the second at another port.
+	second := func(s *firewallServer) {
+		s.write("/proc/net/tcp", "  sl  local_address rem_address   st\n"+
+			"   0: 00000000:0016 00000000:0000 0A 0:0 00:0 0 0 0 111\n   1: 00000000:08FC 00000000:0000 0A 0:0 00:0 0 0 0 112\n")
+		for pid, inode := range map[string]string{"650": "111", "812": "112"} {
+			s.write("/proc/"+pid+"/status", "Uid:\t0\t0\t0\t0\n")
+			if err := errors.Join(os.MkdirAll(s.at("/proc/"+pid+"/fd"), 0o755), os.Symlink("/usr/sbin/sshd", s.at("/proc/"+pid+"/exe")),
+				os.Symlink("socket:["+inode+"]", s.at("/proc/"+pid+"/fd/3"))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for name, tt := range map[string]struct {
+		change func(s *firewallServer)
+		alone  bool
+	}{
+		"the usual server":    {func(*firewallServer) {}, false},
+		"empty options":       {func(s *firewallServer) { s.write("/etc/default/ssh", "# x\nSSHD_OPTS=\"\"\n") }, false},
+		"options":             {func(s *firewallServer) { s.write("/etc/default/ssh", "SSHD_OPTS=-4\n") }, true},
+		"no Include":          {func(s *firewallServer) { s.write(main, "PasswordAuthentication no\n") }, true},
+		"a socket":            {func(s *firewallServer) { s.socket = "ActiveState=active\nListen=0.0.0.0:22 (Stream)\n" }, true},
+		"a second sshd":       {second, true},
+		"one started by hand": {func(s *firewallServer) { second(s); s.mainPID = 0 }, false}, // the setup refuses that
+	} {
+		s := newFirewall(t)
+		s.write(main, dropIns)
+		s.halves = map[string]string{"ufw allow 22/tcp": "4", "ufw allow 80/tcp": "4"}
+		tt.change(s)
+		for _, f := range s.present().Fixed {
+			switch f.Port {
+			case "22":
+				if f.Only != "IPv4" || f.Alone != tt.alone {
+					t.Errorf("%s: %+v", name, f)
+				}
+			case "80":
+				if f.Only != "IPv4" || f.Alone {
+					t.Errorf("%s: %+v", name, f)
+				}
+			}
+		}
+	}
+}
+
+// The setup does not trust the name of an application for SSH. The files of ufw have its
+// ports, so the page can say who gets in.
+func TestSSHThatIsOpenThroughAnApplication(t *testing.T) {
+	for rules, want := range map[string]api.FixedPort{
+		"allow OpenSSH":          {Open: true},
+		"limit OpenSSH":          {Open: true},
+		"deny OpenSSH":           {Closed: "ufw deny OpenSSH"},
+		"deny 22\nallow OpenSSH": {Closed: "ufw deny 22"},
+		"deny in on eth0 to any port 22\nallow OpenSSH": {Open: true, Unclear: "ufw deny in on eth0 to any port 22"},
+		"allow 'Nginx Full'":                            {},
+	} {
+		s := newFirewall(t)
+		s.rules = append(strings.Split(rules, "\n"), setupRules[1:]...)
+		got := s.present().Fixed[0]
+		want.Port, want.Proto, want.Purpose = "22", "tcp", sshPurpose
+		if got != want {
+			t.Errorf("%q: %+v", rules, got)
+		}
+		// The setup is as careful as before.
+		present, err := s.ufwRules(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if everybody, some := present.SSH(22).WhoGetsIn(); everybody || some {
+			t.Errorf("%q: the setup would not open the port", rules)
+		}
 	}
 }
