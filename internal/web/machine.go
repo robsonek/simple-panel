@@ -13,13 +13,14 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
 // This is the page about the server as a whole: how it is, its services, and its updates.
 
 // serverOps are the operations that this page starts.
-var serverOps = []string{api.OpServiceRestart, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpFilesRepair}
+var serverOps = []string{api.OpServiceRestart, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpFilesRepair, api.OpTLSEmail}
 
 // serviceTitle is what the pages call a service.
 func serviceTitle(ref api.ServiceRef) string {
@@ -147,6 +148,8 @@ type machineView struct {
 	Jobs     []store.Job
 	Wait     string // see waitForServer
 	Notice   string
+
+	Email, EmailError string // of the form
 }
 
 func (s *server) serverPage(w http.ResponseWriter, r *http.Request) error {
@@ -154,6 +157,11 @@ func (s *server) serverPage(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) renderServer(w http.ResponseWriter, r *http.Request, status int, notice string) error {
+	return s.renderMachine(w, r, status, machineView{Notice: notice})
+}
+
+// renderMachine fills in all of view but what its caller knows.
+func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status int, view machineView) error {
 	jobs, err := s.Store.PendingJobs(r.Context(), serverOps...)
 	if err != nil {
 		return err
@@ -162,7 +170,10 @@ func (s *server) renderServer(w http.ResponseWriter, r *http.Request, status int
 	if err != nil {
 		return err
 	}
-	view := machineView{health: h, Services: h.serviceRows(), About: map[string][]warning{}, Groups: updateGroups(h.Updates), Jobs: jobs, Notice: notice}
+	view.health, view.Services, view.About, view.Groups, view.Jobs = h, h.serviceRows(), map[string][]warning{}, updateGroups(h.Updates), jobs
+	if h.Server != nil && view.EmailError == "" {
+		view.Email = h.Server.Email
+	}
 	for _, w := range h.Warnings {
 		if w.Path == "/server" {
 			w.Path = "" // it leads here
@@ -306,6 +317,23 @@ func (s *server) changeUpdatesMode(w http.ResponseWriter, r *http.Request) error
 		title = "Install the updates of %s by themselves"
 	}
 	return s.startJob(w, r, api.OpUpdatesMode, mode, fmt.Sprintf(title, originName(mode.Source)))
+}
+
+// changeEmail needs no code: nobody gets access by the address, and nothing depends on it.
+func (s *server) changeEmail(w http.ResponseWriter, r *http.Request) error {
+	typed := r.PostForm.Get("email")
+	email, err := ident.ParseEmail(typed)
+	if err != nil {
+		return s.renderMachine(w, r, http.StatusUnprocessableEntity, machineView{Email: typed, EmailError: sentence(err)})
+	}
+	pending, err := s.Store.PendingJobs(r.Context(), api.OpTLSEmail)
+	if err != nil {
+		return err
+	}
+	if len(pending) > 0 {
+		return s.renderServer(w, r, http.StatusConflict, "The e-mail address is being changed already. Try again once that has ended.")
+	}
+	return s.startJob(w, r, api.OpTLSEmail, api.TLSEmail{Email: email}, "Change the e-mail address for Let's Encrypt to "+email.String())
 }
 
 // prepareRepair checks everything except the code, which is needed because the work of

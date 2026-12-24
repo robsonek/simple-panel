@@ -95,17 +95,10 @@ func ParseUserName(name string) (string, error) {
 	return name, nil
 }
 
-var mailbox = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$")
-
 // ParseEmail checks an address for Let's Encrypt.
 func ParseEmail(address string) (string, error) {
-	address = strings.TrimSpace(address)
-	local, host, _ := strings.Cut(address, "@")
-	domain, err := ident.ParseDomain(host)
-	if err != nil || !mailbox.MatchString(local) || len(local) > 64 || !strings.EqualFold(domain.String(), host) {
-		return "", fmt.Errorf("invalid e-mail address %q", address)
-	}
-	return address, nil
+	email, err := ident.ParseEmail(address)
+	return email.String(), err
 }
 
 // checkAdmin refuses an administrator account that cannot be created or used.

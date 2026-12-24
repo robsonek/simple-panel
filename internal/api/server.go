@@ -61,6 +61,8 @@ type ServerStatus struct {
 	Started time.Time
 	// Reboot, if not nil, says that packages wait for a restart of the server.
 	Reboot *RebootNeeded
+
+	Email string // for Let's Encrypt, "" if it is not known
 }
 
 // Disk is a file system.

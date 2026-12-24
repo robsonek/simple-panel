@@ -15,7 +15,7 @@
   </section>
   <section class="card-body">
     <h2>2. Choose how you sign in</h2>
-    {{if .Reset -}}
+    {{if .Fixed -}}
     {{template "field" (args "name" "login" "label" "Login" "value" .Login "readonly" true "autocomplete" "username" "error" .Errors.login)}}
     {{- else -}}
     {{template "field" (args "name" "login" "label" "Login" "value" .Login "maxlength" 64 "autocomplete" "username" "error" .Errors.login

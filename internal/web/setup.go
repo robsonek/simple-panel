@@ -21,7 +21,8 @@ const passwordsDiffer = "The passwords do not match."
 
 type setupForm struct {
 	Reset     bool   // of an existing account
-	Login     string // the account to reset, or what the user typed
+	Fixed     bool   // the link is for this login
+	Login     string // that of the link, or what the user typed
 	Secret    string // the TOTP secret in groups of four
 	QR        template.URL
 	ExpiresAt time.Time
@@ -57,7 +58,7 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 		return again(http.StatusUnprocessableEntity)
 	}
 	action := "account.create"
-	if pending.Login != "" {
+	if pending.Reset {
 		action = "account.reset"
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.authTimeout)
@@ -94,7 +95,10 @@ func setupError(err error) error {
 }
 
 func (s *server) renderSetup(w http.ResponseWriter, r *http.Request, status int, pending auth.PendingSetup, form setupForm) error {
-	form.Reset = pending.Login != ""
+	form.Reset, form.Fixed = pending.Reset, pending.Login != ""
+	if form.Fixed {
+		form.Login = pending.Login
+	}
 	form.ExpiresAt = pending.ExpiresAt
 	form.Secret = groups(pending.TOTP.Text())
 

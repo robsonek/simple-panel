@@ -397,3 +397,25 @@ func TestAFileThatSomebodyHasChangedIsWrittenAgain(t *testing.T) {
 		t.Errorf("without an answer: %d", res.StatusCode)
 	}
 }
+
+func TestTheEmailForLetsEncryptIsChangedHere(t *testing.T) {
+	p := newServerPanel(t)
+	p.status.Email = "old@example.com"
+	if form := p.get("/server").form("/server/email"); form.Get("email") != "old@example.com" {
+		t.Errorf("form %v", form)
+	}
+	jobs := p.jobs()
+	res := p.post("/server/email", "email", "nobody")
+	if form := res.form("/server/email"); res.StatusCode != 422 || form.Get("email") != "nobody" || !strings.Contains(res.text(), "Invalid e-mail address") || p.jobs() != jobs {
+		t.Errorf("a mistake: %d %v", res.StatusCode, form)
+	}
+	if res := p.post("/server/email", "email", "new@example.com"); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	if job, payload := p.lastJob(); job.Op != api.OpTLSEmail || payload != `{"Email":"new@example.com"}` || job.Title != "Change the e-mail address for Let's Encrypt to new@example.com" {
+		t.Errorf("%+v %s", job, payload)
+	}
+	if res := p.post("/server/email", "email", "newer@example.com"); res.StatusCode != 409 {
+		t.Errorf("a second one: %d", res.StatusCode)
+	}
+}

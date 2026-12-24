@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"math"
 	"strings"
@@ -23,7 +24,13 @@ type AuditEntry struct {
 // AppendAudit adds an entry to the audit log. Nothing edits one, and it stays for a year at
 // least, see Tidy.
 func (s *Store) AppendAudit(ctx context.Context, e AuditEntry) error {
-	_, err := s.db.ExecContext(ctx,
+	return appendAudit(ctx, s.db, e)
+}
+
+func appendAudit(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, e AuditEntry) error {
+	_, err := db.ExecContext(ctx,
 		"INSERT INTO audit (at, actor, action, target, addr, result) VALUES (?, ?, ?, ?, ?, ?)",
 		millis(e.At), e.Actor, e.Action, e.Target, e.Addr, e.Result)
 	if err != nil {

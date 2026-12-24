@@ -46,7 +46,7 @@ type Session struct {
 type SetupToken struct {
 	TokenHash  []byte
 	UserID     int64  // 0 for a new account
-	Login      string // filled in when reading, empty for a new account
+	Login      string // that of the account; empty if whoever makes a new one chooses it
 	TOTPSecret []byte
 	ExpiresAt  time.Time
 }
@@ -230,16 +230,18 @@ func (s *Store) ChangePassword(ctx context.Context, u User, c Code, passwordHash
 }
 
 // CreateSetupToken stores a token and removes the older ones of its kind: for
-// a new account, or for a reset of the same account. Expired ones go too.
+// a new account with the same login or with none yet, or for a reset of the same
+// account. Expired ones go too. For a reset, the login of t does not matter.
 func (s *Store) CreateSetupToken(ctx context.Context, t SetupToken, now time.Time) error {
+	newLogin := sql.NullString{String: t.Login, Valid: t.UserID == 0 && t.Login != ""}
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM setup_tokens WHERE user_id IS ? OR expires_at <= ?",
-			nullID(t.UserID), millis(now)); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM setup_tokens WHERE user_id IS ? AND login IS ? OR expires_at <= ?",
+			nullID(t.UserID), newLogin, millis(now)); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx,
-			"INSERT INTO setup_tokens (token_hash, user_id, totp_secret, expires_at) VALUES (?, ?, ?, ?)",
-			t.TokenHash, nullID(t.UserID), t.TOTPSecret, millis(t.ExpiresAt))
+			"INSERT INTO setup_tokens (token_hash, user_id, login, totp_secret, expires_at) VALUES (?, ?, ?, ?, ?)",
+			t.TokenHash, nullID(t.UserID), newLogin, t.TOTPSecret, millis(t.ExpiresAt))
 		return err
 	})
 	if err != nil {
@@ -255,7 +257,7 @@ func (s *Store) SetupTokenByHash(ctx context.Context, tokenHash []byte, now time
 	var login sql.NullString
 	var expires int64
 	err := s.db.QueryRowContext(ctx, `
-		SELECT user_id, login, setup_tokens.totp_secret, expires_at
+		SELECT user_id, coalesce(users.login, setup_tokens.login), setup_tokens.totp_secret, expires_at
 		FROM setup_tokens LEFT JOIN users ON users.id = user_id
 		WHERE token_hash = ? AND expires_at > ?`, tokenHash, millis(now)).
 		Scan(&userID, &login, &t.TOTPSecret, &expires)

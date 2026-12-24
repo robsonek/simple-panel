@@ -5,21 +5,34 @@ import (
 	"net/http"
 
 	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/store"
 )
 
 type accountForm struct {
 	Changed bool              // the password has just been changed
 	Error   string            // about the form as a whole
 	Errors  map[string]string // by field
+
+	Accounts []store.Account
+	Links    []store.Invitation
+}
+
+// renderAccount shows the page with all accounts of the panel.
+func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status int, form accountForm) error {
+	var err error
+	if form.Accounts, form.Links, err = s.Auth.Accounts(r.Context()); err != nil {
+		return err
+	}
+	return s.render(w, r, status, "account", "Account", form)
 }
 
 func (s *server) accountPage(w http.ResponseWriter, r *http.Request) error {
-	return s.render(w, r, http.StatusOK, "account", "Account", accountForm{Changed: r.Form.Has("changed")})
+	return s.renderAccount(w, r, http.StatusOK, accountForm{Changed: r.Form.Has("changed")})
 }
 
 func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	again := func(status int, form accountForm) error {
-		return s.render(w, r, status, "account", "Account", form)
+		return s.renderAccount(w, r, status, form)
 	}
 	next := r.PostForm.Get("password")
 	if next != r.PostForm.Get("password2") {

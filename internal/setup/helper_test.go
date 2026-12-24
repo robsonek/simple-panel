@@ -257,6 +257,10 @@ func (h *host) start(root string) {
 	}
 	h.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error { return change() }
 	h.nameOwner = func(_ sysrun.Runner, name ident.Domain) (string, error) { return h.owned[name.String()], nil }
+	h.setEmail = func(ctx context.Context, r sysrun.Runner, email ident.Email, _ rpc.Progress) error {
+		_, err := r.Run(ctx, sysrun.Cmd{Path: "/test/email", Args: []string{email.String()}})
+		return err
+	}
 	h.certify = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) (bool, string, error) {
 		if h.trust != "" {
 			return false, h.trust, nil
@@ -641,8 +645,18 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 			}
 			return ok("FIRSTTOKEN\n")
 		}
+		if c.Args[0] == "accounts" && len(c.Args) == 1 {
+			return ok("LOGIN\n" + strings.Join(h.accounts, "\n") + "\n")
+		}
+		if c.Args[0] == "setup-link" && c.Args[1] == "--new" {
+			return ok("NEWTOKEN\n")
+		}
 		if !slices.Contains(h.accounts, name) {
 			return exit(1, "", "there is no account with this login\n")
+		}
+		if c.Args[0] == "accounts" && slices.Equal(c.Args[1:3], []string{"--delete", "--"}) {
+			h.accounts = slices.DeleteFunc(h.accounts, func(login string) bool { return login == name })
+			return ok("The account is deleted.\n")
 		}
 		return ok("RESETTOKEN\n")
 	}

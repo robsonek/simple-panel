@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -62,4 +63,40 @@ func TestChangePasswordIsLimited(t *testing.T) {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 	p.wantAudit("admin | password.change | admin | " + clientIP + " | too many attempts")
+}
+
+func TestAllAccountsAreListed(t *testing.T) {
+	p := signedIn(t)
+	if _, err := p.Auth.CreateAccountToken(t.Context(), "anna"); err != nil {
+		t.Fatal(err)
+	}
+	page := p.get("/account")
+	wantText(t, "accounts", page, "admin", "(you)", "Signed in", "anna", "Not created yet", "Only root can add", "sudo simple-panel user add LOGIN")
+	if strings.Contains(page.body, "/setup/") {
+		t.Error("the page tells the link")
+	}
+	// Also beside a mistake.
+	if res := p.post("/account/password", "current", "x", "password", "a", "password2", "b"); !strings.Contains(res.text(), "All accounts of this panel") || !strings.Contains(res.text(), "anna") {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+}
+
+func TestADeletedAccountIsOutAtOnce(t *testing.T) {
+	p := signedIn(t)
+	job, err := p.Queue.Enqueue(t.Context(), "x", struct{}{}, "Something", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := p.cookie
+	p.account("bob")
+	if _, waiting, err := p.Auth.DeleteAccount(t.Context(), "admin", "root"); err != nil || waiting > 1 {
+		t.Fatal(err)
+	}
+	p.cookie = cookie
+	if res := p.get("/account"); res.StatusCode != 303 {
+		t.Errorf("the session goes on: %d", res.StatusCode)
+	}
+	p.signIn()
+	// The history does not say that the panel has done it.
+	wantText(t, "job", p.get(fmt.Sprintf("/jobs/%d", job)), "Started by", "admin")
 }

@@ -273,3 +273,88 @@ func TestRedeemReturnsTheAccount(t *testing.T) {
 		t.Errorf("reset: %q, %v", account, err)
 	}
 }
+
+// Links for several people work at the same time, each for its own account.
+func TestLinksForNamedAccounts(t *testing.T) {
+	p := newPanel(t)
+	link := func(login string) string {
+		t.Helper()
+		token, err := p.CreateAccountToken(t.Context(), login)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	first := p.setupToken("")
+	replaced, anna, bob := link("anna"), link("Anna"), link("bob")
+	if err := p.pendingErr(replaced); err != ErrSetupToken {
+		t.Errorf("an older link for the same account: %v", err)
+	}
+	for token, login := range map[string]string{first: "", anna: "anna", bob: "bob"} {
+		if pending, err := p.PendingSetup(t.Context(), token); err != nil || pending.Login != login || pending.Reset {
+			t.Errorf("%q: %+v, %v", login, pending, err)
+		}
+	}
+	pending, err := p.PendingSetup(t.Context(), anna)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, login := range []string{"", "bob", "eve"} {
+		if _, account, err := p.RedeemSetupToken(t.Context(), anna, login, goodPassword, pending.TOTP.Code(p.time)); err != ErrInvalidLogin || account != "" {
+			t.Errorf("the link for another login %q: %q, %v", login, account, err)
+		}
+	}
+	p.redeem(anna, "anna", goodPassword)
+	for login, want := range map[string]error{"anna": ErrLoginTaken, "root": ErrInvalidLogin, "Panel": ErrInvalidLogin, "": ErrInvalidLogin} {
+		if _, err := p.CreateAccountToken(t.Context(), login); err != want {
+			t.Errorf("%q: %v", login, err)
+		}
+	}
+}
+
+func TestDeleteAccount(t *testing.T) {
+	p := newPanel(t)
+	a := p.redeem(p.setupToken(""), "admin", goodPassword)
+	a.login = "admin"
+	if _, _, err := p.DeleteAccount(t.Context(), "admin", "root"); err != ErrLastAccount {
+		t.Errorf("the last account: %v", err)
+	}
+	token, err := p.CreateAccountToken(t.Context(), "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A link is no account that could take over.
+	if _, _, err := p.DeleteAccount(t.Context(), "admin", "root"); err != ErrLastAccount {
+		t.Errorf("the last account beside a link: %v", err)
+	}
+	p.redeem(token, "bob", goodPassword)
+	p.sleep(time.Minute)
+	_, cookie := p.login(a)
+	if list, _, err := p.Accounts(t.Context()); err != nil || len(list) != 2 || list[0].Sessions != 1 || list[1].Sessions != 0 || !list[0].LastSeen.Equal(p.time) {
+		t.Errorf("accounts: %+v, %v", list, err)
+	}
+	reset := p.setupToken("admin")
+	if existed, _, err := p.DeleteAccount(t.Context(), " Admin", "root"); !existed || err != nil {
+		t.Fatalf("%v, %v", existed, err)
+	}
+	if _, err := p.session(cookie); err != ErrNoSession {
+		t.Errorf("its session: %v", err)
+	}
+	if err := p.pendingErr(reset); err != ErrSetupToken {
+		t.Errorf("a link for it: %v", err)
+	}
+	if _, _, err := p.DeleteAccount(t.Context(), "admin", "root"); err != ErrUnknownLogin {
+		t.Errorf("again: %v", err)
+	}
+	// Whoever takes a link back must be sure that it does not work.
+	token, err = p.CreateAccountToken(t.Context(), "eve")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if existed, _, err := p.DeleteAccount(t.Context(), "eve", "root"); existed || err != nil {
+		t.Errorf("a link: %v, %v", existed, err)
+	}
+	if err := p.pendingErr(token); err != ErrSetupToken {
+		t.Errorf("the link: %v", err)
+	}
+}

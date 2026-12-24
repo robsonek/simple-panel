@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -77,5 +78,69 @@ func TestSetupLink(t *testing.T) {
 	}
 	if want := []string{"root | gate.allow | everybody | ok", "root | account.link | bob | ok", "root | account.link | a new account | ok"}; !slices.Equal(got, want) {
 		t.Errorf("audit log %q, want %q", got, want)
+	}
+}
+
+func TestAccountsOnTheServer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel.db")
+	run := func(command func(...string) int, args ...string) int {
+		return command(append([]string{"--db", path}, args...)...)
+	}
+	var stdout, stderr bytes.Buffer
+	link := func(args ...string) int {
+		stdout.Reset()
+		stderr.Reset()
+		return setupLink(t.Context(), 990, args, &stdout, &stderr)
+	}
+	manage := func(args ...string) int {
+		stdout.Reset()
+		stderr.Reset()
+		return accounts(t.Context(), 990, args, &stdout, &stderr)
+	}
+	db, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := auth.NewWeak(db, time.Now, rand.Reader)
+	for _, login := range []string{"bob", "anna"} {
+		if code := run(link, "--new", "--", login); code != 0 {
+			t.Fatalf("%d %s", code, &stderr)
+		}
+		token := strings.TrimSpace(stdout.String())
+		if code := run(manage); code != 0 || !regexp.MustCompile(login+" +not yet, the link works until ").MatchString(stdout.String()) {
+			t.Errorf("list with a link: %d %s", code, &stdout)
+		}
+		pending, err := service.PendingSetup(t.Context(), token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := service.RedeemSetupToken(t.Context(), token, login, "correct horse battery", pending.TOTP.Code(time.Now())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for login, want := range map[string]string{"root": "It cannot be root or panel", "a b": "the login must have", "bob": "already taken"} {
+		if code := run(link, "--new", "--", login); code != 1 || !strings.Contains(stderr.String(), want) || stdout.Len() > 0 {
+			t.Errorf("a link for %q: %d %s", login, code, &stderr)
+		}
+	}
+	if code := run(manage, "--delete", "--", "eve"); code != 1 || !strings.Contains(stderr.String(), "no account with this login") {
+		t.Errorf("delete an unknown one: %d %s", code, &stderr)
+	}
+	if code := run(manage, "--delete", "--", "bob"); code != 0 || !strings.Contains(stdout.String(), "The account is deleted, and its sessions have ended.") {
+		t.Errorf("delete: %d %s", code, &stderr)
+	}
+	if code := run(manage, "--delete", "--", "anna"); code != 1 || !strings.Contains(stderr.String(), "the last account") {
+		t.Errorf("delete the last one: %d %s", code, &stderr)
+	}
+	if code := run(manage); code != 0 || strings.Contains(stdout.String(), "bob") || !strings.Contains(stdout.String(), "anna") {
+		t.Errorf("list: %d %s", code, &stdout)
+	}
+	if code := accounts(t.Context(), 0, []string{"--db", path}, &stdout, &stderr); code != 1 {
+		t.Errorf("as root: %d", code)
+	}
+	entries, err := db.ListAudit(t.Context(), 0, 1)
+	if err != nil || len(entries) != 1 || entries[0].Actor != "root" || entries[0].Action != "account.delete" || entries[0].Target != "bob" {
+		t.Errorf("audit log: %+v, %v", entries, err)
 	}
 }

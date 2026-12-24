@@ -155,6 +155,18 @@
   </div>
 </section>
 {{- end}}{{end}}
+{{if .Server -}}
+<section class="card form-card mb-3" aria-labelledby="email-title">
+  <div class="card-body">
+    <h2 id="email-title">Let's Encrypt</h2>
+    <p>Let's Encrypt can write to this address about the certificates of this server. It is that of the whole server, not of one site.</p>
+    <form method="post" action="/server/email">
+      {{template "field" (args "name" "email" "label" "E-mail address" "value" .Email "maxlength" 254 "autocomplete" "email" "error" .EmailError)}}
+      <button class="btn">Change the address</button>
+    </form>
+  </div>
+</section>
+{{- end}}
 <section class="card form-card" aria-labelledby="audit-title">
   <div class="card-body">
     <h2 id="audit-title">Audit log</h2>

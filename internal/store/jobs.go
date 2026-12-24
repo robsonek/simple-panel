@@ -151,7 +151,7 @@ func (s *Store) FinishJob(ctx context.Context, jobID int64, status JobStatus, me
 // selects the jobs.
 func auditOutcome(ctx context.Context, tx *sql.Tx, now time.Time, status JobStatus, where string, args ...any) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO audit (at, actor, action, target, addr, result)
-		SELECT ?, coalesce((SELECT login FROM users WHERE users.id = actor_id), 'panel'), op, title, '', 'job ' || id || ' ' || ?
+		SELECT ?, coalesce((SELECT login FROM users WHERE users.id = actor_id), nullif(deleted_actor, ''), 'panel'), op, title, '', 'job ' || id || ' ' || ?
 		FROM jobs WHERE `+where+" ORDER BY id", append([]any{millis(now), string(status)}, args...)...)
 	return err
 }
@@ -304,7 +304,7 @@ func jobByID(ctx context.Context, tx *sql.Tx, id int64) (Job, error) {
 	return job, notFound(err)
 }
 
-const jobColumns = "jobs.id, op, title, payload, actor_id, coalesce(login, ''), status, message, jobs.created_at, started_at, finished_at"
+const jobColumns = "jobs.id, op, title, payload, actor_id, coalesce(users.login, deleted_actor), status, message, jobs.created_at, started_at, finished_at"
 
 // selectJob selects what scanJob reads.
 const selectJob = "SELECT " + jobColumns + " FROM jobs LEFT JOIN users ON users.id = actor_id"

@@ -112,6 +112,7 @@ type Setup struct {
 	exclusively func(ctx context.Context, r sysrun.Runner, change func() error) error
 	nameOwner   func(r sysrun.Runner, name ident.Domain) (site string, err error)
 	certify     func(context.Context, sysrun.Runner, rpc.Progress) (complete bool, message string, err error)
+	setEmail    func(context.Context, sysrun.Runner, ident.Email, rpc.Progress) error
 	address     func() (netip.Addr, error)
 	request     func(ctx context.Context, password string) (status int, err error)
 	behindGate  func(ctx context.Context) (status int, err error)
@@ -138,6 +139,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		exclusively: agent.Exclusively,
 		nameOwner:   agent.NameOwner,
 		certify:     agent.CertifyPanel,
+		setEmail:    agent.SetEmail,
 		address:     serverAddress,
 		addresses: func(ctx context.Context, name string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
@@ -245,7 +247,7 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 		if answers == old.Answers {
 			return nil
 		}
-		return errors.New("the setup of this server has finished with other values. To change the domain, run: simple-panel domain NAME. The e-mail address and the administrator cannot change afterwards. Run the setup without these flags to check the server")
+		return errors.New("the setup of this server has finished with other values. To change the domain, run: simple-panel domain NAME. To change the e-mail address, run: simple-panel email ADDRESS. The administrator cannot change afterwards. Run the setup without these flags to check the server")
 	}
 	if err := s.checkAdmin(ctx, answers.AdminUser, answers.AdminKey); err != nil {
 		return err
@@ -314,7 +316,7 @@ func (s *Setup) loadFinished() error {
 	return nil
 }
 
-var lockPath = "/run/simple-panel-setup.lock" // replaced by tests
+var lockPath = agent.SetupLock // replaced by tests
 
 // lock keeps the locked file open: an unreachable one would be closed.
 var lock *os.File

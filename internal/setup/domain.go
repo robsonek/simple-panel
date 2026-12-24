@@ -51,6 +51,19 @@ func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
 	return err
 }
 
+// SetEmail changes the address that Let's Encrypt has.
+func (s *Setup) SetEmail(ctx context.Context, email ident.Email) error {
+	if err := s.loadFinished(); err != nil {
+		return err
+	}
+	if err := s.setEmail(ctx, s.run, email, s.note); err != nil {
+		return err
+	}
+	s.audit(ctx, "tls.email", email.String())
+	_, err := fmt.Fprintf(s.out, "The e-mail address for Let's Encrypt is %s now.\n", email)
+	return err
+}
+
 // changeDomain changes the record, by which the agent knows that no site can have
 // the name, together with what nginx has of it.
 func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {

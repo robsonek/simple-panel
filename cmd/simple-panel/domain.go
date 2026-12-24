@@ -34,3 +34,23 @@ func domainCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 		return setup.New(sysrun.Exec{}, stdout).SetDomain(ctx, name)
 	}))
 }
+
+const emailUsage = `usage: simple-panel email ADDRESS
+
+Let's Encrypt can write to this address about the certificates of this server.
+The account that certbot has there already gets it, too.`
+
+func emailCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, emailUsage)
+		return 2
+	}
+	email, err := ident.ParseEmail(args[0])
+	if err != nil {
+		fmt.Fprintf(stderr, "simple-panel email: %v\n", err)
+		return 2
+	}
+	return asRoot(ctx, "email", stderr, alone(func(ctx context.Context) error {
+		return setup.New(sysrun.Exec{}, stdout).SetEmail(ctx, email)
+	}))
+}

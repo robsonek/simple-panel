@@ -19,6 +19,7 @@ var required = map[reflect.Type]bool{
 	reflect.TypeFor[CronExpr]():    true,
 	reflect.TypeFor[ProxyTarget](): true,
 	reflect.TypeFor[SSHKey]():      true,
+	reflect.TypeFor[Email]():       true,
 }
 
 // RequireSet walks a decoded value and returns an error naming the first

@@ -69,6 +69,11 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 // process cannot see it itself: its service hides that part of /proc.
 func (a *Agent) machine() api.ServerStatus {
 	s := api.ServerStatus{CPUs: runtime.NumCPU(), Boot: a.bootID(), Reboot: a.rebootNeeded()}
+	if setup, err := a.panelSetup(); err != nil {
+		slog.Warn("cannot read the record of the setup", "error", err)
+	} else {
+		s.Email = setup.Email
+	}
 	s.MemoryMB, s.FreeMB = a.memoryMB()
 	if data, err := os.ReadFile(a.at("/proc/loadavg")); err == nil {
 		if fields := strings.Fields(string(data)); len(fields) > 2 {
