@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -133,50 +134,147 @@ func TestNothingBeginsWhileMariaDBIsUpdated(t *testing.T) {
 	mariadb := apt.Update{Name: "mariadb-server", From: "12.3.1", To: "12.3.2", Source: "mariadb"}
 	s.pending.Updates = append(s.pending.Updates, mariadb)
 	s.first = slices.Clone(s.pending.Updates)
-	installed := 0
-	s.upgrade = func(context.Context) error { installed++; s.notUsable("while its packages are installed"); return nil }
-	if _, err := s.install(updateA, "mariadb"); err != nil || installed != 1 || !slices.Contains(s.listed, mariadb) {
-		t.Errorf("%v, installed %d times, allowed %+v", err, installed, s.listed)
-	}
-	// It begins during the download, after the first look.
-	s.pending.Updates = slices.Clone(s.first)
-	s.write(dpkgStatus, "again")
-	upgrade := s.packages.upgrade
-	s.packages.upgrade = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, listed []apt.Update, remember func([]string) error) error {
-		release, err := s.useMariaDB(ctx, time.Second)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer release()
-		return upgrade(ctx, r, p, updates, listed, remember)
-	}
-	_, err := s.install(updateB, "mariadb")
-	if wantError(t, err, rpc.CodeFailed, "which needs MariaDB"); installed != 1 {
-		t.Errorf("installed %d times", installed)
-	}
-	s.packages.upgrade = upgrade
-
-	// Others do without the lock, and so must not bring its packages.
-	s.upgrade = func(context.Context) error {
-		if release, err := s.useMariaDB(t.Context(), time.Second); err != nil {
-			t.Error(err)
-		} else {
-			release()
+	// Like package apt: it looks, downloads, waits for another package manager, and installs.
+	works := func(ctx context.Context, r sysrun.Runner) error {
+		for _, args := range [][]string{{"-s", "install"}, {"install", "--download-only"}, {"install", "busy"}, {"install"}} {
+			if _, err := r.Run(ctx, sysrun.Cmd{Path: "/usr/bin/apt-get", Args: args}); err != nil {
+				return err
+			}
+			if s.free(); args[len(args)-1] == "busy" {
+				continue // and waits, without the lock
+			}
 		}
 		return nil
 	}
-	if _, err := s.install(updateA+"2", "nginx"); err != nil || slices.Contains(s.listed, mariadb) || len(s.listed) != len(s.first)-1 {
-		t.Errorf("%v, allowed %+v", err, s.listed)
+	upgrade, finish := s.packages.upgrade, s.packages.finish
+	s.packages.upgrade = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, listed []apt.Update, remember func([]string) error) error {
+		if err := works(ctx, r); err != nil {
+			return err
+		}
+		return upgrade(ctx, r, p, updates, listed, remember)
+	}
+	s.packages.finish = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, listed []apt.Update) error {
+		return errors.Join(works(ctx, r), finish(ctx, r, p, listed))
+	}
+	installed := 0
+	s.before = func(line string) {
+		switch line {
+		case "/usr/bin/apt-get install", "/usr/bin/apt-get install busy":
+			installed++
+			s.notUsable("while its packages are installed")
+		case "/usr/bin/apt-get -s install", "/usr/bin/apt-get install --download-only":
+			s.free()
+		}
+	}
+	if _, err := s.install(updateA, "mariadb"); err != nil || installed != 2 || !slices.Contains(s.listed, mariadb) {
+		t.Errorf("%v, installed %d times, allowed %+v", err, installed, s.listed)
 	}
 	// A repair of its packages needs the lock as well.
-	s.unfinished = []string{"mariadb-server"}
-	finish := s.packages.finish
-	s.packages.finish = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, listed []apt.Update) error {
-		s.notUsable("while its packages are repaired")
-		return finish(ctx, r, p, listed)
+	s.unfinished, installed = []string{"mariadb-server"}, 0
+	if _, err := s.install(updateB); err != nil || installed != 2 {
+		t.Errorf("%v, installed %d times", err, installed)
 	}
-	if _, err := s.install(updateB + "2"); err != nil {
+
+	// A backup begins during the download, after the first look.
+	s.pending.Updates, installed = slices.Clone(s.first), 0
+	s.write(dpkgStatus, "again")
+	var release func()
+	s.before = func(line string) {
+		if line == "/usr/bin/apt-get install --download-only" {
+			var err error
+			if release, err = s.useMariaDB(t.Context(), time.Second); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if line == "/usr/bin/apt-get install" {
+			installed++
+		}
+	}
+	_, err := s.install(updateA+"2", "mariadb")
+	if wantError(t, err, rpc.CodeFailed, "which needs MariaDB"); installed != 0 || release == nil {
+		t.Errorf("installed %d times", installed)
+	}
+
+	// Others do without the lock, and so must not bring its packages.
+	s.before = nil
+	s.packages.upgrade = upgrade
+	if _, err := s.install(updateB+"2", "nginx"); err != nil || slices.Contains(s.listed, mariadb) || len(s.listed) != len(s.first)-1 {
+		t.Errorf("%v, allowed %+v", err, s.listed)
+	}
+	release()
+}
+
+// free fails if something holds the lock of MariaDB alone.
+func (s *server) free() {
+	s.t.Helper()
+	release, err := s.useMariaDB(s.t.Context(), time.Millisecond)
+	if err != nil {
+		s.t.Errorf("a backup has to wait: %v", err)
+		return
+	}
+	release()
+}
+
+// Apt and dpkg finish what is half installed, whatever they are asked for.
+func TestPHPDoesNotRestartMariaDBDuringADump(t *testing.T) {
+	s := newServer(t)
+	f := fakePackages(s)
+	s.packages.unfinished = func(context.Context, sysrun.Runner) ([]string, error) { return []string{"mariadb-server"}, nil }
+	release, err := s.useMariaDB(t.Context(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.installPHP(t.Context(), phpVersion(t, "8.2"), quiet)
+	wantError(t, err, rpc.CodeConflict, "which needs MariaDB")
+	_, err = s.removePHP(t.Context(), phpVersion(t, "8.2"), quiet)
+	if wantError(t, err, rpc.CodeConflict, "which needs MariaDB"); slices.ContainsFunc(f.did, func(did string) bool { return strings.HasPrefix(did, "install") || strings.HasPrefix(did, "remove") }) {
+		t.Errorf("did %q", f.did)
+	}
+	release()
+	install := s.install
+	s.Agent.install = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, names ...string) error {
+		s.before = func(line string) {
+			if line == "/usr/bin/apt-get install" {
+				s.notUsable("while PHP is installed")
+			}
+		}
+		_, err := r.Run(ctx, sysrun.Cmd{Path: "/usr/bin/apt-get", Args: []string{"install"}})
+		return errors.Join(err, install(ctx, r, p, names...))
+	}
+	if _, err := s.installPHP(t.Context(), phpVersion(t, "8.2"), quiet); err != nil {
 		t.Error(err)
+	}
+	s.before = nil
+	// Without that, a dump keeps nobody from installing PHP.
+	s.packages.unfinished = func(context.Context, sysrun.Runner) ([]string, error) { return []string{"other"}, nil }
+	s.Agent.install = install
+	if release, err = s.useMariaDB(t.Context(), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := s.installPHP(t.Context(), phpVersion(t, "8.4"), quiet); err != nil {
+		t.Error(err)
+	}
+}
+
+// Nothing of such a site needs MariaDB.
+func TestABackupWithoutDatabasesDoesNotWaitForMariaDB(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.apply(staticSite(t, "static.test"))
+	release, what, err := s.holdMariaDB(t.Context())
+	if err != nil || what != "" {
+		t.Fatal(what, err)
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := s.RunBackup(ctx, domain(t, "static.test"), "", quiet); err != nil || len(r.repos[localAddress].snapshots) != 1 {
+		t.Errorf("a static site: %v", err)
+	}
+	short, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer stop()
+	if err := s.RunBackup(short, domain(t, "a.test"), "", quiet); err == nil {
+		t.Error("a site with a database has not waited")
 	}
 }
 

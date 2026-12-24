@@ -162,6 +162,17 @@ func TestServerStatusTellsThatFilesWereNotRead(t *testing.T) {
 	if stale() {
 		t.Error("the server was reloaded")
 	}
+	// Not to know it is not the same as that all is well.
+	handle := s.Handle
+	s.Handle = func(c sysruntest.Call) (sysrun.Result, error) {
+		if c.Path == systemctl {
+			return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: "Connection timed out"}
+		}
+		return handle(c)
+	}
+	if got, err := s.serverStatus(t.Context(), struct{}{}, nil); err != nil || !got.SSH.Unclear || got.SSH.Stale {
+		t.Errorf("systemd does not answer: %+v, %v", got.SSH, err)
+	}
 }
 
 func TestPanelDomainBelongsToNoSite(t *testing.T) {
@@ -432,6 +443,10 @@ func TestRebootServer(t *testing.T) {
 		}, rpc.CodeConflict, "sudo systemctl reload ssh.service"},
 		"the network is off":      {"one", func(s *sshServer) { delete(s.enabled, "systemd-networkd.service") }, rpc.CodeConflict, "sudo systemctl enable systemd-networkd.service"},
 		"no network that we know": {"one", func(s *sshServer) { s.running["systemd-networkd.service"] = false }, rpc.CodeConflict, "what brings up its network"},
+		"the network has failed": {"one", func(s *sshServer) {
+			s.running["systemd-networkd.service"] = false
+			s.enabled["networking.service"], s.states["networking.service"] = true, "failed failed"
+		}, rpc.CodeConflict, "systemctl status networking.service"},
 		"something it needs is masked": {"one", func(s *sshServer) {
 			s.shown[sshService], s.shown["keys.service"] = "Requires=sysinit.target -.mount keys.service\n", "LoadState=masked\n"
 		}, rpc.CodeConflict, "sudo systemctl unmask keys.service"},

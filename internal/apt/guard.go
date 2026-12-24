@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // Between a plan of apt and the real run, the lists of packages can change, or somebody else can
@@ -62,6 +64,14 @@ func (w *waiter) guarded(listed []Update, args []string, run func(args []string)
 		return err
 	}
 	return &MoreNeededError{refused}
+}
+
+// Changes reports whether a program of this package can change packages and run their scripts, and
+// does not only look, download or read lists.
+func Changes(c sysrun.Cmd) bool {
+	return c.Path == dpkg || c.Path == aptGet && !slices.ContainsFunc(c.Args, func(arg string) bool {
+		return slices.Contains([]string{"-s", "--download-only", "update", "indextargets"}, arg)
+	})
 }
 
 // CheckPlan reads what apt is going to do, in version 3 of the format of DPkg::Pre-Install-Pkgs, and

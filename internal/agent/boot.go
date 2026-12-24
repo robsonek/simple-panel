@@ -75,7 +75,7 @@ func (a *Agent) comesBack(ctx context.Context) error {
 		return rpc.Failed("it cannot be told whether you could log in after a restart of the server, so it was not restarted"+force, err)
 	}
 	refused := func(why, then string) error {
-		return rpc.Conflict("the server was not restarted, because " + why + ". After a restart, nobody could reach " + then + force)
+		return rpc.Conflict("the server was not restarted, because " + why + ". It could be that nobody reaches " + then + " after a restart" + force)
 	}
 	b, err := a.bootUnits(ctx, append([]string{nginxService, panelSocketUnit, agentSocketUnit, sshService, sshSocket}, networkUnits...)...)
 	if err != nil {
@@ -151,6 +151,11 @@ func (a *Agent) comesBack(ctx context.Context) error {
 
 	// One of them brings up the network now.
 	network := slices.DeleteFunc(slices.Clone(networkUnits), func(unit string) bool { return !running(unit) })
+	for _, unit := range networkUnits {
+		if len(network) == 0 && b.shown[unit]["ActiveState"] == "failed" && b.tree[unit] {
+			return refused(fmt.Sprintf("%[1]s, which is to bring up its network, has failed, although the network works now. To see why, run on the server: systemctl status %[1]s. If the network has come up like that after every start, a restart over SSH changes nothing about it", unit), ssh)
+		}
+	}
 	if len(network) == 0 {
 		return refused("it is not known what brings up its network", ssh)
 	}

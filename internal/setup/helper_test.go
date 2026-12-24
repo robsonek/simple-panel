@@ -256,6 +256,8 @@ func (h *host) start(root string) {
 		return nil
 	}
 	h.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error { return change() }
+	h.spareMariaDB = h.exclusively
+	h.forPackages = func(_ context.Context, r sysrun.Runner) (sysrun.Runner, error) { return r, nil }
 	h.nameOwner = func(_ sysrun.Runner, name ident.Domain) (string, error) { return h.owned[name.String()], nil }
 	h.setEmail = func(ctx context.Context, r sysrun.Runner, email ident.Email, _ rpc.Progress) error {
 		_, err := r.Run(ctx, sysrun.Cmd{Path: "/test/email", Args: []string{email.String()}})

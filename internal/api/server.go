@@ -215,7 +215,10 @@ type UpdatesList struct {
 	// Kept are packages with an update that is not installed, because somebody holds the
 	// package or because others would have to be removed for it.
 	Kept []string
-	// KeptSince is since when one of them has been waiting, if that is longer than OverdueAfter.
+	// Held are those of them that somebody holds on purpose.
+	Held []string
+	// KeptSince is since when one of the others has been waiting, if that is longer than
+	// OverdueAfter.
 	KeptSince time.Time
 	// Unfinished are packages that dpkg has only partly, and Unmet says that the versions of
 	// installed packages do not go together. Both come from an installation that was cut off, and
@@ -366,7 +369,8 @@ type SSHStatus struct {
 	// Passwords and Root only tell what holds for all others. Nobody can say for whom
 	// they count: that can depend on the address of the client.
 	Exceptions []string
-	// Unclear means that the agent cannot tell whether there are Exceptions.
+	// Unclear means that the agent cannot tell whether there are Exceptions, or whether the server
+	// is Stale.
 	Unclear bool
 	// Broken means that the server cannot read its configuration, so nothing else is known.
 	Broken bool

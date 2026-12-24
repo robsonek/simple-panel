@@ -18,6 +18,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -1244,6 +1245,56 @@ func TestAnotherCronDaemon(t *testing.T) {
 		}
 		if slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "restart cron") || strings.Contains(l, "enable cron") }) {
 			t.Errorf("%s: %q", name, h.lines()[calls:])
+		}
+	}
+}
+
+// A dump or a restore would be cut off.
+func TestSetupRestartsMariaDBOnlyIfNothingNeedsIt(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.write(mariadbConf, "changed by hand")
+	restarted := false
+	run := func(busy error) error {
+		t.Helper()
+		h.start(h.root)
+		h.spareMariaDB = func(_ context.Context, _ sysrun.Runner, restart func() error) error {
+			if busy != nil {
+				return busy
+			}
+			restarted = true
+			return restart()
+		}
+		if err := h.Check(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return h.Setup.Run(t.Context(), answers())
+	}
+	if err := run(errors.New("a backup is running")); err == nil || !strings.Contains(err.Error(), "a backup is running") || restarted {
+		t.Errorf("during a backup: %v, restarted %v", err, restarted)
+	}
+	// What it has put off is still to do, although the file is right by now.
+	if err := run(nil); err != nil || !restarted {
+		t.Errorf("after it: %v, restarted %v", err, restarted)
+	}
+}
+
+// Apt finishes packages of MariaDB that are half installed, whatever it is asked for.
+func TestSetupWaitsWithPackagesWhileMariaDBIsNeeded(t *testing.T) {
+	h := newHost(t)
+	busy := errors.New("a backup is running")
+	h.forPackages = func(context.Context, sysrun.Runner) (sysrun.Runner, error) { return nil, busy }
+	touched := false
+	h.install = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error { touched = true; return nil }
+	h.minimal = h.install
+	h.ensureRepo = func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error { touched = true; return nil }
+	for name, step := range map[string]func(context.Context) error{
+		"packages": func(ctx context.Context) error { return h.Setup.packages(ctx, "nginx") },
+		"tools":    h.Setup.tools,
+		"sources":  h.Setup.repositories,
+	} {
+		if err := step(t.Context()); !errors.Is(err, busy) || touched {
+			t.Errorf("%s: %v, apt was used: %v", name, err, touched)
 		}
 	}
 }

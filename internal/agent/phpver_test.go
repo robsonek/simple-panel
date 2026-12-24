@@ -344,15 +344,23 @@ func TestPHPDoesNotRestartMariaDBDuringABackup(t *testing.T) {
 	// And none begins meanwhile.
 	asked := 0
 	install, remove := s.install, s.removePackages
+	apts := func(ctx context.Context, r sysrun.Runner, what string) error {
+		s.before = func(line string) {
+			if line == "/usr/bin/apt-get "+what {
+				asked++
+				s.notUsable("during the " + what)
+			}
+		}
+		defer func() { s.before = nil }()
+		_, err := r.Run(ctx, sysrun.Cmd{Path: "/usr/bin/apt-get", Args: []string{what}})
+		s.free() // while apt waits for another package manager
+		return err
+	}
 	s.install = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
-		asked++
-		s.notUsable("while PHP is installed")
-		return install(ctx, r, p, pkgs...)
+		return errors.Join(apts(ctx, r, "install"), install(ctx, r, p, pkgs...))
 	}
 	s.removePackages = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
-		asked++
-		s.notUsable("while PHP is removed")
-		return remove(ctx, r, p, pkgs...)
+		return errors.Join(apts(ctx, r, "remove"), remove(ctx, r, p, pkgs...))
 	}
 	_, installing := s.installPHP(t.Context(), version, quiet)
 	_, removing := s.removePHP(t.Context(), version, quiet)
@@ -363,6 +371,19 @@ func TestPHPDoesNotRestartMariaDBDuringABackup(t *testing.T) {
 		t.Errorf("afterwards: %v", err)
 	} else {
 		after()
+	}
+	// One begins between the look and the work of apt.
+	s.install = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress, _ ...string) error {
+		release, err := s.useMariaDB(t.Context(), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		_, err = r.Run(ctx, sysrun.Cmd{Path: "/usr/bin/apt-get", Args: []string{"install"}})
+		return fmt.Errorf("install: %w", err)
+	}
+	if _, err := s.installPHP(t.Context(), version, quiet); err == nil || !strings.Contains(err.Error(), "which needs MariaDB") {
+		t.Errorf("a backup that began meanwhile: %v", err)
 	}
 	// Nothing of MariaDB is half installed, so nobody has to wait.
 	f.broken = []string{"x"}

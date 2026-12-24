@@ -43,6 +43,8 @@ type Pending struct {
 	// Kept are packages with an update that apt does not install, because somebody holds the
 	// package or because others would have to be removed for it.
 	Kept []string
+	// Held are those of Kept that somebody holds on purpose, with "apt-mark hold".
+	Held []string
 
 	// Unmet: the versions of installed packages do not go together, because an installation was
 	// cut off between them. Apt tells nothing else until that is finished.
@@ -52,6 +54,11 @@ type Pending struct {
 	Repair []Update
 	// RepairProblem is why that is not known, or "".
 	RepairProblem string
+}
+
+// HeldBack are those of Kept that nobody holds on purpose.
+func (p Pending) HeldBack() []string {
+	return slices.DeleteFunc(slices.Clone(p.Kept), func(name string) bool { return slices.Contains(p.Held, name) })
 }
 
 var (
@@ -84,6 +91,18 @@ func FindPending(ctx context.Context, r sysrun.Runner, repos []Repo) (Pending, e
 		p, labels = parseUpgrade(res.Stdout)
 		if err := findSources(ctx, r, p.Updates, labels, repos); err != nil {
 			return Pending{}, err
+		}
+	}
+	if len(p.Kept) > 0 {
+		res, err := r.Run(ctx, sysrun.Cmd{Path: aptMark, Args: []string{"showhold"}})
+		if err != nil {
+			return Pending{}, fmt.Errorf("ask apt which packages somebody holds: %w", withStderr(err))
+		}
+		held := strings.Fields(res.Stdout)
+		for _, name := range p.Kept {
+			if slices.Contains(held, name) {
+				p.Held = append(p.Held, name)
+			}
 		}
 	}
 	if len(broken) == 0 && !p.Unmet {

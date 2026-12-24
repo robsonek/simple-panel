@@ -74,7 +74,7 @@
     {{end -}}
   </ul>
   {{- else -}}
-  <p class="mb-0">The panel cannot read all files of the SSH server, so it cannot tell whether SSH lets some people in with a password or as root. The reason is in the log of the agent.</p>
+  <p class="mb-0">The panel cannot tell whether SSH lets some people in with a password or as root: it could not read all files of the SSH server, or not find out whether the server has read them. The reason is in the log of the agent.</p>
   {{- end}}
 </div>
 {{- end}}

@@ -22,6 +22,9 @@ import (
 	"github.com/robsonek/simple-panel/internal/auth"
 )
 
+// ownRebootFile tells run.sh that the test restarts the server itself.
+const ownRebootFile = "/var/lib/sp-test-own-reboot"
+
 // serverState is what the first half of the test leaves for the one after the reboot.
 type serverState struct {
 	Gate   string
@@ -736,7 +739,7 @@ func restartServer(t *testing.T, b *browser, state serverState) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(rebootFile, data, 0o600); err != nil {
+	if err := errors.Join(os.WriteFile(ownRebootFile, []byte(state.Boot), 0o600), os.WriteFile(rebootFile, data, 0o600)); err != nil {
 		t.Fatal(err)
 	}
 	output(t, "/usr/bin/sync")
@@ -746,12 +749,6 @@ func restartServer(t *testing.T, b *browser, state serverState) {
 	if path := started(t, "restart the server", b.confirm(t, "/server/reboot", question, "linux-image-of-this-test")); path != state.Job {
 		t.Errorf("the job is %s, not %s", path, state.Job)
 	}
-	// The script that runs this restarts the server as well as soon as this program has ended, and
-	// systemd refuses the second one of the two. So this waits for the first.
-	within(t, time.Minute, "the server restarts", func() bool {
-		out, _ := exec.Command("/usr/bin/systemctl", "is-system-running").Output()
-		return strings.TrimSpace(string(out)) == "stopping"
-	})
 	// The end of this program comes before that of the server.
 }
 

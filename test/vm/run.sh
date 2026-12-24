@@ -20,7 +20,8 @@
 # certificates, see needs_pebble, the ACME server Pebble, which is kept in
 # dist/pebble; for tests of backups, see needs_s3, the S3 server versitygw, which is
 # kept in dist/versitygw.
-# A test that leaves $reboot_file behind is run again after a reboot. One that leaves
+# A test that leaves $reboot_file behind is run again after a reboot. If it restarts the server
+# itself, it also leaves $own_reboot_file, with the ID of the present boot. One that leaves
 # $handover_dir behind is run again in a new clone, which gets only that directory, as
 # $handover_file.
 # A clone is deleted when its test passes and kept when it fails. This script
@@ -36,6 +37,7 @@ dir=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$dir/../.." && pwd)
 lima_home=${LIMA_HOME:-$HOME/.lima}
 reboot_file=/var/lib/sp-test-reboot
+own_reboot_file=/var/lib/sp-test-own-reboot
 handover_dir=/var/lib/sp-test-handover
 handover_file=/tmp/sp-handover.tar
 
@@ -336,13 +338,28 @@ test_in() {
 # they asked for one.
 after_reboot() {
 	local asked try
-	# A test may have restarted the server itself, which then does not answer for a moment.
+	# If a test restarts the server itself, it may not answer for a while.
 	for ((try = 1; ; try++)); do
-		asked=$(lima shell --workdir / "$1" sudo sh -c "[ ! -e $reboot_file ] || echo yes") && break
-		[ "$try" -lt 30 ] || return
+		asked=$(lima shell --workdir / "$1" sudo sh -c "if [ -e $own_reboot_file ]; then cat $own_reboot_file; elif [ -e $reboot_file ]; then echo yes; fi") && break
+		[ "$try" -lt 90 ] || return
 		sleep 2
 	done
-	[ "$asked" = yes ] || return 0
+	case $asked in
+	"") return 0 ;;
+	yes) ;;
+	*)
+		# The test restarts the server itself, and has left the ID of the boot before that. To stop
+		# the VM as well would get into the way of that.
+		echo "Waiting until $1 has restarted..."
+		for ((try = 1; ; try++)); do
+			lima shell --workdir / "$1" sudo grep -qvxF "$asked" /proc/sys/kernel/random/boot_id 2>/dev/null && break
+			[ "$try" -lt 90 ] || return
+			sleep 2
+		done
+		send_files "$1" "$3" >&2 && test_in "$1" "$2"
+		return
+		;;
+	esac
 	echo "Rebooting $1..."
 	lima stop "$1" >&2 && lima start "$1" >&2 && send_files "$1" "$3" >&2 && test_in "$1" "$2"
 }

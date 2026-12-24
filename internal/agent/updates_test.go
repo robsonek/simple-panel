@@ -67,7 +67,7 @@ func newUpdates(t *testing.T) *updateServer {
 		},
 		pending: func(context.Context, sysrun.Runner, []apt.Repo) (apt.Pending, error) {
 			s.asked++
-			return apt.Pending{Updates: slices.Clone(s.pending.Updates), Kept: s.pending.Kept, Unmet: s.pending.Unmet, Repair: s.pending.Repair}, nil
+			return apt.Pending{Updates: slices.Clone(s.pending.Updates), Kept: s.pending.Kept, Held: s.pending.Held, Unmet: s.pending.Unmet, Repair: s.pending.Repair}, nil
 		},
 		unfinished: func(context.Context, sysrun.Runner) ([]string, error) { return s.unfinished, nil },
 		unmet:      func(context.Context, sysrun.Runner) (bool, error) { return s.unmet, nil },
@@ -978,6 +978,12 @@ func TestUpdatesThatAreHeldBack(t *testing.T) {
 	now = now.Add(api.OverdueAfter + time.Hour)
 	if got := since(); !got.Equal(first) {
 		t.Errorf("after three days: %s", got)
+	}
+	// Nothing is wrong with one that somebody holds on purpose.
+	s.pending.Held = []string{"sudo"}
+	s.write(dpkgStatus, "apt-mark hold sudo")
+	if got := since(); !got.IsZero() || !slices.Equal(s.list().Held, []string{"sudo"}) {
+		t.Errorf("held on purpose: %s", got)
 	}
 }
 
