@@ -42,6 +42,10 @@ type Config struct {
 // Passwords reports whether somebody can log in with a password.
 func (c Config) Passwords() bool { return c.Password || c.Keyboard }
 
+// Refuses reports whether sshd ends every connection without an answer. For one from this
+// server itself, somebody can want that: it then says nothing about others.
+func (c Config) Refuses() bool { return c.Setting("refuseconnection") == "yes" }
+
 // Setting returns the value of a setting that has one, or "".
 func (c Config) Setting(name string) string { return strings.Join(c.Settings[name], " ") }
 

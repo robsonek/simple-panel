@@ -540,6 +540,13 @@ func (a *Agent) reloadSSH(ctx context.Context, user string, conf sshd.Config) er
 	}
 	for _, at := range conf.Listen {
 		at = sshd.Local(at)
+		own, err := sshd.EffectiveHere(ctx, a.run, user, at.Addr().String(), at)
+		if err != nil {
+			return err
+		}
+		if own.Refuses() {
+			continue // it says nothing to this server, and has read its files, see above
+		}
 		var methods []string
 		// Every question makes sshd suspicious of the address, so one answer is enough.
 		if err := await(ctx, func() (err error) {
@@ -1222,6 +1229,16 @@ func (a *Agent) missingSandbox() (string, error) {
 // sshAccess says how the server limits who can log in as the user of a site, with
 // the line to change, or returns "". conf is what siteConfig returns.
 func (a *Agent) sshAccess(conf sshd.Config) string {
+	if conf.Refuses() {
+		text := "the SSH server refuses the connections of users of sites"
+		lines, _ := sshd.Lines(a.root) // without them, the reason lacks the place
+		for _, line := range lines {
+			if strings.EqualFold(line.Keyword, "RefuseConnection") && line.MayApply(conf.User, []string{conf.User}) {
+				text += ", because " + line.Where()
+			}
+		}
+		return text
+	}
 	// The group of a site user has the same name.
 	limit, err := sshd.Admits(a.root, conf, conf.User, []string{conf.User}, siteUsers, siteUsers)
 	if err != nil {

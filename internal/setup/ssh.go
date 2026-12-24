@@ -245,14 +245,17 @@ func (s *Setup) sshAnswers(ctx context.Context, conf sshd.Config) error {
 		if !strings.HasPrefix(greeting, "SSH-") {
 			return fmt.Errorf("something else than sshd answers at %s", at)
 		}
-		// The files prove nothing: this is what the running sshd offers.
-		methods, err := sshd.Offered(ctx, s.run, s.record.AdminUser, at)
-		if err != nil {
-			return err
-		}
 		// Match blocks can say something else for him or for this connection than for
 		// everybody.
 		own, err := sshd.EffectiveHere(ctx, s.run, s.record.AdminUser, s.clientName(ctx, conf, at.Addr()), at)
+		if err != nil {
+			return err
+		}
+		if own.Refuses() {
+			continue // it answers, and says no more than that
+		}
+		// The files prove nothing: this is what the running sshd offers.
+		methods, err := sshd.Offered(ctx, s.run, s.record.AdminUser, at)
 		if err != nil {
 			return err
 		}
@@ -301,6 +304,10 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 		key = s.record.AdminKey
 	}
 	admitted := func() error { return s.admits(ctx, user, key) }
+	before, err := sshd.Effective(ctx, s.run)
+	if err != nil {
+		return err
+	}
 	err = s.changeSSH(ctx, closed{true, true, true}, admitted, func(conf sshd.Config) error {
 		if conf.Passwords() || conf.Root {
 			return errors.New("SSH would still accept passwords or logins of root: a file in /etc/ssh/sshd_config.d that sorts before " + filepath.Base(sshDropIn) + ", or /etc/ssh/sshd_config itself, allows them")
@@ -316,6 +323,9 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 	s.audit(ctx, "ssh.confirm", user)
 	fmt.Fprintf(s.out, "Done. SSH accepts only keys now, and root cannot log in over SSH.\n"+
 		"This session stays open. Before you close it, check in another terminal that you can log in as %s.\n", user)
+	if before.Setting("permitrootlogin") == "forced-commands-only" {
+		fmt.Fprintln(s.out, "Until now, keys of root could run fixed commands (PermitRootLogin forced-commands-only). They cannot any more. If something uses them, such as a backup from another server, give it a user of its own.")
+	}
 	return nil
 }
 

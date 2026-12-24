@@ -180,20 +180,38 @@ func (s *sshServer) settings(lines []sshd.Line, user string) string {
 	return out.String()
 }
 
+// fromHere makes the blocks for connections from this server itself count.
+func fromHere(lines []sshd.Line) []sshd.Line {
+	lines = slices.Clone(lines)
+	for i := range lines {
+		if lines[i].Match == "Match Address 127.0.0.1" {
+			lines[i].Match = "Match all"
+		}
+	}
+	return lines
+}
+
 func (s *sshServer) handleSSH(c sysruntest.Call) (sysrun.Result, error) {
 	switch {
 	case c.Path == sshd.Program && slices.Equal(c.Args, []string{"-T"}):
 		return sysrun.Result{Stdout: s.settings(s.configured(), "")}, nil
 	case c.Path == sshd.Program && len(c.Args) == 3:
 		user, _, _ := strings.Cut(strings.TrimPrefix(c.Args[2], "user="), ",")
-		return sysrun.Result{Stdout: s.settings(s.configured(), user)}, nil
+		lines := s.configured()
+		if strings.Contains(c.Args[2], ",addr=127.0.0.1,") {
+			lines = fromHere(lines)
+		}
+		return sysrun.Result{Stdout: s.settings(lines, user)}, nil
 	case c.Path == "/usr/bin/ssh":
 		s.probes++
 		if s.gone {
 			return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 255, Stderr: "connection refused"}
 		}
 		user := c.Args[slices.Index(c.Args, "-l")+1]
-		conf := s.settings(s.loaded, user)
+		conf := s.settings(fromHere(s.loaded), user)
+		if strings.Contains(conf, "refuseconnection yes\n") {
+			return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 255, Stderr: "Connection reset by peer"}
+		}
 		methods := []string{"publickey"}
 		for method, setting := range map[string]string{"password": "passwordauthentication", "keyboard-interactive": "kbdinteractiveauthentication"} {
 			if strings.Contains(conf, setting+" yes\n") {
@@ -615,6 +633,25 @@ func TestSSHServerThatKeepsSitesOut(t *testing.T) {
 		if problem := s.keysStatus(spec).Problem; problem != "" {
 			t.Errorf("after the correction: %s", problem)
 		}
+	}
+}
+
+// sshd then says nothing to the panel either, which is no reason to do without the keys.
+func TestSSHServerThatRefusesThisServerItself(t *testing.T) {
+	s := newSSHServer(t)
+	const file = "/etc/ssh/sshd_config.d/60-refuse.conf"
+	s.write(file, "Match Address 127.0.0.1\nRefuseConnection yes\n")
+	s.readSSH()
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	if problem := s.keysStatus(spec).Problem; problem != "" || s.probes > 0 {
+		t.Errorf("problem %q, %d probes", problem, s.probes)
+	}
+	s.write(file, "Match User sp_*\nRefuseConnection yes\n")
+	s.readSSH()
+	if problem := s.keysStatus(spec).Problem; !strings.Contains(problem, file+` has the line "RefuseConnection yes" below "Match User sp_*"`) {
+		t.Errorf("all sites are refused: %q", problem)
 	}
 }
 

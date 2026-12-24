@@ -452,6 +452,12 @@ var keySettings = []struct {
 		}
 		return "the SSH server accepts no keys", "Remove that"
 	}},
+	{"RefuseConnection", false, func(values []string, _ login) (string, string) {
+		if len(values) == 0 || !strings.EqualFold(values[0], "yes") {
+			return "", ""
+		}
+		return "the SSH server refuses the connection", "Remove that"
+	}},
 	{"AuthenticationMethods", false, func(methods []string, _ login) (string, string) {
 		if len(methods) == 0 || slices.Contains(methods, "any") || slices.Contains(methods, "publickey") {
 			return "", ""
