@@ -5,7 +5,8 @@ const OpServerStatus = "server.status"
 
 // ServerStatus describes the server as a whole.
 type ServerStatus struct {
-	SSH SSHStatus
+	SSH      SSHStatus
+	MemoryMB int // RAM of the server, 0 if it is not known
 }
 
 // SSHStatus says who can log in over SSH apart from users with a key. Both are

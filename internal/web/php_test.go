@@ -1,0 +1,394 @@
+package web
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// phpPanel is a sitesPanel whose pages have the date of the panel's clock and
+// whose server has 2 GB.
+func phpPanel(t *testing.T) *panel {
+	t.Helper()
+	p := sitesPanel(t)
+	p.now = func() time.Time { return p.time }
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		switch op {
+		case api.OpPHPList:
+			list := api.PHPList{}
+			for _, v := range []string{"8.1", "8.2", "8.4", "8.5"} {
+				list.Versions = append(list.Versions, version(v))
+			}
+			return list, nil
+		case api.OpServerStatus:
+			return api.ServerStatus{MemoryMB: 1967}, nil
+		case api.OpSiteStatus:
+			return api.SiteState{Exists: true}, nil
+		}
+		return nil, nil
+	})
+	return p
+}
+
+// row returns the text of the table row of a PHP version, or "".
+func (r response) row(version string) string {
+	for n := range r.nodes() {
+		if n.Data == "tr" && attr(n, "id") == "php-"+version {
+			var b strings.Builder
+			for c := range n.Descendants() {
+				if c.Type == 1 { // text
+					b.WriteString(c.Data + " ")
+				}
+			}
+			return strings.TrimSpace(spaces.ReplaceAllString(b.String(), " "))
+		}
+	}
+	return ""
+}
+
+func TestPHPPage(t *testing.T) {
+	p := phpPanel(t)
+	p.activeSite("b.example", "php", "8.4")
+	p.activeSite("a.example", "php", "8.4")
+	p.activeSite("old.example", "php", "8.1")
+	page := p.get("/php")
+	if page.StatusCode != 200 || !strings.Contains(page.body, `href="/php" aria-current="page"`) {
+		t.Fatalf("%d %s", page.StatusCode, page.text())
+	}
+	for v, want := range map[string][]string{
+		"8.1": {"Ended on 31 Dec 2025", "no security fixes", "old.example", "cannot be removed"},
+		"8.2": {"Ends on 31 Dec 2026, in less than three months", "Remove"},
+		"8.4": {"Until 31 Dec 2028", "a.example", "b.example", "cannot be removed"},
+		"8.5": {"Until 31 Dec 2029", "Remove"},
+		"8.3": {"Until 31 Dec 2027", "Install"},
+		"7.4": {"Ended on 28 Nov 2022", "Install"},
+	} {
+		for _, w := range want {
+			if !strings.Contains(page.row(v), w) {
+				t.Errorf("row of %s: %q lacks %q", v, page.row(v), w)
+			}
+		}
+	}
+	for v, not := range map[string]string{"8.4": "three months", "8.5": "Install", "8.3": "Remove", "8.2": "Ended"} {
+		if strings.Contains(page.row(v), not) {
+			t.Errorf("row of %s: %q has %q", v, page.row(v), not)
+		}
+	}
+	for v, action := range map[string]string{"8.3": "/php/install", "8.5": "/php/remove"} {
+		if !strings.Contains(page.body, `action="`+action+`"`) || !strings.Contains(page.body, `value="`+v+`"`) {
+			t.Errorf("no form %s for %s", action, v)
+		}
+	}
+	if polled(page) != "" || strings.Contains(page.body, "/php/wait") {
+		t.Error("the page waits although nothing is going on")
+	}
+
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, fmt.Errorf("hang up") })
+	page = p.get("/php")
+	wantText(t, "without the agent", page, "cannot reach its agent")
+	if strings.Contains(page.body, `action="/php/`) {
+		t.Errorf("offers to change what it does not know: %s", page.text())
+	}
+}
+
+func TestInstallAndRemovePHP(t *testing.T) {
+	p := phpPanel(t)
+	p.activeSite("a.example", "php", "8.4")
+
+	res := p.post("/php/install", "php", "8.3")
+	jobs, err := p.Store.RecentJobs(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := jobs[0]
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpPHPInstall || string(job.Payload) != `{"Version":"8.3"}` || job.Title != "Install PHP 8.3" {
+		t.Fatalf("%d %+v", res.StatusCode, job)
+	}
+	p.wantAudit(fmt.Sprintf("admin | php.install | Install PHP 8.3 | %s | queued as job %d", clientIP, job.ID))
+
+	// The page says that it runs, waits for it and does not offer it again.
+	page := p.get("/php")
+	wantText(t, "while it runs", page, "Install PHP 8.3", "Show progress")
+	if strings.Contains(page.row("8.3"), "Install PHP") || !strings.Contains(page.row("8.3"), "Installing") {
+		t.Errorf("row %q", page.row("8.3"))
+	}
+	wait := fmt.Sprintf("/php/wait?job=%d", job.ID)
+	if !strings.Contains(page.body, `hx-get="`+wait+`"`) {
+		t.Errorf("the page does not wait: %s", page.body)
+	}
+	if res := p.get(wait, "HX-Request", "true"); res.StatusCode != 204 {
+		t.Errorf("waiting: %d", res.StatusCode)
+	}
+	for _, res := range []response{p.post("/php/install", "php", "8.3"), p.post("/php/remove", "php", "8.3", codeField, p.code())} {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "has not ended yet") {
+			t.Errorf("a second job: %d %s", res.StatusCode, res.text())
+		}
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.get(wait, "HX-Request", "true"); res.Header.Get("HX-Refresh") != "true" {
+		t.Errorf("after the end: %d %v", res.StatusCode, res.Header)
+	}
+	wantText(t, "job page", p.get(fmt.Sprintf("/jobs/%d", job.ID)), "Go to PHP")
+
+	for _, bad := range []string{"", "9.0", "8.3; rm"} {
+		if res := p.post("/php/install", "php", bad); res.StatusCode != 400 {
+			t.Errorf("%q: %d %s", bad, res.StatusCode, res.text())
+		}
+	}
+
+	// Removal is destructive, and refused at once for a version in use.
+	n := p.jobs()
+	res = p.post("/php/remove", "php", "8.4")
+	if res.StatusCode != 409 || !strings.Contains(res.text(), "PHP 8.4 is used by a.example") {
+		t.Errorf("in use: %d %s", res.StatusCode, res.text())
+	}
+	res = p.post("/php/remove", "php", "8.5")
+	if res.StatusCode != 200 || !strings.Contains(res.text(), "Remove PHP") || !strings.Contains(res.text(), "removes PHP 8.5") || !res.inputs().Has(codeField) {
+		t.Fatalf("no confirmation: %d %s", res.StatusCode, res.text())
+	}
+	if p.jobs() != n {
+		t.Fatal("removed without a code")
+	}
+	res = p.post("/php/remove", "php", "8.5", codeField, p.code())
+	jobs, err = p.Store.RecentJobs(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job = jobs[0]; !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpPHPRemove || string(job.Payload) != `{"Version":"8.5"}` {
+		t.Fatalf("%d %+v", res.StatusCode, job)
+	}
+	p.wantAudit(fmt.Sprintf("admin | php.remove | Remove PHP 8.5 | %s | queued as job %d", clientIP, job.ID))
+	wantText(t, "while it runs", p.get("/php"), "Removing")
+}
+
+func TestPHPTab(t *testing.T) {
+	p := phpPanel(t)
+	site := p.activeSite("a.example")
+	path := sitePath(site) + "/php"
+	page := p.get(path)
+	form := page.form(path)
+	want := url.Values{
+		"memory_mb": {"256"}, "upload_mb": {"64"}, "max_exec": {"60"}, "input_vars": {"3000"}, "max_children": {"5"},
+		"version": {p.version()},
+	}
+	if !reflect.DeepEqual(form, want) {
+		t.Errorf("form %v, want %v", form, want)
+	}
+	wantText(t, "tab", page, "From 64 to 4096", "From 1 to 2048", "From 10 to 3600", "From 1000 to 100000", "From 1 to 200", "PHP 8.4")
+	if strings.Contains(page.text(), "that a site can have") {
+		t.Errorf("a warning although 5 x 256 MB fit: %s", page.text())
+	}
+
+	// Values outside the ranges are errors at their fields, which keep them.
+	for field, bad := range map[string]string{"memory_mb": "63", "upload_mb": "2049", "max_exec": "9", "input_vars": "many", "max_children": ""} {
+		sent := p.get(path).form(path)
+		sent.Set(field, bad)
+		res := p.submit(path, sent)
+		if res.StatusCode != 422 || !strings.Contains(res.errorAt(field), "Enter a whole number from") {
+			t.Errorf("%s=%q: %d %q", field, bad, res.StatusCode, res.errorAt(field))
+		}
+		if got := res.form(path); !reflect.DeepEqual(got, sent) {
+			t.Errorf("%s: form %v, want %v", field, got, sent)
+		}
+	}
+	if p.jobs() != 1 {
+		t.Fatal("a refused form started a job")
+	}
+
+	sent := p.get(path).form(path)
+	for field, value := range map[string]string{"memory_mb": "1024", "upload_mb": " 512 ", "max_exec": "300", "input_vars": "5000", "max_children": "10"} {
+		sent.Set(field, value)
+	}
+	const tooMuch = "10 processes of 1024 MB each can use 10240 MB, more than the 1475 MB that a site can have (75% of the memory of this server)"
+	// Asked for once, with everything as it was typed.
+	res := p.submit(path, sent)
+	wantText(t, "asks first", res, tooMuch, "Save anyway")
+	asked := res.form(path)
+	if res.StatusCode != 200 || p.jobs() != 1 || asked.Get("accept_memory") == "" {
+		t.Fatalf("%d, %d jobs, %v", res.StatusCode, p.jobs(), asked)
+	}
+	for field := range sent {
+		if asked.Get(field) != sent.Get(field) {
+			t.Errorf("%s: %q, typed %q", field, asked.Get(field), sent.Get(field))
+		}
+	}
+	// Other values are asked about again.
+	more := res.form(path)
+	more.Set("max_children", "11")
+	if res := p.submit(path, more); res.StatusCode != 200 || p.jobs() != 1 {
+		t.Fatalf("saved without asking: %d", res.StatusCode)
+	}
+	res = p.submit(path, asked)
+	changed := p.site()
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", changed.Job.ID)) {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	if php := changed.Spec.PHP; php.MemoryMB != 1024 || php.UploadMB != 512 || php.MaxExecSec != 300 || php.MaxInputVars != 5000 || php.MaxChildren != 10 || php.Version != version("8.4") {
+		t.Errorf("%+v", php)
+	}
+	p.wantAudit(fmt.Sprintf("admin | site.apply | Change the PHP limits of a.example | %s | queued as job %d", clientIP, changed.Job.ID))
+	p.finish(store.JobSucceeded, "")
+	// A warning, which does not stop anything.
+	wantText(t, "warning", p.get(path), "10 processes of 1024 MB each can use 10240 MB, more than the 1475 MB that a site can have (75% of the memory of this server)")
+
+	// Another tab has changed the site meanwhile.
+	res = p.submit(path, sent)
+	if res.StatusCode != 409 || !strings.Contains(res.text(), "changed meanwhile") || res.form(path).Get("version") != p.version() {
+		t.Errorf("stale: %d %s", res.StatusCode, res.text())
+	}
+	sent = p.get(path).form(path)
+	sent.Set("version", "1")
+	sent.Set("memory_mb", "128")
+	if res = p.submit(path, sent); !strings.Contains(res.errorAt("memory_mb"), "Your form had: 128") {
+		t.Errorf("stale: %q", res.errorAt("memory_mb"))
+	}
+
+	// While a job runs, nothing can be changed.
+	first := p.get(path).form(path)
+	first.Set("memory_mb", "128")
+	p.submit(path, first)
+	page = p.get(path)
+	if f := page.form(path); len(f) != 0 {
+		t.Errorf("can be edited: %v", f)
+	}
+	sent.Set("version", p.version())
+	sent.Set("upload_mb", "777")
+	res = p.submit(path, sent)
+	if res.StatusCode != 409 || !strings.Contains(res.text(), "nothing was saved") {
+		t.Errorf("working: %d %s", res.StatusCode, res.text())
+	}
+	if got := res.form(path); got.Get("upload_mb") != "777" || got.Get("memory_mb") != "128" {
+		t.Errorf("working: what was typed is gone: %v", got)
+	}
+}
+
+func TestTheMemoryWarningIsAboutWhatIsTyped(t *testing.T) {
+	p := phpPanel(t)
+	site := p.activeSite("a.example")
+	path := sitePath(site) + "/php"
+	sent := p.get(path).form(path)
+	sent.Set("memory_mb", "4096")
+	sent.Set("upload_mb", "0")
+	res := p.submit(path, sent)
+	if res.StatusCode != 422 {
+		t.Fatalf("%d", res.StatusCode)
+	}
+	wantText(t, "with a wrong field", res, "5 processes of 4096 MB each can use 20480 MB")
+
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpSiteStatus {
+			return api.SiteState{Exists: true}, nil
+		}
+		return api.ServerStatus{}, nil
+	})
+	wantText(t, "unknown memory", p.get(path), "could not be checked")
+}
+
+func TestASettingsFormKeepsWhatWasTyped(t *testing.T) {
+	p := phpPanel(t)
+	p.createSite("domain", "a.example") // its job waits
+	site := p.site()
+	path := sitePath(site) + "/settings"
+	res := p.post(path, "version", p.version(), "kind", "php", "php", "8.5", "public_dir", "typed/dir", "aliases", "typed.example", "enabled", "on")
+	if res.StatusCode != 409 {
+		t.Fatalf("working: %d", res.StatusCode)
+	}
+	if got := res.form(path); got.Get("public_dir") != "typed/dir" || got.Get("aliases") != "typed.example" || got.Get("php") != "8.5" {
+		t.Errorf("working: %v", got)
+	}
+
+	// A deletion that has begun locks the site.
+	p.finish(store.JobSucceeded, "")
+	p.post(sitePath(site)+"/delete", "version", p.version(), "confirm_domain", "a.example", codeField, p.code())
+	p.finish(store.JobFailed, "half way")
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		switch op {
+		case api.OpSiteStatus:
+			return api.SiteState{Exists: true, Deleting: true}, nil
+		case api.OpServerStatus:
+			return api.ServerStatus{MemoryMB: 1967}, nil
+		}
+		return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
+	})
+	res = p.post(path, "version", p.version(), "kind", "php", "php", "8.4", "public_dir", "typed/dir")
+	if res.StatusCode != 409 || res.inputs().Get("public_dir") != "typed/dir" {
+		t.Errorf("locked settings: %d %v", res.StatusCode, res.inputs())
+	}
+	res = p.post(sitePath(site)+"/php", "version", p.version(), "memory_mb", "999")
+	if res.StatusCode != 409 || res.inputs().Get("memory_mb") != "999" {
+		t.Errorf("locked PHP tab: %d %v", res.StatusCode, res.inputs())
+	}
+}
+
+func TestRepairPHP(t *testing.T) {
+	p := phpPanel(t)
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		return api.PHPList{
+			Versions: []ident.PHPVersion{version("8.4"), version("8.5")},
+			Broken:   []ident.PHPVersion{version("8.3"), version("8.4")},
+		}, nil
+	})
+	page := p.get("/php")
+	for v, repair := range map[string]bool{"8.3": true, "8.4": true, "8.5": false} {
+		if got := strings.Contains(page.row(v), "Repair PHP"); got != repair {
+			t.Errorf("row of %s: %q", v, page.row(v))
+		}
+	}
+	res := p.post("/php/install", "php", "8.4", "repair", "1")
+	jobs, err := p.Store.RecentJobs(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != 303 || jobs[0].Op != api.OpPHPInstall || jobs[0].Title != "Repair PHP 8.4" {
+		t.Errorf("%d %+v", res.StatusCode, jobs[0])
+	}
+}
+
+func TestPHPTabIsOnlyForPHP(t *testing.T) {
+	p := phpPanel(t)
+	site := p.activeSite("a.example", "kind", "static")
+	if res := p.get(sitePath(site)); strings.Contains(res.body, `href="`+sitePath(site)+`/php"`) {
+		t.Errorf("a static site has the tab: %s", res.body)
+	}
+	if res := p.get(sitePath(site) + "/php"); res.StatusCode != 404 {
+		t.Errorf("%d", res.StatusCode)
+	}
+	if res := p.post(sitePath(site)+"/php", "version", p.version()); res.StatusCode != 404 {
+		t.Errorf("%d", res.StatusCode)
+	}
+}
+
+func TestSitesWarnAboutAnUnsupportedPHP(t *testing.T) {
+	p := phpPanel(t)
+	old := p.activeSite("old.example", "php", "8.1")
+	soon := p.activeSite("soon.example", "php", "8.2")
+	const warning = "PHP 8.1 has had no security fixes since 31 Dec 2025"
+	for _, tab := range siteTabs {
+		wantText(t, tab.Label, p.get(sitePath(old)+tab.Path), warning)
+	}
+	list := p.get("/sites")
+	if n := strings.Count(list.text(), "no security fixes"); n != 1 {
+		t.Errorf("%d warnings in the list: %s", n, list.text())
+	}
+	if res := p.get(sitePath(soon)); strings.Contains(res.text(), "security fixes") {
+		t.Errorf("warns too early: %s", res.text())
+	}
+	// The last day of support is one with fixes.
+	p.time = time.Date(2026, 12, 31, 23, 0, 0, 0, time.UTC)
+	p.now = func() time.Time { return p.time }
+	if unsupported(version("8.2"), p.time) != "" {
+		t.Error("warns on the last day")
+	}
+	if unsupported(version("8.2"), p.time.Add(2*time.Hour)) == "" {
+		t.Error("does not warn after the last day")
+	}
+}

@@ -1,6 +1,10 @@
 package ident
 
-import "time"
+import (
+	"maps"
+	"slices"
+	"time"
+)
 
 // phpEOL maps every supported PHP version to the end of its security support.
 var phpEOL = map[string]time.Time{
@@ -26,6 +30,15 @@ func ParsePHPVersion(s string) (PHPVersion, error) {
 		return PHPVersion{}, invalid("PHP version", s, "supported versions are 7.4 and 8.0 to 8.6")
 	}
 	return PHPVersion{s}, nil
+}
+
+// PHPVersions returns every supported version, the oldest first.
+func PHPVersions() []PHPVersion {
+	var versions []PHPVersion
+	for _, v := range slices.Sorted(maps.Keys(phpEOL)) {
+		versions = append(versions, PHPVersion{v})
+	}
+	return versions
 }
 
 // EOL is the last day of security support, or the zero time for an unset version.

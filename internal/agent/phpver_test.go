@@ -1,0 +1,252 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/apt"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
+)
+
+func phpVersion(t *testing.T, s string) api.PHPRef {
+	t.Helper()
+	v, err := ident.ParsePHPVersion(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api.PHPRef{Version: v}
+}
+
+// packages records what the agent asks of package apt, among the calls of the
+// server.
+type packages struct {
+	did  []string
+	fail error
+}
+
+func fakePackages(s *server) *packages {
+	f := &packages{}
+	s.ensureRepo = func(_ context.Context, _ sysrun.Runner, repo apt.Repo, _ rpc.Progress) error {
+		f.did = append(f.did, "repository "+repo.Name)
+		return nil
+	}
+	s.install = func(_ context.Context, _ sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+		// The stock service must not get a chance to start.
+		f.did = append(f.did, s.lines()...)
+		f.did = append(f.did, "install "+strings.Join(pkgs, " "))
+		p("Setting up " + pkgs[0])
+		return f.fail
+	}
+	s.repair = func(_ context.Context, _ sysrun.Runner, _ rpc.Progress, pkgs ...string) error {
+		f.did = append(f.did, "repair "+strings.Join(pkgs, " "))
+		return nil
+	}
+	s.removePackages = func(_ context.Context, _ sysrun.Runner, _ rpc.Progress, pkgs ...string) error {
+		f.did = append(f.did, "remove "+strings.Join(pkgs, " "))
+		return f.fail
+	}
+	return f
+}
+
+func wantError(t *testing.T, err error, code, reason string) {
+	t.Helper()
+	var reported *rpc.Error
+	if !errors.As(err, &reported) || reported.Code != code || !strings.Contains(reported.Message, reason) {
+		t.Errorf("error %v, want %s with %q", err, code, reason)
+	}
+}
+
+func TestInstallPHP(t *testing.T) {
+	s := newServer(t)
+	f := fakePackages(s)
+	var progress []string
+	if _, err := s.installPHP(t.Context(), phpVersion(t, "8.2"), func(m string) { progress = append(progress, m) }); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"repository sury",
+		"/usr/bin/systemctl mask php8.2-fpm.service",
+		"install " + strings.Join(apt.PHPPackages(phpVersion(t, "8.2").Version), " "),
+	}
+	if !slices.Equal(f.did, want) {
+		t.Errorf("%q, want %q", f.did, want)
+	}
+	if len(progress) < 3 || !slices.Contains(progress, "Setting up php8.2-fpm") {
+		t.Errorf("progress = %q", progress)
+	}
+
+	// A stock service that runs is stopped too.
+	s.reset()
+	f.did = nil
+	if _, err := s.installPHP(t.Context(), phpVersion(t, "8.3"), func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(f.did, "/usr/bin/systemctl mask --now php8.3-fpm.service") {
+		t.Errorf("%q", f.did)
+	}
+
+	f.fail = &sysrun.ExitError{Cmd: "/usr/bin/apt-get", Code: 100, Stderr: "E: Unable to locate package php8.6-fpm\n"}
+	_, err := s.installPHP(t.Context(), phpVersion(t, "8.6"), func(string) {})
+	wantError(t, err, rpc.CodeFailed, "cannot install PHP 8.6: E: Unable to locate package php8.6-fpm")
+}
+
+func TestRemovePHP(t *testing.T) {
+	s := newServer(t)
+	f := fakePackages(s)
+	first, second := phpSite(t, "b.test"), phpSite(t, "a.test")
+	second.Enabled = false // it will need the version once it is enabled
+	s.apply(first)
+	s.apply(second)
+	s.apply(staticSite(t, "static.test"))
+
+	before := s.snapshot()
+	s.reset()
+	_, err := s.removePHP(t.Context(), phpVersion(t, "8.3"), func(string) {})
+	wantError(t, err, rpc.CodeConflict, "PHP 8.3 is used by a.test, b.test")
+	if len(f.did) != 0 || len(s.Calls()) != 0 {
+		t.Errorf("something was done: %v %v", f.did, s.lines())
+	}
+
+	// An interrupted change to another version has recorded that one, but the
+	// service of the site still runs the old one.
+	record := s.read(specPath(first.Domain))
+	s.write(specPath(first.Domain), strings.Replace(record, `"8.3"`, `"8.5"`, 1))
+	if err := s.delete(second); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.removePHP(t.Context(), phpVersion(t, "8.3"), func(string) {})
+	wantError(t, err, rpc.CodeConflict, "used by b.test")
+	_, err = s.removePHP(t.Context(), phpVersion(t, "8.5"), func(string) {})
+	wantError(t, err, rpc.CodeConflict, "used by b.test")
+	s.write(specPath(first.Domain), record)
+
+	before = s.snapshot()
+	var progress []string
+	if _, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), func(m string) { progress = append(progress, m) }); err != nil {
+		t.Fatal(err)
+	}
+	want := "remove " + strings.Join(apt.PHPPackages(phpVersion(t, "8.5").Version), " ") + " php8.5-common"
+	if !slices.Equal(f.did, []string{want}) || len(progress) == 0 {
+		t.Errorf("%q, progress %q", f.did, progress)
+	}
+	for path, content := range s.snapshot() {
+		if before[path] != content {
+			t.Errorf("%s changed", path)
+		}
+	}
+	if len(before) != len(s.snapshot()) {
+		t.Error("files were removed")
+	}
+
+	// The agent was killed after it had written both files of the change to 8.3, but
+	// before it restarted the service, which goes on with what it has loaded.
+	f.did = nil
+	unit := fpmUnit(first.User.String()) + ".service"
+	s.process(unit, 77, "r-xp /usr/sbin/php-fpm8.5")
+	_, err = s.removePHP(t.Context(), phpVersion(t, "8.5"), func(string) {})
+	wantError(t, err, rpc.CodeConflict, "PHP 8.5 still runs for b.test")
+	if got := listSites(strings.Split(strings.Repeat("x,", 21)+"x", ",")); !strings.HasSuffix(got, "x, 2 more") || strings.Count(got, "x") != listedSites {
+		t.Errorf("a long list: %s", got)
+	}
+	s.fail["systemctl show"] = "no answer"
+	_, err = s.removePHP(t.Context(), phpVersion(t, "8.5"), func(string) {})
+	wantError(t, err, rpc.CodeFailed, "cannot find out which sites run PHP 8.5")
+	delete(s.fail, "systemctl show")
+	if len(f.did) > 0 {
+		t.Errorf("did %q", f.did)
+	}
+	s.pids[unit] = 0
+
+	f.fail = errors.New("broken")
+	_, err = s.removePHP(t.Context(), phpVersion(t, "8.5"), func(string) {})
+	wantError(t, err, rpc.CodeFailed, "cannot remove PHP 8.5")
+
+	// Nobody knows what uses a version if a record cannot be read.
+	f.did = nil
+	s.write(specDir+"/broken.json", "{")
+	if _, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), func(string) {}); err == nil || len(f.did) != 0 {
+		t.Errorf("%v %v", err, f.did)
+	}
+}
+
+func TestUploadSizeChangesTheVhost(t *testing.T) {
+	s := newServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	if got := s.read(vhostPath(spec.Domain)); !strings.Contains(got, "client_max_body_size 65m;") {
+		t.Errorf("vhost:\n%s", got)
+	}
+	spec.PHP.UploadMB = 512
+	s.reset()
+	s.apply(spec)
+	if got := s.read(vhostPath(spec.Domain)); !strings.Contains(got, "client_max_body_size 513m;") {
+		t.Errorf("vhost:\n%s", got)
+	}
+	if !slices.Contains(s.lines(), "/usr/bin/systemctl reload-or-restart nginx.service") {
+		t.Errorf("nginx was not reloaded: %v", s.lines())
+	}
+}
+
+func TestServerStatusTellsTheMemory(t *testing.T) {
+	s := newServer(t)
+	s.Handle = func(sysruntest.Call) (sysrun.Result, error) {
+		return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\npasswordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n"}, nil
+	}
+	s.write("/proc/meminfo", "MemTotal:        2014208 kB\nMemFree:          100000 kB\n")
+	got, err := s.serverStatus(t.Context(), struct{}{}, nil)
+	if err != nil || got.MemoryMB != 1967 {
+		t.Errorf("%+v, %v", got, err)
+	}
+	if err := os.Remove(s.at("/proc/meminfo")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.serverStatus(t.Context(), struct{}{}, nil); err != nil || got.MemoryMB != 0 {
+		t.Errorf("without meminfo: %+v, %v", got, err)
+	}
+}
+
+// dpkgStates prints every package of a version as installed, except for those
+// given another state.
+func dpkgStates(t *testing.T, version string, other map[string]string) string {
+	var out strings.Builder
+	for _, name := range append(apt.PHPPackages(phpVersion(t, version).Version), "php"+version+"-common") {
+		state := "installed"
+		if s, ok := other[name]; ok {
+			state = s
+		}
+		out.WriteString(state + " " + name + "\n")
+	}
+	return out.String()
+}
+
+func TestBrokenPHPVersions(t *testing.T) {
+	s := newServer(t)
+	f := fakePackages(s)
+	s.dpkg = dpkgStates(t, "8.3", nil) +
+		dpkgStates(t, "8.4", map[string]string{"php8.4-gd": "config-files"}) +
+		dpkgStates(t, "8.5", map[string]string{"php8.5-common": "half-configured", "php8.5-fpm": "unpacked"}) +
+		// Removed, only the configuration is left.
+		"config-files php8.1-fpm\nnot-installed php8.1-cli\nconfig-files php8.1-common\n"
+	list, err := s.listPHP(t.Context(), struct{}{}, nil)
+	if err != nil || fmt.Sprint(list.Broken) != "[8.4 8.5]" {
+		t.Errorf("%v, %v", list.Broken, err)
+	}
+
+	if _, err := s.installPHP(t.Context(), phpVersion(t, "8.5"), func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	repair := slices.Index(f.did, "repair php8.5-fpm php8.5-common")
+	install := slices.IndexFunc(f.did, func(l string) bool { return strings.HasPrefix(l, "install ") })
+	if repair < 0 || install < repair {
+		t.Errorf("%q", f.did)
+	}
+}

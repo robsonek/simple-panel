@@ -19,11 +19,14 @@
 </div>
 <nav class="tabs" aria-label="Pages of this site">
   {{range siteTabs -}}
-  <a href="/sites/{{$.ID}}{{.Path}}"{{if eq .Page $.Page}} aria-current="page"{{end}}>{{.Label}}</a>
+  {{if or (not .OnlyPHP) $.Spec.PHP}}<a href="/sites/{{$.ID}}{{.Path}}"{{if eq .Page $.Page}} aria-current="page"{{end}}>{{.Label}}</a>{{end}}
   {{end -}}
 </nav>
 {{template "site-wait" .Wait}}
 {{with .Notice}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{with .Unsupported -}}
+<div class="alert alert-warning" role="status">{{.}} <a href="/sites/{{$.ID}}/settings">Choose a newer version.</a></div>
+{{- end}}
 {{if eq .Status "working" -}}
 <div class="alert alert-info" role="status">
   <p><strong>{{.Job.Title}}:</strong> this job has not ended yet. The site cannot be changed until then.</p>

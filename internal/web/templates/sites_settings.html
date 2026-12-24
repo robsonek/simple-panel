@@ -4,7 +4,7 @@
 {{$busy := eq .Status "working" -}}
 {{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
 <form class="card form-card" method="post" action="/sites/{{.ID}}/settings">
-<fieldset{{if or $busy .Tab.Locked}} disabled{{end}}>
+<fieldset{{if or (and $busy (not .Tab.Resend)) .Tab.Locked}} disabled{{end}}>
   {{template "site-version" .}}
   <section class="card-body">
     <h2>Names</h2>

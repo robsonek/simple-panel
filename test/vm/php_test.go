@@ -1,0 +1,440 @@
+//go:build vm
+
+package vm
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// panelWithWeb installs the package on the prebaked VM and sets it up for sites,
+// as far as sites need it. The agent is the one of the package.
+func panelWithWeb(t *testing.T) {
+	t.Helper()
+	needWebBase(t)
+	stopDailyApt(t)
+	installDeb(t, newDeb)
+	// apt has just run the hook, on a server that is not set up.
+	if state := property(t, "php8.5-fpm.service", "LoadState"); state == "masked" {
+		t.Fatal("the hook acted before the setup")
+	}
+	if err := agent.EnsureNginxBase(t.Context(), sysrun.Exec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	aptGet(t, "update") // the prebaked VM may have old package lists
+}
+
+func answersPHP(t *testing.T, spec api.SiteSpec, version string) {
+	t.Helper()
+	eventually(t, fmt.Sprintf("%s answers with PHP %s", spec.Domain, version), func() bool {
+		a, err := request("http://"+spec.Domain.String()+"/", nil)
+		return err == nil && a.status == 200 && strings.HasPrefix(a.body, version+".")
+	})
+}
+
+// mainPIDs are the main processes of units, which must all run.
+func mainPIDs(t *testing.T, units ...string) map[string]string {
+	t.Helper()
+	pids := map[string]string{}
+	for _, unit := range units {
+		eventually(t, unit+" runs", func() bool {
+			return property(t, unit, "ActiveState") == "active" && property(t, unit, "MainPID") != "0"
+		})
+		pids[unit] = property(t, unit, "MainPID")
+	}
+	return pids
+}
+
+// replacedFiles are the files below /usr that a process has loaded and that were
+// replaced since.
+func replacedFiles(t *testing.T, pid string) []string {
+	t.Helper()
+	maps, err := os.ReadFile("/proc/" + pid + "/maps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Readlink("/proc/" + pid + "/exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files []string
+	for _, line := range append(strings.Split(string(maps), "\n"), exe) {
+		if i := strings.Index(line, "/usr/"); i >= 0 && strings.HasSuffix(line, " (deleted)") {
+			files = append(files, line[i:])
+		}
+	}
+	return files
+}
+
+// restarted checks that exactly these units got a new process since before, and
+// that none of them runs a replaced file.
+func restarted(t *testing.T, before map[string]string, units ...string) map[string]string {
+	t.Helper()
+	for _, unit := range units {
+		eventually(t, unit+" is restarted", func() bool {
+			pid := property(t, unit, "MainPID")
+			return pid != "0" && pid != before[unit] && property(t, unit, "ActiveState") == "active"
+		})
+	}
+	after := map[string]string{}
+	for unit, old := range before {
+		after[unit] = property(t, unit, "MainPID")
+		if !slices.Contains(units, unit) && after[unit] != old {
+			t.Errorf("%s was restarted", unit)
+		}
+		if files := replacedFiles(t, after[unit]); len(files) > 0 {
+			t.Errorf("%s runs replaced files: %q", unit, files)
+		}
+	}
+	return after
+}
+
+func hookLog(t *testing.T) string {
+	t.Helper()
+	output(t, "/usr/bin/journalctl", "--sync")
+	return output(t, "/usr/bin/journalctl", "--quiet", "--no-pager", "--output=cat", "--identifier=simple-panel-refresh")
+}
+
+func TestPHPUpgradeRestartsSites(t *testing.T) {
+	panelWithWeb(t)
+	up, other := phpSpec(t, "up.test", "8.4"), phpSpec(t, "other.test", "8.3")
+	for _, spec := range []api.SiteSpec{up, other} {
+		mustApply(t, spec)
+		put(t, spec, "public/index.php", `<?php echo PHP_VERSION;`)
+		answersPHP(t, spec, spec.PHP.Version.String())
+	}
+	upUnit, otherUnit := fpmUnit(up)+".service", fpmUnit(other)+".service"
+	pids := mainPIDs(t, upUnit, otherUnit, "nginx.service", "mariadb.service")
+
+	// A package that no service uses. OPcache and its like map memory that is
+	// marked as deleted all the time, which must not count.
+	aptGet(t, "install", "--reinstall", "hostname")
+	refreshed(t)
+	pids = restarted(t, pids)
+	maps, _ := os.ReadFile("/proc/" + pids[upUnit] + "/maps")
+	t.Logf("%d mappings of the running PHP are marked as deleted", strings.Count(string(maps), "(deleted)"))
+	// The stock services of the versions without a site were masked on the way.
+	for _, version := range []string{"8.3", "8.4", "8.5"} {
+		unit := "php" + version + "-fpm.service"
+		if load, active := property(t, unit, "LoadState"), property(t, unit, "ActiveState"); load != "masked" || active == "active" {
+			t.Errorf("%s is %s and %s", unit, load, active)
+		}
+	}
+	if log := hookLog(t); strings.Contains(log, "restarting") {
+		t.Errorf("the journal: %s", log)
+	}
+
+	// The upgrade of one PHP version replaces its files.
+	aptGet(t, "install", "--reinstall", "php8.4-fpm", "php8.4-common")
+	refreshed(t)
+	pids = restarted(t, pids, upUnit)
+	answersPHP(t, up, "8.4")
+	answersPHP(t, other, "8.3")
+	want := "restarting " + upUnit + ", which uses a replaced \"/usr/"
+	if log := hookLog(t); strings.Count(log, "restarting ") != 1 || !strings.Contains(log, want) {
+		t.Errorf("the journal, want one line with %q: %s", want, log)
+	}
+
+	// A library that all of them use.
+	aptGet(t, "install", "--reinstall", "libssl3t64")
+	refreshed(t)
+	restarted(t, pids, upUnit, otherUnit, "nginx.service", "mariadb.service")
+	answersPHP(t, up, "8.4")
+	answersPHP(t, other, "8.3")
+	checkHealthy(t, up)
+	checkHealthy(t, other)
+	t.Logf("the journal:\n%s", hookLog(t))
+
+	noErrors(t)
+
+	// The hook must not fail apt when it cannot do its work.
+	if err := os.Rename("/usr/bin/simple-panel", "/usr/bin/simple-panel.away"); err != nil {
+		t.Fatal(err)
+	}
+	aptGet(t, "install", "--reinstall", "hostname")
+	if err := os.WriteFile("/usr/bin/simple-panel", []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	aptGet(t, "install", "--reinstall", "hostname")
+}
+
+func TestPHPInstallAndRemove(t *testing.T) {
+	panelWithWeb(t)
+	ref := api.PHPRef{Version: parse(t, ident.ParsePHPVersion, "8.2")}
+	installed := func() []ident.PHPVersion {
+		t.Helper()
+		list, err := call[api.PHPList](t, api.OpPHPList, struct{}{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list.Versions
+	}
+	if slices.Contains(installed(), ref.Version) {
+		t.Fatal("PHP 8.2 is installed already")
+	}
+	if _, err := call[struct{}](t, api.OpPHPInstall, ref); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(installed(), ref.Version) {
+		t.Errorf("installed: %v", installed())
+	}
+	for _, name := range []string{"fpm", "cli", "mbstring", "xml", "bcmath", "curl", "intl", "zip", "gd", "redis", "mysql"} {
+		status := output(t, "/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", "php8.2-"+name)
+		if status != "installed" {
+			t.Errorf("php8.2-%s is %s", name, status)
+		}
+	}
+	if load, active := property(t, "php8.2-fpm.service", "LoadState"), property(t, "php8.2-fpm.service", "ActiveState"); load != "masked" || active == "active" {
+		t.Errorf("the stock service is %s and %s", load, active)
+	}
+
+	spec := phpSpec(t, "old.test", "8.2")
+	mustApply(t, spec)
+	put(t, spec, "public/index.php", `<?php echo PHP_VERSION;`)
+	answersPHP(t, spec, "8.2")
+	if _, err := call[struct{}](t, api.OpPHPRemove, ref); err == nil || !strings.Contains(err.Error(), "conflict: PHP 8.2 is used by old.test") {
+		t.Errorf("removing a version in use: %v", err)
+	}
+	answersPHP(t, spec, "8.2")
+
+	spec.PHP.Version = parse(t, ident.ParsePHPVersion, "8.4")
+	mustApply(t, spec)
+	answersPHP(t, spec, "8.4")
+	if _, err := call[struct{}](t, api.OpPHPRemove, ref); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(installed(), ref.Version) {
+		t.Errorf("still installed: %v", installed())
+	}
+	if _, err := os.Stat("/etc/php/8.2/fpm/php.ini"); err != nil {
+		t.Errorf("the configuration of PHP is gone: %v", err)
+	}
+	answersPHP(t, spec, "8.4")
+	checkHealthy(t, spec)
+	// The agent ran apt inside its own service, and the hook with it.
+	refreshed(t)
+	noErrors(t)
+}
+
+// refreshed waits until the restarts that follow a run of dpkg are done.
+func refreshed(t *testing.T) {
+	t.Helper()
+	idle := func(unit string) bool {
+		state := property(t, unit, "ActiveState")
+		return state == "inactive" || state == "failed"
+	}
+	time.Sleep(2 * time.Second) // the hook does not wait for systemd
+	for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(time.Second) {
+		if idle("simple-panel-refresh.timer") && idle("simple-panel-refresh.service") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the refresh does not end:\n%s", hookLog(t))
+		}
+	}
+}
+
+// starts counts how often a unit was started since then.
+func starts(t *testing.T, unit string, since time.Time) int {
+	t.Helper()
+	output(t, "/usr/bin/journalctl", "--sync")
+	out := output(t, "/usr/bin/journalctl", "--quiet", "--no-pager", "--output=cat", fmt.Sprintf("--since=@%d", since.Unix()),
+		"UNIT="+unit, "MESSAGE_ID=39f53479d3a045ac8e11786248231fbf") // "Started ..."
+	return strings.Count(out, "\n")
+}
+
+// An upgrade of several libraries runs dpkg again and again, within the few
+// seconds in which systemd starts a service only five times.
+func TestPHPUpgradeRestartsOnce(t *testing.T) {
+	panelWithWeb(t)
+	spec := phpSpec(t, "once.test", "8.4")
+	mustApply(t, spec)
+	put(t, spec, "public/index.php", `<?php echo PHP_VERSION;`)
+	answersPHP(t, spec, "8.4")
+	refreshed(t)
+	units := []string{fpmUnit(spec) + ".service", "nginx.service", "mariadb.service"}
+	pids := mainPIDs(t, units...)
+
+	libraries := []string{"libssl3t64", "zlib1g", "libpcre2-8-0", "libcrypt1", "libzstd1", "liblzma5", "libssl3t64"}
+	// Downloaded first, so that the steps follow each other closely.
+	aptGet(t, append([]string{"install", "--reinstall", "--download-only"}, libraries...)...)
+	since := time.Now()
+	time.Sleep(time.Second)
+	for _, library := range libraries {
+		aptGet(t, "install", "--reinstall", library)
+	}
+	refreshed(t)
+	restarted(t, pids, units...)
+	noErrors(t)
+	for _, unit := range units {
+		if n := starts(t, unit, since); n != 1 {
+			t.Errorf("%s was started %d times", unit, n)
+		}
+		if state := property(t, unit, "ActiveState"); state != "active" {
+			t.Errorf("%s is %s", unit, state)
+		}
+	}
+	answersPHP(t, spec, "8.4")
+	t.Logf("the journal:\n%s", hookLog(t))
+}
+
+// noErrors checks that the refresh could do all that it wanted.
+func noErrors(t *testing.T) {
+	t.Helper()
+	output(t, "/usr/bin/journalctl", "--sync")
+	out := output(t, "/usr/bin/journalctl", "--quiet", "--no-pager", "--output=cat", "--identifier=simple-panel-refresh", "--priority=err")
+	if out != "" {
+		t.Errorf("the refresh failed:\n%s", out)
+	}
+}
+
+func TestPHPUpgradeKeepsSitesOfABrokenPHP(t *testing.T) {
+	panelWithWeb(t)
+	up, other := phpSpec(t, "up.test", "8.4"), phpSpec(t, "other.test", "8.3")
+	for _, spec := range []api.SiteSpec{up, other} {
+		mustApply(t, spec)
+		put(t, spec, "public/index.php", `<?php echo PHP_VERSION;`)
+		answersPHP(t, spec, spec.PHP.Version.String())
+	}
+	refreshed(t)
+	upUnit, otherUnit := fpmUnit(up)+".service", fpmUnit(other)+".service"
+	pids := mainPIDs(t, upUnit, otherUnit, "nginx.service", "mariadb.service")
+
+	// An upgrade that brings a PHP which cannot start.
+	output(t, "/usr/bin/cp", "/usr/bin/false", "/usr/sbin/php-fpm8.4.sp-test")
+	if err := os.Rename("/usr/sbin/php-fpm8.4.sp-test", "/usr/sbin/php-fpm8.4"); err != nil {
+		t.Fatal(err)
+	}
+	// While a package manager works, the refresh puts itself off.
+	unlock := lockFile(t, "/var/lib/dpkg/lock-frontend")
+	output(t, "/usr/bin/systemctl", "start", "simple-panel-refresh.service")
+	if state := property(t, "simple-panel-refresh.timer", "ActiveState"); state != "active" {
+		t.Errorf("the timer is %s while dpkg is locked", state)
+	}
+	if log := hookLog(t); !strings.Contains(log, "a package manager still works") || strings.Contains(log, "restarting sp-") {
+		t.Errorf("the journal: %s", log)
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A library that all of them use, and apt runs the hook.
+	aptGet(t, "install", "--reinstall", "libssl3t64")
+	refreshed(t)
+	eventually(t, "the others are restarted", func() bool {
+		return property(t, otherUnit, "MainPID") != pids[otherUnit] && property(t, "nginx.service", "MainPID") != pids["nginx.service"]
+	})
+	if pid := property(t, upUnit, "MainPID"); pid != pids[upUnit] {
+		t.Errorf("the site of the broken PHP was restarted: %s, then %s", pids[upUnit], pid)
+	}
+	answersPHP(t, up, "8.4")
+	if log, want := hookLog(t), "PHP 8.4 does not start, so these keep running: "+upUnit; !strings.Contains(log, want) {
+		t.Errorf("the journal lacks %q: %s", want, log)
+	}
+
+	// The next upgrade brings one that works.
+	aptGet(t, "install", "--reinstall", "php8.4-fpm")
+	refreshed(t)
+	eventually(t, "the site is restarted", func() bool {
+		pid := property(t, upUnit, "MainPID")
+		return pid != "0" && pid != pids[upUnit] && len(replacedFiles(t, pid)) == 0
+	})
+	answersPHP(t, up, "8.4")
+	checkHealthy(t, up)
+	t.Logf("the journal:\n%s", hookLog(t))
+}
+
+// A process that runs is better than one that cannot start, be it with an old file.
+func TestPHPUpgradeKeepsWhatWouldNotStart(t *testing.T) {
+	panelWithWeb(t)
+	closed, other := phpSpec(t, "closed.test", "8.4"), phpSpec(t, "other.test", "8.4")
+	for _, spec := range []api.SiteSpec{closed, other} {
+		mustApply(t, spec)
+		put(t, spec, "public/index.php", `<?php echo PHP_VERSION;`)
+		answersPHP(t, spec, "8.4")
+	}
+	refreshed(t)
+	closedUnit, otherUnit := fpmUnit(closed)+".service", fpmUnit(other)+".service"
+	pids := mainPIDs(t, closedUnit, otherUnit, "nginx.service", "mariadb.service")
+
+	// The running process has its log open, and another one could not open it.
+	asSite(t, closed, "chmod 0 /var/log/simple-panel/sites/closed.test/php.log")
+	// MariaDB does not start with an option that it does not know.
+	const broken = "/etc/mysql/mariadb.conf.d/99-sp-test.cnf"
+	if err := os.WriteFile(broken, []byte("[mariadbd]\nsp-test-no-such-option=1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	aptGet(t, "install", "--reinstall", "libssl3t64")
+	refreshed(t)
+	for unit, stays := range map[string]bool{closedUnit: true, "mariadb.service": true, otherUnit: false, "nginx.service": false} {
+		if pid := property(t, unit, "MainPID"); property(t, unit, "ActiveState") != "active" || (pid == pids[unit]) != stays {
+			t.Errorf("%s: %s, PID %s, then %s", unit, property(t, unit, "ActiveState"), pids[unit], pid)
+		}
+	}
+	answersPHP(t, closed, "8.4")
+	answersPHP(t, other, "8.4")
+	log := hookLog(t)
+	for _, want := range []string{"not restarting " + closedUnit + ", which would not start again", "not restarting mariadb.service, which uses a replaced"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("the journal lacks %q: %s", want, log)
+		}
+	}
+
+	// The next upgrade finds both in order. MariaDB has a setting of a plugin that was
+	// installed with SQL.
+	output(t, "/usr/bin/mariadb", "--execute=INSTALL SONAME 'server_audit'")
+	if err := os.WriteFile(broken, []byte("[mariadbd]\nserver_audit_logging=OFF\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, closed)
+	aptGet(t, "install", "--reinstall", "libssl3t64")
+	refreshed(t)
+	restarted(t, pids, closedUnit, otherUnit, "nginx.service", "mariadb.service")
+	t.Logf("the journal:\n%s", hookLog(t))
+}
+
+// A PHP that hangs when it is tested must not keep the refresh from ending.
+func TestPHPUpgradeWithAHangingPHP(t *testing.T) {
+	panelWithWeb(t)
+	spec := phpSpec(t, "hang.test", "8.4")
+	mustApply(t, spec)
+	put(t, spec, "public/index.php", `<?php echo PHP_VERSION;`)
+	answersPHP(t, spec, "8.4")
+	refreshed(t)
+	unit := fpmUnit(spec) + ".service"
+	pids := mainPIDs(t, unit, "nginx.service", "mariadb.service")
+
+	if err := os.WriteFile("/usr/sbin/php-fpm8.4.sp-test", []byte("#!/bin/sh\nexec sleep 1000\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename("/usr/sbin/php-fpm8.4.sp-test", "/usr/sbin/php-fpm8.4"); err != nil {
+		t.Fatal(err)
+	}
+	aptGet(t, "install", "--reinstall", "libssl3t64")
+	refreshed(t)
+	for _, server := range []string{"nginx.service", "mariadb.service"} {
+		if property(t, server, "MainPID") == pids[server] || property(t, server, "ActiveState") != "active" {
+			t.Errorf("%s was not restarted", server)
+		}
+	}
+	if property(t, unit, "MainPID") != pids[unit] {
+		t.Error("the site of the hanging PHP was restarted")
+	}
+	answersPHP(t, spec, "8.4")
+	if log := hookLog(t); !strings.Contains(log, "PHP 8.4 does not start, so these keep running: "+unit) {
+		t.Errorf("not reported: %s", log)
+	}
+	if out, err := exec.Command("/usr/bin/pgrep", "--full", "sleep 1000").CombinedOutput(); err == nil {
+		t.Errorf("the test of PHP still runs: %s", out)
+	}
+}

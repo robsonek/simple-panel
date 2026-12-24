@@ -136,6 +136,14 @@ func holdDailyApt(t *testing.T) (release func()) {
 	}
 }
 
+// stopDailyApt turns the daily runs of apt off and waits for the present one, for
+// a test that expects no packages to change but those that it installs.
+func stopDailyApt(t *testing.T) {
+	t.Helper()
+	output(t, "/usr/bin/systemctl", "stop", "apt-daily.timer", "apt-daily-upgrade.timer")
+	holdDailyApt(t)()
+}
+
 // unattendedUpgrade runs unattended-upgrade once no daily run of apt is at it.
 func unattendedUpgrade(t *testing.T, args ...string) string {
 	t.Helper()
@@ -364,7 +372,7 @@ func TestReposInstall(t *testing.T) {
 	if len(versions) < 2 {
 		t.Fatalf("nginx.org offers %q", versions)
 	}
-	output(t, "/usr/bin/apt-get", "install", "-y", "--allow-downgrades", "nginx="+versions[1])
+	aptGet(t, "install", "--allow-downgrades", "nginx="+versions[1])
 	if err := apt.Install(ctx, run, nil, "nginx", "jq"); err != nil {
 		t.Fatal(err)
 	}

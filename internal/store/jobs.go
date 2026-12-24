@@ -205,25 +205,45 @@ func (s *Store) JobWithLog(ctx context.Context, jobID int64) (Job, []LogLine, er
 	return job, log, nil
 }
 
+// PendingJobs returns the jobs of these operations that wait or run, the oldest
+// first.
+func (s *Store) PendingJobs(ctx context.Context, ops ...string) ([]Job, error) {
+	list, err := json.Marshal(ops)
+	if err != nil {
+		return nil, err
+	}
+	jobs, err := s.queryJobs(ctx, selectJob+" WHERE status IN ('queued', 'running') AND op IN (SELECT value FROM json_each(?)) ORDER BY jobs.id", string(list))
+	if err != nil {
+		return nil, fmt.Errorf("list pending jobs: %w", err)
+	}
+	return jobs, nil
+}
+
 // RecentJobs returns up to limit jobs, the newest first.
 func (s *Store) RecentJobs(ctx context.Context, limit int) ([]Job, error) {
-	rows, err := s.db.QueryContext(ctx, selectJob+" ORDER BY jobs.id DESC LIMIT ?", limit)
+	jobs, err := s.queryJobs(ctx, selectJob+" ORDER BY jobs.id DESC LIMIT ?", limit)
 	if err != nil {
 		return nil, fmt.Errorf("list jobs: %w", err)
+	}
+	return jobs, nil
+}
+
+// queryJobs returns the jobs that a query starting with selectJob finds.
+func (s *Store) queryJobs(ctx context.Context, query string, args ...any) ([]Job, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	var jobs []Job
 	for rows.Next() {
 		job, err := scanJob(rows)
 		if err != nil {
-			return nil, fmt.Errorf("list jobs: %w", err)
+			return nil, err
 		}
 		jobs = append(jobs, job)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list jobs: %w", err)
-	}
-	return jobs, nil
+	return jobs, rows.Err()
 }
 
 func jobByID(ctx context.Context, tx *sql.Tx, id int64) (Job, error) {

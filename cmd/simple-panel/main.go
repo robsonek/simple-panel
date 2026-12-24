@@ -48,6 +48,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return accessCommand(context.Background(), args[1:], stdout, stderr)
 	case "user":
 		return userCommand(context.Background(), args[1:], stdout, stderr)
+	case "hook": // internal, started by apt
+		return hookCommand(context.Background(), args[1:], stdout, stderr)
 	case "setup-link": // internal, started by package setup
 		return setupLink(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
 	case "audit": // internal, started by package setup

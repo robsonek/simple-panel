@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -40,9 +41,13 @@ import (
 //     instead, with the current values, as changeSite does.
 //
 // While lockReason has a reason, the site can only be deleted.
-var siteTabs = []struct{ Path, Label, Page string }{
-	{"", "Overview", "sites_show"},
-	{"/settings", "Settings", "sites_settings"},
+var siteTabs = []struct {
+	Path, Label, Page string
+	OnlyPHP           bool // the tab of sites that run PHP
+}{
+	{"", "Overview", "sites_show", false},
+	{"/settings", "Settings", "sites_settings", false},
+	{"/php", "PHP", "sites_php", true},
 }
 
 // siteView is the data of a site's page.
@@ -50,6 +55,8 @@ type siteView struct {
 	store.Site
 	Page string // the current one of siteTabs
 	Wait string // see waitURL; empty unless the site is working
+
+	Unsupported string // a warning about the PHP version of the site
 
 	Notice string // about the request, for the top of the page
 	Tab    any    // for the tab
@@ -64,6 +71,9 @@ func (v siteView) Requested() bool { return v.Status() == store.SiteAttention }
 
 func (s *server) renderSite(w http.ResponseWriter, r *http.Request, status int, page string, site store.Site, notice string, tab any) error {
 	view := siteView{Site: site, Page: page, Notice: notice, Tab: tab}
+	if site.Spec.PHP != nil {
+		view.Unsupported = unsupported(site.Spec.PHP.Version, s.now())
+	}
 	if r.Method == http.MethodGet { // to load the answer to a POST again would repeat that
 		view.Wait = waitURL(site)
 	}
@@ -126,10 +136,15 @@ func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	old := map[string]bool{} // versions without security fixes
+	for _, v := range ident.PHPVersions() {
+		old[v.String()] = unsupported(v, s.now()) != ""
+	}
 	return s.render(w, r, http.StatusOK, "sites_list", "Sites", struct {
-		Sites []store.Site
-		Wait  string
-	}{sites, waitURL(sites...)})
+		Sites       []store.Site
+		Wait        string
+		Unsupported map[string]bool
+	}{sites, waitURL(sites...), old})
 }
 
 // waitURL returns what a page polls to be loaded again once one of these sites
@@ -263,8 +278,12 @@ func (s *server) siteSettingsPage(w http.ResponseWriter, r *http.Request) error 
 	return s.renderSettings(w, r, http.StatusOK, site, "", s.settingsOf(r, site))
 }
 
+// busyNotice answers a form that was sent while a job of the site runs.
+const busyNotice = "A job of this site has not ended yet, so nothing was saved. Send the form again once it has."
+
 type siteSettings struct {
 	Form        siteForm
+	Resend      bool   // the form can be sent again although a job runs
 	Locked      string // why the form cannot be used, see lockReason
 	DeleteError string // about the domain that confirms a deletion
 	Deletion    string // what it does
@@ -329,9 +348,11 @@ func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
 	case versionOf(r) != site.Version():
 		return s.renderChangedSettings(w, r, &form)
 	case site.Status() == store.SiteWorking:
-		return siteBusy()
+		s.offerPHP(r.Context(), &form)
+		return s.renderSettings(w, r, http.StatusConflict, site, busyNotice, siteSettings{Form: form, Resend: true})
 	case s.lockReason(r.Context(), site) != "":
-		return s.renderSettings(w, r, http.StatusConflict, site, "", s.settingsOf(r, site))
+		s.offerPHP(r.Context(), &form)
+		return s.renderSettings(w, r, http.StatusConflict, site, "", siteSettings{Form: form})
 	}
 	s.offerPHP(r.Context(), &form)
 	spec := site.Spec

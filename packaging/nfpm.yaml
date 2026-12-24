@@ -44,8 +44,18 @@ contents:
   - src: packaging/simple-panel-agent.socket
     dst: /usr/lib/systemd/system/simple-panel-agent.socket
     file_info: {mode: 0644}
+  - src: packaging/simple-panel-refresh.service
+    dst: /usr/lib/systemd/system/simple-panel-refresh.service
+    file_info: {mode: 0644}
+  - src: packaging/simple-panel-refresh.timer
+    dst: /usr/lib/systemd/system/simple-panel-refresh.timer
+    file_info: {mode: 0644}
   - src: packaging/sysusers.conf
     dst: /usr/lib/sysusers.d/simple-panel.conf
+    file_info: {mode: 0644}
+  - src: packaging/99simple-panel-apt
+    dst: /etc/apt/apt.conf.d/99simple-panel
+    type: config
     file_info: {mode: 0644}
   - src: packaging/tmpfiles.conf
     dst: /usr/lib/tmpfiles.d/simple-panel.conf

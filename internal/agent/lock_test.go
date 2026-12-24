@@ -13,7 +13,6 @@ import (
 // if PHP then does not start, the site puts its files back, but nginx has the new ones.
 func TestCommandsWaitForTheChangeOfASite(t *testing.T) {
 	s := newServer(t)
-	s.write("/run/x", "")
 	spec := phpSite(t, "a.test")
 	starting, start := make(chan struct{}), make(chan struct{})
 	s.before = func(line string) {
@@ -53,7 +52,6 @@ func TestCommandsWaitForTheChangeOfASite(t *testing.T) {
 
 func TestOperationsWaitForOtherCommands(t *testing.T) {
 	s := newServer(t)
-	s.write("/run/x", "")
 	release, err := s.acquire(t.Context(), changeLock)
 	if err != nil {
 		t.Fatal(err)

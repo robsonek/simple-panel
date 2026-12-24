@@ -1,6 +1,7 @@
 package ident
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -31,5 +32,15 @@ func TestPHPVersionEOL(t *testing.T) {
 	}
 	if !(PHPVersion{}).EOL().IsZero() {
 		t.Error("EOL of the zero version should be the zero time")
+	}
+}
+
+func TestPHPVersions(t *testing.T) {
+	var got []string
+	for _, v := range PHPVersions() {
+		got = append(got, v.String())
+	}
+	if want := []string{"7.4", "8.0", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"}; !slices.Equal(got, want) {
+		t.Errorf("%v", got)
 	}
 }

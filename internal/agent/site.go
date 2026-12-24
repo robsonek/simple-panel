@@ -74,17 +74,18 @@ func validatePHP(php api.PHPSpec) error {
 		return rpc.Invalid("the PHP preset must be general, wordpress or laravel")
 	}
 	for _, n := range []struct {
-		name            string
-		value, min, max int
+		name    string
+		value   int
+		allowed api.Range
 	}{
-		{"MemoryMB", php.MemoryMB, 64, 4096},
-		{"UploadMB", php.UploadMB, 1, 2048},
-		{"MaxExecSec", php.MaxExecSec, 10, 3600},
-		{"MaxInputVars", php.MaxInputVars, 1000, 100000},
-		{"MaxChildren", php.MaxChildren, 1, 200},
+		{"MemoryMB", php.MemoryMB, api.MemoryMBRange},
+		{"UploadMB", php.UploadMB, api.UploadMBRange},
+		{"MaxExecSec", php.MaxExecSec, api.MaxExecSecRange},
+		{"MaxInputVars", php.MaxInputVars, api.MaxInputVarsRange},
+		{"MaxChildren", php.MaxChildren, api.MaxChildrenRange},
 	} {
-		if n.value < n.min || n.value > n.max {
-			return rpc.Invalid(fmt.Sprintf("%s must be from %d to %d", n.name, n.min, n.max))
+		if !n.allowed.Contains(n.value) {
+			return rpc.Invalid(fmt.Sprintf("%s must be from %d to %d", n.name, n.allowed.Min, n.allowed.Max))
 		}
 	}
 	return nil
@@ -249,6 +250,7 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.limitPtrace(); err != nil {
 		slog.Error("processes of the same user can attach to each other", "error", err)
 	}
+	a.GuardPorts()
 	if ok, err := a.exists(specPath(spec.Domain)); err != nil {
 		return struct{}{}, err
 	} else if own := a.ownDirectives(spec.Domain); !ok && own != "" {
@@ -525,6 +527,9 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 	}
 
 	if err := add(a.ptraceProblem()); err != nil {
+		return nil, err
+	}
+	if err := add(a.portsProblem(), nil); err != nil {
 		return nil, err
 	}
 	files, err := siteFiles(spec, uid)

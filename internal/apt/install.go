@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -42,6 +43,10 @@ var packageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*[a-z0-9+.]$`)
 // first lets it finish. It waits up to ten minutes for other package operations.
 // p may be nil.
 //
+// A failed update of the package lists is only a warning, so that one broken
+// repository does not keep anybody from installing from the others. Install fails
+// if the packages cannot be installed.
+//
 // It never removes a package, which apt would do for one that breaks another: that may
 // be something of the owner. The error names them.
 //
@@ -54,6 +59,23 @@ func Install(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...strin
 	return newWaiter(p).install(ctx, r, pkgs)
 }
 
+// Remove removes those of pkgs that are installed, completely or not, keeping their
+// configuration files. apt also removes what depends on them. It waits and repairs
+// like Install, and like Install does not stop dpkg when ctx is cancelled. p may be
+// nil.
+func Remove(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
+	return newWaiter(p).remove(ctx, r, pkgs)
+}
+
+// PHPPackages are the packages of a PHP version on a server of the panel.
+func PHPPackages(version ident.PHPVersion) []string {
+	var names []string
+	for _, name := range []string{"fpm", "cli", "mbstring", "xml", "bcmath", "curl", "intl", "zip", "gd", "redis", "mysql"} {
+		names = append(names, "php"+version.String()+"-"+name)
+	}
+	return names
+}
+
 // InstallMinimal is Install without the packages that pkgs only recommend.
 func InstallMinimal(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
 	w := newWaiter(p)
@@ -62,10 +84,8 @@ func InstallMinimal(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs .
 }
 
 func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) error {
-	for _, name := range pkgs {
-		if !packageName.MatchString(name) {
-			return fmt.Errorf("%q is not a package name", name)
-		}
+	if err := checkPackageNames(pkgs); err != nil {
+		return err
 	}
 	if len(pkgs) == 0 {
 		return nil
@@ -78,8 +98,15 @@ func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) er
 	lines := &progressLines{p: w.p}
 	w.p("Updating package lists")
 	res, err := w.aptGet(ctx, ctx, r, nil, "update")
-	if err != nil {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(err, errLocked) {
 		return fmt.Errorf("update package lists: %w", err)
+	}
+	if err != nil {
+		slog.Warn("apt-get update failed", "error", err)
+		w.p("Warning: the package lists could not be updated, installing what the present ones offer")
 	}
 	// apt-get exits with 0 even if some sources failed.
 	for line := range strings.Lines(res.Stderr) {
@@ -88,9 +115,8 @@ func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) er
 		}
 	}
 
-	// apt runs apt-get install, and lets dpkg finish first if apt says so.
 	install := func(run context.Context, extra ...string) error {
-		args := append([]string{"install", "-y", "--no-upgrade", "--no-remove",
+		args := append([]string{"install", "-y", "--no-upgrade",
 			// A name is a name: no patterns, even if no package has it.
 			"-o", "APT::Cmd::Pattern-Only=true",
 			"-o", "Dpkg::Options::=--force-confdef",
@@ -99,29 +125,67 @@ func (w *waiter) install(ctx context.Context, r sysrun.Runner, pkgs []string) er
 		if w.minimal {
 			args = append(args, "--no-install-recommends")
 		}
-		args = append(append(args, "--"), missing...)
-		_, err := w.aptGet(ctx, run, r, lines, args...)
-		var exit *sysrun.ExitError
-		if !errors.As(err, &exit) || !dpkgInterrupted.MatchString(exit.Stderr) {
-			return err
-		}
-		if err := w.configurePending(ctx, r, lines); err != nil {
-			return fmt.Errorf("finish the interrupted installation: %w", err)
-		}
-		_, err = w.aptGet(ctx, run, r, lines, args...)
-		return err
+		return w.repairing(ctx, run, r, lines, append(append(args, "--"), missing...))
 	}
 	list := strings.Join(missing, ", ")
 	w.p("Downloading packages")
 	if err := install(ctx, "--download-only"); err != nil {
 		if len(lines.removals) > 0 {
-			return fmt.Errorf("install %s: apt would remove %s, which does not go together with that. Nothing was installed. If you do not need it, remove it yourself and try again: %w", list, strings.Join(lines.removals, ", "), err)
+			return fmt.Errorf("install %s: %w", list, lines.explain(err))
 		}
 		return fmt.Errorf("download %s: %w", list, err)
 	}
 	w.p("Installing " + list)
 	if err := install(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("install %s: %w", list, err)
+	}
+	return nil
+}
+
+func (w *waiter) remove(ctx context.Context, r sysrun.Runner, pkgs []string) error {
+	if err := checkPackageNames(pkgs); err != nil {
+		return err
+	}
+	if len(pkgs) == 0 {
+		return nil
+	}
+	states, err := States(ctx, r, pkgs...)
+	if err != nil {
+		return err
+	}
+	// What an interrupted installation has left has files as well.
+	installed := slices.DeleteFunc(slices.Clone(pkgs), func(name string) bool { return !Present(states[name]) })
+	if len(installed) == 0 {
+		return nil
+	}
+	list := strings.Join(installed, ", ")
+	w.p("Removing " + list)
+	args := append([]string{"remove", "-y", "-o", "APT::Cmd::Pattern-Only=true", "--"}, installed...)
+	if err := w.repairing(ctx, context.WithoutCancel(ctx), r, &progressLines{p: w.p}, args); err != nil {
+		return fmt.Errorf("remove %s: %w", list, err)
+	}
+	return nil
+}
+
+// repairing runs apt-get, and lets dpkg finish first if apt says so.
+func (w *waiter) repairing(ctx, run context.Context, r sysrun.Runner, out *progressLines, args []string) error {
+	_, err := w.aptGet(ctx, run, r, out, args...)
+	var exit *sysrun.ExitError
+	if !errors.As(err, &exit) || !dpkgInterrupted.MatchString(exit.Stderr) {
+		return err
+	}
+	if err := w.configurePending(ctx, r, out); err != nil {
+		return fmt.Errorf("finish the interrupted installation: %w", err)
+	}
+	_, err = w.aptGet(ctx, run, r, out, args...)
+	return err
+}
+
+func checkPackageNames(pkgs []string) error {
+	for _, name := range pkgs {
+		if !packageName.MatchString(name) {
+			return fmt.Errorf("%q is not a package name", name)
+		}
 	}
 	return nil
 }
@@ -172,8 +236,12 @@ func newWaiter(p rpc.Progress) *waiter {
 }
 
 // aptGet runs apt-get, whose output goes to out if that is not nil. See run for
-// the two contexts.
+// the two contexts. An installation never removes other packages: with "-y", apt would do
+// that without asking, whatever they are.
 func (w *waiter) aptGet(ctx, run context.Context, r sysrun.Runner, out *progressLines, args ...string) (sysrun.Result, error) {
+	if args[0] == "install" {
+		args = slices.Insert(slices.Clone(args), 1, "--no-remove")
+	}
 	cmd := sysrun.Cmd{
 		Path: aptGet,
 		// apt-get is to fail at once on a lock, so that the wait can be shown.
@@ -202,7 +270,7 @@ func (w *waiter) run(ctx, run context.Context, r sysrun.Runner, cmd sysrun.Cmd) 
 			return res, withStderr(err)
 		}
 		if w.retries <= 0 {
-			return res, fmt.Errorf("another package operation still holds the lock: %w", withStderr(err))
+			return res, fmt.Errorf("%w: %w", errLocked, withStderr(err))
 		}
 		w.retries--
 		if !w.reported {
@@ -214,6 +282,9 @@ func (w *waiter) run(ctx, run context.Context, r sysrun.Runner, cmd sysrun.Cmd) 
 		}
 	}
 }
+
+// errLocked means that the wait for a lock was given up.
+var errLocked = errors.New("another package operation still holds the lock")
 
 // lockError matches what apt and dpkg report when another process holds one of
 // the locks of dpkg, of the package lists or of the downloaded packages.
@@ -260,7 +331,15 @@ type progressLines struct {
 	listing  bool     // the present lines name them
 }
 
-var usefulLine = regexp.MustCompile(`^(Need to get [1-9]|Unpacking |Setting up )`)
+// explain says which packages apt would have to remove, if that is why it has failed.
+func (l *progressLines) explain(err error) error {
+	if len(l.removals) == 0 {
+		return err
+	}
+	return fmt.Errorf("apt would remove %s, which does not go together with that. Nothing was installed. If you do not need it, remove it yourself and try again: %w", strings.Join(l.removals, ", "), err)
+}
+
+var usefulLine = regexp.MustCompile(`^(Need to get [1-9]|Unpacking |Setting up |Removing )`)
 
 func (l *progressLines) Write(data []byte) (int, error) {
 	l.rest = append(l.rest, data...)

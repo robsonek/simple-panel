@@ -23,6 +23,7 @@ import (
 	"unicode"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -63,6 +64,18 @@ const (
 type Agent struct {
 	run sysrun.Runner
 
+	// Package apt, which tests replace.
+	ensureRepo     func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error
+	install        func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+	removePackages func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+	repair         func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+
+	// locked tells whether a package manager holds a lock file, which tests
+	// cannot bring about.
+	locked func(path string) (bool, error)
+
+	guard func() error // guardPorts, which needs a kernel
+
 	// Tests set these to work in a directory of their own without being root.
 	root  string
 	owner func(uid, gid int) (int, int)
@@ -70,11 +83,18 @@ type Agent struct {
 	mu      sync.Mutex
 	busy    ident.Domain // site of the running operation, or the zero value
 	started int          // number of operations so far
+
+	unguarded error // why GuardPorts has failed
 }
 
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
-	return &Agent{run: r, owner: func(uid, gid int) (int, int) { return uid, gid }}
+	a := &Agent{
+		run: r, guard: guardPorts, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
+		owner: func(uid, gid int) (int, int) { return uid, gid },
+	}
+	a.locked = a.isLocked
+	return a
 }
 
 // Register adds the operations to s.
@@ -83,6 +103,8 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpSiteDelete, exclusively(a, a.deleteSite))
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)
+	rpc.Handle(s, api.OpPHPInstall, a.installPHP)
+	rpc.Handle(s, api.OpPHPRemove, a.removePHP)
 	rpc.HandleRead(s, api.OpServerStatus, a.serverStatus)
 }
 

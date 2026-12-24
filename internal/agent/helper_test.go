@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -103,6 +104,16 @@ type server struct {
 	fail map[string]string
 	// before is called before a program runs.
 	before func(line string)
+	// pids are the main processes of units.
+	pids map[string]int
+	// dpkg is what dpkg-query prints: "STATUS PACKAGE" lines.
+	dpkg string
+	// plugins is what MariaDB says about its plugins.
+	plugins string
+	// hang makes a program run until it is killed.
+	hang func(line string) bool
+	// held are the lock files that a package manager holds.
+	held map[string]bool
 }
 
 func newServer(t *testing.T) *server {
@@ -111,11 +122,13 @@ func newServer(t *testing.T) *server {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 
-	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}}
+	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
+	s.guard = func() error { return nil }
 	s.root = t.TempDir()
 	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
+	s.locked = func(path string) (bool, error) { return s.held[path], nil }
 	for path, content := range map[string]string{
 		"/etc/passwd":          "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\n",
 		"/etc/group":           "root:x:0:\nwww-data:x:33:\n",
@@ -127,7 +140,7 @@ func newServer(t *testing.T) *server {
 	} {
 		s.write(path, content)
 	}
-	for _, dir := range []string{"/var/lib", "/var/log", unitDir} {
+	for _, dir := range []string{"/run", "/var/lib", "/var/log", unitDir} {
 		if err := os.MkdirAll(s.at(dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -158,10 +171,20 @@ func (s *server) read(path string) string {
 	return string(data)
 }
 
+// Run is the Fake, except for programs that hang.
+func (s *server) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	res, err := s.Fake.Run(ctx, c)
+	if s.hang != nil && s.hang(c.Path+" "+strings.Join(c.Args, " ")) {
+		<-ctx.Done()
+		return res, ctx.Err()
+	}
+	return res, err
+}
+
 // reset forgets the calls so far.
 func (s *server) reset() {
 	s.Fake = &sysruntest.Fake{Handle: s.handle}
-	s.run = s.Fake
+	s.run = s
 }
 
 // lines returns the calls since the last reset, without those that only ask.
@@ -169,7 +192,7 @@ func (s *server) lines() []string {
 	var lines []string
 	for _, c := range s.Calls() {
 		line := strings.TrimSpace(c.Path + " " + strings.Join(c.Args, " "))
-		if !strings.Contains(line, "systemctl show") && c.Path != journalctl {
+		if !strings.Contains(line, "systemctl show") && c.Path != journalctl && c.Path != "/usr/bin/dpkg-query" {
 			lines = append(lines, line)
 		}
 	}
@@ -205,6 +228,10 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		}
 	case nginxProgram:
 		return sysrun.Result{Stderr: s.warning}, nil
+	case "/usr/bin/dpkg-query":
+		return sysrun.Result{Stdout: s.dpkg}, nil
+	case "/usr/bin/mariadb":
+		return sysrun.Result{Stdout: s.plugins}, nil
 	case journalctl:
 		return sysrun.Result{Stdout: s.journal}, nil
 	case systemctl:
@@ -244,13 +271,19 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 	if args[0] != "show" {
 		return sysrun.Result{}
 	}
-	unit := args[len(args)-1]
-	state, sub, ok := strings.Cut(s.states[unit], " ")
-	if !ok {
-		state, sub = map[bool]string{true: "active", false: "inactive"}[s.running[unit]], "running"
+	var blocks []string
+	for _, unit := range args[1:] {
+		if strings.HasPrefix(unit, "--") {
+			continue
+		}
+		state, sub, ok := strings.Cut(s.states[unit], " ")
+		if !ok {
+			state, sub = map[bool]string{true: "active", false: "inactive"}[s.running[unit]], "running"
+		}
+		enabled := map[bool]string{true: "enabled", false: "disabled"}[s.enabled[unit]]
+		blocks = append(blocks, fmt.Sprintf("Id=%s\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\n", unit, s.pids[unit], state, sub, enabled))
 	}
-	enabled := map[bool]string{true: "enabled", false: "disabled"}[s.enabled[unit]]
-	return sysrun.Result{Stdout: "ActiveState=" + state + "\nSubState=" + sub + "\nUnitFileState=" + enabled + "\n"}
+	return sysrun.Result{Stdout: strings.Join(blocks, "\n")}
 }
 
 // apply applies a spec, which must succeed.

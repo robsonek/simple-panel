@@ -71,11 +71,7 @@ var poolTestTimeout = time.Minute
 func (a *Agent) testPool(ctx context.Context, spec api.SiteSpec, uid int) error {
 	ctx, cancel := context.WithTimeout(ctx, poolTestTimeout)
 	defer cancel()
-	_, err := a.run.Run(ctx, sysrun.Cmd{
-		Path: fpmProgram(spec.PHP.Version),
-		Args: []string{"--test", "--fpm-config", poolPath(spec.User.String())},
-		As:   &sysrun.Cred{UID: uint32(uid), GID: uint32(uid)},
-	})
+	err := a.runPoolTest(ctx, spec.PHP.Version, spec.User.String(), uid)
 	var exit *sysrun.ExitError
 	switch {
 	case errors.As(err, &exit):
@@ -84,6 +80,16 @@ func (a *Agent) testPool(ctx context.Context, spec api.SiteSpec, uid int) error 
 		return rpc.Failed("cannot test the configuration of PHP-FPM", err)
 	}
 	return nil
+}
+
+// runPoolTest is the test itself. It also opens the log, which the site can prevent.
+func (a *Agent) runPoolTest(ctx context.Context, version ident.PHPVersion, user string, uid int) error {
+	_, err := a.run.Run(ctx, sysrun.Cmd{
+		Path: fpmProgram(version),
+		Args: []string{"--test", "--fpm-config", poolPath(user)},
+		As:   &sysrun.Cred{UID: uint32(uid), GID: uint32(uid)},
+	})
+	return err
 }
 
 // fpmChanges says which files of a PHP site changed since its services read them.
@@ -171,14 +177,22 @@ func (a *Agent) unitState(ctx context.Context, unit string) (unitState, error) {
 	return unitState{properties["ActiveState"], properties["SubState"], properties["UnitFileState"] == "enabled"}, nil
 }
 
+// stockUnit is the PHP-FPM service that comes with a PHP package.
+func stockUnit(version ident.PHPVersion) string { return "php" + version.String() + "-fpm.service" }
+
+// masked reports whether a unit was masked.
+func (a *Agent) masked(unit string) bool {
+	target, err := os.Readlink(a.at(filepath.Join(unitDir, unit)))
+	return err == nil && target == "/dev/null"
+}
+
 // maskDefaultFPM keeps the service that comes with a PHP package from running.
 // No site uses it.
 func (a *Agent) maskDefaultFPM(ctx context.Context, version ident.PHPVersion) error {
-	unit := "php" + version.String() + "-fpm.service"
-	if target, err := os.Readlink(a.at(filepath.Join(unitDir, unit))); err == nil && target == "/dev/null" {
-		return nil
+	if unit := stockUnit(version); !a.masked(unit) {
+		return a.systemctl(ctx, "mask", "--now", unit)
 	}
-	return a.systemctl(ctx, "mask", "--now", unit)
+	return nil
 }
 
 // removeFPM stops the PHP-FPM service of a user, if there is one, and removes
@@ -216,8 +230,9 @@ func (a *Agent) removeFPM(ctx context.Context, user string) error {
 	return a.systemctl(ctx, "daemon-reload")
 }
 
-// listPHP returns the PHP versions whose PHP-FPM is installed.
-func (a *Agent) listPHP(context.Context, struct{}, rpc.Progress) (api.PHPList, error) {
+// listPHP returns the PHP versions whose PHP-FPM is installed, and those that
+// need a repair.
+func (a *Agent) listPHP(ctx context.Context, _ struct{}, _ rpc.Progress) (api.PHPList, error) {
 	list := api.PHPList{Versions: []ident.PHPVersion{}}
 	prefix := a.at("/usr/sbin/php-fpm")
 	paths, err := filepath.Glob(prefix + "*")
@@ -228,6 +243,10 @@ func (a *Agent) listPHP(context.Context, struct{}, rpc.Progress) (api.PHPList, e
 		if v, err := ident.ParsePHPVersion(strings.TrimPrefix(path, prefix)); err == nil {
 			list.Versions = append(list.Versions, v)
 		}
+	}
+	// The list is of use without knowing this.
+	if list.Broken, err = a.brokenPHP(ctx); err != nil {
+		slog.Warn("cannot find out which PHP versions are complete", "error", err)
 	}
 	return list, nil
 }

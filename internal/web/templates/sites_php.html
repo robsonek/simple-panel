@@ -1,0 +1,26 @@
+{{define "content" -}}
+{{with .Data -}}
+{{template "site-header" .}}
+{{$busy := eq .Status "working" -}}
+{{with .Tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
+<form class="card form-card" method="post" action="/sites/{{.ID}}/php">
+<fieldset{{if or (and $busy (not .Tab.Resend)) .Tab.Locked}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Version</h2>
+    <p class="mb-0">This site runs PHP {{.Tab.Version}}. <a href="/sites/{{.ID}}/settings">Change the version in Settings.</a></p>
+  </section>
+  <section class="card-body">
+    <h2>Limits</h2>
+    {{range .Tab.Fields -}}
+    {{template "field" (args "name" .Name "label" .Label "value" .Value "hint" .Hint "error" .Error "numeric" true)}}
+    {{- end}}
+    {{with .Tab.Memory}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+    <p>The new configuration is tested first. If the server refuses it, the site goes on as before.</p>
+    {{with .Tab.Accept}}<input type="hidden" name="accept_memory" value="{{.}}">{{end}}
+    <div><button class="btn btn-primary">{{if .Tab.Accept}}Save anyway{{else}}Save and apply{{end}}</button></div>
+  </section>
+</fieldset>
+</form>
+{{- end}}
+{{- end}}

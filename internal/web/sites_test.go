@@ -741,16 +741,25 @@ func TestAWorkingSiteIsReadOnly(t *testing.T) {
 	}
 }
 
+// Every page that asks for something again and again while a job runs.
 func TestWaitingDoesNotKeepTheSessionAlive(t *testing.T) {
-	p := sitesPanel(t)
-	p.createSite("domain", "a.example")
-	for n := range p.get("/sites").nodes() {
-		if attr(n, "hx-trigger") == "every 2s" {
-			p.wantSessionToEnd(attr(n, "hx-get"))
-			return
+	for _, page := range []string{"/sites", "/sites/1", "/php"} {
+		p := sitesPanel(t)
+		p.createSite("domain", "a.example")
+		if res := p.post("/php/install", "php", "8.2"); res.StatusCode != 303 {
+			t.Fatalf("%d %s", res.StatusCode, res.text())
+		}
+		waits := false
+		for n := range p.get(page).nodes() {
+			if strings.HasPrefix(attr(n, "hx-trigger"), "every ") {
+				waits = true
+				p.wantSessionToEnd(attr(n, "hx-get"))
+			}
+		}
+		if !waits {
+			t.Errorf("%s does not wait", page)
 		}
 	}
-	t.Error("the page does not wait")
 }
 
 func TestPagesReloadWhenAJobEnds(t *testing.T) {
