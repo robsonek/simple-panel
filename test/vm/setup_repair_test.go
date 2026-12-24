@@ -19,6 +19,9 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	freshInstall(t)
 	_, public := newKey(t, "admin")
 	mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	// The timers are part of the test. What they start would upgrade libc and with it start
+	// systemd again, at any moment.
+	output(t, "/usr/bin/systemctl", "mask", "--runtime", "--now", "apt-daily.service", "apt-daily-upgrade.service")
 	const ready, except = "\nThe server is ready.\n", "\nThe server is ready, except for what somebody has turned off:\n"
 	ctl := func(args ...string) { t.Helper(); output(t, "/usr/bin/systemctl", args...) }
 	again := func(name string) string {

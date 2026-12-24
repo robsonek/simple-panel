@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -118,12 +119,20 @@ func (s *Setup) keep(ctx context.Context, u service) (on bool, err error) {
 	return true, s.restart(ctx, u)
 }
 
+// lostSystemd is what systemctl says if systemd starts itself again meanwhile. The daily
+// upgrade does that for a new version of libc, and nobody knows what became of the unit.
+var lostSystemd = regexp.MustCompile(`D-Bus connection terminated|Connection reset by peer|Transport endpoint is not connected`)
+
 // restart starts a unit, or starts it again.
 func (s *Setup) restart(ctx context.Context, u service) error {
 	// systemd refuses one that has failed several times within seconds. An error only
 	// says that it has not.
 	s.command(ctx, systemctl, "reset-failed", u.unit)
-	if _, err := s.command(ctx, systemctl, "restart", u.unit); err != nil {
+	_, err := s.command(ctx, systemctl, "restart", u.unit)
+	if err != nil && lostSystemd.MatchString(err.Error()) {
+		_, err = s.command(ctx, systemctl, "restart", u.unit)
+	}
+	if err != nil {
 		return fmt.Errorf("%s does not start, so %s; look at \"journalctl -u %s\": %w", u.unit, u.without, u.unit, err)
 	}
 	return nil

@@ -696,3 +696,23 @@ func TestSummaryHasTheAddressForSSHAsWell(t *testing.T) {
 		t.Errorf("%s", out)
 	}
 }
+
+// The daily upgrade can restart systemd at any moment.
+func TestSystemdStartsAgainMeanwhile(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.stop("fail2ban.service")
+	const restart = "restart fail2ban.service"
+	h.fail[restart] = "D-Bus connection terminated while waiting for jobs."
+	tries := 0
+	h.before = func(line string) {
+		if strings.HasSuffix(line, restart) {
+			if tries++; tries == 2 {
+				delete(h.fail, restart)
+			}
+		}
+	}
+	if err := h.setup(answers()); err != nil || tries != 2 {
+		t.Errorf("%v after %d tries", err, tries)
+	}
+}
