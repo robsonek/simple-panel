@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -573,4 +574,34 @@ func TestTheKeyInTheFileMayBeTyped(t *testing.T) {
 	s, _, _ := backupServer(t)
 	s.write(localKeyPath, " "+strings.ToLower(strings.ReplaceAll(strings.TrimSpace(s.read(localKeyPath)), "-", " "))+"\n")
 	s.backUp(t)
+}
+
+// The last backup of a site goes to both places at once. Its dumps still fit on the disk, but
+// a local backup would then leave too little free.
+func TestDumpsThatOnlyFitForTheRemotePlace(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, r, _ := backupServer(t)
+		remote := s.remote(t)
+		var free atomic.Uint64
+		free.Store(6 * gigabyte)
+		s.space = func(string) (uint64, uint64, error) { return free.Load(), 100 * gigabyte, nil }
+		dumps := 0
+		s.context = func(ctx context.Context, c sysrun.Cmd) {
+			if c.Path == mariadbDump {
+				dumps++
+				free.Store(3 * gigabyte)
+				time.Sleep(5 * time.Second) // so that somebody looks at the space
+			}
+		}
+		s.hang = func(line string) bool { return dumps == 1 && strings.HasPrefix(line, mariadbDump) }
+		if err := s.RunBackup(t.Context(), domain(t, "a.test"), api.BackupBeforeDeletion, quiet); err != nil {
+			t.Errorf("error %v", err)
+		}
+		if count(r.repos[remote], "a.test") != 1 || count(r.repos[localAddress], "a.test") != 0 {
+			t.Errorf("remote %q, local %q", hosts(r.repos[remote]), hosts(r.repos[localAddress]))
+		}
+		if of := s.backups(t, "a.test").Places[0].Site; of == nil || !strings.Contains(of.Error, "free") {
+			t.Errorf("the panel says about the local place: %+v", of)
+		}
+	})
 }

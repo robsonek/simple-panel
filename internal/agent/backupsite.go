@@ -347,6 +347,21 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 		staged = &slowError{whole, stall, false}
 	}
 	cancel()
+	if tight, ok := errors.AsType[*noSpace](staged); ok && len(roomy) > 1 {
+		// Without the local place, the dumps may take more of the disk.
+		var others []*repository
+		for _, r := range roomy {
+			if r.remote != nil {
+				others = append(others, r)
+				continue
+			}
+			failed[r.place] = tight
+			a.recordSiteBackup(r, domain, tight, "")
+		}
+		inOthers, staged := a.backUpSite(ctx, domain, reason, others, p)
+		maps.Copy(failed, inOthers)
+		return failed, staged
+	}
 	spent := time.Since(began)
 	var tags []string
 	if reason != "" {
