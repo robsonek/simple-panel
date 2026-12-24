@@ -24,8 +24,16 @@ const (
 	MaxFirewallNote  = 100 // characters
 )
 
-// FirewallApply has all rules that the panel wants besides those of the setup.
-type FirewallApply struct{ Rules []FirewallRule }
+// FirewallApply has all rules that the panel wants besides those of the setup. The server can
+// have others that the panel has made and does not know any more, for example from before it was
+// installed again. Those stay unless Remove names them.
+type FirewallApply struct {
+	Rules []FirewallRule
+
+	// Remove has rules that go, if they are there. It must be there even if it is empty: a
+	// request without it is from before the panel was updated.
+	Remove []FirewallRule
+}
 
 // FirewallRule lets connections in.
 type FirewallRule struct {

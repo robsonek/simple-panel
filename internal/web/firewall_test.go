@@ -425,3 +425,25 @@ func TestTheFirewallPageDoesNotKeepTheSessionAlive(t *testing.T) {
 	p.add("port", "3000")
 	p.wantSessionToEnd(polledEvery2s(t, p.get("/firewall")))
 }
+
+// The panel was installed again, so the server has rules of it that it does not know.
+func TestRulesThatAreNotInTheListAreDeletedOneByOne(t *testing.T) {
+	p := newFirewallPanel(t)
+	p.state.Rules = inOrder(serverRule(t, "ufw allow 5432/tcp", true), serverRule(t, "ufw allow from 192.0.2.0/24 to any port 9000 proto tcp", true))
+	page := p.get("/firewall")
+	wantText(t, "firewall", page, "Not in your list", "5432/tcp", "Open to everybody", "9000/tcp", "192.0.2.0/24")
+	if strings.Contains(page.body, "Apply the rules again") {
+		t.Error("the page offers to apply the rules, which would not change these")
+	}
+	form := page.form("/firewall/unlisted/delete")
+	if res := p.post("/firewall/unlisted/delete", "firewall_version", form.Get("firewall_version"), "port", "1234", "proto", "tcp"); res.StatusCode != 409 {
+		t.Errorf("another rule: %d", res.StatusCode)
+	}
+	if res := p.post("/firewall/unlisted/delete", "firewall_version", form.Get("firewall_version"), "port", "9000", "proto", "tcp", "source", "192.0.2.0/24"); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	jobs, err := p.Store.RecentJobs(t.Context(), 1)
+	if err != nil || len(jobs) != 1 || string(jobs[0].Payload) != `{"Rules":null,"Remove":[{"Port":"9000","Proto":"tcp","From":"192.0.2.0/24","Note":""}]}` || jobs[0].Title != "Close port 9000/tcp to 192.0.2.0/24" {
+		t.Errorf("%+v, %v", jobs, err)
+	}
+}

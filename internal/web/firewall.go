@@ -124,7 +124,7 @@ type firewallView struct {
 	Unknown string // why nothing is known about the server
 	State   api.FirewallStatus
 	Rows    []firewallRow
-	Extra   []string // rules of the panel that the server has and the list has not
+	Extra   []extraRule // rules of the panel that the server has and the list has not
 	Left    []leftPort
 	Others  []string // rules that the panel has not made
 	Version int64
@@ -135,6 +135,24 @@ type firewallView struct {
 	Failed  *store.Job // the one that applied them last, if it did not succeed
 	Reapply bool       // applying the rules again would help
 	Wait    string     // to poll while Pending
+}
+
+// extraRule is one that nobody has asked the present panel for.
+type extraRule struct {
+	Text, Name, From    string
+	Port, Proto, Source string // to delete it; empty if somebody has changed it, so that it cannot be
+}
+
+func newExtraRule(e api.FirewallEntry) extraRule {
+	extra := extraRule{Text: entryName(e)}
+	if e.Rule != nil {
+		extra.Name, extra.From = portName(*e.Rule), sourceName(*e.Rule)
+		extra.Port, extra.Proto = e.Rule.Port.String(), e.Rule.Proto
+		if e.Rule.From != nil {
+			extra.Source = e.Rule.From.String()
+		}
+	}
+	return extra
 }
 
 // leftPort is one that SSH has used before and that is still open.
@@ -213,8 +231,7 @@ func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status i
 		case !e.Own:
 			view.Others = append(view.Others, entryName(e))
 		case compare && !inList:
-			view.Extra = append(view.Extra, entryName(e))
-			view.Reapply = true
+			view.Extra = append(view.Extra, newExtraRule(e))
 		}
 	}
 	return s.render(w, r, status, "firewall", "Firewall", view)
@@ -368,7 +385,32 @@ func (s *server) applyFirewall(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	const title = "Apply the firewall rules"
-	id, err := s.Store.ApplyFirewall(r.Context(), list.Version(), title, visitOf(r).session.UserID, time.Now())
+	id, err := s.Store.ApplyFirewall(r.Context(), list.Version(), nil, title, visitOf(r).session.UserID, time.Now())
+	return s.firewallQueued(w, r, title, id, err)
+}
+
+// closeUnlisted deletes a rule that the panel has made and does not know any more. Somebody may
+// need the port, so nothing else does that. As with closePort it needs no code.
+func (s *server) closeUnlisted(w http.ResponseWriter, r *http.Request) error {
+	list, ok, err := s.firewallToChange(w, r)
+	if !ok {
+		return err
+	}
+	form := readFirewallForm(r.PostForm)
+	rule, ok := form.parse()
+	if !ok {
+		return &statusError{http.StatusBadRequest, "This is no rule of the firewall."}
+	}
+	state, err := s.firewallState(r)
+	if err != nil {
+		return s.renderFirewall(w, r, http.StatusServiceUnavailable, list, agentProblem(err)+" So nothing was deleted.", firewallForm{})
+	}
+	listed := slices.ContainsFunc(list.Rules, func(known store.FirewallRule) bool { return known.Same(rule) })
+	if listed || !slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Own && !e.Left && e.Is(rule) }) {
+		return s.renderFirewall(w, r, http.StatusConflict, list, "This rule is not there any more, or it is in your list now. Nothing was deleted.", firewallForm{})
+	}
+	title := fmt.Sprintf("Close port %s to %s", portName(rule), sourceName(rule))
+	id, err := s.Store.ApplyFirewall(r.Context(), list.Version(), []api.FirewallRule{rule}, title, visitOf(r).session.UserID, time.Now())
 	return s.firewallQueued(w, r, title, id, err)
 }
 

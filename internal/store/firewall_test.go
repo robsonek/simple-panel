@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -79,7 +80,17 @@ func TestFirewallRulesAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 	if rules := applied(id); len(rules) != 1 || !rules[0].Same(db) {
 		t.Errorf("%+v", rules)
 	}
-	if id, err = s.ApplyFirewall(t.Context(), id, "x", 0, testTime); err != nil || len(applied(id)) != 1 || list().Version() != id {
+	removes := func() string {
+		_, after, _ := strings.Cut(string(list().Apply.Payload), `"Remove":`)
+		return after
+	}
+	if got := removes(); !strings.HasPrefix(got, `[{"Port":"`+app.Port.String()) {
+		t.Errorf("the job of a deletion deletes %s", got)
+	}
+	if id, err = s.ApplyFirewall(t.Context(), id, nil, "x", 0, testTime); err != nil || removes() != "[]}" {
+		t.Errorf("applying the rules again deletes %s, %v", removes(), err)
+	}
+	if id, err = s.ApplyFirewall(t.Context(), id, nil, "x", 0, testTime); err != nil || len(applied(id)) != 1 || list().Version() != id {
 		t.Errorf("%v %+v", err, list())
 	}
 }

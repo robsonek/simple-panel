@@ -690,6 +690,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /php/remove":                        always,
 		"POST /firewall":                          always,
 		"POST /firewall/apply":                    never, // only what somebody has confirmed before
+		"POST /firewall/unlisted/delete":          never, // the same for one that is not in the list
 		"POST /firewall/{rule}/delete":            never, // closes a port, and never one of the server
 		"POST /account/password":                  never, // asks for the password and a code itself
 		"POST /logout":                            never,

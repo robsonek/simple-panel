@@ -90,12 +90,12 @@ func TestNeededJobsStay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	old, err := s.ApplyFirewall(ctx, 0, "Firewall", 0, testTime)
+	old, err := s.ApplyFirewall(ctx, 0, nil, "Firewall", 0, testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
 	finish(old) // not the last one, so nobody needs it
-	firewall, err := s.ApplyFirewall(ctx, old, "Firewall", 0, testTime)
+	firewall, err := s.ApplyFirewall(ctx, old, nil, "Firewall", 0, testTime)
 	if err != nil {
 		t.Fatal(err)
 	}

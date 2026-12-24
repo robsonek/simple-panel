@@ -153,6 +153,7 @@ func newServer(d Deps) *server {
 	s.handle("GET /firewall/wait", s.waitForList, automatic)
 	s.handle("POST /firewall", s.openPort, destructive("Open the port"), prepared(s.prepareOpening))
 	s.handle("POST /firewall/apply", s.applyFirewall)
+	s.handle("POST /firewall/unlisted/delete", s.closeUnlisted)
 	s.handle("POST /firewall/{rule}/delete", s.closePort)
 	s.handle("GET /backups", s.backupsPage)
 	s.handle("GET /backups/wait", s.waitForBackups, automatic)
