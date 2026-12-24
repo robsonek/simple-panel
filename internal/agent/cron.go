@@ -114,6 +114,25 @@ func (a *Agent) cronIDs(dir, prefix, suffix string) ([]int64, error) {
 	return ids, nil
 }
 
+// cronRecord is what the agent knows about a job. Before anything of a job is deleted, Gone
+// takes its place, and that goes last. So a deletion that was cut off is finished by the next
+// change of the jobs or of the site, and none of them takes the job for one that the site has.
+type cronRecord struct {
+	api.CronJob
+	Gone bool `json:",omitempty"`
+}
+
+// knownCronIDs returns the numbers of all jobs of which there is a record or a command,
+// those that are being deleted included.
+func (a *Agent) knownCronIDs(user string) ([]int64, error) {
+	recorded, err := a.cronIDs(cronRecords(user), "", ".json")
+	if err != nil {
+		return nil, err
+	}
+	commands, err := a.cronIDs(cronRecords(user), "", ".command")
+	return slices.Compact(slices.Sorted(slices.Values(append(recorded, commands...)))), err
+}
+
 // loadCronJobs returns the recorded jobs of a user, sorted by ID.
 func (a *Agent) loadCronJobs(user string) ([]api.CronJob, error) {
 	ids, err := a.cronIDs(cronRecords(user), "", ".json")
@@ -130,11 +149,13 @@ func (a *Agent) loadCronJobs(user string) ([]api.CronJob, error) {
 		if err != nil {
 			return nil, err
 		}
-		var job api.CronJob
+		var job cronRecord
 		if err := json.Unmarshal(data, &job); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		jobs = append(jobs, job)
+		if !job.Gone {
+			jobs = append(jobs, job.CronJob)
+		}
 	}
 	return jobs, nil
 }
@@ -189,11 +210,11 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 	if err != nil {
 		return err
 	}
-	recorded, err := a.cronIDs(cronRecords(user), "", ".json")
+	known, err := a.knownCronIDs(user)
 	if err != nil {
 		return err
 	}
-	if len(jobs) == 0 && len(installed) == 0 && len(recorded) == 0 {
+	if len(jobs) == 0 && len(installed) == 0 && len(known) == 0 {
 		present := false
 		for _, path := range []string{cronTablePath(user), cronRecords(user)} {
 			ok, err := a.exists(path)
@@ -221,7 +242,7 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 	for _, job := range jobs {
 		kept[job.ID] = true
 	}
-	gone := slices.DeleteFunc(slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(installed), recorded...)))),
+	gone := slices.DeleteFunc(slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(installed), known...)))),
 		func(id int64) bool { return kept[id] })
 	var units, stop []string // of the jobs that go, and those to stop
 	for _, id := range gone {
@@ -230,6 +251,15 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 	for _, id := range installed {
 		if !kept[id] || !spec.Enabled {
 			stop = append(stop, cronUnit(user, id))
+		}
+	}
+	for _, id := range gone {
+		if !slices.Contains(known, id) {
+			continue // only a unit is left
+		}
+		record := fmt.Sprintf(`{"ID":%d,"Gone":true}`+"\n", id)
+		if err := a.writeFile(file{path: filepath.Join(cronRecords(user), api.CronJobFile(id)), data: []byte(record), mode: 0o640, gid: uid}); err != nil {
+			return err
 		}
 	}
 	// cron must not start them any more while they are being stopped.
@@ -246,7 +276,6 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 	for _, id := range gone {
 		for _, path := range []string{
 			filepath.Join(unitDir, cronUnit(user, id)),
-			filepath.Join(cronRecords(user), api.CronJobFile(id)),
 			filepath.Join(cronRecords(user), api.CronCommandFile(id)),
 		} {
 			if err := a.remove(path); err != nil {
@@ -256,12 +285,7 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 		a.removeCronResults(cleanUp, spec, uid, id)
 	}
 
-	if len(jobs) == 0 {
-		// The slice stays: PHP may be in it.
-		if err := os.RemoveAll(a.at(cronRecords(user))); err != nil {
-			return err
-		}
-	} else {
+	if len(jobs) > 0 {
 		if err := a.ensureDir(api.CronDir, 0o711, 0, 0); err != nil {
 			return err
 		}
@@ -283,6 +307,16 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 		// the others.
 		if err := a.systemctl(ctx, append([]string{"reset-failed"}, units...)...); err != nil {
 			slog.Debug("nothing to reset", "units", units, "error", err)
+		}
+	}
+	// Last: by the records an attempt that was cut off is known.
+	if len(jobs) == 0 {
+		// The slice stays: PHP may be in it.
+		return os.RemoveAll(a.at(cronRecords(user)))
+	}
+	for _, id := range gone {
+		if err := a.remove(filepath.Join(cronRecords(user), api.CronJobFile(id))); err != nil {
+			return err
 		}
 	}
 	if table.data == nil {
@@ -398,6 +432,19 @@ func (a *Agent) cronDrift(spec api.SiteSpec, uid int, add func(string, error) er
 	jobs, err := a.loadCronJobs(user)
 	if err != nil {
 		return err
+	}
+	units, err := a.cronIDs(unitDir, "sp-cron-"+user+"-", ".service")
+	if err != nil {
+		return err
+	}
+	known, err := a.knownCronIDs(user)
+	if err != nil {
+		return err
+	}
+	for _, id := range slices.Compact(slices.Sorted(slices.Values(append(units, known...)))) {
+		if !slices.ContainsFunc(jobs, func(job api.CronJob) bool { return job.ID == id }) {
+			add(fmt.Sprintf("the deletion of cron job %d was interrupted", id), nil)
+		}
 	}
 	files, table, err := cronFiles(spec, uid, jobs)
 	if err != nil {
