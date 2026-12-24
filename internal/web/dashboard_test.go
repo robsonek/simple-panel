@@ -137,6 +137,9 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"service that is off", func(p *serverPanel, _ store.Site) { p.services.Services[2].State = api.ServiceOff }, "/server", []string{"fail2ban", "turned off"}},
 		{"service that does not start again", func(p *serverPanel, _ store.Site) { p.services.Services[1].Disabled = true }, "/server", []string{"MariaDB", "does not start again with the server"}},
 		{"a missing service", func(p *serverPanel, _ store.Site) { p.services.Services[1].State = api.ServiceMissing }, "/server", []string{"MariaDB is not installed", "sites have no database", "sudo simple-panel setup"}},
+		{"another cron", func(p *serverPanel, _ store.Site) {
+			p.services.Services[3].State, p.services.Services[3].Instead = api.ServiceMissing, "cronie"
+		}, "/server", []string{"cron was replaced by cronie", "cannot tell whether they do", "sudo apt-get install cron"}},
 		{"a missing PHP of a site", func(p *serverPanel, site store.Site) {
 			p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceMissing})
 		}, "/sites/%d/server", []string{"PHP of a.example is not installed", "Apply the site again"}},

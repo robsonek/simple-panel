@@ -164,8 +164,13 @@ func (h *health) aboutServices(now time.Time) {
 			}
 			w.Kind, w.Title, w.Text = "warning", title+" does not start again with the server", fmt.Sprintf("Somebody has turned it off, and it was started again since. After the next restart of the server, %s.", without)
 		case api.ServiceMissing:
+			if service.Instead != "" {
+				w.Kind, w.Title, w.Command = "warning", title+" was replaced by "+service.Instead, "sudo apt-get install cron"
+				w.Text = "Cron jobs of sites may run with it, but the panel cannot tell whether they do. To have the one back that it knows, run on the server:"
+				break
+			}
 			// The setup installs all of them, and a site has its own as long as it is enabled, so
-			// none is missing on purpose.
+			// no other one is missing on purpose.
 			w.Kind, w.Title, w.Text = "danger", title+" is not installed", fmt.Sprintf("As long as that is so, %s. ", without)
 			if service.Site == nil {
 				w.Text += "The setup installs it again. Run on the server:"

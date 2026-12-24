@@ -45,6 +45,9 @@ func TestServerPage(t *testing.T) {
 		t.Errorf("%s", page.text())
 	}
 	// Nobody can stop what lets people in.
+	p.services.Services[1].State = api.ServiceMissing
+	wantText(t, "a missing service", p.get("/server"), "Not installed", "Sites have no database. The setup installs it again", "sudo simple-panel setup")
+	p.services.Services[1].State = api.ServiceRuns
 	p.services.Services[1].Disabled = true
 	wantText(t, "a service that is off after a restart", p.get("/server"), "It does not start again with the server", "sudo systemctl enable mariadb.service")
 	forms := 0

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -71,9 +72,30 @@ func (a *Agent) listServices(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 	shown := parseUnits(res.Stdout)
 	for i, unit := range units {
 		list.Services[i].State, list.Services[i].Since = serviceState(shown[unit])
+		if list.Services[i].State == api.ServiceMissing && unit == cronService {
+			if list.Services[i].Instead, err = a.otherCron(ctx); err != nil {
+				return list, err
+			}
+		}
 		list.Services[i].Disabled = list.Services[i].State == api.ServiceRuns && !startsAlone(shown[unit])
 	}
 	return list, nil
+}
+
+// otherCron returns the package that somebody has installed instead of cron after the setup, or "".
+// The setup leaves that as it is.
+func (a *Agent) otherCron(ctx context.Context) (string, error) {
+	names := []string{"cronie", "systemd-cron", "bcron"}
+	states, err := apt.States(ctx, a.run, names...)
+	if err != nil {
+		return "", rpc.Failed("it cannot be told whether another cron is installed", err)
+	}
+	for _, name := range names {
+		if states[name] == "installed" {
+			return name, nil
+		}
+	}
+	return "", nil
 }
 
 // startsAlone reports whether a unit starts together with the server. unit has its LoadState and

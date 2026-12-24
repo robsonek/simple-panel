@@ -65,6 +65,13 @@ func TestServiceList(t *testing.T) {
 	if !list.Services[1].Disabled || list.Services[4].Disabled {
 		t.Errorf("%+v", list.Services)
 	}
+	if list.Services[3].Instead != "" {
+		t.Errorf("%+v", list.Services[3])
+	}
+	s.dpkg = "installed cronie\nnot-installed bcron\n"
+	if list, err := s.listServices(t.Context(), struct{}{}, nil); err != nil || list.Services[3].State != api.ServiceMissing || list.Services[3].Instead != "cronie" {
+		t.Errorf("another cron: %+v, %v", list.Services[3], err)
+	}
 	// One that is enabled and does not run was not turned off on purpose.
 	s.states[mariadbService], s.enabled[mariadbService] = "inactive dead", true
 	if list, err := s.listServices(t.Context(), struct{}{}, nil); err != nil || list.Services[1].State != api.ServiceStopped {

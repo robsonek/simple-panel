@@ -63,6 +63,8 @@ type serviceRow struct {
 	Without       string // what is missing because it does not run, or ""
 	SiteID        int64  // for the PHP of a site that the panel knows
 	Enable        string // the command that has it start again with the server, or ""
+	Missing       string // what to do about one that is not installed, or ""
+	Install       string // the command for that, or ""
 	Button        string // "" if it cannot be restarted here
 }
 
@@ -95,7 +97,16 @@ func (h *health) serviceRows() []serviceRow {
 		case api.ServiceOff:
 			row.statusLabel, row.Button = statusLabel{"Turned off", "status-orange"}, "Start"
 		default:
-			row.statusLabel, row.Button = statusLabel{"Not installed", "status-secondary"}, ""
+			row.statusLabel, row.Button = statusLabel{"Not installed", "status-red"}, ""
+			switch {
+			case service.Instead != "":
+				row.statusLabel = statusLabel{"Replaced by " + service.Instead, "status-orange"}
+				row.Missing, row.Install = "The panel cannot tell whether cron jobs run with it. To have the one back that it knows, run on the server:", "sudo apt-get install cron"
+			case service.Site == nil:
+				row.Missing, row.Install = capital(without)+". The setup installs it again. Run on the server:", "sudo simple-panel setup"
+			default:
+				row.Missing = capital(without) + ". Apply the site again: that puts its files back."
+			}
 		}
 		if service.Site != nil {
 			site := h.site(*service.Site)

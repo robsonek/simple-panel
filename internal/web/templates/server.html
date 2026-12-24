@@ -47,6 +47,7 @@
       <li>
         <strong class="entry-title">{{.Title}}</strong> {{template "status-label" .}}
         {{if not .Since.IsZero}}<p class="mb-0">Since {{template "time" .Since}}</p>{{end}}
+        {{with .Missing}}<p class="mb-0">{{.}}</p>{{end}}{{with .Install}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
         {{with .Enable}}<p class="mb-0">It does not start again with the server. To change that, run on the server: <code>{{.}}</code></p>{{end}}
         {{if .Button -}}
         {{with .Without}}<p class="mb-0">{{.}}</p>{{end}}{{with .Effect}}<p class="mb-0">{{.}}</p>{{end}}

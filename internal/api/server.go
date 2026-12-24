@@ -135,6 +135,9 @@ type ServiceState struct {
 	Since time.Time // when it came into this state, zero if that is not known
 	// Disabled: it runs, but does not start again with the server.
 	Disabled bool
+	// Instead is the package that somebody has installed in place of a missing one, or "". Only
+	// cron can be replaced: others of Debian read the same files.
+	Instead string
 }
 
 // ServiceList has the services of the server and those of enabled PHP sites.
