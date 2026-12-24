@@ -287,8 +287,8 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.ensureSSHLimits(ctx, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot limit the SSH sessions of the site", err)
 	}
-	ready := a.prepareSSH(ctx, spec.User.String(), p)
-	if err := a.repairSSH(ctx, spec.User.String(), uid, ready, p); err != nil {
+	a.prepareSSH(ctx, spec.User.String(), p)
+	if err := a.repairSSH(ctx, spec.User.String(), uid, p); err != nil {
 		return struct{}{}, rpc.Failed("cannot repair the SSH access of the site, apply it again", err)
 	}
 	if err := a.ensureSiteDirs(spec, uid); err != nil {
@@ -612,7 +612,7 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 	if err := a.cronDrift(spec, uid, add); err != nil {
 		return nil, err
 	}
-	if err := a.sshDrift(user, uid, add); err != nil {
+	if err := a.sshDrift(ctx, user, uid, add); err != nil {
 		return nil, err
 	}
 

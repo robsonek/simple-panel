@@ -95,6 +95,11 @@ type Agent struct {
 	// the loop uses it.
 	said map[ident.Domain]string
 
+	// saidSSH is the same for the SSH access, by user. It is used with changeLock.
+	saidSSH map[string]string
+
+	changed func(fs.FileInfo) time.Time // changeTime, which tests cannot set
+
 	guard func() error // guardPorts, which needs a kernel
 
 	// Tests set these to work in a directory of their own without being root.
@@ -112,7 +117,7 @@ type Agent struct {
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
 		run: r, guard: guardPorts, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
-		addresses: publicAddresses, fetch: fetchFrom, now: time.Now, greeting: sshd.Greeting, said: map[ident.Domain]string{},
+		addresses: publicAddresses, fetch: fetchFrom, now: time.Now, greeting: sshd.Greeting, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: changeTime,
 		owner: func(uid, gid int) (int, int) { return uid, gid },
 	}
 	a.lookup = a.lookupAddresses
