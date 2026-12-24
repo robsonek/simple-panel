@@ -690,6 +690,9 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, uid, err := a.createdSite(spec.Domain); err == nil { // drift says what is wrong with the user
+		files = append(files, sshLimits(uid))
+	}
 	jobs, err := a.loadCronJobs(spec.User.String())
 	if err != nil {
 		return nil, err

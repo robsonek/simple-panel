@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"path"
@@ -438,6 +437,11 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 	return s.renderBlock(w, "sites_show", "server-state", view)
 }
 
+type changedFiles struct {
+	Files   []string
+	Problem string // why they are not known
+}
+
 // changedByHand is a part of the pages whose forms apply a site. It names the files that
 // somebody has changed on the server, because each of these forms writes them again.
 func (s *server) changedByHand(w http.ResponseWriter, r *http.Request) error {
@@ -446,10 +450,11 @@ func (s *server) changedByHand(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
+	view := changedFiles{Files: state.ByHand}
 	if err != nil {
-		slog.Warn("it is not known whether somebody has changed files of a site", "site", site.Spec.Domain.String(), "error", err)
+		view.Problem = agentProblem(err)
 	}
-	return s.renderBlock(w, "sites_settings", "changed-by-hand", state.ByHand)
+	return s.renderBlock(w, "sites_settings", "changed-by-hand", view)
 }
 
 func (s *server) siteSettingsPage(w http.ResponseWriter, r *http.Request) error {

@@ -534,6 +534,8 @@ func TestFormsNameWhatTheyReplace(t *testing.T) {
 		}
 	}
 	state := api.SiteState{Exists: true}
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("no", nil) })
+	wantText(t, "not known", p.get(path, "HX-Request", "true"), "not known whether somebody has changed files")
 	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return state, nil })
 	if res := p.get(path, "HX-Request", "true"); res.StatusCode != 200 || res.text() != "" {
 		t.Errorf("nothing was changed: %d %s", res.StatusCode, res.text())

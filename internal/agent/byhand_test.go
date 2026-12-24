@@ -123,6 +123,15 @@ func TestApplyingSaysWhatItReplaces(t *testing.T) {
 	if got := s.status(shop); !slices.Equal(got.ByHand, []string{path}) {
 		t.Errorf("changed: %+v", got)
 	}
+	_, uid, err := s.createdSite(shop.Domain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := sshLimits(uid).path
+	s.write(limits, s.read(limits)+"# mine\n")
+	if got := s.status(shop); !slices.Equal(got.ByHand, []string{path, limits}) {
+		t.Errorf("changed: %+v", got)
+	}
 	var said []string
 	if _, err := s.applyCertified(t.Context(), shop, func(line string) { said = append(said, line) }); err != nil {
 		t.Fatal(err)
