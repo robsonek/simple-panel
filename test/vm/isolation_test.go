@@ -46,6 +46,9 @@ def connect(host, port, greeting=""):
 def unix(path):
     s = socket.socket(socket.AF_UNIX); s.connect(path); assert s.recv(100)
 
+def reach(path):
+    socket.socket(socket.AF_UNIX).connect(path)
+
 def read(path):
     with open(path, "rb") as f: f.read(1)
 
@@ -83,11 +86,14 @@ func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 		"connect " + metadata + " " + metadataPort, "connect ::ffff:" + metadata + " " + metadataPort,
 		"read " + home + "/public/index.html", "read " + home + "/.env",
 		"read /dev/shm/of-b", "read /run/lock/of-b", "segment " + segmentKey,
+		"reach /run/ssh-unix-local/socket", "reach /run/systemd/io.systemd.Hostname",
+		"reach /run/systemd/io.systemd.ManagedOOM", "reach /run/systemd/userdb/io.systemd.DynamicUser",
 		"attach " + strconv.Itoa(helper), "look " + strconv.Itoa(helper),
 	}, []string{
 		"bind 127.0.0.1 0", "bind :: 0 udp",
 		"connect deb.debian.org 80", // also needs the DNS
 		"connect 127.0.0.1 3306 greeting", "unix /run/mysqld/mysqld.sock",
+		"reach /run/systemd/journal/stdout",
 		"write /dev/shm/own", "write /run/lock/own", "write /tmp/own", "segment 4711 make",
 	}
 }

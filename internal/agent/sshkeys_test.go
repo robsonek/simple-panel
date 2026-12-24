@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -345,6 +346,34 @@ func TestSSHKeysApply(t *testing.T) {
 	}
 	if s.mode("/etc/simple-panel/ssh/session") != 0o755 || s.mode("/etc/profile.d/simple-panel.sh") != 0o644 || s.mode("/etc/ssh/authorized_keys.d") != fs.ModeDir|0o711 {
 		t.Error("wrong modes")
+	}
+}
+
+// A site has three ways to run something, and each has rules of its own.
+func TestNoWayToTheServicesOfSystemd(t *testing.T) {
+	sandbox, err := templateFiles.ReadFile("templates/sandbox.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := string(sshSessionData)
+	n := 0
+	for _, m := range regexp.MustCompile(`-(/run/\S+)`).FindAllStringSubmatch(string(sandbox), -1) {
+		path := m[1]
+		if socket := strings.LastIndex(path, "/io.systemd."); socket >= 0 {
+			path = path[:socket] + "/io.systemd.*"
+		}
+		if n++; !strings.Contains(session, path) {
+			t.Errorf("SSH sessions still reach %s", m[1])
+		}
+	}
+	if n < 10 {
+		t.Errorf("%d paths found", n)
+	}
+	// Names of hosts and the journal are needed.
+	for _, path := range []string{"/run/systemd/resolve", "/run/systemd/journal", "/run/systemd/notify"} {
+		if strings.Contains(string(sandbox), path) || strings.Contains(session, path) {
+			t.Errorf("%s is closed", path)
+		}
 	}
 }
 

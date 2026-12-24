@@ -51,8 +51,13 @@ cd "$HOME" || cd /
 # In the sandbox, files of root seem to belong to nobody. ssh refuses to read
 # such files in ssh_config.d, so git could not reach any server.
 # The last two are open to everybody and would be shared with other sites.
-for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel /run/lock /var/lib/php/sessions; do
+for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel /run/lock /var/lib/php/sessions \
+	/run/ssh-unix-local /run/systemd/userdb /run/systemd/machine /run/systemd/oom; do
 	[ ! -d "$dir" ] || set -- "$@" --tmpfs "$dir"
+done
+# Services of systemd that answer everybody, see sandbox.tmpl.
+for socket in /run/systemd/io.systemd.* /run/systemd/netif/io.systemd.*; do
+	[ ! -S "$socket" ] || set -- "$@" --ro-bind /dev/null "$socket"
 done
 # A site can open its own directory to everybody, so the others must not be here at all.
 # The logs of the others are closed anyway, but bubblewrap cannot mount anything below a
