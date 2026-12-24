@@ -532,6 +532,7 @@ func TestSetupTLSDomain(t *testing.T) {
 	}
 
 	checkNginxUpdate(t)
+	checkEditedHost(t, roots)
 
 	// Renewed like those of the sites, by the hook.
 	old := served(t, "panel.test", "8443")
@@ -590,6 +591,49 @@ func TestSetupTLSDomain(t *testing.T) {
 	if !exists("/etc/letsencrypt/renewal/sp-new.test.conf")() {
 		t.Error("the certificate of the panel was deleted")
 	}
+}
+
+// checkEditedHost: the first certificate goes into a virtual host that somebody has changed, and the
+// next start of the agent, as after an upgrade, leaves his work alone.
+func checkEditedHost(t *testing.T, roots *x509.CertPool) {
+	t.Helper()
+	const path, mine = "/etc/simple-panel/nginx/sites/edited.test.conf", "    deny 192.0.2.66; # mine\n"
+	spec := phpSpec(t, "edited.test", "8.4")
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	points(t, "edited.test", elsewhere)
+	mustApply(t, spec)
+	present, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(present), "    http2 on;\n", "    http2 on;\n"+mine, 1)
+	if edited == string(present) {
+		t.Fatal("nothing to change")
+	}
+	if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "reload", "nginx.service")
+	points(t, "edited.test", publicIP)
+	if err := order(t, spec); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a browser trusts the edited site", func() bool { return trusts(roots, "edited.test", "443") })
+	stays := func(when string) {
+		t.Helper()
+		if now, err := os.ReadFile(path); err != nil || !strings.Contains(string(now), mine) {
+			t.Errorf("%s the line of somebody is gone: %v\n%s", when, err, now)
+		}
+	}
+	stays("after the certificate")
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	time.Sleep(10 * time.Second) // the renewal of all files takes a few
+	stays("after a start of the agent")
+	state, err := call[api.SiteState](t, api.OpSiteStatus, api.SiteRef{Domain: spec.Domain})
+	if err != nil || len(state.Drift) != 1 || strings.Contains(state.Drift[0], "earlier version") {
+		t.Errorf("the page says %q, %v", state.Drift, err)
+	}
+	mustDelete(t, spec)
 }
 
 // checkNginxUpdate starts the agent on a server whose nginx runs with what an earlier

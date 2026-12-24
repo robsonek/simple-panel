@@ -225,6 +225,62 @@ func TestPHPInstallAndRemove(t *testing.T) {
 	noErrors(t)
 }
 
+// A script of a package waits for ever. The removal gives up after ten minutes without a sign, but
+// dpkg goes on, and somebody has to read what it writes until its end.
+func TestPHPRemovalThatHangs(t *testing.T) {
+	panelWithWeb(t)
+	const script, hold = "/var/lib/dpkg/info/php8.2-fpm.prerm", "/run/sp-test-hold"
+	ref := api.PHPRef{Version: parse(t, ident.ParsePHPVersion, "8.2")}
+	if _, err := call[struct{}](t, api.OpPHPInstall, ref); err != nil {
+		t.Fatal(err)
+	}
+	refreshed(t)
+	data, err := os.ReadFile(script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, rest, _ := strings.Cut(string(data), "\n")
+	if err := os.WriteFile(script, []byte(head+"\nwhile [ -e "+hold+" ]; do sleep 1; done\n"+rest), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hold, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	if _, err := call[struct{}](t, api.OpPHPRemove, ref); err == nil || !strings.Contains(err.Error(), "It goes on") || !strings.Contains(err.Error(), "php8.2-fpm.prerm") {
+		t.Fatalf("after %s: %v", time.Since(began), err)
+	}
+	t.Logf("given up after %s", time.Since(began).Round(time.Second))
+	old, other := phpSpec(t, "old.test", "8.2"), phpSpec(t, "other.test", "8.4")
+	if _, err := call[struct{}](t, api.OpSiteApply, old); err == nil || !strings.Contains(err.Error(), "PHP 8.2 is being removed") {
+		t.Errorf("a site with the version that goes away: %v", err)
+	}
+	mustApply(t, other) // the lock is free
+
+	pid := property(t, agentUnit, "MainPID")
+	output(t, "/usr/bin/systemctl", "--no-block", "restart", agentUnit)
+	time.Sleep(10 * time.Second)
+	if now, state := property(t, agentUnit, "MainPID"), property(t, agentUnit, "ActiveState"); now != pid || state != "deactivating" {
+		t.Errorf("the agent did not wait for dpkg: PID %s, then %s, %s", pid, now, state)
+	}
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
+	within(t, 2*time.Minute, "another agent runs", func() bool {
+		return property(t, agentUnit, "MainPID") != pid && property(t, agentUnit, "ActiveState") == "active"
+	})
+	if out := output(t, "/usr/bin/dpkg", "--audit"); out != "" {
+		t.Errorf("dpkg has not finished:\n%s", out)
+	}
+	if status := output(t, "/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", "php8.2-fpm"); status != "config-files" {
+		t.Errorf("php8.2-fpm is %s", status)
+	}
+	if _, err := call[struct{}](t, api.OpSiteApply, old); err == nil || !strings.Contains(err.Error(), "PHP 8.2 is not installed") {
+		t.Errorf("after the removal: %v", err)
+	}
+	checkHealthy(t, other)
+}
+
 // removeNextToApt removes a version while another package manager is at work. Until that has
 // ended, the removal must not keep others from changing the server.
 func removeNextToApt(t *testing.T, ref api.PHPRef) {
