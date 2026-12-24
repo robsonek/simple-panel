@@ -35,6 +35,7 @@ func TestAllowAccess(t *testing.T) {
 	if h.read(allowList) != want {
 		t.Error("the setup changed the list")
 	}
+	h.statuses = nil
 
 	h.fail["nginx -t"] = "broken"
 	if err := h.AllowAccess(t.Context(), networks[:1]); err == nil || h.read(allowList) != want {
@@ -44,6 +45,12 @@ func TestAllowAccess(t *testing.T) {
 		t.Errorf("not rolled back: %v", err)
 	}
 	delete(h.fail, "nginx -t")
+	// The reload is only a signal.
+	h.statuses = func(string) int { return 403 }
+	if err := h.AllowAccess(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "nginx does not use the new list") {
+		t.Errorf("%v", err)
+	}
+	h.statuses = nil
 	if err := h.AllowAccess(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}

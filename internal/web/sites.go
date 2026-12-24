@@ -408,6 +408,9 @@ func (s *server) applySite(w http.ResponseWriter, r *http.Request) error {
 	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
 }
 
+// deletionField has what somebody has read about a deletion before he confirms it.
+const deletionField = "deletes"
+
 // prepareDeletion checks everything about a deletion except the code.
 func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	site, err := s.siteOf(r)
@@ -426,7 +429,15 @@ func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (descri
 		settings.DeleteError = fmt.Sprintf("Enter %s to delete this site.", name)
 		return "", false, s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", settings)
 	}
-	return s.deletionOf(r.Context(), site), true, nil
+	// A new database changes no version of the site, but nobody has read its name yet.
+	description = s.deletionOf(r.Context(), site)
+	if r.PostForm.Has(deletionField) && r.PostForm.Get(deletionField) != description {
+		settings := s.settingsOf(r, site)
+		settings.DeleteError = "What this deletes has changed since you have read it. Read it again, and then confirm it."
+		return "", false, s.renderSettings(w, r, http.StatusConflict, site, "", settings)
+	}
+	r.PostForm.Set(deletionField, description)
+	return description, true, nil
 }
 
 // deletionOf says what the deletion of a site deletes.

@@ -75,7 +75,7 @@ scripts/release.sh 1.0.0
 
 The script builds the commit that is checked out when it starts, in a clone of its own, so you can go on working meanwhile: later edits and commits are not part of the release. It refuses uncommitted changes, a version that is not higher than every published one, and a missing key. It warns when a key expires within a year, and when it finds no repository in `dist/repo/` and starts a new one: after the first release that means you have lost it, so stop and [get it back](#keeping-the-repository). It runs `make check`, builds the packages for amd64 and arm64 into `dist/release/1.0.0/` and adds them to the repository in `dist/repo/`. It replaces `dist/repo/` only when the new one is complete, signed and accepted by apt; the one it replaced stays in `dist/repo.previous/`. It refuses to sign with a key that the servers of the previous release would not accept, and prints the keys servers will trust: check that they are yours. It uploads nothing and creates no tag. While it runs, no other release and no upload can work with the same repository; if a script was killed, the next one says which lock to remove.
 
-`SP_REPO_URL` is built into `install.sh`, and every server keeps using it. Choose the domain for good.
+`SP_REPO_URL` is built into `install.sh`, and every server keeps using it. Choose the domain for good. The script refuses another address than the one in `dist/repo/install.sh`, so that the address of a test repository, left in the shell, does not send new servers there. If the repository really moves, set `SP_MOVE_REPOSITORY=yes` once and keep the old address working.
 
 3. Upload. Look first at what would be copied, then do it:
 

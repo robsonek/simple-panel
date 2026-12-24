@@ -23,6 +23,7 @@ func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
 	if err := s.exclusively(ctx, s.run, func() error { return s.changeDomain(ctx, name) }); err != nil {
 		return err
 	}
+	s.audit(ctx, "panel.domain", name.String()) // it stays, whatever comes now
 	err := s.trustedCertificate(ctx)
 	if err == nil {
 		err = s.checkPanel(ctx, "") // nginx reloads in the background
@@ -36,7 +37,6 @@ func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
 	if err != nil {
 		return err
 	}
-	s.audit(ctx, "panel.domain", name.String())
 	var b strings.Builder
 	fmt.Fprintf(&b, "The panel answers at these addresses now:\n")
 	for _, url := range s.panelURLs() {
@@ -88,7 +88,7 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 				return err
 			}
 		}
-		return txn.WriteOwned(s.at(panelConf), s.panelConf(), 0o644, uid, gid)
+		return txn.WriteOwned(s.at(panelConf), s.panelHost(), 0o644, uid, gid)
 	})
 	if err != nil {
 		s.record = previous

@@ -194,6 +194,32 @@ func TestInstallSaysWhyTheRepositoryIsRefused(t *testing.T) {
 	}
 }
 
+// Another file with the same repository and another key stops apt altogether.
+func TestInstallLeavesAptUsable(t *testing.T) {
+	s := newSandbox(t, `case "$*" in *indextargets*) echo "E: Conflicting values set for option Signed-By regarding source https://packages.example.com" >&2; exit 100 ;; esac`)
+	out, ran, err := s.run(t, s.script)
+	if err == nil || !strings.Contains(out, "together with the other sources of this server: Conflicting values set") || strings.Contains(ran, " install ") {
+		t.Errorf("%v\n%s\n%s", err, out, ran)
+	}
+	if s.files() != [3]string{} {
+		t.Errorf("files are left: %q", s.files())
+	}
+	s.checkNoTemporaryFiles()
+}
+
+// The daily run of apt also locks the downloads, for which apt has no time limit.
+func TestInstallWaitsAlsoForTheDownloads(t *testing.T) {
+	s := newSandbox(t, `case "$*" in *" install "*)
+	case "$*" in *--force-confdef*--force-confold*) ;; *) exit 1 ;; esac
+	if [ ! -e "$0.waited" ]; then : >"$0.waited"; echo "E: Could not get lock /var/cache/apt/archives/lock" >&2; exit 100; fi
+	echo "Setting up simple-panel" ;;
+esac`)
+	out, ran, err := s.run(t, s.script)
+	if err != nil || !strings.Contains(out, "waiting") || !strings.Contains(out, "Setting up simple-panel") || strings.Count(ran, "simple-panel setup") != 1 {
+		t.Errorf("%v\n%s\n%s", err, out, ran)
+	}
+}
+
 // What restoring the files turns off must be on again for the rest.
 func TestInstallKeepsStoppingAtFailures(t *testing.T) {
 	s := newSandbox(t, "exit 0")

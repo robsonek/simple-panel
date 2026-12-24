@@ -500,6 +500,16 @@ const (
 	byItself                  // by the loop, which also waits longer after each failure
 )
 
+// forgetFailure ends the last failure in a record, because the certificate covers every
+// name now: that which made the order fail is gone. The attempts still count for the limits.
+func (a *Agent) forgetFailure(c certified, r *certificateRecord) error {
+	if r.Error == "" && r.Failures == 0 {
+		return nil
+	}
+	r.Error, r.Failures = "", 0
+	return a.saveRecord(c.domain, r)
+}
+
 // order checks the names of c and gets a certificate, if one is missing and can be
 // had. If one is missing and none was ordered, obstacle says why. The caller has
 // certbotLock.
@@ -517,8 +527,10 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 	}
 	cert := a.trusted(c)
 	if when != askedFor {
-		if reason, err := a.missing(c, cert, c.names, server); err != nil || reason == "" {
+		if reason, err := a.missing(c, cert, c.names, server); err != nil {
 			return false, "", err
+		} else if reason == "" {
+			return false, "", a.forgetFailure(c, r)
 		}
 	}
 
@@ -552,7 +564,13 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 		}
 	}
 	reason, err := a.missing(c, cert, names, server)
-	if err != nil || reason == "" {
+	if err != nil {
+		return false, "", err
+	}
+	if reason == "" {
+		if len(names) == len(c.names) {
+			err = a.forgetFailure(c, r)
+		}
 		return false, "", err
 	}
 	if until := blockedUntil(r.recent(a.now()), maxFailures); !until.IsZero() {
@@ -839,6 +857,7 @@ func (a *Agent) tlsStatus(_ context.Context, ref api.SiteRef, _ rpc.Progress) (a
 	}
 	state.Redirect = use.redirect && spec.Enabled
 	if path := a.foreignCertificate(ref.Domain); path != "" {
+		state.Foreign = true
 		state.Warnings = append(state.Warnings, fmt.Sprintf("The nginx file of this site was changed by hand and names a certificate that is not of the panel, %s. The one below is what the site gets when its settings are applied again.", path))
 	}
 	cert := a.loadCertificate(use.path)
@@ -1017,7 +1036,7 @@ func (a *Agent) abandoned(domain ident.Domain) (bool, error) {
 		return false, err
 	}
 	r, err := a.loadRecord(domain)
-	return err == nil && len(r.recent(a.now())) == 0, err
+	return err != nil || len(r.recent(a.now())) == 0, nil // what cannot be read counts for nothing
 }
 
 // ownLineage reports whether certbot has a certificate that the panel has ordered.
@@ -1037,7 +1056,8 @@ func (a *Agent) forgetCertificate(ctx context.Context, domain ident.Domain) erro
 	defer release()
 	r, err := a.loadRecord(domain)
 	if err != nil {
-		return err
+		slog.Warn("certificates: the record of a site cannot be read and is deleted", "domain", domain.String(), "error", err)
+		r = new(certificateRecord)
 	}
 	if attempts := r.recent(a.now()); len(attempts) > 0 {
 		err = a.saveRecord(domain, &certificateRecord{Attempts: attempts, Error: r.Error})

@@ -86,6 +86,10 @@ type Setup struct {
 	stepNow int
 	steps   []step
 
+	named       map[string]string // what the owner has changed, by a key: see Run
+	failed      []string          // steps of a later run that ended with an error
+	rulesLoaded bool              // the kernel has the rules of the firewall since this run
+
 	// Tests replace these.
 	root       string
 	owner      func(uid, gid int) (int, int)
@@ -100,6 +104,7 @@ type Setup struct {
 	certify     func(context.Context, sysrun.Runner, rpc.Progress) (complete bool, message string, err error)
 	address     func() (netip.Addr, error)
 	request     func(ctx context.Context, password string) (status int, err error)
+	behindGate  func(ctx context.Context) (status int, err error)
 	addresses   func(ctx context.Context, name string) ([]netip.Addr, error)
 	greeting    func(ctx context.Context, address string) (string, error)
 	getenv      func(string) string
@@ -110,7 +115,7 @@ type Setup struct {
 // it does.
 func New(r sysrun.Runner, out io.Writer) *Setup {
 	s := &Setup{
-		run: r, out: out,
+		run: r, out: out, named: map[string]string{},
 		owner:       func(uid, gid int) (int, int) { return uid, gid },
 		ensureRepo:  apt.EnsureRepo,
 		install:     apt.Install,
@@ -127,7 +132,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		getenv:   os.Getenv,
 		self:     os.Getpid(),
 	}
-	s.request = s.requestPanel
+	s.request, s.behindGate = s.requestPanel, s.requestSocket
 	s.steps = []step{
 		{"Adding the package repositories of PHP, nginx and MariaDB", s.repositories},
 		{"Installing the firewall, fail2ban and other tools", s.tools},
@@ -174,19 +179,41 @@ func (s *Setup) Earlier() *Answers {
 }
 
 // Run does everything that remains to be done after Check. If it fails or is
-// interrupted, another run continues. On a server where it has finished, it
-// only repairs what is no longer as it should be.
+// interrupted, another run continues.
+//
+// The first run is strict: it ends at the first error, and only a server on which
+// everything is as it should be is ready. On a server where the setup has finished, a run
+// checks and repairs, and every step has to follow this:
+//
+//   - Look at what really runs, not only at files, and repair what is broken: a service
+//     that has stopped, a file that is damaged or gone, a rule that the kernel lacks.
+//   - Respect what the owner has changed on purpose, such as a service that is disabled or
+//     a setting in a file of his own. Do not change it back, but put it into s.named with
+//     what it means and how to undo it. Never take a right or a key as broken that he may
+//     have taken away.
+//   - Do not end at the first deviation. Whatever a step cannot do goes on the list, and
+//     the other steps still come: they may repair what is more urgent.
+//
+// Such a run ends with "ready, except for" what is in s.named. It ends with an error if
+// something stays broken, if the panel cannot work, or if the server is not protected as
+// the setup has promised.
 func (s *Setup) Run(ctx context.Context, answers Answers) error {
 	if err := s.accept(ctx, answers); err != nil {
 		return err
 	}
+	later := s.finished()
 	for _, step := range s.steps {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		s.begin(step.title)
 		if err := step.do(ctx); err != nil {
-			return fmt.Errorf("step %d of %d, %q: %w", s.stepNow, len(s.steps)+1, step.title, err)
+			err = fmt.Errorf("step %d of %d, %q: %w", s.stepNow, len(s.steps)+1, step.title, err)
+			if !later || ctx.Err() != nil || s.stepNow > len(s.steps) {
+				return err
+			}
+			s.note("This failed: " + err.Error())
+			s.failed = append(s.failed, err.Error())
 		}
 	}
 	return nil
@@ -201,7 +228,7 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 		}
 		return errors.New("the setup of this server has finished with other values. To change the domain, run: simple-panel domain NAME. The e-mail address and the administrator cannot change afterwards. Run the setup without these flags to check the server")
 	}
-	if err := s.checkAdmin(ctx, answers.AdminUser); err != nil {
+	if err := s.checkAdmin(ctx, answers.AdminUser, answers.AdminKey); err != nil {
 		return err
 	}
 	next := record{Answers: answers}
@@ -350,7 +377,7 @@ func (s *Setup) put(part string, files map[string][]byte) (due bool, err error) 
 // the files look right to the next run, which only then knows that the work is not
 // done. Until the setup has finished for the first time, every run does everything.
 func (s *Setup) mark(part string) error {
-	if !s.record.Finished || slices.Contains(s.record.Unfinished, part) {
+	if !s.finished() || slices.Contains(s.record.Unfinished, part) {
 		return nil
 	}
 	next := *s.record
@@ -360,7 +387,7 @@ func (s *Setup) mark(part string) error {
 
 // done takes the note of mark back.
 func (s *Setup) done(part string) error {
-	if !slices.Contains(s.record.Unfinished, part) {
+	if s.record == nil || !slices.Contains(s.record.Unfinished, part) {
 		return nil
 	}
 	next := *s.record
@@ -368,10 +395,13 @@ func (s *Setup) done(part string) error {
 	return s.save(next)
 }
 
+// finished reports whether the setup has been completed at least once.
+func (s *Setup) finished() bool { return s.record != nil && s.record.Finished }
+
 // due reports whether the services of a part have to read their configuration again:
 // if it has changed now, or if an earlier run may not have got that far.
 func (s *Setup) due(part string, changed bool) bool {
-	return changed || !s.record.Finished || slices.Contains(s.record.Unfinished, part)
+	return changed || !s.finished() || slices.Contains(s.record.Unfinished, part)
 }
 
 // command runs a program that is given nothing secret, and returns its output.

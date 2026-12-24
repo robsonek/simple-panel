@@ -21,8 +21,6 @@ import (
 // minMemory is what a server that is sold with 2 GB reports at least, in bytes.
 const minMemory = 1_900_000_000
 
-const sshInclude = "Include /etc/ssh/sshd_config.d/*.conf"
-
 // Check refuses a server that is not suitable, with all the reasons. What an
 // earlier run of the setup has installed is accepted. It changes nothing, except
 // that a firewall of an earlier run lets in every port of SSH: whoever follows
@@ -39,19 +37,33 @@ func (s *Setup) Check(ctx context.Context) error {
 	if err, _ := s.keepSSHOpen(ctx); err != nil && !errors.As(err, new(errClosed)) {
 		reasons = append(reasons, "the firewall could not be told to let in every port of SSH: "+err.Error())
 	}
-	for _, check := range []func(context.Context) ([]string, error){
-		s.checkArchitecture, s.checkSystem, s.checkMemory, s.checkPanels, s.checkPackages, s.checkPorts, s.checkFirewall, s.checkIPv6, s.checkNameServers, s.checkSSH, s.checkWhoIsConnected,
+	for _, check := range []struct {
+		look func(context.Context) ([]string, error)
+		// always: a later run must not go on either, because it could lock somebody out or
+		// work against another firewall. The others are about whether a server is suitable
+		// for the setup. After it they are what the owner has changed.
+		always bool
+	}{
+		{s.checkArchitecture, true}, {s.checkSystem, true}, {s.checkMemory, false}, {s.checkPanels, false}, {s.checkPackages, false},
+		{s.checkPorts, false}, {s.checkOtherFirewalls, true}, {s.checkFirewall, false}, {s.checkIPv6, false}, {s.checkNameServers, false},
+		{s.checkSSH, true}, {s.checkWhoIsConnected, true},
 	} {
-		found, err := check(ctx)
+		found, err := check.look(ctx)
 		if err != nil {
 			return err
 		}
-		reasons = append(reasons, found...)
+		if check.always || !s.finished() {
+			reasons = append(reasons, found...)
+			continue
+		}
+		for _, reason := range found {
+			s.named["server "+reason] = reason
+		}
 	}
 	if len(reasons) == 0 {
 		return nil
 	}
-	list := "\n  - " + strings.Join(reasons, "\n  - ")
+	list := "\n  - " + strings.Join(append(reasons, s.changes()...), "\n  - ")
 	if s.record != nil {
 		return fmt.Errorf("the setup cannot go on, for these reasons:%s", list)
 	}
@@ -197,6 +209,45 @@ func (s *Setup) checkPackages(ctx context.Context) ([]string, error) {
 		if otherPackage.MatchString(name) || ownPackage.MatchString(name) && s.record == nil {
 			reasons = append(reasons, fmt.Sprintf("it needs a server without a web server or database, and the package %s is installed", name))
 		}
+	}
+	return reasons, nil
+}
+
+// checkOtherFirewalls refuses a server with another firewall than ufw. Two of them work
+// against each other: each closes what the other one opens, and removes its rules when it
+// starts or stops. apt would even remove the packages of some for that of ufw.
+func (s *Setup) checkOtherFirewalls(ctx context.Context) ([]string, error) {
+	states, err := s.packageStates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	install, reload := " && apt-get install ufw", ""
+	if ok, err := s.exists(ufw); err != nil {
+		return nil, err
+	} else if ok {
+		install, reload = "", " && ufw reload" // the other one may have removed its rules
+	}
+	const why = "it has a firewall of its own, which works against the one that the setup uses (ufw)"
+	const then = ", and allow with ufw what has to stay open, for example: ufw allow 3000/tcp"
+	var reasons []string
+	for _, name := range []string{"iptables-persistent", "netfilter-persistent"} {
+		if state := states[name]; state != "" && state != "not-installed" && state != "config-files" {
+			reasons = append(reasons, fmt.Sprintf("%s: the package %s is installed. Look at its rules with \"iptables-save\" and \"ip6tables-save\", run: netfilter-persistent flush && apt-get remove iptables-persistent netfilter-persistent%s%s%s",
+				why, name, install, reload, then))
+			break
+		}
+	}
+	if state := states["firewalld"]; state != "" && state != "not-installed" && state != "config-files" {
+		reasons = append(reasons, fmt.Sprintf("%s: the package firewalld is installed. Look at its rules with \"firewall-cmd --list-all-zones\", run: apt-get remove firewalld%s%s%s", why, install, reload, then))
+	}
+	// The package nftables is one of the tools of the setup. Its service is not.
+	state, err := s.unitState(ctx, "nftables.service")
+	if err != nil {
+		return nil, err
+	}
+	if state.load != "not-found" && (state.active == "active" || strings.HasPrefix(state.file, "enabled")) {
+		reasons = append(reasons, fmt.Sprintf("%s: nftables.service loads /etc/nftables.conf and removes the rules of all others whenever it starts or stops. Look at its rules with \"nft list ruleset\", run: systemctl disable --now nftables.service%s%s%s",
+			why, install, reload, then))
 	}
 	return reasons, nil
 }
@@ -490,24 +541,8 @@ func (s *Setup) checkSSH(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !includesDropIns(string(conf)) {
-		reasons = append(reasons, "/etc/ssh/sshd_config does not read the files in /etc/ssh/sshd_config.d; add this as its first line: "+sshInclude)
+	if !sshd.IncludesDropIns(string(conf)) {
+		reasons = append(reasons, "/etc/ssh/sshd_config does not read the files in /etc/ssh/sshd_config.d; add this as its first line: "+sshd.IncludeLine)
 	}
 	return reasons, nil
-}
-
-// includesDropIns reports whether sshd reads /etc/ssh/sshd_config.d for all
-// connections.
-func includesDropIns(conf string) bool {
-	for line := range strings.Lines(conf) {
-		fields := strings.Fields(line)
-		switch {
-		case len(fields) == 0:
-		case strings.EqualFold(fields[0], "Match"):
-			return false
-		case strings.EqualFold(fields[0], "Include") && slices.Contains(fields[1:], "/etc/ssh/sshd_config.d/*.conf"):
-			return true
-		}
-	}
-	return false
 }
