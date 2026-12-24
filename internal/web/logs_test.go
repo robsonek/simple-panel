@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 
@@ -212,4 +213,49 @@ func TestTheLogDoesNotKeepTheSessionAlive(t *testing.T) {
 		}
 	}
 	t.Error("the page has no log")
+}
+
+// The script finds the box and the log by their IDs.
+func TestTheScriptFindsWhatRefreshesTheLog(t *testing.T) {
+	p := newLogPanel(t)
+	p.createSite("domain", "a.example")
+	p.finish(store.JobSucceeded, "")
+	page := p.get(sitePath(p.site()) + "/logs")
+	script, err := os.ReadFile("static/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, tag := range map[string]string{"log": "div", "log-auto": "input", "log-state": "span"} {
+		if !strings.Contains(string(script), `document.getElementById("`+id+`")`) {
+			t.Errorf("the script does not look for %s", id)
+		}
+		found := ""
+		for n := range page.nodes() {
+			if attr(n, "id") == id {
+				found += n.Data
+			}
+		}
+		if found != tag {
+			t.Errorf("the ID %s belongs to %q, want one %s", id, found, tag)
+		}
+	}
+	for n := range page.nodes() {
+		if attr(n, "id") == "log-auto" && attr(n, "type") != "checkbox" {
+			t.Error("the script cannot see whether the box is checked")
+		}
+	}
+}
+
+func TestWrongIDsAreFound(t *testing.T) {
+	for body, want := range map[string]int{
+		`<html><body><p id="a"></p><label for="a"></label></body></html>`:                                0,
+		`<html><body><p id="a"></p><p id="a"></p></body></html>`:                                         1,
+		`<html><body><label for="b"></label><p aria-describedby="b c" hx-target="#d"></p></body></html>`: 4,
+		`<html><body><p id="a"></p><p hx-include="closest form, #a" hx-target="this"></p></body></html>`: 0,
+		`<p id="a"></p><p aria-labelledby="b"></p>`:                                                      0,
+	} {
+		if got := wrongIDs(response{body: body}); len(got) != want {
+			t.Errorf("%s: %q", body, got)
+		}
+	}
 }
