@@ -4,7 +4,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +44,16 @@ type fakeRepo struct {
 	password  string
 	snapshots []fakeSnapshot
 	locks     []fakeLock
+	id        string // of the repository, see identity
+}
+
+// identity is the ID that restic gives a repository when it makes it.
+func (r *fakeRepo) identity() string {
+	if r.id == "" {
+		sum := sha256.Sum256([]byte(rand.Text()))
+		r.id = hex.EncodeToString(sum[:])
+	}
+	return r.id
 }
 
 // fakeLock is a lock that a program which was killed has left, or that somebody else holds.
@@ -61,6 +73,8 @@ type fakeRestic struct {
 	fail map[string]string
 	// during is called while a backup runs.
 	during func()
+	// listed is called when the snapshots were read, before the caller gets them.
+	listed func()
 	// unreadable makes the backups of a host lack a file, by host.
 	unreadable map[string]bool
 	n          int
@@ -151,6 +165,7 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 			data, err := json.Marshal(repo.locks[i])
 			return sysrun.Result{Stdout: string(data)}, err
 		}
+		return sysrun.Result{Stdout: fmt.Sprintf(`{"version": 2, "id": %q}`+"\n", repo.identity())}, nil
 	case "backup":
 		if f.during != nil {
 			f.during()
@@ -178,6 +193,9 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 		}
 		return sysrun.Result{Stdout: fmt.Sprintf(`{"message_type":"summary","snapshot_id":%q,"total_bytes_processed":%d}`+"\n", snap.ID, snap.size())}, nil
 	case "snapshots":
+		if f.listed != nil {
+			defer f.listed()
+		}
 		var list []map[string]any
 		for _, snap := range repo.snapshots {
 			list = append(list, map[string]any{"id": snap.ID, "time": snap.Time, "hostname": snap.host, "tags": snap.tags,
@@ -1018,8 +1036,8 @@ func TestAnIncompleteSnapshotIsKnownIfTheDiskGetsFull(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Without the ID, the note is all that is known.
-			if noted := len(state.place(api.BackupLocal).Suspects) > 0; noted == id {
-				t.Errorf("ID %v: suspects %+v", id, state.place(api.BackupLocal).Suspects)
+			if noted := len(state.notes(local).Suspects) > 0; noted == id {
+				t.Errorf("ID %v: suspects %+v", id, state.notes(local).Suspects)
 			}
 		}
 	})

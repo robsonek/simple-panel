@@ -342,7 +342,9 @@ func TestTheListOfCloudflareDoesNotWaitForNews(t *testing.T) {
 	for _, r := range testRanges("198.51.100.0/24") {
 		lists[r.Addr().Is4()] += r.String() + "\n"
 	}
-	s.download = func(_ context.Context, url string) (string, error) { return lists[strings.HasSuffix(url, "/ips-v4/")], nil }
+	s.download = func(_ context.Context, url string) (string, error) {
+		return lists[strings.HasSuffix(url, "/ips-v4/")], nil
+	}
 	refresh := func() {
 		t.Helper()
 		if _, _, err := s.refreshCloudflare(t.Context()); err != nil {

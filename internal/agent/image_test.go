@@ -181,7 +181,7 @@ func (o *made) start(t *testing.T, make func(t *testing.T) (*server, *fakeRestic
 func cloneRepos(repos map[string]*fakeRepo) map[string]*fakeRepo {
 	clone := map[string]*fakeRepo{}
 	for address, repo := range repos {
-		c := &fakeRepo{password: repo.password}
+		c := &fakeRepo{password: repo.password, id: repo.identity()}
 		for _, snap := range repo.snapshots {
 			snap.files, snap.tags = maps.Clone(snap.files), slices.Clone(snap.tags)
 			c.snapshots = append(c.snapshots, snap)
@@ -200,7 +200,7 @@ func (m *mariaServer) clone() *mariaServer {
 		}
 		return clone
 	}
-	return &mariaServer{tables: nested(m.tables), definitions: nested(m.definitions),
+	return &mariaServer{accounts: maps.Clone(m.accounts), tables: nested(m.tables), definitions: nested(m.definitions),
 		users: maps.Clone(m.users), grants: maps.Clone(m.grants), charsets: maps.Clone(m.charsets)}
 }
 

@@ -174,7 +174,7 @@ func (h *health) aboutServer() {
 			continue
 		}
 		w := warning{Kind: "warning", Path: "/server", Section: stateSection, Title: fmt.Sprintf("The disk with %s is %d%% full", disk.Path, disk.Percent),
-			Text: "Once it is full, databases stop, uploads fail and no backup can be made. Delete what is not needed, or get a larger one."}
+			Text: "Once it is full, databases stop and uploads fail, and backups on this server stop a little before that. Delete what is not needed, or get a larger one. The page Backups has the command that keeps backups for a shorter time, which makes room at once."}
 		if disk.Percent >= 95 {
 			w.Kind = "danger"
 		}

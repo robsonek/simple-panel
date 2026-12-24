@@ -133,7 +133,7 @@ func TestTheDashboardWarns(t *testing.T) {
 			p.files.Changed = []api.ChangedFile{{Path: "/etc/x.conf", Hash: "1"}}
 		}, "/server", []string{"changed or deleted by hand", "/etc/x.conf"}},
 		{"files of an earlier version", func(p *serverPanel, _ store.Site) { p.files.Problems = []string{"fail2ban: no"} }, "/server", []string{"earlier version", "fail2ban: no."}},
-		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server", []string{"85%", "/"}},
+		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server", []string{"85%", "/", "backups on this server stop"}},
 		{"PHP", func(p *serverPanel, _ store.Site) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); fresh(p) }, "/sites/%d/settings", []string{"a.example", "PHP 8.4 has had no security fixes since 31 Dec 2028"}},
 		{"a job that failed", func(p *serverPanel, site store.Site) {
 			p.submitApply(site)
