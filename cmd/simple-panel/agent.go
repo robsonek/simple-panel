@@ -63,20 +63,18 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	a.GuardPorts()
 	a.Register(server)
 	ctx, cancel := context.WithCancel(ctx)
-	background := make(chan struct{})
-	go func() {
-		defer close(background)
+	var background sync.WaitGroup
+	background.Go(func() {
 		a.UpdateNginxBase(ctx)
 		a.UpdateSSH(ctx)
-		var loops sync.WaitGroup
-		loops.Go(func() { a.KeepCertificates(ctx) })
-		loops.Go(func() { a.KeepCloudflare(ctx) })
-		loops.Wait()
-	}()
+		background.Go(func() { a.WatchSSH(ctx) })
+		background.Go(func() { a.KeepCloudflare(ctx) })
+		a.KeepCertificates(ctx)
+	})
 	log.Info("listening", "socket", ln.Addr().String(), "user", userName)
 	err = server.Serve(ctx, ln)
 	cancel()
-	<-background
+	background.Wait()
 	log.Info("stopped")
 	return err
 }
