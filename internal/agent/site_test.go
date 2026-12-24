@@ -993,6 +993,40 @@ func TestNamesOfAnInterruptedSiteStayTaken(t *testing.T) {
 	s.apply(second)
 }
 
+// The disk with the files may only not be mounted. An empty directory would look as if all was
+// well, and would soon be all that the backups have.
+func TestASiteWithoutItsFilesIsNotApplied(t *testing.T) {
+	s, _, _ := backupServer(t)
+	spec, _, err := s.createdSite(domain(t, "a.test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.backUp(t)
+	home := s.at(siteHome(spec.Domain))
+	if err := os.Rename(home, home+".elsewhere"); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, func() error { _, err := s.applyCertified(t.Context(), spec, quiet); return err }(), rpc.CodeConflict, "not mounted")
+	if err := s.ensureSiteDirs(spec, 1); err == nil {
+		t.Error("ensureSiteDirs makes an empty directory")
+	}
+	if ok, err := s.exists(siteHome(spec.Domain)); ok || err != nil {
+		t.Errorf("there is a directory: %v, %v", ok, err)
+	}
+	if state := s.status(spec); !strings.HasPrefix(state.Attention, "The directory /var/www/a.test with all files") {
+		t.Errorf("state %+v", state)
+	}
+	// What the message says works.
+	if err := os.Mkdir(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.apply(spec)
+	s.mustRestore(t, RestoreOptions{Site: spec.Domain})
+	if got := s.read("/var/www/a.test/public/index.html"); got != "one" {
+		t.Errorf("restored %q", got)
+	}
+}
+
 func TestNameThatNginxKnowsTwiceIsAnError(t *testing.T) {
 	s := newServer(t)
 	spec := phpSite(t, "a.test")

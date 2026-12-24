@@ -302,6 +302,12 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, err
 	}
 
+	if problem, err := a.filesGone(spec.Domain); err != nil {
+		return struct{}{}, err
+	} else if problem != "" {
+		return struct{}{}, rpc.Conflict(problem)
+	}
+
 	// The file may be the work of somebody else, and has nothing to do with this site.
 	if err := a.hardenKernel(gently(ctx)); err != nil {
 		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
@@ -355,8 +361,28 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	return struct{}{}, nil
 }
 
+// filesGone says that a site which the server has lacks its directory, or returns "". An empty
+// one in its place would look as if all was well, and its backups would soon take the place of
+// those that have the files.
+func (a *Agent) filesGone(domain ident.Domain) (string, error) {
+	home := siteHome(domain)
+	if here, err := a.exists(home); err != nil || here {
+		return "", err
+	}
+	if created, err := a.exists(specPath(domain)); err != nil || !created {
+		return "", err
+	}
+	return fmt.Sprintf("the directory %[1]s with all files of the site is gone, and nothing was changed. Is the disk with it not mounted? See what \"findmnt\" says on the server, mount it and apply the site again. "+
+		"If the files are really lost, run on the server: sudo mkdir %[1]s, apply the site again, and then restore its files from a backup", home), nil
+}
+
 // ensureSiteDirs creates the directories of a site that are in places of root.
 func (a *Agent) ensureSiteDirs(spec api.SiteSpec, uid int) error {
+	if problem, err := a.filesGone(spec.Domain); err != nil {
+		return err
+	} else if problem != "" {
+		return rpc.Conflict(problem)
+	}
 	webGID, err := a.webGID()
 	if err != nil {
 		return err
@@ -627,6 +653,11 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 		return state, nil
 	}
 	state.Exists = true
+	if problem, err := a.filesGone(domain); err != nil {
+		return state, err
+	} else if problem != "" && state.Attention == "" {
+		state.Attention = strings.ToUpper(problem[:1]) + strings.Replace(problem[1:], ", and nothing was changed", "", 1) + "."
+	}
 	if problem, err := a.nginxProblem(ctx); err != nil {
 		return state, err
 	} else if problem != "" {
