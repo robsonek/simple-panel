@@ -25,7 +25,7 @@ const (
 )
 
 // repositories are those of upstream projects that the server gets packages from.
-var repositories = []apt.Repo{apt.Sury, apt.Nginx, apt.MariaDB}
+var repositories = apt.Upstream
 
 func (s *Setup) repositories(ctx context.Context) error {
 	for _, repo := range repositories {

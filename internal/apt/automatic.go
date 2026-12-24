@@ -2,6 +2,7 @@ package apt
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -278,4 +279,32 @@ func (r Repo) releaseFile() ([]byte, error) {
 		data, err = os.ReadFile(filepath.Join(listsDir, name+"_Release"))
 	}
 	return data, err
+}
+
+// ManualPath names the repositories whose updates are not installed by themselves. The agent and
+// the setup render AutomaticConf from it.
+const ManualPath = "/etc/simple-panel/updates.json"
+
+type manualRecord struct{ Manual []string }
+
+// ReadManual returns the names in a file such as ManualPath. Without the file there are none.
+func ReadManual(path string) ([]string, error) {
+	data, err := readOptional(path)
+	if err != nil || data == nil {
+		return nil, err
+	}
+	var record manualRecord
+	if err := json.Unmarshal(data, &record); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return record.Manual, nil
+}
+
+// RenderManual is the opposite of ReadManual.
+func RenderManual(names []string) []byte {
+	data, err := json.MarshalIndent(manualRecord{append([]string{}, names...)}, "", "  ")
+	if err != nil {
+		panic(err) // it only has texts
+	}
+	return append(data, '\n')
 }
