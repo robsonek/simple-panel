@@ -452,6 +452,12 @@ fieldset + fieldset:not([hidden]) {
 	padding-left: 0;
 }
 
+/* Right below the heading of its card there is nothing to separate. */
+.card-body > h2 + .entries > li:first-child {
+	padding-top: 0;
+	border-top: 0;
+}
+
 .card-body > .entries:last-child {
 	margin-bottom: 0;
 
@@ -736,6 +742,38 @@ fieldset + fieldset:not([hidden]) {
 	.list-table .list-title,
 	.list-table .list-state {
 		width: 100%;
+	}
+}
+
+/* What needs somebody: a list that is read from top to bottom. */
+.notice {
+	margin-bottom: 0.5rem;
+	padding: 0.625rem 1rem;
+}
+
+.notice + :not(.notice) {
+	margin-top: 1rem;
+}
+
+.notice > .btn {
+	margin-top: 0.5rem;
+}
+
+@media (min-width: 768px) {
+	.notice {
+		display: flex;
+		align-items: center;
+		gap: 1.5rem;
+	}
+
+	.notice-text {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.notice > .btn {
+		flex-shrink: 0;
+		margin-top: 0;
 	}
 }
 

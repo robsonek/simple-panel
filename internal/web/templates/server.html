@@ -10,12 +10,12 @@
   <a class="btn" href="/jobs/{{.ID}}">Show progress</a>
 </div>
 {{- end}}
-{{template "warnings" .Here}}
 {{template "unchecked" .}}
 {{with .Server -}}
 <section class="card form-card mb-3" aria-labelledby="state-title">
   <div class="card-body">
     <h2 id="state-title">State</h2>
+    {{with index $view.About "state-title"}}<div>{{template "warnings" .}}</div>{{end}}
     <dl class="facts mb-3">
       <div><dt>Load</dt><dd>{{template "load" .}}</dd></div>
       <div><dt>Memory</dt><dd>{{template "memory" .}}</dd></div>
@@ -44,7 +44,7 @@
         <strong class="entry-title">{{.Title}}</strong> {{template "status-label" .}}
         {{if not .Since.IsZero}}<p class="mb-0">Since {{template "time" .Since}}</p>{{end}}
         {{if .Button -}}
-        <p class="mb-0">{{.Effect}}</p>
+        {{with .Without}}<p class="mb-0">{{.}}</p>{{end}}{{with .Effect}}<p class="mb-0">{{.}}</p>{{end}}
         <div class="entry-actions">
           <form method="post" action="/server/services/restart">
             <input type="hidden" name="service" value="{{.Name}}">
@@ -63,10 +63,10 @@
 <section class="card form-card mb-3" aria-labelledby="updates-title">
   <div class="card-body">
     <h2 id="updates-title">Pending updates</h2>
+    {{with index $view.About "updates-title"}}<div>{{template "warnings" .}}</div>{{end}}
     {{if .Busy}}<p><strong>Packages are being installed or removed right now.</strong> This list is about to change.</p>{{end}}
     <p>{{if .Refreshed.IsZero}}The server has not looked for updates yet.{{else}}The server last looked for updates at {{template "time" .Refreshed}}. It does that every 6 hours, and before an installation.{{end}}{{if .Problems}} The last try, at {{template "time" .Tried}}, did not succeed completely, see above.{{end}}</p>
-    {{if .Unfinished}}<p>Only half installed: {{join .Unfinished}}.</p>{{end}}
-    {{if .Unknown}}<p>{{.Unknown}}</p>
+    {{if .Unknown}}
     {{- else if $view.Groups -}}
     <ul class="entries">
       {{range $view.Groups -}}
@@ -104,6 +104,7 @@
 <section class="card form-card mb-3" aria-labelledby="automatic-title">
   <div class="card-body">
     <h2 id="automatic-title">Automatic updates</h2>
+    {{with index $view.About "automatic-title"}}<div>{{template "warnings" .}}</div>{{end}}
     <p>The server installs these every day by itself. If you want to choose the moment, for example because MariaDB stops for some seconds, let the updates wait. Then you have to come for security updates, too.</p>
     <ul class="entries">
       <li>

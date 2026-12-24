@@ -54,6 +54,7 @@ type serviceRow struct {
 	api.ServiceState
 	statusLabel
 	Title, Effect string
+	Without       string // what is missing because it does not run, or ""
 	SiteID        int64  // for the PHP of a site that the panel knows
 	Button        string // "" if it cannot be restarted here
 }
@@ -65,7 +66,10 @@ func (h *health) serviceRows() []serviceRow {
 	var rows []serviceRow
 	for _, service := range h.Services.Services {
 		row := serviceRow{ServiceState: service, Title: serviceTitle(service.ServiceRef), Button: "Restart"}
-		row.Effect, _ = serviceEffect(service.Name)
+		effect, without := serviceEffect(service.Name)
+		if row.Effect = effect; slices.Contains([]string{api.ServiceStopped, api.ServiceFailed, api.ServiceOff}, service.State) {
+			row.Effect, row.Without = "", capital(without)+" until it runs again."
+		}
 		switch service.State {
 		case api.ServiceRuns:
 			row.statusLabel = statusLabel{"Running", "status-green"}
@@ -132,7 +136,10 @@ func updateGroups(u *api.UpdatesList) []updateGroup {
 // machineView is the data of the page.
 type machineView struct {
 	*health
-	Here     []warning // those that this page is about
+	// The warnings that this page is about, in the sections that they are about. The list of
+	// services says itself which of them does not run.
+	About map[string][]warning
+
 	Services []serviceRow
 	Uptime   string
 	Groups   []updateGroup
@@ -155,11 +162,11 @@ func (s *server) renderServer(w http.ResponseWriter, r *http.Request, status int
 	if err != nil {
 		return err
 	}
-	view := machineView{health: h, Services: h.serviceRows(), Groups: updateGroups(h.Updates), Jobs: jobs, Notice: notice}
+	view := machineView{health: h, Services: h.serviceRows(), About: map[string][]warning{}, Groups: updateGroups(h.Updates), Jobs: jobs, Notice: notice}
 	for _, w := range h.Warnings {
 		if w.Path == "/server" {
 			w.Path = "" // it leads here
-			view.Here = append(view.Here, w)
+			view.About[w.Section] = append(view.About[w.Section], w)
 		}
 	}
 	for _, group := range view.Groups {

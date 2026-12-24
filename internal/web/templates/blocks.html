@@ -97,10 +97,12 @@ id="{{.name}}" name="{{.name}}"
 {{/* What needs somebody. Argument: a list of warning. */}}
 {{define "warnings" -}}
 {{range . -}}
-<div class="alert alert-{{.Kind}}" role="{{if eq .Kind "danger"}}alert{{else}}status{{end}}">
-  <p class="mb-1"><strong>{{.Title}}</strong></p>
-  <p class="{{if or .Command .Path}}mb-2{{else}}mb-0{{end}} multiline">{{.Text}}</p>
-  {{with .Command}}<p class="mb-2"><code>{{.}}</code></p>{{end}}
+<div class="alert alert-{{.Kind}} notice" role="{{if eq .Kind "danger"}}alert{{else}}status{{end}}">
+  <div class="notice-text">
+    <strong>{{.Title}}</strong>
+    <p class="mb-0 multiline">{{.Text}}</p>
+    {{with .Command}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
+  </div>
   {{if .Path}}<a class="btn" href="{{.Path}}{{with .Section}}#{{.}}{{end}}">{{.Link}}<span class="visually-hidden">: {{.Title}}</span></a>{{end}}
 </div>
 {{end -}}

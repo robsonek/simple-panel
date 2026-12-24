@@ -35,8 +35,16 @@ type warning struct {
 	Title, Text string
 	Command     string // for the server, "" if there is none
 	Path, Link  string // where it can be solved, "" if only on the server
-	Section     string // of that page
+	Section     string // of the page of the server that is about it, or ""
 }
+
+// The sections of the page of the server, by the IDs of their headings.
+const (
+	stateSection     = "state-title"
+	servicesSection  = "services-title"
+	updatesSection   = "updates-title"
+	automaticSection = "automatic-title"
+)
 
 // health is what the panel knows about the server right now. What is nil is not known.
 type health struct {
@@ -129,7 +137,7 @@ func (h *health) aboutServices() {
 		return
 	}
 	for _, service := range h.Services.Services {
-		w := warning{Path: "/server", Section: "services-title"}
+		w := warning{Path: "/server", Section: servicesSection}
 		title := serviceTitle(service.ServiceRef)
 		_, without := serviceEffect(service.Name)
 		switch service.State {
@@ -152,7 +160,7 @@ func (h *health) aboutServer() {
 		if disk.Percent < api.FullDisk {
 			continue
 		}
-		w := warning{Kind: "warning", Path: "/server", Title: fmt.Sprintf("The disk with %s is %d%% full", disk.Path, disk.Percent),
+		w := warning{Kind: "warning", Path: "/server", Section: stateSection, Title: fmt.Sprintf("The disk with %s is %d%% full", disk.Path, disk.Percent),
 			Text: "Once it is full, databases stop, uploads fail and no backup can be made. Delete what is not needed, or get a larger one."}
 		if disk.Percent >= 95 {
 			w.Kind = "danger"
@@ -160,7 +168,7 @@ func (h *health) aboutServer() {
 		h.warn(w)
 	}
 	if h.Server.Reboot != nil {
-		h.warn(warning{Kind: "warning", Path: "/server", Title: "The server has to be restarted", Text: rebootReason(h.Server.Reboot)})
+		h.warn(warning{Kind: "warning", Path: "/server", Section: stateSection, Title: "The server has to be restarted", Text: rebootReason(h.Server.Reboot)})
 	}
 }
 
@@ -262,29 +270,31 @@ func (h *health) aboutUpdates(now time.Time) {
 	if u == nil {
 		return
 	}
-	add := func(kind, title, text string) {
-		h.warn(warning{Kind: kind, Title: title, Text: text, Path: "/server", Section: "updates-title"})
+	addTo := func(section, kind, title, text string) {
+		h.warn(warning{Kind: kind, Title: title, Text: text, Path: "/server", Section: section})
 	}
+	add := func(kind, title, text string) { addTo(updatesSection, kind, title, text) }
+	automatic := func(kind, title, text string) { addTo(automaticSection, kind, title, text) }
 	if u.Unknown != "" {
 		add("warning", "The pending updates are not known", sentenceEnd(u.Unknown))
 	}
 	if len(u.Off) > 0 {
-		add("danger", "No updates are installed by themselves", "Security updates of Debian are not either. The reason: "+strings.Join(u.Off, "; ")+".")
+		automatic("danger", "No updates are installed by themselves", "Security updates of Debian are not either. The reason: "+strings.Join(u.Off, "; ")+".")
 	} else if !u.Security {
-		add("danger", "Security updates of Debian are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out of Unattended-Upgrade::Origins-Pattern.")
+		automatic("danger", "Security updates of Debian are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out of Unattended-Upgrade::Origins-Pattern.")
 	}
 	for _, source := range u.Sources {
 		name := originName(source.Name)
 		switch {
 		case !source.Auto && source.Really:
-			add("warning", "Updates of "+name+" are installed by themselves nevertheless", fmt.Sprintf("The panel was told to let them wait, but a file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
+			automatic("warning", "Updates of "+name+" are installed by themselves nevertheless", fmt.Sprintf("The panel was told to let them wait, but a file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
 		case !source.Auto:
-			add("warning", "Updates of "+name+" wait for you", waitingUpdates(u, source.Name)+" Nothing from there is installed by itself, not even security updates, until you change that.")
+			automatic("warning", "Updates of "+name+" wait for you", waitingUpdates(u, source.Name)+" Nothing from there is installed by itself, not even security updates, until you change that.")
 		case !source.Really && len(u.Off) == 0:
-			add("warning", "Updates of "+name+" are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out.")
+			automatic("warning", "Updates of "+name+" are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out.")
 		}
 		if source.Altered != "" {
-			h.warn(warning{Kind: "warning", Path: "/server", Section: "updates-title", Title: "The repository of " + name + " was changed", Command: "sudo simple-panel setup",
+			h.warn(warning{Kind: "warning", Path: "/server", Section: automaticSection, Title: "The repository of " + name + " was changed", Command: "sudo simple-panel setup",
 				Text: fmt.Sprintf("%s is gone or has another content than the panel gives it, so the panel does not renew the key of the repository. If that was not on purpose, run this on the server:", source.Altered)})
 		}
 	}

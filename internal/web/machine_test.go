@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -298,5 +299,66 @@ func TestAuditPages(t *testing.T) {
 	}
 	if res := p.get("/server/audit?before=x"); res.StatusCode != 404 {
 		t.Errorf("another page: %d", res.StatusCode)
+	}
+}
+
+// The clock can be set back, and somebody goes on working while somebody else reads.
+func TestAuditPagesLoseNothing(t *testing.T) {
+	p := newServerPanel(t)
+	add := func(name string, at time.Time) {
+		t.Helper()
+		if err := p.Store.AppendAudit(t.Context(), store.AuditEntry{At: at, Actor: "admin", Action: "x", Target: name, Result: "ok"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const n = 130
+	for i := range n {
+		add(fmt.Sprintf("entry-%03d", i), p.time.Add(-time.Duration(i)*time.Hour)) // each earlier than the one before
+	}
+	entry := regexp.MustCompile(`entry-\d+`)
+	var seen []string
+	path := "/server/audit?q=entry"
+	for path != "" {
+		page := p.get(path)
+		seen = append(seen, entry.FindAllString(page.text(), -1)...)
+		add("entry-999", p.time) // while the page is read
+		path = ""
+		for node := range page.nodes() {
+			if node.Data == "a" && node.FirstChild != nil && node.FirstChild.Data == "Older entries" {
+				path = attr(node, "href")
+			}
+		}
+	}
+	if len(seen) != n {
+		t.Fatalf("%d entries, want %d: %q", len(seen), n, seen)
+	}
+	for i, name := range seen {
+		if want := fmt.Sprintf("entry-%03d", n-1-i); name != want {
+			t.Fatalf("%s is at place %d, want %s", name, i, want)
+		}
+	}
+	if first := entry.FindString(p.get("/server/audit?q=entry").text()); first != "entry-999" {
+		t.Errorf("the newest entry is not first, but %s", first)
+	}
+}
+
+// What a section is about is in it, and what a list says by itself is not repeated.
+func TestTheServerPageRepeatsNothing(t *testing.T) {
+	p := newServerPanel(t)
+	p.services.Services[1].State = api.ServiceFailed
+	p.status.Disks[0].Percent = 91
+	*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
+	p.updates.Problems = []api.SourceProblem{{Source: "sury", Message: "Missing key"}}
+	page := p.get("/server")
+	last := -1
+	for _, text := range []string{"The disk with / is 91% full", "Sites have no database until it runs again", "Missing key", "Updates of nginx wait for you"} {
+		if at := strings.Index(page.body, text); at < last || strings.Count(page.body, text) != 1 {
+			t.Errorf("%q is at %d, there %d times", text, at, strings.Count(page.body, text))
+		} else {
+			last = at
+		}
+	}
+	if strings.Contains(page.text(), "MariaDB does not run") {
+		t.Error("the list of services says that already")
 	}
 }
