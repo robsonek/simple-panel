@@ -84,7 +84,8 @@ func (s *Store) ClaimJob(ctx context.Context, now time.Time) (Job, error) {
 			return notFound(err)
 		}
 		if _, err := tx.ExecContext(ctx,
-			"UPDATE jobs SET status = 'running', started_at = ? WHERE id = ?", millis(now), id); err != nil {
+			// One that goes on has started before.
+			"UPDATE jobs SET status = 'running', started_at = coalesce(started_at, ?) WHERE id = ?", millis(now), id); err != nil {
 			return err
 		}
 		job, err = jobByID(ctx, tx, id)
@@ -129,6 +130,9 @@ func (s *Store) FinishJob(ctx context.Context, jobID int64, status JobStatus, me
 		if err := requireRow(res, err, errors.New("it is not running")); err != nil {
 			return err
 		}
+		if err := auditOutcome(ctx, tx, now, status, "id = ?", jobID); err != nil {
+			return err
+		}
 		if status == JobSucceeded {
 			if err := releaseNames(ctx, tx, jobID); err != nil {
 				return err
@@ -138,6 +142,26 @@ func (s *Store) FinishJob(ctx context.Context, jobID int64, status JobStatus, me
 	})
 	if err != nil {
 		return fmt.Errorf("finish job %d: %w", jobID, err)
+	}
+	return nil
+}
+
+// auditOutcome records in the audit log how running jobs end. They are deleted long before
+// their entries, which would then say what was asked for and not what became of it. where
+// selects the jobs.
+func auditOutcome(ctx context.Context, tx *sql.Tx, now time.Time, status JobStatus, where string, args ...any) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO audit (at, actor, action, target, addr, result)
+		SELECT ?, coalesce((SELECT login FROM users WHERE users.id = actor_id), 'panel'), op, title, '', 'job ' || id || ' ' || ?
+		FROM jobs WHERE `+where+" ORDER BY id", append([]any{millis(now), string(status)}, args...)...)
+	return err
+}
+
+// ResumeJob puts a running job back into the queue that goes on without the panel, to ask what
+// has become of it. It keeps its place, its log and the time of its start.
+func (s *Store) ResumeJob(ctx context.Context, jobID int64) error {
+	res, err := s.db.ExecContext(ctx, "UPDATE jobs SET status = 'queued' WHERE id = ? AND status = 'running'", jobID)
+	if err := requireRow(res, err, errors.New("it is not running")); err != nil {
+		return fmt.Errorf("resume job %d: %w", jobID, err)
 	}
 	return nil
 }
@@ -154,11 +178,23 @@ func (s *Store) RequeueJob(ctx context.Context, jobID int64) error {
 }
 
 // InterruptRunningJobs marks the jobs that were running when the panel stopped
-// as interrupted, and returns how many there were. It also forgets the sites
-// that a finished job has deleted, should FinishJob not have done so.
-func (s *Store) InterruptRunningJobs(ctx context.Context, now time.Time) (int64, error) {
+// as interrupted, and returns how many there were. Those of the operations in goingOn are
+// queued again, see ResumeJob. It also forgets the sites that a finished job has deleted,
+// should FinishJob not have done so.
+func (s *Store) InterruptRunningJobs(ctx context.Context, now time.Time, goingOn ...string) (int64, error) {
+	list, err := json.Marshal(append([]string{}, goingOn...))
+	if err != nil {
+		return 0, err
+	}
 	var n int64
-	err := s.write(ctx, func(tx *sql.Tx) error {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			"UPDATE jobs SET status = 'queued' WHERE status = 'running' AND op IN (SELECT value FROM json_each(?))", string(list)); err != nil {
+			return err
+		}
+		if err := auditOutcome(ctx, tx, now, JobInterrupted, "status = 'running'"); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx,
 			"UPDATE jobs SET status = 'interrupted', finished_at = ? WHERE status = 'running'", millis(now))
 		if err != nil {

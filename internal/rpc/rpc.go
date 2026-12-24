@@ -59,6 +59,10 @@ const (
 	// CodeNotStarted means that the operation was not started, and never will be:
 	// the client took the request back in time, or the agent is stopping.
 	CodeNotStarted = "not_started"
+
+	// CodeGoesOn means that the agent stops, but what it has started goes on without it.
+	// The same request, sent again later, returns the outcome.
+	CodeGoesOn = "goes_on"
 )
 
 // Error is an error reported by the agent. Its message is meant for the user.

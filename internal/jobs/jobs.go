@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -67,9 +69,10 @@ func (q *Queue) Wake() {
 }
 
 // Recover marks jobs that were cut off as interrupted. What the agent did for
-// them is unknown. It must not be called while a job runs.
+// them is unknown, except for api.GoingOn: those are asked for again, which
+// returns their outcome. It must not be called while a job runs.
 func (q *Queue) Recover(ctx context.Context) error {
-	n, err := q.store.InterruptRunningJobs(ctx, time.Now())
+	n, err := q.store.InterruptRunningJobs(ctx, time.Now(), api.GoingOn...)
 	if n > 0 {
 		q.log.Warn("jobs were interrupted", "count", n)
 	}
@@ -120,7 +123,20 @@ func (q *Queue) next(ctx context.Context) error {
 		return err
 	}
 
+	// One that goes on says everything again that it has said.
+	known, goesOn := 0, slices.Contains(api.GoingOn, job.Op)
+	if goesOn {
+		_, log, err := q.store.JobWithLog(ctx, job.ID)
+		if err != nil {
+			return err
+		}
+		known = len(log)
+	}
 	_, err = rpc.Call[json.RawMessage, json.RawMessage](ctx, q.agent, job.Op, job.Payload, func(msg string) {
+		if known > 0 {
+			known--
+			return
+		}
 		if err := q.store.AppendJobLog(ctx, job.ID, time.Now(), msg); err != nil {
 			q.log.Warn("progress of a job is lost", "job", job.ID, "error", err)
 		}
@@ -131,6 +147,8 @@ func (q *Queue) next(ctx context.Context) error {
 	status, message := store.JobSucceeded, ""
 	var reported *rpc.Error
 	switch {
+	case goesOn && errors.As(err, &reported) && (reported.Code == rpc.CodeGoesOn || reported.Code == rpc.CodeNotStarted):
+		return q.resume(ctx, job.ID, reported)
 	case errors.As(err, &reported):
 		status, message = store.JobFailed, reported.Message
 		q.log.Warn("job failed", "job", job.ID, "op", job.Op, "error", reported)
@@ -141,6 +159,15 @@ func (q *Queue) next(ctx context.Context) error {
 	return q.store.FinishJob(context.WithoutCancel(ctx), job.ID, status, message, time.Now())
 }
 
+// resume puts a job that goes on without the agent back into the queue and returns once the
+// agent accepts connections, or with an error if ctx ends first.
+func (q *Queue) resume(ctx context.Context, jobID int64, reason error) error {
+	if err := q.store.ResumeJob(context.WithoutCancel(ctx), jobID); err != nil {
+		return err
+	}
+	return q.untilAgent(ctx, reason)
+}
+
 // waitForAgent puts a job that was never sent back into the queue and returns
 // once the agent accepts connections, or with an error if ctx ends first.
 func (q *Queue) waitForAgent(ctx context.Context, jobID int64, reason error) error {
@@ -148,7 +175,12 @@ func (q *Queue) waitForAgent(ctx context.Context, jobID int64, reason error) err
 	if err := q.store.RequeueJob(context.WithoutCancel(ctx), jobID); err != nil {
 		return err
 	}
-	// Only now, so that whoever sees it also finds the job in the queue.
+	return q.untilAgent(ctx, reason)
+}
+
+// untilAgent returns once the agent accepts connections. The job that needs it must be in the
+// queue already, for whoever sees WaitingForAgent.
+func (q *Queue) untilAgent(ctx context.Context, reason error) error {
 	q.waiting.Store(true)
 	defer q.waiting.Store(false)
 	q.log.Warn("jobs wait for the agent", "error", reason)

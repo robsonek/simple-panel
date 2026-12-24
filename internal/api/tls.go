@@ -24,6 +24,9 @@ const (
 	// The same holds for its private key.
 	OpTLSCheck = "tls.check"
 
+	// OpTLSList takes an empty object and returns a TLSList.
+	OpTLSList = "tls.list"
+
 	// OpTLSStatus takes a SiteRef and returns a TLSState. It only tells what is
 	// known, without asking anybody.
 	OpTLSStatus = "tls.status"
@@ -103,4 +106,14 @@ type TLSName struct {
 	// Problem is why the name cannot be in a certificate of Let's Encrypt, and
 	// Advice what to do about it. Warning is a doubt that does not prevent it.
 	Problem, Advice, Warning string
+}
+
+// TLSList has the certificates that enabled sites and the panel use now.
+type TLSList struct{ Certificates []UsedCertificate }
+
+// UsedCertificate is a certificate that visitors get.
+type UsedCertificate struct {
+	Site       *ident.Domain // nil for the panel
+	NotAfter   time.Time     // zero if there is no certificate that can be read
+	SelfSigned bool
 }

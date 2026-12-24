@@ -17,6 +17,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/rpc/rpctest"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -360,6 +361,82 @@ func TestAnAgentRestartBetweenJobsLosesNothing(t *testing.T) {
 	startAgent(t, socket, ok)
 	q.wait(during, store.JobSucceeded)
 	q.wait(q.enqueue("after", nil), store.JobSucceeded)
+}
+
+// The packages of an update restart the agent and the panel, and a restart of the server ends
+// both. The job must end with the truth and not as "interrupted".
+func TestAJobThatGoesOnEndsWithItsOutcome(t *testing.T) {
+	// What an agent answers before and after it was restarted.
+	for name, first := range map[string]error{
+		"the agent says that it stops":   &rpc.Error{Code: rpc.CodeGoesOn, Message: "the agent stops"},
+		"the agent was about to stop":    &rpc.Error{Code: rpc.CodeNotStarted, Message: "the agent is shutting down"},
+		"the connection ends without it": errors.New("hang up"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+			q := newQueue(t, func(op string, _ json.RawMessage, p rpc.Progress) (any, error) {
+				if op != api.OpUpdatesInstall {
+					return nil, nil
+				}
+				p("one")
+				if calls.Add(1) == 1 {
+					return nil, first
+				}
+				p("two")
+				return nil, rpc.Failed("nginx is not installed", nil)
+			})
+			q.start()
+			id := q.enqueue(api.OpUpdatesInstall, nil)
+			next := q.enqueue("next", nil)
+			job := q.wait(id, store.JobFailed)
+			if _, log := q.job(id); !slices.Equal(log, []string{"one", "two"}) || !strings.Contains(job.Message, "nginx is not installed") {
+				t.Errorf("%+v, log %q", job, log)
+			}
+			q.wait(next, store.JobSucceeded)
+		})
+	}
+}
+
+// The other jobs are not asked for again: nobody knows how far they have got.
+func TestOnlySomeJobsGoOn(t *testing.T) {
+	var calls atomic.Int32
+	q := newQueue(t, func(string, json.RawMessage, rpc.Progress) (any, error) {
+		calls.Add(1)
+		return nil, &rpc.Error{Code: rpc.CodeNotStarted, Message: "the agent is shutting down"}
+	})
+	q.start()
+	q.wait(q.enqueue(api.OpSiteDelete, nil), store.JobFailed)
+	if n := calls.Load(); n != 1 {
+		t.Errorf("asked %d times", n)
+	}
+}
+
+func TestThePanelStopsWhileAJobGoesOn(t *testing.T) {
+	asked := make(chan struct{}, 2)
+	release := make(chan struct{})
+	q := newQueue(t, func(_ string, _ json.RawMessage, p rpc.Progress) (any, error) {
+		p("one")
+		asked <- struct{}{}
+		<-release
+		return nil, nil
+	})
+	stop := q.start()
+	id := q.enqueue(api.OpServerReboot, nil)
+	<-asked
+	stop()
+	if err := q.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if job, _ := q.job(id); job.Status != store.JobQueued || job.StartedAt.IsZero() {
+		t.Errorf("recovered %+v, want queued", job)
+	}
+	q.start()
+	<-asked
+	close(release)
+	q.wait(id, store.JobSucceeded)
+	if _, log := q.job(id); !slices.Equal(log, []string{"one"}) {
+		t.Errorf("log %q", log)
+	}
 }
 
 func TestShutdownWhileWaitingForTheAgent(t *testing.T) {
