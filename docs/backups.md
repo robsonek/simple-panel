@@ -24,6 +24,7 @@ With every backup of everything, the panel saves itself as well: its database, `
 - The directory `.sp` in a site, which belongs to the panel: PHP sessions, unfinished uploads and the output of cron jobs. After a restore, visitors have to log in again.
 - Logs.
 - Accounts of the panel and rules of the firewall are not restored. On a new server, you create your account and open your ports again.
+- SSH keys that you have written into the file of a site by hand and that the panel cannot store, for example with options such as `from=`. The SSH tab of the site shows them.
 - Files that nobody could open, because their paths have more than 4096 characters. The panel says how many there were.
 - Views that use something which does not exist any more, and the history of system-versioned tables.
 - Extended attributes and access control lists. Everything belongs to the user of the site after a restore. A file that had two names (a hard link) becomes two files, and a file with holes needs its whole size on the disk.
