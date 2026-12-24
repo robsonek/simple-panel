@@ -532,6 +532,12 @@ func TestSetupLooksAtSSHFirst(t *testing.T) {
 		"PasswordAuthentication yes\nAuthenticationMethods publickey,password password":          "wants more than a key",
 		"PasswordAuthentication yes\nMatch User admin\nAuthenticationMethods publickey,password": "wants more than a key",
 		"Match User admin\nAuthorizedKeysFile none":                                              "reads none",
+		// It may not let him in at all, which only sshd can tell for a Match block.
+		"Match User admin\nDenyUsers admin":                                        `"DenyUsers admin" below "Match User admin"`,
+		"AllowUsers root admin\nMatch User admin\nAllowGroups wheel":               `"AllowGroups wheel" below "Match User admin"`,
+		"Match Address " + client + "/32\nAllowGroups root":                        `"AllowGroups root" below "Match Address`,
+		"Match Address " + client + "/32\nPubkeyAuthentication no":                 `"PubkeyAuthentication no" below "Match Address`,
+		"DenyUsers bob\nMatch Address 0.0.0.0/0 User admin\nDenyUsers x@y admin\n": `"DenyUsers x@y"`,
 	} {
 		configure(conf)
 		if out := setup(); !strings.Contains(out, want) || !strings.Contains(out, "10-test.conf") {

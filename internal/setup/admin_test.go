@@ -162,12 +162,86 @@ func TestAdministratorThatSSHRefuses(t *testing.T) {
 	}
 }
 
+// sshd leaves Match blocks out unless it is asked about a user, and what is in them replaces
+// the general lists.
+func TestAdministratorThatAMatchBlockRefuses(t *testing.T) {
+	const file = "/etc/ssh/sshd_config.d/70-users.conf"
+	const session = "192.0.2.9"
+	const some = "SSH does not let %s in on some connections, because " + file
+	for name, tt := range map[string]struct {
+		conf    string
+		unknown bool     // the setup does not run in an SSH session
+		want    []string // parts of the reason; nil if accepted
+		limit   string   // the warning, if accepted
+		later   string   // the warning before a user is created who is refused then
+	}{
+		"denied":                    {conf: "Match User %s\nDenyUsers %s\n", want: []string{file, `"DenyUsers %s" below "Match User %s"`, "delete it", "systemctl reload ssh"}},
+		"denied group":              {conf: "Match User %s\nDenyGroups %s x\n", want: []string{`"DenyGroups %s x" below "Match User %s"`, `"DenyGroups x"`}},
+		"others only":               {conf: "Match User %s\nAllowUsers bob\n", want: []string{`"AllowUsers bob" below "Match User %s"`, `"AllowUsers bob %s"`}},
+		"other groups":              {conf: "Match User %s\nAllowGroups wheel\n", want: []string{`"AllowGroups wheel" below "Match User %s"`, `"AllowGroups wheel %s"`}},
+		"instead of the general":    {conf: "AllowUsers bob\nMatch User %s\nAllowUsers %s\n"},
+		"the general does not help": {conf: "AllowUsers %s\nMatch User %s\nAllowUsers bob\n", want: []string{`"AllowUsers bob" below`}},
+		"other lists add up":        {conf: "AllowGroups wheel\nMatch User %s\nAllowUsers %s\n", want: []string{`"AllowGroups wheel". Change`}},
+		"somebody else":             {conf: "Match User bob\nDenyUsers %s\n"},
+		"his group":                 {conf: "Match Group %s\nDenyUsers %s\n", want: []string{`"DenyUsers %s" below "Match Group %s"`}, later: "SSH may refuse the user %s as soon as he exists"},
+		"another group":             {conf: "Match Group wheel\nDenyUsers %s\n"},
+
+		"his address":                   {conf: "Match Address 192.0.2.0/24\nDenyUsers %s\n", want: []string{`"DenyUsers %s" below "Match Address 192.0.2.0/24"`}},
+		"only his address":              {conf: "DenyUsers %s\nMatch Address 192.0.2.0/24\nDenyUsers bob\n"},
+		"another address":               {conf: "Match Address 10.0.0.0/8\nDenyUsers %s\n", limit: some},
+		"some address":                  {conf: "Match Address 192.0.2.0/24\nDenyUsers %s\n", unknown: true, limit: some},
+		"probably his address":          {conf: "Match Address 0.0.0.0/0\nDenyUsers %s\n", unknown: true, limit: some},
+		"some address and himself":      {conf: "Match Address 0.0.0.0/0\nDenyUsers %s\nMatch User %s\nDenyUsers %s\n", unknown: true, want: []string{`below "Match User %s"`}},
+		"for him, from another address": {conf: "Match User %s Address 10.0.0.0/8\nAllowGroups wheel\n", limit: some},
+	} {
+		for _, user := range []string{"admin", "eve"} { // eve exists
+			name := name + ", " + user
+			fill := func(text string) string { return strings.ReplaceAll(text, "%s", user) }
+			h := newHost(t)
+			h.addUser("eve:x:1000:1000:Eve:/home/eve:/bin/bash", "$y$hash")
+			h.write(file, fill(tt.conf))
+			if !tt.unknown {
+				h.inSession(session, 22)
+			}
+			before := h.snapshot()
+			a := answers()
+			a.AdminUser = user
+			err := h.setup(a)
+			if tt.want == nil {
+				if err != nil {
+					t.Errorf("%s: %v", name, err)
+				}
+				want := map[bool]int{true: 2}[tt.limit != ""]
+				if said := strings.Count(h.out.String(), "SSH does not let"); said != want || want > 0 && strings.Count(h.out.String(), fill(tt.limit)) != want {
+					t.Errorf("%s: warned %d times, want %d:\n%s", name, said, want, h.out)
+				}
+				continue
+			}
+			for _, want := range tt.want {
+				if err == nil || !strings.Contains(err.Error(), fill(want)) {
+					t.Errorf("%s: no %s in: %v", name, fill(want), err)
+				}
+			}
+			if tt.later != "" && user == "admin" {
+				if !strings.Contains(h.out.String(), fill(tt.later)) {
+					t.Errorf("%s: no warning:\n%s", name, h.out)
+				}
+				if _, err := os.Stat(h.at(sudoersPath)); err == nil {
+					t.Errorf("%s: he can use sudo already", name)
+				}
+			} else if !maps.Equal(h.snapshot(), before) {
+				t.Errorf("%s: something was changed", name)
+			}
+		}
+	}
+}
+
 // The key would be written, but not read by the SSH server.
 func TestKeyThatSSHWouldNotRead(t *testing.T) {
 	const file = "/etc/ssh/sshd_config.d/70-keys.conf"
 	for name, tt := range map[string]struct {
 		conf string
-		want string // part of the reason; "" if accepted
+		want string // part of the reason; "" if accepted, "some" if there is a warning
 	}{
 		"central directory":     {"AuthorizedKeysFile /etc/ssh/keys/%u\n", `reads /etc/ssh/keys/%u (` + file + ` has the line "AuthorizedKeysFile /etc/ssh/keys/%u"). Add .ssh/authorized_keys to that line`},
 		"none":                  {"AuthorizedKeysFile none\n", "reads none"},
@@ -179,15 +253,33 @@ func TestKeyThatSSHWouldNotRead(t *testing.T) {
 		"for somebody else":     {"Match User bob\nAuthorizedKeysFile /etc/ssh/keys/%u\n", ""},
 		"no keys at all":        {"PubkeyAuthentication no\n", "accepts no keys"},
 		"a key and a password":  {"AuthenticationMethods publickey,password\n", "wants more than a key"},
+		"overridden for him":    {"AuthorizedKeysFile none\nMatch User admin\nAuthorizedKeysFile .ssh/authorized_keys\n", ""},
+		"the line that counts":  {"AuthorizedKeysFile .ssh/other\nMatch User admin\nAuthorizedKeysFile none\n", `none (` + file + ` has the line "AuthorizedKeysFile none" below "Match User admin")`},
+		"from his address":      {"Match Address 192.0.2.0/24\nPubkeyAuthentication no\n", `"PubkeyAuthentication no" below "Match Address 192.0.2.0/24"`},
+		"from another":          {"Match Address 10.0.0.0/8\nPubkeyAuthentication no\n", "some"},
+		"another way there":     {"Match Address 10.0.0.0/8\nAuthenticationMethods publickey,password\n", "some"},
+		"another file there":    {"Match Address 10.0.0.0/8\nAuthorizedKeysFile none\n", "some"},
+		"for his group":         {"Match Group admin\nPubkeyAuthentication no\n", "later"},
 		"a key or both":         {"AuthenticationMethods publickey,password publickey\n", ""},
 	} {
 		h := newHost(t)
 		h.write(file, tt.conf)
+		h.inSession("192.0.2.9", 22)
 		before := h.snapshot()
 		err := h.setup(answers())
-		if tt.want == "" {
+		warned := strings.Count(h.out.String(), "SSH does not accept the key of admin on some connections, because "+file+" has the line")
+		if want := map[bool]int{true: 2}[tt.want == "some"]; warned != want {
+			t.Errorf("%s: warned %d times, want %d:\n%s", name, warned, want, h.out)
+		}
+		switch tt.want {
+		case "", "some":
 			if err != nil {
 				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		case "later": // sshd does not know the groups of a user before he exists
+			if err == nil || !strings.Contains(err.Error(), "accepts no keys") || !strings.Contains(h.out.String(), "SSH may not accept the key of admin as soon as he exists") {
+				t.Errorf("%s: %v\n%s", name, err, h.out)
 			}
 			continue
 		}

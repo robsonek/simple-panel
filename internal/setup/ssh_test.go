@@ -585,3 +585,88 @@ func TestTheAdviceTellsAboutLimitedPorts(t *testing.T) {
 		t.Errorf("%v %q", err, advice)
 	}
 }
+
+// The files of sshd can have changed since the session was opened. The reload would keep
+// the administrator out.
+func TestConfirmKeepsTheAdministratorIn(t *testing.T) {
+	const file = "/etc/ssh/sshd_config.d/70-users.conf"
+	for conf, want := range map[string]string{
+		"Match User admin\nDenyUsers admin\n":                        `"DenyUsers admin" below "Match User admin"`,
+		"Match Group admin\nAllowGroups wheel\n":                     `"AllowGroups wheel" below "Match Group admin"`,
+		"Match Address 192.0.2.0/24\nAllowUsers bob\n":               `"AllowUsers bob" below "Match Address 192.0.2.0/24"`,
+		"Match User admin\nPubkeyAuthentication no\n":                "accepts no keys",
+		"Match User admin\nAuthorizedKeysFile none\n":                "reads none",
+		"Match Address 10.0.0.0/8\nDenyUsers admin\n":                "",
+		"Match Address 10.0.0.0/8 User bob\nAllowGroups nobody\n":    "",
+		"DenyUsers admin\nMatch Address 192.0.2.0/24\nDenyUsers x\n": "",
+	} {
+		h := ready(t)
+		h.inSession("192.0.2.9", 22)
+		h.write(file, conf)
+		loaded := h.loaded[sshService]
+		err := h.ConfirmSSH(t.Context(), session())
+		if want == "" {
+			if err != nil {
+				t.Errorf("%q: %v", conf, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", conf, err)
+		}
+		if h.loaded[sshService] != loaded {
+			t.Errorf("%q: sshd was reloaded", conf)
+		}
+	}
+}
+
+// A later run of the setup must not load what somebody has written since.
+func TestLaterSetupKeepsTheAdministratorIn(t *testing.T) {
+	for name, change := range map[string]func(h *host){
+		"another drop-in": func(h *host) { h.write(sshDropIn, "# changed\n") },
+		"unfinished": func(h *host) {
+			if err := errors.Join(h.loadFinished(), h.mark(sshPart)); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		h := ready(t)
+		change(h)
+		h.write("/etc/ssh/sshd_config.d/70-users.conf", "Match User admin\nDenyUsers admin\n")
+		loaded := h.loaded[sshService]
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), `"DenyUsers admin" below "Match User admin"`) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if h.loaded[sshService] != loaded {
+			t.Errorf("%s: sshd was reloaded", name)
+		}
+		h.write("/etc/ssh/sshd_config.d/70-users.conf", "AuthorizedKeysFile /etc/ssh/keys/%u\n") // he has moved them
+		if err := h.setup(answers()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Another user who can use sudo may have his keys elsewhere, and the setup did not put
+// them there.
+func TestConfirmByAnotherUser(t *testing.T) {
+	h := ready(t)
+	h.addUser("eve:x:1000:1000:Eve:/home/eve:/bin/bash", "$y$hash")
+	h.write("/etc/ssh/sshd_config.d/70-users.conf", "Match User eve\nAuthorizedKeysFile /etc/ssh/keys/%u\nPubkeyAuthentication no\n")
+	if err := h.ConfirmSSH(t.Context(), session("SUDO_USER", "eve")); err == nil || !strings.Contains(err.Error(), "the user eve could not log in with the key: the SSH server accepts no keys") {
+		t.Errorf("%v", err)
+	}
+	h.write("/etc/ssh/sshd_config.d/70-users.conf", "Match User eve\nAuthorizedKeysFile /etc/ssh/keys/%u\n")
+	if err := h.ConfirmSSH(t.Context(), session("SUDO_USER", "eve")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestConfirmWithoutTheMethodsOfTheSession(t *testing.T) {
+	h := ready(t)
+	h.write("/etc/ssh/sshd_config.d/70-users.conf", "Match User bob\nExposeAuthInfo no\nMatch User admin\nExposeAuthInfo no\n")
+	err := h.ConfirmSSH(t.Context(), session("SSH_USER_AUTH", ""))
+	if err == nil || !strings.Contains(err.Error(), `70-users.conf has the line "ExposeAuthInfo no" below "Match User admin"`) || strings.Contains(err.Error(), "bob") {
+		t.Errorf("%v", err)
+	}
+}

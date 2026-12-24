@@ -107,11 +107,11 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	host := strings.TrimSuffix(strings.TrimPrefix(urls[0], "https://"), ":"+panelPort)
 	host = strings.Trim(host, "[]")
 	line("  Administrator: ssh%s %s@%s", port, s.record.AdminUser, host)
-	limit, err := s.sshAccess(ctx, s.record.AdminUser)
+	access, err := s.adminCanLogIn(ctx)
 	if err != nil {
-		limit = err.Error()
+		access = append(access, err.Error())
 	}
-	if limit != "" {
+	for _, limit := range access {
 		line("                 %s", limit)
 	}
 	if limits, err := s.sshLimits(ctx); err != nil {
