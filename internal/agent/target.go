@@ -194,8 +194,13 @@ func (a *Agent) reserveTargets(ctx context.Context) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil // the server is not set up yet
 	}
-	if err := errors.Join(append(errs, err)...); err != nil || len(ports) == 0 {
-		return err
+	// One site that nobody can tell about is no reason to leave the others without it.
+	return errors.Join(append(errs, err, a.reserve(ports))...)
+}
+
+func (a *Agent) reserve(ports []int) error {
+	if len(ports) == 0 {
+		return nil
 	}
 	data, err := os.ReadFile(a.at(reservedPorts))
 	if err != nil {

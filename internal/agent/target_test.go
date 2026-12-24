@@ -136,3 +136,40 @@ func TestNothingIsReservedWithoutNeed(t *testing.T) {
 		t.Errorf("%q, %v", s.read(reservedPorts), err)
 	}
 }
+
+func TestOneBrokenRecordKeepsNoOtherPortFromBeingReserved(t *testing.T) {
+	s := portServer(t)
+	s.write(portRange, "61000\t62000\n")
+	for name, target := range map[string]string{"a.test": "http://127.0.0.1:40000", "b.test": "http://127.0.0.1:40001", "c.test": "http://127.0.0.1:40002"} {
+		s.apply(proxySite(t, name, target))
+	}
+	s.write(portRange, "32768\t60999\n")
+	s.write(specPath(domain(t, "b.test")), "{")
+	if err := s.reserveTargets(t.Context()); err == nil || !strings.Contains(err.Error(), "b.test") {
+		t.Errorf("error %v", err)
+	}
+	if got := s.read(reservedPorts); got != "40000,40002\n" {
+		t.Errorf("reserved %q", got)
+	}
+}
+
+// Whoever controls the DNS of a target can have it lead here once it was accepted.
+func TestATargetWhoseNameLeadsHereLater(t *testing.T) {
+	s := portServer(t)
+	leads := "203.0.113.9"
+	s.lookup = func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr(leads)}, nil
+	}
+	spec := proxySite(t, "a.test", "http://app.example:40000")
+	s.apply(spec)
+	if state := s.status(spec); len(state.Warnings) > 0 {
+		t.Errorf("state %+v", state)
+	}
+	leads = "127.0.0.1"
+	if err := s.reserveTargets(t.Context()); err != nil || s.read(reservedPorts) != "40000\n" {
+		t.Errorf("reserved %q, %v", s.read(reservedPorts), err)
+	}
+	if state := s.status(spec); len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], "port 40000 of this server") {
+		t.Errorf("state %+v", state)
+	}
+}
