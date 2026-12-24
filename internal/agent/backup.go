@@ -332,6 +332,14 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 		return local, err
 	}
 	local.Key = repo.password
+	// Somebody may have typed it. restic by hand gets this file and takes it as it is.
+	if data, err := os.ReadFile(a.at(localKeyPath)); err != nil {
+		return local, err
+	} else if proper := repo.password + "\n"; string(data) != proper {
+		if err := a.writeFile(file{path: localKeyPath, data: []byte(proper), mode: 0o600}); err != nil {
+			return local, err
+		}
+	}
 	switch state, err := a.probe(ctx, repo); {
 	case state == repositoryMissing:
 		if err := a.clearHalfRepository(); err != nil {

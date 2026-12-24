@@ -192,10 +192,17 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 			since = unfinishedPrune
 		}
 	}
+	if since == unfinishedPrune && place.Pruned.IsZero() {
+		// The place is new, so the time begins now.
+		return a.changeBackupState(func(s *backupState) error {
+			s.place(r.place).Pruned = a.now()
+			return nil
+		})
+	}
 	if a.now().Sub(place.Pruned) < since {
 		return nil
 	}
-	return a.prune(ctx, r, "10%")
+	return a.prune(ctx, r, true)
 }
 
 // forgetExpired deletes the snapshots that have expired, except those in keep.
@@ -218,15 +225,45 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 	return a.forget(ctx, r, old)
 }
 
-// prune deletes the data that no snapshot needs any more. unused is how much of that may
-// stay because it is in one file with other data, which would have to be written again.
-func (a *Agent) prune(ctx context.Context, r *repository, unused string) error {
+// leastRepack is what has to be free above the reserve for a prune to copy anything.
+const leastRepack = 100 << 20
+
+// roomToRepack returns how much a prune may copy in the local repository.
+func (a *Agent) roomToRepack() (uint64, error) {
+	free, total, err := a.space(a.at(localRepository))
+	if err != nil {
+		return 0, err
+	}
+	room := free - min(free, reserve(total))
+	if room < leastRepack {
+		return 0, nil
+	}
+	return room, nil
+}
+
+// prune deletes the data that no snapshot needs any more. Some of it is in one file with data
+// that is needed. If thorough is set, restic copies that into new files, until no more than a
+// tenth is unused. It deletes the old files only at the end, so on this server it may copy
+// only as much as there is room above the reserve; the next prune goes on with the rest.
+func (a *Agent) prune(ctx context.Context, r *repository, thorough bool) error {
 	release, err := a.lockRepository(ctx, r, syscall.LOCK_EX, repositoryLockWait)
 	if err != nil {
 		return err
 	}
 	defer release()
-	if _, err := a.restic(ctx, r, checkTimeout, "prune", "--max-unused", unused); err != nil {
+	args := []string{"prune", "--max-unused", "10%"}
+	if r.remote == nil {
+		room, err := a.roomToRepack()
+		if err != nil {
+			return err
+		}
+		if thorough && room > 0 {
+			args = append(args, "--max-repack-size", strconv.FormatUint(room, 10))
+		} else {
+			args[2] = "unlimited"
+		}
+	}
+	if _, err := a.restic(ctx, r, checkTimeout, args...); err != nil {
 		return err
 	}
 	return a.changeBackupState(func(s *backupState) error {
@@ -317,11 +354,13 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, days int, p r
 	}
 	p("Removing the data that no backup needs any more")
 	// This writes next to nothing. Then there may be room for the thorough way.
-	if err := a.prune(ctx, r, "unlimited"); err != nil {
+	if err := a.prune(ctx, r, false); err != nil {
 		return err
 	}
-	if a.roomFor(r) == nil {
-		if err := a.prune(ctx, r, "10%"); err != nil {
+	if room, err := a.roomToRepack(); err != nil {
+		return err
+	} else if room > 0 {
+		if err := a.prune(ctx, r, true); err != nil {
 			return err
 		}
 	}

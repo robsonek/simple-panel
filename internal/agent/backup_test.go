@@ -49,6 +49,7 @@ type fakeLock struct {
 	Time      time.Time `json:"time"`
 	Exclusive bool      `json:"exclusive"`
 	Hostname  string    `json:"hostname"`
+	Damaged   bool      `json:"-"` // nobody can read it, so restic refuses to work next to it
 }
 
 // fakeRestic does what restic does in the sandbox, on repositories in memory.
@@ -124,7 +125,7 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 		return resticExit(12, "Fatal: wrong password or no key found")
 	}
 	needsAll := command == "forget" || command == "prune"
-	if command != "unlock" && !slices.Contains(args, "--no-lock") && slices.ContainsFunc(repo.locks, func(l fakeLock) bool { return l.Exclusive || needsAll }) {
+	if command != "unlock" && !slices.Contains(args, "--no-lock") && slices.ContainsFunc(repo.locks, func(l fakeLock) bool { return l.Exclusive || l.Damaged || needsAll }) {
 		return resticExit(11, "Fatal: unable to create lock in backend: repository is already locked")
 	}
 	switch command {
@@ -144,6 +145,9 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 		if rest[0] == "lock" {
 			var i int
 			fmt.Sscanf(rest[1], "%x", &i)
+			if repo.locks[i].Damaged {
+				return resticExit(1, "Fatal: ciphertext verification failed")
+			}
 			data, err := json.Marshal(repo.locks[i])
 			return sysrun.Result{Stdout: string(data)}, err
 		}

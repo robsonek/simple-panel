@@ -1281,4 +1281,16 @@ func recoverServer(t *testing.T) {
 	eventually(t, "the site is applied", func() bool { return strings.Contains(b.get(t, path[1]).body, ">Active</span>") })
 	checkShop(t, spec, "apple one")
 	mustRun(t, "backup", "run")
+
+	// Somebody removes old backups by hand, as with append-only storage. The new ones are the
+	// first after two months, and those of the lost server must stay.
+	for name, value := range map[string]string{"RESTIC_PASSWORD": want.RecoveryKey, "AWS_ACCESS_KEY_ID": s3AccessKey, "AWS_SECRET_ACCESS_KEY": s3SecretKey} {
+		t.Setenv(name, value)
+	}
+	t.Setenv("HOME", "/root")
+	mustDocumented(t, "restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY forget --group-by host --keep-within 14d --keep-daily 14 --prune", "https://ENDPOINT/BUCKET/DIRECTORY", "http://"+s3Address+"/backups/server1")
+	left = resticS3(t, want.RecoveryKey, "snapshots", "--host", "shop.test")
+	if n := strings.Count(left, "shop.test  "); n < 2 || !strings.Contains(left, time.Now().AddDate(0, 0, -60).Format(time.DateOnly)) {
+		t.Errorf("the backup of the lost server is gone:\n%s", left)
+	}
 }

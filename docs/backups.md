@@ -42,7 +42,7 @@ What changes while a backup runs is in it as it was when its turn came. The file
 
 If one place fails, the other one goes on, and the page **Backups** in the panel shows the state of both. It warns when there is no remote place, when the last complete backup is older than 48 hours and when the weekly check finds damage.
 
-All places are used one after the other: first every site is saved on the server, then every site in the remote place. So a slow line does not keep a site from having a new backup.
+All places are used one after the other: first every site is saved on the server, then every site in the remote place. So no site waits for the upload of another one before it is saved on the server. But a new run begins only when the last one has ended: while a remote backup runs, no new local one starts. If your uploads take hours, there are fewer local backups than you have chosen.
 
 What stays, for each site by itself:
 
@@ -122,8 +122,10 @@ restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY forget --host simple-panel-incomp
 Then remove the old ones:
 
 ```sh
-restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY forget --group-by host --keep-within 14d --prune
+restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY forget --group-by host --keep-within 14d --keep-daily 14 --prune
 ```
+
+Leave out neither of the two: with `--keep-within` alone, the first new backup after a pause of two weeks would take all earlier ones away. While you do any of this, no backup may run on the server, because its restic and yours could get into each other's way. Run `sudo systemctl stop simple-panel-backup.timer` there before, look that the page **Backups** shows no running backup, and run `sudo systemctl start simple-panel-backup.timer` afterwards.
 
 **SFTP** has no such protection of its own: who can write can also delete. Use a storage that makes snapshots which cannot be deleted with this account, or another server that copies the directory away regularly.
 
@@ -210,10 +212,12 @@ You need the directory `/var/backups/simple-panel` of the old server, and its re
 
    ```sh
    sudo systemctl stop simple-panel-backup.timer
-   sudo mv /var/backups/simple-panel /var/backups/simple-panel.new
-   sudo cp -a /mnt/var/backups/simple-panel /var/backups/simple-panel
+   sudo mv -T /var/backups/simple-panel /var/backups/simple-panel.new
+   sudo cp -aT /mnt/var/backups/simple-panel /var/backups/simple-panel
    sudo chown -R root:root /var/backups/simple-panel
    ```
+
+   If the copy is cut off, run it and the last command again. Do not move anything a second time.
 
 3. The backups need their old recovery key. If you have the whole disk, copy it:
 
@@ -319,8 +323,8 @@ sudo flock /run/simple-panel-backup-local.lock env RESTIC_PASSWORD_FILE=/etc/sim
 
 - **"The disk with ... has only ... free"**: no earlier backup was removed, and remote backups go on for a while. See [The disk is full](#the-disk-is-full).
 - **"No answer within 1m"**: the remote place cannot be reached or refuses the keys. The rest of the message says which. Run `sudo simple-panel backup setup` again to change them.
-- **"... is locked by others"**: a program that uses the place has left a lock there, most likely because it was killed. The panel removes its own locks by itself, but not those of others, because they may be at work. The message has the name of the other server and says when it was there last. If that server is gone, run `sudo simple-panel backup unlock`. If it still runs, it must not use this place: turn its backups off first. With restic by hand, `restic unlock` does the same.
-- **"The backup got no further for 30 minutes" or "was not done after 6 hours"**: the backup of this site was given up, so that the others have their turn, and it comes last next time. Something in the files of the site may keep restic waiting, such as a named pipe that is put in the place of a file, or there are files with holes of many terabytes; `sudo find /var/www/DOMAIN -type p` and `sudo find /var/www/DOMAIN -size +100G` find them. If the site is that large or your line is that slow, allow more time with `sudo simple-panel backup limit --hours 24`.
+- **"... is locked by others"**: a program that uses the place has left a lock there, most likely because it was killed. The panel removes its own locks by itself, but not those of others, because they may be at work. The message has the name of the other server and says when it was there last. If that server is gone, run `sudo simple-panel backup unlock`. The same command removes a lock that is damaged. If it still runs, it must not use this place: turn its backups off first. With restic by hand, `restic unlock` does the same.
+- **"The backup got no further for 30 minutes" or "was not done after 6 hours"**: the backup of this site was given up, so that the others have their turn, and it comes last next time. Something in the files of the site may keep restic waiting, such as a named pipe that is put in the place of a file, or there are files with holes of many terabytes; `sudo find /var/www/DOMAIN -type p` and `sudo find /var/www/DOMAIN -size +100G` find them. If the site is that large or your line is that slow, allow more time with `sudo simple-panel backup limit --hours 24`. The price is that no other backup starts as long as this one runs, also on the server. So for a large first upload, set the limit back afterwards: `sudo simple-panel backup limit --hours 6`.
 - **"The clock of this server is not synchronized"** or **"have a time in the future"**: new backups are made, but none expires, so the disk fills slowly. See what `timedatectl` says. If the clock is right and only some backups have a wrong time, the message has the command that tells the panel so.
 - **One site fails, the others do not**: the page **Backups** names it with the reason. Its earlier backups stay.
 - **"MariaDB does not have the database ... any more"**: the site itself has deleted it, which its database user may do. New backups have everything else. The last one that has the database stays until you decide: restore the databases of the site from it, or delete the database in the panel if it can go.

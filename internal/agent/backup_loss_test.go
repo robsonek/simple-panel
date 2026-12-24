@@ -52,7 +52,7 @@ func TestAKilledPruneBlocksNothing(t *testing.T) {
 	s.backUp(t)
 	killed := func() {
 		for _, repo := range r.repos {
-			repo.locks = []fakeLock{{s.now(), true, r.hostname}} // a moment ago
+			repo.locks = []fakeLock{{Time: s.now(), Exclusive: true, Hostname: r.hostname}} // a moment ago
 		}
 	}
 	killed()
@@ -82,7 +82,7 @@ func TestLocksOfOthersStay(t *testing.T) {
 	remote := s.remote(t)
 	s.backUp(t)
 	repo := r.repos[remote]
-	repo.locks = []fakeLock{{s.now().Add(-5 * time.Hour), true, "web-old-0123456789abcdef"}}
+	repo.locks = []fakeLock{{Time: s.now().Add(-5 * time.Hour), Exclusive: true, Hostname: "web-old-0123456789abcdef"}}
 	err := s.RunBackups(t.Context(), quiet)
 	for _, want := range []string{"web-old-0123456789abcdef", "deleting backups", "5 hours ago", "sudo simple-panel backup unlock"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -94,7 +94,7 @@ func TestLocksOfOthersStay(t *testing.T) {
 	}
 
 	// A shared one keeps nobody from saving, but from deleting.
-	repo.locks = []fakeLock{{s.now().Add(-time.Minute), false, "web-old-0123456789abcdef"}}
+	repo.locks = []fakeLock{{Time: s.now().Add(-time.Minute), Exclusive: false, Hostname: "web-old-0123456789abcdef"}}
 	repo.snapshots = append(daily(s, "a.test", 60, 20), repo.snapshots...)
 	before := count(repo, "a.test")
 	s.backUp(t)
@@ -133,7 +133,7 @@ func TestServersFromOneImageAreNotTheSame(t *testing.T) {
 // The old server was lost during its nightly prune, so its lock is in the storage.
 func TestRecoveryFromALockedPlace(t *testing.T) {
 	s, r, _ := backupServer(t)
-	r.repos[remoteAddress] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 20, 3), locks: []fakeLock{{s.now().AddDate(0, 0, -3), true, "server-0123456789abcdef"}}}
+	r.repos[remoteAddress] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 20, 3), locks: []fakeLock{{Time: s.now().AddDate(0, 0, -3), Exclusive: true, Hostname: "server-0123456789abcdef"}}}
 	o := RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}
 	_, err := s.SetUpRemote(t.Context(), o, quiet)
 	locked, ok := errors.AsType[*LockedError](err)
@@ -616,4 +616,142 @@ func TestDumpsThatOnlyFitForTheRemotePlace(t *testing.T) {
 			t.Errorf("the panel says about the local place: %+v", of)
 		}
 	})
+}
+
+// prunes returns the options of the prunes in a place since the last reset.
+func (s *server) prunes(address string) (all []string) {
+	for _, line := range s.lines() {
+		if _, options, ok := strings.Cut(line, " prune "); ok && strings.Contains(line, " -r "+address+" ") {
+			all = append(all, options)
+		}
+	}
+	return all
+}
+
+// A prune copies what is still needed out of files that also have something else, and deletes
+// those only at its end. On a small disk that must not take what is left for the sites.
+func TestAPruneLeavesTheReserveFree(t *testing.T) {
+	s, _, _ := backupServer(t)
+	remote := s.remote(t)
+	free := uint64(7 * gigabyte) // 5 are the reserve
+	s.space = func(string) (uint64, uint64, error) { return free, 100 * gigabyte, nil }
+	const limited = "--max-unused 10% --max-repack-size 2147483648"
+	s.reset()
+	if err := s.SetRetention(t.Context(), 14, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.prunes(localAddress); !slices.Equal(got, []string{"--max-unused unlimited", limited}) {
+		t.Errorf("retention: %q", got)
+	}
+	again := func(place string) []string {
+		t.Helper()
+		if err := s.changeBackupState(func(state *backupState) error {
+			state.place(place).Pruned = s.now().AddDate(0, 0, -2)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		s.reset()
+		s.backUp(t)
+		return s.prunes(map[string]string{api.BackupLocal: localAddress, api.BackupRemote: remote}[place])
+	}
+	if got := again(api.BackupLocal); !slices.Equal(got, []string{limited}) {
+		t.Errorf("at night: %q", got)
+	}
+	// What is copied in the remote place needs no room here.
+	if got := again(api.BackupRemote); !slices.Equal(got, []string{"--max-unused 10%"}) {
+		t.Errorf("remote: %q", got)
+	}
+	// Next to nothing above the reserve.
+	free = 5*gigabyte + 10<<20
+	if got := again(api.BackupLocal); !slices.Equal(got, []string{"--max-unused unlimited"}) {
+		t.Errorf("at night without room: %q", got)
+	}
+	s.reset()
+	if err := s.SetRetention(t.Context(), 14, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.prunes(localAddress); !slices.Equal(got, []string{"--max-unused unlimited"}) {
+		t.Errorf("retention without room: %q", got)
+	}
+}
+
+// The first upload to a new place is cut off by the limit. Nothing was ever pruned there.
+func TestTheFirstUnfinishedUploadIsNotPrunedEither(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := s.remote(t)
+	if err := s.changeBackupState(func(state *backupState) error {
+		state.place(api.BackupRemote).Sites["a.test"] = siteBackupState{Slow: true}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	repos, err := s.repositories()
+	if err != nil {
+		t.Fatal(err)
+	}
+	began := s.now()
+	for night, want := range []int{0, 0, 0, 0, 0, 0, 0, 1} {
+		s.setClock(r, began.AddDate(0, 0, night))
+		s.reset()
+		if err := s.expire(t.Context(), repos[1], s.now(), quiet); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(s.prunes(remote)); got != want {
+			t.Errorf("night %d: %d prunes, want %d", night, got, want)
+		}
+	}
+}
+
+// restic refuses every backup next to a lock that it cannot read.
+func TestADamagedLock(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := s.remote(t)
+	damaged := fakeLock{Damaged: true}
+	s.backUp(t)
+	r.repos[localAddress].locks = []fakeLock{damaged}
+	s.backUp(t) // nobody else uses that place
+	if left := r.repos[localAddress].locks; len(left) > 0 {
+		t.Errorf("local locks %+v", left)
+	}
+
+	r.repos[remote].locks = []fakeLock{{Time: s.now(), Hostname: r.hostname}, damaged}
+	err := s.RunBackups(t.Context(), quiet)
+	if err == nil || !strings.Contains(err.Error(), "cannot be read") || !strings.Contains(err.Error(), "sudo simple-panel backup unlock") || strings.Contains(err.Error(), "days ago") {
+		t.Errorf("error %v", err)
+	}
+	if len(r.repos[remote].locks) != 2 {
+		t.Error("it may be that of somebody else, but was removed")
+	}
+	var said []string
+	if err := s.Unlock(t.Context(), api.BackupRemote, false, func(line string) { said = append(said, line) }); err != nil || len(r.repos[remote].locks) != 0 {
+		t.Errorf("unlock: %v, %d left, said %q", err, len(r.repos[remote].locks), said)
+	}
+	s.backUp(t)
+}
+
+// Root gives the server another name.
+func TestLocksOfARenamedServerAreItsOwn(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := s.remote(t)
+	s.backUp(t)
+	r.repos[remote].locks = []fakeLock{{Time: s.now(), Exclusive: true, Hostname: r.hostname}}
+	s.write("/etc/hostname", "renamed\n")
+	s.backUp(t)
+	if len(r.repos[remote].locks) > 0 {
+		t.Error("the lock is still there")
+	}
+}
+
+// The commands by hand in the docs give this file to restic, which takes the key as it is.
+func TestTheSetupWritesATypedKeyInItsProperForm(t *testing.T) {
+	s, _, _ := backupServer(t)
+	key := s.read(localKeyPath)
+	s.write(localKeyPath, " "+strings.ToLower(strings.ReplaceAll(key, "-", " ")))
+	if made, err := s.SetUpBackups(t.Context(), quiet); err != nil || made.Key+"\n" != key {
+		t.Errorf("%+v, %v", made, err)
+	}
+	if got := s.read(localKeyPath); got != key || s.mode(localKeyPath) != 0o600 {
+		t.Errorf("the file has %q, mode %v", got, s.mode(localKeyPath))
+	}
 }

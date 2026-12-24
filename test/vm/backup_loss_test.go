@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -75,28 +76,33 @@ func resticLocks(dir string) (locks []string) {
 	return locks
 }
 
+// pruneAgain makes the next backup of everything prune, although it is not a day later.
+func pruneAgain(t *testing.T, place string) {
+	t.Helper()
+	var state map[string]any
+	data, err := os.ReadFile(stateFile)
+	if err == nil {
+		err = json.Unmarshal(data, &state)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(state["Places"].(map[string]any)[place].(map[string]any), "Pruned")
+	if data, err = json.Marshal(state); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stateFile, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // killPrune kills a backup of everything with SIGKILL while its restic prunes, as when the
 // memory runs out or the power fails, until a lock of that is left.
 func killPrune(t *testing.T, place, locks string) {
 	t.Helper()
 	waitForClock(t)
 	for range 20 {
-		// So that a prune is due.
-		var state map[string]any
-		data, err := os.ReadFile(stateFile)
-		if err == nil {
-			err = json.Unmarshal(data, &state)
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		delete(state["Places"].(map[string]any)[place].(map[string]any), "Pruned")
-		if data, err = json.Marshal(state); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(stateFile, data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		pruneAgain(t, place)
 		cmd := exec.Command("/usr/bin/simple-panel", "backup", "run")
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
@@ -270,6 +276,103 @@ func TestBackupOnANearlyFullDisk(t *testing.T) {
 	checkShop(t, spec, "apple two")
 }
 
+// The repository has a disk of its own with 1 GB, of which 256 MB are the reserve. Every third
+// file is not needed any more, so a prune has to copy the others, for which there is no room
+// all at once.
+func TestBackupPruneOnASmallDisk(t *testing.T) {
+	webServer(t)
+	needBackups(t)
+	waitForClock(t)
+	output(t, "/usr/bin/fallocate", "-l", "1G", "/srv/small.img")
+	output(t, "/usr/sbin/mkfs.ext4", "-q", "-m", "0", "/srv/small.img")
+	output(t, "/usr/bin/mount", "-o", "loop", "/srv/small.img", "/mnt")
+	output(t, "/usr/bin/cp", "-a", localRepo+"/.", "/mnt/")
+	output(t, "/usr/bin/chmod", "700", "/mnt")
+	output(t, "/usr/bin/umount", "/mnt")
+	output(t, "/usr/bin/mount", "-o", "loop", "/srv/small.img", localRepo)
+	t.Cleanup(func() { exec.Command("/usr/bin/umount", localRepo).Run() })
+
+	free := func() uint64 {
+		var st syscall.Statfs_t
+		if err := syscall.Statfs(localRepo, &st); err != nil {
+			t.Error(err)
+		}
+		return st.Bavail * uint64(st.Bsize) >> 20
+	}
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(localRepo, &st); err != nil {
+		t.Fatal(err)
+	}
+	reserve := st.Blocks * uint64(st.Bsize) >> 20 / 4
+	// lowest runs something and returns the least space that was free meanwhile.
+	lowest := func(run func()) uint64 {
+		least, stop, done := free(), make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				select {
+				case <-stop:
+					return
+				case <-time.After(2 * time.Millisecond):
+					least = min(least, free())
+				}
+			}
+		}()
+		run()
+		close(stop)
+		<-done
+		return least
+	}
+
+	spec := phpSpec(t, "large.test", "8.4")
+	mustApply(t, spec)
+	asSite(t, spec, "cd /var/www/large.test && for i in $(seq 100 579); do head -c 1M /dev/urandom >file$i; done")
+	mustRun(t, "backup", "run")
+	key := strings.TrimSpace(output(t, "/usr/bin/cat", localKey))
+	restic := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("/usr/bin/restic", append([]string{"-r", localRepo, "--no-cache"}, args...)...)
+		cmd.Env = append(os.Environ(), "RESTIC_PASSWORD="+key)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("restic %q: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	restic("rewrite", "--forget", "--new-time", time.Now().AddDate(0, 0, -20).Format(time.DateTime), "--host", "large.test")
+	asSite(t, spec, "cd /var/www/large.test && for i in $(seq 100 3 579); do rm file$i; done")
+	for days := 5; days > 0; days-- {
+		mustRun(t, "backup", "run", "--site", "large.test")
+		id := siteBackups(t, spec).Snapshots[0].ID
+		restic("rewrite", "--forget", "--new-time", time.Now().AddDate(0, 0, -days).Format(time.DateTime), id)
+	}
+	mustRun(t, "backup", "run", "--site", "large.test")
+
+	before := free()
+	var out setupOutput
+	least := lowest(func() { out = mustRun(t, "backup", "retention", "--days", "3") })
+	t.Logf("%d MB were free, at least %d MB meanwhile, and now %d MB; the reserve is %d MB\n%s", before, least, free(), reserve, out)
+	if least+10 < reserve {
+		t.Errorf("only %d MB were free meanwhile, and %d MB have to stay", least, reserve)
+	}
+	if free() < before+30 {
+		t.Error("the second prune has done nothing")
+	}
+	// The nights do the rest.
+	for night := 1; night <= 4; night++ {
+		pruneAgain(t, api.BackupLocal)
+		least := lowest(func() { mustRun(t, "backup", "run") })
+		t.Logf("night %d: at least %d MB meanwhile, and now %d MB", night, least, free())
+		if least+10 < reserve {
+			t.Errorf("only %d MB were free meanwhile, and %d MB have to stay", least, reserve)
+		}
+	}
+	if free() < before+110 {
+		t.Errorf("%d MB are free, %d MB before; 160 MB are not needed any more", free(), before)
+	}
+	restic("check", "--read-data")
+}
+
 // The server is gone, and somebody has its disk.
 func TestRecoveryFromTheOldDisk(t *testing.T) {
 	if !exists(handoverFile)() {
@@ -310,9 +413,18 @@ func TestRecoveryFromTheOldDisk(t *testing.T) {
 	mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 
 	mustDocumented(t, "sudo systemctl stop simple-panel-backup.timer")
-	mustDocumented(t, "sudo mv /var/backups/simple-panel /var/backups/simple-panel.new")
-	mustDocumented(t, "sudo cp -a /mnt/var/backups/simple-panel /var/backups/simple-panel")
+	mustDocumented(t, "sudo mv -T /var/backups/simple-panel /var/backups/simple-panel.new")
+	// The copy is cut off, and somebody runs it again, and moves the half copy by mistake.
+	output(t, "/usr/bin/cp", "-a", "/mnt"+localRepo, localRepo)
+	output(t, "/usr/bin/rm", "-r", localRepo+"/data", localRepo+"/config")
+	if out, err := documented(t, "sudo mv -T /var/backups/simple-panel /var/backups/simple-panel.new"); err == nil {
+		t.Errorf("the second move has replaced the first: %s", out)
+	}
+	mustDocumented(t, "sudo cp -aT /mnt/var/backups/simple-panel /var/backups/simple-panel")
 	mustDocumented(t, "sudo chown -R root:root /var/backups/simple-panel")
+	if exists(localRepo + "/simple-panel")() {
+		t.Error("the copy is within the first one")
+	}
 	// Somebody forgets the key.
 	if out, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(out, "another recovery key") {
 		t.Errorf("without the old key: %v\n%s", err, out)
@@ -322,6 +434,9 @@ func TestRecoveryFromTheOldDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("setup:\n%s", mustRun(t, "setup", "--non-interactive"))
+	if got := strings.TrimSpace(output(t, "/usr/bin/cat", localKey)); got != want.RecoveryKey {
+		t.Error("the setup has not written the key in its proper form")
+	}
 	// Or from the disk.
 	mustDocumented(t, "sudo cp /mnt/etc/simple-panel/backup/local.key /etc/simple-panel/backup/local.key")
 	mustRun(t, "setup", "--non-interactive")

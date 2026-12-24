@@ -528,8 +528,10 @@ func (a *Agent) backUpNow(ctx context.Context, domain ident.Domain, reason strin
 // the repositories once a week. An error means that something is not saved; what
 // could be saved is.
 //
-// One place comes after the other, the local one first: a slow line must not keep any site
-// from having a new backup on this server. The price is that databases are dumped twice.
+// One place comes after the other, the local one first, so that no site has to wait for the
+// upload of another one before it is saved on this server. The price is that databases are
+// dumped twice. But as long as the remote part goes on, the timer starts no new run, so there
+// is no new local backup either.
 func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 	repos, err := a.repositories()
 	if err != nil {

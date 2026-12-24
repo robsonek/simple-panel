@@ -76,7 +76,7 @@ func (e *slowError) Error() string {
 	if e.stalled {
 		return fmt.Sprintf("the backup got no further for %s and was given up. Something in the files may keep it waiting, such as a pipe in the place of a file, or the line is too slow", roughly(e.stall))
 	}
-	return fmt.Sprintf("the backup was not done after %s and was given up. If the files are that large or the line is that slow, allow more time: sudo simple-panel backup limit --hours %d", roughly(e.whole), min(4*int(e.whole/time.Hour), maxBackupHours))
+	return fmt.Sprintf("the backup was not done after %s and was given up. If the files are that large or the line is that slow, allow more time: sudo simple-panel backup limit --hours %d. No other backup starts while this one runs, so set it back to %d after the first one that succeeds", roughly(e.whole), min(4*int(e.whole/time.Hour), maxBackupHours), defaultBackupHours)
 }
 
 // withinLimits returns a context that ends when a backup takes longer than whole, or when
