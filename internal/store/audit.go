@@ -19,7 +19,8 @@ type AuditEntry struct {
 	Result string
 }
 
-// AppendAudit adds an entry to the audit log. Nothing edits or deletes one.
+// AppendAudit adds an entry to the audit log. Nothing edits one, and it stays for a year at
+// least, see Tidy.
 func (s *Store) AppendAudit(ctx context.Context, e AuditEntry) error {
 	_, err := s.db.ExecContext(ctx,
 		"INSERT INTO audit (at, actor, action, target, addr, result) VALUES (?, ?, ?, ?, ?, ?)",
