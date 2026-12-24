@@ -634,6 +634,17 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 	checkSite(t, spec)
 	output(t, "/usr/bin/systemctl", append([]string{"start"}, agentSock, serveSock, agentUnit, serveUnit)...)
 
+	// A restore needs the program until its end, and longer if it has to be undone.
+	const restore = "simple-panel-restore-sp_test.service"
+	output(t, "/usr/bin/systemd-run", "--unit="+restore, "/usr/bin/sleep", "600")
+	if out, err := exec.Command("/usr/bin/apt-get", "-y", "remove", "simple-panel").CombinedOutput(); err == nil || !strings.Contains(string(out), "is running: "+restore) {
+		t.Errorf("removed during a restore: %v\n%s", err, out)
+	}
+	if state := property(t, serveUnit, "ActiveState"); state != "active" {
+		t.Errorf("the panel is %s after a removal that was refused", state)
+	}
+	output(t, "/usr/bin/systemctl", "stop", restore)
+
 	// A removal stops the refresh that an earlier apt run has armed, too.
 	output(t, "/usr/bin/systemctl", "start", "simple-panel-refresh.timer")
 	aptGet(t, "remove", "simple-panel")
