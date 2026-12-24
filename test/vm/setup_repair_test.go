@@ -192,7 +192,8 @@ func TestSetupRefusesAnotherFirewall(t *testing.T) {
 		t.Error("apt has changed the packages")
 	}
 	// The advice leads on. From there a normal setup begins.
-	output(t, "/bin/sh", "-c", "DEBIAN_FRONTEND=noninteractive apt-get remove -y iptables-persistent netfilter-persistent && DEBIAN_FRONTEND=noninteractive apt-get install -y ufw")
+	aptGet(t, "remove", "iptables-persistent", "netfilter-persistent")
+	aptGet(t, "install", "ufw")
 	if out, _ := exec.Command("/usr/bin/simple-panel", "setup", "--non-interactive", "--email", "x").CombinedOutput(); strings.Contains(string(out), "firewall of its own") {
 		t.Errorf("after the advice:\n%s", out)
 	}
