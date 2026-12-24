@@ -130,14 +130,23 @@ func (s *Setup) nameWebLimits(ctx context.Context) error {
 		return err
 	}
 	if limit := present.webLimit(panelPort + "/tcp"); limit != "" {
-		s.note(limit + ". That protects the panel, and the setup leaves it as it is")
+		s.note(limit + ". That protects the panel, and the setup leaves it as it is." + present.openForAll(panelPort+"/tcp"))
 	}
 	for _, port := range []string{"80/tcp", "443/udp", "443/tcp"} { // the last one tells for both
 		if limit := present.webLimit(port); limit != "" {
-			s.named[limit] = limit + ". Certificates of Let's Encrypt need port 80 from everywhere. To let everybody in, run: ufw allow " + port
+			s.named[limit] = limit + ". Certificates of Let's Encrypt need port 80 from everywhere." + present.openForAll(port)
 		}
 	}
 	return nil
+}
+
+// openForAll says how to open a limited port for everybody.
+func (a added) openForAll(port string) string {
+	remove := ""
+	if closing := a.port(port).closing; closing != "" { // a rule behind it would have no effect
+		remove = "ufw delete " + strings.TrimPrefix(closing, "ufw ") + " && "
+	}
+	return " To let everybody in, run: " + remove + "ufw allow " + port
 }
 
 // leftOff is the error of a later run that does not turn the firewall on, because a rule of
@@ -434,6 +443,7 @@ var ownSSHRule = regexp.MustCompile(`(?m)^ufw allow (\d+)/tcp comment '` + comme
 type added struct {
 	text   string
 	stored firewall.Stored
+	first  bool // the setup has not finished yet, see webRules
 }
 
 func (s *Setup) added(ctx context.Context) (added, error) {
@@ -442,7 +452,7 @@ func (s *Setup) added(ctx context.Context) (added, error) {
 		return added{}, err
 	}
 	stored, err := firewall.ReadStored(s.at("/"))
-	return added{text, stored}, err
+	return added{text, stored, !s.finished()}, err
 }
 
 // general is a rule for a port that is about nobody in particular.
@@ -452,8 +462,8 @@ var general = regexp.MustCompile(`^ufw (allow|limit|deny|reject)(?: (?:log|log-a
 type portState struct {
 	open bool // for everybody
 
-	// closing is a rule that keeps out everybody with an address of this kind, and comes
-	// before any that lets them in.
+	// closing is a rule that keeps out everybody with an address of this kind, see
+	// sshAccess.closing.
 	closing, kind string
 
 	// missing are the kinds of addresses for which no rule is about the port, as ufw calls
@@ -473,6 +483,7 @@ func (a added) port(port string) portState {
 	number, proto, _ := strings.Cut(port, "/")
 	n, err := strconv.Atoi(number)
 	state := portState{open: err == nil}
+	access := a.webRules(port) // which is exact for the ports of SSH as well
 	for i, kind := range []string{"IPv4", "IPv6"} {
 		all := []string{"0.0.0.0/0", "::/0"}[i]
 		if i == 1 && !a.stored.IPv6 {
@@ -480,7 +491,6 @@ func (a added) port(port string) portState {
 		}
 		first, found := len(a.text), false
 		var opens bool
-		var closing string
 		for line := range strings.Lines(a.text) {
 			text, note, _ := strings.Cut(strings.TrimSpace(line), " comment ")
 			m := general.FindStringSubmatch(text)
@@ -493,17 +503,18 @@ func (a added) port(port string) portState {
 				continue
 			}
 			first, found = place, true
-			opens, closing = m[1] == "allow" || m[1] == "limit", text
+			opens = m[1] == "allow" || m[1] == "limit"
 			if opens && m[2]+"/"+m[3] == port {
 				words := strings.Fields(text)
 				state.like, state.note = words[1:len(words)-1], strings.Trim(note, "'")
 			}
 		}
-		state.open = state.open && found && opens
+		closing := access.closing(i == 1)
+		state.open = state.open && found && opens && closing == ""
 		if !found {
 			state.missing = append(state.missing, all)
 		}
-		if found && !opens && state.closing == "" {
+		if closing != "" && state.closing == "" {
 			state.closing, state.kind = closing, kind
 		}
 	}

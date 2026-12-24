@@ -77,6 +77,7 @@ func TestConfirmSSHTurnsPasswordsAndRootOff(t *testing.T) {
 }
 
 func TestConfirmSSHRefusesOtherSessions(t *testing.T) {
+	t.Parallel()
 	for name, tt := range map[string]struct {
 		env  func(string) string
 		auth string // content of the file
@@ -115,6 +116,7 @@ func TestConfirmSSHRefusesOtherSessions(t *testing.T) {
 }
 
 func TestConfirmSSHRollsBack(t *testing.T) {
+	t.Parallel()
 	for name, tt := range map[string]struct {
 		prepare func(*host)
 		want    string
@@ -154,6 +156,7 @@ func TestConfirmSSHRollsBack(t *testing.T) {
 }
 
 func TestConfirmSSHRefusesOpenMatchBlocks(t *testing.T) {
+	t.Parallel()
 	for conf, refused := range map[string]bool{
 		"Match Address 192.0.2.0/24\n  PasswordAuthentication yes\n":    true,
 		"match user root\n\tpermitrootlogin prohibit-password\n":        true,
@@ -189,6 +192,7 @@ func TestConfirmSSHLooksAtMatchBlocksFirst(t *testing.T) {
 
 // What sshd says about single users counts, in whatever way it got there.
 func TestConfirmSSHAsksForSingleUsers(t *testing.T) {
+	t.Parallel()
 	for _, user := range []string{"root", "admin", "sp_shop_test_123456"} {
 		h := ready(t)
 		h.write("/etc/passwd", h.read("/etc/passwd")+"sp_shop_test_123456:x:20000:20000::/:/usr/sbin/nologin\n")
@@ -218,6 +222,7 @@ func TestConfirmSSHDoesNotMoveThePort(t *testing.T) {
 }
 
 func TestSetupNeverLoosensSSH(t *testing.T) {
+	t.Parallel()
 	const all = "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n"
 	forget := func(h *host) {
 		h.write("/etc/simple-panel/setup.json", strings.Replace(h.read("/etc/simple-panel/setup.json"), `"SSHConfirmed": true`, `"SSHConfirmed": false`, 1))
@@ -298,6 +303,7 @@ func TestConfirmSSHDoesNotTrustTheFiles(t *testing.T) {
 }
 
 func TestConfirmSSHChecksWhoIsLetInBeforeTheReload(t *testing.T) {
+	t.Parallel()
 	for conf, want := range map[string]string{
 		"AllowUsers root\n": "AllowUsers root admin", "DenyUsers admin@*\n": "delete it", "AllowGroups x\n": "AllowGroups x admin", "DenyGroups admin\n": "delete it",
 	} {
@@ -321,6 +327,7 @@ func TestConfirmSSHChecksWhoIsLetInBeforeTheReload(t *testing.T) {
 
 // The owner moves SSH to another port on a server that is set up.
 func TestMovingSSHLocksNobodyOut(t *testing.T) {
+	t.Parallel()
 	const move = "/etc/ssh/sshd_config.d/10-port.conf"
 	rule := func(port string) string { return "ufw allow " + port + "/tcp comment 'simple-panel: SSH'\n" }
 	for name, command := range map[string]func(*host) error{
@@ -381,6 +388,7 @@ func TestMovingSSHLocksNobodyOut(t *testing.T) {
 
 // Whoever is told to reload sshd must be able to log in afterwards.
 func TestRefusalDoesNotPromiseAnOpenPort(t *testing.T) {
+	t.Parallel()
 	const move = "/etc/ssh/sshd_config.d/10-port.conf"
 	reload := []string{"run: systemctl reload ssh", "are open in the firewall", "systemctl enable --now ssh.service", "Stop it"}
 	for name, tt := range map[string]struct {
@@ -465,6 +473,7 @@ func TestOnlySSHServerIsNotToBeStopped(t *testing.T) {
 }
 
 func TestLimitedSSHPortIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	for _, limit := range []string{"ufw limit 22/tcp\n", "ufw limit 22/tcp comment 'mine'\n", "ufw limit 22\n"} {
 		h := newHost(t)
 		h.rules, h.filtering = []string{limit}, true
@@ -576,6 +585,7 @@ func TestTheAdviceTellsAboutLimitedPorts(t *testing.T) {
 // The files of sshd can have changed since the session was opened. The reload would keep
 // the administrator out.
 func TestConfirmKeepsTheAdministratorIn(t *testing.T) {
+	t.Parallel()
 	const file = "/etc/ssh/sshd_config.d/70-users.conf"
 	for conf, want := range map[string]string{
 		"Match User admin\nDenyUsers admin\n":                        `"DenyUsers admin" below "Match User admin"`,
@@ -773,6 +783,45 @@ func TestLaterSetupGoesOnForSomebodyWhomTheRulesKeepOut(t *testing.T) {
 		h.allows = true
 		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "you could lock yourself out") || !h.allows {
 			t.Errorf("%q: %v, lets everybody in %v", rules, err, h.allows)
+		}
+	}
+}
+
+// The times of the files do not always tell that sshd has not read them. A reload would
+// then keep out the administrator, whom the running sshd still lets in.
+func TestLaterSetupDoesNotTrustTheTimesOfTheFiles(t *testing.T) {
+	t.Parallel()
+	const own = "/etc/ssh/sshd_config.d/50-cloud-init.conf"
+	for name, tt := range map[string]struct {
+		conf    string
+		sshRead time.Duration // when sshd was reloaded, from now; 0 if its time says that it has read all
+		dropIn  bool          // the setup has to write its own file
+	}{
+		"sshd still offers passwords":  {"PasswordAuthentication no\nAllowUsers bob\n", 0, false},
+		"an old file, only AllowUsers": {"PasswordAuthentication yes\nAllowUsers bob\n", -30 * time.Minute, true},
+		"an old file, both":            {"PasswordAuthentication no\nAllowUsers bob\n", -30 * time.Minute, false},
+	} {
+		h := ready(t)
+		h.write(own, tt.conf) // for example with "cp -p"
+		if tt.dropIn {
+			// As after an upgrade that brings another one.
+			h.write(sshDropIn, "ExposeAuthInfo yes\n")
+		}
+		if tt.sshRead != 0 {
+			h.sshRead = time.Now().Add(tt.sshRead)
+		}
+		old := time.Now().Add(-time.Hour)
+		h.touchSSH(old)
+		if err := os.Chtimes(h.at(own), old, old); err != nil {
+			t.Fatal(err)
+		}
+		calls := len(h.Calls())
+		err := h.setup(answers())
+		if err == nil || !strings.Contains(err.Error(), `Change it to "AllowUsers bob admin"`) {
+			t.Errorf("%s: %v\n%s", name, err, h.out)
+		}
+		if slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "reload") }) {
+			t.Errorf("%s: sshd was reloaded", name)
 		}
 	}
 }

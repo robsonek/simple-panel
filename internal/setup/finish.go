@@ -121,7 +121,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if present, err := s.added(ctx); err != nil {
 		return "", err
 	} else if limit := present.webLimit(panelPort + "/tcp"); limit != "" {
-		line("                 %s.", limit)
+		line("                 %s.%s", limit, present.openForAll(panelPort+"/tcp"))
 	}
 	line("  User name:     %s", gateUser)
 	if gate != "" {

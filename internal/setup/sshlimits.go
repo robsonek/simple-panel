@@ -25,6 +25,7 @@ type sshRule struct {
 	from    netip.Prefix // whom it is about, unset for everybody
 	unclear bool         // it depends on more than that, such as an interface
 	profile bool         // it names an application, which only ufw knows the ports of
+	named   bool         // it names the port, be it in a range or by an application
 
 	// Its places among the rules for IPv4 and for IPv6, or -1. Without either, nobody
 	// knows for whom it is.
@@ -52,16 +53,20 @@ func (a added) sshRules(port int) sshAccess {
 	return a.rulesAbout(port, "tcp", func(r *sshRule, _, application string) bool { return r.isFor(application, port) })
 }
 
-// webRules is sshRules for a port of the panel or of the websites, given as "443/udp".
+// webRules is sshRules for a port of the panel or of the websites, given as "443/udp". Before
+// the first setup has finished, a rule for some that names no port, for example for a VPN,
+// is no decision about these ports.
 func (a added) webRules(port string) sshAccess {
 	number, proto, _ := strings.Cut(port, "/")
 	n, _ := strconv.Atoi(number)
-	return a.rulesAbout(n, proto, func(_ *sshRule, text, _ string) bool {
+	access := a.rulesAbout(n, proto, func(_ *sshRule, text, _ string) bool {
 		return slices.ContainsFunc(a.stored.Ports(text), func(ports string) bool {
 			list, p, _ := strings.Cut(ports, "/")
 			return (list == "any" || hasPort(list, n)) && (p == "any" || p == proto)
 		})
 	})
+	access.rules = slices.DeleteFunc(access.rules, func(r sshRule) bool { return a.first && !r.named && r.opens && r.limited() })
+	return access
 }
 
 // rulesAbout returns the rules that are or may be about connections to a port. isFor tells
@@ -140,11 +145,13 @@ func parseRule(words []string, port int, proto string, isFor func(r *sshRule, ap
 			case !isFor(&r, value):
 				return r, false
 			}
+			r.named = r.named || at != "from"
 		case "proto":
 			if value != proto {
 				return r, false
 			}
 		default: // the short form
+			r.named = true
 			if ports, p, _ := strings.Cut(word, "/"); hasPort(ports, port) && (p == "" || p == proto) {
 				continue
 			}
@@ -176,6 +183,24 @@ func parseNetwork(text string) (netip.Prefix, error) {
 	return netip.ParsePrefix(text)
 }
 
+// closes reports whether the rule keeps out everybody with its kind of address.
+func (r sshRule) closes() bool { return !r.opens && !r.limited() && !r.profile }
+
+// closing returns the rule that closes the port for everybody with a kind of addresses and
+// comes before any that opens it for them, or "".
+func (a sshAccess) closing(ipv6 bool) string {
+	rules, _ := a.of(ipv6)
+	for _, r := range rules {
+		if r.closes() {
+			return r.text
+		}
+		if r.opens && !r.limited() && !r.profile {
+			break
+		}
+	}
+	return ""
+}
+
 // whoGetsIn tells whether rules open the port for everybody or only for some. The owner
 // has chosen those, so the setup does not open it for everybody as well. If both are
 // false, it does. That is so if the rule for one kind of addresses is missing, and for the
@@ -192,7 +217,7 @@ func (a sshAccess) whoGetsIn() (everybody, some bool) {
 			limited = limited || r.opens && r.limited()
 		}
 		for _, r := range rules {
-			if !r.opens && !r.limited() && !r.profile {
+			if r.closes() {
 				break // what comes later does not count
 			}
 			all = all || r.opens && !r.limited() && !r.profile
@@ -282,6 +307,9 @@ func (a added) webLimit(port string) string {
 	what := "the websites"
 	if number == panelPort {
 		what = "the panel"
+	}
+	if !slices.ContainsFunc(access.rules, func(r sshRule) bool { return r.opens && r.from.IsValid() }) { // it may even be everybody
+		return fmt.Sprintf("The firewall opens port %s only under conditions, because of your firewall rules: %s", number, ruleTexts(access.rules))
 	}
 	return fmt.Sprintf("Only some addresses can reach %s at port %s, because of your firewall rules: %s", what, number, ruleTexts(access.rules))
 }
@@ -420,11 +448,14 @@ func (s *Setup) doubtsAboutSSH(ctx context.Context) (string, error) {
 		}) {
 			continue
 		}
-		fix := fmt.Sprintf("open the port, run: ufw allow %d/tcp", port)
-		if i := slices.IndexFunc(rules, func(r sshRule) bool { return !r.opens }); i >= 0 {
-			fix = "remove what closes it, run: ufw delete " + strings.TrimPrefix(rules[i].text, "ufw ")
+		fix := fmt.Sprintf(". If not, open the port, run: ufw allow %d/tcp", port)
+		// A rule against some addresses is there for a reason, for example an attacker.
+		if i := slices.IndexFunc(rules, func(r sshRule) bool { return !r.opens && !r.from.IsValid() }); i >= 0 {
+			fix = ". If not, remove what closes it, run: ufw delete " + strings.TrimPrefix(rules[i].text, "ufw ")
+		} else if len(rules) > 0 && !slices.ContainsFunc(rules, func(r sshRule) bool { return r.opens }) {
+			fix = ""
 		}
-		return fmt.Sprintf("it is not certain that SSH stays open at port %d with your firewall rules: %s. If you can log in with them, run: ufw enable. If not, %s", port, ruleTexts(rules), fix), nil
+		return fmt.Sprintf("it is not certain that SSH stays open at port %d with your firewall rules: %s. If you can log in with them, run: ufw enable%s", port, ruleTexts(rules), fix), nil
 	}
 	return "", nil
 }

@@ -64,13 +64,14 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 			keep.Root = true
 		}
 	}
-	stale, err := sshd.Stale(ctx, s.run, s.at("/"))
-	if err != nil {
-		return err
+	// sshd may have read older files than those that count after the reload. If it certainly
+	// has not, or there is no administrator any more, the reload changes nothing for him.
+	unread := true
+	if _, err := s.adminCanLogIn(ctx); err != nil && s.finished() && !s.due(sshPart, false) {
+		if unread, err = s.sshUnread(ctx, conf); err != nil {
+			return err
+		}
 	}
-	unread := stale || s.due(sshPart, false)
-	// sshd may have read older files than those that count after the reload. If it has not,
-	// or there is no administrator any more, the reload changes nothing for him.
 	admitted := func() error {
 		_, err := s.adminCanLogIn(ctx)
 		if err == nil || !s.finished() {
@@ -209,6 +210,15 @@ func (s *Setup) reloadSSH(ctx context.Context, expect func(sshd.Config) error) e
 		return err
 	}
 	return s.nameClosed(s.checkSSHOpen(ctx))
+}
+
+// sshUnread reports whether the running sshd may not have read its files as they are now.
+// The times that sshStale looks at do not tell if somebody has copied a file with its time.
+func (s *Setup) sshUnread(ctx context.Context, conf sshd.Config) (bool, error) {
+	if reason, err := s.sshStale(ctx, conf); err != nil || reason != "" {
+		return true, err
+	}
+	return sshd.Touched(ctx, s.run, s.at("/"))
 }
 
 // sshStale says how one can see that the running sshd has not read its files as they are

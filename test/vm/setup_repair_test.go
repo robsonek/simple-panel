@@ -18,7 +18,22 @@ import (
 func TestSetupRepairsAFinishedServer(t *testing.T) {
 	freshInstall(t)
 	_, public := newKey(t, "admin")
-	mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	// A rule for a VPN is no decision about the ports of a panel that is not there yet.
+	aptGet(t, "update")
+	aptGet(t, "install", "ufw")
+	output(t, "/usr/sbin/ip", "link", "add", "vpn0", "type", "dummy")
+	output(t, "/usr/sbin/ufw", "allow", "22/tcp")
+	output(t, "/usr/sbin/ufw", "allow", "in", "on", "vpn0")
+	first := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	rules := output(t, "/usr/sbin/ufw", "show", "added")
+	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", "8443/tcp"} {
+		if !strings.Contains(rules, "\nufw allow "+port+" comment ") {
+			t.Errorf("the first setup has not opened port %s:\n%s", port, rules)
+		}
+	}
+	if !strings.Contains(string(first), "\nThe server is ready.\n") {
+		t.Errorf("the first setup:\n%s", first)
+	}
 	// The timers are part of the test. What they start would upgrade libc and with it start
 	// systemd again, at any moment.
 	for _, name := range []string{"apt-daily", "apt-daily-upgrade"} {
@@ -32,6 +47,17 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		output(t, "/usr/bin/systemctl", "stop", name+".service")
 	}
 	output(t, "/usr/bin/systemctl", "daemon-reload")
+	// Later it may be the way in that the owner has left.
+	output(t, "/usr/sbin/ufw", "delete", "allow", "8443/tcp")
+	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), `The firewall opens port 8443 only under conditions, because of your firewall rules: "ufw allow in on vpn0"`) {
+		t.Errorf("a later setup does not name the rule:\n%s", out)
+	}
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(rules, "8443") {
+		t.Errorf("a later setup has opened the panel for everybody:\n%s", rules)
+	}
+	output(t, "/usr/sbin/ufw", "delete", "allow", "in", "on", "vpn0")
+	output(t, "/usr/sbin/ip", "link", "delete", "vpn0")
+	mustRun(t, "setup", "--non-interactive")
 	const ready, except = "\nThe server is ready.\n", "\nThe server is ready, except for:\n"
 	ctl := func(args ...string) { t.Helper(); output(t, "/usr/bin/systemctl", args...) }
 	again := func(name string) string {
@@ -113,7 +139,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 			t.Errorf("the setup does not say %q", want)
 		}
 	}
-	if rules := output(t, "/usr/sbin/iptables", "-S", "ufw-user-input"); !strings.Contains(rules, "--dport 8443 -j ACCEPT") {
+	if rules = output(t, "/usr/sbin/iptables", "-S", "ufw-user-input"); !strings.Contains(rules, "--dport 8443 -j ACCEPT") {
 		t.Errorf("the rule is not in the kernel:\n%s", rules)
 	}
 
@@ -162,6 +188,33 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	}
 	again("without Match blocks")
 
+	// Files with their old times, as after "cp -p", that would keep the administrator out.
+	const drop, dropIn = "/etc/ssh/sshd_config.d", "/etc/ssh/sshd_config.d/00-simple-panel.conf"
+	present, err := os.ReadFile(dropIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{blocks: "AllowUsers somebody-else\n", dropIn: "# of an older version\n" + string(present)} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{blocks, dropIn, drop} {
+		earlier := time.Now().Add(-24 * time.Hour)
+		if err := os.Chtimes(path, earlier, earlier); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reloaded := property(t, "ssh.service", "StateChangeTimestamp")
+	kept, err := simplePanel("setup", "--non-interactive")
+	if err == nil || !strings.Contains(kept, `Change it to "AllowUsers somebody-else admin"`) || property(t, "ssh.service", "StateChangeTimestamp") != reloaded {
+		t.Errorf("files that keep the administrator out: %v, reloaded %v before, %v after\n%s", err, reloaded, property(t, "ssh.service", "StateChangeTimestamp"), kept)
+	}
+	if err := os.Remove(blocks); err != nil {
+		t.Fatal(err)
+	}
+	again("without AllowUsers")
+
 	// What the owner has changed stays, and is named. The steps after it still come.
 	write := func(path, content string) {
 		t.Helper()
@@ -180,7 +233,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	ctl("disable", "--now", "cron.service")
 	ctl("stop", "fail2ban.service", serveSock, serveUnit)
 	began := time.Now()
-	out, err := simplePanel("setup", "--non-interactive")
+	out, err = simplePanel("setup", "--non-interactive")
 	if err != nil || !strings.Contains(out, except) {
 		t.Errorf("changes of the owner: %v\n%s", err, out)
 	}

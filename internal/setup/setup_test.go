@@ -923,7 +923,8 @@ func TestLaterSetupTurnsTheFirewallOnOnlyIfSSHCertainlyStaysOpen(t *testing.T) {
 		// An application.
 		{"ufw deny OpenSSH", "", false, "run: ufw delete deny OpenSSH"},
 		{"ufw reject OpenSSH", "", false, "run: ufw delete reject OpenSSH"},
-		{"ufw deny OpenSSH", office, false, "ufw prepend allow from " + office},
+		{"ufw deny OpenSSH", office, false, "run: ufw delete deny OpenSSH"},
+		{"ufw deny OpenSSH\nufw allow 22/tcp", office, false, "ufw prepend allow from " + office},
 		{"ufw deny 'My SSH'", "", false, "run: ufw delete deny 'My SSH'"},
 		{"ufw deny OpenSSH\nufw allow 22/tcp", "", false, "run: ufw delete deny OpenSSH"},
 		{"ufw allow 22/tcp\nufw deny OpenSSH", "", true, ""},
@@ -937,7 +938,9 @@ func TestLaterSetupTurnsTheFirewallOnOnlyIfSSHCertainlyStaysOpen(t *testing.T) {
 		{"ufw allow 22/tcp\nufw deny 20:30/tcp", "", true, ""},
 		{"ufw deny to any", "", false, "run: ufw delete deny to any"},
 		// Some addresses.
-		{stranger, "", false, "run: ufw delete deny from 203.0.113.0/24"},
+		{stranger, "", false, "If you can log in with them, run: ufw enable. To look"}, // and not to remove it
+		{stranger + "\nufw deny in on eth0", "", false, "run: ufw delete deny in on eth0"},
+		{stranger + "\n" + strings.TrimSpace(officeRule), "", false, "run: ufw allow 22/tcp"},
 		{stranger, office, true, ""},
 		{stranger, "203.0.113.9", false, "do not let that address in"},
 		{"ufw allow 22/tcp\n" + stranger, "", true, ""},
@@ -981,6 +984,9 @@ func TestLaterSetupTurnsTheFirewallOnOnlyIfSSHCertainlyStaysOpen(t *testing.T) {
 					if !strings.Contains(err.Error(), want) {
 						t.Errorf("no %q in %v", want, err)
 					}
+				}
+				if strings.Contains(err.Error(), "delete deny from") {
+					t.Errorf("advises to let an attacker in: %v", err)
 				}
 				if strings.Contains(err.Error(), "\n  - the firewall is off") {
 					t.Errorf("said again: %v", err)
@@ -1123,6 +1129,7 @@ func TestLaterSetupLeavesAnSSHServerAloneThatItDoesNotKnow(t *testing.T) {
 // The packages that provide a cron daemon exclude each other, and the pages of the panel
 // look at the service of the package cron.
 func TestAnotherCronDaemon(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"cronie", "systemd-cron", "bcron"} {
 		want := "the package " + name + " is installed instead"
 		h := newHost(t)
