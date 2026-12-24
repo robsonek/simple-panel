@@ -321,6 +321,48 @@ func TestRestore(t *testing.T) {
 }
 
 // Whatever fails, and wherever it is cut off, the site is as it was afterwards.
+// Until there is a new backup, the newest one is that of the state which was given up.
+func TestARestoredSiteIsBackedUp(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.backUp(t)
+	site := domain(t, "a.test")
+	started := func() int {
+		n := 0
+		for _, line := range s.lines() {
+			if strings.HasPrefix(line, systemdRun) && strings.Contains(line, " --no-block ") && strings.HasSuffix(line, " backup run --site=a.test") {
+				n++
+			}
+		}
+		s.reset()
+		return n
+	}
+	s.reset()
+	s.mustRestore(t, RestoreOptions{Site: site})
+	if n := started(); n != 1 {
+		t.Errorf("%d backups were started", n)
+	}
+	s.fail["backup run --site=a.test"] = "no room"
+	var said []string
+	if err := s.Restore(t.Context(), RestoreOptions{Site: site}, func(line string) { said = append(said, line) }); err != nil {
+		t.Errorf("the restore fails with its backup: %v", err)
+	}
+	if text := strings.Join(said, "\n"); !strings.Contains(text, "the site was restored, but no backup") || !strings.Contains(text, "sudo simple-panel backup run --site a.test") {
+		t.Errorf("said %s", text)
+	}
+	delete(s.fail, "backup run --site=a.test")
+	// This would be one for each site at the same time, and they are as in their newest backup.
+	if err := s.DeleteSite(t.Context(), site, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.reset()
+	if _, err := s.RestoreAll(t.Context(), "", quiet); err != nil {
+		t.Fatal(err)
+	}
+	if n := started(); n != 0 {
+		t.Errorf("%d backups were started for all sites", n)
+	}
+}
+
 // The page recommends that to whoever must not lose what visitors do during a restore.
 func TestADisabledSiteCanBeRestored(t *testing.T) {
 	s, _, m := backupServer(t)

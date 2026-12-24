@@ -155,6 +155,8 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd --f
 
 After a restore, "the newest one" is still the last ordinary backup, and not the one of the state that the restore has replaced. The command says so. To go back to that state, give its ID.
 
+Once a site was restored, a backup of it as it is now begins by itself in the background. When that has ended, "the newest one" is this state, also for `backup restore --all` on a new server. If it fails, for example because the disk is full, the restore has succeeded nevertheless, and the page **Backups** shows the reason. `backup restore --all` leaves this to the next backup of all sites.
+
 ### A site that was deleted
 
 The panel makes a last backup before it deletes a site, and does not delete it if that fails. What the site writes after that backup has begun, until the site is stopped, may not be in it; with a large site and a slow line, that can be an hour. Until that backup expires, this brings the site back with its settings, databases, cron jobs and SSH keys:

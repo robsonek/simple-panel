@@ -442,6 +442,10 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 			// free, unlike the rest of what creates a site.
 			defer a.certifyRestored(ctx, o.Site, p)
 		}
+		// One that is back for "all" is as in its newest backup already.
+		if err == nil && !o.OnlyMissing {
+			a.backUpRestored(ctx, o.Site, p)
+		}
 	} else if a.restoreIsOpen(o.Site) {
 		// The record is about that one.
 		return nothingRestored(err)
@@ -457,6 +461,23 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 	}
 	a.recordRestore(o.Site, state)
 	return err
+}
+
+// backUpRestored starts a backup of a site that was just restored. Until there is one, its newest
+// backup is that of the state which was given up, or that of its deletion. The backup waits for the
+// lock of the site, and nobody waits for the backup: it can take as long as the restore.
+func (a *Agent) backUpRestored(ctx context.Context, domain ident.Domain, p rpc.Progress) {
+	unit := backupUnit("backup", domain)
+	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit})
+	if err == nil && !jobRuns(shown[unit]) { // one that runs waits for the same lock
+		err = a.startCommand(ctx, unit, false, p, background, "backup", "run", "--site="+domain.String())
+	}
+	if err != nil {
+		slog.Error("no backup of a restored site", "site", domain.String(), "error", err)
+		p("Warning: the site was restored, but no backup of it as it is now could be started: " + plain(withStderr(err)) + ". Make one yourself: sudo simple-panel backup run --site " + domain.String())
+		return
+	}
+	p("A backup of the site as it is now goes on in the background. The page Backups shows how that went")
 }
 
 // certifyRestored gets a certificate for a site that was created from a backup, unless that had
