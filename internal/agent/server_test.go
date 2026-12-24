@@ -404,6 +404,10 @@ func TestRebootServer(t *testing.T) {
 			s.running[sshService] = false
 			s.write("/proc/650/cgroup", "0::/system.slice/ssh.service\n")
 		}, rpc.CodeConflict, "Do not end or restart the SSH server now"},
+		"an SSH server that systemd has lost, and that is masked": {"one", func(s *sshServer) {
+			s.running[sshService], s.shown[sshService] = false, "LoadState=masked\n"
+			s.write("/proc/650/cgroup", "0::/system.slice/ssh.service\n")
+		}, rpc.CodeConflict, "sudo systemctl unmask ssh.service && sudo systemctl enable ssh.service && sudo systemctl reboot"},
 		"no SSH server": {"one", func(s *sshServer) {
 			s.running[sshService] = false
 			s.write("/proc/net/tcp", "")

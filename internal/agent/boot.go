@@ -95,7 +95,7 @@ func (a *Agent) comesBack(ctx context.Context) error {
 	running := func(unit string) bool {
 		return slices.Contains([]string{"active", "reloading"}, b.shown[unit]["ActiveState"])
 	}
-	provider := sshService
+	provider, lost := sshService, false
 	switch {
 	case running(sshSocket):
 		provider = sshSocket // which starts the service for the first connection
@@ -109,26 +109,30 @@ func (a *Agent) comesBack(ctx context.Context) error {
 			return unknown(err)
 		}
 		for _, p := range processes {
-			// If ssh.service was turned off, masked and turned on again, systemd 257 takes it for
-			// ended, although it goes on. When it really ends then, systemd itself can crash, so
-			// nobody may be told to end it. A restart of the server puts this right.
-			if group, _ := os.ReadFile(a.at(filepath.Join("/proc", p.PID, "cgroup"))); strings.Contains(string(group), "/"+sshService) {
-				return rpc.Conflict("the server was not restarted, because systemd takes ssh.service for ended, although it still lets you in, so it cannot be told whether everything is as it should be. That can happen after somebody has turned it off and on again. " +
-					"Do not end or restart the SSH server now: systemd can crash then. Restarting the whole server puts it right. Look first whether \"systemctl is-enabled ssh.service\" says enabled, and then run on the server: sudo systemctl reboot")
-			}
+			group, _ := os.ReadFile(a.at(filepath.Join("/proc", p.PID, "cgroup")))
+			lost = lost || strings.Contains(string(group), "/"+sshService)
 		}
-		if len(processes) > 0 {
+		if !lost && len(processes) > 0 {
 			return refused(fmt.Sprintf("the SSH server that lets you in now (PID %s) was not started by systemd. Run on the server: sudo systemctl enable --now ssh.service. If that fails, the other one may have its port", processes[0].PID), ssh)
 		}
-		return refused("no SSH server runs. To start it, run on the server: sudo systemctl enable --now ssh.service", ssh)
+		if !lost {
+			return refused("no SSH server runs. To start it, run on the server: sudo systemctl enable --now ssh.service", ssh)
+		}
 	}
 	why, need := b.starts(provider)
 	if why != "" && b.shown[provider]["LoadState"] == "masked" {
-		// Not only turned on again, see above.
+		// Not only turned on again, see below.
 		return refused(fmt.Sprintf("%[1]s is turned off for good. To turn it on and restart the server, run there: sudo systemctl unmask %[1]s && sudo systemctl enable %[1]s && sudo systemctl reboot", provider), ssh)
 	}
 	if why != "" {
 		return refused(why, ssh)
+	}
+	if lost {
+		// After ssh.service was turned off and on again, or masked, systemd 257 can take it for
+		// ended, although it goes on. If it really ends then, systemd itself can crash, so nobody may
+		// be told to end it. A restart of the server puts this right.
+		return rpc.Conflict("the server was not restarted, because systemd takes ssh.service for ended, although it still lets you in, so it cannot be told whether everything is as it should be. That can happen after somebody has turned it off and on again. " +
+			"Do not end or restart the SSH server now: systemd can crash then. Restarting the whole server puts it right. ssh.service is enabled, so it starts again. Run on the server: sudo systemctl reboot")
 	}
 	needs = append(needs, need...)
 	if ok, err := a.exists(sshNotToBeRun); err != nil {

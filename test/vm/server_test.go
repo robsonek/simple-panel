@@ -661,29 +661,6 @@ func checkRefusedReboots(t *testing.T, b *browser) {
 	refused("nginx is turned off", "sudo systemctl enable nginx.service")
 	wantPage(t, "server page", b.get(t, "/server"), "It does not start again with the server")
 	output(t, "/usr/bin/systemctl", "enable", "nginx.service")
-	// Its sessions go on, and nobody could come back.
-	output(t, "/usr/bin/systemctl", "disable", "ssh.service")
-	refused("SSH is turned off", "sudo systemctl enable ssh.service")
-	output(t, "/usr/bin/systemctl", "enable", "ssh.service")
-	output(t, "/usr/bin/systemctl", "mask", "ssh.service")
-	refused("SSH is masked", "sudo systemctl unmask ssh.service && sudo systemctl enable ssh.service && sudo systemctl reboot")
-	output(t, "/usr/bin/systemctl", "unmask", "ssh.service")
-	if state := property(t, "ssh.service", "ActiveState"); state != "active" {
-		t.Fatalf("systemd takes ssh.service for %s", state)
-	}
-	was := strings.TrimSpace(output(t, "/usr/bin/systemctl", "get-default"))
-	output(t, "/usr/bin/systemctl", "set-default", "rescue.target")
-	refused("another target", "systemctl get-default")
-	output(t, "/usr/bin/systemctl", "set-default", was)
-	network := ""
-	for _, unit := range []string{"systemd-networkd.service", "networking.service"} {
-		if property(t, unit, "ActiveState") == "active" {
-			network = unit
-		}
-	}
-	output(t, "/usr/bin/systemctl", "mask", network)
-	refused("the network is masked", "sudo systemctl unmask "+network)
-	output(t, "/usr/bin/systemctl", "unmask", network)
 	const broken = "/etc/simple-panel/nginx/sites/zz-broken.conf"
 	if err := os.WriteFile(broken, []byte("nonsense;\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -691,6 +668,52 @@ func checkRefusedReboots(t *testing.T, b *browser) {
 	refused("a broken file", "nginx would not start again")
 	if err := os.Remove(broken); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// checkComesBack turns off what lets the owner in. It is the last thing that this server sees: after
+// some of this, systemd takes the running ssh.service for ended, and can crash when it really ends.
+func checkComesBack(t *testing.T) {
+	t.Helper()
+	// The agent sees this mount as well, and does not have to wait for another quarter of an hour.
+	uptime := t.TempDir() + "/uptime"
+	if err := os.WriteFile(uptime, []byte("5000.00 1.00\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/mount", "--bind", uptime, "/proc/uptime")
+	refused := func(what, says string) {
+		t.Helper()
+		if _, err := call[struct{}](t, api.OpServerReboot, api.ServerReboot{Boot: bootID(t)}); err == nil || !strings.Contains(err.Error(), says) {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	systemctl := func(args ...string) { t.Helper(); output(t, "/usr/bin/systemctl", args...) }
+
+	was := strings.TrimSpace(output(t, "/usr/bin/systemctl", "get-default"))
+	systemctl("set-default", "rescue.target")
+	refused("another target", "systemctl get-default")
+	systemctl("set-default", was)
+	network := ""
+	for _, unit := range []string{"systemd-networkd.service", "networking.service"} {
+		if property(t, unit, "ActiveState") == "active" {
+			network = unit
+		}
+	}
+	systemctl("mask", network)
+	refused("the network is masked", "sudo systemctl unmask "+network)
+	systemctl("unmask", network)
+
+	// Sessions go on without it, and nobody could come back.
+	systemctl("disable", "ssh.service")
+	refused("SSH is turned off", "sudo systemctl enable ssh.service")
+	systemctl("mask", "ssh.service")
+	refused("SSH is masked", "sudo systemctl unmask ssh.service && sudo systemctl enable ssh.service && sudo systemctl reboot")
+	systemctl("unmask", "ssh.service")
+	systemctl("enable", "ssh.service")
+	if state := property(t, "ssh.service", "ActiveState"); state == "active" {
+		t.Log("systemd still knows that ssh.service runs")
+	} else {
+		refused("SSH that systemd takes for "+state, "Do not end or restart the SSH server now")
 	}
 }
 
@@ -767,4 +790,5 @@ func serverAfterReboot(t *testing.T, state serverState) {
 	if _, err := call[struct{}](t, api.OpServerReboot, api.ServerReboot{Boot: bootID(t)}); err == nil || !strings.Contains(err.Error(), "has only been running for") {
 		t.Errorf("at once again: %v", err)
 	}
+	checkComesBack(t)
 }
