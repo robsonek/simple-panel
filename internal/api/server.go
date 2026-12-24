@@ -27,8 +27,8 @@ const (
 	// OpUpdatesList takes an empty object and returns an UpdatesList.
 	OpUpdatesList = "updates.list"
 
-	// OpUpdatesInstall takes an UpdatesInstall and installs what is pending then. It is one
-	// of GoingOn: the packages can restart the agent and the panel.
+	// OpUpdatesInstall takes an UpdatesInstall. It is one of GoingOn: the packages can restart
+	// the agent and the panel.
 	OpUpdatesInstall = "updates.install"
 
 	// OpUpdatesMode takes an UpdatesMode.
@@ -216,11 +216,16 @@ type UpdatesRun struct {
 	Updates []Update // that it was about
 }
 
-// UpdatesInstall asks for the installation of what is pending from these sources.
+// UpdatesInstall asks for the installation of those updates that somebody has seen. Without
+// Sources it only finishes what dpkg has begun, see UpdatesList.Unfinished.
 type UpdatesInstall struct {
 	// ID tells one installation from another, see GoingOn.
-	ID      string
+	ID string
+	// Sources are those whose updates are installed.
 	Sources []string
+	// Listed are all updates that were on the page. Whatever is pending since then is not
+	// installed.
+	Listed []Update
 }
 
 // Check returns what is wrong with r.
@@ -233,7 +238,7 @@ func (r UpdatesInstall) Check() error {
 			return errors.New("the ID of the installation has other characters than letters and digits")
 		}
 	}
-	if len(r.Sources) == 0 {
+	if (len(r.Sources) == 0) != (len(r.Listed) == 0) {
 		return errors.New("it is missing what is to be updated")
 	}
 	for i, source := range r.Sources {

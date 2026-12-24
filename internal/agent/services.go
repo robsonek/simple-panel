@@ -224,20 +224,34 @@ func (a *Agent) longWork(ctx context.Context) (string, error) {
 			return "packages are being installed or removed", nil
 		}
 	}
-	// Commands that somebody runs in a terminal have a lock, but no unit.
-	for lock, says := range map[string]string{runLock: "a backup is running", SetupLock: "a command of the panel is changing the server"} {
-		if held, err := a.isHeld(lock); err != nil {
-			return "", err
-		} else if held {
-			return says, nil
-		}
+	if running, err := a.updatesRunning(ctx); err != nil {
+		return "", err
+	} else if running {
+		return "updates are being installed", nil
+	}
+	if held, err := a.isHeld(SetupLock); err != nil {
+		return "", err
+	} else if held {
+		return "a command of the panel is changing the server", nil
+	}
+	return a.backupWork(ctx)
+}
+
+// backupWork says which backup or restore is running, or returns "". Those that somebody has
+// started in a terminal have no unit, but locks.
+func (a *Agent) backupWork(ctx context.Context) (string, error) {
+	const all = "a backup is running"
+	if held, err := a.isHeld(runLock); err != nil {
+		return "", err
+	} else if held {
+		return all, nil
 	}
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return "", err
 	}
-	units := []string{backupService, updatesUnit}
-	names := map[string]string{backupService: "a backup is running", updatesUnit: "updates are being installed"}
+	units := []string{backupService}
+	names := map[string]string{backupService: all}
 	for _, acct := range accts.Users {
 		j, err := a.loadJournal(acct.Domain)
 		if err != nil {

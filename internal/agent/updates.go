@@ -66,13 +66,14 @@ type packageManager struct {
 	refresh       func(context.Context, sysrun.Runner, []apt.Repo) ([]apt.Problem, error)
 	pending       func(context.Context, sysrun.Runner, []apt.Repo) (apt.Pending, error)
 	unfinished    func(context.Context, sysrun.Runner) ([]string, error)
-	upgrade       func(context.Context, sysrun.Runner, rpc.Progress, []apt.Update, func([]string) error) error
+	finish        func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+	upgrade       func(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, listed []apt.Update, remember func([]string) error) error
 	markAutomatic func(context.Context, sysrun.Runner, []string) error
 	altered       func(apt.Repo) (string, error)
 }
 
 func realPackages() packageManager {
-	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered}
+	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Finish, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered}
 }
 
 // updatesRecord is what the agent remembers about the lists of packages.
@@ -88,7 +89,8 @@ type updatesRecord struct {
 // updatesRun is an installation, in updatesRunFile.
 type updatesRun struct {
 	ID       string
-	Sources  []string
+	Sources  []string     // none: it only finishes what dpkg has begun
+	Listed   []apt.Update // see api.UpdatesInstall
 	Began    time.Time
 	Attempts int
 	Ended    time.Time // zero if it goes on or was cut off
@@ -451,7 +453,13 @@ func (a *Agent) installUpdates(ctx context.Context, req api.UpdatesInstall, p rp
 		if run != nil && run.Ended.IsZero() {
 			left = run.Automatic
 		}
+		if err := a.oncePer("an installation of updates was begun", maxInstallations, ". Until then, run on the server: sudo apt upgrade"); err != nil {
+			return none, err
+		}
 		run = &updatesRun{ID: req.ID, Sources: req.Sources, Began: a.now().UTC(), Automatic: left}
+		for _, u := range req.Listed {
+			run.Listed = append(run.Listed, apt.Update(u))
+		}
 		if err := a.ensureDir(updatesDir, 0o700, 0, 0); err != nil {
 			return none, err
 		}
@@ -578,7 +586,7 @@ func (a *Agent) RunUpdates(ctx context.Context, id string, p rpc.Progress) error
 }
 
 func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progress) error {
-	repos, _, err := a.updateRepos()
+	repos, manual, err := a.updateRepos()
 	if err != nil {
 		return err
 	}
@@ -588,38 +596,62 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 		}
 		run.Automatic = nil
 	}
-	p("Updating package lists")
-	record, err := a.loadUpdates()
-	if err != nil {
-		return err
-	}
-	if err := a.refreshUpdates(ctx, repos, record); err != nil {
-		return err
-	}
-	if record, err = a.loadUpdates(); err != nil {
-		return err
-	}
-	for _, problem := range record.Problems {
-		p("Warning: " + problemText(problem) + ". Installing what the present list offers")
-	}
-	broken, err := a.packages.unfinished(ctx, a.run)
-	if err != nil {
-		return err
-	}
-	if len(broken) > 0 {
-		p("Finishing what an earlier installation has left: " + strings.Join(broken, ", "))
-		if err := a.repair(ctx, a.run, p, broken...); err != nil {
-			return fmt.Errorf("an earlier installation cannot be finished: %w", err)
+	if len(run.Sources) > 0 {
+		p("Updating package lists")
+		record, err := a.loadUpdates()
+		if err != nil {
+			return err
 		}
+		if err := a.refreshUpdates(ctx, repos, record); err != nil {
+			return err
+		}
+		if record, err = a.loadUpdates(); err != nil {
+			return err
+		}
+		for _, problem := range record.Problems {
+			p("Warning: " + problemText(problem) + ". Installing what the present list offers")
+		}
+	}
+	if err := a.finishPackages(ctx, p); err != nil {
+		return err
+	}
+	if len(run.Sources) == 0 {
+		p("No package is only half installed any more")
+		return nil
 	}
 	pending, err := a.packages.pending(ctx, a.run, repos)
 	if err != nil {
 		return err
 	}
-	chosen := slices.DeleteFunc(pending.Updates, func(u apt.Update) bool { return !slices.Contains(run.Sources, u.Source) })
-	if !slices.ContainsFunc(chosen, func(u apt.Update) bool { return u.From != "" }) {
+	var chosen, since []apt.Update
+	for _, u := range pending.Updates {
+		switch {
+		case !slices.Contains(run.Sources, u.Source):
+		case slices.Contains(run.Listed, u):
+			chosen = append(chosen, u)
+		default:
+			since = append(since, u)
+		}
+	}
+	upgrades := func(updates []apt.Update) bool {
+		return slices.ContainsFunc(updates, func(u apt.Update) bool { return u.From != "" })
+	}
+	const again = "Look at the list on the page Server again"
+	switch {
+	case !upgrades(chosen) && upgrades(since):
+		return rpc.Conflict("Nothing was installed, because the list of updates has changed since it was shown. There is now: " + versions(since) + ". " + again)
+	case !upgrades(chosen):
 		p("Nothing is left to install")
 		return nil
+	case len(since) > 0:
+		p("Not installed now, because they came after the list was shown: " + versions(since))
+	}
+	var names []string
+	for _, u := range chosen {
+		names = append(names, u.Name)
+	}
+	if err := a.sparesMariaDB(ctx, names...); err != nil {
+		return err
 	}
 	run.Updates = chosen
 	if err := a.saveUpdatesRun(run); err != nil {
@@ -632,16 +664,68 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 			p(fmt.Sprintf("Update: %s from %s to %s", u.Name, u.From, u.To))
 		}
 	}
-	err = a.packages.upgrade(ctx, a.run, p, chosen, func(automatic []string) error {
+	// Some of them may need others. Those come too if they were on the page, unless the owner lets
+	// them wait: nobody has said that then.
+	listed := slices.DeleteFunc(slices.Clone(run.Listed), func(u apt.Update) bool {
+		return u.From != "" && !slices.Contains(run.Sources, u.Source) && (u.Source == apt.SourceOther || slices.Contains(manual, u.Source))
+	})
+	err = a.packages.upgrade(ctx, a.run, p, chosen, listed, func(automatic []string) error {
 		run.Automatic = automatic
 		return a.saveUpdatesRun(run)
 	})
+	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
+		return rpc.Conflict("Nothing was installed, because these updates need others that were not chosen: " + versions(more.Updates) + ". " + again + ", and install them together")
+	}
 	if err != nil {
 		return err
 	}
 	run.Automatic = nil
 	p("All of them are installed. Services that still use a replaced file are restarted within the next minutes")
 	return nil
+}
+
+// finishPackages finishes what dpkg has only partly.
+func (a *Agent) finishPackages(ctx context.Context, p rpc.Progress) error {
+	broken, err := a.packages.unfinished(ctx, a.run)
+	if err != nil || len(broken) == 0 {
+		return err
+	}
+	if err := a.sparesMariaDB(ctx, broken...); err != nil {
+		return err
+	}
+	p("Finishing what an earlier installation has left: " + strings.Join(broken, ", "))
+	err = a.packages.finish(ctx, a.run, p, broken...)
+	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
+		return rpc.Conflict("An earlier installation was not finished, because that needs updates that nobody has chosen: " + versions(more.Updates) + ". To install them with it, run on the server: sudo apt --fix-broken install")
+	}
+	if err != nil {
+		return fmt.Errorf("an earlier installation cannot be finished: %w", err)
+	}
+	return nil
+}
+
+// sparesMariaDB returns an error if work on these packages restarts MariaDB in the middle of a backup
+// or a restore.
+func (a *Agent) sparesMariaDB(ctx context.Context, packages ...string) error {
+	if !slices.ContainsFunc(packages, func(name string) bool { return strings.HasPrefix(name, "mariadb-") }) {
+		return nil
+	}
+	what, err := a.backupWork(ctx)
+	if err != nil {
+		return rpc.Failed("it cannot be told whether something needs MariaDB right now, so nothing was installed", err)
+	}
+	if what != "" {
+		return rpc.Conflict("Nothing was installed, because " + what + ", which needs MariaDB, and its packages restart it. Try again once that has ended, or install the others alone")
+	}
+	return nil
+}
+
+func versions(updates []apt.Update) string {
+	var list []string
+	for _, u := range updates {
+		list = append(list, u.Name+" "+u.To)
+	}
+	return strings.Join(list, ", ")
 }
 
 func problemText(problem api.SourceProblem) string {
@@ -664,6 +748,11 @@ func (a *Agent) setUpdatesMode(ctx context.Context, req api.UpdatesMode, p rpc.P
 	}
 	if !setup.Finished {
 		return none, rpc.Conflict("the setup of this server has not finished; run on the server: sudo simple-panel setup")
+	}
+	if !req.Auto {
+		if err := a.oncePer("updates were made to wait", maxModes, ""); err != nil {
+			return none, err
+		}
 	}
 	repos, manual, err := a.updateRepos()
 	if err != nil {
