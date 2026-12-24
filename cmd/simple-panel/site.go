@@ -8,6 +8,7 @@ import (
 
 	operations "github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/setup"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -46,6 +47,7 @@ func siteCommand(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		if err := operations.New(sysrun.Exec{}).DeleteSite(ctx, domain, o, printTo(stdout)); err != nil {
 			return reason(err)
 		}
+		setup.Audit(ctx, sysrun.Exec{}, stdout, "site.delete", domain.String())
 		fmt.Fprintf(stdout, "%s is not on this server any more. If the panel still lists it, delete it there as well.\n", domain)
 		return nil
 	})

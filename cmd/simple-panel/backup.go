@@ -17,6 +17,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/setup"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -125,11 +126,12 @@ func backupRetention(args []string, stdout io.Writer, flags *flag.FlagSet) (func
 	if err := parseFlags(flags, args); err != nil {
 		return nil, err
 	}
-	return alone(func(context.Context) error {
+	return alone(func(ctx context.Context) error {
 		if err := operations.New(sysrun.Exec{}).SetRetention(*days); err != nil {
 			return err
 		}
 		fmt.Fprintf(stdout, "Backups are kept for %d days. Older ones go after the next backup of everything.\n", *days)
+		setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.retention", fmt.Sprintf("%d days", *days))
 		return nil
 	}), nil
 }
@@ -195,7 +197,11 @@ func backupRestore(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 			return nil, errors.New("--all goes only with --from")
 		}
 		return func(ctx context.Context) error {
-			return operations.New(sysrun.Exec{}).RestoreAll(ctx, *place, printTo(stdout))
+			restored, err := operations.New(sysrun.Exec{}).RestoreAll(ctx, *place, printTo(stdout))
+			for _, site := range restored {
+				setup.Audit(context.WithoutCancel(ctx), sysrun.Exec{}, stdout, "backup.restore", site.String())
+			}
+			return err
 		}, nil
 	}
 	if *site == nil {
@@ -209,7 +215,13 @@ func backupRestore(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 	}
 	o.Site, o.Place = **site, *place
 	return func(ctx context.Context) error {
-		return operations.New(sysrun.Exec{}).Restore(ctx, o, printTo(stdout))
+		if err := operations.New(sysrun.Exec{}).Restore(ctx, o, printTo(stdout)); err != nil {
+			return err
+		}
+		if !o.NoWait { // the panel has asked for that one, and has its own entry
+			setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.restore", o.Site.String())
+		}
+		return nil
 	}, nil
 }
 
@@ -392,6 +404,7 @@ func (f *remoteFlags) setUp(ctx context.Context, a *operations.Agent, out io.Wri
 		return err
 	}
 	f.report(out, result)
+	setup.Audit(ctx, sysrun.Exec{}, out, "backup.setup", o.Config.Address())
 	return nil
 }
 

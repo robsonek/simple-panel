@@ -29,6 +29,8 @@ var (
 	ufwUnit      = service{unit: "ufw.service", without: "every port is open after the next start of the system", once: true}
 	sshUnit      = service{unit: sshService, without: "nobody can log in over SSH after the next start of the system", once: true}
 
+	backupTimer = service{unit: "simple-panel-backup.timer", without: "no site is backed up by itself"}
+
 	updateTimers = []service{
 		{unit: "apt-daily.timer", without: "the server does not look for security updates"},
 		{unit: "apt-daily-upgrade.timer", without: "the server does not install security updates"},

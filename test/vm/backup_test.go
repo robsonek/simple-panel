@@ -73,8 +73,13 @@ func prepareBackups(ctx context.Context) error {
 	if out, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "daemon-reload").CombinedOutput(); err != nil {
 		return fmt.Errorf("daemon-reload: %w: %s", err, out)
 	}
-	_, _, err := agent.New(sysrun.Exec{}).SetUpBackups(ctx, func(string) {})
-	return err
+	if _, err := agent.New(sysrun.Exec{}).SetUpBackups(ctx, func(string) {}); err != nil {
+		return err
+	}
+	if out, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "enable", "--now", backupTimer).CombinedOutput(); err != nil {
+		return fmt.Errorf("enable the timer: %w: %s", err, out)
+	}
+	return nil
 }
 
 // needBackups sets backups up, without which no site can be deleted. It also keeps

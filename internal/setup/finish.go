@@ -61,6 +61,7 @@ func (s *Setup) finish(ctx context.Context) error {
 	}
 	next := *s.record
 	next.Finished = true
+	next.ShownKey = keyID(s.recoveryKey)
 	return s.save(next)
 }
 
@@ -174,7 +175,8 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 		line("  Emergency password of %s, for the console of your provider:", s.record.AdminUser)
 		line("                 %s", emergency)
 	}
-	if s.recoveryKey != "" {
+	showsKey := keyID(s.recoveryKey) != s.record.ShownKey // also if a run that made it has failed
+	if showsKey {
 		line("\nBACKUPS")
 		line("  Every night, in /var/backups/simple-panel on this server, and kept for 14 days.")
 		line("  Recovery key:  %s", s.recoveryKey)
@@ -183,8 +185,13 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 		line("  Backups on this server do not help if its disk breaks. To have them elsewhere too, on S3 or SFTP, run:")
 		line("                 sudo simple-panel backup setup")
 	}
-	if gate != "" {
+	switch {
+	case gate != "" && showsKey:
 		line("\nThe passwords and the link are not stored in clear text. They and the recovery key are not shown again. Save them now.")
+	case gate != "":
+		line("\nThe passwords and the link are not stored in clear text and are not shown again. Save them now.")
+	case showsKey:
+		line("\nThe recovery key is not shown again. Save it now.")
 	}
 	if conf.Passwords() || conf.Root {
 		line("\nNEXT STEP")

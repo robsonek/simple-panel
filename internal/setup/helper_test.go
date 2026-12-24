@@ -27,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -128,10 +129,14 @@ type host struct {
 	crashes   int
 	strict    bool   // nginx reads the files of the panel when it gets its main one
 	broken    string // a service that ends as soon as it has started
+	newKey    string // the next recovery key, if not recoveryKey
 }
 
 // recoveryKey is that of the backups on this server.
 const recoveryKey = "RECOV-ERYKE-Y2345"
+
+// backupConfig is what a repository of restic needs.
+const backupConfig = "/var/backups/simple-panel/config"
 
 // killed is what panics when the setup is killed.
 type killed struct{}
@@ -226,15 +231,28 @@ func (h *host) start(root string) {
 		_, err := r.Run(ctx, sysrun.Cmd{Path: "/test/nginx-base"})
 		return err
 	}
-	h.backupsOn = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) (string, bool, error) {
+	h.backupsOn = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) (agent.LocalBackups, error) {
 		const path = "/etc/simple-panel/backup/local.key"
-		_, err := os.Stat(h.at(path))
-		if err != nil {
-			h.write(path, recoveryKey)
-			_, err = r.Run(ctx, sysrun.Cmd{Path: "/test/backups"})
-			return recoveryKey, true, err
+		var local agent.LocalBackups
+		known := h.optional(path) != ""
+		if !known {
+			h.write(path, cmp.Or(h.newKey, recoveryKey))
 		}
-		return recoveryKey, false, nil
+		local.Key = h.read(path)
+		if h.optional(backupConfig) == "" {
+			if _, err := r.Run(ctx, sysrun.Cmd{Path: "/test/backups"}); err != nil {
+				return local, err
+			}
+			h.write(backupConfig, "a repository")
+			local.Lost = known
+		}
+		return local, nil
+	}
+	h.backupsWork = func(context.Context, sysrun.Runner) error {
+		if h.optional(backupConfig) != "a repository" {
+			return errors.New("the config file is damaged")
+		}
+		return nil
 	}
 	h.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error { return change() }
 	h.nameOwner = func(_ sysrun.Runner, name ident.Domain) (string, error) { return h.owned[name.String()], nil }

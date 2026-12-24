@@ -40,7 +40,7 @@ func (s *Setup) result(ctx context.Context) ([]string, error) {
 	var problems []string
 	for _, check := range []func(context.Context) ([]string, error){
 		s.resultPackages, s.resultFirewall, s.resultAdmin, s.resultSSH, s.resultUpdates,
-		s.resultWeb, s.resultPHP, s.resultMariaDB, s.resultPanel, s.resultFail2ban,
+		s.resultWeb, s.resultPHP, s.resultMariaDB, s.resultBackups, s.resultPanel, s.resultFail2ban,
 	} {
 		found, err := check(ctx)
 		if err != nil {
@@ -370,6 +370,20 @@ func (s *Setup) resultMariaDB(ctx context.Context) ([]string, error) {
 	}
 	if err := s.askMariaDB(ctx); err != nil {
 		problems = append(problems, "MariaDB does not answer: "+err.Error())
+	}
+	return problems, nil
+}
+
+func (s *Setup) resultBackups(ctx context.Context) ([]string, error) {
+	problems, err := s.unitProblems(ctx, backupTimer)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.backupsWork(ctx, s.run); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		problems = append(problems, "the backups on this server cannot be used, so no site can be deleted or restored in the panel: "+err.Error())
 	}
 	return problems, nil
 }

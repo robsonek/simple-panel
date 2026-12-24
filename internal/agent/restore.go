@@ -1168,12 +1168,13 @@ func (a *Agent) finishRestores(ctx context.Context) error {
 }
 
 // RestoreAll restores every site that has a backup in a place and is not on this
-// server. Sites that were deleted on purpose stay away.
-func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) error {
+// server, and returns those that are back now, also with an error. Sites that were deleted on
+// purpose stay away.
+func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (restored []ident.Domain, err error) {
 	snaps, silent := a.Snapshots(ctx, nil, place)
 	if silent != nil {
 		if len(snaps) == 0 {
-			return silent
+			return nil, silent
 		}
 		p("Warning: " + plain(silent) + ". Sites and newer backups may be missing below")
 	}
@@ -1185,11 +1186,10 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) er
 	}
 	here, err := a.siteDomains()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var failed []string
 	var reasons []error
-	restored := 0
 	for _, host := range slices.Sorted(maps.Keys(last)) {
 		domain := last[host].Site
 		p("")
@@ -1204,17 +1204,17 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) er
 		p(host + ":")
 		if err := a.Restore(ctx, RestoreOptions{Site: domain, Place: last[host].Place}, p); err != nil {
 			if ctx.Err() != nil {
-				return err
+				return restored, err
 			}
 			p("Failed: " + plain(err))
 			failed = append(failed, host)
 			reasons = append(reasons, err)
 			continue
 		}
-		restored++
+		restored = append(restored, domain)
 	}
 	p("")
-	p(fmt.Sprintf("%d sites were restored", restored))
+	p(fmt.Sprintf("%d sites were restored", len(restored)))
 	var problems []string
 	if len(failed) > 0 {
 		problems = append(problems, fmt.Sprintf("these sites were not restored: %s. The first reason: %s", strings.Join(failed, ", "), plain(reasons[0])))
@@ -1223,7 +1223,7 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) er
 		problems = append(problems, "not every place has answered, so sites may be missing. Run this again once it does: "+plain(silent))
 	}
 	if len(problems) > 0 {
-		return errors.New(strings.Join(problems, "\n"))
+		return restored, errors.New(strings.Join(problems, "\n"))
 	}
-	return nil
+	return restored, nil
 }

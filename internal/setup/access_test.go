@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/robsonek/simple-panel/internal/agent"
 )
 
 func TestParseNetworks(t *testing.T) {
@@ -75,6 +77,14 @@ func TestTheAuditLogHasWhatRootDoes(t *testing.T) {
 		}
 	}
 	if want := []string{"gate.allow 192.0.2.7/32 2001:db8::/32", "gate.allow everybody", "gate.password panel", "server.setup"}; !slices.Equal(h.audited, want) {
+		t.Errorf("%q, want %q", h.audited, want)
+	}
+	// Commands of other packages. There is no log before the panel has run.
+	h.audited = nil
+	h.auditIfThere(t.Context(), "backup.restore", "a.example")
+	h.write(agent.PanelDatabase, "")
+	h.auditIfThere(t.Context(), "backup.restore", "b.example")
+	if want := []string{"backup.restore b.example"}; !slices.Equal(h.audited, want) {
 		t.Errorf("%q, want %q", h.audited, want)
 	}
 	// Without the log the change counts nevertheless.

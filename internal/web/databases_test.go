@@ -344,7 +344,7 @@ func TestAnUnfinishedDatabaseSaysSo(t *testing.T) {
 	p.mu.Lock()
 	p.list["a.example"][0].Unfinished, p.list["a.example"][0].Missing = false, true
 	p.mu.Unlock()
-	wantText(t, "missing", p.get(path), "Missing", "A new password creates it again, empty", "takes effect at once")
+	wantText(t, "missing", p.get(path), "Missing", "A new password creates it again, empty", "it comes back from a backup", "takes effect at once")
 	p.mu.Lock()
 	p.silent = true
 	p.mu.Unlock()

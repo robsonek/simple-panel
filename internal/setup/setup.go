@@ -67,6 +67,9 @@ type record struct {
 	// Unfinished are parts whose files a later run has changed, but whose services may
 	// not have read them. See mark.
 	Unfinished []string `json:",omitempty"`
+	// ShownKey tells which recovery key somebody has seen, see keyID. A run that has made
+	// one can fail before it shows it, and then a later one has to.
+	ShownKey string `json:",omitempty"`
 }
 
 // replacedKey is a key that an earlier run has let in, or was about to.
@@ -116,9 +119,10 @@ type Setup struct {
 	greeting    func(ctx context.Context, address string) (string, error)
 	getenv      func(string) string
 	self        int // the PID of this process
-	backupsOn   func(context.Context, sysrun.Runner, rpc.Progress) (key string, created bool, err error)
+	backupsOn   func(context.Context, sysrun.Runner, rpc.Progress) (agent.LocalBackups, error)
+	backupsWork func(context.Context, sysrun.Runner) error
 
-	recoveryKey string // to be shown at the end, or ""
+	recoveryKey string // of the backups on this server
 }
 
 // New returns a Setup that starts programs with r and tells the user on out what
@@ -141,9 +145,10 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		greeting: sshd.Greeting,
 		getenv:   os.Getenv,
 		self:     os.Getpid(),
-		backupsOn: func(ctx context.Context, r sysrun.Runner, p rpc.Progress) (string, bool, error) {
+		backupsOn: func(ctx context.Context, r sysrun.Runner, p rpc.Progress) (agent.LocalBackups, error) {
 			return agent.New(r).SetUpBackups(ctx, p)
 		},
+		backupsWork: func(ctx context.Context, r sysrun.Runner) error { return agent.New(r).CheckLocalBackups(ctx) },
 	}
 	s.request, s.behindGate = s.requestPanel, s.requestSocket
 	s.steps = []step{
@@ -246,6 +251,9 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 		return err
 	}
 	next := record{Answers: answers}
+	if old != nil {
+		next.ShownKey = old.ShownKey
+	}
 	if old != nil && old.AdminUser == answers.AdminUser {
 		next.EmergencyPassword, next.AdminCreated = old.EmergencyPassword, old.AdminCreated
 	}

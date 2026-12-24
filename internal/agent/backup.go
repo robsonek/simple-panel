@@ -295,51 +295,75 @@ func NormalizeRecoveryKey(typed string) string {
 	return strings.Join(groups, "-")
 }
 
-// SetUpBackups makes the repository on this server, unless there is one, and turns
-// daily backups on. It returns the recovery key and whether that is new.
-func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (key string, created bool, err error) {
+// LocalBackups is the repository on this server, see SetUpBackups.
+type LocalBackups struct {
+	Key string // the recovery key
+	// Lost: this server had one before, but nothing was there any more, so it is a new one.
+	Lost bool
+}
+
+// SetUpBackups makes the repository on this server, unless there is one, and puts the modes
+// of its directories right. The timer that backs up the sites is the matter of the caller.
+func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups, error) {
+	var local LocalBackups
 	if err := os.MkdirAll(a.at(filepath.Dir(localRepository)), 0o755); err != nil { // of Debian
-		return "", false, err
+		return local, err
 	}
 	for _, dir := range []string{backupDir, localRepository, backupVarDir, stagingDir, resticCacheDir, resticTempDir, restoreDir} {
 		if err := a.ensureDir(dir, 0o700, 0, 0); err != nil {
-			return "", false, err
+			return local, err
 		}
 	}
 	known, err := a.exists(localKeyPath)
 	if err != nil {
-		return "", false, err
+		return local, err
 	}
 	if !known {
 		// Stored first: a repository without its key is worth nothing.
 		if err := a.writeFile(file{path: localKeyPath, data: []byte(newRecoveryKey() + "\n"), mode: 0o600}); err != nil {
-			return "", false, err
+			return local, err
+		}
+	} else if wrong, err := a.checkOwner(localKeyPath, 0o600, 0, 0); err != nil {
+		return local, err
+	} else if wrong != "" {
+		if err := a.setOwner(localKeyPath, 0o600, 0, 0); err != nil {
+			return local, err
 		}
 	}
 	repo, err := a.localRepository()
 	if err != nil {
-		return "", false, err
+		return local, err
 	}
+	local.Key = repo.password
 	switch state, err := a.probe(ctx, repo); {
 	case state == repositoryMissing:
 		p("Creating the repository " + localRepository)
 		if _, err := a.restic(ctx, repo, probeTimeout, "init"); err != nil {
-			return "", false, err
+			return local, err
 		}
+		local.Lost = known
 	case state == repositoryOtherKey:
 		if !known {
 			err = errors.Join(err, a.remove(localKeyPath))
 		}
-		return "", false, fmt.Errorf("%s has backups from before, which need another recovery key. If you have it, write it into %s. If not, move the directory away: mv %s %s.old. Then run this again: %w",
+		return local, fmt.Errorf("%s has backups from before, which need another recovery key. If you have it, write it into %s. If not, move the directory away: mv %s %s.old. Then run this again: %w",
 			localRepository, localKeyPath, localRepository, localRepository, err)
 	case err != nil:
-		return "", false, err
+		return local, err
 	}
-	timer, err := a.unitState(ctx, backupTimer)
-	if err == nil && !(timer.enabled && timer.running()) {
-		err = a.systemctl(ctx, "enable", "--now", backupTimer)
+	return local, nil
+}
+
+// CheckLocalBackups finds out whether the repository on this server can be used.
+func (a *Agent) CheckLocalBackups(ctx context.Context) error {
+	if err := a.backupsReady(); err != nil {
+		return err
 	}
-	return repo.password, !known, err
+	repo, err := a.localRepository()
+	if err == nil {
+		_, err = a.probe(ctx, repo)
+	}
+	return err
 }
 
 // calendar returns when systemd starts the backups. The odd minutes keep them away

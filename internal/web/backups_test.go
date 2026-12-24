@@ -110,6 +110,21 @@ func TestBackupsPage(t *testing.T) {
 	wantText(t, "no answer", p.get("/backups"), "could not check")
 }
 
+// A page that nobody looks at must not keep its session alive.
+func TestRoutesThatPagesAskForAreAutomatic(t *testing.T) {
+	n := 0
+	for _, rt := range newBackupPanel(t).routes {
+		if strings.HasSuffix(rt.pattern, "/wait") || strings.HasSuffix(rt.pattern, "/progress") {
+			if n++; !rt.automatic {
+				t.Errorf("route %s", rt.pattern)
+			}
+		}
+	}
+	if n < 7 {
+		t.Errorf("only %d routes", n)
+	}
+}
+
 // Whoever takes over the web process, or an account, must not find a way here.
 func TestBackupsCannotBeDeletedOrTurnedOff(t *testing.T) {
 	p := newBackupPanel(t)

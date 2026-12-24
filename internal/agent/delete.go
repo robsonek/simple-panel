@@ -48,6 +48,9 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 	if err != nil {
 		return err
 	}
+	if !known {
+		p("There is no site " + domain.String() + " of the panel on this server")
+	}
 	waiting, begin := rpc.Waiting(ctx)
 	// lock takes a lock for the site or the server, as long as somebody waits for it.
 	lock := func(take func(context.Context) (func(), error)) (func(), error) { return lockFor(waiting, begin, take) }

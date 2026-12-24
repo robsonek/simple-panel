@@ -30,9 +30,9 @@ import (
 const (
 	mariadbDump = "/usr/bin/mariadb-dump"
 
-	// panelDatabase is where the web process keeps its state. Root must not open it:
+	// PanelDatabase is where the web process keeps its state. Root must not open it:
 	// the files that SQLite creates next to it would then keep the web process out.
-	panelDatabase = stateDir + "/panel/panel.db"
+	PanelDatabase = stateDir + "/panel/panel.db"
 
 	// stallLimit is how long a dump may write nothing. A site can hold a lock on its
 	// tables for as long as it likes, which must not stop the backups of others.
@@ -618,7 +618,7 @@ func (a *Agent) copyPanelDatabase(ctx context.Context, w io.Writer) error {
 		return fmt.Errorf("there is no user %s", api.PanelUser)
 	}
 	_, err = a.run.Run(ctx, sysrun.Cmd{
-		Path: panelProgram, Args: []string{"panel-copy", panelDatabase},
+		Path: panelProgram, Args: []string{"panel-copy", PanelDatabase},
 		As: &sysrun.Cred{UID: uint32(uid), GID: uint32(gid)}, Stdout: w,
 	})
 	return withStderr(err)
@@ -637,7 +637,7 @@ func (a *Agent) backUpPanel(ctx context.Context, r *repository) error {
 	if err := os.Mkdir(a.at(dir), 0o700); err != nil {
 		return err
 	}
-	if ok, err := a.exists(panelDatabase); err != nil {
+	if ok, err := a.exists(PanelDatabase); err != nil {
 		return err
 	} else if ok {
 		f, err := os.OpenFile(a.at(filepath.Join(dir, "panel.db")), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)

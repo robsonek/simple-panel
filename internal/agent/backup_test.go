@@ -224,12 +224,12 @@ func makeBackupServer(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	if err := s.remove(localKeyPath); err != nil {
 		t.Fatal(err)
 	}
-	key, created, err := s.SetUpBackups(t.Context(), quiet)
-	if err != nil || !created {
-		t.Fatal(created, err)
+	made, err := s.SetUpBackups(t.Context(), quiet)
+	if err != nil || made.Key == "" || made.Lost {
+		t.Fatal(made, err)
 	}
-	if again, created, err := s.SetUpBackups(t.Context(), quiet); again != key || created || err != nil {
-		t.Errorf("keys %q and %q, created again: %v, %v", key, again, created, err)
+	if again, err := s.SetUpBackups(t.Context(), quiet); again != made || err != nil {
+		t.Errorf("%+v, and then %+v, %v", made, again, err)
 	}
 	s.apply(phpSite(t, "a.test"))
 	s.write("/var/www/a.test/public/index.html", "one")
@@ -270,6 +270,37 @@ func hosts(r *fakeRepo) []string {
 		all = append(all, snap.host)
 	}
 	return all
+}
+
+// A later setup finds out what is missing and repairs what it can.
+func TestSetUpBackupsRepairs(t *testing.T) {
+	s, r, _ := backupServer(t)
+	key := s.read(localKeyPath)
+	if err := s.CheckLocalBackups(t.Context()); err != nil {
+		t.Error(err)
+	}
+	if err := errors.Join(os.Chmod(s.at(localKeyPath), 0o644), os.Chmod(s.at(localRepository), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	delete(r.repos, localAddress)
+	if err := s.CheckLocalBackups(t.Context()); err == nil {
+		t.Error("the repository is gone, and nobody says so")
+	}
+	made, err := s.SetUpBackups(t.Context(), quiet)
+	if err != nil || !made.Lost || made.Key != strings.TrimSpace(key) || r.repos[localAddress] == nil {
+		t.Errorf("%+v, %v", made, err)
+	}
+	if a, b := s.mode(localKeyPath), s.mode(localRepository); a != 0o600 || b.Perm() != 0o700 {
+		t.Errorf("modes %v and %v", a, b)
+	}
+	r.repos[localAddress].password = "another"
+	if err := s.CheckLocalBackups(t.Context()); err == nil {
+		t.Error("the key does not fit, and nobody says so")
+	}
+	// The timer is the matter of the setup: its owner may have turned it off.
+	if lines := strings.Join(s.lines(), "\n"); strings.Contains(lines, backupTimer) {
+		t.Errorf("the timer was touched: %s", lines)
+	}
 }
 
 // The web process may have been taken over. Whoever has it must not be able to get

@@ -135,6 +135,11 @@ type repository struct {
 	key, knownHosts string
 }
 
+// Address is where the backups go, in the notation of restic. It has nothing secret.
+func (c RemoteConfig) Address() string {
+	return (&repository{place: api.BackupRemote, remote: &c}).address()
+}
+
 func (r *repository) address() string {
 	switch {
 	case r.remote == nil:

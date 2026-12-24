@@ -38,7 +38,7 @@
     <tbody>
       {{range .Tab.Databases -}}
       <tr>
-        <td class="list-title"><strong>{{.Name}}</strong>{{if .Unfinished}} {{template "status-label" (args "Label" "Not complete" "Class" "status-orange")}}{{else if .Missing}} {{template "status-label" (args "Label" "Missing" "Class" "status-red")}} MariaDB does not have it any more. A new password creates it again, empty.{{end}}</td>
+        <td class="list-title"><strong>{{.Name}}</strong>{{if .Unfinished}} {{template "status-label" (args "Label" "Not complete" "Class" "status-orange")}}{{else if .Missing}} {{template "status-label" (args "Label" "Missing" "Class" "status-red")}} MariaDB does not have it any more. A new password creates it again, empty. With its data, it comes back from a backup, on the tab <a href="/sites/{{$site.ID}}/backups">Backups</a>.{{end}}</td>
         <td><span class="phone-only">User </span>{{.User}}</td>
         <td>{{size .Size}}</td>
         <td class="list-action">

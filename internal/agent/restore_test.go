@@ -539,7 +539,7 @@ func TestRestoreAll(t *testing.T) {
 		}
 	}
 	var said []string
-	if err := s.RestoreAll(t.Context(), "", func(line string) { said = append(said, line) }); err != nil {
+	if _, err := s.RestoreAll(t.Context(), "", func(line string) { said = append(said, line) }); err != nil {
 		t.Fatal(err)
 	}
 	domains, err := s.siteDomains()
@@ -1088,7 +1088,7 @@ func TestRestoreTellsWhichPlaceIsSilent(t *testing.T) {
 		t.Errorf("said %s", text)
 	}
 	said = nil
-	err := s.RestoreAll(t.Context(), "", tell)
+	_, err := s.RestoreAll(t.Context(), "", tell)
 	if err == nil || !strings.Contains(err.Error(), "the remote repository") {
 		t.Errorf("restore --all: %v", err)
 	}
@@ -1204,7 +1204,7 @@ func TestRestoreAllWithWhatIsNew(t *testing.T) {
 	if err := os.RemoveAll(s.at(passwordDir)); err != nil { // the setup of an earlier version made none
 		t.Fatal(err)
 	}
-	err := s.RestoreAll(t.Context(), "", quiet)
+	_, err := s.RestoreAll(t.Context(), "", quiet)
 	if err == nil || !strings.Contains(err.Error(), "not restored: old.test.") {
 		t.Errorf("error %v", err)
 	}
