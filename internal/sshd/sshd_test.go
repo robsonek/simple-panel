@@ -73,3 +73,16 @@ func TestEffectiveSaysWhySshdFailed(t *testing.T) {
 		t.Errorf("error %v, want %s", err, want)
 	}
 }
+
+func TestMayApply(t *testing.T) {
+	for match, want := range map[string]bool{
+		"": true, "Match all": true, "Match User sp_*": true, "match user=sp_*": true, `Match User "x,sp_*"`: true,
+		"Match User x": false, "Match User *,!sp_*": false, "Match Group sp_a": true, "Match Group staff": false,
+		"Match Address 192.0.2.0/24": true, "Match Address 192.0.2.1 User x": false, "Match LocalPort 22 User sp_a": true,
+		"Match Invalid-User": false, "Match User": false,
+	} {
+		if got := (Line{Match: match}).MayApply("sp_a", []string{"sp_a"}); got != want {
+			t.Errorf("%q: %v", match, got)
+		}
+	}
+}
