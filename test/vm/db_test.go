@@ -463,7 +463,7 @@ func TestNewPasswordWhileTheSiteHoldsALock(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("the change took %v", d)
 	}
-	if _, err := call[api.DBSecret](t, api.OpDBResetPassword, request); err == nil || !strings.Contains(err.Error(), "got another password since") {
+	if _, err := call[api.DBSecret](t, api.OpDBResetPassword, request); err == nil || !strings.Contains(err.Error(), "was asked for since this page was opened") {
 		t.Errorf("the same request again: %v", err)
 	}
 	select {

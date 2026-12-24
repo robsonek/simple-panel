@@ -72,7 +72,7 @@ type DBList struct {
 type Database struct {
 	Name, User ident.DBName
 	ID         string // of this creation; never empty and never used again
-	Passwords  int    // how many it has had so far
+	Passwords  int    // how many were asked for so far
 	Size       int64  // of data and indexes in bytes, negative if it is not known
 	// Missing: MariaDB does not have it any more. The user of a database may drop it, and
 	// a new password creates it again, empty.
