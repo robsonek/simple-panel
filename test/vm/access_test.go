@@ -278,15 +278,24 @@ func TestSiteAccess(t *testing.T) {
 	}
 }
 
-// settled waits until nginx has read the configuration that was just applied:
-// every worker that knew an earlier one has stopped listening.
+// settled waits until nginx has read the configuration that was just applied and only the
+// workers with that are left. nginx starts them some time after the reload has ended, and
+// tells the earlier ones to stop still later, so this has to be so for a while. An earlier
+// worker can take packets of HTTP/3 that are not for it, and then the request hangs.
 func settled(t *testing.T) {
 	t.Helper()
+	const pause = 100 * time.Millisecond
+	quiet := 0
 	eventually(t, "nginx has read its configuration", func() bool {
-		out, err := exec.Command("/usr/bin/pgrep", "-f", "nginx: worker process is shutting down").Output()
-		return err != nil && len(out) == 0
+		out, _ := exec.Command("/usr/bin/pgrep", "-f", "^nginx: worker process").Output()
+		if strings.Count(string(out), "\n") == runtime.NumCPU() {
+			quiet++
+		} else {
+			quiet = 0
+		}
+		time.Sleep(pause)
+		return time.Duration(quiet)*pause >= time.Second
 	})
-	time.Sleep(200 * time.Millisecond)
 }
 
 func apply(t *testing.T, spec api.SiteSpec) {
