@@ -270,6 +270,24 @@ func TestServerStatusDescribesTheMachine(t *testing.T) {
 		t.Errorf("disks %q", paths)
 	}
 
+	// One that fails is named, whatever the others say.
+	disk := s.disk
+	s.disk = func(path string) (api.Disk, uint64, error) {
+		if strings.HasSuffix(path, "/var/lib/mysql") {
+			return api.Disk{}, 0, errors.New("input/output error")
+		}
+		return disk(path)
+	}
+	if got := status(); len(got.Disks) != 3 || !slices.Equal(got.UnknownDisks, []string{"/var/lib/mysql"}) {
+		t.Errorf("disks %+v, not known %q", got.Disks, got.UnknownDisks)
+	}
+	if err := os.Remove(s.at("/proc/loadavg")); err != nil {
+		t.Fatal(err)
+	}
+	if got := status(); got.Load[0] >= 0 {
+		t.Errorf("load %v", got.Load)
+	}
+
 	s.write(rebootFile, "*** System restart required ***\n")
 	if got := status().Reboot; got == nil || len(got.Packages) > 0 || got.Since.IsZero() {
 		t.Errorf("without a list: %+v", got)
@@ -297,7 +315,20 @@ func TestRebootServer(t *testing.T) {
 	start := func(t *testing.T) *sshServer {
 		s := newSSHServer(t)
 		s.write("/proc/sys/kernel/random/boot_id", "one\n")
-		s.enabled[nginxService], s.enabled[panelSocketUnit] = true, true
+		for _, unit := range []string{nginxService, panelSocketUnit, agentSocketUnit, sshService, "systemd-networkd.service"} {
+			s.enabled[unit], s.running[unit] = true, true
+		}
+		s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
+			if slices.Contains(c.Args, "--property=StateChangeTimestamp") {
+				return sysrun.Result{Stdout: "@1798138674\n"}, nil
+			}
+			return s.handleSSH(c)
+		}
+		for _, path := range []string{"/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d", "/etc/ssh/sshd_config.d/50-provider.conf"} {
+			if err := os.Chtimes(s.at(path), time.Unix(1798130000, 0), time.Unix(1798130000, 0)); err != nil {
+				t.Fatal(err)
+			}
+		}
 		s.reset()
 		return s
 	}
@@ -350,11 +381,49 @@ func TestRebootServer(t *testing.T) {
 		"half a kernel": {"one", func(s *sshServer) {
 			s.dpkg = "installed nginx\nunpacked linux-image-6.12\nconfig-files old\n"
 		}, rpc.CodeConflict, "linux-image-6.12"},
-		"half an initramfs":  {"one", func(s *sshServer) { s.dpkg = "triggers-pending initramfs-tools\n" }, rpc.CodeConflict, "\"Finish the installation\""},
-		"a boot loader":      {"one", func(s *sshServer) { s.dpkg = "half-configured grub-efi-arm64\n" }, rpc.CodeConflict, "grub-efi-arm64"},
-		"dpkg says nothing":  {"one", func(s *sshServer) { s.fail["dpkg-query"] = "no such file" }, rpc.CodeFailed, "half installed"},
-		"nginx is off":       {"one", func(s *sshServer) { delete(s.enabled, nginxService) }, rpc.CodeConflict, "sudo systemctl enable nginx.service"},
-		"the panel is off":   {"one", func(s *sshServer) { delete(s.enabled, panelSocketUnit) }, rpc.CodeConflict, "sudo systemctl enable simple-panel.socket"},
+		"half an initramfs": {"one", func(s *sshServer) { s.dpkg = "triggers-pending initramfs-tools\n" }, rpc.CodeConflict, "\"Finish the installation\""},
+		"a boot loader":     {"one", func(s *sshServer) { s.dpkg = "half-configured grub-efi-arm64\n" }, rpc.CodeConflict, "grub-efi-arm64"},
+		"dpkg says nothing": {"one", func(s *sshServer) { s.fail["dpkg-query"] = "no such file" }, rpc.CodeFailed, "half installed"},
+		"nginx is off":      {"one", func(s *sshServer) { delete(s.enabled, nginxService) }, rpc.CodeConflict, "sudo systemctl enable nginx.service"},
+		"the panel is off":  {"one", func(s *sshServer) { delete(s.enabled, panelSocketUnit) }, rpc.CodeConflict, "sudo systemctl enable simple-panel.socket"},
+		"MariaDB is in use": {"one", func(s *sshServer) {
+			release, err := s.useMariaDB(s.t.Context(), time.Second)
+			if err != nil {
+				s.t.Fatal(err)
+			}
+			s.t.Cleanup(release)
+		}, rpc.CodeConflict, "a backup, a restore"},
+		"packages begin right after the look": {"one", func(s *sshServer) {
+			s.Agent.holdPackages = func() (func(), error) { return nil, nil }
+		}, rpc.CodeConflict, "packages are being installed"},
+		"SSH is off":               {"one", func(s *sshServer) { delete(s.enabled, sshService) }, rpc.CodeConflict, "sudo systemctl enable ssh.service"},
+		"SSH is masked":            {"one", func(s *sshServer) { s.shown[sshService] = "LoadState=masked\nUnitFileState=masked\n" }, rpc.CodeConflict, "sudo systemctl unmask ssh.service"},
+		"another target":           {"one", func(s *sshServer) { s.notInTree[sshService] = true }, rpc.CodeConflict, "systemctl get-default"},
+		"no SSH server of systemd": {"one", func(s *sshServer) { s.running[sshService] = false }, rpc.CodeConflict, "it is not known who lets you in now"},
+		"the socket is off":        {"one", func(s *sshServer) { s.running[sshSocket] = true }, rpc.CodeConflict, "sudo systemctl enable ssh.socket"},
+		"the service of the socket": {"one", func(s *sshServer) {
+			s.running[sshSocket], s.enabled[sshSocket], s.running[sshService] = true, true, false
+			s.shown[sshService] = "LoadState=masked\n"
+		}, rpc.CodeConflict, "sudo systemctl unmask ssh.service"},
+		"SSH is not to be run": {"one", func(s *sshServer) { s.write(sshNotToBeRun, "") }, rpc.CodeConflict, "sudo rm " + sshNotToBeRun},
+		"files that nobody tried": {"one", func(s *sshServer) {
+			at := time.Now().Add(-time.Minute)
+			s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
+				if slices.Contains(c.Args, "--property=StateChangeTimestamp") {
+					return sysrun.Result{Stdout: fmt.Sprintf("@%d\n", at.Add(-time.Hour).Unix())}, nil
+				}
+				return s.handleSSH(c)
+			}
+			if err := os.Chtimes(s.at("/etc/ssh/sshd_config"), at, at); err != nil {
+				s.t.Fatal(err)
+			}
+		}, rpc.CodeConflict, "sudo systemctl reload ssh.service"},
+		"the network is off":      {"one", func(s *sshServer) { delete(s.enabled, "systemd-networkd.service") }, rpc.CodeConflict, "sudo systemctl enable systemd-networkd.service"},
+		"no network that we know": {"one", func(s *sshServer) { s.running["systemd-networkd.service"] = false }, rpc.CodeConflict, "what brings up its network"},
+		"something it needs is masked": {"one", func(s *sshServer) {
+			s.shown[sshService], s.shown["keys.service"] = "Requires=sysinit.target keys.service\n", "LoadState=masked\n"
+		}, rpc.CodeConflict, "sudo systemctl unmask keys.service"},
+		"systemd is silent":  {"one", func(s *sshServer) { s.fail["list-dependencies"] = "Connection timed out" }, rpc.CodeFailed, "whether you could log in"},
 		"nginx is broken":    {"one", func(s *sshServer) { s.fail[nginxProgram+" -t"] = "unknown directive" }, rpc.CodeFailed, "unknown directive"},
 		"systemd refuses it": {"one", func(s *sshServer) { s.fail[reboot] = "Operation inhibited" }, rpc.CodeFailed, "Operation inhibited"},
 	} {
@@ -369,9 +438,46 @@ func TestRebootServer(t *testing.T) {
 			}
 		})
 	}
+	t.Run("other ways that work", func(t *testing.T) {
+		for name, change := range map[string]func(*sshServer){
+			"by the socket": func(s *sshServer) {
+				s.running[sshSocket], s.enabled[sshSocket], s.running[sshService] = true, true, false
+				delete(s.enabled, sshService)
+			},
+			"netplan": func(s *sshServer) {
+				const networkd = "systemd-networkd.service"
+				s.shown[networkd] = "UnitFileState=enabled-runtime\n"
+				s.write("/run/systemd/generator.early/multi-user.target.wants/"+networkd, "")
+			},
+		} {
+			s := start(t)
+			change(s)
+			hold, err := s.mayReboot(t.Context())
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+				continue
+			}
+			// Until the server goes down.
+			if _, what, err := s.holdMariaDB(t.Context()); err != nil || what == "" {
+				t.Errorf("%s: MariaDB can be restarted: %v", name, err)
+			}
+			if _, err := s.useMariaDB(t.Context(), 0); err == nil || !s.held[packageLocks[0]] {
+				t.Errorf("%s: something can begin", name)
+			}
+			hold()
+			if release, err := s.useMariaDB(t.Context(), time.Second); err != nil || s.held[packageLocks[0]] {
+				t.Errorf("%s: not free afterwards: %v", name, err)
+			} else {
+				release()
+			}
+		}
+	})
 	t.Run("nobody could log in", func(t *testing.T) {
 		s := start(t)
-		s.ssh = func(sysruntest.Call) (sysrun.Result, error) {
+		s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
+			if c.Path == systemctl {
+				return sysrun.Result{Stdout: "@1798138674\n"}, nil
+			}
 			return sysrun.Result{Stderr: "Bad configuration option"}, &sysrun.ExitError{Code: 255, Stderr: "Bad configuration option"}
 		}
 		_, err := ask(s, t.Context(), "one")
@@ -386,10 +492,14 @@ func TestADiskThatDoesNotAnswer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var l diskLook
 		var asked atomic.Int32
-		slow := func() []api.Disk { asked.Add(1); time.Sleep(time.Minute); return []api.Disk{{Path: "/"}} }
+		slow := func() ([]api.Disk, []string) {
+			asked.Add(1)
+			time.Sleep(time.Minute)
+			return []api.Disk{{Path: "/"}}, nil
+		}
 		for range 3 {
 			began := time.Now()
-			if got := l.look(slow); got != nil || time.Since(began) > diskWait {
+			if got, _ := l.look(slow); got != nil || time.Since(began) > diskWait {
 				t.Errorf("%+v after %s", got, time.Since(began))
 			}
 		}
@@ -397,7 +507,7 @@ func TestADiskThatDoesNotAnswer(t *testing.T) {
 			t.Errorf("asked %d times", n)
 		}
 		time.Sleep(2 * time.Minute)
-		if got := l.look(func() []api.Disk { return []api.Disk{{Path: "/"}} }); len(got) != 1 {
+		if got, _ := l.look(func() ([]api.Disk, []string) { return []api.Disk{{Path: "/"}}, nil }); len(got) != 1 {
 			t.Errorf("once it answers: %+v", got)
 		}
 	})

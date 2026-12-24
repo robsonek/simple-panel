@@ -98,6 +98,8 @@ type server struct {
 	// states overrides ActiveState and SubState of a unit until it is started,
 	// restarted or stopped: "activating auto-restart".
 	states map[string]string
+	// notInTree are enabled units that the server does not start by default nevertheless.
+	notInTree map[string]bool
 	// shown are further lines that "systemctl show" prints about a unit.
 	shown map[string]string
 	// journal is what journalctl prints.
@@ -153,13 +155,20 @@ func newServer(t *testing.T) *server {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 
-	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}, shells: map[string]string{}}
+	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, notInTree: map[string]bool{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}, shells: map[string]string{}}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
 	s.guard = func() error { return nil }
 	s.root = t.TempDir()
 	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
 	s.locked = func(path string) (bool, error) { return s.held[path], nil }
+	s.Agent.holdPackages = func() (func(), error) {
+		if s.held[packageLocks[0]] {
+			return nil, nil
+		}
+		s.held[packageLocks[0]] = true
+		return func() { delete(s.held, packageLocks[0]) }, nil
+	}
 	for path, content := range map[string]string{
 		"/etc/passwd":          "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\n",
 		"/etc/group":           "root:x:0:\nwww-data:x:33:\n",
@@ -253,7 +262,7 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	if len(c.Args) > 0 {
 		name = c.Args[len(c.Args)-1]
 	}
-	if s.ssh != nil && (strings.Contains(line, "ssh.service") || strings.HasSuffix(line, " ssh.socket") || c.Path == sshd.Program || c.Path == "/usr/bin/ssh") {
+	if s.ssh != nil && !strings.Contains(line, "--property=Id,") && (strings.Contains(line, "ssh.service") || strings.HasSuffix(line, " ssh.socket") || c.Path == sshd.Program || c.Path == "/usr/bin/ssh") {
 		return s.ssh(c)
 	}
 	switch c.Path {
@@ -397,6 +406,15 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 	if args[0] == "is-system-running" {
 		return sysrun.Result{Stdout: map[bool]string{true: "stopping\n", false: "running\n"}[s.stopping]}
 	}
+	if args[0] == "list-dependencies" {
+		tree := "default.target\n  multi-user.target\n"
+		for unit := range s.enabled {
+			if !s.notInTree[unit] {
+				tree += "    " + unit + "\n"
+			}
+		}
+		return sysrun.Result{Stdout: tree}
+	}
 	if args[0] == "list-timers" {
 		return sysrun.Result{Stdout: `[{"next":1798075513873409,"left":1798075513873409,"last":0,"passed":0,"unit":"` + name(units) + `"}]`}
 	}
@@ -413,7 +431,7 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 			state, sub = map[bool]string{true: "active", false: "inactive"}[s.running[unit]], "running"
 		}
 		enabled := map[bool]string{true: "enabled", false: "disabled"}[s.enabled[unit]]
-		blocks = append(blocks, fmt.Sprintf("Id=%s\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\n%s", unit, s.pids[unit], state, sub, enabled, s.shown[unit]))
+		blocks = append(blocks, fmt.Sprintf("Id=%s\nLoadState=loaded\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\n%s", unit, s.pids[unit], state, sub, enabled, s.shown[unit]))
 	}
 	return sysrun.Result{Stdout: strings.Join(blocks, "\n")}
 }

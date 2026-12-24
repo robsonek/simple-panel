@@ -109,6 +109,10 @@ type Agent struct {
 
 	disks diskLook
 
+	// holdPackages keeps every package manager from beginning, which tests replace. release is
+	// nil if one is at work.
+	holdPackages func() (release func(), err error)
+
 	requests sync.Mutex // for requestsPath
 
 	packages packageManager
@@ -149,7 +153,7 @@ func New(r sysrun.Runner) *Agent {
 		owner: func(uid, gid int) (int, int) { return uid, gid },
 	}
 	a.lookup = a.lookupAddresses
-	a.locked = a.isLocked
+	a.locked, a.holdPackages = a.isLocked, a.lockPackages
 	return a
 }
 

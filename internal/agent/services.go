@@ -165,7 +165,16 @@ func (a *Agent) restartSitePHP(ctx context.Context, ref api.SiteRef, p rpc.Progr
 
 // restartMariaDB does not take changeLock, which nobody may hold for minutes.
 func (a *Agent) restartMariaDB(ctx context.Context, p rpc.Progress) error {
-	if what, err := a.longWork(ctx); err != nil {
+	release, what, err := a.holdMariaDB(ctx)
+	if release != nil {
+		defer release()
+	}
+	if err == nil && what == "" {
+		// Packages have no lock that could be held here: if theirs are installed from now on,
+		// their scripts and this restart come one after the other in systemd.
+		what, err = a.longWork(ctx)
+	}
+	if err != nil {
 		return rpc.Failed("it cannot be told whether something needs MariaDB right now, so it was not restarted", err)
 	} else if what != "" {
 		return rpc.Conflict("MariaDB was not restarted, because " + what + ". Try again once that has ended")

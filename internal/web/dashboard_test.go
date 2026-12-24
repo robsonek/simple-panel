@@ -136,6 +136,16 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"service", func(p *serverPanel, _ store.Site) { p.services.Services[1].State = api.ServiceFailed }, "/server", []string{"MariaDB", "does not run"}},
 		{"service that is off", func(p *serverPanel, _ store.Site) { p.services.Services[2].State = api.ServiceOff }, "/server", []string{"fail2ban", "turned off"}},
 		{"service that does not start again", func(p *serverPanel, _ store.Site) { p.services.Services[1].Disabled = true }, "/server", []string{"MariaDB", "does not start again with the server"}},
+		{"a missing service", func(p *serverPanel, _ store.Site) { p.services.Services[1].State = api.ServiceMissing }, "/server", []string{"MariaDB is not installed", "sites have no database", "sudo simple-panel setup"}},
+		{"a missing PHP of a site", func(p *serverPanel, site store.Site) {
+			p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceMissing})
+		}, "/sites/%d/server", []string{"PHP of a.example is not installed", "Apply the site again"}},
+		{"a service that never ends its start", func(p *serverPanel, _ store.Site) {
+			p.services.Services[1].State, p.services.Services[1].Since = api.ServiceStarting, p.time.Add(-11*time.Minute)
+		}, "/server", []string{"MariaDB does not come to the end of its start"}},
+		{"updates that are held back", func(p *serverPanel, _ store.Site) {
+			p.updates.Kept, p.updates.KeptSince = []string{"sudo"}, p.time.Add(-73*time.Hour)
+		}, "/server", []string{"Updates of sudo are held back", "since 20 Dec 2026"}},
 		{"PHP of a site", func(p *serverPanel, site store.Site) {
 			p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceFailed})
 		}, "/server", []string{"PHP of a.example", "does not run"}},
@@ -251,6 +261,15 @@ func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 	p = newServerPanel(t)
 	p.status.Disks = nil
 	wantText(t, "no disks", p.get("/"), "could not be checked", "the disks")
+	p.status.Disks, p.status.UnknownDisks = []api.Disk{{Path: "/", Percent: 41}}, []string{"/var/lib/mysql", "/boot"}
+	for _, path := range []string{"/", "/server"} {
+		page := p.get(path)
+		wantText(t, "some disks, "+path, page, "could not be checked", "the disk with /var/lib/mysql and /boot", "The reason is in the log of the agent", "Disk with /boot Not known")
+		if strings.Contains(page.text(), "is in order") || strings.Contains(page.text(), "the disks") {
+			t.Errorf("%s: %s", path, page.text())
+		}
+	}
+	p.status.UnknownDisks = nil
 	// One reason is enough.
 	for _, op := range []string{api.OpServerStatus, api.OpBackupList, api.OpTLSList, api.OpUpdatesList, api.OpServiceList} {
 		p.silent[op] = true

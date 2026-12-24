@@ -71,7 +71,7 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 // machine is what a ServerStatus has besides SSH. What cannot be read is left out. The web
 // process cannot see it itself: its service hides that part of /proc.
 func (a *Agent) machine() api.ServerStatus {
-	s := api.ServerStatus{CPUs: runtime.NumCPU(), Boot: a.bootID(), Reboot: a.rebootNeeded()}
+	s := api.ServerStatus{CPUs: runtime.NumCPU(), Boot: a.bootID(), Reboot: a.rebootNeeded(), Load: [3]float64{-1, -1, -1}}
 	s.MemoryMB, s.FreeMB = a.memoryMB()
 	if data, err := os.ReadFile(a.at("/proc/loadavg")); err == nil {
 		if fields := strings.Fields(string(data)); len(fields) > 2 {
@@ -83,7 +83,7 @@ func (a *Agent) machine() api.ServerStatus {
 	if up, err := a.uptime(); err == nil {
 		s.Started = a.now().Add(-time.Duration(up) * tick).Truncate(time.Second).UTC()
 	}
-	s.Disks = a.disks.look(a.findDisks)
+	s.Disks, s.UnknownDisks = a.disks.look(a.findDisks)
 	return s
 }
 
@@ -96,33 +96,35 @@ type diskLook struct {
 
 const diskWait = 300 * time.Millisecond
 
-// look returns nil if the disks do not answer in time.
-func (l *diskLook) look(find func() []api.Disk) []api.Disk {
+// look returns the disks and the paths of those that could not be looked at. If they do not answer
+// in time, nothing is known about any.
+func (l *diskLook) look(find func() ([]api.Disk, []string)) ([]api.Disk, []string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.last != nil {
 		select {
 		case <-l.last:
 		default:
-			return nil
+			return nil, nil
 		}
 	}
 	answered := make(chan struct{})
 	l.last = answered
 	var disks []api.Disk
+	var unknown []string
 	go func() {
 		defer close(answered)
-		disks = find()
+		disks, unknown = find()
 	}()
 	select {
 	case <-answered:
-		return disks
+		return disks, unknown
 	case <-time.After(diskWait):
-		return nil
+		return nil, nil
 	}
 }
 
-func (a *Agent) findDisks() (disks []api.Disk) {
+func (a *Agent) findDisks() (disks []api.Disk, unknown []string) {
 	seen := map[uint64]bool{}
 	for _, path := range diskPaths {
 		disk, device, err := a.disk(a.at(path))
@@ -131,6 +133,7 @@ func (a *Agent) findDisks() (disks []api.Disk) {
 		}
 		if err != nil {
 			slog.Warn("cannot tell how full a disk is", "path", path, "error", err)
+			unknown = append(unknown, path)
 			continue
 		}
 		if disk.Path = path; !seen[device] {
@@ -138,7 +141,7 @@ func (a *Agent) findDisks() (disks []api.Disk) {
 			disks = append(disks, disk)
 		}
 	}
-	return disks
+	return disks, unknown
 }
 
 // diskPaths are the directories that can have a disk of their own and that nothing works
@@ -251,10 +254,14 @@ func (a *Agent) rebootServer(ctx context.Context, req api.ServerReboot, p rpc.Pr
 		p("The server has restarted since this was confirmed")
 		return struct{}{}, nil
 	}
+	release := func() {}
+	defer func() { release() }() // once the server goes down, or does not
 	if _, err := exclusively(a, func(ctx context.Context, _ struct{}, p rpc.Progress) (struct{}, error) {
-		if err := a.mayReboot(ctx); err != nil {
+		hold, err := a.mayReboot(ctx)
+		if err != nil {
 			return struct{}{}, err
 		}
+		release = hold
 		p(asked)
 		if err := a.systemctl(ctx, "reboot"); err != nil && ctx.Err() == nil {
 			return struct{}{}, rpc.Failed("the server does not restart: "+complaint(err), err)
@@ -273,44 +280,66 @@ func (a *Agent) rebootServer(ctx context.Context, req api.ServerReboot, p rpc.Pr
 }
 
 // mayReboot refuses a restart that would cut something off, or after which nobody would get in.
-// The caller has changeLock, so nothing changes the sites meanwhile.
-func (a *Agent) mayReboot(ctx context.Context) error {
+// The caller has changeLock, so nothing changes the sites meanwhile. Until release is called, no
+// package manager begins, and no backup or restore uses MariaDB. Whatever else begins between this
+// and the end of the server has not changed anything yet, or can be repeated.
+func (a *Agent) mayReboot(ctx context.Context) (release func(), err error) {
 	const force = ". If you want to restart it nevertheless, run on the server: sudo systemctl reboot"
 	if ticks, err := a.uptime(); err != nil {
-		return rpc.Failed("it cannot be told how long the server has been running, so it was not restarted"+force, err)
+		return nil, rpc.Failed("it cannot be told how long the server has been running, so it was not restarted"+force, err)
 	} else if up := time.Duration(ticks) * tick; up < api.RebootAfter {
-		return rpc.Conflict(fmt.Sprintf("the server was not restarted, because it has only been running for %s. The panel waits until %d minutes after a start, so that there is always time to log in over SSH%s", up.Truncate(time.Second), api.RebootAfter/time.Minute, force))
+		return nil, rpc.Conflict(fmt.Sprintf("the server was not restarted, because it has only been running for %s. The panel waits until %d minutes after a start, so that there is always time to log in over SSH%s", up.Truncate(time.Second), api.RebootAfter/time.Minute, force))
 	}
-	if what, err := a.longWork(ctx); err != nil {
-		return rpc.Failed("it cannot be told whether something would be cut off, so the server was not restarted"+force, err)
+	var held []func()
+	releaseAll := func() {
+		for _, release := range held {
+			release()
+		}
+	}
+	defer func() {
+		if err != nil {
+			releaseAll()
+		}
+	}()
+	restart, what, err := a.holdMariaDB(ctx)
+	if restart != nil {
+		held = append(held, restart)
+	}
+	if err == nil && what == "" {
+		what, err = a.longWork(ctx)
+	}
+	if err == nil && what == "" {
+		var packages func()
+		if packages, err = a.holdPackages(); packages != nil {
+			held = append(held, packages)
+		} else if err == nil {
+			what = "packages are being installed or removed"
+		}
+	}
+	if err != nil {
+		return nil, rpc.Failed("it cannot be told whether something would be cut off, so the server was not restarted"+force, err)
 	} else if what != "" {
-		return rpc.Conflict("the server was not restarted, because " + what + ". Try again once that has ended" + force)
+		return nil, rpc.Conflict("the server was not restarted, because " + what + ". Try again once that has ended" + force)
 	}
 	// Without its boot loader, its kernel or the initramfs of that, it may not come back.
 	if broken, err := a.packages.unfinished(ctx, a.run); err != nil {
-		return rpc.Failed("it cannot be told whether packages are only half installed, so the server was not restarted"+force, err)
+		return nil, rpc.Failed("it cannot be told whether packages are only half installed, so the server was not restarted"+force, err)
 	} else if len(broken) > 0 {
-		return rpc.Conflict("the server was not restarted, because these packages are only half installed, and it may not start without them: " + strings.Join(broken, ", ") + ". Choose \"Finish the installation\" on the page Server first" + force)
+		return nil, rpc.Conflict("the server was not restarted, because these packages are only half installed, and it may not start without them: " + strings.Join(broken, ", ") + ". Choose \"Finish the installation\" on the page Server first" + force)
 	}
-	units, err := a.showUnits(ctx, "Id,LoadState,UnitFileState", []string{nginxService, panelSocketUnit})
-	if err != nil {
-		return rpc.Failed("systemd does not answer, so the server was not restarted"+force, err)
-	}
-	for _, unit := range []string{nginxService, panelSocketUnit} {
-		if !startsAlone(units[unit]) {
-			return rpc.Conflict(fmt.Sprintf("the server was not restarted, because %[1]s would not start with it, and then nobody could reach this panel. To change that, run on the server: sudo systemctl enable %[1]s", unit))
-		}
+	if err := a.comesBack(ctx); err != nil {
+		return nil, err
 	}
 	if err := a.testNginxPatiently(ctx); err != nil {
-		return rpc.Failed("the server was not restarted, because nginx would not start again, and then nobody could reach the sites or this panel: "+plain(err)+force, err)
+		return nil, rpc.Failed("the server was not restarted, because nginx would not start again, and then nobody could reach the sites or this panel: "+plain(err)+force, err)
 	}
 	var exit *sysrun.ExitError
 	if _, err := sshd.Effective(ctx, a.run); errors.As(err, &exit) {
-		return rpc.Failed("the server was not restarted, because the SSH server would not start again: "+complaint(err)+force, err)
+		return nil, rpc.Failed("the server was not restarted, because the SSH server would not start again: "+complaint(err)+force, err)
 	} else if err != nil {
-		return rpc.Failed("it cannot be told whether the SSH server would start again, so the server was not restarted"+force, err)
+		return nil, rpc.Failed("it cannot be told whether the SSH server would start again, so the server was not restarted"+force, err)
 	}
-	return nil
+	return releaseAll, nil
 }
 
 // panelSetup is what the agent needs of SetupPath. Before the setup it is empty.

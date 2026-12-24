@@ -280,6 +280,11 @@ func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, leav
 	if err := os.MkdirAll(a.at(filepath.Join(dir, "databases")), 0o700); err != nil {
 		return nil, err
 	}
+	release, err := a.useMariaDB(ctx, siteLockWait)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	record, databases, missing, err := a.collectRecord(ctx, domain)
 	if err != nil {
 		return nil, err

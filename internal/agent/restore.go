@@ -395,7 +395,11 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 		a.recordRestore(o.Site, state)
 		var known bool
 		if known, err = a.exists(specPath(o.Site)); err == nil {
-			err = a.restoreSite(ctx, o, state.Began, p)
+			var restart func()
+			if restart, err = a.useMariaDB(ctx, wait); err == nil {
+				err = a.restoreSite(ctx, o, state.Began, p)
+				restart() // is possible again
+			}
 		}
 		if err == nil && !known {
 			// The site is back, whatever comes of the certificate. That needs changeLock to be
@@ -1203,6 +1207,11 @@ func (a *Agent) finishRestore(ctx context.Context, domain ident.Domain) error {
 	j, err := a.loadJournal(domain)
 	if err != nil || j == nil {
 		return err
+	}
+	// If MariaDB is being restarted, this begins nevertheless: what the site runs has to stop now,
+	// and the rest is tried again until it succeeds.
+	if release, err := a.useMariaDB(ctx, lockPoll); err == nil {
+		defer release()
 	}
 	slog.Warn("a restore was cut off", "site", domain.String(), "phase", j.Phase)
 	_, err = a.settle(ctx, domain)

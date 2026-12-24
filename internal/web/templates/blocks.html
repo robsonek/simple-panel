@@ -118,6 +118,6 @@ id="{{.name}}" name="{{.name}}"
 {{- end}}
 
 {{/* Facts about the server. Argument: an api.ServerStatus, for "disk" an api.Disk. */}}
-{{define "load"}}{{printf "%.2f" (index .Load 0)}} now, {{printf "%.2f" (index .Load 1)}} within 5 minutes, {{printf "%.2f" (index .Load 2)}} within 15 minutes, on {{.CPUs}} {{if eq .CPUs 1}}processor{{else}}processors{{end}}{{end}}
+{{define "load"}}{{if lt (index .Load 0) 0.0}}Not known{{else}}{{printf "%.2f" (index .Load 0)}} now, {{printf "%.2f" (index .Load 1)}} within 5 minutes, {{printf "%.2f" (index .Load 2)}} within 15 minutes, on {{.CPUs}} {{if eq .CPUs 1}}processor{{else}}processors{{end}}{{end}}{{end}}
 {{define "memory"}}{{if .MemoryMB}}{{megabytes (minus .MemoryMB .FreeMB)}} of {{megabytes .MemoryMB}} used{{else}}Not known{{end}}{{end}}
 {{define "disk"}}{{.Percent}}% used, {{bytes .Used}} of {{bytes .Total}}{{end}}
