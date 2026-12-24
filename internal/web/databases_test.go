@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -22,7 +23,8 @@ const dbPassword = "Sup3rSecretSup3rSecretSup3rSec12"
 // dbPanel is a sitesPanel whose agent knows about databases.
 type dbPanel struct {
 	*panel
-	list map[string][]api.Database // by domain
+	list   map[string][]api.Database // by domain
+	silent bool
 	// answer handles db.create and db.reset_password instead of returning
 	// dbPassword.
 	answer   func(progress rpc.Progress) (any, error)
@@ -44,7 +46,7 @@ func newDBPanel(t *testing.T) *dbPanel {
 		answer := p.answer
 		var ref api.SiteRef
 		json.Unmarshal(req, &ref)
-		list := api.DBList{Databases: p.list[ref.Domain.String()]}
+		list := api.DBList{Databases: p.list[ref.Domain.String()], Silent: p.silent}
 		if op == api.OpDBCreate || op == api.OpDBResetPassword || op == api.OpDBDrop {
 			p.requests = append(p.requests, op+" "+string(req))
 		}
@@ -68,7 +70,7 @@ func (p *dbPanel) has(domain string, names ...string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, name := range names {
-		p.list[domain] = append(p.list[domain], api.Database{Name: dbName(name), User: dbName(name + "_u"), Size: 49152})
+		p.list[domain] = append(p.list[domain], api.Database{Name: dbName(name), User: dbName(name + "_u"), ID: "id-" + name, Passwords: 3, Size: 49152})
 	}
 }
 
@@ -288,7 +290,7 @@ func TestDatabaseFormsThatAreRefused(t *testing.T) {
 			t.Errorf("%s: %d %s", tt.name, res.StatusCode, res.text())
 		}
 		p.wantAudit("admin | db.create | a.example a_example | " + clientIP + " | " + tt.audit)
-		if res := p.post(path+"/password", "version", page.form(path).Get("version"), "name", "a_example"); res.StatusCode != tt.status {
+		if res := p.post(path+"/password", "version", page.form(path).Get("version"), "name", "a_example", "id", "x", "passwords", "1"); res.StatusCode != tt.status {
 			t.Errorf("%s, new password: %d", tt.name, res.StatusCode)
 		}
 		p.wantAudit("admin | db.reset_password | a.example a_example | " + clientIP + " | " + tt.audit)
@@ -312,7 +314,7 @@ func TestNewDatabasePassword(t *testing.T) {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
 	wantText(t, "password", res, "Database shop", "User shop_u", "Password "+dbPassword, "does not store")
-	want := []string{`db.reset_password {"Site":"a.example","Name":"shop"}`}
+	want := []string{`db.reset_password {"Site":"a.example","Name":"shop","ID":"id-shop","Passwords":3}`}
 	if got := p.asked(); !reflect.DeepEqual(got, want) {
 		t.Errorf("asked %q", got)
 	}
@@ -338,6 +340,42 @@ func TestAnUnfinishedDatabaseSaysSo(t *testing.T) {
 	p.list["a.example"][0].Unfinished, p.list["a.example"][0].Size = true, -1
 	p.mu.Unlock()
 	wantText(t, "list", p.get(path), "Not complete", "Unknown")
+	// Its user has dropped it, or MariaDB does not answer.
+	p.mu.Lock()
+	p.list["a.example"][0].Unfinished, p.list["a.example"][0].Missing = false, true
+	p.mu.Unlock()
+	wantText(t, "missing", p.get(path), "Missing", "A new password creates it again, empty", "takes effect at once")
+	p.mu.Lock()
+	p.silent = true
+	p.mu.Unlock()
+	wantText(t, "silent", p.get(path), "MariaDB does not answer", "systemctl status mariadb")
+}
+
+// A database can be created after somebody has read what the deletion of the site deletes.
+func TestDeletionOfASiteNamesAllDatabases(t *testing.T) {
+	p := newDBPanel(t)
+	site := p.activeSite("a.example", "kind", "static")
+	p.has("a.example", "shop")
+	action := sitePath(site) + "/delete"
+	form := p.get(sitePath(site) + "/settings").form(action)
+	form.Set("confirm_domain", "a.example")
+	asked := p.submit(action, form)
+	wantText(t, "the question", asked, "enter a new code", "its database shop with its user")
+	p.has("a.example", "blog")
+	jobs := p.jobs()
+	for name, form := range map[string]url.Values{"the settings": form, "the question": asked.form(action)} {
+		form.Set(codeField, p.code())
+		res := p.submit(action, form)
+		if res.StatusCode != 409 || p.jobs() != jobs || !strings.Contains(res.text(), "What this deletes has changed") || !strings.Contains(res.text(), "shop and blog") {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
+		}
+	}
+	form = p.get(sitePath(site) + "/settings").form(action)
+	form.Set("confirm_domain", "a.example")
+	form.Set(codeField, p.code())
+	if res := p.submit(action, form); res.StatusCode != 303 {
+		t.Errorf("after reading it again: %d %s", res.StatusCode, res.text())
+	}
 }
 
 func TestDatabasesOfAWorkingSite(t *testing.T) {
@@ -351,7 +389,7 @@ func TestDatabasesOfAWorkingSite(t *testing.T) {
 		if fields := page.form(action); len(fields) != 0 {
 			t.Errorf("%s can be used: %v", action, fields)
 		}
-		res := p.post(action, "version", p.version(), "new_name", "x", "new_user", "x", "name", "shop", "confirm_name", "shop", codeField, p.code())
+		res := p.post(action, "version", p.version(), "new_name", "x", "new_user", "x", "name", "shop", "database", "shop id-shop", "confirm_name", "shop", codeField, p.code())
 		if res.StatusCode != 409 || !strings.Contains(res.text(), "has not ended yet") {
 			t.Errorf("%s: %d %s", action, res.StatusCode, res.text())
 		}
@@ -366,12 +404,12 @@ func TestDeleteADatabase(t *testing.T) {
 	site, path, _ := p.open("a.example", "kind", "static")
 	p.has("a.example", "shop", "blog")
 	page := p.get(path)
-	if form := page.form(path + "/delete"); !form.Has("name") || !form.Has("confirm_name") || !form.Has(codeField) {
+	if form := page.form(path + "/delete"); form.Get("database") != "shop id-shop" || !form.Has("confirm_name") || !form.Has(codeField) {
 		t.Fatalf("form %v", form)
 	}
 	jobs := p.jobs()
 	send := func(name, typed, code string) response {
-		return p.post(path+"/delete", "version", p.version(), "name", name, "confirm_name", typed, codeField, code)
+		return p.post(path+"/delete", "version", p.version(), "database", name+" id-"+name, "confirm_name", typed, codeField, code)
 	}
 	unused := p.code()
 	for _, tt := range []struct {
@@ -399,7 +437,7 @@ func TestDeleteADatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := recent[0]
-	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpDBDrop || string(job.Payload) != `{"Site":"a.example","Name":"shop"}` ||
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpDBDrop || string(job.Payload) != `{"Site":"a.example","Name":"shop","ID":"id-shop"}` ||
 		job.Title != "Delete the database shop of a.example" {
 		t.Fatalf("%d %+v", res.StatusCode, job)
 	}
@@ -410,6 +448,32 @@ func TestDeleteADatabase(t *testing.T) {
 	p.finish(store.JobSucceeded, "")
 	if done := p.get(fmt.Sprintf("/jobs/%d", job.ID)); !strings.Contains(done.body, `href="`+path+`"`) {
 		t.Errorf("no way back: %s", done.text())
+	}
+}
+
+// The page can be older than the database that has the name by now.
+func TestDeletingADatabaseThatWasCreatedAgain(t *testing.T) {
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "shop")
+	form := p.get(path).form(path + "/delete")
+	form.Set("confirm_name", "shop")
+	p.mu.Lock()
+	p.list["a.example"][0].ID = "another"
+	p.mu.Unlock()
+	jobs := p.jobs()
+	unused := p.code()
+	for _, code := range []string{"", unused} {
+		form.Set(codeField, code)
+		if res := p.submit(path+"/delete", form); res.StatusCode != 422 || !strings.Contains(res.text(), "created again since you have opened the page") {
+			t.Errorf("%d %s", res.StatusCode, res.text())
+		}
+	}
+	if p.jobs() != jobs {
+		t.Error("a job was added")
+	}
+	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
+		t.Errorf("the code is used up: %v", err)
 	}
 }
 

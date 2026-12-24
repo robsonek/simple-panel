@@ -347,7 +347,9 @@ func TestNameThatReachesThisServerIsRight(t *testing.T) {
 		s.apply(spec)
 		s.wantOrders(name, "a.test")
 		s.uses(name, spec, api.TLSLetsEncrypt, true)
-		if got := s.tls(spec).Names[0]; got.Problem != "" || got.Warning != "" {
+		// Its mode "Flexible" makes a loop with the redirect to https.
+		warns := strings.Contains(name, "Cloudflare")
+		if got := s.tls(spec).Names[0]; got.Problem != "" || (got.Warning != "") != warns || warns && !strings.Contains(got.Warning, "Full (strict)") {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
@@ -514,6 +516,40 @@ func TestFailedOrderKeepsTheOldCertificate(t *testing.T) {
 
 // One alias that the authority cannot reach must not keep the others without a
 // certificate for ever.
+// The name that made an order fail is taken out of the site. Nothing is left to order, and
+// the page must not go on to say that something is wrong.
+func TestFailureEndsWithItsReason(t *testing.T) {
+	for name, end := range map[string]func(s *tlsServer, spec api.SiteSpec){
+		"the site is applied":  func(s *tlsServer, spec api.SiteSpec) { s.apply(spec) },
+		"the loop looks at it": func(s *tlsServer, spec api.SiteSpec) { s.apply(spec); s.tendCertificates(t.Context()) },
+		"somebody asks":        func(s *tlsServer, spec api.SiteSpec) { s.apply(spec); s.issue(spec) },
+	} {
+		s := newTLS(t)
+		s.records["a.test"] = ownAddress
+		spec := leSite(t, "a.test")
+		s.apply(spec)
+		s.uses(name, spec, api.TLSLetsEncrypt, true)
+		r, err := s.loadRecord(spec.Domain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Error, r.Failures, r.Attempts = "b.test: CAA record forbids it", 3, []time.Time{s.now()}
+		if err := s.saveRecord(spec.Domain, r); err != nil {
+			t.Fatal(err)
+		}
+		if s.tls(spec).Error == "" {
+			t.Fatal("the failure is not shown at all")
+		}
+		end(s, spec)
+		if state := s.tls(spec); state.Error != "" || !state.Next.IsZero() {
+			t.Errorf("%s: %q, next %v", name, state.Error, state.Next)
+		}
+		if r, err := s.loadRecord(spec.Domain); err != nil || len(r.Attempts) != 1 {
+			t.Errorf("%s: the attempts are gone: %+v, %v", name, r, err)
+		}
+	}
+}
+
 func TestRefusedAliasIsLeftOutForADay(t *testing.T) {
 	s := newTLS(t)
 	s.records["a.test"], s.records["b.test"] = ownAddress, "104.16.0.1"
@@ -1000,6 +1036,70 @@ func TestRenewal(t *testing.T) {
 	}
 }
 
+// Whoever changes the nginx file of a site keeps the change until the site is applied.
+func TestRenewalKeepsWhatWasChangedByHand(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	path := vhostPath(spec.Domain)
+	edited := strings.Replace(s.read(path), "    http2 on;\n", "    http2 on;\n    client_header_timeout 5s; # mine\n", 1)
+	s.write(path, edited)
+	old := s.read(letsencryptPath(spec.Domain))
+
+	renew := map[string]func(){
+		"the hook": func() {
+			if err := s.CertRenewed(t.Context(), "/etc/letsencrypt/live/sp-a.test"); err != nil {
+				t.Error(err)
+			}
+		},
+		"the loop": func() { s.tendCertificates(t.Context()) },
+	}
+	for name, renew := range renew {
+		s.reset()
+		s.lineage("sp-a.test", defaultACME, "a.test")
+		renew()
+		if s.read(path) != edited {
+			t.Errorf("%s replaced the file:\n%s", name, s.read(path))
+		}
+		if now := s.read(letsencryptPath(spec.Domain)); now == old {
+			t.Errorf("%s did not take the new certificate over", name)
+		} else {
+			old = now
+		}
+		if !slices.Contains(s.lines(), systemctl+" reload-or-restart nginx.service") {
+			t.Errorf("%s: nginx does not know the new certificate: %q", name, s.lines())
+		}
+	}
+	if w := s.tls(spec).Warnings; len(w) > 0 {
+		t.Errorf("warnings %q", w)
+	}
+
+	// One that still has the self-signed certificate gets the first one of Let's Encrypt.
+	s.write(path, strings.ReplaceAll(edited, letsencryptPath(spec.Domain), certificatePath(spec.Domain)))
+	s.lineage("sp-a.test", defaultACME, "a.test")
+	s.tendCertificates(t.Context())
+	if s.read(path) != edited {
+		t.Errorf("the certificate is not in use:\n%s", s.read(path))
+	}
+
+	// A certificate of somebody else stays, and the page says so.
+	foreign := strings.ReplaceAll(edited, letsencryptPath(spec.Domain), "/etc/ssl/mine.pem")
+	s.write(path, foreign)
+	s.lineage("sp-a.test", defaultACME, "a.test")
+	s.tendCertificates(t.Context())
+	if s.read(path) != foreign {
+		t.Errorf("another certificate was put in its place:\n%s", s.read(path))
+	}
+	if state := s.tls(spec); len(state.Warnings) != 1 || !strings.Contains(state.Warnings[0], "/etc/ssl/mine.pem") || !state.Foreign {
+		t.Errorf("%+v", state)
+	}
+
+	// Applying the site puts everything back.
+	s.apply(spec)
+	s.uses("applied again", spec, api.TLSLetsEncrypt, true)
+}
+
 func TestExpiredCertificateDoesNotRedirect(t *testing.T) {
 	s := newTLS(t)
 	s.records["a.test"] = ownAddress
@@ -1315,6 +1415,19 @@ func TestDeletionTakesTheCertificateAway(t *testing.T) {
 	}
 }
 
+// The names of files have at most 255 bytes, also that of the longest domain.
+func TestFilesOfTheLongestDomain(t *testing.T) {
+	longest := domain(t, strings.Repeat("a23456789.", 24)+"a.a")
+	if len(longest.String()) != api.MaxSiteDomain {
+		t.Fatal(len(longest.String()))
+	}
+	for _, path := range []string{specPath(longest), vhostPath(longest), recordPath(longest), markerPath(tlsMarker(longest)), renewalConf(longest) + ".new"} { // certbot writes that first
+		if n := len(filepath.Base(path)); n > 255 {
+			t.Errorf("%s: %d bytes", path, n)
+		}
+	}
+}
+
 func TestPanelCertificate(t *testing.T) {
 	s := newTLS(t)
 	write := func(name string) {
@@ -1413,26 +1526,46 @@ func TestExplainCertbot(t *testing.T) {
 	}
 }
 
-func TestOperationsWaitForOtherCommands(t *testing.T) {
+// Whoever deals with a certificate gets a running nginx. What happens by itself leaves one
+// alone that somebody has stopped.
+func TestCertificatesAndAStoppedNginx(t *testing.T) {
 	s := newTLS(t)
-	release, err := s.acquire(t.Context(), changeLock)
+	site := leSite(t, "a.test")
+	s.records["a.test"] = "203.0.113.5" // no certificate yet
+	s.apply(site)
+	started := func() bool { return slices.Contains(s.lines(), systemctl+" start nginx.service") }
+	stop := func() { delete(s.running, nginxService); s.reset() }
+
+	stop()
+	s.records["a.test"] = ownAddress
+	s.tendCertificates(t.Context())
+	if s.running[nginxService] {
+		t.Errorf("the loop has started nginx: %q", s.lines())
+	}
+
+	stop()
+	s.issueTLS(t.Context(), api.SiteRef{Domain: site.Domain}, func(string) {})
+	if !started() || !s.running[nginxService] {
+		t.Errorf("an order: %q", s.lines())
+	}
+
+	stop()
+	before := s.snapshot()
+	s.fail["start nginx.service"], s.journal = "no", "Address already in use"
+	if _, err := s.uploadTLS(t.Context(), api.TLSUpload{Domain: site.Domain, Certificate: "x", Key: "x"}, func(string) {}); err != nil {
+		t.Error(err) // that is no certificate, which is said first
+	}
+	certificate, err := SelfSigned([]string{"a.test"}, nil, s.now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan error, 1)
-	apply := exclusively(s.Agent, s.applySite)
-	spec := staticSite(t, "a.test")
-	go func() {
-		_, err := apply(t.Context(), spec, func(string) {})
-		done <- err
-	}()
-	select {
-	case <-done:
-		t.Error("it did not wait")
-	case <-time.After(20 * time.Millisecond):
+	upload := api.TLSUpload{Domain: site.Domain, Certificate: string(certificate), Key: string(certificate)}
+	if _, err := s.uploadTLS(t.Context(), upload, func(string) {}); err == nil || !strings.Contains(err.Error(), "Address already in use") || !maps.Equal(before, s.snapshot()) {
+		t.Errorf("an upload without nginx: %v", err)
 	}
-	release()
-	if err := <-done; err != nil {
-		t.Error(err)
+	clear(s.fail)
+	s.reset()
+	if up, err := s.uploadTLS(t.Context(), upload, func(string) {}); err != nil || up.Refusal != "" || !started() {
+		t.Errorf("an upload: %+v, %v, ran %q", up, err, s.lines())
 	}
 }

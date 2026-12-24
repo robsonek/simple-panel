@@ -316,7 +316,7 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 	if err := a.backupsReady(); err != nil {
 		return err
 	}
-	if len(o.Site.String()) > maxDomain {
+	if len(o.Site.String()) > api.MaxSiteDomain {
 		return rpc.Invalid("there cannot be such a site")
 	}
 	state := siteRestoreState{Began: a.now()}
@@ -960,7 +960,7 @@ func (a *Agent) goingDown(ctx context.Context) bool {
 }
 
 // repairPath has the reason why a site has to be applied again. No domain has a colon, and
-// maxDomain leaves room for this prefix.
+// api.MaxSiteDomain leaves room for this prefix.
 func repairPath(domain ident.Domain) string { return markerPath("why:" + domain.String()) }
 
 // markRepair makes the panel offer to apply a site again, and say why.

@@ -2,6 +2,7 @@ package setup
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -34,6 +35,7 @@ func TestAllowAccess(t *testing.T) {
 	if h.read(allowList) != want {
 		t.Error("the setup changed the list")
 	}
+	h.statuses = nil
 
 	h.fail["nginx -t"] = "broken"
 	if err := h.AllowAccess(t.Context(), networks[:1]); err == nil || h.read(allowList) != want {
@@ -43,11 +45,42 @@ func TestAllowAccess(t *testing.T) {
 		t.Errorf("not rolled back: %v", err)
 	}
 	delete(h.fail, "nginx -t")
+	// The reload is only a signal.
+	h.statuses = func(string) int { return 403 }
+	if err := h.AllowAccess(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "nginx does not use the new list") {
+		t.Errorf("%v", err)
+	}
+	h.statuses = nil
 	if err := h.AllowAccess(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if ok, _ := h.exists(allowList); ok || strings.Contains(h.loaded["nginx.service"], "deny all") {
 		t.Error("the list is still there")
+	}
+}
+
+func TestTheAuditLogHasWhatRootDoes(t *testing.T) {
+	h := ready(t)
+	h.audited = nil
+	for _, do := range []func() error{
+		func() error {
+			return h.AllowAccess(t.Context(), must(ParseNetworks([]string{"192.0.2.7", "2001:db8::/32"})))
+		},
+		func() error { return h.AllowAccess(t.Context(), nil) },
+		func() error { return h.ResetGate(t.Context()) },
+		func() error { return h.setup(answers()) },
+	} {
+		if err := do(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"gate.allow 192.0.2.7/32 2001:db8::/32", "gate.allow everybody", "gate.password panel", "server.setup"}; !slices.Equal(h.audited, want) {
+		t.Errorf("%q, want %q", h.audited, want)
+	}
+	// Without the log the change counts nevertheless.
+	h.fail["simple-panel audit"] = "database is locked"
+	if err := h.ResetGate(t.Context()); err != nil || !strings.Contains(h.out.String(), "not in the audit log of the panel") {
+		t.Errorf("%v\n%s", err, h.out)
 	}
 }
 

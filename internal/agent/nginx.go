@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -30,10 +31,18 @@ const (
 
 	nginxPID = "/run/nginx.pid"
 
+	// authorities are the certificate authorities that the system trusts, from the
+	// package ca-certificates.
+	authorities = "/etc/ssl/certs/ca-certificates.crt"
+
 	// siteConnections is how many requests nginx serves at once for a site,
 	// including open WebSockets. A proxied one takes two of the 16384 connections
 	// of a worker, so several sites can be at their limit without harm to others.
 	siteConnections = 1000
+
+	// visitorConnections is the same for one address, or a /64 of IPv6. There can be a
+	// whole office behind it.
+	visitorConnections = 400
 )
 
 // Replaced by tests.
@@ -42,10 +51,19 @@ var (
 	workerGrace = 10 * time.Second
 )
 
-// unreachable are the addresses that ident.ParseProxyTarget refuses. nginx.service
-// cannot exchange anything with them.
+// unreachable are the addresses that ident.ParseProxyTarget refuses. nginx and
+// everything that runs for a site cannot exchange anything with them.
 var unreachable = []netip.Prefix{
 	netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("fe80::/10"), netip.MustParsePrefix("fd00:ec2::254/128"),
+}
+
+// unreachableList is unreachable in the notation of systemd.
+func unreachableList() string {
+	var list []string
+	for _, network := range unreachable {
+		list = append(list, network.String())
+	}
+	return strings.Join(list, " ")
 }
 
 func vhostPath(domain ident.Domain) string {
@@ -61,12 +79,15 @@ type vhostData struct {
 	Redirect              bool // from http to https
 	LogDir, ACMEDir       string
 	CustomDir             string
-	Connections           int
+	Connections           int // see siteConnections
+	VisitorConnections    int
 	Root                  string
 	Preset, Socket        string // for PHP
 	BodyMB, ReadTimeout   int    // for PHP
-	Proxy                 string
+	Proxy, ProxyHost      string
 	ProxyByName, ProxyTLS bool
+	AnyCertificate        bool   // for ProxyTLS
+	Authorities           string // for ProxyTLS
 
 	// See api.AccessSpec.
 	User            string // makes the names of variables unique
@@ -96,8 +117,8 @@ func vhostFile(spec api.SiteSpec, use certificateUse) file {
 		LogDir:      siteLogs(spec.Domain),
 		ACMEDir:     acmeDir,
 		CustomDir:   filepath.Join(customDir, spec.Domain.String()),
-		Connections: siteConnections,
-		Root:        filepath.Join(siteHome(spec.Domain), spec.PublicDir.String()),
+		Connections: siteConnections, VisitorConnections: visitorConnections,
+		Root: filepath.Join(siteHome(spec.Domain), spec.PublicDir.String()),
 
 		User:            spec.User.String(),
 		CloudflareTrust: cloudflareTrust,
@@ -126,6 +147,8 @@ func vhostFile(spec api.SiteSpec, use certificateUse) file {
 		scheme, host, _ := strings.Cut(data.Proxy, "://")
 		data.ProxyTLS = scheme == "https"
 		data.ProxyByName = isNamed(host)
+		data.ProxyHost, _, _ = net.SplitHostPort(host)
+		data.AnyCertificate, data.Authorities = spec.AnyCertificate, authorities
 	}
 	return file{path: vhostPath(spec.Domain), data: render("site.conf", data), mode: 0o644}
 }
@@ -221,13 +244,14 @@ func presentResolvers(conf []byte) []string {
 		}
 		return slices.DeleteFunc(strings.Fields(strings.TrimSuffix(servers, ";")), func(server string) bool {
 			ip, err := netip.ParseAddr(strings.Trim(server, "[]"))
-			return err == nil && isUnreachable(ip)
+			return err == nil && Unreachable(ip)
 		})
 	}
 	return nil
 }
 
-func isUnreachable(ip netip.Addr) bool {
+// Unreachable reports whether an address is one of unreachable.
+func Unreachable(ip netip.Addr) bool {
 	return slices.ContainsFunc(unreachable, func(net netip.Prefix) bool { return net.Contains(ip.Unmap().WithZone("")) })
 }
 
@@ -270,7 +294,8 @@ func (a *Agent) reloadNginx(ctx context.Context) error {
 
 // ApplyNginx changes files that nginx uses besides those of the sites. change
 // writes them through the transaction. If nginx rejects the result or does not
-// reload, the previous files come back.
+// reload, the previous files come back. It must be called within Exclusively, because
+// nginx reads the files of the sites as well.
 func ApplyNginx(ctx context.Context, r sysrun.Runner, change func(*sysrun.Txn) error) error {
 	return New(r).applyNginx(ctx, change)
 }
@@ -281,17 +306,72 @@ func (a *Agent) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) 
 	if err == nil {
 		err = a.testNginx(ctx)
 	}
-	if err != nil {
-		return errors.Join(err, txn.Rollback())
+	if err == nil {
+		err = a.loadNginx(ctx)
 	}
-	if err = a.reloadNginx(ctx); err == nil {
+	if err == nil {
 		return nil
 	}
 	// The end of ctx may be the reason for the failure.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	// nginx may have read the new files in spite of the failure.
-	return errors.Join(err, txn.Rollback(), a.reloadNginx(ctx))
+	return errors.Join(err, txn.Rollback(), a.forgetNginx(ctx))
+}
+
+// loadNginx makes nginx use a tested configuration for a site that somebody wants to be
+// reached: it reloads an nginx that runs, and starts one that does not.
+func (a *Agent) loadNginx(ctx context.Context) error {
+	unit, err := a.unitState(ctx, nginxService)
+	if err != nil {
+		return err
+	}
+	if !unit.stopped() {
+		if err := a.reloadNginx(ctx); err != nil {
+			return rpc.Failed("nginx does not reload", err)
+		}
+		return nil
+	}
+	// systemd refuses to start a service that was started a few times within seconds.
+	if err := a.systemctl(ctx, "reset-failed", nginxService); err != nil {
+		slog.Warn("cannot reset the state of nginx", "error", err)
+	}
+	began := time.Now()
+	if err := a.systemctl(ctx, "start", nginxService); err != nil {
+		return rpc.Failed("nginx does not start: "+a.journal(ctx, nginxService, began), err)
+	}
+	return nil
+}
+
+// startNginx starts nginx if it does not run, for a site for which nothing changes that
+// nginx has to read.
+func (a *Agent) startNginx(ctx context.Context, p rpc.Progress) error {
+	if unit, err := a.unitState(ctx, nginxService); err != nil || !unit.stopped() {
+		return err
+	}
+	p("Starting nginx, which does not run")
+	if err := a.testNginx(ctx); err != nil {
+		return err
+	}
+	return a.loadNginx(ctx)
+}
+
+// forgetNginx has nginx read files again that no longer have what it may have loaded.
+// One that does not run has loaded nothing and stays as it is.
+func (a *Agent) forgetNginx(ctx context.Context) error {
+	if unit, err := a.unitState(ctx, nginxService); err != nil || unit.stopped() {
+		return err
+	}
+	return a.reloadNginx(ctx)
+}
+
+// nginxProblem says that nobody can reach any site, or returns "".
+func (a *Agent) nginxProblem(ctx context.Context) (string, error) {
+	unit, err := a.unitState(ctx, nginxService)
+	if err != nil || !unit.stopped() {
+		return "", err
+	}
+	return "nginx does not run, so nobody can reach this site or any other one on this server. Apply the site again to start it", nil
 }
 
 // nginxWorkers returns the worker processes of nginx.
@@ -334,13 +414,14 @@ func (a *Agent) waitForWorkers(ctx context.Context, replaced []string) error {
 // rotation of logs, a main configuration for nginx that the package does not know,
 // so that an update never asks about it, and a default server that refuses unknown
 // names. nginx must be installed. If nothing needs to change, nothing is written or
-// restarted. p may be nil.
+// restarted. p may be nil. As with ApplyNginx, it belongs into Exclusively.
 func EnsureNginxBase(ctx context.Context, r sysrun.Runner, p rpc.Progress) error {
 	return New(r).ensureNginxBase(ctx, p)
 }
 
-// baseDirs all belong to root. Site users can pass through some of them, but
-// see no names except those they already know.
+// baseDirs all belong to root. Site users can pass through some of them, but not list
+// them. That does not hide which sites there are: /etc/passwd and the units of systemd
+// name them all.
 var baseDirs = []struct {
 	path string
 	mode fs.FileMode
@@ -386,6 +467,14 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	if err := a.ensureLogRotation(ctx); err != nil {
 		return err
 	}
+	if err := a.limitPtrace(); err != nil {
+		slog.Error("processes of the same user can attach to each other", "error", err)
+		p("Warning: could not set kernel.yama.ptrace_scope: " + err.Error())
+	}
+	a.GuardPorts()
+	if problem := a.portsProblem(); problem != "" {
+		p("Warning: " + problem)
+	}
 	resolvers, err := a.resolvers()
 	if err != nil {
 		return err
@@ -421,7 +510,7 @@ func (a *Agent) nginxBaseFiles(resolvers []string) []file {
 		file{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
 			"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers, "CloudflareRanges": cloudflareRanges,
 		})},
-		file{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf, "Unreachable": unreachable})},
+		file{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf})},
 	)
 }
 
@@ -434,19 +523,17 @@ func (a *Agent) restartNginx(ctx context.Context) error {
 }
 
 // commitNginxBase writes the files of c and has nginx read them with reread. If
-// that fails, the previous ones come back, which nginx reads again if it was
-// active.
+// that fails, the previous ones come back, which nginx reads again if it was active: a
+// package or logrotate can reload it at any time, also while the new files are there.
 func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, reread func(context.Context) error, finish func() error) error {
-	told := false
 	return c.commit(func() error {
 		if err := a.testNginx(ctx); err != nil {
 			return err
 		}
-		told = true
 		return reread(ctx)
 	}, finish, func(ctx context.Context, restore func() error) error {
 		err := restore()
-		if told && active {
+		if active {
 			err = errors.Join(err, reread(ctx))
 		}
 		return err
@@ -465,16 +552,22 @@ func (a *Agent) UpdateNginxBase(ctx context.Context) {
 	}
 }
 
-// The line of a virtual host that counts its requests, as an earlier version wrote it
-// and as this one does.
+// The lines of a virtual host that count its requests, as earlier versions wrote them and
+// as this one does.
 var (
-	oldLimit = fmt.Appendf(nil, "\n    limit_conn sites %d;\n", siteConnections)
-	newLimit = fmt.Appendf(nil, "\n    limit_conn site_requests %d;\n", siteConnections)
+	visitorComment = "    # The same for one visitor, at all sites together. A browser asks for up to 128 files\n" +
+		"    # at once over HTTP/2.\n"
+	oldLimit  = fmt.Appendf(nil, "\n    limit_conn sites %d;\n", siteConnections)
+	oldLimits = fmt.Appendf(nil, "%s%s    limit_conn visitors %d;\n", oldLimit, visitorComment, visitorConnections)
+	newLimit  = fmt.Appendf(nil, "\n    limit_conn site_requests %d;\n%s    limit_conn site_visitors %d;\n",
+		siteConnections, visitorComment, visitorConnections)
 )
 
-// updatedSites returns the virtual hosts of sites that still have oldLimit, with
-// newLimit instead. That is all that has changed in them since: they are then those
-// of this version again, and nobody takes them for changed by hand.
+// updatedSites returns the virtual hosts of sites that still have the limits of an earlier
+// version, with newLimit instead. They are then those of this version again, and nobody takes them for
+// changed by hand. Only a proxy to https is not: since then it checks the certificate of
+// its target. That is not turned on here, because a target with a self-signed one would be
+// gone. The page of the site shows the difference, and applying the site turns it on.
 //
 // A file that somebody did change by hand gets the new line as well and keeps
 // everything else. If they have changed that very line, such as the number in it, it
@@ -491,7 +584,7 @@ func (a *Agent) updatedSites() ([]file, error) {
 			return nil, err
 		}
 		if bytes.Contains(data, oldLimit) {
-			files = append(files, file{path: filepath.Join(vhostDir, filepath.Base(path)), data: bytes.ReplaceAll(data, oldLimit, newLimit), mode: 0o644})
+			files = append(files, file{path: filepath.Join(vhostDir, filepath.Base(path)), data: bytes.ReplaceAll(bytes.ReplaceAll(data, oldLimits, newLimit), oldLimit, newLimit), mode: 0o644})
 		}
 	}
 	return files, nil
@@ -512,6 +605,9 @@ func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
 	}
 	if err := a.ensureLogRotation(ctx); err != nil {
 		return false, err
+	}
+	if err := a.limitPtrace(); err != nil {
+		slog.Error("processes of the same user can attach to each other", "error", err)
 	}
 	setup, err := a.panelSetup() // the domain cannot change any more
 	if err != nil {
@@ -568,14 +664,14 @@ func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
 // resolvers returns the name servers of the system in the notation of nginx,
 // without those that it cannot reach.
 func (a *Agent) resolvers() ([]string, error) {
-	found, err := a.nameServers("/etc/resolv.conf")
+	found, err := NameServers(a.at("/etc/resolv.conf"))
 	if err != nil {
 		return nil, err
 	}
 	var servers []string
 	for _, ip := range found {
 		switch {
-		case isUnreachable(ip) || ip.Zone() != "": // nginx does not know zones, as in fd00::1%eth0
+		case Unreachable(ip) || ip.Zone() != "": // nginx does not know zones, as in fd00::1%eth0
 		case ip.Is6():
 			servers = append(servers, "["+ip.String()+"]")
 		default:

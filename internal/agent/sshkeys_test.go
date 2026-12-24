@@ -46,6 +46,8 @@ type sshServer struct {
 	deaf    bool // it does not read its files again
 	gone    bool // nobody answers
 	probes  int  // connections that asked how one can log in
+
+	back time.Time // when the drop-in came back from a backup, with its old time
 }
 
 // newSSHServer is a server with sshd and bubblewrap.
@@ -57,6 +59,16 @@ func newSSHServer(t *testing.T) *sshServer {
 	t.Cleanup(func() { sshDelay, sshWait = old, oldWait })
 	s := &sshServer{server: newServer(t), port: 22}
 	s.ssh = s.handleSSH
+	s.changed = func(path string) (time.Time, error) {
+		info, err := os.Stat(path)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if info.Name() == filepath.Base(sshDropIn) && s.back.After(info.ModTime()) {
+			return s.back, nil
+		}
+		return info.ModTime(), nil
+	}
 	s.greeting = func(_ context.Context, address string) (string, error) {
 		if s.gone || address != fmt.Sprintf("127.0.0.1:%d", s.port) {
 			return "", errors.New("nobody listens at " + address)
@@ -226,6 +238,13 @@ func (s *server) mode(path string) fs.FileMode {
 		s.t.Fatal(err)
 	}
 	return info.Mode()
+}
+
+func (s *server) mustRemove(path string) {
+	s.t.Helper()
+	if err := os.Remove(s.at(path)); err != nil {
+		s.t.Fatal(err)
+	}
 }
 
 func (s *server) has(path string) bool {
@@ -995,7 +1014,7 @@ func TestEndingSSHSessionsIsBounded(t *testing.T) {
 			if _, err := s.applySite(t.Context(), spec, func(m string) { progress = append(progress, m) }); err != nil {
 				t.Errorf("%s: apply, enabled %v: %v", name, enabled, err)
 			}
-			if text := strings.Join(progress, "\n"); !strings.Contains(text, "sessions of a removed SSH key") {
+			if text := strings.Join(progress, "\n"); !strings.Contains(text, "sessions that should have ended may still be open") {
 				t.Errorf("%s: nothing about the sessions: %s", name, text)
 			}
 		}
@@ -1132,6 +1151,81 @@ func TestSSHSettingsOfSitesAreCheckedAgain(t *testing.T) {
 	}
 }
 
+// Another file can have come before the drop-in since that was loaded. If then only the
+// script of the sessions is out of date, sshd needs no reload, but the sessions of the
+// site would still not get into the sandbox.
+func TestSSHSettingsAreCheckedWhenOnlyTheScriptChanges(t *testing.T) {
+	for _, path := range []string{sshSession, sshProfile} {
+		s := newSSHServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec) // sshd knows the drop-in, and nobody has access yet
+		s.write("/etc/ssh/sshd_config.d/00-office.conf", "Match User sp_*\n ForceCommand none\n")
+		s.readSSH()
+		s.write(path, "# of an earlier version\n")
+		s.reset()
+		_, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		if err == nil || !strings.Contains(err.Error(), "00-office.conf") || !strings.Contains(err.Error(), "ForceCommand none") {
+			t.Errorf("%s: %v", path, err)
+		}
+		if ok, _ := s.exists(sshKeysPath(spec.User.String())); ok {
+			t.Errorf("%s: the key was let in", path)
+		}
+		if shell, err := s.shellOf(spec.User.String()); err != nil || shell == sshShell {
+			t.Errorf("%s: the shell is %s, %v", path, shell, err)
+		}
+		if strings.Contains(strings.Join(s.lines(), "\n"), "ssh.service") {
+			t.Errorf("%s: sshd was reloaded for nothing: %q", path, s.lines())
+		}
+
+		if err := os.Remove(s.at("/etc/ssh/sshd_config.d/00-office.conf")); err != nil {
+			t.Fatal(err)
+		}
+		s.readSSH()
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		if problem := s.keysStatus(spec).Problem; problem != "" {
+			t.Errorf("%s: %s", path, problem)
+		}
+	}
+}
+
+// What the page offers to repair, applying the same keys has to repair.
+func TestApplyingTheKeysMendsWhatIsRepairable(t *testing.T) {
+	for name, tt := range map[string]struct {
+		damage     func(s *sshServer, user string)
+		repairable bool
+	}{
+		"no script":     {func(s *sshServer, _ string) { os.Remove(s.at(sshSession)) }, true},
+		"no drop-in":    {func(s *sshServer, _ string) { os.Remove(s.at(sshDropIn)); s.readSSH() }, true},
+		"mode of keys":  {func(s *sshServer, user string) { os.Chmod(s.at(sshKeysPath(user)), 0o600) }, true},
+		"another shell": {func(s *sshServer, user string) { s.ensureShell(s.t.Context(), user, noShell) }, true},
+		"no bubblewrap": {func(s *sshServer, _ string) { os.Remove(s.at(bubblewrap)) }, false},
+		"only some addresses": {func(s *sshServer, _ string) {
+			s.write("/etc/ssh/sshd_config.d/00-x.conf", "AllowUsers admin sp_*@192.0.2.0/24\n")
+			s.readSSH()
+		}, false},
+	} {
+		s := newSSHServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		if status := s.keysStatus(spec); status.Problem != "" || status.Repairable {
+			t.Fatalf("%s: before: %+v", name, status)
+		}
+		tt.damage(s, spec.User.String())
+		if status := s.keysStatus(spec); status.Problem == "" || status.Repairable != tt.repairable {
+			t.Errorf("%s: %+v", name, status)
+		}
+		if !tt.repairable {
+			continue
+		}
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		if status := s.keysStatus(spec); status.Problem != "" || status.Repairable {
+			t.Errorf("%s: after applying the keys: %+v", name, status)
+		}
+	}
+}
+
 func TestListsOfUsersInMatchBlocks(t *testing.T) {
 	for content, want := range map[string]string{
 		"Match User *\n AllowUsers admin\n":               `"AllowUsers admin sp_*"`,
@@ -1196,5 +1290,287 @@ func TestKeyDirectoryThatSitesCannotEnter(t *testing.T) {
 	}
 	if problem := s.keysStatus(spec).Problem; !strings.Contains(problem, "chmod o+x /etc/ssh/authorized_keys.d") {
 		t.Errorf("problem %q", problem)
+	}
+}
+
+// The files are right, but that is all that is right. sshd would take keys that the site
+// has written itself, and start sessions without the sandbox.
+func TestKeysNeedAnSSHServerThatKnowsTheSites(t *testing.T) {
+	ready := func() (*sshServer, api.SiteSpec, api.SSHKey) {
+		s := newSSHServer(t)
+		spec, key := staticSite(t, "a.test"), siteKey(t, "Ola", keyOfOla)
+		s.apply(spec)
+		s.mustApplyKeys(spec, key)
+		if status := s.keysStatus(spec); status.Problem != "" {
+			t.Fatalf("status %+v", status)
+		}
+		return s, spec, key
+	}
+	knows := func(s *sshServer) bool {
+		return slices.ContainsFunc(s.loaded, func(l sshd.Line) bool { return l.File == sshDropIn })
+	}
+
+	// The drop-in was gone for a while, sshd has started without it, and it came back from a
+	// backup, with its old time.
+	s, spec, key := ready()
+	content := s.read(sshDropIn)
+	info, err := os.Stat(s.at(sshDropIn))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(s.at(sshDropIn)); err != nil {
+		t.Fatal(err)
+	}
+	s.readSSH()
+	time.Sleep(20 * time.Millisecond)
+	s.write(sshDropIn, content)
+	if err := errors.Join(os.Chmod(s.at(sshDropIn), info.Mode()), os.Chtimes(s.at(sshDropIn), info.ModTime(), info.ModTime())); err != nil {
+		t.Fatal(err)
+	}
+	s.back = time.Now()
+	if knows(s) {
+		t.Fatal("the imitation has read it")
+	}
+	if status := s.keysStatus(spec); !strings.Contains(status.Problem, "may not have read its configuration for sites") || !status.Repairable {
+		t.Errorf("status %+v", status)
+	}
+	s.mustApplyKeys(spec, key)
+	if status := s.keysStatus(spec); !knows(s) || status.Problem != "" {
+		t.Errorf("knows the sites: %v, status %+v", knows(s), status)
+	}
+
+	// It has ended.
+	s, spec, key = ready()
+	s.write("/proc/net/tcp", "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n")
+	if _, err := s.applyKeys(spec, key); err == nil || !strings.Contains(err.Error(), "no SSH server is running") {
+		t.Errorf("without sshd: %v", err)
+	}
+	if status := s.keysStatus(spec); !strings.Contains(status.Problem, "no SSH server is running") || status.Repairable {
+		t.Errorf("status %+v", status)
+	}
+}
+
+// The owner has deleted the drop-in, and the agent may not write it again, because somebody
+// has changed another file that sshd has not read.
+func TestSiteWithoutTheSandboxHasNoShell(t *testing.T) {
+	s := newSSHServer(t)
+	spec := staticSite(t, "a.test")
+	user := spec.User.String()
+	s.apply(spec)
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	time.Sleep(20 * time.Millisecond)
+	s.write("/etc/ssh/sshd_config.d/50-provider.conf", "X11Forwarding no\n")
+	s.apply(spec)
+	if s.shells[user] != sshShell {
+		t.Errorf("shell %q, although only another file is not read yet", s.shells[user])
+	}
+	if err := os.Remove(s.at(sshDropIn)); err != nil {
+		t.Fatal(err)
+	}
+	s.apply(spec)
+	if s.shells[user] != noShell {
+		t.Errorf("shell %q without the sandbox", s.shells[user])
+	}
+}
+
+// A site may only have a shell while the running sshd certainly puts its sessions into the
+// sandbox, and one that starts now would do so as well. The table has every state in which
+// the files and the running server can be, and what the next look at them does.
+func TestShellOnlyWhileTheRunningServerKnowsTheSites(t *testing.T) {
+	const other, late = "/etc/ssh/sshd_config.d/50-provider.conf", "/etc/ssh/sshd_config.d/60-late.conf"
+	stop := func(s *sshServer) { s.write("/proc/net/tcp", "") }
+	comesBack := func(s *sshServer) { // from a backup, with its old time, and sshd has started without it
+		content := s.read(sshDropIn)
+		info, err := os.Stat(s.at(sshDropIn))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.mustRemove(sshDropIn)
+		s.readSSH()
+		time.Sleep(15 * time.Millisecond)
+		s.write(sshDropIn, content)
+		if err := errors.Join(os.Chmod(s.at(sshDropIn), info.Mode()), os.Chtimes(s.at(sshDropIn), info.ModTime(), info.ModTime())); err != nil {
+			t.Fatal(err)
+		}
+		s.back = time.Now()
+	}
+	const yes, no = true, false
+	for name, tt := range map[string]struct {
+		happens func(s *sshServer)
+		// Whether the site has a shell after the site or its keys were applied, after a start
+		// of the agent, and after its loop, which changes no files and reloads nothing.
+		applied, started, looped bool
+		says                     string // what the page says after the loop
+	}{
+		"nothing": {func(*sshServer) {}, yes, yes, yes, ""},
+
+		"the drop-in is gone, sshd still knows it": {func(s *sshServer) { s.mustRemove(sshDropIn) }, no, no, no, sshDropIn},
+		"the drop-in is gone, sshd started since":  {func(s *sshServer) { s.mustRemove(sshDropIn); s.readSSH() }, yes, yes, no, sshDropIn},
+		"the drop-in says something else":          {func(s *sshServer) { s.write(sshDropIn, "# mine\n"); s.readSSH() }, yes, yes, no, sshDropIn},
+		"the script of the sandbox is another":     {func(s *sshServer) { s.write(sshSession, "#!/bin/sh\n") }, yes, yes, no, sshSession},
+		"the drop-in came back, not read":          {comesBack, yes, yes, no, "may not have read"},
+		"the drop-in came back, read":              {func(s *sshServer) { comesBack(s); s.readSSH() }, yes, yes, yes, ""},
+		// A reload would do more than that.
+		"the drop-in came back, and another file changed":  {func(s *sshServer) { comesBack(s); s.write(other, "X11Forwarding no\n") }, no, no, no, other},
+		"the drop-in came back, and another file is there": {func(s *sshServer) { comesBack(s); s.write(late, "X11Forwarding no\n") }, no, no, no, late},
+		"the script too, and another file changed": {func(s *sshServer) {
+			comesBack(s)
+			s.write(sshSession, "#!/bin/sh\n")
+			s.write(other, "X11Forwarding no\n")
+		}, no, no, no, sshSession},
+		"then somebody reloads it": {func(s *sshServer) {
+			comesBack(s)
+			s.write(other, "X11Forwarding no\n")
+			s.UpdateSSH(t.Context())
+			s.readSSH()
+		}, yes, yes, yes, ""},
+
+		// sshd is the one that the agent has looked at, so it goes on as before.
+		"another file changed, not read": {func(s *sshServer) { s.write(other, "X11Forwarding no\n") }, yes, yes, yes, ""},
+		"another file is new, not read":  {func(s *sshServer) { s.write(late, "X11Forwarding no\n") }, yes, yes, yes, ""},
+		"another file is gone, not read": {func(s *sshServer) { s.mustRemove(other) }, yes, yes, yes, ""},
+		"another port, not read":         {func(s *sshServer) { s.write(late, "Port 2222\n") }, yes, yes, yes, "port 2222"},
+		"the files are broken, not read": {func(s *sshServer) { s.fail[sshd.Program] = "Bad configuration option" }, yes, yes, yes, ""},
+		// Nobody knows what this one has read.
+		"a file that was read was corrected": {func(s *sshServer) {
+			s.write("/etc/ssh/sshd_config.d/00-x.conf", "Match User sp_*\n ForceCommand none\n")
+			s.readSSH()
+			time.Sleep(15 * time.Millisecond)
+			s.mustRemove("/etc/ssh/sshd_config.d/00-x.conf")
+		}, no, no, no, "may not have read"},
+		"another file was read, and one changed since": {func(s *sshServer) {
+			s.write(late, "X11Forwarding no\n")
+			s.readSSH()
+			time.Sleep(15 * time.Millisecond)
+			s.write(late, "X11Forwarding yes\n")
+		}, no, no, no, late},
+
+		"another file gives the sites something else": {func(s *sshServer) {
+			s.write("/etc/ssh/sshd_config.d/00-x.conf", "Match User sp_*\n ForceCommand none\n")
+			s.readSSH()
+		}, no, no, no, "00-x.conf"},
+		"another file gives the sites something else, not read": {func(s *sshServer) {
+			s.write("/etc/ssh/sshd_config.d/00-x.conf", "Match User sp_*\n ForceCommand none\n")
+		}, no, no, no, "00-x.conf"},
+
+		// Whoever starts it later has it read the files.
+		"sshd is stopped":                              {stop, yes, yes, yes, "no SSH server is running"},
+		"sshd is stopped, the drop-in is gone":         {func(s *sshServer) { stop(s); s.mustRemove(sshDropIn) }, no, no, no, sshDropIn},
+		"sshd is stopped, the drop-in came back":       {func(s *sshServer) { comesBack(s); stop(s) }, yes, yes, yes, "no SSH server is running"},
+		"sshd is stopped and the files are broken":     {func(s *sshServer) { stop(s); s.fail[sshd.Program] = "Bad configuration option" }, no, no, no, "configuration"},
+		"somebody has restarted it":                    {func(s *sshServer) { s.readSSH() }, yes, yes, yes, ""},
+		"somebody has restarted it, and changed files": {func(s *sshServer) { s.write(other, "X11Forwarding no\n"); s.readSSH() }, yes, yes, yes, ""},
+		"it has no file with its PID":                  {func(s *sshServer) { s.mustRemove("/run/sshd.pid") }, no, no, no, "PID"},
+		"another one listens at another port": {func(s *sshServer) {
+			s.write("/proc/net/tcp", s.read("/proc/net/tcp")+"   1: 00000000:08AE 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 4712 1 0 100 0 0 10 0\n")
+			if err := os.Symlink("socket:[4712]", s.at("/proc/650/fd/4")); err != nil {
+				t.Fatal(err)
+			}
+		}, no, no, no, "port"},
+	} {
+		for what, look := range map[string]struct {
+			do   func(s *sshServer, spec api.SiteSpec, key api.SSHKey)
+			want bool
+		}{
+			"the site is applied":  {func(s *sshServer, spec api.SiteSpec, _ api.SSHKey) { s.apply(spec) }, tt.applied},
+			"the keys are applied": {func(s *sshServer, spec api.SiteSpec, key api.SSHKey) { s.applyKeys(spec, key) }, tt.applied},
+			"the agent starts":     {func(s *sshServer, _ api.SiteSpec, _ api.SSHKey) { s.UpdateSSH(t.Context()) }, tt.started},
+			"the loop":             {func(s *sshServer, _ api.SiteSpec, _ api.SSHKey) { s.watchSSH(t.Context()) }, tt.looped},
+		} {
+			s := newSSHServer(t)
+			spec, key := staticSite(t, "a.test"), siteKey(t, "Ola", keyOfOla)
+			without := staticSite(t, "b.test")
+			s.apply(spec)
+			if what == "the agent starts" {
+				s.apply(without)
+			}
+			s.mustApplyKeys(spec, key)
+			time.Sleep(15 * time.Millisecond)
+			tt.happens(s)
+			user := spec.User.String()
+			before := s.shells[user]
+			s.reset()
+			reloads := s.reloads
+			look.do(s, spec, key)
+			where := name + ", then " + what
+			if got := s.shells[user]; (got == sshShell) != look.want || got != sshShell && got != noShell {
+				t.Errorf("%s: shell %q", where, got)
+			}
+			if got := s.shells[without.User.String()]; got == sshShell {
+				t.Errorf("%s: a site without keys has a shell", where)
+			}
+			// The rule behind the table.
+			running := s.read("/proc/net/tcp") != ""
+			for who, lines := range map[string][]sshd.Line{"runs": s.loaded, "would start": s.configured()} {
+				if who == "runs" && !running {
+					continue
+				}
+				if s.shells[user] == sshShell && !strings.Contains(s.settings(lines, user), "forcecommand exec "+sshSession+"\n") {
+					t.Errorf("%s: a shell, although the sshd that %s knows no sandbox", where, who)
+				}
+			}
+			if ended := slices.Contains(s.lines(), systemctl+" stop user-20000.slice"); ended != (before == sshShell && !look.want) {
+				t.Errorf("%s: sessions ended: %v", where, ended)
+			}
+			if what == "the loop" && s.reloads != reloads {
+				t.Errorf("%s: the loop reloads sshd", where)
+			}
+			if left := s.files(unfinishedDir); left != "" && left != "-" && !strings.Contains(name, "gone") {
+				t.Errorf("%s: markers %q", where, left)
+			}
+			// The page says why, unless nobody can ask for the status.
+			if what != "the loop" || name == "the files are broken, not read" {
+				continue
+			}
+			problem := s.keysStatus(spec).Problem
+			if (problem == "") != (tt.says == "") || !strings.Contains(problem, tt.says) || !tt.looped && !strings.Contains(problem, "nobody can log in to this site") {
+				t.Errorf("%s: the page says %q", name, problem)
+			}
+			if drift := strings.Join(s.status(spec).Drift, "\n"); !tt.looped && drift == "" {
+				t.Errorf("%s: the site looks right", name)
+			}
+		}
+	}
+}
+
+// Sessions that an sshd has started without the sandbox end, also if it knows the sites by
+// now. The programs of the others are in namespaces of their own.
+func TestSessionsWithoutTheSandboxEnd(t *testing.T) {
+	const stop = systemctl + " stop user-20000.slice"
+	for name, tt := range map[string]struct {
+		program, title, namespace, group string
+		start                            int64 // in hundredths of a second, of 10000
+		ends                             bool
+	}{
+		"a shell in the sandbox":      {"/usr/bin/bash", "-bash", "mnt:[9]", "/user.slice/user-20000.slice/session-1.scope", 100, false},
+		"a shell without it":          {"/usr/bin/dash", "sh", "mnt:[1]", "/user.slice/user-20000.slice/session-1.scope", 100, true},
+		"files without it":            {sshd.SessionProgram, "sshd-session: sp_a_test@internal-sftp", "mnt:[1]", "/user.slice/user-20000.slice/session-1.scope", 100, true},
+		"sshd itself":                 {sshd.SessionProgram, "sshd-session: sp_a_test@pts/0", "mnt:[1]", "/user.slice/user-20000.slice/session-1.scope", 100, false},
+		"the sandbox itself":          {"/usr/bin/bwrap", "/usr/bin/bwrap", "mnt:[1]", "/user.slice/user-20000.slice/session-1.scope", 100, false},
+		"one that is just being made": {"/usr/bin/dash", "sh", "mnt:[1]", "/user.slice/user-20000.slice/session-1.scope", 9990, false},
+		"a cron job":                  {"/usr/bin/bash", "bash", "mnt:[1]", "/sp.slice/x.service", 100, false},
+	} {
+		s := newSSHServer(t)
+		spec := staticSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		s.write("/proc/uptime", "100.00 100.00\n")
+		s.write("/proc/700/status", "Name:\tx\nState:\tS\nUid:\t20000\t20000\t20000\t20000\n")
+		s.write("/proc/700/cmdline", tt.title+"\x00")
+		s.write("/proc/700/cgroup", "0::"+tt.group+"\n")
+		s.write("/proc/700/stat", fmt.Sprintf("700 (x) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %d 0 0\n", tt.start))
+		for link, target := range map[string]string{"/proc/1/ns/mnt": "mnt:[1]", "/proc/700/ns/mnt": tt.namespace, "/proc/700/exe": tt.program} {
+			if err := errors.Join(os.MkdirAll(filepath.Dir(s.at(link)), 0o755), os.Symlink(target, s.at(link))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.reset()
+		s.watchSSH(t.Context())
+		if ended := slices.Contains(s.lines(), stop); ended != tt.ends {
+			t.Errorf("%s: ended %v", name, ended)
+		}
+		if s.shells[spec.User.String()] != sshShell {
+			t.Errorf("%s: shell %q", name, s.shells[spec.User.String()])
+		}
 	}
 }

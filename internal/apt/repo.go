@@ -132,7 +132,7 @@ func (r Repo) preferences() []byte {
 		"Package: *\nPin: origin %[1]s\nPin-Priority: -1\n\n"+
 		"Explanation: What this repository is for.\n"+
 		"Package: %[2]s\nPin: origin %[1]s\nPin-Priority: 500\n",
-		r.site(), strings.Join(r.Packages, " "))
+		r.Host(), strings.Join(r.Packages, " "))
 }
 
 // source is the deb822 source file of the repository.
@@ -142,8 +142,8 @@ func (r Repo) source() []byte {
 		r.URI, r.Suite, strings.Join(r.Components, " "), r.keyringPath())
 }
 
-// site is the host of the repository, as apt records it for a Release file.
-func (r Repo) site() string {
+// Host is that of the repository, as apt records it for a Release file.
+func (r Repo) Host() string {
 	u, err := url.Parse(r.URI)
 	if err != nil {
 		return ""
@@ -187,9 +187,10 @@ func EnsureRepo(ctx context.Context, r sysrun.Runner, repo Repo, p rpc.Progress)
 type file struct {
 	path      string
 	old, want []byte
+	hidden    bool // not everybody can read it. apt checks signatures as a user of its own
 }
 
-func (f file) changed() bool { return !bytes.Equal(f.old, f.want) }
+func (f file) changed() bool { return !bytes.Equal(f.old, f.want) || f.hidden }
 
 func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo, w *waiter) error {
 	if _, err := os.Stat(gpgPath); errors.Is(err, fs.ErrNotExist) {
@@ -211,6 +212,9 @@ func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo, w *waiter) erro
 	for _, f := range []*file{&ring, &preferences, &source} {
 		if f.old, err = readOptional(f.path); err != nil {
 			return err
+		}
+		if info, err := os.Stat(f.path); err == nil {
+			f.hidden = info.Mode().Perm()&0o444 != 0o444
 		}
 	}
 	// usable: the installed keyring is one of ours and apt can still verify with
@@ -461,7 +465,7 @@ func onlyPinned(fingerprints []string, repo Repo) bool {
 
 // keyExpiry returns the expiry that decides whether apt can still verify with
 // the keys in "gpg --show-keys --with-colons" output at now; zero if nothing
-// relevant expires. It is berth's rule.
+// relevant expires.
 //
 // Relevant are the primary keys and the subkeys that can sign and are not
 // revoked (field 12 holds a key's own capabilities in lowercase; apt does not

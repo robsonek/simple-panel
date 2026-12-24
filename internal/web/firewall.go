@@ -22,6 +22,8 @@ import (
 const (
 	firewallVersionField = "firewall_version" // see store.Applied.Version
 
+	noIPv6 = "The firewall of this server has no rules for IPv6"
+
 	firewallChanged = "The rules were changed meanwhile, so nothing was done. What you typed is still in the form."
 )
 
@@ -110,6 +112,7 @@ type firewallRow struct {
 	From    string // who can connect, "" for everybody
 	Label   string // the state, with Class; "" if it is not known
 	Class   string
+	Left    bool   // only the rule of the setup that SSH has left opens it
 	Foreign string // the rule of somebody else that is in its place
 	Closed  string // the rule of somebody else that keeps the port closed
 	Unclear string // one that may do that
@@ -122,6 +125,7 @@ type firewallView struct {
 	State   api.FirewallStatus
 	Rows    []firewallRow
 	Extra   []string // rules of the panel that the server has and the list has not
+	Left    []leftPort
 	Others  []string // rules that the panel has not made
 	Version int64
 	Form    firewallForm
@@ -131,6 +135,12 @@ type firewallView struct {
 	Failed  *store.Job // the one that applied them last, if it did not succeed
 	Reapply bool       // applying the rules again would help
 	Wait    string     // to poll while Pending
+}
+
+// leftPort is one that SSH has used before and that is still open.
+type leftPort struct {
+	Name, From string
+	Close      string // the command that closes it
 }
 
 func (s *server) firewallState(r *http.Request) (api.FirewallStatus, error) {
@@ -157,44 +167,80 @@ func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status i
 			row.From = sourceName(rule.FirewallRule)
 		}
 		if compare {
-			i := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Is(rule.FirewallRule) })
+			own := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Own && e.Is(rule.FirewallRule) })
+			left := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Left && e.Is(rule.FirewallRule) })
+			foreign := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return !e.Own && !e.Left && e.Is(rule.FirewallRule) })
 			by, certain := api.ClosedBy(state.Rules, rule.FirewallRule)
-			own := i >= 0 && state.Rules[i].Own
-			blocked := by >= 0 && !(own && by == i)
+			blocked := by >= 0 && by != own
 			row.Class = "status-orange"
 			switch {
 			case blocked && certain:
 				row.Label, row.Closed = "Closed", state.Rules[by].Text
-			case i < 0:
+			case own < 0 && left >= 0:
+				row.Label, row.Left = "Open for now", true
+				view.Reapply = true
+			case own < 0 && foreign < 0:
 				row.Label = "Not on the server"
 				view.Reapply = true
-			case own && !state.Rules[i].Opens(): // somebody has changed it
+			case own >= 0 && !state.Rules[own].Opens(): // somebody has changed it
 				row.Label = "Closed"
 				view.Reapply = true
-			case own && rule.From == nil && state.Rules[i].IPv6: // somebody has deleted the other half
-				row.Label = "Only for IPv6"
+			case onlyFor(state, rule.FirewallRule) != "": // somebody has deleted the other half
+				row.Label = "Only for " + onlyFor(state, rule.FirewallRule)
 				view.Reapply = true
 			case blocked:
 				row.Label, row.Unclear = "Not certain", state.Rules[by].Text
 			default:
 				row.Label, row.Class = "Open", "status-green"
 			}
-			if i >= 0 && !own && row.Closed == "" {
-				row.Foreign = state.Rules[i].Text
+			if foreign >= 0 && row.Closed == "" {
+				row.Foreign = entryName(state.Rules[foreign])
 			}
 		}
 		view.Rows = append(view.Rows, row)
 	}
 	for _, e := range state.Rules {
+		inList := slices.ContainsFunc(list.Rules, func(rule store.FirewallRule) bool { return e.Is(rule.FirewallRule) })
 		switch {
+		case e.Left:
+			if !inList {
+				port := leftPort{Name: portName(*e.Rule), From: "Everybody", Close: "ufw delete " + strings.TrimPrefix(e.Text, "ufw ")}
+				if e.Rule.From != nil {
+					port.From = networkName(*e.Rule.From)
+				}
+				view.Left = append(view.Left, port)
+			}
 		case !e.Own:
-			view.Others = append(view.Others, e.Text)
-		case compare && !slices.ContainsFunc(list.Rules, func(rule store.FirewallRule) bool { return e.Is(rule.FirewallRule) }):
-			view.Extra = append(view.Extra, e.Text)
+			view.Others = append(view.Others, entryName(e))
+		case compare && !inList:
+			view.Extra = append(view.Extra, entryName(e))
 			view.Reapply = true
 		}
 	}
 	return s.render(w, r, status, "firewall", "Firewall", view)
+}
+
+// onlyFor returns for which kind of address there are rules like this one, if there are
+// none for the other, and otherwise "".
+func onlyFor(state api.FirewallStatus, rule api.FirewallRule) string {
+	var kinds []string
+	for _, ipv6 := range rule.Families() {
+		if slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Is(rule) && e.In(ipv6) > 0 }) {
+			kinds = append(kinds, api.AddressKind(ipv6))
+		}
+	}
+	if rule.From != nil || !state.IPv6 || len(kinds) != 1 {
+		return ""
+	}
+	return kinds[0]
+}
+
+// entryName returns a rule as ufw writes it, which does not say if only one half is left.
+func entryName(e api.FirewallEntry) string {
+	if e.Only != "" {
+		return e.Text + " (only for " + e.Only + ")"
+	}
+	return e.Text
 }
 
 func (s *server) firewallPage(w http.ResponseWriter, r *http.Request) error {
@@ -235,6 +281,9 @@ func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (descrip
 		if problem := portProblem(state, list, rule); problem != "" {
 			form.Errors["port"], ok = problem, false
 		}
+		if stateErr == nil && state.Installed && !state.IPv6 && rule.From != nil && rule.From.Addr().Is6() {
+			form.Errors["source"], ok = noIPv6+", so nothing can be opened for this address.", false
+		}
 	}
 	if !ok {
 		return "", false, s.renderFirewall(w, r, http.StatusUnprocessableEntity, list, "", form)
@@ -242,6 +291,12 @@ func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (descrip
 	description = fmt.Sprintf("This opens port %s to %s and nobody else.", portName(rule), sourceName(rule))
 	if rule.From == nil {
 		description = fmt.Sprintf("This opens port %s to everybody on the internet. Open ports are found within minutes, so the program behind it has to keep strangers out by itself.", portName(rule))
+		if stateErr == nil && state.Installed && !state.IPv6 {
+			description += " " + noIPv6 + ", so nobody gets in over IPv6."
+		}
+	}
+	if slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Left && e.Is(rule) }) {
+		description += " SSH has used this port before, and it is still open. With this rule, the next setup does not close it."
 	}
 	if by, _ := api.ClosedBy(state.Rules, rule); by >= 0 {
 		description += " It is not certain whether this rule keeps the port closed: " + state.Rules[by].Text + "."
@@ -255,11 +310,13 @@ func portProblem(state api.FirewallStatus, list store.FirewallRules, rule api.Fi
 		return "There is such a rule already."
 	}
 	// Those that never change, in case that the agent does not answer.
-	fixed := append(slices.Clone(state.Fixed), api.FixedPort{Port: "80", Purpose: "Websites"}, api.FixedPort{Port: "443", Purpose: "Websites"}, api.FixedPort{Port: "8443", Purpose: "The panel"})
-	if i := slices.IndexFunc(fixed, func(f api.FixedPort) bool { return f.Port == rule.Port.String() }); i >= 0 {
-		return fmt.Sprintf("Port %s is used by this server itself (%s). The setup manages it, so it needs no rule here.", rule.Port, fixed[i].Purpose)
+	fixed := append(slices.Clone(state.Fixed),
+		api.FixedPort{Port: "80", Proto: "tcp", Purpose: "Websites"}, api.FixedPort{Port: "443", Proto: "tcp", Purpose: "Websites"},
+		api.FixedPort{Port: "443", Proto: "udp", Purpose: "Websites"}, api.FixedPort{Port: "8443", Proto: "tcp", Purpose: "The panel"})
+	if i := slices.IndexFunc(fixed, func(f api.FixedPort) bool { return f.Is(rule) }); i >= 0 {
+		return fmt.Sprintf("Port %s is used by this server itself (%s). The setup manages it, so it needs no rule here.", portName(rule), fixed[i].Purpose)
 	}
-	taken := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return !e.Own && e.Is(rule) })
+	taken := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return !e.Own && !e.Left && e.Is(rule) })
 	if by, certain := api.ClosedBy(state.Rules, rule); taken < 0 && certain {
 		taken = by
 	}

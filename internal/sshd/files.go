@@ -1,12 +1,19 @@
 package sshd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 const (
@@ -94,7 +101,12 @@ func Parse(file, text string) []Line {
 // the order in which sshd reads them. root is the directory that stands for /,
 // which only differs in tests.
 func Lines(root string) ([]Line, error) {
-	var lines []Line
+	lines, _, err := load(root)
+	return lines, err
+}
+
+// load returns the lines and the files that they are in.
+func load(root string) (lines []Line, paths []string, err error) {
 	var read func(file, match string, depth int) error
 	read = func(file, match string, depth int) error {
 		if depth > 16 { // as in sshd
@@ -104,6 +116,7 @@ func Lines(root string) ([]Line, error) {
 		if err != nil {
 			return err
 		}
+		paths = append(paths, file)
 		for _, line := range Parse(file, string(data)) {
 			if line.Match == "" {
 				line.Match = match // of the file that includes this one
@@ -129,20 +142,85 @@ func Lines(root string) ([]Line, error) {
 		}
 		return nil
 	}
-	err := read(mainFile, "", 0)
-	return lines, err
+	err = read(mainFile, "", 0)
+	return lines, paths, err
+}
+
+// Stale reports whether somebody has changed the files of the configuration after the
+// running server has read them. "sshd -T" starts a new program, which tells what is in the
+// files and not what the server does.
+func Stale(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
+	return newer(ctx, r, root, func(path string, since int64) (bool, error) {
+		info, err := os.Stat(path)
+		if err != nil {
+			return false, err
+		}
+		// The clock of a server can be ahead at its first start. Such a time says nothing,
+		// and would do so until it has passed.
+		changed := info.ModTime()
+		return changed.Unix() > since && !changed.After(time.Now()), nil
+	})
+}
+
+// Touched is Stale for when a wrong no does harm. It looks at when the files were really
+// put there or changed, whatever time they have, and counts the second of the reload.
+func Touched(ctx context.Context, r sysrun.Runner, root string) (bool, error) {
+	return newer(ctx, r, root, func(path string, since int64) (bool, error) {
+		changed, err := Changed(path)
+		return err == nil && changed.Unix() >= since, err
+	})
+}
+
+// Changed returns when a file was put where it is or changed last. Nobody can set that
+// back, unlike the time of its content, which copies and backups keep.
+func Changed(path string) (time.Time, error) {
+	var st unix.Stat_t
+	if err := unix.Stat(path, &st); err != nil {
+		return time.Time{}, err
+	}
+	return time.Unix(st.Ctim.Unix()), nil
+}
+
+// newer reports whether changed is true for a file of the configuration. since is when the
+// running server has read them.
+func newer(ctx context.Context, r sysrun.Runner, root string, changed func(path string, since int64) (bool, error)) (bool, error) {
+	_, paths, err := load(root)
+	if err != nil {
+		return false, err
+	}
+	// A reload changes the state for a moment.
+	res, err := r.Run(ctx, sysrun.Cmd{Path: "/usr/bin/systemctl", Args: []string{"show", "--property=StateChangeTimestamp", "--timestamp=unix", "--value", "ssh.service"}})
+	if err != nil {
+		return false, err
+	}
+	since, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(res.Stdout), "@"), 10, 64)
+	if err != nil {
+		return false, nil // it has never run
+	}
+	for _, path := range append(paths, DropInDir) { // which changes when a file is deleted
+		found, err := changed(filepath.Join(root, path), since)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil || found {
+			return found, err
+		}
+	}
+	return false, nil
 }
 
 // IncludesDropIns reports whether sshd reads DropInDir for all connections. conf
 // is the text of sshd_config.
 func IncludesDropIns(conf string) bool {
 	for line := range strings.Lines(conf) {
-		fields := strings.Fields(line)
+		fields := fieldsOf(line)
 		switch {
 		case len(fields) == 0:
 		case strings.EqualFold(fields[0], "Match"):
 			return false
-		case strings.EqualFold(fields[0], "Include") && slices.Contains(fields[1:], DropInDir+"/*.conf"):
+		case strings.EqualFold(fields[0], "Include") && slices.ContainsFunc(fields[1:], func(pattern string) bool {
+			return pattern == DropInDir+"/*.conf" || pattern == "sshd_config.d/*.conf" // in /etc/ssh
+		}):
 			return true
 		}
 	}
@@ -158,9 +236,10 @@ func (l Line) Where() string {
 	return text
 }
 
-// someConnections reports whether the line may count for some connections of a user
-// only, because its Match block names more than users and groups.
-func (l Line) someConnections() bool {
+// Uncertain reports whether nobody can tell from what is known about a connection of a
+// user if the line counts for it, because its Match block names more than users and groups.
+// known says for whom and from where the connection is.
+func (l Line) Uncertain(known Config) bool {
 	if l.Match == "" {
 		return false
 	}
@@ -168,14 +247,26 @@ func (l Line) someConnections() bool {
 	for i := 0; i < len(criteria); i++ {
 		switch strings.ToLower(criteria[i]) {
 		case "all", "invalid-user":
-		case "user", "group":
-			i++ // its value
+			continue
+		case "user":
+		case "group":
+			if known.Missing {
+				return true
+			}
+		case "address":
+			if !known.From.IsValid() {
+				return true
+			}
 		default:
 			return true
 		}
+		i++ // its value
 	}
 	return false
 }
+
+// Anywhere is what is known if the connection may come from anywhere.
+func (c Config) Anywhere() Config { return Config{Missing: c.Missing} }
 
 // addList adds the line to the lists of who can log in, if it is one of them.
 func (c *Config) addList(l Line) {
@@ -191,17 +282,17 @@ func (c *Config) addList(l Line) {
 // keptOutBySome says which Match block keeps a user out on some connections, for
 // example from certain addresses, or returns "". The lists of all blocks that apply
 // to a connection add up.
-func keptOutBySome(lines []Line, name string, groups []string) string {
+func keptOutBySome(lines []Line, conf Config, name string, groups []string) string {
 	type block struct{ file, match string }
 	some := map[block]*Config{} // each with the lists that always apply
 	for _, line := range lines {
-		if line.someConnections() && line.MayApply(name, groups) {
+		if line.Uncertain(conf.Anywhere()) && line.MayApply(name, groups) {
 			some[block{line.File, line.Match}] = &Config{}
 		}
 	}
 	for at, c := range some {
 		for _, line := range lines {
-			always := line.Match != "" && !line.someConnections() && line.MayApply(name, groups)
+			always := line.Match != "" && !line.Uncertain(conf.Anywhere()) && line.MayApply(name, groups)
 			if always || at == (block{line.File, line.Match}) {
 				c.addList(line)
 			}
@@ -210,18 +301,26 @@ func keptOutBySome(lines []Line, name string, groups []string) string {
 	for _, line := range lines {
 		if c := some[block{line.File, line.Match}]; c != nil {
 			if where, directive := c.Access(name, groups); where != Always && strings.EqualFold(line.Keyword, directive) {
-				return fmt.Sprintf("SSH does not let %s in on some connections, because %s.", name, line.Where())
+				return keptOutSometimes(line, conf, name)
 			}
 		}
 	}
 	return ""
 }
 
+func keptOutSometimes(line Line, conf Config, name string) string {
+	if conf.Missing && !line.Uncertain(Config{}) {
+		return fmt.Sprintf("SSH may refuse the user %s as soon as he exists, because %s.", name, line.Where())
+	}
+	return fmt.Sprintf("SSH does not let %s in on some connections, because %s.", name, line.Where())
+}
+
 // Admits returns an error if sshd keeps a user out, with the line to change, and
 // otherwise what limits him to some addresses, or "". groups are those of the
 // user. pattern is what the advice adds to a list of those who may log in: the
 // name of the user or a pattern that it fits. For a list of groups it is group.
-// Match blocks count if conf is that of the user, see EffectiveFor.
+// Match blocks count if conf is that of the user, see EffectiveFrom. One that depends on
+// more than is known about the connection only limits him.
 func Admits(root string, conf Config, name string, groups []string, pattern, group string) (limit string, err error) {
 	where, directive := conf.Access(name, groups)
 	if where == Always && conf.User == "" {
@@ -232,7 +331,7 @@ func Admits(root string, conf Config, name string, groups []string, pattern, gro
 		return "", err
 	}
 	if where == Always {
-		return keptOutBySome(lines, name, groups), nil
+		return keptOutBySome(lines, conf, name, groups), nil
 	}
 	// inEffect tells the lines that the directive comes from: those of a Match block
 	// replace the others.
@@ -258,6 +357,12 @@ func Admits(root string, conf Config, name string, groups []string, pattern, gro
 			continue
 		}
 		found := line.Where()
+		if where == Never && line.Uncertain(conf) {
+			if limit == "" {
+				limit = keptOutSometimes(line, conf, name)
+			}
+			continue // another line may do it on all connections
+		}
 		if where == Sometimes {
 			if slices.ContainsFunc(line.Args, func(entry string) bool { return scope(entry) == Sometimes }) {
 				return fmt.Sprintf("SSH lets %s in from some addresses only, because %s. Make sure that yours is one of them.", name, found), nil
@@ -280,6 +385,9 @@ func Admits(root string, conf Config, name string, groups []string, pattern, gro
 			advice = fmt.Sprintf("Change it to %q", line.Keyword+" "+strings.Join(kept, " "))
 		}
 		return "", fmt.Errorf("the SSH server does not let the user %s in: %s. %s. Then run: systemctl reload ssh", name, found, advice)
+	}
+	if limit != "" {
+		return limit, nil
 	}
 	return "", fmt.Errorf("the SSH server does not let the user %s in, because of %s in its configuration", name, directive)
 }

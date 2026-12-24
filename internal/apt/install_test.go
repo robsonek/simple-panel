@@ -3,11 +3,16 @@ package apt
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -60,7 +65,7 @@ func TestInstall(t *testing.T) {
 		t.Fatalf("steps = %v, want %v", s.steps(), want)
 	}
 	c := s.calls(aptGet)[2]
-	for _, arg := range []string{"-y", "--no-upgrade", "Dpkg::Options::=--force-confold", "DPkg::Lock::Timeout=0", "APT::Cmd::Pattern-Only=true"} {
+	for _, arg := range []string{"-y", "--no-upgrade", "--no-remove", "Dpkg::Options::=--force-confold", "DPkg::Lock::Timeout=0", "APT::Cmd::Pattern-Only=true"} {
 		if !slices.Contains(c.Args, arg) {
 			t.Errorf("apt-get %v lacks %s", c.Args, arg)
 		}
@@ -78,6 +83,115 @@ func TestInstall(t *testing.T) {
 		"Unpacking php8.4-fpm (8.4.1) ...", "Setting up php8.4-fpm (8.4.1) ..."}
 	if !slices.Equal([]string(got), want) {
 		t.Errorf("progress = %q, want %q", got, want)
+	}
+}
+
+// The Debian package of ufw breaks iptables-persistent, so apt would remove the firewall
+// of the owner.
+func TestInstallRemovesNothing(t *testing.T) {
+	s := newSystem(t)
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if step(args) == "update" {
+			return sysrun.Result{}, nil
+		}
+		return sysrun.Result{Stdout: "Reading package lists...\nThe following additional packages will be installed:\n  iptables\n" +
+				"The following packages will be REMOVED:\n  iptables-persistent\n  netfilter-persistent\nThe following NEW packages will be installed:\n  ufw\n", Stderr: "E: Packages need to be removed but remove is disabled.\n"},
+			&sysrun.ExitError{Code: 100, Stderr: "E: Packages need to be removed but remove is disabled.\n"}
+	}
+	err := Install(t.Context(), s.fake, nil, "ufw")
+	if err == nil || !strings.Contains(err.Error(), "apt would remove iptables-persistent, netfilter-persistent, which") {
+		t.Errorf("%v", err)
+	}
+	if want := []string{"update", "download"}; !slices.Equal(s.steps(), want) {
+		t.Errorf("steps %v, want %v", s.steps(), want)
+	}
+}
+
+// Only Remove may remove packages. apt-get would otherwise do that to install others, and
+// "-y" agrees. Every call in the repository has to be known here.
+func TestOnlyRemoveCanRemovePackages(t *testing.T) {
+	const guard = "--no-remove"
+	some := []string{"php8.4-fpm", "php8.4-cli"}
+	for name, change := range map[string]func(context.Context, sysrun.Runner, rpc.Progress, ...string) error{
+		"Install": Install, "InstallMinimal": InstallMinimal, "Repair": Repair, "Remove": Remove,
+	} {
+		s := newSystem(t)
+		s.installed = []string{"php8.4-cli"}
+		if name == "Remove" {
+			s.installed = some
+		}
+		interrupted := false
+		s.apt = func(args []string) (sysrun.Result, error) {
+			if !slices.Contains(args, "update") && !interrupted { // the second attempt counts as well
+				interrupted = true
+				return exit(100, "E: dpkg was interrupted, you must manually run 'dpkg --configure -a' to correct the problem.\n")
+			}
+			return sysrun.Result{}, nil
+		}
+		if err := change(t.Context(), s.fake, nil, some...); err != nil && name != "Repair" {
+			t.Errorf("%s: %v", name, err)
+		}
+		calls := 0
+		for _, c := range s.calls(aptGet) {
+			if slices.Contains(c.Args, "update") {
+				continue
+			}
+			calls++
+			if slices.Contains(c.Args, guard) != (name != "Remove") {
+				t.Errorf("%s: apt-get %q", name, c.Args)
+			}
+		}
+		if calls == 0 {
+			t.Errorf("%s has not called apt-get", name)
+		}
+	}
+
+	// Nobody else calls apt-get, except to ask it, and neither do scripts without the guard.
+	call := regexp.MustCompile(`(?:\baptGet\(|"/usr/bin/(?:apt|apt-get|aptitude)"|\baptGet\b.*Args:).*`)
+	install := regexp.MustCompile(`^\s*(?:run_apt|apt-get|apt)\s.*\b(?:install|upgrade|full-upgrade|dist-upgrade|remove|purge|autoremove)\b`)
+	found := 0
+	for _, dir := range []string{"cmd", "internal", "packaging", "scripts", "install.sh"} {
+		err := filepath.WalkDir(filepath.Join("../..", dir), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			inside := filepath.Dir(path) == "../../internal/apt"
+			for line := range strings.Lines(string(data)) {
+				switch {
+				case strings.HasSuffix(path, ".go"):
+					if m := call.FindString(line); m != "" && !inside && !strings.Contains(m, `"indextargets"`) {
+						t.Errorf("%s calls apt-get past this package: %s", path, line)
+					}
+				case install.MatchString(line):
+					// What build-repo.sh downloads is for a container that is thrown away.
+					if found++; !strings.Contains(line, guard) && !strings.Contains(line, "--download-only") {
+						t.Errorf("%s has no %s: %s", path, guard, line)
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Error(err)
+		}
+	}
+	if found < 2 {
+		t.Errorf("%d calls in scripts, so this test does not find them", found)
+	}
+}
+
+func TestRepairSaysWhatIsInTheWay(t *testing.T) {
+	s := newSystem(t)
+	s.apt = func([]string) (sysrun.Result, error) {
+		return sysrun.Result{Stdout: "The following packages will be REMOVED:\n  mine\nThe following NEW packages will be installed:\n  php8.4-gd\n", Stderr: "E: Packages need to be removed but remove is disabled.\n"},
+			&sysrun.ExitError{Code: 100, Stderr: "E: Packages need to be removed but remove is disabled.\n"}
+	}
+	if err := Repair(t.Context(), s.fake, nil, "php8.4-gd"); err == nil || !strings.Contains(err.Error(), "apt would remove mine, which does not go together with that") {
+		t.Errorf("%v", err)
 	}
 }
 

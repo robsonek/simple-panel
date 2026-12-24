@@ -472,9 +472,9 @@ func (a *Agent) runBackup(ctx context.Context, req api.BackupRun, p rpc.Progress
 	if req.Site == nil {
 		err = a.systemctl(ctx, "start", "--no-block", backupService)
 	} else {
-		var state unitState
+		var shown map[string]map[string]string
 		unit := backupUnit("backup", *req.Site)
-		if state, err = a.unitState(ctx, unit); err == nil && jobRuns(state.active) {
+		if shown, err = a.showUnits(ctx, "Id,ActiveState,Job", []string{unit}); err == nil && jobRuns(shown[unit]) {
 			p("A backup of this site is running already")
 			return none, nil
 		}
@@ -627,12 +627,12 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	if req.Site != nil {
 		units = append(units, backupUnit("backup", *req.Site), backupUnit("last-backup", *req.Site), backupUnit("restore", *req.Site))
 	}
-	shown, err := a.showUnits(ctx, "Id,ActiveState", units)
+	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", units)
 	if err != nil {
 		slog.Warn("cannot tell whether a backup runs", "error", err)
 	}
 	for _, unit := range shown {
-		list.Running = list.Running || jobRuns(unit["ActiveState"])
+		list.Running = list.Running || jobRuns(unit)
 	}
 	if req.Site == nil {
 		return list, nil

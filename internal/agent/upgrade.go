@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -31,6 +34,12 @@ const (
 	waitingFile   = refreshDir + "/waiting-since"
 	fpmTestConfig = refreshDir + "/fpm-test.conf"
 
+	// triedFile names the services that a refresh got to before its time was over, after
+	// a line with the packagesStamp for which it did.
+	triedFile = refreshDir + "/tried"
+
+	mariadbProgram = "/usr/sbin/mariadbd"
+
 	// maxWait is how long the refresh waits for the package manager.
 	maxWait = time.Hour
 
@@ -45,7 +54,7 @@ const (
 	packagedUnitDir = "/usr/lib/systemd/system"
 
 	// nginxTests is how often the configuration of nginx is tested before its
-	// restart is given up, because the agent may be changing it.
+	// restart is given up, because somebody may be editing it.
 	nginxTests = 3
 
 	deletedMark = " (deleted)"
@@ -98,25 +107,25 @@ func (a *Agent) armRefresh(ctx context.Context) error {
 //
 // It waits until no package manager works and dpkg has nothing half done, by
 // arming its timer again, for up to an hour; after that it restarts what is safe,
-// and comes back if MariaDB had to be left alone because a lock was still held.
+// and comes back if MariaDB had to be left alone because a lock was still held, or if
+// its own time was over before it got to every service.
 // It then masks the stock PHP-FPM services that a package brought, and restarts
 // MariaDB, nginx and the services of sites, in this order, whose main process
 // uses a program or library that was replaced. Each at most once, and only if
-// what it would start can start: a version of PHP and the configuration of nginx
-// are tested first. It then checks that they run. No step waits for long, so
-// that none holds up the rest. On a server that was not set up it does nothing.
+// what it would start can start: a process that works, be it with an old file, is
+// better than none. So MariaDB, the configuration of nginx, every version of PHP and
+// the pool of every site are tested first. It then checks that they run. No step waits
+// for long, so that none holds up the rest. On a server that was not set up it does
+// nothing.
 //
-// The agent may run an operation at the same time:
+// The agent may run an operation at the same time. Every step holds changeLock, so none
+// meets files that are half changed: a service that is restarted with those would keep
+// them, although the agent may put the previous ones back. Between the steps:
 //   - systemd handles the jobs of a unit one at a time, and merges a restart
 //     with a reload or restart that waits, which then succeeds as well.
 //   - try-restart only acts on a unit that runs, so a service that the agent is
 //     stopping or has removed is not started by it. Only a unit that failed or
 //     is about to be started again is started a second time.
-//   - While the agent changes a virtual host, nginx can have a configuration on
-//     disk that it rejects, until the agent puts the previous one back. nginx is
-//     therefore tested, more than once, before it is restarted. Should the files
-//     change between the test and the restart, the check afterwards notices that
-//     nginx does not run.
 //   - Nothing here writes a file of the agent.
 func (a *Agent) Refresh(ctx context.Context, report report) {
 	switch ok, err := a.exists(nginxConf); {
@@ -131,13 +140,17 @@ func (a *Agent) Refresh(ctx context.Context, report report) {
 	again := wait
 	if !wait {
 		a.maskStockUnits(ctx, report)
-		if a.restartOutdated(ctx, hold, report) {
+		mariadb, left := a.restartOutdated(ctx, before, hold, report)
+		if mariadb {
 			// The next runs of the hour say nothing about it.
 			if err := a.startWaiting(); err != nil {
 				report(true, err.Error())
 			}
-			again = true
 		}
+		if left {
+			report(false, "not every service could be looked at in time, going on with the others shortly")
+		}
+		again = mariadb || left
 		// The timer is lost if it elapses while this runs.
 		again = again || a.packagesStamp() != before
 	}
@@ -197,6 +210,7 @@ func (a *Agent) waitForPackages(ctx context.Context, report report) (hold held, 
 	states, err := apt.States(check, a.run)
 	if err != nil {
 		report(true, err.Error())
+		reasons = append(reasons, "it is not known whether dpkg has finished")
 	}
 	var broken []string
 	for _, name := range slices.Sorted(maps.Keys(states)) {
@@ -275,9 +289,74 @@ func (a *Agent) maskStockUnits(ctx context.Context, report report) {
 // outdated is a service that runs a replaced file.
 type outdated struct{ unit, file string }
 
-// restartOutdated restarts the services that run replaced files. It returns true
-// if MariaDB is one of them and has to wait for a package manager.
-func (a *Agent) restartOutdated(ctx context.Context, hold held, report report) (again bool) {
+// refreshRun is one pass over the services. If the time is over before its end, the
+// next pass begins with those that this one did not get to. Whatever holds up the
+// others, such as many slow sites, is therefore tried once, and the passes end.
+type refreshRun struct {
+	a      *Agent
+	report report
+	stamp  string          // of the packages at the start
+	tried  map[string]bool // by unit, in this pass and those before it
+	left   bool            // a service was not tried
+}
+
+func (a *Agent) newRefreshRun(stamp string, report report) *refreshRun {
+	r := &refreshRun{a: a, report: report, stamp: stamp, tried: map[string]bool{}}
+	data, err := os.ReadFile(a.at(triedFile))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		report(true, err.Error())
+	}
+	// After another upgrade, what was tried for the last one says nothing.
+	last, units, _ := strings.Cut(string(data), "\n")
+	if last != stamp {
+		return r
+	}
+	for unit := range strings.FieldsSeq(units) {
+		r.tried[unit] = true
+	}
+	return r
+}
+
+// step does something about these services while the agent changes nothing. If the time
+// is over before it has ended, they count as not tried.
+func (r *refreshRun) step(ctx context.Context, services []outdated, do func()) {
+	untried := func(s outdated) bool { return !r.tried[s.unit] }
+	if ctx.Err() == nil {
+		release, err := r.a.acquireWithin(ctx, changeLock, changeLockWait)
+		switch {
+		case err == nil:
+			do()
+			release()
+		case ctx.Err() == nil:
+			r.report(true, fmt.Sprintf("not restarting %s now, because another command is changing this server", unitNames(services)))
+			r.left = true
+			return
+		}
+	}
+	if ctx.Err() != nil {
+		r.left = r.left || slices.ContainsFunc(services, untried)
+		return
+	}
+	for _, s := range services {
+		r.tried[s.unit] = true
+	}
+}
+
+// end keeps what was tried for the next pass if there is to be one.
+func (r *refreshRun) end() {
+	err := r.a.remove(triedFile)
+	if r.left {
+		err = r.a.writeRefreshFile(triedFile, []byte(r.stamp+"\n"+strings.Join(slices.Sorted(maps.Keys(r.tried)), "\n")))
+	}
+	if err != nil {
+		r.report(true, err.Error())
+	}
+}
+
+// restartOutdated restarts the services that run replaced files. mariadb is true if
+// MariaDB is one of them and has to wait for a package manager, and left if the time was
+// over before every service was tried.
+func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, report report) (mariadb, left bool) {
 	// The line about a wait that was given up, unless MariaDB says it below.
 	gaveUp := func() {
 		if hold.reason != "" {
@@ -288,7 +367,7 @@ func (a *Agent) restartOutdated(ctx context.Context, hold held, report report) (
 	if err != nil {
 		gaveUp()
 		report(true, err.Error())
-		return hold.locked
+		return hold.locked, false
 	}
 	units := []string{mariadbService, nginxService}
 	for _, path := range paths {
@@ -298,7 +377,7 @@ func (a *Agent) restartOutdated(ctx context.Context, hold held, report report) (
 	if err != nil {
 		gaveUp()
 		report(true, "cannot ask systemd about the services: "+err.Error())
-		return hold.locked
+		return hold.locked, ctx.Err() != nil
 	}
 
 	var sites, servers []outdated
@@ -321,7 +400,7 @@ func (a *Agent) restartOutdated(ctx context.Context, hold held, report report) (
 	}
 
 	i := slices.IndexFunc(servers, func(s outdated) bool { return s.unit == mariadbService })
-	if again = hold.locked && i >= 0; again {
+	if mariadb = hold.locked && i >= 0; mariadb {
 		report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q: after waiting for long, %s; trying again later",
 			mariadbService, servers[i].file, hold.reason))
 	} else {
@@ -329,35 +408,157 @@ func (a *Agent) restartOutdated(ctx context.Context, hold held, report report) (
 	}
 	// MariaDB and nginx first: every site depends on them, and nothing that a
 	// user of a site does can hold them up.
+	run := a.newRefreshRun(stamp, report)
 	for _, s := range servers {
 		if s.unit == mariadbService && hold.mariadb || s.unit == nginxService && hold.nginx {
-			if !(again && s.unit == mariadbService) {
+			if !(mariadb && s.unit == mariadbService) {
 				report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q, while its packages are not ready", s.unit, s.file))
 			}
 			continue
 		}
+		test := a.testMariaDB
 		if s.unit == nginxService {
-			if err := a.testNginxPatiently(ctx); err != nil {
-				report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q: %v", s.unit, s.file, err))
-				continue
-			}
+			test = a.testNginxPatiently
 		}
-		a.restart(ctx, []outdated{s}, report)
+		run.step(ctx, []outdated{s}, func() {
+			if err := test(ctx); ctx.Err() != nil {
+				return // that is no answer, and step remembers that it was not tried
+			} else if err != nil {
+				report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q: %v", s.unit, s.file, err))
+				return
+			}
+			a.restart(ctx, []outdated{s}, report)
+		})
 	}
 
-	for _, v := range a.startable(ctx, sites, hold, report) {
-		left := v.sites
-		for len(left) > 0 {
-			batch := left[:min(siteBatch, len(left))]
-			left = left[len(batch):]
-			if !a.restart(ctx, batch, report) && len(left) > 0 {
+	// Those that an earlier pass did not get to come first.
+	slices.SortStableFunc(sites, func(x, y outdated) int { return order(run.tried[x.unit]) - order(run.tried[y.unit]) })
+	versions, cut := a.startable(ctx, sites, hold, report)
+	run.left = run.left || cut
+	slices.SortStableFunc(versions, func(x, y versionSites) int {
+		return order(run.tried[x.sites[0].unit]) - order(run.tried[y.sites[0].unit])
+	})
+	for _, v := range versions {
+		rest := v.sites
+		for len(rest) > 0 {
+			batch := rest[:min(siteBatch, len(rest))]
+			rest = rest[len(batch):]
+			runs := true
+			run.step(ctx, batch, func() {
+				if ready := a.withWorkingPool(ctx, v.version, batch, report); len(ready) > 0 {
+					runs = a.restart(ctx, ready, report)
+				}
+			})
+			if !runs && ctx.Err() == nil && len(rest) > 0 {
 				report(true, fmt.Sprintf("not restarting %s: no site of PHP %s that was restarted before them is known to run again",
-					unitNames(left), v.version))
+					unitNames(rest), v.version))
 				break
 			}
 		}
 	}
-	return again
+	run.end()
+	return mariadb, run.left
+}
+
+func order(tried bool) int {
+	if tried {
+		return 1
+	}
+	return 0
+}
+
+// withWorkingPool returns those services of sites whose own pool PHP-FPM accepts. The
+// test of the version says nothing about that: the user of a site can for example
+// change the mode of its log, which the running process has open but a new one could
+// not open.
+func (a *Agent) withWorkingPool(ctx context.Context, version string, sites []outdated, report report) []outdated {
+	accts, err := a.loadAccounts()
+	if err != nil {
+		report(true, fmt.Sprintf("not restarting %s: %v", unitNames(sites), err))
+		return nil
+	}
+	v, err := ident.ParsePHPVersion(version)
+	if err != nil {
+		report(true, fmt.Sprintf("not restarting %s: %v", unitNames(sites), err))
+		return nil
+	}
+	// At once, because the user of a site can also hold up the test.
+	parent := ctx
+	ctx, cancel := context.WithTimeout(ctx, checkLimit)
+	defer cancel()
+	problems := make([]error, len(sites))
+	var tests sync.WaitGroup
+	for i, s := range sites {
+		tests.Go(func() {
+			user := strings.TrimSuffix(strings.TrimPrefix(s.unit, "sp-fpm-"), ".service")
+			account, ok := accts.Users[user]
+			if !ok {
+				problems[i] = errors.New("the panel does not know its user")
+				return
+			}
+			err := a.runPoolTest(ctx, v, user, account.UID)
+			if errors.Is(err, context.DeadlineExceeded) {
+				err = fmt.Errorf("the test did not end in time: %w", err)
+			}
+			problems[i] = withStderr(err)
+		})
+	}
+	tests.Wait()
+	if parent.Err() != nil {
+		return nil // that is no answer
+	}
+	var ready []outdated
+	for i, s := range sites {
+		if problems[i] != nil {
+			// The site chooses some of the text, so it is quoted.
+			report(true, fmt.Sprintf("not restarting %s, which would not start again: %q", s.unit, problems[i]))
+			continue
+		}
+		ready = append(ready, s)
+	}
+	return ready
+}
+
+// testMariaDB has the installed MariaDB load its libraries and read its configuration,
+// as far as it does that without its data. It runs as nobody.
+func (a *Agent) testMariaDB(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, checkLimit)
+	defer cancel()
+	_, err := a.run.Run(ctx, sysrun.Cmd{
+		Path:   mariadbProgram,
+		Args:   append([]string{"--verbose", "--help"}, a.mariadbPlugins(ctx)...),
+		As:     &sysrun.Cred{UID: nobody, GID: nobody},
+		Stdout: io.Discard,
+	})
+	return withStderr(err)
+}
+
+// pluginLibrary is the name of a file, so it can neither be an option nor a path.
+var pluginLibrary = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*\.so$`)
+
+// mariadbPlugins returns options that load the plugins of the running MariaDB. An owner
+// can install them with SQL, and then the test, which does not read that table, would not
+// know their settings. One whose file is gone is left out: the start would do that, too.
+func (a *Agent) mariadbPlugins(ctx context.Context) []string {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: mariadbClient, Args: []string{
+		"--no-defaults", "--batch", "--skip-column-names", "--connect-timeout=5",
+		"--execute=SELECT DISTINCT PLUGIN_LIBRARY, @@plugin_dir FROM information_schema.PLUGINS WHERE PLUGIN_LIBRARY IS NOT NULL",
+	}})
+	if err != nil {
+		slog.Warn("cannot ask MariaDB for its plugins", "error", withStderr(err))
+		return nil
+	}
+	var options []string
+	for line := range strings.Lines(res.Stdout) {
+		library, dir, _ := strings.Cut(strings.TrimSpace(line), "\t")
+		if !pluginLibrary.MatchString(library) || !filepath.IsAbs(dir) {
+			continue
+		}
+		if ok, _ := a.exists(filepath.Join(dir, library)); ok {
+			options = append(options, "--plugin-load-add="+strings.TrimSuffix(library, ".so"))
+		}
+	}
+	return options
 }
 
 func unitNames(services []outdated) string {
@@ -375,8 +576,9 @@ type versionSites struct {
 }
 
 // startable returns those services of sites whose version of PHP starts, by
-// version. Each version is tested once.
-func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, report report) []versionSites {
+// version. Each version is tested once. cut is true if the time was over before that: it
+// says nothing about the version, whose sites have to be looked at again.
+func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, report report) (ok []versionSites, cut bool) {
 	byVersion := map[string][]outdated{}
 	for _, s := range sites {
 		unit, err := os.ReadFile(a.at(filepath.Join(unitDir, s.unit)))
@@ -393,20 +595,23 @@ func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, repo
 		}
 		byVersion[version] = append(byVersion[version], s)
 	}
-	var ok []versionSites
 	for _, version := range slices.Sorted(maps.Keys(byVersion)) {
 		names := unitNames(byVersion[version])
 		if hold.php[version] {
 			report(true, fmt.Sprintf("not restarting %s while the packages of PHP %s are not ready", names, version))
 			continue
 		}
-		if err := a.testVersion(ctx, version); err != nil {
+		err := a.testVersion(ctx, version)
+		if ctx.Err() != nil {
+			return ok, true
+		}
+		if err != nil {
 			report(true, fmt.Sprintf("PHP %s does not start, so these keep running: %s: %v", version, names, err))
 			continue
 		}
 		ok = append(ok, versionSites{version, byVersion[version]})
 	}
-	return ok
+	return ok, false
 }
 
 // testVersion has PHP-FPM of a version start as far as reading a configuration.

@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -73,6 +74,9 @@ func (s *server) files(dir string) string {
 	return strings.Join(names, " ")
 }
 
+// drift returns how a site differs from what it should be, in one text.
+func (s *server) drift(spec api.SiteSpec) string { return strings.Join(s.status(spec).Drift, "\n") }
+
 func (s *server) cronUnits() []string {
 	s.t.Helper()
 	paths, err := filepath.Glob(s.at(unitDir + "/sp-cron-*"))
@@ -118,7 +122,7 @@ func TestCronApplyWritesScheduleAndUnitsButNoCommand(t *testing.T) {
 	}
 	// What the unit starts, also once the program is gone.
 	script := s.read("/etc/simple-panel/cron/run")
-	for _, want := range []string{"#!/bin/sh\n", "exec /usr/bin/simple-panel cron-run", "/etc/simple-panel/cron/$user/$1.command", `/bin/bash -`, `c -- "$command"`} {
+	for _, want := range []string{"#!/bin/sh\n", "/usr/bin/simple-panel cron-run", "/etc/simple-panel/cron/$user/$1.command", `/bin/bash -`, `c -- "$command"`} {
 		if !strings.Contains(script, want) {
 			t.Errorf("the script lacks %q:\n%s", want, script)
 		}
@@ -219,6 +223,97 @@ func TestCronApplyRemovesWhatIsGone(t *testing.T) {
 	}
 }
 
+// The agent can stop at any moment while it deletes a job. Whatever is left must still be
+// found, and nothing may take the job for one that the site has.
+func TestCronDeletionThatWasCutOff(t *testing.T) {
+	const records = "/etc/simple-panel/cron/"
+	readOnly := func(s *server, dir string) (restore func()) {
+		if err := os.Chmod(s.at(dir), 0o500); err != nil {
+			t.Fatal(err)
+		}
+		return func() { os.Chmod(s.at(dir), 0o755) }
+	}
+	for name, cut := range map[string]func(s *server) (restore func()){
+		"stop":          func(s *server) func() { s.fail["systemctl stop"] = "cut off"; return func() { clear(s.fail) } },
+		"unit":          func(s *server) func() { return readOnly(s, unitDir) },
+		"daemon-reload": func(s *server) func() { s.fail["daemon-reload"] = "cut off"; return func() { clear(s.fail) } },
+	} {
+		for _, others := range []bool{true, false} {
+			for _, again := range []string{"the change", "the site"} {
+				s := cronServer(t)
+				spec := phpSite(t, "a.test")
+				s.apply(spec)
+				user := spec.User.String()
+				gone, stays := cronJob(t, 3, "*/5 * * * *", secretCommand, true), cronJob(t, 4, "@daily", "true", true)
+				var kept []api.CronJob
+				want := "-"
+				if others {
+					kept, want = []api.CronJob{stays}, "4.command 4.json"
+				}
+				s.mustApplyCron(spec, append(slices.Clone(kept), gone)...)
+				restore := cut(s)
+				err := s.applyCron(spec, kept...)
+				restore()
+				if err == nil {
+					t.Fatalf("%s: it was not cut off", name)
+				}
+				what := fmt.Sprintf("%s, others %v, then %s", name, others, again)
+				if jobs, err := s.loadCronJobs(user); err != nil || !slices.Equal(jobs, kept) {
+					t.Errorf("%s: jobs %+v, %v", what, jobs, err)
+				}
+				if drift := s.drift(spec); !strings.Contains(drift, "cron job 3") {
+					t.Errorf("%s: nobody sees it: %q", what, drift)
+				}
+				if again == "the site" {
+					s.apply(spec)
+				} else {
+					s.mustApplyCron(spec, kept...)
+				}
+				if got := s.files(records + user); got != want {
+					t.Errorf("%s: records %q, want %q", what, got, want)
+				}
+				if units := s.cronUnits(); len(units) != len(kept) {
+					t.Errorf("%s: units %q", what, units)
+				}
+				for path, content := range s.snapshot() {
+					if strings.Contains(content, "MARKER") {
+						t.Errorf("%s: %s has the command", what, path)
+					}
+				}
+				if drift := s.drift(spec); drift != "" {
+					t.Errorf("%s: still %q", what, drift)
+				}
+			}
+		}
+	}
+}
+
+// Earlier versions deleted the record first.
+func TestCronFilesWithoutARecordAreFound(t *testing.T) {
+	for _, jobs := range [][]api.CronJob{nil, {cronJob(t, 4, "@daily", "true", true)}} {
+		s := cronServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		dir := "/etc/simple-panel/cron/" + spec.User.String()
+		s.mustApplyCron(spec, append(slices.Clone(jobs), cronJob(t, 3, "@daily", secretCommand, true))...)
+		for _, path := range []string{dir + "/3.json", unitDir + "/" + cronUnit(spec.User.String(), 3)} {
+			if err := os.Remove(s.at(path)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if drift := s.drift(spec); !strings.Contains(drift, "cron job 3") {
+			t.Errorf("nobody sees it: %q", drift)
+		}
+		s.apply(spec)
+		if got := s.files(dir); strings.Contains(got, "3.") {
+			t.Errorf("records %q", got)
+		}
+		if drift := s.drift(spec); drift != "" {
+			t.Errorf("drift %q", drift)
+		}
+	}
+}
+
 func TestCronApplyRefuses(t *testing.T) {
 	s := cronServer(t)
 	spec := phpSite(t, "a.test")
@@ -297,7 +392,7 @@ func TestSiteApplyKeepsCronAndPHPRight(t *testing.T) {
 	if got := s.files("/etc/simple-panel/cron/" + user); got != "1.command 1.json" || !slices.Contains(s.cronUnits(), unit) {
 		t.Errorf("the job was lost: %q %q", got, s.cronUnits())
 	}
-	if _, err := s.runCron(t.Context(), api.CronRef{Site: spec.Domain, ID: 1}, func(string) {}); err == nil || !strings.Contains(err.Error(), "disabled") {
+	if _, err := s.runCron(t.Context(), api.CronStart{Site: spec.Domain, ID: 1}, func(string) {}); err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Errorf("run on a disabled site: %v", err)
 	}
 	spec.Enabled = true
@@ -359,12 +454,17 @@ func TestCronRunNow(t *testing.T) {
 	unit := "sp-cron-" + spec.User.String() + "-1.service"
 	run := func(id int64) error {
 		s.reset()
-		_, err := s.runCron(t.Context(), api.CronRef{Site: spec.Domain, ID: id}, func(string) {})
+		_, err := s.runCron(t.Context(), api.CronStart{Site: spec.Domain, ID: id, Command: "true"}, func(string) {})
 		return err
 	}
 	// Also a disabled job, to try it out.
 	if err := run(1); err != nil || !slices.Equal(s.lines(), []string{systemctl + " start --no-block " + unit}) {
 		t.Errorf("run: %q, %v", s.lines(), err)
+	}
+	// The page has another command than the server, because the change has failed.
+	s.reset()
+	if _, err := s.runCron(t.Context(), api.CronStart{Site: spec.Domain, ID: 1, Command: "false"}, func(string) {}); err == nil || !strings.Contains(err.Error(), "still has another command") || len(s.lines()) != 0 {
+		t.Errorf("another command: %q, %v", s.lines(), err)
 	}
 	if err := run(2); err == nil || len(s.lines()) != 0 {
 		t.Errorf("a job that does not exist: %q, %v", s.lines(), err)
@@ -586,6 +686,107 @@ func TestSiteSliceHoldsPHPAndJobs(t *testing.T) {
 	s.apply(spec)
 	if lines := strings.Join(s.lines(), "\n"); strings.Contains(lines, "restart sp-fpm-") {
 		t.Errorf("restarted again:\n%s", lines)
+	}
+}
+
+// A site that an earlier version has applied gets jobs without being applied again.
+func TestCronApplyMovesPHPIntoTheSlice(t *testing.T) {
+	s := cronServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	user := spec.User.String()
+	slice, service, unit := slicePath(user), servicePath(user), fpmUnit(user)+".service"
+	current := s.read(service)
+	outside := strings.Replace(current, "Slice=sp-site-"+user+".slice\n", "", 1)
+	earlier := func() {
+		s.write(service, outside)
+		if err := os.Remove(s.at(slice)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		s.shown[unit] = "ControlGroup=/system.slice/" + unit + "\n"
+		s.reset()
+	}
+	table := "/etc/cron.d/sp-" + user
+	job := cronJob(t, 1, "* * * * *", "true", true)
+	restart := systemctl + " restart " + unit
+
+	earlier()
+	s.before = func(line string) {
+		if line == restart {
+			if ok, _ := s.exists(table); ok {
+				t.Error("jobs could start before PHP shares their limits")
+			}
+			s.shown[unit] = "ControlGroup=/sp.slice/sp-site.slice/sp-site-" + user + ".slice/" + unit + "\n"
+		}
+	}
+	s.mustApplyCron(spec, job)
+	if s.read(service) != current || !slices.Contains(s.lines(), restart) {
+		t.Errorf("PHP is not in the slice: %q\n%s", s.lines(), s.read(service))
+	}
+	if state := s.status(spec); len(state.Drift) > 0 || state.Attention != "" {
+		t.Errorf("state %+v", state)
+	}
+	s.before = nil
+	// Only once.
+	s.reset()
+	s.mustApplyCron(spec, job, cronJob(t, 2, "@daily", "true", true))
+	if slices.Contains(s.lines(), restart) {
+		t.Errorf("restarted again: %q", s.lines())
+	}
+
+	// The file is right, but the process was not restarted since.
+	s.shown[unit] = "ControlGroup=/system.slice/" + unit + "\n"
+	s.reset()
+	s.mustApplyCron(spec, job)
+	if !slices.Contains(s.lines(), restart) {
+		t.Errorf("the process stays outside: %q", s.lines())
+	}
+
+	// If PHP does not start with it, everything stays, and no job starts.
+	s.mustApplyCron(spec)
+	for _, failing := range []string{"--test", "restart " + unit} {
+		earlier()
+		s.fail[failing] = "no"
+		err := s.applyCron(spec, job)
+		delete(s.fail, failing)
+		if err == nil || !strings.Contains(err.Error(), "PHP-FPM") {
+			t.Errorf("%s: %v", failing, err)
+		}
+		if ok, _ := s.exists(table); ok || s.read(service) != outside {
+			t.Errorf("%s: a table is there: %v, the service:\n%s", failing, ok, s.read(service))
+		}
+	}
+
+	// Without jobs there is nothing to share, and a disabled site has no PHP.
+	earlier()
+	s.mustApplyCron(spec)
+	if slices.Contains(s.lines(), restart) {
+		t.Errorf("without jobs: %q", s.lines())
+	}
+}
+
+// "start --no-block" returns before systemd has begun with it.
+func TestCronJobThatIsAboutToStart(t *testing.T) {
+	s := cronServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyCron(spec, cronJob(t, 1, "@daily", "true", true))
+	unit := cronUnit(spec.User.String(), 1)
+	ref := api.CronRef{Site: spec.Domain, ID: 1}
+	for shown, want := range map[string]bool{"": false, "Job=0\n": false, "Job=\n": false, "Job=417\n": true} {
+		s.shown[unit] = shown
+		out, err := s.cronOutput(t.Context(), ref, nil)
+		if err != nil || out.Running != want {
+			t.Errorf("%q: running %v, %v", shown, out.Running, err)
+		}
+	}
+	s.shown[unit] = "Job=417\n"
+	s.reset()
+	if _, err := s.runCron(t.Context(), api.CronStart{Site: spec.Domain, ID: 1, Command: "true"}, func(string) {}); err != nil || len(s.lines()) != 0 {
+		t.Errorf("started twice: %q, %v", s.lines(), err)
+	}
+	if _, err := s.stopCron(t.Context(), ref, func(string) {}); err != nil || !slices.Equal(s.lines(), []string{systemctl + " stop " + unit}) {
+		t.Errorf("stop: %q, %v", s.lines(), err)
 	}
 }
 

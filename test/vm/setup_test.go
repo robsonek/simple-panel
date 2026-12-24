@@ -34,6 +34,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/firewall"
 )
 
 // The namespace "outside" is a computer on the network of this server, with
@@ -270,6 +271,9 @@ func mustRun(t *testing.T, args ...string) setupOutput {
 	if err != nil {
 		t.Fatalf("simple-panel %v: %v\n%s", args, err, out)
 	}
+	if strings.Contains(out, "not in the audit log") {
+		t.Errorf("simple-panel %v:\n%s", args, out)
+	}
 	return setupOutput(out)
 }
 
@@ -388,6 +392,18 @@ func TestSetupFromScratch(t *testing.T) {
 	}
 	freshInstall(t)
 	outsideNetwork(t)
+	// Somebody has deleted one half of two rules. What is left looks like the whole, and
+	// checkOpenPorts tries both kinds of addresses.
+	exec.Command("cloud-init", "status", "--wait").Run()
+	aptGet(t, "update")
+	aptGet(t, "install", "ufw")
+	const logged = "\nufw allow log 80/tcp comment 'mine'\n"
+	for _, args := range []string{"allow 22/tcp", "allow log 80/tcp comment mine", "--force delete 4", "--force delete 1"} {
+		output(t, "/usr/sbin/ufw", strings.Fields(args)...)
+	}
+	if left := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(left, "\nufw allow 22/tcp\n") || !strings.Contains(left, logged) {
+		t.Fatalf("rules %s", left)
+	}
 	key, public := newKey(t, "admin")
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
 	t.Logf("simple-panel setup:\n%s", out)
@@ -411,6 +427,10 @@ func TestSetupFromScratch(t *testing.T) {
 
 	checkTLSVersions(t)
 	checkOpenPorts(t)
+	checkPanelNames(t, gate, "")
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, logged) {
+		t.Errorf("the setup has replaced a rule of the owner:\n%s", rules)
+	}
 	checkSetupLinkIsNotLogged(t, b, link, token)
 	totp := b.createAccount(t, link, "admin")
 	b.signIn(t, "admin", totp)
@@ -468,6 +488,177 @@ func afterReboot(t *testing.T, state setupState) {
 	})
 	if state := property(t, "php8.4-fpm.service", "ActiveState"); state != "inactive" {
 		t.Errorf("the stock PHP service is %s", state)
+	}
+}
+
+// What the setup finds out about a server before it changes anything, with the real
+// programs: the session that it runs in, the rules of ufw and the settings of sshd.
+func TestSetupLooksAtSSHFirst(t *testing.T) {
+	exec.Command("cloud-init", "status", "--wait").Run()
+	output(t, "/usr/bin/apt-get", "update")
+	aptGet(t, "install", "ufw")
+	outsideNetwork(t)
+	_, key := newKey(t, "admin")
+	rootKey, public := newKey(t, "root")
+	if err := os.MkdirAll("/root/.ssh", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("/root/.ssh/authorized_keys", []byte(public+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client := clientIP(5)
+	setup := func() string {
+		t.Helper()
+		out, err := ssh(t, client, "root@"+serverIP, proof{key: rootKey},
+			"simple-panel setup --non-interactive --domain=panel.test --email=a@example.com --admin-key='"+key+"'")
+		if err == nil {
+			t.Fatalf("the setup went through:\n%s", out)
+		}
+		return out
+	}
+	const dropIn = "/etc/ssh/sshd_config.d/10-test.conf"
+	configure := func(conf string) {
+		t.Helper()
+		if err := os.WriteFile(dropIn, []byte(conf+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The key would be put where sshd does not look. sshd itself is not told, so that
+	// this test can still log in.
+	for conf, want := range map[string]string{
+		"AuthorizedKeysFile /etc/ssh/keys/%u": "reads /etc/ssh/keys/%u",
+		"PubkeyAuthentication no":             "accepts no keys",
+		"PasswordAuthentication yes\nAuthenticationMethods publickey,password password":          "wants more than a key",
+		"PasswordAuthentication yes\nMatch User admin\nAuthenticationMethods publickey,password": "wants more than a key",
+		"Match User admin\nAuthorizedKeysFile none":                                              "reads none",
+		// It may not let him in at all, which only sshd can tell for a Match block.
+		"Match User admin\nDenyUsers admin":                                        `"DenyUsers admin" below "Match User admin"`,
+		"AllowUsers root admin\nMatch User admin\nAllowGroups wheel":               `"AllowGroups wheel" below "Match User admin"`,
+		"Match Address " + client + "/32\nAllowGroups root":                        `"AllowGroups root" below "Match Address`,
+		"Match Address " + client + "/32\nPubkeyAuthentication no":                 `"PubkeyAuthentication no" below "Match Address`,
+		"DenyUsers bob\nMatch Address 0.0.0.0/0 User admin\nDenyUsers x@y admin\n": `"DenyUsers x@y"`,
+	} {
+		configure(conf)
+		if out := setup(); !strings.Contains(out, want) || !strings.Contains(out, "10-test.conf") {
+			t.Errorf("%q:\n%s", conf, out)
+		}
+	}
+
+	// It gets as far as that if the rules do not lock this session out.
+	const goesOn = "reads none"
+	configure("Match User admin\nAuthorizedKeysFile none")
+	refused := "this session comes from " + client + ", and the rules of the firewall"
+	const office = "allow from 203.0.113.0/24 to any port 22 proto tcp"
+	rules := func() string { return output(t, "/usr/sbin/ufw", "show", "added") }
+	output(t, "/usr/sbin/ufw", strings.Fields(office)...)
+	before := etc(t)
+	if out := setup(); !strings.Contains(out, refused) || !strings.Contains(out, "Nothing was changed") {
+		t.Errorf("%s:\n%s", office, out)
+	}
+	if changed := different(before, etc(t)); len(changed) > 0 {
+		t.Errorf("changed: %v", changed)
+	}
+	for rule, want := range map[string]string{
+		"allow from " + client + " to any port 22 proto tcp": goesOn,
+		"prepend deny from " + client:                        refused,
+		"limit from 198.18.0.0/24 to any port 22 proto tcp":  goesOn,
+		"allow from " + client:                               goesOn,
+		"allow from " + client + " to any app OpenSSH":       goesOn,
+		"allow 22":                        goesOn,
+		"limit 22/tcp":                    goesOn,
+		"allow OpenSSH":                   goesOn,
+		"allow log 20:30/tcp":             goesOn,
+		"allow in on eth9 to any port 22": refused,
+		"allow 22/udp":                    refused,
+		"allow out 22/tcp":                refused,
+		"allow from " + client + " port 1000 to any port 22 proto tcp": refused,
+	} {
+		output(t, "/usr/sbin/ufw", strings.Fields(rule)...)
+		// Its files say the same as its output.
+		stored, err := firewall.ReadStored("/")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(rules()) {
+			text, _, _ := strings.Cut(strings.TrimSpace(line), " comment ")
+			if v4, v6 := stored.Places(text); strings.HasPrefix(text, "ufw ") && v4 < 0 && v6 < 0 {
+				t.Errorf("%q is in no file of ufw", text)
+			}
+		}
+		if out := setup(); !strings.Contains(out, want) {
+			t.Errorf("%s:\n%s\n%s", rule, out, rules())
+		}
+		output(t, "/usr/sbin/ufw", append([]string{"delete"}, strings.Fields(strings.TrimPrefix(rule, "prepend "))...)...)
+	}
+	// A rule of the owner against one kind of addresses is not replaced.
+	output(t, "/usr/sbin/ufw", "allow", "from", "0.0.0.0/0", "to", "any", "port", "22", "proto", "tcp")
+	output(t, "/usr/sbin/ufw", "deny", "from", "::/0", "to", "any", "port", "22", "proto", "tcp")
+	halves := rules()
+	out := setup()
+	_, remove, found := strings.Cut(out, `the firewall rule "ufw deny 22/tcp" closes port 22/tcp for IPv6, which this server needs; to remove it, run: ufw `)
+	if !found || rules() != halves {
+		t.Errorf("IPv6 is denied:\n%s\n%s", out, rules())
+	}
+	remove, _, _ = strings.Cut(remove, "\n")
+	output(t, "/usr/sbin/ufw", strings.Fields(remove)...)
+	if left := rules(); strings.Contains(left, "deny") || !strings.Contains(left, "\nufw allow 22/tcp\n") {
+		t.Errorf("after %q:\n%s", remove, left)
+	}
+	if out := setup(); !strings.Contains(out, goesOn) {
+		t.Errorf("after %q:\n%s", remove, out)
+	}
+	output(t, "/usr/sbin/ufw", "delete", "allow", "22/tcp")
+
+	// The firewall is on, and lets in whatever no rule is about. That is how this session
+	// got in, and the setup would end it.
+	for _, args := range []string{"allow in on eth9 to any port 22", "default allow incoming", "--force enable"} {
+		output(t, "/usr/sbin/ufw", strings.Fields(args)...)
+	}
+	if out := setup(); !strings.Contains(out, refused) {
+		t.Errorf("a firewall that lets everybody in:\n%s\n%s", out, rules())
+	}
+	for _, args := range []string{"disable", "default deny incoming", "delete allow in on eth9 to any port 22"} {
+		output(t, "/usr/sbin/ufw", strings.Fields(args)...)
+	}
+	// The advice, for a rule against this address, lets it in.
+	output(t, "/usr/sbin/ufw", "deny", "from", client)
+	_, advice, _ := strings.Cut(setup(), "To let it in, run: ")
+	advice, _, _ = strings.Cut(advice, ".\n")
+	advice = strings.TrimSuffix(strings.TrimSpace(advice), ".")
+	if !strings.HasPrefix(advice, "ufw prepend allow from "+client+" to any port 22") {
+		t.Fatalf("advice %q", advice)
+	}
+	output(t, "/usr/sbin/ufw", strings.Fields(advice)[1:]...)
+	if out := setup(); !strings.Contains(out, goesOn) {
+		t.Errorf("after %q:\n%s\n%s", advice, out, rules())
+	}
+	if _, err := os.Stat("/home/admin"); err == nil {
+		t.Error("the administrator was created")
+	}
+}
+
+// checkPanelNames makes sure that the panel answers at its addresses and at its domain, if
+// it has one. With any other name, for example that of a site, it does not even ask for a
+// password: the site would get the cookie of the session.
+func checkPanelNames(t *testing.T, gate, domain string) {
+	t.Helper()
+	b := newBrowser(clientIP(6))
+	b.gate = gate
+	names := map[string]int{
+		serverIP: 200, "[" + serverIPv6 + "]": 200, "192.0.2.77": 200, // behind NAT it does not know its own
+		"shop.example.com": 421, "localhost": 421, "1.2.3.4.example.com": 421, "panel-test": 421,
+	}
+	if domain != "" {
+		names[domain], names[strings.ToUpper(domain)] = 200, 200
+		names["x"+domain], names[domain+".example.com"], names[strings.Replace(domain, ".", "-", 1)] = 421, 421, 421
+	}
+	for name, want := range names {
+		a, err := b.try("GET", "https://"+name+":8443/login", nil)
+		if err != nil || a.status != want || want == 421 && (strings.Contains(a.body, "<form") || len(a.header["Set-Cookie"]) > 0 || !strings.Contains(a.body, "not the address of the panel")) {
+			t.Errorf("the panel as %s: %d, %v, want %d\n%.200s", name, a.status, err, want, a.body)
+		}
+		time.Sleep(150 * time.Millisecond) // nginx limits the rate
 	}
 }
 

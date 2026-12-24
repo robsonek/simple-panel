@@ -55,7 +55,7 @@ func TestEnsureNginxBaseRollsBack(t *testing.T) {
 	if !errors.As(err, &reported) || !strings.Contains(reported.Message, "[emerg] no") {
 		t.Errorf("error = %v", err)
 	}
-	if !maps.Equal(before, s.snapshot()) || len(s.lines()) != 1 {
+	if lines := s.lines(); !maps.Equal(before, s.snapshot()) || len(lines) != 2 || lines[1] != systemctl+" reload-or-restart nginx.service" {
 		t.Errorf("not rolled back, or something else ran: %q", s.lines())
 	}
 }
@@ -149,8 +149,8 @@ func TestUpdateNginxBaseAfterAnUpgrade(t *testing.T) {
 func TestZonesKeepTheirKeys(t *testing.T) {
 	s := newServer(t)
 	want := map[string]string{
-		"sites": "$server_name", "site_requests": "$limited_site",
-		"panel_requests": "$binary_remote_addr", "panel_connections": "$binary_remote_addr",
+		"sites": "$server_name", "visitors": "$client_network", "site_requests": "$limited_site",
+		"site_visitors": "$limited_visitor", "panel_rate": "$client_network", "panel_visitors": "$client_network",
 	}
 	got := map[string]string{}
 	for _, m := range regexp.MustCompile(`(?m)^ *limit_(?:conn|req)_zone (\S+) zone=(\w+):`).FindAllStringSubmatch(s.read(nginxConf)+string(PanelVhostConf(ident.Domain{})), -1) {
@@ -213,15 +213,17 @@ func TestUploadsWaitForTheVirtualHostOfThePanel(t *testing.T) {
 // of that version. If they stayed, every site would seem to be changed by hand, and
 // the agent would no longer correct how it uses its certificate.
 func TestUpdateBringsTheSitesUpToDate(t *testing.T) {
-	const old, current = "    limit_conn sites 1000;\n", "    limit_conn site_requests 1000;\n"
+	const old = "    limit_conn sites 1000;\n"
+	current := strings.TrimPrefix(string(newLimit), "\n")
 	s := newServer(t)
 	s.running[nginxService] = true
-	plain, edited, limited := staticSite(t, "plain.test"), staticSite(t, "edited.test"), staticSite(t, "limited.test")
-	for _, spec := range []api.SiteSpec{plain, edited, limited} {
+	plain, edited, limited, both := staticSite(t, "plain.test"), staticSite(t, "edited.test"), staticSite(t, "limited.test"), staticSite(t, "both.test")
+	for _, spec := range []api.SiteSpec{plain, edited, limited, both} {
 		s.apply(spec)
 	}
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
 	s.write(PanelVhost, string(PanelVhostConf(ident.Domain{})))
+	s.write(ptraceScope, "0\n")
 	want := s.snapshot()
 	outdate := func(spec api.SiteSpec, line, more string) {
 		t.Helper()
@@ -233,6 +235,8 @@ func TestUpdateBringsTheSitesUpToDate(t *testing.T) {
 		s.write(path, conf+more)
 	}
 	outdate(plain, old, "")
+	// Between two versions there was also a limit for a visitor, in a zone of another name.
+	outdate(both, old+visitorComment+"    limit_conn visitors 400;\n", "")
 	outdate(edited, old, "# mine\n")
 	outdate(limited, "    limit_conn sites 50;\n", "") // a limit of the administrator
 	before := s.snapshot()
@@ -251,9 +255,14 @@ func TestUpdateBringsTheSitesUpToDate(t *testing.T) {
 	if !slices.Equal(s.lines(), []string{test, reload}) {
 		t.Errorf("ran %q, want one change", s.lines())
 	}
+	if got := s.read(ptraceScope); got != "1\n" {
+		t.Errorf("ptrace_scope is %q after a start of the agent", got)
+	}
 
-	if state := s.status(plain); len(state.Drift) > 0 || state.Attention != "" {
-		t.Errorf("state of an untouched site: %+v", state)
+	for _, spec := range []api.SiteSpec{plain, both} {
+		if state := s.status(spec); len(state.Drift) > 0 || state.Attention != "" {
+			t.Errorf("state of the untouched site %s: %+v", spec.Domain, state)
+		}
 	}
 	if use, ok := s.usedCertificate(plain); !ok || use != s.chooseCertificate(plain) {
 		t.Errorf("used certificate %+v, %v", use, ok)

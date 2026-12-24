@@ -194,6 +194,32 @@ func TestInstallSaysWhyTheRepositoryIsRefused(t *testing.T) {
 	}
 }
 
+// Another file with the same repository and another key stops apt altogether.
+func TestInstallLeavesAptUsable(t *testing.T) {
+	s := newSandbox(t, `case "$*" in *indextargets*) echo "E: Conflicting values set for option Signed-By regarding source https://packages.example.com" >&2; exit 100 ;; esac`)
+	out, ran, err := s.run(t, s.script)
+	if err == nil || !strings.Contains(out, "together with the other sources of this server: Conflicting values set") || strings.Contains(ran, " install ") {
+		t.Errorf("%v\n%s\n%s", err, out, ran)
+	}
+	if s.files() != [3]string{} {
+		t.Errorf("files are left: %q", s.files())
+	}
+	s.checkNoTemporaryFiles()
+}
+
+// The daily run of apt also locks the downloads, for which apt has no time limit.
+func TestInstallWaitsAlsoForTheDownloads(t *testing.T) {
+	s := newSandbox(t, `case "$*" in *" install "*)
+	case "$*" in *--force-confdef*--force-confold*) ;; *) exit 1 ;; esac
+	if [ ! -e "$0.waited" ]; then : >"$0.waited"; echo "E: Could not get lock /var/cache/apt/archives/lock" >&2; exit 100; fi
+	echo "Setting up simple-panel" ;;
+esac`)
+	out, ran, err := s.run(t, s.script)
+	if err != nil || !strings.Contains(out, "waiting") || !strings.Contains(out, "Setting up simple-panel") || strings.Count(ran, "simple-panel setup") != 1 {
+		t.Errorf("%v\n%s\n%s", err, out, ran)
+	}
+}
+
 // What restoring the files turns off must be on again for the rest.
 func TestInstallKeepsStoppingAtFailures(t *testing.T) {
 	s := newSandbox(t, "exit 0")
@@ -224,6 +250,38 @@ func TestInstallInterruptedPutsThePreviousFilesBack(t *testing.T) {
 			}
 			if got := s.files(); got != previous {
 				t.Errorf("%s: the files are %q, want %q", signal, got, previous)
+			}
+			s.checkNoTemporaryFiles()
+		}
+	}
+}
+
+// A dropped connection brings more than one signal: sudo sends HUP and then TERM, and
+// bash passes on a HUP that ends a process substitution.
+func TestInstallInterruptedAgainPutsThePreviousFilesBack(t *testing.T) {
+	for name, aptGet := range map[string]string{
+		"interrupted": "kill -HUP 0; /bin/sleep 5",
+		"refused":     "exit 100",
+	} {
+		for _, previous := range [][3]string{{}, {"old key\n", "old pin\n", "old source\n"}} {
+			s := newSandbox(t, aptGet)
+			for i, path := range []string{s.keyring, s.pinning, s.source} {
+				if previous[i] != "" {
+					if err := os.WriteFile(path, []byte(previous[i]), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			// The next signal arrives when the script begins to put the files back. The HUP of
+			// bash may come here too, so the output comes first.
+			const begin = "restore_files() {\n"
+			script := strings.Replace(s.script, begin, begin+"\t[[ -n ${again-} ]] || { echo again; again=yes; kill -TERM $$; }\n", 1)
+			out, _, err := s.run(t, script)
+			if err == nil || !strings.Contains(out, "again\n") {
+				t.Errorf("%s: %v\n%s", name, err, out)
+			}
+			if got := s.files(); got != previous {
+				t.Errorf("%s: the files are %q, want %q", name, got, previous)
 			}
 			s.checkNoTemporaryFiles()
 		}

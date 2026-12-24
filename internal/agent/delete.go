@@ -41,7 +41,7 @@ type DeleteOptions struct {
 // Until the backup begins, or the deletion itself if there is none, nothing happens for a
 // client that has given up, see rpc.Waiting. From then on it makes no difference.
 func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOptions, p rpc.Progress) error {
-	if len(domain.String()) > maxDomain {
+	if len(domain.String()) > api.MaxSiteDomain {
 		return nil // there cannot be such a site
 	}
 	known, err := a.deletable(domain)
@@ -250,11 +250,14 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 			return err
 		}
 	}
+	if own := a.ownDirectives(domain); own != "" {
+		p("The directives of your own for nginx in " + own + " stay. A new site with this name would use them again.")
+	}
 	return nil
 }
 
-// removeVhost makes nginx forget a site. It always reloads nginx, because the
-// file may have been removed by an attempt that was interrupted right after.
+// removeVhost makes nginx forget a site. It reloads nginx also if the file is gone, because
+// an attempt may have been interrupted right after it was removed.
 func (a *Agent) removeVhost(ctx context.Context, domain ident.Domain) error {
 	var txn sysrun.Txn
 	if err := txn.Remove(a.at(vhostPath(domain))); err != nil {
@@ -263,7 +266,7 @@ func (a *Agent) removeVhost(ctx context.Context, domain ident.Domain) error {
 	if err := a.testNginx(ctx); err != nil {
 		return errors.Join(err, txn.Rollback())
 	}
-	return a.reloadNginx(ctx)
+	return a.forgetNginx(ctx)
 }
 
 // killAll kills every process of a user, so that none can still change files.

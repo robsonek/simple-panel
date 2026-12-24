@@ -27,6 +27,9 @@
     {{template "alert" (args "kind" "warning" "text" .)}}
     {{- else}}{{if not .Tab.Databases -}}
     <p class="mb-0">This site has no database.</p>
+    {{- else}}
+    {{- if .Tab.Silent}}{{template "alert" (args "kind" "warning" "text" "MariaDB does not answer, so it is not known whether these databases are complete. Programs that need them do not work now. To look at it, run as root: systemctl status mariadb")}}{{end}}
+    <p class="mb-0">A new password takes effect at once: programs with the old one are cut off until they get the new one.</p>
     {{- end}}{{end}}
   </div>
   {{if .Tab.Databases -}}
@@ -35,7 +38,7 @@
     <tbody>
       {{range .Tab.Databases -}}
       <tr>
-        <td class="list-title"><strong>{{.Name}}</strong>{{if .Unfinished}} {{template "status-label" (args "Label" "Not complete" "Class" "status-orange")}}{{end}}</td>
+        <td class="list-title"><strong>{{.Name}}</strong>{{if .Unfinished}} {{template "status-label" (args "Label" "Not complete" "Class" "status-orange")}}{{else if .Missing}} {{template "status-label" (args "Label" "Missing" "Class" "status-red")}} MariaDB does not have it any more. A new password creates it again, empty.{{end}}</td>
         <td><span class="phone-only">User </span>{{.User}}</td>
         <td>{{size .Size}}</td>
         <td class="list-action">
@@ -43,6 +46,8 @@
             <fieldset{{if $disabled}} disabled{{end}}>
               {{template "site-version" $site}}
               <input type="hidden" name="name" value="{{.Name}}">
+              <input type="hidden" name="id" value="{{.ID}}">
+              <input type="hidden" name="passwords" value="{{.Passwords}}">
               <button class="btn btn-sm">New password<span class="visually-hidden"> for {{.Name}}</span></button>
             </fieldset>
           </form>
@@ -85,9 +90,9 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
     <h2>Delete a database</h2>
     <p>This deletes the database with all its data, and its user. {{.Tab.Remains}}</p>
     <div class="mb-3">
-      <label class="form-label" for="name">Database</label>
-      <select class="form-select" id="name" name="name" required>
-        {{range $i, $db := .Tab.Databases}}<option value="{{.Name}}"{{if or (eq .Name.String $site.Tab.DeleteName) (and (eq $i 0) (not $site.Tab.DeleteName))}} selected{{end}}>{{.Name}}</option>
+      <label class="form-label" for="database">Database</label>
+      <select class="form-select" id="database" name="database" required>
+        {{range $i, $db := .Tab.Databases}}<option value="{{databaseChoice .}}"{{if or (eq .Name.String $site.Tab.DeleteName) (and (eq $i 0) (not $site.Tab.DeleteName))}} selected{{end}}>{{.Name}}</option>
         {{end -}}
       </select>
     </div>

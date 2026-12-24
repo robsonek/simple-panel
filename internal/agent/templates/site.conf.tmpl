@@ -108,6 +108,9 @@ server {
 {{- template "logs" .}}
     # Requests of this site at the same time; further ones get status 503.
     limit_conn site_requests {{.Connections}};
+    # The same for one visitor, at all sites together. A browser asks for up to 128 files
+    # at once over HTTP/2.
+    limit_conn site_visitors {{.VisitorConnections}};
 {{- template "guard" .}}
 {{- if .MainDomainOnly}}
     set $asked_name $host;
@@ -161,6 +164,15 @@ server {
         proxy_http_version 1.1;
 {{- if .ProxyTLS}}
         proxy_ssl_server_name on;
+        proxy_ssl_name {{.ProxyHost}};
+{{- if .AnyCertificate}}
+        # As chosen for this site: whoever answers at the target is taken for it.
+        proxy_ssl_verify off;
+{{- else}}
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 5;
+        proxy_ssl_trusted_certificate {{.Authorities}};
+{{- end}}
 {{- end}}
         proxy_set_header Host $site_host;
         proxy_set_header X-Real-IP $remote_addr;

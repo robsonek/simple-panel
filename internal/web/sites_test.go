@@ -171,6 +171,11 @@ func TestNewSiteDefaults(t *testing.T) {
 	}
 }
 
+func TestTheProxyFormSaysWhatAnApplicationNeeds(t *testing.T) {
+	p := signedIn(t)
+	wantText(t, "the form", p.get("/sites/new"), "has to run as a service of its own", "Every site here can connect to it directly", "whoever controls its DNS")
+}
+
 func TestCreateASiteOfEachKind(t *testing.T) {
 	proxy, err := ident.ParseProxyTarget("http://127.0.0.1:3000")
 	if err != nil {
@@ -276,6 +281,47 @@ func TestWWWIsProposedForRegistrableDomains(t *testing.T) {
 		if got != want {
 			t.Errorf("%q: alias %q, want %q", name, got, want)
 		}
+	}
+}
+
+// The domain cannot be changed later, so one that the agent refuses must not be saved. An
+// alias can be longer, because no file is named after it.
+func TestTheLongestDomain(t *testing.T) {
+	name := func(n int) string { // a name of that length
+		return strings.Repeat("a23456789.", 30)[:n-4] + "b.pl"
+	}
+	longest, longer := name(api.MaxSiteDomain), name(api.MaxSiteDomain+1)
+	if len(longest) != api.MaxSiteDomain || len(longer) != api.MaxSiteDomain+1 {
+		t.Fatal(len(longest), len(longer))
+	}
+	p := signedIn(t)
+	create := func(domain, aliases string) response {
+		t.Helper()
+		return p.change(p.get("/sites/new"), "/sites", "domain", domain, "aliases", aliases, "kind", "static")
+	}
+	res := create(longer, "")
+	if want := fmt.Sprintf("The domain of a site can have at most %d characters", api.MaxSiteDomain); res.StatusCode != 422 || !strings.Contains(res.errorAt("domain"), want) {
+		t.Errorf("%d %q", res.StatusCode, res.errorAt("domain"))
+	}
+	if res.form("/sites").Get("domain") != longer {
+		t.Error("the form does not have what was typed")
+	}
+	if p.jobs() > 0 {
+		t.Error("the site was saved")
+	}
+	if res := create(longest, name(253)); res.StatusCode != 303 {
+		t.Fatalf("%d %q %q", res.StatusCode, res.errorAt("domain"), res.errorAt("aliases"))
+	}
+	if spec := p.site().Spec; spec.Domain.String() != longest || len(spec.Aliases) != 1 {
+		t.Errorf("%+v", spec)
+	}
+}
+
+// The longest name that gets a www. name.
+func TestTheLongestWWWName(t *testing.T) {
+	domain := strings.Repeat("a", 63) + ".pl"
+	if alias, ok := (&siteForm{Domain: domain}).proposedAlias(); !ok || alias.String() != "www."+domain {
+		t.Errorf("%v %v", alias, ok)
 	}
 }
 
@@ -696,6 +742,27 @@ func TestAWorkingSiteIsReadOnly(t *testing.T) {
 	}
 }
 
+// Every page that asks for something again and again while a job runs.
+func TestWaitingDoesNotKeepTheSessionAlive(t *testing.T) {
+	for _, page := range []string{"/sites", "/sites/1", "/php"} {
+		p := sitesPanel(t)
+		p.createSite("domain", "a.example")
+		if res := p.post("/php/install", "php", "8.2"); res.StatusCode != 303 {
+			t.Fatalf("%d %s", res.StatusCode, res.text())
+		}
+		waits := false
+		for n := range p.get(page).nodes() {
+			if strings.HasPrefix(attr(n, "hx-trigger"), "every ") {
+				waits = true
+				p.wantSessionToEnd(attr(n, "hx-get"))
+			}
+		}
+		if !waits {
+			t.Errorf("%s does not wait", page)
+		}
+	}
+}
+
 func TestPagesReloadWhenAJobEnds(t *testing.T) {
 	p := sitesPanel(t)
 	p.createSite("domain", "a.example")
@@ -887,6 +954,92 @@ func TestAnOldFormDoesNotUndoAChange(t *testing.T) {
 			break
 		}
 		p.finish(store.JobSucceeded, "")
+	}
+}
+
+// What the page only shows for another kind of site must not hold a note.
+func TestNotesAboutAnotherKindAreVisible(t *testing.T) {
+	p := sitesPanel(t)
+	p.createSite("domain", "a.example", "kind", "proxy", "proxy", "https://10.0.0.7:8443", "any_certificate", "on")
+	p.finish(store.JobSucceeded, "")
+	path := sitePath(p.site()) + "/settings"
+	old := p.get(path)
+	if res := p.change(old, path, "kind", "static", "public_dir", "web"); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+
+	res := p.change(old, path, "proxy", "https://10.0.0.8:8443")
+	if res.StatusCode != 409 {
+		t.Errorf("%d", res.StatusCode)
+	}
+	wantText(t, "an old form", res, "Your form had: Reverse proxy", "Forward requests to: https://10.0.0.8:8443", "Accept any certificate: yes")
+	for n := range res.nodes() {
+		if kinds := attr(n, "data-kinds"); kinds != "" && !slices.Contains(strings.Fields(kinds), "static") {
+			for d := range n.Descendants() {
+				if strings.HasSuffix(attr(d, "id"), "-error") || strings.Contains(d.Data, "10.0.0.8") {
+					t.Errorf("the hidden part for %s has a note: %s", kinds, d.Data)
+				}
+			}
+		}
+	}
+	// Two kinds of PHP share their fields, and those of a proxy are compared as well.
+	form := siteForm{Kind: "wordpress", PHP: "8.4", PublicDir: "public"}
+	form.noteDifferences(siteForm{Kind: "laravel", PHP: "8.5", LaravelDir: "current/public"})
+	if form.Errors["php"] != "Your form had: 8.5" || !slices.Equal(form.Hidden, []string{"Public directory of Laravel: current/public"}) {
+		t.Errorf("%+v", form)
+	}
+	form = siteForm{Kind: "proxy", Proxy: "https://a.example:443"}
+	form.noteDifferences(siteForm{Kind: "proxy", Proxy: "https://a.example:443", AnyCertificate: true})
+	if len(form.Errors) != 1 || form.Errors["any_certificate"] != "Your form had this turned on." || form.Hidden != nil {
+		t.Errorf("%+v", form)
+	}
+}
+
+// The parts of the form and kindFields must agree.
+func TestKindFieldsAreThoseOfTheForm(t *testing.T) {
+	p := sitesPanel(t)
+	got := map[string][]string{}
+	for n := range p.get("/sites/new").nodes() {
+		for kind := range strings.FieldsSeq(attr(n, "data-kinds")) {
+			for d := range n.Descendants() {
+				if name := attr(d, "name"); name != "" {
+					got[kind] = append(got[kind], name)
+				}
+			}
+		}
+	}
+	if !reflect.DeepEqual(got, kindFields) {
+		t.Errorf("the form has %v, want %v", got, kindFields)
+	}
+}
+
+func TestAnyCertificate(t *testing.T) {
+	p := sitesPanel(t)
+	p.createSite("domain", "a.example", "kind", "proxy", "proxy", "https://10.0.0.7:8443")
+	path := sitePath(p.site())
+	if p.site().Spec.AnyCertificate {
+		t.Error("on by default")
+	}
+	p.finish(store.JobSucceeded, "")
+	for _, step := range []struct {
+		change []string
+		want   bool
+	}{
+		{[]string{"any_certificate", "on"}, true},
+		{[]string{"aliases", "b.example"}, true}, // the form keeps it
+		{[]string{"proxy", "http://10.0.0.7:8080"}, false},
+	} {
+		if res := p.change(p.get(path+"/settings"), path+"/settings", step.change...); res.StatusCode != 303 {
+			t.Fatalf("%v: %d %s", step.change, res.StatusCode, res.text())
+		}
+		if got := p.site().Spec.AnyCertificate; got != step.want {
+			t.Errorf("%v: %v", step.change, got)
+		}
+		p.finish(store.JobSucceeded, "")
+		if got := strings.Contains(p.get(path).text(), "with any certificate"); got != step.want {
+			t.Errorf("%v: the overview says it: %v", step.change, got)
+		}
 	}
 }
 

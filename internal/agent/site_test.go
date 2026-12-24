@@ -49,31 +49,35 @@ func TestInvalidSpecs(t *testing.T) {
 		"long domain": {func(s *api.SiteSpec) {
 			s.Domain = domain(t, strings.Repeat("a23456789.", 24)+"a23456789.a") // 251
 			s.User = ident.DeriveSiteUser(s.Domain)
-		}, "250"},
+		}, "longer than 243 characters"},
 		"51 aliases": {func(s *api.SiteSpec) {
 			for i := range 51 {
 				s.Aliases = append(s.Aliases, domain(t, fmt.Sprintf("x%d.a.test", i)))
 			}
 		}, "50 aliases"},
-		"domain as alias":       {func(s *api.SiteSpec) { s.Aliases = []ident.Domain{s.Domain} }, "twice"},
-		"alias twice":           {func(s *api.SiteSpec) { s.Aliases = []ident.Domain{domain(t, "x.test"), domain(t, "X.test.")} }, "twice"},
-		"no kind":               {func(s *api.SiteSpec) { s.Kind = "" }, "must be php, static or proxy"},
-		"unknown kind":          {func(s *api.SiteSpec) { s.Kind = "node" }, "must be php, static or proxy"},
-		"php without section":   {func(s *api.SiteSpec) { s.PHP = nil }, "PHP settings"},
-		"static with php":       {func(s *api.SiteSpec) { s.Kind = api.KindStatic }, "PHP settings"},
-		"php with proxy":        {func(s *api.SiteSpec) { s.Proxy = proxy }, "proxy target"},
-		"proxy without section": {func(s *api.SiteSpec) { s.Kind, s.PHP = api.KindProxy, nil }, "proxy target"},
-		"preset":                {func(s *api.SiteSpec) { s.PHP.Preset = "drupal" }, "preset"},
-		"little memory":         {func(s *api.SiteSpec) { s.PHP.MemoryMB = 63 }, "MemoryMB must be from 64 to 4096"},
-		"much memory":           {func(s *api.SiteSpec) { s.PHP.MemoryMB = 4097 }, "MemoryMB"},
-		"no upload":             {func(s *api.SiteSpec) { s.PHP.UploadMB = 0 }, "UploadMB must be from 1 to 2048"},
-		"large upload":          {func(s *api.SiteSpec) { s.PHP.UploadMB = 2049 }, "UploadMB"},
-		"short execution":       {func(s *api.SiteSpec) { s.PHP.MaxExecSec = 9 }, "MaxExecSec must be from 10 to 3600"},
-		"long execution":        {func(s *api.SiteSpec) { s.PHP.MaxExecSec = 3601 }, "MaxExecSec"},
-		"few variables":         {func(s *api.SiteSpec) { s.PHP.MaxInputVars = 999 }, "MaxInputVars must be from 1000 to 100000"},
-		"many variables":        {func(s *api.SiteSpec) { s.PHP.MaxInputVars = 100001 }, "MaxInputVars"},
-		"no children":           {func(s *api.SiteSpec) { s.PHP.MaxChildren = 0 }, "MaxChildren must be from 1 to 200"},
-		"too many children":     {func(s *api.SiteSpec) { s.PHP.MaxChildren = 201 }, "MaxChildren"},
+		"domain as alias":          {func(s *api.SiteSpec) { s.Aliases = []ident.Domain{s.Domain} }, "twice"},
+		"alias twice":              {func(s *api.SiteSpec) { s.Aliases = []ident.Domain{domain(t, "x.test"), domain(t, "X.test.")} }, "twice"},
+		"no kind":                  {func(s *api.SiteSpec) { s.Kind = "" }, "must be php, static or proxy"},
+		"unknown kind":             {func(s *api.SiteSpec) { s.Kind = "node" }, "must be php, static or proxy"},
+		"php without section":      {func(s *api.SiteSpec) { s.PHP = nil }, "PHP settings"},
+		"static with php":          {func(s *api.SiteSpec) { s.Kind = api.KindStatic }, "PHP settings"},
+		"php with proxy":           {func(s *api.SiteSpec) { s.Proxy = proxy }, "proxy target"},
+		"proxy without section":    {func(s *api.SiteSpec) { s.Kind, s.PHP = api.KindProxy, nil }, "proxy target"},
+		"php with any certificate": {func(s *api.SiteSpec) { s.AnyCertificate = true }, "https"},
+		"http with any certificate": {func(s *api.SiteSpec) {
+			s.Kind, s.PHP, s.Proxy, s.AnyCertificate = api.KindProxy, nil, proxy, true
+		}, "https"},
+		"preset":            {func(s *api.SiteSpec) { s.PHP.Preset = "drupal" }, "preset"},
+		"little memory":     {func(s *api.SiteSpec) { s.PHP.MemoryMB = 63 }, "MemoryMB must be from 64 to 4096"},
+		"much memory":       {func(s *api.SiteSpec) { s.PHP.MemoryMB = 4097 }, "MemoryMB"},
+		"no upload":         {func(s *api.SiteSpec) { s.PHP.UploadMB = 0 }, "UploadMB must be from 1 to 2048"},
+		"large upload":      {func(s *api.SiteSpec) { s.PHP.UploadMB = 2049 }, "UploadMB"},
+		"short execution":   {func(s *api.SiteSpec) { s.PHP.MaxExecSec = 9 }, "MaxExecSec must be from 10 to 3600"},
+		"long execution":    {func(s *api.SiteSpec) { s.PHP.MaxExecSec = 3601 }, "MaxExecSec"},
+		"few variables":     {func(s *api.SiteSpec) { s.PHP.MaxInputVars = 999 }, "MaxInputVars must be from 1000 to 100000"},
+		"many variables":    {func(s *api.SiteSpec) { s.PHP.MaxInputVars = 100001 }, "MaxInputVars"},
+		"no children":       {func(s *api.SiteSpec) { s.PHP.MaxChildren = 0 }, "MaxChildren must be from 1 to 200"},
+		"too many children": {func(s *api.SiteSpec) { s.PHP.MaxChildren = 201 }, "MaxChildren"},
 	} {
 		spec := phpSite(t, "a.test")
 		tt.change(&spec)
@@ -83,8 +87,8 @@ func TestInvalidSpecs(t *testing.T) {
 
 func TestLongestDomain(t *testing.T) {
 	s := newServer(t)
-	spec := phpSite(t, strings.Repeat("a23456789.", 24)+"a2345678.a")
-	if n := len(spec.Domain.String()); n != 250 {
+	spec := phpSite(t, strings.Repeat("a23456789.", 24)+"a.a")
+	if n := len(spec.Domain.String()); n != api.MaxSiteDomain {
 		t.Fatalf("the domain has %d characters", n)
 	}
 	s.apply(spec)
@@ -288,10 +292,10 @@ func TestRejectedConfigurationIsRolledBack(t *testing.T) {
 			if after := s.snapshot(); !maps.Equal(before, after) {
 				t.Errorf("files differ after the rollback: %v", after)
 			}
-			for _, line := range s.lines() {
-				if strings.HasPrefix(line, systemctl) {
-					t.Errorf("a service was changed: %s", line)
-				}
+			// nginx may have read the new files by itself.
+			calls := slices.DeleteFunc(s.lines(), func(line string) bool { return !strings.HasPrefix(line, systemctl) })
+			if want := []string{systemctl + " reload-or-restart nginx.service"}; !slices.Equal(calls, want) {
+				t.Errorf("ran %q, want %q", calls, want)
 			}
 			if state := s.status(spec); len(state.Drift) > 0 || state.Attention != "" {
 				t.Errorf("status = %+v", state)
@@ -312,6 +316,152 @@ func TestRejectedConfigurationIsRolledBack(t *testing.T) {
 			clear(s.fail)
 			s.apply(fresh)
 		})
+	}
+}
+
+// A package or logrotate reloads nginx whenever it likes.
+func TestAReloadInTheMiddleOfAChangeIsUndone(t *testing.T) {
+	s := newServer(t)
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	before := s.read(vhostPath(spec.Domain))
+	loaded := before
+	s.before = func(line string) {
+		switch {
+		case strings.Contains(line, "restart sp-fpm-"): // while PHP starts
+			loaded = s.read(vhostPath(spec.Domain))
+		case strings.Contains(line, "reload-or-restart nginx"):
+			loaded = s.read(vhostPath(spec.Domain))
+		}
+	}
+	s.fail["restart sp-fpm-"] = "it does not start"
+	if _, err := s.applySite(t.Context(), phpSite(t, "a.test"), func(string) {}); err == nil {
+		t.Fatal("no error")
+	}
+	if s.read(vhostPath(spec.Domain)) != before || loaded != before {
+		t.Error("nginx still uses the new virtual host")
+	}
+}
+
+// Whoever applies a site wants it to be reached.
+func TestApplyStartsNginx(t *testing.T) {
+	const test, start = nginxProgram + " -t -q -c " + nginxConf, systemctl + " start nginx.service"
+	unchanged := func(*api.SiteSpec) {}
+	for name, tt := range map[string]struct {
+		spec   func(t *testing.T, name string) api.SiteSpec
+		change func(*api.SiteSpec)
+	}{
+		"static, unchanged":      {staticSite, unchanged},
+		"PHP, unchanged":         {phpSite, unchanged},
+		"only PHP changes":       {phpSite, func(s *api.SiteSpec) { s.PHP.MemoryMB = 512 }},
+		"the virtual host, too":  {phpSite, func(s *api.SiteSpec) { s.Aliases = []ident.Domain{domain(t, "b.test")} }},
+		"the site is turned off": {phpSite, func(s *api.SiteSpec) { s.Enabled = false }},
+	} {
+		s := newServer(t)
+		spec := tt.spec(t, "a.test")
+		s.apply(spec)
+		s.reset()
+		s.apply(spec)
+		if calls := s.lines(); slices.ContainsFunc(calls, func(l string) bool { return strings.Contains(l, "nginx") }) {
+			t.Errorf("%s: something is done to an nginx that runs: %q", name, calls)
+		}
+
+		delete(s.running, nginxService)
+		if state := s.status(spec); !strings.Contains(state.Attention, "nginx does not run") {
+			t.Errorf("%s: state without nginx: %+v", name, state)
+		}
+		tt.change(&spec)
+		s.reset()
+		s.apply(spec)
+		calls := s.lines()
+		if at := slices.Index(calls, start); at < 0 || slices.Index(calls, test) < 0 || slices.Index(calls, test) > at || !s.running[nginxService] {
+			t.Errorf("%s: ran %q", name, calls)
+		}
+		if state := s.status(spec); state.Attention != "" || len(state.Drift) > 0 {
+			t.Errorf("%s: state afterwards: %+v", name, state)
+		}
+	}
+}
+
+func TestNginxThatDoesNotStart(t *testing.T) {
+	const reason = "bind() to 0.0.0.0:80 failed (98: Address already in use)"
+	for _, changed := range []bool{false, true} {
+		s := newServer(t)
+		spec := staticSite(t, "a.test")
+		s.apply(spec)
+		delete(s.running, nginxService)
+		s.states[nginxService] = "failed failed"
+		if changed {
+			spec.Aliases = []ident.Domain{domain(t, "b.test")}
+		}
+		before := s.snapshot()
+		s.fail["start nginx.service"], s.journal = "Job failed", reason+"\n"
+		_, err := s.applySite(t.Context(), spec, func(string) {})
+		var reported *rpc.Error
+		if !errors.As(err, &reported) || !strings.Contains(reported.Message, "nginx does not start") || !strings.Contains(reported.Message, reason) {
+			t.Errorf("changed %v: %v", changed, err)
+		}
+		if !maps.Equal(before, s.snapshot()) {
+			t.Errorf("changed %v: not rolled back, or a marker is left", changed)
+		}
+	}
+
+	// The configuration comes first: it may be the reason why nginx has stopped.
+	s := newServer(t)
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	delete(s.running, nginxService)
+	s.reset()
+	s.fail["nginx -t"] = "nginx: [emerg] unknown directive"
+	if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil || !strings.Contains(err.Error(), "unknown directive") {
+		t.Errorf("a broken configuration: %v", err)
+	}
+	if slices.Contains(s.lines(), systemctl+" start nginx.service") {
+		t.Error("nginx was started with it")
+	}
+}
+
+// A site can be deleted without nginx, which has nothing of it any more.
+func TestDeleteWithoutNginx(t *testing.T) {
+	s := newServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	delete(s.running, nginxService)
+	s.fail["start nginx.service"], s.fail["reload-or-restart nginx.service"] = "no", "no"
+	if err := s.delete(spec); err != nil {
+		t.Error(err)
+	}
+}
+
+// What the owner has written for a site outlives it.
+func TestDirectivesOfTheOwnerAreMentioned(t *testing.T) {
+	s := newServer(t)
+	spec := staticSite(t, "a.test")
+	apply := func() string {
+		t.Helper()
+		var log []string
+		if _, err := s.applySite(t.Context(), spec, func(line string) { log = append(log, line) }); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(log, "\n")
+	}
+	const own = "/etc/nginx/simple-panel.d/a.test/*.conf"
+	if log := apply(); strings.Contains(log, own) {
+		t.Errorf("without any: %s", log)
+	}
+	s.write(customDir+"/a.test/x.conf", "expires 1h;")
+	if log := apply(); strings.Contains(log, own) {
+		t.Errorf("a site that has them already: %s", log)
+	}
+	var log []string
+	if _, err := s.deleteSite(t.Context(), api.SiteRef{Domain: spec.Domain}, func(line string) { log = append(log, line) }); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(log, "\n"), own+" stay") || s.read(customDir+"/a.test/x.conf") == "" {
+		t.Errorf("deletion: %q", log)
+	}
+	if log := apply(); !strings.Contains(log, own) {
+		t.Errorf("a new site with the old name: %s", log)
 	}
 }
 

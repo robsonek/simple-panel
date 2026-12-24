@@ -113,10 +113,14 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 		return struct{}{}, rpc.Failed("cannot find out which sites use PHP "+version.String(), err)
 	}
 	if len(sites) > 0 {
-		if more := len(sites) - listedSites; more > 0 {
-			sites = append(sites[:listedSites], fmt.Sprintf("%d more", more))
-		}
-		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %s is used by %s. Choose another version for them first.", version, strings.Join(sites, ", ")))
+		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %s is used by %s. Choose another version for them first.", version, listSites(sites)))
+	}
+	if sites, err = a.sitesRunning(ctx, version); err != nil {
+		return struct{}{}, rpc.Failed("cannot find out which sites run PHP "+version.String(), err)
+	}
+	if len(sites) > 0 {
+		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %s still runs for %s, although their settings name another version: a change was interrupted. Apply them again first.",
+			version, listSites(sites)))
 	}
 	p("Removing PHP " + version.String())
 	if err := a.removePackages(ctx, a.run, p, versionPackages(version)...); err != nil {
@@ -129,6 +133,14 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 	}
 	p("PHP " + version.String() + " is removed")
 	return struct{}{}, nil
+}
+
+// listSites names the first sites of a list, and says how many there are besides.
+func listSites(sites []string) string {
+	if more := len(sites) - listedSites; more > 0 {
+		sites = append(slices.Clone(sites[:listedSites]), fmt.Sprintf("%d more", more))
+	}
+	return strings.Join(sites, ", ")
 }
 
 // versionPackages are the packages of a version that the panel installs or
@@ -162,9 +174,50 @@ func (a *Agent) brokenPHP(ctx context.Context) ([]ident.PHPVersion, error) {
 	return broken, nil
 }
 
-// sitesUsing returns the domains of the sites that use a version, sorted. A
-// disabled site counts, and so does one whose last change was interrupted and
-// whose service still runs the version from before.
+// sitesRunning returns the domains of the sites whose PHP-FPM process is of a version,
+// sorted, whatever their files say. If the agent was killed during a change to another
+// version, the files name that one already.
+func (a *Agent) sitesRunning(ctx context.Context, version ident.PHPVersion) ([]string, error) {
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return nil, err
+	}
+	domains, units := map[string]string{}, []string{}
+	for user, account := range accts.Users {
+		unit := fpmUnit(user) + ".service"
+		domains[unit] = account.Domain.String()
+		units = append(units, unit)
+	}
+	if len(units) == 0 {
+		return nil, nil
+	}
+	states, err := a.mainProcesses(ctx, units)
+	if err != nil {
+		return nil, err
+	}
+	var sites []string
+	for unit, domain := range domains {
+		pid := states[unit].pid
+		if pid <= 0 {
+			continue
+		}
+		program, err := os.Readlink(a.at(fmt.Sprintf("/proc/%d/exe", pid)))
+		if errors.Is(err, os.ErrNotExist) {
+			continue // it has ended
+		}
+		if err != nil {
+			return nil, err
+		}
+		if program, _ = replacedPath(program); program == fpmProgram(version) {
+			sites = append(sites, domain)
+		}
+	}
+	slices.Sort(sites)
+	return sites, nil
+}
+
+// sitesUsing returns the domains of the sites whose settings or service name a
+// version, sorted. A disabled site counts.
 func (a *Agent) sitesUsing(version ident.PHPVersion) ([]string, error) {
 	var sites []string
 	specs, err := filepath.Glob(a.at(filepath.Join(specDir, "*.json")))

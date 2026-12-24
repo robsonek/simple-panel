@@ -65,10 +65,21 @@ func TestPreflightRefusesWithTheReason(t *testing.T) {
 		"berth 2":     {func(h *host) { h.write("/var/lib/berth/manifest", "x") }, []string{"berth", "/var/lib/berth"}},
 		"CloudPanel":  {func(h *host) { h.write("/home/clp/x", "x") }, []string{"CloudPanel", "/home/clp"}},
 		"HestiaCP":    {func(h *host) { h.write("/usr/local/hestia/x", "x") }, []string{"HestiaCP", "/usr/local/hestia"}},
-		"no SSH":      {func(h *host) { h.remove("/usr/sbin/sshd") }, []string{"OpenSSH server", "not installed"}},
-		"SSH options": {func(h *host) { h.write("/etc/default/ssh", "# x\nSSHD_OPTS=\"-p 2200\"\n") }, []string{"/etc/default/ssh", "-p 2200"}},
-		"SSH socket":  {func(h *host) { h.units["ssh.socket"] = "active" }, []string{"ssh.socket"}},
-		"broken SSH":  {func(h *host) { h.fail["/usr/sbin/sshd -T"] = "Bad configuration option: nonsense" }, []string{"nonsense"}},
+		"no IPv6":     {func(h *host) { h.remove("/proc/net/if_inet6") }, []string{"no IPv6 at all", "ipv6.disable=1"}},
+		"name server": {func(h *host) { h.write("/etc/resolv.conf", "nameserver 169.254.169.254\nnameserver fe80::1%eth0\n") }, []string{"169.254.169.254", "apt-get install systemd-resolved", "getent hosts"}},
+		"unused resolver": {func(h *host) {
+			h.write("/etc/resolv.conf", "nameserver 169.254.169.254\n")
+			h.write("/usr/lib/systemd/systemd-resolved", "")
+		}, []string{"installed, but not used", "ln -sf"}},
+		"iptables-persistent":   {func(h *host) { h.packages["iptables-persistent"] = "installed" }, []string{"a firewall of its own", "the package iptables-persistent is installed", "iptables-save", "apt-get remove iptables-persistent netfilter-persistent && apt-get install ufw", "ufw allow 3000/tcp"}},
+		"netfilter-persistent":  {func(h *host) { h.packages["netfilter-persistent"] = "installed" }, []string{"the package netfilter-persistent is installed"}},
+		"firewalld":             {func(h *host) { h.packages["firewalld"] = "installed" }, []string{"the package firewalld is installed", "firewall-cmd --list-all-zones"}},
+		"nftables at the start": {func(h *host) { h.enabled["nftables.service"] = "enabled" }, []string{"nftables.service loads /etc/nftables.conf", "nft list ruleset", "systemctl disable --now nftables.service && apt-get install ufw"}},
+		"nftables now":          {func(h *host) { h.units["nftables.service"] = "active" }, []string{"nftables.service loads"}},
+		"no SSH":                {func(h *host) { h.remove("/usr/sbin/sshd") }, []string{"OpenSSH server", "not installed"}},
+		"SSH options":           {func(h *host) { h.write("/etc/default/ssh", "# x\nSSHD_OPTS=\"-p 2200\"\n") }, []string{"/etc/default/ssh", "-p 2200"}},
+		"SSH socket":            {func(h *host) { h.units["ssh.socket"] = "active" }, []string{"ssh.socket"}},
+		"broken SSH":            {func(h *host) { h.fail["/usr/sbin/sshd -T"] = "Bad configuration option: nonsense" }, []string{"nonsense"}},
 		// "sshd -T" reads the files. The options of the service and files that sshd has
 		// not loaded yet make the running one listen elsewhere.
 		"SSH port by option": {func(h *host) { h.sshdListens(650, 0, "/usr/sbin/sshd", 2200) }, []string{"listens on port 2200", "says port 22"}},
@@ -154,6 +165,6 @@ func TestPreflightAcceptsItsOwnEarlierRun(t *testing.T) {
 }
 
 func TestMain(m *testing.M) {
-	reloadWait, pollDelay = 0, 0
+	reloadWait, pollDelay, resultPause = 0, 0, 0
 	os.Exit(m.Run())
 }

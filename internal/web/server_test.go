@@ -346,7 +346,7 @@ func TestMarkup(t *testing.T) {
 	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
 		switch op {
 		case api.OpDBList:
-			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop")}, {Name: dbName("blog"), User: dbName("blog")}}}, nil
+			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop"), ID: "1"}, {Name: dbName("blog"), User: dbName("blog"), ID: "2"}}}, nil
 		case api.OpDBResetPassword:
 			return api.DBSecret{Password: dbPassword}, nil
 		}
@@ -354,8 +354,8 @@ func TestMarkup(t *testing.T) {
 	})
 	pages["databases"] = p.get(site + "/databases")
 	pages["databases, bad name"] = p.post(site+"/databases", "version", p.version(), "new_name", "!", "new_user", "!")
-	pages["databases, password"] = p.post(site+"/databases/password", "version", p.version(), "name", "shop")
-	pages["databases, not deleted"] = p.post(site+"/databases/delete", "version", p.version(), "name", "shop")
+	pages["databases, password"] = p.post(site+"/databases/password", "version", p.version(), "name", "shop", "id", "x", "passwords", "1")
+	pages["databases, not deleted"] = p.post(site+"/databases/delete", "version", p.version(), "database", "shop 1")
 	access := site + "/access"
 	pages["access"] = p.get(access)
 	pages["access, errors"] = p.change(pages["access"], access, "redirects", "x", "blocked", "x")

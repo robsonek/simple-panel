@@ -100,7 +100,7 @@ Ryzyko, które zostaje: kto przejmie proces `serve`, może zlecać dozwolone ope
 
 ## Funkcje: etap 1
 
-- **Strony**: PHP (ustawienia: ogólne, WordPress, Laravel), statyczna, reverse proxy. Dodanie, wyłączenie i usunięcie, aliasy, przekierowania, katalog publiczny (np. `public` lub `current/public`), HTTP/3, ruch tylko z Cloudflare, hasło na stronę, blokada adresów IP. Każda strona ma własnego użytkownika systemowego i katalog `/var/www/<domena>`.
+- **Strony**: PHP (ustawienia: ogólne, WordPress, Laravel), statyczna, reverse proxy. Dodanie, wyłączenie i usunięcie, aliasy, przekierowania, katalog publiczny (np. `public` lub `current/public`), HTTP/3, ruch tylko z Cloudflare, hasło na stronę, blokada adresów IP. Każda strona ma własnego użytkownika systemowego i katalog `/var/www/<domena>`. Procesy strony (PHP, zadania cron, sesje SSH) nie mogą nasłuchiwać na żadnym porcie, więc aplikacja, do której kieruje reverse proxy, działa jako osobna usługa, a nie jako proces strony. Numery użytkowników od 20000 do 29999 są zarezerwowane dla stron: jądro nie pozwala im otwierać portów, więc inny użytkownik serwera nie powinien mieć takiego numeru.
 - **PHP**: wiele wersji naraz, wybór dla każdej strony, osobny proces PHP-FPM. Instalacja wersji z listy; niewspierane oznaczone ostrzeżeniem. Zmiana wybranych ustawień: `memory_limit`, limit wysyłki, `max_execution_time`, `max_input_vars`, liczba procesów.
 - **Certyfikaty**: Let's Encrypt przez HTTP-01 z odnawianiem, własny certyfikat, samopodpisany do czasu ustawienia DNS.
 - **Bazy**: MariaDB z mariadb.org, bazy i użytkownicy przypisani do strony, zmiana hasła. Dostęp tylko lokalny.

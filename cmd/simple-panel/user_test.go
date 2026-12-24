@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -57,5 +58,24 @@ func TestSetupLink(t *testing.T) {
 	}
 	if pending, err := service.PendingSetup(t.Context(), token); err != nil || pending.Login != "bob" {
 		t.Errorf("%+v, %v", pending, err)
+	}
+
+	var stderr2 bytes.Buffer
+	if code := audit(t.Context(), 0, []string{"--db", path, "x", "y"}, &stderr2); code != 1 {
+		t.Errorf("audit as root: %d", code)
+	}
+	if code := audit(t.Context(), 990, []string{"--db", path, "--", "gate.allow", "everybody"}, &stderr2); code != 0 {
+		t.Errorf("audit: %d %s", code, stderr2.String())
+	}
+	entries, err := db.ListAudit(t.Context(), 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, strings.Join([]string{e.Actor, e.Action, e.Target, e.Result}, " | "))
+	}
+	if want := []string{"root | gate.allow | everybody | ok", "root | account.link | bob | ok", "root | account.link | a new account | ok"}; !slices.Equal(got, want) {
+		t.Errorf("audit log %q, want %q", got, want)
 	}
 }

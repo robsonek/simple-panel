@@ -16,12 +16,16 @@ const (
 	// through the job queue.
 	OpDBCreate = "db.create"
 
-	// OpDBDrop takes a DBRef. It deletes the database and its user. Dropping
-	// what does not exist succeeds.
+	// OpDBDrop takes a DBDrop. It deletes the database and its user. Dropping
+	// what does not exist succeeds. If the name belongs to a database that was
+	// created later than the one meant, it fails with a conflict: that has other
+	// data, which nobody has asked to delete.
 	OpDBDrop = "db.drop"
 
-	// OpDBResetPassword takes a DBRef and returns a DBSecret. Like OpDBCreate it
-	// must never go through the job queue.
+	// OpDBResetPassword takes a DBReset and returns a DBSecret. It fails with a conflict
+	// if the database or its password is not the one meant any more, so that a request
+	// that is repeated changes nothing. Like OpDBCreate it must never go through the job
+	// queue.
 	OpDBResetPassword = "db.reset_password"
 
 	// OpDBList takes a SiteRef and returns a DBList.
@@ -39,22 +43,40 @@ type DBCreate struct {
 	Name, User ident.DBName
 }
 
-// DBRef names a database of a site.
-type DBRef struct {
+// DBReset names one password of one database of a site.
+type DBReset struct {
+	Site      ident.Domain
+	Name      ident.DBName
+	ID        string // Database.ID
+	Passwords int    // Database.Passwords
+}
+
+// DBDrop names one database of a site, and not another one that gets its name later.
+type DBDrop struct {
 	Site ident.Domain
 	Name ident.DBName
+	ID   string // Database.ID
 }
 
 // DBSecret is a password that the agent has made up. Nobody stores it.
 type DBSecret struct{ Password string }
 
 // DBList is the result of OpDBList.
-type DBList struct{ Databases []Database } // sorted by name
+type DBList struct {
+	Databases []Database // sorted by name
+	// Silent: MariaDB does not answer, so Size and Missing are not known.
+	Silent bool
+}
 
 // Database is a database of a site.
 type Database struct {
 	Name, User ident.DBName
-	Size       int64 // of data and indexes in bytes, negative if it is not known
+	ID         string // of this creation; never empty and never used again
+	Passwords  int    // how many were asked for so far
+	Size       int64  // of data and indexes in bytes, negative if it is not known
+	// Missing: MariaDB does not have it any more. The user of a database may drop it, and
+	// a new password creates it again, empty.
+	Missing bool
 	// Unfinished: its creation was interrupted. A new password finishes it.
 	Unfinished bool
 }

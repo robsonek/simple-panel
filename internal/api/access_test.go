@@ -72,6 +72,25 @@ func TestRedirects(t *testing.T) {
 	if err := twice.Check(own); err == nil || err.Index != 2 || err.Error() != "redirect 3: /a is redirected twice" {
 		t.Errorf("twice: %v", err)
 	}
+	// In a circle, which closes at the last of its lines.
+	for _, tt := range []struct {
+		redirects []Redirect
+		index     int
+		want      string // "" for no circle
+	}{
+		{[]Redirect{{"/a", "/b", 301}, {"/b", "/a", 301}}, 1, "redirect 2: it closes a circle: /b, /a, /b"},
+		{[]Redirect{{"/x", "/a", 301}, {"/a", "/b", 301}, {"/b", "/a?x=1", 302}, {"/c", "/a", 301}}, 2, "redirect 3: it closes a circle: /b, /a, /b"},
+		{[]Redirect{{"/a", "https://www.a.test/b", 301}, {"/y", "/z", 301}, {"/b", "/c/", 301}, {"/c/", "http://A.test:80/%61#x", 301}}, 3, "redirect 4: it closes a circle: /c/, /a, /b, /c/"},
+		{[]Redirect{{"/", "/start", 301}, {"/start", "https://a.test", 301}}, 1, "redirect 2: it closes a circle: /start, /, /start"},
+		{[]Redirect{{"/a", "/b", 301}, {"/b", "/c", 301}, {"/c", "/b/", 301}}, 0, ""},
+		{[]Redirect{{"/a", "/b", 301}, {"/b", "https://example.com/a", 301}}, 0, ""},
+		{[]Redirect{{"/a", "/b", 301}, {"/b", "https://a.test:8443/a", 301}}, 0, ""},
+	} {
+		err := AccessSpec{Redirects: tt.redirects}.Check(own)
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || err.Index != tt.index || err.Error() != tt.want) {
+			t.Errorf("%v: %v", tt.redirects, err)
+		}
+	}
 	var many AccessSpec
 	for i := range MaxRedirects + 1 {
 		many.Redirects = append(many.Redirects, Redirect{fmt.Sprintf("/%d", i), "/x", 301})

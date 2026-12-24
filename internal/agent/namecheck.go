@@ -215,6 +215,10 @@ func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, 
 	case proxied:
 		check.Warning = fmt.Sprintf("%s is behind Cloudflare, and the panel could not reach this server through it. If the certificate is refused, look at the settings there.", name)
 	}
+	if check.Problem == "" && slices.ContainsFunc(addresses, proxies.Contains) {
+		// With "Flexible" it asks this server over http, and is sent to https each time.
+		check.Warning = strings.TrimSpace(check.Warning + fmt.Sprintf(" %s is behind Cloudflare: choose \"Full (strict)\" there for SSL/TLS. With \"Flexible\" visitors only see an error about too many redirects.", name))
+	}
 	return check
 }
 

@@ -19,6 +19,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -105,6 +106,13 @@ type Agent struct {
 	// the loop uses it.
 	said map[ident.Domain]string
 
+	// saidSSH is the same for the SSH access, by user. It is used with changeLock.
+	saidSSH map[string]string
+
+	changed func(path string) (time.Time, error) // sshd.Changed, whose time tests cannot set
+
+	guard func() error // guardPorts, which needs a kernel
+
 	// Tests set these to work in a directory of their own without being root.
 	root  string
 	owner func(uid, gid int) (int, int)
@@ -112,13 +120,16 @@ type Agent struct {
 	mu      sync.Mutex
 	busy    ident.Domain // site of the running operation, or the zero value
 	started int          // number of operations so far
+
+	unguarded error // why GuardPorts has failed
 }
 
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
-		run: r, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
-		addresses: publicAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft, said: map[ident.Domain]string{},
+		run: r, guard: guardPorts, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
+		addresses: publicAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
+		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
 		owner: func(uid, gid int) (int, int) { return uid, gid },
 	}
 	a.lookup = a.lookupAddresses
@@ -201,7 +212,7 @@ func (a *Agent) exists(path string) (bool, error) {
 //go:embed templates
 var templateFiles embed.FS
 
-var templates = template.Must(template.New("").Option("missingkey=error").ParseFS(templateFiles, "templates/*.tmpl"))
+var templates = template.Must(template.New("").Option("missingkey=error").Funcs(template.FuncMap{"pattern": regexp.QuoteMeta, "unreachable": unreachableList}).ParseFS(templateFiles, "templates/*.tmpl"))
 
 // render fills in a template. The values are validated identifiers, addresses,
 // numbers and constants, so they need no escaping.

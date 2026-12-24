@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/setup"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -44,7 +45,11 @@ func parsePanelDomain(s string) (ident.Domain, error) {
 	if strings.TrimSpace(s) == "" {
 		return ident.Domain{}, nil
 	}
-	return ident.ParseDomain(s)
+	domain, err := ident.ParseDomain(s)
+	if err == nil && len(domain.String()) > api.MaxSiteDomain { // for its certificate
+		err = fmt.Errorf("the domain of the panel can have at most %d characters", api.MaxSiteDomain)
+	}
+	return domain, err
 }
 
 func parseSetup(args []string, stderr io.Writer) (setupOptions, error) {
@@ -69,7 +74,28 @@ func parseSetup(args []string, stderr io.Writer) (setupOptions, error) {
 
 // answers completes the flags with those of an earlier run, which may be nil, and
 // with what the user types.
-func (o setupOptions) answers(earlier *setup.Answers, terminal func() (io.ReadWriteCloser, error)) (setup.Answers, error) {
+//
+// The end of ctx ends the wait for an answer. Reading from the terminal goes on until the
+// program ends, because nothing else would stop it.
+func (o setupOptions) answers(ctx context.Context, earlier *setup.Answers, terminal func() (io.ReadWriteCloser, error)) (setup.Answers, error) {
+	type result struct {
+		answers setup.Answers
+		err     error
+	}
+	done := make(chan result, 1)
+	go func() {
+		a, err := o.ask(earlier, terminal)
+		done <- result{a, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return setup.Answers{}, ctx.Err()
+	case r := <-done:
+		return r.answers, r.err
+	}
+}
+
+func (o setupOptions) ask(earlier *setup.Answers, terminal func() (io.ReadWriteCloser, error)) (setup.Answers, error) {
 	a := setup.Answers{AdminUser: "admin"}
 	if earlier != nil {
 		a = *earlier
@@ -158,7 +184,7 @@ func setupServer(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		if err := s.Check(ctx); err != nil {
 			return err
 		}
-		answers, err := o.answers(s.Earlier(), openTerminal)
+		answers, err := o.answers(ctx, s.Earlier(), openTerminal)
 		if err != nil {
 			return err
 		}

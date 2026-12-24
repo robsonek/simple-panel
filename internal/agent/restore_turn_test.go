@@ -111,7 +111,7 @@ func TestNobodyChangesASiteWhileItsUndoWaits(t *testing.T) {
 		synctest.Wait()
 		_, err = s.applySite(t.Context(), phpSite(t, "a.test"), quiet)
 		wantErr(t, err, rpc.CodeConflict)
-		_, err = s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet)
+		_, err = s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "shop"), quiet)
 		wantErr(t, err, rpc.CodeConflict)
 		release()
 		if err := <-done; err != nil {
@@ -162,10 +162,10 @@ func TestTwoSitesAreSettledAtOnce(t *testing.T) {
 // Undoing needs the database and its user.
 func TestNoDatabaseIsDeletedBeforeTheUndo(t *testing.T) {
 	s, m, before := interruptedRestore(t)
-	_, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet)
+	_, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
 	wantErr(t, err, rpc.CodeConflict)
 	putBackAgain(t, "after the refusal", s, m, before)
-	if _, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil || m.tables["shop"] != nil {
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil || m.tables["shop"] != nil {
 		t.Errorf("after the undo: %v, %v", err, m.tables)
 	}
 }

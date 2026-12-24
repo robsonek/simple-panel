@@ -11,11 +11,14 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/cloudflare"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -32,48 +35,138 @@ const (
 	gatePasswords = agent.PanelPasswords
 	allowList     = agent.PanelAllowList
 	gateLog       = agent.PanelGateLog
+
+	// panelSocket is where the panel answers nginx.
+	panelSocket = "/run/simple-panel-web/web.sock"
+
+	// panelPart is the name of all that nginx has of the panel, for mark.
+	panelPart = "panel"
 )
 
 // panel makes nginx answer on port 8443. Until there is a file with a password,
 // it lets nobody in.
 func (s *Setup) panel(ctx context.Context) error {
+	for _, u := range panelUnits {
+		if _, err := s.keep(ctx, u); err != nil {
+			return err
+		}
+	}
 	return s.exclusively(ctx, s.run, func() error {
-		renewed, err := s.certificate()
+		conf := s.panelHost()
+		if err := s.panelFiles(); err != nil {
+			return err
+		}
+		changed, err := s.differs(panelConf, conf, 0o644, 0)
 		if err != nil {
 			return err
 		}
-		conf := s.panelConf()
-		present, err := os.ReadFile(s.at(panelConf))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if !s.due(renewed || string(present) != string(conf)) {
+		if !s.due(panelPart, !s.usableCertificate() || changed) {
 			return nil
 		}
-		return agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+		if err := s.mark(panelPart); err != nil {
+			return err
+		}
+		if err := s.certificate(); err != nil {
+			return err
+		}
+		err = agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
 			uid, gid := s.owner(0, 0)
 			return txn.WriteOwned(s.at(panelConf), conf, 0o644, uid, gid)
 		})
+		if err != nil {
+			return err
+		}
+		return s.done(panelPart)
 	})
 }
 
-func (s *Setup) panelConf() []byte { return agent.PanelVhostConf(s.record.Domain) }
+func (s *Setup) panelHost() []byte { return agent.PanelVhostConf(s.record.Domain) }
+
+// repairPanelHost puts the virtual host of the panel and its certificate back, if an
+// earlier run had made them. nginx refuses all of its configuration if one of them is
+// broken, and then the step that would repair them never comes. That step still has nginx
+// read them.
+func (s *Setup) repairPanelHost() error {
+	if ok, err := s.exists(panelConf); err != nil || !ok {
+		return err
+	}
+	conf := s.panelHost()
+	changed, err := s.differs(panelConf, conf, 0o644, 0)
+	if err != nil || !changed && s.usableCertificate() {
+		return err
+	}
+	if err := s.mark(panelPart); err != nil {
+		return err
+	}
+	if err := s.certificate(); err != nil {
+		return err
+	}
+	_, err = s.ensure(panelConf, conf, 0o644, 0)
+	return err
+}
+
+// panelFiles gives the certificate and the password of the gate their owners and modes
+// back. nginx reads the first as root and the second as its own user.
+func (s *Setup) panelFiles() error {
+	gid, err := s.group(webGroup)
+	if err != nil {
+		return err
+	}
+	for path, want := range map[string]struct {
+		mode fs.FileMode
+		gid  int
+	}{panelCertificate: {0o600, 0}, gatePasswords: {0o640, max(gid, 0)}} {
+		info, err := os.Lstat(s.at(path))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() { // for example a link to a certificate that the owner renews
+			s.named["file "+path] = path + " is not a file of the setup but a link, so its owner and mode are not looked at"
+			continue
+		}
+		data, err := os.ReadFile(s.at(path))
+		if err != nil {
+			return err
+		}
+		if changed, err := s.ensure(path, data, want.mode, want.gid); err != nil {
+			return err
+		} else if changed {
+			s.note("Correcting the owner and the mode of " + path)
+		}
+	}
+	return nil
+}
+
+// gateLine is a user with a password, however that is stored. nginx takes more than what
+// the setup writes, and the owner may have added others.
+var gateLine = regexp.MustCompile(`(?m)^[^#:\s][^:\n]*:\S`)
+
+// gateHasPassword reports whether there is a password for the gate. Without one it lets
+// nobody in.
+func (s *Setup) gateHasPassword() bool {
+	data, err := os.ReadFile(s.at(gatePasswords))
+	return err == nil && gateLine.Match(data)
+}
 
 // certificate makes sure that the panel has one. Any that is valid is kept, also
 // if it is not self-signed.
-func (s *Setup) certificate() (changed bool, err error) {
+func (s *Setup) certificate() error {
 	if s.usableCertificate() {
-		return false, nil
+		return nil
 	}
 	s.note("Creating a self-signed certificate")
 	data, err := s.selfSigned()
 	if err != nil {
-		return false, err
+		return err
 	}
 	if err := os.MkdirAll(s.at(filepath.Dir(panelCertificate)), 0o700); err != nil {
-		return false, err
+		return err
 	}
-	return s.ensure(panelCertificate, data, 0o600, 0)
+	_, err = s.ensure(panelCertificate, data, 0o600, 0)
+	return err
 }
 
 // selfSigned returns a new certificate for the domain and the address.
@@ -121,7 +214,27 @@ func serverAddress() (netip.Addr, error) {
 	return netip.Addr{}, errors.New("the server has no default route, so its address is not known")
 }
 
-// panelURLs returns the addresses of the panel, the best one first.
+// proxyAdvice says that the name of the panel must not lead to the proxy of Cloudflare,
+// which can also pass on port 8443, or returns "" if it has no name.
+func (s *Setup) proxyAdvice(ctx context.Context) string {
+	domain := s.record.Domain.String()
+	if domain == "" {
+		return ""
+	}
+	const why = "everybody would come from the addresses of Cloudflare, so the wrong passwords of strangers would block you as well, and \"simple-panel access allow\" with your address would keep you out"
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	addresses, _ := s.addresses(ctx, domain) // it need not have a DNS record yet
+	if slices.ContainsFunc(addresses, cloudflare.BuiltIn().Contains) {
+		return fmt.Sprintf("Warning: %s leads to the proxy of Cloudflare. Turn that off for this name (\"DNS only\"): %s.", domain, why)
+	}
+	return fmt.Sprintf("If the DNS of %s is at Cloudflare, leave its proxy off for this name (\"DNS only\"): %s.", domain, why)
+}
+
+// unknownAddress stands for the address of a server that has no default route now.
+const unknownAddress = "ADDRESS"
+
+// panelURLs returns the addresses of the panel, the best one first. There is always one.
 func (s *Setup) panelURLs() []string {
 	var urls []string
 	if domain := s.record.Domain.String(); domain != "" {
@@ -130,7 +243,21 @@ func (s *Setup) panelURLs() []string {
 	if address, err := s.address(); err == nil {
 		urls = append(urls, "https://"+net.JoinHostPort(address.String(), panelPort))
 	}
+	if len(urls) == 0 {
+		urls = []string{"https://" + unknownAddress + ":" + panelPort}
+	}
 	return urls
+}
+
+// urlAdvice says what is missing in the result of panelURLs, or returns "".
+func (s *Setup) urlAdvice() string {
+	if s.record.Domain.String() != "" {
+		return ""
+	}
+	if _, err := s.address(); err != nil {
+		return "The address of this server is not known, because it has no default route now. Put it in the place of " + unknownAddress + "."
+	}
+	return ""
 }
 
 // requestPanel asks nginx for the login page and returns the status. Without a
@@ -159,9 +286,35 @@ func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) 
 	if err != nil {
 		return 0, err
 	}
+	// Under the name that everybody uses, if there is one: nginx refuses all others.
+	if domain := s.record.Domain.String(); domain != "" {
+		req.Host = domain + ":" + panelPort
+	}
 	if password != "" {
 		req.SetBasicAuth(gateUser, password)
 	}
+	res, err := client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	res.Body.Close()
+	return res.StatusCode, nil
+}
+
+// requestSocket asks the panel itself for its login page, in the way of nginx, and returns
+// the status. Nobody knows the password of the gate later on.
+func (s *Setup) requestSocket(ctx context.Context) (int, error) {
+	client := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", panelSocket)
+		},
+	}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+panelPort+"/login", nil)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("X-Real-IP", "127.0.0.1")
 	res, err := client.Do(req)
 	if err != nil {
 		return 0, err
@@ -196,6 +349,12 @@ func (s *Setup) checkPanel(ctx context.Context, password string) error {
 		}
 		return nil
 	})
+}
+
+// askAgent finds out if the agent answers, as the panel asks it.
+func (s *Setup) askAgent(ctx context.Context) error {
+	_, err := s.asPanel(ctx, "ask-agent")
+	return err
 }
 
 // asPanel runs this program as the user of the panel, who owns the database.

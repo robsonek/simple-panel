@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime/pprof"
 	"slices"
 	"strings"
 	"syscall"
@@ -270,5 +271,18 @@ func TestCronRunArguments(t *testing.T) {
 		if code := cronRunCommand(tt.uid, tt.args, &stderr); code == 0 || !strings.Contains(stderr.String(), tt.want) {
 			t.Errorf("uid %d %q: %d %q, want %q", tt.uid, tt.args, code, stderr.String(), tt.want)
 		}
+	}
+}
+
+func TestCronRunSaysWhichCommandItWas(t *testing.T) {
+	if _, run, _ := runJob(t, "echo a"); run.Of != api.CronCommandID("echo a") || run.Of == api.CronCommandID("echo b") {
+		t.Errorf("%+v", run)
+	}
+}
+
+func TestReserveThreads(t *testing.T) {
+	reserveThreads(32)
+	if n := pprof.Lookup("threadcreate").Count(); n < 32 {
+		t.Errorf("%d threads", n)
 	}
 }

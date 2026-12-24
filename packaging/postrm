@@ -38,4 +38,7 @@ their users in /var/lib/simple-panel, and the backups in /var/backups/simple-pan
 with their recovery key in /etc/simple-panel/backup.
 The sites, their cron jobs and their SSH access keep working, but no results of
 jobs are recorded, and nothing is backed up any more.
+After the next start of the system one protection is weaker: once any package
+reloads systemd, code of a site can listen on ports of this server above 1023
+that nothing else uses. The firewall still closes them.
 MSG

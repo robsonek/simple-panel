@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -136,6 +137,7 @@ func TestSiteSSH(t *testing.T) {
 	webServer(t)
 	stopDailyApt(t)
 	needSandbox(t)
+	aptGet(t, "install", "php8.3-zip") // for checkTools
 	outsideNetwork(t)
 	key, public := newKey(t, "ola")
 	other, otherPublic := newKey(t, "jan")
@@ -234,6 +236,36 @@ func TestSiteSSH(t *testing.T) {
 	checkTerminal(t, ola)
 	checkTunnels(t, ola)
 	checkSandbox(t, ola, b)
+	helper := prepareProbes(t, a, b)
+	output(t, "/usr/bin/systemctl", "daemon-reload") // after which systemd forgets SocketBindDeny
+	checkProbes(t, "an SSH session", a, b, helper, func(command string) string { out, _ := ola.run(command); return out })
+	checkProbes(t, "PHP next to SSH sessions", a, b, helper, func(command string) string { return php(t, a, command) })
+	// The helper runs as the user of a, which the tests below count, and b is open to all.
+	syscall.Kill(helper, syscall.SIGKILL)
+	syscall.Wait4(helper, nil, 0, nil)
+	mustApply(t, b)
+	checkTools(t, ola)
+	// The block for sites is gone when sshd reads its files, and comes back without a reload.
+	// Then sshd knows no sandbox, although the files are right.
+	const away = "/root/sp-test-drop-in"
+	if err := os.Rename(siteDropIn, away); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "reload", "ssh.service")
+	time.Sleep(1100 * time.Millisecond)
+	if err := os.Rename(away, siteDropIn); err != nil {
+		t.Fatal(err)
+	}
+	if status := keysStatus(t, a); !strings.Contains(status.Problem, "may not have read its configuration for sites") || !status.Repairable {
+		t.Errorf("sshd without the block for sites: %+v", status)
+	}
+	applyKeys(t, a, public)
+	if status := keysStatus(t, a); status.Problem != "" {
+		t.Errorf("after applying the keys: %+v", status)
+	}
+	if out, _ := ola.run("ls /var/www"); strings.TrimSpace(out) != "a.test" {
+		t.Errorf("not in the sandbox: %q", out)
+	}
 	checkConnectionEnds(t, ola)
 	checkSSHLimits(t, ola, uidA)
 
@@ -275,6 +307,7 @@ func TestSiteSSH(t *testing.T) {
 	checkServerThatKeepsSitesOut(t, a, public)
 	checkReloads(t, a, public)
 	checkUnreadChanges(t, b, public)
+	checkShellIsTaken(t, ola, public)
 	boss()
 
 	// The last key.
@@ -342,6 +375,28 @@ func checkCommandsOverSSH(t *testing.T, ola visitorOf, uid string) {
 		}
 	}
 	ola.client("", "-O", "exit", control[2], control[3]).Run()
+}
+
+// checkTools does what Composer and WP-CLI do: PHP on the command line that downloads,
+// unpacks, runs other programs, locks files and has a session.
+func checkTools(t *testing.T, ola visitorOf) {
+	t.Helper()
+	put(t, ola.spec, "tool.php", `<?php
+error_reporting(E_ALL); ini_set('display_errors', '1');
+$release = file_get_contents('http://deb.debian.org/debian/dists/trixie/Release');
+file_put_contents(sys_get_temp_dir().'/download', $release) or exit("no temporary file\n");
+@mkdir(getenv('HOME').'/vendor');
+rename(sys_get_temp_dir().'/download', getenv('HOME').'/vendor/release') or exit("not moved\n");
+$lock = fopen(getenv('HOME').'/vendor/lock', 'c'); flock($lock, LOCK_EX) or exit("no lock\n");
+session_start(); $_SESSION['x'] = 1; session_write_close();
+$zip = new ZipArchive; $zip->open(getenv('HOME').'/vendor/a.zip', ZipArchive::CREATE); $zip->addFromString('src/a.php', 'A'); $zip->close();
+$zip->open(getenv('HOME').'/vendor/a.zip'); $zip->extractTo(getenv('HOME').'/vendor'); $zip->close();
+$git = proc_open(['git', '--version'], [1 => ['pipe', 'w']], $pipes); echo stream_get_contents($pipes[1]); proc_close($git);
+echo strlen($release) > 1000 ? "downloaded\n" : "nothing\n", file_get_contents(getenv('HOME').'/vendor/src/a.php'), "\n";
+`)
+	if out, code := ola.run("cd ~ && php tool.php"); code != 0 || !regexp.MustCompile(`^git version .*\ndownloaded\nA\n$`).MatchString(out) {
+		t.Errorf("a tool written in PHP: exit %d %s", code, out)
+	}
 }
 
 func checkTransfers(t *testing.T, ola visitorOf) {
@@ -499,7 +554,8 @@ func checkTerminal(t *testing.T, ola visitorOf) {
 	io.WriteString(in, "sleep 600\n")
 	time.Sleep(500 * time.Millisecond)
 	io.WriteString(in, "\x1a")
-	io.WriteString(in, "jobs; kill -KILL %1; wait; echo path-$PATH\n")
+	// "wait" does not wait for a job that the shell still takes for stopped.
+	io.WriteString(in, "jobs; while kill -KILL %1 2>/dev/null; do sleep 0.1; done; echo path-$PATH\n")
 	shows(out, "Stopped")
 	shows(out, "path-/etc/simple-panel/bin/"+ola.spec.User.String()+":")
 	io.WriteString(in, "exit 3\n")
@@ -597,12 +653,12 @@ time.sleep(1)
 	const failed = "exit status: "
 	refused := regexp.MustCompile(`Permission denied|No such file|No such process|not permitted|Read-only file system|Failed to connect|no new privileges|cannot|not found|Authentication failure`)
 	for _, command := range []string{
-		"ls /var/www", "ls /var/www/b.test", "cat /var/www/b.test/.env", "cat /tmp/of-b", "cat /tmp/systemd-private-*/tmp/of-b",
+		"ls /var/www/b.test", "cat /var/www/b.test/.env", "cat /tmp/of-b", "cat /tmp/systemd-private-*/tmp/of-b",
 		"touch /etc/x", "touch /var/www/x", "cat /etc/shadow",
 		"ls /etc/simple-panel/ssh", "ls /etc/simple-panel/cron", "ls /etc/simple-panel/fpm", "ls /etc/simple-panel/sites", "cat /etc/simple-panel/setup.json",
 		"touch /etc/simple-panel/x", "ln -sf /bin/true /etc/simple-panel/bin/" + a.User.String() + "/php", "ls /etc/simple-panel/bin/" + b.User.String(),
 		"cat /etc/ssh/authorized_keys.d/" + b.User.String(), "ls /etc/ssh/authorized_keys.d", "echo x >>/etc/ssh/authorized_keys.d/" + a.User.String(),
-		"ls /var/log/simple-panel/sites", "cat /var/log/simple-panel/sites/b.test/access.log", "ls /var/lib/simple-panel",
+		"cat /var/log/simple-panel/sites/b.test/access.log", "touch /var/log/simple-panel/sites/x", "ls /var/lib/simple-panel",
 		"ls -d /proc/" + pidB, "kill " + pidB, "cat /proc/" + pidB + "/cmdline",
 		"systemctl status ssh.service", "systemctl --user status", "busctl list", "loginctl list-sessions", "systemd-run --user true", "loginctl enable-linger",
 		"python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"" + api.SocketPath + "\")'",
@@ -806,6 +862,7 @@ func checkServerThatKeepsSitesOut(t *testing.T, a api.SiteSpec, public string) {
 	time.Sleep(500 * time.Millisecond)
 }
 
+// reloadSSH also waits: systemctl returns before sshd has read its files.
 func reloadSSH(t *testing.T) {
 	t.Helper()
 	output(t, "/usr/bin/systemctl", "reload", "ssh.service")
@@ -1002,6 +1059,100 @@ func checkReloads(t *testing.T, a api.SiteSpec, public string) {
 	log := output(t, "/usr/bin/journalctl", "--no-pager", "--output=cat", "--unit=ssh.service", fmt.Sprintf("--since=@%d", since.Unix()))
 	if m := regexp.MustCompile(`.*from \[(127\.0\.0\.1|::1)\].*penalty.*`).FindString(log); m != "" {
 		t.Errorf("sshd refuses the agent: %s", m)
+	}
+}
+
+// checkShellIsTaken has an sshd that has started without the rules for sites, although the
+// files are right again. The key that the site has put into its own directory then counts, and
+// there is no sandbox.
+func checkShellIsTaken(t *testing.T, ola visitorOf, public string) {
+	t.Helper()
+	const path, away = "/etc/ssh/sshd_config.d/60-mine.conf", "/root/sp-test-drop-in"
+	a := ola.spec
+	reload := func() {
+		t.Helper()
+		output(t, "/usr/bin/systemctl", "reload", "ssh.service")
+		time.Sleep(1100 * time.Millisecond)
+	}
+	shell := func() string {
+		t.Helper()
+		return strings.Split(strings.TrimSpace(output(t, "/usr/bin/getent", "passwd", a.User.String())), ":")[6]
+	}
+	if out := asSite(t, a, "umask 077; mkdir -p /var/www/a.test/.ssh; cat >/var/www/a.test/.ssh/authorized_keys <<'KEY'\n"+public+"\nKEY\n"); out != "" {
+		t.Fatal(out)
+	}
+	defer asSite(t, a, "rm -r /var/www/a.test/.ssh")
+	// forget returns an open session that is not in the sandbox.
+	forget := func() (ended chan error) {
+		t.Helper()
+		if err := os.Rename(siteDropIn, away); err != nil {
+			t.Fatal(err)
+		}
+		reload()
+		if err := os.Rename(away, siteDropIn); err != nil {
+			t.Fatal(err)
+		}
+		if shell() != "/bin/sh" {
+			t.Fatalf("the shell is %s, so this proves nothing", shell())
+		}
+		session, _, out := ola.start("ls -d /var/www/b.test; echo in; sleep 600") // which nobody may list
+		eventually(t, "there is a session without the sandbox", func() bool { return strings.Contains(out.String(), "in\n") })
+		if !strings.Contains(out.String(), "/var/www/b.test\n") {
+			t.Fatalf("it is in the sandbox, so this proves nothing: %s", out.String())
+		}
+		ended = make(chan error, 1)
+		go func() { ended <- session.Wait() }()
+		return ended
+	}
+	wantEnd := func(what string, ended chan error) {
+		t.Helper()
+		select {
+		case <-ended:
+		case <-time.After(20 * time.Second):
+			t.Errorf("%s: a session without the sandbox goes on", what)
+		}
+	}
+
+	// Another file keeps the panel from a reload.
+	ended := forget()
+	if err := os.WriteFile(path, []byte("X11Forwarding no\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, a)
+	wantEnd("the site was applied", ended)
+	if got := shell(); got != "/usr/sbin/nologin" {
+		t.Errorf("the shell is %s, although sshd does not know the sites", got)
+	}
+	if out, code := ola.run("ls /var/www"); code == 0 || strings.Contains(out, "a.test") {
+		t.Errorf("a login without the sandbox: exit %d %s", code, out)
+	}
+	if status := keysStatus(t, a); status.Repairable || !strings.Contains(status.Problem, path) || !strings.Contains(status.Problem, "nobody can log in to this site") {
+		t.Errorf("status %+v", status)
+	}
+	if _, err := call[struct{}](t, api.OpSSHKeysApply, api.SSHKeysApply{Site: a.Domain, User: a.User, Keys: siteKeys(t, public)}); err == nil || shell() != "/usr/sbin/nologin" {
+		t.Errorf("the keys were applied: %v, shell %s", err, shell())
+	}
+	reload()
+	mustApply(t, a)
+	if out, code := ola.run("ls /var/www"); code != 0 || out != "a.test\n" {
+		t.Errorf("after the administrator has reloaded sshd: exit %d %s", code, out)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	reload()
+
+	// sshd knows the sites again before anybody has looked, but the session is still there.
+	ended = forget()
+	reload()
+	time.Sleep(6 * time.Second)
+	mustApply(t, a)
+	wantEnd("sshd was reloaded", ended)
+	if got := shell(); got != "/bin/sh" {
+		t.Errorf("the shell is %s, although sshd knows the sites", got)
+	}
+	if status := keysStatus(t, a); status.Problem != "" {
+		t.Errorf("in the end: %+v", status)
 	}
 }
 

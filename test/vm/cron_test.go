@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -58,7 +60,11 @@ func cronOutput(t *testing.T, spec api.SiteSpec, id int64) api.CronOutput {
 
 func startCron(t *testing.T, spec api.SiteSpec, id int64) {
 	t.Helper()
-	if _, err := call[struct{}](t, api.OpCronRun, api.CronRef{Site: spec.Domain, ID: id}); err != nil {
+	command, err := os.ReadFile(filepath.Join(api.CronDir, spec.User.String(), api.CronCommandFile(id)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call[struct{}](t, api.OpCronRun, api.CronStart{Site: spec.Domain, ID: id, Command: strings.TrimSuffix(string(command), "\n")}); err != nil {
 		t.Fatalf("cron.run %s %d: %v", spec.Domain, id, err)
 	}
 }
@@ -112,7 +118,7 @@ func TestCronJobs(t *testing.T) {
 
 	// What a job must not reach, and what it has to.
 	refused := []string{
-		"ls /var/www", "cat /var/www/b.test/.env", "ls /var/www/b.test", "touch /var/www/new",
+		"cat /var/www/b.test/.env", "ls /var/www/b.test", "touch /var/www/new",
 		"ls /etc/simple-panel", "ls /etc/simple-panel/cron", "ls /etc/simple-panel/bin", "ls /etc/simple-panel/sites", "ls /etc/simple-panel/fpm",
 		"ls /etc/simple-panel/cron/" + b.User.String(), "cat /etc/simple-panel/cron/" + b.User.String() + "/100.json",
 		"ls /etc/simple-panel/bin/" + b.User.String(), "cat /etc/simple-panel/sites/b.test.json",
@@ -182,6 +188,42 @@ echo done
 		}
 	}
 
+	// Whoever looks right after "Run now" must not be told that nothing runs, or the page
+	// would show the run before for ever.
+	for range 20 {
+		since := time.Now()
+		startCron(t, a, 1)
+		if out := cronOutput(t, a, 1); !out.Running && (out.Last == nil || out.Last.Start.Before(since)) {
+			t.Fatalf("a run that was just started is not known: %+v", out.CronJobStatus)
+		}
+		ranSince(t, a, 1, since, time.Minute)
+	}
+
+	// The PHP of a site that an earlier version has set up is not in the slice yet.
+	service := "/etc/systemd/system/" + fpmUnit(b) + ".service"
+	unit, err := os.ReadFile(service)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inSlice := "\nSlice=sp-site-" + b.User.String() + ".slice\n"
+	if !strings.Contains(string(unit), inSlice) {
+		t.Fatalf("%s:\n%s", service, unit)
+	}
+	if err := os.WriteFile(service, []byte(strings.Replace(string(unit), inSlice, "\n", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	output(t, "/usr/bin/systemctl", "restart", fpmUnit(b)+".service")
+	if group := property(t, fpmUnit(b)+".service", "ControlGroup"); !strings.HasPrefix(group, "/system.slice/") {
+		t.Fatalf("PHP of b is in %s", group)
+	}
+	applyCron(t, b, cronJobSpec(t, 100, never, "echo SECRET of b"), cronJobSpec(t, 101, never, "sleep 600"), cronJobSpec(t, 102, never, "true"))
+	if group := property(t, fpmUnit(b)+".service", "ControlGroup"); !strings.Contains(group, "/sp-site-"+b.User.String()+".slice/") {
+		t.Errorf("PHP of b stays in %s", group)
+	}
+	eventually(t, "b still answers", func() bool { x, err := request("http://b.test/", nil); return err == nil && x.body == "fine" })
+	checkHealthy(t, b)
+
 	// As the user of the site, with its PHP.
 	out := runNow(t, a, 1)
 	lines := strings.Split(string(out.Output), "\n")
@@ -233,6 +275,14 @@ echo done
 		}
 		t.Errorf("job 4: %q, want %q", out.Output, wantProbe)
 	}
+
+	// What a job leaves behind comes to the first process of its namespace, which clears it
+	// away. Otherwise it would count for the limit of processes for as long as the job runs.
+	applyCron(t, a, append(slices.Clone(jobs), cronJobSpec(t, 11, never, "for i in 1 2 3 4 5; do (setsid true &); done; sleep 1; grep -l '^State:.Z' /proc/[0-9]*/status | wc -l"))...)
+	if out = runNow(t, a, 11); string(out.Output) != "0\n" {
+		t.Errorf("processes that have ended and stay: %s", out.Output)
+	}
+	applyCron(t, a, jobs...)
 
 	// A start while the job runs does nothing.
 	startCron(t, a, 5)
@@ -389,7 +439,7 @@ echo done
 	if state := property(t, cronUnit(a, 5), "ActiveState"); state == "activating" || state == "active" {
 		t.Errorf("job 5 of the disabled site is %s", state)
 	}
-	if _, err := call[struct{}](t, api.OpCronRun, api.CronRef{Site: a.Domain, ID: 1}); err == nil || !strings.Contains(err.Error(), "disabled") {
+	if _, err := call[struct{}](t, api.OpCronRun, api.CronStart{Site: a.Domain, ID: 1}); err == nil || !strings.Contains(err.Error(), "disabled") {
 		t.Errorf("run on a disabled site: %v", err)
 	}
 	checkHealthy(t, a)

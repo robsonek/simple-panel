@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/url"
@@ -30,6 +31,16 @@ var siteKinds = []siteKind{
 	{"laravel", "Laravel", "PHP that runs only through index.php.", api.KindPHP, api.PresetLaravel},
 	{"static", "Static files", "HTML, images and other files. Nothing is executed.", api.KindStatic, ""},
 	{"proxy", "Reverse proxy", "Passes requests on to a program or another server.", api.KindProxy, ""},
+}
+
+// kindFields are the fields that the form shows only for some kinds, by the Value of
+// the kind.
+var kindFields = map[string][]string{
+	"php":       {"php", "public_dir"},
+	"wordpress": {"php", "public_dir"},
+	"laravel":   {"php", "laravel_dir"},
+	"static":    {"public_dir"},
+	"proxy":     {"proxy", "any_certificate"},
 }
 
 const (
@@ -65,10 +76,12 @@ type siteForm struct {
 	// JavaScript.
 	PublicDir, LaravelDir string
 
-	Proxy   string
-	Enabled bool // of an existing site
+	Proxy          string
+	AnyCertificate bool // of the target of a proxy
+	Enabled        bool // of an existing site
 
 	Errors     map[string]string // by field
+	Hidden     []string          // see noteDifferences
 	Versions   []string          // of PHP that are installed, oldest first
 	NoVersions string            // why there are none
 }
@@ -76,7 +89,7 @@ type siteForm struct {
 func readSiteForm(values url.Values) siteForm {
 	return siteForm{
 		Domain: values.Get("domain"), WWW: values.Has("www"), Aliases: values.Get("aliases"),
-		Kind: values.Get("kind"), PHP: values.Get("php"), Proxy: values.Get("proxy"), Enabled: values.Has("enabled"),
+		Kind: values.Get("kind"), PHP: values.Get("php"), Proxy: values.Get("proxy"), AnyCertificate: values.Has("any_certificate"), Enabled: values.Has("enabled"),
 		PublicDir: values.Get("public_dir"), LaravelDir: values.Get("laravel_dir"),
 	}
 }
@@ -100,7 +113,7 @@ func formOf(spec api.SiteSpec) siteForm {
 		form.PHP = spec.PHP.Version.String()
 	}
 	if spec.Proxy != nil {
-		form.Proxy = spec.Proxy.String()
+		form.Proxy, form.AnyCertificate = spec.Proxy.String(), spec.AnyCertificate
 	}
 	return form
 }
@@ -114,6 +127,9 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 
 	if f.New {
 		domain, err := ident.ParseDomain(f.Domain)
+		if err == nil && len(domain.String()) > api.MaxSiteDomain {
+			err = fmt.Errorf("the domain of a site can have at most %d characters", api.MaxSiteDomain)
+		}
 		if err != nil {
 			refuse("domain", err)
 		}
@@ -121,6 +137,10 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 	}
 	if err := f.fillAliases(spec); err != nil {
 		refuse("aliases", err)
+	} else if err := (api.AccessSpec{Redirects: spec.Access.Redirects}).Check(append([]ident.Domain{spec.Domain}, spec.Aliases...)); err != nil {
+		// What leads to another site would lead to this one with a new alias.
+		r := spec.Access.Redirects[err.Index]
+		refuse("aliases", fmt.Errorf("with these names, the redirect from %s to %s cannot stay: %w. Change it in the Access tab first", r.From, r.To, err.Reason))
 	}
 
 	i := slices.IndexFunc(siteKinds, func(k siteKind) bool { return k.Value == f.Kind })
@@ -156,13 +176,15 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 		spec.PHP = &php
 	}
 
-	spec.Proxy = nil
+	spec.Proxy, spec.AnyCertificate = nil, false
 	if kind.kind == api.KindProxy {
 		target, err := ident.ParseProxyTarget(strings.TrimSpace(f.Proxy))
 		if err != nil {
 			refuse("proxy", err)
 		}
 		spec.Proxy = &target
+		// Without https there is no certificate at all.
+		spec.AnyCertificate = f.AnyCertificate && strings.HasPrefix(target.String(), "https://")
 	}
 	if !f.New {
 		spec.Enabled = f.Enabled
@@ -170,8 +192,9 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 	return len(f.Errors) == 0
 }
 
-// noteDifferences notes at each field what typed has there instead. It leaves out
-// the fields that do not belong to the kind in typed.
+// noteDifferences notes at each field what typed has there instead, or in Hidden if
+// the form shows the field only for another kind. It leaves out the fields that do not
+// belong to the kind in typed.
 func (f *siteForm) noteDifferences(typed siteForm) {
 	f.Errors = map[string]string{}
 	note := func(field, now, had string) {
@@ -197,16 +220,33 @@ func (f *siteForm) noteDifferences(typed siteForm) {
 	if typed.Kind != f.Kind {
 		f.Errors["kind"] = "Your form had: " + kind.Label
 	}
-	if kind.kind == api.KindPHP {
-		note("php", f.PHP, typed.PHP)
+	// A field that both kinds have is visible.
+	shown := kindFields[f.Kind]
+	compare := func(field, label, now, had string) {
+		if slices.Contains(shown, field) {
+			note(field, now, had)
+		} else {
+			f.Hidden = append(f.Hidden, label+": "+cmp.Or(strings.TrimSpace(had), "nothing"))
+		}
 	}
-	switch {
-	case kind.kind == api.KindProxy:
-		note("proxy", f.Proxy, typed.Proxy)
-	case kind.Value == "laravel":
-		note("laravel_dir", f.LaravelDir, typed.LaravelDir)
-	default:
-		note("public_dir", f.PublicDir, typed.PublicDir)
+	for _, field := range kindFields[kind.Value] {
+		switch field {
+		case "php":
+			compare(field, "PHP version", f.PHP, typed.PHP)
+		case "public_dir":
+			compare(field, "Public directory", f.PublicDir, typed.PublicDir)
+		case "laravel_dir":
+			compare(field, "Public directory of Laravel", f.LaravelDir, typed.LaravelDir)
+		case "proxy":
+			compare(field, "Forward requests to", f.Proxy, typed.Proxy)
+		case "any_certificate":
+			switch {
+			case !slices.Contains(shown, field) && typed.AnyCertificate:
+				f.Hidden = append(f.Hidden, "Accept any certificate: yes")
+			case slices.Contains(shown, field) && typed.AnyCertificate != f.AnyCertificate:
+				f.Errors[field] = "Your form had this " + map[bool]string{true: "turned on", false: "turned off"}[typed.AnyCertificate] + "."
+			}
+		}
 	}
 }
 

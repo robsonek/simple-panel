@@ -296,7 +296,7 @@ func TestBackupRestore(t *testing.T) {
 
 	// The password in the files is the one of that time.
 	changeShop(t, spec, "shop", password)
-	if _, err := call[api.DBSecret](t, api.OpDBResetPassword, api.DBRef{Site: spec.Domain, Name: parse(t, ident.ParseDBName, "shop")}); err != nil {
+	if _, err := call[api.DBSecret](t, api.OpDBResetPassword, resetOf(t, spec, parse(t, ident.ParseDBName, "shop"))); err != nil {
 		t.Fatal(err)
 	}
 	restore(api.BackupRemote, true, true)

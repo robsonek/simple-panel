@@ -12,9 +12,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"text/template"
@@ -54,10 +57,25 @@ type record struct {
 	// AdminCreated: the administrator is a user that the setup has created or was
 	// about to.
 	AdminCreated bool
+	// Replaced are the administrators and keys of earlier runs that did not get to the
+	// end. Whoever has such a key must not get in for ever because of a mistake.
+	Replaced []replacedKey `json:",omitempty"`
 	// SSHConfirmed: ConfirmSSH has turned off passwords and logins of root.
 	SSHConfirmed bool
 	// Finished: every step was done and the secrets were shown.
 	Finished bool
+	// Unfinished are parts whose files a later run has changed, but whose services may
+	// not have read them. See mark.
+	Unfinished []string `json:",omitempty"`
+}
+
+// replacedKey is a key that an earlier run has let in, or was about to.
+type replacedKey struct {
+	User string
+	Key  ident.SSHKey
+	// Created: the user is there because of the setup, so nobody else can have put the
+	// key there.
+	Created bool
 }
 
 // Setup prepares the server it runs on.
@@ -69,19 +87,35 @@ type Setup struct {
 	stepNow int
 	steps   []step
 
+	named       map[string]string // what the owner has changed, by a key: see Run
+	failed      []string          // steps of a later run that ended with an error
+	rulesLoaded bool              // the kernel has the rules of the firewall since this run
+
+	firewallLeftOff bool // see leftOff
+
+	// sshAlone are the reasons for which a later run changes nothing about SSH and its ports
+	// in the firewall: the owner runs it in a way that the setup does not understand.
+	sshAlone []string
+
 	// Tests replace these.
-	root        string
-	owner       func(uid, gid int) (int, int)
-	ensureRepo  func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error
-	install     func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
-	minimal     func(context.Context, sysrun.Runner, rpc.Progress, ...string) error // install without recommended packages
-	nginxBase   func(context.Context, sysrun.Runner, rpc.Progress) error
+	root       string
+	owner      func(uid, gid int) (int, int)
+	ensureRepo func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error
+	install    func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+	minimal    func(context.Context, sysrun.Runner, rpc.Progress, ...string) error // install without recommended packages
+	nginxBase  func(context.Context, sysrun.Runner, rpc.Progress) error
+	// exclusively calls change while the agent changes no site. Whatever has nginx read
+	// its files belongs in there.
 	exclusively func(ctx context.Context, r sysrun.Runner, change func() error) error
 	nameOwner   func(r sysrun.Runner, name ident.Domain) (site string, err error)
 	certify     func(context.Context, sysrun.Runner, rpc.Progress) (complete bool, message string, err error)
 	address     func() (netip.Addr, error)
 	request     func(ctx context.Context, password string) (status int, err error)
+	behindGate  func(ctx context.Context) (status int, err error)
+	addresses   func(ctx context.Context, name string) ([]netip.Addr, error)
 	greeting    func(ctx context.Context, address string) (string, error)
+	getenv      func(string) string
+	self        int // the PID of this process
 	backupsOn   func(context.Context, sysrun.Runner, rpc.Progress) (key string, created bool, err error)
 
 	recoveryKey string // to be shown at the end, or ""
@@ -91,7 +125,7 @@ type Setup struct {
 // it does.
 func New(r sysrun.Runner, out io.Writer) *Setup {
 	s := &Setup{
-		run: r, out: out,
+		run: r, out: out, named: map[string]string{},
 		owner:       func(uid, gid int) (int, int) { return uid, gid },
 		ensureRepo:  apt.EnsureRepo,
 		install:     apt.Install,
@@ -101,12 +135,17 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		nameOwner:   agent.NameOwner,
 		certify:     agent.CertifyPanel,
 		address:     serverAddress,
-		greeting:    sshd.Greeting,
+		addresses: func(ctx context.Context, name string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
+		},
+		greeting: sshd.Greeting,
+		getenv:   os.Getenv,
+		self:     os.Getpid(),
 		backupsOn: func(ctx context.Context, r sysrun.Runner, p rpc.Progress) (string, bool, error) {
 			return agent.New(r).SetUpBackups(ctx, p)
 		},
 	}
-	s.request = s.requestPanel
+	s.request, s.behindGate = s.requestPanel, s.requestSocket
 	s.steps = []step{
 		{"Adding the package repositories of PHP, nginx and MariaDB", s.repositories},
 		{"Installing the firewall, fail2ban and other tools", s.tools},
@@ -154,19 +193,41 @@ func (s *Setup) Earlier() *Answers {
 }
 
 // Run does everything that remains to be done after Check. If it fails or is
-// interrupted, another run continues. On a server where it has finished, it
-// only repairs what is no longer as it should be.
+// interrupted, another run continues.
+//
+// The first run is strict: it ends at the first error, and only a server on which
+// everything is as it should be is ready. On a server where the setup has finished, a run
+// checks and repairs, and every step has to follow this:
+//
+//   - Look at what really runs, not only at files, and repair what is broken: a service
+//     that has stopped, a file that is damaged or gone, a rule that the kernel lacks.
+//   - Respect what the owner has changed on purpose, such as a service that is disabled or
+//     a setting in a file of his own. Do not change it back, but put it into s.named with
+//     what it means and how to undo it. Never take a right or a key as broken that he may
+//     have taken away.
+//   - Do not end at the first deviation. Whatever a step cannot do goes on the list, and
+//     the other steps still come: they may repair what is more urgent.
+//
+// Such a run ends with "ready, except for" what is in s.named. It ends with an error if
+// something stays broken, if the panel cannot work, or if the server is not protected as
+// the setup has promised.
 func (s *Setup) Run(ctx context.Context, answers Answers) error {
 	if err := s.accept(ctx, answers); err != nil {
 		return err
 	}
+	later := s.finished()
 	for _, step := range s.steps {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		s.begin(step.title)
 		if err := step.do(ctx); err != nil {
-			return fmt.Errorf("step %d of %d, %q: %w", s.stepNow, len(s.steps)+1, step.title, err)
+			err = fmt.Errorf("step %d of %d, %q: %w", s.stepNow, len(s.steps)+1, step.title, err)
+			if !later || ctx.Err() != nil || s.stepNow > len(s.steps) {
+				return err
+			}
+			s.note("This failed: " + err.Error())
+			s.failed = append(s.failed, err.Error())
 		}
 	}
 	return nil
@@ -181,12 +242,18 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 		}
 		return errors.New("the setup of this server has finished with other values. To change the domain, run: simple-panel domain NAME. The e-mail address and the administrator cannot change afterwards. Run the setup without these flags to check the server")
 	}
-	if err := s.checkAdmin(ctx, answers.AdminUser); err != nil {
+	if err := s.checkAdmin(ctx, answers.AdminUser, answers.AdminKey); err != nil {
 		return err
 	}
 	next := record{Answers: answers}
 	if old != nil && old.AdminUser == answers.AdminUser {
 		next.EmergencyPassword, next.AdminCreated = old.EmergencyPassword, old.AdminCreated
+	}
+	if old != nil {
+		next.Replaced = append(slices.Clone(old.Replaced), replacedKey{old.AdminUser, old.AdminKey, old.AdminCreated})
+		next.Replaced = slices.DeleteFunc(next.Replaced, func(r replacedKey) bool {
+			return r.User == answers.AdminUser && isKey(r.Key.String(), answers.AdminKey)
+		})
 	}
 	if err := os.MkdirAll(s.at(configDir), 0o711); err != nil {
 		return err
@@ -273,26 +340,83 @@ func (s *Setup) exists(path string) (bool, error) {
 // ensure writes a file of root unless it is there with this content, mode and
 // group.
 func (s *Setup) ensure(path string, data []byte, mode fs.FileMode, gid int) (changed bool, err error) {
-	uid, gid := s.owner(0, gid)
-	full := s.at(path)
-	if info, err := os.Lstat(full); err == nil && info.Mode() == mode {
-		if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) == uid && int(st.Gid) == gid {
-			old, err := os.ReadFile(full)
-			if err != nil {
-				return false, err
-			}
-			if bytes.Equal(old, data) {
-				return false, nil
-			}
-		}
+	if changed, err = s.differs(path, data, mode, gid); err != nil || !changed {
+		return false, err
 	}
-	return true, sysrun.WriteFile(full, data, mode, uid, gid)
+	uid, gid := s.owner(0, gid)
+	return true, sysrun.WriteFile(s.at(path), data, mode, uid, gid)
 }
 
-// due reports whether services have to read their configuration again. As long as
-// the setup has not finished, nobody knows whether an interrupted run got that
-// far.
-func (s *Setup) due(changed bool) bool { return changed || !s.record.Finished }
+// differs reports whether ensure has to write a file.
+func (s *Setup) differs(path string, data []byte, mode fs.FileMode, gid int) (bool, error) {
+	uid, gid := s.owner(0, gid)
+	info, err := os.Lstat(s.at(path))
+	if err != nil || info.Mode() != mode {
+		return true, nil // if it cannot be written either, that tells why
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != uid || int(st.Gid) != gid {
+		return true, nil
+	}
+	old, err := os.ReadFile(s.at(path))
+	return !bytes.Equal(old, data), err
+}
+
+// put writes the configuration of a part of the server, given as the content of its
+// files by path, and reports whether the services have to read it. If they have, done
+// must follow once they did.
+func (s *Setup) put(part string, files map[string][]byte) (due bool, err error) {
+	changed := false
+	for path, data := range files {
+		differs, err := s.differs(path, data, 0o644, 0)
+		if err != nil {
+			return false, err
+		}
+		changed = changed || differs
+	}
+	if changed {
+		if err := s.mark(part); err != nil {
+			return false, err
+		}
+	}
+	for path, data := range files {
+		if _, err := s.ensure(path, data, 0o644, 0); err != nil {
+			return false, err
+		}
+	}
+	return s.due(part, changed), nil
+}
+
+// mark notes, before the first file of a part changes, that its services will have to
+// read them. If they do not get to it, because that fails or this program is killed,
+// the files look right to the next run, which only then knows that the work is not
+// done. Until the setup has finished for the first time, every run does everything.
+func (s *Setup) mark(part string) error {
+	if !s.finished() || slices.Contains(s.record.Unfinished, part) {
+		return nil
+	}
+	next := *s.record
+	next.Unfinished = append(slices.Clone(next.Unfinished), part)
+	return s.save(next)
+}
+
+// done takes the note of mark back.
+func (s *Setup) done(part string) error {
+	if s.record == nil || !slices.Contains(s.record.Unfinished, part) {
+		return nil
+	}
+	next := *s.record
+	next.Unfinished = slices.DeleteFunc(slices.Clone(next.Unfinished), func(p string) bool { return p == part })
+	return s.save(next)
+}
+
+// finished reports whether the setup has been completed at least once.
+func (s *Setup) finished() bool { return s.record != nil && s.record.Finished }
+
+// due reports whether the services of a part have to read their configuration again:
+// if it has changed now, or if an earlier run may not have got that far.
+func (s *Setup) due(part string, changed bool) bool {
+	return changed || !s.finished() || slices.Contains(s.record.Unfinished, part)
+}
 
 // command runs a program that is given nothing secret, and returns its output.
 func (s *Setup) command(ctx context.Context, path string, args ...string) (string, error) {
@@ -335,7 +459,7 @@ func poll(ctx context.Context, ok func() error) error {
 //go:embed templates
 var templateFiles embed.FS
 
-var templates = template.Must(template.New("").Option("missingkey=error").ParseFS(templateFiles, "templates/*.tmpl"))
+var templates = template.Must(template.New("").Option("missingkey=error").Funcs(template.FuncMap{"pattern": regexp.QuoteMeta}).ParseFS(templateFiles, "templates/*.tmpl"))
 
 // render fills in a template with validated values, numbers and constants.
 func render(name string, data any) []byte {

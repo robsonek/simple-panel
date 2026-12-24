@@ -2,6 +2,7 @@ package setup
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,6 +40,12 @@ func TestDomainChangesEverythingThatHasIt(t *testing.T) {
 	}
 	if !h.usableCertificate() {
 		t.Error("the certificate is not for the new domain")
+	}
+	if !strings.Contains(out, "If the DNS of one.example.com is at Cloudflare, leave its proxy off") {
+		t.Errorf("nothing about the proxy of Cloudflare in\n%s", out)
+	}
+	if last := h.audited[len(h.audited)-1]; last != "panel.domain one.example.com" {
+		t.Errorf("audit log %q", h.audited)
 	}
 
 	// With the right DNS there is a trusted one, and the setup leaves it alone.
@@ -95,6 +102,9 @@ func TestDomainMakesSureThatThePanelAnswers(t *testing.T) {
 	}
 	if !strings.Contains(h.read(agentSetupPath), "one.example.com") {
 		t.Error("it does not keep it")
+	}
+	if !slices.Contains(h.audited, "panel.domain one.example.com") {
+		t.Errorf("the audit log does not have it: %q", h.audited)
 	}
 }
 

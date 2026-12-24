@@ -1,6 +1,8 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"path"
 	"time"
@@ -14,8 +16,9 @@ const (
 	// others. Jobs of a disabled site are kept, but do not run.
 	OpCronApply = "cron.apply"
 
-	// OpCronRun takes a CronRef and starts the job now, unless it runs already.
-	// It does not wait for the job to end.
+	// OpCronRun takes a CronStart and starts the job now, unless it runs already.
+	// It does not wait for the job to end. It fails with a conflict if the server has
+	// another command under this number: a change may not have got there.
 	OpCronRun = "cron.run"
 
 	// OpCronStop takes a CronRef and ends the run of the job, if there is one.
@@ -86,6 +89,19 @@ type CronRef struct {
 	ID   int64
 }
 
+// CronStart names a job of a site and the command that it is to run.
+type CronStart struct {
+	Site    ident.Domain
+	ID      int64
+	Command string // CronJob.Command
+}
+
+// CronCommandID tells one command from another, for CronRun.Of.
+func CronCommandID(command string) string {
+	sum := sha256.Sum256([]byte(command))
+	return hex.EncodeToString(sum[:16])
+}
+
 // CronRun describes the last run of a job. The site can write it, so nothing in
 // it is certain.
 type CronRun struct {
@@ -95,6 +111,7 @@ type CronRun struct {
 	Signal    int       // that ended it, or 0
 	Truncated bool      // the output was longer than CronOutputLimit
 	Error     string    // why the command could not be run
+	Of        string    // CronCommandID of the command, "" if an earlier version ran it
 }
 
 // CronStatus describes the jobs of a site as they are on the server.
@@ -109,7 +126,7 @@ type CronStatus struct {
 // CronJobStatus describes one job.
 type CronJobStatus struct {
 	ID      int64
-	Running bool
+	Running bool // or about to, once it was started
 	// Last is the last run, nil if there was none or it cannot be read.
 	Last *CronRun
 	// Problem says what systemd reports to be wrong with the job, or is empty.

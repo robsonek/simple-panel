@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
@@ -37,7 +38,7 @@ func (s *Setup) AllowAccess(ctx context.Context, networks []netip.Prefix) error 
 	if err := s.loadFinished(); err != nil {
 		return err
 	}
-	err := agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+	err := s.applyNginx(ctx, func(txn *sysrun.Txn) error {
 		if len(networks) == 0 {
 			return txn.Remove(s.at(allowList))
 		}
@@ -47,13 +48,43 @@ func (s *Setup) AllowAccess(ctx context.Context, networks []netip.Prefix) error 
 	if err != nil {
 		return err
 	}
+	if err := s.checkAccess(ctx, networks); err != nil {
+		return err
+	}
 	if len(networks) == 0 {
+		s.audit(ctx, "gate.allow", "everybody")
 		fmt.Fprintln(s.out, "Every address can reach the password prompt of the panel now.")
 		return nil
 	}
+	s.audit(ctx, "gate.allow", strings.Join(strings.Fields(list(networks)), " "))
 	fmt.Fprintf(s.out, "Only these can reach the panel now, and everybody else gets an error:\n%s"+
 		"To let everybody in again: simple-panel access allow --any\n", list(networks))
 	return nil
+}
+
+// checkAccess asks nginx from this server until it uses the new list. The reload is only a
+// signal to it.
+func (s *Setup) checkAccess(ctx context.Context, networks []netip.Prefix) error {
+	want := http.StatusForbidden
+	local := netip.AddrFrom4([4]byte{127, 0, 0, 1})
+	if len(networks) == 0 || slices.ContainsFunc(networks, func(n netip.Prefix) bool { return n.Contains(local) }) {
+		want = http.StatusUnauthorized
+	}
+	return poll(ctx, func() error {
+		status, err := s.request(ctx, "")
+		if err != nil {
+			return fmt.Errorf("the panel does not answer: %w", err)
+		}
+		if status != want {
+			return fmt.Errorf("nginx does not use the new list: it answers this server with status %d instead of %d; look at \"journalctl -u nginx\"", status, want)
+		}
+		return nil
+	})
+}
+
+// applyNginx is agent.ApplyNginx while the agent changes no site.
+func (s *Setup) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) error {
+	return s.exclusively(ctx, s.run, func() error { return agent.ApplyNginx(ctx, s.run, change) })
 }
 
 func list(networks []netip.Prefix) string {
@@ -83,7 +114,16 @@ func (s *Setup) ResetGate(ctx context.Context) error {
 	}
 	b.WriteString("An address is blocked for an hour after 5 wrong passwords. To end that: fail2ban-client unban ADDRESS\n")
 	_, err = fmt.Fprint(s.out, b.String())
+	s.audit(ctx, "gate.password", gateUser)
 	return err
+}
+
+// audit records in the audit log of the panel what root has done on the server. That it
+// was done counts more, so an error is only told.
+func (s *Setup) audit(ctx context.Context, action, target string) {
+	if _, err := s.asPanel(ctx, "audit", "--", action, target); err != nil {
+		fmt.Fprintf(s.out, "Warning: this is not in the audit log of the panel: %v\n", err)
+	}
 }
 
 // newGatePassword gives the gate a new password and returns it.
@@ -106,7 +146,7 @@ func (s *Setup) newGatePassword(ctx context.Context) (string, error) {
 	if !strings.HasPrefix(hash, "$6$") || strings.ContainsAny(hash, ":\n") {
 		return "", errors.New("openssl did not return a SHA-512 hash")
 	}
-	return password, agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
+	return password, s.applyNginx(ctx, func(txn *sysrun.Txn) error {
 		// Workers of nginx read it for each request.
 		uid, gid := s.owner(0, gid)
 		return txn.WriteOwned(s.at(gatePasswords), []byte(gateUser+":"+hash+"\n"), 0o640, uid, gid)
@@ -132,6 +172,9 @@ func (s *Setup) ResetUser(ctx context.Context, login string) error {
 	fmt.Fprintf(&b, "Open this link to choose a new password and to set up the authenticator app again.\nIt works once, for 30 minutes:\n")
 	for _, url := range s.panelURLs() {
 		fmt.Fprintf(&b, "  %s/setup/%s\n", url, token)
+	}
+	if advice := s.urlAdvice(); advice != "" {
+		fmt.Fprintln(&b, advice)
 	}
 	_, err = fmt.Fprint(s.out, b.String())
 	return err

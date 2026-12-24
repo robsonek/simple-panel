@@ -22,7 +22,9 @@ const SessionProgram = "/usr/lib/openssh/sshd-session"
 // Config is what the server does with its configuration as a whole: all files,
 // defaults included. Match blocks are left out.
 type Config struct {
-	User            string // for whom Match blocks were applied, "" if for nobody
+	User            string     // for whom Match blocks were applied, "" if for nobody
+	From            netip.Addr // from where, unset if that is not known
+	Missing         bool       // the user does not exist yet, so sshd ignores Match blocks for his groups
 	Listen          []netip.AddrPort
 	Password        bool // PasswordAuthentication
 	Keyboard        bool // KbdInteractiveAuthentication, which also asks for passwords
@@ -58,10 +60,33 @@ func Effective(ctx context.Context, r sysrun.Runner) (Config, error) {
 // EffectiveFor is Effective with the Match blocks that apply to a user who comes
 // from somewhere on the internet.
 func EffectiveFor(ctx context.Context, r sysrun.Runner, user string, port int) (Config, error) {
-	// sshd refuses to answer if a Match block needs something that is missing here.
-	c, err := query(ctx, r, "-T", "-C", fmt.Sprintf("user=%s,host=client.invalid,addr=203.0.113.1,laddr=127.0.0.1,lport=%d", user, port))
-	c.User = user
+	return EffectiveFrom(ctx, r, user, netip.Addr{}, port)
+}
+
+// EffectiveFrom is EffectiveFor for a user who comes from an address, if that is set.
+func EffectiveFrom(ctx context.Context, r sysrun.Runner, user string, from netip.Addr, port int) (Config, error) {
+	// sshd does not look up names unless it is told to: the host is then the address.
+	host, address := "client.invalid", "203.0.113.1"
+	if from.IsValid() {
+		host, address = from.String(), from.String()
+	}
+	c, err := effectiveOn(ctx, r, user, host, address, netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), uint16(port)))
+	c.User, c.From = user, from
 	return c, err
+}
+
+// EffectiveHere is Effective with the Match blocks that apply to a user whom this server
+// itself connects to one of its addresses: he then comes from that address. host is what
+// sshd takes for the name of the client.
+func EffectiveHere(ctx context.Context, r sysrun.Runner, user, host string, at netip.AddrPort) (Config, error) {
+	c, err := effectiveOn(ctx, r, user, host, at.Addr().String(), at)
+	c.User, c.From = user, at.Addr()
+	return c, err
+}
+
+func effectiveOn(ctx context.Context, r sysrun.Runner, user, host, address string, to netip.AddrPort) (Config, error) {
+	// It refuses to answer if a Match block needs something that is missing here.
+	return query(ctx, r, "-T", "-C", fmt.Sprintf("user=%s,host=%s,addr=%s,laddr=%s,lport=%d", user, host, address, to.Addr(), to.Port()))
 }
 
 func query(ctx context.Context, r sysrun.Runner, args ...string) (Config, error) {

@@ -25,7 +25,7 @@ import (
 // fakeMariaDB remembers which databases and users there are.
 type fakeMariaDB struct {
 	databases, users map[string]bool
-	sizes            string // what a query of sizes prints
+	sizes            map[string]int
 	// fail makes the statements from the first line with this prefix on fail.
 	fail string
 }
@@ -53,8 +53,12 @@ func (m *fakeMariaDB) run(statements string) (string, error) {
 			if len(literals) > 1 && m.users[literals[1][1]] {
 				out.WriteString("user\n")
 			}
-		case strings.HasPrefix(line, "SELECT table_schema"):
-			out.WriteString(m.sizes)
+		case strings.HasPrefix(line, "SELECT s.schema_name"):
+			for _, literal := range regexp.MustCompile(`'([a-z0-9_]+)'`).FindAllStringSubmatch(line, -1) {
+				if name := literal[1]; m.databases[name] {
+					fmt.Fprintf(&out, "%s\t%d\n", name, m.sizes[name])
+				}
+			}
 		case strings.HasPrefix(line, "CREATE DATABASE"):
 			m.databases[name] = true
 		case strings.HasPrefix(line, "CREATE USER"):
@@ -93,8 +97,39 @@ func newDB(t *testing.T, site, name, user string) api.DBCreate {
 	return api.DBCreate{Site: domain(t, site), Name: dbName(t, name), User: dbName(t, user)}
 }
 
-func dbRef(t *testing.T, site, name string) api.DBRef {
-	return api.DBRef{Site: domain(t, site), Name: dbName(t, name)}
+// dbReset asks for another password for the database that has the name now.
+func (s *server) dbReset(t *testing.T, site, name string) api.DBReset {
+	t.Helper()
+	dbs, err := s.loadDatabases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := dbs.Databases[name]
+	return api.DBReset{Site: domain(t, site), Name: dbName(t, name), ID: db.ID, Passwords: db.Passwords}
+}
+
+// dbDrop asks for the deletion of the database that has the name now.
+func (s *server) dbDrop(t *testing.T, site, name string) api.DBDrop {
+	t.Helper()
+	dbs, err := s.loadDatabases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api.DBDrop{Site: domain(t, site), Name: dbName(t, name), ID: dbs.Databases[name].ID}
+}
+
+// withoutIDs returns the databases without their IDs, which must all be different.
+func withoutIDs(t *testing.T, list []api.Database) []api.Database {
+	t.Helper()
+	seen := map[string]bool{"": true}
+	list = slices.Clone(list)
+	for i, db := range list {
+		if seen[db.ID] {
+			t.Errorf("%s has the ID %q", db.Name, db.ID)
+		}
+		seen[db.ID], list[i].ID = true, ""
+	}
+	return list
 }
 
 func quiet(string) {}
@@ -209,8 +244,8 @@ func TestCreateDatabase(t *testing.T) {
 	if wrong, err := s.checkOwner(databasesPath, 0o600, 0, 0); wrong != "" || err != nil {
 		t.Errorf("record: %s %v", wrong, err)
 	}
-	want := []api.Database{{Name: dbName(t, "wp_site"), User: dbName(t, "wp_user")}}
-	if got := s.databasesOf(t, "a.test"); !slices.Equal(got, want) {
+	want := []api.Database{{Name: dbName(t, "wp_site"), User: dbName(t, "wp_user"), Passwords: 1}}
+	if got := withoutIDs(t, s.databasesOf(t, "a.test")); !slices.Equal(got, want) {
 		t.Errorf("list %+v", got)
 	}
 
@@ -236,7 +271,7 @@ func TestDatabasesThatAreNotTheSites(t *testing.T) {
 	}
 	reset := func(site, name string) error {
 		s.reset()
-		_, err := s.resetDatabasePassword(t.Context(), dbRef(t, site, name), quiet)
+		_, err := s.resetDatabasePassword(t.Context(), s.dbReset(t, site, name), quiet)
 		if changes(s.statements()) {
 			t.Errorf("reset %s %s: MariaDB was changed", site, name)
 		}
@@ -244,7 +279,7 @@ func TestDatabasesThatAreNotTheSites(t *testing.T) {
 	}
 	drop := func(site, name string) error {
 		s.reset()
-		_, err := s.dropDatabase(t.Context(), dbRef(t, site, name), quiet)
+		_, err := s.dropDatabase(t.Context(), s.dbDrop(t, site, name), quiet)
 		if changes(s.statements()) {
 			t.Errorf("drop %s %s: MariaDB was changed", site, name)
 		}
@@ -304,7 +339,7 @@ func TestInterruptedDatabaseOperationsCanBeRepeated(t *testing.T) {
 			m.fail = ""
 			if again == "create" {
 				s.createDB(t, "a.test", "shop", "shop")
-			} else if _, err := s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+			} else if _, err := s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "shop"), quiet); err != nil {
 				t.Fatal(step, err)
 			}
 			if got := s.databasesOf(t, "a.test"); len(got) != 1 || got[0].Unfinished || !m.databases["shop"] || !m.users["shop"] {
@@ -317,13 +352,13 @@ func TestInterruptedDatabaseOperationsCanBeRepeated(t *testing.T) {
 		s, m := dbServer(t)
 		s.createDB(t, "a.test", "shop", "shop")
 		m.fail = step
-		_, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet)
+		_, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
 		wantCode(t, step, err, rpc.CodeFailed, "")
 		if len(s.databasesOf(t, "a.test")) != 1 {
 			t.Errorf("%s: forgotten too early", step)
 		}
 		m.fail = ""
-		if _, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+		if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil {
 			t.Fatal(step, err)
 		}
 		if len(s.databasesOf(t, "a.test")) != 0 || len(m.databases) != 0 || len(m.users) != 0 {
@@ -332,11 +367,55 @@ func TestInterruptedDatabaseOperationsCanBeRepeated(t *testing.T) {
 	}
 }
 
+// A deletion can wait in the queue while the database is deleted by another one and
+// created again. The new one has other data, which nobody has asked to delete.
+func TestOldDeletionLeavesTheNewDatabaseAlone(t *testing.T) {
+	s, m := dbServer(t)
+	s.createDB(t, "a.test", "shop", "clerk")
+	first := s.dbDrop(t, "a.test", "shop")
+	waiting := first
+	if _, err := s.dropDatabase(t.Context(), first, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.dropDatabase(t.Context(), waiting, quiet); err != nil {
+		t.Errorf("while there is none: %v", err)
+	}
+	s.createDB(t, "a.test", "shop", "clerk")
+	s.reset()
+	_, err := s.dropDatabase(t.Context(), waiting, quiet)
+	wantCode(t, "an old deletion", err, rpc.CodeConflict, "created again")
+	if changes(s.statements()) || !m.databases["shop"] || !m.users["clerk"] {
+		t.Errorf("MariaDB was changed: %s", s.statements())
+	}
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil || m.databases["shop"] {
+		t.Errorf("a new deletion: %v", err)
+	}
+
+	// Nobody has created that one again.
+	s.createDB(t, "a.test", "shop", "clerk")
+	_, err = s.dropDatabase(t.Context(), api.DBDrop{Site: first.Site, Name: first.Name}, quiet)
+	wantCode(t, "a deletion without an ID", err, rpc.CodeConflict, "an earlier version of the panel has asked for it")
+
+	// One from before there were IDs can be deleted, and is no later one either.
+	s.createDB(t, "a.test", "old", "old")
+	s.write(databasesPath, regexp.MustCompile(` *"ID": "[^"]*",\n`).ReplaceAllString(s.read(databasesPath), ""))
+	old := s.dbDrop(t, "a.test", "old")
+	if old.ID == "" || old.ID == first.ID {
+		t.Errorf("ID %q", old.ID)
+	}
+	if _, err := s.dropDatabase(t.Context(), old, quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.createDB(t, "a.test", "old", "old")
+	_, err = s.dropDatabase(t.Context(), old, quiet)
+	wantCode(t, "an old deletion of an old one", err, rpc.CodeConflict, "created again")
+}
+
 func TestDropDatabase(t *testing.T) {
 	s, m := dbServer(t)
 	s.createDB(t, "a.test", "shop", "clerk")
 	s.reset()
-	if _, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil {
 		t.Fatal(err)
 	}
 	// Nobody can come back, and whoever is connected is thrown out, before the
@@ -365,22 +444,29 @@ func TestListDatabases(t *testing.T) {
 	s.createDB(t, "a.test", "zeta", "zeta")
 	s.createDB(t, "a.test", "alpha", "one")
 	s.createDB(t, "b.test", "other", "other")
-	m.sizes = "zeta\t49152\n"
+	m.sizes = map[string]int{"zeta": 49152}
 	s.reset()
 	want := []api.Database{
-		{Name: dbName(t, "alpha"), User: dbName(t, "one")},
-		{Name: dbName(t, "zeta"), User: dbName(t, "zeta"), Size: 49152},
+		{Name: dbName(t, "alpha"), User: dbName(t, "one"), Passwords: 1},
+		{Name: dbName(t, "zeta"), User: dbName(t, "zeta"), Passwords: 1, Size: 49152},
 	}
-	if got := s.databasesOf(t, "a.test"); !slices.Equal(got, want) {
+	if got := withoutIDs(t, s.databasesOf(t, "a.test")); !slices.Equal(got, want) {
 		t.Errorf("list %+v", got)
 	}
 	if sent := s.statements(); strings.Contains(sent, "other") {
 		t.Errorf("asked about another site: %s", sent)
 	}
+	// The user of a database may drop it.
+	delete(m.databases, "zeta")
+	want[1].Size, want[1].Missing = -1, true
+	if got := withoutIDs(t, s.databasesOf(t, "a.test")); !slices.Equal(got, want) {
+		t.Errorf("without one: %+v", got)
+	}
+	want[1].Missing = false
 	// Without MariaDB the panel still knows which databases there are.
 	m.fail = "SELECT"
 	want[0].Size, want[1].Size = -1, -1
-	if got := s.databasesOf(t, "a.test"); !slices.Equal(got, want) {
+	if got := withoutIDs(t, s.databasesOf(t, "a.test")); !slices.Equal(got, want) {
 		t.Errorf("without MariaDB: %+v", got)
 	}
 }
@@ -443,7 +529,7 @@ func TestNewPasswordDoesNotWaitForTheDatabase(t *testing.T) {
 	reset := func() string {
 		t.Helper()
 		s.reset()
-		if _, err := s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+		if _, err := s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "shop"), quiet); err != nil {
 			t.Fatal(err)
 		}
 		return s.statements()
@@ -469,11 +555,11 @@ func TestFailedNewPasswordSaysWhatToDo(t *testing.T) {
 	s.createDB(t, "a.test", "shop", "shop")
 	for _, step := range []string{"ALTER USER", "GRANT", "KILL"} {
 		m.fail = step
-		_, err := s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet)
+		_, err := s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "shop"), quiet)
 		wantCode(t, step, err, rpc.CodeFailed, "the old password may no longer work, ask for a new one again")
 	}
 	m.fail = "SELECT"
-	_, err := s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet)
+	_, err := s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "shop"), quiet)
 	wantCode(t, "before any change", err, rpc.CodeFailed, "nothing was changed")
 }
 
@@ -526,11 +612,11 @@ func TestTimeLimitsOfDatabaseOperations(t *testing.T) {
 	s.run = d
 	s.createDB(t, "a.test", "shop", "shop")
 	check("create", short, "4")
-	if _, err := s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+	if _, err := s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "shop"), quiet); err != nil {
 		t.Fatal(err)
 	}
 	check("reset", short, "4")
-	if _, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil {
 		t.Fatal(err)
 	}
 	check("drop", func(left time.Duration) bool { return left > 3*time.Minute }, "30")
@@ -552,5 +638,168 @@ func TestListWithoutSizesThatTakeTooLong(t *testing.T) {
 	}
 	if d := time.Since(start); d > 1500*time.Millisecond {
 		t.Errorf("took %v", d)
+	}
+}
+
+// Loading the answer again sends the same request again, and the password that was just
+// copied must go on to work. The request can also be older than the database.
+func TestNewPasswordIsOnlyForTheOneMeant(t *testing.T) {
+	s, m := dbServer(t)
+	s.createDB(t, "a.test", "shop", "shop")
+	first := s.dbReset(t, "a.test", "shop")
+	if _, err := s.resetDatabasePassword(t.Context(), first, quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.reset()
+	refused := func(what string, req api.DBReset, want string) {
+		t.Helper()
+		_, err := s.resetDatabasePassword(t.Context(), req, quiet)
+		var reported *rpc.Error
+		if !errors.As(err, &reported) || reported.Code != rpc.CodeConflict || !strings.Contains(reported.Message, want) || strings.Contains(s.statements(), "ALTER USER") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	refused("the same request again", first, "was asked for since this page was opened")
+	other := s.dbReset(t, "a.test", "shop")
+	other.ID = "earlier"
+	refused("another creation", other, "deleted and created again")
+	// A database that somebody has dropped comes back with the next password.
+	delete(m.databases, "shop")
+	if _, err := s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "shop"), quiet); err != nil || !m.databases["shop"] {
+		t.Errorf("%v, databases %v", err, m.databases)
+	}
+}
+
+// The setup of an earlier version has written the options of MariaDB, and nobody runs it
+// again after an upgrade.
+// readOnly keeps the agent from writing records until restore is called.
+func (s *server) readOnly() (restore func()) {
+	s.t.Helper()
+	set := func(mode os.FileMode) {
+		if err := os.Chmod(s.at(configDir), mode); err != nil {
+			s.t.Error(err)
+		}
+	}
+	info, err := os.Stat(s.at(configDir))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	set(0o500)
+	return func() { set(info.Mode().Perm()) }
+}
+
+// Whoever loads the answer again sends the same request. The password that he has just
+// copied must go on to work, whatever could not be written.
+func TestNewPasswordIsRecordedBeforeItIsSet(t *testing.T) {
+	s, m := dbServer(t)
+	s.createDB(t, "a.test", "shop", "shop")
+	request := s.dbReset(t, "a.test", "shop")
+	changed := func() bool { return strings.Contains(s.statements(), "ALTER USER") }
+
+	restore := s.readOnly()
+	s.reset()
+	_, err := s.resetDatabasePassword(t.Context(), request, quiet)
+	restore()
+	wantCode(t, "not recorded", err, rpc.CodeFailed, "so the password was not changed")
+	if changed() {
+		t.Error("a password was set that the record does not know")
+	}
+
+	// Nothing can be written any more as soon as MariaDB has the new one.
+	s.mariadb = func(statements string) (string, error) {
+		if strings.Contains(statements, "ALTER USER") {
+			restore = s.readOnly()
+		}
+		return m.run(statements)
+	}
+	secret, err := s.resetDatabasePassword(t.Context(), request, quiet)
+	restore()
+	if err != nil || secret.Password == "" {
+		t.Fatalf("%+v, %v", secret, err)
+	}
+	s.mariadb = m.run
+	s.reset()
+	if _, err := s.resetDatabasePassword(t.Context(), request, quiet); err == nil || changed() {
+		t.Errorf("the same request has set another password: %v", err)
+	}
+
+	// Also if it is not known whether MariaDB has it.
+	request = s.dbReset(t, "a.test", "shop")
+	m.fail = "KILL"
+	_, err = s.resetDatabasePassword(t.Context(), request, quiet)
+	wantCode(t, "cut off", err, rpc.CodeFailed, "the old password may no longer work, ask for a new one again")
+	m.fail = ""
+	s.reset()
+	if _, err := s.resetDatabasePassword(t.Context(), request, quiet); err == nil || changed() {
+		t.Errorf("the request that has failed runs again: %v", err)
+	}
+	if _, err := s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "shop"), quiet); err != nil {
+		t.Errorf("a new request: %v", err)
+	}
+}
+
+// Nobody has seen the password of a new database if the record of it failed.
+func TestDatabaseThatCouldNotBeRecorded(t *testing.T) {
+	s, m := dbServer(t)
+	restore := func() {}
+	s.mariadb = func(statements string) (string, error) {
+		if strings.Contains(statements, "ALTER USER") {
+			restore = s.readOnly()
+		}
+		return m.run(statements)
+	}
+	_, err := s.createDatabase(t.Context(), newDB(t, "a.test", "shop", "shop"), quiet)
+	restore()
+	wantCode(t, "create", err, rpc.CodeFailed, "a new password finishes that")
+	if got := s.databasesOf(t, "a.test"); len(got) != 1 || !got[0].Unfinished {
+		t.Errorf("list %+v", got)
+	}
+	s.mariadb = m.run
+	if secret, err := s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "shop"), quiet); err != nil || secret.Password == "" {
+		t.Errorf("%v", err)
+	}
+	if got := s.databasesOf(t, "a.test"); len(got) != 1 || got[0].Unfinished {
+		t.Errorf("list %+v", got)
+	}
+
+	// A deletion that could not be recorded is repeated.
+	s.mariadb = func(statements string) (string, error) {
+		if strings.Contains(statements, "DROP DATABASE") {
+			restore = s.readOnly()
+		}
+		return m.run(statements)
+	}
+	_, err = s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
+	restore()
+	wantCode(t, "drop", err, rpc.CodeFailed, "")
+	s.mariadb = m.run
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil || len(s.databasesOf(t, "a.test")) != 0 {
+		t.Errorf("again: %v", err)
+	}
+}
+
+func TestFirstDatabaseRaisesTheConnections(t *testing.T) {
+	const earlier = "# Managed by simple-panel; changes are overwritten.\n[mariadbd]\nbind-address = 127.0.0.1\n"
+	for name, tt := range map[string]struct {
+		conf   string
+		raised bool
+	}{
+		"an earlier version": {earlier, true},
+		"this version":       {MariaDBOptions, false},
+		"a limit of his own": {earlier + "max_connections = 200\n", false},
+		"not of the panel":   {"[mariadbd]\n", false},
+		"no file":            {"", false},
+	} {
+		s, _ := dbServer(t)
+		if tt.conf != "" {
+			s.write(MariaDBConf, tt.conf)
+		}
+		s.createDB(t, "a.test", "shop", "shop")
+		if raised := strings.Contains(s.statements(), "SET GLOBAL max_connections = GREATEST(@@GLOBAL.max_connections, 400)"); raised != tt.raised {
+			t.Errorf("%s: raised %v", name, raised)
+		}
+		if tt.raised && s.read(MariaDBConf) != MariaDBOptions || !tt.raised && tt.conf != "" && s.read(MariaDBConf) != tt.conf {
+			t.Errorf("%s: %s", name, s.read(MariaDBConf))
+		}
 	}
 }

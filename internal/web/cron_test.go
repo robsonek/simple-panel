@@ -190,8 +190,8 @@ func TestCronListShowsTheLastAndNextRun(t *testing.T) {
 	}
 	p.onServer(func() {
 		p.cronState.Jobs = []api.CronJobStatus{
-			{ID: jobs[0].ID, Last: ran(func(*api.CronRun) {}), Next: time.Date(2026, 12, 24, 2, 30, 0, 0, time.FixedZone("", 3600))},
-			{ID: jobs[1].ID, Last: ran(func(r *api.CronRun) { r.ExitCode = 127 })},
+			{ID: jobs[0].ID, Last: ran(func(r *api.CronRun) { r.Of = api.CronCommandID("one") }), Next: time.Date(2026, 12, 24, 2, 30, 0, 0, time.FixedZone("", 3600))},
+			{ID: jobs[1].ID, Last: ran(func(r *api.CronRun) { r.ExitCode, r.Of = 127, api.CronCommandID("before") })},
 			{ID: jobs[2].ID, Last: ran(func(r *api.CronRun) { r.Signal = 9 })},
 			{ID: jobs[3].ID, Running: true, Last: ran(func(r *api.CronRun) { r.End = time.Time{} })},
 			{ID: jobs[4].ID, Last: ran(func(r *api.CronRun) { r.End = time.Time{} })},
@@ -200,7 +200,7 @@ func TestCronListShowsTheLastAndNextRun(t *testing.T) {
 	})
 	wantText(t, "list", p.get(path),
 		"Every day at 02:30", "23 Dec 2026, 10:00 CET", "Succeeded, took 1 min 5 s", "24 Dec 2026, 02:30",
-		"Failed with exit code 127 (command not found)", "Killed by SIGKILL", "Running since", "Ended without a result",
+		"Failed with exit code 127 (command not found), took 1 min 5 s Started 23 Dec 2026, 10:00 CET This was the command from before the last change.", "Killed by SIGKILL", "Running since", "Ended without a result",
 		"Not run yet", "systemd could not run the job (oom-kill).")
 
 	// The daemon is down.
@@ -259,7 +259,7 @@ func TestEditDisableRunAndDeleteACronJob(t *testing.T) {
 		t.Fatalf("run: %d %s", res.StatusCode, res.text())
 	}
 	queued, payload := p.lastJob()
-	if queued.Op != api.OpCronRun || payload != fmt.Sprintf(`{"Site":"a.example","ID":%d}`, job.ID) {
+	if queued.Op != api.OpCronRun || payload != fmt.Sprintf(`{"Site":"a.example","ID":%d,"Command":"backup --all"}`, job.ID) {
 		t.Errorf("run job %+v %s", queued, payload)
 	}
 	p.wantAudit(fmt.Sprintf("admin | cron.run | a.example job %d: backup --all | %s | queued as job %d", job.ID, clientIP, queued.ID))
@@ -392,6 +392,36 @@ func TestCronOutputPage(t *testing.T) {
 		t.Error("still polling")
 	}
 	wantText(t, "done", done, "Failed with exit code 2", "wrote nothing")
+}
+
+// The pages about jobs ask for news all the time, the output even if the agent does not
+// answer.
+func TestCronPagesDoNotKeepTheSessionAlive(t *testing.T) {
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	p.add(path, "@daily", "true")
+	p.onServer(func() { p.output.Running = true })
+	output := polledEvery2s(t, p.get(fmt.Sprintf("%s/%d/output", path, p.cron(site).Jobs[0].ID)))
+	p.wantSessionToEnd(output)
+
+	p = newCronPanel(t)
+	_, path = p.open("a.example")
+	if res := p.change(p.get(path), path, "schedule", "@daily", "command", "true"); res.StatusCode != 303 {
+		t.Fatalf("%d", res.StatusCode)
+	}
+	p.wantSessionToEnd(polledEvery2s(t, p.get(path)))
+}
+
+// polledEvery2s returns what a page asks for every two seconds.
+func polledEvery2s(t *testing.T, page response) string {
+	t.Helper()
+	for n := range page.nodes() {
+		if attr(n, "hx-trigger") == "every 2s" {
+			return attr(n, "hx-get")
+		}
+	}
+	t.Fatalf("the page asks for nothing: %s", page.text())
+	return ""
 }
 
 func TestDescribeSchedule(t *testing.T) {

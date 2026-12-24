@@ -241,7 +241,7 @@ func TestRestore(t *testing.T) {
 		s.write("/var/www/a.test/public/added.html", "two")
 		m.tables["shop"] = map[string]string{"orders": "two", "added": "two"}
 		m.definitions["shop"] = map[string]string{"PROCEDURE q": "shop"}
-		if _, err := s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+		if _, err := s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "shop"), quiet); err != nil {
 			t.Fatal(err)
 		}
 		changed := m.users["shop"]
@@ -387,7 +387,7 @@ func TestInterruptedRestoreLocksTheSite(t *testing.T) {
 	}
 	_, err := s.applySite(t.Context(), phpSite(t, "a.test"), quiet)
 	wantErr(t, err, rpc.CodeConflict)
-	_, err = s.resetDatabasePassword(t.Context(), dbRef(t, "a.test", "shop"), quiet)
+	_, err = s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "shop"), quiet)
 	wantErr(t, err, rpc.CodeConflict)
 	if list, err := s.listSites(t.Context(), api.SiteListQuery{}, quiet); err != nil || len(list.Sites) != 0 {
 		t.Errorf("list = %+v, %v", list, err)
@@ -459,7 +459,7 @@ func TestRestoreRefusesForeignThings(t *testing.T) {
 	err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), Snapshot: other}, quiet)
 	wantErr(t, err, rpc.CodeConflict)
 	// A database that is now that of another site.
-	if _, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil {
 		t.Fatal(err)
 	}
 	s.createDB(t, "b.test", "shop", "shop")
@@ -1065,7 +1065,7 @@ func TestADeletedDatabaseComesBackAlone(t *testing.T) {
 	s, _, m := backupServer(t)
 	s.backUp(t)
 	hash := m.users["shop"]
-	if _, err := s.dropDatabase(t.Context(), dbRef(t, "a.test", "shop"), quiet); err != nil {
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil {
 		t.Fatal(err)
 	}
 	s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), Databases: true})

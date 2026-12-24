@@ -54,6 +54,7 @@
       <strong class="entry-title">{{.Name}}</strong>{{if .Label}} {{template "status-label" .}}{{end}}
       {{with .Note}}<p class="mb-0">{{.}}</p>{{end}}
       <p class="mb-0">{{if .From}}This rule lets in only {{.From}}.{{else}}<strong>This rule lets in everybody on the internet.</strong>{{end}} {{.Service}}</p>
+      {{if .Left}}<p class="mb-0">SSH has used this port before. Only the rule from that time keeps it open, and the next setup will close it.</p>{{end}}
       {{with .Foreign}}<p class="mb-0">This is done by a rule that the panel has not made: <code>{{.}}</code></p>{{end}}
       {{with .Closed}}<p class="mb-0">A rule that the panel has not made keeps this port closed: <code>{{.}}</code></p>{{end}}
       {{with .Unclear}}<p class="mb-0">It is not certain whether this rule keeps the port closed: <code>{{.}}</code></p>{{end}}
@@ -95,7 +96,10 @@
     <p>The server and the panel need these. The panel cannot close them.</p>
     <dl class="facts">
       {{range .State.Fixed -}}
-      <div><dt>{{.Port}}/{{.Proto}}</dt><dd>{{.Purpose}} {{if and .Open .Unclear}}{{template "status-label" (args "Label" "Not certain" "Class" "status-orange")}} because of <code>{{.Unclear}}</code>{{else if .Open}}{{template "status-label" (args "Label" "Open" "Class" "status-green")}}{{else}}{{template "status-label" (args "Label" "Not open to everybody" "Class" "status-orange")}}{{end}}</dd></div>
+      <div><dt>{{.Port}}/{{.Proto}}</dt><dd>{{.Purpose}} {{if and .Open .Unclear}}{{template "status-label" (args "Label" "Not certain" "Class" "status-orange")}} because of <code>{{.Unclear}}</code>{{else if .Open}}{{template "status-label" (args "Label" "Open" "Class" "status-green")}}{{else if .Only}}{{template "status-label" (args "Label" (printf "Only for %s" .Only) "Class" "status-orange")}} Run <code>sudo simple-panel setup</code> to open it for all.{{else if .Limited}}{{template "status-label" (args "Label" "Only for some" "Class" "status-orange")}} {{.Limited}}. The setup leaves that as it is.{{else if .Closed}}{{template "status-label" (args "Label" "Closed" "Class" "status-orange")}} by the rule <code>{{.Closed}}</code>. The setup leaves that as it is.{{else}}{{template "status-label" (args "Label" "Not open to everybody" "Class" "status-orange")}}{{end}}</dd></div>
+      {{end -}}
+      {{range .Left -}}
+      <div><dt>{{.Name}}</dt><dd>Left over from SSH {{template "status-label" (args "Label" "Open" "Class" "status-orange")}} SSH does not use this port any more. {{.From}} can still connect. To close it, run <code>sudo {{.Close}}</code></dd></div>
       {{end -}}
     </dl>
   </div>

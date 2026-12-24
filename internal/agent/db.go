@@ -67,16 +67,25 @@ const (
 	dbChangeWait = 5 * time.Second
 )
 
+// firstID is the ID of a database from before there were any. A later one of the same
+// name has another.
+const firstID = "first"
+
 // databases is the record of the databases of all sites, by name.
 type databases struct{ Databases map[string]database }
 
 type database struct {
 	Site ident.Domain
 	User ident.DBName
+	// ID tells it from any other database that had its name before or has it later.
+	ID string
 	// Complete: MariaDB has everything. An entry is written before anything is
 	// created and removed after everything of it is gone, so it is known at every
 	// moment of its existence.
 	Complete bool
+	// Passwords is how many were asked for. It is written before MariaDB gets a new one, so
+	// no request, which names it, can ever run twice.
+	Passwords int
 }
 
 func (a *Agent) loadDatabases() (databases, error) {
@@ -92,6 +101,12 @@ func (a *Agent) loadDatabases() (databases, error) {
 	}
 	if dbs.Databases == nil {
 		dbs.Databases = map[string]database{}
+	}
+	for name, db := range dbs.Databases {
+		if db.ID == "" {
+			db.ID = firstID
+			dbs.Databases[name] = db
+		}
 	}
 	return dbs, err
 }
@@ -201,6 +216,11 @@ func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.
 	if err != nil {
 		return api.DBSecret{}, rpc.Failed("cannot ask MariaDB, so nothing was changed", err)
 	}
+	db.Passwords++
+	dbs.Databases[name] = db
+	if err := a.saveDatabases(dbs); err != nil {
+		return api.DBSecret{}, rpc.Failed("the panel cannot write its record of the databases, so the password was not changed", err)
+	}
 	password := newPassword()
 	identified := " IDENTIFIED BY PASSWORD " + sqlString(nativeHash(password))
 	_, err = a.runSQL(ctx, dbSetLockWait,
@@ -223,10 +243,41 @@ func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.
 		db.Complete = true
 		dbs.Databases[name] = db
 		if err := a.saveDatabases(dbs); err != nil {
-			return api.DBSecret{}, err
+			return api.DBSecret{}, rpc.Failed("the database is there, but the panel cannot write its record of the databases, a new password finishes that", err)
 		}
 	}
 	return api.DBSecret{Password: password}, nil
+}
+
+// MariaDBConf is the configuration of MariaDB, which the setup writes, and MariaDBOptions
+// what is in it.
+const (
+	MariaDBConf    = "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf"
+	MariaDBOptions = `# Managed by simple-panel; changes are overwritten.
+# Sites use the socket or 127.0.0.1; people come through an SSH tunnel.
+[mariadbd]
+bind-address = 127.0.0.1
+# Each database user of a site may have 75 at once. With the 151 of MariaDB, two
+# busy sites would leave none for the others.
+max_connections = 400
+`
+	maxConnections = 400
+)
+
+// raiseConnections gives a server that was set up before there were databases the number
+// of connections for them, now and after the next start of MariaDB. That needs no restart.
+func (a *Agent) raiseConnections(ctx context.Context) error {
+	data, err := os.ReadFile(a.at(MariaDBConf))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // the owner has it his way
+	}
+	if err != nil || strings.Contains(string(data), "max_connections") || !strings.HasPrefix(string(data), "# Managed by simple-panel") {
+		return err
+	}
+	if _, err := a.runSQL(ctx, dbSetLockWait, fmt.Sprintf("SET GLOBAL max_connections = GREATEST(@@GLOBAL.max_connections, %d)", maxConnections)); err != nil {
+		return err
+	}
+	return a.writeFile(file{path: MariaDBConf, mode: 0o644, data: []byte(MariaDBOptions)})
 }
 
 // checkSite refuses to give anything to a site that is not on this server or is
@@ -251,7 +302,6 @@ func (a *Agent) checkSite(ctx context.Context, domain ident.Domain) error {
 
 // createDatabase implements api.OpDBCreate.
 func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Progress) (api.DBSecret, error) {
-	// The panel tells by this that the operation has begun.
 	p("Creating the database")
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
@@ -284,7 +334,10 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 		case strings.Contains(there, "user"):
 			return none, exists("user", req.User)
 		}
-		dbs.Databases[name] = database{Site: req.Site, User: req.User}
+		if err := a.raiseConnections(ctx); err != nil {
+			slog.Error("MariaDB keeps the number of connections of an earlier version", "error", err)
+		}
+		dbs.Databases[name] = database{Site: req.Site, User: req.User, ID: rand.Text()}
 		if err := a.saveDatabases(dbs); err != nil {
 			return none, err
 		}
@@ -297,7 +350,7 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 }
 
 // resetDatabasePassword implements api.OpDBResetPassword.
-func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBRef, p rpc.Progress) (api.DBSecret, error) {
+func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBReset, p rpc.Progress) (api.DBSecret, error) {
 	p("Setting a new password")
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
@@ -310,18 +363,23 @@ func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBRef, p rpc.
 		return none, err
 	}
 	name := req.Name.String()
-	if db, ok := dbs.Databases[name]; !ok || db.Site != req.Site {
-		return none, noDatabase(req)
+	switch db, ok := dbs.Databases[name]; {
+	case !ok || db.Site != req.Site:
+		return none, noDatabase(req.Site, req.Name)
+	case db.ID != req.ID:
+		return none, rpc.Conflict(fmt.Sprintf("the database %s was deleted and created again since this page was opened, so its password was not changed; load the page again", name))
+	case db.Passwords != req.Passwords:
+		return none, rpc.Conflict(fmt.Sprintf("a new password for the database %s was asked for since this page was opened, so nothing was changed now; load the page again if you need another one", name))
 	}
 	return a.provision(ctx, dbs, name)
 }
 
-func noDatabase(req api.DBRef) error {
-	return rpc.Conflict(fmt.Sprintf("the site %s has no database %s", req.Site, req.Name))
+func noDatabase(site ident.Domain, name ident.DBName) error {
+	return rpc.Conflict(fmt.Sprintf("the site %s has no database %s", site, name))
 }
 
 // dropDatabase implements api.OpDBDrop.
-func (a *Agent) dropDatabase(ctx context.Context, req api.DBRef, p rpc.Progress) (struct{}, error) {
+func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress) (struct{}, error) {
 	var none struct{}
 	// Undoing a restore needs the database and its user.
 	if err := a.checkRestored(ctx, req.Site); err != nil {
@@ -341,15 +399,20 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBRef, p rpc.Progress)
 			return none, rpc.Failed("cannot ask MariaDB, so nothing was deleted", err)
 		}
 		if there != "" {
-			return none, noDatabase(req) // somebody else has made it
+			return none, noDatabase(req.Site, req.Name) // somebody else has made it
 		}
 		return none, nil // gone already
 	case db.Site != req.Site:
-		return none, noDatabase(req)
+		return none, noDatabase(req.Site, req.Name)
+	case req.ID == "":
+		// It has waited since before a deletion named the ID.
+		return none, rpc.Conflict(fmt.Sprintf("this deletion does not say which database called %s it is about, because an earlier version of the panel has asked for it, so nothing was deleted. Delete the database again", req.Name))
+	case db.ID != req.ID:
+		return none, rpc.Conflict(fmt.Sprintf("the database %s was deleted and created again since this deletion was asked for, so nothing was deleted", req.Name))
 	}
 	p("Deleting the database " + req.Name.String())
 	if err := a.removeDatabase(ctx, dbs, req.Name.String()); err != nil {
-		return none, rpc.Failed("MariaDB did not delete the database, delete it again", err)
+		return none, rpc.Failed("the deletion did not finish, delete the database again", err)
 	}
 	return none, nil
 }
@@ -401,7 +464,7 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 			return list, fmt.Errorf("%s: %w", databasesPath, err)
 		}
 		db := dbs.Databases[name]
-		list.Databases = append(list.Databases, api.Database{Name: n, User: db.User, Unfinished: !db.Complete})
+		list.Databases = append(list.Databases, api.Database{Name: n, User: db.User, ID: db.ID, Passwords: db.Passwords, Unfinished: !db.Complete})
 		literals = append(literals, sqlString(name))
 	}
 	if len(literals) == 0 {
@@ -409,10 +472,12 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 	}
 	ctx, cancel := context.WithTimeout(ctx, dbSizeTimeout)
 	defer cancel()
-	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT table_schema, SUM(COALESCE(data_length, 0) + COALESCE(index_length, 0)) "+
-		"FROM information_schema.tables WHERE table_schema IN ("+strings.Join(literals, ", ")+") GROUP BY table_schema")
+	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT s.schema_name, COALESCE(SUM(COALESCE(t.data_length, 0) + COALESCE(t.index_length, 0)), 0) "+
+		"FROM information_schema.schemata s LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name "+
+		"WHERE s.schema_name IN ("+strings.Join(literals, ", ")+") GROUP BY s.schema_name")
 	if err != nil {
 		slog.Warn("cannot tell the sizes of databases", "site", ref.Domain.String(), "error", err)
+		list.Silent = true
 	}
 	sizes := map[string]int64{}
 	for line := range strings.Lines(out) {
@@ -420,10 +485,12 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 		sizes[name], _ = strconv.ParseInt(size, 10, 64)
 	}
 	for i := range list.Databases {
-		list.Databases[i].Size = sizes[list.Databases[i].Name.String()]
-		if err != nil {
-			list.Databases[i].Size = -1
+		db := &list.Databases[i]
+		size, there := sizes[db.Name.String()]
+		if db.Size = size; err != nil || !there {
+			db.Size = -1
 		}
+		db.Missing = err == nil && !there && !db.Unfinished
 	}
 	return list, nil
 }

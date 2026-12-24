@@ -29,6 +29,7 @@ type image struct {
 	running map[string]bool
 	enabled map[string]bool
 	states  map[string]string
+	shown   map[string]string
 	shells  map[string]string
 	pids    map[string]int
 	maria   *mariaServer
@@ -46,7 +47,7 @@ type imageFile struct {
 func imageOf(t *testing.T, s *server, r *fakeRestic, m *mariaServer) *image {
 	t.Helper()
 	i := &image{
-		running: maps.Clone(s.running), enabled: maps.Clone(s.enabled), states: maps.Clone(s.states),
+		running: maps.Clone(s.running), enabled: maps.Clone(s.enabled), states: maps.Clone(s.states), shown: maps.Clone(s.shown),
 		shells: maps.Clone(s.shells), pids: maps.Clone(s.pids),
 		maria: m.clone(), repos: cloneRepos(r.repos), n: r.n,
 	}
@@ -89,9 +90,10 @@ func (i *image) start(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 	s := &server{Fake: &sysruntest.Fake{}, t: t, fail: map[string]string{}, held: map[string]bool{},
-		running: maps.Clone(i.running), enabled: maps.Clone(i.enabled), states: maps.Clone(i.states),
+		running: maps.Clone(i.running), enabled: maps.Clone(i.enabled), states: maps.Clone(i.states), shown: maps.Clone(i.shown),
 		shells: maps.Clone(i.shells), pids: maps.Clone(i.pids)}
 	s.Agent = New(s.Fake)
+	s.guard = func() error { return nil }
 	s.root = t.TempDir()
 	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
 	s.locked = func(path string) (bool, error) { return s.held[path], nil }

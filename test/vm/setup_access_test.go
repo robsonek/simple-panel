@@ -95,8 +95,27 @@ func TestSSHConfirm(t *testing.T) {
 	}
 	output(t, "/usr/bin/systemctl", "restart", "ssh.service")
 
-	out := mustRun(t, "setup", "--non-interactive", "--domain", "panel.test", "--email", "admin@example.com", "--admin-key", public)
+	// sshd does not know the groups of a user who does not exist: the setup stops once he does.
+	const blocks = "/etc/ssh/sshd_config.d/70-blocks.conf"
+	block := func(conf string) {
+		t.Helper()
+		if err := os.WriteFile(blocks, []byte(conf), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answers := []string{"setup", "--non-interactive", "--domain", "panel.test", "--email", "admin@example.com", "--admin-key", public}
+	block("Match Group admin\nAllowGroups wheel\n")
+	if text, err := simplePanel(answers...); err == nil || !strings.Contains(text, "SSH may refuse the user admin as soon as he exists") || !strings.Contains(text, `does not let the user admin in: `+blocks+` has the line "AllowGroups wheel" below "Match Group admin"`) {
+		t.Errorf("a block for the group of the administrator: %v\n%s", err, text)
+	}
+	// It cannot know from where he will come.
+	const elsewhere = "Match Address 10.0.0.0/8\nDenyUsers admin\n"
+	block(elsewhere)
+	out := mustRun(t, answers...)
 	t.Logf("simple-panel setup:\n%s", out)
+	if strings.Count(string(out), "SSH does not let admin in on some connections, because "+blocks) != 2 {
+		t.Error("the setup does not warn about the block for some addresses")
+	}
 	emergency := out.emergency(t)
 	if !strings.Contains(string(out), fmt.Sprintf("ssh -p %d admin@panel.test", port)) {
 		t.Error("the setup does not tell the port of SSH")
@@ -181,6 +200,22 @@ func TestSSHConfirm(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The administrator would be locked out by what sshd has not read yet.
+	for conf, want := range map[string]string{
+		"Match User admin\nDenyUsers admin\n":                     `"DenyUsers admin" below "Match User admin"`,
+		"Match Group admin\nAllowGroups wheel\n":                  `"AllowGroups wheel" below "Match Group admin"`,
+		"Match Address " + clientIP(2) + "/32\nAllowUsers root\n": `"AllowUsers root" below "Match Address`,
+		"Match User admin\nPubkeyAuthentication no\n":             "accepts no keys",
+	} {
+		block(conf)
+		text, _ = login("admin", proof{key: key}, "sudo simple-panel ssh confirm")
+		refused(conf, text, want)
+		if out, err := login("admin", proof{key: key}, "true"); err != nil {
+			t.Errorf("%q was loaded: %v %s", conf, err, out)
+		}
+	}
+	block(elsewhere)
+
 	// A session with the key. Another one that is open meanwhile goes on.
 	open := sshClient(t, clientIP(2), "admin@"+serverIP, proof{key: key}, "echo ready; read word; echo got-$word", "-p", fmt.Sprint(port))
 	in, err := open.StdinPipe()
@@ -255,9 +290,24 @@ func TestSSHConfirm(t *testing.T) {
 	if text, err := login("admin", proof{key: key}, "sudo simple-panel ssh confirm"); err == nil || !strings.Contains(text, "/etc/ssh/elsewhere.conf") {
 		t.Errorf("an open Match block: %v\n%s", err, text)
 	}
+	// The owner may let the administrator use a password again. That is no reason for a later
+	// setup to fail, and the command still refuses.
+	time.Sleep(1100 * time.Millisecond) // systemd says when sshd was reloaded in seconds
+	if err := os.WriteFile("/etc/ssh/elsewhere.conf", []byte("Match User admin\nPasswordAuthentication yes\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "reload", "ssh.service")
+	eventually(t, "admin with a password", func() bool { _, err := login("admin", proof{password: emergency}, "true"); return err == nil })
+	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), "\nThe server is ready.\n") || strings.Contains(string(out), "Letting sshd read its files again") {
+		t.Errorf("a Match block of the owner:\n%s", out)
+	}
+	if text, err := login("admin", proof{key: key}, "sudo simple-panel ssh confirm"); err == nil || !strings.Contains(text, "/etc/ssh/elsewhere.conf") {
+		t.Errorf("a Match block for the administrator: %v\n%s", err, text)
+	}
 	if err := os.WriteFile("/etc/ssh/elsewhere.conf", nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	reloadSSH(t) // or sshd could read the new port of the next step already
 	moveSSH(t, key, port, 2022)
 }
 
@@ -322,17 +372,21 @@ func moveSSH(t *testing.T, key string, from, to int) {
 		t.Errorf("the rule of the owner was replaced:\n%s", rules)
 	}
 
-	// A second SSH server that somebody has started on purpose.
+	// A second SSH server that somebody has started on purpose. A later run respects that: it
+	// leaves SSH and its ports alone, does everything else, and names it.
 	second := exec.Command("/usr/sbin/sshd", "-D", "-p", "2300", "-o", "PidFile=none")
 	if err := second.Start(); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the second sshd listens", func() bool { return reachesHere(2300) })
 	text, err = simplePanel("setup", "--non-interactive")
-	for _, want := range []string{fmt.Sprintf("another SSH server (PID %d", second.Process.Pid), "-p 2300", "port 2300"} {
-		if err == nil || !strings.Contains(text, want) {
+	for _, want := range []string{"Leaving SSH and its ports in the firewall alone", "The server is ready, except for:", fmt.Sprintf("another SSH server (PID %d", second.Process.Pid), "-p 2300", "port 2300"} {
+		if err != nil || !strings.Contains(text, want) {
 			t.Errorf("a second sshd: no %q: %v\n%s", want, err, text)
 		}
+	}
+	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, limit) || strings.Contains(rules, "2300") {
+		t.Errorf("rules after a run with a second sshd:\n%s", rules)
 	}
 	second.Process.Kill()
 	second.Wait()

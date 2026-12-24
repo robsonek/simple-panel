@@ -25,6 +25,9 @@ server {
     error_log /var/log/simple-panel/sites/php.test/error.log;
     # Requests of this site at the same time; further ones get status 503.
     limit_conn site_requests 1000;
+    # The same for one visitor, at all sites together. A browser asks for up to 128 files
+    # at once over HTTP/2.
+    limit_conn site_visitors 400;
     # The visitor of a request that comes from Cloudflare.
     include /etc/simple-panel/nginx/cloudflare-trust.conf;
     if ($past_cloudflare) {

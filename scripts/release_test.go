@@ -15,7 +15,7 @@ func (c *checkout) git(args ...string) {
 	c.t.Helper()
 	result, err := sysrun.Exec{}.Run(c.t.Context(), sysrun.Cmd{
 		Path: "/usr/bin/git",
-		Args: append([]string{"-C", c.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"}, args...),
+		Args: append([]string{"-C", c.dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0"}, args...),
 		Env:  []string{"HOME=" + c.bin, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1"},
 	})
 	if err != nil {
@@ -78,7 +78,7 @@ func TestReleaseIsMadeOfOneCommit(t *testing.T) {
 	c.program("make", stub+`cat code >>"$dir/seen"
 echo >>"$dir/seen"
 echo "after $1" >'`+c.dir+`/code'
-/usr/bin/git -C '`+c.dir+`' -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qam "$1"
+/usr/bin/git -C '`+c.dir+`' -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c maintenance.auto=false -c gc.auto=0 commit -qam "$1"
 echo "and more" >>'`+c.dir+`/code'
 for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*) o=${arg#*=} ;; esac; done
 [ "$1" != deb ] || echo x >"$o/simple-panel_${v}_$a.deb"
@@ -108,5 +108,21 @@ for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*)
 	}
 	if files := c.files("dist"); files["/dist/repo/dists/stable/InRelease"] == "" || files["/dist/release/1.2.0/simple-panel_1.2.0_arm64.deb"] == "" {
 		t.Errorf("the repository or a package is not where it belongs: %v", slices.Sorted(maps.Keys(files)))
+	}
+
+	// Only one release at a time: the next one compares its version with what is there.
+	lock := filepath.Join(c.dir, "dist", "repo.lock")
+	if _, err := os.Stat(lock); err == nil {
+		t.Error("the lock is still there")
+	}
+	if err := os.Mkdir(lock, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c.git("commit", "-qam", "y")
+	if out, err := c.run("release.sh", "1.3.0"); err == nil || !strings.Contains(out, "rmdir "+lock) {
+		t.Errorf("another release: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(lock); err != nil {
+		t.Errorf("the lock of somebody else is gone: %v", err)
 	}
 }

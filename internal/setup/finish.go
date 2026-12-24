@@ -2,7 +2,10 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/agent"
@@ -16,10 +19,19 @@ func (s *Setup) finish(ctx context.Context) error {
 	if err := s.trustedCertificate(ctx); err != nil {
 		return err
 	}
+	problems, err := s.result(ctx)
+	if err != nil {
+		return err
+	}
 	first := !s.record.Finished
+	if problems = append(slices.Clone(s.failed), problems...); len(problems) > 0 {
+		if !first && !s.gateHasPassword() {
+			problems = append(problems, fmt.Sprintf("there is no password in %s, so nobody can log in to the panel; for a new one, run: simple-panel access reset", gatePasswords))
+		}
+		return errors.New("the server is not ready:\n  - " + strings.Join(problems, "\n  - ") + s.alsoChanged())
+	}
 	var gate, emergency string
-	if first {
-		var err error
+	if first || !s.gateHasPassword() {
 		if gate, err = s.newGatePassword(ctx); err != nil {
 			return err
 		}
@@ -38,6 +50,8 @@ func (s *Setup) finish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Before the end: a run that is cut off here shows the secrets once more.
+	s.audit(ctx, "server.setup", "")
 	text, err := s.summary(ctx, gate, emergency, token)
 	if err != nil {
 		return err
@@ -48,6 +62,23 @@ func (s *Setup) finish(ctx context.Context) error {
 	next := *s.record
 	next.Finished = true
 	return s.save(next)
+}
+
+// changes returns what the owner has changed since the setup, see Run.
+func (s *Setup) changes() []string {
+	var changes []string
+	for _, key := range slices.Sorted(maps.Keys(s.named)) {
+		changes = append(changes, s.named[key])
+	}
+	return changes
+}
+
+// alsoChanged is what an error says about changes, "" if there are none.
+func (s *Setup) alsoChanged() string {
+	if len(s.named) == 0 {
+		return ""
+	}
+	return "\nSomebody has also changed this, which the setup leaves as it is:\n  - " + strings.Join(s.changes(), "\n  - ")
 }
 
 // summary is what the administrator needs to know at the end. Empty secrets are
@@ -65,10 +96,21 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 
-	line("\nThe server is ready.\n")
+	if len(s.named) == 0 {
+		line("\nThe server is ready.\n")
+	} else {
+		line("\nThe server is ready, except for:\n")
+		for _, change := range s.changes() {
+			line("  - %s", change)
+		}
+		line("")
+	}
 	line("THE PANEL")
 	for _, url := range urls {
 		line("  Address:       %s/", url)
+	}
+	if advice := s.urlAdvice(); advice != "" {
+		line("                 %s", advice)
 	}
 	if address, err := s.address(); err == nil {
 		line("                 If the server is behind NAT, use its public address instead of %s.", address)
@@ -79,9 +121,20 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	} else {
 		line("  Certificate:   for %s only. The browser warns if you use the address of the server instead.", s.record.Domain)
 	}
+	if advice := s.proxyAdvice(ctx); advice != "" {
+		line("                 %s", advice)
+	}
+	if present, err := s.rules(ctx); err != nil {
+		return "", err
+	} else if limit := webLimit(present, panelPort+"/tcp"); limit != "" {
+		line("                 %s.%s", limit, openForAll(present, panelPort+"/tcp"))
+	}
 	line("  User name:     %s", gateUser)
 	if gate != "" {
 		line("  Password:      %s", gate)
+		if s.record.Finished {
+			line("                 This is a new one: there was no password any more in %s.", gatePasswords)
+		}
 	} else {
 		line("  Password:      shown at the end of the first setup; for a new one: simple-panel access reset")
 	}
@@ -99,15 +152,23 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if ports := conf.Ports(); ports[0] != 22 {
 		port = fmt.Sprintf(" -p %d", ports[0])
 	}
-	host := strings.TrimSuffix(strings.TrimPrefix(urls[0], "https://"), ":"+panelPort)
-	host = strings.Trim(host, "[]")
-	line("  Administrator: ssh%s %s@%s", port, s.record.AdminUser, host)
-	limit, err := s.sshAccess(ctx, s.record.AdminUser)
-	if err != nil {
-		limit = err.Error()
+	label := "Administrator:"
+	for _, url := range urls { // the domain may not lead to the server yet, or to a proxy
+		host := strings.TrimSuffix(strings.TrimPrefix(url, "https://"), ":"+panelPort)
+		line("  %-14s ssh%s %s@%s", label, port, s.record.AdminUser, strings.Trim(host, "[]"))
+		label = ""
 	}
-	if limit != "" {
+	access, err := s.adminCanLogIn(ctx)
+	if err != nil {
+		access = append(access, err.Error())
+	}
+	for _, limit := range access {
 		line("                 %s", limit)
+	}
+	if limits, err := s.sshLimits(ctx); err != nil {
+		return "", err
+	} else if limits != "" {
+		line("                 %s.", limits)
 	}
 	if emergency != "" {
 		line("  Emergency password of %s, for the console of your provider:", s.record.AdminUser)

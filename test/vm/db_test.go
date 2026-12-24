@@ -84,6 +84,9 @@ func versionOn(t *testing.T, page answer) string {
 	return m[1]
 }
 
+// newPasswordForm finds which database the button for a new password of wp_site is about.
+var newPasswordForm = regexp.MustCompile(`name="name" value="wp_site">\s*<input type="hidden" name="id" value="([^"]+)">\s*<input type="hidden" name="passwords" value="(\d+)">`)
+
 // passwordOn reads the password that a page shows.
 func passwordOn(t *testing.T, page answer) string {
 	t.Helper()
@@ -203,6 +206,22 @@ func databaseNames(t *testing.T, spec api.SiteSpec) []string {
 	return names
 }
 
+// idOf returns the ID of a database that a site has now.
+func idOf(t *testing.T, spec api.SiteSpec, name string) string {
+	t.Helper()
+	list, err := call[api.DBList](t, api.OpDBList, api.SiteRef{Domain: spec.Domain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, db := range list.Databases {
+		if db.Name.String() == name {
+			return db.ID
+		}
+	}
+	t.Fatalf("%s has no database %s", spec.Domain, name)
+	return ""
+}
+
 func TestDatabases(t *testing.T) {
 	needWebBase(t)
 	logEverything(t)
@@ -227,7 +246,12 @@ func TestDatabases(t *testing.T) {
 	}
 	first := create("wp_site")
 	spare := create("wp_spare")
-	password := passwordOn(t, b.post(t, tab+"/password", url.Values{"version": {versionOn(t, b.get(t, tab))}, "name": {"wp_site"}}))
+	page := b.get(t, tab)
+	form := newPasswordForm.FindStringSubmatch(page.body)
+	if form == nil {
+		t.Fatalf("no form for a new password: %s", page.body)
+	}
+	password := passwordOn(t, b.post(t, tab+"/password", url.Values{"version": {versionOn(t, page)}, "name": {"wp_site"}, "id": {form[1]}, "passwords": {form[2]}}))
 	// The second site, whose database differs where the first has a _.
 	other, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{
 		Site: two.Domain, Name: parse(t, ident.ParseDBName, "wpxsite"), User: parse(t, ident.ParseDBName, "wpxsite"),
@@ -330,8 +354,8 @@ func TestDatabases(t *testing.T) {
 	sql(t, "CREATE DATABASE manual; CREATE USER byhand@localhost")
 	for op, req := range map[string]any{
 		api.OpDBCreate:        api.DBCreate{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual"), User: parse(t, ident.ParseDBName, "fresh")},
-		api.OpDBDrop:          api.DBRef{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual")},
-		api.OpDBResetPassword: api.DBRef{Site: one.Domain, Name: parse(t, ident.ParseDBName, "wpxsite")},
+		api.OpDBDrop:          api.DBDrop{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual")},
+		api.OpDBResetPassword: api.DBReset{Site: one.Domain, Name: parse(t, ident.ParseDBName, "wpxsite")},
 	} {
 		if _, err := call[any](t, op, req); err == nil || !strings.Contains(err.Error(), "conflict: ") {
 			t.Errorf("%s: %v", op, err)
@@ -340,7 +364,7 @@ func TestDatabases(t *testing.T) {
 	if _, err := call[any](t, api.OpDBCreate, api.DBCreate{Site: one.Domain, Name: parse(t, ident.ParseDBName, "fresh"), User: parse(t, ident.ParseDBName, "byhand")}); err == nil {
 		t.Error("a user that existed was taken over")
 	}
-	if _, err := call[any](t, api.OpDBDrop, api.DBRef{Site: two.Domain, Name: parse(t, ident.ParseDBName, "wp_site")}); err == nil {
+	if _, err := call[any](t, api.OpDBDrop, api.DBDrop{Site: two.Domain, Name: parse(t, ident.ParseDBName, "wp_site"), ID: idOf(t, one, "wp_site")}); err == nil {
 		t.Error("another site dropped the database")
 	}
 
@@ -360,7 +384,7 @@ func TestDatabases(t *testing.T) {
 		return sql(t, "SELECT COUNT(*) FROM information_schema.processlist WHERE user = 'wp_spare' AND info LIKE '%SLEEP%'") == "1"
 	})
 	start := time.Now()
-	if _, err := call[any](t, api.OpDBDrop, api.DBRef{Site: one.Domain, Name: parse(t, ident.ParseDBName, "wp_spare")}); err != nil {
+	if _, err := call[any](t, api.OpDBDrop, api.DBDrop{Site: one.Domain, Name: parse(t, ident.ParseDBName, "wp_spare"), ID: idOf(t, one, "wp_spare")}); err != nil {
 		t.Fatal(err)
 	}
 	if d := time.Since(start); d > 10*time.Second {
@@ -395,6 +419,22 @@ func TestDatabases(t *testing.T) {
 	}
 }
 
+// resetOf is the request of the page for a new password.
+func resetOf(t *testing.T, site api.SiteSpec, name ident.DBName) api.DBReset {
+	t.Helper()
+	list, err := call[api.DBList](t, api.OpDBList, api.SiteRef{Domain: site.Domain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, db := range list.Databases {
+		if db.Name == name && !db.Missing && !list.Silent {
+			return api.DBReset{Site: site.Domain, Name: name, ID: db.ID, Passwords: db.Passwords}
+		}
+	}
+	t.Fatalf("no database %s in %+v", name, list)
+	return api.DBReset{}
+}
+
 // A site that keeps a lock on its own table cannot keep its password from being
 // changed.
 func TestNewPasswordWhileTheSiteHoldsALock(t *testing.T) {
@@ -402,7 +442,6 @@ func TestNewPasswordWhileTheSiteHoldsALock(t *testing.T) {
 	site := phpSpec(t, "lock.test", "8.4")
 	mustApply(t, site)
 	name := parse(t, ident.ParseDBName, "shop")
-	ref := api.DBRef{Site: site.Domain, Name: name}
 	old, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: site.Domain, Name: name, User: name})
 	if err != nil {
 		t.Fatal(err)
@@ -415,13 +454,17 @@ func TestNewPasswordWhileTheSiteHoldsALock(t *testing.T) {
 	eventually(t, "the lock is held", func() bool {
 		return sql(t, "SELECT COUNT(*) FROM information_schema.processlist WHERE user = 'shop' AND info LIKE '%SLEEP%'") == "1"
 	})
+	request := resetOf(t, site, name)
 	start := time.Now()
-	fresh, err := call[api.DBSecret](t, api.OpDBResetPassword, ref)
+	fresh, err := call[api.DBSecret](t, api.OpDBResetPassword, request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("the change took %v", d)
+	}
+	if _, err := call[api.DBSecret](t, api.OpDBResetPassword, request); err == nil || !strings.Contains(err.Error(), "was asked for since this page was opened") {
+		t.Errorf("the same request again: %v", err)
 	}
 	select {
 	case out := <-held:
@@ -460,7 +503,6 @@ func TestNewPasswordThatWasGivenUp(t *testing.T) {
 	site := phpSpec(t, "late.test", "8.4")
 	mustApply(t, site)
 	name := parse(t, ident.ParseDBName, "late")
-	ref := api.DBRef{Site: site.Domain, Name: name}
 	secret, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: site.Domain, Name: name, User: name})
 	if err != nil {
 		t.Fatal(err)
@@ -473,7 +515,7 @@ func TestNewPasswordThatWasGivenUp(t *testing.T) {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := call[api.DBSecret](t, api.OpDBResetPassword, ref, giveUpEnv+"=1s"); err == nil || !strings.Contains(err.Error(), rpc.CodeNotStarted) {
+	if _, err := call[api.DBSecret](t, api.OpDBResetPassword, resetOf(t, site, name), giveUpEnv+"=1s"); err == nil || !strings.Contains(err.Error(), rpc.CodeNotStarted) {
 		t.Errorf("the request that was taken back: %v", err)
 	}
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
@@ -483,7 +525,7 @@ func TestNewPasswordThatWasGivenUp(t *testing.T) {
 	if out := client(t, site, "socket", "late", secret.Password, "SELECT 1;"); strings.TrimSpace(out) != "1" {
 		t.Errorf("the password has changed although the agent said that nothing was started: %q", out)
 	}
-	if fresh, err := call[api.DBSecret](t, api.OpDBResetPassword, ref, giveUpEnv+"=10s"); err != nil || fresh.Password == "" {
+	if fresh, err := call[api.DBSecret](t, api.OpDBResetPassword, resetOf(t, site, name), giveUpEnv+"=10s"); err != nil || fresh.Password == "" {
 		t.Errorf("the next request: %v", err)
 	}
 }

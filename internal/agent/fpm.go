@@ -79,11 +79,7 @@ var poolTestTimeout = time.Minute
 func (a *Agent) testPool(ctx context.Context, spec api.SiteSpec, uid int) error {
 	ctx, cancel := context.WithTimeout(ctx, poolTestTimeout)
 	defer cancel()
-	_, err := a.run.Run(ctx, sysrun.Cmd{
-		Path: fpmProgram(spec.PHP.Version),
-		Args: []string{"--test", "--fpm-config", poolPath(spec.User.String())},
-		As:   &sysrun.Cred{UID: uint32(uid), GID: uint32(uid)},
-	})
+	err := a.runPoolTest(ctx, spec.PHP.Version, spec.User.String(), uid)
 	var exit *sysrun.ExitError
 	switch {
 	case errors.As(err, &exit):
@@ -92,6 +88,16 @@ func (a *Agent) testPool(ctx context.Context, spec api.SiteSpec, uid int) error 
 		return rpc.Failed("cannot test the configuration of PHP-FPM", err)
 	}
 	return nil
+}
+
+// runPoolTest is the test itself. It also opens the log, which the site can prevent.
+func (a *Agent) runPoolTest(ctx context.Context, version ident.PHPVersion, user string, uid int) error {
+	_, err := a.run.Run(ctx, sysrun.Cmd{
+		Path: fpmProgram(version),
+		Args: []string{"--test", "--fpm-config", poolPath(user)},
+		As:   &sysrun.Cred{UID: uint32(uid), GID: uint32(uid)},
+	})
+	return err
 }
 
 // fpmChanges says which files of a PHP site changed since its services read them.
@@ -156,6 +162,9 @@ type unitState struct {
 
 // running is also true for a service that reads its configuration again.
 func (u unitState) running() bool { return u.active == "active" || u.active == "reloading" }
+
+// stopped is false for a service that is starting.
+func (u unitState) stopped() bool { return !u.running() && u.active != "activating" }
 
 // failing reports whether a service ended with an error, even if systemd is
 // about to start it again.

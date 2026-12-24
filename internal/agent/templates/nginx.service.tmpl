@@ -6,4 +6,6 @@ Environment="CONFFILE={{.Conf}}"
 # be one of them, but a name can lead there at any time. So the kernel drops what nginx
 # sends to them. It also drops what comes from them, so a computer in the same network
 # cannot open a site or the panel by its link-local address.
-IPAddressDeny={{range $i, $net := .Unreachable}}{{if $i}} {{end}}{{$net}}{{end}}
+IPAddressDeny={{unreachable}}
+# When memory runs out, sites go first.
+OOMScoreAdjust=-500

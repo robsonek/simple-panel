@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/agent"
@@ -22,6 +23,7 @@ func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
 	if err := s.exclusively(ctx, s.run, func() error { return s.changeDomain(ctx, name) }); err != nil {
 		return err
 	}
+	s.audit(ctx, "panel.domain", name.String()) // it stays, whatever comes now
 	err := s.trustedCertificate(ctx)
 	if err == nil {
 		err = s.checkPanel(ctx, "") // nginx reloads in the background
@@ -40,6 +42,7 @@ func (s *Setup) SetDomain(ctx context.Context, name ident.Domain) error {
 	for _, url := range s.panelURLs() {
 		fmt.Fprintf(&b, "  %s/\n", url)
 	}
+	fmt.Fprintf(&b, "%s\n", s.proxyAdvice(ctx))
 	if pair.Leaf.Issuer.String() == pair.Leaf.Subject.String() {
 		fmt.Fprintf(&b, "Its certificate is self-signed, so the browser warns. Compare the SHA-256 fingerprint before you continue:\n  %s\n", agent.Fingerprint(pair.Leaf))
 	}
@@ -59,6 +62,10 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 	}
 	previous, next := s.record, *s.record
 	next.Domain = name
+	// As mark does, but the record comes back together with the other files.
+	if !slices.Contains(next.Unfinished, panelPart) {
+		next.Unfinished = append(slices.Clone(next.Unfinished), panelPart)
+	}
 	s.record = &next // for what is written below
 	err = agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
 		uid, gid := s.owner(0, 0)
@@ -81,12 +88,13 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 				return err
 			}
 		}
-		return txn.WriteOwned(s.at(panelConf), s.panelConf(), 0o644, uid, gid)
+		return txn.WriteOwned(s.at(panelConf), s.panelHost(), 0o644, uid, gid)
 	})
 	if err != nil {
 		s.record = previous
+		return err
 	}
-	return err
+	return s.done(panelPart)
 }
 
 // trustedCertificate gets a certificate from Let's Encrypt for the domain of the

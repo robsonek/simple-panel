@@ -97,6 +97,8 @@ type server struct {
 	// states overrides ActiveState and SubState of a unit until it is started,
 	// restarted or stopped: "activating auto-restart".
 	states map[string]string
+	// shown are further lines that "systemctl show" prints about a unit.
+	shown map[string]string
 	// journal is what journalctl prints.
 	journal string
 	// warning is what nginx says about a configuration that it accepts.
@@ -114,6 +116,8 @@ type server struct {
 	pids map[string]int
 	// dpkg is what dpkg-query prints: "STATUS PACKAGE" lines.
 	dpkg string
+	// plugins is what MariaDB says about its plugins.
+	plugins string
 	// hang makes a program run until it is killed.
 	hang func(line string) bool
 	// held are the lock files that a package manager holds.
@@ -132,6 +136,10 @@ type server struct {
 	shells map[string]string
 	// ufw does what ufw does.
 	ufw func(args []string) (sysrun.Result, error)
+	// iptables returns the rules of ufw in the kernel.
+	iptables func(ipv6 bool) string
+	// context sees the context of every call before it is made.
+	context func(ctx context.Context, c sysrun.Cmd)
 }
 
 func newServer(t *testing.T) *server {
@@ -140,9 +148,10 @@ func newServer(t *testing.T) *server {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 
-	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}, shells: map[string]string{}}
+	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}, shells: map[string]string{}}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
+	s.guard = func() error { return nil }
 	s.root = t.TempDir()
 	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
 	s.locked = func(path string) (bool, error) { return s.held[path], nil }
@@ -160,7 +169,7 @@ func newServer(t *testing.T) *server {
 	} {
 		s.write(path, content)
 	}
-	for _, dir := range []string{"/var/lib", "/var/log", "/run", unitDir} {
+	for _, dir := range []string{"/run", "/var/lib", "/var/log", unitDir} {
 		if err := os.MkdirAll(s.at(dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -193,6 +202,9 @@ func (s *server) read(path string) string {
 
 // Run is the Fake, except for programs that hang.
 func (s *server) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	if s.context != nil {
+		s.context(ctx, c)
+	}
 	res, err := s.Fake.Run(ctx, c)
 	if s.hang != nil && s.hang(c.Path+" "+strings.Join(c.Args, " ")) {
 		<-ctx.Done()
@@ -236,7 +248,7 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	if len(c.Args) > 0 {
 		name = c.Args[len(c.Args)-1]
 	}
-	if s.ssh != nil && (strings.Contains(line, "ssh.service") || c.Path == sshd.Program || c.Path == "/usr/bin/ssh") {
+	if s.ssh != nil && (strings.Contains(line, "ssh.service") || strings.HasSuffix(line, " ssh.socket") || c.Path == sshd.Program || c.Path == "/usr/bin/ssh") {
 		return s.ssh(c)
 	}
 	switch c.Path {
@@ -265,6 +277,8 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		return sysrun.Result{Stderr: s.warning}, nil
 	case ufwProgram:
 		return s.ufw(c.Args)
+	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
+		return sysrun.Result{Stdout: s.iptables(c.Path == "/usr/sbin/ip6tables")}, nil
 	case "/usr/bin/openssl":
 		return sysrun.Result{Stdout: someHash + "\n"}, nil
 	case "/usr/bin/dpkg-query":
@@ -272,6 +286,9 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	case certbot:
 		return s.certbot(c)
 	case mariadbClient:
+		if strings.Contains(line, "PLUGIN_LIBRARY") {
+			return sysrun.Result{Stdout: s.plugins}, nil
+		}
 		return s.sql(c)
 	case mariadbDump:
 		out, err := s.mariadbDump(c.Args)
@@ -383,7 +400,7 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 			state, sub = map[bool]string{true: "active", false: "inactive"}[s.running[unit]], "running"
 		}
 		enabled := map[bool]string{true: "enabled", false: "disabled"}[s.enabled[unit]]
-		blocks = append(blocks, fmt.Sprintf("Id=%s\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\n", unit, s.pids[unit], state, sub, enabled))
+		blocks = append(blocks, fmt.Sprintf("Id=%s\nMainPID=%d\nActiveState=%s\nSubState=%s\nUnitFileState=%s\n%s", unit, s.pids[unit], state, sub, enabled, s.shown[unit]))
 	}
 	return sysrun.Result{Stdout: strings.Join(blocks, "\n")}
 }
