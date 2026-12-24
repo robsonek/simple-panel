@@ -1,0 +1,66 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+simple-panel is a hosting control panel for Debian 13 only: isolated PHP sites behind nginx, MariaDB, Let's Encrypt, cron jobs, SSH/SFTP, a firewall and backups. One Go binary, no npm, no frontend build. The design is `docs/superpowers/specs/2026-12-22-simple-panel-design.md` and the build plan is next to it in `plans/`; both are in Polish. Everything in the program (UI, messages, comments, commits) is English only, and there are no translations.
+
+## Commands
+
+```sh
+make check                                      # all that CI runs: gofmt, vet, tests, govulncheck, shellcheck, vendored frontend files
+go test ./internal/agent -run 'TestName$'       # one unit test
+go test ./internal/agent -run 'TestName$' -update   # rewrite golden files (internal/agent and internal/setup only)
+GOOS=linux go vet -tags vm ./...                # the VM tests only build for Linux
+make deb ARCH=amd64                             # dist/simple-panel_<version>_<arch>.deb
+```
+
+Tests on a real Debian 13 run in disposable Lima VMs and not in CI. They have the build tag `vm` and run as root inside the VM:
+
+```sh
+make vm-base vm-base-web                        # once: the base VMs that every test clones
+make vm-test RUN=TestName                       # one test in a clone of its own
+make vm-test RUN='TestA TestB' BASE=web JOBS=2  # BASE=web for tests that call needWebBase; at most two VMs at a time
+make vm-dev                                     # the panel in a VM, for a browser at localhost:18080; again to replace the program
+make vm-dev-stop
+```
+
+`test/vm/run.sh` decides from the name of a test what its VM gets (`needs_packages`, `needs_repos`, `needs_pebble`, `needs_s3`), so names such as `*Package*`, `*TLS*` and `*Backup*` have an effect. A clone is deleted when its test passes and kept when it fails. Tests named `*InstallFrom*` and `scripts/build-repo.sh` also need Docker and gpg.
+
+`docs/releasing.md` describes releases (`scripts/release.sh`), `docs/backups.md` how backups and recovery work.
+
+## Architecture
+
+The binary has two long-running roles with a security boundary between them:
+
+- `serve` (`internal/web`, `auth`, `store`, `jobs`) is the web panel. It runs as the user `simple-panel` without root or sudo, keeps the desired state in SQLite and sits behind nginx, which asks for a Basic Auth password first, on port 8443.
+- `agent` (`internal/agent`, `apt`) runs as root and answers a fixed list of typed operations on a Unix socket, only to the user of the panel. It trusts neither the panel nor the sites, and validates every request again.
+
+`internal/api` is the contract between them: operation names and request types. `internal/rpc` transports it: one request per connection, JSON lines, any number of progress messages and then a result or an error. `internal/setup` (the installer and the commands of root for access) and the backup commands in `cmd/simple-panel` run as root without the agent, and share its packages and locks.
+
+How a change travels: a form in `internal/web` saves the new desired state and a job in one transaction, `jobs.Queue` sends the job to the agent, and the agent brings the server to the state in the request. A request always carries the full description of a site (`api.SiteSpec`), not a difference, so repeating it is safe. The agent keeps what it last applied in `/etc/simple-panel/sites/<domain>.json`; the pages compare this with the real files and show differences.
+
+Each site has a system user, `/var/www/<domain>`, a virtual host, and for PHP an own PHP-FPM service that is started by its socket. Their configuration comes from `internal/agent/templates`. PHP and cron jobs of a site share one sandbox and one slice (`sandbox.tmpl`), SSH sessions have their own (`ssh-session.sh` and `user.slice.tmpl`), so a new restriction usually has to go into both. Each of them sees only its own processes and no other site. What the agent runs as the user of a site, such as `fsop`, runs outside of these sandboxes.
+
+## Rules that the code relies on
+
+- The agent never gets an operation such as "run this command" or "write this file". A new feature is a new typed operation.
+- Only `internal/sysrun` starts processes: absolute path plus argument list, no shell. `cron-run`, which runs as the user of the site, is the one exception.
+- Root never opens a path inside `/var/www/<domain>`, because the site could swap it for a link. `sysrun.SiteFS` does that in a child process with the rights of the site. `WriteFile` and `Txn` are for directories that only root can write.
+- Values that end up in paths, configuration, SQL or arguments have a type of `internal/ident`, validated by `ParseX` and when decoded from JSON. JSON cannot notice a missing field, so `ident.RequireSet` runs on every decoded request.
+- Files are changed through a `sysrun.Txn`, tested (`nginx -t`, `php-fpm --test`, `sshd -t`) and then activated. On an error the previous files come back and the services are reloaded.
+- Operations are registered with `rpc.HandleRead` (changes nothing, runs in parallel), `rpc.Handle` (one at a time) or `rpc.HandleLong` (hours, next to the others). An operation that waits for a lock uses `rpc.Waiting` and calls `begin` afterwards, so that it never starts for a client that has left.
+- Locks are taken in the order `siteLock`, `changeLock`, repository of the backups. `changeLock` is also held by commands of root and by whatever has nginx read its files, so never wait for something slow such as apt or certbot while holding it: `onceFree` gives it back and begins again with all checks.
+- The error of an operation reaches the panel only as an `*rpc.Error`. The details of any other error stay in the log and must not contain secrets. Secrets never go into arguments, job messages or world-readable files.
+- The records of the agent (`databases.json`, `accounts.json`, those of cron jobs) are written before what they describe is created or changed, and removed after it is gone, so an interrupted step is always known. A database has an ID for each creation and counts its passwords, so a request about an earlier one is refused.
+- `simple-panel setup` can run again at any time, and every step then repairs what is broken, leaves what the owner has changed on purpose, and names it: see `Setup.Run`. A new service needs all of that, and a look in `result`.
+- Never edit a migration in `internal/store/migrations` that a database may have applied; add the next number.
+- Destructive actions in the panel need a fresh authentication code (`destructive(...)` in `internal/web/server.go`), and the job names exactly the thing that was confirmed.
+- Whatever changes SSH or the firewall must not lock the owner out: if it is not certain that the present connection stays possible, stop before any change.
+- The frontend libraries are committed and pinned in `web-vendor.lock`; change them only with `scripts/vendor-frontend.sh update NAME VERSION`.
+- Shell scripts that run on the developer's machine must work with the bash 3.2 of macOS.
+
+## Conventions
+
+- Pages use `.form-card .card-body` with an `h2` as direct child: the heading stands on the left and the content fills the rest of the width. Cards get no `max-width`.
+- Do not write prose in Markdown with hard line breaks at a fixed column; one paragraph or list item is one line.
+- Commits and pull requests carry no `Co-Authored-By` and no "Generated with" lines.
