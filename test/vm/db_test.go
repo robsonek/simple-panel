@@ -347,7 +347,7 @@ func TestDatabases(t *testing.T) {
 	for op, req := range map[string]any{
 		api.OpDBCreate:        api.DBCreate{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual"), User: parse(t, ident.ParseDBName, "fresh")},
 		api.OpDBDrop:          api.DBDrop{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual")},
-		api.OpDBResetPassword: api.DBRef{Site: one.Domain, Name: parse(t, ident.ParseDBName, "wpxsite")},
+		api.OpDBResetPassword: api.DBReset{Site: one.Domain, Name: parse(t, ident.ParseDBName, "wpxsite")},
 	} {
 		if _, err := call[any](t, op, req); err == nil || !strings.Contains(err.Error(), "conflict: ") {
 			t.Errorf("%s: %v", op, err)
@@ -411,6 +411,22 @@ func TestDatabases(t *testing.T) {
 	}
 }
 
+// resetOf is the request of the page for a new password.
+func resetOf(t *testing.T, site api.SiteSpec, name ident.DBName) api.DBReset {
+	t.Helper()
+	list, err := call[api.DBList](t, api.OpDBList, api.SiteRef{Domain: site.Domain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, db := range list.Databases {
+		if db.Name == name && !db.Missing && !list.Silent {
+			return api.DBReset{Site: site.Domain, Name: name, ID: db.ID, Passwords: db.Passwords}
+		}
+	}
+	t.Fatalf("no database %s in %+v", name, list)
+	return api.DBReset{}
+}
+
 // A site that keeps a lock on its own table cannot keep its password from being
 // changed.
 func TestNewPasswordWhileTheSiteHoldsALock(t *testing.T) {
@@ -418,7 +434,6 @@ func TestNewPasswordWhileTheSiteHoldsALock(t *testing.T) {
 	site := phpSpec(t, "lock.test", "8.4")
 	mustApply(t, site)
 	name := parse(t, ident.ParseDBName, "shop")
-	ref := api.DBRef{Site: site.Domain, Name: name}
 	old, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: site.Domain, Name: name, User: name})
 	if err != nil {
 		t.Fatal(err)
@@ -431,13 +446,17 @@ func TestNewPasswordWhileTheSiteHoldsALock(t *testing.T) {
 	eventually(t, "the lock is held", func() bool {
 		return sql(t, "SELECT COUNT(*) FROM information_schema.processlist WHERE user = 'shop' AND info LIKE '%SLEEP%'") == "1"
 	})
+	request := resetOf(t, site, name)
 	start := time.Now()
-	fresh, err := call[api.DBSecret](t, api.OpDBResetPassword, ref)
+	fresh, err := call[api.DBSecret](t, api.OpDBResetPassword, request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("the change took %v", d)
+	}
+	if _, err := call[api.DBSecret](t, api.OpDBResetPassword, request); err == nil || !strings.Contains(err.Error(), "got another password since") {
+		t.Errorf("the same request again: %v", err)
 	}
 	select {
 	case out := <-held:
@@ -476,7 +495,6 @@ func TestNewPasswordThatWasGivenUp(t *testing.T) {
 	site := phpSpec(t, "late.test", "8.4")
 	mustApply(t, site)
 	name := parse(t, ident.ParseDBName, "late")
-	ref := api.DBRef{Site: site.Domain, Name: name}
 	secret, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: site.Domain, Name: name, User: name})
 	if err != nil {
 		t.Fatal(err)
@@ -489,7 +507,7 @@ func TestNewPasswordThatWasGivenUp(t *testing.T) {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := call[api.DBSecret](t, api.OpDBResetPassword, ref, giveUpEnv+"=1s"); err == nil || !strings.Contains(err.Error(), rpc.CodeNotStarted) {
+	if _, err := call[api.DBSecret](t, api.OpDBResetPassword, resetOf(t, site, name), giveUpEnv+"=1s"); err == nil || !strings.Contains(err.Error(), rpc.CodeNotStarted) {
 		t.Errorf("the request that was taken back: %v", err)
 	}
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
@@ -499,7 +517,7 @@ func TestNewPasswordThatWasGivenUp(t *testing.T) {
 	if out := client(t, site, "socket", "late", secret.Password, "SELECT 1;"); strings.TrimSpace(out) != "1" {
 		t.Errorf("the password has changed although the agent said that nothing was started: %q", out)
 	}
-	if fresh, err := call[api.DBSecret](t, api.OpDBResetPassword, ref, giveUpEnv+"=10s"); err != nil || fresh.Password == "" {
+	if fresh, err := call[api.DBSecret](t, api.OpDBResetPassword, resetOf(t, site, name), giveUpEnv+"=10s"); err != nil || fresh.Password == "" {
 		t.Errorf("the next request: %v", err)
 	}
 }

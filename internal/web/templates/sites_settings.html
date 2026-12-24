@@ -32,6 +32,7 @@
   <section class="card-body">
     <h2>Delete this site</h2>
     <p>{{.Tab.Deletion}}</p>
+    <input type="hidden" name="deletes" value="{{.Tab.Deletion}}">
     {{template "field" (args "name" "confirm_domain" "label" (printf "Enter %s to confirm" .Spec.Domain) "autocomplete" "off" "error" .Tab.DeleteError
       "pattern" .Tab.NamePattern "title" (printf "Enter %s." .Spec.Domain))}}
     {{template "field" (args "name" codeField "label" "Authentication code" "code" true "autocomplete" "one-time-code"
