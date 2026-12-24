@@ -803,3 +803,72 @@ func TestFirstDatabaseRaisesTheConnections(t *testing.T) {
 		}
 	}
 }
+
+// One site with many databases must not use up the connections of all.
+func TestTheDatabasesOfASiteShareItsConnections(t *testing.T) {
+	limits := func(t *testing.T, s *server) map[string]string {
+		t.Helper()
+		got := map[string]string{}
+		for _, line := range strings.Split(s.statements(), "\n") {
+			if _, n, ok := strings.Cut(line, "WITH MAX_USER_CONNECTIONS "); ok {
+				for _, name := range quotedName.FindAllStringSubmatch(line, -1) {
+					got[name[1]] = strings.TrimSuffix(n, ";")
+				}
+			}
+		}
+		delete(got, "localhost")
+		delete(got, "127.0.0.1")
+		return got
+	}
+	want := func(t *testing.T, s *server, step string, want map[string]string) {
+		t.Helper()
+		if got := limits(t, s); !maps.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", step, got, want)
+		}
+		s.reset()
+	}
+	s, _ := dbServer(t)
+	s.createDB(t, "b.test", "other", "other")
+	s.reset()
+	s.createDB(t, "a.test", "one", "one")
+	want(t, s, "the first", map[string]string{"one": "75"})
+	s.createDB(t, "a.test", "two", "two")
+	want(t, s, "the second", map[string]string{"two": "75"})
+	s.createDB(t, "a.test", "three", "three")
+	want(t, s, "the third", map[string]string{"one": "66", "two": "66", "three": "66"})
+	s.createDB(t, "a.test", "four", "four")
+	want(t, s, "the fourth", map[string]string{"one": "50", "two": "50", "three": "50", "four": "50"})
+	if _, err := s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "one"), quiet); err != nil {
+		t.Fatal(err)
+	}
+	want(t, s, "a new password", map[string]string{"one": "50", "two": "50", "three": "50", "four": "50"})
+	s.ShareConnections(t.Context())
+	want(t, s, "a start of the agent", map[string]string{"one": "50", "two": "50", "three": "50", "four": "50"})
+	for _, name := range []string{"four", "three"} {
+		if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", name), quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want(t, s, "two are left", map[string]string{"one": "75", "two": "75", "three": "66"}) // which is gone since
+	s.ShareConnections(t.Context())
+	if got := s.statements(); got != "" {
+		t.Errorf("a start of the agent without a site with many databases: %s", got)
+	}
+	for n, each := range map[int]int{0: 75, 1: 75, 2: 75, 3: 66, 6: 33, 200: 1, 1000: 1} {
+		if got := connectionsEach(n); got != each {
+			t.Errorf("%d databases: %d connections each, want %d", n, got, each)
+		}
+	}
+}
+
+// Whoever has asked for a password gets it, whatever becomes of the limits of the others.
+func TestANewDatabaseDoesNotDependOnTheOthers(t *testing.T) {
+	s, m := dbServer(t)
+	for _, name := range []string{"one", "two"} {
+		s.createDB(t, "a.test", name, name)
+	}
+	m.fail = "ALTER USER IF EXISTS"
+	if password := s.createDB(t, "a.test", "three", "three"); password == "" {
+		t.Error("no password")
+	}
+}

@@ -350,6 +350,35 @@ func TestDatabases(t *testing.T) {
 		t.Errorf("connections: %q, want %q", limit, want)
 	}
 
+	// With many databases, they share what one site can have. Nothing else about them changes.
+	limits := func() string {
+		return sql(t, "SELECT DISTINCT User, Host, max_user_connections FROM mysql.user WHERE User LIKE 'wp%' ORDER BY 1, 2")
+	}
+	for _, name := range []string{"wp_3", "wp_4"} {
+		if _, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: one.Domain, Name: parse(t, ident.ParseDBName, name), User: parse(t, ident.ParseDBName, name)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := limits(); strings.Count(got, "\t50") != 8 || strings.Count(got, "wpxsite\t127.0.0.1\t75") != 1 || strings.Count(got, "\n") != 9 {
+		t.Errorf("limits with four databases:\n%s", got)
+	}
+	for _, how := range []string{"socket", "tcp"} {
+		if out := client(t, one, how, "wp_site", password, "SELECT 1;"); strings.TrimSpace(out) != "1" {
+			t.Errorf("%s: the password from before: %q", how, out)
+		}
+	}
+	if out := get(t, "http://one.test/limit.php").body; !strings.HasPrefix(out, "50 1226\n") {
+		t.Errorf("connections with four databases: %q", out)
+	}
+	for _, name := range []string{"wp_3", "wp_4"} {
+		if _, err := call[any](t, api.OpDBDrop, api.DBDrop{Site: one.Domain, Name: parse(t, ident.ParseDBName, name), ID: idOf(t, one, name)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := limits(); strings.Count(got, "\t75") != 6 {
+		t.Errorf("limits with two databases again:\n%s", got)
+	}
+
 	// What somebody else has made is left alone.
 	sql(t, "CREATE DATABASE manual; CREATE USER byhand@localhost")
 	for op, req := range map[string]any{

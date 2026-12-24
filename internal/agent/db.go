@@ -42,6 +42,10 @@ const (
 	// 127.0.0.1 together.
 	maxDBConnections = 75
 
+	// maxSiteConnections is the same for all databases of a site together, which share it
+	// if they are more than two: see connectionsEach.
+	maxSiteConnections = maxConnections / 2
+
 	passwordLength = 32
 	passwordChars  = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
@@ -226,7 +230,7 @@ func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.
 	_, err = a.runSQL(ctx, dbSetLockWait,
 		// With the password from the start: without one, anybody could log in.
 		"CREATE USER IF NOT EXISTS "+accountsOf(db.User, identified),
-		"ALTER USER "+accountsOf(db.User, identified)+" WITH MAX_USER_CONNECTIONS "+strconv.Itoa(maxDBConnections),
+		"ALTER USER "+accountsOf(db.User, identified)+" WITH MAX_USER_CONNECTIONS "+strconv.Itoa(connectionsEach(len(dbs.of(db.Site)))),
 		"GRANT ALL PRIVILEGES ON "+grantPattern(name)+".* TO "+accountsOf(db.User, ""),
 		"KILL CONNECTION USER "+quoteName(db.User.String()),
 	)
@@ -246,7 +250,77 @@ func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.
 			return api.DBSecret{}, rpc.Failed("the database is there, but the panel cannot write its record of the databases, a new password finishes that", err)
 		}
 	}
+	if len(dbs.of(db.Site)) > fullShares {
+		a.shareConnections(ctx, dbs, db.Site)
+	}
 	return api.DBSecret{Password: password}, nil
+}
+
+// fullShares is how many databases of a site can each have maxDBConnections.
+const fullShares = maxSiteConnections / maxDBConnections
+
+// connectionsEach returns how many connections each user can have at once if a site has n
+// databases. MariaDB has no limit for several users together.
+func connectionsEach(n int) int {
+	return max(1, min(maxDBConnections, maxSiteConnections/max(1, n)))
+}
+
+// shareConnections gives every database user of a site the same part of its connections. It
+// changes neither passwords nor what is connected. If it fails, the site has its databases
+// nevertheless, and the next change or start of the agent tries again.
+func (a *Agent) shareConnections(ctx context.Context, dbs databases, site ident.Domain) {
+	names := dbs.of(site)
+	if len(names) == 0 {
+		return
+	}
+	var accounts []string
+	for _, name := range names {
+		accounts = append(accounts, accountsOf(dbs.Databases[name].User, ""))
+	}
+	_, err := a.runSQL(ctx, dbSetLockWait, "ALTER USER IF EXISTS "+strings.Join(accounts, ", ")+" WITH MAX_USER_CONNECTIONS "+strconv.Itoa(connectionsEach(len(names))))
+	if err != nil {
+		slog.Error("the databases of a site can use more connections than one site should", "site", site.String(), "error", err)
+	}
+}
+
+// ShareConnections does that for the sites that have had many databases since before there
+// was a limit for a site. The agent calls it when it starts.
+func (a *Agent) ShareConnections(ctx context.Context) {
+	sites, err := a.manyDatabases()
+	if err == nil && len(sites) == 0 {
+		return
+	}
+	if err == nil {
+		var release func()
+		if release, err = a.acquireWithin(ctx, changeLock, changeLockWait); err == nil {
+			defer release()
+			ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
+			defer cancel()
+			var dbs databases
+			if dbs, err = a.loadDatabases(); err == nil {
+				for _, site := range sites {
+					a.shareConnections(ctx, dbs, site)
+				}
+			}
+		}
+	}
+	if err != nil && ctx.Err() == nil {
+		slog.Error("cannot limit the connections of sites with many databases", "error", err)
+	}
+}
+
+// manyDatabases returns the sites whose databases have to share their connections.
+func (a *Agent) manyDatabases() ([]ident.Domain, error) {
+	dbs, err := a.loadDatabases()
+	if err != nil {
+		return nil, err
+	}
+	count := map[ident.Domain]int{}
+	for _, db := range dbs.Databases {
+		count[db.Site]++
+	}
+	maps.DeleteFunc(count, func(_ ident.Domain, n int) bool { return n <= fullShares })
+	return slices.Collect(maps.Keys(count)), nil
 }
 
 // MariaDBConf is the configuration of MariaDB, which the setup writes, and MariaDBOptions
@@ -428,8 +502,15 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 	); err != nil {
 		return err
 	}
+	site := dbs.Databases[name].Site
 	delete(dbs.Databases, name)
-	return a.saveDatabases(dbs)
+	if err := a.saveDatabases(dbs); err != nil {
+		return err
+	}
+	if len(dbs.of(site)) >= fullShares { // the others get what this one had
+		a.shareConnections(ctx, dbs, site)
+	}
+	return nil
 }
 
 // dropSiteDatabases deletes all databases of a site that is being deleted.
