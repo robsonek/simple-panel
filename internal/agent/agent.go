@@ -146,6 +146,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpSiteCloudflare, a.cloudflareNames)
 	rpc.Handle(s, api.OpTLSIssue, a.issueTLS)
 	rpc.Handle(s, api.OpTLSUpload, exclusively(a, a.uploadTLS))
+	rpc.HandleRead(s, api.OpTLSCheck, a.checkTLS)
 	rpc.HandleRead(s, api.OpTLSStatus, a.tlsStatus)
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)
 	rpc.Handle(s, api.OpPHPInstall, a.installPHP)

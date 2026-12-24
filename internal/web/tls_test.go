@@ -20,6 +20,7 @@ const secretKey = "MIIEvSECRETSECRETSECRET"
 
 // tlsPanel is a sitesPanel whose agent knows about certificates.
 type tlsPanel struct {
+	checkErr error // what the agent says about a certificate before the upload
 	*panel
 	state    api.TLSState
 	stateErr error
@@ -43,6 +44,8 @@ func newTLSPanel(t *testing.T) *tlsPanel {
 			return p.siteState(req), nil
 		case api.OpTLSStatus:
 			return p.state, p.stateErr
+		case api.OpTLSCheck:
+			return p.answer, p.checkErr
 		case api.OpTLSUpload:
 			var up api.TLSUpload
 			if err := json.Unmarshal(req, &up); err != nil {
@@ -284,22 +287,37 @@ func TestUploadCertificate(t *testing.T) {
 	form.Set("certificate", "CERTIFICATE")
 	form.Set("key", secretKey)
 
-	// Refused: the errors are at the fields, and the key has to be entered again.
+	// Refused: the errors are at the fields, and the key has to be entered again, but the code
+	// is still good.
 	p.answer = api.TLSUploaded{Field: "key", Refusal: "This key does not belong to the certificate."}
-	res := p.upload(action, form)
+	unused := p.code()
+	form.Set(codeField, unused)
+	res := p.submit(action, form)
+	for _, p.checkErr = range []error{rpc.Conflict("the last change of the site was interrupted, apply it again first"), errors.New("gone")} {
+		if res := p.submit(action, form); res.StatusCode/100 == 3 || !strings.Contains(res.text(), "Your code was not used") || strings.Contains(res.body, secretKey) {
+			t.Errorf("%v: %d %s", p.checkErr, res.StatusCode, res.text())
+		}
+	}
+	p.checkErr = nil
+	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil || len(p.uploads) > 0 {
+		t.Errorf("the code is used up: %v, or the agent was told to use the certificate: %d", err, len(p.uploads))
+	}
 	if res.StatusCode != 422 || res.errorAt("key") != p.answer.Refusal || !strings.Contains(res.body, ">CERTIFICATE</textarea>") || strings.Contains(res.body, secretKey) {
 		t.Errorf("refused: %d %q\n%s", res.StatusCode, res.errorAt("key"), res.body)
 	}
 	if p.jobs() != 1 || p.site().Spec.TLS.Mode != api.TLSLetsEncrypt {
 		t.Error("a refused upload changed the site")
 	}
-	p.wantAudit("admin | tls.upload | a.example | 192.0.2.1 | refused")
+	if audit := strings.Join(p.audited(), "\n"); !strings.Contains(audit, "admin | tls.upload | a.example | 192.0.2.1 | refused") {
+		t.Errorf("audit log:\n%s", audit)
+	}
 	// A key in the wrong field is not repeated either.
 	swapped := p.get(page).form(action)
 	swapped.Set("certificate", "-----BEGIN PRIVATE KEY-----\n"+secretKey)
 	if res := p.upload(action, swapped); strings.Contains(res.body, secretKey) {
 		t.Error("the page repeats the key")
 	}
+	p.answer = api.TLSUploaded{} // the certificate itself is good
 	for name, tt := range map[string]struct {
 		err    error
 		status int

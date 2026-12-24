@@ -803,33 +803,48 @@ func (a *Agent) prepareOrder(ctx context.Context, ref api.SiteRef, p rpc.Progres
 	return *spec, a.startNginx(ctx, p)
 }
 
-// uploadTLS implements api.OpTLSUpload.
-func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress) (api.TLSUploaded, error) {
+// readUpload checks a certificate for a site without changing anything. The result says why it
+// is refused, or describes it. An error is about the site or the server.
+func (a *Agent) readUpload(req api.TLSUpload) (spec *api.SiteSpec, up uploaded, res api.TLSUploaded, err error) {
 	name := req.Domain.String()
 	if len(name) > api.MaxSiteDomain {
-		return api.TLSUploaded{}, rpc.Conflict("there is no site " + name)
+		return nil, up, res, rpc.Conflict("there is no site " + name)
 	}
-	spec, err := a.loadSpec(specPath(req.Domain))
-	if err != nil {
-		return api.TLSUploaded{}, err
+	if spec, err = a.loadSpec(specPath(req.Domain)); err != nil {
+		return nil, up, res, err
 	}
 	if spec == nil {
-		return api.TLSUploaded{}, rpc.Conflict("there is no site " + name)
+		return nil, up, res, rpc.Conflict("there is no site " + name)
 	}
 	if kind, err := a.unfinished(name); err != nil {
-		return api.TLSUploaded{}, err
+		return nil, up, res, err
 	} else if kind != "" {
-		return api.TLSUploaded{}, rpc.Conflict(errInterrupted.Error())
+		return nil, up, res, rpc.Conflict(errInterrupted.Error())
 	}
 	// The panel does not offer the form then. This is for a page that is still open.
 	if blocked, err := a.uploadsBlocked(); err != nil {
-		return api.TLSUploaded{}, err
+		return nil, up, res, err
 	} else if blocked != "" {
-		return api.TLSUploaded{}, rpc.Conflict(blocked)
+		return nil, up, res, rpc.Conflict(blocked)
 	}
 	up, refused := readCertificate(req.Certificate, req.Key, name, a.now())
 	if refused != nil {
-		return api.TLSUploaded{Field: refused.field, Refusal: refused.reason}, nil
+		return spec, up, api.TLSUploaded{Field: refused.field, Refusal: refused.reason}, nil
+	}
+	return spec, up, api.TLSUploaded{Certificate: describeCertificate(api.TLSCustom, up.leaf)}, nil
+}
+
+// checkTLS implements api.OpTLSCheck.
+func (a *Agent) checkTLS(_ context.Context, req api.TLSUpload, _ rpc.Progress) (api.TLSUploaded, error) {
+	_, _, res, err := a.readUpload(req)
+	return res, err
+}
+
+// uploadTLS implements api.OpTLSUpload.
+func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress) (api.TLSUploaded, error) {
+	spec, up, res, err := a.readUpload(req)
+	if err != nil || res.Refusal != "" {
+		return res, err
 	}
 	defer a.begin(req.Domain)()
 	spec.TLS.Mode = api.TLSCustom
@@ -845,7 +860,7 @@ func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress
 	if err := a.useCertificates(ctx, *spec, file{path: customPath(req.Domain), data: up.pem, mode: 0o600}, record); err != nil {
 		return api.TLSUploaded{}, err
 	}
-	return api.TLSUploaded{Certificate: describeCertificate(api.TLSCustom, up.leaf)}, nil
+	return res, nil
 }
 
 // tlsStatus implements api.OpTLSStatus.

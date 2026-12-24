@@ -20,6 +20,9 @@ const (
 	// whole request has a minute.
 	uploadTimeout = 30 * time.Second
 
+	// uploadCheckTimeout is for the agent to read a certificate, which waits for nobody.
+	uploadCheckTimeout = 5 * time.Second
+
 	expiresSoon = 14 * day
 )
 
@@ -237,8 +240,8 @@ func typedCertificate(r *http.Request) string {
 	return ""
 }
 
-// prepareUpload checks what the panel can check about an upload except the code. The form
-// itself says what happens.
+// prepareUpload checks everything about an upload except the code, and whether nginx takes the
+// certificate, which only the upload itself finds out. The form says what happens.
 func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	site, err := s.siteOf(r)
 	if err != nil {
@@ -255,6 +258,22 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 	}
 	if len(tab.Errors) > 0 {
 		return "", false, s.renderTLS(w, r, http.StatusUnprocessableEntity, site, "", tab)
+	}
+	upload := api.TLSUpload{Domain: site.Spec.Domain, Certificate: r.PostForm.Get("certificate"), Key: r.PostForm.Get("key")}
+	res, err := callAgentWithin[api.TLSUploaded](r.Context(), s, uploadCheckTimeout, api.OpTLSCheck, upload)
+	var reported *rpc.Error
+	refused := func(status int, notice string) (string, bool, error) {
+		s.audit(r, visitOf(r).session.Login, api.OpTLSUpload, site.Spec.Domain.String(), "refused")
+		return "", false, s.renderTLS(w, r, status, site, notice, tab)
+	}
+	switch {
+	case errors.As(err, &reported):
+		return refused(http.StatusUnprocessableEntity, "The certificate was not accepted, and nothing was changed. Your code was not used. "+sentence(errors.New(reported.Message)))
+	case err != nil:
+		return "", false, s.renderTLS(w, r, http.StatusServiceUnavailable, site, "The server agent did not answer, so the certificate could not be checked and nothing was changed. Your code was not used. Try again in a moment.", tab)
+	case res.Refusal != "":
+		tab.Errors = map[string]string{res.Field: res.Refusal}
+		return refused(http.StatusUnprocessableEntity, "")
 	}
 	return "This uploads a certificate for " + site.Spec.Domain.String() + ".", true, nil
 }
