@@ -125,8 +125,8 @@ func (a *Agent) untouched(f file) (bool, error) {
 var (
 	openFiles = "# Each connection takes one, so no process can hold all ports that the kernel gives away by\n" +
 		"# itself. ssh-session.sh has the same number.\nLimitNOFILE=1024:16384\n"
-	jailNote     = regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n# back in:.*\n`)
-	jailPort     = regexp.MustCompile(`(?m)^port = .*$`)
+	jailNote = regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n# back in:.*\n`)
+	jailPort = regexp.MustCompile(`(?m)^port = .*$`)
 )
 
 // earlier returns what the version before there were records has written in the place of f, as

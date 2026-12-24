@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +32,9 @@ const (
 
 	jailsMarker = "fail2ban"
 )
+
+// sshJailPorts finds the ports of the jail of SSH, which is the first one.
+var sshJailPorts = regexp.MustCompile(`(?m)^port = ([0-9,]+)$`)
 
 // JailFiles returns the files of fail2ban by their paths, given the ports of SSH.
 func JailFiles(sshPorts []int) map[string][]byte {
@@ -62,8 +68,23 @@ func (a *Agent) jailFiles(ctx context.Context) ([]file, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the ports of SSH for fail2ban are not known: %w", err)
 	}
+	// The setup also asks the running sshd, which can still have the port from before. So those
+	// that are there stay, until the setup looks again.
+	ports := conf.Ports()
+	present, err := os.ReadFile(a.at(jailConf))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if m := sshJailPorts.FindSubmatch(present); m != nil {
+		for port := range strings.SplitSeq(string(m[1]), ",") {
+			if n, err := strconv.Atoi(port); err == nil && port != PanelPort {
+				ports = append(ports, n)
+			}
+		}
+	}
+	slices.Sort(ports)
 	var files []file
-	contents := JailFiles(conf.Ports())
+	contents := JailFiles(slices.Compact(ports))
 	for _, path := range slices.Sorted(maps.Keys(contents)) {
 		files = append(files, file{path: path, data: contents[path], mode: 0o644})
 	}

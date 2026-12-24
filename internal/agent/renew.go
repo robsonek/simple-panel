@@ -29,6 +29,8 @@ import (
 const (
 	mariadbDropIn = unitDir + "/mariadb.service.d/simple-panel.conf"
 
+	mariadbMarker = "mariadb"
+
 	// renewAgain is how long the agent waits after a failure, which doubles up to renewSlowly.
 	renewAgain  = 5 * time.Minute
 	renewSlowly = 6 * time.Hour
@@ -134,11 +136,16 @@ func (a *Agent) renewMariaDB(ctx context.Context) error {
 	if err != nil || len(files) == 0 {
 		return err
 	}
-	// The running MariaDB has to get this as well.
-	if err := a.raiseConnections(ctx); err != nil {
+	// The running MariaDB has to get this as well. Only a file from before there were records
+	// can lack it without somebody having taken it out.
+	if known, err := a.hashesOf(MariaDBConf); err != nil {
 		return err
+	} else if len(known) == 0 {
+		if err := a.raiseConnections(ctx); err != nil {
+			return err
+		}
 	}
-	c, err := a.newChange("mariadb", files...)
+	c, err := a.newChange(mariadbMarker, files...)
 	if err == nil {
 		err = c.leave(ctx)
 	}
@@ -222,6 +229,13 @@ func (a *Agent) renewNginx(ctx context.Context) (changed bool, err error) {
 	if err != nil {
 		return false, err
 	}
+	if conf := base[slices.IndexFunc(base, func(f file) bool { return f.path == nginxConf })]; len(presentResolvers(conf.data)) == 0 {
+		if lost, err := a.lostProxies(nil); err != nil {
+			slog.Error("cannot tell whether proxies need a name server", "error", err)
+		} else if len(lost) > 0 {
+			slog.Error("nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work", "sites", lost)
+		}
+	}
 	sites, err := a.staleHosts()
 	if err != nil {
 		return false, err
@@ -253,11 +267,6 @@ func (a *Agent) nginxServerFiles() ([]file, error) {
 		if resolvers, err = a.resolvers(); err != nil {
 			return nil, err
 		}
-	}
-	if lost, err := a.lostProxies(resolvers); err != nil {
-		slog.Error("cannot tell whether proxies need a name server", "error", err)
-	} else if len(lost) > 0 {
-		slog.Error("nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work", "sites", lost)
 	}
 	return append(a.nginxBaseFiles(resolvers), panelVhostFile(setup)), nil
 }
@@ -293,8 +302,8 @@ func (a *Agent) changeNginxServer(ctx context.Context, files []file) (changed bo
 // staleHosts returns the virtual hosts of sites that are still those of an earlier version, as
 // they should be now. Sites that are in the middle of something are left out.
 //
-// One that somebody has changed by hand stays, except for the limits of a version before there
-// were records, see withPresentLimits.
+// One that somebody has changed by hand stays. Only one from before there were records gets the
+// present limits, see withPresentLimits.
 func (a *Agent) staleHosts() ([]file, error) {
 	var files []file
 	var errs []error
@@ -318,7 +327,7 @@ func (a *Agent) staleHosts() ([]file, error) {
 		}
 		if slices.Contains(known, hashOf(present)) {
 			files = append(files, f)
-		} else if limited := withPresentLimits(present); !bytes.Equal(limited, present) {
+		} else if limited := withPresentLimits(present); len(known) == 0 && !bytes.Equal(limited, present) {
 			files = append(files, file{path: f.path, data: limited, mode: 0o644, byHand: true})
 		}
 	})
@@ -504,6 +513,14 @@ func (a *Agent) listFiles(ctx context.Context, _ struct{}, _ rpc.Progress) (api.
 	if err != nil {
 		return list, rpc.Failed("the files of the panel cannot be compared: "+plain(err), err)
 	}
+	stale := false // something is still to be done, by itself
+	for _, marker := range []string{nginxMarker, jailsMarker, mariadbMarker, rotationMarker} {
+		if kind, err := a.unfinished(marker); err != nil {
+			return list, err
+		} else if kind != "" {
+			stale = true
+		}
+	}
 	for _, f := range files {
 		if wrong, err := a.check(f); err != nil {
 			return list, err
@@ -517,13 +534,21 @@ func (a *Agent) listFiles(ctx context.Context, _ struct{}, _ rpc.Progress) (api.
 		if !same {
 			list.Changed = append(list.Changed, f.path)
 		}
+		stale = stale || same
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.renewal != nil {
-		list.Problems = slices.Clone(a.renewal.Problems)
-		for _, domain := range slices.SortedFunc(maps.Keys(a.renewal.Sites), func(x, y ident.Domain) int { return strings.Compare(x.String(), y.String()) }) {
-			list.Problems = append(list.Problems, domain.String()+": "+a.renewal.Sites[domain])
+	last := a.renewal // nobody changes one that is there
+	a.mu.Unlock()
+	if last == nil {
+		return list, nil
+	}
+	// The next attempt can be hours away. What somebody has solved meanwhile is no problem.
+	if stale {
+		list.Problems = slices.Clone(last.Problems)
+	}
+	for _, domain := range slices.SortedFunc(maps.Keys(last.Sites), func(x, y ident.Domain) int { return strings.Compare(x.String(), y.String()) }) {
+		if due, err := a.staleSite(ctx, domain); err != nil || due {
+			list.Problems = append(list.Problems, domain.String()+": "+last.Sites[domain])
 		}
 	}
 	return list, nil

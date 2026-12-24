@@ -339,8 +339,10 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.followCron(ctx, spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
 	}
-	if err := a.remove(repairPath(spec.Domain)); err != nil {
-		return struct{}{}, err
+	for _, path := range []string{repairPath(spec.Domain), markerPath(renewMarker(spec.Domain))} {
+		if err := a.remove(path); err != nil {
+			return struct{}{}, err
+		}
 	}
 	a.repeatCertificates(ctx, spec)
 	return struct{}{}, nil

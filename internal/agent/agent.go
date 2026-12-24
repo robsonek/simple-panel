@@ -342,11 +342,17 @@ func (a *Agent) writeFile(f file) error {
 
 // remove deletes a file. It is not an error if there is none.
 func (a *Agent) remove(path string) error {
-	err := os.Remove(a.at(path))
-	if errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(a.at(path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if !fromTemplate(path) {
 		return nil
 	}
-	return err
+	// Afterwards, or somebody would seem to have changed a file that is still there.
+	if err := os.Remove(a.at(writtenPath(path))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // systemctl runs systemctl, which must succeed.

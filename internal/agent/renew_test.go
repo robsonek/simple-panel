@@ -133,8 +133,29 @@ func TestOneSiteThatFailsKeepsItsFiles(t *testing.T) {
 		t.Errorf("drift %q", drift)
 	}
 	clear(s.fail)
+	// Somebody solves it before the next try.
+	if s.apply(shop); len(s.listed().Problems) > 0 {
+		t.Errorf("an old problem is still shown: %q", s.listed().Problems)
+	}
+	s.outdate(pools[0])
 	if !s.RenewFiles(t.Context()) || len(s.listed().Problems) > 0 || s.read(pools[0]) == before[pools[0]] {
 		t.Error("the next try")
+	}
+	// Nothing is left of the records of a deleted site.
+	if err := s.delete(shop); err != nil {
+		t.Fatal(err)
+	}
+	if known, err := s.hashesOf(pools[0]); err != nil || len(known) > 0 {
+		t.Errorf("records of a deleted file: %q, %v", known, err)
+	}
+}
+
+// sshd can still listen at the port from before, which only the setup looks at.
+func TestTheJailOfSSHKeepsItsPorts(t *testing.T) {
+	s := installed(t)
+	s.writeAsPanel(jailConf, string(JailFiles([]int{22, 222, 2222})[jailConf])+"# earlier\n")
+	if !s.RenewFiles(t.Context()) || s.read(jailConf) != string(JailFiles([]int{22, 222, 2222})[jailConf]) {
+		t.Errorf("%s", s.read(jailConf))
 	}
 }
 
