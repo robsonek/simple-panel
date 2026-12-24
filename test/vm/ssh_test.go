@@ -1221,7 +1221,10 @@ func checkAccountIsClosed(t *testing.T, ola visitorOf) {
 			cmd.Process.Kill()
 		}
 	}
-	for i, tt := range []struct{ name, pam string }{{"with PAM", "UsePAM yes\n"}, {"without PAM", "UsePAM no\n"}} {
+	// Without PAM, sshd takes the "!" of an account without a password for a lock and lets nobody
+	// in. Whoever runs it that way has "*" there.
+	for i, tt := range []struct{ name, pam, password string }{{"with PAM", "UsePAM yes\n", "!"}, {"without PAM", "UsePAM no\n", "*"}} {
+		output(t, "/usr/sbin/usermod", "--password", tt.password, c.User.String())
 		// sshd takes what is in ~/.ssh and starts no sandbox.
 		if err := os.WriteFile(off, []byte(tt.pam), 0o644); err != nil {
 			t.Fatal(err)
