@@ -1293,7 +1293,11 @@ func TestSetupFirewallRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		done := make(chan struct{})
-		go func() { defer close(done); applyFirewall(t, app, some, game) }()
+		go func() {
+			defer close(done)
+			// Alone, or the agent is killed while applyFirewall asks for the rules that are there.
+			call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Rules: []api.FirewallRule{app, some, game}, Remove: []api.FirewallRule{}})
+		}()
 		time.Sleep(delay)
 		output(t, "/usr/bin/systemctl", "kill", "--kill-whom=all", "--signal=KILL", agentUnit)
 		<-done
