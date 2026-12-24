@@ -1109,6 +1109,7 @@ func TestDisasterRecovery(t *testing.T) {
 	resticS3(t, key, "rewrite", "--forget", "--new-time", past.Format(time.DateTime))
 	resticS3(t, key, "rewrite", "--forget", "--new-time", past.Add(time.Hour).Format(time.DateTime), "--tag", "reason=deletion")
 	// It was lost in the middle of a prune.
+	output(t, "/usr/bin/mkdir", "-p", s3Locks) // the S3 server removes empty directories
 	output(t, "/usr/bin/cp", "-a", "/root/lock", s3Locks+"/"+filepath.Base(lock))
 
 	output(t, "/usr/bin/systemctl", "stop", "sp-test-s3.service")
