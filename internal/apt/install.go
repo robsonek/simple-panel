@@ -243,8 +243,8 @@ func newWaiter(p rpc.Progress) *waiter {
 // the two contexts. An installation never removes other packages: with "-y", apt would do
 // that without asking, whatever they are.
 func (w *waiter) aptGet(ctx, run context.Context, r sysrun.Runner, out *progressLines, args ...string) (sysrun.Result, error) {
-	if args[0] == "install" {
-		args = slices.Insert(slices.Clone(args), 1, "--no-remove")
+	if args[0] == "install" || args[0] == fixBroken[0] {
+		args = noRemove(args)
 	}
 	cmd := sysrun.Cmd{
 		Path: aptGet,

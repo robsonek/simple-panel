@@ -70,6 +70,8 @@
     {{if .Busy}}<p><strong>Packages are being installed or removed right now.</strong> This list is about to change.</p>{{end}}
     <p>{{if .Refreshed.IsZero}}The server has not looked for updates yet.{{else}}The server last looked for updates at {{template "time" .Refreshed}}. It does that every 6 hours, and before an installation.{{end}}{{if .Problems}} The last try, at {{template "time" .Tried}}, did not succeed completely, see above.{{end}}</p>
     {{if .Unknown}}
+    {{- else if .Unmet -}}
+    <p>What else is pending is only known once the installation below is finished.</p>
     {{- else if $view.Groups -}}
     <ul class="entries">
       {{range $view.Groups -}}
@@ -92,10 +94,16 @@
     {{- else -}}
     <p>Nothing is waiting to be installed.</p>
     {{- end}}
-    {{if .Unfinished -}}
+    {{if or .Unfinished .Unmet -}}
     <form class="mb-3" method="post" action="/server/updates/install">
       <input type="hidden" name="finish" value="yes">
+      <input type="hidden" name="list" value="{{$view.Repair}}">
+      {{if .Repair -}}
+      <p>This finishes the installation that was cut off. That needs these, and installs nothing else:</p>
+      <ul class="drift mb-3">{{range .Repair}}<li>{{.Name}}: {{if .From}}{{.From}} → {{.To}}{{else}}{{.To}}, new{{end}}</li>{{end}}</ul>
+      {{- else -}}
       <p>This finishes what is only half installed. It installs no update.</p>
+      {{- end}}
       <button class="btn">Finish the installation</button>
     </form>
     {{- end}}

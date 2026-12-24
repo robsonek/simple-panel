@@ -48,7 +48,7 @@ func TestWhichUpdatesCanWait(t *testing.T) {
 func TestUpdatesInstallCheck(t *testing.T) {
 	const id = "ABCDEFGHIJKLMNOPQRSTUVWX23"
 	listed := []Update{{Name: "nginx", From: "1", To: "2", Source: SourceNginx}}
-	for _, r := range []UpdatesInstall{{id, []string{SourceSecurity, SourceNginx}, listed}, {ID: id}} {
+	for _, r := range []UpdatesInstall{{id, []string{SourceSecurity, SourceNginx}, listed}, {ID: id}, {ID: id, Listed: listed}} {
 		if err := r.Check(); err != nil {
 			t.Error(err)
 		}
@@ -58,7 +58,6 @@ func TestUpdatesInstallCheck(t *testing.T) {
 		"a path as ID":    {"../../../../etc/passwd", []string{SourceNginx}, listed},
 		"a long ID":       {strings.Repeat("A", 65), []string{SourceNginx}, listed},
 		"no list":         {id, []string{SourceNginx}, nil},
-		"only a list":     {id, nil, listed},
 		"unknown":         {id, []string{"--force-yes"}, listed},
 		"twice":           {id, []string{SourceNginx, SourceNginx}, listed},
 		"one of them bad": {id, slices.Concat(ManualSources, []string{"x"}), listed},

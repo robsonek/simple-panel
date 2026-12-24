@@ -315,8 +315,14 @@ func (h *health) aboutUpdates(now time.Time) {
 		if script.Waits != "" {
 			text += "It waits for: " + script.Waits + "\n"
 		}
-		h.warn(warning{Kind: "warning", Path: "/server", Section: updatesSection, Title: title, Command: "sudo kill " + script.PID,
-			Text: text + "Until it ends, nothing else can be installed, not even security updates. The installation then fails if somebody ends it, and the page of the server can finish that. If it hangs, end it on the server:"})
+		w := warning{Kind: "warning", Path: "/server", Section: updatesSection, Title: title, Text: text + "Until it ends, nothing else can be installed, not even security updates. "}
+		if script.PID == "" {
+			w.Text += "Do not end dpkg itself: that leaves packages half installed. The log on the server may say more: /var/log/dpkg.log"
+		} else {
+			w.Text += "The installation then fails if somebody ends it, and the page of the server can finish that. If it hangs, end it on the server:"
+			w.Command = "sudo kill " + script.PID
+		}
+		h.warn(w)
 	}
 	for _, source := range u.Sources {
 		name := originName(source.Name)
@@ -355,6 +361,8 @@ func (h *health) aboutUpdates(now time.Time) {
 	}
 	if len(u.Unfinished) > 0 {
 		add("danger", "Packages are only half installed", strings.Join(u.Unfinished, ", ")+". Whatever needs them may not work. The page of the server can finish that.")
+	} else if u.Unmet {
+		add("danger", "The versions of some packages do not go together", "An installation was cut off between packages that need each other. Until that is finished, nothing else can be installed, not even security updates. The page of the server can finish it.")
 	}
 	if last := u.Last; last != nil && !last.Running {
 		if last.Ended.IsZero() {

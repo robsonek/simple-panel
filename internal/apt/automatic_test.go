@@ -89,6 +89,18 @@ func TestPackagesThatTheOwnerKeepsFromUpdates(t *testing.T) {
 	}
 }
 
+func TestWhatTheOwnerLeavesOut(t *testing.T) {
+	own := Automatic{Blacklist: append(slices.Clone(Sury.Unversioned), "linux-", "(?!x)bad", "libc6$")}
+	only := Automatic{Only: []string{"nginx"}}
+	for name, want := range map[string][2]bool{
+		"linux-image-6.12": {true, true}, "libc6:armhf": {true, true}, "libc6-dev": {false, true}, "own-linux-x": {false, true}, "nginx-module": {false, false}, "php": {false, true},
+	} {
+		if got := [2]bool{own.LeavesOut(name), only.LeavesOut(name)}; got != want {
+			t.Errorf("%s: %v, want %v", name, got, want)
+		}
+	}
+}
+
 func TestManualModeLeavesOneRepositoryOut(t *testing.T) {
 	got := string(RenderAutomatic(Upstream, []string{"sury", "nginx"}))
 	if strings.Contains(got, "origin=nginx") || strings.Contains(got, "origin=deb.sury.org") || !strings.Contains(got, "origin=MariaDB") {

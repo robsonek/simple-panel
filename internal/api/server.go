@@ -167,8 +167,13 @@ type UpdatesList struct {
 	// Kept are packages with an update that is not installed, because somebody holds the
 	// package or because others would have to be removed for it.
 	Kept []string
-	// Unfinished are packages that dpkg has only partly. OpUpdatesInstall finishes them.
+	// Unfinished are packages that dpkg has only partly, and Unmet says that the versions of
+	// installed packages do not go together. Both come from an installation that was cut off, and
+	// as long as there is an Unmet, Pending is not known and nothing else can be installed.
+	// OpUpdatesInstall finishes it, for which it needs Repair.
 	Unfinished []string
+	Unmet      bool
+	Repair     []Update
 	// Busy: packages are being installed or removed right now, so the rest is about to change.
 	Busy bool
 	// Script is what these packages run right now, or nil if that is not known.
@@ -186,8 +191,9 @@ type UpdatesList struct {
 	// Days are those to which the owner has limited that, and Only patterns of the only packages
 	// that he has it done for, in files of his own.
 	Days, Only []string
-	// Overdue are security updates of Debian that have been pending for longer than OverdueAfter,
-	// although they are to be installed every day. OverdueSince is when the first one came.
+	// Overdue are security updates of Debian that should have been installed by themselves long
+	// ago, see OverdueAfter, also by what the owner has set. OverdueSince is when the first one
+	// came.
 	Overdue      []string
 	OverdueSince time.Time
 	// Left are patterns of packages that the owner has left out in files of his own.
@@ -196,8 +202,12 @@ type UpdatesList struct {
 	Last *UpdatesRun // the last installation from the panel
 }
 
-// OverdueAfter is how long a security update of Debian can be pending without anything being wrong.
-const OverdueAfter = 3 * 24 * time.Hour
+// OverdueAfter is how long a security update of Debian can be pending without anything being wrong,
+// and OverdueAfterDays the same if the owner has them installed only on some days of the week.
+const (
+	OverdueAfter     = 3 * 24 * time.Hour
+	OverdueAfterDays = 8 * 24 * time.Hour
+)
 
 // PackageScript is a script of a package, or dpkg itself. As long as it does not end, nobody can
 // install anything.
@@ -205,7 +215,7 @@ type PackageScript struct {
 	Package string // "" if that is not known
 	Command string
 	Waits   string // the command that it waits for, or ""
-	PID     string
+	PID     string // "" if this is dpkg itself, which nobody should end
 	Since   time.Time
 }
 
@@ -244,14 +254,14 @@ type UpdatesRun struct {
 }
 
 // UpdatesInstall asks for the installation of those updates that somebody has seen. Without
-// Sources it only finishes what dpkg has begun, see UpdatesList.Unfinished.
+// Sources it only finishes what was cut off, see UpdatesList.Unfinished.
 type UpdatesInstall struct {
 	// ID tells one installation from another, see GoingOn.
 	ID string
 	// Sources are those whose updates are installed.
 	Sources []string
-	// Listed are all updates that were on the page. Whatever is pending since then is not
-	// installed.
+	// Listed are all updates that were on the page, or without Sources the UpdatesList.Repair.
+	// Whatever else is pending or needed since then is not installed.
 	Listed []Update
 }
 
@@ -265,7 +275,7 @@ func (r UpdatesInstall) Check() error {
 			return errors.New("the ID of the installation has other characters than letters and digits")
 		}
 	}
-	if (len(r.Sources) == 0) != (len(r.Listed) == 0) {
+	if len(r.Sources) > 0 && len(r.Listed) == 0 {
 		return errors.New("it is missing what is to be updated")
 	}
 	for i, source := range r.Sources {

@@ -154,6 +154,10 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"a script that hangs", func(p *serverPanel, _ store.Site) {
 			p.updates.Busy, p.updates.Script = true, &api.PackageScript{Package: "mariadb-server", Command: "sh mariadb-server.postinst", Waits: "systemctl start mariadb", PID: "4711", Since: p.time.Add(-2 * time.Hour)}
 		}, "/server", []string{"script of the package mariadb-server has been running", "sh mariadb-server.postinst", "systemctl start mariadb", "sudo kill 4711"}},
+		{"dpkg that hangs", func(p *serverPanel, _ store.Site) {
+			p.updates.Busy, p.updates.Script = true, &api.PackageScript{Command: "/usr/bin/dpkg --unpack x.deb", Since: p.time.Add(-2 * time.Hour)}
+		}, "/server", []string{"Work on packages has been going on since", "Do not end dpkg itself"}},
+		{"versions that do not go together", func(p *serverPanel, _ store.Site) { p.updates.Unmet = true }, "/server", []string{"versions of some packages do not go together"}},
 		{"everything is off", func(p *serverPanel, _ store.Site) { p.updates.Off = []string{"apt-daily-upgrade.timer does not run"} }, "/server", []string{"No updates are installed by themselves", "apt-daily-upgrade.timer"}},
 		{"a repository without a signature", func(p *serverPanel, _ store.Site) {
 			p.updates.Problems = []api.SourceProblem{{Source: "sury", Message: "Missing key"}}

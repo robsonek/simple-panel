@@ -166,6 +166,7 @@ type machineView struct {
 	Groups   []updateGroup
 	All      []string // the sources of all groups
 	List     string   // see listOf
+	Repair   string   // the same for what a repair needs
 	Jobs     []store.Job
 	Wait     string // see waitForServer
 	Notice   string
@@ -195,7 +196,7 @@ func (s *server) renderServer(w http.ResponseWriter, r *http.Request, status int
 		view.All = append(view.All, group.Source)
 	}
 	if h.Updates != nil {
-		view.List = listOf(h.Updates.Pending)
+		view.List, view.Repair = listOf(h.Updates.Pending), listOf(h.Updates.Repair)
 	}
 	if h.Server != nil {
 		view.Uptime = uptime(h.Server.Started, s.now())
@@ -286,17 +287,18 @@ func (s *server) installUpdates(w http.ResponseWriter, r *http.Request) error {
 	if len(pending) > 0 {
 		return s.renderServer(w, r, http.StatusConflict, "Updates are being installed already. Try again once that has ended.")
 	}
-	if len(req.Sources) > 0 {
-		now, err := callAgent[api.UpdatesList](r.Context(), s, api.OpUpdatesList, struct{}{})
-		switch {
-		case err != nil:
-			return s.renderServer(w, r, http.StatusServiceUnavailable, agentProblem(err)+" So nothing was installed.")
-		case now.Unknown != "":
-			return s.renderServer(w, r, http.StatusServiceUnavailable, "It is not known right now which updates are pending, so nothing was installed. Try again in a moment.")
-		case len(now.Pending) == 0 || listOf(now.Pending) != r.PostForm.Get("list"):
-			return s.renderServer(w, r, http.StatusConflict, "The list of updates has changed since you have opened this page, so nothing was installed. Look at it again.")
-		}
-		req.Listed = now.Pending
+	// Nobody installs what the page has not shown.
+	now, err := callAgent[api.UpdatesList](r.Context(), s, api.OpUpdatesList, struct{}{})
+	switch req.Listed = now.Pending; {
+	case err != nil:
+		return s.renderServer(w, r, http.StatusServiceUnavailable, agentProblem(err)+" So nothing was installed.")
+	case len(req.Sources) == 0:
+		req.Listed = now.Repair
+	case now.Unknown != "":
+		return s.renderServer(w, r, http.StatusServiceUnavailable, "It is not known right now which updates are pending, so nothing was installed. Try again in a moment.")
+	}
+	if listOf(req.Listed) != r.PostForm.Get("list") || len(req.Sources) > 0 && len(req.Listed) == 0 {
+		return s.renderServer(w, r, http.StatusConflict, "The list of updates has changed since you have opened this page, so nothing was installed. Look at it again.")
 	}
 	return s.startJob(w, r, api.OpUpdatesInstall, req, title)
 }

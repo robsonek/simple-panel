@@ -68,8 +68,11 @@ func TestFindPending(t *testing.T) {
 	var calls []string
 	run := &sysruntest.Fake{Handle: func(c sysruntest.Call) (sysrun.Result, error) {
 		calls = append(calls, c.Path+" "+strings.Join(c.Args, " "))
-		if c.Path == aptCache {
+		switch c.Path {
+		case aptCache:
 			return answer(policy)
+		case dpkgQuery:
+			return answer("installed nginx\n")
 		}
 		return answer(simulated)
 	}}
@@ -93,13 +96,16 @@ func TestFindPending(t *testing.T) {
 	if !slices.Equal(p.Kept, []string{"sudo", "tar"}) {
 		t.Errorf("kept %q", p.Kept)
 	}
-	if !strings.Contains(calls[0], " -s ") || !strings.Contains(calls[0], "Debug::NoLocking=true") || !strings.HasPrefix(calls[1], aptCache+" policy -- nginx dbus ") {
+	if !strings.Contains(calls[1], " -s ") || !strings.Contains(calls[1], "Debug::NoLocking=true") || !strings.HasPrefix(calls[2], aptCache+" policy -- nginx dbus ") {
 		t.Errorf("ran %q", calls)
 	}
 }
 
 func TestNothingIsPending(t *testing.T) {
 	run := &sysruntest.Fake{Handle: func(c sysruntest.Call) (sysrun.Result, error) {
+		if c.Path == dpkgQuery {
+			return answer("")
+		}
 		if c.Path != aptGet {
 			t.Errorf("ran %s", c.Path)
 		}
@@ -114,6 +120,9 @@ func TestNothingIsPending(t *testing.T) {
 func TestStrangeNamesAreRefused(t *testing.T) {
 	for _, line := range []string{"Inst --force [1] (2 Debian:13/stable [all])", "Inst a/b [1] (2 x [all])", "Inst abc [1] (-o x [all])", "Inst abc- [1] (2 x [all])"} {
 		run := &sysruntest.Fake{Handle: func(c sysruntest.Call) (sysrun.Result, error) {
+			if c.Path == dpkgQuery {
+				return answer("")
+			}
 			if c.Path != aptGet {
 				t.Errorf("%s: ran %s", line, c.Path)
 			}
@@ -335,25 +344,158 @@ func TestUpgradeInstallsNothingThatWasNotListed(t *testing.T) {
 	}
 }
 
-func TestFinishUpdatesNothingElse(t *testing.T) {
-	for plan, refused := range map[string]bool{
-		"Inst broken [1] (1 x [all])\n":                                      false,
-		"Inst broken:armhf [1] (2 x [armhf])\nInst needed (1 x [all])\n":     false,
-		"Inst broken [1] (2 x [all])\nInst mariadb-server [1] (2 x [all])\n": true,
-	} {
-		s := newSystem(t)
-		installed := false
-		s.apt = func(args []string) (sysrun.Result, error) {
-			if args[0] == "-s" {
-				return answer(plan)
+// cutOff is a server on which an installation was cut off between sp-a and sp-b, which need each
+// other in the same version. It answers like apt 3.0 and dpkg of Debian 13 do.
+type cutOff struct {
+	*system
+	a, b   string   // versions
+	half   []string // packages that are only half installed
+	newest string
+	broken string   // the postinst of this one always fails
+	ran    []string // what has changed something
+}
+
+func newCutOff(t *testing.T, a, b string, half ...string) *cutOff {
+	s := &cutOff{system: newSystem(t), a: a, b: b, half: half, newest: "2"}
+	const refused = "E: Unmet dependencies. Try 'apt --fix-broken install' with no packages (or specify a solution).\n"
+	s.fake.Handle = func(c sysruntest.Call) (sysrun.Result, error) {
+		line := strings.Join(c.Args, " ")
+		switch c.Path {
+		case dpkgQuery:
+			var out strings.Builder
+			for _, name := range []string{"sp-a", "sp-b"} {
+				state := "installed"
+				if slices.Contains(s.half, name) {
+					state = "unpacked"
+				}
+				fmt.Fprintln(&out, state, name)
 			}
-			installed = true
+			return answer(out.String())
+		case dpkg:
+			s.ran = append(s.ran, "configure")
+			if s.a != s.b {
+				return exit(1, "dependency problems prevent configuration of sp-a")
+			}
 			return sysrun.Result{}, nil
+		case aptCache:
+			return answer("sp-b:\n  Version table:\n     2 500\n        500 https://nginx.org/packages/mainline/debian trixie/nginx arm64 Packages\n")
+		case aptGet:
+			if !strings.Contains(line, "--no-remove") && !strings.Contains(line, "upgrade") && !strings.HasSuffix(line, "check") {
+				t.Errorf("this could remove something: %s", line)
+			}
+			fix := strings.Contains(line, "--fix-broken") && !strings.Contains(line, " -- ")
+			if s.a != s.b && !fix {
+				return exit(100, refused)
+			}
+			var plan []string
+			switch {
+			case fix && s.a != s.b, strings.Contains(line, "--reinstall"):
+				for _, p := range [][2]string{{"sp-a", s.a}, {"sp-b", s.b}} {
+					if p[1] != s.newest || strings.HasSuffix(line, " "+p[0]) {
+						plan = append(plan, fmt.Sprintf("Inst %s [%s] (%s x [all])", p[0], p[1], s.newest))
+					}
+				}
+			case strings.Contains(line, "upgrade"):
+				plan = []string{"Inst other [1] (2 x [all])"}
+			}
+			if c.Args[0] != "-s" {
+				s.ran = append(s.ran, line)
+				s.a, s.b, s.half = s.newest, s.newest, nil
+				if s.broken != "" {
+					s.half = []string{s.broken}
+				}
+			}
+			return answer(strings.Join(plan, "\n") + "\n")
 		}
-		err := Finish(t.Context(), s.fake, nil, "broken")
+		t.Errorf("ran %s", c.Path)
+		return sysrun.Result{}, nil
+	}
+	return s
+}
+
+func TestFinishAfterACutBetweenTwoPackages(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		a, b   string
+		half   []string
+		newest string
+		listed []Update
+		more   string // that nobody has listed
+		step   string // the command that finishes it
+	}{
+		{"one is unpacked, the other listed", "2", "1", []string{"sp-a"}, "2", []Update{{Name: "sp-b", To: "2"}}, "", "--fix-broken"},
+		{"the other is not listed", "2", "1", []string{"sp-a"}, "2", nil, "sp-b", ""},
+		{"another version is listed", "2", "1", []string{"sp-a"}, "3", []Update{{Name: "sp-b", To: "2"}}, "sp-b", ""},
+		{"both are half installed", "2", "1", []string{"sp-a", "sp-b"}, "2", nil, "", "--fix-broken"},
+		{"none is half installed", "2", "1", nil, "2", []Update{{Name: "sp-b", To: "2"}}, "", "--fix-broken"},
+		{"none is half installed, and none listed", "2", "1", nil, "2", nil, "sp-b", ""},
+		{"cut off while the first was unpacked", "1", "1", []string{"sp-a"}, "2", []Update{{Name: "sp-b", To: "2"}}, "", "--reinstall"},
+		{"and the other is not listed", "1", "1", []string{"sp-a"}, "2", nil, "sp-b", ""},
+		{"its postinst fails", "2", "2", []string{"sp-a"}, "2", nil, "", "--reinstall"},
+	} {
+		s := newCutOff(t, tt.a, tt.b, tt.half...)
+		s.newest = tt.newest
+		err := Finish(t.Context(), s.fake, nil, tt.listed)
 		var more *MoreNeededError
-		if errors.As(err, &more) != refused || installed == refused || refused && more.Updates[0].Name != "mariadb-server" {
-			t.Errorf("%s: %v, installed: %v", plan, err, installed)
+		if errors.As(err, &more); tt.more != "" {
+			if more == nil || len(more.Updates) != 1 || more.Updates[0].Name != tt.more || len(s.ran) != 1 {
+				t.Errorf("%s: %v, ran %q", tt.name, err, s.ran)
+			}
+			continue
+		}
+		if err != nil || len(s.ran) != 2 || s.ran[0] != "configure" || !strings.Contains(s.ran[1], tt.step) || !strings.Contains(s.ran[1], "--force-confold") {
+			t.Errorf("%s: %v, ran %q", tt.name, err, s.ran)
+		}
+	}
+	s := newCutOff(t, "2", "2", "sp-a")
+	s.broken = "sp-a"
+	if err := Finish(t.Context(), s.fake, nil, nil); err == nil || !strings.Contains(err.Error(), "still only half installed: sp-a") {
+		t.Errorf("%v", err)
+	}
+}
+
+// The page has to say what comes with the repair, and also has to have one if apt refuses
+// everything else.
+func TestPendingSaysWhatARepairNeeds(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		a, b  string
+		half  []string
+		unmet bool
+		want  []Update
+	}{
+		{"nothing is wrong", "1", "1", nil, false, nil},
+		{"one is unpacked", "2", "1", []string{"sp-a"}, true, []Update{{"sp-b", "1", "2", "nginx"}}},
+		{"none is half installed", "2", "1", nil, true, []Update{{"sp-b", "1", "2", "nginx"}}},
+		{"only its postinst", "2", "2", []string{"sp-a"}, false, nil},
+	} {
+		s := newCutOff(t, tt.a, tt.b, tt.half...)
+		p, err := FindPending(t.Context(), s.fake, Upstream)
+		if err != nil || p.Unmet != tt.unmet || !slices.Equal(p.Repair, tt.want) || (len(p.Updates) == 1) == tt.unmet || len(s.ran) > 0 {
+			t.Errorf("%s: %+v, %v, ran %q", tt.name, p, err, s.ran)
+		}
+		if got, err := Unmet(t.Context(), s.fake); err != nil || got != tt.unmet {
+			t.Errorf("%s: unmet %v, %v", tt.name, got, err)
+		}
+	}
+}
+
+// Something would have to be removed: the panel does not do that, and says what.
+func TestARepairThatWouldRemoveSomething(t *testing.T) {
+	s := newCutOff(t, "2", "1", "sp-a")
+	handle := s.fake.Handle
+	s.fake.Handle = func(c sysruntest.Call) (sysrun.Result, error) {
+		if !slices.Contains(c.Args, "--fix-broken") {
+			return handle(c)
+		}
+		res, err := exit(100, "E: Packages need to be removed but remove is disabled.")
+		res.Stdout = "The following packages will be REMOVED:\n  own-tool\n"
+		return res, err
+	}
+	_, pending := FindPending(t.Context(), s.fake, nil)
+	for name, err := range map[string]error{"finish": Finish(t.Context(), s.fake, nil, nil), "pending": pending} {
+		if err == nil || !strings.Contains(err.Error(), "apt would remove own-tool") {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
@@ -364,7 +506,7 @@ func TestNoErrorHasAPassword(t *testing.T) {
 	s.apt = func([]string) (sysrun.Result, error) { return exit(100, stderr) }
 	_, pending := FindPending(t.Context(), s.fake, nil)
 	s.states = map[string]string{"nginx": "unpacked"}
-	for name, err := range map[string]error{"pending": pending, "install": Install(t.Context(), s.fake, nil, "nginx"), "finish": Finish(t.Context(), s.fake, nil, "nginx")} {
+	for name, err := range map[string]error{"pending": pending, "install": Install(t.Context(), s.fake, nil, "nginx"), "finish": Finish(t.Context(), s.fake, nil, nil)} {
 		var exit *sysrun.ExitError
 		if err == nil || !errors.As(err, &exit) || strings.Contains(err.Error()+s.log.String(), "cret") || !strings.Contains(err.Error(), "http://tools.example/@scope") {
 			t.Errorf("%s: %v", name, err)
