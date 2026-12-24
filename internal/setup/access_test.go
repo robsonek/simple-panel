@@ -105,6 +105,13 @@ func TestResetGate(t *testing.T) {
 			t.Errorf("the output lacks %q:\n%s", want, h.out)
 		}
 	}
+	h.write(jailConf, strings.ReplaceAll(h.read(jailConf), "port = 8443\n", "port = 22,8443\n")) // of an earlier version
+	if err := h.ResetGate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.out.String(), "cannot reach the panel and SSH for an hour, until \"simple-panel setup\"") {
+		t.Errorf("with the jails of an earlier version:\n%s", h.out)
+	}
 }
 
 func TestResetUser(t *testing.T) {
