@@ -166,6 +166,24 @@ func checkServices(t *testing.T, b *browser) {
 		}
 	}
 
+	// The lock is that of the commands of the backups, which are other processes.
+	hold := func(how string) (wait func() error) {
+		t.Helper()
+		cmd := exec.Command("/usr/bin/flock", "--verbose", how, "/run/simple-panel-mariadb.lock", "/usr/bin/sleep", "6")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		return cmd.Wait
+	}
+	held := hold("--shared")
+	if _, err := call[struct{}](t, api.OpServiceRestart, api.ServiceRef{Name: "mariadb"}); err == nil || !strings.Contains(err.Error(), "a backup, a restore") {
+		t.Errorf("a restart of MariaDB that something needs: %v", err)
+	}
+	if err := held(); err != nil {
+		t.Error(err)
+	}
+
 	// A file that nginx refuses keeps it from being restarted, and the server too.
 	const broken = "/etc/simple-panel/nginx/sites/zz-broken.conf"
 	if err := os.WriteFile(broken, []byte("nonsense;\n"), 0o644); err != nil {
@@ -404,40 +422,57 @@ func checkCutOffInstallation(t *testing.T, b *browser, older string) {
 
 const twoSource, twoDir = "/etc/apt/sources.list.d/sp-two.list", "/srv/sp-two"
 
-// twoPackages offers sp-a and sp-b in these versions, which need each other in the same one. The
-// unpacking of the newest sp-b takes a while.
-func twoPackages(t *testing.T, versions ...int) {
+// offered is a package of a repository of the test.
+type offered struct {
+	name    string
+	version int
+	depends string
+	preinst string // lines of it
+}
+
+// offer makes these the only packages of that repository, and has apt read its list.
+func offer(t *testing.T, packages ...offered) {
 	t.Helper()
 	if err := os.MkdirAll(twoDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	var index strings.Builder
-	for _, v := range versions {
-		for name, other := range map[string]string{"sp-a": "sp-b", "sp-b": "sp-a"} {
-			dir, deb := t.TempDir(), fmt.Sprintf("%s_%d.deb", name, v)
-			control := fmt.Sprintf("Package: %s\nVersion: %d\nArchitecture: all\nMaintainer: x <x@example.com>\nDepends: %s (= %d)\nDescription: x\n", name, v, other, v)
-			preinst := "#!/bin/sh\n"
-			if name == "sp-b" && v == 2 {
-				preinst += "[ ! -e /run/sp-two-slow ] || { rm /run/sp-two-slow; sleep 60; }\n"
-			}
-			if err := os.MkdirAll(dir+"/DEBIAN", 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := errors.Join(os.Chmod(dir, 0o755), os.WriteFile(dir+"/DEBIAN/control", []byte(control), 0o644), os.WriteFile(dir+"/DEBIAN/preinst", []byte(preinst), 0o755)); err != nil {
-				t.Fatal(err)
-			}
-			output(t, "/usr/bin/dpkg-deb", "--root-owner-group", "--build", dir, twoDir+"/"+deb)
-			data, err := os.ReadFile(twoDir + "/" + deb)
-			if err != nil {
-				t.Fatal(err)
-			}
-			fmt.Fprintf(&index, "%sFilename: ./%s\nSize: %d\nSHA256: %x\n\n", control, deb, len(data), sha256.Sum256(data))
+	for _, o := range packages {
+		dir, deb := t.TempDir(), fmt.Sprintf("%s_%d.deb", o.name, o.version)
+		control := fmt.Sprintf("Package: %s\nVersion: %d\nArchitecture: all\nMaintainer: x <x@example.com>\nDescription: x\n", o.name, o.version)
+		if o.depends != "" {
+			control += "Depends: " + o.depends + "\n"
 		}
+		if err := errors.Join(os.MkdirAll(dir+"/DEBIAN", 0o755), os.Chmod(dir, 0o755), os.WriteFile(dir+"/DEBIAN/control", []byte(control), 0o644),
+			os.WriteFile(dir+"/DEBIAN/preinst", []byte("#!/bin/sh\n"+o.preinst), 0o755)); err != nil {
+			t.Fatal(err)
+		}
+		output(t, "/usr/bin/dpkg-deb", "--root-owner-group", "--build", dir, twoDir+"/"+deb)
+		data, err := os.ReadFile(twoDir + "/" + deb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&index, "%sFilename: ./%s\nSize: %d\nSHA256: %x\n\n", control, deb, len(data), sha256.Sum256(data))
 	}
 	if err := errors.Join(os.WriteFile(twoDir+"/Packages", []byte(index.String()), 0o644), os.WriteFile(twoSource, []byte("deb [trusted=yes] file:"+twoDir+" ./\n"), 0o644)); err != nil {
 		t.Fatal(err)
 	}
 	aptGet(t, "update", "-o", "Dir::Etc::sourcelist="+twoSource, "-o", "Dir::Etc::sourceparts=-", "-o", "APT::Get::List-Cleanup=0")
+}
+
+// twoPackages offers sp-a and sp-b in these versions, which need each other in the same one. The
+// unpacking of sp-b 2 can take a while.
+func twoPackages(t *testing.T, versions ...int) {
+	t.Helper()
+	var packages []offered
+	for _, v := range versions {
+		a, b := offered{"sp-a", v, fmt.Sprintf("sp-b (= %d)", v), ""}, offered{"sp-b", v, fmt.Sprintf("sp-a (= %d)", v), ""}
+		if v == 2 {
+			b.preinst = "[ ! -e /run/sp-two-slow ] || { rm /run/sp-two-slow; sleep 60; }\n"
+		}
+		packages = append(packages, a, b)
+	}
+	offer(t, packages...)
 }
 
 // An installation is killed between two packages that need each other in the same version.
@@ -626,6 +661,26 @@ func checkRefusedReboots(t *testing.T, b *browser) {
 	refused("nginx is turned off", "sudo systemctl enable nginx.service")
 	wantPage(t, "server page", b.get(t, "/server"), "It does not start again with the server")
 	output(t, "/usr/bin/systemctl", "enable", "nginx.service")
+	// Its sessions go on, and nobody could come back.
+	output(t, "/usr/bin/systemctl", "disable", "ssh.service")
+	refused("SSH is turned off", "sudo systemctl enable ssh.service")
+	output(t, "/usr/bin/systemctl", "mask", "ssh.service")
+	refused("SSH is masked", "sudo systemctl unmask ssh.service")
+	output(t, "/usr/bin/systemctl", "unmask", "ssh.service")
+	output(t, "/usr/bin/systemctl", "enable", "ssh.service")
+	was := strings.TrimSpace(output(t, "/usr/bin/systemctl", "get-default"))
+	output(t, "/usr/bin/systemctl", "set-default", "rescue.target")
+	refused("another target", "systemctl get-default")
+	output(t, "/usr/bin/systemctl", "set-default", was)
+	network := ""
+	for _, unit := range []string{"systemd-networkd.service", "networking.service"} {
+		if property(t, unit, "ActiveState") == "active" {
+			network = unit
+		}
+	}
+	output(t, "/usr/bin/systemctl", "mask", network)
+	refused("the network is masked", "sudo systemctl unmask "+network)
+	output(t, "/usr/bin/systemctl", "unmask", network)
 	const broken = "/etc/simple-panel/nginx/sites/zz-broken.conf"
 	if err := os.WriteFile(broken, []byte("nonsense;\n"), 0o644); err != nil {
 		t.Fatal(err)
