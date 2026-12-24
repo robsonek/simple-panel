@@ -68,7 +68,8 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	return false, s.render(w, r, status, "confirm", rt.destructive, struct {
 		Action, Description, CodeError, Back string
 		Fields                               url.Values
-	}{r.URL.RequestURI(), description, message, back, r.PostForm})
+		Destroys                             bool // something that cannot be had back
+	}{r.URL.RequestURI(), description, message, back, r.PostForm, strings.HasPrefix(rt.destructive, "Delete") || strings.HasPrefix(rt.destructive, "Remove")})
 }
 
 // localPath returns path if it leads to this server, and "" otherwise.
