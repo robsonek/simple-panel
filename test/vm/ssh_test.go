@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"sync"
 	"testing"
 	"time"
@@ -136,6 +137,7 @@ func TestSiteSSH(t *testing.T) {
 	webServer(t)
 	stopDailyApt(t)
 	needSandbox(t)
+	aptGet(t, "install", "php8.3-zip") // for checkTools
 	outsideNetwork(t)
 	key, public := newKey(t, "ola")
 	other, otherPublic := newKey(t, "jan")
@@ -235,8 +237,12 @@ func TestSiteSSH(t *testing.T) {
 	checkTunnels(t, ola)
 	checkSandbox(t, ola, b)
 	helper := prepareProbes(t, a, b)
+	output(t, "/usr/bin/systemctl", "daemon-reload") // after which systemd forgets SocketBindDeny
 	checkProbes(t, "an SSH session", a, b, helper, func(command string) string { out, _ := ola.run(command); return out })
 	checkProbes(t, "PHP next to SSH sessions", a, b, helper, func(command string) string { return php(t, a, command) })
+	// The helper runs as the user of a, which the tests below count, and b is open to all.
+	syscall.Kill(helper, syscall.SIGKILL)
+	mustApply(t, b)
 	checkTools(t, ola)
 	checkConnectionEnds(t, ola)
 	checkSSHLimits(t, ola, uidA)
