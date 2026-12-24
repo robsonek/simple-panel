@@ -163,7 +163,7 @@ selected() (
 # needs_packages TESTS tells whether these tests install the package.
 needs_packages() {
 	case $1 in
-	*Package* | *Setup* | *SSHConfirm* | *Fail2ban* | *PHPUpgrade* | *PHPInstall* | *Upgrade* | *Disaster*) ;;
+	*Package* | *Setup* | *SSHConfirm* | *Fail2ban* | *PHPUpgrade* | *PHPInstall* | *Upgrade* | *Disaster* | *Recovery*) ;;
 	*) return 1 ;;
 	esac
 }
@@ -318,8 +318,9 @@ delete_clone() {
 # send_files NAME BUILD_DIR copies what the tests need into the guest. A reboot
 # empties /tmp.
 send_files() {
-	# The units are for tests of backups that do not install the package.
-	local files=("$2/vm.test" "$2/simple-panel" "$root/packaging/simple-panel-backup.service" "$root/packaging/simple-panel-backup.timer") more
+	# The units are for tests of backups that do not install the package, and backups.md has
+	# the commands that they try.
+	local files=("$2/vm.test" "$2/simple-panel" "$root/packaging/simple-panel-backup.service" "$root/packaging/simple-panel-backup.timer" "$root/docs/backups.md") more
 	for more in simple-panel_old.deb simple-panel_new.deb repos.tar pebble pebble-challtestsrv versitygw; do
 		[ ! -f "$2/$more" ] || files+=("$2/$more")
 	done

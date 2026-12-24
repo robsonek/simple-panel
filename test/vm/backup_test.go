@@ -1099,11 +1099,17 @@ func TestDisasterRecovery(t *testing.T) {
 	mustRun(t, "backup", "run")
 	mustDelete(t, gone)
 	checkShop(t, spec, "apple one")
+	killPrune(t, api.BackupRemote, s3Locks)
+	lock := resticLocks(s3Locks)[0]
+	output(t, "/usr/bin/cp", "-a", lock, "/root/lock")
+	resticS3(t, key, "unlock", "--remove-all")
 
 	// The server was lost long ago: all of this is much older than backups are kept.
 	past := time.Now().AddDate(0, 0, -60)
 	resticS3(t, key, "rewrite", "--forget", "--new-time", past.Format(time.DateTime))
 	resticS3(t, key, "rewrite", "--forget", "--new-time", past.Add(time.Hour).Format(time.DateTime), "--tag", "reason=deletion")
+	// It was lost in the middle of a prune.
+	output(t, "/usr/bin/cp", "-a", "/root/lock", s3Locks+"/"+filepath.Base(lock))
 
 	output(t, "/usr/bin/systemctl", "stop", "sp-test-s3.service")
 	if err := os.MkdirAll(handoverDir, 0o700); err != nil {
@@ -1165,14 +1171,25 @@ func recoverServer(t *testing.T) {
 	if out, err := simplePanel(s3Setup()...); err == nil || !strings.Contains(out, "--recovery-key-file") {
 		t.Errorf("without the recovery key: %v\n%s", err, out)
 	}
-	p := startOnTerminal(t, "simple-panel backup setup")
-	for _, a := range [][2]string{
-		{"Where are the remote backups to go?", "1"}, {"Endpoint of S3", "http://" + s3Address}, {"Name of the bucket", "backups"},
-		{"Directory in the bucket", "server1"}, {"Region", ""}, {"Access key", s3AccessKey}, {"Secret key", s3SecretKey},
-		{"Enter their recovery key", "wrong"}, {"This key does not open them", strings.ToLower(want.RecoveryKey)},
-	} {
-		p.answer(a[0], a[1])
+	connect := func(directory string, more ...[2]string) *typist {
+		p := startOnTerminal(t, "simple-panel backup setup")
+		for _, a := range append([][2]string{
+			{"Where are the remote backups to go?", "1"}, {"Endpoint of S3", "http://" + s3Address}, {"Name of the bucket", "backups"},
+			{"Directory in the bucket", directory}, {"Region", ""}, {"Access key", s3AccessKey}, {"Secret key", s3SecretKey},
+		}, more...) {
+			p.answer(a[0], a[1])
+		}
+		return p
 	}
+	// A typing mistake must not end in a new, empty repository.
+	mistyped := connect("sever1")
+	mistyped.wait("If you expected some")
+	mistyped.interrupt()
+	if exists(s3Root+"/backups/sever1/config")() || exists("/etc/simple-panel/backup/remote.json")() {
+		t.Error("a repository was made in a mistyped place")
+	}
+	p := connect("server1", [2]string{"Enter their recovery key", "wrong"}, [2]string{"This key does not open them", strings.ToLower(want.RecoveryKey)},
+		[2]string{"Is the lock to be removed?", "yes"})
 	p.wait("shop.test, the last one from")
 	p.wait("static.test")
 	p.wait("backup restore --all")
@@ -1186,10 +1203,15 @@ func recoverServer(t *testing.T) {
 			t.Errorf("the terminal shows %q", secret)
 		}
 	}
-	// The night comes before anybody restores anything.
+	// Two nights come before anybody restores anything.
+	waitForClock(t)
+	output(t, "/usr/bin/systemctl", "start", backupUnit)
+	if left := resticS3(t, want.RecoveryKey, "snapshots"); !strings.Contains(left, "gone.test") {
+		t.Errorf("after such a long pause, nothing may expire at once:\n%s", left)
+	}
 	output(t, "/usr/bin/systemctl", "start", backupUnit)
 	left := resticS3(t, want.RecoveryKey, "snapshots")
-	t.Logf("after the first scheduled backup of the new server:\n%s", left)
+	t.Logf("after the second scheduled backup of the new server:\n%s", left)
 	for name, stays := range map[string]bool{"shop.test": true, "static.test": true, "gone.test": false} {
 		if strings.Contains(left, name) != stays {
 			t.Errorf("%s is in the repository: %v", name, !stays)
@@ -1199,7 +1221,7 @@ func recoverServer(t *testing.T) {
 	if out, err := simplePanel(s3Setup()...); err != nil {
 		t.Errorf("backup setup again: %v\n%s", err, out)
 	}
-	t.Logf("backup restore:\n%s", mustRun(t, "backup", "restore", "--all"))
+	mustDocumented(t, "sudo simple-panel backup restore --all")
 
 	spec := phpSpec(t, "shop.test", "8.3")
 	checkShop(t, spec, "apple one")
