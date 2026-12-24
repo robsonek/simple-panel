@@ -38,13 +38,25 @@ http {
         "~^/\.well-known/acme-challenge/" 1;
     }
 
-    # Keeps one busy site from using up the connections of all, see the virtual
-    # hosts. A request with an empty key does not count.
+    # Whoever has an IPv6 address usually has all that begin with the same half.
+    map $binary_remote_addr $client_network {
+        default                                      $binary_remote_addr;
+        "~^(?<net64>[\x00-\xff]{8})[\x00-\xff]{8}$" $net64;
+    }
+
+    # Keeps one busy site from using up the connections of all, and one visitor those of
+    # a site, or the disk with uploads, which nginx stores until they are complete. See
+    # the virtual hosts. A request with an empty key does not count.
     map $is_challenge $limited_site {
         default $server_name;
         1       "";
     }
+    map $is_challenge $limited_visitor {
+        default $client_network;
+        1       "";
+    }
     limit_conn_zone $limited_site zone=site_requests:10m;
+    limit_conn_zone $limited_visitor zone=site_visitors:10m;
     # For virtual hosts of an earlier version whose limit somebody has changed. A zone keeps its key for ever:
     # nginx refuses to reload if a zone that it has gets another one, and "nginx -t"
     # does not notice. A new key needs a new name.

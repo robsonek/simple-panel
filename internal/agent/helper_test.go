@@ -112,6 +112,8 @@ type server struct {
 	pids map[string]int
 	// dpkg is what dpkg-query prints: "STATUS PACKAGE" lines.
 	dpkg string
+	// plugins is what MariaDB says about its plugins.
+	plugins string
 	// hang makes a program run until it is killed.
 	hang func(line string) bool
 	// held are the lock files that a package manager holds.
@@ -137,6 +139,7 @@ func newServer(t *testing.T) *server {
 	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}, shells: map[string]string{}}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
+	s.guard = func() error { return nil }
 	s.root = t.TempDir()
 	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
 	s.locked = func(path string) (bool, error) { return s.held[path], nil }
@@ -261,6 +264,9 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	case certbot:
 		return s.certbot(c)
 	case mariadbClient:
+		if strings.Contains(line, "PLUGIN_LIBRARY") {
+			return sysrun.Result{Stdout: s.plugins}, nil
+		}
 		out, err := s.mariadb(c.Stdin)
 		if err != nil {
 			return sysrun.Result{Stderr: err.Error()}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}

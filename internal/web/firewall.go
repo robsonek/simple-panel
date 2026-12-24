@@ -157,30 +157,30 @@ func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status i
 			row.From = sourceName(rule.FirewallRule)
 		}
 		if compare {
-			i := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Is(rule.FirewallRule) })
+			own := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Own && e.Is(rule.FirewallRule) })
+			foreign := slices.IndexFunc(state.Rules, func(e api.FirewallEntry) bool { return !e.Own && e.Is(rule.FirewallRule) })
 			by, certain := api.ClosedBy(state.Rules, rule.FirewallRule)
-			own := i >= 0 && state.Rules[i].Own
-			blocked := by >= 0 && !(own && by == i)
+			blocked := by >= 0 && by != own
 			row.Class = "status-orange"
 			switch {
 			case blocked && certain:
 				row.Label, row.Closed = "Closed", state.Rules[by].Text
-			case i < 0:
+			case own < 0 && foreign < 0:
 				row.Label = "Not on the server"
 				view.Reapply = true
-			case own && !state.Rules[i].Opens(): // somebody has changed it
+			case own >= 0 && !state.Rules[own].Opens(): // somebody has changed it
 				row.Label = "Closed"
 				view.Reapply = true
-			case own && rule.From == nil && state.Rules[i].IPv6: // somebody has deleted the other half
-				row.Label = "Only for IPv6"
+			case onlyFor(state, rule.FirewallRule) != "": // somebody has deleted the other half
+				row.Label = "Only for " + onlyFor(state, rule.FirewallRule)
 				view.Reapply = true
 			case blocked:
 				row.Label, row.Unclear = "Not certain", state.Rules[by].Text
 			default:
 				row.Label, row.Class = "Open", "status-green"
 			}
-			if i >= 0 && !own && row.Closed == "" {
-				row.Foreign = state.Rules[i].Text
+			if foreign >= 0 && row.Closed == "" {
+				row.Foreign = entryName(state.Rules[foreign])
 			}
 		}
 		view.Rows = append(view.Rows, row)
@@ -188,13 +188,36 @@ func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status i
 	for _, e := range state.Rules {
 		switch {
 		case !e.Own:
-			view.Others = append(view.Others, e.Text)
+			view.Others = append(view.Others, entryName(e))
 		case compare && !slices.ContainsFunc(list.Rules, func(rule store.FirewallRule) bool { return e.Is(rule.FirewallRule) }):
-			view.Extra = append(view.Extra, e.Text)
+			view.Extra = append(view.Extra, entryName(e))
 			view.Reapply = true
 		}
 	}
 	return s.render(w, r, status, "firewall", "Firewall", view)
+}
+
+// onlyFor returns for which kind of address there are rules like this one, if there are
+// none for the other, and otherwise "".
+func onlyFor(state api.FirewallStatus, rule api.FirewallRule) string {
+	var kinds []string
+	for _, ipv6 := range rule.Families() {
+		if slices.ContainsFunc(state.Rules, func(e api.FirewallEntry) bool { return e.Is(rule) && e.In(ipv6) > 0 }) {
+			kinds = append(kinds, api.AddressKind(ipv6))
+		}
+	}
+	if rule.From != nil || !state.IPv6 || len(kinds) != 1 {
+		return ""
+	}
+	return kinds[0]
+}
+
+// entryName returns a rule as ufw writes it, which does not say if only one half is left.
+func entryName(e api.FirewallEntry) string {
+	if e.Only != "" {
+		return e.Text + " (only for " + e.Only + ")"
+	}
+	return e.Text
 }
 
 func (s *server) firewallPage(w http.ResponseWriter, r *http.Request) error {

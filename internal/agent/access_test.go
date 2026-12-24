@@ -426,7 +426,9 @@ func TestRefreshCloudflare(t *testing.T) {
 		if after := s.snapshot(); after[cloudflareRanges] != before[cloudflareRanges] || after[cloudflareTrust] != before[cloudflareTrust] {
 			t.Errorf("%s: the list has changed", what)
 		}
-		if len(s.lines()) > 0 && s.lines()[0] != test || len(s.lines()) > 1 {
+		// After a refusal nginx reads the present files, in case that it has the others.
+		ran := s.lines()
+		if len(ran) > 0 && ran[0] != test || len(ran) > 1 && !strings.HasSuffix(ran[1], " reload-or-restart nginx.service") || len(ran) > 2 {
 			t.Errorf("%s: ran %q", what, s.lines())
 		}
 	}

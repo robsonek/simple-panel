@@ -48,9 +48,11 @@ func (s *Setup) AllowAccess(ctx context.Context, networks []netip.Prefix) error 
 		return err
 	}
 	if len(networks) == 0 {
+		s.audit(ctx, "gate.allow", "everybody")
 		fmt.Fprintln(s.out, "Every address can reach the password prompt of the panel now.")
 		return nil
 	}
+	s.audit(ctx, "gate.allow", strings.Join(strings.Fields(list(networks)), " "))
 	fmt.Fprintf(s.out, "Only these can reach the panel now, and everybody else gets an error:\n%s"+
 		"To let everybody in again: simple-panel access allow --any\n", list(networks))
 	return nil
@@ -88,7 +90,16 @@ func (s *Setup) ResetGate(ctx context.Context) error {
 	}
 	b.WriteString("An address is blocked for an hour after 5 wrong passwords. To end that: fail2ban-client unban ADDRESS\n")
 	_, err = fmt.Fprint(s.out, b.String())
+	s.audit(ctx, "gate.password", gateUser)
 	return err
+}
+
+// audit records in the audit log of the panel what root has done on the server. That it
+// was done counts more, so an error is only told.
+func (s *Setup) audit(ctx context.Context, action, target string) {
+	if _, err := s.asPanel(ctx, "audit", "--", action, target); err != nil {
+		fmt.Fprintf(s.out, "Warning: this is not in the audit log of the panel: %v\n", err)
+	}
 }
 
 // newGatePassword gives the gate a new password and returns it.

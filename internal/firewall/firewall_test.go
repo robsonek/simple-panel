@@ -1,10 +1,13 @@
-package firewall
+package firewall_test
 
 import (
+	"fmt"
 	"net/netip"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall"
+	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/ident"
 )
 
@@ -43,7 +46,7 @@ ufw allow from any port 53 to any port 3010 proto udp
 ufw deny out 3008/tcp
 ufw route allow 3012/tcp
 `
-	rules := Parse(added)
+	rules := firewalltest.Parse(t, added, nil).All
 	want := []struct {
 		text, action, log, comment string
 		unclear                    bool
@@ -137,21 +140,19 @@ func TestPort(t *testing.T) {
 		"ufw deny to 192.0.2.99 port 443 proto tcp":          {},
 		// Somebody may still get in.
 		"ufw allow in on eth0 to any port 3000\n" + deny: {by: deny},
-		// What comes after a rule for an address of IPv6 is for IPv6 only, and nobody
-		// knows its place among the others.
-		"ufw allow from 2001:db8::/32\nufw allow 3000/tcp":                           {},
-		"ufw allow from 2001:db8::/32 to any port 1:9 proto tcp\nufw allow 3000/tcp": {},
-		"ufw allow to 2001:db8::1 port 22 proto tcp\n" + deny:                        {by: deny},
-		"ufw allow 3000/tcp\nufw deny from 2001:db8::/32\nufw deny 3000":             {open: true, by: "ufw deny 3000"},
-		deny + "\nufw deny from 2001:db8::/32\nufw allow 3000":                       {by: deny},
+		// A rule for an address of IPv6 says nothing about the others.
+		"ufw allow from 2001:db8::/32\nufw allow 3000/tcp":               {open: true},
+		"ufw allow to 2001:db8::1 port 22 proto tcp\n" + deny:            {by: deny, certain: true},
+		"ufw allow 3000/tcp\nufw deny from 2001:db8::/32\nufw deny 3000": {open: true},
+		deny + "\nufw deny from 2001:db8::/32\nufw allow 3000":           {open: true, by: deny, certain: true},
 	} {
-		open, by, certain := Parse(added).Port("3000", "tcp")
+		state := firewalltest.Parse(t, added, nil).Port("3000", "tcp")
 		text := ""
-		if by != nil {
-			text = by.Text
+		if state.By != nil {
+			text = state.By.Text
 		}
-		if open != want.open || text != want.by || certain != want.certain {
-			t.Errorf("%q: %v %q %v, want %+v", added, open, text, certain, want)
+		if state.Open != want.open || text != want.by || state.Certain != want.certain {
+			t.Errorf("%q: %+v, want %+v", added, state, want)
 		}
 	}
 }
@@ -166,14 +167,15 @@ func TestClosedByForASource(t *testing.T) {
 		{"ufw deny from 192.0.2.0/24", "192.0.2.7/32", "ufw deny from 192.0.2.0/24", true},
 		{"ufw deny in on eth0 from 192.0.2.0/24", "192.0.2.7/32", "ufw deny in on eth0 from 192.0.2.0/24", false},
 		{"ufw deny in on eth0 from 192.0.2.0/24", "192.0.3.7/32", "", false},
-		{"ufw deny 3000", "2001:db8::7/128", "ufw deny 3000", false},
-		{"ufw deny from 2001:db8::/32", "2001:db8::7/128", "ufw deny from 2001:db8::/32", false},
+		{"ufw deny 3000", "2001:db8::7/128", "ufw deny 3000", true},
+		{"ufw deny from 2001:db8::/32", "2001:db8::7/128", "ufw deny from 2001:db8::/32", true},
 		{"ufw deny from 2001:db8::/32", "192.0.2.7/32", "", false},
 	} {
-		i, certain := api.ClosedBy(Parse(tt.added).Entries(), rule(t, "3000", "tcp", tt.from))
+		rules := firewalltest.Parse(t, tt.added, nil)
+		i, certain := api.ClosedBy(rules.Entries(), rule(t, "3000", "tcp", tt.from))
 		by := ""
 		if i >= 0 {
-			by = Parse(tt.added)[i].Text
+			by = rules.All[i].Text
 		}
 		if by != tt.by || certain != tt.certain {
 			t.Errorf("%q for %s: %q %v", tt.added, tt.from, by, certain)
@@ -186,8 +188,73 @@ func TestRemove(t *testing.T) {
 		"ufw deny log 22/tcp comment 'mine'": "ufw delete deny log 22/tcp",
 		"ufw deny in on eth0":                "ufw delete deny in on eth0",
 	} {
-		if got := Parse(added)[0].Remove(); got != want {
+		if got := firewalltest.Parse(t, added, nil).All[0].Remove(); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
+	}
+}
+
+// Somebody has deleted one half of a rule by its number, or has a rule for one kind of
+// address in front of another.
+func TestPortWithHalvesOfRules(t *testing.T) {
+	const allow, deny, any = "ufw allow 3000/tcp", "ufw deny 3000/tcp", "ufw deny 3000"
+	for name, tt := range map[string]struct {
+		added   string
+		halves  map[string]string
+		open    bool
+		by      string
+		certain bool
+		kind    string
+		missing string
+		like    string
+	}{
+		"both":                      {added: allow, open: true},
+		"only IPv4":                 {added: allow, halves: map[string]string{allow: "4"}, missing: "[IPv6]", like: allow},
+		"only IPv6":                 {added: allow, halves: map[string]string{allow: "6"}, missing: "[IPv4]", like: allow},
+		"another for the other":     {added: allow + "\nufw limit 2999:3001/tcp", halves: map[string]string{allow: "4", "ufw limit 2999:3001/tcp": "6"}, open: true},
+		"closed for IPv6":           {added: allow + "\n" + deny, halves: map[string]string{allow: "4", deny: "6"}, by: deny, certain: true, kind: "IPv6", missing: "[IPv6]", like: allow},
+		"closed for IPv4":           {added: allow + "\n" + deny, halves: map[string]string{allow: "6", deny: "4"}, by: deny, certain: true, kind: "IPv4", missing: "[IPv4]", like: allow},
+		"half in front of a denial": {added: allow + "\n" + any, halves: map[string]string{allow: "6"}, by: any, certain: true, kind: "IPv4", missing: "[IPv4]", like: allow},
+		"the denial comes first":    {added: any + "\n" + allow, halves: map[string]string{any: "6"}, open: true, by: any, certain: true, kind: "IPv6"},
+		"maybe for one":             {added: "ufw deny in on eth0\n" + allow, halves: map[string]string{"ufw deny in on eth0": "6"}, open: true, by: "ufw deny in on eth0", kind: "IPv6"},
+	} {
+		state := firewalltest.Parse(t, tt.added, tt.halves).Port("3000", "tcp")
+		by, like, missing := "", "", ""
+		if state.By != nil {
+			by = state.By.Text
+		}
+		if state.Like != nil {
+			like = state.Like.Text
+		}
+		if len(state.Missing) > 0 {
+			missing = fmt.Sprint(state.Missing)
+		}
+		if state.Open != tt.open || by != tt.by || state.Certain != tt.certain || state.Kind != tt.kind || missing != tt.missing || like != tt.like {
+			t.Errorf("%s: %+v, by %q, like %q", name, state, by, like)
+		}
+	}
+}
+
+// Without rules for IPv6 only those for IPv4 matter.
+func TestPortWithoutIPv6(t *testing.T) {
+	u := firewalltest.Ufw{Rules: []string{"ufw allow 3000/tcp"}, NoIPv6: true}
+	root := t.TempDir()
+	u.Write(t, root)
+	stored, err := firewall.ReadStored(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := firewall.Parse(u.Rules[0]+"\n", stored)
+	if state := rules.Port("3000", "tcp"); !state.Open || state.By != nil || rules.All[0].Only != "" || rules.IPv6 {
+		t.Errorf("%+v, %+v", state, rules)
+	}
+}
+
+// Two halves with the same text can have different owners.
+func TestHalvesWithDifferentComments(t *testing.T) {
+	const ours, theirs = "ufw allow 3000/tcp comment 'ours'", "ufw allow 3000/tcp comment 'theirs'"
+	rules := firewalltest.Parse(t, ours+"\n"+theirs+"\n", map[string]string{ours: "4", theirs: "6"}).All
+	if len(rules) != 2 || rules[0].Only != "IPv4" || rules[1].Only != "IPv6" || rules[0].Comment != "ours" {
+		t.Errorf("%+v", rules)
 	}
 }

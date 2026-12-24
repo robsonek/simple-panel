@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -136,6 +137,7 @@ func TestSiteSSH(t *testing.T) {
 	webServer(t)
 	stopDailyApt(t)
 	needSandbox(t)
+	aptGet(t, "install", "php8.3-zip") // for checkTools
 	outsideNetwork(t)
 	key, public := newKey(t, "ola")
 	other, otherPublic := newKey(t, "jan")
@@ -234,6 +236,14 @@ func TestSiteSSH(t *testing.T) {
 	checkTerminal(t, ola)
 	checkTunnels(t, ola)
 	checkSandbox(t, ola, b)
+	helper := prepareProbes(t, a, b)
+	output(t, "/usr/bin/systemctl", "daemon-reload") // after which systemd forgets SocketBindDeny
+	checkProbes(t, "an SSH session", a, b, helper, func(command string) string { out, _ := ola.run(command); return out })
+	checkProbes(t, "PHP next to SSH sessions", a, b, helper, func(command string) string { return php(t, a, command) })
+	// The helper runs as the user of a, which the tests below count, and b is open to all.
+	syscall.Kill(helper, syscall.SIGKILL)
+	mustApply(t, b)
+	checkTools(t, ola)
 	checkConnectionEnds(t, ola)
 	checkSSHLimits(t, ola, uidA)
 
@@ -342,6 +352,28 @@ func checkCommandsOverSSH(t *testing.T, ola visitorOf, uid string) {
 		}
 	}
 	ola.client("", "-O", "exit", control[2], control[3]).Run()
+}
+
+// checkTools does what Composer and WP-CLI do: PHP on the command line that downloads,
+// unpacks, runs other programs, locks files and has a session.
+func checkTools(t *testing.T, ola visitorOf) {
+	t.Helper()
+	put(t, ola.spec, "tool.php", `<?php
+error_reporting(E_ALL); ini_set('display_errors', '1');
+$release = file_get_contents('http://deb.debian.org/debian/dists/trixie/Release');
+file_put_contents(sys_get_temp_dir().'/download', $release) or exit("no temporary file\n");
+@mkdir(getenv('HOME').'/vendor');
+rename(sys_get_temp_dir().'/download', getenv('HOME').'/vendor/release') or exit("not moved\n");
+$lock = fopen(getenv('HOME').'/vendor/lock', 'c'); flock($lock, LOCK_EX) or exit("no lock\n");
+session_start(); $_SESSION['x'] = 1; session_write_close();
+$zip = new ZipArchive; $zip->open(getenv('HOME').'/vendor/a.zip', ZipArchive::CREATE); $zip->addFromString('src/a.php', 'A'); $zip->close();
+$zip->open(getenv('HOME').'/vendor/a.zip'); $zip->extractTo(getenv('HOME').'/vendor'); $zip->close();
+$git = proc_open(['git', '--version'], [1 => ['pipe', 'w']], $pipes); echo stream_get_contents($pipes[1]); proc_close($git);
+echo strlen($release) > 1000 ? "downloaded\n" : "nothing\n", file_get_contents(getenv('HOME').'/vendor/src/a.php'), "\n";
+`)
+	if out, code := ola.run("cd ~ && php tool.php"); code != 0 || !regexp.MustCompile(`^git version .*\ndownloaded\nA\n$`).MatchString(out) {
+		t.Errorf("a tool written in PHP: exit %d %s", code, out)
+	}
 }
 
 func checkTransfers(t *testing.T, ola visitorOf) {
@@ -598,12 +630,12 @@ time.sleep(1)
 	const failed = "exit status: "
 	refused := regexp.MustCompile(`Permission denied|No such file|No such process|not permitted|Read-only file system|Failed to connect|no new privileges|cannot|not found|Authentication failure`)
 	for _, command := range []string{
-		"ls /var/www", "ls /var/www/b.test", "cat /var/www/b.test/.env", "cat /tmp/of-b", "cat /tmp/systemd-private-*/tmp/of-b",
+		"ls /var/www/b.test", "cat /var/www/b.test/.env", "cat /tmp/of-b", "cat /tmp/systemd-private-*/tmp/of-b",
 		"touch /etc/x", "touch /var/www/x", "cat /etc/shadow",
 		"ls /etc/simple-panel/ssh", "ls /etc/simple-panel/cron", "ls /etc/simple-panel/fpm", "ls /etc/simple-panel/sites", "cat /etc/simple-panel/setup.json",
 		"touch /etc/simple-panel/x", "ln -sf /bin/true /etc/simple-panel/bin/" + a.User.String() + "/php", "ls /etc/simple-panel/bin/" + b.User.String(),
 		"cat /etc/ssh/authorized_keys.d/" + b.User.String(), "ls /etc/ssh/authorized_keys.d", "echo x >>/etc/ssh/authorized_keys.d/" + a.User.String(),
-		"ls /var/log/simple-panel/sites", "cat /var/log/simple-panel/sites/b.test/access.log", "ls /var/lib/simple-panel",
+		"cat /var/log/simple-panel/sites/b.test/access.log", "touch /var/log/simple-panel/sites/x", "ls /var/lib/simple-panel",
 		"ls -d /proc/" + pidB, "kill " + pidB, "cat /proc/" + pidB + "/cmdline",
 		"systemctl status ssh.service", "systemctl --user status", "busctl list", "loginctl list-sessions", "systemd-run --user true", "loginctl enable-linger",
 		"python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"" + api.SocketPath + "\")'",

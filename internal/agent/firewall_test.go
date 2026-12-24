@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -18,7 +19,9 @@ import (
 // firewallServer is a server with ufw, which has the rules of the setup.
 type firewallServer struct {
 	*server
-	rules    []string // as "ufw show added" prints them, without "ufw "
+	rules    []string          // as "ufw show added" prints them, without "ufw "
+	halves   map[string]string // see firewalltest.Ufw
+	noIPv6   bool
 	active   bool
 	incoming string
 	sshPorts string // what sshd -T prints
@@ -48,6 +51,7 @@ func newFirewall(t *testing.T) *firewallServer {
 func (s *firewallServer) ufw(args []string) (sysrun.Result, error) {
 	switch strings.Join(args, " ") {
 	case "show added":
+		s.stored().Write(s.t, s.root)
 		if len(s.rules) == 0 {
 			return sysrun.Result{Stdout: "Added user rules (see 'ufw status' for running firewall):\n(None)\n"}, nil
 		}
@@ -63,51 +67,28 @@ func (s *firewallServer) ufw(args []string) (sysrun.Result, error) {
 	if s.changes++; s.changes == s.cutAt {
 		return sysrun.Result{}, errors.New("signal: killed")
 	}
-	remove := args[0] == "delete"
-	if remove {
-		args = args[1:]
-	}
-	action := args[0]
-	if strings.HasPrefix(args[1], "log") {
-		action += " " + args[1]
-		args = args[1:]
-	}
 	i := slices.Index(args, "comment")
-	comment := args[i+1]
-	if i < 0 || strings.Contains(comment, "'") {
+	if i < 0 || strings.Contains(args[i+1], "'") {
 		return sysrun.Result{}, &sysrun.ExitError{Code: 1, Stderr: "ERROR: Invalid syntax"}
 	}
-	rule := strings.Join(args[1:i], " ")
-	if args[1] == "proto" { // it prints this in another order
-		rule = "from " + args[4] + " to any port " + args[8] + " proto " + args[2]
-	}
-	// The action, the logging and the comment of a rule can change, but are no reason
-	// for a second one.
-	at := slices.IndexFunc(s.rules, func(present string) bool {
-		present, _, _ = strings.Cut(present, " comment ")
-		_, present, _ = strings.Cut(present, " ")
-		present = strings.TrimPrefix(strings.TrimPrefix(present, "log-all "), "log ")
-		return present == rule
-	})
-	// It prints the rules for IPv6 only after all others.
-	v6 := slices.IndexFunc(s.rules, func(present string) bool { return strings.Contains(present, "::") })
-	line := action + " " + rule + " comment '" + comment + "'"
-	switch {
-	case remove && at >= 0 && s.rules[at] == line:
-		s.rules = slices.Delete(s.rules, at, at+1)
-	case remove:
+	u := s.stored()
+	if !u.Change(args...) {
 		return sysrun.Result{Stdout: "Could not delete non-existent rule\n"}, nil
-	case at >= 0 && (v6 < 0 || at < v6 || strings.Contains(line, "::")):
-		s.rules[at] = line
-	case v6 >= 0 && !strings.Contains(line, "::"):
-		if at >= 0 { // it was one for IPv6 only
-			s.rules = slices.Delete(s.rules, at, at+1)
-		}
-		s.rules = slices.Insert(s.rules, v6, line)
-	default:
-		s.rules = append(s.rules, line)
+	}
+	s.halves, s.rules = u.Halves, nil
+	for _, rule := range u.Rules {
+		s.rules = append(s.rules, strings.TrimPrefix(rule, "ufw "))
 	}
 	return sysrun.Result{}, nil
+}
+
+// stored returns the rules as ufw has them.
+func (s *firewallServer) stored() *firewalltest.Ufw {
+	u := &firewalltest.Ufw{Halves: s.halves, NoIPv6: s.noIPv6}
+	for _, rule := range s.rules {
+		u.Rules = append(u.Rules, "ufw "+rule)
+	}
+	return u
 }
 
 func (s *firewallServer) applyRules(rules ...api.FirewallRule) (string, error) {
@@ -362,7 +343,7 @@ func TestFirewallDoesWhatItCan(t *testing.T) {
 // Nothing is refused because of a guess.
 func TestFirewallDoesNotRefuseWhatIsNotCertain(t *testing.T) {
 	for _, tt := range []struct{ foreign, from string }{
-		{"deny in on eth0", ""}, {"deny to 192.0.2.99 port 3005 proto tcp", ""}, {"deny 3005", "2001:db8::7/128"}, {"deny from 2001:db8::/32", "2001:db8::7/128"},
+		{"deny in on eth0", ""}, {"deny to 192.0.2.99 port 3005 proto tcp", ""}, {"deny in on eth0", "2001:db8::7/128"},
 	} {
 		s := newFirewall(t)
 		s.rules = append(s.rules, tt.foreign)
@@ -371,11 +352,93 @@ func TestFirewallDoesNotRefuseWhatIsNotCertain(t *testing.T) {
 			t.Errorf("%s: %v\n%s", tt.foreign, err, log)
 		}
 	}
-	// Half of the rule was deleted, by its number. The other half is for IPv6 only.
+}
+
+// ufw has a rule without an address twice, and somebody can delete one half by its number
+// or replace it. The panel opens what is missing and never touches a half of the owner.
+func TestFirewallMendsHalvesOfRules(t *testing.T) {
+	const own, noted = "allow 3005/tcp comment 'simple-panel rule'", "allow 3005/tcp comment 'simple-panel rule: New'"
+	const theirs, denied = "allow 3005/tcp", "deny 3005/tcp"
+	for name, tt := range map[string]struct {
+		rules  []string // the first one is for IPv4 only, the second one for IPv6 only
+		note   string
+		remove bool
+		want   []string
+		halves string // of want
+		says   string
+		fails  bool
+	}{
+		"only IPv4 is left":            {rules: []string{own}, want: []string{own}, says: "Opening port 3005/tcp"},
+		"only IPv6 is left":            {rules: []string{"", own}, want: []string{own}, says: "Opening port 3005/tcp"},
+		"half of the owner's is left":  {rules: []string{theirs}, want: []string{theirs, own}, halves: "46", says: "is open already"},
+		"the same for IPv6":            {rules: []string{"", theirs}, want: []string{own, theirs}, halves: "46"},
+		"the owner closes IPv6":        {rules: []string{own, denied}, want: []string{own, denied}, halves: "46", says: "stays closed by a rule that the panel has not made: ufw deny 3005/tcp"},
+		"another note next to that":    {rules: []string{own, denied}, note: "New", want: []string{noted, denied}, halves: "46"},
+		"nothing of ours next to that": {rules: []string{"", denied}, want: []string{denied}, halves: "6", fails: true},
+		"deleted next to the owner's":  {rules: []string{own, theirs}, remove: true, want: []string{theirs}, halves: "6"},
+	} {
+		s := newFirewall(t)
+		s.halves = map[string]string{}
+		for i, r := range tt.rules {
+			if r != "" {
+				s.rules = append(s.rules, r)
+				s.halves["ufw "+r] = []string{"4", "6"}[i]
+			}
+		}
+		var wanted []api.FirewallRule
+		if !tt.remove {
+			wanted = append(wanted, rule(t, "3005", "tcp", "", tt.note))
+		}
+		log, err := s.applyRules(wanted...)
+		if (err != nil) != tt.fails || !strings.Contains(log, tt.says) {
+			t.Errorf("%s: %v\n%s", name, err, log)
+		}
+		s.wantAdded(name, tt.want...)
+		halves := ""
+		for _, r := range s.added() {
+			halves += s.halves["ufw "+r]
+		}
+		if halves != tt.halves {
+			t.Errorf("%s: halves %q, want %q", name, halves, tt.halves)
+		}
+		s.changes = 0
+		if _, err := s.applyRules(wanted...); (err != nil) != tt.fails || s.changes > 0 {
+			t.Errorf("%s: %d changes the second time, %v", name, s.changes, err)
+		}
+	}
+}
+
+func (s *firewallServer) present() api.FirewallStatus {
+	s.t.Helper()
+	status, err := s.firewallStatus(s.t.Context(), struct{}{}, nil)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return status
+}
+
+func TestFirewallStatusWithHalvesOfRules(t *testing.T) {
 	s := newFirewall(t)
-	s.rules = append(s.rules, "allow from 2001:db8::/32", "allow 3005/tcp comment 'simple-panel rule'")
-	if log, err := s.applyRules(rule(t, "3005", "tcp", "", "")); err != nil || !strings.Contains(log, "Opening port 3005/tcp") {
-		t.Errorf("half a rule: %v\n%s", err, log)
+	s.rules = append(s.rules, "deny 443/udp")
+	s.halves = map[string]string{"ufw allow 22/tcp": "4", "ufw allow 80/tcp": "6", "ufw allow 443/udp": "4", "ufw deny 443/udp": "6"}
+	status := s.present()
+	want := map[string]string{"22/tcp": "IPv4", "80/tcp": "IPv6", "443/tcp": "", "443/udp": "IPv4", "8443/tcp": ""}
+	for _, f := range status.Fixed {
+		port := f.Port + "/" + f.Proto
+		if f.Only != want[port] || f.Open != (want[port] == "") {
+			t.Errorf("%s: %+v", port, f)
+		}
+	}
+	if len(status.Rules) != 1 || status.Rules[0].Only != "IPv6" || !status.IPv6 {
+		t.Errorf("%+v", status)
+	}
+	// Without IPv6 there are no halves.
+	s.noIPv6, s.rules, s.halves = true, setupRules, nil
+	if status = s.present(); status.IPv6 || !status.Fixed[0].Open || status.Fixed[0].Only != "" {
+		t.Errorf("without IPv6: %+v", status)
+	}
+	if _, err := s.applyRules(rule(t, "3005", "tcp", "2001:db8::/32", "")); err == nil || !strings.Contains(err.Error(), "has no rules for IPv6") {
+		t.Errorf("a rule for IPv6: %v", err)
 	}
 }
 

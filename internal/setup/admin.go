@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -130,7 +131,7 @@ func (s *Setup) checkAdmin(ctx context.Context, name string) error {
 		} else if ok {
 			return fail("there is no such user, but /home/" + name + " exists")
 		}
-		return s.admits(ctx, name)
+		return s.admits(ctx, name, true)
 	}
 	if user.uid < minPersonUID || user.uid == nobodyUID || user.gid == 0 {
 		return fail("it is an account of the system")
@@ -144,17 +145,43 @@ func (s *Setup) checkAdmin(ctx context.Context, name string) error {
 	if info, err := os.Stat(s.at(user.home)); (err != nil || !info.IsDir()) && !ours {
 		return fail("its home directory " + user.home + " does not exist")
 	}
-	return s.admits(ctx, name)
+	return s.admits(ctx, name, true)
 }
 
-// admits refuses a user whom sshd keeps out, and tells if it lets him in from
-// some addresses only.
-func (s *Setup) admits(ctx context.Context, name string) error {
-	limit, err := s.sshAccess(ctx, name)
-	if err == nil && limit != "" {
+// admits refuses a user who could not log in with his key, and tells if he can do so
+// from some addresses only. ours is as for canLogIn.
+func (s *Setup) admits(ctx context.Context, name string, ours bool) error {
+	limits, err := s.canLogIn(ctx, name, ours)
+	for _, limit := range limits {
 		s.note(limit)
 	}
 	return err
+}
+
+// canLogIn returns an error if sshd keeps a user out or does not accept the key that the
+// setup gives him, and otherwise what limits that to some connections. If ours is false,
+// the key is his own, and only he knows where it is.
+func (s *Setup) canLogIn(ctx context.Context, name string, ours bool) (limits []string, err error) {
+	access, err := s.sshAccess(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	key, err := s.checkKeyIsRead(ctx, name, ours)
+	if err != nil {
+		return nil, err
+	}
+	for _, limit := range []string{access, key} {
+		if limit != "" {
+			limits = append(limits, limit)
+		}
+	}
+	return limits, nil
+}
+
+// adminCanLogIn is canLogIn for the administrator. After the setup has finished, he may
+// have moved his keys.
+func (s *Setup) adminCanLogIn(ctx context.Context) (limits []string, err error) {
+	return s.canLogIn(ctx, s.record.AdminUser, !s.record.Finished)
 }
 
 // sshAccess returns an error if sshd keeps a user out, with the line to change,
@@ -169,11 +196,30 @@ func (s *Setup) sshAccess(ctx context.Context, name string) (limit string, err e
 			return "", err
 		}
 	}
-	conf, err := sshd.Effective(ctx, s.run)
+	conf, err := s.sshConfig(ctx, name)
 	if err != nil {
 		return "", err
 	}
 	return sshd.Admits(s.root, conf, name, groups, name, groups[0])
+}
+
+// sshConfig returns what sshd does with a user who comes from the address from which SSH
+// is in use, as far as that is known. Match blocks can depend on it.
+func (s *Setup) sshConfig(ctx context.Context, name string) (sshd.Config, error) {
+	conf, err := sshd.Effective(ctx, s.run)
+	if err != nil {
+		return conf, err
+	}
+	var from netip.Addr
+	if clients, own, err := s.sshClients(); err == nil && own {
+		from = clients[0]
+	}
+	if conf, err = sshd.EffectiveFrom(ctx, s.run, name, from, conf.Ports()[0]); err != nil {
+		return conf, err
+	}
+	user, err := s.lookup(name)
+	conf.Missing = user == nil
+	return conf, err
 }
 
 // groupsOf returns the groups of a user, the primary one first.
@@ -256,6 +302,14 @@ func (s *Setup) admin(ctx context.Context) error {
 	if err := s.addKey(ctx, *user, s.record.AdminKey); err != nil {
 		return fmt.Errorf("add the SSH key of %s: %w", name, err)
 	}
+	if err := s.removeReplacedKeys(ctx); err != nil {
+		return err
+	}
+	// Once more: sshd does not know the groups of a user who does not exist, so a Match
+	// block for one of them only counts now.
+	if _, err := s.canLogIn(ctx, name, true); err != nil {
+		return err
+	}
 
 	rules := render("sudoers", name)
 	if _, err := s.run.Run(ctx, sysrun.Cmd{
@@ -305,90 +359,180 @@ func (s *Setup) hasPassword(name string) (bool, error) {
 	return hash != "" && !strings.HasPrefix(hash, "!") && !strings.HasPrefix(hash, "*"), nil
 }
 
+// keySettings are those of sshd with which a key can be useless, each with what is wrong
+// with a value, or "", and what to do about it. home is the home directory of the user.
+var keySettings = []struct {
+	name    string
+	problem func(values []string, name, home string) (reason, advice string)
+}{
+	{"PubkeyAuthentication", func(values []string, _, _ string) (string, string) {
+		if len(values) == 0 || !strings.EqualFold(values[0], "no") {
+			return "", ""
+		}
+		return "the SSH server accepts no keys", "Remove that"
+	}},
+	{"AuthenticationMethods", func(methods []string, _, _ string) (string, string) {
+		if len(methods) == 0 || slices.Contains(methods, "any") || slices.Contains(methods, "publickey") {
+			return "", ""
+		}
+		return "the SSH server wants more than a key", "Allow publickey alone"
+	}},
+	{"AuthorizedKeysFile", func(files []string, name, home string) (string, string) {
+		tokens := strings.NewReplacer("%%", "%", "%h", home, "%u", name)
+		if len(files) == 0 || slices.ContainsFunc(files, func(file string) bool {
+			file = tokens.Replace(file)
+			if !filepath.IsAbs(file) {
+				file = filepath.Join(home, file)
+			}
+			return filepath.Clean(file) == filepath.Join(home, authorizedKeys)
+		}) {
+			return "", ""
+		}
+		return fmt.Sprintf("the setup puts it into %s of his home directory, and the SSH server reads %s", authorizedKeys, strings.Join(files, " ")),
+			fmt.Sprintf("Add %s to that line", authorizedKeys)
+	}},
+}
+
 // checkKeyIsRead refuses an SSH server that would not accept the key of the
 // administrator where addKey puts it. The setup would otherwise end with somebody who
-// cannot log in.
-func (s *Setup) checkKeyIsRead(ctx context.Context, a Answers) error {
-	name := a.AdminUser
-	refuse := func(reason, setting, advice string) error {
-		lines, err := sshd.Lines(s.root)
-		if err != nil {
-			return err
-		}
-		for _, line := range lines {
-			if strings.EqualFold(line.Keyword, setting) {
-				reason += fmt.Sprintf(" (%s has the line %q)", line.File, line.Text)
-			}
-		}
-		return fmt.Errorf("the user %s could not log in with the key: %s. %s. Then run this command again", name, reason, advice)
-	}
+// cannot log in. limit says if that may be so on some connections. If ours is false, the
+// key may be somewhere else.
+func (s *Setup) checkKeyIsRead(ctx context.Context, name string, ours bool) (limit string, err error) {
 	user, err := s.lookup(name)
 	if err != nil {
-		return err
+		return "", err
 	}
+	groups := []string{name}
 	if user == nil {
 		user = &account{home: "/home/" + name}
+	} else if groups, err = s.groupsOf(*user); err != nil {
+		return "", err
 	}
-	conf, err := sshd.Effective(ctx, s.run)
+	conf, err := s.sshConfig(ctx, name)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if conf, err = sshd.EffectiveFor(ctx, s.run, name, conf.Ports()[0]); err != nil {
-		return err
+	lines, err := sshd.Lines(s.root)
+	if err != nil {
+		return "", err
 	}
-	if conf.Setting("pubkeyauthentication") == "no" {
-		return refuse("the SSH server accepts no keys", "PubkeyAuthentication", "Remove that and run: systemctl reload ssh")
+	refuse := func(reason, advice string) error {
+		return fmt.Errorf("the user %s could not log in with the key: %s. %s. Then run this command again", name, reason, advice)
 	}
-	methods := strings.Fields(conf.Setting("authenticationmethods"))
-	if len(methods) > 0 && !slices.Contains(methods, "any") && !slices.Contains(methods, "publickey") {
-		return refuse("the SSH server wants more than a key", "AuthenticationMethods", "Allow publickey alone and run: systemctl reload ssh")
-	}
-	files := strings.Fields(conf.Setting("authorizedkeysfile"))
-	tokens := strings.NewReplacer("%%", "%", "%h", user.home, "%u", name)
-	read := func(file string) bool {
-		file = tokens.Replace(file)
-		if !filepath.IsAbs(file) {
-			file = filepath.Join(user.home, file)
+	for _, setting := range keySettings {
+		if !ours && setting.name == "AuthorizedKeysFile" {
+			continue
 		}
-		return filepath.Clean(file) == filepath.Join(user.home, authorizedKeys)
+		values := strings.Fields(conf.Setting(strings.ToLower(setting.name)))
+		reason, advice := setting.problem(values, name, user.home)
+		var always, some []sshd.Line
+		for _, line := range lines {
+			if !strings.EqualFold(line.Keyword, setting.name) || !line.MayApply(name, groups) {
+				continue
+			}
+			known := conf
+			if reason == "" { // here, but maybe not from elsewhere
+				known = conf.Anywhere()
+			} else if !strings.EqualFold(strings.Join(line.Args, " "), strings.Join(values, " ")) {
+				continue // another line comes first
+			}
+			if !line.Uncertain(known) {
+				always = append(always, line)
+			} else if bad, _ := setting.problem(line.Args, name, user.home); bad != "" {
+				some = append(some, line)
+			}
+		}
+		switch {
+		case reason != "" && (len(always) > 0 || len(some) == 0):
+			for _, line := range always {
+				reason += " (" + line.Where() + ")"
+			}
+			return "", refuse(reason, advice+" and run: systemctl reload ssh")
+		case len(some) > 0 && limit == "":
+			limit = fmt.Sprintf("SSH does not accept the key of %s on some connections, because %s.", name, some[0].Where())
+			if conf.Missing && !some[0].Uncertain(sshd.Config{}) {
+				limit = fmt.Sprintf("SSH may not accept the key of %s as soon as he exists, because %s.", name, some[0].Where())
+			}
+		}
 	}
-	if len(files) > 0 && !slices.ContainsFunc(files, read) {
-		return refuse(fmt.Sprintf("the setup puts it into %s of his home directory, and the SSH server reads %s", authorizedKeys, strings.Join(files, " ")),
-			"AuthorizedKeysFile", fmt.Sprintf("Add %s to that line and run: systemctl reload ssh", authorizedKeys))
-	}
-	if conf.Setting("strictmodes") == "no" {
-		return nil
+	if !ours || conf.Setting("strictmodes") == "no" {
+		return limit, nil
 	}
 	for _, dir := range []string{user.home, filepath.Join(user.home, filepath.Dir(authorizedKeys))} {
 		if info, err := os.Stat(s.at(dir)); err == nil && info.Mode().Perm()&0o022 != 0 {
-			return refuse("others can write to "+dir+", so the SSH server does not trust what is in it", "", "Run: chmod go-w "+dir)
+			return "", refuse("others can write to "+dir+", so the SSH server does not trust what is in it", "Run: chmod go-w "+dir)
+		}
+	}
+	return limit, nil
+}
+
+// removeReplacedKeys takes the keys away that only an earlier run with other answers has
+// let in.
+func (s *Setup) removeReplacedKeys(ctx context.Context) error {
+	for len(s.record.Replaced) > 0 {
+		r := s.record.Replaced[0]
+		user, err := s.lookup(r.User)
+		if err != nil {
+			return err
+		}
+		switch {
+		case user == nil:
+		case r.Created:
+			if err := s.removeKey(ctx, *user, r.Key); err != nil {
+				return fmt.Errorf("remove the SSH key that an earlier run has given to %s: %w", r.User, err)
+			}
+			if r.User != s.record.AdminUser {
+				s.note(fmt.Sprintf("The user %s of an earlier run stays, but nobody can log in as him. To delete him, run: userdel --remove %s", r.User, r.User))
+			}
+		default:
+			// The earlier run may have ended before it got to the key.
+			if _, lines, err := s.linesOf(ctx, *user); err != nil {
+				return err
+			} else if slices.ContainsFunc(lines, func(line string) bool { return isKey(line, r.Key) }) {
+				s.note(fmt.Sprintf("The SSH key %s of an earlier run may still let somebody in as %s. If you do not want that, remove it from %s", r.Key, r.User, filepath.Join(user.home, authorizedKeys)))
+			}
+		}
+		next := *s.record
+		next.Replaced = slices.Clone(next.Replaced[1:])
+		if err := s.save(next); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// addKey adds a key to those that the user has. It works with the permissions of
-// the user, whose home directory may have anything in it.
+// keysOf returns the authorized keys of a user, and his home directory. It works with
+// the permissions of the user, whose home directory may have anything in it.
+func (s *Setup) keysOf(ctx context.Context, user account) (home sysrun.SiteFS, present []byte, err error) {
+	if home, err = sysrun.NewSiteFS(s.run, user.home, sysrun.Cred{UID: uint32(user.uid), GID: uint32(user.gid)}); err != nil {
+		return home, nil, err
+	}
+	switch info, err := os.Lstat(s.at(filepath.Join(user.home, authorizedKeys))); {
+	case errors.Is(err, fs.ErrNotExist):
+		return home, nil, nil
+	case err != nil:
+		return home, nil, err
+	case info.Size() > maxAuthorizedKeys:
+		return home, nil, fmt.Errorf("%s is larger than %d bytes", authorizedKeys, maxAuthorizedKeys)
+	}
+	present, err = home.ReadTail(ctx, authorizedKeys, maxAuthorizedKeys)
+	return home, present, err
+}
+
+// isKey reports whether a line of the authorized keys has a key, without any options.
+func isKey(line string, key ident.SSHKey) bool {
+	fields, wanted := strings.Fields(line), strings.Fields(key.String())
+	return len(fields) >= 2 && slices.Equal(fields[:2], wanted[:2])
+}
+
+// addKey adds a key to those that the user has.
 func (s *Setup) addKey(ctx context.Context, user account, key ident.SSHKey) error {
-	home, err := sysrun.NewSiteFS(s.run, user.home, sysrun.Cred{UID: uint32(user.uid), GID: uint32(user.gid)})
+	home, present, err := s.keysOf(ctx, user)
 	if err != nil {
 		return err
 	}
-	var present []byte
-	switch info, err := os.Lstat(s.at(filepath.Join(user.home, authorizedKeys))); {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return err
-	case info.Size() > maxAuthorizedKeys:
-		return fmt.Errorf("%s is larger than %d bytes", authorizedKeys, maxAuthorizedKeys)
-	default:
-		if present, err = home.ReadTail(ctx, authorizedKeys, maxAuthorizedKeys); err != nil {
-			return err
-		}
-	}
-	wanted := strings.Fields(key.String())
 	for line := range strings.Lines(string(present)) {
-		if fields := strings.Fields(line); len(fields) >= 2 && slices.Equal(fields[:2], wanted[:2]) {
+		if isKey(line, key) {
 			return nil
 		}
 	}
@@ -400,6 +544,29 @@ func (s *Setup) addKey(ctx context.Context, user account, key ident.SSHKey) erro
 	}
 	s.note("Adding the SSH key")
 	return home.WriteFile(ctx, authorizedKeys, append(present, key.String()+"\n"...), 0o600)
+}
+
+// linesOf returns the lines of keysOf, also for a user without a home directory.
+func (s *Setup) linesOf(ctx context.Context, user account) (home sysrun.SiteFS, lines []string, err error) {
+	if ok, err := s.exists(user.home); !ok || err != nil {
+		return home, nil, err
+	}
+	home, present, err := s.keysOf(ctx, user)
+	return home, strings.SplitAfter(string(present), "\n"), err
+}
+
+// removeKey takes a key from the user, if he has it.
+func (s *Setup) removeKey(ctx context.Context, user account, key ident.SSHKey) error {
+	home, lines, err := s.linesOf(ctx, user)
+	if err != nil {
+		return err
+	}
+	left := slices.DeleteFunc(slices.Clone(lines), func(line string) bool { return isKey(line, key) })
+	if len(left) == len(lines) {
+		return nil
+	}
+	s.note("Removing the SSH key " + key.String() + " of an earlier run from " + user.name)
+	return home.WriteFile(ctx, authorizedKeys, []byte(strings.Join(left, "")), 0o600)
 }
 
 // setPassword gives a user a password.

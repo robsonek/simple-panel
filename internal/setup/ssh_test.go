@@ -520,14 +520,14 @@ func TestLimitedSSHPortIsLeftAlone(t *testing.T) {
 		h.mustSetup(answers())
 		check("after a change of the port")
 	}
-	// The same for the other ports.
+	// The same for the other ports: ufw would replace the rule.
 	h := newHost(t)
 	mine := []string{"ufw limit 443/tcp\n", "ufw limit log 80\n", "ufw limit 8443/tcp comment 'mine'\n"}
 	h.rules, h.filtering = slices.Clone(mine), true
 	h.mustSetup(answers())
-	for _, port := range []string{"443/tcp", "80/tcp", "8443/tcp"} {
-		if h.ran(ufw+" allow "+port+" comment simple-panel: websites") >= 0 || h.ran(ufw+" allow "+port+" comment simple-panel: panel") >= 0 {
-			t.Errorf("rules %v", h.rules)
+	for _, rule := range mine {
+		if !slices.Contains(h.rules, rule) {
+			t.Errorf("%q is gone: %q", rule, h.rules)
 		}
 	}
 }
@@ -544,8 +544,6 @@ func restricted(port string) []string {
 		"ufw allow in on eth0\n",
 		"ufw allow " + port + "/udp\n",
 		"ufw allow OpenSSH\n", // the owner can change what is in it
-		// Behind a rule for an address of IPv6, all are for IPv6 only.
-		"ufw allow from 2001:db8::/32\nufw allow " + port + "/tcp\n",
 	}
 }
 
@@ -558,7 +556,7 @@ func TestRestrictedRulesDoNotCountAsOpen(t *testing.T) {
 			h.rules = append(h.rules, restricted(port)[i])
 		}
 		h.mustSetup(answers())
-		limited := !strings.HasSuffix(rule, "22/udp\n") && !strings.HasSuffix(rule, "OpenSSH\n") && !strings.HasSuffix(rule, "22/tcp\n")
+		limited := !strings.HasSuffix(rule, "22/udp\n") && !strings.HasSuffix(rule, "OpenSSH\n")
 		if got := !slices.Contains(h.rules, "ufw allow 22/tcp comment 'simple-panel: SSH'\n"); got != limited {
 			t.Errorf("%q: SSH only for some: %v, want %v", rule, got, limited)
 		}
@@ -617,7 +615,7 @@ func TestRulesThatCloseANeededPortAreRefused(t *testing.T) {
 		"ufw reject 80,8443/tcp":                    {"port 80/tcp, 8443/tcp", "closes"},
 		"ufw deny to any":                           {"port 22/tcp, 80/tcp, 443/tcp, 443/udp, 8443/tcp", "closes"},
 		"ufw deny in on eth0 to any port 22":        {"port 22/tcp", "may close"},
-		"ufw deny to 192.0.2.99 port 443 proto tcp": {"port 443/tcp", "may close"},
+		"ufw deny to 192.0.2.99 port 443 proto tcp": {"port 443/tcp for IPv4", "may close"},
 		"ufw deny OpenSSH":                          {"port 22/tcp, 80/tcp, 443/tcp, 443/udp, 8443/tcp", "may close"},
 	} {
 		want := "the firewall rule \"" + rule + "\" " + tt.how + " " + tt.ports + ", which this server needs; to remove it, run: ufw delete " + strings.TrimPrefix(rule, "ufw ")
@@ -737,5 +735,123 @@ func TestSetupReportsAnotherFileThatHidesTheSession(t *testing.T) {
 	}
 	if ok, _ := h.exists(sshDropIn); ok {
 		t.Error("the drop-in stays")
+	}
+}
+
+// A killed run may have left files that sshd has never read. A later one that changes
+// nothing in the end must not forget that.
+func TestARefusedChangeOfSSHKeepsTheNoteOfAnEarlierRun(t *testing.T) {
+	h := ready(t)
+	h.write(authFile, "publickey x\n")
+	if err := h.load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.mark(sshPart); err != nil {
+		t.Fatal(err)
+	}
+	h.write("/etc/ssh/sshd_config.d/10-users.conf", "AllowUsers root\n") // the administrator would be locked out
+	if err := h.ConfirmSSH(t.Context(), session()); err == nil {
+		t.Fatal("no error")
+	}
+	if err := h.load(); err != nil || !slices.Contains(h.record.Unfinished, sshPart) {
+		t.Errorf("%v, unfinished %q", err, h.record.Unfinished)
+	}
+}
+
+// "All these ports are open" is not true for somebody whom a rule leaves out.
+func TestTheAdviceTellsAboutLimitedPorts(t *testing.T) {
+	h := ready(t)
+	h.rules = []string{officeRule}
+	if err := h.load(); err != nil {
+		t.Fatal(err)
+	}
+	advice, err := h.sshAdvice(t.Context(), "Do this.")
+	if err != nil || strings.Contains(advice, "All these ports are open") || !strings.HasPrefix(advice, "Only some addresses can reach SSH at port 22") || !strings.HasSuffix(advice, "Do this.") {
+		t.Errorf("%v %q", err, advice)
+	}
+}
+
+// The files of sshd can have changed since the session was opened. The reload would keep
+// the administrator out.
+func TestConfirmKeepsTheAdministratorIn(t *testing.T) {
+	const file = "/etc/ssh/sshd_config.d/70-users.conf"
+	for conf, want := range map[string]string{
+		"Match User admin\nDenyUsers admin\n":                        `"DenyUsers admin" below "Match User admin"`,
+		"Match Group admin\nAllowGroups wheel\n":                     `"AllowGroups wheel" below "Match Group admin"`,
+		"Match Address 192.0.2.0/24\nAllowUsers bob\n":               `"AllowUsers bob" below "Match Address 192.0.2.0/24"`,
+		"Match User admin\nPubkeyAuthentication no\n":                "accepts no keys",
+		"Match User admin\nAuthorizedKeysFile none\n":                "reads none",
+		"Match Address 10.0.0.0/8\nDenyUsers admin\n":                "",
+		"Match Address 10.0.0.0/8 User bob\nAllowGroups nobody\n":    "",
+		"DenyUsers admin\nMatch Address 192.0.2.0/24\nDenyUsers x\n": "",
+	} {
+		h := ready(t)
+		h.inSession("192.0.2.9", 22)
+		h.write(file, conf)
+		loaded := h.loaded[sshService]
+		err := h.ConfirmSSH(t.Context(), session())
+		if want == "" {
+			if err != nil {
+				t.Errorf("%q: %v", conf, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", conf, err)
+		}
+		if h.loaded[sshService] != loaded {
+			t.Errorf("%q: sshd was reloaded", conf)
+		}
+	}
+}
+
+// A later run of the setup must not load what somebody has written since.
+func TestLaterSetupKeepsTheAdministratorIn(t *testing.T) {
+	for name, change := range map[string]func(h *host){
+		"another drop-in": func(h *host) { h.write(sshDropIn, "# changed\n") },
+		"unfinished": func(h *host) {
+			if err := errors.Join(h.loadFinished(), h.mark(sshPart)); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		h := ready(t)
+		change(h)
+		h.write("/etc/ssh/sshd_config.d/70-users.conf", "Match User admin\nDenyUsers admin\n")
+		loaded := h.loaded[sshService]
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), `"DenyUsers admin" below "Match User admin"`) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if h.loaded[sshService] != loaded {
+			t.Errorf("%s: sshd was reloaded", name)
+		}
+		h.write("/etc/ssh/sshd_config.d/70-users.conf", "AuthorizedKeysFile /etc/ssh/keys/%u\n") // he has moved them
+		if err := h.setup(answers()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Another user who can use sudo may have his keys elsewhere, and the setup did not put
+// them there.
+func TestConfirmByAnotherUser(t *testing.T) {
+	h := ready(t)
+	h.addUser("eve:x:1000:1000:Eve:/home/eve:/bin/bash", "$y$hash")
+	h.write("/etc/ssh/sshd_config.d/70-users.conf", "Match User eve\nAuthorizedKeysFile /etc/ssh/keys/%u\nPubkeyAuthentication no\n")
+	if err := h.ConfirmSSH(t.Context(), session("SUDO_USER", "eve")); err == nil || !strings.Contains(err.Error(), "the user eve could not log in with the key: the SSH server accepts no keys") {
+		t.Errorf("%v", err)
+	}
+	h.write("/etc/ssh/sshd_config.d/70-users.conf", "Match User eve\nAuthorizedKeysFile /etc/ssh/keys/%u\n")
+	if err := h.ConfirmSSH(t.Context(), session("SUDO_USER", "eve")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestConfirmWithoutTheMethodsOfTheSession(t *testing.T) {
+	h := ready(t)
+	h.write("/etc/ssh/sshd_config.d/70-users.conf", "Match User bob\nExposeAuthInfo no\nMatch User admin\nExposeAuthInfo no\n")
+	err := h.ConfirmSSH(t.Context(), session("SSH_USER_AUTH", ""))
+	if err == nil || !strings.Contains(err.Error(), `70-users.conf has the line "ExposeAuthInfo no" below "Match User admin"`) || strings.Contains(err.Error(), "bob") {
+		t.Errorf("%v", err)
 	}
 }

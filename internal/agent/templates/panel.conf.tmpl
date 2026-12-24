@@ -1,8 +1,20 @@
 # Managed by simple-panel; changes are overwritten.
 
 # A page and its files are about ten requests, which the burst covers.
-limit_req_zone $binary_remote_addr zone=panel_requests:10m rate=10r/s;
-limit_conn_zone $binary_remote_addr zone=panel_connections:10m;
+limit_req_zone $client_network zone=panel_rate:10m rate=10r/s;
+limit_conn_zone $client_network zone=panel_visitors:10m;
+
+# The names at which the panel answers: its domain and every address, because behind NAT
+# the server does not know its public one. A browser sends the cookie of the session to
+# every port of a name. If that were the one of a site, the site could read it.
+map $host $panel_name {
+    default                      0;
+    "~^\d{1,3}(?:\.\d{1,3}){3}$" 1;
+    "~^\[[0-9a-f:.]+\]$"         1;
+{{- with .Domain}}
+    "~^{{pattern .}}$" 1;
+{{- end}}
+}
 
 # Whoever reads a setup link can create an account, so no log may have one. $uri
 # is decoded, as the panel sees it.
@@ -21,8 +33,6 @@ map "$status:$http_authorization" $panel_gate_failed {
 log_format panel_gate '$time_iso8601 $remote_addr gate login failed';
 
 server {
-    # Whatever name or address the browser uses: behind NAT the server does not
-    # know its public one.
     listen 8443 ssl default_server;
     listen [::]:8443 ssl default_server;
     http2 on;
@@ -37,9 +47,14 @@ server {
     # name as the client sent it, even with line breaks.
     error_log /dev/null;
 
-    limit_req zone=panel_requests burst=40 nodelay;
+    default_type text/plain;
+    if ($panel_name = 0) {
+        return 421 "This is not the address of the panel. Use its own domain or the IP address of the server.\n";
+    }
+
+    limit_req zone=panel_rate burst=40 nodelay;
     limit_req_status 429;
-    limit_conn panel_connections 40;
+    limit_conn panel_visitors 40;
     limit_conn_status 429;
     client_max_body_size 384k;
     # In memory only: a form can have the private key of a certificate, which must

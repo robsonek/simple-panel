@@ -526,6 +526,59 @@ func TestRefreshKeepsMariaDBThatWouldNotStart(t *testing.T) {
 	}
 }
 
+// The table of plugins is in the data of MariaDB, which the test does not read.
+func TestRefreshTestsMariaDBWithItsPlugins(t *testing.T) {
+	s := busyServer(t)
+	s.write("/usr/lib/mysql/plugin/server_audit.so", "")
+	s.plugins = "server_audit.so\t/usr/lib/mysql/plugin/\ngone.so\t/usr/lib/mysql/plugin/\n--evil.so\t/usr/lib/mysql/plugin/\n"
+	did, _ := s.refresh()
+	if !slices.Contains(did, "try-restart mariadb.service") {
+		t.Errorf("did %q", did)
+	}
+	if want := mariadbProgram + " --verbose --help --plugin-load-add=server_audit"; !slices.Contains(s.lines(), want) {
+		t.Errorf("no %q in %q", want, s.lines())
+	}
+	// Without an answer the test goes on as well as it can.
+	s.fail["PLUGIN_LIBRARY"] = "Can't connect"
+	s.refresh()
+	if want := mariadbProgram + " --verbose --help"; !slices.Contains(s.lines(), want) {
+		t.Errorf("no %q in %q", want, s.lines())
+	}
+}
+
+// What was tried for one upgrade was not tried for the next one.
+func TestAnotherUpgradeBeginsAnew(t *testing.T) {
+	s := upgraded(t)
+	s.write(dpkgStatus, "one")
+	s.process("sp-fpm-a.service", 100, replaced)
+	pass := func() {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		s.before = func(line string) {
+			if strings.Contains(line, "try-restart sp-fpm-") {
+				cancel()
+			}
+		}
+		s.refreshIn(ctx)
+	}
+	pass()
+	stamp := s.packagesStamp()
+	if err := s.writeRefreshFile(triedFile, []byte(stamp+"\nsp-fpm-a.service")); err != nil {
+		t.Fatal(err)
+	}
+	if r := s.newRefreshRun(stamp, func(bool, string) {}); !r.tried["sp-fpm-a.service"] {
+		t.Errorf("the same upgrade: %v", r.tried)
+	}
+	s.write(dpkgStatus, "another")
+	if r := s.newRefreshRun(s.packagesStamp(), func(bool, string) {}); len(r.tried) > 0 {
+		t.Errorf("another upgrade: %v", r.tried)
+	}
+	pass() // the time is over once more
+	if tried := s.read(triedFile); strings.Contains(tried, "sp-fpm-a.service") {
+		t.Errorf("tried %q", tried)
+	}
+}
+
 // When its time is over, a pass leaves the rest to the next one, which begins there.
 func TestRefreshGoesOnAfterItsDeadline(t *testing.T) {
 	s := upgraded(t)

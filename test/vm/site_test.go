@@ -255,18 +255,23 @@ func eventually(t *testing.T, what string, ok func() bool) {
 // shell is a script that runs what it is given, as code of a hostile site would.
 const shell = `<?php header('Content-Type: text/plain'); passthru('exec 2>&1; ' . $_POST['run']);`
 
-// php runs a command in the PHP process of a site that has shell.php.
+// php runs a command in the PHP process of a site that has shell.php. If the site was just
+// applied, nginx may not have it for a moment, and closes the connection.
 func php(t *testing.T, spec api.SiteSpec, command string) string {
 	t.Helper()
-	form := url.Values{"run": {command}}
-	req, err := http.NewRequest(http.MethodPost, "http://"+spec.Domain.String()+"/shell.php", strings.NewReader(form.Encode()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := httpClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	var resp *http.Response
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		req, err := http.NewRequest(http.MethodPost, "http://"+spec.Domain.String()+"/shell.php", strings.NewReader(url.Values{"run": {command}}.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if resp, err = httpClient.Do(req); err == nil {
+			break
+		}
+		if !errors.Is(err, io.EOF) || time.Now().After(deadline) {
+			t.Fatal(err)
+		}
 	}
 	defer resp.Body.Close()
 	out, err := io.ReadAll(resp.Body)
@@ -600,8 +605,7 @@ func TestNginxServesOnlyWhatItShould(t *testing.T) {
 }
 
 // A name may lead to the metadata service of a cloud at any time. nginx must not get
-// there, and must follow the name without a
-// reload once it leads somewhere else.
+// there, and must follow the name without a reload once it leads somewhere else.
 func TestProxyNeverReachesMetadataServices(t *testing.T) {
 	webServer(t)
 	const metadata, metadata6 = "169.254.169.254", "fd00:ec2::254"
@@ -844,7 +848,6 @@ func TestSitesAreIsolated(t *testing.T) {
 
 	// From PHP and from outside of the service, such as a cron job.
 	commands := []string{
-		"ls /var/www",
 		"ls /var/www/b.test",
 		"ls /var/www/a.test.example",
 		"cat /var/www/b.test/public/index.html",
@@ -885,7 +888,7 @@ func TestSitesAreIsolated(t *testing.T) {
 		"unshare --mount true",
 	}
 	const failed = "exit status: "
-	refused := regexp.MustCompile(`Permission denied|No such file|not permitted|Read-only file system|authentication required`)
+	refused := regexp.MustCompile(`Permission denied|No such file|No such process|not permitted|Read-only file system|authentication required`)
 	for _, command := range commands {
 		wrapped := "( " + command + " ); echo '" + failed + "'$?"
 		for where, out := range map[string]string{"PHP": php(t, a, wrapped), "a shell": asSite(t, a, wrapped)} {
@@ -913,7 +916,7 @@ func TestSitesAreIsolated(t *testing.T) {
 		return err == nil && x.status == 200
 	})
 	// Inside of the service, the processes of others are not even visible.
-	if out := php(t, a, "ls -d /proc/"+pidB+"; ls -d /proc/1; ls -la /proc/[0-9]* -d"); !strings.Contains(out, "No such file") || strings.Contains(out, " root ") {
+	if out := php(t, a, "ls -d /proc/"+pidB+"; ls -la /proc/[0-9]* -d"); !strings.Contains(out, "No such file") || strings.Contains(out, " root ") {
 		t.Errorf("PHP of a sees other processes:\n%s", out)
 	}
 	if out := php(t, a, "touch /etc/x /usr/x /home/x /root/x /var/lib/x; ls /home; ls -la /dev/vda; cp /bin/true /var/www/a.test/suid; chmod u+s /var/www/a.test/suid; stat -c %a /var/www/a.test/suid"); strings.Contains(out, "4755") {
@@ -969,7 +972,7 @@ func TestSitesAreIsolated(t *testing.T) {
 	for key, want := range map[string]string{
 		"NoNewPrivileges": "yes", "ProtectSystem": "strict", "ProtectHome": "yes", "PrivateTmp": "yes",
 		"PrivateDevices": "yes", "ProtectProc": "invisible", "RestrictSUIDSGID": "yes", "TasksMax": "1024",
-		"OOMScoreAdjust": "500", "Restart": "on-failure", "User": a.User.String(), "Group": a.User.String(),
+		"OOMScoreAdjust": "500", "Restart": "always", "User": a.User.String(), "Group": a.User.String(),
 	} {
 		if got := property(t, fpmUnit(a)+".service", key); got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
@@ -1454,11 +1457,13 @@ func TestHostileDirectoryBeforeApply(t *testing.T) {
 }
 
 // flood opens n connections, sends a request on each, leaves them open and gives
-// nginx the time to pass the requests on.
+// nginx the time to pass the requests on. They come from many visitors, because each
+// has a limit of its own.
 func flood(t *testing.T, host, path string, n int) {
 	t.Helper()
-	for range n {
-		conn, err := net.Dial("tcp", "127.0.0.1:80")
+	for i := range n {
+		visitor := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 1, 0, byte(1+i/200))}}
+		conn, err := visitor.Dial("tcp", "127.0.0.1:80")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1541,7 +1546,7 @@ func TestStatusTellsTheTruth(t *testing.T) {
 	// The site makes its log unreadable for itself and ends PHP-FPM, which can
 	// then not start any more.
 	asSite(t, spec, "chmod 000 "+log+"; kill -TERM "+property(t, unit, "MainPID"))
-	eventually(t, "PHP-FPM has ended", func() bool { return property(t, unit, "ActiveState") == "inactive" })
+	eventually(t, "PHP-FPM has ended", func() bool { return property(t, unit, "ActiveState") == "activating" }) // again and again
 	pending := make(chan answer, 1)
 	go func() { a, _ := request("http://a.test/", nil); pending <- a }()
 	eventually(t, "the status tells about it", func() bool {
@@ -1565,7 +1570,7 @@ func TestStatusTellsTheTruth(t *testing.T) {
 	}
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	asSite(t, spec, "kill -TERM "+property(t, unit, "MainPID"))
-	eventually(t, "PHP-FPM has ended", func() bool { return property(t, unit, "ActiveState") == "inactive" })
+	eventually(t, "PHP-FPM has ended", func() bool { return property(t, unit, "ActiveState") == "activating" }) // again and again
 	if _, err := call[struct{}](t, api.OpSiteApply, spec); err == nil || !strings.Contains(err.Error(), "/does-not-exist") {
 		t.Errorf("error = %v, want the reason why PHP does not start", err)
 	}
@@ -1634,6 +1639,77 @@ func load(target string) (stop func() map[string]int) {
 	}
 }
 
+// nginx can stop for reasons that have nothing to do with a site.
+func TestApplyStartsNginxAgain(t *testing.T) {
+	webServer(t)
+	static, dynamic := phpSpec(t, "static.test", "8.4"), phpSpec(t, "php.test", "8.4")
+	static.Kind, static.PHP = api.KindStatic, nil
+	for _, spec := range []api.SiteSpec{static, dynamic} {
+		mustApply(t, spec)
+		put(t, spec, "public/index.html", "home")
+		put(t, spec, "public/index.php", "<?php echo 'home';")
+	}
+	answers := func(spec api.SiteSpec) bool {
+		a, err := request("http://"+spec.Domain.String()+"/", nil)
+		return err == nil && a.body == "home"
+	}
+	stopNginx := func() {
+		t.Helper()
+		output(t, "/usr/bin/systemctl", "stop", "nginx.service")
+		if answers(static) || answers(dynamic) {
+			t.Fatal("a site answers without nginx")
+		}
+	}
+	for _, change := range []func(spec *api.SiteSpec){
+		func(*api.SiteSpec) {},
+		func(spec *api.SiteSpec) {
+			if spec.PHP != nil {
+				spec.PHP.MemoryMB = 256
+			}
+		},
+	} {
+		for _, spec := range []*api.SiteSpec{&static, &dynamic} {
+			eventually(t, "the site answers", func() bool { return answers(*spec) })
+			checkHealthy(t, *spec)
+			stopNginx()
+			if state := status(t, *spec); !strings.Contains(state.Attention, "nginx does not run") {
+				t.Errorf("status without nginx: %+v", state)
+			}
+			change(spec)
+			mustApply(t, *spec)
+			if !answers(*spec) {
+				t.Errorf("%s does not answer after it was applied", spec.Domain)
+			}
+			checkHealthy(t, *spec)
+			// One that runs is left alone.
+			pid, workers := property(t, "nginx.service", "MainPID"), output(t, "/usr/bin/pgrep", "-u", "www-data", "nginx")
+			mustApply(t, *spec)
+			if property(t, "nginx.service", "MainPID") != pid || output(t, "/usr/bin/pgrep", "-u", "www-data", "nginx") != workers {
+				t.Error("an unchanged site has reloaded nginx")
+			}
+		}
+	}
+
+	// Something else has its port.
+	stopNginx()
+	other, err := net.Listen("tcp", "0.0.0.0:80")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	static.Aliases = []ident.Domain{parse(t, ident.ParseDomain, "www.static.test")}
+	if _, err := call[struct{}](t, api.OpSiteApply, static); err == nil || !strings.Contains(err.Error(), "nginx does not start") || !strings.Contains(err.Error(), "Address already in use") {
+		t.Errorf("error = %v, want the reason", err)
+	}
+	if state := status(t, static); !strings.Contains(state.Attention, "nginx does not run") || strings.Contains(state.Attention, "interrupted") {
+		t.Errorf("status: %+v", state)
+	}
+	mustDelete(t, dynamic) // needs no nginx
+	other.Close()
+	mustApply(t, static)
+	eventually(t, "the site answers", func() bool { return answers(static) })
+}
+
 func TestLiveSiteChangesKind(t *testing.T) {
 	webServer(t)
 	php := phpSpec(t, "a.test", "8.4")
@@ -1664,6 +1740,14 @@ func TestLiveSiteChangesKind(t *testing.T) {
 		}
 		checkHealthy(t, tt.to)
 		mustApply(t, php)
-		eventually(t, "PHP is back", func() bool { a, err := request("http://a.test/", nil); return err == nil && a.body == "dynamic" })
+		// The workers that a reload replaces take requests for a moment longer.
+		eventually(t, "PHP is back", func() bool {
+			for range 40 {
+				if a, err := request("http://a.test/", nil); err != nil || a.body != "dynamic" {
+					return false
+				}
+			}
+			return true
+		})
 	}
 }

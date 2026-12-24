@@ -11,17 +11,41 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/firewall"
+	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
 // serverRule is a rule as ufw prints it, as the agent reports it.
-func serverRule(text string, own bool) api.FirewallEntry {
-	entry := firewall.Parse(text)[0].FirewallEntry
+func serverRule(t *testing.T, text string, own bool) api.FirewallEntry {
+	t.Helper()
+	entry := firewalltest.Parse(t, text, nil).All[0].FirewallEntry
 	entry.Own = own
 	return entry
+}
+
+// inOrder gives rules their places.
+func inOrder(rules ...api.FirewallEntry) []api.FirewallEntry {
+	for i := range rules {
+		if rules[i].IPv4 > 0 {
+			rules[i].IPv4 = i + 1
+		}
+		if rules[i].IPv6 > 0 {
+			rules[i].IPv6 = i + 1
+		}
+	}
+	return rules
+}
+
+// half is what is left of a rule if the part for one kind of address was deleted.
+func half(rule api.FirewallEntry, kind string) api.FirewallEntry {
+	if rule.Only = kind; kind == "IPv4" {
+		rule.IPv6 = 0
+	} else {
+		rule.IPv4 = 0
+	}
+	return rule
 }
 
 // firewallPanel is a panel whose agent knows about the firewall.
@@ -129,10 +153,10 @@ func TestOpenAPort(t *testing.T) {
 	}
 	p.finish(store.JobSucceeded, "")
 	p.state.Rules = []api.FirewallEntry{
-		serverRule("ufw allow 22/udp", true),
-		serverRule("ufw allow 3000/tcp", true),
-		serverRule("ufw allow from 192.0.2.0/24 to any port 27015 proto udp", true),
-		serverRule("ufw deny 25", false),
+		serverRule(t, "ufw allow 22/udp", true),
+		serverRule(t, "ufw allow 3000/tcp", true),
+		serverRule(t, "ufw allow from 192.0.2.0/24 to any port 27015 proto udp", true),
+		serverRule(t, "ufw deny 25", false),
 	}
 	page = p.get("/firewall")
 	wantText(t, "two rules", page, "3000/tcp", "Żółw's app", "This rule lets in everybody on the internet.", "This rule lets in only 192.0.2.0/24.", "Nothing listens on this port", "ufw deny 25")
@@ -145,7 +169,7 @@ func TestFirewallFormErrors(t *testing.T) {
 	p := newFirewallPanel(t)
 	p.add("port", "3000")
 	p.finish(store.JobSucceeded, "")
-	p.state.Rules = []api.FirewallEntry{serverRule("ufw deny 3005/tcp", false), serverRule("ufw deny 3006:3010/tcp", false)}
+	p.state.Rules = inOrder(serverRule(t, "ufw deny 3005/tcp", false), serverRule(t, "ufw deny 3006:3010/tcp", false))
 	jobs := p.jobs()
 	for _, tt := range []struct {
 		fields      []string
@@ -228,8 +252,8 @@ func TestFirewallPageTellsTheTruth(t *testing.T) {
 
 	// Somebody has removed one, and opened the other one himself.
 	p.state.Rules = []api.FirewallEntry{
-		serverRule("ufw allow 3001/tcp", false),
-		serverRule("ufw allow 3009/tcp", true),
+		serverRule(t, "ufw allow 3001/tcp", false),
+		serverRule(t, "ufw allow 3009/tcp", true),
 	}
 	p.state.Fixed[0].Open = false
 	page := p.get("/firewall")
@@ -277,31 +301,39 @@ func TestPortsThatOtherRulesClose(t *testing.T) {
 	p := newFirewallPanel(t)
 	p.add("port", "3005")
 	p.finish(store.JobSucceeded, "")
-	own := serverRule("ufw allow 3005/tcp", true)
-	p.state.Rules = []api.FirewallEntry{serverRule("ufw deny 3005", false), own}
+	own := serverRule(t, "ufw allow 3005/tcp", true)
+	p.state.Rules = inOrder(serverRule(t, "ufw deny 3005", false), own)
 	page := p.get("/firewall")
 	wantText(t, "behind a deny", page, "3005/tcp Closed", "A rule that the panel has not made keeps this port closed: ufw deny 3005")
 	if strings.Contains(page.text(), "Apply the rules again") {
 		t.Error("the page offers what does not help")
 	}
-	p.state.Rules = []api.FirewallEntry{serverRule("ufw deny 3005", false)}
+	p.state.Rules = inOrder(serverRule(t, "ufw deny 3005", false))
 	wantText(t, "refused", p.get("/firewall"), "3005/tcp Closed", "ufw deny 3005")
-	p.state.Rules = []api.FirewallEntry{own, serverRule("ufw deny 3005", false)}
+	p.state.Rules = inOrder(own, serverRule(t, "ufw deny 3005", false))
 	wantText(t, "before a deny", p.get("/firewall"), "3005/tcp Open")
 
-	p.state.Rules = []api.FirewallEntry{serverRule("ufw deny in on eth0", false), own}
+	p.state.Rules = inOrder(serverRule(t, "ufw deny in on eth0", false), own)
 	wantText(t, "a rule that says too much", p.get("/firewall"), "3005/tcp Not certain", "It is not certain whether this rule keeps the port closed: ufw deny in on eth0")
 	wantText(t, "the question", p.change(p.get("/firewall"), "/firewall", "port", "3000"), "It is not certain whether this rule keeps the port closed: ufw deny in on eth0")
-	// Nobody knows which of these two comes first.
+	// IPv6 has an order of its own.
 	p.add("port", "3006", "source", "2001:db8::7")
 	p.finish(store.JobSucceeded, "")
-	p.state.Rules = []api.FirewallEntry{serverRule("ufw deny 3006", false), serverRule("ufw allow from 2001:db8::7 to any port 3006 proto tcp", true)}
-	wantText(t, "IPv6", p.get("/firewall"), "3006/tcp Not certain", "ufw deny 3006")
+	p.state.Rules = inOrder(serverRule(t, "ufw deny 3006", false), serverRule(t, "ufw allow from 2001:db8::7 to any port 3006 proto tcp", true))
+	wantText(t, "IPv6", p.get("/firewall"), "3006/tcp Closed", "ufw deny 3006")
 	// Half of a rule was deleted by its number.
-	half := own
-	half.IPv6 = true
-	p.state.Rules = []api.FirewallEntry{half}
-	wantText(t, "half a rule", p.get("/firewall"), "3005/tcp Only for IPv6", "Apply the rules again")
+	p.state.IPv6 = true
+	for _, kind := range []string{"IPv4", "IPv6"} {
+		p.state.Rules = inOrder(half(own, kind))
+		wantText(t, "half a rule", p.get("/firewall"), "3005/tcp Only for "+kind, "Apply the rules again")
+	}
+	p.state.Rules = inOrder(half(own, "IPv4"), half(serverRule(t, "ufw deny 3005/tcp", false), "IPv6"))
+	wantText(t, "the owner has closed the other half", p.get("/firewall"), "3005/tcp Closed", "ufw deny 3005/tcp", "ufw deny 3005/tcp (only for IPv6)")
+	p.state.Rules = inOrder(half(own, "IPv4"), half(serverRule(t, "ufw allow 3005/tcp", false), "IPv6"))
+	wantText(t, "the owner has opened the other half", p.get("/firewall"), "3005/tcp Open", "ufw allow 3005/tcp (only for IPv6)")
+	p.state.Fixed[0].Open, p.state.Fixed[0].Only = false, "IPv4"
+	wantText(t, "half a port of the server", p.get("/firewall"), "SSH Only for IPv4")
+	p.state.Fixed[0].Open, p.state.Fixed[0].Only = true, ""
 
 	p.state.Fixed[0].Unclear = "ufw deny in on eth0"
 	wantText(t, "a port of the server", p.get("/firewall"), "SSH Not certain")

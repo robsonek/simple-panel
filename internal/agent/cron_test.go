@@ -118,7 +118,7 @@ func TestCronApplyWritesScheduleAndUnitsButNoCommand(t *testing.T) {
 	}
 	// What the unit starts, also once the program is gone.
 	script := s.read("/etc/simple-panel/cron/run")
-	for _, want := range []string{"#!/bin/sh\n", "exec /usr/bin/simple-panel cron-run", "/etc/simple-panel/cron/$user/$1.command", `/bin/bash -`, `c -- "$command"`} {
+	for _, want := range []string{"#!/bin/sh\n", "/usr/bin/simple-panel cron-run", "/etc/simple-panel/cron/$user/$1.command", `/bin/bash -`, `c -- "$command"`} {
 		if !strings.Contains(script, want) {
 			t.Errorf("the script lacks %q:\n%s", want, script)
 		}

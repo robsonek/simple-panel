@@ -220,23 +220,20 @@ func (a *Agent) changeNginx(ctx context.Context, marker string, files ...file) e
 	if err != nil || !c.pending() {
 		return err
 	}
-	reloaded := false
 	return c.commit(func() error {
 		if err := a.testNginx(ctx); err != nil {
 			return err
 		}
-		reloaded = true
-		if err := a.reloadNginx(ctx); err != nil {
+		// Often nobody has asked for this. An nginx that somebody has stopped stays so, and
+		// reads the files when it starts.
+		if err := a.forgetNginx(ctx); err != nil {
 			return rpc.Failed("nginx does not reload", err)
 		}
 		return nil
 	}, func() error { return nil }, func(ctx context.Context, restore func() error) error {
-		err := restore()
-		if reloaded {
-			// nginx may have read the new files in spite of the failure.
-			err = errors.Join(err, a.reloadNginx(ctx))
-		}
-		return err
+		// nginx may have read the new files in spite of the failure, also without the
+		// agent: a package or logrotate can reload it at any time.
+		return errors.Join(restore(), a.forgetNginx(ctx))
 	})
 }
 
@@ -264,7 +261,7 @@ func (a *Agent) findCertified(domain ident.Domain) (*certified, error) {
 	if setup.Domain == domain {
 		return &certified{domain: domain, names: []string{domain.String()}}, nil
 	}
-	if len(domain.String()) > maxDomain {
+	if len(domain.String()) > api.MaxSiteDomain {
 		return nil, nil
 	}
 	spec, err := a.loadSpec(specPath(domain))
@@ -746,7 +743,7 @@ func reason(err error) string {
 // issueTLS implements api.OpTLSIssue.
 func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (struct{}, error) {
 	name := ref.Domain.String()
-	if len(name) > maxDomain {
+	if len(name) > api.MaxSiteDomain {
 		return struct{}{}, rpc.Conflict("there is no site " + name)
 	}
 	spec, err := a.loadSpec(specPath(ref.Domain))
@@ -759,6 +756,10 @@ func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (
 		return struct{}{}, rpc.Conflict(name + " does not use Let's Encrypt")
 	}
 	defer a.begin(ref.Domain)()
+	// Let's Encrypt asks it for the proof.
+	if err := a.startNginx(ctx, p); err != nil {
+		return struct{}{}, err
+	}
 	complete, message, err := a.certify(ctx, ref.Domain, askedFor, true, issueLockWait, p)
 	if err != nil {
 		return struct{}{}, rpc.Failed("There is no new certificate: "+reason(err), err)
@@ -778,7 +779,7 @@ func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (
 // uploadTLS implements api.OpTLSUpload.
 func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress) (api.TLSUploaded, error) {
 	name := req.Domain.String()
-	if len(name) > maxDomain {
+	if len(name) > api.MaxSiteDomain {
 		return api.TLSUploaded{}, rpc.Conflict("there is no site " + name)
 	}
 	spec, err := a.loadSpec(specPath(req.Domain))
@@ -809,6 +810,10 @@ func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress
 	if err != nil {
 		return api.TLSUploaded{}, err
 	}
+	// Before anything changes: whoever uploads a certificate wants the site to be reached.
+	if err := a.startNginx(ctx, p); err != nil {
+		return api.TLSUploaded{}, err
+	}
 	p("Testing the certificate")
 	if err := a.useCertificates(ctx, *spec, file{path: customPath(req.Domain), data: up.pem, mode: 0o600}, record); err != nil {
 		return api.TLSUploaded{}, err
@@ -819,7 +824,7 @@ func (a *Agent) uploadTLS(ctx context.Context, req api.TLSUpload, p rpc.Progress
 // tlsStatus implements api.OpTLSStatus.
 func (a *Agent) tlsStatus(_ context.Context, ref api.SiteRef, _ rpc.Progress) (api.TLSState, error) {
 	var state api.TLSState
-	if len(ref.Domain.String()) > maxDomain {
+	if len(ref.Domain.String()) > api.MaxSiteDomain {
 		return state, nil
 	}
 	spec, err := a.loadSpec(specPath(ref.Domain))

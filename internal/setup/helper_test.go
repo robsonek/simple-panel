@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/apt"
+	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
@@ -77,10 +78,15 @@ type host struct {
 	container string
 	packages  map[string]string // name to status
 	units     map[string]string // ActiveState
-	rules     []string          // of ufw
+	rules     []string          // of ufw, as it prints them
+	dns       map[string][]netip.Addr
+	halves    map[string]string // "4" or "6" for a rule of which only that half is left
+	settings  string            // of ufw, if not the defaults
 	filtering bool              // ufw is active
+	allows    bool              // ufw lets in what no rule is about
 	passwords map[string]string // set with chpasswd
 	accounts  []string          // of the panel
+	audited   []string          // in its audit log, by root
 	// loaded is what services have read, by the name of the unit.
 	loaded map[string]string
 	// fail makes a program fail with this stderr if its command line contains the
@@ -119,12 +125,14 @@ func newHost(t *testing.T) *host {
 	h.Handle = h.handle
 	h.start(t.TempDir())
 	for path, content := range map[string]string{
-		"/etc/os-release":  "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nID=debian\n",
-		"/proc/meminfo":    "MemTotal:        2024380 kB\nMemFree:          100000 kB\n",
-		"/proc/net/tcp":    procHeader,
-		"/proc/net/tcp6":   procHeader,
-		"/usr/sbin/sshd":   "",
-		"/etc/default/ssh": "# Options to pass to sshd\nSSHD_OPTS=\n",
+		"/etc/os-release":    "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nID=debian\n",
+		"/proc/meminfo":      "MemTotal:        2024380 kB\nMemFree:          100000 kB\n",
+		"/proc/net/tcp":      procHeader,
+		"/proc/net/tcp6":     procHeader,
+		"/proc/net/if_inet6": "",
+		"/etc/resolv.conf":   "nameserver 192.0.2.53\n",
+		"/usr/sbin/sshd":     "",
+		"/etc/default/ssh":   "# Options to pass to sshd\nSSHD_OPTS=\n",
 		"/etc/ssh/sshd_config": "# comment\nInclude /etc/ssh/sshd_config.d/*.conf\n" +
 			"KbdInteractiveAuthentication no\nUsePAM yes\n",
 		"/etc/passwd": "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\nsimple-panel:x:990:990::/var/lib/simple-panel/panel:/usr/sbin/nologin\n",
@@ -184,7 +192,7 @@ func (h *host) start(root string) {
 		return withStderr(err)
 	}
 	h.minimal = h.install
-	h.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error { return change() }
+	h.addresses = func(_ context.Context, name string) ([]netip.Addr, error) { return h.dns[name], nil }
 	h.self, h.getenv = 700, func(string) string { return "" }
 	h.nginxBase = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) error {
 		h.mkdir("/etc/simple-panel/nginx/sites")
@@ -314,6 +322,7 @@ func (h *host) listen(address, program string, pid int) {
 // snapshot returns the modes and contents of all files.
 func (h *host) snapshot() map[string]string {
 	h.t.Helper()
+	h.storeRules()
 	files := map[string]string{}
 	err := filepath.WalkDir(h.root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
@@ -408,11 +417,14 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		return h.systemctl(c.Args)
 	case "/usr/sbin/sshd":
 		if c.Args[0] == "-T" {
-			user := ""
+			of := map[string]string{}
 			if len(c.Args) == 3 {
-				user = strings.TrimPrefix(strings.Split(c.Args[2], ",")[0], "user=")
+				for _, field := range strings.Split(c.Args[2], ",") {
+					key, value, _ := strings.Cut(field, "=")
+					of[key] = value
+				}
 			}
-			return ok(h.sshdConfigFor(user))
+			return ok(h.sshdConfigFor(of["user"], of["addr"]))
 		}
 	case "/usr/bin/ssh":
 		// The running sshd tells which methods it offers.
@@ -457,6 +469,10 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		if c.As.UID != 990 || c.As.GID != 990 {
 			h.t.Errorf("%s runs as %+v", line, *c.As)
 		}
+		if c.Args[0] == "audit" {
+			h.audited = append(h.audited, strings.TrimSpace(strings.Join(c.Args[2:], " ")))
+			return ok("")
+		}
 		if name == "--first" {
 			if len(h.accounts) > 0 {
 				return ok("")
@@ -475,6 +491,9 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 	unit := args[len(args)-1]
 	switch args[0] {
 	case "show":
+		if unit == "nginx.service" {
+			return sysrun.Result{Stdout: "ActiveState=" + cmp.Or(h.units[unit], "active") + "\nSubState=running\nUnitFileState=enabled\n"}, nil
+		}
 		return sysrun.Result{Stdout: cmp.Or(h.mainPID, "650") + "\n"}, nil
 	case "is-active":
 		if h.units[unit] == "active" {
@@ -510,17 +529,55 @@ func (h *host) optional(path string) string {
 }
 
 // sshdConfig is the output of "sshd -T": the first value counts.
-func (h *host) sshdConfig() string { return h.sshdConfigFor("") }
+func (h *host) sshdConfig() string { return h.sshdConfigFor("", "") }
 
-// sshdConfigFor also applies the "Match User" blocks for a user.
-func (h *host) sshdConfigFor(user string) string {
+// matches tells whether a Match block for users, groups and addresses applies, as sshd
+// does it. It knows no groups of a user who does not exist.
+func (h *host) matches(criteria, user, address string) bool {
+	groups := []string{}
+	for line := range strings.Lines(h.read("/etc/passwd")) {
+		if f := strings.Split(line, ":"); f[0] == user {
+			for line := range strings.Lines(h.read("/etc/group")) {
+				if g := strings.Split(strings.TrimSpace(line), ":"); g[2] == f[3] || slices.Contains(strings.Split(g[3], ","), user) {
+					groups = append(groups, g[0])
+				}
+			}
+		}
+	}
+	fields := strings.Fields(criteria)
+	for i := 0; i+1 < len(fields); i += 2 {
+		var ok bool
+		switch strings.ToLower(fields[i]) {
+		case "user":
+			ok = sshd.Match(fields[i+1], user)
+		case "group":
+			ok = slices.Contains(groups, fields[i+1])
+		case "address":
+			network, err := netip.ParsePrefix(fields[i+1])
+			if err != nil {
+				h.t.Fatal(err)
+			}
+			ok = network.Contains(netip.MustParseAddr(address))
+		default:
+			h.t.Fatalf("Match %s", criteria)
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// sshdConfigFor also applies the Match blocks for a user who comes from an address.
+func (h *host) sshdConfigFor(user, address string) string {
 	values := map[string]string{
 		"passwordauthentication": "yes", "kbdinteractiveauthentication": "yes", "permitrootlogin": "without-password", "exposeauthinfo": "no",
 		"pubkeyauthentication": "yes", "authenticationmethods": "any", "authorizedkeysfile": ".ssh/authorized_keys .ssh/authorized_keys2", "strictmodes": "yes",
 	}
 	set := map[string]bool{}
-	var ports, lists []string
+	var ports []string
 	matched := map[string]string{}
+	lists, matchedLists := map[string][]string{}, map[string][]string{}
 	files, err := filepath.Glob(h.at("/etc/ssh/sshd_config.d/*.conf"))
 	if err != nil {
 		h.t.Fatal(err)
@@ -535,29 +592,34 @@ func (h *host) sshdConfigFor(user string) string {
 			key, value, _ := strings.Cut(strings.Replace(strings.TrimSpace(line), "=", " ", 1), " ")
 			key = strings.Replace(strings.ToLower(key), "challengeresponse", "kbdinteractive", 1) // its old name
 			if key == "match" {
-				match = strings.ToLower(value)
+				match = value
 				continue
 			}
+			_, known := values[key]
+			list := strings.HasPrefix(key, "allow") || strings.HasPrefix(key, "deny")
 			if match != "" {
-				if _, known := values[key]; known && user != "" && sshd.Match(strings.TrimPrefix(match, "user "), user) && matched[key] == "" {
+				switch {
+				case user == "" || !known && !list || !h.matches(match, user, address):
+				case list:
+					matchedLists[key] = append(matchedLists[key], strings.Fields(value)...)
+				case matched[key] == "":
 					matched[key] = value
 				}
 				continue
 			}
-			if strings.HasPrefix(key, "allow") || strings.HasPrefix(key, "deny") {
-				for _, v := range strings.Fields(value) {
-					lists = append(lists, key+" "+v)
-				}
+			if list {
+				lists[key] = append(lists[key], strings.Fields(value)...)
 			}
 			if key == "port" {
 				ports = append(ports, value)
 			}
-			if _, known := values[key]; known && !set[key] {
+			if known && !set[key] {
 				values[key], set[key] = value, true
 			}
 		}
 	}
 	maps.Copy(values, matched)
+	maps.Copy(lists, matchedLists) // those of all blocks together replace the general one
 	if ports == nil {
 		ports = []string{"22"}
 	}
@@ -568,13 +630,16 @@ func (h *host) sshdConfigFor(user string) string {
 	for _, key := range slices.Sorted(maps.Keys(values)) {
 		fmt.Fprintf(&b, "%s %s\n", key, values[key])
 	}
-	for _, line := range lists {
-		fmt.Fprintln(&b, line)
+	for _, key := range slices.Sorted(maps.Keys(lists)) {
+		for _, entry := range lists[key] {
+			fmt.Fprintln(&b, key, entry)
+		}
 	}
 	return b.String()
 }
 
 func (h *host) ufw(args []string) (sysrun.Result, error) {
+	defer h.storeRules()
 	switch line := strings.Join(args, " "); {
 	case line == "show added":
 		return sysrun.Result{Stdout: "Added user rules (see 'ufw status' for running firewall):\n" + strings.Join(h.rules, "")}, nil
@@ -582,21 +647,11 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 		if !h.filtering {
 			return sysrun.Result{Stdout: "Status: inactive\n"}, nil
 		}
-		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: deny (incoming), allow (outgoing), disabled (routed)\n"}, nil
+		policy := map[bool]string{true: "allow", false: "deny"}[h.allows]
+		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: " + policy + " (incoming), allow (outgoing), disabled (routed)\n"}, nil
 	case args[0] == "allow" && args[1] == h.lost:
-	case args[0] == "allow":
-		// ufw has one rule about the same connections.
-		h.rules = slices.DeleteFunc(slices.Clone(h.rules), func(r string) bool {
-			what, _, _ := strings.Cut(strings.TrimSpace(r), " comment ")
-			words := strings.Fields(what)
-			return words[len(words)-1] == args[1] && len(words) < 5
-		})
-		// It prints the rules for IPv6 only after all others.
-		i := slices.IndexFunc(h.rules, func(r string) bool { return strings.Contains(r, "::") })
-		if i < 0 {
-			i = len(h.rules)
-		}
-		h.rules = slices.Insert(h.rules, i, fmt.Sprintf("ufw allow %s comment '%s'\n", args[1], args[3]))
+	case args[0] == "allow" || args[0] == "limit" || args[0] == "deny":
+		h.changeRules(args)
 	case args[0] == "delete":
 		comment := slices.Index(args, "comment")
 		rule := fmt.Sprintf("ufw %s comment '%s'\n", strings.Join(args[1:comment], " "), args[comment+1])
@@ -606,6 +661,8 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 			break
 		}
 		h.rules = slices.Delete(slices.Clone(h.rules), i, i+1)
+	case line == "default deny incoming":
+		h.allows = false
 	case line == "--force enable":
 		h.filtering = true
 	}
@@ -631,4 +688,32 @@ func (h *host) fsop(c sysruntest.Call) (sysrun.Result, error) {
 		return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}
 	}
 	return sysrun.Result{Stdout: string(out)}, nil
+}
+
+// storeRules writes the files that ufw has for h.rules. Only they tell for which kind of
+// addresses a rule is.
+func (h *host) storeRules() {
+	h.t.Helper()
+	for path, content := range h.stored().Files() {
+		h.write(path, content)
+	}
+	if h.settings != "" {
+		h.write("/etc/default/ufw", h.settings)
+	}
+}
+
+// stored returns the rules as ufw has them.
+func (h *host) stored() *firewalltest.Ufw {
+	return &firewalltest.Ufw{Rules: h.rules, Halves: h.halves, NoIPv6: h.settings != "" && !strings.HasPrefix(h.settings, "IPV6=yes")}
+}
+
+// changeRules does what ufw does with these arguments.
+func (h *host) changeRules(args []string) (found bool) {
+	u := h.stored()
+	found = u.Change(args...)
+	h.halves, h.rules = u.Halves, nil
+	for _, rule := range u.Rules {
+		h.rules = append(h.rules, strings.TrimSpace(rule)+"\n")
+	}
+	return found
 }

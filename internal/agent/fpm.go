@@ -163,6 +163,9 @@ type unitState struct {
 // running is also true for a service that reads its configuration again.
 func (u unitState) running() bool { return u.active == "active" || u.active == "reloading" }
 
+// stopped is false for a service that is starting.
+func (u unitState) stopped() bool { return !u.running() && u.active != "activating" }
+
 // failing reports whether a service ended with an error, even if systemd is
 // about to start it again.
 func (u unitState) failing() bool {

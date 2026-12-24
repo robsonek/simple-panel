@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -34,7 +36,7 @@ func (s *Setup) Check(ctx context.Context) error {
 		reasons = append(reasons, "the firewall could not be told to let in every port of SSH: "+err.Error())
 	}
 	for _, check := range []func(context.Context) ([]string, error){
-		s.checkArchitecture, s.checkSystem, s.checkMemory, s.checkPanels, s.checkPackages, s.checkPorts, s.checkFirewall, s.checkSSH, s.checkWhoIsConnected,
+		s.checkArchitecture, s.checkSystem, s.checkMemory, s.checkPanels, s.checkPackages, s.checkPorts, s.checkFirewall, s.checkIPv6, s.checkNameServers, s.checkSSH, s.checkWhoIsConnected,
 	} {
 		found, err := check(ctx)
 		if err != nil {
@@ -114,6 +116,36 @@ func (s *Setup) checkMemory(context.Context) ([]string, error) {
 		return nil, nil
 	}
 	return nil, errors.New("/proc/meminfo does not tell the size of the memory")
+}
+
+// checkIPv6 refuses a kernel without IPv6. nginx listens at its addresses as well, and
+// would not start. It may be turned off with sysctl, which only takes them away.
+func (s *Setup) checkIPv6(context.Context) ([]string, error) {
+	if ok, err := s.exists("/proc/net/if_inet6"); ok || err != nil {
+		return nil, err
+	}
+	return []string{"the kernel has no IPv6 at all, which nginx needs for its configuration; take ipv6.disable=1 out of GRUB_CMDLINE_LINUX in /etc/default/grub, run update-grub and restart the server"}, nil
+}
+
+// checkNameServers refuses a server that can only ask link-local name servers. Many
+// clouds have theirs at the address of their metadata service, with the secrets of the
+// server, so sites cannot reach it.
+func (s *Setup) checkNameServers(context.Context) ([]string, error) {
+	servers, err := agent.NameServers(s.at("/etc/resolv.conf"))
+	if err != nil || len(servers) == 0 {
+		return nil, err
+	}
+	if slices.ContainsFunc(servers, func(server netip.Addr) bool { return !agent.Unreachable(server) }) {
+		return nil, nil
+	}
+	advice := "install a resolver on this server, which asks it for them: apt-get install systemd-resolved"
+	if ok, err := s.exists("/usr/lib/systemd/systemd-resolved"); err != nil {
+		return nil, err
+	} else if ok {
+		advice = "systemd-resolved is installed, but not used; turn it on and run: ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf"
+	}
+	return []string{fmt.Sprintf("the only name server in /etc/resolv.conf is %s, which the sites of this server must not reach, because such addresses also have the secrets of the server; %s. "+
+		"Then check that it knows the name server and finds names, before you go on: resolvectl status && getent hosts deb.debian.org", servers[0], advice)}, nil
 }
 
 // traces are what other tools that manage a server leave on it.

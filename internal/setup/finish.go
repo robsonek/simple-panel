@@ -38,6 +38,8 @@ func (s *Setup) finish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Before the end: a run that is cut off here shows the secrets once more.
+	s.audit(ctx, "server.setup", "")
 	text, err := s.summary(ctx, gate, emergency, token)
 	if err != nil {
 		return err
@@ -79,6 +81,9 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	} else {
 		line("  Certificate:   for %s only. The browser warns if you use the address of the server instead.", s.record.Domain)
 	}
+	if advice := s.proxyAdvice(ctx); advice != "" {
+		line("                 %s", advice)
+	}
 	line("  User name:     %s", gateUser)
 	if gate != "" {
 		line("  Password:      %s", gate)
@@ -102,11 +107,11 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	host := strings.TrimSuffix(strings.TrimPrefix(urls[0], "https://"), ":"+panelPort)
 	host = strings.Trim(host, "[]")
 	line("  Administrator: ssh%s %s@%s", port, s.record.AdminUser, host)
-	limit, err := s.sshAccess(ctx, s.record.AdminUser)
+	access, err := s.adminCanLogIn(ctx)
 	if err != nil {
-		limit = err.Error()
+		access = append(access, err.Error())
 	}
-	if limit != "" {
+	for _, limit := range access {
 		line("                 %s", limit)
 	}
 	if limits, err := s.sshLimits(ctx); err != nil {

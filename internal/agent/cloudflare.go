@@ -171,7 +171,7 @@ func (a *Agent) KeepCloudflare(ctx context.Context) {
 func (a *Agent) cloudflareNames(ctx context.Context, ref api.SiteRef, _ rpc.Progress) (api.CloudflareNames, error) {
 	var result api.CloudflareNames
 	missing := rpc.Conflict("there is no site " + ref.Domain.String())
-	if len(ref.Domain.String()) > maxDomain {
+	if len(ref.Domain.String()) > api.MaxSiteDomain {
 		return result, missing
 	}
 	spec, err := a.loadSpec(specPath(ref.Domain))

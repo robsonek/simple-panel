@@ -23,7 +23,7 @@ import (
 // last. An interrupted deletion therefore continues when it is requested again.
 func (a *Agent) deleteSite(ctx context.Context, ref api.SiteRef, p rpc.Progress) (struct{}, error) {
 	domain := ref.Domain
-	if len(domain.String()) > maxDomain {
+	if len(domain.String()) > api.MaxSiteDomain {
 		return struct{}{}, nil // there cannot be such a site
 	}
 	defer a.begin(domain)()
@@ -101,11 +101,14 @@ func (a *Agent) deleteSite(ctx context.Context, ref api.SiteRef, p rpc.Progress)
 			return struct{}{}, err
 		}
 	}
+	if own := a.ownDirectives(domain); own != "" {
+		p("The directives of your own for nginx in " + own + " stay. A new site with this name would use them again.")
+	}
 	return struct{}{}, nil
 }
 
-// removeVhost makes nginx forget a site. It always reloads nginx, because the
-// file may have been removed by an attempt that was interrupted right after.
+// removeVhost makes nginx forget a site. It reloads nginx also if the file is gone, because
+// an attempt may have been interrupted right after it was removed.
 func (a *Agent) removeVhost(ctx context.Context, domain ident.Domain) error {
 	var txn sysrun.Txn
 	if err := txn.Remove(a.at(vhostPath(domain))); err != nil {
@@ -114,7 +117,7 @@ func (a *Agent) removeVhost(ctx context.Context, domain ident.Domain) error {
 	if err := a.testNginx(ctx); err != nil {
 		return errors.Join(err, txn.Rollback())
 	}
-	return a.reloadNginx(ctx)
+	return a.forgetNginx(ctx)
 }
 
 // killAll kills every process of a user, so that none can still change files.

@@ -38,33 +38,76 @@ var (
 func (r Rule) Remove() string { return "ufw delete " + strings.TrimPrefix(r.Text, "ufw ") }
 
 // Rules are all of them, in the order of ufw.
-type Rules []Rule
+type Rules struct {
+	All  []Rule
+	IPv6 bool // see Stored
+}
 
 // Entries returns the rules without what only the agent and the setup need.
 func (rules Rules) Entries() []api.FirewallEntry {
-	entries := make([]api.FirewallEntry, len(rules))
-	for i, r := range rules {
+	entries := make([]api.FirewallEntry, len(rules.All))
+	for i, r := range rules.All {
 		entries[i] = r.FirewallEntry
 	}
 	return entries
 }
 
-// Port tells whether a port is open for everybody. open means that a rule without
-// any restriction lets them in. by is a rule that nevertheless keeps connections
-// out, or may do so if that is not certain. Only with open and without by can
-// everybody connect.
-func (rules Rules) Port(port, proto string) (open bool, by *Rule, certain bool) {
+// Port is what the rules say about a port.
+type Port struct {
+	// Open means that rules without any restriction let everybody in, with every kind of
+	// address. By is a rule that nevertheless keeps connections out, or may do so if that
+	// is not Certain. Only with Open and without By can everybody connect.
+	Open    bool
+	By      *Rule
+	Certain bool
+	Kind    string // for which kind of address By closes the port, "" for all
+
+	// Missing are the kinds of addresses for which there is no rule that lets everybody
+	// in: "IPv4", "IPv6". Like is the rule for exactly this port that the other kind has.
+	Missing []string
+	Like    *Rule
+}
+
+// Port looks at the rules about a port.
+func (rules Rules) Port(port, proto string) Port {
 	number, err := ident.ParsePort(port)
 	if err != nil {
-		return false, nil, false
+		return Port{}
 	}
 	everybody := api.FirewallRule{Port: number, Proto: proto}
-	open = slices.ContainsFunc(rules, func(r Rule) bool { return r.Opens() && r.Covers(everybody) })
-	i, certain := api.ClosedBy(rules.Entries(), everybody)
-	if i < 0 {
-		return open, nil, false
+	var p Port
+	for _, ipv6 := range everybody.Families() {
+		if ipv6 && !rules.IPv6 {
+			continue // there are no rules for it, and nobody gets in
+		}
+		if !slices.ContainsFunc(rules.All, func(r Rule) bool { return r.In(ipv6) > 0 && r.Opens() && r.Covers(everybody) }) {
+			p.Missing = append(p.Missing, api.AddressKind(ipv6))
+		}
 	}
-	return open, &rules[i], certain
+	p.Open = len(p.Missing) == 0
+	if i, certain := api.ClosedBy(rules.Entries(), everybody); i >= 0 {
+		p.By, p.Certain = &rules.All[i], certain
+		for _, ipv6 := range everybody.Families() {
+			if by, _ := api.ClosedIn(rules.Entries(), everybody, ipv6); by < 0 && (rules.IPv6 || !ipv6) {
+				p.Kind = api.AddressKind(!ipv6)
+			}
+		}
+	}
+	if len(p.Missing) == 1 && rules.IPv6 {
+		if i := slices.IndexFunc(rules.All, func(r Rule) bool { return r.Is(everybody) && r.Opens() }); i >= 0 {
+			p.Like = &rules.All[i]
+		}
+	}
+	return p
+}
+
+// Everybody returns all addresses of a kind, with which ufw makes a rule for that one
+// only.
+func Everybody(kind string) string {
+	if kind == "IPv6" {
+		return "::/0"
+	}
+	return "0.0.0.0/0"
 }
 
 var (
@@ -76,20 +119,21 @@ var (
 )
 
 // Parse reads the output of "ufw show added". It leaves out rules for traffic that
-// the server only passes on.
-func Parse(added string) Rules {
-	var rules Rules
-	onlyIPv6 := false
+// the server only passes on. stored has what ufw does not print.
+func Parse(added string, stored Stored) Rules {
+	rules := Rules{IPv6: stored.IPv6}
 	for line := range strings.Lines(added) {
 		m := ruleLine.FindStringSubmatch(strings.TrimSpace(line))
 		if m == nil {
 			continue
 		}
 		what := m[4]
-		// ufw prints the rules for IPv4 first, and after them those for IPv6 that are
-		// not the same.
-		onlyIPv6 = onlyIPv6 || slices.ContainsFunc(strings.Fields(what), isIPv6)
-		r := Rule{FirewallEntry: api.FirewallEntry{Text: m[1], Action: m[2], IPv6: onlyIPv6}, Log: m[3], Comment: m[5]}
+		r := Rule{FirewallEntry: api.FirewallEntry{Text: m[1], Action: m[2]}, Log: m[3], Comment: m[5]}
+		ipv4, ipv6 := stored.places(m[1], m[5])
+		r.IPv4, r.IPv6 = ipv4+1, ipv6+1
+		if stored.IPv6 && (r.IPv4 > 0) != (r.IPv6 > 0) && !slices.ContainsFunc(strings.Fields(what), isNetwork) {
+			r.Only = api.AddressKind(r.IPv6 > 0)
+		}
 		if !strings.HasPrefix(what, "out ") {
 			if r.Match = parseMatch(what); r.Match != nil {
 				r.Rule = asRule(r.Match)
@@ -97,14 +141,14 @@ func Parse(added string) Rules {
 				r.Unclear = widest(what)
 			}
 		}
-		rules = append(rules, r)
+		rules.All = append(rules.All, r)
 	}
 	return rules
 }
 
-func isIPv6(word string) bool {
-	network, err := ident.ParseNetwork(word)
-	return err == nil && network.Addr().Is6()
+func isNetwork(word string) bool {
+	_, err := ident.ParseNetwork(word)
+	return err == nil
 }
 
 // widest returns the most that a rule can be about which has parts that parseMatch

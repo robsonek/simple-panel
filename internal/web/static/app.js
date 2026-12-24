@@ -80,7 +80,9 @@
 			return;
 		}
 		const every = 5000;
-		const patience = 30 * 60 * 1000; // a forgotten page must not keep the session alive
+		// A forgotten page stops asking. The session ends by itself an hour after the last
+		// page was loaded, because these requests do not count as somebody being there.
+		const patience = 30 * 60 * 1000;
 		let loading = false;
 		let touched = Date.now();
 		const atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 8;
@@ -133,6 +135,13 @@
 
 		log.addEventListener("htmx:beforeRequest", () => {
 			loading = true;
+		});
+		log.addEventListener("htmx:beforeOnLoad", (event) => {
+			// Otherwise the login would take the place of what somebody is reading.
+			if (event.detail.xhr.getResponseHeader("HX-Redirect")) {
+				event.preventDefault();
+				stop("Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again.");
+			}
 		});
 		log.addEventListener("htmx:afterRequest", (event) => {
 			loading = false;

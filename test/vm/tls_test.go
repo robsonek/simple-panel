@@ -523,6 +523,7 @@ func TestSetupTLSDomain(t *testing.T) {
 		t.Error("nobody trusts the panel")
 	}
 	checkDomain(t)
+	checkPanelNames(t, out.gate(t), "panel.test")
 	before := etc(t)
 	mustRun(t, "setup", "--non-interactive")
 	if changed := different(before, etc(t)); len(changed) > 0 {
@@ -557,9 +558,9 @@ func TestSetupTLSDomain(t *testing.T) {
 		}
 	}
 	b := newBrowser(clientIP(8))
-	for _, name := range []string{"new.test", serverIP} {
-		if a := b.get(t, "https://"+name+":8443/"); a.status != 401 {
-			t.Errorf("https://%s:8443/: %d", name, a.status)
+	for name, want := range map[string]int{"new.test": 401, serverIP: 401, "panel.test": 421} {
+		if a := b.get(t, "https://"+name+":8443/"); a.status != want {
+			t.Errorf("https://%s:8443/: %d, want %d", name, a.status, want)
 		}
 	}
 	if want := out.find(t, `^ +((?:[0-9A-F]{2}:){31}[0-9A-F]{2})$`); b.peer != want {
@@ -607,8 +608,11 @@ func checkNginxUpdate(t *testing.T) {
 	answers(old)
 
 	for _, edit := range []struct{ path, pattern, with string }{
-		{conf, `(?m)^    limit_conn_zone \$limited_site .*\n`, ""},
-		{vhost, `limit_conn site_requests `, "limit_conn sites "},
+		{conf, `(?m)^    limit_conn_zone \$limited_(?:site|visitor) .*\n`, ""},
+		{vhost, `limit_conn site_requests (\d+;\n)(?:.*\n){3}`, "limit_conn sites $1"},
+		{panel, `(?m)^(limit_\w+_zone) \$client_network `, "$1 $$binary_remote_addr "},
+		{panel, `\bpanel_rate\b`, "panel_requests"},
+		{panel, `\bpanel_visitors\b`, "panel_connections"},
 		{panel, `(?m)^    client_body_buffer_size .*\n`, ""},
 	} {
 		present, err := os.ReadFile(edit.path)

@@ -95,7 +95,7 @@
     <p>The server and the panel need these. The panel cannot close them.</p>
     <dl class="facts">
       {{range .State.Fixed -}}
-      <div><dt>{{.Port}}/{{.Proto}}</dt><dd>{{.Purpose}} {{if and .Open .Unclear}}{{template "status-label" (args "Label" "Not certain" "Class" "status-orange")}} because of <code>{{.Unclear}}</code>{{else if .Open}}{{template "status-label" (args "Label" "Open" "Class" "status-green")}}{{else}}{{template "status-label" (args "Label" "Not open to everybody" "Class" "status-orange")}}{{end}}</dd></div>
+      <div><dt>{{.Port}}/{{.Proto}}</dt><dd>{{.Purpose}} {{if and .Open .Unclear}}{{template "status-label" (args "Label" "Not certain" "Class" "status-orange")}} because of <code>{{.Unclear}}</code>{{else if .Open}}{{template "status-label" (args "Label" "Open" "Class" "status-green")}}{{else if .Only}}{{template "status-label" (args "Label" (printf "Only for %s" .Only) "Class" "status-orange")}} Run <code>sudo simple-panel setup</code> to open it for all.{{else}}{{template "status-label" (args "Label" "Not open to everybody" "Class" "status-orange")}}{{end}}</dd></div>
       {{end -}}
     </dl>
   </div>
