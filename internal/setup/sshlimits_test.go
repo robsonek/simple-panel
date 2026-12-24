@@ -17,7 +17,7 @@ import (
 )
 
 // rulesOf returns the rules of a firewall, one per line. halves are as in host.
-func rulesOf(t *testing.T, text, settings string, halves map[string]string) added {
+func rulesOf(t *testing.T, text, settings string, halves map[string]string) firewall.Rules {
 	t.Helper()
 	h := &host{Setup: New(nil, nil), t: t, settings: settings, halves: halves}
 	h.root = t.TempDir()
@@ -27,7 +27,7 @@ func rulesOf(t *testing.T, text, settings string, halves map[string]string) adde
 	if err != nil {
 		t.Fatal(err)
 	}
-	return added{"Added user rules (see 'ufw status' for running firewall):\n" + text, stored, false}
+	return firewall.Parse("Added user rules (see 'ufw status' for running firewall):\n"+text, stored)
 }
 
 func TestWhoGetsIn(t *testing.T) {
@@ -68,18 +68,18 @@ func TestWhoGetsIn(t *testing.T) {
 		"ufw allow from any to 203.0.113.7 port 22 proto tcp":           {from: "?"},
 		"ufw route allow from 192.0.2.7 to any port 22":                 {},
 	} {
-		access := rulesOf(t, rule+"\n", "", nil).sshRules(22)
-		everybody, some := access.whoGetsIn()
+		access := rulesOf(t, rule+"\n", "", nil).SSH(22)
+		everybody, some := access.WhoGetsIn()
 		from, profile := "", false
-		for _, r := range access.rules {
+		for _, r := range access.Rules {
 			switch {
-			case !r.opens:
-			case r.unclear:
+			case !r.Opens:
+			case r.Unclear:
 				from = "?"
-			case r.from.IsValid():
-				from = r.from.String()
+			case r.From.IsValid():
+				from = r.From.String()
 			default:
-				profile = r.profile
+				profile = r.Profile
 			}
 		}
 		if everybody != want.everybody || some != (want.from != "") || from != want.from || profile != want.profile {
@@ -89,8 +89,8 @@ func TestWhoGetsIn(t *testing.T) {
 
 	// The application of Debian is for port 22 only, and the SSH server may have another.
 	for _, rule := range []string{"ufw allow OpenSSH", "ufw allow from 192.0.2.7 to any app OpenSSH"} {
-		if access := rulesOf(t, rule+"\n", "", nil).sshRules(2222); len(access.rules) > 0 {
-			t.Errorf("%s: %+v", rule, access.rules)
+		if access := rulesOf(t, rule+"\n", "", nil).SSH(2222); len(access.Rules) > 0 {
+			t.Errorf("%s: %+v", rule, access.Rules)
 		}
 	}
 }
@@ -120,7 +120,7 @@ func TestLetsIn(t *testing.T) {
 		{"ufw allow from 198.51.100.7", false, true},
 		{"ufw allow from 192.0.2.9 to any app OpenSSH", true, true},
 	} {
-		if in, certain := rulesOf(t, tt.rules+"\n", "", nil).sshRules(22).letsIn(netip.MustParseAddr("192.0.2.9")); in != tt.in || certain != tt.certain {
+		if in, certain := rulesOf(t, tt.rules+"\n", "", nil).SSH(22).LetsIn(netip.MustParseAddr("192.0.2.9")); in != tt.in || certain != tt.certain {
 			t.Errorf("%q: %v, certain %v", tt.rules, in, certain)
 		}
 	}
@@ -303,11 +303,11 @@ func TestRulesOfTheFirewallAndThePresentSession(t *testing.T) {
 			}
 			h.inSession(tt.client, 22)
 			open := func() bool {
-				present, err := h.added(t.Context())
+				present, err := h.Setup.rules(t.Context())
 				if err != nil {
 					t.Fatal(err)
 				}
-				return present.port("22/tcp").open
+				return present.Port("22/tcp").Open
 			}
 			before, was := h.snapshot(), open()
 			err := h.Check(t.Context())

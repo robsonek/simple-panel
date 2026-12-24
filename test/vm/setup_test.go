@@ -696,10 +696,11 @@ func checkOpenPorts(t *testing.T) {
 				t.Errorf("port %d of %s can be reached from outside: %v, want %v", port, host, got, want)
 			}
 		}
-		for port, want := range map[int]bool{443: true, udpProbe: false} {
-			if got := reachesUDP(t, from, host, port); got != want {
-				t.Errorf("UDP port %d of %s can be reached from outside: %v, want %v", port, host, got, want)
-			}
+		if !answersQUIC(t, from, host) {
+			t.Errorf("nginx does not answer from outside on UDP port 443 of %s", host)
+		}
+		if reachesUDP(t, from, host, udpProbe) {
+			t.Errorf("UDP port %d of %s can be reached from outside", udpProbe, host)
 		}
 	}
 	rules := output(t, "/usr/sbin/ufw", "show", "added")
@@ -714,6 +715,28 @@ func checkOpenPorts(t *testing.T) {
 			t.Errorf("MariaDB listens at %s", line)
 		}
 	}
+}
+
+// answersQUIC asks for a version of QUIC that does not exist. The answer lists those
+// that the server knows (RFC 9000, section 6).
+func answersQUIC(t *testing.T, from, host string) bool {
+	t.Helper()
+	conn, err := dialOutside(t.Context(), from, "udp", net.JoinHostPort(host, "443"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	packet := make([]byte, 1200)
+	copy(packet, "\xc0\x0a\x0a\x0a\x0a\x08clientid\x08serverid")
+	answer := make([]byte, 1500)
+	for range 3 {
+		conn.Write(packet)
+		conn.SetReadDeadline(time.Now().Add(time.Second))
+		if n, err := conn.Read(answer); err == nil {
+			return n > 5 && string(answer[1:5]) == "\x00\x00\x00\x00"
+		}
+	}
+	return false
 }
 
 func reachesUDP(t *testing.T, from, host string, port int) bool {

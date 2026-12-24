@@ -137,6 +137,10 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 	}
 	if err := f.fillAliases(spec); err != nil {
 		refuse("aliases", err)
+	} else if err := (api.AccessSpec{Redirects: spec.Access.Redirects}).Check(append([]ident.Domain{spec.Domain}, spec.Aliases...)); err != nil {
+		// What leads to another site would lead to this one with a new alias.
+		r := spec.Access.Redirects[err.Index]
+		refuse("aliases", fmt.Errorf("with these names, the redirect from %s to %s cannot stay: %w. Change it in the Access tab first", r.From, r.To, err.Reason))
 	}
 
 	i := slices.IndexFunc(siteKinds, func(k siteKind) bool { return k.Value == f.Kind })

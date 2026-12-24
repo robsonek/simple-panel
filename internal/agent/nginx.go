@@ -88,6 +88,21 @@ type vhostData struct {
 	ProxyByName, ProxyTLS bool
 	AnyCertificate        bool   // for ProxyTLS
 	Authorities           string // for ProxyTLS
+
+	// See api.AccessSpec.
+	User            string // makes the names of variables unique
+	CloudflareTrust string
+	CloudflareOnly  bool
+	Blocked         []netip.Prefix
+	MainDomainOnly  bool
+	Redirects       []vhostRedirect
+	HTTP3           bool
+	Passwords       string // the file, "" without a password
+}
+
+type vhostRedirect struct {
+	api.Redirect
+	KeepsQuery bool
 }
 
 // vhostFile is the nginx configuration of a site.
@@ -104,6 +119,21 @@ func vhostFile(spec api.SiteSpec, use certificateUse) file {
 		CustomDir:   filepath.Join(customDir, spec.Domain.String()),
 		Connections: siteConnections, VisitorConnections: visitorConnections,
 		Root: filepath.Join(siteHome(spec.Domain), spec.PublicDir.String()),
+
+		User:            spec.User.String(),
+		CloudflareTrust: cloudflareTrust,
+		CloudflareOnly:  spec.Access.CloudflareOnly,
+		Blocked:         spec.Access.BlockedIPs,
+	}
+	if spec.Enabled {
+		data.MainDomainOnly = spec.Access.MainDomainOnly && len(spec.Aliases) > 0
+		data.HTTP3 = spec.Access.HTTP3 && use.trusted
+		if spec.Access.BasicAuth != nil {
+			data.Passwords = passwordPath(spec.Domain)
+		}
+		for _, r := range spec.Access.Redirects {
+			data.Redirects = append(data.Redirects, vhostRedirect{r, !strings.ContainsAny(r.To, "?#")})
+		}
 	}
 	if spec.PHP != nil {
 		data.Preset = spec.PHP.Preset
@@ -387,6 +417,7 @@ var baseDirs = []struct {
 	{vhostDir, 0o700},
 	{specDir, 0o700},
 	{tlsDir, 0o700},
+	{passwordDir, 0o711},
 	{stateDir, 0o711},
 	{acmeDir, 0o755},
 	{unfinishedDir, 0o700},
@@ -394,6 +425,15 @@ var baseDirs = []struct {
 	{siteLogDir, 0o711},
 	{nginxLogDir, 0o700},
 	{filepath.Dir(nginxDropIn), 0o755},
+}
+
+func (a *Agent) ensureBaseDirs() error {
+	for _, dir := range baseDirs {
+		if err := a.ensureDir(dir.path, dir.mode, 0, 0); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
@@ -405,10 +445,8 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	} else if !ok {
 		return errors.New("nginx is not installed")
 	}
-	for _, dir := range baseDirs {
-		if err := a.ensureDir(dir.path, dir.mode, 0, 0); err != nil {
-			return err
-		}
+	if err := a.ensureBaseDirs(); err != nil {
+		return err
 	}
 	if err := a.ensureLogRotation(ctx); err != nil {
 		return err
@@ -430,7 +468,7 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	} else if len(lost) > 0 {
 		p("Warning: nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work: " + strings.Join(lost, ", "))
 	}
-	c, err := a.newChange(nginxMarker, nginxBaseFiles(resolvers)...)
+	c, err := a.newChange(nginxMarker, a.nginxBaseFiles(resolvers)...)
 	if err != nil {
 		return err
 	}
@@ -451,13 +489,13 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 }
 
 // nginxBaseFiles are the main configuration of nginx and the unit that uses it.
-func nginxBaseFiles(resolvers []string) []file {
-	return []file{
-		{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
-			"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers,
+func (a *Agent) nginxBaseFiles(resolvers []string) []file {
+	return append(cloudflareFiles(a.cloudflare()),
+		file{path: nginxConf, mode: 0o644, data: render("nginx.conf", map[string]any{
+			"LogDir": nginxLogDir, "VhostDir": vhostDir, "Resolvers": resolvers, "CloudflareRanges": cloudflareRanges,
 		})},
-		{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf})},
-	}
+		file{path: nginxDropIn, mode: 0o644, data: render("nginx.service", map[string]any{"Conf": nginxConf})},
+	)
 }
 
 // restartNginx makes nginx use another unit as well.
@@ -487,8 +525,8 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 }
 
 // UpdateNginxBase gives a server that was set up by an earlier version of the panel
-// the main configuration of this one, the virtual host of the panel itself, and those
-// of the sites, see updatedSites. The agent calls it when it starts.
+// the directories and the main configuration of this one, the virtual host of the panel
+// itself, and those of the sites, see updatedSites. The agent calls it when it starts.
 func (a *Agent) UpdateNginxBase(ctx context.Context) {
 	switch changed, err := a.updateNginxBase(ctx); {
 	case err != nil && ctx.Err() == nil:
@@ -545,6 +583,10 @@ func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
 		return false, err
 	}
 	defer release()
+	// This version may need some that the setup of an earlier one did not make.
+	if err := a.ensureBaseDirs(); err != nil {
+		return false, err
+	}
 	if err := a.ensureLogRotation(ctx); err != nil {
 		return false, err
 	}
@@ -578,7 +620,7 @@ func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
 		return false, err
 	}
 	// The files of the sites refer to what is in the main configuration.
-	files := append(nginxBaseFiles(resolvers), panelVhostFile(setup))
+	files := append(a.nginxBaseFiles(resolvers), panelVhostFile(setup))
 	c, err := a.newChange(nginxMarker, append(files, sites...)...)
 	if err != nil || !c.pending() {
 		return false, err

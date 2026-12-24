@@ -20,12 +20,12 @@ import (
 )
 
 // siteTabs are the pages of a site, in the order of their tabs. A new tab, for
-// example for redirects, needs
+// example for backups, needs
 //
 //   - an entry here,
-//   - a route "GET /sites/{id}/redirects", whose handler gets the site from siteOf
+//   - a route "GET /sites/{id}/backups", whose handler gets the site from siteOf
 //     and ends in renderSite,
-//   - templates/sites_redirects.html, whose content starts with
+//   - templates/sites_backups.html, whose content starts with
 //     {{template "site-header" .Data}} and finds its own data in .Data.Tab.
 //
 // The header shows the name, the tabs, and what became of the last job.
@@ -49,6 +49,7 @@ var siteTabs = []struct {
 	{"/settings", "Settings", "sites_settings", false},
 	{"/php", "PHP", "sites_php", true},
 	{"/tls", "Certificate", "sites_tls", false},
+	{"/access", "Access", "sites_access", false},
 	{"/databases", "Databases", "sites_databases", false},
 	{"/cron", "Cron", "sites_cron", false},
 	{"/ssh", "SSH", "sites_ssh", false},
@@ -478,7 +479,11 @@ func (s *server) deleteSite(w http.ResponseWriter, r *http.Request) error {
 
 // callAgent asks the agent something for a page, which must not wait for long.
 func callAgent[Resp any](ctx context.Context, s *server, op string, req any) (Resp, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.agentTimeout)
+	return callAgentWithin[Resp](ctx, s, s.agentTimeout, op, req)
+}
+
+func callAgentWithin[Resp any](ctx context.Context, s *server, limit time.Duration, op string, req any) (Resp, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	resp, err := rpc.Call[any, Resp](ctx, s.Agent, op, req, nil)
 	if err != nil {

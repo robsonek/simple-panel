@@ -356,6 +356,18 @@ func TestMarkup(t *testing.T) {
 	pages["databases, bad name"] = p.post(site+"/databases", "version", p.version(), "new_name", "!", "new_user", "!")
 	pages["databases, password"] = p.post(site+"/databases/password", "version", p.version(), "name", "shop", "id", "x", "passwords", "1")
 	pages["databases, not deleted"] = p.post(site+"/databases/delete", "version", p.version(), "database", "shop 1")
+	access := site + "/access"
+	pages["access"] = p.get(access)
+	pages["access, errors"] = p.change(pages["access"], access, "redirects", "x", "blocked", "x")
+	pages["access, warning"] = p.change(pages["access"], access, "blocked", clientIP, "cloudflare_only", "on")
+	pages["access, conflict"] = p.post(access, "version", "0", "redirects", "/a /b", "http3", "on", "main_domain_only", "on", "cloudflare_only", "on")
+	pages["access, password errors"] = p.change(pages["access"], access+"/password", "user", "!")
+	firewall := p.get("/firewall")
+	pages["firewall, errors"] = p.change(firewall, "/firewall", "port", "x", "proto", "x", "source", "x", "note", "x\u202e")
+	pages["firewall, question"] = p.change(firewall, "/firewall", "port", "3000")
+	p.change(pages["firewall, question"], "/firewall", codeField, p.code())
+	p.finish(store.JobSucceeded, "")
+	pages["firewall"] = p.get("/firewall")
 	cron := site + "/cron"
 	pages["cron"] = p.get(cron)
 	pages["cron, bad job"] = p.change(pages["cron"], cron, "schedule", "x", "command", "")

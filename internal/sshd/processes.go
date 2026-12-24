@@ -11,7 +11,7 @@ import (
 	"unicode"
 )
 
-// Listener is a TCP socket that waits for connections.
+// Listener is a socket that waits for connections.
 type Listener struct {
 	Address      string // as in /proc/net/tcp
 	Port         int
@@ -24,12 +24,34 @@ type Listener struct {
 // amd64 and arm64.
 const Loopback = "0100007F"
 
+// Local reports whether only programs on this server can reach it.
+func (l Listener) Local() bool {
+	switch {
+	case len(l.Address) == len(Loopback): // the first byte is the last one here
+		return strings.HasSuffix(l.Address, "7F")
+	case strings.HasPrefix(l.Address, "0000000000000000FFFF0000"): // IPv4 in IPv6
+		return strings.HasSuffix(l.Address, "7F")
+	}
+	return l.Address == "00000000000000000000000001000000"
+}
+
 // Listeners reads the TCP sockets of the system whose files are below root, which
 // is / except in tests.
 func Listeners(root string) ([]Listener, error) {
+	return listeners(root, "0A", "/proc/net/tcp", "/proc/net/tcp6") // TCP_LISTEN
+}
+
+// UDPListeners is Listeners for UDP. That has no connections, so these are the
+// sockets that take packets from anybody.
+func UDPListeners(root string) ([]Listener, error) {
+	return listeners(root, "07", "/proc/net/udp", "/proc/net/udp6")
+}
+
+// listeners returns the sockets with this state in files of the kernel.
+func listeners(root, state string, files ...string) ([]Listener, error) {
 	var found []Listener
 	inodes := map[string]int{} // to an index in found
-	for _, path := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+	for _, path := range files {
 		data, err := os.ReadFile(filepath.Join(root, path))
 		if errors.Is(err, os.ErrNotExist) {
 			continue // no IPv6
@@ -39,7 +61,7 @@ func Listeners(root string) ([]Listener, error) {
 		}
 		for line := range strings.Lines(string(data)) {
 			fields := strings.Fields(line)
-			if len(fields) < 10 || fields[3] != "0A" { // TCP_LISTEN
+			if len(fields) < 10 || fields[3] != state {
 				continue
 			}
 			address, hex, _ := strings.Cut(fields[1], ":")

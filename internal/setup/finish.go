@@ -124,10 +124,10 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if advice := s.proxyAdvice(ctx); advice != "" {
 		line("                 %s", advice)
 	}
-	if present, err := s.added(ctx); err != nil {
+	if present, err := s.rules(ctx); err != nil {
 		return "", err
-	} else if limit := present.webLimit(panelPort + "/tcp"); limit != "" {
-		line("                 %s.%s", limit, present.openForAll(panelPort+"/tcp"))
+	} else if limit := webLimit(present, panelPort+"/tcp"); limit != "" {
+		line("                 %s.%s", limit, openForAll(present, panelPort+"/tcp"))
 	}
 	line("  User name:     %s", gateUser)
 	if gate != "" {

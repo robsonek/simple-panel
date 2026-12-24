@@ -712,6 +712,29 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 	}
 }
 
+// The refresh of the panel restarts services after an upgrade of packages, which can meet the
+// last look of a setup.
+func TestSetupWaitsForAServiceThatIsBeingRestarted(t *testing.T) {
+	for _, unit := range []string{"nginx.service", "mariadb.service"} {
+		h := newHost(t)
+		h.mustSetup(answers())
+		looked := 0
+		h.before = func(line string) {
+			switch {
+			case strings.Contains(line, "indextargets") && looked == 0:
+				looked = 1
+			case looked == 1 && strings.Contains(line, " show ") && strings.HasSuffix(line, " "+unit):
+				looked, h.units[unit] = 2, "deactivating"
+			case looked == 2 && strings.Contains(line, " show ") && strings.HasSuffix(line, " "+unit):
+				looked, h.units[unit] = 3, "active"
+			}
+		}
+		if err := h.setup(answers()); err != nil || looked != 3 {
+			t.Errorf("%s: looked %d times: %v", unit, looked, err)
+		}
+	}
+}
+
 // apt can bring these back at any time, and then the rules of ufw are gone at the next
 // start or stop of the service.
 func TestAnotherFirewallStopsALaterSetup(t *testing.T) {
@@ -759,31 +782,6 @@ func TestInterruptedRuleOfTheFirewall(t *testing.T) {
 	h.unloaded, h.deadRules = map[string]bool{text: true}, true
 	if err := h.setup(answers()); err == nil || strings.Contains(err.Error(), "All these ports are open") || !strings.Contains(err.Error(), "port 2222/tcp is open in the files of the firewall and closed in the kernel") {
 		t.Errorf("%v", err)
-	}
-}
-
-func TestKernelOpens(t *testing.T) {
-	const chain = "-N ufw-user-input\n-A ufw-user-input "
-	for rule, want := range map[string][2]bool{ // for everybody, for some
-		"-p tcp -m tcp --dport 22 -j ACCEPT":                                            {true, true},
-		"-p tcp -m tcp --dport 22 -m comment --comment \"'dapp_OpenSSH'\" -j ACCEPT":    {true, true},
-		"-p tcp -m multiport --dports 20:30,80 -j ACCEPT":                               {true, true},
-		"-p tcp -m tcp --dport 22 -j ufw-user-limit-accept":                             {true, true},
-		"-p tcp -m tcp --dport 22 -j ufw6-user-limit-accept":                            {true, true},
-		"-s 192.0.2.0/24 -j ACCEPT":                                                     {false, true},
-		"-s 192.0.2.0/24 -p tcp -m tcp --dport 22 -j ACCEPT":                            {false, true},
-		"-i eth0 -p tcp -m tcp --dport 22 -j ACCEPT":                                    {false, true},
-		"-p tcp -m tcp --dport 22 -j DROP":                                              {},
-		"-p tcp -m tcp --dport 22 -j ufw-user-logging-input":                            {},
-		"-p tcp -m tcp --dport 22 -m conntrack --ctstate NEW -m recent --set -j RETURN": {},
-		"-p udp -m udp --dport 22 -j ACCEPT":                                            {},
-		"-p tcp -m tcp --dport 2222 -j ACCEPT":                                          {},
-	} {
-		for i, everybody := range []bool{true, false} {
-			if got := kernelOpens(chain+rule+"\n", 22, "tcp", everybody); got != want[i] {
-				t.Errorf("%s: %v for everybody %v", rule, got, everybody)
-			}
-		}
 	}
 }
 

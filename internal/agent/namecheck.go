@@ -16,8 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/robsonek/simple-panel/internal/cloudflare"
 )
 
 const (
@@ -177,6 +175,7 @@ func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, 
 	}
 	var wrong []netip.Addr
 	var foreign netip.Addr // of another server
+	proxies, _ := a.cloudflare()
 	proxied, unclear, failed := false, false, 0
 	for _, address := range addresses {
 		if slices.Contains(own, address) {
@@ -190,7 +189,7 @@ func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, 
 		failure := err != nil || status >= 500
 		switch {
 		case !failure && status == http.StatusOK && body == content:
-		case cloudflare.Contains(address):
+		case proxies.Contains(address):
 			proxied = true
 		case hasLike(address, own):
 			wrong = append(wrong, address)
@@ -216,7 +215,7 @@ func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, 
 	case proxied:
 		check.Warning = fmt.Sprintf("%s is behind Cloudflare, and the panel could not reach this server through it. If the certificate is refused, look at the settings there.", name)
 	}
-	if check.Problem == "" && slices.ContainsFunc(addresses, cloudflare.Contains) {
+	if check.Problem == "" && slices.ContainsFunc(addresses, proxies.Contains) {
 		// With "Flexible" it asks this server over http, and is sent to https each time.
 		check.Warning = strings.TrimSpace(check.Warning + fmt.Sprintf(" %s is behind Cloudflare: choose \"Full (strict)\" there for SSL/TLS. With \"Flexible\" visitors only see an error about too many redirects.", name))
 	}

@@ -1,6 +1,7 @@
 package firewall
 
 import (
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
@@ -16,8 +17,11 @@ type Stored struct {
 	// Otherwise it closes everything there, except for programs on the server itself.
 	IPv6 bool
 
-	places [2]map[string]int // of IPv4 and IPv6, by the text of the rule
-	ports  map[string][]string
+	// Of IPv4 and IPv6, by the text of the rule, and also by that with its comment: two
+	// halves of one rule can have different ones.
+	byText, byComment [2]map[string]int
+
+	ports map[string][]string
 }
 
 // ReadStored reads the files of ufw below root, which is / except in tests.
@@ -37,7 +41,7 @@ func ReadStored(root string) (Stored, error) {
 	}
 	s.ports = map[string][]string{}
 	for i, path := range []string{"/etc/ufw/user.rules", "/etc/ufw/user6.rules"} {
-		s.places[i] = map[string]int{}
+		s.byText[i], s.byComment[i] = map[string]int{}, map[string]int{}
 		if i == 1 && !s.IPv6 {
 			break // ufw does not load it
 		}
@@ -45,18 +49,24 @@ func ReadStored(root string) (Stored, error) {
 		if err != nil {
 			return s, err
 		}
+		count := 0
 		for line := range strings.Lines(data) {
 			tuple, ok := strings.CutPrefix(strings.TrimSpace(line), "### tuple ### ")
 			if !ok {
 				continue
 			}
 			text := textOf(tuple)
-			if f := strings.Fields(tuple); text != "" {
-				s.ports[text] = append(s.ports[text], f[2]+"/"+f[1])
+			if text == "" {
+				continue
 			}
-			if _, known := s.places[i][text]; text != "" && !known {
-				s.places[i][text] = len(s.places[i])
+			f := strings.Fields(tuple)
+			s.ports[text] = append(s.ports[text], f[2]+"/"+f[1])
+			for places, key := range map[*map[string]int]string{&s.byText[i]: text, &s.byComment[i]: withComment(text, commentOf(tuple))} {
+				if _, known := (*places)[key]; !known {
+					(*places)[key] = count
+				}
 			}
+			count++
 		}
 	}
 	return s, nil
@@ -74,13 +84,34 @@ func read(root, path string) (string, error) {
 // Places returns the places of a rule among those for IPv4 and for IPv6, or -1 where
 // it does not exist. text is what "ufw show added" prints, without the comment.
 func (s Stored) Places(text string) (ipv4, ipv6 int) {
+	return placesIn(s.byText, text)
+}
+
+// places is Places for a rule with its comment.
+func (s Stored) places(text, comment string) (ipv4, ipv6 int) {
+	return placesIn(s.byComment, withComment(text, comment))
+}
+
+func placesIn(all [2]map[string]int, key string) (ipv4, ipv6 int) {
 	places := [2]int{-1, -1}
-	for i, all := range s.places {
-		if place, ok := all[text]; ok {
+	for i, m := range all {
+		if place, ok := m[key]; ok {
 			places[i] = place
 		}
 	}
 	return places[0], places[1]
+}
+
+func withComment(text, comment string) string { return text + " comment " + comment }
+
+// commentOf returns the comment at the end of a line in the files of ufw.
+func commentOf(tuple string) string {
+	_, text, _ := strings.Cut(tuple, " comment=")
+	comment, err := hex.DecodeString(strings.TrimSpace(text))
+	if err != nil {
+		return ""
+	}
+	return string(comment)
 }
 
 // Ports returns what a rule is about, such as "80,443/tcp" or "any/any". Only the files tell

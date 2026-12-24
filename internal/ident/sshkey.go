@@ -111,14 +111,21 @@ const MaxSSHKeyName = 64
 // CheckSSHKeyName checks what the panel calls a key. The error is safe to show
 // next to a form field.
 func CheckSSHKeyName(s string) error {
-	fail := func(reason string) error { return invalid("name", s, reason) }
+	if strings.TrimSpace(s) == "" {
+		return invalid("name", s, "it is empty")
+	}
+	return CheckLine("name", s, MaxSSHKeyName)
+}
+
+// CheckLine checks a text of one line for people, called what in the error. It may
+// be empty.
+func CheckLine(what, s string, max int) error {
+	fail := func(reason string) error { return invalid(what, s, reason) }
 	switch {
-	case strings.TrimSpace(s) == "":
-		return fail("it is empty")
 	case strings.TrimSpace(s) != s:
 		return fail("it starts or ends with a space")
-	case utf8.RuneCountInString(s) > MaxSSHKeyName:
-		return fail("it is longer than " + strconv.Itoa(MaxSSHKeyName) + " characters")
+	case utf8.RuneCountInString(s) > max:
+		return fail("it is longer than " + strconv.Itoa(max) + " characters")
 	// Formatting characters could hide or reorder text.
 	case hasControl(s) || strings.ContainsFunc(s, func(r rune) bool { return unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) }):
 		return fail("use one line without control or formatting characters")

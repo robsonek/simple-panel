@@ -1,0 +1,96 @@
+{{define "content" -}}
+{{with .Data -}}
+{{template "site-header" .}}
+{{$tab := .Tab -}}
+{{$form := $tab.Form -}}
+{{$disabled := or (and (eq .Status "working") (not $tab.Resend)) $tab.Locked -}}
+{{with $tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
+<form class="card form-card" method="post" action="/sites/{{.ID}}/access">
+<fieldset{{if $disabled}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Redirects</h2>
+    {{template "field" (args "name" "redirects" "label" "Single paths" "value" $form.Redirects "rows" 5 "optional" true "error" $form.Errors.redirects
+      "hint" "One per line: the old path, a space, and the new path or address, for example /old /new or /shop https://shop.example.com/. Only the exact path is redirected, together with its query. Add 302 at the end if it is not for good. Redirects also work without the password of the site.")}}
+    {{template "checkbox" (args "name" "main_domain_only" "label" (printf "Send all other names to %s" .Spec.Domain) "checked" $form.MainDomainOnly "optional" true "error" $form.Errors.main_domain_only
+      "hint" "Visitors get to the same page there.")}}
+    {{if .Spec.Aliases -}}
+    <p class="form-hint">Other names: {{range $i, $name := .Spec.Aliases}}{{if $i}}, {{end}}{{$name}}{{end}}</p>
+    {{- else -}}
+    <p class="form-hint">This site has no other names yet.</p>
+    {{- end}}
+  </section>
+  <section class="card-body">
+    <h2>HTTP/3</h2>
+    {{template "checkbox" (args "name" "http3" "label" "Offer HTTP/3" "checked" $form.HTTP3 "optional" true "error" $form.Errors.http3
+      "hint" "Faster over poor connections. Browsers that know it use it by themselves, as long as the site has a certificate that they trust.")}}
+  </section>
+  <section class="card-body">
+    <h2>Cloudflare</h2>
+    {{template "checkbox" (args "name" "cloudflare_only" "label" "Only answer visitors who come through Cloudflare" "checked" $form.CloudflareOnly "optional" true "error" $form.Errors.cloudflare_only
+      "hint" "Closes every connection that does not come from Cloudflare, so nobody reaches the site directly; for that, all names of the site must be proxied at Cloudflare. Other customers of Cloudflare can still send requests through it, past the rules of your own zone. Against that, Cloudflare has Authenticated Origin Pulls with a certificate of your own, which the panel does not set up.")}}
+    <div{{if ne .Status "working"}} hx-get="/sites/{{.ID}}/access/cloudflare" hx-trigger="load"{{end}} aria-live="polite"></div>
+  </section>
+  <section class="card-body">
+    <h2>Blocked addresses</h2>
+    {{template "field" (args "name" "blocked" "label" "These cannot open the site" "value" $form.Blocked "rows" 4 "optional" true "error" $form.Errors.blocked
+      "hint" "Addresses and ranges such as 192.0.2.7, 198.51.100.0/24 or 2001:db8::/32, separated by spaces or lines.")}}
+    <p class="form-hint">You are using {{$tab.Address}} now.</p>
+  </section>
+  <section class="card-body">
+    {{range $tab.Warnings}}{{template "alert" (args "kind" "warning" "text" .Text)}}{{end}}
+    {{with $tab.Accept}}<input type="hidden" name="accept" value="{{.}}">{{end}}
+    <p>Let's Encrypt can always check the site, whatever is set here.{{if not .Spec.Enabled}} While the site is disabled, only the settings for Cloudflare and for blocked addresses have an effect.{{end}}</p>
+    <div><button class="btn btn-primary">{{if $tab.Accept}}Save nevertheless{{else}}Save and apply{{end}}</button></div>
+  </section>
+</fieldset>
+</form>
+<div class="card form-card" id="password-of-the-site">
+<form method="post" action="/sites/{{.ID}}/access/password" autocomplete="off">
+<fieldset{{if $disabled}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <h2>Password</h2>
+    {{with .Spec.Access.BasicAuth -}}
+    <p>Visitors have to enter the user name <strong>{{.User}}</strong> and the password before they see anything but the redirects.</p>
+    {{- else -}}
+    <p>Everybody can open the site. With a password, the browser asks for it before anything is shown.</p>
+    {{- end}}
+    {{if $tab.Unencrypted}}{{template "alert" (args "kind" "warning" "text" "The site also answers over http, where the password can be read by others on the way. That ends once a trusted certificate covers every name of the site.")}}{{end}}
+    {{template "field" (args "name" "user" "label" "User name" "value" $tab.User "maxlength" 64 "autocomplete" "off" "error" $tab.PasswordError.user)}}
+    {{if .Spec.Access.BasicAuth -}}
+    {{template "field" (args "name" "password" "label" "New password" "password" true "maxlength" 128 "autocomplete" "new-password" "optional" true "error" $tab.PasswordError.password
+      "hint" "At least 8 characters. Leave it empty to keep the present one, which cannot be shown.")}}
+    {{- else -}}
+    {{template "field" (args "name" "password" "label" "Password" "password" true "maxlength" 128 "autocomplete" "new-password" "error" $tab.PasswordError.password
+      "hint" "At least 8 characters. It cannot be shown later.")}}
+    {{- end}}
+    <div><button class="btn btn-primary">{{if .Spec.Access.BasicAuth}}Change{{else}}Ask for a password{{end}}</button></div>
+  </section>
+</fieldset>
+</form>
+{{if .Spec.Access.BasicAuth -}}
+<form method="post" action="/sites/{{.ID}}/access/password/delete">
+<fieldset{{if $disabled}} disabled{{end}}>
+  {{template "site-version" .}}
+  <section class="card-body">
+    <p>Without the password everybody can open the site.</p>
+    <div><button class="btn">Remove the password</button></div>
+  </section>
+</fieldset>
+</form>
+{{- end}}
+</div>
+{{- end}}
+{{- end}}
+
+{{/* Where the names of the site lead. Argument: a cloudflareReport. */}}
+{{define "cloudflare-names" -}}
+{{if not .Problems -}}
+<p class="form-hint">All names of the site lead to Cloudflare.</p>
+{{- else if .On -}}
+<div class="alert alert-warning mb-0">{{range .Problems}}{{.}} {{end}}As long as a name does not lead to Cloudflare, nobody can open the site with it.</div>
+{{- else -}}
+<p class="form-hint">Wait with this until every name of the site leads to Cloudflare. {{range .Problems}}{{.}} {{end}}</p>
+{{- end}}
+{{- end}}

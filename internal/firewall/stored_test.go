@@ -59,8 +59,8 @@ func TestStoredHasTheRulesByTheirText(t *testing.T) {
 			t.Errorf("%q is in no file", text)
 		}
 	}
-	for i := range s.places {
-		for text := range s.places[i] {
+	for i := range s.byText {
+		for text := range s.byText[i] {
 			if !want[text] {
 				t.Errorf("ufw does not print %q", text)
 			}

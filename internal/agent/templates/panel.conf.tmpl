@@ -56,10 +56,10 @@ server {
     limit_req_status 429;
     limit_conn panel_visitors 40;
     limit_conn_status 429;
-    client_max_body_size 128k;
+    client_max_body_size 384k;
     # In memory only: a form can have the private key of a certificate, which must
     # not end up in a temporary file.
-    client_body_buffer_size 128k;
+    client_body_buffer_size 384k;
 
     # Written by "simple-panel access allow". It comes before the password. The
     # brackets make this a pattern, which may match nothing; it matches only this

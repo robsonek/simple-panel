@@ -126,6 +126,12 @@ type server struct {
 	ssh func(sysruntest.Call) (sysrun.Result, error)
 	// shells are those that usermod has set, by user.
 	shells map[string]string
+	// ufw does what ufw does.
+	ufw func(args []string) (sysrun.Result, error)
+	// iptables returns the rules of ufw in the kernel.
+	iptables func(ipv6 bool) string
+	// context sees the context of every call before it is made.
+	context func(ctx context.Context, c sysrun.Cmd)
 }
 
 func newServer(t *testing.T) *server {
@@ -186,6 +192,9 @@ func (s *server) read(path string) string {
 
 // Run is the Fake, except for programs that hang.
 func (s *server) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	if s.context != nil {
+		s.context(ctx, c)
+	}
 	res, err := s.Fake.Run(ctx, c)
 	if s.hang != nil && s.hang(c.Path+" "+strings.Join(c.Args, " ")) {
 		<-ctx.Done()
@@ -226,7 +235,7 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	if len(c.Args) > 0 {
 		name = c.Args[len(c.Args)-1]
 	}
-	if s.ssh != nil && (strings.Contains(line, "ssh.service") || c.Path == sshd.Program || c.Path == "/usr/bin/ssh") {
+	if s.ssh != nil && (strings.Contains(line, "ssh.service") || strings.HasSuffix(line, " ssh.socket") || c.Path == sshd.Program || c.Path == "/usr/bin/ssh") {
 		return s.ssh(c)
 	}
 	switch c.Path {
@@ -253,6 +262,12 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		}
 	case nginxProgram:
 		return sysrun.Result{Stderr: s.warning}, nil
+	case ufwProgram:
+		return s.ufw(c.Args)
+	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
+		return sysrun.Result{Stdout: s.iptables(c.Path == "/usr/sbin/ip6tables")}, nil
+	case "/usr/bin/openssl":
+		return sysrun.Result{Stdout: someHash + "\n"}, nil
 	case "/usr/bin/dpkg-query":
 		return sysrun.Result{Stdout: s.dpkg}, nil
 	case certbot:

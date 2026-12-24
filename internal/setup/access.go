@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -17,21 +18,14 @@ import (
 func ParseNetworks(args []string) ([]netip.Prefix, error) {
 	var networks []netip.Prefix
 	for _, arg := range args {
-		network, err := netip.ParsePrefix(arg)
-		if err != nil {
-			address, addressErr := netip.ParseAddr(arg)
-			if addressErr != nil || address.Zone() != "" {
-				return nil, fmt.Errorf("%q is not an address or network such as 192.0.2.7 or 192.0.2.0/24", arg)
-			}
-			network = netip.PrefixFrom(address, address.BitLen())
-		}
-		if network.Addr().Is4In6() {
-			return nil, fmt.Errorf("%q: write it as an IPv4 address", arg)
-		}
-		if network.Bits() == 0 {
+		network, err := ident.ParseNetwork(arg)
+		if errors.Is(err, ident.ErrEverybody) {
 			return nil, fmt.Errorf("%q lets everybody in; use --any for that", arg)
 		}
-		if network = network.Masked(); !slices.Contains(networks, network) {
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(networks, network) {
 			networks = append(networks, network)
 		}
 	}

@@ -425,15 +425,12 @@ func (s *Setup) sshProblems(ctx context.Context) (unknown, wrong []string, err e
 	} else if !ok {
 		return nil, []string{"the OpenSSH server is not installed (package openssh-server)"}, nil
 	}
-	options, err := os.ReadFile(s.at("/etc/default/ssh"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	options, err := sshd.Options(s.root)
+	if err != nil {
 		return nil, nil, err
 	}
-	for line := range strings.Lines(string(options)) {
-		value, ok := strings.CutPrefix(strings.TrimSpace(line), "SSHD_OPTS=")
-		if ok && !slices.Contains([]string{"", `""`, "''"}, value) {
-			unknown = append(unknown, fmt.Sprintf("/etc/default/ssh starts sshd with the options %s, which override its configuration; move them to a file in /etc/ssh/sshd_config.d", value))
-		}
+	for _, value := range options {
+		unknown = append(unknown, fmt.Sprintf("/etc/default/ssh starts sshd with the options %s, which override its configuration; move them to a file in /etc/ssh/sshd_config.d", value))
 	}
 	// The exit status only says whether it is active.
 	state, err := s.command(ctx, systemctl, "is-active", "ssh.socket")

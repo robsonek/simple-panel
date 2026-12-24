@@ -529,6 +529,8 @@ func TestLimitedSSHPortIsLeftAlone(t *testing.T) {
 
 func TestOldSSHPortIsClosedOnlyWhenUnused(t *testing.T) {
 	const old, mine = "ufw allow 22/tcp comment 'simple-panel: SSH'\n", "ufw allow 23/tcp comment 'mine'\n"
+	// One that the agent has handed over, see planFirewall.
+	const some = "ufw allow log from 192.0.2.0/24 to any port 22 proto tcp comment 'simple-panel: SSH'\n"
 	for name, tt := range map[string]struct {
 		conf    string
 		running []int
@@ -540,7 +542,7 @@ func TestOldSSHPortIsClosedOnlyWhenUnused(t *testing.T) {
 		"sshd stopped":     {"Port 2222\n", nil, true},
 	} {
 		h := newHost(t)
-		h.rules, h.filtering = []string{old, mine}, true
+		h.rules, h.filtering = []string{old, some, mine}, true
 		h.write("/etc/ssh/sshd_config.d/10-port.conf", tt.conf)
 		h.sshdListens(650, 0, "/usr/sbin/sshd", tt.running...)
 		if err := h.firewall(t.Context()); err != nil {
@@ -550,7 +552,7 @@ func TestOldSSHPortIsClosedOnlyWhenUnused(t *testing.T) {
 		if strings.Contains(h.out.String(), advice) == tt.kept {
 			t.Errorf("%s: output %s", name, h.out)
 		}
-		if slices.Contains(h.rules, old) != tt.kept || !slices.Contains(h.rules, mine) {
+		if slices.Contains(h.rules, old) != tt.kept || slices.Contains(h.rules, some) != tt.kept || !slices.Contains(h.rules, mine) {
 			t.Errorf("%s: rules %v", name, h.rules)
 		}
 	}
@@ -842,5 +844,28 @@ func TestLaterSetupDoesNotTrustTheTimesOfTheFiles(t *testing.T) {
 		if slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "reload") }) {
 			t.Errorf("%s: sshd was reloaded", name)
 		}
+	}
+}
+
+// ufw would replace the rule, and with it the logging that the owner wants.
+func TestLoggingRulesAreLeftAlone(t *testing.T) {
+	h := newHost(t)
+	mine := []string{"ufw allow log 443/tcp\n", "ufw allow log-all 8443/tcp comment 'mine'\n"}
+	h.rules, h.filtering = slices.Clone(mine), true
+	h.mustSetup(answers())
+	for _, port := range []string{"443/tcp", "8443/tcp"} {
+		if slices.ContainsFunc(h.rules, func(r string) bool { return strings.HasPrefix(r, "ufw allow "+port) }) {
+			t.Errorf("rules %v", h.rules)
+		}
+	}
+
+	// It also closes its own old port if somebody has turned on logging for it.
+	h = newHost(t)
+	old := "ufw allow log 22/tcp comment 'simple-panel: SSH'\n"
+	h.rules, h.filtering = []string{old}, true
+	h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n")
+	h.sshdListens(650, 0, "/usr/sbin/sshd", 2222)
+	if err := h.firewall(t.Context()); err != nil || slices.Contains(h.rules, old) {
+		t.Errorf("%v, rules %v", err, h.rules)
 	}
 }

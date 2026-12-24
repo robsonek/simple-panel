@@ -75,7 +75,8 @@ const panelMarker = "tls:panel"
 // certificateUse is how a virtual host uses certificates.
 type certificateUse struct {
 	path     string
-	redirect bool // from http to https
+	trusted  bool // by browsers, for the domain
+	redirect bool // from http to https; only if it is trusted for all names
 }
 
 func sourceOf(path string) string {
@@ -115,7 +116,7 @@ func (a *Agent) chooseCertificate(spec api.SiteSpec, fresh ...file) certificateU
 	if path != "" {
 		if cert := a.loadCertificate(path, fresh...); cert != nil && cert.VerifyHostname(spec.Domain.String()) == nil {
 			trusted := !isSelfSigned(cert) && a.now().Before(cert.NotAfter)
-			return certificateUse{path, trusted && len(uncovered(cert, siteNames(spec))) == 0}
+			return certificateUse{path, trusted, trusted && len(uncovered(cert, siteNames(spec))) == 0}
 		}
 	}
 	return certificateUse{path: certificatePath(spec.Domain)}
@@ -192,7 +193,7 @@ func sitePaths(domain ident.Domain) []string {
 func certificateUses(domain ident.Domain) []certificateUse {
 	var uses []certificateUse
 	for _, path := range sitePaths(domain) {
-		uses = append(uses, certificateUse{path, false}, certificateUse{path, true})
+		uses = append(uses, certificateUse{path: path}, certificateUse{path, true, false}, certificateUse{path, true, true})
 	}
 	return uses
 }
@@ -364,7 +365,8 @@ func (a *Agent) newerCertificate(c certified) (fresh []file, due bool, err error
 // Whoever has changed it by hand keeps it until the site is applied.
 func (a *Agent) usesAnother(spec api.SiteSpec) bool {
 	use, ok := a.usedCertificate(spec)
-	return ok && use != a.chooseCertificate(spec)
+	// Not everything about the certificate makes a difference for every site.
+	return ok && string(vhostFile(spec, use).data) != string(vhostFile(spec, a.chooseCertificate(spec)).data)
 }
 
 // correctUse has nginx use an uploaded certificate as it is right by now: an

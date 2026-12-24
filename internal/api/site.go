@@ -94,9 +94,6 @@ var (
 	MaxChildrenRange  = Range{1, 200}
 )
 
-// AccessSpec restricts and redirects requests. It has no settings yet.
-type AccessSpec struct{}
-
 // SiteRef names a site.
 type SiteRef struct{ Domain ident.Domain }
 

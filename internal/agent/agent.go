@@ -42,8 +42,12 @@ const (
 	vhostDir  = nginxDir + "/sites"
 	tlsDir    = configDir + "/tls"
 	fpmDir    = configDir + "/fpm"
-	specDir   = configDir + "/sites"
-	unitDir   = "/etc/systemd/system"
+
+	// passwordDir has a file per site with a password, which only nginx can read.
+	passwordDir = configDir + "/passwords"
+
+	specDir = configDir + "/sites"
+	unitDir = "/etc/systemd/system"
 
 	stateDir      = "/var/lib/simple-panel"
 	acmeDir       = stateDir + "/acme"
@@ -88,6 +92,9 @@ type Agent struct {
 	fetch     func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
 	now       func() time.Time
 
+	// download returns what a URL answers, which tests replace.
+	download func(ctx context.Context, url string) (string, error)
+
 	// greeting returns what a server says first, which tests replace.
 	greeting func(ctx context.Context, address string) (string, error)
 
@@ -117,7 +124,8 @@ type Agent struct {
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
 		run: r, guard: guardPorts, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
-		addresses: publicAddresses, fetch: fetchFrom, now: time.Now, greeting: sshd.Greeting, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
+		addresses: publicAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting,
+		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
 		owner: func(uid, gid int) (int, int) { return uid, gid },
 	}
 	a.lookup = a.lookupAddresses
@@ -130,6 +138,8 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpSiteApply, exclusively(a, a.applySite))
 	rpc.Handle(s, api.OpSiteDelete, exclusively(a, a.deleteSite))
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
+	rpc.HandleRead(s, api.OpSiteHashPassword, a.hashPassword)
+	rpc.HandleRead(s, api.OpSiteCloudflare, a.cloudflareNames)
 	rpc.Handle(s, api.OpTLSIssue, exclusively(a, a.issueTLS))
 	rpc.Handle(s, api.OpTLSUpload, exclusively(a, a.uploadTLS))
 	rpc.HandleRead(s, api.OpTLSStatus, a.tlsStatus)
@@ -137,6 +147,8 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpPHPInstall, a.installPHP)
 	rpc.Handle(s, api.OpPHPRemove, a.removePHP)
 	rpc.HandleRead(s, api.OpServerStatus, a.serverStatus)
+	rpc.Handle(s, api.OpFirewallApply, exclusively(a, a.applyFirewall))
+	rpc.HandleRead(s, api.OpFirewallStatus, a.firewallStatus)
 	rpc.Handle(s, api.OpDBCreate, exclusivelyWithin(a, dbChangeWait, a.createDatabase))
 	rpc.Handle(s, api.OpDBDrop, exclusively(a, a.dropDatabase))
 	rpc.Handle(s, api.OpDBResetPassword, exclusivelyWithin(a, dbChangeWait, a.resetDatabasePassword))
@@ -191,8 +203,8 @@ var templateFiles embed.FS
 
 var templates = template.Must(template.New("").Option("missingkey=error").Funcs(template.FuncMap{"pattern": regexp.QuoteMeta, "unreachable": unreachableList}).ParseFS(templateFiles, "templates/*.tmpl"))
 
-// render fills in a template. The values are validated identifiers, numbers and
-// constants, so they need no escaping.
+// render fills in a template. The values are validated identifiers, addresses,
+// numbers and constants, so they need no escaping.
 func render(name string, data any) []byte {
 	var b bytes.Buffer
 	if err := templates.ExecuteTemplate(&b, name+".tmpl", data); err != nil {

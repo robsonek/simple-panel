@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -125,25 +124,25 @@ func (s *Setup) closePorts(ctx context.Context) error {
 // nameWebLimits tells which ports of the panel and the websites the owner has opened for
 // some addresses only.
 func (s *Setup) nameWebLimits(ctx context.Context) error {
-	present, err := s.added(ctx)
+	present, err := s.rules(ctx)
 	if err != nil {
 		return err
 	}
-	if limit := present.webLimit(panelPort + "/tcp"); limit != "" {
-		s.note(limit + ". That protects the panel, and the setup leaves it as it is." + present.openForAll(panelPort+"/tcp"))
+	if limit := webLimit(present, panelPort+"/tcp"); limit != "" {
+		s.note(limit + ". That protects the panel, and the setup leaves it as it is." + openForAll(present, panelPort+"/tcp"))
 	}
 	for _, port := range []string{"80/tcp", "443/udp", "443/tcp"} { // the last one tells for both
-		if limit := present.webLimit(port); limit != "" {
-			s.named[limit] = limit + ". Certificates of Let's Encrypt need port 80 from everywhere." + present.openForAll(port)
+		if limit := webLimit(present, port); limit != "" {
+			s.named[limit] = limit + ". Certificates of Let's Encrypt need port 80 from everywhere." + openForAll(present, port)
 		}
 	}
 	return nil
 }
 
 // openForAll says how to open a limited port for everybody.
-func (a added) openForAll(port string) string {
+func openForAll(present firewall.Rules, port string) string {
 	remove := ""
-	if closing := a.port(port).closing; closing != "" { // a rule behind it would have no effect
+	if closing := present.Port(port).Closing; closing != "" { // a rule behind it would have no effect
 		remove = "ufw delete " + strings.TrimPrefix(closing, "ufw ") + " && "
 	}
 	return " To let everybody in, run: " + remove + "ufw allow " + port
@@ -215,7 +214,7 @@ func (s *Setup) firewallLoaded(ctx context.Context) error {
 // closedInKernel returns those ports of this server that are open in the files of ufw and
 // closed in the kernel.
 func (s *Setup) closedInKernel(ctx context.Context) ([]string, error) {
-	present, err := s.added(ctx)
+	present, err := s.rules(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -223,67 +222,31 @@ func (s *Setup) closedInKernel(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	kernel := map[string]string{}
-	for kind, args := range map[string][]string{"IPv4": {"/usr/sbin/iptables", "ufw-user-input"}, "IPv6": {"/usr/sbin/ip6tables", "ufw6-user-input"}} {
-		if kind == "IPv6" && !present.stored.IPv6 {
-			continue
-		}
-		if kernel[kind], err = s.command(ctx, args[0], "-S", args[1]); err != nil {
-			return nil, err
-		}
+	kernel, err := firewall.ReadKernel(ctx, s.run, present.IPv6)
+	if err != nil {
+		return nil, err
 	}
 	var closed []string
 	look := func(port string, everybody bool) {
 		number, proto, _ := strings.Cut(port, "/")
 		n, _ := strconv.Atoi(number)
-		found := 0
-		for _, kind := range slices.Sorted(maps.Keys(kernel)) {
-			if kernelOpens(kernel[kind], n, proto, everybody) {
-				found++
-			} else if everybody {
-				closed = append(closed, fmt.Sprintf("port %s is open in the files of the firewall and closed in the kernel for %s; run: ufw reload", port, kind))
-			}
-		}
-		if !everybody && found == 0 {
+		if everybody {
+			closed = append(closed, kernel.Closed(n, proto)...)
+		} else if !kernel.OpenForSome(n, proto) {
 			closed = append(closed, fmt.Sprintf("port %s is open for some in the files of the firewall and closed in the kernel; run: ufw reload", port))
 		}
 	}
 	for _, port := range ssh {
-		if everybody, some := present.sshRules(port).whoGetsIn(); everybody || some {
+		if everybody, some := present.SSH(port).WhoGetsIn(); everybody || some {
 			look(fmt.Sprintf("%d/tcp", port), everybody)
 		}
 	}
 	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", panelPort + "/tcp"} {
-		if everybody, some := present.webRules(port).whoGetsIn(); everybody || some {
+		if everybody, some := present.Web(port).WhoGetsIn(); everybody || some {
 			look(port, everybody)
 		}
 	}
 	return closed, nil
-}
-
-var (
-	kernelAccepts = regexp.MustCompile(` -j (ACCEPT|ufw6?-user-limit-accept)$`)
-	kernelProto   = regexp.MustCompile(` -p (\w+)`)
-	kernelPorts   = regexp.MustCompile(` --dports? ([\d,:]+)`)
-	kernelSome    = regexp.MustCompile(` -(s|d|i) | --sports? `)
-)
-
-// kernelOpens reports whether rules, as "iptables -S" prints them, let people in at a port:
-// everybody, or at least some.
-func kernelOpens(rules string, port int, proto string, everybody bool) bool {
-	for line := range strings.Lines(rules) {
-		line = strings.TrimSpace(line)
-		if !kernelAccepts.MatchString(line) || everybody && kernelSome.MatchString(line) {
-			continue
-		}
-		if m := kernelProto.FindStringSubmatch(line); m != nil && m[1] != proto {
-			continue
-		}
-		if m := kernelPorts.FindStringSubmatch(line); m == nil || hasPort(m[1], port) {
-			return true
-		}
-	}
-	return false
 }
 
 // firewallStaysOn reports whether ufw turns the firewall on when the system starts. Its
@@ -359,7 +322,7 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	present, err := s.added(ctx)
+	present, err := s.rules(ctx)
 	if err != nil {
 		return err
 	}
@@ -367,10 +330,10 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 	var closed []string
 	for _, port := range ports {
 		// One that is open for some is as the owner wants it.
-		if everybody, some := present.sshRules(port).whoGetsIn(); !everybody && !some {
+		if everybody, some := present.SSH(port).WhoGetsIn(); !everybody && !some {
 			name := fmt.Sprintf("%d/tcp", port)
-			if state := present.port(name); state.closing != "" {
-				byRule = errors.Join(byRule, state.closed(name))
+			if state := present.Port(name); state.Closing != "" {
+				byRule = errors.Join(byRule, closedBy(state, name))
 				continue
 			}
 			closed = append(closed, fmt.Sprintf("port %d is not open in the firewall (try: ufw allow %d/tcp)", port, port))
@@ -406,7 +369,8 @@ func (s *Setup) sshAdvice(ctx context.Context, advice string) (string, error) {
 }
 
 // closeOldSSH removes the rules that openSSH made for ports that sshd neither
-// listens on nor is configured for.
+// listens on nor is configured for, and those that the agent has handed over: they
+// may be for some addresses only.
 func (s *Setup) closeOldSSH(ctx context.Context) error {
 	if running, err := s.runningSSH(); err != nil || len(running) == 0 {
 		return err
@@ -415,17 +379,22 @@ func (s *Setup) closeOldSSH(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	present, err := s.command(ctx, ufw, "show", "added")
+	present, err := s.rules(ctx)
 	if err != nil {
 		return err
 	}
-	for _, m := range ownSSHRule.FindAllStringSubmatch(present, -1) {
-		if port, err := strconv.Atoi(m[1]); err != nil || slices.Contains(used, port) {
+	for _, r := range present.All {
+		if r.Comment != comment(sshPurpose) || r.Action != "allow" || r.Rule == nil || r.Rule.Proto != "tcp" {
 			continue
 		}
-		s.note("Closing port " + m[1] + "/tcp, which SSH no longer uses. Run \"simple-panel setup\" before you reload SSH with another port")
+		number := r.Rule.Port.String()
+		if port, err := strconv.Atoi(number); err != nil || slices.Contains(used, port) {
+			continue
+		}
+		s.note("Closing port " + number + "/tcp, which SSH no longer uses. Run \"simple-panel setup\" before you reload SSH with another port")
 		// With the comment, so that it never hits a rule of the owner.
-		if err := s.changeFirewall(ctx, "delete", "allow", m[1]+"/tcp", "comment", comment(sshPurpose)); err != nil {
+		args := append([]string{"delete"}, strings.Fields(r.Text)[1:]...)
+		if err := s.changeFirewall(ctx, append(args, "comment", comment(sshPurpose))...); err != nil {
 			return err
 		}
 	}
@@ -436,109 +405,17 @@ const sshPurpose = "SSH"
 
 func comment(purpose string) string { return "simple-panel: " + purpose }
 
-var ownSSHRule = regexp.MustCompile(`(?m)^ufw allow (\d+)/tcp comment '` + comment(sshPurpose) + `'$`)
-
-// added are the rules of the firewall: the output of "ufw show added", and what it does
-// not say.
-type added struct {
-	text   string
-	stored firewall.Stored
-	first  bool // the setup has not finished yet, see webRules
-}
-
-func (s *Setup) added(ctx context.Context) (added, error) {
+// rules returns the rules of the firewall. The page of the panel judges them with the same
+// functions.
+func (s *Setup) rules(ctx context.Context) (firewall.Rules, error) {
 	text, err := s.command(ctx, ufw, "show", "added")
 	if err != nil {
-		return added{}, err
+		return firewall.Rules{}, err
 	}
 	stored, err := firewall.ReadStored(s.at("/"))
-	return added{text, stored, !s.finished()}, err
-}
-
-// general is a rule for a port that is about nobody in particular.
-var general = regexp.MustCompile(`^ufw (allow|limit|deny|reject)(?: (?:log|log-all))? ([\d,:]+)(?:/(tcp|udp))?$`)
-
-// portState is what the general rules say about a port.
-type portState struct {
-	open bool // for everybody
-
-	// closing is a rule that keeps out everybody with an address of this kind, see
-	// sshAccess.closing.
-	closing, kind string
-
-	// missing are the kinds of addresses for which no rule is about the port, as ufw calls
-	// all of them.
-	missing []string
-
-	// like is the action of a rule for exactly this port that is there for one kind only,
-	// with its log and its comment.
-	like []string
-	note string
-}
-
-// port looks at the rules for a port, given as "22/tcp". ufw replaces a rule by a new one
-// for the same port, even if that says the opposite or has no limit, so the setup must
-// know what is there.
-func (a added) port(port string) portState {
-	number, proto, _ := strings.Cut(port, "/")
-	n, err := strconv.Atoi(number)
-	state := portState{open: err == nil}
-	access := a.webRules(port) // which is exact for the ports of SSH as well
-	for i, kind := range []string{"IPv4", "IPv6"} {
-		all := []string{"0.0.0.0/0", "::/0"}[i]
-		if i == 1 && !a.stored.IPv6 {
-			break
-		}
-		first, found := len(a.text), false
-		var opens bool
-		for line := range strings.Lines(a.text) {
-			text, note, _ := strings.Cut(strings.TrimSpace(line), " comment ")
-			m := general.FindStringSubmatch(text)
-			if m == nil || !hasPort(m[2], n) || m[3] != "" && m[3] != proto {
-				continue
-			}
-			ipv4, ipv6 := a.stored.Places(text)
-			place := []int{ipv4, ipv6}[i]
-			if place < 0 || place > first {
-				continue
-			}
-			first, found = place, true
-			opens = m[1] == "allow" || m[1] == "limit"
-			if opens && m[2]+"/"+m[3] == port {
-				words := strings.Fields(text)
-				state.like, state.note = words[1:len(words)-1], strings.Trim(note, "'")
-			}
-		}
-		closing := access.closing(i == 1)
-		state.open = state.open && found && opens && closing == ""
-		if !found {
-			state.missing = append(state.missing, all)
-		}
-		if closing != "" && state.closing == "" {
-			state.closing, state.kind = closing, kind
-		}
-	}
-	return state
-}
-
-// opening returns the arguments for ufw that open the port, with the comment of the setup
-// unless there is a rule like it. If only one kind of addresses is missing, the rule is
-// about that one alone: ufw would replace a rule of the owner for the other kind, even one
-// that has no effect behind others.
-func (a added) opening(state portState, port, note string) []string {
-	number, proto, _ := strings.Cut(port, "/")
-	action := []string{"allow"}
-	if state.like != nil {
-		action, note = state.like, state.note
-	}
-	args := append(slices.Clone(action), port)
-	if len(state.missing) == 1 && a.stored.IPv6 {
-		args = append(slices.Clone(action), "proto", proto, "from", state.missing[0], "to", "any", "port", number)
-	}
-	if note != "" {
-		args = append(args, "comment", note)
-	}
-	return args
+	rules := firewall.Parse(text, stored)
+	rules.First = !s.finished()
+	return rules, err
 }
 
 // nameClosed takes the rules of the owner that close a port out of an error after the
@@ -568,9 +445,9 @@ type errClosed string
 
 func (e errClosed) Error() string { return string(e) }
 
-func (state portState) closed(port string) errClosed {
+func closedBy(state firewall.PortState, port string) errClosed {
 	return errClosed(fmt.Sprintf("the firewall rule %q closes port %s for %s, which this server needs; to remove it, run: ufw delete %s",
-		state.closing, port, state.kind, strings.TrimPrefix(state.closing, "ufw ")))
+		state.Closing, port, state.Kind, strings.TrimPrefix(state.Closing, "ufw ")))
 }
 
 // checkFirewall looks for such rules before anything is changed.
@@ -578,14 +455,14 @@ func (s *Setup) checkFirewall(ctx context.Context) ([]string, error) {
 	if ok, err := s.exists(ufw); err != nil || !ok {
 		return nil, err
 	}
-	present, err := s.added(ctx)
+	present, err := s.rules(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var reasons []string
 	look := func(purpose, port string) {
-		if state := present.port(port); state.closing != "" && !present.has(purpose, port) {
-			reasons = append(reasons, state.closed(port).Error())
+		if state := present.Port(port); state.Closing != "" && !present.Has(purpose == sshPurpose, port) {
+			reasons = append(reasons, closedBy(state, port).Error())
 		}
 	}
 	// checkSSH reports what is wrong with sshd itself.
@@ -606,44 +483,24 @@ func (s *Setup) checkFirewall(ctx context.Context) ([]string, error) {
 // open adds those rules that are missing. A port that a rule of the owner closes stays as
 // it is, and is an errClosed.
 func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error {
-	present, err := s.added(ctx)
+	present, err := s.rules(ctx)
 	if err != nil {
 		return err
 	}
 	var closed error
 	for _, port := range ports {
-		if present.has(purpose, port) {
+		if present.Has(purpose == sshPurpose, port) {
 			continue
 		}
-		state := present.port(port)
-		if state.closing != "" {
-			closed = errors.Join(closed, state.closed(port))
+		state := present.Port(port)
+		if state.Closing != "" {
+			closed = errors.Join(closed, closedBy(state, port))
 			continue
 		}
 		s.note("Opening port " + port + " for " + purpose)
-		if err := s.changeFirewall(ctx, present.opening(state, port, comment(purpose))...); err != nil {
+		if err := s.changeFirewall(ctx, present.Opening(state, port, comment(purpose))...); err != nil {
 			return err
 		}
 	}
 	return closed
-}
-
-// has reports whether nothing is to be done about a port, given as "22/tcp", because
-// everybody gets in, or because the owner has chosen to let in only some addresses, which
-// must not become everybody.
-func (a added) has(purpose, port string) bool {
-	if a.port(port).open {
-		return true
-	}
-	if purpose != sshPurpose {
-		everybody, some := a.webRules(port).whoGetsIn()
-		if port == "443/udp" && !everybody && !some { // the same websites, over HTTP/3
-			_, some = a.webRules("443/tcp").whoGetsIn()
-		}
-		return everybody || some
-	}
-	number, _, _ := strings.Cut(port, "/")
-	n, err := strconv.Atoi(number)
-	everybody, some := a.sshRules(n).whoGetsIn()
-	return err == nil && (everybody || some)
 }

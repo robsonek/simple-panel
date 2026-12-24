@@ -23,10 +23,20 @@ http {
     # For many names of the greatest possible length.
     server_names_hash_bucket_size 512;
     server_names_hash_max_size 8192;
+    # Sites that block addresses have variables of their own.
+    variables_hash_bucket_size 128;
+    variables_hash_max_size 32768;
 
     # nginx can enter every site directory. Without this a site could link to the
     # files of another one, or of the system, and have nginx serve them.
     disable_symlinks if_not_owner;
+
+    # The challenges of Let's Encrypt pass all restrictions of a site, which must
+    # always get its certificate renewed.
+    map $uri $is_challenge {
+        default                           0;
+        "~^/\.well-known/acme-challenge/" 1;
+    }
 
     # Whoever has an IPv6 address usually has all that begin with the same half.
     map $binary_remote_addr $client_network {
@@ -36,15 +46,14 @@ http {
 
     # Keeps one busy site from using up the connections of all, and one visitor those of
     # a site, or the disk with uploads, which nginx stores until they are complete. See
-    # the virtual hosts. A request with an empty key does not count: a site must always
-    # get its certificate renewed.
-    map $uri $limited_site {
-        default                          $server_name;
-        "~^/\.well-known/acme-challenge/" "";
+    # the virtual hosts. A request with an empty key does not count.
+    map $is_challenge $limited_site {
+        default $server_name;
+        1       "";
     }
-    map $uri $limited_visitor {
-        default                          $client_network;
-        "~^/\.well-known/acme-challenge/" "";
+    map $is_challenge $limited_visitor {
+        default $client_network;
+        1       "";
     }
     limit_conn_zone $limited_site zone=site_requests:10m;
     limit_conn_zone $limited_visitor zone=site_visitors:10m;
@@ -76,12 +85,38 @@ http {
         ""      "";
     }
 
-    # Names that no site has.
+    # Requests that did not come through Cloudflare. This goes by the other end of
+    # the connection, not by the visitor that it speaks for.
+    geo $realip_remote_addr $from_cloudflare {
+        default 0;
+        include /etc/simple-panel/nginx/cloudflare-ranges.conf;
+    }
+    map "$is_challenge$from_cloudflare" $past_cloudflare {
+        default 0;
+        00      1;
+    }
+
+    # The path that was asked for, tidied up. nginx reads $uri only once for this, so
+    # it does not change when a request goes on to index.php.
+    map $uri $asked_uri {
+        default $uri;
+    }
+
+    # For proxies: $http_host is empty for requests over HTTP/3.
+    map $http_host $site_host {
+        default $http_host;
+        ""      $host;
+    }
+
+    # Names that no site has. Only one server of an address can ask for reuseport,
+    # which lets every worker have its own part of the traffic of HTTP/3.
     server {
         listen 80 default_server;
         listen [::]:80 default_server;
         listen 443 ssl default_server;
         listen [::]:443 ssl default_server;
+        listen 443 quic reuseport default_server;
+        listen [::]:443 quic reuseport default_server;
         server_name _;
         ssl_reject_handshake on;
         return 444;

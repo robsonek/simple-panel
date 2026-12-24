@@ -225,7 +225,7 @@ func (s *Setup) proxyAdvice(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	addresses, _ := s.addresses(ctx, domain) // it need not have a DNS record yet
-	if slices.ContainsFunc(addresses, cloudflare.Contains) {
+	if slices.ContainsFunc(addresses, cloudflare.BuiltIn().Contains) {
 		return fmt.Sprintf("Warning: %s leads to the proxy of Cloudflare. Turn that off for this name (\"DNS only\"): %s.", domain, why)
 	}
 	return fmt.Sprintf("If the DNS of %s is at Cloudflare, leave its proxy off for this name (\"DNS only\"): %s.", domain, why)

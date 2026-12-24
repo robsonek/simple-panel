@@ -15,6 +15,8 @@ server {
     # The same for one visitor, at all sites together. A browser asks for up to 128 files
     # at once over HTTP/2.
     limit_conn site_visitors 400;
+    # The visitor of a request that comes from Cloudflare.
+    include /etc/simple-panel/nginx/cloudflare-trust.conf;
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/lib/simple-panel/acme;
@@ -38,10 +40,10 @@ server {
         proxy_ssl_name 192.0.2.1;
         # As chosen for this site: whoever answers at the target is taken for it.
         proxy_ssl_verify off;
-        proxy_set_header Host $http_host;
+        proxy_set_header Host $site_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Host $site_host;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;

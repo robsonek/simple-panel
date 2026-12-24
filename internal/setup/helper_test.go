@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/apt"
+	"github.com/robsonek/simple-panel/internal/firewall/firewalltest"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
@@ -866,65 +867,15 @@ func (h *host) ufw(args []string) (sysrun.Result, error) {
 		if !h.deadRules {
 			h.unloaded = nil
 		}
-	case args[0] == "allow" || args[0] == "limit" || args[0] == "deny":
-		what, note := args, ""
-		if i := slices.Index(args, "comment"); i >= 0 {
-			what, note = args[:i], " comment '"+args[i+1]+"'"
-		}
-		// ufw has one rule about the same connections for each kind of addresses. If the
-		// action, the log or the comment differs, the new one takes the place of the old.
-		text, families := "ufw "+strings.Join(what, " "), "46"
-		if i := slices.Index(what, "from"); i >= 0 {
-			for all, family := range map[string]string{"0.0.0.0/0": "4", "::/0": "6"} {
-				if what[i+1] == all { // it prints that without the address
-					families = family
-					text = "ufw " + strings.Join(append(slices.Clone(what[:slices.Index(what, "proto")]), what[len(what)-1]+"/"+what[slices.Index(what, "proto")+1]), " ")
-				}
-			}
-		}
-		about := func(rule string) string {
-			tuple, _ := tupleOf(h.t, rule)
-			_, about, _ := strings.Cut(tuple, " ")
-			return about
-		}
-		if h.halves == nil {
-			h.halves = map[string]string{}
-		}
-		at := len(h.rules)
-		var rules []string
-		for i, r := range h.rules {
-			old, _, _ := strings.Cut(strings.TrimSpace(r), " comment ")
-			_, had := tupleOf(h.t, old)
-			had = cmp.Or(h.halves[old], had)
-			if about(old) != about(text) {
-				rules = append(rules, r)
-				continue
-			}
-			at = min(at, i)
-			left := strings.Trim(had, families)
-			switch {
-			case old == text: // both halves become one rule again
-				families += left
-				delete(h.halves, old)
-			case left != "":
-				h.halves[old] = left
-				rules = append(rules, r)
-			default:
-				delete(h.halves, old)
-			}
-		}
-		if len(families) == 1 {
-			h.halves[text] = families
-		}
-		h.rules = slices.Insert(rules, min(at, len(rules)), text+note+"\n")
-	case args[0] == "delete":
-		rule := fmt.Sprintf("ufw allow %s comment '%s'\n", args[2], args[4])
-		i := slices.Index(h.rules, rule)
-		if i < 0 {
+	case slices.Contains([]string{"allow", "limit", "deny", "delete"}, args[0]):
+		u := h.stored()
+		if !u.Change(args...) {
 			h.t.Errorf("there is no rule for ufw %s", line)
-			break
 		}
-		h.rules = slices.Delete(slices.Clone(h.rules), i, i+1)
+		h.halves, h.rules = u.Halves, nil
+		for _, rule := range u.Rules {
+			h.rules = append(h.rules, strings.TrimSpace(rule)+"\n")
+		}
 	case line == "default deny incoming":
 		h.allows = false
 	case line == "--force enable":
@@ -959,140 +910,23 @@ func (h *host) fsop(c sysruntest.Call) (sysrun.Result, error) {
 // addresses a rule is.
 func (h *host) storeRules() {
 	h.t.Helper()
-	var files [2]strings.Builder
-	for _, rule := range h.rules {
-		text, _, _ := strings.Cut(strings.TrimSpace(rule), " comment ")
-		tuple, families := tupleOf(h.t, text)
-		if half := h.halves[text]; half != "" {
-			families = half
-		}
-		for i, any := range []string{"0.0.0.0/0", "::/0"} {
-			if tuple != "" && strings.Contains(families, []string{"4", "6"}[i]) {
-				fmt.Fprintf(&files[i], "### tuple ### %s\n-A ufw-user-input ...\n", strings.ReplaceAll(tuple, "ANY", any))
-			}
-		}
-	}
 	h.mkdir("/proc/sys/net/ipv6")
 	if h.filtering && h.optional("/etc/ufw/ufw.conf") == "" { // a test has turned it on
 		h.write("/etc/ufw/ufw.conf", "ENABLED=yes\n")
 	}
-	h.write("/etc/default/ufw", cmp.Or(h.settings, "IPV6=yes\n"))
-	h.write("/etc/ufw/user.rules", "*filter\n"+files[0].String())
-	h.write("/etc/ufw/user6.rules", "*filter\n"+files[1].String())
+	h.stored().Write(h.t, h.root)
+	if h.settings != "" {
+		h.write("/etc/default/ufw", h.settings)
+	}
+}
+
+// stored returns the rules as ufw has them.
+func (h *host) stored() *firewalltest.Ufw {
+	return &firewalltest.Ufw{
+		Rules: h.rules, Halves: h.halves, NoIPv6: h.settings != "" && !strings.HasPrefix(h.settings, "IPV6=yes"),
+		Applications: map[string]string{"'Nginx Full'": "80,443/tcp"},
+	}
 }
 
 // kernel returns the rules as "iptables -S" prints them.
-func (h *host) kernel(ipv6 bool) string {
-	chain, family, any := "ufw-user-input", "4", "0.0.0.0/0"
-	if ipv6 {
-		chain, family, any = "ufw6-user-input", "6", "::/0"
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "-N %s\n", chain)
-	for _, rule := range h.rules {
-		text, _, _ := strings.Cut(strings.TrimSpace(rule), " comment ")
-		tuple, families := tupleOf(h.t, text)
-		families = cmp.Or(h.halves[text], families)
-		f := strings.Fields(strings.ReplaceAll(tuple, "ANY", any))
-		if h.unloaded[text] || !strings.Contains(families, family) || strings.HasPrefix(f[len(f)-1], "out") {
-			continue
-		}
-		action, _, _ := strings.Cut(f[0], "_")
-		line := "-A " + chain
-		if f[5] != any {
-			line += " -s " + f[5]
-		}
-		if f[3] != any {
-			line += " -d " + f[3]
-		}
-		if _, network, ok := strings.Cut(f[len(f)-1], "_"); ok {
-			line += " -i " + network
-		}
-		protos := []string{f[1]}
-		if f[1] == "any" && f[2] != "any" {
-			protos = []string{"tcp", "udp"}
-		}
-		for _, proto := range protos {
-			line := line
-			if proto != "any" {
-				line += " -p " + proto + " -m " + proto
-			}
-			if f[4] != "any" {
-				line += " --sport " + f[4]
-			}
-			if f[2] != "any" {
-				line += " --dport " + f[2]
-			}
-			fmt.Fprintf(&b, "%s -j %s\n", line, map[string]string{"allow": "ACCEPT", "limit": strings.Split(chain, "-")[0] + "-user-limit-accept", "deny": "DROP", "reject": "REJECT"}[action])
-		}
-	}
-	return b.String()
-}
-
-func applicationPorts(name string) string {
-	if name == "'Nginx Full'" {
-		return "80,443"
-	}
-	return "22"
-}
-
-// tupleOf is what the files of ufw have for a rule that it prints, with ANY for every
-// address, and for which kinds of addresses the rule is.
-func tupleOf(t *testing.T, text string) (tuple, families string) {
-	t.Helper()
-	words := ruleWord.FindAllString(strings.TrimPrefix(text, "ufw "), -1)
-	action, direction, proto, families := words[0], "in", "any", "46"
-	if action == "route" {
-		return "", ""
-	}
-	ends := map[string]*[3]string{"from": {"ANY", "any", "-"}, "to": {"ANY", "any", "-"}}
-	at := ends["to"]
-	for i := 1; i < len(words); i++ {
-		next := ""
-		if i+1 < len(words) {
-			next = words[i+1]
-		}
-		switch word := words[i]; word {
-		case "in", "out":
-			direction = word
-			if next == "on" {
-				direction += "_" + words[i+2]
-				i += 2
-			}
-			continue
-		case "log", "log-all":
-			action += "_" + word
-			continue
-		case "from", "to":
-			at = ends[word]
-			if next != "any" {
-				at[0] = next
-				families = map[bool]string{true: "6", false: "4"}[strings.Contains(next, ":")]
-			}
-		case "port":
-			at[1] = next
-		case "app":
-			at[1], at[2] = applicationPorts(next), next
-		case "proto":
-			proto = next
-		default: // the short form
-			port, protocol, _ := strings.Cut(word, "/")
-			if strings.Trim(port, "0123456789,:") != "" {
-				ends["to"][1], ends["to"][2] = applicationPorts(word), word
-			} else if ends["to"][1] = port; protocol != "" {
-				proto = protocol
-			}
-			continue
-		}
-		i++
-	}
-	to, from := ends["to"], ends["from"]
-	tuple = strings.Join([]string{action, proto, to[1], to[0], from[1], from[0]}, " ")
-	if name := strings.Trim(to[2], "'"); name == "Nginx Full" {
-		tuple = strings.Replace(tuple, " any ", " tcp ", 1) // the profile says so
-	}
-	if to[2] != "-" || from[2] != "-" {
-		tuple += " " + strings.ReplaceAll(strings.Trim(to[2], "'"), " ", "%20") + " " + strings.ReplaceAll(strings.Trim(from[2], "'"), " ", "%20")
-	}
-	return tuple + " " + direction, families
-}
+func (h *host) kernel(ipv6 bool) string { return h.stored().Kernel(ipv6, h.unloaded) }
