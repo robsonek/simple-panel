@@ -660,6 +660,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"fail2ban is off on purpose": {off("fail2ban.service", "disabled"), left("fail2ban.service", "nobody is blocked who guesses passwords", "systemctl enable --now fail2ban.service")},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			h := newHost(t)
 			h.mustSetup(answers())
 			h.accounts = []string{"admin"}
@@ -858,6 +859,7 @@ func TestLaterSetupTurnsOnNoFirewallThatClosesSSH(t *testing.T) {
 		"on":                       {true, "ENABLED=yes\n", "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			h := ready(t)
 			h.accounts = []string{"admin"}
 			h.rules = append([]string{deny}, slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 22/tcp") })...)
@@ -946,6 +948,7 @@ func TestLaterSetupTurnsTheFirewallOnOnlyIfSSHCertainlyStaysOpen(t *testing.T) {
 		{officeRule + "ufw deny 22", office, true, ""},
 	} {
 		t.Run(tt.rules+" "+tt.client, func(t *testing.T) {
+			t.Parallel()
 			h := ready(t)
 			h.accounts = []string{"admin"}
 			h.rules = slices.DeleteFunc(h.rules, func(r string) bool { return strings.Contains(r, " 22/tcp") })
@@ -1009,13 +1012,13 @@ func TestRefusalOfALaterSetupTellsReasonsFromChanges(t *testing.T) {
 	h := newHost(t)
 	h.mustSetup(answers())
 	h.write("/proc/meminfo", "MemTotal: 1015000 kB\n")
-	h.write("/etc/default/ssh", "SSHD_OPTS=-4\n")
+	h.units["nftables.service"] = "active"
 	err := h.setup(answers())
 	if err == nil {
 		t.Fatal("it goes on")
 	}
 	reasons, changes, _ := strings.Cut(err.Error(), "\nSomebody has also changed this, which the setup leaves as it is:\n")
-	if !strings.Contains(reasons, "with the options -4") || strings.Contains(reasons, "2 GB") || !strings.Contains(changes, "2 GB of memory") || strings.Contains(changes, "options") {
+	if !strings.Contains(reasons, "nftables.service loads") || strings.Contains(reasons, "2 GB") || !strings.Contains(changes, "2 GB of memory") || strings.Contains(changes, "nftables") {
 		t.Errorf("%v", err)
 	}
 }
@@ -1030,5 +1033,115 @@ func TestMissingPasswordIsNamedBesidesOtherProblems(t *testing.T) {
 	err := h.setup(answers())
 	if err == nil || !strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), "simple-panel access reset") {
 		t.Errorf("%v", err)
+	}
+}
+
+// Only what these change about SSH is left alone then. The rest of the server is still
+// checked and repaired.
+func TestLaterSetupLeavesAnSSHServerAloneThatItDoesNotKnow(t *testing.T) {
+	const except = "\nThe server is ready, except for:\n"
+	for name, tt := range map[string]struct {
+		change func(h *host)
+		says   []string
+	}{
+		"options": {func(h *host) { h.write("/etc/default/ssh", "SSHD_OPTS=\"-p 2200\"\n") }, []string{"starts sshd with the options"}},
+		"a second sshd": {func(h *host) {
+			h.sshdListens(812, 0, "/usr/sbin/sshd", 2300)
+		}, []string{"another SSH server (PID 812", "port 2300 is not open in the firewall", "Do not reload"}},
+		"a socket": {func(h *host) {
+			h.units["ssh.socket"], h.enabled[sshService] = "active", "disabled"
+			h.sshdListens(650, 0, "/usr/sbin/sshd")
+		}, []string{"systemd listens for SSH (ssh.socket)"}},
+		"no Include": {func(h *host) {
+			h.write("/etc/ssh/sshd_config", "KbdInteractiveAuthentication no\nPasswordAuthentication yes\n")
+		}, []string{"does not read the files in /etc/ssh/sshd_config.d"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			start := func() *host {
+				h := ready(t)
+				h.accounts = []string{"admin"}
+				tt.change(h)
+				h.remove(sshDropIn)                                                           // a change that the setup would take back
+				h.rules = append(h.rules, "ufw allow 2022/tcp comment 'simple-panel: SSH'\n") // and a rule that it would delete
+				h.stop("simple-panel.service")
+				return h
+			}
+			untouched := func(h *host, calls int) bool {
+				return h.optional(sshDropIn) == "" && !slices.ContainsFunc(h.lines()[calls:], func(l string) bool {
+					return strings.HasSuffix(l, " ssh.service") && !strings.Contains(l, " show ") || strings.HasPrefix(l, ufw) && strings.Contains(l, "SSH")
+				})
+			}
+			h := start()
+			rules, calls := slices.Clone(h.rules), len(h.Calls())
+			err := h.setup(answers())
+			_, changes, _ := strings.Cut(h.out.String(), except)
+			for _, want := range tt.says {
+				if err != nil || !strings.Contains(changes, want) {
+					t.Errorf("%s: %v, no %q in\n%s", name, err, want, h.out)
+				}
+			}
+			if !untouched(h, calls) || !slices.Equal(rules, h.rules) || h.active("simple-panel.service") != "active" {
+				t.Errorf("%s: SSH was changed, or the other steps did not come: %q", name, h.lines()[calls:])
+			}
+
+			// Nobody knows which ports the firewall would close.
+			for _, off := range []bool{true, false} {
+				h = start()
+				h.filtering, h.allows = !off, !off
+				h.write("/etc/ufw/ufw.conf", map[bool]string{true: "ENABLED=no\n", false: "ENABLED=yes\n"}[off])
+				calls = len(h.Calls())
+				if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), tt.says[0]) || h.filtering == off || h.allows == off || !untouched(h, calls) {
+					t.Errorf("%s, the firewall is off %v: %v, on %v, lets everybody in %v", name, off, err, h.filtering, h.allows)
+				}
+				if h.active("simple-panel.service") != "active" {
+					t.Errorf("%s: the other steps did not come", name)
+				}
+			}
+
+			// What cannot be right is still an error.
+			h = start()
+			h.fail["sshd -T"] = "Bad configuration option"
+			if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "the configuration of the SSH server does not work") {
+				t.Errorf("%s: %v", name, err)
+			}
+		})
+	}
+
+	// Without the Include, what the command has turned off is on again.
+	h := ready(t)
+	if err := h.ConfirmSSH(t.Context(), session()); err != nil {
+		t.Fatal(err)
+	}
+	h.write("/etc/ssh/sshd_config", "KbdInteractiveAuthentication no\n")
+	h.write("/etc/ssh/sshd_config.d/00-a.conf", "PasswordAuthentication yes\n") // the imitation reads this without it
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), `although "simple-panel ssh confirm" has turned that off`) {
+		t.Errorf("%v", err)
+	}
+}
+
+// The packages that provide a cron daemon exclude each other, and the pages of the panel
+// look at the service of the package cron.
+func TestAnotherCronDaemon(t *testing.T) {
+	for _, name := range []string{"cronie", "systemd-cron", "bcron"} {
+		want := "the package " + name + " is installed instead"
+		h := newHost(t)
+		h.packages[name] = "installed"
+		before := h.snapshot()
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "apt-get install cron") || !maps.Equal(before, h.snapshot()) {
+			t.Errorf("%s, first setup: %v", name, err)
+		}
+		h = newHost(t)
+		h.mustSetup(answers())
+		h.accounts = []string{"admin"}
+		h.packages["cron"], h.packages[name] = "config-files", "installed"
+		h.stop("cron.service")
+		calls := len(h.Calls())
+		if err := h.setup(answers()); err != nil || !strings.Contains(h.out.String(), "except for:") || !strings.Contains(h.out.String(), want) || h.packages["cron"] == "installed" {
+			t.Errorf("%s, later setup: %v\n%s", name, err, h.out)
+		}
+		if slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "restart cron") || strings.Contains(l, "enable cron") }) {
+			t.Errorf("%s: %q", name, h.lines()[calls:])
+		}
 	}
 }

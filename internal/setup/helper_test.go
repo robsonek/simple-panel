@@ -987,6 +987,13 @@ func (h *host) kernel(ipv6 bool) string {
 	return b.String()
 }
 
+func applicationPorts(name string) string {
+	if name == "'Nginx Full'" {
+		return "80,443"
+	}
+	return "22"
+}
+
 // tupleOf is what the files of ufw have for a rule that it prints, with ANY for every
 // address, and for which kinds of addresses the rule is.
 func tupleOf(t *testing.T, text string) (tuple, families string) {
@@ -1023,13 +1030,13 @@ func tupleOf(t *testing.T, text string) (tuple, families string) {
 		case "port":
 			at[1] = next
 		case "app":
-			at[1], at[2] = "22", next
+			at[1], at[2] = applicationPorts(next), next
 		case "proto":
 			proto = next
 		default: // the short form
 			port, protocol, _ := strings.Cut(word, "/")
 			if strings.Trim(port, "0123456789,:") != "" {
-				ends["to"][1], ends["to"][2] = "22", word
+				ends["to"][1], ends["to"][2] = applicationPorts(word), word
 			} else if ends["to"][1] = port; protocol != "" {
 				proto = protocol
 			}
@@ -1039,6 +1046,9 @@ func tupleOf(t *testing.T, text string) (tuple, families string) {
 	}
 	to, from := ends["to"], ends["from"]
 	tuple = strings.Join([]string{action, proto, to[1], to[0], from[1], from[0]}, " ")
+	if name := strings.Trim(to[2], "'"); name == "Nginx Full" {
+		tuple = strings.Replace(tuple, " any ", " tcp ", 1) // the profile says so
+	}
 	if to[2] != "-" || from[2] != "-" {
 		tuple += " " + strings.ReplaceAll(strings.Trim(to[2], "'"), " ", "%20") + " " + strings.ReplaceAll(strings.Trim(from[2], "'"), " ", "%20")
 	}

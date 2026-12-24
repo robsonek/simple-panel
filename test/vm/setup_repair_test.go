@@ -247,6 +247,61 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	output(t, "/usr/sbin/ufw", "delete", "deny", "OpenSSH")
 	again("without the rule that may have closed SSH")
 
+	// He lets only some addresses reach the panel and the websites. Nothing is opened next to
+	// that, in no half.
+	allowed := func() string {
+		t.Helper()
+		return output(t, "/usr/sbin/iptables", "-S", "ufw-user-input") + output(t, "/usr/sbin/ip6tables", "-S", "ufw6-user-input")
+	}
+	output(t, "/usr/sbin/ufw", "delete", "allow", "8443/tcp")
+	output(t, "/usr/sbin/ufw", "allow", "from", "192.0.2.0/24", "to", "any", "port", "8443", "proto", "tcp")
+	if out := again("the panel for some addresses"); strings.Count(out, `Only some addresses can reach the panel at port 8443, because of your firewall rules: "ufw allow from 192.0.2.0/24 to any port 8443 proto tcp"`) != 2 {
+		t.Errorf("the setup does not name the protection of the panel:\n%s", out)
+	}
+	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
+		output(t, "/usr/sbin/ufw", "delete", "allow", port)
+	}
+	output(t, "/usr/sbin/ufw", "allow", "from", "192.0.2.0/24", "to", "any", "app", "WWW Full") // 80,443/tcp
+	limited := allowed()
+	out, err = simplePanel("setup", "--non-interactive")
+	if err != nil || !strings.Contains(out, except) || !strings.Contains(out, "Only some addresses can reach the websites at port 80") || !strings.Contains(out, "need port 80 from everywhere") {
+		t.Errorf("the websites for some addresses: %v\n%s", err, out)
+	}
+	t.Logf("simple-panel setup with limited ports:\n%s", out)
+	if now := allowed(); now != limited || strings.Contains(now, "--dport 8443 -j ACCEPT") != strings.Contains(now, "-s 192.0.2.0/24 -p tcp -m tcp --dport 8443 -j ACCEPT") {
+		t.Errorf("rules before:\n%s\nand after:\n%s", limited, now)
+	}
+	output(t, "/usr/sbin/ufw", "delete", "allow", "from", "192.0.2.0/24", "to", "any", "app", "WWW Full")
+	output(t, "/usr/sbin/ufw", "delete", "allow", "from", "192.0.2.0/24", "to", "any", "port", "8443", "proto", "tcp")
+	again("without the limited rules")
+	if now := allowed(); strings.Count(now, "-p tcp -m tcp --dport 8443 -j ACCEPT") != 2 || strings.Count(now, "--dport 80 -j ACCEPT") != 2 {
+		t.Errorf("the ports were not opened again:\n%s", now)
+	}
+
+	// The setup does not know what these options do. The other steps still come.
+	const options = "/etc/default/ssh"
+	before, err := os.ReadFile(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(options, "SSHD_OPTS=-4\n")
+	ctl("stop", "fail2ban.service")
+	out, err = simplePanel("setup", "--non-interactive")
+	if err != nil || !strings.Contains(out, except) || !strings.Contains(out, "starts sshd with the options -4") || property(t, "fail2ban.service", "ActiveState") != "active" {
+		t.Errorf("options for sshd: %v\n%s", err, out)
+	}
+	write(options, string(before))
+	again("without options for sshd")
+
+	// Another cron daemon stays, and apt is not asked to replace it.
+	aptGet(t, "install", "systemd-cron")
+	out, err = simplePanel("setup", "--non-interactive")
+	if err != nil || !strings.Contains(out, except) || !strings.Contains(out, "the package systemd-cron is installed instead") || version(t, "systemd-cron") == "" {
+		t.Errorf("another cron daemon: %v\n%s", err, out)
+	}
+	aptGet(t, "install", "cron")
+	again("with cron")
+
 	// What it cannot repair is an error. These units fail at every start, and systemd starts
 	// them again each time.
 	for unit, want := range map[string]string{serveUnit: "the panel does not answer", agentUnit: "the agent does not answer the panel"} {

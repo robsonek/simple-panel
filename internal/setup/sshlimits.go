@@ -49,6 +49,24 @@ type sshAccess struct {
 // sshRules returns the rules of the firewall that are or may be about connections to a
 // TCP port of the SSH server.
 func (a added) sshRules(port int) sshAccess {
+	return a.rulesAbout(port, "tcp", func(r *sshRule, _, application string) bool { return r.isFor(application, port) })
+}
+
+// webRules is sshRules for a port of the panel or of the websites, given as "443/udp".
+func (a added) webRules(port string) sshAccess {
+	number, proto, _ := strings.Cut(port, "/")
+	n, _ := strconv.Atoi(number)
+	return a.rulesAbout(n, proto, func(_ *sshRule, text, _ string) bool {
+		return slices.ContainsFunc(a.stored.Ports(text), func(ports string) bool {
+			list, p, _ := strings.Cut(ports, "/")
+			return (list == "any" || hasPort(list, n)) && (p == "any" || p == proto)
+		})
+	})
+}
+
+// rulesAbout returns the rules that are or may be about connections to a port. isFor tells
+// that for one that names an application.
+func (a added) rulesAbout(port int, proto string, isFor func(r *sshRule, text, application string) bool) sshAccess {
 	access := sshAccess{ipv6: a.stored.IPv6}
 	for line := range strings.Lines(a.text) {
 		text, _, _ := strings.Cut(strings.TrimSpace(line), " comment ")
@@ -56,7 +74,7 @@ func (a added) sshRules(port int) sshAccess {
 		if len(words) < 3 || words[0] != "ufw" || !slices.Contains([]string{"allow", "limit", "deny", "reject"}, words[1]) {
 			continue
 		}
-		if r, ok := parseSSHRule(words[2:], port); ok {
+		if r, ok := parseRule(words[2:], port, proto, func(r *sshRule, name string) bool { return isFor(r, text, name) }); ok {
 			r.text, r.opens = text, words[1] == "allow" || words[1] == "limit"
 			r.ipv4, r.ipv6 = a.stored.Places(text)
 			access.rules = append(access.rules, r)
@@ -85,10 +103,10 @@ func (a sshAccess) of(ipv6 bool) (rules, lost []sshRule) {
 	return rules, lost
 }
 
-// parseSSHRule reads what follows the action of a rule: "22/tcp", "OpenSSH", or
+// parseRule reads what follows the action of a rule: "22/tcp", "OpenSSH", or
 // "in on eth0 from ADDRESS port PORT to ADDRESS port PORT proto tcp", of which most
 // parts can be missing. It is not ok if the rule is not about this port.
-func parseSSHRule(words []string, port int) (r sshRule, ok bool) {
+func parseRule(words []string, port int, proto string, isFor func(r *sshRule, application string) bool) (r sshRule, ok bool) {
 	at := "" // "from" or "to", whichever came last
 	for i := 0; i < len(words); i++ {
 		value := ""
@@ -119,18 +137,18 @@ func parseSSHRule(words []string, port int) (r sshRule, ok bool) {
 				if !hasPort(value, port) {
 					return r, false
 				}
-			case !r.isFor(value, port):
+			case !isFor(&r, value):
 				return r, false
 			}
 		case "proto":
-			if value != "tcp" {
+			if value != proto {
 				return r, false
 			}
 		default: // the short form
-			if ports, proto, _ := strings.Cut(word, "/"); hasPort(ports, port) && proto != "udp" {
+			if ports, p, _ := strings.Cut(word, "/"); hasPort(ports, port) && (p == "" || p == proto) {
 				continue
 			}
-			if !r.isFor(strings.Trim(word, "'"), port) {
+			if !isFor(&r, strings.Trim(word, "'")) {
 				return r, false
 			}
 			continue
@@ -251,6 +269,21 @@ func (s *Setup) sshLimits(ctx context.Context) (string, error) {
 		}
 	}
 	return strings.Join(found, ". "), nil
+}
+
+// webLimit describes a port of the panel or of the websites that the firewall only opens
+// for some people, or returns "".
+func (a added) webLimit(port string) string {
+	access := a.webRules(port)
+	if _, some := access.whoGetsIn(); !some {
+		return ""
+	}
+	number, _, _ := strings.Cut(port, "/")
+	what := "the websites"
+	if number == panelPort {
+		what = "the panel"
+	}
+	return fmt.Sprintf("Only some addresses can reach %s at port %s, because of your firewall rules: %s", what, number, ruleTexts(access.rules))
 }
 
 func ruleTexts(rules []sshRule) string {

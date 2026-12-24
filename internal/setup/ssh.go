@@ -38,6 +38,9 @@ type closed struct{ Password, Keyboard, Root bool }
 // stays as it is, until ConfirmSSH: what is turned off already, by whomever, is
 // never turned on again.
 func (s *Setup) sshSessions(ctx context.Context) error {
+	if len(s.sshAlone) > 0 {
+		return nil
+	}
 	present, err := os.ReadFile(s.at(sshDropIn))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

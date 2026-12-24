@@ -550,3 +550,92 @@ func TestNginxChangesOnlyWhileTheAgentWaits(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Whoever lets only some addresses reach the panel or the websites has a reason. The setup
+// opens a port only if nothing does.
+func TestLimitedPortsOfTheServerAreNotOpened(t *testing.T) {
+	const (
+		panelSays = `Only some addresses can reach the panel at port 8443, because of your firewall rules: "`
+		webSays   = "Certificates of Let's Encrypt need port 80 from everywhere"
+		ready     = "\nThe server is ready.\n"
+		except    = "\nThe server is ready, except for:\n"
+	)
+	office := func(to string) string { return "ufw allow from 192.0.2.0/24 to any " + to + "\n" }
+	for name, tt := range map[string]struct {
+		about  string // the ports, whose other rules go
+		rules  string
+		half   string   // is left of the first rule
+		opened []string // by the setup, for everybody
+		says   string
+	}{
+		"nothing":               {"8443", "", "", []string{"8443/tcp"}, ready},
+		"the panel":             {"8443", office("port 8443 proto tcp"), "", nil, panelSays},
+		"the panel, IPv6":       {"8443", "ufw allow from 2001:db8::/32 to any port 8443\n", "", nil, panelSays},
+		"the panel, a limit":    {"8443", "ufw limit from 192.0.2.9 to any port 8443 proto tcp\n", "", nil, panelSays},
+		"an interface":          {"8443", "ufw allow in on wg0 to any port 8443\n", "", nil, panelSays},
+		"every port":            {"8443", "ufw allow in on wg0\n", "", nil, panelSays},
+		"one half":              {"8443", "ufw allow 8443/tcp\nufw allow from 2001:db8::/32 to any port 8443\n", "4", nil, panelSays},
+		"the other half":        {"8443", "ufw allow 8443/tcp\n" + office("port 8443"), "6", nil, panelSays},
+		"closed for the others": {"8443", office("port 8443") + "ufw deny 8443\n", "", nil, panelSays},
+		"another port":          {"8443", office("port 9000 proto tcp"), "", []string{"8443/tcp"}, ready},
+		"another protocol":      {"8443", office("port 8443 proto udp"), "", []string{"8443/tcp"}, ready},
+		"against somebody":      {"8443", "ufw deny from 192.0.2.9 to any port 8443 proto tcp\n", "", []string{"8443/tcp"}, ready},
+		"port 80":               {"80", office("port 80 proto tcp"), "", nil, webSays},
+		"port 443":              {"443", office("port 443"), "", nil, webSays},
+		"port 443, only TCP":    {"443", office("port 443 proto tcp"), "", nil, webSays}, // HTTP/3 would be a way around it
+		"port 443, only UDP":    {"443", office("port 443 proto udp"), "", []string{"443/tcp"}, webSays},
+		"an application":        {"80 443", office("app 'Nginx Full'"), "", nil, webSays},
+		"an open application":   {"80 443", "ufw allow 'Nginx Full'\n", "", []string{"443/udp"}, ready},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			about := func(rule string) bool {
+				return slices.ContainsFunc(strings.Fields(tt.about), func(port string) bool {
+					return strings.HasPrefix(rule, "ufw allow "+port+"/")
+				})
+			}
+			check := func(when string, h *host, err error) {
+				t.Helper()
+				var opened []string
+				for _, rule := range h.rules {
+					if about(rule) && !strings.Contains(tt.rules, rule) {
+						opened = append(opened, strings.Fields(rule)[2])
+					}
+				}
+				slices.Sort(opened)
+				out := h.out.String()
+				if err != nil || !h.filtering || !slices.Equal(opened, tt.opened) || !strings.Contains(out, tt.says) {
+					t.Errorf("%s: %v, opened %q, rules %q\n%s", when, err, opened, h.rules, out)
+				}
+				if limited := tt.says == webSays; strings.Contains(out, except) != limited || strings.Contains(out, ready) == limited {
+					t.Errorf("%s:\n%s", when, out)
+				}
+				for rule := range strings.Lines(tt.rules) {
+					if text := strings.TrimSpace(rule); !slices.Contains(h.rules, rule) || rule == h.rules[0] && h.halves[text] != tt.half {
+						t.Errorf("%s: %q was changed: %q %q", when, rule, h.rules, h.halves)
+					}
+				}
+			}
+			limit := func(h *host) {
+				h.rules = slices.DeleteFunc(h.rules, about)
+				h.rules = append(slices.DeleteFunc(strings.SplitAfter(tt.rules, "\n"), func(r string) bool { return r == "" }), h.rules...)
+				if tt.half != "" {
+					h.halves = map[string]string{strings.TrimSpace(h.rules[0]): tt.half}
+				}
+			}
+			h := newHost(t)
+			h.write(ufw, "")
+			limit(h)
+			if name == "every port" { // which is about SSH as well
+				h.rules = append([]string{"ufw allow 22/tcp\n"}, h.rules...)
+				h.rules = append(h.rules, "ufw allow 80/tcp\n", "ufw allow 443\n")
+			}
+			check("first setup", h, h.setup(answers()))
+			h = newHost(t)
+			h.mustSetup(answers())
+			h.accounts = []string{"admin"}
+			limit(h)
+			check("later setup", h, h.setup(answers()))
+		})
+	}
+}

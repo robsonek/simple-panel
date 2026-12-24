@@ -30,8 +30,10 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if err := s.reloadFirewall(ctx); err != nil {
 		return err
 	}
-	if err := s.nameClosed(errors.Join(s.openSSH(ctx))); err != nil {
-		return err
+	if len(s.sshAlone) == 0 {
+		if err := s.nameClosed(errors.Join(s.openSSH(ctx))); err != nil {
+			return err
+		}
 	}
 	if err := s.nameClosed(s.open(ctx, "websites", "80/tcp", "443/tcp", "443/udp")); err != nil {
 		return err
@@ -39,13 +41,18 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if err := s.nameClosed(s.open(ctx, "panel", panelPort+"/tcp")); err != nil {
 		return err
 	}
-	if err := s.closeOldSSH(ctx); err != nil {
-		return err
+	if len(s.sshAlone) == 0 {
+		if err := s.closeOldSSH(ctx); err != nil {
+			return err
+		}
 	}
 	if limits, err := s.sshLimits(ctx); err != nil {
 		return err
 	} else if limits != "" {
 		s.note(limits + ". The setup leaves that as it is")
+	}
+	if err := s.nameWebLimits(ctx); err != nil {
+		return err
 	}
 	state, err := s.command(ctx, ufw, "status", "verbose")
 	if err != nil {
@@ -63,10 +70,17 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if active && staysOn && closes {
 		return s.firewallLoaded(ctx)
 	}
+	later := s.finished() && !(active && staysOn)
+	if len(s.sshAlone) > 0 {
+		unknown := "it does not know for certain at which ports SSH has to stay open: " + strings.Join(s.sshAlone, "; ")
+		if later {
+			return s.leftOff(active, unknown)
+		}
+		return errors.New("the firewall lets in whatever no rule is about, and the setup does not close that, because " + unknown)
+	}
 	// sshd may listen elsewhere by now, or somebody may have come from another address.
 	// If so, this is the last moment.
 	err = errors.Join(s.openSSH(ctx))
-	later := s.finished() && !(active && staysOn)
 	if later && errors.As(err, new(errClosed)) {
 		return s.leftOff(active, "it would close SSH: "+strings.ReplaceAll(err.Error(), "\n", "; "))
 	}
@@ -106,6 +120,24 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	}
 	s.rulesLoaded = true
 	return s.firewallLoaded(ctx)
+}
+
+// nameWebLimits tells which ports of the panel and the websites the owner has opened for
+// some addresses only.
+func (s *Setup) nameWebLimits(ctx context.Context) error {
+	present, err := s.added(ctx)
+	if err != nil {
+		return err
+	}
+	if limit := present.webLimit(panelPort + "/tcp"); limit != "" {
+		s.note(limit + ". That protects the panel, and the setup leaves it as it is")
+	}
+	for _, port := range []string{"80/tcp", "443/udp", "443/tcp"} { // the last one tells for both
+		if limit := present.webLimit(port); limit != "" {
+			s.named[limit] = limit + ". Certificates of Let's Encrypt need port 80 from everywhere. To let everybody in, run: ufw allow " + port
+		}
+	}
+	return nil
 }
 
 // leftOff is the error of a later run that does not turn the firewall on, because a rule of
@@ -213,8 +245,8 @@ func (s *Setup) closedInKernel(ctx context.Context) ([]string, error) {
 		}
 	}
 	for _, port := range []string{"80/tcp", "443/tcp", "443/udp", panelPort + "/tcp"} {
-		if present.port(port).open {
-			look(port, true)
+		if everybody, some := present.webRules(port).whoGetsIn(); everybody || some {
+			look(port, everybody)
 		}
 	}
 	return closed, nil
@@ -586,14 +618,18 @@ func (s *Setup) open(ctx context.Context, purpose string, ports ...string) error
 }
 
 // has reports whether nothing is to be done about a port, given as "22/tcp", because
-// everybody gets in. For SSH the owner may have chosen to let in only some addresses, which
+// everybody gets in, or because the owner has chosen to let in only some addresses, which
 // must not become everybody.
 func (a added) has(purpose, port string) bool {
 	if a.port(port).open {
 		return true
 	}
 	if purpose != sshPurpose {
-		return false
+		everybody, some := a.webRules(port).whoGetsIn()
+		if port == "443/udp" && !everybody && !some { // the same websites, over HTTP/3
+			_, some = a.webRules("443/tcp").whoGetsIn()
+		}
+		return everybody || some
 	}
 	number, _, _ := strings.Cut(port, "/")
 	n, err := strconv.Atoi(number)

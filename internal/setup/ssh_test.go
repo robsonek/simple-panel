@@ -395,20 +395,6 @@ func TestRefusalDoesNotPromiseAnOpenPort(t *testing.T) {
 			h.write(move, "Port 2222\n")
 			h.lost = "2222/tcp"
 		}, []string{"port 2222 is not open in the firewall", "Do not reload"}},
-		"a second sshd": {func(h *host) {
-			h.sshdListens(812, 0, "/usr/sbin/sshd", 2300)
-			h.lost = "2300/tcp"
-		}, []string{"PID 812", "port 2300 is not open in the firewall", "Do not reload"}},
-		"ssh.socket": {func(h *host) {
-			h.write(move, "Port 2222\n")
-			h.units["ssh.socket"] = "active"
-			h.fail[ufw+" allow 2222/tcp"] = "ERROR: could not write rules"
-		}, []string{"ssh.socket", "ERROR: could not write rules", "port 2222 is not open in the firewall"}},
-		"ssh.socket, rule lost": {func(h *host) {
-			h.write(move, "Port 2222\n")
-			h.units["ssh.socket"] = "active"
-			h.lost = "2222/tcp"
-		}, []string{"ssh.socket", "port 2222 is not open in the firewall"}},
 		"another reason": {func(h *host) {
 			h.write(move, "Port 2222\n")
 			h.sshdListens(650, 0, "/usr/sbin/sshd", 2222)
@@ -695,6 +681,7 @@ func TestSSHIsComparedWithWhatItsFilesSayAboutTheConnection(t *testing.T) {
 			"refused": {yes, no},
 		} {
 			t.Run(match+" "+name, func(t *testing.T) {
+				t.Parallel()
 				h := ready(t)
 				h.accounts = []string{"admin"}
 				conf := func(everybody, block string) {
