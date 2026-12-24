@@ -184,7 +184,7 @@ func TestPHPTab(t *testing.T) {
 		t.Errorf("form %v, want %v", form, want)
 	}
 	wantText(t, "tab", page, "From 64 to 4096", "From 1 to 2048", "From 10 to 3600", "From 1000 to 100000", "From 1 to 200", "PHP 8.4")
-	if strings.Contains(page.text(), "of memory of this server") {
+	if strings.Contains(page.text(), "that a site can have") {
 		t.Errorf("a warning although 5 x 256 MB fit: %s", page.text())
 	}
 
@@ -208,7 +208,7 @@ func TestPHPTab(t *testing.T) {
 	for field, value := range map[string]string{"memory_mb": "1024", "upload_mb": " 512 ", "max_exec": "300", "input_vars": "5000", "max_children": "10"} {
 		sent.Set(field, value)
 	}
-	const tooMuch = "10 processes of 1024 MB each can use 10240 MB, more than the 1967 MB of memory of this server"
+	const tooMuch = "10 processes of 1024 MB each can use 10240 MB, more than the 1475 MB that a site can have (75% of the memory of this server)"
 	// Asked for once, with everything as it was typed.
 	res := p.submit(path, sent)
 	wantText(t, "asks first", res, tooMuch, "Save anyway")
@@ -238,7 +238,7 @@ func TestPHPTab(t *testing.T) {
 	p.wantAudit(fmt.Sprintf("admin | site.apply | Change the PHP limits of a.example | %s | queued as job %d", clientIP, changed.Job.ID))
 	p.finish(store.JobSucceeded, "")
 	// A warning, which does not stop anything.
-	wantText(t, "warning", p.get(path), "10 processes of 1024 MB each can use 10240 MB, more than the 1967 MB of memory of this server")
+	wantText(t, "warning", p.get(path), "10 processes of 1024 MB each can use 10240 MB, more than the 1475 MB that a site can have (75% of the memory of this server)")
 
 	// Another tab has changed the site meanwhile.
 	res = p.submit(path, sent)

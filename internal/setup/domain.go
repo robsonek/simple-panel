@@ -88,7 +88,7 @@ func (s *Setup) changeDomain(ctx context.Context, name ident.Domain) error {
 				return err
 			}
 		}
-		return txn.WriteOwned(s.at(panelConf), s.panelConf(), 0o644, uid, gid)
+		return txn.WriteOwned(s.at(panelConf), s.panelHost(), 0o644, uid, gid)
 	})
 	if err != nil {
 		s.record = previous
