@@ -448,6 +448,7 @@ func TestRebootServer(t *testing.T) {
 				s.running[sshSocket], s.enabled[sshSocket], s.running[sshService] = true, true, false
 				delete(s.enabled, sshService)
 			},
+			"while it reads its files": func(s *sshServer) { s.states[sshService] = "reloading reload" },
 			"netplan": func(s *sshServer) {
 				const networkd = "systemd-networkd.service"
 				s.shown[networkd] = "UnitFileState=enabled-runtime\n"

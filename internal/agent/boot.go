@@ -91,7 +91,9 @@ func (a *Agent) comesBack(ctx context.Context) error {
 
 	// What listens now has to listen then.
 	const ssh = "the server over SSH"
-	running := func(unit string) bool { return b.shown[unit]["ActiveState"] == "active" }
+	running := func(unit string) bool {
+		return slices.Contains([]string{"active", "reloading"}, b.shown[unit]["ActiveState"])
+	}
 	provider := sshService
 	switch {
 	case running(sshSocket):
