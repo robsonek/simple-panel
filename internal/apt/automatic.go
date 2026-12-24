@@ -1,0 +1,281 @@
+package apt
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// Upstream are the repositories that the setup adds to every server.
+var Upstream = []Repo{Sury, Nginx, MariaDB}
+
+const (
+	// PanelName is the Name of the repository of the panel itself.
+	PanelName = "panel"
+
+	// PanelSource is its source, which install.sh writes.
+	PanelSource = "/etc/apt/sources.list.d/simple-panel.sources"
+
+	// AutomaticConf says from where unattended-upgrades installs. apt merges its lists over all
+	// files and takes the last of single values, so this name has to sort after those of
+	// Debian: 20auto-upgrades and 50unattended-upgrades.
+	AutomaticConf = "/etc/apt/apt.conf.d/52simple-panel-unattended-upgrades"
+
+	aptConfig = "/usr/bin/apt-config"
+)
+
+// periodic turns the daily run on. A file that apt reads later can turn it off again, see
+// Automatic.Off.
+const periodic = `APT::Periodic::Enable "1";
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+`
+
+// ReadPanelRepo returns the repository of the panel from the file that install.sh has written,
+// or nil if there is none: the package may have been installed in another way.
+func ReadPanelRepo(path string) (*Repo, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for line := range strings.Lines(string(data)) {
+		if uri, ok := strings.CutPrefix(strings.TrimSpace(line), "URIs: "); ok {
+			return &Repo{Name: PanelName, Origin: "simple-panel", Suite: "stable", Components: []string{"main"}, URI: uri}, nil
+		}
+	}
+	return nil, fmt.Errorf("%s has no address of the repository; run install.sh again", path)
+}
+
+// RenderAutomatic returns the content of AutomaticConf. The repositories whose names are in
+// manual are left out: their updates wait until somebody installs them.
+func RenderAutomatic(repos []Repo, manual []string) []byte {
+	return append(RenderOrigins(repos, manual...), periodic...)
+}
+
+// Automatic is what apt and unattended-upgrades do by themselves, as apt reads it from all of
+// its files. Those of the owner count as well.
+type Automatic struct {
+	patterns  []string // of Origins-Pattern and Allowed-Origins, as in Origins-Pattern
+	Blacklist []string // regular expressions of packages that are left out
+	values    map[string]string
+}
+
+var configLine = regexp.MustCompile(`^(APT::Periodic::[A-Za-z-]+|Unattended-Upgrade::(?:Origins-Pattern|Allowed-Origins|Package-Blacklist)::) "(.*)";$`)
+
+// ReadAutomatic asks apt.
+func ReadAutomatic(ctx context.Context, r sysrun.Runner) (Automatic, error) {
+	res, err := r.Run(ctx, sysrun.Cmd{Path: aptConfig, Args: []string{"dump"}})
+	if err != nil {
+		return Automatic{}, fmt.Errorf("apt cannot read its configuration: %w", withStderr(err))
+	}
+	return parseAutomatic(res.Stdout), nil
+}
+
+func parseAutomatic(dump string) Automatic {
+	a := Automatic{values: map[string]string{}}
+	for line := range strings.Lines(dump) {
+		m := configLine.FindStringSubmatch(strings.TrimRight(line, "\n"))
+		if m == nil {
+			continue
+		}
+		switch name, value := m[1], m[2]; name {
+		case "Unattended-Upgrade::Origins-Pattern::":
+			a.patterns = append(a.patterns, value)
+		case "Unattended-Upgrade::Allowed-Origins::":
+			// "origin:archive" or "origin archive"
+			origin, archive, ok := strings.Cut(value, ":")
+			if !ok {
+				origin, archive, _ = strings.Cut(value, " ")
+			}
+			a.patterns = append(a.patterns, "o="+strings.TrimSpace(origin)+",a="+strings.TrimSpace(archive))
+		case "Unattended-Upgrade::Package-Blacklist::":
+			a.Blacklist = append(a.Blacklist, value)
+		default:
+			a.values[name] = value
+		}
+	}
+	return a
+}
+
+// Off returns those settings that keep everything from being installed by itself.
+func (a Automatic) Off() []string {
+	var off []string
+	for _, setting := range []string{"APT::Periodic::Enable", "APT::Periodic::Update-Package-Lists", "APT::Periodic::Unattended-Upgrade"} {
+		value, ok := a.values[setting]
+		if !ok && setting == "APT::Periodic::Enable" {
+			continue // it is on unless somebody turns it off
+		}
+		// A number of days, "12h" and "always" are other ways to turn it on.
+		if value == "" || strings.Trim(value, "0") == "" {
+			off = append(off, setting)
+		}
+	}
+	return off
+}
+
+// release has what a pattern of unattended-upgrades can ask for.
+type release struct{ origin, label, archive, codename, component, site string }
+
+var distribution = strings.NewReplacer("${distro_id}", "Debian", "${distro_codename}", "trixie")
+
+// covers returns the first pattern that lets unattended-upgrades install from a release, or "".
+func (a Automatic) covers(of release) string {
+	for _, pattern := range a.patterns {
+		if matches(pattern, of) {
+			return pattern
+		}
+	}
+	return ""
+}
+
+// matches does what match_whitelist_string of unattended-upgrades does.
+func matches(pattern string, of release) bool {
+	if strings.TrimSpace(pattern) == "" {
+		return false
+	}
+	for token := range strings.SplitSeq(strings.ReplaceAll(pattern, `\,`, "%2C"), ",") {
+		what, want, ok := strings.Cut(token, "=")
+		if !ok {
+			return false
+		}
+		var is string
+		switch strings.TrimSpace(what) {
+		case "o", "origin":
+			is = of.origin
+		case "l", "label":
+			is = of.label
+		case "a", "suite", "archive":
+			is = of.archive
+		case "c", "component":
+			is = of.component
+		case "site":
+			is = of.site
+		case "n", "codename":
+			is = of.codename
+		default:
+			return false
+		}
+		want = distribution.Replace(strings.ReplaceAll(strings.TrimSpace(want), "%2C", ","))
+		if !glob(want).MatchString(is) {
+			return false
+		}
+	}
+	return true
+}
+
+// glob is fnmatch of Python.
+func glob(pattern string) *regexp.Regexp {
+	var b strings.Builder
+	b.WriteString(`(?s)^`)
+	for i := 0; i < len(pattern); i++ {
+		switch pattern[i] {
+		case '*':
+			b.WriteString(".*")
+		case '?':
+			b.WriteString(".")
+		case '[':
+			end := strings.IndexByte(pattern[i+1:], ']')
+			if end < 1 {
+				b.WriteString(`\[`)
+				continue
+			}
+			set := strings.ReplaceAll(pattern[i+1:i+1+end], `\`, `\\`)
+			if rest, ok := strings.CutPrefix(set, "!"); ok {
+				set = "^" + rest
+			}
+			b.WriteString("[" + set + "]")
+			i += end + 1
+		default:
+			b.WriteString(regexp.QuoteMeta(pattern[i : i+1]))
+		}
+	}
+	re, err := regexp.Compile(b.String() + "$")
+	if err != nil {
+		return regexp.MustCompile("^" + regexp.QuoteMeta(pattern) + "$")
+	}
+	return re
+}
+
+// Covers returns the pattern that lets unattended-upgrades install from a repository, or "" if
+// it leaves that alone.
+func (a Automatic) Covers(repo Repo) string {
+	of := release{origin: repo.Origin, codename: repo.Suite, site: repo.Host()}
+	// What the repository says about itself, once apt has read that.
+	if data, err := repo.releaseFile(); err == nil {
+		head, _, _ := strings.Cut(string(data), "\nMD5Sum:")
+		head, _, _ = strings.Cut(head, "\nSHA256:")
+		for line := range strings.Lines(head) {
+			key, value, _ := strings.Cut(strings.TrimSpace(line), ": ")
+			switch key {
+			case "Origin":
+				of.origin = value
+			case "Label":
+				of.label = value
+			case "Suite":
+				of.archive = value
+			case "Codename":
+				of.codename = value
+			}
+		}
+	}
+	for _, component := range repo.Components {
+		of.component = component
+		if pattern := a.covers(of); pattern != "" {
+			return pattern
+		}
+	}
+	return ""
+}
+
+// CoversSecurity reports whether unattended-upgrades installs the security updates of Debian.
+func (a Automatic) CoversSecurity() bool {
+	return slices.ContainsFunc([]string{"security.debian.org", "deb.debian.org"}, func(site string) bool {
+		return a.covers(release{origin: "Debian", label: "Debian-Security", archive: "stable-security", codename: "trixie-security", component: "main", site: site}) != ""
+	})
+}
+
+// ForeignBlacklist are the packages that the owner has kept from being updated by themselves.
+func (a Automatic) ForeignBlacklist() []string {
+	var own []string
+	for _, repo := range Upstream {
+		own = append(own, repo.Unversioned...)
+	}
+	return slices.DeleteFunc(slices.Clone(a.Blacklist), func(pattern string) bool { return slices.Contains(own, pattern) })
+}
+
+// Altered returns the file of a repository that is not as this version of the panel writes it,
+// or "". Its keyring does not count, because EnsureRepo renews that.
+func (r Repo) Altered() (string, error) {
+	for _, f := range []file{{path: r.sourcePath(), want: r.source()}, {path: r.preferencesPath(), want: r.preferences()}} {
+		present, err := readOptional(f.path)
+		if err != nil {
+			return "", err
+		}
+		if string(present) != string(f.want) {
+			return f.path, nil
+		}
+	}
+	return "", nil
+}
+
+// releaseFile is what apt has downloaded, see indexed.
+func (r Repo) releaseFile() ([]byte, error) {
+	_, rest, _ := strings.Cut(r.URI, "://")
+	name := strings.ReplaceAll(strings.TrimSuffix(rest, "/"), "/", "_") + "_dists_" + r.Suite
+	data, err := os.ReadFile(filepath.Join(listsDir, name+"_InRelease"))
+	if errors.Is(err, fs.ErrNotExist) {
+		data, err = os.ReadFile(filepath.Join(listsDir, name+"_Release"))
+	}
+	return data, err
+}

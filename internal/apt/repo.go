@@ -154,14 +154,8 @@ func (r Repo) Host() string {
 // indexed reports whether apt has a downloaded Release file of the repository,
 // which it keeps only after checking the signature.
 func (r Repo) indexed() bool {
-	_, rest, _ := strings.Cut(r.URI, "://")
-	name := strings.ReplaceAll(strings.TrimSuffix(rest, "/"), "/", "_") + "_dists_" + r.Suite
-	for _, file := range []string{"_InRelease", "_Release"} {
-		if _, err := os.Stat(filepath.Join(listsDir, name+file)); err == nil {
-			return true
-		}
-	}
-	return false
+	_, err := r.releaseFile()
+	return err == nil
 }
 
 // EnsureRepo adds repo to apt, or brings it up to date: the keyring holds the
