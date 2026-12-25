@@ -585,12 +585,12 @@ func TestTheAgentWaitsForStartsOfCron(t *testing.T) {
 		}
 		// The start is slow, and has systemd start one more run before it gives the lock back.
 		cronStartLimit = time.Minute
-		started := make(chan struct{})
+		started, released := make(chan struct{}), make(chan struct{})
 		go func() {
 			time.Sleep(100 * time.Millisecond)
-			s.running[cronSlot(user, 5, 7)] = true
 			close(started)
 			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+			close(released)
 		}()
 		stops := 0
 		s.before = func(line string) {
@@ -598,6 +598,7 @@ func TestTheAgentWaitsForStartsOfCron(t *testing.T) {
 				stops++
 				select {
 				case <-started:
+					s.running[cronSlot(user, 5, 7)] = true
 				default:
 					t.Errorf("%s: the runs are stopped while the start is under way", what)
 				}
@@ -606,7 +607,7 @@ func TestTheAgentWaitsForStartsOfCron(t *testing.T) {
 		if err := change(s); err != nil || stops == 0 {
 			t.Errorf("%s: %d stops, %v", what, stops, err)
 		}
-		<-started
+		<-released
 		if runs := s.cronRuns(); slices.ContainsFunc(runs, func(u string) bool { return strings.Contains(u, "-5@") }) {
 			t.Errorf("%s: %q go on", what, runs)
 		}
