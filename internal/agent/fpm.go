@@ -277,9 +277,12 @@ func (a *Agent) listPHP(ctx context.Context, _ struct{}, _ rpc.Progress) (api.PH
 		}
 	}
 	// The list is of use without knowing this.
-	if list.Broken, err = a.brokenPHP(ctx); err != nil {
+	states, err := a.phpStates(ctx)
+	if err != nil {
 		slog.Warn("cannot find out which PHP versions are complete", "error", err)
+		return list, nil
 	}
+	list.Broken, list.Extensions = brokenPHP(states), extensionsOf(states)
 	return list, nil
 }
 

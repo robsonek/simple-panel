@@ -90,6 +90,7 @@ type phpRow struct {
 	Sites            []store.Site
 	Job              *phpJob // that installs or removes it
 	Broken           bool    // packages are missing or half done
+	Extensions       []string
 }
 
 type phpPage struct {
@@ -122,7 +123,7 @@ func (s *server) phpPage(w http.ResponseWriter, r *http.Request) error {
 	} else {
 		now := s.now()
 		for _, v := range slices.Backward(ident.PHPVersions()) {
-			row := phpRow{Version: v.String(), Sites: using[v.String()], Broken: slices.Contains(list.Broken, v)}
+			row := phpRow{Version: v.String(), Sites: using[v.String()], Broken: slices.Contains(list.Broken, v), Extensions: list.Extensions[v.String()]}
 			row.Support, row.Warning = supportOf(v, now)
 			if i := slices.IndexFunc(page.Jobs, func(j phpJob) bool { return j.Version == row.Version }); i >= 0 {
 				row.Job = &page.Jobs[i]

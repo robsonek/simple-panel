@@ -19,6 +19,24 @@
   <div class="card-body"><p class="mb-0">No PHP version is installed on this server.</p></div>
   {{- end}}
 </div>
+{{if .Installed -}}
+<section class="card form-card" aria-labelledby="extensions-title">
+  <div class="card-body">
+    <h2 id="extensions-title">Extensions</h2>
+    <p>Each version has what WordPress and Laravel need. What PHP always has, such as JSON, OpenSSL and PDO, is not in this list.</p>
+    <dl class="facts">
+      {{range .Installed}}<div><dt>PHP {{.Version}}</dt><dd>{{with .Extensions}}{{join .}}{{else}}Not known{{end}}</dd></div>
+      {{end -}}
+    </dl>
+    {{with index .Installed 0 -}}
+    <p>To add another one, run a command such as this on the server. It is for PHP {{.Version}} and imagick, which WordPress recommends:</p>
+    <p><code>sudo apt install php{{.Version}}-imagick</code></p>
+    <p>This lists all that there are: <code>apt-cache search --names-only '^php{{.Version}}-'</code></p>
+    <p class="mb-0">Then restart the PHP of the sites that need it on the page <a href="/server#services-title">Server</a>. An extension that you have added is updated with the others.</p>
+    {{- end}}
+  </div>
+</section>
+{{- end}}
 {{if .Available -}}
 <div class="card">
   <div class="card-body"><h2 class="mb-0">Available</h2></div>

@@ -215,6 +215,9 @@ type PHPList struct {
 	// Broken are versions of which packages are missing or half done. Installing
 	// one again repairs it.
 	Broken []ident.PHPVersion
+	// Extensions has the packages with extensions that are installed, by version and without the
+	// name of that: "mysql" is php8.4-mysql. It is nil if that is not known.
+	Extensions map[string][]string
 }
 
 // PHPRef names a PHP version.
