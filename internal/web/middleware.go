@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"net"
 	"net/http"
 	"net/netip"
@@ -135,5 +136,37 @@ func toLogin(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("HX-Redirect", "/login")
 		return
 	}
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
+	if !loadAgain(w, r) {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	}
+}
+
+// againPage loads its own address once more. It is all that somebody without a session gets at any
+// address, so it tells nothing about the panel. The link is for browsers that do not reload.
+//
+// The address must be there: without it, Chrome loads nothing if the one in its bar has a "#". What
+// comes after that is lost, because no browser sends it.
+const againPage = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="0; url=%s">
+<title>One moment</title>
+<p>This page loads once more by itself. If it does not, <a href="">load it again</a>.</p>
+</html>
+`
+
+// loadAgain answers a request without a session that the browser has sent for something outside of
+// the panel, and returns false if it is no such request. The cookie of the session is SameSite=Strict,
+// so there may be a session nevertheless: the cookie is missing if somebody follows a link on another
+// site, and in Safari also if he goes back to the panel from there. What the page then asks for comes
+// from the panel, and has the cookie if there is one. It is not answered in this way again.
+func loadAgain(w http.ResponseWriter, r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	if r.Method != http.MethodGet || r.Header.Get("Sec-Fetch-Mode") != "navigate" || site == "" || site == "same-origin" {
+		return false
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = fmt.Fprintf(w, againPage, html.EscapeString(r.URL.RequestURI())) // whoever has left does not need it
+	return true
 }

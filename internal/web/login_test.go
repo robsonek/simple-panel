@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -245,5 +246,74 @@ func TestLoginAnswerDoesNotTellWhetherTheAccountExists(t *testing.T) {
 		if known, unknown := answer("admin", "192.0.2.1:1"), answer("other", "192.0.2.2:1"); known != unknown {
 			t.Fatalf("attempt %d: the answers differ:\n%s\n%s", i+1, known, unknown)
 		}
+	}
+}
+
+// A browser keeps the cookie of the session to itself if the way to a page began somewhere else, and
+// Safari also on the way back from there. Only the page itself can ask for it with the cookie.
+func TestARequestFromElsewhereIsRepeated(t *testing.T) {
+	p := signedIn(t)
+	cookie := p.cookie
+	from := func(site string, more ...string) []string {
+		return append([]string{"Sec-Fetch-Site", site, "Sec-Fetch-Mode", "navigate"}, more...)
+	}
+	same := ""
+	for _, path := range []string{"/", "/server", "/sites/7?x=1", "/new-screen", "/login"} {
+		for _, site := range []string{"none", "cross-site", "same-site"} {
+			p.cookie = nil
+			res := p.get(path, from(site)...)
+			if res.StatusCode != 200 || !strings.Contains(res.body, `<meta http-equiv="refresh" content="0; url=`+path+`">`) || !strings.Contains(res.body, `<a href="">`) || res.Header.Get("Cache-Control") != "no-store" || len(res.Cookies()) > 0 {
+				t.Errorf("%s, %s: %d %v %s", path, site, res.StatusCode, res.Header, res.body)
+			}
+			if rest := strings.Replace(res.body, "url="+path+`"`, "", 1); cmp.Or(same, rest) != rest || strings.Contains(res.body, "simple-panel") || strings.Contains(res.body, "script") || strings.Contains(res.body, "style") {
+				t.Errorf("%s: the page tells something, or does not fit the policy: %s", path, res.body)
+			} else {
+				same = rest
+			}
+		}
+		// The page asks again. Without a session, that leads to the sign-in and not in circles.
+		if res := p.get(path, from("same-origin")...); path != "/login" && !res.redirectsTo("/login") || path == "/login" && !strings.Contains(res.text(), "Sign in") {
+			t.Errorf("%s, once more: %d %s", path, res.StatusCode, res.body)
+		}
+	}
+	p.cookie = cookie
+	for _, site := range []string{"none", "cross-site", "same-origin"} {
+		if res := p.get("/account", from(site)...); res.StatusCode != 200 || !strings.Contains(res.text(), "Sign out") {
+			t.Errorf("with the session, %s: %d", site, res.StatusCode)
+		}
+		if res := p.get("/login", from(site)...); !res.redirectsTo("/") {
+			t.Errorf("sign-in with the session, %s: %d", site, res.StatusCode)
+		}
+	}
+
+	p.cookie = nil
+	for name, header := range map[string][]string{
+		"an old browser": nil,
+		"no navigation":  {"Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "no-cors"},
+		"no mode":        {"Sec-Fetch-Site", "none"},
+	} {
+		if res := p.get("/server", header...); !res.redirectsTo("/login") {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.body)
+		}
+	}
+	if res := p.get("/server", from("none", "HX-Request", "true")...); res.Header.Get("HX-Redirect") != "/login" || res.body != "" {
+		t.Errorf("htmx: %d %s", res.StatusCode, res.body)
+	}
+	if res := p.do("POST", "/account/password", url.Values{}, from("none")...); !res.redirectsTo("/login") {
+		t.Errorf("a form: %d %s", res.StatusCode, res.body)
+	}
+	// It never leads to somebody else, and what is in the address stays an address.
+	if res := p.get("//evil.example/x", from("cross-site")...); strings.Contains(res.body, "url=//") || strings.HasPrefix(res.Header.Get("Location"), "//") {
+		t.Errorf("two slashes: %d %v %s", res.StatusCode, res.Header, res.body)
+	}
+	if res := p.get(`/server?"><b>'`, from("cross-site")...); strings.Contains(res.body, "<b>") || !strings.Contains(res.body, "url=/server?") {
+		t.Errorf("an address with HTML: %s", res.body)
+	}
+	link := p.setupLink("admin")
+	if res := p.get(link, from("cross-site")...); res.StatusCode != 200 || strings.Contains(res.body, `http-equiv="refresh"`) || !strings.Contains(res.body, `id="secret"`) {
+		t.Errorf("a setup link: %d %s", res.StatusCode, res.body)
+	}
+	if text := p.log.String() + p.failures.String(); text != "" {
+		t.Errorf("the log: %s", text)
 	}
 }

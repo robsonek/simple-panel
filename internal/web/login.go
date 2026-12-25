@@ -25,6 +25,9 @@ func (s *server) loginPage(w http.ResponseWriter, r *http.Request) error {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return nil
 	case errors.Is(err, auth.ErrNoSession):
+		if loadAgain(w, r) {
+			return nil
+		}
 		return s.render(w, r, http.StatusOK, "login", "Sign in", loginForm{})
 	default:
 		return err
