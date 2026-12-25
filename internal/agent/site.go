@@ -211,6 +211,9 @@ func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts account
 		return err
 	}
 	if _, known := accts.Users[spec.User.String()]; !known {
+		if ctx.Value(existingKey{}) != nil {
+			return rpc.Conflict(fmt.Sprintf("%s is not on this server any more, so nothing was changed: that would create it anew and empty. The page of the site says how to have it back", spec.Domain))
+		}
 		if ok, err := a.exists(siteHome(spec.Domain)); err != nil {
 			return err
 		} else if ok {
@@ -263,7 +266,18 @@ func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse) ([]file, 
 	return append(files, vhostFile(spec, use)), nil
 }
 
-// applyCertified implements api.OpSiteApply. It takes changeLock itself, and not for the time
+// existingKey is for a context in which a site may be changed, but not created.
+type existingKey struct{}
+
+// applyRequested implements api.OpSiteApply.
+func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Progress) (struct{}, error) {
+	if req.Existing {
+		ctx = context.WithValue(ctx, existingKey{}, true)
+	}
+	return a.applyCertified(ctx, req.SiteSpec, p)
+}
+
+// applyCertified is applySite with the certificate. It takes changeLock itself, and not for the time
 // that a certificate needs.
 func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
 	// The page of the site shows what somebody has changed, and offers this.
@@ -628,33 +642,50 @@ func (a *Agent) checkSites(_ context.Context, _ struct{}, _ rpc.Progress) (api.S
 		}
 	}
 	for user, acct := range accts.Users {
-		state, err := a.briefState(acct.Domain)
-		if err != nil {
-			return check, err
+		site := api.CheckedSite{Domain: acct.Domain}
+		var err error
+		if site.State, site.Text, err = a.briefState(acct.Domain); err != nil {
+			// The others count nevertheless.
+			slog.Error("cannot tell how a site is", "site", acct.Domain.String(), "error", err)
+			site.State = api.SiteUnknown
 		}
-		if _, ok := users[user]; !ok && (state == api.SiteComplete || state == api.SiteNoFiles || state == api.SiteCutOff) {
-			state = api.SiteNoUser
+		if _, ok := users[user]; !ok && slices.Contains([]string{api.SiteComplete, api.SiteNoFiles, api.SiteCutOff}, site.State) {
+			site.State = api.SiteNoUser
 		}
-		check.Sites = append(check.Sites, api.CheckedSite{Domain: acct.Domain, State: state})
+		check.Sites = append(check.Sites, site)
 	}
 	return check, nil
 }
 
-// briefState is the state of a site for checkSites, but for its user.
-func (a *Agent) briefState(domain ident.Domain) (string, error) {
-	if moving, err := a.moving(domain); err != nil || moving {
-		return api.SiteBusy, err
+// briefState is the state of a site for checkSites, but for its user, and what is to be said about it.
+func (a *Agent) briefState(domain ident.Domain) (state, text string, err error) {
+	if busy, _ := a.running(); busy == domain || a.deletes(domain) {
+		return api.SiteBusy, "", nil
 	}
+	journal, err := a.loadJournal(domain)
+	if err != nil {
+		return "", "", err
+	}
+	restoring := journal != nil && journal.unsettled()
 	kind, err := a.unfinished(domain.String())
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if kind != "" {
+	if kind != "" || restoring {
 		// Root can be at work, in another process.
 		if held, err := a.isHeld(siteLock(domain)); err != nil || held {
-			return api.SiteBusy, err
+			return api.SiteBusy, "", err
 		}
 	}
+	if restoring && kind != markDelete {
+		return api.SiteRestoring, journal.attention(), nil
+	}
+	state, err = a.settledState(domain, kind)
+	return state, "", err
+}
+
+// settledState is briefState for a site that nobody is working on. kind is its mark, see unfinished.
+func (a *Agent) settledState(domain ident.Domain, kind string) (string, error) {
 	created, err := a.exists(specPath(domain))
 	if err != nil {
 		return "", err

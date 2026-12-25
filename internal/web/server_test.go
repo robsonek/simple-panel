@@ -656,6 +656,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites":                             sometimes, // a proxy, or a site that the server has already
 		"POST /sites/{id}/settings":               sometimes, // see siteOpens
 		"POST /sites/{id}/apply":                  never,     // only what somebody has confirmed before
+		"POST /sites/{id}/recreate":               always,    // an empty one, which pushes the backups of the old one out
 		"POST /sites/{id}/delete":                 always,
 		"POST /sites/{id}/php":                    never, // limits of PHP
 		"POST /sites/{id}/tls/issue":              never,

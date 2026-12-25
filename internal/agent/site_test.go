@@ -1271,6 +1271,36 @@ func TestAProxyThatLosesItsNameServer(t *testing.T) {
 	}
 }
 
+// Root has deleted the site after somebody has opened a form of the panel.
+func TestAChangeCreatesNoSite(t *testing.T) {
+	s := newServer(t)
+	spec := staticSite(t, "a.test")
+	apply := func(existing bool) error {
+		_, err := s.applyRequested(t.Context(), api.SiteApply{SiteSpec: spec, Existing: existing}, quiet)
+		return err
+	}
+	before := s.snapshot()
+	wantError(t, apply(true), rpc.CodeConflict, "a.test is not on this server any more")
+	if !maps.Equal(before, s.snapshot()) {
+		t.Error("something was changed nevertheless")
+	}
+	if err := apply(false); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(true); err != nil {
+		t.Errorf("a site that is there: %v", err)
+	}
+	// The record alone is gone, and the site can be repaired.
+	s.mustRemove(specPath(spec.Domain))
+	if err := apply(true); err != nil {
+		t.Errorf("a site without its record: %v", err)
+	}
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, apply(true), rpc.CodeConflict, "not on this server any more")
+}
+
 func TestTheStateSaysWhetherASiteHasFiles(t *testing.T) {
 	s := newServer(t)
 	spec := staticSite(t, "a.test")
@@ -1296,6 +1326,10 @@ func TestSitesAreCheckedAtOnce(t *testing.T) {
 		"record.test":  func(spec api.SiteSpec) { s.mustRemove(specPath(spec.Domain)) },
 		"cut.test":     func(spec api.SiteSpec) { s.write(markerPath(spec.Domain.String()), markApply) },
 		"deleted.test": func(spec api.SiteSpec) { s.write(markerPath(spec.Domain.String()), markDelete) },
+		"restore.test": func(spec api.SiteSpec) {
+			s.write(filepath.Join(journalDir(spec.Domain), journalFile), fmt.Sprintf(`{"Site": %q, "Phase": %q, "Databases": [{}]}`, spec.Domain, phaseReplacing))
+		},
+		"unread.test": func(spec api.SiteSpec) { s.write(filepath.Join(journalDir(spec.Domain), journalFile), "{") },
 	}
 	for name := range names {
 		s.apply(phpSite(t, name))
@@ -1316,11 +1350,14 @@ func TestSitesAreCheckedAtOnce(t *testing.T) {
 		var all []string
 		for _, site := range got.Sites {
 			all = append(all, site.Domain.String()+": "+site.State)
+			if (site.State == api.SiteRestoring) != strings.Contains(site.Text, "sudo systemctl start mariadb") {
+				t.Errorf("%+v", site)
+			}
 		}
 		slices.Sort(all)
 		return strings.Join(all, ", ")
 	}
-	const want = "cut.test: cut off, deleted.test: deletion, files.test: no files, fine.test: , record.test: incomplete, user.test: no user"
+	const want = "cut.test: cut off, deleted.test: deletion, files.test: no files, fine.test: , record.test: incomplete, restore.test: restoring, unread.test: unknown, user.test: no user"
 	if got := check(); got != want {
 		t.Errorf("%s, want %s", got, want)
 	}
@@ -1335,6 +1372,11 @@ func TestSitesAreCheckedAtOnce(t *testing.T) {
 	}
 	done()
 	release()
+	end := s.beginDeletion(domain(t, "fine.test"))
+	if got := check(); !strings.Contains(got, "fine.test: busy") {
+		t.Errorf("before its deletion: %s", got)
+	}
+	end()
 	if got := check(); got != want {
 		t.Errorf("afterwards: %s", got)
 	}

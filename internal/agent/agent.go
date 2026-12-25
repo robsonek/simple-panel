@@ -163,7 +163,7 @@ func New(r sysrun.Runner) *Agent {
 
 // Register adds the operations to s.
 func (a *Agent) Register(s *rpc.Server) {
-	rpc.Handle(s, api.OpSiteApply, a.applyCertified)
+	rpc.Handle(s, api.OpSiteApply, a.applyRequested)
 	// These take as long as the backup that they begin with, and longer.
 	rpc.HandleLong(s, api.OpSiteDelete, a.deleteSite)
 	rpc.HandleLong(s, api.OpBackupRestore, a.restoreBackup)

@@ -19,6 +19,7 @@ type backupPanel struct {
 	list    api.BackupList
 	records []api.SiteRecord // of the server
 	state   api.SiteState
+	check   *api.SiteCheck // nil: all are there
 	// listFails: the agent answers everything but the list of the backups.
 	listFails bool
 }
@@ -60,6 +61,10 @@ func newBackupPanel(t *testing.T) *backupPanel {
 			return list, nil
 		case api.OpSiteList:
 			return api.SiteList{Sites: p.records}, nil
+		case api.OpSiteCheck:
+			if p.check != nil {
+				return p.check, nil
+			}
 		}
 		return nil, nil
 	})
@@ -371,22 +376,69 @@ func TestANewSiteWithOldBackupsIsAQuestion(t *testing.T) {
 	}
 }
 
-// Root has deleted the site on the server. An empty one in its place would push its backups out.
-func TestAMissingSiteWithBackupsIsNotOfferedAgain(t *testing.T) {
+// Root has deleted the site on the server. An empty one in its place would push its backups out, so
+// no form creates it by the way.
+func TestAMissingSiteIsNotCreatedByTheWay(t *testing.T) {
 	p := newBackupPanel(t)
 	site := p.activeSite("a.example")
-	p.change(func() { p.state = api.SiteState{} })
-	const again = "Apply the settings again"
-	if page := p.get(sitePath(site) + "/server"); !strings.Contains(page.text(), again) {
-		t.Errorf("without backups: %s", page.text())
+	path, version := sitePath(site), p.version()
+	form := p.get(path + "/settings").form(path + "/settings")
+	p.change(func() { p.state, p.check = api.SiteState{}, &api.SiteCheck{Sites: []api.CheckedSite{}} })
+	overview := p.get(path + "/server")
+	wantText(t, "without backups", overview, "does not exist on the server", "There is no backup of it", "Delete it here as well", "Create it anew")
+	if strings.Contains(overview.text(), "Apply the settings again") {
+		t.Errorf("%s", overview.text())
 	}
 	p.change(func() {
 		p.list.Deleted = []api.DeletedSite{{Domain: domain("a.example"), Last: p.time.Add(-time.Hour), Places: []string{"local"}}}
 	})
-	page := p.get(sitePath(site) + "/server")
-	wantText(t, "with backups", page, "does not exist on the server", "sudo simple-panel backup restore --site a.example", "delete it here as well")
-	if strings.Contains(page.text(), again) {
-		t.Errorf("%s", page.text())
+	wantText(t, "with backups", p.get(path+"/server"), "the last one from "+backupTime(p.time.Add(-time.Hour)), "sudo simple-panel backup restore --site a.example", "Delete it here as well")
+
+	jobs := p.jobs()
+	for _, tab := range []string{"settings", "php", "tls", "access", "databases", "cron", "ssh", "backups"} {
+		wantText(t, tab, p.get(path+"/"+tab), "The server does not have this site any more")
+	}
+	unused := p.code()
+	form.Set("public_dir", "other")
+	form.Set(codeField, unused)
+	for what, res := range map[string]response{
+		"settings":    p.submit(path+"/settings", form),
+		"apply":       p.post(path+"/apply", "version", version),
+		"php":         p.post(path+"/php", "version", version, "memory", "512"),
+		"certificate": p.post(path+"/tls/mode", "version", version, "mode", "selfsigned"),
+		"access":      p.post(path+"/access", "version", version, "blocked", "192.0.2.7", codeField, unused),
+		"password":    p.post(path+"/access/password", "version", version, "user", "x", "password", goodPassword, "password2", goodPassword, codeField, unused),
+	} {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "The server does not have this site any more") {
+			t.Errorf("%s: %d %s", what, res.StatusCode, res.text())
+		}
+	}
+	question := p.post(path+"/recreate", "version", version)
+	wantText(t, "a new beginning", question, "creates a.example anew", "without any files or databases", "take the place of the old ones", "sudo simple-panel backup restore --site a.example")
+	if p.jobs() != jobs {
+		t.Fatal("created without a code")
+	}
+	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
+		t.Errorf("the code is used up: %v", err)
+	}
+	if res := p.confirm(question); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	if site := p.site(); !site.Creating() || site.Job.Title != "Create a.example anew" {
+		t.Errorf("%+v", site.Job)
+	}
+	// It failed. The next try is still the one that was confirmed.
+	p.finish(store.JobFailed, "nginx rejected it")
+	if res := p.post(path+"/apply", "version", p.version()); res.StatusCode != 303 || !p.site().Creating() {
+		t.Errorf("try again: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	p.change(func() { p.state, p.check = api.SiteState{Exists: true}, nil })
+	if res := p.post(path+"/recreate", "version", p.version()); res.StatusCode != 409 && res.StatusCode != 503 {
+		t.Errorf("one that is there: %d %s", res.StatusCode, res.text())
+	}
+	if res := p.post(path+"/apply", "version", p.version()); res.StatusCode != 303 || p.site().Creating() {
+		t.Errorf("a site that is there: %d, %s", res.StatusCode, p.site().Job.Payload)
 	}
 }
 

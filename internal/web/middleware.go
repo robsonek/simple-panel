@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/netip"
 	"runtime/debug"
+	"sync"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -23,6 +25,11 @@ const (
 type visit struct {
 	addr    netip.Addr
 	session *auth.Session // nil on public routes and before the check
+
+	// The answer of the agent about all sites, which several parts of a page need.
+	checking   sync.Once
+	checked    api.SiteCheck
+	checkError error
 }
 
 type visitKey struct{}

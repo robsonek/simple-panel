@@ -531,7 +531,7 @@ func TestStateOnTheServer(t *testing.T) {
 		"the same": {api.SiteState{Exists: true, Applied: site.Spec.Fingerprint()}, nil, "matches the settings", false},
 		"another":  {api.SiteState{Exists: true, Applied: "x"}, nil, "The server has other settings for this site than the panel", true},
 		"busy":     {api.SiteState{Exists: true, Busy: true}, nil, "is being changed", false},
-		"missing":  {api.SiteState{}, nil, "does not exist on the server", true},
+		"missing":  {api.SiteState{}, nil, "does not exist on the server", false},
 		"drift":    {api.SiteState{Exists: true, Drift: []string{"/etc/<b> was changed"}}, nil, "/etc/<b> was changed", true},
 		"attention": {api.SiteState{Exists: true, Attention: "The last change was interrupted."}, nil,
 			"The last change was interrupted.", true},

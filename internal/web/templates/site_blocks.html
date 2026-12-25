@@ -47,7 +47,7 @@
 <p class="back"><a href="/sites">All sites</a></p>
 <div class="page-head">
   <h1>{{.Spec.Domain}}</h1>
-  {{with .Trouble}}{{template "status-label" .}}{{else}}{{template "site-status" .Status}}{{end}}
+  {{with .Trouble}}{{template "status-label" .}}{{else}}{{if and .Unchecked (eq .Status "active")}}{{template "status-label" (args "Label" "Active, not checked" "Class" "status-secondary")}}{{else}}{{template "site-status" .Status}}{{end}}{{end}}
 </div>
 <nav class="tabs" aria-label="Pages of this site">
   {{range siteTabs -}}
@@ -75,7 +75,7 @@
   <div class="btn-list">
     {{if .Deleting -}}
     <a class="btn" href="/sites/{{.ID}}/settings#delete">Delete again</a>
-    {{- else -}}
+    {{- else if not .Missing -}}
     <form method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">Try again</button></form>
     {{- end}}
     <a class="btn" href="/jobs/{{.Job.ID}}">Show the job</a>

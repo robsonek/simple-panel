@@ -8,7 +8,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 )
 
-// Operations on sites. OpSiteApply takes a SiteSpec and brings the server to
+// Operations on sites. OpSiteApply takes a SiteApply and brings the server to
 // that state, creating the site if needed. OpSiteDelete and OpSiteStatus take a
 // SiteRef. Deleting a site that does not exist succeeds.
 const (
@@ -38,12 +38,15 @@ type SiteCheck struct {
 type CheckedSite struct {
 	Domain ident.Domain
 	State  string // one of those below
+	Text   string // more about it, for SiteRestoring
 }
 
 // Values of CheckedSite.State. The first one that is true counts.
 const (
 	SiteComplete   = ""
 	SiteBusy       = "busy"       // is being changed, deleted or restored right now
+	SiteUnknown    = "unknown"    // what the agent has recorded about it cannot be read
+	SiteRestoring  = "restoring"  // a restore was cut off and is not undone yet, so it is off
 	SiteDeletion   = "deletion"   // its deletion was cut off
 	SiteIncomplete = "incomplete" // it was not completely created
 	SiteNoUser     = "no user"    // its system user is gone
@@ -101,6 +104,15 @@ type SiteSpec struct {
 	AnyCertificate bool
 	Access         AccessSpec
 	TLS            TLSSpec
+}
+
+// SiteApply is a SiteSpec to be applied.
+type SiteApply struct {
+	SiteSpec
+	// Existing: the server has the site, so far as the panel knows. If it has not, because root has
+	// deleted it meanwhile, nothing is done: an empty site would come in its place, and with time
+	// push its backups out.
+	Existing bool `json:",omitempty"`
 }
 
 // Fingerprint is the same for two specs only if they mean the same. What an earlier version did
