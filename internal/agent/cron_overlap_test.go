@@ -179,11 +179,13 @@ func TestCronOverlapCanBeSwitched(t *testing.T) {
 		s.before = func(line string) {
 			if strings.Contains(line, "systemctl stop") {
 				stops++
-				if table := s.read(cronTablePath(user)); strings.Contains(table, "-5\n") || strings.Contains(table, "-5.service\n") || !strings.Contains(table, "-51\n") {
+				if table := s.read(cronTablePath(user)); strings.Contains(table, "-5\n") || strings.Contains(table, "-5 ") || strings.Contains(table, "-5.service") || !strings.Contains(table, "-51\n") {
 					t.Errorf("%s: the table while the runs are stopped:\n%s", what, table)
 				}
 			}
 		}
+		// Somebody has written something behind the commands.
+		s.write(cronTablePath(user), strings.ReplaceAll(s.read(cronTablePath(user)), "-5\n", "-5 >/dev/null\n"))
 		s.job.Overlap = overlap
 		s.mustApplyCron(s.spec, s.job, s.other)
 		if stops != 1 {

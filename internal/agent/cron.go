@@ -107,7 +107,7 @@ func (u jobUnit) runs(user string) string {
 	return cronUnit(user, u.id)
 }
 
-// inTable is the last word of the line that starts the job.
+// inTable is the word that only the line has that starts the job.
 func (u jobUnit) inTable(user string) string {
 	if u.overlaps {
 		return cronName(user, u.id)
@@ -500,7 +500,7 @@ func (a *Agent) leavingJobs(user string, enabled bool, installed []jobUnit, know
 // retireJobs stops the jobs that have to go and deletes everything of them but their records.
 func (a *Agent) retireJobs(ctx context.Context, spec api.SiteSpec, uid int, l leavingJobs) error {
 	user := spec.User.String()
-	var lines []string // of the table, by their last word
+	var lines []string // of the table, see inTable
 	for _, job := range l.gone {
 		lines = append(lines, jobUnit{job.id, false}.inTable(user), jobUnit{job.id, true}.inTable(user))
 		if !l.recorded[job.id] {
@@ -574,7 +574,8 @@ func (a *Agent) removeSkipped(user string, keep map[int64]bool) error {
 	return nil
 }
 
-// dropCronLines takes the lines that end with one of these words out of a table of cron.
+// dropCronLines takes the lines with one of these words out of a table of cron, also if somebody has
+// written something behind it.
 func (a *Agent) dropCronLines(table string, words []string) error {
 	data, err := os.ReadFile(a.at(table))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -589,7 +590,7 @@ func (a *Agent) dropCronLines(table string, words []string) error {
 		fields := strings.Fields(string(line))
 		switch {
 		case len(fields) == 0 || strings.HasPrefix(fields[0], "#"):
-		case slices.Contains(words, fields[len(fields)-1]):
+		case slices.ContainsFunc(fields, func(word string) bool { return slices.Contains(words, word) }):
 			dropped = true
 			continue
 		default:
