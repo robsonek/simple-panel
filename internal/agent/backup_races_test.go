@@ -329,7 +329,8 @@ func TestForgettingTheRemotePlace(t *testing.T) {
 	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config()}, quiet); err != nil {
 		t.Errorf("set up again: %v", err)
 	}
-	if list := s.backups(t, "a.test"); len(list.Places) != 2 || len(list.Snapshots) != kept+3 {
+	// The backups there are its own, so nobody has to say for how long they are kept.
+	if list := s.backups(t, "a.test"); len(list.Places) != 2 || len(list.Snapshots) != kept+3 || list.Places[1].AsksRetention {
 		t.Errorf("afterwards: %d places, %d backups", len(list.Places), len(list.Snapshots))
 	}
 }

@@ -64,7 +64,7 @@ func checkFilesAreRenewed(t *testing.T) {
 	write(jails, regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n.*\n`).ReplaceAllString(read(jails), ""))
 	outdate(nginx, `(?s)    # Requests with a password\..*?limit_req_status 429;\n\n`, "")
 	for _, spec := range []api.SiteSpec{shop, blog} {
-		outdate(unit(spec), `(?s)# Each connection takes one.*?LimitNOFILE=[0-9:]+\n`, "")
+		outdate(unit(spec), `# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n`, "")
 	}
 	write(unit(blog), read(unit(blog))+"# mine\n")
 	mine := read(unit(blog))

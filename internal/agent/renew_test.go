@@ -680,3 +680,25 @@ func TestTheSentenceAboutPortsIsOnlyAboutPorts(t *testing.T) {
 		}
 	}
 }
+
+// Whoever changes sandbox.tmpl has to look here as well, or a unit from before there were records
+// counts as the work of somebody.
+func TestEarlierUnitsAreFound(t *testing.T) {
+	for _, name := range []string{"fpm.service", "cron.service"} {
+		now, err := os.ReadFile("testdata/" + name + ".golden")
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := string(earlier(file{path: unitDir + "/sp-" + name, data: now})[0])
+		for _, added := range []string{"LimitNOFILE", "Each connection", "io.systemd.", "ssh-unix-local", "RestrictNamespaces", "SystemCall", "of the kernel begin"} {
+			if strings.Contains(before, added) {
+				t.Errorf("%s: %q is left", name, added)
+			}
+		}
+		for _, kept := range []string{"SocketBindDeny=", "OOMScoreAdjust=500\nNoNewPrivileges=yes\n", "InaccessiblePaths=-/run/dbus\nRestrictSUIDSGID=yes\n"} {
+			if !strings.Contains(before, kept) {
+				t.Errorf("%s: no %q in\n%s", name, kept, before)
+			}
+		}
+	}
+}

@@ -191,8 +191,10 @@ func (a *Agent) untouched(f file) (bool, error) {
 }
 
 var (
-	openFiles = "# Each connection takes one, so no process can hold all ports that the kernel gives away by\n" +
-		"# itself. ssh-session.sh has the same number.\nLimitNOFILE=1024:16384\n"
+	// newInUnits is what sandbox.tmpl has got since then, in three places.
+	newInUnits = regexp.MustCompile(`# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n` +
+		`|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+` +
+		`|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n`)
 	jailNote = regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n# back in:.*\n`)
 	jailPort = regexp.MustCompile(`(?m)^port = .*$`)
 )
@@ -206,7 +208,7 @@ func earlier(f file) [][]byte {
 		all := jailPort.Find(f.data)
 		return [][]byte{jailPort.ReplaceAllLiteral(jailNote.ReplaceAll(f.data, nil), all)}
 	case strings.HasPrefix(f.path, unitDir+"/"):
-		return [][]byte{bytes.Replace(f.data, []byte(openFiles), nil, 1)}
+		return [][]byte{newInUnits.ReplaceAll(f.data, nil)}
 	}
 	return nil
 }
