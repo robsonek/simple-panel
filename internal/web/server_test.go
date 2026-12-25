@@ -713,6 +713,23 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 	}
 }
 
+// Whoever does two things one after the other waits for the next code, and wants to know why.
+func TestFieldsForACodeSayThatEachWorksOnce(t *testing.T) {
+	p := newServerPanel(t)
+	site := sitePath(p.activeSite("a.example"))
+	for _, page := range []response{p.get(site + "/settings"), p.get(site + "/databases"), p.get(site + "/tls"), p.get(site + "/access"), p.get("/account"), p.post("/server/reboot", "boot", "one")} {
+		fields := 0
+		for n := range page.nodes() {
+			if name := attr(n, "name"); n.Data == "input" && (name == codeField || name == "code") {
+				fields++
+			}
+		}
+		if fields > 0 && strings.Count(page.text(), "Each code works once, and a new one comes every 30 seconds.") != fields {
+			t.Errorf("%d fields: %s", fields, page.text())
+		}
+	}
+}
+
 // Whoever is told to look into a log cannot free the disk.
 func TestAFullDiskIsNamed(t *testing.T) {
 	p := newPanel(t)

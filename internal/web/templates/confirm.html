@@ -5,7 +5,7 @@
 <form class="card card-body" method="post" action="{{.Action}}">
   {{range lines .Description}}<p class="question">{{.}}</p>
   {{end -}}
-  <p>To confirm this, enter a new code. A code that you have already used, for example to sign in, does not work again.</p>
+  <p>To confirm this, enter a new code, not one that you have used already, for example to sign in.</p>
   {{range $name, $values := .Fields}}{{range $values}}<input type="hidden" name="{{$name}}" value="{{.}}">
   {{end}}{{end -}}
   <input type="hidden" name="{{backField}}" value="{{.Back}}">

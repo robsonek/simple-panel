@@ -13,6 +13,9 @@ const (
 	codeField = "confirm_code" // the code that confirms an operation
 	backField = "confirm_back" // where the user came from
 	readField = "confirm_read" // which question the user has read, see questionID
+
+	// codeHint is beside every field for a code but that of the login.
+	codeHint = "From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds."
 )
 
 // confirm checks and uses up the code of a request to a route that needs one, and takes it

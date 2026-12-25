@@ -81,6 +81,7 @@ func loadPages(static *staticFiles) pages {
 		"databaseChoice": databaseChoice,
 		"maxDBName":      func() int { return ident.MaxDBName },
 		"codeField":      func() string { return codeField },
+		"codeHint":       func() string { return codeHint },
 		"backField":      func() string { return backField },
 		"readField":      func() string { return readField },
 		"lines":          func(text string) []string { return strings.FieldsFunc(text, func(r rune) bool { return r == '\n' }) },

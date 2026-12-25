@@ -37,7 +37,7 @@
     {{template "field" (args "name" "confirm_domain" "label" (printf "Enter %s to confirm" .Spec.Domain) "autocomplete" "off" "error" .Tab.DeleteError
       "pattern" .Tab.NamePattern "title" (printf "Enter %s." .Spec.Domain))}}
     {{template "field" (args "name" codeField "label" "Authentication code" "code" true "autocomplete" "one-time-code"
-      "hint" "A new one from your authenticator app, or one of your recovery codes.")}}
+      "hint" codeHint)}}
     <div><button class="btn btn-danger">Delete site</button></div>
   </section>
 </fieldset>
