@@ -74,7 +74,7 @@ If you want to use Deployer from the beginning, do steps 1 and 2, and then go on
 
    A task of the scheduler that runs for some minutes keeps it from starting again, and what is due in these minutes is left out. Put such work into the queue.
 
-The panel has no Redis server, and nothing of a site runs all the time. So Horizon does not work, and the job above takes its place.
+The panel installs no Redis server, and no program of a site runs all the time. So keep the queue in the database, and let the job above work on it.
 
 ## A new version of the project
 
