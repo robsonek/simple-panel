@@ -123,8 +123,12 @@ func (op fsopArgs) run(root *os.Root, stdin io.Reader, stdout io.Writer) error {
 	return nil
 }
 
-// isEmpty says whether a directory is missing or has nothing but hidden files, such as those of
-// the panel and of SSH.
+// mostHidden is how many hidden files isEmpty looks at. A site could have so many that the answer
+// takes too long.
+const mostHidden = 1000
+
+// isEmpty says whether a directory is missing or has nothing but some hidden files, such as those
+// of the panel and of SSH.
 func isEmpty(root *os.Root, path string, stdout io.Writer) error {
 	dir, err := root.Open(path + "/.")
 	if errors.Is(err, fs.ErrNotExist) {
@@ -135,9 +139,10 @@ func isEmpty(root *os.Root, path string, stdout io.Writer) error {
 		return err
 	}
 	defer dir.Close()
-	for {
+	for seen := 0; ; {
 		names, err := dir.Readdirnames(100)
-		if slices.ContainsFunc(names, func(name string) bool { return !strings.HasPrefix(name, ".") }) {
+		seen += len(names)
+		if seen > mostHidden || slices.ContainsFunc(names, func(name string) bool { return !strings.HasPrefix(name, ".") }) {
 			_, err = fmt.Fprintln(stdout, "no")
 			return err
 		}

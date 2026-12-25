@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -339,12 +340,20 @@ func TestFsopKnowsAnEmptyDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.Mkdir(filepath.Join(site, "full"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range mostHidden + 1 {
+		if err := os.WriteFile(filepath.Join(site, "full", fmt.Sprintf(".%d", i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for link, target := range map[string]string{"current": "releases/1", "out": root} {
 		if err := os.Symlink(target, filepath.Join(site, link)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for path, want := range map[string]bool{"new": true, "hidden": true, "missing/public": true, "used": false, ".": false, "current": false} {
+	for path, want := range map[string]bool{"new": true, "hidden": true, "missing/public": true, "used": false, "full": false, ".": false, "current": false} {
 		if got, err := s.Empty(t.Context(), path); err != nil || got != want {
 			t.Errorf("%s: %v, %v", path, got, err)
 		}
