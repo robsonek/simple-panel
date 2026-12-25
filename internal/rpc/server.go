@@ -231,7 +231,7 @@ func (s *Server) accept(ctx context.Context, ln net.Listener, start func(net.Con
 		case err == nil:
 			conn.Close()
 		case ctx.Err() != nil:
-			return nil
+			return nil //nolint:nilerr // ln was closed because ctx has ended
 		case outOfResources(err):
 			s.log.Error("cannot accept connections", "error", err)
 			select {
@@ -281,7 +281,7 @@ func (s *Server) serveConn(serving, running context.Context, conn net.Conn) {
 	a := &answer{conn: conn, progressTime: writeTimeout}
 
 	line, err := readRequest(serving, conn)
-	if err == errNoRequest {
+	if errors.Is(err, errNoRequest) {
 		return
 	}
 	var name string
@@ -319,7 +319,7 @@ func readRequest(serving context.Context, conn net.Conn) ([]byte, error) {
 	r := bufio.NewReader(io.LimitReader(conn, limit))
 	line, err := r.ReadBytes('\n')
 	switch {
-	case err == nil && (r.Buffered() > 0 || newPeer(conn).check() == errTrailingData):
+	case err == nil && (r.Buffered() > 0 || errors.Is(newPeer(conn).check(), errTrailingData)):
 		return nil, errTrailingData
 	case err == nil:
 		return line, nil
@@ -376,7 +376,7 @@ func (s *Server) run(attached, running context.Context, check func() error, op o
 	defer func() { d = time.Since(start) }()
 	defer recoverTo(&err)
 	result, err = do(ctx, p)
-	if err != nil && context.Cause(ctx) == error(errTrailingData) && errors.Is(err, context.Canceled) {
+	if err != nil && errors.Is(context.Cause(ctx), errTrailingData) && errors.Is(err, context.Canceled) {
 		err = errTrailingData // the reason why a read was cancelled
 	}
 	return result, 0, err
@@ -391,7 +391,7 @@ type attachment struct {
 // err returns why nobody waits for the answer, or nil.
 func (a attachment) err() error {
 	if a.ctx.Err() != nil {
-		if cause, ok := context.Cause(a.ctx).(*Error); ok {
+		if cause, ok := errors.AsType[*Error](context.Cause(a.ctx)); ok {
 			return cause
 		}
 		return errStopping
@@ -461,7 +461,7 @@ func (s *Server) report(name string, d time.Duration, err error) *Error {
 	if e.cause != nil {
 		attrs = append(attrs, "cause", e.cause)
 	}
-	if p, ok := err.(*panicError); ok {
+	if p, ok := err.(*panicError); ok { //nolint:errorlint // recoverTo wraps it in nothing, and errors.As can panic, see reported
 		attrs = append(attrs, "stack", string(p.stack))
 	}
 	s.log.Error("operation", attrs...)
@@ -471,7 +471,7 @@ func (s *Server) report(name string, d time.Duration, err error) *Error {
 // reported returns the *Error in err, or nil. An error may be a nil pointer in
 // an interface, whose methods panic; slog copes with that, errors.As does not.
 func reported(err error) (e *Error) {
-	defer func() { recover() }()
+	defer func() { _ = recover() }()
 	errors.As(err, &e)
 	return e
 }
@@ -516,7 +516,8 @@ func (a *answer) finish(result json.RawMessage, err *Error) {
 		result = nil
 	}
 	a.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-	a.conn.Write(append(a.unsent, encode(response{Result: result, Error: err})...))
+	// If the client has left, the log has the outcome.
+	_, _ = a.conn.Write(append(a.unsent, encode(response{Result: result, Error: err})...))
 }
 
 func encode(r response) []byte {

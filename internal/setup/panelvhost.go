@@ -272,7 +272,7 @@ func (s *Setup) requestPanel(ctx context.Context, password string) (int, error) 
 		Transport: &http.Transport{
 			DisableKeepAlives: true,
 			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: true, // it has to be exactly this certificate instead
+				InsecureSkipVerify: true, //nolint:gosec // it has to be exactly this certificate instead
 				VerifyConnection: func(state tls.ConnectionState) error {
 					if !state.PeerCertificates[0].Equal(pair.Leaf) {
 						return errors.New("the panel has another certificate")

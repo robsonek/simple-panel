@@ -333,7 +333,7 @@ func planOf(ctx context.Context, r sysrun.Runner, args []string) (updates []Upda
 	res, err := simulate(ctx, r, args...)
 	if err != nil {
 		lines := &progressLines{p: func(string) {}}
-		lines.Write([]byte(res.Stdout))
+		_, _ = lines.Write([]byte(res.Stdout)) // which never fails
 		return nil, nil, fmt.Errorf("ask apt what it would install: %w", lines.explain(withStderr(err)))
 	}
 	plan, labels := parseUpgrade(res.Stdout)

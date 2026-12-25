@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/robsonek/simple-panel/internal/auth"
@@ -42,7 +43,7 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	defer cancel()
 	session := visitOf(r).session
 	cookie, err := s.Auth.ChangePassword(ctx, session, r.PostForm.Get("current"), next, r.PostForm.Get("code"))
-	if err == auth.ErrPasswordLength {
+	if errors.Is(err, auth.ErrPasswordLength) {
 		return again(http.StatusUnprocessableEntity, accountForm{Errors: map[string]string{"password": sentence(err)}})
 	}
 	if err != nil {

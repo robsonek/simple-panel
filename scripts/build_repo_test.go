@@ -108,7 +108,7 @@ func (c *checkout) files(dir string) map[string]string {
 	files := map[string]string{}
 	filepath.WalkDir(filepath.Join(c.dir, dir), func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
-			return nil
+			return nil //nolint:nilerr // what is missing has no files
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {

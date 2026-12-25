@@ -128,8 +128,6 @@ func TestTwoSitesAreSettledAtOnce(t *testing.T) {
 		s, m, before := interruptedRestore(t)
 		other := phpSite(t, "b.test")
 		s.apply(other)
-		before = siteContent(t, s, m)
-		before = strings.Replace(before, "/var/www/a.test/public/index.html: one", "/var/www/a.test/public/index.html: two", 1)
 		if err := s.beginJournal(t.Context(), &restoreJournal{Site: other.Domain, Phase: phaseReplacing}, nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -151,6 +149,9 @@ func TestTwoSitesAreSettledAtOnce(t *testing.T) {
 		}
 		if err := <-second; err != nil {
 			t.Error(err)
+		}
+		if after := siteContent(t, s, m); after != before {
+			t.Errorf("before\n%s\nafter\n%s", before, after)
 		}
 		for _, spec := range []api.SiteSpec{phpSite(t, "a.test"), other} {
 			if state := s.status(spec); !state.Exists || len(state.Drift) > 0 || state.Attention != "" {

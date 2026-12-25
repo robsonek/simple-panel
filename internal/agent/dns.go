@@ -145,7 +145,7 @@ func exchange(ctx context.Context, network string, server netip.Addr, packet []b
 	}
 	for {
 		answer := make([]byte, 4096)
-		n := 0
+		var n int
 		if network == "tcp" {
 			var size [2]byte
 			if _, err := io.ReadFull(conn, size[:]); err != nil {

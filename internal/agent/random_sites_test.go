@@ -1,0 +1,1050 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/randomtest"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
+)
+
+// A walk through everything that people do with sites, databases and backups, in any order and with
+// power cuts in between. A model knows what every site has to have, and look compares it with the
+// server after each step. In the end the server is lost, and a new one gets the backups.
+//
+// Whoever extends the model should know that these differences are right:
+//
+//   - After a power cut during a backup, its directory in stagingDir stays until the next one of all.
+//   - A restore of the databases alone keeps the present password, because the files with it stay.
+//   - A new backup has to be compared with all of the model, also with the settings, the cron jobs and
+//     the passwords, or a change in the middle of it is put down to the wrong moment.
+//   - A slice that was changed by hand stays when the site needs none any more, and counts again when
+//     it does. So nobody here changes one.
+//   - An upgrade that another process disturbs is finished when the agent looks again.
+//   - A database whose creation was cut off at its end needs a new password.
+//   - A restore that is cut off while it writes the files of the site leaves it as before, but without
+//     what somebody has changed by hand in them.
+//   - After an error with "apply it again", the new settings are in force although the step has failed.
+//     The page of the site says so.
+
+type dbModel struct {
+	orders string // of the table, "" if there is none
+	hash   string
+	proc   bool
+}
+
+type siteModel struct {
+	spec  api.SiteSpec
+	index string // "" if there is no file
+	dbs   map[string]dbModel
+	cron  []api.CronJob
+	hand  map[string]string // what somebody has changed by hand, by path
+}
+
+func showCron(jobs []api.CronJob) string {
+	var b strings.Builder
+	for _, job := range slices.SortedFunc(slices.Values(jobs), func(a, b api.CronJob) int { return int(a.ID - b.ID) }) {
+		fmt.Fprintf(&b, "%d %s %s %v; ", job.ID, job.Schedule, job.Command, job.Enabled)
+	}
+	return b.String()
+}
+
+func (m *siteModel) clone() *siteModel {
+	if m == nil {
+		return nil
+	}
+	c := *m
+	c.dbs, c.cron, c.hand = maps.Clone(m.dbs), slices.Clone(m.cron), maps.Clone(m.hand)
+	return &c
+}
+
+type walk struct {
+	t       *testing.T
+	s       *server
+	r       *fakeRestic
+	m       *mariaServer
+	now     time.Time
+	sites   map[string]*siteModel
+	snaps   map[string]*siteModel // what a site had when the snapshot was made, by ID
+	rnd     *rand.Rand
+	log     []string
+	refused map[string]int
+	failed  map[string]int
+	odd     int
+	n       int
+	cronID  int64
+
+	// Without these, there are only power cuts.
+	byHand bool // somebody changes files of the panel by hand, and the package is upgraded
+	fails  bool // in some steps one program fails
+	mixes  bool // in some steps a second process does something else in the middle
+
+	together bool            // two processes are at work
+	ctx      context.Context // of what somebody does in the middle of something else
+	mixed    map[string]int
+	lost     map[string]int
+}
+
+func (w *walk) say(format string, args ...any) { w.log = append(w.log, fmt.Sprintf(format, args...)) }
+
+func (w *walk) wrong(format string, args ...any) {
+	w.odd++
+	w.t.Errorf("%s\nafter:\n  %s", fmt.Sprintf(format, args...), strings.Join(w.log[max(0, len(w.log)-14):], "\n  "))
+}
+
+var walkSites = []string{"a.test", "b.test", "shop.example"}
+var walkDBs = []string{"shop", "blog", "wiki"}
+
+func cloneAll(sites map[string]*siteModel) map[string]*siteModel {
+	c := map[string]*siteModel{}
+	for name, site := range sites {
+		c[name] = site.clone()
+	}
+	return c
+}
+
+// look compares the server with the model.
+func (w *walk) look() {
+	for _, problem := range w.problems(w.sites) {
+		w.wrong("%s", problem)
+	}
+}
+
+// problems says how the server differs from a model.
+func (w *walk) problems(sites map[string]*siteModel) (found []string) {
+	wrong := func(format string, args ...any) { found = append(found, fmt.Sprintf(format, args...)) }
+	want := map[string]string{}
+	for _, name := range walkSites {
+		site, ok := sites[name]
+		d := domain(w.t, name)
+		user := ident.DeriveSiteUser(d).String()
+		if !ok {
+			if state := w.s.status(staticSite(w.t, name)); state.Exists || state.Deleting {
+				wrong("%s is there: %+v", name, state)
+			}
+			filepath.WalkDir(w.s.root, func(path string, e fs.DirEntry, err error) error {
+				p := strings.TrimPrefix(path, w.s.root)
+				if err == nil && (strings.Contains(p, name) || strings.Contains(p, user)) && !strings.HasPrefix(p, "/var/log/") && !strings.Contains(p, ".lock") && !strings.HasPrefix(p, stagingDir) {
+					wrong("%s is left of %s", p, name)
+				}
+				return nil
+			})
+			for _, file := range []string{"/etc/passwd", "/etc/group", "/etc/shadow"} {
+				if strings.Contains(w.s.read(file), user) {
+					wrong("%s still has %s", file, user)
+				}
+			}
+			continue
+		}
+		data, err := os.ReadFile(w.s.at("/var/www/" + name + "/public/index.html"))
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+		if err != nil || string(data) != site.index {
+			wrong("%s has the file %q and not %q (%v)", name, data, site.index, err)
+		}
+		state := w.s.status(site.spec)
+		if !state.Exists || len(state.Drift) > 0 && len(site.hand) == 0 || state.Attention != "" || state.Deleting || state.Busy {
+			wrong("%s: %+v", name, state)
+		}
+		if got, want := slices.Sorted(slices.Values(state.ByHand)), slices.Sorted(maps.Keys(site.hand)); fmt.Sprint(got) != fmt.Sprint(want) {
+			wrong("%s says that these were changed by hand: %q, and not %q", name, got, want)
+		}
+		for path, content := range site.hand {
+			if data, err := os.ReadFile(w.s.at(path)); err != nil || string(data) != content {
+				wrong("%s has lost what somebody has changed in %s (%v)", name, path, err)
+			}
+		}
+		if state.Applied != site.spec.Fingerprint() {
+			wrong("%s has other settings than those that were applied last", name)
+		}
+		jobs, err := w.s.loadCronJobs(user)
+		if err != nil || showCron(jobs) != showCron(site.cron) {
+			wrong("%s has the cron jobs %q and not %q (%v)", name, showCron(jobs), showCron(site.cron), err)
+		}
+		table, _ := os.ReadFile(w.s.at(cronTablePath(user)))
+		for _, job := range site.cron {
+			if runs := strings.Contains(string(table), fmt.Sprint(job.ID)); site.hand[cronTablePath(user)] == "" && runs != (job.Enabled && site.spec.Enabled) {
+				wrong("%s: the cron job %d is in the table: %v, enabled: %v, of an enabled site: %v\n%s", name, job.ID, runs, job.Enabled, site.spec.Enabled, table)
+			}
+		}
+		dbs, err := w.s.loadDatabases()
+		if err != nil {
+			wrong("%v", err)
+		}
+		if got, want := slices.Sorted(slices.Values(dbs.of(d))), slices.Sorted(maps.Keys(site.dbs)); fmt.Sprint(got) != fmt.Sprint(want) {
+			wrong("%s has the databases %v and not %v", name, got, want)
+		}
+		for db, of := range site.dbs {
+			want[db] = name
+			if w.m.tables[db] == nil {
+				wrong("%s: there is no database %s", name, db)
+				continue
+			}
+			if got := w.m.tables[db]["orders"]; got != of.orders || len(w.m.tables[db]) > 1 {
+				wrong("%s: the database %s has %v and not %q", name, db, w.m.tables[db], of.orders)
+			}
+			if _, proc := w.m.definitions[db]["PROCEDURE p"]; proc != of.proc {
+				wrong("%s: the database %s has the definitions %v, want %v", name, db, w.m.definitions[db], of.proc)
+			}
+			if got := w.m.users[db]; got != of.hash {
+				wrong("%s: the user of %s has the password %s and not %s", name, db, got, of.hash)
+			}
+		}
+	}
+	for db := range w.m.tables {
+		if want[db] == "" {
+			wrong("the database %s belongs to nobody", db)
+		}
+	}
+	for user := range w.m.users {
+		if want[user] == "" {
+			wrong("the user %s of MariaDB belongs to nobody", user)
+		}
+	}
+	dirs := []string{filesParent, restoreDir}
+	if strings.HasSuffix(w.log[len(w.log)-1], "back-up") { // it removes what an earlier one has left
+		dirs = append(dirs, stagingDir)
+	}
+	for _, dir := range dirs {
+		left, _ := os.ReadDir(w.s.at(dir))
+		for _, e := range left {
+			wrong("%s/%s is left", dir, e.Name())
+		}
+	}
+	return found
+}
+
+// learn notes what is in each new snapshot, which has to be what the site had at one of these moments.
+func (w *walk) learn(moments ...map[string]*siteModel) {
+	for _, snap := range w.r.repos[localAddress].snapshots {
+		if snap.host == panelHost || snap.host == incompleteHost || w.snaps[snap.ID] != nil {
+			continue
+		}
+		var why []string
+		for _, sites := range moments {
+			site := sites[snap.host]
+			if site == nil {
+				why = append(why, "it was not there")
+				continue
+			}
+			problem := ""
+			if got := snap.files["/files/public/index.html"]; got != site.index {
+				problem = fmt.Sprintf("it has the file %q and not %q", got, site.index)
+			}
+			for db, of := range site.dbs {
+				dump, ok := snap.files["/databases/"+db+".sql"]
+				if !ok || of.orders != "" && !strings.Contains(dump, "'"+of.orders+"'") {
+					problem = fmt.Sprintf("it has no good dump of %s: %q", db, dump)
+				}
+			}
+			record := new(siteRecord)
+			if err := json.Unmarshal([]byte(snap.files["/site.json"]), record); err != nil {
+				problem = err.Error()
+			} else if record.Spec.Fingerprint() != site.spec.Fingerprint() || showCron(record.CronJobs) != showCron(site.cron) {
+				problem = "it has other settings"
+			}
+			for _, db := range record.Databases {
+				if of, ok := site.dbs[db.Name.String()]; ok && of.hash != db.Hash {
+					problem = "it has another password of " + db.Name.String()
+				}
+			}
+			dumps := 0
+			for path := range snap.files {
+				if strings.HasPrefix(path, "/databases/") {
+					dumps++
+				}
+			}
+			if dumps != len(site.dbs) {
+				problem = fmt.Sprintf("it has %d dumps and not %d", dumps, len(site.dbs))
+			}
+			if problem == "" {
+				w.snaps[snap.ID] = site.clone()
+				w.snaps[snap.ID].hand = nil
+				break
+			}
+			why = append(why, problem)
+		}
+		if w.snaps[snap.ID] == nil {
+			w.wrong("the backup %s of %s: %s", strings.TrimLeft(snap.ID, "0"), snap.host, strings.Join(why, "; or "))
+			w.snaps[snap.ID] = &siteModel{}
+		}
+	}
+}
+
+func (w *walk) randomSpec(name string) api.SiteSpec {
+	spec := phpSite(w.t, name)
+	switch w.rnd.IntN(4) {
+	case 0:
+		spec = staticSite(w.t, name)
+	case 1:
+		version, _ := ident.ParsePHPVersion("8.5")
+		spec.PHP.Version = version
+	case 2:
+		spec.PHP.MaxChildren = 1 + w.rnd.IntN(9)
+	}
+	if w.rnd.IntN(3) == 0 {
+		spec.Aliases = []ident.Domain{domain(w.t, "www."+name)}
+	}
+	spec.Enabled = w.rnd.IntN(5) > 0
+	return spec
+}
+
+// step is something that somebody does. do does it on the present server, and then on success the model
+// is as effect makes it.
+type step struct {
+	name   string
+	site   string
+	do     func() error
+	effect func(sites map[string]*siteModel)
+	either bool // after a power cut it may count or not; everything else is done again
+}
+
+func (w *walk) pick() step {
+	name := walkSites[w.rnd.IntN(len(walkSites))]
+	d := domain(w.t, name)
+	there := w.sites[name] != nil
+	ctx := w.ctx
+	if ctx == nil {
+		ctx = w.t.Context()
+	}
+	db := walkDBs[w.rnd.IntN(len(walkDBs))]
+	nothing := func(map[string]*siteModel) {}
+	kinds := 22
+	if w.byHand {
+		kinds = 28
+	}
+	switch k := w.rnd.IntN(kinds); {
+	case k >= 25:
+		// Somebody changes a file of the panel by hand.
+		paths := w.filesOf(name)
+		if len(paths) == 0 {
+			return step{"nothing", name, func() error { return nil }, nothing, false}
+		}
+		path := paths[w.rnd.IntN(len(paths))]
+		return step{"write", name + " by hand in " + path, func() error { return nil }, func(sites map[string]*siteModel) {
+			w.n++
+			content := w.s.read(path) + fmt.Sprintf("# mine %d\n", w.n)
+			w.s.write(path, content)
+			if sites[name].hand == nil {
+				sites[name].hand = map[string]string{}
+			}
+			sites[name].hand[path] = content
+		}, false}
+	case k >= 22:
+		// The package is upgraded: these files are of the version before.
+		var old []string
+		for _, one := range walkSites {
+			for _, path := range w.filesOf(one) {
+				if w.sites[one].hand[path] == "" && w.rnd.IntN(4) == 0 {
+					old = append(old, path)
+				}
+			}
+		}
+		want := map[string]string{}
+		return step{fmt.Sprintf("upgrade %d files", len(old)), "everything", func() error {
+			for _, path := range old {
+				if data := w.s.read(path); !strings.HasSuffix(data, "# earlier\n") && (want[path] == "" || want[path] == data) {
+					want[path] = data
+					w.s.outdate(path)
+				}
+			}
+			if !w.s.RenewFiles(ctx) {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				return fmt.Errorf("the files were not renewed: %+v", w.s.renewal)
+			}
+			for path, data := range want {
+				if w.together {
+					break // looked at afterwards
+				}
+				if now, _ := os.ReadFile(w.s.at(path)); string(now) != data {
+					w.wrong("%s was not renewed", path)
+				}
+			}
+			return nil
+		}, nothing, false}
+	case k >= 20:
+		var had []int64
+		var jobs []api.CronJob
+		if there {
+			for _, job := range w.sites[name].cron {
+				had = append(had, job.ID)
+				if w.rnd.IntN(2) == 0 {
+					job.Enabled = w.rnd.IntN(2) == 0
+					jobs = append(jobs, job)
+				}
+			}
+		}
+		if len(jobs) < 3 {
+			w.cronID++
+			jobs = append(jobs, cronJob(w.t, 1700000000+w.cronID, "*/5 * * * *", fmt.Sprint("run ", w.cronID), w.rnd.IntN(3) > 0))
+		}
+		req := api.CronApply{Site: d, User: ident.DeriveSiteUser(d), Jobs: jobs, Remove: []int64{}}
+		for _, id := range had {
+			if !slices.ContainsFunc(jobs, func(job api.CronJob) bool { return job.ID == id }) {
+				req.Remove = append(req.Remove, id)
+			}
+		}
+		return step{"cron", name, func() error {
+			_, err := exclusively(w.s.Agent, w.s.Agent.applyCron)(ctx, req, quiet)
+			return err
+		}, func(sites map[string]*siteModel) {
+			site := sites[name]
+			_, before, _ := cronFiles(site.spec, 0, site.cron)
+			units, _, _ := cronFiles(site.spec, 0, site.cron)
+			site.cron = slices.Clone(jobs)
+			now, _, _ := cronFiles(site.spec, 0, site.cron)
+			for _, f := range slices.Concat(units, now, []file{before}) { // somebody has just chosen them
+				if f.path != sliceFile(d, site.spec.User.String()).path {
+					delete(site.hand, f.path)
+				}
+			}
+		}, false}
+	case k < 3 || !there && k < 6:
+		spec := w.randomSpec(name)
+		return step{"apply", name, func() error {
+			_, err := exclusively(w.s.Agent, w.s.applySite)(overwriting(ctx, quiet), spec, quiet)
+			return err
+		}, func(sites map[string]*siteModel) {
+			if sites[name] == nil {
+				sites[name] = &siteModel{dbs: map[string]dbModel{}}
+			}
+			sites[name].spec, sites[name].hand = spec, nil
+		}, false}
+	case k < 6:
+		// The site works.
+		return step{"write", name, func() error { return nil }, func(sites map[string]*siteModel) {
+			site := sites[name]
+			w.n++
+			site.index = fmt.Sprint("file ", w.n)
+			w.s.write("/var/www/"+name+"/public/index.html", site.index)
+			for _, db := range slices.Sorted(maps.Keys(site.dbs)) { // the seed decides, and not the order of a map
+				of := site.dbs[db]
+				of.orders, of.proc = fmt.Sprint("order ", w.n), w.rnd.IntN(2) == 0
+				w.m.tables[db]["orders"] = of.orders
+				delete(w.m.definitions[db], "PROCEDURE p")
+				if of.proc {
+					w.m.definitions[db]["PROCEDURE p"] = db
+				}
+				site.dbs[db] = of
+			}
+		}, false}
+	case k < 8:
+		return step{"create-database " + db, name, func() error {
+			_, err := exclusively(w.s.Agent, w.s.createDatabase)(ctx, newDB(w.t, name, db, db), quiet)
+			return err
+		}, func(sites map[string]*siteModel) {
+			sites[name].dbs[db] = dbModel{hash: w.m.users[db]}
+		}, false}
+	case k == 8:
+		return step{"drop-database " + db, name, func() error {
+			_, err := exclusively(w.s.Agent, w.s.dropDatabase)(ctx, w.s.dbDrop(w.t, name, db), quiet)
+			return err
+		}, func(sites map[string]*siteModel) {
+			if sites[name] != nil {
+				delete(sites[name].dbs, db)
+			}
+		}, false}
+	case k == 9:
+		return step{"new-password " + db, name, func() error {
+			dbs, err := w.s.loadDatabases()
+			if err != nil {
+				return err
+			}
+			if of, ok := dbs.Databases[db]; !ok || of.Site != d {
+				return errors.New("no such database")
+			}
+			_, err = exclusively(w.s.Agent, w.s.resetDatabasePassword)(ctx, w.s.dbReset(w.t, name, db), quiet)
+			return err
+		}, func(sites map[string]*siteModel) {
+			of := sites[name].dbs[db]
+			of.hash = w.m.users[db]
+			sites[name].dbs[db] = of
+		}, false}
+	case k < 12:
+		return step{"back-up", "everything", func() error { return w.s.RunBackups(ctx, quiet) }, nothing, false}
+	case k == 12:
+		return step{"back-up-one", name, func() error { return w.s.RunBackup(ctx, d, "", quiet) }, nothing, false}
+	case k == 13:
+		o := DeleteOptions{WithoutBackup: w.rnd.IntN(2) == 0}
+		return step{fmt.Sprintf("delete %+v", o), name, func() error { return w.s.DeleteSite(ctx, d, o, quiet) }, func(sites map[string]*siteModel) { delete(sites, name) }, false}
+	case k == 14:
+		days := 3 + w.rnd.IntN(12)
+		return step{fmt.Sprintf("keep %d days", days), "everything", func() error { return w.s.SetRetention(ctx, days, quiet) }, nothing, false}
+	default:
+		var of []fakeSnapshot
+		for _, snap := range w.r.repos[localAddress].snapshots {
+			if snap.host == name && w.snaps[snap.ID] != nil {
+				of = append(of, snap)
+			}
+		}
+		if len(of) == 0 {
+			return step{"nothing", name, func() error { return nil }, nothing, false}
+		}
+		snap := of[w.rnd.IntN(len(of))]
+		o := RestoreOptions{Site: d, Snapshot: snap.ID, WithoutBackup: w.rnd.IntN(3) == 0}
+		switch w.rnd.IntN(4) {
+		case 0:
+			o.Files = true
+		case 1:
+			o.Databases = true
+		}
+		had := w.snaps[snap.ID].clone()
+		files, databases := o.Files || !o.Databases, o.Databases || !o.Files
+		return step{fmt.Sprintf("restore from %s (files %v, databases %v, no backup %v; it has %q %v)", strings.TrimLeft(snap.ID, "0"), files, databases, o.WithoutBackup, had.index, had.dbs), name,
+			func() error { return w.s.Restore(ctx, o, quiet) }, func(sites map[string]*siteModel) {
+				site := sites[name]
+				if site == nil {
+					sites[name] = had.clone()
+					return
+				}
+				if files {
+					site.index = had.index
+				}
+				if files && databases { // as if it was applied
+					site.hand = nil
+				}
+				for db, of := range had.dbs {
+					now, ok := site.dbs[db]
+					switch {
+					case databases:
+						if ok && !files { // the files that stay have the present password
+							of.hash = now.hash
+						}
+						site.dbs[db] = of
+					case ok:
+						now.hash = of.hash
+						site.dbs[db] = now
+					}
+				}
+			}, true}
+	}
+}
+
+func withoutHand(m *siteModel) *siteModel {
+	c := m.clone()
+	c.hand = nil
+	return c
+}
+
+// filesOf returns the files of a site that come from templates.
+func (w *walk) filesOf(name string) (paths []string) {
+	site := w.sites[name]
+	if site == nil {
+		return nil
+	}
+	files, err := siteFiles(site.spec, 0, 0, w.s.chooseCertificate(site.spec))
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	units, table, err := cronFiles(site.spec, 0, site.cron)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	for _, f := range slices.Concat(files, units, []file{table}) {
+		if ok, _ := w.s.exists(f.path); ok && fromTemplate(f.path) && f.path != cronScript && !strings.HasSuffix(f.path, ".slice") && !slices.Contains(paths, f.path) {
+			paths = append(paths, f.path)
+		}
+	}
+	return paths
+}
+
+// equip gives a server what the setup has made.
+func (w *walk) equip() {
+	w.s.ssh = func(c sysruntest.Call) (res sysrun.Result, err error) {
+		if slices.Contains(c.Args, "-T") {
+			res.Stdout = "port 22\nlistenaddress 0.0.0.0:22\n"
+		}
+		return res, nil
+	}
+}
+
+func (w *walk) install() {
+	s := w.s
+	s.running[nginxService], s.running[fail2banService], s.running[mariadbService] = true, true, true
+	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+	s.writeAsPanel(PanelVhost, string(PanelVhostConf(ident.Domain{})))
+	s.writeAsPanel(MariaDBConf, MariaDBOptions)
+	s.writeAsPanel(mariadbDropIn, string(MariaDBDropIn()))
+	s.write(fail2banClient, "")
+	s.write("/etc/apt/apt.conf.d/README", "")
+	w.equip()
+	for path, data := range JailFiles([]int{22}) {
+		s.writeAsPanel(path, string(data))
+	}
+	if !s.RenewFiles(w.t.Context()) {
+		w.t.Fatalf("a new server: %+v", s.renewal)
+	}
+}
+
+// same reports whether a site is on the server as the model has it.
+func (w *walk) same(name string, site *siteModel) bool {
+	there := w.s.status(staticSite(w.t, name)).Exists
+	if site == nil || !there {
+		return site == nil && !there
+	}
+	data, _ := os.ReadFile(w.s.at("/var/www/" + name + "/public/index.html"))
+	if string(data) != site.index {
+		return false
+	}
+	for path, content := range site.hand {
+		if data, _ := os.ReadFile(w.s.at(path)); string(data) != content {
+			return false
+		}
+	}
+	dbs, _ := w.s.loadDatabases()
+	if fmt.Sprint(slices.Sorted(slices.Values(dbs.of(domain(w.t, name))))) != fmt.Sprint(slices.Sorted(maps.Keys(site.dbs))) {
+		return false
+	}
+	for db, of := range site.dbs {
+		_, proc := w.m.definitions[db]["PROCEDURE p"]
+		if w.m.tables[db]["orders"] != of.orders || w.m.users[db] != of.hash || proc != of.proc {
+			return false
+		}
+	}
+	return true
+}
+
+var numbers = regexp.MustCompile(`[0-9a-f]{8,}|\d+`)
+
+// again repeats a step that was cut off or has failed.
+func (w *walk) again(st step) error {
+	err := st.do()
+	if db, ok := strings.CutPrefix(st.name, "create-database "); ok && err != nil && strings.Contains(err.Error(), "already exists, give it a new password") {
+		// It was ready, only the password got lost. The page says the same.
+		_, err = w.s.resetDatabasePassword(w.t.Context(), w.s.dbReset(w.t, st.site, db), quiet)
+	}
+	return err
+}
+
+// besides reports whether a program with these arguments runs next to the one that reads what it
+// writes. If that one waits for it with synctest.Wait, both always come in the same order.
+func besides(args []string) bool { return slices.Contains(args, "dump") }
+
+// failNth is a runner whose nth program fails.
+type failNth struct {
+	s    *server
+	n    *int
+	line *string
+}
+
+func (f failNth) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	if !besides(c.Args) {
+		synctest.Wait()
+	}
+	if *f.n--; *f.n == 0 {
+		*f.line = strings.TrimSpace(c.Path + " " + strings.Join(c.Args, " ") + " " + firstOf(c.Stdin))
+		return sysrun.Result{Stderr: "INJECTED"}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: "INJECTED"}
+	}
+	return f.s.Run(ctx, c)
+}
+
+func firstOf(r any) string {
+	if r == nil {
+		return ""
+	}
+	return "(with input)"
+}
+
+func (w *walk) step() {
+	if w.rnd.IntN(3) == 0 {
+		w.now = w.now.Add(time.Duration(1+w.rnd.IntN(60)) * time.Hour)
+	} else {
+		w.now = w.now.Add(time.Duration(2+w.rnd.IntN(30)) * time.Minute)
+	}
+	w.s.setClock(w.r, w.now)
+	st := w.pick()
+	before := cloneAll(w.sites)
+	if w.mixes && w.rnd.IntN(2) == 0 {
+		w.mixing(st, before)
+		return
+	}
+	if w.fails && w.rnd.IntN(3) == 0 {
+		w.failing(st, before)
+		return
+	}
+	cut := w.rnd.IntN(3) == 0
+	var points crashes
+	if cut {
+		points.watch(w.t, w.s, w.r, w.m)
+	}
+	err := st.do()
+	w.s.before = nil
+	if err != nil {
+		w.say("%s %s: refused: %v", st.site, st.name, err)
+		w.refused[strings.SplitN(st.name, " ", 2)[0]+": "+numbers.ReplaceAllString(err.Error(), "#")]++
+	} else {
+		w.say("%s %s", st.site, st.name)
+	}
+	if !cut || len(points) == 0 {
+		if err == nil {
+			st.effect(w.sites)
+		}
+		w.learn(before)
+		w.look()
+		return
+	}
+	// The power has failed at one of these moments instead.
+	point := points[w.rnd.IntN(len(points))]
+	w.say("  but the power has failed before %.150q", point.line)
+	w.s, w.r, w.m = point.start(w.t)
+	w.equip()
+	w.now = w.now.Add(time.Minute)
+	w.s.setClock(w.r, w.now)
+	if err := w.s.finishRestores(w.t.Context()); err != nil {
+		w.wrong("the restores cannot be finished: %v", err)
+	}
+	w.sites = cloneAll(before)
+	w.learn(before)
+	switch {
+	case err != nil:
+		w.look()
+	case st.either && w.same(st.site, before[st.site]):
+		w.say("  it is as before")
+		w.look()
+	case st.either && before[st.site] != nil && len(before[st.site].hand) > 0 && w.same(st.site, withoutHand(before[st.site])):
+		w.say("  it is as before, without what somebody has changed by hand")
+		w.lost["changes by hand after a restore that was cut off"]++
+		site := w.sites[st.site]
+		for path, content := range site.hand {
+			if data, _ := os.ReadFile(w.s.at(path)); string(data) != content {
+				delete(site.hand, path)
+			}
+		}
+		w.look()
+	case st.either:
+		w.say("  it is as after")
+		st.effect(w.sites)
+		w.look()
+	default:
+		if err := w.again(st); err != nil {
+			w.wrong("%s %s, once more after the power cut: %v", st.site, st.name, err)
+			return
+		}
+		w.say("  and once more")
+		st.effect(w.sites)
+		w.learn(before)
+		w.look()
+	}
+}
+
+// twin is another process of the panel on the same server.
+func (w *walk) twin() *server {
+	c := *w.s
+	c.before = nil
+	a := New(w.s.Fake)
+	a.guard, a.root, a.owner, a.locked, a.holdPackages, a.now, a.space = w.s.guard, w.s.root, w.s.owner, w.s.locked, w.s.holdPackages, w.s.now, w.s.space
+	c.Agent = a
+	a.run = &c
+	return &c
+}
+
+// mixing has somebody do something else in the middle of a step.
+func (w *walk) mixing(st step, before map[string]*siteModel) {
+	at, line, main := 1+w.rnd.IntN(50), "", w.s
+	w.together = true
+	defer func() { w.together = false }()
+	var other step
+	var otherErr error
+	main.before = func(l string) {
+		if besides(strings.Fields(l)) {
+			return
+		}
+		if at--; at != 0 {
+			return
+		}
+		synctest.Wait()
+		line = l
+		w.s = w.twin()
+		ctx, cancel := context.WithTimeout(w.t.Context(), 30*time.Millisecond)
+		defer cancel()
+		w.ctx = ctx
+		for other.name == "" || other.name == "write" || other.name == "nothing" {
+			other = w.pick()
+		}
+		otherErr = other.do()
+		w.ctx, w.s = nil, main
+	}
+	err := st.do()
+	main.before = nil
+	if strings.HasPrefix(st.name, "upgrade") || strings.HasPrefix(other.name, "upgrade") { // the agent looks again until all is done
+		for range 3 {
+			if w.s.RenewFiles(w.t.Context()) {
+				break
+			}
+		}
+		if err != nil && strings.HasPrefix(st.name, "upgrade") {
+			err = nil
+		}
+	}
+	if line == "" {
+		w.say("%s %s: %v", st.site, st.name, err)
+		if err == nil {
+			st.effect(w.sites)
+		}
+		w.learn(before)
+		w.look()
+		return
+	}
+	w.say("%s %s: %v\n    and in the middle of it, before %.150q\n    %s %s: %v", st.site, st.name, err, line, other.site, other.name, otherErr)
+	key := func(st step, err error) string {
+		result := "done"
+		if err != nil {
+			result = numbers.ReplaceAllString(err.Error(), "#")
+		}
+		return strings.SplitN(st.name, " ", 2)[0] + " (" + result + ")"
+	}
+	w.mixed[key(st, err)+" / "+key(other, otherErr)]++
+	first, second := cloneAll(before), cloneAll(before)
+	middle, after := cloneAll(before), cloneAll(before)
+	if otherErr == nil {
+		other.effect(first)
+		other.effect(middle)
+	}
+	if err == nil {
+		if first[st.site] != nil || st.name == "apply" || st.either {
+			st.effect(first)
+		}
+		st.effect(second)
+		st.effect(after)
+	}
+	if otherErr == nil && (second[other.site] != nil || other.name == "apply" || other.either) {
+		other.effect(second)
+	}
+	w.learn(before, middle, after)
+	problems := w.problems(first)
+	if len(problems) == 0 {
+		w.sites = first
+		return
+	}
+	if len(w.problems(second)) == 0 {
+		w.sites = second
+		return
+	}
+	for _, problem := range problems {
+		w.wrong("%s", problem)
+	}
+}
+
+// failing does a step in which one program fails.
+func (w *walk) failing(st step, before map[string]*siteModel) {
+	n, line := 1+w.rnd.IntN(40), ""
+	w.s.Agent.run = failNth{w.s, &n, &line}
+	err := st.do()
+	w.s.Agent.run = w.s
+	switch {
+	case line == "" || err == nil:
+		if line != "" {
+			w.say("%s %s, although this has failed: %.150q", st.site, st.name, line)
+		} else {
+			w.say("%s %s: %v", st.site, st.name, err)
+		}
+		if err == nil {
+			st.effect(w.sites)
+		}
+		if err := w.s.finishRestores(w.t.Context()); err != nil { // the agent does that all the time
+			w.wrong("the restores cannot be finished: %v", err)
+		}
+		w.learn(before)
+		w.look()
+		return
+	}
+	w.say("%s %s: %.150q has failed: %v", st.site, st.name, line, err)
+	if err := w.s.finishRestores(w.t.Context()); err != nil {
+		w.wrong("the restores cannot be finished: %v", err)
+	}
+	w.failed[strings.SplitN(st.name, " ", 2)[0]+": "+numbers.ReplaceAllString(err.Error(), "#")]++
+	w.learn(before)
+	if st.either || st.name == "apply" && before[st.site] != nil && !strings.Contains(err.Error(), "apply the site again") && !strings.Contains(err.Error(), "apply it again") || strings.HasPrefix(st.name, "back-up") {
+		w.look() // as it was
+		if w.odd > 0 {
+			return
+		}
+	}
+	if err := w.again(st); err != nil {
+		if !strings.Contains(err.Error(), "conflict") {
+			w.wrong("%s %s, once more after the failure: %v", st.site, st.name, err)
+		}
+		w.say("  once more: %v", err)
+	} else {
+		w.say("  and once more")
+		st.effect(w.sites)
+	}
+	w.learn(before)
+	w.look()
+}
+
+// withWalk is what backupServer returns, but always made with the clock of synctest. By that one, a
+// certificate that another test has made is not valid yet.
+var withWalk made
+
+// TestRandomSites also does different things for different seeds, see walk.
+func TestRandomSites(t *testing.T) {
+	counts := map[string]map[string]int{"refused": {}, "failed": {}, "at the same time": {}, "lost": {}}
+	steps := 0
+	randomtest.Each(t, 8, 2, func(t *testing.T, seed uint64) {
+		synctest.Test(t, func(t *testing.T) {
+			s, r, m := withWalk.start(t, makeBackupServer)
+			s.write(crontabDir+"/.placeholder", "")
+			s.running["cron.service"] = true
+			if err := os.Symlink("/usr/share/zoneinfo/UTC", s.at("/etc/localtime")); err != nil {
+				t.Fatal(err)
+			}
+			w := &walk{t: t, s: s, r: r, m: m, now: s.now(), sites: map[string]*siteModel{}, snaps: map[string]*siteModel{}, rnd: rand.New(rand.NewPCG(seed, 7)),
+				refused: counts["refused"], failed: counts["failed"], mixed: counts["at the same time"], lost: counts["lost"]}
+			all := seed%4 == 1
+			w.byHand, w.fails, w.mixes = all || seed%4 == 2, all || seed%4 == 3, all || seed%4 == 0
+			w.sites["a.test"] = &siteModel{spec: phpSite(t, "a.test"), index: "one", dbs: map[string]dbModel{"shop": {orders: "one", hash: m.users["shop"], proc: true}}}
+			w.say("the beginning")
+			if w.byHand {
+				w.install()
+			}
+			w.look()
+			for range 40 {
+				w.step()
+				if steps++; w.odd > 0 {
+					return
+				}
+			}
+			w.lose()
+		})
+	})
+	// A walk in which nearly everything is refused proves nothing, so this is worth a look.
+	t.Logf("%d steps", steps)
+	for what, of := range counts {
+		var lines []string
+		for what, n := range of {
+			lines = append(lines, fmt.Sprintf("%5d %s", n, what))
+		}
+		slices.Sort(lines)
+		t.Logf("%s:\n%s", what, strings.Join(lines, "\n"))
+	}
+}
+
+var withNothing made
+
+// emptyServer is a new server with backups of its own and no site.
+func emptyServer(t *testing.T) (*server, *fakeRestic, *mariaServer) {
+	return withNothing.start(t, func(t *testing.T) (*server, *fakeRestic, *mariaServer) {
+		s := newServer(t)
+		m := newMariaServer()
+		s.mariadb, s.mariadbDump = m.run, m.dump
+		clock := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+		s.now = func() time.Time { return clock }
+		r := &fakeRestic{s: s, repos: map[string]*fakeRepo{}, now: s.now, fail: map[string]string{}, unreadable: map[string]bool{}}
+		s.restic = r.run
+		s.space = func(string) (uint64, uint64, error) { return 50 * gigabyte, 100 * gigabyte, nil }
+		if err := s.remove(localKeyPath); err != nil {
+			t.Fatal(err)
+		}
+		s.write("/etc/machine-id", "ffffffffffffffffffffffffffffffff\n")
+		s.write("/etc/hostname", "web2\n")
+		if _, err := s.SetUpBackups(t.Context(), quiet); err != nil {
+			t.Fatal(err)
+		}
+		s.write(crontabDir+"/.placeholder", "")
+		s.running["cron.service"] = true
+		if err := os.Symlink("/usr/share/zoneinfo/UTC", s.at("/etc/localtime")); err != nil {
+			t.Fatal(err)
+		}
+		return s, r, m
+	})
+}
+
+// lose has the server burn down. Its backups are all that is left, and go on on a new one.
+func (w *walk) lose() {
+	old := w.r.repos[localAddress]
+	want := map[string]*siteModel{}
+	for _, name := range walkSites {
+		var best *fakeSnapshot
+		for i, snap := range old.snapshots {
+			if snap.host != name {
+				continue
+			}
+			if best == nil {
+				best = &old.snapshots[i]
+				continue
+			}
+			mine, its := snap.Reason == api.BackupBeforeRestore, best.Reason == api.BackupBeforeRestore
+			if mine != its && its || mine == its && !snap.Time.Before(best.Time) {
+				best = &old.snapshots[i]
+			}
+		}
+		if best != nil && best.Reason != api.BackupBeforeDeletion {
+			want[name] = w.snaps[best.ID].clone()
+		}
+	}
+	number := w.r.n
+	w.s, w.r, w.m = emptyServer(w.t)
+	w.equip()
+	w.r.n = number + 1000
+	w.now = w.now.Add(30 * time.Hour)
+	w.s.setClock(w.r, w.now)
+	repos := cloneRepos(map[string]*fakeRepo{remoteAddress: old})
+	w.r.repos[remoteAddress] = repos[remoteAddress]
+	if _, err := w.s.SetUpRemote(w.t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: old.password}, quiet); err != nil {
+		w.wrong("the remote place cannot be used: %v", err)
+		return
+	}
+	var said []string
+	restored, err := w.s.RestoreAll(w.t.Context(), "", func(line string) { said = append(said, line) })
+	w.say("the server is lost, and %v are restored elsewhere: %v", restored, err)
+	taken := map[string]bool{}
+	for _, name := range walkSites {
+		if want[name] == nil {
+			continue
+		}
+		clash := false
+		for db := range want[name].dbs {
+			clash = clash || taken[db]
+		}
+		if clash {
+			if err == nil || !strings.Contains(err.Error(), name) {
+				w.wrong("%s needs a database of another site, but nobody says so: %v\n%s", name, err, strings.Join(said, "\n"))
+			}
+			delete(want, name)
+			continue
+		}
+		for db := range want[name].dbs {
+			taken[db] = true
+		}
+	}
+	w.sites = want
+	w.look()
+	w.lost[fmt.Sprintf("%d sites, error %v", len(want), err != nil)]++
+	if len(want) == 0 {
+		return
+	}
+	// And the first night there, which must not take the backups of before.
+	before := len(w.r.repos[remoteAddress].snapshots)
+	w.now = w.now.Add(20 * time.Hour)
+	w.s.setClock(w.r, w.now)
+	if err := w.s.SetRetention(w.t.Context(), 200, quiet); err != nil {
+		w.wrong("%v", err)
+	}
+	if err := w.s.RunBackups(w.t.Context(), quiet); err != nil {
+		w.wrong("the first night: %v", err)
+	}
+	if after := len(w.r.repos[remoteAddress].snapshots); after < before {
+		w.wrong("the first night has removed %d backups", before-after)
+	}
+	w.look()
+}

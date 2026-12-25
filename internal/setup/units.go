@@ -134,7 +134,7 @@ var lostSystemd = regexp.MustCompile(`D-Bus connection terminated|Connection res
 func (s *Setup) restart(ctx context.Context, u service) error {
 	// systemd refuses one that has failed several times within seconds. An error only
 	// says that it has not.
-	s.command(ctx, systemctl, "reset-failed", u.unit)
+	_, _ = s.command(ctx, systemctl, "reset-failed", u.unit)
 	_, err := s.command(ctx, systemctl, "restart", u.unit)
 	if err != nil && lostSystemd.MatchString(err.Error()) {
 		_, err = s.command(ctx, systemctl, "restart", u.unit)

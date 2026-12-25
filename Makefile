@@ -1,11 +1,12 @@
 GOVULNCHECK_VERSION := v1.11.0
+GOLANGCI_LINT_VERSION := v2.16.0
 JOBS ?= 1
 BASE ?= clean
 ARCH ?= $(shell go env GOARCH)
 
-.PHONY: check fmt-check vet test race vulncheck shellcheck verify-frontend deb vm-base vm-base-web vm-test vm-dev vm-dev-stop
+.PHONY: check fmt-check vet lint test race random vulncheck shellcheck verify-frontend deb vm-base vm-base-web vm-test vm-dev vm-dev-stop
 
-check: fmt-check vet test vulncheck shellcheck verify-frontend
+check: fmt-check vet lint test vulncheck shellcheck verify-frontend
 
 fmt-check:
 	@unformatted="$$(gofmt -l .)" || exit 1; \
@@ -16,15 +17,31 @@ vet:
 	go vet ./...
 	GOOS=linux go vet -tags vm ./...
 
+# Finds mistakes that the compiler and vet let through, see .golangci.yml. The second run is as for
+# vet: GOOS is only for the code that is looked at, and must not reach "go run" itself.
+GOLANGCI_LINT := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+lint:
+	go run $(GOLANGCI_LINT) run ./...
+	go run -exec 'env GOOS=linux' $(GOLANGCI_LINT) run --build-tags vm ./...
+
 # The tests of the setup write many files, which takes longer than the ten minutes of go on
 # a computer that is busy.
 test:
 	go test -timeout 30m ./...
 
 # The tests of the program with the race detector, which CI runs next to "make check". Those of the
-# scripts and of the VMs start no goroutines worth it.
+# scripts and of the VMs start no goroutines worth it. The random ones take one seed each, which has
+# everything: they are slow here.
 race:
-	go test -race -timeout 30m ./cmd/... ./internal/...
+	RANDOM_SEEDS=1 go test -race -timeout 30m ./cmd/... ./internal/...
+
+# The tests that do random things, with many other seeds than those few that "make test" takes: from
+# FROM on, by default other ones each time. 100 seeds take about four minutes. A failure names its
+# seed, and internal/randomtest says how to repeat it.
+SEEDS ?= 500
+FROM ?= $(shell date +%s)
+random:
+	RANDOM_SEEDS='$(SEEDS)' RANDOM_FROM='$(FROM)' go test -count=1 -timeout 24h -run '^TestRandom' ./internal/...
 
 vulncheck:
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...

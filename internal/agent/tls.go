@@ -329,7 +329,7 @@ func (a *Agent) renewed(domain ident.Domain) ([]byte, error) {
 	}
 	// They do not match while certbot replaces them.
 	if cert := leafOf(data); cert == nil || cert.VerifyHostname(domain.String()) != nil {
-		return nil, nil
+		return nil, nil //nolint:nilerr // the loop looks again
 	}
 	return data, nil
 }
@@ -457,7 +457,7 @@ func (a *Agent) CertRenewed(ctx context.Context, lineage string) error {
 	}
 	domain, err := ident.ParseDomain(name)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // of somebody else as well
 	}
 	return a.useRenewed(ctx, domain)
 }
@@ -635,7 +635,7 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 		return err == nil, "", errors.Join(err, saveErr)
 	}
 	if failure != nil {
-		return false, failure.message, nil
+		return false, failure.message, nil //nolint:nilerr // the message says it
 	}
 	return err == nil, "", err
 }
@@ -1117,7 +1117,7 @@ func (a *Agent) abandoned(domain ident.Domain) (bool, error) {
 		return false, err
 	}
 	r, err := a.loadRecord(domain)
-	return err != nil || len(r.recent(a.now())) == 0, nil // what cannot be read counts for nothing
+	return err != nil || len(r.recent(a.now())) == 0, nil //nolint:nilerr // what cannot be read counts for nothing
 }
 
 // ownLineage reports whether certbot has a certificate that the panel has ordered.

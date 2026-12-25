@@ -320,7 +320,7 @@ func TestBackupRestore(t *testing.T) {
 	}
 	checkShop(t, spec, "apple one")
 
-	checkHostileDump(t, spec, password)
+	checkHostileDump(t, spec)
 	checkFailedRestores(t, spec, password)
 	checkKilledRestores(t, spec, password)
 	checkUndoWithoutMariaDB(t, a, spec, password)
@@ -498,7 +498,7 @@ func checkNoBackupSecrets(t *testing.T) {
 
 // checkHostileDump restores a backup that somebody has changed, so that the dump wants a
 // file of root. The database must not get it.
-func checkHostileDump(t *testing.T, spec api.SiteSpec, password string) {
+func checkHostileDump(t *testing.T, spec api.SiteSpec) {
 	t.Helper()
 	const dir = "/root/sp-test-hostile"
 	key := strings.TrimSpace(output(t, "/usr/bin/cat", localKey))

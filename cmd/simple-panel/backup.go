@@ -485,7 +485,7 @@ func (f *remoteFlags) setUp(ctx context.Context, a *operations.Agent, out io.Wri
 	if f.appendOnly != nil {
 		o.Config.AppendOnly = *f.appendOnly
 	}
-	kind := ""
+	var kind string
 	switch {
 	case f.sftp != nil:
 		kind = "2"

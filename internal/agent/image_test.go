@@ -89,7 +89,7 @@ func (i *image) start(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	old := accountDelay
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
-	s := &server{Fake: &sysruntest.Fake{}, t: t, fail: map[string]string{}, held: map[string]bool{},
+	s := &server{Fake: &sysruntest.Fake{}, t: t, failing: new(sync.Mutex), fail: map[string]string{}, held: map[string]bool{},
 		running: maps.Clone(i.running), enabled: maps.Clone(i.enabled), states: maps.Clone(i.states), shown: maps.Clone(i.shown),
 		shells: maps.Clone(i.shells), pids: maps.Clone(i.pids)}
 	s.Agent = New(s.Fake)

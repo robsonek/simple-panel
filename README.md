@@ -4,8 +4,6 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 
 ![The dashboard of simple-panel](docs/images/dashboard.png)
 
-> **Status:** version 0.1.0 is being prepared. The address of the installer below answers once it is published. Until then, you can [build it yourself](#building-it-yourself).
-
 ## What it does
 
 - **Sites:** PHP (with settings that suit [WordPress or Laravel](docs/wordpress-and-laravel.md)), static files or a reverse proxy, with aliases, redirects, HTTP/3, a password for visitors, blocked addresses, and a switch that lets only Cloudflare connect.

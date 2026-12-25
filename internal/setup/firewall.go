@@ -91,7 +91,11 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	if err := s.nameClosed(err); err != nil {
 		return err
 	}
-	reason, err := s.checkSSHLimits(ctx)
+	conf, err := sshd.Effective(ctx, s.run)
+	if err != nil {
+		return err
+	}
+	reason, err := s.checkSSHLimits(ctx, conf)
 	if err == nil && reason == "" && later {
 		reason, err = s.doubtsAboutSSH(ctx)
 	}

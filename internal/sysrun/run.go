@@ -292,7 +292,7 @@ func killOnCancel(ctx context.Context, group int) (stop func() bool) {
 	done := make(chan struct{})
 	cancel := context.AfterFunc(ctx, func() {
 		defer close(done)
-		syscall.Kill(-group, syscall.SIGKILL)
+		_ = syscall.Kill(-group, syscall.SIGKILL) // nobody may be left
 	})
 	return func() bool {
 		if cancel() {

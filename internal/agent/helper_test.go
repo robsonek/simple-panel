@@ -115,7 +115,7 @@ type server struct {
 	// the key.
 	fail map[string]string
 	// failing guards fail for a test that changes it while something runs, see breaks.
-	failing sync.Mutex
+	failing *sync.Mutex
 	// stopping: the server shuts down.
 	stopping bool
 	// failOnce makes it work after that.
@@ -162,7 +162,7 @@ func newServer(t *testing.T) *server {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 
-	s := &server{Fake: &sysruntest.Fake{}, t: t, running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, notInTree: map[string]bool{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}, shells: map[string]string{}}
+	s := &server{Fake: &sysruntest.Fake{}, t: t, failing: new(sync.Mutex), running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, notInTree: map[string]bool{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}, shells: map[string]string{}}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
 	s.guard = func() error { return nil }

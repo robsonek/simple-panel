@@ -138,13 +138,13 @@ func (a *Agent) challengeFile() (urlPath, content string, remove func(), err err
 		return "", "", nil, err
 	}
 	for _, path := range old {
-		os.Remove(path)
+		_ = os.Remove(path) // the next check tries again
 	}
 	urlPath, content = challengeDir+"/"+testPrefix+strings.ToLower(rand.Text()), rand.Text()
 	if err := a.writeFile(file{path: acmeDir + urlPath, data: []byte(content), mode: 0o644}); err != nil {
 		return "", "", nil, err
 	}
-	return urlPath, content, func() { a.remove(acmeDir + urlPath) }, nil
+	return urlPath, content, func() { _ = a.remove(acmeDir + urlPath) }, nil // or the next check does
 }
 
 func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, file, content string) nameCheck {
@@ -279,7 +279,7 @@ func fetchFrom(ctx context.Context, to netip.Addr, name, path string) (status in
 	client := &http.Client{
 		Transport: &http.Transport{
 			DisableKeepAlives: true,
-			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, // nothing secret is sent
+			TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // nothing secret is sent
 			DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
 				_, port, err := net.SplitHostPort(address)
 				if err != nil {

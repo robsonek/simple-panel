@@ -533,6 +533,37 @@ func TestFirewallStaysOffForASessionThatCameLater(t *testing.T) {
 	}
 }
 
+// If sshd does not say at which ports it listens, nobody knows whether that session stays possible.
+func TestFirewallStaysOffIfOneLookAtSSHFails(t *testing.T) {
+	for failing := 1; ; failing++ {
+		h := newHost(t)
+		h.write(ufw, "")
+		h.rules = []string{officeRule}
+		later, looks := false, 0
+		h.before = func(line string) {
+			delete(h.fail, "sshd -T")
+			if strings.HasSuffix(line, "443/udp comment simple-panel: websites") {
+				h.inSession("198.51.100.9", 22)
+				later = true
+			}
+			if later && strings.HasSuffix(line, "/sshd -T") {
+				if looks++; looks == failing {
+					h.fail["sshd -T"] = "Cannot allocate memory"
+				}
+			}
+		}
+		if err := h.setup(answers()); err == nil || h.filtering {
+			t.Errorf("look %d has failed: %v, active %v", failing, err, h.filtering)
+		}
+		if looks < failing {
+			if failing < 3 {
+				t.Errorf("only %d looks, so this proves nothing", looks)
+			}
+			return
+		}
+	}
+}
+
 func TestParseProcAddress(t *testing.T) {
 	for text, want := range map[string]string{
 		"090200C0":                         "192.0.2.9",

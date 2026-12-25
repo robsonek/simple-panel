@@ -643,7 +643,7 @@ func (a *Agent) repairSSH(ctx context.Context, user string, uid int, p rpc.Progr
 	a.endRevoked(ctx, user, uid, p)
 	keys, err := a.exists(sshKeysPath(user))
 	if err == nil && keys {
-		wrong := ""
+		var wrong string
 		if wrong, err = a.checkOwner(sshKeysPath(user), sshKeysMode, 0, uid); err == nil && wrong != "" {
 			err = a.setOwner(sshKeysPath(user), sshKeysMode, 0, uid)
 		}
@@ -654,7 +654,7 @@ func (a *Agent) repairSSH(ctx context.Context, user string, uid int, p rpc.Progr
 		if keys || err != nil {
 			p("Warning: " + withoutShell(doubt))
 		}
-		return errors.Join(unknown, a.shutOut(ctx, user, uid, func() { a.endRevoked(ctx, user, uid, p) }))
+		return errors.Join(unknown, a.shutOut(ctx, user, func() { a.endRevoked(ctx, user, uid, p) }))
 	}
 	if unknown != nil {
 		return unknown
@@ -694,8 +694,11 @@ const startingSession = 500
 // that did not know the rules for sites has started it, even if the present one knows them.
 func (a *Agent) unsandboxed(uid int) (bool, error) {
 	host, err := os.Readlink(a.at("/proc/1/ns/mnt"))
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil // no Linux
+	}
+	if err != nil {
+		return false, err
 	}
 	now, err := a.uptime()
 	if err != nil {
@@ -770,7 +773,7 @@ func (a *Agent) repairAllSSH(ctx context.Context, accts accounts) error {
 		if unknown = errors.Join(unknown, err); unknown != nil {
 			failed = errors.Join(failed, unknown)
 			if a.sshDoubt(ctx, name) != "" {
-				failed = errors.Join(failed, a.shutOut(ctx, name, acct.UID, func() { a.endRevoked(ctx, name, acct.UID, func(string) {}) }))
+				failed = errors.Join(failed, a.shutOut(ctx, name, func() { a.endRevoked(ctx, name, acct.UID, func(string) {}) }))
 			}
 			continue
 		}
@@ -895,7 +898,7 @@ func (a *Agent) endSSHSessions(ctx context.Context, user string, uid int) error 
 		}
 		if len(pids) > 0 {
 			// It fails if one of them has ended by itself. What counts is who is left.
-			a.run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/kill", Args: append([]string{"-KILL", "--"}, pids...)})
+			_, _ = a.run.Run(ctx, sysrun.Cmd{Path: "/usr/bin/kill", Args: append([]string{"-KILL", "--"}, pids...)})
 		}
 		// In every round: one of them may have got into the slice meanwhile.
 		if err := a.systemctl(ctx, "stop", userSlice(uid)); err != nil || len(pids) == 0 {
@@ -1170,7 +1173,7 @@ func (a *Agent) openSSH(ctx context.Context, user string, uid int, keys []api.SS
 	if err := a.ensureSSHServer(ctx, user); err != nil {
 		if doubt := a.sshDoubt(ctx, user); doubt != "" {
 			p("Warning: " + withoutShell(doubt))
-			return errors.Join(err, a.shutOut(ctx, user, uid, func() { a.endRevoked(ctx, user, uid, p) }))
+			return errors.Join(err, a.shutOut(ctx, user, func() { a.endRevoked(ctx, user, uid, p) }))
 		}
 		return err
 	}

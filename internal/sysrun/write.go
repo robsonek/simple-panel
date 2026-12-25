@@ -87,7 +87,7 @@ func WriteIn(dir *os.Root, name string, data []byte, mode fs.FileMode, uid, gid 
 	defer func() {
 		if err != nil {
 			f.Close()
-			dir.Remove(tmp) // fails harmlessly once the file has been renamed
+			_ = dir.Remove(tmp) // fails harmlessly once the file has been renamed
 		}
 	}()
 	if _, err := f.Write(data); err != nil {

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/robsonek/simple-panel/internal/auth"
@@ -19,11 +20,11 @@ const banNote = " After five failures within ten minutes, the server can close t
 type loginForm struct{ Login, Error string }
 
 func (s *server) loginPage(w http.ResponseWriter, r *http.Request) error {
-	switch _, err := s.Auth.SessionFromRequest(r); err {
-	case nil:
+	switch _, err := s.Auth.SessionFromRequest(r); {
+	case err == nil:
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return nil
-	case auth.ErrNoSession:
+	case errors.Is(err, auth.ErrNoSession):
 		return s.render(w, r, http.StatusOK, "login", "Sign in", loginForm{})
 	default:
 		return err

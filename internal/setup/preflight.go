@@ -416,7 +416,11 @@ func (s *Setup) checkWhoIsConnected(ctx context.Context) ([]string, error) {
 	if s.finished() {
 		return nil, nil
 	}
-	reason, err := s.checkSSHLimits(ctx)
+	conf, err := sshd.Effective(ctx, s.run)
+	if err != nil {
+		return nil, nil //nolint:nilerr // checkSSH reports it, and the step of the firewall looks again
+	}
+	reason, err := s.checkSSHLimits(ctx, conf)
 	if err != nil || reason == "" {
 		return nil, err
 	}

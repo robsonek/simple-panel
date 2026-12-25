@@ -474,7 +474,7 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, days int, p r
 			return err
 		}
 	}
-	if _, err := a.refreshSnapshots(ctx, r); err != nil {
+	if err := a.refreshSnapshots(ctx, r); err != nil {
 		return err
 	}
 	after, _, err := a.space(a.at(localRepository))

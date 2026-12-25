@@ -28,7 +28,7 @@ func inheritedListener() (net.Listener, error) {
 	}
 	count := os.Getenv("LISTEN_FDS")
 	for _, name := range []string{"LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"} {
-		os.Unsetenv(name)
+		_ = os.Unsetenv(name) // it only refuses names that cannot be
 	}
 	if count != "1" {
 		return nil, fmt.Errorf("expected one socket from systemd, LISTEN_FDS is %q", count)

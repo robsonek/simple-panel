@@ -167,7 +167,7 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 	if err != nil {
 		undo := txn.Rollback()
 		if undo == nil && !noted {
-			s.done(sshPart) // if this fails, sshd reads its files once more than needed
+			_ = s.done(sshPart) // if this fails, sshd reads its files once more than needed
 		}
 		return errors.Join(err, undo)
 	}
@@ -182,7 +182,7 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 	if undo == nil {
 		// This also starts sshd if it has ended.
 		if _, undo = s.command(ctx, systemctl, "reload-or-restart", sshService); undo == nil {
-			s.done(sshPart)
+			_ = s.done(sshPart) // as above
 		}
 	}
 	if undo != nil {
@@ -229,7 +229,7 @@ func (s *Setup) sshStale(ctx context.Context, conf sshd.Config) (string, error) 
 		return "they were changed after it has read them", nil
 	}
 	if err := s.sshAnswers(ctx, conf); err != nil {
-		return err.Error(), nil
+		return err.Error(), nil //nolint:nilerr // this is the reason
 	}
 	return "", nil
 }

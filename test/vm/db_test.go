@@ -4,6 +4,7 @@ package vm
 
 import (
 	"bytes"
+	"errors"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -142,8 +143,11 @@ func checkNoTrace(t *testing.T, passwords []string) {
 	// logs of MariaDB are below /var/log/mysql.
 	for _, root := range []string{"/var/log", "/etc/simple-panel", "/var/lib/simple-panel", "/var/lib/mysql"} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil // it has gone meanwhile
+			}
 			if err != nil || !d.Type().IsRegular() {
-				return nil
+				return err
 			}
 			data, err := os.ReadFile(path)
 			places[path] = string(data)

@@ -2,6 +2,8 @@ package sshd
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -140,6 +142,33 @@ func TestIncludesDropIns(t *testing.T) {
 	} {
 		if got := IncludesDropIns(conf); got != want {
 			t.Errorf("%q: %v", conf, got)
+		}
+	}
+}
+
+// Only an empty time means that sshd has never run. Any other answer of systemd that cannot be
+// read must not look as if sshd had read its files.
+func TestStaleNeedsToKnowWhenSshdHasReadItsFiles(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "/etc/ssh/sshd_config.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "/etc/ssh/sshd_config"), []byte("Port 22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		since          string
+		touched, fails bool
+	}{
+		{"", false, false},
+		{"@1", true, false},
+		{"@99999999999", false, false},
+		{"Fri 2026-12-25 10:00:00 UTC", false, true},
+		{"[not set]", false, true},
+	} {
+		r := &sysruntest.Fake{Handle: func(sysruntest.Call) (sysrun.Result, error) { return sysrun.Result{Stdout: tt.since + "\n"}, nil }}
+		if touched, err := Touched(t.Context(), r, root); touched != tt.touched || (err != nil) != tt.fails {
+			t.Errorf("%q: touched %v, %v", tt.since, touched, err)
 		}
 	}
 }

@@ -73,7 +73,7 @@ func (s *server) setup(w http.ResponseWriter, r *http.Request) error {
 		auth.ErrPasswordLength: "password", auth.ErrSetupCode: "code",
 	}
 	if field, ok := fields[err]; ok {
-		if err == auth.ErrSetupCode {
+		if errors.Is(err, auth.ErrSetupCode) {
 			s.audit(r, actor(account), action, actor(account), resultWrongCode)
 		}
 		form.Errors = map[string]string{field: sentence(err)}
