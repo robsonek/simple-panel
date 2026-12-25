@@ -37,7 +37,7 @@
 <li>Enter the command, choose <strong>Continue</strong>, and confirm it with a code.</li>
 <li>Choose <strong>Run now</strong> beside the job, and then <strong>Output</strong>, to see whether it works.</li>
 </ol>
-<p>The command is one line, which <code>bash</code> runs as the user of the site, in the directory of the site. <code>php</code> is the version of the site. For WordPress and Laravel, the tab shows the command that they need.</p>
+<p>The command is one line, which <code>bash</code> runs as the user of the site, in the directory of the site. <code>php</code> is the version of the site. For a site with WordPress or Laravel, the tab has a link that fills the form with the job that they need. It changes nothing by itself: you look at the job and confirm it like any other.</p>
 <p>Do not write passwords into a command. All administrators see it, and it is kept in the logs of the panel. They belong into a file of the site, outside of the public directory.</p>
 <h2 id="writing-a-schedule">Writing a schedule <a class="anchor" href="#writing-a-schedule" aria-label="Link to: Writing a schedule">#</a></h2>
 <p>A schedule has five fields: minute, hour, day of month, month and day of week. <code>*</code> stands for every one.</p>
@@ -77,15 +77,19 @@
 <h2 id="what-happened">What happened <a class="anchor" href="#what-happened" aria-label="Link to: What happened">#</a></h2>
 <p>The list shows how the last run has ended and when the next one is. <strong>Output</strong> has what the last run has written, up to the last 64 KB.</p>
 <ul>
-<li><strong>A job that is still running is not started again.</strong> If one for every minute needs three minutes, the starts in between are left out.</li>
+<li><strong>A job that is still running is not started again</strong>, unless you allow it, see below. If one for every minute needs three minutes, the starts in between are left out.</li>
 <li><strong>&quot;Failed with exit code 127&quot;:</strong> the command was not found. Look at how it is written.</li>
 <li><strong>&quot;Killed by SIGKILL&quot;:</strong> it took too much memory, or somebody has stopped it.</li>
 </ul>
+<h2 id="runs-that-overlap">Runs that overlap <a class="anchor" href="#runs-that-overlap" aria-label="Link to: Runs that overlap">#</a></h2>
+<p>With <strong>Start it even if the previous run is still going</strong>, a job starts at each of its times, whatever the runs before it do. That is right for a job that only looks for what is due, such as the scheduler of Laravel. It is wrong for one that would do the same work twice, such as an import.</p>
+<p>There can be at most 10 runs at the same time. If all of them are still going, the next start is left out, and the list says when that was under <strong>Skipped start</strong>. Usually this means that the job hangs. All runs share the memory of the site with its PHP.</p>
+<p>The list and <strong>Output</strong> show the run that was started last, and how many others are still running.</p>
 <h2 id="changing-and-stopping-jobs">Changing and stopping jobs <a class="anchor" href="#changing-and-stopping-jobs" aria-label="Link to: Changing and stopping jobs">#</a></h2>
 <ul>
-<li><strong>Stop</strong> ends a run that is going on. It is only there while the job runs.</li>
+<li><strong>Stop</strong> ends a run that is going on, and <strong>Stop all</strong> each of them. It is only there while the job runs.</li>
 <li><strong>Disable</strong> keeps the job, but its schedule does not start it any more.</li>
-<li><strong>Edit</strong> does not stop a run that is going on.</li>
+<li><strong>Edit</strong> does not stop a run that is going on, except if you change whether runs may overlap.</li>
 <li><strong>Delete</strong> stops it, and removes the job.</li>
 </ul>
 <p>If the site is disabled, its jobs do not run. A site can have 50 jobs.</p>
@@ -110,6 +114,7 @@
         <li><a href="#adding-a-cron-job">Adding a cron job</a></li>
         <li><a href="#writing-a-schedule">Writing a schedule</a></li>
         <li><a href="#what-happened">What happened</a></li>
+        <li><a href="#runs-that-overlap">Runs that overlap</a></li>
         <li><a href="#changing-and-stopping-jobs">Changing and stopping jobs</a></li>
         </ul></li>
     <li><a href="logs.html">Logs</a></li>
@@ -118,6 +123,7 @@
   <ul>
     <li><a href="wordpress.html">WordPress</a></li>
     <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Deployments</a></li>
     </ul>
   <h2>Backups</h2>
   <ul>
@@ -135,7 +141,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.1.3. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

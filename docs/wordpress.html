@@ -57,8 +57,8 @@
 <p><strong>WP-Cron.</strong> WordPress does what is due, such as posts for a later time, only when somebody opens a page. To have it done in time, put this line into <code>public/wp-config.php</code>, above the comment that says to stop editing:</p>
 <pre><code class="language-php">define('DISABLE_WP_CRON', true);
 </code></pre>
-<p>Then add a job on the tab <strong>Cron</strong> that runs every 5 minutes, with this command:</p>
-<pre><code class="language-sh">cd public &amp;&amp; php wp-cron.php
+<p>Then go to the tab <strong>Cron</strong>, choose <strong>Fill the form for the WordPress cron</strong>, and confirm the job with a code. It runs this every 5 minutes:</p>
+<pre><code class="language-sh">php public/wp-cron.php
 </code></pre>
 </li>
 </ol>
@@ -126,6 +126,7 @@ rm dump.sql
         <li><a href="#if-something-does-not-work">If something does not work</a></li>
         </ul></li>
     <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Deployments</a></li>
     </ul>
   <h2>Backups</h2>
   <ul>
@@ -143,7 +144,7 @@ rm dump.sql
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.1.3. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

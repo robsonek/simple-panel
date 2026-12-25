@@ -43,9 +43,10 @@
 <ul>
 <li><strong>Three locks:</strong> a random password asked for by nginx, then your password, then a code from an authenticator app. Whatever gives lasting access or destroys something asks for a new code each time.</li>
 <li><strong>Two processes:</strong> the one that answers the browser has no rights on the server. It can only ask a second one, which runs as root, for an operation from a fixed list. There is no operation such as &quot;run this command&quot; or &quot;write this file&quot;.</li>
-<li><strong>Isolated sites:</strong> each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs and SSH.</li>
+<li><strong>Isolated sites:</strong> each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs and SSH. The only thing that a site can have root do is to reload its own PHP, and it can say nothing about how.</li>
 <li><strong>Careful changes:</strong> configuration is tested before it is used, and the previous one comes back if something fails.</li>
 <li><strong>Updates:</strong> they are installed every day, and do not wait for a new version of the panel.</li>
+<li><strong>No reports without your consent:</strong> PHP would report its version to the author of its packages at every start, and the panel keeps that on the server until you allow it, see <a href="access.html#what-php-reports">What PHP reports</a>.</li>
 <li><strong>Blocked addresses:</strong> whoever enters five wrong passwords for SSH or the panel within ten minutes is kept out for an hour.</li>
 </ul>
 <h2 id="what-a-site-cannot-do">What a site cannot do <a class="anchor" href="#what-a-site-cannot-do" aria-label="Link to: What a site cannot do">#</a></h2>
@@ -86,6 +87,7 @@
   <ul>
     <li><a href="wordpress.html">WordPress</a></li>
     <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Deployments</a></li>
     </ul>
   <h2>Backups</h2>
   <ul>
@@ -111,7 +113,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.1.3. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

@@ -31,7 +31,7 @@
 <h1 id="server-and-updates">Server and updates</h1>
 <p>The server looks after itself for the most part. What needs you is on the <strong>Dashboard</strong>, with a link to the place where you solve it.</p>
 <h2 id="the-dashboard">The dashboard <a class="anchor" href="#the-dashboard" aria-label="Link to: The dashboard">#</a></h2>
-<p>If something is wrong, the <strong>Dashboard</strong> has it at the top, and it goes away once it is solved. &quot;Everything that the panel checks is in order&quot; means that nothing needs you. Below that are the load, the memory and the disk of the server, the last backup, pending updates and the last jobs.</p>
+<p>If something is wrong, the <strong>Dashboard</strong> has it at the top, and it goes away once it is solved. &quot;Everything that the panel checks is in order&quot; means that nothing needs you. If it says &quot;Nothing needs you right now&quot; instead, there are <a href="server.html#recommendations">recommendations</a> that can wait, or that somebody has hidden. Below that are the load, the memory and the disk of the server, the last backup, pending updates and the last jobs.</p>
 <p>Look at it once a week, for example. The panel sends no messages.</p>
 <h2 id="jobs">Jobs <a class="anchor" href="#jobs" aria-label="Link to: Jobs">#</a></h2>
 <p>Every change of the server runs as a job. After you have saved something, the page of its job shows the progress and the result. You can leave this page: the job goes on. The page <strong>Jobs</strong> lists the last ones.</p>
@@ -42,11 +42,43 @@
 </ul>
 <h2 id="restarting-services">Restarting services <a class="anchor" href="#restarting-services" aria-label="Link to: Restarting services">#</a></h2>
 <p>The page <strong>Server</strong> lists the web server, the database, the PHP of each site and others under <strong>Services</strong>. <strong>Restart</strong> first tests whether the service can start again with its present files. For one that has stopped, the button is <strong>Start</strong>.</p>
-<p>A restart of nginx interrupts all sites and the panel for a moment. A restart of MariaDB takes the databases away for some seconds.</p>
+<p>A restart of nginx interrupts all sites and the panel for a moment. One of PHP cuts off the requests of this site that it is answering. For a new version of a project it is not necessary: the site has <a href="deployment.html#why-site-reload-comes-last">a command of its own</a> for that, which lets them end. A restart of MariaDB takes the databases away for some seconds.</p>
 <p>SSH and the firewall are not in the list, because a mistake with them would lock you out.</p>
 <h2 id="restarting-the-server">Restarting the server <a class="anchor" href="#restarting-the-server" aria-label="Link to: Restarting the server">#</a></h2>
 <p>Some updates only take effect after a restart of the server. The dashboard says when that is so. Open the page <strong>Server</strong>, choose <strong>Restart the server</strong> and enter a code. For a minute or two, neither the sites nor the panel can be reached.</p>
 <p>The panel can do that only once the server has run for 15 minutes, so that there is always time to log in over SSH. On the server, <code>sudo systemctl reboot</code> works at any time.</p>
+<h2 id="recommendations">Recommendations <a class="anchor" href="#recommendations" aria-label="Link to: Recommendations">#</a></h2>
+<p>Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page <strong>Server</strong> says so under <strong>Recommendations</strong>, with what it leads to and one command that corrects it. The panel does not change these settings by itself.</p>
+<ol>
+<li>Choose <strong>Copy the command</strong>.</li>
+<li>Log in to the server over SSH as its administrator, paste the command and press Enter. It says what it does, and at its end what has changed.</li>
+<li>Load the page again. The recommendation is gone once the setting is right.</li>
+</ol>
+<p>You can run each command again at any time. If something fails, or if you press Ctrl-C, it takes back what it has done and says why. Only a program for the clock stays on once it is.</p>
+<p>A wrong clock is also a warning on the dashboard, because nobody can sign in once it is too far off. In the first minutes after a start of the server, nobody knows yet whether something sets it.</p>
+<p><strong>Hide</strong> puts a recommendation that you do not want to follow below the others, and <strong>Show again</strong> brings it back. It also comes back by itself once the panel would recommend something else, for example because MariaDB needs twice as much by then, or if the same goes wrong again after it was right.</p>
+<p>What the panel cannot find out, for example because MariaDB does not run, is named there as well. It does not count as in order.</p>
+<h3 id="the-clock">The clock <a class="anchor" href="#the-clock" aria-label="Link to: The clock">#</a></h3>
+<pre><code class="language-sh">sudo simple-panel server clock
+</code></pre>
+<p>It turns on the program that sets the clock, or installs <code>systemd-timesyncd</code> if there is none. That takes up to two minutes. If the clock is still not set after that, the network of the server lets no time through: that is NTP, port 123 over UDP. Ask your provider about it.</p>
+<h3 id="swap">Swap <a class="anchor" href="#swap" aria-label="Link to: Swap">#</a></h3>
+<pre><code class="language-sh">sudo simple-panel server swap
+</code></pre>
+<p>It makes the file <code>/swapfile</code> with 2 GB, which is also used after a restart of the server. If there is such a file already, it uses that. If that is not possible, or if others than root could have opened the file, it makes a new one and deletes the previous one. It needs 4 GB of free space, and the page recommends it from 6 GB on; <a href="backups.html#the-disk-is-full">The disk is full</a> says how to make room.</p>
+<p>Each site can use at most 512 MB of the swap for its PHP and cron jobs together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.</p>
+<h3 id="the-memory-of-mariadb">The memory of MariaDB <a class="anchor" href="#the-memory-of-mariadb" aria-label="Link to: The memory of MariaDB">#</a></h3>
+<pre><code class="language-sh">sudo simple-panel server mariadb-memory 1152M
+</code></pre>
+<p>The page has the size that fits your server: the data and a quarter more, but at most a quarter of the memory. It recommends more once the data is half as much again as MariaDB can keep in the memory, and less if MariaDB may take more than 60 % of it and less than 8 GB are left for everything else.</p>
+<p>MariaDB restarts for this, so for some seconds sites have no database: choose a quiet moment. The command tests the configuration of MariaDB before that, waits for a backup or a restore that needs it, and goes back to the previous size if MariaDB does not start with the new one.</p>
+<p>The size is in the file <code>/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf</code>. It is yours: neither the panel nor an update changes it. To go back, delete it and restart MariaDB on the page <strong>Server</strong>. If another file with a later name sets the size as well, the command names it and changes nothing.</p>
+<h2 id="the-time-zone">The time zone <a class="anchor" href="#the-time-zone" aria-label="Link to: The time zone">#</a></h2>
+<p>The schedules of <a href="cron.html">cron jobs</a> are in the time zone of the server. The page <strong>Server</strong> shows it under <strong>State</strong>. To change it, run this on the server, with a name such as <code>Europe/Warsaw</code> in place of <code>Area/City</code>:</p>
+<pre><code class="language-sh">sudo timedatectl set-timezone Area/City &amp;&amp; sudo systemctl restart cron
+</code></pre>
+<p><code>timedatectl list-timezones</code> lists all names. Without the restart, cron goes on in the previous zone. MariaDB takes the new one at its next restart.</p>
+<p>The panel itself shows times in the time zone of your browser, except for those of cron jobs.</p>
 <h2 id="updates">Updates <a class="anchor" href="#updates" aria-label="Link to: Updates">#</a></h2>
 <p>Updates are installed by themselves every day, also those of the panel. You do not have to do anything.</p>
 <p>Under <strong>Pending updates</strong>, the page <strong>Server</strong> shows what waits, and <strong>Install now</strong> installs it at once. Your own changes to configuration files stay.</p>
@@ -134,6 +166,7 @@ sudo journalctl --no-pager -u simple-panel -u simple-panel-agent -n 50
   <ul>
     <li><a href="wordpress.html">WordPress</a></li>
     <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Deployments</a></li>
     </ul>
   <h2>Backups</h2>
   <ul>
@@ -148,6 +181,8 @@ sudo journalctl --no-pager -u simple-panel -u simple-panel-agent -n 50
         <li><a href="#jobs">Jobs</a></li>
         <li><a href="#restarting-services">Restarting services</a></li>
         <li><a href="#restarting-the-server">Restarting the server</a></li>
+        <li><a href="#recommendations">Recommendations</a></li>
+        <li><a href="#the-time-zone">The time zone</a></li>
         <li><a href="#updates">Updates</a></li>
         <li><a href="#files-of-the-panel">Files of the panel</a></li>
         <li><a href="#the-audit-log">The audit log</a></li>
@@ -161,7 +196,7 @@ sudo journalctl --no-pager -u simple-panel -u simple-panel-agent -n 50
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.1.3. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

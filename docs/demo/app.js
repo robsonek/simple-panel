@@ -48,12 +48,13 @@
 		if (button && "themeSwitch" in button.dataset) {
 			switchTheme();
 		} else if (button?.dataset.copy) {
-			const items = document.getElementById(button.dataset.copy).querySelectorAll("li");
+			const source = document.getElementById(button.dataset.copy);
+			const items = [...source.querySelectorAll("li")]; // or it is a text as it is
 			try {
-				await navigator.clipboard.writeText([...items].map((item) => item.textContent).join("\n"));
+				await navigator.clipboard.writeText(items.length > 0 ? items.map((item) => item.textContent).join("\n") : source.textContent);
 				button.textContent = "Copied";
 			} catch {
-				button.textContent = "Copying failed, select the codes instead";
+				button.textContent = "Copying failed, select the text instead";
 			}
 		}
 	});

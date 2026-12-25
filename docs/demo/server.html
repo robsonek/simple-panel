@@ -60,12 +60,36 @@
       
       
       <div><dt>Running since</dt><dd><time datetime="2026-11-27T04:02:00Z">27 Nov 2026, 04:02 UTC</time> (24 days)</dd></div>
+      <div><dt>Time zone</dt><dd>UTC (<a href="../server.html#the-time-zone" rel="noopener" target="_blank">how to change it<span class="visually-hidden">, in a new tab</span></a>)</dd></div>
     </dl>
     <form method="get" action="nothing.html" data-demo="" novalidate="">
       
       <p>A restart takes a minute or two, in which neither the sites nor this panel can be reached. Before it begins, the panel asks for a code.</p>
       <button class="btn">Restart the server</button>
     </form>
+  </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="advice-title">
+  <div class="card-body">
+    <h2 id="advice-title">Recommendations</h2>
+    
+    <p>The panel changes none of these settings by itself. To follow a recommendation, log in to the server over SSH and run its command.</p>
+    <ul class="entries">
+      <li id="advice-of-buffer-pool">
+        <strong class="entry-title">MariaDB has too little memory for its data</strong>
+        <p class="mb-0">It can keep 128.0 MB of its data in the memory, but has 885.0 MB. It reads the rest from the disk again and again, which makes sites slow. The command gives it 1.1 GB and restarts it: for some seconds, sites have no database.</p>
+        <code class="cron-command advice-command" id="command-buffer-pool">sudo simple-panel server mariadb-memory 1152M</code>
+        <div class="entry-actions">
+          <button type="button" class="btn" data-copy="command-buffer-pool" data-js="" hidden="">Copy the command</button>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Hide<span class="visually-hidden">: MariaDB has too little memory for its data</span></button>
+          </form>
+        </div>
+      </li>
+      </ul>
+    
   </div>
 </section>
 

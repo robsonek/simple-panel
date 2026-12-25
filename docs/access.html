@@ -173,6 +173,22 @@ sudo simple-panel email you@example.com
 <td>tests the configuration of nginx, also <a href="own-settings.html">your own directives</a>, and has nginx use it</td>
 </tr>
 <tr>
+<td><code>sudo simple-panel telemetry</code></td>
+<td>says whether PHP may report its version; <code>allow</code> and <code>block</code> change that, see <a href="access.html#what-php-reports">below</a></td>
+</tr>
+<tr>
+<td><code>sudo simple-panel server clock</code></td>
+<td>has a program set the clock, see <a href="server.html#recommendations">Recommendations</a></td>
+</tr>
+<tr>
+<td><code>sudo simple-panel server swap</code></td>
+<td>makes a file for swap</td>
+</tr>
+<tr>
+<td><code>sudo simple-panel server mariadb-memory SIZE</code></td>
+<td>gives MariaDB so much memory for its data, for example <code>1152M</code>, and restarts it</td>
+</tr>
+<tr>
 <td><code>sudo simple-panel backup ...</code></td>
 <td><code>setup</code>, <code>forget-remote</code>, <code>run</code>, <code>list</code>, <code>restore</code>, <code>retention</code>, <code>limit</code> and <code>unlock</code>, see <a href="backups.html">Backups</a></td>
 </tr>
@@ -183,6 +199,22 @@ sudo simple-panel email you@example.com
 </tbody>
 </table>
 </div>
+<h2 id="what-php-reports">What PHP reports <a class="anchor" href="#what-php-reports" aria-label="Link to: What PHP reports">#</a></h2>
+<p>The PHP of <a href="https://packages.sury.org/php/">packages.sury.org</a> reports its version to the author of these packages at every start, for each site by itself. The report is a small, encrypted DNS query with the name and version of the package and the time. The answer can bring a warning about a security hole, which PHP writes to the system log. That can be useful, and it helps the author, whose work all sites here build on. But PHP does not ask, and has no setting for it, so the panel leaves the decision to you.</p>
+<p>Until you allow it, one line in <code>/etc/hosts</code> keeps these reports on the server. It is there before the first PHP is installed. PHP works in the same way without an answer, and its updates do not depend on it.</p>
+<pre><code class="language-sh">sudo simple-panel telemetry
+sudo simple-panel telemetry allow
+sudo simple-panel telemetry block
+</code></pre>
+<p>The first command says how it is, the second one allows the reports, and the third one ends that. PHP takes a change up at its next start or reload. To have that at once, run <code>site-reload</code> in an SSH session of each site, or restart its PHP on the page <strong>Server</strong> under <strong>Services</strong>.</p>
+<ul>
+<li><strong>Some providers write <code>/etc/hosts</code> again at every start of the server.</strong> The panel puts the line back when it starts, a few minutes later and then every six hours. PHP that starts before that can send a report.</li>
+<li><strong>If you have a line of your own for <code>telemetry.sury.org</code>,</strong> it stays as it is and decides, and the panel adds none.</li>
+<li><strong>If you run a DNS server of your own on this server,</strong> and it answers at <code>127.0.0.1</code>, it gets the reports and can pass them on. Have it refuse the name <code>telemetry.sury.org</code> and everything below it.</li>
+<li><strong>If <code>/etc/hosts</code> is a link or a mount, or cannot be changed,</strong> the panel leaves it alone and says so. You can add the line yourself.</li>
+<li><strong>A new server begins with the line,</strong> also after a <a href="recovery.html#after-a-recovery">recovery</a>. If you had allowed the reports, allow them there again.</li>
+<li><strong>Without the panel:</strong> the line stays when you remove the package <code>simple-panel</code>. If you purge it, the line goes too. If you had allowed the reports, that is remembered in <code>/etc/simple-panel</code> in both cases.</li>
+</ul>
 </main>
 <nav id="pages" aria-label="Documentation">
   <h2>First steps</h2>
@@ -199,6 +231,7 @@ sudo simple-panel email you@example.com
         <li><a href="#letting-only-some-addresses-in">Letting only some addresses in</a></li>
         <li><a href="#another-domain-or-e-mail-address">Another domain or e-mail address</a></li>
         <li><a href="#commands-on-the-server">Commands on the server</a></li>
+        <li><a href="#what-php-reports">What PHP reports</a></li>
         </ul></li>
     </ul>
   <h2>Sites</h2>
@@ -215,6 +248,7 @@ sudo simple-panel email you@example.com
   <ul>
     <li><a href="wordpress.html">WordPress</a></li>
     <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Deployments</a></li>
     </ul>
   <h2>Backups</h2>
   <ul>
@@ -232,7 +266,7 @@ sudo simple-panel email you@example.com
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.1.3. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

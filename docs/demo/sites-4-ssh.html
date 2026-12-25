@@ -2,7 +2,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 
-<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>autumn.example.com · simple-panel demo</title>
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>SSH · autumn.example.com · simple-panel demo</title>
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
@@ -113,6 +113,7 @@
     <p>Reach MariaDB from your computer. While this runs, it is at <code>127.0.0.1</code>, port <code>3307</code>.</p>
     <pre class="commands">ssh -N -L 3307:127.0.0.1:3306 sp_autumn_example_com_341976@panel.example.com</pre>
     <p class="mb-0">Programs that you start end with the connection, also in the background; what has to run by itself belongs on the tab <a href="sites-4-cron.html">Cron</a>. A session does not see processes outside of it, not even PHP of this site.</p>
+    <p class="message mb-0"><code>site-reload</code> reloads the PHP of this site, as the last step of a deployment. <a href="../deployment.html" rel="noopener" target="_blank">How to deploy a new version<span class="visually-hidden">, in a new tab</span></a></p>
     
   </div>
 </section>

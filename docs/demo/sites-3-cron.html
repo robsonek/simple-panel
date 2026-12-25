@@ -2,7 +2,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 
-<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>blog.example.com · simple-panel demo</title>
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Cron · blog.example.com · simple-panel demo</title>
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
@@ -75,17 +75,18 @@
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
     <h2 id="list-title">Cron jobs</h2>
-    <p>Jobs run as <code>sp_blog_example_com_bd0054</code> in <code>/var/www/blog.example.com</code> with bash. <code>php</code> is PHP 8.4, the version of this site. A job that is still running is not started again. Disabling or changing a job does not stop a run that is going on; a running job has a Stop button.</p>
+    <p>Jobs run as <code>sp_blog_example_com_bd0054</code> in <code>/var/www/blog.example.com</code> with bash. <code>php</code> is PHP 8.4, the version of this site. A job that is still running is not started again, unless you allow that for the job. Disabling or changing a job does not stop a run that is going on, except if you change whether runs may overlap; a running job has a Stop button.</p>
     <p>Schedules and the times of the runs are in the time zone of the server, <strong>UTC</strong>.</p>
     <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
     
   </div>
   <ul class="entries" data-times="server">
     <li>
-      <code class="cron-command">cd public &amp;&amp; php wp-cron.php</code>
+      <code class="cron-command">php public/wp-cron.php</code>
       <dl class="facts">
         <div><dt>Schedule</dt><dd><code>*/5 * * * *</code> (Every 5 minutes)</dd></div>
         <div><dt>Last run</dt><dd><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded, took 2 s</span><br/>Started 21 Dec 2026, 09:40 UTC</dd></div>
+        
         <div><dt>Next run</dt><dd>21 Dec 2026, 09:45 UTC</dd></div>
         
         
@@ -94,23 +95,23 @@
         <form method="get" action="nothing.html" data-demo="" novalidate="">
           <fieldset>
             
-            <button class="btn btn-sm">Run now<span class="visually-hidden">: cd public &amp;&amp; php wp-cron.php</span></button>
+            <button class="btn btn-sm">Run now<span class="visually-hidden">: php public/wp-cron.php</span></button>
           </fieldset>
         </form>
         
-        <a class="btn btn-sm" href="sites-3-cron-1789461060-output.html">Output<span class="visually-hidden">: cd public &amp;&amp; php wp-cron.php</span></a>
-        <a class="btn btn-sm" href="sites-3-cron-1789461060.html">Edit<span class="visually-hidden">: cd public &amp;&amp; php wp-cron.php</span></a>
+        <a class="btn btn-sm" href="sites-3-cron-1789461060-output.html">Output<span class="visually-hidden">: php public/wp-cron.php</span></a>
+        <a class="btn btn-sm" href="sites-3-cron-1789461060.html">Edit<span class="visually-hidden">: php public/wp-cron.php</span></a>
         <form method="get" action="nothing.html" data-demo="" novalidate="">
           <fieldset>
             
             
-            <button class="btn btn-sm">Disable<span class="visually-hidden">: cd public &amp;&amp; php wp-cron.php</span></button>
+            <button class="btn btn-sm">Disable<span class="visually-hidden">: php public/wp-cron.php</span></button>
           </fieldset>
         </form>
         <form method="get" action="nothing.html" data-demo="" novalidate="">
           <fieldset>
             
-            <button class="btn btn-sm">Delete<span class="visually-hidden">: cd public &amp;&amp; php wp-cron.php</span></button>
+            <button class="btn btn-sm">Delete<span class="visually-hidden">: php public/wp-cron.php</span></button>
           </fieldset>
         </form>
       </div>
@@ -119,11 +120,13 @@
 </section>
 
 
-<form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
+<form class="card form-card" id="add-job" method="get" action="nothing.html" data-demo="" novalidate="">
 <fieldset>
   
   <section class="card-body">
     <h2>Add a cron job</h2>
+    <p>WordPress does what is due only when somebody opens a page. To have only this job do it, and in time, put the line <code>define(&#39;DISABLE_WP_CRON&#39;, true);</code> into <code>wp-config.php</code>, above the comment that says to stop editing. <a href="sites-3-cron-fill-wordpress-cron.html#add-job">Fill the form for the WordPress cron</a></p>
+    
     <div class="mb-3">
   <label class="form-label" for="preset">Common schedules</label>
   <select class="form-select" id="preset">
@@ -159,8 +162,14 @@
   
   
 </div>
-    
-    <p>WordPress does what is due only when somebody opens a page. To have it done in time, put the line <code>define(&#39;DISABLE_WP_CRON&#39;, true);</code> into <code>wp-config.php</code>, above the comment that says to stop editing. Then choose every 5 minutes and enter <code>cd public &amp;&amp; php wp-cron.php</code></p>
+<div class="mb-3">
+  <label class="form-check" for="overlap">
+    <input class="form-check-input" type="checkbox" value="on" id="overlap" aria-describedby="overlap-hint"/>
+    <span class="form-check-label">Start it even if the previous run is still going</span>
+  </label>
+  
+  <p class="form-hint" id="overlap-hint">There can be at most 10 runs at the same time.</p>
+</div>
     <p>You confirm the next step with a code.</p>
     <div><button class="btn btn-primary">Continue</button></div>
   </section>

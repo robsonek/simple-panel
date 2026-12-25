@@ -2,7 +2,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 
-<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>autumn.example.com · simple-panel demo</title>
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Cron · autumn.example.com · simple-panel demo</title>
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
@@ -75,7 +75,7 @@
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
     <h2 id="list-title">Cron jobs</h2>
-    <p>Jobs run as <code>sp_autumn_example_com_341976</code> in <code>/var/www/autumn.example.com</code> with bash. <code>php</code> is PHP 8.4, the version of this site. A job that is still running is not started again. Disabling or changing a job does not stop a run that is going on; a running job has a Stop button.</p>
+    <p>Jobs run as <code>sp_autumn_example_com_341976</code> in <code>/var/www/autumn.example.com</code> with bash. <code>php</code> is PHP 8.4, the version of this site. A job that is still running is not started again, unless you allow that for the job. Disabling or changing a job does not stop a run that is going on, except if you change whether runs may overlap; a running job has a Stop button.</p>
     <p>Schedules and the times of the runs are in the time zone of the server, <strong>UTC</strong>.</p>
     <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
     <p class="mt-3 mb-0">This site has no cron jobs.</p>
@@ -84,11 +84,12 @@
 </section>
 
 
-<form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
+<form class="card form-card" id="add-job" method="get" action="nothing.html" data-demo="" novalidate="">
 <fieldset>
   
   <section class="card-body">
     <h2>Add a cron job</h2>
+    
     <div class="mb-3">
   <label class="form-label" for="preset">Common schedules</label>
   <select class="form-select" id="preset">
@@ -124,8 +125,14 @@
   
   
 </div>
-    
-    
+<div class="mb-3">
+  <label class="form-check" for="overlap">
+    <input class="form-check-input" type="checkbox" value="on" id="overlap" aria-describedby="overlap-hint"/>
+    <span class="form-check-label">Start it even if the previous run is still going</span>
+  </label>
+  
+  <p class="form-hint" id="overlap-hint">There can be at most 10 runs at the same time.</p>
+</div>
     <p>You confirm the next step with a code.</p>
     <div><button class="btn btn-primary">Continue</button></div>
   </section>

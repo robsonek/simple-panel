@@ -2,7 +2,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 
-<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>wiki.example.com · simple-panel demo</title>
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Cron · wiki.example.com · simple-panel demo</title>
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
@@ -75,7 +75,7 @@
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
     <h2 id="list-title">Cron jobs</h2>
-    <p>Jobs run as <code>sp_wiki_example_com_9fc228</code> in <code>/var/www/wiki.example.com</code> with bash. <code>php</code> is PHP 8.4, the version of this site. A job that is still running is not started again. Disabling or changing a job does not stop a run that is going on; a running job has a Stop button.</p>
+    <p>Jobs run as <code>sp_wiki_example_com_9fc228</code> in <code>/var/www/wiki.example.com</code> with bash. <code>php</code> is PHP 8.4, the version of this site. A job that is still running is not started again, unless you allow that for the job. Disabling or changing a job does not stop a run that is going on, except if you change whether runs may overlap; a running job has a Stop button.</p>
     <p>Schedules and the times of the runs are in the time zone of the server, <strong>UTC</strong>.</p>
     <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
     
@@ -86,6 +86,7 @@
       <dl class="facts">
         <div><dt>Schedule</dt><dd><code>15 * * * *</code> (Every hour at minute 15)</dd></div>
         <div><dt>Last run</dt><dd><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded, took 3 s</span><br/>Started 21 Dec 2026, 09:15 UTC</dd></div>
+        
         <div><dt>Next run</dt><dd>21 Dec 2026, 10:15 UTC</dd></div>
         
         
@@ -120,6 +121,7 @@
       <dl class="facts">
         <div><dt>Schedule</dt><dd><code>0 4 * * 0</code> (Every Sunday at 04:00)</dd></div>
         <div><dt>Last run</dt><dd><span class="status status-red"><span class="status-dot" aria-hidden="true"></span>Failed with exit code 1, took 7 s</span><br/>Started 20 Dec 2026, 04:00 UTC</dd></div>
+        
         <div><dt>Next run</dt><dd>27 Dec 2026, 04:00 UTC</dd></div>
         
         
@@ -157,6 +159,7 @@
         
         
         
+        
       </dl>
       <div class="entry-actions">
         <form method="get" action="nothing.html" data-demo="" novalidate="">
@@ -187,11 +190,12 @@
 </section>
 
 
-<form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
+<form class="card form-card" id="add-job" method="get" action="nothing.html" data-demo="" novalidate="">
 <fieldset>
   
   <section class="card-body">
     <h2>Add a cron job</h2>
+    
     <div class="mb-3">
   <label class="form-label" for="preset">Common schedules</label>
   <select class="form-select" id="preset">
@@ -227,8 +231,14 @@
   
   
 </div>
-    
-    
+<div class="mb-3">
+  <label class="form-check" for="overlap">
+    <input class="form-check-input" type="checkbox" value="on" id="overlap" aria-describedby="overlap-hint"/>
+    <span class="form-check-label">Start it even if the previous run is still going</span>
+  </label>
+  
+  <p class="form-hint" id="overlap-hint">There can be at most 10 runs at the same time.</p>
+</div>
     <p>You confirm the next step with a code.</p>
     <div><button class="btn btn-primary">Continue</button></div>
   </section>

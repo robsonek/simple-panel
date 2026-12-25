@@ -1,0 +1,182 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Cron · blog.example.com · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a aria-current="page" href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../cron.html" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<p class="back"><a href="sites.html">All sites</a></p>
+<div class="page-head">
+  <h1>blog.example.com</h1>
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Active</span>
+</div>
+<nav class="tabs" aria-label="Pages of this site">
+  <a href="sites-3.html">Overview</a>
+  <a href="sites-3-settings.html">Settings</a>
+  <a href="sites-3-php.html">PHP</a>
+  <a href="sites-3-tls.html">Certificate</a>
+  <a href="sites-3-access.html">Access</a>
+  <a href="sites-3-databases.html">Databases</a>
+  <a aria-current="page" href="sites-3-cron.html">Cron</a>
+  <a href="sites-3-ssh.html">SSH</a>
+  <a href="sites-3-backups.html">Backups</a>
+  <a href="sites-3-logs.html">Logs</a>
+  </nav>
+
+
+
+
+
+
+
+
+
+
+
+<section class="card form-card mb-3" aria-labelledby="list-title">
+  <div class="card-body">
+    <h2 id="list-title">Cron jobs</h2>
+    <p>Jobs run as <code>sp_blog_example_com_bd0054</code> in <code>/var/www/blog.example.com</code> with bash. <code>php</code> is PHP 8.4, the version of this site. A job that is still running is not started again, unless you allow that for the job. Disabling or changing a job does not stop a run that is going on, except if you change whether runs may overlap; a running job has a Stop button.</p>
+    <p>Schedules and the times of the runs are in the time zone of the server, <strong>UTC</strong>.</p>
+    <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
+    
+  </div>
+  <ul class="entries" data-times="server">
+    <li>
+      <code class="cron-command">php public/wp-cron.php</code>
+      <dl class="facts">
+        <div><dt>Schedule</dt><dd><code>*/5 * * * *</code> (Every 5 minutes)</dd></div>
+        <div><dt>Last run</dt><dd><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded, took 2 s</span><br/>Started 21 Dec 2026, 09:40 UTC</dd></div>
+        
+        <div><dt>Next run</dt><dd>21 Dec 2026, 09:45 UTC</dd></div>
+        
+        
+      </dl>
+      <div class="entry-actions">
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            <button class="btn btn-sm">Run now<span class="visually-hidden">: php public/wp-cron.php</span></button>
+          </fieldset>
+        </form>
+        
+        <a class="btn btn-sm" href="sites-3-cron-1789461060-output.html">Output<span class="visually-hidden">: php public/wp-cron.php</span></a>
+        <a class="btn btn-sm" href="sites-3-cron-1789461060.html">Edit<span class="visually-hidden">: php public/wp-cron.php</span></a>
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            
+            <button class="btn btn-sm">Disable<span class="visually-hidden">: php public/wp-cron.php</span></button>
+          </fieldset>
+        </form>
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            <button class="btn btn-sm">Delete<span class="visually-hidden">: php public/wp-cron.php</span></button>
+          </fieldset>
+        </form>
+      </div>
+    </li>
+    </ul>
+</section>
+
+
+<form class="card form-card" id="add-job" method="get" action="nothing.html" data-demo="" novalidate="">
+<fieldset>
+  
+  <section class="card-body">
+    <h2>Add a cron job</h2>
+    <p>WordPress does what is due only when somebody opens a page. To have only this job do it, and in time, put the line <code>define(&#39;DISABLE_WP_CRON&#39;, true);</code> into <code>wp-config.php</code>, above the comment that says to stop editing. <a href="sites-3-cron-fill-wordpress-cron.html#add-job">Fill the form for the WordPress cron</a></p>
+    <p role="status">The form is filled for the WordPress cron. Nothing is added before you confirm it.</p>
+    <div class="mb-3">
+  <label class="form-label" for="preset">Common schedules</label>
+  <select class="form-select" id="preset">
+    <option value="">Choose one, or write your own below</option>
+    <option value="* * * * *">Every minute</option>
+    <option value="*/5 * * * *" selected="">Every 5 minutes</option>
+    <option value="*/15 * * * *">Every 15 minutes</option>
+    <option value="@hourly">Every hour</option>
+    <option value="@daily">Every day at midnight</option>
+    <option value="@weekly">Every Sunday at midnight</option>
+    <option value="@monthly">On the first day of every month</option>
+    </select>
+  
+  
+</div>
+<div class="mb-3">
+  <label class="form-label" for="schedule">Schedule</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="schedule" autocomplete="off" maxlength="256" aria-describedby="schedule-hint"/>
+  
+  <p class="form-hint" id="schedule-hint">Five fields: minute, hour, day of month, month, day of week. For example 30 2 * * * is every day at 02:30.</p>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="command">Command</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="php public/wp-cron.php" id="command" autocomplete="off" maxlength="4096" required="" aria-describedby="command-hint"/>
+  
+  <p class="form-hint" id="command-hint">One line, run by bash.</p>
+</div>
+<div class="mb-3">
+  <label class="form-check" for="enabled">
+    <input class="form-check-input" type="checkbox" value="on" checked="" id="enabled"/>
+    <span class="form-check-label">Runs at the times of the schedule</span>
+  </label>
+  
+  
+</div>
+<div class="mb-3">
+  <label class="form-check" for="overlap">
+    <input class="form-check-input" type="checkbox" value="on" id="overlap" aria-describedby="overlap-hint"/>
+    <span class="form-check-label">Start it even if the previous run is still going</span>
+  </label>
+  
+  <p class="form-hint" id="overlap-hint">There can be at most 10 runs at the same time.</p>
+</div>
+    <p>You confirm the next step with a code.</p>
+    <div><button class="btn btn-primary">Continue</button></div>
+  </section>
+</fieldset>
+</form>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

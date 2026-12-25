@@ -2,7 +2,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 
-<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>shop.example.com · simple-panel demo</title>
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Cron job · shop.example.com · simple-panel demo</title>
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
@@ -106,7 +106,15 @@
   
   
 </div>
-    <p>Commands are visible to all administrators, so secrets belong in files of the site. A run that is going on is not stopped by a change. You confirm the next step with a code.</p>
+<div class="mb-3">
+  <label class="form-check" for="overlap">
+    <input class="form-check-input" type="checkbox" value="on" checked="" id="overlap" aria-describedby="overlap-hint"/>
+    <span class="form-check-label">Start it even if the previous run is still going</span>
+  </label>
+  
+  <p class="form-hint" id="overlap-hint">There can be at most 10 runs at the same time. If you change this, runs that are going on are stopped.</p>
+</div>
+    <p>Commands are visible to all administrators, so secrets belong in files of the site. A change of the command or the schedule does not stop a run that is going on. You confirm the next step with a code.</p>
     <div class="btn-list">
       <button class="btn btn-primary">Continue</button>
       <a class="btn" href="sites-5-cron.html">Cancel</a>
