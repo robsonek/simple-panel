@@ -32,32 +32,49 @@ The panel can do that only once the server has run for 15 minutes, so that there
 
 ## Recommendations
 
-Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page **Server** says so under **Recommendations**, with what it leads to and the commands that correct it. The panel does not change these settings by itself.
+Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page **Server** says so under **Recommendations**, with what it leads to and one command that corrects it. The panel does not change these settings by itself.
 
-1. Choose **Copy the commands**.
-2. Log in to the server over SSH as its administrator, and paste them.
+1. Choose **Copy the command**.
+2. Log in to the server over SSH as its administrator, paste the command and press Enter. It says what it does, and at its end what has changed.
 3. Load the page again. The recommendation is gone once the setting is right.
 
-Nothing breaks if you run the commands twice. If something fails in the middle, they take back what they have done and say so, and the lines above that say why.
-
-| Recommendation | When it is there | What the commands do |
-|---|---|---|
-| The clock is not synchronized | Nothing sets the clock by the time of the internet. | They turn that on. It takes up to a minute. |
-| There is no swap | The server has nothing to help out when the memory is full. | They make the file `/swapfile` with 2 GB, which is also used after a restart. If there is such a file already, they use that. |
-| MariaDB has too little memory for its data | There is more than half as much data again as fits into its memory, and that is less than a quarter of the memory of the server. | They give it more, up to that quarter, and restart it. |
-| MariaDB may take too much of the memory | It may take more than 60 % of the memory of the server, and less than 8 GB are left for everything else. | They give it less, and restart it. |
+You can run each command again at any time. If something fails, or if you press Ctrl-C, it takes back what it has done and says why.
 
 A wrong clock is also a warning on the dashboard, because nobody can sign in once it is too far off. In the first minutes after a start of the server, nobody knows yet whether something sets it.
-
-Each site can use at most 512 MB of the swap for its PHP and cron jobs together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
-
-A restart of MariaDB takes all databases away for some seconds, so choose a quiet moment. The commands write the file `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. It is yours: neither the panel nor an update changes it. They test the configuration of MariaDB before the restart, and put everything back if MariaDB does not start. To go back later, delete it and restart MariaDB on the page **Server**.
-
-If the disk has less than 6 GB free and there is no `/swapfile`, there are no commands for the swap. See [The disk is full](backups.md#the-disk-is-full) for how to make room.
 
 **Hide** puts a recommendation that you do not want to follow below the others, and **Show again** brings it back. It also comes back by itself once the panel would recommend something else, for example because MariaDB needs twice as much by then, or if the same goes wrong again after it was right.
 
 What the panel cannot find out, for example because MariaDB does not run, is named there as well. It does not count as in order.
+
+### The clock
+
+```sh
+sudo simple-panel server clock
+```
+
+It turns on the program that sets the clock, or installs `systemd-timesyncd` if there is none. That takes up to two minutes. If the clock is still not set after that, the network of the server lets no time through: that is NTP, port 123 over UDP. Ask your provider about it.
+
+### Swap
+
+```sh
+sudo simple-panel server swap
+```
+
+It makes the file `/swapfile` with 2 GB, which is also used after a restart of the server. If there is such a file already, it uses that, unless others than root could have opened it. It needs 4 GB of free space, and the page recommends it from 6 GB on; [The disk is full](backups.md#the-disk-is-full) says how to make room.
+
+Each site can use at most 512 MB of the swap for its PHP and cron jobs together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
+
+### The memory of MariaDB
+
+```sh
+sudo simple-panel server mariadb-memory 1152M
+```
+
+The page has the size that fits your server: the data and a quarter more, but at most a quarter of the memory. It recommends more once the data is half as much again as MariaDB can keep in the memory, and less if MariaDB may take more than 60 % of it and less than 8 GB are left for everything else.
+
+MariaDB restarts for this, so for some seconds sites have no database: choose a quiet moment. The command tests the configuration of MariaDB before that, waits for a backup or a restore that needs it, and goes back to the previous size if MariaDB does not start with the new one.
+
+The size is in the file `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. It is yours: neither the panel nor an update changes it. To go back, delete it and restart MariaDB on the page **Server**. If another file with a later name sets the size as well, the command names it and changes nothing.
 
 ## The time zone
 

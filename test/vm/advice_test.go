@@ -28,7 +28,7 @@ const (
 	swapLine = "/swapfile none swap nofail 0 0"
 )
 
-// advised returns what the page of the server recommends, and its commands.
+// advised returns what the page of the server recommends, and the command of each.
 func (b *browser) advised(t *testing.T) (keys []string, commands map[string]string) {
 	t.Helper()
 	began := time.Now()
@@ -40,13 +40,13 @@ func (b *browser) advised(t *testing.T) (keys []string, commands map[string]stri
 		keys = append(keys, m[1])
 	}
 	commands = map[string]string{}
-	for _, m := range regexp.MustCompile(`(?s)<pre class="[^"]*" id="commands-([a-z-]+)">(.*?)</pre>`).FindAllStringSubmatch(page.body, -1) {
+	for _, m := range regexp.MustCompile(`<code class="[^"]*" id="command-([a-z-]+)">([^<]*)</code>`).FindAllStringSubmatch(page.body, -1) {
 		commands[m[1]] = html.UnescapeString(m[2])
 	}
 	return keys, commands
 }
 
-// wantAdvised returns the commands of each recommendation, which have to be these.
+// wantAdvised returns the command of each recommendation, which have to be these.
 func (b *browser) wantAdvised(t *testing.T, when string, want ...string) map[string]string {
 	t.Helper()
 	keys, commands := b.advised(t)
@@ -56,34 +56,38 @@ func (b *browser) wantAdvised(t *testing.T, when string, want ...string) map[str
 	return commands
 }
 
-// asOwner runs commands, which have to succeed.
-func asOwner(t *testing.T, commands string) {
+// asOwner runs a command, which has to succeed, and once more, which must not change anything.
+func asOwner(t *testing.T, command string) {
 	t.Helper()
-	if _, err := pasted(t, commands); err != nil {
-		t.Fatal(err)
+	if out, err := pasted(t, command); err != nil || strings.Contains(out, "Nothing was changed") {
+		t.Fatalf("%v", err)
+	}
+	before := adviceFiles(t)
+	if out, err := pasted(t, command); err != nil || !strings.Contains(out, "Nothing was changed.") || adviceFiles(t) != before {
+		t.Errorf("the second time: %v, %s", err, adviceFiles(t))
 	}
 }
 
-// failsAsOwner runs commands that have to fail and say that everything is as before.
-func failsAsOwner(t *testing.T, why, commands, says string) {
+// failsAsOwner runs a command that has to fail and say that everything is as before.
+func failsAsOwner(t *testing.T, why, command, says string) {
 	t.Helper()
-	out, err := pasted(t, commands)
-	if err == nil || !strings.Contains(out, "This did not work, so ") || !strings.Contains(out, says) {
+	out, err := pasted(t, command)
+	if err == nil || !strings.Contains(out, "Nothing was changed") && !strings.Contains(out, "Everything was taken back") || !strings.Contains(out, says) {
 		t.Errorf("%s: %v", why, err)
 	}
 }
 
-// pasted runs commands as somebody does who pastes them, with a umask that hides new files.
-func pasted(t *testing.T, commands string) (string, error) {
+// pasted runs a command as somebody does who pastes it, with a umask that hides new files.
+func pasted(t *testing.T, command string) (string, error) {
 	t.Helper()
 	cmd := exec.Command("/usr/bin/sudo", "-i", "-u", owner, "/bin/bash", "-s")
-	cmd.Stdin = strings.NewReader("umask 077\n" + commands + "\n")
+	cmd.Stdin = strings.NewReader("umask 077\n" + command + "\n")
 	out, err := cmd.CombinedOutput()
-	t.Logf("$ %s\n%s", commands, out)
+	t.Logf("$ %s\n%s", command, out)
 	return string(out), err
 }
 
-// adviceFiles has all that the commands write.
+// adviceFiles has all that the commands write but the swap.
 func adviceFiles(t *testing.T) string {
 	t.Helper()
 	var all strings.Builder
@@ -148,21 +152,22 @@ func checkSwapAdvice(t *testing.T, b *browser) {
 	}
 	output(t, "/usr/bin/fallocate", "--length", fmt.Sprint(disk()-4<<30), "/root/filler")
 	if commands := b.wantAdvised(t, "a full disk", "swap"); len(commands) > 0 {
-		t.Errorf("commands that fill the disk: %q", commands)
+		t.Errorf("a command that fills the disk: %q", commands)
 	}
-	wantPage(t, "a full disk", b.get(t, "/server"), "GB left. Make room first")
+	wantPage(t, "a full disk", b.get(t, "/server"), "GB left. The command is here once 6 GB are free.")
 	os.Remove("/root/filler")
 
 	fstab, err := os.ReadFile("/etc/fstab")
 	if err != nil {
 		t.Fatal(err)
 	}
-	commands := b.wantAdvised(t, "no swap", "swap")["swap"]
+	command := b.wantAdvised(t, "no swap", "swap")["swap"]
 	wantPage(t, "dashboard", b.get(t, "/"), "1 recommendation")
-	checkSwapFailures(t, commands, disk)
+	checkSwapFailures(t, command, disk)
 
 	// What an attempt has left that was cut off, and a last line of fstab without an end.
 	output(t, "/usr/bin/truncate", "--size=100M", "/swapfile")
+	output(t, "/usr/bin/chmod", "600", "/swapfile")
 	write(t, "/etc/fstab", strings.TrimRight(string(fstab), "\n"))
 
 	check := func(when string) {
@@ -182,12 +187,10 @@ func checkSwapAdvice(t *testing.T, b *browser) {
 			t.Errorf("%s: %v, %v", when, info, err)
 		}
 	}
-	asOwner(t, commands)
-	check("once")
+	asOwner(t, command)
+	check("made")
 	b.wantAdvised(t, "with swap")
 	before := adviceFiles(t)
-	asOwner(t, commands)
-	check("twice")
 	// Turned off, but still there: that needs no space, and there is less than 6 GB now.
 	output(t, "/usr/sbin/swapoff", "/swapfile")
 	inode := output(t, "/usr/bin/stat", "--format=%i", "/swapfile")
@@ -199,23 +202,25 @@ func checkSwapAdvice(t *testing.T, b *browser) {
 	// Every site could have opened this one, and go on reading it.
 	output(t, "/usr/sbin/swapoff", "/swapfile")
 	output(t, "/usr/bin/chmod", "644", "/swapfile")
-	asOwner(t, commands)
+	asOwner(t, command)
 	check("readable for everybody")
 	if now := output(t, "/usr/bin/stat", "--format=%i", "/swapfile"); now == inode {
 		t.Error("a file that others may have opened is used")
 	}
 	if after := adviceFiles(t); after != before {
-		t.Errorf("the second time has changed\n%s\nto\n%s", before, after)
+		t.Errorf("fstab was\n%s\nand is\n%s", before, after)
 	}
+	wantPage(t, "audit log", b.get(t, "/server/audit"), "server.swap")
 }
 
-// checkSwapFailures has the commands fail half way. The server has to be as before.
-func checkSwapFailures(t *testing.T, commands string, free func() uint64) {
+// checkSwapFailures has the command fail half way. The server has to be as before.
+func checkSwapFailures(t *testing.T, command string, free func() uint64) {
 	t.Helper()
 	fails := func(why, says string) {
 		t.Helper()
 		before, space := adviceFiles(t), free()
-		failsAsOwner(t, why, commands, says)
+		failsAsOwner(t, why, command, says)
+		os.Remove("/root/more")
 		if now := free(); now+64<<20 < space {
 			t.Errorf("%s: %d bytes were free, and now %d", why, space, now)
 		}
@@ -232,17 +237,22 @@ func checkSwapFailures(t *testing.T, commands string, free func() uint64) {
 		}
 	}
 	output(t, "/usr/bin/fallocate", "--length", fmt.Sprint(free()-1<<30), "/root/filler")
-	fails("the disk is full by now", "has less than 4 GB left")
+	fails("the disk is full by now", "Make room first")
+	os.Remove("/root/filler")
 	// The space goes between the look at it and mkswap, which then takes all that is left.
-	const df = "/usr/local/bin/df"
-	if err := os.WriteFile(df, []byte("#!/bin/sh\necho 9000M\n"), 0o755); err != nil {
+	const program = "/usr/sbin/mkswap"
+	if err := os.Rename(program, program+".real"); err != nil {
 		t.Fatal(err)
 	}
-	fails("the disk is full suddenly", "")
-	os.Remove(df)
-	os.Remove("/root/filler")
+	if err := os.WriteFile(program, fmt.Appendf(nil, "#!/bin/sh\nfallocate --length %d /root/more\nexec %s.real \"$@\"\n", free()-1<<30, program), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fails("the disk is full suddenly", "No space left on device")
+	if err := os.Rename(program+".real", program); err != nil {
+		t.Fatal(err)
+	}
 	output(t, "/usr/bin/chattr", "+i", "/etc/fstab")
-	fails("fstab cannot be written", "")
+	fails("fstab cannot be written", "not permitted")
 	output(t, "/usr/bin/chattr", "-i", "/etc/fstab")
 }
 
@@ -265,55 +275,53 @@ func checkPoolAdvice(t *testing.T, b *browser) {
 		}
 		return s.Database != nil && s.Database.DataMB > 300
 	})
-	commands := b.wantAdvised(t, "much data", "buffer-pool")["buffer-pool"]
-	checkPoolFailures(t, commands)
+	command := b.wantAdvised(t, "much data", "buffer-pool")["buffer-pool"]
+	if !strings.HasSuffix(command, " mariadb-memory 384M") { // a quarter of 2 GB, in steps
+		t.Fatal(command)
+	}
+	checkPoolFailures(t, command)
 	os.Remove("/run/simple-panel-mariadb.lock") // as after a start of the server
 
 	// Something needs MariaDB, such as a backup. The restart comes after that.
-	asOwner(t, commands)
-	if info, err := os.Stat("/run/simple-panel-mariadb.lock"); err != nil || info.Mode() != 0o600 {
-		t.Errorf("the lock: %v, %v", info, err)
-	}
 	busy := exec.Command("/usr/bin/flock", "--shared", "/run/simple-panel-mariadb.lock", "/usr/bin/sleep", "6")
 	if err := busy.Start(); err != nil {
 		t.Fatal(err)
 	}
 	began := time.Now()
 	time.Sleep(time.Second)
-	asOwner(t, commands)
+	asOwner(t, command)
 	if took := time.Since(began); took < 6*time.Second {
 		t.Errorf("MariaDB was restarted after %s, while something needed it", took)
 	}
 	if err := busy.Wait(); err != nil {
 		t.Error(err)
 	}
-	if got := poolMB(t); got != "384" { // a quarter of 2 GB, in steps
+	if got := poolMB(t); got != "384" {
 		t.Errorf("the pool has %s MB", got)
 	}
 	b.wantAdvised(t, "a larger pool")
-	before := adviceFiles(t)
-	for range 6 { // more often than systemd would start it
-		asOwner(t, commands)
-	}
-	if after := adviceFiles(t); after != before || poolMB(t) != "384" {
-		t.Errorf("the second time: %s MB, %s", poolMB(t), after)
-	}
 	if info, err := os.Stat(poolFile); err != nil || info.Mode() != 0o644 {
 		t.Errorf("%v, %v", info, err)
 	}
+	// More often than systemd would start it.
+	for _, size := range []string{"256M", "300M", "256M", "300M", "256M", "300M"} {
+		if out, err := pasted(t, "sudo simple-panel server mariadb-memory "+size); err != nil || poolMB(t)+"M" != size {
+			t.Errorf("%s: %v %s", size, err, out)
+		}
+	}
+	failsAsOwner(t, "too much", "sudo simple-panel server mariadb-memory 2G", "At most 1383M")
 
 	// Much more than the server should give away.
 	write(t, poolFile, "[mariadbd]\ninnodb_buffer_pool_size = 1300M\n")
 	output(t, "/usr/bin/systemctl", "restart", "mariadb.service")
-	commands = b.wantAdvised(t, "a large pool", "buffer-pool")["buffer-pool"]
-	asOwner(t, commands)
-	asOwner(t, commands)
+	asOwner(t, b.wantAdvised(t, "a large pool", "buffer-pool")["buffer-pool"])
 	b.wantAdvised(t, "a smaller pool")
 	if got := poolMB(t); got != "384" {
 		t.Errorf("the pool has %s MB", got)
 	}
 
 	// Its packages leave the file alone. They restart MariaDB as well, which systemd allows only so often.
+	before := adviceFiles(t)
 	output(t, "/usr/bin/systemctl", "reset-failed", "mariadb.service")
 	aptGet(t, "install", "--reinstall", "mariadb-server", "mariadb-common")
 	if after := adviceFiles(t); after != before || poolMB(t) != "384" {
@@ -321,9 +329,9 @@ func checkPoolAdvice(t *testing.T, b *browser) {
 	}
 }
 
-// checkPoolFailures has the commands fail half way. MariaDB has to go on as before, with or without a
+// checkPoolFailures has the command fail half way. MariaDB has to go on as before, with or without a
 // file of the owner.
-func checkPoolFailures(t *testing.T, commands string) {
+func checkPoolFailures(t *testing.T, command string) {
 	t.Helper()
 	dir := filepath.Dir(poolFile)
 	fails := func(why, says string, restarts bool) {
@@ -331,7 +339,7 @@ func checkPoolFailures(t *testing.T, commands string) {
 		started := func() string { return property(t, "mariadb.service", "ActiveEnterTimestampMonotonic") }
 		names := func() string { return output(t, "/usr/bin/ls", "-l", "--time-style=+", dir) }
 		before, pool, since, files := adviceFiles(t), poolMB(t), started(), names()
-		failsAsOwner(t, why, commands, says)
+		failsAsOwner(t, why, command, says)
 		if after := adviceFiles(t); after != before || names() != files {
 			t.Errorf("%s: %q\n%s", why, after, names())
 		}
@@ -350,6 +358,11 @@ func checkPoolFailures(t *testing.T, commands string) {
 		fails("a mistake in another file", "no_such_option", false)
 		os.Remove(mistake)
 
+		later := filepath.Join(dir, "99-mine.cnf")
+		write(t, later, "[mariadbd]\ninnodb_buffer_pool_size = 200M\n")
+		fails("another file counts more", "200M is set in "+later, false)
+		os.Remove(later)
+
 		// It passes the test, and does not start nevertheless.
 		const refuse = "/run/systemd/system/mariadb.service.d/refuse.conf"
 		if err := os.MkdirAll(filepath.Dir(refuse), 0o755); err != nil {
@@ -361,7 +374,7 @@ func checkPoolFailures(t *testing.T, commands string) {
 		}
 		write(t, refuse, "[Service]\nExecStartPre="+script+"\n")
 		output(t, "/usr/bin/systemctl", "daemon-reload")
-		fails("MariaDB does not start", "", true)
+		fails("MariaDB does not start", "MariaDB does not start with 384M", true)
 		os.Remove(refuse)
 		output(t, "/usr/bin/systemctl", "daemon-reload")
 
@@ -369,7 +382,7 @@ func checkPoolFailures(t *testing.T, commands string) {
 		output(t, "/usr/bin/mount", "-t", "tmpfs", "-o", "size=64k", "tmpfs", dir)
 		output(t, "/usr/bin/cp", "-a", "/root/conf/.", dir)
 		exec.Command("/usr/bin/dd", "if=/dev/zero", "of="+dir+"/filler", "bs=1k").Run() // until it is full
-		fails("a full disk", "", false)
+		fails("a full disk", "no space left on device", false)
 		output(t, "/usr/bin/umount", dir)
 		os.RemoveAll("/root/conf")
 	}
@@ -382,11 +395,9 @@ func checkClockAdvice(t *testing.T, b *browser) {
 	follow := func(when string) {
 		t.Helper()
 		unsynchronized(t)
-		commands := b.wantAdvised(t, when, "clock")["clock"]
+		command := b.wantAdvised(t, when, "clock")["clock"]
 		wantPage(t, "dashboard, "+when, b.get(t, "/"), "The clock of this server is not synchronized", `href="/server#advice-title"`)
-		asOwner(t, commands)
-		asOwner(t, commands)
-		waitForClock(t)
+		asOwner(t, command)
 		b.wantAdvised(t, "after: "+when)
 	}
 	output(t, "/usr/bin/timedatectl", "set-ntp", "false")
@@ -413,6 +424,12 @@ func checkClockAdvice(t *testing.T, b *browser) {
 	if state := property(t, "chrony.service", "ActiveState"); state != "active" {
 		t.Errorf("chrony is %s", state)
 	}
+	// Also if he has turned it off for good: then nothing is installed in its place.
+	output(t, "/usr/bin/systemctl", "mask", "--now", "chrony.service")
+	unsynchronized(t)
+	failsAsOwner(t, "chrony is masked", b.wantAdvised(t, "chrony is masked", "clock")["clock"], "sudo systemctl unmask chrony.service")
+	output(t, "/usr/bin/systemctl", "unmask", "chrony.service")
+	follow("chrony is not masked any more")
 }
 
 // What cannot be read is named, never in order, and does not hold up the page.

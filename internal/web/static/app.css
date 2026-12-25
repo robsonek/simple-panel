@@ -579,7 +579,7 @@ fieldset + fieldset:not([hidden]) {
 	margin-bottom: 0;
 }
 
-.advice-commands {
+.advice-command {
 	margin: 0.75rem 0 0;
 	border: 1px solid var(--tblr-border-color);
 }

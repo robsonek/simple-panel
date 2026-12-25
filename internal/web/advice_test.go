@@ -29,7 +29,7 @@ func TestAdviceOf(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		change func(*api.ServerSettings)
-		want   string // key and state of each, and "!" if it has no commands
+		want   string // key and state of each, and "!" if it has no command
 	}{
 		{"all well", func(*api.ServerSettings) {}, ""},
 
@@ -87,11 +87,11 @@ func TestAdviceOf(t *testing.T) {
 		var got []string
 		for _, a := range adviceOf(s) {
 			text := a.Key + " " + a.State
-			if a.Commands == "" {
+			if a.Command == "" {
 				text += "!"
 			}
 			got = append(got, text)
-			if a.Title == "" || !strings.HasSuffix(a.Why, ".") {
+			if a.Title == "" || !strings.HasSuffix(a.Why, ".") || strings.Count(a.Why, ". ") > 3 || strings.Contains(a.Command, "\n") {
 				t.Errorf("%s: %+v", tt.name, a)
 			}
 			if adviceTopics[a.Key] == "" {
@@ -117,8 +117,8 @@ func TestAdviceAboutMariaDBGoesOnceItIsFollowed(t *testing.T) {
 					if _, err := fmt.Sscan(size, &s.Database.PoolMB); err != nil {
 						t.Fatal(err)
 					}
-					if !strings.Contains(a.Commands, "innodb_buffer_pool_size = "+size+"M\\n") {
-						t.Fatalf("%d MB: %s", s.Database.PoolMB, a.Commands)
+					if a.Command != "sudo simple-panel server mariadb-memory "+size+"M" {
+						t.Fatalf("%d MB: %s", s.Database.PoolMB, a.Command)
 					}
 					for _, later := range []int{data / 2, data, data * 3 / 2} {
 						s.Database.DataMB = later
@@ -259,17 +259,20 @@ const allInOrder = "The settings that the panel checks are in order."
 func TestAdviceIsOnTheServerPage(t *testing.T) {
 	p := newServerPanel(t)
 	page := p.wantAdvice("all is well", nil, nil)
-	wantText(t, "all is well", page, "Recommendations", allInOrder, "Time zone Europe/Warsaw", "sudo timedatectl set-timezone Area/City && sudo systemctl restart cron")
+	wantText(t, "all is well", page, "Recommendations", allInOrder, "Time zone Europe/Warsaw ( how to change it")
 
 	p.settings.SwapMB, p.settings.Database.PoolMB = 0, 128
 	page = p.wantAdvice("two", []string{"swap", "buffer-pool"}, nil)
-	wantText(t, "two", page, "This server has no swap", "mkswap --size 2G --file $f", "innodb_buffer_pool_size = 896M", "gone for some seconds", "Copy the commands", "timedatectl list-timezones")
-	for _, text := range []string{"set-ntp", allInOrder, "hidden"} {
+	wantText(t, "two", page, "This server has no swap", "sudo simple-panel server swap", "sudo simple-panel server mariadb-memory 896M", "for some seconds, sites have no database", "Copy the command")
+	if !strings.Contains(page.body, `href="/docs/server#the-time-zone"`) {
+		t.Error("the time zone has no link to its commands")
+	}
+	for _, text := range []string{"server clock", allInOrder, "hidden"} {
 		if strings.Contains(page.text(), text) {
 			t.Errorf("the page also has %q", text)
 		}
 	}
-	for _, id := range []string{"commands-swap", "commands-buffer-pool"} {
+	for _, id := range []string{"command-swap", "command-buffer-pool"} {
 		if !strings.Contains(page.body, `data-copy="`+id+`"`) || !strings.Contains(page.body, `id="`+id+`"`) {
 			t.Errorf("nothing copies %s", id)
 		}
@@ -277,8 +280,8 @@ func TestAdviceIsOnTheServerPage(t *testing.T) {
 
 	p.settings.FreeMB = 3000
 	wantText(t, "too little space", p.wantAdvice("too little space", []string{"swap", "buffer-pool"}, nil), "has only 2.9 GB left")
-	if page := p.get("/server"); strings.Contains(page.text(), "mkswap") || strings.Contains(page.body, "commands-swap") {
-		t.Error("commands that would fill the disk")
+	if page := p.get("/server"); strings.Contains(page.text(), "server swap") || strings.Contains(page.body, "command-swap") {
+		t.Error("a command that would fill the disk")
 	}
 }
 
@@ -400,7 +403,7 @@ func TestAdviceOnTheDashboard(t *testing.T) {
 	p.settings = goodSettings()
 	p.settings.ClockSynced = false
 	page = p.get("/")
-	if wantText(t, "the clock", page, "The clock of this server is not synchronized", "Go to the server"); !strings.Contains(page.body, "alert-warning") || strings.Contains(page.text(), "is in order") || strings.Contains(page.text(), "ecommendation") {
+	if wantText(t, "the clock", page, "The clock of this server is not synchronized", "Go to the server", "sudo simple-panel server clock"); !strings.Contains(page.body, "alert-warning") || strings.Contains(page.text(), "is in order") || strings.Contains(page.text(), "ecommendation") {
 		t.Errorf("%s", page.text())
 	}
 	// It is once on the page of the server, in the card.

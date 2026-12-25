@@ -223,7 +223,7 @@ func asRoot(ctx context.Context, name string, stderr io.Writer, command func(con
 	defer context.AfterFunc(ctx, func() {
 		stop()
 		text := "\nStopping."
-		if name == "setup" || name == "backup restore" || name == "run-updates" { // the only ones that install packages
+		if name == "setup" || name == "backup restore" || name == "run-updates" || name == "server clock" { // the only ones that install packages
 			text += " A package installation that has begun is finished first."
 		}
 		fmt.Fprintln(stderr, text)

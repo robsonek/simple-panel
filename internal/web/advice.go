@@ -12,8 +12,8 @@ import (
 )
 
 // Some settings of the server are not those of the panel, but decide how well everything runs. The
-// panel says what is wrong with them and what that leads to, and has the commands that correct it. It
-// changes none of them by itself.
+// panel says what is wrong with them and what that leads to, and names the command of root that corrects
+// it. It changes none of them by itself: see ownsettings.go of the agent.
 
 // advice is about one of these settings.
 type advice struct {
@@ -22,10 +22,7 @@ type advice struct {
 
 	Title, Why string
 
-	// Commands are for somebody with sudo, to be pasted as they are. Nothing is lost if they run
-	// twice, or if the server has a part of it already, and whatever fails leaves the server as it was.
-	// They are "" if something has to be done first.
-	Commands string
+	Command string // for the server, "" if something has to be done first
 }
 
 const (
@@ -93,10 +90,9 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 
 var adviceAboutClock = advice{
 	Key: clockAdvice, State: "unsynchronized",
-	Title: "The clock of this server is not synchronized",
-	Why: "Nothing sets it by the time of the internet, so it goes wrong little by little. Once it is wrong, nobody can sign in to this panel, because the codes of the authenticator app depend on the time. Certificates seem to have expired, cron jobs run at the wrong time, and no old backup is deleted.\n" +
-		"After the commands it takes up to a minute until this goes away. If it stays, the network of the server lets no time through: that is NTP, port 123 over UDP.",
-	Commands: clockCommands,
+	Title:   "The clock of this server is not synchronized",
+	Why:     "Nothing sets it by the time of the internet, so it goes wrong little by little. Once it is wrong, nobody can sign in to this panel, and certificates seem to have expired. The command has a program set it. Nothing is interrupted.",
+	Command: "sudo simple-panel server clock",
 }
 
 // swapRoom is what has to be free on the disk, in MB, so that enough is left after the 2 GB.
@@ -105,18 +101,18 @@ const swapRoom = 3 * 2048
 func adviceAboutSwap(freeMB int, file bool) advice {
 	a := advice{
 		Key: swapAdvice, Title: "This server has no swap",
-		Why: "Swap is a part of the disk that helps out when the memory is full. Without it, the system ends a program as soon as that happens, usually the PHP of a site, and its visitors see errors.\n",
+		Why: "When its memory is full, the system ends a program, usually the PHP of a site, and visitors see errors. Swap is a part of the disk that helps out then. ",
 	}
 	switch {
 	case freeMB >= swapRoom || file:
-		a.State, a.Commands = "make", swapCommands
-		a.Why += "The commands make the file /swapfile with 2 GB, and have it used now and after every start of the server. If there is such a file already, they use that. The PHP and the cron jobs of a site get at most 512 MB of it. The sites go on meanwhile."
+		a.State, a.Command = "make", "sudo simple-panel server swap"
+		a.Why += "The command makes a file with 2 GB for it. Nothing is interrupted."
 	case freeMB < 0:
 		a.State = "unknown-room"
-		a.Why += "It would take 2 GB of the disk with /, but it is not known how much of that is free. The commands are here once it is."
+		a.Why += "It takes 2 GB of the disk with /, but it is not known how much of that is free. The command is here once it is."
 	default:
 		a.State = "no-room"
-		a.Why += fmt.Sprintf("It would take 2 GB of the disk with /, but that has only %s left. Make room first, or get a larger disk: the commands are here once 6 GB are free.", humanSize(int64(freeMB)<<20))
+		a.Why += fmt.Sprintf("It takes 2 GB of the disk with /, but that has only %s left. The command is here once 6 GB are free.", humanSize(int64(freeMB)<<20))
 	}
 	return a
 }
@@ -151,18 +147,16 @@ func adviceAboutPool(memoryMB int, db api.DatabaseMemory) (a advice, ok bool) {
 	switch {
 	case db.DataMB*2 > db.PoolMB*3 && size*4 >= db.PoolMB*5:
 		a.State, a.Title = fmt.Sprintf("%s%d", poolRaise, size), "MariaDB has too little memory for its data"
-		a.Why = fmt.Sprintf("It can keep %s of its data in the memory, but has %s. It reads the rest from the disk again and again, which makes sites slow. The commands give it %s of the %s that this server has.",
-			megabytes(db.PoolMB), megabytes(db.DataMB), megabytes(size), megabytes(memoryMB))
+		a.Why = fmt.Sprintf("It can keep %s of its data in the memory, but has %s. It reads the rest from the disk again and again, which makes sites slow. The command gives it %s and restarts it: for some seconds, sites have no database.",
+			megabytes(db.PoolMB), megabytes(db.DataMB), megabytes(size))
 	case db.PoolMB*100 > memoryMB*poolLarge && memoryMB-db.PoolMB < poolRest && db.PoolMB > size:
 		a.State, a.Title = fmt.Sprintf("%s%d", poolLower, size), "MariaDB may take too much of the memory"
-		a.Why = fmt.Sprintf("It may take %s for its data alone, and this server has %s. Then too little is left for the PHP of the sites, and the system ends some of it, so visitors see errors. The commands leave it %s, for %s of data.",
-			megabytes(db.PoolMB), megabytes(memoryMB), megabytes(size), megabytes(db.DataMB))
+		a.Why = fmt.Sprintf("It may take %s of the %s that this server has. Then too little is left for the PHP of the sites, the system ends some of it, and visitors see errors. The command leaves it %s and restarts it: for some seconds, sites have no database.",
+			megabytes(db.PoolMB), megabytes(memoryMB), megabytes(size))
 	default:
 		return advice{}, false
 	}
-	a.Why += "\nMariaDB restarts for that: all databases are gone for some seconds, and sites that need one show errors until then. If a backup or a restore is running, the restart waits for its end. Its configuration is tested before, and if it does not start with the new size, the commands put the previous one back.\n" +
-		"The file is yours: neither the panel nor an update changes it. If this advice stays, another file in that directory, with a later name, sets innodb_buffer_pool_size as well. Change it there."
-	a.Commands = fmt.Sprintf(poolCommands, size)
+	a.Command = fmt.Sprintf("sudo simple-panel server mariadb-memory %dM", size)
 	return a, true
 }
 
@@ -196,7 +190,8 @@ func (h *health) aboutSettings(hidden map[string]string) {
 		}
 		h.Advice = append(h.Advice, a)
 		if a.Key == clockAdvice { // the others can wait
-			h.warn(warning{Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Text: "Once it is wrong, nobody can sign in to this panel any more. The page Server has the commands that correct this."})
+			h.warn(warning{Kind: "warning", Path: "/server", Section: adviceSection, Title: a.Title, Command: a.Command,
+				Text: "Once it is wrong, nobody can sign in to this panel any more. To have a program set it, run on the server:"})
 		}
 	}
 }
