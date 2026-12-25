@@ -53,6 +53,10 @@ var (
 	workerDelay = 100 * time.Millisecond
 	workerGrace = 10 * time.Second
 
+	// reloadGrace is how long nginx may take until it uses what it was told to reload. If a port is
+	// taken, it tries again for two and a half seconds.
+	reloadGrace = 4 * time.Second
+
 	// statusTest is how long a test of nginx may take for the status of a site. The panel
 	// waits two seconds for that.
 	statusTest = time.Second
@@ -367,7 +371,82 @@ func (a *Agent) nginxFiles() []string {
 // reloadNginx makes nginx use a tested configuration, and starts it if it does
 // not run.
 func (a *Agent) reloadNginx(ctx context.Context) error {
-	return a.systemctl(ctx, "reload-or-restart", nginxService)
+	used, err := a.watchReload(ctx)
+	if err == nil && !used {
+		slog.Warn("it is not known whether nginx uses its new configuration", "log", nginxErrors)
+	}
+	return err
+}
+
+// nginxErrors is the log in which nginx says why it goes on as before.
+const nginxErrors = nginxLogDir + "/error.log"
+
+// watchReload is reloadNginx, and says whether nginx certainly uses the files now. A reload is only a
+// signal, and "nginx -t" does not notice everything, such as a port that something else has. nginx
+// then writes that to its log and goes on as before, so a site would still be open that somebody has
+// just closed.
+func (a *Agent) watchReload(ctx context.Context) (used bool, err error) {
+	before, err := a.nginxWorkers()
+	if err != nil {
+		return false, err
+	}
+	var from int64
+	if info, err := os.Stat(a.at(nginxErrors)); err == nil {
+		from = info.Size()
+	}
+	if err := a.systemctl(ctx, "reload-or-restart", nginxService); err != nil || len(before) == 0 {
+		return err == nil, err
+	}
+	for deadline := time.Now().Add(reloadGrace); ; {
+		// It starts new workers only after it has accepted everything.
+		now, err := a.nginxWorkers()
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(now, func(pid string) bool { return !slices.Contains(before, pid) }) {
+			return true, nil
+		}
+		refusal, final := a.nginxRefusal(from)
+		if late := !time.Now().Before(deadline); final || late && refusal != "" {
+			return false, rpc.Failed("nginx goes on with its previous configuration: "+refusal, nil)
+		} else if late {
+			return false, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(workerDelay):
+		}
+	}
+}
+
+// nginxRefusal returns why nginx has refused a configuration, from its log after this position, or
+// "". It is not final as long as nginx still tries to get a port.
+func (a *Agent) nginxRefusal(from int64) (reason string, final bool) {
+	data, err := os.ReadFile(a.at(nginxErrors))
+	if err != nil {
+		return "", false
+	}
+	if from <= int64(len(data)) { // the log was not begun anew
+		data = data[from:]
+	}
+	for line := range strings.Lines(string(data)) {
+		_, message, ok := strings.Cut(line, "[emerg] ")
+		if !ok {
+			continue
+		}
+		if _, text, ok := strings.Cut(message, ": "); ok { // after the numbers of the process
+			message = text
+		}
+		message = strings.TrimSpace(message)
+		if strings.HasPrefix(message, "still could not bind") {
+			return reason, true
+		}
+		if reason = tail(message); !strings.HasPrefix(message, "bind() to ") {
+			return reason, true
+		}
+	}
+	return reason, false
 }
 
 // ApplyNginx changes files that nginx uses besides those of the sites. change
@@ -406,7 +485,7 @@ func (a *Agent) loadNginx(ctx context.Context) error {
 	}
 	if !unit.stopped() {
 		if err := a.reloadNginx(ctx); err != nil {
-			return rpc.Failed("nginx does not reload", err)
+			return rpc.Failed("nginx does not reload: "+plain(err), err)
 		}
 		return nil
 	}
@@ -423,17 +502,32 @@ func (a *Agent) loadNginx(ctx context.Context) error {
 
 // ReloadNginx is for root, who has changed directives of his own: nginx uses the present files if
 // they are right, and goes on with those that it has read if not.
-func (a *Agent) ReloadNginx(ctx context.Context) error {
-	_, err := exclusively(a, func(ctx context.Context, _ struct{}, _ rpc.Progress) (struct{}, error) {
+func (a *Agent) ReloadNginx(ctx context.Context, p rpc.Progress) error {
+	_, err := exclusively(a, func(ctx context.Context, _ struct{}, p rpc.Progress) (struct{}, error) {
 		if err := a.testNginx(ctx); err != nil {
-			reason := plain(err)
-			if reported, ok := errors.AsType[*rpc.Error](err); ok {
-				reason = reported.Message
-			}
-			return struct{}{}, rpc.Failed(reason+"\nNothing was reloaded. nginx goes on with what it has read before, but it cannot start again until this is corrected", err)
+			return struct{}{}, rpc.Failed(plain(err)+"\nNothing was reloaded. nginx goes on with what it has read before, but it cannot start again until this is corrected", err)
 		}
-		return struct{}{}, a.loadNginx(ctx)
-	})(ctx, struct{}{}, func(string) {})
+		unit, err := a.unitState(ctx, nginxService)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if unit.stopped() {
+			if err := a.loadNginx(ctx); err != nil {
+				return struct{}{}, err
+			}
+			p("The configuration is right. nginx did not run, and was started")
+			return struct{}{}, nil
+		}
+		switch used, err := a.watchReload(ctx); {
+		case err != nil:
+			return struct{}{}, rpc.Failed("nginx does not reload: "+plain(err), err)
+		case used:
+			p("The configuration is right, and nginx uses it")
+		default:
+			p("The configuration is right, and nginx was told to use it. Whether it does is not known yet. If not, the reason is in " + nginxErrors)
+		}
+		return struct{}{}, nil
+	})(ctx, struct{}{}, p)
 	return err
 }
 

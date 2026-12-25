@@ -373,6 +373,28 @@ func TestTwoSitesTwoPHPVersions(t *testing.T) {
 	if err := os.WriteFile(custom+"/x.conf", []byte("location = /custom { return 200 \"custom\"; }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if out := mustRun(t, "nginx", "reload"); !strings.Contains(string(out), "nginx uses it") {
+		t.Errorf("nginx reload:\n%s", out)
+	}
+	// "nginx -t" does not notice that a port is taken, and nginx only says so in its log.
+	taken, err := net.Listen("tcp", "0.0.0.0:8099")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listens := "/etc/simple-panel/nginx/sites/zz-taken.conf"
+	if err := os.WriteFile(listens, []byte("server { listen 8099; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := simplePanel("nginx", "reload"); err == nil || !strings.Contains(out, "bind() to 0.0.0.0:8099 failed") {
+		t.Errorf("nginx reload with a port that is taken: %v\n%s", err, out)
+	}
+	if _, err := call[struct{}](t, api.OpSiteApply, changed); err == nil || !strings.Contains(err.Error(), "bind() to 0.0.0.0:8099 failed") {
+		t.Errorf("a change of a site that nginx does not use: %v", err)
+	}
+	taken.Close()
+	if err := os.Remove(listens); err != nil {
+		t.Fatal(err)
+	}
 	mustRun(t, "nginx", "reload")
 	eventually(t, "nginx uses the directives of root", func() bool {
 		a, err := request("http://one.test/custom", nil)

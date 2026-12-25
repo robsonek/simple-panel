@@ -24,10 +24,9 @@ func nginxCommand(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		return 2
 	}
 	return asRoot(ctx, "nginx reload", stderr, func(ctx context.Context) error {
-		if err := operations.New(sysrun.Exec{}).ReloadNginx(ctx); err != nil {
+		if err := operations.New(sysrun.Exec{}).ReloadNginx(ctx, printTo(stdout)); err != nil {
 			return reason(err)
 		}
-		fmt.Fprintln(stdout, "The configuration is right, and nginx uses it.")
 		setup.Audit(ctx, sysrun.Exec{}, stdout, "nginx.reload", "")
 		return nil
 	})

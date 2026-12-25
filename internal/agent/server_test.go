@@ -221,13 +221,84 @@ func TestPanelDomainBelongsToNoSite(t *testing.T) {
 func TestReloadNginxTestsWhatItUses(t *testing.T) {
 	s := newServer(t)
 	const test, reload = "/usr/sbin/nginx -t -q -c " + nginxConf, "/usr/bin/systemctl reload-or-restart " + nginxService
-	if err := s.ReloadNginx(t.Context()); err != nil || !slices.Contains(s.lines(), test) || !slices.Contains(s.lines(), reload) {
+	var said []string
+	p := func(line string) { said = append(said, line) }
+	if err := s.ReloadNginx(t.Context(), p); err != nil || !slices.Contains(s.lines(), test) || !slices.Contains(s.lines(), reload) {
 		t.Errorf("%v, %q", err, s.lines())
 	}
 	s.reset()
 	s.fail[test] = `nginx: [emerg] unknown directive "gzipp" in /etc/nginx/simple-panel.d/a.test/own.conf:1`
-	if err := s.ReloadNginx(t.Context()); err == nil || !strings.Contains(err.Error(), "own.conf:1") || !strings.Contains(err.Error(), "Nothing was reloaded") || slices.Contains(s.lines(), reload) {
+	if err := s.ReloadNginx(t.Context(), p); err == nil || !strings.Contains(err.Error(), "own.conf:1") || !strings.Contains(err.Error(), "Nothing was reloaded") || slices.Contains(s.lines(), reload) {
 		t.Errorf("a mistake: %v, %q", err, s.lines())
+	}
+	delete(s.fail, test)
+	s.fail["reload-or-restart"] = "Job for nginx.service failed."
+	if err := s.ReloadNginx(t.Context(), p); err == nil || !strings.Contains(err.Error(), "Job for nginx.service failed") {
+		t.Errorf("systemd refuses: %v", err)
+	}
+	// Somebody at the terminal sees why nothing happens.
+	delete(s.fail, "reload-or-restart")
+	synctest.Test(t, func(t *testing.T) {
+		release, err := s.acquire(t.Context(), changeLock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.AfterFunc(time.Minute, release)
+		said = nil
+		if err := s.ReloadNginx(t.Context(), p); err != nil || len(said) != 2 || !strings.HasPrefix(said[0], "Waiting") {
+			t.Errorf("while something else works: %v, %q", err, said)
+		}
+	})
+}
+
+// "nginx -t" calls it right if a port is taken, and the reload only sends a signal.
+func TestARefusedReloadIsNoticed(t *testing.T) {
+	oldDelay, oldGrace := workerDelay, reloadGrace
+	t.Cleanup(func() { workerDelay, reloadGrace = oldDelay, oldGrace })
+	workerDelay, reloadGrace = time.Millisecond, 50*time.Millisecond
+	const (
+		bind   = "2026/12/25 03:00:25 [emerg] 3366#3366: bind() to 0.0.0.0:8081 failed (98: Address already in use)\n"
+		taken  = bind + bind + "2026/12/25 03:00:25 [emerg] 3366#3366: still could not bind()\n"
+		zone   = "2026/12/25 03:00:30 [emerg] 3366#3366: limit_req \"a\" uses the \"$args\" key while previously it used the \"$uri\" key\n"
+		before = "2026/12/24 03:00:30 [emerg] 1#1: from yesterday\n"
+	)
+	for name, tt := range map[string]struct {
+		log     string
+		workers []string // after the reload
+		refused string
+		says    string
+	}{
+		"all is well":          {"", []string{"101", "103"}, "", "nginx uses it"},
+		"a port became free":   {bind, []string{"103"}, "", "nginx uses it"},
+		"a port is taken":      {taken, []string{"101"}, "bind() to 0.0.0.0:8081 failed (98: Address already in use)", ""},
+		"it still tries":       {bind, []string{"101"}, "bind() to 0.0.0.0:8081 failed", ""},
+		"a zone with a key":    {zone, []string{"101"}, `limit_req "a" uses the "$args" key`, ""},
+		"it says nothing":      {"", []string{"101"}, "", "Whether it does is not known yet"},
+		"only another warning": {"2026/12/25 03:00:30 [warn] 1#1: x\n", []string{"101"}, "", "Whether it does is not known yet"},
+	} {
+		s := newServer(t)
+		spec := staticSite(t, "a.test")
+		s.apply(spec)
+		s.write(nginxErrors, before)
+		s.workers("101")
+		s.before = func(line string) {
+			if strings.Contains(line, "reload-or-restart nginx") {
+				s.write(nginxErrors, s.read(nginxErrors)+tt.log)
+				s.workers(tt.workers...)
+			}
+		}
+		var said string
+		err := s.ReloadNginx(t.Context(), func(line string) { said += line })
+		if (err != nil) != (tt.refused != "") || err != nil && (!strings.Contains(err.Error(), tt.refused) || strings.Contains(err.Error(), "yesterday")) || !strings.Contains(said, tt.says) {
+			t.Errorf("%s: %v, said %q", name, err, said)
+		}
+		// The change of a site is no success either, and is taken back.
+		s.workers("101")
+		spec.Aliases = []ident.Domain{domain(t, "b.test")}
+		_, err = s.applySite(t.Context(), spec, quiet)
+		if (err != nil) != (tt.refused != "") || strings.Contains(s.read(vhostPath(spec.Domain)), "b.test") != (tt.refused == "") {
+			t.Errorf("%s: a change of a site: %v", name, err)
+		}
 	}
 }
 
