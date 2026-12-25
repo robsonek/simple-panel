@@ -407,7 +407,7 @@ func checkClockAdvice(t *testing.T, b *browser) {
 	}
 	within(t, 6*time.Minute, "the server is no longer a new one", func() bool {
 		s, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{})
-		return err == nil && !s.ClockSoon
+		return err == nil && s.ClockKnown // one answer of many can fail, and says nothing about the time
 	})
 	follow("turned off")
 	aptGet(t, "purge", "systemd-timesyncd")
