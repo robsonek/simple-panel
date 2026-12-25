@@ -68,10 +68,10 @@ Deployer stops if `current` is a directory. Make it a link, and take over the se
 mkdir -p shared
 cp current/.env shared/.env
 cp -a current/storage shared/storage
-mv current previous && ln -s previous current
+ln -s previous previous && mv --exchange -T previous current
 ```
 
-What is uploaded between the third line and the first deployment is only in `previous/storage`. Delete `previous` once the new releases work.
+The last line makes a link and has it change places with the directory in one step, so `current` is there at every moment. What is uploaded between the third line and the first deployment is only in `previous/storage`. Delete `previous` once the new releases work.
 
 ## Preparing the project
 

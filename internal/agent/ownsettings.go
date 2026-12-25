@@ -172,7 +172,13 @@ func (a *Agent) MakeSwap(ctx context.Context, p rpc.Progress) (changed bool, err
 	listed := false
 	for line := range strings.Lines(string(table.data)) {
 		fields := strings.Fields(line)
-		listed = listed || len(fields) > 0 && fields[0] == swapFile
+		if len(fields) == 0 || fields[0] != swapFile {
+			continue
+		}
+		if len(fields) < 3 || fields[2] != "swap" || len(fields) > 3 && slices.Contains(strings.Split(fields[3], ","), "noauto") {
+			return false, unchanged(nil, "%s has a line for %s with which it is not used after a restart of the server: %s\nTake that line out, and run this again", fstab, swapFile, strings.Join(fields, " "))
+		}
+		listed = true
 	}
 	if len(active) > 0 && listed {
 		p("This server uses " + swapFile + " already, also after a restart")

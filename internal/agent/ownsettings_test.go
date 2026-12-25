@@ -153,6 +153,36 @@ func TestMakeSwap(t *testing.T) {
 	}
 }
 
+// A line of somebody else decides what happens at the next start, so it has to be one for swap.
+func TestSwapNeedsALineThatIsUsedAtTheStart(t *testing.T) {
+	for line, good := range map[string]bool{
+		"/swapfile none swap sw 0 0":            true,
+		"/swapfile\tswap\tswap\tdefaults,pri=5": true,
+		"/swapfile none swap":                   true,
+		"#/swapfile none swap noauto 0 0":       true,
+		"/swapfile none swap noauto 0 0":        false,
+		"/swapfile none swap nofail,noauto":     false,
+		"/swapfile /mnt ext4 loop 0 0":          false,
+		"/swapfile":                             false,
+	} {
+		for _, active := range []bool{false, true} {
+			s := swapServer(t)
+			s.write(fstab, someFstab+"\n"+line+"\n")
+			if active {
+				s.write("/proc/swaps", noSwaps+swapFile+" file 1 0 -2\n")
+			}
+			before := s.swapState()
+			_, err := s.MakeSwap(t.Context(), quiet)
+			if good && (err != nil || !strings.Contains(s.read("/proc/swaps"), swapFile)) {
+				t.Errorf("%q, active %t: %v", line, active, err)
+			}
+			if !good && (err == nil || !strings.Contains(err.Error(), "Take that line out") || !strings.Contains(err.Error(), "Nothing was changed") || s.swapState() != before || len(s.lines()) > 0) {
+				t.Errorf("%q, active %t: %v, ran %q", line, active, err, s.lines())
+			}
+		}
+	}
+}
+
 // Whatever fails, and whenever somebody presses Ctrl-C, the server is as before.
 func TestSwapThatFailsLeavesNothingBehind(t *testing.T) {
 	for _, own := range []string{"", "0600", "0644"} { // the file that is there before

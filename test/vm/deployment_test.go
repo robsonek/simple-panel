@@ -279,7 +279,7 @@ func TestDeploymentAsDocumented(t *testing.T) {
 	allow(`restrict,command="git-upload-pack /srv/git/you/$(basename \"$SSH_ORIGINAL_COMMAND\" \"'\")" ` + key)
 
 	visitors := startTraffic("example.com", func(int) string { return "/" })
-	site(docBlock(t, "deployment.md", "sh", "ln -s previous current"))
+	site(docBlock(t, "deployment.md", "sh", "mv --exchange"))
 	if out := site("diff -r previous/storage shared/storage && diff previous/.env shared/.env && readlink current"); out != "previous\n" {
 		t.Errorf("%s", out)
 	}
