@@ -22,7 +22,8 @@ import (
 // well everything runs. The page Server recommends them, see serverSettings, and there is no operation
 // for them: whoever has got into the panel must not be able to restart MariaDB with another memory, or
 // to fill the disk. Each of them can be repeated, and says whether it has changed anything. If one
-// fails or is interrupted, the server is as it was before.
+// fails or is interrupted, the server is as it was before, except that a program for the clock which has
+// been turned on stays on.
 
 // unchanged is an error after which everything is as before.
 func unchanged(err error, format string, args ...any) error {
@@ -106,10 +107,18 @@ func (a *Agent) SetClock(ctx context.Context, p rpc.Progress) (changed bool, err
 		if err != nil {
 			return false, err
 		}
-		if err := a.install(ctx, run, p, "systemd-timesyncd"); err != nil {
-			return false, unchanged(err, "systemd-timesyncd cannot be installed: %s", why(err))
+		// dpkg may have begun already, so nothing is said about what is there now.
+		again := func() error {
+			return rpc.Failed("interrupted. systemd-timesyncd may be installed already. Run this again to go on", ctx.Err())
 		}
-		if err := turnedOn(); err != nil {
+		if err := a.install(ctx, run, p, "systemd-timesyncd"); ctx.Err() != nil {
+			return err == nil, again()
+		} else if err != nil {
+			return false, rpc.Failed("systemd-timesyncd cannot be installed: "+why(err), err)
+		}
+		if err := turnedOn(); ctx.Err() != nil {
+			return true, again()
+		} else if err != nil {
 			return true, rpc.Failed("systemd-timesyncd was installed, but cannot be turned on: "+why(err), err)
 		}
 	}
@@ -131,8 +140,10 @@ func (a *Agent) SetClock(ctx context.Context, p rpc.Progress) (changed bool, err
 }
 
 const (
-	swapFile    = "/swapfile"
-	swapAside   = swapFile + ".old"
+	swapFile = "/swapfile"
+	// swapAside is where one that cannot be used waits until the new one is in use. The name is that of
+	// this command alone, so whatever is there is left from one that was killed.
+	swapAside   = swapFile + ".simple-panel-old"
 	swapFree    = 4 << 30 // what has to be free on the disk before the file is made
 	fstab       = "/etc/fstab"
 	mkswap      = "/usr/sbin/mkswap"
@@ -183,8 +194,10 @@ func (a *Agent) MakeSwap(ctx context.Context, p rpc.Progress) (changed bool, err
 			return false, s.failed(ctx, err, "%v", err)
 		}
 	}
-	if err := os.Remove(a.at(swapAside)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		p("Warning: the file that was there before could not be deleted: " + err.Error())
+	if err := os.Remove(a.at(swapAside)); err == nil {
+		p("The previous " + swapFile + " was deleted")
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		p("Warning: the previous " + swapFile + " is now " + swapAside + ", and could not be deleted: " + err.Error())
 	}
 	p("This server has swap now, in " + swapFile)
 	return true, nil
@@ -209,7 +222,8 @@ func (a *Agent) activeSwap() (names []string, err error) {
 // made anew.
 func (a *Agent) useSwapFile(ctx context.Context, s *steps, p rpc.Progress) error {
 	turnOn := func() error {
-		if _, err := a.run.Run(ctx, sysrun.Cmd{Path: swapon, Args: []string{swapFile}}); err != nil {
+		// Without Ctrl-C: whoever kills it does not know whether the kernel uses the file.
+		if _, err := a.run.Run(context.WithoutCancel(ctx), sysrun.Cmd{Path: swapon, Args: []string{swapFile}}); err != nil {
 			return withStderr(err)
 		}
 		s.done(func(ctx context.Context) error {
@@ -229,9 +243,9 @@ func (a *Agent) useSwapFile(ctx context.Context, s *steps, p rpc.Progress) error
 		if err == nil || ctx.Err() != nil {
 			return err
 		}
-		p("It cannot be used, so another one is made: " + why(err))
+		p("It cannot be used, so another one is made, and this one is deleted afterwards: " + why(err))
 	default:
-		p(swapFile + " is there already, but others than root could have opened it, so another one is made")
+		p(swapFile + " is there already, but others than root could have opened it, so another one is made, and this one is deleted afterwards")
 	}
 
 	free, _, spaceErr := a.space(a.at("/"))
@@ -319,15 +333,18 @@ func (a *Agent) SetDatabaseMemory(ctx context.Context, sizeMB int, p rpc.Progres
 	}
 	asking, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
-	before, unknown := a.databaseMemory(asking)
-	if before == nil {
+	numbers, unknown := a.askDatabaseMemory(asking)
+	if unknown != "" {
 		return false, unchanged(nil, "MariaDB has to run for this. %s", strings.TrimSuffix(unknown, "."))
 	}
-	data, err := a.databaseMemoryFile(size)
+	has := func(present file, data string) bool {
+		return string(present.data) == data && numbers.poolMB() == sizeMB
+	}
+	present, data, err := a.databaseMemoryFile(size)
 	if err != nil {
 		return false, unchanged(err, "%v", err)
 	}
-	if present, err := os.ReadFile(a.at(databaseMemoryConf)); err == nil && string(present) == data && before.PoolMB == sizeMB {
+	if has(present, data) {
 		p("MariaDB has " + size + " already")
 		return false, nil
 	}
@@ -337,6 +354,10 @@ func (a *Agent) SetDatabaseMemory(ctx context.Context, sizeMB int, p rpc.Progres
 		return false, unchanged(err, "%s", why(err))
 	}
 	defer release()
+	// That can have taken hours, and somebody may have changed the file since then.
+	if present, data, err = a.databaseMemoryFile(size); err != nil {
+		return false, unchanged(err, "%v", err)
+	}
 	s := &steps{}
 	restarted := false
 	s.done(func(ctx context.Context) error { // after the file is back
@@ -349,8 +370,7 @@ func (a *Agent) SetDatabaseMemory(ctx context.Context, sizeMB int, p rpc.Progres
 	p("Writing " + databaseMemoryConf)
 	var txn sysrun.Txn
 	s.done(func(context.Context) error { return txn.Rollback() })
-	uid, gid := a.owner(0, 0)
-	if err := txn.WriteOwned(a.at(databaseMemoryConf), []byte(data), 0o644, uid, gid); err != nil {
+	if err := txn.WriteOwned(present.path, []byte(data), present.mode, present.uid, present.gid); err != nil {
 		return false, s.failed(ctx, err, "%v", err)
 	}
 	// A mistake in another file, which is there since long ago, would only show now.
@@ -372,37 +392,63 @@ func (a *Agent) SetDatabaseMemory(ctx context.Context, sizeMB int, p rpc.Progres
 	return true, nil
 }
 
-// databaseMemoryFile returns what databaseMemoryConf has to be. Whatever else somebody has written there
-// stays.
-func (a *Agent) databaseMemoryFile(size string) (string, error) {
+// databaseMemoryFile returns databaseMemoryConf as it is, or as it would be made, and what has to be in
+// it. Whatever else somebody has written there stays.
+func (a *Agent) databaseMemoryFile(size string) (present file, data string, err error) {
 	setting := "innodb_buffer_pool_size = " + size
-	present, err := os.ReadFile(a.at(databaseMemoryConf))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", err
+	present, err = readFile(a.at(databaseMemoryConf))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		uid, gid := a.owner(0, 0)
+		present = file{path: a.at(databaseMemoryConf), mode: 0o644, uid: uid, gid: gid}
+	case err != nil:
+		return present, "", err
+	case present.mode&0o004 == 0: // the test of the configuration runs as nobody
+		return present, "", errors.New(databaseMemoryConf + " cannot be read by everybody, so it cannot be tested what MariaDB would take from it. If it holds no secret, run this first: sudo chmod 644 " + databaseMemoryConf)
 	}
-	if text := string(present); poolSetting.MatchString(text) {
-		return poolSetting.ReplaceAllLiteralString(text, setting), nil
-	} else if strings.TrimSpace(text) != "" {
-		return strings.TrimRight(text, "\n") + "\n[mariadbd]\n" + setting + "\n", nil
+	text := string(present.data)
+	switch {
+	case poolSetting.MatchString(text):
+		data = poolSetting.ReplaceAllLiteralString(text, setting)
+	case strings.TrimSpace(text) != "":
+		data = strings.TrimRight(text, "\n") + "\n[mariadbd]\n" + setting + "\n"
+	default:
+		data = databaseMemoryIntro + "[mariadbd]\n" + setting + "\n"
 	}
-	return databaseMemoryIntro + "[mariadbd]\n" + setting + "\n", nil
+	return present, data, nil
 }
 
 // waitForMariaDB waits until nothing needs MariaDB, for as long as somebody has the patience.
 func (a *Agent) waitForMariaDB(ctx context.Context, p rpc.Progress) (release func(), err error) {
-	for _, path := range packageLocks {
-		if locked, err := a.locked(path); err != nil {
-			return nil, err
-		} else if locked {
-			return nil, errors.New("packages are being installed or removed right now, which can restart MariaDB as well. Run this again once that has ended")
-		}
+	if err := a.noPackageWork(); err != nil {
+		return nil, err
 	}
 	release, what, err := a.holdMariaDB(ctx)
-	if err != nil || what == "" {
-		return release, err
+	if err == nil && what != "" {
+		p("Waiting for MariaDB, because " + what + ". Ctrl-C ends the wait")
+		release, err = a.acquire(ctx, databaseLock)
 	}
-	p("Waiting for MariaDB, because " + what + ". Ctrl-C ends the wait")
-	return a.acquire(ctx, databaseLock)
+	if err != nil {
+		return nil, err
+	}
+	// The daily updates do not know this lock, and can have begun during the wait.
+	if err := a.noPackageWork(); err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+// noPackageWork is an error while packages are installed or removed.
+func (a *Agent) noPackageWork() error {
+	for _, path := range packageLocks {
+		if locked, err := a.locked(path); err != nil {
+			return err
+		} else if locked {
+			return errors.New("packages are being installed or removed right now, which can restart MariaDB as well. Run this again once that has ended")
+		}
+	}
+	return nil
 }
 
 // otherPoolSize says where another size of the pool is set that counts more than ours, or returns "".

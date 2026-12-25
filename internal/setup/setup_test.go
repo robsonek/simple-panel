@@ -436,8 +436,6 @@ func TestStockPHPServiceIsMaskedBeforeTheInstallation(t *testing.T) {
 	}
 }
 
-// Version 0.1.0 has installed PHP 8.4, and this one begins with a later one. A server from then keeps
-// what it has, or what the owner has made of it, and nobody reads that another one is installed.
 // The PHP of the package reports its version as soon as it starts, and the repositories have
 // other packages that the first steps can bring.
 func TestPHPReportsNothingFromTheFirstPackageOn(t *testing.T) {
@@ -491,6 +489,8 @@ func TestPHPReportsNothingFromTheFirstPackageOn(t *testing.T) {
 	}
 }
 
+// Version 0.1.0 has installed PHP 8.4, and this one begins with a later one. A server from then keeps
+// what it has, or what the owner has made of it, and nobody reads that another one is installed.
 func TestALaterSetupInstallsNoOtherPHP(t *testing.T) {
 	for name, versions := range map[string][]string{"8.4 only": {"8.4"}, "others": {"8.2", "8.6"}, "none": nil} {
 		h := newHost(t)

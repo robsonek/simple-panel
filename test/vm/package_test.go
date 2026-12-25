@@ -466,6 +466,9 @@ func activations(t *testing.T) map[string]string {
 	started := map[string]string{}
 	for line := range strings.Lines(list) {
 		unit := strings.Fields(line)[0]
+		if unit == "systemd-timedated.service" { // the agent asks it for the clock, and it ends by itself
+			continue
+		}
 		started[unit] = property(t, unit, "ActiveEnterTimestampMonotonic")
 	}
 	return started
@@ -894,8 +897,10 @@ func TestPackageReboot(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Nobody else can hold the lock of the backups.
-	if info, err := os.Stat("/run/simple-panel-mariadb.lock"); err != nil || info.Mode() != 0o600 {
-		t.Errorf("the lock for MariaDB: %v, %v", info, err)
+	for _, lock := range []string{"mariadb", "backup-local", "backup-remote"} {
+		if info, err := os.Stat("/run/simple-panel-" + lock + ".lock"); err != nil || info.Mode() != 0o600 {
+			t.Errorf("the lock %s: %v, %v", lock, info, err)
+		}
 	}
 	for _, unit := range panelUnits {
 		waitActive(t, unit)

@@ -26,7 +26,7 @@ These change settings of the server that the page Server recommends:
                   2G, and restarts it: for some seconds, sites have no database
 
 You can run each of them again at any time. If one fails or you press Ctrl-C, it
-takes back what it has done.`
+takes back what it has done. Only a program for the clock stays on.`
 
 // serverCommand is for settings of the server that the panel only recommends.
 func serverCommand(ctx context.Context, args []string, stdout, stderr io.Writer) int {

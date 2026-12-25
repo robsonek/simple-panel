@@ -562,7 +562,7 @@ func checkPlainDeployment(t *testing.T, dev developer, server string) {
 
 	lines := strings.SplitAfter(docBlock(t, "deployment.md", "php", "recipe/laravel.php"), "\n")
 	lines = slices.DeleteFunc(lines, func(line string) bool { return strings.Contains(line, "artisan") })
-	recipe := regexp.MustCompile(`(?s)desc\('Builds.*?after\('deploy:vendors', 'build'\);\n`).ReplaceAllString(strings.Join(lines, ""), "")
+	recipe := regexp.MustCompile(`(?s)desc\('Builds.*?after\('deploy:update_code', 'build'\);\n`).ReplaceAllString(strings.Join(lines, ""), "")
 	recipe = strings.NewReplacer("recipe/laravel.php", "recipe/common.php", "example.com", "plain.example.com", "sp_example_com_0123ab", spec.User.String(), "you/shop.git", "you/plain.git",
 		"github.com", server).Replace(recipe) + docBlock(t, "deployment.md", "php", "shared_files")
 	if strings.Contains(recipe, "build") {

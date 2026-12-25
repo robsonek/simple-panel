@@ -16,12 +16,14 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 const (
 	someFstab = "UUID=1 / ext4 rw 0 1\n# mine\nUUID=2 /boot vfat rw 0 2" // without an end of the last line
 	noSwaps   = "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n"
 	inFstab   = "/swapfile none swap nofail 0 0\n"
+	notOurs   = "/swapfile.old"
 )
 
 // told collects what a command says.
@@ -36,6 +38,7 @@ func swapServer(t *testing.T) *server {
 	s := newServer(t)
 	s.write("/proc/swaps", noSwaps)
 	s.write(fstab, someFstab)
+	s.write(notOurs, "of somebody else")
 	if err := os.Chmod(s.at(fstab), 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +67,7 @@ func swapServer(t *testing.T) *server {
 // disk returns what MakeSwap can change.
 func (s *server) swapState() string {
 	var b strings.Builder
-	for _, path := range []string{"/proc/swaps", fstab, swapFile, swapAside} {
+	for _, path := range []string{"/proc/swaps", fstab, swapFile, swapAside, notOurs} {
 		if !s.has(path) {
 			continue
 		}
@@ -119,7 +122,10 @@ func TestMakeSwap(t *testing.T) {
 		if got := s.read(fstab); got != someFstab+"\n"+inFstab {
 			t.Errorf("%s: fstab %q", name, got)
 		}
-		if got := s.read(swapFile); got != tt.content || s.has(swapAside) || s.mode(swapFile) != 0o600 || s.mode(fstab) != 0o640 {
+		if deleted := strings.Contains(out.text(), "The previous /swapfile was deleted"); deleted != strings.Contains(out.text(), "is deleted afterwards") {
+			t.Errorf("%s: what became of the previous file?\n%s", name, out.text())
+		}
+		if got := s.read(swapFile); got != tt.content || s.has(swapAside) || s.read(notOurs) != "of somebody else" || s.mode(swapFile) != 0o600 || s.mode(fstab) != 0o640 {
 			t.Errorf("%s: %s", name, s.swapState())
 		}
 		// Once more.
@@ -187,6 +193,11 @@ func TestSwapThatFailsLeavesNothingBehind(t *testing.T) {
 			}
 			ctx, stop := context.WithCancel(t.Context())
 			tt.change(s, stop)
+			s.context = func(ctx context.Context, c sysrun.Cmd) {
+				if c.Path == swapon && ctx.Done() != nil {
+					t.Errorf("%s: Ctrl-C can kill swapon, and nobody knows then whether the file is used", name)
+				}
+			}
 			before := s.swapState()
 			changed, err := s.MakeSwap(ctx, quiet)
 			stop()
@@ -288,7 +299,15 @@ func TestDatabaseMemoryThatFailsLeavesMariaDBAsItWas(t *testing.T) {
 				}
 			}, "permission denied", 0},
 			"packages are installed": {func(s *server, _ context.CancelFunc) { s.held[packageLocks[0]] = true }, "packages are being installed", 0},
-			"it does not start":      {func(s *server, _ context.CancelFunc) { s.fail[restart], s.failOnce = "Job failed", true }, "MariaDB does not start with 896M. What it says about that", 2},
+			"nobody can test the file": {func(s *server, _ context.CancelFunc) {
+				if own == "" {
+					s.write(databaseMemoryConf, own)
+				}
+				if err := os.Chmod(s.at(databaseMemoryConf), 0o640); err != nil {
+					t.Fatal(err)
+				}
+			}, "cannot be read by everybody", 0},
+			"it does not start": {func(s *server, _ context.CancelFunc) { s.fail[restart], s.failOnce = "Job failed", true }, "MariaDB does not start with 896M. What it says about that", 2},
 			"Ctrl-C while it restarts": {func(s *server, stop context.CancelFunc) {
 				s.before = func(line string) {
 					if line == restart {
@@ -321,7 +340,7 @@ func TestDatabaseMemoryThatFailsLeavesMariaDBAsItWas(t *testing.T) {
 			if err == nil || changed || !strings.Contains(err.Error(), tt.says) || !strings.Contains(err.Error(), "Nothing was changed") && !strings.Contains(err.Error(), "Everything was taken back") {
 				t.Errorf("%s: %t, %v", name, changed, err)
 			}
-			if data, err := os.ReadFile(s.at(databaseMemoryConf)); string(data) != own || own == "" && !errors.Is(err, fs.ErrNotExist) {
+			if data, err := os.ReadFile(s.at(databaseMemoryConf)); string(data) != own || own == "" && !errors.Is(err, fs.ErrNotExist) && !strings.HasPrefix(name, "nobody can") {
 				t.Errorf("%s: the file is %q, %v", name, data, err)
 			}
 			if len(atRestart) != tt.restarts || tt.restarts > 0 && atRestart[1] != own {
@@ -366,6 +385,46 @@ func TestDatabaseMemoryWaitsForABackup(t *testing.T) {
 	}
 }
 
+// A wait can take hours. What was right before it may be wrong then.
+func TestDatabaseMemoryLooksAgainAfterAWait(t *testing.T) {
+	const added = "[mariadbd]\nsort_buffer_size = 4M\n"
+	restart := systemctl + " restart " + mariadbService
+	waits := func(meanwhile func(s *server)) (s *server, changed bool, err error) {
+		s = memoryServer(t)
+		release, err := s.acquireAs(t.Context(), databaseLock, syscall.LOCK_SH)
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed, err = s.SetDatabaseMemory(t.Context(), 896, func(line string) {
+			if strings.HasPrefix(line, "Waiting for MariaDB, because ") {
+				meanwhile(s)
+				release()
+			}
+		})
+		return s, changed, err
+	}
+	s, changed, err := waits(func(s *server) { s.write(databaseMemoryConf, added) })
+	if want := added + "[mariadbd]\ninnodb_buffer_pool_size = 896M\n"; err != nil || !changed || s.read(databaseMemoryConf) != want {
+		t.Errorf("somebody has written the file: %t, %v\n%s", changed, err, s.read(databaseMemoryConf))
+	}
+	s, changed, err = waits(func(s *server) { s.held[packageLocks[1]] = true })
+	if err == nil || changed || !strings.Contains(err.Error(), "packages are being installed") || !strings.Contains(err.Error(), "Nothing was changed") || s.has(databaseMemoryConf) || slices.Contains(s.lines(), restart) {
+		t.Errorf("updates have begun: %t, %v, ran %q", changed, err, s.lines())
+	}
+	if held, err := s.isHeld(databaseLock); err != nil || held {
+		t.Errorf("the lock is still held: %v", err)
+	}
+}
+
+// The size can also be set if MariaDB does not record how much data it has.
+func TestDatabaseMemoryNeedsNoStatistics(t *testing.T) {
+	s := memoryServer(t)
+	s.mariadb = func(string) (string, error) { return "134217728\t0\t0\n", nil }
+	if changed, err := s.SetDatabaseMemory(t.Context(), 896, quiet); err != nil || !changed {
+		t.Errorf("%t, %v", changed, err)
+	}
+}
+
 func TestSetClock(t *testing.T) {
 	const setNTP = timedatectl + " set-ntp true"
 	type result struct {
@@ -389,7 +448,7 @@ func TestSetClock(t *testing.T) {
 			s.Agent.install = func(context.Context, apt.Runner, rpc.Progress, ...string) error {
 				return errors.New("it would remove chrony")
 			}
-		}, result{err: "it would remove chrony\nNothing was changed"}, ""},
+		}, result{err: "systemd-timesyncd cannot be installed: it would remove chrony"}, ""},
 		"chrony is masked": {func(s *server) {
 			s.fail["set-ntp"] = "NTP not supported"
 			s.write(packagedUnitDir+"/chrony.service", "")
@@ -429,6 +488,28 @@ func TestSetClock(t *testing.T) {
 				t.Errorf("%s: ran %q", name, lines)
 			}
 		})
+	}
+}
+
+func TestInterruptedClockSaysHowToGoOn(t *testing.T) {
+	for name, during := range map[string]string{"the installation": "", "turning it on": timedatectl + " set-ntp true"} {
+		s := newServer(t)
+		s.synchronized = "no"
+		s.fail["set-ntp"] = "NTP not supported"
+		ctx, stop := context.WithCancel(t.Context())
+		s.Agent.install = func(ctx context.Context, _ apt.Runner, _ rpc.Progress, _ ...string) error {
+			if during == "" {
+				stop()
+				return ctx.Err()
+			}
+			s.after(during, stop)
+			return nil
+		}
+		changed, err := s.SetClock(ctx, quiet)
+		stop()
+		if err == nil || changed != (during != "") || !strings.Contains(err.Error(), "interrupted. ") || strings.Contains(err.Error(), "context canceled") || strings.Contains(err.Error(), "Nothing was changed") {
+			t.Errorf("%s: %t, %v", name, changed, err)
+		}
 	}
 }
 

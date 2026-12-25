@@ -161,7 +161,7 @@ task('build', function () {
     runLocally('npm run build');
     upload('public/build/', '{{release_path}}/public/build/');
 });
-after('deploy:vendors', 'build');
+after('deploy:update_code', 'build');
 
 // Workers of the queue end after their present job. The cron job starts new ones.
 after('deploy:symlink', 'artisan:queue:restart');
@@ -190,7 +190,7 @@ After the first deployment, add the cron jobs for the [scheduler and the queue](
 
 ### For another project
 
-Replace `recipe/laravel.php` with `recipe/composer.php`, or with `recipe/common.php` if the project has no `composer.json`. Remove the three lines with `artisan`, and `build` if you do not need it. Then name the files and directories that have to survive a deployment, for example:
+Replace `recipe/laravel.php` with `recipe/composer.php`, or with `recipe/common.php` if the server does not have to install anything with Composer. Remove the three lines with `artisan`, and `build` if you do not need it. Then name the files and directories that have to survive a deployment, for example:
 
 ```php
 set('shared_files', ['config.php']);

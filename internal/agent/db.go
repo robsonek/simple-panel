@@ -445,9 +445,28 @@ func (a *Agent) raiseConnections(ctx context.Context) error {
 // information_schema: that has to open every table, which takes seconds on a server with thousands of
 // them, and waits for whoever has locked one.
 func (a *Agent) databaseMemory(ctx context.Context) (memory *api.DatabaseMemory, unknown string) {
+	numbers, unknown := a.askDatabaseMemory(ctx)
+	if unknown != "" {
+		return nil, unknown
+	}
+	if numbers[1] == 0 {
+		return nil, "MariaDB does not record how much data it has, because innodb_stats_persistent is turned off."
+	}
+	return &api.DatabaseMemory{PoolMB: numbers.poolMB(), DataMB: int((numbers[2] + megabyte - 1) / megabyte)}, ""
+}
+
+const megabyte = 1 << 20
+
+// databaseNumbers are the size of the buffer pool, whether MariaDB records how much data it has, and
+// how much that is, all in bytes.
+type databaseNumbers [3]uint64
+
+func (n databaseNumbers) poolMB() int { return int(n[0] / megabyte) }
+
+// askDatabaseMemory asks MariaDB for them. If it does not get them, unknown says why.
+func (a *Agent) askDatabaseMemory(ctx context.Context) (numbers databaseNumbers, unknown string) {
 	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT @@GLOBAL.innodb_buffer_pool_size, @@GLOBAL.innodb_stats_persistent, "+
 		"(SELECT COALESCE(SUM(stat_value), 0) FROM mysql.innodb_index_stats WHERE stat_name = 'size') * @@GLOBAL.innodb_page_size")
-	var numbers [3]uint64
 	if fields := strings.Fields(out); err == nil && len(fields) == len(numbers) {
 		for i, field := range fields {
 			numbers[i], err = strconv.ParseUint(field, 10, 63)
@@ -458,21 +477,17 @@ func (a *Agent) databaseMemory(ctx context.Context) (memory *api.DatabaseMemory,
 	} else if err == nil {
 		err = fmt.Errorf("MariaDB has answered with %d values", len(fields))
 	}
-	switch {
-	case err == nil && numbers[1] == 0:
-		return nil, "MariaDB does not record how much data it has, because innodb_stats_persistent is turned off."
-	case err == nil:
-		const megabyte = 1 << 20
-		return &api.DatabaseMemory{PoolMB: int(numbers[0] / megabyte), DataMB: int((numbers[2] + megabyte - 1) / megabyte)}, ""
+	if err == nil {
+		return numbers, ""
 	}
 	slog.Warn("cannot ask MariaDB for its memory", "error", err)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return nil, "MariaDB did not answer in time."
+		return numbers, "MariaDB did not answer in time."
 	case strings.Contains(err.Error(), "ERROR 2002 "):
-		return nil, "MariaDB does not answer. It may not be running."
+		return numbers, "MariaDB does not answer. It may not be running."
 	}
-	return nil, "MariaDB does not say how much data it has. The reason is in the log of the agent."
+	return numbers, "MariaDB does not say how much data it has. The reason is in the log of the agent."
 }
 
 // checkSite refuses to give anything to a site that is not on this server or is
