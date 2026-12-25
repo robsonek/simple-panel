@@ -8,6 +8,7 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 
 - **Sites:** PHP (with settings that suit WordPress or Laravel), static files or a reverse proxy, with aliases, redirects, HTTP/3, a password for visitors, blocked addresses, and a switch that lets only Cloudflare connect.
 - **PHP:** several versions side by side, one chosen for each site, with its own limits.
+- **Deployments** without an interruption, for example with Deployer: a site reloads its own PHP, and lets running requests end.
 - **Certificates:** from Let's Encrypt, ordered and renewed automatically, or your own.
 - **Databases:** MariaDB, with databases and users that belong to a site.
 - **Cron jobs** with their last output, **SSH and SFTP** for each site, with keys and never with a password, and **logs** of nginx, PHP and cron.

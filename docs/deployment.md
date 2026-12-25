@@ -1,0 +1,210 @@
+# Deployments
+
+A deployment brings a new version of your project to the server. This page shows how to do that with one command and without an interruption for visitors. It uses [Deployer](https://deployer.org), a free program that runs on your computer, and works for every PHP project. A [complete example for Laravel](#a-complete-example-for-laravel) is at the end. Replace `example.com` with your domain.
+
+Deployer puts each version, called a release, into a directory of its own. `current` is a link to the one that visitors see:
+
+```text
+/var/www/example.com/
+    current -> releases/2
+    releases/1
+    releases/2
+    shared/
+```
+
+What has to survive a deployment, such as the settings and the uploads, is in `shared`. If a deployment fails halfway, visitors go on seeing the release from before.
+
+## Preparing the site
+
+1. **The site.** [Add it](sites.md#adding-a-site), and choose what it is. For Laravel, leave the public directory at `current/public`. For another project, enter `current` and behind it the directory that visitors may see, for example `current/public` or `current/web`. If the site exists, change that on the tab **Settings**.
+
+2. **Your key.** On the tab **SSH**, add your public SSH key, and log in once with the command that the page then shows. All commands of the next steps are for this session.
+
+3. **A key for the repository.** The server gets the code of a private repository by itself, and needs a key for that. Make one, press Enter at each question, and show its public half:
+
+   ```sh
+   ssh-keygen -t ed25519
+   cat ~/.ssh/id_ed25519.pub
+   ```
+
+   Add this line to the repository as a deploy key that can only read. At GitHub, that is under "Settings" and "Deploy keys", without "Allow write access". Whoever breaks into the site can read the repository with it, so make a key for each site, and never use your own.
+
+   Then see whether it works, with the address of your repository. The first time, this asks whether you trust the server of the repository:
+
+   ```sh
+   git ls-remote git@github.com:you/shop.git
+   ```
+
+4. **The settings of the project.** Put them into `shared` before the first deployment. For Laravel that is the file `.env`. Otherwise Deployer takes `.env.example`, which has the debug mode on, and every error shows visitors parts of your code and settings:
+
+   ```sh
+   mkdir -p shared
+   nano shared/.env
+   ```
+
+   This is enough for a new project with a database from the tab **Databases**. On your computer, `php artisan key:generate --show` prints a value for `APP_KEY`:
+
+   ```ini
+   APP_NAME=Shop
+   APP_ENV=production
+   APP_KEY=base64:...
+   APP_DEBUG=false
+   APP_URL=https://example.com
+
+   DB_CONNECTION=mariadb
+   DB_HOST=localhost
+   DB_DATABASE=the name of the database
+   DB_USERNAME=its user
+   DB_PASSWORD="its password"
+   ```
+
+   Use MariaDB and not SQLite: a database in the directory of a release stays behind with it.
+
+### If the site is in use already
+
+Deployer stops if `current` is a directory. Make it a link, and take over the settings and the uploads. These lines are for Laravel, and visitors notice nothing:
+
+```sh
+mkdir -p shared
+cp current/.env shared/.env
+cp -a current/storage shared/storage
+mv current previous && ln -s previous current
+```
+
+What is uploaded between the third line and the first deployment is only in `previous/storage`. Delete `previous` once the new releases work.
+
+## Preparing the project
+
+1. Add Deployer to the project, on your computer:
+
+   ```sh
+   composer require --dev deployer/deployer
+   ```
+
+2. Put the file `deploy.php` next to `composer.json`. Take [the example](#a-complete-example-for-laravel), and change four things in it: the address of the repository, the server, the user and the path. The server and the user are in the command on the tab **SSH**: the user is before the `@`, and the server behind it.
+
+3. The server has no Node.js. So the example builds the files for the browser on your computer, and uploads them. That needs `npm` and `rsync` there, and the file `package-lock.json` in the project, which `npm install` makes. If the project has no such files for the browser, remove the task `build` and the line with `after` below it.
+
+4. Commit all of this, and push it.
+
+## Deploying
+
+Push your changes first, because the server takes the code from the repository. Then run this in the directory of the project:
+
+```sh
+vendor/bin/dep deploy
+```
+
+The files for the browser come from your computer, so have the same version there. If the change is a risky one for the database, choose **Back up now** on the tab **Backups** of the site before.
+
+### Going back
+
+This makes the release from before the present one again, within seconds:
+
+```sh
+vendor/bin/dep rollback
+```
+
+`vendor/bin/dep releases` lists the releases. This goes back to a certain one, here to the third:
+
+```sh
+vendor/bin/dep rollback -o rollback_candidate=3
+```
+
+Going back does not undo what a deployment has changed in the database. If the old code cannot work with that, [restore the databases](backups.md#restoring-a-site) from the backup as well. What visitors have done since then is lost with that.
+
+## Why site-reload comes last
+
+`site-reload` is a command that every site with PHP has. It has the PHP of this site begin anew, and prints `PHP of this site has been reloaded.` The example runs it after each deployment and each rollback. You can also run it in an SSH session or in a cron job.
+
+PHP keeps the code of each file in its memory. Every release has new files, and those of earlier ones stay there until PHP is reloaded. After many deployments the memory is full, and the site becomes slow without any message. Visitors see the new release also without `site-reload`, but then this comes nearer each time.
+
+- **Requests that PHP is answering have up to 10 seconds to end.** New ones wait for that long. What takes longer is cut off.
+- **These requests still use the release from before.** So keep at least two releases. The example keeps five.
+- **A busy site can answer some requests with an error.** 128 requests can wait. With more than about 13 per second for PHP, that is not enough if one request needs the whole 10 seconds just then.
+- **If somebody has changed the PHP configuration of the site by hand,** running requests may be cut off at once. The tab **Overview** says whether that is so, and **Apply the settings again** ends it.
+- **It is only about PHP.** It does not clear a cache of the project, and does not end cron jobs.
+
+Without Deployer, for example if you write files over those of before with `git pull` or SFTP, you do not need it: PHP notices a changed file within seconds. If another tool makes releases, let it do what Deployer does at the end:
+
+```sh
+ln -s releases/2 next && mv -T next current && site-reload
+```
+
+## A complete example for Laravel
+
+```php
+<?php
+
+namespace Deployer;
+
+require 'recipe/laravel.php';
+
+// With PHP 8.6 on this computer, Deployer 8.0.5 would stop at the upload without this line.
+error_reporting(E_ALL & ~E_DEPRECATED);
+
+set('repository', 'git@github.com:you/shop.git');
+
+host('example.com')
+    ->set('remote_user', 'sp_example_com_0123ab')
+    ->set('deploy_path', '/var/www/example.com');
+
+// How many releases stay on the server. Never fewer than 2.
+set('keep_releases', 5);
+
+// PHP runs as the user of the site, so nobody else has to write there.
+set('writable_mode', 'chmod');
+
+desc('Builds the files for the browser on this computer, and uploads them');
+task('build', function () {
+    runLocally('npm ci');
+    runLocally('npm run build');
+    upload('public/build/', '{{release_path}}/public/build/');
+});
+after('deploy:vendors', 'build');
+
+// Workers of the queue end after their present job. The cron job starts new ones.
+after('deploy:symlink', 'artisan:queue:restart');
+after('rollback', 'artisan:queue:restart');
+
+desc('Reloads the PHP of the site');
+task('site:reload', function () {
+    run('site-reload');
+});
+after('deploy', 'site:reload');
+after('rollback', 'site:reload');
+
+// A deployment that has failed is not in the way of the next one, and a rollback leaves its release out.
+desc('Marks the release of a deployment that has failed');
+task('deploy:mark_failed', function () {
+    run('cd {{deploy_path}} && if [ -h release ]; then touch release/BAD_RELEASE; fi');
+});
+after('deploy:failed', 'deploy:mark_failed');
+after('deploy:failed', 'deploy:unlock');
+```
+
+After the first deployment, add the cron jobs for the [scheduler and the queue](laravel.md#from-an-empty-site-to-laravel).
+
+### For another project
+
+Replace `recipe/laravel.php` with `recipe/composer.php`, or with `recipe/common.php` if the project has no `composer.json`. Remove the two lines with `artisan`, and `build` if you do not need it. Then name the files and directories that have to survive a deployment, for example:
+
+```php
+set('shared_files', ['config.php']);
+set('shared_dirs', ['public/uploads']);
+```
+
+They are in `shared` under the same names. Put the files there before the first deployment, here `shared/config.php`.
+
+## If a deployment does not work
+
+A deployment that stops before the end has changed nothing for visitors, except maybe in the database. `vendor/bin/dep deploy -v` shows every command and what it says.
+
+- **"Deploy locked by":** another deployment is running, or one was cut off, for example because your computer has lost the connection. If you are sure that none is running, `vendor/bin/dep deploy:unlock` removes the lock.
+- **"There is a directory (not symlink) at":** see [If the site is in use already](#if-the-site-is-in-use-already).
+- **"Can't detect http user name":** the line with `writable_mode` is missing in `deploy.php`.
+- **"Permission denied (publickey)":** if `git` says it, the repository does not know the key of the site. Try the command with `git ls-remote` from above. Otherwise your own key is not on the tab **SSH**.
+- **A warning about `unzip`:** it does no harm.
+- **Only `site:reload` has failed:** the new release is there already. The message says why, and `vendor/bin/dep site:reload` tries it again.
+- **A change in `shared/.env` has no effect:** the deployment keeps a copy of the settings in the release. Run `php current/artisan config:cache`.
+- **Visitors get an error since the deployment:** go back with `vendor/bin/dep rollback`, and look at the tab **Logs**.

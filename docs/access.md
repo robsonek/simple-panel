@@ -156,7 +156,7 @@ sudo simple-panel telemetry allow
 sudo simple-panel telemetry block
 ```
 
-The first command says how it is, the second one allows the reports, and the third one ends that. PHP takes a change up at its next start or reload. To have that at once, restart the PHP of a site on the page **Server** under **Services**.
+The first command says how it is, the second one allows the reports, and the third one ends that. PHP takes a change up at its next start or reload. To have that at once, run `site-reload` in an SSH session of each site, or restart its PHP on the page **Server** under **Services**.
 
 - **Some providers write `/etc/hosts` again at every start of the server.** The panel puts the line back when it starts, a few minutes later and then every six hours. PHP that starts before that can send a report.
 - **If you have a line of your own for `telemetry.sury.org`,** it stays as it is and decides, and the panel adds none.

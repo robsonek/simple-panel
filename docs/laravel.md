@@ -2,9 +2,9 @@
 
 The panel prepares a site for Laravel, but does not install it. These are the steps from an empty site to one that works. Replace `example.com` with your domain.
 
-Point the DNS of the domain to the server first. The site then gets its certificate from Let's Encrypt by itself. Until then, browsers warn about the one that the server has made.
+This is the short way, in which you change the project directly on the server. For a project that you work on, use [Deployments](deployment.md): one command on your computer then brings a new version to the server, without an interruption for visitors, and another one goes back. If you want that from the beginning, do steps 1 and 2 here, create the database of step 6, go on with that page, and come back for steps 7 and 8.
 
-If you want to use Deployer from the beginning, do steps 1 and 2, and then go on with [Deployer](#deployer).
+Point the DNS of the domain to the server first. The site then gets its certificate from Let's Encrypt by itself. Until then, browsers warn about the one that the server has made.
 
 ## From an empty site to Laravel
 
@@ -24,7 +24,7 @@ If you want to use Deployer from the beginning, do steps 1 and 2, and then go on
    php composer.phar create-project laravel/laravel current
    ```
 
-   For one that you have in git, with its address in place of the one here:
+   For one that you have in git, with its address in place of the one here. A private repository needs [a key of the site](deployment.md#preparing-the-site) first:
 
    ```sh
    git clone https://github.com/laravel/laravel.git current
@@ -79,11 +79,11 @@ If you want to use Deployer from the beginning, do steps 1 and 2, and then go on
    php current/artisan queue:work --stop-when-empty
    ```
 
-The panel installs no Redis server, and no program of a site runs all the time. So keep the queue in the database, and let the job above work on it.
+The panel installs no Redis server, and no program of a site can run all the time in this version. So Horizon, Octane and Reverb do not work. Keep the queue in the database, and let the job above work on it.
 
 ## A new version of the project
 
-Log in over SSH. If the project comes from git, this brings the newest version:
+Log in over SSH. If the project comes from git, this brings the newest version. Visitors see a page that says so for as long as it takes:
 
 ```sh
 cd current
@@ -91,51 +91,11 @@ php artisan down
 git pull
 php ../composer.phar install --no-dev
 php artisan migrate --force
+php artisan queue:restart
 php artisan up
 ```
 
-## Deployer
-
-[Deployer](https://deployer.org) runs on your computer, puts each version of the project into a directory of its own, and makes `current` a link to the newest one. It works with the login of the site, but needs three things.
-
-1. **The way in which it sets permissions.** Add this to `deploy.php`. Without it, the deployment stops with "Can't detect http user name":
-
-   ```php
-   set('writable_mode', 'chmod');
-   ```
-
-   The host in `deploy.php` needs the user name from the tab **SSH**, and `/var/www/example.com` as the `deploy_path`.
-
-2. **No directory with the name `current`.** Deployer stops if there is one, and the steps above make one. If the site has it, rename it. Until the first deployment has ended, visitors see an error:
-
-   ```sh
-   mv current previous
-   ```
-
-3. **The file `shared/.env`, before the first deployment.** Otherwise Deployer takes `.env.example`, which has the debug mode on, and every error shows visitors parts of your code and settings. If the site ran without Deployer before, take over its settings and uploads:
-
-   ```sh
-   mkdir -p shared
-   cp previous/.env shared/.env
-   cp -a previous/storage shared/storage
-   ```
-
-   For a new site, write the file yourself, with the lines of steps 5 and 6. It also needs an `APP_KEY`, which `php artisan key:generate --show` prints on your computer:
-
-   ```sh
-   mkdir -p shared
-   nano shared/.env
-   ```
-
-Use MariaDB and not SQLite, unless its file is in `shared`: each version has a directory of its own, and a database in it stays behind.
-
-**A private repository.** Log in over SSH as the site and run `ssh-keygen -t ed25519` there, without a passphrase. Add the content of `~/.ssh/id_ed25519.pub` to the repository as a key that can only read. Whoever breaks into the site can read the repository with it, so use a key for each site.
-
-**A deployment that has failed** can leave a lock, and the next one then stops. `dep deploy:unlock` on your computer removes it.
-
-**If the site becomes slow after many deployments,** restart its PHP on the page **Server** under **Services**. PHP keeps the code of the earlier versions in its memory until then.
-
-Once the site works, delete `previous`.
+`queue:restart` has a worker of the queue end after its present job, because it still has the old code. The cron job starts a new one. For updates without an interruption, see [Deployments](deployment.md#if-the-site-is-in-use-already).
 
 ## If something does not work
 

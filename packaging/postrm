@@ -46,13 +46,15 @@ elif getent group simple-panel >/dev/null && ! groupdel simple-panel; then
 fi
 cat <<MSG
 Deleted: the database of the panel, with its accounts and settings$user$reports.
-Kept: the files of the sites in /var/www, their nginx and PHP-FPM configuration
-and certificates in /etc/simple-panel and /etc/systemd/system, their SSH keys in
-/etc/ssh/authorized_keys.d, their logs in /var/log/simple-panel and the record of
-their users in /var/lib/simple-panel, and the backups in /var/backups/simple-panel
-with their recovery key in /etc/simple-panel/backup.
+Kept: the files of the sites in /var/www, their nginx and PHP-FPM configuration,
+their sockets for site-reload and their certificates in /etc/simple-panel and
+/etc/systemd/system, their SSH keys in /etc/ssh/authorized_keys.d, their logs in
+/var/log/simple-panel and the record of their users in /var/lib/simple-panel,
+and the backups in /var/backups/simple-panel with their recovery key in
+/etc/simple-panel/backup.
 The sites, their cron jobs and their SSH access keep working, but no results of
-jobs are recorded, and nothing is backed up any more.
+jobs are recorded, site-reload only says what root has to run instead, and
+nothing is backed up any more.
 After the next start of the system one protection is weaker: once any package
 reloads systemd, code of a site can listen on ports of this server above 1023
 that nothing else uses. The firewall still closes them.
