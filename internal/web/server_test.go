@@ -683,6 +683,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /backups/run":                       never,
 		"POST /backups/schedule":                  sometimes, // not for more backups than now
 		"POST /server/services/restart":           never,     // only what cannot lock anybody out, and it comes back
+		"POST /server/updates/look":               never,     // installs nothing
 		"POST /server/updates/install":            never,     // from the repositories of the server
 		"POST /server/updates/mode":               sometimes, // not to have them installed by themselves
 		"POST /server/reboot":                     always,

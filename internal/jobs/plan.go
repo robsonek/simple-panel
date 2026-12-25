@@ -54,6 +54,8 @@ func needs(job store.Job) []need {
 		if req.Name == api.ServiceMariaDB {
 			list = append(list, need{needDatabases, true})
 		}
+	case api.OpUpdatesLook:
+		list = append(list, need{needPackages, true})
 	case api.OpUpdatesInstall:
 		list = append(list, need{needPackages, true})
 		// Without sources, it finishes what somebody has begun, which can be anything. The

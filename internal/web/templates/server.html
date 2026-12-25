@@ -72,6 +72,7 @@
     {{with index $view.About "updates-title"}}<div>{{template "warnings" .}}</div>{{end}}
     {{if .Busy}}<p><strong>Packages are being installed or removed right now.</strong> This list is about to change.</p>{{end}}
     <p>{{if .Soon}}The server looks for updates in a few minutes, and every 6 hours after that.{{else if .Refreshed.IsZero}}The server has not looked for updates yet.{{else}}The server last looked for updates at {{template "time" .Refreshed}}. It does that every 6 hours, and before an installation.{{end}}{{if .Problems}} The last try, at {{template "time" .Tried}}, did not succeed completely, see above.{{end}}</p>
+    <form class="mb-3" method="post" action="/server/updates/look"><button class="btn">Look for updates now</button></form>
     {{if .Unknown}}
     {{- else if .Unmet -}}
     <p>What else is pending is only known once the installation below is finished.</p>

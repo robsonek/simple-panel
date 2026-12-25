@@ -106,6 +106,24 @@ func TestRestartingAService(t *testing.T) {
 	}
 }
 
+func TestLookingForUpdates(t *testing.T) {
+	p := newServerPanel(t)
+	page := p.get("/server")
+	wantText(t, "server", page, "Look for updates now")
+	res := p.panel.change(page, "/server/updates/look")
+	job, payload := p.lastJob()
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpUpdatesLook || payload != "{}" || job.Title != "Look for updates" {
+		t.Errorf("%d %+v %s", res.StatusCode, job, payload)
+	}
+	if res := p.post("/server/updates/look"); res.StatusCode != 409 {
+		t.Errorf("a second one: %d", res.StatusCode)
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.post("/server/updates/look"); res.StatusCode != 303 {
+		t.Errorf("after the end: %d", res.StatusCode)
+	}
+}
+
 func TestInstallingUpdates(t *testing.T) {
 	p := newServerPanel(t)
 	p.updates.Pending = []api.Update{{Name: "libc6", From: "1", To: "2", Source: api.SourceSecurity}, {Name: "nginx", From: "1", To: "2", Source: api.SourceNginx}}

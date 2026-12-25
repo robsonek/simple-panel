@@ -26,7 +26,7 @@ import (
 const maxLooks = 8
 
 // serverOps are the operations that this page starts.
-var serverOps = []string{api.OpServiceRestart, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpFilesRepair, api.OpTLSEmail}
+var serverOps = []string{api.OpServiceRestart, api.OpUpdatesLook, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpFilesRepair, api.OpTLSEmail}
 
 // serviceTitle is what the pages call a service.
 func serviceTitle(ref api.ServiceRef) string {
@@ -288,6 +288,18 @@ func (s *server) restartService(w http.ResponseWriter, r *http.Request) error {
 		return s.renderServer(w, r, http.StatusConflict, "This service is being restarted already.")
 	}
 	return s.startJob(w, r, api.OpServiceRestart, ref, title)
+}
+
+// lookForUpdates needs no code: it installs nothing.
+func (s *server) lookForUpdates(w http.ResponseWriter, r *http.Request) error {
+	pending, err := s.Store.PendingJobs(r.Context(), api.OpUpdatesLook)
+	if err != nil {
+		return err
+	}
+	if len(pending) > 0 {
+		return s.renderServer(w, r, http.StatusConflict, "The server is looking for updates already.")
+	}
+	return s.startJob(w, r, api.OpUpdatesLook, struct{}{}, "Look for updates")
 }
 
 func (s *server) installUpdates(w http.ResponseWriter, r *http.Request) error {

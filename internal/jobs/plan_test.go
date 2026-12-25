@@ -33,6 +33,7 @@ func TestPlan(t *testing.T) {
 		database = job(api.OpUpdatesInstall, `{"ID":"x","Sources":["debian","mariadb"]}`)
 		others   = job(api.OpUpdatesInstall, `{"ID":"x","Sources":["other"]}`)
 		finish   = job(api.OpUpdatesInstall, `{"ID":"x"}`)
+		look     = job(api.OpUpdatesLook, `{}`)
 		reboot   = job(api.OpServerReboot, `{"Boot":"x"}`)
 		mariadb  = job(api.OpServiceRestart, `{"Name":"mariadb","Site":null}`)
 		phpOfA   = job(api.OpServiceRestart, `{"Name":"php","Site":"a.test"}`)
@@ -57,6 +58,8 @@ func TestPlan(t *testing.T) {
 		"only one installs":                                    {[]store.Job{run(install), updates, static}, "r 1 s"},
 		"updates of PHP":                                       {[]store.Job{run(updates), applyA, static}, "r 1 s"},
 		"updates of something else":                            {[]store.Job{run(nginx), applyA}, "r s"},
+		"nobody reads the lists during an installation":        {[]store.Job{run(nginx), look, applyA}, "r 1 s"},
+		"the lists hold up no site":                            {[]store.Job{run(look), applyA, restoreA, nginx}, "r s 2 1"},
 		"updates can restart MariaDB":                          {[]store.Job{run(restoreA), database, applyB}, "r 1 s"},
 		"unknown updates can too":                              {[]store.Job{run(restoreA), others, finish}, "r 1 1"},
 		"other updates hold up nothing":                        {[]store.Job{run(deleteB), nginx, updates, restoreA, drop}, "r s 2 s s"},

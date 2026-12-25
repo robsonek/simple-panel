@@ -27,6 +27,10 @@ const (
 	// OpUpdatesList takes an empty object and returns an UpdatesList.
 	OpUpdatesList = "updates.list"
 
+	// OpUpdatesLook takes an empty object. It has apt read the lists of packages now, and installs
+	// nothing.
+	OpUpdatesLook = "updates.look"
+
 	// OpUpdatesInstall takes an UpdatesInstall. It is one of GoingOn: the packages can restart
 	// the agent and the panel.
 	OpUpdatesInstall = "updates.install"
@@ -48,7 +52,7 @@ var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
 
 // LongRunning are the operations that can take minutes or hours, for a site or a package. The
 // agent does them next to all others, see rpc.HandleLong.
-var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpTLSEmail}
+var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpTLSEmail}
 
 // ServerStatus describes the server as a whole.
 type ServerStatus struct {

@@ -228,6 +228,60 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 	return a.noteWaiting(pending)
 }
 
+// lookForUpdates implements api.OpUpdatesLook. It does what tendUpdates does every few hours, but
+// for the keys of the repositories.
+func (a *Agent) lookForUpdates(ctx context.Context, _ struct{}, p rpc.Progress) (struct{}, error) {
+	var none struct{}
+	setup, err := a.panelSetup()
+	if err != nil {
+		return none, err
+	}
+	if !setup.Finished {
+		return none, rpc.Conflict("the setup of this server has not finished; run on the server: sudo simple-panel setup")
+	}
+	if err := a.oncePer("updates were looked for", maxLooks, ". Until then, run on the server: sudo apt update"); err != nil {
+		return none, err
+	}
+	repos, _, _, err := a.updateRepos()
+	if err != nil {
+		return none, err
+	}
+	p("Reading the lists of packages")
+	if err := a.refreshUpdates(ctx, repos); errors.Is(err, apt.ErrLocked) {
+		return none, rpc.Conflict("another program is reading the lists of packages right now. Load the page Server again in a moment")
+	} else if err != nil {
+		return none, err
+	}
+	record, err := a.loadUpdates()
+	if err != nil {
+		return none, err
+	}
+	if len(record.Problems) > 0 {
+		var problems []string
+		for _, problem := range record.Problems {
+			problems = append(problems, problemText(problem))
+		}
+		return none, rpc.Failed("not every list could be read: "+strings.Join(problems, "; "), nil)
+	}
+	pending, err := a.findPending(ctx, repos)
+	if err != nil {
+		return none, rpc.Failed("the lists are up to date, but apt does not tell which updates are pending"+aptErrors(err), err)
+	}
+	if pending.Unmet {
+		p("What is pending is only known once the installation is finished that was cut off. The page Server can do that")
+		return none, nil
+	}
+	switch n := len(pending.Updates); n {
+	case 0:
+		p("Nothing is waiting to be installed")
+	case 1:
+		p("1 package can be installed, see the page Server")
+	default:
+		p(fmt.Sprintf("%d packages can be installed, see the page Server", n))
+	}
+	return none, a.noteWaiting(pending)
+}
+
 // noteWaiting remembers since when security updates of Debian have been pending, and since when
 // others have been held back.
 func (a *Agent) noteWaiting(pending apt.Pending) error {
