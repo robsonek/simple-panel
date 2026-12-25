@@ -82,6 +82,11 @@ func PHPPackages(version ident.PHPVersion) []string {
 	return names
 }
 
+// PHPExtensionPackage is the package with an extension of a PHP version.
+func PHPExtensionPackage(version ident.PHPVersion, extension ident.PHPExtension) string {
+	return "php" + version.String() + "-" + extension.String()
+}
+
 // InstallMinimal is Install without the packages that pkgs only recommend.
 func InstallMinimal(ctx context.Context, r Runner, p rpc.Progress, pkgs ...string) error {
 	w := newWaiter(p)

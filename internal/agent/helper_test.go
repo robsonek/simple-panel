@@ -126,6 +126,8 @@ type server struct {
 	pids map[string]int
 	// dpkg is what dpkg-query prints: "STATUS PACKAGE" lines.
 	dpkg string
+	// modules are the extensions that PHP says it has loaded.
+	modules string
 	// plugins is what MariaDB says about its plugins.
 	plugins string
 	// hang makes a program run until it is killed.
@@ -304,6 +306,9 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	}
 	if s.ssh != nil && !strings.Contains(line, "--property=Id,LoadState") && (strings.Contains(line, "ssh.service") || strings.HasSuffix(line, " ssh.socket") || c.Path == sshd.Program || c.Path == "/usr/bin/ssh") {
 		return s.ssh(c)
+	}
+	if strings.HasPrefix(c.Path, "/usr/sbin/php-fpm") && name == "-m" {
+		return sysrun.Result{Stdout: "[PHP Modules]\nCore\n" + s.modules + "\n[Zend Modules]\n"}, nil
 	}
 	switch c.Path {
 	case "/usr/bin/timedatectl":

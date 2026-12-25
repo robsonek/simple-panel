@@ -1,0 +1,339 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/apt"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
+)
+
+func phpExtension(t *testing.T, version, name string) api.PHPExtensionRef {
+	t.Helper()
+	extension, err := ident.ParsePHPExtension(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api.PHPExtensionRef{Version: phpVersion(t, version).Version, Extension: extension}
+}
+
+// extensionServer has PHP 8.3 with three sites whose PHP runs, one that is disabled, and one of
+// another version.
+func extensionServer(t *testing.T) (s *server, f *packages, restarted func() []string) {
+	t.Helper()
+	instantChecks(t)
+	s = newServer(t)
+	f = fakePackages(s)
+	s.dpkg = dpkgStates(t, "8.3", nil) + dpkgStates(t, "8.5", nil)
+	names := map[string]string{}
+	for i, name := range []string{"c.test", "a.test", "b.test", "off.test", "other.test"} {
+		spec := phpSite(t, name)
+		spec.Enabled = name != "off.test"
+		if name == "other.test" {
+			spec.PHP.Version = phpVersion(t, "8.5").Version
+		}
+		s.apply(spec)
+		unit := fpmUnit(spec.User.String()) + ".service"
+		names[unit] = name
+		if spec.Enabled {
+			s.running[unit], s.pids[unit] = true, 100+i
+		}
+	}
+	s.modules = "imagick"
+	s.reset()
+	return s, f, func() []string {
+		var all []string
+		for _, line := range s.lines() {
+			if unit, ok := strings.CutPrefix(line, systemctl+" restart "); ok {
+				all = append(all, names[unit])
+			}
+		}
+		s.reset()
+		return all
+	}
+}
+
+func (s *server) addsExtension(ref api.PHPExtensionRef) (said string, err error) {
+	s.t.Helper()
+	_, err = s.addPHPExtension(s.t.Context(), ref, func(line string) { said += line + "\n" })
+	return said, err
+}
+
+func TestAddAPHPExtension(t *testing.T) {
+	s, f, restarted := extensionServer(t)
+	imagick := phpExtension(t, "8.3", "imagick")
+	var order []string
+	s.before = func(line string) {
+		if strings.Contains(line, "php-fpm8.3") || strings.Contains(line, " restart ") {
+			order = append(order, line)
+		}
+	}
+	said, err := s.addsExtension(imagick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Alone: ImageMagick would run Ghostscript, which it recommends, for whatever a visitor uploads.
+	if want := []string{"repository sury", "install alone php8.3-imagick"}; !slices.Equal(f.did, want) {
+		t.Errorf("did %q", f.did)
+	}
+	if got := restarted(); !slices.Equal(got, []string{"a.test", "b.test", "c.test"}) {
+		t.Errorf("restarted %q", got)
+	}
+	// PHP itself is asked first, and then each site is tested before its restart.
+	if len(order) != 8 || !strings.HasSuffix(order[0], "-m") || !strings.Contains(order[1], "--test") {
+		t.Errorf("order %q", order)
+	}
+	for i := 2; i+1 < len(order); i += 2 {
+		if !strings.Contains(order[i], "--test") || !strings.Contains(order[i+1], " restart ") {
+			t.Errorf("order %q", order)
+		}
+	}
+	if !strings.Contains(said, "PHP 8.3 has the extension imagick now") {
+		t.Errorf("said %s", said)
+	}
+	// Those that do not run have it once they start.
+	s.running[fpmUnit(phpSite(t, "b.test").User.String())+".service"] = false
+	s.pids[fpmUnit(phpSite(t, "b.test").User.String())+".service"] = 0
+	if _, err := s.addsExtension(imagick); err != nil {
+		t.Error(err)
+	}
+	if got := restarted(); !slices.Equal(got, []string{"a.test", "c.test"}) {
+		t.Errorf("restarted %q", got)
+	}
+}
+
+// PHP starts without an extension that it cannot load, and only says so.
+func TestAnExtensionThatPHPDoesNotLoadGoesAgain(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(*server)
+		want   string
+	}{
+		"not loaded":        {func(s *server) { s.modules = "gd" }, "PHP 8.3 does not load it"},
+		"PHP does not run":  {func(s *server) { s.fail["php-fpm8.3 -m"] = "Segmentation fault" }, "Segmentation fault"},
+		"PHP is not usable": {func(s *server) { s.fail["fpm-test.conf"] = "no such symbol" }, "no such symbol"},
+	} {
+		s, f, restarted := extensionServer(t)
+		tt.change(s)
+		_, err := s.addsExtension(phpExtension(t, "8.3", "imagick"))
+		wantError(t, err, rpc.CodeFailed, tt.want)
+		if err == nil || !strings.Contains(err.Error(), "was removed again") || !slices.Contains(f.did, "remove php8.3-imagick") {
+			t.Errorf("%s: %v, did %q", name, err, f.did)
+		}
+		if got := restarted(); len(got) > 0 {
+			t.Errorf("%s: restarted %q", name, got)
+		}
+		// One that was there already is not of this job.
+		f.did, s.dpkg = nil, s.dpkg+"installed php8.3-imagick\n"
+		if _, err := s.addsExtension(phpExtension(t, "8.3", "imagick")); err == nil || strings.Contains(err.Error(), "removed again") || slices.Contains(f.did, "remove php8.3-imagick") {
+			t.Errorf("%s, there before: %v, did %q", name, err, f.did)
+		}
+	}
+}
+
+func TestSitesKeepRunningIfOneDoesNot(t *testing.T) {
+	s, _, restarted := extensionServer(t)
+	unit := func(name string) string { return fpmUnit(phpSite(t, name).User.String()) + ".service" }
+	pool := poolPath(phpSite(t, "a.test").User.String())
+	imagick := phpExtension(t, "8.3", "imagick")
+	// A site can spoil its own test, which must not hold up the others.
+	s.fail["--fpm-config "+pool] = "cannot open the log"
+	_, err := s.addsExtension(imagick)
+	wantError(t, err, rpc.CodeFailed, "PHP 8.3 has the extension imagick now, but not every site uses it yet")
+	if err == nil || !strings.Contains(err.Error(), "a.test") || !strings.Contains(err.Error(), "cannot open the log") || strings.Contains(err.Error(), "b.test") {
+		t.Errorf("%v", err)
+	}
+	if got := restarted(); !slices.Equal(got, []string{"b.test", "c.test"}) {
+		t.Errorf("restarted %q", got)
+	}
+	delete(s.fail, "--fpm-config "+pool)
+	// But one that does not come back is a sign for the others.
+	s.fail["restart "+unit("a.test")] = "failed"
+	_, err = s.addsExtension(imagick)
+	wantError(t, err, rpc.CodeFailed, "b.test, c.test")
+	if err == nil || !strings.Contains(err.Error(), "were not restarted") {
+		t.Errorf("%v", err)
+	}
+	if got := restarted(); !slices.Equal(got, []string{"a.test"}) {
+		t.Errorf("restarted %q", got)
+	}
+}
+
+func TestRemoveAPHPExtension(t *testing.T) {
+	s, f, restarted := extensionServer(t)
+	s.dpkg += "installed php8.3-soap\n"
+	soap := phpExtension(t, "8.3", "soap")
+	remove := func() error { _, err := s.removePHPExtension(t.Context(), soap, quiet); return err }
+	if err := remove(); err != nil || !slices.Equal(f.did, []string{"remove php8.3-soap"}) {
+		t.Errorf("%v, did %q", err, f.did)
+	}
+	if got := restarted(); !slices.Equal(got, []string{"a.test", "b.test", "c.test"}) {
+		t.Errorf("restarted %q", got)
+	}
+	for reason, want := range map[string]error{
+		"apt would also remove this, which the job has not named: x": &apt.MoreRemovedError{Names: []string{"x"}},
+		"apt would also install this: x 2":                           &apt.MoreNeededError{Updates: []apt.Update{{Name: "x", To: "2"}}},
+	} {
+		f.fail = fmt.Errorf("remove: %w", want)
+		wantError(t, remove(), rpc.CodeConflict, reason)
+	}
+	f.fail = errors.New("broken")
+	wantError(t, remove(), rpc.CodeFailed, "cannot remove the extension soap of PHP 8.3")
+	if got := restarted(); len(got) > 0 {
+		t.Errorf("restarted %q although it is still there", got)
+	}
+}
+
+// Another package manager is at work. Nobody who changes a site waits for that.
+func TestTheRemovalOfAnExtensionWaitsForApt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := extensionServer(t)
+		tries := 0
+		s.removePackages = func(ctx context.Context, _ apt.Runner, _ rpc.Progress, _ ...string) error {
+			release, err := s.acquireWithin(ctx, changeLock, time.Millisecond)
+			if err != nil {
+				t.Errorf("changeLock is held: %v", err)
+				return err
+			}
+			release()
+			if tries++; tries < 3 {
+				return apt.ErrLocked
+			}
+			return nil
+		}
+		if _, err := s.removePHPExtension(t.Context(), phpExtension(t, "8.3", "imagick"), quiet); err != nil || tries != 3 {
+			t.Errorf("%v after %d tries", err, tries)
+		}
+		s.removePackages = func(context.Context, apt.Runner, rpc.Progress, ...string) error { return apt.ErrLocked }
+		_, err := s.removePHPExtension(t.Context(), phpExtension(t, "8.3", "imagick"), quiet)
+		wantError(t, err, rpc.CodeFailed, "cannot remove the extension imagick of PHP 8.3")
+	})
+}
+
+func TestAnExtensionNeedsItsVersion(t *testing.T) {
+	s, f, _ := extensionServer(t)
+	refused := func(name, code, reason string, ref api.PHPExtensionRef) {
+		t.Helper()
+		f.did = nil
+		_, add := s.addsExtension(ref)
+		_, remove := s.removePHPExtension(t.Context(), ref, quiet)
+		for _, err := range []error{add, remove} {
+			wantError(t, err, code, reason)
+		}
+		if slices.ContainsFunc(f.did, func(l string) bool { return strings.HasPrefix(l, "install") || strings.HasPrefix(l, "remove") }) {
+			t.Errorf("%s: did %q", name, f.did)
+		}
+	}
+	imagick := phpExtension(t, "8.3", "imagick")
+	refused("not installed", rpc.CodeConflict, "PHP 8.4 is not installed", phpExtension(t, "8.4", "imagick"))
+	// apt would bring some other PHP for it.
+	release, err := s.acquire(t.Context(), removalLock(imagick.Version))
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused("being removed", rpc.CodeConflict, "is being removed", imagick)
+	release()
+	s.extending.Lock()
+	refused("another one", rpc.CodeConflict, "Another extension of PHP is being added or removed", imagick)
+	if _, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), quiet); err == nil {
+		t.Error("a version is removed meanwhile")
+	}
+	s.extending.Unlock()
+	f.unmet = true
+	refused("cut off", rpc.CodeConflict, "Finish the installation", imagick)
+	f.unmet = false
+	s.dpkg = dpkgStates(t, "8.3", map[string]string{"php8.3-gd": "unpacked"})
+	refused("half installed", rpc.CodeConflict, "Repair", imagick)
+}
+
+func TestExtensionsAreCounted(t *testing.T) {
+	s, _, _ := extensionServer(t)
+	add := s.countedExtension(func(context.Context, api.PHPExtensionRef, rpc.Progress) (struct{}, error) { return struct{}{}, nil })
+	for range maxPHP {
+		if _, err := add(t.Context(), phpExtension(t, "8.3", "gmp"), quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := add(t.Context(), phpExtension(t, "8.3", "gmp"), quiet)
+	wantError(t, err, rpc.CodeConflict, "an extension of PHP was added or removed from the panel 20 times within the last hour")
+}
+
+// A new server has none of the extensions that somebody has added to the old one.
+func TestARestoreBringsTheExtensionsOfASite(t *testing.T) {
+	const packages = "installed php8.3-igbinary\ninstalled php8.3-readline\ninstalled php8.3-soap\ninstalled php8.3-pgsql\ninstalled php8.3-memcached\nconfig-files php8.3-gmp\ninstalled php8.5-ldap\n"
+	prepare := func() (*server, *fakeRestic, *packagesOf) {
+		t.Helper()
+		s, r, _ := backupServer(t)
+		f := fakePackages(s)
+		s.modules = "soap\npgsql"
+		s.dpkg = dpkgStates(t, "8.3", nil) + packages
+		s.backUp(t)
+		return s, r, &packagesOf{f}
+	}
+	restore := func(s *server) (said string) {
+		t.Helper()
+		if err := s.delete(phpSite(t, "a.test")); err != nil {
+			t.Fatal(err)
+		}
+		s.dpkg = dpkgStates(t, "8.3", nil)
+		if err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test")}, func(line string) { said += line + "\n" }); err != nil {
+			t.Fatal(err)
+		}
+		return said
+	}
+	s, r, f := prepare()
+	if record := r.repos[localAddress].snapshots[0].files["/site.json"]; !strings.Contains(strings.Join(strings.Fields(record), ""), `"Extensions":["memcached","pgsql","soap"]`) {
+		t.Errorf("the record: %s", record)
+	}
+	said := restore(s)
+	if got := f.installed(); !slices.Equal(got, []string{"php8.3-pgsql", "php8.3-soap"}) {
+		t.Errorf("installed %q", got)
+	}
+	if !strings.Contains(said, "Warning: PHP 8.3 does not have this extension, which it had when the backup was made: memcached.") || !strings.Contains(said, "sudo apt install php8.3-memcached") {
+		t.Errorf("said %s", said)
+	}
+
+	// Nobody has asked the other site.
+	s, _, f = prepare()
+	s.apply(phpSite(t, "b.test"))
+	said = restore(s)
+	if got := f.installed(); len(got) > 0 || !strings.Contains(said, "these extensions") || !strings.Contains(said, "memcached, pgsql, soap") || !strings.Contains(said, "page PHP") {
+		t.Errorf("installed %q, said %s", got, said)
+	}
+
+	// The site is back without it.
+	s, _, f = prepare()
+	f.fail = errors.New("no network")
+	if said = restore(s); !strings.Contains(said, "memcached, pgsql, soap") {
+		t.Errorf("said %s", said)
+	}
+
+	// What is not a name is not from the panel.
+	record := &siteRecord{Version: recordVersion, SiteRecord: api.SiteRecord{Spec: phpSite(t, "a.test")}, Extensions: []string{"soap; reboot"}}
+	if err := s.checkRecord(record, domain(t, "a.test")); err == nil || !strings.Contains(err.Error(), "extension") {
+		t.Errorf("%v", err)
+	}
+	// A backup of a site without PHP, or without others, is as before: earlier versions read it.
+	if data, err := json.Marshal(&siteRecord{SiteRecord: record.SiteRecord}); err != nil || strings.Contains(string(data), "Extensions") {
+		t.Errorf("%s, %v", data, err)
+	}
+}
+
+type packagesOf struct{ *packages }
+
+func (f *packagesOf) installed() (names []string) {
+	for _, line := range f.did {
+		if name, ok := strings.CutPrefix(line, "install alone "); ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}

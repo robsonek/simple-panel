@@ -24,6 +24,12 @@ const (
 	// installed succeed.
 	OpPHPInstall = "php.install"
 	OpPHPRemove  = "php.remove"
+
+	// OpPHPExtensionAdd and OpPHPExtensionRemove take a PHPExtensionRef, of a version that is
+	// installed. All sites with this version get or lose the extension, and their PHP is
+	// restarted, one after the other. To repeat one does the restarts again.
+	OpPHPExtensionAdd    = "php.extension-add"
+	OpPHPExtensionRemove = "php.extension-remove"
 )
 
 // OpSiteCheck takes an empty object and returns a SiteCheck. It is cheap enough for the first page.
@@ -234,3 +240,9 @@ type PHPList struct {
 
 // PHPRef names a PHP version.
 type PHPRef struct{ Version ident.PHPVersion }
+
+// PHPExtensionRef names an extension of a PHP version.
+type PHPExtensionRef struct {
+	Version   ident.PHPVersion
+	Extension ident.PHPExtension
+}

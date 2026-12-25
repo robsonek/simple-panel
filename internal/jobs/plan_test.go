@@ -40,6 +40,8 @@ func TestPlan(t *testing.T) {
 		firewall = job(api.OpFirewallApply, `{}`)
 		odd      = job("x", `[1]`)
 		remove   = job(api.OpPHPRemove, `{"Version":"8.5"}`)
+		imagick  = job(api.OpPHPExtensionAdd, `{"Version":"8.4","Extension":"imagick"}`)
+		soap     = job(api.OpPHPExtensionRemove, `{"Version":"8.5","Extension":"soap"}`)
 		email    = job(api.OpTLSEmail, `{"Email":"a@example.com"}`)
 		unread   = job(api.OpSiteDelete, `{"Domain":["b.test"]}`)
 		drop     = job(api.OpDBDrop, `{"Site":"d.test","Name":"shop","ID":"x"}`)
@@ -56,6 +58,9 @@ func TestPlan(t *testing.T) {
 		"PHP of another version":                               {[]store.Job{run(install), applyA}, "r s"},
 		"PHP of this version":                                  {[]store.Job{run(install4), applyA, static}, "r 1 s"},
 		"only one installs":                                    {[]store.Job{run(install), updates, static}, "r 1 s"},
+		"an extension for this version":                        {[]store.Job{run(imagick), applyA, static, deleteB}, "r 1 s s"},
+		"extensions one after the other":                       {[]store.Job{run(imagick), soap, install}, "r 1 1"},
+		"an extension waits for a change of its version":       {[]store.Job{run(applyA), imagick}, "r 1"},
 		"updates of PHP":                                       {[]store.Job{run(updates), applyA, static}, "r 1 s"},
 		"updates of something else":                            {[]store.Job{run(nginx), applyA}, "r s"},
 		"nobody reads the lists during an installation":        {[]store.Job{run(nginx), look, applyA}, "r 1 s"},

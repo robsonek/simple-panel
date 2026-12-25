@@ -425,6 +425,9 @@ func (a *Agent) checkRecord(record *siteRecord, domain ident.Domain) error {
 	if err := validateSSHKeys(api.SSHKeysApply{Site: domain, User: record.Spec.User, Keys: record.SSHKeys}); err != nil {
 		return err
 	}
+	if slices.ContainsFunc(record.Extensions, func(name string) bool { return !extensionName.MatchString(name) }) {
+		return errors.New("the settings in the backup have an extension of PHP that is not as it should be")
+	}
 	seen := map[string]bool{}
 	for _, db := range record.Databases {
 		if !charsetName.MatchString(db.Charset) || !charsetName.MatchString(db.Collation) || !passwordHashSQL.MatchString(db.Hash) || seen[db.Name.String()] {
@@ -910,6 +913,7 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 				return err
 			}
 		}
+		a.restoreExtensions(ctx, spec.PHP.Version, record.Extensions, p)
 	}
 	release, err := a.acquireSaying(ctx, changeLock, operationWait, p)
 	if err != nil {

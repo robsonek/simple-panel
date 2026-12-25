@@ -32,6 +32,7 @@ const (
 	storedNoKeys   = `{"Site":"a.test","User":"sp_a_test_52dcf5","Keys":null}`
 	storedFirewall = `{"Rules":[{"Port":"3000","Proto":"tcp","From":null,"Note":""}]}`
 	storedPHP      = `{"Version":"8.3"}`
+	storedSoap     = `{"Version":"8.3","Extension":"soap"}`
 )
 
 // ask sends a request to the agent as the panel does.
@@ -140,6 +141,19 @@ func TestStoredRequestsOfTheVersionBefore(t *testing.T) {
 			s := newServer(t)
 			f := fakePackages(s)
 			if err := s.ask(api.OpPHPInstall, storedPHP); err != nil || !strings.Contains(strings.Join(f.did, "\n"), "install ") {
+				t.Errorf("%v, did %q", err, f.did)
+			}
+		}},
+		api.OpPHPExtensionAdd: {"": func(t *testing.T) {
+			s, f, _ := extensionServer(t)
+			s.modules = "soap"
+			if err := s.ask(api.OpPHPExtensionAdd, storedSoap); err != nil || !strings.Contains(strings.Join(f.did, "\n"), "install alone php8.3-soap") {
+				t.Errorf("%v, did %q", err, f.did)
+			}
+		}},
+		api.OpPHPExtensionRemove: {"": func(t *testing.T) {
+			s, f, _ := extensionServer(t)
+			if err := s.ask(api.OpPHPExtensionRemove, storedSoap); err != nil || !strings.Contains(strings.Join(f.did, "\n"), "remove php8.3-soap") {
 				t.Errorf("%v, did %q", err, f.did)
 			}
 		}},
