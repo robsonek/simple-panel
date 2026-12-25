@@ -5,7 +5,6 @@ import (
 	"errors"
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -361,22 +360,6 @@ func TestSitesAreSortedByDomain(t *testing.T) {
 	}
 	if names != "a.example b.example c.example " {
 		t.Errorf("sites %s", names)
-	}
-}
-
-func TestSiteByJob(t *testing.T) {
-	s := openTemp(t)
-	first := createSite(t, s, "a.example")
-	finish(t, s, JobSucceeded)
-	second, err := s.UpdateSite(t.Context(), first.ID, version(t, s, first.ID), nil, "", 0, testTime.Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if site, err := s.SiteByJob(t.Context(), second.Job.ID); err != nil || site.ID != first.ID {
-		t.Errorf("last job: %+v, %v", site, err)
-	}
-	if _, err := s.SiteByJob(t.Context(), first.Job.ID); !errors.Is(err, ErrNotFound) {
-		t.Errorf("earlier job: %v", err)
 	}
 }
 

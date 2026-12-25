@@ -513,7 +513,7 @@ func (a *Agent) backUpRestored(ctx context.Context, domain ident.Domain, p rpc.P
 		p("Warning: the site was restored, but no backup of it as it is now could be started: " + plain(withStderr(err)) + ". Make one yourself: sudo simple-panel backup run --site " + domain.String())
 		return
 	}
-	p("A backup of the site as it is now goes on in the background. The page Backups shows how that went")
+	p("A backup of the site as it is now goes on in the background. The tab Backups of the site shows how that went")
 }
 
 // certifyRestored gets a certificate for a site that was created from a backup, unless that had

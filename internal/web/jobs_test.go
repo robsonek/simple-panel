@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -185,5 +186,59 @@ func TestAWaitingJobSaysWhatItWaitsFor(t *testing.T) {
 	wantText(t, "job", page, "This job waits for Restore a.example", "which has to end first. Both are about a.example.")
 	if !strings.Contains(page.body, fmt.Sprintf(`<a href="/jobs/%d">Restore a.example</a>`, restore)) {
 		t.Error("no link to the other job")
+	}
+}
+
+// Whoever has started something wants to see what became of it, also if the site was changed since.
+func TestAJobLeadsToItsResult(t *testing.T) {
+	p := newBackupPanel(t)
+	site := p.activeSite("a.example")
+	path := sitePath(site)
+	const ofSite, gone = `{"Site":"a.example"}`, `{"Site":"gone.example"}`
+	ended := func(op, payload string, status store.JobStatus) response {
+		t.Helper()
+		id, err := p.Queue.Enqueue(t.Context(), op, json.RawMessage(payload), "A job", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page := p.get(fmt.Sprintf("/jobs/%d", id)); strings.Contains(page.body, "job-next") {
+			t.Errorf("%s has not ended: %s", op, page.text())
+		}
+		p.finish(status, "")
+		return p.get(fmt.Sprintf("/jobs/%d", id))
+	}
+	for _, tt := range []struct{ op, payload, path, text string }{
+		{api.OpBackupRun, `{"Site":null}`, "/backups", "Go to the page Backups"},
+		{api.OpBackupRun, ofSite, path + "/backups", "Go to the tab Backups of a.example"},
+		{api.OpBackupRun, gone, "/backups", "Go to the page Backups"},
+		{api.OpBackupSchedule, `{"Hours":6}`, "/backups", "Go to the page Backups"},
+		{api.OpBackupRestore, ofSite, path + "/backups", "Go to the tab Backups of a.example"},
+		{api.OpSiteApply, `{"Domain":"a.example"}`, path, "Go to a.example"},
+		{api.OpSiteApply, `{"Domain":"gone.example"}`, "", ""},
+		{api.OpTLSIssue, `{"Domain":"a.example"}`, path + "/tls", "Go to the tab Certificate of a.example"},
+		{api.OpDBDrop, `{"Site":"a.example","ID":"x"}`, path + "/databases", "Go to the tab Databases of a.example"},
+		{api.OpCronApply, ofSite, path + "/cron", "Go to the tab Cron of a.example"},
+		{api.OpCronRun, `{"Site":"a.example","ID":7}`, path + "/cron/7/output", "Show the output"},
+		{api.OpCronStop, `{"Site":"a.example","ID":7}`, path + "/cron/7/output", "Show the output"},
+		{api.OpSSHKeysApply, ofSite, path + "/ssh", "Go to the tab SSH of a.example"},
+		{api.OpPHPInstall, `{"Version":"8.3"}`, "/php", "Go to the page PHP"},
+		{api.OpPHPRemove, `{"Version":"8.3"}`, "/php", "Go to the page PHP"},
+		{api.OpFirewallApply, `{}`, "/firewall", "Go to the page Firewall"},
+		{api.OpServiceRestart, `{"Name":"php","Site":"a.example"}`, "/server", "Go to the page Server"},
+		{api.OpUpdatesMode, `{"Source":"nginx"}`, "/server", "Go to the page Server"},
+		{api.OpSiteDelete, `{"Domain":"a.example"}`, "/sites", "Go to the page Sites"},
+	} {
+		page := ended(tt.op, tt.payload, store.JobSucceeded)
+		if tt.path == "" {
+			if strings.Contains(page.body, "job-next") {
+				t.Errorf("%s %s: %s", tt.op, tt.payload, page.text())
+			}
+		} else if want := fmt.Sprintf(`<p class="job-next"><a class="btn btn-primary" href="%s">%s</a></p>`, tt.path, tt.text); strings.Count(page.body, "job-next") != 1 || !strings.Contains(page.body, want) {
+			t.Errorf("%s %s: no %s in %s", tt.op, tt.payload, want, page.body)
+		}
+	}
+	// What has failed leads to where it can be tried again.
+	for op, want := range map[string]string{api.OpSiteDelete: "Go to a.example", api.OpCronRun: "Go to the tab Cron of a.example", api.OpBackupRun: "Go to the tab Backups of a.example"} {
+		wantText(t, op+" failed", ended(op, `{"Domain":"a.example","Site":"a.example","ID":7}`, store.JobFailed), want)
 	}
 }

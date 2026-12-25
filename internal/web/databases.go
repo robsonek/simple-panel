@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -349,16 +348,4 @@ func (s *server) deleteDatabase(w http.ResponseWriter, r *http.Request) error {
 	// Between now and its turn, the database can be deleted and created again.
 	return s.startJob(w, r, api.OpDBDrop, api.DBDrop{Site: site.Spec.Domain, Name: name, ID: id},
 		fmt.Sprintf("Delete the database %s of %s", name, site.Spec.Domain))
-}
-
-// databaseOf returns the site whose database a job was about, or nil.
-func (s *server) databaseOf(ctx context.Context, job store.Job) (*store.Site, error) {
-	if job.Op != api.OpDBDrop {
-		return nil, nil
-	}
-	var ref api.DBDrop
-	if err := json.Unmarshal(job.Payload, &ref); err != nil {
-		return nil, fmt.Errorf("job %d: %w", job.ID, err)
-	}
-	return s.siteNamed(ctx, ref.Site)
 }

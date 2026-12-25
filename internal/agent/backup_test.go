@@ -1226,10 +1226,15 @@ func TestManualBackups(t *testing.T) {
 	clock := s.now()
 	s.now = func() time.Time { return clock }
 	site := domain(t, "a.test")
+	said := ""
+	says := func(line string) { said = line }
 	for range api.MaxManualBackups {
-		if _, err := s.runBackup(t.Context(), api.BackupRun{Site: &site}, quiet); err != nil {
+		if _, err := s.runBackup(t.Context(), api.BackupRun{Site: &site}, says); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if want := "The backup was started. The tab Backups of the site shows when it has ended"; said != want {
+		t.Errorf("of a site: %q", said)
 	}
 	lines := s.lines()
 	golden(t, "backup-start.args", []byte(strings.ReplaceAll(lines[len(lines)-1], " --", "\n--")+"\n"))
@@ -1237,8 +1242,11 @@ func TestManualBackups(t *testing.T) {
 	wantErr(t, err, rpc.CodeConflict)
 	clock = clock.Add(61 * time.Minute)
 	s.reset()
-	if _, err := s.runBackup(t.Context(), api.BackupRun{}, quiet); err != nil {
+	if _, err := s.runBackup(t.Context(), api.BackupRun{}, says); err != nil {
 		t.Fatal(err)
+	}
+	if want := "The backup was started. The page Backups shows when it has ended"; said != want {
+		t.Errorf("of everything: %q", said)
 	}
 	if got := s.lines(); !slices.Equal(got, []string{"/usr/bin/systemctl start --no-block simple-panel-backup.service"}) {
 		t.Errorf("commands = %q", got)

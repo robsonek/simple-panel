@@ -25,9 +25,11 @@ import (
 //go:embed templates static
 var files embed.FS
 
+type menuEntry struct{ Path, Label, Section string }
+
 // menu lists the pages of the main menu. An entry is also current on the pages
 // below Section.
-var menu = []struct{ Path, Label, Section string }{
+var menu = []menuEntry{
 	{"/", "Dashboard", "/ "}, // no page is below it
 	{"/sites", "Sites", "/sites/"},
 	{"/php", "PHP", "/php/"},
