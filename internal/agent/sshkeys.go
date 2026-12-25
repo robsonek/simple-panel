@@ -694,8 +694,11 @@ const startingSession = 500
 // that did not know the rules for sites has started it, even if the present one knows them.
 func (a *Agent) unsandboxed(uid int) (bool, error) {
 	host, err := os.Readlink(a.at("/proc/1/ns/mnt"))
-	if err != nil {
+	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil // no Linux
+	}
+	if err != nil {
+		return false, err
 	}
 	now, err := a.uptime()
 	if err != nil {

@@ -189,6 +189,34 @@ func TestADoubtCountsAlthoughSomethingElseIsNotKnown(t *testing.T) {
 	}
 }
 
+// The namespace of the first process tells what is outside of the sandbox. While it cannot be read,
+// no site that was shut out is opened.
+func TestNoSiteIsOpenedWhileTheSandboxOfItsSessionsIsNotKnown(t *testing.T) {
+	const namespace = "/proc/1/ns/mnt"
+	s := newSSHServer(t)
+	spec := staticSite(t, "a.test")
+	user := spec.User.String()
+	s.apply(spec)
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	undo := s.withoutRules()
+	s.watchSSH(t.Context())
+	undo()
+	s.write("/proc/uptime", "100.00 100.00\n")
+	s.write(namespace, "") // no link, so it cannot be read as one
+	s.watchSSH(t.Context())
+	if s.shells[user] != noShell || s.accountIsOpen(user) {
+		t.Errorf("shell %s, open %v", s.shells[user], s.accountIsOpen(user))
+	}
+	s.mustRemove(namespace)
+	if err := os.Symlink("mnt:[1]", s.at(namespace)); err != nil {
+		t.Fatal(err)
+	}
+	s.watchSSH(t.Context())
+	if s.shells[user] != sshShell || !s.accountIsOpen(user) {
+		t.Errorf("once it is known: shell %s, open %v", s.shells[user], s.accountIsOpen(user))
+	}
+}
+
 // Nobody opens an account whose date the panel cannot read, and the owner hears where that is.
 func TestAnAccountStaysClosedWithoutTheDateOfTheOwner(t *testing.T) {
 	s := newSSHServer(t)
