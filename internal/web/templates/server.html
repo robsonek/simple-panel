@@ -24,7 +24,7 @@
       {{range .UnknownDisks}}<div><dt>Disk with {{.}}</dt><dd>Not known: it does not answer as it should</dd></div>
       {{end}}
       <div><dt>Running since</dt><dd>{{if .Started.IsZero}}Not known{{else}}{{template "time" .Started}} ({{$view.Uptime}}){{end}}</dd></div>
-      <div><dt>Time zone</dt><dd>{{with $view.Settings}}{{or .Zone "Not known"}}{{else}}Not known{{end}}. Cron jobs run by it. To change it, run on the server: <code>sudo timedatectl set-timezone Area/City &amp;&amp; sudo systemctl restart cron</code></dd></div>
+      <div><dt>Time zone</dt><dd>{{with $view.Settings}}{{or .Zone "Not known"}}{{else}}Not known{{end}}. Cron jobs run by it. To change it, run on the server: <code>sudo timedatectl set-timezone Area/City &amp;&amp; sudo systemctl restart cron</code>. The names are those of <code>timedatectl list-timezones</code>, such as Europe/Warsaw.</dd></div>
     </dl>
     {{if not $view.Reboot.IsZero -}}
     <p>The server has only just started. The panel can restart it again at {{template "time" $view.Reboot}}, so that there is always time to log in over SSH.</p>
@@ -44,7 +44,7 @@
     <h2 id="advice-title">Recommendations</h2>
     {{if .NotKnown}}<div>{{template "unchecked" (args "Unchecked" .NotKnown)}}</div>{{end}}
     {{if .Advice -}}
-    <p>These settings are up to you: the panel changes none of them. The commands are for the server: log in over SSH and paste them. Nothing breaks if they run twice.</p>
+    <p>These settings are up to you: the panel changes none of them. The commands are for the server: log in over SSH and paste them. Nothing breaks if they run twice, and if something fails, the server stays as it was.</p>
     <ul class="entries">
       {{range .Advice -}}
       <li id="advice-of-{{.Key}}">

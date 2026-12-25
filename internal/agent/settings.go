@@ -16,6 +16,9 @@ import (
 // asked at the same time, and the page waits two seconds for all.
 const factWait = 1500 * time.Millisecond
 
+// clockWait is how long after a start of the server the clock may take until something has set it.
+const clockWait = 5 * time.Minute
+
 // serverSettings implements api.OpServerSettings. What cannot be read is not known, and does not keep
 // the rest from being said.
 func (a *Agent) serverSettings(ctx context.Context, _ struct{}, _ rpc.Progress) (api.ServerSettings, error) {
@@ -23,7 +26,12 @@ func (a *Agent) serverSettings(ctx context.Context, _ struct{}, _ rpc.Progress) 
 	ctx, cancel := context.WithTimeout(ctx, factWait)
 	defer cancel()
 	var all sync.WaitGroup
-	all.Go(func() { s.ClockSynced, s.ClockKnown = a.clockSynced(ctx) })
+	all.Go(func() {
+		s.ClockSynced, s.ClockKnown = a.clockSynced(ctx)
+		if up, err := a.uptime(); err == nil && s.ClockKnown && !s.ClockSynced && time.Duration(up)*tick < clockWait {
+			s.ClockKnown, s.ClockSoon = false, true
+		}
+	})
 	all.Go(func() { s.Database, s.DatabaseUnknown = a.databaseMemory(ctx) })
 	memory := a.memory()
 	s.MemoryMB = memory["MemTotal:"] / 1024
@@ -34,6 +42,9 @@ func (a *Agent) serverSettings(ctx context.Context, _ struct{}, _ rpc.Progress) 
 		slog.Warn("cannot tell how much space is left", "path", "/", "error", err)
 	} else {
 		s.FreeMB = int(free >> 20)
+	}
+	if ok, err := a.exists("/swapfile"); err == nil {
+		s.SwapFile = ok
 	}
 	s.Zone, _ = a.zone()
 	all.Wait()

@@ -96,8 +96,11 @@ type ServerSettings struct {
 	SwapMB   int // 0 if there is none, below 0 if that is not known
 	FreeMB   int // of the disk with /, what programs can still have, below 0 if it is not known
 
-	// ClockSynced: the clock is set by the internet. Nobody can tell unless ClockKnown.
-	ClockSynced, ClockKnown bool
+	SwapFile bool // there is a /swapfile, whether it is used or not
+
+	// ClockSynced: the clock is set by the internet. Nobody can tell unless ClockKnown. ClockSoon says
+	// that this is not known because the server has only just started.
+	ClockSynced, ClockKnown, ClockSoon bool
 
 	Zone string // in which cron jobs run, "" if it is not known
 

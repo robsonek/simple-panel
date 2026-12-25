@@ -155,6 +155,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutServices(s.now())
 	h.aboutServer()
 	h.aboutSettings(hidden)
+	s.forgetSolved(ctx, h, hidden)
 	h.aboutFirewall()
 	h.aboutBackups(s)
 	h.aboutCertificates(s.now())

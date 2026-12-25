@@ -35,6 +35,7 @@ func TestAdviceOf(t *testing.T) {
 
 		{"the clock is not set", func(s *api.ServerSettings) { s.ClockSynced = false }, "clock unsynchronized"},
 		{"the clock is not known", func(s *api.ServerSettings) { s.ClockSynced, s.ClockKnown = false, false }, ""},
+		{"the server has just started", func(s *api.ServerSettings) { s.ClockSynced, s.ClockKnown, s.ClockSoon = false, false, true }, ""},
 
 		{"no swap", swap(0, 20000), "swap make"},
 		{"a little swap", swap(1, 20000), ""},
@@ -44,28 +45,36 @@ func TestAdviceOf(t *testing.T) {
 		{"no swap, a full disk", swap(0, 0), "swap no-room!"},
 		{"no swap, space not known", swap(0, -1), "swap unknown-room!"},
 		{"swap, a full disk", swap(100, 0), ""},
+		{"no swap, but a file", func(s *api.ServerSettings) { s.SwapMB, s.FreeMB, s.SwapFile = 0, 3000, true }, "swap make"},
 
 		{"the data fits", pool(8000, 700, 700), ""},
-		{"the data does not fit", pool(8000, 700, 701), "buffer-pool raise-896"},
-		{"128 MB steps", pool(8000, 128, 820), "buffer-pool raise-1152"}, // 1025
+		{"half as much again", pool(8000, 700, 1050), ""},
+		{"more than that", pool(8000, 700, 1051), "buffer-pool raise-1408"},
+		{"steps of 128 MB", pool(8000, 128, 820), "buffer-pool raise-1152"}, // 1025
 		{"the end of a step", pool(8000, 128, 819), "buffer-pool raise-1024"},
-		{"a little more data", pool(8000, 128, 818), "buffer-pool raise-1024"}, // the same advice
+		{"a little less data", pool(8000, 128, 818), "buffer-pool raise-1024"}, // the same advice
+		{"larger steps", pool(64000, 128, 3300), "buffer-pool raise-4608"},     // 4125, in steps of 512
 		{"no more than a quarter", pool(8000, 128, 50000), "buffer-pool raise-1920"},
 		{"as much as was advised", pool(8000, 1920, 50000), ""}, // or the advice would never go
+		{"nearly as much", pool(8000, 1600, 50000), ""},         // not worth a restart
+		{"much less than that", pool(8000, 1500, 50000), "buffer-pool raise-1920"},
 		{"a quarter", pool(8000, 2000, 50000), ""},
 		{"more than a quarter", pool(8000, 2100, 50000), ""},
 		{"a small server", pool(976, 128, 5000), ""}, // there is nothing to gain
 		{"a server with 2 GB", pool(1976, 128, 5000), "buffer-pool raise-384"},
-		{"a large server", pool(257000, 128, 40000), "buffer-pool raise-50048"},
-		{"small data", pool(8000, 128, 129), "buffer-pool raise-256"},
+		{"a large server", pool(257000, 128, 40000), "buffer-pool raise-53248"}, // 50000, in steps of 4096
+		{"small data", pool(8000, 128, 192), ""},
+		{"a little more", pool(8000, 128, 193), "buffer-pool raise-256"},
 		{"no data", pool(8000, 128, 0), ""},
-		{"a pool below that of MariaDB", pool(8000, 64, 70), "buffer-pool raise-128"},
 
 		{"60 % of the memory", pool(8000, 4800, 6000), ""},
 		{"more than that", pool(8000, 4801, 6000), "buffer-pool lower-1920"},
 		{"more than that, with little data", pool(8000, 4801, 10), "buffer-pool lower-128"},
 		{"more than all", pool(1976, 8192, 100), "buffer-pool lower-128"},
 		{"it cannot be less", pool(200, 128, 10), ""},
+		{"much, but enough is left", pool(128000, 82000, 100000), ""}, // somebody has chosen that
+		{"much, and too little is left", pool(128000, 119809, 100000), "buffer-pool lower-30720"},
+		{"much, and just enough is left", pool(128000, 119808, 100000), ""},
 
 		{"the memory is not known", pool(0, 128, 5000), ""},
 		{"MariaDB is not known", func(s *api.ServerSettings) { s.Database, s.DatabaseUnknown = nil, "x" }, ""},
@@ -95,7 +104,8 @@ func TestAdviceOf(t *testing.T) {
 	}
 }
 
-// Whoever follows the advice about MariaDB is not advised again, whatever the server is like.
+// Whoever follows the advice about MariaDB is not advised again, whatever the server is like, and not
+// before the data has grown by half either.
 func TestAdviceAboutMariaDBGoesOnceItIsFollowed(t *testing.T) {
 	for memory := 100; memory < 300000; memory += memory/7 + 1 {
 		for data := 0; data < 600000; data += data/5 + 1 {
@@ -110,11 +120,80 @@ func TestAdviceAboutMariaDBGoesOnceItIsFollowed(t *testing.T) {
 					if !strings.Contains(a.Commands, "innodb_buffer_pool_size = "+size+"M\\n") {
 						t.Fatalf("%d MB: %s", s.Database.PoolMB, a.Commands)
 					}
-					if again := adviceOf(s); len(again) > 0 {
-						t.Fatalf("memory %d, data %d, pool %d: first %q, and then %q", memory, data, pool, a.State, again[0].State)
+					for _, later := range []int{data / 2, data, data * 3 / 2} {
+						s.Database.DataMB = later
+						if again := adviceOf(s); len(again) > 0 {
+							t.Fatalf("memory %d, data %d and then %d, pool %d: first %q, and then %q", memory, data, later, pool, a.State, again[0].State)
+						}
 					}
 				}
 			}
+		}
+	}
+}
+
+// Data that grows by a hundredth a day must not have anybody restart MariaDB, or hide the advice, again
+// and again.
+func TestGrowingDataBringsLittleAdvice(t *testing.T) {
+	for memory, most := range map[int]int{4000: 6, 16000: 6, 128000: 6} {
+		for _, hides := range []bool{false, true} {
+			s := goodSettings()
+			s.MemoryMB, s.Database = memory, &api.DatabaseMemory{PoolMB: 128}
+			hidden := map[string]string{}
+			last, times := -1, 0
+			for day, data := 0, 1000.0; day < 365; day, data = day+1, data*1.01 {
+				s.Database.DataMB = int(data)
+				h := &health{Settings: &s}
+				h.aboutSettings(hidden)
+				if len(h.Advice) == 0 {
+					continue
+				}
+				if times > 0 && day-last <= 31 {
+					t.Errorf("%d MB, hidden %t: advised on day %d and again on day %d", memory, hides, last, day)
+				}
+				last, times = day, times+1
+				if state := h.Advice[0].State; hides {
+					hidden[poolAdvice] = state
+				} else if _, err := fmt.Sscanf(state, poolRaise+"%d", &s.Database.PoolMB); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if times == 0 || times > most {
+				t.Errorf("%d MB, hidden %t: advised %d times within a year", memory, hides, times)
+			}
+			t.Logf("%d MB, hidden %t: advised %d times", memory, hides, times)
+		}
+	}
+}
+
+func TestWhatHidesAdvice(t *testing.T) {
+	for _, tt := range []struct {
+		key, state, now string
+		want            bool
+	}{
+		{swapAdvice, "make", "make", true}, {swapAdvice, "no-room", "make", false},
+		{poolAdvice, "raise-1024", "raise-1024", true}, {poolAdvice, "raise-1024", "raise-512", true},
+		{poolAdvice, "raise-1024", "raise-1920", true}, {poolAdvice, "raise-1024", "raise-2048", false},
+		{poolAdvice, "raise-1024", "lower-1024", false}, {poolAdvice, "lower-1024", "raise-1024", false},
+		{poolAdvice, "lower-1024", "lower-4096", true}, {poolAdvice, "raise-", "raise-128", false}, {poolAdvice, "x", "raise-128", false},
+	} {
+		if got := (advice{Key: tt.key, State: tt.now}).hiddenBy(tt.state); got != tt.want {
+			t.Errorf("%s: %s hides %s: %t", tt.key, tt.state, tt.now, got)
+		}
+	}
+}
+
+// When memory runs out, the units of the panel have the sites go first, and not MariaDB.
+func TestAdviceSaysWhatGoesWhenTheMemoryIsFull(t *testing.T) {
+	s := goodSettings()
+	s.SwapMB, s.Database.PoolMB = 0, 7000
+	all := adviceOf(s)
+	if len(all) != 2 {
+		t.Fatalf("%+v", all)
+	}
+	for _, a := range all {
+		if !strings.Contains(a.Why, "PHP of") || !strings.Contains(a.Why, "visitors see errors") || strings.Contains(a.Why, "often MariaDB") {
+			t.Errorf("%s: %s", a.Key, a.Why)
 		}
 	}
 }
@@ -126,6 +205,7 @@ func TestAdviceNamesWhatIsNotKnown(t *testing.T) {
 	}{
 		{func(*api.ServerSettings) {}, ""},
 		{func(s *api.ServerSettings) { s.ClockKnown = false }, "whether the clock is right"},
+		{func(s *api.ServerSettings) { s.ClockKnown, s.ClockSoon = false, true }, "whether the clock is right (The server has only just started, and it takes some minutes until the clock is set.)"},
 		{func(s *api.ServerSettings) { s.SwapMB = -1 }, "the swap"},
 		{func(s *api.ServerSettings) { s.FreeMB = -1 }, ""}, // nobody needs it then
 		{func(s *api.ServerSettings) { s.SwapMB, s.FreeMB = 0, -1 }, "how much of the disk with / is free"},
@@ -183,7 +263,7 @@ func TestAdviceIsOnTheServerPage(t *testing.T) {
 
 	p.settings.SwapMB, p.settings.Database.PoolMB = 0, 128
 	page = p.wantAdvice("two", []string{"swap", "buffer-pool"}, nil)
-	wantText(t, "two", page, "This server has no swap", "sudo mkswap --size 2G --file /swapfile", "innodb_buffer_pool_size = 896M", "gone for some seconds", "Copy the commands")
+	wantText(t, "two", page, "This server has no swap", "mkswap --size 2G --file $f", "innodb_buffer_pool_size = 896M", "gone for some seconds", "Copy the commands", "timedatectl list-timezones")
 	for _, text := range []string{"set-ntp", allInOrder, "hidden"} {
 		if strings.Contains(page.text(), text) {
 			t.Errorf("the page also has %q", text)
@@ -226,9 +306,9 @@ func TestAdviceCanBeHidden(t *testing.T) {
 	if wantText(t, "nothing else", page, "The other settings that the panel checks are in order."); strings.Contains(page.text(), allInOrder) {
 		t.Error("the hidden one is not in order")
 	}
-	p.settings.Database.DataMB += 500
+	p.settings.Database.DataMB += 800 // twice as much
 	p.wantAdvice("another advice", []string{"buffer-pool"}, nil)
-	p.settings.Database.DataMB -= 500
+	p.settings.Database.DataMB -= 800
 	page = p.wantAdvice("the first again", nil, []string{"buffer-pool"})
 
 	if res := p.submit("/server/advice/show", page.form("/server/advice/show")); !res.redirectsTo("/server#advice-title") {
@@ -252,6 +332,33 @@ func TestAdviceCanBeHidden(t *testing.T) {
 	if p.jobs() != jobs {
 		t.Error("a job was started")
 	}
+}
+
+// Somebody hides the warning right after a start of the server, and months later the clock really stops
+// being set.
+func TestHidingEndsOnceTheAdviceWasFollowed(t *testing.T) {
+	p := newServerPanel(t)
+	bad := func() { p.settings.ClockSynced, p.settings.SwapMB, p.settings.Database.PoolMB = false, 0, 128 }
+	bad()
+	all := []string{"clock", "swap", "buffer-pool"}
+	p.wantAdvice("all at once", all, nil)
+	for key, state := range map[string]string{"clock": "unsynchronized", "swap": "make", "buffer-pool": "raise-896"} {
+		p.post("/server/advice/hide", "key", key, "state", state)
+	}
+	p.wantAdvice("hidden", nil, all)
+	good := p.settings
+	p.settings = api.ServerSettings{SwapMB: -1, FreeMB: -1} // nobody knows whether they were followed
+	p.wantAdvice("nothing is known", nil, nil)
+	p.silent[api.OpServerSettings] = true
+	p.get("/")
+	p.silent[api.OpServerSettings] = false
+	p.settings = good
+	p.wantAdvice("known again", nil, all)
+	p.settings = goodSettings()
+	p.get("/") // the dashboard is enough
+	bad()
+	p.wantAdvice("wrong again", all, nil)
+	wantText(t, "the dashboard", p.get("/"), "The clock of this server is not synchronized")
 }
 
 // What is not known is not in order, on either page.

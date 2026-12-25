@@ -38,22 +38,24 @@ Some settings of the server are not those of the panel, but the sites depend on 
 2. Log in to the server over SSH as its administrator, and paste them.
 3. Load the page again. The recommendation is gone once the setting is right.
 
-Nothing breaks if you run the commands twice.
+Nothing breaks if you run the commands twice. If something fails in the middle, they take back what they have done and say so, and the lines above that say why.
 
 | Recommendation | When it is there | What the commands do |
 |---|---|---|
 | The clock is not synchronized | Nothing sets the clock by the time of the internet. | They turn that on. It takes up to a minute. |
-| There is no swap | The server has nothing to help out when the memory is full. | They make the file `/swapfile` with 2 GB, which is also used after a restart. |
-| MariaDB has too little memory for its data | The data does not fit into its memory, and that is less than a quarter of the memory of the server. | They give it more, up to that quarter, and restart it. |
-| MariaDB may take too much of the memory | It may take more than 60 % of the memory of the server. | They give it less, and restart it. |
+| There is no swap | The server has nothing to help out when the memory is full. | They make the file `/swapfile` with 2 GB, which is also used after a restart. If there is such a file already, they use that. |
+| MariaDB has too little memory for its data | There is more than half as much data again as fits into its memory, and that is less than a quarter of the memory of the server. | They give it more, up to that quarter, and restart it. |
+| MariaDB may take too much of the memory | It may take more than 60 % of the memory of the server, and less than 8 GB are left for everything else. | They give it less, and restart it. |
 
-A wrong clock is also a warning on the dashboard, because nobody can sign in once it is too far off.
+A wrong clock is also a warning on the dashboard, because nobody can sign in once it is too far off. In the first minutes after a start of the server, nobody knows yet whether something sets it.
 
-A restart of MariaDB takes all databases away for some seconds, so choose a quiet moment. The commands write the file `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. It is yours: neither the panel nor an update changes it. To go back, delete it and restart MariaDB on the page **Server**.
+Each site can use at most 512 MB of the swap for its PHP and cron jobs together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
 
-If the disk has less than 6 GB free, there are no commands for the swap. See [The disk is full](backups.md#the-disk-is-full) for how to make room.
+A restart of MariaDB takes all databases away for some seconds, so choose a quiet moment. The commands write the file `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. It is yours: neither the panel nor an update changes it. They test the configuration of MariaDB before the restart, and put everything back if MariaDB does not start. To go back later, delete it and restart MariaDB on the page **Server**.
 
-**Hide** puts a recommendation that you do not want to follow below the others, and **Show again** brings it back. It also comes back by itself once the panel would recommend something else, for example because MariaDB has much more data by then.
+If the disk has less than 6 GB free and there is no `/swapfile`, there are no commands for the swap. See [The disk is full](backups.md#the-disk-is-full) for how to make room.
+
+**Hide** puts a recommendation that you do not want to follow below the others, and **Show again** brings it back. It also comes back by itself once the panel would recommend something else, for example because MariaDB needs twice as much by then, or if the same goes wrong again after it was right.
 
 What the panel cannot find out, for example because MariaDB does not run, is named there as well. It does not count as in order.
 

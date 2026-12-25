@@ -23,8 +23,9 @@ import (
 // TestOnlySysrunStartsProcesses, by path from the root of the repo, with the
 // reason. Keep it as short as possible.
 var ruleExceptions = map[string]string{
-	"cmd/simple-panel/cronrun.go": "runs the command of a cron job in bash, as the site user",
-	"scripts/install_test.go":     `pipes install.sh into bash, as "curl | sudo bash" does; no -c`,
+	"cmd/simple-panel/cronrun.go":    "runs the command of a cron job in bash, as the site user",
+	"internal/web/advicecommands.go": "has commands for people to paste, and runs nothing",
+	"scripts/install_test.go":        `pipes install.sh into bash, as "curl | sudo bash" does; no -c`,
 }
 
 // TestOnlySysrunStartsProcesses enforces two rules for every Go file in the

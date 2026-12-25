@@ -56,16 +56,31 @@ func (b *browser) wantAdvised(t *testing.T, when string, want ...string) map[str
 	return commands
 }
 
-// asOwner runs commands as somebody does who pastes them, with a umask that hides new files.
+// asOwner runs commands, which have to succeed.
 func asOwner(t *testing.T, commands string) {
+	t.Helper()
+	if _, err := pasted(t, commands); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// failsAsOwner runs commands that have to fail and say that everything is as before.
+func failsAsOwner(t *testing.T, why, commands, says string) {
+	t.Helper()
+	out, err := pasted(t, commands)
+	if err == nil || !strings.Contains(out, "This did not work, so ") || !strings.Contains(out, says) {
+		t.Errorf("%s: %v", why, err)
+	}
+}
+
+// pasted runs commands as somebody does who pastes them, with a umask that hides new files.
+func pasted(t *testing.T, commands string) (string, error) {
 	t.Helper()
 	cmd := exec.Command("/usr/bin/sudo", "-i", "-u", owner, "/bin/bash", "-s")
 	cmd.Stdin = strings.NewReader("umask 077\n" + commands + "\n")
 	out, err := cmd.CombinedOutput()
 	t.Logf("$ %s\n%s", commands, out)
-	if err != nil {
-		t.Fatalf("%v", err)
-	}
+	return string(out), err
 }
 
 // adviceFiles has all that the commands write.
@@ -138,15 +153,17 @@ func checkSwapAdvice(t *testing.T, b *browser) {
 	wantPage(t, "a full disk", b.get(t, "/server"), "GB left. Make room first")
 	os.Remove("/root/filler")
 
-	// What an attempt has left that was cut off, and a last line of fstab without an end.
-	output(t, "/usr/bin/truncate", "--size=100M", "/swapfile")
 	fstab, err := os.ReadFile("/etc/fstab")
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, "/etc/fstab", strings.TrimRight(string(fstab), "\n"))
 	commands := b.wantAdvised(t, "no swap", "swap")["swap"]
 	wantPage(t, "dashboard", b.get(t, "/"), "1 recommendation")
+	checkSwapFailures(t, commands, disk)
+
+	// What an attempt has left that was cut off, and a last line of fstab without an end.
+	output(t, "/usr/bin/truncate", "--size=100M", "/swapfile")
+	write(t, "/etc/fstab", strings.TrimRight(string(fstab), "\n"))
 
 	check := func(when string) {
 		t.Helper()
@@ -171,14 +188,62 @@ func checkSwapAdvice(t *testing.T, b *browser) {
 	before := adviceFiles(t)
 	asOwner(t, commands)
 	check("twice")
-	// Turned off, but still there. The page has no commands then, because the file has taken the space.
+	// Turned off, but still there: that needs no space, and there is less than 6 GB now.
 	output(t, "/usr/sbin/swapoff", "/swapfile")
-	b.wantAdvised(t, "turned off", "swap")
-	asOwner(t, commands)
+	inode := output(t, "/usr/bin/stat", "--format=%i", "/swapfile")
+	asOwner(t, b.wantAdvised(t, "turned off", "swap")["swap"])
 	check("turned off before")
+	if now := output(t, "/usr/bin/stat", "--format=%i", "/swapfile"); now != inode {
+		t.Error("another file was made")
+	}
+	// Every site could have opened this one, and go on reading it.
+	output(t, "/usr/sbin/swapoff", "/swapfile")
+	output(t, "/usr/bin/chmod", "644", "/swapfile")
+	asOwner(t, commands)
+	check("readable for everybody")
+	if now := output(t, "/usr/bin/stat", "--format=%i", "/swapfile"); now == inode {
+		t.Error("a file that others may have opened is used")
+	}
 	if after := adviceFiles(t); after != before {
 		t.Errorf("the second time has changed\n%s\nto\n%s", before, after)
 	}
+}
+
+// checkSwapFailures has the commands fail half way. The server has to be as before.
+func checkSwapFailures(t *testing.T, commands string, free func() uint64) {
+	t.Helper()
+	fails := func(why, says string) {
+		t.Helper()
+		before, space := adviceFiles(t), free()
+		failsAsOwner(t, why, commands, says)
+		if now := free(); now+64<<20 < space {
+			t.Errorf("%s: %d bytes were free, and now %d", why, space, now)
+		}
+		if swaps := output(t, "/usr/sbin/swapon", "--show", "--noheadings"); swaps != "" {
+			t.Errorf("%s: swap %q", why, swaps)
+		}
+		if after := adviceFiles(t); after != before {
+			t.Errorf("%s: %q", why, after)
+		}
+		for _, path := range []string{"/swapfile", "/swapfile.old", "/etc/fstab.new"} {
+			if _, err := os.Lstat(path); err == nil {
+				t.Errorf("%s: %s is left", why, path)
+			}
+		}
+	}
+	output(t, "/usr/bin/fallocate", "--length", fmt.Sprint(free()-1<<30), "/root/filler")
+	fails("the disk is full by now", "has less than 4 GB left")
+	// The space goes between the look at it and mkswap, which then takes all that is left.
+	const df = "/usr/local/bin/df"
+	if err := os.WriteFile(df, []byte("#!/bin/sh\necho 9000M\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fails("the disk is full suddenly", "")
+	os.Remove(df)
+	os.Remove("/root/filler")
+	output(t, "/usr/bin/chattr", "+i", "/etc/fstab")
+	fails("fstab cannot be written", "")
+	output(t, "/usr/bin/chattr", "-i", "/etc/fstab")
 }
 
 func poolMB(t *testing.T) string {
@@ -201,8 +266,14 @@ func checkPoolAdvice(t *testing.T, b *browser) {
 		return s.Database != nil && s.Database.DataMB > 300
 	})
 	commands := b.wantAdvised(t, "much data", "buffer-pool")["buffer-pool"]
+	checkPoolFailures(t, commands)
+	os.Remove("/run/simple-panel-mariadb.lock") // as after a start of the server
 
 	// Something needs MariaDB, such as a backup. The restart comes after that.
+	asOwner(t, commands)
+	if info, err := os.Stat("/run/simple-panel-mariadb.lock"); err != nil || info.Mode() != 0o600 {
+		t.Errorf("the lock: %v, %v", info, err)
+	}
 	busy := exec.Command("/usr/bin/flock", "--shared", "/run/simple-panel-mariadb.lock", "/usr/bin/sleep", "6")
 	if err := busy.Start(); err != nil {
 		t.Fatal(err)
@@ -250,6 +321,62 @@ func checkPoolAdvice(t *testing.T, b *browser) {
 	}
 }
 
+// checkPoolFailures has the commands fail half way. MariaDB has to go on as before, with or without a
+// file of the owner.
+func checkPoolFailures(t *testing.T, commands string) {
+	t.Helper()
+	dir := filepath.Dir(poolFile)
+	fails := func(why, says string, restarts bool) {
+		t.Helper()
+		started := func() string { return property(t, "mariadb.service", "ActiveEnterTimestampMonotonic") }
+		names := func() string { return output(t, "/usr/bin/ls", "-l", "--time-style=+", dir) }
+		before, pool, since, files := adviceFiles(t), poolMB(t), started(), names()
+		failsAsOwner(t, why, commands, says)
+		if after := adviceFiles(t); after != before || names() != files {
+			t.Errorf("%s: %q\n%s", why, after, names())
+		}
+		if state := property(t, "mariadb.service", "ActiveState"); state != "active" || poolMB(t) != pool || (started() != since) != restarts {
+			t.Errorf("%s: MariaDB is %s with %s MB, and was started at %s and %s", why, state, poolMB(t), since, started())
+		}
+	}
+	for _, own := range []bool{false, true} {
+		if own {
+			write(t, poolFile, "[mariadbd]\ninnodb_buffer_pool_size = 160M\n")
+			output(t, "/usr/bin/systemctl", "restart", "mariadb.service")
+		}
+		// A mistake that MariaDB has not read yet.
+		mistake := filepath.Join(dir, "70-mine.cnf")
+		write(t, mistake, "[mariadbd]\nno_such_option = 1\n")
+		fails("a mistake in another file", "no_such_option", false)
+		os.Remove(mistake)
+
+		// It passes the test, and does not start nevertheless.
+		const refuse = "/run/systemd/system/mariadb.service.d/refuse.conf"
+		if err := os.MkdirAll(filepath.Dir(refuse), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		const script = "/usr/local/bin/sp-test-refuse"
+		if err := os.WriteFile(script, []byte("#!/bin/sh\n! grep -q 384M "+poolFile+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		write(t, refuse, "[Service]\nExecStartPre="+script+"\n")
+		output(t, "/usr/bin/systemctl", "daemon-reload")
+		fails("MariaDB does not start", "", true)
+		os.Remove(refuse)
+		output(t, "/usr/bin/systemctl", "daemon-reload")
+
+		output(t, "/usr/bin/cp", "-a", dir, "/root/conf")
+		output(t, "/usr/bin/mount", "-t", "tmpfs", "-o", "size=64k", "tmpfs", dir)
+		output(t, "/usr/bin/cp", "-a", "/root/conf/.", dir)
+		exec.Command("/usr/bin/dd", "if=/dev/zero", "of="+dir+"/filler", "bs=1k").Run() // until it is full
+		fails("a full disk", "", false)
+		output(t, "/usr/bin/umount", dir)
+		os.RemoveAll("/root/conf")
+	}
+	os.Remove(poolFile)
+	output(t, "/usr/bin/systemctl", "restart", "mariadb.service")
+}
+
 func checkClockAdvice(t *testing.T, b *browser) {
 	t.Helper()
 	follow := func(when string) {
@@ -263,6 +390,14 @@ func checkClockAdvice(t *testing.T, b *browser) {
 		b.wantAdvised(t, "after: "+when)
 	}
 	output(t, "/usr/bin/timedatectl", "set-ntp", "false")
+	unsynchronized(t)
+	if s, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{}); err != nil || s.ClockKnown {
+		t.Logf("right after a start of the server: %+v, %v", s, err)
+	}
+	within(t, 6*time.Minute, "the server is no longer a new one", func() bool {
+		s, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{})
+		return err == nil && !s.ClockSoon
+	})
 	follow("turned off")
 	aptGet(t, "purge", "systemd-timesyncd")
 	output(t, "/usr/bin/systemctl", "restart", "systemd-timedated.service") // which knows of none then

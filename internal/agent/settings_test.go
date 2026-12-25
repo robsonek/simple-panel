@@ -56,9 +56,19 @@ func TestServerSettings(t *testing.T) {
 		t.Errorf("settings %+v, want %+v", got, want)
 	}
 	s.synchronized = "no"
+	s.write("/swapfile", "")
 	s.write("/proc/meminfo", "MemTotal: 4028416 kB\nSwapTotal: 0 kB\n")
-	if got := s.settings(); got.ClockSynced || !got.ClockKnown || got.SwapMB != 0 {
+	if got := s.settings(); got.ClockSynced || !got.ClockKnown || got.ClockSoon || got.SwapMB != 0 || !got.SwapFile {
 		t.Errorf("without a clock and swap: %+v", got)
+	}
+	// Nothing has set it yet, which is no reason to worry right after a start.
+	s.write("/proc/uptime", "299.00 1.00\n")
+	if got := s.settings(); got.ClockSynced || got.ClockKnown || !got.ClockSoon {
+		t.Errorf("right after a start: %+v", got)
+	}
+	s.synchronized = ""
+	if got := s.settings(); !got.ClockSynced || !got.ClockKnown || got.ClockSoon {
+		t.Errorf("right after a start, but set: %+v", got)
 	}
 }
 
