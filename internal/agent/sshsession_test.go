@@ -58,7 +58,8 @@ func TestSSHSessionWithLinks(t *testing.T) {
 		}
 	}
 	session := program("session", strings.NewReplacer(replace...).Replace(string(script)))
-	res, err := sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{Path: session,
+	// That is sh on Debian. The one of macOS forgets the arguments so far after "command exec".
+	res, err := sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{Path: "/bin/dash", Args: []string{session},
 		Env: []string{"HOME=" + root + "/var/www/shop.test", "SSH_ORIGINAL_COMMAND=true"}})
 	if err != nil {
 		t.Fatalf("%v: %s", err, res.Stderr)
@@ -92,7 +93,7 @@ func TestSSHSessionWithLinks(t *testing.T) {
 	if mounted[root+"/nowhere"] != "" || mounted[root+"/run/nowhere"] != "" {
 		t.Error("something is mounted where a link leads to nothing")
 	}
-	if !slices.Contains(args, "--seccomp") {
+	if !slices.Contains(args, "--unshare-user") || !slices.Contains(args, "--seccomp") {
 		t.Errorf("without a filter: %q", args)
 	}
 }
