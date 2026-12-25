@@ -4,14 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -54,7 +57,7 @@ func (s *Setup) Check(ctx context.Context) error {
 		always bool
 	}{
 		{s.checkArchitecture, true}, {s.checkSystem, true}, {s.checkMemory, false}, {s.checkPanels, false}, {s.checkPackages, false},
-		{s.checkPorts, false}, {s.checkOtherFirewalls, true}, {s.checkFirewall, false}, {s.checkIPv6, false}, {s.checkNameServers, false},
+		{s.checkPorts, false}, {s.checkOtherFirewalls, true}, {s.checkFirewall, false}, {s.checkIPv6, false}, {s.checkNameServers, false}, {s.checkLinks, false},
 		{s.checkSSH, true}, {s.checkWhoIsConnected, true},
 	} {
 		found, err := check.look(ctx)
@@ -150,6 +153,19 @@ func (s *Setup) checkIPv6(context.Context) ([]string, error) {
 		return nil, err
 	}
 	return []string{"the kernel has no IPv6 at all, which nginx needs for its configuration; take ipv6.disable=1 out of GRUB_CMDLINE_LINUX in /etc/default/grub, run update-grub and restart the server"}, nil
+}
+
+// checkLinks refuses a server whose owner has made room for the sites with a link.
+func (s *Setup) checkLinks(context.Context) (reasons []string, err error) {
+	for _, dir := range []string{api.WebDir, filepath.Dir(api.SiteLogDir)} {
+		info, err := os.Lstat(s.at(dir))
+		if err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			reasons = append(reasons, agent.LinkProblem(dir))
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+	}
+	return reasons, nil
 }
 
 // checkNameServers refuses a server that can only ask link-local name servers. Many

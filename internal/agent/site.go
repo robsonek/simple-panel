@@ -749,6 +749,11 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 	if err := add(a.portsProblem(), nil); err != nil {
 		return nil, err
 	}
+	for _, dir := range []string{webDir, logDir, siteLogDir} {
+		if info, err := os.Lstat(a.at(dir)); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			drift = append(drift, LinkProblem(dir))
+		}
+	}
 	files, err := siteFiles(spec, uid, groups[webUser], use)
 	if err != nil {
 		return nil, err

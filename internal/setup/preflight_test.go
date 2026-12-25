@@ -63,10 +63,18 @@ func TestPreflightRefusesWithTheReason(t *testing.T) {
 		"IPv6 only": {func(h *host) {
 			h.write("/proc/net/tcp6", h.read("/proc/net/tcp6")+procSocket("00000000000000000000000000000000:0050", "0A", 77))
 		}, []string{"port 80 is in use by an unknown process"}},
-		"berth":       {func(h *host) { h.write("/etc/sudoers.d/berth", "x") }, []string{"berth", "/etc/sudoers.d/berth"}},
-		"berth 2":     {func(h *host) { h.write("/var/lib/berth/manifest", "x") }, []string{"berth", "/var/lib/berth"}},
-		"CloudPanel":  {func(h *host) { h.write("/home/clp/x", "x") }, []string{"CloudPanel", "/home/clp"}},
-		"HestiaCP":    {func(h *host) { h.write("/usr/local/hestia/x", "x") }, []string{"HestiaCP", "/usr/local/hestia"}},
+		"berth":      {func(h *host) { h.write("/etc/sudoers.d/berth", "x") }, []string{"berth", "/etc/sudoers.d/berth"}},
+		"berth 2":    {func(h *host) { h.write("/var/lib/berth/manifest", "x") }, []string{"berth", "/var/lib/berth"}},
+		"CloudPanel": {func(h *host) { h.write("/home/clp/x", "x") }, []string{"CloudPanel", "/home/clp"}},
+		"HestiaCP":   {func(h *host) { h.write("/usr/local/hestia/x", "x") }, []string{"HestiaCP", "/usr/local/hestia"}},
+		"a link": {func(h *host) {
+			if err := os.MkdirAll(h.at("/var"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("/data/www", h.at("/var/www")); err != nil {
+				t.Fatal(err)
+			}
+		}, []string{"/var/www is a link", "/etc/fstab"}},
 		"no IPv6":     {func(h *host) { h.remove("/proc/net/if_inet6") }, []string{"no IPv6 at all", "ipv6.disable=1"}},
 		"name server": {func(h *host) { h.write("/etc/resolv.conf", "nameserver 169.254.169.254\nnameserver fe80::1%eth0\n") }, []string{"169.254.169.254", "apt-get install systemd-resolved", "getent hosts"}},
 		"unused resolver": {func(h *host) {

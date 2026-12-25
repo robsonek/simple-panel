@@ -342,6 +342,12 @@ func (a *Agent) checkOwner(path string, mode fs.FileMode, uid, gid int) (string,
 	return "", nil
 }
 
+// LinkProblem says why there must be no link in the place of a directory of the panel. What the
+// directories above it lead to does not matter, as long as only root can change that.
+func LinkProblem(path string) string {
+	return path + " is a link, and the panel needs a directory there. To have it on another disk, mount a directory of that disk at " + path + ", with a line in /etc/fstab: /mnt/disk/directory " + path + " none bind 0 0"
+}
+
 // ensureDir creates a directory with this owner and mode, or gives them to the
 // existing one. Nobody but root may be able to change its parent.
 func (a *Agent) ensureDir(path string, mode fs.FileMode, uid, gid int) error {
@@ -351,6 +357,9 @@ func (a *Agent) ensureDir(path string, mode fs.FileMode, uid, gid int) error {
 		info, statErr := os.Lstat(full)
 		if statErr != nil {
 			return statErr
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return rpc.Failed(LinkProblem(path), nil)
 		}
 		if !info.IsDir() {
 			return fmt.Errorf("%s is not a directory", path)
