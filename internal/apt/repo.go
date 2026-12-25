@@ -39,6 +39,10 @@ type Repo struct {
 	// Packages, if set, are the names and globs of the only packages apt may take
 	// from the repository. Empty leaves it unrestricted.
 	Packages []string
+	// Version, if set, is a glob for the only versions of Packages that apt may take, wherever they
+	// come from. It is for a repository that has all lines of a program, each of which apt would
+	// otherwise go to by itself.
+	Version string
 	// Unversioned are Python regular expressions for the packages that follow the
 	// repository's newest version. unattended-upgrades must leave them alone:
 	// upgrading one would install a second version beside the running one.
@@ -124,15 +128,27 @@ func (r Repo) preferencesPath() string {
 // preferences is the apt_preferences file that keeps the repository to its
 // Packages, or nil if it has none. A record that names packages wins over the
 // one for "*"; at -1 a version is never installed.
+//
+// With a Version, the packages of the same names that Debian has are never installed. Otherwise apt
+// would take those without a word as soon as this repository does not work.
 func (r Repo) preferences() []byte {
 	if len(r.Packages) == 0 {
 		return nil
 	}
-	return fmt.Appendf(nil, "Explanation: Managed by simple-panel; changes are overwritten.\n"+
-		"Package: *\nPin: origin %[1]s\nPin-Priority: -1\n\n"+
+	packages, pin := strings.Join(r.Packages, " "), "origin "+r.Host()
+	if r.Version != "" {
+		pin = "version " + r.Version
+	}
+	data := fmt.Appendf(nil, "Explanation: Managed by simple-panel; changes are overwritten.\n"+
+		"Package: *\nPin: origin %s\nPin-Priority: -1\n\n"+
 		"Explanation: What this repository is for.\n"+
-		"Package: %[2]s\nPin: origin %[1]s\nPin-Priority: 500\n",
-		r.Host(), strings.Join(r.Packages, " "))
+		"Package: %s\nPin: %s\nPin-Priority: 500\n",
+		r.Host(), packages, pin)
+	if r.Version != "" {
+		data = fmt.Appendf(data, "\nExplanation: Never those of Debian in their place.\n"+
+			"Package: %s\nPin: release o=Debian\nPin-Priority: -1\n", packages)
+	}
+	return data
 }
 
 // source is the deb822 source file of the repository.
@@ -188,6 +204,73 @@ func RenewRepo(ctx context.Context, r Runner, repo Repo, p rpc.Progress) (Key, e
 		return key, fmt.Errorf("repository %s: %w", repo.Name, err)
 	}
 	return key, nil
+}
+
+// ErrForeignKey means that a repository publishes other keys than those that this version of the panel
+// accepts for it.
+var ErrForeignKey = errors.New("the repository is signed with an unknown key")
+
+// RemoveRepo undoes EnsureRepo for a repository that was not there before. The source goes first: it
+// must never be active without its preferences.
+func RemoveRepo(repo Repo) error {
+	for _, path := range []string{repo.sourcePath(), repo.preferencesPath(), repo.keyringPath()} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// OtherCandidateError means that apt would install something else than what a repository is for.
+type OtherCandidateError struct {
+	Package, Version string // Version is empty if apt has none at all
+}
+
+func (e *OtherCandidateError) Error() string {
+	if e.Version == "" {
+		return "apt has no version of " + e.Package + " that may be installed"
+	}
+	return "apt would install " + e.Package + " " + e.Version + ", which is another one"
+}
+
+// CheckCandidates returns an OtherCandidateError unless apt would take each of these packages from the
+// repository, and in its Version if it has one. A repository that does not work is no error for apt: it
+// then takes packages of the same names from elsewhere.
+func CheckCandidates(ctx context.Context, r sysrun.Runner, repo Repo, pkgs ...string) error {
+	if err := checkPackageNames(pkgs); err != nil {
+		return err
+	}
+	res, err := r.Run(ctx, sysrun.Cmd{Path: aptCache, Args: append([]string{"policy", "--"}, pkgs...)})
+	if err != nil {
+		return fmt.Errorf("ask apt where packages come from: %w", withStderr(err))
+	}
+	candidates, from := parseCandidates(res.Stdout), parsePolicy(res.Stdout)
+	for _, name := range pkgs {
+		version := candidates[name]
+		ours := slices.ContainsFunc(from[name][version], func(source string) bool {
+			uri, _, _ := strings.Cut(source, " ")
+			return strings.TrimSuffix(uri, "/") == strings.TrimSuffix(repo.URI, "/")
+		})
+		if !ours || repo.Version != "" && !glob(repo.Version).MatchString(version) {
+			return &OtherCandidateError{name, version}
+		}
+	}
+	return nil
+}
+
+// parseCandidates reads the output of "apt-cache policy" and returns the version of each package that apt
+// would install. Those without any are left out.
+func parseCandidates(out string) map[string]string {
+	candidates, name := map[string]string{}, ""
+	for line := range strings.Lines(out) {
+		line = strings.TrimRight(line, "\n")
+		if line != "" && line[0] != ' ' {
+			name = strings.TrimSuffix(line, ":")
+		} else if version, ok := strings.CutPrefix(line, "  Candidate: "); ok && packageVersion.MatchString(version) {
+			candidates[name] = version
+		}
+	}
+	return candidates
 }
 
 // file is a file of a repository as it is and as it should be; nil is none.
@@ -456,7 +539,7 @@ func (g gpg) fetchKeyring(ctx context.Context, repo Repo) ([]byte, error) {
 		}
 	}
 	if len(pinned) == 0 {
-		return nil, fmt.Errorf("%s has no key with a pinned fingerprint; it has %q", repo.KeyURL, found)
+		return nil, fmt.Errorf("%w: %s has no key with a pinned fingerprint; it has %q", ErrForeignKey, repo.KeyURL, found)
 	}
 	if _, err := g.run(ctx, data, "--import"); err != nil {
 		return nil, fmt.Errorf("import the signing key: %w", err)

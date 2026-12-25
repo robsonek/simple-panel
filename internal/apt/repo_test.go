@@ -81,6 +81,7 @@ func TestRepoDefinitions(t *testing.T) {
 		{Sury, "sury", "https://packages.sury.org/php/", "https://packages.sury.org/php/apt.gpg", "deb.sury.org", suryKey, "main"},
 		{Nginx, "nginx", "https://nginx.org/packages/mainline/debian/", "https://nginx.org/keys/nginx_signing.key", "nginx", "8540A6F18833A80E9C1653A42FD21310B49F6B46", "nginx"},
 		{MariaDB, "mariadb", "https://dlm.mariadb.com/repo/mariadb-server/12.3/repo/debian/", "https://mariadb.org/mariadb_release_signing_key.asc", "MariaDB", "177F4010FE56CA3336300305F1656F24C74CD1D8", "main"},
+		{Redis, "redis", "https://packages.redis.io/deb/", "https://packages.redis.io/keys/deb", "packages.redis.io", "7D18B3118601AE8E7164060C1DAFBC586C45B649", "main"},
 	} {
 		r := tc.repo
 		got := []string{r.Name, r.URI, r.KeyURL, r.Origin, strings.Join(r.Fingerprints, " "), strings.Join(r.Components, " "), r.Suite}

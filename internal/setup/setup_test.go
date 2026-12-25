@@ -765,6 +765,23 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			h.write("/etc/apt/apt.conf.d/99mine", "Unattended-Upgrade::Origins-Pattern {\n\"origin=nginx\";\n};\n")
 		}, kept(func(h *host) bool { return h.read("/etc/apt/apt.conf.d/99mine") != "" }, "automatic updates from the repositories of nginx are turned off in the panel, but go on", "origin=nginx")},
 
+		"a site has Redis": {func(h *host) { h.write(apt.RedisSource, "x\n") }, repaired(func(h *host) bool {
+			asked := slices.ContainsFunc(h.Calls(), func(c sysruntest.Call) bool {
+				return c.Path == "/test/add-repository" && slices.Equal(c.Args, []string{"redis"})
+			})
+			return asked && strings.Contains(h.read(apt.AutomaticConf), "origin=packages.redis.io")
+		})},
+		"half of the repository of Redis is left": {func(h *host) { h.write(apt.RedisPreferences, "x\n") }, repaired(func(h *host) bool {
+			return strings.Contains(h.read(apt.AutomaticConf), "origin=packages.redis.io")
+		})},
+		"the repository of Redis does not work": {func(h *host) {
+			h.write(apt.RedisSource, "x\n")
+			h.fail["add-repository redis"] = "no answer"
+			h.stop("nginx.service")
+		}, repaired(func(h *host) bool {
+			return h.active("nginx.service") == "active" && strings.Contains(h.out.String(), "Warning: the package repository of Redis cannot be used")
+		})},
+
 		// The servers.
 		"nginx does not run":            {func(h *host) { h.stop("nginx.service") }, runs("nginx.service")},
 		"nginx is masked":               {off("nginx.service", "masked"), runs("nginx.service")},

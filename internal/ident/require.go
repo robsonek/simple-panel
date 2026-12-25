@@ -16,6 +16,7 @@ var required = map[reflect.Type]bool{
 	reflect.TypeFor[DBName]():       true,
 	reflect.TypeFor[PHPVersion]():   true,
 	reflect.TypeFor[PHPExtension](): true,
+	reflect.TypeFor[RedisName]():    true,
 	reflect.TypeFor[Port]():         true,
 	reflect.TypeFor[CronExpr]():     true,
 	reflect.TypeFor[ProxyTarget]():  true,
