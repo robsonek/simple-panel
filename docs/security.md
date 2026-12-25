@@ -18,6 +18,7 @@ The panel is made to be reached from the internet, without a VPN. This page says
 - **Isolated sites:** each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs and SSH.
 - **Careful changes:** configuration is tested before it is used, and the previous one comes back if something fails.
 - **Updates:** they are installed every day, and do not wait for a new version of the panel.
+- **No reports without your consent:** PHP would report its version to the author of its packages at every start, and the panel keeps that on the server until you allow it, see [What PHP reports](access.md#what-php-reports).
 - **Blocked addresses:** whoever enters five wrong passwords for SSH or the panel within ten minutes is kept out for an hour.
 
 ## What a site cannot do

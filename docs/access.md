@@ -140,5 +140,27 @@ Most things happen in the browser. New accounts, the password in front of the pa
 | `sudo simple-panel user add LOGIN` | prints a link for a new account; also `reset`, `delete` and `list` |
 | `sudo simple-panel site delete DOMAIN` | deletes a site after a last backup, once you have entered its name; `--yes` for scripts |
 | `sudo simple-panel nginx reload` | tests the configuration of nginx, also [your own directives](own-settings.md), and has nginx use it |
+| `sudo simple-panel telemetry` | says whether PHP may report its version; `allow` and `block` change that, see [below](#what-php-reports) |
 | `sudo simple-panel backup ...` | `setup`, `forget-remote`, `run`, `list`, `restore`, `retention`, `limit` and `unlock`, see [Backups](backups.md) |
 | `sudo simple-panel version` | shows the version of the panel |
+
+## What PHP reports
+
+The PHP of [packages.sury.org](https://packages.sury.org/php/) reports its version to the author of these packages at every start, for each site by itself. The report is a small, encrypted DNS query with the name and version of the package and the time. The answer can bring a warning about a security hole, which PHP writes to the system log. That can be useful, and it helps the author, whose work all sites here build on. But PHP does not ask, and has no setting for it, so the panel leaves the decision to you.
+
+Until you allow it, one line in `/etc/hosts` keeps these reports on the server. It is there before the first PHP is installed. PHP works in the same way without an answer, and its updates do not depend on it.
+
+```sh
+sudo simple-panel telemetry
+sudo simple-panel telemetry allow
+sudo simple-panel telemetry block
+```
+
+The first command says how it is, the second one allows the reports, and the third one ends that. PHP takes a change up at its next start or reload. To have that at once, restart the PHP of a site on the page **Server** under **Services**.
+
+- **Some providers write `/etc/hosts` again at every start of the server.** The panel puts the line back when it starts, a few minutes later and then every six hours. PHP that starts before that can send a report.
+- **If you have a line of your own for `telemetry.sury.org`,** it stays as it is and decides, and the panel adds none.
+- **If you run a DNS server of your own on this server,** and it answers at `127.0.0.1`, it gets the reports and can pass them on. Have it refuse the name `telemetry.sury.org` and everything below it.
+- **If `/etc/hosts` is a link or a mount, or cannot be changed,** the panel leaves it alone and says so. You can add the line yourself.
+- **A new server begins with the line,** also after a [recovery](recovery.md#after-a-recovery). If you had allowed the reports, allow them there again.
+- **Without the panel:** the line stays when you remove the package `simple-panel`. If you purge it, the line goes too. If you had allowed the reports, that is remembered in `/etc/simple-panel` in both cases.
