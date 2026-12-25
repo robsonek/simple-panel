@@ -61,7 +61,7 @@ const cronFillField = "fill"
 var cronJobPresets = []cronJobPreset{
 	{
 		Key: "laravel-scheduler", Name: "Laravel scheduler", of: api.PresetLaravel, schedule: "* * * * *", overlap: true,
-		About: "It looks every minute for the tasks of the project that are due. A task that must not run twice at the same time says so in the project, with <code>withoutOverlapping()</code>.",
+		About: "The scheduler of Laravel looks every minute for the tasks of the project that are due. A task that must not run twice at the same time says so in the project, with <code>withoutOverlapping()</code>.",
 		// It is next to the public directory, for example in current.
 		command: func(dir string) string { return "php " + path.Join(path.Dir(dir), "artisan") + " schedule:run" },
 	},

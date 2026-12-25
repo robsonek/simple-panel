@@ -22,6 +22,7 @@
   {{with .Run -}}
   <p class="mb-0 cron-result">{{template "status-label" .Outcome}}{{with .Started}} · started {{.}}, in the time zone of the server{{end}}</p>
   {{with .Note}}<p class="message">{{.}}</p>{{end}}
+  {{with .Others}}<p class="message">Still running: {{.}}. This is the output of the run that was started last.</p>{{end}}
   {{with .Problem}}<p class="message">{{.}}</p>{{end}}
   {{- end}}
   {{if .Truncated}}<p class="message">The job wrote more. Only the last 64 KB are kept.</p>{{end}}

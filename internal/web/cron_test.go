@@ -101,7 +101,7 @@ func TestCronTabOfEveryKindOfSite(t *testing.T) {
 			t.Errorf("%v: no tab", fields)
 		}
 		wantText(t, "empty", page, "This site has no cron jobs", "Europe/Warsaw", "visible to all administrators", "secrets belong in files of the site")
-		for kind, hint := range map[string]string{"laravel": "Fill the form for the Laravel scheduler", "wordpress": "define('DISABLE_WP_CRON', true); into wp-config.php , above the comment that says to stop editing. Fill the form for the WordPress cron"} {
+		for kind, hint := range map[string]string{"laravel": "The scheduler of Laravel looks every minute for the tasks of the project that are due. A task that must not run twice at the same time says so in the project, with withoutOverlapping() . Fill the form for the Laravel scheduler", "wordpress": "define('DISABLE_WP_CRON', true); into wp-config.php , above the comment that says to stop editing. Fill the form for the WordPress cron"} {
 			if strings.Contains(page.text(), hint) != (fields[1] == kind) {
 				t.Errorf("%v: the preset for %s: %v", fields, kind, page.text())
 			}
@@ -171,6 +171,7 @@ func TestPresetDirectories(t *testing.T) {
 		{"laravel", "current/public", "php current/artisan schedule:run"},
 		{"laravel", "public", "php artisan schedule:run"},
 		{"laravel", "a/b/public", "php a/b/artisan schedule:run"},
+		{"laravel", "", "php artisan schedule:run"},
 		{"wordpress", "public", "php public/wp-cron.php"},
 		{"wordpress", "current/web", "php current/web/wp-cron.php"},
 		{"wordpress", "", "php wp-cron.php"},
@@ -241,6 +242,15 @@ func TestAJobThatMayOverlap(t *testing.T) {
 	shows("none", api.CronJobStatus{Last: ended}, []string{"Succeeded"}, []string{"Still running", "Stop all", "Skipped"})
 	shows("a skipped start", api.CronJobStatus{Running: true, Runs: 10, Last: &api.CronRun{Start: at}, Skipped: at.Add(time.Minute)}, []string{"10 runs", "Skipped start 23 Dec 2026, 10:01 CET"}, nil)
 	shows("a start since then", api.CronJobStatus{Last: ended, Skipped: at.Add(-time.Minute)}, []string{"Succeeded"}, []string{"Skipped"})
+
+	for runs, want := range map[int]string{1: "Still running: An earlier run. This is the output of the run that was started last.", 3: "Still running: 3 runs. This is the output", 0: ""} {
+		p.onServer(func() {
+			p.output = api.CronOutput{Zone: "UTC", CronJobStatus: api.CronJobStatus{ID: job.ID, Runs: runs, Last: ended}}
+		})
+		if page := p.get(jobPath + "/output"); strings.Contains(page.text(), "Still running") != (runs > 0) || !strings.Contains(page.text(), want) {
+			t.Errorf("the output with %d runs: %s", runs, page.text())
+		}
+	}
 
 	// The form says what a change does to the runs, and so does the question.
 	edit := p.get(jobPath)
@@ -709,10 +719,11 @@ func TestCronJobsThatOnlyTheServerHas(t *testing.T) {
 	p := newCronPanel(t)
 	site, path := p.open("a.example")
 	p.onServer(func() {
-		p.cronState.Jobs = []api.CronJobStatus{{ID: 7, Schedule: "@daily", Command: "backup <all>", Enabled: true}, {ID: 9, Schedule: "0 3 * * *", Command: "report", Overlap: true}}
+		p.cronState.Jobs = []api.CronJobStatus{{ID: 7, Schedule: "@daily", Command: "backup <all>", Enabled: true}, {ID: 9, Schedule: "0 3 * * *", Command: "report", Overlap: true, Running: true, Runs: 10,
+			Last: &api.CronRun{Start: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}, Skipped: time.Date(2026, 12, 23, 9, 5, 0, 0, time.UTC)}}
 	})
 	page := p.get(path)
-	wantText(t, "the tab", page, "The panel knows no cron jobs of this site, but the server has some", "Only on the server", "backup <all>", "report", "Starts even if the previous run is still going", "go on running")
+	wantText(t, "the tab", page, "The panel knows no cron jobs of this site, but the server has some", "Only on the server", "backup <all>", "report", "Starts even if the previous run is still going", "Still running 10 runs", "Skipped start 23 Dec 2026, 10:05 CET", "go on running")
 	p.add(path, "@hourly", "new")
 	_, payload := p.lastJob()
 	if !strings.Contains(payload, `"Remove":[]`) {

@@ -42,8 +42,7 @@
         <div><dt>Schedule</dt><dd><code>{{.Schedule}}</code>{{with .Description}} ({{.}}){{end}}{{if not .Enabled}} {{template "status-label" (args "Label" "Disabled" "Class" "status-secondary")}}{{end}}{{if .Overlap}}<br>Starts even if the previous run is still going{{end}}</dd></div>
         {{with .Run -}}
         <div><dt>Last run</dt><dd>{{template "status-label" .Outcome}}{{with .Started}}<br>Started {{.}}{{end}}{{with .Note}}<br>{{.}}{{end}}</dd></div>
-        {{with .Others}}<div><dt>Still running</dt><dd>{{.}}</dd></div>{{end}}
-        {{with .Skipped}}<div><dt>Skipped start</dt><dd>{{.}}<br>There were as many runs as there can be.</dd></div>{{end}}
+        {{template "cron-others" .}}
         {{with .Next}}<div><dt>Next run</dt><dd>{{.}}</dd></div>{{end}}
         {{with .Problem}}<div><dt>Problem</dt><dd>{{.}}</dd></div>{{end}}
         {{if .NotOnServer}}<div><dt>Problem</dt><dd>This job is not on the server.</dd></div>{{end}}
@@ -100,6 +99,7 @@
         <div><dt>Schedule</dt><dd><code>{{.Schedule}}</code>{{with .Description}} ({{.}}){{end}}{{if not .Enabled}} {{template "status-label" (args "Label" "Disabled" "Class" "status-secondary")}}{{end}}{{if .Overlap}}<br>Starts even if the previous run is still going{{end}}</dd></div>
         {{with .Run -}}
         <div><dt>Last run</dt><dd>{{template "status-label" .Outcome}}{{with .Started}}<br>Started {{.}}{{end}}</dd></div>
+        {{template "cron-others" .}}
         {{with .Next}}<div><dt>Next run</dt><dd>{{.}}</dd></div>{{end}}
         {{- end}}
       </dl>
@@ -138,4 +138,10 @@
 </form>
 {{- end}}
 {{- end}}
+{{- end}}
+
+{{/* What the last run does not tell about a job that may overlap. Argument: a cronRun. */}}
+{{define "cron-others" -}}
+{{with .Others}}<div><dt>Still running</dt><dd>{{.}}</dd></div>{{end}}
+{{- with .Skipped}}<div><dt>Skipped start</dt><dd>{{.}}<br>There were as many runs as there can be.</dd></div>{{end}}
 {{- end}}
