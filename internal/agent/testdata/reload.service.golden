@@ -13,6 +13,8 @@ Type=oneshot
 # What a flood of calls costs is on the account of the site.
 Slice=sp-site-sp_general_test_b472a5.slice
 StandardInput=null
+# systemd puts the address of the client into these, which the site chooses.
+UnsetEnvironment=REMOTE_ADDR REMOTE_PORT
 StandardOutput=socket
 StandardError=socket
 # PHP that was stopped on purpose, as during a restore, stays so. This prints the state.
