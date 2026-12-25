@@ -167,6 +167,9 @@ after('deploy:vendors', 'build');
 after('deploy:symlink', 'artisan:queue:restart');
 after('rollback', 'artisan:queue:restart');
 
+// Laravel would also end Horizon, but cannot reach it from here, and the deployment would stop with an error.
+task('artisan:reload', artisan('reload --except=horizon:terminate', ['min' => '12.41']));
+
 desc('Reloads the PHP of the site');
 task('site:reload', function () {
     run('site-reload');
@@ -187,7 +190,7 @@ After the first deployment, add the cron jobs for the [scheduler and the queue](
 
 ### For another project
 
-Replace `recipe/laravel.php` with `recipe/composer.php`, or with `recipe/common.php` if the project has no `composer.json`. Remove the two lines with `artisan`, and `build` if you do not need it. Then name the files and directories that have to survive a deployment, for example:
+Replace `recipe/laravel.php` with `recipe/composer.php`, or with `recipe/common.php` if the project has no `composer.json`. Remove the three lines with `artisan`, and `build` if you do not need it. Then name the files and directories that have to survive a deployment, for example:
 
 ```php
 set('shared_files', ['config.php']);
