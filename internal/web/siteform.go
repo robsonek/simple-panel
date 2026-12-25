@@ -45,7 +45,6 @@ var kindFields = map[string][]string{
 
 const (
 	defaultKind       = "php"
-	defaultPHP        = "8.4"
 	defaultPublicDir  = "public"
 	defaultLaravelDir = "current/public"
 )
@@ -341,8 +340,8 @@ func (f siteForm) PHPOptions() []option {
 	selected := f.PHP
 	if (f.New || selected == "") && !slices.Contains(f.Versions, selected) && len(f.Versions) > 0 {
 		selected = f.Versions[len(f.Versions)-1]
-		if slices.Contains(f.Versions, defaultPHP) {
-			selected = defaultPHP
+		if v := ident.DefaultPHP().String(); slices.Contains(f.Versions, v) {
+			selected = v
 		}
 	}
 	var options []option

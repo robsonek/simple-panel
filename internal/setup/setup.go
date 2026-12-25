@@ -169,7 +169,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		{"Letting SSH sessions tell how they were opened", s.sshSessions},
 		{"Turning on automatic security updates", s.updates},
 		{"Installing nginx", s.nginx},
-		{"Installing PHP " + defaultPHP, s.php},
+		{"Installing PHP", s.php}, // on a later run it may be another version than ident.DefaultPHP
 		{"Installing MariaDB, for programs on this server only", s.mariadb},
 		{"Turning on daily backups", s.backups},
 		{"Putting the panel behind a password on port 8443", s.panel},

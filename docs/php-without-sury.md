@@ -2,11 +2,13 @@
 
 The PHP of all sites comes from [packages.sury.org](https://packages.sury.org/php/), because that has several versions next to each other. Debian 13 itself has only PHP 8.4, which gets security updates from Debian. This page describes how to change to that one if Sury stops working for good.
 
+**Only a site that runs with PHP 8.4 can take this way.** A new server and a new site begin with PHP 8.5, which Debian 13 does not have, so such a site has to go back to 8.4 first, and its code has to work with that. If this way out matters to you for a site, choose 8.4 for it now, while everything works: install 8.4 on the page **PHP** if it is not there, and choose it when you add the site, or under **Settings**. PHP 8.4 gets fixes until the end of 2028.
+
 **First of all: nothing breaks if Sury cannot be reached.** The PHP that is installed goes on working. It only gets no updates, and no other version can be installed. The page **Server** says so. Wait for some days before you do any of this.
 
 ## What you need to know before
 
-- Only PHP 8.4 is left afterwards. A site that needs another version has to be made ready for 8.4 first, or has to move to another server.
+- Only PHP 8.4 is left afterwards. A site with a later one, such as the 8.5 of new sites, has to go back to it, and one with an earlier version has to be made ready for it. A site that cannot run with 8.4 has to move to another server.
 - Debian has the same packages as the panel installs from Sury, with the same extensions. If you have installed more extensions yourself, see step 4.
 - **Do not run `sudo simple-panel setup` afterwards**, until a version of the panel no longer needs Sury: the setup adds the source of Sury again and stops with an error if that does not answer. Updates of the panel, the backups and everything on its pages work without it, except for the installation of PHP versions.
 - From then on the dashboard warns that the repository of PHP was changed, and recommends just that setup. Leave it: the warning is right, and this is what you wanted.
@@ -55,7 +57,7 @@ If something goes wrong, put the source back with `sudo mv /root/simple-panel-su
 
 ## If PHP 8.4 is not installed
 
-The panel cannot install it without Sury, but it uses one that you install yourself. It works next to the versions that are still there from Sury, so you can change the sites one after the other. Do step 3 first. The first command here keeps the service of the package from starting, because each site has one of its own:
+That is so on every server that was set up with version 0.1.1 or later, unless somebody has installed it on the page **PHP**. The panel cannot install it without Sury, but it uses one that you install yourself. It works next to the versions that are still there from Sury, so you can change the sites one after the other. Do step 3 first. The first command here keeps the service of the package from starting, because each site has one of its own:
 
 ```sh
 sudo systemctl mask php8.4-fpm.service

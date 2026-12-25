@@ -14,6 +14,8 @@ import (
 	"time"
 
 	operations "github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -78,6 +80,39 @@ func TestBackupArguments(t *testing.T) {
 		if _, err := command(args[1:], io.Discard, flags); (err == nil) != test.ok {
 			t.Errorf("backup %s: error %v", test.args, err)
 		}
+	}
+}
+
+func TestBackupListWithoutSites(t *testing.T) {
+	site, err := ident.ParseDomain("a.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := []operations.PanelSaved{{Place: api.BackupLocal, Last: time.Date(2026, 12, 25, 11, 19, 17, 0, time.UTC)}, {Place: api.BackupRemote}}
+	const local = "local: there is no backup of a site. The panel itself was saved last at 2026-12-25 11:19 UTC.\n"
+	down := errors.New("the remote repository does not answer")
+	for name, tt := range map[string]struct {
+		site  *ident.Domain
+		panel []operations.PanelSaved
+		err   error
+		want  string
+	}{
+		"the panel only":              {nil, saved, nil, local + "remote: there is no backup of a site. The panel itself was not saved there yet.\n"},
+		"a place does not answer":     {nil, saved[:1], down, local},
+		"no place answers":            {nil, nil, down, ""},
+		"no place":                    {nil, nil, nil, "There is no backup.\n"},
+		"of a site":                   {&site, nil, nil, "There is no backup of a.example.\n"},
+		"of a site, no place answers": {&site, nil, down, ""},
+	} {
+		var out bytes.Buffer
+		if err := printBackups(&out, tt.site, nil, tt.panel, tt.err); !errors.Is(err, tt.err) || out.String() != tt.want {
+			t.Errorf("%s: %v\n%s", name, err, out.String())
+		}
+	}
+	var out bytes.Buffer
+	snap := operations.SiteSnapshot{Site: site, BackupSnapshot: api.BackupSnapshot{ID: "0123456789", Place: api.BackupLocal, Time: saved[0].Last, Size: 1 << 20}}
+	if err := printBackups(&out, nil, []operations.SiteSnapshot{snap}, saved, nil); err != nil || !strings.HasPrefix(out.String(), "ID ") || !strings.Contains(out.String(), "01234567  2026-12-25 11:19 UTC  local  1.0 MB  a.example") || strings.Contains(out.String(), "The panel") {
+		t.Errorf("with a site: %v\n%s", err, out.String())
 	}
 }
 

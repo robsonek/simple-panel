@@ -540,7 +540,7 @@ func TestSetupTLSDomain(t *testing.T) {
 	eventually(t, "the panel has the renewed certificate", func() bool { return !served(t, "panel.test", "8443").Equal(old) })
 
 	// A domain of a site.
-	site := phpSpec(t, "shop.test", "8.4")
+	site := phpSpec(t, "shop.test", setupPHP)
 	mustApply(t, site)
 	before = etc(t)
 	if text, err := simplePanel("domain", "Shop.test."); err == nil || !strings.Contains(text, "shop.test belongs to the site shop.test") {
@@ -586,8 +586,8 @@ func TestSetupTLSDomain(t *testing.T) {
 		t.Errorf("the page shows %q, %v", state.Email, err)
 	}
 	// The previous one is free for a site, and the agent forgets its certificate.
-	mustApply(t, phpSpec(t, "panel.test", "8.4"))
-	mustDelete(t, phpSpec(t, "panel.test", "8.4"))
+	mustApply(t, phpSpec(t, "panel.test", setupPHP))
+	mustDelete(t, phpSpec(t, "panel.test", setupPHP))
 	output(t, "/usr/bin/systemctl", "restart", agentUnit)
 	within(t, time.Minute, "the certificate of the previous domain is gone", missing("/etc/letsencrypt/renewal/sp-panel.test.conf"))
 	if !exists("/etc/letsencrypt/renewal/sp-new.test.conf")() {
@@ -600,7 +600,7 @@ func TestSetupTLSDomain(t *testing.T) {
 func checkEditedHost(t *testing.T, roots *x509.CertPool) {
 	t.Helper()
 	const path, mine = "/etc/simple-panel/nginx/sites/edited.test.conf", "    deny 192.0.2.66; # mine\n"
-	spec := phpSpec(t, "edited.test", "8.4")
+	spec := phpSpec(t, "edited.test", setupPHP)
 	spec.TLS.Mode = api.TLSLetsEncrypt
 	points(t, "edited.test", elsewhere)
 	mustApply(t, spec)
@@ -646,7 +646,7 @@ func checkNginxUpdate(t *testing.T) {
 	const conf, panel, vhost = "/etc/simple-panel/nginx/nginx.conf", agent.PanelVhost, "/etc/simple-panel/nginx/sites/old.test.conf"
 	const guardedVhost = "/etc/simple-panel/nginx/sites/guarded.test.conf"
 	static := func(name string) api.SiteSpec {
-		spec := phpSpec(t, name, "8.4")
+		spec := phpSpec(t, name, setupPHP)
 		spec.Kind, spec.PHP = api.KindStatic, nil
 		return spec
 	}

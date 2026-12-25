@@ -1,13 +1,16 @@
 package web
 
 import (
-	"errors"
+	"cmp"
+	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/jobs"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -26,18 +29,11 @@ func (s *server) jobs(w http.ResponseWriter, r *http.Request) error {
 type jobView struct {
 	store.Job
 	Log      []store.LogLine
-	NoAgent  bool        // the job is waiting for the agent
-	Wait     *jobs.Wait  // what else it is waiting for, if anything
-	Site     *store.Site // whose last job this is, once it has ended
-	TLSSite  *store.Site // whose certificate it was about, once it has ended
-	DBSite   *store.Site // whose database it was about, once it has ended
-	CronSite *store.Site // whose cron jobs it was about, once it has ended
-	CronRun  int64       // the job that it has started
-	SSHSite  *store.Site // whose SSH keys it was about, once it has ended
-	Backup   bool        // it was about backups and has ended
-	BackupOf *store.Site // whose, nil for all
-	Seen     string      // changes whenever there is something new to show
-	Fragment bool        // the block replaces an earlier one
+	NoAgent  bool       // the job is waiting for the agent
+	Wait     *jobs.Wait // what else it is waiting for, if anything
+	Result   resultPage // once it has ended
+	Seen     string     // changes whenever there is something new to show
+	Fragment bool       // the block replaces an earlier one
 }
 
 // Active reports whether the job can still change.
@@ -45,19 +41,72 @@ func (v jobView) Active() bool {
 	return v.Status == store.JobQueued || v.Status == store.JobRunning
 }
 
-// DeletedSite reports whether the job was to delete a site that is gone now.
-func (v jobView) DeletedSite() bool {
-	return v.Op == api.OpSiteDelete && v.Status == store.JobSucceeded
+// resultPage is the page that shows what became of a job. It is empty if there is none.
+type resultPage struct{ Path, Label string }
+
+// menuPage returns a page of the main menu.
+func menuPage(path string) resultPage {
+	i := slices.IndexFunc(menu, func(entry menuEntry) bool { return entry.Path == path })
+	return resultPage{path, "Go to the page " + menu[i].Label}
 }
 
-// PHP reports whether the job installed or removed a PHP version.
-func (v jobView) PHP() bool { return v.Op == api.OpPHPInstall || v.Op == api.OpPHPRemove }
+// siteJobTabs are the tabs that show the result of a job about a site.
+var siteJobTabs = map[string]string{
+	api.OpSiteApply: "", api.OpSiteDelete: "", api.OpTLSIssue: "/tls", api.OpDBDrop: "/databases",
+	api.OpCronApply: "/cron", api.OpCronRun: "/cron", api.OpCronStop: "/cron", api.OpSSHKeysApply: "/ssh",
+	api.OpBackupRun: "/backups", api.OpBackupRestore: "/backups",
+}
 
-// Firewall reports whether the job applied the rules of the firewall.
-func (v jobView) Firewall() bool { return v.Op == api.OpFirewallApply }
-
-// Server reports whether the job was one of the page about the server.
-func (v jobView) Server() bool { return slices.Contains(serverOps, v.Op) }
+// resultOf returns where the result of a job can be seen that has ended.
+func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error) {
+	none := resultPage{}
+	switch {
+	case job.Op == api.OpPHPInstall || job.Op == api.OpPHPRemove:
+		return menuPage("/php"), nil
+	case job.Op == api.OpFirewallApply:
+		return menuPage("/firewall"), nil
+	case job.Op == api.OpBackupSchedule:
+		return menuPage("/backups"), nil
+	case slices.Contains(serverOps, job.Op):
+		return menuPage("/server"), nil
+	case job.Op == api.OpSiteDelete && job.Status == store.JobSucceeded:
+		return menuPage("/sites"), nil
+	}
+	tab, ok := siteJobTabs[job.Op]
+	if !ok {
+		return none, nil
+	}
+	var about struct{ Domain, Site *ident.Domain } // each request has one of them
+	if err := json.Unmarshal(job.Payload, &about); err != nil {
+		return none, fmt.Errorf("job %d: %w", job.ID, err)
+	}
+	var site *store.Site
+	if domain := cmp.Or(about.Site, about.Domain); domain != nil {
+		var err error
+		if site, err = s.siteNamed(ctx, *domain); err != nil {
+			return none, err
+		}
+	}
+	switch {
+	case site == nil && tab == "/backups": // of everything, or of a site that was deleted since
+		return menuPage("/backups"), nil
+	case site == nil:
+		return none, nil
+	case (job.Op == api.OpCronRun || job.Op == api.OpCronStop) && job.Status == store.JobSucceeded:
+		var ref struct{ ID int64 }
+		if err := json.Unmarshal(job.Payload, &ref); err != nil {
+			return none, fmt.Errorf("job %d: %w", job.ID, err)
+		}
+		return resultPage{fmt.Sprintf("/sites/%d/cron/%d/output", site.ID, ref.ID), "Show the output"}, nil
+	}
+	page := resultPage{fmt.Sprintf("/sites/%d%s", site.ID, tab), "Go to " + site.Spec.Domain.String()}
+	for _, t := range siteTabs {
+		if t.Path == tab && tab != "" {
+			page.Label = "Go to the tab " + t.Label + " of " + site.Spec.Domain.String()
+		}
+	}
+	return page, nil
+}
 
 func (s *server) jobView(r *http.Request) (jobView, error) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -70,25 +119,7 @@ func (s *server) jobView(r *http.Request) (jobView, error) {
 	}
 	view := jobView{Job: job, Log: log, Seen: fmt.Sprintf("%s-%d", job.Status, len(log))}
 	if !view.Active() {
-		site, err := s.Store.SiteByJob(r.Context(), id)
-		if err == nil {
-			view.Site = &site
-		} else if !errors.Is(err, store.ErrNotFound) {
-			return jobView{}, err
-		}
-		if view.TLSSite, err = s.certificateOf(r.Context(), job); err != nil {
-			return jobView{}, err
-		}
-		if view.DBSite, err = s.databaseOf(r.Context(), job); err != nil {
-			return jobView{}, err
-		}
-		if err := s.cronSiteOfJob(r, &view); err != nil {
-			return jobView{}, err
-		}
-		if view.Backup, view.BackupOf, err = s.backupOf(r.Context(), job); err != nil {
-			return jobView{}, err
-		}
-		if view.SSHSite, err = s.sshSiteOfJob(r, job); err != nil {
+		if view.Result, err = s.resultOf(r.Context(), job); err != nil {
 			return jobView{}, err
 		}
 	}

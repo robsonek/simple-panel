@@ -69,7 +69,7 @@ func TestAKilledPruneBlocksNothing(t *testing.T) {
 	}
 	s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test")})
 	killed()
-	if snaps, err := s.Snapshots(t.Context(), nil, ""); err != nil || len(snaps) == 0 {
+	if snaps, _, err := s.Snapshots(t.Context(), nil, ""); err != nil || len(snaps) == 0 {
 		t.Errorf("the list: %d, %v", len(snaps), err)
 	}
 	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config()}, quiet); err != nil {

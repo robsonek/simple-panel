@@ -157,7 +157,7 @@ func TestNewSiteDefaults(t *testing.T) {
 	p := sitesPanel(t)
 	page := p.get("/sites/new")
 	want := url.Values{
-		"domain": {""}, "www": {"on"}, "aliases": {""}, "kind": {"php"}, "php": {"8.4"},
+		"domain": {""}, "www": {"on"}, "aliases": {""}, "kind": {"php"}, "php": {"8.5"},
 		"public_dir": {"public"}, "laravel_dir": {"current/public"}, "proxy": {""},
 	}
 	if got := page.form("/sites"); !reflect.DeepEqual(got, want) {
@@ -165,9 +165,12 @@ func TestNewSiteDefaults(t *testing.T) {
 	}
 	wantText(t, "form", page, "self-signed certificate", "does not install")
 
-	p.hasPHP("8.2", "8.3")
-	if got := p.get("/sites/new").form("/sites").Get("php"); got != "8.3" {
-		t.Errorf("without 8.4 the default is %s, want the newest", got)
+	// Such as a server that was set up by version 0.1.0. Only what is installed is offered.
+	for want, versions := range map[string][]string{"8.4": {"8.4"}, "8.3": {"8.2", "8.3"}, "8.5": {"8.4", "8.5", "8.6"}} {
+		p.hasPHP(versions...)
+		if got := p.get("/sites/new").form("/sites").Get("php"); got != want {
+			t.Errorf("with %q the default is %s, want %s", versions, got, want)
+		}
 	}
 }
 
@@ -195,8 +198,8 @@ func TestCreateASiteOfEachKind(t *testing.T) {
 		proxy  *ident.ProxyTarget
 	}{
 		"php":       {[]string{"php", "8.3", "public_dir", ""}, api.KindPHP, "", php("8.3", "general"), nil},
-		"wordpress": {nil, api.KindPHP, "public", php("8.4", "wordpress"), nil},
-		"laravel":   {nil, api.KindPHP, "current/public", php("8.4", "laravel"), nil},
+		"wordpress": {nil, api.KindPHP, "public", php("8.5", "wordpress"), nil},
+		"laravel":   {nil, api.KindPHP, "current/public", php("8.5", "laravel"), nil},
 		"static":    {[]string{"public_dir", "dist"}, api.KindStatic, "dist", nil, nil},
 		"proxy":     {[]string{"proxy", "http://127.0.0.1:3000"}, api.KindProxy, "", nil, &proxy},
 	} {
@@ -713,7 +716,7 @@ func TestPagesLoadWithoutTheAgent(t *testing.T) {
 
 func TestSettings(t *testing.T) {
 	p := sitesPanel(t)
-	site := p.activeSite("a.example", "aliases", "old.example")
+	site := p.activeSite("a.example", "php", "8.4", "aliases", "old.example")
 	// Another tab will change the limits. The settings must keep them.
 	if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(s *api.SiteSpec) { s.PHP.MemoryMB = 512 }, "", 0, p.time); err != nil {
 		t.Fatal(err)
@@ -805,7 +808,7 @@ func TestSettingsErrors(t *testing.T) {
 
 func TestAFailedJobNeedsAttention(t *testing.T) {
 	p := sitesPanel(t)
-	p.createSite("domain", "a.example")
+	p.createSite("domain", "a.example", "php", "8.4")
 	p.finish(store.JobFailed, "nginx rejected <it>")
 	site := p.site()
 	wantText(t, "list", p.get("/sites"), "Needs attention")
@@ -1041,7 +1044,7 @@ func (p *panel) change(page response, path string, fields ...string) response {
 
 func TestAnOldFormDoesNotUndoAChange(t *testing.T) {
 	p := sitesPanel(t)
-	site := p.activeSite("a.example")
+	site := p.activeSite("a.example", "php", "8.4")
 	path := sitePath(site) + "/settings"
 	a, b := p.get(path), p.get(path)
 	if res := p.confirmed(a, path, "enabled", "-", "php", "8.5", "aliases", "new.example"); res.StatusCode != 303 {
@@ -1190,7 +1193,7 @@ func TestAFormWithoutAVersionIsRefused(t *testing.T) {
 
 func TestAnOldPageDoesNotRepeatOrDelete(t *testing.T) {
 	p := sitesPanel(t)
-	p.createSite("domain", "a.example")
+	p.createSite("domain", "a.example", "php", "8.4")
 	p.finish(store.JobFailed, "message")
 	path := sitePath(p.site())
 	old, settings := p.get(path), p.get(path+"/settings")
@@ -1222,7 +1225,7 @@ func TestAnOldPageDoesNotRepeatOrDelete(t *testing.T) {
 
 func TestRequestedSettingsAreNotShownAsFacts(t *testing.T) {
 	p := sitesPanel(t)
-	site := p.activeSite("a.example")
+	site := p.activeSite("a.example", "php", "8.4")
 	path := sitePath(site)
 	const note = "The server may still use earlier ones"
 	if res := p.get(path); strings.Contains(res.text(), "equested") || strings.Contains(p.get("/sites").text(), "equested") {
@@ -1263,7 +1266,7 @@ func TestSettingsAfterAFailedDeletion(t *testing.T) {
 			p.finish(tt.status, "message")
 			p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
 				if op == api.OpPHPList {
-					return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
+					return api.PHPList{Versions: []ident.PHPVersion{ident.DefaultPHP()}}, nil
 				}
 				return tt.state, tt.err
 			})
@@ -1460,7 +1463,7 @@ func TestCreatingASiteThatTheServerHas(t *testing.T) {
 // Some settings give visitors, or whoever has got into the site, more than they had.
 func TestWhichSettingsNeedACode(t *testing.T) {
 	p := sitesPanel(t)
-	site := p.activeSite("a.example", "kind", "laravel")
+	site := p.activeSite("a.example", "kind", "laravel", "php", "8.4")
 	path := sitePath(site) + "/settings"
 	for _, tt := range []struct {
 		fields []string
@@ -1560,7 +1563,7 @@ func TestNoWayAroundTheQuestionsAboutSettings(t *testing.T) {
 // The job does everything that is in the form.
 func TestTheQuestionNamesTheOtherChangesToo(t *testing.T) {
 	p := sitesPanel(t)
-	path := sitePath(p.activeSite("a.example")) + "/settings"
+	path := sitePath(p.activeSite("a.example", "php", "8.4")) + "/settings"
 	res := p.change(p.get(path), path, "public_dir", "web", "aliases", "", "php", "8.5", "enabled", "-")
 	wantText(t, "the question", res, "Everybody can see what is in /var/www/a.example/web", "The form also changes: it does not answer for www.a.example any more; PHP 8.5 instead of 8.4; the site is disabled.")
 	if res := p.change(p.get(path), path, "public_dir", "web"); strings.Contains(res.text(), "also changes") {

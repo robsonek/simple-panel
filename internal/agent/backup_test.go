@@ -991,7 +991,7 @@ func TestIncompleteSnapshots(t *testing.T) {
 			check := func(which string, s *server) {
 				t.Helper()
 				site := domain(t, "a.test")
-				snaps, err := s.Snapshots(t.Context(), &site, api.BackupRemote)
+				snaps, _, err := s.Snapshots(t.Context(), &site, api.BackupRemote)
 				if err != nil || len(snaps) != 1 || snaps[0].ID != good {
 					t.Errorf("%s, %s: snapshots %+v, %v", test.name, which, snaps, err)
 				}
@@ -1226,10 +1226,15 @@ func TestManualBackups(t *testing.T) {
 	clock := s.now()
 	s.now = func() time.Time { return clock }
 	site := domain(t, "a.test")
+	said := ""
+	says := func(line string) { said = line }
 	for range api.MaxManualBackups {
-		if _, err := s.runBackup(t.Context(), api.BackupRun{Site: &site}, quiet); err != nil {
+		if _, err := s.runBackup(t.Context(), api.BackupRun{Site: &site}, says); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if want := "The backup was started. The tab Backups of the site shows when it has ended"; said != want {
+		t.Errorf("of a site: %q", said)
 	}
 	lines := s.lines()
 	golden(t, "backup-start.args", []byte(strings.ReplaceAll(lines[len(lines)-1], " --", "\n--")+"\n"))
@@ -1237,8 +1242,11 @@ func TestManualBackups(t *testing.T) {
 	wantErr(t, err, rpc.CodeConflict)
 	clock = clock.Add(61 * time.Minute)
 	s.reset()
-	if _, err := s.runBackup(t.Context(), api.BackupRun{}, quiet); err != nil {
+	if _, err := s.runBackup(t.Context(), api.BackupRun{}, says); err != nil {
 		t.Fatal(err)
+	}
+	if want := "The backup was started. The page Backups shows when it has ended"; said != want {
+		t.Errorf("of everything: %q", said)
 	}
 	if got := s.lines(); !slices.Equal(got, []string{"/usr/bin/systemctl start --no-block simple-panel-backup.service"}) {
 		t.Errorf("commands = %q", got)
@@ -1246,6 +1254,27 @@ func TestManualBackups(t *testing.T) {
 	other := domain(t, "other.test")
 	_, err = s.runBackup(t.Context(), api.BackupRun{Site: &other}, quiet)
 	wantErr(t, err, rpc.CodeConflict)
+}
+
+// A server without sites has backups too, those of the panel.
+func TestTheListTellsWhenThePanelWasSaved(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := s.remote(t)
+	early, late := s.now().Add(-2*time.Hour), s.now().Add(-time.Hour)
+	r.repos[localAddress].snapshots = []fakeSnapshot{madeAt(panelHost, "", early), madeAt(panelHost, "", late)}
+	r.repos[remote].snapshots = nil
+	sites, panel, err := s.Snapshots(t.Context(), nil, "")
+	if want := []PanelSaved{{api.BackupLocal, late}, {api.BackupRemote, time.Time{}}}; err != nil || len(sites) > 0 || !slices.Equal(panel, want) {
+		t.Errorf("%+v, %+v, %v", sites, panel, err)
+	}
+	r.repos[remote].password = "another"
+	if _, panel, err := s.Snapshots(t.Context(), nil, ""); err == nil || !slices.Equal(panel, []PanelSaved{{api.BackupLocal, late}}) {
+		t.Errorf("a place that does not answer: %+v, %v", panel, err)
+	}
+	site := domain(t, "a.test")
+	if sites, panel, err := s.Snapshots(t.Context(), &site, api.BackupLocal); err != nil || len(sites) > 0 || panel != nil {
+		t.Errorf("of a site: %+v, %+v, %v", sites, panel, err)
+	}
 }
 
 func TestDeletionNeedsABackup(t *testing.T) {

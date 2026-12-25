@@ -409,7 +409,7 @@ func planFirewall(present firewall.Rules, wanted, remove []api.FirewallRule, fix
 			}
 		}
 		if !slices.ContainsFunc(remove, u.Is) {
-			p(fmt.Sprintf("Port %s stays open by an earlier rule of the panel that is not in its list. The page about the firewall can delete it.", describeRule(*u.Rule)))
+			p(fmt.Sprintf("Port %s stays open by an earlier rule of the panel that is not in its list. The page Firewall can delete it.", describeRule(*u.Rule)))
 			continue
 		}
 		steps = append(steps, firewallStep{append([]string{"delete"}, ufwArgs(u.Action, u.Log, *u.Rule, "", u.Comment)...), "Closing port " + describeRule(*u.Rule)})
@@ -421,7 +421,7 @@ func planFirewall(present firewall.Rules, wanted, remove []api.FirewallRule, fix
 func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.Progress) (struct{}, error) {
 	if req.Remove == nil {
 		// To do a part of it would say that a port is closed which is not.
-		return struct{}{}, rpc.Conflict("The panel was updated since this was asked for. Nothing was changed; ask for it again. If this was to close a port, that is still open: the page about the firewall has it below \"Not in your list\", where you can close it.")
+		return struct{}{}, rpc.Conflict("The panel was updated since this was asked for. Nothing was changed; ask for it again. If this was to close a port, that is still open: the page Firewall has it below \"Not in your list\", where you can close it.")
 	}
 	for _, rules := range [][]api.FirewallRule{req.Rules, req.Remove} {
 		if err := checkFirewallRules(rules); err != nil {

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -768,23 +767,4 @@ func (s *server) cronOutputBlock(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return s.renderBlock(w, "sites_cron_output", "cron-output", s.cronOutputOf(r, site, job))
-}
-
-// cronSiteOfJob sets in view what a job of the queue leads back to, if it was
-// about cron jobs.
-func (s *server) cronSiteOfJob(r *http.Request, view *jobView) error {
-	var ref api.CronRef                                          // a CronApply has no ID
-	run := view.Op == api.OpCronRun || view.Op == api.OpCronStop // about one run
-	if !run && view.Op != api.OpCronApply {
-		return nil
-	}
-	if err := json.Unmarshal(view.Payload, &ref); err != nil {
-		return fmt.Errorf("job %d: %w", view.ID, err)
-	}
-	var err error
-	view.CronSite, err = s.siteNamed(r.Context(), ref.Site)
-	if view.CronSite != nil && run && view.Status == store.JobSucceeded {
-		view.CronRun = ref.ID
-	}
-	return err
 }

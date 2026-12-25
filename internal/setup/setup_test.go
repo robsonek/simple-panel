@@ -429,10 +429,43 @@ func TestFirewallFollowsSSHUntilItIsOn(t *testing.T) {
 func TestStockPHPServiceIsMaskedBeforeTheInstallation(t *testing.T) {
 	h := newHost(t)
 	h.mustSetup(answers())
-	mask := h.ran(systemctl + " mask --now php8.4-fpm.service")
-	install := slices.IndexFunc(h.lines(), func(l string) bool { return strings.HasPrefix(l, "/test/install php8.4-fpm ") })
+	mask := h.ran(systemctl + " mask --now php8.5-fpm.service")
+	install := slices.IndexFunc(h.lines(), func(l string) bool { return strings.HasPrefix(l, "/test/install php8.5-fpm ") })
 	if mask < 0 || install < mask {
 		t.Errorf("mask is call %d, the installation %d", mask, install)
+	}
+}
+
+// Version 0.1.0 has installed PHP 8.4, and this one begins with a later one. A server from then keeps
+// what it has, or what the owner has made of it, and nobody reads that another one is installed.
+func TestALaterSetupInstallsNoOtherPHP(t *testing.T) {
+	for name, versions := range map[string][]string{"8.4 only": {"8.4"}, "others": {"8.2", "8.6"}, "none": nil} {
+		h := newHost(t)
+		h.mustSetup(answers())
+		for name := range h.packages {
+			if strings.HasPrefix(name, "php") {
+				delete(h.packages, name)
+			}
+		}
+		for _, v := range versions {
+			version, err := ident.ParsePHPVersion(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range apt.PHPPackages(version) {
+				h.packages[name] = "installed"
+			}
+			h.enabled["php"+v+"-fpm.service"], h.units["php"+v+"-fpm.service"] = "masked", "inactive"
+		}
+		before, done := maps.Clone(h.packages), len(h.lines())
+		h.out.Reset()
+		if err := h.setup(answers()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		ran := strings.Join(h.lines()[done:], "\n")
+		if !maps.Equal(h.packages, before) || strings.Contains(ran, "php8.5") || strings.Contains(h.out.String(), "PHP 8.5") {
+			t.Errorf("%s: packages %v, before %v\nran\n%s\n%s", name, h.packages, before, ran, h.out)
+		}
 	}
 }
 
@@ -673,17 +706,17 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			kept(func(h *host) bool {
 				return !strings.Contains(h.read(apt.AutomaticConf), "origin=nginx") && strings.Contains(h.read(apt.AutomaticConf), "origin=MariaDB")
 			},
-				"updates from the repositories of nginx wait until somebody installs them", "on the page Server")},
+				"automatic updates from the repositories of nginx are turned off, so security updates wait as well, until somebody installs them", "on the page Server")},
 		"another file has updates installed nevertheless": {func(h *host) {
 			h.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx"})))
 			h.write("/etc/apt/apt.conf.d/99mine", "Unattended-Upgrade::Origins-Pattern {\n\"origin=nginx\";\n};\n")
-		}, kept(func(h *host) bool { return h.read("/etc/apt/apt.conf.d/99mine") != "" }, "updates from the repositories of nginx are installed by themselves nevertheless", "origin=nginx")},
+		}, kept(func(h *host) bool { return h.read("/etc/apt/apt.conf.d/99mine") != "" }, "automatic updates from the repositories of nginx are turned off in the panel, but go on", "origin=nginx")},
 
 		// The servers.
 		"nginx does not run":            {func(h *host) { h.stop("nginx.service") }, runs("nginx.service")},
 		"nginx is masked":               {off("nginx.service", "masked"), runs("nginx.service")},
-		"PHP of the package is allowed": {func(h *host) { h.enabled["php8.4-fpm.service"] = "enabled"; delete(h.units, "php8.4-fpm.service") }, repaired(func(h *host) bool { return h.enabled["php8.4-fpm.service"] == "masked" })},
-		"PHP is half there":             {func(h *host) { h.packages["php8.4-gd"] = "unpacked" }, repaired(func(h *host) bool { return h.packages["php8.4-gd"] == "installed" })},
+		"PHP of the package is allowed": {func(h *host) { h.enabled["php8.5-fpm.service"] = "enabled"; delete(h.units, "php8.5-fpm.service") }, repaired(func(h *host) bool { return h.enabled["php8.5-fpm.service"] == "masked" })},
+		"PHP is half there":             {func(h *host) { h.packages["php8.5-gd"] = "unpacked" }, repaired(func(h *host) bool { return h.packages["php8.5-gd"] == "installed" })},
 		"MariaDB does not run":          {func(h *host) { h.stop("mariadb.service") }, runs("mariadb.service")},
 		"MariaDB is off on purpose":     {off("mariadb.service", "masked"), left("mariadb.service", "sites have no database")},
 		"MariaDB listens everywhere": {func(h *host) {

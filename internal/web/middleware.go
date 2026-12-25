@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"net"
 	"net/http"
 	"net/netip"
@@ -25,6 +26,7 @@ const (
 type visit struct {
 	addr    netip.Addr
 	session *auth.Session // nil on public routes and before the check
+	again   bool          // the page of loadAgain has asked for this
 
 	// The answer of the agent about all sites, which several parts of a page need.
 	checking   sync.Once
@@ -44,7 +46,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	header.Set("Cache-Control", "no-store")      // static files replace it
 
 	addr, err := clientAddr(r)
-	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{addr: addr}))
+	again := navigates(r) && askedAgain(w, r)
+	r = r.WithContext(context.WithValue(r.Context(), visitKey{}, &visit{addr: addr, again: again}))
 	defer func() {
 		switch v := recover(); v {
 		case nil:
@@ -135,5 +138,58 @@ func toLogin(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("HX-Redirect", "/login")
 		return
 	}
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
+	if !loadAgain(w, r) {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+	}
+}
+
+// againPage loads its own address once more. It is all that somebody without a session gets at any
+// address, so it tells nothing about the panel. The link is for browsers that do not reload.
+//
+// The address must be there: without it, Chrome loads nothing if the one in its bar has a "#". What
+// comes after that is lost, because no browser sends it.
+const againPage = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="0; url=%s">
+<title>One moment</title>
+<p>This page loads once more by itself. If it does not, <a href="">load it again</a>.</p>
+</html>
+`
+
+// loadAgain answers a request without a session that the browser has sent for something outside of
+// the panel, and returns false if it is no such request. The cookie of the session is SameSite=Strict,
+// so there may be a session nevertheless: the cookie is missing if somebody follows a link on another
+// site, and in Safari also if he goes back to the panel from there. What the page then asks for comes
+// from the panel, and has the cookie if there is one. It is not answered in this way again: a browser
+// says that it comes from the panel, and if one does not, it still has againCookie.
+func loadAgain(w http.ResponseWriter, r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	if r.Method != http.MethodGet || !navigates(r) || site == "" || site == "same-origin" || visitOf(r).again {
+		return false
+	}
+	http.SetCookie(w, againMark(10))
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = fmt.Fprintf(w, againPage, html.EscapeString(r.URL.RequestURI())) // whoever has left does not need it
+	return true
+}
+
+// navigates reports whether a request is for a page and not for a part of one.
+func navigates(r *http.Request) bool { return r.Header.Get("Sec-Fetch-Mode") == "navigate" }
+
+// againCookie marks for some seconds that somebody has got againPage. It says nothing else.
+const againCookie = "__Host-again"
+
+func againMark(seconds int) *http.Cookie {
+	return &http.Cookie{Name: againCookie, Value: "1", Path: "/", MaxAge: seconds, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
+}
+
+// askedAgain reports whether a request has that cookie, which counts only once.
+func askedAgain(w http.ResponseWriter, r *http.Request) bool {
+	if _, err := r.Cookie(againCookie); err != nil {
+		return false
+	}
+	http.SetCookie(w, againMark(-1))
+	return true
 }

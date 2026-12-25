@@ -36,7 +36,7 @@ Point the DNS of the domain to the server first. The site then gets its certific
    cd public && php wp-cron.php
    ```
 
-WordPress recommends the extension imagick, which is not installed, but works without it. The page **PHP** has the command that adds it.
+WordPress recommends the extension imagick, which is not installed, but works without it. The page **PHP** has the command that adds it, without Ghostscript: previews of PDF files are not made then, and pictures are not affected.
 
 If the site was made with another public directory than `public`, use that one in the commands.
 

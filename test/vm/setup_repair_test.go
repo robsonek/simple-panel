@@ -82,7 +82,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		}
 		output(t, "/usr/bin/fail2ban-client", "status", "simple-panel-gate")
 		output(t, "/usr/bin/mariadb-admin", "ping")
-		if state := property(t, "php8.4-fpm.service", "UnitFileState") + property(t, "php8.4-fpm.service", "ActiveState"); state != "maskedinactive" {
+		if state := property(t, stockFPM, "UnitFileState") + property(t, stockFPM, "ActiveState"); state != "maskedinactive" {
 			t.Errorf("%s: PHP of the package: %s", name, state)
 		}
 		return out
@@ -94,8 +94,8 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	// Services and files.
 	ctl("stop", "fail2ban.service", "nginx.service", "mariadb.service", "cron.service", "apt-daily-upgrade.timer", backupTimer)
 	ctl(append([]string{"stop"}, panelUnits...)...)
-	ctl("unmask", "php8.4-fpm.service")
-	ctl("start", "php8.4-fpm.service")
+	ctl("unmask", stockFPM)
+	ctl("start", stockFPM)
 	output(t, "/usr/sbin/ufw", "disable")
 	aptGet(t, "remove", "restic")
 	const sudoers, gate, source = "/etc/sudoers.d/simple-panel", "/etc/simple-panel/gate.htpasswd", "/etc/apt/sources.list.d/simple-panel-nginx.sources"

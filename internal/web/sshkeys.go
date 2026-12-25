@@ -1,7 +1,6 @@
 package web
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -413,16 +412,4 @@ func (s *server) deleteUnlistedKey(w http.ResponseWriter, r *http.Request) error
 	}
 	id, err := s.Store.ApplySSHKeys(r.Context(), site.ID, list.Version(), sshTitle(site), visitOf(r).session.UserID, time.Now(), r.PostForm.Get("key"))
 	return s.sshQueued(w, r, fmt.Sprintf("%s SSH key deleted that only the server had: %s (%s)", site.Spec.Domain, key.Name, key.ID), id, err)
-}
-
-// sshSiteOfJob returns the site whose SSH keys a job was about, or nil.
-func (s *server) sshSiteOfJob(r *http.Request, job store.Job) (*store.Site, error) {
-	if job.Op != api.OpSSHKeysApply {
-		return nil, nil
-	}
-	var req api.SSHKeysApply
-	if err := json.Unmarshal(job.Payload, &req); err != nil {
-		return nil, fmt.Errorf("job %d: %w", job.ID, err)
-	}
-	return s.siteNamed(r.Context(), req.Site)
 }

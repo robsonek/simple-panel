@@ -254,11 +254,6 @@ func (s *Store) SiteByID(ctx context.Context, id int64) (Site, error) {
 	return siteBy(ctx, s.db, "sites.id", id)
 }
 
-// SiteByJob returns the site whose last job this is, or ErrNotFound.
-func (s *Store) SiteByJob(ctx context.Context, jobID int64) (Site, error) {
-	return siteBy(ctx, s.db, "last_job_id", jobID)
-}
-
 // queryer is a *sql.DB or *sql.Tx.
 type queryer interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
