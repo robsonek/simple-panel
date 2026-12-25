@@ -274,6 +274,12 @@ func checkUpgradedPanel(t *testing.T, b *browser, shop api.SiteSpec, jobs upgrad
 	if page := b.get(t, "/sites/1/server"); strings.Contains(page.body, "Apply the settings again") {
 		t.Errorf("the page of the site finds a difference: %s", page.body)
 	}
+	// The recommendations are new. What they say depends on the server, but they have to know.
+	settings, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{})
+	if err != nil || settings.MemoryMB == 0 || settings.SwapMB < 0 || settings.Database == nil {
+		t.Errorf("the settings of the server: %+v, %v", settings, err)
+	}
+	wantPage(t, "the recommendations", b.get(t, "/server"), `id="advice-title"`)
 	wantPage(t, "the cron jobs", b.get(t, "/sites/1/cron"), "date +%s >>ticks", "sleep 75")
 	wantPage(t, "the cron job of a blog", b.get(t, "/sites/2/cron"), "Fill the form for the WordPress cron", "php public/wp-cron.php")
 
