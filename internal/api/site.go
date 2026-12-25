@@ -26,6 +26,31 @@ const (
 	OpPHPRemove  = "php.remove"
 )
 
+// OpSiteCheck takes an empty object and returns a SiteCheck. It is cheap enough for the first page.
+const OpSiteCheck = "site.check"
+
+// SiteCheck has all sites of the server, with what an owner has to know at once. OpSiteStatus says
+// more about one of them.
+type SiteCheck struct {
+	Sites []CheckedSite // never nil
+}
+
+type CheckedSite struct {
+	Domain ident.Domain
+	State  string // one of those below
+}
+
+// Values of CheckedSite.State. The first one that is true counts.
+const (
+	SiteComplete   = ""
+	SiteBusy       = "busy"       // is being changed, deleted or restored right now
+	SiteDeletion   = "deletion"   // its deletion was cut off
+	SiteIncomplete = "incomplete" // it was not completely created
+	SiteNoUser     = "no user"    // its system user is gone
+	SiteNoFiles    = "no files"   // its directory is gone
+	SiteCutOff     = "cut off"    // its last change was
+)
+
 // MaxSiteDomain is the length of the longest domain that a site can have. Files are named
 // after it, and a file name has at most 255 bytes: the longest one is that of the
 // settings of its certificate, "sp-DOMAIN.conf.new", which certbot creates. An alias can be

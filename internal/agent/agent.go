@@ -166,6 +166,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleLong(s, api.OpSiteDelete, a.deleteSite)
 	rpc.HandleLong(s, api.OpBackupRestore, a.restoreBackup)
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
+	rpc.HandleRead(s, api.OpSiteCheck, a.checkSites)
 	rpc.HandleRead(s, api.OpSiteList, a.listSites)
 	rpc.HandleRead(s, api.OpSiteHashPassword, a.hashPassword)
 	rpc.HandleRead(s, api.OpSiteCheckTarget, a.checkTarget)

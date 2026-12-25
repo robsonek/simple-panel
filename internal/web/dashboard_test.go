@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -22,12 +23,13 @@ type serverPanel struct {
 	backups  api.BackupList
 	certs    api.TLSList
 	files    api.FileList
-	silent   map[string]bool // operations that get no answer
+	broken   map[string]string // states of sites by domain; "gone" is not on the server
+	silent   map[string]bool   // operations that get no answer
 }
 
 func newServerPanel(t *testing.T) *serverPanel {
 	t.Helper()
-	p := &serverPanel{panel: sitesPanel(t), silent: map[string]bool{}}
+	p := &serverPanel{panel: sitesPanel(t), silent: map[string]bool{}, broken: map[string]string{}}
 	p.now = func() time.Time { return p.time }
 	hour := func(n int) time.Time { return p.time.Add(time.Duration(n) * time.Hour) }
 	p.status = api.ServerStatus{
@@ -63,6 +65,15 @@ func newServerPanel(t *testing.T) *serverPanel {
 			return p.certs, nil
 		case api.OpFileList:
 			return p.files, nil
+		case api.OpSiteCheck:
+			check := api.SiteCheck{Sites: []api.CheckedSite{}}
+			sites, err := p.Store.Sites(context.Background())
+			for _, site := range sites {
+				if state := p.broken[site.Spec.Domain.String()]; state != "gone" {
+					check.Sites = append(check.Sites, api.CheckedSite{Domain: site.Spec.Domain, State: state})
+				}
+			}
+			return check, err
 		case api.OpPHPList:
 			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
 		}
@@ -142,6 +153,12 @@ func TestTheDashboardWarns(t *testing.T) {
 			p.submitApply(site)
 			p.finish(store.JobFailed, "nginx rejected it")
 		}, "/sites/%d", []string{"a.example", "last change"}},
+
+		{"files of a site", func(p *serverPanel, _ store.Site) { p.broken["a.example"] = api.SiteNoFiles }, "/sites/%d", []string{"The files of a.example are gone", "/var/www/a.example"}},
+		{"user of a site", func(p *serverPanel, _ store.Site) { p.broken["a.example"] = api.SiteNoUser }, "/sites/%d", []string{"The system user of a.example is gone"}},
+		{"a site that is not there", func(p *serverPanel, _ store.Site) { p.broken["a.example"] = "gone" }, "/sites/%d", []string{"a.example is not on this server"}},
+		{"a site that is not complete", func(p *serverPanel, _ store.Site) { p.broken["a.example"] = api.SiteIncomplete }, "/sites/%d", []string{"a.example was not completely created"}},
+		{"a change that was cut off", func(p *serverPanel, _ store.Site) { p.broken["a.example"] = api.SiteCutOff }, "/sites/%d", []string{"The last change of a.example was cut off"}},
 
 		{"service", func(p *serverPanel, _ store.Site) { p.services.Services[1].State = api.ServiceFailed }, "/server", []string{"MariaDB", "does not run"}},
 		{"service that is off", func(p *serverPanel, _ store.Site) { p.services.Services[2].State = api.ServiceOff }, "/server", []string{"fail2ban", "turned off"}},
@@ -260,6 +277,7 @@ func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 		api.OpUpdatesList:  "the updates",
 		api.OpServiceList:  "the services",
 		api.OpFileList:     "the files of the panel",
+		api.OpSiteCheck:    "the sites",
 	} {
 		p := newServerPanel(t)
 		p.silent[op] = true
@@ -334,5 +352,34 @@ func TestTheDashboardDoesNotMixReasons(t *testing.T) {
 	p.files.Notes = []string{"x"}
 	if text := p.get("/").text(); strings.Contains(text, "earlier version of the panel") {
 		t.Errorf("%s", text)
+	}
+}
+
+// Nothing beside a site says that it is active if it is not.
+func TestNoGreenLabelForABrokenSite(t *testing.T) {
+	p := newServerPanel(t)
+	site := p.activeSite("a.example")
+	for state, want := range map[string]string{api.SiteNoFiles: "Files are gone", api.SiteNoUser: "Its user is gone", "gone": "Not on the server", api.SiteIncomplete: "Not complete", api.SiteCutOff: "Not complete"} {
+		p.broken["a.example"] = state
+		for _, path := range []string{"/sites", sitePath(site), sitePath(site) + "/cron"} {
+			page := p.get(path)
+			if wantText(t, state+", "+path, page, want); strings.Contains(page.body, ">Active<") {
+				t.Errorf("%s: %s is active: %s", state, path, page.text())
+			}
+		}
+	}
+	// It is being changed, or the server does not say.
+	p.broken["a.example"] = api.SiteBusy
+	wantText(t, "busy", p.get("/sites"), "Active")
+	p.broken["a.example"] = ""
+	p.silent[api.OpSiteCheck] = true
+	wantText(t, "no answer", p.get("/sites"), "Active", "It could not be checked whether these sites are complete on the server")
+	// A job is about to change that.
+	p.silent[api.OpSiteCheck], p.broken["a.example"] = false, "gone"
+	p.submitApply(site)
+	for _, path := range []string{"/", "/sites"} {
+		if text := p.get(path).text(); strings.Contains(text, "not on this server") || strings.Contains(text, "Not on the server") {
+			t.Errorf("%s, while a job is at work: %s", path, text)
+		}
 	}
 }

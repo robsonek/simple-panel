@@ -608,6 +608,67 @@ func (a *Agent) siteStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress)
 	}
 }
 
+// checkSites implements api.OpSiteCheck. It starts no program and looks at a few files per site.
+func (a *Agent) checkSites(_ context.Context, _ struct{}, _ rpc.Progress) (api.SiteCheck, error) {
+	check := api.SiteCheck{Sites: []api.CheckedSite{}}
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return check, err
+	}
+	users := map[string]int{}
+	if len(accts.Users) > 0 {
+		if users, err = a.ids("/etc/passwd"); err != nil {
+			return check, err
+		}
+	}
+	for user, acct := range accts.Users {
+		state, err := a.briefState(acct.Domain)
+		if err != nil {
+			return check, err
+		}
+		if _, ok := users[user]; !ok && (state == api.SiteComplete || state == api.SiteNoFiles || state == api.SiteCutOff) {
+			state = api.SiteNoUser
+		}
+		check.Sites = append(check.Sites, api.CheckedSite{Domain: acct.Domain, State: state})
+	}
+	return check, nil
+}
+
+// briefState is the state of a site for checkSites, but for its user.
+func (a *Agent) briefState(domain ident.Domain) (string, error) {
+	if moving, err := a.moving(domain); err != nil || moving {
+		return api.SiteBusy, err
+	}
+	kind, err := a.unfinished(domain.String())
+	if err != nil {
+		return "", err
+	}
+	if kind != "" {
+		// Root can be at work, in another process.
+		if held, err := a.isHeld(siteLock(domain)); err != nil || held {
+			return api.SiteBusy, err
+		}
+	}
+	created, err := a.exists(specPath(domain))
+	if err != nil {
+		return "", err
+	}
+	home, err := a.exists(siteHome(domain))
+	switch {
+	case err != nil:
+		return "", err
+	case kind == markDelete:
+		return api.SiteDeletion, nil
+	case !created:
+		return api.SiteIncomplete, nil
+	case !home:
+		return api.SiteNoFiles, nil
+	case kind != "":
+		return api.SiteCutOff, nil
+	}
+	return api.SiteComplete, nil
+}
+
 // collectState describes a site that no operation is changing.
 func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.SiteState, error) {
 	state := api.SiteState{}

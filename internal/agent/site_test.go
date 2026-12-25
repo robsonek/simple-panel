@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1267,5 +1268,65 @@ func TestAProxyThatLosesItsNameServer(t *testing.T) {
 		if state := s.status(spec); state.Attention != "" {
 			t.Errorf("%s: attention %q", spec.Domain, state.Attention)
 		}
+	}
+}
+
+// The first page asks this about all sites at once.
+func TestSitesAreCheckedAtOnce(t *testing.T) {
+	s := newServer(t)
+	names := map[string]func(spec api.SiteSpec){
+		"fine.test":  func(api.SiteSpec) {},
+		"files.test": func(spec api.SiteSpec) { os.RemoveAll(s.at(siteHome(spec.Domain))) },
+		"user.test": func(spec api.SiteSpec) {
+			s.write("/etc/passwd", regexp.MustCompile("(?m)^"+spec.User.String()+":.*\n").ReplaceAllString(s.read("/etc/passwd"), ""))
+		},
+		"record.test":  func(spec api.SiteSpec) { s.mustRemove(specPath(spec.Domain)) },
+		"cut.test":     func(spec api.SiteSpec) { s.write(markerPath(spec.Domain.String()), markApply) },
+		"deleted.test": func(spec api.SiteSpec) { s.write(markerPath(spec.Domain.String()), markDelete) },
+	}
+	for name := range names {
+		s.apply(phpSite(t, name))
+	}
+	for name, change := range names {
+		change(phpSite(t, name))
+	}
+	check := func() string {
+		t.Helper()
+		s.reset()
+		got, err := s.checkSites(t.Context(), struct{}{}, nil)
+		if err != nil || got.Sites == nil {
+			t.Fatal(got, err)
+		}
+		if lines := s.lines(); len(lines) > 0 {
+			t.Errorf("it is not cheap: %q", lines)
+		}
+		var all []string
+		for _, site := range got.Sites {
+			all = append(all, site.Domain.String()+": "+site.State)
+		}
+		slices.Sort(all)
+		return strings.Join(all, ", ")
+	}
+	const want = "cut.test: cut off, deleted.test: deletion, files.test: no files, fine.test: , record.test: incomplete, user.test: no user"
+	if got := check(); got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+	// Somebody is at work on one, here or in another process.
+	done := s.begin(domain(t, "files.test"))
+	release, err := s.acquire(t.Context(), siteLock(domain(t, "deleted.test")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := check(); !strings.Contains(got, "files.test: busy") || !strings.Contains(got, "deleted.test: busy") {
+		t.Errorf("meanwhile: %s", got)
+	}
+	done()
+	release()
+	if got := check(); got != want {
+		t.Errorf("afterwards: %s", got)
+	}
+	empty := newServer(t)
+	if got, err := empty.checkSites(t.Context(), struct{}{}, nil); err != nil || got.Sites == nil || len(got.Sites) > 0 {
+		t.Errorf("without sites: %+v, %v", got, err)
 	}
 }

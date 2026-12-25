@@ -377,7 +377,7 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 		"db.create", "db.drop", "db.list", "db.reset_password",
 		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail",
 		"php.install", "php.list", "php.remove", "server.reboot", "server.status", "service.list", "service.restart",
-		"site.apply", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.status",
+		"site.apply", "site.check", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.status",
 		"sshkeys.apply", "sshkeys.status", "tls.check", "tls.email", "tls.issue", "tls.list", "tls.status", "tls.upload", "updates.install", "updates.list", "updates.mode",
 	}
 	// Before you add an operation here: it must not delete or expire a backup,

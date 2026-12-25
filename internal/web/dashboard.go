@@ -67,6 +67,7 @@ type health struct {
 	Backups      *api.BackupList
 	Certificates *api.TLSList
 	Files        *api.FileList
+	Check        *api.SiteCheck
 }
 
 // unchecked is what could not be checked for the same reason.
@@ -108,15 +109,16 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		return nil, err
 	}
 	var all sync.WaitGroup
-	problems := make([]error, 6)
+	problems := make([]error, 7)
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[1])
 	ask(ctx, s, &all, api.OpUpdatesList, struct{}{}, &h.Updates, &problems[2])
 	ask(ctx, s, &all, api.OpBackupList, api.BackupQuery{}, &h.Backups, &problems[3])
 	ask(ctx, s, &all, api.OpTLSList, struct{}{}, &h.Certificates, &problems[4])
 	ask(ctx, s, &all, api.OpFileList, struct{}{}, &h.Files, &problems[5])
+	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[6])
 	all.Wait()
-	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel"} {
+	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the sites"} {
 		if problems[i] != nil {
 			h.cannotCheck(name, agentProblem(problems[i]))
 		}
@@ -329,8 +331,18 @@ func (h *health) waitsForLetsEncrypt(cert api.UsedCertificate) bool {
 }
 
 func (h *health) aboutSites(now time.Time) {
+	var troubles map[int64]*siteTrouble
+	if h.Check != nil {
+		var err error
+		if troubles, err = troublesOf(*h.Check, h.Sites); err != nil {
+			h.cannotCheck("the sites", inAgentLog)
+		}
+	}
 	for _, site := range h.Sites {
 		name, path := site.Spec.Domain.String(), fmt.Sprintf("/sites/%d", site.ID)
+		if trouble := troubles[site.ID]; trouble != nil {
+			h.warn(warning{Kind: "danger", Title: trouble.Title, Text: trouble.Text, Path: path, Link: "Go to the site"})
+		}
 		if site.Status() == store.SiteAttention {
 			h.warn(warning{Kind: "danger", Title: name + " needs attention", Text: "Its last change did not succeed, so the server may not have what the panel shows.", Path: path, Link: "Go to the site"})
 		}

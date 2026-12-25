@@ -4,6 +4,9 @@
   {{if .Data.Sites}}<a class="btn btn-primary" href="/sites/new">Add site</a>{{end}}
 </div>
 {{template "site-wait" .Data.Wait}}
+{{if .Data.Unchecked -}}
+<div class="alert alert-warning" role="status">It could not be checked whether these sites are complete on the server: the agent of the panel has not answered.</div>
+{{- end}}
 {{if .Data.Sites -}}
 <div class="card">
   <table class="table table-vcenter card-table list-table">
@@ -17,7 +20,7 @@
       <td class="list-title"><a href="/sites/{{.ID}}">{{.Spec.Domain}}</a></td>
       <td>{{(kindOf .Spec).Label}}{{$note}}</td>
       <td>{{with .Spec.PHP}}<span class="phone-only">PHP </span>{{.Version}}{{$note}}{{if index $.Data.Unsupported .Version.String}} <strong class="support-warning">no security fixes</strong>{{end}}{{end}}</td>
-      <td class="list-state">{{template "site-status" .Status}}</td>
+      <td class="list-state">{{with index $.Data.Troubles .ID}}{{template "status-label" .}}{{else}}{{template "site-status" .Status}}{{end}}</td>
     </tr>
     {{end -}}
     </tbody>

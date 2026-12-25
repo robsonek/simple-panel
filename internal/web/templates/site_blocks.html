@@ -36,7 +36,7 @@
 <p class="back"><a href="/sites">All sites</a></p>
 <div class="page-head">
   <h1>{{.Spec.Domain}}</h1>
-  {{template "site-status" .Status}}
+  {{with .Trouble}}{{template "status-label" .}}{{else}}{{template "site-status" .Status}}{{end}}
 </div>
 <nav class="tabs" aria-label="Pages of this site">
   {{range siteTabs -}}

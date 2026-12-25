@@ -66,6 +66,8 @@ type siteView struct {
 
 	Unsupported string // a warning about the PHP version of the site
 
+	Trouble *siteTrouble // on the server, nil if none is known
+
 	Notice string // about the request, for the top of the page
 	Tab    any    // for the tab
 }
@@ -87,6 +89,9 @@ func (s *server) renderSitePage(w http.ResponseWriter, r *http.Request, status i
 	view := siteView{Site: site, Page: page, Notice: notice, Tab: tab}
 	if site.Spec.PHP != nil {
 		view.Unsupported = unsupported(site.Spec.PHP.Version, s.now())
+	}
+	if troubles, err := s.siteTroubles(r.Context(), site); err == nil { // the overview says it if not
+		view.Trouble = troubles[site.ID]
 	}
 	if r.Method == http.MethodGet { // to load the answer to a POST again would repeat that
 		view.Wait = waitURL(site)
@@ -169,11 +174,66 @@ func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
 	for _, v := range ident.PHPVersions() {
 		old[v.String()] = unsupported(v, s.now()) != ""
 	}
+	troubles, err := s.siteTroubles(r.Context(), sites...)
 	return s.render(w, r, http.StatusOK, "sites_list", "Sites", struct {
 		Sites       []store.Site
 		Wait        string
 		Unsupported map[string]bool
-	}{sites, waitURL(sites...), old})
+		Troubles    map[int64]*siteTrouble
+		Unchecked   bool
+	}{sites, waitURL(sites...), old, troubles, err != nil && len(sites) > 0})
+}
+
+// siteTrouble is what an owner has to know at once about a site on the server.
+type siteTrouble struct {
+	statusLabel
+	Title, Text string // of the warning on the first page
+}
+
+// siteTroubles asks the agent about all sites at once and returns those of these that are not as they
+// should be, by their ID. One that a job is about to change is not among them.
+func (s *server) siteTroubles(ctx context.Context, sites ...store.Site) (map[int64]*siteTrouble, error) {
+	check, err := callAgent[api.SiteCheck](ctx, s, api.OpSiteCheck, struct{}{})
+	if err != nil {
+		return nil, err
+	}
+	return troublesOf(check, sites)
+}
+
+func troublesOf(check api.SiteCheck, sites []store.Site) (map[int64]*siteTrouble, error) {
+	if check.Sites == nil {
+		return nil, errors.New("the agent has not checked the sites")
+	}
+	states := map[ident.Domain]string{}
+	for _, site := range check.Sites {
+		states[site.Domain] = site.State
+	}
+	troubles := map[int64]*siteTrouble{}
+	for _, site := range sites {
+		state, there := states[site.Spec.Domain]
+		if site.Status() == store.SiteWorking {
+			continue
+		}
+		name := site.Spec.Domain.String()
+		trouble := func(label, title, text string) {
+			troubles[site.ID] = &siteTrouble{statusLabel{label, "status-red"}, title, text}
+		}
+		switch {
+		case !there:
+			trouble("Not on the server", name+" is not on this server", "Nobody reaches it here. Somebody may have deleted it on the server. The page of the site can apply its settings again, which creates it anew and empty, or delete it here as well.")
+		case state == api.SiteNoFiles:
+			trouble("Files are gone", "The files of "+name+" are gone", "The directory "+path.Join(api.WebDir, name)+" is not there any more, so visitors get an error. The page of the site says how to bring it back.")
+		case state == api.SiteNoUser:
+			trouble("Its user is gone", "The system user of "+name+" is gone", "Neither its PHP nor its cron jobs can run without it. Apply the site again: that creates the user again.")
+		case state == api.SiteIncomplete:
+			trouble("Not complete", name+" was not completely created", "Apply its settings again on its page, or delete it.")
+		case state == api.SiteCutOff:
+			trouble("Not complete", "The last change of "+name+" was cut off", "Apply its settings again on its page. It is safe to repeat that.")
+		case state == api.SiteDeletion:
+			trouble("Not deleted completely", "The deletion of "+name+" was cut off", "Delete it again on its page to finish that.")
+		}
+	}
+	return troubles, nil
 }
 
 // waitURL returns what a page polls to be loaded again once one of these sites
