@@ -32,7 +32,7 @@ func newBackupPanel(t *testing.T) *backupPanel {
 		Ready: true, RetentionDays: 14, Hours: 24, Next: hour(16),
 		Places: []api.BackupPlace{
 			{Name: api.BackupLocal, LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
-			{Name: api.BackupRemote, LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
+			{Name: api.BackupRemote, Address: "sftp://backup@storage.example:22/panel/server1", LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
 		},
 	}
 	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
@@ -77,7 +77,7 @@ const snapID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 func TestBackupsPage(t *testing.T) {
 	p := newBackupPanel(t)
 	page := p.get("/backups")
-	wantText(t, "all is well", page, "On this server", "Remote", backupTime(p.list.Places[0].LastSuccess), backupTime(p.list.Next), "14 days",
+	wantText(t, "all is well", page, "On this server", "Remote", "sftp://backup@storage.example:22/panel/server1", backupTime(p.list.Places[0].LastSuccess), backupTime(p.list.Next), "14 days",
 		"sudo simple-panel backup retention --days", "sudo simple-panel backup setup")
 	if strings.Contains(page.body, "alert-warning") || strings.Contains(page.body, "alert-danger") {
 		t.Errorf("a warning although all is well: %s", page.text())

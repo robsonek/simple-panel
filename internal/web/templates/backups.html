@@ -39,6 +39,7 @@
       <li>
         <strong class="entry-title">{{.Title}}</strong> {{template "status-label" .}}
         <dl class="facts">
+          {{with .Address}}<div><dt>Address</dt><dd><code>{{.}}</code></dd></div>{{end}}
           <div><dt>Last success</dt><dd>{{if .LastSuccess.IsZero}}None yet{{else}}{{template "time" .LastSuccess}}{{end}}</dd></div>
           {{if ne .LastRun .LastSuccess}}<div><dt>Last attempt</dt><dd>{{template "time" .LastRun}}</dd></div>{{end}}
           <div><dt>Last check</dt><dd>{{if .CheckError}}Failed{{else if .Checked.IsZero}}None yet, it comes with the next backup{{else}}{{template "time" .Checked}}{{end}}</dd></div>

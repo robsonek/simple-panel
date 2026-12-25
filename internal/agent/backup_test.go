@@ -486,7 +486,11 @@ func TestSecretsStayOutOfArgumentsAndAnswers(t *testing.T) {
 	if len(password) < 40 {
 		t.Fatalf("password %q", password)
 	}
-	answer, err := json.Marshal([]any{s.backups(t, ""), s.backups(t, "a.test")})
+	list := s.backups(t, "")
+	if list.Places[0].Address != localRepository || list.Places[1].Address != remote {
+		t.Errorf("the places are at %q and %q", list.Places[0].Address, list.Places[1].Address)
+	}
+	answer, err := json.Marshal([]any{list, s.backups(t, "a.test")})
 	if err != nil {
 		t.Fatal(err)
 	}
