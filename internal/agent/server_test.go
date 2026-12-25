@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -253,14 +254,12 @@ func TestReloadNginxTestsWhatItUses(t *testing.T) {
 
 // "nginx -t" calls it right if a port is taken, and the reload only sends a signal.
 func TestARefusedReloadIsNoticed(t *testing.T) {
-	oldDelay, oldGrace := workerDelay, reloadGrace
-	t.Cleanup(func() { workerDelay, reloadGrace = oldDelay, oldGrace })
-	workerDelay, reloadGrace = time.Millisecond, 50*time.Millisecond
+	quickReloads(t)
 	const (
-		bind   = "2026/12/25 03:00:25 [emerg] 3366#3366: bind() to 0.0.0.0:8081 failed (98: Address already in use)\n"
-		taken  = bind + bind + "2026/12/25 03:00:25 [emerg] 3366#3366: still could not bind()\n"
-		zone   = "2026/12/25 03:00:30 [emerg] 3366#3366: limit_req \"a\" uses the \"$args\" key while previously it used the \"$uri\" key\n"
-		before = "2026/12/24 03:00:30 [emerg] 1#1: from yesterday\n"
+		bind   = "2026/12/25 03:00:25 [emerg] 100#100: bind() to 0.0.0.0:8081 failed (98: Address already in use)\n"
+		taken  = bind + bind + "2026/12/25 03:00:25 [emerg] 100#100: still could not bind()\n"
+		zone   = "2026/12/25 03:00:30 [emerg] 100#100: limit_req \"a\" uses the \"$args\" key while previously it used the \"$uri\" key\n"
+		before = "2026/12/24 03:00:30 [emerg] 100#100: from yesterday\n"
 	)
 	for name, tt := range map[string]struct {
 		log     string
@@ -268,13 +267,17 @@ func TestARefusedReloadIsNoticed(t *testing.T) {
 		refused string
 		says    string
 	}{
-		"all is well":          {"", []string{"101", "103"}, "", "nginx uses it"},
-		"a port became free":   {bind, []string{"103"}, "", "nginx uses it"},
-		"a port is taken":      {taken, []string{"101"}, "bind() to 0.0.0.0:8081 failed (98: Address already in use)", ""},
-		"it still tries":       {bind, []string{"101"}, "bind() to 0.0.0.0:8081 failed", ""},
-		"a zone with a key":    {zone, []string{"101"}, `limit_req "a" uses the "$args" key`, ""},
-		"it says nothing":      {"", []string{"101"}, "", "Whether it does is not known yet"},
-		"only another warning": {"2026/12/25 03:00:30 [warn] 1#1: x\n", []string{"101"}, "", "Whether it does is not known yet"},
+		"all is well":        {"", []string{"101", "103"}, "", "nginx uses it"},
+		"a port became free": {bind, []string{"103"}, "", "nginx uses it"},
+		"a port is taken":    {taken, []string{"101"}, "bind() to 0.0.0.0:8081 failed (98: Address already in use)", ""},
+		"it still tries":     {bind, []string{"101"}, "bind() to 0.0.0.0:8081 failed", ""},
+		"a zone with a key":  {zone, []string{"101"}, `limit_req "a" uses the "$args" key`, ""},
+		"it says nothing":    {"", []string{"101"}, "", "Whether it does is not known yet"},
+		// As nginx writes the path "/a\n2026/12/25 ... still could not bind()\nb" of a visitor.
+		"a visitor": {"2026/12/25 03:00:25 [error] 101#101: *1 open() \"/var/www/a [emerg] 100#100: x\" failed\n2026/12/25 03:00:25 [emerg] 1#1: " +
+			"limit_req from a visitor\n2026/12/25 03:00:25 [emerg] 101#101: *2 [emerg] 100#100: x\n [emerg] 100#100: x\n", []string{"101"}, "", "Whether it does is not known yet"},
+		"no end of the line yet": {"2026/12/25 03:00:25 [emerg] 100#100: limit_req", []string{"101"}, "", "Whether it does is not known yet"},
+		"only another warning":   {"2026/12/25 03:00:30 [warn] 1#1: x\n", []string{"101"}, "", "Whether it does is not known yet"},
 	} {
 		s := newServer(t)
 		spec := staticSite(t, "a.test")
@@ -638,4 +641,105 @@ func TestADiskThatDoesNotAnswer(t *testing.T) {
 			t.Errorf("once it answers: %+v", got)
 		}
 	})
+}
+
+func quickReloads(t *testing.T) {
+	t.Helper()
+	oldDelay, oldGrace, oldRefused := workerDelay, reloadGrace, refusedGrace
+	t.Cleanup(func() { workerDelay, reloadGrace, refusedGrace = oldDelay, oldGrace, oldRefused })
+	workerDelay, reloadGrace, refusedGrace = time.Millisecond, 50*time.Millisecond, 20*time.Millisecond
+}
+
+// Even who knows the number of the main process cannot have a change of a site taken back.
+func TestAVisitorCannotRefuseAReload(t *testing.T) {
+	quickReloads(t)
+	reloadGrace, refusedGrace = time.Minute, time.Minute
+	s := newServer(t)
+	s.workers("101")
+	s.before = func(line string) {
+		if strings.Contains(line, "reload-or-restart nginx") {
+			s.write(nginxErrors, "2026/12/25 03:00:25 [emerg] 100#100: from a visitor\n")
+			time.AfterFunc(20*time.Millisecond, func() { s.write("/proc/102/status", "Name:\tnginx\nState:\tS (sleeping)\nPPid:\t100\n") })
+		}
+	}
+	if used, err := s.watchReload(t.Context()); err != nil || !used {
+		t.Errorf("%v, %v", used, err)
+	}
+}
+
+// Visitors can make the log large, before the reload and meanwhile.
+func TestTheLogOfNginxIsReadInParts(t *testing.T) {
+	s := newServer(t)
+	s.write("/run/nginx.pid", "100\n")
+	const refused = "2026/12/25 03:00:25 [emerg] 100#100: limit_req\n"
+	other := strings.Repeat("2026/12/25 03:00:25 [error] 101#101: *1 open() failed\n", 1000)
+	add := func(text string) {
+		t.Helper()
+		f, err := os.OpenFile(s.at(nginxErrors), os.O_APPEND|os.O_WRONLY, 0)
+		if err == nil {
+			_, err = f.WriteString(text)
+			err = errors.Join(err, f.Close())
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	watch := func() *nginxRefusal {
+		t.Helper()
+		w, err := s.watchRefusal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(w.close)
+		return w
+	}
+	position := func(w *nginxRefusal) int64 {
+		t.Helper()
+		at, err := w.log.Seek(0, io.SeekCurrent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+
+	s.write(nginxErrors, refused+other)
+	before := int64(len(refused + other))
+	w := watch()
+	w.read()
+	if w.reason != "" || position(w) != before {
+		t.Errorf("what was there before: %+v", w)
+	}
+	add(refused[:30]) // a line can come in two parts
+	w.read()
+	add(refused[30:])
+	if w.read(); w.reason != "limit_req" || !w.final {
+		t.Errorf("a line in two parts: %+v", w)
+	}
+	read := position(w)
+	add(other)
+	if w.read(); position(w) != read {
+		t.Error("it goes on although the reason is known")
+	}
+
+	w = watch()
+	add(refused + strings.Repeat(other, mostErrors/len(other)+1) + refused[:20])
+	if w.read(); w.reason != "" || len(w.rest) > 4<<10 {
+		t.Errorf("more than is read at once: %q, %d bytes are kept", w.reason, len(w.rest))
+	}
+	add(refused[20:])
+	if w.read(); w.reason != "limit_req" {
+		t.Errorf("the last lines of many: %q", w.reason)
+	}
+
+	w = watch() // and then the log is begun anew
+	if err := os.Rename(s.at(nginxErrors), s.at(nginxErrors+".1")); err != nil {
+		t.Fatal(err)
+	}
+	if w.read(); w.reason != "" {
+		t.Errorf("without a log: %q", w.reason)
+	}
+	s.write(nginxErrors, refused)
+	if w.read(); w.reason != "limit_req" {
+		t.Errorf("a new log: %q", w.reason)
+	}
 }

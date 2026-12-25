@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -56,6 +57,8 @@ var (
 	// reloadGrace is how long nginx may take until it uses what it was told to reload. If a port is
 	// taken, it tries again for two and a half seconds.
 	reloadGrace = 4 * time.Second
+	// refusedGrace is how long new workers can still prove that a refusal in its log is none.
+	refusedGrace = 500 * time.Millisecond
 
 	// statusTest is how long a test of nginx may take for the status of a site. The panel
 	// waits two seconds for that.
@@ -390,15 +393,18 @@ func (a *Agent) watchReload(ctx context.Context) (used bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	var from int64
-	if info, err := os.Stat(a.at(nginxErrors)); err == nil {
-		from = info.Size()
+	refusal, err := a.watchRefusal()
+	if err != nil {
+		return false, err
 	}
+	defer refusal.close()
 	if err := a.systemctl(ctx, "reload-or-restart", nginxService); err != nil || len(before) == 0 {
 		return err == nil, err
 	}
 	for deadline := time.Now().Add(reloadGrace); ; {
-		// It starts new workers only after it has accepted everything.
+		late := !time.Now().Before(deadline)
+		// It starts new workers only after it has accepted everything. This comes before the log, in
+		// which a visitor can have written, see nginxRefusal.
 		now, err := a.nginxWorkers()
 		if err != nil {
 			return false, err
@@ -406,11 +412,16 @@ func (a *Agent) watchReload(ctx context.Context) (used bool, err error) {
 		if slices.ContainsFunc(now, func(pid string) bool { return !slices.Contains(before, pid) }) {
 			return true, nil
 		}
-		refusal, final := a.nginxRefusal(from)
-		if late := !time.Now().Before(deadline); final || late && refusal != "" {
-			return false, rpc.Failed("nginx goes on with its previous configuration: "+refusal, nil)
-		} else if late {
+		if late {
+			if refusal.reason != "" {
+				return false, rpc.Failed("nginx goes on with its previous configuration: "+refusal.reason, nil)
+			}
 			return false, nil
+		}
+		if refusal.read(); refusal.final {
+			if soon := time.Now().Add(refusedGrace); soon.Before(deadline) {
+				deadline = soon
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -420,33 +431,108 @@ func (a *Agent) watchReload(ctx context.Context) (used bool, err error) {
 	}
 }
 
-// nginxRefusal returns why nginx has refused a configuration, from its log after this position, or
-// "". It is not final as long as nginx still tries to get a port.
-func (a *Agent) nginxRefusal(from int64) (reason string, final bool) {
-	data, err := os.ReadFile(a.at(nginxErrors))
+// mostErrors is how much of its log is read at once. Visitors can make it grow quickly, and what is
+// left out then is only the reason of a refusal.
+const mostErrors = 1 << 20
+
+// nginxRefusal finds out from the log why nginx refuses a configuration. A visitor can have whole
+// lines in there: a path with line breaks is written as it is. So only what the main process says
+// counts, and only as long as there are no new workers.
+type nginxRefusal struct {
+	path  string
+	level string      // how a line of the main process goes on after the time
+	last  os.FileInfo // of the log before the reload, nil if there was none
+	log   *os.File
+	rest  []byte // of a line without its end
+
+	reason string
+	final  bool // nginx does not try any more to get a port
+}
+
+// watchRefusal has to be called before the reload.
+func (a *Agent) watchRefusal() (*nginxRefusal, error) {
+	pid, err := os.ReadFile(a.at(nginxPID))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	main := strings.TrimSpace(string(pid))
+	w := &nginxRefusal{path: a.at(nginxErrors), level: " [emerg] " + main + "#" + main + ": "}
+	w.last, _ = os.Stat(w.path)
+	return w, nil
+}
+
+func (w *nginxRefusal) close() {
+	if w.log != nil {
+		w.log.Close()
+	}
+}
+
+// open opens the log at the position from before, or at the start if it was begun anew.
+func (w *nginxRefusal) open() bool {
+	log, err := os.Open(w.path)
 	if err != nil {
-		return "", false
+		return false
 	}
-	if from <= int64(len(data)) { // the log was not begun anew
-		data = data[from:]
+	now, err := log.Stat()
+	if err == nil && w.last != nil && os.SameFile(w.last, now) && w.last.Size() <= now.Size() {
+		_, err = log.Seek(w.last.Size(), io.SeekStart)
 	}
-	for line := range strings.Lines(string(data)) {
-		_, message, ok := strings.Cut(line, "[emerg] ")
-		if !ok {
-			continue
-		}
-		if _, text, ok := strings.Cut(message, ": "); ok { // after the numbers of the process
-			message = text
-		}
-		message = strings.TrimSpace(message)
-		if strings.HasPrefix(message, "still could not bind") {
-			return reason, true
-		}
-		if reason = tail(message); !strings.HasPrefix(message, "bind() to ") {
-			return reason, true
+	if err != nil {
+		log.Close()
+		return false
+	}
+	w.log = log
+	return true
+}
+
+// read reads what is new. If that is too much, it leaves out the beginning.
+func (w *nginxRefusal) read() {
+	if w.final || w.log == nil && !w.open() {
+		return
+	}
+	if info, err := w.log.Stat(); err == nil {
+		if at, err := w.log.Seek(0, io.SeekCurrent); err == nil && info.Size()-at > mostErrors {
+			if _, err := w.log.Seek(info.Size()-mostErrors, io.SeekStart); err != nil {
+				return
+			}
+			w.rest = nil
 		}
 	}
-	return reason, false
+	data, err := io.ReadAll(io.LimitReader(w.log, mostErrors))
+	if err != nil {
+		return
+	}
+	data = append(w.rest, data...)
+	end := bytes.LastIndexByte(data, '\n') + 1
+	w.rest = nil
+	if len(data)-end < 4<<10 { // no line of nginx is as long
+		w.rest = bytes.Clone(data[end:])
+	}
+	for line := range bytes.Lines(data[:end]) {
+		if w.line(string(line)); w.final {
+			return
+		}
+	}
+}
+
+// line looks at a line such as "2026/12/25 03:00:25 [emerg] 12#12: bind() to 0.0.0.0:80 failed".
+func (w *nginxRefusal) line(line string) {
+	const date = "2006/01/02 15:04:05"
+	if len(line) < len(date) {
+		return
+	}
+	if _, err := time.Parse(date, line[:len(date)]); err != nil {
+		return
+	}
+	message, ok := strings.CutPrefix(line[len(date):], w.level)
+	if message = strings.TrimSpace(message); !ok {
+		return
+	}
+	if strings.HasPrefix(message, "still could not bind") {
+		w.final = true
+		return
+	}
+	w.reason, w.final = tail(message), !strings.HasPrefix(message, "bind() to ")
 }
 
 // ApplyNginx changes files that nginx uses besides those of the sites. change
