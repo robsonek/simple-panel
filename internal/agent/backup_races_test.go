@@ -337,6 +337,10 @@ func TestForgettingABrokenRemotePlace(t *testing.T) {
 	if place, ok, err := s.RemotePlace(); err != nil || !ok || place.Address != "" {
 		t.Errorf("%+v, %v, %v", place, ok, err)
 	}
+	s.mustRemove(remoteKeyPath)
+	if place, _, err := s.RemotePlace(); err != nil || !place.UnknownKey || place.OtherKey {
+		t.Errorf("without its key: %+v, %v", place, err)
+	}
 	if err := s.ForgetRemote(t.Context()); err != nil {
 		t.Fatal(err)
 	}

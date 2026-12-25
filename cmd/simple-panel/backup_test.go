@@ -223,6 +223,23 @@ func TestForgettingARemotePlaceSaysWhatStays(t *testing.T) {
 	if text := forgetQuestion(operations.ForgottenRemote{}); !strings.Contains(text, "cannot be read") {
 		t.Error(text)
 	}
+	for name, tt := range map[string]struct {
+		place operations.ForgottenRemote
+		want  string
+	}{
+		"its own":  {sftp, "sudo cat /etc/simple-panel/backup/remote.key"},
+		"the same": {operations.ForgottenRemote{}, "the same recovery key"},
+		"unknown":  {operations.ForgottenRemote{UnknownKey: true}, "It is not known which recovery key"},
+	} {
+		for _, text := range []string{forgetQuestion(tt.place), forgotten(tt.place)} { // before and after
+			if !strings.Contains(text, tt.want) || !strings.Contains(text, "Make sure that you have") {
+				t.Errorf("%s: %s", name, text)
+			}
+		}
+	}
+	if text := forgotten(operations.ForgottenRemote{AppendOnly: true}); !strings.Contains(text, "give --append-only once more") {
+		t.Error(text)
+	}
 	if text := forgotten(sftp); !strings.Contains(text, "a recovery key of their own") || !strings.Contains(text, "authorized_keys") {
 		t.Error(text)
 	}

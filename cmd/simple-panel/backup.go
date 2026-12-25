@@ -171,24 +171,35 @@ func backupForgetRemote(args []string, stdout io.Writer, flags *flag.FlagSet) (f
 }
 
 func forgetQuestion(place operations.ForgottenRemote) string {
-	return fmt.Sprintf("This server stops using its remote place for backups, %s.\nNothing is deleted there, but from now on new backups are only on this server. If its disk breaks, they are lost with the sites.\nIs the place to be given up? Enter yes.",
-		cmp.Or(place.Address, "whose settings cannot be read"))
+	return fmt.Sprintf("This server stops using its remote place for backups, %s.\nNothing is deleted there, but from now on new backups are only on this server. If its disk breaks, they are lost with the sites.\n%s\nIs the place to be given up? Enter yes.",
+		cmp.Or(place.Address, "whose settings cannot be read"), keyOf(place))
+}
+
+// keyOf says which recovery key the backups in a remote place need. Without it they are lost.
+func keyOf(place operations.ForgottenRemote) string {
+	show := "To see it, run: sudo cat " + operations.RemoteKeyPath + ". Once another place is set up, it is not on this server any more."
+	switch {
+	case place.UnknownKey:
+		return "It is not known which recovery key the backups there have, because a file with a key cannot be read. Make sure that you have theirs. If it is not the one that the setup of this server has shown, it should be in " + operations.RemoteKeyPath + "."
+	case place.OtherKey:
+		return "The backups there have a recovery key of their own, not the one of this server. Make sure that you have it. " + show
+	}
+	return "The backups there have the same recovery key as those on this server. Make sure that you have it."
 }
 
 // forgotten says what is left to do.
 func forgotten(place operations.ForgottenRemote) string {
-	text := "New backups are only on this server now. Those in the remote place stay until you delete them there: nothing expires any more.\n"
-	if place.OtherKey {
-		text += "They have a recovery key of their own, which you entered when you set the place up. Keep it as long as you may need them.\n"
-	} else {
-		text += "They have the same recovery key as the backups on this server. Keep it as long as you may need them.\n"
-	}
+	text := "New backups are only on this server now. Those in the remote place stay until you delete them there: nothing expires any more.\n" + keyOf(place) + "\n"
 	if place.SFTP {
 		text += "This server can still log in there. If it is not to, delete its key from ~/.ssh/authorized_keys on the other server.\n"
 	} else {
 		text += "This server has deleted its access key of S3. If nothing else needs that key, delete it at your provider as well.\n"
 	}
-	return text + "To use this place again, or another one, run: sudo simple-panel backup setup"
+	text += "To use this place again, or another one, run: sudo simple-panel backup setup"
+	if place.AppendOnly {
+		text += "\nThis server never deleted anything there. If that is to stay so when you use the place again, give --append-only once more."
+	}
+	return text
 }
 
 func backupRetention(args []string, stdout io.Writer, flags *flag.FlagSet) (func(context.Context) error, error) {

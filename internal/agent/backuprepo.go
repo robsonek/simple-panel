@@ -1103,9 +1103,15 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 type ForgottenRemote struct {
 	Address string // "" if its settings could not be read
 	SFTP    bool
-	// OtherKey: its recovery key is not the one of the backups on this server.
-	OtherKey bool
+	// OtherKey: its recovery key is not the one of the backups on this server. UnknownKey: that
+	// cannot be told, because one of the two cannot be read.
+	OtherKey, UnknownKey bool
+	// AppendOnly: this server never deleted anything there.
+	AppendOnly bool
 }
+
+// RemoteKeyPath has the recovery key of the remote place, until another one is set up.
+const RemoteKeyPath = remoteKeyPath
 
 // RemotePlace describes the remote place. ok is false if there is none.
 func (a *Agent) RemotePlace() (place ForgottenRemote, ok bool, err error) {
@@ -1114,11 +1120,12 @@ func (a *Agent) RemotePlace() (place ForgottenRemote, ok bool, err error) {
 		return place, false, err
 	}
 	if _, err := a.readJSON(remotePath, config); err == nil && config.Check() == nil {
-		place.Address, place.SFTP = config.Address(), config.SFTP != nil
+		place.Address, place.SFTP, place.AppendOnly = config.Address(), config.SFTP != nil, config.AppendOnly
 	}
 	local, err := a.readKey(localKeyPath)
 	remote, remoteErr := a.readKey(remoteKeyPath)
-	place.OtherKey = err != nil || remoteErr != nil || local != remote
+	place.UnknownKey = err != nil || remoteErr != nil
+	place.OtherKey = !place.UnknownKey && local != remote
 	return place, true, nil
 }
 
