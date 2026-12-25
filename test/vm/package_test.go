@@ -860,6 +860,10 @@ func TestPackageReboot(t *testing.T) {
 	if err := os.Remove(rebootFile); err != nil {
 		t.Fatal(err)
 	}
+	// Nobody else can hold the lock of the backups.
+	if info, err := os.Stat("/run/simple-panel-mariadb.lock"); err != nil || info.Mode() != 0o600 {
+		t.Errorf("the lock for MariaDB: %v, %v", info, err)
+	}
 	for _, unit := range panelUnits {
 		waitActive(t, unit)
 	}
