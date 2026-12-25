@@ -302,7 +302,8 @@ func TestAdviceOnTheDashboard(t *testing.T) {
 		t.Errorf("said %d times", n)
 	}
 	p.submit("/server/advice/hide", page.form("/server/advice/hide"))
-	if page := p.get("/"); strings.Contains(page.body, "alert-warning") {
+	page = p.get("/")
+	if wantText(t, "hidden", page, "Nothing needs you right now"); strings.Contains(page.body, "alert-warning") || strings.Contains(page.text(), "is in order") {
 		t.Errorf("hidden: %s", page.text())
 	}
 }

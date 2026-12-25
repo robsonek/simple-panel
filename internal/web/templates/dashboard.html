@@ -4,7 +4,7 @@
 {{template "warnings" .Warnings}}
 {{template "unchecked" .}}
 {{if .Calm -}}
-<div class="alert alert-success" role="status">{{if .Advised}}Nothing needs you right now.{{else}}Everything that the panel checks is in order.{{end}}</div>
+<div class="alert alert-success" role="status">{{if or .Advised .Hidden}}Nothing needs you right now.{{else}}Everything that the panel checks is in order.{{end}}</div>
 {{- end}}
 <section class="card form-card mb-3" aria-labelledby="state-title">
   <div class="card-body">
