@@ -20,6 +20,8 @@ Point the DNS of the domain to the server first. The site then gets its certific
 
    You can also copy the files into `public` over SFTP, for example those of a site that you move here.
 
+   **Do step 5 right after this.** Until then, anybody who opens the site can install it for himself and run his own programs in it, and there are robots that look for new domains to do just that. If you cannot go on at once, set a password on the tab **Access** before you copy the files. The same is true for the files of another site without its `wp-config.php`.
+
 5. **The installation.** Open `https://example.com/`. WordPress asks for the database: enter what you have noted, and leave `localhost` as the host. Plugins, themes and updates then work without FTP, because the files belong to the user of the site.
 
 6. **WP-Cron.** WordPress does what is due, such as posts for a later time, only when somebody opens a page. To have it done in time, put this line into `public/wp-config.php`, above the comment that says to stop editing:
@@ -66,6 +68,8 @@ If the site was made with another public directory than `public`, use that one i
    php artisan key:generate
    cd ..
    ```
+
+   **Do step 5 right after this.** Until then, the project runs with the settings for developers, and every error shows visitors parts of its code and settings. If you cannot go on at once, set a password on the tab **Access** first.
 
    The server has no Node.js. Build the files for the browser on your computer and copy `public/build` to the server.
 
