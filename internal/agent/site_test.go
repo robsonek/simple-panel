@@ -1271,7 +1271,6 @@ func TestAProxyThatLosesItsNameServer(t *testing.T) {
 	}
 }
 
-// The first page asks this about all sites at once.
 func TestTheStateSaysWhetherASiteHasFiles(t *testing.T) {
 	s := newServer(t)
 	spec := staticSite(t, "a.test")
@@ -1285,6 +1284,7 @@ func TestTheStateSaysWhetherASiteHasFiles(t *testing.T) {
 	}
 }
 
+// The first page asks this about all sites at once.
 func TestSitesAreCheckedAtOnce(t *testing.T) {
 	s := newServer(t)
 	names := map[string]func(spec api.SiteSpec){
