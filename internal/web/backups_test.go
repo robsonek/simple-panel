@@ -245,10 +245,13 @@ func TestSiteBackups(t *testing.T) {
 	for i := range 45 {
 		p.list.Snapshots = append(p.list.Snapshots, api.BackupSnapshot{Place: api.BackupLocal, ID: fmt.Sprintf("%064x", i), Time: p.time.Add(-time.Duration(i) * time.Hour), Size: 5 << 20})
 	}
+	p.list.Snapshots[0].ID, p.list.Snapshots[0].Time = strings.Repeat("0", 6)+"ab"+strings.Repeat("0", 56), time.Date(2026, 12, 23, 10, 0, 30, 0, time.UTC)
 	p.list.Snapshots[1].Reason, p.list.Snapshots[2].Place = api.BackupBeforeRestore, api.BackupRemote
 	p.list.Places[1].Site = &api.BackupSite{Domain: domain("a.example"), LastSuccess: p.time.Add(-72 * time.Hour), Error: "the remote repository: no answer within 1m0s", Note: "2 directories or files are not in the backup"}
 	page := p.get(path)
-	wantText(t, "list", page, backupTime(p.time), "5.0 MB", "On this server", "Remote", "Before a restore", "no answer within", "2 directories or files", "25 older backups")
+	wantText(t, "list", page, "23 Dec 2026, 10:00 UTC 000000ab On this server", "5.0 MB", "On this server", "Remote", "Before a restore", "no answer within", "2 directories or files", "25 older backups")
+	// Two of the same minute, one of them before a restore, are not the same.
+	wantText(t, "to choose from", page, "23 Dec 2026, 10:00:30 UTC, on this server, ID 000000ab")
 	if got := page.form(path + "/restore").Get("backup"); got != "local "+p.list.Snapshots[0].ID {
 		t.Errorf("chosen at first: %q", got)
 	}
@@ -329,7 +332,7 @@ func TestRestoreABackup(t *testing.T) {
 	job := recent[0]
 	want := fmt.Sprintf(`{"Site":"a.example","Place":"local","Snapshot":%q,"Files":true,"Databases":false}`, snapID)
 	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpBackupRestore || string(job.Payload) != want ||
-		job.Title != "Restore the files of a.example from "+backupTime(p.list.Snapshots[0].Time) {
+		job.Title != "Restore the files of a.example from the backup aaaaaaaa of "+backupTime(p.list.Snapshots[0].Time) {
 		t.Errorf("%d %+v", res.StatusCode, job)
 	}
 	p.wantAudit(fmt.Sprintf("admin | backup.restore | %s | %s | queued as job %d", job.Title, clientIP, job.ID))

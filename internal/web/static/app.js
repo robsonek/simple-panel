@@ -57,18 +57,21 @@
 	const local = (at) => Object.fromEntries(format.formatToParts(at).map((part) => [part.type, part.value]));
 	const dateOf = (p) => `${Number(p.day)} ${months[p.month - 1]} ${p.year}`;
 	const minuteOf = (p) => `${dateOf(p)}, ${p.hour}:${p.minute} ${p.timeZoneName}`;
+	const secondOf = (p) => `${dateOf(p)}, ${p.hour}:${p.minute}:${p.second} ${p.timeZoneName}`;
 
-	// Those within sentences, such as the messages of jobs: "2 Jan 2027, 15:04 UTC", or as
-	// Let's Encrypt writes them.
-	const written = new RegExp(`(\\d{1,2} (?:${months.join("|")}) \\d{4}, \\d\\d:\\d\\d UTC|\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d UTC)`);
+	// Those within sentences, such as the messages of jobs: "2 Jan 2027, 15:04 UTC", also
+	// with seconds, or as Let's Encrypt writes them.
+	const written = new RegExp(`(\\d{1,2} (?:${months.join("|")}) \\d{4}, \\d\\d:\\d\\d(?::\\d\\d)? UTC|\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d UTC)`);
 	const readTime = (text) => {
-		let m = /^(\d+) (\w+) (\d+), (\d+):(\d+) UTC$/.exec(text);
+		let m = /^(\d+) (\w+) (\d+), (\d+):(\d+)(?::(\d+))? UTC$/.exec(text);
 		if (m) {
-			return new Date(Date.UTC(m[3], months.indexOf(m[2]), m[1], m[4], m[5]));
+			return new Date(Date.UTC(m[3], months.indexOf(m[2]), m[1], m[4], m[5], m[6] ?? 0));
 		}
 		m = /^(\d+)-(\d+)-(\d+) (\d+):(\d+):(\d+) UTC$/.exec(text);
 		return new Date(Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6]));
 	};
+	// The seconds of a backup tell it from another one of the same minute.
+	const localOf = (text) => (/^\d+ .*:\d\d:\d\d UTC$/.test(text) ? secondOf : minuteOf)(local(readTime(text)));
 
 	const localTimes = () => {
 		const zone = local(new Date()).timeZoneName;
@@ -109,7 +112,7 @@
 			const option = node.parentElement.closest("option"); // has only text
 			if (option) {
 				option.title = node.data.trim();
-				node.data = parts.map((part, i) => (i % 2 ? minuteOf(local(readTime(part))) : part)).join("");
+				node.data = parts.map((part, i) => (i % 2 ? localOf(part) : part)).join("");
 				continue;
 			}
 			node.replaceWith(...parts.map((part, i) => {
@@ -120,7 +123,7 @@
 				const time = document.createElement("time");
 				time.dateTime = at.toISOString();
 				time.title = part;
-				time.textContent = minuteOf(local(at));
+				time.textContent = localOf(part);
 				return time;
 			}));
 		}

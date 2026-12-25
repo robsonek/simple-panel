@@ -213,8 +213,12 @@ type siteBackup struct {
 // Value names the backup in a form.
 func (b siteBackup) Value() string { return b.Place + " " + b.ID }
 
+// Short is its ID as the commands on the server show it.
+func (b siteBackup) Short() string { return b.ID[:min(len(b.ID), 8)] }
+
+// label tells it from any other one, also of the same minute.
 func (b siteBackup) label() string {
-	text := backupTime(b.Time) + ", " + strings.ToLower(b.Where)
+	text := b.Time.UTC().Format("2 Jan 2006, 15:04:05 UTC") + ", " + strings.ToLower(b.Where) + ", ID " + b.Short()
 	if b.Remark != "" {
 		text += ", " + strings.ToLower(b.Remark)
 	}
@@ -379,7 +383,7 @@ func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (descrip
 		return "", false, s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, "", problem)
 	}
 	name, dir := site.Spec.Domain.String(), path.Join(api.WebDir, site.Spec.Domain.String())
-	from := fmt.Sprintf("those of the backup from %s (%s)", backupTime(backup.Time), strings.ToLower(backup.Where))
+	from := "those of the backup from "+backup.label()
 	switch {
 	case req.Files && req.Databases:
 		description = fmt.Sprintf("For %s, this replaces all files in %s and the content of its databases with %s.", name, dir, from)
@@ -418,7 +422,7 @@ func (s *server) restoreBackup(w http.ResponseWriter, r *http.Request) error {
 	} else if !req.Files {
 		what = "the databases"
 	}
-	return s.startJob(w, r, api.OpBackupRestore, req, fmt.Sprintf("Restore %s of %s from %s", what, site.Spec.Domain, backupTime(backup.Time)))
+	return s.startJob(w, r, api.OpBackupRestore, req, fmt.Sprintf("Restore %s of %s from the backup %s of %s", what, site.Spec.Domain, backup.Short(), backupTime(backup.Time)))
 }
 
 // backupOf tells whether a job was about backups, and returns the site that it was
