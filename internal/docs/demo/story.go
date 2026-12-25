@@ -190,10 +190,10 @@ func (s *story) changed(when time.Time, who, title, name string, edit func(*api.
 }
 
 // cron adds a cron job to a site.
-func (s *story) cron(when time.Time, who, name, schedule, command string, enabled bool) {
+func (s *story) cron(when time.Time, who, name, schedule, command string, enabled, overlap bool) {
 	site := s.site(name)
 	c := change{at: when, who: who, op: api.OpCronApply, title: "Change the cron jobs of " + name, took: 2 * time.Second, log: []string{"Setting up the cron jobs of " + name}}
-	job := api.CronJob{Schedule: must(ident.ParseCronExpr(schedule)), Command: command, Enabled: enabled}
+	job := api.CronJob{Schedule: must(ident.ParseCronExpr(schedule)), Command: command, Enabled: enabled, Overlap: overlap}
 	c.about = fmt.Sprintf("%s job %d added: %s", name, when.Unix(), command) // see store.AddCronJob
 	s.done(c, func(user int64) (int64, error) {
 		list, err := s.db.CronJobs(s.ctx, site.ID)
@@ -278,7 +278,7 @@ func (s *story) past() *http.Cookie {
 		PublicDir: publicDir("public"), TLS: letsEncrypt, Access: api.AccessSpec{HTTP3: true}})
 	s.noted(at(time.September, 15, 8, 14), admin, api.OpDBCreate, blogSite+" blog_example_com", "ok")
 	s.key(at(time.September, 15, 8, 16), admin, blogSite, "Office computer")
-	s.cron(at(time.September, 15, 8, 31), admin, blogSite, "*/5 * * * *", cronWordPress, true)
+	s.cron(at(time.September, 15, 8, 31), admin, blogSite, "*/5 * * * *", cronWordPress, true, false)
 	s.asked(change{at: at(time.September, 15, 8, 40), who: admin, op: api.OpPHPExtensionAdd, title: "Add the extension imagick to PHP 8.4", took: 31 * time.Second,
 		log: []string{"Checking the package repository of PHP", "Installing the extension imagick for PHP 8.4", "Restarting the PHP of " + blogSite}},
 		api.PHPExtensionRef{Version: must(ident.ParsePHPVersion("8.4")), Extension: must(ident.ParsePHPExtension("imagick"))})
@@ -289,8 +289,8 @@ func (s *story) past() *http.Cookie {
 	s.created(at(time.October, 2, 10, 2), support, api.SiteSpec{Domain: domain(shopSite), Kind: api.KindPHP, PHP: php("8.5", api.PresetLaravel), PublicDir: publicDir("current/public"), TLS: letsEncrypt})
 	s.noted(at(time.October, 2, 10, 4), support, api.OpDBCreate, shopSite+" shop_example_com", "ok")
 	s.key(at(time.October, 2, 10, 6), support, shopSite, "Deployment")
-	s.cron(at(time.October, 2, 10, 21), support, shopSite, "* * * * *", cronLaravel, true)
-	s.cron(at(time.October, 2, 10, 24), support, shopSite, "30 2 * * *", cronReport, true)
+	s.cron(at(time.October, 2, 10, 21), support, shopSite, "* * * * *", cronLaravel, true, true)
+	s.cron(at(time.October, 2, 10, 24), support, shopSite, "30 2 * * *", cronReport, true, false)
 	s.changed(at(time.October, 6, 11, 47), support, "Change the PHP limits of ", shopSite, func(spec *api.SiteSpec) {
 		limits := *spec.PHP
 		limits.MemoryMB, limits.MaxChildren = 384, 12
@@ -310,9 +310,9 @@ func (s *story) past() *http.Cookie {
 	s.changed(at(time.October, 8, 12, 33), admin, "Change the access settings of ", wikiSite, func(spec *api.SiteSpec) {
 		spec.Access.BlockedIPs = []netip.Prefix{netip.MustParsePrefix("203.0.113.64/26")}
 	})
-	s.cron(at(time.October, 8, 12, 44), admin, wikiSite, "15 * * * *", cronWiki, true)
-	s.cron(at(time.October, 8, 12, 49), admin, wikiSite, "0 4 * * 0", cronExport, true)
-	s.cron(at(time.October, 8, 12, 52), admin, wikiSite, "0 3 1 * *", cronOldPages, false)
+	s.cron(at(time.October, 8, 12, 44), admin, wikiSite, "15 * * * *", cronWiki, true, false)
+	s.cron(at(time.October, 8, 12, 49), admin, wikiSite, "0 4 * * 0", cronExport, true, false)
+	s.cron(at(time.October, 8, 12, 52), admin, wikiSite, "0 3 1 * *", cronOldPages, false, false)
 	s.opened(at(time.October, 21, 14, 3), admin, "9100", "198.51.100.24", "Monitoring")
 
 	s.asked(change{at: at(time.December, 3, 15, 22), who: support, op: api.OpBackupRestore, title: "Restore the files of " + blogSite + " from the backup " + restoredFrom.ID[:8] + " of 3 Dec 2026, 12:00 UTC", took: 41 * time.Second,

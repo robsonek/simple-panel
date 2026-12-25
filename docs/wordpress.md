@@ -32,10 +32,10 @@ If the site has another public directory than `public`, use that one in the comm
    define('DISABLE_WP_CRON', true);
    ```
 
-   Then add a job on the tab **Cron** that runs every 5 minutes, with this command:
+   Then go to the tab **Cron**, choose **Fill the form for the WordPress cron**, and confirm the job with a code. It runs this every 5 minutes:
 
    ```sh
-   cd public && php wp-cron.php
+   php public/wp-cron.php
    ```
 
 ## Moving a site that exists
