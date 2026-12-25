@@ -81,13 +81,14 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 // Another program that sets the clock is turned on if the server has one, such as chrony. Only
 // without any is one installed, because it would take the place of that. systemd-timedated goes on
 // with the programs that were there when it was started, so it has to look again.
+// apt waits for the daily updates, which can run at that moment.
 var adviceAboutClock = advice{
 	Key: clockAdvice, State: "unsynchronized",
 	Title: "The clock of this server is not synchronized",
 	Why: "Nothing sets it by the time of the internet, so it goes wrong little by little. Once it is wrong, nobody can sign in to this panel, because the codes of the authenticator app depend on the time. Certificates seem to have expired, cron jobs run at the wrong time, and no old backup is deleted.\n" +
 		"After the commands it takes up to a minute until this goes away. If it stays, the network of the server lets no time through: that is NTP, port 123 over UDP.",
 	Commands: `sudo systemctl stop systemd-timedated
-sudo timedatectl set-ntp true || { sudo apt-get install -y systemd-timesyncd && sudo systemctl stop systemd-timedated && sudo timedatectl set-ntp true; }`,
+sudo timedatectl set-ntp true || { sudo apt-get install -y -o DPkg::Lock::Timeout=300 systemd-timesyncd && sudo systemctl stop systemd-timedated && sudo timedatectl set-ntp true; }`,
 }
 
 const (
