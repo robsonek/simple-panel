@@ -391,6 +391,7 @@ func TestTwoSitesTwoPHPVersions(t *testing.T) {
 	if _, err := call[struct{}](t, api.OpSiteApply, changed); err == nil || !strings.Contains(err.Error(), "bind() to 0.0.0.0:8099 failed") {
 		t.Errorf("a change of a site that nginx does not use: %v", err)
 	}
+	checkHealthy(t, specs[0])
 	taken.Close()
 	if err := os.Remove(listens); err != nil {
 		t.Fatal(err)

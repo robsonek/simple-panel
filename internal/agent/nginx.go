@@ -292,7 +292,7 @@ func (a *Agent) testNginx(ctx context.Context) error {
 	var exit *sysrun.ExitError
 	switch {
 	case errors.As(err, &exit):
-		return rpc.Failed("nginx rejected the configuration: "+complaint(err), err)
+		return rpc.Failed("nginx rejected the configuration: "+complaint(err), &refusedError{err})
 	case err != nil:
 		return rpc.Failed("cannot test the configuration of nginx", err)
 	case strings.Contains(res.Stderr, "conflicting server name"):
@@ -381,6 +381,24 @@ func (a *Agent) reloadNginx(ctx context.Context) error {
 	return err
 }
 
+// refusedError is one after which nginx goes on with what it has read before.
+type refusedError struct{ error }
+
+func (e *refusedError) Unwrap() error { return e.error }
+
+// afterUndo returns what is left to report of err, with which nginx has answered to the previous
+// files after a change that has failed. If it has refused the change, it has never used it. So it is no
+// matter if it refuses the previous files as well, because of something that is not of the panel: it
+// goes on with just these.
+func afterUndo(failed, err error) error {
+	_, never := errors.AsType[*refusedError](failed)
+	if _, again := errors.AsType[*refusedError](err); never && again {
+		slog.Warn("nginx refuses its present files, and goes on with what it has read before", "error", err)
+		return nil
+	}
+	return err
+}
+
 // nginxErrors is the log in which nginx says why it goes on as before.
 const nginxErrors = nginxLogDir + "/error.log"
 
@@ -414,7 +432,7 @@ func (a *Agent) watchReload(ctx context.Context) (used bool, err error) {
 		}
 		if late {
 			if refusal.reason != "" {
-				return false, rpc.Failed("nginx goes on with its previous configuration: "+refusal.reason, nil)
+				return false, rpc.Failed("nginx goes on with its previous configuration: "+refusal.reason, &refusedError{errors.New("nginx has refused a reload")})
 			}
 			return false, nil
 		}
@@ -559,7 +577,7 @@ func (a *Agent) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	// nginx may have read the new files in spite of the failure.
-	return errors.Join(err, txn.Rollback(), a.forgetNginx(ctx))
+	return errors.Join(err, txn.Rollback(), afterUndo(err, a.forgetNginx(ctx)))
 }
 
 // loadNginx makes nginx use a tested configuration for a site that somebody wants to be
@@ -835,7 +853,7 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 	}, finish, func(ctx context.Context, restore func() error) error {
 		err := restore()
 		if active {
-			err = errors.Join(err, reread(ctx))
+			err = errors.Join(err, afterUndo(c.failed, reread(ctx)))
 		}
 		return err
 	})

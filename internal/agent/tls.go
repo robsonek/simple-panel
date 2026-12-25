@@ -234,7 +234,7 @@ func (a *Agent) changeNginx(ctx context.Context, marker string, files ...file) e
 	}, func() error { return nil }, func(ctx context.Context, restore func() error) error {
 		// nginx may have read the new files in spite of the failure, also without the
 		// agent: a package or logrotate can reload it at any time.
-		return errors.Join(restore(), a.forgetNginx(ctx))
+		return errors.Join(restore(), afterUndo(c.failed, a.forgetNginx(ctx)))
 	})
 }
 

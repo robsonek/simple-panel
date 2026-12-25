@@ -20,6 +20,7 @@ type change struct {
 	differ      map[string]bool // by path
 	interrupted bool
 	txn         sysrun.Txn
+	failed      error // why undo is called
 }
 
 // newChange compares files with those on disk, and leaves out what ctx says to leave alone, see
@@ -82,6 +83,7 @@ func (c *change) commit(activate, finish func() error, undo func(ctx context.Con
 		}
 		return c.a.remove(markerPath(c.name))
 	}
+	c.failed = err
 	// The end of the caller's context may be the reason for the failure.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
