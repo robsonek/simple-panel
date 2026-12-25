@@ -645,6 +645,14 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 	}
 	output(t, "/usr/bin/systemctl", "stop", restore)
 
+	// The line about the reports of PHP stays as long as the package is only removed.
+	hosts := readOptional("/etc/hosts")
+	mustRun(t, "telemetry", "block")
+	blocked := readOptional("/etc/hosts")
+	if bytes.Equal(blocked, hosts) || !bytes.HasSuffix(blocked, hosts) {
+		t.Fatalf("/etc/hosts:\n%s", blocked)
+	}
+
 	// A removal stops the refresh that an earlier apt run has armed, too.
 	output(t, "/usr/bin/systemctl", "start", "simple-panel-refresh.timer")
 	aptGet(t, "remove", "simple-panel")
@@ -666,6 +674,9 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 		checkSite(t, spec)
 	}
 	gone()
+	if now := readOptional("/etc/hosts"); !bytes.Equal(now, blocked) {
+		t.Errorf("the removal has changed /etc/hosts:\n%s", now)
+	}
 	// The jobs go on as the sites do, without a record of their results.
 	record := readOptional("/var/www/package.test/.sp/cron/1.json")
 	jobRuns()
@@ -700,6 +711,10 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 		t.Errorf("purge does not say what it keeps:\n%s", out)
 	}
 	gone()
+	if now := readOptional("/etc/hosts"); !bytes.Equal(now, hosts) || !strings.Contains(deleted, "the line for telemetry.sury.org in /etc/hosts") {
+		t.Errorf("/etc/hosts after the purge:\n%s\n%s", now, out)
+	}
+	checkOwner(t, "/etc/hosts", 0, 0, 0o644)
 	if _, err := os.Lstat(panelDir); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("%s is still there: %v", panelDir, err)
 	}
@@ -751,8 +766,18 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { left.Process.Kill(); left.Wait() })
+	// The same for a file that cannot be replaced.
+	mustRun(t, "telemetry", "block")
+	output(t, "/usr/bin/mount", "--bind", "/etc/hosts", "/etc/hosts")
 	out = aptGet(t, "purge", "simple-panel")
 	deleted, _ = purgeSummary(t, out)
+	if now := readOptional("/etc/hosts"); !bytes.Equal(now, blocked) || strings.Contains(deleted, "telemetry") || !strings.Contains(out, "/etc/hosts was left as it is") {
+		t.Errorf("/etc/hosts, which is a mount, after the purge:\n%s\n%s", now, out)
+	}
+	if leftovers, _ := filepath.Glob("/etc/sed*"); len(leftovers) > 0 {
+		t.Errorf("left behind: %v", leftovers)
+	}
+	output(t, "/usr/bin/umount", "/etc/hosts")
 	if !strings.Contains(out, "simple-panel: warning: ") || strings.Contains(deleted, "system user") {
 		t.Errorf("purge with a process of the user:\n%s", out)
 	}
