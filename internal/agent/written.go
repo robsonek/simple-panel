@@ -116,6 +116,25 @@ func (a *Agent) handmade(path string) (bool, error) {
 	return err == nil && !slices.Contains(known, hashOf(present)), err
 }
 
+// unknown reports whether there is no such file and no record of one.
+func (a *Agent) unknown(path string) (bool, error) {
+	if there, err := a.exists(path); err != nil || there {
+		return false, err
+	}
+	known, err := a.hashesOf(path)
+	return len(known) == 0, err
+}
+
+// neverWritten reports whether a file that is missing after a change was cut off is one that this
+// change was about to create: its record comes first, and there is no other.
+func (a *Agent) neverWritten(f file) (bool, error) {
+	if there, err := a.exists(f.path); err != nil || there {
+		return false, err
+	}
+	known, err := a.hashesOf(f.path)
+	return len(known) == 1 && known[0] == hashOf(f.data), err
+}
+
 // derived returns f for content that was made from what is on the disk now. Only if that is a
 // file of the panel, the new one is as well: the work of somebody stays his.
 func (a *Agent) derived(f file, data []byte) (file, error) {
