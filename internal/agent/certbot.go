@@ -301,7 +301,7 @@ func (a *Agent) lockCertbot() (release func(), err error) {
 		var there os.FileInfo
 		if there, err = os.Stat(path); err == nil && os.SameFile(mine, there) {
 			return func() {
-				os.Remove(path)
+				_ = os.Remove(path) // an empty file that is left does no harm
 				f.Close()
 			}, nil
 		}
