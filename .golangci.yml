@@ -1,0 +1,99 @@
+# Linters that find mistakes, not style. "make lint" runs them, and there must be no finding.
+#
+# A finding that is right as it is gets, in this order: a rule in this file if it is about a whole
+# kind, a small change that says so ("_ = f() // why"), or "//nolint:LINTER // why".
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - errcheck
+    - errorlint
+    - gocognit
+    - gosec
+    - ineffassign
+    - nilerr
+    - nolintlint
+    - rowserrcheck
+    - sqlclosecheck
+    - staticcheck
+    - unparam
+    - unused
+    - wastedassign
+
+  settings:
+    errcheck:
+      exclude-functions:
+        # An io.Writer is a terminal, a pipe or a response here, and nobody is left to tell. A
+        # file has a type of its own, so writing to one is still looked at.
+        - fmt.Fprint(io.Writer)
+        - fmt.Fprintf(io.Writer)
+        - fmt.Fprintln(io.Writer)
+        # Flush returns these errors.
+        - fmt.Fprintf(*text/tabwriter.Writer)
+        - fmt.Fprintln(*text/tabwriter.Writer)
+        # These write to memory.
+        - fmt.Fprintf(hash.Hash)
+        - encoding/pem.Encode(*bytes.Buffer)
+        # Nothing is lost if one of these does not close: what was to be sent or stored was
+        # looked at before.
+        - (io.Closer).Close
+        - (net.Conn).Close
+        - (net.Listener).Close
+        - (*net/http.Server).Close
+        - (*database/sql.Conn).Close
+        - (*database/sql.DB).Close
+        - (*database/sql.Rows).Close
+        - (*github.com/robsonek/simple-panel/internal/store.Store).Close
+        - (*os.Root).Close
+        - golang.org/x/sys/unix.Close
+        # Right for a file that was read or locked. TestWrittenFilesAreClosedWithCare, in
+        # internal/sysrun, finds one that was written.
+        - (*os.File).Close
+        # After Commit this does nothing, and before it the error that led here counts.
+        - (*database/sql.Tx).Rollback
+        # These only fail if the connection is closed, and then so does what follows.
+        - (net.Conn).SetDeadline
+        - (net.Conn).SetReadDeadline
+        - (net.Conn).SetWriteDeadline
+
+    # How hard a function is to follow: every branch counts, and more so the deeper it is nested.
+    # The limit is the worst function that there is, so it can only get better. To lower it, make
+    # that function simpler, set this to 1, run "make lint" and write the highest number here.
+    # Never raise it.
+    gocognit:
+      min-complexity: 71
+
+    # Only these few, which would be holes in a server that everybody can reach: no timeout for the
+    # header of a request, a certificate that nobody looks at, and random numbers that can be guessed.
+    gosec:
+      includes: [G112, G114, G402, G404]
+
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+    staticcheck:
+      checks: [all, -ST*, -QF*] # without what is only about style
+
+  exclusions:
+    rules:
+      # In a test, what goes wrong on the way shows in what it looks at in the end. Its helpers
+      # return responses whose body they have read and closed. It compares errors exactly on
+      # purpose, and may be long, talk to a server without a certificate, and roll dice.
+      - path: (_test\.go$|test/)
+        linters: [bodyclose, errcheck, errorlint, gocognit, gosec]
+      # A parameter that has the same value everywhere is no mistake.
+      - linters: [unparam]
+        text: always receives
+      # The temporary files of a function. Nobody can do more about them at its end.
+      - linters: [errcheck]
+        source: '^\s*defer os\.Remove(All)?\('
+      # It returns the error that it is given, and here that is none.
+      - linters: [errcheck]
+        source: '^\s*add\(.*, nil\)$'
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

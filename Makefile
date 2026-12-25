@@ -1,11 +1,12 @@
 GOVULNCHECK_VERSION := v1.11.0
+GOLANGCI_LINT_VERSION := v2.16.0
 JOBS ?= 1
 BASE ?= clean
 ARCH ?= $(shell go env GOARCH)
 
-.PHONY: check fmt-check vet test race vulncheck shellcheck verify-frontend deb vm-base vm-base-web vm-test vm-dev vm-dev-stop
+.PHONY: check fmt-check vet lint test race walks vulncheck shellcheck verify-frontend deb vm-base vm-base-web vm-test vm-dev vm-dev-stop
 
-check: fmt-check vet test vulncheck shellcheck verify-frontend
+check: fmt-check vet lint test vulncheck shellcheck verify-frontend
 
 fmt-check:
 	@unformatted="$$(gofmt -l .)" || exit 1; \
@@ -15,6 +16,13 @@ fmt-check:
 vet:
 	go vet ./...
 	GOOS=linux go vet -tags vm ./...
+
+# Finds mistakes that the compiler and vet let through, see .golangci.yml. The second run is as for
+# vet: GOOS is only for the code that is looked at, and must not reach "go run" itself.
+GOLANGCI_LINT := github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+lint:
+	go run $(GOLANGCI_LINT) run ./...
+	go run -exec 'env GOOS=linux' $(GOLANGCI_LINT) run --build-tags vm ./...
 
 # The tests of the setup write many files, which takes longer than the ten minutes of go on
 # a computer that is busy.
