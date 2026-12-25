@@ -23,16 +23,45 @@
 <section class="card form-card" aria-labelledby="extensions-title">
   <div class="card-body">
     <h2 id="extensions-title">Extensions</h2>
-    <p>Each version has what WordPress and Laravel need. What PHP always has, such as JSON, OpenSSL and PDO, is not in this list.</p>
+    <p>Each version has what WordPress and Laravel need. What PHP always has, such as JSON, OpenSSL and PDO, is not in these lists. An extension is for all sites with the version. A version that is installed later begins without them, so add them before you change a site to it.</p>
+    <ul class="entries">
+      {{range .Installed -}}
+      <li>
+        <strong class="entry-title">PHP {{.Version}}</strong>
+        <p class="mb-0">{{with .Extensions}}{{join .}}{{else}}Not known{{end}}</p>
+        {{if or .Add .Remove -}}
+        <div class="entry-actions">
+          {{$version := .Version -}}
+          {{if .Add -}}
+          <form class="extension-form" method="post" action="/php/extensions/add">
+            <input type="hidden" name="php" value="{{.Version}}">
+            <label class="visually-hidden" for="extension-{{.Version}}">Extension for PHP {{.Version}}</label>
+            <select class="form-select" id="extension-{{.Version}}" name="extension" required>
+              {{range .Add}}<option value="{{.}}">{{.}}</option>
+              {{end -}}
+            </select>
+            <button class="btn">Add<span class="visually-hidden"> to PHP {{.Version}}</span></button>
+          </form>
+          {{- end}}
+          {{range .Remove -}}
+          <form method="post" action="/php/extensions/remove">
+            <input type="hidden" name="php" value="{{$version}}">
+            <input type="hidden" name="extension" value="{{.}}">
+            <button class="btn btn-outline-danger">Remove {{.}}<span class="visually-hidden"> from PHP {{$version}}</span></button>
+          </form>
+          {{end -}}
+        </div>
+        {{- end}}
+      </li>
+      {{end -}}
+    </ul>
+    <p>These can be added:</p>
     <dl class="facts mb-3">
-      {{range .Installed}}<div><dt>PHP {{.Version}}</dt><dd>{{with .Extensions}}{{join .}}{{else}}Not known{{end}}</dd></div>
+      {{range $name, $about := .About}}<div><dt>{{$name}}</dt><dd>{{$about.For}}{{with $about.Note}} {{.}}{{end}}</dd></div>
       {{end -}}
     </dl>
     {{with index .Installed 0 -}}
-    <p>To add another one, run a command such as this on the server. It is for PHP {{.Version}} and imagick, which WordPress recommends:</p>
-    <p><code>sudo apt install php{{.Version}}-imagick</code></p>
-    <p>This lists all that there are: <code>apt-cache search --names-only '^php{{.Version}}-'</code></p>
-    <p class="mb-0">Then restart the PHP of the sites that need it on the page <a href="/server#services-title">Server</a>. An extension that you have added is updated with the others.</p>
+    <p class="mb-0">Others can only be installed on the server. For PHP {{.Version}} and YAML, for example, run <code>sudo apt install php{{.Version}}-yaml</code>, and then restart the PHP of the sites that need it on the page <a href="/server#services-title">Server</a>. All of them are updated together with PHP.</p>
     {{- end}}
   </div>
 </section>
@@ -64,7 +93,7 @@
     </td>
     <td class="list-action">
       {{- if .Job -}}
-      <a href="/jobs/{{.Job.ID}}">{{if eq .Job.Op "php.install"}}Installing{{else}}Removing{{end}}</a>
+      <a href="/jobs/{{.Job.ID}}">{{if eq .Job.Op "php.install"}}Installing{{else if eq .Job.Op "php.remove"}}Removing{{else}}Changing its extensions{{end}}</a>
       {{- else -}}
       {{- if .Broken -}}
       <form method="post" action="/php/install"><input type="hidden" name="php" value="{{.Version}}"><input type="hidden" name="repair" value="1"><button class="btn">Repair<span class="visually-hidden"> PHP {{.Version}}</span></button></form>

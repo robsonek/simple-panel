@@ -223,6 +223,8 @@ func TestAJobLeadsToItsResult(t *testing.T) {
 		{api.OpSSHKeysApply, ofSite, path + "/ssh", "Go to the tab SSH of a.example"},
 		{api.OpPHPInstall, `{"Version":"8.3"}`, "/php", "Go to the page PHP"},
 		{api.OpPHPRemove, `{"Version":"8.3"}`, "/php", "Go to the page PHP"},
+		{api.OpPHPExtensionAdd, `{"Version":"8.3","Extension":"soap"}`, "/php", "Go to the page PHP"},
+		{api.OpPHPExtensionRemove, `{"Version":"8.3","Extension":"soap"}`, "/php", "Go to the page PHP"},
 		{api.OpFirewallApply, `{}`, "/firewall", "Go to the page Firewall"},
 		{api.OpServiceRestart, `{"Name":"php","Site":"a.example"}`, "/server", "Go to the page Server"},
 		{api.OpUpdatesMode, `{"Source":"nginx"}`, "/server", "Go to the page Server"},

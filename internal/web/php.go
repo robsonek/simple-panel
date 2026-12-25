@@ -51,15 +51,18 @@ type phpJob struct {
 	Version string
 }
 
-// pendingPHP returns the jobs that install or remove a version and have not ended.
+// phpOps are the operations that the page PHP starts.
+var phpOps = []string{api.OpPHPInstall, api.OpPHPRemove, api.OpPHPExtensionAdd, api.OpPHPExtensionRemove}
+
+// pendingPHP returns the jobs that change what is installed of a version and have not ended.
 func (s *server) pendingPHP(r *http.Request) ([]phpJob, error) {
-	jobs, err := s.Store.PendingJobs(r.Context(), api.OpPHPInstall, api.OpPHPRemove)
+	jobs, err := s.Store.PendingJobs(r.Context(), phpOps...)
 	if err != nil {
 		return nil, err
 	}
 	pending := make([]phpJob, len(jobs))
 	for i, job := range jobs {
-		var ref api.PHPRef
+		var ref api.PHPRef // all of them have it
 		if err := json.Unmarshal(job.Payload, &ref); err != nil {
 			return nil, fmt.Errorf("job %d: %w", job.ID, err)
 		}
@@ -88,14 +91,16 @@ type phpRow struct {
 	Version          string
 	Support, Warning string
 	Sites            []store.Site
-	Job              *phpJob // that installs or removes it
+	Job              *phpJob // that changes it
 	Broken           bool    // packages are missing or half done
 	Extensions       []string
+	Add, Remove      []string // extensions that the panel can add or remove now
 }
 
 type phpPage struct {
 	Installed, Available []phpRow // the newest first
 	Unknown              string   // why it is not known what is installed
+	About                map[string]extensionText
 	Jobs                 []phpJob
 	Wait                 string // see waitForPHP
 }
@@ -105,7 +110,7 @@ func (s *server) phpPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	var page phpPage
+	page := phpPage{About: aboutExtension}
 	if page.Jobs, err = s.pendingPHP(r); err != nil {
 		return err
 	}
@@ -127,6 +132,15 @@ func (s *server) phpPage(w http.ResponseWriter, r *http.Request) error {
 			row.Support, row.Warning = supportOf(v, now)
 			if i := slices.IndexFunc(page.Jobs, func(j phpJob) bool { return j.Version == row.Version }); i >= 0 {
 				row.Job = &page.Jobs[i]
+			}
+			if row.Job == nil && !row.Broken && row.Extensions != nil {
+				for _, extension := range ident.PHPExtensions() {
+					if name := extension.String(); slices.Contains(row.Extensions, name) {
+						row.Remove = append(row.Remove, name)
+					} else {
+						row.Add = append(row.Add, name)
+					}
+				}
 			}
 			if slices.Contains(list.Versions, v) {
 				page.Installed = append(page.Installed, row)
@@ -212,6 +226,90 @@ func (s *server) removePHP(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return s.startJob(w, r, api.OpPHPRemove, api.PHPRef{Version: version}, "Remove PHP "+version.String())
+}
+
+// extensionText says what an extension does, as a sentence without "It", and what else somebody has to know who adds it.
+type extensionText struct{ For, Note string }
+
+// aboutExtension has all of ident.PHPExtensions.
+var aboutExtension = map[string]extensionText{
+	"apcu":    {"Keeps data that a site needs again and again in the memory of the server. No site sees that of another.", ""},
+	"gmp":     {"Calculates with very large whole numbers, for example for encryption.", ""},
+	"imagick": {"Edits images with ImageMagick. WordPress recommends it, but does the same with GD, which is always there.", "ImageMagick reads hundreds of formats, and security holes are found in it again and again. A site that accepts uploads gives them to it, so add it only if a site needs it. It cannot read PDF files here, because that would take one more program with a history of holes."},
+	"ldap":    {"Asks a directory of users, such as Active Directory or OpenLDAP.", ""},
+	"mongodb": {"Connects to a MongoDB server, which the panel does not install.", ""},
+	"pgsql":   {"Connects to a PostgreSQL server, also through PDO. The panel does not install one.", ""},
+	"soap":    {"Talks to web services that use SOAP, as those of some shops, carriers and authorities do.", ""},
+}
+
+// extensionToChange returns the extension that the form of the PHP page names, and refuses it while
+// a job changes its version.
+func (s *server) extensionToChange(r *http.Request) (ref api.PHPExtensionRef, err error) {
+	if ref.Extension, err = ident.ParsePHPExtension(r.PostForm.Get("extension")); err != nil {
+		return ref, &statusError{http.StatusBadRequest, "The panel does not know this extension of PHP."}
+	}
+	ref.Version, err = s.versionToChange(r)
+	return ref, err
+}
+
+// extensionQuestion is what both questions about an extension have in common.
+func (s *server) extensionQuestion(r *http.Request, does, sites, none string) (string, error) {
+	ref, err := s.extensionToChange(r)
+	if err != nil {
+		return "", err
+	}
+	using, err := s.sitesByPHP(r)
+	if err != nil {
+		return "", err
+	}
+	about := aboutExtension[ref.Extension.String()]
+	text := fmt.Sprintf(does, ref.Extension, ref.Version) + " It " + strings.ToLower(about.For[:1]) + about.For[1:]
+	names := make([]string, len(using[ref.Version.String()]))
+	for i, site := range using[ref.Version.String()] {
+		names[i] = site.Spec.Domain.String()
+	}
+	if len(names) == 0 {
+		return text + "\n" + fmt.Sprintf("No site uses PHP %s right now. %s", ref.Version, none), nil
+	}
+	return text + "\n" + sites + ": " + strings.Join(names, ", ") + ".\n" +
+		"Their PHP is restarted one after the other, each only if it would start again. What a site is answering at that moment is cut off.", nil
+}
+
+// prepareExtension checks everything about a new extension except the code.
+func (s *server) prepareExtension(_ http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	description, err = s.extensionQuestion(r, "This adds the extension %s to PHP %s.",
+		"All sites with this version get it, also in their cron jobs and SSH sessions", "Those that use it later have the extension from the start.")
+	if err != nil {
+		return "", false, err
+	}
+	if note := aboutExtension[r.PostForm.Get("extension")].Note; note != "" {
+		description += "\n" + note
+	}
+	return description + "\nIf an update of this version is waiting, it may be installed as well.", true, nil
+}
+
+// addExtension runs after prepareExtension and with a valid code.
+func (s *server) addExtension(w http.ResponseWriter, r *http.Request) error {
+	ref, err := s.extensionToChange(r)
+	if err != nil {
+		return err
+	}
+	return s.startJob(w, r, api.OpPHPExtensionAdd, ref, fmt.Sprintf("Add the extension %s to PHP %s", ref.Extension, ref.Version))
+}
+
+func (s *server) prepareExtensionRemoval(_ http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	description, err = s.extensionQuestion(r, "This removes the extension %s from PHP %s.",
+		"All sites with this version lose it, and pages and cron jobs that need it show errors from then on", "Its settings stay.")
+	return description, err == nil, err
+}
+
+// removeExtension runs after prepareExtensionRemoval and with a valid code.
+func (s *server) removeExtension(w http.ResponseWriter, r *http.Request) error {
+	ref, err := s.extensionToChange(r)
+	if err != nil {
+		return err
+	}
+	return s.startJob(w, r, api.OpPHPExtensionRemove, ref, fmt.Sprintf("Remove the extension %s from PHP %s", ref.Extension, ref.Version))
 }
 
 // phpLimit is a setting of PHP that the tab of a site changes.

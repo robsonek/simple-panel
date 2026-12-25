@@ -61,7 +61,7 @@ var siteJobTabs = map[string]string{
 func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error) {
 	none := resultPage{}
 	switch {
-	case job.Op == api.OpPHPInstall || job.Op == api.OpPHPRemove:
+	case slices.Contains(phpOps, job.Op):
 		return menuPage("/php"), nil
 	case job.Op == api.OpFirewallApply:
 		return menuPage("/firewall"), nil

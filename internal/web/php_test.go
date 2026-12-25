@@ -58,7 +58,7 @@ func (r response) row(version string) string {
 
 // WordPress asks for extensions that are not there.
 func TestThePHPPageNamesTheExtensions(t *testing.T) {
-	wantText(t, "extensions", phpPanel(t).get("/php"), "PHP 8.5 mysql, sqlite3", "PHP 8.4 imagick, mysql", "PHP 8.1 Not known", "sudo apt install php8.5-imagick", "restart the PHP of the sites")
+	wantText(t, "extensions", phpPanel(t).get("/php"), "PHP 8.5 mysql, sqlite3", "PHP 8.4 imagick, mysql", "PHP 8.1 Not known", "sudo apt install php8.5-yaml", "restart the PHP of the sites")
 }
 
 func TestPHPPage(t *testing.T) {
@@ -396,5 +396,96 @@ func TestSitesWarnAboutAnUnsupportedPHP(t *testing.T) {
 	}
 	if unsupported(version("8.2"), p.time.Add(2*time.Hour)) == "" {
 		t.Error("does not warn after the last day")
+	}
+}
+
+func TestPHPExtensions(t *testing.T) {
+	p := phpPanel(t)
+	p.activeSite("b.example", "php", "8.4")
+	p.activeSite("a.example", "php", "8.4")
+	p.activeSite("other.example", "php", "8.5")
+	page := p.get("/php")
+	// 8.4 has imagick, and what is known of 8.1 is not enough to change anything.
+	add := map[string]string{}
+	for n := range page.nodes() {
+		if n.Data == "select" && attr(n, "name") == "extension" {
+			var options []string
+			for c := range n.Descendants() {
+				if c.Data == "option" {
+					options = append(options, attr(c, "value"))
+				}
+			}
+			add[attr(n, "id")] = strings.Join(options, " ")
+		}
+	}
+	if want := map[string]string{"extension-8.5": "apcu gmp imagick ldap mongodb pgsql soap", "extension-8.4": "apcu gmp ldap mongodb pgsql soap"}; !reflect.DeepEqual(add, want) {
+		t.Errorf("to add: %v", add)
+	}
+	wantText(t, "page", page, "Remove imagick from PHP 8.4", "ImageMagick", "A version that is installed later begins without them")
+	if strings.Contains(page.text(), "Remove mysql") {
+		t.Error("what every site needs can be removed")
+	}
+
+	jobs := p.jobs()
+	question := p.post("/php/extensions/add", "php", "8.4", "extension", "soap")
+	wantText(t, "question", question, "Add the extension", "adds the extension soap to PHP 8.4. It talks to web services", "a.example, b.example", "restarted one after the other", "cron jobs and SSH sessions")
+	if strings.Contains(question.text(), "other.example") || strings.Contains(question.text(), "accept uploads") || p.jobs() != jobs {
+		t.Errorf("%d jobs: %s", p.jobs(), question.text())
+	}
+	res := p.confirm(question)
+	job, payload := lastJobOf(t, p)
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpPHPExtensionAdd || payload != `{"Version":"8.4","Extension":"soap"}` || job.Title != "Add the extension soap to PHP 8.4" {
+		t.Fatalf("%d %+v %s", res.StatusCode, job, payload)
+	}
+	page = p.get("/php")
+	wantText(t, "while it runs", page, "Add the extension soap to PHP 8.4", "Show progress")
+	if !strings.Contains(page.row("8.4"), "Changing its extensions") || strings.Contains(page.body, `id="extension-8.4"`) || !strings.Contains(page.body, `id="extension-8.5"`) {
+		t.Errorf("%s", page.text())
+	}
+	for _, path := range []string{"/php/extensions/add", "/php/extensions/remove", "/php/install"} {
+		if res := p.post(path, "php", "8.4", "extension", "gmp"); res.StatusCode != 409 || !strings.Contains(res.text(), "has not ended yet") {
+			t.Errorf("%s, a second job: %d", path, res.StatusCode)
+		}
+	}
+	p.finish(store.JobSucceeded, "")
+	wantText(t, "job", p.get(fmt.Sprintf("/jobs/%d", job.ID)), "Go to the page PHP")
+
+	wantText(t, "what uploads mean", p.post("/php/extensions/add", "php", "8.5", "extension", "imagick"), "other.example", "accepts uploads", "PDF")
+	wantText(t, "without sites", p.post("/php/extensions/add", "php", "8.2", "extension", "gmp"), "No site uses PHP 8.2 right now")
+
+	question = p.post("/php/extensions/remove", "php", "8.4", "extension", "imagick")
+	wantText(t, "removal", question, "Remove the extension", "removes the extension imagick from PHP 8.4", "a.example, b.example", "lose it", "show errors")
+	p.confirm(question)
+	if job, payload := lastJobOf(t, p); job.Op != api.OpPHPExtensionRemove || payload != `{"Version":"8.4","Extension":"imagick"}` || job.Title != "Remove the extension imagick from PHP 8.4" {
+		t.Errorf("%+v %s", job, payload)
+	}
+
+	for _, fields := range [][]string{{"php", "8.5", "extension", "xdebug"}, {"php", "8.5"}, {"php", "8.5", "extension", "soap php8.5-xdebug"}, {"php", "9.0", "extension", "soap"}} {
+		for _, path := range []string{"/php/extensions/add", "/php/extensions/remove"} {
+			if res := p.post(path, fields...); res.StatusCode != 400 {
+				t.Errorf("%s %q: %d", path, fields, res.StatusCode)
+			}
+		}
+	}
+}
+
+func lastJobOf(t *testing.T, p *panel) (store.Job, string) {
+	t.Helper()
+	jobs, err := p.Store.RecentJobs(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return jobs[0], string(jobs[0].Payload)
+}
+
+// Each one says what it is for.
+func TestEveryExtensionIsDescribed(t *testing.T) {
+	for _, extension := range ident.PHPExtensions() {
+		if text := aboutExtension[extension.String()]; !strings.HasSuffix(text.For, ".") {
+			t.Errorf("%s: %q", extension, text.For)
+		}
+	}
+	if len(aboutExtension) != len(ident.PHPExtensions()) {
+		t.Error("one is described that cannot be added")
 	}
 }

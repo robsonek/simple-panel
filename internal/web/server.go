@@ -151,6 +151,8 @@ func newServer(d Deps) *server {
 	s.handle("GET /php/wait", s.waitForPHP, automatic)
 	s.handle("POST /php/install", s.installPHP)
 	s.handle("POST /php/remove", s.removePHP, destructive("Remove PHP"), prepared(s.prepareRemoval))
+	s.handle("POST /php/extensions/add", s.addExtension, destructive("Add the extension"), prepared(s.prepareExtension))
+	s.handle("POST /php/extensions/remove", s.removeExtension, destructive("Remove the extension"), prepared(s.prepareExtensionRemoval))
 	s.handle("GET /firewall", s.firewallPage)
 	s.handle("GET /firewall/wait", s.waitForList, automatic)
 	s.handle("POST /firewall", s.openPort, destructive("Open the port"), prepared(s.prepareOpening))
