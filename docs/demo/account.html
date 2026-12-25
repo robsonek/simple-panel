@@ -1,0 +1,111 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Account · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../access.html#your-account" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a aria-current="page" href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<h1>Account</h1>
+<p class="lead-text">You are signed in as <strong>admin</strong>.</p>
+<div class="narrow">
+
+<form class="card card-body" method="get" action="nothing.html" data-demo="" novalidate="">
+  <h2>Change password</h2>
+  
+  <input type="text" value="admin" autocomplete="username" readonly="" hidden=""/>
+  <div class="mb-3">
+  <label class="form-label" for="current">Current password</label>
+  <input class="form-control" type="password" id="current" autocomplete="current-password" required=""/>
+  
+  
+</div>
+  <div class="mb-3">
+  <label class="form-label" for="password">New password</label>
+  <input class="form-control" type="password" id="password" autocomplete="new-password" maxlength="1024" minlength="12" required="" aria-describedby="password-hint"/>
+  
+  <p class="form-hint" id="password-hint">At least 12 characters.</p>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="password2">Repeat the new password</label>
+  <input class="form-control" type="password" id="password2" autocomplete="new-password" required=""/>
+  
+  
+</div>
+  <div class="mb-3">
+  <label class="form-label" for="code">Authentication code</label>
+  <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="code" autocomplete="one-time-code" required="" aria-describedby="code-hint"/>
+  
+  <p class="form-hint" id="code-hint">From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.</p>
+</div>
+  <div><button class="btn btn-primary">Change password</button></div>
+</form>
+<form class="card card-body" method="get" action="../../index.html">
+  <h2>Sign out</h2>
+  <p>Ends the session in this browser. An unused session ends by itself after one hour.</p>
+  <div><button class="btn">Sign out</button></div>
+</form>
+</div>
+<section class="card form-card mt-3" aria-labelledby="accounts-title">
+  <div class="card-body">
+    <h2 id="accounts-title">All accounts of this panel</h2>
+    <p>Everybody in this list can do everything in the panel.</p>
+    <ul class="entries">
+      <li>
+        <strong class="entry-title">admin</strong> (you)
+        <p class="mb-0">Created <time datetime="2026-09-14T09:12:00Z">14 Sep 2026, 09:12 UTC</time>. Signed in, last seen <time datetime="2026-12-21T09:41:30Z">21 Dec 2026, 09:41 UTC</time>.</p>
+      </li>
+      <li>
+        <strong class="entry-title">support</strong>
+        <p class="mb-0">Created <time datetime="2026-10-02T09:50:00Z">2 Oct 2026, 09:50 UTC</time>. Signed in, last seen <time datetime="2026-12-21T09:14:00Z">21 Dec 2026, 09:14 UTC</time>.</p>
+      </li>
+      </ul>
+    <p>Only root can add, reset or delete an account, on the server. Otherwise somebody who has taken over a session here could give himself an account that stays.</p>
+    <pre class="commands mb-0">sudo simple-panel user add LOGIN
+sudo simple-panel user reset LOGIN
+sudo simple-panel user delete LOGIN</pre>
+  </div>
+</section>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

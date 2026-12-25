@@ -1,0 +1,170 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>autumn.example.com · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a aria-current="page" href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../sites.html#who-can-open-a-site" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<p class="back"><a href="sites.html">All sites</a></p>
+<div class="page-head">
+  <h1>autumn.example.com</h1>
+  <span class="status status-secondary"><span class="status-dot" aria-hidden="true"></span>Disabled</span>
+</div>
+<nav class="tabs" aria-label="Pages of this site">
+  <a href="sites-4.html">Overview</a>
+  <a href="sites-4-settings.html">Settings</a>
+  <a href="sites-4-php.html">PHP</a>
+  <a href="sites-4-tls.html">Certificate</a>
+  <a aria-current="page" href="sites-4-access.html">Access</a>
+  <a href="sites-4-databases.html">Databases</a>
+  <a href="sites-4-cron.html">Cron</a>
+  <a href="sites-4-ssh.html">SSH</a>
+  <a href="sites-4-backups.html">Backups</a>
+  <a href="sites-4-logs.html">Logs</a>
+  </nav>
+
+
+
+
+<div class="form-card" aria-live="polite">
+</div>
+
+<form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
+<fieldset>
+  
+  <section class="card-body">
+    <h2>Redirects</h2>
+    <div class="mb-3">
+  <label class="form-label" for="redirects">Single paths</label>
+  <textarea class="form-control" rows="5" autocapitalize="none" autocorrect="off" spellcheck="false" id="redirects" aria-describedby="redirects-hint"></textarea>
+  
+  <p class="form-hint" id="redirects-hint">One per line: the old path, a space, and the new path or address, for example /old /new or /shop https://shop.example.com/. Only the exact path is redirected, together with its query. Add 302 at the end if it is not for good. Redirects also work without the password of the site.</p>
+</div>
+    <div class="mb-3">
+  <label class="form-check" for="main_domain_only">
+    <input class="form-check-input" type="checkbox" value="on" id="main_domain_only" aria-describedby="main_domain_only-hint"/>
+    <span class="form-check-label">Send all other names to autumn.example.com</span>
+  </label>
+  
+  <p class="form-hint" id="main_domain_only-hint">Visitors get to the same page there.</p>
+</div>
+    <p class="form-hint">This site has no other names yet.</p>
+  </section>
+  <section class="card-body">
+    <h2>HTTP/3</h2>
+    <div class="mb-3">
+  <label class="form-check" for="http3">
+    <input class="form-check-input" type="checkbox" value="on" id="http3" aria-describedby="http3-hint"/>
+    <span class="form-check-label">Offer HTTP/3</span>
+  </label>
+  
+  <p class="form-hint" id="http3-hint">Faster over poor connections. Browsers that know it use it by themselves, as long as the site has a certificate that they trust.</p>
+</div>
+  </section>
+  <section class="card-body">
+    <h2>Cloudflare</h2>
+    <div class="mb-3">
+  <label class="form-check" for="cloudflare_only">
+    <input class="form-check-input" type="checkbox" value="on" id="cloudflare_only" aria-describedby="cloudflare_only-hint"/>
+    <span class="form-check-label">Only answer visitors who come through Cloudflare</span>
+  </label>
+  
+  <p class="form-hint" id="cloudflare_only-hint">Closes every connection that does not come from Cloudflare, so nobody reaches the site directly; for that, all names of the site must be proxied at Cloudflare. Other customers of Cloudflare can still send requests through it, past the rules of your own zone. Against that, Cloudflare has Authenticated Origin Pulls with a certificate of your own, which the panel does not set up.</p>
+</div>
+    <div aria-live="polite"><p class="form-hint">Wait with this until every name of the site leads to Cloudflare. autumn.example.com leads to 203.0.113.5, 2001:db8:5::5, which is not Cloudflare. </p></div>
+  </section>
+  <section class="card-body">
+    <h2>Blocked addresses</h2>
+    <div class="mb-3">
+  <label class="form-label" for="blocked">These cannot open the site</label>
+  <textarea class="form-control" rows="4" autocapitalize="none" autocorrect="off" spellcheck="false" id="blocked" aria-describedby="blocked-hint"></textarea>
+  
+  <p class="form-hint" id="blocked-hint">Addresses and ranges such as 192.0.2.7, 198.51.100.0/24 or 2001:db8::/32, separated by spaces or lines.</p>
+</div>
+    <p class="form-hint">You are using 192.0.2.17 now.</p>
+  </section>
+  <section class="card-body">
+    
+    
+    <p>Let&#39;s Encrypt can always check the site, whatever is set here. While the site is disabled, only the settings for Cloudflare and for blocked addresses have an effect.</p>
+    <div><button class="btn btn-primary">Save and apply</button></div>
+  </section>
+</fieldset>
+</form>
+<div class="card form-card" id="password-of-the-site">
+<form method="get" action="nothing.html" autocomplete="off" data-demo="" novalidate="">
+<fieldset>
+  
+  <section class="card-body">
+    <h2>Password</h2>
+    <p>Everybody can open the site. With a password, the browser asks for it before anything is shown.</p>
+    
+    <div class="mb-3">
+  <label class="form-label" for="user">User name</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="user" autocomplete="off" maxlength="64" required=""/>
+  
+  
+</div>
+    <div class="mb-3">
+  <label class="form-label" for="password">Password</label>
+  <input class="form-control" type="password" id="password" autocomplete="new-password" maxlength="128" required="" aria-describedby="password-hint"/>
+  
+  <p class="form-hint" id="password-hint">At least 8 characters. It cannot be shown later.</p>
+</div>
+    <p>From then on, nobody opens autumn.example.com without this user name and password. Whoever knows them can open the site.</p>
+    <div class="mb-3">
+  <label class="form-label" for="confirm_code">Authentication code</label>
+  <input class="form-control code-input" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="confirm_code" autocomplete="one-time-code" required="" aria-describedby="confirm_code-hint"/>
+  
+  <p class="form-hint" id="confirm_code-hint">From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds.</p>
+</div>
+    <div><button class="btn btn-primary">Ask for a password</button></div>
+  </section>
+</fieldset>
+</form>
+
+</div>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

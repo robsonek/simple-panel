@@ -1,0 +1,117 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>blog.example.com · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a aria-current="page" href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../php.html#limits-of-a-site" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<p class="back"><a href="sites.html">All sites</a></p>
+<div class="page-head">
+  <h1>blog.example.com</h1>
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Active</span>
+</div>
+<nav class="tabs" aria-label="Pages of this site">
+  <a href="sites-3.html">Overview</a>
+  <a href="sites-3-settings.html">Settings</a>
+  <a aria-current="page" href="sites-3-php.html">PHP</a>
+  <a href="sites-3-tls.html">Certificate</a>
+  <a href="sites-3-access.html">Access</a>
+  <a href="sites-3-databases.html">Databases</a>
+  <a href="sites-3-cron.html">Cron</a>
+  <a href="sites-3-ssh.html">SSH</a>
+  <a href="sites-3-backups.html">Backups</a>
+  <a href="sites-3-logs.html">Logs</a>
+  </nav>
+
+
+
+
+<div class="form-card" aria-live="polite">
+</div>
+
+<form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
+<fieldset>
+  
+  <section class="card-body">
+    <h2>Version</h2>
+    <p class="mb-0">This site runs PHP 8.4. <a href="sites-3-settings.html">Change the version in Settings.</a></p>
+  </section>
+  <section class="card-body">
+    <h2>Limits</h2>
+    <div class="mb-3">
+  <label class="form-label" for="memory_mb">Memory limit (MB)</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="256" inputmode="numeric" id="memory_mb" required="" aria-describedby="memory_mb-hint"/>
+  
+  <p class="form-hint" id="memory_mb-hint">The most memory that one request may use. From 64 to 4096.</p>
+</div><div class="mb-3">
+  <label class="form-label" for="upload_mb">Largest upload (MB)</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="64" inputmode="numeric" id="upload_mb" required="" aria-describedby="upload_mb-hint"/>
+  
+  <p class="form-hint" id="upload_mb-hint">The largest file that a visitor can upload. From 1 to 2048.</p>
+</div><div class="mb-3">
+  <label class="form-label" for="max_exec">Execution time (seconds)</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="60" inputmode="numeric" id="max_exec" required="" aria-describedby="max_exec-hint"/>
+  
+  <p class="form-hint" id="max_exec-hint">How long a script may run before PHP stops it. From 10 to 3600.</p>
+</div><div class="mb-3">
+  <label class="form-label" for="input_vars">Input variables</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="3000" inputmode="numeric" id="input_vars" required="" aria-describedby="input_vars-hint"/>
+  
+  <p class="form-hint" id="input_vars-hint">The most form fields that PHP reads from one request. From 1000 to 100000.</p>
+</div><div class="mb-3">
+  <label class="form-label" for="max_children">Processes</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="5" inputmode="numeric" id="max_children" required="" aria-describedby="max_children-hint"/>
+  
+  <p class="form-hint" id="max_children-hint">How many requests PHP handles at the same time, while others wait. From 1 to 200.</p>
+</div>
+    
+    <p>The new configuration is tested first. If the server refuses it, the site goes on as before.</p>
+    
+    <div><button class="btn btn-primary">Save and apply</button></div>
+  </section>
+</fieldset>
+</form>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

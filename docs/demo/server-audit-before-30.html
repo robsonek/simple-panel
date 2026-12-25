@@ -1,0 +1,309 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Audit log · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a aria-current="page" href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../server.html#the-audit-log" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<p class="back"><a href="server.html">Server</a></p>
+<h1>Audit log</h1>
+<form class="card card-body mb-3" method="get" action="nothing.html" data-demo="" novalidate="">
+  <div class="search-form">
+    <div class="mb-3">
+  <label class="form-label" for="q">Only entries with these words</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="q" autocomplete="off" maxlength="200" aria-describedby="q-hint"/>
+  
+  <p class="form-hint" id="q-hint">For example a name, an address, a site or a result.</p>
+</div>
+    <div class="mb-3"><button class="btn btn-primary">Search</button></div>
+  </div>
+</form>
+<div class="card">
+  <table class="table table-vcenter card-table list-table audit-table">
+    <caption class="visually-hidden">Entries of the audit log, the newest first</caption>
+    <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">On what</th><th scope="col">From</th><th scope="col">Result</th></tr></thead>
+    <tbody>
+    <tr>
+      <td><time datetime="2026-10-02T10:06:00Z">2 Oct 2026, 10:06 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>sshkeys.apply</code></td>
+      <td>shop.example.com SSH key added: Deployment (SHA256:/TeXZTBXP0Cn4Bd/gBQ4n+PYMQEpvOCJU3g3EJ+gp5E)</td>
+      <td>2001:db8:51:7::24</td>
+      <td><a href="jobs-12.html">queued as job 12</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:04:00Z">2 Oct 2026, 10:04 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>db.create</code></td>
+      <td>shop.example.com shop_example_com</td>
+      <td>2001:db8:51:7::24</td>
+      <td>ok</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:02:14Z">2 Oct 2026, 10:02 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>site.apply</code></td>
+      <td>Create shop.example.com</td>
+      <td></td>
+      <td><a href="jobs-11.html">job 11 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:02:00Z">2 Oct 2026, 10:02 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>site.apply</code></td>
+      <td>Create shop.example.com</td>
+      <td>2001:db8:51:7::24</td>
+      <td><a href="jobs-11.html">queued as job 11</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T09:50:00Z">2 Oct 2026, 09:50 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>account.create</code></td>
+      <td>support</td>
+      <td>2001:db8:51:7::24</td>
+      <td>ok</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T09:45:00Z">2 Oct 2026, 09:45 UTC</time></td>
+      <td class="audit-who">root</td>
+      <td><code>account.link</code></td>
+      <td>support</td>
+      <td>on the server</td>
+      <td>ok</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-21T07:58:01Z">21 Sep 2026, 07:58 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>backup.schedule</code></td>
+      <td>Back up every 6 hours</td>
+      <td></td>
+      <td><a href="jobs-10.html">job 10 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-21T07:58:00Z">21 Sep 2026, 07:58 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>backup.schedule</code></td>
+      <td>Back up every 6 hours</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-10.html">queued as job 10</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-18T13:05:14Z">18 Sep 2026, 13:05 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Create autumn.example.com</td>
+      <td></td>
+      <td><a href="jobs-9.html">job 9 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-18T13:05:00Z">18 Sep 2026, 13:05 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Create autumn.example.com</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-9.html">queued as job 9</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:40:31Z">15 Sep 2026, 08:40 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>php.extension-add</code></td>
+      <td>Add the extension imagick to PHP 8.4</td>
+      <td></td>
+      <td><a href="jobs-8.html">job 8 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:40:00Z">15 Sep 2026, 08:40 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>php.extension-add</code></td>
+      <td>Add the extension imagick to PHP 8.4</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-8.html">queued as job 8</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:31:02Z">15 Sep 2026, 08:31 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>cron.apply</code></td>
+      <td>Change the cron jobs of blog.example.com</td>
+      <td></td>
+      <td><a href="jobs-7.html">job 7 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:31:00Z">15 Sep 2026, 08:31 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>cron.apply</code></td>
+      <td>blog.example.com job 1789461060 added: cd public &amp;&amp; php wp-cron.php</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-7.html">queued as job 7</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:16:02Z">15 Sep 2026, 08:16 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>sshkeys.apply</code></td>
+      <td>Change the SSH keys of blog.example.com</td>
+      <td></td>
+      <td><a href="jobs-6.html">job 6 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:16:00Z">15 Sep 2026, 08:16 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>sshkeys.apply</code></td>
+      <td>blog.example.com SSH key added: Office computer (SHA256:BsbDOR3cnEkl4BIsuB46Dy4eDFfdOGJWiKyp1AhHHSE)</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-6.html">queued as job 6</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:14:00Z">15 Sep 2026, 08:14 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>db.create</code></td>
+      <td>blog.example.com blog_example_com</td>
+      <td>192.0.2.17</td>
+      <td>ok</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:12:14Z">15 Sep 2026, 08:12 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Create blog.example.com</td>
+      <td></td>
+      <td><a href="jobs-5.html">job 5 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-15T08:12:00Z">15 Sep 2026, 08:12 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Create blog.example.com</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-5.html">queued as job 5</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:48:14Z">14 Sep 2026, 09:48 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Create old.example.com</td>
+      <td></td>
+      <td><a href="jobs-4.html">job 4 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:48:00Z">14 Sep 2026, 09:48 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Create old.example.com</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-4.html">queued as job 4</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:36:02Z">14 Sep 2026, 09:36 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>sshkeys.apply</code></td>
+      <td>Change the SSH keys of example.com</td>
+      <td></td>
+      <td><a href="jobs-3.html">job 3 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:36:00Z">14 Sep 2026, 09:36 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>sshkeys.apply</code></td>
+      <td>example.com SSH key added: Office computer (SHA256:BsbDOR3cnEkl4BIsuB46Dy4eDFfdOGJWiKyp1AhHHSE)</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-3.html">queued as job 3</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:31:14Z">14 Sep 2026, 09:31 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Create example.com</td>
+      <td></td>
+      <td><a href="jobs-2.html">job 2 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:31:00Z">14 Sep 2026, 09:31 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Create example.com</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-2.html">queued as job 2</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:21:36Z">14 Sep 2026, 09:21 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>php.install</code></td>
+      <td>Install PHP 8.4</td>
+      <td></td>
+      <td><a href="jobs-1.html">job 1 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:20:00Z">14 Sep 2026, 09:20 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>php.install</code></td>
+      <td>Install PHP 8.4</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-1.html">queued as job 1</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:12:00Z">14 Sep 2026, 09:12 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>account.create</code></td>
+      <td>admin</td>
+      <td>192.0.2.17</td>
+      <td>ok</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-09-14T09:07:00Z">14 Sep 2026, 09:07 UTC</time></td>
+      <td class="audit-who">root</td>
+      <td><code>account.link</code></td>
+      <td>admin</td>
+      <td>on the server</td>
+      <td>ok</td>
+    </tr>
+    </tbody>
+  </table>
+</div>
+<nav class="btn-list mt-3" aria-label="Pages of the audit log">
+  <a class="btn" href="server-audit.html">Newest entries</a>
+  
+</nav>
+<p class="note">Entries stay for a year at least. What was typed into a wrong field is never here, because it can be a password. For what root does on the server, only the commands of the panel are recorded.</p>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

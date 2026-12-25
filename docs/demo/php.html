@@ -1,0 +1,186 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>PHP · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a href="sites.html">Sites</a>
+      <a aria-current="page" href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../php.html" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<h1>PHP</h1>
+
+
+<div class="card">
+  <div class="card-body"><h2 class="mb-0">Installed</h2></div>
+  <table class="table table-vcenter card-table list-table php-table">
+  <caption class="visually-hidden">Installed PHP versions, the newest first</caption>
+  <thead><tr><th scope="col">Version</th><th scope="col">Security support</th><th scope="col">Sites</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
+  <tbody>
+  <tr id="php-8.5">
+    <td class="list-title">PHP 8.5</td>
+    <td class="list-state">Until 31 Dec 2029.</td>
+    <td class="list-state"><span class="phone-only">Used by </span><a href="sites-5.html">shop.example.com</a></td>
+    <td class="list-action"><span class="form-hint">In use, so it cannot be removed.</span></td>
+  </tr>
+  <tr id="php-8.4">
+    <td class="list-title">PHP 8.4</td>
+    <td class="list-state">Until 31 Dec 2028.</td>
+    <td class="list-state"><span class="phone-only">Used by </span><a href="sites-4.html">autumn.example.com</a>, <a href="sites-3.html">blog.example.com</a>, <a href="sites-6.html">wiki.example.com</a></td>
+    <td class="list-action"><span class="form-hint">In use, so it cannot be removed.</span></td>
+  </tr>
+  </tbody>
+</table>
+</div>
+<section class="card form-card" aria-labelledby="extensions-title">
+  <div class="card-body">
+    <h2 id="extensions-title">Extensions</h2>
+    <p>Each version has what WordPress and Laravel need. What PHP always has, such as JSON, OpenSSL and PDO, is not in these lists. An extension is for all sites with the version. A version that is installed later begins without them, so add them before you change a site to it.</p>
+    <ul class="entries">
+      <li>
+        <strong class="entry-title">PHP 8.5</strong>
+        <p class="mb-0">bcmath, curl, gd, igbinary, intl, mbstring, mysql, opcache, readline, redis, sqlite3, xml, zip</p>
+        
+        <div class="entry-actions">
+          <form class="extension-form" method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            <label class="visually-hidden" for="extension-8.5">Extension for PHP 8.5</label>
+            <select class="form-select" id="extension-8.5" required="">
+              <option value="apcu">apcu</option>
+              <option value="gmp">gmp</option>
+              <option value="imagick">imagick</option>
+              <option value="ldap">ldap</option>
+              <option value="mongodb">mongodb</option>
+              <option value="pgsql">pgsql</option>
+              <option value="soap">soap</option>
+              </select>
+            <button class="btn">Add<span class="visually-hidden"> to PHP 8.5</span></button>
+          </form>
+          </div>
+      </li>
+      <li>
+        <strong class="entry-title">PHP 8.4</strong>
+        <p class="mb-0">bcmath, curl, gd, igbinary, imagick, intl, mbstring, mysql, opcache, readline, redis, sqlite3, xml, zip</p>
+        
+        <div class="entry-actions">
+          <form class="extension-form" method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            <label class="visually-hidden" for="extension-8.4">Extension for PHP 8.4</label>
+            <select class="form-select" id="extension-8.4" required="">
+              <option value="apcu">apcu</option>
+              <option value="gmp">gmp</option>
+              <option value="ldap">ldap</option>
+              <option value="mongodb">mongodb</option>
+              <option value="pgsql">pgsql</option>
+              <option value="soap">soap</option>
+              </select>
+            <button class="btn">Add<span class="visually-hidden"> to PHP 8.4</span></button>
+          </form>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn btn-outline-danger">Remove imagick<span class="visually-hidden"> from PHP 8.4</span></button>
+          </form>
+          </div>
+      </li>
+      </ul>
+    <p>These can be added:</p>
+    <dl class="facts mb-3">
+      <div><dt>apcu</dt><dd>Keeps data that a site needs again and again in the memory of the server. No site sees that of another.</dd></div>
+      <div><dt>gmp</dt><dd>Calculates with very large whole numbers, for example for encryption.</dd></div>
+      <div><dt>imagick</dt><dd>Edits images with ImageMagick. WordPress recommends it, but does the same with GD, which is always there. ImageMagick reads hundreds of formats, and security holes are found in it again and again. A site that accepts uploads gives them to it, so add it only if a site needs it. It cannot read PDF files here, because that would take Ghostscript, one more program with a history of holes.</dd></div>
+      <div><dt>ldap</dt><dd>Asks a directory of users, such as Active Directory or OpenLDAP.</dd></div>
+      <div><dt>mongodb</dt><dd>Connects to a MongoDB server, which the panel does not install.</dd></div>
+      <div><dt>pgsql</dt><dd>Connects to a PostgreSQL server, also through PDO. The panel does not install one.</dd></div>
+      <div><dt>soap</dt><dd>Talks to web services that use SOAP, as those of some shops, carriers and authorities do.</dd></div>
+      </dl>
+    <p>Others can only be installed on the server. For PHP 8.5 and YAML, for example, run <code>sudo apt install php8.5-yaml</code>, and then restart the PHP of the sites that need it on the page <a href="server.html#services-title">Server</a>. All of them are updated together with PHP.</p>
+    <p class="mb-0">This lists all that there are: <code>apt-cache search --names-only &#39;^php8.5-&#39;</code></p>
+  </div>
+</section>
+<div class="card">
+  <div class="card-body"><h2 class="mb-0">Available</h2></div>
+  <table class="table table-vcenter card-table list-table php-table">
+  <caption class="visually-hidden">PHP versions that can be installed, the newest first</caption>
+  <thead><tr><th scope="col">Version</th><th scope="col">Security support</th><th scope="col">Sites</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
+  <tbody>
+  <tr id="php-8.6">
+    <td class="list-title">PHP 8.6</td>
+    <td class="list-state">Until 31 Dec 2030.</td>
+    <td class="list-state">No sites</td>
+    <td class="list-action"><form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Install<span class="visually-hidden"> PHP 8.6</span></button></form></td>
+  </tr>
+  <tr id="php-8.3">
+    <td class="list-title">PHP 8.3</td>
+    <td class="list-state">Until 31 Dec 2027.</td>
+    <td class="list-state">No sites</td>
+    <td class="list-action"><form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Install<span class="visually-hidden"> PHP 8.3</span></button></form></td>
+  </tr>
+  <tr id="php-8.2">
+    <td class="list-title">PHP 8.2</td>
+    <td class="list-state">Ends on 31 Dec 2026, in less than three months. <strong class="support-warning">After that day it gets no security fixes.</strong></td>
+    <td class="list-state">No sites</td>
+    <td class="list-action"><form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Install<span class="visually-hidden"> PHP 8.2</span></button></form></td>
+  </tr>
+  <tr id="php-8.1">
+    <td class="list-title">PHP 8.1</td>
+    <td class="list-state">Ended on 31 Dec 2025. <strong class="support-warning">It gets no security fixes any more.</strong></td>
+    <td class="list-state">No sites</td>
+    <td class="list-action"><form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Install<span class="visually-hidden"> PHP 8.1</span></button></form></td>
+  </tr>
+  <tr id="php-8.0">
+    <td class="list-title">PHP 8.0</td>
+    <td class="list-state">Ended on 26 Nov 2023. <strong class="support-warning">It gets no security fixes any more.</strong></td>
+    <td class="list-state">No sites</td>
+    <td class="list-action"><form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Install<span class="visually-hidden"> PHP 8.0</span></button></form></td>
+  </tr>
+  <tr id="php-7.4">
+    <td class="list-title">PHP 7.4</td>
+    <td class="list-state">Ended on 28 Nov 2022. <strong class="support-warning">It gets no security fixes any more.</strong></td>
+    <td class="list-state">No sites</td>
+    <td class="list-action"><form method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Install<span class="visually-hidden"> PHP 7.4</span></button></form></td>
+  </tr>
+  </tbody>
+</table>
+</div>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

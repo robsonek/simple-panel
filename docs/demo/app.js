@@ -1,0 +1,346 @@
+// Loaded in the head without "defer", so that the theme is set before the page
+// is drawn.
+(() => {
+	"use strict";
+
+	const system = matchMedia("(prefers-color-scheme: dark)");
+	let choice = null; // "light" or "dark" if somebody wants another theme than the system has
+	const systemTheme = () => (system.matches ? "dark" : "light");
+	const theme = () => choice ?? systemTheme();
+
+	const applyTheme = () => {
+		try {
+			const stored = localStorage.getItem("theme");
+			choice = stored === "light" || stored === "dark" ? stored : null;
+		} catch {} // then the choice holds for this page
+		document.documentElement.dataset.bsTheme = theme();
+		for (const button of document.querySelectorAll("[data-theme-switch]")) {
+			button.textContent = theme() === "dark" ? "Light theme" : "Dark theme";
+		}
+	};
+	// Whoever goes back to the theme of the system follows it again.
+	const switchTheme = () => {
+		const other = theme() === "dark" ? "light" : "dark";
+		choice = other === systemTheme() ? null : other;
+		try {
+			if (choice) {
+				localStorage.setItem("theme", choice);
+			} else {
+				localStorage.removeItem("theme");
+			}
+		} catch {}
+		applyTheme();
+	};
+	applyTheme();
+	document.documentElement.dataset.script = "on"; // for what only a script can open again
+	system.addEventListener("change", applyTheme);
+	window.addEventListener("storage", applyTheme); // changed in another tab
+
+	document.addEventListener("DOMContentLoaded", () => {
+		for (const element of document.querySelectorAll("[data-js]")) {
+			element.hidden = false;
+		}
+		applyTheme();
+	});
+
+	document.addEventListener("click", async (event) => {
+		const button = event.target.closest("button");
+		if (button && "themeSwitch" in button.dataset) {
+			switchTheme();
+		} else if (button?.dataset.copy) {
+			const items = document.getElementById(button.dataset.copy).querySelectorAll("li");
+			try {
+				await navigator.clipboard.writeText([...items].map((item) => item.textContent).join("\n"));
+				button.textContent = "Copied";
+			} catch {
+				button.textContent = "Copying failed, select the codes instead";
+			}
+		}
+	});
+
+	// The menu of a narrow window, and that of the user. Both close when somebody turns to
+	// something else.
+	const closeMenus = (except) => {
+		for (const menu of document.querySelectorAll(".user-menu[open]")) {
+			if (!menu.contains(except)) {
+				menu.open = false;
+			}
+		}
+		const button = document.querySelector(".menu-button");
+		if (button && !button.contains(except) && !document.getElementById("main-menu").contains(except)) {
+			button.setAttribute("aria-expanded", "false");
+		}
+	};
+	document.addEventListener("click", (event) => {
+		closeMenus(event.target);
+		const button = event.target.closest(".menu-button");
+		button?.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
+	});
+	document.addEventListener("keydown", (event) => {
+		if (event.key !== "Escape") {
+			return;
+		}
+		const opener = document.querySelector(".user-menu[open] > summary, .menu-button[aria-expanded=true]");
+		closeMenus(null);
+		opener?.focus();
+	});
+	window.addEventListener("pageshow", () => closeMenus(null)); // on the way back
+
+	// The server writes all times in UTC. The pages show them in the time zone of the browser and
+	// name it, with UTC in the title. Only what is about cron jobs keeps the zone of the server,
+	// in which their schedules are: it is within data-times="server".
+	const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+	const format = new Intl.DateTimeFormat("en-GB", {
+		year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
+		hourCycle: "h23", timeZoneName: "short",
+	});
+	const local = (at) => Object.fromEntries(format.formatToParts(at).map((part) => [part.type, part.value]));
+	const dateOf = (p) => `${Number(p.day)} ${months[p.month - 1]} ${p.year}`;
+	const minuteOf = (p) => `${dateOf(p)}, ${p.hour}:${p.minute} ${p.timeZoneName}`;
+	const secondOf = (p) => `${dateOf(p)}, ${p.hour}:${p.minute}:${p.second} ${p.timeZoneName}`;
+
+	// Those within sentences, such as the messages of jobs: "2 Jan 2027, 15:04 UTC", also
+	// with seconds, or as Let's Encrypt writes them.
+	const written = new RegExp(`(\\d{1,2} (?:${months.join("|")}) \\d{4}, \\d\\d:\\d\\d(?::\\d\\d)? UTC|\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d UTC)`);
+	const readTime = (text) => {
+		let m = /^(\d+) (\w+) (\d+), (\d+):(\d+)(?::(\d+))? UTC$/.exec(text);
+		if (m) {
+			return new Date(Date.UTC(m[3], months.indexOf(m[2]), m[1], m[4], m[5], m[6] ?? 0));
+		}
+		m = /^(\d+)-(\d+)-(\d+) (\d+):(\d+):(\d+) UTC$/.exec(text);
+		return new Date(Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6]));
+	};
+	// The seconds of a backup tell it from another one of the same minute.
+	const localOf = (text) => (/^\d+ .*:\d\d:\d\d UTC$/.test(text) ? secondOf : minuteOf)(local(readTime(text)));
+
+	const localTimes = () => {
+		const zone = local(new Date()).timeZoneName;
+		const main = document.getElementById("main");
+		if (zone === "UTC" || !main) {
+			return;
+		}
+		for (const element of main.querySelectorAll("[data-zone]")) {
+			// Of the log below it, which can be from the other half of the year.
+			const clock = element.closest(".card")?.querySelector("time[data-clock]");
+			const at = clock ? new Date(clock.dateTime) : new Date();
+			element.textContent = Number.isNaN(at.getTime()) ? zone : local(at).timeZoneName;
+		}
+		for (const time of main.querySelectorAll("time[datetime]:not([title])")) {
+			const at = new Date(time.dateTime);
+			if (Number.isNaN(at.getTime()) || time.closest("[data-times=server]")) {
+				continue;
+			}
+			const parts = local(at);
+			if ("clock" in time.dataset) { // the page names the zone once
+				time.title = `${at.getUTCDate()} ${months[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${time.textContent} UTC`;
+				time.textContent = `${parts.hour}:${parts.minute}:${parts.second}`;
+			} else {
+				time.title = time.textContent;
+				time.textContent = minuteOf(parts);
+			}
+		}
+		const texts = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+		const found = [];
+		while (texts.nextNode()) {
+			const node = texts.currentNode;
+			if (written.test(node.data) && !node.parentElement.closest("[data-times=server], time, pre, code, textarea, script")) {
+				found.push(node);
+			}
+		}
+		for (const node of found) {
+			const parts = node.data.split(written);
+			const option = node.parentElement.closest("option"); // has only text
+			if (option) {
+				option.title = node.data.trim();
+				node.data = parts.map((part, i) => (i % 2 ? localOf(part) : part)).join("");
+				continue;
+			}
+			node.replaceWith(...parts.map((part, i) => {
+				if (i % 2 === 0) {
+					return part;
+				}
+				const at = readTime(part);
+				const time = document.createElement("time");
+				time.dateTime = at.toISOString();
+				time.title = part;
+				time.textContent = localOf(part);
+				return time;
+			}));
+		}
+	};
+	document.addEventListener("DOMContentLoaded", localTimes);
+	document.addEventListener("htmx:afterSwap", localTimes);
+
+	// nginx counts every request with a wrong password of the gate, and five of them close the
+	// panel to this address. The panel itself never answers with 401. Once somebody has changed
+	// the password, a browser can go on sending the previous one, so after the first refusal no
+	// page asks for news by itself any more, in this tab or another one, until it is loaded again.
+	const loaded = Date.now();
+	let refused = false;
+	const stopAsking = () => {
+		if (refused) {
+			return;
+		}
+		refused = true;
+		const message = document.createElement("div");
+		message.className = "alert alert-warning";
+		message.setAttribute("role", "alert");
+		message.textContent = "This page does not update itself any more, because the password that the server asks for before the panel was not accepted. It may have been changed. Reload the page and enter the present one.";
+		document.getElementById("main").prepend(message);
+	};
+	const refusedElsewhere = () => {
+		try {
+			return Number(localStorage.getItem("gate-refused")) > loaded;
+		} catch {
+			return false;
+		}
+	};
+	document.addEventListener("htmx:beforeRequest", (event) => {
+		if (!refused && refusedElsewhere()) { // the browser may have frozen this tab meanwhile
+			stopAsking();
+		}
+		if (refused) {
+			event.preventDefault();
+		}
+	});
+	document.addEventListener("htmx:responseError", (event) => {
+		if (event.detail.xhr.status === 401) {
+			stopAsking();
+			try {
+				localStorage.setItem("gate-refused", Date.now());
+			} catch {}
+		}
+	});
+	window.addEventListener("storage", () => {
+		if (refusedElsewhere()) {
+			stopAsking();
+		}
+	});
+
+	// The parts of a form that belong to other kinds of sites. A disabled part is
+	// not sent and cannot stop the browser from sending the form.
+	const showKind = () => {
+		const kind = document.querySelector("input[name=kind]:checked")?.value;
+		for (const part of document.querySelectorAll("[data-kinds]")) {
+			part.disabled = part.hidden = !part.dataset.kinds.split(" ").includes(kind);
+		}
+	};
+	document.addEventListener("DOMContentLoaded", showKind);
+	document.addEventListener("change", showKind);
+	window.addEventListener("pageshow", showKind); // the browser may restore a choice
+
+	// A common schedule of a cron job goes into the field, where it can be
+	// changed. What is typed there counts, not the choice.
+	document.addEventListener("input", (event) => {
+		const preset = document.getElementById("preset");
+		const schedule = document.getElementById("schedule");
+		if (event.target === preset && preset.value) {
+			schedule.value = preset.value;
+		} else if (event.target === schedule && preset) {
+			preset.value = "";
+		}
+	});
+
+	// The log is loaded again every few seconds as long as somebody looks at its
+	// end. Whoever reads further up, or selects text, is left alone.
+	document.addEventListener("DOMContentLoaded", () => {
+		const log = document.getElementById("log");
+		const auto = document.getElementById("log-auto");
+		const state = document.getElementById("log-state");
+		if (!log || !auto) {
+			return;
+		}
+		const every = 5000;
+		// A forgotten page stops asking. The session ends by itself an hour after the last
+		// page was loaded, because these requests do not count as somebody being there.
+		const patience = 30 * 60 * 1000;
+		let loading = false;
+		let touched = Date.now();
+		const atEnd = () => log.scrollHeight - log.scrollTop - log.clientHeight < 8;
+		const toEnd = () => {
+			log.scrollTop = log.scrollHeight;
+		};
+		const say = (text) => {
+			if (state.textContent !== text) {
+				state.textContent = text;
+			}
+		};
+		const stop = (reason) => {
+			auto.checked = false;
+			say(reason);
+		};
+		const selecting = () => {
+			const selection = getSelection();
+			return !selection.isCollapsed && log.contains(selection.anchorNode);
+		};
+		const refresh = () => {
+			if (!auto.checked || document.hidden || loading) {
+				return;
+			}
+			if (Date.now() - touched > patience) {
+				stop("Stopped, because nobody has used this page for half an hour.");
+			} else if (!atEnd() || selecting()) {
+				say("Paused while you read. It goes on at the end of the text.");
+			} else {
+				say("");
+				htmx.trigger(log, "refresh-log");
+			}
+		};
+
+		try {
+			auto.checked = localStorage.getItem("log-refresh") !== "off";
+		} catch {}
+		auto.addEventListener("change", () => {
+			try {
+				localStorage.setItem("log-refresh", auto.checked ? "on" : "off");
+			} catch {}
+			say("");
+			refresh();
+		});
+		for (const event of ["pointerdown", "pointermove", "keydown", "wheel"]) {
+			document.addEventListener(event, () => {
+				touched = Date.now();
+			}, { passive: true });
+		}
+		document.addEventListener("visibilitychange", refresh);
+
+		log.addEventListener("htmx:beforeRequest", () => {
+			loading = true;
+		});
+		log.addEventListener("htmx:beforeOnLoad", (event) => {
+			// Otherwise the login would take the place of what somebody is reading.
+			if (event.detail.xhr.getResponseHeader("HX-Redirect")) {
+				event.preventDefault();
+				stop("Stopped, because you were signed out. That happens an hour after the last page was opened, and this log does not count. Reload the page to sign in again.");
+			}
+		});
+		log.addEventListener("htmx:afterRequest", (event) => {
+			loading = false;
+			if (!event.detail.successful) {
+				stop("Stopped, because the log could not be loaded.");
+			}
+		});
+		log.addEventListener("htmx:afterSwap", toEnd); // where it was before
+		if (log.querySelector("[data-failed]")) {
+			stop("");
+		}
+		toEnd();
+		setInterval(refresh, every);
+	});
+
+	// A second click must not send a form twice: a setup link works once, and
+	// the answer to the first request would be lost.
+	const setButtons = (form, disabled) => {
+		for (const button of form.querySelectorAll("button:not([type=button])")) {
+			button.disabled = disabled;
+		}
+	};
+	document.addEventListener("submit", (event) => {
+		setTimeout(() => {
+			if (!event.defaultPrevented) {
+				setButtons(event.target, true);
+			}
+		});
+	});
+	window.addEventListener("pageshow", () => setButtons(document, false)); // also on the way back
+})();

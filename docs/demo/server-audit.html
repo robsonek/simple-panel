@@ -1,0 +1,477 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Audit log · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a aria-current="page" href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../server.html#the-audit-log" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<p class="back"><a href="server.html">Server</a></p>
+<h1>Audit log</h1>
+<form class="card card-body mb-3" method="get" action="nothing.html" data-demo="" novalidate="">
+  <div class="search-form">
+    <div class="mb-3">
+  <label class="form-label" for="q">Only entries with these words</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="q" autocomplete="off" maxlength="200" aria-describedby="q-hint"/>
+  
+  <p class="form-hint" id="q-hint">For example a name, an address, a site or a result.</p>
+</div>
+    <div class="mb-3"><button class="btn btn-primary">Search</button></div>
+  </div>
+</form>
+<div class="card">
+  <table class="table table-vcenter card-table list-table audit-table">
+    <caption class="visually-hidden">Entries of the audit log, the newest first</caption>
+    <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">On what</th><th scope="col">From</th><th scope="col">Result</th></tr></thead>
+    <tbody>
+    <tr>
+      <td><time datetime="2026-12-21T09:38:00Z">21 Dec 2026, 09:38 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>login</code></td>
+      <td>admin</td>
+      <td>192.0.2.17</td>
+      <td>ok</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-21T09:17:02Z">21 Dec 2026, 09:17 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>service.restart</code></td>
+      <td>Restart the PHP of shop.example.com</td>
+      <td></td>
+      <td><a href="jobs-32.html">job 32 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-21T09:17:00Z">21 Dec 2026, 09:17 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>service.restart</code></td>
+      <td>Restart the PHP of shop.example.com</td>
+      <td>2001:db8:51:7::24</td>
+      <td><a href="jobs-32.html">queued as job 32</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-21T09:14:00Z">21 Dec 2026, 09:14 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>login</code></td>
+      <td>support</td>
+      <td>2001:db8:51:7::24</td>
+      <td>ok</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-19T23:15:00Z">19 Dec 2026, 23:15 UTC</time></td>
+      <td class="audit-who">(unknown)</td>
+      <td><code>login</code></td>
+      <td>(unknown)</td>
+      <td>203.0.113.80</td>
+      <td>invalid credentials</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-19T23:13:00Z">19 Dec 2026, 23:13 UTC</time></td>
+      <td class="audit-who">(unknown)</td>
+      <td><code>login</code></td>
+      <td>(unknown)</td>
+      <td>203.0.113.80</td>
+      <td>invalid credentials</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-19T23:12:00Z">19 Dec 2026, 23:12 UTC</time></td>
+      <td class="audit-who">(unknown)</td>
+      <td><code>login</code></td>
+      <td>(unknown)</td>
+      <td>203.0.113.80</td>
+      <td>invalid credentials</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-18T08:06:09Z">18 Dec 2026, 08:06 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>tls.issue</code></td>
+      <td>Check the certificate of app.example.com</td>
+      <td></td>
+      <td><a href="jobs-31.html">job 31 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-18T08:06:00Z">18 Dec 2026, 08:06 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>tls.issue</code></td>
+      <td>Check the certificate of app.example.com</td>
+      <td>2001:db8:51:7::24</td>
+      <td><a href="jobs-31.html">queued as job 31</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-17T13:58:03Z">17 Dec 2026, 13:58 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>tls.issue</code></td>
+      <td>Check the certificate of app.example.com</td>
+      <td></td>
+      <td><a href="jobs-30.html">job 30 failed</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-17T13:58:00Z">17 Dec 2026, 13:58 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>tls.issue</code></td>
+      <td>Check the certificate of app.example.com</td>
+      <td>2001:db8:51:7::24</td>
+      <td><a href="jobs-30.html">queued as job 30</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-17T13:52:14Z">17 Dec 2026, 13:52 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>site.apply</code></td>
+      <td>Create app.example.com</td>
+      <td></td>
+      <td><a href="jobs-29.html">job 29 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-17T13:52:00Z">17 Dec 2026, 13:52 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>site.apply</code></td>
+      <td>Create app.example.com</td>
+      <td>2001:db8:51:7::24</td>
+      <td><a href="jobs-29.html">queued as job 29</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-17T13:40:01Z">17 Dec 2026, 13:40 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>firewall.apply</code></td>
+      <td>Open port 8025/tcp to 198.51.100.0/24</td>
+      <td></td>
+      <td><a href="jobs-28.html">job 28 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-17T13:40:00Z">17 Dec 2026, 13:40 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>firewall.apply</code></td>
+      <td>Open port 8025/tcp to 198.51.100.0/24</td>
+      <td>2001:db8:51:7::24</td>
+      <td><a href="jobs-28.html">queued as job 28</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-15T07:35:38Z">15 Dec 2026, 07:35 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>updates.install</code></td>
+      <td>Install the updates of MariaDB</td>
+      <td></td>
+      <td><a href="jobs-27.html">job 27 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-15T07:35:00Z">15 Dec 2026, 07:35 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>updates.install</code></td>
+      <td>Install the updates of MariaDB</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-27.html">queued as job 27</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-11T16:30:12Z">11 Dec 2026, 16:30 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.delete</code></td>
+      <td>Delete old.example.com</td>
+      <td></td>
+      <td><a href="jobs-26.html">job 26 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-11T16:30:00Z">11 Dec 2026, 16:30 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.delete</code></td>
+      <td>Delete old.example.com</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-26.html">queued as job 26</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-07T08:09:04Z">7 Dec 2026, 08:09 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Change autumn.example.com</td>
+      <td></td>
+      <td><a href="jobs-25.html">job 25 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-07T08:09:00Z">7 Dec 2026, 08:09 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Change autumn.example.com</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-25.html">queued as job 25</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-03T15:22:41Z">3 Dec 2026, 15:22 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>backup.restore</code></td>
+      <td>Restore the files of blog.example.com from the backup 57744510 of 3 Dec 2026, 12:00 UTC</td>
+      <td></td>
+      <td><a href="jobs-24.html">job 24 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-12-03T15:22:00Z">3 Dec 2026, 15:22 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>backup.restore</code></td>
+      <td>Restore the files of blog.example.com from the backup 57744510 of 3 Dec 2026, 12:00 UTC</td>
+      <td>2001:db8:51:7::24</td>
+      <td><a href="jobs-24.html">queued as job 24</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-21T14:03:01Z">21 Oct 2026, 14:03 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>firewall.apply</code></td>
+      <td>Open port 9100/tcp to 198.51.100.24</td>
+      <td></td>
+      <td><a href="jobs-23.html">job 23 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-21T14:03:00Z">21 Oct 2026, 14:03 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>firewall.apply</code></td>
+      <td>Open port 9100/tcp to 198.51.100.24</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-23.html">queued as job 23</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:52:02Z">8 Oct 2026, 12:52 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>cron.apply</code></td>
+      <td>Change the cron jobs of wiki.example.com</td>
+      <td></td>
+      <td><a href="jobs-22.html">job 22 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:52:00Z">8 Oct 2026, 12:52 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>cron.apply</code></td>
+      <td>wiki.example.com job 1791463920 added: php maintenance/run.php deleteArchivedRevisions</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-22.html">queued as job 22</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:49:02Z">8 Oct 2026, 12:49 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>cron.apply</code></td>
+      <td>Change the cron jobs of wiki.example.com</td>
+      <td></td>
+      <td><a href="jobs-21.html">job 21 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:49:00Z">8 Oct 2026, 12:49 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>cron.apply</code></td>
+      <td>wiki.example.com job 1791463740 added: php maintenance/export.php --to exports/pages.xml</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-21.html">queued as job 21</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:44:02Z">8 Oct 2026, 12:44 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>cron.apply</code></td>
+      <td>Change the cron jobs of wiki.example.com</td>
+      <td></td>
+      <td><a href="jobs-20.html">job 20 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:44:00Z">8 Oct 2026, 12:44 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>cron.apply</code></td>
+      <td>wiki.example.com job 1791463440 added: php maintenance/run.php runJobs --maxjobs 200</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-20.html">queued as job 20</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:33:04Z">8 Oct 2026, 12:33 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Change the access settings of wiki.example.com</td>
+      <td></td>
+      <td><a href="jobs-19.html">job 19 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:33:00Z">8 Oct 2026, 12:33 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Change the access settings of wiki.example.com</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-19.html">queued as job 19</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:33:00Z">8 Oct 2026, 12:33 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.access</code></td>
+      <td>wiki.example.com</td>
+      <td>192.0.2.17</td>
+      <td>blocked addresses added: 203.0.113.64/26</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:31:04Z">8 Oct 2026, 12:31 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Set the password of wiki.example.com</td>
+      <td></td>
+      <td><a href="jobs-18.html">job 18 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:31:00Z">8 Oct 2026, 12:31 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Set the password of wiki.example.com</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-18.html">queued as job 18</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:31:00Z">8 Oct 2026, 12:31 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.access</code></td>
+      <td>wiki.example.com</td>
+      <td>192.0.2.17</td>
+      <td>password set for the user team</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:27:04Z">8 Oct 2026, 12:27 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Use the uploaded certificate for wiki.example.com</td>
+      <td></td>
+      <td><a href="jobs-17.html">job 17 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:27:00Z">8 Oct 2026, 12:27 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Use the uploaded certificate for wiki.example.com</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-17.html">queued as job 17</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:26:00Z">8 Oct 2026, 12:26 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>tls.upload</code></td>
+      <td>wiki.example.com</td>
+      <td>192.0.2.17</td>
+      <td>ok, SHA-256 F1:2D:7B:04:51:6F:4C:85:FD:F3:52:E0:09:6F:28:E8:FD:79:96:74:A8:B6:0B:16:ED:F1:E7:15:18:0A:77:84</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:17:00Z">8 Oct 2026, 12:17 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>db.create</code></td>
+      <td>wiki.example.com wiki_example_com</td>
+      <td>192.0.2.17</td>
+      <td>ok</td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:15:14Z">8 Oct 2026, 12:15 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Create wiki.example.com</td>
+      <td></td>
+      <td><a href="jobs-16.html">job 16 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-08T12:15:00Z">8 Oct 2026, 12:15 UTC</time></td>
+      <td class="audit-who">admin</td>
+      <td><code>site.apply</code></td>
+      <td>Create wiki.example.com</td>
+      <td>192.0.2.17</td>
+      <td><a href="jobs-16.html">queued as job 16</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-06T11:47:04Z">6 Oct 2026, 11:47 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>site.apply</code></td>
+      <td>Change the PHP limits of shop.example.com</td>
+      <td></td>
+      <td><a href="jobs-15.html">job 15 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-06T11:47:00Z">6 Oct 2026, 11:47 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>site.apply</code></td>
+      <td>Change the PHP limits of shop.example.com</td>
+      <td>2001:db8:51:7::24</td>
+      <td><a href="jobs-15.html">queued as job 15</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:24:02Z">2 Oct 2026, 10:24 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>cron.apply</code></td>
+      <td>Change the cron jobs of shop.example.com</td>
+      <td></td>
+      <td><a href="jobs-14.html">job 14 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:24:00Z">2 Oct 2026, 10:24 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>cron.apply</code></td>
+      <td>shop.example.com job 1790936640 added: php current/artisan report:sales --yesterday</td>
+      <td>2001:db8:51:7::24</td>
+      <td><a href="jobs-14.html">queued as job 14</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:21:02Z">2 Oct 2026, 10:21 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>cron.apply</code></td>
+      <td>Change the cron jobs of shop.example.com</td>
+      <td></td>
+      <td><a href="jobs-13.html">job 13 succeeded</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:21:00Z">2 Oct 2026, 10:21 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>cron.apply</code></td>
+      <td>shop.example.com job 1790936460 added: php current/artisan schedule:run</td>
+      <td>2001:db8:51:7::24</td>
+      <td><a href="jobs-13.html">queued as job 13</a></td>
+    </tr>
+    <tr>
+      <td><time datetime="2026-10-02T10:06:02Z">2 Oct 2026, 10:06 UTC</time></td>
+      <td class="audit-who">support</td>
+      <td><code>sshkeys.apply</code></td>
+      <td>Change the SSH keys of shop.example.com</td>
+      <td></td>
+      <td><a href="jobs-12.html">job 12 succeeded</a></td>
+    </tr>
+    </tbody>
+  </table>
+</div>
+<nav class="btn-list mt-3" aria-label="Pages of the audit log">
+  
+  <a class="btn" href="server-audit-before-30.html">Older entries</a>
+</nav>
+<p class="note">Entries stay for a year at least. What was typed into a wrong field is never here, because it can be a password. For what root does on the server, only the commands of the panel are recorded.</p>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

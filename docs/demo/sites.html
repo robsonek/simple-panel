@@ -1,0 +1,102 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Sites · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a aria-current="page" href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../sites.html" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<div class="page-head">
+  <h1>Sites</h1>
+  <a class="btn btn-primary" href="sites-new.html">Add site</a>
+</div>
+
+
+<div class="card">
+  <table class="table table-vcenter card-table list-table">
+    <caption class="visually-hidden">Sites on this server, by domain</caption>
+    <thead><tr><th scope="col">Domain</th><th scope="col">Kind</th><th scope="col">PHP</th><th scope="col">State</th></tr></thead>
+    <tbody>
+    <tr>
+      <td class="list-title"><a href="sites-7.html">app.example.com</a></td>
+      <td>Reverse proxy</td>
+      <td></td>
+      <td class="list-state"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Active</span></td>
+    </tr>
+    <tr>
+      <td class="list-title"><a href="sites-4.html">autumn.example.com</a></td>
+      <td>PHP application</td>
+      <td><span class="phone-only">PHP </span>8.4</td>
+      <td class="list-state"><span class="status status-secondary"><span class="status-dot" aria-hidden="true"></span>Disabled</span></td>
+    </tr>
+    <tr>
+      <td class="list-title"><a href="sites-3.html">blog.example.com</a></td>
+      <td>WordPress</td>
+      <td><span class="phone-only">PHP </span>8.4</td>
+      <td class="list-state"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Active</span></td>
+    </tr>
+    <tr>
+      <td class="list-title"><a href="sites-1.html">example.com</a></td>
+      <td>Static files</td>
+      <td></td>
+      <td class="list-state"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Active</span></td>
+    </tr>
+    <tr>
+      <td class="list-title"><a href="sites-5.html">shop.example.com</a></td>
+      <td>Laravel</td>
+      <td><span class="phone-only">PHP </span>8.5</td>
+      <td class="list-state"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Active</span></td>
+    </tr>
+    <tr>
+      <td class="list-title"><a href="sites-6.html">wiki.example.com</a></td>
+      <td>PHP application</td>
+      <td><span class="phone-only">PHP </span>8.4</td>
+      <td class="list-state"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Active</span></td>
+    </tr>
+    </tbody>
+  </table>
+</div>
+<div aria-live="polite"></div>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

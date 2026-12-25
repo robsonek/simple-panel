@@ -1,0 +1,81 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Change autumn.example.com · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a aria-current="page" href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../server.html#jobs" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<p class="back"><a href="jobs.html">All jobs</a></p>
+<h1>Change autumn.example.com</h1>
+<p class="visually-hidden" id="job-result" role="status"></p>
+<div class="card" id="job-progress">
+  <div class="card-body">
+    <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span>
+    
+    
+    
+    
+    
+    <dl class="job-facts">
+      <div><dt>Started by</dt><dd>admin</dd></div>
+      <div><dt>Added</dt><dd><time datetime="2026-12-07T08:09:00Z">7 Dec 2026, 08:09 UTC</time></dd></div>
+      <div><dt>Started</dt><dd><time datetime="2026-12-07T08:09:00Z">7 Dec 2026, 08:09 UTC</time></dd></div>
+      <div><dt>Ended</dt><dd><time datetime="2026-12-07T08:09:04Z">7 Dec 2026, 08:09 UTC</time></dd></div>
+    </dl>
+    <p class="job-next"><a class="btn btn-primary" href="sites-4.html">Go to autumn.example.com</a></p>
+  </div>
+  <div class="card-body">
+    <h2>Log</h2>
+    <p class="mb-2">Times are in <span data-zone="">UTC</span>.</p>
+    <ol class="job-log">
+      <li><time datetime="2026-12-07T08:09:00Z" data-clock="">08:09:00</time> <span>Preparing the user and the directories of the site</span></li>
+      <li><time datetime="2026-12-07T08:09:01Z" data-clock="">08:09:01</time> <span>Testing the configuration</span></li>
+      <li><time datetime="2026-12-07T08:09:02Z" data-clock="">08:09:02</time> <span>Stopping PHP</span></li>
+      <li><time datetime="2026-12-07T08:09:03Z" data-clock="">08:09:03</time> <span>Reloading nginx</span></li>
+      </ol>
+  </div>
+</div>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

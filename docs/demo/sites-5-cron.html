@@ -1,0 +1,207 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>shop.example.com · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a aria-current="page" href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../cron.html" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<p class="back"><a href="sites.html">All sites</a></p>
+<div class="page-head">
+  <h1>shop.example.com</h1>
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Active</span>
+</div>
+<nav class="tabs" aria-label="Pages of this site">
+  <a href="sites-5.html">Overview</a>
+  <a href="sites-5-settings.html">Settings</a>
+  <a href="sites-5-php.html">PHP</a>
+  <a href="sites-5-tls.html">Certificate</a>
+  <a href="sites-5-access.html">Access</a>
+  <a href="sites-5-databases.html">Databases</a>
+  <a aria-current="page" href="sites-5-cron.html">Cron</a>
+  <a href="sites-5-ssh.html">SSH</a>
+  <a href="sites-5-backups.html">Backups</a>
+  <a href="sites-5-logs.html">Logs</a>
+  </nav>
+
+
+
+
+
+
+
+
+
+
+
+<section class="card form-card mb-3" aria-labelledby="list-title">
+  <div class="card-body">
+    <h2 id="list-title">Cron jobs</h2>
+    <p>Jobs run as <code>sp_shop_example_com_951623</code> in <code>/var/www/shop.example.com</code> with bash. <code>php</code> is PHP 8.5, the version of this site. A job that is still running is not started again. Disabling or changing a job does not stop a run that is going on; a running job has a Stop button.</p>
+    <p>Schedules and the times of the runs are in the time zone of the server, <strong>UTC</strong>.</p>
+    <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
+    
+  </div>
+  <ul class="entries" data-times="server">
+    <li>
+      <code class="cron-command">php current/artisan schedule:run</code>
+      <dl class="facts">
+        <div><dt>Schedule</dt><dd><code>* * * * *</code> (Every minute)</dd></div>
+        <div><dt>Last run</dt><dd><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded, took 1 s</span><br/>Started 21 Dec 2026, 09:41 UTC</dd></div>
+        <div><dt>Next run</dt><dd>21 Dec 2026, 09:42 UTC</dd></div>
+        
+        
+      </dl>
+      <div class="entry-actions">
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            <button class="btn btn-sm">Run now<span class="visually-hidden">: php current/artisan schedule:run</span></button>
+          </fieldset>
+        </form>
+        
+        <a class="btn btn-sm" href="sites-5-cron-1790936460-output.html">Output<span class="visually-hidden">: php current/artisan schedule:run</span></a>
+        <a class="btn btn-sm" href="sites-5-cron-1790936460.html">Edit<span class="visually-hidden">: php current/artisan schedule:run</span></a>
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            
+            <button class="btn btn-sm">Disable<span class="visually-hidden">: php current/artisan schedule:run</span></button>
+          </fieldset>
+        </form>
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            <button class="btn btn-sm">Delete<span class="visually-hidden">: php current/artisan schedule:run</span></button>
+          </fieldset>
+        </form>
+      </div>
+    </li>
+    <li>
+      <code class="cron-command">php current/artisan report:sales --yesterday</code>
+      <dl class="facts">
+        <div><dt>Schedule</dt><dd><code>30 2 * * *</code> (Every day at 02:30)</dd></div>
+        <div><dt>Last run</dt><dd><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded, took 48 s</span><br/>Started 21 Dec 2026, 02:30 UTC</dd></div>
+        <div><dt>Next run</dt><dd>22 Dec 2026, 02:30 UTC</dd></div>
+        
+        
+      </dl>
+      <div class="entry-actions">
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            <button class="btn btn-sm">Run now<span class="visually-hidden">: php current/artisan report:sales --yesterday</span></button>
+          </fieldset>
+        </form>
+        
+        <a class="btn btn-sm" href="sites-5-cron-1790936640-output.html">Output<span class="visually-hidden">: php current/artisan report:sales --yesterday</span></a>
+        <a class="btn btn-sm" href="sites-5-cron-1790936640.html">Edit<span class="visually-hidden">: php current/artisan report:sales --yesterday</span></a>
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            
+            <button class="btn btn-sm">Disable<span class="visually-hidden">: php current/artisan report:sales --yesterday</span></button>
+          </fieldset>
+        </form>
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            <button class="btn btn-sm">Delete<span class="visually-hidden">: php current/artisan report:sales --yesterday</span></button>
+          </fieldset>
+        </form>
+      </div>
+    </li>
+    </ul>
+</section>
+
+
+<form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
+<fieldset>
+  
+  <section class="card-body">
+    <h2>Add a cron job</h2>
+    <div class="mb-3">
+  <label class="form-label" for="preset">Common schedules</label>
+  <select class="form-select" id="preset">
+    <option value="" selected="">Choose one, or write your own below</option>
+    <option value="* * * * *">Every minute</option>
+    <option value="*/5 * * * *">Every 5 minutes</option>
+    <option value="*/15 * * * *">Every 15 minutes</option>
+    <option value="@hourly">Every hour</option>
+    <option value="@daily">Every day at midnight</option>
+    <option value="@weekly">Every Sunday at midnight</option>
+    <option value="@monthly">On the first day of every month</option>
+    </select>
+  
+  
+</div>
+<div class="mb-3">
+  <label class="form-label" for="schedule">Schedule</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="schedule" autocomplete="off" maxlength="256" aria-describedby="schedule-hint"/>
+  
+  <p class="form-hint" id="schedule-hint">Five fields: minute, hour, day of month, month, day of week. For example 30 2 * * * is every day at 02:30.</p>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="command">Command</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="command" autocomplete="off" maxlength="4096" required="" aria-describedby="command-hint"/>
+  
+  <p class="form-hint" id="command-hint">One line, run by bash.</p>
+</div>
+<div class="mb-3">
+  <label class="form-check" for="enabled">
+    <input class="form-check-input" type="checkbox" value="on" checked="" id="enabled"/>
+    <span class="form-check-label">Runs at the times of the schedule</span>
+  </label>
+  
+  
+</div>
+    <p>For the scheduler of Laravel, choose every minute and enter <code>php current/artisan schedule:run</code></p>
+    
+    <p>You confirm the next step with a code.</p>
+    <div><button class="btn btn-primary">Continue</button></div>
+  </section>
+</fieldset>
+</form>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

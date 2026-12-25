@@ -1,0 +1,139 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Backups · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a aria-current="page" href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../backups.html" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<h1>Backups</h1>
+
+
+
+
+
+
+
+
+
+<section class="card form-card mb-3" aria-labelledby="places-title">
+  <div class="card-body">
+    <h2 id="places-title">Where the backups are</h2>
+    <p>Each backup has the files, databases and settings of every site, and the panel itself. If one place fails, the other goes on.</p>
+    <ul class="entries">
+      <li>
+        <strong class="entry-title">On this server</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>In order</span>
+        <dl class="facts">
+          <div><dt>Address</dt><dd><code>/var/backups/simple-panel</code></dd></div>
+          <div><dt>Last success</dt><dd><time datetime="2026-12-21T06:00:52Z">21 Dec 2026, 06:00 UTC</time></dd></div>
+          
+          <div><dt>Last check</dt><dd><time datetime="2026-12-20T00:09:00Z">20 Dec 2026, 00:09 UTC</time></dd></div>
+          <div><dt>Kept for</dt><dd>30 days</dd></div>
+        </dl>
+      </li>
+      <li>
+        <strong class="entry-title">Remote</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>In order</span>
+        <dl class="facts">
+          <div><dt>Address</dt><dd><code>s3:https://s3.example.com/backups/panel.example.com</code></dd></div>
+          <div><dt>Last success</dt><dd><time datetime="2026-12-21T06:03:00Z">21 Dec 2026, 06:03 UTC</time></dd></div>
+          
+          <div><dt>Last check</dt><dd><time datetime="2026-12-20T00:09:00Z">20 Dec 2026, 00:09 UTC</time></dd></div>
+          <div><dt>Kept for</dt><dd>30 days</dd></div>
+        </dl>
+      </li>
+      </ul>
+  </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="schedule-title">
+  <div class="card-body">
+    <h2 id="schedule-title">Schedule</h2>
+    <p>The next backup starts at about <time datetime="2026-12-21T12:00:00Z">21 Dec 2026, 12:00 UTC</time>.</p>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+      <div class="mb-3">
+  <label class="form-label" for="hours">Back up everything</label>
+  <select class="form-select" id="hours" required="">
+    <option value="1">every hour</option>
+    <option value="6" selected="">every 6 hours</option>
+    <option value="12">every 12 hours</option>
+    <option value="24">every day</option>
+    </select>
+  
+  
+</div>
+      <button class="btn btn-primary">Save</button>
+    </form>
+  </div>
+  <div class="card-body">
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+      <p>You can start four backups an hour yourself.</p>
+      <button class="btn">Back up everything now</button>
+    </form>
+  </div>
+</section>
+
+<section class="card form-card mb-3" aria-labelledby="deleted-title">
+  <div class="card-body">
+    <h2 id="deleted-title">Not on this server</h2>
+    <p>These sites were deleted or were on an earlier server, but still have backups. The command brings a site back with its settings. It then shows up in the panel by itself.</p>
+    <ul class="entries">
+      <li><strong class="entry-title">old.example.com</strong><p class="mb-1">Last backup from <time datetime="2026-12-11T16:30:00Z">11 Dec 2026, 16:30 UTC</time>, kept until 10 Jan 2027.</p><code>sudo simple-panel backup restore --site old.example.com</code></li>
+      </ul>
+  </div>
+</section>
+<section class="card form-card" aria-labelledby="root-title">
+  <div class="card-body">
+    <h2 id="root-title">Only on the server</h2>
+    <p>These are not possible in the panel, so that nobody who gets into it can harm the backups. Log in over SSH and run them there.</p>
+    <ul class="entries">
+      <li><p class="mb-1">Add or change the remote place:</p><code>sudo simple-panel backup setup</code></li>
+      <li><p class="mb-1">Give the remote place up. What is there stays:</p><code>sudo simple-panel backup forget-remote</code></li>
+      <li><p class="mb-1">Keep backups for another time, at least 3 days. This also makes room at once if the disk is full, and it counts for the remote place from the next backup on:</p><code>sudo simple-panel backup retention --days 30</code></li>
+      <li><p class="mb-1">List all backups:</p><code>sudo simple-panel backup list</code></li>
+      <li><p class="mb-1">Bring all sites to a new server. Run these there, one after the other. The first asks for the recovery key:</p><code>sudo simple-panel backup setup</code><br/><code>sudo simple-panel backup restore --all</code><p class="mt-1 mb-0">It deletes none of the old backups until you say for how long to keep them, with the command above.</p></li>
+    </ul>
+    <p>The recovery key was shown at the end of the setup. Nobody can read a backup without it, so keep it somewhere else than on this server.</p>
+  </div>
+</section>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

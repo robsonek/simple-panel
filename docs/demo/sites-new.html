@@ -1,0 +1,166 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Add a site · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a aria-current="page" href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../sites.html#adding-a-site" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<p class="back"><a href="sites.html">All sites</a></p>
+<h1>Add a site</h1>
+<form class="card form-card" method="get" action="nothing.html" data-demo="" novalidate="">
+  <section class="card-body">
+    <h2>Names</h2>
+    <div class="mb-3">
+  <label class="form-label" for="domain">Domain</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="domain" required="" autofocus="" aria-describedby="domain-hint"/>
+  
+  <p class="form-hint" id="domain-hint">Without http://. Examples: example.com, shop.example.com</p>
+</div>
+    <div id="site-www">
+      <div class="mb-3">
+  <label class="form-check" for="www">
+    <input class="form-check-input" type="checkbox" value="on" checked="" id="www" aria-describedby="www-hint"/>
+    <span class="form-check-label">Also answer for the www. name</span>
+  </label>
+  
+  <p class="form-hint" id="www-hint">Only for a domain such as example.com, not for a subdomain.</p>
+</div>
+    </div>
+    <div class="mb-3">
+  <label class="form-label" for="aliases">Other names (optional)</label>
+  <textarea class="form-control" rows="2" autocapitalize="none" autocorrect="off" spellcheck="false" id="aliases" aria-describedby="aliases-hint"></textarea>
+  
+  <p class="form-hint" id="aliases-hint">More domains that show the same site, separated by spaces or lines.</p>
+</div>
+  </section>
+  <section class="card-body">
+    <h2>Content</h2>
+    <fieldset class="mb-3 choices">
+  <legend class="form-label">What is the site?</legend>
+  <label class="form-check" for="kind-php">
+    <input class="form-check-input" type="radio" id="kind-php" name="kind" value="php" checked=""/>
+    <span class="form-check-label">PHP application</span>
+    <span class="form-check-description">Suits most PHP code.</span>
+  </label>
+  <label class="form-check" for="kind-wordpress">
+    <input class="form-check-input" type="radio" id="kind-wordpress" name="kind" value="wordpress"/>
+    <span class="form-check-label">WordPress</span>
+    <span class="form-check-description">Settings that suit WordPress. You upload it yourself: the panel does not install it.</span>
+  </label>
+  <label class="form-check" for="kind-laravel">
+    <input class="form-check-input" type="radio" id="kind-laravel" name="kind" value="laravel"/>
+    <span class="form-check-label">Laravel</span>
+    <span class="form-check-description">PHP that runs only through index.php.</span>
+  </label>
+  <label class="form-check" for="kind-static">
+    <input class="form-check-input" type="radio" id="kind-static" name="kind" value="static"/>
+    <span class="form-check-label">Static files</span>
+    <span class="form-check-description">HTML, images and other files. Nothing is executed.</span>
+  </label>
+  <label class="form-check" for="kind-proxy">
+    <input class="form-check-input" type="radio" id="kind-proxy" name="kind" value="proxy"/>
+    <span class="form-check-label">Reverse proxy</span>
+    <span class="form-check-description">Passes requests on to a program or another server.</span>
+  </label>
+  
+</fieldset>
+
+<fieldset data-kinds="php wordpress laravel">
+  
+  <div class="mb-3">
+  <label class="form-label" for="php">PHP version</label>
+  <select class="form-select" id="php">
+    <option value="8.4">8.4</option>
+    <option value="8.5" selected="">8.5</option>
+    </select>
+  
+  
+</div>
+</fieldset>
+<fieldset data-kinds="php wordpress static">
+  <div class="mb-3">
+  <label class="form-label" for="public_dir">Public directory</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="public" id="public_dir" aria-describedby="public_dir-hint"/>
+  
+  <p class="form-hint" id="public_dir-hint">The part of the site&#39;s directory that visitors can see. Leave it empty to serve the whole directory.</p>
+</div>
+</fieldset>
+<fieldset data-kinds="laravel">
+  <div class="mb-3">
+  <label class="form-label" for="laravel_dir">Public directory of Laravel</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="current/public" id="laravel_dir" aria-describedby="laravel_dir-hint"/>
+  
+  <p class="form-hint" id="laravel_dir-hint">Deployment tools such as Deployer keep the live release in current. Enter public if you upload the project without them.</p>
+</div>
+</fieldset>
+<fieldset data-kinds="proxy">
+  <div class="mb-3">
+  <label class="form-label" for="proxy">Forward requests to</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="proxy" aria-describedby="proxy-hint"/>
+  
+  <p class="form-hint" id="proxy-hint">Scheme, host and port, for example http://127.0.0.1:3000. An application on this server has to run as a service of its own: PHP, cron jobs and SSH sessions of a site cannot choose a port to listen on, and only get a random one from the system. Let it use a port below 32768, because the system usually gives those above to any program that asks for one. Every site here can connect to it directly, without the restrictions of this one, past its password for example. A name is looked up again and again: whoever controls its DNS can have it lead to other addresses, also inside of this server and its network.</p>
+</div>
+  <div class="mb-3">
+  <label class="form-check" for="any_certificate">
+    <input class="form-check-input" type="checkbox" value="on" id="any_certificate" aria-describedby="any_certificate-hint"/>
+    <span class="form-check-label">Accept any certificate</span>
+  </label>
+  
+  <p class="form-hint" id="any_certificate-hint">Only matters for https. Turn it on only for a target that you trust and that has no valid certificate, for example a self-signed one: whoever gets in between can then read and change everything that is sent, passwords included. Without it, the certificate has to be valid for the name or address above.</p>
+</div>
+</fieldset>
+  </section>
+  <section class="card-body">
+    <h2>What happens next</h2>
+    <p>The panel creates a system user and a directory for the site in /var/www, and the web server starts to answer for its names.</p>
+    <p>The site starts with a self-signed certificate, which browsers warn about. As soon as its DNS records point to this server, it gets a certificate from Let&#39;s Encrypt by itself. You can choose another certificate later.</p>
+    <div class="btn-list">
+      <button class="btn btn-primary">Create site</button>
+      <a class="btn" href="sites.html">Cancel</a>
+    </div>
+  </section>
+</form>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

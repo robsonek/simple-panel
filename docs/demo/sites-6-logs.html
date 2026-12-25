@@ -1,0 +1,157 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>wiki.example.com · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a aria-current="page" href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../logs.html" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<p class="back"><a href="sites.html">All sites</a></p>
+<div class="page-head">
+  <h1>wiki.example.com</h1>
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Active</span>
+</div>
+<nav class="tabs" aria-label="Pages of this site">
+  <a href="sites-6.html">Overview</a>
+  <a href="sites-6-settings.html">Settings</a>
+  <a href="sites-6-php.html">PHP</a>
+  <a href="sites-6-tls.html">Certificate</a>
+  <a href="sites-6-access.html">Access</a>
+  <a href="sites-6-databases.html">Databases</a>
+  <a href="sites-6-cron.html">Cron</a>
+  <a href="sites-6-ssh.html">SSH</a>
+  <a href="sites-6-backups.html">Backups</a>
+  <a aria-current="page" href="sites-6-logs.html">Logs</a>
+  </nav>
+
+
+
+
+<section class="card" aria-labelledby="logs-title">
+  <div class="card-body">
+    <h2 id="logs-title">Logs</h2>
+    <form class="log-form" method="get" action="nothing.html" data-demo="" novalidate="">
+      <div class="mb-3">
+  <label class="form-label" for="kind">Log</label>
+  <select class="form-select" id="kind" required="">
+    <option value="access" selected="">Requests</option>
+    <option value="error">Errors of nginx</option>
+    <option value="php">PHP</option>
+    <option value="cron">Cron jobs, last run</option>
+    </select>
+  
+  
+</div>
+      <div class="mb-3">
+  <label class="form-label" for="contains">Only lines with this text</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="contains" autocomplete="off" maxlength="200" aria-describedby="contains-hint"/>
+  
+  <p class="form-hint" id="contains-hint">Exactly as it is in the file. Signs such as ␛ stand for control characters, which cannot be looked for.</p>
+</div>
+      <div class="mb-3">
+  <label class="form-label" for="lines">Lines</label>
+  <select class="form-select" id="lines" required="">
+    <option value="100">100</option>
+    <option value="200" selected="">200</option>
+    <option value="500">500</option>
+    <option value="1000">1000</option>
+    <option value="2000">2000</option>
+    </select>
+  
+  
+</div>
+      <div class="mb-3"><button class="btn btn-primary">Refresh</button></div>
+    </form>
+    
+    <div class="log" id="log" tabindex="0" role="region" aria-label="Text of the log">
+      <pre class="log-lines">2001:db8:162::a0 - team [21/Dec/2026:09:18:49 +0000] &#34;GET /index.php?title=Main_Page HTTP/2.0&#34; 200 17066 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.162 - team [21/Dec/2026:09:19:15 +0000] &#34;GET /index.php?title=Special:Search&amp;search=returns HTTP/2.0&#34; 200 23231 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+2001:db8:163::17 - team [21/Dec/2026:09:19:23 +0000] &#34;GET /index.php?title=Checklist_for_new_shops HTTP/2.0&#34; 200 31314 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.80 - team [21/Dec/2026:09:19:52 +0000] &#34;GET /index.php?title=Main_Page HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.248 - team [21/Dec/2026:09:20:15 +0000] &#34;GET /index.php?title=Special:Search&amp;search=returns HTTP/2.0&#34; 200 3229 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.76 - team [21/Dec/2026:09:20:39 +0000] &#34;GET /index.php?title=Main_Page HTTP/2.0&#34; 200 33506 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.197 - team [21/Dec/2026:09:21:00 +0000] &#34;GET /index.php?title=Main_Page HTTP/2.0&#34; 200 12956 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.36 - team [21/Dec/2026:09:21:20 +0000] &#34;GET /index.php?title=Special:Search&amp;search=returns HTTP/2.0&#34; 200 7887 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.108 - team [21/Dec/2026:09:21:41 +0000] &#34;GET /index.php?title=Main_Page HTTP/2.0&#34; 200 32136 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.221 - team [21/Dec/2026:09:22:07 +0000] &#34;GET /load.php?modules=site.styles HTTP/2.0&#34; 200 11997 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+2001:db8:140::44 - team [21/Dec/2026:09:22:33 +0000] &#34;GET /index.php?title=Main_Page HTTP/2.0&#34; 200 1996 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+2001:db8:13c::fc - team [21/Dec/2026:09:22:39 +0000] &#34;GET /index.php?title=Checklist_for_new_shops HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+2001:db8:1bd::3d - team [21/Dec/2026:09:23:00 +0000] &#34;GET /index.php?title=Checklist_for_new_shops HTTP/2.0&#34; 200 32958 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.217 - team [21/Dec/2026:09:23:26 +0000] &#34;GET /load.php?modules=site.styles HTTP/2.0&#34; 200 33643 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+2001:db8:1bd::b2 - team [21/Dec/2026:09:23:38 +0000] &#34;GET /load.php?modules=site.styles HTTP/2.0&#34; 200 19806 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+2001:db8:189::eb - team [21/Dec/2026:09:23:47 +0000] &#34;GET /index.php?title=Special:Search&amp;search=returns HTTP/2.0&#34; 200 12682 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+2001:db8:1f0::a6 - team [21/Dec/2026:09:23:51 +0000] &#34;GET /index.php?title=Checklist_for_new_shops HTTP/2.0&#34; 200 32821 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.108 - team [21/Dec/2026:09:24:16 +0000] &#34;GET /load.php?modules=site.styles HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+2001:db8:1f8::a8 - team [21/Dec/2026:09:24:30 +0000] &#34;GET /index.php?title=Special:Search&amp;search=returns HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.87 - team [21/Dec/2026:09:24:35 +0000] &#34;GET /index.php?title=Special:Search&amp;search=returns HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.177 - team [21/Dec/2026:09:24:45 +0000] &#34;GET /load.php?modules=site.styles HTTP/2.0&#34; 200 15696 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.1 - team [21/Dec/2026:09:25:10 +0000] &#34;GET /index.php?title=Main_Page HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+2001:db8:16e::5e - team [21/Dec/2026:09:25:25 +0000] &#34;GET /index.php?title=Checklist_for_new_shops HTTP/2.0&#34; 200 16381 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.185 - team [21/Dec/2026:09:25:35 +0000] &#34;GET /index.php?title=Checklist_for_new_shops HTTP/2.0&#34; 200 7202 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.4 - team [21/Dec/2026:09:26:02 +0000] &#34;GET /index.php?title=Main_Page HTTP/2.0&#34; 200 13504 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.82 - team [21/Dec/2026:09:26:07 +0000] &#34;GET /index.php?title=Checklist_for_new_shops HTTP/2.0&#34; 200 3914 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.190 - team [21/Dec/2026:09:26:11 +0000] &#34;GET /index.php?title=Checklist_for_new_shops HTTP/2.0&#34; 200 26245 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.135 - team [21/Dec/2026:09:26:25 +0000] &#34;GET /index.php?title=Special:Search&amp;search=returns HTTP/2.0&#34; 200 14874 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.31 - team [21/Dec/2026:09:26:47 +0000] &#34;GET /load.php?modules=site.styles HTTP/2.0&#34; 200 28985 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.2 - team [21/Dec/2026:09:26:54 +0000] &#34;GET /index.php?title=Special:Search&amp;search=returns HTTP/2.0&#34; 200 16792 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.219 - team [21/Dec/2026:09:27:20 +0000] &#34;GET /load.php?modules=site.styles HTTP/2.0&#34; 200 31999 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.109 - team [21/Dec/2026:09:27:39 +0000] &#34;GET /load.php?modules=site.styles HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.75 - team [21/Dec/2026:09:27:44 +0000] &#34;GET /load.php?modules=site.styles HTTP/2.0&#34; 200 17340 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.48 - team [21/Dec/2026:09:28:00 +0000] &#34;GET /index.php?title=Main_Page HTTP/2.0&#34; 200 24053 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.117 - team [21/Dec/2026:09:28:10 +0000] &#34;GET /load.php?modules=site.styles HTTP/2.0&#34; 200 25697 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.197 - team [21/Dec/2026:09:28:16 +0000] &#34;GET /index.php?title=Checklist_for_new_shops HTTP/2.0&#34; 200 3092 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.187 - team [21/Dec/2026:09:28:26 +0000] &#34;GET /load.php?modules=site.styles HTTP/2.0&#34; 200 6243 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.165 - team [21/Dec/2026:09:28:53 +0000] &#34;GET /load.php?modules=site.styles HTTP/2.0&#34; 200 33369 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.187 - team [21/Dec/2026:09:29:03 +0000] &#34;GET /index.php?title=Main_Page HTTP/2.0&#34; 200 3229 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.208 - team [21/Dec/2026:09:29:16 +0000] &#34;GET /index.php?title=Special:Search&amp;search=returns HTTP/2.0&#34; 200 6243 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+</pre>
+
+
+<p class="log-note">40 lines</p>
+    </div>
+    <p class="form-hint mt-3">The newest line is the last one. The server keeps 14 older files in <code>/var/log/simple-panel/sites/wiki.example.com</code>, one for each day or 100 MB. The user of this site can read them over <a href="sites-6-ssh.html">SFTP</a>.</p>
+  </div>
+</section>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

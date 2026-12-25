@@ -1,0 +1,157 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>shop.example.com · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a aria-current="page" href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../logs.html" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<p class="back"><a href="sites.html">All sites</a></p>
+<div class="page-head">
+  <h1>shop.example.com</h1>
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Active</span>
+</div>
+<nav class="tabs" aria-label="Pages of this site">
+  <a href="sites-5.html">Overview</a>
+  <a href="sites-5-settings.html">Settings</a>
+  <a href="sites-5-php.html">PHP</a>
+  <a href="sites-5-tls.html">Certificate</a>
+  <a href="sites-5-access.html">Access</a>
+  <a href="sites-5-databases.html">Databases</a>
+  <a href="sites-5-cron.html">Cron</a>
+  <a href="sites-5-ssh.html">SSH</a>
+  <a href="sites-5-backups.html">Backups</a>
+  <a aria-current="page" href="sites-5-logs.html">Logs</a>
+  </nav>
+
+
+
+
+<section class="card" aria-labelledby="logs-title">
+  <div class="card-body">
+    <h2 id="logs-title">Logs</h2>
+    <form class="log-form" method="get" action="nothing.html" data-demo="" novalidate="">
+      <div class="mb-3">
+  <label class="form-label" for="kind">Log</label>
+  <select class="form-select" id="kind" required="">
+    <option value="access" selected="">Requests</option>
+    <option value="error">Errors of nginx</option>
+    <option value="php">PHP</option>
+    <option value="cron">Cron jobs, last run</option>
+    </select>
+  
+  
+</div>
+      <div class="mb-3">
+  <label class="form-label" for="contains">Only lines with this text</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="contains" autocomplete="off" maxlength="200" aria-describedby="contains-hint"/>
+  
+  <p class="form-hint" id="contains-hint">Exactly as it is in the file. Signs such as ␛ stand for control characters, which cannot be looked for.</p>
+</div>
+      <div class="mb-3">
+  <label class="form-label" for="lines">Lines</label>
+  <select class="form-select" id="lines" required="">
+    <option value="100">100</option>
+    <option value="200" selected="">200</option>
+    <option value="500">500</option>
+    <option value="1000">1000</option>
+    <option value="2000">2000</option>
+    </select>
+  
+  
+</div>
+      <div class="mb-3"><button class="btn btn-primary">Refresh</button></div>
+    </form>
+    
+    <div class="log" id="log" tabindex="0" role="region" aria-label="Text of the log">
+      <pre class="log-lines">198.51.100.157 - - [21/Dec/2026:09:18:56 +0000] &#34;GET / HTTP/2.0&#34; 200 15833 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.184 - - [21/Dec/2026:09:19:14 +0000] &#34;GET /cart HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.235 - - [21/Dec/2026:09:19:39 +0000] &#34;GET / HTTP/2.0&#34; 200 34054 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.6 - - [21/Dec/2026:09:20:01 +0000] &#34;GET /api/stock?item=1184 HTTP/2.0&#34; 200 22546 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.57 - - [21/Dec/2026:09:20:12 +0000] &#34;GET /api/stock?item=1184 HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.230 - - [21/Dec/2026:09:20:23 +0000] &#34;GET /api/stock?item=1184 HTTP/2.0&#34; 200 33917 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.104 - - [21/Dec/2026:09:20:36 +0000] &#34;GET /build/assets/app-4f1c2a.js HTTP/2.0&#34; 200 4736 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.78 - - [21/Dec/2026:09:20:51 +0000] &#34;GET /products/winter-tea HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.223 - - [21/Dec/2026:09:21:03 +0000] &#34;GET /products/winter-tea HTTP/2.0&#34; 200 2955 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.34 - - [21/Dec/2026:09:21:12 +0000] &#34;GET /build/assets/app-4f1c2a.js HTTP/2.0&#34; 200 21861 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+2001:db8:1e6::5 - - [21/Dec/2026:09:21:19 +0000] &#34;GET / HTTP/2.0&#34; 200 14874 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.150 - - [21/Dec/2026:09:21:39 +0000] &#34;GET /cart HTTP/2.0&#34; 200 1174 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+2001:db8:124::47 - - [21/Dec/2026:09:22:02 +0000] &#34;GET / HTTP/2.0&#34; 200 21450 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+2001:db8:1c4::9d - - [21/Dec/2026:09:22:18 +0000] &#34;GET /checkout HTTP/2.0&#34; 200 16929 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.95 - - [21/Dec/2026:09:22:41 +0000] &#34;GET /api/stock?item=1184 HTTP/2.0&#34; 200 6928 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.113 - - [21/Dec/2026:09:23:00 +0000] &#34;GET /cart HTTP/2.0&#34; 200 28711 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.207 - - [21/Dec/2026:09:23:16 +0000] &#34;GET /products/winter-tea HTTP/2.0&#34; 200 2818 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.7 - - [21/Dec/2026:09:23:28 +0000] &#34;GET /checkout HTTP/2.0&#34; 200 10764 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.150 - - [21/Dec/2026:09:23:57 +0000] &#34;GET /checkout HTTP/2.0&#34; 200 35287 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.61 - - [21/Dec/2026:09:24:13 +0000] &#34;GET /products/winter-tea HTTP/2.0&#34; 200 29259 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.61 - - [21/Dec/2026:09:24:32 +0000] &#34;GET / HTTP/2.0&#34; 200 20491 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+2001:db8:157::46 - - [21/Dec/2026:09:24:46 +0000] &#34;GET / HTTP/2.0&#34; 200 33369 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.210 - - [21/Dec/2026:09:25:01 +0000] &#34;GET /api/stock?item=1184 HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.128 - - [21/Dec/2026:09:25:22 +0000] &#34;GET /api/stock?item=1184 HTTP/2.0&#34; 200 13230 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.145 - - [21/Dec/2026:09:25:33 +0000] &#34;GET /cart HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.193 - - [21/Dec/2026:09:25:43 +0000] &#34;GET /products/winter-tea HTTP/2.0&#34; 200 12271 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.55 - - [21/Dec/2026:09:25:57 +0000] &#34;GET /api/stock?item=1184 HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.38 - - [21/Dec/2026:09:26:20 +0000] &#34;GET /checkout HTTP/2.0&#34; 200 15148 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.154 - - [21/Dec/2026:09:26:29 +0000] &#34;GET /checkout HTTP/2.0&#34; 200 28163 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.33 - - [21/Dec/2026:09:26:38 +0000] &#34;GET / HTTP/2.0&#34; 200 21176 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.71 - - [21/Dec/2026:09:26:45 +0000] &#34;GET /cart HTTP/2.0&#34; 200 35013 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+198.51.100.199 - - [21/Dec/2026:09:27:06 +0000] &#34;GET /products/winter-tea HTTP/2.0&#34; 200 30766 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+198.51.100.151 - - [21/Dec/2026:09:27:23 +0000] &#34;GET / HTTP/2.0&#34; 200 14052 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.159 - - [21/Dec/2026:09:27:41 +0000] &#34;GET /build/assets/app-4f1c2a.js HTTP/2.0&#34; 200 27478 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.44 - - [21/Dec/2026:09:27:51 +0000] &#34;GET /cart HTTP/2.0&#34; 200 2818 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
+2001:db8:170::4 - - [21/Dec/2026:09:28:15 +0000] &#34;GET /products/winter-tea HTTP/2.0&#34; 200 16655 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.3 - - [21/Dec/2026:09:28:32 +0000] &#34;GET / HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.33 - - [21/Dec/2026:09:28:42 +0000] &#34;GET /build/assets/app-4f1c2a.js HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+198.51.100.94 - - [21/Dec/2026:09:28:54 +0000] &#34;GET /cart HTTP/2.0&#34; 304 0 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+2001:db8:1f5::1c - - [21/Dec/2026:09:29:11 +0000] &#34;GET / HTTP/2.0&#34; 200 1037 &#34;-&#34; &#34;Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1&#34;
+</pre>
+
+
+<p class="log-note">40 lines</p>
+    </div>
+    <p class="form-hint mt-3">The newest line is the last one. The server keeps 14 older files in <code>/var/log/simple-panel/sites/shop.example.com</code>, one for each day or 100 MB. The user of this site can read them over <a href="sites-5-ssh.html">SFTP</a>.</p>
+  </div>
+</section>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

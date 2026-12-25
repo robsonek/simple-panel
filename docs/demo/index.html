@@ -1,0 +1,91 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><title>Dashboard · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a aria-current="page" href="index.html">Dashboard</a>
+      <a href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../server.html#the-dashboard" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<h1>Dashboard</h1>
+<div class="alert alert-warning notice" role="status">
+  <div class="notice-text">
+    <strong>The certificate of wiki.example.com ends on 30 Dec 2026, 12:00 UTC</strong>
+    <p class="mb-0 multiline">One from Let&#39;s Encrypt should have been renewed long before that. One that you have uploaded needs a new one from you.</p>
+    
+  </div>
+  <a class="btn" href="sites-6-tls.html">Go to the certificate<span class="visually-hidden">: The certificate of wiki.example.com ends on 30 Dec 2026, 12:00 UTC</span></a>
+</div>
+
+
+
+<section class="card form-card mb-3" aria-labelledby="state-title">
+  <div class="card-body">
+    <h2 id="state-title">This server</h2>
+    <dl class="facts">
+      <div><dt>Sites</dt><dd><a href="sites.html">6 sites</a></dd></div>
+      <div><dt>Load</dt><dd>0.42 now, 0.36 within 5 minutes, 0.31 within 15 minutes, on 4 processors</dd></div>
+      <div><dt>Memory</dt><dd>3.2 GB of 7.8 GB used</dd></div>
+      <div><dt>Disk /</dt><dd>41% used, 61.0 GB of 157.0 GB</dd></div>
+      
+      
+      <div><dt>Last backup</dt><dd><time datetime="2026-12-21T06:03:00Z">21 Dec 2026, 06:03 UTC</time></dd></div>
+      <div><dt>Updates</dt><dd><a href="server.html#updates-title">6 pending</a></dd></div>
+    </dl>
+  </div>
+</section>
+<section class="card form-card" aria-labelledby="jobs-title">
+  <div class="card-body">
+    <h2 id="jobs-title">Last jobs</h2>
+    <ul class="entries">
+      <li><a class="entry-title" href="jobs-32.html">Restart the PHP of shop.example.com</a> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span><p class="mb-0"><time datetime="2026-12-21T09:17:00Z">21 Dec 2026, 09:17 UTC</time>, support</p></li>
+      <li><a class="entry-title" href="jobs-31.html">Check the certificate of app.example.com</a> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span><p class="mb-0"><time datetime="2026-12-18T08:06:00Z">18 Dec 2026, 08:06 UTC</time>, support</p></li>
+      <li><a class="entry-title" href="jobs-30.html">Check the certificate of app.example.com</a> <span class="status status-red"><span class="status-dot" aria-hidden="true"></span>Failed</span><p class="mb-0"><time datetime="2026-12-17T13:58:00Z">17 Dec 2026, 13:58 UTC</time>, support</p></li>
+      <li><a class="entry-title" href="jobs-29.html">Create app.example.com</a> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span><p class="mb-0"><time datetime="2026-12-17T13:52:00Z">17 Dec 2026, 13:52 UTC</time>, support</p></li>
+      <li><a class="entry-title" href="jobs-28.html">Open port 8025/tcp to 198.51.100.0/24</a> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span><p class="mb-0"><time datetime="2026-12-17T13:40:00Z">17 Dec 2026, 13:40 UTC</time>, support</p></li>
+      </ul>
+    <p class="mb-0"><a href="jobs.html">All jobs</a></p>
+  </div>
+</section>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

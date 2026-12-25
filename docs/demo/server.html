@@ -1,0 +1,332 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Server · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a aria-current="page" href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../server.html" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<h1>Server</h1>
+
+
+
+
+<section class="card form-card mb-3" aria-labelledby="state-title">
+  <div class="card-body">
+    <h2 id="state-title">State</h2>
+    
+    <dl class="facts mb-3">
+      <div><dt>Load</dt><dd>0.42 now, 0.36 within 5 minutes, 0.31 within 15 minutes, on 4 processors</dd></div>
+      <div><dt>Memory</dt><dd>3.2 GB of 7.8 GB used</dd></div>
+      <div><dt>Disk /</dt><dd>41% used, 61.0 GB of 157.0 GB</dd></div>
+      
+      
+      <div><dt>Running since</dt><dd><time datetime="2026-11-27T04:02:00Z">27 Nov 2026, 04:02 UTC</time> (24 days)</dd></div>
+    </dl>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+      
+      <p>A restart takes a minute or two, in which neither the sites nor this panel can be reached. Before it begins, the panel asks for a code.</p>
+      <button class="btn">Restart the server</button>
+    </form>
+  </div>
+</section>
+
+<section class="card form-card mb-3" aria-labelledby="services-title">
+  <div class="card-body">
+    <h2 id="services-title">Services</h2>
+    <p>Before a restart, the panel tests whether the service can start again with its present files. SSH and the firewall are not here: a mistake with them would lock you out.</p>
+    <ul class="entries">
+      <li>
+        <strong class="entry-title">nginx</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span>
+        <p class="mb-0">Since <time datetime="2026-12-09T06:24:00Z">9 Dec 2026, 06:24 UTC</time></p>
+        
+        
+        
+        <p class="mb-0">All sites and this panel cannot be reached for a moment, and downloads that are running are cut off.</p>
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Restart<span class="visually-hidden"> nginx</span></button>
+          </form>
+        </div>
+      </li>
+      <li>
+        <strong class="entry-title">MariaDB</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span>
+        <p class="mb-0">Since <time datetime="2026-12-15T07:35:00Z">15 Dec 2026, 07:35 UTC</time></p>
+        
+        
+        
+        <p class="mb-0">All databases are gone for some seconds, on a busy server for longer. Until then, sites that need one show errors.</p>
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Restart<span class="visually-hidden"> MariaDB</span></button>
+          </form>
+        </div>
+      </li>
+      <li>
+        <strong class="entry-title">fail2ban</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span>
+        <p class="mb-0">Since <time datetime="2026-11-27T04:02:00Z">27 Nov 2026, 04:02 UTC</time></p>
+        
+        
+        
+        <p class="mb-0">Sites are not affected. Addresses that are blocked stay blocked.</p>
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Restart<span class="visually-hidden"> fail2ban</span></button>
+          </form>
+        </div>
+      </li>
+      <li>
+        <strong class="entry-title">cron</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span>
+        <p class="mb-0">Since <time datetime="2026-11-27T04:02:00Z">27 Nov 2026, 04:02 UTC</time></p>
+        
+        
+        
+        <p class="mb-0">Sites are not affected. Jobs that are running go on, and one that is due in this moment may be left out.</p>
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Restart<span class="visually-hidden"> cron</span></button>
+          </form>
+        </div>
+      </li>
+      <li>
+        <strong class="entry-title">PHP of blog.example.com</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span>
+        <p class="mb-0">Since <time datetime="2026-12-12T06:31:00Z">12 Dec 2026, 06:31 UTC</time></p>
+        
+        
+        
+        <p class="mb-0">Requests that this site is answering are cut off.</p>
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Restart<span class="visually-hidden"> PHP of blog.example.com</span></button>
+          </form>
+        </div>
+      </li>
+      <li>
+        <strong class="entry-title">PHP of shop.example.com</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span>
+        <p class="mb-0">Since <time datetime="2026-12-21T09:17:00Z">21 Dec 2026, 09:17 UTC</time></p>
+        
+        
+        
+        <p class="mb-0">Requests that this site is answering are cut off.</p>
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Restart<span class="visually-hidden"> PHP of shop.example.com</span></button>
+          </form>
+        </div>
+      </li>
+      <li>
+        <strong class="entry-title">PHP of wiki.example.com</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span>
+        <p class="mb-0">Since <time datetime="2026-12-12T06:31:00Z">12 Dec 2026, 06:31 UTC</time></p>
+        
+        
+        
+        <p class="mb-0">Requests that this site is answering are cut off.</p>
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Restart<span class="visually-hidden"> PHP of wiki.example.com</span></button>
+          </form>
+        </div>
+      </li>
+      </ul>
+  </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="updates-title">
+  <div class="card-body">
+    <h2 id="updates-title">Pending updates</h2>
+    
+    
+    <p>The server last looked for updates at <time datetime="2026-12-21T06:12:00Z">21 Dec 2026, 06:12 UTC</time>. It does that every 6 hours, and before an installation.</p>
+    <form class="mb-3" method="get" action="nothing.html" data-demo="" novalidate=""><button class="btn">Look for updates now</button></form>
+    <ul class="entries">
+      <li>
+        <strong class="entry-title">Debian (security)</strong>
+        <ul class="drift"><li>libssl3t64: 3.5.4-1~deb13u1 → 3.5.4-1~deb13u2</li><li>openssl: 3.5.4-1~deb13u1 → 3.5.4-1~deb13u2</li></ul>
+        
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Install now<span class="visually-hidden">: Debian (security)</span></button>
+          </form>
+        </div>
+      </li>
+      <li>
+        <strong class="entry-title">nginx</strong>
+        <ul class="drift"><li>nginx: 1.29.4-1~trixie → 1.29.5-1~trixie</li></ul>
+        <p class="mt-2 mb-0">All sites and this panel cannot be reached for a moment, and downloads that are running are cut off.</p>
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Install now<span class="visually-hidden">: nginx</span></button>
+          </form>
+        </div>
+      </li>
+      <li>
+        <strong class="entry-title">PHP</strong>
+        <ul class="drift"><li>php8.4-cli: 8.4.15-1+0~20261120.42+debian13~1.gbp1a2b3c → 8.4.16-1+0~20261218.43+debian13~1.gbp4d5e6f</li><li>php8.4-common: 8.4.15-1+0~20261120.42+debian13~1.gbp1a2b3c → 8.4.16-1+0~20261218.43+debian13~1.gbp4d5e6f</li><li>php8.4-fpm: 8.4.15-1+0~20261120.42+debian13~1.gbp1a2b3c → 8.4.16-1+0~20261218.43+debian13~1.gbp4d5e6f</li></ul>
+        <p class="mt-2 mb-0">The PHP of the sites is restarted afterwards, which cuts off the requests that it is answering.</p>
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Install now<span class="visually-hidden">: PHP</span></button>
+          </form>
+        </div>
+      </li>
+      </ul>
+    
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+      
+      
+      <button class="btn btn-primary">Install all updates</button>
+    </form>
+    
+    <p class="mt-3">Your own changes to configuration files stay, and nothing is ever removed. Services that use a replaced file are restarted by themselves shortly afterwards. If one cannot be restarted, the list of services says why, and the server tries it again.</p>
+    <p>The last installation from here began at <time datetime="2026-12-15T07:35:00Z">15 Dec 2026, 07:35 UTC</time> and succeeded: mariadb-server 1:11.8.5+maria~deb13.</p>
+  </div>
+</section>
+<section class="card form-card mb-3" aria-labelledby="automatic-title">
+  <div class="card-body">
+    <h2 id="automatic-title">Automatic updates</h2>
+    
+    <p>Where it says Automatic, the server installs updates every day by itself. If you want to choose the moment, for example because MariaDB stops for some seconds, turn off the automatic updates of that source. Security updates wait then as well, until somebody installs them on this page.</p>
+    <ul class="entries">
+      <li>
+        <strong class="entry-title">Security updates of Debian</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Automatic</span>
+        <p class="mb-0">They are always installed by themselves. The panel has no way to turn that off.</p>
+      </li>
+      <li>
+        <strong class="entry-title">nginx</strong>
+        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Automatic</span>
+        <p class="mb-0">From nginx.org</p>
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Turn off automatic updates<span class="visually-hidden">: nginx</span></button>
+          </form>
+        </div>
+      </li>
+      <li>
+        <strong class="entry-title">PHP</strong>
+        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Automatic</span>
+        <p class="mb-0">From packages.sury.org</p>
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Turn off automatic updates<span class="visually-hidden">: PHP</span></button>
+          </form>
+        </div>
+      </li>
+      <li>
+        <strong class="entry-title">MariaDB</strong>
+        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Automatic</span>
+        <p class="mb-0">From dlm.mariadb.com</p>
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Turn off automatic updates<span class="visually-hidden">: MariaDB</span></button>
+          </form>
+        </div>
+      </li>
+      <li>
+        <strong class="entry-title">This panel</strong>
+        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Automatic</span>
+        <p class="mb-0">From robsonek.github.io</p>
+        <div class="entry-actions">
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            
+            
+            <button class="btn">Turn off automatic updates<span class="visually-hidden">: this panel</span></button>
+          </form>
+        </div>
+      </li>
+      </ul>
+    
+    
+  </div>
+</section>
+
+<section class="card form-card mb-3" aria-labelledby="email-title">
+  <div class="card-body">
+    <h2 id="email-title">Let&#39;s Encrypt</h2>
+    
+    <p>Let&#39;s Encrypt can write to this address about the certificates of this server. It is that of the whole server, not of one site.</p>
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+      <div class="mb-3">
+  <label class="form-label" for="email">E-mail address</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="hostmaster@example.com" id="email" autocomplete="email" maxlength="254" required=""/>
+  
+  
+</div>
+      <button class="btn">Change the address</button>
+    </form>
+  </div>
+</section>
+<section class="card form-card" aria-labelledby="audit-title">
+  <div class="card-body">
+    <h2 id="audit-title">Audit log</h2>
+    <p>Who has done what, from where and with which result, in the panel and with its commands on the server. Nobody can change it here.</p>
+    <a class="btn" href="server-audit.html">Show the audit log</a>
+  </div>
+</section>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

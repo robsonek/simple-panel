@@ -1,0 +1,146 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Firewall · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a aria-current="page" href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../firewall.html" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<h1>Firewall</h1>
+
+
+
+
+
+<section class="card form-card mb-3" aria-labelledby="own-title">
+  <div class="card-body">
+    <h2 id="own-title">Your ports</h2>
+    <p class="mb-0">Ports that you have opened for programs of your own.</p>
+  </div>
+  <ul class="entries">
+    <li>
+      <strong class="entry-title">9100/tcp</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span>
+      <p class="mb-0">Monitoring</p>
+      <p class="mb-0">This rule lets in only 198.51.100.24. node_exporter listens on this port.</p>
+      
+      
+      
+      
+      <div class="entry-actions">
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          
+          <button class="btn btn-sm">Delete<span class="visually-hidden">: port 9100/tcp for 198.51.100.24</span></button>
+        </form>
+      </div>
+    </li>
+    <li>
+      <strong class="entry-title">8025/tcp</strong> <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span>
+      <p class="mb-0">Test mail of the app, only for the office</p>
+      <p class="mb-0">This rule lets in only 198.51.100.0/24. mailpit listens on this port.</p>
+      
+      
+      
+      
+      <div class="entry-actions">
+        <form method="get" action="nothing.html" data-demo="" novalidate="">
+          
+          <button class="btn btn-sm">Delete<span class="visually-hidden">: port 8025/tcp for 198.51.100.0/24</span></button>
+        </form>
+      </div>
+    </li>
+    </ul>
+</section>
+
+
+<form class="card form-card mb-3" method="get" action="nothing.html" data-demo="" novalidate="">
+  
+  <section class="card-body">
+    <h2>Open a port</h2>
+    <p>Websites need nothing here, and neither do databases that you reach over SSH. You confirm the next step with a code.</p>
+    <div class="mb-3">
+  <label class="form-label" for="port">Port</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" inputmode="numeric" id="port" autocomplete="off" maxlength="5" required=""/>
+  
+  
+</div>
+    <div class="mb-3">
+  <label class="form-label" for="proto">Protocol</label>
+  <select class="form-select" id="proto" required="" aria-describedby="proto-hint">
+    <option value="tcp" selected="">TCP</option>
+    <option value="udp">UDP</option>
+    </select>
+  
+  <p class="form-hint" id="proto-hint">Most programs use TCP.</p>
+</div>
+    <div class="mb-3">
+  <label class="form-label" for="source">Only for (optional)</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="source" autocomplete="off" aria-describedby="source-hint"/>
+  
+  <p class="form-hint" id="source-hint">An address or range such as 192.0.2.7 or 2001:db8::/32. If this is empty, everybody on the internet can connect.</p>
+</div>
+    <div class="mb-3">
+  <label class="form-label" for="note">Note (optional)</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="note" autocomplete="off" maxlength="100" aria-describedby="note-hint"/>
+  
+  <p class="form-hint" id="note-hint">What the port is for.</p>
+</div>
+    <div><button class="btn btn-primary">Continue</button></div>
+  </section>
+</form>
+<section class="card form-card mb-3" aria-labelledby="fixed-title">
+  <div class="card-body">
+    <h2 id="fixed-title">Ports of the server</h2>
+    <p>The server and the panel need these. The panel cannot close them.</p>
+    <dl class="facts">
+      <div><dt>22/tcp</dt><dd>SSH <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span></dd></div>
+      <div><dt>80/tcp</dt><dd>Websites <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span></dd></div>
+      <div><dt>443/tcp</dt><dd>Websites <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span></dd></div>
+      <div><dt>443/udp</dt><dd>Websites with HTTP/3 <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span></dd></div>
+      <div><dt>8443/tcp</dt><dd>The panel <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Open</span></dd></div>
+      </dl>
+  </div>
+</section>
+
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

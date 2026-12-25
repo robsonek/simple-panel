@@ -1,0 +1,752 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>shop.example.com · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a aria-current="page" href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../backups.html#restoring-a-site" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<p class="back"><a href="sites.html">All sites</a></p>
+<div class="page-head">
+  <h1>shop.example.com</h1>
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Active</span>
+</div>
+<nav class="tabs" aria-label="Pages of this site">
+  <a href="sites-5.html">Overview</a>
+  <a href="sites-5-settings.html">Settings</a>
+  <a href="sites-5-php.html">PHP</a>
+  <a href="sites-5-tls.html">Certificate</a>
+  <a href="sites-5-access.html">Access</a>
+  <a href="sites-5-databases.html">Databases</a>
+  <a href="sites-5-cron.html">Cron</a>
+  <a href="sites-5-ssh.html">SSH</a>
+  <a aria-current="page" href="sites-5-backups.html">Backups</a>
+  <a href="sites-5-logs.html">Logs</a>
+  </nav>
+
+
+
+
+
+
+
+
+
+<section class="card form-card mb-3" aria-labelledby="list-title">
+  <div class="card-body">
+    <h2 id="list-title">Backups</h2>
+    <p>Each one has the files, the databases and the settings of the site, unless its remark says otherwise. It is kept for 30 days. All sites are backed up together, see <a href="backups.html">Backups</a>.</p>
+    
+    <form method="get" action="nothing.html" data-demo="" novalidate="">
+      <fieldset>
+        
+        <button class="btn">Back up now</button>
+      </fieldset>
+    </form>
+  </div>
+  <table class="table table-vcenter card-table list-table backup-table">
+  <thead><tr><th>Time</th><th>ID</th><th>Place</th><th>Size</th><th>Remark</th></tr></thead>
+  <tbody>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-21T06:02:09Z">21 Dec 2026, 06:02 UTC</time></td>
+      <td><code>c9fe0e10</code></td>
+      <td>Remote</td>
+      <td>486.7 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-21T06:00:41Z">21 Dec 2026, 06:00 UTC</time></td>
+      <td><code>27352640</code></td>
+      <td>On this server</td>
+      <td>486.7 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-21T00:02:09Z">21 Dec 2026, 00:02 UTC</time></td>
+      <td><code>f8efa1c3</code></td>
+      <td>Remote</td>
+      <td>486.5 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-21T00:00:41Z">21 Dec 2026, 00:00 UTC</time></td>
+      <td><code>bdb530cf</code></td>
+      <td>On this server</td>
+      <td>486.5 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-20T18:02:09Z">20 Dec 2026, 18:02 UTC</time></td>
+      <td><code>c76e87d0</code></td>
+      <td>Remote</td>
+      <td>486.4 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-20T18:00:41Z">20 Dec 2026, 18:00 UTC</time></td>
+      <td><code>f7bc6834</code></td>
+      <td>On this server</td>
+      <td>486.4 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-20T12:02:09Z">20 Dec 2026, 12:02 UTC</time></td>
+      <td><code>47fca018</code></td>
+      <td>Remote</td>
+      <td>486.2 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-20T12:00:41Z">20 Dec 2026, 12:00 UTC</time></td>
+      <td><code>2ff09aee</code></td>
+      <td>On this server</td>
+      <td>486.2 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-20T06:02:09Z">20 Dec 2026, 06:02 UTC</time></td>
+      <td><code>764921ad</code></td>
+      <td>Remote</td>
+      <td>486.1 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-20T06:00:41Z">20 Dec 2026, 06:00 UTC</time></td>
+      <td><code>8ce3dcdb</code></td>
+      <td>On this server</td>
+      <td>486.1 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-20T00:02:09Z">20 Dec 2026, 00:02 UTC</time></td>
+      <td><code>6b515299</code></td>
+      <td>Remote</td>
+      <td>485.9 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-20T00:00:41Z">20 Dec 2026, 00:00 UTC</time></td>
+      <td><code>21737565</code></td>
+      <td>On this server</td>
+      <td>485.9 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-19T18:02:09Z">19 Dec 2026, 18:02 UTC</time></td>
+      <td><code>5ed7188d</code></td>
+      <td>Remote</td>
+      <td>485.8 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-19T18:00:41Z">19 Dec 2026, 18:00 UTC</time></td>
+      <td><code>9a37c895</code></td>
+      <td>On this server</td>
+      <td>485.8 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-19T12:02:09Z">19 Dec 2026, 12:02 UTC</time></td>
+      <td><code>621cca43</code></td>
+      <td>Remote</td>
+      <td>485.7 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-19T12:00:41Z">19 Dec 2026, 12:00 UTC</time></td>
+      <td><code>ed53a167</code></td>
+      <td>On this server</td>
+      <td>485.7 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-19T06:02:09Z">19 Dec 2026, 06:02 UTC</time></td>
+      <td><code>172e6f80</code></td>
+      <td>Remote</td>
+      <td>485.5 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-19T06:00:41Z">19 Dec 2026, 06:00 UTC</time></td>
+      <td><code>f8e60f40</code></td>
+      <td>On this server</td>
+      <td>485.5 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-19T00:02:09Z">19 Dec 2026, 00:02 UTC</time></td>
+      <td><code>312dbbe1</code></td>
+      <td>Remote</td>
+      <td>485.4 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-19T00:00:41Z">19 Dec 2026, 00:00 UTC</time></td>
+      <td><code>23f40730</code></td>
+      <td>On this server</td>
+      <td>485.4 MB</td>
+      <td></td>
+    </tr>
+    </tbody>
+</table>
+  <details class="more-rows">
+    <summary>58 older backups</summary>
+    <table class="table table-vcenter card-table list-table backup-table">
+  <thead><tr><th>Time</th><th>ID</th><th>Place</th><th>Size</th><th>Remark</th></tr></thead>
+  <tbody>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-18T18:02:09Z">18 Dec 2026, 18:02 UTC</time></td>
+      <td><code>576538db</code></td>
+      <td>Remote</td>
+      <td>485.2 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-18T18:00:41Z">18 Dec 2026, 18:00 UTC</time></td>
+      <td><code>0fec2bb9</code></td>
+      <td>On this server</td>
+      <td>485.2 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-18T12:02:09Z">18 Dec 2026, 12:02 UTC</time></td>
+      <td><code>9bbedefe</code></td>
+      <td>Remote</td>
+      <td>485.1 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-18T12:00:41Z">18 Dec 2026, 12:00 UTC</time></td>
+      <td><code>868ac79c</code></td>
+      <td>On this server</td>
+      <td>485.1 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-18T00:02:09Z">18 Dec 2026, 00:02 UTC</time></td>
+      <td><code>12d3d022</code></td>
+      <td>Remote</td>
+      <td>484.8 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-18T00:00:41Z">18 Dec 2026, 00:00 UTC</time></td>
+      <td><code>2b98c6e6</code></td>
+      <td>On this server</td>
+      <td>484.8 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-17T00:02:09Z">17 Dec 2026, 00:02 UTC</time></td>
+      <td><code>750b9448</code></td>
+      <td>Remote</td>
+      <td>484.2 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-17T00:00:41Z">17 Dec 2026, 00:00 UTC</time></td>
+      <td><code>89d8d046</code></td>
+      <td>On this server</td>
+      <td>484.2 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-16T00:02:09Z">16 Dec 2026, 00:02 UTC</time></td>
+      <td><code>44c21799</code></td>
+      <td>Remote</td>
+      <td>483.6 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-16T00:00:41Z">16 Dec 2026, 00:00 UTC</time></td>
+      <td><code>b356d33e</code></td>
+      <td>On this server</td>
+      <td>483.6 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-15T00:02:09Z">15 Dec 2026, 00:02 UTC</time></td>
+      <td><code>aa525321</code></td>
+      <td>Remote</td>
+      <td>483.1 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-15T00:00:41Z">15 Dec 2026, 00:00 UTC</time></td>
+      <td><code>1a9569a1</code></td>
+      <td>On this server</td>
+      <td>483.1 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-14T00:02:09Z">14 Dec 2026, 00:02 UTC</time></td>
+      <td><code>a8439d6f</code></td>
+      <td>Remote</td>
+      <td>482.5 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-14T00:00:41Z">14 Dec 2026, 00:00 UTC</time></td>
+      <td><code>b0216743</code></td>
+      <td>On this server</td>
+      <td>482.5 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-13T00:02:09Z">13 Dec 2026, 00:02 UTC</time></td>
+      <td><code>94d95a22</code></td>
+      <td>Remote</td>
+      <td>481.9 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-13T00:00:41Z">13 Dec 2026, 00:00 UTC</time></td>
+      <td><code>f633fa0a</code></td>
+      <td>On this server</td>
+      <td>481.9 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-12T00:02:09Z">12 Dec 2026, 00:02 UTC</time></td>
+      <td><code>9ebf291c</code></td>
+      <td>Remote</td>
+      <td>481.3 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-12T00:00:41Z">12 Dec 2026, 00:00 UTC</time></td>
+      <td><code>0de83b8a</code></td>
+      <td>On this server</td>
+      <td>481.3 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-11T00:02:09Z">11 Dec 2026, 00:02 UTC</time></td>
+      <td><code>9b12ee28</code></td>
+      <td>Remote</td>
+      <td>480.7 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-11T00:00:41Z">11 Dec 2026, 00:00 UTC</time></td>
+      <td><code>155e5928</code></td>
+      <td>On this server</td>
+      <td>480.7 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-10T00:02:09Z">10 Dec 2026, 00:02 UTC</time></td>
+      <td><code>ed78a4f5</code></td>
+      <td>Remote</td>
+      <td>480.2 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-10T00:00:41Z">10 Dec 2026, 00:00 UTC</time></td>
+      <td><code>9367043c</code></td>
+      <td>On this server</td>
+      <td>480.2 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-09T00:02:09Z">9 Dec 2026, 00:02 UTC</time></td>
+      <td><code>a7ca2e77</code></td>
+      <td>Remote</td>
+      <td>479.6 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-09T00:00:41Z">9 Dec 2026, 00:00 UTC</time></td>
+      <td><code>03b86c03</code></td>
+      <td>On this server</td>
+      <td>479.6 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-08T00:02:09Z">8 Dec 2026, 00:02 UTC</time></td>
+      <td><code>f470940d</code></td>
+      <td>Remote</td>
+      <td>479.0 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-08T00:00:41Z">8 Dec 2026, 00:00 UTC</time></td>
+      <td><code>31919fca</code></td>
+      <td>On this server</td>
+      <td>479.0 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-07T00:02:09Z">7 Dec 2026, 00:02 UTC</time></td>
+      <td><code>687239f6</code></td>
+      <td>Remote</td>
+      <td>478.4 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-07T00:00:41Z">7 Dec 2026, 00:00 UTC</time></td>
+      <td><code>7ce1495b</code></td>
+      <td>On this server</td>
+      <td>478.4 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-06T00:02:09Z">6 Dec 2026, 00:02 UTC</time></td>
+      <td><code>38f1e631</code></td>
+      <td>Remote</td>
+      <td>477.9 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-06T00:00:41Z">6 Dec 2026, 00:00 UTC</time></td>
+      <td><code>940103ec</code></td>
+      <td>On this server</td>
+      <td>477.9 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-05T00:02:09Z">5 Dec 2026, 00:02 UTC</time></td>
+      <td><code>406e7761</code></td>
+      <td>Remote</td>
+      <td>477.3 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-05T00:00:41Z">5 Dec 2026, 00:00 UTC</time></td>
+      <td><code>e6c45114</code></td>
+      <td>On this server</td>
+      <td>477.3 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-04T00:02:09Z">4 Dec 2026, 00:02 UTC</time></td>
+      <td><code>f2fbb473</code></td>
+      <td>Remote</td>
+      <td>476.7 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-04T00:00:41Z">4 Dec 2026, 00:00 UTC</time></td>
+      <td><code>5cd93cc9</code></td>
+      <td>On this server</td>
+      <td>476.7 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-03T00:02:09Z">3 Dec 2026, 00:02 UTC</time></td>
+      <td><code>8b311548</code></td>
+      <td>Remote</td>
+      <td>476.1 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-03T00:00:41Z">3 Dec 2026, 00:00 UTC</time></td>
+      <td><code>dabda18c</code></td>
+      <td>On this server</td>
+      <td>476.1 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-02T00:02:09Z">2 Dec 2026, 00:02 UTC</time></td>
+      <td><code>0ceaafba</code></td>
+      <td>Remote</td>
+      <td>475.6 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-02T00:00:41Z">2 Dec 2026, 00:00 UTC</time></td>
+      <td><code>4e36c4ec</code></td>
+      <td>On this server</td>
+      <td>475.6 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-01T00:02:09Z">1 Dec 2026, 00:02 UTC</time></td>
+      <td><code>3663ade8</code></td>
+      <td>Remote</td>
+      <td>475.0 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-12-01T00:00:41Z">1 Dec 2026, 00:00 UTC</time></td>
+      <td><code>911114aa</code></td>
+      <td>On this server</td>
+      <td>475.0 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-30T00:02:09Z">30 Nov 2026, 00:02 UTC</time></td>
+      <td><code>d7914b82</code></td>
+      <td>Remote</td>
+      <td>474.4 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-30T00:00:41Z">30 Nov 2026, 00:00 UTC</time></td>
+      <td><code>55d35b43</code></td>
+      <td>On this server</td>
+      <td>474.4 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-29T00:02:09Z">29 Nov 2026, 00:02 UTC</time></td>
+      <td><code>b63d8bea</code></td>
+      <td>Remote</td>
+      <td>473.8 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-29T00:00:41Z">29 Nov 2026, 00:00 UTC</time></td>
+      <td><code>6039c4a3</code></td>
+      <td>On this server</td>
+      <td>473.8 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-28T00:02:09Z">28 Nov 2026, 00:02 UTC</time></td>
+      <td><code>46ad78c3</code></td>
+      <td>Remote</td>
+      <td>473.3 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-28T00:00:41Z">28 Nov 2026, 00:00 UTC</time></td>
+      <td><code>31f4e2a6</code></td>
+      <td>On this server</td>
+      <td>473.2 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-27T00:02:09Z">27 Nov 2026, 00:02 UTC</time></td>
+      <td><code>d79d47e0</code></td>
+      <td>Remote</td>
+      <td>472.7 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-27T00:00:41Z">27 Nov 2026, 00:00 UTC</time></td>
+      <td><code>9beb3416</code></td>
+      <td>On this server</td>
+      <td>472.7 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-26T00:02:09Z">26 Nov 2026, 00:02 UTC</time></td>
+      <td><code>42198489</code></td>
+      <td>Remote</td>
+      <td>472.1 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-26T00:00:41Z">26 Nov 2026, 00:00 UTC</time></td>
+      <td><code>fd9436bc</code></td>
+      <td>On this server</td>
+      <td>472.1 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-25T00:02:09Z">25 Nov 2026, 00:02 UTC</time></td>
+      <td><code>d9f8a04b</code></td>
+      <td>Remote</td>
+      <td>471.5 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-25T00:00:41Z">25 Nov 2026, 00:00 UTC</time></td>
+      <td><code>56d60d04</code></td>
+      <td>On this server</td>
+      <td>471.5 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-24T00:02:09Z">24 Nov 2026, 00:02 UTC</time></td>
+      <td><code>296feff9</code></td>
+      <td>Remote</td>
+      <td>470.9 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-24T00:00:41Z">24 Nov 2026, 00:00 UTC</time></td>
+      <td><code>a06f7a36</code></td>
+      <td>On this server</td>
+      <td>470.9 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-23T00:02:09Z">23 Nov 2026, 00:02 UTC</time></td>
+      <td><code>07e617f1</code></td>
+      <td>Remote</td>
+      <td>470.4 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-23T00:00:41Z">23 Nov 2026, 00:00 UTC</time></td>
+      <td><code>ebe70caf</code></td>
+      <td>On this server</td>
+      <td>470.4 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-22T00:02:09Z">22 Nov 2026, 00:02 UTC</time></td>
+      <td><code>e9524b1c</code></td>
+      <td>Remote</td>
+      <td>469.8 MB</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td class="list-title"><time datetime="2026-11-22T00:00:41Z">22 Nov 2026, 00:00 UTC</time></td>
+      <td><code>a7d45fa1</code></td>
+      <td>On this server</td>
+      <td>469.8 MB</td>
+      <td></td>
+    </tr>
+    </tbody>
+</table>
+  </details>
+</section>
+<form class="card form-card" id="restore" method="get" action="nothing.html" data-demo="" novalidate="">
+<fieldset>
+  
+  <section class="card-body">
+    <h2>Restore</h2>
+    <p>This replaces the present state of the site. A backup of that is made first, so you can go back.</p>
+    
+    <div class="mb-3">
+  <label class="form-label" for="backup">Backup</label>
+  <select class="form-select" id="backup" required="">
+    <option value="remote c9fe0e10520f6efae2db40b14c549ebae8a460f54fc33c5f137197d495061015" selected="">21 Dec 2026, 06:02:09 UTC, remote, ID c9fe0e10</option>
+    <option value="local 27352640f0f50241768c7f60e5f67c57bbbbb7b393d9229c78a80a328493a9f4">21 Dec 2026, 06:00:41 UTC, on this server, ID 27352640</option>
+    <option value="remote f8efa1c32aedd9ee1241235d3a3a2e13130bbbf572a3381072d21a0b8c3c43c1">21 Dec 2026, 00:02:09 UTC, remote, ID f8efa1c3</option>
+    <option value="local bdb530cf741b54636e6fdd72b5e00fdd8a93a09124beb1db4d695afe76e7f8c7">21 Dec 2026, 00:00:41 UTC, on this server, ID bdb530cf</option>
+    <option value="remote c76e87d0f8fefdd4ac285c4fda003b959c5709a84774043a0901187161d3ac2a">20 Dec 2026, 18:02:09 UTC, remote, ID c76e87d0</option>
+    <option value="local f7bc6834931f99d380dde842819d57b91f27e77f6afe79d6b3141bba9306d90e">20 Dec 2026, 18:00:41 UTC, on this server, ID f7bc6834</option>
+    <option value="remote 47fca01827c766dec59ea2e24e14ab1637d3cda202b0652e0c72c4bf00fd267b">20 Dec 2026, 12:02:09 UTC, remote, ID 47fca018</option>
+    <option value="local 2ff09aeeacd7b9515311aa9413bd568577a1dc55e2c1526db83a9b6c7a425957">20 Dec 2026, 12:00:41 UTC, on this server, ID 2ff09aee</option>
+    <option value="remote 764921adc0d8e5ec7c59daf02443cf7cdf6daaaba3e9c194a5900259c321bd5a">20 Dec 2026, 06:02:09 UTC, remote, ID 764921ad</option>
+    <option value="local 8ce3dcdba523730ef16b9fbc5c3d251345fdf4a0cec382dbd568e0a553854caa">20 Dec 2026, 06:00:41 UTC, on this server, ID 8ce3dcdb</option>
+    <option value="remote 6b51529940dc520b408279f919d6c75e7db24d8d420550f6bb5a63064275ec21">20 Dec 2026, 00:02:09 UTC, remote, ID 6b515299</option>
+    <option value="local 21737565560c4fcb47fd0e080735ce192faa388f41f2d67dcfec71c9253874cf">20 Dec 2026, 00:00:41 UTC, on this server, ID 21737565</option>
+    <option value="remote 5ed7188d558f3ad22826ea512574f7c040a7f24716015a65445c34d74b6bd64e">19 Dec 2026, 18:02:09 UTC, remote, ID 5ed7188d</option>
+    <option value="local 9a37c8958bd2b633a0bd7af4921978e666ecfa87c37caec81c5e35457d31e6d1">19 Dec 2026, 18:00:41 UTC, on this server, ID 9a37c895</option>
+    <option value="remote 621cca433c9b141dbf40eb7ff4ed5bea13742ad5fba83905af638746f19b4dce">19 Dec 2026, 12:02:09 UTC, remote, ID 621cca43</option>
+    <option value="local ed53a167d8c18daad715e62e25823e00174f1b397b02bb2aa698e81ed14b136b">19 Dec 2026, 12:00:41 UTC, on this server, ID ed53a167</option>
+    <option value="remote 172e6f80e8d75c51504245e42c87cc5cb0c561b02a25576c5a38775fcbb8b5f3">19 Dec 2026, 06:02:09 UTC, remote, ID 172e6f80</option>
+    <option value="local f8e60f4079c8c3c09929e08d65da788cc15dc6b2b481f7aa463c9bb37bf85475">19 Dec 2026, 06:00:41 UTC, on this server, ID f8e60f40</option>
+    <option value="remote 312dbbe1391c77a97daf3c4832aa06b73a4ee69f4d87d076062e5c5b92bdadfe">19 Dec 2026, 00:02:09 UTC, remote, ID 312dbbe1</option>
+    <option value="local 23f4073048781b9c87c79b503e8e146b449c3d418cf7c88fbde6117e6cdd7e77">19 Dec 2026, 00:00:41 UTC, on this server, ID 23f40730</option>
+    <option value="remote 576538db7ce8510b2a8c28b156df7494b056539f5bfc2b9c37ebe71ebef1b745">18 Dec 2026, 18:02:09 UTC, remote, ID 576538db</option>
+    <option value="local 0fec2bb94f84f638f09cc35ce1aa720c5c6b4c6e65823f4827c4742d563b0032">18 Dec 2026, 18:00:41 UTC, on this server, ID 0fec2bb9</option>
+    <option value="remote 9bbedefed15e6e3fc15db0aa291926c618d2a9f6f562b1c14d3893da88498c38">18 Dec 2026, 12:02:09 UTC, remote, ID 9bbedefe</option>
+    <option value="local 868ac79ce00f9fef333e13dea7051b1a935ce05dcd0b5b568de5e880480b9940">18 Dec 2026, 12:00:41 UTC, on this server, ID 868ac79c</option>
+    <option value="remote 12d3d022e1cfcf41e7df3c7a6b91a2197406d34672e4d5f8625dcb6804cc6796">18 Dec 2026, 00:02:09 UTC, remote, ID 12d3d022</option>
+    <option value="local 2b98c6e6ac0425594aa90ba056db6fdd351ce80c54ca57bf10c599f234034978">18 Dec 2026, 00:00:41 UTC, on this server, ID 2b98c6e6</option>
+    <option value="remote 750b94480d7bae05e951b54a04dcdfd1a30fad99377bb658b8e499d7e4dd1549">17 Dec 2026, 00:02:09 UTC, remote, ID 750b9448</option>
+    <option value="local 89d8d046d1ec51da8c4cee3f40370cb935c7d14a6466010812d38c3f69be5fb3">17 Dec 2026, 00:00:41 UTC, on this server, ID 89d8d046</option>
+    <option value="remote 44c2179975982079eb5f9a64d4cfed5592725bd04c25098c8a14f7313bba2f5a">16 Dec 2026, 00:02:09 UTC, remote, ID 44c21799</option>
+    <option value="local b356d33e23a6e603f2b640021158beb893ddb0c76b4a666fa93ccf0f3b9396d6">16 Dec 2026, 00:00:41 UTC, on this server, ID b356d33e</option>
+    <option value="remote aa52532194bed76ccfe484bae324ae7d0eae227a5491e4459666ebdf09d39ba1">15 Dec 2026, 00:02:09 UTC, remote, ID aa525321</option>
+    <option value="local 1a9569a17cc4288620808752c86d8e268c8db6608e2a45a7b956fdc898955ff7">15 Dec 2026, 00:00:41 UTC, on this server, ID 1a9569a1</option>
+    <option value="remote a8439d6f9d36fd808716df39f9a5377822fa73c561664c8f03ee970fa18e2dcc">14 Dec 2026, 00:02:09 UTC, remote, ID a8439d6f</option>
+    <option value="local b0216743a3af688dc34a87b1dfe3ed33b70df6cf76a1515b85b25e6a0f2ffdbb">14 Dec 2026, 00:00:41 UTC, on this server, ID b0216743</option>
+    <option value="remote 94d95a225fa306601c9552cc599a6353695de72387d2d8da12bedf7fa4c49d74">13 Dec 2026, 00:02:09 UTC, remote, ID 94d95a22</option>
+    <option value="local f633fa0a877d6bc44cee69b7c45bc072a742be206a1e1979297bde0cf3c6cf80">13 Dec 2026, 00:00:41 UTC, on this server, ID f633fa0a</option>
+    <option value="remote 9ebf291ca84ac43be3d8098139e9f384ba531a71bb14f046c5285523a6ee70fd">12 Dec 2026, 00:02:09 UTC, remote, ID 9ebf291c</option>
+    <option value="local 0de83b8a6f1dc05ce98ad8f4a64b8960b017f56a3c8a01a94bf31a7c7f258cd3">12 Dec 2026, 00:00:41 UTC, on this server, ID 0de83b8a</option>
+    <option value="remote 9b12ee2828f200359432e5ca3f1ba7d00c05ec0b1a7edf673ea3bf7470017eeb">11 Dec 2026, 00:02:09 UTC, remote, ID 9b12ee28</option>
+    <option value="local 155e592844eacf81e31073fde5c9493191e85f98926a92fbf650ef288d24c4e2">11 Dec 2026, 00:00:41 UTC, on this server, ID 155e5928</option>
+    <option value="remote ed78a4f5fea10b08940826d2afce82db34955034f379564a29ad189b23b459c0">10 Dec 2026, 00:02:09 UTC, remote, ID ed78a4f5</option>
+    <option value="local 9367043cf81344829922a2db95f07c7ab45e8b0292c0f0239b4a36bc6284b9af">10 Dec 2026, 00:00:41 UTC, on this server, ID 9367043c</option>
+    <option value="remote a7ca2e775acb22680813f9a837e9e661f870172ba8885bb65566ffb973859e99">9 Dec 2026, 00:02:09 UTC, remote, ID a7ca2e77</option>
+    <option value="local 03b86c03a3a79509ecaf67f1be627f5428637bc10f5d0576f9a50ff6838f0f05">9 Dec 2026, 00:00:41 UTC, on this server, ID 03b86c03</option>
+    <option value="remote f470940d858d63a6a77f94c0ac1ced9aafaeaec26b028e2474ee408e568520fe">8 Dec 2026, 00:02:09 UTC, remote, ID f470940d</option>
+    <option value="local 31919fcafb9ba2d8ab9baab17ba4bab7a123464ff774b59e8fe1a341948831a8">8 Dec 2026, 00:00:41 UTC, on this server, ID 31919fca</option>
+    <option value="remote 687239f6722f739b853c7a85a1265bc99742f9c1e548b89b7e0aec3d45a60639">7 Dec 2026, 00:02:09 UTC, remote, ID 687239f6</option>
+    <option value="local 7ce1495b249a211f633d8bbb73c38d0bd194f837b0e025a0303e2e877b2ca9b7">7 Dec 2026, 00:00:41 UTC, on this server, ID 7ce1495b</option>
+    <option value="remote 38f1e63125ed456f83ab19039235c4d586b81302c3742df7f9c89a9e2197e8ba">6 Dec 2026, 00:02:09 UTC, remote, ID 38f1e631</option>
+    <option value="local 940103ecd0b473c90e9dcbd414445b2af366fc397b3395a598c85b63569b8940">6 Dec 2026, 00:00:41 UTC, on this server, ID 940103ec</option>
+    <option value="remote 406e7761dbfb9555d5ad14a92cee16dceeb711b6416c49bac7793670b1e8a437">5 Dec 2026, 00:02:09 UTC, remote, ID 406e7761</option>
+    <option value="local e6c451142e17373c664219dcead82afbc0c5e3ae364027a54b1622d8b5d07918">5 Dec 2026, 00:00:41 UTC, on this server, ID e6c45114</option>
+    <option value="remote f2fbb473fcf2e8bd00b1b79a582dbd53fb5814fc5564cce36f83470060a7bded">4 Dec 2026, 00:02:09 UTC, remote, ID f2fbb473</option>
+    <option value="local 5cd93cc96f87ccda0048502503ccc3cc80938c66ea9742514274d7cce82871ce">4 Dec 2026, 00:00:41 UTC, on this server, ID 5cd93cc9</option>
+    <option value="remote 8b3115489138ca7dfbc92fe032e8f4dce265945f5643b1e7f5d01208a405073d">3 Dec 2026, 00:02:09 UTC, remote, ID 8b311548</option>
+    <option value="local dabda18c7d4a966b013ebef57764a80d12d0c74df0f9748192565e10dfec291c">3 Dec 2026, 00:00:41 UTC, on this server, ID dabda18c</option>
+    <option value="remote 0ceaafbace931bbb0cf03e3847467b021e6c6a5cdb347906a779d72c3b5272ff">2 Dec 2026, 00:02:09 UTC, remote, ID 0ceaafba</option>
+    <option value="local 4e36c4ecbcae3b876fab80d96dc9df054d08100f295f4c4008c418555221cd7c">2 Dec 2026, 00:00:41 UTC, on this server, ID 4e36c4ec</option>
+    <option value="remote 3663ade8d7ed098ef42116c8e0eee695c31e6a98ddd1d5cd065bd155634632af">1 Dec 2026, 00:02:09 UTC, remote, ID 3663ade8</option>
+    <option value="local 911114aa430d7accf2f0e6de7539f0c41037356e62dfcac69909ad41281094b9">1 Dec 2026, 00:00:41 UTC, on this server, ID 911114aa</option>
+    <option value="remote d7914b822de36f65f19a17335ac090e04b86ce0e17c68ee0b6138a5e611ace39">30 Nov 2026, 00:02:09 UTC, remote, ID d7914b82</option>
+    <option value="local 55d35b43288a61a1e3ab71d22f52eb349c3e3af4a5e62b317549fe8925be77f2">30 Nov 2026, 00:00:41 UTC, on this server, ID 55d35b43</option>
+    <option value="remote b63d8bea913cbe6175171a257d320b35331d511ca06b60b1e185f4d24bb85e6d">29 Nov 2026, 00:02:09 UTC, remote, ID b63d8bea</option>
+    <option value="local 6039c4a340ae94be3c0bff98c2ae33943ba7af717d510cb16c2c24c7a1072a44">29 Nov 2026, 00:00:41 UTC, on this server, ID 6039c4a3</option>
+    <option value="remote 46ad78c360eaef02fb5b09c45935e547e23ae28ce5055f7fc0be3a791e40a865">28 Nov 2026, 00:02:09 UTC, remote, ID 46ad78c3</option>
+    <option value="local 31f4e2a67358cc97c9d9407d02190c617c9a037889b1bdecdd10bb669c0cc2f2">28 Nov 2026, 00:00:41 UTC, on this server, ID 31f4e2a6</option>
+    <option value="remote d79d47e02f31ba3f1b36274c05603f90f8f0ae9c8a3063d99f94fb5f0a1d6799">27 Nov 2026, 00:02:09 UTC, remote, ID d79d47e0</option>
+    <option value="local 9beb341698b4ea94654fdb555c8f4f3496a23efa4b524a1e05bb1f8c35211e99">27 Nov 2026, 00:00:41 UTC, on this server, ID 9beb3416</option>
+    <option value="remote 4219848960094d777f497ea92f297df25c232dc9f05fb64d4aa42820edd3099f">26 Nov 2026, 00:02:09 UTC, remote, ID 42198489</option>
+    <option value="local fd9436bcdfb382ff3daf3e2d0117b0398cbf87576aec0f9e79362d6ec5ab6a9e">26 Nov 2026, 00:00:41 UTC, on this server, ID fd9436bc</option>
+    <option value="remote d9f8a04b3bb04f0d91943afc102b55f73ea6f04749009091b5a6f0f7fe5b316f">25 Nov 2026, 00:02:09 UTC, remote, ID d9f8a04b</option>
+    <option value="local 56d60d04562e7ff0b57ab7fbd3aef11e931d26af114b182e85dd13b783cc1709">25 Nov 2026, 00:00:41 UTC, on this server, ID 56d60d04</option>
+    <option value="remote 296feff974558c763146743937216c2aca8f8dfec51c7214b2c67342d36417ae">24 Nov 2026, 00:02:09 UTC, remote, ID 296feff9</option>
+    <option value="local a06f7a360f91d90e7375999f5dfe65949d738b5282323bfd28d712c4f0a34e39">24 Nov 2026, 00:00:41 UTC, on this server, ID a06f7a36</option>
+    <option value="remote 07e617f11c9f1a81acc3560f853f9d3e322ebad9d3fcdec38cd5bc0ba11a053c">23 Nov 2026, 00:02:09 UTC, remote, ID 07e617f1</option>
+    <option value="local ebe70caff93ad3306ea63f419254b72fe39f91007a2f0d7215ad1ed929e8ebda">23 Nov 2026, 00:00:41 UTC, on this server, ID ebe70caf</option>
+    <option value="remote e9524b1c4024a5acbde84e98e0038b7b10207f3e4c86f03eb11de428a016f5ea">22 Nov 2026, 00:02:09 UTC, remote, ID e9524b1c</option>
+    <option value="local a7d45fa16b513e446c708c2edfdce26be52444c458e027599995dae56e64f819">22 Nov 2026, 00:00:41 UTC, on this server, ID a7d45fa1</option>
+    </select>
+  
+  
+</div>
+    <fieldset class="mb-3 choices">
+      <legend class="form-label">What to restore</legend>
+      <label class="form-check" for="what-both"><input class="form-check-input" type="radio" id="what-both" name="what" value="both" checked=""/><span class="form-check-label">Files and databases</span></label>
+      <label class="form-check" for="what-files"><input class="form-check-input" type="radio" id="what-files" name="what" value="files"/><span class="form-check-label">Only the files</span></label>
+      <label class="form-check" for="what-databases"><input class="form-check-input" type="radio" id="what-databases" name="what" value="databases"/><span class="form-check-label">Only the databases</span></label>
+    </fieldset>
+    <p>You confirm the next step with a code.</p>
+    <div><button class="btn btn-danger">Continue</button></div>
+  </section>
+</fieldset>
+</form>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>
