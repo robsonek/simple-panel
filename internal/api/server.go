@@ -24,6 +24,9 @@ const (
 	// OpServiceRestart takes a ServiceRef. It also starts a service that does not run.
 	OpServiceRestart = "service.restart"
 
+	// OpNginxCheck takes an empty object and returns an NginxCheck.
+	OpNginxCheck = "nginx.check"
+
 	// OpUpdatesList takes an empty object and returns an UpdatesList.
 	OpUpdatesList = "updates.list"
 
@@ -81,6 +84,15 @@ type ServerStatus struct {
 	// tell, and EmailPending that the account at Let's Encrypt may still have the previous one.
 	Email                      string
 	EmailUnknown, EmailPending bool
+}
+
+// NginxCheck says whether nginx could start again with its present files. The one that runs goes on
+// with what it has read before, so nobody notices a mistake until the next start.
+type NginxCheck struct {
+	// Problem is what nginx says about a mistake, with the file and the line, or "".
+	Problem string
+	// Unknown is why that is not known, a sentence, or "".
+	Unknown string
 }
 
 // Disk is a file system.

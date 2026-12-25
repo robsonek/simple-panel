@@ -116,6 +116,7 @@ type Agent struct {
 
 	packages packageManager
 	updates  pendingUpdates
+	nginx    nginxAnswer
 	updating sync.Mutex // held by the operation that installs updates
 	// packageWork is work with packages, also such that nobody waits for any more.
 	packageWork sync.WaitGroup
@@ -186,6 +187,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpServerReboot, a.rebootServer)
 	rpc.HandleRead(s, api.OpServiceList, a.listServices)
 	rpc.Handle(s, api.OpServiceRestart, a.restartService)
+	rpc.HandleRead(s, api.OpNginxCheck, a.checkNginx)
 	rpc.HandleRead(s, api.OpUpdatesList, a.listUpdates)
 	rpc.HandleLong(s, api.OpUpdatesLook, a.lookForUpdates)
 	// Next to the others: it only follows a service that installs.

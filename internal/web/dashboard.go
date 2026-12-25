@@ -47,6 +47,7 @@ type warning struct {
 
 // The sections of the page of the server, by the IDs of their headings.
 const (
+	nginxSection     = "nginx-title"
 	stateSection     = "state-title"
 	servicesSection  = "services-title"
 	updatesSection   = "updates-title"
@@ -68,6 +69,7 @@ type health struct {
 	Certificates *api.TLSList
 	Files        *api.FileList
 	Check        *api.SiteCheck
+	Nginx        *api.NginxCheck
 	Firewall     *api.FirewallStatus
 }
 
@@ -110,7 +112,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		return nil, err
 	}
 	var all sync.WaitGroup
-	problems := make([]error, 8)
+	problems := make([]error, 9)
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[1])
 	ask(ctx, s, &all, api.OpUpdatesList, struct{}{}, &h.Updates, &problems[2])
@@ -119,8 +121,9 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	ask(ctx, s, &all, api.OpFileList, struct{}{}, &h.Files, &problems[5])
 	ask(ctx, s, &all, api.OpFirewallStatus, struct{}{}, &h.Firewall, &problems[6])
 	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[7])
+	ask(ctx, s, &all, api.OpNginxCheck, struct{}{}, &h.Nginx, &problems[8])
 	all.Wait()
-	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites"} {
+	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites", "the configuration of nginx"} {
 		if problems[i] != nil {
 			h.cannotCheck(name, agentProblem(problems[i]))
 		}
@@ -138,6 +141,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		h.cannotCheck("the files of the panel", "The agent has started and has not looked at all of them yet.")
 	}
 
+	h.aboutNginx()
 	h.aboutServices(s.now())
 	h.aboutServer()
 	h.aboutFirewall()
@@ -173,6 +177,18 @@ func (h *health) site(domain ident.Domain) *store.Site {
 		}
 	}
 	return nil
+}
+
+func (h *health) aboutNginx() {
+	switch {
+	case h.Nginx == nil:
+	case h.Nginx.Unknown != "":
+		h.cannotCheck("the configuration of nginx", h.Nginx.Unknown)
+	case h.Nginx.Problem != "":
+		h.warn(warning{Kind: "danger", Path: "/server", Section: nginxSection, Title: "nginx cannot start again: there is a mistake in its files",
+			Text:    "nginx says: " + sentenceEnd(h.Nginx.Problem) + "\nThe nginx that runs goes on with what it has read before. But after the next start of the server, nobody would reach any site or this panel. Correct the file on the server, and then run:",
+			Command: "sudo simple-panel nginx reload"})
+	}
 }
 
 func (h *health) aboutServices(now time.Time) {

@@ -24,6 +24,7 @@ type serverPanel struct {
 	certs    api.TLSList
 	files    api.FileList
 	firewall api.FirewallStatus
+	nginx    api.NginxCheck
 	broken   map[string]string // states of sites by domain; "gone" is not on the server
 	silent   map[string]bool   // operations that get no answer
 }
@@ -78,6 +79,8 @@ func newServerPanel(t *testing.T) *serverPanel {
 			return check, err
 		case api.OpFirewallStatus:
 			return p.firewall, nil
+		case api.OpNginxCheck:
+			return p.nginx, nil
 		case api.OpPHPList:
 			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
 		}
@@ -158,6 +161,9 @@ func TestTheDashboardWarns(t *testing.T) {
 			p.finish(store.JobFailed, "nginx rejected it")
 		}, "/sites/%d", []string{"a.example", "last change"}},
 
+		{"a mistake in a file for nginx", func(p *serverPanel, _ store.Site) {
+			p.nginx.Problem = `nginx: [emerg] unknown directive "gzipp" in /etc/nginx/simple-panel.d/a.example/own.conf:1`
+		}, "/server", []string{"nginx cannot start again", "own.conf:1", "sudo simple-panel nginx reload"}},
 		{"files of a site", func(p *serverPanel, _ store.Site) { p.broken["a.example"] = api.SiteNoFiles }, "/sites/%d", []string{"The files of a.example are gone", "/var/www/a.example"}},
 		{"user of a site", func(p *serverPanel, _ store.Site) { p.broken["a.example"] = api.SiteNoUser }, "/sites/%d", []string{"The system user of a.example is gone"}},
 		{"a restore that was cut off", func(p *serverPanel, _ store.Site) { p.broken["a.example"] = api.SiteRestoring }, "/sites/%d", []string{"A restore of a.example was cut off", "MariaDB may not be running"}},
@@ -309,6 +315,7 @@ func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 		api.OpFileList:       "the files of the panel",
 		api.OpFirewallStatus: "the firewall",
 		api.OpSiteCheck:      "the sites",
+		api.OpNginxCheck:     "the configuration of nginx",
 	} {
 		p := newServerPanel(t)
 		p.silent[op] = true
@@ -383,6 +390,29 @@ func TestTheDashboardDoesNotMixReasons(t *testing.T) {
 	p.files.Notes = []string{"x"}
 	if text := p.get("/").text(); strings.Contains(text, "earlier version of the panel") {
 		t.Errorf("%s", text)
+	}
+}
+
+// Nobody notices a mistake until nginx starts again, and then the panel is gone as well.
+func TestAMistakeForNginxIsOnTheServerPage(t *testing.T) {
+	p := newServerPanel(t)
+	if page := p.get("/server"); strings.Contains(page.body, "nginx-title") {
+		t.Error("a section about nginx although all is well")
+	}
+	p.nginx.Problem = "nginx: [emerg] unexpected end of file in /etc/nginx/simple-panel.d/a.example/own.conf:3"
+	page := p.get("/server")
+	if wantText(t, "server", page, "nginx cannot start again", "own.conf:3", "nginx reload"); !strings.Contains(page.body, `id="nginx-title"`) || !strings.Contains(page.body, "alert-danger") {
+		t.Errorf("%s", page.body)
+	}
+	if !strings.Contains(p.get("/").body, `href="/server#nginx-title"`) {
+		t.Error("the dashboard does not lead there")
+	}
+	p.nginx = api.NginxCheck{Unknown: "It is still being tested."}
+	for _, path := range []string{"/", "/server"} {
+		page := p.get(path)
+		if wantText(t, path, page, "the configuration of nginx", "It is still being tested."); strings.Contains(page.text(), "is in order") {
+			t.Errorf("%s: %s", path, page.text())
+		}
 	}
 }
 

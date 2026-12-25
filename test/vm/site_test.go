@@ -363,6 +363,9 @@ func TestTwoSitesTwoPHPVersions(t *testing.T) {
 	if _, err := call[struct{}](t, api.OpSiteApply, changed); err == nil || !strings.Contains(err.Error(), `unknown directive "nonsense"`) {
 		t.Errorf("a broken configuration: %v", err)
 	}
+	if check, err := call[api.NginxCheck](t, api.OpNginxCheck, struct{}{}); err != nil || !strings.Contains(check.Problem, custom+"/x.conf:1") {
+		t.Errorf("the check for the first page: %+v, %v", check, err)
+	}
 	if out, err := simplePanel("nginx", "reload"); err == nil || !strings.Contains(out, `unknown directive "nonsense"`) || !strings.Contains(out, "Nothing was reloaded") {
 		t.Errorf("nginx reload with a broken file: %v\n%s", err, out)
 	}
@@ -372,6 +375,9 @@ func TestTwoSitesTwoPHPVersions(t *testing.T) {
 	}
 	if err := os.WriteFile(custom+"/x.conf", []byte("location = /custom { return 200 \"custom\"; }\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	if check, err := call[api.NginxCheck](t, api.OpNginxCheck, struct{}{}); err != nil || check != (api.NginxCheck{}) {
+		t.Errorf("the check for the first page, once it is corrected: %+v, %v", check, err)
 	}
 	if out := mustRun(t, "nginx", "reload"); !strings.Contains(string(out), "nginx uses it") {
 		t.Errorf("nginx reload:\n%s", out)

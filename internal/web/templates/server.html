@@ -37,6 +37,14 @@
   </div>
 </section>
 {{- end}}
+{{with index .About "nginx-title" -}}
+<section class="card form-card mb-3" aria-labelledby="nginx-title">
+  <div class="card-body">
+    <h2 id="nginx-title">nginx</h2>
+    <div>{{template "warnings" .}}</div>
+  </div>
+</section>
+{{- end}}
 {{if .Services -}}
 <section class="card form-card mb-3" aria-labelledby="services-title">
   <div class="card-body">
