@@ -155,6 +155,9 @@ func TestEveryReferenceToAJobIsKnown(t *testing.T) {
 		}
 		got = append(got, name)
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	if want := []string{"job_log.job_id", "sites.cron_job_id", "sites.last_job_id", "sites.ssh_job_id"}; !slices.Equal(got, want) {
 		t.Errorf("columns that refer to jobs: %q, want %q; add it to neededJobs", got, want)
 	}

@@ -157,7 +157,7 @@ var forApplication = regexp.MustCompile(`^(?:from \S+ to any app )?('[^']+'|[^\s
 
 func parseMatch(what string) *api.FirewallMatch {
 	var match api.FirewallMatch
-	from, ports := "", ""
+	var from, ports string
 	if m := portForm.FindStringSubmatch(what); m != nil {
 		ports, match.Proto = m[1], m[2]
 	} else if m := longForm.FindStringSubmatch(what); m != nil {

@@ -185,18 +185,18 @@ const mostReads = 20
 
 // refreshSnapshots stores the list of snapshots of a repository for the panel, which
 // cannot wait for a remote one.
-func (a *Agent) refreshSnapshots(ctx context.Context, r *repository) ([]snapshot, error) {
+func (a *Agent) refreshSnapshots(ctx context.Context, r *repository) error {
 	for range mostReads {
 		found, err := a.contentsOf(ctx, r, "")
 		if err != nil {
-			return nil, err
+			return err
 		}
 		stale, err := a.changeList(r, &found.notes, func([]snapshot) []snapshot { return found.good })
 		if err != nil || !stale {
-			return found.good, err
+			return err
 		}
 	}
-	return nil, fmt.Errorf("the list of backups in %s changes all the time", r.title())
+	return fmt.Errorf("the list of backups in %s changes all the time", r.title())
 }
 
 // currentPlace returns the state of a place for the panel, or an empty one if what is recorded

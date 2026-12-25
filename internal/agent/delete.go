@@ -287,7 +287,7 @@ func (a *Agent) killAll(ctx context.Context, uid int) error {
 		// kills itself as well, or may be stopped by the others, so what counts is
 		// who is left.
 		killCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		a.run.Run(killCtx, sysrun.Cmd{
+		_, _ = a.run.Run(killCtx, sysrun.Cmd{
 			Path: "/usr/bin/kill", Args: []string{"-KILL", "--", "-1"},
 			As: &sysrun.Cred{UID: uint32(uid), GID: uint32(uid)},
 		})

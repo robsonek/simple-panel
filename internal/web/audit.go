@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -89,9 +90,9 @@ func (s *server) showJob(w http.ResponseWriter, r *http.Request, op, title strin
 // that are an answer to the user.
 func refusal(ctx context.Context, err error, wrong string) (status int, message, result string, ok bool) {
 	switch {
-	case err == auth.ErrInvalidCredentials:
+	case errors.Is(err, auth.ErrInvalidCredentials):
 		return http.StatusUnprocessableEntity, wrong, resultInvalid, true
-	case err == auth.ErrTooManyAttempts:
+	case errors.Is(err, auth.ErrTooManyAttempts):
 		return http.StatusTooManyRequests, "Too many failed attempts. Try again in 15 minutes.", resultTooMany, true
 	case ctx.Err() == context.DeadlineExceeded:
 		return http.StatusServiceUnavailable, "The server is busy. Try again in a moment.", resultBusy, true

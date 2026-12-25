@@ -104,7 +104,7 @@ func (s *Setup) unitProblem(ctx context.Context, u service) (string, error) {
 			return "", ctx.Err()
 		}
 		if err != nil {
-			return fmt.Sprintf("%s does not run, so %s", u.unit, u.without), nil
+			return fmt.Sprintf("%s does not run, so %s", u.unit, u.without), nil //nolint:nilerr // this is the problem
 		}
 	}
 	return "", nil
@@ -141,7 +141,7 @@ func (s *Setup) resultPackages(ctx context.Context) ([]string, error) {
 	// What apt really reads, whatever the files say.
 	out, err := s.command(ctx, "/usr/bin/apt-get", "indextargets", "--format", "$(SITE)")
 	if err != nil {
-		return append(problems, "apt cannot use its sources: "+err.Error()), nil
+		return append(problems, "apt cannot use its sources: "+err.Error()), nil //nolint:nilerr // this is a problem
 	}
 	sites := strings.Fields(out)
 	for _, repo := range repositories {

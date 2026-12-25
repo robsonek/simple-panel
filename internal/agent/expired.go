@@ -133,7 +133,7 @@ func (a *Agent) accountDrift(user, doubt string) (string, error) {
 // shell, its account is closed, and its sessions and forwardings end, because nobody knows
 // how they were let in. It can be repeated and does nothing if all of that is so. If one of these
 // does not work, the others happen nevertheless.
-func (a *Agent) shutOut(ctx context.Context, user string, uid int, end func()) error {
+func (a *Agent) shutOut(ctx context.Context, user string, end func()) error {
 	shell, unknown := a.shellOf(user)
 	day, err := a.expiryOf(user)
 	if unknown = errors.Join(unknown, err); unknown == nil && shell == noShell && a.expired(day) {

@@ -600,7 +600,7 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 		"KILL CONNECTION USER "+quoteName(user.String()),
 		"DROP DATABASE IF EXISTS "+quoteName(name),
 	); err != nil {
-		if held := a.heldBack(ctx, name, err); held != err {
+		if held := a.heldBack(ctx, name, err); held != err { //nolint:errorlint // heldBack returns this very one if nothing holds it back
 			return rpc.Failed("the deletion did not finish: "+plain(held), err)
 		}
 		return err

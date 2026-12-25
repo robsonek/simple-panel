@@ -226,7 +226,7 @@ func (s *server) waitForSiteBackups(w http.ResponseWriter, r *http.Request) erro
 func (s *server) waitForBackup(w http.ResponseWriter, r *http.Request, site *store.Site) error {
 	if list, err := s.backupList(r.Context(), site); err != nil || list.Running {
 		w.WriteHeader(http.StatusNoContent)
-		return nil
+		return nil //nolint:nilerr // the page asks again
 	}
 	w.Header().Set("HX-Refresh", "true")
 	return nil
@@ -417,7 +417,8 @@ func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (descrip
 func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup) string {
 	const databases = "the content of its databases, also of one that was deleted since then"
 	files := "all files in " + path.Join(api.WebDir, site.Spec.Domain.String())
-	replaced, stays := files+", and "+databases, ""
+	replaced := files + ", and " + databases
+	var stays string
 	switch {
 	case req.Files && req.Databases:
 		replaced += ". Changes by hand to the files of its configuration go as well"

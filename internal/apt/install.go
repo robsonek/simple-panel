@@ -165,7 +165,7 @@ func (w *waiter) install(ctx context.Context, r Runner, pkgs []string) error {
 			w.p("Also updating what is there, because they need it: " + strings.Join(updated, ", "))
 		}
 		err = w.guarded(allowance{Updates: plan}, arguments(), func(args []string) error { return w.repairing(ctx, context.WithoutCancel(ctx), r, lines, args) })
-		if _, refused := err.(*MoreNeededError); refused && attempt < installAttempts {
+		if _, refused := err.(*MoreNeededError); refused && attempt < installAttempts { //nolint:errorlint // one that is wrapped is about something else, see guarded
 			w.p("The lists of packages have changed, so apt plans again")
 			continue
 		}

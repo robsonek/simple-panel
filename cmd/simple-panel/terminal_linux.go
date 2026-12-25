@@ -19,5 +19,5 @@ func hideInput(tty *os.File) (restore func(), err error) {
 	if err := unix.IoctlSetTermios(fd, unix.TCSETSF, &hidden); err != nil {
 		return nil, err
 	}
-	return func() { unix.IoctlSetTermios(fd, unix.TCSETSF, before) }, nil
+	return func() { _ = unix.IoctlSetTermios(fd, unix.TCSETSF, before) }, nil // it has just worked, or the terminal is gone
 }

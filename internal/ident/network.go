@@ -68,11 +68,11 @@ func CoveredFamily(networks []netip.Prefix) string {
 			add(whole)
 		}
 	}
-	for _, network := range byBits[0] {
-		if network.Addr().Is4() {
-			return "IPv4"
-		}
-		return "IPv6"
+	switch whole := byBits[0]; {
+	case len(whole) == 0:
+		return ""
+	case whole[0].Addr().Is4():
+		return "IPv4"
 	}
-	return ""
+	return "IPv6"
 }

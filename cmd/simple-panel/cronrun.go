@@ -119,7 +119,7 @@ func (e cronEnv) run(ctx context.Context, id int64) error {
 		return errors.Join(err, save(out))
 	}
 	record.Of = api.CronCommandID(job.Command)
-	save(out) // the last one tells whether the result can be recorded
+	_ = save(out) // the last one tells whether the result can be recorded
 
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -128,7 +128,7 @@ func (e cronEnv) run(ctx context.Context, id int64) error {
 	read := make(chan struct{})
 	go func() {
 		defer close(read)
-		io.Copy(out, r)
+		_, _ = io.Copy(out, r) // until the end of the output, or until r is closed
 	}()
 	finished, saved := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -150,7 +150,7 @@ func (e cronEnv) run(ctx context.Context, id int64) error {
 			}
 			if n := out.length(); n != written {
 				written = n
-				save(out) // the last one counts
+				_ = save(out) // the last one counts
 			}
 		}
 	}()

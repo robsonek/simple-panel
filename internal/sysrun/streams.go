@@ -140,7 +140,7 @@ func (in *input) Read(p []byte) (int, error) {
 func (in *input) start() {
 	in.read.Close() // the program has its own copy
 	go func() {
-		io.Copy(in.write, in)
+		_, _ = io.Copy(in.write, in) // see Read
 		// The program sees the end of its input only after done is closed, so an
 		// error of src is known by the time the program can react to it.
 		close(in.done)

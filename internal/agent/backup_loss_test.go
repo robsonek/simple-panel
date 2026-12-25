@@ -126,7 +126,7 @@ func TestServersFromOneImageAreNotTheSame(t *testing.T) {
 	if one.read("/etc/machine-id") != other.read("/etc/machine-id") || one.read("/etc/hostname") != other.read("/etc/hostname") {
 		t.Fatal("this test needs two that look the same")
 	}
-	if one.lockName() == other.lockName() || one.lockName() != one.lockName() {
+	if one.lockName() == other.lockName() || one.lockName() != one.lockName() { //nolint:staticcheck // it has to stay the same
 		t.Errorf("both are %s", one.lockName())
 	}
 }

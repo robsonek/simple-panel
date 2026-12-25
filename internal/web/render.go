@@ -176,7 +176,7 @@ func (s *server) execute(w http.ResponseWriter, status int, name, block string, 
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	w.Write(b.Bytes())
+	_, _ = w.Write(b.Bytes()) // unless the visitor has left
 	return nil
 }
 

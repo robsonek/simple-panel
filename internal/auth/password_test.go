@@ -35,7 +35,7 @@ func hashCheaply(t *testing.T, password string) string {
 }
 
 func TestPasswordHashesAreSalted(t *testing.T) {
-	if hashCheaply(t, goodPassword) == hashCheaply(t, goodPassword) {
+	if hashCheaply(t, goodPassword) == hashCheaply(t, goodPassword) { //nolint:staticcheck // each has its own salt
 		t.Error("equal passwords have equal hashes")
 	}
 }

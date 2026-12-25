@@ -816,14 +816,14 @@ func (a *Agent) save(ctx context.Context, spent time.Duration, r *repository, ho
 		return a.discard(context.WithoutCancel(ctx), r, out.id, this)
 	}
 	full := spaceError(watched, err)
-	if full == err && err != nil && limited.Err() == nil {
+	if full == err && err != nil && limited.Err() == nil { //nolint:errorlint // spaceError returns this very one if it knows of nothing else
 		// restic may have filled the disk and failed since watchSpace has last looked.
 		if tight, ok := errors.AsType[*noSpace](a.roomFor(r)); ok {
 			// It need not be the reason, above all for a remote repository.
 			full = fmt.Errorf("%w. Also, %w", r.explain(err, strings.Join(out.said, "\n")), tight)
 		}
 	}
-	if full != err {
+	if full != err { //nolint:errorlint // as above: it can be around this one
 		err := errors.Join(full, discard())
 		release()
 		release = func() {}
@@ -1011,7 +1011,7 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 		if err := a.writeFile(file{path: r.knownHosts, data: []byte(strings.TrimSpace(o.HostKey) + "\n"), mode: 0o600}); err != nil {
 			return none, err
 		}
-		defer a.remove(r.knownHosts)
+		defer func() { _ = a.remove(r.knownHosts) }() // the next setup replaces it
 	}
 	result := RemoteResult{AppendOnly: o.Config.AppendOnly}
 	p("Opening the repository")
@@ -1225,6 +1225,6 @@ func (a *Agent) cleanStaging(ctx context.Context) {
 			}
 			defer release()
 		}
-		os.RemoveAll(a.at(filepath.Join(stagingDir, entry.Name())))
+		_ = os.RemoveAll(a.at(filepath.Join(stagingDir, entry.Name()))) // the next backup tries again
 	}
 }

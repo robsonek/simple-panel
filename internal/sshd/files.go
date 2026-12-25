@@ -422,7 +422,7 @@ func Admits(root string, conf Config, name string, groups []string, pattern, gro
 			}
 			continue
 		}
-		advice := ""
+		var advice string
 		kept := slices.DeleteFunc(slices.Clone(line.Args), func(entry string) bool { return scope(entry) == Always })
 		switch {
 		case strings.HasPrefix(directive, "Allow"):

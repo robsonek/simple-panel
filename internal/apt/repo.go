@@ -399,7 +399,7 @@ func newGPG(r sysrun.Runner) (gpg, error) {
 	return gpg{r, home}, err
 }
 
-func (g gpg) close() { os.RemoveAll(g.home) }
+func (g gpg) close() { _ = os.RemoveAll(g.home) } // it only has public keys
 
 // run returns what gpg wrote to stdout.
 func (g gpg) run(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {

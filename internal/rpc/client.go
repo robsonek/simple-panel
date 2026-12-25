@@ -104,7 +104,7 @@ func (c *Client) call(ctx, start context.Context, op string, req any, p Progress
 	_, sendErr := conn.Write(append(line, '\n'))
 	defer context.AfterFunc(start, func() {
 		if half, ok := conn.(interface{ CloseWrite() error }); ok {
-			half.CloseWrite()
+			_ = half.CloseWrite() // if the connection is gone, so is the answer
 		} else {
 			conn.Close()
 		}
@@ -115,7 +115,7 @@ func (c *Client) call(ctx, start context.Context, op string, req any, p Progress
 			if sendErr != nil {
 				return nil, sendErr
 			}
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				err = errors.New("the agent closed the connection without an answer")
 			}
 			return nil, err

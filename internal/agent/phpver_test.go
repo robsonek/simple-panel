@@ -121,7 +121,6 @@ func TestRemovePHP(t *testing.T) {
 	s.apply(second)
 	s.apply(staticSite(t, "static.test"))
 
-	before := s.snapshot()
 	s.reset()
 	_, err := s.removePHP(t.Context(), phpVersion(t, "8.3"), func(string) {})
 	wantError(t, err, rpc.CodeConflict, "PHP 8.3 is used by a.test, b.test")
@@ -142,7 +141,7 @@ func TestRemovePHP(t *testing.T) {
 	wantError(t, err, rpc.CodeConflict, "used by b.test")
 	s.write(specPath(first.Domain), record)
 
-	before = s.snapshot()
+	before := s.snapshot()
 	var progress []string
 	if _, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), func(m string) { progress = append(progress, m) }); err != nil {
 		t.Fatal(err)

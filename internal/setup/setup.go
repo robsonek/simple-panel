@@ -327,7 +327,7 @@ func (s *Setup) loadFinished() error {
 var lockPath = agent.SetupLock // replaced by tests
 
 // lock keeps the locked file open: an unreachable one would be closed.
-var lock *os.File
+var lock *os.File //nolint:unused // nobody has to read it
 
 // Lock keeps two commands from changing the server at the same time, until the
 // process ends.
@@ -379,7 +379,7 @@ func (s *Setup) differs(path string, data []byte, mode fs.FileMode, gid int) (bo
 	uid, gid := s.owner(0, gid)
 	info, err := os.Lstat(s.at(path))
 	if err != nil || info.Mode() != mode {
-		return true, nil // if it cannot be written either, that tells why
+		return true, nil //nolint:nilerr // if it cannot be written either, that tells why
 	}
 	if st, ok := info.Sys().(*syscall.Stat_t); !ok || int(st.Uid) != uid || int(st.Gid) != gid {
 		return true, nil

@@ -245,7 +245,7 @@ func (q *Queue) run(ctx context.Context, job store.Job) error {
 		}
 		return err
 	}
-	return nil
+	return nil //nolint:nilerr // the agent has answered, or the panel stops
 }
 
 // resume asks for a job again that goes on without the agent. If the agent has ended each time

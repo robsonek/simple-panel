@@ -44,7 +44,8 @@ func ParseProxyTarget(s string) (ProxyTarget, error) {
 		return fail("enter only a host and port, without a path")
 	}
 
-	host, port, hasPort, bracketed := rest, "", false, false
+	var host, port string
+	var hasPort, bracketed bool
 	if inner, ok := strings.CutPrefix(rest, "["); ok {
 		var after string
 		host, after, ok = strings.Cut(inner, "]")

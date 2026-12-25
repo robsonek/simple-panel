@@ -488,7 +488,7 @@ func TestTheListMissesNothingThatHappensMeanwhile(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if _, err := s.refreshSnapshots(t.Context(), local); err != nil {
+	if err := s.refreshSnapshots(t.Context(), local); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := listed(), there(); !slices.Equal(got, want) || len(got) != 2 {

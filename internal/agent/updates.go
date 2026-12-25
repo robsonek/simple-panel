@@ -801,7 +801,7 @@ func (a *Agent) lookAhead() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	a.findPending(ctx, repos) // which goes on
+	_, _ = a.findPending(ctx, repos) // which goes on
 }
 
 // startUpdates starts the service that installs, for the first time or again after it was cut

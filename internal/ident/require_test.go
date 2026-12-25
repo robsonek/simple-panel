@@ -27,7 +27,7 @@ type request struct {
 	Jobs    []spec          `json:"jobs,omitempty"`
 	ByName  map[string]spec `json:"by_name"`
 	Skipped Domain          `json:"-"`
-	private Domain
+	private Domain          //nolint:unused // RequireSet must pass over it
 }
 
 const complete = `{"owner":"sp_a_0123ab","domain":"example.com"}`

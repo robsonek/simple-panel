@@ -138,7 +138,7 @@ func (s *tlsServer) runCertbot(c sysruntest.Call) (sysrun.Result, error) {
 // lineage puts a new certificate where certbot keeps it.
 func (s *tlsServer) lineage(name, server string, names ...string) {
 	s.t.Helper()
-	at := s.time.Sub(time.Now())
+	at := time.Until(s.time)
 	chain, key := s.ca.issue(at-time.Hour, at+s.life, names...)
 	s.write(letsencryptDir+"/live/"+name+"/fullchain.pem", chain)
 	s.write(letsencryptDir+"/live/"+name+"/privkey.pem", key)

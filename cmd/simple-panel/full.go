@@ -47,9 +47,9 @@ func serveFull(ctx context.Context, o serveOptions, reason error) error {
 		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		w.WriteHeader(http.StatusServiceUnavailable)
-		io.WriteString(w, fullPage)
+		_, _ = io.WriteString(w, fullPage) // unless the visitor has left
 	}), log)
-	go server.Serve(ln)
+	go server.Serve(ln) //nolint:errcheck // without the page, the log has the reason, and systemd starts the program again
 	defer server.Close()
 	select {
 	case <-ctx.Done():

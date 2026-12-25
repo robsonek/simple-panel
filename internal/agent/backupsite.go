@@ -916,7 +916,7 @@ func (a *Agent) tendRepository(ctx context.Context, r *repository, works bool, b
 			return nil
 		}))
 	}
-	_, err = a.refreshSnapshots(ctx, r)
+	err = a.refreshSnapshots(ctx, r)
 	return errors.Join(append(errs, err)...)
 }
 
