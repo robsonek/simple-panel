@@ -566,7 +566,12 @@ func TestSitesThatHaveNotStartedAgain(t *testing.T) {
 	}
 	p.finish(store.JobInterrupted, "")
 	job, _ := lastJobOf(t, p)
-	wantText(t, "interrupted", p.get(fmt.Sprintf("/jobs/%d", job.ID)), "Check the result", "Some sites may not have been restarted", "the page PHP names them")
+	wantText(t, "interrupted", p.get(fmt.Sprintf("/jobs/%d", job.ID)), "Check the result", "some sites may not have been restarted", "the page PHP names them")
+	// A stopped agent that can still answer ends it as failed.
+	p.confirm(p.post("/php/extensions/add", "php", "8.6", "extension", "gmp"))
+	p.finish(store.JobFailed, "the operation failed")
+	job, _ = lastJobOf(t, p)
+	wantText(t, "failed", p.get(fmt.Sprintf("/jobs/%d", job.ID)), "some sites may not have been restarted")
 	for _, start := range []func(){
 		func() { p.post("/php/install", "php", "8.3") },
 		func() { p.confirm(p.post("/php/extensions/remove", "php", "8.6", "extension", "soap")) },

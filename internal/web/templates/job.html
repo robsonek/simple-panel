@@ -13,7 +13,10 @@
   <div class="card-body">
     {{template "job-status" .Status}}
     {{if eq .Status "interrupted" -}}
-    <p class="message">The panel was restarted or lost contact with the server agent while this job ran. The change may be complete, partial or missing. Check the result before you start it again.{{if .AddsExtension}} Some sites may not have been restarted, so they do not use the extension yet: the page PHP names them. Restart their PHP on the page Server.{{end}}</p>
+    <p class="message">The panel was restarted or lost contact with the server agent while this job ran. The change may be complete, partial or missing. Check the result before you start it again.</p>
+    {{- end}}
+    {{if and .AddsExtension (or (eq .Status "interrupted") (eq .Status "failed")) -}}
+    <p class="message">If the extension was added, some sites may not have been restarted, so they do not use it yet: the page PHP names them. Restart their PHP on the page Server.</p>
     {{- end}}
     {{if .NoAgent -}}
     <p class="message">The panel is waiting for its agent, the service that makes the changes on this server. The job starts as soon as the agent can be reached. If this takes more than a minute, check the service on the server.</p>
