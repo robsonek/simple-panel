@@ -34,16 +34,22 @@ const (
 
 	refreshEvery      = 24 * time.Hour
 	refreshAfterError = time.Hour
+	refreshAfterSetup = 5 * time.Minute // while nginx is not there yet
 	downloadTimeout   = 30 * time.Second
 	maxDownload       = 32 << 10 // bytes; the lists have a few hundred
 
-	// fetchedNote is in a list that came from Cloudflare and not with the program.
+	// fetchedNote is in a list that is another one than that of the program.
 	fetchedNote = "# From https://www.cloudflare.com/ips/"
 )
 
-func cloudflareFiles(ranges cloudflare.Ranges, fetched bool) []file {
+// errNotSetUp: the setup has not got to nginx yet.
+var errNotSetUp = errors.New("the server is not set up yet")
+
+// cloudflareFiles depend on nothing but the ranges. Wherever the usual ones come from, the files are
+// the same, or they would seem to be out of date once the usual list was fetched.
+func cloudflareFiles(ranges cloudflare.Ranges) []file {
 	note := "# As of the version of simple-panel."
-	if fetched {
+	if !slices.Equal(ranges, cloudflare.BuiltIn()) {
 		note = fetchedNote
 	}
 	inGeo, trust := note+"\n", note+"\n"
@@ -59,18 +65,18 @@ func cloudflareFiles(ranges cloudflare.Ranges, fetched bool) []file {
 
 // cloudflare returns the ranges that were fetched last, or else those that came
 // with the program.
-func (a *Agent) cloudflare() (ranges cloudflare.Ranges, fetched bool) {
+func (a *Agent) cloudflare() (ranges cloudflare.Ranges) {
 	if ok, err := a.readJSON(cloudflareList, &ranges); err == nil && ok && len(ranges) > 0 {
-		return ranges, true
+		return ranges
 	}
 	// Before there was that file, only nginx had the list. What somebody has written into it is
 	// not the list.
 	if byHand, err := a.handmade(cloudflareRanges); err != nil || byHand {
-		return cloudflare.BuiltIn(), false
+		return cloudflare.BuiltIn()
 	}
 	data, err := os.ReadFile(a.at(cloudflareRanges))
 	if err != nil || !strings.HasPrefix(string(data), fetchedNote+"\n") {
-		return cloudflare.BuiltIn(), false
+		return cloudflare.BuiltIn()
 	}
 	var v4, v6 []string
 	for line := range strings.Lines(string(data)) {
@@ -85,16 +91,18 @@ func (a *Agent) cloudflare() (ranges cloudflare.Ranges, fetched bool) {
 	}
 	ranges, err = cloudflare.Parse(strings.Join(v4, "\n"), strings.Join(v6, "\n"))
 	if err != nil {
-		return cloudflare.BuiltIn(), false
+		return cloudflare.BuiltIn()
 	}
-	return ranges, true
+	return ranges
 }
 
 // refreshCloudflare fetches the present list and has nginx use it, if there is
 // nothing wrong with it. Otherwise everything stays as it is.
 func (a *Agent) refreshCloudflare(ctx context.Context) (added, removed []netip.Prefix, err error) {
-	if ok, err := a.exists(nginxConf); err != nil || !ok {
-		return nil, nil, err // the server is not set up yet
+	if ok, err := a.exists(nginxConf); err != nil {
+		return nil, nil, err
+	} else if !ok {
+		return nil, nil, errNotSetUp
 	}
 	var lists [2]string
 	for i, url := range []string{"https://www.cloudflare.com/ips-v4/", "https://www.cloudflare.com/ips-v6/"} {
@@ -111,7 +119,7 @@ func (a *Agent) refreshCloudflare(ctx context.Context) (added, removed []netip.P
 		return nil, nil, err
 	}
 	defer release()
-	before, _ := a.cloudflare()
+	before := a.cloudflare()
 	added = slices.DeleteFunc(slices.Clone(ranges), func(r netip.Prefix) bool { return slices.Contains(before, r) })
 	removed = slices.DeleteFunc(slices.Clone(before), func(r netip.Prefix) bool { return slices.Contains(ranges, r) })
 	if len(removed) > len(before)/2 {
@@ -134,7 +142,7 @@ func (a *Agent) refreshCloudflare(ctx context.Context) (added, removed []netip.P
 		return nil, nil, a.writeFile(list)
 	}
 	// Gently: somebody can have added other addresses to the files of nginx.
-	if err := a.changeNginx(gently(ctx), cloudflareMarker, append(cloudflareFiles(ranges, true), list)...); err != nil {
+	if err := a.changeNginx(gently(ctx), cloudflareMarker, append(cloudflareFiles(ranges), list)...); err != nil {
 		return nil, nil, err
 	}
 	return added, removed, nil
@@ -180,6 +188,8 @@ func (a *Agent) KeepCloudflare(ctx context.Context) {
 		switch {
 		case ctx.Err() != nil:
 			return
+		case errors.Is(err, errNotSetUp):
+			wait = refreshAfterSetup
 		case err != nil:
 			message, wait = err.Error(), refreshAfterError
 		case len(added)+len(removed) > 0:
@@ -206,7 +216,7 @@ func (a *Agent) cloudflareNames(ctx context.Context, ref api.SiteRef, _ rpc.Prog
 	if spec == nil {
 		return result, missing
 	}
-	ranges, _ := a.cloudflare()
+	ranges := a.cloudflare()
 	names := siteNames(*spec)
 	found := make([][]netip.Addr, len(names))
 	failed := make([]bool, len(names))
