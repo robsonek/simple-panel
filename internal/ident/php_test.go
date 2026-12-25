@@ -44,3 +44,12 @@ func TestPHPVersions(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+// A new server and a new site begin with a version that still gets fixes. If this fails, it is time
+// for another one, see DefaultPHP.
+func TestDefaultPHPStillGetsFixes(t *testing.T) {
+	v := DefaultPHP()
+	if !slices.Contains(PHPVersions(), v) || !time.Now().AddDate(1, 0, 0).Before(v.EOL()) {
+		t.Errorf("PHP %s gets fixes until %v, which is less than a year", v, v.EOL())
+	}
+}

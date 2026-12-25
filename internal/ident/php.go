@@ -25,6 +25,10 @@ func date(year int, month time.Month, day int) time.Time {
 // PHPVersion is a supported PHP release such as "8.3".
 type PHPVersion struct{ version string }
 
+// DefaultPHP is the version that the setup installs on a new server, and that a new site gets if it is
+// installed. A server that was set up with an earlier one keeps that and gets no other by itself.
+func DefaultPHP() PHPVersion { return PHPVersion{"8.5"} }
+
 func ParsePHPVersion(s string) (PHPVersion, error) {
 	if _, ok := phpEOL[s]; !ok {
 		return PHPVersion{}, invalid("PHP version", s, "supported versions are 7.4 and 8.0 to 8.6")

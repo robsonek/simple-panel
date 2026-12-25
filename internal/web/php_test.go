@@ -178,7 +178,7 @@ func TestInstallAndRemovePHP(t *testing.T) {
 
 func TestPHPTab(t *testing.T) {
 	p := phpPanel(t)
-	site := p.activeSite("a.example")
+	site := p.activeSite("a.example", "php", "8.4")
 	path := sitePath(site) + "/php"
 	page := p.get(path)
 	form := page.form(path)
