@@ -1,9 +1,14 @@
 # Managed by simple-panel; changes are overwritten.
 #
+{{if .Overlap -}}
+# cron starts the first of the instances 1 to {{.Slots}} that does not run; see /etc/cron.d and
+# {{.Start}}. So there can be that many runs at the same time.
+{{else -}}
 # cron only starts this unit; see /etc/cron.d. While the job runs, another start
 # does nothing.
+{{end -}}
 [Unit]
-Description=Cron job {{.ID}} of {{.Domain}}
+Description=Cron job {{.ID}} of {{.Domain}}{{if .Overlap}}, run %i{{end}}
 StartLimitIntervalSec=0
 
 [Service]
@@ -12,7 +17,7 @@ User={{.User}}
 Group={{.User}}
 Slice={{.Slice}}
 # It runs "simple-panel cron-run", and the command by itself once the panel is gone.
-ExecStart={{.Script}} {{.ID}}
+ExecStart={{.Script}} {{.ID}}{{if .Overlap}} %i{{end}}
 TimeoutStopSec=5s
 # The program that records the result stays when memory runs out for the command.
 OOMPolicy=continue

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 const fsopUsage = `usage: simple-panel fsop mkdir-all  DIR PATH MODE
        simple-panel fsop write-file DIR PATH MODE SIZE  (content on stdin)
        simple-panel fsop read-tail  DIR PATH LIMIT      (content on stdout)
+       simple-panel fsop read-tails DIR PATH LIMIT NAME...  (files in PATH; each as its size or "-", a newline and the content)
        simple-panel fsop remove     DIR PATH
        simple-panel fsop is-empty   DIR PATH            ("yes" or "no" on stdout)
        simple-panel fsop extract    DIR .               (tar archive on stdin)`
@@ -56,7 +58,8 @@ func fsop(uid int, args []string, stdin io.Reader, stdout, stderr io.Writer) int
 type fsopArgs struct {
 	name, dir, path string
 	mode            fs.FileMode
-	size            int64 // SIZE or LIMIT
+	size            int64    // SIZE or LIMIT
+	names           []string // NAME...
 }
 
 func parseFsop(args []string) (op fsopArgs, ok bool) {
@@ -72,6 +75,8 @@ func parseFsop(args []string) (op fsopArgs, ok bool) {
 		mode, size = rest[0], rest[1]
 	case op.name == "read-tail" && len(rest) == 1:
 		mode, size = "0", rest[0]
+	case op.name == "read-tails" && len(rest) > 1 && !slices.ContainsFunc(rest[1:], func(name string) bool { return name != filepath.Base(name) || !filepath.IsLocal(name) }):
+		mode, size, op.names = "0", rest[0], rest[1:]
 	case (op.name == "remove" || op.name == "is-empty") && len(rest) == 0, op.name == "extract" && len(rest) == 0 && op.path == ".":
 		mode, size = "0", "0"
 	default:
@@ -95,6 +100,9 @@ func (op fsopArgs) run(root *os.Root, stdin io.Reader, stdout io.Writer) error {
 	}
 	if op.name == "is-empty" {
 		return isEmpty(root, op.path, stdout)
+	}
+	if op.name == "read-tails" {
+		return readTails(root, op.path, op.names, op.size, stdout)
 	}
 
 	// Holding on to the parent keeps the steps of an operation in one directory
@@ -165,6 +173,32 @@ func writeFile(dir *os.Root, name string, mode fs.FileMode, size int64, stdin io
 		return fmt.Errorf("content size is %d bytes, expected %d", len(data), size)
 	}
 	return sysrun.WriteIn(dir, name, data, mode, -1, -1)
+}
+
+// readTails is readTail for files of a directory. Each has a line with its size before it, or with
+// "-" if it cannot be read.
+func readTails(root *os.Root, path string, names []string, limit int64, stdout io.Writer) error {
+	dir, err := root.OpenRoot(path + "/.")
+	missing := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !missing {
+		return err
+	}
+	if !missing {
+		defer dir.Close()
+	}
+	for _, name := range names {
+		var content bytes.Buffer
+		line := "-"
+		if !missing && readTail(dir, name, limit, &content) == nil {
+			line = strconv.Itoa(content.Len())
+		} else {
+			content.Reset()
+		}
+		if _, err := fmt.Fprintf(stdout, "%s\n%s", line, content.Bytes()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func readTail(dir *os.Root, name string, limit int64, stdout io.Writer) error {

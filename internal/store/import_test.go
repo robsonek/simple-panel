@@ -25,7 +25,7 @@ func siteRecord(t *testing.T, names ...string) api.SiteRecord {
 	}
 	return api.SiteRecord{
 		Spec:     staticSite(t, names...),
-		CronJobs: []api.CronJob{{ID: 7, Schedule: schedule, Command: "one", Enabled: true}, {ID: 9, Schedule: schedule, Command: "two"}},
+		CronJobs: []api.CronJob{{ID: 7, Schedule: schedule, Command: "one", Enabled: true, Overlap: true}, {ID: 9, Schedule: schedule, Command: "two"}},
 		SSHKeys:  []api.SSHKey{{Name: "laptop", Key: key}},
 	}
 }
@@ -44,7 +44,7 @@ func TestImportSite(t *testing.T) {
 		t.Errorf("site = %+v", site)
 	}
 	jobs, err := s.CronJobs(t.Context(), site.ID)
-	if err != nil || len(jobs.Jobs) != 2 || jobs.Jobs[0].ID != 7 || !jobs.Jobs[0].Enabled || jobs.Jobs[1].ID != 9 || jobs.Jobs[1].Enabled || jobs.Apply != nil {
+	if err != nil || len(jobs.Jobs) != 2 || jobs.Jobs[0].ID != 7 || !jobs.Jobs[0].Enabled || !jobs.Jobs[0].Overlap || jobs.Jobs[1].Overlap || jobs.Jobs[1].ID != 9 || jobs.Jobs[1].Enabled || jobs.Apply != nil {
 		t.Errorf("cron jobs = %+v, %v", jobs, err)
 	}
 	keys, err := s.SSHKeys(t.Context(), site.ID)

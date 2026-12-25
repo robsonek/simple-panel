@@ -19,6 +19,7 @@ type change struct {
 	files       []file
 	differ      map[string]bool // by path
 	interrupted bool
+	created     []string // that no version has written before
 	txn         sysrun.Txn
 	failed      error    // why undo is called
 	workers     []string // of nginx, before the files were written
@@ -41,6 +42,9 @@ func (a *Agent) newChange(ctx context.Context, name string, files ...file) (*cha
 			due, err = wrong != "", checkErr
 		} else {
 			due, err = a.mustWrite(ctx, f)
+			if err == nil && !due && c.interrupted {
+				due, err = a.neverWritten(*f)
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -89,7 +93,7 @@ func (c *change) commit(activate, finish func() error, undo func(ctx context.Con
 	// The end of the caller's context may be the reason for the failure.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	if undoErr := undo(ctx, c.txn.Rollback); undoErr != nil || c.interrupted {
+	if undoErr := undo(ctx, c.restore); undoErr != nil || c.interrupted {
 		return errors.Join(err, undoErr) // the marker stays
 	}
 	return errors.Join(err, c.a.remove(markerPath(c.name)))
@@ -100,6 +104,11 @@ func (c *change) write() error {
 		if !c.differ[f.path] {
 			continue
 		}
+		if fresh, err := c.a.unknown(f.path); err != nil {
+			return err
+		} else if fresh {
+			c.created = append(c.created, f.path)
+		}
 		if err := c.a.recordFile(f); err != nil {
 			return err
 		}
@@ -109,6 +118,20 @@ func (c *change) write() error {
 		}
 	}
 	return nil
+}
+
+// restore puts the previous files back. One that is gone again and was new must not leave a record,
+// or somebody would seem to have deleted it, and nothing would write it by itself any more.
+func (c *change) restore() error {
+	err := c.txn.Rollback()
+	for _, path := range c.created {
+		if there, existsErr := c.a.exists(path); existsErr != nil || there {
+			err = errors.Join(err, existsErr)
+			continue
+		}
+		err = errors.Join(err, c.a.remove(path))
+	}
+	return err
 }
 
 // once does something that must not stay half done. If it fails or the agent is

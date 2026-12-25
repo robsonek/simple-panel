@@ -104,8 +104,8 @@ func importCronJobs(ctx context.Context, tx *sql.Tx, siteID int64, record api.Si
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO cron_jobs (id, site_id, schedule, command, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-			job.ID, siteID, job.Schedule.String(), job.Command, job.Enabled, millis(now)); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO cron_jobs (id, site_id, schedule, command, enabled, overlap, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			job.ID, siteID, job.Schedule.String(), job.Command, job.Enabled, job.Overlap, millis(now)); err != nil {
 			return err
 		}
 	}

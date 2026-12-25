@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path"
+	"strconv"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -16,12 +17,12 @@ const (
 	// removes those that it names. Jobs of a disabled site are kept, but do not run.
 	OpCronApply = "cron.apply"
 
-	// OpCronRun takes a CronStart and starts the job now, unless it runs already.
-	// It does not wait for the job to end. It fails with a conflict if the server has
+	// OpCronRun takes a CronStart and starts the job now, unless it runs already or, with
+	// Overlap, has MaxCronOverlap runs. It does not wait for the job to end. It fails with a conflict if the server has
 	// another command under this number: a change may not have got there.
 	OpCronRun = "cron.run"
 
-	// OpCronStop takes a CronRef and ends the run of the job, if there is one.
+	// OpCronStop takes a CronRef and ends all runs of the job, if there are any.
 	// The job stays scheduled.
 	OpCronStop = "cron.stop"
 
@@ -36,6 +37,10 @@ const (
 	// MaxCronJobs is how many jobs a site can have.
 	MaxCronJobs = 50
 
+	// MaxCronOverlap is how many runs of a job with Overlap there can be at the same time.
+	// cron-start.sh has the same number.
+	MaxCronOverlap = 10
+
 	// CronOutputLimit is how much of the end of a job's output is kept.
 	CronOutputLimit = 64 << 10
 
@@ -48,7 +53,7 @@ const (
 	CronDir = "/etc/simple-panel/cron"
 
 	// SiteBinDir holds a directory per user that is first in the PATH of its
-	// jobs. Only root can change it.
+	// jobs and SSH sessions. Only root can change it.
 	SiteBinDir = "/etc/simple-panel/bin"
 
 	// CronResultDir is where the results of jobs are, below the directory of the
@@ -64,9 +69,18 @@ func CronJobFile(id int64) string { return fmt.Sprintf("%d.json", id) }
 func CronCommandFile(id int64) string { return fmt.Sprintf("%d.command", id) }
 
 // CronRunFile is where the CronRun of a job is, below the directory of the site,
-// and CronLogFile where the end of its output is.
-func CronRunFile(id int64) string { return path.Join(CronResultDir, fmt.Sprintf("%d.json", id)) }
-func CronLogFile(id int64) string { return path.Join(CronResultDir, fmt.Sprintf("%d.log", id)) }
+// and CronLogFile where the end of its output is. slot is 0, or for a job with Overlap from 1
+// to MaxCronOverlap: each of the runs that there can be at the same time has files of its own.
+func CronRunFile(id int64, slot int) string { return cronResult(id, slot, ".json") }
+func CronLogFile(id int64, slot int) string { return cronResult(id, slot, ".log") }
+
+func cronResult(id int64, slot int, suffix string) string {
+	name := strconv.FormatInt(id, 10)
+	if slot > 0 {
+		name += "@" + strconv.Itoa(slot)
+	}
+	return path.Join(CronResultDir, name+suffix)
+}
 
 // CronJob is a command that runs at certain times.
 type CronJob struct {
@@ -74,6 +88,9 @@ type CronJob struct {
 	Schedule ident.CronExpr
 	Command  string // one line, see ident.CheckCronCommand
 	Enabled  bool   // runs at the times of Schedule
+	// Overlap: it is started even if the previous run is still going on. Versions before 0.2
+	// do not know it, and their records and backups mean false.
+	Overlap bool `json:",omitempty"`
 }
 
 // CronApply has all jobs of a site that the panel knows. The server can have more, for
@@ -129,10 +146,16 @@ type CronStatus struct {
 
 // CronJobStatus describes one job.
 type CronJobStatus struct {
-	ID      int64
-	Running bool // or about to, once it was started
-	// Last is the last run, nil if there was none or it cannot be read.
+	ID int64
+	// Running: the run that was started last goes on, or is about to begin.
+	Running bool
+	// Runs is how many runs go on, 0 or 1 without Overlap.
+	Runs int
+	// Last is the run that was started last, nil if there was none or it cannot be read.
 	Last *CronRun
+	// Skipped is when cron last wanted to start a job with Overlap that had MaxCronOverlap
+	// runs, so that nothing was started. Zero if that has not happened.
+	Skipped time.Time
 	// Problem says what systemd reports to be wrong with the job, or is empty.
 	Problem string
 	// Next is when cron starts it next, in the time zone of the server; zero if
@@ -140,7 +163,7 @@ type CronJobStatus struct {
 	Next time.Time
 	// The job as the server has it, for those that the panel does not know.
 	Schedule, Command string
-	Enabled           bool
+	Enabled, Overlap  bool
 }
 
 // CronOutput is the last run of a job and the end of what it wrote.

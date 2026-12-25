@@ -17,7 +17,7 @@ import (
 
 // The commands of the cron jobs.
 const (
-	cronWordPress = "cd public && php wp-cron.php"
+	cronWordPress = "php public/wp-cron.php"
 	cronLaravel   = "php current/artisan schedule:run"
 	cronReport    = "php current/artisan report:sales --yesterday"
 	cronWiki      = "php maintenance/run.php runJobs --maxjobs 200"
@@ -27,14 +27,15 @@ const (
 
 // outcome is how a cron job ended the last time.
 type outcome struct {
-	took   time.Duration
-	code   int
-	output string
+	took    time.Duration
+	code    int
+	output  string
+	earlier int // runs that have begun before the last one and go on
 }
 
 var outcomes = map[string]outcome{
 	cronWordPress: {took: 2 * time.Second},
-	cronLaravel:   {took: time.Second, output: "\n   INFO  No scheduled commands are ready to run.\n\n"},
+	cronLaravel:   {took: time.Second, output: "\n   INFO  No scheduled commands are ready to run.\n\n", earlier: 2},
 	cronReport: {took: 48 * time.Second, output: `Sales report for 20 December 2026
   Orders ............................................ 64
   Items ............................................ 151
@@ -69,12 +70,13 @@ func (a *agent) cron(site store.Site) (api.CronStatus, error) {
 
 // runOf describes a cron job that has run at all its times until now.
 func runOf(job api.CronJob) api.CronJobStatus {
-	status := api.CronJobStatus{ID: job.ID, Schedule: job.Schedule.String(), Command: job.Command, Enabled: job.Enabled}
+	status := api.CronJobStatus{ID: job.ID, Schedule: job.Schedule.String(), Command: job.Command, Enabled: job.Enabled, Overlap: job.Overlap}
 	if !job.Enabled {
 		return status
 	}
 	status.Next, _ = job.Schedule.Next(now)
 	last := outcomes[job.Command]
+	status.Runs = last.earlier
 	for _, back := range []time.Duration{time.Hour, 25 * time.Hour, 8 * 24 * time.Hour} {
 		start := now.Add(-back)
 		for next, ok := job.Schedule.Next(start); ok && !next.After(now); next, ok = job.Schedule.Next(start) {

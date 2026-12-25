@@ -541,7 +541,7 @@ func (a *Agent) withWorkingPool(ctx context.Context, version string, sites []out
 				problems[i] = errors.New("the panel does not know its user")
 				return
 			}
-			err := a.runPoolTest(ctx, v, user, account.UID)
+			err := a.runPoolTest(ctx, v, poolPath(user), account.UID)
 			if errors.Is(err, context.DeadlineExceeded) {
 				err = fmt.Errorf("the test did not end in time: %w", err)
 			}

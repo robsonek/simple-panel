@@ -86,7 +86,7 @@ func TestCronJobsAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 		}
 	}
 	changed := one
-	changed.Command, changed.Enabled = "changed", false
+	changed.Command, changed.Enabled, changed.Overlap = "changed", false, true
 	job, err := s.UpdateCronJob(t.Context(), a.ID, second, changed, "Change", 0, testTime)
 	if err != nil {
 		t.Fatal(err)
@@ -117,9 +117,15 @@ func TestCronJobsAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 	}
 	applied(t, s)
 	// An ID never comes back.
-	three, _ := add("three", cronList(t, s, a.ID).Version())
+	three, version := add("three", cronList(t, s, a.ID).Version())
 	if three.ID <= two.ID {
 		t.Errorf("ID %d after %d", three.ID, two.ID)
+	}
+
+	overlaps := cronJob(t, "four")
+	overlaps.Overlap = true
+	if four, _, err := s.AddCronJob(t.Context(), a.ID, version, overlaps, "Add", 0, testTime); err != nil || !four.Overlap || !slices.Equal(cronList(t, s, a.ID).Jobs, []api.CronJob{three, four}) {
+		t.Errorf("a job that overlaps: %+v, %v", four, err)
 	}
 }
 

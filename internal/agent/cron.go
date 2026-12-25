@@ -5,6 +5,11 @@ package agent
 // the same sandbox and slice as its PHP, and a line in /etc/cron.d, which only
 // starts that service. So a command is never in the reach of cron, and systemd keeps a job
 // from running twice at the same time.
+//
+// A job that may overlap has a template unit instead, whose instances 1 to api.MaxCronOverlap are its
+// runs. cron starts cron-start.sh for it, which takes the first instance that is free. Starting
+// that takes longer than starting a unit, and could end after the agent has stopped the job. So the
+// agent first changes the table and then waits for the starts that have begun, see awaitStarts.
 
 import (
 	"bytes"
@@ -16,11 +21,14 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -35,7 +43,13 @@ const (
 	// cronScript is what the unit of every job starts. It needs the panel only to
 	// record the result.
 	cronScript = api.CronDir + "/run"
+
+	// cronStarter is what cron starts for a job that may overlap.
+	cronStarter = api.CronDir + "/start"
 )
+
+// cronStartLimit is how long a start that cron has begun may take. Replaced by tests.
+var cronStartLimit = 30 * time.Second
 
 // cronCleanUpLimit is how long the results of removed jobs are deleted for, all
 // together, because a site can hold that up. Replaced by tests.
@@ -44,11 +58,92 @@ var cronCleanUpLimit = 10 * time.Second
 //go:embed templates/cron-run.sh
 var cronRunScript []byte
 
-func cronTablePath(user string) string { return filepath.Join(crontabDir, "sp-"+user) }
-func cronRecords(user string) string   { return filepath.Join(api.CronDir, user) }
-func siteBin(user string) string       { return filepath.Join(api.SiteBinDir, user) }
-func cronUnit(user string, id int64) string {
-	return "sp-cron-" + user + "-" + strconv.FormatInt(id, 10) + ".service"
+//go:embed templates/cron-start.sh
+var cronStartScript []byte
+
+func cronTablePath(user string) string      { return filepath.Join(crontabDir, "sp-"+user) }
+func cronRecords(user string) string        { return filepath.Join(api.CronDir, user) }
+func siteBin(user string) string            { return filepath.Join(api.SiteBinDir, user) }
+func cronUnit(user string, id int64) string { return cronName(user, id) + ".service" }
+
+// cronName is what the units of a job begin with. cronStarter gets it.
+func cronName(user string, id int64) string {
+	return "sp-cron-" + user + "-" + strconv.FormatInt(id, 10)
+}
+
+// cronSlot is the unit of one run of a job that may overlap.
+func cronSlot(user string, id int64, slot int) string {
+	return cronName(user, id) + "@" + strconv.Itoa(slot) + ".service"
+}
+
+// skippedPath is the file in which cronStarter records a start that found no free slot. It is
+// also its lock. Only root can open it.
+func skippedPath(user string, id int64) string {
+	return filepath.Join(cronRecords(user), strconv.FormatInt(id, 10)+skippedSuffix)
+}
+
+const skippedSuffix = ".skipped"
+
+// jobUnit is a unit file of a job. A job has one, and two if the change from one kind to the other
+// was cut off.
+type jobUnit struct {
+	id       int64
+	overlaps bool
+}
+
+func (u jobUnit) path(user string) string {
+	if u.overlaps {
+		return filepath.Join(unitDir, cronName(user, u.id)+"@.service")
+	}
+	return filepath.Join(unitDir, cronUnit(user, u.id))
+}
+
+// runs is what systemctl takes for all runs of the job. For one that may overlap it is a pattern,
+// which stands for those that systemd knows, and it is no error if there is none.
+func (u jobUnit) runs(user string) string {
+	if u.overlaps {
+		return cronName(user, u.id) + "@*.service"
+	}
+	return cronUnit(user, u.id)
+}
+
+// inTable is the word that only the line has that starts the job.
+func (u jobUnit) inTable(user string) string {
+	if u.overlaps {
+		return cronName(user, u.id)
+	}
+	return cronUnit(user, u.id)
+}
+
+// results are the files in which the runs of the job leave their results, below the directory of
+// the site.
+func (u jobUnit) results() (paths []string) {
+	first, last := 0, 0
+	if u.overlaps {
+		first, last = 1, api.MaxCronOverlap
+	}
+	for slot := first; slot <= last; slot++ {
+		paths = append(paths, api.CronRunFile(u.id, slot), api.CronLogFile(u.id, slot))
+	}
+	return paths
+}
+
+// jobUnits returns the unit files of the jobs of a user.
+func (a *Agent) jobUnits(user string) ([]jobUnit, error) {
+	var units []jobUnit
+	for _, kind := range []struct {
+		suffix   string
+		overlaps bool
+	}{{".service", false}, {"@.service", true}} {
+		ids, err := a.cronIDs(unitDir, "sp-cron-"+user+"-", kind.suffix)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			units = append(units, jobUnit{id, kind.overlaps})
+		}
+	}
+	return units, nil
 }
 
 // phpProgram is the command line PHP of a version.
@@ -57,8 +152,10 @@ func phpProgram(version ident.PHPVersion) string { return "/usr/bin/php" + versi
 type cronData struct {
 	Domain                    ident.Domain
 	User, Slice, Home, LogDir string
-	Script                    string
+	Script, Start             string
 	ID                        int64
+	Overlap                   bool
+	Slots                     int
 }
 
 // cronFiles returns what the jobs of a site consist of. The table of cron has no
@@ -69,21 +166,30 @@ func cronFiles(spec api.SiteSpec, gid int, jobs []api.CronJob) (files []file, ta
 	if len(jobs) == 0 {
 		return nil, table, nil
 	}
-	data := cronData{Domain: spec.Domain, User: user, Slice: sliceName(user), Home: siteHome(spec.Domain), LogDir: siteLogs(spec.Domain), Script: cronScript}
+	data := cronData{Domain: spec.Domain, User: user, Slice: sliceName(user), Home: siteHome(spec.Domain), LogDir: siteLogs(spec.Domain),
+		Script: cronScript, Start: cronStarter, Slots: api.MaxCronOverlap}
 	files = []file{{path: cronScript, data: cronRunScript, mode: 0o755}, sliceFile(spec.Domain, user)}
+	if slices.ContainsFunc(jobs, func(job api.CronJob) bool { return job.Overlap }) {
+		files = append(files, file{path: cronStarter, data: cronStartScript, mode: 0o700})
+	}
 	var lines bytes.Buffer
 	for _, job := range jobs {
+		unit := jobUnit{job.ID, job.Overlap}
 		record, err := json.Marshal(job)
 		if err != nil {
 			return nil, table, err
 		}
-		data.ID = job.ID
+		data.ID, data.Overlap = job.ID, job.Overlap
 		files = append(files,
 			file{path: filepath.Join(cronRecords(user), api.CronJobFile(job.ID)), data: append(record, '\n'), mode: 0o640, gid: gid},
 			file{path: filepath.Join(cronRecords(user), api.CronCommandFile(job.ID)), data: []byte(job.Command + "\n"), mode: 0o640, gid: gid},
-			file{path: filepath.Join(unitDir, cronUnit(user, job.ID)), data: render("cron.service", data), mode: 0o644})
+			file{path: unit.path(user), data: render("cron.service", data), mode: 0o644})
 		if spec.Enabled && job.Enabled {
-			fmt.Fprintf(&lines, "%s root %s start --no-block %s\n", job.Schedule, systemctl, cronUnit(user, job.ID))
+			start := systemctl + " start --no-block"
+			if job.Overlap {
+				start = cronStarter
+			}
+			fmt.Fprintf(&lines, "%s root %s %s\n", job.Schedule, start, unit.inTable(user))
 		}
 	}
 	if lines.Len() > 0 {
@@ -134,6 +240,23 @@ func (a *Agent) knownCronIDs(user string) ([]int64, error) {
 	return slices.Compact(slices.Sorted(slices.Values(append(recorded, commands...)))), err
 }
 
+// recordedUnit returns the unit that a job has by its record, also while it is being deleted. Without
+// a record it is one that does not overlap.
+func (a *Agent) recordedUnit(user string, id int64) (jobUnit, error) {
+	data, err := os.ReadFile(a.at(filepath.Join(cronRecords(user), api.CronJobFile(id))))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+		return jobUnit{id: id}, err
+	}
+	var kind struct{ Overlap bool }
+	if err := json.Unmarshal(data, &kind); err != nil {
+		slog.Warn("the record of a cron job makes no sense", "user", user, "job", id, "error", err)
+	}
+	return jobUnit{id, kind.Overlap}, nil
+}
+
 // loadCronJobs returns the recorded jobs of a user, sorted by ID.
 func (a *Agent) loadCronJobs(user string) ([]api.CronJob, error) {
 	ids, err := a.cronIDs(cronRecords(user), "", ".json")
@@ -164,17 +287,29 @@ func (a *Agent) loadCronJobs(user string) ([]api.CronJob, error) {
 // ensureSitePHP keeps the directory whose php is that of the site, and removes it
 // for a site without PHP.
 func (a *Agent) ensureSitePHP(spec api.SiteSpec, uid int) error {
-	dir := siteBin(spec.User.String())
+	user := spec.User.String()
 	if spec.PHP == nil {
-		return os.RemoveAll(a.at(dir))
+		return a.removeSiteBin(user)
 	}
+	if err := a.ensureSiteBin(user, uid); err != nil {
+		return err
+	}
+	return a.ensureLink(filepath.Join(siteBin(user), "php"), phpProgram(spec.PHP.Version))
+}
+
+// ensureSiteBin creates the directory for the commands of a site with PHP.
+func (a *Agent) ensureSiteBin(user string, uid int) error {
 	if err := a.ensureDir(api.SiteBinDir, 0o711, 0, 0); err != nil {
 		return err
 	}
-	if err := a.ensureDir(dir, 0o750, 0, uid); err != nil {
+	return a.ensureDir(siteBin(user), 0o750, 0, uid)
+}
+
+func (a *Agent) removeSiteBin(user string) error {
+	if err := a.remove(reloadCommandPath(user)); err != nil { // with its record
 		return err
 	}
-	return a.ensureLink(filepath.Join(dir, "php"), phpProgram(spec.PHP.Version))
+	return os.RemoveAll(a.at(siteBin(user)))
 }
 
 // ensureLink makes path a link to target. Renaming replaces an earlier one in one
@@ -208,11 +343,12 @@ func (a *Agent) followCron(ctx context.Context, spec api.SiteSpec, uid int) erro
 
 // syncCron makes the files and units of the jobs of a site those of jobs, which
 // are all of them. It can be repeated after an interruption at any point. A job
-// that goes is stopped, and so is every job of a disabled site. own is the context for the units
+// that goes is stopped, and so is one that may overlap from now on or no longer, because its unit
+// goes, and every job of a disabled site. own is the context for the units
 // and the table, which are the jobs themselves, and ctx that for what others use as well.
 func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, jobs []api.CronJob) error {
 	user := spec.User.String()
-	installed, err := a.cronIDs(unitDir, "sp-cron-"+user+"-", ".service")
+	installed, err := a.jobUnits(user)
 	if err != nil {
 		return err
 	}
@@ -244,53 +380,13 @@ func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, j
 		}
 	}
 
-	kept := map[int64]bool{}
-	for _, job := range jobs {
-		kept[job.ID] = true
-	}
-	gone := slices.DeleteFunc(slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(installed), known...)))),
-		func(id int64) bool { return kept[id] })
-	var units, stop []string // of the jobs that go, and those to stop
-	for _, id := range gone {
-		units = append(units, cronUnit(user, id))
-	}
-	for _, id := range installed {
-		if !kept[id] || !spec.Enabled {
-			stop = append(stop, cronUnit(user, id))
-		}
-	}
-	for _, id := range gone {
-		if !slices.Contains(known, id) {
-			continue // only a unit is left
-		}
-		record := fmt.Sprintf(`{"ID":%d,"Gone":true}`+"\n", id)
-		if err := a.writeFile(file{path: filepath.Join(cronRecords(user), api.CronJobFile(id)), data: []byte(record), mode: 0o640, gid: uid}); err != nil {
-			return err
-		}
-	}
-	// cron must not start them any more while they are being stopped.
-	if err := a.dropCronLines(table.path, units); err != nil {
+	leaving, err := a.leavingJobs(user, spec.Enabled, installed, known, jobs)
+	if err != nil {
 		return err
 	}
-	if len(stop) > 0 {
-		if err := a.stopUnits(ctx, stop...); err != nil {
-			return err
-		}
+	if err := a.retireJobs(ctx, spec, uid, leaving); err != nil {
+		return err
 	}
-	cleanUp, cancel := context.WithTimeout(ctx, cronCleanUpLimit)
-	defer cancel()
-	for _, id := range gone {
-		for _, path := range []string{
-			filepath.Join(unitDir, cronUnit(user, id)),
-			filepath.Join(cronRecords(user), api.CronCommandFile(id)),
-		} {
-			if err := a.remove(path); err != nil {
-				return err
-			}
-		}
-		a.removeCronResults(cleanUp, spec, uid, id)
-	}
-
 	if len(jobs) > 0 {
 		if err := a.ensureDir(api.CronDir, 0o711, 0, 0); err != nil {
 			return err
@@ -302,7 +398,7 @@ func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, j
 			// Records and commands always: they say what is to be done.
 			if fromTemplate(f.path) {
 				dealing := own
-				if f.path == cronScript || f.path == slicePath(user) {
+				if f.path == cronScript || f.path == cronStarter || f.path == slicePath(user) {
 					dealing = ctx // others use them as well
 				}
 				if due, err := a.mustWrite(dealing, &f); err != nil {
@@ -320,10 +416,14 @@ func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, j
 	if err := a.systemctl(ctx, "daemon-reload"); err != nil {
 		return err
 	}
-	if len(units) > 0 {
+	if len(leaving.gone) > 0 {
 		// A failed unit stays listed although its file is gone. This fails for
 		// the others.
-		if err := a.systemctl(ctx, append([]string{"reset-failed"}, units...)...); err != nil {
+		var units []string
+		for _, job := range leaving.gone {
+			units = append(units, job.runs(user))
+		}
+		if err := a.resetFailed(ctx, units...); err != nil {
 			slog.Debug("nothing to reset", "units", units, "error", err)
 		}
 	}
@@ -332,8 +432,8 @@ func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, j
 		// The slice stays: PHP may be in it.
 		return os.RemoveAll(a.at(cronRecords(user)))
 	}
-	for _, id := range gone {
-		if err := a.remove(filepath.Join(cronRecords(user), api.CronJobFile(id))); err != nil {
+	for _, job := range leaving.gone {
+		if err := a.remove(filepath.Join(cronRecords(user), api.CronJobFile(job.id))); err != nil {
 			return err
 		}
 	}
@@ -347,8 +447,136 @@ func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, j
 	return a.writeFile(table)
 }
 
-// dropCronLines takes the lines that start one of units out of a table of cron.
-func (a *Agent) dropCronLines(table string, units []string) error {
+// leavingJobs is what has to go before the jobs of a site can be as they should.
+type leavingJobs struct {
+	gone     []jobUnit      // jobs that go, by ID
+	recorded map[int64]bool // which of them have a record or a command
+	changed  []jobUnit      // units of jobs that are of the other kind now, or second ones of jobs that go
+	stop     []jobUnit
+	skipped  map[int64]bool // the jobs that keep the record of a skipped start
+}
+
+func (a *Agent) leavingJobs(user string, enabled bool, installed []jobUnit, known []int64, jobs []api.CronJob) (leavingJobs, error) {
+	l := leavingJobs{recorded: map[int64]bool{}, skipped: map[int64]bool{}}
+	kept := map[int64]jobUnit{}
+	for _, job := range jobs {
+		kept[job.ID] = jobUnit{job.ID, job.Overlap}
+		l.skipped[job.ID] = job.Overlap
+	}
+	gone := map[int64]jobUnit{}
+	for _, unit := range installed {
+		now, stays := kept[unit.id]
+		_, second := gone[unit.id]
+		switch {
+		case !stays && !second:
+			gone[unit.id] = unit
+		case now != unit:
+			l.changed = append(l.changed, unit)
+			l.skipped[unit.id] = false
+		}
+		if now != unit || !enabled {
+			l.stop = append(l.stop, unit)
+		}
+	}
+	for _, id := range known {
+		if _, stays := kept[id]; stays {
+			continue
+		}
+		l.recorded[id] = true
+		if _, ok := gone[id]; !ok {
+			unit, err := a.recordedUnit(user, id)
+			if err != nil {
+				return l, err
+			}
+			gone[id] = unit
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(gone)) {
+		l.gone = append(l.gone, gone[id])
+	}
+	return l, nil
+}
+
+// retireJobs stops the jobs that have to go and deletes everything of them but their records.
+func (a *Agent) retireJobs(ctx context.Context, spec api.SiteSpec, uid int, l leavingJobs) error {
+	user := spec.User.String()
+	var lines []string // of the table, see inTable
+	for _, job := range l.gone {
+		lines = append(lines, jobUnit{job.id, false}.inTable(user), jobUnit{job.id, true}.inTable(user))
+		if !l.recorded[job.id] {
+			continue // only a unit is left
+		}
+		record := fmt.Sprintf(`{"ID":%d,"Gone":true}`+"\n", job.id)
+		if job.overlaps {
+			record = fmt.Sprintf(`{"ID":%d,"Overlap":true,"Gone":true}`+"\n", job.id)
+		}
+		if err := a.writeFile(file{path: filepath.Join(cronRecords(user), api.CronJobFile(job.id)), data: []byte(record), mode: 0o640, gid: uid}); err != nil {
+			return err
+		}
+	}
+	for _, unit := range l.changed {
+		lines = append(lines, unit.inTable(user))
+	}
+	// cron must not start them any more while they are being stopped.
+	if err := a.dropCronLines(cronTablePath(user), lines); err != nil {
+		return err
+	}
+	if err := a.stopJobs(ctx, user, l.stop); err != nil {
+		return err
+	}
+	cleanUp, cancel := context.WithTimeout(ctx, cronCleanUpLimit)
+	defer cancel()
+	for _, job := range l.gone {
+		for _, path := range []string{job.path(user), filepath.Join(cronRecords(user), api.CronCommandFile(job.id))} {
+			if err := a.remove(path); err != nil {
+				return err
+			}
+		}
+		a.removeCronResults(cleanUp, spec, uid, job)
+	}
+	for _, unit := range l.changed {
+		// What a run has left is no result of the job as it is now. Neither is what is from
+		// before an earlier change, which the site can have kept. The unit goes last: by it an
+		// attempt that was cut off is known.
+		a.removeCronResults(cleanUp, spec, uid, jobUnit{unit.id, true}, jobUnit{unit.id, false})
+		if !unit.overlaps {
+			// This fails if systemd knows no such unit.
+			if err := a.resetFailed(ctx, unit.runs(user)); err != nil {
+				slog.Debug("nothing to reset", "unit", unit.runs(user), "error", err)
+			}
+		}
+		if err := a.remove(unit.path(user)); err != nil {
+			return err
+		}
+	}
+	return a.removeSkipped(user, l.skipped)
+}
+
+func (a *Agent) resetFailed(ctx context.Context, units ...string) error {
+	return a.systemctl(ctx, append([]string{"reset-failed"}, units...)...)
+}
+
+// removeSkipped deletes the records of starts that found no free slot, except for those of the
+// jobs in keep.
+func (a *Agent) removeSkipped(user string, keep map[int64]bool) error {
+	ids, err := a.cronIDs(cronRecords(user), "", skippedSuffix)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if keep[id] {
+			continue
+		}
+		if err := a.remove(skippedPath(user, id)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dropCronLines takes the lines with one of these words out of a table of cron, also if somebody has
+// written something behind it.
+func (a *Agent) dropCronLines(table string, words []string) error {
 	data, err := os.ReadFile(a.at(table))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -362,7 +590,7 @@ func (a *Agent) dropCronLines(table string, units []string) error {
 		fields := strings.Fields(string(line))
 		switch {
 		case len(fields) == 0 || strings.HasPrefix(fields[0], "#"):
-		case slices.Contains(units, fields[len(fields)-1]):
+		case slices.ContainsFunc(fields, func(word string) bool { return slices.Contains(words, word) }):
 			dropped = true
 			continue
 		default:
@@ -383,6 +611,77 @@ func (a *Agent) dropCronLines(table string, units []string) error {
 	return a.writeFile(f)
 }
 
+// stopJobs ends all runs of jobs. cron must not start them any more, see awaitStarts.
+func (a *Agent) stopJobs(ctx context.Context, user string, jobs []jobUnit) error {
+	if len(jobs) == 0 {
+		return nil
+	}
+	units, err := a.settledRuns(ctx, user, jobs)
+	if err != nil {
+		return err
+	}
+	if err := a.stopUnits(ctx, units...); err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		a.forgetStopped(ctx, user, job)
+	}
+	return nil
+}
+
+// forgetStopped has systemd forget the runs of a job that may overlap which it had to stop before
+// they could record that. They have not failed, and nothing else would clear them away: the next
+// run usually has another slot.
+func (a *Agent) forgetStopped(ctx context.Context, user string, job jobUnit) {
+	if !job.overlaps {
+		return
+	}
+	if err := a.resetFailed(ctx, job.runs(user)); err != nil {
+		slog.Warn("the runs that were stopped stay listed as failed", "unit", job.runs(user), "error", err)
+	}
+}
+
+// settledRuns returns what systemctl takes for the runs of jobs that are no longer in the table of
+// cron, once no start of cron is under way that could add another one.
+func (a *Agent) settledRuns(ctx context.Context, user string, jobs []jobUnit) (units []string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, cronStartLimit)
+	defer cancel()
+	for _, job := range jobs {
+		if job.overlaps {
+			if err := a.awaitStarts(ctx, user, job.id); err != nil {
+				return nil, fmt.Errorf("a start of cron job %d does not end: %w", job.id, err)
+			}
+		}
+		units = append(units, job.runs(user))
+	}
+	return units, nil
+}
+
+// awaitStarts waits until every start of a job is over that has seen the job in the table of cron.
+// cronStarter holds this lock from before it looks into the table until systemd has the start. It
+// only goes on with a lock on the file that has this name, so nobody misses it here.
+func (a *Agent) awaitStarts(ctx context.Context, user string, id int64) error {
+	f, err := os.Open(a.at(skippedPath(user, id)))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // whoever comes from now on looks into the table later
+	}
+	if err != nil {
+		return err
+	}
+	defer f.Close() // and with it the lock
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
 // stopUnits stops services of jobs. A start that was under way, which cron asked
 // for a moment ago, cancels the stop, so it is tried once more.
 func (a *Agent) stopUnits(ctx context.Context, units ...string) error {
@@ -399,20 +698,22 @@ func (a *Agent) siteFS(domain ident.Domain, uid int) (sysrun.SiteFS, error) {
 	return sysrun.NewSiteFS(a.run, siteHome(domain), sysrun.Cred{UID: uint32(uid), GID: uint32(uid)})
 }
 
-// removeCronResults deletes what a job has left in the directory of the site. The
+// removeCronResults deletes what jobs have left in the directory of the site. The
 // site can prevent that, which changes nothing else.
-func (a *Agent) removeCronResults(ctx context.Context, spec api.SiteSpec, uid int, id int64) {
+func (a *Agent) removeCronResults(ctx context.Context, spec api.SiteSpec, uid int, jobs ...jobUnit) {
 	if uid == 0 {
 		return // the whole directory is about to go
 	}
 	home, err := a.siteFS(spec.Domain, uid)
-	for _, path := range []string{api.CronRunFile(id), api.CronLogFile(id)} {
-		if err == nil {
-			err = home.Remove(ctx, path)
+	for _, job := range jobs {
+		for _, path := range job.results() {
+			if err == nil {
+				err = home.Remove(ctx, path)
+			}
 		}
 	}
 	if err != nil {
-		slog.Warn("cannot delete the result of a cron job", "site", spec.Domain.String(), "job", id, "error", err)
+		slog.Warn("cannot delete the results of a cron job", "site", spec.Domain.String(), "job", jobs[0].id, "error", err)
 	}
 }
 
@@ -438,7 +739,7 @@ func (a *Agent) removeCron(ctx context.Context, domain ident.Domain) error {
 	if err := a.systemctl(ctx, "daemon-reload"); err != nil {
 		return err
 	}
-	return os.RemoveAll(a.at(siteBin(user)))
+	return a.removeSiteBin(user)
 }
 
 // cronDrift adds how the jobs and the php of a site differ from what they should
@@ -455,15 +756,21 @@ func (a *Agent) cronDrift(spec api.SiteSpec, uid int, add func(string, error) er
 	if err != nil {
 		return err
 	}
-	units, err := a.cronIDs(unitDir, "sp-cron-"+user+"-", ".service")
+	units, err := a.jobUnits(user)
 	if err != nil {
 		return err
 	}
-	known, err := a.knownCronIDs(user)
+	found, err := a.knownCronIDs(user)
 	if err != nil {
 		return err
 	}
-	for _, id := range slices.Compact(slices.Sorted(slices.Values(append(units, known...)))) {
+	for _, unit := range units {
+		if slices.ContainsFunc(jobs, func(job api.CronJob) bool { return job.ID == unit.id && job.Overlap != unit.overlaps }) {
+			add(fmt.Sprintf("the change of cron job %d was interrupted", unit.id), nil)
+		}
+		found = append(found, unit.id)
+	}
+	for _, id := range slices.Compact(slices.Sorted(slices.Values(found))) {
 		if !slices.ContainsFunc(jobs, func(job api.CronJob) bool { return job.ID == id }) {
 			add(fmt.Sprintf("the deletion of cron job %d was interrupted", id), nil)
 		}
@@ -676,26 +983,43 @@ func (a *Agent) runCron(ctx context.Context, ref api.CronStart, p rpc.Progress) 
 	if !spec.Enabled {
 		return struct{}{}, rpc.Conflict("the site is disabled, so its jobs do not run")
 	}
-	unit := cronUnit(spec.User.String(), ref.ID)
-	ok, err := a.exists(filepath.Join(unitDir, unit))
+	user := spec.User.String()
+	jobs, err := a.loadCronJobs(user)
+	if err != nil {
+		return struct{}{}, err
+	}
+	i := slices.IndexFunc(jobs, func(job api.CronJob) bool { return job.ID == ref.ID })
+	job := jobUnit{ref.ID, i >= 0 && jobs[i].Overlap}
+	ok, err := a.exists(job.path(user))
 	if err != nil {
 		return struct{}{}, err
 	}
 	if !ok || ref.ID <= 0 {
 		return struct{}{}, rpc.Conflict("the job is not on the server; save it again")
 	}
-	jobs, err := a.loadCronJobs(spec.User.String())
-	if err != nil {
-		return struct{}{}, err
-	}
 	if !slices.ContainsFunc(jobs, func(job api.CronJob) bool { return job.ID == ref.ID && job.Command == ref.Command }) {
 		return struct{}{}, rpc.Conflict("the job was changed and the change is not on the server, which still has another command, so nothing was started; apply the cron jobs again")
 	}
-	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit})
+	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{job.runs(user)})
 	if err != nil {
 		return struct{}{}, rpc.Failed("cannot ask systemd about the job", err)
 	}
-	if jobRuns(shown[unit]) {
+	unit := cronUnit(user, ref.ID)
+	if job.overlaps {
+		// From the other end than cronStarter, so that both can start the job at the same moment.
+		slot := api.MaxCronOverlap
+		for slot > 0 && jobRuns(shown[cronSlot(user, ref.ID, slot)]) {
+			slot--
+		}
+		if slot == 0 {
+			p(fmt.Sprintf("The job has %d runs already, the most that there can be, so nothing was started", api.MaxCronOverlap))
+			return struct{}{}, nil
+		}
+		unit = cronSlot(user, ref.ID, slot)
+		if err := a.resetFailed(ctx, job.runs(user)); err != nil { // as cronStarter does
+			slog.Debug("nothing to reset", "unit", job.runs(user), "error", err)
+		}
+	} else if jobRuns(shown[unit]) {
 		p("The job runs already")
 		return struct{}{}, nil
 	}
@@ -712,26 +1036,44 @@ func (a *Agent) stopCron(ctx context.Context, ref api.CronRef, p rpc.Progress) (
 	if err != nil {
 		return struct{}{}, err
 	}
-	unit := cronUnit(spec.User.String(), ref.ID)
-	ok, err := a.exists(filepath.Join(unitDir, unit))
+	user := spec.User.String()
+	installed, err := a.jobUnits(user)
 	if err != nil {
 		return struct{}{}, err
 	}
-	if !ok || ref.ID <= 0 {
+	installed = slices.DeleteFunc(installed, func(unit jobUnit) bool { return unit.id != ref.ID })
+	var units []string // two if a change was cut off
+	for _, unit := range installed {
+		units = append(units, unit.runs(user))
+	}
+	if len(units) == 0 {
 		return struct{}{}, rpc.Conflict("the job is not on the server")
 	}
-	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit})
+	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", units)
 	if err != nil {
 		return struct{}{}, rpc.Failed("cannot ask systemd about the job", err)
 	}
-	if !jobRuns(shown[unit]) {
+	running := 0
+	for _, unit := range shown {
+		if jobRuns(unit) {
+			running++
+		}
+	}
+	if running == 0 {
 		p("The job was not running")
 		return struct{}{}, nil
 	}
-	if err := a.stopUnits(ctx, unit); err != nil {
+	if err := a.stopUnits(ctx, units...); err != nil {
 		return struct{}{}, rpc.Failed("systemd does not stop the job: "+complaint(err), err)
 	}
-	p("The job was stopped")
+	for _, unit := range installed {
+		a.forgetStopped(ctx, user, unit)
+	}
+	if running > 1 {
+		p(fmt.Sprintf("%d runs of the job were stopped", running))
+	} else {
+		p("The job was stopped")
+	}
 	return struct{}{}, nil
 }
 
@@ -778,14 +1120,39 @@ func (a *Agent) zone() (string, *time.Location) {
 	return load(zone)
 }
 
+// jobState is what is known about a job. slot is the one of the run that was started last.
+type jobState struct {
+	api.CronJobStatus
+	slot int
+}
+
+// slotsOf returns the properties of the runs of a job by their slot, which is 0 for a job that does
+// not overlap.
+func slotsOf(shown map[string]map[string]string, user string, job jobUnit) map[int]map[string]string {
+	slots := map[int]map[string]string{}
+	if !job.overlaps {
+		if properties, ok := shown[cronUnit(user, job.id)]; ok {
+			slots[0] = properties
+		}
+		return slots
+	}
+	for slot := 1; slot <= api.MaxCronOverlap; slot++ {
+		if properties, ok := shown[cronSlot(user, job.id, slot)]; ok {
+			slots[slot] = properties
+		}
+	}
+	return slots
+}
+
 // jobStates describes jobs of a site. The first result says why none starts at
 // its time.
-func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs []api.CronJob) (problem string, states []api.CronJobStatus, err error) {
+func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs []api.CronJob) (problem string, states []jobState, err error) {
 	user := spec.User.String()
 	units := []string{cronService}
 	for _, job := range jobs {
-		units = append(units, cronUnit(user, job.ID))
+		units = append(units, jobUnit{job.ID, job.Overlap}.runs(user))
 	}
+	asked := a.now()
 	shown, err := a.showUnits(ctx, "Id,ActiveState,SubState,Result,Job", units)
 	if err != nil {
 		return "", nil, rpc.Failed("cannot ask systemd about the jobs", err)
@@ -806,43 +1173,107 @@ func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs 
 	}
 	_, location := a.zone()
 	for _, job := range jobs {
-		unit := cronUnit(user, job.ID)
-		state := api.CronJobStatus{ID: job.ID, Running: jobRuns(shown[unit]), Schedule: job.Schedule.String(), Command: job.Command, Enabled: job.Enabled}
-		if ok, err := a.exists(filepath.Join(unitDir, unit)); err != nil {
+		unit := jobUnit{job.ID, job.Overlap}
+		state := jobState{CronJobStatus: api.CronJobStatus{ID: job.ID, Schedule: job.Schedule.String(), Command: job.Command, Enabled: job.Enabled, Overlap: job.Overlap}}
+		active := map[int]bool{} // by slot
+		failed, result := false, ""
+		for slot, properties := range slotsOf(shown, user, unit) {
+			if jobRuns(properties) {
+				active[slot] = true
+			} else if properties["ActiveState"] == "failed" {
+				failed, result = true, properties["Result"]
+			}
+		}
+		state.Runs = len(active)
+		if ok, err := a.exists(unit.path(user)); err != nil {
 			return "", nil, err
 		} else if !ok {
 			state.Problem = "The job is not set up on the server. Save it again."
-		} else if shown[unit]["ActiveState"] == "failed" {
-			state.Problem = fmt.Sprintf("The service of the job failed (%s): the job could not be run, or its result not recorded. The log of the server says more: journalctl -u %s",
-				shown[unit]["Result"], unit)
+		} else if failed {
+			state.Problem = fmt.Sprintf("The service of the job failed (%s): the job could not be run, or its result not recorded. The log of the server says more: journalctl -u '%s'",
+				result, unit.runs(user))
 		}
 		if spec.Enabled && job.Enabled && problem == "" && location != nil {
 			state.Next, _ = job.Schedule.Next(a.now().In(location))
 		}
-		state.Last = a.readCronRun(ctx, home, job.ID)
+		if job.Overlap {
+			state.Skipped = a.readSkipped(user, job.ID)
+		}
+		state.Last, state.slot, state.Running = a.lastCronRun(ctx, home, unit, active, asked)
 		states = append(states, state)
 	}
 	return problem, states, nil
 }
 
-// readCronRun returns the recorded last run of a job, or nil. The site can have
-// put anything there, so only what is plausible gets through.
-func (a *Agent) readCronRun(ctx context.Context, home sysrun.SiteFS, id int64) *api.CronRun {
-	data, err := home.ReadTail(ctx, api.CronRunFile(id), api.CronRunLimit)
-	if err != nil {
-		return nil // usually there is none
+// readSkipped returns when cronStarter found no free slot last, or zero.
+func (a *Agent) readSkipped(user string, id int64) time.Time {
+	data, err := os.ReadFile(a.at(skippedPath(user, id))) // only root writes there
+	seconds, parseErr := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil || parseErr != nil {
+		return time.Time{} // the file is empty as long as that has not happened
 	}
+	return time.Unix(seconds, 0)
+}
+
+// lastCronRun returns the run of a job that was started last, or nil, its slot, and whether it goes
+// on. active are the slots that had a run when systemd was asked.
+func (a *Agent) lastCronRun(ctx context.Context, home sysrun.SiteFS, job jobUnit, active map[int]bool, asked time.Time) (last *api.CronRun, slot int, running bool) {
+	if !job.overlaps {
+		data, err := home.ReadTail(ctx, api.CronRunFile(job.id, 0), api.CronRunLimit)
+		if err != nil {
+			return nil, 0, active[0] // usually there is none
+		}
+		return a.parseCronRun(data), 0, active[0]
+	}
+	var names []string
+	for slot := 1; slot <= api.MaxCronOverlap; slot++ {
+		names = append(names, path.Base(api.CronRunFile(job.id, slot)))
+	}
+	records, err := home.ReadTails(ctx, api.CronResultDir, names, api.CronRunLimit)
+	if err != nil {
+		slog.Debug("the results of a cron job cannot be read", "job", job.id, "error", err)
+		records = make([][]byte, len(names))
+	}
+	slot = 1
+	for i, data := range records {
+		run := a.parseCronRun(data)
+		if active[i+1] && (run == nil || !run.End.IsZero() && run.End.Before(asked.Add(-justEnded))) {
+			// The record is that of an earlier run in this slot. The present one has not recorded its
+			// start yet, so it is newer than all others.
+			return run, i + 1, true
+		}
+		if run != nil && (last == nil || run.Start.After(last.Start)) {
+			last, slot = run, i+1
+		}
+	}
+	return last, slot, last != nil && last.End.IsZero() && active[slot]
+}
+
+const (
+	// justEnded is how long ago a run may have ended that systemd still calls active: its program
+	// records the end, and then the unit goes.
+	justEnded = 2 * time.Second
+
+	// clockSlack is how far in the future a run may have started.
+	clockSlack = 5 * time.Second
+)
+
+// parseCronRun returns the record of a run, or nil. The site can have put anything there, so
+// only what is plausible gets through.
+func (a *Agent) parseCronRun(data []byte) *api.CronRun {
 	var run api.CronRun
 	if json.Unmarshal(data, &run) != nil {
 		return nil
 	}
-	plausible := func(t time.Time) time.Time {
-		if t.Year() < 2000 || t.After(a.now().Add(24*time.Hour)) {
+	plausible := func(t time.Time, ahead time.Duration) time.Time {
+		if t.Year() < 2000 || t.After(a.now().Add(ahead)) {
 			return time.Time{}
 		}
 		return t
 	}
-	run.Start, run.End = plausible(run.Start), plausible(run.End)
+	// A start that is still to come would be newer than all real ones and than each skipped start,
+	// for example after the clock was put back.
+	run.Start, run.End = plausible(run.Start, clockSlack), plausible(run.End, 24*time.Hour)
 	if run.ExitCode < 0 || run.ExitCode > 255 {
 		run.ExitCode = 0
 		run.Error = "the recorded result makes no sense"
@@ -875,7 +1306,11 @@ func (a *Agent) cronStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress)
 	if err != nil {
 		return status, err
 	}
-	status.Problem, status.Jobs, err = a.jobStates(ctx, spec, uid, jobs)
+	problem, states, err := a.jobStates(ctx, spec, uid, jobs)
+	for _, state := range states {
+		status.Jobs = append(status.Jobs, state.CronJobStatus)
+	}
+	status.Problem = problem
 	return status, err
 }
 
@@ -899,12 +1334,12 @@ func (a *Agent) cronOutput(ctx context.Context, ref api.CronRef, _ rpc.Progress)
 	if err != nil {
 		return out, err
 	}
-	out.CronJobStatus = states[0]
+	out.CronJobStatus = states[0].CronJobStatus
 	home, err := a.siteFS(spec.Domain, uid)
 	if err != nil {
 		return out, err
 	}
 	// Without the file there is no output.
-	out.Output, _ = home.ReadTail(ctx, api.CronLogFile(ref.ID), api.CronOutputLimit)
+	out.Output, _ = home.ReadTail(ctx, api.CronLogFile(ref.ID, states[0].slot), api.CronOutputLimit)
 	return out, nil
 }

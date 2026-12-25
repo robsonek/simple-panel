@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"path"
@@ -41,6 +42,48 @@ var cronPresets = []option{
 	{Value: "@daily", Label: "Every day at midnight"},
 	{Value: "@weekly", Label: "Every Sunday at midnight"},
 	{Value: "@monthly", Label: "On the first day of every month"},
+}
+
+// cronJobPreset is a job that sites with some software need. It is only a link that fills the form
+// for a new job, which somebody then looks at, changes and confirms like any other.
+type cronJobPreset struct {
+	Key, Name string
+	About     template.HTML // what somebody should know who uses it
+	of        string        // api.PHPSpec.Preset
+	schedule  string        // one of cronPresets
+	overlap   bool
+	command   func(publicDir string) string
+}
+
+// cronFillField names a cronJobPreset in the address of the Cron tab.
+const cronFillField = "fill"
+
+var cronJobPresets = []cronJobPreset{
+	{
+		Key: "laravel-scheduler", Name: "Laravel scheduler", of: api.PresetLaravel, schedule: "* * * * *", overlap: true,
+		About: "The scheduler of Laravel looks every minute for the tasks of the project that are due. A task that must not run twice at the same time says so in the project, with <code>withoutOverlapping()</code>.",
+		// It is next to the public directory, for example in current.
+		command: func(dir string) string { return "php " + path.Join(path.Dir(dir), "artisan") + " schedule:run" },
+	},
+	{
+		Key: "wordpress-cron", Name: "WordPress cron", of: api.PresetWordPress, schedule: "*/5 * * * *",
+		About:   "WordPress does what is due only when somebody opens a page. To have only this job do it, and in time, put the line <code>define('DISABLE_WP_CRON', true);</code> into <code>wp-config.php</code>, above the comment that says to stop editing.",
+		command: func(dir string) string { return "php " + path.Join(dir, "wp-cron.php") },
+	},
+}
+
+func (p cronJobPreset) form(site store.Site) cronForm {
+	return cronForm{Filled: p.Name, Preset: p.schedule, Command: p.command(site.Spec.PublicDir.String()), Enabled: true, Overlap: p.overlap}
+}
+
+// cronJobPresetsOf returns the presets that a site can use.
+func cronJobPresetsOf(site store.Site) (presets []cronJobPreset) {
+	for _, p := range cronJobPresets {
+		if site.Spec.PHP != nil && site.Spec.PHP.Preset == p.of {
+			presets = append(presets, p)
+		}
+	}
+	return presets
 }
 
 // describeSchedule says in words when a job runs, or returns "" for a schedule
@@ -148,8 +191,21 @@ type cronRun struct {
 	Note        string // about the outcome
 	Next        string // when it starts next, "" if it does not
 	Problem     string
-	Running     bool
+	Running     bool   // the last run
+	Others      string // how many run, if that is not clear from the last one
+	Skipped     string // when the job was not started because it had too many runs, "" if it was since
 	NotOnServer bool
+}
+
+// Stop returns what the button to stop all runs says, or "" if there is nothing to stop.
+func (r cronRun) Stop() string {
+	switch {
+	case r.Others != "":
+		return "Stop all"
+	case r.Running:
+		return "Stop"
+	}
+	return ""
 }
 
 // cronTime writes a time in the time zone of the server.
@@ -173,6 +229,15 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 	last := s.Last
 	if last != nil {
 		run.Started = cronTime(last.Start, zone)
+	}
+	switch {
+	case s.Runs > 1:
+		run.Others = fmt.Sprintf("%d runs", s.Runs)
+	case s.Runs == 1 && !s.Running:
+		run.Others = "An earlier run"
+	}
+	if last == nil || s.Skipped.After(last.Start) {
+		run.Skipped = cronTime(s.Skipped, zone)
 	}
 	label := func(text, class string) { run.Outcome = statusLabel{text, class} }
 	switch {
@@ -221,8 +286,20 @@ func describeRun(s api.CronJobStatus, command string, zone *time.Location) *cron
 // cronForm is the form for a job.
 type cronForm struct {
 	Preset, Schedule, Command string
-	Enabled                   bool
+	Enabled, Overlap          bool
 	Errors                    map[string]string
+
+	Filled  string // the name of the cronJobPreset that it has, or ""
+	Present bool   // it is for a job that is there already
+}
+
+// OverlapHint is what the form says about jobs that may overlap.
+func (f cronForm) OverlapHint() string {
+	hint := fmt.Sprintf("There can be at most %d runs at the same time.", api.MaxCronOverlap)
+	if f.Present {
+		hint += " If you change this, runs that are going on are stopped."
+	}
+	return hint
 }
 
 // Presets returns the choices of the list of common schedules.
@@ -238,7 +315,7 @@ func (f cronForm) Presets() []option {
 func readCronForm(values url.Values) cronForm {
 	return cronForm{
 		Preset: values.Get("preset"), Schedule: strings.TrimSpace(values.Get("schedule")),
-		Command: strings.Trim(values.Get("command"), " "), Enabled: values.Has("enabled"),
+		Command: strings.Trim(values.Get("command"), " "), Enabled: values.Has("enabled"), Overlap: values.Has("overlap"),
 	}
 }
 
@@ -266,7 +343,7 @@ func (f *cronForm) fill(job *api.CronJob) bool {
 	if len(f.Errors) > 0 {
 		return false
 	}
-	job.Schedule, job.Command, job.Enabled = parsed, f.Command, f.Enabled
+	job.Schedule, job.Command, job.Enabled, job.Overlap = parsed, f.Command, f.Enabled, f.Overlap
 	return true
 }
 
@@ -292,12 +369,15 @@ func (r cronRow) words() string {
 	if !r.Enabled {
 		text += ". The job is disabled, so it does not start by itself"
 	}
+	if r.Overlap {
+		text += ". It is started even if the previous run is still going"
+	}
 	return text + "."
 }
 
 // unlistedJob returns a job that only the server has.
 func unlistedJob(state api.CronJobStatus) api.CronJob {
-	job := api.CronJob{ID: state.ID, Command: state.Command, Enabled: state.Enabled}
+	job := api.CronJob{ID: state.ID, Command: state.Command, Enabled: state.Enabled, Overlap: state.Overlap}
 	job.Schedule, _ = ident.ParseCronExpr(state.Schedule) // the agent has read it as one
 	return job
 }
@@ -315,8 +395,7 @@ type cronTab struct {
 	PHP  string // version of php, "" without PHP
 	Zone string
 
-	Laravel   string // the command of the scheduler, for a site with Laravel
-	WordPress string // the command of WP-Cron, for a site with WordPress
+	Presets []cronJobPreset // that fill the form for a new job
 
 	Unknown string     // why nothing is known about the runs
 	Problem string     // why no job starts by itself
@@ -349,21 +428,10 @@ func cronJobOf(r *http.Request, list store.CronList) (api.CronJob, error) {
 func (s *server) cronData(r *http.Request, site store.Site, list store.CronList, form cronForm) cronTab {
 	tab := cronTab{
 		Version: list.Version(), Form: form, Full: len(list.Jobs) >= api.MaxCronJobs,
-		Dir: path.Join(api.WebDir, site.Spec.Domain.String()), Locked: s.listLock(r, site, "cron jobs"),
+		Dir: path.Join(api.WebDir, site.Spec.Domain.String()), Locked: s.listLock(r, site, "cron jobs"), Presets: cronJobPresetsOf(site),
 	}
 	if php := site.Spec.PHP; php != nil {
 		tab.PHP = php.Version.String()
-		dir := site.Spec.PublicDir.String()
-		switch php.Preset {
-		case api.PresetLaravel:
-			// It is next to the public directory, for example in current.
-			tab.Laravel = "php " + path.Join(path.Dir(dir), "artisan") + " schedule:run"
-		case api.PresetWordPress:
-			tab.WordPress = "php wp-cron.php"
-			if dir != "" {
-				tab.WordPress = "cd " + dir + " && php wp-cron.php"
-			}
-		}
 	}
 	for _, job := range list.Jobs {
 		tab.Jobs = append(tab.Jobs, rowOf(job))
@@ -413,7 +481,13 @@ func (s *server) siteCronPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.renderCron(w, r, http.StatusOK, site, list, "", cronForm{Enabled: true})
+	form := cronForm{Enabled: true}
+	for _, preset := range cronJobPresetsOf(site) {
+		if preset.Key == r.URL.Query().Get(cronFillField) && len(list.Jobs) < api.MaxCronJobs {
+			form = preset.form(site)
+		}
+	}
+	return s.renderCron(w, r, http.StatusOK, site, list, "", form)
 }
 
 // cronConflict answers a form that cannot be used now with the current jobs.
@@ -529,6 +603,7 @@ func (s *server) applyCronJobs(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) renderCronJob(w http.ResponseWriter, r *http.Request, status int, site store.Site, list store.CronList, job api.CronJob, notice string, form cronForm) error {
+	form.Present = true
 	tab := s.cronData(r, site, list, form)
 	tab.Job = rowOf(job)
 	return s.renderSitePage(w, r, status, "sites_cron_job", "sites_cron", site, notice, tab)
@@ -543,7 +618,7 @@ func (s *server) cronJobPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	form := cronForm{Schedule: job.Schedule.String(), Command: job.Command, Enabled: job.Enabled}
+	form := cronForm{Schedule: job.Schedule.String(), Command: job.Command, Enabled: job.Enabled, Overlap: job.Overlap}
 	return s.renderCronJob(w, r, http.StatusOK, site, list, job, "", form)
 }
 
@@ -579,8 +654,12 @@ func (s *server) prepareCronChange(w http.ResponseWriter, r *http.Request) (desc
 	if !ok {
 		return "", false, err
 	}
-	return fmt.Sprintf("This changes a cron job of %s, which runs as the user %s. From then on:\n%s\nUntil now:\n%s",
-		site.Spec.Domain, site.Spec.User, rowOf(job).words(), rowOf(before).words()), true, nil
+	description = fmt.Sprintf("This changes a cron job of %s, which runs as the user %s. From then on:\n%s\nUntil now:\n%s",
+		site.Spec.Domain, site.Spec.User, rowOf(job).words(), rowOf(before).words())
+	if job.Overlap != before.Overlap {
+		description += "\nRuns of the job that are going on are stopped."
+	}
+	return description, true, nil
 }
 
 // changeCronJob runs after prepareCronChange and with a valid code.

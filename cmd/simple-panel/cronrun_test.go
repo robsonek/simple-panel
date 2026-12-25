@@ -3,10 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime/pprof"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -52,14 +55,14 @@ func addCronJob(t *testing.T, e cronEnv, id int64, command string) {
 
 func cronResult(t *testing.T, e cronEnv, id int64) (run api.CronRun, output string) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(e.home, api.CronRunFile(id)))
+	data, err := os.ReadFile(filepath.Join(e.home, api.CronRunFile(id, 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal(data, &run); err != nil {
 		t.Fatal(err)
 	}
-	out, err := os.ReadFile(filepath.Join(e.home, api.CronLogFile(id)))
+	out, err := os.ReadFile(filepath.Join(e.home, api.CronLogFile(id, 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +75,7 @@ func runJob(t *testing.T, command string) (e cronEnv, run api.CronRun, output st
 	e = newCronEnv(t)
 	addCronJob(t, e, 7, command)
 	before := time.Now()
-	if err := e.run(t.Context(), 7); err != nil {
+	if err := e.run(t.Context(), 7, 0); err != nil {
 		t.Fatal(err)
 	}
 	run, output = cronResult(t, e, 7)
@@ -110,7 +113,7 @@ func TestCronRunRunsAlthoughItCannotRecord(t *testing.T) {
 			return os.WriteFile(filepath.Join(e.home, ident.PanelDir), nil, 0o600)
 		},
 		"a directory in place of the record": func(e cronEnv) error {
-			return os.MkdirAll(filepath.Join(e.home, api.CronRunFile(1)), 0o700)
+			return os.MkdirAll(filepath.Join(e.home, api.CronRunFile(1, 0)), 0o700)
 		},
 	} {
 		e := newCronEnv(t)
@@ -118,7 +121,7 @@ func TestCronRunRunsAlthoughItCannotRecord(t *testing.T) {
 		if err := block(e); err != nil {
 			t.Fatal(err)
 		}
-		if err := e.run(t.Context(), 1); err == nil {
+		if err := e.run(t.Context(), 1, 0); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 		if _, err := os.Stat(filepath.Join(e.home, "ran")); err != nil {
@@ -168,10 +171,10 @@ func TestCronRunShowsTheOutputWhileItRuns(t *testing.T) {
 	e := newCronEnv(t)
 	addCronJob(t, e, 1, "echo first; while [ ! -e go ]; do sleep 0.05; done; echo last")
 	done := make(chan error, 1)
-	go func() { done <- e.run(context.Background(), 1) }()
+	go func() { done <- e.run(context.Background(), 1, 0) }()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		data, _ := os.ReadFile(filepath.Join(e.home, api.CronLogFile(1)))
+		data, _ := os.ReadFile(filepath.Join(e.home, api.CronLogFile(1, 0)))
 		if string(data) == "first\n" {
 			break
 		}
@@ -181,7 +184,7 @@ func TestCronRunShowsTheOutputWhileItRuns(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	var run api.CronRun
-	data, err := os.ReadFile(filepath.Join(e.home, api.CronRunFile(1)))
+	data, err := os.ReadFile(filepath.Join(e.home, api.CronRunFile(1, 0)))
 	if err != nil || json.Unmarshal(data, &run) != nil || run.Start.IsZero() || !run.End.IsZero() {
 		t.Errorf("record while running: %s, %v", data, err)
 	}
@@ -201,7 +204,7 @@ func TestCronRunIsStopped(t *testing.T) {
 	addCronJob(t, e, 1, "echo begun; sleep 60; echo ended")
 	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
-	if err := e.run(ctx, 1); err != nil {
+	if err := e.run(ctx, 1, 0); err != nil {
 		t.Fatal(err)
 	}
 	run, output := cronResult(t, e, 1)
@@ -220,11 +223,11 @@ func TestCronRunDoesNotWaitForWhatTheCommandLeavesBehind(t *testing.T) {
 
 func TestCronRunWithoutACommand(t *testing.T) {
 	e := newCronEnv(t)
-	if err := e.run(t.Context(), 1); err == nil {
+	if err := e.run(t.Context(), 1, 0); err == nil {
 		t.Error("a job that does not exist ran")
 	}
 	var run api.CronRun
-	data, err := os.ReadFile(filepath.Join(e.home, api.CronRunFile(1)))
+	data, err := os.ReadFile(filepath.Join(e.home, api.CronRunFile(1, 0)))
 	if err != nil || json.Unmarshal(data, &run) != nil || run.Error == "" || run.End.IsZero() {
 		t.Errorf("record: %s, %v", data, err)
 	}
@@ -233,7 +236,7 @@ func TestCronRunWithoutACommand(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"ID":2,"Command":"a\nb","Schedule":"@daily","Enabled":true}`), 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.run(t.Context(), 2); err == nil {
+	if err := e.run(t.Context(), 2, 0); err == nil {
 		t.Error("a command of two lines ran")
 	}
 }
@@ -245,7 +248,7 @@ func TestCronRunStaysInTheSiteDirectory(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(e.home, ident.PanelDir)); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.run(t.Context(), 1); err == nil {
+	if err := e.run(t.Context(), 1, 0); err == nil {
 		t.Error("no error although the result cannot be written")
 	}
 	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
@@ -263,7 +266,11 @@ func TestCronRunArguments(t *testing.T) {
 		{os.Getuid(), nil, "usage"},
 		{os.Getuid(), []string{"x"}, "usage"},
 		{os.Getuid(), []string{"-1"}, "usage"},
-		{os.Getuid(), []string{"1", "2"}, "usage"},
+		{os.Getuid(), []string{"1", "2", "3"}, "usage"},
+		{os.Getuid(), []string{"1", "0"}, "usage"},
+		{os.Getuid(), []string{"1", "11"}, "usage"},
+		{os.Getuid(), []string{"1", "x"}, "usage"},
+		{os.Getuid(), []string{"1", "10"}, "not the user of a site"},
 		// Whoever runs the tests is not the user of a site.
 		{os.Getuid(), []string{"1"}, "not the user of a site"},
 	} {
@@ -277,6 +284,45 @@ func TestCronRunArguments(t *testing.T) {
 func TestCronRunSaysWhichCommandItWas(t *testing.T) {
 	if _, run, _ := runJob(t, "echo a"); run.Of != api.CronCommandID("echo a") || run.Of == api.CronCommandID("echo b") {
 		t.Errorf("%+v", run)
+	}
+}
+
+// Runs that overlap do not write into the files of each other.
+func TestCronRunKeepsTheResultsOfASlotApart(t *testing.T) {
+	e := newCronEnv(t)
+	addCronJob(t, e, 1, `echo "run $(ls | grep -c begun)"; touch begun$$; while [ ! -e go ]; do sleep 0.05; done; exit $(cat go)`)
+	done := make(chan error, 2)
+	record := func(slot int) (run api.CronRun, output string) {
+		data, _ := os.ReadFile(filepath.Join(e.home, api.CronRunFile(1, slot)))
+		_ = json.Unmarshal(data, &run) // it may not be there yet
+		log, _ := os.ReadFile(filepath.Join(e.home, api.CronLogFile(1, slot)))
+		return run, string(log)
+	}
+	for i, slot := range []int{3, 10} {
+		go func() { done <- e.run(context.Background(), 1, slot) }()
+		deadline := time.Now().Add(10 * time.Second)
+		for _, output := record(slot); output != "run "+strconv.Itoa(i)+"\n"; _, output = record(slot) {
+			if time.Now().After(deadline) {
+				t.Fatalf("slot %d: output %q", slot, output)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(e.home, "go"), []byte("4"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	for _, slot := range []int{3, 10} {
+		if run, _ := record(slot); run.ExitCode != 4 || run.End.IsZero() {
+			t.Errorf("slot %d: %+v", slot, run)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(e.home, api.CronRunFile(1, 0))); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the files of a job that does not overlap: %v", err)
 	}
 }
 

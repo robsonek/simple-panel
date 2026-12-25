@@ -8,7 +8,7 @@
   <section class="card-body">
     <h2>Edit a cron job</h2>
     {{template "cron-fields" .Tab.Form}}
-    <p>Commands are visible to all administrators, so secrets belong in files of the site. A run that is going on is not stopped by a change. You confirm the next step with a code.</p>
+    <p>Commands are visible to all administrators, so secrets belong in files of the site. A change of the command or the schedule does not stop a run that is going on. You confirm the next step with a code.</p>
     <div class="btn-list">
       <button class="btn btn-primary">Continue</button>
       <a class="btn" href="/sites/{{.ID}}/cron">Cancel</a>

@@ -1,6 +1,8 @@
 ; Managed by simple-panel; changes are overwritten.
 [global]
 error_log = {{.Log}}
+; At a reload, requests that are under way may take that long to end. New ones wait meanwhile.
+process_control_timeout = 10s
 
 [{{.User}}]
 ; The socket is opened by systemd, see {{.Unit}}.socket.

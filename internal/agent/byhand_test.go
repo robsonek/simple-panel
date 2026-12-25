@@ -623,3 +623,80 @@ func TestCloudflareIsAskedSoonAfterTheSetup(t *testing.T) {
 		<-done
 	})
 }
+
+// A version can bring a new file, and the change that writes it can fail. The next look must not
+// take the file for one that somebody has deleted.
+func TestANewFileThatIsTakenBackIsWrittenLater(t *testing.T) {
+	s := newServer(t)
+	fresh, old := file{path: unitDir + "/new.service", data: []byte("new\n"), mode: 0o644}, file{path: unitDir + "/old.service", data: []byte("new\n"), mode: 0o644}
+	s.writeAsPanel(old.path, "old\n")
+	try := func(activate error) error {
+		c, err := s.newChange(gently(t.Context()), "x", fresh, old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !c.pending() {
+			return nil
+		}
+		return c.commit(func() error { return activate }, func() error { return nil }, func(_ context.Context, restore func() error) error { return restore() })
+	}
+	if err := try(errors.New("no")); err == nil {
+		t.Fatal("no error")
+	}
+	if known, err := s.hashesOf(fresh.path); err != nil || len(known) > 0 {
+		t.Errorf("a record of a file that nobody has: %q, %v", known, err)
+	}
+	if known, err := s.hashesOf(old.path); err != nil || len(known) != 2 || s.read(old.path) != "old\n" {
+		t.Errorf("the other file: %q, %v", known, err)
+	}
+	if err := try(nil); err != nil || s.read(fresh.path) != "new\n" || s.read(old.path) != "new\n" {
+		t.Errorf("the next look: %v", err)
+	}
+
+	// Somebody deletes it. A change that replaces that, and is taken back, is no reason to forget it.
+	if err := os.Remove(s.at(fresh.path)); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.newChange(t.Context(), "x", fresh)
+	if err != nil || !c.pending() {
+		t.Fatal(err)
+	}
+	if err := c.commit(func() error { return errors.New("no") }, func() error { return nil }, func(_ context.Context, restore func() error) error { return restore() }); err == nil {
+		t.Fatal("no error")
+	}
+	if err := try(nil); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.exists(fresh.path); ok || err != nil {
+		t.Errorf("what somebody has deleted was written again without a word: %v", err)
+	}
+
+	// The server was cut off between the record and the file.
+	for name, tt := range map[string]struct {
+		record      string
+		interrupted bool
+		want        bool
+	}{
+		"cut off":                    {"new\n", true, true},
+		"deleted":                    {"new\n", false, false},
+		"deleted by somebody before": {"earlier\n", true, false},
+	} {
+		if err := s.remove(fresh.path); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.recordWritten(fresh.path, []byte(tt.record)); err != nil {
+			t.Fatal(err)
+		}
+		if tt.interrupted {
+			if err := s.mark("x", markApply); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := try(nil); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.exists(fresh.path); err != nil || ok != tt.want {
+			t.Errorf("%s: written again: %v, %v", name, ok, err)
+		}
+	}
+}

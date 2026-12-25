@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"iter"
 	"maps"
 	"math/rand/v2"
 	"os"
@@ -60,7 +61,7 @@ type siteModel struct {
 func showCron(jobs []api.CronJob) string {
 	var b strings.Builder
 	for _, job := range slices.SortedFunc(slices.Values(jobs), func(a, b api.CronJob) int { return int(a.ID - b.ID) }) {
-		fmt.Fprintf(&b, "%d %s %s %v; ", job.ID, job.Schedule, job.Command, job.Enabled)
+		fmt.Fprintf(&b, "%d %s %s %v %v; ", job.ID, job.Schedule, job.Command, job.Enabled, job.Overlap)
 	}
 	return b.String()
 }
@@ -145,6 +146,11 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 				}
 				return nil
 			})
+			for unit, runs := range w.s.running {
+				if runs && strings.HasPrefix(unit, "sp-cron-"+user+"-") {
+					wrong("%s is left of %s", unit, name)
+				}
+			}
 			for _, file := range []string{"/etc/passwd", "/etc/group", "/etc/shadow"} {
 				if strings.Contains(w.s.read(file), user) {
 					wrong("%s still has %s", file, user)
@@ -182,6 +188,22 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 		for _, job := range site.cron {
 			if runs := strings.Contains(string(table), fmt.Sprint(job.ID)); site.hand[cronTablePath(user)] == "" && runs != (job.Enabled && site.spec.Enabled) {
 				wrong("%s: the cron job %d is in the table: %v, enabled: %v, of an enabled site: %v\n%s", name, job.ID, runs, job.Enabled, site.spec.Enabled, table)
+			}
+		}
+		may := map[string]bool{} // which jobs can run
+		for _, job := range site.cron {
+			for unit := range w.runsOf(user, job) {
+				may[unit] = site.spec.Enabled
+			}
+		}
+		for unit, runs := range w.s.running {
+			if runs && strings.HasPrefix(unit, "sp-cron-"+user+"-") && strings.HasSuffix(unit, ".service") && !may[unit] {
+				wrong("%s: %s still runs, and nobody would find it", name, unit)
+			}
+		}
+		for unit, state := range w.s.states {
+			if strings.HasPrefix(unit, "sp-cron-"+user+"-") && strings.HasPrefix(state, "failed") {
+				wrong("%s: systemd still calls %s failed, which was only stopped", name, unit)
 			}
 		}
 		dbs, err := w.s.loadDatabases()
@@ -229,6 +251,35 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 		}
 	}
 	return found
+}
+
+// runsOf returns the units of all runs that a job can have.
+func (w *walk) runsOf(user string, job api.CronJob) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		if !job.Overlap {
+			yield(cronUnit(user, job.ID))
+			return
+		}
+		for slot := 1; slot <= api.MaxCronOverlap && yield(cronSlot(user, job.ID, slot)); slot++ {
+		}
+	}
+}
+
+// work has cron start some jobs, and others end.
+func (w *walk) work() {
+	for _, name := range walkSites {
+		site := w.sites[name]
+		if site == nil || !site.spec.Enabled {
+			continue
+		}
+		for _, job := range site.cron {
+			for unit := range w.runsOf(site.spec.User.String(), job) {
+				if w.rnd.IntN(4) == 0 {
+					w.s.running[unit] = !w.s.running[unit]
+				}
+			}
+		}
+	}
 }
 
 // learn notes what is in each new snapshot, which has to be what the site had at one of these moments.
@@ -389,6 +440,7 @@ func (w *walk) pick() step {
 				had = append(had, job.ID)
 				if w.rnd.IntN(2) == 0 {
 					job.Enabled = w.rnd.IntN(2) == 0
+					job.Overlap = w.rnd.IntN(2) == 0
 					jobs = append(jobs, job)
 				}
 			}
@@ -396,6 +448,7 @@ func (w *walk) pick() step {
 		if len(jobs) < 3 {
 			w.cronID++
 			jobs = append(jobs, cronJob(w.t, 1700000000+w.cronID, "*/5 * * * *", fmt.Sprint("run ", w.cronID), w.rnd.IntN(3) > 0))
+			jobs[len(jobs)-1].Overlap = w.rnd.IntN(2) == 0
 		}
 		req := api.CronApply{Site: d, User: ident.DeriveSiteUser(d), Jobs: jobs, Remove: []int64{}}
 		for _, id := range had {
@@ -560,7 +613,7 @@ func (w *walk) filesOf(name string) (paths []string) {
 		w.t.Fatal(err)
 	}
 	for _, f := range slices.Concat(files, units, []file{table}) {
-		if ok, _ := w.s.exists(f.path); ok && fromTemplate(f.path) && f.path != cronScript && !strings.HasSuffix(f.path, ".slice") && !slices.Contains(paths, f.path) {
+		if ok, _ := w.s.exists(f.path); ok && fromTemplate(f.path) && f.path != cronScript && f.path != cronStarter && !strings.HasSuffix(f.path, ".slice") && !slices.Contains(paths, f.path) {
 			paths = append(paths, f.path)
 		}
 	}
@@ -671,6 +724,7 @@ func (w *walk) step() {
 		w.now = w.now.Add(time.Duration(2+w.rnd.IntN(30)) * time.Minute)
 	}
 	w.s.setClock(w.r, w.now)
+	w.work()
 	st := w.pick()
 	before := cloneAll(w.sites)
 	if w.mixes && w.rnd.IntN(2) == 0 {

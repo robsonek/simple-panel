@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -129,6 +130,39 @@ func TestFsopWritesAndReads(t *testing.T) {
 	}
 }
 
+func TestFsopReadsSeveralFiles(t *testing.T) {
+	s, root, site := newSite(t)
+	files := []string{"one", "missing", "link", "fifo", "empty", "long"}
+	if got, err := s.ReadTails(t.Context(), "d", files, 5); err != nil || len(got) != len(files) || slices.ContainsFunc(got, func(b []byte) bool { return b != nil }) {
+		t.Errorf("without the directory: %q, %v", got, err)
+	}
+	dir := filepath.Join(site, "d")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string]string{"site/d/one": "a\n-\n", "site/d/empty": "", "site/d/long": "0123456789", "secret": "SECRET"} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(os.Symlink("../../secret", filepath.Join(dir, "link")), syscall.Mkfifo(filepath.Join(dir, "fifo"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ReadTails(t.Context(), "d", files, 5)
+	if want := `["a\n-\n" "" "" "" "" "56789"]`; err != nil || fmt.Sprintf("%q", got) != want || got[1] != nil || got[2] != nil || got[3] != nil || got[4] == nil {
+		t.Errorf("%q, %v, want %s", got, err, want)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("..", dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.ReadTails(t.Context(), "d", []string{"secret"}, 5); err == nil {
+		t.Errorf("a directory outside: %q", got)
+	}
+}
+
 func TestFsopCannotEscape(t *testing.T) {
 	s, root, site := newSite(t)
 	outside := filepath.Join(root, "outside")
@@ -244,6 +278,11 @@ func TestFsopUsageErrors(t *testing.T) {
 		{"write-file", dir, "f", "0644"},
 		{"write-file", dir, "f", "0644", "-1"},
 		{"read-tail", dir, "f", "-1"},
+		{"read-tails", dir, "f", "1"},
+		{"read-tails", dir, "f", "-1", "x"},
+		{"read-tails", dir, "f", "1", "x", "../y"},
+		{"read-tails", dir, "f", "1", ".."},
+		{"read-tails", dir, "f", "1", "/etc/passwd"},
 	} {
 		_, err := r.Run(t.Context(), sysrun.Cmd{Args: append([]string{"fsop"}, args...)})
 		var exit *sysrun.ExitError

@@ -28,7 +28,7 @@
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
     <h2 id="list-title">Cron jobs</h2>
-    <p>Jobs run as <code>{{.Spec.User}}</code> in <code>{{$tab.Dir}}</code> with bash.{{with $tab.PHP}} <code>php</code> is PHP {{.}}, the version of this site.{{end}} A job that is still running is not started again. Disabling or changing a job does not stop a run that is going on; a running job has a Stop button.</p>
+    <p>Jobs run as <code>{{.Spec.User}}</code> in <code>{{$tab.Dir}}</code> with bash.{{with $tab.PHP}} <code>php</code> is PHP {{.}}, the version of this site.{{end}} A job that is still running is not started again, unless you allow that for the job. Disabling or changing a job does not stop a run that is going on, except if you change whether runs may overlap; a running job has a Stop button.</p>
     <p>Schedules and the times of the runs are in the time zone of the server{{if $tab.Zone}}, <strong>{{$tab.Zone}}</strong>{{else if not $tab.Unknown}}, which could not be determined{{end}}.</p>
     <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
     {{if not $tab.Jobs}}<p class="mt-3 mb-0">{{if $tab.Unlisted}}The panel knows no cron jobs of this site, but the server has some, see below.{{else if $tab.Unknown}}The panel knows no cron jobs of this site.{{else}}This site has no cron jobs.{{end}}</p>{{end}}
@@ -39,9 +39,10 @@
     <li>
       <code class="cron-command">{{.Shown}}</code>
       <dl class="facts">
-        <div><dt>Schedule</dt><dd><code>{{.Schedule}}</code>{{with .Description}} ({{.}}){{end}}{{if not .Enabled}} {{template "status-label" (args "Label" "Disabled" "Class" "status-secondary")}}{{end}}</dd></div>
+        <div><dt>Schedule</dt><dd><code>{{.Schedule}}</code>{{with .Description}} ({{.}}){{end}}{{if not .Enabled}} {{template "status-label" (args "Label" "Disabled" "Class" "status-secondary")}}{{end}}{{if .Overlap}}<br>Starts even if the previous run is still going{{end}}</dd></div>
         {{with .Run -}}
         <div><dt>Last run</dt><dd>{{template "status-label" .Outcome}}{{with .Started}}<br>Started {{.}}{{end}}{{with .Note}}<br>{{.}}{{end}}</dd></div>
+        {{template "cron-others" .}}
         {{with .Next}}<div><dt>Next run</dt><dd>{{.}}</dd></div>{{end}}
         {{with .Problem}}<div><dt>Problem</dt><dd>{{.}}</dd></div>{{end}}
         {{if .NotOnServer}}<div><dt>Problem</dt><dd>This job is not on the server.</dd></div>{{end}}
@@ -55,11 +56,11 @@
           </fieldset>
         </form>
         {{$job := . -}}
-        {{with .Run}}{{if .Running -}}
+        {{with .Run}}{{with .Stop -}}
         <form method="post" action="/sites/{{$site.ID}}/cron/{{$job.ID}}/stop">
           <fieldset{{if $tab.Locked}} disabled{{end}}>
             <input type="hidden" name="cron_version" value="{{$tab.Version}}">
-            <button class="btn btn-sm">Stop<span class="visually-hidden">: {{$job.Shown}}</span></button>
+            <button class="btn btn-sm">{{.}}<span class="visually-hidden">: {{$job.Shown}}</span></button>
           </fieldset>
         </form>
         {{- end}}{{end}}
@@ -95,9 +96,10 @@
     <li>
       <code class="cron-command">{{.Shown}}</code>
       <dl class="facts">
-        <div><dt>Schedule</dt><dd><code>{{.Schedule}}</code>{{with .Description}} ({{.}}){{end}}{{if not .Enabled}} {{template "status-label" (args "Label" "Disabled" "Class" "status-secondary")}}{{end}}</dd></div>
+        <div><dt>Schedule</dt><dd><code>{{.Schedule}}</code>{{with .Description}} ({{.}}){{end}}{{if not .Enabled}} {{template "status-label" (args "Label" "Disabled" "Class" "status-secondary")}}{{end}}{{if .Overlap}}<br>Starts even if the previous run is still going{{end}}</dd></div>
         {{with .Run -}}
         <div><dt>Last run</dt><dd>{{template "status-label" .Outcome}}{{with .Started}}<br>Started {{.}}{{end}}</dd></div>
+        {{template "cron-others" .}}
         {{with .Next}}<div><dt>Next run</dt><dd>{{.}}</dd></div>{{end}}
         {{- end}}
       </dl>
@@ -119,14 +121,16 @@
 {{- end}}
 {{/* What somebody has typed stays, although no job can be added now. */ -}}
 {{if or (not $tab.Full) $tab.Form.Command -}}
-<form class="card form-card" method="post" action="/sites/{{.ID}}/cron">
+<form class="card form-card" id="add-job" method="post" action="/sites/{{.ID}}/cron">
 <fieldset{{if $tab.Locked}} disabled{{end}}>
   <input type="hidden" name="cron_version" value="{{$tab.Version}}">
   <section class="card-body">
     <h2>Add a cron job</h2>
+    {{range $tab.Presets -}}
+    <p>{{.About}} <a href="/sites/{{$site.ID}}/cron?fill={{.Key}}#add-job">Fill the form for the {{.Name}}</a></p>
+    {{end -}}
+    {{with $tab.Form.Filled}}<p role="status">The form is filled for the {{.}}. Nothing is added before you confirm it.</p>{{end}}
     {{template "cron-fields" $tab.Form}}
-    {{with $tab.Laravel}}<p>For the scheduler of Laravel, choose every minute and enter <code>{{.}}</code></p>{{end}}
-    {{with $tab.WordPress}}<p>WordPress does what is due only when somebody opens a page. To have it done in time, put the line <code>define('DISABLE_WP_CRON', true);</code> into <code>wp-config.php</code>, above the comment that says to stop editing. Then choose every 5 minutes and enter <code>{{.}}</code></p>{{end}}
     <p>You confirm the next step with a code.</p>
     <div><button class="btn btn-primary">Continue</button></div>
   </section>
@@ -134,4 +138,10 @@
 </form>
 {{- end}}
 {{- end}}
+{{- end}}
+
+{{/* What the last run does not tell about a job that may overlap. Argument: a cronRun. */}}
+{{define "cron-others" -}}
+{{with .Others}}<div><dt>Still running</dt><dd>{{.}}</dd></div>{{end}}
+{{- with .Skipped}}<div><dt>Skipped start</dt><dd>{{.}}<br>There were as many runs as there can be.</dd></div>{{end}}
 {{- end}}

@@ -1,0 +1,26 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# The command site-reload of the site connects here, usually at the end of a deployment.
+# Nothing is ever read from the connection: that somebody connects is all there is to know,
+# and only the user of the site can. {{.Unit}}@.service says what happens then.
+[Unit]
+Description=Reload socket for {{.Domain}}
+
+[Socket]
+ListenStream={{.Socket}}
+SocketUser={{.User}}
+SocketMode=0600
+Accept=yes
+# A few calls at once are answered one after the other. Whoever makes many has to wait himself:
+# the pauses keep them from being work for the whole system, without turning the socket off.
+MaxConnections=16
+PollLimitIntervalSec=2s
+PollLimitBurst=4
+TriggerLimitIntervalSec=0
+# Also those that have given up are answered in turn, so a long queue would keep the site from
+# its own socket for minutes afterwards.
+Backlog=16
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

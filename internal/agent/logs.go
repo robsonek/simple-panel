@@ -176,7 +176,11 @@ func (a *Agent) tailCron(ctx context.Context, spec api.SiteSpec, uid int, search
 	ctx, cancel := context.WithDeadline(ctx, search.deadline)
 	defer cancel()
 	for _, job := range jobs {
-		output, err := home.ReadTail(ctx, api.CronLogFile(job.ID), api.CronOutputLimit)
+		slot := 0
+		if job.Overlap {
+			_, slot, _ = a.lastCronRun(ctx, home, jobUnit{job.ID, true}, nil, time.Time{})
+		}
+		output, err := home.ReadTail(ctx, api.CronLogFile(job.ID, slot), api.CronOutputLimit)
 		if ctx.Err() != nil {
 			tail.Partial = true
 			break

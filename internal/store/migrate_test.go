@@ -178,6 +178,32 @@ func TestSitesOfAnOldDatabaseCanHaveCronJobs(t *testing.T) {
 	}
 }
 
+// 0.1.2 had six migrations. Its jobs do not overlap, and what waits in the queue stays as it is.
+func TestCronJobsOfAnOldDatabaseDoNotOverlap(t *testing.T) {
+	const waiting = `{"Site":"a.example","User":"sp_a_example","Jobs":[{"ID":4,"Schedule":"@daily","Command":"backup","Enabled":true}],"Remove":[]}`
+	s := openOld(t, 6, siteWithJob(t, 1, "a.example"),
+		"INSERT INTO cron_jobs (id, site_id, schedule, command, enabled, created_at) VALUES (4, 1, '@daily', 'backup', 1, 0), (5, 1, '@hourly', 'report', 0, 0)",
+		"INSERT INTO jobs (id, op, title, payload, status, created_at) VALUES (9, 'cron.apply', 'Change', '"+waiting+"', 'queued', 0)",
+		"UPDATE sites SET cron_job_id = 9 WHERE id = 1")
+	list := cronList(t, s, 1)
+	if len(list.Jobs) != 2 || list.Version() != 9 || string(list.Apply.Payload) != waiting {
+		t.Fatalf("%+v", list)
+	}
+	for i, want := range []api.CronJob{{ID: 4, Command: "backup", Enabled: true}, {ID: 5, Command: "report"}} {
+		if got := list.Jobs[i]; got.ID != want.ID || got.Command != want.Command || got.Enabled != want.Enabled || got.Overlap {
+			t.Errorf("%+v, want %+v", got, want)
+		}
+	}
+	job := list.Jobs[0]
+	job.Overlap = true
+	if _, err := s.UpdateCronJob(t.Context(), 1, 9, job, "Change", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if got := cronList(t, s, 1).Jobs; !got[0].Overlap || got[1].Overlap {
+		t.Errorf("after the change: %+v", got)
+	}
+}
+
 func TestSSHKeysOfAnOldDatabaseGetNames(t *testing.T) {
 	insert := func(id, site int, key string) string {
 		return fmt.Sprintf("INSERT INTO ssh_keys (id, site_id, public_key, created_at) VALUES (%d, %d, '%s', 1000)", id, site, key)

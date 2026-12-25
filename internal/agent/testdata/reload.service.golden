@@ -1,0 +1,52 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# Runs for each connection to sp-reload-sp_general_test_b472a5.socket, and has root reload the PHP of the
+# site. The client gets what these commands print: the state of PHP, what PHP says about its files, and
+# "ok" at the end.
+[Unit]
+Description=Reload of general.test for its user
+# Or systemd would remember each one that has failed.
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+# What a flood of calls costs is on the account of the site.
+Slice=sp-site-sp_general_test_b472a5.slice
+StandardInput=null
+# systemd puts the address of the client into these, which the site chooses.
+UnsetEnvironment=REMOTE_ADDR REMOTE_PORT
+StandardOutput=socket
+StandardError=socket
+# PHP that was stopped on purpose, as during a restore, stays so. This prints the state.
+ExecCondition=/usr/bin/systemctl is-active sp-fpm-sp_general_test_b472a5.service
+# There is this file while the agent changes the site, and after a change that was cut off: PHP must
+# not read files that were not tested yet.
+ExecCondition=/usr/bin/test ! -e /var/lib/simple-panel/unfinished/general.test
+# PHP that cannot read its files again would end, for example after a mistake of somebody who has
+# changed them by hand. "+": as the user of the site, which is how PHP itself opens them.
+ExecCondition=+/usr/bin/setpriv --reuid=sp_general_test_b472a5 --regid=sp_general_test_b472a5 --clear-groups --no-new-privs /usr/sbin/php-fpm8.3 --test --fpm-config /etc/simple-panel/fpm/sp_general_test_b472a5.conf
+# Everything of the site that has to notice new files. "fail": otherwise this would cancel a stop of
+# PHP that has just begun.
+ExecStart=/usr/bin/systemctl --job-mode=fail reload sp-fpm-sp_general_test_b472a5.service
+ExecStartPost=/usr/bin/echo ok
+# The client waits for a minute.
+TimeoutStartSec=55s
+# Each start and end would be a line in the journal. That PHP was reloaded is there anyway.
+LogLevelMax=notice
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/var/www
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

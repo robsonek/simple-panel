@@ -101,11 +101,170 @@ func TestCronTabOfEveryKindOfSite(t *testing.T) {
 			t.Errorf("%v: no tab", fields)
 		}
 		wantText(t, "empty", page, "This site has no cron jobs", "Europe/Warsaw", "visible to all administrators", "secrets belong in files of the site")
-		for kind, hint := range map[string]string{"laravel": "choose every minute and enter php current/artisan schedule:run", "wordpress": "choose every 5 minutes and enter cd public && php wp-cron.php"} {
+		for kind, hint := range map[string]string{"laravel": "The scheduler of Laravel looks every minute for the tasks of the project that are due. A task that must not run twice at the same time says so in the project, with withoutOverlapping() . Fill the form for the Laravel scheduler", "wordpress": "define('DISABLE_WP_CRON', true); into wp-config.php , above the comment that says to stop editing. Fill the form for the WordPress cron"} {
 			if strings.Contains(page.text(), hint) != (fields[1] == kind) {
-				t.Errorf("%v: the hint for %s: %v", fields, kind, page.text())
+				t.Errorf("%v: the preset for %s: %v", fields, kind, page.text())
 			}
 		}
+	}
+}
+
+// Presets are links to the form that everybody has. They change nothing and store nothing.
+func TestAPresetOnlyFillsTheForm(t *testing.T) {
+	for _, tt := range []struct {
+		kind, fill, name string
+		schedule         string
+		command          string
+		overlap          bool
+	}{
+		{"laravel", "laravel-scheduler", "Laravel scheduler", "* * * * *", "php current/artisan schedule:run", true},
+		{"wordpress", "wordpress-cron", "WordPress cron", "*/5 * * * *", "php public/wp-cron.php", false},
+	} {
+		p := newCronPanel(t)
+		site, path := p.open("a.example", "kind", tt.kind)
+		if form := p.get(path).form(path); form.Get("command") != "" || form.Has("overlap") {
+			t.Errorf("%s: without the link the form has %v", tt.kind, form)
+		}
+		link := path + "?fill=" + tt.fill
+		if page := p.get(path); !strings.Contains(page.body, `href="`+link+`#add-job"`) || !strings.Contains(page.body, `id="add-job"`) {
+			t.Errorf("%s: no link to the preset", tt.kind)
+		}
+		jobs, audit := p.jobs(), len(p.audited())
+		page := p.get(link)
+		wantText(t, tt.kind, page, "The form is filled for the "+tt.name+". Nothing is added before you confirm it.")
+		form := page.form(path)
+		if form.Get("preset") != tt.schedule || form.Get("schedule") != "" || form.Get("command") != tt.command || form.Has("overlap") != tt.overlap || !form.Has("enabled") {
+			t.Errorf("%s: the form has %v", tt.kind, form)
+		}
+		if len(p.cron(site).Jobs) != 0 || p.jobs() != jobs || len(p.audited()) != audit {
+			t.Errorf("%s: the link has changed something", tt.kind)
+		}
+		// What is sent is an ordinary form: it can be changed, and needs a code.
+		res := p.change(page, path, "command", tt.command+" --verbose")
+		if !res.isQuestion() || len(p.cron(site).Jobs) != 0 {
+			t.Fatalf("%s: added without a code: %d", tt.kind, res.StatusCode)
+		}
+		wantText(t, "the question", res, "Command: "+tt.command+" --verbose")
+		if strings.Contains(res.text(), "It is started even if the previous run is still going.") != tt.overlap {
+			t.Errorf("%s: the question: %s", tt.kind, res.text())
+		}
+		if res = p.confirm(res); res.StatusCode != 303 {
+			t.Fatalf("%s: %d %s", tt.kind, res.StatusCode, res.text())
+		}
+		if got := p.cron(site).Jobs; len(got) != 1 || got[0].Command != tt.command+" --verbose" || got[0].Schedule.String() != tt.schedule || got[0].Overlap != tt.overlap || !got[0].Enabled {
+			t.Errorf("%s: the job is %+v", tt.kind, got)
+		}
+		// Somebody else's preset, and one that nobody has.
+		for _, fill := range []string{"laravel-scheduler", "wordpress-cron", "x", ""} {
+			if fill == tt.fill {
+				continue
+			}
+			if form := p.get(path + "?fill=" + fill + "&command=evil").form(path); form.Get("command") != "" {
+				t.Errorf("%s: ?fill=%s fills %v", tt.kind, fill, form)
+			}
+		}
+	}
+}
+
+func TestPresetDirectories(t *testing.T) {
+	for _, tt := range []struct{ kind, dir, want string }{
+		{"laravel", "current/public", "php current/artisan schedule:run"},
+		{"laravel", "public", "php artisan schedule:run"},
+		{"laravel", "a/b/public", "php a/b/artisan schedule:run"},
+		{"laravel", "", "php artisan schedule:run"},
+		{"wordpress", "public", "php public/wp-cron.php"},
+		{"wordpress", "current/web", "php current/web/wp-cron.php"},
+		{"wordpress", "", "php wp-cron.php"},
+	} {
+		public, err := ident.ParsePublicDir(tt.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		site := store.Site{Spec: api.SiteSpec{PublicDir: public, PHP: &api.PHPSpec{Preset: tt.kind}}}
+		presets := cronJobPresetsOf(site)
+		if len(presets) != 1 {
+			t.Fatalf("%s: %d presets", tt.kind, len(presets))
+		}
+		form := presets[0].form(site)
+		if form.Command != tt.want {
+			t.Errorf("%s in %q: %q, want %q", tt.kind, tt.dir, form.Command, tt.want)
+		}
+		if job := new(api.CronJob); !form.fill(job) || describeSchedule(job.Schedule) == "" {
+			t.Errorf("%s: the form is not complete: %v", tt.kind, form.Errors)
+		}
+	}
+	if got := cronJobPresetsOf(store.Site{Spec: api.SiteSpec{PHP: &api.PHPSpec{Preset: api.PresetGeneral}}}); len(got) != 0 {
+		t.Errorf("a site without a preset has %v", got)
+	}
+}
+
+func TestAJobThatMayOverlap(t *testing.T) {
+	p := newCronPanel(t)
+	site, path := p.open("a.example")
+	page := p.get(path)
+	wantText(t, "the form", page, "Start it even if the previous run is still going", "There can be at most 10 runs at the same time.")
+	if strings.Contains(page.text(), "If you change this") {
+		t.Error("the form for a new job warns about its runs")
+	}
+	if res := p.confirmed(page, path, "schedule", "* * * * *", "command", "work", "overlap", "on"); res.StatusCode != 303 {
+		t.Fatalf("add: %d %s", res.StatusCode, res.text())
+	}
+	if _, payload := p.lastJob(); !strings.Contains(payload, `"Enabled":true,"Overlap":true}`) {
+		t.Errorf("request %s", payload)
+	}
+	p.finish(store.JobSucceeded, "")
+	job := p.cron(site).Jobs[0]
+	jobPath := fmt.Sprintf("%s/%d", path, job.ID)
+
+	// Disabling keeps it.
+	if res := p.submit(jobPath+"/enable", p.get(path).form(jobPath+"/enable")); res.StatusCode != 303 || !p.cron(site).Jobs[0].Overlap {
+		t.Errorf("disabled: %d %+v", res.StatusCode, p.cron(site).Jobs[0])
+	}
+	p.finish(store.JobSucceeded, "")
+
+	at := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	shows := func(what string, state api.CronJobStatus, want, not []string) {
+		t.Helper()
+		state.ID = job.ID
+		p.onServer(func() { p.cronState.Jobs = []api.CronJobStatus{state} })
+		page := p.get(path)
+		wantText(t, what, page, append(want, "Starts even if the previous run is still going")...)
+		for _, not := range not {
+			if strings.Contains(page.text(), not) {
+				t.Errorf("%s: the page says %q", what, not)
+			}
+		}
+	}
+	ended := &api.CronRun{Start: at, End: at.Add(time.Second)}
+	shows("three runs", api.CronJobStatus{Running: true, Runs: 3, Last: &api.CronRun{Start: at}}, []string{"Running since 23 Dec 2026, 10:00 CET", "Still running 3 runs", "Stop all"}, []string{"Skipped"})
+	shows("one run", api.CronJobStatus{Running: true, Runs: 1, Last: &api.CronRun{Start: at}}, []string{"Running since"}, []string{"Still running", "Stop all", "Skipped"})
+	shows("the last one has ended", api.CronJobStatus{Runs: 1, Last: ended}, []string{"Succeeded", "Still running An earlier run", "Stop all"}, nil)
+	shows("none", api.CronJobStatus{Last: ended}, []string{"Succeeded"}, []string{"Still running", "Stop all", "Skipped"})
+	shows("a skipped start", api.CronJobStatus{Running: true, Runs: 10, Last: &api.CronRun{Start: at}, Skipped: at.Add(time.Minute)}, []string{"10 runs", "Skipped start 23 Dec 2026, 10:01 CET"}, nil)
+	shows("a start since then", api.CronJobStatus{Last: ended, Skipped: at.Add(-time.Minute)}, []string{"Succeeded"}, []string{"Skipped"})
+
+	for runs, want := range map[int]string{1: "Still running: An earlier run. This is the output of the run that was started last.", 3: "Still running: 3 runs. This is the output", 0: ""} {
+		p.onServer(func() {
+			p.output = api.CronOutput{Zone: "UTC", CronJobStatus: api.CronJobStatus{ID: job.ID, Runs: runs, Last: ended}}
+		})
+		if page := p.get(jobPath + "/output"); strings.Contains(page.text(), "Still running") != (runs > 0) || !strings.Contains(page.text(), want) {
+			t.Errorf("the output with %d runs: %s", runs, page.text())
+		}
+	}
+
+	// The form says what a change does to the runs, and so does the question.
+	edit := p.get(jobPath)
+	wantText(t, "edit", edit, "If you change this, runs that are going on are stopped.")
+	if !edit.form(jobPath).Has("overlap") {
+		t.Error("the form has lost it")
+	}
+	if res := p.change(edit, jobPath, "command", "other"); strings.Contains(res.text(), "are going on are stopped") {
+		t.Errorf("another change: %s", res.text())
+	}
+	res := p.change(edit, jobPath, "overlap", "-")
+	wantText(t, "the question", res, "Runs of the job that are going on are stopped.")
+	if res = p.confirm(res); res.StatusCode != 303 || p.cron(site).Jobs[0].Overlap {
+		t.Errorf("switched off: %d %+v", res.StatusCode, p.cron(site).Jobs[0])
 	}
 }
 
@@ -366,7 +525,7 @@ func TestCronOfASiteThatIsBeingDeletedOrDisabled(t *testing.T) {
 
 func TestAtMostFiftyCronJobs(t *testing.T) {
 	p := newCronPanel(t)
-	site, path := p.open("a.example")
+	site, path := p.open("a.example", "kind", "laravel")
 	page := p.get(path)
 	version := int64(0)
 	schedule, _ := ident.ParseCronExpr("@daily")
@@ -381,6 +540,9 @@ func TestAtMostFiftyCronJobs(t *testing.T) {
 	wantText(t, "full", full, "50 jobs")
 	if strings.Contains(full.body, `id="command"`) {
 		t.Error("a form for one more")
+	}
+	if strings.Contains(p.get(path+"?fill=laravel-scheduler").body, `id="command"`) {
+		t.Error("a preset for one more")
 	}
 	res := p.change(page, path, "preset", "@daily", "command", "x", "cron_version", fmt.Sprint(version))
 	if res.StatusCode != 409 || !strings.Contains(res.text(), "50") {
@@ -557,10 +719,11 @@ func TestCronJobsThatOnlyTheServerHas(t *testing.T) {
 	p := newCronPanel(t)
 	site, path := p.open("a.example")
 	p.onServer(func() {
-		p.cronState.Jobs = []api.CronJobStatus{{ID: 7, Schedule: "@daily", Command: "backup <all>", Enabled: true}, {ID: 9, Schedule: "0 3 * * *", Command: "report"}}
+		p.cronState.Jobs = []api.CronJobStatus{{ID: 7, Schedule: "@daily", Command: "backup <all>", Enabled: true}, {ID: 9, Schedule: "0 3 * * *", Command: "report", Overlap: true, Running: true, Runs: 10,
+			Last: &api.CronRun{Start: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)}, Skipped: time.Date(2026, 12, 23, 9, 5, 0, 0, time.UTC)}}
 	})
 	page := p.get(path)
-	wantText(t, "the tab", page, "The panel knows no cron jobs of this site, but the server has some", "Only on the server", "backup <all>", "report", "go on running")
+	wantText(t, "the tab", page, "The panel knows no cron jobs of this site, but the server has some", "Only on the server", "backup <all>", "report", "Starts even if the previous run is still going", "Still running 10 runs", "Skipped start 23 Dec 2026, 10:05 CET", "go on running")
 	p.add(path, "@hourly", "new")
 	_, payload := p.lastJob()
 	if !strings.Contains(payload, `"Remove":[]`) {

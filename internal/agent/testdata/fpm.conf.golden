@@ -1,6 +1,8 @@
 ; Managed by simple-panel; changes are overwritten.
 [global]
 error_log = /var/log/simple-panel/sites/general.test/php.log
+; At a reload, requests that are under way may take that long to end. New ones wait meanwhile.
+process_control_timeout = 10s
 
 [sp_general_test_b472a5]
 ; The socket is opened by systemd, see sp-fpm-sp_general_test_b472a5.socket.

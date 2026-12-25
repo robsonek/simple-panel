@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	_ "embed" // for the command of the sites
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,6 +23,19 @@ func fpmSocket(user string) string   { return "/run/" + fpmUnit(user) + "/fpm.so
 func poolPath(user string) string    { return filepath.Join(fpmDir, user+".conf") }
 func servicePath(user string) string { return filepath.Join(unitDir, fpmUnit(user)+".service") }
 func socketPath(user string) string  { return filepath.Join(unitDir, fpmUnit(user)+".socket") }
+
+// The site has its PHP reloaded with the command site-reload, which connects to the socket of
+// systemd below. That starts the service, which does one fixed thing.
+func reloadUnit(user string) string       { return "sp-reload-" + user }
+func reloadSocket(user string) string     { return api.ReloadSocket(user) }
+func reloadSocketPath(user string) string { return filepath.Join(unitDir, reloadUnit(user)+".socket") }
+func reloadServicePath(user string) string {
+	return filepath.Join(unitDir, reloadUnit(user)+"@.service")
+}
+func reloadCommandPath(user string) string { return filepath.Join(siteBin(user), "site-reload") }
+
+//go:embed templates/site-reload.sh
+var siteReloadScript []byte
 
 // sliceName is the slice of everything that runs as the user of a site.
 func sliceName(user string) string { return "sp-site-" + user + ".slice" }
@@ -71,6 +85,33 @@ func fpmFiles(spec api.SiteSpec, gid int) (pool, service, socket file) {
 		file{path: socketPath(user), data: render("fpm.socket", data), mode: 0o644}
 }
 
+type reloadData struct {
+	Domain                             ident.Domain
+	User, Unit, Socket, Slice, PHPUnit string
+	Program, Pool                      string
+	Marker                             string // of a change of the site
+}
+
+// reloadFiles are the units behind site-reload, for a site whose PHP runs, and the command itself,
+// for every site with PHP.
+func reloadFiles(spec api.SiteSpec) (socket, service, command file) {
+	user := spec.User.String()
+	data := reloadData{
+		Domain:  spec.Domain,
+		User:    user,
+		Unit:    reloadUnit(user),
+		Socket:  reloadSocket(user),
+		Slice:   sliceName(user),
+		PHPUnit: fpmUnit(user),
+		Program: fpmProgram(spec.PHP.Version),
+		Pool:    poolPath(user),
+		Marker:  markerPath(spec.Domain.String()),
+	}
+	return file{path: reloadSocketPath(user), data: render("reload.socket", data), mode: 0o644},
+		file{path: reloadServicePath(user), data: render("reload.service", data), mode: 0o644},
+		file{path: reloadCommandPath(user), data: siteReloadScript, mode: 0o755}
+}
+
 // poolTestTimeout is needed because the site user can stop the test with a
 // signal. Replaced by tests.
 var poolTestTimeout = time.Minute
@@ -79,7 +120,10 @@ var poolTestTimeout = time.Minute
 func (a *Agent) testPool(ctx context.Context, spec api.SiteSpec, uid int) error {
 	ctx, cancel := context.WithTimeout(ctx, poolTestTimeout)
 	defer cancel()
-	err := a.runPoolTest(ctx, spec.PHP.Version, spec.User.String(), uid)
+	return poolRefusal(a.runPoolTest(ctx, spec.PHP.Version, poolPath(spec.User.String()), uid))
+}
+
+func poolRefusal(err error) error {
 	var exit *sysrun.ExitError
 	switch {
 	case errors.As(err, &exit):
@@ -90,23 +134,56 @@ func (a *Agent) testPool(ctx context.Context, spec api.SiteSpec, uid int) error 
 	return nil
 }
 
+// newPoolPath is where a pool is until PHP has accepted it.
+func newPoolPath(user string) string { return poolPath(user) + ".new" }
+
+// testChangedPool is testPool for a change that is about to be written. PHP that waits for its
+// requests after a reload can read its pool at any moment, so that has to stay the previous one until
+// the new one was tested.
+func (a *Agent) testChangedPool(ctx context.Context, c *change, spec api.SiteSpec, uid int) (err error) {
+	user := spec.User.String()
+	i := slices.IndexFunc(c.files, func(f file) bool { return f.path == poolPath(user) })
+	if i < 0 || !c.differ[poolPath(user)] {
+		return a.testPool(ctx, spec, uid)
+	}
+	f := c.files[i]
+	f.path = newPoolPath(user)
+	if err := a.remove(f.path); err != nil { // of an agent that was killed
+		return err
+	}
+	defer func() { err = errors.Join(err, a.remove(f.path)) }()
+	if err := a.writeFile(f); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, poolTestTimeout)
+	defer cancel()
+	err = a.runPoolTest(ctx, spec.PHP.Version, f.path, uid)
+	if exit, ok := errors.AsType[*sysrun.ExitError](err); ok {
+		exit.Stderr = strings.ReplaceAll(exit.Stderr, f.path, poolPath(user)) // the name that somebody knows
+	}
+	return poolRefusal(err)
+}
+
 // runPoolTest is the test itself. It also opens the log, which the site can prevent.
-func (a *Agent) runPoolTest(ctx context.Context, version ident.PHPVersion, user string, uid int) error {
+func (a *Agent) runPoolTest(ctx context.Context, version ident.PHPVersion, pool string, uid int) error {
 	_, err := a.run.Run(ctx, sysrun.Cmd{
 		Path: fpmProgram(version),
-		Args: []string{"--test", "--fpm-config", poolPath(user)},
+		Args: []string{"--test", "--fpm-config", pool},
 		As:   &sysrun.Cred{UID: uint32(uid), GID: uint32(uid)},
 	})
 	return err
 }
 
 // fpmChanges says which files of a PHP site changed since its services read them.
-type fpmChanges struct{ pool, service, socket bool }
+type fpmChanges struct {
+	pool, service, socket bool
+	reload, reloadSocket  bool // the units of site-reload
+}
 
 // startFPM makes the PHP-FPM service of a site run with its present files.
 func (a *Agent) startFPM(ctx context.Context, user string, changed fpmChanges) error {
 	service, socket := fpmUnit(user)+".service", fpmUnit(user)+".socket"
-	if changed.service || changed.socket {
+	if changed.service || changed.socket || changed.reload || changed.reloadSocket {
 		if err := a.systemctl(ctx, "daemon-reload"); err != nil {
 			return err
 		}
@@ -154,6 +231,79 @@ func (a *Agent) undoFPM(ctx context.Context, user string, uid int, changed fpmCh
 	return a.startFPM(ctx, user, changed)
 }
 
+// reloadPrevious has PHP read its previous files again after a change that nginx has refused before
+// PHP was told about it. site-reload does nothing during a change, but after a reload right before
+// that, PHP waits for its requests and may only then have read the new files. Nothing here makes the
+// change an unfinished one: a site can bring that about, and what it has then is its own doing.
+func (a *Agent) reloadPrevious(ctx context.Context, user string, uid int) {
+	unit, err := a.unitState(ctx, fpmUnit(user)+".service")
+	if err == nil && !unit.running() {
+		return
+	}
+	if err == nil {
+		err = a.testPresentPool(ctx, user, uid)
+	}
+	if err == nil {
+		err = a.systemctl(ctx, "reload", fpmUnit(user)+".service")
+	}
+	if err != nil {
+		slog.Warn("PHP of a site was not reloaded after a change that was refused", "user", user, "error", err)
+	}
+}
+
+// startReload has systemd listen for site-reload. startFPM comes first, which has systemd read
+// the units.
+func (a *Agent) startReload(ctx context.Context, user string, changed bool) error {
+	// Somebody can have deleted it, which nobody repairs without being asked, see gently.
+	if ok, err := a.exists(reloadSocketPath(user)); err != nil || !ok {
+		return err
+	}
+	socket := reloadUnit(user) + ".socket"
+	unit, err := a.unitState(ctx, socket)
+	if err != nil {
+		return err
+	}
+	if !unit.enabled {
+		if err := a.systemctl(ctx, "enable", socket); err != nil {
+			return err
+		}
+	}
+	if changed || !unit.running() {
+		return a.systemctl(ctx, "restart", socket)
+	}
+	return nil
+}
+
+// reloadProblem says why site-reload does not work, or returns "". That a file is missing is said
+// elsewhere.
+func (a *Agent) reloadProblem(ctx context.Context, user string) (string, error) {
+	if ok, err := a.exists(reloadSocketPath(user)); err != nil || !ok {
+		return "", err
+	}
+	socket := reloadUnit(user) + ".socket"
+	unit, err := a.unitState(ctx, socket)
+	if err != nil || unit.running() && unit.enabled {
+		return "", err
+	}
+	return socket + " is not running, so the site cannot reload its PHP", nil
+}
+
+// removeReload turns site-reload off and removes its units. The caller has systemd notice that.
+func (a *Agent) removeReload(ctx context.Context, user string) error {
+	ok, err := a.exists(reloadSocketPath(user))
+	if err != nil {
+		return err
+	}
+	if ok {
+		for _, verb := range []string{"stop", "disable"} {
+			if err := a.systemctl(ctx, verb, reloadUnit(user)+".socket"); err != nil {
+				return err
+			}
+		}
+	}
+	return errors.Join(a.remove(reloadServicePath(user)), a.remove(reloadSocketPath(user)))
+}
+
 // testPresentPool tests the pool of a user with the version of PHP that his unit names.
 func (a *Agent) testPresentPool(ctx context.Context, user string, uid int) error {
 	unit, err := os.ReadFile(a.at(servicePath(user)))
@@ -170,7 +320,7 @@ func (a *Agent) testPresentPool(ctx context.Context, user string, uid int) error
 	}
 	ctx, cancel := context.WithTimeout(ctx, poolTestTimeout)
 	defer cancel()
-	return withStderr(a.runPoolTest(ctx, version, user, uid))
+	return withStderr(a.runPoolTest(ctx, version, poolPath(user), uid))
 }
 
 // journal returns what was recorded about a unit since then. Some of it may come
@@ -266,6 +416,9 @@ func (a *Agent) maskDefaultFPM(ctx context.Context, version ident.PHPVersion) er
 // its files. The one of the service goes last, because configure takes it as the
 // sign that there is something to remove.
 func (a *Agent) removeFPM(ctx context.Context, user string) error {
+	if err := a.removeReload(ctx, user); err != nil {
+		return err
+	}
 	service, socket := fpmUnit(user)+".service", fpmUnit(user)+".socket"
 	var units []string // the service last, because the socket could start it again
 	for _, unit := range []string{socket, service} {
@@ -288,7 +441,7 @@ func (a *Agent) removeFPM(ctx context.Context, user string) error {
 		}
 	}
 	// systemd removes the socket, but not the directory it has created for it.
-	for _, path := range []string{poolPath(user), filepath.Dir(fpmSocket(user)), socketPath(user), servicePath(user)} {
+	for _, path := range []string{newPoolPath(user), poolPath(user), filepath.Dir(fpmSocket(user)), socketPath(user), servicePath(user)} {
 		if err := a.remove(path); err != nil {
 			return err
 		}

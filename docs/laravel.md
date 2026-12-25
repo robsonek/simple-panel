@@ -65,14 +65,19 @@ If you want to use Deployer from the beginning, do steps 1 and 2, and then go on
    php current/artisan storage:link
    ```
 
-7. **Scheduler and queue.** Add two jobs on the tab **Cron** that run every minute. The first is the scheduler. The second does what is in the queue and ends; one that is still at work is not started again:
+7. **Scheduler.** Go to the tab **Cron**, choose **Fill the form for the Laravel scheduler**, and confirm the job with a code. It runs this every minute, and is started even if the previous run is still going, so a task that takes some minutes does not hold up the others:
 
    ```sh
    php current/artisan schedule:run
-   php current/artisan queue:work --stop-when-empty
    ```
 
-   A task of the scheduler that runs for some minutes keeps it from starting again, and what is due in these minutes is left out. Put such work into the queue.
+   A task that must not run twice at the same time needs `withoutOverlapping()` in the project.
+
+8. **Queue.** Add a second job that runs every minute. It does what is in the queue and ends. Leave **Start it even if the previous run is still going** off, so that one that is still at work is not started again:
+
+   ```sh
+   php current/artisan queue:work --stop-when-empty
+   ```
 
 The panel installs no Redis server, and no program of a site runs all the time. So keep the queue in the database, and let the job above work on it.
 

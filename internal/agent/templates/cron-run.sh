@@ -1,13 +1,14 @@
 #!/bin/sh
 # Managed by simple-panel; changes are overwritten.
-# The units of cron jobs start this as the user of the site: cron-run ID
+# The units of cron jobs start this as the user of the site: run ID, and run ID SLOT for a job that
+# may overlap
 #
 # It is the first process of a namespace, to which every process of the job comes whose
 # parent has ended. The shell stays, because it clears those away when they end, and
 # because the kernel would not deliver the signal of "systemctl stop" to a first process
 # that has not asked for it.
 if [ -x /usr/bin/simple-panel ]; then
-	/usr/bin/simple-panel cron-run "$1"
+	/usr/bin/simple-panel cron-run "$@"
 	exit
 fi
 # The panel was removed. Its sites go on, and so must their jobs. No result is
