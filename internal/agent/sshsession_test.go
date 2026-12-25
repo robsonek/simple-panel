@@ -30,7 +30,8 @@ func TestSSHSessionWithLinks(t *testing.T) {
 	}
 	program := func(name, text string) string {
 		path := filepath.Join(root, name)
-		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+text+"\n"), 0o755); err != nil {
+		// That is sh on Debian. The one of macOS forgets the arguments so far after "command exec".
+		if err := os.WriteFile(path, []byte("#!/bin/dash\n"+text+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		return path
@@ -58,8 +59,7 @@ func TestSSHSessionWithLinks(t *testing.T) {
 		}
 	}
 	session := program("session", strings.NewReplacer(replace...).Replace(string(script)))
-	// That is sh on Debian. The one of macOS forgets the arguments so far after "command exec".
-	res, err := sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{Path: "/bin/dash", Args: []string{session},
+	res, err := sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{Path: session,
 		Env: []string{"HOME=" + root + "/var/www/shop.test", "SSH_ORIGINAL_COMMAND=true"}})
 	if err != nil {
 		t.Fatalf("%v: %s", err, res.Stderr)
