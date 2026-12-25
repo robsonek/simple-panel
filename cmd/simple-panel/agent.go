@@ -63,7 +63,9 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	a.GuardPorts()
 	a.Register(server)
 	ctx, cancel := context.WithCancel(ctx)
+	a.FollowTelemetry(ctx) // before anything here can reload PHP
 	var background sync.WaitGroup
+	background.Go(func() { a.KeepTelemetry(ctx) })
 	background.Go(func() { a.ReserveTargets(ctx) })
 	background.Go(func() { a.KeepRestarts(ctx) })
 	background.Go(func() {

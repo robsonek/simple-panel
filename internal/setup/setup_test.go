@@ -438,6 +438,59 @@ func TestStockPHPServiceIsMaskedBeforeTheInstallation(t *testing.T) {
 
 // Version 0.1.0 has installed PHP 8.4, and this one begins with a later one. A server from then keeps
 // what it has, or what the owner has made of it, and nobody reads that another one is installed.
+// The PHP of the package reports its version as soon as it starts, and the repositories have
+// other packages that the first steps can bring.
+func TestPHPReportsNothingFromTheFirstPackageOn(t *testing.T) {
+	const hosts, debian = "/etc/hosts", "127.0.0.1 localhost\n"
+	h := newHost(t)
+	h.write(hosts, debian)
+	installed := false
+	h.before = func(line string) {
+		if strings.HasPrefix(line, "/test/") {
+			installed = true
+			if got := h.read(hosts); !strings.HasPrefix(got, "0.0.0.0 telemetry.sury.org # simple-panel: ") || !strings.HasSuffix(got, "\n"+debian) {
+				t.Fatalf("before %s: %q", line, got)
+			}
+		}
+	}
+	h.mustSetup(answers())
+	const said = "sudo simple-panel telemetry allow"
+	if !installed || strings.Count(h.out.String(), said) != 1 {
+		t.Errorf("installed: %v, output:\n%s", installed, h.out)
+	}
+	h.mustSetup(answers())
+	if strings.Contains(h.out.String(), said) {
+		t.Errorf("a later setup:\n%s", h.out)
+	}
+	h.write(hosts, debian)
+	h.mustSetup(answers())
+	if strings.Count(h.out.String(), said) != 1 {
+		t.Errorf("a later setup that adds the line:\n%s", h.out)
+	}
+
+	// Root has allowed it. Neither the first setup nor a later one asks again.
+	h = newHost(t)
+	h.write(hosts, debian)
+	h.write("/etc/simple-panel/telemetry-allowed", "")
+	for range 2 {
+		h.mustSetup(answers())
+		if got := h.read(hosts); got != debian || strings.Contains(h.out.String(), "telemetry") {
+			t.Errorf("allowed: %q\n%s", got, h.out)
+		}
+	}
+
+	// A file that cannot be changed is worth a warning, and no more.
+	h = newHost(t)
+	h.write("/etc/hosts.real", debian)
+	if err := os.Symlink("hosts.real", h.at(hosts)); err != nil {
+		t.Fatal(err)
+	}
+	h.mustSetup(answers())
+	if got := h.read(hosts); got != debian || !strings.Contains(h.out.String(), "Warning: PHP can report its version") {
+		t.Errorf("a link: %q\n%s", got, h.out)
+	}
+}
+
 func TestALaterSetupInstallsNoOtherPHP(t *testing.T) {
 	for name, versions := range map[string][]string{"8.4 only": {"8.4"}, "others": {"8.2", "8.6"}, "none": nil} {
 		h := newHost(t)

@@ -50,6 +50,7 @@ var mayReplace = map[string]string{
 	"agent.renewAutomatic: writes":   "calls recordFile",
 	"agent.scheduleBackups: writes":  "calls recordFile",
 	"agent.setUpdatesMode: writes":   "calls recordFile, and refuses before if somebody has changed the file",
+	"agent.writeHosts: writes":       "the line about the reports of PHP; everything else in the file stays",
 	"agent.recordWritten: writes":    "the records themselves",
 	"agent.ensureLink: writes":       "the php of a site, and the mask that keeps systemd from running programs of a site outside of its sandbox",
 	"agent.SetUpRemote: writes":      "keys and addresses of the remote backups",

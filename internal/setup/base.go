@@ -25,6 +25,8 @@ const (
 var repositories = apt.Upstream
 
 func (s *Setup) repositories(ctx context.Context) error {
+	// Before anything of these repositories is installed: PHP reports its version as soon as it starts.
+	agent.SetUpTelemetry(ctx, s.root, s.owner, !s.finished(), s.note)
 	for _, repo := range repositories {
 		run, err := s.forPackages(ctx, s.run)
 		if err != nil {
