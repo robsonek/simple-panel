@@ -55,6 +55,7 @@
       <li>
         <strong class="entry-title">{{.Title}}</strong> {{template "status-label" .}}
         {{if not .Since.IsZero}}<p class="mb-0">Since {{template "time" .Since}}</p>{{end}}
+        {{with .Old}}<p class="mb-0 multiline">{{.}}</p>{{end}}
         {{with .Missing}}<p class="mb-0">{{.}}</p>{{end}}{{with .Install}}<p class="mb-0"><code>{{.}}</code></p>{{end}}
         {{with .Enable}}<p class="mb-0">It does not start again with the server. To change that, run on the server: <code>{{.}}</code></p>{{end}}
         {{if .Button -}}
@@ -131,7 +132,7 @@
     {{if .Kept -}}
     <p class="mt-3">These have an update that the panel does not install, because somebody holds the package or because others would have to be removed for it: {{join .Kept}}. To see what it would do, run on the server: <code>sudo apt full-upgrade</code>{{if .Held}}. Held on purpose, with <code>apt-mark hold</code>: {{join .Held}}{{end}}</p>
     {{- end}}
-    <p class="mt-3">Your own changes to configuration files stay, and nothing is ever removed. Services that use a replaced file are restarted by themselves shortly afterwards.</p>
+    <p class="mt-3">Your own changes to configuration files stay, and nothing is ever removed. Services that use a replaced file are restarted by themselves shortly afterwards. If one cannot be restarted, the list of services says why, and the server tries it again.</p>
     {{with .Last -}}
     <p>The last installation from here began at {{template "time" .Began}}{{if .Running}} and goes on.{{else if .Ended.IsZero}} and was cut off.{{else if .Error}} and did not succeed.{{else}} and succeeded{{with .Updates}}: {{range $i, $u := .}}{{if $i}}, {{end}}{{$u.Name}} {{$u.To}}{{end}}{{end}}.{{end}}</p>
     {{- end}}

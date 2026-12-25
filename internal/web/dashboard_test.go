@@ -177,6 +177,9 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"a change that was cut off", func(p *serverPanel, _ store.Site) { p.broken["a.example"] = api.SiteCutOff }, "/sites/%d", []string{"The last change of a.example is not finished"}},
 
 		{"service", func(p *serverPanel, _ store.Site) { p.services.Services[1].State = api.ServiceFailed }, "/server", []string{"MariaDB", "does not run"}},
+		{"service with an old program", func(p *serverPanel, _ store.Site) {
+			p.services.Services[0].OldSince, p.services.Services[0].OldReason = time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC), "nginx rejected the configuration: <b>"
+		}, "/server", []string{"nginx still runs the program from before an update", "nginx rejected the configuration: <b>.", "4 Mar 2026, 05:06 UTC", "every 15 minutes"}},
 		{"service that is off", func(p *serverPanel, _ store.Site) { p.services.Services[2].State = api.ServiceOff }, "/server", []string{"fail2ban", "turned off"}},
 		{"service that does not start again", func(p *serverPanel, _ store.Site) { p.services.Services[1].Disabled = true }, "/server", []string{"MariaDB", "does not start again with the server"}},
 		{"a missing service", func(p *serverPanel, _ store.Site) { p.services.Services[1].State = api.ServiceMissing }, "/server", []string{"MariaDB is not installed", "sites have no database", "sudo simple-panel setup"}},

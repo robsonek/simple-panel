@@ -938,7 +938,8 @@ func (a *Agent) nginxComesBack(ctx context.Context) error {
 	// matter: after an upgrade, the program that runs may not know what the new one knows.
 	_, err = a.watchReload(ctx)
 	if refused, ok := errors.AsType[*refusedError](err); ok && refused.port {
-		return err
+		// nginx itself has the port if somebody has changed the address in a "listen" of his own.
+		return rpc.Failed(plain(err)+". If nginx itself has this port, with another address, only a restart helps: sudo systemctl restart nginx. This shows whose it is: sudo ss -tulnp", refused)
 	}
 	if err != nil {
 		slog.Warn("nginx does not reload before its restart", "error", err)
@@ -967,11 +968,12 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 		if _, never := errors.AsType[*refusedError](c.failed); never {
 			return errors.Join(err, a.systemctl(ctx, "daemon-reload"), a.afterUndo(c.workers, c.failed, a.reloadNginx(ctx)))
 		}
-		unit, unknown := a.unitState(ctx, nginxService)
-		if unknown != nil || !unit.stopped() {
-			if refused := a.testNginx(ctx); refused != nil {
-				return errors.Join(err, a.systemctl(ctx, "daemon-reload"), refused)
-			}
+		if unit, unknown := a.unitState(ctx, nginxService); unknown == nil && unit.stopped() {
+			// There is nothing to lose, whatever the previous unit starts nginx with.
+			return errors.Join(err, a.systemctl(ctx, "daemon-reload"), a.systemctl(ctx, "restart", nginxService))
+		}
+		if refused := a.testNginx(ctx); refused != nil {
+			return errors.Join(err, a.systemctl(ctx, "daemon-reload"), refused)
 		}
 		return errors.Join(err, a.restartNginx(ctx))
 	})

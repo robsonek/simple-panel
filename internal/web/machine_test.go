@@ -50,6 +50,8 @@ func TestServerPage(t *testing.T) {
 	p.services.Services[1].State = api.ServiceRuns
 	p.services.Services[1].Disabled = true
 	wantText(t, "a service that is off after a restart", p.get("/server"), "It does not start again with the server", "sudo systemctl enable mariadb.service")
+	p.services.Services[0].OldSince, p.services.Services[0].OldReason = time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC), "port 8081 is taken"
+	wantText(t, "a service with an old program", p.get("/server"), "Running, but not updated", "after the update of 4 Mar 2026, 05:06 UTC", "port 8081 is taken.")
 	forms := 0
 	for n := range page.nodes() {
 		if n.Data == "form" && attr(n, "action") == "/server/services/restart" {

@@ -2,8 +2,10 @@ package agent
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 )
@@ -75,7 +77,7 @@ func TestNginxIsNotRestartedWithFilesThatItRefuses(t *testing.T) {
 				s.refusesReloads("2026/12/25 03:00:25 [emerg] 100#100: unknown directive \"nonsense\"\n")
 				s.fail["nginx -t"] = mistake
 			}, "nonsense"},
-			"a port that is taken": {func(s *server) { s.refusesReloads(portTaken) }, "bind() to 0.0.0.0:8081 failed"},
+			"a port that is taken": {func(s *server) { s.refusesReloads(portTaken) }, "bind() to 0.0.0.0:8081 failed (98: Address already in use). If nginx itself has this port"},
 			"other files in the unit": {func(s *server) {
 				s.shown[nginxService] = "Environment=CONFFILE=/etc/nginx/nginx.conf\n"
 			}, "other files than those of the panel"},
@@ -210,5 +212,152 @@ func TestFail2banIsNotRestartedWithRulesThatItRefuses(t *testing.T) {
 	}
 	if _, err := os.Stat(s.at(markerPath(jailsMarker))); err == nil {
 		t.Error("it counts as interrupted")
+	}
+}
+
+// The fix that an upgrade has brought is not in force, and nothing else would tell.
+func TestARefusedRestartIsShownAndRepeated(t *testing.T) {
+	s := upgraded(t)
+	clock := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+	spec := phpSite(t, "shop.test")
+	s.apply(spec)
+	fpm := fpmUnit(spec.User.String()) + ".service"
+	shown := func() map[string]string {
+		t.Helper()
+		list, err := s.listServices(t.Context(), struct{}{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := map[string]string{}
+		for _, service := range list.Services {
+			if service.OldSince.IsZero() != (service.OldReason == "") {
+				t.Errorf("%+v", service)
+			}
+			if service.OldReason != "" {
+				old[service.Name] = service.OldSince.Format(time.RFC3339) + " " + service.OldReason
+			}
+		}
+		return old
+	}
+	// arms reports whether the pass of the agent has Refresh run again.
+	arms := func() bool {
+		t.Helper()
+		s.reset()
+		if err := s.retryRestarts(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return slices.Contains(s.lines(), systemctl+" "+armed)
+	}
+	if arms() || len(shown()) > 0 {
+		t.Error("before any upgrade")
+	}
+	s.process(nginxService, 100, "r-xp /usr/sbin/nginx (deleted)")
+	s.process(mariadbService, 200, "r-xp /usr/sbin/mariadbd", oldSSL)
+	s.process(fpm, 300, "r-xp /usr/sbin/php-fpm8.5 (deleted)")
+	s.fail = map[string]string{"nginx -t": mistake, "mariadbd --verbose": "unknown variable 'nonsense=1'", "--fpm-config " + poolPath(spec.User.String()): "cannot open the log"}
+	upgrade := clock.Format(time.RFC3339)
+	s.refresh()
+	want := map[string]string{"nginx": "own.conf:1", "mariadb": "nonsense=1", "php": "cannot open the log"}
+	check := func(what string) {
+		t.Helper()
+		got := shown()
+		if len(got) != len(want) {
+			t.Errorf("%s: %q", what, got)
+		}
+		for name, reason := range want {
+			if !strings.HasPrefix(got[name], upgrade) || !strings.Contains(got[name], reason) {
+				t.Errorf("%s: %s: %q", what, name, got[name])
+			}
+		}
+		if arms() != (len(want) > 0) {
+			t.Errorf("%s: %q", what, s.lines())
+		}
+	}
+	check("at first")
+	info, err := os.Stat(s.at(refusedFile))
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("%v, %v", info, err)
+	}
+
+	// It still counts from the upgrade.
+	clock = clock.Add(checkEvery)
+	s.refresh()
+	check("once more")
+
+	// Somebody restarts MariaDB, and nobody has to look at that.
+	s.pids[mariadbService] = 201
+	delete(want, "mariadb")
+	check("after a restart by hand")
+
+	// Root has corrected his file, and the site its log. The next pass restarts both.
+	clear(s.fail)
+	clock = clock.Add(checkEvery)
+	did, _ := s.refresh()
+	if !slices.Contains(did, "try-restart "+nginxService) || !slices.Contains(did, "try-restart "+fpm) {
+		t.Errorf("did %q", did)
+	}
+	clear(want)
+	check("at the end")
+	if _, err := os.Stat(s.at(refusedFile)); err == nil {
+		t.Error("the record is still there")
+	}
+}
+
+// If the time is over before Refresh gets to a service, what was known about it stays.
+func TestWhatWasNotTriedKeepsItsReason(t *testing.T) {
+	s := newServer(t)
+	nginx, other := outdated{nginxService, "x", 100}, outdated{mariadbService, "x", 200}
+	first := refusals{map[string]string{nginx.unit: "one", other.unit: "two"}, nil}
+	if err := s.recordRefusals(first, []outdated{nginx, other}); err != nil {
+		t.Fatal(err)
+	}
+	for name, tt := range map[string]struct {
+		r    refusals
+		all  []outdated
+		want string // the reason for nginx
+	}{
+		"not tried":        {refusals{}, []outdated{nginx, other}, "one"},
+		"another process":  {refusals{}, []outdated{{nginxService, "x", 101}, other}, ""},
+		"another reason":   {refusals{map[string]string{nginx.unit: "three"}, nil}, []outdated{nginx, other}, "three"},
+		"started":          {refusals{nil, map[string]bool{nginx.unit: true}}, []outdated{nginx, other}, ""},
+		"a new program":    {refusals{}, []outdated{other}, ""},
+		"nothing is wrong": {refusals{}, nil, ""},
+	} {
+		if err := s.recordRefusals(first, []outdated{nginx, other}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.recordRefusals(tt.r, tt.all); err != nil {
+			t.Fatal(err)
+		}
+		old, err := s.oldPrograms()
+		if err != nil || old[nginxService].Reason != tt.want {
+			t.Errorf("%s: %+v, %v", name, old, err)
+		}
+	}
+	s.write(refusedFile, "{")
+	s.reset()
+	if err := s.retryRestarts(t.Context()); err == nil || !slices.Contains(s.lines(), systemctl+" "+armed) {
+		t.Errorf("a record that cannot be read: %v, %q", err, s.lines())
+	}
+}
+
+// The unit from before was not that of the panel, and the restart fails. Then nginx does not run, and
+// nothing speaks against starting it with that one.
+func TestNginxComesBackWithAUnitOfSomebodyElse(t *testing.T) {
+	s := newServer(t)
+	if err := os.Remove(s.at(nginxDropIn)); err != nil {
+		t.Fatal(err)
+	}
+	s.before = func(line string) {
+		if strings.HasSuffix(line, " restart "+nginxService) {
+			s.before = func(string) { delete(s.fail, " restart nginx") }
+			s.fail[" restart nginx"] = "Job failed"
+			s.running[nginxService] = false
+			s.shown[nginxService] = "Environment=CONFFILE=/etc/nginx/nginx.conf\n"
+		}
+	}
+	if err := s.ensureNginxBase(t.Context(), quiet); err == nil || !s.running[nginxService] {
+		t.Errorf("%v, runs: %v, ran %q", err, s.running[nginxService], s.lines())
 	}
 }

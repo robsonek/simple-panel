@@ -170,6 +170,10 @@ type ServiceState struct {
 	Since time.Time // when it came into this state, zero if that is not known
 	// Disabled: it runs, but does not start again with the server.
 	Disabled bool
+	// OldSince is when a restart after an upgrade was refused, because of OldReason: it still runs the
+	// program from before. Zero if that is not so. The agent tries it again by itself.
+	OldSince  time.Time
+	OldReason string
 	// Instead is the package that somebody has installed in place of a missing one, or "". Only
 	// cron can be replaced: others of Debian read the same files.
 	Instead string

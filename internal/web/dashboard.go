@@ -199,6 +199,11 @@ func (h *health) aboutServices(now time.Time) {
 		w := warning{Path: "/server", Section: servicesSection}
 		title := serviceTitle(service.ServiceRef)
 		_, without := serviceEffect(service.Name)
+		if text := oldProgram(service); text != "" {
+			old := w
+			old.Kind, old.Title, old.Text = "warning", title+" still runs the program from before an update", text
+			h.warn(old)
+		}
 		switch service.State {
 		case api.ServiceFailed, api.ServiceStopped:
 			w.Kind, w.Title, w.Text = "danger", title+" does not run", fmt.Sprintf("As long as that is so, %s.", without)

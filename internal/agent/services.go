@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -65,12 +66,20 @@ func (a *Agent) listServices(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 		}
 	}
 	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: append([]string{"show", "--timestamp=unix",
-		"--property=Id,LoadState,ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,StateChangeTimestamp"}, units...)})
+		"--property=Id,LoadState,ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,StateChangeTimestamp,MainPID"}, units...)})
 	if err != nil {
 		return list, rpc.Failed("systemd does not tell how the services are", withStderr(err))
 	}
 	shown := parseUnits(res.Stdout)
+	old, err := a.oldPrograms()
+	if err != nil {
+		slog.Error("it is not known which services run an old program", "error", err)
+	}
 	for i, unit := range units {
+		// Whoever has restarted it meanwhile, another process has the new program.
+		if o, ok := old[unit]; ok && strconv.Itoa(o.PID) == shown[unit]["MainPID"] {
+			list.Services[i].OldSince, list.Services[i].OldReason = o.Since, o.Reason
+		}
 		list.Services[i].State, list.Services[i].Since = serviceState(shown[unit])
 		if list.Services[i].State == api.ServiceMissing && unit == cronService {
 			if list.Services[i].Instead, err = a.otherCron(ctx); err != nil {
