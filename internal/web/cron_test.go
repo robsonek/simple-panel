@@ -556,6 +556,11 @@ func TestCronOutputPage(t *testing.T) {
 	p.add(path, "@daily", "noisy")
 	job := p.cron(site).Jobs[0]
 	output := fmt.Sprintf("%s/%d/output", path, job.ID)
+	for address, title := range map[string]string{output: "Output of a cron job", strings.TrimSuffix(output, "/output"): "Cron job"} {
+		if page := p.get(address); !strings.Contains(page.body, "<title>"+title+" · "+site.Spec.Domain.String()+" · ") {
+			t.Errorf("%s has not the title %q", address, title)
+		}
+	}
 	at := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
 	p.onServer(func() {
 		p.output = api.CronOutput{Zone: "UTC", Output: []byte("<script>alert(1)</script>\n\ttab\x1b[31mred\r\x00\xff\u202e end"),

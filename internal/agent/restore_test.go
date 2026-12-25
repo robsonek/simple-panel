@@ -956,18 +956,18 @@ func TestUndoingGoesAsFarAsItCan(t *testing.T) {
 func interruptedRestore(t *testing.T) (*server, *mariaServer, string) {
 	t.Helper()
 	s, _, m := withInterruptedRestore.start(t, interruptRestore)
-	return s, m, beforeInterruptedRestore
+	return s, m, beforeInterruptedRestore[year2000()]
 }
 
 var (
 	withInterruptedRestore   made
-	beforeInterruptedRestore string // what undoing has to bring back, see siteContent
+	beforeInterruptedRestore [2]string // what undoing has to bring back, see siteContent
 )
 
 func interruptRestore(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	t.Helper()
 	s, r, m := changedShopWithBackups(t)
-	beforeInterruptedRestore = siteContent(t, s, m)
+	beforeInterruptedRestore[year2000()] = siteContent(t, s, m)
 	s.before = func(line string) {
 		if strings.Contains(line, restartPHP) {
 			panic(cutOff{})
@@ -1164,7 +1164,7 @@ func TestUndoingSurvivesACrash(t *testing.T) {
 	}
 	for _, point := range points {
 		s, _, m := point.start(t)
-		putBackAgain(t, "before "+point.line, s, m, beforeInterruptedRestore)
+		putBackAgain(t, "before "+point.line, s, m, beforeInterruptedRestore[year2000()])
 	}
 }
 

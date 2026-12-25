@@ -296,7 +296,9 @@ func TestCloudflareOnlyWarnsIfTheDNSLeadsElsewhere(t *testing.T) {
 		t.Fatalf("saved anyway: %d", res.StatusCode)
 	}
 	p.finish(store.JobSucceeded, "")
-	wantText(t, "the state", p.get(p.path+"/cloudflare"), "a.example leads to 203.0.113.6", "nobody can open")
+	wantText(t, "the state", p.get(p.path+"/cloudflare"), "a.example leads to 203.0.113.6, which is not an address of Cloudflare.", "nobody can open")
+	p.names.Elsewhere[0].Addresses = append(p.names.Elsewhere[0].Addresses, netip.MustParseAddr("2001:db8:5::5"))
+	wantText(t, "two addresses", p.get(p.path+"/cloudflare"), "a.example leads to 203.0.113.6 and 2001:db8:5::5, which are not addresses of Cloudflare.")
 	if !strings.Contains(p.get(p.path).body, `hx-get="`+p.path+`/cloudflare"`) {
 		t.Error("the tab does not load the state")
 	}

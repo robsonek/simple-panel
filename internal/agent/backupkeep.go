@@ -154,7 +154,7 @@ func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot,
 		return ctx.Err()
 	}
 	if answer := strings.TrimSpace(res.Stdout); err != nil || answer != "yes" {
-		return &notExpiring{fmt.Sprintf("the clock of this server is not synchronized with the internet, so its time (%s) may be wrong. Until that is solved, no old backup is deleted. See what \"timedatectl\" says. Usually this helps: sudo apt install systemd-timesyncd && sudo timedatectl set-ntp true", backupTime(a.now()))}
+		return &notExpiring{fmt.Sprintf("the clock of this server is not synchronized with the internet, so its time (%s) may be wrong. Until that is solved, no old backup is deleted. This solves it: sudo simple-panel server clock", backupTime(a.now()))}
 	}
 	number := strconv.Itoa(days)
 	if known, err := a.exists(retentionPath); err != nil {

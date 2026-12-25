@@ -22,6 +22,7 @@ const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--ad
        simple-panel site delete DOMAIN [--yes] [--without-backup]
        simple-panel nginx reload
        simple-panel telemetry [allow | block]
+       simple-panel server clock | swap | mariadb-memory SIZE
        simple-panel backup setup | forget-remote | retention | limit | unlock | run | list | restore
        simple-panel serve [--listen unix:PATH|HOST:PORT] [--db PATH] [--agent-socket PATH] [--socket-group NAME]
        simple-panel agent [--socket PATH] [--user NAME]
@@ -68,6 +69,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return nginxCommand(context.Background(), args[1:], stdout, stderr)
 	case "telemetry":
 		return telemetryCommand(context.Background(), args[1:], stdout, stderr)
+	case "server":
+		return serverCommand(context.Background(), args[1:], stdout, stderr)
 	case "backup":
 		return backupCommand(context.Background(), args[1:], stdout, stderr)
 	case "panel-copy": // internal, started by a backup

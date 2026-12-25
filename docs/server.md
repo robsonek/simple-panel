@@ -4,7 +4,7 @@ The server looks after itself for the most part. What needs you is on the **Dash
 
 ## The dashboard
 
-If something is wrong, the **Dashboard** has it at the top, and it goes away once it is solved. "Everything that the panel checks is in order" means that nothing needs you. Below that are the load, the memory and the disk of the server, the last backup, pending updates and the last jobs.
+If something is wrong, the **Dashboard** has it at the top, and it goes away once it is solved. "Everything that the panel checks is in order" means that nothing needs you. If it says "Nothing needs you right now" instead, there are [recommendations](#recommendations) that can wait, or that somebody has hidden. Below that are the load, the memory and the disk of the server, the last backup, pending updates and the last jobs.
 
 Look at it once a week, for example. The panel sends no messages.
 
@@ -29,6 +29,64 @@ SSH and the firewall are not in the list, because a mistake with them would lock
 Some updates only take effect after a restart of the server. The dashboard says when that is so. Open the page **Server**, choose **Restart the server** and enter a code. For a minute or two, neither the sites nor the panel can be reached.
 
 The panel can do that only once the server has run for 15 minutes, so that there is always time to log in over SSH. On the server, `sudo systemctl reboot` works at any time.
+
+## Recommendations
+
+Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page **Server** says so under **Recommendations**, with what it leads to and one command that corrects it. The panel does not change these settings by itself.
+
+1. Choose **Copy the command**.
+2. Log in to the server over SSH as its administrator, paste the command and press Enter. It says what it does, and at its end what has changed.
+3. Load the page again. The recommendation is gone once the setting is right.
+
+You can run each command again at any time. If something fails, or if you press Ctrl-C, it takes back what it has done and says why.
+
+A wrong clock is also a warning on the dashboard, because nobody can sign in once it is too far off. In the first minutes after a start of the server, nobody knows yet whether something sets it.
+
+**Hide** puts a recommendation that you do not want to follow below the others, and **Show again** brings it back. It also comes back by itself once the panel would recommend something else, for example because MariaDB needs twice as much by then, or if the same goes wrong again after it was right.
+
+What the panel cannot find out, for example because MariaDB does not run, is named there as well. It does not count as in order.
+
+### The clock
+
+```sh
+sudo simple-panel server clock
+```
+
+It turns on the program that sets the clock, or installs `systemd-timesyncd` if there is none. That takes up to two minutes. If the clock is still not set after that, the network of the server lets no time through: that is NTP, port 123 over UDP. Ask your provider about it.
+
+### Swap
+
+```sh
+sudo simple-panel server swap
+```
+
+It makes the file `/swapfile` with 2 GB, which is also used after a restart of the server. If there is such a file already, it uses that, unless others than root could have opened it. It needs 4 GB of free space, and the page recommends it from 6 GB on; [The disk is full](backups.md#the-disk-is-full) says how to make room.
+
+Each site can use at most 512 MB of the swap for its PHP and cron jobs together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
+
+### The memory of MariaDB
+
+```sh
+sudo simple-panel server mariadb-memory 1152M
+```
+
+The page has the size that fits your server: the data and a quarter more, but at most a quarter of the memory. It recommends more once the data is half as much again as MariaDB can keep in the memory, and less if MariaDB may take more than 60 % of it and less than 8 GB are left for everything else.
+
+MariaDB restarts for this, so for some seconds sites have no database: choose a quiet moment. The command tests the configuration of MariaDB before that, waits for a backup or a restore that needs it, and goes back to the previous size if MariaDB does not start with the new one.
+
+The size is in the file `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. It is yours: neither the panel nor an update changes it. To go back, delete it and restart MariaDB on the page **Server**. If another file with a later name sets the size as well, the command names it and changes nothing.
+
+## The time zone
+
+The schedules of [cron jobs](cron.md) are in the time zone of the server. The page **Server** shows it under **State**. To change it, run this on the server, with a name such as `Europe/Warsaw` in place of `Area/City`:
+
+```sh
+sudo timedatectl set-timezone Area/City && sudo systemctl restart cron
+```
+
+`timedatectl list-timezones` lists all names. Without the restart, cron goes on in the previous zone. MariaDB takes the new one at its next restart.
+
+The panel itself shows times in the time zone of your browser, except for those of cron jobs.
 
 ## Updates
 

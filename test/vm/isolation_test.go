@@ -3,9 +3,11 @@
 package vm
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -213,6 +215,76 @@ func checkProbes(t *testing.T, where string, a, b api.SiteSpec, helper int, run 
 			t.Errorf("%s: %s: %s", where, p, answer)
 		}
 	}
+}
+
+// A program of a site that wants more memory than it may have would fill the swap before it is ended.
+// This holds for its PHP, its cron jobs and its SSH sessions.
+func TestASiteCannotFillTheSwap(t *testing.T) {
+	webServer(t)
+	stopDailyApt(t)
+	needSandbox(t)
+	needCron(t)
+	outsideNetwork(t)
+	output(t, "/usr/sbin/mkswap", "--size", "2G", "--file", "/swapfile")
+	output(t, "/usr/sbin/swapon", "/swapfile")
+	key, public := newKey(t, "ola")
+	a := phpSpec(t, "a.test", "8.4")
+	mustApply(t, a)
+	put(t, a, "public/shell.php", shell)
+	applyKeys(t, a, public)
+	ola := visitorOf{t, clientIP(2), a, key}
+	session, _, out := ola.start("echo ready; sleep 600")
+	eventually(t, "a session runs", func() bool { return strings.Contains(out.String(), "ready") })
+	defer func() { session.Process.Kill(); session.Wait() }()
+
+	for _, slice := range []string{"sp-site-" + a.User.String() + ".slice", "user-" + strconv.Itoa(int(siteUser(t, a).Uid)) + ".slice"} {
+		group := "/sys/fs/cgroup" + property(t, slice, "ControlGroup")
+		limit, err := os.ReadFile(group + "/memory.swap.max")
+		if err != nil || string(limit) != "536870912\n" {
+			t.Errorf("%s: %q, %v", slice, limit, err)
+		}
+		// Less than it may have, so that this small server is not full before.
+		dir := "/etc/systemd/system/" + slice + ".d"
+		if err := errors.Join(os.MkdirAll(dir, 0o755), os.WriteFile(dir+"/zz-test.conf", []byte("[Slice]\nMemoryMax=200M\n"), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		output(t, "/usr/bin/systemctl", "daemon-reload")
+		if err := os.WriteFile(group+"/memory.max", []byte("200M"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, a, "eat.py", "import sys\nall = [bytearray(b'x' * (10 << 20)) for _ in range(int(sys.argv[1]) // 10)]\nprint('has all of it')\n")
+	for where, run := range map[string]func(command string) string{
+		"PHP": func(command string) string {
+			// systemd ends all of PHP then and starts it again, so there may be no answer.
+			res, err := httpClient.PostForm("http://a.test/shell.php", url.Values{"run": {command}})
+			if err != nil {
+				return err.Error()
+			}
+			defer res.Body.Close()
+			out, _ := io.ReadAll(res.Body)
+			return res.Status + " " + string(out)
+		},
+		"a cron job": func(command string) string {
+			applyCron(t, a, cronJobSpec(t, 1, never, command))
+			return string(runNow(t, a, 1).Output)
+		},
+		"SSH": func(command string) string { out, _ := ola.run(command); return out },
+	} {
+		for _, tt := range []struct {
+			size string
+			fits bool
+		}{{"500", true}, {"1000", false}} { // 200 MB of memory and 512 MB of swap
+			if out := run("python3 /var/www/a.test/eat.py " + tt.size + " 2>&1; true"); strings.Contains(out, "has all of it") != tt.fits {
+				t.Errorf("%s with %s MB: %q", where, tt.size, out)
+			}
+		}
+	}
+	eventually(t, "PHP runs again", func() bool {
+		x, err := request("http://a.test/shell.php", strings.NewReader("run=id"))
+		return err == nil && x.status == 200
+	})
+	checkHealthy(t, a)
 }
 
 // What the permissions of files do not cover: ports, addresses, shared memory, and what

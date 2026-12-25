@@ -141,6 +141,9 @@ Most things happen in the browser. New accounts, the password in front of the pa
 | `sudo simple-panel site delete DOMAIN` | deletes a site after a last backup, once you have entered its name; `--yes` for scripts |
 | `sudo simple-panel nginx reload` | tests the configuration of nginx, also [your own directives](own-settings.md), and has nginx use it |
 | `sudo simple-panel telemetry` | says whether PHP may report its version; `allow` and `block` change that, see [below](#what-php-reports) |
+| `sudo simple-panel server clock` | has a program set the clock, see [Recommendations](server.md#recommendations) |
+| `sudo simple-panel server swap` | makes a file for swap |
+| `sudo simple-panel server mariadb-memory SIZE` | gives MariaDB so much memory for its data, for example `1152M`, and restarts it |
 | `sudo simple-panel backup ...` | `setup`, `forget-remote`, `run`, `list`, `restore`, `retention`, `limit` and `unlock`, see [Backups](backups.md) |
 | `sudo simple-panel version` | shows the version of the panel |
 

@@ -372,6 +372,10 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 			return sysrun.Result{Stdout: s.plugins}, nil
 		}
 		return s.sql(c)
+	case mariadbProgram:
+		if c.Args[0] == "--print-defaults" {
+			return sysrun.Result{Stdout: "mariadbd would have been started with the following arguments:\n--socket=/run/mysqld/mysqld.sock " + s.databaseOptions() + "\n"}, nil
+		}
 	case mariadbDump:
 		out, err := s.mariadbDump(c.Args)
 		if err != nil {
@@ -450,6 +454,22 @@ func (s *server) fsop(c sysruntest.Call) (sysrun.Result, error) {
 		}
 	}
 	return sysrun.Result{}, nil
+}
+
+// databaseOptions are the sizes of the pool in the files of MariaDB, in the order in which it reads them.
+func (s *server) databaseOptions() string {
+	paths, err := filepath.Glob(s.at("/etc/mysql/mariadb.conf.d/*.cnf"))
+	if err != nil {
+		s.t.Error(err)
+	}
+	var options []string
+	for _, path := range paths {
+		for _, line := range poolSetting.FindAllString(s.read(strings.TrimPrefix(path, s.root)), -1) {
+			name, value, _ := strings.Cut(line, "=")
+			options = append(options, "--"+strings.TrimSpace(name)+"="+strings.TrimSpace(value))
+		}
+	}
+	return strings.Join(options, " ")
 }
 
 func (s *server) dropLine(path, name string) {

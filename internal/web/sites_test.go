@@ -503,6 +503,10 @@ func TestTabs(t *testing.T) {
 	site := p.activeSite("a.example")
 	for _, tab := range siteTabs {
 		res := p.get(sitePath(site) + tab.Path)
+		// In the tabs and the history of a browser, only the title tells one page from another.
+		if !strings.Contains(res.body, "<title>"+tab.Label+" · a.example · simple-panel</title>") {
+			t.Errorf("%s has another title: %s", tab.Label, res.body[:min(600, len(res.body))])
+		}
 		var current []string
 		for n := range res.nodes() {
 			if n.Data == "a" && attr(n, "aria-current") == "page" && strings.HasPrefix(attr(n, "href"), "/sites/") {

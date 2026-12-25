@@ -161,14 +161,24 @@ func (i *image) start(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	return s, r, m
 }
 
-// made is an image that the first test which needs it makes.
-type made struct {
+// made is an image that the first test which needs it makes. Those within synctest have one of their own:
+// it is the year 2000 there, and a certificate from then has long expired for the tests outside.
+type made [2]struct {
 	once  sync.Once
 	image *image
 }
 
-func (o *made) start(t *testing.T, make func(t *testing.T) (*server, *fakeRestic, *mariaServer)) (*server, *fakeRestic, *mariaServer) {
+// year2000 is 1 within synctest, and 0 outside.
+func year2000() int {
+	if time.Now().Year() == 2000 {
+		return 1
+	}
+	return 0
+}
+
+func (all *made) start(t *testing.T, make func(t *testing.T) (*server, *fakeRestic, *mariaServer)) (*server, *fakeRestic, *mariaServer) {
 	t.Helper()
+	o := &all[year2000()]
 	o.once.Do(func() {
 		s, r, m := make(t)
 		o.image = imageOf(t, s, r, m)

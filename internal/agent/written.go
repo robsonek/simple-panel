@@ -210,10 +210,11 @@ func (a *Agent) untouched(f file) (bool, error) {
 }
 
 var (
-	// newInUnits is what sandbox.tmpl has got since then, in three places.
+	// newInUnits is what sandbox.tmpl has got since then, in four places.
 	newInUnits = regexp.MustCompile(`# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n` +
 		`|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+` +
-		`|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n`)
+		`|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n` +
+		`|` + swapLimit.String())
 	jailNote = regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n# back in:.*\n`)
 	jailPort = regexp.MustCompile(`(?m)^port = .*$`)
 )
