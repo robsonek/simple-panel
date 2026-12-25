@@ -58,7 +58,7 @@ func (r response) row(version string) string {
 
 // WordPress asks for extensions that are not there.
 func TestThePHPPageNamesTheExtensions(t *testing.T) {
-	wantText(t, "extensions", phpPanel(t).get("/php"), "PHP 8.5 mysql, sqlite3", "PHP 8.4 imagick, mysql", "PHP 8.1 Not known", "sudo apt install php8.5-imagick", "restart the PHP of the sites")
+	wantText(t, "extensions", phpPanel(t).get("/php"), "PHP 8.5 mysql, sqlite3", "PHP 8.4 imagick, mysql", "PHP 8.1 Not known", "sudo apt install --no-install-recommends php8.5-imagick", "Ghostscript", "restart the PHP of the sites")
 }
 
 func TestPHPPage(t *testing.T) {

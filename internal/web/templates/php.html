@@ -30,7 +30,8 @@
     </dl>
     {{with index .Installed 0 -}}
     <p>To add another one, run a command such as this on the server. It is for PHP {{.Version}} and imagick, which WordPress recommends:</p>
-    <p><code>sudo apt install php{{.Version}}-imagick</code></p>
+    <p><code>sudo apt install --no-install-recommends php{{.Version}}-imagick</code></p>
+    <p>Without <code>--no-install-recommends</code>, imagick brings Ghostscript along, which would then read every PDF file that somebody uploads to a site. It had many security holes. If you have it already and nothing needs it: <code>sudo apt remove ghostscript</code></p>
     <p>This lists all that there are: <code>apt-cache search --names-only '^php{{.Version}}-'</code></p>
     <p class="mb-0">Then restart the PHP of the sites that need it on the page <a href="/server#services-title">Server</a>. An extension that you have added is updated with the others.</p>
     {{- end}}
