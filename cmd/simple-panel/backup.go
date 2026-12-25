@@ -523,6 +523,10 @@ func (f *remoteFlags) report(out io.Writer, result operations.RemoteResult) {
 		return
 	}
 	fmt.Fprintln(out, "\nThe remote repository can be used. It keeps the recovery key that it had.")
+	if result.AsksRetention {
+		fmt.Fprintln(out, "Another server has made these backups, and this one does not know for how many days they were to be kept. It deletes none until you say so. For the usual 14 days, run: sudo simple-panel backup retention --days 14")
+		fmt.Fprintln(out, "If the other server never deleted anything there, run this setup again with --append-only.")
+	}
 	if len(result.Sites) == 0 {
 		fmt.Fprintln(out, "There is no backup of a site in it yet.")
 		return

@@ -937,7 +937,9 @@ type RemoteOptions struct {
 type RemoteResult struct {
 	Created    bool // the repository is new
 	AppendOnly bool // see RemoteConfig
-	Sites      []StoredSite
+	// AsksRetention: nothing expires there until root says for how long to keep backups.
+	AsksRetention bool
+	Sites         []StoredSite
 }
 
 // StoredSite is a site that a repository has backups of.
@@ -1058,6 +1060,11 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	snaps, err := a.snapshotsIn(ctx, r, "")
 	if err != nil {
 		return none, err
+	}
+	if !o.Config.AppendOnly {
+		if result.AsksRetention, err = a.needsRetention(snaps); err != nil {
+			return none, err
+		}
 	}
 	sites := map[string]StoredSite{}
 	for _, snap := range snaps { // the newest last

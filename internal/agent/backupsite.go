@@ -3,6 +3,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -153,11 +154,19 @@ func (a *Agent) describeDatabase(ctx context.Context, name, user ident.DBName) (
 	defer cancel()
 	out, err := a.runSQL(ctx, dbSetLockWait,
 		"SELECT default_character_set_name, default_collation_name FROM information_schema.schemata WHERE schema_name = "+sqlString(name.String()),
-		"SELECT JSON_VALUE(Priv, '$.authentication_string') FROM mysql.global_priv WHERE Host = 'localhost' AND User = "+sqlString(user.String()))
+		"SELECT CONCAT('=', IFNULL(JSON_VALUE(Priv, '$.authentication_string'), '')) FROM mysql.global_priv WHERE Host = 'localhost' AND User = "+sqlString(user.String()))
 	if err != nil {
 		return db, err
 	}
 	fields := strings.Fields(out)
+	if last := len(fields) - 1; last >= 0 && strings.HasPrefix(fields[last], "=") {
+		if fields[last] = fields[last][1:]; !passwordHashSQL.MatchString(fields[last]) {
+			// The user has given himself a password of another kind, or none. That must not keep the
+			// site from being saved, restored or deleted. In the backup he has one that nobody knows.
+			slog.Warn("the user of a database has no password that a backup can keep", "database", name.String())
+			fields[last] = nativeHash(rand.Text())
+		}
+	}
 	if len(fields) == 1 && passwordHashSQL.MatchString(fields[0]) {
 		db.Hash = fields[0]
 		return db, errDatabaseMissing

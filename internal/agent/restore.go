@@ -489,6 +489,19 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 // backup is that of the state which was given up, or that of its deletion. The backup waits for the
 // lock of the site, and nobody waits for the backup: it can take as long as the restore.
 func (a *Agent) backUpRestored(ctx context.Context, domain ident.Domain, p rpc.Progress) {
+	// The site may have been deleted a moment ago, which would keep others away, see
+	// aboutToBeDeleted.
+	if err := a.changeBackupState(func(s *backupState) error {
+		for _, place := range s.Places {
+			if of, ok := place.Sites[domain.String()]; ok {
+				of.LastDeletion = time.Time{}
+				place.Sites[domain.String()] = of
+			}
+		}
+		return nil
+	}); err != nil {
+		slog.Error("it is not recorded that a site is back", "site", domain.String(), "error", err)
+	}
 	unit := backupUnit("backup", domain)
 	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit})
 	if err == nil && !jobRuns(shown[unit]) { // one that runs waits for the same lock
@@ -1303,8 +1316,16 @@ func (a *Agent) putBackFiles(ctx context.Context, j *restoreJournal) error {
 		return nil
 	}
 	// Somebody has taken the directory away meanwhile. The previous one may be next to it.
-	if new, left, err := isNew(newFiles(j.Site)); err != nil || new || !left {
+	new, left, err := isNew(newFiles(j.Site))
+	if err != nil || new {
 		return err
+	}
+	if !left {
+		// Or the disk with both is not mounted yet, after a start of the server.
+		if there, err := a.exists(filepath.Dir(newFiles(j.Site))); err != nil || there {
+			return err
+		}
+		return fmt.Errorf("neither the previous files nor those of the backup are there. Is the disk with %s not mounted?", webDir)
 	}
 	if err := os.Rename(a.at(newFiles(j.Site)), a.at(siteHome(j.Site))); err != nil {
 		return err
