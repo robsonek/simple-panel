@@ -39,7 +39,7 @@
 
 {{/* Where a change by hand stays. Argument: the domain of the site. */}}
 {{define "own-directives" -}}
-<p class="mb-0 mt-2">nginx directives of your own for this site belong in <code>{{ownNginxDir}}/{{.}}/*.conf</code> on the server, a directory that you create as root. The panel includes these files and never changes them. After a change there, run: <code>sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code></p>
+<p class="mb-0 mt-2">nginx directives of your own for this site belong in <code>{{ownNginxDir}}/{{.}}/*.conf</code> on the server, a directory that you create as root. The panel includes these files and never changes them. After a change there, run <code>sudo simple-panel nginx reload</code>, which tests them first. Do not use <code>nginx -t</code>: it looks at another file.</p>
 {{- end}}
 
 {{/* The top of every page of a site. Argument: a siteView. */}}

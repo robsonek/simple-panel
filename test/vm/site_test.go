@@ -363,6 +363,9 @@ func TestTwoSitesTwoPHPVersions(t *testing.T) {
 	if _, err := call[struct{}](t, api.OpSiteApply, changed); err == nil || !strings.Contains(err.Error(), `unknown directive "nonsense"`) {
 		t.Errorf("a broken configuration: %v", err)
 	}
+	if out, err := simplePanel("nginx", "reload"); err == nil || !strings.Contains(out, `unknown directive "nonsense"`) || !strings.Contains(out, "Nothing was reloaded") {
+		t.Errorf("nginx reload with a broken file: %v\n%s", err, out)
+	}
 	checkHealthy(t, specs[0])
 	if property(t, "nginx.service", "MainPID") != before {
 		t.Error("nginx was restarted")
@@ -370,6 +373,11 @@ func TestTwoSitesTwoPHPVersions(t *testing.T) {
 	if err := os.WriteFile(custom+"/x.conf", []byte("location = /custom { return 200 \"custom\"; }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	mustRun(t, "nginx", "reload")
+	eventually(t, "nginx uses the directives of root", func() bool {
+		a, err := request("http://one.test/custom", nil)
+		return err == nil && a.body == "custom"
+	})
 	mustApply(t, changed)
 	eventually(t, "directives of root are used", func() bool {
 		a, err := request("http://www.one.test/custom", nil)

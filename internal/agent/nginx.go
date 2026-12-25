@@ -421,6 +421,22 @@ func (a *Agent) loadNginx(ctx context.Context) error {
 	return nil
 }
 
+// ReloadNginx is for root, who has changed directives of his own: nginx uses the present files if
+// they are right, and goes on with those that it has read if not.
+func (a *Agent) ReloadNginx(ctx context.Context) error {
+	_, err := exclusively(a, func(ctx context.Context, _ struct{}, _ rpc.Progress) (struct{}, error) {
+		if err := a.testNginx(ctx); err != nil {
+			reason := plain(err)
+			if reported, ok := errors.AsType[*rpc.Error](err); ok {
+				reason = reported.Message
+			}
+			return struct{}{}, rpc.Failed(reason+"\nNothing was reloaded. nginx goes on with what it has read before, but it cannot start again until this is corrected", err)
+		}
+		return struct{}{}, a.loadNginx(ctx)
+	})(ctx, struct{}{}, func(string) {})
+	return err
+}
+
 // startNginx starts nginx if it does not run, for a site for which nothing changes that
 // nginx has to read.
 func (a *Agent) startNginx(ctx context.Context, p rpc.Progress) error {

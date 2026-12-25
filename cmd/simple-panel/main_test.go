@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -51,6 +52,34 @@ func TestMessagesSaySudo(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// It looks at the file of the package of nginx, which no site is in, and calls every mistake right.
+func TestNobodyIsToldToTestTheWrongFile(t *testing.T) {
+	wrong := regexp.MustCompile(`sudo nginx -t|nginx -t *(&&|&amp;&amp;)|systemctl reload nginx`)
+	files := []string{"../../README.md"}
+	for _, pattern := range []string{"../../docs/*.md", "../../internal/web/templates/*.html"} {
+		found, err := filepath.Glob(pattern)
+		if err != nil || len(found) == 0 {
+			t.Fatal(pattern, err)
+		}
+		files = append(files, found...)
+	}
+	for _, path := range files {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(data), "\n") {
+			if wrong.MatchString(line) && !strings.Contains(line, "looks at another file") {
+				t.Errorf("%s:%d: %s", path, i+1, line)
+			}
+		}
+	}
+	var stderr bytes.Buffer
+	if code := run([]string{"nginx"}, nil, io.Discard, &stderr); code != 2 || !strings.Contains(stderr.String(), "nginx reload") {
+		t.Errorf("%d %s", code, stderr.String())
 	}
 }
 

@@ -64,6 +64,7 @@ Most things happen in the browser. New accounts, the password in front of the pa
 | `sudo simple-panel access allow ADDRESS` | lets only these addresses reach the panel; `--any` ends that |
 | `sudo simple-panel user add LOGIN` | prints a link for a new account; also `reset`, `delete` and `list` |
 | `sudo simple-panel site delete DOMAIN` | deletes a site after a last backup, once you have entered its name; `--yes` for scripts |
+| `sudo simple-panel nginx reload` | tests the configuration of nginx, also your own directives, and has nginx use it |
 | `sudo simple-panel backup ...` | `setup`, `forget-remote`, `run`, `list`, `restore` and `retention`, see [Backups](docs/backups.md) |
 
 ### Settings of your own
@@ -73,8 +74,10 @@ nginx directives of your own for a site belong in `/etc/nginx/simple-panel.d/DOM
 ```sh
 sudo mkdir -p /etc/nginx/simple-panel.d/example.com
 sudo nano /etc/nginx/simple-panel.d/example.com/own.conf
-sudo nginx -t && sudo systemctl reload nginx
+sudo simple-panel nginx reload
 ```
+
+The last command tests everything that nginx uses on this server, and reloads it only if that is right. A plain `sudo nginx -t` looks at another file, which this server does not use, and says nothing about yours.
 
 Do not change the files that the panel writes itself, such as those in `/etc/simple-panel/nginx`. An update of the panel leaves such a change alone, and the panel shows it to you. But whatever you save for the site in the panel writes its files again, and then your change is lost.
 

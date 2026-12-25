@@ -207,6 +207,20 @@ func TestPanelDomainBelongsToNoSite(t *testing.T) {
 	}
 }
 
+// Root has changed directives of his own. "nginx -t" would look at a file that nginx does not use.
+func TestReloadNginxTestsWhatItUses(t *testing.T) {
+	s := newServer(t)
+	const test, reload = "/usr/sbin/nginx -t -q -c " + nginxConf, "/usr/bin/systemctl reload-or-restart " + nginxService
+	if err := s.ReloadNginx(t.Context()); err != nil || !slices.Contains(s.lines(), test) || !slices.Contains(s.lines(), reload) {
+		t.Errorf("%v, %q", err, s.lines())
+	}
+	s.reset()
+	s.fail[test] = `nginx: [emerg] unknown directive "gzipp" in /etc/nginx/simple-panel.d/a.test/own.conf:1`
+	if err := s.ReloadNginx(t.Context()); err == nil || !strings.Contains(err.Error(), "own.conf:1") || !strings.Contains(err.Error(), "Nothing was reloaded") || slices.Contains(s.lines(), reload) {
+		t.Errorf("a mistake: %v, %q", err, s.lines())
+	}
+}
+
 func TestApplyNginxRollsBack(t *testing.T) {
 	for _, tt := range []struct {
 		name, failing, warning string
