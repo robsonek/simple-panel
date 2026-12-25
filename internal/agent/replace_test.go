@@ -54,7 +54,7 @@ var mayReplace = map[string]string{
 	"agent.ensureLink: writes":       "the php of a site, and the mask that keeps systemd from running programs of a site outside of its sandbox",
 	"agent.SetUpRemote: writes":      "keys and addresses of the remote backups",
 	"agent.acquireAs: writes":        "a lock",
-	"agent.lockPackages: writes":     "the lock of apt and dpkg",
+	"agent.lockOpenFile: writes":     "the locks of apt, dpkg and certbot",
 	"agent.backUpPanel: writes":      "a copy for a backup",
 	"agent.dumpDatabase: writes":     "a copy for a backup",
 	"agent.exchangePaths: writes":    "the directories of a site, during a restore",

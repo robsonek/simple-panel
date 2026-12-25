@@ -17,7 +17,7 @@ var mayStayUnlooked = map[string]string{
 	"backup.go: open":          "questions on the terminal",
 	"socket.go: lockSocket":    "a lock",
 	"lock.go: acquireAs":       "a lock",
-	"upgrade.go: lockPackages": "a lock",
+	"upgrade.go: lockOpenFile": "a lock",
 	"setup.go: Lock":           "a lock, which the process keeps",
 	"store.go: open":           "an empty file, which SQLite opens again",
 	"setup.go: openTerminal":   "questions on the terminal",

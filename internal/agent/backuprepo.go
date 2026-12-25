@@ -133,7 +133,9 @@ func (c *SFTPConfig) check() error {
 type repository struct {
 	place    string // api.BackupLocal or api.BackupRemote
 	password string
-	remote   *RemoteConfig // nil for the local one
+	remote   *RemoteConfig // nil for one on this server
+	// dir and cache are set for the copy of a backup, see restorecopy.go.
+	dir, cache string
 	// For SFTP, files of root.
 	key, knownHosts string
 	// id is the ID that restic gave it, as far as it is known. See backuprecords.go.
@@ -149,6 +151,8 @@ func (c RemoteConfig) Address() string {
 
 func (r *repository) address() string {
 	switch {
+	case r.dir != "":
+		return sandboxCopy
 	case r.remote == nil:
 		return sandboxRepository
 	case r.remote.S3 != nil:
@@ -161,7 +165,12 @@ func (r *repository) address() string {
 }
 
 // title is how messages call the repository.
-func (r *repository) title() string { return "the " + r.place + " repository" }
+func (r *repository) title() string {
+	if r.dir != "" {
+		return "the copy on this server"
+	}
+	return "the " + r.place + " repository"
+}
 
 func (r *repository) appendOnly() bool { return r.remote != nil && r.remote.AppendOnly }
 
@@ -289,17 +298,42 @@ type source struct{ path, as string }
 // guess, and the parent of that cannot be listed through a link, because restic does
 // not follow one at the end of a path.
 func (a *Agent) resticCommand(r *repository, sources []source, args ...string) sysrun.Cmd {
+	return a.resticCall(r, nil, sources, args...)
+}
+
+// resticCopy returns the call of restic that copies a snapshot from a remote repository into
+// one on this server. What restic keeps in its cache about that one goes with it, and the cache of
+// the other one is used as always.
+func (a *Agent) resticCopy(from, to *repository, id string) sysrun.Cmd {
+	return a.resticCall(from, to, nil, "copy", "--no-lock", id)
+}
+
+// resticCall is resticCommand, or resticCopy if to is not nil.
+func (a *Agent) resticCall(r, to *repository, sources []source, args ...string) sysrun.Cmd {
 	sandbox := append(emptySandbox(), "--hostname", a.lockName(), "--cap-add", "CAP_DAC_READ_SEARCH", "--bind", a.at(resticTempDir), "/tmp")
-	env := []string{"RESTIC_PASSWORD=" + r.password, "TMPDIR=/tmp", "HOME=/tmp", "RESTIC_PROGRESS_FPS=0.05"}
-	run := []string{resticProgram, "-r", r.address(), "--retry-lock", retryLock}
+	env := []string{"TMPDIR=/tmp", "HOME=/tmp", "RESTIC_PROGRESS_FPS=0.05"}
+	run := []string{resticProgram}
+	if to == nil {
+		env = append(env, "RESTIC_PASSWORD="+r.password)
+		run = append(run, "-r", r.address())
+	} else {
+		env = append(env, "RESTIC_PASSWORD="+to.password, "RESTIC_FROM_PASSWORD="+r.password)
+		run = append(run, "-r", to.address(), "--from-repo", r.address())
+		sandbox = append(sandbox, "--bind", a.at(to.dir), to.address())
+	}
+	run = append(run, "--retry-lock", retryLock)
 	if r.remote == nil {
-		sandbox = append(sandbox, "--unshare-net", "--bind", a.at(localRepository), sandboxRepository)
+		sandbox = append(sandbox, "--unshare-net", "--bind", a.at(cmp.Or(r.dir, localRepository)), r.address())
 		run = append(run, "--no-cache")
 	} else {
 		for _, file := range []string{"/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/passwd", "/etc/ssl/certs", "/etc/ssl/openssl.cnf"} {
 			sandbox = append(sandbox, "--ro-bind-try", file, file)
 		}
-		sandbox = append(sandbox, "--bind", a.at(resticCacheDir), "/cache")
+		if to == nil {
+			sandbox = append(sandbox, "--bind", a.at(resticCacheDir), "/cache")
+		} else {
+			sandbox = append(sandbox, "--bind", a.at(to.cache), "/cache", "--bind", a.at(filepath.Join(resticCacheDir, r.id)), "/cache/"+r.id)
+		}
 		run = append(run, "--cache-dir", "/cache", "--cleanup-cache")
 	}
 	if r.remote != nil && r.remote.S3 != nil {
@@ -420,6 +454,9 @@ func (a *Agent) probe(ctx context.Context, r *repository) (repositoryState, erro
 // lockRepository takes the lock of a repository, see backup.go. how is
 // syscall.LOCK_SH or syscall.LOCK_EX.
 func (a *Agent) lockRepository(ctx context.Context, r *repository, how int, wait time.Duration) (release func(), err error) {
+	if r.dir != "" {
+		return func() {}, nil // only the restore that has made it knows its password
+	}
 	limited, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	release, err = a.acquireAs(limited, r.lock(), how)
@@ -900,6 +937,9 @@ func (a *Agent) fromSnapshot(ctx context.Context, r *repository, args []string, 
 		c.Stdout = in
 		res, err := a.run.Run(ctx, c)
 		err = r.explain(err, res.Stderr)
+		if err != nil && r.dir != "" {
+			err = &copyError{err}
+		}
 		in.CloseWithError(err)
 		done <- err
 	}()

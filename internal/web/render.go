@@ -37,7 +37,7 @@ var menu = []menuEntry{
 	{"/backups", "Backups", "/backups/"},
 	{"/server", "Server", "/server/"},
 	{"/jobs", "Jobs", "/jobs/"},
-	{"/account", "Account", "/account/"},
+	{"/docs", "Documentation", "/docs/"},
 }
 
 // page is what the layout gets. Data is for the "content" block of the page.

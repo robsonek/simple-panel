@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -203,6 +204,8 @@ type lineage struct {
 	exists  bool // completely
 	server  string
 	webroot string
+	// What kind of key it gets, "" for what nobody has chosen.
+	keyType, curve, rsaSize string
 }
 
 // readLineage reads the configuration for renewals. certbot creates that file
@@ -225,9 +228,134 @@ func (a *Agent) readLineage(domain ident.Domain) (lineage, error) {
 			l.server = value
 		case "webroot_path":
 			l.webroot = strings.TrimSuffix(value, ",")
+		case "key_type":
+			l.keyType = value
+		case curveOption:
+			l.curve = value
+		case "rsa_key_size":
+			l.rsaSize = value
 		}
 	}
 	return l, nil
+}
+
+// certificateCurve is that of the keys of certificates. Let's Encrypt recommends it since
+// December 2026, and certbot 4 would take P-256.
+const certificateCurve = "secp384r1"
+
+// certbotOwnLock is the file, below letsencryptDir, that certbot locks while it works.
+const certbotOwnLock = "/.certbot.lock"
+
+// curveOption is the line with which certbot remembers the curve of a certificate. It only
+// writes it if somebody has asked for one.
+const curveOption = "elliptic_curve"
+
+// strengthenKeys has certbot use certificateCurve from the next renewal on for certificates that
+// were ordered before the agent asked for it. Nothing is renewed for this. Where a curve is named
+// already, or the key is not an elliptic one, somebody wanted it that way.
+func (a *Agent) strengthenKeys(ctx context.Context, domains []ident.Domain) error {
+	var errs []error
+	for _, domain := range domains {
+		if data, err := a.withCurve(domain); err != nil || data == nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := a.strengthenKey(ctx, domain); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", domain, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (a *Agent) strengthenKey(ctx context.Context, domain ident.Domain) error {
+	release, err := a.acquireWithin(ctx, certbotLock, time.Second)
+	if err != nil {
+		return nil // the next round does it
+	}
+	defer release()
+	// Its timer runs it without our lock, and would write the file as it was before.
+	unlock, err := a.lockCertbot()
+	if err != nil || unlock == nil {
+		return err // or the next round does it
+	}
+	defer unlock()
+	data, err := a.withCurve(domain)
+	if err != nil || data == nil {
+		return err
+	}
+	return a.writeFile(file{path: renewalConf(domain), data: data, mode: 0o644})
+}
+
+// lockCertbot keeps certbot from working until release is called, in the way of certbot itself. It
+// returns nil if certbot is at work.
+func (a *Agent) lockCertbot() (release func(), err error) {
+	path := a.at(letsencryptDir + certbotOwnLock)
+	f, err := lockOpenFile(path, 0o600)
+	if err != nil || f == nil {
+		return nil, err
+	}
+	// Whoever gives the lock back deletes the file before. So the one that was opened may be gone,
+	// and then its lock keeps nobody out.
+	mine, err := f.Stat()
+	if err == nil {
+		var there os.FileInfo
+		if there, err = os.Stat(path); err == nil && os.SameFile(mine, there) {
+			return func() {
+				_ = os.Remove(path) // an empty file that is left does no harm
+				f.Close()
+			}, nil
+		}
+	}
+	f.Close()
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	return nil, err
+}
+
+// withCurve returns the configuration for the renewals of a certificate with certificateCurve in
+// it, or nil if it is to stay as it is.
+func (a *Agent) withCurve(domain ident.Domain) ([]byte, error) {
+	if own, err := a.ownLineage(domain); err != nil || !own {
+		return nil, err
+	}
+	conf, err := os.ReadFile(a.at(renewalConf(domain)))
+	if err != nil {
+		return nil, err
+	}
+	var out strings.Builder
+	added := false
+	for line := range strings.Lines(string(conf)) {
+		out.WriteString(line)
+		key, value, _ := strings.Cut(line, "=")
+		switch strings.TrimSpace(key) {
+		case curveOption:
+			return nil, nil
+		case "key_type":
+			if strings.TrimSpace(value) != "ecdsa" || !strings.HasSuffix(line, "\n") {
+				return nil, nil
+			}
+			out.WriteString(curveOption + " = " + certificateCurve + "\n")
+			added = true
+		}
+	}
+	if !added {
+		return nil, nil
+	}
+	return []byte(out.String()), nil
+}
+
+// keyOptions are the options of certbot for the key of a certificate. What somebody has chosen for
+// it with certbot stays when the panel orders it anew, for example with another name.
+func (l lineage) keyOptions() []string {
+	if l.keyType == "rsa" {
+		options := []string{"--key-type", "rsa"}
+		if l.rsaSize != "" {
+			options = append(options, "--rsa-key-size", l.rsaSize)
+		}
+		return options
+	}
+	return []string{"--key-type", "ecdsa", "--elliptic-curve", cmp.Or(l.curve, certificateCurve)}
 }
 
 // removeHalfLineage deletes what is left of an order that was killed while certbot
@@ -304,12 +432,16 @@ func (a *Agent) runCertbot(ctx context.Context, domain ident.Domain, names []str
 	}
 	// One that a killed agent has left behind may still run.
 	busy := &orderError{message: "certbot is busy with another certificate", free: true}
-	if locked, err := a.locked(letsencryptDir + "/.certbot.lock"); err != nil {
+	if locked, err := a.locked(letsencryptDir + certbotOwnLock); err != nil {
 		return err
 	} else if locked {
 		return busy
 	}
 	if err := errors.Join(a.removeHalfLineage(domain), a.ensureRenewalHook(ctx)); err != nil {
+		return err
+	}
+	present, err := a.readLineage(domain)
+	if err != nil {
 		return err
 	}
 	args := []string{"certonly", "--non-interactive", "--agree-tos"}
@@ -318,10 +450,11 @@ func (a *Agent) runCertbot(ctx context.Context, domain ident.Domain, names []str
 	} else {
 		args = append(args, "--register-unsafely-without-email")
 	}
-	args = append(args, "--webroot", "--webroot-path", acmeDir, "--cert-name", lineageName(domain), "--key-type", "ecdsa", "--server", server,
+	args = append(args, "--webroot", "--webroot-path", acmeDir, "--cert-name", lineageName(domain), "--server", server,
 		// Without a hook: certbot would call the panel, which has the lock that the
 		// hook waits for.
 		"--keep-until-expiring", "--renew-with-new-domains", "--no-directory-hooks")
+	args = append(args, present.keyOptions()...)
 	if replace {
 		args = append(args, "--force-renewal")
 	}
@@ -439,7 +572,7 @@ func (a *Agent) deleteLineage(ctx context.Context, domain ident.Domain) error {
 		return err
 	}
 	if !l.exists {
-		if locked, err := a.locked(letsencryptDir + "/.certbot.lock"); err != nil || locked {
+		if locked, err := a.locked(letsencryptDir + certbotOwnLock); err != nil || locked {
 			return errors.Join(err, errors.New("certbot is at work"))
 		}
 		return a.removeHalfLineage(domain)

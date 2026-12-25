@@ -56,7 +56,8 @@ const (
 )
 
 // restoreJournal is in a directory of its own for each site, with the definitions of
-// the databases before and after, see restoredb.go.
+// the databases before and after, see restoredb.go, and for a while a copy of the backup, see
+// restorecopy.go.
 type restoreJournal struct {
 	Site  ident.Domain
 	Began time.Time
@@ -727,12 +728,7 @@ func (a *Agent) checkRestorable(ctx context.Context, domain ident.Domain) error 
 
 // needForRestore refuses to begin if the disks have too little space.
 func (a *Agent) needForRestore(o RestoreOptions, record *siteRecord, snap snapshot) error {
-	dumps := uint64(0)
-	for _, db := range record.Databases {
-		dumps += uint64(max(0, db.Size))
-	}
-	files := uint64(max(0, snap.Size))
-	files -= min(files, dumps)
+	files, dumps := roomOf(record, snap)
 	if o.Files {
 		if err := a.needSpace(webDir, files); err != nil {
 			return err
@@ -743,6 +739,15 @@ func (a *Agent) needForRestore(o RestoreOptions, record *siteRecord, snap snapsh
 		return a.needSpace("/var/lib", 2*dumps)
 	}
 	return nil
+}
+
+// roomOf returns how much of a snapshot are files, and dumps of databases.
+func roomOf(record *siteRecord, snap snapshot) (files, dumps uint64) {
+	for _, db := range record.Databases {
+		dumps += uint64(max(0, db.Size))
+	}
+	files = uint64(max(0, snap.Size))
+	return files - min(files, dumps), dumps
 }
 
 // passwordsOf returns what is to happen to the databases of a site if only its files
@@ -811,18 +816,8 @@ func (a *Agent) restore(ctx context.Context, r *repository, snap snapshot, recor
 	if err != nil {
 		return err
 	}
-	if j.Files {
-		p("Fetching the files")
-		if err := a.fetchFiles(ctx, r, snap, j, uid); err != nil {
-			return fmt.Errorf("the files could not be restored: %w", err)
-		}
-	}
-	for i := range record.Databases {
-		db := &record.Databases[i]
-		p("Fetching the database " + db.Name.String())
-		if err := a.fetchDatabase(ctx, r, snap, db, j); err != nil {
-			return fmt.Errorf("the database %s could not be restored: %w", db.Name, err)
-		}
+	if err := a.fetchAll(ctx, r, snap, record, j, uid, p); err != nil {
+		return err
 	}
 	if err := a.replace(ctx, record, j, p); err != nil {
 		return err
@@ -1158,6 +1153,7 @@ func (a *Agent) settle(ctx context.Context, domain ident.Domain) (missing string
 	if err != nil || j == nil {
 		return "", err
 	}
+	a.dropCopy(domain) // the rest can take long
 	if kind, err := a.unfinished(domain.String()); err != nil {
 		return "", err
 	} else if kind == markDelete && !j.Created {
@@ -1384,6 +1380,9 @@ func (a *Agent) cleanUpRestore(ctx context.Context, j *restoreJournal) error {
 		if err := a.removeNewFiles(ctx, j.Site); err != nil {
 			return err
 		}
+	}
+	if err := a.removeCopy(j.Site); err != nil {
+		return err
 	}
 	return os.RemoveAll(a.at(journalDir(j.Site)))
 }

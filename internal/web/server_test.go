@@ -184,7 +184,7 @@ func TestErrorsShowNoDetails(t *testing.T) {
 	p.handle("GET /test/error/{token}", func(http.ResponseWriter, *http.Request) error { return errors.New("detail 2") })
 	for _, path := range []string{"/test/panic", "/test/error/token-in-the-path"} {
 		res := p.get(path)
-		if res.StatusCode != 500 || strings.Contains(res.body, "detail") {
+		if res.StatusCode != 500 || strings.Contains(res.body, "detail 1") || strings.Contains(res.body, "detail 2") {
 			t.Errorf("%s: %d %s", path, res.StatusCode, res.text())
 		}
 	}
@@ -290,7 +290,7 @@ func TestStaticFiles(t *testing.T) {
 
 func TestMenuListsExistingPages(t *testing.T) {
 	p := signedIn(t)
-	for _, m := range menu {
+	for _, m := range append(slices.Clone(menu), menuEntry{Path: "/account"}) { // that one is behind the name of the user
 		res := p.get(m.Path)
 		if res.StatusCode != 200 {
 			t.Errorf("%s: %d", m.Path, res.StatusCode)
@@ -304,7 +304,11 @@ func TestMenuListsExistingPages(t *testing.T) {
 				}
 			}
 		}
-		if current != 1 {
+		want := 1
+		if m.Path == "/docs" {
+			want = 2 // the documentation has a navigation of its own
+		}
+		if current != want {
 			t.Errorf("%s: %d current entries", m.Path, current)
 		}
 	}

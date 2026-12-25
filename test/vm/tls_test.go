@@ -4,6 +4,7 @@ package vm
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -286,6 +287,7 @@ func TestTLSForSites(t *testing.T) {
 	checkRedirect(t, "www.a.test", true)
 	checkHealthy(t, spec)
 
+	checkKeys(t, &a, roots)
 	checkFloatingAddress(t, roots)
 	checkFailedOrders(t, &a, spec, roots)
 	checkRenewal(t, spec, roots)
@@ -376,6 +378,60 @@ func checkFailedOrders(t *testing.T, a **agentProcess, spec api.SiteSpec, roots 
 	spec.Aliases = spec.Aliases[:1]
 	mustApply(t, spec)
 	checkRedirect(t, "a.test", true)
+}
+
+// checkKeys looks at the kind of key that certificates have: that of new ones, and that of one from
+// before the agent asked for a curve, which gets the present kind at its next renewal.
+func checkKeys(t *testing.T, a **agentProcess, roots *x509.CertPool) {
+	t.Helper()
+	curve := func() string {
+		key, ok := served(t, "a.test", "443").PublicKey.(*ecdsa.PublicKey)
+		if !ok {
+			return "none"
+		}
+		return key.Curve.Params().Name
+	}
+	if got := curve(); got != "P-384" {
+		t.Errorf("a new certificate has a key of %s", got)
+	}
+	renew := func(more ...string) {
+		t.Helper()
+		before := served(t, "a.test", "443")
+		output(t, "/usr/bin/certbot", append([]string{"renew", "--cert-name", "sp-a.test", "--force-renewal", "--no-random-sleep-on-renew"}, more...)...)
+		eventually(t, "nginx has the renewed certificate", func() bool { return !served(t, "a.test", "443").Equal(before) })
+	}
+	const conf, line = "/etc/letsencrypt/renewal/sp-a.test.conf", "elliptic_curve = secp384r1\n"
+	read := func() string {
+		data, err := os.ReadFile(conf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	renew("--elliptic-curve", "secp256r1")
+	if got := curve(); got != "P-256" {
+		t.Fatalf("the old certificate has a key of %s", got)
+	}
+	old := regexp.MustCompile(`(?m)^elliptic_curve = .*\n`).ReplaceAllString(read(), "")
+	if err := os.WriteFile(conf, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	present := served(t, "a.test", "443")
+	(*a).signal(t, syscall.SIGTERM)
+	*a = startAgent(t)
+	within(t, 90*time.Second, "certbot knows the curve", func() bool { return strings.Contains(read(), line) })
+	if !served(t, "a.test", "443").Equal(present) {
+		t.Error("the certificate was replaced before its time")
+	}
+	for range 2 { // certbot writes the file with each renewal
+		renew()
+		if got := curve(); got != "P-384" {
+			t.Errorf("the renewed certificate has a key of %s:\n%s", got, read())
+		}
+	}
+	if !trusts(roots, "www.a.test", "443") {
+		t.Error("nobody trusts the certificate with the new kind of key")
+	}
 }
 
 // checkRenewal has certbot renew, as its timer does, while the agent works.
