@@ -292,7 +292,7 @@ func (a *Agent) testNginx(ctx context.Context) error {
 	var exit *sysrun.ExitError
 	switch {
 	case errors.As(err, &exit):
-		return rpc.Failed("nginx rejected the configuration: "+complaint(err), &refusedError{err})
+		return rpc.Failed("nginx rejected the configuration: "+complaint(err), &refusedError{error: err})
 	case err != nil:
 		return rpc.Failed("cannot test the configuration of nginx", err)
 	case strings.Contains(res.Stderr, "conflicting server name"):
@@ -383,7 +383,10 @@ func (a *Agent) reloadNginx(ctx context.Context) error {
 }
 
 // refusedError is one after which nginx goes on with what it has read before.
-type refusedError struct{ error }
+type refusedError struct {
+	error
+	port bool // it could not get a port, which "nginx -t" does not notice
+}
 
 func (e *refusedError) Unwrap() error { return e.error }
 
@@ -439,7 +442,7 @@ func (a *Agent) watchReload(ctx context.Context) (used bool, err error) {
 		}
 		if late {
 			if refusal.reason != "" {
-				return false, rpc.Failed("nginx goes on with its previous configuration: "+refusal.reason, &refusedError{errors.New("nginx has refused a reload")})
+				return false, rpc.Failed("nginx goes on with its previous configuration: "+refusal.reason, &refusedError{errors.New("nginx has refused a reload"), refusal.port})
 			}
 			return false, nil
 		}
@@ -471,6 +474,7 @@ type nginxRefusal struct {
 	rest  []byte // of a line without its end
 
 	reason string
+	port   bool // it is about a port
 	final  bool // nginx does not try any more to get a port
 }
 
@@ -557,7 +561,8 @@ func (w *nginxRefusal) line(line string) {
 		w.final = true
 		return
 	}
-	w.reason, w.final = tail(message), !strings.HasPrefix(message, "bind() to ")
+	w.port = strings.HasPrefix(message, "bind() to ")
+	w.reason, w.final = tail(message), !w.port
 }
 
 // ApplyNginx changes files that nginx uses besides those of the sites. change
@@ -841,17 +846,51 @@ func (a *Agent) nginxBaseFiles(resolvers []string) []file {
 	)
 }
 
-// restartNginx makes nginx use another unit as well.
+// restartNginx makes nginx use another unit as well. The caller has tested the files.
 func (a *Agent) restartNginx(ctx context.Context) error {
 	if err := a.systemctl(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	if err := a.nginxComesBack(ctx); err != nil {
 		return err
 	}
 	return a.systemctl(ctx, "restart", nginxService)
 }
 
+// nginxComesBack finds out what a test of the files does not notice and what would keep nginx from
+// coming back from a restart. Both have to come right before every restart of an nginx that runs,
+// under changeLock: systemd stops it first, and without it nobody reaches any site or the panel. An
+// nginx that runs, be it with old files, is better than none.
+func (a *Agent) nginxComesBack(ctx context.Context) error {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"show", "--property=Environment", nginxService}})
+	if err != nil {
+		return rpc.Failed("cannot ask systemd about nginx", withStderr(err))
+	}
+	for line := range strings.Lines(res.Stdout) {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "Environment="); ok && !slices.Contains(strings.Fields(value), "CONFFILE="+nginxConf) {
+			return rpc.Failed("nginx was not restarted, because systemd would start it with other files than those of the panel. Look at "+nginxDropIn+", and then run: sudo systemctl daemon-reload", nil)
+		}
+	}
+	workers, err := a.nginxWorkers()
+	if err != nil || len(workers) == 0 {
+		return err
+	}
+	// Only a reload tells whether another program has one of the ports. Whatever else nginx says is no
+	// matter: after an upgrade, the program that runs may not know what the new one knows.
+	_, err = a.watchReload(ctx)
+	if refused, ok := errors.AsType[*refusedError](err); ok && refused.port {
+		return err
+	}
+	if err != nil {
+		slog.Warn("nginx does not reload before its restart", "error", err)
+	}
+	return ctx.Err()
+}
+
 // commitNginxBase writes the files of c and has nginx read them with reread. If
 // that fails, the previous ones come back, which nginx reads again if it was active: a
-// package or logrotate can reload it at any time, also while the new files are there.
+// package or logrotate can reload it at any time, also while the new files are there. It is
+// only restarted if it may have the new unit and accepts the previous files.
 func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, reread func(context.Context) error, finish func() error) error {
 	return c.commit(func() error {
 		if err := a.testNginx(ctx); err != nil {
@@ -860,10 +899,22 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 		return reread(ctx)
 	}, finish, func(ctx context.Context, restore func() error) error {
 		err := restore()
-		if active {
-			err = errors.Join(err, a.afterUndo(c.workers, c.failed, reread(ctx)))
+		if !active {
+			return err
 		}
-		return err
+		if !c.changed(nginxDropIn) {
+			return errors.Join(err, a.afterUndo(c.workers, c.failed, a.reloadNginx(ctx)))
+		}
+		if _, never := errors.AsType[*refusedError](c.failed); never {
+			return errors.Join(err, a.systemctl(ctx, "daemon-reload"), a.afterUndo(c.workers, c.failed, a.reloadNginx(ctx)))
+		}
+		unit, unknown := a.unitState(ctx, nginxService)
+		if unknown != nil || !unit.stopped() {
+			if refused := a.testNginx(ctx); refused != nil {
+				return errors.Join(err, a.systemctl(ctx, "daemon-reload"), refused)
+			}
+		}
+		return errors.Join(err, a.restartNginx(ctx))
 	})
 }
 

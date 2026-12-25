@@ -1273,6 +1273,17 @@ func TestSetupRestartsMariaDBOnlyIfNothingNeedsIt(t *testing.T) {
 	if err := run(errors.New("a backup is running")); err == nil || !strings.Contains(err.Error(), "a backup is running") || restarted {
 		t.Errorf("during a backup: %v, restarted %v", err, restarted)
 	}
+	// The owner has a mistake in a file of his own. systemd would stop MariaDB first.
+	h.fail["mariadbd --verbose --help"] = "unknown variable 'nonsense=1'"
+	calls := len(h.lines())
+	if err := run(nil); err == nil || !strings.Contains(err.Error(), "goes on as before") || !strings.Contains(err.Error(), "nonsense=1") {
+		t.Errorf("with a mistake: %v", err)
+	}
+	if slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "restart mariadb") }) {
+		t.Errorf("MariaDB was restarted: %q", h.lines()[calls:])
+	}
+	delete(h.fail, "mariadbd --verbose --help")
+	restarted = false
 	// What it has put off is still to do, although the file is right by now.
 	if err := run(nil); err != nil || !restarted {
 		t.Errorf("after it: %v, restarted %v", err, restarted)

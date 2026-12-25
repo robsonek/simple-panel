@@ -169,6 +169,9 @@ func (a *Agent) restartTestedNginx(ctx context.Context, _ api.ServiceRef, p rpc.
 		}
 		return struct{}{}, rpc.Failed("nginx was not restarted and goes on as before: "+reason, err)
 	}
+	if err := a.nginxComesBack(ctx); err != nil {
+		return struct{}{}, err
+	}
 	return struct{}{}, a.restartUnit(ctx, nginxService, restartLimit, p)
 }
 

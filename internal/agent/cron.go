@@ -661,7 +661,7 @@ func (a *Agent) joinSlice(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	}, func() error { return nil }, func(ctx context.Context, restore func() error) error {
 		err := restore()
 		if started {
-			err = errors.Join(err, a.startFPM(ctx, user, fpmChanges{service: true}))
+			err = errors.Join(err, a.undoFPM(ctx, user, uid, fpmChanges{service: true}))
 		}
 		return err
 	})

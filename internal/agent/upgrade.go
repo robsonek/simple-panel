@@ -426,7 +426,12 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 		}
 		test := a.testMariaDB
 		if s.unit == nginxService {
-			test = a.testNginxPatiently
+			test = func(ctx context.Context) error {
+				if err := a.testNginxPatiently(ctx); err != nil {
+					return err
+				}
+				return a.nginxComesBack(ctx)
+			}
 		}
 		run.step(ctx, []outdated{s}, func() {
 			if s.unit == mariadbService {
@@ -552,6 +557,9 @@ func (a *Agent) testMariaDB(ctx context.Context) error {
 	})
 	return withStderr(err)
 }
+
+// TestMariaDB is testMariaDB for the setup, before it restarts a MariaDB that runs.
+func TestMariaDB(ctx context.Context, r sysrun.Runner) error { return New(r).testMariaDB(ctx) }
 
 // pluginLibrary is the name of a file, so it can neither be an option nor a path.
 var pluginLibrary = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*\.so$`)

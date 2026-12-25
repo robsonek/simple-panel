@@ -195,7 +195,12 @@ func (s *Setup) mariadb(ctx context.Context) error {
 		}
 	}
 	if on && due {
-		if err := s.spareMariaDB(ctx, s.run, func() error { return s.restart(ctx, mariadbUnit) }); err != nil {
+		if err := s.spareMariaDB(ctx, s.run, func() error {
+			if err := agent.TestMariaDB(ctx, s.run); err != nil {
+				return fmt.Errorf("MariaDB was not restarted and goes on as before, because it would not start again: %w", err)
+			}
+			return s.restart(ctx, mariadbUnit)
+		}); err != nil {
 			return err
 		}
 	}

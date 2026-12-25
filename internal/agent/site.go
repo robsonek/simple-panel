@@ -533,7 +533,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	started := false
 	return c.commit(func() error {
 		p("Testing the configuration")
-		if php && (changes.pool || changes.service) {
+		if php && (changes.pool || changes.service || changes.socket) {
 			if err := a.testPool(ctx, spec, uid); err != nil {
 				return err
 			}
@@ -595,7 +595,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		case !hadFPM:
 			err = errors.Join(a.removeFPM(ctx, user), restore())
 		default:
-			err = errors.Join(restore(), a.startFPM(ctx, user, fpmChanges{true, true, changes.socket}))
+			err = errors.Join(restore(), a.undoFPM(ctx, user, uid, fpmChanges{true, true, changes.socket}))
 		}
 		if c.changed(vhostPath(spec.Domain), certificate.path) {
 			// nginx may have read the new files in spite of the failure, also without the
