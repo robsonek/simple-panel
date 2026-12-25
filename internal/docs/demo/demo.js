@@ -3,11 +3,6 @@
 (() => {
 	"use strict";
 
-	// For a frame that shows the demo as a picture of the panel: index.html?embed has no line about the demo.
-	if (new URLSearchParams(location.search).has("embed")) {
-		document.documentElement.dataset.embed = "on";
-	}
-
 	// Without this script, whatever has data-demo leads to a page that says the same.
 	const explain = (event) => {
 		event.preventDefault();

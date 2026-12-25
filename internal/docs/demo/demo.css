@@ -1,27 +1,4 @@
-/* The line below the header of every page of the demo, and the message about what does nothing there. The
-   colours are those of the panel, in both themes. */
-
-.demo-line {
-	padding: 0.5rem 0;
-	border-bottom: 1px solid var(--tblr-border-color);
-	background: var(--tblr-bg-surface-secondary);
-	color: var(--tblr-body-color);
-}
-
-.demo-line > div {
-	display: flex;
-	flex-wrap: wrap;
-	column-gap: 1.25rem;
-}
-
-.demo-line span {
-	margin-right: auto;
-}
-
-/* For a picture of the panel in a frame, see demo.js. */
-[data-embed] .demo-line {
-	display: none;
-}
+/* The message about what does nothing in the demo. The colours are those of the panel, in both themes. */
 
 .demo-message {
 	position: fixed;

@@ -91,7 +91,7 @@ func TestTheSiteIsComplete(t *testing.T) {
 		all, _ := nodes(t, content)
 		for _, n := range all {
 			if n.Data == "iframe" && name == "index.html" {
-				if _, inert := attribute(n, "inert"); !inert || attr(n, "src") != "docs/demo/index.html?embed" {
+				if _, inert := attribute(n, "inert"); !inert || attr(n, "src") != "docs/demo/index.html" {
 					t.Errorf("%s: a frame that is not the picture of the panel: %v", name, n.Attr)
 				}
 				continue // it is there, as the links to it show

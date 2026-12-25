@@ -39,10 +39,6 @@ const (
 // page shows the demo.
 const contentPolicy = "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'"
 
-// bannerHTML is the line at the top. With "?embed" in the address of a page, demo.js hides it: that is
-// for a frame which shows the demo as a picture of the panel.
-const bannerHTML = `<aside class="demo-line" aria-label="About this demo"><div class="container-xl"><span>Demo with made-up data. Nothing here changes a server.</span> <a href="` + homePage + `">Home page</a> <a href="` + docsDir + `installation.html">Installation</a></div></aside>`
-
 // messageHTML is what demo.js shows. A screen reader reads it out because its frame is always there.
 const messageHTML = `<div class="demo-message" role="status"><div class="alert alert-info" hidden><p>This is a demo, so nothing happens. <a href="` + docsDir + `installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>`
 
@@ -69,7 +65,7 @@ func (v *visitor) keepNotice(ctx context.Context) error {
 	if main == nil || title == nil {
 		return errors.New("the page for an address that does not exist has no content or no title")
 	}
-	title.FirstChild.Data = "This is a demo · simple-panel"
+	title.FirstChild.Data = "Nothing happens here · simple-panel"
 	if err := fill(main, noticeHTML); err != nil {
 		return err
 	}
@@ -200,19 +196,20 @@ func addFrame(doc *html.Node, hidden bool) error {
 	head := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.Head })
 	body := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.Body })
 	style := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.Script })
-	main := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.Main })
-	if style == nil || main == nil {
-		return errors.New("the page has no script or no content")
+	title := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.Title })
+	if style == nil || title == nil || title.FirstChild == nil {
+		return errors.New("the page has no script or no title")
 	}
+	// Whoever finds the page with a search engine sees what it is.
+	title.FirstChild.Data += " demo"
 	meta := `<meta http-equiv="Content-Security-Policy" content="` + contentPolicy + `">`
 	if hidden {
 		meta += `<meta name="robots" content="noindex">`
 	}
 	return errors.Join(
 		// The policy only counts for what comes after it.
-		insert(head, find(head, func(n *html.Node) bool { return n.DataAtom == atom.Title }), meta),
+		insert(head, title, meta),
 		insert(head, style, `<link rel="stylesheet" href="demo.css"><script src="demo.js"></script>`),
-		insert(body, main, bannerHTML+"\n"), // below the header
 		insert(body, nil, messageHTML+"\n"),
 	)
 }

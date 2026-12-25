@@ -93,6 +93,16 @@ func ids(t *testing.T, name string, doc *html.Node) map[string]bool {
 	return all
 }
 
+// titleOf is what the tab of the browser shows.
+func titleOf(doc *html.Node) string {
+	for n := range doc.Descendants() {
+		if n.Data == "title" && n.FirstChild != nil {
+			return n.FirstChild.Data
+		}
+	}
+	return ""
+}
+
 func TestEveryLinkLeadsToAPageOfTheSite(t *testing.T) {
 	anchors := map[string]map[string]bool{homePage: {}}
 	for name, doc := range pages(t) {
@@ -202,7 +212,7 @@ func TestNothingComesFromElsewhere(t *testing.T) {
 		if noindex != (name != "index.html") {
 			t.Errorf("%s: hidden from search engines: %t", name, noindex)
 		}
-		if !strings.Contains(text(doc), "Demo with made-up data. Nothing here changes a server. Home page Installation") {
+		if !strings.Contains(text(doc), "This is a demo, so nothing happens.") || !strings.HasSuffix(titleOf(doc), " · simple-panel demo") {
 			t.Errorf("%s does not say that it is a demo", name)
 		}
 	}
