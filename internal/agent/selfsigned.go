@@ -65,7 +65,7 @@ func usableCertificate(data []byte, names []string, now time.Time) bool {
 
 // SelfSigned returns a new key and a certificate for domain names and addresses.
 func SelfSigned(names []string, addresses []net.IP, now time.Time) ([]byte, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return nil, err
 	}

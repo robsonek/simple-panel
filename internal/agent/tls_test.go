@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -243,7 +244,7 @@ func TestNewSiteGetsACertificate(t *testing.T) {
 	i := slices.IndexFunc(s.Calls(), func(c sysruntest.Call) bool { return c.Path == certbot })
 	want := []string{
 		"certonly", "--non-interactive", "--agree-tos", "--email=admin@example.com", "--webroot", "--webroot-path", "/var/lib/simple-panel/acme",
-		"--cert-name", "sp-a.test", "--key-type", "ecdsa", "--server", "https://acme-v02.api.letsencrypt.org/directory",
+		"--cert-name", "sp-a.test", "--key-type", "ecdsa", "--elliptic-curve", "secp384r1", "--server", "https://acme-v02.api.letsencrypt.org/directory",
 		"--keep-until-expiring", "--renew-with-new-domains", "--no-directory-hooks", "-d", "a.test", "-d", "www.a.test",
 	}
 	if got := s.Calls()[i]; !slices.Equal(got.Args, want) {
@@ -1372,6 +1373,61 @@ func TestUploadedKeyStaysSecret(t *testing.T) {
 	}
 	if info, err := os.Stat(s.at(customPath(spec.Domain))); err != nil || info.Mode() != 0o600 {
 		t.Errorf("%v %v", info, err)
+	}
+}
+
+// Certificates from before the agent asked for a curve get the present one with their next
+// renewal. certbot reads it from its configuration.
+func TestOldCertificatesGetStrongerKeysLater(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"] = ownAddress
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	conf := renewalConf(spec.Domain)
+	base := s.read(conf)
+	const curve = "elliptic_curve = secp384r1\n"
+	for what, tt := range map[string]struct{ before, after string }{
+		"ordered by an earlier version": {base + "key_type = ecdsa\n", base + "key_type = ecdsa\n" + curve},
+		"in the middle of the file": {
+			strings.Replace(base, "server =", "key_type = ecdsa\nserver =", 1),
+			strings.Replace(base, "server =", "key_type = ecdsa\n"+curve+"server =", 1),
+		},
+		"another curve":    {base + "key_type = ecdsa\nelliptic_curve = secp256r1\n", ""},
+		"the curve first":  {base + "elliptic_curve = secp256r1\nkey_type = ecdsa\n", ""},
+		"RSA":              {base + "key_type = rsa\n", ""},
+		"no key type":      {base, ""},
+		"not of the panel": {strings.ReplaceAll(base, acmeDir, "/srv/web") + "key_type = ecdsa\n", ""},
+	} {
+		s.write(conf, tt.before)
+		orders := len(s.orders())
+		for range 2 { // the second time has nothing to do
+			if err := s.strengthenKeys(t.Context(), []ident.Domain{spec.Domain}); err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
+			if got, want := s.read(conf), cmp.Or(tt.after, tt.before); got != want {
+				t.Errorf("%s: %q, want %q", what, got, want)
+			}
+		}
+		if n := len(s.orders()); n != orders {
+			t.Errorf("%s: a certificate was ordered", what)
+		}
+	}
+
+	// certbot may be about to write the file itself.
+	old := base + "key_type = ecdsa\n"
+	s.write(conf, old)
+	release, err := s.acquire(t.Context(), certbotLock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.tendCertificates(t.Context())
+	if got := s.read(conf); got != old {
+		t.Errorf("changed while certbot works: %q", got)
+	}
+	release()
+	s.tendCertificates(t.Context())
+	if got := s.read(conf); !strings.HasSuffix(got, curve) {
+		t.Errorf("not changed by the loop: %q", got)
 	}
 }
 

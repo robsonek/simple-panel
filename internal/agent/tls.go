@@ -999,6 +999,9 @@ func (a *Agent) tendCertificates(ctx context.Context) {
 		}
 		a.tendCertificate(ctx, domain)
 	}
+	if err := a.strengthenKeys(ctx, domains); err != nil && ctx.Err() == nil {
+		slog.Error("certificates: cannot set the kind of key for the next renewal", "error", err)
+	}
 	if err := a.sweep(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("certificates: cannot clean up after deleted sites", "error", err)
 	}
