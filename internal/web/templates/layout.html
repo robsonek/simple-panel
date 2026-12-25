@@ -34,6 +34,7 @@
 {{if or .SSH.Passwords .SSH.Root}}{{template "ssh-warning" .SSH}}{{end}}
 {{if or .SSH.Exceptions .SSH.Unclear}}{{template "ssh-exceptions" .SSH}}{{end}}
 {{if .SSH.Stale}}{{template "ssh-stale"}}{{end}}
+{{if .SSH.Down}}{{template "ssh-down"}}{{end}}
 {{with .NoSSH}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
 {{template "content" .}}
 </main>
@@ -83,6 +84,13 @@
 <div class="alert alert-warning" role="status">
   <p class="mb-1">Somebody has changed the files of the SSH server, and it has not read them since. What it accepts can therefore be different from what this page says. To make it read them, run:</p>
   <code>sudo systemctl reload ssh</code>
+</div>
+{{- end}}
+
+{{define "ssh-down" -}}
+<div class="alert alert-danger" role="alert">
+  <p class="mb-1">No SSH server runs, so nobody can log in to this server, except at the console of its provider. The panel cannot start one. To do that, and to see what is wrong if it fails, run there:</p>
+  <code>sudo systemctl enable --now ssh.service; sudo systemctl status ssh.service</code>
 </div>
 {{- end}}
 

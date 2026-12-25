@@ -65,8 +65,21 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 		slog.Warn("cannot tell whether the SSH server has read its files", "error", err)
 		status.Unclear = true
 	}
+	if status.Down, err = a.noSSHServer(ctx); err != nil {
+		slog.Warn("cannot tell whether an SSH server runs", "error", err)
+	}
 	server.SSH = status
 	return server, nil
+}
+
+// noSSHServer reports whether nothing lets anybody in over SSH.
+func (a *Agent) noSSHServer(ctx context.Context) (bool, error) {
+	processes, err := sshd.Processes(a.at("/"))
+	if err != nil || len(processes) > 0 {
+		return false, err
+	}
+	_, active, err := a.sshSocket(ctx)
+	return !active, err
 }
 
 // machine is what a ServerStatus has besides SSH. What cannot be read is left out. The web
