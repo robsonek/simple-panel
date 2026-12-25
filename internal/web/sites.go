@@ -904,7 +904,13 @@ func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (descri
 // deletionOf says what the deletion of a site deletes.
 func (s *server) deletionOf(ctx context.Context, site store.Site) string {
 	if s.absent(ctx, site.Spec.Domain) {
-		return fmt.Sprintf("The server does not have %s, so this only removes it from the panel, with the cron jobs and SSH keys that are listed here. No backup is made. %s", site.Spec.Domain, s.backupsLeft(ctx, site.Spec.Domain))
+		listed := "the cron jobs and SSH keys that are listed here"
+		cron, cronErr := s.Store.CronJobs(ctx, site.ID)
+		keys, keysErr := s.Store.SSHKeys(ctx, site.ID)
+		if cronErr == nil && keysErr == nil {
+			listed = counted(len(cron.Jobs), "cron job") + " and " + counted(len(keys.Keys), "SSH key") + " that are listed here"
+		}
+		return fmt.Sprintf("The server does not have %s, so this only removes it from the panel, with %s. No backup is made. %s", site.Spec.Domain, listed, s.backupsLeft(ctx, site.Spec.Domain))
 	}
 	what := "its logs and its system user"
 	list, err := callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})

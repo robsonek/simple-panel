@@ -450,6 +450,13 @@ func TestTheDeletionOfALostSiteSaysWhatIsLeft(t *testing.T) {
 	p := newBackupPanel(t)
 	site := p.activeSite("a.example")
 	path := sitePath(site)
+	schedule, err := ident.ParseCronExpr("0 3 * * *")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.Store.AddCronJob(t.Context(), site.ID, 0, api.CronJob{Schedule: schedule, Command: "true"}, "x", p.session().UserID, p.time); err != nil {
+		t.Fatal(err)
+	}
 	p.change(func() { p.state, p.check = api.SiteState{}, &api.SiteCheck{Sites: []api.CheckedSite{}} })
 	last := p.time.AddDate(0, 0, -13)
 	deleted := api.DeletedSite{Domain: domain("a.example"), Last: last, Places: []string{api.BackupLocal, api.BackupRemote}, Expires: true}
@@ -464,7 +471,7 @@ func TestTheDeletionOfALostSiteSaysWhatIsLeft(t *testing.T) {
 	} {
 		p.change(tt.change)
 		page := p.get(path + "/settings")
-		wantText(t, name, page, "The server does not have a.example, so this only removes it from the panel", "No backup is made", tt.want)
+		wantText(t, name, page, "The server does not have a.example, so this only removes it from the panel, with 1 cron job and 0 SSH keys that are listed here. No backup is made", tt.want)
 		if strings.Contains(page.text(), "last backup is made first") || strings.Contains(page.text(), "/var/www/a.example,") {
 			t.Errorf("%s: %s", name, page.text())
 		}
