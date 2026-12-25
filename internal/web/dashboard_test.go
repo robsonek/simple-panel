@@ -204,7 +204,7 @@ func TestTheDashboardWarns(t *testing.T) {
 
 		{"manual mode", func(p *serverPanel, _ store.Site) {
 			*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
-		}, "/server", []string{"Automatic updates of nginx are turned off", "Security updates wait as well, until somebody installs them on the page Server."}},
+		}, "/server", []string{"Automatic updates of nginx are turned off", "No update is waiting right now. Security updates wait as well, until somebody installs them on the page Server."}},
 		{"manual mode that does not work", func(p *serverPanel, _ store.Site) { p.source("nginx").Auto = false }, "/server", []string{"Automatic updates of nginx are turned off, but go on"}},
 		{"automatic mode that does not work", func(p *serverPanel, _ store.Site) { p.source("sury").Really = false }, "/server", []string{"PHP", "not installed by themselves"}},
 		{"security updates are off", func(p *serverPanel, _ store.Site) { p.updates.Security = false }, "/server", []string{"Security updates of Debian are not installed by themselves"}},
@@ -348,7 +348,7 @@ func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 	p.updates.Unmet = true
 	*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
 	page := p.get("/")
-	if wantText(t, "updates", page, "Updates Not known", "How many there are is not known"); strings.Contains(page.text(), "None pending") || strings.Contains(page.text(), "There is none") {
+	if wantText(t, "updates", page, "Updates Not known", "How many are waiting is not known"); strings.Contains(page.text(), "None pending") || strings.Contains(page.text(), "No update is waiting") {
 		t.Errorf("%s", page.text())
 	}
 	p.silent[api.OpServerStatus], p.status.Disks = false, nil

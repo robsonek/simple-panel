@@ -539,7 +539,7 @@ func some(names []string) string {
 // waitingUpdates counts the updates of a source.
 func waitingUpdates(u *api.UpdatesList, source string) string {
 	if u.Unknown != "" || u.Unmet {
-		return "How many there are is not known right now."
+		return "How many are waiting is not known right now."
 	}
 	n := 0
 	for _, update := range u.Pending {
@@ -548,12 +548,12 @@ func waitingUpdates(u *api.UpdatesList, source string) string {
 		}
 	}
 	if n == 0 {
-		return "There is none right now."
+		return "No update is waiting right now."
 	}
 	if n == 1 {
-		return "There is 1 now."
+		return "1 update is waiting."
 	}
-	return fmt.Sprintf("There are %d now.", n)
+	return fmt.Sprintf("%d updates are waiting.", n)
 }
 
 // sentenceEnd makes sure that a text of somebody else ends like a sentence.
