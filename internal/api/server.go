@@ -41,6 +41,9 @@ const (
 	// OpUpdatesMode takes an UpdatesMode.
 	OpUpdatesMode = "updates.mode"
 
+	// OpServerSettings takes an empty object and returns a ServerSettings.
+	OpServerSettings = "server.settings"
+
 	// OpFileList takes an empty object and returns a FileList.
 	OpFileList = "files.list"
 
@@ -84,6 +87,29 @@ type ServerStatus struct {
 	// tell, and EmailPending that the account at Let's Encrypt may still have the previous one.
 	Email                      string
 	EmailUnknown, EmailPending bool
+}
+
+// ServerSettings has what the panel gives advice about: settings of the server that it does not
+// change by itself. It says how they are, and the panel whether that is good.
+type ServerSettings struct {
+	MemoryMB int // RAM of the server, 0 if it is not known
+	SwapMB   int // 0 if there is none, below 0 if that is not known
+	FreeMB   int // of the disk with /, what programs can still have, below 0 if it is not known
+
+	// ClockSynced: the clock is set by the internet. Nobody can tell unless ClockKnown.
+	ClockSynced, ClockKnown bool
+
+	Zone string // in which cron jobs run, "" if it is not known
+
+	// Database is nil if nothing is known about it, and DatabaseUnknown then says why, in sentences.
+	Database        *DatabaseMemory
+	DatabaseUnknown string
+}
+
+// DatabaseMemory is what MariaDB keeps in the memory, and what of.
+type DatabaseMemory struct {
+	PoolMB int // size of the buffer pool of InnoDB
+	DataMB int // all tables of InnoDB with their indexes
 }
 
 // NginxCheck says whether nginx could start again with its present files. The one that runs goes on

@@ -438,6 +438,43 @@ func (a *Agent) raiseConnections(ctx context.Context) error {
 	return a.writeFile(file{path: MariaDBConf, mode: 0o644, data: []byte(MariaDBOptions)})
 }
 
+// databaseMemory asks MariaDB how much of its data fits into its memory. unknown says why that is not
+// known, in sentences.
+//
+// How much data there is comes from the statistics that InnoDB keeps, and not from
+// information_schema: that has to open every table, which takes seconds on a server with thousands of
+// them, and waits for whoever has locked one.
+func (a *Agent) databaseMemory(ctx context.Context) (memory *api.DatabaseMemory, unknown string) {
+	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT @@GLOBAL.innodb_buffer_pool_size, @@GLOBAL.innodb_stats_persistent, "+
+		"(SELECT COALESCE(SUM(stat_value), 0) FROM mysql.innodb_index_stats WHERE stat_name = 'size') * @@GLOBAL.innodb_page_size")
+	var numbers [3]uint64
+	if fields := strings.Fields(out); err == nil && len(fields) == len(numbers) {
+		for i, field := range fields {
+			numbers[i], err = strconv.ParseUint(field, 10, 63)
+			if err != nil {
+				break
+			}
+		}
+	} else if err == nil {
+		err = fmt.Errorf("MariaDB has answered with %d values", len(fields))
+	}
+	switch {
+	case err == nil && numbers[1] == 0:
+		return nil, "MariaDB does not record how much data it has, because innodb_stats_persistent is turned off."
+	case err == nil:
+		const megabyte = 1 << 20
+		return &api.DatabaseMemory{PoolMB: int(numbers[0] / megabyte), DataMB: int((numbers[2] + megabyte - 1) / megabyte)}, ""
+	}
+	slog.Warn("cannot ask MariaDB for its memory", "error", err)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return nil, "MariaDB did not answer in time."
+	case strings.Contains(err.Error(), "ERROR 2002 "):
+		return nil, "MariaDB does not answer. It may not be running."
+	}
+	return nil, "MariaDB does not say how much data it has. The reason is in the log of the agent."
+}
+
 // checkSite refuses to give anything to a site that is not on this server or is
 // being deleted.
 func (a *Agent) checkSite(ctx context.Context, domain ident.Domain) error {

@@ -208,24 +208,27 @@ func percent(part, whole uint64) int {
 // memoryMB returns the RAM of the server and what is left of it for programs, or 0 if that
 // cannot be read.
 func (a *Agent) memoryMB() (total, free int) {
+	memory := a.memory()
+	return memory["MemTotal:"] / 1024, memory["MemAvailable:"] / 1024
+}
+
+// memory is what the kernel says about it, in kB. What cannot be read is missing.
+func (a *Agent) memory() map[string]int {
 	data, err := os.ReadFile(a.at("/proc/meminfo"))
 	if err != nil {
-		return 0, 0
+		return nil
 	}
+	all := map[string]int{}
 	for line := range strings.Lines(string(data)) {
 		fields := strings.Fields(line)
 		if len(fields) < 2 {
 			continue
 		}
-		kB, _ := strconv.Atoi(fields[1])
-		switch fields[0] {
-		case "MemTotal:":
-			total = kB / 1024
-		case "MemAvailable:":
-			free = kB / 1024
+		if kB, err := strconv.Atoi(fields[1]); err == nil {
+			all[fields[0]] = kB
 		}
 	}
-	return total, free
+	return all
 }
 
 // bootID is another one after each start of the system, or "" if it cannot be read.

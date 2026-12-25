@@ -1,0 +1,52 @@
+package agent
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// factWait is how long each program has for its answer about the settings of the server. They are
+// asked at the same time, and the page waits two seconds for all.
+const factWait = 1500 * time.Millisecond
+
+// serverSettings implements api.OpServerSettings. What cannot be read is not known, and does not keep
+// the rest from being said.
+func (a *Agent) serverSettings(ctx context.Context, _ struct{}, _ rpc.Progress) (api.ServerSettings, error) {
+	s := api.ServerSettings{SwapMB: -1, FreeMB: -1}
+	ctx, cancel := context.WithTimeout(ctx, factWait)
+	defer cancel()
+	var all sync.WaitGroup
+	all.Go(func() { s.ClockSynced, s.ClockKnown = a.clockSynced(ctx) })
+	all.Go(func() { s.Database, s.DatabaseUnknown = a.databaseMemory(ctx) })
+	memory := a.memory()
+	s.MemoryMB = memory["MemTotal:"] / 1024
+	if swap, ok := memory["SwapTotal:"]; ok {
+		s.SwapMB = swap / 1024
+	}
+	if free, _, err := a.space(a.at("/")); err != nil {
+		slog.Warn("cannot tell how much space is left", "path", "/", "error", err)
+	} else {
+		s.FreeMB = int(free >> 20)
+	}
+	s.Zone, _ = a.zone()
+	all.Wait()
+	return s, nil
+}
+
+// clockSynced reports whether the clock is set by the internet, whichever program does that.
+func (a *Agent) clockSynced(ctx context.Context) (synced, known bool) {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: timedatectl, Args: []string{"show", "--property=NTPSynchronized", "--value"}})
+	if err != nil {
+		slog.Warn("cannot tell whether the clock is synchronized", "error", withStderr(err))
+		return false, false
+	}
+	answer := strings.TrimSpace(res.Stdout)
+	return answer == "yes", answer == "yes" || answer == "no"
+}

@@ -188,6 +188,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpTLSList, a.listCertificates)
 	rpc.HandleRead(s, api.OpServerStatus, a.serverStatus)
 	rpc.Handle(s, api.OpServerReboot, a.rebootServer)
+	rpc.HandleRead(s, api.OpServerSettings, a.serverSettings)
 	rpc.HandleRead(s, api.OpServiceList, a.listServices)
 	rpc.Handle(s, api.OpServiceRestart, a.restartService)
 	rpc.HandleRead(s, api.OpNginxCheck, a.checkNginx)
