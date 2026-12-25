@@ -19,6 +19,7 @@ type backupPanel struct {
 	list    api.BackupList
 	records []api.SiteRecord // of the server
 	state   api.SiteState
+	check   *api.SiteCheck // nil: all are there
 	// listFails: the agent answers everything but the list of the backups.
 	listFails bool
 }
@@ -32,7 +33,7 @@ func newBackupPanel(t *testing.T) *backupPanel {
 		Ready: true, RetentionDays: 14, Hours: 24, Next: hour(16),
 		Places: []api.BackupPlace{
 			{Name: api.BackupLocal, LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
-			{Name: api.BackupRemote, LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
+			{Name: api.BackupRemote, Address: "sftp://backup@storage.example:22/panel/server1", LastRun: hour(-8), LastSuccess: hour(-8), Checked: hour(-50)},
 		},
 	}
 	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
@@ -60,6 +61,10 @@ func newBackupPanel(t *testing.T) *backupPanel {
 			return list, nil
 		case api.OpSiteList:
 			return api.SiteList{Sites: p.records}, nil
+		case api.OpSiteCheck:
+			if p.check != nil {
+				return p.check, nil
+			}
 		}
 		return nil, nil
 	})
@@ -77,7 +82,7 @@ const snapID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 func TestBackupsPage(t *testing.T) {
 	p := newBackupPanel(t)
 	page := p.get("/backups")
-	wantText(t, "all is well", page, "On this server", "Remote", backupTime(p.list.Places[0].LastSuccess), backupTime(p.list.Next), "14 days",
+	wantText(t, "all is well", page, "On this server", "Remote", "sftp://backup@storage.example:22/panel/server1", backupTime(p.list.Places[0].LastSuccess), backupTime(p.list.Next), "14 days",
 		"sudo simple-panel backup retention --days", "sudo simple-panel backup setup")
 	if strings.Contains(page.body, "alert-warning") || strings.Contains(page.body, "alert-danger") {
 		t.Errorf("a warning although all is well: %s", page.text())
@@ -248,10 +253,13 @@ func TestSiteBackups(t *testing.T) {
 	for i := range 45 {
 		p.list.Snapshots = append(p.list.Snapshots, api.BackupSnapshot{Place: api.BackupLocal, ID: fmt.Sprintf("%064x", i), Time: p.time.Add(-time.Duration(i) * time.Hour), Size: 5 << 20})
 	}
+	p.list.Snapshots[0].ID, p.list.Snapshots[0].Time = strings.Repeat("0", 6)+"ab"+strings.Repeat("0", 56), time.Date(2026, 12, 23, 10, 0, 30, 0, time.UTC)
 	p.list.Snapshots[1].Reason, p.list.Snapshots[2].Place = api.BackupBeforeRestore, api.BackupRemote
 	p.list.Places[1].Site = &api.BackupSite{Domain: domain("a.example"), LastSuccess: p.time.Add(-72 * time.Hour), Error: "the remote repository: no answer within 1m0s", Note: "2 directories or files are not in the backup"}
 	page := p.get(path)
-	wantText(t, "list", page, backupTime(p.time), "5.0 MB", "On this server", "Remote", "Before a restore", "no answer within", "2 directories or files", "25 older backups")
+	wantText(t, "list", page, "23 Dec 2026, 10:00 UTC 000000ab On this server", "5.0 MB", "On this server", "Remote", "Before a restore", "no answer within", "2 directories or files", "25 older backups")
+	// Two of the same minute, one of them before a restore, are not the same.
+	wantText(t, "to choose from", page, "23 Dec 2026, 10:00:30 UTC, on this server, ID 000000ab")
 	if got := page.form(path + "/restore").Get("backup"); got != "local "+p.list.Snapshots[0].ID {
 		t.Errorf("chosen at first: %q", got)
 	}
@@ -297,13 +305,13 @@ func TestRestoreABackup(t *testing.T) {
 		status                            int
 		want                              string
 	}{
-		{"no code", "local " + snapID, "both", p.version(), "", 200, "replaces all files in /var/www/a.example and the content of its databases"},
-		{"what somebody has changed", "local " + snapID, "both", p.version(), "", 200, "what somebody has changed by hand in the files of its configuration is replaced"},
-		{"what stays with files", "local " + snapID, "files", p.version(), "", 200, "SSH keys stay as they are, and so does what somebody has changed by hand in the files of its configuration"},
-		{"what stays with databases", "local " + snapID, "databases", p.version(), "", 200, "SSH keys stay as they are, and so does what somebody has changed by hand in the files of its configuration"},
-		{"what is lost meanwhile", "local " + snapID, "both", p.version(), "", 200, "it is neither in the backup nor in the restored site. For a large site that can be an hour. If that matters, disable the site"},
-		{"files", "local " + snapID, "files", p.version(), "", 200, "Its databases stay as they are, but get the passwords"},
-		{"databases", "local " + snapID, "databases", p.version(), "", 200, "Its files stay as they are"},
+		{"no code", "local " + snapID, "both", p.version(), "", 200, "Replaced: all files in /var/www/a.example, and the content of its databases, also of one that was deleted"},
+		{"what somebody has changed", "local " + snapID, "both", p.version(), "", 200, "Changes by hand to the files of its configuration go as well"},
+		{"what stays with files", "local " + snapID, "files", p.version(), "", 200, "Stays: its settings, cron jobs, SSH keys and databases."},
+		{"what stays with databases", "local " + snapID, "databases", p.version(), "", 200, "Stays: its files, settings, cron jobs and SSH keys, and a database that is not in the backup. "},
+		{"what is lost meanwhile", "local " + snapID, "both", p.version(), "", 200, "Can be lost: what changes there while this runs, such as a new order. That can take an hour for a large site. If it matters, disable the site"},
+		{"files", "local " + snapID, "files", p.version(), "", 200, "the databases get the passwords that they had then"},
+		{"databases", "local " + snapID, "databases", p.version(), "", 200, "Replaced: the content of its databases, also of one that was deleted since then. Stays: its files, settings"},
 		{"wrong code", "local " + snapID, "both", p.version(), "000000", 422, "Wrong code"},
 		{"another backup", "local " + strings.Repeat("b", 64), "both", p.version(), unused, 422, "This backup does not exist any more"},
 		{"another place", "remote " + snapID, "both", p.version(), unused, 422, "This backup does not exist any more"},
@@ -314,6 +322,19 @@ func TestRestoreABackup(t *testing.T) {
 		if res.StatusCode != tt.status || !strings.Contains(res.text(), tt.want) {
 			t.Errorf("%s: %d %s", tt.name, res.StatusCode, res.text())
 		}
+	}
+	if question := p.post(path+"/restore", "version", p.version(), "backup", "local "+snapID, "what", "both"); !strings.Contains(question.body, `class="btn btn-danger">Restore the site`) {
+		t.Errorf("the button of a restore does not look like the one before: %s", question.body)
+	}
+	question := p.post(path+"/restore", "version", p.version(), "backup", "local "+snapID, "what", "both")
+	points := 0
+	for n := range question.nodes() {
+		if n.Data == "li" && n.Parent != nil && attr(n.Parent, "class") == "question" {
+			points++
+		}
+	}
+	if words := len(strings.Fields(restoreQuestion(site, api.BackupRestore{Files: true, Databases: true}, describeBackup(p.list.Snapshots[0])))); points != 4 || words > 135 {
+		t.Errorf("nobody reads %d points with %d words", points, words)
 	}
 	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
 		t.Errorf("the code is used up: %v", err)
@@ -329,7 +350,7 @@ func TestRestoreABackup(t *testing.T) {
 	job := recent[0]
 	want := fmt.Sprintf(`{"Site":"a.example","Place":"local","Snapshot":%q,"Files":true,"Databases":false}`, snapID)
 	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpBackupRestore || string(job.Payload) != want ||
-		job.Title != "Restore the files of a.example from "+backupTime(p.list.Snapshots[0].Time) {
+		job.Title != "Restore the files of a.example from the backup aaaaaaaa of "+backupTime(p.list.Snapshots[0].Time) {
 		t.Errorf("%d %+v", res.StatusCode, job)
 	}
 	p.wantAudit(fmt.Sprintf("admin | backup.restore | %s | %s | queued as job %d", job.Title, clientIP, job.ID))
@@ -358,22 +379,69 @@ func TestANewSiteWithOldBackupsIsAQuestion(t *testing.T) {
 	}
 }
 
-// Root has deleted the site on the server. An empty one in its place would push its backups out.
-func TestAMissingSiteWithBackupsIsNotOfferedAgain(t *testing.T) {
+// Root has deleted the site on the server. An empty one in its place would push its backups out, so
+// no form creates it by the way.
+func TestAMissingSiteIsNotCreatedByTheWay(t *testing.T) {
 	p := newBackupPanel(t)
 	site := p.activeSite("a.example")
-	p.change(func() { p.state = api.SiteState{} })
-	const again = "Apply the settings again"
-	if page := p.get(sitePath(site) + "/server"); !strings.Contains(page.text(), again) {
-		t.Errorf("without backups: %s", page.text())
+	path, version := sitePath(site), p.version()
+	form := p.get(path + "/settings").form(path + "/settings")
+	p.change(func() { p.state, p.check = api.SiteState{}, &api.SiteCheck{Sites: []api.CheckedSite{}} })
+	overview := p.get(path + "/server")
+	wantText(t, "without backups", overview, "does not exist on the server", "There is no backup of it", "Delete it here as well", "Create it anew")
+	if strings.Contains(overview.text(), "Apply the settings again") {
+		t.Errorf("%s", overview.text())
 	}
 	p.change(func() {
 		p.list.Deleted = []api.DeletedSite{{Domain: domain("a.example"), Last: p.time.Add(-time.Hour), Places: []string{"local"}}}
 	})
-	page := p.get(sitePath(site) + "/server")
-	wantText(t, "with backups", page, "does not exist on the server", "sudo simple-panel backup restore --site a.example", "delete it here as well")
-	if strings.Contains(page.text(), again) {
-		t.Errorf("%s", page.text())
+	wantText(t, "with backups", p.get(path+"/server"), "the last one from "+backupTime(p.time.Add(-time.Hour)), "sudo simple-panel backup restore --site a.example", "Delete it here as well")
+
+	jobs := p.jobs()
+	for _, tab := range []string{"settings", "php", "tls", "access", "databases", "cron", "ssh", "backups"} {
+		wantText(t, tab, p.get(path+"/"+tab), "The server does not have this site any more")
+	}
+	unused := p.code()
+	form.Set("public_dir", "other")
+	form.Set(codeField, unused)
+	for what, res := range map[string]response{
+		"settings":    p.submit(path+"/settings", form),
+		"apply":       p.post(path+"/apply", "version", version),
+		"php":         p.post(path+"/php", "version", version, "memory", "512"),
+		"certificate": p.post(path+"/tls/mode", "version", version, "mode", "selfsigned"),
+		"access":      p.post(path+"/access", "version", version, "blocked", "192.0.2.7", codeField, unused),
+		"password":    p.post(path+"/access/password", "version", version, "user", "x", "password", goodPassword, "password2", goodPassword, codeField, unused),
+	} {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "The server does not have this site any more") {
+			t.Errorf("%s: %d %s", what, res.StatusCode, res.text())
+		}
+	}
+	question := p.post(path+"/recreate", "version", version)
+	wantText(t, "a new beginning", question, "creates a.example anew", "without any files or databases", "take the place of the old ones", "sudo simple-panel backup restore --site a.example")
+	if p.jobs() != jobs {
+		t.Fatal("created without a code")
+	}
+	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
+		t.Errorf("the code is used up: %v", err)
+	}
+	if res := p.confirm(question); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	if site := p.site(); !site.Creating() || site.Job.Title != "Create a.example anew" {
+		t.Errorf("%+v", site.Job)
+	}
+	// It failed. The next try is still the one that was confirmed.
+	p.finish(store.JobFailed, "nginx rejected it")
+	if res := p.post(path+"/apply", "version", p.version()); res.StatusCode != 303 || !p.site().Creating() {
+		t.Errorf("try again: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobSucceeded, "")
+	p.change(func() { p.state, p.check = api.SiteState{Exists: true}, nil })
+	if res := p.post(path+"/recreate", "version", p.version()); res.StatusCode != 409 && res.StatusCode != 503 {
+		t.Errorf("one that is there: %d %s", res.StatusCode, res.text())
+	}
+	if res := p.post(path+"/apply", "version", p.version()); res.StatusCode != 303 || p.site().Creating() {
+		t.Errorf("a site that is there: %d, %s", res.StatusCode, p.site().Job.Payload)
 	}
 }
 
@@ -420,6 +488,12 @@ func TestSitesOfTheServerAreImported(t *testing.T) {
 	if len(p.audited()) != entries {
 		t.Error("imported again")
 	}
+
+	// Whoever has restored one on the server looks at the first page, and wants to know there
+	// what it lacks.
+	first := newBackupPanel(t)
+	first.records = p.records
+	wantText(t, "dashboard", first.get("/"), "1 site")
 
 	// A site that a job of the panel is deleting right now is no site to import.
 	q := newBackupPanel(t)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -23,6 +24,8 @@ import (
 )
 
 const backupUsage = `usage: simple-panel backup setup [FLAGS]            add or change the remote repository
+       simple-panel backup forget-remote [--yes]   give up the remote repository; nothing in
+                                                   it is deleted
        simple-panel backup retention --days N      keep backups for N days, at least 3, and
                                                    remove older ones from this server now
        simple-panel backup limit --hours N         give the backup of each site N hours in
@@ -61,6 +64,8 @@ func backupCommand(ctx context.Context, args []string, stdout, stderr io.Writer)
 	switch args[0] {
 	case "setup":
 		command = backupSetup
+	case "forget-remote":
+		command = backupForgetRemote
 	case "retention":
 		command = backupRetention
 	case "limit":
@@ -131,6 +136,70 @@ func siteFlag(flags *flag.FlagSet) **ident.Domain {
 	site := new(*ident.Domain)
 	flags.Func("site", "", given(site, ident.ParseDomain))
 	return site
+}
+
+// backupForgetRemote ends the backups in the remote place. Whoever wants another one uses
+// "backup setup", which replaces it.
+func backupForgetRemote(args []string, stdout io.Writer, flags *flag.FlagSet) (func(context.Context) error, error) {
+	sure := flags.Bool("yes", false, "")
+	if err := parseFlags(flags, args); err != nil {
+		return nil, err
+	}
+	return alone(func(ctx context.Context) error {
+		a := operations.New(sysrun.Exec{})
+		place, ok, err := a.RemotePlace()
+		if err != nil {
+			return err
+		}
+		if ok && !*sure { // if not, it says so
+			q := &asker{ctx: ctx}
+			defer q.close()
+			if err := q.open(); err != nil {
+				return errors.New("there is no terminal to ask questions on; nothing was changed. In a script, use --yes")
+			}
+			if _, err := q.answer(forgetQuestion(place), yes); err != nil {
+				return err
+			}
+		}
+		if err := a.ForgetRemote(ctx); err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, forgotten(place))
+		setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.forget-remote", place.Address)
+		return nil
+	}), nil
+}
+
+func forgetQuestion(place operations.ForgottenRemote) string {
+	return fmt.Sprintf("This server stops using its remote place for backups, %s.\nNothing is deleted there, but from now on new backups are only on this server. If its disk breaks, they are lost with the sites.\n%s\nIs the place to be given up? Enter yes.",
+		cmp.Or(place.Address, "whose settings cannot be read"), keyOf(place))
+}
+
+// keyOf says which recovery key the backups in a remote place need. Without it they are lost.
+func keyOf(place operations.ForgottenRemote) string {
+	show := "To see it, run: sudo cat " + operations.RemoteKeyPath + ". Once another place is set up, it is not on this server any more."
+	switch {
+	case place.UnknownKey:
+		return "It is not known which recovery key the backups there have, because a file with a key cannot be read. Make sure that you have theirs. If it is not the one that the setup of this server has shown, it should be in " + operations.RemoteKeyPath + "."
+	case place.OtherKey:
+		return "The backups there have a recovery key of their own, not the one of this server. Make sure that you have it. " + show
+	}
+	return "The backups there have the same recovery key as those on this server. Make sure that you have it."
+}
+
+// forgotten says what is left to do.
+func forgotten(place operations.ForgottenRemote) string {
+	text := "New backups are only on this server now. Those in the remote place stay until you delete them there: nothing expires any more.\n" + keyOf(place) + "\n"
+	if place.SFTP {
+		text += "This server can still log in there. If it is not to, delete its key from ~/.ssh/authorized_keys on the other server.\n"
+	} else {
+		text += "This server has deleted its access key of S3. If nothing else needs that key, delete it at your provider as well.\n"
+	}
+	text += "To use this place again, or another one, run: sudo simple-panel backup setup"
+	if place.AppendOnly {
+		text += "\nThis server never deleted anything there. If that is to stay so when you use the place again, give --append-only once more."
+	}
+	return text
 }
 
 func backupRetention(args []string, stdout io.Writer, flags *flag.FlagSet) (func(context.Context) error, error) {
@@ -372,30 +441,17 @@ func (q *asker) close() {
 	}
 }
 
-// answer asks until check accepts the answer, or until the end of ctx. Reading from the
-// terminal goes on then until the program ends, because nothing else would stop it.
+// answer asks until check accepts the answer, or until the end of ctx.
 func (q *asker) answer(question string, check func(string) error) (string, error) {
 	if err := q.open(); err != nil {
 		return "", err
 	}
-	type result struct {
-		text string
-		err  error
-	}
-	done := make(chan result, 1)
-	go func() {
-		text, err := ask(q.in, q.tty, question, func(s string) (string, error) {
+	return untilStopped(q.ctx, func() (string, error) {
+		return ask(q.in, q.tty, question, func(s string) (string, error) {
 			s = strings.TrimSpace(s)
 			return s, check(s)
 		})
-		done <- result{text, err}
-	}()
-	select {
-	case <-q.ctx.Done():
-		return "", q.ctx.Err()
-	case r := <-done:
-		return r.text, r.err
-	}
+	})
 }
 
 // secret is answer for something that must not stay on the screen.

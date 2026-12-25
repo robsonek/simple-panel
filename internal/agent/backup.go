@@ -728,6 +728,10 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	if err != nil {
 		return list, err
 	}
+	addresses := map[string]string{api.BackupLocal: localRepository}
+	if hasRemote && remote.Check() == nil {
+		addresses[api.BackupRemote] = remote.Address()
+	}
 	places := []string{api.BackupLocal}
 	if hasRemote {
 		places = append(places, api.BackupRemote)
@@ -736,6 +740,7 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	for _, name := range places {
 		of, current := a.currentPlace(state, name, remote)
 		described := describePlace(name, of, here, req.Site)
+		described.Address = addresses[name]
 		// What the last run has said may have come to an end since then.
 		if described.ExpiryError == noRetention {
 			described.ExpiryError = ""

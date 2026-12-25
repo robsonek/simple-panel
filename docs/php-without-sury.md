@@ -59,7 +59,7 @@ The panel cannot install it without Sury, but it uses one that you install yours
 
 ```sh
 sudo systemctl mask php8.4-fpm.service
-sudo apt install php8.4-fpm php8.4-cli php8.4-mbstring php8.4-xml php8.4-bcmath php8.4-curl php8.4-intl php8.4-zip php8.4-gd php8.4-redis php8.4-mysql
+sudo apt install php8.4-fpm php8.4-cli php8.4-mbstring php8.4-xml php8.4-bcmath php8.4-curl php8.4-intl php8.4-zip php8.4-gd php8.4-redis php8.4-mysql php8.4-sqlite3
 ```
 
 Then go on with step 2. Steps 4 and 5 are still needed for a few packages that all versions share, such as `php-common`.

@@ -100,6 +100,21 @@ func (s SiteFS) ReadTail(ctx context.Context, rel string, maxBytes int64) ([]byt
 	return out.buf.Bytes(), nil
 }
 
+// Empty reports whether a directory is missing or has nothing but hidden files.
+func (s SiteFS) Empty(ctx context.Context, rel string) (bool, error) {
+	out := &headBuffer{limit: 10}
+	if err := s.fsop(ctx, "is-empty", rel, Cmd{Stdout: out}); err != nil {
+		return false, err
+	}
+	switch out.buf.String() {
+	case "yes\n":
+		return true, nil
+	case "no\n":
+		return false, nil
+	}
+	return false, fmt.Errorf("is-empty %q in %s: the child gave no answer", rel, s.base)
+}
+
 // fsop completes c, whose Args are those of the operation, and runs it.
 func (s SiteFS) fsop(ctx context.Context, op, rel string, c Cmd) error {
 	// The child checks this too; here it only gives a better error.

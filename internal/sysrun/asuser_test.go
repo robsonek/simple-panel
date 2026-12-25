@@ -46,6 +46,9 @@ func TestSiteFSCommands(t *testing.T) {
 		if c.Args[1] == "read-tail" {
 			return sysrun.Result{Stdout: "tail"}, nil
 		}
+		if c.Args[1] == "is-empty" {
+			return sysrun.Result{Stdout: "yes\n"}, nil
+		}
 		return sysrun.Result{}, nil
 	}}
 	s := newSiteFS(t, fake)
@@ -59,11 +62,15 @@ func TestSiteFSCommands(t *testing.T) {
 	if data, err := s.ReadTail(t.Context(), "a/b/c", 100); err != nil || string(data) != "tail" {
 		t.Errorf("ReadTail = %q, %v", data, err)
 	}
+	if empty, err := s.Empty(t.Context(), "a"); err != nil || !empty {
+		t.Errorf("Empty = %v, %v", empty, err)
+	}
 
 	want := [][]string{
 		{"fsop", "mkdir-all", siteDir, "a/b", "0750"},
 		{"fsop", "write-file", siteDir, "a/b/c", "0640", "7"},
 		{"fsop", "read-tail", siteDir, "a/b/c", "100"},
+		{"fsop", "is-empty", siteDir, "a"},
 	}
 	calls := fake.Calls()
 	if len(calls) != len(want) {
@@ -104,6 +111,9 @@ func TestSiteFSRejectsBeforeStartingAnything(t *testing.T) {
 	}
 	if _, err := s.ReadTail(t.Context(), "x", -1); err == nil {
 		t.Error("ReadTail accepted a negative limit")
+	}
+	if _, err := s.Empty(t.Context(), "../x"); err == nil {
+		t.Error("Empty accepted a path outside")
 	}
 	if err := s.Remove(t.Context(), "../x"); err == nil {
 		t.Error("Remove accepted a path outside")

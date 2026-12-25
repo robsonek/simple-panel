@@ -48,7 +48,7 @@ const page = (zone, ...elements) => {
 };
 const shown = (element) => element.parts.map((part) => (typeof part === "string" ? part : `<${part.textContent}|${part.title}|${part.dateTime}>`)).join("");
 
-const [time, clock, zone, cron, message, two, retry, option, code, schedule, plain] = page("Europe/Warsaw",
+const [time, clock, zone, cron, message, two, retry, option, second, code, schedule, plain] = page("Europe/Warsaw",
 	{ tag: "time", dateTime: "2026-12-31T23:30:05Z", text: "31 Dec 2026, 23:30 UTC" },
 	{ tag: "time", dateTime: "2026-12-31T23:30:05Z", text: "23:30:05", dataset: { clock: "" } },
 	{ tag: "span", text: "UTC", dataset: { zone: "" } },
@@ -57,6 +57,7 @@ const [time, clock, zone, cron, message, two, retry, option, code, schedule, pla
 	{ tag: "p", text: "1 Jan 2027, 00:00 UTC and 2 Jan 2027, 00:00 UTC" },
 	{ tag: "p", text: "retry after 2026-12-24 10:00:01 UTC." },
 	{ tag: "option", text: " 24 Dec 2026, 10:00 UTC, on this server" },
+	{ tag: "option", text: "24 Dec 2026, 10:00:07 UTC, on this server, ID 0123abcd" },
 	{ tag: "pre", text: "24 Dec 2026, 10:00 UTC" },
 	{ tag: "p", text: "Next run 24 Dec 2026, 10:00 UTC", server: true },
 	{ tag: "p", text: "Expires on 24 Dec 2026" });
@@ -68,6 +69,7 @@ assert.equal(shown(message), "The next one is possible at <5 Sep 2026, 10:05 CES
 assert.equal(shown(two), "<1 Jan 2027, 01:00 CET|1 Jan 2027, 00:00 UTC|2027-01-01T00:00:00.000Z> and <2 Jan 2027, 01:00 CET|2 Jan 2027, 00:00 UTC|2027-01-02T00:00:00.000Z>");
 assert.equal(shown(retry), "retry after <24 Dec 2026, 11:00 CET|2026-12-24 10:00:01 UTC|2026-12-24T10:00:01.000Z>.");
 assert.equal(`${option.node.data}|${option.title}`, " 24 Dec 2026, 11:00 CET, on this server|24 Dec 2026, 10:00 UTC, on this server");
+assert.equal(second.node.data, "24 Dec 2026, 11:00:07 CET, on this server, ID 0123abcd", "the seconds tell two backups apart");
 for (const element of [code, schedule, plain]) {
 	assert(!element.parts && element.node.data === element.text, element.text);
 }

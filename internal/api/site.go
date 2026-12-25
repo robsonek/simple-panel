@@ -8,7 +8,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 )
 
-// Operations on sites. OpSiteApply takes a SiteSpec and brings the server to
+// Operations on sites. OpSiteApply takes a SiteApply and brings the server to
 // that state, creating the site if needed. OpSiteDelete and OpSiteStatus take a
 // SiteRef. Deleting a site that does not exist succeeds.
 const (
@@ -26,6 +26,34 @@ const (
 	OpPHPRemove  = "php.remove"
 )
 
+// OpSiteCheck takes an empty object and returns a SiteCheck. It is cheap enough for the first page.
+const OpSiteCheck = "site.check"
+
+// SiteCheck has all sites of the server, with what an owner has to know at once. OpSiteStatus says
+// more about one of them.
+type SiteCheck struct {
+	Sites []CheckedSite // never nil
+}
+
+type CheckedSite struct {
+	Domain ident.Domain
+	State  string // one of those below
+	Text   string // more about it, for SiteRestoring
+}
+
+// Values of CheckedSite.State. The first one that is true counts.
+const (
+	SiteComplete   = ""
+	SiteBusy       = "busy"       // is being changed, deleted or restored right now
+	SiteUnknown    = "unknown"    // what the agent has recorded about it cannot be read
+	SiteRestoring  = "restoring"  // a restore was cut off and is not undone yet, so it is off
+	SiteDeletion   = "deletion"   // its deletion was cut off
+	SiteIncomplete = "incomplete" // it was not completely created
+	SiteNoUser     = "no user"    // its system user is gone
+	SiteNoFiles    = "no files"   // its directory is gone
+	SiteCutOff     = "cut off"    // its last change was
+)
+
 // MaxSiteDomain is the length of the longest domain that a site can have. Files are named
 // after it, and a file name has at most 255 bytes: the longest one is that of the
 // settings of its certificate, "sp-DOMAIN.conf.new", which certbot creates. An alias can be
@@ -36,6 +64,10 @@ const MaxSiteDomain = 255 - len("sp-.conf.new")
 const (
 	WebDir     = "/var/www"
 	SiteLogDir = "/var/log/simple-panel/sites"
+
+	// OwnNginxDir has a directory per domain with nginx directives that only root can add. The
+	// panel never writes there.
+	OwnNginxDir = "/etc/nginx/simple-panel.d"
 )
 
 // MaxAliases is how many aliases a site can have.
@@ -72,6 +104,15 @@ type SiteSpec struct {
 	AnyCertificate bool
 	Access         AccessSpec
 	TLS            TLSSpec
+}
+
+// SiteApply is a SiteSpec to be applied.
+type SiteApply struct {
+	SiteSpec
+	// Existing: the server has the site, so far as the panel knows. If it has not, because root has
+	// deleted it meanwhile, nothing is done: an empty site would come in its place, and with time
+	// push its backups out.
+	Existing bool `json:",omitempty"`
 }
 
 // Fingerprint is the same for two specs only if they mean the same. What an earlier version did
@@ -173,6 +214,8 @@ type SiteState struct {
 	Applied string
 	// Attention, if not empty, says why the site needs somebody to act.
 	Attention string
+	// Empty: the public directory has no files yet, so visitors get an error.
+	Empty bool
 	// Warnings are sentences about what the owner has to change himself, although the site
 	// works now. Applying it again does not help.
 	Warnings []string
@@ -184,6 +227,9 @@ type PHPList struct {
 	// Broken are versions of which packages are missing or half done. Installing
 	// one again repairs it.
 	Broken []ident.PHPVersion
+	// Extensions has the packages with extensions that are installed, by version and without the
+	// name of that: "mysql" is php8.4-mysql. It is nil if that is not known.
+	Extensions map[string][]string
 }
 
 // PHPRef names a PHP version.

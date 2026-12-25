@@ -3,7 +3,7 @@ JOBS ?= 1
 BASE ?= clean
 ARCH ?= $(shell go env GOARCH)
 
-.PHONY: check fmt-check vet test vulncheck shellcheck verify-frontend deb vm-base vm-base-web vm-test vm-dev vm-dev-stop
+.PHONY: check fmt-check vet test race vulncheck shellcheck verify-frontend deb vm-base vm-base-web vm-test vm-dev vm-dev-stop
 
 check: fmt-check vet test vulncheck shellcheck verify-frontend
 
@@ -20,6 +20,11 @@ vet:
 # a computer that is busy.
 test:
 	go test -timeout 30m ./...
+
+# The tests of the program with the race detector, which CI runs next to "make check". Those of the
+# scripts and of the VMs start no goroutines worth it.
+race:
+	go test -race -timeout 30m ./cmd/... ./internal/...
 
 vulncheck:
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...

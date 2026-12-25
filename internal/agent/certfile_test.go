@@ -171,6 +171,31 @@ func TestReadCertificateAcceptsAnyOrder(t *testing.T) {
 	}
 }
 
+// An authority of one's own often has no intermediate certificate. To ask for that does not help.
+func TestACertificateOfAPrivateRoot(t *testing.T) {
+	ca := newAuthority(t)
+	rootKey, key := newKey(t), newKey(t)
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "My Root"}, IsCA: true, BasicConstraintsValid: true,
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(year), KeyUsage: x509.KeyUsageCertSign}
+	root := ca.sign(template, template, rootKey.Public(), rootKey)
+	leaf := ca.sign(&x509.Certificate{SerialNumber: big.NewInt(2), DNSNames: []string{"a.test"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(year)}, root, key.Public(), rootKey)
+	for _, tt := range []struct{ certificate, want, not string }{
+		{pemOf(root, leaf), `comes from the root "My Root"`, "is missing"},
+		{pemOf(leaf), "is missing", "comes from the root"},
+	} {
+		got, refused := readCertificate(tt.certificate, keyPEM(t, key), "a.test", time.Now())
+		if refused != nil {
+			t.Fatalf("refused: %+v", refused)
+		}
+		if warnings := strings.Join(uploadWarnings(got.pem, []string{"a.test"}), " "); !strings.Contains(warnings, tt.want) || strings.Contains(warnings, tt.not) {
+			t.Errorf("warnings %q", warnings)
+		}
+		if cert := leafOf(got.pem); cert == nil || !cert.Equal(leaf) {
+			t.Error("the site does not get its own certificate")
+		}
+	}
+}
+
 func TestReadCertificateRefuses(t *testing.T) {
 	ca := newAuthority(t)
 	key := newKey(t)

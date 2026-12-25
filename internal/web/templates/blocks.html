@@ -67,7 +67,7 @@ id="{{.name}}" name="{{.name}}"
      error, or "". */}}
 {{define "code-field" -}}
 {{template "field" (args "name" codeField "label" "Authentication code" "error" . "code" true "autocomplete" "one-time-code" "autofocus" true
-  "hint" "From your authenticator app, or one of your recovery codes.")}}
+  "hint" codeHint)}}
 {{- end}}
 
 {{/* A message about the page or form as a whole. kind: danger, warning, success

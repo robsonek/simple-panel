@@ -67,6 +67,7 @@ type health struct {
 	Backups      *api.BackupList
 	Certificates *api.TLSList
 	Files        *api.FileList
+	Check        *api.SiteCheck
 	Firewall     *api.FirewallStatus
 }
 
@@ -109,7 +110,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		return nil, err
 	}
 	var all sync.WaitGroup
-	problems := make([]error, 7)
+	problems := make([]error, 8)
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[1])
 	ask(ctx, s, &all, api.OpUpdatesList, struct{}{}, &h.Updates, &problems[2])
@@ -117,8 +118,9 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	ask(ctx, s, &all, api.OpTLSList, struct{}{}, &h.Certificates, &problems[4])
 	ask(ctx, s, &all, api.OpFileList, struct{}{}, &h.Files, &problems[5])
 	ask(ctx, s, &all, api.OpFirewallStatus, struct{}{}, &h.Firewall, &problems[6])
+	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[7])
 	all.Wait()
-	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall"} {
+	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites"} {
 		if problems[i] != nil {
 			h.cannotCheck(name, agentProblem(problems[i]))
 		}
@@ -349,8 +351,23 @@ func (h *health) waitsForLetsEncrypt(cert api.UsedCertificate) bool {
 }
 
 func (h *health) aboutSites(now time.Time) {
+	var troubles map[int64]*siteTrouble
+	if h.Check != nil {
+		var err error
+		if troubles, err = troublesOf(*h.Check, h.Sites); err != nil {
+			h.cannotCheck("the sites", inAgentLog)
+		}
+	}
 	for _, site := range h.Sites {
 		name, path := site.Spec.Domain.String(), fmt.Sprintf("/sites/%d", site.ID)
+		if trouble := troubles[site.ID]; trouble != nil {
+			w := warning{Kind: trouble.Kind, Title: trouble.Title, Text: trouble.Text, Path: path, Link: "Go to the site"}
+			if trouble.Missing && h.Backups != nil && slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return d.Domain == site.Spec.Domain }) {
+				w.Text += " There are backups of it. To have it back, run on the server:"
+				w.Command = restoreCommand(site.Spec.Domain)
+			}
+			h.warn(w)
+		}
 		if site.Status() == store.SiteAttention {
 			h.warn(warning{Kind: "danger", Title: name + " needs attention", Text: "Its last change did not succeed, so the server may not have what the panel shows.", Path: path, Link: "Go to the site"})
 		}
@@ -438,7 +455,7 @@ func (h *health) aboutUpdates(now time.Time) {
 	// If only some of them could not be read, that is said above.
 	case !u.Tried.IsZero() && now.Sub(u.Tried) > staleLists:
 		add("warning", "Updates have not been looked for since "+u.Tried.UTC().Format("2 Jan 2006, 15:04 UTC"), "What is pending may therefore not be all.")
-	case u.Tried.IsZero() && h.Server != nil && now.Sub(h.Server.Started) > day:
+	case u.Tried.IsZero() && !u.Soon && h.Server != nil && now.Sub(h.Server.Started) > day:
 		add("warning", "Updates were never looked for", "What is pending may therefore not be all.")
 	}
 	if len(u.Unfinished) > 0 {
@@ -565,6 +582,7 @@ type dashboard struct {
 const shownJobs = 5
 
 func (s *server) home(w http.ResponseWriter, r *http.Request) error {
+	s.importSites(r)
 	h, err := s.health(r.Context())
 	if err != nil {
 		return err

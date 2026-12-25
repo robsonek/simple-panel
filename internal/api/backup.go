@@ -118,6 +118,7 @@ type BackupRestored struct {
 // BackupPlace is a repository. The times are zero if there was none yet.
 type BackupPlace struct {
 	Name        string
+	Address     string    // where it is, without any secret; "" if that is not known
 	LastRun     time.Time // of everything
 	LastSuccess time.Time // the last run in which everything was saved
 	Error       string    // why the last run was no success

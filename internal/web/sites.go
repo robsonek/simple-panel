@@ -66,6 +66,9 @@ type siteView struct {
 
 	Unsupported string // a warning about the PHP version of the site
 
+	Trouble   *siteTrouble // on the server, nil if none is known
+	Unchecked bool         // whether there is any
+
 	Notice string // about the request, for the top of the page
 	Tab    any    // for the tab
 }
@@ -76,6 +79,9 @@ func (v siteView) Deleting() bool { return v.Job.Op == api.OpSiteDelete }
 // Requested reports whether the settings were asked for, but may not be those of
 // the server, because the last job did not succeed.
 func (v siteView) Requested() bool { return v.Status() == store.SiteAttention }
+
+// Missing reports whether the server lacks the site although it had it.
+func (v siteView) Missing() bool { return v.Trouble != nil && v.Trouble.Missing }
 
 func (s *server) renderSite(w http.ResponseWriter, r *http.Request, status int, page string, site store.Site, notice string, tab any) error {
 	return s.renderSitePage(w, r, status, page, page, site, notice, tab)
@@ -88,6 +94,8 @@ func (s *server) renderSitePage(w http.ResponseWriter, r *http.Request, status i
 	if site.Spec.PHP != nil {
 		view.Unsupported = unsupported(site.Spec.PHP.Version, s.now())
 	}
+	troubles, err := s.siteTroubles(r.Context(), site)
+	view.Trouble, view.Unchecked = troubles[site.ID], err != nil
 	if r.Method == http.MethodGet { // to load the answer to a POST again would repeat that
 		view.Wait = waitURL(site)
 	}
@@ -169,11 +177,77 @@ func (s *server) sites(w http.ResponseWriter, r *http.Request) error {
 	for _, v := range ident.PHPVersions() {
 		old[v.String()] = unsupported(v, s.now()) != ""
 	}
+	troubles, err := s.siteTroubles(r.Context(), sites...)
 	return s.render(w, r, http.StatusOK, "sites_list", "Sites", struct {
 		Sites       []store.Site
 		Wait        string
 		Unsupported map[string]bool
-	}{sites, waitURL(sites...), old})
+		Troubles    map[int64]*siteTrouble
+		Unchecked   bool
+	}{sites, waitURL(sites...), old, troubles, err != nil && len(sites) > 0})
+}
+
+// siteTrouble is what an owner has to know at once about a site on the server.
+type siteTrouble struct {
+	statusLabel
+	Kind, Title, Text string // of the warning on the first page
+	Missing           bool   // the server does not have the site any more
+}
+
+// siteTroubles asks the agent about all sites at once and returns those of these that are not as they
+// should be, by their ID. One that a job is about to change is not among them, nor is one whose
+// creation has failed: that is said anyway. It asks once per request.
+func (s *server) siteTroubles(ctx context.Context, sites ...store.Site) (map[int64]*siteTrouble, error) {
+	v, ok := ctx.Value(visitKey{}).(*visit)
+	if !ok {
+		v = new(visit)
+	}
+	v.checking.Do(func() { v.checked, v.checkError = callAgent[api.SiteCheck](ctx, s, api.OpSiteCheck, struct{}{}) })
+	if v.checkError != nil {
+		return nil, v.checkError
+	}
+	return troublesOf(v.checked, sites)
+}
+
+func troublesOf(check api.SiteCheck, sites []store.Site) (map[int64]*siteTrouble, error) {
+	if check.Sites == nil {
+		return nil, errors.New("the agent has not checked the sites")
+	}
+	states := map[ident.Domain]api.CheckedSite{}
+	for _, site := range check.Sites {
+		states[site.Domain] = site
+	}
+	troubles := map[int64]*siteTrouble{}
+	for _, site := range sites {
+		state, there := states[site.Spec.Domain]
+		if site.Status() == store.SiteWorking || !there && site.Creating() {
+			continue
+		}
+		name := site.Spec.Domain.String()
+		trouble := func(kind, label, title, text string) {
+			class := map[string]string{"danger": "status-red", "warning": "status-orange"}[kind]
+			troubles[site.ID] = &siteTrouble{statusLabel{label, class}, kind, title, text, !there}
+		}
+		switch {
+		case !there:
+			trouble("danger", "Not on the server", name+" is not on this server any more", "Nobody reaches it here. Somebody may have deleted it on the server. Its page says how to have it back, and can delete it here as well.")
+		case state.State == api.SiteNoFiles:
+			trouble("danger", "Files are gone", "The files of "+name+" are gone", "The directory "+path.Join(api.WebDir, name)+" is not there any more, so visitors get an error. The page of the site says how to bring it back.")
+		case state.State == api.SiteNoUser:
+			trouble("danger", "Its user is gone", "The system user of "+name+" is gone", "Neither its PHP nor its cron jobs can run without it. Apply the site again: that creates the user again.")
+		case state.State == api.SiteIncomplete:
+			trouble("danger", "Not complete", name+" was not completely created", "Apply its settings again on its page, or delete it.")
+		case state.State == api.SiteCutOff:
+			trouble("danger", "Not complete", "The last change of "+name+" is not finished", "Its page says why. To apply its settings again there finishes it.")
+		case state.State == api.SiteDeletion:
+			trouble("danger", "Not deleted completely", "The deletion of "+name+" was cut off", "Delete it again on its page to finish that.")
+		case state.State == api.SiteRestoring:
+			trouble("danger", "Being put back", "A restore of "+name+" was cut off", state.Text)
+		case state.State == api.SiteUnknown:
+			trouble("warning", "Not known", "It is not known how "+name+" is", "A record of it on the server cannot be read. "+inAgentLog)
+		}
+	}
+	return troubles, nil
 }
 
 // waitURL returns what a page polls to be loaded again once one of these sites
@@ -230,7 +304,7 @@ func (s *server) newSite(w http.ResponseWriter, r *http.Request) (form siteForm,
 	form.New = true
 	s.offerPHP(r.Context(), &form)
 	spec = api.SiteSpec{Enabled: true, TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt}}
-	if !form.fill(&spec) || !s.acceptTarget(r.Context(), &form, spec, nil) {
+	if !form.fill(&spec) || !s.acceptNames(r.Context(), &form, spec) || !s.acceptTarget(r.Context(), &form, spec, nil) {
 		return form, spec, false, s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}
 	// Before somebody uses up a code for it.
@@ -407,6 +481,42 @@ type serverState struct {
 	Drift        []string
 	Warnings     []string    // see api.SiteState
 	Repair       *store.Site // to apply again, nil if that would not help
+	ByHand       bool        // Repair replaces what somebody has changed
+	Next         *nextSteps  // of a site without files, else nil
+	Missing      *missingSite
+}
+
+// missingSite is one that the server does not have any more.
+type missingSite struct {
+	store.Site
+	Command string // that brings it back, "" without a backup
+}
+
+// guides are pages of the documentation, by the preset of PHP.
+var guides = map[string]guide{
+	api.PresetWordPress: {"WordPress", "https://github.com/robsonek/simple-panel/blob/main/docs/wordpress-and-laravel.md#wordpress"},
+	api.PresetLaravel:   {"Laravel", "https://github.com/robsonek/simple-panel/blob/main/docs/wordpress-and-laravel.md#laravel"},
+}
+
+type guide struct{ Title, URL string }
+
+// guideOf returns the page for a site, or nil.
+func guideOf(spec api.SiteSpec) *guide {
+	if spec.PHP == nil {
+		return nil
+	}
+	if g, ok := guides[spec.PHP.Preset]; ok {
+		return &g
+	}
+	return nil
+}
+
+// nextSteps is what the owner of a site without files does next.
+type nextSteps struct {
+	store.Site
+	Dir       string // for the files, or for the project of Laravel
+	Laravel   bool
+	Databases bool // it can use some
 }
 
 // siteOnServer asks the agent about a site. The overview loads it separately,
@@ -427,14 +537,21 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 	case state.Attention != "":
 		view.Label, view.Text = "Needs attention", state.Attention
 	case !state.Exists:
-		view.Label, view.Text = "Missing", "The site does not exist on the server."
-		// Whatever applies the settings creates an empty site.
-		if last, err := s.backupOfMissing(r.Context(), site.Spec.Domain); err != nil {
-			view.Text += " It is not known whether there are backups of it: " + agentProblem(err)
-			view.Repair = nil
-		} else if !last.IsZero() {
-			view.Text += fmt.Sprintf(" There are backups of it, the last one from %s. To have it back, run on the server: %s. If it can go, delete it here as well, under Settings. Any other change of its settings creates an empty site, whose backups take the place of the old ones day by day.", backupTime(last), restoreCommand(site.Spec.Domain))
-			view.Repair = nil
+		view = serverState{Label: "Missing", Class: "status-orange", Text: "The site does not exist on the server."}
+		if site.Creating() {
+			break // the header says what to do
+		}
+		// Whatever would apply the settings creates an empty site, see lockReason.
+		view.Class, view.Missing = "status-red", &missingSite{Site: site}
+		switch last, err := s.backupOfMissing(r.Context(), site.Spec.Domain); {
+		case err != nil:
+			view.Text += " It is not known whether there are backups of it: " + agentProblem(err) + " If there are, this brings it back. Run on the server:"
+			view.Missing.Command = restoreCommand(site.Spec.Domain)
+		case last.IsZero():
+			view.Text += " There is no backup of it."
+		default:
+			view.Text += fmt.Sprintf(" There are backups of it, the last one from %s. To have it back with its files and databases, run on the server:", backupTime(last))
+			view.Missing.Command = restoreCommand(site.Spec.Domain)
 		}
 	case len(state.Drift) > 0:
 		view.Label, view.Text, view.Drift = "Changed", "This is no longer as the panel left it:", state.Drift
@@ -454,13 +571,21 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 	if !settled {
 		view.Repair = nil // the header says what to do
 	}
+	view.ByHand = view.Repair != nil && len(state.ByHand) > 0
 	if view.Warnings = state.Warnings; len(view.Warnings) > 0 && view.Class == "status-green" {
 		view.Label, view.Class = view.Label+", with a warning", "status-orange"
+	}
+	if err == nil && state.Empty && state.Exists && state.Attention == "" && settled {
+		view.Next = &nextSteps{Site: site, Dir: path.Join(api.WebDir, site.Spec.Domain.String(), site.Spec.PublicDir.String()), Databases: site.Spec.PHP != nil}
+		if view.Next.Laravel = site.Spec.PHP != nil && site.Spec.PHP.Preset == api.PresetLaravel && site.Spec.PublicDir.String() != ""; view.Next.Laravel {
+			view.Next.Dir = path.Dir(view.Next.Dir)
+		}
 	}
 	return s.renderBlock(w, "sites_show", "server-state", view)
 }
 
 type changedFiles struct {
+	Domain  ident.Domain
 	Files   []string
 	Problem string // why they are not known
 }
@@ -473,7 +598,7 @@ func (s *server) changedByHand(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
-	view := changedFiles{Files: state.ByHand}
+	view := changedFiles{Domain: site.Spec.Domain, Files: state.ByHand}
 	if err != nil {
 		view.Problem = agentProblem(err)
 	}
@@ -534,6 +659,10 @@ func (s *server) renderChangedSettings(w http.ResponseWriter, r *http.Request, t
 // have begun and not finished, which only the agent knows. A deletion that was
 // refused at its start changes nothing.
 func (s *server) lockReason(ctx context.Context, site store.Site) string {
+	if troubles, err := s.siteTroubles(ctx, site); err == nil && troubles[site.ID] != nil && troubles[site.ID].Missing {
+		// The agent looks again before it applies anything, see api.SiteApply.
+		return "The server does not have this site any more, so nothing about it can be changed. Its overview says how to have it back. You can also delete it here as well, or create it anew and empty."
+	}
 	if site.Status() != store.SiteAttention {
 		return ""
 	}
@@ -566,7 +695,7 @@ func (s *server) changedSite(w http.ResponseWriter, r *http.Request) (site store
 	}
 	s.offerPHP(r.Context(), &form)
 	spec = site.Spec
-	refused := !form.fill(&spec) || !s.acceptTarget(r.Context(), &form, spec, site.Spec.Proxy)
+	refused := !form.fill(&spec) || !s.acceptNames(r.Context(), &form, spec) || !s.acceptTarget(r.Context(), &form, spec, site.Spec.Proxy)
 	if !refused { // before somebody uses up a code for it
 		if err = s.Store.CheckNames(r.Context(), site.ID, spec); form.taken(err, spec) {
 			refused = true
@@ -682,6 +811,43 @@ func (s *server) applySite(w http.ResponseWriter, r *http.Request) error {
 	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
 }
 
+// prepareRecreation checks everything about a new beginning of a site except the code.
+func (s *server) prepareRecreation(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return "", false, err
+	}
+	if versionOf(r) != site.Version() {
+		return "", false, s.siteJob(w, r, api.OpSiteApply, "", site, store.ErrSiteChanged)
+	}
+	if site.Status() == store.SiteWorking {
+		return "", false, siteBusy()
+	}
+	troubles, err := s.siteTroubles(r.Context(), site)
+	if err != nil {
+		return "", false, &statusError{http.StatusServiceUnavailable, "It is not known right now whether the server has this site, so nothing was done. Try again in a moment."}
+	}
+	if trouble := troubles[site.ID]; trouble == nil || !trouble.Missing {
+		return "", false, s.renderOverview(w, r, http.StatusConflict, site, "The server has this site, so it was not created anew.")
+	}
+	description = fmt.Sprintf("This creates %s anew on the server, with the settings that the panel has and without any files or databases. The cron jobs and SSH keys that the panel still lists come back once you apply them on their tabs.", site.Spec.Domain)
+	if backups := s.earlierBackups(r.Context(), site.Spec.Domain); backups != "" {
+		description += "\n" + backups
+	}
+	return description, true, nil
+}
+
+// recreateSite runs after prepareRecreation and with a valid code.
+func (s *server) recreateSite(w http.ResponseWriter, r *http.Request) error {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return err
+	}
+	title := "Create " + site.Spec.Domain.String() + " anew"
+	site, err = s.Store.RecreateSite(r.Context(), site.ID, versionOf(r), title, visitOf(r).session.UserID, time.Now())
+	return s.siteJob(w, r, api.OpSiteApply, title, site, err)
+}
+
 // deletionField has what somebody has read about a deletion before he confirms it.
 const deletionField = "deletes"
 
@@ -760,6 +926,17 @@ func (s *server) deleteSite(w http.ResponseWriter, r *http.Request) error {
 		return s.renderChangedSettings(w, r, nil)
 	}
 	return s.siteJob(w, r, api.OpSiteDelete, title, site, err)
+}
+
+// acceptNames notes at the field of the form if the site is to have the domain of the panel. Without
+// an answer the form is accepted: the agent looks again when it applies the site.
+func (s *server) acceptNames(ctx context.Context, form *siteForm, spec api.SiteSpec) bool {
+	server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{})
+	if err != nil || server.Panel == (ident.Domain{}) || server.Panel != spec.Domain && !slices.Contains(spec.Aliases, server.Panel) {
+		return true
+	}
+	form.Errors[form.fieldOf(server.Panel, spec)] = server.Panel.String() + " is the domain of the panel, so no site can have it. To free it, give the panel another one. Run on the server: sudo simple-panel domain NAME"
+	return false
 }
 
 // acceptTarget asks the agent whether a site can have the target of its spec, and notes at the

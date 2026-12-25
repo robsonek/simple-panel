@@ -27,8 +27,19 @@
     {{range .}}<li><code>{{.}}</code></li>
     {{end -}}
   </ul>
+  {{template "own-directives" $.Domain}}
 </div>
 {{- end}}
+{{- end}}
+
+{{/* The page of the documentation about this kind of site, if there is one. Argument: a store.Site. */}}
+{{define "guide" -}}
+{{with guideOf .Spec}}<p class="message mb-0"><a href="{{.URL}}">{{.Title}} step by step</a>, in the documentation at GitHub</p>{{end}}
+{{- end}}
+
+{{/* Where a change by hand stays. Argument: the domain of the site. */}}
+{{define "own-directives" -}}
+<p class="mb-0 mt-2">nginx directives of your own for this site belong in <code>{{ownNginxDir}}/{{.}}/*.conf</code> on the server, a directory that you create as root. The panel includes these files and never changes them. After a change there, run <code>sudo simple-panel nginx reload</code>, which tests them first. Do not use <code>nginx -t</code>: it looks at another file.</p>
 {{- end}}
 
 {{/* The top of every page of a site. Argument: a siteView. */}}
@@ -36,7 +47,7 @@
 <p class="back"><a href="/sites">All sites</a></p>
 <div class="page-head">
   <h1>{{.Spec.Domain}}</h1>
-  {{template "site-status" .Status}}
+  {{with .Trouble}}{{template "status-label" .}}{{else}}{{if and .Unchecked (eq .Status "active")}}{{template "status-label" (args "Label" "Active, not checked" "Class" "status-secondary")}}{{else}}{{template "site-status" .Status}}{{end}}{{end}}
 </div>
 <nav class="tabs" aria-label="Pages of this site">
   {{range siteTabs -}}
@@ -64,7 +75,7 @@
   <div class="btn-list">
     {{if .Deleting -}}
     <a class="btn" href="/sites/{{.ID}}/settings#delete">Delete again</a>
-    {{- else -}}
+    {{- else if not .Missing -}}
     <form method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">Try again</button></form>
     {{- end}}
     <a class="btn" href="/jobs/{{.Job.ID}}">Show the job</a>

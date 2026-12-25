@@ -8,7 +8,7 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 
 ## What it does
 
-- **Sites:** PHP (with settings that suit WordPress or Laravel), static files or a reverse proxy, with aliases, redirects, HTTP/3, a password for visitors, blocked addresses, and a switch that lets only Cloudflare connect.
+- **Sites:** PHP (with settings that suit [WordPress or Laravel](docs/wordpress-and-laravel.md)), static files or a reverse proxy, with aliases, redirects, HTTP/3, a password for visitors, blocked addresses, and a switch that lets only Cloudflare connect.
 - **PHP:** several versions side by side, one chosen for each site, with its own limits.
 - **Certificates:** from Let's Encrypt, ordered and renewed automatically, or your own.
 - **Databases:** MariaDB, with databases and users that belong to a site.
@@ -27,7 +27,7 @@ You need:
 - a clean Debian 13 on a virtual or physical machine, amd64 or arm64, with at least 2 GB of memory. It does not work in a container, and the setup refuses a server on which a web server, a database or another panel already runs;
 - a login over SSH as root or with `sudo`, and your public SSH key;
 - room for the sites on the disk with `/var/www`. If that is another disk, mount it or one of its directories there: the panel does not accept a link in the place of `/var/www`;
-- if you have one, a domain for the panel whose DNS points to the server. Without it, the panel answers at the IP address with a certificate of its own.
+- if you have one, a domain for the panel whose DNS points to the server. It is only for the panel and can never be a site, so take a name such as `panel.example.com` and not `example.com`. Without a domain, the panel answers at the IP address with a certificate of its own.
 
 Then run this on the server:
 
@@ -64,8 +64,23 @@ Most things happen in the browser. New accounts, the password in front of the pa
 | `sudo simple-panel access reset` | makes a new password for the door in front of the panel |
 | `sudo simple-panel access allow ADDRESS` | lets only these addresses reach the panel; `--any` ends that |
 | `sudo simple-panel user add LOGIN` | prints a link for a new account; also `reset`, `delete` and `list` |
-| `sudo simple-panel site delete DOMAIN` | deletes a site |
-| `sudo simple-panel backup ...` | `setup`, `run`, `list`, `restore` and `retention`, see [Backups](docs/backups.md) |
+| `sudo simple-panel site delete DOMAIN` | deletes a site after a last backup, once you have entered its name; `--yes` for scripts |
+| `sudo simple-panel nginx reload` | tests the configuration of nginx, also your own directives, and has nginx use it |
+| `sudo simple-panel backup ...` | `setup`, `forget-remote`, `run`, `list`, `restore` and `retention`, see [Backups](docs/backups.md) |
+
+### Settings of your own
+
+nginx directives of your own for a site belong in `/etc/nginx/simple-panel.d/DOMAIN/*.conf`. The directory does not exist until you make it. The panel includes these files in the site and never changes them:
+
+```sh
+sudo mkdir -p /etc/nginx/simple-panel.d/example.com
+sudo nano /etc/nginx/simple-panel.d/example.com/own.conf
+sudo simple-panel nginx reload
+```
+
+The last command tests everything that nginx uses on this server, and reloads it only if that is right. A plain `sudo nginx -t` looks at another file, which this server does not use, and says nothing about yours.
+
+Do not change the files that the panel writes itself, such as those in `/etc/simple-panel/nginx`. An update of the panel leaves such a change alone, and the panel shows it to you. But whatever you save for the site in the panel writes its files again, and then your change is lost.
 
 ## Security
 
@@ -105,6 +120,7 @@ Tests that change a whole server run in disposable virtual machines with [Lima](
 
 ## Documentation
 
+- [WordPress and Laravel](docs/wordpress-and-laravel.md), from an empty site to one that works
 - [Backups and recovery](docs/backups.md)
 - [PHP without Sury](docs/php-without-sury.md), if that ever stops working
 - [Publishing a release](docs/releasing.md)

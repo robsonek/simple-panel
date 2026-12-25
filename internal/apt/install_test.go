@@ -614,7 +614,7 @@ func TestPHPPackages(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"php8.3-fpm", "php8.3-cli", "php8.3-mbstring", "php8.3-xml", "php8.3-bcmath", "php8.3-curl",
-		"php8.3-intl", "php8.3-zip", "php8.3-gd", "php8.3-redis", "php8.3-mysql"}
+		"php8.3-intl", "php8.3-zip", "php8.3-gd", "php8.3-redis", "php8.3-mysql", "php8.3-sqlite3"}
 	if got := PHPPackages(v); !slices.Equal(got, want) {
 		t.Errorf("%v", got)
 	}

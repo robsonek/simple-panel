@@ -27,6 +27,10 @@ const (
 	// OpUpdatesList takes an empty object and returns an UpdatesList.
 	OpUpdatesList = "updates.list"
 
+	// OpUpdatesLook takes an empty object. It has apt read the lists of packages now, and installs
+	// nothing.
+	OpUpdatesLook = "updates.look"
+
 	// OpUpdatesInstall takes an UpdatesInstall. It is one of GoingOn: the packages can restart
 	// the agent and the panel.
 	OpUpdatesInstall = "updates.install"
@@ -48,7 +52,7 @@ var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
 
 // LongRunning are the operations that can take minutes or hours, for a site or a package. The
 // agent does them next to all others, see rpc.HandleLong.
-var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpTLSEmail}
+var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpTLSEmail}
 
 // ServerStatus describes the server as a whole.
 type ServerStatus struct {
@@ -68,6 +72,10 @@ type ServerStatus struct {
 	Started time.Time
 	// Reboot, if not nil, says that packages wait for a restart of the server.
 	Reboot *RebootNeeded
+
+	// Panel is the domain of the panel, which no site can have. It is unset if there is none, or if
+	// it is not known.
+	Panel ident.Domain `json:",omitzero"`
 
 	// Email is the address for Let's Encrypt, "" if there is none. EmailUnknown says that nobody can
 	// tell, and EmailPending that the account at Let's Encrypt may still have the previous one.
@@ -236,6 +244,7 @@ type UpdatesList struct {
 
 	Refreshed time.Time // when all package lists were last read, zero if never
 	Tried     time.Time // when that was last tried
+	Soon      bool      // that was never tried, but is about to be for the first time
 	Problems  []SourceProblem
 
 	Sources []UpdateSource

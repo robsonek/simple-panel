@@ -155,6 +155,9 @@ func TestServerInstallFromRepo(t *testing.T) {
 func checkServices(t *testing.T, b *browser) {
 	t.Helper()
 	wantPage(t, "server page", b.get(t, "/server"), "nginx", "MariaDB", "fail2ban", "cron", "Running since")
+	if log := b.does(t, "look for updates", "/server/updates/look", nil); len(log) == 0 {
+		t.Error("the search for updates says nothing")
+	}
 	output(t, "/usr/bin/systemctl", "stop", "cron.service")
 	wantPage(t, "dashboard", b.get(t, "/"), "cron does not run", `href="/server#services-title"`)
 	b.does(t, "start cron", "/server/services/restart", url.Values{"service": {"cron"}})

@@ -338,7 +338,7 @@ func TestCloudflareNames(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	// The list that was fetched last counts.
-	if err := s.changeNginx(t.Context(), cloudflareMarker, cloudflareFiles(testRanges("198.51.100.0/24"), true)...); err != nil {
+	if err := s.changeNginx(t.Context(), cloudflareMarker, cloudflareFiles(testRanges("198.51.100.0/24"))...); err != nil {
 		t.Fatal(err)
 	}
 	if got = ask(); len(got.Elsewhere) != 2 || got.Elsewhere[1].Name != "d.test" && got.Elsewhere[1].Name != "b.test" {
@@ -464,8 +464,8 @@ func TestRefreshCloudflare(t *testing.T) {
 // A list that came with an earlier version makes room for that of this one.
 func TestBuiltInRangesFollowTheProgram(t *testing.T) {
 	s := newServer(t)
-	for _, f := range cloudflareFiles(testRanges("198.51.100.0/24"), false) {
-		s.write(f.path, string(f.data))
+	for _, f := range cloudflareFiles(testRanges("198.51.100.0/24")) {
+		s.write(f.path, strings.Replace(string(f.data), fetchedNote, "# As of the version of simple-panel.", 1))
 	}
 	if err := s.ensureNginxBase(t.Context(), nil); err != nil || strings.Contains(s.read(cloudflareRanges), "198.51.100.0/24") {
 		t.Errorf("%v\n%s", err, s.read(cloudflareRanges))
@@ -477,7 +477,7 @@ func TestRefreshBeforeTheSetup(t *testing.T) {
 	s.Agent = New(sysrun.Exec{})
 	s.root = t.TempDir()
 	s.download = func(context.Context, string) (string, error) { t.Error("asked"); return "", nil }
-	if _, _, err := s.refreshCloudflare(t.Context()); err != nil {
+	if _, _, err := s.refreshCloudflare(t.Context()); err != errNotSetUp {
 		t.Error(err)
 	}
 }

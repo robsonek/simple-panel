@@ -100,6 +100,16 @@ Choose SFTP and enter the place as `USER@HOST:DIRECTORY`. A directory without a 
 
 In a script, use `--sftp backup@storage.example.com:panel/server1 --sftp-port 22 --sftp-fingerprint SHA256:...`. The first run prints the key and fails, because nobody has added it yet. Add it and run the same command again.
 
+## Changing or giving up the remote place
+
+The page **Backups** says where the present one is. To use another place, run `sudo simple-panel backup setup` again: the new one takes the place of the present one. To have no remote place any more, run:
+
+```sh
+sudo simple-panel backup forget-remote
+```
+
+In both cases, nothing is deleted at the previous place, and nothing expires there any more. Keep the recovery key as long as you may need those backups, and delete them there yourself once you do not. The command says which key that is and what else is left to do, such as deleting the access key at your provider. To come back to the place, run the setup again. A script has to give `--yes`.
+
 ## If somebody takes the server over
 
 Whoever is root on your server has the keys to the remote place too. Then only the storage itself can protect the backups. Do one of these, best together:
@@ -138,7 +148,7 @@ If you make a second server from an image or a snapshot of your provider, for ex
 ```sh
 sudo systemctl disable --now simple-panel-backup.timer
 sudo systemctl stop simple-panel-backup.service
-sudo mv /etc/simple-panel/backup/remote.json /root/
+sudo simple-panel backup forget-remote --yes
 ```
 
 If the copy is to have remote backups as well, run `sudo simple-panel backup setup` there with a directory of its own. The first command also turns off the backups on the copy itself; `sudo systemctl enable --now simple-panel-backup.timer` turns them on again.
@@ -179,7 +189,7 @@ sudo simple-panel backup restore --site shop.example.com
 
 If there are older backups, the command names the last one before the deletion, in case the site was empty or broken when it was deleted. `sudo simple-panel backup list --site shop.example.com` shows all, and `--snapshot` with its ID restores another one.
 
-It shows up in the panel by itself when you open **Sites**. To delete a site without a last backup, run `sudo simple-panel site delete shop.example.com --without-backup`.
+It shows up in the panel by itself when you open the **Dashboard** or **Sites**. To delete a site without a last backup, run `sudo simple-panel site delete shop.example.com --without-backup`. It asks for the name of the site; a script has to give `--yes`. The panel goes on listing a site that was deleted with this command, as "Not on the server": its page has the command that brings it back, deletes it there as well, or creates it anew and empty once you confirm that with a code.
 
 ## Recovery
 
@@ -399,7 +409,7 @@ The panel needs a little room as well, to let somebody sign in and to begin a jo
    sudo simple-panel site delete old.example.com --without-backup
    ```
 
-   The second command makes no last backup, which would need space again. The earlier backups of the site stay. To delete single files of a site, log in as that site over SFTP or SSH. A site gives its files any name, also one that has a command in it, so do not paste such names into a shell of root.
+   The second command asks for the name of the site, and makes no last backup, which would need space again. The earlier backups of the site stay. To delete single files of a site, log in as that site over SFTP or SSH. A site gives its files any name, also one that has a command in it, so do not paste such names into a shell of root.
 
 3. Once there is room, set the days back **first**, and then make a new backup. The number counts for the remote place as well: a backup that runs while it is 7 deletes the older ones there too, today or in the coming night. The first command has said what the number was before; it is 14 if you have never changed it.
 

@@ -366,6 +366,37 @@ func TestAliases(t *testing.T) {
 	}
 }
 
+// Otherwise the site is stored, its job fails, and somebody has to delete it again.
+func TestTheDomainOfThePanelIsNoSite(t *testing.T) {
+	p := newServerPanel(t)
+	p.status.Panel = domain("a.example")
+	jobs := p.jobs()
+	const reason = "is the domain of the panel"
+	for field, fields := range map[string][]string{
+		"domain":  {"domain", "A.example"},
+		"aliases": {"domain", "b.example", "aliases", "c.example a.example"},
+	} {
+		if res := p.createSite(fields...); res.StatusCode != 422 || !strings.Contains(res.errorAt(field), "a.example "+reason) {
+			t.Errorf("%s: %d %s", field, res.StatusCode, res.text())
+		}
+	}
+	p.status.Panel = domain("www.b.example")
+	if res := p.createSite("domain", "b.example"); res.StatusCode != 422 || !strings.Contains(res.errorAt("www"), reason) {
+		t.Errorf("proposed alias: %d %s", res.StatusCode, res.text())
+	}
+	if p.jobs() != jobs {
+		t.Error("a refused site left a job")
+	}
+	site := p.activeSite("c.example")
+	if res := p.panel.change(p.get(sitePath(site)+"/settings"), sitePath(site)+"/settings", "aliases", "www.b.example"); res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), reason) {
+		t.Errorf("settings: %d %s", res.StatusCode, res.text())
+	}
+	p.silent[api.OpServerStatus] = true // the agent looks again when it applies the site
+	if res := p.createSite("domain", "www.b.example"); res.StatusCode != 303 {
+		t.Errorf("without an answer: %d %s", res.StatusCode, res.text())
+	}
+}
+
 func TestTakenNamesAreAnErrorAtTheirField(t *testing.T) {
 	p := sitesPanel(t)
 	p.activeSite("a.example")
@@ -500,7 +531,7 @@ func TestStateOnTheServer(t *testing.T) {
 		"the same": {api.SiteState{Exists: true, Applied: site.Spec.Fingerprint()}, nil, "matches the settings", false},
 		"another":  {api.SiteState{Exists: true, Applied: "x"}, nil, "The server has other settings for this site than the panel", true},
 		"busy":     {api.SiteState{Exists: true, Busy: true}, nil, "is being changed", false},
-		"missing":  {api.SiteState{}, nil, "does not exist on the server", true},
+		"missing":  {api.SiteState{}, nil, "does not exist on the server", false},
 		"drift":    {api.SiteState{Exists: true, Drift: []string{"/etc/<b> was changed"}}, nil, "/etc/<b> was changed", true},
 		"attention": {api.SiteState{Exists: true, Attention: "The last change was interrupted."}, nil,
 			"The last change was interrupted.", true},
@@ -521,10 +552,64 @@ func TestStateOnTheServer(t *testing.T) {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.body)
 		}
 		wantText(t, name, res, tt.want)
+		if strings.Contains(res.text(), "is lost") {
+			t.Errorf("%s: warns of a loss that there is not: %s", name, res.text())
+		}
 		if got := strings.Contains(res.text(), again); got != tt.repair {
 			t.Errorf("%s: offers to repair: %v", name, got)
 		}
 	}
+}
+
+// A new site answers with an error of nginx, which does not say what is missing.
+func TestASiteWithoutFilesSaysWhatToDoNext(t *testing.T) {
+	p := sitesPanel(t)
+	state := api.SiteState{Exists: true, Empty: true}
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpPHPList {
+			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
+		}
+		return state, nil
+	})
+	site, static := p.activeSite("a.example"), p.activeSite("b.example", "kind", "static")
+	page := p.get(sitePath(site) + "/server")
+	wantText(t, "PHP", page, "no files yet", "Add your SSH key", "/var/www/a.example/public", "create a database")
+	if !strings.Contains(page.body, `href="`+sitePath(site)+`/ssh"`) || !strings.Contains(page.body, `href="`+sitePath(site)+`/databases"`) {
+		t.Errorf("no way there: %s", page.body)
+	}
+	if page := p.get(sitePath(static) + "/server"); !strings.Contains(page.text(), "no files yet") || strings.Contains(page.text(), "database") {
+		t.Errorf("static files: %s", page.text())
+	}
+	wantText(t, "Laravel", p.get(sitePath(p.activeSite("c.example", "kind", "laravel"))+"/server"), "Put the project into /var/www/c.example/current , so that artisan", "Laravel step by step")
+	state.Empty = false
+	// The page SSH leads there for as long as the site exists.
+	for kind, link := range map[string]string{"wordpress": "wordpress-and-laravel.md#wordpress", "laravel": "wordpress-and-laravel.md#laravel", "php": "", "static": ""} {
+		page := p.get(sitePath(p.activeSite(kind+".example", "kind", kind)) + "/ssh")
+		if got := strings.Contains(page.body, link) && link != ""; got != (link != "") || link == "" && strings.Contains(page.body, "step by step") {
+			t.Errorf("%s: a link to the documentation: %v", kind, got)
+		}
+	}
+	state.Empty = true
+	state.Attention = "The last change was interrupted."
+	if page := p.get(sitePath(site) + "/server"); strings.Contains(page.text(), "no files yet") {
+		t.Errorf("there is something else to do first: %s", page.text())
+	}
+	state = api.SiteState{Exists: true}
+	if page := p.get(sitePath(site) + "/server"); strings.Contains(page.text(), "no files yet") {
+		t.Errorf("it has files: %s", page.text())
+	}
+}
+
+// Whoever has changed a file by hand has to know that the button takes that back, and where it
+// would stay.
+func TestTheButtonSaysThatItReplacesWhatWasChanged(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example")
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) {
+		return api.SiteState{Exists: true, Drift: []string{"/etc/x.conf was changed"}, ByHand: []string{"/etc/x.conf"}}, nil
+	})
+	wantText(t, "overview", p.get(sitePath(site)+"/server"), "Apply the settings again", "changed by hand is lost", "/etc/nginx/simple-panel.d/a.example/*.conf")
+	wantText(t, "forms", p.get(sitePath(site)+"/changed-by-hand"), "/etc/nginx/simple-panel.d/a.example/*.conf")
 }
 
 func TestFormsNameWhatTheyReplace(t *testing.T) {

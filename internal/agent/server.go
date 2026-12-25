@@ -91,7 +91,7 @@ func (a *Agent) machine() api.ServerStatus {
 		slog.Warn("cannot read the record of the setup", "error", err)
 		s.EmailUnknown = true
 	} else {
-		s.Email = setup.Email
+		s.Email, s.Panel = setup.Email, setup.Domain
 	}
 	if kind, err := a.unfinished(emailMarker); err != nil {
 		slog.Warn("cannot tell whether Let's Encrypt has the e-mail address", "error", err)

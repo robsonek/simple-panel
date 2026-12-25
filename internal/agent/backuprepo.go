@@ -1099,6 +1099,59 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	return result, err
 }
 
+// ForgottenRemote is the remote place that ForgetRemote has given up.
+type ForgottenRemote struct {
+	Address string // "" if its settings could not be read
+	SFTP    bool
+	// OtherKey: its recovery key is not the one of the backups on this server. UnknownKey: that
+	// cannot be told, because one of the two cannot be read.
+	OtherKey, UnknownKey bool
+	// AppendOnly: this server never deleted anything there.
+	AppendOnly bool
+}
+
+// RemoteKeyPath has the recovery key of the remote place, until another one is set up.
+const RemoteKeyPath = remoteKeyPath
+
+// RemotePlace describes the remote place. ok is false if there is none.
+func (a *Agent) RemotePlace() (place ForgottenRemote, ok bool, err error) {
+	config := new(RemoteConfig)
+	if known, err := a.exists(remotePath); err != nil || !known {
+		return place, false, err
+	}
+	if _, err := a.readJSON(remotePath, config); err == nil && config.Check() == nil {
+		place.Address, place.SFTP, place.AppendOnly = config.Address(), config.SFTP != nil, config.AppendOnly
+	}
+	local, err := a.readKey(localKeyPath)
+	remote, remoteErr := a.readKey(remoteKeyPath)
+	place.UnknownKey = err != nil || remoteErr != nil
+	place.OtherKey = !place.UnknownKey && local != remote
+	return place, true, nil
+}
+
+// ForgetRemote gives the remote place up. The backups there stay, and so do the keys of this
+// server for them, in case it is set up again. Only the command of root calls it.
+func (a *Agent) ForgetRemote(ctx context.Context) error {
+	release, err := a.changePlaces(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if _, ok, err := a.RemotePlace(); err != nil {
+		return err
+	} else if !ok {
+		return errors.New("there is no remote place for backups on this server")
+	}
+	// Without it there is no remote repository. It also has the keys of S3.
+	if err := a.remove(remotePath); err != nil {
+		return err
+	}
+	return a.changeBackupState(func(s *backupState) error {
+		delete(s.Places, api.BackupRemote)
+		return a.remove(snapshotsPath(api.BackupRemote))
+	})
+}
+
 // EnsureSFTPKey returns the public key with which this server logs in for SFTP, and
 // makes one if there is none.
 func (a *Agent) EnsureSFTPKey(ctx context.Context) (public string, err error) {

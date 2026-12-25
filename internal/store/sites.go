@@ -49,6 +49,16 @@ type Site struct {
 // job tells the versions apart.
 func (s Site) Version() int64 { return s.Job.ID }
 
+// Creating reports whether the site is still to be created: no job has succeeded in that yet, so
+// it is no wonder if the server does not have it.
+func (s Site) Creating() bool {
+	if s.Job.Op != api.OpSiteApply || s.Job.Status == JobSucceeded {
+		return false
+	}
+	var req api.SiteApply
+	return json.Unmarshal(s.Job.Payload, &req) == nil && !req.Existing
+}
+
 // SiteStatus is the state of a site for the user.
 type SiteStatus string
 
@@ -124,11 +134,22 @@ func (s *Store) CreateSite(ctx context.Context, spec api.SiteSpec, title string,
 // Names that the site gives up stay its own until the job has succeeded, because the
 // server answers for them until then, and goes on to do so if the job fails.
 func (s *Store) UpdateSite(ctx context.Context, id, version int64, change func(*api.SiteSpec), title string, actorID int64, now time.Time) (Site, error) {
+	return s.updateSite(ctx, id, version, change, false, title, actorID, now)
+}
+
+// RecreateSite is UpdateSite without a change for a site that the server does not have any more. Its
+// job creates the site anew, which that of UpdateSite never does.
+func (s *Store) RecreateSite(ctx context.Context, id, version int64, title string, actorID int64, now time.Time) (Site, error) {
+	return s.updateSite(ctx, id, version, nil, true, title, actorID, now)
+}
+
+func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*api.SiteSpec), create bool, title string, actorID int64, now time.Time) (Site, error) {
 	var site Site
 	err := s.write(ctx, func(tx *sql.Tx) (err error) {
 		if site, err = idleSite(ctx, tx, id, version); err != nil {
 			return err
 		}
+		create = create || site.Creating()
 		spec := site.Spec
 		if change != nil {
 			change(&spec)
@@ -149,7 +170,11 @@ func (s *Store) UpdateSite(ctx context.Context, id, version int64, change func(*
 		if err := insertNames(ctx, tx, id, spec); err != nil {
 			return err
 		}
-		site, err = setSiteJob(ctx, tx, id, NewJob{Op: api.OpSiteApply, Title: title, Payload: data, ActorID: actorID}, now)
+		payload, err := json.Marshal(api.SiteApply{SiteSpec: spec, Existing: !create})
+		if err != nil {
+			return err
+		}
+		site, err = setSiteJob(ctx, tx, id, NewJob{Op: api.OpSiteApply, Title: title, Payload: payload, ActorID: actorID}, now)
 		return err
 	})
 	if err != nil {

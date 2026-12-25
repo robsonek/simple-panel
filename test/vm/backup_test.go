@@ -901,6 +901,14 @@ func TestBackupSFTP(t *testing.T) {
 	if last := list.Snapshots[0]; last.Place != api.BackupLocal {
 		t.Errorf("the last backup: %+v", last)
 	}
+
+	if out := mustRun(t, "backup", "forget-remote", "--yes"); !strings.Contains(string(out), "authorized_keys") {
+		t.Errorf("backup forget-remote:\n%s", out)
+	}
+	if list := siteBackups(t, spec); len(list.Places) != 1 {
+		t.Errorf("the remote place is still there: %+v", list.Places)
+	}
+	mustRun(t, "backup", "run")
 }
 
 func TestBackupDeletion(t *testing.T) {
@@ -921,7 +929,7 @@ func TestBackupDeletion(t *testing.T) {
 	}
 	checkShop(t, spec, "apple one")
 	checkHealthy(t, spec)
-	if out, err := simplePanel("site", "delete", "shop.test"); err == nil {
+	if out, err := simplePanel("site", "delete", "shop.test", "--yes"); err == nil {
 		t.Errorf("root without --without-backup: %s", out)
 	}
 	output(t, "/usr/bin/mv", localRepo+"/config.away", localRepo+"/config")
@@ -947,7 +955,7 @@ func TestBackupDeletion(t *testing.T) {
 
 	// Root can do without.
 	output(t, "/usr/bin/mv", localRepo+"/config", localRepo+"/config.away")
-	mustRun(t, "site", "delete", "shop.test", "--without-backup")
+	mustRun(t, "site", "delete", "shop.test", "--yes", "--without-backup")
 	if exists("/var/www/shop.test")() {
 		t.Error("the site is still there")
 	}

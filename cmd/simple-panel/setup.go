@@ -74,24 +74,28 @@ func parseSetup(args []string, stderr io.Writer) (setupOptions, error) {
 
 // answers completes the flags with those of an earlier run, which may be nil, and
 // with what the user types.
-//
-// The end of ctx ends the wait for an answer. Reading from the terminal goes on until the
-// program ends, because nothing else would stop it.
 func (o setupOptions) answers(ctx context.Context, earlier *setup.Answers, terminal func() (io.ReadWriteCloser, error)) (setup.Answers, error) {
+	return untilStopped(ctx, func() (setup.Answers, error) { return o.ask(earlier, terminal) })
+}
+
+// untilStopped waits for what somebody types, or for the end of ctx. Reading from the terminal
+// goes on then until the program ends, because nothing else would stop it.
+func untilStopped[T any](ctx context.Context, read func() (T, error)) (T, error) {
 	type result struct {
-		answers setup.Answers
-		err     error
+		answer T
+		err    error
 	}
 	done := make(chan result, 1)
 	go func() {
-		a, err := o.ask(earlier, terminal)
-		done <- result{a, err}
+		answer, err := read()
+		done <- result{answer, err}
 	}()
 	select {
 	case <-ctx.Done():
-		return setup.Answers{}, ctx.Err()
+		var none T
+		return none, ctx.Err()
 	case r := <-done:
-		return r.answers, r.err
+		return r.answer, r.err
 	}
 }
 
@@ -138,7 +142,7 @@ func (o setupOptions) ask(earlier *setup.Answers, terminal func() (io.ReadWriteC
 	defer tty.Close()
 	in := bufio.NewReader(tty)
 	if askDomain {
-		if a.Domain, err = ask(in, tty, "Domain of the panel, for example panel.example.com. Leave it empty to use the address of the server.", parsePanelDomain); err != nil {
+		if a.Domain, err = ask(in, tty, "Domain of the panel, for example panel.example.com. No site can have this domain, so do not enter one that is to have a site, such as example.com. Leave it empty to use the address of the server.", parsePanelDomain); err != nil {
 			return a, err
 		}
 	}
@@ -189,7 +193,7 @@ func setupServer(ctx context.Context, args []string, stdout, stderr io.Writer) i
 			return err
 		}
 		if err := s.Run(ctx, answers); err != nil {
-			return fmt.Errorf("%w\nRun \"simple-panel setup\" again to continue", err)
+			return fmt.Errorf("%w\nRun \"sudo simple-panel setup\" again to continue", err)
 		}
 		return nil
 	}))
@@ -218,14 +222,27 @@ func asRoot(ctx context.Context, name string, stderr io.Writer, command func(con
 	defer stop()
 	defer context.AfterFunc(ctx, func() {
 		stop()
-		fmt.Fprintln(stderr, "\nStopping. A package installation that has begun is finished first.")
+		text := "\nStopping."
+		if name == "setup" || name == "backup restore" || name == "run-updates" { // the only ones that install packages
+			text += " A package installation that has begun is finished first."
+		}
+		fmt.Fprintln(stderr, text)
 	})()
 	if err := command(ctx); err != nil {
 		if errors.Is(err, context.Canceled) {
-			err = fmt.Errorf("interrupted: %w", err)
+			err = errors.New(interruption(err))
 		}
 		fmt.Fprintf(stderr, "simple-panel %s: %v\n", name, err)
 		return 1
 	}
 	return 0
+}
+
+// interruption is err for whoever has pressed Ctrl-C, without what package context calls that.
+func interruption(err error) string {
+	text := strings.ReplaceAll(err.Error(), ": "+context.Canceled.Error(), "")
+	if rest, only := strings.CutPrefix(text, context.Canceled.Error()); only {
+		return "interrupted" + rest
+	}
+	return "interrupted: " + text
 }

@@ -58,9 +58,7 @@ const (
 	nginxLogDir = logDir + "/nginx"
 	siteLogDir  = api.SiteLogDir
 
-	// customDir has a directory per domain with nginx directives that only root
-	// can add. The panel never writes there.
-	customDir = "/etc/nginx/simple-panel.d"
+	customDir = api.OwnNginxDir
 
 	// crontabDir belongs to the cron daemon.
 	crontabDir = "/etc/cron.d"
@@ -114,6 +112,8 @@ type Agent struct {
 
 	requests sync.Mutex // for requestsPath
 
+	launched time.Time // when this process has begun
+
 	packages packageManager
 	updates  pendingUpdates
 	updating sync.Mutex // held by the operation that installs updates
@@ -154,7 +154,7 @@ func New(r sysrun.Runner) *Agent {
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
-		owner: func(uid, gid int) (int, int) { return uid, gid },
+		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(),
 	}
 	a.lookup = a.lookupAddresses
 	a.locked, a.holdPackages = a.isLocked, a.lockPackages
@@ -163,11 +163,12 @@ func New(r sysrun.Runner) *Agent {
 
 // Register adds the operations to s.
 func (a *Agent) Register(s *rpc.Server) {
-	rpc.Handle(s, api.OpSiteApply, a.applyCertified)
+	rpc.Handle(s, api.OpSiteApply, a.applyRequested)
 	// These take as long as the backup that they begin with, and longer.
 	rpc.HandleLong(s, api.OpSiteDelete, a.deleteSite)
 	rpc.HandleLong(s, api.OpBackupRestore, a.restoreBackup)
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
+	rpc.HandleRead(s, api.OpSiteCheck, a.checkSites)
 	rpc.HandleRead(s, api.OpSiteList, a.listSites)
 	rpc.HandleRead(s, api.OpSiteHashPassword, a.hashPassword)
 	rpc.HandleRead(s, api.OpSiteCheckTarget, a.checkTarget)
@@ -186,6 +187,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpServiceList, a.listServices)
 	rpc.Handle(s, api.OpServiceRestart, a.restartService)
 	rpc.HandleRead(s, api.OpUpdatesList, a.listUpdates)
+	rpc.HandleLong(s, api.OpUpdatesLook, a.lookForUpdates)
 	// Next to the others: it only follows a service that installs.
 	rpc.HandleLong(s, api.OpUpdatesInstall, a.installUpdates)
 	rpc.Handle(s, api.OpUpdatesMode, exclusively(a, a.setUpdatesMode))

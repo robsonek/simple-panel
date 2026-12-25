@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -189,3 +190,16 @@ func (t *silentTerminal) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 func (*silentTerminal) Close() error { return nil }
+
+func TestInterruptionIsPlain(t *testing.T) {
+	for err, want := range map[error]string{
+		context.Canceled: "interrupted",
+		fmt.Errorf("%w\nRun it again", context.Canceled):           "interrupted\nRun it again",
+		fmt.Errorf("install nginx: %w\nRun it", context.Canceled):  "interrupted: install nginx\nRun it",
+		fmt.Errorf("a: %w", fmt.Errorf("b: %w", context.Canceled)): "interrupted: a: b",
+	} {
+		if got := interruption(err); got != want {
+			t.Errorf("%v: %q", err, got)
+		}
+	}
+}

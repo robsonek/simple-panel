@@ -63,6 +63,29 @@
 {{- end}}
 {{range .Warnings}}<div class="alert alert-warning message" role="status">{{.}}</div>
 {{end -}}
+{{with .Next -}}
+<p class="message">The site has no files yet, so visitors get an error. What to do next:</p>
+<ol>
+  <li><a href="/sites/{{.ID}}/ssh">Add your SSH key</a>. That page then says how to log in.</li>
+  <li>{{if .Laravel}}Put the project into <code>{{.Dir}}</code>, so that <code>artisan</code> is there{{else}}Copy the files to <code>{{.Dir}}</code>, for example over SFTP{{end}}.</li>
+  {{if .Databases}}<li>If the site needs one, <a href="/sites/{{.ID}}/databases">create a database</a>.</li>{{end}}
+</ol>
+{{template "guide" .}}
+{{- end}}
+{{with .Missing -}}
+{{with .Command}}<p class="message"><code>{{.}}</code></p>{{end}}
+<p class="message">If it can go, delete it here as well. A new beginning creates it anew and empty.</p>
+<div class="btn-list mt-3">
+  <a class="btn" href="/sites/{{.ID}}/settings#delete">Delete it here as well</a>
+  <form method="post" action="/sites/{{.ID}}/recreate">{{template "site-version" .}}<button class="btn">Create it anew, empty</button></form>
+</div>
+{{- end}}
+{{if .ByHand -}}
+<div class="alert alert-warning mt-3 mb-0" role="status">
+  <p class="mb-0">Applying the settings again writes these files as the panel makes them. What somebody has changed by hand is lost, and no copy of it is kept.</p>
+  {{template "own-directives" .Repair.Spec.Domain}}
+</div>
+{{- end}}
 {{with .Repair -}}
 <form class="message" method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">Apply the settings again</button></form>
 {{- end}}

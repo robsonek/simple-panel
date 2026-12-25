@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -12,6 +13,9 @@ const (
 	codeField = "confirm_code" // the code that confirms an operation
 	backField = "confirm_back" // where the user came from
 	readField = "confirm_read" // which question the user has read, see questionID
+
+	// codeHint is beside every field for a code but that of the login.
+	codeHint = "From your authenticator app, or one of your recovery codes. Each code works once, and a new one comes every 30 seconds."
 )
 
 // confirm checks and uses up the code of a request to a route that needs one, and takes it
@@ -66,12 +70,41 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	for _, name := range rt.unechoed {
 		r.PostForm.Del(name)
 	}
+	destroys := slices.ContainsFunc([]string{"Delete ", "Remove ", "Restore "}, func(verb string) bool { return strings.HasPrefix(rt.destructive, verb) })
 	return false, s.render(w, r, status, "confirm", rt.destructive, struct {
 		Action, Description, CodeError, Back string
 		Read                                 string
 		Fields                               url.Values
 		Destroys                             bool // something that cannot be had back
-	}{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, strings.HasPrefix(rt.destructive, "Delete") || strings.HasPrefix(rt.destructive, "Remove")})
+	}{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, destroys})
+}
+
+// questionPart is a paragraph of a question, or a list.
+type questionPart struct {
+	Text   string
+	Points []questionPoint
+}
+
+type questionPoint struct{ Title, Text string }
+
+// questionParts splits a question into its lines. Those that begin with "- " and a title are the
+// points of a list: "- Stays: its settings."
+func questionParts(description string) []questionPart {
+	var parts []questionPart
+	for line := range strings.FieldsFuncSeq(description, func(r rune) bool { return r == '\n' }) {
+		point, isPoint := strings.CutPrefix(line, "- ")
+		title, text, titled := strings.Cut(point, ": ")
+		if !isPoint || !titled {
+			parts = append(parts, questionPart{Text: line})
+			continue
+		}
+		if len(parts) == 0 || parts[len(parts)-1].Points == nil {
+			parts = append(parts, questionPart{})
+		}
+		last := &parts[len(parts)-1]
+		last.Points = append(last.Points, questionPoint{title, text})
+	}
+	return parts
 }
 
 // questionID tells a question from any other one. The text itself can be too long to be sent

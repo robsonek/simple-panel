@@ -17,6 +17,7 @@ const (
 
 	maxRestarts      = 10 // of one service that runs, within an hour
 	maxInstallations = 20 // of updates, within an hour: there are seven sources
+	maxLooks         = 10 // for updates, within an hour
 	maxModes         = 20 // changes of a source to manual mode, within an hour
 	maxPHP           = 20 // installations and removals of PHP versions, within an hour
 	maxEmails        = 10 // changes of the address that Let's Encrypt has, within an hour
