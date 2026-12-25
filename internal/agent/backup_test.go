@@ -1301,6 +1301,39 @@ func TestADeletionDoesNotBeginWithoutItsClient(t *testing.T) {
 	})
 }
 
+// The last backup can take hours, and the panel may have been restarted since.
+func TestADeletionIsSeenDuringItsLastBackup(t *testing.T) {
+	s, _, _ := backupServer(t)
+	spec := phpSite(t, "a.test")
+	seen := false
+	s.before = func(line string) {
+		if !strings.Contains(line, "--reason=deletion") {
+			return
+		}
+		seen = true
+		s.before = nil
+		if state := s.status(spec); !state.Exists || !state.Deleting || !strings.Contains(state.Attention, "deletion of this site has begun") {
+			t.Errorf("state %+v", state)
+		}
+		_, err := s.applySite(t.Context(), spec, quiet)
+		wantErr(t, err, rpc.CodeConflict)
+	}
+	s.fail["nginx -t"] = "broken by root"
+	if err := s.delete(spec); err == nil || !seen {
+		t.Fatalf("%v, seen %v", err, seen)
+	}
+	delete(s.fail, "nginx -t")
+	// It has failed, so the site can be changed again.
+	if state := s.status(spec); strings.Contains(state.Attention, "has begun") {
+		t.Errorf("afterwards: %+v", state)
+	}
+	// Root deletes it, in another process.
+	s.shown[backupUnit("last-backup", spec.Domain)] = "ActiveState=active\n"
+	if state := s.status(spec); !state.Deleting {
+		t.Errorf("a command of root: %+v", state)
+	}
+}
+
 func TestInterruptedDeletionNeedsNoSecondBackup(t *testing.T) {
 	s, _, _ := backupServer(t)
 	spec := phpSite(t, "a.test")
