@@ -436,7 +436,8 @@ func (w *walk) pick() step {
 			w.n++
 			site.index = fmt.Sprint("file ", w.n)
 			w.s.write("/var/www/"+name+"/public/index.html", site.index)
-			for db, of := range site.dbs {
+			for _, db := range slices.Sorted(maps.Keys(site.dbs)) { // the seed decides, and not the order of a map
+				of := site.dbs[db]
 				of.orders, of.proc = fmt.Sprint("order ", w.n), w.rnd.IntN(2) == 0
 				w.m.tables[db]["orders"] = of.orders
 				delete(w.m.definitions[db], "PROCEDURE p")
