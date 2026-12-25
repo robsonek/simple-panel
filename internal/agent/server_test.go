@@ -37,7 +37,11 @@ func TestServerStatusTellsWhoCanLogIn(t *testing.T) {
 // "sshd -T" leaves out Match blocks, so its answer alone would sound safer than SSH is.
 func TestServerStatusNamesExceptions(t *testing.T) {
 	s := newServer(t)
-	s.Handle = func(sysruntest.Call) (sysrun.Result, error) {
+	socket := "ActiveState=inactive\nListen=\n"
+	s.Handle = func(c sysruntest.Call) (sysrun.Result, error) {
+		if c.Path == systemctl {
+			return sysrun.Result{Stdout: socket}, nil
+		}
 		return sysrun.Result{Stdout: "listenaddress 0.0.0.0:22\npasswordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n"}, nil
 	}
 	status := func() api.SSHStatus {
@@ -56,6 +60,12 @@ func TestServerStatusNamesExceptions(t *testing.T) {
 	if got := status(); got.Unclear || got.Exceptions != nil {
 		t.Errorf("without exceptions: %+v", got)
 	}
+	known := socket
+	socket = "" // then nobody knows whether SSH runs at all
+	if got := status(); !got.Unclear {
+		t.Errorf("without an answer of systemd: %+v", got)
+	}
+	socket = known
 	s.write(dropIn, "Match Address 192.0.2.0/24\n  PasswordAuthentication yes\n  PermitRootLogin prohibit-password\n")
 	want := []string{
 		dropIn + ` allows "PasswordAuthentication yes" below "Match Address 192.0.2.0/24"`,

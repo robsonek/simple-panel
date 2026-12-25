@@ -67,6 +67,7 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 	}
 	if status.Down, err = a.noSSHServer(ctx); err != nil {
 		slog.Warn("cannot tell whether an SSH server runs", "error", err)
+		status.Unclear = true
 	}
 	server.SSH = status
 	return server, nil
