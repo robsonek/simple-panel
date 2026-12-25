@@ -611,9 +611,11 @@ func (a *Agent) runBackup(ctx context.Context, req api.BackupRun, p rpc.Progress
 	if err != nil {
 		return none, err
 	}
+	shows := "The page Backups"
 	if req.Site == nil {
 		err = a.systemctl(ctx, "start", "--no-block", backupService)
 	} else {
+		shows = "The tab Backups of the site"
 		var shown map[string]map[string]string
 		unit := backupUnit("backup", *req.Site)
 		if shown, err = a.showUnits(ctx, "Id,ActiveState,Job", []string{unit}); err == nil && jobRuns(shown[unit]) {
@@ -625,7 +627,7 @@ func (a *Agent) runBackup(ctx context.Context, req api.BackupRun, p rpc.Progress
 	if err != nil {
 		return none, rpc.Failed("the backup could not be started", withStderr(err))
 	}
-	p("The backup was started. The page about backups shows when it has ended")
+	p("The backup was started. " + shows + " shows when it has ended")
 	return none, nil
 }
 

@@ -42,10 +42,10 @@ type warning struct {
 	Title, Text string
 	Command     string // for the server, "" if there is none
 	Path, Link  string // where it can be solved, "" if only on the server
-	Section     string // of the page of the server that is about it, or ""
+	Section     string // of the page Server that is about it, or ""
 }
 
-// The sections of the page of the server, by the IDs of their headings.
+// The sections of the page Server, by the IDs of their headings.
 const (
 	nginxSection     = "nginx-title"
 	stateSection     = "state-title"
@@ -352,7 +352,7 @@ func (h *health) aboutCertificates(now time.Time) {
 			w.Title, w.Text = what+" has expired", "Browsers warn everybody who opens it."
 		case h.waitsForLetsEncrypt(cert):
 			w.Kind = "warning"
-			w.Title, w.Text = cert.Site.String()+" has no trusted certificate", "It is to have one from Let's Encrypt, but still uses one that the server has signed itself, so browsers warn everybody who opens it. The page of the certificate says what is in the way."
+			w.Title, w.Text = cert.Site.String()+" has no trusted certificate", "It is to have one from Let's Encrypt, but still uses one that the server has signed itself, so browsers warn everybody who opens it. The tab Certificate of the site says what is in the way."
 		case left < soonExpired:
 			w.Kind = "warning"
 			w.Title, w.Text = what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC"), "One from Let's Encrypt should have been renewed long before that. One that you have uploaded needs a new one from you."
@@ -437,23 +437,23 @@ func (h *health) aboutUpdates(now time.Time) {
 		if script.PID == "" {
 			w.Text += "Do not end dpkg itself: that leaves packages half installed. The log on the server may say more: /var/log/dpkg.log"
 		} else {
-			w.Text += "The installation then fails if somebody ends it, and the page of the server can finish that. If it hangs, end it on the server:"
+			w.Text += "The installation then fails if somebody ends it, and the page Server can finish that. If it hangs, end it on the server:"
 			w.Command = "sudo kill " + script.PID
 		}
 		h.warn(w)
 	}
 	if !u.KeptSince.IsZero() {
 		back := slices.DeleteFunc(slices.Clone(u.Kept), func(name string) bool { return slices.Contains(u.Held, name) })
-		add("warning", "Updates of "+some(back)+" are held back", "The first one has been waiting since "+u.KeptSince.UTC().Format("2 Jan 2006")+". Nobody installs them, not even if they are security updates, because they do not go together with what is installed, or others would have to be removed for them. The page of the server says how to look at that.")
+		add("warning", "Updates of "+some(back)+" are held back", "The first one has been waiting since "+u.KeptSince.UTC().Format("2 Jan 2006")+". Nobody installs them, not even if they are security updates, because they do not go together with what is installed, or others would have to be removed for them. The page Server says how to look at that.")
 	}
 	for _, source := range u.Sources {
 		name := originName(source.Name)
 		switch {
 		case source.Host == "": // see below
 		case !source.Auto && source.Really:
-			automatic("warning", "Updates of "+name+" are installed by themselves nevertheless", fmt.Sprintf("The panel was told to let them wait, but a file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
+			automatic("warning", "Automatic updates of "+name+" are turned off, but go on", fmt.Sprintf("A file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
 		case !source.Auto:
-			automatic("warning", "Updates of "+name+" wait for you", waitingUpdates(u, source.Name)+" Nothing from there is installed by itself, not even security updates, until you change that.")
+			automatic("warning", "Automatic updates of "+name+" are turned off", waitingUpdates(u, source.Name)+" Security updates wait as well, until somebody installs them on the page Server.")
 		case !source.Really && len(u.Off) == 0:
 			automatic("warning", "Updates of "+name+" are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out.")
 		}
@@ -482,9 +482,9 @@ func (h *health) aboutUpdates(now time.Time) {
 		add("warning", "Updates were never looked for", "What is pending may therefore not be all.")
 	}
 	if len(u.Unfinished) > 0 {
-		add("danger", "Packages are only half installed", strings.Join(u.Unfinished, ", ")+". Whatever needs them may not work. The page of the server can finish that.")
+		add("danger", "Packages are only half installed", strings.Join(u.Unfinished, ", ")+". Whatever needs them may not work. The page Server can finish that.")
 	} else if u.Unmet {
-		add("danger", "The versions of some packages do not go together", "An installation was cut off between packages that need each other. Until that is finished, nothing else can be installed, not even security updates. The page of the server can finish it.")
+		add("danger", "The versions of some packages do not go together", "An installation was cut off between packages that need each other. Until that is finished, nothing else can be installed, not even security updates. The page Server can finish it.")
 	}
 	if last := u.Last; last != nil && !last.Running {
 		if last.Ended.IsZero() {
@@ -539,7 +539,7 @@ func some(names []string) string {
 // waitingUpdates counts the updates of a source.
 func waitingUpdates(u *api.UpdatesList, source string) string {
 	if u.Unknown != "" || u.Unmet {
-		return "How many there are is not known right now."
+		return "How many are waiting is not known right now."
 	}
 	n := 0
 	for _, update := range u.Pending {
@@ -548,12 +548,12 @@ func waitingUpdates(u *api.UpdatesList, source string) string {
 		}
 	}
 	if n == 0 {
-		return "There is none right now."
+		return "No update is waiting right now."
 	}
 	if n == 1 {
-		return "There is 1 now."
+		return "1 update is waiting."
 	}
-	return fmt.Sprintf("There are %d now.", n)
+	return fmt.Sprintf("%d updates are waiting.", n)
 }
 
 // sentenceEnd makes sure that a text of somebody else ends like a sentence.

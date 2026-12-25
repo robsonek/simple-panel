@@ -166,7 +166,7 @@ func newServer(d Deps) *server {
 	s.handle("POST /server/services/restart", s.restartService)
 	s.handle("POST /server/updates/look", s.lookForUpdates)
 	s.handle("POST /server/updates/install", s.installUpdates)
-	s.handle("POST /server/updates/mode", s.changeUpdatesMode, destructive("Let these updates wait"), prepared(s.prepareMode))
+	s.handle("POST /server/updates/mode", s.changeUpdatesMode, destructive("Turn off automatic updates"), prepared(s.prepareMode))
 	s.handle("POST /server/reboot", s.rebootServer, destructive("Restart the server"), prepared(s.prepareReboot))
 	s.handle("POST /server/email", s.changeEmail)
 	s.handle("POST /server/files/repair", s.repairFile, destructive("Write the file again"), prepared(s.prepareRepair))

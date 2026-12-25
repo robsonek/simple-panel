@@ -706,11 +706,11 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			kept(func(h *host) bool {
 				return !strings.Contains(h.read(apt.AutomaticConf), "origin=nginx") && strings.Contains(h.read(apt.AutomaticConf), "origin=MariaDB")
 			},
-				"updates from the repositories of nginx wait until somebody installs them", "on the page Server")},
+				"automatic updates from the repositories of nginx are turned off, so security updates wait as well, until somebody installs them", "on the page Server")},
 		"another file has updates installed nevertheless": {func(h *host) {
 			h.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx"})))
 			h.write("/etc/apt/apt.conf.d/99mine", "Unattended-Upgrade::Origins-Pattern {\n\"origin=nginx\";\n};\n")
-		}, kept(func(h *host) bool { return h.read("/etc/apt/apt.conf.d/99mine") != "" }, "updates from the repositories of nginx are installed by themselves nevertheless", "origin=nginx")},
+		}, kept(func(h *host) bool { return h.read("/etc/apt/apt.conf.d/99mine") != "" }, "automatic updates from the repositories of nginx are turned off in the panel, but go on", "origin=nginx")},
 
 		// The servers.
 		"nginx does not run":            {func(h *host) { h.stop("nginx.service") }, runs("nginx.service")},

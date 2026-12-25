@@ -28,24 +28,7 @@
       {{if not .StartedAt.IsZero}}<div><dt>Started</dt><dd>{{template "time" .StartedAt}}</dd></div>{{end}}
       {{if not .FinishedAt.IsZero}}<div><dt>Ended</dt><dd>{{template "time" .FinishedAt}}</dd></div>{{end}}
     </dl>
-    {{with .Site}}<p class="job-next"><a class="btn btn-primary" href="/sites/{{.ID}}">Go to {{.Spec.Domain}}</a></p>{{end}}
-    {{with .TLSSite}}<p class="job-next"><a class="btn btn-primary" href="/sites/{{.ID}}/tls">Go to the certificate of {{.Spec.Domain}}</a></p>{{end}}
-    {{with .DBSite}}<p class="job-next"><a class="btn btn-primary" href="/sites/{{.ID}}/databases">Go to the databases of {{.Spec.Domain}}</a></p>{{end}}
-    {{with .CronSite}}<p class="job-next">{{if $.CronRun -}}
-      <a class="btn btn-primary" href="/sites/{{.ID}}/cron/{{$.CronRun}}/output">Show the output</a>
-    {{- else -}}
-      <a class="btn btn-primary" href="/sites/{{.ID}}/cron">Go to the cron jobs of {{.Spec.Domain}}</a>
-    {{- end}}</p>{{end}}
-    {{with .SSHSite}}<p class="job-next"><a class="btn btn-primary" href="/sites/{{.ID}}/ssh">Go to the SSH keys of {{.Spec.Domain}}</a></p>{{end}}
-    {{if .Backup}}<p class="job-next">{{with .BackupOf -}}
-      <a class="btn btn-primary" href="/sites/{{.ID}}/backups">Go to the backups of {{.Spec.Domain}}</a>
-    {{- else -}}
-      <a class="btn btn-primary" href="/backups">Go to the backups</a>
-    {{- end}}</p>{{end}}
-    {{if and .PHP (not .Active)}}<p class="job-next"><a class="btn btn-primary" href="/php">Go to PHP</a></p>{{end}}
-    {{if and .Firewall (not .Active)}}<p class="job-next"><a class="btn btn-primary" href="/firewall">Go to the firewall</a></p>{{end}}
-    {{if and .Server (not .Active)}}<p class="job-next"><a class="btn btn-primary" href="/server">Go to the server</a></p>{{end}}
-    {{if .DeletedSite}}<p class="job-next"><a class="btn btn-primary" href="/sites">Go to all sites</a></p>{{end}}
+    {{with .Result}}{{if .Path}}<p class="job-next"><a class="btn btn-primary" href="{{.Path}}">{{.Label}}</a></p>{{end}}{{end}}
   </div>
   <div class="card-body">
     <h2>Log</h2>

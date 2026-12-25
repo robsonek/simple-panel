@@ -257,12 +257,12 @@ func olderNginx(t *testing.T) string {
 func checkManualMode(t *testing.T, b *browser, older string) {
 	t.Helper()
 	manual := url.Values{"source": {"nginx"}, "mode": {"manual"}}
-	what := "let nginx wait"
-	status, _ := b.jobEnds(t, what, started(t, what, b.confirm(t, "/server/updates/mode", b.post(t, "/server/updates/mode", manual), "security updates too")))
+	what := "turn off automatic updates of nginx"
+	status, _ := b.jobEnds(t, what, started(t, what, b.confirm(t, "/server/updates/mode", b.post(t, "/server/updates/mode", manual), "Security updates wait then as well")))
 	if status != "Succeeded" {
 		t.Fatalf("%s: %s", what, status)
 	}
-	wantPage(t, "dashboard", b.get(t, "/"), "Updates of nginx wait for you")
+	wantPage(t, "dashboard", b.get(t, "/"), "Automatic updates of nginx are turned off")
 	before := updates(t)
 	unattended := unattendedUpgrade(t, "--verbose")
 	if got := version(t, "nginx"); got != older {
@@ -276,11 +276,11 @@ func checkManualMode(t *testing.T, b *browser, older string) {
 		}
 	}
 	// The setup keeps the choice.
-	if out, err := simplePanel("setup"); !strings.Contains(out, "wait until somebody installs them") {
+	if out, err := simplePanel("setup"); !strings.Contains(out, "automatic updates from the repositories of nginx are turned off") {
 		t.Errorf("the setup, again: %v\n%s", err, out)
 	}
 	stopAptTimers(t)
-	b.does(t, "nginx by itself again", "/server/updates/mode", url.Values{"source": {"nginx"}, "mode": {"auto"}})
+	b.does(t, "turn on automatic updates of nginx", "/server/updates/mode", url.Values{"source": {"nginx"}, "mode": {"auto"}})
 	if debug := unattendedUpgrade(t, "--dry-run", "--debug"); !strings.Contains(debug, "origin=nginx,codename=trixie,site=nginx.org") {
 		t.Errorf("unattended-upgrades does not cover nginx:\n%s", debug)
 	}

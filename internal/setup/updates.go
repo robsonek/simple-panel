@@ -74,7 +74,7 @@ func (s *Setup) resultUpdates(ctx context.Context) ([]string, error) {
 	for _, repo := range repos {
 		switch pattern, manual := automatic.Covers(repo), slices.Contains(manual, repo.Name); {
 		case manual && pattern != "":
-			problems = append(problems, s.changed("updates origin "+repo.Name, fmt.Sprintf("updates from the repositories of %s are installed by themselves nevertheless, although the panel was told to wait: %s has the pattern %q", repo.Name, others, pattern))...)
+			problems = append(problems, s.changed("updates origin "+repo.Name, fmt.Sprintf("automatic updates from the repositories of %s are turned off in the panel, but go on: %s has the pattern %q", repo.Name, others, pattern))...)
 		case manual:
 			waiting = append(waiting, repo.Name)
 		case pattern == "":
@@ -85,7 +85,7 @@ func (s *Setup) resultUpdates(ctx context.Context) ([]string, error) {
 		problems = append(problems, s.changed("updates origins", fmt.Sprintf("updates from the repositories of %s are not installed by themselves, because %s leaves them out", strings.Join(left, ", "), others))...)
 	}
 	if len(waiting) > 0 {
-		s.named["updates manual"] = fmt.Sprintf("updates from the repositories of %s wait until somebody installs them, security updates too. That was chosen in the panel, on the page Server, and can be changed there", strings.Join(waiting, ", "))
+		s.named["updates manual"] = fmt.Sprintf("automatic updates from the repositories of %s are turned off, so security updates wait as well, until somebody installs them. That was chosen in the panel, on the page Server, and can be changed there", strings.Join(waiting, ", "))
 	}
 	return problems, nil
 }

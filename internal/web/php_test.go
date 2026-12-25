@@ -143,7 +143,7 @@ func TestInstallAndRemovePHP(t *testing.T) {
 	if res := p.get(wait, "HX-Request", "true"); res.Header.Get("HX-Refresh") != "true" {
 		t.Errorf("after the end: %d %v", res.StatusCode, res.Header)
 	}
-	wantText(t, "job page", p.get(fmt.Sprintf("/jobs/%d", job.ID)), "Go to PHP")
+	wantText(t, "job page", p.get(fmt.Sprintf("/jobs/%d", job.ID)), "Go to the page PHP")
 
 	for _, bad := range []string{"", "9.0", "8.3; rm"} {
 		if res := p.post("/php/install", "php", bad); res.StatusCode != 400 {

@@ -173,7 +173,7 @@ func TestCheckAndOrderNow(t *testing.T) {
 		t.Errorf("status %s", site.Status())
 	}
 	page := p.get(res.Header.Get("Location"))
-	wantText(t, "job", page, "a.example points to 203.0.113.5", "Go to the certificate of a.example")
+	wantText(t, "job", page, "a.example points to 203.0.113.5", "Go to the tab Certificate of a.example")
 	if !strings.Contains(page.body, `href="`+sitePath(site)+`/tls"`) {
 		t.Error("no link to the tab")
 	}

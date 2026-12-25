@@ -270,26 +270,49 @@ func backupList(args []string, stdout io.Writer, flags *flag.FlagSet) (func(cont
 		return nil, err
 	}
 	return func(ctx context.Context) error {
-		snaps, err := operations.New(sysrun.Exec{}).Snapshots(ctx, *site, *place)
-		slices.SortStableFunc(snaps, func(a, b operations.SiteSnapshot) int { return a.Time.Compare(b.Time) })
-		if len(snaps) == 0 && err == nil {
-			fmt.Fprintln(stdout, "There is no backup.")
-			return nil
-		}
-		table := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-		if len(snaps) > 0 {
-			fmt.Fprintln(table, "ID\tTIME\tPLACE\tSIZE\tSITE\tREMARK")
-		}
-		for _, snap := range snaps {
-			remark := map[string]string{api.BackupBeforeDeletion: "before its deletion", api.BackupBeforeRestore: "before a restore"}[snap.Reason]
-			if snap.Lacking {
-				remark = strings.TrimPrefix(remark+", lacks a database", ", ")
-			}
-			fmt.Fprintf(table, "%.8s\t%s\t%s\t%s\t%s\t%s\n", snap.ID, snap.Time.Format("2006-01-02 15:04 UTC"), snap.Place, megabytes(snap.Size), snap.Site, remark)
-		}
-		return errors.Join(table.Flush(), err)
+		snaps, panel, err := operations.New(sysrun.Exec{}).Snapshots(ctx, *site, *place)
+		return printBackups(stdout, *site, snaps, panel, err)
 	}, nil
 }
+
+// printBackups prints what Snapshots has returned for a site, or for all if it is nil. err is why
+// some places gave no answer. It is returned, and nothing is said about those.
+func printBackups(stdout io.Writer, site *ident.Domain, snaps []operations.SiteSnapshot, panel []operations.PanelSaved, err error) error {
+	switch {
+	case len(snaps) > 0:
+	case len(panel) > 0: // a server has backups before it has a site
+		for _, saved := range panel {
+			last := "was not saved there yet"
+			if !saved.Last.IsZero() {
+				last = "was saved last at " + saved.Last.Format(backupTime)
+			}
+			fmt.Fprintf(stdout, "%s: there is no backup of a site. The panel itself %s.\n", saved.Place, last)
+		}
+		return err
+	case err != nil:
+		return err
+	case site != nil:
+		fmt.Fprintf(stdout, "There is no backup of %s.\n", site)
+		return nil
+	default:
+		fmt.Fprintln(stdout, "There is no backup.")
+		return nil
+	}
+	slices.SortStableFunc(snaps, func(a, b operations.SiteSnapshot) int { return a.Time.Compare(b.Time) })
+	table := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "ID\tTIME\tPLACE\tSIZE\tSITE\tREMARK")
+	for _, snap := range snaps {
+		remark := map[string]string{api.BackupBeforeDeletion: "before its deletion", api.BackupBeforeRestore: "before a restore"}[snap.Reason]
+		if snap.Lacking {
+			remark = strings.TrimPrefix(remark+", lacks a database", ", ")
+		}
+		fmt.Fprintf(table, "%.8s\t%s\t%s\t%s\t%s\t%s\n", snap.ID, snap.Time.Format(backupTime), snap.Place, megabytes(snap.Size), snap.Site, remark)
+	}
+	return errors.Join(table.Flush(), err)
+}
+
+// backupTime is how the commands write the time of a backup.
+const backupTime = "2006-01-02 15:04 UTC"
 
 func megabytes(n int64) string { return fmt.Sprintf("%.1f MB", float64(n)/(1<<20)) }
 

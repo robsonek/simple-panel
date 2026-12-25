@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -458,27 +457,6 @@ func (s *server) restoreBackup(w http.ResponseWriter, r *http.Request) error {
 		what = "the databases"
 	}
 	return s.startJob(w, r, api.OpBackupRestore, req, fmt.Sprintf("Restore %s of %s from the backup %s of %s", what, site.Spec.Domain, backup.Short(), backupTime(backup.Time)))
-}
-
-// backupOf tells whether a job was about backups, and returns the site that it was
-// about, or nil for all.
-func (s *server) backupOf(ctx context.Context, job store.Job) (about bool, site *store.Site, err error) {
-	switch job.Op {
-	case api.OpBackupSchedule:
-		return true, nil, nil
-	case api.OpBackupRun, api.OpBackupRestore:
-	default:
-		return false, nil, nil
-	}
-	var req api.BackupRun // the restore has the site in the same field
-	if err := json.Unmarshal(job.Payload, &req); err != nil {
-		return false, nil, fmt.Errorf("job %d: %w", job.ID, err)
-	}
-	if req.Site == nil {
-		return true, nil, nil
-	}
-	site, err = s.siteNamed(ctx, *req.Site)
-	return true, site, err
 }
 
 // afterDeletion says what remains of a site once it is deleted.

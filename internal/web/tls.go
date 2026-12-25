@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -351,16 +350,4 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	return s.renderTLS(w, r, http.StatusConflict, site, "The certificate was accepted, but "+why+" Below is what the server uses now.", tlsTab{})
-}
-
-// certificateOf returns the site whose certificate a job was about, or nil.
-func (s *server) certificateOf(ctx context.Context, job store.Job) (*store.Site, error) {
-	if job.Op != api.OpTLSIssue {
-		return nil, nil
-	}
-	var ref api.SiteRef
-	if err := json.Unmarshal(job.Payload, &ref); err != nil {
-		return nil, fmt.Errorf("job %d: %w", job.ID, err)
-	}
-	return s.siteNamed(ctx, ref.Domain)
 }

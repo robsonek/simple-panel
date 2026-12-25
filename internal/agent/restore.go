@@ -196,24 +196,30 @@ type SiteSnapshot struct {
 	api.BackupSnapshot
 }
 
+// PanelSaved tells when the panel itself was saved last in a place. Last is zero if it was not.
+type PanelSaved struct {
+	Place string
+	Last  time.Time
+}
+
 // Snapshots returns the snapshots of a site, or of all if it is nil, in one place or
 // in all if that is empty. It asks the repositories, and returns what it got together
-// with the reasons why some gave no answer.
-func (a *Agent) Snapshots(ctx context.Context, site *ident.Domain, place string) ([]SiteSnapshot, error) {
+// with the reasons why some gave no answer. If it was asked for all, panel has each
+// place that has answered.
+func (a *Agent) Snapshots(ctx context.Context, site *ident.Domain, place string) (all []SiteSnapshot, panel []PanelSaved, err error) {
 	release, err := a.usePlaces(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer release()
 	repos, err := a.repositoriesAt(place)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	host := ""
 	if site != nil {
 		host = site.String()
 	}
-	var all []SiteSnapshot
 	var errs []error
 	for _, r := range repos {
 		if _, err := a.probe(ctx, r); err != nil {
@@ -225,15 +231,19 @@ func (a *Agent) Snapshots(ctx context.Context, site *ident.Domain, place string)
 			errs = append(errs, err)
 			continue
 		}
-		for _, snap := range snaps {
-			domain, err := ident.ParseDomain(snap.Host)
-			if err != nil {
-				continue // that of the panel
+		saved := PanelSaved{Place: r.place}
+		for _, snap := range snaps { // the newest last
+			if snap.Host == panelHost {
+				saved.Last = snap.Time
+			} else if domain, err := ident.ParseDomain(snap.Host); err == nil {
+				all = append(all, SiteSnapshot{domain, snap.shown(r.place)})
 			}
-			all = append(all, SiteSnapshot{domain, snap.shown(r.place)})
+		}
+		if site == nil {
+			panel = append(panel, saved)
 		}
 	}
-	return all, errors.Join(errs...)
+	return all, panel, errors.Join(errs...)
 }
 
 // shown is a snapshot as the panel and the commands know it.
@@ -513,7 +523,7 @@ func (a *Agent) backUpRestored(ctx context.Context, domain ident.Domain, p rpc.P
 		p("Warning: the site was restored, but no backup of it as it is now could be started: " + plain(withStderr(err)) + ". Make one yourself: sudo simple-panel backup run --site " + domain.String())
 		return
 	}
-	p("A backup of the site as it is now goes on in the background. The page Backups shows how that went")
+	p("A backup of the site as it is now goes on in the background. The tab Backups of the site shows how that went")
 }
 
 // certifyRestored gets a certificate for a site that was created from a backup, unless that had
@@ -1500,7 +1510,7 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 		return nil, err
 	}
 	defer release()
-	snaps, silent := a.Snapshots(ctx, nil, place)
+	snaps, _, silent := a.Snapshots(ctx, nil, place)
 	if silent != nil {
 		if len(snaps) == 0 {
 			return nil, silent

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -245,5 +246,119 @@ func TestLoginAnswerDoesNotTellWhetherTheAccountExists(t *testing.T) {
 		if known, unknown := answer("admin", "192.0.2.1:1"), answer("other", "192.0.2.2:1"); known != unknown {
 			t.Fatalf("attempt %d: the answers differ:\n%s\n%s", i+1, known, unknown)
 		}
+	}
+}
+
+// A browser keeps the cookie of the session to itself if the way to a page began somewhere else, and
+// Safari also on the way back from there. Only the page itself can ask for it with the cookie.
+func TestARequestFromElsewhereIsRepeated(t *testing.T) {
+	p := signedIn(t)
+	cookie := p.cookie
+	from := func(site string, more ...string) []string {
+		return append([]string{"Sec-Fetch-Site", site, "Sec-Fetch-Mode", "navigate"}, more...)
+	}
+	same := ""
+	for _, path := range []string{"/", "/server", "/sites/7?x=1", "/new-screen", "/login"} {
+		for _, site := range []string{"none", "cross-site", "same-site"} {
+			p.cookie = nil
+			res := p.get(path, from(site)...)
+			if res.StatusCode != 200 || !strings.Contains(res.body, `<meta http-equiv="refresh" content="0; url=`+path+`">`) || !strings.Contains(res.body, `<a href="">`) || res.Header.Get("Cache-Control") != "no-store" {
+				t.Errorf("%s, %s: %d %v %s", path, site, res.StatusCode, res.Header, res.body)
+			}
+			if rest := strings.Replace(res.body, "url="+path+`"`, "", 1); cmp.Or(same, rest) != rest || strings.Contains(res.body, "simple-panel") || strings.Contains(res.body, "script") || strings.Contains(res.body, "style") {
+				t.Errorf("%s: the page tells something, or does not fit the policy: %s", path, res.body)
+			} else {
+				same = rest
+			}
+		}
+		// The page asks again. Without a session, that leads to the sign-in and not in circles.
+		if res := p.get(path, from("same-origin")...); path != "/login" && !res.redirectsTo("/login") || path == "/login" && !strings.Contains(res.text(), "Sign in") {
+			t.Errorf("%s, once more: %d %s", path, res.StatusCode, res.body)
+		}
+	}
+	p.cookie = cookie
+	for _, site := range []string{"none", "cross-site", "same-origin"} {
+		if res := p.get("/account", from(site)...); res.StatusCode != 200 || !strings.Contains(res.text(), "Sign out") {
+			t.Errorf("with the session, %s: %d", site, res.StatusCode)
+		}
+		if res := p.get("/login", from(site)...); !res.redirectsTo("/") {
+			t.Errorf("sign-in with the session, %s: %d", site, res.StatusCode)
+		}
+	}
+
+	p.cookie = nil
+	for name, header := range map[string][]string{
+		"an old browser": nil,
+		"no navigation":  {"Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "no-cors"},
+		"no mode":        {"Sec-Fetch-Site", "none"},
+	} {
+		if res := p.get("/server", header...); !res.redirectsTo("/login") {
+			t.Errorf("%s: %d %s", name, res.StatusCode, res.body)
+		}
+	}
+	if res := p.get("/server", from("none", "HX-Request", "true")...); res.Header.Get("HX-Redirect") != "/login" || res.body != "" {
+		t.Errorf("htmx: %d %s", res.StatusCode, res.body)
+	}
+	if res := p.do("POST", "/account/password", url.Values{}, from("none")...); !res.redirectsTo("/login") {
+		t.Errorf("a form: %d %s", res.StatusCode, res.body)
+	}
+	// It never leads to somebody else, and what is in the address stays an address.
+	if res := p.get("//evil.example/x", from("cross-site")...); strings.Contains(res.body, "url=//") || strings.HasPrefix(res.Header.Get("Location"), "//") {
+		t.Errorf("two slashes: %d %v %s", res.StatusCode, res.Header, res.body)
+	}
+	if res := p.get(`/server?"><b>'`, from("cross-site")...); strings.Contains(res.body, "<b>") || !strings.Contains(res.body, "url=/server?") {
+		t.Errorf("an address with HTML: %s", res.body)
+	}
+	link := p.setupLink("admin")
+	if res := p.get(link, from("cross-site")...); res.StatusCode != 200 || strings.Contains(res.body, `http-equiv="refresh"`) || !strings.Contains(res.body, `id="secret"`) {
+		t.Errorf("a setup link: %d %s", res.StatusCode, res.body)
+	}
+	if text := p.log.String() + p.failures.String(); text != "" {
+		t.Errorf("the log: %s", text)
+	}
+}
+
+// Not every browser may say of the second request that it comes from the panel. It must not load the
+// page for ever.
+func TestARequestIsRepeatedOnlyOnce(t *testing.T) {
+	p := signedIn(t)
+	session := p.cookie
+	open := func(path string, cookies ...*http.Cookie) response {
+		t.Helper()
+		r := httptest.NewRequestWithContext(t.Context(), "GET", path, nil)
+		r.Header.Set("Sec-Fetch-Site", "cross-site")
+		r.Header.Set("Sec-Fetch-Mode", "navigate")
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		p.cookie = nil
+		return p.send(r)
+	}
+	markOf := func(res response) *http.Cookie {
+		t.Helper()
+		cookies := res.Cookies()
+		if len(cookies) != 1 || cookies[0].Name != againCookie {
+			t.Fatalf("cookies %v", cookies)
+		}
+		return cookies[0]
+	}
+	first := open("/server")
+	mark := markOf(first)
+	if !strings.Contains(first.body, `http-equiv="refresh"`) || mark.Value != "1" || mark.MaxAge < 1 || mark.MaxAge > 30 || mark.SameSite != http.SameSiteLaxMode || !mark.HttpOnly || !mark.Secure || mark.Path != "/" {
+		t.Errorf("%s with %v", first.body, mark)
+	}
+	if res := open("/server", mark); !res.redirectsTo("/login") || markOf(res).MaxAge >= 0 {
+		t.Errorf("the second one: %d %v", res.StatusCode, res.Header)
+	}
+	if res := open("/login", mark); res.StatusCode != 200 || !strings.Contains(res.text(), "Sign in") || markOf(res).MaxAge >= 0 {
+		t.Errorf("the sign-in: %d %s", res.StatusCode, res.body)
+	}
+	// With the session it is forgotten as well: whoever goes back twice within seconds needs it again.
+	if res := open("/account", mark, session); res.StatusCode != 200 || !strings.Contains(res.text(), "Sign out") || markOf(res).MaxAge >= 0 {
+		t.Errorf("with the session: %d %v", res.StatusCode, res.Header)
+	}
+	// Browsers ask for an icon in between.
+	if res := p.do("GET", "/favicon.ico", nil, "Sec-Fetch-Site", "same-origin", "Sec-Fetch-Mode", "no-cors", "Cookie", mark.Name+"="+mark.Value); len(res.Cookies()) > 0 {
+		t.Errorf("an icon uses it up: %v", res.Cookies())
 	}
 }

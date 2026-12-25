@@ -261,6 +261,9 @@ func (p *panel) send(r *http.Request) response {
 		}
 	}
 	for _, c := range res.Cookies() {
+		if c.Name != auth.ExpiredCookie().Name {
+			continue // see loadAgain
+		}
 		p.cookie = c
 		if c.MaxAge < 0 {
 			p.cookie = nil
