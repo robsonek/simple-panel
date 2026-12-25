@@ -274,16 +274,29 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 // earlierBackups says what it means to create a site of which there are only backups, or
 // returns "". Whoever has lost a server may want to have that one back.
 func (s *server) earlierBackups(ctx context.Context, domain ident.Domain) string {
-	list, err := s.backupList(ctx, nil)
+	last, err := s.backupOfMissing(ctx, domain)
 	if err != nil {
 		return fmt.Sprintf("%s It is therefore not known whether there are backups of a site %s, for example of a server that was lost. If there are, those of the new site take their place day by day.", agentProblem(err), domain)
 	}
-	i := slices.IndexFunc(list.Deleted, func(d api.DeletedSite) bool { return d.Domain == domain })
-	if i < 0 {
+	if last.IsZero() {
 		return ""
 	}
 	return fmt.Sprintf("There are backups of a site %s that is not on this server any more, the last one from %s. This creates a new site without its files and databases, and the backups of the new site take the place of the old ones day by day. "+
-		"To have the old site back, do not create it here, but run on the server: sudo simple-panel backup restore --site %s", domain, backupTime(list.Deleted[i].Last), domain)
+		"To have the old site back, do not create it here, but run on the server: %s", domain, backupTime(last), restoreCommand(domain))
+}
+
+// backupOfMissing returns the time of the last backup of a site that is not on the server, or the
+// zero time.
+func (s *server) backupOfMissing(ctx context.Context, domain ident.Domain) (last time.Time, err error) {
+	list, err := s.backupList(ctx, nil)
+	if i := slices.IndexFunc(list.Deleted, func(d api.DeletedSite) bool { return d.Domain == domain }); err == nil && i >= 0 {
+		last = list.Deleted[i].Last
+	}
+	return last, err
+}
+
+func restoreCommand(domain ident.Domain) string {
+	return "sudo simple-panel backup restore --site " + domain.String()
 }
 
 // takeover says what it means to create a site that the server has already.
@@ -415,6 +428,14 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 		view.Label, view.Text = "Needs attention", state.Attention
 	case !state.Exists:
 		view.Label, view.Text = "Missing", "The site does not exist on the server."
+		// Whatever applies the settings creates an empty site.
+		if last, err := s.backupOfMissing(r.Context(), site.Spec.Domain); err != nil {
+			view.Text += " It is not known whether there are backups of it: " + agentProblem(err)
+			view.Repair = nil
+		} else if !last.IsZero() {
+			view.Text += fmt.Sprintf(" There are backups of it, the last one from %s. To have it back, run on the server: %s. If it can go, delete it here as well, under Settings. Any other change of its settings creates an empty site, whose backups take the place of the old ones day by day.", backupTime(last), restoreCommand(site.Spec.Domain))
+			view.Repair = nil
+		}
 	case len(state.Drift) > 0:
 		view.Label, view.Text, view.Drift = "Changed", "This is no longer as the panel left it:", state.Drift
 	// Somebody may have deleted the site on the server and restored an older backup of it.
@@ -423,6 +444,8 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 	case site.Job.Status == store.JobInterrupted:
 		// The agent knows only what it applied last, not the present settings.
 		view = serverState{Label: "In order", Class: "status-green", Text: "The site is complete. It may or may not have the changes of the job that was cut off."}
+	case !settled && state.Applied != "" && state.Applied == site.Spec.Fingerprint():
+		view = serverState{Label: "Not complete", Class: "status-orange", Text: "The new settings are in force, but the last part of the job has failed."}
 	case !settled:
 		view = serverState{Label: "In order", Class: "status-green", Text: "The site still is as it was before the job that failed."}
 	default:

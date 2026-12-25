@@ -355,6 +355,25 @@ func TestANewSiteWithOldBackupsIsAQuestion(t *testing.T) {
 	}
 }
 
+// Root has deleted the site on the server. An empty one in its place would push its backups out.
+func TestAMissingSiteWithBackupsIsNotOfferedAgain(t *testing.T) {
+	p := newBackupPanel(t)
+	site := p.activeSite("a.example")
+	p.change(func() { p.state = api.SiteState{} })
+	const again = "Apply the settings again"
+	if page := p.get(sitePath(site) + "/server"); !strings.Contains(page.text(), again) {
+		t.Errorf("without backups: %s", page.text())
+	}
+	p.change(func() {
+		p.list.Deleted = []api.DeletedSite{{Domain: domain("a.example"), Last: p.time.Add(-time.Hour), Places: []string{"local"}}}
+	})
+	page := p.get(sitePath(site) + "/server")
+	wantText(t, "with backups", page, "does not exist on the server", "sudo simple-panel backup restore --site a.example", "delete it here as well")
+	if strings.Contains(page.text(), again) {
+		t.Errorf("%s", page.text())
+	}
+}
+
 func TestDeletionTextsAreTrue(t *testing.T) {
 	p := newBackupPanel(t)
 	site := p.activeSite("a.example")

@@ -508,6 +508,9 @@ func TestStateOnTheServer(t *testing.T) {
 		"dies":  {nil, fmt.Errorf("hang up"), "cannot reach its agent", false},
 	} {
 		p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
+			if op == api.OpBackupList { // of a site that is missing
+				return api.BackupList{}, nil
+			}
 			if op != api.OpSiteStatus || string(req) != `{"Domain":"a.example"}` {
 				t.Errorf("%s: %s %s", name, op, req)
 			}
@@ -553,6 +556,11 @@ func TestStateOnTheServerAfterAFailure(t *testing.T) {
 	p.finish(store.JobFailed, "message")
 	res := p.get(sitePath(site) + "/server")
 	wantText(t, "healthy", res, "before the job that failed")
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) {
+		return api.SiteState{Exists: true, Applied: p.site().Spec.Fingerprint()}, nil
+	})
+	wantText(t, "only the end failed", p.get(sitePath(site)+"/server"), "The new settings are in force, but the last part of the job has failed")
+	p.hasPHP("8.3", "8.4", "8.5")
 	if strings.Contains(res.text(), "matches the settings") {
 		t.Errorf("the server is said to have the new settings: %s", res.text())
 	}
