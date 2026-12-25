@@ -645,13 +645,13 @@ func TestFilesAreLookedAtAgainAndAgain(t *testing.T) {
 		}
 		// After a failure it does not take as long.
 		s.outdate(PanelVhost)
-		s.fail["nginx -t"] = "nginx: [emerg] no"
+		s.breaks("nginx -t", "nginx: [emerg] no")
 		time.Sleep(renewSlowly - time.Hour + time.Minute)
 		synctest.Wait()
 		if len(s.listed().Problems) != 1 {
 			t.Errorf("%+v", s.listed())
 		}
-		delete(s.fail, "nginx -t")
+		s.works("nginx -t")
 		time.Sleep(renewAgain)
 		if synctest.Wait(); s.read(PanelVhost) != want || len(s.listed().Problems) > 0 {
 			t.Errorf("after the failure: %+v", s.listed())

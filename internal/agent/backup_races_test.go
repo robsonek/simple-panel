@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -20,15 +22,17 @@ import (
 // These tests interleave two operations by hand: the second one runs at the worst moment of
 // the first. Backups and restores take hours, so everything can happen meanwhile.
 
-// meanwhile runs f once, right before a program that has all of these words in its call.
-func (s *server) meanwhile(f func(), words ...string) (ran *bool) {
-	ran = new(bool)
+// meanwhile runs f once, right before a program that has all of these words in its call. ran is true
+// once f has ended. Some programs run at the same time, as two ends of a pipe.
+func (s *server) meanwhile(f func(), words ...string) (ran *atomic.Bool) {
+	ran = new(atomic.Bool)
+	var begun atomic.Bool
 	s.before = func(line string) {
-		if *ran || slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(line, word) }) {
+		if slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(line, word) }) || !begun.CompareAndSwap(false, true) {
 			return
 		}
-		*ran = true
 		f()
+		ran.Store(true)
 	}
 	return ran
 }
@@ -87,8 +91,8 @@ func TestARestoreReservesItsDatabases(t *testing.T) {
 		}
 	}, " dump ", "/databases/shop.sql")
 	s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true})
-	if !*ran || s.recorded(t, "shop").Site != domain(t, "a.test") || m.tables["shop"]["orders"] != "one" {
-		t.Errorf("ran %v, record %+v, tables %v", *ran, s.recorded(t, "shop"), m.tables)
+	if !ran.Load() || s.recorded(t, "shop").Site != domain(t, "a.test") || m.tables["shop"]["orders"] != "one" {
+		t.Errorf("ran %v, record %+v, tables %v", ran.Load(), s.recorded(t, "shop"), m.tables)
 	}
 	// The names are free again after the end, whatever that was.
 	s.before = nil
@@ -138,9 +142,10 @@ func TestARestoreLeavesTheDatabaseOfAnotherSiteAlone(t *testing.T) {
 		ran := s.meanwhile(func() { s.takeOver(m, "shop", "b.test") }, words...)
 		users := func() string { return m.users["shop"] }
 		var before string
+		var once sync.Once
 		s.context = func(_ context.Context, c sysrun.Cmd) {
-			if *ran && before == "" {
-				before = users()
+			if ran.Load() {
+				once.Do(func() { before = users() })
 			}
 		}
 		o.Site, o.WithoutBackup = domain(t, "a.test"), true
@@ -149,8 +154,8 @@ func TestARestoreLeavesTheDatabaseOfAnotherSiteAlone(t *testing.T) {
 			t.Errorf("%+v: error %v", o, err)
 		}
 		of := s.recorded(t, "shop")
-		if !*ran || of.Site != domain(t, "b.test") || of.ID != "of-b.test" || of.Passwords != 0 || m.tables["shop"]["theirs"] != "theirs" || users() != before {
-			t.Errorf("%+v: ran %v, record %+v, tables %v", o, *ran, of, m.tables)
+		if !ran.Load() || of.Site != domain(t, "b.test") || of.ID != "of-b.test" || of.Passwords != 0 || m.tables["shop"]["theirs"] != "theirs" || users() != before {
+			t.Errorf("%+v: ran %v, record %+v, tables %v", o, ran.Load(), of, m.tables)
 		}
 		if got := s.read("/var/www/a.test/public/index.html"); got != "two" {
 			t.Errorf("%+v: the site has %q", o, got)
@@ -168,7 +173,7 @@ func TestADatabaseStaysDuringARestore(t *testing.T) {
 		}
 	}, " dump ", "--archive")
 	s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true})
-	if !*ran {
+	if !ran.Load() {
 		t.Error("nothing was tried")
 	}
 }
@@ -192,8 +197,8 @@ func TestTwoRestoresOfTheSameName(t *testing.T) {
 		other = s.Restore(t.Context(), RestoreOptions{Site: domain(t, "b.test"), WithoutBackup: true}, quiet)
 	}, " dump ", "/databases/shop.sql")
 	s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), Snapshot: first, WithoutBackup: true})
-	if !*ran || other == nil || !strings.Contains(other.Error(), "a.test") {
-		t.Errorf("ran %v, the second restore: %v", *ran, other)
+	if !ran.Load() || other == nil || !strings.Contains(other.Error(), "a.test") {
+		t.Errorf("ran %v, the second restore: %v", ran.Load(), other)
 	}
 	if s.recorded(t, "shop").Site != domain(t, "a.test") || m.tables["shop"]["orders"] != "one" {
 		t.Errorf("record %+v, tables %v", s.recorded(t, "shop"), m.tables)
@@ -244,7 +249,7 @@ func TestRestoreAllLeavesANewSiteAlone(t *testing.T) {
 		s.write("/var/www/c.test/public/index.html", "new")
 	}, " dump ", "--archive")
 	restored, err := s.RestoreAll(t.Context(), "", quiet)
-	if err != nil || !*ran || len(restored) != 1 {
+	if err != nil || !ran.Load() || len(restored) != 1 {
 		t.Errorf("restored %v, %v", restored, err)
 	}
 	if got := s.read("/var/www/c.test/public/index.html"); got != "new" {
@@ -274,7 +279,7 @@ func TestTheRemotePlaceStaysWhileSomethingUsesIt(t *testing.T) {
 	}
 	ran := s.meanwhile(func() { setUp("during a restore") }, " dump ", "--archive")
 	s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true})
-	if !*ran {
+	if !ran.Load() {
 		t.Error("nothing was tried")
 	}
 	s.before = nil
@@ -587,8 +592,8 @@ func TestABackupHasNoDatabaseOfAnotherSite(t *testing.T) {
 			t.Errorf("%s of a.test has the data of b.test", path)
 		}
 	}
-	if !*ran || strings.Contains(snap.files["/site.json"], `"shop"`) {
-		t.Errorf("ran %v, record %s", *ran, snap.files["/site.json"])
+	if !ran.Load() || strings.Contains(snap.files["/site.json"], `"shop"`) {
+		t.Errorf("ran %v, record %s", ran.Load(), snap.files["/site.json"])
 	}
 }
 

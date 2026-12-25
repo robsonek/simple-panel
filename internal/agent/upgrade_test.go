@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -659,17 +660,17 @@ func TestRefreshTakesTheEndOfItsTimeForNoAnswer(t *testing.T) {
 		s.process("sp-fpm-z.service", 13, current, oldSSL)
 		checkLimit = 10 * time.Second
 		ctx, cancel := context.WithCancel(t.Context())
-		cut := false
+		var cut atomic.Bool // the pools are tested at the same time
 		s.before = func(line string) {
 			if strings.Contains(line, test) {
-				cut = true
+				cut.Store(true)
 				cancel()
 			}
 		}
 		s.hang = func(line string) bool { return strings.Contains(line, test) }
 		did, reported := s.refreshIn(ctx)
-		if !cut || !slices.Contains(did, armed) {
-			t.Errorf("%s: cut off %v, did %q, want that it comes back", name, cut, did)
+		if !cut.Load() || !slices.Contains(did, armed) {
+			t.Errorf("%s: cut off %v, did %q, want that it comes back", name, cut.Load(), did)
 		}
 		if got := strings.Join(reported, "\n"); strings.Contains(got, "error: ") {
 			t.Errorf("%s: an answer that nobody has given: %q", name, reported)
