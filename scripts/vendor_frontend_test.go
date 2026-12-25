@@ -60,6 +60,18 @@ func (tr *tree) write(name, content string) {
 	}
 }
 
+// version returns the version of a library in the lock, so that an update needs no change here.
+func (tr *tree) version(library string) string {
+	tr.t.Helper()
+	for line := range strings.Lines(tr.read(lockFile)) {
+		if fields := strings.Fields(line); len(fields) > 1 && fields[0] == library {
+			return fields[1]
+		}
+	}
+	tr.t.Fatalf("%s is not in the lock", library)
+	return ""
+}
+
 // stubCurl replaces curl. The body finds the URL in $url and the argument of -o
 // in $out.
 func (tr *tree) stubCurl(body string) {
@@ -116,7 +128,7 @@ func TestVerifyRejects(t *testing.T) {
 			tr.write(vendorDir+"/htmx/extra.js", "alert(1)")
 		}, "extra.js"},
 		"a URL for another version": {func(tr *tree) {
-			tr.write(lockFile, strings.ReplaceAll(tr.read(lockFile), "htmx.org@2.0.11/", "htmx.org@latest/"))
+			tr.write(lockFile, strings.ReplaceAll(tr.read(lockFile), "htmx.org@"+tr.version("htmx")+"/", "htmx.org@latest/"))
 		}, "exact version"},
 		"an empty lock": {func(tr *tree) { tr.write(lockFile, "") }, "htmx.min.js"},
 	} {
@@ -130,23 +142,23 @@ func TestVerifyRejects(t *testing.T) {
 
 func TestUpdateReplacesFilesAndSums(t *testing.T) {
 	tr := newTree(t)
-	tabler := tr.read(vendorDir + "/tabler/tabler.min.css")
+	tabler, before, other := tr.read(vendorDir+"/tabler/tabler.min.css"), tr.version("htmx"), tr.version("tabler")
 	tr.stubCurl(`printf 'content of %s' "$url" >"$out"`)
-	if out, err := tr.run("update", "htmx", "2.0.99"); err != nil {
+	if out, err := tr.run("update", "htmx", "99.0.0"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	const url = "https://cdn.jsdelivr.net/npm/htmx.org@2.0.99/dist/htmx.min.js"
+	const url = "https://cdn.jsdelivr.net/npm/htmx.org@99.0.0/dist/htmx.min.js"
 	if got := tr.read(vendorDir + "/htmx/htmx.min.js"); got != "content of "+url {
 		t.Errorf("file = %q", got)
 	}
-	if got := tr.read(vendorDir + "/htmx/LICENSE"); !strings.Contains(got, "@2.0.99/LICENSE") {
+	if got := tr.read(vendorDir + "/htmx/LICENSE"); !strings.Contains(got, "@99.0.0/LICENSE") {
 		t.Errorf("licence = %q", got)
 	}
 	if tr.read(vendorDir+"/tabler/tabler.min.css") != tabler {
 		t.Error("another library changed")
 	}
 	lock := tr.read(lockFile)
-	if !strings.Contains(lock, "htmx 2.0.99 "+url+" ") || strings.Contains(lock, "2.0.11") || !strings.Contains(lock, "tabler 1.8.5 ") {
+	if !strings.Contains(lock, "htmx 99.0.0 "+url+" ") || strings.Contains(lock, "@"+before+"/") || tr.version("tabler") != other {
 		t.Errorf("lock:\n%s", lock)
 	}
 	if out, err := tr.run("verify"); err != nil {
@@ -159,8 +171,8 @@ func TestAFailedUpdateChangesNothing(t *testing.T) {
 		curl string
 		args []string
 	}{
-		"second download fails": {`case $url in */LICENSE) exit 22 ;; esac; echo new >"$out"`, []string{"htmx", "2.0.99"}},
-		"empty download":        {`: >"$out"`, []string{"htmx", "2.0.99"}},
+		"second download fails": {`case $url in */LICENSE) exit 22 ;; esac; echo new >"$out"`, []string{"htmx", "99.0.0"}},
+		"empty download":        {`: >"$out"`, []string{"htmx", "99.0.0"}},
 		"unknown library":       {`echo new >"$out"`, []string{"jquery", "4.0.0"}},
 		"not a version":         {`echo new >"$out"`, []string{"htmx", "latest"}},
 		"path in the version":   {`echo new >"$out"`, []string{"htmx", "2.0.12/../../x@2.0.12"}},
@@ -182,13 +194,16 @@ func TestAFailedUpdateChangesNothing(t *testing.T) {
 
 func TestOutdatedListsNewerVersionsOnly(t *testing.T) {
 	tr := newTree(t)
+	// As text, this is before a version such as 2.0.11.
+	current := tr.version("htmx")
+	newer := current[:strings.LastIndex(current, ".")] + ".1000"
 	tr.stubCurl(`case $url in
-https://registry.npmjs.org/htmx.org/latest) echo '{"version":"2.0.100"}' ;;
-https://registry.npmjs.org/@tabler/core/latest) echo '{"version":"1.8.4"}' ;;
+https://registry.npmjs.org/htmx.org/latest) echo '{"version":"` + newer + `"}' ;;
+https://registry.npmjs.org/@tabler/core/latest) echo '{"version":"0.9.9"}' ;;
 *) exit 22 ;;
 esac`)
 	out, err := tr.run("outdated")
-	if err != nil || out != "htmx 2.0.11 2.0.100\n" {
+	if err != nil || out != "htmx "+current+" "+newer+"\n" {
 		t.Errorf("%v, output %q", err, out)
 	}
 
@@ -204,14 +219,15 @@ esac`)
 
 func TestVulnerableListsAdvisories(t *testing.T) {
 	tr := newTree(t)
+	tabler := tr.version("tabler")
 	tr.stubCurl(`[ "$url" = https://api.osv.dev/v1/query ] || exit 22
 case $data in
-*'"name":"@tabler/core"'*'"version":"1.8.5"'*) echo '{"vulns":[{"id":"GHSA-1"},{"id":"GHSA-2"}]}' ;;
-*'"name":"htmx.org"'*'"version":"2.0.11"'*) echo '{}' ;;
+*'"name":"@tabler/core"'*'"version":"` + tabler + `"'*) echo '{"vulns":[{"id":"GHSA-1"},{"id":"GHSA-2"}]}' ;;
+*'"name":"htmx.org"'*'"version":"` + tr.version("htmx") + `"'*) echo '{}' ;;
 *) exit 22 ;;
 esac`)
 	out, err := tr.run("vulnerable")
-	if err != nil || out != "tabler 1.8.5 GHSA-1\ntabler 1.8.5 GHSA-2\n" {
+	if err != nil || out != "tabler "+tabler+" GHSA-1\ntabler "+tabler+" GHSA-2\n" {
 		t.Errorf("%v, output %q", err, out)
 	}
 	tr.stubCurl(`exit 22`)
