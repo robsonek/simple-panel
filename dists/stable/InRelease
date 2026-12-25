@@ -5,20 +5,20 @@ Acquire-By-Hash: yes
 Architectures: amd64 arm64
 Codename: stable
 Components: main
-Date: Fri, 25 Dec 2026 13:07:57 +0000
+Date: Fri, 25 Dec 2026 14:28:51 +0000
 Label: simple-panel
 Origin: simple-panel
 Suite: stable
 SHA256:
- d4fd21e97a66eeb5022fb7d6609dc479bbee133c527f1d8c44490c081cf944d6             1836 main/binary-amd64/Packages
- 06cd10369e2ff8aed864106fa51ed64e76823f80c100825a337c1d76c83b271e              806 main/binary-amd64/Packages.gz
- e4fbd1081a07865d02d93ef358afe17976e155964ea009181d39f3afa4b085d4             1836 main/binary-arm64/Packages
- 5a108ee4b9bd47c4c6ee519ef652781b4791427d25e11305e8c9b22701d946b5              802 main/binary-arm64/Packages.gz
+ 07cd30dd58197e573426f3194dd954c829eaefd97790ad2ec6ae5898a28e3762             2754 main/binary-amd64/Packages
+ 378c4692693f138276d0bd03b5fd552118ff09d1b057425fa5d8d1cf7bec3338             1001 main/binary-amd64/Packages.gz
+ 55eb66396e9d16f7baeacc539a812a28026c16f5e1599e8fe2b71da1a1dbab39             2754 main/binary-arm64/Packages
+ 8cd3f9f4ff749017d17f924e8188e836325022457e8c48d9e0647f09b4324aeb              996 main/binary-arm64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iJEEARYKADkWIQTJoEFF/p7ATpoRM1o6/TRUXB2bkwUCay5qrRsUgAAAAAAEAA5t
-YW51MiwyLjUrMS4xMiwwLDMACgkQOv00VFwdm5Nl4wEA5EL8rgnPPa1p6IVW4On5
-O8HaGzG/fOBIgSeeGTa+8bMA+wVkAmD4z7ULIjn5SSlqtRK4xNNfpJMdhuClAzEP
-iXkK
-=IhO5
+iJEEARYKADkWIQTJoEFF/p7ATpoRM1o6/TRUXB2bkwUCay59oxsUgAAAAAAEAA5t
+YW51MiwyLjUrMS4xMiwwLDMACgkQOv00VFwdm5PFVQD+Klhhhl1q8NKycxcSCKpn
+zMGCS3cf8ZAqK5cXTCHbv5QBAJmu8rXD2US9i8mg4EKUO/8OD2LtnPZYweg80vzZ
+oh8O
+=BQ1t
 -----END PGP SIGNATURE-----
