@@ -601,3 +601,158 @@ func TestTheBeginningOfARestoreSaysThatItWaits(t *testing.T) {
 		}
 	})
 }
+
+func siteRestore(t *testing.T, snapshot string) api.SiteRestore {
+	return api.SiteRestore{Site: domain(t, "a.test"), Place: api.BackupLocal, Snapshot: snapshot}
+}
+
+// The operation for a site that is not on the server is no way to replace one that is.
+func TestAMissingSiteIsRestoredFromThePanel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		id := strings.Repeat("ab", 32)
+		ask := func() error {
+			s.reset()
+			_, err := s.restoreMissing(t.Context(), siteRestore(t, id), quiet)
+			return err
+		}
+		wantError(t, ask(), rpc.CodeConflict, "a.test is on this server already, so nothing was restored")
+		if s.startedCommand() {
+			t.Error("a restore of a site that is there was started")
+		}
+		if err := s.DeleteSite(t.Context(), domain(t, "a.test"), DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+			t.Fatal(err)
+		}
+		if err := ask(); err != nil {
+			t.Fatal(err)
+		}
+		golden(t, "site-restore.args", []byte(strings.ReplaceAll(s.lines()[len(s.lines())-1], " --", "\n--")+"\n"))
+		// The other operation does not create anything, as before.
+		s.reset()
+		_, err := s.restoreBackup(t.Context(), restoreRequest(t), quiet)
+		wantErr(t, err, rpc.CodeConflict)
+		if s.startedCommand() {
+			t.Error("backup.restore has created a site")
+		}
+
+		// Somebody creates the site while the restore waits for its turn.
+		release, err := s.acquire(t.Context(), siteLock(domain(t, "a.test")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		s.reset()
+		go func() {
+			_, err := s.restoreMissing(t.Context(), siteRestore(t, id), quiet)
+			done <- err
+		}()
+		synctest.Wait()
+		s.apply(staticSite(t, "a.test"))
+		release()
+		wantError(t, <-done, rpc.CodeConflict, "a.test is on this server already")
+		if s.startedCommand() {
+			t.Error("the restore was started for a site that has come back")
+		}
+
+		for _, req := range []api.SiteRestore{{Place: "elsewhere", Snapshot: id}, {Place: api.BackupLocal, Snapshot: "latest"}, {Place: api.BackupLocal, Snapshot: "--help" + id[6:]}} {
+			req.Site = domain(t, "c.test")
+			_, err := s.restoreMissing(t.Context(), req, quiet)
+			wantErr(t, err, rpc.CodeInvalid)
+		}
+	})
+}
+
+// It counts together with the other restores: each keeps the disk and MariaDB busy.
+func TestRestoresOfMissingSitesHaveALimit(t *testing.T) {
+	s, _, _ := backupServer(t)
+	req := siteRestore(t, strings.Repeat("ab", 32))
+	req.Site = domain(t, "gone.test")
+	for i := range maxRestores {
+		var err error
+		if i%2 == 0 {
+			_, err = s.restoreMissing(t.Context(), req, quiet)
+		} else {
+			_, err = s.restoreBackup(t.Context(), restoreRequest(t), quiet)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := s.restoreMissing(t.Context(), req, quiet)
+	wantError(t, err, rpc.CodeConflict, "sudo simple-panel backup restore --site gone.test")
+}
+
+// What the command of that operation does.
+func TestRestoreOnlyIfMissing(t *testing.T) {
+	s, r, m := backupServer(t)
+	s.backUp(t)
+	id := r.repos[localAddress].snapshots[0].ID
+	o := RestoreOptions{Site: domain(t, "a.test"), Place: api.BackupLocal, Snapshot: id, OnlyMissing: true, NoWait: true}
+	s.write("/var/www/a.test/public/index.html", "newer")
+	if err := s.Restore(t.Context(), o, quiet); !errors.Is(err, errPresent) {
+		t.Fatalf("a site that is there: %v", err)
+	}
+	if got := s.read("/var/www/a.test/public/index.html"); got != "newer" {
+		t.Errorf("it was changed: %q", got)
+	}
+	remove := func() {
+		t.Helper()
+		if err := s.DeleteSite(t.Context(), o.Site, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove()
+
+	// Another site has one of the names by now. Nothing is installed or created for the attempt.
+	var said []string
+	say := func(line string) { said = append(said, line) }
+	other := staticSite(t, "b.test")
+	other.Aliases = append(other.Aliases, o.Site)
+	s.apply(other)
+	s.reset()
+	wantError(t, s.Restore(t.Context(), o, say), rpc.CodeConflict, "a.test already belongs to the site b.test")
+	if slices.ContainsFunc(said, func(line string) bool { return strings.Contains(line, "Undoing") }) {
+		t.Errorf("it had begun: %q", said)
+	}
+	other.Aliases = nil
+	s.apply(other)
+
+	said = nil
+	if err := s.Restore(t.Context(), o, say); err != nil {
+		t.Fatal(err)
+	}
+	if s.read("/var/www/a.test/public/index.html") != "one" || m.tables["shop"]["orders"] != "one" {
+		t.Error("not all of it is back")
+	}
+	// The newest backup would be the one of the deletion, or of another state than this.
+	if !strings.Contains(strings.Join(said, "\n"), "A backup of the site as it is now goes on in the background") {
+		t.Errorf("no backup of it: %q", said)
+	}
+	if strings.Contains(strings.Join(said, "\n"), "offers to use those of the panel") {
+		t.Errorf("the panel takes the settings over: %q", said)
+	}
+}
+
+// The panel offers the backup that the command would take.
+func TestTheNewestBackupIsSuggested(t *testing.T) {
+	s, r, _ := backupServer(t)
+	clock := s.now()
+	s.now = func() time.Time { return clock }
+	r.now = s.now
+	if list := s.backups(t, "a.test"); list.Newest != nil {
+		t.Errorf("there is none: %+v", list.Newest)
+	}
+	s.backUp(t)
+	good := s.backups(t, "a.test").Snapshots[0]
+	clock = clock.Add(time.Hour)
+	if err := s.RunBackup(t.Context(), domain(t, "a.test"), api.BackupBeforeRestore, quiet); err != nil {
+		t.Fatal(err)
+	}
+	list := s.backups(t, "a.test")
+	if len(list.Snapshots) != 2 || list.Snapshots[0] == good || list.Newest == nil || *list.Newest != good {
+		t.Errorf("suggested %+v of %+v", list.Newest, list.Snapshots)
+	}
+	if list := s.backups(t, ""); list.Newest != nil {
+		t.Errorf("of no site: %+v", list.Newest)
+	}
+}

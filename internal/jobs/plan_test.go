@@ -21,6 +21,7 @@ func TestPlan(t *testing.T) {
 	run := func(j store.Job) store.Job { j.Status = store.JobRunning; return j }
 	var (
 		restoreA = job(api.OpBackupRestore, `{"Site":"a.test"}`)
+		bringA   = job(api.OpSiteRestore, `{"Site":"a.test"}`)
 		deleteB  = job(api.OpSiteDelete, `{"Domain":"b.test"}`)
 		applyA   = job(api.OpSiteApply, `{"Domain":"a.test","PHP":{"Version":"8.4"}}`)
 		applyB   = job(api.OpSiteApply, `{"Domain":"b.test","PHP":{"Version":"8.4"}}`)
@@ -51,6 +52,7 @@ func TestPlan(t *testing.T) {
 		want string // per job: s starts, r runs, or the number of the job that it waits for
 	}{
 		"others go on during a restore":                        {[]store.Job{run(restoreA), applyB, static}, "r s 2"},
+		"a deleted site comes back next to others":             {[]store.Job{run(bringA), applyB, restoreA, mariadb}, "r s 1 1"},
 		"the same site waits":                                  {[]store.Job{run(restoreA), applyA, applyB}, "r 1 s"},
 		"one site stays in order":                              {[]store.Job{run(restoreA), applyA, phpOfA, cronB}, "r 1 1 s"},
 		"two long ones at once":                                {[]store.Job{restoreA, deleteB, static}, "s s s"},

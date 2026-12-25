@@ -141,3 +141,160 @@ func TestCopyOfAnOldDatabase(t *testing.T) {
 		t.Errorf("cron jobs = %+v, %v", jobs, err)
 	}
 }
+
+// restoredSite is a site that the panel still lists with these settings of its own, and whose
+// restore has ended.
+func restoredSite(t *testing.T, s *Store, status JobStatus) Site {
+	t.Helper()
+	site := createSite(t, s, "a.example", "old.a.example")
+	finish(t, s, JobSucceeded)
+	record := siteRecord(t, "a.example")
+	if _, _, err := s.AddCronJob(t.Context(), site.ID, 0, record.CronJobs[1], "x", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	finish(t, s, JobFailed)
+	key := record.SSHKeys[0]
+	key.Name = "old laptop"
+	if _, err := s.AddSSHKey(t.Context(), site.ID, 0, key, "x", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	finish(t, s, JobFailed)
+	req := api.SiteRestore{Site: site.Spec.Domain, Place: api.BackupLocal, Snapshot: "x"}
+	if _, err := s.RestoreSite(t.Context(), site.ID, site.Version(), req, "Restore a.example", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if status != JobQueued {
+		finish(t, s, status)
+	}
+	site, err := s.SiteByID(t.Context(), site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return site
+}
+
+func TestReplaceRestored(t *testing.T) {
+	for _, status := range []JobStatus{JobSucceeded, JobInterrupted, JobFailed} { // root can have finished it
+		s := openTemp(t)
+		before := restoredSite(t, s, status)
+		site, err := s.ReplaceRestored(t.Context(), before.ID, before.Version(), siteRecord(t, "a.example", "www.a.example"), "Take over", testTime)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if site.ID != before.ID || site.Status() != SiteActive || site.Restored() || site.Creating() || len(site.Spec.Aliases) != 1 || site.Spec.Aliases[0].String() != "www.a.example" {
+			t.Errorf("%s: site = %+v", status, site)
+		}
+		jobs, err := s.CronJobs(t.Context(), site.ID)
+		if err != nil || len(jobs.Jobs) != 2 || jobs.Jobs[0].ID != 7 || jobs.Jobs[1].ID != 9 || jobs.Apply != nil {
+			t.Errorf("%s: cron jobs = %+v, %v", status, jobs, err)
+		}
+		keys, err := s.SSHKeys(t.Context(), site.ID)
+		if err != nil || len(keys.Keys) != 1 || keys.Keys[0].Name != "laptop" || keys.Apply != nil {
+			t.Errorf("%s: keys = %+v, %v", status, keys, err)
+		}
+		if _, err := claimOldest(s, t.Context(), testTime); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: a job waits: %v", status, err)
+		}
+		// The name that it does not have any more is free, and the other one is not.
+		if err := s.CheckNames(t.Context(), 0, staticSite(t, "old.a.example")); err != nil {
+			t.Errorf("%s: %v", status, err)
+		}
+		if err := s.CheckNames(t.Context(), 0, staticSite(t, "www.a.example")); err == nil {
+			t.Errorf("%s: a new name is not reserved", status)
+		}
+	}
+}
+
+func TestReplaceRestoredChangesNothingElse(t *testing.T) {
+	s := openTemp(t)
+	site := restoredSite(t, s, JobQueued)
+	record := siteRecord(t, "a.example", "www.b.example")
+	if _, err := s.ReplaceRestored(t.Context(), site.ID, site.Version(), record, "", testTime); !errors.Is(err, ErrSiteBusy) {
+		t.Errorf("while the restore waits: %v", err)
+	}
+	finish(t, s, JobSucceeded)
+	if _, err := s.ReplaceRestored(t.Context(), site.ID, site.Version()-1, record, "", testTime); !errors.Is(err, ErrSiteChanged) {
+		t.Errorf("an old version: %v", err)
+	}
+	if _, err := s.ReplaceRestored(t.Context(), site.ID, site.Version(), siteRecord(t, "c.example"), "", testTime); !errors.Is(err, ErrSiteChanged) {
+		t.Errorf("another site: %v", err)
+	}
+	other := createSite(t, s, "b.example", "www.b.example")
+	finish(t, s, JobSucceeded)
+	var taken *ErrDomainTaken
+	if _, err := s.ReplaceRestored(t.Context(), site.ID, site.Version(), record, "", testTime); !errors.As(err, &taken) || taken.Owner != "b.example" {
+		t.Errorf("a name of another site: %v", err)
+	}
+	if now, err := s.SiteByID(t.Context(), site.ID); err != nil || now.Version() != site.Version() || now.Spec.Aliases[0].String() != "old.a.example" {
+		t.Errorf("site = %+v, %v", now, err)
+	}
+	if keys, err := s.SSHKeys(t.Context(), site.ID); err != nil || len(keys.Keys) != 1 || keys.Keys[0].Name != "old laptop" {
+		t.Errorf("keys = %+v, %v", keys, err)
+	}
+	// A site that nobody has restored has the settings that somebody wants.
+	if _, err := s.ReplaceRestored(t.Context(), other.ID, other.Version(), siteRecord(t, "b.example"), "", testTime); !errors.Is(err, ErrSiteChanged) {
+		t.Errorf("a site that was not restored: %v", err)
+	}
+}
+
+// What the panel still has from before a restore must not get to the server.
+func TestARestoredSiteIsNotAppliedAsItWas(t *testing.T) {
+	s := openTemp(t)
+	site := restoredSite(t, s, JobQueued)
+	if _, err := s.UpdateSite(t.Context(), site.ID, site.Version(), nil, "x", 0, testTime); !errors.Is(err, ErrSiteBusy) {
+		t.Errorf("while it waits: %v", err)
+	}
+	finish(t, s, JobSucceeded)
+	cron, err := s.CronJobs(t.Context(), site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := s.SSHKeys(t.Context(), site.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, settings := s.UpdateSite(t.Context(), site.ID, site.Version(), nil, "x", 0, testTime)
+	_, jobs := s.ApplyCron(t.Context(), site.ID, cron.Version(), "x", 0, testTime)
+	_, access := s.ApplySSHKeys(t.Context(), site.ID, keys.Version(), "x", 0, testTime)
+	for what, err := range map[string]error{"settings": settings, "cron jobs": jobs, "keys": access} {
+		if !errors.Is(err, ErrSiteChanged) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	// If the restore has failed, somebody can still begin anew or give the site up.
+	if site, err = s.RecreateSite(t.Context(), site.ID, site.Version(), "x", 0, testTime); err != nil || !site.Creating() {
+		t.Errorf("a new beginning: %+v, %v", site, err)
+	}
+	other := openTemp(t)
+	site = restoredSite(t, other, JobFailed)
+	if _, err := other.DeleteSite(t.Context(), site.ID, site.Version(), "x", 0, testTime); err != nil {
+		t.Errorf("deletion: %v", err)
+	}
+}
+
+func TestRestoreSiteNamesTheSite(t *testing.T) {
+	s := openTemp(t)
+	site := createSite(t, s, "a.example")
+	finish(t, s, JobSucceeded)
+	req := api.SiteRestore{Site: domain(t, "b.example"), Place: api.BackupLocal, Snapshot: "x"}
+	if _, err := s.RestoreSite(t.Context(), site.ID, site.Version(), req, "x", 0, testTime); err == nil {
+		t.Error("the backup of another site was accepted")
+	}
+	if _, err := s.LastSiteJob(t.Context(), api.OpSiteRestore, site.Spec.Domain); !errors.Is(err, ErrNotFound) {
+		t.Errorf("no restore yet: %v", err)
+	}
+	req.Site = site.Spec.Domain
+	restored, err := s.RestoreSite(t.Context(), site.ID, site.Version(), req, "Restore a.example", 0, testTime)
+	if err != nil || restored.Status() != SiteWorking || !restored.Restored() || restored.Creating() {
+		t.Fatalf("%+v, %v", restored, err)
+	}
+	if job, err := s.LastSiteJob(t.Context(), api.OpSiteRestore, site.Spec.Domain); err != nil || job.ID != restored.Job.ID {
+		t.Errorf("job = %+v, %v", job, err)
+	}
+	if _, err := s.RestoreSite(t.Context(), site.ID, site.Version(), req, "x", 0, testTime); !errors.Is(err, ErrSiteChanged) {
+		t.Errorf("from an old page: %v", err)
+	}
+	if _, err := s.RestoreSite(t.Context(), site.ID, restored.Version(), req, "x", 0, testTime); !errors.Is(err, ErrSiteBusy) {
+		t.Errorf("twice: %v", err)
+	}
+}

@@ -59,6 +59,11 @@ func (s Site) Creating() bool {
 	return json.Unmarshal(s.Job.Payload, &req) == nil && !req.Existing
 }
 
+// Restored reports whether the last job was to bring the site back from a backup. Once that has
+// ended, the settings, cron jobs and SSH keys here are those from before. Nothing may apply them
+// then: if the site is back, those of the server take their place, see ReplaceRestored.
+func (s Site) Restored() bool { return s.Job.Op == api.OpSiteRestore }
+
 // SiteStatus is the state of a site for the user.
 type SiteStatus string
 
@@ -149,6 +154,9 @@ func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*
 		if site, err = idleSite(ctx, tx, id, version); err != nil {
 			return err
 		}
+		if site.Restored() && !create {
+			return ErrSiteChanged
+		}
 		create = create || site.Creating()
 		spec := site.Spec
 		if change != nil {
@@ -200,6 +208,30 @@ func (s *Store) DeleteSite(ctx context.Context, id, version int64, title string,
 	})
 	if err != nil {
 		return Site{}, fmt.Errorf("delete site %d: %w", id, err)
+	}
+	return site, nil
+}
+
+// RestoreSite adds the job that brings a site back that the server does not have any more. What the
+// panel has for the site stays until ReplaceRestored. For version and the errors see UpdateSite.
+func (s *Store) RestoreSite(ctx context.Context, id, version int64, req api.SiteRestore, title string, actorID int64, now time.Time) (Site, error) {
+	var site Site
+	err := s.write(ctx, func(tx *sql.Tx) (err error) {
+		if site, err = idleSite(ctx, tx, id, version); err != nil {
+			return err
+		}
+		if req.Site != site.Spec.Domain {
+			return errors.New("the backup is one of another site")
+		}
+		data, err := json.Marshal(req)
+		if err != nil {
+			return err
+		}
+		site, err = setSiteJob(ctx, tx, id, NewJob{Op: api.OpSiteRestore, Title: title, Payload: data, ActorID: actorID}, now)
+		return err
+	})
+	if err != nil {
+		return Site{}, fmt.Errorf("restore site %d: %w", id, err)
 	}
 	return site, nil
 }
