@@ -545,15 +545,15 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		}
 		return a.startNginx(ctx, p)
 	}
+	p("Testing the configuration")
+	if php && (changes.pool || changes.service || changes.socket) {
+		if err := a.testChangedPool(ctx, c, spec, uid); err != nil {
+			return err
+		}
+	}
 	var workers []string // of nginx, before the reload
 	started := false
 	return c.commit(func() error {
-		p("Testing the configuration")
-		if php && (changes.pool || changes.service || changes.socket) {
-			if err := a.testPool(ctx, spec, uid); err != nil {
-				return err
-			}
-		}
 		if err := a.testNginx(ctx); err != nil {
 			return err
 		}

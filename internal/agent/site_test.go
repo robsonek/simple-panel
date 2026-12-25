@@ -178,7 +178,7 @@ func TestApplyCreatesASite(t *testing.T) {
 		"/usr/bin/simple-panel fsop mkdir-all /var/www/a.test .sp/sessions 0700",
 		"/usr/bin/simple-panel fsop mkdir-all /var/www/a.test .sp/tmp 0700",
 		"/usr/bin/simple-panel fsop mkdir-all /var/www/a.test public 0755",
-		"/usr/sbin/php-fpm8.3 --test --fpm-config /etc/simple-panel/fpm/" + user + ".conf",
+		"/usr/sbin/php-fpm8.3 --test --fpm-config /etc/simple-panel/fpm/" + user + ".conf.new",
 		"/usr/sbin/nginx -t -q -c /etc/simple-panel/nginx/nginx.conf",
 		"/usr/bin/systemctl mask --now php8.3-fpm.service",
 		"/usr/bin/systemctl daemon-reload",
@@ -296,9 +296,13 @@ func TestRejectedConfigurationIsRolledBack(t *testing.T) {
 			if after := s.snapshot(); !maps.Equal(before, after) {
 				t.Errorf("files differ after the rollback: %v", after)
 			}
-			// nginx may have read the new files by itself.
+			// nginx may have read the new files by itself. PHP is asked before they are written.
 			calls := slices.DeleteFunc(s.lines(), func(line string) bool { return !strings.HasPrefix(line, systemctl) })
-			if want := []string{systemctl + " reload-or-restart nginx.service"}; !slices.Equal(calls, want) {
+			want := []string{systemctl + " reload-or-restart nginx.service"}
+			if name == "PHP-FPM" {
+				want = nil
+			}
+			if !slices.Equal(calls, want) {
 				t.Errorf("ran %q, want %q", calls, want)
 			}
 			if state := s.status(spec); len(state.Drift) > 0 || state.Attention != "" {

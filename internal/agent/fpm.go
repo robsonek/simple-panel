@@ -120,7 +120,10 @@ var poolTestTimeout = time.Minute
 func (a *Agent) testPool(ctx context.Context, spec api.SiteSpec, uid int) error {
 	ctx, cancel := context.WithTimeout(ctx, poolTestTimeout)
 	defer cancel()
-	err := a.runPoolTest(ctx, spec.PHP.Version, spec.User.String(), uid)
+	return poolRefusal(a.runPoolTest(ctx, spec.PHP.Version, poolPath(spec.User.String()), uid))
+}
+
+func poolRefusal(err error) error {
 	var exit *sysrun.ExitError
 	switch {
 	case errors.As(err, &exit):
@@ -131,11 +134,41 @@ func (a *Agent) testPool(ctx context.Context, spec api.SiteSpec, uid int) error 
 	return nil
 }
 
+// newPoolPath is where a pool is until PHP has accepted it.
+func newPoolPath(user string) string { return poolPath(user) + ".new" }
+
+// testChangedPool is testPool for a change that is about to be written. PHP that waits for its
+// requests after a reload can read its pool at any moment, so that has to stay the previous one until
+// the new one was tested.
+func (a *Agent) testChangedPool(ctx context.Context, c *change, spec api.SiteSpec, uid int) (err error) {
+	user := spec.User.String()
+	i := slices.IndexFunc(c.files, func(f file) bool { return f.path == poolPath(user) })
+	if i < 0 || !c.differ[poolPath(user)] {
+		return a.testPool(ctx, spec, uid)
+	}
+	f := c.files[i]
+	f.path = newPoolPath(user)
+	if err := a.remove(f.path); err != nil { // of an agent that was killed
+		return err
+	}
+	defer func() { err = errors.Join(err, a.remove(f.path)) }()
+	if err := a.writeFile(f); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, poolTestTimeout)
+	defer cancel()
+	err = a.runPoolTest(ctx, spec.PHP.Version, f.path, uid)
+	if exit, ok := errors.AsType[*sysrun.ExitError](err); ok {
+		exit.Stderr = strings.ReplaceAll(exit.Stderr, f.path, poolPath(user)) // the name that somebody knows
+	}
+	return poolRefusal(err)
+}
+
 // runPoolTest is the test itself. It also opens the log, which the site can prevent.
-func (a *Agent) runPoolTest(ctx context.Context, version ident.PHPVersion, user string, uid int) error {
+func (a *Agent) runPoolTest(ctx context.Context, version ident.PHPVersion, pool string, uid int) error {
 	_, err := a.run.Run(ctx, sysrun.Cmd{
 		Path: fpmProgram(version),
-		Args: []string{"--test", "--fpm-config", poolPath(user)},
+		Args: []string{"--test", "--fpm-config", pool},
 		As:   &sysrun.Cred{UID: uint32(uid), GID: uint32(uid)},
 	})
 	return err
@@ -198,11 +231,10 @@ func (a *Agent) undoFPM(ctx context.Context, user string, uid int, changed fpmCh
 	return a.startFPM(ctx, user, changed)
 }
 
-// reloadPrevious has PHP read its previous files again after a change that was refused before PHP was
-// told about it. site-reload does nothing during a change, but after a reload right before that, PHP
-// waits for its requests and may only then have read the new files. If it has ended because of
-// them, systemd starts it again. Nothing here makes the change an unfinished one: a site can bring
-// all of it about, and what it has then is its own doing.
+// reloadPrevious has PHP read its previous files again after a change that nginx has refused before
+// PHP was told about it. site-reload does nothing during a change, but after a reload right before
+// that, PHP waits for its requests and may only then have read the new files. Nothing here makes the
+// change an unfinished one: a site can bring that about, and what it has then is its own doing.
 func (a *Agent) reloadPrevious(ctx context.Context, user string, uid int) {
 	unit, err := a.unitState(ctx, fpmUnit(user)+".service")
 	if err == nil && !unit.running() {
@@ -288,7 +320,7 @@ func (a *Agent) testPresentPool(ctx context.Context, user string, uid int) error
 	}
 	ctx, cancel := context.WithTimeout(ctx, poolTestTimeout)
 	defer cancel()
-	return withStderr(a.runPoolTest(ctx, version, user, uid))
+	return withStderr(a.runPoolTest(ctx, version, poolPath(user), uid))
 }
 
 // journal returns what was recorded about a unit since then. Some of it may come
@@ -409,7 +441,7 @@ func (a *Agent) removeFPM(ctx context.Context, user string) error {
 		}
 	}
 	// systemd removes the socket, but not the directory it has created for it.
-	for _, path := range []string{poolPath(user), filepath.Dir(fpmSocket(user)), socketPath(user), servicePath(user)} {
+	for _, path := range []string{newPoolPath(user), poolPath(user), filepath.Dir(fpmSocket(user)), socketPath(user), servicePath(user)} {
 		if err := a.remove(path); err != nil {
 			return err
 		}

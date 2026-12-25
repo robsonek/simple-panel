@@ -249,57 +249,155 @@ func TestAnUpgradeThatWasCutOffAddsTheReloadSocket(t *testing.T) {
 	}
 }
 
-// PHP reads its pool up to process_control_timeout after a reload. So one that the site has asked
-// for right before a change can read what is refused a moment later.
-func TestARefusedPoolIsReadNoLonger(t *testing.T) {
-	const php, nginx = "/usr/sbin/php-fpm8.3 --test", nginxProgram + " -t"
-	for refuses, reads := range map[string]bool{php: true, nginx: true} {
+// PHP reads its pool up to process_control_timeout after a reload, and nobody can say when. So
+// there must never be one in its place that PHP was not asked about, even if the agent is killed.
+func TestAPoolIsTestedBeforeItIsInPlace(t *testing.T) {
+	const test = "/usr/sbin/php-fpm8.3 --test --fpm-config "
+	for _, refuses := range []bool{false, true} {
 		s := newServer(t)
 		spec := phpSite(t, "a.test")
 		s.apply(spec)
-		user := spec.User.String()
-		before, loaded := s.read(poolPath(user)), ""
-		s.fail[refuses], s.failOnce = "no", true
+		pool := poolPath(spec.User.String())
+		before, tested := s.read(pool), ""
 		s.before = func(line string) {
-			if strings.Contains(line, " reload sp-fpm-") {
-				loaded = s.read(poolPath(user))
+			if path, ok := strings.CutPrefix(line, test); ok {
+				tested = s.read(path)
+				if info, err := os.Lstat(s.at(path)); err != nil || info.Mode() != 0o640 {
+					t.Errorf("the pool that is tested: %v, %v", info, err)
+				}
 			}
+			if now := s.read(pool); now != before && now != tested {
+				t.Errorf("PHP could read a pool that was not tested before %s", line)
+			}
+		}
+		if refuses {
+			s.fail[test] = "[now] ERROR: [" + pool + ".new:4] no"
 		}
 		s.reset()
 		spec.PHP.MemoryMB = 512
-		if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil {
-			t.Fatalf("%s: no error", refuses)
+		_, err := s.applySite(t.Context(), spec, func(string) {})
+		if refuses != (err != nil) || !strings.Contains(tested, "512M") {
+			t.Fatalf("refused: %v, tested %q", err, tested)
 		}
-		if s.read(poolPath(user)) != before || (loaded == before) != reads {
-			t.Errorf("%s: PHP has read %q", refuses, loaded)
+		if refuses {
+			if !strings.Contains(err.Error(), "["+pool+":4]") {
+				t.Errorf("the error names a file that nobody has: %v", err)
+			}
+			if lines := s.lines(); len(lines) == 0 || !strings.HasPrefix(lines[len(lines)-1], test) || s.read(pool) != before {
+				t.Errorf("something was changed: %q", lines)
+			}
 		}
-		if state := s.status(spec); state.Attention != "" {
-			t.Errorf("%s: %+v", refuses, state)
+		if files := s.files(fpmDir); files != filepath.Base(pool) {
+			t.Errorf("left: %s", files)
+		}
+		if known, err := s.hashesOf(pool + ".new"); err != nil || len(known) > 0 {
+			t.Errorf("a record is left: %q, %v", known, err)
+		}
+		if state := s.status(spec); state.Attention != "" || len(state.Drift) > 0 {
+			t.Errorf("%+v", state)
 		}
 	}
 
-	// One that is stopped stays so, and one that refuses its files goes on. Neither is a reason
-	// to call the change unfinished.
-	for name, prepare := range map[string]func(s *server, unit string){
-		"stopped":  func(s *server, unit string) { delete(s.running, unit) },
-		"refusing": func(*server, string) {},
+	// One that was left by an agent that was killed goes with the next change, or with the site.
+	s := newServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	left := poolPath(spec.User.String()) + ".new"
+	s.writeAsPanel(left, "old")
+	spec.PHP.MemoryMB = 512
+	s.apply(spec)
+	if ok, err := s.exists(left); ok || err != nil {
+		t.Errorf("still there after a change: %v", err)
+	}
+	s.writeAsPanel(left, "old")
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.exists(left); ok || err != nil {
+		t.Errorf("still there without the site: %v", err)
+	}
+}
+
+// PHP can accept a pool that nginx makes the agent take back, and may have read it by then.
+func TestARefusedPoolIsReadNoLonger(t *testing.T) {
+	const nginx = nginxProgram + " -t"
+	for name, tt := range map[string]struct {
+		prepare func(s *server, unit string)
+		reads   bool
+	}{
+		"runs": {func(*server, string) {}, true},
+		// One that is stopped stays so, and one that refuses its files goes on. Neither is a reason to
+		// call the change unfinished.
+		"stopped": {func(s *server, unit string) { delete(s.running, unit) }, false},
+		"refuses": {func(s *server, _ string) {
+			s.before = func(line string) {
+				if strings.Contains(line, nginx) {
+					s.breaks("php-fpm8.3 --test", "no")
+				}
+			}
+		}, false},
 	} {
 		s := newServer(t)
 		spec := phpSite(t, "a.test")
 		s.apply(spec)
-		prepare(s, fpmUnit(spec.User.String())+".service")
-		s.fail[php] = "no"
+		user := spec.User.String()
+		tt.prepare(s, fpmUnit(user)+".service")
+		before, loaded, earlier := s.read(poolPath(user)), "", s.before
+		s.before = func(line string) {
+			if earlier != nil {
+				earlier(line)
+			}
+			if strings.Contains(line, " reload sp-fpm-") {
+				loaded = s.read(poolPath(user))
+			}
+		}
+		s.fail[nginx] = "no"
 		s.reset()
 		spec.PHP.MemoryMB = 512
 		if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil {
 			t.Fatalf("%s: no error", name)
 		}
-		if lines := strings.Join(s.lines(), "\n"); strings.Contains(lines, "reload sp-fpm-") || strings.Contains(lines, "restart sp-fpm-") {
+		if s.read(poolPath(user)) != before || (loaded == before) != tt.reads || !tt.reads && loaded != "" {
+			t.Errorf("%s: PHP has read %q", name, loaded)
+		}
+		if lines := strings.Join(s.lines(), "\n"); strings.Contains(lines, "restart sp-fpm-") {
 			t.Errorf("%s:\n%s", name, lines)
 		}
 		if marker := s.files(unfinishedDir); marker != "" {
 			t.Errorf("%s: markers %q", name, marker)
 		}
+	}
+}
+
+// A later version can change the unit of the socket. systemd has to use the present one, also
+// after a change that was taken back.
+func TestTheReloadSocketIsThatOfItsUnit(t *testing.T) {
+	s := newServer(t)
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	path := reloadSocketPath(spec.User.String())
+	used := ""
+	s.before = func(line string) {
+		if strings.Contains(line, " restart sp-reload-") {
+			used = s.read(path)
+		}
+	}
+	present := s.read(path)
+	s.outdate(path)
+	s.apply(spec)
+	if used != present {
+		t.Errorf("after a change systemd uses\n%s", used)
+	}
+
+	s.outdate(path)
+	old := s.read(path)
+	s.fail["reload-or-restart nginx"] = "no" // after the socket was started
+	spec.Aliases = []ident.Domain{domain(t, "b.test")}
+	if _, err := s.applySite(t.Context(), spec, func(string) {}); err == nil {
+		t.Fatal("no error")
+	}
+	if s.read(path) != old || used != old {
+		t.Errorf("after a change that was taken back systemd uses\n%s", used)
 	}
 }
 
