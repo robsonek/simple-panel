@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1043,5 +1044,33 @@ func TestTheSetupWritesATypedKeyInItsProperForm(t *testing.T) {
 	}
 	if got := s.read(localKeyPath); got != key || s.mode(localKeyPath) != 0o600 {
 		t.Errorf("the file has %q, mode %v", got, s.mode(localKeyPath))
+	}
+}
+
+// closesOutput imitates a disk that only reports with the last step that it did not take a file.
+type closesOutput struct{ *server }
+
+func (r closesOutput) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	res, err := r.server.Run(ctx, c)
+	if f, ok := c.Stdout.(*os.File); ok {
+		err = errors.Join(err, f.Close()) // so that the next Close fails
+	}
+	return res, err
+}
+
+func TestNoBackupOfThePanelWithoutItsWholeDatabase(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.write(PanelDatabase, "")
+	s.write("/etc/passwd", s.read("/etc/passwd")+"simple-panel:x:990:990::/:/usr/sbin/nologin\n")
+	s.write("/etc/group", s.read("/etc/group")+"simple-panel:x:990:\n")
+	panels := func() int { return strings.Count(strings.Join(hosts(r.repos[localAddress]), " ")+" ", panelHost+" ") }
+	before := panels()
+	s.Agent.run = closesOutput{s}
+	if err := s.RunBackups(t.Context(), quiet); err == nil || !strings.Contains(err.Error(), "its database could not be copied") || panels() != before {
+		t.Errorf("%v, %d backups of the panel, %d before", err, panels(), before)
+	}
+	s.Agent.run = s
+	if err := s.RunBackups(t.Context(), quiet); err != nil || panels() != before+1 {
+		t.Errorf("on a disk that works: %v, %d backups of the panel, %d before", err, panels(), before)
 	}
 }

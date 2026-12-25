@@ -829,12 +829,12 @@ func (a *Agent) backUpPanel(ctx context.Context, r *repository) error {
 		if err != nil {
 			return err
 		}
-		defer f.Close()
 		watched, stop := a.watchSpace(ctx, r.spareFor(), backupVarDir)
 		defer stop()
 		limited, cancel := context.WithTimeout(watched, time.Hour)
 		defer cancel()
-		if err := a.copyPanelDatabase(limited, f); err != nil {
+		err = a.copyPanelDatabase(limited, f)
+		if err := cmp.Or(err, f.Close()); err != nil {
 			return fmt.Errorf("its database could not be copied: %w", spaceError(watched, err))
 		}
 	}
