@@ -67,7 +67,7 @@ type fakeLock struct {
 // fakeRestic does what restic does in the sandbox, on repositories in memory.
 type fakeRestic struct {
 	s     *server
-	repos map[string]*fakeRepo // by address
+	repos map[string]*fakeRepo // by address, and those of copies by their directory on the server
 	now   func() time.Time
 	// fail makes a command of restic fail with this output, by "COMMAND ADDRESS".
 	fail map[string]string
@@ -79,6 +79,9 @@ type fakeRestic struct {
 	unreadable map[string]bool
 	n          int
 	hostname   string // in the sandbox, of the last command
+	// progress is what a copy says on its way, and lost makes it leave the snapshot out.
+	progress string
+	lost     bool
 }
 
 func resticExit(code int, stderr string) (sysrun.Result, error) {
@@ -107,7 +110,7 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 	var rest []string
 	for j := 0; j < len(args); j++ {
 		switch arg := args[j]; {
-		case slices.Contains([]string{"-r", "--cache-dir", "-o", "--retry-lock", "--host", "--exclude", "--tag", "--max-unused", "--read-data-subset", "--archive", "--stdin-filename"}, arg):
+		case slices.Contains([]string{"-r", "--cache-dir", "-o", "--retry-lock", "--host", "--exclude", "--tag", "--max-unused", "--read-data-subset", "--archive", "--stdin-filename", "--from-repo"}, arg):
 			if arg == "--host" {
 				rest = append(rest, "host="+args[j+1])
 			}
@@ -125,8 +128,21 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 	if stderr, ok := f.fail[command+" "+address]; ok {
 		return resticExit(1, stderr)
 	}
-	repo := f.repos[address]
+	key := address
+	if address == sandboxCopy {
+		key = strings.TrimPrefix(binds[address], f.s.root)
+		if there, _ := f.s.exists(key + "/config"); !there {
+			delete(f.repos, key) // it is worth what is on the disk
+		}
+	}
+	repo := f.repos[key]
 	switch {
+	case command == "init" && address == sandboxCopy:
+		if repo != nil {
+			return resticExit(1, "Fatal: create repository at "+address+" failed: config file already exists")
+		}
+		f.repos[key] = &fakeRepo{password: env["RESTIC_PASSWORD"]}
+		return sysrun.Result{}, os.WriteFile(f.s.at(key+"/config"), nil, 0o600)
 	case command == "init":
 		if keys, _ := os.ReadDir(f.s.at(localRepository + "/keys")); address == localAddress && len(keys) > 0 {
 			return resticExit(1, "Fatal: create key in repository at "+address+" failed: repository already contains keys")
@@ -166,6 +182,26 @@ func (f *fakeRestic) run(c sysruntest.Call) (sysrun.Result, error) {
 			return sysrun.Result{Stdout: string(data)}, err
 		}
 		return sysrun.Result{Stdout: fmt.Sprintf(`{"version": 2, "id": %q}`+"\n", repo.identity())}, nil
+	case "copy":
+		source := args[slices.Index(args, "--from-repo")+1]
+		from := f.repos[source]
+		if from == nil || from.password != env["RESTIC_FROM_PASSWORD"] {
+			return resticExit(12, "Fatal: wrong password or no key found")
+		}
+		if err := os.WriteFile(f.s.at(key+"/data"), nil, 0o600); err != nil {
+			return sysrun.Result{}, err
+		}
+		if stderr, ok := f.fail["copy from "+source]; ok {
+			return resticExit(1, stderr)
+		}
+		for _, snap := range from.snapshots {
+			if snap.ID == rest[0] && !f.lost {
+				sum := sha256.Sum256([]byte("copy of " + snap.ID))
+				snap.ID = hex.EncodeToString(sum[:]) // restic gives it another one
+				repo.snapshots = append(repo.snapshots, snap)
+			}
+		}
+		return sysrun.Result{Stdout: f.progress}, nil // also if there was none
 	case "backup":
 		if f.during != nil {
 			f.during()

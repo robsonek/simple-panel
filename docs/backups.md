@@ -161,6 +161,8 @@ In the panel, open the site, then **Backups**. Choose a backup and whether you w
 
 **What changes in the site after that backup has begun, until the site is stopped at the end, is lost**, as far as it is in what you restore: new orders, registrations and uploads are neither in the backup of the present state nor in the restored site. With a large site or a slow line, that can be an hour. If that matters, disable the site under **Settings** before you restore it, and enable it again afterwards. Its visitors then get an error, and its PHP and cron jobs stop, so nothing changes any more. Only an open SSH session, an SSH key or a program that you run outside of the panel still can.
 
+When files are restored from the remote place, the whole backup of the site is first copied to the server and deleted again as soon as it is unpacked. For that time it needs room there a second time, at most as much as the files and dumps have. If there is not enough, the restore reads the remote place directly and says so: that works as well, but with many small files it takes much longer.
+
 The tab also shows how the last restore of the site went. That matters if the panel or its agent is restarted meanwhile: a restore that has begun goes on by itself, although its job has ended. One that was still waiting for a backup of the site to end does not begin any more, so start it again.
 
 If you restore the databases, all tables in them are those of the backup. A database that was deleted since then comes back, and one that is not in the backup stays as it is.

@@ -246,7 +246,8 @@ func (a *Agent) rootSQL(ctx context.Context, statements ...string) (string, erro
 // fetchDatabase imports a dump next to the present database, which stays as it is.
 func (a *Agent) fetchDatabase(ctx context.Context, r *repository, snap snapshot, of *databaseRecord, j *restoreJournal) error {
 	db := &restoredDatabase{Name: of.Name, User: of.User, Charset: of.Charset, Collation: of.Collation, Hash: of.Hash, KeepPassword: !j.Files}
-	j.Databases = append(j.Databases, db)
+	// There is one already if this is the second attempt, see fetchAll.
+	j.Databases = append(slices.DeleteFunc(j.Databases, func(other *restoredDatabase) bool { return other.Name == db.Name }), db)
 	if err := a.saveJournal(j); err != nil {
 		return err
 	}

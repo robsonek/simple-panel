@@ -202,7 +202,7 @@ needs_pebble() {
 # needs_s3 TESTS tells whether these tests have a remote repository on S3.
 needs_s3() {
 	case $1 in
-	*Backup* | *Disaster*) ;;
+	*Backup* | *Disaster* | *S3*) ;;
 	*) return 1 ;;
 	esac
 }
