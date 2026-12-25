@@ -79,6 +79,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return accounts(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
 	case "cron-run": // internal, started by the unit of a cron job
 		return cronRunCommand(min(os.Getuid(), os.Geteuid()), args[1:], stderr)
+	case "site-reload": // internal, started by the command of that name that each site has
+		return siteReloadCommand(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
 	case "audit": // internal, started by package setup
 		return audit(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stderr)
 	case "ask-agent": // internal, started by package setup
