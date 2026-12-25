@@ -167,7 +167,10 @@ func siteUser(t *testing.T, spec api.SiteSpec) syscall.Credential {
 // a cron job or an SSH session.
 func asSite(t *testing.T, spec api.SiteSpec, script string) string {
 	t.Helper()
-	cred := siteUser(t, spec)
+	return asUser(siteUser(t, spec), script)
+}
+
+func asUser(cred syscall.Credential, script string) string {
 	cmd := exec.Command("/bin/bash", "-s")
 	cmd.Stdin = strings.NewReader("exec 2>&1\n" + script)
 	cmd.Dir = "/"
@@ -1301,14 +1304,15 @@ func remains(t *testing.T, spec api.SiteSpec, uid uint32) []string {
 			left = append(left, path)
 		}
 	}
-	for _, pattern := range []string{"/etc/systemd/system/sp-cron-" + u + "-*", "/run/systemd/transient/sp-cron-" + u + "*"} {
+	for _, pattern := range []string{"/etc/systemd/system/sp-cron-" + u + "-*", "/run/systemd/transient/sp-cron-" + u + "*",
+		"/etc/systemd/system/sp-reload-" + u + "*", "/etc/systemd/system/*.wants/sp-reload-" + u + "*", "/run/sp-reload-" + u + "*"} {
 		units, err := filepath.Glob(pattern)
 		if err != nil {
 			t.Fatal(err)
 		}
 		left = append(left, units...)
 	}
-	if loaded := output(t, "/usr/bin/systemctl", "list-units", "--all", "--plain", "--no-legend", "sp-cron-"+u+"-*"); loaded != "" {
+	if loaded := output(t, "/usr/bin/systemctl", "list-units", "--all", "--plain", "--no-legend", "sp-cron-"+u+"-*", "sp-reload-"+u+"*"); loaded != "" {
 		left = append(left, loaded)
 	}
 	if load := property(t, fpmUnit(spec)+".service", "LoadState"); load != "not-found" {
