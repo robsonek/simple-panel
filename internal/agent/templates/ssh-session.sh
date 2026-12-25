@@ -43,6 +43,15 @@ enter_tmp() {
 }
 # The owner may have moved a directory to another disk and left a link, and bubblewrap mounts
 # nothing on a link. So all that follows is about where the paths really lead.
+# In the sandbox, files of root seem to belong to nobody. ssh refuses to read
+# such files in ssh_config.d, so git could not reach any server.
+# /run/lock and the sessions of PHP are open to everybody and would be shared with other sites.
+for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel /run/lock /var/lib/php/sessions \
+	/home /root /run/user /run/ssh-unix-local /run/systemd/userdb /run/systemd/machine /run/systemd/oom; do
+	dir=$(/usr/bin/readlink -f "$dir")
+	[ ! -d "$dir" ] || set -- "$@" --tmpfs "$dir"
+done
+# After the directories above, because it can lead to a place within one of them.
 tmp=$(/usr/bin/readlink -f /tmp)
 var_tmp=$(/usr/bin/readlink -f /var/tmp)
 # /tmp of the server shows the files of other sites.
@@ -52,14 +61,6 @@ else
 	set -- "$@" --tmpfs "$tmp" --tmpfs "$var_tmp"
 fi
 cd "$HOME" || cd /
-# In the sandbox, files of root seem to belong to nobody. ssh refuses to read
-# such files in ssh_config.d, so git could not reach any server.
-# /run/lock and the sessions of PHP are open to everybody and would be shared with other sites.
-for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel /run/lock /var/lib/php/sessions \
-	/home /root /run/user /run/ssh-unix-local /run/systemd/userdb /run/systemd/machine /run/systemd/oom; do
-	dir=$(/usr/bin/readlink -f "$dir")
-	[ ! -d "$dir" ] || set -- "$@" --tmpfs "$dir"
-done
 # Services of systemd that answer everybody, see sandbox.tmpl.
 for socket in /run/systemd/io.systemd.* /run/systemd/netif/io.systemd.*; do
 	[ ! -S "$socket" ] || set -- "$@" --ro-bind /dev/null "$socket"

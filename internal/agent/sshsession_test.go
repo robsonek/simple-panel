@@ -75,6 +75,10 @@ func TestSSHSessionWithLinks(t *testing.T) {
 			i += 2
 		}
 	}
+	// /home and /tmp are on the same disk here, and /tmp can be below what /home leads to.
+	if home, tmp := slices.Index(args, root+"/data/home"), slices.Index(args, root+"/data/tmp"); home > tmp {
+		t.Errorf("/home is hidden after /tmp is there: %q", args)
+	}
 	for path := range mounted {
 		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
 			t.Errorf("something is mounted on the link %s", path)
