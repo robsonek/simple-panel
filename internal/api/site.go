@@ -236,6 +236,11 @@ type PHPList struct {
 	// Extensions has the packages with extensions that are installed, by version and without the
 	// name of that: "mysql" is php8.4-mysql. It is nil if that is not known.
 	Extensions map[string][]string
+	// Outdated has the sites whose PHP runs without an extension that their version has, by
+	// version: they were not restarted since somebody has added it.
+	Outdated map[string][]string
+	// Ghostscript is on the server. ImageMagick runs it for the PDF files of visitors.
+	Ghostscript bool
 }
 
 // PHPRef names a PHP version.

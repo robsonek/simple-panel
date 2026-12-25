@@ -159,7 +159,7 @@ func TestSitesKeepRunningIfOneDoesNot(t *testing.T) {
 	s.fail["restart "+unit("a.test")] = "failed"
 	_, err = s.addsExtension(imagick)
 	wantError(t, err, rpc.CodeFailed, "b.test, c.test")
-	if err == nil || !strings.Contains(err.Error(), "were not restarted") {
+	if err == nil || !strings.Contains(err.Error(), "not restarted, because a.test did not come back") {
 		t.Errorf("%v", err)
 	}
 	if got := restarted(); !slices.Equal(got, []string{"a.test"}) {
@@ -241,12 +241,17 @@ func TestAnExtensionNeedsItsVersion(t *testing.T) {
 	}
 	refused("being removed", rpc.CodeConflict, "is being removed", imagick)
 	release()
-	s.extending.Lock()
-	refused("another one", rpc.CodeConflict, "Another extension of PHP is being added or removed", imagick)
-	if _, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), quiet); err == nil {
-		t.Error("a version is removed meanwhile")
+	// Such as a restore in a terminal, which is another process.
+	if release, err = s.acquire(t.Context(), extendingLock(phpVersion(t, "8.5").Version)); err != nil {
+		t.Fatal(err)
 	}
-	s.extending.Unlock()
+	refused("another one", rpc.CodeConflict, "Another extension of PHP 8.5 is being added or removed", phpExtension(t, "8.5", "gmp"))
+	if err := s.delete(phpSite(t, "other.test")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.removePHP(t.Context(), phpVersion(t, "8.5"), quiet)
+	wantError(t, err, rpc.CodeConflict, "An extension of PHP 8.5 is being added or removed")
+	release()
 	f.unmet = true
 	refused("cut off", rpc.CodeConflict, "Finish the installation", imagick)
 	f.unmet = false
@@ -317,9 +322,16 @@ func TestARestoreBringsTheExtensionsOfASite(t *testing.T) {
 	}
 
 	// What is not a name is not from the panel.
-	record := &siteRecord{Version: recordVersion, SiteRecord: api.SiteRecord{Spec: phpSite(t, "a.test")}, Extensions: []string{"soap; reboot"}}
-	if err := s.checkRecord(record, domain(t, "a.test")); err == nil || !strings.Contains(err.Error(), "extension") {
-		t.Errorf("%v", err)
+	record := &siteRecord{Version: recordVersion, SiteRecord: api.SiteRecord{Spec: phpSite(t, "a.test"), CronJobs: []api.CronJob{}, SSHKeys: []api.SSHKey{}}}
+	for name, good := range map[string]bool{
+		"memcached": true, "x": true, "pdo-pgsql": true, "libvirt-php": true, "phalcon5": true,
+		// For apt, a minus at the end means that the package goes.
+		"common-": false, "mysql+": false, "gd.": false, "soap; reboot": false, "-o": false, "": false, "soap\n": false, "Soap": false,
+	} {
+		record.Extensions = []string{name}
+		if err := s.checkRecord(record, domain(t, "a.test")); (err == nil) != good || err != nil && !strings.Contains(err.Error(), "extension") {
+			t.Errorf("%q: %v", name, err)
+		}
 	}
 	// A backup of a site without PHP, or without others, is as before: earlier versions read it.
 	if data, err := json.Marshal(&siteRecord{SiteRecord: record.SiteRecord}); err != nil || strings.Contains(string(data), "Extensions") {
@@ -336,4 +348,114 @@ func (f *packagesOf) installed() (names []string) {
 		}
 	}
 	return names
+}
+
+// The agent is stopped while dpkg is at work. dpkg ends, but PHP cannot be asked any more.
+func TestAStoppedAgentJudgesNoExtension(t *testing.T) {
+	for name, change := range map[string]func(*server, context.Context) error{
+		"add": func(s *server, ctx context.Context) error {
+			_, err := s.addPHPExtension(ctx, phpExtension(t, "8.3", "imagick"), quiet)
+			return err
+		},
+		"remove": func(s *server, ctx context.Context) error {
+			_, err := s.removePHPExtension(ctx, phpExtension(t, "8.3", "imagick"), quiet)
+			return err
+		},
+	} {
+		s, f, restarted := extensionServer(t)
+		ctx, stop := context.WithCancel(t.Context())
+		s.installMinimal = func(context.Context, apt.Runner, rpc.Progress, ...string) error { stop(); return nil }
+		s.removePackages = func(_ context.Context, _ apt.Runner, _ rpc.Progress, pkgs ...string) error {
+			f.did = append(f.did, "remove "+strings.Join(pkgs, " "))
+			stop()
+			return nil
+		}
+		s.hang = func(line string) bool { return strings.Contains(line, "php-fpm") } // it is killed
+		if err := change(s, ctx); !errors.Is(err, context.Canceled) || isReported(err) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if name == "add" && len(f.did) > 1 || len(restarted()) > 0 {
+			t.Errorf("%s: did %q", name, f.did)
+		}
+	}
+}
+
+// A deletion runs next to this.
+func TestASiteThatIsGoneMeanwhileIsNoFailure(t *testing.T) {
+	s, _, restarted := extensionServer(t)
+	s.before = func(line string) {
+		if !strings.Contains(line, " restart ") {
+			return
+		}
+		s.before = nil
+		if err := s.remove(specPath(domain(t, "b.test"))); err != nil {
+			t.Error(err)
+		}
+		if err := s.mark("c.test", markDelete); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := s.addsExtension(phpExtension(t, "8.3", "imagick")); err != nil {
+		t.Error(err)
+	}
+	if got := restarted(); !slices.Equal(got, []string{"a.test"}) {
+		t.Errorf("restarted %q", got)
+	}
+}
+
+// Whatever holds the lock for half an hour is not waited for with every site anew.
+func TestTheRestartsWaitOnlyOnceForTheLock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, restarted := extensionServer(t)
+		release, err := s.acquire(t.Context(), changeLock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		began := time.Now()
+		_, err = s.addsExtension(phpExtension(t, "8.3", "imagick"))
+		wantError(t, err, rpc.CodeFailed, "a.test, b.test, c.test")
+		if err == nil || !strings.Contains(err.Error(), "something else is changing this server") || time.Since(began) > operationWait+time.Minute {
+			t.Errorf("%v after %s", err, time.Since(began))
+		}
+		if got := restarted(); len(got) > 0 {
+			t.Errorf("restarted %q", got)
+		}
+	})
+}
+
+// After an interruption, some sites run without what the version has.
+func TestTheListNamesSitesWithoutAnExtension(t *testing.T) {
+	s, _, _ := extensionServer(t)
+	s.dpkg += "installed php8.3-imagick\ninstalled php8.3-soap\n"
+	unit := func(name string) string { return fpmUnit(phpSite(t, name).User.String()) + ".service" }
+	const program, imagick, soap = "r-xp /usr/sbin/php-fpm8.3", "r-xp /usr/lib/php/20230831/imagick.so", "r-xp /usr/lib/php/20230831/soap.so"
+	s.process(unit("a.test"), 201, program, imagick, soap)
+	s.process(unit("b.test"), 202, program, soap)
+	s.process(unit("c.test"), 203, program)
+	s.running[unit("c.test")], s.pids[unit("c.test")] = false, 0 // it has them once it starts
+	list := func() api.PHPList {
+		t.Helper()
+		list, err := s.listPHP(t.Context(), struct{}{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	// Somebody has turned them off for all sites.
+	if got := list(); len(got.Outdated) > 0 {
+		t.Errorf("turned off: %v", got.Outdated)
+	}
+	s.write("/etc/php/8.3/fpm/conf.d/20-imagick.ini", "extension=imagick.so")
+	s.write("/etc/php/8.3/fpm/conf.d/20-soap.ini", "extension=soap.so")
+	if got := list(); len(got.Outdated) != 1 || !slices.Equal(got.Outdated["8.3"], []string{"b.test"}) {
+		t.Errorf("%v", got.Outdated)
+	}
+	if got := list(); got.Ghostscript {
+		t.Error("there is no Ghostscript")
+	}
+	s.write("/usr/bin/gs", "")
+	if got := list(); !got.Ghostscript {
+		t.Error("Ghostscript is there")
+	}
 }

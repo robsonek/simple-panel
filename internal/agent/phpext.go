@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,6 +33,15 @@ func (a *Agent) countedExtension(h func(context.Context, api.PHPExtensionRef, rp
 		}
 		return h(ctx, ref, p)
 	}
+}
+
+// ghostscript is the program that ImageMagick runs for PDF files.
+const ghostscript = "/usr/bin/gs"
+
+// extendingLock is held while an extension of a version is added or removed, so that the version
+// stays. A restore does that as well, which is another process, see removalLock.
+func extendingLock(version ident.PHPVersion) string {
+	return "/run/simple-panel-extending-php" + version.String() + ".lock"
 }
 
 // addPHPExtension implements api.OpPHPExtensionAdd, together with countedExtension.
@@ -72,7 +84,9 @@ func (a *Agent) removePHPExtension(ctx context.Context, ref api.PHPExtensionRef,
 	}
 	gone := fmt.Sprintf("PHP %s does not have the extension %s any more", ref.Version, ref.Extension)
 	p(gone)
-	if err := a.testVersion(ctx, ref.Version.String()); err != nil {
+	if err := a.testVersion(ctx, ref.Version.String()); ctx.Err() != nil {
+		return none, ctx.Err() // that is no answer
+	} else if err != nil {
 		return none, rpc.Failed(gone+". No site was restarted, because PHP would not start again: "+complaintOr(err), err)
 	}
 	return none, a.restartVersion(ctx, ref.Version, gone, p)
@@ -94,12 +108,17 @@ func complaintOr(err error) string {
 // beginExtension makes sure that the version is there and stays, until release is called. Without it,
 // apt would bring some other package that offers what the extension needs of PHP.
 func (a *Agent) beginExtension(ctx context.Context, version ident.PHPVersion) (runner apt.Runner, release func(), err error) {
-	if !a.extending.TryLock() {
-		return nil, nil, rpc.Conflict("Another extension of PHP is being added or removed. Try again once that has ended")
+	release, err = a.acquireWithin(ctx, extendingLock(version), quietWait)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, nil, rpc.Conflict(fmt.Sprintf("Another extension of PHP %s is being added or removed. Try again once that has ended", version))
 	}
+	if err != nil {
+		return nil, nil, err
+	}
+	unlock := release
 	defer func() {
 		if err != nil {
-			a.extending.Unlock()
+			unlock()
 		}
 	}()
 	if err := a.checkInstalled(version); err != nil {
@@ -120,7 +139,7 @@ func (a *Agent) beginExtension(ctx context.Context, version ident.PHPVersion) (r
 	if runner, err = a.runnerForPHP(ctx); err != nil {
 		return nil, nil, err
 	}
-	return runner, a.extending.Unlock, nil
+	return runner, release, nil
 }
 
 // installExtension installs an extension and makes sure that PHP has it. If it does not, the
@@ -148,6 +167,9 @@ func (a *Agent) installExtension(ctx context.Context, ref api.PHPExtensionRef, p
 			return notInstalled(fmt.Sprintf("the extension %s for PHP %s", ref.Extension, ref.Version), err)
 		}
 		reason := a.extensionProblem(ctx, ref)
+		if ctx.Err() != nil {
+			return ctx.Err() // the agent is stopped, and what PHP was asked was cut off
+		}
 		if reason == "" {
 			return nil
 		}
@@ -217,16 +239,18 @@ func (a *Agent) restartVersion(ctx context.Context, version ident.PHPVersion, do
 		if err != nil {
 			return err
 		}
-		reason, stopped := a.restartWithVersion(ctx, domain, version, p)
+		outcome := a.restartWithVersion(ctx, domain, version, p)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if reason != "" {
-			left = append(left, "- "+name+": "+reason)
+		rest := sites[i+1:]
+		if outcome.busy {
+			rest = sites[i:]
+		} else if outcome.reason != "" {
+			left = append(left, "- "+name+": "+outcome.reason)
 		}
-		// It may be the extension. What runs is better than what does not come back.
-		if rest := sites[i+1:]; stopped && len(rest) > 0 {
-			left = append(left, "- "+listSites(rest)+": they were not restarted, because "+name+" did not come back")
+		if outcome.others != "" && len(rest) > 0 {
+			left = append(left, "- "+listSites(rest)+": not restarted, because "+outcome.others)
 			break
 		}
 	}
@@ -236,50 +260,120 @@ func (a *Agent) restartVersion(ctx context.Context, version ident.PHPVersion, do
 	return rpc.Failed(done+", but not every site uses it yet"+again+":\n"+strings.Join(left, "\n"), nil)
 }
 
-// restartWithVersion restarts the PHP of a site if that runs. reason is why it was not possible, and
-// stopped tells that it does not run any more. Between two sites, others can change the server.
-func (a *Agent) restartWithVersion(ctx context.Context, domain ident.Domain, version ident.PHPVersion, p rpc.Progress) (reason string, stopped bool) {
-	problem := func(err error) string {
+// restartOutcome is what has become of the restart of a site.
+type restartOutcome struct {
+	reason string // why it was not possible, "" if it was or if there was nothing to restart
+	others string // why the sites after it are to be left alone, or ""
+	busy   bool   // others is about this one as well
+}
+
+// restartWithVersion restarts the PHP of a site if that runs. Between two sites, others can change
+// the server.
+func (a *Agent) restartWithVersion(ctx context.Context, domain ident.Domain, version ident.PHPVersion, p rpc.Progress) restartOutcome {
+	problem := func(err error) restartOutcome {
 		if reported, ok := errors.AsType[*rpc.Error](err); ok {
-			return reported.Message
+			return restartOutcome{reason: reported.Message}
 		}
 		slog.Error("the PHP of a site was not restarted", "site", domain.String(), "error", err)
-		return "the reason is in the log of the agent"
+		return restartOutcome{reason: "the reason is in the log of the agent"}
 	}
 	release, err := a.acquireSaying(ctx, changeLock, operationWait, p)
 	if err != nil {
-		return "something else is changing this server", false
+		// Whoever has it for that long has it for the next site as well.
+		return restartOutcome{others: "something else is changing this server", busy: true}
 	}
 	defer release()
+	if gone, err := a.isGone(domain); err != nil {
+		return problem(err)
+	} else if gone {
+		return restartOutcome{} // since a moment ago
+	}
 	spec, uid, err := a.changingSite(ctx, domain)
 	if err != nil {
-		return problem(err), false
+		return problem(err)
 	}
 	if !runsPHP(spec) || spec.PHP.Version != version {
-		return "", false // since a moment ago
+		return restartOutcome{} // the same
 	}
 	unit := fpmUnit(spec.User.String()) + ".service"
 	states, err := a.mainProcesses(ctx, []string{unit})
 	if err != nil {
-		return problem(err), false
+		return problem(err)
 	}
 	if state := states[unit]; !state.running() || state.pid <= 0 {
-		return "", false // it has the present extensions once it starts
+		return restartOutcome{} // it has the present extensions once it starts
 	}
 	defer a.begin(domain)()
 	if err := a.testPool(ctx, spec, uid); err != nil {
-		return problem(err), false
+		return problem(err)
 	}
 	p("Restarting the PHP of " + domain.String())
 	if err := a.restartCounted(ctx, unit, restartLimit, false, func(string) {}); err != nil {
-		return problem(err), true
+		outcome := problem(err)
+		// It may be the extension. What runs is better than what does not come back.
+		outcome.others = domain.String() + " did not come back"
+		return outcome
 	}
-	return "", false
+	return restartOutcome{}
+}
+
+// isGone reports whether a site was deleted, or whether that has begun.
+func (a *Agent) isGone(domain ident.Domain) (bool, error) {
+	if kind, err := a.unfinished(domain.String()); err != nil || kind == markDelete {
+		return true, err
+	}
+	there, err := a.exists(specPath(domain))
+	return !there, err
+}
+
+// withoutExtensions returns the sites whose PHP runs without an extension of the panel that its
+// version has, by version. That is so if the restarts after an installation were cut off. It asks
+// the processes for what they have loaded: a file such as /usr/lib/php/20250925/soap.so.
+func (a *Agent) withoutExtensions(ctx context.Context, installed map[string][]string) (map[string][]string, error) {
+	outdated := map[string][]string{}
+	for name, extensions := range installed {
+		version, err := ident.ParsePHPVersion(name)
+		if err != nil {
+			continue
+		}
+		var files []string
+		for _, extension := range extensions {
+			if _, err := ident.ParsePHPExtension(extension); err != nil {
+				continue
+			}
+			// Without this, somebody has turned it off for all sites.
+			on, err := filepath.Glob(a.at("/etc/php/" + name + "/fpm/conf.d/*-" + extension + ".ini"))
+			if err != nil {
+				return nil, err
+			}
+			if len(on) > 0 {
+				files = append(files, "/"+extension+".so")
+			}
+		}
+		if len(files) == 0 {
+			continue
+		}
+		pids, err := a.processesWith(ctx, version)
+		if err != nil {
+			return nil, err
+		}
+		for _, site := range slices.Sorted(maps.Keys(pids)) {
+			mapped, err := os.ReadFile(a.at(fmt.Sprintf("/proc/%d/maps", pids[site])))
+			if err != nil {
+				continue // it has ended
+			}
+			if slices.ContainsFunc(files, func(file string) bool { return !strings.Contains(string(mapped), file) }) {
+				outdated[name] = append(outdated[name], site)
+			}
+		}
+	}
+	return outdated, nil
 }
 
 // extensionName is what an extension of a backup can be called. It can be one that somebody has added
-// besides the panel, and only stands in messages.
-var extensionName = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]{0,60}$`)
+// besides the panel, and only stands in messages. Among them is a command for apt, for which a minus at
+// the end of a name means that the package goes.
+var extensionName = regexp.MustCompile(`^[a-z0-9]([a-z0-9+.-]{0,60}[a-z0-9])?$`)
 
 // alwaysThere are extensions that come with PHPPackages, some of them only with some versions.
 var alwaysThere = []string{"igbinary", "json", "opcache", "readline"}

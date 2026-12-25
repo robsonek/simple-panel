@@ -119,8 +119,6 @@ type Agent struct {
 	updates  pendingUpdates
 	nginx    nginxAnswer
 	updating sync.Mutex // held by the operation that installs updates
-	// extending is held while an extension of PHP is added or removed, see beginExtension.
-	extending sync.Mutex
 	// packageWork is work with packages, also such that nobody waits for any more.
 	packageWork sync.WaitGroup
 	renewal     *renewal // the last one, nil before there was one; with mu

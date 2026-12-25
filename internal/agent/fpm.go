@@ -318,6 +318,12 @@ func (a *Agent) listPHP(ctx context.Context, _ struct{}, _ rpc.Progress) (api.PH
 		return list, nil
 	}
 	list.Broken, list.Extensions = brokenPHP(states), extensionsOf(states)
+	if list.Outdated, err = a.withoutExtensions(ctx, list.Extensions); err != nil {
+		slog.Warn("cannot find out which sites use the extensions of their PHP", "error", err)
+	}
+	if list.Ghostscript, err = a.exists(ghostscript); err != nil {
+		slog.Warn("cannot find out whether Ghostscript is there", "error", err)
+	}
 	return list, nil
 }
 

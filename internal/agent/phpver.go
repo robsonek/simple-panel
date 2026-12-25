@@ -274,10 +274,14 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 			return err
 		}
 		defer release()
-		if !a.extending.TryLock() {
-			return rpc.Conflict("An extension of PHP is being added or removed. Try again once that has ended")
+		extensions, err := a.acquireWithin(ctx, extendingLock(version), quietWait)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return rpc.Conflict(fmt.Sprintf("An extension of PHP %s is being added or removed. Try again once that has ended", version))
 		}
-		defer a.extending.Unlock()
+		if err != nil {
+			return err
+		}
+		defer extensions()
 		return a.removePackages(ctx, runner, p, versionPackages(version)...)
 	})
 	if reported, ok := errors.AsType[*rpc.Error](err); ok {
@@ -359,6 +363,12 @@ func extensionsOf(states map[string]string) map[string][]string {
 // sorted, whatever their files say. If the agent was killed during a change to another
 // version, the files name that one already.
 func (a *Agent) sitesRunning(ctx context.Context, version ident.PHPVersion) ([]string, error) {
+	pids, err := a.processesWith(ctx, version)
+	return slices.Sorted(maps.Keys(pids)), err
+}
+
+// processesWith returns the main process of PHP-FPM of each site that runs a version, by domain.
+func (a *Agent) processesWith(ctx context.Context, version ident.PHPVersion) (map[string]int, error) {
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return nil, err
@@ -376,7 +386,7 @@ func (a *Agent) sitesRunning(ctx context.Context, version ident.PHPVersion) ([]s
 	if err != nil {
 		return nil, err
 	}
-	var sites []string
+	sites := map[string]int{}
 	for unit, domain := range domains {
 		pid := states[unit].pid
 		if pid <= 0 {
@@ -390,10 +400,9 @@ func (a *Agent) sitesRunning(ctx context.Context, version ident.PHPVersion) ([]s
 			return nil, err
 		}
 		if program, _ = replacedPath(program); program == fpmProgram(version) {
-			sites = append(sites, domain)
+			sites[domain] = pid
 		}
 	}
-	slices.Sort(sites)
 	return sites, nil
 }
 
