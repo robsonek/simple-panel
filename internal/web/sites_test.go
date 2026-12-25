@@ -366,6 +366,37 @@ func TestAliases(t *testing.T) {
 	}
 }
 
+// Otherwise the site is stored, its job fails, and somebody has to delete it again.
+func TestTheDomainOfThePanelIsNoSite(t *testing.T) {
+	p := newServerPanel(t)
+	p.status.Panel = domain("a.example")
+	jobs := p.jobs()
+	const reason = "is the domain of the panel"
+	for field, fields := range map[string][]string{
+		"domain":  {"domain", "A.example"},
+		"aliases": {"domain", "b.example", "aliases", "c.example a.example"},
+	} {
+		if res := p.createSite(fields...); res.StatusCode != 422 || !strings.Contains(res.errorAt(field), "a.example "+reason) {
+			t.Errorf("%s: %d %s", field, res.StatusCode, res.text())
+		}
+	}
+	p.status.Panel = domain("www.b.example")
+	if res := p.createSite("domain", "b.example"); res.StatusCode != 422 || !strings.Contains(res.errorAt("www"), reason) {
+		t.Errorf("proposed alias: %d %s", res.StatusCode, res.text())
+	}
+	if p.jobs() != jobs {
+		t.Error("a refused site left a job")
+	}
+	site := p.activeSite("c.example")
+	if res := p.panel.change(p.get(sitePath(site)+"/settings"), sitePath(site)+"/settings", "aliases", "www.b.example"); res.StatusCode != 422 || !strings.Contains(res.errorAt("aliases"), reason) {
+		t.Errorf("settings: %d %s", res.StatusCode, res.text())
+	}
+	p.silent[api.OpServerStatus] = true // the agent looks again when it applies the site
+	if res := p.createSite("domain", "www.b.example"); res.StatusCode != 303 {
+		t.Errorf("without an answer: %d %s", res.StatusCode, res.text())
+	}
+}
+
 func TestTakenNamesAreAnErrorAtTheirField(t *testing.T) {
 	p := sitesPanel(t)
 	p.activeSite("a.example")

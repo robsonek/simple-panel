@@ -69,6 +69,10 @@ type ServerStatus struct {
 	// Reboot, if not nil, says that packages wait for a restart of the server.
 	Reboot *RebootNeeded
 
+	// Panel is the domain of the panel, which no site can have. It is unset if there is none, or if
+	// it is not known.
+	Panel ident.Domain `json:",omitzero"`
+
 	// Email is the address for Let's Encrypt, "" if there is none. EmailUnknown says that nobody can
 	// tell, and EmailPending that the account at Let's Encrypt may still have the previous one.
 	Email                      string

@@ -290,7 +290,7 @@ func (s *server) newSite(w http.ResponseWriter, r *http.Request) (form siteForm,
 	form.New = true
 	s.offerPHP(r.Context(), &form)
 	spec = api.SiteSpec{Enabled: true, TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt}}
-	if !form.fill(&spec) || !s.acceptTarget(r.Context(), &form, spec, nil) {
+	if !form.fill(&spec) || !s.acceptNames(r.Context(), &form, spec) || !s.acceptTarget(r.Context(), &form, spec, nil) {
 		return form, spec, false, s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}
 	// Before somebody uses up a code for it.
@@ -606,7 +606,7 @@ func (s *server) changedSite(w http.ResponseWriter, r *http.Request) (site store
 	}
 	s.offerPHP(r.Context(), &form)
 	spec = site.Spec
-	refused := !form.fill(&spec) || !s.acceptTarget(r.Context(), &form, spec, site.Spec.Proxy)
+	refused := !form.fill(&spec) || !s.acceptNames(r.Context(), &form, spec) || !s.acceptTarget(r.Context(), &form, spec, site.Spec.Proxy)
 	if !refused { // before somebody uses up a code for it
 		if err = s.Store.CheckNames(r.Context(), site.ID, spec); form.taken(err, spec) {
 			refused = true
@@ -800,6 +800,17 @@ func (s *server) deleteSite(w http.ResponseWriter, r *http.Request) error {
 		return s.renderChangedSettings(w, r, nil)
 	}
 	return s.siteJob(w, r, api.OpSiteDelete, title, site, err)
+}
+
+// acceptNames notes at the field of the form if the site is to have the domain of the panel. Without
+// an answer the form is accepted: the agent looks again when it applies the site.
+func (s *server) acceptNames(ctx context.Context, form *siteForm, spec api.SiteSpec) bool {
+	server, err := callAgent[api.ServerStatus](ctx, s, api.OpServerStatus, struct{}{})
+	if err != nil || server.Panel == (ident.Domain{}) || server.Panel != spec.Domain && !slices.Contains(spec.Aliases, server.Panel) {
+		return true
+	}
+	form.Errors[form.fieldOf(server.Panel, spec)] = server.Panel.String() + " is the domain of the panel, so no site can have it. To free it, give the panel another one. Run on the server: sudo simple-panel domain NAME"
+	return false
 }
 
 // acceptTarget asks the agent whether a site can have the target of its spec, and notes at the

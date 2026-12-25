@@ -142,7 +142,7 @@ func (o setupOptions) ask(earlier *setup.Answers, terminal func() (io.ReadWriteC
 	defer tty.Close()
 	in := bufio.NewReader(tty)
 	if askDomain {
-		if a.Domain, err = ask(in, tty, "Domain of the panel, for example panel.example.com. Leave it empty to use the address of the server.", parsePanelDomain); err != nil {
+		if a.Domain, err = ask(in, tty, "Domain of the panel, for example panel.example.com. No site can have this domain, so do not enter one that is to have a site, such as example.com. Leave it empty to use the address of the server.", parsePanelDomain); err != nil {
 			return a, err
 		}
 	}

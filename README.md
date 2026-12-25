@@ -26,7 +26,7 @@ You need:
 
 - a clean Debian 13 on a virtual or physical machine, amd64 or arm64, with at least 2 GB of memory. It does not work in a container, and the setup refuses a server on which a web server, a database or another panel already runs;
 - a login over SSH as root or with `sudo`, and your public SSH key;
-- if you have one, a domain for the panel whose DNS points to the server. Without it, the panel answers at the IP address with a certificate of its own.
+- if you have one, a domain for the panel whose DNS points to the server. It is only for the panel and can never be a site, so take a name such as `panel.example.com` and not `example.com`. Without a domain, the panel answers at the IP address with a certificate of its own.
 
 Then run this on the server:
 

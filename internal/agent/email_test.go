@@ -134,7 +134,7 @@ func TestAnAccountThatIsBeingMadeGetsTheNewEmail(t *testing.T) {
 // with the job, nor that nobody knows the address.
 func TestThePageKnowsWhetherTheEmailHasArrived(t *testing.T) {
 	s := newServer(t)
-	s.write(SetupPath, `{"Email": "old@example.com", "Finished": true}`)
+	s.write(SetupPath, `{"Domain": "panel.test", "Email": "old@example.com", "Finished": true}`)
 	s.write(letsencryptDir+"/accounts/acme-v02.api.letsencrypt.org/directory/abc/regr.json", "{}")
 	email, err := ident.ParseEmail("new@example.com")
 	if err != nil {
@@ -143,6 +143,9 @@ func TestThePageKnowsWhetherTheEmailHasArrived(t *testing.T) {
 	change := func() error {
 		_, err := s.changeEmail(t.Context(), api.TLSEmail{Email: email}, quiet)
 		return err
+	}
+	if got := s.machine(); got.Panel.String() != "panel.test" {
+		t.Errorf("the domain of the panel: %+v", got)
 	}
 	if got := s.machine(); got.EmailUnknown || got.EmailPending {
 		t.Errorf("at first: %+v", got)
