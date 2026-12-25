@@ -345,7 +345,7 @@ A snapshot in which files are missing because they could not be read is marked b
 The files `/databases/NAME.sql` have what a site has written. **Load one only as the user of its own database and never as root of MariaDB**: somebody who has broken into the site can hide statements in it that would then run with all rights. This is how the panel would do it by hand:
 
 ```sh
-mariadb --sandbox --binary-mode --skip-local-infile --user=shop --password shop </tmp/shop/databases/shop.sql
+sudo cat /tmp/shop/databases/shop.sql | mariadb --sandbox --binary-mode --skip-local-infile --user=shop --password shop
 ```
 
 As long as the server works, you can look the key up there: `sudo cat /etc/simple-panel/backup/local.key` for the backups on the server and `/etc/simple-panel/backup/remote.key` for the remote ones. They differ only on a server that has taken over an older repository.

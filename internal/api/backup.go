@@ -127,8 +127,8 @@ type BackupPlace struct {
 	KeepsAll    bool   // this server never deletes anything there
 	// AsksRetention: nothing expires there until root says for how long to keep backups.
 	AsksRetention bool
-	Site        *BackupSite
-	Failing     []BackupSite // whose last backup failed
+	Site          *BackupSite
+	Failing       []BackupSite // whose last backup failed
 }
 
 // BackupSite is how the backups of one site go.

@@ -26,6 +26,7 @@ You need:
 
 - a clean Debian 13 on a virtual or physical machine, amd64 or arm64, with at least 2 GB of memory. It does not work in a container, and the setup refuses a server on which a web server, a database or another panel already runs;
 - a login over SSH as root or with `sudo`, and your public SSH key;
+- room for the sites on the disk with `/var/www`. If that is another disk, mount it or one of its directories there: the panel does not accept a link in the place of `/var/www`;
 - if you have one, a domain for the panel whose DNS points to the server. Without it, the panel answers at the IP address with a certificate of its own.
 
 Then run this on the server:
@@ -73,6 +74,7 @@ The panel is made to be reached from the internet, without a VPN.
 - **Three locks:** a random password asked for by nginx, then your password, then a code from an authenticator app. Whatever gives lasting access or destroys something asks for a new code each time.
 - **Two processes:** the one that answers the browser has no rights on the server. It can only ask a second one, which runs as root, for an operation from a fixed list. There is no operation such as "run this command" or "write this file".
 - **Isolated sites:** each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs and SSH.
+- **No sandbox in the sandbox:** a program that builds a sandbox of its own does not work as a site, for example Chrome without `--no-sandbox` or containers without root, and neither do programs of 32 bits.
 - **Careful changes:** configuration is tested before it is used, and the previous one comes back if something fails. Upgrades leave files alone that you have changed by hand, and the panel shows them to you.
 
 What remains: somebody who takes over the web process of the panel cannot become root, but can change and delete sites. It cannot delete a backup, but the backups of a site that was deleted expire after two weeks, unless you chose another time. Only a remote place that refuses deletions helps against somebody who is root; [Backups](docs/backups.md) explains how to set one up.
