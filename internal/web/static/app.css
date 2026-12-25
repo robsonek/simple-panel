@@ -883,8 +883,12 @@ fieldset + fieldset:not([hidden]) {
 
 /* Beside what a page begins with. */
 .docs-text {
-	max-width: 46rem;
 	overflow-wrap: break-word;
+
+	/* The card is as wide as any other, but nobody reads lines of that length. */
+	> * {
+		max-width: 50rem;
+	}
 
 	> :last-child {
 		margin-bottom: 0;
@@ -941,9 +945,7 @@ fieldset + fieldset:not([hidden]) {
 }
 
 .docs-pages {
-	margin-top: 2rem;
-	padding-top: 1rem;
-	border-top: 1px solid var(--tblr-border-color);
+	margin-top: 1rem;
 
 	h2 {
 		margin: 1rem 0 0.25rem;
@@ -962,6 +964,10 @@ fieldset + fieldset:not([hidden]) {
 		font-size: 0.8125rem;
 	}
 
+	h2:first-child {
+		margin-top: 0;
+	}
+
 	a {
 		display: block;
 		padding: 0.25rem 0;
@@ -969,6 +975,7 @@ fieldset + fieldset:not([hidden]) {
 	}
 
 	a[aria-current] {
+		color: var(--tblr-link-color);
 		font-weight: 600;
 	}
 }
@@ -977,27 +984,22 @@ fieldset + fieldset:not([hidden]) {
 @media (min-width: 992px) {
 	.docs {
 		display: grid;
-		grid-template-columns: 14rem minmax(0, 1fr);
-		column-gap: 3rem;
+		grid-template-columns: 16rem minmax(0, 1fr);
+		column-gap: 1rem;
+		align-items: start;
 	}
 
 	.docs-jump {
 		display: none;
 	}
 
-	.docs-text {
+	.docs > article {
 		grid-column: 2;
 	}
 
-	.docs-pages {
+	.docs > .docs-pages {
 		grid-row: 1;
 		grid-column: 1;
 		margin-top: 0;
-		padding-top: 0;
-		border-top: 0;
-
-		h2:first-child {
-			margin-top: 0;
-		}
 	}
 }
