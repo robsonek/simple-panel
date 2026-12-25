@@ -137,16 +137,13 @@ func TestServerInstallFromRepo(t *testing.T) {
 	totp := b.createAccount(t, printed.link(t), "admin")
 	b.signIn(t, "admin", totp)
 
-	// Every page leads to the documentation of this version, but nobody learns it before the sign-in.
+	// Every page leads to the documentation, which names this version. Nobody learns it before the sign-in.
 	version := strings.TrimSpace(output(t, "/usr/bin/simple-panel", "version"))
-	tag := "v" + strings.Replace(version, "~", "-", 1)
-	if strings.Contains(version, "git") {
-		tag = "main"
-	}
-	wantPage(t, "dashboard", b.get(t, "/"), `href="https://github.com/robsonek/simple-panel/blob/`+tag+`/README.md#documentation"`)
+	wantPage(t, "dashboard", b.get(t, "/"), `href="/docs"`)
+	wantPage(t, "documentation", b.get(t, "/docs"), "For simple-panel "+version)
 	stranger := newBrowser(clientIP(2))
 	stranger.gate = b.gate
-	if page := stranger.get(t, "/login"); page.status != http.StatusOK || strings.Contains(page.body, version) || strings.Contains(page.body, "github.com") {
+	if page := stranger.get(t, "/login"); page.status != http.StatusOK || strings.Contains(page.body, version) {
 		t.Errorf("the sign-in tells the version: %d %s", page.status, page.body)
 	}
 

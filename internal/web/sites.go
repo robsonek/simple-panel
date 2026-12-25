@@ -515,8 +515,8 @@ type missingSite struct {
 
 // guides are pages of the documentation, by the preset of PHP.
 var guides = map[string]guide{
-	api.PresetWordPress: {"WordPress", "docs/wordpress-and-laravel.md#wordpress"},
-	api.PresetLaravel:   {"Laravel", "docs/wordpress-and-laravel.md#laravel"},
+	api.PresetWordPress: {"WordPress", "wordpress.md"},
+	api.PresetLaravel:   {"Laravel", "laravel.md"},
 }
 
 type guide struct{ Title, Page string }

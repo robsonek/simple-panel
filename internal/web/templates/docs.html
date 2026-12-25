@@ -1,0 +1,27 @@
+{{define "content" -}}
+{{with .Data -}}
+<div class="docs">
+  <p class="docs-jump"><a href="#docs-pages">All pages of the documentation</a></p>
+  <article class="docs-text">
+{{.Page.HTML}}  </article>
+  {{$current := .Page -}}
+  <nav class="docs-pages" id="docs-pages" aria-label="Documentation">
+    {{range .Chapters -}}
+    <h2>{{.Title}}</h2>
+    <ul>
+      {{range .Pages -}}
+      <li><a href="{{.Link}}"{{if eq .Name $current.Name}} aria-current="page"{{end}}>{{.Title}}</a>
+        {{- if and (eq .Name $current.Name) .Sections}}
+        <ul>
+          {{range .Sections}}<li><a href="#{{.Anchor}}">{{.Title}}</a></li>
+          {{end -}}
+        </ul>
+        {{- end}}</li>
+      {{end -}}
+    </ul>
+    {{end -}}
+    <p class="note">For simple-panel {{.Version}}</p>
+  </nav>
+</div>
+{{- end}}
+{{- end}}

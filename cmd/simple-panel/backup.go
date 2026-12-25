@@ -50,7 +50,7 @@ backup setup asks for what is missing, or takes it from these flags:
   --sftp USER@HOST:DIRECTORY [--sftp-port N]
   --sftp-fingerprint SHA256:...    of the host key of that server
   --recovery-key-file FILE         to use a repository that exists already
-  --append-only                    never delete anything there, see docs/backups.md;
+  --append-only                    never delete anything there, see the documentation;
                                    this stays so until you give --append-only=false
   --unlock                         remove the locks of a server that is gone
   --non-interactive                do not ask`

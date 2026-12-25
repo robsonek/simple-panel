@@ -13,6 +13,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
+	"github.com/robsonek/simple-panel/internal/docs"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -102,6 +103,7 @@ func (e *statusError) Error() string { return e.message }
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var known *statusError
 	var full *store.FullError
+	more := "" // the address of a page about it
 	switch {
 	case errors.Is(err, auth.ErrNoSession):
 		toLogin(w, r)
@@ -119,18 +121,25 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		} else {
 			text += "Free"
 		}
-		known = &statusError{http.StatusInsufficientStorage, text + " some space over SSH, for example by deleting backups that are older than 7 days: sudo simple-panel backup retention --days 7. That also counts for the remote place from the next backup on, until you set the days back. If this server has taken over the backups of a lost one, it counts for those too, so take a number that is large enough for them. More about that is in docs/backups.md, \"The disk is full\"."}
+		known = &statusError{http.StatusInsufficientStorage, text + " some space over SSH, for example by deleting backups that are older than 7 days: sudo simple-panel backup retention --days 7. That also counts for the remote place from the next backup on, until you set the days back. If this server has taken over the backups of a lost one, it counts for those too, so take a number that is large enough for them."}
+		more = "/docs/backups#the-disk-is-full"
+		if visitOf(r).session == nil {
+			more = docs.SiteDiskFull // that of the panel needs a session
+		}
 	default:
 		// Not the path: that of a setup link is secret.
 		s.Log.Error("request failed", "route", r.Pattern, "error", err)
 		known = &statusError{http.StatusInternalServerError, "The panel could not do this. The reason is in its log on the server."}
 	}
-	err = s.render(w, r, known.status, "error", http.StatusText(known.status), known.message)
+	err = s.render(w, r, known.status, "error", http.StatusText(known.status), errorPage{known.message, more})
 	if err != nil {
 		s.Log.Error("error page", "error", err)
 		http.Error(w, known.message, known.status)
 	}
 }
+
+// errorPage is the data of an error page. More is the address of a page about it, or "".
+type errorPage struct{ Text, More string }
 
 func toLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("HX-Request") != "" {

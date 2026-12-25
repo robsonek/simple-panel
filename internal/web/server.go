@@ -81,7 +81,7 @@ func newServer(d Deps) *server {
 		mux:             http.NewServeMux(),
 	}
 	s.refusals = &refusals{period: refusalPeriod, write: s.writeAudit}
-	s.pages = loadPages(s.static, documentationOf(d.Version))
+	s.pages = loadPages(s.static)
 
 	csrf := http.NewCrossOriginProtection()
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -179,6 +179,8 @@ func newServer(d Deps) *server {
 	s.handle("GET /jobs", s.jobs)
 	s.handle("GET /jobs/{id}", s.jobPage)
 	s.handle("GET /jobs/{id}/progress", s.jobProgress, automatic)
+	s.handle("GET /docs", s.docsPage)
+	s.handle("GET /docs/{name}", s.docsPage)
 	s.handle("GET /account", s.accountPage)
 	s.handle("POST /account/password", s.changePassword)
 	s.handle("POST /logout", s.logout)

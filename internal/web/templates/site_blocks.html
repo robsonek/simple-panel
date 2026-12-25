@@ -34,7 +34,7 @@
 
 {{/* The page of the documentation about this kind of site, if there is one. Argument: a store.Site. */}}
 {{define "guide" -}}
-{{with guideOf .Spec}}<p class="message mb-0"><a href="{{docs .Page}}">{{.Title}} step by step</a>, in the documentation at GitHub</p>{{end}}
+{{with guideOf .Spec}}<p class="message mb-0"><a href="{{docs .Page}}">{{.Title}} step by step</a></p>{{end}}
 {{- end}}
 
 {{/* Where a change by hand stays. Argument: the domain of the site. */}}

@@ -36,6 +36,7 @@
 {{if .SSH.Stale}}{{template "ssh-stale"}}{{end}}
 {{if .SSH.Down}}{{template "ssh-down"}}{{end}}
 {{with .NoSSH}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{with .Help}}<a class="page-help" href="{{docs .}}">Help<span class="visually-hidden"> with this page</span></a>{{end}}
 {{template "content" .}}
 </main>
 {{- else -}}
@@ -51,8 +52,7 @@
     <button type="button" data-theme-choice="light">Light</button>
     <button type="button" data-theme-choice="dark">Dark</button>
   </div>
-  {{/* The address has the version, which is nobody's business before the sign-in. */ -}}
-  {{if .Session}}<a class="footer-link" href="{{docs "README.md#documentation"}}">Documentation</a>{{end}}
+  {{if .Session}}<a class="footer-link" href="{{docs "README.md"}}">Documentation</a>{{end}}
 </footer>
 </body>
 </html>
