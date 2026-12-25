@@ -49,6 +49,7 @@ type warning struct {
 const (
 	nginxSection     = "nginx-title"
 	stateSection     = "state-title"
+	adviceSection    = "advice-title"
 	servicesSection  = "services-title"
 	updatesSection   = "updates-title"
 	automaticSection = "automatic-title"
@@ -71,6 +72,10 @@ type health struct {
 	Check        *api.SiteCheck
 	Nginx        *api.NginxCheck
 	Firewall     *api.FirewallStatus
+	Settings     *api.ServerSettings
+
+	Advice, Hidden []advice    // see adviceOf; Hidden is what somebody does not want to see
+	NotKnown       []unchecked // of Settings
 }
 
 // unchecked is what could not be checked for the same reason.
@@ -111,8 +116,12 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	if h.Sites, err = s.Store.Sites(ctx); err != nil {
 		return nil, err
 	}
+	hidden, err := s.Store.HiddenAdvice(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var all sync.WaitGroup
-	problems := make([]error, 9)
+	problems := make([]error, 10)
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[1])
 	ask(ctx, s, &all, api.OpUpdatesList, struct{}{}, &h.Updates, &problems[2])
@@ -122,8 +131,9 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	ask(ctx, s, &all, api.OpFirewallStatus, struct{}{}, &h.Firewall, &problems[6])
 	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[7])
 	ask(ctx, s, &all, api.OpNginxCheck, struct{}{}, &h.Nginx, &problems[8])
+	ask(ctx, s, &all, api.OpServerSettings, struct{}{}, &h.Settings, &problems[9])
 	all.Wait()
-	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites", "the configuration of nginx"} {
+	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites", "the configuration of nginx", "the settings of the server"} {
 		if problems[i] != nil {
 			h.cannotCheck(name, agentProblem(problems[i]))
 		}
@@ -144,6 +154,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutNginx()
 	h.aboutServices(s.now())
 	h.aboutServer()
+	h.aboutSettings(hidden)
 	h.aboutFirewall()
 	h.aboutBackups(s)
 	h.aboutCertificates(s.now())
@@ -626,6 +637,8 @@ type dashboard struct {
 	Calm   bool // nothing needs anybody, not even SSH, and everything was checked
 	Jobs   []store.Job
 	Backup time.Time // the last complete one, zero if there is none or it is not known
+
+	Advised string // how much advice there is besides the warnings, or ""
 }
 
 const shownJobs = 5
@@ -636,7 +649,12 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	view := dashboard{health: h, Calm: len(h.Warnings) == 0 && len(h.Unchecked) == 0 && h.Server != nil && !sshNeedsAttention(h.Server.SSH)}
+	for _, unknown := range h.NotKnown { // the page of the server has these in the card about them
+		for _, what := range unknown.What {
+			h.cannotCheck(what, unknown.Reason)
+		}
+	}
+	view := dashboard{health: h, Advised: h.advised(), Calm: len(h.Warnings) == 0 && len(h.Unchecked) == 0 && h.Server != nil && !sshNeedsAttention(h.Server.SSH)}
 	if view.Jobs, err = s.Store.RecentJobs(r.Context(), shownJobs); err != nil {
 		return err
 	}

@@ -24,6 +24,7 @@
       {{range .UnknownDisks}}<div><dt>Disk with {{.}}</dt><dd>Not known: it does not answer as it should</dd></div>
       {{end}}
       <div><dt>Running since</dt><dd>{{if .Started.IsZero}}Not known{{else}}{{template "time" .Started}} ({{$view.Uptime}}){{end}}</dd></div>
+      <div><dt>Time zone</dt><dd>{{with $view.Settings}}{{or .Zone "Not known"}}{{else}}Not known{{end}}. Cron jobs run by it. To change it, run on the server: <code>sudo timedatectl set-timezone Area/City &amp;&amp; sudo systemctl restart cron</code></dd></div>
     </dl>
     {{if not $view.Reboot.IsZero -}}
     <p>The server has only just started. The panel can restart it again at {{template "time" $view.Reboot}}, so that there is always time to log in over SSH.</p>
@@ -33,6 +34,55 @@
       <p>A restart takes a minute or two, in which neither the sites nor this panel can be reached. Before it begins, the panel asks for a code.</p>
       <button class="btn">Restart the server</button>
     </form>
+    {{- end}}
+  </div>
+</section>
+{{- end}}
+{{if .Settings -}}
+<section class="card form-card mb-3" aria-labelledby="advice-title">
+  <div class="card-body">
+    <h2 id="advice-title">Recommendations</h2>
+    {{if .NotKnown}}<div>{{template "unchecked" (args "Unchecked" .NotKnown)}}</div>{{end}}
+    {{if .Advice -}}
+    <p>These settings are up to you: the panel changes none of them. Log in to the server over SSH and paste the commands. To run them twice does no harm.</p>
+    <ul class="entries">
+      {{range .Advice -}}
+      <li id="advice-of-{{.Key}}">
+        <strong class="entry-title">{{.Title}}</strong>
+        <p class="multiline mb-0">{{.Why}}</p>
+        {{if .Commands}}<pre class="cron-command advice-commands" id="commands-{{.Key}}">{{.Commands}}</pre>{{end}}
+        <div class="entry-actions">
+          {{if .Commands}}<button type="button" class="btn" data-copy="commands-{{.Key}}" data-js hidden>Copy the commands</button>{{end}}
+          <form method="post" action="/server/advice/hide">
+            <input type="hidden" name="key" value="{{.Key}}">
+            <input type="hidden" name="state" value="{{.State}}">
+            <button class="btn">Hide<span class="visually-hidden">: {{.Title}}</span></button>
+          </form>
+        </div>
+      </li>
+      {{end -}}
+    </ul>
+    {{- else if not .NotKnown -}}
+    <p>{{if .Hidden}}The other settings that the panel checks are in order.{{else}}The settings that the panel checks are in order.{{end}}</p>
+    {{- end}}
+    {{with .Hidden -}}
+    <details class="hidden-advice">
+      <summary>{{len .}} hidden {{if eq (len .) 1}}recommendation{{else}}recommendations{{end}}</summary>
+      <ul class="entries">
+        {{range . -}}
+        <li id="hidden-advice-of-{{.Key}}">
+          <strong class="entry-title">{{.Title}}</strong>
+          <p class="mb-0">It comes back by itself once the panel would recommend something else.</p>
+          <div class="entry-actions">
+            <form method="post" action="/server/advice/show">
+              <input type="hidden" name="key" value="{{.Key}}">
+              <button class="btn">Show again<span class="visually-hidden">: {{.Title}}</span></button>
+            </form>
+          </div>
+        </li>
+        {{end -}}
+      </ul>
+    </details>
     {{- end}}
   </div>
 </section>

@@ -18,6 +18,7 @@ import (
 type serverPanel struct {
 	*panel
 	status   api.ServerStatus
+	settings api.ServerSettings
 	services api.ServiceList
 	updates  api.UpdatesList
 	backups  api.BackupList
@@ -38,6 +39,7 @@ func newServerPanel(t *testing.T) *serverPanel {
 		SSH: api.SSHStatus{Port: 22}, MemoryMB: 4000, FreeMB: 1000, CPUs: 2, Load: [3]float64{0.42, 0.5, 0.6}, Boot: "one", Started: hour(-100),
 		Disks: []api.Disk{{Path: "/", Used: 40 << 30, Total: 100 << 30, Percent: 41}},
 	}
+	p.settings = goodSettings()
 	for _, name := range []string{api.ServiceNginx, api.ServiceMariaDB, api.ServiceFail2ban, api.ServiceCron} {
 		p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: name}, State: api.ServiceRuns, Since: hour(-100)})
 	}
@@ -58,6 +60,8 @@ func newServerPanel(t *testing.T) *serverPanel {
 		switch op {
 		case api.OpServerStatus:
 			return p.status, nil
+		case api.OpServerSettings:
+			return p.settings, nil
 		case api.OpServiceList:
 			return p.services, nil
 		case api.OpUpdatesList:
@@ -361,6 +365,7 @@ func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 		api.OpFirewallStatus: "the firewall",
 		api.OpSiteCheck:      "the sites",
 		api.OpNginxCheck:     "the configuration of nginx",
+		api.OpServerSettings: "the settings of the server",
 	} {
 		p := newServerPanel(t)
 		p.silent[op] = true
@@ -409,7 +414,7 @@ func TestTheListOfSitesDoesNotWaitForTheDashboard(t *testing.T) {
 	p := newServerPanel(t)
 	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
 		switch op {
-		case api.OpUpdatesList, api.OpServiceList, api.OpTLSList, api.OpBackupList, api.OpFileList:
+		case api.OpUpdatesList, api.OpServiceList, api.OpTLSList, api.OpBackupList, api.OpFileList, api.OpServerSettings:
 			t.Errorf("the list of sites asks for %s", op)
 		case api.OpServerStatus:
 			return p.status, nil
