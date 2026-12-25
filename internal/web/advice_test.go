@@ -2,7 +2,6 @@ package web
 
 import (
 	"fmt"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -88,9 +87,6 @@ func TestAdviceOf(t *testing.T) {
 			}
 			if adviceTopics[a.Key] == "" {
 				t.Errorf("%s: nobody can hide the advice about %s", tt.name, a.Key)
-			}
-			if out, err := exec.Command("/bin/sh", "-n", "-c", a.Commands).CombinedOutput(); err != nil {
-				t.Errorf("%s: %v: %s", tt.name, err, out)
 			}
 		}
 		if text := strings.Join(got, ", "); text != tt.want {

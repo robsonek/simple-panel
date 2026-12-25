@@ -1,0 +1,335 @@
+//go:build vm
+
+package vm
+
+import (
+	"errors"
+	"fmt"
+	"html"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/robsonek/simple-panel/internal/api"
+)
+
+const (
+	owner    = "owner" // of the server, with sudo
+	poolFile = "/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf"
+	swapLine = "/swapfile none swap nofail 0 0"
+)
+
+// advised returns what the page of the server recommends, and its commands.
+func (b *browser) advised(t *testing.T) (keys []string, commands map[string]string) {
+	t.Helper()
+	began := time.Now()
+	page := b.get(t, "/server")
+	if took := time.Since(began); page.status != 200 || took > 4*time.Second {
+		t.Errorf("the page: %d after %s", page.status, took)
+	}
+	for _, m := range regexp.MustCompile(`id="advice-of-([a-z-]+)"`).FindAllStringSubmatch(page.body, -1) {
+		keys = append(keys, m[1])
+	}
+	commands = map[string]string{}
+	for _, m := range regexp.MustCompile(`(?s)<pre class="[^"]*" id="commands-([a-z-]+)">(.*?)</pre>`).FindAllStringSubmatch(page.body, -1) {
+		commands[m[1]] = html.UnescapeString(m[2])
+	}
+	return keys, commands
+}
+
+// wantAdvised returns the commands of each recommendation, which have to be these.
+func (b *browser) wantAdvised(t *testing.T, when string, want ...string) map[string]string {
+	t.Helper()
+	keys, commands := b.advised(t)
+	if !slices.Equal(keys, want) {
+		t.Fatalf("%s: the page recommends %q, want %q", when, keys, want)
+	}
+	return commands
+}
+
+// asOwner runs commands as somebody does who pastes them, with a umask that hides new files.
+func asOwner(t *testing.T, commands string) {
+	t.Helper()
+	cmd := exec.Command("/usr/bin/sudo", "-i", "-u", owner, "/bin/bash", "-s")
+	cmd.Stdin = strings.NewReader("umask 077\n" + commands + "\n")
+	out, err := cmd.CombinedOutput()
+	t.Logf("$ %s\n%s", commands, out)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+}
+
+// adviceFiles has all that the commands write.
+func adviceFiles(t *testing.T) string {
+	t.Helper()
+	var all strings.Builder
+	for _, path := range []string{"/etc/fstab", poolFile} {
+		data, err := os.ReadFile(path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		all.Write(data)
+	}
+	return all.String()
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// unsynchronized makes the kernel forget that something has set the clock, as after a day without it.
+func unsynchronized(t *testing.T) {
+	t.Helper()
+	tx := unix.Timex{Modes: unix.ADJ_STATUS | unix.ADJ_MAXERROR, Status: unix.STA_UNSYNC, Maxerror: 16e6} // microseconds
+	if _, err := unix.Adjtimex(&tx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEveryRecommendationCanBeFollowed(t *testing.T) {
+	needWebBase(t)
+	if _, err := os.Stat(rebootFile); err == nil {
+		// Another account: the panel keeps those from before.
+		paths, _ := filepath.Glob(devDB + "*")
+		for _, path := range paths {
+			os.Remove(path)
+		}
+		checkFollowedAdvice(t, signedInPanel(t))
+		return
+	}
+	output(t, "/usr/sbin/useradd", "--create-home", "--shell", "/bin/bash", "--groups", "sudo", owner)
+	write(t, "/etc/sudoers.d/owner", owner+" ALL=(ALL) NOPASSWD: ALL\n")
+	b := signedInPanel(t)
+	waitForClock(t)
+
+	checkSwapAdvice(t, b)
+	checkPoolAdvice(t, b)
+	checkClockAdvice(t, b)
+	checkUnknownSettings(t, b)
+	write(t, rebootFile, "")
+}
+
+func checkSwapAdvice(t *testing.T, b *browser) {
+	t.Helper()
+	// A disk without the space.
+	disk := func() (free uint64) {
+		var st syscall.Statfs_t
+		if err := syscall.Statfs("/", &st); err != nil {
+			t.Fatal(err)
+		}
+		return st.Bavail * uint64(st.Bsize)
+	}
+	output(t, "/usr/bin/fallocate", "--length", fmt.Sprint(disk()-4<<30), "/root/filler")
+	if commands := b.wantAdvised(t, "a full disk", "swap"); len(commands) > 0 {
+		t.Errorf("commands that fill the disk: %q", commands)
+	}
+	wantPage(t, "a full disk", b.get(t, "/server"), "GB left. Make room first")
+	os.Remove("/root/filler")
+
+	// What an attempt has left that was cut off, and a last line of fstab without an end.
+	output(t, "/usr/bin/truncate", "--size=100M", "/swapfile")
+	fstab, err := os.ReadFile("/etc/fstab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, "/etc/fstab", strings.TrimRight(string(fstab), "\n"))
+	commands := b.wantAdvised(t, "no swap", "swap")["swap"]
+	wantPage(t, "dashboard", b.get(t, "/"), "1 recommendation")
+
+	check := func(when string) {
+		t.Helper()
+		swaps := output(t, "/usr/sbin/swapon", "--show=NAME,SIZE", "--noheadings", "--bytes")
+		if fields := strings.Fields(swaps); len(fields) != 2 || fields[0] != "/swapfile" || fields[1] != "2147479552" {
+			t.Errorf("%s: swap %q", when, swaps)
+		}
+		now, err := os.ReadFile("/etc/fstab")
+		if err != nil || strings.Count(string(now), swapLine+"\n") != 1 || !strings.HasPrefix(string(now), strings.TrimRight(string(fstab), "\n")+"\n") {
+			t.Errorf("%s: fstab %q, %v", when, now, err)
+		}
+		if out, err := exec.Command("/usr/bin/findmnt", "--verify").CombinedOutput(); err != nil {
+			t.Errorf("%s: %v\n%s", when, err, out)
+		}
+		if info, err := os.Stat("/swapfile"); err != nil || info.Mode() != 0o600 || info.Sys().(*syscall.Stat_t).Uid != 0 {
+			t.Errorf("%s: %v, %v", when, info, err)
+		}
+	}
+	asOwner(t, commands)
+	check("once")
+	b.wantAdvised(t, "with swap")
+	before := adviceFiles(t)
+	asOwner(t, commands)
+	check("twice")
+	// Turned off, but still there. The page has no commands then, because the file has taken the space.
+	output(t, "/usr/sbin/swapoff", "/swapfile")
+	b.wantAdvised(t, "turned off", "swap")
+	asOwner(t, commands)
+	check("turned off before")
+	if after := adviceFiles(t); after != before {
+		t.Errorf("the second time has changed\n%s\nto\n%s", before, after)
+	}
+}
+
+func poolMB(t *testing.T) string {
+	t.Helper()
+	return sql(t, "SELECT @@innodb_buffer_pool_size DIV 1048576")
+}
+
+func checkPoolAdvice(t *testing.T, b *browser) {
+	t.Helper()
+	// A file of the panel, which must not win.
+	write(t, "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf", "[mariadbd]\nmax_connections = 400\ninnodb_buffer_pool_size = 64M\n")
+	output(t, "/usr/bin/systemctl", "restart", "mariadb.service")
+	sql(t, "CREATE DATABASE filler; CREATE TABLE filler.big (id INT AUTO_INCREMENT PRIMARY KEY, a LONGBLOB) ENGINE=InnoDB")
+	sql(t, "USE filler; INSERT INTO big (a) SELECT REPEAT(UUID(), 3000) FROM seq_1_to_3000")
+	within(t, time.Minute, "MariaDB counts its data", func() bool {
+		s, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Database != nil && s.Database.DataMB > 300
+	})
+	commands := b.wantAdvised(t, "much data", "buffer-pool")["buffer-pool"]
+
+	// Something needs MariaDB, such as a backup. The restart comes after that.
+	busy := exec.Command("/usr/bin/flock", "--shared", "/run/simple-panel-mariadb.lock", "/usr/bin/sleep", "6")
+	if err := busy.Start(); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	time.Sleep(time.Second)
+	asOwner(t, commands)
+	if took := time.Since(began); took < 6*time.Second {
+		t.Errorf("MariaDB was restarted after %s, while something needed it", took)
+	}
+	if err := busy.Wait(); err != nil {
+		t.Error(err)
+	}
+	if got := poolMB(t); got != "384" { // a quarter of 2 GB, in steps
+		t.Errorf("the pool has %s MB", got)
+	}
+	b.wantAdvised(t, "a larger pool")
+	before := adviceFiles(t)
+	for range 6 { // more often than systemd would start it
+		asOwner(t, commands)
+	}
+	if after := adviceFiles(t); after != before || poolMB(t) != "384" {
+		t.Errorf("the second time: %s MB, %s", poolMB(t), after)
+	}
+	if info, err := os.Stat(poolFile); err != nil || info.Mode() != 0o644 {
+		t.Errorf("%v, %v", info, err)
+	}
+
+	// Much more than the server should give away.
+	write(t, poolFile, "[mariadbd]\ninnodb_buffer_pool_size = 1300M\n")
+	output(t, "/usr/bin/systemctl", "restart", "mariadb.service")
+	commands = b.wantAdvised(t, "a large pool", "buffer-pool")["buffer-pool"]
+	asOwner(t, commands)
+	asOwner(t, commands)
+	b.wantAdvised(t, "a smaller pool")
+	if got := poolMB(t); got != "384" {
+		t.Errorf("the pool has %s MB", got)
+	}
+
+	// Its packages leave the file alone. They restart MariaDB as well, which systemd allows only so often.
+	output(t, "/usr/bin/systemctl", "reset-failed", "mariadb.service")
+	aptGet(t, "install", "--reinstall", "mariadb-server", "mariadb-common")
+	if after := adviceFiles(t); after != before || poolMB(t) != "384" {
+		t.Errorf("after an update: %s MB, %s", poolMB(t), after)
+	}
+}
+
+func checkClockAdvice(t *testing.T, b *browser) {
+	t.Helper()
+	follow := func(when string) {
+		t.Helper()
+		unsynchronized(t)
+		commands := b.wantAdvised(t, when, "clock")["clock"]
+		wantPage(t, "dashboard, "+when, b.get(t, "/"), "The clock of this server is not synchronized", `href="/server#advice-title"`)
+		asOwner(t, commands)
+		asOwner(t, commands)
+		waitForClock(t)
+		b.wantAdvised(t, "after: "+when)
+	}
+	output(t, "/usr/bin/timedatectl", "set-ntp", "false")
+	follow("turned off")
+	aptGet(t, "purge", "systemd-timesyncd")
+	output(t, "/usr/bin/systemctl", "restart", "systemd-timedated.service") // which knows of none then
+	follow("nothing sets the clock")
+	if state := property(t, "systemd-timesyncd.service", "ActiveState"); state != "active" {
+		t.Errorf("systemd-timesyncd is %s", state)
+	}
+	// Whoever has chosen another program keeps it.
+	output(t, "/usr/bin/timedatectl", "show")
+	aptGet(t, "install", "chrony")
+	output(t, "/usr/bin/systemctl", "disable", "--now", "chrony.service") // systemd-timedated does not know it yet
+	follow("chrony is turned off")
+	if state := property(t, "chrony.service", "ActiveState"); state != "active" {
+		t.Errorf("chrony is %s", state)
+	}
+}
+
+// What cannot be read is named, never in order, and does not hold up the page.
+func checkUnknownSettings(t *testing.T, b *browser) {
+	t.Helper()
+	unknown := func(when string, want ...string) {
+		t.Helper()
+		b.wantAdvised(t, when)
+		for _, path := range []string{"/server", "/"} {
+			page := b.get(t, path)
+			wantPage(t, when+", "+path, page, append(want, "could not be checked")...)
+			if strings.Contains(page.body, "checks are in order") || strings.Contains(page.body, "is in order.") {
+				t.Errorf("%s, %s: in order", when, path)
+			}
+		}
+	}
+	pid := property(t, "mariadb.service", "MainPID")
+	output(t, "/usr/bin/kill", "-STOP", pid)
+	unknown("MariaDB hangs", "the memory of MariaDB", "MariaDB did not answer in time.")
+	output(t, "/usr/bin/kill", "-CONT", pid)
+	output(t, "/usr/bin/systemctl", "stop", "mariadb.service")
+	unknown("MariaDB is stopped", "the memory of MariaDB", "It may not be running.")
+	output(t, "/usr/bin/systemctl", "start", "mariadb.service")
+	if err := os.Rename("/usr/bin/timedatectl", "/usr/bin/timedatectl.away"); err != nil {
+		t.Fatal(err)
+	}
+	unknown("no timedatectl", "whether the clock is right")
+	if err := os.Rename("/usr/bin/timedatectl.away", "/usr/bin/timedatectl"); err != nil {
+		t.Fatal(err)
+	}
+	b.wantAdvised(t, "all is back")
+}
+
+// checkFollowedAdvice runs after a restart of the server.
+func checkFollowedAdvice(t *testing.T, b *browser) {
+	t.Helper()
+	waitForClock(t)
+	b.wantAdvised(t, "after the restart")
+	wantPage(t, "after the restart", b.get(t, "/server"), "The settings that the panel checks are in order.",
+		"<dt>Time zone</dt><dd>"+strings.TrimSpace(output(t, "/usr/bin/timedatectl", "show", "--property=Timezone", "--value"))+".")
+	if swaps := output(t, "/usr/sbin/swapon", "--show=NAME", "--noheadings"); strings.TrimSpace(swaps) != "/swapfile" {
+		t.Errorf("swap %q", swaps)
+	}
+	if got := poolMB(t); got != "384" {
+		t.Errorf("the pool has %s MB", got)
+	}
+	for _, unit := range []string{"mariadb.service", "chrony.service", "nginx.service", "swapfile.swap"} {
+		if state := property(t, unit, "ActiveState"); state != "active" {
+			t.Errorf("%s is %s", unit, state)
+		}
+	}
+	if failed := strings.TrimSpace(output(t, "/usr/bin/systemctl", "--failed", "--no-legend", "--plain")); failed != "" {
+		t.Errorf("failed: %s", failed)
+	}
+}

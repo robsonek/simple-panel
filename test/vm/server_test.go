@@ -165,6 +165,11 @@ func TestServerInstallFromRepo(t *testing.T) {
 func checkServices(t *testing.T, b *browser) {
 	t.Helper()
 	wantPage(t, "server page", b.get(t, "/server"), "nginx", "MariaDB", "fail2ban", "cron", "Running since")
+	// The agent can find out all of this in its own unit. TestEveryRecommendationCanBeFollowed has the rest.
+	if s, err := call[api.ServerSettings](t, api.OpServerSettings, struct{}{}); err != nil || !s.ClockKnown || s.Database == nil || s.MemoryMB == 0 || s.SwapMB != 0 || s.FreeMB <= 0 || s.Zone == "" {
+		t.Errorf("the settings of the server: %+v, %v", s, err)
+	}
+	wantPage(t, "server page", b.get(t, "/server"), "Recommendations", "This server has no swap")
 	if log := b.does(t, "look for updates", "/server/updates/look", nil); len(log) == 0 {
 		t.Error("the search for updates says nothing")
 	}
