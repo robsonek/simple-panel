@@ -158,11 +158,58 @@ func (a *Agent) runSQL(ctx context.Context, lockWait time.Duration, statements .
 // heldBack explains an error of a statement that has waited for a lock on a database in vain.
 // Everybody was thrown out before, so what holds it has no connection. MariaDB does not tell whose
 // transaction that is, so the panel cannot end it by itself.
-func heldBack(name string, err error) error {
+//
+// Somebody is going to copy the command into a shell, and a site has chosen the ID of its
+// transaction. So the command has nothing but digits of it.
+func (a *Agent) heldBack(ctx context.Context, name string, err error) error {
 	if err == nil || !strings.Contains(err.Error(), "ERROR 1205 ") {
 		return err
 	}
-	return fmt.Errorf("something still holds a lock on the database %s, most likely a transaction that its site has prepared and left. To list those, run on the server: sudo mariadb -e \"XA RECOVER FORMAT='SQL'\". To end one, take what the column \"data\" says for ID: sudo mariadb -e \"XA ROLLBACK ID\". Then try again: %w", name, err)
+	const most = 3 // in one command
+	text := fmt.Sprintf("something still holds a lock on the database %s", name)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	out, askErr := a.runSQL(ctx, dbSetLockWait, "XA RECOVER")
+	ends, parseErr := rollbacks(out)
+	switch askErr = errors.Join(askErr, parseErr); {
+	case askErr != nil:
+		slog.Error("MariaDB does not tell which transactions were prepared", "error", askErr)
+		text += ", maybe a transaction that was prepared and left"
+	case len(ends) == 0:
+		text += ", which is no transaction that was prepared. Try again"
+	default:
+		text += fmt.Sprintf(", most likely a transaction that was prepared and left, as somebody can do who has broken into a site. MariaDB has %d of them, and does not say to which site they belong; usual applications have none. ", len(ends))
+		if len(ends) > most {
+			text += fmt.Sprintf("To end the first %d, run this on the server, and then the same again as long as there are more", most)
+		} else {
+			text += "To end all, run on the server"
+		}
+		text += ": sudo mariadb -e \"" + strings.Join(ends[:min(most, len(ends))], "; ") + "\". Then try again"
+	}
+	return fmt.Errorf("%s: %w", text, err)
+}
+
+// rollbacks returns a statement for each line of XA RECOVER that ends the transaction. Its ID has
+// two parts, of any bytes, which the client prints next to each other.
+func rollbacks(recovered string) (statements []string, err error) {
+	for line := range strings.Lines(recovered) {
+		fields := strings.SplitN(strings.TrimSuffix(line, "\n"), "\t", 4)
+		if len(fields) != 4 {
+			return nil, errors.New("XA RECOVER has another answer than expected")
+		}
+		var numbers [3]uint64 // the format, and the lengths of the parts
+		for i := range numbers {
+			if numbers[i], err = strconv.ParseUint(fields[i], 10, 32); err != nil {
+				return nil, errors.New("XA RECOVER has another answer than expected")
+			}
+		}
+		id := strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\t`, "\t", `\0`, "\x00").Replace(fields[3]) // as with --batch
+		if first := numbers[1]; first > 64 || uint64(len(id)) != first+numbers[2] {
+			return nil, errors.New("XA RECOVER has another answer than expected")
+		}
+		statements = append(statements, fmt.Sprintf("XA ROLLBACK X'%x',X'%x',%d", id[:numbers[1]], id[numbers[1]:], numbers[0]))
+	}
+	return statements, nil
 }
 
 var sqlErrorCode = regexp.MustCompile(`ERROR \d+ \(\w+\)`)
@@ -531,7 +578,7 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 		"KILL CONNECTION USER "+quoteName(user.String()),
 		"DROP DATABASE IF EXISTS "+quoteName(name),
 	); err != nil {
-		if held := heldBack(name, err); held != err {
+		if held := a.heldBack(ctx, name, err); held != err {
 			return rpc.Failed("the deletion did not finish: "+plain(held), err)
 		}
 		return err

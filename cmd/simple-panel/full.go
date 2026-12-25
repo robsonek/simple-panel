@@ -21,7 +21,7 @@ const fullPage = `<!doctype html>
 <p>Free some space over SSH. This deletes the backups on the server that are older than 7 days, and says how much room that has made. It also counts for the remote place from the next backup on, until you set the days back:</p>
 <pre>sudo simple-panel backup retention --days 7</pre>
 <p>This shows what needs the space:</p>
-<pre>sudo du -xh --max-depth=2 /var/www /var/backups /var/log /var/lib | sort -h | tail -n 20</pre>
+<pre>sudo du -xh --max-depth=1 /var/www /var/backups /var/log /var/lib/mysql /var/lib | sort -h | tail -n 20</pre>
 <p>The panel starts by itself within a minute after that. More is in docs/backups.md, "The disk is full".</p>
 </html>
 `

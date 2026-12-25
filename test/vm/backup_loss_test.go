@@ -281,7 +281,7 @@ func TestBackupOnANearlyFullDisk(t *testing.T) {
 	if n := strings.Count(restic("snapshots", "--host", "shop.test"), "shop.test  "); n < 7 {
 		t.Errorf("%d backups are left", n)
 	}
-	mustDocumented(t, "sudo du -xh --max-depth=2 /var/www /var/backups /var/log /var/lib | sort -h | tail -n 20")
+	mustDocumented(t, "sudo du -xh --max-depth=1 /var/www /var/backups /var/log /var/lib/mysql /var/lib | sort -h | tail -n 20")
 	mustDocumented(t, "sudo simple-panel site delete old.example.com --without-backup", "old.example.com", "old.test")
 	mustDocumented(t, "sudo simple-panel backup run")
 	restic("check")

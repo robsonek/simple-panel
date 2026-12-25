@@ -346,18 +346,25 @@ func checkPreparedTransaction(t *testing.T, spec api.SiteSpec, password string) 
 	t.Helper()
 	list := siteBackups(t, spec)
 	first := list.Snapshots[len(list.Snapshots)-1]
-	if out := shopClient(t, spec, "shop", password, "CREATE TABLE locked (id INT) ENGINE=InnoDB; XA START 'left'; INSERT INTO locked VALUES (1); XA END 'left'; XA PREPARE 'left';"); out != "" {
+	// Its ID would be a command in the shell of whoever copies it.
+	const id = "'$(touch /root/sp-proof)`id`'"
+	if out := shopClient(t, spec, "shop", password, "CREATE TABLE locked (id INT) ENGINE=InnoDB; XA START "+id+"; INSERT INTO locked VALUES (1); XA END "+id+"; XA PREPARE "+id+";"); out != "" {
 		t.Fatal(out)
 	}
 	out, err := simplePanel("backup", "restore", "--site", "shop.test", "--snapshot", first.ID, "--from", first.Place, "--no-safety-backup")
 	t.Logf("a restore with a prepared transaction:\n%s", out)
-	if err == nil || !strings.Contains(out, `sudo mariadb -e "XA RECOVER FORMAT='SQL'"`) {
-		t.Errorf("%v", err)
+	command := regexp.MustCompile(`sudo mariadb -e "XA ROLLBACK [^"]*"`).FindString(out)
+	if err == nil || command == "" || strings.Contains(out, "touch") {
+		t.Fatalf("%v, command %q", err, command)
 	}
-	if got := output(t, "/usr/bin/mariadb", "--batch", "--skip-column-names", "-e", "XA RECOVER FORMAT='SQL'"); !strings.HasSuffix(strings.TrimSpace(got), "'left'") {
-		t.Errorf("XA RECOVER says %q", got)
+	run := exec.Command("/bin/bash", "-s")
+	run.Stdin = strings.NewReader(command)
+	if out, err := run.CombinedOutput(); err != nil {
+		t.Errorf("%s: %v %s", command, err, out)
 	}
-	output(t, "/usr/bin/mariadb", "-e", "XA ROLLBACK 'left'")
+	if got := sql(t, "XA RECOVER"); got != "" || exists("/root/sp-proof")() {
+		t.Errorf("left: %q", got)
+	}
 	if !becomes(2*time.Minute, func() bool { state := status(t, spec); return state.Attention == "" && len(state.Drift) == 0 }) {
 		t.Errorf("the site does not come back: %+v", status(t, spec))
 	}

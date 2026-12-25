@@ -482,7 +482,7 @@ func (a *Agent) dropDefinitions(ctx context.Context, name string) error {
 		return nil
 	}
 	_, err = a.rootSQL(ctx, drops...)
-	return heldBack(name, err)
+	return a.heldBack(ctx, name, err)
 }
 
 // moveTables moves tables between databases in the given order. MariaDB does all of it or
@@ -496,7 +496,7 @@ func (a *Agent) moveTables(ctx context.Context, moves []tableMove) error {
 		parts = append(parts, quoteName(m.from)+"."+quoteName(m.table)+" TO "+quoteName(m.to)+"."+quoteName(m.as))
 	}
 	_, err := a.rootSQL(ctx, "RENAME TABLE "+strings.Join(parts, ", "))
-	return heldBack(moves[0].from, err)
+	return a.heldBack(ctx, moves[0].from, err)
 }
 
 type tableMove struct{ from, table, to, as string }
