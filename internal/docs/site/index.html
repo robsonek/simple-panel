@@ -1,8 +1,71 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="0; url=docs/">
-<title>simple-panel</title>
-<p>This is the package repository of simple-panel. How it is used is in the <a href="docs/">documentation</a>.</p>
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="A hosting control panel for Debian 13: isolated PHP sites, nginx, MariaDB, Let's Encrypt and backups, installed with one command.">
+<title>simple-panel, a hosting control panel for Debian 13</title>
+<link rel="icon" href="docs/icon.svg">
+<link rel="stylesheet" href="docs/style.css">
+</head>
+<body class="home">
+<a class="skip-link" href="#main">Skip to the content</a>
+{{template "header" .}}
+<main id="main">
+<section class="intro">
+  <div>
+    <h1>Your own server for websites, managed in the browser</h1>
+    <p>simple-panel turns a clean Debian 13 into a server for WordPress, Laravel and other PHP projects, static sites and reverse proxies. Each site is isolated from the others.</p>
+    <p><a class="button" href="docs/demo/index.html">Open the demo</a></p>
+  </div>
+  <div class="install">
+    <h2>One command installs it</h2>
+    <pre><code>curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash</code></pre>
+    <ul>
+      <li>On a clean Debian 13, amd64 or arm64, with at least 2 GB of memory.</li>
+      <li>It asks for a domain, an e-mail address and your public SSH key.</li>
+      <li>After some minutes you have the address of the panel, and a link for your account.</li>
+    </ul>
+    <p><a href="docs/installation.html">How to install it</a></p>
+  </div>
+</section>
+
+<div class="preview">
+  <iframe src="docs/demo/index.html" title="The dashboard of the panel, with made-up data" inert tabindex="-1"></iframe>
+  <a href="docs/demo/index.html"><span>Click through the demo</span></a>
+</div>
+
+<h2>What you get</h2>
+<dl class="rows">
+  <div><dt>Sites</dt><dd><p>Every site has its own user, its own PHP version and limits, and its own sandbox. Aliases, redirects, HTTP/3, a password for visitors and a switch that lets only Cloudflare connect are settings in a form.</p><p><a href="docs/sites.html">Sites</a>, <a href="docs/wordpress.html">WordPress</a> and <a href="docs/laravel.html">Laravel</a> step by step</p></dd></div>
+  <div><dt>Certificates</dt><dd><p>Once the DNS of a site leads to the server, it gets a certificate from Let's Encrypt. The panel renews it, and says what is in the way if it cannot.</p></dd></div>
+  <div><dt>Backups</dt><dd><p>Encrypted and every day, on the server and at S3 or over SFTP. You bring back a site, only its files or only its databases, or all sites on a new server.</p><p><a href="docs/recovery.html">What to do when a server is gone</a></p></dd></div>
+  <div><dt>Updates</dt><dd><p>PHP comes from Sury, nginx from nginx.org, MariaDB from mariadb.org and the rest from Debian. Security updates are installed by themselves, and none of them waits for a new version of the panel.</p></dd></div>
+  <div><dt>Everyday work</dt><dd><p>Databases, cron jobs with their last output, SSH and SFTP with keys, the logs of nginx and PHP, the firewall, and a log of who has done what.</p></dd></div>
+</dl>
+
+<h2>Made for the open internet</h2>
+<dl class="rows">
+  <div><dt>Three locks</dt><dd><p>A random password that nginx asks for, your own password, and a code from an authenticator app. What destroys something or gives lasting access asks for a new code.</p></dd></div>
+  <div><dt>Two processes</dt><dd><p>The one that answers the browser has no rights on the server. It can only ask a second one for operations from a fixed list, and "run this command" is not on it.</p></dd></div>
+  <div><dt>Still young</dt><dd><p>Many reviews and tests on real Debian machines have gone into it, but no independent security audit yet. <a href="docs/security.html">Security</a> says what is protected, and what remains.</p></dd></div>
+</dl>
+
+<h2>Before you begin</h2>
+<dl class="rows">
+  <div><dt>What you need</dt><dd><p>A clean Debian 13 on a virtual or physical machine, amd64 or arm64, with at least 2 GB of memory, and your public SSH key. <a href="docs/installation.html">Installation</a> also has the commands for root and for a server without <code>curl</code>.</p></dd></div>
+  <div><dt>What it does not do</dt><dd><p>Mail, DNS, a file manager, phpMyAdmin, and accounts for customers. Everybody who can sign in is an administrator of the whole server.</p></dd></div>
+</dl>
+</main>
+<footer><div>
+  <p>simple-panel{{with .Version}} {{.}}{{end}}, free and open source. This address is also its package repository.</p>
+  <ul>
+    <li><a href="{{.Repository}}/releases">What is new</a></li>
+    <li><a href="{{.Repository}}/issues">Report a problem</a></li>
+    <li><a href="{{.Repository}}/security/advisories/new">Report a security hole in private</a></li>
+    <li><a href="{{.Repository}}/blob/main/LICENSE">MIT license</a></li>
+  </ul>
+</div></footer>
+</body>
 </html>

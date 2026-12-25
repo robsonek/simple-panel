@@ -60,8 +60,8 @@ verify-frontend:
 deb:
 	ARCH='$(ARCH)' VERSION='$(VERSION)' OUT='$(OUT)' KEYRING='$(KEYRING)' scripts/build-deb.sh
 
-# The documentation as a site, in dist/docs unless OUT is another directory. VERSION is what it says
-# that it is about, which only a release gives.
+# The documentation as a site, with a demo of the panel, in dist/docs unless OUT is another directory.
+# VERSION is what the documentation says that it is about, which only a release gives.
 docs:
 	go run ./internal/docs/site -version '$(VERSION)' -icon internal/web/static/icon.svg '$(or $(OUT),dist/docs)'
 

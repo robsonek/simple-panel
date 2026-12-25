@@ -106,7 +106,6 @@ body {
 .main-menu a[aria-current] {
 	border-bottom-color: var(--tblr-primary);
 	color: var(--tblr-body-color);
-	font-weight: 600;
 }
 
 .header-end {
@@ -181,6 +180,10 @@ body {
 	text-decoration: none;
 }
 
+.user-menu-content > a[aria-current] {
+	color: var(--tblr-link-color);
+}
+
 .user-menu-content button[hidden] {
 	display: none;
 }
@@ -188,10 +191,6 @@ body {
 .user-menu-content > a:hover,
 .user-menu-content button:hover {
 	background: var(--tblr-bg-surface-secondary);
-}
-
-.user-menu-content > a[aria-current] {
-	font-weight: 600;
 }
 
 .menu-button {
@@ -403,7 +402,6 @@ fieldset + fieldset:not([hidden]) {
 .tabs a[aria-current] {
 	border-bottom-color: var(--tblr-primary);
 	color: var(--tblr-body-color);
-	font-weight: 600;
 }
 
 .alert .message {
@@ -885,11 +883,6 @@ fieldset + fieldset:not([hidden]) {
 .docs-text {
 	overflow-wrap: break-word;
 
-	/* The card is as wide as any other, but nobody reads lines of that length. */
-	> * {
-		max-width: 50rem;
-	}
-
 	> :last-child {
 		margin-bottom: 0;
 	}
@@ -976,7 +969,6 @@ fieldset + fieldset:not([hidden]) {
 
 	a[aria-current] {
 		color: var(--tblr-link-color);
-		font-weight: 600;
 	}
 }
 

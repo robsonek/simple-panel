@@ -52,39 +52,51 @@ func nodes(t *testing.T, page string) (all []*html.Node, ids map[string]bool) {
 	return all, ids
 }
 
-func attr(n *html.Node, name string) string {
+func attribute(n *html.Node, name string) (value string, ok bool) {
 	for _, a := range n.Attr {
 		if a.Key == name {
-			return a.Val
+			return a.Val, true
 		}
 	}
-	return ""
+	return "", false
+}
+
+func attr(n *html.Node, name string) string {
+	value, _ := attribute(n, name)
+	return value
 }
 
 // The site works from any address, also from files, and loads nothing from elsewhere.
 func TestTheSiteIsComplete(t *testing.T) {
 	files := built(t, filepath.Join(t.TempDir(), "site"), "98.76.54")
-	for _, name := range []string{"index.html", "docs/index.html", "docs/installation.html", "docs/recovery.html", "docs/style.css", "docs/icon.svg", "docs/.simple-panel-docs"} {
+	for _, name := range []string{"index.html", "docs/index.html", "docs/installation.html", "docs/recovery.html", "docs/style.css", "docs/icon.svg", "docs/.simple-panel-docs", "docs/demo/index.html", "docs/demo/app.css"} {
 		if files[name] == "" {
 			t.Errorf("there is no %s", name)
 		}
 	}
 	for name, content := range files {
+		inDemo := strings.HasPrefix(name, "docs/demo/") // package demo has more tests of it
 		if name != "index.html" && !strings.HasPrefix(name, "docs/") {
 			t.Errorf("%s is outside of docs/, where the packages are", name)
 		}
-		if strings.HasSuffix(name, ".css") && (strings.Contains(content, "url(") || strings.Contains(content, "@import")) {
+		if strings.HasSuffix(name, ".css") && !inDemo && (strings.Contains(content, "url(") || strings.Contains(content, "@import")) {
 			t.Errorf("%s loads something", name)
 		}
 		if !strings.HasSuffix(name, ".html") {
 			continue
 		}
-		if name != "index.html" && (!strings.Contains(content, "about simple-panel 98.76.54.") || !strings.Contains(content, `href="`+repository+`"`)) {
+		if name != "index.html" && !inDemo && (!strings.Contains(content, "about simple-panel 98.76.54.") || !strings.Contains(content, `href="`+repository+`"`)) {
 			t.Errorf("%s: no version, or no way to the source code", name)
 		}
 		all, _ := nodes(t, content)
 		for _, n := range all {
-			if slices.Contains([]string{"script", "iframe", "style", "object", "embed", "form"}, n.Data) && n.Type == html.ElementNode {
+			if n.Data == "iframe" && name == "index.html" {
+				if _, inert := attribute(n, "inert"); !inert || attr(n, "src") != "docs/demo/index.html" {
+					t.Errorf("%s: a frame that is not the picture of the panel: %v", name, n.Attr)
+				}
+				continue // it is there, as the links to it show
+			}
+			if slices.Contains([]string{"script", "iframe", "style", "object", "embed", "form"}, n.Data) && n.Type == html.ElementNode && !inDemo {
 				t.Errorf("%s has <%s>", name, n.Data)
 			}
 			address := attr(n, "href")
@@ -109,13 +121,37 @@ func TestTheSiteIsComplete(t *testing.T) {
 			}
 			if files[there] == "" {
 				t.Errorf("%s: there is no %s", name, address)
-			} else if _, ids := nodes(t, files[there]); inPage && !ids[anchor] {
-				t.Errorf("%s: %s leads to no heading", name, address)
+			} else if inPage {
+				if _, ids := nodes(t, files[there]); !ids[anchor] {
+					t.Errorf("%s: %s leads to no heading", name, address)
+				}
 			}
 		}
 	}
-	if !strings.Contains(files["index.html"], `content="0; url=docs/"`) {
-		t.Error("the first page does not lead to the documentation")
+	for _, want := range []string{`href="docs/index.html"`, `href="docs/demo/index.html"`, `href="docs/installation.html"`, "/install.sh | sudo bash", "simple-panel 98.76.54,"} {
+		if !strings.Contains(files["index.html"], want) {
+			t.Errorf("the home page has no %s", want)
+		}
+	}
+}
+
+// The menu is on every page, and says where one is.
+func TestTheMenuOfTheSite(t *testing.T) {
+	files := built(t, filepath.Join(t.TempDir(), "site"), "1.0.0")
+	for name, want := range map[string]string{"index.html": "page Home", "docs/index.html": "page Documentation", "docs/cron.html": "true Documentation"} {
+		all, ids := nodes(t, files[name])
+		var current []string
+		for _, n := range all {
+			if n.Data == "a" && n.Parent.Data == "nav" && attr(n, "aria-current") != "" {
+				current = append(current, attr(n, "aria-current")+" "+n.FirstChild.Data)
+			}
+			if opens := attr(n, "popovertarget"); opens != "" && !ids[opens] {
+				t.Errorf("%s: the button of the menu opens nothing", name)
+			}
+		}
+		if got := strings.Join(current, ", "); got != want {
+			t.Errorf("%s: the menu says %q, want %q", name, got, want)
+		}
 	}
 }
 

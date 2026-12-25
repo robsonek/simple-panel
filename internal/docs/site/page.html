@@ -10,12 +10,9 @@
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to the content</a>
-<header>
-  <a class="brand" href="index.html"><img src="icon.svg" alt="" width="24" height="24">simple-panel</a>
-  <a class="jump" href="#pages">All pages</a>
-  <a class="source" href="{{.Repository}}">Source code</a>
-</header>
+{{template "header" .}}
 <div class="columns">
+<p class="jump"><a href="#pages">All pages of the documentation</a></p>
 <main id="main">
 {{.Page.HTML}}</main>
 {{- $current := .Page}}
@@ -36,8 +33,8 @@
   {{end -}}
 </nav>
 </div>
-<footer>
+<footer><div>
   <p>{{with .Version}}This is about simple-panel {{.}}. The panel on your server has the pages for its own version: choose Documentation in its menu.{{else}}This is about a version of simple-panel that is not published yet.{{end}}</p>
-</footer>
+</div></footer>
 </body>
 </html>
