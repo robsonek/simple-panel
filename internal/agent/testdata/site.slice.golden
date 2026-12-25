@@ -19,3 +19,6 @@ CPUWeight=20
 SocketBindDeny=1-65535
 # As for nginx: here clouds hand out the secrets of the server to whoever asks.
 IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254/128
+# A site gets no more of the swap than this. Otherwise one that wants too much memory would fill it
+# before MemoryMax ends it, and slow all others down.
+MemorySwapMax=512M

@@ -43,14 +43,19 @@ func checkFilesAreRenewed(t *testing.T) {
 	shop, blog := phpSpec(t, "renew.test", setupPHP), phpSpec(t, "mine.test", setupPHP)
 	mustApply(t, shop)
 	mustApply(t, blog)
+	calm := phpSpec(t, "calm.test", setupPHP) // only its limit of the swap is new
+	mustApply(t, calm)
+	calmSlice := "sp-site-" + calm.User.String() + ".slice"
+	calmFile, calmSSH := "/etc/systemd/system/"+calmSlice, fmt.Sprintf("/etc/systemd/system/user-%d.slice.d/simple-panel.conf", siteUser(t, calm).Uid)
+	calmLimit := "/sys/fs/cgroup" + property(t, calmSlice, "ControlGroup") + "/memory.swap.max"
 	put(t, shop, "public/index.php", "<?php echo 'php runs';")
 	unit := func(spec api.SiteSpec) string { return "/etc/systemd/system/" + fpmUnit(spec) + ".service" }
 	want := map[string]string{}
-	for _, path := range []string{jails, nginx, unit(shop), unit(blog)} {
+	for _, path := range []string{jails, nginx, unit(shop), unit(blog), calmFile, calmSSH} {
 		want[path] = read(path)
 	}
 	started := map[string]string{}
-	for _, name := range []string{"nginx.service", "mariadb.service", "fail2ban.service", fpmUnit(shop) + ".service", fpmUnit(blog) + ".service"} {
+	for _, name := range []string{"nginx.service", "mariadb.service", "fail2ban.service", fpmUnit(shop) + ".service", fpmUnit(blog) + ".service", fpmUnit(calm) + ".service"} {
 		started[name] = property(t, name, "ActiveEnterTimestampMonotonic")
 	}
 
@@ -69,6 +74,10 @@ func checkFilesAreRenewed(t *testing.T) {
 	for _, spec := range []api.SiteSpec{shop, blog} {
 		outdate(unit(spec), `# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n`, "")
 	}
+	for _, path := range []string{calmFile, calmSSH} {
+		outdate(path, `(?s)# A site gets no more of the swap .*?\nMemorySwapMax=.*?\n`, "")
+	}
+	write(calmLimit, "max\n")
 	write(unit(blog), read(unit(blog))+"# mine\n")
 	mine := read(unit(blog))
 	if err := os.RemoveAll(records); err != nil {
@@ -77,7 +86,7 @@ func checkFilesAreRenewed(t *testing.T) {
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "restart", "simple-panel-agent.service")
 
-	for deadline := time.Now().Add(2 * time.Minute); read(jails) != want[jails] || read(unit(shop)) != want[unit(shop)] || read(nginx) != want[nginx]; time.Sleep(time.Second) {
+	for deadline := time.Now().Add(2 * time.Minute); read(jails) != want[jails] || read(unit(shop)) != want[unit(shop)] || read(calmFile) != want[calmFile] || read(calmSSH) != want[calmSSH] || read(nginx) != want[nginx]; time.Sleep(time.Second) {
 		if time.Now().After(deadline) {
 			t.Fatalf("not everything was written again:\n%s", output(t, "/usr/bin/journalctl", "-u", "simple-panel-agent", "-n", "40", "--no-pager"))
 		}
@@ -102,7 +111,7 @@ func checkFilesAreRenewed(t *testing.T) {
 		t.Errorf("the page of the site does not show it: %+v, %v", state, err)
 	}
 	// Only what needs it was restarted, and it has the new files.
-	for name, needed := range map[string]bool{"nginx.service": false, "mariadb.service": false, "fail2ban.service": true, fpmUnit(shop) + ".service": true, fpmUnit(blog) + ".service": false} {
+	for name, needed := range map[string]bool{"nginx.service": false, "mariadb.service": false, "fail2ban.service": true, fpmUnit(shop) + ".service": true, fpmUnit(blog) + ".service": false, fpmUnit(calm) + ".service": false} {
 		restarted := func() bool { return property(t, name, "ActiveEnterTimestampMonotonic") != started[name] }
 		if needed { // the file is there a moment before the restart
 			eventually(t, name+" was restarted", restarted)
@@ -110,6 +119,7 @@ func checkFilesAreRenewed(t *testing.T) {
 			t.Errorf("%s was restarted", name)
 		}
 	}
+	eventually(t, "the swap of a site is limited", func() bool { return read(calmLimit) == "536870912\n" })
 	eventually(t, "fail2ban has its jails", func() bool {
 		out := output(t, "/usr/bin/fail2ban-client", "status")
 		return strings.Contains(string(out), "simple-panel-gate") && strings.Contains(string(out), "simple-panel-login") && strings.Contains(string(out), "sshd")
@@ -155,6 +165,7 @@ func checkFilesAreRenewed(t *testing.T) {
 	checkAMistakeInNginx(t, shop)
 	mustDelete(t, shop)
 	mustDelete(t, blog)
+	mustDelete(t, calm)
 }
 
 // Root has a mistake in a file of his own. nginx goes on with what it has read, but it could not start

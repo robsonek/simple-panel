@@ -1,15 +1,19 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	_ "embed" // for the command of the sites
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -112,6 +116,55 @@ func reloadFiles(spec api.SiteSpec) (socket, service, command file) {
 		file{path: reloadCommandPath(user), data: siteReloadScript, mode: 0o755}
 }
 
+// swapLimit is what sandbox.tmpl says about the swap.
+var swapLimit = regexp.MustCompile(`# A site gets no more of the swap (?s:.*?)\nMemorySwapMax=.*\n`)
+
+// onlySwapDiffers reports whether a slice has everything on the disk that f has, but for the limit of
+// the swap. That needs no restart of what is in it.
+func (a *Agent) onlySwapDiffers(f file) bool {
+	present, err := os.ReadFile(a.at(f.path))
+	return err == nil && bytes.Equal(swapLimit.ReplaceAll(present, nil), swapLimit.ReplaceAll(f.data, nil))
+}
+
+// reloadSlice has systemd read all units again, and what runs in this slice get its limit of the swap.
+func (a *Agent) reloadSlice(ctx context.Context, slice string) error {
+	if err := a.systemctl(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	return a.limitSwap(ctx, slice)
+}
+
+// limitSwap gives a slice that runs the limit of the swap that systemd has read from its files. By
+// itself, systemd does that only once something is started in the slice. "systemctl set-property" would
+// do it as well, but leaves a file behind that counts more than ours until the next start of the server.
+func (a *Agent) limitSwap(ctx context.Context, slice string) error {
+	shown, err := a.showUnits(ctx, "Id,ActiveState,ControlGroup,MemorySwapMax", []string{slice})
+	if err != nil {
+		return err
+	}
+	unit := shown[slice]
+	group, limit := unit["ControlGroup"], unit["MemorySwapMax"]
+	if unit["ActiveState"] != "active" || group == "" || limit == "" {
+		return nil
+	}
+	if limit == "infinity" {
+		limit = "max"
+	}
+	path := a.at(filepath.Join("/sys/fs/cgroup", group, "memory.swap.max"))
+	present, err := os.ReadFile(path)
+	if err == nil && strings.TrimSpace(string(present)) != limit {
+		var f *os.File
+		if f, err = os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0); err == nil {
+			_, err = f.WriteString(limit)
+			err = errors.Join(err, f.Close())
+		}
+	}
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENODEV) {
+		return nil // the slice has just ended, or the kernel has no such limit
+	}
+	return err
+}
+
 // poolTestTimeout is needed because the site user can stop the test with a
 // signal. Replaced by tests.
 var poolTestTimeout = time.Minute
@@ -174,17 +227,18 @@ func (a *Agent) runPoolTest(ctx context.Context, version ident.PHPVersion, pool 
 	return err
 }
 
-// fpmChanges says which files of a PHP site changed since its services read them.
+// fpmChanges says which files of a PHP site changed since its services read them. swap is about the
+// slice, if nothing else has changed in it; otherwise that counts as a change of the service.
 type fpmChanges struct {
-	pool, service, socket bool
-	reload, reloadSocket  bool // the units of site-reload
+	pool, service, socket, swap bool
+	reload, reloadSocket        bool // the units of site-reload
 }
 
 // startFPM makes the PHP-FPM service of a site run with its present files.
 func (a *Agent) startFPM(ctx context.Context, user string, changed fpmChanges) error {
 	service, socket := fpmUnit(user)+".service", fpmUnit(user)+".socket"
-	if changed.service || changed.socket || changed.reload || changed.reloadSocket {
-		if err := a.systemctl(ctx, "daemon-reload"); err != nil {
+	if changed.service || changed.socket || changed.swap || changed.reload || changed.reloadSocket {
+		if err := a.reloadSlice(ctx, sliceName(user)); err != nil {
 			return err
 		}
 	}

@@ -61,6 +61,7 @@ var mayReplace = map[string]string{
 	"agent.putBackFiles: writes":     "the directory that a site had before a restore",
 	"agent.hardenKernel: writes":     "the running kernel, in /proc/sys",
 	"agent.reserve: writes":          "the running kernel, in /proc/sys",
+	"agent.limitSwap: writes":        "the running kernel, in /sys/fs/cgroup: what systemd has read from its files",
 	"agent.sayUpdates: writes":       "a log",
 	"agent.writeDefinitions: writes": "a copy during a restore",
 	"setup.ensure: writes":           "calls wrote",

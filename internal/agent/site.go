@@ -511,8 +511,12 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	user := spec.User.String()
 	php := runsPHP(spec)
 	changes := fpmChanges{
-		pool: c.changed(poolPath(user)), service: c.changed(servicePath(user), slicePath(user)), socket: c.changed(socketPath(user)),
+		pool: c.changed(poolPath(user)), service: c.changed(servicePath(user)), socket: c.changed(socketPath(user)),
 		reload: c.changed(reloadServicePath(user)), reloadSocket: c.changed(reloadSocketPath(user)),
+	}
+	if c.changed(slicePath(user)) {
+		changes.swap = a.onlySwapDiffers(sliceFile(spec.Domain, user))
+		changes.service = changes.service || !changes.swap
 	}
 	startPHP := func() error {
 		if !php {

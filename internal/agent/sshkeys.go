@@ -862,7 +862,7 @@ func (a *Agent) ensureSSHLimits(ctx context.Context, uid int) error {
 		if err := a.ensureLink(filepath.Join(unitDir, userManagerUnit(uid)), "/dev/null"); err != nil {
 			return err
 		}
-		return a.systemctl(ctx, "daemon-reload")
+		return a.reloadSlice(ctx, userSlice(uid)) // also for sessions that are open
 	})
 }
 
