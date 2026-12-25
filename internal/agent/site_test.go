@@ -1037,7 +1037,7 @@ func TestNameThatNginxKnowsTwiceIsAnError(t *testing.T) {
 	spec.Aliases = []ident.Domain{domain(t, "b.test")}
 	_, err := s.applySite(t.Context(), spec, func(string) {})
 	var reported *rpc.Error
-	if !errors.As(err, &reported) || !strings.Contains(reported.Message, s.warning) {
+	if !errors.As(err, &reported) || !strings.Contains(reported.Message, `conflicting server name "b.test"`) {
 		t.Errorf("error = %v", err)
 	}
 	if !maps.Equal(before, s.snapshot()) {

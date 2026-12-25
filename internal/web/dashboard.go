@@ -185,8 +185,8 @@ func (h *health) aboutNginx() {
 	case h.Nginx.Unknown != "":
 		h.cannotCheck("the configuration of nginx", h.Nginx.Unknown)
 	case h.Nginx.Problem != "":
-		h.warn(warning{Kind: "danger", Path: "/server", Section: nginxSection, Title: "nginx cannot start again: there is a mistake in its files",
-			Text:    "nginx says: " + sentenceEnd(h.Nginx.Problem) + "\nThe nginx that runs goes on with what it has read before. But after the next start of the server, nobody would reach any site or this panel. Correct the file on the server, and then run:",
+		h.warn(warning{Kind: "danger", Path: "/server", Section: nginxSection, Title: "nginx cannot start again with its present files",
+			Text:    "nginx says: " + sentenceEnd(strings.TrimPrefix(h.Nginx.Problem, "nginx: [emerg] ")) + "\nThe nginx that runs goes on with what it has read before. But after the next start of the server, nobody would reach any site or this panel. Correct that file, or whatever it names, on the server. Then run this, which also shows all that nginx says:",
 			Command: "sudo simple-panel nginx reload"})
 	}
 }

@@ -305,6 +305,9 @@ func TestARefusedReloadIsNoticed(t *testing.T) {
 		if told != strings.HasPrefix(tt.says, "Whether") {
 			t.Errorf("%s: a job says that it is not known: %v", name, told)
 		}
+		if err != nil && strings.Contains(err.Error(), "$args") { // only root sees a value
+			t.Errorf("%s: the job says %v", name, err)
+		}
 		if (err != nil) != (tt.refused != "") || strings.Contains(s.read(vhostPath(spec.Domain)), "b.test") != (tt.refused == "") {
 			t.Errorf("%s: a change of a site: %v", name, err)
 		}
@@ -559,7 +562,7 @@ func TestRebootServer(t *testing.T) {
 			s.shown[sshService], s.shown["keys.service"] = "Requires=sysinit.target -.mount keys.service\n", "LoadState=masked\n"
 		}, rpc.CodeConflict, "sudo systemctl unmask keys.service"},
 		"systemd is silent":  {"one", func(s *sshServer) { s.fail["list-dependencies"] = "Connection timed out" }, rpc.CodeFailed, "whether you could log in"},
-		"nginx is broken":    {"one", func(s *sshServer) { s.fail[nginxProgram+" -t"] = "unknown directive" }, rpc.CodeFailed, "unknown directive"},
+		"nginx is broken":    {"one", func(s *sshServer) { s.fail[nginxProgram+" -t"] = "nginx: [emerg] unknown directive" }, rpc.CodeFailed, "unknown directive"},
 		"systemd refuses it": {"one", func(s *sshServer) { s.fail[reboot] = "Operation inhibited" }, rpc.CodeFailed, "Operation inhibited"},
 	} {
 		t.Run(name, func(t *testing.T) {

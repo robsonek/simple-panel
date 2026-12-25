@@ -3,6 +3,9 @@
 package vm
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -100,8 +103,11 @@ func checkFilesAreRenewed(t *testing.T) {
 	}
 	// Only what needs it was restarted, and it has the new files.
 	for name, needed := range map[string]bool{"nginx.service": false, "mariadb.service": false, "fail2ban.service": true, fpmUnit(shop) + ".service": true, fpmUnit(blog) + ".service": false} {
-		if restarted := property(t, name, "ActiveEnterTimestampMonotonic") != started[name]; restarted != needed {
-			t.Errorf("%s was restarted: %v", name, restarted)
+		restarted := func() bool { return property(t, name, "ActiveEnterTimestampMonotonic") != started[name] }
+		if needed { // the file is there a moment before the restart
+			eventually(t, name+" was restarted", restarted)
+		} else if restarted() {
+			t.Errorf("%s was restarted", name)
 		}
 	}
 	eventually(t, "fail2ban has its jails", func() bool {
@@ -185,11 +191,13 @@ func checkAMistakeInNginx(t *testing.T, spec api.SiteSpec) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// As before there were records: then nginx.conf and this one count as written by the panel.
-	if err := os.WriteFile(dropIn, append(slices.Clone(right), "# of an earlier version\n"...), 0o644); err != nil {
+	// As the previous version has written and recorded it.
+	earlier := append(slices.Clone(right), "# of an earlier version\n"...)
+	if err := os.WriteFile(dropIn, earlier, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.RemoveAll("/var/lib/simple-panel/written"); err != nil {
+	name := sha256.Sum256([]byte(dropIn))
+	if err := os.WriteFile("/var/lib/simple-panel/written/"+hex.EncodeToString(name[:16]), fmt.Appendf(nil, "%x\n", sha256.Sum256(earlier)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	installDeb(t, newDeb)
