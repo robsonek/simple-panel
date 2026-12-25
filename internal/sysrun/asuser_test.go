@@ -146,6 +146,36 @@ func TestSiteFSDoesNotTrustTheChild(t *testing.T) {
 	}
 }
 
+func TestSiteFSReadsSeveralFiles(t *testing.T) {
+	answer := ""
+	fake := &sysruntest.Fake{Handle: func(sysruntest.Call) (sysrun.Result, error) { return sysrun.Result{Stdout: answer}, nil }}
+	s := newSiteFS(t, fake)
+	answer = "3\na\nb-\n0\n"
+	got, err := s.ReadTails(t.Context(), "d", []string{"x", "y", "z"}, 5)
+	if err != nil || len(got) != 3 || string(got[0]) != "a\nb" || got[1] != nil || got[2] == nil || len(got[2]) != 0 {
+		t.Errorf("%q, %v", got, err)
+	}
+	if want := []string{"fsop", "read-tails", siteDir, "d", "5", "x", "y", "z"}; !slices.Equal(fake.Calls()[0].Args, want) {
+		t.Errorf("%q, want %q", fake.Calls()[0].Args, want)
+	}
+	// The child belongs to the site.
+	for _, answer = range []string{"", "3\nabc", "3\nabc-\n", "6\nabcdef-\n-\n", "-1\n-\n-\n", "9\nabc", "-\n-\n-\n-\n", "x\n-\n-\n", strings.Repeat("-\n", 1000)} {
+		if got, err := s.ReadTails(t.Context(), "d", []string{"x", "y", "z"}, 5); err == nil {
+			t.Errorf("%.20q was understood: %q", answer, got)
+		}
+	}
+	n := len(fake.Calls())
+	if _, err := s.ReadTails(t.Context(), "../d", []string{"x"}, 5); err == nil {
+		t.Error("a directory outside")
+	}
+	if _, err := s.ReadTails(t.Context(), "d", []string{"x"}, -1); err == nil {
+		t.Error("a negative limit")
+	}
+	if len(fake.Calls()) != n {
+		t.Error("something was started")
+	}
+}
+
 func TestSiteFSLimitsTheChildInTime(t *testing.T) {
 	r := runnerFunc(func(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
 		deadline, ok := ctx.Deadline()
