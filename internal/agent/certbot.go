@@ -278,11 +278,14 @@ func (a *Agent) acmeServer() (string, error) {
 //go:embed templates/cert-renewed.sh
 var renewalHookScript []byte
 
+func hookFile() file { return file{path: renewalHook, data: renewalHookScript, mode: 0o755} }
+
 // ensureRenewalHook has certbot call the panel after a renewal. The package does
 // not ship the file, because sites outlive the panel.
-func (a *Agent) ensureRenewalHook() error {
-	hook := file{path: renewalHook, data: renewalHookScript, mode: 0o755}
-	if wrong, err := a.check(hook); err != nil || wrong == "" {
+func (a *Agent) ensureRenewalHook(ctx context.Context) error {
+	hook := hookFile()
+	// What somebody has changed stays: the loop also finds what certbot has renewed.
+	if due, err := a.mustWrite(gently(ctx), &hook); err != nil || !due {
 		return err
 	}
 	if err := os.MkdirAll(a.at(filepath.Dir(renewalHook)), 0o755); err != nil {
@@ -306,12 +309,12 @@ func (a *Agent) runCertbot(ctx context.Context, domain ident.Domain, names []str
 	} else if locked {
 		return busy
 	}
-	if err := errors.Join(a.removeHalfLineage(domain), a.ensureRenewalHook()); err != nil {
+	if err := errors.Join(a.removeHalfLineage(domain), a.ensureRenewalHook(ctx)); err != nil {
 		return err
 	}
 	args := []string{"certonly", "--non-interactive", "--agree-tos"}
 	if email != "" {
-		args = append(args, "--email", email)
+		args = append(args, "--email="+email) // in one word, whatever it begins with
 	} else {
 		args = append(args, "--register-unsafely-without-email")
 	}
@@ -409,7 +412,7 @@ func explainOutput(output string) string {
 	case has("Cannot issue for", "forbidden by policy", "policy forbids", "rejectedIdentifier", "will not issue certificates for"):
 		return "Let's Encrypt does not issue certificates for these names."
 	case has("contact email", "invalidContact", "is not a valid e-mail address", "invalid email"):
-		return "Let's Encrypt does not accept the e-mail address that was given to the setup."
+		return "Let's Encrypt does not accept the e-mail address of the panel. The page Server can change it."
 	case has("Max retries exceeded", "Connection refused", "Name or service not known", "Temporary failure in name resolution", "NewConnectionError", "Read timed out"):
 		return "This server cannot reach Let's Encrypt."
 	case has("internal error", "down for maintenance", "serverInternal"):

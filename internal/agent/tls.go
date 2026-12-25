@@ -173,16 +173,16 @@ func (a *Agent) vhostWith(spec api.SiteSpec, use certificateUse) (file, error) {
 	if slices.ContainsFunc(certificateUses(spec.Domain), func(use certificateUse) bool {
 		return bytes.Equal(vhostFile(spec, use).data, present)
 	}) {
-		return f, nil
+		// Also if it is so by hand: there is nothing in it that would be lost.
+		return f, a.recordWritten(f.path, present)
 	}
-	f.data = certificateLine.ReplaceAllFunc(present, func(line []byte) []byte {
+	return a.derived(f, certificateLine.ReplaceAllFunc(present, func(line []byte) []byte {
 		m := certificateLine.FindSubmatch(line)
 		if !slices.Contains(sitePaths(spec.Domain), string(m[2])) {
 			return line
 		}
 		return slices.Concat(m[1], []byte(use.path), m[3])
-	})
-	return f, nil
+	}))
 }
 
 // sitePaths are the certificates that a site can have.
@@ -217,7 +217,7 @@ func (a *Agent) foreignCertificate(domain ident.Domain) string {
 // changeNginx writes files that nginx reads. Either it uses them, or the previous
 // ones come back.
 func (a *Agent) changeNginx(ctx context.Context, marker string, files ...file) error {
-	c, err := a.newChange(marker, files...)
+	c, err := a.newChange(ctx, marker, files...)
 	if err != nil || !c.pending() {
 		return err
 	}
@@ -575,17 +575,17 @@ func (a *Agent) order(ctx context.Context, c certified, when occasion, p rpc.Pro
 		return false, "", err
 	}
 	if until := blockedUntil(r.recent(a.now()), maxFailures); !until.IsZero() {
-		return false, fmt.Sprintf("%d orders have failed within an hour. The next one is possible at %s. The last one: %s", maxFailures, until.UTC().Format("15:04 UTC"), r.Error), nil
+		return false, fmt.Sprintf("%d orders have failed within an hour. The next one is possible at %s. The last one: %s", maxFailures, until.UTC().Format("2 Jan 2006, 15:04 UTC"), r.Error), nil
 	}
 	all, err := a.serverAttempts()
 	if err != nil {
 		return false, "", err
 	}
 	if until := blockedUntil(all, maxServerFailures); !until.IsZero() {
-		return false, fmt.Sprintf("%d orders of this server have failed within an hour. The next one is possible at %s.", maxServerFailures, until.UTC().Format("15:04 UTC")), nil
+		return false, fmt.Sprintf("%d orders of this server have failed within an hour. The next one is possible at %s.", maxServerFailures, until.UTC().Format("2 Jan 2006, 15:04 UTC")), nil
 	}
 	if until := r.nextByItself(a.now()); when == byItself && !until.IsZero() {
-		return false, "The last order failed. The next one is at " + until.UTC().Format("15:04 UTC") + ".", nil
+		return false, "The last order failed. The next one is at " + until.UTC().Format("2 Jan 2006, 15:04 UTC") + ".", nil
 	}
 
 	setup, err := a.panelSetup()

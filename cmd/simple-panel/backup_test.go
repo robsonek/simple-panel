@@ -14,6 +14,7 @@ import (
 	"time"
 
 	operations "github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -208,5 +209,30 @@ func TestBackupSetupAsksBeforeItDecides(t *testing.T) {
 	}
 	if _, _, err = connect("", true, operations.ErrOtherRecoveryKey); err == nil || !strings.Contains(err.Error(), "--recovery-key-file") {
 		t.Errorf("another key in a script: %v", err)
+	}
+}
+
+// A script of a package can hang for ever. Whoever waits for the restore must hear first why it has
+// failed.
+func TestTheReasonComesBeforeTheWait(t *testing.T) {
+	failed := rpc.Failed("cannot install PHP 8.5", nil)
+	for name, tt := range map[string]struct {
+		err   error
+		waits bool
+		want  string
+	}{
+		"failed, and dpkg is at work": {failed, true, "The restore has failed: cannot install PHP 8.5\nWaiting for dpkg\n"},
+		"failed":                      {failed, false, ""},
+		"done":                        {nil, true, "Waiting for dpkg\n"},
+	} {
+		var out bytes.Buffer
+		err := endRestore(&out, tt.err, func(p rpc.Progress) {
+			if tt.waits {
+				p("Waiting for dpkg")
+			}
+		})
+		if err != tt.err || out.String() != tt.want {
+			t.Errorf("%s: %v, printed %q", name, err, out.String())
+		}
 	}
 }

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/netip"
 	"slices"
@@ -12,8 +13,8 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/rpc"
-	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // These tests are about who may do something to a site while it is restored, and about
@@ -129,7 +130,7 @@ func TestTwoSitesAreSettledAtOnce(t *testing.T) {
 		s.apply(other)
 		before = siteContent(t, s, m)
 		before = strings.Replace(before, "/var/www/a.test/public/index.html: one", "/var/www/a.test/public/index.html: two", 1)
-		if err := s.beginJournal(t.Context(), &restoreJournal{Site: other.Domain, Phase: phaseReplacing}, nil, nil); err != nil {
+		if err := s.beginJournal(t.Context(), &restoreJournal{Site: other.Domain, Phase: phaseReplacing}, nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		second := make(chan error, 1)
@@ -177,7 +178,7 @@ func TestNoCertificateForASiteThatIsRestored(t *testing.T) {
 	spec := phpSite(t, "a.test")
 	spec.TLS.Mode = api.TLSLetsEncrypt
 	s.apply(spec)
-	if err := s.beginJournal(t.Context(), &restoreJournal{Site: spec.Domain, Phase: phaseReplacing}, nil, nil); err != nil {
+	if err := s.beginJournal(t.Context(), &restoreJournal{Site: spec.Domain, Phase: phaseReplacing}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := s.snapshot()
@@ -227,7 +228,7 @@ func TestNothingElseChangesWhilePHPIsRemoved(t *testing.T) {
 	s := newServer(t)
 	fakePackages(s)
 	alone := false
-	s.removePackages = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error {
+	s.removePackages = func(context.Context, apt.Runner, rpc.Progress, ...string) error {
 		release, err := s.acquireWithin(t.Context(), changeLock, time.Millisecond)
 		if alone = err != nil; !alone {
 			release()
@@ -374,14 +375,13 @@ func TestTheLastRestoreIsKnown(t *testing.T) {
 func aptIsBusy(s *server) (began chan struct{}) {
 	began = make(chan struct{}, 1)
 	s.dpkg = "installed php8.5-fpm\n"
-	s.fail["/usr/bin/apt-get"], s.failOnce = "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1 (unattended-upgr)\n", true
-	s.before = func(line string) {
-		if strings.HasPrefix(line, "/usr/bin/apt-get") {
-			select {
-			case began <- struct{}{}:
-			default:
-			}
+	attempts := 0
+	s.removePackages = func(context.Context, apt.Runner, rpc.Progress, ...string) error {
+		if attempts++; attempts > 1 {
+			return nil
 		}
+		began <- struct{}{}
+		return fmt.Errorf("remove php8.5-fpm: %w", apt.ErrLocked)
 	}
 	return began
 }
@@ -581,4 +581,22 @@ func TestARefusedBackupIsShown(t *testing.T) {
 	if site := s.backups(t, "a.test").Places[0].Site; site == nil || site.Error != "" {
 		t.Errorf("after a backup: %+v", site)
 	}
+}
+
+// The beginning of a restore can wait for long, like its other steps, and says so.
+func TestTheBeginningOfARestoreSaysThatItWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newServer(t)
+		release, err := s.acquire(t.Context(), changeLock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.AfterFunc(time.Minute, release)
+		said := ""
+		j := &restoreJournal{Site: domain(t, "a.test"), Phase: phasePreparing}
+		s.write(restoreDir+"/.placeholder", "")
+		if err := s.beginJournal(t.Context(), j, nil, nil, func(m string) { said += m }); err != nil || !strings.Contains(said, "Waiting until something else") {
+			t.Errorf("%v, said %q", err, said)
+		}
+	})
 }

@@ -46,14 +46,83 @@
 		}
 	});
 
-	// All pages show UTC, like the logs and the messages of jobs. Pointing at a time shows it in
-	// the time zone of the browser.
+	// The server writes all times in UTC. The pages show them in the time zone of the browser and
+	// name it, with UTC in the title. Only what is about cron jobs keeps the zone of the server,
+	// in which their schedules are: it is within data-times="server".
+	const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+	const format = new Intl.DateTimeFormat("en-GB", {
+		year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
+		hourCycle: "h23", timeZoneName: "short",
+	});
+	const local = (at) => Object.fromEntries(format.formatToParts(at).map((part) => [part.type, part.value]));
+	const dateOf = (p) => `${Number(p.day)} ${months[p.month - 1]} ${p.year}`;
+	const minuteOf = (p) => `${dateOf(p)}, ${p.hour}:${p.minute} ${p.timeZoneName}`;
+
+	// Those within sentences, such as the messages of jobs: "2 Jan 2027, 15:04 UTC", or as
+	// Let's Encrypt writes them.
+	const written = new RegExp(`(\\d{1,2} (?:${months.join("|")}) \\d{4}, \\d\\d:\\d\\d UTC|\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d UTC)`);
+	const readTime = (text) => {
+		let m = /^(\d+) (\w+) (\d+), (\d+):(\d+) UTC$/.exec(text);
+		if (m) {
+			return new Date(Date.UTC(m[3], months.indexOf(m[2]), m[1], m[4], m[5]));
+		}
+		m = /^(\d+)-(\d+)-(\d+) (\d+):(\d+):(\d+) UTC$/.exec(text);
+		return new Date(Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6]));
+	};
+
 	const localTimes = () => {
-		for (const time of document.querySelectorAll("time[datetime]:not([title])")) {
+		const zone = local(new Date()).timeZoneName;
+		const main = document.getElementById("main");
+		if (zone === "UTC" || !main) {
+			return;
+		}
+		for (const element of main.querySelectorAll("[data-zone]")) {
+			// Of the log below it, which can be from the other half of the year.
+			const clock = element.closest(".card")?.querySelector("time[data-clock]");
+			const at = clock ? new Date(clock.dateTime) : new Date();
+			element.textContent = Number.isNaN(at.getTime()) ? zone : local(at).timeZoneName;
+		}
+		for (const time of main.querySelectorAll("time[datetime]:not([title])")) {
 			const at = new Date(time.dateTime);
-			if (!Number.isNaN(at.getTime())) {
-				time.title = "Here: " + at.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "long" });
+			if (Number.isNaN(at.getTime()) || time.closest("[data-times=server]")) {
+				continue;
 			}
+			const parts = local(at);
+			if ("clock" in time.dataset) { // the page names the zone once
+				time.title = `${at.getUTCDate()} ${months[at.getUTCMonth()]} ${at.getUTCFullYear()}, ${time.textContent} UTC`;
+				time.textContent = `${parts.hour}:${parts.minute}:${parts.second}`;
+			} else {
+				time.title = time.textContent;
+				time.textContent = minuteOf(parts);
+			}
+		}
+		const texts = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+		const found = [];
+		while (texts.nextNode()) {
+			const node = texts.currentNode;
+			if (written.test(node.data) && !node.parentElement.closest("[data-times=server], time, pre, code, textarea, script")) {
+				found.push(node);
+			}
+		}
+		for (const node of found) {
+			const parts = node.data.split(written);
+			const option = node.parentElement.closest("option"); // has only text
+			if (option) {
+				option.title = node.data.trim();
+				node.data = parts.map((part, i) => (i % 2 ? minuteOf(local(readTime(part))) : part)).join("");
+				continue;
+			}
+			node.replaceWith(...parts.map((part, i) => {
+				if (i % 2 === 0) {
+					return part;
+				}
+				const at = readTime(part);
+				const time = document.createElement("time");
+				time.dateTime = at.toISOString();
+				time.title = part;
+				time.textContent = minuteOf(local(at));
+				return time;
+			}));
 		}
 	};
 	document.addEventListener("DOMContentLoaded", localTimes);

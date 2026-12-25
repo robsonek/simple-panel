@@ -72,29 +72,42 @@ func insertJob(ctx context.Context, db interface {
 	return res.LastInsertId()
 }
 
-// ClaimJob marks the oldest queued job as running and returns it. An empty
-// queue gives ErrNotFound.
-func (s *Store) ClaimJob(ctx context.Context, now time.Time) (Job, error) {
+// StartJob marks a waiting job as running and returns it.
+func (s *Store) StartJob(ctx context.Context, jobID int64, now time.Time) (Job, error) {
 	var job Job
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		var id int64
-		err := tx.QueryRowContext(ctx,
-			"SELECT id FROM jobs WHERE status = 'queued' ORDER BY id LIMIT 1").Scan(&id)
-		if err != nil {
-			return notFound(err)
-		}
-		if _, err := tx.ExecContext(ctx,
+		res, err := tx.ExecContext(ctx,
 			// One that goes on has started before.
-			"UPDATE jobs SET status = 'running', started_at = coalesce(started_at, ?) WHERE id = ?", millis(now), id); err != nil {
+			"UPDATE jobs SET status = 'running', started_at = coalesce(started_at, ?) WHERE id = ? AND status = 'queued'", millis(now), jobID)
+		if err := requireRow(res, err, ErrNotFound); err != nil {
 			return err
 		}
-		job, err = jobByID(ctx, tx, id)
+		job, err = jobByID(ctx, tx, jobID)
 		return err
 	})
 	if err != nil {
-		return Job{}, fmt.Errorf("claim job: %w", err)
+		return Job{}, fmt.Errorf("start job %d: %w", jobID, err)
 	}
 	return job, nil
+}
+
+// UnfinishedJobs returns the jobs that wait or run, the oldest first.
+func (s *Store) UnfinishedJobs(ctx context.Context) ([]Job, error) {
+	jobs, err := s.queryJobs(ctx, selectJob+" WHERE status IN ('queued', 'running') ORDER BY jobs.id")
+	if err != nil {
+		return nil, fmt.Errorf("list unfinished jobs: %w", err)
+	}
+	return jobs, nil
+}
+
+// LoseJob counts how often in a row the agent has ended soon after it was asked for a running
+// job. If it was not soon, the count begins again.
+func (s *Store) LoseJob(ctx context.Context, jobID int64, soon bool) (losses int, err error) {
+	err = s.db.QueryRowContext(ctx, "UPDATE jobs SET losses = CASE WHEN ? THEN losses + 1 ELSE 0 END WHERE id = ? AND status = 'running' RETURNING losses", soon, jobID).Scan(&losses)
+	if err != nil {
+		return 0, fmt.Errorf("count the losses of job %d: %w", jobID, notFound(err))
+	}
+	return losses, nil
 }
 
 // AppendJobLog adds lines to the log of a job.
@@ -151,7 +164,7 @@ func (s *Store) FinishJob(ctx context.Context, jobID int64, status JobStatus, me
 // selects the jobs.
 func auditOutcome(ctx context.Context, tx *sql.Tx, now time.Time, status JobStatus, where string, args ...any) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO audit (at, actor, action, target, addr, result)
-		SELECT ?, coalesce((SELECT login FROM users WHERE users.id = actor_id), 'panel'), op, title, '', 'job ' || id || ' ' || ?
+		SELECT ?, coalesce((SELECT login FROM users WHERE users.id = actor_id), nullif(deleted_actor, ''), 'panel'), op, title, '', 'job ' || id || ' ' || ?
 		FROM jobs WHERE `+where+" ORDER BY id", append([]any{millis(now), string(status)}, args...)...)
 	return err
 }
@@ -304,7 +317,7 @@ func jobByID(ctx context.Context, tx *sql.Tx, id int64) (Job, error) {
 	return job, notFound(err)
 }
 
-const jobColumns = "jobs.id, op, title, payload, actor_id, coalesce(login, ''), status, message, jobs.created_at, started_at, finished_at"
+const jobColumns = "jobs.id, op, title, payload, actor_id, coalesce(users.login, deleted_actor), status, message, jobs.created_at, started_at, finished_at"
 
 // selectJob selects what scanJob reads.
 const selectJob = "SELECT " + jobColumns + " FROM jobs LEFT JOIN users ON users.id = actor_id"

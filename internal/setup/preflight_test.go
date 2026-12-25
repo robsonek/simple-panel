@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 func TestPreflightAcceptsACleanServer(t *testing.T) {
@@ -166,5 +168,6 @@ func TestPreflightAcceptsItsOwnEarlierRun(t *testing.T) {
 
 func TestMain(m *testing.M) {
 	reloadWait, pollDelay, resultPause = 0, 0, 0
+	sysruntest.WithoutSync()
 	os.Exit(m.Run())
 }

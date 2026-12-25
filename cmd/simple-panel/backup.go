@@ -241,11 +241,12 @@ func backupRestore(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 			return nil, errors.New("--all goes only with --from")
 		}
 		return func(ctx context.Context) error {
-			restored, err := operations.New(sysrun.Exec{}).RestoreAll(ctx, *place, printTo(stdout))
+			a := operations.New(sysrun.Exec{})
+			restored, err := a.RestoreAll(ctx, *place, printTo(stdout))
 			for _, site := range restored {
 				setup.Audit(context.WithoutCancel(ctx), sysrun.Exec{}, stdout, "backup.restore", site.String())
 			}
-			return err
+			return endRestore(stdout, err, a.WaitForPackages)
 		}, nil
 	}
 	if *site == nil {
@@ -259,14 +260,27 @@ func backupRestore(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 	}
 	o.Site, o.Place = **site, *place
 	return func(ctx context.Context) error {
-		if err := operations.New(sysrun.Exec{}).Restore(ctx, o, printTo(stdout)); err != nil {
-			return err
-		}
-		if !o.NoWait { // the panel has asked for that one, and has its own entry
+		a := operations.New(sysrun.Exec{})
+		err := a.Restore(ctx, o, printTo(stdout))
+		if err == nil && !o.NoWait { // the panel has asked for that one, and has its own entry
 			setup.Audit(ctx, sysrun.Exec{}, stdout, "backup.restore", o.Site.String())
 		}
-		return nil
+		return endRestore(stdout, err, a.WaitForPackages)
 	}, nil
+}
+
+// endRestore returns err once no package is worked on any more: a restore can install PHP, and give up
+// before that has ended. A script can hang for ever, so the reason of a failure comes first.
+func endRestore(stdout io.Writer, err error, wait func(rpc.Progress)) error {
+	said := err == nil
+	wait(func(line string) {
+		if !said {
+			said = true
+			fmt.Fprintln(stdout, "The restore has failed:", reason(err))
+		}
+		fmt.Fprintln(stdout, line)
+	})
+	return err
 }
 
 // remoteFlags are what "backup setup" was told.

@@ -170,7 +170,7 @@ func (r Repo) indexed() bool {
 //
 // A key that expires within 180 days is downloaded again. If that does not give
 // a working repository, the present keyring stays and only a warning is logged.
-func EnsureRepo(ctx context.Context, r sysrun.Runner, repo Repo, p rpc.Progress) error {
+func EnsureRepo(ctx context.Context, r Runner, repo Repo, p rpc.Progress) error {
 	_, err := RenewRepo(ctx, r, repo, p)
 	return err
 }
@@ -182,7 +182,7 @@ type Key struct {
 }
 
 // RenewRepo is EnsureRepo for a caller who warns before a key ends.
-func RenewRepo(ctx context.Context, r sysrun.Runner, repo Repo, p rpc.Progress) (Key, error) {
+func RenewRepo(ctx context.Context, r Runner, repo Repo, p rpc.Progress) (Key, error) {
 	key, err := ensureRepo(ctx, r, repo, newWaiter(p))
 	if err != nil {
 		return key, fmt.Errorf("repository %s: %w", repo.Name, err)
@@ -199,7 +199,7 @@ type file struct {
 
 func (f file) changed() bool { return !bytes.Equal(f.old, f.want) || f.hidden }
 
-func ensureRepo(ctx context.Context, r sysrun.Runner, repo Repo, w *waiter) (key Key, err error) {
+func ensureRepo(ctx context.Context, r Runner, repo Repo, w *waiter) (key Key, err error) {
 	if _, err := os.Stat(gpgPath); errors.Is(err, fs.ErrNotExist) {
 		if err := w.install(ctx, r, []string{"gnupg"}); err != nil {
 			return key, err

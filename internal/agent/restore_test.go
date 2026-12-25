@@ -411,7 +411,7 @@ func TestInterruptedRestoreLocksTheSite(t *testing.T) {
 	s, _, _ := backupServer(t)
 	site := domain(t, "a.test")
 	j := &restoreJournal{Site: site, Phase: phaseReplacing}
-	if err := s.beginJournal(t.Context(), j, nil, nil); err != nil {
+	if err := s.beginJournal(t.Context(), j, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err := s.applySite(t.Context(), phpSite(t, "a.test"), quiet)
@@ -613,8 +613,8 @@ func TestRestoreDoesNotUndoTheSiteOfSomebodyElse(t *testing.T) {
 		if err := s.remove("/usr/sbin/php-fpm8.3"); err != nil {
 			t.Fatal(err)
 		}
-		s.ensureRepo = func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error { return nil }
-		s.install = func(context.Context, sysrun.Runner, rpc.Progress, ...string) error {
+		s.ensureRepo = func(context.Context, apt.Runner, apt.Repo, rpc.Progress) error { return nil }
+		s.install = func(context.Context, apt.Runner, rpc.Progress, ...string) error {
 			s.apply(staticSite(t, "a.test"))
 			s.write("/var/www/a.test/public/index.html", "new")
 			return then(s)
@@ -645,7 +645,7 @@ func TestRestoreDoesNotUndoTheSiteOfSomebodyElse(t *testing.T) {
 // Until it is removed again, a site that a restore has begun to create belongs to that.
 func TestNobodyChangesASiteThatARestoreCreates(t *testing.T) {
 	s, _, _ := backupServer(t)
-	if err := s.beginJournal(t.Context(), &restoreJournal{Site: domain(t, "a.test"), Phase: phasePreparing, Created: true}, nil, nil); err != nil {
+	if err := s.beginJournal(t.Context(), &restoreJournal{Site: domain(t, "a.test"), Phase: phasePreparing, Created: true}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	_, err := s.applySite(t.Context(), phpSite(t, "a.test"), quiet)
@@ -872,7 +872,7 @@ func TestThePanelSaysWhyASiteStaysOff(t *testing.T) {
 
 	// A site that the restore creates has no previous files.
 	s, _, _ = backupServer(t)
-	if err := s.beginJournal(t.Context(), &restoreJournal{Site: domain(t, "new.test"), Phase: phasePreparing, Created: true}, nil, nil); err != nil {
+	if err := s.beginJournal(t.Context(), &restoreJournal{Site: domain(t, "new.test"), Phase: phasePreparing, Created: true}, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if state := s.status(phpSite(t, "new.test")); state.Attention == "" || strings.Contains(state.Attention, "are back") {

@@ -78,10 +78,9 @@ type Agent struct {
 	run sysrun.Runner
 
 	// Package apt, which tests replace.
-	ensureRepo     func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error
-	install        func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
-	removePackages func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
-	repair         func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
+	ensureRepo     func(context.Context, apt.Runner, apt.Repo, rpc.Progress) error
+	install        func(context.Context, apt.Runner, rpc.Progress, ...string) error
+	removePackages func(context.Context, apt.Runner, rpc.Progress, ...string) error
 
 	// locked tells whether a package manager holds a lock file, which tests
 	// cannot bring about.
@@ -118,6 +117,9 @@ type Agent struct {
 	packages packageManager
 	updates  pendingUpdates
 	updating sync.Mutex // held by the operation that installs updates
+	// packageWork is work with packages, also such that nobody waits for any more.
+	packageWork sync.WaitGroup
+	renewal     *renewal // the last one, nil before there was one; with mu
 
 	// said is what the loop has logged last about the certificate of a domain. Only
 	// the loop uses it.
@@ -146,7 +148,7 @@ type Agent struct {
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
-		run: r, guard: guardPorts, repair: apt.Repair, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
+		run: r, guard: guardPorts, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
@@ -174,8 +176,8 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpTLSCheck, a.checkTLS)
 	rpc.HandleRead(s, api.OpTLSStatus, a.tlsStatus)
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)
-	rpc.Handle(s, api.OpPHPInstall, a.installPHP)
-	rpc.Handle(s, api.OpPHPRemove, a.removePHP)
+	rpc.HandleLong(s, api.OpPHPInstall, a.countedPHP(a.installPHP))
+	rpc.HandleLong(s, api.OpPHPRemove, a.countedPHP(a.removePHP))
 	rpc.HandleRead(s, api.OpTLSList, a.listCertificates)
 	rpc.HandleRead(s, api.OpServerStatus, a.serverStatus)
 	rpc.Handle(s, api.OpServerReboot, a.rebootServer)
@@ -185,6 +187,9 @@ func (a *Agent) Register(s *rpc.Server) {
 	// Next to the others: it only follows a service that installs.
 	rpc.HandleLong(s, api.OpUpdatesInstall, a.installUpdates)
 	rpc.Handle(s, api.OpUpdatesMode, exclusively(a, a.setUpdatesMode))
+	rpc.HandleRead(s, api.OpFileList, a.listFiles)
+	rpc.HandleLong(s, api.OpTLSEmail, a.changeEmail)
+	rpc.Handle(s, api.OpFilesRepair, a.repairFiles)
 	rpc.Handle(s, api.OpFirewallApply, exclusively(a, a.applyFirewall))
 	rpc.HandleRead(s, api.OpFirewallStatus, a.firewallStatus)
 	rpc.Handle(s, api.OpDBCreate, exclusivelyWithin(a, dbChangeWait, a.createDatabase))
@@ -260,6 +265,10 @@ type file struct {
 	data     []byte
 	mode     fs.FileMode
 	uid, gid int
+	// byHand: the content is not one of the panel, but that of somebody else with a small change.
+	byHand bool
+	// replaces is the hash of the work of somebody that this may replace, see mustWrite.
+	replaces string
 }
 
 // check returns how the file on disk differs from f, or "".
@@ -331,17 +340,26 @@ func (a *Agent) setOwner(path string, mode fs.FileMode, uid, gid int) error {
 
 // writeFile writes a single file outside of any transaction.
 func (a *Agent) writeFile(f file) error {
+	if err := a.recordFile(f); err != nil {
+		return err
+	}
 	uid, gid := a.owner(f.uid, f.gid)
 	return sysrun.WriteFile(a.at(f.path), f.data, f.mode, uid, gid)
 }
 
 // remove deletes a file. It is not an error if there is none.
 func (a *Agent) remove(path string) error {
-	err := os.Remove(a.at(path))
-	if errors.Is(err, fs.ErrNotExist) {
+	if err := os.Remove(a.at(path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if !fromTemplate(path) {
 		return nil
 	}
-	return err
+	// Afterwards, or somebody would seem to have changed a file that is still there.
+	if err := os.Remove(a.at(writtenPath(path))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // systemctl runs systemctl, which must succeed.

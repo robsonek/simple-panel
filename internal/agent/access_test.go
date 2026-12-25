@@ -131,7 +131,7 @@ func TestPasswordsAfterAnUpgrade(t *testing.T) {
 		}
 	}
 	s := upgraded()
-	if _, err := s.updateNginxBase(t.Context()); err != nil {
+	if _, err := s.renewNginx(gently(t.Context())); err != nil {
 		t.Error(err)
 	}
 	hasDir(s)
@@ -409,7 +409,7 @@ func TestRefreshCloudflare(t *testing.T) {
 	// Neither the setup nor a new version of the agent brings the old list back.
 	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
 	s.write(PanelVhost, string(PanelVhostConf(ident.Domain{})))
-	if changed, err := s.updateNginxBase(t.Context()); changed || err != nil {
+	if changed, err := s.renewNginx(gently(t.Context())); changed || err != nil {
 		t.Errorf("update: %v %v", changed, err)
 	}
 	if err := s.ensureNginxBase(t.Context(), nil); err != nil || !strings.Contains(s.read(cloudflareRanges), "198.51.100.0/24") {
@@ -450,10 +450,14 @@ func TestRefreshCloudflare(t *testing.T) {
 	unchanged("nginx refuses it")
 	clear(s.fail)
 
-	// A list on the disk that somebody has damaged is replaced by the built-in one.
-	s.write(cloudflareRanges, "10.0.0.0/8 1;\n")
-	if err := s.ensureNginxBase(t.Context(), nil); err != nil || strings.Contains(s.read(cloudflareRanges), "10.0.0.0/8") || !strings.Contains(s.read(cloudflareRanges), "131.0.72.0/22 1;") {
-		t.Errorf("%v\n%s", err, s.read(cloudflareRanges))
+	// The setup replaces a list that somebody has damaged by the one that was fetched last, or by
+	// the built-in one if nobody knows that any more.
+	for _, want := range []string{"198.51.100.0/24 1;", "131.0.72.0/22 1;"} {
+		s.write(cloudflareRanges, "10.0.0.0/8 1;\n")
+		if err := s.ensureNginxBase(t.Context(), nil); err != nil || strings.Contains(s.read(cloudflareRanges), "10.0.0.0/8") || !strings.Contains(s.read(cloudflareRanges), want) {
+			t.Errorf("%v\n%s", err, s.read(cloudflareRanges))
+		}
+		s.write(cloudflareList, "{")
 	}
 }
 

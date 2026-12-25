@@ -55,7 +55,7 @@ type account struct {
 // is not the current one any more.
 func (p *panel) account(login string) *account {
 	p.t.Helper()
-	token, err := p.CreateSetupToken(p.t.Context(), "")
+	token, err := p.CreateAccountToken(p.t.Context(), login)
 	if err != nil {
 		p.t.Fatal(err)
 	}

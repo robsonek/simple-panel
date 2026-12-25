@@ -11,6 +11,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // The server works, and then something in every part of it breaks. Running the setup again
@@ -402,6 +403,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		ctl("daemon-reload")
 	}
 	again("everything is repaired")
+	checkFilesAreRenewed(t)
 }
 
 // Two firewalls work against each other, and apt removes one for the other.
@@ -440,7 +442,7 @@ func TestSetupRefusesAnotherFirewall(t *testing.T) {
 	aptGet(t, "install", "iptables-persistent")
 	refused("iptables-persistent", "the package iptables-persistent is installed", "apt-get remove iptables-persistent netfilter-persistent")
 	// Nor does any other installation remove a package.
-	err := apt.InstallMinimal(t.Context(), sysrun.Exec{}, nil, "ufw")
+	err := apt.InstallMinimal(t.Context(), sysruntest.Changer{Runner: sysrun.Exec{}}, nil, "ufw")
 	if err == nil || !strings.Contains(err.Error(), "apt would remove ") || !strings.Contains(err.Error(), "iptables-persistent") {
 		t.Errorf("installing ufw: %v", err)
 	}

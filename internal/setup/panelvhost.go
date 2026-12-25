@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	panelPort = "8443"
+	panelPort = agent.PanelPort
 	gateUser  = "panel"
 
 	panelConf = agent.PanelVhost
@@ -71,7 +71,7 @@ func (s *Setup) panel(ctx context.Context) error {
 		}
 		err = agent.ApplyNginx(ctx, s.run, func(txn *sysrun.Txn) error {
 			uid, gid := s.owner(0, 0)
-			return txn.WriteOwned(s.at(panelConf), conf, 0o644, uid, gid)
+			return errors.Join(s.wrote(panelConf, conf), txn.WriteOwned(s.at(panelConf), conf, 0o644, uid, gid))
 		})
 		if err != nil {
 			return err

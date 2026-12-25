@@ -135,9 +135,20 @@ func TestNothingBeginsWhileMariaDBIsUpdated(t *testing.T) {
 	s.pending.Updates = append(s.pending.Updates, mariadb)
 	s.first = slices.Clone(s.pending.Updates)
 	// Like package apt: it looks, downloads, waits for another package manager, and installs.
-	works := func(ctx context.Context, r sysrun.Runner) error {
+	works := func(ctx context.Context, r apt.Runner, listed []apt.Update) error {
+		var touched []string
+		for _, u := range listed {
+			touched = append(touched, u.Name)
+		}
 		for _, args := range [][]string{{"-s", "install"}, {"install", "--download-only"}, {"install", "busy"}, {"install"}} {
-			if _, err := r.Run(ctx, sysrun.Cmd{Path: "/usr/bin/apt-get", Args: args}); err != nil {
+			c := sysrun.Cmd{Path: "/usr/bin/apt-get", Args: args}
+			var err error
+			if apt.Changes(c) {
+				_, err = r.Change(ctx, c, touched)
+			} else {
+				_, err = r.Run(ctx, c)
+			}
+			if err != nil {
 				return err
 			}
 			if s.free(); args[len(args)-1] == "busy" {
@@ -147,14 +158,14 @@ func TestNothingBeginsWhileMariaDBIsUpdated(t *testing.T) {
 		return nil
 	}
 	upgrade, finish := s.packages.upgrade, s.packages.finish
-	s.packages.upgrade = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, updates, listed []apt.Update, remember func([]string) error) error {
-		if err := works(ctx, r); err != nil {
+	s.packages.upgrade = func(ctx context.Context, r apt.Runner, p rpc.Progress, updates, listed []apt.Update, remember func([]string) error) error {
+		if err := works(ctx, r, listed); err != nil {
 			return err
 		}
 		return upgrade(ctx, r, p, updates, listed, remember)
 	}
-	s.packages.finish = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, listed []apt.Update) error {
-		return errors.Join(works(ctx, r), finish(ctx, r, p, listed))
+	s.packages.finish = func(ctx context.Context, r apt.Runner, p rpc.Progress, listed []apt.Update) error {
+		return errors.Join(works(ctx, r, listed), finish(ctx, r, p, listed))
 	}
 	installed := 0
 	s.before = func(line string) {
@@ -191,7 +202,7 @@ func TestNothingBeginsWhileMariaDBIsUpdated(t *testing.T) {
 		}
 	}
 	_, err := s.install(updateA+"2", "mariadb")
-	if wantError(t, err, rpc.CodeFailed, "which needs MariaDB"); installed != 0 || release == nil {
+	if wantError(t, err, rpc.CodeFailed, "MariaDB is needed right now"); installed != 0 || release == nil {
 		t.Errorf("installed %d times", installed)
 	}
 
@@ -225,14 +236,14 @@ func TestPHPDoesNotRestartMariaDBDuringADump(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = s.installPHP(t.Context(), phpVersion(t, "8.2"), quiet)
-	wantError(t, err, rpc.CodeConflict, "which needs MariaDB")
+	wantError(t, err, rpc.CodeConflict, "MariaDB is needed right now")
 	_, err = s.removePHP(t.Context(), phpVersion(t, "8.2"), quiet)
-	if wantError(t, err, rpc.CodeConflict, "which needs MariaDB"); slices.ContainsFunc(f.did, func(did string) bool { return strings.HasPrefix(did, "install") || strings.HasPrefix(did, "remove") }) {
+	if wantError(t, err, rpc.CodeConflict, "MariaDB is needed right now"); slices.ContainsFunc(f.did, func(did string) bool { return strings.HasPrefix(did, "install") || strings.HasPrefix(did, "remove") }) {
 		t.Errorf("did %q", f.did)
 	}
 	release()
 	install := s.install
-	s.Agent.install = func(ctx context.Context, r sysrun.Runner, p rpc.Progress, names ...string) error {
+	s.Agent.install = func(ctx context.Context, r apt.Runner, p rpc.Progress, names ...string) error {
 		s.before = func(line string) {
 			if line == "/usr/bin/apt-get install" {
 				s.notUsable("while PHP is installed")
@@ -301,5 +312,97 @@ func TestNoPackageManagerBegins(t *testing.T) {
 	release()
 	if locked, err := a.isLocked(packageLocks[0]); err != nil || locked {
 		t.Errorf("after the release: %v, %v", locked, err)
+	}
+}
+
+// Whatever apt is asked for, it finishes what is half installed first. To add a repository and to
+// renew its key can install gnupg.
+func TestEveryChangeOfPackagesSparesMariaDB(t *testing.T) {
+	setUp := func(t *testing.T) (s *updateServer, change func(ctx context.Context, r apt.Runner) error, asked *int) {
+		s = newUpdates(t)
+		asked = new(int)
+		s.unfinished = []string{"mariadb-server"}
+		s.before = func(line string) {
+			if strings.HasPrefix(line, "/usr/bin/dpkg --configure") {
+				*asked++
+				s.notUsable("while dpkg works")
+			}
+		}
+		return s, func(ctx context.Context, r apt.Runner) error {
+			_, err := r.Change(ctx, sysrun.Cmd{Path: "/usr/bin/dpkg", Args: []string{"--configure", "-a"}}, nil)
+			return err
+		}, asked
+	}
+	t.Run("the repository of PHP", func(t *testing.T) {
+		s, change, asked := setUp(t)
+		s.Agent.install = func(context.Context, apt.Runner, rpc.Progress, ...string) error { return nil }
+		s.ensureRepo = func(ctx context.Context, r apt.Runner, _ apt.Repo, _ rpc.Progress) error { return change(ctx, r) }
+		release, err := s.useMariaDB(t.Context(), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.installPHP(t.Context(), phpVersion(t, "8.2"), quiet)
+		if wantError(t, err, rpc.CodeConflict, "MariaDB is needed right now"); *asked > 0 {
+			t.Error("dpkg has worked during a dump")
+		}
+		release()
+		if _, err := s.installPHP(t.Context(), phpVersion(t, "8.2"), quiet); err != nil || *asked == 0 {
+			t.Errorf("%v, asked %d times", err, *asked)
+		}
+	})
+	t.Run("the keys", func(t *testing.T) {
+		s, change, asked := setUp(t)
+		renewed := 0
+		s.packages.renew = func(ctx context.Context, r apt.Runner, _ apt.Repo, _ rpc.Progress) (apt.Key, error) {
+			renewed++
+			return apt.Key{}, change(ctx, r)
+		}
+		release, err := s.useMariaDB(t.Context(), time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.tendUpdates(t.Context()); err != nil || *asked > 0 || renewed == 0 {
+			t.Errorf("during a dump: %v, dpkg has worked %d times", err, *asked)
+		}
+		// Nothing is wrong with the repository, and it is soon tried again.
+		record, err := s.loadUpdates()
+		if err != nil || len(record.KeyProblems) > 0 || !record.Keys.IsZero() || record.Tried.IsZero() {
+			t.Errorf("%+v, %v", record, err)
+		}
+		release()
+		if err := s.tendUpdates(t.Context()); err != nil || *asked == 0 {
+			t.Errorf("%v, asked %d times", err, *asked)
+		}
+	})
+	// The plan can also have MariaDB although nothing of it is half installed.
+	s, _, _ := setUp(t)
+	s.unfinished = nil
+	release, err := s.useMariaDB(t.Context(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	install := sysrun.Cmd{Path: "/usr/bin/apt-get", Args: []string{"install", "x"}}
+	if _, err := s.packageRunner().Change(t.Context(), install, []string{"x", "mariadb-server"}); err == nil {
+		t.Error("MariaDB is updated during a dump")
+	}
+	if _, err := s.packageRunner().Change(t.Context(), install, []string{"x"}); err != nil {
+		t.Errorf("other packages: %v", err)
+	}
+	// Whoever does not say that it changes something is not trusted either.
+	s.unfinished = []string{"mariadb-server"}
+	if _, err := s.packageRunner().Run(t.Context(), install); err == nil {
+		t.Error("a change that is called something else")
+	}
+}
+
+func TestWhichPackagesAreOfMariaDB(t *testing.T) {
+	for name, want := range map[string]bool{
+		"mariadb-server": true, "mariadb-plugin-columnstore": true, "mariadb-common": true, "libmariadb3": true, "galera-4": true, "mysql-common": true, "libmysqlclient18": true,
+		"nginx": false, "php8.4-mysql": false, "default-mysql-client": false, "python3-pymysql": false,
+	} {
+		if got := ofMariaDB(name); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

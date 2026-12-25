@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -52,13 +51,14 @@ const (
 	servicesSection  = "services-title"
 	updatesSection   = "updates-title"
 	automaticSection = "automatic-title"
+	filesSection     = "files-title"
+	emailSection     = "email-title"
 )
 
 // health is what the panel knows about the server right now. What is nil is not known.
 type health struct {
 	Warnings  []warning
-	Unchecked []string // what could not be checked
-	Reason    string   // why
+	Unchecked []unchecked
 
 	Sites        []store.Site
 	Server       *api.ServerStatus
@@ -66,7 +66,27 @@ type health struct {
 	Updates      *api.UpdatesList
 	Backups      *api.BackupList
 	Certificates *api.TLSList
+	Files        *api.FileList
 }
+
+// unchecked is what could not be checked for the same reason.
+type unchecked struct {
+	What   []string
+	Reason string
+}
+
+func (h *health) cannotCheck(what, reason string) {
+	for i := range h.Unchecked {
+		if h.Unchecked[i].Reason == reason {
+			h.Unchecked[i].What = append(h.Unchecked[i].What, what)
+			return
+		}
+	}
+	h.Unchecked = append(h.Unchecked, unchecked{[]string{what}, reason})
+}
+
+// inAgentLog is the reason if the agent has none for the page.
+const inAgentLog = "The reason is in the log of the agent."
 
 // ask has the agent answer something in the background. target stays nil without an answer.
 func ask[Resp any](ctx context.Context, s *server, all *sync.WaitGroup, op string, req any, target **Resp, problem *error) {
@@ -88,27 +108,30 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		return nil, err
 	}
 	var all sync.WaitGroup
-	problems := make([]error, 5)
+	problems := make([]error, 6)
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[1])
 	ask(ctx, s, &all, api.OpUpdatesList, struct{}{}, &h.Updates, &problems[2])
 	ask(ctx, s, &all, api.OpBackupList, api.BackupQuery{}, &h.Backups, &problems[3])
 	ask(ctx, s, &all, api.OpTLSList, struct{}{}, &h.Certificates, &problems[4])
+	ask(ctx, s, &all, api.OpFileList, struct{}{}, &h.Files, &problems[5])
 	all.Wait()
-	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates"} {
+	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel"} {
 		if problems[i] != nil {
-			h.Unchecked = append(h.Unchecked, name)
-			h.Reason = agentProblem(problems[i])
+			h.cannotCheck(name, agentProblem(problems[i]))
 		}
 	}
 	if h.Server != nil && len(h.Server.Disks)+len(h.Server.UnknownDisks) == 0 {
-		h.Unchecked = append(h.Unchecked, "the disks")
-		h.Reason = "The reason is in the log of the agent."
+		h.cannotCheck("the disks", inAgentLog)
 	}
-
 	if h.Server != nil && len(h.Server.UnknownDisks) > 0 {
-		h.Unchecked = append(h.Unchecked, "the disk with "+enumerate(h.Server.UnknownDisks))
-		h.Reason = cmp.Or(h.Reason, "The reason is in the log of the agent.")
+		h.cannotCheck("the disk with "+enumerate(h.Server.UnknownDisks), inAgentLog)
+	}
+	if h.Server != nil && h.Server.EmailUnknown {
+		h.cannotCheck("the e-mail address for Let's Encrypt", inAgentLog)
+	}
+	if h.Files != nil && h.Files.Looking {
+		h.cannotCheck("the files of the panel", "The agent has started and has not looked at all of them yet.")
 	}
 
 	h.aboutServices(s.now())
@@ -117,6 +140,8 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutCertificates(s.now())
 	h.aboutSites(s.now())
 	h.aboutUpdates(s.now())
+	h.aboutFiles()
+	h.aboutEmail()
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
 	return h, nil
 }
@@ -287,7 +312,7 @@ func (h *health) aboutCertificates(now time.Time) {
 			w.Title, w.Text = cert.Site.String()+" has no trusted certificate", "It is to have one from Let's Encrypt, but still uses one that the server has signed itself, so browsers warn everybody who opens it. The page of the certificate says what is in the way."
 		case left < soonExpired:
 			w.Kind = "warning"
-			w.Title, w.Text = what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006"), "One from Let's Encrypt should have been renewed long before that. One that you have uploaded needs a new one from you."
+			w.Title, w.Text = what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC"), "One from Let's Encrypt should have been renewed long before that. One that you have uploaded needs a new one from you."
 		default:
 			continue
 		}
@@ -337,7 +362,7 @@ func (h *health) aboutUpdates(now time.Time) {
 		automatic("danger", "Security updates of Debian are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out of Unattended-Upgrade::Origins-Pattern.")
 	}
 	if len(u.Overdue) > 0 && len(u.Off) == 0 && u.Security {
-		automatic("warning", "Security updates of Debian have been waiting since "+u.OverdueSince.UTC().Format("2 Jan 2006"),
+		automatic("warning", "Security updates of Debian have been waiting since "+u.OverdueSince.UTC().Format("2 Jan 2006, 15:04 UTC"),
 			"They should have been installed by themselves: "+some(u.Overdue)+". What keeps them from it is in /var/log/unattended-upgrades/unattended-upgrades.log on the server. The list of pending updates has a button that installs them now.")
 	}
 	if script := u.Script; script != nil && now.Sub(script.Since) > longScript {
@@ -379,7 +404,7 @@ func (h *health) aboutUpdates(now time.Time) {
 			h.warn(warning{Kind: "warning", Path: "/server", Section: automaticSection, Title: "The repository of " + name + " was changed", Command: "sudo simple-panel setup",
 				Text: fmt.Sprintf("%s is gone or has another content than the panel gives it, so the panel does not renew the key of the repository. If that was not on purpose, run this on the server:", source.Altered)})
 		case !source.KeyEnds.IsZero():
-			automatic("warning", "The key of the repository of "+name+" ends on "+source.KeyEnds.UTC().Format("2 Jan 2006"), "After that there are no updates from it, not even security updates. The panel looks for a newer one every day, but has none: "+sentenceEnd(source.KeyProblem))
+			automatic("warning", "The key of the repository of "+name+" ends on "+source.KeyEnds.UTC().Format("2 Jan 2006, 15:04 UTC"), "After that there are no updates from it, not even security updates. The panel looks for a newer one every day, but has none: "+sentenceEnd(source.KeyProblem))
 		}
 	}
 	for _, problem := range u.Problems {
@@ -392,7 +417,7 @@ func (h *health) aboutUpdates(now time.Time) {
 	switch {
 	// If only some of them could not be read, that is said above.
 	case !u.Tried.IsZero() && now.Sub(u.Tried) > staleLists:
-		add("warning", "Updates have not been looked for since "+u.Tried.UTC().Format("2 Jan 2006"), "What is pending may therefore not be all.")
+		add("warning", "Updates have not been looked for since "+u.Tried.UTC().Format("2 Jan 2006, 15:04 UTC"), "What is pending may therefore not be all.")
 	case u.Tried.IsZero() && h.Server != nil && now.Sub(h.Server.Started) > day:
 		add("warning", "Updates were never looked for", "What is pending may therefore not be all.")
 	}
@@ -407,6 +432,38 @@ func (h *health) aboutUpdates(now time.Time) {
 		} else if last.Error != "" {
 			add("warning", "The last installation of updates did not succeed", sentenceEnd(last.Error))
 		}
+	}
+}
+
+func (h *health) aboutEmail() {
+	if h.Server != nil && h.Server.EmailPending {
+		h.warn(warning{Kind: "warning", Path: "/server", Section: emailSection, Title: "Let's Encrypt may still have the earlier e-mail address",
+			Text: "The panel has " + h.Server.Email + ", but the account at Let's Encrypt has not got that yet, or it is not known. If no job is about it right now, change the address again. The last attempt says what was in the way."})
+	}
+}
+
+func (h *health) aboutFiles() {
+	if h.Files == nil {
+		return
+	}
+	if len(h.Files.Problems) > 0 {
+		h.warn(warning{Kind: "warning", Path: "/server", Section: filesSection, Title: "Some files are still those of an earlier version of the panel",
+			Text: "They could not be brought up to date, so what is new in them does not work yet. The panel tries again by itself. " + sentenceEnd(strings.Join(h.Files.Problems, "; "))})
+	}
+	if len(h.Files.Notes) > 0 {
+		var text []string
+		for _, note := range h.Files.Notes {
+			text = append(text, sentenceEnd(note))
+		}
+		h.warn(warning{Kind: "warning", Path: "/server", Section: filesSection, Title: "Something about the files of the panel is not as it should be", Text: strings.Join(text, " ")})
+	}
+	if len(h.Files.Changed) > 0 {
+		var paths []string
+		for _, f := range h.Files.Changed {
+			paths = append(paths, f.Path)
+		}
+		h.warn(warning{Kind: "warning", Path: "/server", Section: filesSection, Title: "Files of the panel were changed or deleted by hand",
+			Text: "The panel leaves them like that, so new versions of it do not improve them: " + strings.Join(paths, ", ") + "."})
 	}
 }
 

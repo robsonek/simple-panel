@@ -152,7 +152,7 @@ func TestInstallAndRemovePHP(t *testing.T) {
 		t.Errorf("in use: %d %s", res.StatusCode, res.text())
 	}
 	res = p.post("/php/remove", "php", "8.5")
-	if res.StatusCode != 200 || !strings.Contains(res.text(), "Remove PHP") || !strings.Contains(res.text(), "removes PHP 8.5") || !res.inputs().Has(codeField) {
+	if res.StatusCode != 200 || !strings.Contains(res.text(), "Remove PHP") || !strings.Contains(res.text(), "removes PHP 8.5") || !strings.Contains(res.text(), "Packages that need this version go as well") || !res.inputs().Has(codeField) {
 		t.Fatalf("no confirmation: %d %s", res.StatusCode, res.text())
 	}
 	if p.jobs() != n {

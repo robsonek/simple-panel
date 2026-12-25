@@ -24,8 +24,16 @@ const (
 	MaxFirewallNote  = 100 // characters
 )
 
-// FirewallApply has all rules that the panel wants besides those of the setup.
-type FirewallApply struct{ Rules []FirewallRule }
+// FirewallApply has all rules that the panel wants besides those of the setup. The server can
+// have others that the panel has made and does not know any more, for example from before it was
+// installed again. Those stay unless Remove names them.
+type FirewallApply struct {
+	Rules []FirewallRule
+
+	// Remove has rules that go, if they are there. It must be there even if it is empty: a
+	// request without it is from before the panel was updated.
+	Remove []FirewallRule
+}
 
 // FirewallRule lets connections in.
 type FirewallRule struct {
@@ -133,8 +141,21 @@ func (e FirewallEntry) mayCover(r FirewallRule) bool {
 	if m.From != nil && (r.From == nil || m.From.Bits() > r.From.Bits() || !m.From.Contains(r.From.Addr())) {
 		return false
 	}
+	return m.hasPort(r)
+}
+
+func (m FirewallMatch) hasPort(r FirewallRule) bool {
 	port, err := strconv.Atoi(r.Port.String())
 	return err == nil && (len(m.Ports) == 0 || slices.ContainsFunc(m.Ports, func(p PortRange) bool { return p.First <= port && port <= p.Last }))
+}
+
+// Overlaps reports whether there can be connections that the rule and r are both about.
+func (e FirewallEntry) Overlaps(r FirewallRule) bool {
+	m := cmp.Or(e.Match, e.Unclear)
+	if m == nil || m.Proto != "" && m.Proto != r.Proto || m.From != nil && r.From != nil && !m.From.Overlaps(*r.From) {
+		return false
+	}
+	return m.hasPort(r)
 }
 
 // In returns the place of the rule among those for a kind of address, see IPv4.

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,9 @@ import (
 const (
 	cloudflareRanges = nginxDir + "/cloudflare-ranges.conf" // within geo
 	cloudflareTrust  = nginxDir + "/cloudflare-trust.conf"  // within the server of a site
+
+	// cloudflareList is the list that was fetched last.
+	cloudflareList = stateDir + "/cloudflare.json"
 
 	// cloudflareMarker is, like nginxMarker, no domain.
 	cloudflareMarker = "cloudflare"
@@ -56,6 +60,14 @@ func cloudflareFiles(ranges cloudflare.Ranges, fetched bool) []file {
 // cloudflare returns the ranges that were fetched last, or else those that came
 // with the program.
 func (a *Agent) cloudflare() (ranges cloudflare.Ranges, fetched bool) {
+	if ok, err := a.readJSON(cloudflareList, &ranges); err == nil && ok && len(ranges) > 0 {
+		return ranges, true
+	}
+	// Before there was that file, only nginx had the list. What somebody has written into it is
+	// not the list.
+	if byHand, err := a.handmade(cloudflareRanges); err != nil || byHand {
+		return cloudflare.BuiltIn(), false
+	}
 	data, err := os.ReadFile(a.at(cloudflareRanges))
 	if err != nil || !strings.HasPrefix(string(data), fetchedNote+"\n") {
 		return cloudflare.BuiltIn(), false
@@ -106,10 +118,23 @@ func (a *Agent) refreshCloudflare(ctx context.Context) (added, removed []netip.P
 		return nil, nil, fmt.Errorf("the new list lacks %d of the present %d ranges", len(removed), len(before))
 	}
 	kind, err := a.unfinished(cloudflareMarker)
-	if err != nil || len(added)+len(removed) == 0 && kind == "" {
+	if err != nil {
 		return nil, nil, err
 	}
-	if err := a.changeNginx(ctx, cloudflareMarker, cloudflareFiles(ranges, true)...); err != nil {
+	data, err := json.Marshal(ranges)
+	if err != nil {
+		return nil, nil, err
+	}
+	list := file{path: cloudflareList, data: data, mode: 0o600}
+	if len(added)+len(removed) == 0 && kind == "" {
+		// It can still be missing, or be damaged. Then it must not wait for news.
+		if wrong, err := a.check(list); err != nil || wrong == "" {
+			return nil, nil, err
+		}
+		return nil, nil, a.writeFile(list)
+	}
+	// Gently: somebody can have added other addresses to the files of nginx.
+	if err := a.changeNginx(gently(ctx), cloudflareMarker, append(cloudflareFiles(ranges, true), list)...); err != nil {
 		return nil, nil, err
 	}
 	return added, removed, nil

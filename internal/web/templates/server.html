@@ -159,6 +159,44 @@
   </div>
 </section>
 {{- end}}
+{{with .Files}}{{if or .Changed .Problems .Notes -}}
+<section class="card form-card mb-3" aria-labelledby="files-title">
+  <div class="card-body">
+    <h2 id="files-title">Files of the panel</h2>
+    {{with index $view.About "files-title"}}<div>{{template "warnings" .}}</div>{{end}}
+    <p>After an update, the panel writes its files on the server again, but never one that somebody has changed. Those of a site are not in this list: the page of the site shows them, and applying the site writes them again.</p>
+    {{with .Changed -}}
+    <ul class="entries">
+      {{range . -}}
+      <li>
+        <strong class="entry-title"><code>{{.Path}}</code></strong>
+        <div class="entry-actions">
+          <form method="post" action="/server/files/repair">
+            <input type="hidden" name="path" value="{{.Path}}">
+            <input type="hidden" name="hash" value="{{.Hash}}">
+            <button class="btn">Write again<span class="visually-hidden">: {{.Path}}</span></button>
+          </form>
+        </div>
+      </li>
+      {{end -}}
+    </ul>
+    {{- end}}
+  </div>
+</section>
+{{- end}}{{end}}
+{{if .Server -}}
+<section class="card form-card mb-3" aria-labelledby="email-title">
+  <div class="card-body">
+    <h2 id="email-title">Let's Encrypt</h2>
+    {{with index $view.About "email-title"}}<div>{{template "warnings" .}}</div>{{end}}
+    <p>Let's Encrypt can write to this address about the certificates of this server. It is that of the whole server, not of one site.</p>
+    <form method="post" action="/server/email">
+      {{template "field" (args "name" "email" "label" "E-mail address" "value" .Email "maxlength" 254 "autocomplete" "email" "error" .EmailError)}}
+      <button class="btn">Change the address</button>
+    </form>
+  </div>
+</section>
+{{- end}}
 <section class="card form-card" aria-labelledby="audit-title">
   <div class="card-body">
     <h2 id="audit-title">Audit log</h2>

@@ -49,6 +49,10 @@ var (
 	rotationTimerData []byte
 )
 
+func rotationFiles() []file {
+	return []file{{path: rotationPath, data: rotationData, mode: 0o644}, {path: rotationTimer, data: rotationTimerData, mode: 0o644}}
+}
+
 // ensureLogRotation has logrotate take care of the logs. The files are not part of
 // the package: nginx goes on writing when that is gone.
 func (a *Agent) ensureLogRotation(ctx context.Context) error {
@@ -58,22 +62,23 @@ func (a *Agent) ensureLogRotation(ctx context.Context) error {
 		}
 		return a.writeFile(f)
 	}
-	rotation := file{path: rotationPath, data: rotationData, mode: 0o644}
-	if wrong, err := a.check(rotation); err != nil {
-		return err
-	} else if wrong != "" {
-		if err := write(rotation); err != nil {
-			return err
-		}
+	files := rotationFiles()
+	due, err := a.mustWrite(ctx, &files[0])
+	if err == nil && due {
+		err = write(files[0])
 	}
-	timer := file{path: rotationTimer, data: rotationTimerData, mode: 0o644}
-	wrong, err := a.check(timer)
 	if err != nil {
 		return err
 	}
-	return a.once(rotationMarker, wrong != "", func() error {
-		if err := write(timer); err != nil {
-			return err
+	timer := files[1]
+	if due, err = a.mustWrite(ctx, &timer); err != nil {
+		return err
+	}
+	return a.once(rotationMarker, due, func() error {
+		if due {
+			if err := write(timer); err != nil {
+				return err
+			}
 		}
 		if err := a.systemctl(ctx, "daemon-reload"); err != nil {
 			return err

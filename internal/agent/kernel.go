@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -68,14 +69,15 @@ func (a *Agent) kernelValue(s kernelSetting) (value int, ok bool, err error) {
 
 // hardenKernel makes sure of the settings, now and after a start of the system. One that
 // somebody has made stricter stays.
-func (a *Agent) hardenKernel() error {
+func (a *Agent) hardenKernel(ctx context.Context) error {
 	if err := a.ensureDir("/etc/sysctl.d", 0o755, 0, 0); err != nil {
 		return err
 	}
-	if wrong, err := a.check(kernelFile()); err != nil {
+	f := kernelFile()
+	if due, err := a.mustWrite(ctx, &f); err != nil {
 		return err
-	} else if wrong != "" {
-		if err := a.writeFile(kernelFile()); err != nil {
+	} else if due {
+		if err := a.writeFile(f); err != nil {
 			return err
 		}
 	}

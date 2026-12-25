@@ -68,6 +68,20 @@ func (f *Fake) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
 	return res, err
 }
 
+// Changer makes any Runner what package apt needs to change packages, for tests that have no service
+// which such a change could restart in the middle of something.
+type Changer struct{ sysrun.Runner }
+
+func (r Changer) Change(ctx context.Context, c sysrun.Cmd, _ []string) (sysrun.Result, error) {
+	return r.Run(ctx, c)
+}
+
+// Change makes a Fake what package apt needs to change packages. There is no service that such a change
+// could restart.
+func (f *Fake) Change(ctx context.Context, c sysrun.Cmd, _ []string) (sysrun.Result, error) {
+	return f.Run(ctx, c)
+}
+
 // Calls returns the calls so far, in order.
 func (f *Fake) Calls() []Call {
 	f.mu.Lock()

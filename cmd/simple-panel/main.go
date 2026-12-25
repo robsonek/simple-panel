@@ -13,10 +13,12 @@ var version = "dev"
 
 const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--admin-key KEY] [--admin-user NAME] [--non-interactive]
        simple-panel domain NAME
+       simple-panel email ADDRESS
        simple-panel ssh confirm
        simple-panel access allow ADDRESS|NETWORK... | --any
        simple-panel access reset
-       simple-panel user reset LOGIN
+       simple-panel user add | reset | delete LOGIN
+       simple-panel user list
        simple-panel site delete DOMAIN [--without-backup]
        simple-panel backup setup | retention | run | list | restore
        simple-panel serve [--listen unix:PATH|HOST:PORT] [--db PATH] [--agent-socket PATH] [--socket-group NAME]
@@ -47,6 +49,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return setupServer(context.Background(), args[1:], stdout, stderr)
 	case "domain":
 		return domainCommand(context.Background(), args[1:], stdout, stderr)
+	case "email":
+		return emailCommand(context.Background(), args[1:], stdout, stderr)
 	case "ssh":
 		return sshCommand(context.Background(), args[1:], stdout, stderr)
 	case "access":
@@ -65,6 +69,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return hookCommand(context.Background(), args[1:], stdout, stderr)
 	case "setup-link": // internal, started by package setup
 		return setupLink(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
+	case "accounts": // internal, started by package setup
+		return accounts(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
 	case "cron-run": // internal, started by the unit of a cron job
 		return cronRunCommand(min(os.Getuid(), os.Geteuid()), args[1:], stderr)
 	case "audit": // internal, started by package setup

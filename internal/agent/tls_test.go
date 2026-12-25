@@ -242,7 +242,7 @@ func TestNewSiteGetsACertificate(t *testing.T) {
 	}
 	i := slices.IndexFunc(s.Calls(), func(c sysruntest.Call) bool { return c.Path == certbot })
 	want := []string{
-		"certonly", "--non-interactive", "--agree-tos", "--email", "admin@example.com", "--webroot", "--webroot-path", "/var/lib/simple-panel/acme",
+		"certonly", "--non-interactive", "--agree-tos", "--email=admin@example.com", "--webroot", "--webroot-path", "/var/lib/simple-panel/acme",
 		"--cert-name", "sp-a.test", "--key-type", "ecdsa", "--server", "https://acme-v02.api.letsencrypt.org/directory",
 		"--keep-until-expiring", "--renew-with-new-domains", "--no-directory-hooks", "-d", "a.test", "-d", "www.a.test",
 	}
@@ -615,7 +615,7 @@ func TestOnlyThreeFailedOrdersPerHour(t *testing.T) {
 	again := New(s)
 	again.root, again.owner, again.lookup, again.addresses, again.fetch, again.now = s.root, s.owner, s.lookup, s.addresses, s.fetch, s.now
 	_, err := again.issueTLS(t.Context(), api.SiteRef{Domain: spec.Domain}, func(string) {})
-	want := "3 orders have failed within an hour. The next one is possible at " + s.time.Add(time.Hour).UTC().Format("15:04 UTC")
+	want := "3 orders have failed within an hour. The next one is possible at " + s.time.Add(time.Hour).UTC().Format("2 Jan 2006, 15:04 UTC")
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("the fourth: %v, want %q", err, want)
 	}
@@ -680,7 +680,7 @@ func TestLimitForTheWholeServer(t *testing.T) {
 	spec := leSite(t, "a.test")
 	s.records["a.test"] = ownAddress
 	s.apply(spec)
-	want := fmt.Sprintf("%d orders of this server have failed within an hour. The next one is possible at %s", maxServerFailures, s.time.Add(failureWindow).UTC().Format("15:04 UTC"))
+	want := fmt.Sprintf("%d orders of this server have failed within an hour. The next one is possible at %s", maxServerFailures, s.time.Add(failureWindow).UTC().Format("2 Jan 2006, 15:04 UTC"))
 	if _, err := s.issue(spec); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("another site: %v, want %q", err, want)
 	}

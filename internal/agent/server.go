@@ -73,6 +73,18 @@ func (a *Agent) serverStatus(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 // process cannot see it itself: its service hides that part of /proc.
 func (a *Agent) machine() api.ServerStatus {
 	s := api.ServerStatus{CPUs: runtime.NumCPU(), Boot: a.bootID(), Reboot: a.rebootNeeded(), Load: [3]float64{-1, -1, -1}}
+	if setup, err := a.panelSetup(); err != nil {
+		slog.Warn("cannot read the record of the setup", "error", err)
+		s.EmailUnknown = true
+	} else {
+		s.Email = setup.Email
+	}
+	if kind, err := a.unfinished(emailMarker); err != nil {
+		slog.Warn("cannot tell whether Let's Encrypt has the e-mail address", "error", err)
+		s.EmailUnknown = true
+	} else {
+		s.EmailPending = kind != ""
+	}
 	s.MemoryMB, s.FreeMB = a.memoryMB()
 	if data, err := os.ReadFile(a.at("/proc/loadavg")); err == nil {
 		if fields := strings.Fields(string(data)); len(fields) > 2 {

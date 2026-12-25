@@ -201,7 +201,7 @@ func (s *server) prepareRemoval(w http.ResponseWriter, r *http.Request) (descrip
 		return "", false, &statusError{http.StatusConflict,
 			fmt.Sprintf("PHP %s is used by %s. Choose another version for them first.", version, strings.Join(names, ", "))}
 	}
-	return fmt.Sprintf("This removes PHP %s from the server. Its configuration in /etc/php/%s stays, and no site is changed.", version, version), true, nil
+	return fmt.Sprintf("This removes PHP %s from the server. Its configuration in /etc/php/%s stays, and no site is changed. Packages that need this version go as well, such as extensions or programs that somebody has installed besides the panel.", version, version), true, nil
 }
 
 // removePHP runs after prepareRemoval and with a valid code.

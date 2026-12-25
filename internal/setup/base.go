@@ -29,7 +29,11 @@ var repositories = apt.Upstream
 
 func (s *Setup) repositories(ctx context.Context) error {
 	for _, repo := range repositories {
-		if err := s.ensureRepo(ctx, s.run, repo, s.note); err != nil {
+		run, err := s.forPackages(ctx, s.run)
+		if err != nil {
+			return err
+		}
+		if err := s.ensureRepo(ctx, run, repo, s.note); err != nil {
 			return err
 		}
 	}
@@ -37,7 +41,11 @@ func (s *Setup) repositories(ctx context.Context) error {
 }
 
 func (s *Setup) packages(ctx context.Context, names ...string) error {
-	return s.install(ctx, s.run, s.note, names...)
+	run, err := s.forPackages(ctx, s.run)
+	if err != nil {
+		return err
+	}
+	return s.install(ctx, run, s.note, names...)
 }
 
 // aptMark tells apt which packages are there for their own sake.
@@ -56,7 +64,11 @@ func (s *Setup) tools(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := s.minimal(ctx, s.run, s.note, names...); err != nil {
+	run, err := s.forPackages(ctx, s.run)
+	if err != nil {
+		return err
+	}
+	if err := s.minimal(ctx, run, s.note, names...); err != nil {
 		return err
 	}
 	if cron {
@@ -166,7 +178,7 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	if err := os.MkdirAll(s.at(filepath.Dir(mariadbDropIn)), 0o755); err != nil {
 		return err
 	}
-	due, err := s.put("mariadb", map[string][]byte{mariadbConf: []byte(agent.MariaDBOptions), mariadbDropIn: render("mariadb.service", nil)})
+	due, err := s.put("mariadb", map[string][]byte{mariadbConf: []byte(agent.MariaDBOptions), mariadbDropIn: agent.MariaDBDropIn()})
 	if err != nil {
 		return err
 	}

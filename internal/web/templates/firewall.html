@@ -29,12 +29,9 @@
   {{with .Failed -}}
   <p><strong>{{.Title}}: this job {{if eq .Status "interrupted"}}was cut off{{else}}failed{{end}}.</strong> The firewall may still have earlier rules than the ones below.</p>
   {{with .Message}}<p class="message">{{.}}</p>{{end}}
-  {{- else}}{{if not .Extra -}}
+  {{with $view.Closing}}<p>The next change of the firewall, whatever it is about, also closes: {{join .}}.</p>{{end}}
+  {{- else -}}
   <p>Some of the rules below are not on the server.</p>
-  {{- end}}{{end}}
-  {{with .Extra -}}
-  <p>The firewall still has {{if eq (len .) 1}}a rule{{else}}rules{{end}} of the panel that {{if eq (len .) 1}}is{{else}}are{{end}} not in the list below:</p>
-  <ul class="drift mb-3">{{range .}}<li><code>{{.}}</code></li>{{end}}</ul>
   {{- end}}
   <form method="post" action="/firewall/apply">
     <input type="hidden" name="firewall_version" value="{{.Version}}">
@@ -45,7 +42,7 @@
 <section class="card form-card mb-3" aria-labelledby="own-title">
   <div class="card-body">
     <h2 id="own-title">Your ports</h2>
-    <p class="mb-0">{{if .Rows}}Ports that you have opened for programs of your own.{{else}}The panel has opened no other ports than those of the server itself.{{end}}</p>
+    <p class="mb-0">{{if .Rows}}Ports that you have opened for programs of your own.{{else if .Extra}}There is no rule in your list.{{else}}The panel has opened no other ports than those of the server itself.{{end}}</p>
   </div>
   {{if .Rows -}}
   <ul class="entries">
@@ -69,6 +66,35 @@
   </ul>
   {{- end}}
 </section>
+{{with .Extra -}}
+<section class="card form-card mb-3" aria-labelledby="extra-title">
+  <div class="card-body">
+    <h2 id="extra-title">Not in your list</h2>
+    <p class="mb-0">The panel has made these rules, but does not know them any more, for example because it was installed again. They stay until you decide. To keep one, open the port below: it is then in your list. If nobody needs it, delete it.</p>
+  </div>
+  <ul class="entries">
+    {{range . -}}
+    <li>
+      <strong class="entry-title">{{or .Name .Text}}</strong>
+      {{if .Name -}}
+      <p class="mb-0">Open to {{.From}} by the rule <code>{{.Text}}</code></p>
+      <div class="entry-actions">
+        <form method="post" action="/firewall/unlisted/delete">
+          <input type="hidden" name="firewall_version" value="{{$view.Version}}">
+          <input type="hidden" name="port" value="{{.Port}}">
+          <input type="hidden" name="proto" value="{{.Proto}}">
+          <input type="hidden" name="source" value="{{.Source}}">
+          <button class="btn btn-sm">Delete<span class="visually-hidden">: port {{.Name}} for {{.From}}</span></button>
+        </form>
+      </div>
+      {{- else -}}
+      <p class="mb-0">Somebody has changed this rule on the server, so the panel leaves it alone.</p>
+      {{- end}}
+    </li>
+    {{end -}}
+  </ul>
+</section>
+{{- end}}
 {{if .Full -}}
 <div class="form-card">{{template "alert" (args "kind" "info" "text" "There are 100 rules, the most there can be. Delete one to add another.")}}</div>
 {{- end}}

@@ -21,6 +21,7 @@ type serverPanel struct {
 	updates  api.UpdatesList
 	backups  api.BackupList
 	certs    api.TLSList
+	files    api.FileList
 	silent   map[string]bool // operations that get no answer
 }
 
@@ -60,6 +61,8 @@ func newServerPanel(t *testing.T) *serverPanel {
 			return p.backups, nil
 		case api.OpTLSList:
 			return p.certs, nil
+		case api.OpFileList:
+			return p.files, nil
 		case api.OpPHPList:
 			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
 		}
@@ -126,6 +129,13 @@ func TestTheDashboardWarns(t *testing.T) {
 		}, "/sites/%d/tls", []string{"a.example has no trusted certificate"}},
 		{"certificate of the panel", func(p *serverPanel, _ store.Site) { p.certs.Certificates[0].NotAfter = p.time.Add(24 * time.Hour) }, "", []string{"certificate of the panel", "sudo simple-panel setup"}},
 
+		{"files changed by hand", func(p *serverPanel, _ store.Site) {
+			p.files.Changed = []api.ChangedFile{{Path: "/etc/x.conf", Hash: "1"}}
+		}, "/server", []string{"changed or deleted by hand", "/etc/x.conf"}},
+		{"files of an earlier version", func(p *serverPanel, _ store.Site) { p.files.Problems = []string{"fail2ban: no"} }, "/server", []string{"earlier version", "fail2ban: no."}},
+		{"something else about files", func(p *serverPanel, _ store.Site) {
+			p.files.Notes = []string{"fail2ban does not know the port", "The kernel allows too much"}
+		}, "/server", []string{"Something about the files of the panel is not as it should be", "fail2ban does not know the port. The kernel allows too much."}},
 		{"disk", func(p *serverPanel, _ store.Site) { p.status.Disks[0].Percent = 85 }, "/server", []string{"85%", "/", "backups on this server stop"}},
 		{"PHP", func(p *serverPanel, _ store.Site) { p.time = time.Date(2029, 1, 2, 0, 0, 0, 0, time.UTC); fresh(p) }, "/sites/%d/settings", []string{"a.example", "PHP 8.4 has had no security fixes since 31 Dec 2028"}},
 		{"a job that failed", func(p *serverPanel, site store.Site) {
@@ -249,6 +259,7 @@ func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 		api.OpTLSList:      "the certificates",
 		api.OpUpdatesList:  "the updates",
 		api.OpServiceList:  "the services",
+		api.OpFileList:     "the files of the panel",
 	} {
 		p := newServerPanel(t)
 		p.silent[op] = true
@@ -283,7 +294,7 @@ func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 	}
 	p.silent[api.OpServerStatus], p.status.Disks = false, nil
 	// One reason is enough.
-	for _, op := range []string{api.OpServerStatus, api.OpBackupList, api.OpTLSList, api.OpUpdatesList, api.OpServiceList} {
+	for _, op := range []string{api.OpFileList, api.OpServerStatus, api.OpBackupList, api.OpTLSList, api.OpUpdatesList, api.OpServiceList} {
 		p.silent[op] = true
 	}
 	page = p.get("/")
@@ -297,7 +308,7 @@ func TestTheListOfSitesDoesNotWaitForTheDashboard(t *testing.T) {
 	p := newServerPanel(t)
 	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
 		switch op {
-		case api.OpUpdatesList, api.OpServiceList, api.OpTLSList, api.OpBackupList:
+		case api.OpUpdatesList, api.OpServiceList, api.OpTLSList, api.OpBackupList, api.OpFileList:
 			t.Errorf("the list of sites asks for %s", op)
 		case api.OpServerStatus:
 			return p.status, nil
@@ -307,4 +318,21 @@ func TestTheListOfSitesDoesNotWaitForTheDashboard(t *testing.T) {
 		return nil, nil
 	})
 	p.get("/sites")
+}
+
+// Each reason belongs to what it is about.
+func TestTheDashboardDoesNotMixReasons(t *testing.T) {
+	p := newServerPanel(t)
+	p.status.Disks = nil
+	p.status.EmailUnknown = true
+	p.files.Looking = true
+	page := p.get("/")
+	wantText(t, "/", page, "could not be checked", "the disks, the e-mail address for Let's Encrypt: The reason is in the log of the agent.", "the files of the panel: The agent has started")
+	if n := strings.Count(page.text(), "could not be checked"); n != 1 {
+		t.Errorf("said %d times", n)
+	}
+	p.files.Notes = []string{"x"}
+	if text := p.get("/").text(); strings.Contains(text, "earlier version of the panel") {
+		t.Errorf("%s", text)
+	}
 }

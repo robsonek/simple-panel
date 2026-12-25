@@ -15,12 +15,12 @@
 {{/* The last run of a job. It replaces itself while the job runs. Argument: a
      cronOutputView. */}}
 {{define "cron-output" -}}
-<div{{with .Poll}} hx-get="{{.}}" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
+<div data-times="server"{{with .Poll}} hx-get="{{.}}" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
   {{with .Unknown -}}
   <p class="message">{{.}}</p>
   {{- end}}
   {{with .Run -}}
-  <p class="mb-0 cron-result">{{template "status-label" .Outcome}}{{with .Started}} · started {{.}}{{end}}</p>
+  <p class="mb-0 cron-result">{{template "status-label" .Outcome}}{{with .Started}} · started {{.}}, in the time zone of the server{{end}}</p>
   {{with .Note}}<p class="message">{{.}}</p>{{end}}
   {{with .Problem}}<p class="message">{{.}}</p>{{end}}
   {{- end}}

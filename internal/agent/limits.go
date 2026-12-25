@@ -18,6 +18,8 @@ const (
 	maxRestarts      = 10 // of one service that runs, within an hour
 	maxInstallations = 20 // of updates, within an hour: there are seven sources
 	maxModes         = 20 // changes of a source to manual mode, within an hour
+	maxPHP           = 20 // installations and removals of PHP versions, within an hour
+	maxEmails        = 10 // changes of the address that Let's Encrypt has, within an hour
 )
 
 // oncePer notes that something is done now, or refuses that if it was done most times within
@@ -41,7 +43,7 @@ func (a *Agent) oncePer(what string, most int, instead string) error {
 		}
 	}
 	if done := all[what]; len(done) >= most {
-		return rpc.Conflict(fmt.Sprintf("%s from the panel %d times within the last hour, which is the most that is possible. The next time is at %s%s", what, len(done), done[0].Add(time.Hour).Format("15:04 UTC"), instead))
+		return rpc.Conflict(fmt.Sprintf("%s from the panel %d times within the last hour, which is the most that is possible. The next time is at %s%s", what, len(done), done[0].Add(time.Hour).Format("2 Jan 2006, 15:04 UTC"), instead))
 	}
 	all[what] = append(all[what], now)
 	return a.writeJSON(requestsPath, all)

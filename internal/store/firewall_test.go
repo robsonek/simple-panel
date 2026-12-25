@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"strings"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -79,7 +80,23 @@ func TestFirewallRulesAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 	if rules := applied(id); len(rules) != 1 || !rules[0].Same(db) {
 		t.Errorf("%+v", rules)
 	}
-	if id, err = s.ApplyFirewall(t.Context(), id, "x", 0, testTime); err != nil || len(applied(id)) != 1 || list().Version() != id {
+	removes := func() string {
+		_, after, _ := strings.Cut(string(list().Apply.Payload), `"Remove":`)
+		return after
+	}
+	if got := removes(); !strings.HasPrefix(got, `[{"Port":"`+app.Port.String()) {
+		t.Errorf("the job of a deletion deletes %s", got)
+	}
+	if _, err := s.StartJob(t.Context(), id, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishJob(t.Context(), id, JobSucceeded, "", testTime); err != nil {
+		t.Fatal(err)
+	}
+	if id, err = s.ApplyFirewall(t.Context(), id, nil, "x", 0, testTime); err != nil || removes() != "[]}" {
+		t.Errorf("applying the rules again deletes %s, %v", removes(), err)
+	}
+	if id, err = s.ApplyFirewall(t.Context(), id, nil, "x", 0, testTime); err != nil || len(applied(id)) != 1 || list().Version() != id {
 		t.Errorf("%v %+v", err, list())
 	}
 }
@@ -98,4 +115,69 @@ func TestAtMostAHundredFirewallRules(t *testing.T) {
 		}
 		version = id
 	}
+}
+
+// Somebody has decided to close a port, and the job has failed. Whatever comes next does it.
+func TestAPortThatWasNotClosedIsNotForgotten(t *testing.T) {
+	s := openTemp(t)
+	app, db, mail := firewallRule(t, "3000", "tcp", "", ""), firewallRule(t, "5432", "tcp", "192.0.2.0/24", "DB"), firewallRule(t, "2525", "tcp", "", "")
+	end := func(id int64, status JobStatus) {
+		t.Helper()
+		if _, err := s.StartJob(t.Context(), id, testTime); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.FinishJob(t.Context(), id, status, "", testTime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removes := func(id int64, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		job, _, err := s.JobWithLog(t.Context(), id)
+		var req api.FirewallApply
+		if err := errors.Join(err, json.Unmarshal(job.Payload, &req)); err != nil || req.Remove == nil {
+			t.Fatalf("%v: %s", err, job.Payload)
+		}
+		var ports []string
+		for _, rule := range req.Remove {
+			ports = append(ports, rule.Port.String())
+		}
+		return strings.Join(ports, " ")
+	}
+	id := int64(0)
+	for _, rule := range []api.FirewallRule{app, db} {
+		var err error
+		if id, err = s.AddFirewallRule(t.Context(), id, rule, "x", 0, testTime); err != nil {
+			t.Fatal(err)
+		}
+		end(id, JobSucceeded)
+	}
+	list, err := s.Firewall(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := func(what, want string, status JobStatus, change func(version int64) (int64, error)) {
+		t.Helper()
+		var err error
+		id, err = change(id)
+		if got := removes(id, err); got != want {
+			t.Errorf("%s removes %q, want %q", what, got, want)
+		}
+		end(id, status)
+	}
+	next("the deletion", "3000", JobFailed, func(v int64) (int64, error) {
+		return s.DeleteFirewallRule(t.Context(), v, list.Rules[0].ID, "x", 0, testTime)
+	})
+	next("applying again", "3000", JobInterrupted, func(v int64) (int64, error) { return s.ApplyFirewall(t.Context(), v, nil, "x", 0, testTime) })
+	next("another port", "3000", JobFailed, func(v int64) (int64, error) { return s.AddFirewallRule(t.Context(), v, mail, "x", 0, testTime) })
+	next("the same by name", "3000", JobFailed, func(v int64) (int64, error) {
+		return s.ApplyFirewall(t.Context(), v, []api.FirewallRule{app}, "x", 0, testTime)
+	})
+	next("the second deletion", "5432 3000", JobFailed, func(v int64) (int64, error) {
+		return s.DeleteFirewallRule(t.Context(), v, list.Rules[1].ID, "x", 0, testTime)
+	})
+	next("opening the port again", "5432", JobSucceeded, func(v int64) (int64, error) { return s.AddFirewallRule(t.Context(), v, app, "x", 0, testTime) })
+	next("after it has worked", "", JobSucceeded, func(v int64) (int64, error) { return s.ApplyFirewall(t.Context(), v, nil, "x", 0, testTime) })
 }

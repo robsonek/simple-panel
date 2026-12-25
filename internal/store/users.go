@@ -46,7 +46,7 @@ type Session struct {
 type SetupToken struct {
 	TokenHash  []byte
 	UserID     int64  // 0 for a new account
-	Login      string // filled in when reading, empty for a new account
+	Login      string // that of the account; empty if whoever makes a new one chooses it
 	TOTPSecret []byte
 	ExpiresAt  time.Time
 }
@@ -229,17 +229,44 @@ func (s *Store) ChangePassword(ctx context.Context, u User, c Code, passwordHash
 	return nil
 }
 
+// ErrHasAccounts means that a link for a new account has to name it.
+var ErrHasAccounts = errors.New("there is an account already")
+
 // CreateSetupToken stores a token and removes the older ones of its kind: for
-// a new account, or for a reset of the same account. Expired ones go too.
+// a new account with the same login or with none yet, or for a reset of the same
+// account. A link that names a new account also ends the one with no login yet: that is for the
+// first account of a panel, and whoever has seen it could make an account of any name. Expired
+// ones go too. For a reset, the login of t does not matter.
+//
+// The error is ErrLoginTaken if there is an account with the login of a new one, and
+// ErrHasAccounts if a link without a login is no longer for the first account.
 func (s *Store) CreateSetupToken(ctx context.Context, t SetupToken, now time.Time) error {
+	newLogin := sql.NullString{String: t.Login, Valid: t.UserID == 0 && t.Login != ""}
 	err := s.write(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM setup_tokens WHERE user_id IS ? OR expires_at <= ?",
-			nullID(t.UserID), millis(now)); err != nil {
+		if t.UserID == 0 {
+			var taken bool
+			err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM users WHERE ? IS NULL OR login = ?)", newLogin, newLogin).Scan(&taken)
+			switch {
+			case err != nil:
+				return err
+			case taken && newLogin.Valid:
+				return ErrLoginTaken
+			case taken:
+				return ErrHasAccounts
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM setup_tokens WHERE user_id IS ? AND login IS ? OR expires_at <= ?",
+			nullID(t.UserID), newLogin, millis(now)); err != nil {
 			return err
 		}
+		if newLogin.Valid {
+			if err := endFirstLink(ctx, tx); err != nil {
+				return err
+			}
+		}
 		_, err := tx.ExecContext(ctx,
-			"INSERT INTO setup_tokens (token_hash, user_id, totp_secret, expires_at) VALUES (?, ?, ?, ?)",
-			t.TokenHash, nullID(t.UserID), t.TOTPSecret, millis(t.ExpiresAt))
+			"INSERT INTO setup_tokens (token_hash, user_id, login, totp_secret, expires_at) VALUES (?, ?, ?, ?, ?)",
+			t.TokenHash, nullID(t.UserID), newLogin, t.TOTPSecret, millis(t.ExpiresAt))
 		return err
 	})
 	if err != nil {
@@ -255,7 +282,7 @@ func (s *Store) SetupTokenByHash(ctx context.Context, tokenHash []byte, now time
 	var login sql.NullString
 	var expires int64
 	err := s.db.QueryRowContext(ctx, `
-		SELECT user_id, login, setup_tokens.totp_secret, expires_at
+		SELECT user_id, coalesce(users.login, setup_tokens.login), setup_tokens.totp_secret, expires_at
 		FROM setup_tokens LEFT JOIN users ON users.id = user_id
 		WHERE token_hash = ? AND expires_at > ?`, tokenHash, millis(now)).
 		Scan(&userID, &login, &t.TOTPSecret, &expires)
@@ -279,6 +306,13 @@ func (s *Store) RedeemSetupToken(ctx context.Context, t SetupToken, c Credential
 		}
 		userID := t.UserID
 		if userID == 0 {
+			if err := endFirstLink(ctx, tx); err != nil { // of another setup, for example
+				return err
+			}
+			// Neither does one of "user add" for the same name.
+			if _, err := tx.ExecContext(ctx, "DELETE FROM setup_tokens WHERE login = ?", c.Login); err != nil {
+				return err
+			}
 			userID, err = insertUser(ctx, tx, t, c, now)
 		} else {
 			err = resetUser(ctx, tx, t, c)
@@ -298,6 +332,12 @@ func (s *Store) RedeemSetupToken(ctx context.Context, t SetupToken, c Credential
 		return fmt.Errorf("redeem setup token: %w", err)
 	}
 	return nil
+}
+
+// endFirstLink deletes a link for a new account that names none.
+func endFirstLink(ctx context.Context, tx *sql.Tx) error {
+	_, err := tx.ExecContext(ctx, "DELETE FROM setup_tokens WHERE user_id IS NULL AND login IS NULL")
+	return err
 }
 
 func insertUser(ctx context.Context, tx *sql.Tx, t SetupToken, c Credentials, now time.Time) (int64, error) {

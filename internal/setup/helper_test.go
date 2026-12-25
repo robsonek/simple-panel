@@ -211,11 +211,11 @@ func (h *host) start(root string) {
 	h.Setup = New(h.Fake, h.out)
 	h.root = root
 	h.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
-	h.ensureRepo = func(ctx context.Context, r sysrun.Runner, repo apt.Repo, _ rpc.Progress) error {
+	h.ensureRepo = func(ctx context.Context, r apt.Runner, repo apt.Repo, _ rpc.Progress) error {
 		_, err := r.Run(ctx, sysrun.Cmd{Path: "/test/add-repository", Args: []string{repo.Name}})
 		return err
 	}
-	h.install = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress, names ...string) error {
+	h.install = func(ctx context.Context, r apt.Runner, _ rpc.Progress, names ...string) error {
 		_, err := r.Run(ctx, sysrun.Cmd{Path: "/test/install", Args: names})
 		return withStderr(err)
 	}
@@ -257,7 +257,14 @@ func (h *host) start(root string) {
 	}
 	h.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error { return change() }
 	h.spareMariaDB = h.exclusively
+	h.forPackages = func(_ context.Context, r sysrun.Runner) (apt.Runner, error) {
+		return sysruntest.Changer{Runner: r}, nil
+	}
 	h.nameOwner = func(_ sysrun.Runner, name ident.Domain) (string, error) { return h.owned[name.String()], nil }
+	h.setEmail = func(ctx context.Context, r sysrun.Runner, email ident.Email, _ rpc.Progress) error {
+		_, err := r.Run(ctx, sysrun.Cmd{Path: "/test/email", Args: []string{email.String()}})
+		return err
+	}
 	h.certify = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) (bool, string, error) {
 		if h.trust != "" {
 			return false, h.trust, nil
@@ -394,7 +401,8 @@ func (h *host) snapshot() map[string]string {
 	h.storeRules()
 	files := map[string]string{}
 	err := filepath.WalkDir(h.root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() {
+		// What was about to be written is recorded before.
+		if err != nil || !d.Type().IsRegular() || filepath.Dir(path) == h.at("/var/lib/simple-panel/written") {
 			return err
 		}
 		info, err := d.Info()
@@ -474,7 +482,7 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		}
 		if slices.Contains(c.Args, "fail2ban") {
 			h.mkdir("/etc/fail2ban/jail.d")
-			h.mkdir(filterDir)
+			h.mkdir("/etc/fail2ban/filter.d")
 		}
 	case aptMark:
 		named := func(name string) bool { return slices.Contains(c.Args[1:], name) }
@@ -641,8 +649,18 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 			}
 			return ok("FIRSTTOKEN\n")
 		}
+		if c.Args[0] == "accounts" && len(c.Args) == 1 {
+			return ok("LOGIN\n" + strings.Join(h.accounts, "\n") + "\n")
+		}
+		if c.Args[0] == "setup-link" && c.Args[1] == "--new" {
+			return ok("NEWTOKEN\n")
+		}
 		if !slices.Contains(h.accounts, name) {
 			return exit(1, "", "there is no account with this login\n")
+		}
+		if c.Args[0] == "accounts" && slices.Equal(c.Args[1:3], []string{"--delete", "--"}) {
+			h.accounts = slices.DeleteFunc(h.accounts, func(login string) bool { return login == name })
+			return ok("The account is deleted.\n")
 		}
 		return ok("RESETTOKEN\n")
 	}

@@ -165,7 +165,7 @@ selected() (
 # needs_packages TESTS tells whether these tests install the package.
 needs_packages() {
 	case $1 in
-	*Package* | *Setup* | *SSHConfirm* | *Fail2ban* | *PHPUpgrade* | *PHPInstall* | *Upgrade* | *Disaster* | *Recovery*) ;;
+	*Package* | *Setup* | *SSHConfirm* | *Fail2ban* | *PHPUpgrade* | *PHPInstall* | *PHPRemoval* | *Upgrade* | *Disaster* | *Recovery*) ;;
 	*) return 1 ;;
 	esac
 }

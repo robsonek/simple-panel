@@ -491,7 +491,7 @@ func TestChangePasswordEndsTheSetupLinksOfTheAccount(t *testing.T) {
 	p.account("second")
 	s, _ := p.login(a)
 	p.sleep(totpPeriod)
-	own, other, create := p.setupToken("admin"), p.setupToken("second"), p.setupToken("")
+	own, other, create := p.setupToken("admin"), p.setupToken("second"), p.newAccount("third")
 	if _, err := p.ChangePassword(t.Context(), s, a.password, "short", a.totp.Code(p.time)); err != ErrPasswordLength {
 		t.Fatal(err)
 	}
@@ -540,7 +540,7 @@ func TestSecretsAreStoredHashed(t *testing.T) {
 	p := newPanel(t)
 	a := p.account("admin")
 	_, cookie := p.login(a)
-	pending, err := p.CreateSetupToken(t.Context(), "")
+	pending, err := p.CreateAccountToken(t.Context(), "second")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -569,13 +569,13 @@ func (brokenReader) Read([]byte) (int, error) { return 0, errors.New("no randomn
 func TestNothingIsIssuedWithoutRandomness(t *testing.T) {
 	p := newPanel(t)
 	a := p.account("admin")
-	token := p.setupToken("")
+	token := p.newAccount("second")
 	pending, err := p.PendingSetup(t.Context(), token)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p.random = brokenReader{}
-	if token, err := p.CreateSetupToken(t.Context(), ""); err == nil {
+	if token, err := p.CreateSetupToken(t.Context(), "admin"); err == nil {
 		t.Errorf("setup token %q", token)
 	}
 	if codes, _, err := p.RedeemSetupToken(t.Context(), token, "second", goodPassword, pending.TOTP.Code(p.time)); err == nil {

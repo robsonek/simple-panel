@@ -263,14 +263,16 @@ func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse) ([]file, 
 // applyCertified implements api.OpSiteApply. It takes changeLock itself, and not for the time
 // that a certificate needs.
 func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
-	if _, err := exclusively(a, a.applySite)(ctx, spec, p); err != nil {
+	// The page of the site shows what somebody has changed, and offers this.
+	if _, err := exclusively(a, a.applySite)(overwriting(ctx), spec, p); err != nil {
 		return struct{}{}, err
 	}
 	a.certifyApplied(ctx, spec, p)
 	return struct{}{}, nil
 }
 
-// applySite brings the server to a spec. The caller has changeLock.
+// applySite brings the server to a spec. What somebody has changed by hand is only replaced with a
+// context of overwriting. The caller has changeLock.
 func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
 	if err := validate(spec); err != nil {
 		return struct{}{}, err
@@ -300,7 +302,8 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		return struct{}{}, err
 	}
 
-	if err := a.hardenKernel(); err != nil {
+	// The file may be the work of somebody else, and has nothing to do with this site.
+	if err := a.hardenKernel(gently(ctx)); err != nil {
 		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
 	}
 	a.GuardPorts()
@@ -318,7 +321,11 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	}
 	a.prepareSSH(ctx, spec.User.String(), p)
 	if err := a.repairSSH(ctx, spec.User.String(), uid, p); err != nil {
-		return struct{}{}, rpc.Failed("cannot repair the SSH access of the site, apply it again", err)
+		message := "cannot repair the SSH access of the site, apply it again"
+		if reported, ok := errors.AsType[*rpc.Error](err); ok {
+			message = "cannot repair the SSH access of the site: " + reported.Message
+		}
+		return struct{}{}, rpc.Failed(message, err)
 	}
 	if err := a.ensureSiteDirs(spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot create the directories of the site", err)
@@ -339,8 +346,10 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.followCron(ctx, spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
 	}
-	if err := a.remove(repairPath(spec.Domain)); err != nil {
-		return struct{}{}, err
+	for _, path := range []string{repairPath(spec.Domain), markerPath(renewMarker(spec.Domain))} {
+		if err := a.remove(path); err != nil {
+			return struct{}{}, err
+		}
 	}
 	a.repeatCertificates(ctx, spec)
 	return struct{}{}, nil
@@ -444,7 +453,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		return err
 	}
 	files = slices.Insert(files, len(files)-1, certificate)
-	c, err := a.newChange(spec.Domain.String(), files...)
+	c, err := a.newChange(ctx, spec.Domain.String(), files...)
 	if err != nil {
 		return err
 	}
@@ -675,7 +684,7 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		return nil, err
 	}
 	for _, f := range files {
-		if err := add(a.check(f)); err != nil {
+		if err := add(a.checkWritten(f)); err != nil {
 			return nil, err
 		}
 	}

@@ -33,12 +33,22 @@ const (
 
 	// OpUpdatesMode takes an UpdatesMode.
 	OpUpdatesMode = "updates.mode"
+
+	// OpFileList takes an empty object and returns a FileList.
+	OpFileList = "files.list"
+
+	// OpFilesRepair takes a FilesRepair.
+	OpFilesRepair = "files.repair"
 )
 
 // GoingOn are the operations that go on if the agent or the panel is restarted. The same
 // request, sent again, does nothing a second time: it returns the outcome, after all progress
 // messages from the start.
 var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
+
+// LongRunning are the operations that can take minutes or hours, for a site or a package. The
+// agent does them next to all others, see rpc.HandleLong.
+var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpTLSEmail}
 
 // ServerStatus describes the server as a whole.
 type ServerStatus struct {
@@ -58,6 +68,11 @@ type ServerStatus struct {
 	Started time.Time
 	// Reboot, if not nil, says that packages wait for a restart of the server.
 	Reboot *RebootNeeded
+
+	// Email is the address for Let's Encrypt, "" if there is none. EmailUnknown says that nobody can
+	// tell, and EmailPending that the account at Let's Encrypt may still have the previous one.
+	Email                      string
+	EmailUnknown, EmailPending bool
 }
 
 // Disk is a file system.
@@ -158,6 +173,32 @@ const (
 // ManualSources are those for which UpdatesMode can turn automatic updates off. Those of
 // Debian are not among them.
 var ManualSources = []string{SourceSury, SourceNginx, SourceMariaDB, SourcePanel}
+
+// FileList is about the files of the panel that no single site has, such as the main
+// configuration of nginx.
+type FileList struct {
+	// Changed are those that somebody has changed or deleted. They stay like that, also after an
+	// upgrade.
+	Changed []ChangedFile
+	// Problems say why files of an earlier version are still in use, those of sites included.
+	// The agent tries again by itself.
+	Problems []string
+	// Notes are other things about these files that somebody should know, sentences without a full
+	// stop at the end.
+	Notes []string
+	// Looking is true as long as the agent has not looked at all of them since it has started.
+	Looking bool
+}
+
+// ChangedFile is a file of the panel as somebody has left it.
+type ChangedFile struct {
+	Path string
+	Hash string // of its content, "" if it is gone
+}
+
+// FilesRepair has files of FileList.Changed written again. What somebody has changed in them is
+// lost, and that is what somebody has seen: one with another content by now stays.
+type FilesRepair struct{ Files []ChangedFile }
 
 // Update is a package with a newer version.
 type Update struct {

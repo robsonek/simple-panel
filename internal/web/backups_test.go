@@ -290,6 +290,9 @@ func TestRestoreABackup(t *testing.T) {
 		want                              string
 	}{
 		{"no code", "local " + snapID, "both", p.version(), "", 200, "replaces all files in /var/www/a.example and the content of its databases"},
+		{"what somebody has changed", "local " + snapID, "both", p.version(), "", 200, "what somebody has changed by hand in the files of its configuration is replaced"},
+		{"what stays with files", "local " + snapID, "files", p.version(), "", 200, "SSH keys stay as they are, and so does what somebody has changed by hand in the files of its configuration"},
+		{"what stays with databases", "local " + snapID, "databases", p.version(), "", 200, "SSH keys stay as they are, and so does what somebody has changed by hand in the files of its configuration"},
 		{"files", "local " + snapID, "files", p.version(), "", 200, "Its databases stay as they are, but get the passwords"},
 		{"databases", "local " + snapID, "databases", p.version(), "", 200, "Its files stay as they are"},
 		{"wrong code", "local " + snapID, "both", p.version(), "000000", 422, "Wrong code"},

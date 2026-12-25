@@ -683,7 +683,7 @@ func TestAgentPreparesSSHWhenItStarts(t *testing.T) {
 	s.apply(spec)
 	limits := unitDir + "/user-20000.slice.d/simple-panel.conf"
 	for _, path := range []string{siteDropIn, limits, sshSession} {
-		s.write(path, "# of an earlier version\n")
+		s.writeAsPanel(path, "# of an earlier version\n")
 	}
 	s.readSSH()
 	s.UpdateSSH(t.Context())
@@ -1496,7 +1496,7 @@ func TestShellOnlyWhileTheRunningServerKnowsTheSites(t *testing.T) {
 			spec, key := staticSite(t, "a.test"), siteKey(t, "Ola", keyOfOla)
 			without := staticSite(t, "b.test")
 			s.apply(spec)
-			if what == "the agent starts" {
+			if what == "the agent starts" || what == "the loop" {
 				s.apply(without)
 			}
 			s.mustApplyKeys(spec, key)
@@ -1514,14 +1514,24 @@ func TestShellOnlyWhileTheRunningServerKnowsTheSites(t *testing.T) {
 			if got := s.shells[without.User.String()]; got == sshShell {
 				t.Errorf("%s: a site without keys has a shell", where)
 			}
+			// Nobody gets in with a key of the site itself either, whether the panel has some or not.
+			accounts := []string{user}
+			if what == "the agent starts" || what == "the loop" {
+				accounts = append(accounts, without.User.String())
+			}
+			for _, account := range accounts {
+				if day, err := s.expiryOf(account); err != nil || (day == "") != look.want || day != "" && day != closedDay {
+					t.Errorf("%s: the account %s expires on %q, %v", where, account, day, err)
+				}
+			}
 			// The rule behind the table.
 			running := s.read("/proc/net/tcp") != ""
 			for who, lines := range map[string][]sshd.Line{"runs": s.loaded, "would start": s.configured()} {
 				if who == "runs" && !running {
 					continue
 				}
-				if s.shells[user] == sshShell && !strings.Contains(s.settings(lines, user), "forcecommand exec "+sshSession+"\n") {
-					t.Errorf("%s: a shell, although the sshd that %s knows no sandbox", where, who)
+				if s.accountIsOpen(user) && !strings.Contains(s.settings(lines, user), "forcecommand exec "+sshSession+"\n") {
+					t.Errorf("%s: open, although the sshd that %s knows no sandbox", where, who)
 				}
 			}
 			if ended := slices.Contains(s.lines(), systemctl+" stop user-20000.slice"); ended != (before == sshShell && !look.want) {

@@ -41,7 +41,7 @@ func keyList(t *testing.T, s *Store, site int64) SSHKeyList {
 // appliedKeys is applied for the keys of a site.
 func appliedKeys(t *testing.T, s *Store) api.SSHKeysApply {
 	t.Helper()
-	job, err := s.ClaimJob(t.Context(), testTime)
+	job, err := claimOldest(s, t.Context(), testTime)
 	if err != nil {
 		t.Fatal(err)
 	}

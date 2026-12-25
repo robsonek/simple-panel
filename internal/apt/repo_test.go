@@ -474,7 +474,7 @@ func TestEnsureRepoInstallsGnupg(t *testing.T) {
 	}
 	// The package is installed before the source is added.
 	calls := s.calls(aptGet)
-	if want := []string{"update", "download", "install", "update", "indextargets"}; !slices.Equal(s.steps(), want) {
+	if want := []string{"update", "download", "plan", "install", "update", "indextargets"}; !slices.Equal(s.steps(), want) {
 		t.Fatalf("steps = %v, want %v", s.steps(), want)
 	}
 	if args := calls[2].Args; args[len(args)-1] != "gnupg" {

@@ -375,15 +375,19 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 		"backup.list", "backup.restore", "backup.run", "backup.schedule",
 		"cron.apply", "cron.output", "cron.run", "cron.status", "cron.stop",
 		"db.create", "db.drop", "db.list", "db.reset_password",
-		"firewall.apply", "firewall.status", "logs.tail",
+		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail",
 		"php.install", "php.list", "php.remove", "server.reboot", "server.status", "service.list", "service.restart",
 		"site.apply", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.status",
-		"sshkeys.apply", "sshkeys.status", "tls.check", "tls.issue", "tls.list", "tls.status", "tls.upload", "updates.install", "updates.list", "updates.mode",
+		"sshkeys.apply", "sshkeys.status", "tls.check", "tls.email", "tls.issue", "tls.list", "tls.status", "tls.upload", "updates.install", "updates.list", "updates.mode",
 	}
 	// Before you add an operation here: it must not delete or expire a backup,
 	// change how long backups are kept, turn them off or tell a secret of theirs.
 	if got := server.Operations(); !slices.Equal(got, want) {
 		t.Errorf("operations = %q\nwant %q", got, want)
+	}
+	// The panel starts others next to these, see jobs.
+	if got, want := server.Long(), slices.Sorted(slices.Values(api.LongRunning)); !slices.Equal(got, want) {
+		t.Errorf("long operations = %q, want %q", got, want)
 	}
 	// Nor may an existing one learn to do that by a field of its request.
 	for name, want := range map[string]string{

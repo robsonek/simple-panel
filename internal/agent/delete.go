@@ -96,7 +96,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 		}
 	}
 	release, err := lock(func(ctx context.Context) (func(), error) {
-		release, err := a.acquireWithin(ctx, changeLock, changeLockWait)
+		release, err := a.acquireSaying(ctx, changeLock, operationWait, p)
 		if err != nil {
 			err = rpc.Failed("another command is changing this server, try again in a moment", err)
 		}
@@ -224,6 +224,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		{"", removeAll(filepath.Dir(certificatePath(domain)))},
 		{"", func() error { return a.remove(passwordPath(domain)) }},
 		{"", func() error { return a.remove(markerPath(tlsMarker(domain))) }},
+		{"", func() error { return a.remove(markerPath(renewMarker(domain))) }},
 		{"", func() error {
 			if err := a.forgetCertificate(ctx, domain); err != nil {
 				slog.Warn("cannot delete a certificate of certbot yet", "site", domain.String(), "error", err)

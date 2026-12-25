@@ -340,8 +340,9 @@ func (same sameRule) kind() string {
 }
 
 // planFirewall returns what brings the rules of the panel from present to wanted,
-// deletions first. refused says which wanted rules cannot be added, and why.
-func planFirewall(present firewall.Rules, wanted []api.FirewallRule, fixed []api.FixedPort, p rpc.Progress) (steps []firewallStep, refused []string) {
+// deletions first, of which only those in remove are made. refused says which wanted rules
+// cannot be added, and why.
+func planFirewall(present firewall.Rules, wanted, remove []api.FirewallRule, fixed []api.FixedPort, p rpc.Progress) (steps []firewallStep, refused []string) {
 	var additions []firewallStep
 	for _, r := range wanted {
 		name, port := describeRule(r), r.Port.String()+"/"+r.Proto
@@ -393,7 +394,8 @@ func planFirewall(present firewall.Rules, wanted []api.FirewallRule, fixed []api
 		if !u.Own || slices.ContainsFunc(wanted, u.Is) {
 			continue
 		}
-		if u.Rule == nil {
+		// To delete one that closes a port could open it.
+		if u.Rule == nil || !u.Opens() {
 			p("This rule was changed outside of the panel and stays: " + u.Text)
 			continue
 		}
@@ -406,6 +408,10 @@ func planFirewall(present firewall.Rules, wanted []api.FirewallRule, fixed []api
 				continue
 			}
 		}
+		if !slices.ContainsFunc(remove, u.Is) {
+			p(fmt.Sprintf("Port %s stays open by an earlier rule of the panel that is not in its list. The page about the firewall can delete it.", describeRule(*u.Rule)))
+			continue
+		}
 		steps = append(steps, firewallStep{append([]string{"delete"}, ufwArgs(u.Action, u.Log, *u.Rule, "", u.Comment)...), "Closing port " + describeRule(*u.Rule)})
 	}
 	return append(steps, additions...), refused
@@ -413,8 +419,14 @@ func planFirewall(present firewall.Rules, wanted []api.FirewallRule, fixed []api
 
 // applyFirewall implements api.OpFirewallApply.
 func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.Progress) (struct{}, error) {
-	if err := checkFirewallRules(req.Rules); err != nil {
-		return struct{}{}, err
+	if req.Remove == nil {
+		// To do a part of it would say that a port is closed which is not.
+		return struct{}{}, rpc.Conflict("The panel was updated since this was asked for. Nothing was changed; ask for it again. If this was to close a port, that is still open: the page about the firewall has it below \"Not in your list\", where you can close it.")
+	}
+	for _, rules := range [][]api.FirewallRule{req.Rules, req.Remove} {
+		if err := checkFirewallRules(rules); err != nil {
+			return struct{}{}, err
+		}
 	}
 	if ok, err := a.exists(ufwProgram); err != nil {
 		return struct{}{}, err
@@ -430,7 +442,7 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 		return struct{}{}, rpc.Failed("cannot read the rules of the firewall", err)
 	}
 	markLeft(present, fixed)
-	steps, refused := planFirewall(present, req.Rules, fixed, p)
+	steps, refused := planFirewall(present, req.Rules, req.Remove, fixed, p)
 	interrupted, err := a.unfinished(firewallMarker)
 	if err != nil {
 		return struct{}{}, err
@@ -478,7 +490,7 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 			return rpc.Failed("cannot read the rules of the firewall", err)
 		}
 		markLeft(present, fixed)
-		if left, _ := planFirewall(present, req.Rules, fixed, func(string) {}); len(left) > 0 {
+		if left, _ := planFirewall(present, req.Rules, req.Remove, fixed, func(string) {}); len(left) > 0 {
 			return rpc.Failed("the firewall does not have the rules that it was given", fmt.Errorf("left to do: %v", left))
 		}
 		// And neither if the kernel has refused a rule.
@@ -497,6 +509,9 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 		}
 		return rpc.Failed("the kernel does not have what the files of the firewall say about port "+strings.Join(missing, ", port ")+". Restarting the server may help", nil)
 	})
+	if err == nil {
+		a.sayStillOpen(ctx, req.Remove, fixed, p)
+	}
 	if err == nil && len(refused) > 0 {
 		if len(steps) > 0 {
 			refused = append(refused, "All other changes were made.")
@@ -506,15 +521,67 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 	return struct{}{}, err
 }
 
+// sayStillOpen tells which ports of deleted rules somebody can still reach: to delete one was to
+// close its port. For the ports of the server itself, planFirewall has said it.
+func (a *Agent) sayStillOpen(ctx context.Context, deleted []api.FirewallRule, fixed []api.FixedPort, p rpc.Progress) {
+	if len(deleted) == 0 {
+		return
+	}
+	present, err := a.ufwRules(ctx)
+	if err != nil {
+		slog.Warn("cannot read the rules of the firewall", "error", err)
+		p("Whether another rule still opens a port that was closed is not known, because the firewall does not show its rules")
+		return
+	}
+	active, incoming, err := a.firewallMode(ctx)
+	if err != nil {
+		slog.Warn("cannot read the state of the firewall", "error", err)
+		p("Whether the firewall is on is not known, and without it every port can be reached")
+		return
+	}
+	entries := present.Entries()
+	for _, r := range deleted {
+		if _, ok := fixedPort(fixed, r); ok {
+			continue
+		}
+		if !active {
+			p(fmt.Sprintf("The firewall is off, so port %s/%s can still be reached, whatever the rules say. To turn it on, run on the server: sudo simple-panel setup", r.Port, r.Proto))
+			continue
+		}
+		if _, certain := api.ClosedBy(entries, r); certain {
+			continue
+		}
+		if i := slices.IndexFunc(entries, func(e api.FirewallEntry) bool { return e.Opens() && e.Overlaps(r) }); i >= 0 {
+			p(fmt.Sprintf("Port %s/%s can still be reached, at least by some, because of another rule: %s", r.Port, r.Proto, entries[i].Text))
+		}
+		if incoming == "allow" {
+			p(fmt.Sprintf("The firewall lets in every connection that no rule is about, so port %s/%s can still be reached. To change that, run on the server: sudo ufw default deny incoming", r.Port, r.Proto))
+		}
+	}
+}
+
+// firewallMode reports whether the firewall is on, and what it does with incoming connections that
+// no rule is about: see api.FirewallStatus.
+func (a *Agent) firewallMode(ctx context.Context) (active bool, incoming string, err error) {
+	state, err := a.ufw(ctx, "status", "verbose")
+	if err != nil {
+		return false, "", rpc.Failed("cannot read the state of the firewall", err)
+	}
+	for line := range strings.Lines(state) {
+		line = strings.TrimSpace(line)
+		active = active || line == "Status: active"
+		if policies, ok := strings.CutPrefix(line, "Default: "); ok {
+			incoming, _, _ = strings.Cut(policies, " (incoming)")
+		}
+	}
+	return active, incoming, nil
+}
+
 // notInKernel returns those rules of the panel about which the kernel and the files of ufw
 // do not agree. If the firewall is off, the kernel has none.
 func (a *Agent) notInKernel(ctx context.Context, rules []api.FirewallRule) ([]string, error) {
-	state, err := a.ufw(ctx, "status", "verbose")
-	if err != nil {
-		return nil, rpc.Failed("cannot read the state of the firewall", err)
-	}
-	if !strings.Contains(state, "Status: active\n") {
-		return nil, nil
+	if active, _, err := a.firewallMode(ctx); err != nil || !active {
+		return nil, err
 	}
 	present, err := a.ufwRules(ctx)
 	if err != nil {
@@ -540,18 +607,8 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, _ rpc.Progress) 
 	if status.Installed, err = a.exists(ufwProgram); err != nil || !status.Installed {
 		return status, err
 	}
-	state, err := a.ufw(ctx, "status", "verbose")
-	if err != nil {
-		return status, rpc.Failed("cannot read the state of the firewall", err)
-	}
-	for line := range strings.Lines(state) {
-		line = strings.TrimSpace(line)
-		if line == "Status: active" {
-			status.Active = true
-		}
-		if policies, ok := strings.CutPrefix(line, "Default: "); ok {
-			status.Incoming, _, _ = strings.Cut(policies, " (incoming)")
-		}
+	if status.Active, status.Incoming, err = a.firewallMode(ctx); err != nil {
+		return status, err
 	}
 	rules, err := a.ufwRules(ctx)
 	if err != nil {

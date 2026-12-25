@@ -98,6 +98,11 @@ func HandleLong[Req, Resp any](s *Server, op string, h func(context.Context, Req
 // Operations returns the names of the registered operations, sorted.
 func (s *Server) Operations() []string { return slices.Sorted(maps.Keys(s.ops)) }
 
+// Long returns the names of those that were registered with HandleLong, sorted.
+func (s *Server) Long() []string {
+	return slices.DeleteFunc(s.Operations(), func(op string) bool { return s.ops[op].kind != lasting })
+}
+
 func register[Req, Resp any](s *Server, op string, k kind, h func(context.Context, Req, Progress) (Resp, error)) {
 	if _, ok := s.ops[op]; ok {
 		panic(fmt.Sprintf("rpc: operation %q is registered twice", op))

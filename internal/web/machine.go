@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -25,7 +26,7 @@ import (
 const maxLooks = 8
 
 // serverOps are the operations that this page starts.
-var serverOps = []string{api.OpServiceRestart, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot}
+var serverOps = []string{api.OpServiceRestart, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpFilesRepair, api.OpTLSEmail}
 
 // serviceTitle is what the pages call a service.
 func serviceTitle(ref api.ServiceRef) string {
@@ -185,6 +186,8 @@ type machineView struct {
 	Jobs     []store.Job
 	Wait     string // see waitForServer
 	Notice   string
+
+	Email, EmailError string // of the form
 }
 
 func (s *server) serverPage(w http.ResponseWriter, r *http.Request) error {
@@ -192,6 +195,11 @@ func (s *server) serverPage(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *server) renderServer(w http.ResponseWriter, r *http.Request, status int, notice string) error {
+	return s.renderMachine(w, r, status, machineView{Notice: notice})
+}
+
+// renderMachine fills in all of view but what its caller knows.
+func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status int, view machineView) error {
 	jobs, err := s.Store.PendingJobs(r.Context(), serverOps...)
 	if err != nil {
 		return err
@@ -200,7 +208,10 @@ func (s *server) renderServer(w http.ResponseWriter, r *http.Request, status int
 	if err != nil {
 		return err
 	}
-	view := machineView{health: h, Services: h.serviceRows(), About: map[string][]warning{}, Groups: updateGroups(h.Updates), Jobs: jobs, Notice: notice}
+	view.health, view.Services, view.About, view.Groups, view.Jobs = h, h.serviceRows(), map[string][]warning{}, updateGroups(h.Updates), jobs
+	if h.Server != nil && view.EmailError == "" {
+		view.Email = h.Server.Email
+	}
 	for _, w := range h.Warnings {
 		if w.Path == "/server" {
 			w.Path = "" // it leads here
@@ -364,6 +375,75 @@ func (s *server) changeUpdatesMode(w http.ResponseWriter, r *http.Request) error
 	return s.startJob(w, r, api.OpUpdatesMode, mode, fmt.Sprintf(title, originName(mode.Source)))
 }
 
+// changeEmail needs no code: nobody gets access by the address. A wrong one can keep new
+// certificates from being ordered, which the page of the certificate then says.
+func (s *server) changeEmail(w http.ResponseWriter, r *http.Request) error {
+	typed := r.PostForm.Get("email")
+	email, err := ident.ParseEmail(typed)
+	if err != nil {
+		return s.renderMachine(w, r, http.StatusUnprocessableEntity, machineView{Email: typed, EmailError: sentence(err)})
+	}
+	pending, err := s.Store.PendingJobs(r.Context(), api.OpTLSEmail)
+	if err != nil {
+		return err
+	}
+	if len(pending) > 0 {
+		return s.renderServer(w, r, http.StatusConflict, "The e-mail address is being changed already. Try again once that has ended.")
+	}
+	return s.startJob(w, r, api.OpTLSEmail, api.TLSEmail{Email: email}, "Change the e-mail address for Let's Encrypt to "+email.String())
+}
+
+// prepareRepair checks everything except the code, which is needed because the work of
+// somebody is lost.
+func (s *server) prepareRepair(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
+	asked := changedFile(r)
+	list, err := callAgent[api.FileList](r.Context(), s, api.OpFileList, struct{}{})
+	if err != nil {
+		return "", false, s.renderServer(w, r, http.StatusServiceUnavailable, agentProblem(err)+" So nothing was written.")
+	}
+	i := slices.IndexFunc(list.Changed, func(f api.ChangedFile) bool { return f.Path == asked.Path })
+	if i < 0 {
+		return "", false, s.renderServer(w, r, http.StatusConflict, "This file is as the panel writes it, so there is nothing to do.")
+	}
+	if list.Changed[i] != asked {
+		return "", false, s.renderServer(w, r, http.StatusConflict, asked.Path+" was changed since you have opened this page, so nothing was written. Look at the change first.")
+	}
+	pending, err := s.Store.PendingJobs(r.Context(), api.OpFilesRepair)
+	if err != nil {
+		return "", false, err
+	}
+	if len(pending) > 0 {
+		return "", false, s.renderServer(w, r, http.StatusConflict, "A file is being written already. Try again once that has ended.")
+	}
+	text := fmt.Sprintf("This writes %s again as this version of the panel has it. What somebody has changed in it is lost, so copy it first if you still need it.\n"+
+		"If the program that reads it has a test for its files, the panel runs that first, and the present file stays if it does not pass.", asked.Path)
+	if strings.HasPrefix(asked.Path, "/etc/mysql/") || strings.Contains(asked.Path, "/mariadb.service.d/") {
+		text += "\nIt counts from the next start of MariaDB on."
+	}
+	for part, effect := range map[string]string{
+		"/etc/fail2ban/":           "fail2ban restarts then, and keeps the addresses that it has banned.",
+		"/nginx.service.d/":        "nginx restarts then, which cuts off whoever loads something from a site at that moment.",
+		"/etc/simple-panel/nginx/": "nginx reads it at once, without an interruption.",
+		"/etc/sysctl.d/":           "The settings count at once, unless somebody has set a stricter value.",
+	} {
+		if strings.Contains(asked.Path, part) {
+			text += "\n" + effect
+		}
+	}
+	return text, true, nil
+}
+
+// changedFile reads which file a form is about, and which content of it somebody has seen.
+func changedFile(r *http.Request) api.ChangedFile {
+	return api.ChangedFile{Path: r.PostForm.Get("path"), Hash: r.PostForm.Get("hash")}
+}
+
+// repairFile runs after prepareRepair and with a valid code.
+func (s *server) repairFile(w http.ResponseWriter, r *http.Request) error {
+	asked := changedFile(r)
+	return s.startJob(w, r, api.OpFilesRepair, api.FilesRepair{Files: []api.ChangedFile{asked}}, "Write "+asked.Path+" again")
+}
+
 // prepareReboot checks everything about a restart of the server except the code.
 func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	status, err := callAgent[api.ServerStatus](r.Context(), s, api.OpServerStatus, struct{}{})
@@ -377,7 +457,7 @@ func (s *server) prepareReboot(w http.ResponseWriter, r *http.Request) (descript
 		return "", false, s.renderServer(w, r, http.StatusConflict, "The server has restarted since you have opened this page, so it was not restarted again.")
 	}
 	if at := status.Started.Add(api.RebootAfter); s.now().Before(at) {
-		return "", false, s.renderServer(w, r, http.StatusConflict, "The server has only just started, so it was not restarted. The panel can do that again at "+at.UTC().Format("15:04 UTC")+". Until then, run on the server: sudo systemctl reboot")
+		return "", false, s.renderServer(w, r, http.StatusConflict, "The server has only just started, so it was not restarted. The panel can do that again at "+at.UTC().Format("2 Jan 2006, 15:04 UTC")+". Until then, run on the server: sudo systemctl reboot")
 	}
 	pending, err := s.Store.PendingJobs(r.Context(), api.OpServerReboot)
 	if err != nil {

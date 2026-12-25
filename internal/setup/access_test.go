@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 func TestParseNetworks(t *testing.T) {
@@ -140,12 +141,46 @@ func TestResetUser(t *testing.T) {
 	}
 }
 
+func TestSetEmail(t *testing.T) {
+	h := ready(t)
+	email := must(ident.ParseEmail("new@example.com"))
+	if err := h.SetEmail(t.Context(), email); err != nil || !slices.Contains(h.lines(), "/test/email new@example.com") || !strings.Contains(h.out.String(), "is new@example.com now") || h.audited[len(h.audited)-1] != "tls.email new@example.com" {
+		t.Errorf("%v\n%s%q %q", err, h.out, h.lines(), h.audited)
+	}
+	h.fail["/test/email"] = "no"
+	audited := len(h.audited)
+	if err := h.SetEmail(t.Context(), email); err == nil || len(h.audited) != audited {
+		t.Errorf("a failure: %v %q", err, h.audited)
+	}
+}
+
+func TestAccounts(t *testing.T) {
+	h := ready(t)
+	h.accounts = []string{"bob"}
+	if err := h.AddUser(t.Context(), "anna"); err != nil || !strings.Contains(h.out.String(), "creates the account anna") || !strings.Contains(h.out.String(), "  https://panel.example.com:8443/setup/NEWTOKEN\n") {
+		t.Errorf("add: %v\n%s", err, h.out)
+	}
+	if err := h.ListUsers(t.Context()); err != nil || !strings.HasSuffix(h.out.String(), "LOGIN\nbob\n") {
+		t.Errorf("list: %v\n%s", err, h.out)
+	}
+	if err := h.DeleteUser(t.Context(), "eve"); err == nil || err.Error() != "there is no account with this login" {
+		t.Errorf("delete an unknown one: %v", err)
+	}
+	if err := h.DeleteUser(t.Context(), "bob"); err != nil || len(h.accounts) > 0 {
+		t.Errorf("delete: %v", err)
+	}
+}
+
 func TestCommandsNeedAFinishedSetup(t *testing.T) {
 	h := newHost(t)
 	for name, err := range map[string]error{
 		"access allow": h.AllowAccess(t.Context(), nil),
 		"access reset": h.ResetGate(t.Context()),
 		"user reset":   h.ResetUser(t.Context(), "bob"),
+		"email":        h.SetEmail(t.Context(), must(ident.ParseEmail("a@example.com"))),
+		"user add":     h.AddUser(t.Context(), "bob"),
+		"user delete":  h.DeleteUser(t.Context(), "bob"),
+		"user list":    h.ListUsers(t.Context()),
 		"ssh confirm":  h.ConfirmSSH(t.Context(), session()),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "not set up yet") {

@@ -391,7 +391,11 @@ func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (descrip
 	if req.Databases {
 		description += " A database that was deleted since then comes back, and one that is not in the backup stays as it is."
 	}
-	return description + " Whatever else was added or changed there since then goes. A backup of the present state is made first, and if that fails, nothing is restored. The site is off for a moment at the end. Its settings, cron jobs and SSH keys stay as they are.", true, nil
+	description += " Whatever else was added or changed there since then goes. A backup of the present state is made first, and if that fails, nothing is restored. The site is off for a moment at the end. Its settings, cron jobs and SSH keys stay as they are"
+	if req.Files && req.Databases {
+		return description + ", but what somebody has changed by hand in the files of its configuration is replaced, as if you applied the site again.", true, nil
+	}
+	return description + ", and so does what somebody has changed by hand in the files of its configuration.", true, nil
 }
 
 // restoreBackup runs after prepareRestore and with a valid code.

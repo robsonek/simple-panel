@@ -1,6 +1,7 @@
 package apt
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -199,7 +200,7 @@ type upgrades struct {
 }
 
 // hooked does what apt does with DPkg::Pre-Install-Pkgs right before it changes something.
-func hooked(t *testing.T, args []string, plan []Update) error {
+func hooked(t *testing.T, args []string, plan []Update, removed ...string) error {
 	t.Helper()
 	i := slices.IndexFunc(args, func(arg string) bool {
 		return strings.HasPrefix(arg, "DPkg::Pre-Install-Pkgs::=/usr/bin/simple-panel hook packages ")
@@ -208,7 +209,11 @@ func hooked(t *testing.T, args []string, plan []Update) error {
 		t.Errorf("nobody looks at what apt does: %q", args)
 		return nil
 	}
-	return CheckPlan(strings.NewReader(planText(plan)), args[i][strings.LastIndex(args[i], " ")+1:])
+	text := planText(plan)
+	for _, name := range removed {
+		text += name + " 1 arm64 none > - - none **REMOVE**\n"
+	}
+	return CheckPlan(strings.NewReader(text), args[i][strings.LastIndex(args[i], " ")+1:])
 }
 
 // planText is what apt writes about a plan.
@@ -433,7 +438,7 @@ func newCutOff(t *testing.T, a, b string, half ...string) *cutOff {
 		case aptCache:
 			return answer("sp-b:\n  Version table:\n     2 500\n        500 https://nginx.org/packages/mainline/debian trixie/nginx arm64 Packages\n")
 		case aptGet:
-			if !strings.Contains(line, "--no-remove") && !strings.Contains(line, "upgrade") && !strings.HasSuffix(line, "check") {
+			if !strings.Contains(line, "--no-remove") && !strings.Contains(line, "upgrade") && !strings.HasSuffix(line, "check") && !strings.HasSuffix(line, " update") {
 				t.Errorf("this could remove something: %s", line)
 			}
 			fix := strings.Contains(line, "--fix-broken") && !strings.Contains(line, " -- ")
@@ -456,7 +461,7 @@ func newCutOff(t *testing.T, a, b string, half ...string) *cutOff {
 			case strings.Contains(line, "upgrade"):
 				plan = []string{"Inst other [1] (2 x [all])"}
 			}
-			if c.Args[0] != "-s" {
+			if c.Args[0] != "-s" && !strings.HasSuffix(line, " update") && !strings.Contains(line, "--download-only") {
 				if err := hooked(t, c.Args, updates); err != nil {
 					return exit(100, "E: Failure running script")
 				}
@@ -518,6 +523,17 @@ func TestFinishAfterACutBetweenTwoPackages(t *testing.T) {
 	s.broken = "sp-a"
 	if err := Finish(t.Context(), s.fake, nil, nil); err == nil || !strings.Contains(err.Error(), "still only half installed: sp-a") {
 		t.Errorf("%v", err)
+	}
+}
+
+// The setup and the installation of PHP meet such a server as well, and apt refuses them everything.
+func TestInstallAfterACutBetweenTwoPackages(t *testing.T) {
+	// It would update something that nobody has chosen, also if that is half installed.
+	s := newCutOff(t, "2", "1", "sp-a", "sp-b")
+	err := Install(t.Context(), s.fake, nil, "php8.4-fpm")
+	var more *MoreNeededError
+	if !errors.As(err, &more) || !strings.Contains(err.Error(), "sudo apt --fix-broken install") || !strings.Contains(err.Error(), "The page Server lists them") || !strings.Contains(err.Error(), "sp-b 2") || len(s.ran) != 1 {
+		t.Errorf("%v, ran %q", err, s.ran)
 	}
 }
 
@@ -584,7 +600,7 @@ func TestNoErrorHasAPassword(t *testing.T) {
 func TestWhatAptSaysItIsGoingToDo(t *testing.T) {
 	allow := func(listed ...Update) string {
 		dir := t.TempDir()
-		data, err := json.Marshal(listed)
+		data, err := json.Marshal(allowance{Updates: listed})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -628,5 +644,62 @@ func TestWhatChangesPackages(t *testing.T) {
 		if got := Changes(sysrun.Cmd{Path: f[0], Args: f[1:]}); got != want {
 			t.Errorf("%s: %v", line, got)
 		}
+	}
+}
+
+// plain is a runner that nobody has made for changing packages.
+type plain struct{ r sysrun.Runner }
+
+func (p plain) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) { return p.r.Run(ctx, c) }
+
+func TestAPlainRunnerChangesNoPackages(t *testing.T) {
+	s := newSystem(t)
+	w := newWaiter(nil)
+	if _, err := w.aptGet(t.Context(), t.Context(), plain{s.fake}, nil, "install", "x"); err == nil || len(s.fake.Calls()) > 0 {
+		t.Errorf("%v, ran %v", err, s.fake.Calls())
+	}
+	for _, args := range [][]string{{"update"}, {"install", "--download-only", "x"}} {
+		if _, err := w.aptGet(t.Context(), t.Context(), plain{s.fake}, nil, args...); err != nil {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+}
+
+// touching notes what a change is said to work on.
+type touching struct {
+	sysrun.Runner
+	said [][]string
+}
+
+func (r *touching) Change(ctx context.Context, c sysrun.Cmd, touched []string) (sysrun.Result, error) {
+	r.said = append(r.said, touched)
+	return r.Run(ctx, c)
+}
+
+// Whoever has to spare a service must hear if its packages come along.
+func TestAChangeSaysWhatItWorksOn(t *testing.T) {
+	s := newSystem(t)
+	s.installed = []string{"php8.3-fpm"}
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if args[0] == "-s" && slices.Contains(args, "remove") {
+			return answer("Remv php8.3-fpm [1]\nRemv php8.3 [1]\n")
+		}
+		if args[0] == "-s" {
+			return answer("Inst jq (1 y [all])\nInst mariadb-server [1] (2 y [all])\n")
+		}
+		return sysrun.Result{}, nil
+	}
+	r := &touching{Runner: s.fake}
+	if err := errors.Join(Install(t.Context(), r, nil, "jq"), Remove(t.Context(), r, nil, "php8.3-fpm")); err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]string{{"jq", "mariadb-server"}, {"php8.3-fpm", "php8.3"}}; !slices.EqualFunc(r.said, want, slices.Equal[[]string]) {
+		t.Errorf("%q, want %q", r.said, want)
+	}
+	// Those that are listed can come along although apt has not planned them.
+	u := newUpgrades(t)
+	r = &touching{Runner: u.fake}
+	if err := Upgrade(t.Context(), r, nil, twoUpdates[:1], twoUpdates, func([]string) error { return nil }); err != nil || len(r.said) != 1 || !slices.Equal(r.said[0], []string{"dbus", "library", "nginx"}) {
+		t.Errorf("%v, %q", err, r.said)
 	}
 }

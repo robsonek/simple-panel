@@ -532,6 +532,7 @@ func TestSetupTLSDomain(t *testing.T) {
 	}
 
 	checkNginxUpdate(t)
+	checkEditedHost(t, roots)
 
 	// Renewed like those of the sites, by the hook.
 	old := served(t, "panel.test", "8443")
@@ -571,8 +572,18 @@ func TestSetupTLSDomain(t *testing.T) {
 		t.Errorf("port 80: %d %s", a.status, a.header.Get("Location"))
 	}
 	points(t, "new.test", publicIP)
-	if out := mustRun(t, "domain", "new.test"); !strings.Contains(string(out), "covers new.test") || !trusts(roots, "new.test", "8443") {
+	if out := mustRun(t, "domain", "new.test"); !strings.Contains(string(out), "covers new.test") {
 		t.Errorf("with the right DNS:\n%s", out)
+	}
+	// The workers of nginx from before the reload still answer for a moment.
+	eventually(t, "a browser trusts the panel at its new domain", func() bool { return trusts(roots, "new.test", "8443") })
+	// The address goes to the account that certbot has now.
+	mustRun(t, "email", "new-address@example.com")
+	if out := output(t, "/usr/bin/certbot", "show_account", "--server", pebbleURL); !strings.Contains(out, "new-address@example.com") {
+		t.Errorf("the account has not the new address:\n%s", out)
+	}
+	if state, err := call[api.ServerStatus](t, api.OpServerStatus, struct{}{}); err != nil || state.Email != "new-address@example.com" {
+		t.Errorf("the page shows %q, %v", state.Email, err)
 	}
 	// The previous one is free for a site, and the agent forgets its certificate.
 	mustApply(t, phpSpec(t, "panel.test", "8.4"))
@@ -582,6 +593,49 @@ func TestSetupTLSDomain(t *testing.T) {
 	if !exists("/etc/letsencrypt/renewal/sp-new.test.conf")() {
 		t.Error("the certificate of the panel was deleted")
 	}
+}
+
+// checkEditedHost: the first certificate goes into a virtual host that somebody has changed, and the
+// next start of the agent, as after an upgrade, leaves his work alone.
+func checkEditedHost(t *testing.T, roots *x509.CertPool) {
+	t.Helper()
+	const path, mine = "/etc/simple-panel/nginx/sites/edited.test.conf", "    deny 192.0.2.66; # mine\n"
+	spec := phpSpec(t, "edited.test", "8.4")
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	points(t, "edited.test", elsewhere)
+	mustApply(t, spec)
+	present, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(present), "    http2 on;\n", "    http2 on;\n"+mine, 1)
+	if edited == string(present) {
+		t.Fatal("nothing to change")
+	}
+	if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "reload", "nginx.service")
+	points(t, "edited.test", publicIP)
+	if err := order(t, spec); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a browser trusts the edited site", func() bool { return trusts(roots, "edited.test", "443") })
+	stays := func(when string) {
+		t.Helper()
+		if now, err := os.ReadFile(path); err != nil || !strings.Contains(string(now), mine) {
+			t.Errorf("%s the line of somebody is gone: %v\n%s", when, err, now)
+		}
+	}
+	stays("after the certificate")
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	time.Sleep(10 * time.Second) // the renewal of all files takes a few
+	stays("after a start of the agent")
+	state, err := call[api.SiteState](t, api.OpSiteStatus, api.SiteRef{Domain: spec.Domain})
+	if err != nil || len(state.Drift) != 1 || strings.Contains(state.Drift[0], "earlier version") {
+		t.Errorf("the page says %q, %v", state.Drift, err)
+	}
+	mustDelete(t, spec)
 }
 
 // checkNginxUpdate starts the agent on a server whose nginx runs with what an earlier
@@ -675,6 +729,10 @@ func checkNginxUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// That version kept no records of what it wrote.
+	if err := os.RemoveAll("/var/lib/simple-panel/written"); err != nil {
+		t.Fatal(err)
+	}
 	output(t, "/usr/bin/systemctl", "restart", "nginx.service")
 	eventually(t, "the site asks for its password", func() bool { return get(t, "http://guarded.test/").status == 401 })
 	if n := guess(300) + guess(300) + guess(300); n != 0 {
@@ -735,6 +793,9 @@ func checkNginxUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(unit, regexp.MustCompile(`(?m)^IPAddressDeny=.*\n`).ReplaceAll(present, nil), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll("/var/lib/simple-panel/written"); err != nil {
 		t.Fatal(err)
 	}
 	output(t, "/usr/bin/systemctl", "daemon-reload")

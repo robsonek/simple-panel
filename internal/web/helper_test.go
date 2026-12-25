@@ -168,7 +168,10 @@ func (p *panel) setupLink(login string) string {
 // account creates an account without the browser.
 func (p *panel) account(login string) {
 	p.t.Helper()
-	token := strings.TrimPrefix(p.setupLink(""), "/setup/")
+	token, err := p.Auth.CreateAccountToken(p.t.Context(), login)
+	if err != nil {
+		p.t.Fatal(err)
+	}
 	pending, err := p.Auth.PendingSetup(p.t.Context(), token)
 	if err != nil {
 		p.t.Fatal(err)
@@ -494,4 +497,18 @@ func (p *panel) setup(link, login string) response {
 	p.t.Helper()
 	p.totp = secretOf(p.t, p.get(link))
 	return p.post(link, "login", login, "password", goodPassword, "password2", goodPassword, "code", p.code())
+}
+
+// startOldest marks the oldest job that waits as running.
+func (p *panel) startOldest() (store.Job, error) {
+	jobs, err := p.Store.UnfinishedJobs(p.t.Context())
+	if err != nil {
+		return store.Job{}, err
+	}
+	for _, job := range jobs {
+		if job.Status == store.JobQueued {
+			return p.Store.StartJob(p.t.Context(), job.ID, p.time)
+		}
+	}
+	return store.Job{}, store.ErrNotFound
 }

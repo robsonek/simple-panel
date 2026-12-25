@@ -748,7 +748,13 @@ func firewallRule(t *testing.T, port, proto, from, note string) api.FirewallRule
 
 func applyFirewall(t *testing.T, rules ...api.FirewallRule) error {
 	t.Helper()
-	_, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Rules: rules})
+	remove := []api.FirewallRule{}
+	for _, e := range firewallState(t).Rules {
+		if e.Own && e.Rule != nil {
+			remove = append(remove, *e.Rule)
+		}
+	}
+	_, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Rules: rules, Remove: remove})
 	return err
 }
 
@@ -759,6 +765,27 @@ func firewallState(t *testing.T) api.FirewallStatus {
 		t.Fatal(err)
 	}
 	return state
+}
+
+// checkUnlistedRules: a rule of the panel that is not in its list stays until somebody deletes it.
+func checkUnlistedRules(t *testing.T) {
+	t.Helper()
+	old := firewallRule(t, "4711", "tcp", "", "")
+	if err := applyFirewall(t, old); err != nil {
+		t.Fatal(err)
+	}
+	has := func() bool {
+		return slices.ContainsFunc(firewallState(t).Rules, func(e api.FirewallEntry) bool { return e.Own && e.Is(old) })
+	}
+	if _, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Remove: []api.FirewallRule{}}); err != nil || !has() {
+		t.Errorf("without a word about it, the rule is there: %v, %v", has(), err)
+	}
+	if _, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{}); err == nil || !has() {
+		t.Errorf("a request from before the update: %v, %v", has(), err)
+	}
+	if _, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Remove: []api.FirewallRule{old}}); err != nil || has() {
+		t.Errorf("deleted by name, the rule is there: %v, %v", has(), err)
+	}
 }
 
 // setupWithRules sets up a server on which the owner has rules of ufw already.
@@ -853,6 +880,7 @@ func checkOwnersRules(t *testing.T, app api.FirewallRule, check func(what string
 		t.Error(err)
 	}
 	check("a rule with a log is deleted", map[string]bool{clientIP(2) + " 9100": false})
+	checkUnlistedRules(t)
 
 	// The setup leaves such rules alone too.
 	ufw("allow", "log", "443/tcp", "comment", "mine")
@@ -1265,7 +1293,11 @@ func TestSetupFirewallRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		done := make(chan struct{})
-		go func() { defer close(done); applyFirewall(t, app, some, game) }()
+		go func() {
+			defer close(done)
+			// Alone, or the agent is killed while applyFirewall asks for the rules that are there.
+			call[struct{}](t, api.OpFirewallApply, api.FirewallApply{Rules: []api.FirewallRule{app, some, game}, Remove: []api.FirewallRule{}})
+		}()
 		time.Sleep(delay)
 		output(t, "/usr/bin/systemctl", "kill", "--kill-whom=all", "--signal=KILL", agentUnit)
 		<-done

@@ -203,13 +203,14 @@ func (a *Agent) followCron(ctx context.Context, spec api.SiteSpec, uid int) erro
 	if err != nil {
 		return err
 	}
-	return a.syncCron(ctx, spec, uid, jobs)
+	return a.syncCron(ctx, ctx, spec, uid, jobs)
 }
 
 // syncCron makes the files and units of the jobs of a site those of jobs, which
 // are all of them. It can be repeated after an interruption at any point. A job
-// that goes is stopped, and so is every job of a disabled site.
-func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs []api.CronJob) error {
+// that goes is stopped, and so is every job of a disabled site. own is the context for the units
+// and the table, which are the jobs themselves, and ctx that for what others use as well.
+func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, jobs []api.CronJob) error {
 	user := spec.User.String()
 	installed, err := a.cronIDs(unitDir, "sp-cron-"+user+"-", ".service")
 	if err != nil {
@@ -298,6 +299,18 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 			return err
 		}
 		for _, f := range files {
+			// Records and commands always: they say what is to be done.
+			if fromTemplate(f.path) {
+				dealing := own
+				if f.path == cronScript || f.path == slicePath(user) {
+					dealing = ctx // others use them as well
+				}
+				if due, err := a.mustWrite(dealing, &f); err != nil {
+					return err
+				} else if !due {
+					continue
+				}
+			}
 			if err := a.writeFile(f); err != nil {
 				return err
 			}
@@ -328,7 +341,7 @@ func (a *Agent) syncCron(ctx context.Context, spec api.SiteSpec, uid int, jobs [
 		return nil
 	}
 	// A new table makes cron read all of them again, so only when it differs.
-	if wrong, err := a.check(table); err != nil || wrong == "" {
+	if due, err := a.mustWrite(own, &table); err != nil || !due {
 		return err
 	}
 	return a.writeFile(table)
@@ -363,7 +376,11 @@ func (a *Agent) dropCronLines(table string, units []string) error {
 	case !jobs:
 		return a.remove(table)
 	}
-	return a.writeFile(file{path: table, data: kept, mode: 0o644})
+	f, err := a.derived(file{path: table, mode: 0o644}, kept)
+	if err != nil {
+		return err
+	}
+	return a.writeFile(f)
 }
 
 // stopUnits stops services of jobs. A start that was under way, which cron asked
@@ -403,7 +420,7 @@ func (a *Agent) removeCronResults(ctx context.Context, spec api.SiteSpec, uid in
 // PHP of the site must be gone.
 func (a *Agent) removeCron(ctx context.Context, domain ident.Domain) error {
 	spec := api.SiteSpec{Domain: domain, User: ident.DeriveSiteUser(domain)}
-	if err := a.syncCron(ctx, spec, 0, nil); err != nil {
+	if err := a.syncCron(ctx, ctx, spec, 0, nil); err != nil {
 		return err
 	}
 	user := spec.User.String()
@@ -579,7 +596,7 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 		err = a.joinSlice(ctx, spec, uid, p) // before the first job can start
 	}
 	if err == nil {
-		err = a.syncCron(ctx, spec, uid, jobs)
+		err = a.syncCron(ctx, overwriting(ctx), spec, uid, jobs) // somebody has just chosen them
 	}
 	var reported *rpc.Error
 	if errors.As(err, &reported) {
@@ -610,11 +627,19 @@ func (a *Agent) joinSlice(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	}
 	// The process stays where it was started, whatever its file says since.
 	group := shown[unit]["ControlGroup"] // empty if it does not run
-	if bytes.Contains(present, []byte("\nSlice="+sliceName(user)+"\n")) && (group == "" || strings.Contains(group, "/"+sliceName(user)+"/")) {
+	inSlice := bytes.Contains(present, []byte("\nSlice="+sliceName(user)+"\n"))
+	if inSlice && (group == "" || strings.Contains(group, "/"+sliceName(user)+"/")) {
 		return nil
 	}
 	if kind, err := a.unfinished(spec.Domain.String()); err != nil || kind != "" {
 		return errors.Join(err, rpc.Conflict(errInterrupted.Error()))
+	}
+	byHand, err := a.handmade(servicePath(user))
+	if err != nil {
+		return err
+	}
+	if byHand && !inSlice {
+		return rpc.Conflict(fmt.Sprintf("somebody has changed %s, so PHP does not share the limits of the site with its cron jobs, and nothing was changed. Apply the site first, which writes that file again", servicePath(user)))
 	}
 	p("Restarting PHP, which shares the limits of the site with the jobs from now on")
 	// The site may have changed the mode of its log, and then PHP does not start.
@@ -622,7 +647,7 @@ func (a *Agent) joinSlice(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		return err
 	}
 	_, service, _ := fpmFiles(spec, uid)
-	c, err := a.newChange(spec.Domain.String(), sliceFile(spec.Domain, user), service)
+	c, err := a.newChange(ctx, spec.Domain.String(), sliceFile(spec.Domain, user), service)
 	if err != nil {
 		return err
 	}

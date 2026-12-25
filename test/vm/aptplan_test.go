@@ -11,6 +11,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 // beforeRun does something right before the first real installation of apt.
@@ -63,7 +64,7 @@ func TestAptInstallsOnlyWhatIsListed(t *testing.T) {
 	run := &beforeRun{do: func() {
 		offer(t, offered{"sp-a", 2, "sp-b (= 2), sp-new", ""}, offered{"sp-b", 2, "sp-a (= 2)", ""}, offered{"sp-new", 1, "", ""})
 	}}
-	refused("a new package after the plan", apt.Upgrade(t.Context(), run, nil, two("2"), two("2"), forget), "sp-new 1")
+	refused("a new package after the plan", apt.Upgrade(t.Context(), sysruntest.Changer{Runner: run}, nil, two("2"), two("2"), forget), "sp-new 1")
 	both("nothing was installed", "1")
 	if version(t, "sp-new") != "" {
 		t.Error("sp-new is installed")
@@ -71,7 +72,7 @@ func TestAptInstallsOnlyWhatIsListed(t *testing.T) {
 
 	twoPackages(t, 1, 2)
 	run = &beforeRun{do: func() {}}
-	if err := apt.Upgrade(t.Context(), run, nil, two("2"), two("2"), forget); err != nil || run.do != nil {
+	if err := apt.Upgrade(t.Context(), sysruntest.Changer{Runner: run}, nil, two("2"), two("2"), forget); err != nil || run.do != nil {
 		t.Fatalf("what is listed: %v, apt was not asked: %v", err, run.do != nil)
 	}
 	both("what is listed", "2")
@@ -83,11 +84,11 @@ func TestAptInstallsOnlyWhatIsListed(t *testing.T) {
 		exec.Command("/usr/bin/dpkg", "--unpack", twoDir+"/sp-a_3.deb").Run()
 	}()
 	run = &beforeRun{do: func() { twoPackages(t, 1, 2, 3, 4) }}
-	refused("a repair after another change of the lists", apt.Finish(t.Context(), run, nil, []apt.Update{{Name: "sp-b", To: "3"}}), "sp-a 4", "sp-b 4")
+	refused("a repair after another change of the lists", apt.Finish(t.Context(), sysruntest.Changer{Runner: run}, nil, []apt.Update{{Name: "sp-b", To: "3"}}), "sp-a 4", "sp-b 4")
 	if b := version(t, "sp-b"); b != "2" {
 		t.Errorf("sp-b %q", b)
 	}
-	if err := apt.Finish(t.Context(), &beforeRun{}, nil, two("4")); err != nil {
+	if err := apt.Finish(t.Context(), sysruntest.Changer{Runner: &beforeRun{}}, nil, two("4")); err != nil {
 		t.Fatal(err)
 	}
 	both("a repair with what is listed", "4")

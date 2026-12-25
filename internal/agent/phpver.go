@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,18 +27,94 @@ const packagesWait = 10 * time.Minute
 
 var packagesPoll = 5 * time.Second
 
-// installPHP implements api.OpPHPInstall.
+// countedPHP is an operation that installs or removes a version, with the limit for those.
+func (a *Agent) countedPHP(h func(context.Context, api.PHPRef, rpc.Progress) (struct{}, error)) func(context.Context, api.PHPRef, rpc.Progress) (struct{}, error) {
+	return func(ctx context.Context, ref api.PHPRef, p rpc.Progress) (struct{}, error) {
+		if err := a.oncePer("a version of PHP was installed or removed", maxPHP, ""); err != nil {
+			return struct{}{}, err
+		}
+		return h(ctx, ref, p)
+	}
+}
+
+// installPHP implements api.OpPHPInstall, together with countedPHP. A restore uses it as well.
 func (a *Agent) installPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) (struct{}, error) {
+	return struct{}{}, a.whileItSays(followLimit, "The installation", p, func(p rpc.Progress) error { return a.installVersion(ctx, ref, p) })
+}
+
+// whileItSays does something with packages. A script of a package can wait for ever, for example
+// for an answer. So if do says nothing for as long as limit, this returns an error, and do goes
+// on without anybody who waits for it. What it does then is on the page about the server.
+func (a *Agent) whileItSays(limit time.Duration, what string, p rpc.Progress, do func(rpc.Progress) error) error {
+	says, ended, given := make(chan string), make(chan error, 1), make(chan struct{})
+	defer close(given)
+	a.packageWork.Go(func() {
+		defer func() {
+			if v := recover(); v != nil { // here it would end the agent
+				ended <- fmt.Errorf("panic: %v", v)
+			}
+		}()
+		ended <- do(func(line string) {
+			select {
+			case says <- line:
+			case <-given:
+			}
+		})
+	})
+	for {
+		silence := time.NewTimer(limit)
+		select {
+		case line := <-says:
+			silence.Stop()
+			p(line)
+		case err := <-ended:
+			silence.Stop()
+			return err
+		case <-silence.C:
+			return rpc.Failed(fmt.Sprintf("%s has said nothing for %d minutes. It goes on, but nothing else waits for it any more. %sThe page Server shows what becomes of it. As long as it is at work, a restart of the server or of the agent waits for it for up to 15 minutes", what, int(limit/time.Minute), a.whatHangs()), nil)
+		}
+	}
+}
+
+// WaitForPackages returns when nothing of whileItSays is at work any more. The agent does not end
+// before: apt and dpkg go on without it, but would have nobody who reads what they write.
+// The same goes for a command of root, whose unit systemd would clean up. p, which may be nil,
+// hears if that takes long.
+func (a *Agent) WaitForPackages(p rpc.Progress) {
+	done := make(chan struct{})
+	go func() {
+		a.packageWork.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return
+	case <-time.After(time.Second):
+	}
+	if p != nil {
+		p("Waiting for dpkg, which is still at work and must not be cut off")
+	}
+	<-done
+}
+
+func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progress) error {
 	version := ref.Version
+	runner, err := a.runnerForPHP(ctx)
+	if err != nil {
+		return err
+	}
 	p("Checking the package repository of PHP")
-	if err := a.ensureRepo(ctx, a.run, apt.Sury, p); err != nil {
-		return struct{}{}, rpc.Failed("cannot set up the package repository of PHP", err)
+	if err := a.ensureRepo(ctx, runner, apt.Sury, p); err != nil {
+		if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
+			return rpc.Conflict("The package repository of PHP is not set up, " + needed.because())
+		}
+		return rpc.Failed("cannot set up the package repository of PHP", err)
 	}
 	// Masked before the installation, the service of the package never starts.
 	// One that is installed already may run, so it is stopped as well.
 	installed, err := a.exists(fpmProgram(version))
 	if err != nil {
-		return struct{}{}, err
+		return err
 	}
 	switch {
 	case installed:
@@ -46,34 +123,69 @@ func (a *Agent) installPHP(ctx context.Context, ref api.PHPRef, p rpc.Progress) 
 		err = a.systemctl(ctx, "mask", stockUnit(version))
 	}
 	if err != nil {
-		return struct{}{}, rpc.Failed("cannot turn off the default PHP-FPM service", err)
+		return rpc.Failed("cannot turn off the default PHP-FPM service", err)
 	}
-	states, err := a.phpStates(ctx)
-	if err != nil {
-		return struct{}{}, rpc.Failed("cannot find out what is installed of PHP "+version.String(), err)
-	}
-	runner, err := a.runnerForPHP(ctx)
-	if err != nil {
-		return struct{}{}, err
-	}
-	var broken []string
-	for _, name := range versionPackages(version) {
-		if apt.Broken(states[name]) {
-			broken = append(broken, name)
-		}
-	}
-	if len(broken) > 0 {
-		p("Repairing " + strings.Join(broken, ", "))
-		if err := a.repair(ctx, runner, p, broken...); err != nil {
-			return struct{}{}, rpc.Failed(fmt.Sprintf("cannot repair PHP %s%s", version, aptErrors(err)), err)
+	if cut, err := a.cutOffPHP(ctx, version); err != nil {
+		return rpc.Failed("cannot find out what is installed of PHP "+version.String(), err)
+	} else if cut {
+		if err := a.finishPackages(ctx, nil, nil, p); err != nil {
+			// That can be about something else, which does not keep PHP from being installed.
+			if cut, again := a.cutOffPHP(ctx, version); again != nil || cut {
+				if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
+					return rpc.Conflict("PHP " + version.String() + " was not repaired completely, " + needed.because())
+				}
+				if reported, ok := errors.AsType[*rpc.Error](err); ok {
+					return reported
+				}
+				return rpc.Failed(fmt.Sprintf("cannot repair PHP %s%s", version, aptErrors(err)), err)
+			}
+			slog.Warn("packages other than those of PHP are only half installed", "error", err)
 		}
 	}
 	p("Installing PHP " + version.String())
 	if err := a.install(ctx, runner, p, apt.PHPPackages(version)...); err != nil {
-		return struct{}{}, rpc.Failed(fmt.Sprintf("cannot install PHP %s%s", version, aptErrors(err)), err)
+		if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
+			return rpc.Conflict("PHP " + version.String() + " was not installed, because apt also needs this for it: " + versions(more.Updates) + ". Install the updates on the page Server first, or finish there what was cut off, and then try this again")
+		}
+		if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
+			return rpc.Conflict("PHP " + version.String() + " was not installed completely, " + needed.because())
+		}
+		if reported, ok := errors.AsType[*rpc.Error](err); ok {
+			return reported
+		}
+		return rpc.Failed(fmt.Sprintf("cannot install PHP %s%s", version, aptErrors(err)), err)
 	}
 	p("PHP " + version.String() + " is installed")
-	return struct{}{}, nil
+	return nil
+}
+
+// cutOffPHP reports whether an installation was cut off so that PHP cannot be installed: some of
+// this version is only half installed, or apt refuses everything because versions of other
+// packages do not go together.
+func (a *Agent) cutOffPHP(ctx context.Context, version ident.PHPVersion) (bool, error) {
+	states, err := a.phpStates(ctx)
+	if err != nil {
+		return false, err
+	}
+	if slices.ContainsFunc(versionPackages(version), func(name string) bool { return apt.Broken(states[name]) }) {
+		return true, nil
+	}
+	return a.packages.unmet(ctx, a.run)
+}
+
+// runnerForPHP is runnerForPackages with the way out that the panel has.
+func (a *Agent) runnerForPHP(ctx context.Context) (apt.Runner, error) {
+	run, err := a.runnerForPackages(ctx)
+	if reported, ok := errors.AsType[*rpc.Error](err); ok && reported.Code == rpc.CodeConflict {
+		return nil, rpc.Conflict(reported.Message + ". The page Server has the button \"Finish the installation\" for them")
+	}
+	return run, err
+}
+
+// removalLock is held while the packages of a version go away. It is a file, because a restore is
+// another process, and a lock, because that ends with whoever holds it.
+func removalLock(version ident.PHPVersion) string {
+	return "/run/simple-panel-removing-php" + version.String() + ".lock"
 }
 
 // aptErrors returns what apt said went wrong, to be appended to a message.
@@ -126,12 +238,43 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %s still runs for %s, although their settings name another version: a change was interrupted. Apply them again first.",
 			version, listSites(sites)))
 	}
+	// To finish that first could take minutes, in which nobody can change a site.
+	if unmet, err := a.packages.unmet(ctx, a.run); err != nil {
+		return struct{}{}, rpc.Failed("cannot find out whether packages can be removed", err)
+	} else if unmet {
+		return struct{}{}, rpc.Conflict("An installation was cut off, and until it is finished apt removes nothing. Choose \"Finish the installation\" on the page Server first")
+	}
 	runner, err := a.runnerForPHP(ctx)
 	if err != nil {
 		return struct{}{}, err
 	}
 	p("Removing PHP " + version.String())
-	if err := a.removePackages(ctx, runner, p, versionPackages(version)...); err != nil {
+	// Meanwhile nobody can change any site, so this gives up earlier.
+	err = a.whileItSays(packagesWait, "The removal", p, func(p rpc.Progress) error {
+		// It can go on after this has given up, see checkInstalled.
+		release, err := a.acquireWithin(ctx, removalLock(version), quietWait)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return rpc.Conflict(fmt.Sprintf("PHP %s is being removed already", version))
+		}
+		if err != nil {
+			return err
+		}
+		defer release()
+		return a.removePackages(ctx, runner, p, versionPackages(version)...)
+	})
+	if reported, ok := errors.AsType[*rpc.Error](err); ok {
+		return struct{}{}, reported
+	}
+	if needed, ok := errors.AsType[mariaDBNeeded](err); ok {
+		return struct{}{}, rpc.Conflict("PHP " + version.String() + " was not removed completely, " + needed.because())
+	}
+	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
+		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %[1]s was not removed, because apt would also install this: %[2]s. Something that stays on this server needs one of them, or an installation was cut off, which the page Server can finish. To see what apt would do, run on the server: sudo apt-get -s remove php%[1]s-common", version, versions(more.Updates)))
+	}
+	if more, ok := errors.AsType[*apt.MoreRemovedError](err); ok {
+		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %s was not removed, because apt would also remove this, which the job has not named: %s. It has come since the job began. If it can go, remove PHP again", version, strings.Join(more.Names, ", ")))
+	}
+	if err != nil {
 		failed := rpc.Failed(fmt.Sprintf("cannot remove PHP %s%s", version, aptErrors(err)), err)
 		if errors.Is(err, apt.ErrLocked) {
 			p("Waiting for another package operation to finish")

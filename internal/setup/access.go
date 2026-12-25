@@ -178,19 +178,53 @@ func (s *Setup) newGatePassword(ctx context.Context) (string, error) {
 // password and registers his authenticator again. Until then the account is
 // unchanged.
 func (s *Setup) ResetUser(ctx context.Context, login string) error {
+	return s.accountLink(ctx, "Open this link to choose a new password and to set up the authenticator app again.", "--", login)
+}
+
+// AddUser shows a link with which somebody creates the account.
+func (s *Setup) AddUser(ctx context.Context, login string) error {
+	return s.accountLink(ctx, "Whoever opens this link creates the account "+login+", which can do everything in the panel. Give it only to the person it is for.", "--new", "--", login)
+}
+
+// DeleteUser deletes an account of the panel.
+func (s *Setup) DeleteUser(ctx context.Context, login string) error {
+	return s.accounts(ctx, "--delete", "--", login)
+}
+
+// ListUsers shows the accounts of the panel.
+func (s *Setup) ListUsers(ctx context.Context) error { return s.accounts(ctx) }
+
+func (s *Setup) accounts(ctx context.Context, args ...string) error {
 	if err := s.loadFinished(); err != nil {
 		return err
 	}
-	token, err := s.asPanel(ctx, "setup-link", "--", login)
+	out, err := s.asPanel(ctx, append([]string{"accounts"}, args...)...)
 	if err != nil {
-		var exit *sysrun.ExitError
-		if errors.As(err, &exit) && strings.TrimSpace(exit.Stderr) != "" {
-			return errors.New(strings.TrimSpace(exit.Stderr))
-		}
+		return itsMessage(err)
+	}
+	_, err = fmt.Fprintln(s.out, out)
+	return err
+}
+
+// itsMessage is what a program has said about its failure, or err.
+func itsMessage(err error) error {
+	var exit *sysrun.ExitError
+	if errors.As(err, &exit) && strings.TrimSpace(exit.Stderr) != "" {
+		return errors.New(strings.TrimSpace(exit.Stderr))
+	}
+	return err
+}
+
+func (s *Setup) accountLink(ctx context.Context, intro string, args ...string) error {
+	if err := s.loadFinished(); err != nil {
 		return err
 	}
+	token, err := s.asPanel(ctx, append([]string{"setup-link"}, args...)...)
+	if err != nil {
+		return itsMessage(err)
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Open this link to choose a new password and to set up the authenticator app again.\nIt works once, for 30 minutes:\n")
+	fmt.Fprintf(&b, "%s\nIt works once, for 30 minutes:\n", intro)
 	for _, url := range s.panelURLs() {
 		fmt.Fprintf(&b, "  %s/setup/%s\n", url, token)
 	}

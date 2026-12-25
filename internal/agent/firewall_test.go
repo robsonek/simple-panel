@@ -118,7 +118,17 @@ func (s *firewallServer) stored() *firewalltest.Ufw {
 
 func (s *firewallServer) applyRules(rules ...api.FirewallRule) (string, error) {
 	var log []string
-	_, err := s.applyFirewall(s.t.Context(), api.FirewallApply{Rules: rules}, func(m string) { log = append(log, m) })
+	req := api.FirewallApply{Rules: rules, Remove: []api.FirewallRule{}}
+	state, err := s.firewallStatus(s.t.Context(), struct{}{}, nil)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for _, e := range state.Rules {
+		if e.Own && e.Rule != nil {
+			req.Remove = append(req.Remove, *e.Rule)
+		}
+	}
+	_, err = s.applyFirewall(s.t.Context(), req, func(m string) { log = append(log, m) })
 	return strings.Join(log, "\n"), err
 }
 
@@ -648,7 +658,7 @@ func TestFirewallChangesAreNotCutOff(t *testing.T) {
 			t.Errorf("ufw %q can be ended", c.Args)
 		}
 	}
-	if _, err := s.applyFirewall(ctx, api.FirewallApply{Rules: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}}, func(string) {}); err == nil {
+	if _, err := s.applyFirewall(ctx, api.FirewallApply{Rules: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}, Remove: []api.FirewallRule{}}, func(string) {}); err == nil {
 		t.Error("the job has not noticed that it was given up")
 	}
 	s.wantAdded("a change that nobody waits for", "allow 3000/tcp comment 'simple-panel rule'")
@@ -965,6 +975,108 @@ func TestSSHThatIsOpenThroughAnApplication(t *testing.T) {
 		}
 		if everybody, some := present.SSH(22).WhoGetsIn(); everybody || some {
 			t.Errorf("%q: the setup would not open the port", rules)
+		}
+	}
+}
+
+// After a new installation the panel does not know its earlier rules. Somebody may need them.
+func TestRulesThatAreNotListedStay(t *testing.T) {
+	s := newFirewall(t)
+	old, kept := rule(t, "3000", "tcp", "", ""), rule(t, "3001", "tcp", "", "")
+	if _, err := s.applyRules(old, kept); err != nil {
+		t.Fatal(err)
+	}
+	apply := func(req api.FirewallApply) (string, error) {
+		var log []string
+		_, err := s.applyFirewall(t.Context(), req, func(m string) { log = append(log, m) })
+		return strings.Join(log, "\n"), err
+	}
+	both := s.added()
+	app := rule(t, "4000", "tcp", "", "")
+	log, err := apply(api.FirewallApply{Rules: []api.FirewallRule{app}, Remove: []api.FirewallRule{}})
+	if err != nil || !strings.Contains(log, "Port 3000/tcp for everybody stays open") {
+		t.Errorf("%v: %s", err, log)
+	}
+	s.wantAdded("after another change", append(both, "allow 4000/tcp comment 'simple-panel rule'")...)
+	// What waited in the queue during an update must not say that it has closed a port.
+	if _, err := apply(api.FirewallApply{Rules: []api.FirewallRule{app}}); err == nil || !strings.Contains(err.Error(), "ask for it again") {
+		t.Errorf("a request from before the update: %v", err)
+	}
+	if _, err := apply(api.FirewallApply{Rules: []api.FirewallRule{app}, Remove: []api.FirewallRule{old}}); err != nil {
+		t.Error(err)
+	}
+	s.wantAdded("after the deletion", both[1], "allow 4000/tcp comment 'simple-panel rule'")
+}
+
+// SSH has moved to a port since somebody has asked to close it. A repeated request must not lock
+// anybody out.
+func TestARepeatedClosingLeavesThePortsOfTheServer(t *testing.T) {
+	s := newFirewall(t)
+	app := rule(t, "3000", "tcp", "", "")
+	if _, err := s.applyRules(app); err != nil {
+		t.Fatal(err)
+	}
+	s.sshPorts = "listenaddress 0.0.0.0:3000\nlistenaddress [::]:3000\n"
+	_, err := s.applyFirewall(t.Context(), api.FirewallApply{Remove: []api.FirewallRule{app, rule(t, "22", "tcp", "", ""), rule(t, "443", "tcp", "", "")}}, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(s.rules, "\n")
+	for _, port := range []string{"3000/tcp", "22/tcp", "443/tcp", "8443/tcp"} {
+		if !strings.Contains(all, "allow "+port) {
+			t.Errorf("port %s is closed:\n%s", port, all)
+		}
+	}
+}
+
+// To delete a rule is to close a port. Somebody can have made one of the panel close it, and without
+// that the port could be open.
+func TestARuleThatClosesAPortIsNotDeletedToCloseIt(t *testing.T) {
+	s := newFirewall(t)
+	s.rules = append(s.rules, "deny 3000/tcp comment 'simple-panel rule'", "allow 3000:3010/tcp")
+	want := s.added()
+	log := ""
+	_, err := s.applyFirewall(t.Context(), api.FirewallApply{Remove: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}}, func(m string) { log += m + "\n" })
+	if err != nil || !slices.Equal(s.added(), want) || !strings.Contains(log, "was changed outside of the panel and stays: ufw deny 3000/tcp") {
+		t.Errorf("%v\n%s\n%q", err, log, s.added())
+	}
+}
+
+// The job is called "Close port 3000/tcp", so it says if somebody can still get in.
+func TestAPortThatStaysOpenByAnotherRule(t *testing.T) {
+	for other, warns := range map[string]bool{
+		"allow 3000:3010/tcp":                                true,
+		"allow from 192.0.2.0/24 to any port 3000 proto tcp": true,
+		"allow 3001/tcp":                                     false,
+		"allow 3000/udp":                                     false,
+	} {
+		s := newFirewall(t)
+		s.rules = append(s.rules, "allow 3000/tcp comment 'simple-panel rule'", other)
+		log := ""
+		_, err := s.applyFirewall(t.Context(), api.FirewallApply{Remove: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}}, func(m string) { log += m + "\n" })
+		if err != nil || strings.Contains(log, "Port 3000/tcp can still be reached") != warns || warns && !strings.Contains(log, "ufw "+other) {
+			t.Errorf("%s: %v\n%s", other, err, log)
+		}
+	}
+}
+
+// A deleted rule closes nothing if the firewall lets everybody in anyway.
+func TestAPortIsNotClosedWithoutAFirewall(t *testing.T) {
+	for name, tt := range map[string]struct {
+		prepare func(s *firewallServer)
+		want    string
+	}{
+		"off":               {func(s *firewallServer) { s.active = false }, "The firewall is off, so port 3000/tcp can still be reached"},
+		"lets everybody in": {func(s *firewallServer) { s.incoming = "allow" }, "lets in every connection that no rule is about, so port 3000/tcp can still be reached"},
+		"as it should be":   {func(*firewallServer) {}, ""},
+	} {
+		s := newFirewall(t)
+		s.rules = append(s.rules, "allow 3000/tcp comment 'simple-panel rule'")
+		tt.prepare(s)
+		log := ""
+		_, err := s.applyFirewall(t.Context(), api.FirewallApply{Remove: []api.FirewallRule{rule(t, "3000", "tcp", "", "")}}, func(m string) { log += m + "\n" })
+		if err != nil || !strings.Contains(log, tt.want) || (tt.want == "") == strings.Contains(log, "still be reached") {
+			t.Errorf("%s: %v\n%s", name, err, log)
 		}
 	}
 }

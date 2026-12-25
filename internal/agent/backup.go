@@ -475,6 +475,13 @@ func (a *Agent) scheduleBackups(ctx context.Context, req api.BackupSchedule, p r
 	// The file is what the page shows, so it goes back if the timer does not follow it.
 	var txn sysrun.Txn
 	f := scheduleFile(req.Hours)
+	// Whatever is in it is the schedule, which somebody has just chosen.
+	if _, err := a.mustWrite(overwriting(ctx), &f); err != nil {
+		return struct{}{}, err
+	}
+	if err := a.recordFile(f); err != nil {
+		return struct{}{}, err
+	}
 	if err := txn.Write(a.at(f.path), f.data, f.mode); err != nil {
 		return struct{}{}, err
 	}
@@ -569,7 +576,7 @@ func (a *Agent) runBackup(ctx context.Context, req api.BackupRun, p rpc.Progress
 		s.Manual = slices.DeleteFunc(s.Manual, func(t time.Time) bool { return a.now().Sub(t) >= time.Hour })
 		if len(s.Manual) >= api.MaxManualBackups {
 			next := s.Manual[0].Add(time.Hour)
-			return rpc.Conflict(fmt.Sprintf("%d backups were started within the last hour, which is the most that is possible from the panel. The next one can start at %s", len(s.Manual), next.UTC().Format("15:04 UTC")))
+			return rpc.Conflict(fmt.Sprintf("%d backups were started within the last hour, which is the most that is possible from the panel. The next one can start at %s", len(s.Manual), next.UTC().Format("2 Jan 2006, 15:04 UTC")))
 		}
 		s.Manual = append(s.Manual, a.now())
 		return nil

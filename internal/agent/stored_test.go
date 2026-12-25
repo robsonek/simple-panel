@@ -127,8 +127,13 @@ func TestStoredRequestsOfTheVersionBefore(t *testing.T) {
 		}},
 		api.OpFirewallApply: {"": func(t *testing.T) {
 			s := newFirewall(t)
-			if err := s.ask(api.OpFirewallApply, storedFirewall); err != nil || !strings.Contains(strings.Join(s.rules, "\n"), "allow 3000/tcp") {
+			before := len(s.rules)
+			var reported *rpc.Error
+			if err := s.ask(api.OpFirewallApply, storedFirewall); !errors.As(err, &reported) || !strings.HasPrefix(reported.Message, "The panel was updated since this was asked for. Nothing was changed; ask for it again.") || len(s.rules) != before {
 				t.Errorf("%v, rules %q", err, s.rules)
+			}
+			if err := s.ask(api.OpFirewallApply, strings.TrimSuffix(storedFirewall, "}")+`,"Remove":[]}`); err != nil || !strings.Contains(strings.Join(s.rules, "\n"), "allow 3000/tcp") {
+				t.Errorf("with an empty list: %v, rules %q", err, s.rules)
 			}
 		}},
 		api.OpPHPInstall: {"": func(t *testing.T) {

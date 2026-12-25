@@ -20,4 +20,28 @@
   <div><button class="btn">Sign out</button></div>
 </form>
 </div>
+<section class="card form-card mt-3" aria-labelledby="accounts-title">
+  <div class="card-body">
+    <h2 id="accounts-title">All accounts of this panel</h2>
+    <p>Everybody in this list can do everything in the panel.</p>
+    <ul class="entries">
+      {{range .Data.Accounts -}}
+      <li>
+        <strong class="entry-title">{{.Login}}</strong>{{if eq .Login $.Session.Login}} (you){{end}}
+        <p class="mb-0">Created {{template "time" .CreatedAt}}. {{if .Sessions}}Signed in, last seen {{template "time" .LastSeen}}.{{else}}Not signed in.{{end}}</p>
+      </li>
+      {{end -}}
+      {{range .Data.Links -}}
+      <li>
+        <strong class="entry-title">{{.Login}}</strong>
+        <p class="mb-0">Not created yet. The link for it works until {{template "time" .ExpiresAt}}.</p>
+      </li>
+      {{end -}}
+    </ul>
+    <p>Only root can add, reset or delete an account, on the server. Otherwise somebody who has taken over a session here could give himself an account that stays.</p>
+    <pre class="commands mb-0">sudo simple-panel user add LOGIN
+sudo simple-panel user reset LOGIN
+sudo simple-panel user delete LOGIN</pre>
+  </div>
+</section>
 {{- end}}

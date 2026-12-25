@@ -2,7 +2,7 @@ package apt
 
 import (
 	"bufio"
-	"context"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // Between a plan of apt and the real run, the lists of packages can change, or somebody else can
@@ -31,31 +29,64 @@ const (
 // guardDir has a directory for each run. Replaced by tests.
 var guardDir = "/run"
 
-// guarded runs apt-get so that it installs nothing but what is listed, and what is there already in
-// the same version. Otherwise nothing is changed, and the error is a MoreNeededError.
-func (w *waiter) guarded(ctx, run context.Context, r sysrun.Runner, out *progressLines, listed []Update, args []string) error {
+// allowance is what an apt-get may do besides installing again what is there in the same version.
+type allowance struct {
+	Updates []Update // with their versions, new packages included
+	Removed []string // packages that may go, with those that need them
+}
+
+// MoreRemovedError means that apt would remove packages that nobody has named. Nothing was changed then.
+type MoreRemovedError struct{ Names []string }
+
+func (e *MoreRemovedError) Error() string {
+	return "apt would also remove " + strings.Join(e.Names, ", ")
+}
+
+// refusal is what the hook says that apt wanted besides what is allowed.
+type refusal struct {
+	Updates []Update
+	Removed []string
+}
+
+func (r refusal) error() error {
+	switch {
+	case len(r.Removed) > 0:
+		return &MoreRemovedError{r.Removed}
+	case len(r.Updates) > 0:
+		return &MoreNeededError{r.Updates}
+	}
+	return nil
+}
+
+// guarded has run start apt-get with these arguments so that it does no more than is allowed.
+// Otherwise nothing is changed, and the error is a MoreNeededError or MoreRemovedError. That is wrapped
+// in nothing, which tells it from one that run returns because something else has to be finished first.
+func (w *waiter) guarded(allowed allowance, args []string, run func(args []string) error) error {
 	dir, err := os.MkdirTemp(guardDir, "simple-panel-apt-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	data, err := json.Marshal(listed)
+	data, err := json.Marshal(allowed)
 	if err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dir, allowedFile), data, 0o600); err != nil {
 		return err
 	}
-	i := slices.Index(args, "install") + 1
+	i := slices.IndexFunc(args, func(arg string) bool { return arg == "install" || arg == "remove" }) + 1
 	args = slices.Insert(slices.Clone(args), i,
 		// apt puts this after those that it has in its files, and runs it with a shell.
 		"-o", "DPkg::Pre-Install-Pkgs::="+panelProgram+" hook packages "+dir,
 		"-o", "DPkg::Tools::Options::"+panelProgram+"::Version=3")
-	err = w.repairing(ctx, run, r, out, args)
+	before := w.touched // a repair in between has its own
+	w.touched = append(names(allowed.Updates), allowed.Removed...)
+	err = run(args)
+	w.touched = before
 	if err == nil {
 		return nil
 	}
-	var refused []Update
+	var refused refusal
 	data, readErr := os.ReadFile(filepath.Join(dir, refusedFile))
 	if readErr != nil {
 		return err // apt has failed for another reason
@@ -63,15 +94,7 @@ func (w *waiter) guarded(ctx, run context.Context, r sysrun.Runner, out *progres
 	if err := json.Unmarshal(data, &refused); err != nil {
 		return err
 	}
-	return &MoreNeededError{refused}
-}
-
-// Changes reports whether a program of this package can change packages and run their scripts, and
-// does not only look, download or read lists.
-func Changes(c sysrun.Cmd) bool {
-	return c.Path == dpkg || c.Path == aptGet && !slices.ContainsFunc(c.Args, func(arg string) bool {
-		return slices.Contains([]string{"-s", "--download-only", "update", "indextargets"}, arg)
-	})
+	return cmp.Or(refused.error(), err)
 }
 
 // CheckPlan reads what apt is going to do, in version 3 of the format of DPkg::Pre-Install-Pkgs, and
@@ -81,30 +104,34 @@ func CheckPlan(in io.Reader, dir string) error {
 	if err != nil {
 		return err
 	}
-	var allowed []Update
+	var allowed allowance
 	if err := json.Unmarshal(data, &allowed); err != nil {
 		return err
 	}
-	plan, err := readPlan(in)
+	plan, removed, err := readPlan(in)
 	if err != nil {
 		return err
 	}
-	more, ok := errors.AsType[*MoreNeededError](onlyThese(plan, allowed))
-	if !ok {
+	refused := refusal{Removed: slices.DeleteFunc(removed, func(name string) bool { return slices.Contains(allowed.Removed, name) })}
+	if more, ok := errors.AsType[*MoreNeededError](onlyThese(plan, allowed.Updates)); ok {
+		refused.Updates = more.Updates
+	}
+	if refused.error() == nil {
 		return nil
 	}
-	if data, err = json.Marshal(more.Updates); err != nil {
+	if data, err = json.Marshal(refused); err != nil {
 		return err
 	}
-	return errors.Join(more, os.WriteFile(filepath.Join(dir, refusedFile), data, 0o600))
+	return errors.Join(refused.error(), os.WriteFile(filepath.Join(dir, refusedFile), data, 0o600))
 }
 
-// readPlan returns the packages whose files apt is going to install.
-func readPlan(in io.Reader) (plan []Update, err error) {
+// readPlan returns the packages whose files apt is going to install, and the names of those that it is
+// going to remove.
+func readPlan(in io.Reader) (plan []Update, removed []string, err error) {
 	lines := bufio.NewScanner(in)
 	lines.Buffer(nil, 1<<20)
 	if !lines.Scan() || lines.Text() != "VERSION 3" {
-		return nil, errors.Join(errors.New("apt does not say what it is going to do"), lines.Err())
+		return nil, nil, errors.Join(errors.New("apt does not say what it is going to do"), lines.Err())
 	}
 	native := ""
 	for lines.Scan() && lines.Text() != "" { // its configuration
@@ -113,20 +140,21 @@ func readPlan(in io.Reader) (plan []Update, err error) {
 		}
 	}
 	if native == "" {
-		return nil, errors.New("apt does not say for which architecture this is")
+		return nil, nil, errors.New("apt does not say for which architecture this is")
 	}
 	for lines.Scan() {
 		// NAME OLD ARCHITECTURE MULTIARCH DIRECTION NEW ARCHITECTURE MULTIARCH FILE, with "-" for
 		// what there is not, and a word such as **CONFIGURE** instead of the file.
 		f := strings.SplitN(lines.Text(), " ", 9)
 		if len(f) != 9 {
-			return nil, fmt.Errorf("apt says %q", lines.Text())
+			return nil, nil, fmt.Errorf("apt says %q", lines.Text())
 		}
 		switch f[8] {
 		case "**CONFIGURE**": // which is there already, or has a line of its own
 			continue
 		case "**REMOVE**":
-			return nil, fmt.Errorf("apt would remove %s", f[0])
+			removed = append(removed, f[0])
+			continue
 		}
 		u := Update{Name: f[0], From: strings.TrimPrefix(f[1], "-"), To: f[5]}
 		if arch := f[6]; arch != native && arch != "all" {
@@ -134,5 +162,5 @@ func readPlan(in io.Reader) (plan []Update, err error) {
 		}
 		plan = append(plan, u)
 	}
-	return plan, lines.Err()
+	return plan, removed, lines.Err()
 }

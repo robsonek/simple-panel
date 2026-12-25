@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -36,6 +37,10 @@ type FirewallRule struct {
 type FirewallRules struct {
 	Rules []FirewallRule
 	Applied
+
+	// Closing are rules that go with the next change, because the last one was to delete them and
+	// has not succeeded. While that waits or runs, there are none.
+	Closing []api.FirewallRule
 }
 
 // Firewall returns the rules of the panel.
@@ -53,7 +58,10 @@ func (s *Store) Firewall(ctx context.Context) (FirewallRules, error) {
 			}
 			list.Apply = &job
 		}
-		list.Rules, err = firewallRules(ctx, tx)
+		if list.Rules, err = firewallRules(ctx, tx); err != nil || list.Apply == nil || list.Apply.Status == JobQueued || list.Apply.Status == JobRunning {
+			return err
+		}
+		list.Closing, err = pendingClosings(ctx, tx, last, list.Rules)
 		return err
 	})
 	if err != nil {
@@ -71,18 +79,18 @@ func (s *Store) Firewall(ctx context.Context) (FirewallRules, error) {
 //
 // Like the methods below it does not start the job: see jobs.Queue.Wake.
 func (s *Store) AddFirewallRule(ctx context.Context, version int64, rule api.FirewallRule, title string, actorID int64, now time.Time) (int64, error) {
-	return s.changeFirewall(ctx, version, title, actorID, now, func(tx *sql.Tx) error {
+	return s.changeFirewall(ctx, version, title, actorID, now, func(tx *sql.Tx) ([]api.FirewallRule, error) {
 		rules, err := firewallRules(ctx, tx)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, present := range rules {
 			if present.Same(rule) {
-				return ErrFirewallRuleExists
+				return nil, ErrFirewallRuleExists
 			}
 		}
 		if len(rules) >= api.MaxFirewallRules {
-			return ErrTooManyFirewallRules
+			return nil, ErrTooManyFirewallRules
 		}
 		source := ""
 		if rule.From != nil {
@@ -90,23 +98,33 @@ func (s *Store) AddFirewallRule(ctx context.Context, version int64, rule api.Fir
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO firewall_rules (port, proto, source, note, created_at) VALUES (CAST(? AS INTEGER), ?, ?, ?, ?)",
 			rule.Port.String(), rule.Proto, source, rule.Note, millis(now))
-		return err
+		return nil, err
 	})
 }
 
 // DeleteFirewallRule removes a rule, or returns ErrNotFound. See AddFirewallRule.
 func (s *Store) DeleteFirewallRule(ctx context.Context, version, id int64, title string, actorID int64, now time.Time) (int64, error) {
-	return s.changeFirewall(ctx, version, title, actorID, now, func(tx *sql.Tx) error {
-		return oneRow(tx.ExecContext(ctx, "DELETE FROM firewall_rules WHERE id = ?", id))
+	return s.changeFirewall(ctx, version, title, actorID, now, func(tx *sql.Tx) ([]api.FirewallRule, error) {
+		rules, err := firewallRules(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(rules, func(rule FirewallRule) bool { return rule.ID == id })
+		if i < 0 {
+			return nil, ErrNotFound
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM firewall_rules WHERE id = ?", id)
+		return []api.FirewallRule{rules[i].FirewallRule}, err
 	})
 }
 
-// ApplyFirewall adds a job that applies the rules as they are. See AddFirewallRule.
-func (s *Store) ApplyFirewall(ctx context.Context, version int64, title string, actorID int64, now time.Time) (int64, error) {
-	return s.changeFirewall(ctx, version, title, actorID, now, func(*sql.Tx) error { return nil })
+// ApplyFirewall adds a job that applies the rules as they are, and deletes others that the
+// panel has made if they are in remove. See AddFirewallRule.
+func (s *Store) ApplyFirewall(ctx context.Context, version int64, remove []api.FirewallRule, title string, actorID int64, now time.Time) (int64, error) {
+	return s.changeFirewall(ctx, version, title, actorID, now, func(*sql.Tx) ([]api.FirewallRule, error) { return remove, nil })
 }
 
-func (s *Store) changeFirewall(ctx context.Context, version int64, title string, actorID int64, now time.Time, change func(*sql.Tx) error) (int64, error) {
+func (s *Store) changeFirewall(ctx context.Context, version int64, title string, actorID int64, now time.Time, change func(*sql.Tx) (remove []api.FirewallRule, err error)) (int64, error) {
 	var applying int64
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		last, err := lastFirewallJob(ctx, tx)
@@ -116,14 +134,24 @@ func (s *Store) changeFirewall(ctx context.Context, version int64, title string,
 		if last != version {
 			return ErrFirewallChanged
 		}
-		if err := change(tx); err != nil {
+		remove, err := change(tx)
+		if err != nil {
 			return err
 		}
 		rules, err := firewallRules(ctx, tx)
 		if err != nil {
 			return err
 		}
-		var req api.FirewallApply
+		pending, err := pendingClosings(ctx, tx, last, rules)
+		if err != nil {
+			return err
+		}
+		req := api.FirewallApply{Remove: append([]api.FirewallRule{}, remove...)}
+		for _, rule := range pending {
+			if !slices.ContainsFunc(remove, rule.Same) {
+				req.Remove = append(req.Remove, rule)
+			}
+		}
 		for _, rule := range rules {
 			req.Rules = append(req.Rules, rule.FirewallRule)
 		}
@@ -138,6 +166,27 @@ func (s *Store) changeFirewall(ctx context.Context, version int64, title string,
 		return 0, fmt.Errorf("change the firewall rules: %w", err)
 	}
 	return applying, nil
+}
+
+// pendingClosings returns what the last job was to remove, if it has not succeeded, see
+// pendingRemovals. The rules are out of the list since, but the ports can still be open.
+//
+// One that is among rules, the present list, is not: somebody has opened the port again since.
+func pendingClosings(ctx context.Context, tx *sql.Tx, last int64, rules []FirewallRule) ([]api.FirewallRule, error) {
+	if last == 0 {
+		return nil, nil
+	}
+	job, err := jobByID(ctx, tx, last)
+	if err != nil || job.Status == JobSucceeded {
+		return nil, err
+	}
+	var req struct{ Remove []api.FirewallRule }
+	if err := json.Unmarshal(job.Payload, &req); err != nil {
+		return nil, fmt.Errorf("job %d: %w", last, err)
+	}
+	return slices.DeleteFunc(req.Remove, func(rule api.FirewallRule) bool {
+		return slices.ContainsFunc(rules, func(r FirewallRule) bool { return r.Same(rule) })
+	}), nil
 }
 
 // lastFirewallJob returns the ID of the last job that applied the rules, or 0.

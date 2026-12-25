@@ -189,7 +189,7 @@ func (a *Agent) proxyProblem(spec api.SiteSpec) (string, error) {
 
 // checkNginxVersion refuses to go on if the main configuration of nginx lacks what the
 // virtual hosts of this version refer to. That is so for a moment after an upgrade, until
-// the agent has called UpdateNginxBase.
+// the agent has called RenewFiles.
 func (a *Agent) checkNginxVersion() error {
 	conf, err := os.ReadFile(a.at(nginxConf))
 	switch {
@@ -198,7 +198,7 @@ func (a *Agent) checkNginxVersion() error {
 	case err != nil:
 		return err
 	case slices.ContainsFunc([]string{"site_requests", "site_visitors"}, func(zone string) bool { return !bytes.Contains(conf, []byte(" zone="+zone+":")) }):
-		return rpc.Conflict("nginx still has the configuration of an earlier version of the panel. The agent updates it when it starts, so try again in a minute. If that does not help, the reason is in the journal: sudo journalctl -u simple-panel-agent")
+		return rpc.Conflict("nginx still has the configuration of an earlier version of the panel. The agent updates it when it starts, so try again in a minute. If that does not help, the page Server says why, and can write it again if somebody has changed it by hand")
 	}
 	return nil
 }
@@ -485,6 +485,7 @@ func (a *Agent) ensureBaseDirs() error {
 }
 
 func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
+	ctx = overwriting(ctx) // the setup says that it does
 	if p == nil {
 		p = func(string) {}
 	}
@@ -499,7 +500,7 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	if err := a.ensureLogRotation(ctx); err != nil {
 		return err
 	}
-	if err := a.hardenKernel(); err != nil {
+	if err := a.hardenKernel(ctx); err != nil {
 		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
 		p("Warning: could not change settings of the kernel that keep sites apart: " + err.Error())
 	}
@@ -516,7 +517,7 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 	} else if len(lost) > 0 {
 		p("Warning: nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work: " + strings.Join(lost, ", "))
 	}
-	c, err := a.newChange(nginxMarker, a.nginxBaseFiles(resolvers)...)
+	c, err := a.newChange(ctx, nginxMarker, a.nginxBaseFiles(resolvers)...)
 	if err != nil {
 		return err
 	}
@@ -572,18 +573,6 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 	})
 }
 
-// UpdateNginxBase gives a server that was set up by an earlier version of the panel
-// the directories and the main configuration of this one, the virtual host of the panel
-// itself, and those of the sites, see updatedSites. The agent calls it when it starts.
-func (a *Agent) UpdateNginxBase(ctx context.Context) {
-	switch changed, err := a.updateNginxBase(ctx); {
-	case err != nil && ctx.Err() == nil:
-		slog.Error("nginx keeps the configuration of an earlier version", "error", err)
-	case changed:
-		slog.Info("nginx has the configuration of this version now")
-	}
-}
-
 // The lines of a virtual host that count its requests, as earlier versions wrote them and
 // as this one does.
 var (
@@ -605,112 +594,17 @@ var (
 )
 
 // withPresentLimits returns a virtual host with the limits of this version in the place of
-// those of earlier ones. The zone is also in a line that somebody has commented out or changed,
-// which stays.
+// those of earlier ones, from before there were records of what was written. The zone is also in
+// a line that somebody has commented out or changed, which stays. Only a proxy to https is not
+// like one of this version then: since that, it checks the certificate of its target. That is not
+// turned on here, because a target with a self-signed one would be gone. The page of the site
+// shows the difference, and applying the site turns it on.
 func withPresentLimits(vhost []byte) []byte {
 	vhost = bytes.ReplaceAll(bytes.ReplaceAll(vhost, oldLimits, newLimit), oldLimit, newLimit)
 	if !bytes.Contains(vhost, []byte("site_passwords")) {
 		vhost = passwordLine.ReplaceAllFunc(vhost, func(line []byte) []byte { return append(slices.Clone(line), passwordLimit...) })
 	}
 	return vhost
-}
-
-// updatedSites returns the virtual hosts of sites that still have the limits of an earlier
-// version, with those of this one instead. They are then those of this version again, and nobody takes them for
-// changed by hand. Only a proxy to https is not: since then it checks the certificate of
-// its target. That is not turned on here, because a target with a self-signed one would be
-// gone. The page of the site shows the difference, and applying the site turns it on.
-//
-// A file that somebody did change by hand gets the new lines as well and keeps
-// everything else. If they have changed one of those very lines, such as the number in it, it
-// stays: the zone that it names is still there.
-func (a *Agent) updatedSites() ([]file, error) {
-	paths, err := filepath.Glob(a.at(filepath.Join(vhostDir, "*.conf")))
-	if err != nil {
-		return nil, err
-	}
-	var files []file
-	for _, path := range paths {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		if updated := withPresentLimits(data); !bytes.Equal(updated, data) {
-			files = append(files, file{path: filepath.Join(vhostDir, filepath.Base(path)), data: updated, mode: 0o644})
-		}
-	}
-	return files, nil
-}
-
-func (a *Agent) updateNginxBase(ctx context.Context) (changed bool, err error) {
-	if setup, err := a.panelSetup(); err != nil || !setup.Finished {
-		return false, err
-	}
-	release, err := a.acquire(ctx, changeLock)
-	if err != nil {
-		return false, err
-	}
-	defer release()
-	// This version may need some that the setup of an earlier one did not make.
-	if err := a.ensureBaseDirs(); err != nil {
-		return false, err
-	}
-	if err := a.ensureLogRotation(ctx); err != nil {
-		return false, err
-	}
-	if err := a.hardenKernel(); err != nil {
-		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
-	}
-	setup, err := a.panelSetup() // the domain cannot change any more
-	if err != nil {
-		return false, err
-	}
-	present, err := os.ReadFile(a.at(nginxConf))
-	if err != nil {
-		return false, err
-	}
-	// Those of the system may be missing while it starts, and are no matter of the
-	// version. The setup looks at them. But an earlier version may have used some
-	// that nginx cannot reach any more.
-	resolvers := presentResolvers(present)
-	if len(resolvers) == 0 {
-		if resolvers, err = a.resolvers(); err != nil {
-			return false, err
-		}
-	}
-	if lost, err := a.lostProxies(resolvers); err != nil {
-		slog.Error("cannot tell whether proxies need a name server", "error", err)
-	} else if len(lost) > 0 {
-		slog.Error("nginx may use no name server of /etc/resolv.conf, so the proxies to a name do not work", "sites", lost)
-	}
-	sites, err := a.updatedSites()
-	if err != nil {
-		return false, err
-	}
-	// The files of the sites refer to what is in the main configuration.
-	files := append(a.nginxBaseFiles(resolvers), panelVhostFile(setup))
-	c, err := a.newChange(nginxMarker, append(files, sites...)...)
-	if err != nil || !c.pending() {
-		return false, err
-	}
-	unit, err := a.unitState(ctx, nginxService)
-	if err != nil {
-		return false, err
-	}
-	active, newUnit := unit.running(), c.changed(nginxDropIn)
-	reread := func(ctx context.Context) error {
-		switch {
-		case active && newUnit:
-			return a.restartNginx(ctx)
-		case active:
-			return a.reloadNginx(ctx)
-		case newUnit:
-			return a.systemctl(ctx, "daemon-reload")
-		}
-		return nil // it reads the files when it starts
-	}
-	err = a.commitNginxBase(ctx, c, active, reread, func() error { return nil })
-	return err == nil, err
 }
 
 // resolvers returns the name servers of the system in the notation of nginx,

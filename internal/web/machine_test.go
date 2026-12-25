@@ -465,6 +465,83 @@ func TestTheServerPageRepeatsNothing(t *testing.T) {
 	}
 }
 
+func TestAFileThatSomebodyHasChangedIsWrittenAgain(t *testing.T) {
+	p := newServerPanel(t)
+	if page := p.get("/server"); strings.Contains(page.body, "files-title") {
+		t.Error("a section about files although there is nothing to say")
+	}
+	p.files.Changed = []api.ChangedFile{{Path: "/etc/x.conf", Hash: "1"}, {Path: "/etc/y.conf", Hash: "2"}}
+	page := p.get("/server")
+	wantText(t, "server", page, "/etc/x.conf", "/etc/y.conf", "Write again")
+	jobs := p.jobs()
+	question := p.panel.change(page, "/server/files/repair", "path", "/etc/y.conf", "hash", "2")
+	wantText(t, "question", question, "/etc/y.conf", "is lost")
+	if p.jobs() != jobs {
+		t.Fatal("written without a code")
+	}
+	if res := p.confirm(question); res.StatusCode != 303 {
+		t.Fatalf("with a code: %d %s", res.StatusCode, res.text())
+	}
+	if job, payload := p.lastJob(); job.Op != api.OpFilesRepair || payload != `{"Files":[{"Path":"/etc/y.conf","Hash":"2"}]}` {
+		t.Errorf("%+v %s", job, payload)
+	}
+	if res := p.post("/server/files/repair", "path", "/etc/x.conf", "hash", "1"); res.StatusCode != 409 {
+		t.Errorf("a second one: %d", res.StatusCode)
+	}
+	p.finish(store.JobSucceeded, "")
+	for _, path := range []string{"", "/etc/shadow"} {
+		if res := p.post("/server/files/repair", "path", path); res.StatusCode != 409 {
+			t.Errorf("%q: %d", path, res.StatusCode)
+		}
+	}
+	// Somebody works at the same file.
+	jobs = p.jobs()
+	question = p.panel.change(p.get("/server"), "/server/files/repair", "path", "/etc/x.conf", "hash", "1")
+	p.files.Changed[0].Hash = "3"
+	for what, res := range map[string]response{"before the question": p.post("/server/files/repair", "path", "/etc/x.conf", "hash", "1"), "before the code": p.confirm(question)} {
+		if res.StatusCode != 409 || !strings.Contains(res.text(), "/etc/x.conf was changed since") || p.jobs() != jobs {
+			t.Errorf("changed %s: %d %s", what, res.StatusCode, res.text())
+		}
+	}
+	// MariaDB reads its files when it starts.
+	p.files.Changed = append(p.files.Changed, api.ChangedFile{Path: "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf", Hash: "4"})
+	wantText(t, "MariaDB", p.panel.change(p.get("/server"), "/server/files/repair", "path", "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf", "hash", "4"), "next start of MariaDB")
+	p.silent[api.OpFileList] = true
+	if res := p.post("/server/files/repair", "path", "/etc/x.conf", "hash", "1"); res.StatusCode != 503 {
+		t.Errorf("without an answer: %d", res.StatusCode)
+	}
+}
+
+func TestTheEmailForLetsEncryptIsChangedHere(t *testing.T) {
+	p := newServerPanel(t)
+	p.status.Email = "old@example.com"
+	if form := p.get("/server").form("/server/email"); form.Get("email") != "old@example.com" {
+		t.Errorf("form %v", form)
+	}
+	// An earlier version has accepted this one.
+	p.status.Email = "-x@example.com"
+	if page := p.get("/server"); page.StatusCode != 200 || page.form("/server/email").Get("email") != "-x@example.com" {
+		t.Errorf("an address that is refused now: %d", page.StatusCode)
+	}
+	jobs := p.jobs()
+	if res := p.post("/server/email", "email", "-x@example.com"); res.StatusCode != 422 {
+		t.Errorf("an address that begins like an option: %d", res.StatusCode)
+	}
+	res := p.post("/server/email", "email", "nobody")
+	if form := res.form("/server/email"); res.StatusCode != 422 || form.Get("email") != "nobody" || !strings.Contains(res.text(), "Invalid e-mail address") || p.jobs() != jobs {
+		t.Errorf("a mistake: %d %v", res.StatusCode, form)
+	}
+	if res := p.post("/server/email", "email", "new@example.com"); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	if job, payload := p.lastJob(); job.Op != api.OpTLSEmail || payload != `{"Email":"new@example.com"}` || job.Title != "Change the e-mail address for Let's Encrypt to new@example.com" {
+		t.Errorf("%+v %s", job, payload)
+	}
+	if res := p.post("/server/email", "email", "newer@example.com"); res.StatusCode != 409 {
+		t.Errorf("a second one: %d", res.StatusCode)
+	}
+}
+
 // To end dpkg in the middle of its work leaves half installed packages.
 func TestNobodyIsToldToEndDpkg(t *testing.T) {
 	p := newServerPanel(t)
@@ -486,5 +563,45 @@ func TestWhatTheOwnerHasLimited(t *testing.T) {
 	wantText(t, "limits", page, "only on some days", "Mon, Fri", "only packages with these names", "nginx")
 	if strings.Contains(page.text(), "always installed") || strings.Contains(page.text(), "sudo kill") {
 		t.Errorf("%s", page.text())
+	}
+}
+
+func TestTheServerPageSaysWhatItDoesNotKnow(t *testing.T) {
+	p := newServerPanel(t)
+	p.status.Email = "new@example.com"
+	if page := p.get("/"); !strings.Contains(page.text(), "is in order") {
+		t.Fatalf("%s", page.text())
+	}
+	p.status.EmailPending = true
+	for _, path := range []string{"/", "/server"} {
+		if page := p.get(path); strings.Contains(page.text(), "is in order") {
+			t.Errorf("%s: %s", path, page.text())
+		} else {
+			wantText(t, path, page, "Let's Encrypt may still have the earlier e-mail address", "new@example.com", "The last attempt says")
+		}
+	}
+	p.status.Email, p.status.EmailPending, p.status.EmailUnknown = "", false, true
+	for _, path := range []string{"/", "/server"} {
+		wantText(t, path, p.get(path), "could not be checked", "the e-mail address for Let's Encrypt")
+	}
+	p.status.EmailUnknown = false
+	p.files.Looking = true
+	page := p.get("/")
+	if wantText(t, "files", page, "could not be checked", "the files of the panel", "has not looked at all of them yet"); strings.Contains(page.text(), "is in order") {
+		t.Errorf("%s", page.text())
+	}
+}
+
+// The question names what the job does besides writing the file.
+func TestTheQuestionAboutAFileSaysWhatRestarts(t *testing.T) {
+	p := newServerPanel(t)
+	for path, want := range map[string]string{
+		"/etc/fail2ban/jail.d/simple-panel.conf":                "fail2ban restarts then",
+		"/etc/systemd/system/nginx.service.d/simple-panel.conf": "nginx restarts then",
+		"/etc/simple-panel/nginx/nginx.conf":                    "nginx reads it at once",
+		"/etc/sysctl.d/00-simple-panel.conf":                    "The settings count at once",
+	} {
+		p.files.Changed = []api.ChangedFile{{Path: path, Hash: "1"}}
+		wantText(t, path, p.panel.change(p.get("/server"), "/server/files/repair", "path", path, "hash", "1"), want)
 	}
 }

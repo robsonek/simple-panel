@@ -18,6 +18,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -1275,5 +1276,25 @@ func TestSetupRestartsMariaDBOnlyIfNothingNeedsIt(t *testing.T) {
 	// What it has put off is still to do, although the file is right by now.
 	if err := run(nil); err != nil || !restarted {
 		t.Errorf("after it: %v, restarted %v", err, restarted)
+	}
+}
+
+// Apt finishes packages of MariaDB that are half installed, whatever it is asked for.
+func TestSetupWaitsWithPackagesWhileMariaDBIsNeeded(t *testing.T) {
+	h := newHost(t)
+	busy := errors.New("a backup is running")
+	h.forPackages = func(context.Context, sysrun.Runner) (apt.Runner, error) { return nil, busy }
+	touched := false
+	h.install = func(context.Context, apt.Runner, rpc.Progress, ...string) error { touched = true; return nil }
+	h.minimal = h.install
+	h.ensureRepo = func(context.Context, apt.Runner, apt.Repo, rpc.Progress) error { touched = true; return nil }
+	for name, step := range map[string]func(context.Context) error{
+		"packages": func(ctx context.Context) error { return h.Setup.packages(ctx, "nginx") },
+		"tools":    h.Setup.tools,
+		"sources":  h.Setup.repositories,
+	} {
+		if err := step(t.Context()); !errors.Is(err, busy) || touched {
+			t.Errorf("%s: %v, apt was used: %v", name, err, touched)
+		}
 	}
 }

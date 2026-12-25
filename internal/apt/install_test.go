@@ -3,6 +3,7 @@ package apt
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
+	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
 const (
@@ -35,6 +37,8 @@ func step(args []string) string {
 		return "update"
 	case slices.Contains(args, "--download-only"):
 		return "download"
+	case args[0] == "-s":
+		return "plan"
 	}
 	return "install"
 }
@@ -61,10 +65,10 @@ func TestInstall(t *testing.T) {
 	if err := Install(t.Context(), s.fake, got.add, "nginx", "php8.4-fpm"); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"update", "download", "install"}; !slices.Equal(s.steps(), want) {
+	if want := []string{"update", "download", "plan", "install"}; !slices.Equal(s.steps(), want) {
 		t.Fatalf("steps = %v, want %v", s.steps(), want)
 	}
-	c := s.calls(aptGet)[2]
+	c := s.calls(aptGet)[3]
 	for _, arg := range []string{"-y", "--no-upgrade", "--no-remove", "Dpkg::Options::=--force-confold", "DPkg::Lock::Timeout=0", "APT::Cmd::Pattern-Only=true"} {
 		if !slices.Contains(c.Args, arg) {
 			t.Errorf("apt-get %v lacks %s", c.Args, arg)
@@ -83,6 +87,63 @@ func TestInstall(t *testing.T) {
 		"Unpacking php8.4-fpm (8.4.1) ...", "Setting up php8.4-fpm (8.4.1) ..."}
 	if !slices.Equal([]string(got), want) {
 		t.Errorf("progress = %q, want %q", got, want)
+	}
+}
+
+// Nobody can confirm what a package needs besides, but the job says what it changes, and apt does
+// just that, whatever it finds in the end.
+func TestInstallDoesWhatItSays(t *testing.T) {
+	want := Update{Name: "php8.5-fpm", To: "8.5.1"}
+	library := Update{Name: "libpcre2-8-0", From: "10.42", To: "10.46"}
+	for name, tt := range map[string]struct {
+		plans, runs []Update // the update that comes with each attempt, if it has a name
+		tries       int
+		says        string
+		refused     bool
+	}{
+		"alone":              {[]Update{{}}, []Update{{}}, 1, "", false},
+		"with a new package": {[]Update{{Name: "php-common", To: "96"}}, []Update{{Name: "php-common", To: "96"}}, 1, "Also installing, because they need it: php-common 96", false},
+		"with a library":     {[]Update{library}, []Update{library}, 1, "Also updating what is there, because they need it: libpcre2-8-0 from 10.42 to 10.46", false},
+		"the lists change":   {[]Update{{}, library}, []Update{library, library}, 2, "The lists of packages have changed, so apt plans again\nInstalling php8.5-fpm\nAlso updating what is there, because they need it: libpcre2-8-0 from 10.42 to 10.46", false},
+		"they always change": {[]Update{{}, {}, {}}, []Update{library, library, library}, 3, "", true},
+	} {
+		s := newSystem(t)
+		plans, runs := 0, 0
+		with := func(more Update) []Update {
+			if more.Name == "" {
+				return []Update{want}
+			}
+			return []Update{want, more}
+		}
+		s.apt = func(args []string) (sysrun.Result, error) {
+			switch step(args) {
+			case "plan":
+				var out strings.Builder
+				for _, u := range with(tt.plans[plans]) {
+					from := ""
+					if u.From != "" {
+						from = "[" + u.From + "] "
+					}
+					fmt.Fprintf(&out, "Inst %s %s(%s x [arm64])\n", u.Name, from, u.To)
+				}
+				plans++
+				return answer(out.String())
+			case "install":
+				err := hooked(t, args, with(tt.runs[runs]))
+				if runs++; err != nil {
+					return exit(100, "E: Failure running script")
+				}
+			}
+			return sysrun.Result{}, nil
+		}
+		var got messages
+		err := Install(t.Context(), s.fake, got.add, "php8.5-fpm")
+		if _, more := errors.AsType[*MoreNeededError](err); more != tt.refused || err != nil && !tt.refused || runs != tt.tries {
+			t.Errorf("%s: %v after %d attempts", name, err, runs)
+		}
+		if text := strings.Join(got, "\n"); !strings.Contains(text, tt.says) || tt.says == "" && strings.Contains(text, "Also ") {
+			t.Errorf("%s: said %q", name, got)
+		}
 	}
 }
 
@@ -112,8 +173,8 @@ func TestInstallRemovesNothing(t *testing.T) {
 func TestOnlyRemoveCanRemovePackages(t *testing.T) {
 	const guard = "--no-remove"
 	some := []string{"php8.4-fpm", "php8.4-cli"}
-	for name, change := range map[string]func(context.Context, sysrun.Runner, rpc.Progress, ...string) error{
-		"Install": Install, "InstallMinimal": InstallMinimal, "Repair": Repair, "Remove": Remove,
+	for name, change := range map[string]func(context.Context, Runner, rpc.Progress, ...string) error{
+		"Install": Install, "InstallMinimal": InstallMinimal, "Remove": Remove,
 	} {
 		s := newSystem(t)
 		s.installed = []string{"php8.4-cli"}
@@ -122,13 +183,13 @@ func TestOnlyRemoveCanRemovePackages(t *testing.T) {
 		}
 		interrupted := false
 		s.apt = func(args []string) (sysrun.Result, error) {
-			if !slices.Contains(args, "update") && !interrupted { // the second attempt counts as well
+			if !slices.Contains(args, "update") && args[0] != "-s" && !interrupted { // the second attempt counts as well
 				interrupted = true
 				return exit(100, "E: dpkg was interrupted, you must manually run 'dpkg --configure -a' to correct the problem.\n")
 			}
 			return sysrun.Result{}, nil
 		}
-		if err := change(t.Context(), s.fake, nil, some...); err != nil && name != "Repair" {
+		if err := change(t.Context(), s.fake, nil, some...); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 		calls := 0
@@ -181,17 +242,6 @@ func TestOnlyRemoveCanRemovePackages(t *testing.T) {
 	}
 	if found < 2 {
 		t.Errorf("%d calls in scripts, so this test does not find them", found)
-	}
-}
-
-func TestRepairSaysWhatIsInTheWay(t *testing.T) {
-	s := newSystem(t)
-	s.apt = func([]string) (sysrun.Result, error) {
-		return sysrun.Result{Stdout: "The following packages will be REMOVED:\n  mine\nThe following NEW packages will be installed:\n  php8.4-gd\n", Stderr: "E: Packages need to be removed but remove is disabled.\n"},
-			&sysrun.ExitError{Code: 100, Stderr: "E: Packages need to be removed but remove is disabled.\n"}
-	}
-	if err := Repair(t.Context(), s.fake, nil, "php8.4-gd"); err == nil || !strings.Contains(err.Error(), "apt would remove mine, which does not go together with that") {
-		t.Errorf("%v", err)
 	}
 }
 
@@ -261,8 +311,8 @@ func TestInstallWaitsForLock(t *testing.T) {
 	if err := Install(t.Context(), s.fake, got.add, "nginx"); err != nil {
 		t.Fatal(err)
 	}
-	if n := len(s.calls(aptGet)); n != 8 {
-		t.Errorf("%d apt-get calls, want 8", n)
+	if n := len(s.calls(aptGet)); n != 9 {
+		t.Errorf("%d apt-get calls, want 9", n)
 	}
 	count := 0
 	for _, m := range got {
@@ -337,6 +387,10 @@ func (r ctxRunner) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error)
 	return r.Runner.Run(ctx, c)
 }
 
+func (r ctxRunner) Change(ctx context.Context, c sysrun.Cmd, _ []string) (sysrun.Result, error) {
+	return r.Run(ctx, c)
+}
+
 func TestInstallNeverKillsDpkg(t *testing.T) {
 	s := newSystem(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -397,7 +451,7 @@ func TestInstallRepairsInterruptedDpkg(t *testing.T) {
 	if err := Install(ctx, r, got.add, "nginx"); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"update", "download", "download", "install"}; !slices.Equal(s.steps(), want) {
+	if want := []string{"update", "download", "download", "plan", "install"}; !slices.Equal(s.steps(), want) {
 		t.Errorf("steps = %v, want %v", s.steps(), want)
 	}
 	calls := s.calls(dpkg)
@@ -467,7 +521,7 @@ func TestInstallGoesOnWhenTheUpdateFails(t *testing.T) {
 	if err := Install(t.Context(), s.fake, got.add, "php8.3-fpm"); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"update", "download", "install"}; !slices.Equal(s.steps(), want) {
+	if want := []string{"update", "download", "plan", "install"}; !slices.Equal(s.steps(), want) {
 		t.Errorf("steps = %v, want %v", s.steps(), want)
 	}
 	if !slices.ContainsFunc(got, func(m string) bool { return strings.HasPrefix(m, "Warning: ") }) {
@@ -483,7 +537,7 @@ func TestRemove(t *testing.T) {
 	s.installed = []string{"php8.3-fpm", "php8.3-common"}
 	broken := true
 	s.apt = func(args []string) (sysrun.Result, error) {
-		if broken {
+		if broken && args[0] != "-s" {
 			broken = false
 			return exit(100, "E: dpkg was interrupted, you must manually run 'sudo dpkg --configure -a' to correct the problem.\n")
 		}
@@ -494,10 +548,10 @@ func TestRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := s.calls(aptGet)
-	if len(calls) != 2 || len(s.calls(dpkg)) != 1 {
+	if len(calls) != 3 || len(s.calls(dpkg)) != 1 { // the plan, and two attempts
 		t.Fatalf("apt-get %v, dpkg %v", calls, s.calls(dpkg))
 	}
-	args := calls[1].Args
+	args := calls[2].Args
 	if !slices.Contains(args, "remove") || slices.Contains(args, "purge") || slices.Contains(args, "--purge") {
 		t.Errorf("apt-get %v", args)
 	}
@@ -521,14 +575,17 @@ func TestRemove(t *testing.T) {
 func TestRemoveDoesNotWaitForLock(t *testing.T) {
 	s := newSystem(t)
 	s.installed = []string{"php8.3-fpm"}
-	s.apt = func([]string) (sysrun.Result, error) {
+	s.apt = func(args []string) (sysrun.Result, error) {
+		if args[0] == "-s" {
+			return sysrun.Result{}, nil // it takes none
+		}
 		return exit(100, "E: Could not get lock /var/lib/dpkg/lock-frontend. It is held by process 1 (apt)\n")
 	}
 	var got messages
 	if err := Remove(t.Context(), s.fake, got.add, "php8.3-fpm"); !errors.Is(err, ErrLocked) {
 		t.Errorf("error = %v, want ErrLocked", err)
 	}
-	if n := len(s.calls(aptGet)); n != 1 || slices.Contains(got, waitingMessage) {
+	if n := len(s.calls(aptGet)); n != 2 || slices.Contains(got, waitingMessage) {
 		t.Errorf("%d attempts, progress %q", n, got)
 	}
 }
@@ -546,7 +603,7 @@ func TestRemoveWhatIsHalfInstalled(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := s.calls(aptGet)
-	if len(calls) != 1 || !slices.Equal(calls[0].Args[slices.Index(calls[0].Args, "--")+1:], pkgs[:4]) {
+	if len(calls) != 2 || !slices.Equal(calls[1].Args[slices.Index(calls[1].Args, "--")+1:], pkgs[:4]) {
 		t.Errorf("apt-get %v, want the removal of %q", calls, pkgs[:4])
 	}
 }
@@ -563,21 +620,85 @@ func TestPHPPackages(t *testing.T) {
 	}
 }
 
-func TestRepair(t *testing.T) {
+// Somebody else is cut off between the plan and the installation. Another plan would only fail, and
+// nobody would hear what to do.
+func TestInstallDoesNotHideWhatWasCutOff(t *testing.T) {
+	s := newCutOff(t, "1", "1")
+	handle := s.fake.Handle
+	planned := 0
+	s.fake.Handle = func(c sysruntest.Call) (sysrun.Result, error) {
+		res, err := handle(c)
+		if c.Path == aptGet && c.Args[0] == "-s" && slices.Contains(c.Args, "php8.5-fpm") {
+			planned++
+			s.a = "2"
+		}
+		return res, err
+	}
+	err := Install(t.Context(), s.fake, nil, "php8.5-fpm")
+	if err == nil || !strings.Contains(err.Error(), "The page Server lists them") || planned != 1 {
+		t.Errorf("%v, planned %d times", err, planned)
+	}
+}
+
+// The lists or the packages change after the plan, and more would go than the job has said.
+func TestRemoveRemovesOnlyWhatItSays(t *testing.T) {
 	s := newSystem(t)
-	var states []string
-	s.dpkg = func() (sysrun.Result, error) { return exit(1, "a postinst failed\n") }
-	s.installed = []string{"php8.3-cli"}
+	s.installed = []string{"php8.3-fpm"}
 	s.apt = func(args []string) (sysrun.Result, error) {
-		states = append(states, strings.Join(args, " "))
+		if args[0] == "-s" {
+			return answer("Remv php8.3-fpm [8.3.1]\n")
+		}
+		if err := hooked(t, args, nil, "php8.3-fpm", "own-tool"); err != nil {
+			return exit(100, "E: Failure running script")
+		}
+		t.Error("something else is gone")
 		return sysrun.Result{}, nil
 	}
-	var got messages
-	if err := Repair(t.Context(), s.fake, got.add, "php8.3-cli", "php8.3-gd"); err != nil {
-		t.Fatal(err)
+	err := Remove(t.Context(), s.fake, nil, "php8.3-fpm")
+	if more, ok := errors.AsType[*MoreRemovedError](err); !ok || !slices.Equal(more.Names, []string{"own-tool"}) || !strings.Contains(err.Error(), "apt would also remove own-tool") {
+		t.Errorf("%v", err)
 	}
-	// What dpkg cannot finish is installed again.
-	if len(s.calls(dpkg)) != 1 || len(states) != 1 || !strings.Contains(states[0], "--reinstall") || !strings.HasSuffix(states[0], "-- php8.3-gd") {
-		t.Errorf("dpkg %v, apt-get %q", s.calls(dpkg), states)
+}
+
+// Something that stays can need one of several packages. If the one that it has goes, apt installs
+// another one, which nobody has asked for.
+func TestRemoveInstallsNothing(t *testing.T) {
+	for name, tt := range map[string]struct {
+		plan, real []Update
+		more       bool
+	}{
+		"nothing else":    {nil, nil, false},
+		"another instead": {[]Update{{Name: "libapache2-mod-php8.3", To: "8.3.1"}}, nil, true},
+		"only in the end": {nil, []Update{{Name: "libapache2-mod-php8.3", To: "8.3.1"}}, true},
+	} {
+		s := newSystem(t)
+		s.installed = []string{"php8.3-fpm"}
+		removed := false
+		s.apt = func(args []string) (sysrun.Result, error) {
+			if slices.Contains(args, "--no-remove") {
+				t.Errorf("it is to remove something: %q", args)
+			}
+			if args[0] == "-s" {
+				out := "Remv php8.3-fpm [8.3.1]\nRemv php8.3 [8.3.1]\n"
+				for _, u := range tt.plan {
+					out += fmt.Sprintf("Inst %s (%s x [arm64])\n", u.Name, u.To)
+				}
+				return answer(out)
+			}
+			if err := hooked(t, args, tt.real, "php8.3-fpm", "php8.3"); err != nil {
+				return exit(100, "E: Failure running script")
+			}
+			removed = true
+			return sysrun.Result{}, nil
+		}
+		var got messages
+		err := Remove(t.Context(), s.fake, got.add, "php8.3-fpm")
+		more, ok := errors.AsType[*MoreNeededError](err)
+		if ok != tt.more || removed == tt.more || !tt.more && err != nil || ok && more.Updates[0].Name != "libapache2-mod-php8.3" {
+			t.Errorf("%s: %v, removed %v", name, err, removed)
+		}
+		if !tt.more && !slices.Contains(got, "Also removing, because it needs them: php8.3") {
+			t.Errorf("%s: said %q", name, got)
+		}
 	}
 }

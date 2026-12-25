@@ -46,28 +46,6 @@ func Broken(state string) bool {
 // its configuration.
 func Present(state string) bool { return state == "installed" || Broken(state) }
 
-// Repair finishes the installation of packages that dpkg has only partly: it
-// lets dpkg configure what is left, and installs again what that does not mend.
-// It waits and protects dpkg like Install. p may be nil.
-func Repair(ctx context.Context, r sysrun.Runner, p rpc.Progress, pkgs ...string) error {
-	if err := checkPackageNames(pkgs); err != nil || len(pkgs) == 0 {
-		return err
-	}
-	w := newWaiter(p)
-	lines := &progressLines{p: w.p}
-	// A failure may concern a package that is to be installed again, or another
-	// one altogether.
-	configured := w.configurePending(ctx, r, lines)
-	broken, err := notInstalled(ctx, r, pkgs)
-	if err != nil || len(broken) == 0 {
-		return errors.Join(err, ctx.Err())
-	}
-	if _, err := w.aptGet(ctx, context.WithoutCancel(ctx), r, lines, again(broken)...); err != nil {
-		return fmt.Errorf("repair %s: %w", strings.Join(broken, ", "), errors.Join(lines.explain(err), configured))
-	}
-	return nil
-}
-
 var keepConfig = []string{"-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
 
 // again are the arguments that install packages once more, or in the version that there is now.
@@ -117,9 +95,12 @@ func planRepair(ctx context.Context, r sysrun.Runner, broken []string) (updates 
 // removes a package. It installs again what is there, and otherwise only what is listed with its
 // version, also if a package is half installed or new. If that is not enough, it returns a
 // MoreNeededError; what dpkg could do by itself is done then. p may be nil.
-func Finish(ctx context.Context, r sysrun.Runner, p rpc.Progress, listed []Update) error {
+func Finish(ctx context.Context, r Runner, p rpc.Progress, listed []Update) error {
 	w := newWaiter(p)
-	lines := &progressLines{p: w.p}
+	return w.finish(ctx, r, &progressLines{p: w.p}, listed)
+}
+
+func (w *waiter) finish(ctx context.Context, r Runner, lines *progressLines, listed []Update) error {
 	// It fails for those that need another version of others.
 	configured := w.configurePending(ctx, r, lines)
 	step := func(args []string) error {
@@ -130,7 +111,11 @@ func Finish(ctx context.Context, r sysrun.Runner, p rpc.Progress, listed []Updat
 		if err := onlyThese(plan, listed); err != nil || len(plan) == 0 {
 			return err
 		}
-		if err = w.guarded(ctx, context.WithoutCancel(ctx), r, lines, listed, args); err != nil {
+		// Not with repairing, which would call this again.
+		if err = w.guarded(allowance{Updates: listed}, args, func(args []string) error {
+			_, err := w.aptGet(ctx, context.WithoutCancel(ctx), r, lines, args...)
+			return err
+		}); err != nil {
 			err = lines.explain(err)
 		}
 		return err

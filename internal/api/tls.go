@@ -13,6 +13,9 @@ const (
 	// must have the mode TLSLetsEncrypt.
 	OpTLSIssue = "tls.issue"
 
+	// OpTLSEmail takes a TLSEmail.
+	OpTLSEmail = "tls.email"
+
 	// OpTLSUpload takes a TLSUpload and returns a TLSUploaded. If the certificate
 	// is accepted, the site uses it from then on, whatever mode it had. The panel
 	// has to store that mode as well. The request has a private key, so it must
@@ -46,6 +49,9 @@ type TLSSpec struct {
 	// there was a choice have, is TLSSelfSigned.
 	Mode string
 }
+
+// TLSEmail changes the address that Let's Encrypt has for the account of this server.
+type TLSEmail struct{ Email ident.Email }
 
 // TLSUpload has a certificate and its key in PEM format.
 type TLSUpload struct {

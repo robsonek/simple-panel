@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -192,7 +193,7 @@ func onlyVariables(entries []string, allowed string) bool {
 // one of them. If anything is not as expected afterwards, the previous files come
 // back. Open sessions go on, and so does the access of everybody else.
 func (a *Agent) ensureSSHServer(ctx context.Context, user string) error {
-	c, err := a.newChange(sshMarker, sshServerFiles()...)
+	c, err := a.newChange(ctx, sshMarker, sshServerFiles()...)
 	if err != nil {
 		return err
 	}
@@ -436,7 +437,8 @@ func (a *Agent) dropInUnread(conf sshd.Config) bool {
 }
 
 // sshDoubt says why a session of a site could get around the sandbox, now or once sshd
-// starts again, or returns "". Only without a doubt may a site have a shell.
+// starts again, or returns "". Only without a doubt may a site have a shell and an account that
+// is open, see shutOut.
 func (a *Agent) sshDoubt(ctx context.Context, user string) string {
 	for _, f := range sshServerFiles() {
 		if wrong, err := a.check(f); err != nil {
@@ -610,54 +612,50 @@ func (a *Agent) prepareSSH(ctx context.Context, user string, p rpc.Progress) {
 // repairSSH puts the owner and mode of the keys of a site and its shell right, and
 // finishes the removal of a key. Whoever has a key only gets a shell without a doubt about
 // the sandbox, see sshDoubt. Sessions that do not end keep nobody from changing the site.
+//
+// What cannot be found out keeps nobody from closing the site, only from opening it.
 func (a *Agent) repairSSH(ctx context.Context, user string, uid int, p rpc.Progress) error {
-	loose, err := a.unsandboxed(uid)
-	if err != nil {
-		return err
-	}
+	loose, unknown := a.unsandboxed(uid)
 	if loose {
 		p("Ending the SSH sessions of the site, because one of them is not in the sandbox")
-		if err := a.mark(sshSessionsMarker(user), markApply); err != nil {
-			return err
-		}
+		unknown = a.mark(sshSessionsMarker(user), markApply)
 	}
 	a.endRevoked(ctx, user, uid, p)
 	keys, err := a.exists(sshKeysPath(user))
-	if err != nil {
-		return err
-	}
-	if !keys {
-		return a.ensureShell(ctx, user, noShell)
-	}
-	if wrong, err := a.checkOwner(sshKeysPath(user), sshKeysMode, 0, uid); err != nil {
-		return err
-	} else if wrong != "" {
-		if err := a.setOwner(sshKeysPath(user), sshKeysMode, 0, uid); err != nil {
-			return err
+	if err == nil && keys {
+		wrong := ""
+		if wrong, err = a.checkOwner(sshKeysPath(user), sshKeysMode, 0, uid); err == nil && wrong != "" {
+			err = a.setOwner(sshKeysPath(user), sshKeysMode, 0, uid)
 		}
 	}
+	unknown = errors.Join(unknown, err)
+	// Also for a site without keys of the panel: it can have some of its own.
 	if doubt := a.sshDoubt(ctx, user); doubt != "" {
-		p("Warning: " + withoutShell(doubt))
-		return a.takeShell(ctx, user, uid, p)
+		if keys || err != nil {
+			p("Warning: " + withoutShell(doubt))
+		}
+		return errors.Join(unknown, a.shutOut(ctx, user, uid, func() { a.endRevoked(ctx, user, uid, p) }))
 	}
-	return a.ensureShell(ctx, user, sshShell)
+	if unknown != nil {
+		return unknown
+	}
+	shell := noShell
+	if keys {
+		shell = sshShell
+	}
+	return a.letIn(ctx, user, shell)
+}
+
+// letIn undoes shutOut once there is no doubt any more.
+func (a *Agent) letIn(ctx context.Context, user, shell string) error {
+	if err := a.ensureShell(ctx, user, shell); err != nil {
+		return err
+	}
+	return a.openAccount(ctx, user)
 }
 
 func withoutShell(doubt string) string {
 	return doubt + ". Until that is solved, nobody can log in to this site over SSH"
-}
-
-// takeShell keeps everybody out of a site that has a shell, and ends its sessions, because
-// nobody knows whether they are in the sandbox.
-func (a *Agent) takeShell(ctx context.Context, user string, uid int, p rpc.Progress) error {
-	if now, err := a.shellOf(user); err != nil || now == noShell {
-		return err
-	}
-	if err := errors.Join(a.mark(sshSessionsMarker(user), markApply), a.ensureShell(ctx, user, noShell)); err != nil {
-		return err
-	}
-	a.endRevoked(ctx, user, uid, p)
-	return nil
 }
 
 // endRevoked is finishRevocation for a change that goes on without it.
@@ -741,13 +739,20 @@ func (a *Agent) updateSSH(ctx context.Context) error {
 func (a *Agent) repairAllSSH(ctx context.Context, accts accounts) error {
 	var failed error
 	for name, acct := range accts.Users {
-		if kind, err := a.unfinished(acct.Domain.String()); err != nil || kind == markDelete {
-			failed = errors.Join(failed, err)
+		kind, unknown := a.unfinished(acct.Domain.String())
+		if kind == markDelete {
 			continue // its user may be gone
 		}
-		if now, err := a.shellOf(name); err != nil || now == "" {
-			failed = errors.Join(failed, err)
+		now, err := a.shellOf(name)
+		if err == nil && now == "" {
 			continue // it was not completely created
+		}
+		if unknown = errors.Join(unknown, err); unknown != nil {
+			failed = errors.Join(failed, unknown)
+			if a.sshDoubt(ctx, name) != "" {
+				failed = errors.Join(failed, a.shutOut(ctx, name, acct.UID, func() { a.endRevoked(ctx, name, acct.UID, func(string) {}) }))
+			}
+			continue
 		}
 		var said []string
 		failed = errors.Join(failed, a.repairSSH(ctx, name, acct.UID, func(m string) { said = append(said, m) }))
@@ -766,8 +771,8 @@ func (a *Agent) repairAllSSH(ctx context.Context, accts accounts) error {
 // Somebody can start it again without them at any time.
 const checkSSHEvery = 5 * time.Minute
 
-// WatchSSH takes the shell of the sites while it is not certain that their SSH sessions are
-// in the sandbox, and gives it back afterwards, until ctx ends. It changes nothing about
+// WatchSSH keeps everybody out of the sites while it is not certain that their SSH sessions are
+// in the sandbox, and lets them in again afterwards, until ctx ends. It changes nothing about
 // sshd.
 func (a *Agent) WatchSSH(ctx context.Context) {
 	for {
@@ -818,16 +823,18 @@ func sshLimits(uid int) file {
 // ~/.config/systemd/user of the site, outside of any sandbox.
 func (a *Agent) ensureSSHLimits(ctx context.Context, uid int) error {
 	limits := sshLimits(uid)
-	wrong, err := a.check(limits)
+	due, err := a.mustWrite(ctx, &limits)
 	if err != nil {
 		return err
 	}
-	return a.once(sshLimitsMarker(uid), wrong != "" || !a.masked(userManagerUnit(uid)), func() error {
+	return a.once(sshLimitsMarker(uid), due || !a.masked(userManagerUnit(uid)), func() error {
 		if err := a.ensureDir(filepath.Dir(limits.path), 0o755, 0, 0); err != nil {
 			return err
 		}
-		if err := a.writeFile(limits); err != nil {
-			return err
+		if due {
+			if err := a.writeFile(limits); err != nil {
+				return err
+			}
 		}
 		if err := a.ensureLink(filepath.Join(unitDir, userManagerUnit(uid)), "/dev/null"); err != nil {
 			return err
@@ -900,22 +907,34 @@ func (a *Agent) uptime() (int64, error) {
 	return ticks, nil
 }
 
+// sshCgroup is that of the service of sshd, or of one for a single connection.
+var sshCgroup = regexp.MustCompile(`/sshd?(@[^/]*)?\.service(/|\n|$)`)
+
 // sshLogins returns the processes of sshd that began until then for somebody who has
-// named this user, with or without a key, and that are not in the slice of the user.
+// named this user, with or without a key, and that are not in the slice of the user. Without
+// PAM, whole sessions are not: they stay in the service of sshd.
 func (a *Agent) sshLogins(user string, uid int, until int64) ([]string, error) {
-	pids, err := a.findProcesses(func(status map[string][]string) bool {
+	groupOf := func(pid string) string {
+		group, _ := os.ReadFile(filepath.Join(a.at("/proc"), pid, "cgroup"))
+		return string(group)
+	}
+	late := func(pid string) bool { return startOf(filepath.Join(a.at("/proc"), pid, "stat")) > until }
+	logins, err := a.findProcesses(func(status map[string][]string) bool {
 		return len(status["Uid"]) > 0 && status["Uid"][0] == "0"
 	})
-	return slices.DeleteFunc(pids, func(pid string) bool {
+	if err != nil {
+		return nil, err
+	}
+	logins = slices.DeleteFunc(logins, func(pid string) bool {
 		dir := a.at(filepath.Join("/proc", pid))
 		title, _ := os.ReadFile(filepath.Join(dir, "cmdline"))
 		program, _ := os.Readlink(filepath.Join(dir, "exe"))
-		group, _ := os.ReadFile(filepath.Join(dir, "cgroup"))
 		return strings.TrimRight(string(title), "\x00") != "sshd-session: "+user+" [priv]" ||
 			strings.TrimSuffix(program, " (deleted)") != sshd.SessionProgram ||
-			strings.Contains(string(group), "/"+userSlice(uid)+"/") ||
-			startOf(filepath.Join(dir, "stat")) > until
-	}), err
+			strings.Contains(groupOf(pid), "/"+userSlice(uid)+"/") || late(pid)
+	})
+	sessions, err := a.processes(uid)
+	return append(logins, slices.DeleteFunc(sessions, func(pid string) bool { return !sshCgroup.MatchString(groupOf(pid)) || late(pid) })...), err
 }
 
 // startOf returns when a process has begun, see uptime, given its file stat. It is 0
@@ -1131,7 +1150,7 @@ func (a *Agent) openSSH(ctx context.Context, user string, uid int, keys []api.SS
 	if err := a.ensureSSHServer(ctx, user); err != nil {
 		if doubt := a.sshDoubt(ctx, user); doubt != "" {
 			p("Warning: " + withoutShell(doubt))
-			return errors.Join(err, a.takeShell(ctx, user, uid, p))
+			return errors.Join(err, a.shutOut(ctx, user, uid, func() { a.endRevoked(ctx, user, uid, p) }))
 		}
 		return err
 	}
@@ -1150,8 +1169,13 @@ func (a *Agent) openSSH(ctx context.Context, user string, uid int, keys []api.SS
 			return err
 		}
 	}
-	if err := a.ensureShell(ctx, user, sshShell); err != nil {
+	if err := a.letIn(ctx, user, sshShell); err != nil {
 		return err
+	}
+	if problem, err := a.closedByOwner(user); err != nil {
+		return err
+	} else if problem != "" {
+		p("Warning: " + problem)
 	}
 	conf, err := a.siteConfig(ctx, user)
 	if err != nil {
@@ -1281,6 +1305,14 @@ func (a *Agent) sshProblem(ctx context.Context, user string, uid int) (problem s
 	} else if wrong != "" {
 		return wrong + remedy, true, nil
 	}
+	if wrong, err := a.accountDrift(user, ""); err != nil {
+		return "", false, err
+	} else if wrong != "" {
+		return wrong + remedy, true, nil
+	}
+	if closed, err := a.closedByOwner(user); err != nil || closed != "" {
+		return closed, false, err
+	}
 	return a.sshAccess(conf), false, nil
 }
 
@@ -1295,7 +1327,7 @@ func (a *Agent) wrongShell(user, want string) (string, error) {
 
 // sshDrift adds how the SSH access of a site differs from what it should be.
 func (a *Agent) sshDrift(ctx context.Context, user string, uid int, add func(string, error) error) error {
-	if err := add(a.check(sshLimits(uid))); err != nil {
+	if err := add(a.checkWritten(sshLimits(uid))); err != nil {
 		return err
 	}
 	if unit := userManagerUnit(uid); !a.masked(unit) {
@@ -1317,10 +1349,12 @@ func (a *Agent) sshDrift(ctx context.Context, user string, uid int, add func(str
 			}
 		}
 	}
-	if now, err := a.shellOf(user); err == nil && keys && now == noShell {
-		if doubt := a.sshDoubt(ctx, user); doubt != "" {
-			return add(withoutShell(doubt), nil)
-		}
+	doubt := a.sshDoubt(ctx, user)
+	if err := add(a.accountDrift(user, doubt)); err != nil {
+		return err
+	}
+	if now, err := a.shellOf(user); err == nil && keys && now == noShell && doubt != "" {
+		return add(withoutShell(doubt), nil)
 	}
 	return add(a.wrongShell(user, shell))
 }

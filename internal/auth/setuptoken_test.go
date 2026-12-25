@@ -8,11 +8,23 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/store"
 )
 
 func (p *panel) setupToken(login string) string {
 	p.t.Helper()
 	token, err := p.CreateSetupToken(p.t.Context(), login)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return token
+}
+
+// newAccount returns a link for a new account beside others.
+func (p *panel) newAccount(login string) string {
+	p.t.Helper()
+	token, err := p.CreateAccountToken(p.t.Context(), login)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -82,13 +94,13 @@ func TestNewSetupLinkReplacesOlderOnesOfItsKind(t *testing.T) {
 	p := newPanel(t)
 	p.account("admin")
 	p.account("second")
-	create, admin, second := p.setupToken(""), p.setupToken("admin"), p.setupToken("second")
+	create, admin, second := p.newAccount("third"), p.setupToken("admin"), p.setupToken("second")
 	for _, token := range []string{create, admin, second} {
 		if err := p.pendingErr(token); err != nil {
 			t.Errorf("links of different kinds replace each other: %v", err)
 		}
 	}
-	p.setupToken("")
+	p.newAccount("third")
 	if err := p.pendingErr(create); err != ErrSetupToken {
 		t.Errorf("the older link for a new account: %v", err)
 	}
@@ -103,7 +115,6 @@ func TestNewSetupLinkReplacesOlderOnesOfItsKind(t *testing.T) {
 
 func TestRefusedSetupKeepsTheLink(t *testing.T) {
 	p := newPanel(t)
-	p.account("admin")
 	token := p.setupToken("")
 	pending, err := p.PendingSetup(t.Context(), token)
 	if err != nil {
@@ -122,7 +133,6 @@ func TestRefusedSetupKeepsTheLink(t *testing.T) {
 		{"second", "short", code, ErrPasswordLength},
 		{"second", goodPassword, "000000", ErrSetupCode},
 		{"second", goodPassword, "", ErrSetupCode},
-		{"ADMIN", goodPassword, code, ErrLoginTaken},
 	} {
 		codes, _, err := p.RedeemSetupToken(t.Context(), token, test.login, test.password, test.code)
 		if !errors.Is(err, test.want) || codes != nil {
@@ -258,10 +268,6 @@ func TestRedeemReturnsTheAccount(t *testing.T) {
 	if account, err := redeem(token, "\u212Aasia", false); err != nil || account != "kasia" {
 		t.Errorf("new account: %q, %v", account, err)
 	}
-	// Who tries to take an existing login is not the owner of that account.
-	if account, err := redeem(p.setupToken(""), "Kasia", false); err != ErrLoginTaken || account != "" {
-		t.Errorf("taken login: %q, %v", account, err)
-	}
 	token = p.setupToken("kasia")
 	if account, err := redeem(token, "other", false); err != ErrInvalidLogin || account != "kasia" {
 		t.Errorf("reset with another login: %q, %v", account, err)
@@ -271,5 +277,138 @@ func TestRedeemReturnsTheAccount(t *testing.T) {
 	}
 	if account, err := redeem(token, "KASIA", false); err != nil || account != "kasia" {
 		t.Errorf("reset: %q, %v", account, err)
+	}
+}
+
+// Links for several people work at the same time, each for its own account.
+func TestLinksForNamedAccounts(t *testing.T) {
+	p := newPanel(t)
+	link := func(login string) string {
+		t.Helper()
+		token, err := p.CreateAccountToken(t.Context(), login)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	replaced, anna, bob := link("anna"), link("Anna"), link("bob")
+	if err := p.pendingErr(replaced); err != ErrSetupToken {
+		t.Errorf("an older link for the same account: %v", err)
+	}
+	for token, login := range map[string]string{anna: "anna", bob: "bob"} {
+		if pending, err := p.PendingSetup(t.Context(), token); err != nil || pending.Login != login || pending.Reset {
+			t.Errorf("%q: %+v, %v", login, pending, err)
+		}
+	}
+	pending, err := p.PendingSetup(t.Context(), anna)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, login := range []string{"", "bob", "eve"} {
+		if _, account, err := p.RedeemSetupToken(t.Context(), anna, login, goodPassword, pending.TOTP.Code(p.time)); err != ErrInvalidLogin || account != "" {
+			t.Errorf("the link for another login %q: %q, %v", login, account, err)
+		}
+	}
+	p.redeem(anna, "anna", goodPassword)
+	for login, want := range map[string]error{"anna": ErrLoginTaken, "root": ErrInvalidLogin, "Panel": ErrInvalidLogin, "": ErrInvalidLogin} {
+		if _, err := p.CreateAccountToken(t.Context(), login); err != want {
+			t.Errorf("%q: %v", login, err)
+		}
+	}
+}
+
+func TestDeleteAccount(t *testing.T) {
+	p := newPanel(t)
+	a := p.redeem(p.setupToken(""), "admin", goodPassword)
+	a.login = "admin"
+	if _, _, err := p.DeleteAccount(t.Context(), "admin", "root"); err != ErrLastAccount {
+		t.Errorf("the last account: %v", err)
+	}
+	token, err := p.CreateAccountToken(t.Context(), "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A link is no account that could take over.
+	if _, _, err := p.DeleteAccount(t.Context(), "admin", "root"); err != ErrLastAccount {
+		t.Errorf("the last account beside a link: %v", err)
+	}
+	p.redeem(token, "bob", goodPassword)
+	p.sleep(time.Minute)
+	_, cookie := p.login(a)
+	if list, _, err := p.Accounts(t.Context()); err != nil || len(list) != 2 || list[0].Sessions != 1 || list[1].Sessions != 0 || !list[0].LastSeen.Equal(p.time) {
+		t.Errorf("accounts: %+v, %v", list, err)
+	}
+	reset := p.setupToken("admin")
+	if existed, _, err := p.DeleteAccount(t.Context(), " Admin", "root"); !existed || err != nil {
+		t.Fatalf("%v, %v", existed, err)
+	}
+	if _, err := p.session(cookie); err != ErrNoSession {
+		t.Errorf("its session: %v", err)
+	}
+	if err := p.pendingErr(reset); err != ErrSetupToken {
+		t.Errorf("a link for it: %v", err)
+	}
+	if _, _, err := p.DeleteAccount(t.Context(), "admin", "root"); err != ErrUnknownLogin {
+		t.Errorf("again: %v", err)
+	}
+	// Whoever takes a link back must be sure that it does not work.
+	token, err = p.CreateAccountToken(t.Context(), "eve")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if existed, _, err := p.DeleteAccount(t.Context(), "eve", "root"); existed || err != nil {
+		t.Errorf("a link: %v, %v", existed, err)
+	}
+	if err := p.pendingErr(token); err != ErrSetupToken {
+		t.Errorf("the link: %v", err)
+	}
+}
+
+// The link that the setup prints makes an account of any name, and no list shows it. It must not
+// outlive the first account that root makes in another way.
+func TestTheLinkOfTheSetupEndsWithTheFirstAccount(t *testing.T) {
+	p := newPanel(t)
+	first := p.setupToken("")
+	named, err := p.CreateAccountToken(t.Context(), "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.pendingErr(first); err != ErrSetupToken {
+		t.Errorf("after \"user add\": %v", err)
+	}
+	// The setup runs again before anybody has used the other one.
+	first = p.setupToken("")
+	if err := p.pendingErr(named); err != nil {
+		t.Errorf("the link of \"user add\" after the setup: %v", err)
+	}
+	p.redeem(named, "bob", goodPassword)
+	if err := p.pendingErr(first); err != ErrSetupToken {
+		t.Errorf("after the first account: %v", err)
+	}
+}
+
+// The commands look whether there is an account and then make the link. Meanwhile somebody can
+// have used another link.
+func TestLinksForNewAccountsLookOnceMore(t *testing.T) {
+	p := newPanel(t)
+	p.redeem(p.setupToken(""), "admin", goodPassword)
+	if token, err := p.CreateSetupToken(t.Context(), ""); err != ErrHasAccounts || token != "" {
+		t.Errorf("a link for any name beside an account: %v", err)
+	}
+	now := p.time
+	err := p.store.CreateSetupToken(t.Context(), store.SetupToken{TokenHash: []byte("x"), Login: "Admin", TOTPSecret: []byte("x"), ExpiresAt: now.Add(time.Minute)}, now)
+	if !errors.Is(err, store.ErrLoginTaken) {
+		t.Errorf("a link for an account that is there by now: %v", err)
+	}
+	if _, links, err := p.Accounts(t.Context()); err != nil || len(links) > 0 {
+		t.Errorf("%+v, %v", links, err)
+	}
+	// The first account takes a name for which there is a link. Nobody can use that any more, so no
+	// list may show it.
+	p = newPanel(t)
+	named := p.newAccount("anna")
+	p.redeem(p.setupToken(""), "Anna", goodPassword)
+	if _, links, err := p.Accounts(t.Context()); err != nil || len(links) > 0 || p.pendingErr(named) != ErrSetupToken {
+		t.Errorf("a link for an account that is there: %+v, %v", links, err)
 	}
 }

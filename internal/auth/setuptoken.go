@@ -25,19 +25,24 @@ var (
 	// ErrLoginTaken means that another account has the login.
 	ErrLoginTaken = store.ErrLoginTaken
 
+	// ErrHasAccounts means that a link for any login is no longer possible.
+	ErrHasAccounts = store.ErrHasAccounts
+
 	// ErrUnknownLogin means that there is no account to reset.
 	ErrUnknownLogin = errors.New("there is no account with this login")
 )
 
 // PendingSetup is what the page behind a setup link shows.
 type PendingSetup struct {
-	Login     string // the account to reset, empty for a new account
+	Login     string // of the account, empty if whoever creates it chooses the login
+	Reset     bool   // the account exists
 	TOTP      TOTP   // the secret of the account once the link is used
 	ExpiresAt time.Time
 }
 
 // CreateSetupToken returns the secret part of a link that is valid for 30
-// minutes and works once. With an empty login the link creates a new account.
+// minutes and works once. With an empty login the link creates the first account, or the error is
+// ErrHasAccounts.
 // Otherwise it replaces the password, the TOTP secret and the recovery codes of
 // that account and ends its sessions; until then the account is unchanged. An
 // older link of the same kind stops working.
@@ -53,6 +58,25 @@ func (s *Service) CreateSetupToken(ctx context.Context, login string) (string, e
 		}
 		userID = u.ID
 	}
+	return s.createToken(ctx, userID, "")
+}
+
+// CreateAccountToken is CreateSetupToken for a new account with this login. Links for other
+// accounts go on working.
+func (s *Service) CreateAccountToken(ctx context.Context, login string) (string, error) {
+	login = normalizeLogin(login)
+	if login == "" || reservedLogin(login) {
+		return "", ErrInvalidLogin
+	}
+	if _, err := s.store.UserByLogin(ctx, login); err == nil {
+		return "", ErrLoginTaken
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return "", err
+	}
+	return s.createToken(ctx, 0, login)
+}
+
+func (s *Service) createToken(ctx context.Context, userID int64, login string) (string, error) {
 	token, err := newToken(s.random)
 	if err != nil {
 		return "", err
@@ -63,8 +87,13 @@ func (s *Service) CreateSetupToken(ctx context.Context, login string) (string, e
 	}
 	now := s.now()
 	err = s.store.CreateSetupToken(ctx, store.SetupToken{
-		TokenHash: tokenHash(token), UserID: userID, TOTPSecret: secret, ExpiresAt: now.Add(setupLife),
+		TokenHash: tokenHash(token), UserID: userID, Login: login, TOTPSecret: secret, ExpiresAt: now.Add(setupLife),
 	}, now)
+	for _, known := range []error{ErrLoginTaken, ErrHasAccounts} {
+		if errors.Is(err, known) {
+			return "", known
+		}
+	}
 	if err != nil {
 		return "", err
 	}
@@ -78,7 +107,7 @@ func (s *Service) PendingSetup(ctx context.Context, token string) (PendingSetup,
 	if err != nil {
 		return PendingSetup{}, err
 	}
-	return PendingSetup{Login: t.Login, TOTP: TOTP{t.TOTPSecret}, ExpiresAt: t.ExpiresAt}, nil
+	return PendingSetup{Login: t.Login, Reset: t.UserID != 0, TOTP: TOTP{t.TOTPSecret}, ExpiresAt: t.ExpiresAt}, nil
 }
 
 func (s *Service) setupToken(ctx context.Context, token string) (store.SetupToken, error) {
@@ -91,8 +120,8 @@ func (s *Service) setupToken(ctx context.Context, token string) (store.SetupToke
 
 // RedeemSetupToken uses a setup link and returns the recovery codes, which
 // cannot be shown again. The code proves that the user's device has the TOTP
-// secret; it does not work for a login afterwards. For a reset, login must be
-// that of the account. After ErrInvalidLogin, ErrLoginTaken, ErrPasswordLength
+// secret; it does not work for a login afterwards. If the link is for a certain
+// account, login must be that. After ErrInvalidLogin, ErrLoginTaken, ErrPasswordLength
 // or ErrSetupCode the link still works.
 //
 // The account is the login as it is stored, for the audit log: that of the new
@@ -106,15 +135,21 @@ func (s *Service) RedeemSetupToken(ctx context.Context, token, login, password, 
 	login = normalizeLogin(login)
 	recovery, err = s.redeem(ctx, t, login, password, code)
 	if err != nil {
+		if t.UserID == 0 {
+			t.Login = ""
+		}
 		return nil, t.Login, err
 	}
 	return recovery, login, nil
 }
 
+// reservedLogin: the audit log means somebody else by these.
+func reservedLogin(login string) bool { return login == "root" || login == "panel" }
+
 func (s *Service) redeem(ctx context.Context, t store.SetupToken, login, password, code string) ([]string, error) {
 	// An account from before can have one of these and goes on.
-	reserved := t.UserID == 0 && (login == "root" || login == "panel")
-	if login == "" || reserved || t.UserID != 0 && login != t.Login {
+	reserved := t.UserID == 0 && reservedLogin(login)
+	if login == "" || reserved || (t.UserID != 0 || t.Login != "") && login != t.Login {
 		return nil, ErrInvalidLogin
 	}
 	step, ok := TOTP{t.TOTPSecret}.Verify(normalizeCode(code), s.now(), 0)

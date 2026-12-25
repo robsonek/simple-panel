@@ -103,10 +103,13 @@ type Setup struct {
 	// Tests replace these.
 	root       string
 	owner      func(uid, gid int) (int, int)
-	ensureRepo func(context.Context, sysrun.Runner, apt.Repo, rpc.Progress) error
-	install    func(context.Context, sysrun.Runner, rpc.Progress, ...string) error
-	minimal    func(context.Context, sysrun.Runner, rpc.Progress, ...string) error // install without recommended packages
+	ensureRepo func(context.Context, apt.Runner, apt.Repo, rpc.Progress) error
+	install    func(context.Context, apt.Runner, rpc.Progress, ...string) error
+	minimal    func(context.Context, apt.Runner, rpc.Progress, ...string) error // install without recommended packages
 	nginxBase  func(context.Context, sysrun.Runner, rpc.Progress) error
+	// forPackages returns what apt has to use. If packages of MariaDB are only half installed, apt
+	// finishes them with whatever it does, and no backup and no restore may need MariaDB then.
+	forPackages func(ctx context.Context, r sysrun.Runner) (apt.Runner, error)
 	// spareMariaDB calls restart while no backup and no restore needs MariaDB.
 	spareMariaDB func(ctx context.Context, r sysrun.Runner, restart func() error) error
 	// exclusively calls change while the agent changes no site. Whatever has nginx read
@@ -114,6 +117,7 @@ type Setup struct {
 	exclusively func(ctx context.Context, r sysrun.Runner, change func() error) error
 	nameOwner   func(r sysrun.Runner, name ident.Domain) (site string, err error)
 	certify     func(context.Context, sysrun.Runner, rpc.Progress) (complete bool, message string, err error)
+	setEmail    func(context.Context, sysrun.Runner, ident.Email, rpc.Progress) error
 	address     func() (netip.Addr, error)
 	request     func(ctx context.Context, password string) (status int, err error)
 	behindGate  func(ctx context.Context) (status int, err error)
@@ -138,9 +142,11 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		minimal:      apt.InstallMinimal,
 		nginxBase:    agent.EnsureNginxBase,
 		exclusively:  agent.Exclusively,
+		forPackages:  agent.RunnerForPackages,
 		spareMariaDB: agent.WhileNobodyNeedsMariaDB,
 		nameOwner:    agent.NameOwner,
 		certify:      agent.CertifyPanel,
+		setEmail:     agent.SetEmail,
 		address:      serverAddress,
 		addresses: func(ctx context.Context, name string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
@@ -248,7 +254,7 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 		if answers == old.Answers {
 			return nil
 		}
-		return errors.New("the setup of this server has finished with other values. To change the domain, run: simple-panel domain NAME. The e-mail address and the administrator cannot change afterwards. Run the setup without these flags to check the server")
+		return errors.New("the setup of this server has finished with other values. To change the domain, run: simple-panel domain NAME. To change the e-mail address, run: simple-panel email ADDRESS. The administrator cannot change afterwards. Run the setup without these flags to check the server")
 	}
 	if err := s.checkAdmin(ctx, answers.AdminUser, answers.AdminKey); err != nil {
 		return err
@@ -354,8 +360,17 @@ func (s *Setup) ensure(path string, data []byte, mode fs.FileMode, gid int) (cha
 	if changed, err = s.differs(path, data, mode, gid); err != nil || !changed {
 		return false, err
 	}
+	if err := s.wrote(path, data); err != nil {
+		return false, err
+	}
 	uid, gid := s.owner(0, gid)
 	return true, sysrun.WriteFile(s.at(path), data, mode, uid, gid)
+}
+
+// wrote records what is about to be written, so that the agent can tell after an upgrade whether
+// somebody has changed it since.
+func (s *Setup) wrote(path string, data []byte) error {
+	return agent.RecordWritten(s.root, s.owner, path, data)
 }
 
 // differs reports whether ensure has to write a file.
