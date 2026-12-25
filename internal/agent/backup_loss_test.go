@@ -695,6 +695,30 @@ func TestTheBackupsOfAnotherServerWaitForTheNumberOfDays(t *testing.T) {
 	}
 }
 
+// The provider has given a server another machine ID, so it takes its own backups for those of another
+// one. Nothing notes that but the last run, whose reason must not get lost.
+func TestAServerWithAnotherIDSaysThatItWaits(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.remote(t)
+	s.backUp(t)
+	s.write("/etc/machine-id", "fedcba9876543210fedcba9876543210\n")
+	s.setClock(r, s.now().AddDate(0, 0, 1))
+	s.backUp(t)
+	places := func(asks bool) {
+		t.Helper()
+		for _, of := range s.backups(t, "").Places {
+			if of.AsksRetention != asks || (of.ExpiryError == noRetention) != asks {
+				t.Errorf("%s: asks %v, %q", of.Name, of.AsksRetention, of.ExpiryError)
+			}
+		}
+	}
+	places(true)
+	if err := s.SetRetention(t.Context(), 14, quiet); err != nil {
+		t.Fatal(err)
+	}
+	places(false)
+}
+
 // It counts how the place came to this server, also if nothing in the backups tells of another one.
 func TestBackupsThatWereThereBefore(t *testing.T) {
 	const remote = "s3:https://s3.example/bucket/server1"

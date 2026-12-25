@@ -741,17 +741,20 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		of, current := a.currentPlace(state, name, remote)
 		described := describePlace(name, of, here, req.Site)
 		described.Address = addresses[name]
-		// What the last run has said may have come to an end since then.
-		if described.ExpiryError == noRetention {
+		// The last run has said so, or there was none yet since the place was connected. Either ends
+		// with the number of days.
+		waits := described.ExpiryError == noRetention
+		if waits {
 			described.ExpiryError = ""
 		}
-		// Also before the first run has said so.
-		if repo := (&repository{place: name, id: of.Repository}); state.notes(repo).Elsewhere && !(name == api.BackupRemote && remote.AppendOnly) {
-			if described.AsksRetention, err = a.needsRetention(state, repo, nil); err != nil {
+		waits = waits || state.notes(&repository{place: name, id: of.Repository}).Elsewhere
+		if waits && !(name == api.BackupRemote && remote.AppendOnly) {
+			known, err := a.exists(retentionPath)
+			if err != nil {
 				return list, err
 			}
-			if described.AsksRetention {
-				described.ExpiryError = noRetention
+			if !known {
+				described.AsksRetention, described.ExpiryError = true, noRetention
 			}
 		}
 		list.Places = append(list.Places, described)
