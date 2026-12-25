@@ -600,7 +600,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		if c.changed(vhostPath(spec.Domain), certificate.path) {
 			// nginx may have read the new files in spite of the failure, also without the
 			// agent: a package or logrotate can reload it at any time.
-			err = errors.Join(err, afterUndo(c.failed, a.forgetNginx(ctx)))
+			err = errors.Join(err, a.afterUndo(c.workers, c.failed, a.forgetNginx(ctx)))
 		}
 		return err
 	})

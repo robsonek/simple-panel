@@ -644,55 +644,55 @@ func TestADiskThatDoesNotAnswer(t *testing.T) {
 }
 
 // Root has broken something of his own. A change of a site fails, and nginx refuses the previous files
-// as well. It has never used others, so nothing is left half done.
+// as well. If it has never used others, nothing is left half done.
 func TestAChangeThatNginxHasNeverReadIsUndone(t *testing.T) {
 	quickReloads(t)
-	const refused = "2026/12/25 03:00:25 [emerg] 100#100: unknown directive \"nonsense\"\n"
+	const (
+		refused = "2026/12/25 03:00:25 [emerg] 100#100: unknown directive \"nonsense\"\n"
+		test    = "nginx -t"
+		reload  = "reload-or-restart nginx"
+	)
 	for name, tt := range map[string]struct {
-		test  string // what "nginx -t" says
-		first string // what nginx writes at the first reload, and then always refused
-		still bool
+		rejects string                                // what "nginx -t" says
+		first   func(s *server, cancel func()) string // at the first test or reload, and what is in the log then
+		at      string
+		half    bool
 	}{
-		"the test finds it":  {`nginx: [emerg] unknown directive "nonsense"`, refused, false},
-		"only the reload":    {"", refused, false},
-		"a later one breaks": {"", "", true},
+		"the test finds it": {rejects: `nginx: [emerg] unknown directive "nonsense"`},
+		"only the reload":   {},
+		// Then it may have read the change.
+		"somebody else reloads before the test":   {`nginx: [emerg] unknown directive "nonsense"`, func(s *server, _ func()) string { s.workers("102"); return "" }, test, true},
+		"somebody else reloads before the reload": {"", func(s *server, _ func()) string { s.workers("102"); return "" }, test, true},
+		"the time is up": {"", func(_ *server, cancel func()) string { cancel(); return "" }, reload, true},
 	} {
 		s := newServer(t)
 		spec := staticSite(t, "a.test")
 		s.apply(spec)
 		s.workers("101")
-		if tt.test != "" {
-			s.fail["nginx -t"] = tt.test
-		}
-		text := tt.first
 		s.write(nginxErrors, "")
+		if tt.rejects != "" {
+			s.fail[test] = tt.rejects
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		first := tt.first
 		s.before = func(line string) {
-			if !strings.Contains(line, "reload-or-restart nginx") {
-				return
+			text := refused
+			if first != nil && strings.Contains(line, tt.at) {
+				text, first = first(s, cancel), nil
 			}
-			s.write(nginxErrors, s.read(nginxErrors)+text)
-			if text == "" { // it takes the change, and then the caller fails
-				s.workers("102")
+			if strings.Contains(line, reload) {
+				s.write(nginxErrors, s.read(nginxErrors)+text)
 			}
-			text = refused
 		}
 		changed := spec
 		changed.Aliases = []ident.Domain{domain(t, "b.test")}
-		var err error
-		if tt.still {
-			err = s.applyNginx(t.Context(), func(txn *sysrun.Txn) error {
-				_, err := s.watchReload(t.Context())
-				return errors.Join(err, errors.New("something else"))
-			})
-			if err == nil || !strings.Contains(err.Error(), "nonsense") {
-				t.Errorf("%s: %v", name, err)
-			}
-			continue
-		}
-		if _, err = s.applySite(t.Context(), changed, quiet); err == nil || !strings.Contains(err.Error(), "nonsense") {
+		_, err := s.applySite(ctx, changed, quiet)
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), "nonsense") {
 			t.Errorf("%s: %v", name, err)
 		}
-		if state := s.status(spec); state.Attention != "" || strings.Contains(s.read(vhostPath(spec.Domain)), "b.test") {
+		s.before = nil
+		if state := s.status(spec); strings.Contains(state.Attention, "interrupted") != tt.half || strings.Contains(s.read(vhostPath(spec.Domain)), "b.test") {
 			t.Errorf("%s: afterwards %+v", name, state)
 		}
 	}

@@ -20,7 +20,8 @@ type change struct {
 	differ      map[string]bool // by path
 	interrupted bool
 	txn         sysrun.Txn
-	failed      error // why undo is called
+	failed      error    // why undo is called
+	workers     []string // of nginx, before the files were written
 }
 
 // newChange compares files with those on disk, and leaves out what ctx says to leave alone, see
@@ -73,6 +74,7 @@ func (c *change) commit(activate, finish func() error, undo func(ctx context.Con
 	if err := c.a.mark(c.name, markApply); err != nil {
 		return err
 	}
+	c.workers, _ = c.a.nginxWorkers() // see afterUndo: without them, those of later count as new
 	err := c.write()
 	if err == nil {
 		err = activate()

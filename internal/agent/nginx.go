@@ -389,14 +389,20 @@ func (e *refusedError) Unwrap() error { return e.error }
 // afterUndo returns what is left to report of err, with which nginx has answered to the previous
 // files after a change that has failed. If it has refused the change, it has never used it. So it is no
 // matter if it refuses the previous files as well, because of something that is not of the panel: it
-// goes on with just these.
-func afterUndo(failed, err error) error {
+// goes on with just these. Workers that were not there before the change are a sign that somebody
+// else has made nginx read the files meanwhile, and then nobody knows what it uses.
+func (a *Agent) afterUndo(before []string, failed, err error) error {
 	_, never := errors.AsType[*refusedError](failed)
-	if _, again := errors.AsType[*refusedError](err); never && again {
-		slog.Warn("nginx refuses its present files, and goes on with what it has read before", "error", err)
-		return nil
+	_, again := errors.AsType[*refusedError](err)
+	if !never || !again {
+		return err
 	}
-	return err
+	now, unknown := a.nginxWorkers()
+	if unknown != nil || slices.ContainsFunc(now, func(pid string) bool { return !slices.Contains(before, pid) }) {
+		return errors.Join(err, unknown)
+	}
+	slog.Warn("nginx refuses its present files, and goes on with what it has read before", "error", err)
+	return nil
 }
 
 // nginxErrors is the log in which nginx says why it goes on as before.
@@ -563,6 +569,7 @@ func ApplyNginx(ctx context.Context, r sysrun.Runner, change func(*sysrun.Txn) e
 
 func (a *Agent) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) error {
 	var txn sysrun.Txn
+	before, _ := a.nginxWorkers() // see afterUndo: without them, those of later count as new
 	err := change(&txn)
 	if err == nil {
 		err = a.testNginx(ctx)
@@ -577,7 +584,7 @@ func (a *Agent) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	// nginx may have read the new files in spite of the failure.
-	return errors.Join(err, txn.Rollback(), afterUndo(err, a.forgetNginx(ctx)))
+	return errors.Join(err, txn.Rollback(), a.afterUndo(before, err, a.forgetNginx(ctx)))
 }
 
 // loadNginx makes nginx use a tested configuration for a site that somebody wants to be
@@ -853,7 +860,7 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 	}, finish, func(ctx context.Context, restore func() error) error {
 		err := restore()
 		if active {
-			err = errors.Join(err, afterUndo(c.failed, reread(ctx)))
+			err = errors.Join(err, a.afterUndo(c.workers, c.failed, reread(ctx)))
 		}
 		return err
 	})
