@@ -360,7 +360,8 @@ func (h *health) aboutSites(now time.Time) {
 	}
 	for _, site := range h.Sites {
 		name, path := site.Spec.Domain.String(), fmt.Sprintf("/sites/%d", site.ID)
-		if trouble := troubles[site.ID]; trouble != nil {
+		trouble := troubles[site.ID]
+		if trouble != nil {
 			w := warning{Kind: trouble.Kind, Title: trouble.Title, Text: trouble.Text, Path: path, Link: "Go to the site"}
 			if trouble.Missing && h.Backups != nil && slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return d.Domain == site.Spec.Domain }) {
 				w.Text += " There are backups of it. To have it back, run on the server:"
@@ -368,7 +369,8 @@ func (h *health) aboutSites(now time.Time) {
 			}
 			h.warn(w)
 		}
-		if site.Status() == store.SiteAttention {
+		// Its page has both. One of them is enough here.
+		if site.Status() == store.SiteAttention && (trouble == nil || trouble.Kind != "danger") {
 			h.warn(warning{Kind: "danger", Title: name + " needs attention", Text: "Its last change did not succeed, so the server may not have what the panel shows.", Path: path, Link: "Go to the site"})
 		}
 		if site.Spec.PHP == nil {

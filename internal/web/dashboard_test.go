@@ -437,4 +437,9 @@ func TestNoGreenLabelForABrokenSite(t *testing.T) {
 	if wantText(t, "a creation that failed", page, "b.example needs attention"); strings.Contains(page.text(), "not on this server") {
 		t.Errorf("two warnings for one thing: %s", page.text())
 	}
+	p.broken["b.example"] = api.SiteIncomplete
+	page = p.get("/")
+	if wantText(t, "a creation that was cut off", page, "b.example was not completely created"); strings.Contains(page.text(), "needs attention") {
+		t.Errorf("two warnings for one thing: %s", page.text())
+	}
 }
