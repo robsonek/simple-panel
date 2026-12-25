@@ -87,6 +87,8 @@ func TestCronTabOfEveryKindOfSite(t *testing.T) {
 	for _, fields := range [][]string{
 		{"kind", "static"},
 		{"kind", "php"},
+		{"kind", "laravel"},
+		{"kind", "wordpress"},
 		{"kind", "proxy", "proxy", "http://127.0.0.1:3000"},
 	} {
 		p := newCronPanel(t)
@@ -99,8 +101,10 @@ func TestCronTabOfEveryKindOfSite(t *testing.T) {
 			t.Errorf("%v: no tab", fields)
 		}
 		wantText(t, "empty", page, "This site has no cron jobs", "Europe/Warsaw", "visible to all administrators", "secrets belong in files of the site")
-		if php := fields[1] == "php"; strings.Contains(page.text(), "artisan schedule:run") != php {
-			t.Errorf("%v: the hint for Laravel: %v", fields, page.text())
+		for kind, hint := range map[string]string{"laravel": "choose every minute and enter php current/artisan schedule:run", "wordpress": "choose every 5 minutes and enter cd public && php wp-cron.php"} {
+			if strings.Contains(page.text(), hint) != (fields[1] == kind) {
+				t.Errorf("%v: the hint for %s: %v", fields, kind, page.text())
+			}
 		}
 	}
 }

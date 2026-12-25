@@ -312,10 +312,12 @@ type cronTab struct {
 	Form     cronForm
 	Full     bool // no more jobs can be added
 
-	Dir     string // where the commands run
-	PHP     string // version of php, "" without PHP
-	Laravel string // the command of Laravel's scheduler
-	Zone    string
+	Dir  string // where the commands run
+	PHP  string // version of php, "" without PHP
+	Zone string
+
+	Laravel   string // the command of the scheduler, for a site with Laravel
+	WordPress string // the command of WP-Cron, for a site with WordPress
 
 	Unknown string     // why nothing is known about the runs
 	Problem string     // why no job starts by itself
@@ -352,10 +354,16 @@ func (s *server) cronData(r *http.Request, site store.Site, list store.CronList,
 	}
 	if php := site.Spec.PHP; php != nil {
 		tab.PHP = php.Version.String()
-		tab.Laravel = "php artisan schedule:run"
-		// With Deployer the release is behind the link current.
-		if strings.HasPrefix(site.Spec.PublicDir.String(), "current/") {
-			tab.Laravel = "php current/artisan schedule:run"
+		dir := site.Spec.PublicDir.String()
+		switch php.Preset {
+		case api.PresetLaravel:
+			// It is next to the public directory, for example in current.
+			tab.Laravel = "php " + path.Join(path.Dir(dir), "artisan") + " schedule:run"
+		case api.PresetWordPress:
+			tab.WordPress = "php wp-cron.php"
+			if dir != "" {
+				tab.WordPress = "cd " + dir + " && php wp-cron.php"
+			}
 		}
 	}
 	for _, job := range list.Jobs {
