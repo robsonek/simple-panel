@@ -36,6 +36,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/firewall"
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 // The namespace "outside" is a computer on the network of this server, with
@@ -512,7 +513,7 @@ func afterReboot(t *testing.T, state setupState) {
 		out, _ := exec.Command("/usr/bin/fail2ban-client", "status").Output()
 		return strings.Contains(string(out), "simple-panel-gate, simple-panel-login, sshd")
 	})
-	if state := property(t, "php8.4-fpm.service", "ActiveState"); state != "inactive" {
+	if state := property(t, stockFPM, "ActiveState"); state != "inactive" {
 		t.Errorf("the stock PHP service is %s", state)
 	}
 }
@@ -894,18 +895,24 @@ func checkRequests(t *testing.T, b *browser) {
 	}
 }
 
+// setupPHP is the version that the setup installs, and stockFPM the service that comes with it.
+var (
+	setupPHP = ident.DefaultPHP().String()
+	stockFPM = "php" + setupPHP + "-fpm.service"
+)
+
 func checkInstalledServices(t *testing.T) {
 	t.Helper()
-	if state := property(t, "php8.4-fpm.service", "LoadState"); state != "masked" {
+	if state := property(t, stockFPM, "LoadState"); state != "masked" {
 		t.Errorf("the stock PHP service is %s", state)
 	}
-	if log := output(t, "/usr/bin/journalctl", "--no-pager", "--quiet", "--unit=php8.4-fpm.service"); strings.Contains(log, "Started") {
+	if log := output(t, "/usr/bin/journalctl", "--no-pager", "--quiet", "--unit="+stockFPM); strings.Contains(log, "Started") {
 		t.Errorf("the stock PHP service ran:\n%s", log)
 	}
-	if list, err := call[api.PHPList](t, api.OpPHPList, struct{}{}); err != nil || fmt.Sprint(list.Versions) != "[8.4]" {
+	if list, err := call[api.PHPList](t, api.OpPHPList, struct{}{}); err != nil || fmt.Sprint(list.Versions) != "["+setupPHP+"]" {
 		t.Errorf("php.list = %v, %v", list.Versions, err)
 	}
-	for _, name := range []string{"nginx", "mariadb-server", "php8.4-fpm", "certbot", "restic", "cron", "unattended-upgrades"} {
+	for _, name := range []string{"nginx", "mariadb-server", "php" + setupPHP + "-fpm", "certbot", "restic", "cron", "unattended-upgrades"} {
 		if version(t, name) == "" {
 			t.Errorf("%s is not installed", name)
 		}

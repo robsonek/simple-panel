@@ -40,7 +40,7 @@ func checkFilesAreRenewed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	shop, blog := phpSpec(t, "renew.test", "8.4"), phpSpec(t, "mine.test", "8.4")
+	shop, blog := phpSpec(t, "renew.test", setupPHP), phpSpec(t, "mine.test", setupPHP)
 	mustApply(t, shop)
 	mustApply(t, blog)
 	put(t, shop, "public/index.php", "<?php echo 'php runs';")

@@ -436,11 +436,11 @@ func checkDomain(t *testing.T) {
 		t.Error("port 80 answers for the address of the server")
 	}
 
-	site := phpSpec(t, "panel.test", "8.4")
+	site := phpSpec(t, "panel.test", setupPHP)
 	if _, err := call[struct{}](t, api.OpSiteApply, site); err == nil || !strings.Contains(err.Error(), "address of the panel") {
 		t.Errorf("a site with the domain of the panel: %v", err)
 	}
-	site = phpSpec(t, "shop.test", "8.4")
+	site = phpSpec(t, "shop.test", setupPHP)
 	site.Aliases = []ident.Domain{parse(t, ident.ParseDomain, "panel.test")}
 	if _, err := call[struct{}](t, api.OpSiteApply, site); err == nil || !strings.Contains(err.Error(), "address of the panel") {
 		t.Errorf("an alias with the domain of the panel: %v", err)
@@ -511,7 +511,7 @@ func TestFail2ban(t *testing.T) {
 	}
 
 	// Logs of sites block nobody, whatever is in them.
-	site := phpSpec(t, "shop.test", "8.4")
+	site := phpSpec(t, "shop.test", setupPHP)
 	site.Kind, site.PHP = api.KindStatic, nil
 	mustApply(t, site)
 	visitor := newBrowser(clientIP(10))
@@ -761,7 +761,7 @@ func TestSetupInterrupted(t *testing.T) {
 		{"[ 4/14]", 0, syscall.SIGKILL},
 		{"[ 5/14]", 0, syscall.SIGKILL},
 		{"[ 8/14]", 2 * time.Second, syscall.SIGHUP}, // the connection is lost
-		{"Setting up php8.4-common", 0, syscall.SIGKILL},
+		{"Setting up php" + setupPHP + "-common", 0, syscall.SIGKILL},
 		{"[10/14]", 0, syscall.SIGINT},
 		{"Creating the repository", 0, syscall.SIGKILL},
 		{"[12/14]", 0, syscall.SIGKILL},
