@@ -13,7 +13,7 @@ import (
 // TestMarkup, which looks at every page.
 func checkDocumentation(t *testing.T, name string, res response) {
 	t.Helper()
-	const link = `<a class="footer-link" href="/docs">Documentation</a>`
+	const link = `<a class="footer-link" href="/docs" target="_blank" rel="noopener">Documentation<`
 	signedIn := strings.Contains(res.body, `action="/logout"`)
 	if strings.Contains(res.body, link) != signedIn {
 		t.Errorf("%s: signed in: %t, and the link to the documentation is not as it should be: %s", name, signedIn, res.body)
@@ -146,6 +146,9 @@ func TestHelpIsOnThePages(t *testing.T) {
 		for n := range p.get(path).nodes() {
 			if n.Data == "a" && slices.Contains(strings.Fields(attr(n, "class")), "page-help") {
 				links = append(links, attr(n, "href"))
+				if attr(n, "target") != "_blank" || attr(n, "rel") != "noopener" {
+					t.Errorf("%s: help takes the place of the page, and of what is typed there", path)
+				}
 			}
 		}
 		if got := strings.Join(links, " "); got != want {
