@@ -312,6 +312,9 @@ func TestRestoreABackup(t *testing.T) {
 			t.Errorf("%s: %d %s", tt.name, res.StatusCode, res.text())
 		}
 	}
+	if question := p.post(path+"/restore", "version", p.version(), "backup", "local "+snapID, "what", "both"); !strings.Contains(question.body, `class="btn btn-danger">Restore the site`) {
+		t.Errorf("the button of a restore does not look like the one before: %s", question.body)
+	}
 	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
 		t.Errorf("the code is used up: %v", err)
 	}

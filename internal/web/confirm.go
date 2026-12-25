@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -66,12 +67,13 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	for _, name := range rt.unechoed {
 		r.PostForm.Del(name)
 	}
+	destroys := slices.ContainsFunc([]string{"Delete ", "Remove ", "Restore "}, func(verb string) bool { return strings.HasPrefix(rt.destructive, verb) })
 	return false, s.render(w, r, status, "confirm", rt.destructive, struct {
 		Action, Description, CodeError, Back string
 		Read                                 string
 		Fields                               url.Values
 		Destroys                             bool // something that cannot be had back
-	}{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, strings.HasPrefix(rt.destructive, "Delete") || strings.HasPrefix(rt.destructive, "Remove")})
+	}{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, destroys})
 }
 
 // questionID tells a question from any other one. The text itself can be too long to be sent
