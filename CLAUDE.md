@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-simple-panel is a hosting control panel for Debian 13 only: isolated PHP sites behind nginx, MariaDB, Let's Encrypt, cron jobs, SSH/SFTP, a firewall and backups. One Go binary, no npm, no frontend build. The design is `docs/superpowers/specs/2026-12-22-simple-panel-design.md` and the build plan is next to it in `plans/`; both are in Polish. Everything in the program (UI, messages, comments, commits) is English only, and there are no translations.
+simple-panel is a hosting control panel for Debian 13 only: isolated PHP sites behind nginx, MariaDB, Let's Encrypt, cron jobs, SSH/SFTP, a firewall and backups. One Go binary, no npm, no frontend build. Everything in the program (UI, messages, comments, commits) is English only, and there are no translations.
 
 ## Commands
 

@@ -123,7 +123,6 @@ Tests that change a whole server run in disposable virtual machines with [Lima](
 - [PHP without Sury](docs/php-without-sury.md), if that ever stops working
 - [Publishing a release](docs/releasing.md)
 - [Architecture and rules of the code](CLAUDE.md)
-- [Design](docs/superpowers/specs/2026-12-22-simple-panel-design.md) (in Polish)
 
 ## License
 
