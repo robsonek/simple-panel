@@ -459,3 +459,133 @@ func TestTheListNamesSitesWithoutAnExtension(t *testing.T) {
 		t.Error("Ghostscript is there")
 	}
 }
+
+func TestAnExtensionHasToBeNamed(t *testing.T) {
+	for _, op := range []string{api.OpPHPExtensionAdd, api.OpPHPExtensionRemove} {
+		for req, missing := range map[string]string{`{"Version":"8.3"}`: "Extension is required", `{"Extension":"soap"}`: "Version is required"} {
+			s, f, restarted := extensionServer(t)
+			wantError(t, s.ask(op, req), rpc.CodeInvalid, missing)
+			if len(f.did) > 0 || len(s.Calls()) > 0 || len(restarted()) > 0 {
+				t.Errorf("%s %s: did %q", op, req, f.did)
+			}
+		}
+	}
+}
+
+// A restore installs extensions without a question if no other site uses the version. That takes
+// minutes, in which none may begin to use it.
+func TestNoSiteTakesTheVersionThatARestorePrepares(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		fakePackages(s)
+		s.modules = "soap"
+		s.dpkg = dpkgStates(t, "8.3", nil) + dpkgStates(t, "8.5", nil) + "installed php8.3-soap\n"
+		s.backUp(t)
+		other := phpSite(t, "other.test")
+		other.PHP.Version = phpVersion(t, "8.5").Version
+		s.apply(other)
+		if err := s.delete(phpSite(t, "a.test")); err != nil {
+			t.Fatal(err)
+		}
+		s.dpkg = dpkgStates(t, "8.3", nil) + dpkgStates(t, "8.5", nil)
+		apply := func(spec api.SiteSpec) error {
+			_, err := s.applyCertified(t.Context(), spec, quiet)
+			return err
+		}
+		switched := other
+		php := *other.PHP
+		php.Version = phpVersion(t, "8.3").Version
+		switched.PHP = &php
+		installs := 0
+		s.installMinimal = func(context.Context, apt.Runner, rpc.Progress, ...string) error {
+			installs++
+			for name, spec := range map[string]api.SiteSpec{"a new site": phpSite(t, "b.test"), "one with another version": switched} {
+				err := apply(spec)
+				wantError(t, err, rpc.CodeConflict, "PHP 8.3 is being prepared for a site that is being restored")
+				if err == nil {
+					t.Errorf("%s takes the version", name)
+				}
+			}
+			_, err := s.removePHP(t.Context(), phpVersion(t, "8.3"), quiet)
+			wantError(t, err, rpc.CodeConflict, "PHP 8.3")
+			// Nobody else has to wait.
+			if err := errors.Join(apply(other), apply(staticSite(t, "static.test"))); err != nil {
+				t.Errorf("sites that have nothing to do with it: %v", err)
+			}
+			return nil
+		}
+		if err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test")}, quiet); err != nil || installs != 1 {
+			t.Fatalf("%v, %d installations", err, installs)
+		}
+		if sites, err := s.sitesUsing(phpVersion(t, "8.3").Version); err != nil || !slices.Equal(sites, []string{"a.test"}) {
+			t.Errorf("sites %q, %v", sites, err)
+		}
+		if err := errors.Join(apply(phpSite(t, "b.test")), apply(switched)); err != nil {
+			t.Errorf("afterwards: %v", err)
+		}
+	})
+}
+
+func TestARestoreLooksAgainForOtherSites(t *testing.T) {
+	version := phpVersion(t, "8.3").Version
+	type result struct {
+		alone bool
+		err   error
+	}
+	take := func(t *testing.T, s *server, said *string) (<-chan result, func()) {
+		done, end := make(chan result, 1), make(chan struct{})
+		go func() {
+			ctx, release, err := s.takeVersion(t.Context(), version, func(line string) { *said = line })
+			done <- result{ctx.Value(takesKey{}) == version, err}
+			<-end
+			release()
+		}()
+		return done, func() { close(end) }
+	}
+	free := func(t *testing.T, s *server) {
+		t.Helper()
+		synctest.Wait()
+		if held, err := s.isHeld(restoringLock(version)); err != nil || held {
+			t.Errorf("the lock stays: %v, %v", held, err)
+		}
+	}
+	// A site whose creation has waited for changeLock gets it first.
+	synctest.Test(t, func(t *testing.T) {
+		s := newServer(t)
+		release, err := s.acquire(t.Context(), changeLock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := ""
+		done, end := take(t, s, &said)
+		synctest.Wait()
+		s.write(specPath(domain(t, "b.test")), `{"Domain":"b.test","User":"`+phpSite(t, "b.test").User.String()+`","PHP":{"Version":"8.3"}}`)
+		release()
+		if got := <-done; got.alone || got.err != nil {
+			t.Errorf("%+v", got)
+		}
+		end()
+		free(t, s)
+	})
+	// A second restore waits for the first one, and then sees its site.
+	synctest.Test(t, func(t *testing.T) {
+		s := newServer(t)
+		said := ""
+		first, endFirst := take(t, s, &said)
+		if got := <-first; !got.alone || got.err != nil {
+			t.Fatalf("%+v", got)
+		}
+		second, endSecond := take(t, s, &said)
+		time.Sleep(time.Minute)
+		if len(second) > 0 || said == "" {
+			t.Errorf("the second one does not wait, said %q", said)
+		}
+		s.write(specPath(domain(t, "a.test")), `{"Domain":"a.test","User":"`+phpSite(t, "a.test").User.String()+`","PHP":{"Version":"8.3"}}`)
+		endFirst()
+		if got := <-second; got.alone || got.err != nil {
+			t.Errorf("%+v", got)
+		}
+		endSecond()
+		free(t, s)
+	})
+}

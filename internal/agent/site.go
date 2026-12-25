@@ -224,7 +224,7 @@ func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts account
 		return err
 	}
 	if spec.PHP != nil {
-		return a.checkInstalled(spec.PHP.Version)
+		return a.checkVersion(ctx, spec.PHP.Version)
 	}
 	return nil
 }

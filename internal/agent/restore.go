@@ -905,6 +905,12 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restoreJournal, p rpc.Progress) error {
 	spec := record.Spec
 	if spec.PHP != nil {
+		taking, done, err := a.takeVersion(ctx, spec.PHP.Version, p)
+		if err != nil {
+			return err
+		}
+		defer done() // the site is there then, or is not
+		ctx = taking
 		if err := a.checkInstalled(spec.PHP.Version); err != nil {
 			if _, ok := errors.AsType[*rpc.Error](err); !ok {
 				return err

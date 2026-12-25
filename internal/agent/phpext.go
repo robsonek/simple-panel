@@ -44,6 +44,63 @@ func extendingLock(version ident.PHPVersion) string {
 	return "/run/simple-panel-extending-php" + version.String() + ".lock"
 }
 
+// restoringLock is held while a restore creates the first site of a version, from the look whether
+// there is another one until the site is there. Meanwhile it installs the extensions that the site
+// had, about which nobody was asked, so no other site may take the version: see checkState, which asks
+// for this lock, and takeVersion.
+func restoringLock(version ident.PHPVersion) string {
+	return "/run/simple-panel-restoring-php" + version.String() + ".lock"
+}
+
+// takesKey is for the context of whoever has the restoringLock of this version.
+type takesKey struct{}
+
+// takeVersion is called before a restore creates a site with this version. If no other site uses it,
+// the context has takesKey and none can until release is called. The look counts because it is made
+// with both locks: whoever had changeLock before is seen, and whoever gets it later is refused. A
+// second restore waits for the first one here.
+func (a *Agent) takeVersion(ctx context.Context, version ident.PHPVersion, p rpc.Progress) (taking context.Context, release func(), err error) {
+	used := func() (bool, error) {
+		sites, err := a.sitesUsing(version)
+		return len(sites) > 0, err
+	}
+	nothing := func() {}
+	// Without this, others would be refused for no reason while this one waits for changeLock.
+	if yes, err := used(); err != nil || yes {
+		return ctx, nothing, err
+	}
+	release, err = a.acquireSaying(ctx, restoringLock(version), operationWait, p)
+	if err != nil {
+		return ctx, nothing, fmt.Errorf("another restore prepares PHP %s: %w", version, err)
+	}
+	changes, err := a.acquireSaying(ctx, changeLock, operationWait, p)
+	if err != nil {
+		release()
+		return ctx, nothing, fmt.Errorf("another command is changing this server: %w", err)
+	}
+	yes, err := used()
+	changes()
+	if err != nil || yes {
+		release()
+		return ctx, nothing, err
+	}
+	return context.WithValue(ctx, takesKey{}, version), release, nil
+}
+
+// checkVersion refuses a version for a site if it is not there, or if a restore prepares it for
+// another one. The caller has changeLock.
+func (a *Agent) checkVersion(ctx context.Context, version ident.PHPVersion) error {
+	if err := a.checkInstalled(version); err != nil || ctx.Value(takesKey{}) == version {
+		return err
+	}
+	if held, err := a.isHeld(restoringLock(version)); err != nil {
+		return err
+	} else if held {
+		return rpc.Conflict(fmt.Sprintf("PHP %s is being prepared for a site that is being restored, so no other site can take it right now. Try again once the restore has ended", version))
+	}
+	return nil
+}
+
 // addPHPExtension implements api.OpPHPExtensionAdd, together with countedExtension.
 func (a *Agent) addPHPExtension(ctx context.Context, ref api.PHPExtensionRef, p rpc.Progress) (struct{}, error) {
 	if err := a.installExtension(ctx, ref, p); err != nil {
@@ -152,13 +209,13 @@ func (a *Agent) installExtension(ctx context.Context, ref api.PHPExtensionRef, p
 		}
 		defer release()
 		name := apt.PHPExtensionPackage(ref.Version, ref.Extension)
-		states, err := a.phpStates(ctx)
-		if err != nil {
-			return rpc.Failed("cannot find out what is installed of PHP "+ref.Version.String(), err)
-		}
 		p("Checking the package repository of PHP")
 		if err := a.ensureSury(ctx, runner, p); err != nil {
 			return err
+		}
+		states, err := a.phpStates(ctx) // after that, which can take long
+		if err != nil {
+			return rpc.Failed("cannot find out what is installed of PHP "+ref.Version.String(), err)
 		}
 		p(fmt.Sprintf("Installing the extension %s for PHP %s", ref.Extension, ref.Version))
 		// Without what it recommends: with Ghostscript, ImageMagick would run a program for the
@@ -385,8 +442,9 @@ func extraExtensions(states map[string]string, version ident.PHPVersion) []strin
 	})
 }
 
-// restoreExtensions brings back the extensions that a site had, as long as no other site uses this
-// version of PHP. It names those that are missing afterwards: that keeps no site from coming back.
+// restoreExtensions brings back the extensions that a site had if the caller has the version for
+// himself, see takeVersion. It names those that are missing afterwards: that keeps no site from coming
+// back.
 func (a *Agent) restoreExtensions(ctx context.Context, version ident.PHPVersion, had []string, p rpc.Progress) {
 	missing := func() []string {
 		states, err := a.phpStates(ctx)
@@ -400,7 +458,7 @@ func (a *Agent) restoreExtensions(ctx context.Context, version ident.PHPVersion,
 	if len(left) == 0 {
 		return
 	}
-	if sites, err := a.sitesUsing(version); err == nil && len(sites) == 0 {
+	if ctx.Value(takesKey{}) == version {
 		left = slices.DeleteFunc(left, func(name string) bool {
 			extension, err := ident.ParsePHPExtension(name)
 			if err != nil {

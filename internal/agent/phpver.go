@@ -274,6 +274,15 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 			return err
 		}
 		defer release()
+		// A restore that has it may wait for changeLock, which is held here, so this gives up soon.
+		restoring, err := a.acquireWithin(ctx, restoringLock(version), quietWait)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return rpc.Conflict(fmt.Sprintf("PHP %s is being prepared for a site that is being restored", version))
+		}
+		if err != nil {
+			return err
+		}
+		defer restoring()
 		extensions, err := a.acquireWithin(ctx, extendingLock(version), quietWait)
 		if errors.Is(err, context.DeadlineExceeded) {
 			return rpc.Conflict(fmt.Sprintf("An extension of PHP %s is being added or removed. Try again once that has ended", version))
