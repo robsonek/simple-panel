@@ -547,3 +547,12 @@ func TestWhatIsSaidIfMariaDBIsNeeded(t *testing.T) {
 		}
 	}
 }
+
+// More would go than the simulation has said.
+func TestTheRemovalOfPHPSaysWhatElseWouldGo(t *testing.T) {
+	s := newServer(t)
+	f := fakePackages(s)
+	f.fail = fmt.Errorf("remove php8.5-common: %w", &apt.MoreRemovedError{Names: []string{"own-tool"}})
+	_, err := s.removePHP(t.Context(), phpVersion(t, "8.5"), quiet)
+	wantError(t, err, rpc.CodeConflict, "PHP 8.5 was not removed, because apt would also remove this, which the job has not named: own-tool")
+}

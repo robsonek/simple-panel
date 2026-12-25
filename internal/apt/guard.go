@@ -2,6 +2,7 @@ package apt
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,9 +35,32 @@ type allowance struct {
 	Removed []string // packages that may go, with those that need them
 }
 
+// MoreRemovedError means that apt would remove packages that nobody has named. Nothing was changed then.
+type MoreRemovedError struct{ Names []string }
+
+func (e *MoreRemovedError) Error() string {
+	return "apt would also remove " + strings.Join(e.Names, ", ")
+}
+
+// refusal is what the hook says that apt wanted besides what is allowed.
+type refusal struct {
+	Updates []Update
+	Removed []string
+}
+
+func (r refusal) error() error {
+	switch {
+	case len(r.Removed) > 0:
+		return &MoreRemovedError{r.Removed}
+	case len(r.Updates) > 0:
+		return &MoreNeededError{r.Updates}
+	}
+	return nil
+}
+
 // guarded has run start apt-get with these arguments so that it does no more than is allowed.
-// Otherwise nothing is changed, and the error is a MoreNeededError. That is wrapped in nothing, which
-// tells it from one that run returns because something else has to be finished first.
+// Otherwise nothing is changed, and the error is a MoreNeededError or MoreRemovedError. That is wrapped
+// in nothing, which tells it from one that run returns because something else has to be finished first.
 func (w *waiter) guarded(allowed allowance, args []string, run func(args []string) error) error {
 	dir, err := os.MkdirTemp(guardDir, "simple-panel-apt-")
 	if err != nil {
@@ -62,7 +86,7 @@ func (w *waiter) guarded(allowed allowance, args []string, run func(args []strin
 	if err == nil {
 		return nil
 	}
-	var refused []Update
+	var refused refusal
 	data, readErr := os.ReadFile(filepath.Join(dir, refusedFile))
 	if readErr != nil {
 		return err // apt has failed for another reason
@@ -70,7 +94,7 @@ func (w *waiter) guarded(allowed allowance, args []string, run func(args []strin
 	if err := json.Unmarshal(data, &refused); err != nil {
 		return err
 	}
-	return &MoreNeededError{refused}
+	return cmp.Or(refused.error(), err)
 }
 
 // CheckPlan reads what apt is going to do, in version 3 of the format of DPkg::Pre-Install-Pkgs, and
@@ -88,17 +112,17 @@ func CheckPlan(in io.Reader, dir string) error {
 	if err != nil {
 		return err
 	}
-	if more := slices.DeleteFunc(removed, func(name string) bool { return slices.Contains(allowed.Removed, name) }); len(more) > 0 {
-		return fmt.Errorf("apt would also remove %s", strings.Join(more, ", "))
+	refused := refusal{Removed: slices.DeleteFunc(removed, func(name string) bool { return slices.Contains(allowed.Removed, name) })}
+	if more, ok := errors.AsType[*MoreNeededError](onlyThese(plan, allowed.Updates)); ok {
+		refused.Updates = more.Updates
 	}
-	more, ok := errors.AsType[*MoreNeededError](onlyThese(plan, allowed.Updates))
-	if !ok {
+	if refused.error() == nil {
 		return nil
 	}
-	if data, err = json.Marshal(more.Updates); err != nil {
+	if data, err = json.Marshal(refused); err != nil {
 		return err
 	}
-	return errors.Join(more, os.WriteFile(filepath.Join(dir, refusedFile), data, 0o600))
+	return errors.Join(refused.error(), os.WriteFile(filepath.Join(dir, refusedFile), data, 0o600))
 }
 
 // readPlan returns the packages whose files apt is going to install, and the names of those that it is

@@ -395,3 +395,14 @@ func TestEveryChangeOfPackagesSparesMariaDB(t *testing.T) {
 		t.Error("a change that is called something else")
 	}
 }
+
+func TestWhichPackagesAreOfMariaDB(t *testing.T) {
+	for name, want := range map[string]bool{
+		"mariadb-server": true, "mariadb-plugin-columnstore": true, "mariadb-common": true, "libmariadb3": true, "galera-4": true, "mysql-common": true, "libmysqlclient18": true,
+		"nginx": false, "php8.4-mysql": false, "default-mysql-client": false, "python3-pymysql": false,
+	} {
+		if got := ofMariaDB(name); got != want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
