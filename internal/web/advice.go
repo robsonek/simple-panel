@@ -110,7 +110,7 @@ func adviceAboutSwap(freeMB int, file bool) advice {
 	switch {
 	case freeMB >= swapRoom || file:
 		a.State, a.Commands = "make", swapCommands
-		a.Why += "The commands make the file /swapfile with 2 GB, and have it used now and after every start of the server. If there is such a file already, they use that. No site gets more than 512 MB of it. The sites go on meanwhile."
+		a.Why += "The commands make the file /swapfile with 2 GB, and have it used now and after every start of the server. If there is such a file already, they use that. The PHP and the cron jobs of a site get at most 512 MB of it. The sites go on meanwhile."
 	case freeMB < 0:
 		a.State = "unknown-room"
 		a.Why += "It would take 2 GB of the disk with /, but it is not known how much of that is free. The commands are here once it is."
@@ -160,7 +160,7 @@ func adviceAboutPool(memoryMB int, db api.DatabaseMemory) (a advice, ok bool) {
 	default:
 		return advice{}, false
 	}
-	a.Why += "\nMariaDB restarts for that: all databases are gone for some seconds, and sites that need one show errors until then. If a backup or a restore is running, the restart waits for its end. If MariaDB would not start again, everything stays as it is.\n" +
+	a.Why += "\nMariaDB restarts for that: all databases are gone for some seconds, and sites that need one show errors until then. If a backup or a restore is running, the restart waits for its end. Its configuration is tested before, and if it does not start with the new size, the commands put the previous one back.\n" +
 		"The file is yours: neither the panel nor an update changes it. If this advice stays, another file in that directory, with a later name, sets innodb_buffer_pool_size as well. Change it there."
 	a.Commands = fmt.Sprintf(poolCommands, size)
 	return a, true
