@@ -244,8 +244,8 @@ func TestNewSiteGetsACertificate(t *testing.T) {
 	i := slices.IndexFunc(s.Calls(), func(c sysruntest.Call) bool { return c.Path == certbot })
 	want := []string{
 		"certonly", "--non-interactive", "--agree-tos", "--email=admin@example.com", "--webroot", "--webroot-path", "/var/lib/simple-panel/acme",
-		"--cert-name", "sp-a.test", "--key-type", "ecdsa", "--elliptic-curve", "secp384r1", "--server", "https://acme-v02.api.letsencrypt.org/directory",
-		"--keep-until-expiring", "--renew-with-new-domains", "--no-directory-hooks", "-d", "a.test", "-d", "www.a.test",
+		"--cert-name", "sp-a.test", "--server", "https://acme-v02.api.letsencrypt.org/directory",
+		"--keep-until-expiring", "--renew-with-new-domains", "--no-directory-hooks", "--key-type", "ecdsa", "--elliptic-curve", "secp384r1", "-d", "a.test", "-d", "www.a.test",
 	}
 	if got := s.Calls()[i]; !slices.Equal(got.Args, want) {
 		t.Errorf("certbot %q", got.Args)
@@ -1428,6 +1428,69 @@ func TestOldCertificatesGetStrongerKeysLater(t *testing.T) {
 	s.tendCertificates(t.Context())
 	if got := s.read(conf); !strings.HasSuffix(got, curve) {
 		t.Errorf("not changed by the loop: %q", got)
+	}
+}
+
+// Another name needs a new certificate. The kind of key that somebody has chosen stays.
+func TestANewNameKeepsTheKindOfKey(t *testing.T) {
+	for what, tt := range map[string]struct{ conf, want string }{
+		"nothing chosen":          {"", "--key-type ecdsa --elliptic-curve secp384r1"},
+		"of an earlier version":   {"key_type = ecdsa\n", "--key-type ecdsa --elliptic-curve secp384r1"},
+		"another curve":           {"key_type = ecdsa\nelliptic_curve = secp256r1\n", "--key-type ecdsa --elliptic-curve secp256r1"},
+		"RSA":                     {"key_type = rsa\n", "--key-type rsa"},
+		"RSA of a certain length": {"key_type = rsa\nrsa_key_size = 4096\n", "--key-type rsa --rsa-key-size 4096"},
+	} {
+		s := newTLS(t)
+		s.records["a.test"], s.records["www.a.test"] = ownAddress, ownAddress
+		s.apply(leSite(t, "a.test"))
+		conf := renewalConf(domain(t, "a.test"))
+		s.write(conf, s.read(conf)+tt.conf)
+		s.reset()
+		s.apply(leSite(t, "a.test", "www.a.test"))
+		s.wantOrders(what, "a.test www.a.test")
+		for _, c := range s.Calls() {
+			if args := strings.Join(c.Args, " "); c.Path == certbot && !strings.Contains(args, " "+tt.want+" -d ") {
+				t.Errorf("%s: certbot %s", what, args)
+			}
+		}
+	}
+}
+
+// certbot and the agent must not write the file at the same time.
+func TestTheLockOfCertbot(t *testing.T) {
+	s := newTLS(t)
+	path := s.at(letsencryptDir + certbotOwnLock)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	release, err := s.lockCertbot()
+	if err != nil || release == nil {
+		t.Fatalf("free: %v", err)
+	}
+	if again, err := s.lockCertbot(); err != nil || again != nil {
+		t.Errorf("taken: %v, %v", again != nil, err)
+	}
+	release()
+	if ok, _ := s.exists(letsencryptDir + certbotOwnLock); ok {
+		t.Error("certbot deletes the file, and the agent leaves it")
+	}
+
+	// certbot is at work: the settings stay for now.
+	s.records["a.test"] = ownAddress
+	spec := leSite(t, "a.test")
+	s.apply(spec)
+	conf := renewalConf(spec.Domain)
+	old := s.read(conf) + "key_type = ecdsa\n"
+	s.write(conf, old)
+	if release, err = s.lockCertbot(); err != nil || release == nil {
+		t.Fatalf("free again: %v", err)
+	}
+	if err := s.strengthenKeys(t.Context(), []ident.Domain{spec.Domain}); err != nil || s.read(conf) != old {
+		t.Errorf("certbot is at work: %v, %q", err, s.read(conf))
+	}
+	release()
+	if err := s.strengthenKeys(t.Context(), []ident.Domain{spec.Domain}); err != nil || s.read(conf) == old {
+		t.Errorf("certbot has ended: %v, %q", err, s.read(conf))
 	}
 }
 

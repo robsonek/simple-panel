@@ -858,7 +858,17 @@ func replacedPath(path string) (string, bool) {
 // to the open file and not to the process: otherwise it would be gone as soon as isLocked, in this
 // process, closes the same file.
 func (a *Agent) lockPackages() (release func(), err error) {
-	f, err := os.OpenFile(a.at(packageLocks[0]), os.O_RDWR|os.O_CREATE, 0o640)
+	f, err := lockOpenFile(a.at(packageLocks[0]), 0o640)
+	if err != nil || f == nil {
+		return nil, err
+	}
+	return func() { f.Close() }, nil
+}
+
+// lockOpenFile takes the kind of lock that apt, dpkg and certbot take, and holds it until the file
+// is closed. It returns nil if somebody else has it.
+func lockOpenFile(path string, mode os.FileMode) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, mode)
 	if err != nil {
 		return nil, err
 	}
@@ -871,7 +881,7 @@ func (a *Agent) lockPackages() (release func(), err error) {
 		}
 		return nil, err
 	}
-	return func() { f.Close() }, nil
+	return f, nil
 }
 
 // isLocked reports whether a process holds a lock on the file, as apt and dpkg
