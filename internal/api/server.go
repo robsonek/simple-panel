@@ -240,6 +240,7 @@ type UpdatesList struct {
 
 	Refreshed time.Time // when all package lists were last read, zero if never
 	Tried     time.Time // when that was last tried
+	Soon      bool      // that was never tried, but is about to be for the first time
 	Problems  []SourceProblem
 
 	Sources []UpdateSource

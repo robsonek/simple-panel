@@ -459,6 +459,24 @@ func TestUpdatesMode(t *testing.T) {
 	unchanged("before the end of the setup")
 }
 
+func TestTheFirstLookForUpdatesComesSoon(t *testing.T) {
+	s := newUpdates(t)
+	if list := s.list(); !list.Soon {
+		t.Error("a new server is said to have missed something")
+	}
+	s.launched = time.Now().Add(-2 * time.Hour)
+	if list := s.list(); list.Soon {
+		t.Error("it is still about to look after two hours")
+	}
+	s.launched = time.Now()
+	if err := s.tendUpdates(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if list := s.list(); list.Soon || list.Tried.IsZero() {
+		t.Errorf("after the first look: %+v", list)
+	}
+}
+
 func TestKeepUpdates(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newUpdates(t)

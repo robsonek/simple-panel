@@ -112,6 +112,8 @@ type Agent struct {
 
 	requests sync.Mutex // for requestsPath
 
+	launched time.Time // when this process has begun
+
 	packages packageManager
 	updates  pendingUpdates
 	updating sync.Mutex // held by the operation that installs updates
@@ -150,7 +152,7 @@ func New(r sysrun.Runner) *Agent {
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
-		owner: func(uid, gid int) (int, int) { return uid, gid },
+		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(),
 	}
 	a.lookup = a.lookupAddresses
 	a.locked, a.holdPackages = a.isLocked, a.lockPackages

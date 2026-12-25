@@ -356,6 +356,19 @@ func TestTheDashboardDoesNotMixReasons(t *testing.T) {
 }
 
 // Nothing beside a site says that it is active if it is not.
+// The first page after the setup must not begin with a warning that goes away by itself.
+func TestANewServerLooksForUpdatesSoon(t *testing.T) {
+	p := newServerPanel(t)
+	p.updates.Refreshed, p.updates.Tried, p.updates.Soon = time.Time{}, time.Time{}, true
+	const soon = "The server looks for updates in a few minutes"
+	if page := p.get("/"); !strings.Contains(page.text(), soon) || strings.Contains(page.text(), "never looked for") {
+		t.Errorf("dashboard: %s", page.text())
+	}
+	wantText(t, "server", p.get("/server"), soon)
+	p.updates.Soon = false
+	wantText(t, "later", p.get("/"), "Updates were never looked for")
+}
+
 func TestNoGreenLabelForABrokenSite(t *testing.T) {
 	p := newServerPanel(t)
 	site := p.activeSite("a.example")

@@ -47,6 +47,9 @@ const (
 	keyEndsSoon  = 30 * 24 * time.Hour // before that, there is often no newer one yet
 	retryEvery   = time.Hour
 	updatesTick  = 5 * time.Minute
+	// firstLook is how long it is no reason to worry that the lists were never read. The agent
+	// starts with the setup, and looks for the first time a few minutes after the end of that.
+	firstLook = time.Hour
 
 	// updateAttempts is how often an installation goes on that was cut off.
 	updateAttempts = 3
@@ -469,6 +472,7 @@ func (a *Agent) listUpdates(ctx context.Context, _ struct{}, _ rpc.Progress) (ap
 	}()
 	defer func() { <-looked }()
 	list.Refreshed, list.Tried = record.Refreshed, record.Tried
+	list.Soon = record.Tried.IsZero() && time.Since(a.launched) < firstLook
 	list.Problems = slices.Concat(record.KeyProblems, record.Problems)
 	for _, path := range packageLocks {
 		locked, err := a.locked(path)

@@ -430,7 +430,7 @@ func (h *health) aboutUpdates(now time.Time) {
 	// If only some of them could not be read, that is said above.
 	case !u.Tried.IsZero() && now.Sub(u.Tried) > staleLists:
 		add("warning", "Updates have not been looked for since "+u.Tried.UTC().Format("2 Jan 2006, 15:04 UTC"), "What is pending may therefore not be all.")
-	case u.Tried.IsZero() && h.Server != nil && now.Sub(h.Server.Started) > day:
+	case u.Tried.IsZero() && !u.Soon && h.Server != nil && now.Sub(h.Server.Started) > day:
 		add("warning", "Updates were never looked for", "What is pending may therefore not be all.")
 	}
 	if len(u.Unfinished) > 0 {
