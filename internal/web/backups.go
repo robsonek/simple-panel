@@ -412,7 +412,7 @@ func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (descrip
 	return restoreQuestion(site, req, backup), true, nil
 }
 
-// restoreQuestion says in a few points what a restore does. docs/backups.md has the rest.
+// restoreQuestion says in a few points what a restore does. The page "Backups" of the documentation has the rest.
 func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup) string {
 	const databases = "the content of its databases, also of one that was deleted since then"
 	files := "all files in " + path.Join(api.WebDir, site.Spec.Domain.String())

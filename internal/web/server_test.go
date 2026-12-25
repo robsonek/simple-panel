@@ -15,6 +15,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/docs"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -744,9 +745,15 @@ func TestAFullDiskIsNamed(t *testing.T) {
 	for _, want := range []string{"Free some space over SSH", "try the same once more"} {
 		res := p.get("/test/full")
 		wantText(t, want, res, "The disk of the server is full", want, "sudo simple-panel backup retention --days 7")
-		if res.StatusCode != http.StatusInsufficientStorage || strings.Contains(res.body, "detail") {
-			t.Errorf("%d %s", res.StatusCode, res.text())
+		if res.StatusCode != http.StatusInsufficientStorage || strings.Contains(res.body, "detail") || !strings.Contains(res.body, `href="`+docs.SiteDiskFull+`"`) {
+			t.Errorf("%d %s", res.StatusCode, res.body)
 		}
 		freed = true
+	}
+	// Whoever is signed in reads about it in the panel.
+	p = signedIn(t)
+	p.handle("GET /test/full", func(http.ResponseWriter, *http.Request) error { return &store.FullError{Err: errors.New("detail")} })
+	if res := p.get("/test/full"); !strings.Contains(res.body, `href="/docs/backups#the-disk-is-full"`) || strings.Contains(res.body, docs.Site) || !p.get("/docs/backups").ids()["the-disk-is-full"] {
+		t.Errorf("%d %s", res.StatusCode, res.body)
 	}
 }

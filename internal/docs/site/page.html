@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{.Page.Title}} · simple-panel</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header>
+  <a class="brand" href="index.html"><img src="icon.svg" alt="" width="24" height="24">simple-panel</a>
+  <a class="jump" href="#pages">All pages</a>
+  <a class="source" href="{{.Repository}}">Source code</a>
+</header>
+<div class="columns">
+<main id="main">
+{{.Page.HTML}}</main>
+{{- $current := .Page}}
+<nav id="pages" aria-label="Documentation">
+  {{range .Chapters -}}
+  <h2>{{.Title}}</h2>
+  <ul>
+    {{range .Pages -}}
+    <li><a href="{{.Link}}"{{if eq .Name $current.Name}} aria-current="page"{{end}}>{{.Title}}</a>
+      {{- if and (eq .Name $current.Name) .Sections}}
+      <ul>
+        {{range .Sections}}<li><a href="#{{.Anchor}}">{{.Title}}</a></li>
+        {{end -}}
+      </ul>
+      {{- end}}</li>
+    {{end -}}
+  </ul>
+  {{end -}}
+</nav>
+</div>
+<footer>
+  <p>{{with .Version}}This is about simple-panel {{.}}. The panel on your server has the pages for its own version: choose Documentation at its bottom.{{else}}This is about a version of simple-panel that is not published yet.{{end}}</p>
+</footer>
+</body>
+</html>

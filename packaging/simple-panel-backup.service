@@ -6,7 +6,7 @@
 # so options that restrict namespaces or mounts are missing on purpose.
 [Unit]
 Description=simple-panel: back up the sites
-Documentation=https://github.com/robsonek/simple-panel/blob/main/docs/backups.md
+Documentation=https://robsonek.github.io/simple-panel/docs/backups.html
 # Before the setup there is nothing to do.
 ConditionPathExists=/etc/simple-panel/backup/local.key
 Wants=network-online.target

@@ -1,0 +1,45 @@
+# Security
+
+The panel is made to be reached from the internet, without a VPN. This page says what protects the server, what does not, and what is up to you.
+
+## What is up to you
+
+1. Run [`sudo simple-panel ssh confirm`](installation.md#two-steps-that-make-the-server-safe), so that SSH accepts only keys.
+2. Have [backups outside of the server](backups.md#a-remote-place-on-s3), at best in a place [where nothing can be deleted](backups.md#if-somebody-takes-the-server-over).
+3. Keep the recovery key somewhere else than on the server.
+4. Update what is in the sites: WordPress, its plugins, and the packages of your projects. The panel does not do that.
+5. Look at the **Dashboard** from time to time.
+6. If you always come from the same addresses, [let only those in](access.md#letting-only-some-addresses-in).
+
+## What protects the server
+
+- **Three locks:** a random password asked for by nginx, then your password, then a code from an authenticator app. Whatever gives lasting access or destroys something asks for a new code each time.
+- **Two processes:** the one that answers the browser has no rights on the server. It can only ask a second one, which runs as root, for an operation from a fixed list. There is no operation such as "run this command" or "write this file".
+- **Isolated sites:** each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs and SSH.
+- **Careful changes:** configuration is tested before it is used, and the previous one comes back if something fails.
+- **Updates:** they are installed every day, and do not wait for a new version of the panel.
+- **Blocked addresses:** whoever enters five wrong passwords for SSH or the panel within ten minutes is kept out for an hour.
+
+## What a site cannot do
+
+A program that builds a sandbox of its own does not work as a site, for example Chrome without `--no-sandbox` or containers without root, and neither do programs of 32 bits. A site cannot choose a port to listen on.
+
+## What remains
+
+Somebody who takes over the web process of the panel cannot become root, but can change and delete sites. He cannot delete a backup, but the backups of a site that was deleted expire after two weeks, unless you have chosen another time. Only a remote place that refuses deletions helps against somebody who is root, see [If somebody takes the server over](backups.md#if-somebody-takes-the-server-over).
+
+The project is young. Many reviews and tests on real Debian machines have gone into it, but no independent security audit yet.
+
+## If somebody has broken into a site
+
+1. [Turn the site off](sites.md#turning-a-site-off), and delete its SSH keys. That stops its PHP and its cron jobs, and ends its SSH sessions.
+2. Look at the tab **Cron**, and delete jobs that you do not know.
+3. Restore the files and databases from a backup of before the break-in, see [One site is broken](recovery.md#one-site-is-broken).
+4. Give each database a [new password](databases.md#a-lost-password), and change all other passwords that were in the files of the site.
+5. Update the application and its plugins before you turn the site on again. Otherwise it happens again.
+
+Other sites cannot be read from there. But if one of them has the same hole or the same passwords, look at it as well.
+
+## Reporting a security problem
+
+Use [a private report](https://github.com/robsonek/simple-panel/security/advisories/new) and not a public issue. For everything else, [open an issue](https://github.com/robsonek/simple-panel/issues).

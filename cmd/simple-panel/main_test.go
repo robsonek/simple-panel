@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -103,5 +104,17 @@ func TestMissingCommandPrintsUsage(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "usage: simple-panel") {
 		t.Errorf("stderr = %q, want a usage line", stderr.String())
+	}
+}
+
+// Whoever does not know a command looks here first.
+func TestUsageNamesEveryCommandForBackups(t *testing.T) {
+	_, line, _ := strings.Cut(usage, "simple-panel backup ")
+	line, _, _ = strings.Cut(line, "\n")
+	named := strings.Split(line, " | ")
+	for _, match := range regexp.MustCompile(`simple-panel backup ([a-z-]+)`).FindAllStringSubmatch(backupUsage, -1) {
+		if !slices.Contains(named, match[1]) {
+			t.Errorf("the usage has no backup %s: %s", match[1], line)
+		}
 	}
 }

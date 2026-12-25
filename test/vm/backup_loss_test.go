@@ -18,25 +18,31 @@ import (
 )
 
 // These tests are about what an owner needs when something is lost. They run the commands of
-// docs/backups.md as they stand there.
+// docs/backups.md and docs/recovery.md as they stand there.
+
+// docsFiles are these pages. run.sh puts them there.
+var docsFiles = []string{"/tmp/backups.md", "/tmp/recovery.md"}
 
 const (
-	docsFile   = "/tmp/backups.md" // run.sh puts it there
 	stateFile  = "/var/lib/simple-panel/backup/state.json"
 	localLocks = localRepo + "/locks"
 	s3Locks    = s3Root + "/backups/server1/locks"
 )
 
-// documented runs a line of docs/backups.md. replace has pairs of words that stand for
+// documented runs a line of one of these pages. replace has pairs of words that stand for
 // something there, and what they stand for here.
 func documented(t *testing.T, line string, replace ...string) (string, error) {
 	t.Helper()
-	docs, err := os.ReadFile(docsFile)
-	if err != nil {
-		t.Fatal(err)
+	var docs []byte
+	for _, file := range docsFiles {
+		page, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs = append(docs, page...)
 	}
 	if !regexp.MustCompile(`(?m)^ *` + regexp.QuoteMeta(line) + `( +#.*)?$`).Match(docs) {
-		t.Fatalf("docs/backups.md does not have the line %q", line)
+		t.Fatalf("neither docs/backups.md nor docs/recovery.md has the line %q", line)
 	}
 	cmd := exec.Command("/bin/bash", "-s")
 	cmd.Stdin = strings.NewReader(strings.NewReplacer(replace...).Replace(line) + "\n")

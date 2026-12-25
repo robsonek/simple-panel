@@ -21,7 +21,7 @@ const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--ad
        simple-panel user list
        simple-panel site delete DOMAIN [--yes] [--without-backup]
        simple-panel nginx reload
-       simple-panel backup setup | forget-remote | retention | run | list | restore
+       simple-panel backup setup | forget-remote | retention | limit | unlock | run | list | restore
        simple-panel serve [--listen unix:PATH|HOST:PORT] [--db PATH] [--agent-socket PATH] [--socket-group NAME]
        simple-panel agent [--socket PATH] [--user NAME]
        simple-panel version

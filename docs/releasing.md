@@ -73,7 +73,7 @@ export SP_SIGNING_KEY="$FPR"
 scripts/release.sh 1.0.0
 ```
 
-The script builds the commit that is checked out when it starts, in a clone of its own, so you can go on working meanwhile: later edits and commits are not part of the release. It refuses uncommitted changes, a version that is not higher than every published one, and a missing key. It warns when a key expires within a year, and when it finds no repository in `dist/repo/` and starts a new one: after the first release that means you have lost it, so stop and [get it back](#keeping-the-repository). It runs `make check`, builds the packages for amd64 and arm64 into `dist/release/1.0.0/` and adds them to the repository in `dist/repo/`. It replaces `dist/repo/` only when the new one is complete, signed and accepted by apt; the one it replaced stays in `dist/repo.previous/`. It refuses to sign with a key that the servers of the previous release would not accept, and prints the keys servers will trust: check that they are yours. It uploads nothing and creates no tag. While it runs, no other release and no upload can work with the same repository; if a script was killed, the next one says which lock to remove.
+The script builds the commit that is checked out when it starts, in a clone of its own, so you can go on working meanwhile: later edits and commits are not part of the release. It refuses uncommitted changes, a version that is not higher than every published one, and a missing key. It warns when a key expires within a year, and when it finds no repository in `dist/repo/` and starts a new one: after the first release that means you have lost it, so stop and [get it back](#keeping-the-repository). It runs `make check`, builds the packages for amd64 and arm64 into `dist/release/1.0.0/` and adds them to the repository in `dist/repo/`. It also builds the documentation. It replaces `dist/repo/` only when the new one is complete, signed and accepted by apt; the one it replaced stays in `dist/repo.previous/`. It refuses to sign with a key that the servers of the previous release would not accept, and prints the keys servers will trust: check that they are yours. It uploads nothing and creates no tag. While it runs, no other release and no upload can work with the same repository; if a script was killed, the next one says which lock to remove.
 
 `SP_REPO_URL` is built into `install.sh`, and every server keeps using it. Choose the domain for good. The script refuses another address than the one in `dist/repo/install.sh`, so that the address of a test repository, left in the shell, does not send new servers there. If the repository really moves, set `SP_MOVE_REPOSITORY=yes` once and keep the old address working.
 
@@ -93,12 +93,42 @@ If your host does not take rsync, upload the contents of `dist/repo/` by other m
 3. `dists/stable/InRelease`, `dists/stable/Release` and `dists/stable/Release.gpg`
 4. `install.sh` and `simple-panel-archive-keyring.asc`, last: after a [change of the signing key](#changing-the-key) the new installer only accepts the new key
 
-4. Check it on the test server, see below.
-5. Tag the commit and push the tag, as the script printed. Do not leave that for later: every page of the new version links to the documentation at this tag:
+4. Upload the documentation, see [The documentation](#the-documentation).
+5. Check the release on the test server, see below.
+6. Tag the commit and push the tag, as the script printed:
 
 ```sh
 git tag -a v1.0.0 -m "simple-panel 1.0.0"
 git push origin v1.0.0
+```
+
+### The documentation
+
+The files in `docs/` are shown by the panel itself, and by a site for everybody who has no panel yet or whose server is gone. `release.sh` builds this site for the version of the release into `dist/release/1.0.0/docs/`. It belongs next to the repository, and this uploads it. Look first here as well:
+
+```sh
+SP_DOCS_DIR=dist/release/1.0.0/docs scripts/upload-docs.sh --dry-run USER@HOST:WEBROOT
+SP_DOCS_DIR=dist/release/1.0.0/docs scripts/upload-docs.sh USER@HOST:WEBROOT
+```
+
+The script writes `index.html`, which leads to `docs/`, and makes `docs/` a copy of what was built. **Unlike `upload.sh`, it deletes what is in `docs/` and does not belong there,** so that no page stays that a new version does not have any more. It touches nothing else, so servers can go on reading the repository. Never put anything of your own into `docs/` on the web host. So that a wrong destination loses nothing, the script only goes to a place with the package repository, which has to be uploaded first, and only replaces a `docs/` that is empty or has the file `.simple-panel-docs`. Every documentation that `make docs` has built has this file.
+
+Without rsync, delete `docs/` on the web host, and then upload the contents of `dist/release/1.0.0/docs/`, also the hidden file.
+
+- **To correct a page without a release,** change it on top of the commit of the release, so that it does not describe what is not published yet. Then run `make docs VERSION=1.0.0` and `scripts/upload-docs.sh USER@HOST:WEBROOT`. The panel shows its own copy until the next release.
+- **A pre-release** has its documentation at the staging address, together with its packages. The public one is always about the newest release.
+- **After the release is withdrawn,** upload the documentation of the one before, from its own directory in `dist/release/`, until the next one is out.
+- **The address is part of the program:** `internal/docs.Site`, for pages that nobody has to sign in for. If the site moves, change it there, in `README.md` and in `packaging/simple-panel-backup.service`. A test compares them.
+
+### If GitHub Pages is the web host
+
+The web root is a branch then. Check it out into a directory of its own, give that directory to both scripts in place of `USER@HOST:WEBROOT`, and commit and push the result. The branch needs the empty file `.nojekyll` in its root, so that GitHub changes and leaves out nothing:
+
+```sh
+git worktree add ../pages gh-pages
+scripts/upload.sh ../pages
+SP_DOCS_DIR=dist/release/1.0.0/docs scripts/upload-docs.sh ../pages
+git -C ../pages status
 ```
 
 ### Keeping the repository
@@ -106,7 +136,7 @@ git push origin v1.0.0
 `dist/repo/` holds all versions published so far. git does not track it, so keep a copy. If it is lost, download it from the web host before the next release:
 
 ```sh
-rsync -a USER@HOST:WEBROOT/ dist/repo/
+rsync -a --exclude=/docs --exclude=/index.html USER@HOST:WEBROOT/ dist/repo/
 ```
 
 ## Checking on a test server
@@ -213,6 +243,8 @@ SP_SIGNING_KEY="$FPR" SP_EXTRA_KEYS="$NEW" scripts/release.sh 1.4.1
 SP_SIGNING_KEY="$NEW" scripts/release.sh 1.5.0
 ```
 
+5. Write the fingerprint of the new key into [Checking what you install](installation.md#checking-what-you-install), before the first release that is signed with it.
+
 A server that was off during step 2 and 3 refuses the new signature. Run `install.sh` on it again.
 
 ## If the key is lost or stolen
@@ -259,4 +291,6 @@ Tried in the automated tests (`make check`, `make vm-test RUN=TestInstallFromLoc
 
 Tried by hand with a temporary key in a temporary gpg directory: the gpg commands for listing, backing up, restoring, revoking (on a copy) and extending a key; that servers reject an index signed after the expiry of the key they hold, and keep a newer index when offered an older one; `upload.sh`, with its dry run, and the rsync command that downloads the repository, between local directories.
 
-**Not tried:** the interactive passphrase questions of gpg; uploading to a real web host, or with `upload.sh` over SSH; installing over HTTPS from a real domain; installing on an amd64 server; `git push` of a tag; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; publishing from staging to production; the manual downgrade and `apt-mark hold`.
+Tried in the automated tests with local directories: `upload-docs.sh`, with its dry run, next to a repository, before and after an upload of that.
+
+**Not tried:** uploading the documentation to a real web host; the interactive passphrase questions of gpg; uploading to a real web host, or with `upload.sh` over SSH; installing over HTTPS from a real domain; installing on an amd64 server; `git push` of a tag; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; publishing from staging to production; the manual downgrade and `apt-mark hold`.

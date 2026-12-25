@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/docs"
 )
 
 // fullPage is all that the panel can say without its database, and has nothing about this server
@@ -22,7 +24,7 @@ const fullPage = `<!doctype html>
 <pre>sudo simple-panel backup retention --days 7</pre>
 <p>This shows what needs the space:</p>
 <pre>sudo du -xh --max-depth=1 /var/www /var/backups /var/log /var/lib/mysql /var/lib | sort -h | tail -n 20</pre>
-<p>The panel starts by itself within a minute after that. More is in docs/backups.md, "The disk is full".</p>
+<p>The panel starts by itself within a minute after that. More about this is in <a href="` + docs.SiteDiskFull + `">the documentation</a>.</p>
 </html>
 `
 

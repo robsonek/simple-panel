@@ -524,7 +524,6 @@ func TestDownload(t *testing.T) {
 	}
 }
 
-// The cases of berth's TestKeyExpiry.
 func TestKeyExpiry(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	const day = int64(86400)

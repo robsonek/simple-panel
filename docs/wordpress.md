@@ -1,0 +1,69 @@
+# WordPress
+
+The panel prepares a site for WordPress, but does not install it. These are the steps from an empty site to one that works. Replace `example.com` with your domain.
+
+Point the DNS of the domain to the server first. The site then gets its certificate from Let's Encrypt by itself. Until then, browsers warn about the one that the server has made.
+
+If the site has another public directory than `public`, use that one in the commands.
+
+## From an empty site to WordPress
+
+1. **The site.** Open **Sites**, choose **Add site**, enter the domain and choose **WordPress**.
+
+2. **Your key.** On the tab **SSH** of the site, add your public SSH key. The page then shows the command with which you log in.
+
+3. **The database.** On the tab **Databases**, create one. Note its name, its user and the password, which is only shown once.
+
+4. **The files.** Log in with the command from the tab **SSH**. You are in the directory of the site. This downloads WordPress into its public directory:
+
+   ```sh
+   curl -sS https://wordpress.org/latest.tar.gz | tar xz --strip-components=1 -C public
+   ```
+
+   You can also copy the files into `public` over SFTP, for example those of a site that you move here.
+
+   **Do step 5 right after this.** Until then, anybody who opens the site can install it for himself and run his own programs in it, and there are robots that look for new domains to do just that. If you cannot go on at once, set a password on the tab **Access** before you copy the files. The same is true for the files of another site without its `wp-config.php`.
+
+5. **The installation.** Open `https://example.com/`. WordPress asks for the database: enter what you have noted, and leave `localhost` as the host. Plugins, themes and updates then work without FTP, because the files belong to the user of the site.
+
+6. **WP-Cron.** WordPress does what is due, such as posts for a later time, only when somebody opens a page. To have it done in time, put this line into `public/wp-config.php`, above the comment that says to stop editing:
+
+   ```php
+   define('DISABLE_WP_CRON', true);
+   ```
+
+   Then add a job on the tab **Cron** that runs every 5 minutes, with this command:
+
+   ```sh
+   cd public && php wp-cron.php
+   ```
+
+## Moving a site that exists
+
+1. Do steps 1 to 3 from above. If the site uses the same database name as before, you have to change less later.
+2. Export the database at the previous provider, for example with phpMyAdmin.
+3. Set a password on the tab **Access** before you copy anything.
+4. Copy the files into `public` over SFTP, all but `wp-config.php`. In a copy of that file, enter the name, the user and the password of the new database, with `localhost` as the host, and copy it last.
+5. Copy the export into the directory of the site, not into `public`. Log in over SSH, read it with the command below, and delete it. It asks for the password of the database:
+
+   ```sh
+   mariadb -u USER -p DATABASE < dump.sql
+   rm dump.sql
+   ```
+
+6. Look at the site, and then remove the password on the tab **Access**.
+
+To look at the site before you change the DNS, add its name to the `hosts` file of your computer, with the address of the new server.
+
+## Images and PDF files
+
+WordPress recommends the extension imagick, which is not installed, but works without it. To add it, open the page **PHP**, choose imagick beside your PHP version under **Extensions**, and choose **Add**. All sites with this version get it. Read there first what it means for a site that accepts uploads. It comes without Ghostscript: previews of PDF files are not made then, and pictures are not affected.
+
+## If something does not work
+
+- **WordPress asks for FTP data.** The files belong to another user than that of the site. Copy them with the login from the tab **SSH**, and not as the administrator of the server.
+- **An upload is too large.** The limit is **Largest upload (MB)** on the tab **PHP**.
+- **404 or 403 from nginx.** The public directory of the site is empty, or the files are in another one, for example in `public/wordpress`.
+- **No mail arrives.** The panel has no mail server. Use a plugin that sends over the SMTP server of your mail provider.
+- **A plugin wants to change `.htaccess`.** Such a file has no effect here. If the plugin offers directives for nginx, see [Directives for nginx](own-settings.md#directives-for-nginx).
+- Everything else is in the log, see [Logs](logs.md).

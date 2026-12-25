@@ -47,6 +47,7 @@ type page struct {
 	Session *auth.Session // nil hides the menu
 	SSH     api.SSHStatus // for a warning
 	NoSSH   string        // why SSH is not known, or ""
+	Help    string        // the place in the documentation about this page, or ""
 	Data    any
 }
 
@@ -57,10 +58,10 @@ var sharedTemplates = []string{"templates/layout.html", "templates/blocks.html",
 // pages has a template set per file in templates/, except the shared ones.
 type pages map[string]*template.Template
 
-func loadPages(static *staticFiles, docs documentation) pages {
+func loadPages(static *staticFiles) pages {
 	shared := template.Must(template.New("").Funcs(template.FuncMap{
 		"static":         static.url,
-		"docs":           docs.page,
+		"docs":           documentation().Address,
 		"menu":           func() any { return menu },
 		"current":        func(path, page, section string) bool { return path == page || strings.HasPrefix(path, section) },
 		"args":           args,
@@ -159,6 +160,7 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name
 	p := page{Title: title, Path: r.URL.Path, Session: visitOf(r).session, Data: data}
 	if p.Session != nil {
 		p.SSH, p.NoSSH = s.sshStatus(r.Context())
+		p.Help = help[name]
 	}
 	return s.execute(w, status, name, "layout", p)
 }

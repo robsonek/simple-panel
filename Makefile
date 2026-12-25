@@ -4,7 +4,7 @@ JOBS ?= 1
 BASE ?= clean
 ARCH ?= $(shell go env GOARCH)
 
-.PHONY: check fmt-check vet lint test race random vulncheck shellcheck verify-frontend deb vm-base vm-base-web vm-test vm-dev vm-dev-stop
+.PHONY: check fmt-check vet lint test race random vulncheck shellcheck verify-frontend deb docs vm-base vm-base-web vm-test vm-dev vm-dev-stop
 
 check: fmt-check vet lint test vulncheck shellcheck verify-frontend
 
@@ -59,6 +59,11 @@ verify-frontend:
 # release ships; OUT is the directory, by default dist.
 deb:
 	ARCH='$(ARCH)' VERSION='$(VERSION)' OUT='$(OUT)' KEYRING='$(KEYRING)' scripts/build-deb.sh
+
+# The documentation as a site, in dist/docs unless OUT is another directory. VERSION is what it says
+# that it is about, which only a release gives.
+docs:
+	go run ./internal/docs/site -version '$(VERSION)' -icon internal/web/static/icon.svg '$(or $(OUT),dist/docs)'
 
 vm-base:
 	test/vm/run.sh base

@@ -82,6 +82,7 @@ echo "after $1" >'`+c.dir+`/code'
 echo "and more" >>'`+c.dir+`/code'
 for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*) o=${arg#*=} ;; esac; done
 [ "$1" != deb ] || echo x >"$o/simple-panel_${v}_$a.deb"
+[ "$1" != docs ] || { mkdir "$o" && echo "$v" >"$o/index.html"; }
 `)
 	c.git("init", "-q")
 	c.git("add", "-A")
@@ -96,18 +97,18 @@ for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*)
 	}
 
 	out, err := c.run("release.sh", "1.2.0")
-	if err != nil {
+	if err != nil || !strings.Contains(out, "SP_DOCS_DIR="+filepath.Join(c.dir, "dist/release/1.2.0/docs")+" scripts/upload-docs.sh ") {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	seen, err := os.ReadFile(filepath.Join(c.bin, "seen"))
-	if want := strings.Repeat("the release\n", 3); err != nil || string(seen) != want {
-		t.Errorf("the check and the two builds saw %q, %v, want %q", seen, err, want)
+	if want := strings.Repeat("the release\n", 4); err != nil || string(seen) != want {
+		t.Errorf("the check and the three builds saw %q, %v, want %q", seen, err, want)
 	}
 	if !strings.Contains(out, `-m "simple-panel 1.2.0" `+string(head[:7])) {
 		t.Errorf("another commit than %s is to be tagged:\n%s", head[:7], out)
 	}
-	if files := c.files("dist"); files["/dist/repo/dists/stable/InRelease"] == "" || files["/dist/release/1.2.0/simple-panel_1.2.0_arm64.deb"] == "" {
-		t.Errorf("the repository or a package is not where it belongs: %v", slices.Sorted(maps.Keys(files)))
+	if files := c.files("dist"); files["/dist/repo/dists/stable/InRelease"] == "" || files["/dist/release/1.2.0/simple-panel_1.2.0_arm64.deb"] == "" || files["/dist/release/1.2.0/docs/index.html"] != "1.2.0\n" {
+		t.Errorf("the repository, a package or the documentation is not where it belongs: %v", slices.Sorted(maps.Keys(files)))
 	}
 
 	// Only one release at a time: the next one compares its version with what is there.

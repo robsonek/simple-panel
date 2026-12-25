@@ -1,0 +1,62 @@
+# Settings of your own
+
+Some settings are not in the panel. You can make them on the server, in files that the panel leaves alone.
+
+## Directives for nginx
+
+They belong in `/etc/nginx/simple-panel.d/DOMAIN/*.conf`. The panel includes these files in the site and never changes them. The directory does not exist until you make it:
+
+```sh
+sudo mkdir -p /etc/nginx/simple-panel.d/example.com
+sudo nano /etc/nginx/simple-panel.d/example.com/own.conf
+sudo simple-panel nginx reload
+```
+
+The last command tests everything that nginx uses on this server, and reloads it only if that is right. A plain `sudo nginx -t` looks at another file, which this server does not use, and says nothing about yours.
+
+This example works for every kind of site. It keeps other sites from showing yours within their pages:
+
+```nginx
+add_header Content-Security-Policy "frame-ancestors 'self'" always;
+```
+
+And this one redirects a whole directory:
+
+```nginx
+location ^~ /old-shop/ {
+    return 301 https://shop.example.com$request_uri;
+}
+```
+
+Be careful with `location`. What you write there takes the place of what the panel has for these paths: without a `proxy_pass` of your own, a reverse proxy does not pass them on, and a PHP site does not send them to `index.php`. The test does not find that, so look at the site afterwards.
+
+The files are within the `server` block of the site, so a `server` block of your own is not possible there. A site that is disabled does not use them.
+
+Backups have these files, but no command brings them back, see [After a recovery](recovery.md#after-a-recovery).
+
+## Files that the panel writes
+
+Do not change those, such as the ones in `/etc/simple-panel/nginx`. An update of the panel leaves such a change alone, and the panel shows it to you. But whatever you save for the site in the panel writes its files again, and then your change is lost. Most of them say at their beginning that simple-panel manages them.
+
+## How long wrong passwords block an address
+
+An address is blocked for an hour after five wrong passwords within ten minutes. This file changes that:
+
+```sh
+sudo nano /etc/fail2ban/jail.local
+```
+
+For example, to block for a day whoever guesses passwords of SSH:
+
+```ini
+[sshd]
+bantime = 1d
+```
+
+Then restart fail2ban on the page **Server** under **Services**.
+
+## Programs of your own
+
+You can install other packages with `apt`, and run services of your own. Give each service a system user of its own, and let it listen at `127.0.0.1` if visitors reach it through a [reverse proxy](sites.md#a-reverse-proxy). Do not give it a user with a number from 20000 to 29999: these are for sites, and cannot open ports.
+
+Do not install another web server, another database or another panel.
