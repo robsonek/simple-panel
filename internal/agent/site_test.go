@@ -185,6 +185,8 @@ func TestApplyCreatesASite(t *testing.T) {
 		"/usr/bin/systemctl stop sp-fpm-" + user + ".service sp-fpm-" + user + ".socket",
 		"/usr/bin/systemctl enable sp-fpm-" + user + ".service",
 		"/usr/bin/systemctl restart sp-fpm-" + user + ".service",
+		"/usr/bin/systemctl enable sp-reload-" + user + ".socket",
+		"/usr/bin/systemctl restart sp-reload-" + user + ".socket",
 		"/usr/bin/systemctl reload-or-restart nginx.service",
 	}
 	if got := s.lines(); !slices.Equal(got, want) {
@@ -220,7 +222,7 @@ func TestWhatRestartsAndReloads(t *testing.T) {
 	s := newServer(t)
 	spec := phpSite(t, "a.test")
 	s.apply(spec)
-	unit := "sp-fpm-" + spec.User.String()
+	unit, reload := "sp-fpm-"+spec.User.String(), "sp-reload-"+spec.User.String()+".socket"
 
 	step := func(name string, change func(), want ...string) {
 		t.Helper()
@@ -259,12 +261,13 @@ func TestWhatRestartsAndReloads(t *testing.T) {
 		}
 	}, reloadNginx)
 	step("disabled", func() { spec.Enabled = false }, reloadNginx,
-		"stop "+unit+".socket "+unit+".service", "disable "+unit+".service", "daemon-reload")
+		"stop "+reload, "disable "+reload, "stop "+unit+".socket "+unit+".service", "disable "+unit+".service", "daemon-reload")
 	step("still disabled", func() {})
 	step("enabled", func() { spec.Enabled = true }, "daemon-reload", "stop "+unit+".service "+unit+".socket",
-		"enable "+unit+".service", "restart "+unit+".service", reloadNginx)
+		"enable "+unit+".service", "restart "+unit+".service", "enable "+reload, "restart "+reload, reloadNginx)
+	step("the site cannot reload its PHP", func() { delete(s.running, reload) }, "restart "+reload)
 	step("static", func() { spec.Kind, spec.PHP = api.KindStatic, nil }, reloadNginx,
-		"stop "+unit+".socket "+unit+".service", "disable "+unit+".service", "daemon-reload")
+		"stop "+reload, "disable "+reload, "stop "+unit+".socket "+unit+".service", "disable "+unit+".service", "daemon-reload")
 }
 
 func TestRejectedConfigurationIsRolledBack(t *testing.T) {

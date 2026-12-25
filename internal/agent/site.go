@@ -256,9 +256,13 @@ func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse) ([]file, 
 		return nil, err
 	}
 	files := []file{record}
-	if runsPHP(spec) {
-		pool, service, socket := fpmFiles(spec, gid)
-		files = append(files, pool, sliceFile(spec.Domain, spec.User.String()), socket, service)
+	if spec.PHP != nil {
+		reloadSocket, reloadService, command := reloadFiles(spec)
+		if runsPHP(spec) {
+			pool, service, socket := fpmFiles(spec, gid)
+			files = append(files, pool, sliceFile(spec.Domain, spec.User.String()), socket, service, reloadService, reloadSocket)
+		}
+		files = append(files, command)
 	}
 	if auth := spec.Access.BasicAuth; auth != nil {
 		files = append(files, passwordFile(spec.Domain, *auth, webGID))
@@ -425,6 +429,9 @@ func (a *Agent) ensureSiteDirs(spec api.SiteSpec, uid int) error {
 	if spec.PHP == nil {
 		return nil
 	}
+	if err := a.ensureSiteBin(spec.User.String(), uid); err != nil {
+		return err
+	}
 	path := phpLog(spec.Domain)
 	if ok, err := a.exists(path); err != nil {
 		return err
@@ -503,7 +510,10 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 
 	user := spec.User.String()
 	php := runsPHP(spec)
-	changes := fpmChanges{pool: c.changed(poolPath(user)), service: c.changed(servicePath(user), slicePath(user)), socket: c.changed(socketPath(user))}
+	changes := fpmChanges{
+		pool: c.changed(poolPath(user)), service: c.changed(servicePath(user), slicePath(user)), socket: c.changed(socketPath(user)),
+		reload: c.changed(reloadServicePath(user)), reloadSocket: c.changed(reloadSocketPath(user)),
+	}
 	startPHP := func() error {
 		if !php {
 			return nil
@@ -516,14 +526,20 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		if err != nil && !errors.As(err, &reported) {
 			err = rpc.Failed("cannot set up the PHP-FPM service", err)
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		if err := a.startReload(ctx, user, changes.reloadSocket); err != nil {
+			return rpc.Failed("cannot set up the socket with which the site reloads its PHP", err)
+		}
+		return nil
 	}
 
-	hadFPM, err := a.exists(servicePath(user))
+	had, err := a.phpUnitsOf(user)
 	if err != nil {
 		return err
 	}
-	if !c.pending() && (php || !hadFPM) {
+	if !c.pending() && (php || !had.fpm) {
 		if err := startPHP(); err != nil {
 			return err
 		}
@@ -563,7 +579,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 			return err
 		}
 		openToAll := hasPassword && spec.Access.BasicAuth == nil
-		stopPHP := !php && (hadFPM || c.interrupted)
+		stopPHP := !php && (had.fpm || c.interrupted)
 		if stopPHP {
 			p("Stopping PHP")
 		}
@@ -589,13 +605,13 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		return nil
 	}, func(ctx context.Context, restore func() error) error {
 		var err error
-		switch {
-		case !started:
+		if started {
+			err = a.undoPHP(ctx, user, uid, had, changes, restore)
+		} else {
 			err = restore()
-		case !hadFPM:
-			err = errors.Join(a.removeFPM(ctx, user), restore())
-		default:
-			err = errors.Join(restore(), a.undoFPM(ctx, user, uid, fpmChanges{true, true, changes.socket}))
+			if php && had.fpm && changes.pool {
+				a.reloadPrevious(ctx, user, uid)
+			}
 		}
 		if c.changed(vhostPath(spec.Domain), certificate.path) {
 			// nginx may have read the new files in spite of the failure, also without the
@@ -604,6 +620,31 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		}
 		return err
 	})
+}
+
+// phpUnits says which units a site has, apart from what it should have.
+type phpUnits struct{ fpm, reload bool }
+
+func (a *Agent) phpUnitsOf(user string) (had phpUnits, err error) {
+	if had.fpm, err = a.exists(servicePath(user)); err != nil {
+		return had, err
+	}
+	had.reload, err = a.exists(reloadSocketPath(user))
+	return had, err
+}
+
+// undoPHP puts the previous files of a site back with restore, after its PHP may have been started
+// with the new ones, and has PHP use them. had is what there was before the change.
+func (a *Agent) undoPHP(ctx context.Context, user string, uid int, had phpUnits, changed fpmChanges, restore func() error) error {
+	if !had.fpm {
+		return errors.Join(a.removeFPM(ctx, user), restore())
+	}
+	var err error
+	if !had.reload {
+		err = a.removeReload(ctx, user)
+	}
+	return errors.Join(err, restore(), a.undoFPM(ctx, user, uid, fpmChanges{pool: true, service: changed.service, socket: changed.socket, reload: true}),
+		a.startReload(ctx, user, changed.reloadSocket))
 }
 
 // siteStatus implements api.OpSiteStatus.
@@ -929,6 +970,9 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		// Between its end and that second only the socket is there.
 		case !socket.running() || !unit.enabled:
 			add(service+" is not running", nil)
+		}
+		if err := add(a.reloadProblem(ctx, user)); err != nil {
+			return nil, err
 		}
 	} else if ok, err := a.exists(servicePath(user)); err != nil {
 		return nil, err

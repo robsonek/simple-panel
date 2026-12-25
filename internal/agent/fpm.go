@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	_ "embed" // for the command of the sites
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,6 +23,19 @@ func fpmSocket(user string) string   { return "/run/" + fpmUnit(user) + "/fpm.so
 func poolPath(user string) string    { return filepath.Join(fpmDir, user+".conf") }
 func servicePath(user string) string { return filepath.Join(unitDir, fpmUnit(user)+".service") }
 func socketPath(user string) string  { return filepath.Join(unitDir, fpmUnit(user)+".socket") }
+
+// The site has its PHP reloaded with the command site-reload, which connects to the socket of
+// systemd below. That starts the service, which does one fixed thing.
+func reloadUnit(user string) string       { return "sp-reload-" + user }
+func reloadSocket(user string) string     { return api.ReloadSocket(user) }
+func reloadSocketPath(user string) string { return filepath.Join(unitDir, reloadUnit(user)+".socket") }
+func reloadServicePath(user string) string {
+	return filepath.Join(unitDir, reloadUnit(user)+"@.service")
+}
+func reloadCommandPath(user string) string { return filepath.Join(siteBin(user), "site-reload") }
+
+//go:embed templates/site-reload.sh
+var siteReloadScript []byte
 
 // sliceName is the slice of everything that runs as the user of a site.
 func sliceName(user string) string { return "sp-site-" + user + ".slice" }
@@ -71,6 +85,33 @@ func fpmFiles(spec api.SiteSpec, gid int) (pool, service, socket file) {
 		file{path: socketPath(user), data: render("fpm.socket", data), mode: 0o644}
 }
 
+type reloadData struct {
+	Domain                             ident.Domain
+	User, Unit, Socket, Slice, PHPUnit string
+	Program, Pool                      string
+	Marker                             string // of a change of the site
+}
+
+// reloadFiles are the units behind site-reload, for a site whose PHP runs, and the command itself,
+// for every site with PHP.
+func reloadFiles(spec api.SiteSpec) (socket, service, command file) {
+	user := spec.User.String()
+	data := reloadData{
+		Domain:  spec.Domain,
+		User:    user,
+		Unit:    reloadUnit(user),
+		Socket:  reloadSocket(user),
+		Slice:   sliceName(user),
+		PHPUnit: fpmUnit(user),
+		Program: fpmProgram(spec.PHP.Version),
+		Pool:    poolPath(user),
+		Marker:  markerPath(spec.Domain.String()),
+	}
+	return file{path: reloadSocketPath(user), data: render("reload.socket", data), mode: 0o644},
+		file{path: reloadServicePath(user), data: render("reload.service", data), mode: 0o644},
+		file{path: reloadCommandPath(user), data: siteReloadScript, mode: 0o755}
+}
+
 // poolTestTimeout is needed because the site user can stop the test with a
 // signal. Replaced by tests.
 var poolTestTimeout = time.Minute
@@ -101,12 +142,15 @@ func (a *Agent) runPoolTest(ctx context.Context, version ident.PHPVersion, user 
 }
 
 // fpmChanges says which files of a PHP site changed since its services read them.
-type fpmChanges struct{ pool, service, socket bool }
+type fpmChanges struct {
+	pool, service, socket bool
+	reload, reloadSocket  bool // the units of site-reload
+}
 
 // startFPM makes the PHP-FPM service of a site run with its present files.
 func (a *Agent) startFPM(ctx context.Context, user string, changed fpmChanges) error {
 	service, socket := fpmUnit(user)+".service", fpmUnit(user)+".socket"
-	if changed.service || changed.socket {
+	if changed.service || changed.socket || changed.reload || changed.reloadSocket {
 		if err := a.systemctl(ctx, "daemon-reload"); err != nil {
 			return err
 		}
@@ -152,6 +196,80 @@ func (a *Agent) undoFPM(ctx context.Context, user string, uid int, changed fpmCh
 		}
 	}
 	return a.startFPM(ctx, user, changed)
+}
+
+// reloadPrevious has PHP read its previous files again after a change that was refused before PHP was
+// told about it. site-reload does nothing during a change, but after a reload right before that, PHP
+// waits for its requests and may only then have read the new files. If it has ended because of
+// them, systemd starts it again. Nothing here makes the change an unfinished one: a site can bring
+// all of it about, and what it has then is its own doing.
+func (a *Agent) reloadPrevious(ctx context.Context, user string, uid int) {
+	unit, err := a.unitState(ctx, fpmUnit(user)+".service")
+	if err == nil && !unit.running() {
+		return
+	}
+	if err == nil {
+		err = a.testPresentPool(ctx, user, uid)
+	}
+	if err == nil {
+		err = a.systemctl(ctx, "reload", fpmUnit(user)+".service")
+	}
+	if err != nil {
+		slog.Warn("PHP of a site was not reloaded after a change that was refused", "user", user, "error", err)
+	}
+}
+
+// startReload has systemd listen for site-reload. startFPM comes first, which has systemd read
+// the units.
+func (a *Agent) startReload(ctx context.Context, user string, changed bool) error {
+	// Somebody can have deleted it, which nobody repairs without being asked, see gently.
+	if ok, err := a.exists(reloadSocketPath(user)); err != nil || !ok {
+		return err
+	}
+	socket := reloadUnit(user) + ".socket"
+	unit, err := a.unitState(ctx, socket)
+	if err != nil {
+		return err
+	}
+	if !unit.enabled {
+		if err := a.systemctl(ctx, "enable", socket); err != nil {
+			return err
+		}
+	}
+	if changed || !unit.running() {
+		return a.systemctl(ctx, "restart", socket)
+	}
+	return nil
+}
+
+// reloadProblem says why site-reload does not work, or returns "". That a file is missing is said
+// elsewhere.
+func (a *Agent) reloadProblem(ctx context.Context, user string) (string, error) {
+	if ok, err := a.exists(reloadSocketPath(user)); err != nil || !ok {
+		return "", err
+	}
+	socket := reloadUnit(user) + ".socket"
+	unit, err := a.unitState(ctx, socket)
+	if err != nil || unit.running() && unit.enabled {
+		return "", err
+	}
+	return socket + " is not running, so the site cannot reload its PHP", nil
+}
+
+// removeReload turns site-reload off and removes its units. The caller has systemd notice that.
+func (a *Agent) removeReload(ctx context.Context, user string) error {
+	ok, err := a.exists(reloadSocketPath(user))
+	if err != nil {
+		return err
+	}
+	if ok {
+		for _, verb := range []string{"stop", "disable"} {
+			if err := a.systemctl(ctx, verb, reloadUnit(user)+".socket"); err != nil {
+				return err
+			}
+		}
+	}
+	return errors.Join(a.remove(reloadServicePath(user)), a.remove(reloadSocketPath(user)))
 }
 
 // testPresentPool tests the pool of a user with the version of PHP that his unit names.
@@ -266,6 +384,9 @@ func (a *Agent) maskDefaultFPM(ctx context.Context, version ident.PHPVersion) er
 // its files. The one of the service goes last, because configure takes it as the
 // sign that there is something to remove.
 func (a *Agent) removeFPM(ctx context.Context, user string) error {
+	if err := a.removeReload(ctx, user); err != nil {
+		return err
+	}
 	service, socket := fpmUnit(user)+".service", fpmUnit(user)+".socket"
 	var units []string // the service last, because the socket could start it again
 	for _, unit := range []string{socket, service} {

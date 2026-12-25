@@ -37,7 +37,7 @@ const (
 
 // ownFiles are the places of files that come from templates. Records, keys, passwords and
 // certificates are not among them: they are data, and nobody may change them by hand.
-var ownFiles = []string{nginxDir + "/", fpmDir + "/", unitDir + "/", crontabDir + "/", kernelConf, "/etc/fail2ban/", rotationPath, renewalHook, "/etc/mysql/", cronScript, apt.AutomaticConf}
+var ownFiles = []string{nginxDir + "/", fpmDir + "/", unitDir + "/", crontabDir + "/", kernelConf, "/etc/fail2ban/", rotationPath, renewalHook, "/etc/mysql/", cronScript, api.SiteBinDir + "/", apt.AutomaticConf}
 
 func fromTemplate(path string) bool {
 	return slices.ContainsFunc(ownFiles, func(place string) bool {

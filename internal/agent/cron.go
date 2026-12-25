@@ -164,17 +164,29 @@ func (a *Agent) loadCronJobs(user string) ([]api.CronJob, error) {
 // ensureSitePHP keeps the directory whose php is that of the site, and removes it
 // for a site without PHP.
 func (a *Agent) ensureSitePHP(spec api.SiteSpec, uid int) error {
-	dir := siteBin(spec.User.String())
+	user := spec.User.String()
 	if spec.PHP == nil {
-		return os.RemoveAll(a.at(dir))
+		return a.removeSiteBin(user)
 	}
+	if err := a.ensureSiteBin(user, uid); err != nil {
+		return err
+	}
+	return a.ensureLink(filepath.Join(siteBin(user), "php"), phpProgram(spec.PHP.Version))
+}
+
+// ensureSiteBin creates the directory for the commands of a site with PHP.
+func (a *Agent) ensureSiteBin(user string, uid int) error {
 	if err := a.ensureDir(api.SiteBinDir, 0o711, 0, 0); err != nil {
 		return err
 	}
-	if err := a.ensureDir(dir, 0o750, 0, uid); err != nil {
+	return a.ensureDir(siteBin(user), 0o750, 0, uid)
+}
+
+func (a *Agent) removeSiteBin(user string) error {
+	if err := a.remove(reloadCommandPath(user)); err != nil { // with its record
 		return err
 	}
-	return a.ensureLink(filepath.Join(dir, "php"), phpProgram(spec.PHP.Version))
+	return os.RemoveAll(a.at(siteBin(user)))
 }
 
 // ensureLink makes path a link to target. Renaming replaces an earlier one in one
@@ -438,7 +450,7 @@ func (a *Agent) removeCron(ctx context.Context, domain ident.Domain) error {
 	if err := a.systemctl(ctx, "daemon-reload"); err != nil {
 		return err
 	}
-	return os.RemoveAll(a.at(siteBin(user)))
+	return a.removeSiteBin(user)
 }
 
 // cronDrift adds how the jobs and the php of a site differ from what they should

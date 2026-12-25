@@ -48,7 +48,7 @@ const (
 	CronDir = "/etc/simple-panel/cron"
 
 	// SiteBinDir holds a directory per user that is first in the PATH of its
-	// jobs. Only root can change it.
+	// jobs and SSH sessions. Only root can change it.
 	SiteBinDir = "/etc/simple-panel/bin"
 
 	// CronResultDir is where the results of jobs are, below the directory of the

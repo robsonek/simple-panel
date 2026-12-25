@@ -446,7 +446,9 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 		case "start", "restart", "reload-or-restart":
 			delete(s.states, unit)
 			s.running[unit] = true
-			s.running[strings.TrimSuffix(unit, ".service")+".socket"] = true
+			if name, ok := strings.CutSuffix(unit, ".service"); ok {
+				s.running[name+".socket"] = true
+			}
 		case "stop":
 			delete(s.states, unit)
 			delete(s.running, unit)
