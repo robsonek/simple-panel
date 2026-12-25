@@ -297,13 +297,13 @@ func TestRestoreABackup(t *testing.T) {
 		status                            int
 		want                              string
 	}{
-		{"no code", "local " + snapID, "both", p.version(), "", 200, "replaces all files in /var/www/a.example and the content of its databases"},
-		{"what somebody has changed", "local " + snapID, "both", p.version(), "", 200, "what somebody has changed by hand in the files of its configuration is replaced"},
-		{"what stays with files", "local " + snapID, "files", p.version(), "", 200, "SSH keys stay as they are, and so does what somebody has changed by hand in the files of its configuration"},
-		{"what stays with databases", "local " + snapID, "databases", p.version(), "", 200, "SSH keys stay as they are, and so does what somebody has changed by hand in the files of its configuration"},
-		{"what is lost meanwhile", "local " + snapID, "both", p.version(), "", 200, "it is neither in the backup nor in the restored site. For a large site that can be an hour. If that matters, disable the site"},
-		{"files", "local " + snapID, "files", p.version(), "", 200, "Its databases stay as they are, but get the passwords"},
-		{"databases", "local " + snapID, "databases", p.version(), "", 200, "Its files stay as they are"},
+		{"no code", "local " + snapID, "both", p.version(), "", 200, "Replaced: all files in /var/www/a.example, and the content of its databases, also of one that was deleted"},
+		{"what somebody has changed", "local " + snapID, "both", p.version(), "", 200, "Changes by hand to the files of its configuration go as well"},
+		{"what stays with files", "local " + snapID, "files", p.version(), "", 200, "Stays: its settings, cron jobs, SSH keys and databases."},
+		{"what stays with databases", "local " + snapID, "databases", p.version(), "", 200, "Stays: its files, settings, cron jobs and SSH keys, and a database that is not in the backup. "},
+		{"what is lost meanwhile", "local " + snapID, "both", p.version(), "", 200, "Can be lost: what changes there while this runs, such as a new order. That can take an hour for a large site. If it matters, disable the site"},
+		{"files", "local " + snapID, "files", p.version(), "", 200, "the databases get the passwords that they had then"},
+		{"databases", "local " + snapID, "databases", p.version(), "", 200, "Replaced: the content of its databases, also of one that was deleted since then. Stays: its files, settings"},
 		{"wrong code", "local " + snapID, "both", p.version(), "000000", 422, "Wrong code"},
 		{"another backup", "local " + strings.Repeat("b", 64), "both", p.version(), unused, 422, "This backup does not exist any more"},
 		{"another place", "remote " + snapID, "both", p.version(), unused, 422, "This backup does not exist any more"},
@@ -317,6 +317,16 @@ func TestRestoreABackup(t *testing.T) {
 	}
 	if question := p.post(path+"/restore", "version", p.version(), "backup", "local "+snapID, "what", "both"); !strings.Contains(question.body, `class="btn btn-danger">Restore the site`) {
 		t.Errorf("the button of a restore does not look like the one before: %s", question.body)
+	}
+	question := p.post(path+"/restore", "version", p.version(), "backup", "local "+snapID, "what", "both")
+	points := 0
+	for n := range question.nodes() {
+		if n.Data == "li" && n.Parent != nil && attr(n.Parent, "class") == "question" {
+			points++
+		}
+	}
+	if words := len(strings.Fields(restoreQuestion(site, api.BackupRestore{Files: true, Databases: true}, describeBackup(p.list.Snapshots[0])))); points != 4 || words > 135 {
+		t.Errorf("nobody reads %d points with %d words", points, words)
 	}
 	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
 		t.Errorf("the code is used up: %v", err)

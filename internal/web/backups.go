@@ -382,28 +382,34 @@ func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (descrip
 	if problem != "" {
 		return "", false, s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, "", problem)
 	}
-	name, dir := site.Spec.Domain.String(), path.Join(api.WebDir, site.Spec.Domain.String())
-	from := "those of the backup from " + backup.label()
+	return restoreQuestion(site, req, backup), true, nil
+}
+
+// restoreQuestion says in a few points what a restore does. docs/backups.md has the rest.
+func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup) string {
+	const databases = "the content of its databases, also of one that was deleted since then"
+	files := "all files in " + path.Join(api.WebDir, site.Spec.Domain.String())
+	replaced, stays := files+", and "+databases, ""
 	switch {
 	case req.Files && req.Databases:
-		description = fmt.Sprintf("For %s, this replaces all files in %s and the content of its databases with %s.", name, dir, from)
+		replaced += ". Changes by hand to the files of its configuration go as well"
+		stays = "its settings, cron jobs and SSH keys, and a database that is not in the backup"
 	case req.Files:
-		description = fmt.Sprintf("For %s, this replaces all files in %s with %s. Its databases stay as they are, but get the passwords that they had then, because the configuration in the files has those.", name, dir, from)
+		replaced = files
+		stays = "its settings, cron jobs, SSH keys and databases. But the databases get the passwords that they had then, because the files have those"
 	default:
-		description = fmt.Sprintf("For %s, this replaces the content of its databases with %s. Its files stay as they are.", name, from)
+		replaced = databases
+		stays = "its files, settings, cron jobs and SSH keys, and a database that is not in the backup"
 	}
-	if req.Databases {
-		description += " A database that was deleted since then comes back, and one that is not in the backup stays as it is."
+	points := []string{
+		"This restores " + site.Spec.Domain.String() + " from the backup of " + backup.label() + ". The site is off for a moment at the end.",
+		"- Replaced: " + replaced + ".",
+		"- Stays: " + stays + ".",
 	}
-	description += " Whatever else was added or changed there since then goes. A backup of the present state is made first, and if that fails, nothing is restored. The site is off for a moment at the end."
 	if site.Spec.Enabled {
-		description += " Until then it goes on working, and what is changed in what this replaces after that backup has begun, such as a new order, is lost: it is neither in the backup nor in the restored site. For a large site that can be an hour. If that matters, disable the site under Settings first, and enable it again afterwards. Then nobody can change anything any more, except over SSH."
+		points = append(points, "- Can be lost: what changes there while this runs, such as a new order. That can take an hour for a large site. If it matters, disable the site under Settings first, and enable it again afterwards.")
 	}
-	description += " Its settings, cron jobs and SSH keys stay as they are"
-	if req.Files && req.Databases {
-		return description + ", but what somebody has changed by hand in the files of its configuration is replaced, as if you applied the site again.", true, nil
-	}
-	return description + ", and so does what somebody has changed by hand in the files of its configuration.", true, nil
+	return strings.Join(append(points, "- Way back: a backup of the present state, which is made first. If that fails, nothing is restored."), "\n")
 }
 
 // restoreBackup runs after prepareRestore and with a valid code.

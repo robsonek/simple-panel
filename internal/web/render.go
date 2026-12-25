@@ -84,7 +84,7 @@ func loadPages(static *staticFiles) pages {
 		"codeHint":       func() string { return codeHint },
 		"backField":      func() string { return backField },
 		"readField":      func() string { return readField },
-		"lines":          func(text string) []string { return strings.FieldsFunc(text, func(r rune) bool { return r == '\n' }) },
+		"question":       questionParts,
 	}).ParseFS(files, sharedTemplates...))
 
 	all := pages{}

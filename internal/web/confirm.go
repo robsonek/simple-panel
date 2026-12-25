@@ -79,6 +79,34 @@ func (s *server) confirm(w http.ResponseWriter, r *http.Request, rt route) (conf
 	}{r.URL.RequestURI(), description, message, back, questionID(description), r.PostForm, destroys})
 }
 
+// questionPart is a paragraph of a question, or a list.
+type questionPart struct {
+	Text   string
+	Points []questionPoint
+}
+
+type questionPoint struct{ Title, Text string }
+
+// questionParts splits a question into its lines. Those that begin with "- " and a title are the
+// points of a list: "- Stays: its settings."
+func questionParts(description string) []questionPart {
+	var parts []questionPart
+	for line := range strings.FieldsFuncSeq(description, func(r rune) bool { return r == '\n' }) {
+		point, isPoint := strings.CutPrefix(line, "- ")
+		title, text, titled := strings.Cut(point, ": ")
+		if !isPoint || !titled {
+			parts = append(parts, questionPart{Text: line})
+			continue
+		}
+		if len(parts) == 0 || parts[len(parts)-1].Points == nil {
+			parts = append(parts, questionPart{})
+		}
+		last := &parts[len(parts)-1]
+		last.Points = append(last.Points, questionPoint{title, text})
+	}
+	return parts
+}
+
 // questionID tells a question from any other one. The text itself can be too long to be sent
 // back together with the form that it is about.
 func questionID(description string) string {
