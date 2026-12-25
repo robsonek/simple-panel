@@ -206,6 +206,12 @@ func addFrame(doc *html.Node, hidden bool) error {
 	if hidden {
 		meta += `<meta name="robots" content="noindex">`
 	}
+	// The way out. The dashboard is in the menu, so the name of the panel can lead to the home page.
+	brand := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.A && attr(n, "class") == "brand" })
+	if brand == nil {
+		return errors.New("the page has no name of the panel")
+	}
+	set(brand, "href", homePage)
 	return errors.Join(
 		// The policy only counts for what comes after it.
 		insert(head, title, meta),

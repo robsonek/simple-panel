@@ -208,6 +208,9 @@ func TestNothingComesFromElsewhere(t *testing.T) {
 				t.Errorf("%s: there is no %s", name, address)
 			}
 		}
+		if !strings.Contains(string(all[name]), `<a class="brand" href="`+homePage+`"`) {
+			t.Errorf("%s: the name of the panel does not lead to the home page", name)
+		}
 		noindex := strings.Contains(string(all[name]), `<meta name="robots" content="noindex"`)
 		if noindex != (name != "index.html") {
 			t.Errorf("%s: hidden from search engines: %t", name, noindex)
