@@ -24,7 +24,7 @@
   <div class="card-body">
     <h2 id="extensions-title">Extensions</h2>
     <p>Each version has what WordPress and Laravel need. What PHP always has, such as JSON, OpenSSL and PDO, is not in this list.</p>
-    <dl class="facts">
+    <dl class="facts mb-3">
       {{range .Installed}}<div><dt>PHP {{.Version}}</dt><dd>{{with .Extensions}}{{join .}}{{else}}Not known{{end}}</dd></div>
       {{end -}}
     </dl>

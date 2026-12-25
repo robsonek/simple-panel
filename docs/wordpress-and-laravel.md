@@ -6,7 +6,7 @@ Point the DNS of the domain to the server first. The site then gets its certific
 
 ## WordPress
 
-1. **The site.** Open **Sites**, choose **Add a site**, enter the domain and choose **WordPress**.
+1. **The site.** Open **Sites**, choose **Add site**, enter the domain and choose **WordPress**.
 
 2. **Your key.** On the tab **SSH** of the site, add your public SSH key. The page then shows the command with which you log in.
 
@@ -40,7 +40,7 @@ If the site was made with another public directory than `public`, use that one i
 
 ## Laravel
 
-1. **The site.** Open **Sites**, choose **Add a site**, enter the domain and choose **Laravel**. Leave the public directory at `current/public`: the project goes into the directory `current`, and visitors see only what is in its `public`.
+1. **The site.** Open **Sites**, choose **Add site**, enter the domain and choose **Laravel**. Leave the public directory at `current/public`: the project goes into the directory `current`, and visitors see only what is in its `public`.
 
 2. **Your key.** On the tab **SSH** of the site, add your public SSH key. The page then shows the command with which you log in.
 
