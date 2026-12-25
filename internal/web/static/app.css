@@ -574,6 +574,11 @@ fieldset + fieldset:not([hidden]) {
 	margin: 0;
 }
 
+/* Warnings that are all there is in a card. */
+.card-body > div:last-child > .alert:last-child {
+	margin-bottom: 0;
+}
+
 .advice-commands {
 	margin: 0.75rem 0 0;
 	border: 1px solid var(--tblr-border-color);

@@ -4,7 +4,7 @@ The server looks after itself for the most part. What needs you is on the **Dash
 
 ## The dashboard
 
-If something is wrong, the **Dashboard** has it at the top, and it goes away once it is solved. "Everything that the panel checks is in order" means that nothing needs you. Below that are the load, the memory and the disk of the server, the last backup, pending updates and the last jobs.
+If something is wrong, the **Dashboard** has it at the top, and it goes away once it is solved. "Everything that the panel checks is in order" means that nothing needs you. If it says "Nothing needs you right now" instead, there are [recommendations](#recommendations) that can wait. Below that are the load, the memory and the disk of the server, the last backup, pending updates and the last jobs.
 
 Look at it once a week, for example. The panel sends no messages.
 
@@ -29,6 +29,45 @@ SSH and the firewall are not in the list, because a mistake with them would lock
 Some updates only take effect after a restart of the server. The dashboard says when that is so. Open the page **Server**, choose **Restart the server** and enter a code. For a minute or two, neither the sites nor the panel can be reached.
 
 The panel can do that only once the server has run for 15 minutes, so that there is always time to log in over SSH. On the server, `sudo systemctl reboot` works at any time.
+
+## Recommendations
+
+Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page **Server** says so under **Recommendations**, with what it leads to and the commands that correct it. The panel does not change these settings by itself.
+
+1. Choose **Copy the commands**.
+2. Log in to the server over SSH as its administrator, and paste them.
+3. Load the page again. The recommendation is gone once the setting is right.
+
+Nothing breaks if you run the commands twice.
+
+| Recommendation | When it is there | What the commands do |
+|---|---|---|
+| The clock is not synchronized | Nothing sets the clock by the time of the internet. | They turn that on. It takes up to a minute. |
+| There is no swap | The server has nothing to help out when the memory is full. | They make the file `/swapfile` with 2 GB, which is also used after a restart. |
+| MariaDB has too little memory for its data | The data does not fit into its memory, and that is less than a quarter of the memory of the server. | They give it more, up to that quarter, and restart it. |
+| MariaDB may take too much of the memory | It may take more than 60 % of the memory of the server. | They give it less, and restart it. |
+
+A wrong clock is also a warning on the dashboard, because nobody can sign in once it is too far off.
+
+A restart of MariaDB takes all databases away for some seconds, so choose a quiet moment. The commands write the file `/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf`. It is yours: neither the panel nor an update changes it. To go back, delete it and restart MariaDB on the page **Server**.
+
+If the disk has less than 6 GB free, there are no commands for the swap. See [The disk is full](backups.md#the-disk-is-full) for how to make room.
+
+**Hide** puts a recommendation that you do not want to follow below the others, and **Show again** brings it back. It also comes back by itself once the panel would recommend something else, for example because MariaDB has much more data by then.
+
+What the panel cannot find out, for example because MariaDB does not run, is named there as well. It does not count as in order.
+
+## The time zone
+
+The schedules of [cron jobs](cron.md) are in the time zone of the server. The page **Server** shows it under **State**. To change it, run this on the server, with a name such as `Europe/Warsaw` in place of `Area/City`:
+
+```sh
+sudo timedatectl set-timezone Area/City && sudo systemctl restart cron
+```
+
+`timedatectl list-timezones` lists all names. Without the restart, cron goes on in the previous zone. MariaDB takes the new one at its next restart.
+
+The panel itself shows times in the time zone of your browser, except for those of cron jobs.
 
 ## Updates
 
