@@ -140,4 +140,5 @@
 {{template "field" (args "name" "command" "label" "Command" "value" .Command "maxlength" 4096 "autocomplete" "off" "error" .Errors.command
   "hint" "One line, run by bash.")}}
 {{template "checkbox" (args "name" "enabled" "label" "Runs at the times of the schedule" "checked" .Enabled "optional" true)}}
+{{template "checkbox" (args "name" "overlap" "label" "Start it even if the previous run is still going" "checked" .Overlap "optional" true "hint" .OverlapHint)}}
 {{- end}}
