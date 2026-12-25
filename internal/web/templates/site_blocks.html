@@ -72,6 +72,7 @@
   <p><strong>{{.Job.Title}}: this job failed.</strong></p>
   {{with .Job.Message}}<p class="message">{{.}}</p>{{end}}
   {{- end}}
+  {{with .Earlier}}<p class="mb-1">{{.}}</p><p><code>{{$.Restore}}</code></p>{{end}}
   <div class="btn-list">
     {{if .Deleting -}}
     <a class="btn" href="/sites/{{.ID}}/settings#delete">Delete again</a>

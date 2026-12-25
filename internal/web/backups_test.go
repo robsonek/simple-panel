@@ -445,6 +445,71 @@ func TestAMissingSiteIsNotCreatedByTheWay(t *testing.T) {
 	}
 }
 
+// The agent does not know the site, so it makes no last backup, and the days of the real one go on.
+func TestTheDeletionOfALostSiteSaysWhatIsLeft(t *testing.T) {
+	p := newBackupPanel(t)
+	site := p.activeSite("a.example")
+	path := sitePath(site)
+	p.change(func() { p.state, p.check = api.SiteState{}, &api.SiteCheck{Sites: []api.CheckedSite{}} })
+	last := p.time.AddDate(0, 0, -13)
+	deleted := api.DeletedSite{Domain: domain("a.example"), Last: last, Places: []string{api.BackupLocal, api.BackupRemote}, Expires: true}
+	for name, tt := range map[string]struct {
+		change func()
+		want   string
+	}{
+		"none":    {func() { p.list.Deleted = nil }, "There is no backup of it."},
+		"one":     {func() { p.list.Deleted = []api.DeletedSite{deleted} }, "from " + backupTime(last) + " and is kept until " + last.AddDate(0, 0, 14).Format("2 Jan 2006") + ". As long as it is there, this brings the site back: sudo simple-panel backup restore --site a.example"},
+		"lost":    {func() { d := deleted; d.Expires = false; p.list.Deleted = []api.DeletedSite{d} }, "is kept until root deletes it"},
+		"waiting": {func() { p.list.Deleted, p.list.Places[1].AsksRetention = []api.DeletedSite{deleted}, true }, "is kept until somebody says on the server for how many days"},
+	} {
+		p.change(tt.change)
+		page := p.get(path + "/settings")
+		wantText(t, name, page, "The server does not have a.example, so this only removes it from the panel", "No backup is made", tt.want)
+		if strings.Contains(page.text(), "last backup is made first") || strings.Contains(page.text(), "/var/www/a.example,") {
+			t.Errorf("%s: %s", name, page.text())
+		}
+		p.change(func() { p.list.Places[1].AsksRetention = false })
+	}
+	p.change(func() { p.listFails = true })
+	wantText(t, "not known", p.get(path+"/settings"), "It is not known right now whether there are backups of it")
+	p.change(func() { p.listFails, p.list.Deleted = false, []api.DeletedSite{deleted} })
+
+	// Root has brought it back meanwhile. What was confirmed was not its deletion.
+	form := p.get(path + "/settings").form(path + "/delete")
+	form.Set("confirm_domain", "a.example")
+	question := p.submit(path+"/delete", form)
+	wantText(t, "question", question, "only removes it from the panel")
+	jobs := p.jobs()
+	p.change(func() {
+		p.state, p.check = api.SiteState{Exists: true}, &api.SiteCheck{Sites: []api.CheckedSite{{Domain: domain("a.example")}}}
+	})
+	if res := p.confirm(question); res.StatusCode != 409 || p.jobs() != jobs {
+		t.Errorf("a site that has come back: %d %s", res.StatusCode, res.text())
+	}
+}
+
+// Whoever tries again to create a site may have forgotten that there was one.
+func TestTryingAgainNamesEarlierBackups(t *testing.T) {
+	p := newBackupPanel(t)
+	p.change(func() {
+		p.state, p.check = api.SiteState{}, &api.SiteCheck{Sites: []api.CheckedSite{}}
+		p.list.Deleted = []api.DeletedSite{{Domain: domain("a.example"), Last: p.time.Add(-time.Hour), Places: []string{api.BackupLocal}}}
+	})
+	if res := p.confirm(p.createSite("domain", "a.example")); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobFailed, "nginx rejected it")
+	path := sitePath(p.site())
+	wantText(t, "with backups", p.get(path), "Try again", "There are backups of a site with this name", "sudo simple-panel backup restore --site a.example")
+	p.change(func() { p.list.Deleted = nil })
+	if page := p.get(path); !strings.Contains(page.text(), "Try again") || strings.Contains(page.text(), "backup restore") {
+		t.Errorf("without: %s", page.text())
+	}
+	if res := p.post(path+"/apply", "version", p.version()); res.StatusCode != 303 {
+		t.Errorf("no code is needed: %d %s", res.StatusCode, res.text())
+	}
+}
+
 func TestDeletionTextsAreTrue(t *testing.T) {
 	p := newBackupPanel(t)
 	site := p.activeSite("a.example")

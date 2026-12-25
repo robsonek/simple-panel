@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -86,6 +87,37 @@ type deletedSite struct {
 	Until time.Time // it can be restored; zero if its backups do not expire
 }
 
+func describeDeleted(list api.BackupList, d api.DeletedSite) deletedSite {
+	site := deletedSite{DeletedSite: d}
+	if d.Expires && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool {
+		return slices.Contains(d.Places, p.Name) && (p.KeepsAll || p.AsksRetention)
+	}) {
+		site.Until = d.Last.AddDate(0, 0, list.RetentionDays)
+	}
+	return site
+}
+
+// backupsLeft says what backups there are of a site that is not on the server, and for how long.
+func (s *server) backupsLeft(ctx context.Context, domain ident.Domain) string {
+	list, err := s.backupList(ctx, nil)
+	i := slices.IndexFunc(list.Deleted, func(d api.DeletedSite) bool { return d.Domain == domain })
+	switch {
+	case err != nil:
+		return "It is not known right now whether there are backups of it."
+	case i < 0:
+		return "There is no backup of it."
+	}
+	site := describeDeleted(list, list.Deleted[i])
+	kept := "is kept until root deletes it"
+	switch {
+	case !site.Until.IsZero():
+		kept = "is kept until " + site.Until.UTC().Format("2 Jan 2006")
+	case slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return slices.Contains(site.Places, p.Name) && p.AsksRetention }):
+		kept = "is kept until somebody says on the server for how many days backups are to be kept, see the page Backups"
+	}
+	return fmt.Sprintf("The last backup of it is from %s and %s. As long as it is there, this brings the site back: %s", backupTime(site.Last), kept, restoreCommand(domain))
+}
+
 // backupsView is the data of the page about all backups.
 type backupsView struct {
 	Unknown   string // why nothing is known
@@ -128,18 +160,12 @@ func (s *server) renderBackups(w http.ResponseWriter, r *http.Request, status in
 	}
 	view.List, view.Intervals = list, intervals(list.Hours)
 	view.Asks = slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.AsksRetention })
-	keepsAll := map[string]bool{}
 	for _, p := range list.Places {
 		view.Places = append(view.Places, s.describePlace(p))
-		keepsAll[p.Name] = p.KeepsAll || p.AsksRetention
 	}
 	view.NoRemote = list.Ready && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.Name == api.BackupRemote })
 	for _, d := range list.Deleted {
-		site := deletedSite{DeletedSite: d}
-		if d.Expires && !slices.ContainsFunc(d.Places, func(place string) bool { return keepsAll[place] }) {
-			site.Until = d.Last.AddDate(0, 0, list.RetentionDays)
-		}
-		view.Deleted = append(view.Deleted, site)
+		view.Deleted = append(view.Deleted, describeDeleted(list, d))
 	}
 	return s.render(w, r, status, "backups", "Backups", view)
 }

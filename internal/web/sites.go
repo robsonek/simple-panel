@@ -69,6 +69,10 @@ type siteView struct {
 	Trouble   *siteTrouble // on the server, nil if none is known
 	Unchecked bool         // whether there is any
 
+	// Earlier says that there are backups of a site with this name, if this one is still to be
+	// created, and Restore is the command that brings that one back.
+	Earlier, Restore string
+
 	Notice string // about the request, for the top of the page
 	Tab    any    // for the tab
 }
@@ -96,6 +100,12 @@ func (s *server) renderSitePage(w http.ResponseWriter, r *http.Request, status i
 	}
 	troubles, err := s.siteTroubles(r.Context(), site)
 	view.Trouble, view.Unchecked = troubles[site.ID], err != nil
+	if site.Status() == store.SiteAttention && site.Creating() && s.absent(r.Context(), site.Spec.Domain) {
+		if last, err := s.backupOfMissing(r.Context(), site.Spec.Domain); err == nil && !last.IsZero() {
+			view.Earlier = fmt.Sprintf("There are backups of a site with this name, the last one from %s. To try again creates an empty one, whose backups take their place day by day. To have that site back instead, run on the server:", backupTime(last))
+			view.Restore = restoreCommand(site.Spec.Domain)
+		}
+	}
 	if r.Method == http.MethodGet { // to load the answer to a POST again would repeat that
 		view.Wait = waitURL(site)
 	}
@@ -198,15 +208,26 @@ type siteTrouble struct {
 // should be, by their ID. One that a job is about to change is not among them, nor is one whose
 // creation has failed: that is said anyway. It asks once per request.
 func (s *server) siteTroubles(ctx context.Context, sites ...store.Site) (map[int64]*siteTrouble, error) {
+	check, err := s.checkSites(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return troublesOf(check, sites)
+}
+
+func (s *server) checkSites(ctx context.Context) (api.SiteCheck, error) {
 	v, ok := ctx.Value(visitKey{}).(*visit)
 	if !ok {
 		v = new(visit)
 	}
 	v.checking.Do(func() { v.checked, v.checkError = callAgent[api.SiteCheck](ctx, s, api.OpSiteCheck, struct{}{}) })
-	if v.checkError != nil {
-		return nil, v.checkError
-	}
-	return troublesOf(v.checked, sites)
+	return v.checked, v.checkError
+}
+
+// absent reports whether the server certainly has nothing of a site.
+func (s *server) absent(ctx context.Context, domain ident.Domain) bool {
+	check, err := s.checkSites(ctx)
+	return err == nil && check.Sites != nil && !slices.ContainsFunc(check.Sites, func(site api.CheckedSite) bool { return site.Domain == domain })
 }
 
 func troublesOf(check api.SiteCheck, sites []store.Site) (map[int64]*siteTrouble, error) {
@@ -882,6 +903,9 @@ func (s *server) prepareDeletion(w http.ResponseWriter, r *http.Request) (descri
 
 // deletionOf says what the deletion of a site deletes.
 func (s *server) deletionOf(ctx context.Context, site store.Site) string {
+	if s.absent(ctx, site.Spec.Domain) {
+		return fmt.Sprintf("The server does not have %s, so this only removes it from the panel, with the cron jobs and SSH keys that are listed here. No backup is made. %s", site.Spec.Domain, s.backupsLeft(ctx, site.Spec.Domain))
+	}
 	what := "its logs and its system user"
 	list, err := callAgent[api.DBList](ctx, s, api.OpDBList, api.SiteRef{Domain: site.Spec.Domain})
 	var names []string
