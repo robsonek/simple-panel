@@ -577,7 +577,16 @@ func TestASiteWithoutFilesSaysWhatToDoNext(t *testing.T) {
 	if page := p.get(sitePath(static) + "/server"); !strings.Contains(page.text(), "no files yet") || strings.Contains(page.text(), "database") {
 		t.Errorf("static files: %s", page.text())
 	}
-	wantText(t, "Laravel", p.get(sitePath(p.activeSite("c.example", "kind", "laravel"))+"/server"), "Put the project into /var/www/c.example/current , so that artisan")
+	wantText(t, "Laravel", p.get(sitePath(p.activeSite("c.example", "kind", "laravel"))+"/server"), "Put the project into /var/www/c.example/current , so that artisan", "Laravel step by step")
+	state.Empty = false
+	// The page SSH leads there for as long as the site exists.
+	for kind, link := range map[string]string{"wordpress": "wordpress-and-laravel.md#wordpress", "laravel": "wordpress-and-laravel.md#laravel", "php": "", "static": ""} {
+		page := p.get(sitePath(p.activeSite(kind+".example", "kind", kind)) + "/ssh")
+		if got := strings.Contains(page.body, link) && link != ""; got != (link != "") || link == "" && strings.Contains(page.body, "step by step") {
+			t.Errorf("%s: a link to the documentation: %v", kind, got)
+		}
+	}
+	state.Empty = true
 	state.Attention = "The last change was interrupted."
 	if page := p.get(sitePath(site) + "/server"); strings.Contains(page.text(), "no files yet") {
 		t.Errorf("there is something else to do first: %s", page.text())

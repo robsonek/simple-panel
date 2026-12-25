@@ -8,7 +8,7 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 
 ## What it does
 
-- **Sites:** PHP (with settings that suit WordPress or Laravel), static files or a reverse proxy, with aliases, redirects, HTTP/3, a password for visitors, blocked addresses, and a switch that lets only Cloudflare connect.
+- **Sites:** PHP (with settings that suit [WordPress or Laravel](docs/wordpress-and-laravel.md)), static files or a reverse proxy, with aliases, redirects, HTTP/3, a password for visitors, blocked addresses, and a switch that lets only Cloudflare connect.
 - **PHP:** several versions side by side, one chosen for each site, with its own limits.
 - **Certificates:** from Let's Encrypt, ordered and renewed automatically, or your own.
 - **Databases:** MariaDB, with databases and users that belong to a site.
@@ -115,6 +115,7 @@ Tests that change a whole server run in disposable virtual machines with [Lima](
 
 ## Documentation
 
+- [WordPress and Laravel](docs/wordpress-and-laravel.md), from an empty site to one that works
 - [Backups and recovery](docs/backups.md)
 - [PHP without Sury](docs/php-without-sury.md), if that ever stops working
 - [Publishing a release](docs/releasing.md)

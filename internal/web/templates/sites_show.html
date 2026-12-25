@@ -70,6 +70,7 @@
   <li>{{if .Laravel}}Put the project into <code>{{.Dir}}</code>, so that <code>artisan</code> is there{{else}}Copy the files to <code>{{.Dir}}</code>, for example over SFTP{{end}}.</li>
   {{if .Databases}}<li>If the site needs one, <a href="/sites/{{.ID}}/databases">create a database</a>.</li>{{end}}
 </ol>
+{{template "guide" .}}
 {{- end}}
 {{if .ByHand -}}
 <div class="alert alert-warning message" role="status">

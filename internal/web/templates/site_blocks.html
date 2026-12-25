@@ -32,6 +32,11 @@
 {{- end}}
 {{- end}}
 
+{{/* The page of the documentation about this kind of site, if there is one. Argument: a store.Site. */}}
+{{define "guide" -}}
+{{with guideOf .Spec}}<p class="message mb-0"><a href="{{.URL}}">{{.Title}} step by step</a>, in the documentation at GitHub</p>{{end}}
+{{- end}}
+
 {{/* Where a change by hand stays. Argument: the domain of the site. */}}
 {{define "own-directives" -}}
 <p class="mb-0 mt-2">nginx directives of your own for this site belong in <code>{{ownNginxDir}}/{{.}}/*.conf</code> on the server, a directory that you create as root. The panel includes these files and never changes them. After a change there, run: <code>sudo nginx -t &amp;&amp; sudo systemctl reload nginx</code></p>

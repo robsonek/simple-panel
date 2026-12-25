@@ -112,6 +112,7 @@
     <p>Reach MariaDB from your computer. While this runs, it is at <code>127.0.0.1</code>, port <code>3307</code>.</p>
     <pre class="commands">{{$tab.Target.Tunnel}}</pre>
     <p class="mb-0">Programs that you start end with the connection, also in the background; what has to run by itself belongs on the tab <a href="/sites/{{.ID}}/cron">Cron</a>. A session does not see processes outside of it, not even PHP of this site.</p>
+    {{template "guide" .}}
   </div>
 </section>
 {{- end}}

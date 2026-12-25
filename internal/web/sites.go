@@ -458,6 +458,25 @@ type serverState struct {
 	Next         *nextSteps  // of a site without files, else nil
 }
 
+// guides are pages of the documentation, by the preset of PHP.
+var guides = map[string]guide{
+	api.PresetWordPress: {"WordPress", "https://github.com/robsonek/simple-panel/blob/main/docs/wordpress-and-laravel.md#wordpress"},
+	api.PresetLaravel:   {"Laravel", "https://github.com/robsonek/simple-panel/blob/main/docs/wordpress-and-laravel.md#laravel"},
+}
+
+type guide struct{ Title, URL string }
+
+// guideOf returns the page for a site, or nil.
+func guideOf(spec api.SiteSpec) *guide {
+	if spec.PHP == nil {
+		return nil
+	}
+	if g, ok := guides[spec.PHP.Preset]; ok {
+		return &g
+	}
+	return nil
+}
+
 // nextSteps is what the owner of a site without files does next.
 type nextSteps struct {
 	store.Site
