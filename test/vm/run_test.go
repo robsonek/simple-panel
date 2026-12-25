@@ -42,10 +42,13 @@ echo fpr:::::::::0123:
 )
 
 // fakeShasum says that every server for tests was downloaded already, and fakeTar unpacks
-// nothing from these.
+// nothing from these. It reads what it gets: run.sh has pipefail, and on a busy computer the echo
+// before it would otherwise sometimes find nobody at the other end, and fail.
 const (
+	fakeCurl = "#!/bin/sh\necho 'a test must not download anything' >&2\nexit 1\n"
+
 	fakeShasum = `#!/bin/sh
-case "$*" in *--check*) exit 0 ;; esac
+case "$*" in *--check*) cat >/dev/null; exit 0 ;; esac
 exec /usr/bin/shasum "$@"
 `
 	fakeTar = `#!/bin/sh
@@ -86,6 +89,7 @@ func runScript(t *testing.T, jobs, run string, undeletable bool) (out string, st
 	write("bin/limactl", fakeLima)
 	write("bin/go", "#!/bin/sh\n")
 	write("bin/shasum", fakeShasum)
+	write("bin/curl", fakeCurl)
 	write("bin/tar", fakeTar)
 	write("bin/gpg", fakeGPG)
 	write("bin/gpgconf", fakeGPG)
