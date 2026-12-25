@@ -69,18 +69,14 @@ func webLimit(present firewall.Rules, port string) string {
 // checkSSHLimits returns why turning the firewall on, with the rules that it has, would
 // keep somebody out who uses SSH at this moment, or "". The setup respects rules that
 // open SSH for some addresses only, or close it for some, and those need not let in the
-// one that he comes from.
-func (s *Setup) checkSSHLimits(ctx context.Context) (string, error) {
+// one that he comes from. conf is that of sshd, whose ports count.
+func (s *Setup) checkSSHLimits(ctx context.Context, conf sshd.Config) (string, error) {
 	if ok, err := s.exists(ufw); err != nil || !ok {
 		return "", err
 	}
 	present, err := s.rules(ctx)
 	if err != nil {
 		return "", err
-	}
-	conf, err := sshd.Effective(ctx, s.run)
-	if err != nil {
-		return "", nil // checkSSH reports it
 	}
 	ports := map[int]firewall.Access{}
 	var rules []firewall.AccessRule
