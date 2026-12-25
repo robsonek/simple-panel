@@ -17,7 +17,7 @@ import (
 )
 
 // From the button on the page PHP to an extension that works in the pages, the cron jobs and the SSH
-// sessions of a site, and back. A site with another version sees nothing of it.
+// sessions of a site, and back. Each extension of the list is loaded in the sandbox of a site. A site with another version sees nothing of it.
 func TestPHPExtensions(t *testing.T) {
 	needWebBase(t)
 	stopDailyApt(t)
@@ -99,7 +99,8 @@ func TestPHPExtensions(t *testing.T) {
 	checkHealthy(t, one)
 
 	// One that PHP cannot load goes again, and no site is restarted.
-	output(t, "/usr/bin/dpkg-divert", "--local", "--rename", "--divert", "/usr/lib/php/away-gmp.so", "--add", phpModule(t, "8.4", "gmp"))
+	module := phpModule(t, "8.4", "gmp")
+	output(t, "/usr/bin/dpkg-divert", "--local", "--rename", "--divert", "/usr/lib/php/away-gmp.so", "--add", module)
 	before = mainPIDs(t, units...)
 	version, gmp := parse(t, ident.ParsePHPVersion, "8.4"), parse(t, ident.ParsePHPExtension, "gmp")
 	_, err := call[struct{}](t, api.OpPHPExtensionAdd, api.PHPExtensionRef{Version: version, Extension: gmp})
@@ -112,6 +113,49 @@ func TestPHPExtensions(t *testing.T) {
 	if after := mainPIDs(t, units...); fmt.Sprint(after) != fmt.Sprint(before) {
 		t.Errorf("PIDs %v, then %v", before, after)
 	}
+
+	output(t, "/usr/bin/dpkg-divert", "--local", "--rename", "--divert", "/usr/lib/php/away-gmp.so", "--remove", module)
+
+	var names []string
+	for _, extension := range ident.PHPExtensions() {
+		names = append(names, extension.String())
+		if _, err := call[struct{}](t, api.OpPHPExtensionAdd, api.PHPExtensionRef{Version: version, Extension: extension}); err != nil {
+			t.Errorf("%s: %v", extension, err)
+		}
+	}
+	all := strings.Join(names, " ")
+	loaded := `<?php echo implode(" ", array_filter(explode(" ", "` + all + `"), "extension_loaded"));`
+	put(t, one, "public/loaded.php", loaded)
+	put(t, one, "loaded.php", loaded)
+	if a, err := request("http://one.test/loaded.php", nil); err != nil || a.body != all {
+		t.Errorf("the pages of a site have %q, %v", a.body, err)
+	}
+	if out, _ := ola.run("php loaded.php"); strings.TrimSpace(out) != all {
+		t.Errorf("SSH has %q", out)
+	}
+	if _, err := exec.LookPath("gs"); err == nil {
+		t.Error("one of them brings Ghostscript")
+	}
+	// PHP that has started before an extension was added is named, as after an interruption.
+	list := func() api.PHPList {
+		t.Helper()
+		list, err := call[api.PHPList](t, api.OpPHPList, struct{}{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	if got := list(); len(got.Outdated) > 0 || got.Ghostscript {
+		t.Errorf("every site has them: %+v", got)
+	}
+	aptGet(t, "remove", "php8.4-soap")
+	output(t, "/usr/bin/systemctl", "restart", units[0])
+	mainPIDs(t, units...)
+	aptGet(t, "install", "php8.4-soap")
+	if got := list(); len(got.Outdated["8.4"]) != 1 || got.Outdated["8.4"][0] != "one.test" {
+		t.Errorf("a site without soap: %v", got.Outdated)
+	}
+	wantPage(t, "page PHP", b.get(t, "/php"), "Not all sites with PHP 8.4 use its extensions yet:")
 
 	change("remove", imagick, "All sites with this version lose it")
 	says("removed", "none")
