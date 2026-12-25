@@ -13,7 +13,7 @@ import (
 // TestMarkup, which looks at every page.
 func checkDocumentation(t *testing.T, name string, res response) {
 	t.Helper()
-	const link = `<a class="footer-link" href="/docs">Documentation<`
+	const link = `<a href="/docs"`
 	signedIn := strings.Contains(res.body, `action="/logout"`)
 	if strings.Contains(res.body, link) != signedIn {
 		t.Errorf("%s: signed in: %t, and the link to the documentation is not as it should be: %s", name, signedIn, res.body)
@@ -90,7 +90,7 @@ func TestThePagesOfTheDocumentation(t *testing.T) {
 					t.Errorf("%s: the link to %s leads to nothing", page.Link, attr(n, "href"))
 				}
 			}
-			if current != 1 {
+			if current != 2 { // of the main menu, and of the documentation
 				t.Errorf("%s: %d current pages in the navigation", page.Link, current)
 			}
 		}

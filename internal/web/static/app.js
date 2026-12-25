@@ -4,19 +4,35 @@
 	"use strict";
 
 	const system = matchMedia("(prefers-color-scheme: dark)");
-	let choice = "system"; // used when the browser does not let us store it
+	let choice = null; // "light" or "dark" if somebody wants another theme than the system has
+	const systemTheme = () => (system.matches ? "dark" : "light");
+	const theme = () => choice ?? systemTheme();
 
 	const applyTheme = () => {
 		try {
-			choice = localStorage.getItem("theme") || "system";
-		} catch {}
-		const dark = choice === "dark" || (choice !== "light" && system.matches);
-		document.documentElement.dataset.bsTheme = dark ? "dark" : "light";
-		for (const button of document.querySelectorAll("[data-theme-choice]")) {
-			button.setAttribute("aria-pressed", button.dataset.themeChoice === choice);
+			const stored = localStorage.getItem("theme");
+			choice = stored === "light" || stored === "dark" ? stored : null;
+		} catch {} // then the choice holds for this page
+		document.documentElement.dataset.bsTheme = theme();
+		for (const button of document.querySelectorAll("[data-theme-switch]")) {
+			button.textContent = theme() === "dark" ? "Light theme" : "Dark theme";
 		}
 	};
+	// Whoever goes back to the theme of the system follows it again.
+	const switchTheme = () => {
+		const other = theme() === "dark" ? "light" : "dark";
+		choice = other === systemTheme() ? null : other;
+		try {
+			if (choice) {
+				localStorage.setItem("theme", choice);
+			} else {
+				localStorage.removeItem("theme");
+			}
+		} catch {}
+		applyTheme();
+	};
 	applyTheme();
+	document.documentElement.dataset.script = "on"; // for what only a script can open again
 	system.addEventListener("change", applyTheme);
 	window.addEventListener("storage", applyTheme); // changed in another tab
 
@@ -29,12 +45,8 @@
 
 	document.addEventListener("click", async (event) => {
 		const button = event.target.closest("button");
-		if (button?.dataset.themeChoice) {
-			choice = button.dataset.themeChoice;
-			try {
-				localStorage.setItem("theme", choice);
-			} catch {}
-			applyTheme();
+		if (button && "themeSwitch" in button.dataset) {
+			switchTheme();
 		} else if (button?.dataset.copy) {
 			const items = document.getElementById(button.dataset.copy).querySelectorAll("li");
 			try {
@@ -45,6 +57,34 @@
 			}
 		}
 	});
+
+	// The menu of a narrow window, and that of the user. Both close when somebody turns to
+	// something else.
+	const closeMenus = (except) => {
+		for (const menu of document.querySelectorAll(".user-menu[open]")) {
+			if (!menu.contains(except)) {
+				menu.open = false;
+			}
+		}
+		const button = document.querySelector(".menu-button");
+		if (button && !button.contains(except) && !document.getElementById("main-menu").contains(except)) {
+			button.setAttribute("aria-expanded", "false");
+		}
+	};
+	document.addEventListener("click", (event) => {
+		closeMenus(event.target);
+		const button = event.target.closest(".menu-button");
+		button?.setAttribute("aria-expanded", String(button.getAttribute("aria-expanded") !== "true"));
+	});
+	document.addEventListener("keydown", (event) => {
+		if (event.key !== "Escape") {
+			return;
+		}
+		const opener = document.querySelector(".user-menu[open] > summary, .menu-button[aria-expanded=true]");
+		closeMenus(null);
+		opener?.focus();
+	});
+	window.addEventListener("pageshow", () => closeMenus(null)); // on the way back
 
 	// The server writes all times in UTC. The pages show them in the time zone of the browser and
 	// name it, with UTC in the title. Only what is about cron jobs keeps the zone of the server,

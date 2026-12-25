@@ -118,7 +118,7 @@ body {
 }
 
 .header-help {
-	margin-right: 0.75rem;
+	margin-right: 0.25rem;
 	color: var(--tblr-secondary);
 }
 
@@ -126,27 +126,121 @@ body {
 	color: var(--tblr-body-color);
 }
 
-.header-name {
-	color: var(--tblr-secondary);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+.user-menu {
+	position: relative;
+	min-width: 0;
 }
 
-@media (max-width: 575.98px) {
+.user-menu > summary {
+	max-width: 12rem;
+	list-style: none;
+}
+
+.user-menu > summary::-webkit-details-marker {
+	display: none;
+}
+
+.user-menu > summary::after {
+	content: "";
+	flex: none;
+	width: 0.4rem;
+	height: 0.4rem;
+	margin: -0.2rem 0 0 0.5rem;
+	border: solid currentcolor;
+	border-width: 0 1.5px 1.5px 0;
+	transform: rotate(45deg);
+}
+
+.user-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.user-menu-content {
+	position: absolute;
+	z-index: 1000;
+	top: calc(100% + 0.5rem);
+	right: 0;
+	min-width: 10rem;
+	padding: 0.25rem 0;
+	border: 1px solid var(--tblr-border-color);
+	border-radius: var(--tblr-border-radius);
+	background: var(--tblr-bg-surface);
+	box-shadow: 0 0.5rem 1rem rgb(0 0 0 / 20%);
+}
+
+.user-menu-content > a,
+.user-menu-content button {
+	display: block;
+	width: 100%;
+	padding: 0.5rem 1rem;
+	border: 0;
+	background: none;
+	color: var(--tblr-body-color);
+	text-align: left;
+	text-decoration: none;
+}
+
+.user-menu-content button[hidden] {
+	display: none;
+}
+
+.user-menu-content > a:hover,
+.user-menu-content button:hover {
+	background: var(--tblr-bg-surface-secondary);
+}
+
+.user-menu-content > a[aria-current] {
+	font-weight: 600;
+}
+
+.menu-button {
+	display: none;
+}
+
+/* Three lines. */
+.menu-icon {
+	width: 1.125rem;
+	height: 0.875rem;
+	border: solid currentcolor;
+	border-width: 2px 0;
+	background: linear-gradient(currentcolor, currentcolor) center / 100% 2px no-repeat;
+}
+
+/* The whole menu does not fit into one row any more. */
+@media (max-width: 991.98px) {
 	.site-header-row {
-		padding-top: 0.75rem;
+		padding-top: 0.5rem;
+		padding-bottom: 0.5rem;
 	}
 
-	.header-end {
-		max-width: 60%;
+	[data-script] .menu-button {
+		display: inline-flex;
+		padding-right: 0.625rem;
+		padding-left: 0.625rem;
 	}
 
-	/* The menu takes a row of its own. */
 	.main-menu {
 		order: 1;
 		width: 100%;
-		margin-left: -0.75rem;
+	}
+
+	[data-script] .main-menu {
+		flex-direction: column;
+		padding-top: 0.5rem;
+	}
+
+	[data-script] .main-menu a {
+		padding: 0.625rem 0.75rem;
+		border-width: 0 0 0 2px;
+	}
+
+	[data-script] .main-menu a[aria-current] {
+		border-color: transparent transparent transparent var(--tblr-primary);
+	}
+
+	[data-script] .site-header:not(:has(.menu-button[aria-expanded="true"])) .main-menu {
+		display: none;
 	}
 }
 
@@ -216,47 +310,6 @@ body {
 
 .note {
 	margin-top: 1rem;
-	color: var(--tblr-secondary);
-}
-
-.site-footer {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: center;
-	gap: 0.25rem 1.5rem;
-	padding: 0 1rem 1.5rem;
-}
-
-.theme-switch {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: center;
-	gap: 0.25rem;
-	color: var(--tblr-secondary);
-}
-
-.theme-switch[hidden] {
-	display: none;
-}
-
-.theme-switch button {
-	padding: 0.375rem 0.75rem;
-	border: 1px solid transparent;
-	border-radius: var(--tblr-border-radius);
-	background: none;
-	color: inherit;
-}
-
-.theme-switch button[aria-pressed="true"] {
-	border-color: var(--tblr-border-color);
-	background: var(--tblr-bg-surface);
-	color: var(--tblr-body-color);
-}
-
-.footer-link {
-	padding: 0.375rem 0;
 	color: var(--tblr-secondary);
 }
 

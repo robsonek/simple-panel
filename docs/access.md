@@ -8,7 +8,7 @@ The panel has three locks, one behind the other: a password that the browser ask
 2. The browser asks for a user name and a password. They come from the end of the setup and are the same for everybody. The user name is `panel`.
 3. Enter your login, your password and the code that the app shows now, and choose **Sign in**.
 
-A session ends after one hour in which you do nothing, and after 12 hours in any case. **Sign out** is at the top of every page.
+A session ends after one hour in which you do nothing, and after 12 hours in any case. To end it yourself, choose your name at the top of any page, and then **Sign out**.
 
 ## Authentication codes
 
@@ -20,7 +20,7 @@ In place of a code from the app, you can enter one of your ten recovery codes. E
 
 ## Your account
 
-The page **Account** changes your password and shows all accounts. Everybody in this list can do everything in the panel. When you change the password, your other sessions are signed out.
+The page **Account**, behind your name at the top, changes your password and shows all accounts. Everybody in this list can do everything in the panel. When you change the password, your other sessions are signed out.
 
 Only root can add, reset or delete an account, on the server. Otherwise somebody who has taken over a session could give himself an account that stays.
 

@@ -2,7 +2,7 @@
 
 simple-panel turns a clean Debian 13 into a server for websites, which you manage in the browser. It hosts PHP sites, static sites and reverse proxies, each of them isolated from the others.
 
-These pages say how to do that. The link **Documentation** at the bottom of the panel shows the same pages, for the version that is installed, and nearly every page of the panel has a link **Help** at its top to the part that is about it.
+These pages say how to do that. **Documentation** in the menu of the panel shows the same pages, for the version that is installed, and nearly every page of the panel has a link **Help** at its top to the part that is about it.
 
 ## Where to begin
 
