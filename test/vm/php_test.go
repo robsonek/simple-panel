@@ -545,7 +545,9 @@ func TestPHPUpgradeToDebianWithoutSury(t *testing.T) {
 		}
 		// Nobody is there who answers apt.
 		script = strings.ReplaceAll(script, "sudo apt install ", "sudo DEBIAN_FRONTEND=noninteractive apt-get -y install ")
-		out, err := exec.CommandContext(t.Context(), "/bin/bash", "-c", script).CombinedOutput()
+		cmd := exec.CommandContext(t.Context(), "/bin/bash", "-s")
+		cmd.Stdin = strings.NewReader("{\n" + script + "} </dev/null\n") // or apt would read the rest of it
+		out, err := cmd.CombinedOutput()
 		t.Logf("$ %s\n%s", script, out)
 		if err != nil || !strings.Contains(string(out), want) {
 			t.Fatalf("%v, want %q", err, want)
