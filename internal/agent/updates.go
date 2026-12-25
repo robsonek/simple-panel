@@ -1063,7 +1063,7 @@ func (a *Agent) setUpdatesMode(ctx context.Context, req api.UpdatesMode, p rpc.P
 		return none, rpc.Conflict("the setup of this server has not finished; run on the server: sudo simple-panel setup")
 	}
 	if !req.Auto {
-		if err := a.oncePer("updates were made to wait", maxModes, ""); err != nil {
+		if err := a.oncePer("automatic updates were turned off", maxModes, ""); err != nil {
 			return none, err
 		}
 	}
@@ -1106,11 +1106,11 @@ func (a *Agent) setUpdatesMode(ctx context.Context, req api.UpdatesMode, p rpc.P
 	case req.Auto && pattern == "":
 		p("The setting is stored, but another file in /etc/apt/apt.conf.d still keeps these updates from being installed by themselves")
 	case req.Auto:
-		p("Updates from " + repos[i].Host() + " are installed by themselves again")
+		p("Automatic updates from " + repos[i].Host() + " are turned on")
 	case pattern != "":
 		p(fmt.Sprintf("The setting is stored, but another file in /etc/apt/apt.conf.d still has these updates installed by themselves, with the pattern %q", pattern))
 	default:
-		p("Updates from " + repos[i].Host() + ", security updates too, now wait until somebody installs them")
+		p("Automatic updates from " + repos[i].Host() + " are turned off. Security updates wait as well, until somebody installs them on the page Server")
 	}
 	return none, nil
 }

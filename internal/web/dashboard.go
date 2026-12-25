@@ -451,9 +451,9 @@ func (h *health) aboutUpdates(now time.Time) {
 		switch {
 		case source.Host == "": // see below
 		case !source.Auto && source.Really:
-			automatic("warning", "Updates of "+name+" are installed by themselves nevertheless", fmt.Sprintf("The panel was told to let them wait, but a file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
+			automatic("warning", "Automatic updates of "+name+" are turned off, but go on", fmt.Sprintf("A file of your own in /etc/apt/apt.conf.d has the pattern %q.", source.Pattern))
 		case !source.Auto:
-			automatic("warning", "Updates of "+name+" wait for you", waitingUpdates(u, source.Name)+" Nothing from there is installed by itself, not even security updates, until you change that.")
+			automatic("warning", "Automatic updates of "+name+" are turned off", waitingUpdates(u, source.Name)+" Security updates wait as well, until somebody installs them on the page Server.")
 		case !source.Really && len(u.Off) == 0:
 			automatic("warning", "Updates of "+name+" are not installed by themselves", "A file of your own in /etc/apt/apt.conf.d leaves them out.")
 		}

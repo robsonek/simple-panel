@@ -280,8 +280,10 @@ func TestFinishingNeedsOtherUpdates(t *testing.T) {
 func TestManualModeNeedsACode(t *testing.T) {
 	p := newServerPanel(t)
 	jobs := p.jobs()
-	question := p.panel.change(p.get("/server"), "/server/updates/mode", "source", "nginx", "mode", "manual")
-	wantText(t, "question", question, "nginx.org", "security updates too", "wait until somebody installs them")
+	page := p.get("/server")
+	wantText(t, "server", page, "nginx Automatic From nginx.org Turn off automatic updates : nginx", "Security updates wait then as well, until somebody installs them on this page.")
+	question := p.panel.change(page, "/server/updates/mode", "source", "nginx", "mode", "manual")
+	wantText(t, "question", question, "This turns off the automatic updates of nginx, which come from nginx.org.", "Security updates wait then as well, until somebody installs them on the page Server.", "Turn off automatic updates")
 	if p.jobs() != jobs {
 		t.Fatal("changed without a code")
 	}
@@ -289,17 +291,17 @@ func TestManualModeNeedsACode(t *testing.T) {
 		t.Fatalf("with a code: %d %s", res.StatusCode, res.text())
 	}
 	job, payload := p.lastJob()
-	if job.Op != api.OpUpdatesMode || payload != `{"Source":"nginx","Auto":false}` || job.Title != "Let the updates of nginx wait" {
+	if job.Op != api.OpUpdatesMode || payload != `{"Source":"nginx","Auto":false}` || job.Title != "Turn off automatic updates of nginx" {
 		t.Errorf("%+v %s", job, payload)
 	}
 	p.finish(store.JobSucceeded, "")
 	*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
-	wantText(t, "a permanent warning", p.get("/server"), "Updates of nginx wait for you")
+	wantText(t, "a permanent warning", p.get("/server"), "Automatic updates of nginx are turned off", "nginx Turned off From nginx.org Turn on automatic updates : nginx")
 	if res := p.post("/server/updates/mode", "source", "nginx", "mode", "auto"); res.StatusCode != 303 {
 		t.Errorf("back again: %d %s", res.StatusCode, res.text())
 	}
-	if _, payload := p.lastJob(); payload != `{"Source":"nginx","Auto":true}` {
-		t.Errorf("payload %s", payload)
+	if job, payload := p.lastJob(); payload != `{"Source":"nginx","Auto":true}` || job.Title != "Turn on automatic updates of nginx" {
+		t.Errorf("%s, payload %s", job.Title, payload)
 	}
 	p.finish(store.JobSucceeded, "")
 	jobs = p.jobs()
@@ -473,7 +475,7 @@ func TestTheServerPageRepeatsNothing(t *testing.T) {
 	p.updates.Problems = []api.SourceProblem{{Source: "sury", Message: "Missing key"}}
 	page := p.get("/server")
 	last := -1
-	for _, text := range []string{"The disk with / is 91% full", "Sites have no database until it runs again", "Missing key", "Updates of nginx wait for you"} {
+	for _, text := range []string{"The disk with / is 91% full", "Sites have no database until it runs again", "Missing key", "Automatic updates of nginx are turned off"} {
 		if at := strings.Index(page.body, text); at < last || strings.Count(page.body, text) != 1 {
 			t.Errorf("%q is at %d, there %d times", text, at, strings.Count(page.body, text))
 		} else {

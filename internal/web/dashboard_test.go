@@ -204,8 +204,8 @@ func TestTheDashboardWarns(t *testing.T) {
 
 		{"manual mode", func(p *serverPanel, _ store.Site) {
 			*p.source("nginx") = api.UpdateSource{Name: "nginx", Host: "nginx.org"}
-		}, "/server", []string{"Updates of nginx wait for you", "not even security updates"}},
-		{"manual mode that does not work", func(p *serverPanel, _ store.Site) { p.source("nginx").Auto = false }, "/server", []string{"installed by themselves nevertheless"}},
+		}, "/server", []string{"Automatic updates of nginx are turned off", "Security updates wait as well, until somebody installs them on the page Server."}},
+		{"manual mode that does not work", func(p *serverPanel, _ store.Site) { p.source("nginx").Auto = false }, "/server", []string{"Automatic updates of nginx are turned off, but go on"}},
 		{"automatic mode that does not work", func(p *serverPanel, _ store.Site) { p.source("sury").Really = false }, "/server", []string{"PHP", "not installed by themselves"}},
 		{"security updates are off", func(p *serverPanel, _ store.Site) { p.updates.Security = false }, "/server", []string{"Security updates of Debian are not installed by themselves"}},
 		{"security updates that do not come", func(p *serverPanel, _ store.Site) {

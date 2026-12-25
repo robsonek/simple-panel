@@ -142,23 +142,23 @@
   <div class="card-body">
     <h2 id="automatic-title">Automatic updates</h2>
     {{with index $view.About "automatic-title"}}<div>{{template "warnings" .}}</div>{{end}}
-    <p>The server installs these {{if .Days}}by itself, but only on some days, because a file of your own says so: {{join .Days}}.{{else}}every day by itself.{{end}} If you want to choose the moment, for example because MariaDB stops for some seconds, let the updates wait. Then you have to come for security updates, too.</p>
+    <p>Where it says Automatic, the server installs updates {{if .Days}}by itself, but only on some days, because a file of your own says so: {{join .Days}}.{{else}}every day by itself.{{end}} If you want to choose the moment, for example because MariaDB stops for some seconds, turn off the automatic updates of that source. Security updates wait then as well, until somebody installs them on this page.</p>
     <ul class="entries">
       <li>
-        <strong class="entry-title">Security updates of Debian</strong> {{if and .Security (not .Off)}}{{if .Overdue}}{{template "status-label" (args "Label" "Waiting" "Class" "status-orange")}}{{else}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{end}}{{else}}{{template "status-label" (args "Label" "Off" "Class" "status-red")}}{{end}}
+        <strong class="entry-title">Security updates of Debian</strong> {{if and .Security (not .Off)}}{{if .Overdue}}{{template "status-label" (args "Label" "Waiting" "Class" "status-orange")}}{{else}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{end}}{{else}}{{template "status-label" (args "Label" "Blocked" "Class" "status-red")}}{{end}}
         <p class="mb-0">{{if and .Security (not .Off)}}{{if .Only}}They are installed by themselves, but only the packages that a file of your own names, see below.{{else}}They are always installed by themselves. The panel has no way to turn that off.{{end}}{{else}}Something on the server keeps them from being installed, see above.{{end}}</p>
       </li>
       {{$off := .Off -}}
       {{range .Sources -}}
       <li>
         <strong class="entry-title">{{if eq .Name "panel"}}{{capital (originName .Name)}}{{else}}{{originName .Name}}{{end}}</strong>
-        {{if not .Host}}{{template "status-label" (args "Label" "Not known" "Class" "status-orange")}}{{else if and .Really (not $off)}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{else if .Auto}}{{template "status-label" (args "Label" "Off" "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" "By hand" "Class" "status-orange")}}{{end}}
+        {{if not .Host}}{{template "status-label" (args "Label" "Not known" "Class" "status-orange")}}{{else if and .Really (not $off)}}{{template "status-label" (args "Label" "Automatic" "Class" "status-green")}}{{else if .Auto}}{{template "status-label" (args "Label" "Blocked" "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" "Turned off" "Class" "status-orange")}}{{end}}
         {{if .Host}}<p class="mb-0">From {{.Host}}</p>
         <div class="entry-actions">
           <form method="post" action="/server/updates/mode">
             <input type="hidden" name="source" value="{{.Name}}">
             <input type="hidden" name="mode" value="{{if .Auto}}manual{{else}}auto{{end}}">
-            <button class="btn">{{if .Auto}}Let updates wait{{else}}Install by themselves{{end}}<span class="visually-hidden">: {{originName .Name}}</span></button>
+            <button class="btn">{{if .Auto}}Turn off automatic updates{{else}}Turn on automatic updates{{end}}<span class="visually-hidden">: {{originName .Name}}</span></button>
           </form>
         </div>{{end}}
       </li>

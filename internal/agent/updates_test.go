@@ -414,7 +414,7 @@ func TestUpdatesMode(t *testing.T) {
 		sources := s.list().Sources
 		return sources[slices.IndexFunc(sources, func(u api.UpdateSource) bool { return u.Name == name })]
 	}
-	if said, err := set("nginx", false); err != nil || !strings.Contains(said, "nginx.org, security updates too, now wait") {
+	if said, err := set("nginx", false); err != nil || !strings.Contains(said, "Automatic updates from nginx.org are turned off. Security updates wait as well, until somebody installs them on the page Server") {
 		t.Errorf("%q, %v", said, err)
 	}
 	if u := source("nginx"); u.Auto || u.Really {
@@ -426,7 +426,7 @@ func TestUpdatesMode(t *testing.T) {
 	if _, err := set("mariadb", false); err != nil || source("nginx").Auto || source("mariadb").Really {
 		t.Errorf("a second one: %v, %+v", err, s.list().Sources)
 	}
-	if said, err := set("nginx", true); err != nil || !strings.Contains(said, "by themselves again") || !source("nginx").Really || source("mariadb").Auto {
+	if said, err := set("nginx", true); err != nil || !strings.Contains(said, "Automatic updates from nginx.org are turned on") || !source("nginx").Really || source("mariadb").Auto {
 		t.Errorf("%q, %v, %+v", said, err, s.list().Sources)
 	}
 	s.write("/etc/apt/apt.conf.d/99mine", "Unattended-Upgrade::Origins-Pattern {\n\"origin=nginx\";\n};\n")
@@ -687,7 +687,7 @@ func TestInstallationsHaveALimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	wantErr(t, mode(false), rpc.CodeConflict)
+	wantError(t, mode(false), rpc.CodeConflict, "automatic updates were turned off from the panel")
 	if err := mode(true); err != nil {
 		t.Errorf("back to automatic updates: %v", err)
 	}

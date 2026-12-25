@@ -373,16 +373,16 @@ func chosenMode(r *http.Request) (api.UpdatesMode, error) {
 	return mode, nil
 }
 
-// prepareMode checks everything except the code. That is needed to let updates wait: from then
-// on, known holes stay open until somebody comes.
+// prepareMode checks everything except the code. That is needed to turn automatic updates off: from
+// then on, known holes stay open until somebody comes.
 func (s *server) prepareMode(_ http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	mode, err := chosenMode(r)
 	if err != nil || mode.Auto {
 		return "", err == nil, err
 	}
 	host := map[string]string{api.SourceSury: "packages.sury.org", api.SourceNginx: "nginx.org", api.SourceMariaDB: "dlm.mariadb.com", api.SourcePanel: "the repository of the panel"}[mode.Source]
-	return fmt.Sprintf("Updates of %s from %s are then no longer installed by themselves, security updates too. They wait until somebody installs them on this page.\n"+
-		"Until you change that again, the dashboard warns about it. Security updates of Debian go on as before.", originName(mode.Source), host), true, nil
+	return fmt.Sprintf("This turns off the automatic updates of %s, which come from %s. Security updates wait then as well, until somebody installs them on the page Server.\n"+
+		"Until you turn them on again, the dashboard warns about it. Security updates of Debian go on as before.", originName(mode.Source), host), true, nil
 }
 
 // changeUpdatesMode runs after prepareMode.
@@ -391,9 +391,9 @@ func (s *server) changeUpdatesMode(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	title := "Let the updates of %s wait"
+	title := "Turn off automatic updates of %s"
 	if mode.Auto {
-		title = "Install the updates of %s by themselves"
+		title = "Turn on automatic updates of %s"
 	}
 	return s.startJob(w, r, api.OpUpdatesMode, mode, fmt.Sprintf(title, originName(mode.Source)))
 }
