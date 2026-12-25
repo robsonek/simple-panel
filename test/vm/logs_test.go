@@ -166,7 +166,7 @@ func TestSiteLogs(t *testing.T) {
 
 	checkRotationWithDeadPHP(t, b)
 	checkHostileLogs(t, a, uid)
-	checkLogSizes(t, b)
+	checkLogSizes(t)
 }
 
 // checkRotationWithDeadPHP rotates while PHP of one site has crashed and that of
@@ -270,7 +270,7 @@ func checkHostileLogs(t *testing.T, a api.SiteSpec, uid uint32) {
 }
 
 // checkLogSizes lets the timer of the system find a log that has grown.
-func checkLogSizes(t *testing.T, b api.SiteSpec) {
+func checkLogSizes(t *testing.T) {
 	t.Helper()
 	path := "/var/log/simple-panel/sites/b.test/php.log"
 	output(t, "/usr/bin/systemctl", "start", "logrotate.service") // from now on it knows the logs

@@ -341,7 +341,7 @@ func TestBackupPruneOnASmallDisk(t *testing.T) {
 	asSite(t, spec, "cd /var/www/large.test && for i in $(seq 100 659); do head -c 1M /dev/urandom >file$i; done")
 	mustRun(t, "backup", "run")
 	key := strings.TrimSpace(output(t, "/usr/bin/cat", localKey))
-	restic := func(args ...string) string {
+	restic := func(args ...string) {
 		t.Helper()
 		cmd := exec.Command("/usr/bin/restic", append([]string{"-r", localRepo, "--no-cache"}, args...)...)
 		cmd.Env = append(os.Environ(), "RESTIC_PASSWORD="+key)
@@ -349,7 +349,6 @@ func TestBackupPruneOnASmallDisk(t *testing.T) {
 		if err != nil {
 			t.Fatalf("restic %q: %v\n%s", args, err, out)
 		}
-		return string(out)
 	}
 	restic("rewrite", "--forget", "--new-time", time.Now().AddDate(0, 0, -20).Format(time.DateTime), "--host", "large.test")
 	asSite(t, spec, "cd /var/www/large.test && for i in $(seq 100 3 659); do rm file$i; done")
