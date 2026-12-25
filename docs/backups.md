@@ -171,7 +171,7 @@ Once a site was restored, a backup of it as it is now begins by itself in the ba
 
 ### A site that was deleted
 
-The panel makes a last backup before it deletes a site, and does not delete it if that fails. What the site writes after that backup has begun, until the site is stopped, may not be in it; with a large site and a slow line, that can be an hour. Until that backup expires, this brings the site back with its settings, databases, cron jobs and SSH keys:
+The panel makes a last backup before it deletes a site, and does not delete it if that fails. What the site writes after that backup has begun, until the site is stopped, may not be in it; with a large site and a slow line, that can be an hour. A deletion that has begun goes on by itself, also if the panel is restarted meanwhile and its job was cut off: the page of the site says so. Until that backup expires, this brings the site back with its settings, databases, cron jobs and SSH keys:
 
 ```sh
 sudo simple-panel backup restore --site shop.example.com
@@ -332,6 +332,12 @@ The host of a snapshot is the domain of the site, or `simple-panel` for the pane
 
 A snapshot in which files are missing because they could not be read is marked by another one, with the host `simple-panel-incomplete` and the ID of the bad one in its tag. The panel never uses such a snapshot. If you restore by hand, look at the tags first.
 
+The files `/databases/NAME.sql` have what a site has written. **Load one only as the user of its own database and never as root of MariaDB**: somebody who has broken into the site can hide statements in it that would then run with all rights. This is how the panel would do it by hand:
+
+```sh
+mariadb --sandbox --binary-mode --skip-local-infile --user=shop --password shop </tmp/shop/databases/shop.sql
+```
+
 As long as the server works, you can look the key up there: `sudo cat /etc/simple-panel/backup/local.key` for the backups on the server and `/etc/simple-panel/backup/remote.key` for the remote ones. They differ only on a server that has taken over an older repository.
 
 ### Removing backups by hand
@@ -359,7 +365,8 @@ sudo flock /run/simple-panel-backup-local.lock env RESTIC_PASSWORD_FILE=/etc/sim
 - **A timer that is off, or a repository that is gone**: `sudo simple-panel setup` can run at any time. It starts the backups again unless you have turned them off, makes a new repository if there is none, and says so.
 - **A check has failed**: something in the repository is damaged. Move the directory `/var/backups/simple-panel` away and run `sudo simple-panel setup`, or use another directory for the remote place, so that new backups are good. Keep the old repository: most of it can still be read.
 - **A restore was cut off**, for example because the server was restarted: the panel puts the site back as it was within a minute after the start.
-- **"... could not all be created again"** after a restore that failed: the tables and files are as before, but MariaDB has refused one of the views, triggers or routines, usually because root had made it and the user of the site may not. The message ends with a command, for example `sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | sudo mariadb shop`. Run it, which also does no harm if some of them exist already, and then apply the site again in the panel.
+- **"... could not all be created again"** after a restore that failed: the tables and files are as before, but MariaDB has refused one of the views, triggers or routines, usually because root had made it and the user of the site may not. The message has the name of a file with all of them, and a command that loads it as the user of the database, for example `sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | mariadb --sandbox --binary-mode --skip-local-infile --force --user=shop --password shop`. It asks for the password of that user, which is in the configuration of the site, and creates everything that he may create. **Never load this file as root of MariaDB**, also not with `sudo mariadb`: the site has written what is in it, and somebody who has broken into the site can hide statements there that would then run with all rights. Read the file, and create by hand what root had made. Then apply the site again in the panel.
+- **"Something still holds a lock on the database ..."**: a transaction that was prepared (`XA PREPARE`) and left keeps its locks without any connection, and a restore or a deletion waits for it in vain. `sudo mariadb -e "XA RECOVER FORMAT='SQL'"` lists all of them, also those of other sites, with the ID in the column `data`; `sudo mariadb -e "XA ROLLBACK 'x'"` ends the one with the ID `'x'`. Usual applications do not use them, so one that you do not know may be the work of somebody who has broken into the site.
 - **A site stays off after a restore was cut off**: its tables are not back yet, most likely because MariaDB does not run. Until then its PHP and cron jobs do not run, because its files would work on the tables of another time. nginx goes on serving its static files, pages of PHP show an error, and the panel says why. Start MariaDB with `sudo systemctl start mariadb`; the rest happens by itself within a minute. If you want to delete such a site instead, `sudo simple-panel site delete DOMAIN --without-backup` first tells you in which database its tables are and how to copy them.
 - **"A place did not answer, so a newer backup may be there"**: the restore goes on with what it has found. If you want the newer one, stop, solve the problem and run the command again.
 - **"This backup has settings that this version of the panel does not have"**: a newer version made it. Update the panel first. Otherwise the site could come back without something that restricts who may visit it.

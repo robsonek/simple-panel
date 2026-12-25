@@ -866,7 +866,7 @@ func TestUndoingGoesAsFarAsItCan(t *testing.T) {
 		prepare func(*server, *mariaServer)
 		reason  string
 	}{
-		"definitions": {func(s *server, m *mariaServer) { s.failOnce, m.fail = true, "CREATE PROCEDURE q" }, "sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | sudo mariadb shop"},
+		"definitions": {func(s *server, m *mariaServer) { s.failOnce, m.fail = true, "CREATE PROCEDURE q" }, "sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | mariadb --sandbox --binary-mode --skip-local-infile --force --user=shop --password shop"},
 		"start":       {func(*server, *mariaServer) {}, "PHP-FPM does not start"},
 	} {
 		s, m, before := changedShop(t)
