@@ -67,7 +67,7 @@ func needs(job store.Job) []need {
 		if len(req.Sources) == 0 || slices.Contains(req.Sources, api.SourceSury) {
 			list = append(list, need{needPHP, true})
 		}
-	case api.OpPHPInstall, api.OpPHPRemove:
+	case api.OpPHPInstall, api.OpPHPRemove, api.OpPHPExtensionAdd, api.OpPHPExtensionRemove:
 		list = append(list, need{needPackages, true}, need{needVersion + req.Version, true})
 	case api.OpTLSEmail:
 		list = append(list, need{needEmail, true})

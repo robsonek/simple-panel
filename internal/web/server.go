@@ -31,6 +31,9 @@ type Deps struct {
 
 	// FailedLogins gets a line in LoginFailedFormat for each login with wrong credentials.
 	FailedLogins io.Writer
+
+	// Version of the program. Nobody sees it before the sign-in.
+	Version string
 }
 
 // New returns the handler of the whole panel.
@@ -78,7 +81,7 @@ func newServer(d Deps) *server {
 		mux:             http.NewServeMux(),
 	}
 	s.refusals = &refusals{period: refusalPeriod, write: s.writeAudit}
-	s.pages = loadPages(s.static)
+	s.pages = loadPages(s.static, documentationOf(d.Version))
 
 	csrf := http.NewCrossOriginProtection()
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -151,6 +154,8 @@ func newServer(d Deps) *server {
 	s.handle("GET /php/wait", s.waitForPHP, automatic)
 	s.handle("POST /php/install", s.installPHP)
 	s.handle("POST /php/remove", s.removePHP, destructive("Remove PHP"), prepared(s.prepareRemoval))
+	s.handle("POST /php/extensions/add", s.addExtension, destructive("Add the extension"), prepared(s.prepareExtension))
+	s.handle("POST /php/extensions/remove", s.removeExtension, destructive("Remove the extension"), prepared(s.prepareExtensionRemoval))
 	s.handle("GET /firewall", s.firewallPage)
 	s.handle("GET /firewall/wait", s.waitForList, automatic)
 	s.handle("POST /firewall", s.openPort, destructive("Open the port"), prepared(s.prepareOpening))

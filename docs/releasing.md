@@ -94,7 +94,7 @@ If your host does not take rsync, upload the contents of `dist/repo/` by other m
 4. `install.sh` and `simple-panel-archive-keyring.asc`, last: after a [change of the signing key](#changing-the-key) the new installer only accepts the new key
 
 4. Check it on the test server, see below.
-5. Tag the commit and push the tag, as the script printed:
+5. Tag the commit and push the tag, as the script printed. Do not leave that for later: every page of the new version links to the documentation at this tag:
 
 ```sh
 git tag -a v1.0.0 -m "simple-panel 1.0.0"

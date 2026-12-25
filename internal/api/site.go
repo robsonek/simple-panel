@@ -24,6 +24,12 @@ const (
 	// installed succeed.
 	OpPHPInstall = "php.install"
 	OpPHPRemove  = "php.remove"
+
+	// OpPHPExtensionAdd and OpPHPExtensionRemove take a PHPExtensionRef, of a version that is
+	// installed. All sites with this version get or lose the extension, and their PHP is
+	// restarted, one after the other. To repeat one does the restarts again.
+	OpPHPExtensionAdd    = "php.extension-add"
+	OpPHPExtensionRemove = "php.extension-remove"
 )
 
 // OpSiteCheck takes an empty object and returns a SiteCheck. It is cheap enough for the first page.
@@ -230,7 +236,18 @@ type PHPList struct {
 	// Extensions has the packages with extensions that are installed, by version and without the
 	// name of that: "mysql" is php8.4-mysql. It is nil if that is not known.
 	Extensions map[string][]string
+	// Outdated has the sites whose PHP runs without an extension that their version has, by
+	// version: they were not restarted since somebody has added it.
+	Outdated map[string][]string
+	// Ghostscript is on the server. ImageMagick runs it for the PDF files of visitors.
+	Ghostscript bool
 }
 
 // PHPRef names a PHP version.
 type PHPRef struct{ Version ident.PHPVersion }
+
+// PHPExtensionRef names an extension of a PHP version.
+type PHPExtensionRef struct {
+	Version   ident.PHPVersion
+	Extension ident.PHPExtension
+}

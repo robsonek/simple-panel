@@ -586,7 +586,7 @@ func TestASiteWithoutFilesSaysWhatToDoNext(t *testing.T) {
 	wantText(t, "Laravel", p.get(sitePath(p.activeSite("c.example", "kind", "laravel"))+"/server"), "Put the project into /var/www/c.example/current , so that artisan", "Laravel step by step")
 	state.Empty = false
 	// The page SSH leads there for as long as the site exists.
-	for kind, link := range map[string]string{"wordpress": "wordpress-and-laravel.md#wordpress", "laravel": "wordpress-and-laravel.md#laravel", "php": "", "static": ""} {
+	for kind, link := range map[string]string{"wordpress": "/blob/v" + testVersion + "/docs/wordpress-and-laravel.md#wordpress", "laravel": "/blob/v" + testVersion + "/docs/wordpress-and-laravel.md#laravel", "php": "", "static": ""} {
 		page := p.get(sitePath(p.activeSite(kind+".example", "kind", kind)) + "/ssh")
 		if got := strings.Contains(page.body, link) && link != ""; got != (link != "") || link == "" && strings.Contains(page.body, "step by step") {
 			t.Errorf("%s: a link to the documentation: %v", kind, got)

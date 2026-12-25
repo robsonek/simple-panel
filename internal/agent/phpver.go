@@ -105,11 +105,8 @@ func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progre
 		return err
 	}
 	p("Checking the package repository of PHP")
-	if err := a.ensureRepo(ctx, runner, apt.Sury, p); err != nil {
-		if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
-			return rpc.Conflict("The package repository of PHP is not set up, " + needed.because())
-		}
-		return rpc.Failed("cannot set up the package repository of PHP", err)
+	if err := a.ensureSury(ctx, runner, p); err != nil {
+		return err
 	}
 	// Masked before the installation, the service of the package never starts.
 	// One that is installed already may run, so it is stopped as well.
@@ -145,19 +142,35 @@ func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progre
 	}
 	p("Installing PHP " + version.String())
 	if err := a.install(ctx, runner, p, apt.PHPPackages(version)...); err != nil {
-		if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
-			return rpc.Conflict("PHP " + version.String() + " was not installed, because apt also needs this for it: " + versions(more.Updates) + ". Install the updates on the page Server first, or finish there what was cut off, and then try this again")
-		}
-		if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
-			return rpc.Conflict("PHP " + version.String() + " was not installed completely, " + needed.because())
-		}
-		if reported, ok := errors.AsType[*rpc.Error](err); ok {
-			return reported
-		}
-		return rpc.Failed(fmt.Sprintf("cannot install PHP %s%s", version, aptErrors(err)), err)
+		return notInstalled("PHP "+version.String(), err)
 	}
 	p("PHP " + version.String() + " is installed")
 	return nil
+}
+
+func (a *Agent) ensureSury(ctx context.Context, runner apt.Runner, p rpc.Progress) error {
+	err := a.ensureRepo(ctx, runner, apt.Sury, p)
+	if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
+		return rpc.Conflict("The package repository of PHP is not set up, " + needed.because())
+	}
+	if err != nil {
+		return rpc.Failed("cannot set up the package repository of PHP", err)
+	}
+	return nil
+}
+
+// notInstalled is the error for the panel if packages could not be installed.
+func notInstalled(what string, err error) error {
+	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
+		return rpc.Conflict(what + " was not installed, because apt also needs this for it: " + versions(more.Updates) + ". Install the updates on the page Server first, or finish there what was cut off, and then try this again")
+	}
+	if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
+		return rpc.Conflict(what + " was not installed completely, " + needed.because())
+	}
+	if reported, ok := errors.AsType[*rpc.Error](err); ok {
+		return reported
+	}
+	return rpc.Failed("cannot install "+what+aptErrors(err), err)
 }
 
 // cutOffPHP reports whether an installation was cut off so that PHP cannot be installed: some of
@@ -261,6 +274,23 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 			return err
 		}
 		defer release()
+		// A restore that has it may wait for changeLock, which is held here, so this gives up soon.
+		restoring, err := a.acquireWithin(ctx, restoringLock(version), quietWait)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return rpc.Conflict(fmt.Sprintf("PHP %s is being prepared for a site that is being restored", version))
+		}
+		if err != nil {
+			return err
+		}
+		defer restoring()
+		extensions, err := a.acquireWithin(ctx, extendingLock(version), quietWait)
+		if errors.Is(err, context.DeadlineExceeded) {
+			return rpc.Conflict(fmt.Sprintf("An extension of PHP %s is being added or removed. Try again once that has ended", version))
+		}
+		if err != nil {
+			return err
+		}
+		defer extensions()
 		return a.removePackages(ctx, runner, p, versionPackages(version)...)
 	})
 	if reported, ok := errors.AsType[*rpc.Error](err); ok {
@@ -342,6 +372,12 @@ func extensionsOf(states map[string]string) map[string][]string {
 // sorted, whatever their files say. If the agent was killed during a change to another
 // version, the files name that one already.
 func (a *Agent) sitesRunning(ctx context.Context, version ident.PHPVersion) ([]string, error) {
+	pids, err := a.processesWith(ctx, version)
+	return slices.Sorted(maps.Keys(pids)), err
+}
+
+// processesWith returns the main process of PHP-FPM of each site that runs a version, by domain.
+func (a *Agent) processesWith(ctx context.Context, version ident.PHPVersion) (map[string]int, error) {
 	accts, err := a.loadAccounts()
 	if err != nil {
 		return nil, err
@@ -359,7 +395,7 @@ func (a *Agent) sitesRunning(ctx context.Context, version ident.PHPVersion) ([]s
 	if err != nil {
 		return nil, err
 	}
-	var sites []string
+	sites := map[string]int{}
 	for unit, domain := range domains {
 		pid := states[unit].pid
 		if pid <= 0 {
@@ -373,10 +409,9 @@ func (a *Agent) sitesRunning(ctx context.Context, version ident.PHPVersion) ([]s
 			return nil, err
 		}
 		if program, _ = replacedPath(program); program == fpmProgram(version) {
-			sites = append(sites, domain)
+			sites[domain] = pid
 		}
 	}
-	slices.Sort(sites)
 	return sites, nil
 }
 

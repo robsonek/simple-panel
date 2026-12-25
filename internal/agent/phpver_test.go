@@ -51,6 +51,10 @@ func fakePackages(s *server) *packages {
 		p("Setting up " + pkgs[0])
 		return f.fail
 	}
+	s.installMinimal = func(_ context.Context, _ apt.Runner, _ rpc.Progress, pkgs ...string) error {
+		f.did = append(f.did, "install alone "+strings.Join(pkgs, " "))
+		return f.fail
+	}
 	s.packages.unfinished = func(context.Context, sysrun.Runner) ([]string, error) { return f.broken, nil }
 	s.packages.unmet = func(context.Context, sysrun.Runner) (bool, error) { return f.unmet, nil }
 	s.packages.finish = func(_ context.Context, _ apt.Runner, _ rpc.Progress, listed []apt.Update) error {

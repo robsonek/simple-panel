@@ -41,6 +41,10 @@ func (v jobView) Active() bool {
 	return v.Status == store.JobQueued || v.Status == store.JobRunning
 }
 
+// AddsExtension reports whether the job was to add an extension of PHP, after which it restarts the
+// sites. After a removal the hook of apt does that as well, because a file that they use is gone.
+func (v jobView) AddsExtension() bool { return v.Op == api.OpPHPExtensionAdd }
+
 // resultPage is the page that shows what became of a job. It is empty if there is none.
 type resultPage struct{ Path, Label string }
 
@@ -61,7 +65,7 @@ var siteJobTabs = map[string]string{
 func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error) {
 	none := resultPage{}
 	switch {
-	case job.Op == api.OpPHPInstall || job.Op == api.OpPHPRemove:
+	case slices.Contains(phpOps, job.Op):
 		return menuPage("/php"), nil
 	case job.Op == api.OpFirewallApply:
 		return menuPage("/firewall"), nil

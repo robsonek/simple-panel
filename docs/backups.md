@@ -13,7 +13,7 @@ A backup is made for each site by itself, so you can restore one site without to
 
 - all files in `/var/www/DOMAIN`, including hidden ones and links;
 - each database of the site with its tables, views, triggers, routines and events, as it was at one moment;
-- the settings of the site: domain, aliases, whether visitors are sent to the main domain, PHP version and limits, the target of a proxy and whether its certificate is checked, redirects, passwords for visitors (as hashes), blocked addresses, whether only Cloudflare may connect, HTTP/3, cron jobs and SSH keys;
+- the settings of the site: domain, aliases, whether visitors are sent to the main domain, PHP version and limits, the target of a proxy and whether its certificate is checked, redirects, passwords for visitors (as hashes), blocked addresses, whether only Cloudflare may connect, HTTP/3, the names of the extensions that were added to its PHP version, cron jobs and SSH keys;
 - the certificate that you have uploaded or that Let's Encrypt has issued, with its key;
 - the hashes of the database passwords, so that the password in the configuration of your application still works after a restore.
 
@@ -323,7 +323,7 @@ The present state is saved first, so you can go back. If that fails because the 
 
 ### Good to know
 
-- A restore creates each site with its user, PHP version (which is installed if it is missing), certificate, files, databases, cron jobs and SSH keys.
+- A restore creates each site with its user, PHP version (which is installed if it is missing), certificate, files, databases, cron jobs and SSH keys. If no other site uses that version yet, the extensions of the page **PHP** that it had are added as well. Otherwise, and for extensions that were installed on the server, the command names those that are missing.
 - Sites that you had deleted on purpose are left out, as far as their last backup is in this place. If it was only on the lost server, or if you had deleted the site with `--without-backup`, it comes back, and you can delete it again. For a single site, use `--site DOMAIN` instead of `--all`.
 - It is safe to wait: the backups of a site that is not restored yet stay. Only those that are older than the number of days before its last backup go, and those of a site that had been deleted, once you have said for how long to keep backups. But do not create a site by hand first and leave it like that: the panel then makes backups of the empty site, and after about two weeks these have taken the place of the real ones. The panel asks before it creates a site of which there are backups.
 - **If you have created a site by hand already**, delete it and restore the real one from an older backup, because the newest ones are those of the empty site: `sudo simple-panel backup list --site DOMAIN` shows all with their dates and sizes, and `sudo simple-panel backup restore --site DOMAIN --snapshot ID` brings one back, with its settings, cron jobs and SSH keys. Do not wait with that. If the empty site was deleted in the panel, that has made a last backup of it, and 14 days later all backups of that name go, also those of the lost server. `backup restore --all` does not bring back the real one either: it leaves out a site that was deleted, or takes the newest backup.

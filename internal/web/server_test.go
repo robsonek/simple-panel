@@ -410,6 +410,7 @@ func TestMarkup(t *testing.T) {
 		if strings.Contains(name, "question") && !res.isQuestion() {
 			t.Errorf("%s: this is no question: %d %s", name, res.StatusCode, res.text())
 		}
+		checkDocumentation(t, name, res)
 		ids := map[string]bool{}
 		for n := range res.nodes() {
 			if id := attr(n, "id"); id != "" {
@@ -692,6 +693,8 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /server/email":                      never, // nobody gets access by the address
 		"POST /php/install":                       never, // from the repositories of the server
 		"POST /php/remove":                        always,
+		"POST /php/extensions/add":                always, // every site of the version gets it, and is restarted
+		"POST /php/extensions/remove":             always,
 		"POST /firewall":                          always,
 		"POST /firewall/apply":                    never, // only what somebody has confirmed before
 		"POST /firewall/unlisted/delete":          never, // the same for one that is not in the list

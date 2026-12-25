@@ -53,6 +53,9 @@ func (b *syncBuffer) String() string {
 	return b.b.String()
 }
 
+// testVersion is the version of the program in these tests.
+const testVersion = "98.76.54"
+
 // panel is a server with one browser. Its clock only moves by hand.
 type panel struct {
 	*server
@@ -97,6 +100,7 @@ func newPanel(t *testing.T) *panel {
 		Queue:        jobs.New(db, agent),
 		Log:          slog.New(slog.NewTextHandler(p.log, nil)),
 		FailedLogins: p.failures,
+		Version:      testVersion,
 	})
 	return p
 }

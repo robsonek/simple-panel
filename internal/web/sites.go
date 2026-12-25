@@ -515,11 +515,11 @@ type missingSite struct {
 
 // guides are pages of the documentation, by the preset of PHP.
 var guides = map[string]guide{
-	api.PresetWordPress: {"WordPress", "https://github.com/robsonek/simple-panel/blob/main/docs/wordpress-and-laravel.md#wordpress"},
-	api.PresetLaravel:   {"Laravel", "https://github.com/robsonek/simple-panel/blob/main/docs/wordpress-and-laravel.md#laravel"},
+	api.PresetWordPress: {"WordPress", "docs/wordpress-and-laravel.md#wordpress"},
+	api.PresetLaravel:   {"Laravel", "docs/wordpress-and-laravel.md#laravel"},
 }
 
-type guide struct{ Title, URL string }
+type guide struct{ Title, Page string }
 
 // guideOf returns the page for a site, or nil.
 func guideOf(spec api.SiteSpec) *guide {

@@ -2,6 +2,11 @@ package ident
 
 import (
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -97,13 +102,61 @@ func TestRequireSetQuotesMapKeys(t *testing.T) {
 	}
 }
 
-// Every identifier type whose zero value means "not given" belongs here.
+// notRequired are the types whose zero value is a value like any other, and why.
+var notRequired = map[string]string{
+	"PublicDir": "it means that the whole directory of the site is public",
+}
+
+// JSON cannot notice that a field is missing, so a type that nobody has thought of lets a request
+// through with an empty value. This finds each type that is decoded in a way of its own.
 func TestRequireSetCoversEveryType(t *testing.T) {
-	for _, zero := range []any{
-		Domain{}, SiteUser{}, DBName{}, PHPVersion{}, Port{}, CronExpr{}, ProxyTarget{}, SSHKey{},
-	} {
-		if err := RequireSet(zero); err == nil {
-			t.Errorf("%T: the zero value was accepted", zero)
+	known := map[string]bool{}
+	for typ := range required {
+		known[typ.Name()] = true
+		if err := RequireSet(reflect.Zero(typ).Interface()); err == nil {
+			t.Errorf("%s: the zero value was accepted", typ)
+		}
+	}
+	paths, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range parsed.Decls {
+			f, ok := decl.(*ast.FuncDecl)
+			if !ok || f.Recv == nil || f.Name.Name != "UnmarshalJSON" {
+				continue
+			}
+			receiver := f.Recv.List[0].Type
+			if pointer, ok := receiver.(*ast.StarExpr); ok {
+				receiver = pointer.X
+			}
+			name, ok := receiver.(*ast.Ident)
+			if !ok {
+				t.Fatalf("%s: a receiver of another kind", path)
+			}
+			found[name.Name] = true
+			if known[name.Name] == (notRequired[name.Name] != "") {
+				t.Errorf("%s has to be either in required or in notRequired, with a reason", name.Name)
+			}
+		}
+	}
+	for name := range known {
+		if !found[name] {
+			t.Errorf("%s was not found, so this test looks in the wrong place", name)
+		}
+	}
+	for name := range notRequired {
+		if !found[name] {
+			t.Errorf("%s is gone, take it out of notRequired", name)
 		}
 	}
 }

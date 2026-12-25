@@ -1,8 +1,9 @@
 name: Frontend libraries
 
-# Proposes newer versions of the libraries in web-vendor.lock. A person reviews
-# and merges. The repository setting "Allow GitHub Actions to create and approve
-# pull requests" must be on.
+# Proposes newer versions of the libraries in web-vendor.lock. A person brings the
+# commit into the next branch and closes the pull request then: to open one again
+# would start a paid review of a file that nobody here has written. The repository
+# setting "Allow GitHub Actions to create and approve pull requests" must be on.
 on:
   schedule:
     - cron: "43 4 * * *"
@@ -47,7 +48,7 @@ jobs:
               echo
               echo "Known vulnerabilities in $current: $(grep "^$name " <<<"$vulnerable" | cut -d' ' -f3 | paste -sd ' ' - | grep . || echo none)."
               echo
-              echo "Read the release notes and look at the panel in a browser before merging. GitHub starts no checks for a pull request opened by a workflow: close and reopen it to run them."
+              echo "Do not merge this, and do not close and reopen it: that starts a paid review. GitHub starts no checks for a pull request opened by a workflow. Bring the commit into the next branch instead, for example with \`git fetch origin $branch && git cherry-pick FETCH_HEAD\`. Run \`scripts/vendor-frontend.sh verify\` there, read the release notes and look at the panel in a browser. Close this pull request once that branch is merged."
             } >"$RUNNER_TEMP/body.md"
             gh pr create --base "$GITHUB_REF_NAME" --head "$branch" --title "build(web): update $name to $latest" --body-file "$RUNNER_TEMP/body.md"
           done 3<<<"$outdated"

@@ -137,6 +137,19 @@ func TestServerInstallFromRepo(t *testing.T) {
 	totp := b.createAccount(t, printed.link(t), "admin")
 	b.signIn(t, "admin", totp)
 
+	// Every page leads to the documentation of this version, but nobody learns it before the sign-in.
+	version := strings.TrimSpace(output(t, "/usr/bin/simple-panel", "version"))
+	tag := "v" + strings.Replace(version, "~", "-", 1)
+	if strings.Contains(version, "git") {
+		tag = "main"
+	}
+	wantPage(t, "dashboard", b.get(t, "/"), `href="https://github.com/robsonek/simple-panel/blob/`+tag+`/README.md#documentation"`)
+	stranger := newBrowser(clientIP(2))
+	stranger.gate = b.gate
+	if page := stranger.get(t, "/login"); page.status != http.StatusOK || strings.Contains(page.body, version) || strings.Contains(page.body, "github.com") {
+		t.Errorf("the sign-in tells the version: %d %s", page.status, page.body)
+	}
+
 	checkServices(t, b)
 	older := olderNginx(t)
 	checkManualMode(t, b, older)

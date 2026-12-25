@@ -51,6 +51,8 @@
     <button type="button" data-theme-choice="light">Light</button>
     <button type="button" data-theme-choice="dark">Dark</button>
   </div>
+  {{/* The address has the version, which is nobody's business before the sign-in. */ -}}
+  {{if .Session}}<a class="footer-link" href="{{docs "README.md#documentation"}}">Documentation</a>{{end}}
 </footer>
 </body>
 </html>

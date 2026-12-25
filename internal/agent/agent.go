@@ -78,6 +78,7 @@ type Agent struct {
 	// Package apt, which tests replace.
 	ensureRepo     func(context.Context, apt.Runner, apt.Repo, rpc.Progress) error
 	install        func(context.Context, apt.Runner, rpc.Progress, ...string) error
+	installMinimal func(context.Context, apt.Runner, rpc.Progress, ...string) error // without what is recommended
 	removePackages func(context.Context, apt.Runner, rpc.Progress, ...string) error
 
 	// locked tells whether a package manager holds a lock file, which tests
@@ -151,7 +152,7 @@ type Agent struct {
 // New returns an Agent that starts programs with r.
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
-		run: r, guard: guardPorts, ensureRepo: apt.EnsureRepo, install: apt.Install, removePackages: apt.Remove,
+		run: r, guard: guardPorts, ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
@@ -182,6 +183,8 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpPHPList, a.listPHP)
 	rpc.HandleLong(s, api.OpPHPInstall, a.countedPHP(a.installPHP))
 	rpc.HandleLong(s, api.OpPHPRemove, a.countedPHP(a.removePHP))
+	rpc.HandleLong(s, api.OpPHPExtensionAdd, a.countedExtension(a.addPHPExtension))
+	rpc.HandleLong(s, api.OpPHPExtensionRemove, a.countedExtension(a.removePHPExtension))
 	rpc.HandleRead(s, api.OpTLSList, a.listCertificates)
 	rpc.HandleRead(s, api.OpServerStatus, a.serverStatus)
 	rpc.Handle(s, api.OpServerReboot, a.rebootServer)

@@ -67,6 +67,10 @@ type siteRecord struct {
 	// their keys.
 	Certificates map[string]string
 	Databases    []databaseRecord
+	// Extensions are those that the PHP of the site has and that not every server has, see
+	// extraExtensions. Without any it is left out, because earlier versions of the panel refuse a
+	// record with a field that they do not know.
+	Extensions []string `json:",omitempty"`
 }
 
 type databaseRecord struct {
@@ -114,6 +118,14 @@ func (a *Agent) collectRecord(ctx context.Context, domain ident.Domain) (record 
 			return nil, nil, nil, err
 		}
 		record.Certificates[name] = string(data)
+	}
+	if php := settings.Spec.PHP; php != nil {
+		// The backup is of use without them.
+		if states, err := a.phpStates(ctx); err != nil {
+			slog.Warn("a backup does not say which extensions PHP has", "site", domain.String(), "error", err)
+		} else {
+			record.Extensions = extraExtensions(states, php.Version)
+		}
 	}
 	dbs, err := a.loadDatabases()
 	if err != nil {
