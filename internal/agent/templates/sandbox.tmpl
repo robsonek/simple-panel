@@ -67,4 +67,6 @@ RestrictSUIDSGID=yes
 RestrictNamespaces=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
+# It makes sockets that RestrictAddressFamilies does not see. Programs that use it go on without.
+SystemCallFilter=~io_uring_setup:ENOSYS
 {{- end}}

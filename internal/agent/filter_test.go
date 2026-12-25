@@ -74,6 +74,7 @@ func TestCallsOfSSHSessions(t *testing.T) {
 			"unshare the network":      {calls.unshare, []uint64{0x40000000}, refused},
 			"unshare the time":         {calls.unshare, []uint64{0x80}, refused},
 			"setns":                    {calls.setns, []uint64{3, 0}, refused},
+			"io_uring":                 {calls.ioUring, []uint64{8}, unknown},
 			"clone3":                   {calls.clone3, nil, unknown},
 		} {
 			if got := answerOf(t, filter, calls.arch, tt.number, tt.args...); got != tt.want {

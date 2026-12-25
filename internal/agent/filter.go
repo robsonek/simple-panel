@@ -7,20 +7,21 @@ import (
 
 // sshFilter has the rules for system calls of SSH sessions, for seccomp(2) in the form that
 // bubblewrap reads. PHP and cron jobs have the same ones from RestrictNamespaces,
-// RestrictAddressFamilies and SystemCallArchitectures in sandbox.tmpl. bubblewrap itself makes its
-// namespaces before they count.
+// RestrictAddressFamilies, SystemCallArchitectures and SystemCallFilter in sandbox.tmpl. bubblewrap
+// itself makes its namespaces before they count.
 const sshFilter = configDir + "/ssh/filter"
 
 // systemCalls are the numbers of those that the rules are about.
 type systemCalls struct {
 	arch                                              uint32 // of linux/audit.h
 	socket, setsockopt, clone, unshare, setns, clone3 uint32
-	x32                                               bool // there are calls of another interface with the same arch
+	ioUring                                           uint32 // io_uring_setup
+	x32                                               bool   // there are calls of another interface with the same arch
 }
 
 var callsOf = map[string]systemCalls{
-	"amd64": {arch: 0xC000003E, socket: 41, setsockopt: 54, clone: 56, unshare: 272, setns: 308, clone3: 435, x32: true},
-	"arm64": {arch: 0xC00000B7, socket: 198, setsockopt: 208, clone: 220, unshare: 97, setns: 268, clone3: 435},
+	"amd64": {arch: 0xC000003E, socket: 41, setsockopt: 54, clone: 56, unshare: 272, setns: 308, clone3: 435, ioUring: 425, x32: true},
+	"arm64": {arch: 0xC00000B7, socket: 198, setsockopt: 208, clone: 220, unshare: 97, setns: 268, clone3: 435, ioUring: 425},
 }
 
 // Codes of the classic BPF, see linux/filter.h, and answers of seccomp.
@@ -87,6 +88,8 @@ func callFilter(goarch string) ([]byte, error) {
 		{calls.setns, []cbpfInsn{refuse(eperm)}},
 		// Its flags are in memory, where no filter can look. Without it, programs use clone.
 		{calls.clone3, []cbpfInsn{refuse(enosys)}},
+		// It makes sockets, and more, that no filter sees. Programs that use it go on without.
+		{calls.ioUring, []cbpfInsn{refuse(enosys)}},
 	} {
 		program = append(program, cbpfInsn{code: cbpfEqual, no: uint8(len(rule.then)), k: rule.call})
 		program = append(program, rule.then...)

@@ -53,6 +53,10 @@ def namespace(flag):
     if libc.unshare(int(flag, 16)) < 0:
         raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
 
+def uring():
+    if libc.syscall(425, 8, ctypes.create_string_buffer(120)) < 0:
+        raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+
 def connect(host, port, greeting=""):
     s = socket.create_connection((host, int(port)), 4)
     if greeting: assert s.recv(100)
@@ -99,6 +103,7 @@ func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 		"bind 0.0.0.0 8443", "bind :: 8443", "bind 127.0.0.2 3306", "bind 127.0.0.1 2222", "bind 0.0.0.0 5354 udp",
 		"choose 40022", "choose 40023 ::", "choose 40024 0.0.0.0 udp",
 		"namespace 10000000", "family 38 5", // of the user, and the one for the crypto of the kernel
+		"uring", // sockets that no filter sees
 		"connect " + metadata + " " + metadataPort, "connect ::ffff:" + metadata + " " + metadataPort,
 		"read " + home + "/public/index.html", "read " + home + "/.env",
 		"read /dev/shm/of-b", "read /run/lock/of-b", "segment " + segmentKey,
@@ -185,7 +190,7 @@ func checkProbes(t *testing.T, where string, a, b api.SiteSpec, helper int, run 
 		t.Errorf("%s: other processes are visible: %s", where, out[1])
 	}
 	// A connection that the kernel drops has no error of its own.
-	refused := regexp.MustCompile(`refused: (EPERM|EACCES|ENOENT|EROFS|EAFNOSUPPORT|timeout) `)
+	refused := regexp.MustCompile(`refused: (EPERM|EACCES|ENOENT|EROFS|EAFNOSUPPORT|ENOSYS|timeout) `)
 	for i, p := range forbidden {
 		answer := out[2+i]
 		// In an SSH session there is /dev/null in the place of a socket.
