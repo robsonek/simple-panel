@@ -37,8 +37,10 @@ linters:
         - fmt.Fprintf(hash.Hash)
         - encoding/pem.Encode(*bytes.Buffer)
         # Nothing is lost if one of these does not close: what was to be sent or stored was
-        # looked at before.
-        - (io.Closer).Close
+        # looked at before. The first is the body of a response and the second a terminal. An
+        # io.WriteCloser stays a finding, because it may write its end in Close.
+        - (io.ReadCloser).Close
+        - (io.ReadWriteCloser).Close
         - (net.Conn).Close
         - (net.Listener).Close
         - (*net/http.Server).Close
@@ -90,8 +92,9 @@ linters:
       # The temporary files of a function. Nobody can do more about them at its end.
       - linters: [errcheck]
         source: '^\s*defer os\.Remove(All)?\('
-      # It returns the error that it is given, and here that is none.
-      - linters: [errcheck]
+      # What adds to the drift of a site returns the error that it is given, and here that is none.
+      - path: ^internal/agent/
+        linters: [errcheck]
         source: '^\s*add\(.*, nil\)$'
 
 issues:
