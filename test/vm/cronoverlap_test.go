@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -143,7 +145,7 @@ func TestCronJobsOverlap(t *testing.T) {
 			t.Errorf("%s = %s", key, got)
 		}
 	}
-	// The page needs no longer than before, although every slot has a result.
+	// The page is there soon, although every slot has a result.
 	begun := time.Now()
 	cronStatus(t, a, 2)
 	if took := time.Since(begun); took > time.Second {
@@ -159,6 +161,37 @@ func TestCronJobsOverlap(t *testing.T) {
 	if out := string(runNow(t, a, 3).Output); !strings.HasSuffix(out, "done\n") || strings.Contains(out, "LOCKED") || strings.Contains(out, "STARTED") || strings.Contains(out, "STOPPED") || strings.Contains(out, "WRITTEN") {
 		t.Errorf("a job of the site: %q", out)
 	}
+
+	// A start waits for the lock on a file that is deleted meanwhile. The agent would not find that
+	// lock, so the start has to take one on the file that is there then.
+	lock := records + "/22.skipped"
+	applyCron(t, a, long, overlapSpec(t, 21, never, "sleep 602"), overlapSpec(t, 22, never, "sleep 608"))
+	held, err := os.OpenFile(lock, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(held.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	gone := make(chan error, 1)
+	go func() {
+		time.Sleep(2 * time.Second)
+		gone <- errors.Join(os.Remove(lock), held.Close()) // and with it the lock
+	}()
+	if err := asCron(a, 22); err != nil {
+		t.Error(err)
+	}
+	select {
+	case err := <-gone:
+		if err != nil {
+			t.Error(err)
+		}
+	default:
+		t.Error("the start did not wait for the lock")
+	}
+	within(t, 10*time.Second, "the start that has waited", func() bool { return sleepers(uid, 608) == 1 })
+	checkOwner(t, lock, 0, 0, 0o600)
+	stop(a, 22)
 
 	stop(a, 2)
 	if n, other := sleepers(uid, 601), sleepers(uid, 602); n != 0 || other != 1 {
@@ -176,7 +209,7 @@ func TestCronJobsOverlap(t *testing.T) {
 	if err := os.Rename("/usr/bin/simple-panel", "/usr/bin/simple-panel.away"); err != nil {
 		t.Fatal(err)
 	}
-	err := asCron(a, 4)
+	err = asCron(a, 4)
 	if err == nil {
 		err = asCron(a, 4)
 	}
@@ -357,6 +390,10 @@ func TestCronOverlapInABackup(t *testing.T) {
 	restore()
 	close(quit)
 	<-done
+	if err := asCron(a, 1); err != nil {
+		t.Error(err)
+	}
+	within(t, 10*time.Second, "a run after the restore", func() bool { return pids() != "" })
 	after := pids()
 	for pid := range strings.FieldsSeq(after) {
 		if slices.Contains(strings.Fields(before), pid) {
@@ -370,6 +407,17 @@ func TestCronOverlapInABackup(t *testing.T) {
 	checkHealthy(t, a)
 	if status := cronStatus(t, a, 1); !status.Overlap || !status.Enabled {
 		t.Errorf("%+v", status)
+	}
+
+	// A run that cannot record its end counts as failed. Here only the restore has ended it.
+	applyCron(t, a, overlapSpec(t, 1, never, "sleep 606"), jobs[1])
+	asSite(t, a, "cd /var/www/a.test && rm -rf .sp/cron && touch .sp/cron")
+	startCron(t, a, 1)
+	startCron(t, a, 1)
+	within(t, 10*time.Second, "two more runs", func() bool { return sleepers(uid, 606) >= 2 })
+	restore()
+	if n, units := sleepers(uid, 606), unitsOf(t, a, 1); n != 0 || units != "" {
+		t.Errorf("after the restore %d runs, and systemd knows %q", n, units)
 	}
 
 	// Of a site that is gone.
