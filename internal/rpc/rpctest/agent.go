@@ -1,5 +1,6 @@
 // Package rpctest provides a stand-in for the root agent, for tests of code
-// that calls it. It answers everybody and checks nothing.
+// that calls it, and for the demo of the panel, which has no server. It answers
+// everybody and checks nothing.
 package rpctest
 
 import (

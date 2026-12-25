@@ -4,11 +4,13 @@
 //	go run ./internal/docs/site -version 1.2.0 -icon internal/web/static/icon.svg dist/docs
 //
 // The directory is laid over what the web server of the package repository has. It has index.html,
-// which leads to docs/, and nothing else outside of docs/.
+// which leads to docs/, and nothing else outside of docs/. In docs/demo/ is a demo of the panel, see
+// package demo.
 package main
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"errors"
 	"flag"
@@ -18,6 +20,7 @@ import (
 	"path/filepath"
 
 	"github.com/robsonek/simple-panel/internal/docs"
+	"github.com/robsonek/simple-panel/internal/docs/demo"
 )
 
 const repository = "https://github.com/robsonek/simple-panel"
@@ -79,11 +82,18 @@ func write(dir, version, icon string) error {
 	if out["docs/icon.svg"], err = os.ReadFile(icon); err != nil {
 		return err
 	}
+	pages, err := demo.Build(context.Background())
+	if err != nil {
+		return err
+	}
+	for name, content := range pages {
+		out["docs/demo/"+name] = content
+	}
 
 	if err := emptied(dir); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "docs"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "docs", "demo"), 0o755); err != nil {
 		return err
 	}
 	for name, content := range out {

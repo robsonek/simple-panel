@@ -1,0 +1,57 @@
+/* The line at the top of every page of the demo, and the message about what does nothing there. The
+   colours are those of the panel, in both themes. */
+
+.demo-line {
+	padding: 0.5rem 0;
+	border-bottom: 1px solid var(--tblr-border-color);
+	background: var(--tblr-bg-surface-secondary);
+	color: var(--tblr-body-color);
+}
+
+.demo-line > div {
+	display: flex;
+	flex-wrap: wrap;
+	column-gap: 1.25rem;
+}
+
+.demo-line span {
+	margin-right: auto;
+}
+
+/* For a picture of the panel in a frame, see demo.js. */
+[data-embed] .demo-line {
+	display: none;
+}
+
+.demo-message {
+	position: fixed;
+	z-index: 1100;
+	right: 1rem;
+	bottom: 1rem;
+	left: 1rem;
+	pointer-events: none;
+}
+
+.demo-message .alert {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	width: fit-content;
+	margin: 0 auto;
+	background: var(--tblr-bg-surface);
+	box-shadow: 0 0.5rem 1rem rgb(0 0 0 / 20%);
+	pointer-events: auto;
+}
+
+.demo-message .alert[hidden] {
+	display: none;
+}
+
+.demo-message p {
+	margin: 0;
+}
+
+.demo-message .btn {
+	flex: none;
+}

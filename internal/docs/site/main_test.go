@@ -64,27 +64,28 @@ func attr(n *html.Node, name string) string {
 // The site works from any address, also from files, and loads nothing from elsewhere.
 func TestTheSiteIsComplete(t *testing.T) {
 	files := built(t, filepath.Join(t.TempDir(), "site"), "98.76.54")
-	for _, name := range []string{"index.html", "docs/index.html", "docs/installation.html", "docs/recovery.html", "docs/style.css", "docs/icon.svg", "docs/.simple-panel-docs"} {
+	for _, name := range []string{"index.html", "docs/index.html", "docs/installation.html", "docs/recovery.html", "docs/style.css", "docs/icon.svg", "docs/.simple-panel-docs", "docs/demo/index.html", "docs/demo/app.css"} {
 		if files[name] == "" {
 			t.Errorf("there is no %s", name)
 		}
 	}
 	for name, content := range files {
+		inDemo := strings.HasPrefix(name, "docs/demo/") // package demo has more tests of it
 		if name != "index.html" && !strings.HasPrefix(name, "docs/") {
 			t.Errorf("%s is outside of docs/, where the packages are", name)
 		}
-		if strings.HasSuffix(name, ".css") && (strings.Contains(content, "url(") || strings.Contains(content, "@import")) {
+		if strings.HasSuffix(name, ".css") && !inDemo && (strings.Contains(content, "url(") || strings.Contains(content, "@import")) {
 			t.Errorf("%s loads something", name)
 		}
 		if !strings.HasSuffix(name, ".html") {
 			continue
 		}
-		if name != "index.html" && (!strings.Contains(content, "about simple-panel 98.76.54.") || !strings.Contains(content, `href="`+repository+`"`)) {
+		if name != "index.html" && !inDemo && (!strings.Contains(content, "about simple-panel 98.76.54.") || !strings.Contains(content, `href="`+repository+`"`)) {
 			t.Errorf("%s: no version, or no way to the source code", name)
 		}
 		all, _ := nodes(t, content)
 		for _, n := range all {
-			if slices.Contains([]string{"script", "iframe", "style", "object", "embed", "form"}, n.Data) && n.Type == html.ElementNode {
+			if slices.Contains([]string{"script", "iframe", "style", "object", "embed", "form"}, n.Data) && n.Type == html.ElementNode && !inDemo {
 				t.Errorf("%s has <%s>", name, n.Data)
 			}
 			address := attr(n, "href")
@@ -109,8 +110,10 @@ func TestTheSiteIsComplete(t *testing.T) {
 			}
 			if files[there] == "" {
 				t.Errorf("%s: there is no %s", name, address)
-			} else if _, ids := nodes(t, files[there]); inPage && !ids[anchor] {
-				t.Errorf("%s: %s leads to no heading", name, address)
+			} else if inPage {
+				if _, ids := nodes(t, files[there]); !ids[anchor] {
+					t.Errorf("%s: %s leads to no heading", name, address)
+				}
 			}
 		}
 	}

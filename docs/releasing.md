@@ -111,6 +111,8 @@ SP_DOCS_DIR=dist/release/1.0.0/docs scripts/upload-docs.sh --dry-run USER@HOST:W
 SP_DOCS_DIR=dist/release/1.0.0/docs scripts/upload-docs.sh USER@HOST:WEBROOT
 ```
 
+In `docs/demo/` is a demo of the panel: its real pages with made-up data, as files, so it needs no server and shows the version that it was built from. `make docs` makes it together with the documentation, and nothing in it is written by hand. The made-up data is in `internal/docs/demo`, where a new page of the panel has to be named: a test says so.
+
 The script writes `index.html`, which leads to `docs/`, and makes `docs/` a copy of what was built. **Unlike `upload.sh`, it deletes what is in `docs/` and does not belong there,** so that no page stays that a new version does not have any more. It touches nothing else, so servers can go on reading the repository. Never put anything of your own into `docs/` on the web host. So that a wrong destination loses nothing, the script only goes to a place with the package repository, which has to be uploaded first, and only replaces a `docs/` that is empty or has the file `.simple-panel-docs`. Every documentation that `make docs` has built has this file.
 
 Without rsync, delete `docs/` on the web host, and then upload the contents of `dist/release/1.0.0/docs/`, also the hidden file.
