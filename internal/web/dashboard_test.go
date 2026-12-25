@@ -268,6 +268,48 @@ func TestTheDashboardWarns(t *testing.T) {
 	}
 }
 
+// Who has to do something about a certificate depends on where it is from.
+func TestTheWarningAboutACertificateSaysWhereItIsFrom(t *testing.T) {
+	const uploaded, ordered = "You have uploaded it", "It is from Let's Encrypt"
+	p := newServerPanel(t)
+	site := p.activeSite("a.example")
+	for _, tt := range []struct {
+		mode       string
+		selfSigned bool
+		want       string
+	}{
+		{api.TLSLetsEncrypt, false, ordered},
+		{api.TLSCustom, false, uploaded},
+		{api.TLSCustom, true, uploaded}, // of an authority of somebody's own
+		{api.TLSSelfSigned, true, "The server has signed it itself. Apply the site again"},
+		{"", true, "The server has signed it itself. Apply the site again"},
+	} {
+		stored, err := p.Store.SiteByID(t.Context(), site.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Store.UpdateSite(t.Context(), site.ID, stored.Version(), func(spec *api.SiteSpec) { spec.TLS.Mode = tt.mode }, "Change", 0, p.time); err != nil {
+			t.Fatal(err)
+		}
+		p.finish(store.JobSucceeded, "")
+		p.certs.Certificates = []api.UsedCertificate{{Site: &site.Spec.Domain, NotAfter: p.time.Add(9 * day), SelfSigned: tt.selfSigned}}
+		page := p.get("/")
+		wantText(t, tt.mode, page, "The certificate of a.example ends on 1 Jan 2027", tt.want)
+		for _, other := range []string{uploaded, ordered, "signed it itself"} {
+			if !strings.Contains(tt.want, other) && strings.Contains(page.text(), other) {
+				t.Errorf("%q: also %q", tt.mode, other)
+			}
+		}
+	}
+	for selfSigned, want := range map[bool]string{false: ordered, true: "The server has signed it itself"} {
+		p.certs.Certificates = []api.UsedCertificate{{NotAfter: p.time.Add(9 * day), SelfSigned: selfSigned}}
+		wantText(t, "the panel", p.get("/"), "The certificate of the panel ends on 1 Jan 2027", want, "sudo simple-panel setup")
+	}
+	gone := domain("gone.example") // which the panel does not have
+	p.certs.Certificates = []api.UsedCertificate{{Site: &gone, NotAfter: p.time.Add(9 * day)}}
+	wantText(t, "a site that the panel does not know", p.get("/"), "One from Let's Encrypt should", "One that you have uploaded")
+}
+
 // fresh moves everything that depends on the time to the present one.
 func fresh(p *serverPanel) {
 	p.updates.Refreshed, p.updates.Tried = p.time, p.time

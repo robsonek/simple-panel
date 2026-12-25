@@ -309,7 +309,11 @@ func (s *server) cloudflareProblems(r *http.Request, site store.Site) []string {
 		for i, address := range name.Addresses {
 			addresses[i] = address.String()
 		}
-		problems = append(problems, name.Name+" leads to "+strings.Join(addresses, ", ")+", which is not Cloudflare.")
+		which := ", which is not an address of Cloudflare."
+		if len(addresses) > 1 {
+			which = ", which are not addresses of Cloudflare."
+		}
+		problems = append(problems, name.Name+" leads to "+enumerate(addresses)+which)
 	}
 	for _, name := range names.Unknown {
 		problems = append(problems, name+" could not be looked up, because the DNS servers gave no answer.")

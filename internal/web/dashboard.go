@@ -355,12 +355,38 @@ func (h *health) aboutCertificates(now time.Time) {
 			w.Title, w.Text = cert.Site.String()+" has no trusted certificate", "It is to have one from Let's Encrypt, but still uses one that the server has signed itself, so browsers warn everybody who opens it. The tab Certificate of the site says what is in the way."
 		case left < soonExpired:
 			w.Kind = "warning"
-			w.Title, w.Text = what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC"), "One from Let's Encrypt should have been renewed long before that. One that you have uploaded needs a new one from you."
+			w.Title, w.Text = what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC"), h.whoRenews(cert)
 		default:
 			continue
 		}
 		h.warn(w)
 	}
+}
+
+// whoRenews says what is to be done about a certificate that ends soon, which depends on where it is
+// from.
+func (h *health) whoRenews(cert api.UsedCertificate) string {
+	const (
+		ordered = "It is from Let's Encrypt and should have been renewed long before that. "
+		own     = "The server has signed it itself. "
+	)
+	if cert.Site == nil { // with a command
+		if cert.SelfSigned {
+			return own + "To get a new one, run on the server:"
+		}
+		return ordered + "To renew it, or to see what is in the way, run on the server:"
+	}
+	site := h.site(*cert.Site)
+	if site == nil {
+		return "One from Let's Encrypt should have been renewed long before that. One that you have uploaded needs a new one from you."
+	}
+	switch site.Spec.TLS.Mode {
+	case api.TLSLetsEncrypt:
+		return ordered + "The tab Certificate of the site says what is in the way."
+	case api.TLSCustom:
+		return "You have uploaded it, so the panel cannot renew it. Upload a new one before that."
+	}
+	return own + "Apply the site again: that makes a new one."
 }
 
 func (h *health) waitsForLetsEncrypt(cert api.UsedCertificate) bool {
