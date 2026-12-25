@@ -7,7 +7,7 @@ simple-panel is a hosting control panel for Debian 13 only: isolated PHP sites b
 ## Commands
 
 ```sh
-make check                                      # all that CI runs: gofmt, vet, tests, govulncheck, shellcheck, vendored frontend files
+make check                                      # all that CI runs but "make race": gofmt, vet, tests, govulncheck, shellcheck, vendored frontend files
 go test ./internal/agent -run 'TestName$'       # one unit test
 go test ./internal/agent -run 'TestName$' -update   # rewrite golden files (internal/agent and internal/setup only)
 GOOS=linux go vet -tags vm ./...                # the VM tests only build for Linux

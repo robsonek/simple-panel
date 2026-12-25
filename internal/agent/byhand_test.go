@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -603,19 +604,19 @@ func TestCloudflareIsAskedSoonAfterTheSetup(t *testing.T) {
 		s := newServer(t)
 		conf := s.read(nginxConf)
 		s.mustRemove(nginxConf)
-		asked := 0
-		s.download = func(context.Context, string) (string, error) { asked++; return "", errors.New("no") }
+		var asked atomic.Int32
+		s.download = func(context.Context, string) (string, error) { asked.Add(1); return "", errors.New("no") }
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() { s.KeepCloudflare(ctx); close(done) }()
 		time.Sleep(10 * time.Minute)
-		if asked > 0 {
+		if asked.Load() > 0 {
 			t.Error("asked although nothing needs the list yet")
 		}
 		s.write(nginxConf, conf)
 		time.Sleep(10 * time.Minute)
 		synctest.Wait()
-		if asked == 0 {
+		if asked.Load() == 0 {
 			t.Error("not asked after the setup")
 		}
 		cancel()
