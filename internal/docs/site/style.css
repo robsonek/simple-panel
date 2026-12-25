@@ -125,7 +125,6 @@ header {
 .menu a[aria-current] {
 	border-bottom-color: oklch(54.6% 0.1724 254.2deg);
 	color: var(--text);
-	font-weight: 600;
 }
 
 .bar-end {
@@ -350,7 +349,6 @@ td {
 
 #pages a[aria-current] {
 	color: var(--link);
-	font-weight: 600;
 }
 
 /* The home page. Its parts are cards as in the panel: what it is about on the left, and the rest
