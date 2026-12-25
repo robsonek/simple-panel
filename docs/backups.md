@@ -59,7 +59,7 @@ Nothing expires while the clock of the server is not synchronized, or if there a
 
 Backups on the server leave 5 % of its disk free (at least 1 GB and at most 10 GB). When one would need more, it stops with an error, removes what it has written so far and leaves the earlier backups alone. Remote backups go on until a fifth of that is left, because only the dumps of the databases need room on the server, and only for a moment.
 
-The panel can start backups, change how often they run and restore one of a site that exists. It cannot delete a backup, shorten how long they are kept or turn them off. Only root can do that on the server. Within an hour, it can start at most 4 backups and 20 restores; there is no such limit on the server. So somebody who gets into the panel, but not onto the server, cannot destroy your backups at once. But he can delete a site or ruin it, and then its backups expire as described above. That is the time you have to notice it: 14 days, or what you have set, and never less than 3.
+The panel can start backups, change how often they run and restore a site, also one that was deleted. Somebody has to confirm each restore with a new code. The panel cannot delete a backup, shorten how long they are kept or turn them off. Only root can do that on the server. Within an hour, it can start at most 4 backups and 20 restores; there is no such limit on the server. So somebody who gets into the panel, but not onto the server, cannot destroy your backups at once. But he can delete a site or ruin it, and then its backups expire as described above. That is the time you have to notice it: 14 days, or what you have set, and never less than 3.
 
 ## A remote place on S3
 
@@ -185,15 +185,27 @@ Once a site was restored, a backup of it as it is now begins by itself in the ba
 
 ### A site that was deleted
 
-The panel makes a last backup before it deletes a site, and does not delete it if that fails. What the site writes after that backup has begun, until the site is stopped, may not be in it; with a large site and a slow line, that can be an hour. A deletion that has begun goes on by itself, also if the panel is restarted meanwhile and its job was cut off: the page of the site says so. Until that backup expires, this brings the site back with its settings, databases, cron jobs and SSH keys:
+The panel makes a last backup before it deletes a site, and does not delete it if that fails. What the site writes after that backup has begun, until the site is stopped, may not be in it; with a large site and a slow line, that can be an hour. A deletion that has begun goes on by itself, also if the panel is restarted meanwhile and its job was cut off: the page of the site says so. Until that backup expires, it brings the site back.
+
+In the panel, open **Backups**. The list **Not on this server** has all such sites, also those of an earlier server. Choose **Restore** beside the site, then the backup, and confirm it with a code. If the panel still lists the site, its tab **Backups** has the same form. If the site was empty or broken when it was deleted, choose a backup from before that.
+
+All of the site comes back as it was in that backup: files, databases with their passwords, settings, certificates, cron jobs and SSH keys. Think of what that means before you confirm it:
+
+- Its programs and enabled cron jobs run again, for example to send mail.
+- The SSH keys of that time let people in again, also a key that you have deleted since then. Look at the tab **SSH** afterwards.
+- If somebody had broken into the site, take a backup from before that.
+
+If the panel still listed the site with other settings, cron jobs or SSH keys, those of the backup take their place. A site that is on the server is never replaced in this way: if it has come back in the meantime, or if another site has its name or one of its other names by now, the job says so and changes nothing. If a restore fails or is cut off, nothing of the site stays on the server, and you can start it again. If only the panel or its agent is restarted, a restore that has begun goes on by itself, and the site shows up once it is complete.
+
+The same on the server:
 
 ```sh
 sudo simple-panel backup restore --site shop.example.com
 ```
 
-If there are older backups, the command names the last one before the deletion, in case the site was empty or broken when it was deleted. `sudo simple-panel backup list --site shop.example.com` shows all, and `--snapshot` with its ID restores another one.
+If there are older backups, the command names the last one before the deletion. `sudo simple-panel backup list --site shop.example.com` shows all, and `--snapshot` with its ID restores another one. The site shows up in the panel by itself when you open the **Dashboard** or **Sites**. If the panel still lists it with other settings, the page of the site says so and offers to apply those.
 
-It shows up in the panel by itself when you open the **Dashboard** or **Sites**. To delete a site without a last backup, run `sudo simple-panel site delete shop.example.com --without-backup`. It asks for the name of the site; a script has to give `--yes`. The panel goes on listing a site that was deleted with this command, as "Not on the server": its page has the command that brings it back, deletes it there as well, or creates it anew and empty once you confirm that with a code.
+To delete a site without a last backup, run `sudo simple-panel site delete shop.example.com --without-backup`. It asks for the name of the site; a script has to give `--yes`. The panel goes on listing a site that was deleted with this command, as "Not on the server". Its page leads to the restore if there is a backup, deletes the site there as well, or creates it anew and empty once you confirm that with a code.
 
 ## Removing backups by hand
 
