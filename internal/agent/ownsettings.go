@@ -57,6 +57,9 @@ func (s *steps) failed(ctx context.Context, err error, format string, args ...an
 
 // why is the reason for an error in words for root, who may see all of it.
 func why(err error) string {
+	if errors.Is(err, context.Canceled) {
+		return "interrupted"
+	}
 	if reported, ok := errors.AsType[*rpc.Error](err); ok {
 		return reported.Message
 	}

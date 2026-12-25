@@ -366,7 +366,7 @@ func TestDatabaseMemoryWaitsForABackup(t *testing.T) {
 			stop()
 		}
 	}
-	if changed, err := s.SetDatabaseMemory(ctx, 896, say); err == nil || changed || s.has(databaseMemoryConf) || slices.Contains(s.lines(), systemctl+" restart "+mariadbService) {
+	if changed, err := s.SetDatabaseMemory(ctx, 896, say); err == nil || changed || !strings.Contains(err.Error(), "interrupted\nNothing was changed") || s.has(databaseMemoryConf) || slices.Contains(s.lines(), systemctl+" restart "+mariadbService) {
 		t.Errorf("Ctrl-C while it waits: %t, %v", changed, err)
 	}
 	say = func(line string) {
