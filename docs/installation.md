@@ -14,15 +14,25 @@ If your provider has a firewall of its own, open the ports 22, 80, 443 and 8443 
 
 ## Installing
 
-Run this on the server:
+If you are logged in as root, run this on the server:
 
 ```sh
+apt update && apt install -y curl
+curl -fsSL https://robsonek.github.io/simple-panel/install.sh | bash
+```
+
+If you have another user who can use `sudo`, run this:
+
+```sh
+sudo apt update && sudo apt install -y curl
 curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 ```
 
+The first line installs `curl`, which a small Debian does not have. If the server says that `sudo` is not found, become root with `su -`, and take the commands for root.
+
 It asks for the domain of the panel, an e-mail address for Let's Encrypt and your public SSH key. Then it installs the web server, PHP, the database, the firewall and everything else.
 
-**If it is interrupted, run the same command again.** It goes on and repairs what is missing.
+**If it is interrupted, run the last command again.** It goes on and repairs what is missing.
 
 If the setup refuses the server, the message has every reason, and says what to do about it. Only the package of the panel is on the server then.
 
@@ -32,13 +42,13 @@ The end of the setup shows these once. Copy all of them into your password manag
 
 - the address of the panel, such as `https://panel.example.com:8443/`, with the user name and the password that the browser asks for first;
 - the link for your account in the panel, which works once, for 30 minutes. If that was too short, `sudo simple-panel setup` shows a new one;
-- the command with which you log in over SSH as the administrator of the server, and an emergency password for the console of your provider;
+- the command with which you log in over SSH as the administrator of the server, and an emergency password for the console of your provider. There is none if you have chosen a user who had a password already: that one stays;
 - the recovery key of the backups. Nobody can read a backup without it, not even you. Keep it somewhere else than on the server, because you need it when the server is gone.
 
 ## Creating your account
 
-1. Open the link. The browser first asks for a user name and a password: enter those that the setup has shown.
-2. If the browser warns about the certificate, compare the SHA-256 fingerprint in the warning with the one that the setup has shown, before you go on.
+1. Open the link. If the browser warns about the certificate, look at the certificate in the warning, and compare its SHA-256 fingerprint with the one that the setup has shown. Go on only if they are the same.
+2. The browser asks for a user name and a password. Enter those that the setup has shown.
 3. Scan the QR code with an authenticator app, choose a login and a password of at least 12 characters, and enter the code that the app shows.
 4. Save the ten recovery codes, which are only shown now. They let you in if you lose the app.
 
@@ -53,6 +63,8 @@ The end of the setup shows these once. Copy all of them into your password manag
    ```
 
    From then on, SSH accepts only keys, and root cannot log in. The command refuses to do that unless the session was opened with your key, so that you do not lock yourself out. As long as SSH accepts passwords or root, every page of the panel warns about it.
+
+   Your key is the only way in over SSH then. [Add a second one](access.md#the-keys-of-the-administrator) now, for example of another computer.
 
 2. Add a place for backups outside of the server. Backups on the server itself are lost together with it. You need a bucket at an S3 provider or an account on another server:
 
@@ -70,7 +82,7 @@ Options for the setup come after `-s --`. With `--non-interactive`, it asks noth
 curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash -s -- --non-interactive --domain panel.example.com --email you@example.com --admin-key "ssh-ed25519 AAAA... you@laptop"
 ```
 
-Leave out `--domain` if the panel has none. `--admin-user NAME` gives the administrator of the server another name than `admin`.
+As root, leave out `sudo`. Leave out `--domain` if the panel has none. `--admin-user NAME` gives the administrator of the server another name than `admin`.
 
 ## Checking what you install
 

@@ -86,10 +86,11 @@ func TestLinksOfTheRepositoryLeadSomewhere(t *testing.T) {
 			case strings.HasPrefix(address, "https://"), strings.HasPrefix(address, "#"):
 			default:
 				path, anchor, _ := strings.Cut(address, "#")
-				if _, err := os.Stat(filepath.Join(filepath.Dir(file), path)); err != nil {
+				path = filepath.Join(filepath.Dir(file), path)
+				if _, err := os.Stat(path); err != nil {
 					t.Errorf("%s: %v", file, err)
 				}
-				if name, ok := strings.CutPrefix(path, "docs/"); ok && anchor != "" {
+				if name, ok := strings.CutPrefix(path, "../../docs/"); ok && anchor != "" {
 					if _, err := d.Address(name + "#" + anchor); err != nil {
 						t.Errorf("%s: %v", file, err)
 					}

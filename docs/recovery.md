@@ -68,6 +68,8 @@ You need the directory `/var/backups/simple-panel` of the old server, and its re
    sudo nano /etc/simple-panel/backup/local.key
    ```
 
+   In `nano`, Ctrl-O and Enter save the file, and Ctrl-X leaves it.
+
 4. Let the setup check both. It says if the key does not fit, and turns the backups on again:
 
    ```sh

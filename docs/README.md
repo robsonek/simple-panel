@@ -26,3 +26,5 @@ It has no mail server, no DNS, no file manager, no phpMyAdmin and no accounts fo
 
 - **On the server:** in an SSH session as the administrator, where you can use `sudo`. That is another login than the one of a site, see [Two kinds of logins](ssh.md#two-kinds-of-logins).
 - **The directory of a site:** `/var/www/example.com`. Replace `example.com` with your domain everywhere, and words in capitals, such as `ADDRESS`, with what they stand for.
+- **`nano`:** a simple editor for files on the server. Change the text, and then press Ctrl-O and Enter to save it, and Ctrl-X to leave.
+- **If a command shows a long text and does not end,** press `q`.

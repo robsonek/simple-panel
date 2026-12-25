@@ -51,13 +51,56 @@ Run these commands on the server, in an SSH session as its administrator.
   ```
 
 - **Only the phone is lost.** Sign in with a recovery code. To connect another phone, run the command above, which also gives you new recovery codes.
-- **The panel does not answer after wrong passwords.** After five wrong ones within ten minutes, it cannot be reached from your address for an hour. SSH still works, and this ends it at once:
+- **The browser shows "403 Forbidden", and asks for no password.** Only some addresses can reach the panel, and yours has changed. This lets everybody in to the password again, and you can then [allow the new address](#letting-only-some-addresses-in):
 
   ```sh
+  sudo simple-panel access allow --any
+  ```
+
+- **The panel does not answer after wrong passwords.** After five wrong ones within ten minutes, it cannot be reached from your address for an hour. After five failed logins over SSH, neither SSH nor the panel can be. Wait, or log in over SSH from another network, for example over your phone. The first command lists the blocked addresses, and the second one ends that for yours:
+
+  ```sh
+  sudo fail2ban-client banned
   sudo fail2ban-client unban ADDRESS
   ```
 
-- **SSH does not let you in either.** Open the console of the server at your provider, and log in there as the administrator with the emergency password from the end of the setup.
+- **SSH does not let you in, because the key is lost.** See [A lost key](#a-lost-key).
+
+## The keys of the administrator
+
+The panel does not manage the keys with which you log in as the administrator of the server. They are in the file `~/.ssh/authorized_keys` of this user, one in each line.
+
+**Add a second key now,** of another computer or one that you keep in your password manager. Log in as the administrator, and run this with the public key in place of the one here:
+
+```sh
+echo 'ssh-ed25519 AAAA... me@laptop' >> ~/.ssh/authorized_keys
+```
+
+Use `>>` and not `>`, which would remove the first key. Try the new key in another terminal before you close this one.
+
+To take a key away, delete its line with `nano ~/.ssh/authorized_keys`.
+
+### Another emergency password
+
+It only counts at the console of your provider, once SSH accepts no passwords. As long as you can log in, this sets a new one, for the user `admin`:
+
+```sh
+sudo passwd admin
+```
+
+### A lost key
+
+1. On your computer, make a new pair of keys with `ssh-keygen -t ed25519`.
+2. Open the console of the server at your provider, and log in as the administrator with the emergency password. If you do not have it, use what your provider offers to set a password for root or to start a rescue system. As root, `passwd admin` then sets a new one for the administrator.
+3. If the console can paste, add the new public key as above, and go on with step 5.
+4. If it cannot, let the panel bring the key to the server. Add it to any site on the tab **SSH**, with the name `newkey`. Then type this at the console, which copies it from there:
+
+   ```sh
+   sudo grep -rh ' newkey$' /etc/ssh/authorized_keys.d >> ~/.ssh/authorized_keys
+   ```
+
+   Delete the key of the site afterwards, if you do not need it there.
+5. Log in over SSH with the new key. Then delete the line of the lost one from `~/.ssh/authorized_keys`, so that nobody who finds it can use it, and delete it on the tab **SSH** of your sites as well.
 
 ## Letting only some addresses in
 

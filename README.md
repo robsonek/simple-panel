@@ -26,7 +26,7 @@ You need a clean Debian 13 on a virtual or physical machine, amd64 or arm64, wit
 curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 ```
 
-It asks for a domain for the panel, if you have one, an e-mail address for Let's Encrypt and your key. At the end it shows what you need to log in, and the recovery key of the backups. Save all of it at once, because it is not shown again. [Installation](https://robsonek.github.io/simple-panel/docs/installation.html) has the details, and the two steps that make the server safe afterwards.
+If you are root there, `| bash` is enough, and a small Debian needs `apt install curl` first. It asks for a domain for the panel, if you have one, an e-mail address for Let's Encrypt and your key. At the end it shows what you need to log in, and the recovery key of the backups. Save all of it at once, because it is not shown again. [Installation](https://robsonek.github.io/simple-panel/docs/installation.html) has the details, and the two steps that make the server safe afterwards.
 
 ## Documentation
 

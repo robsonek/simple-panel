@@ -69,8 +69,8 @@ The sites do not need the panel, and go on without it. Log in over SSH and try t
 1. See whether its services run, and what they say:
 
    ```sh
-   sudo systemctl status simple-panel simple-panel-agent nginx
-   sudo journalctl -u simple-panel -u simple-panel-agent -n 50
+   sudo systemctl status --no-pager simple-panel simple-panel-agent nginx
+   sudo journalctl --no-pager -u simple-panel -u simple-panel-agent -n 50
    ```
 
 2. See whether the disk is full. If it is, go to [The disk is full](backups.md#the-disk-is-full):

@@ -46,12 +46,12 @@ Keys under **Only on the server** let somebody in as well, but the panel does no
 ## Two kinds of logins
 
 - **A site:** its user name begins with `sp_`. Its keys are on the tab **SSH** of the site. It cannot use `sudo`.
-- **The administrator of the server:** the user name is `admin`, unless you have chosen another one in the setup. All commands with `sudo simple-panel` need this one. The panel does not manage its keys, which are in `~/.ssh/authorized_keys` of this user.
+- **The administrator of the server:** the user name is `admin`, unless you have chosen another one in the setup. All commands with `sudo simple-panel` need this one. The panel does not manage its keys, see [The keys of the administrator](access.md#the-keys-of-the-administrator).
 
 Copy files into a site with the login of the site. If the administrator has copied them, they belong to the wrong user, and the site cannot change them.
 
 ## If you cannot connect
 
 - **"Permission denied (publickey)":** the key is not on the tab, or your program uses another one. `ssh -i ~/.ssh/id_ed25519` followed by the address names it. Look at the user name as well.
-- **"Connection refused", or no answer:** after five failed logins within ten minutes, SSH lets nobody in from your address for an hour. From another address, `sudo fail2ban-client unban ADDRESS` ends that at once.
+- **"Connection refused", or no answer:** after five failed logins within ten minutes, SSH lets nobody in from your address for an hour, and the panel does not answer it either. [Lost access](access.md#lost-access) says how to end that at once.
 - **The tab shows a warning:** it says what is wrong. **Apply the SSH keys again** repairs what was changed on the server.

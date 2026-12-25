@@ -14,12 +14,10 @@ sudo simple-panel nginx reload
 
 The last command tests everything that nginx uses on this server, and reloads it only if that is right. A plain `sudo nginx -t` looks at another file, which this server does not use, and says nothing about yours.
 
-This example has browsers keep images and fonts for a month:
+This example works for every kind of site. It keeps other sites from showing yours within their pages:
 
 ```nginx
-location ~* \.(?:jpg|jpeg|png|webp|svg|woff2)$ {
-    expires 30d;
-}
+add_header Content-Security-Policy "frame-ancestors 'self'" always;
 ```
 
 And this one redirects a whole directory:
@@ -29,6 +27,8 @@ location ^~ /old-shop/ {
     return 301 https://shop.example.com$request_uri;
 }
 ```
+
+Be careful with `location`. What you write there takes the place of what the panel has for these paths: without a `proxy_pass` of your own, a reverse proxy does not pass them on, and a PHP site does not send them to `index.php`. The test does not find that, so look at the site afterwards.
 
 The files are within the `server` block of the site, so a `server` block of your own is not possible there. A site that is disabled does not use them.
 
