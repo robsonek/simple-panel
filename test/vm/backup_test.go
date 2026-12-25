@@ -327,6 +327,7 @@ func TestBackupRestore(t *testing.T) {
 	checkKeptDefinitions(t, spec, password)
 	checkLostDatabase(t, spec, password)
 	checkLostDirectory(t, spec, password)
+	checkPreparedTransaction(t, spec, password)
 	checkHostileSite(t, other)
 }
 
@@ -338,6 +339,31 @@ func afterRestoreBackup(t *testing.T) {
 		out := output(t, "/usr/bin/systemctl", "list-units", "--plain", "--no-legend", "--state=active,activating,deactivating", "simple-panel-backup-*.service")
 		return strings.TrimSpace(out) == ""
 	})
+}
+
+// checkPreparedTransaction has the site leave a transaction that no connection holds.
+func checkPreparedTransaction(t *testing.T, spec api.SiteSpec, password string) {
+	t.Helper()
+	list := siteBackups(t, spec)
+	first := list.Snapshots[len(list.Snapshots)-1]
+	if out := shopClient(t, spec, "shop", password, "CREATE TABLE locked (id INT) ENGINE=InnoDB; XA START 'left'; INSERT INTO locked VALUES (1); XA END 'left'; XA PREPARE 'left';"); out != "" {
+		t.Fatal(out)
+	}
+	out, err := simplePanel("backup", "restore", "--site", "shop.test", "--snapshot", first.ID, "--from", first.Place, "--no-safety-backup")
+	t.Logf("a restore with a prepared transaction:\n%s", out)
+	if err == nil || !strings.Contains(out, `sudo mariadb -e "XA RECOVER FORMAT='SQL'"`) {
+		t.Errorf("%v", err)
+	}
+	if got := output(t, "/usr/bin/mariadb", "--batch", "--skip-column-names", "-e", "XA RECOVER FORMAT='SQL'"); !strings.HasSuffix(strings.TrimSpace(got), "'left'") {
+		t.Errorf("XA RECOVER says %q", got)
+	}
+	output(t, "/usr/bin/mariadb", "-e", "XA ROLLBACK 'left'")
+	if !becomes(2*time.Minute, func() bool { state := status(t, spec); return state.Attention == "" && len(state.Drift) == 0 }) {
+		t.Errorf("the site does not come back: %+v", status(t, spec))
+	}
+	sql(t, "DROP TABLE shop.locked")
+	checkNoLeftovers(t)
+	checkHealthy(t, spec)
 }
 
 // checkLostDirectory deletes the directory of the site and does what the messages say, until all
@@ -736,6 +762,13 @@ func checkUndoWithoutMariaDB(t *testing.T, a *agentProcess, spec api.SiteSpec, p
 func checkKeptDefinitions(t *testing.T, spec api.SiteSpec, password string) {
 	t.Helper()
 	sql(t, "CREATE VIEW shop.rooted AS SELECT User FROM mysql.global_priv")
+	// For the server this is one statement, and for the client that loads a dump there are three.
+	hide := exec.Command("/usr/bin/mariadb", "--no-defaults", "--binary-mode", "--user=shop", "shop")
+	hide.Env = append(os.Environ(), "MYSQL_PWD="+password)
+	hide.Stdin = strings.NewReader("DELIMITER //\nCREATE PROCEDURE hidden() SELECT 1 --\x01 ;; CREATE DATABASE `sp-proof` ;; SELECT 2\n FROM dual//\n")
+	if out, err := hide.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
 	unit := "/etc/systemd/system/" + fpmUnit(spec) + ".service.d"
 	if err := os.MkdirAll(unit, 0o755); err != nil {
 		t.Fatal(err)
@@ -752,8 +785,8 @@ func checkKeptDefinitions(t *testing.T, spec api.SiteSpec, password string) {
 		t.Fatal(err)
 	}
 	output(t, "/usr/bin/systemctl", "daemon-reload")
-	command := regexp.MustCompile(`sudo cat (\S+) \| sudo mariadb (\w+)`).FindStringSubmatch(out)
-	if err == nil || command == nil {
+	command := regexp.MustCompile(`sudo cat (\S+) \| mariadb (.*) --password (\w+)`).FindStringSubmatch(out)
+	if err == nil || command == nil || strings.Contains(out, "sudo mariadb") {
 		t.Fatalf("nothing says how to go on: %v", err)
 	}
 	if state := status(t, spec); !strings.Contains(state.Attention, command[0]) {
@@ -763,14 +796,14 @@ func checkKeptDefinitions(t *testing.T, spec api.SiteSpec, password string) {
 	// Twice, because triggers that are there already must not matter.
 	for range 2 {
 		load := exec.Command("/bin/bash", "-s")
-		load.Stdin = strings.NewReader("set -eo pipefail; " + command[0])
-		if out, err := load.CombinedOutput(); err != nil {
-			t.Fatalf("%s: %v\n%s", command[0], err, out)
-		}
+		load.Env = append(os.Environ(), "MYSQL_PWD="+password) // nobody is there who types it
+		load.Stdin = strings.NewReader("cat " + command[1] + " | mariadb " + command[2] + " " + command[3])
+		load.Run() // what the user of the database may not do is left out
 	}
-	if got := sql(t, "SELECT COUNT(*) > 0 FROM shop.rooted; SELECT definer FROM information_schema.views WHERE table_schema = 'shop' AND table_name = 'rooted'; DROP VIEW shop.rooted"); got != "1\nroot@localhost" {
-		t.Errorf("the view of root: %q", got)
+	if got := sql(t, "SELECT COUNT(*) FROM information_schema.views WHERE table_schema = 'shop' AND table_name = 'rooted'; SHOW DATABASES LIKE 'sp-proof%'; SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = 'shop' AND routine_name = 'hidden'"); got != "0\n1" {
+		t.Errorf("the view of root, what the site has hidden, and its routine: %q", got)
 	}
+	sql(t, "DROP PROCEDURE shop.hidden")
 	checkObjects(t, spec, "shop", password)
 	mustApply(t, spec)
 	checkHealthy(t, spec)
