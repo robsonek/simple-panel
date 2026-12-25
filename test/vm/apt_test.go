@@ -145,6 +145,23 @@ func stopDailyApt(t *testing.T) {
 	holdDailyApt(t)()
 }
 
+// idleDailyApt leaves the timers of the daily upgrades alone, which the setup turns on, but has them
+// start nothing: that would upgrade libc and with it start systemd again, at any moment.
+func idleDailyApt(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"apt-daily", "apt-daily-upgrade"} {
+		dir := "/run/systemd/system/" + name + ".service.d"
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir+"/idle.conf", []byte("[Service]\nExecStartPre=\nExecStart=\nExecStart=/bin/true\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		output(t, "/usr/bin/systemctl", "stop", name+".service")
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+}
+
 // unattendedUpgrade runs unattended-upgrade once no daily run of apt is at it.
 func unattendedUpgrade(t *testing.T, args ...string) string {
 	t.Helper()

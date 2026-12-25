@@ -1,0 +1,312 @@
+//go:build vm
+
+package vm
+
+import (
+	"fmt"
+	"maps"
+	"net/url"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+)
+
+// The package of a release, which run.sh makes from its tag, see needs_released there.
+const releasedDeb, releasedVersion = "/tmp/simple-panel_released.deb", "0.1.3"
+
+// blogApp has what matters of WordPress here: one file that answers every address, and one for what is
+// due.
+const (
+	blogApp  = `<?php echo str_starts_with($_SERVER['REQUEST_URI'], '/2026/12/post-') ? 'post' : 'home';`
+	blogCron = `<?php file_put_contents(__DIR__ . '/../ticks', time() . "\n", FILE_APPEND);`
+)
+
+// addCronJob adds a job in the panel and returns its number.
+func (b *browser) addCronJob(t *testing.T, site, schedule, command string) (id int64) {
+	t.Helper()
+	form := url.Values{"cron_version": {b.fieldOf(t, site+"/cron", "cron_version")}, "schedule": {schedule}, "command": {command}, "enabled": {"on"}}
+	question := b.post(t, site+"/cron", form)
+	b.jobSucceeds(t, "a cron job", b.confirm(t, site+"/cron", question, "This adds a cron job"))
+	for _, m := range regexp.MustCompile(`href="`+site+`/cron/(\d+)"`).FindAllStringSubmatch(b.get(t, site+"/cron").body, -1) {
+		n, err := strconv.ParseInt(m[1], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id = max(id, n) // they grow
+	}
+	return id
+}
+
+// fieldOf reads a hidden field of a page.
+func (b *browser) fieldOf(t *testing.T, path, name string) string {
+	t.Helper()
+	page := b.get(t, path)
+	m := regexp.MustCompile(`name="` + name + `" value="(\d+)"`).FindStringSubmatch(page.body)
+	if m == nil {
+		t.Fatalf("%s has no %s: %d %s", path, name, page.status, page.body)
+	}
+	return m[1]
+}
+
+func (b *browser) jobSucceeds(t *testing.T, what string, a answer) {
+	t.Helper()
+	if status, log := b.jobEnds(t, what, started(t, what, a)); status != "Succeeded" {
+		t.Fatalf("%s: %s %q", what, status, log)
+	}
+}
+
+// ticksOf returns the minutes in which a job of a site has run, one entry for each run.
+func ticksOf(t *testing.T, spec api.SiteSpec) (minutes []int) {
+	t.Helper()
+	for line := range strings.Lines(string(readOptional("/var/www/" + spec.Domain.String() + "/ticks"))) {
+		seconds, err := strconv.Atoi(strings.TrimSpace(line))
+		if err != nil {
+			t.Fatal(err)
+		}
+		minutes = append(minutes, seconds/60)
+	}
+	return minutes
+}
+
+// reloadsOf counts how often the PHP of a site was reloaded.
+func reloadsOf(spec api.SiteSpec) int {
+	return strings.Count(string(readOptional("/var/log/simple-panel/sites/"+spec.Domain.String()+"/php.log")), "Reloading in progress")
+}
+
+// upgradeJobs are the numbers of the cron jobs in the test below.
+type upgradeJobs struct{ ticks, blog, long int64 }
+
+// A server that a release has set up gets the present version while people visit its sites and cron jobs
+// run. Everything about it was made in the panel, as an owner does it.
+func TestUpgradeFrom013(t *testing.T) {
+	exec.Command("cloud-init", "status", "--wait").Run()
+	idleDailyApt(t)
+	if err := os.Remove("/usr/bin/simple-panel"); err != nil {
+		t.Fatal(err)
+	}
+	installDeb(t, releasedDeb)
+	checkInstalled(t, releasedVersion)
+	outsideNetwork(t)
+	_, public := newKey(t, "admin")
+	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	refreshed(t)
+	b := newBrowser(clientIP(2))
+	b.gate = out.gate(t)
+	b.signIn(t, "admin", b.createAccount(t, out.link(t), "admin"))
+
+	shop, blog, static := phpSpec(t, "shop.test", setupPHP), phpSpec(t, "blog.test", setupPHP), phpSpec(t, "static.test", setupPHP)
+	for i, form := range []url.Values{
+		{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}},
+		{"domain": {"blog.test"}, "kind": {"wordpress"}, "php": {setupPHP}, "public_dir": {"public"}},
+		{"domain": {"static.test"}, "kind": {"static"}, "public_dir": {"public"}},
+	} {
+		b.jobSucceeds(t, "site", b.post(t, "/sites", form))
+		if page := b.get(t, fmt.Sprintf("/sites/%d", i+1)); !strings.Contains(page.body, form.Get("domain")) {
+			t.Fatalf("site %d is not %s: %d", i+1, form.Get("domain"), page.status)
+		}
+	}
+	put(t, shop, "public/index.php", slowly)
+	put(t, shop, "public/version.php", `<?php echo file_get_contents(__DIR__ . '/../version');`)
+	put(t, shop, "version", "as in the backup")
+	put(t, blog, "public/index.php", blogApp)
+	put(t, blog, "public/wp-cron.php", blogCron)
+	put(t, static, "public/index.html", "static")
+	jobs := upgradeJobs{ticks: b.addCronJob(t, "/sites/1", "* * * * *", "date +%s >>ticks")}
+	jobs.blog = b.addCronJob(t, "/sites/2", "* * * * *", "php public/wp-cron.php")
+	jobs.long = b.addCronJob(t, "/sites/1", never, "echo begun >>long; sleep 75; echo ended >>long")
+	mustRun(t, "backup", "run")
+	backups := siteBackups(t, shop).Snapshots
+	if len(backups) != 1 {
+		t.Fatalf("the backup of the release: %+v", backups)
+	}
+	put(t, shop, "version", "after the backup")
+	if strings.Contains(string(readOptional(hostsFile)), telemetryName) {
+		t.Fatal("the release has a line for the reports of PHP, so this test proves nothing about it")
+	}
+	table := string(readOptional("/etc/cron.d/sp-" + shop.User.String()))
+
+	for _, spec := range []api.SiteSpec{shop, blog} {
+		within(t, 2*time.Minute, "cron runs for "+spec.Domain.String()+" before the upgrade", func() bool { return len(ticksOf(t, spec)) > 0 })
+	}
+
+	// Visitors, and a job that works for longer than the upgrade takes. The upgrade meets the turn of a
+	// minute, when cron starts the others.
+	visitors := map[string]*traffic{
+		"shop": startTraffic("shop.test", func(n int) string {
+			if n%10 == 0 {
+				return "/?s=3"
+			}
+			return "/"
+		}),
+		"blog":   startTraffic("blog.test", func(n int) string { return fmt.Sprintf("/2026/12/post-%d/", n) }),
+		"static": startTraffic("static.test", func(int) string { return "/" }),
+	}
+	startCron(t, shop, jobs.long)
+	time.Sleep(time.Duration((60+54-time.Now().Second())%60) * time.Second)
+	before := activations(t)
+	units := []string{"nginx.service", "mariadb.service", fpmUnit(shop) + ".service", fpmUnit(blog) + ".service"}
+	pids := mainPIDs(t, units...)
+	first := time.Now()
+	t.Logf("%s", installDeb(t, newDeb))
+	checkRestarted(t, before, newVersion)
+	for _, spec := range []api.SiteSpec{shop, blog} {
+		within(t, time.Minute, spec.Domain.String()+" has its socket", func() bool {
+			return property(t, reloadUnit(spec)+".socket", "ActiveState") == "active" && exists(reloadCommand(spec))()
+		})
+	}
+	t.Logf("the sockets were there %s after the upgrade began", time.Since(first).Round(100*time.Millisecond))
+	time.Sleep(15 * time.Second) // requests that wait for the reload have ended, and nothing comes later
+	for _, spec := range []api.SiteSpec{shop, blog} {
+		if n := reloadsOf(spec); n != 1 {
+			t.Errorf("the upgrade has reloaded the PHP of %s %d times", spec.Domain, n)
+		}
+	}
+	for unit, pid := range mainPIDs(t, units...) {
+		if pid != pids[unit] {
+			t.Errorf("%s was restarted", unit)
+		}
+	}
+	for name, w := range visitors {
+		checkUpgradeFailures(t, name, w.ends(t, name))
+	}
+
+	// What is new is there, and works.
+	for _, spec := range []api.SiteSpec{shop, blog, static} {
+		checkHealthy(t, spec)
+	}
+	if left, err := exec.Command("/usr/bin/find", "/etc/systemd/system", "/etc/simple-panel/bin", "-path", "*"+static.User.String()+"*").Output(); err != nil || len(left) > 0 {
+		t.Errorf("the static site has %s, %v", left, err)
+	}
+	for _, spec := range []api.SiteSpec{shop, blog} {
+		if out := asSite(t, spec, reloadCommand(spec)); out != reloaded {
+			t.Errorf("%s: %q", spec.Domain, out)
+		}
+	}
+	key, visitor := newKey(t, "ola")
+	applyKeys(t, shop, visitor)
+	if out, code := (visitorOf{t, clientIP(2), shop, key}).run("site-reload"); code != 0 || out != reloaded {
+		t.Errorf("site-reload over SSH: exit %d %q", code, out)
+	}
+	if line, _, _ := strings.Cut(string(readOptional(hostsFile)), "\n"); !strings.HasPrefix(line, "0.0.0.0 "+telemetryName+" # simple-panel: ") {
+		t.Errorf("%s begins with %q", hostsFile, line)
+	}
+	if out := mustRun(t, "telemetry"); !strings.Contains(string(out), "stay on this server") {
+		t.Errorf("%s", out)
+	}
+
+	// The cron jobs are as they were, and none has missed a minute.
+	within(t, 2*time.Minute, "the long job ends", func() bool { return string(readOptional("/var/www/shop.test/long")) == "begun\nended\n" })
+	if now := string(readOptional("/etc/cron.d/sp-" + shop.User.String())); now != table || table == "" {
+		t.Errorf("the table of cron:\n%s\nand before\n%s", now, table)
+	}
+	last := int(time.Now().Unix() / 60)
+	for _, spec := range []api.SiteSpec{shop, blog} {
+		within(t, 2*time.Minute, "cron goes on for "+spec.Domain.String(), func() bool { return slices.Contains(ticksOf(t, spec), last+1) })
+		ticks := ticksOf(t, spec)
+		for i, minute := range ticks {
+			if minute != ticks[0]+i {
+				t.Errorf("a job of %s ran in the minutes %v", spec.Domain, ticks)
+				break
+			}
+		}
+		id := jobs.ticks
+		if spec.Domain == blog.Domain {
+			id = jobs.blog
+		}
+		if run := cronStatus(t, spec, id); run.Last == nil || run.Last.ExitCode != 0 || run.Overlap {
+			t.Errorf("%s: %+v", spec.Domain, run)
+		}
+	}
+
+	checkUpgradedPanel(t, b, shop, jobs)
+
+	// A backup of the release brings its state back, to a site that is there and to one that is not.
+	backup := backups[0]
+	mustRun(t, "backup", "restore", "--site", "shop.test", "--snapshot", backup.ID, "--from", backup.Place)
+	afterRestoreBackup(t)
+	version := func() string { return get(t, "http://shop.test/version.php").body }
+	if got := version(); got != "as in the backup" {
+		t.Errorf("after the restore: %q", got)
+	}
+	checkAfterOldBackup(t, shop, map[int64]bool{jobs.ticks: true, jobs.long: false})
+	mustRun(t, "site", "delete", "shop.test", "--yes", "--without-backup")
+	mustRun(t, "backup", "restore", "--site", "shop.test", "--snapshot", backup.ID, "--from", backup.Place)
+	if got := version(); got != "as in the backup" {
+		t.Errorf("after the restore of a site that was deleted: %q", got)
+	}
+	checkAfterOldBackup(t, shop, map[int64]bool{jobs.ticks: false, jobs.long: false})
+	if failed := output(t, "/usr/bin/systemctl", "list-units", "--state=failed", "--plain", "--no-legend"); failed != "" {
+		t.Errorf("failed units:\n%s", failed)
+	}
+}
+
+// checkUpgradeFailures allows only for requests that PHP has answered while the site had its one reload:
+// the PHP of the release does not wait for them yet.
+func checkUpgradeFailures(t *testing.T, name string, wrong []failure) {
+	t.Helper()
+	if len(wrong) == 0 {
+		return
+	}
+	latest := slices.MaxFunc(wrong, func(a, b failure) int { return a.begin.Compare(b.begin) }).begin
+	earliest := slices.MinFunc(wrong, func(a, b failure) int { return a.end.Compare(b.end) }).end
+	if name == "static" || latest.After(earliest) {
+		t.Errorf("%s: requests failed that were not under way at one and the same moment: %q", name, wrong)
+	}
+	t.Logf("%s: the reload has ended %d requests: %q", name, len(wrong), wrong)
+}
+
+// checkUpgradedPanel goes on with the session from before the upgrade.
+func checkUpgradedPanel(t *testing.T, b *browser, shop api.SiteSpec, jobs upgradeJobs) {
+	t.Helper()
+	for _, path := range []string{"/", "/sites", "/server", "/backups", "/php", "/firewall", "/jobs", "/account", "/docs/deployment",
+		"/sites/1", "/sites/1/settings", "/sites/1/php", "/sites/1/access", "/sites/1/cron", "/sites/1/ssh", "/sites/1/databases", "/sites/1/logs", "/sites/1/backups", "/sites/2/cron", "/sites/3"} {
+		if page := b.get(t, path); page.status != 200 {
+			t.Errorf("%s: %d", path, page.status)
+		}
+	}
+	if page := b.get(t, "/sites/1/server"); strings.Contains(page.body, "Apply the settings again") {
+		t.Errorf("the page of the site finds a difference: %s", page.body)
+	}
+	wantPage(t, "the cron jobs", b.get(t, "/sites/1/cron"), "date +%s >>ticks", "sleep 75")
+	wantPage(t, "the cron job of a blog", b.get(t, "/sites/2/cron"), "Fill the form for the WordPress cron", "php public/wp-cron.php")
+
+	// A job from before gets a setting that is new.
+	page := fmt.Sprintf("/sites/1/cron/%d", jobs.ticks)
+	form := url.Values{"cron_version": {b.fieldOf(t, page, "cron_version")}, "schedule": {"* * * * *"}, "command": {"date +%s >>ticks"}, "enabled": {"on"}, "overlap": {"on"}}
+	question := b.post(t, page, form)
+	b.jobSucceeds(t, "a job may overlap", b.confirm(t, page, question, "This changes a cron job"))
+	if job := cronStatus(t, shop, jobs.ticks); !job.Overlap {
+		t.Errorf("%+v", job)
+	}
+	n := len(ticksOf(t, shop))
+	within(t, 90*time.Second, "cron starts it", func() bool { return len(ticksOf(t, shop)) > n })
+	checkHealthy(t, shop)
+}
+
+// checkAfterOldBackup looks at a site that has got a backup of the release. want says which cron
+// jobs it has, and whether they may overlap. A restore of a site that is there leaves them alone.
+func checkAfterOldBackup(t *testing.T, spec api.SiteSpec, want map[int64]bool) {
+	t.Helper()
+	checkHealthy(t, spec)
+	if !becomes(20*time.Second, func() bool { return asSite(t, spec, reloadCommand(spec)) == reloaded }) {
+		t.Error("no reload after the restore")
+	}
+	jobs, err := call[api.CronStatus](t, api.OpCronStatus, api.SiteRef{Domain: spec.Domain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int64]bool{}
+	for _, job := range jobs.Jobs {
+		got[job.ID] = job.Overlap
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("the cron jobs, and whether they may overlap: %v, want %v", got, want)
+	}
+}

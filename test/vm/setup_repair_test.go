@@ -35,19 +35,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	if !strings.Contains(string(first), "\nThe server is ready.\n") {
 		t.Errorf("the first setup:\n%s", first)
 	}
-	// The timers are part of the test. What they start would upgrade libc and with it start
-	// systemd again, at any moment.
-	for _, name := range []string{"apt-daily", "apt-daily-upgrade"} {
-		dir := "/run/systemd/system/" + name + ".service.d"
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(dir+"/idle.conf", []byte("[Service]\nExecStartPre=\nExecStart=\nExecStart=/bin/true\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		output(t, "/usr/bin/systemctl", "stop", name+".service")
-	}
-	output(t, "/usr/bin/systemctl", "daemon-reload")
+	idleDailyApt(t) // the timers are part of the test
 	// Later it may be the way in that the owner has left.
 	output(t, "/usr/sbin/ufw", "delete", "allow", "8443/tcp")
 	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), `The firewall opens port 8443 only under conditions, because of your firewall rules: "ufw allow in on vpn0"`) {
