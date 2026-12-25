@@ -65,7 +65,7 @@ func (a *Agent) listServices(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 		}
 	}
 	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: append([]string{"show", "--timestamp=unix",
-		"--property=Id,LoadState,ActiveState,SubState,UnitFileState,StateChangeTimestamp"}, units...)})
+		"--property=Id,LoadState,ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,StateChangeTimestamp"}, units...)})
 	if err != nil {
 		return list, rpc.Failed("systemd does not tell how the services are", withStderr(err))
 	}
@@ -105,10 +105,14 @@ func startsAlone(unit map[string]string) bool {
 }
 
 func serviceState(unit map[string]string) (state string, since time.Time) {
-	if seconds, err := strconv.ParseInt(strings.TrimPrefix(unit["StateChangeTimestamp"], "@"), 10, 64); err == nil && seconds > 0 {
+	u := unitState{active: unit["ActiveState"], sub: unit["SubState"]}
+	changed := "StateChangeTimestamp"
+	if u.running() {
+		changed = "ActiveEnterTimestamp" // the other one is also that of a reload
+	}
+	if seconds, err := strconv.ParseInt(strings.TrimPrefix(unit[changed], "@"), 10, 64); err == nil && seconds > 0 {
 		since = time.Unix(seconds, 0).UTC()
 	}
-	u := unitState{active: unit["ActiveState"], sub: unit["SubState"]}
 	switch off := unit["UnitFileState"] == "disabled" || unit["LoadState"] == "masked"; {
 	case unit == nil || unit["LoadState"] == "not-found":
 		return api.ServiceMissing, time.Time{}
