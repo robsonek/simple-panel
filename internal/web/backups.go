@@ -40,6 +40,11 @@ func (s *server) backupList(ctx context.Context, site *store.Site) (api.BackupLi
 	return callAgent[api.BackupList](ctx, s, api.OpBackupList, query)
 }
 
+// backupsOf is backupList for a site that the panel may not list.
+func (s *server) backupsOf(ctx context.Context, domain ident.Domain) (api.BackupList, error) {
+	return callAgent[api.BackupList](ctx, s, api.OpBackupList, api.BackupQuery{Site: &domain})
+}
+
 // keptFor says how long backups are kept.
 func keptFor(list api.BackupList) string {
 	days := fmt.Sprintf("%d days", list.RetentionDays)
@@ -80,14 +85,15 @@ func (s *server) describePlace(p api.BackupPlace) backupPlace {
 	return place
 }
 
-// deletedSite is a site that only root can bring back.
+// deletedSite is a site that is not on the server, but has backups.
 type deletedSite struct {
 	api.DeletedSite
+	Path  string    // where it can be restored
 	Until time.Time // it can be restored; zero if its backups do not expire
 }
 
 func describeDeleted(list api.BackupList, d api.DeletedSite) deletedSite {
-	site := deletedSite{DeletedSite: d}
+	site := deletedSite{DeletedSite: d, Path: restorePath(d.Domain)}
 	if d.Expires && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool {
 		return slices.Contains(d.Places, p.Name) && (p.KeepsAll || p.AsksRetention)
 	}) {
@@ -114,7 +120,7 @@ func (s *server) backupsLeft(ctx context.Context, domain ident.Domain) string {
 	case slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return slices.Contains(site.Places, p.Name) && p.AsksRetention }):
 		kept = "is kept until somebody says on the server for how many days backups are to be kept, see the page Backups"
 	}
-	return fmt.Sprintf("The last backup of it is from %s and %s. As long as it is there, this brings the site back: %s", backupTime(site.Last), kept, restoreCommand(domain))
+	return fmt.Sprintf("The last backup of it is from %s and %s. As long as it is there, the page Backups can bring the site back.", backupTime(site.Last), kept)
 }
 
 // backupsView is the data of the page about all backups.
@@ -273,6 +279,8 @@ type backupsTab struct {
 	Error         string   // about the backup or what is to be restored
 	Locked        string   // why the forms cannot be used, see lockReason
 	Restored      *lastRestore
+	Blocked       string          // why the forms cannot be used at present, whatever the reason
+	Missing       *missingRestore // instead of the forms if the server does not have the site
 }
 
 // lastRestore is how the last restore of a site went.
@@ -316,17 +324,35 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 	for _, p := range list.Places {
 		tab.Places = append(tab.Places, s.describePlace(p))
 	}
+	tab.Recent, tab.Older = describeBackups(list.Snapshots)
 	chosen := r.PostForm.Get("backup")
+	switch {
+	case err == nil && list.Ready && s.absent(r.Context(), site.Spec.Domain):
+		tab.Missing, tab.Locked = restoreOf(site.Spec.Domain, &site, list, chosen, problem), ""
+	case tab.Locked != "":
+		tab.Blocked = tab.Locked
+	case site.Status() == store.SiteWorking:
+		tab.Blocked = "A job of this site has not ended yet."
+	case list.Running:
+		tab.Blocked = "A backup or a restore is running."
+	}
 	for i, snap := range list.Snapshots {
 		b := describeBackup(snap)
-		if i < shownBackups {
-			tab.Recent = append(tab.Recent, b)
-		} else {
-			tab.Older = append(tab.Older, b)
-		}
 		tab.Choices = append(tab.Choices, option{b.Value(), b.label(), b.Value() == chosen || chosen == "" && i == 0})
 	}
 	return s.renderSite(w, r, status, "sites_backups", site, notice, tab)
+}
+
+// describeBackups divides the backups of a site into those of the first list and the others.
+func describeBackups(snaps []api.BackupSnapshot) (recent, older []siteBackup) {
+	for i, snap := range snaps {
+		if i < shownBackups {
+			recent = append(recent, describeBackup(snap))
+		} else {
+			older = append(older, describeBackup(snap))
+		}
+	}
+	return recent, older
 }
 
 func describeBackup(snap api.BackupSnapshot) siteBackup {
@@ -463,7 +489,7 @@ func (s *server) restoreBackup(w http.ResponseWriter, r *http.Request) error {
 func (s *server) afterDeletion(ctx context.Context, site store.Site) string {
 	list, err := s.backupList(ctx, nil)
 	const first = "A last backup is made first. If that fails, nothing is deleted. What the site writes after that backup has begun, until the site is stopped, may not be in it. "
-	restore := "Until then it can be brought back on the server with: sudo simple-panel backup restore --site " + site.Spec.Domain.String()
+	const restore = "Until then, the page Backups can bring the site back."
 	switch {
 	case err != nil:
 		return first + "How long that backup is kept is not known right now."
@@ -490,10 +516,13 @@ func (s *server) databaseAfterDeletion(ctx context.Context, site store.Site) str
 }
 
 // importSites stores the sites that are on the server but not in the database of the
-// panel: root may have restored them, or the panel is new and has never known them.
+// panel: root may have restored them, or the panel is new and has never known them. Of those that
+// the panel has restored while it still listed them, it stores the settings that they have now.
 func (s *server) importSites(r *http.Request) {
 	ctx := r.Context()
-	if err := s.takeOverSites(r); err != nil && ctx.Err() == nil {
+	err := s.takeOverSites(r)
+	visitOf(r).takeOverError = err
+	if err != nil && ctx.Err() == nil {
 		s.Log.Warn("sites of the server are not in the panel yet", "error", err)
 	}
 }
@@ -505,7 +534,8 @@ func (s *server) takeOverSites(r *http.Request) error {
 		return err
 	}
 	// The answer of the agent may be from before the end of one of these.
-	if pending, err := s.Store.PendingJobs(ctx, api.OpSiteApply, api.OpSiteDelete); err != nil || len(pending) > 0 {
+	pending, err := s.Store.PendingJobs(ctx, api.OpSiteApply, api.OpSiteDelete)
+	if err != nil {
 		return err
 	}
 	sites, err := s.Store.Sites(ctx)
@@ -513,8 +543,18 @@ func (s *server) takeOverSites(r *http.Request) error {
 		return err
 	}
 	var query api.SiteListQuery
+	restored := map[ident.Domain]store.Site{}
 	for _, site := range sites {
-		query.Except = append(query.Except, site.Spec.Domain)
+		if awaitsSettings(site) {
+			restored[site.Spec.Domain] = site
+		} else {
+			query.Except = append(query.Except, site.Spec.Domain)
+		}
+	}
+	// A deletion with its last backup can take hours. A restored site does not wait for that of
+	// another one: it has no job of its own that has not ended, and its version says so.
+	if len(pending) > 0 && len(restored) == 0 {
+		return nil
 	}
 	list, err := callAgent[api.SiteList](ctx, s, api.OpSiteList, query)
 	if err != nil {
@@ -523,7 +563,14 @@ func (s *server) takeOverSites(r *http.Request) error {
 	var errs []error
 	for _, record := range list.Sites {
 		domain := record.Spec.Domain.String()
-		if _, err := s.Store.ImportSite(ctx, record, seen, "Take over "+domain+", which is on the server already", time.Now()); err != nil {
+		if site, ok := restored[record.Spec.Domain]; ok {
+			_, err = s.Store.ReplaceRestored(ctx, site.ID, site.Version(), record, "Take over the settings of "+domain+" from its backup", time.Now())
+		} else if len(pending) > 0 {
+			continue
+		} else {
+			_, err = s.Store.ImportSite(ctx, record, seen, "Take over "+domain+", which is on the server already", time.Now())
+		}
+		if err != nil {
 			errs = append(errs, err)
 			continue
 		}

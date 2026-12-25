@@ -33,6 +33,8 @@ type visit struct {
 	checking   sync.Once
 	checked    api.SiteCheck
 	checkError error
+
+	takeOverError error // see importSites
 }
 
 type visitKey struct{}

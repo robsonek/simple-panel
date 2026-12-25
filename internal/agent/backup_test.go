@@ -413,7 +413,7 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 		"db.create", "db.drop", "db.list", "db.reset_password",
 		"files.list", "files.repair", "firewall.apply", "firewall.status", "logs.tail", "nginx.check",
 		"php.extension-add", "php.extension-remove", "php.install", "php.list", "php.remove", "server.reboot", "server.settings", "server.status", "service.list", "service.restart",
-		"site.apply", "site.check", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.status",
+		"site.apply", "site.check", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.restore", "site.status",
 		"sshkeys.apply", "sshkeys.status", "tls.check", "tls.email", "tls.issue", "tls.list", "tls.status", "tls.upload", "updates.install", "updates.list", "updates.look", "updates.mode",
 	}
 	// Before you add an operation here: it must not delete or expire a backup,
@@ -432,6 +432,7 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 		fmt.Sprintf("%#v", api.BackupSchedule{}): `api.BackupSchedule{Hours:0}`,
 		fmt.Sprintf("%#v", api.SiteRef{}):        `api.SiteRef{Domain:ident.Domain{name:""}}`,
 		fmt.Sprintf("%#v", api.BackupRestore{}):  `api.BackupRestore{Site:ident.Domain{name:""}, Place:"", Snapshot:"", Files:false, Databases:false}`,
+		fmt.Sprintf("%#v", api.SiteRestore{}):    `api.SiteRestore{Site:ident.Domain{name:""}, Place:"", Snapshot:""}`,
 	} {
 		if name != want {
 			t.Errorf("request %s, want %s", name, want)

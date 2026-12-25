@@ -15,6 +15,9 @@
     {{if eq .Status "interrupted" -}}
     <p class="message">The panel was restarted or lost contact with the server agent while this job ran. The change may be complete, partial or missing. Check the result before you start it again.</p>
     {{- end}}
+    {{if and .RestoresSite (eq .Status "interrupted") -}}
+    <p class="message">A restore that had begun goes on without the panel, and ends with all of the site or nothing of it. One that was still waiting does not begin any more.</p>
+    {{- end}}
     {{if and .AddsExtension (or (eq .Status "interrupted") (eq .Status "failed")) -}}
     <p class="message">If the extension was added, some sites may not have been restarted, so they do not use it yet: the page PHP names them. Restart their PHP on the page Server.</p>
     {{- end}}

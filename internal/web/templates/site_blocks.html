@@ -32,6 +32,53 @@
 {{- end}}
 {{- end}}
 
+{{/* The card that brings a site back which the server does not have. Argument: a missingRestore. */}}
+{{define "restore-missing" -}}
+<form class="card form-card mb-3" id="restore" method="post" action="{{.Path}}">
+<fieldset{{if .Blocked}} disabled{{end}}>
+  <input type="hidden" name="version" value="{{.Version}}">
+  <section class="card-body">
+    <h2>Restore</h2>
+    <p{{if not .Choices}} class="mb-0"{{end}}>{{.Text}}</p>
+    {{if .Choices -}}
+    {{with .Blocked}}<p>{{.}}</p>{{end}}
+    {{template "select" (args "name" "backup" "label" "Backup" "options" .Choices "error" .Error "hint" .Advice)}}
+    <p>You confirm the next step with a code.</p>
+    <div><button class="btn btn-primary">Continue</button></div>
+    {{- end}}
+  </section>
+</fieldset>
+</form>
+{{- end}}
+
+{{/* Argument: a list of siteBackup. */}}
+{{define "backup-table" -}}
+<table class="table table-vcenter card-table list-table backup-table">
+  <thead><tr><th>Time</th><th>ID</th><th>Place</th><th>Size</th><th>Remark</th></tr></thead>
+  <tbody>
+    {{range . -}}
+    <tr>
+      <td class="list-title">{{template "time" .Time}}</td>
+      <td><code>{{.Short}}</code></td>
+      <td>{{.Where}}</td>
+      <td>{{size .Size}}</td>
+      <td>{{.Remark}}</td>
+    </tr>
+    {{end -}}
+  </tbody>
+</table>
+{{- end}}
+
+{{/* The backups after those of the first list. Argument: a list of siteBackup. */}}
+{{define "older-backups" -}}
+{{with . -}}
+<details class="more-rows">
+  <summary>{{len .}} older {{if eq (len .) 1}}backup{{else}}backups{{end}}</summary>
+  {{template "backup-table" .}}
+</details>
+{{- end}}
+{{- end}}
+
 {{/* The page of the documentation about this kind of site, if there is one. Argument: a store.Site. */}}
 {{define "guide" -}}
 {{with guideOf .Spec}}<p class="message mb-0"><a href="{{docs .Page}}" target="_blank" rel="noopener">{{.Title}} step by step<span class="visually-hidden">, in a new tab</span></a></p>{{end}}
@@ -67,18 +114,21 @@
 {{- else if eq .Status "attention" -}}
 <div class="alert alert-danger" role="alert">
   {{if eq .Job.Status "interrupted" -}}
-  <p><strong>{{.Job.Title}}: this job was cut off.</strong> The panel was restarted or lost contact with the server agent, so the change may be incomplete. It is safe to repeat it.</p>
+  <p><strong>{{.Job.Title}}: this job was cut off.</strong> The panel was restarted or lost contact with the server agent{{if .Restored}}. If the restore had begun, it goes on by itself, and ends with all of the site or nothing of it. If the site does not come back, restore it again{{else}}, so the change may be incomplete. It is safe to repeat it{{end}}.</p>
   {{- else -}}
   <p><strong>{{.Job.Title}}: this job failed.</strong></p>
   {{with .Job.Message}}<p class="message">{{.}}</p>{{end}}
   {{- end}}
-  {{with .Earlier}}<p class="mb-1">{{.}}</p><p><code>{{$.Restore}}</code></p>{{end}}
+  {{with .Earlier}}<p>{{.}}</p>{{end}}
   <div class="btn-list">
     {{if .Deleting -}}
     <a class="btn" href="/sites/{{.ID}}/settings#delete">Delete again</a>
+    {{- else if .Restored -}}
+    {{if and .Missing (ne .Page "sites_backups")}}<a class="btn" href="/sites/{{.ID}}/backups">Restore it again</a>{{end}}
     {{- else if not .Missing -}}
     <form method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">Try again</button></form>
     {{- end}}
+    {{if and .Earlier (ne .Page "sites_backups")}}<a class="btn" href="/sites/{{.ID}}/backups">Restore the earlier site</a>{{end}}
     <a class="btn" href="/jobs/{{.Job.ID}}">Show the job</a>
   </div>
 </div>

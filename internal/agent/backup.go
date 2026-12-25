@@ -772,7 +772,6 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		places = append(places, api.BackupRemote)
 	}
 	deleted := map[ident.Domain]*api.DeletedSite{}
-	var best snapshot // of the site that was asked for
 	for _, name := range places {
 		of, current := a.currentPlace(state, name, remote)
 		described := describePlace(name, of, here, req.Site)
@@ -807,9 +806,6 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		for _, snap := range snaps {
 			if req.Site != nil && snap.Host == req.Site.String() {
 				list.Snapshots = append(list.Snapshots, snap.shown(name))
-				if list.Newest == nil || better(snap, best, a.now()) {
-					best, list.Newest = snap, new(snap.shown(name))
-				}
 			}
 			domain, err := ident.ParseDomain(snap.Host)
 			if err != nil || here[snap.Host] {
@@ -833,6 +829,7 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		}
 	}
 	slices.SortStableFunc(list.Snapshots, func(a, b api.BackupSnapshot) int { return b.Time.Compare(a.Time) })
+	list.Newest = a.newestOf(list.Snapshots)
 	if req.Site == nil {
 		for _, d := range deleted {
 			list.Deleted = append(list.Deleted, *d)
@@ -868,6 +865,17 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		}
 	}
 	return list, nil
+}
+
+// newestOf returns the snapshot of a site that findSnapshot takes if nobody chooses one, or nil.
+func (a *Agent) newestOf(snaps []api.BackupSnapshot) *api.BackupSnapshot {
+	var best *api.BackupSnapshot
+	for i := range snaps {
+		if best == nil || better(fromShown(SiteSnapshot{BackupSnapshot: snaps[i]}), fromShown(SiteSnapshot{BackupSnapshot: *best}), a.now()) {
+			best = &snaps[i]
+		}
+	}
+	return best
 }
 
 func describePlace(name string, s *placeState, here map[string]bool, site *ident.Domain) api.BackupPlace {

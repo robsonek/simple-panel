@@ -45,6 +45,9 @@ func (v jobView) Active() bool {
 // sites. After a removal the hook of apt does that as well, because a file that they use is gone.
 func (v jobView) AddsExtension() bool { return v.Op == api.OpPHPExtensionAdd }
 
+// RestoresSite reports whether the job was to bring back a site that the server did not have.
+func (v jobView) RestoresSite() bool { return v.Op == api.OpSiteRestore }
+
 // resultPage is the page that shows what became of a job. It is empty if there is none.
 type resultPage struct{ Path, Label string }
 
@@ -58,7 +61,7 @@ func menuPage(path string) resultPage {
 var siteJobTabs = map[string]string{
 	api.OpSiteApply: "", api.OpSiteDelete: "", api.OpTLSIssue: "/tls", api.OpDBDrop: "/databases",
 	api.OpCronApply: "/cron", api.OpCronRun: "/cron", api.OpCronStop: "/cron", api.OpSSHKeysApply: "/ssh",
-	api.OpBackupRun: "/backups", api.OpBackupRestore: "/backups",
+	api.OpBackupRun: "/backups", api.OpBackupRestore: "/backups", api.OpSiteRestore: "/backups",
 }
 
 // resultOf returns where the result of a job can be seen that has ended.
@@ -89,6 +92,16 @@ func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error
 		var err error
 		if site, err = s.siteNamed(ctx, *domain); err != nil {
 			return none, err
+		}
+	}
+	if job.Op == api.OpSiteRestore {
+		switch {
+		case job.Status == store.JobSucceeded && site == nil:
+			return menuPage("/sites"), nil // which takes it over
+		case job.Status == store.JobSucceeded:
+			tab = ""
+		case site == nil && about.Site != nil:
+			return resultPage{restorePath(*about.Site), "Go to the backups of " + about.Site.String()}, nil
 		}
 	}
 	switch {

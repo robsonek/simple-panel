@@ -19,6 +19,9 @@ func (s *server) listLock(r *http.Request, site store.Site, what string) string 
 	if site.Job.Op == api.OpSiteDelete && site.Status() == store.SiteWorking {
 		return "The site is being deleted, so its " + what + " cannot be changed any more."
 	}
+	if site.Restored() && site.Status() == store.SiteWorking {
+		return "The site is being restored, so its " + what + " cannot be changed now."
+	}
 	return s.lockReason(r.Context(), site)
 }
 

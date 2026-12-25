@@ -423,8 +423,8 @@ func (h *health) aboutSites(now time.Time) {
 		if trouble != nil {
 			w := warning{Kind: trouble.Kind, Title: trouble.Title, Text: trouble.Text, Path: path, Link: "Go to the site"}
 			if trouble.Missing && h.Backups != nil && slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return d.Domain == site.Spec.Domain }) {
-				w.Text += " There are backups of it. To have it back, run on the server:"
-				w.Command = restoreCommand(site.Spec.Domain)
+				w.Text += " There are backups of it."
+				w.Path, w.Link = path+"/backups", "Restore the site"
 			}
 			h.warn(w)
 		}

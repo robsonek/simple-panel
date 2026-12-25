@@ -70,8 +70,8 @@ type siteView struct {
 	Unchecked bool         // whether there is any
 
 	// Earlier says that there are backups of a site with this name, if this one is still to be
-	// created, and Restore is the command that brings that one back.
-	Earlier, Restore string
+	// created.
+	Earlier string
 
 	Notice string // about the request, for the top of the page
 	Tab    any    // for the tab
@@ -82,7 +82,7 @@ func (v siteView) Deleting() bool { return v.Job.Op == api.OpSiteDelete }
 
 // Requested reports whether the settings were asked for, but may not be those of
 // the server, because the last job did not succeed.
-func (v siteView) Requested() bool { return v.Status() == store.SiteAttention }
+func (v siteView) Requested() bool { return v.Status() == store.SiteAttention && !v.Restored() }
 
 // Missing reports whether the server lacks the site although it had it.
 func (v siteView) Missing() bool { return v.Trouble != nil && v.Trouble.Missing }
@@ -102,8 +102,7 @@ func (s *server) renderSitePage(w http.ResponseWriter, r *http.Request, status i
 	view.Trouble, view.Unchecked = troubles[site.ID], err != nil
 	if site.Status() == store.SiteAttention && site.Creating() && s.absent(r.Context(), site.Spec.Domain) {
 		if last, err := s.backupOfMissing(r.Context(), site.Spec.Domain); err == nil && !last.IsZero() {
-			view.Earlier = fmt.Sprintf("There are backups of a site with this name, the last one from %s. To try again creates an empty one, whose backups take their place day by day. To have that site back instead, run on the server:", backupTime(last))
-			view.Restore = restoreCommand(site.Spec.Domain)
+			view.Earlier = fmt.Sprintf("There are backups of a site with this name, the last one from %s. To try again creates an empty one, whose backups take their place day by day.", backupTime(last))
 		}
 	}
 	if r.Method == http.MethodGet { // to load the answer to a POST again would repeat that
@@ -147,6 +146,11 @@ func (s *server) siteOf(r *http.Request) (store.Site, error) {
 		return store.Site{}, missing
 	}
 	site, err := s.Store.SiteByID(r.Context(), id)
+	if err == nil && awaitsSettings(site) {
+		// Before anything shows or applies the earlier ones.
+		s.importSites(r)
+		site, err = s.Store.SiteByID(r.Context(), id)
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		return store.Site{}, missing
 	}
@@ -394,7 +398,7 @@ func (s *server) earlierBackups(ctx context.Context, domain ident.Domain) string
 		return ""
 	}
 	return fmt.Sprintf("There are backups of a site %s that is not on this server any more, the last one from %s. This creates a new site without its files and databases, and the backups of the new site take the place of the old ones day by day. "+
-		"To have the old site back, do not create it here, but run on the server: %s", domain, backupTime(last), restoreCommand(domain))
+		"To have the old site back, do not create it here, but restore it on the page Backups.", domain, backupTime(last))
 }
 
 // backupOfMissing returns the time of the last backup of a site that is not on the server, or the
@@ -405,10 +409,6 @@ func (s *server) backupOfMissing(ctx context.Context, domain ident.Domain) (last
 		last = list.Deleted[i].Last
 	}
 	return last, err
-}
-
-func restoreCommand(domain ident.Domain) string {
-	return "sudo simple-panel backup restore --site " + domain.String()
 }
 
 // takeover says what it means to create a site that the server has already.
@@ -527,7 +527,7 @@ type serverState struct {
 // missingSite is one that the server does not have any more.
 type missingSite struct {
 	store.Site
-	Command string // that brings it back, "" without a backup
+	Backups bool // it can be restored
 }
 
 // guides are pages of the documentation, by the preset of PHP.
@@ -583,14 +583,15 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 		view.Class, view.Missing = "status-red", &missingSite{Site: site}
 		switch last, err := s.backupOfMissing(r.Context(), site.Spec.Domain); {
 		case err != nil:
-			view.Text += " It is not known whether there are backups of it: " + agentProblem(err) + " If there are, this brings it back. Run on the server:"
-			view.Missing.Command = restoreCommand(site.Spec.Domain)
+			view.Text += " It is not known whether there are backups of it, from which it could be restored: " + agentProblem(err)
 		case last.IsZero():
-			view.Text += " There is no backup of it."
+			view.Text += " There is no backup of it, so it cannot be restored."
 		default:
-			view.Text += fmt.Sprintf(" There are backups of it, the last one from %s. To have it back with its files and databases, run on the server:", backupTime(last))
-			view.Missing.Command = restoreCommand(site.Spec.Domain)
+			view.Text += fmt.Sprintf(" There are backups of it, the last one from %s. One of them brings it back with its files, databases, settings, cron jobs and SSH keys.", backupTime(last))
+			view.Missing.Backups = true
 		}
+	case awaitsSettings(site):
+		view = serverState{Label: "Restored", Class: "status-orange", Text: withoutSettings(r.Context())}
 	case len(state.Drift) > 0:
 		view.Label, view.Text, view.Drift = "Changed", "This is no longer as the panel left it:", state.Drift
 	// Somebody may have deleted the site on the server and restored an older backup of it.
@@ -700,6 +701,9 @@ func (s *server) lockReason(ctx context.Context, site store.Site) string {
 	if troubles, err := s.siteTroubles(ctx, site); err == nil && troubles[site.ID] != nil && troubles[site.ID].Missing {
 		// The agent looks again before it applies anything, see api.SiteApply.
 		return "The server does not have this site any more, so nothing about it can be changed. Its overview says how to have it back. You can also delete it here as well, or create it anew and empty."
+	}
+	if awaitsSettings(site) {
+		return withoutSettings(ctx)
 	}
 	if site.Status() != store.SiteAttention {
 		return ""
