@@ -1,0 +1,88 @@
+# Server and updates
+
+The server looks after itself for the most part. What needs you is on the **Dashboard**, with a link to the place where you solve it.
+
+## The dashboard
+
+If something is wrong, the **Dashboard** has it at the top, and it goes away once it is solved. "Everything that the panel checks is in order" means that nothing needs you. Below that are the load, the memory and the disk of the server, the last backup, pending updates and the last jobs.
+
+Look at it once a week, for example. The panel sends no messages.
+
+## Jobs
+
+Every change of the server runs as a job. After you have saved something, the page of its job shows the progress and the result. You can leave this page: the job goes on. The page **Jobs** lists the last ones.
+
+- **Failed:** the message says why. Most changes are taken back then, and you can try again once the reason is gone.
+- **Interrupted:** the panel was restarted meanwhile. Look at the result before you start the job again.
+- **A job waits:** another one has to end first, and the page says which.
+
+## Restarting services
+
+The page **Server** lists the web server, the database, the PHP of each site and others under **Services**. **Restart** first tests whether the service can start again with its present files. For one that has stopped, the button is **Start**.
+
+A restart of nginx interrupts all sites and the panel for a moment. A restart of MariaDB takes the databases away for some seconds.
+
+SSH and the firewall are not in the list, because a mistake with them would lock you out.
+
+## Restarting the server
+
+Some updates only take effect after a restart of the server. The dashboard says when that is so. Open the page **Server**, choose **Restart the server** and enter a code. For a minute or two, neither the sites nor the panel can be reached.
+
+The panel can do that only once the server has run for 15 minutes, so that there is always time to log in over SSH. On the server, `sudo systemctl reboot` works at any time.
+
+## Updates
+
+Updates are installed by themselves every day, also those of the panel. You do not have to do anything.
+
+Under **Pending updates**, the page **Server** shows what waits, and **Install now** does not wait for the night. Your own changes to configuration files stay.
+
+If you want to choose the moment, for example because an update of MariaDB stops the databases for some seconds, choose **Turn off automatic updates** beside this source under **Automatic updates**. Its security updates wait then as well, until you install them on this page. Those of Debian itself cannot be turned off in the panel.
+
+If an installation was cut off, the page offers **Finish the installation**.
+
+### Where packages come from
+
+| What | From |
+|---|---|
+| PHP | [packages.sury.org](https://packages.sury.org/php/) |
+| nginx | [nginx.org](https://nginx.org) |
+| MariaDB | [mariadb.org](https://mariadb.org) |
+| The panel | its own repository, see [Checking what you install](installation.md#checking-what-you-install) |
+| Everything else | Debian |
+
+So a security update does not wait for a new version of the panel.
+
+## Files of the panel
+
+After an update, the panel writes its files on the server again, but never one that somebody has changed by hand. Such files are listed under **Files of the panel** on the page **Server**. **Write again** replaces one with that of the panel, and the change is lost. Those of a site are on the tab **Overview** of the site.
+
+See [Settings of your own](own-settings.md) for changes that stay.
+
+## The audit log
+
+It says who has done what, from which address and with which result, in the panel and with the commands of the panel on the server. Open it with **Show the audit log** at the end of the page **Server**. Entries stay for at least a year. What else root does on the server is not in it.
+
+## If the panel does not open
+
+The sites do not need the panel, and go on without it. Log in over SSH and try these, one after the other:
+
+1. See whether its services run, and what they say:
+
+   ```sh
+   sudo systemctl status simple-panel simple-panel-agent nginx
+   sudo journalctl -u simple-panel -u simple-panel-agent -n 50
+   ```
+
+2. See whether the disk is full. If it is, go to [The disk is full](backups.md#the-disk-is-full):
+
+   ```sh
+   df -h
+   ```
+
+3. Let the setup check and repair the server:
+
+   ```sh
+   sudo simple-panel setup
+   ```
+
+If only you cannot open it, see [Lost access](access.md#lost-access).

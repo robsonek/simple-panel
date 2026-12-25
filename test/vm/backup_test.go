@@ -1270,7 +1270,7 @@ func recoverServer(t *testing.T) {
 	output(t, "/usr/bin/tar", "--xattrs", "--xattrs-include=*", "-C", s3Root, "-xf", dir+"/s3.tar")
 	startS3(t)
 
-	// From here on, these are the steps of docs/backups.md.
+	// From here on, these are the steps of docs/recovery.md.
 	freshInstall(t)
 	_, public := newKey(t, "admin")
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
