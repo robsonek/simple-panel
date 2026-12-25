@@ -31,6 +31,9 @@ type Deps struct {
 
 	// FailedLogins gets a line in LoginFailedFormat for each login with wrong credentials.
 	FailedLogins io.Writer
+
+	// Version of the program. Nobody sees it before the sign-in.
+	Version string
 }
 
 // New returns the handler of the whole panel.
@@ -78,7 +81,7 @@ func newServer(d Deps) *server {
 		mux:             http.NewServeMux(),
 	}
 	s.refusals = &refusals{period: refusalPeriod, write: s.writeAudit}
-	s.pages = loadPages(s.static)
+	s.pages = loadPages(s.static, documentationOf(d.Version))
 
 	csrf := http.NewCrossOriginProtection()
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

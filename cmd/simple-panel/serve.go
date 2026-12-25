@@ -116,6 +116,7 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 		Queue:        queue,
 		Log:          log,
 		FailedLogins: stderr,
+		Version:      version,
 	})
 	defer finish()
 	server := newServer(handler, log)

@@ -57,9 +57,10 @@ var sharedTemplates = []string{"templates/layout.html", "templates/blocks.html",
 // pages has a template set per file in templates/, except the shared ones.
 type pages map[string]*template.Template
 
-func loadPages(static *staticFiles) pages {
+func loadPages(static *staticFiles, docs documentation) pages {
 	shared := template.Must(template.New("").Funcs(template.FuncMap{
 		"static":         static.url,
+		"docs":           docs.page,
 		"menu":           func() any { return menu },
 		"current":        func(path, page, section string) bool { return path == page || strings.HasPrefix(path, section) },
 		"args":           args,

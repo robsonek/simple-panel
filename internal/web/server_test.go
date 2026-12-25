@@ -410,6 +410,7 @@ func TestMarkup(t *testing.T) {
 		if strings.Contains(name, "question") && !res.isQuestion() {
 			t.Errorf("%s: this is no question: %d %s", name, res.StatusCode, res.text())
 		}
+		checkDocumentation(t, name, res)
 		ids := map[string]bool{}
 		for n := range res.nodes() {
 			if id := attr(n, "id"); id != "" {
