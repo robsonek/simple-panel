@@ -444,8 +444,8 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 	case site.Job.Status == store.JobInterrupted:
 		// The agent knows only what it applied last, not the present settings.
 		view = serverState{Label: "In order", Class: "status-green", Text: "The site is complete. It may or may not have the changes of the job that was cut off."}
-	case !settled && state.Applied != "" && state.Applied == site.Spec.Fingerprint():
-		view = serverState{Label: "Not complete", Class: "status-orange", Text: "The new settings are in force, but the last part of the job has failed."}
+	case !settled && site.Job.Op == api.OpSiteApply && state.Applied != "" && state.Applied == site.Spec.Fingerprint():
+		view = serverState{Label: "Not complete", Class: "status-orange", Text: "The server has the settings that the panel shows, but the job has failed. The job says what is missing."}
 	case !settled:
 		view = serverState{Label: "In order", Class: "status-green", Text: "The site still is as it was before the job that failed."}
 	default:

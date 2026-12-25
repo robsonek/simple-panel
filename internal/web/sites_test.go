@@ -559,7 +559,7 @@ func TestStateOnTheServerAfterAFailure(t *testing.T) {
 	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) {
 		return api.SiteState{Exists: true, Applied: p.site().Spec.Fingerprint()}, nil
 	})
-	wantText(t, "only the end failed", p.get(sitePath(site)+"/server"), "The new settings are in force, but the last part of the job has failed")
+	wantText(t, "only the end failed", p.get(sitePath(site)+"/server"), "The server has the settings that the panel shows, but the job has failed")
 	p.hasPHP("8.3", "8.4", "8.5")
 	if strings.Contains(res.text(), "matches the settings") {
 		t.Errorf("the server is said to have the new settings: %s", res.text())
@@ -574,6 +574,13 @@ func TestStateOnTheServerAfterAFailure(t *testing.T) {
 	if res := p.get(sitePath(site) + "/server"); strings.Contains(res.text(), "Apply the settings again") {
 		t.Errorf("a second button for the same: %s", res.text())
 	}
+	// A deletion changes no settings, so they are the same before and after it.
+	p.post(sitePath(site)+"/delete", "version", p.version(), "confirm_domain", "a.example", codeField, p.code())
+	p.finish(store.JobFailed, "message")
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) {
+		return api.SiteState{Exists: true, Applied: p.site().Spec.Fingerprint()}, nil
+	})
+	wantText(t, "a deletion that failed", p.get(sitePath(site)+"/server"), "before the job that failed")
 }
 
 func TestPagesLoadWithoutTheAgent(t *testing.T) {
