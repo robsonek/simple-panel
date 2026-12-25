@@ -383,7 +383,7 @@ func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (descrip
 		return "", false, s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, "", problem)
 	}
 	name, dir := site.Spec.Domain.String(), path.Join(api.WebDir, site.Spec.Domain.String())
-	from := "those of the backup from "+backup.label()
+	from := "those of the backup from " + backup.label()
 	switch {
 	case req.Files && req.Databases:
 		description = fmt.Sprintf("For %s, this replaces all files in %s and the content of its databases with %s.", name, dir, from)

@@ -286,6 +286,65 @@ func TestTheRemotePlaceStaysWhileSomethingUsesIt(t *testing.T) {
 	}
 }
 
+// Whoever gives the remote place up keeps what is there, and can come back to it.
+func TestForgettingTheRemotePlace(t *testing.T) {
+	s, r, _ := backupServer(t)
+	if err := s.ForgetRemote(t.Context()); err == nil || !strings.Contains(err.Error(), "there is no remote place") {
+		t.Errorf("without one: %v", err)
+	}
+	address := s.remote(t)
+	s.backUp(t)
+	r.during = func() {
+		r.during = nil
+		if err := s.ForgetRemote(t.Context()); err == nil || !strings.Contains(err.Error(), "running") {
+			t.Errorf("during a backup: %v", err)
+		}
+	}
+	if err := s.RunBackup(t.Context(), domain(t, "a.test"), "", quiet); err != nil {
+		t.Fatal(err)
+	}
+	kept := count(r.repos[address], "a.test")
+	if place, ok, err := s.RemotePlace(); err != nil || !ok || place != (ForgottenRemote{Address: address}) {
+		t.Errorf("%+v, %v, %v", place, ok, err)
+	}
+	if err := s.ForgetRemote(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	list := s.backups(t, "a.test")
+	if len(list.Places) != 1 || slices.ContainsFunc(list.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Place == api.BackupRemote }) {
+		t.Errorf("it is still shown: %+v", list)
+	}
+	if ok, _ := s.exists(remotePath); ok {
+		t.Error("the keys of S3 are still there")
+	}
+	s.backUp(t)
+	if got := count(r.repos[address], "a.test"); got != kept || kept == 0 {
+		t.Errorf("%d backups there before, %d now", kept, got)
+	}
+	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config()}, quiet); err != nil {
+		t.Errorf("set up again: %v", err)
+	}
+	if list := s.backups(t, "a.test"); len(list.Places) != 2 || len(list.Snapshots) != kept+3 {
+		t.Errorf("afterwards: %d places, %d backups", len(list.Places), len(list.Snapshots))
+	}
+}
+
+// Settings that nobody can read are no reason to keep the place.
+func TestForgettingABrokenRemotePlace(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.remote(t)
+	s.write(remotePath, "{")
+	if place, ok, err := s.RemotePlace(); err != nil || !ok || place.Address != "" {
+		t.Errorf("%+v, %v, %v", place, ok, err)
+	}
+	if err := s.ForgetRemote(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if list := s.backups(t, ""); len(list.Places) != 1 {
+		t.Errorf("%+v", list.Places)
+	}
+}
+
 // Whatever comes late says nothing about the repository that is there now.
 func TestALateResultIsNotRecorded(t *testing.T) {
 	s, _, _ := backupServer(t)

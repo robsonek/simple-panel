@@ -38,6 +38,9 @@ func TestBackupArguments(t *testing.T) {
 		{"retention --days many", false},
 		{"limit --hours 24", true},
 		{"limit --hours many", false},
+		{"forget-remote", true},
+		{"forget-remote --yes", true},
+		{"forget-remote remote", false},
 		{"unlock", true},
 		{"unlock --from remote --force", true},
 		{"unlock x", false},
@@ -70,7 +73,7 @@ func TestBackupArguments(t *testing.T) {
 		flags.SetOutput(io.Discard)
 		flags.Usage = func() {}
 		command := map[string]func([]string, io.Writer, *flag.FlagSet) (func(context.Context) error, error){
-			"run": backupRun, "list": backupList, "retention": backupRetention, "restore": backupRestore, "setup": backupSetup, "limit": backupLimit, "unlock": backupUnlock,
+			"run": backupRun, "list": backupList, "retention": backupRetention, "restore": backupRestore, "setup": backupSetup, "limit": backupLimit, "unlock": backupUnlock, "forget-remote": backupForgetRemote,
 		}[args[0]]
 		if _, err := command(args[1:], io.Discard, flags); (err == nil) != test.ok {
 			t.Errorf("backup %s: error %v", test.args, err)
@@ -209,6 +212,22 @@ func TestBackupSetupAsksBeforeItDecides(t *testing.T) {
 	}
 	if _, _, err = connect("", true, operations.ErrOtherRecoveryKey); err == nil || !strings.Contains(err.Error(), "--recovery-key-file") {
 		t.Errorf("another key in a script: %v", err)
+	}
+}
+
+func TestForgettingARemotePlaceSaysWhatStays(t *testing.T) {
+	sftp := operations.ForgottenRemote{Address: "sftp://backup@storage.example:22/server1", SFTP: true, OtherKey: true}
+	if text := forgetQuestion(sftp); !strings.Contains(text, sftp.Address) || !strings.Contains(text, "Nothing is deleted there") {
+		t.Error(text)
+	}
+	if text := forgetQuestion(operations.ForgottenRemote{}); !strings.Contains(text, "cannot be read") {
+		t.Error(text)
+	}
+	if text := forgotten(sftp); !strings.Contains(text, "a recovery key of their own") || !strings.Contains(text, "authorized_keys") {
+		t.Error(text)
+	}
+	if text := forgotten(operations.ForgottenRemote{Address: "s3:https://s3.example/b"}); !strings.Contains(text, "the same recovery key") || !strings.Contains(text, "access key") {
+		t.Error(text)
 	}
 }
 

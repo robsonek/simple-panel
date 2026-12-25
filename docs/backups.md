@@ -100,6 +100,16 @@ Choose SFTP and enter the place as `USER@HOST:DIRECTORY`. A directory without a 
 
 In a script, use `--sftp backup@storage.example.com:panel/server1 --sftp-port 22 --sftp-fingerprint SHA256:...`. The first run prints the key and fails, because nobody has added it yet. Add it and run the same command again.
 
+## Changing or giving up the remote place
+
+The page **Backups** says where the present one is. To use another place, run `sudo simple-panel backup setup` again: the new one takes the place of the present one. To have no remote place any more, run:
+
+```sh
+sudo simple-panel backup forget-remote
+```
+
+In both cases, nothing is deleted at the previous place, and nothing expires there any more. Keep the recovery key as long as you may need those backups, and delete them there yourself once you do not. The command says which key that is and what else is left to do, such as deleting the access key at your provider. To come back to the place, run the setup again. A script has to give `--yes`.
+
 ## If somebody takes the server over
 
 Whoever is root on your server has the keys to the remote place too. Then only the storage itself can protect the backups. Do one of these, best together:
@@ -138,7 +148,7 @@ If you make a second server from an image or a snapshot of your provider, for ex
 ```sh
 sudo systemctl disable --now simple-panel-backup.timer
 sudo systemctl stop simple-panel-backup.service
-sudo mv /etc/simple-panel/backup/remote.json /root/
+sudo simple-panel backup forget-remote --yes
 ```
 
 If the copy is to have remote backups as well, run `sudo simple-panel backup setup` there with a directory of its own. The first command also turns off the backups on the copy itself; `sudo systemctl enable --now simple-panel-backup.timer` turns them on again.
