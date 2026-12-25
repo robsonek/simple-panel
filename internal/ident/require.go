@@ -11,15 +11,16 @@ import (
 // required lists the types whose zero value means "not given". PublicDir is
 // absent on purpose: its zero value is a valid directory.
 var required = map[reflect.Type]bool{
-	reflect.TypeFor[Domain]():      true,
-	reflect.TypeFor[SiteUser]():    true,
-	reflect.TypeFor[DBName]():      true,
-	reflect.TypeFor[PHPVersion]():  true,
-	reflect.TypeFor[Port]():        true,
-	reflect.TypeFor[CronExpr]():    true,
-	reflect.TypeFor[ProxyTarget](): true,
-	reflect.TypeFor[SSHKey]():      true,
-	reflect.TypeFor[Email]():       true,
+	reflect.TypeFor[Domain]():       true,
+	reflect.TypeFor[SiteUser]():     true,
+	reflect.TypeFor[DBName]():       true,
+	reflect.TypeFor[PHPVersion]():   true,
+	reflect.TypeFor[PHPExtension](): true,
+	reflect.TypeFor[Port]():         true,
+	reflect.TypeFor[CronExpr]():     true,
+	reflect.TypeFor[ProxyTarget]():  true,
+	reflect.TypeFor[SSHKey]():       true,
+	reflect.TypeFor[Email]():        true,
 }
 
 // RequireSet walks a decoded value and returns an error naming the first
