@@ -1371,6 +1371,11 @@ func TestDeleteRemovesEverything(t *testing.T) {
 	mustDelete(t, spec)
 	check(spec, uid)
 	mustDelete(t, spec) // again
+	// A form of the panel that was opened before must not bring it back empty.
+	if _, err := call[struct{}](t, api.OpSiteApply, api.SiteApply{SiteSpec: spec, Existing: true}); err == nil || !strings.Contains(err.Error(), "is not on this server any more") {
+		t.Errorf("a change of a site that is gone: %v", err)
+	}
+	check(spec, uid)
 
 	// Killed at several points, then repeated.
 	u := spec.User.String()
