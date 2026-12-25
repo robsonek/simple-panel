@@ -532,10 +532,11 @@ func TestARestoreLooksAgainForOtherSites(t *testing.T) {
 		alone bool
 		err   error
 	}
-	take := func(t *testing.T, s *server, said *string) (<-chan result, func()) {
+	said := make(chan string, 10) // what those that wait say
+	take := func(t *testing.T, s *server) (<-chan result, func()) {
 		done, end := make(chan result, 1), make(chan struct{})
 		go func() {
-			ctx, release, err := s.takeVersion(t.Context(), version, func(line string) { *said = line })
+			ctx, release, err := s.takeVersion(t.Context(), version, func(line string) { said <- line })
 			done <- result{ctx.Value(takesKey{}) == version, err}
 			<-end
 			release()
@@ -556,8 +557,7 @@ func TestARestoreLooksAgainForOtherSites(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		said := ""
-		done, end := take(t, s, &said)
+		done, end := take(t, s)
 		synctest.Wait()
 		s.write(specPath(domain(t, "b.test")), `{"Domain":"b.test","User":"`+phpSite(t, "b.test").User.String()+`","PHP":{"Version":"8.3"}}`)
 		release()
@@ -570,15 +570,15 @@ func TestARestoreLooksAgainForOtherSites(t *testing.T) {
 	// A second restore waits for the first one, and then sees its site.
 	synctest.Test(t, func(t *testing.T) {
 		s := newServer(t)
-		said := ""
-		first, endFirst := take(t, s, &said)
+		first, endFirst := take(t, s)
 		if got := <-first; !got.alone || got.err != nil {
 			t.Fatalf("%+v", got)
 		}
-		second, endSecond := take(t, s, &said)
+		before := len(said)
+		second, endSecond := take(t, s)
 		time.Sleep(time.Minute)
-		if len(second) > 0 || said == "" {
-			t.Errorf("the second one does not wait, said %q", said)
+		if len(second) > 0 || len(said) == before {
+			t.Errorf("the second one does not wait, or does not say so")
 		}
 		s.write(specPath(domain(t, "a.test")), `{"Domain":"a.test","User":"`+phpSite(t, "a.test").User.String()+`","PHP":{"Version":"8.3"}}`)
 		endFirst()
