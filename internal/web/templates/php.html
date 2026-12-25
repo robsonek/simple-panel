@@ -62,7 +62,8 @@
       {{end -}}
     </dl>
     {{with index .Installed 0 -}}
-    <p class="mb-0">Others can only be installed on the server. For PHP {{.Version}} and YAML, for example, run <code>sudo apt install php{{.Version}}-yaml</code>, and then restart the PHP of the sites that need it on the page <a href="/server#services-title">Server</a>. All of them are updated together with PHP.</p>
+    <p>Others can only be installed on the server. For PHP {{.Version}} and YAML, for example, run <code>sudo apt install php{{.Version}}-yaml</code>, and then restart the PHP of the sites that need it on the page <a href="/server#services-title">Server</a>. All of them are updated together with PHP.</p>
+    <p class="mb-0">This lists all that there are: <code>apt-cache search --names-only '^php{{.Version}}-'</code></p>
     {{- end}}
   </div>
 </section>

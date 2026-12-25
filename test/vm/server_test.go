@@ -367,6 +367,7 @@ func checkFinish(t *testing.T, b *browser, older string) {
 
 func checkInstallation(t *testing.T, b *browser, older string) {
 	t.Helper()
+	updates(t) // the page does not wait for apt, and has the answer then
 	wantPage(t, "server page", b.get(t, "/server"), older)
 	// Something else than what was shown.
 	form := b.installs(t, "nginx")

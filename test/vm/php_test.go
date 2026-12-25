@@ -525,9 +525,10 @@ func TestPHPUpgradeWithAHangingPHP(t *testing.T) {
 	}
 }
 
-// Sury has stopped working for good. The commands are those of docs/php-without-sury.md.
-func TestPHPUpgradeToDebianWithoutSury(t *testing.T) {
-	panelWithWeb(t)
+// withoutSury returns what runs commands of docs/php-without-sury.md: every block that has one of the
+// parts, together. The output must contain want.
+func withoutSury(t *testing.T) (run func(want string, parts ...string)) {
+	t.Helper()
 	docs, err := os.ReadFile("/tmp/php-without-sury.md") // run.sh puts it there
 	if err != nil {
 		t.Fatal(err)
@@ -536,7 +537,7 @@ func TestPHPUpgradeToDebianWithoutSury(t *testing.T) {
 	for _, m := range regexp.MustCompile("(?ms)^ *```sh\n(.*?)^ *```$").FindAllStringSubmatch(string(docs), -1) {
 		blocks = append(blocks, m[1])
 	}
-	run := func(want string, parts ...string) {
+	return func(want string, parts ...string) {
 		t.Helper()
 		var script string
 		for _, part := range parts {
@@ -556,7 +557,25 @@ func TestPHPUpgradeToDebianWithoutSury(t *testing.T) {
 			t.Fatalf("%v, want %q", err, want)
 		}
 	}
+}
 
+// checkNothingFromSury looks at the packages after the change.
+func checkNothingFromSury(t *testing.T) {
+	t.Helper()
+	for _, line := range strings.Split(output(t, "/usr/bin/dpkg-query", "-W", "-f", "${db:Status-Status} ${Package} ${Version}\n"), "\n") {
+		if strings.HasPrefix(line, "installed ") && strings.Contains(line, "debsuryorg") {
+			t.Errorf("left from Sury: %s", line)
+		}
+	}
+	if got := version(t, "php8.4-fpm"); !strings.Contains(got, "deb13") {
+		t.Errorf("PHP is %s", got)
+	}
+}
+
+// Sury has stopped working for good, on a server as version 0.1.0 has set it up: with PHP 8.4.
+func TestPHPUpgradeToDebianWithoutSury(t *testing.T) {
+	panelWithWeb(t)
+	run := withoutSury(t)
 	spec := phpSpec(t, "a.test", "8.4")
 	mustApply(t, spec)
 	put(t, spec, "public/index.php", `<?php echo PHP_VERSION, " "; $all = get_loaded_extensions(); sort($all); echo implode(",", $all);`)
@@ -582,19 +601,62 @@ func TestPHPUpgradeToDebianWithoutSury(t *testing.T) {
 
 	run("", "mv /etc/apt/sources.list.d/simple-panel-sury.sources")
 	run("php8.4-fpm", "sury=$(", "--allow-downgrades")
-	for _, line := range strings.Split(output(t, "/usr/bin/dpkg-query", "-W", "-f", "${db:Status-Status} ${Package} ${Version}\n"), "\n") {
-		if strings.HasPrefix(line, "installed ") && strings.Contains(line, "debsuryorg") {
-			t.Errorf("left from Sury: %s", line)
-		}
-	}
-	if got := version(t, "php8.4-fpm"); !strings.Contains(got, "deb13") {
-		t.Errorf("PHP is %s", got)
-	}
+	checkNothingFromSury(t)
 	refreshed(t)
 	restarted(t, pids, unit)
 	answersPHP(t, spec, "8.4")
 	if after := extensions(); after != before {
 		t.Errorf("extensions before\n%s\nafter\n%s", before, after)
 	}
+	checkHealthy(t, spec)
+}
+
+// The same on a server that never had PHP 8.4, as the setup leaves it.
+func TestPHPUpgradeToDebianWithoutPHP84(t *testing.T) {
+	panelWithWeb(t)
+	run := withoutSury(t)
+	ref := func(version string) api.PHPRef { return api.PHPRef{Version: parse(t, ident.ParsePHPVersion, version)} }
+	for _, version := range []string{"8.3", "8.4"} {
+		if _, err := call[struct{}](t, api.OpPHPRemove, ref(version)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// All packages of the panel, and not only those of the prebaked VM.
+	if _, err := call[struct{}](t, api.OpPHPInstall, ref(setupPHP)); err != nil {
+		t.Fatal(err)
+	}
+	spec := phpSpec(t, "a.test", setupPHP)
+	mustApply(t, spec)
+	put(t, spec, "public/index.php", `<?php echo PHP_VERSION, " ", extension_loaded("Zend OPcache") && extension_loaded("redis") && extension_loaded("gd") ? "complete" : "incomplete";`)
+	answersPHP(t, spec, setupPHP)
+	complete := func() {
+		t.Helper()
+		if a, err := request("http://a.test/", nil); err != nil || !strings.HasSuffix(a.body, " complete") {
+			t.Errorf("extensions: %q, %v", a.body, err)
+		}
+	}
+	complete()
+
+	run("", "mv /etc/apt/sources.list.d/simple-panel-sury.sources")
+	run("", "systemctl mask php8.4-fpm.service")
+	answersPHP(t, spec, setupPHP) // it goes on until somebody changes the site
+	if list, err := call[api.PHPList](t, api.OpPHPList, struct{}{}); err != nil || fmt.Sprint(list.Versions) != "[8.4 "+setupPHP+"]" {
+		t.Errorf("the page PHP: %v, %v", list.Versions, err)
+	}
+	spec.PHP.Version = ref("8.4").Version
+	mustApply(t, spec)
+	answersPHP(t, spec, "8.4")
+	if _, err := call[struct{}](t, api.OpPHPRemove, ref(setupPHP)); err != nil {
+		t.Fatal(err)
+	}
+	refreshed(t)
+	unit := fpmUnit(spec) + ".service"
+	pids := mainPIDs(t, unit)
+	run("php-common", "sury=$(", "--allow-downgrades") // 8.4 is that of Debian already
+	checkNothingFromSury(t)
+	refreshed(t)
+	restarted(t, pids, unit)
+	answersPHP(t, spec, "8.4")
+	complete()
 	checkHealthy(t, spec)
 }

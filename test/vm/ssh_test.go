@@ -1403,14 +1403,14 @@ func TestSetupSiteSSH(t *testing.T) {
 			t.Fatalf("%s: %s", job, page.body)
 		}
 	}
-	succeeds(b.post(t, "/sites", url.Values{"domain": {"shop.test"}, "kind": {"php"}, "php": {"8.4"}, "public_dir": {"public"}}))
+	succeeds(b.post(t, "/sites", url.Values{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
 	page := b.get(t, "/sites/1/ssh")
 	version := regexp.MustCompile(`name="ssh_version" value="(\d+)"`).FindStringSubmatch(page.body)
 	if version == nil {
 		t.Fatalf("no form: %d %s", page.status, page.body)
 	}
 	question := b.post(t, "/sites/1/ssh", url.Values{"ssh_version": {version[1]}, "public_key": {public}})
-	if exists("/etc/ssh/authorized_keys.d/" + phpSpec(t, "shop.test", "8.4").User.String())() {
+	if exists("/etc/ssh/authorized_keys.d/" + phpSpec(t, "shop.test", setupPHP).User.String())() {
 		t.Error("the key was added without a code")
 	}
 	succeeds(b.confirm(t, "/sites/1/ssh", question, "lets the SSH key ola@test"))
@@ -1424,14 +1424,14 @@ func TestSetupSiteSSH(t *testing.T) {
 	if shown == nil || shown[3] != serverIP {
 		t.Fatalf("no command: %s", page.body)
 	}
-	spec := phpSpec(t, "shop.test", "8.4")
+	spec := phpSpec(t, "shop.test", setupPHP)
 	if shown[2] != spec.User.String() {
 		t.Errorf("the user is %s", shown[2])
 	}
 	ola := visitorOf{t, clientIP(2), spec, key}
 	works := func(when string) {
 		t.Helper()
-		if out, code := ola.run("id -un; php -v | head -c 7; cat /etc/simple-panel/ssh/session"); code != 1 || !strings.HasPrefix(out, spec.User.String()+"\nPHP 8.4") || !strings.Contains(out, "No such file") {
+		if out, code := ola.run("id -un; php -v | head -c 7; cat /etc/simple-panel/ssh/session"); code != 1 || !strings.HasPrefix(out, spec.User.String()+"\nPHP "+setupPHP) || !strings.Contains(out, "No such file") {
 			t.Errorf("%s: exit %d %s", when, code, out)
 		}
 	}

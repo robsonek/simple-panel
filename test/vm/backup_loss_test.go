@@ -390,7 +390,7 @@ func TestRecoveryFromTheOldDisk(t *testing.T) {
 		freshInstall(t)
 		_, public := newKey(t, "admin")
 		out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
-		spec, password := shop(t, "shop.test", "8.4", "shop")
+		spec, password := shop(t, "shop.test", setupPHP, "shop")
 		mustRun(t, "backup", "run")
 		checkShop(t, spec, "apple one")
 		if err := os.MkdirAll(handoverDir, 0o700); err != nil {
@@ -453,7 +453,7 @@ func TestRecoveryFromTheOldDisk(t *testing.T) {
 	mustRun(t, "setup", "--non-interactive")
 	waitActive(t, backupTimer)
 	mustDocumented(t, "sudo simple-panel backup restore --all --from local")
-	spec := phpSpec(t, "shop.test", "8.4")
+	spec := phpSpec(t, "shop.test", setupPHP)
 	checkShop(t, spec, "apple one")
 	checkObjects(t, spec, "shop", want.Password)
 	checkHealthy(t, spec)

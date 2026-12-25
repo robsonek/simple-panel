@@ -16,9 +16,6 @@ import (
 	"github.com/robsonek/simple-panel/internal/sshd"
 )
 
-// defaultPHP is the version that new sites get.
-const defaultPHP = "8.4"
-
 const (
 	mariadbConf   = agent.MariaDBConf
 	mariadbDropIn = "/etc/systemd/system/mariadb.service.d/simple-panel.conf"
@@ -121,14 +118,10 @@ func (s *Setup) php(ctx context.Context) error {
 	// Every site has a PHP-FPM service of its own. Masked before the installation, the
 	// one of the package never starts. If the server has it already, it ends now: it runs
 	// as the user of nginx, who can enter the directories of all sites.
-	if _, err := s.command(ctx, systemctl, "mask", "--now", "php"+defaultPHP+"-fpm.service"); err != nil {
+	if _, err := s.command(ctx, systemctl, "mask", "--now", "php"+ident.DefaultPHP().String()+"-fpm.service"); err != nil {
 		return err
 	}
-	version, err := ident.ParsePHPVersion(defaultPHP)
-	if err != nil {
-		return err
-	}
-	return s.packages(ctx, apt.PHPPackages(version)...)
+	return s.packages(ctx, apt.PHPPackages(ident.DefaultPHP())...)
 }
 
 // repairPHP finishes interrupted installations, and keeps the services of the packages
