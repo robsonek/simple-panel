@@ -473,10 +473,10 @@ func TestAnOperationWaitsForALongOne(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		go func() {
+		go func(release func()) {
 			time.Sleep(20 * time.Minute)
 			release()
-		}()
+		}(release)
 		var said []string
 		if _, err := s.applyCertified(t.Context(), staticSite(t, "a.test"), func(m string) { said = append(said, m) }); err != nil {
 			t.Fatal(err)

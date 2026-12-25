@@ -292,11 +292,17 @@ func (a *Agent) testNginx(ctx context.Context) error {
 	var exit *sysrun.ExitError
 	switch {
 	case errors.As(err, &exit):
-		return rpc.Failed("nginx rejected the configuration: "+complaint(err), &refusedError{err})
+		return rpc.Failed("nginx rejected the configuration: "+nginxRefusalOf(err), &refusedError{err})
 	case err != nil:
 		return rpc.Failed("cannot test the configuration of nginx", err)
 	case strings.Contains(res.Stderr, "conflicting server name"):
-		return rpc.Failed("nginx rejected the configuration: "+tail(res.Stderr)+a.conflicts(res.Stderr), nil)
+		var names []string
+		for _, m := range conflictingName.FindAllString(res.Stderr, -1) {
+			if !slices.Contains(names, m) {
+				names = append(names, m)
+			}
+		}
+		return rpc.Failed("nginx rejected the configuration: "+tail(strings.Join(names, ", "))+a.conflicts(res.Stderr), nil)
 	}
 	return nil
 }
@@ -312,11 +318,9 @@ var (
 // is gone.
 func (a *Agent) conflicts(complaint string) string {
 	files := map[string][]string{} // by name
-	for _, path := range a.nginxFiles() {
-		data, err := os.ReadFile(a.at(path))
-		if err != nil {
-			continue
-		}
+	read := a.readNginxFiles()
+	for _, path := range slices.Sorted(maps.Keys(read)) {
+		data := read[path]
 		for _, m := range serverNames.FindAllStringSubmatch(string(data), -1) {
 			for _, name := range strings.Fields(m[1]) {
 				if name = strings.ToLower(strings.Trim(name, `"'`)); !slices.Contains(files[name], path) {
@@ -343,23 +347,40 @@ func (a *Agent) conflicts(complaint string) string {
 	return where.String()
 }
 
-// nginxFiles returns the files that nginx reads with its configuration, in no order.
-func (a *Agent) nginxFiles() []string {
-	seen := map[string]bool{}
+// mostNginxFile is the size from which on a file of nginx is only named.
+const mostNginxFile = 1 << 20
+
+// readNginxFiles returns the files that nginx reads with its configuration, and what is in them. Root
+// may have included one of a site, as some plugins for caches want it. That is only named, because
+// nothing in webDir may be opened here, and so is what is no regular file or too large.
+func (a *Agent) readNginxFiles() map[string][]byte {
+	files := map[string][]byte{}
 	var read func(path string)
 	read = func(path string) {
-		if seen[path] {
+		if _, seen := files[path]; seen {
 			return
 		}
-		seen[path] = true
-		data, err := os.ReadFile(a.at(path))
+		files[path] = nil
+		real, ok := a.outsideSites(path)
+		if !ok {
+			return
+		}
+		if info, err := os.Lstat(real); err != nil || !info.Mode().IsRegular() || info.Size() > mostNginxFile {
+			return
+		}
+		data, err := os.ReadFile(real)
 		if err != nil {
 			return
 		}
+		files[path] = data
 		for _, m := range includedFiles.FindAllStringSubmatch(string(data), -1) {
 			pattern := strings.Trim(m[1], `"'`)
 			if !filepath.IsAbs(pattern) {
 				pattern = filepath.Join(filepath.Dir(nginxConf), pattern)
+			}
+			if pattern = filepath.Clean(pattern); mayBeOfSite(pattern) {
+				files[pattern] = nil
+				continue
 			}
 			found, _ := filepath.Glob(a.at(pattern))
 			for _, file := range found {
@@ -368,7 +389,28 @@ func (a *Agent) nginxFiles() []string {
 		}
 	}
 	read(nginxConf)
-	return slices.Sorted(maps.Keys(seen))
+	return files
+}
+
+// mayBeOfSite reports whether a pattern for files can lead into webDir.
+func mayBeOfSite(pattern string) bool {
+	parts := strings.SplitAfterN(pattern, "/", strings.Count(webDir, "/")+2)
+	if len(parts) < strings.Count(webDir, "/")+1 {
+		return false
+	}
+	top := strings.TrimSuffix(strings.Join(parts[:strings.Count(webDir, "/")+1], ""), "/")
+	into, err := filepath.Match(top, webDir)
+	return into || err != nil
+}
+
+// outsideSites returns where a path leads, with all links followed. ok is false if that is a site.
+func (a *Agent) outsideSites(path string) (real string, ok bool) {
+	real, err := filepath.EvalSymlinks(a.at(path))
+	if err != nil {
+		return a.at(path), !within(path, webDir)
+	}
+	sites, err := filepath.EvalSymlinks(a.at(webDir))
+	return real, !within(path, webDir) && (err != nil || !within(real, sites))
 }
 
 // reloadNginx makes nginx use a tested configuration, and starts it if it does
@@ -439,7 +481,7 @@ func (a *Agent) watchReload(ctx context.Context) (used bool, err error) {
 		}
 		if late {
 			if refusal.reason != "" {
-				return false, rpc.Failed("nginx goes on with its previous configuration: "+refusal.reason, &refusedError{errors.New("nginx has refused a reload")})
+				return false, rpc.Failed("nginx goes on with its previous configuration: "+withoutValues(refusal.reason), &refusedError{errors.New(refusal.reason)})
 			}
 			return false, nil
 		}
@@ -617,7 +659,11 @@ func (a *Agent) loadNginx(ctx context.Context) error {
 func (a *Agent) ReloadNginx(ctx context.Context, p rpc.Progress) error {
 	_, err := exclusively(a, func(ctx context.Context, _ struct{}, p rpc.Progress) (struct{}, error) {
 		if err := a.testNginx(ctx); err != nil {
-			return struct{}{}, rpc.Failed(plain(err)+"\nNothing was reloaded. nginx goes on with what it has read before, but it cannot start again until this is corrected", err)
+			reason := plain(err)
+			if all := complaint(err); all != "" { // root may see all of it
+				reason = "nginx rejected the configuration: " + all
+			}
+			return struct{}{}, rpc.Failed(reason+"\nNothing was reloaded. nginx goes on with what it has read before, but it cannot start again until this is corrected", err)
 		}
 		unit, err := a.unitState(ctx, nginxService)
 		if err != nil {
@@ -628,19 +674,32 @@ func (a *Agent) ReloadNginx(ctx context.Context, p rpc.Progress) error {
 				return struct{}{}, err
 			}
 			p("The configuration is right. nginx did not run, and was started")
+			a.noteNginxRead()
 			return struct{}{}, nil
 		}
 		switch used, err := a.watchReload(ctx); {
 		case err != nil:
-			return struct{}{}, rpc.Failed("nginx does not reload: "+plain(err), err)
+			reason := plain(err)
+			if refused, ok := errors.AsType[*refusedError](err); ok {
+				reason = "nginx goes on with its previous configuration: " + refused.Error()
+			}
+			return struct{}{}, rpc.Failed("nginx does not reload: "+reason, err)
 		case used:
 			p("The configuration is right, and nginx uses it")
 		default:
 			p("The configuration is right, and nginx was told to use it. Whether it does is not known yet. If not, the reason is in its log, usually " + nginxErrors)
 		}
+		a.noteNginxRead()
 		return struct{}{}, nil
 	})(ctx, struct{}{}, p)
 	return err
+}
+
+// noteNginxRead ends a warning on the first page at once, see nginxStamp.
+func (a *Agent) noteNginxRead() {
+	if err := a.writeFile(file{path: nginxRead, data: []byte(a.now().UTC().Format(time.RFC3339Nano) + "\n"), mode: 0o600}); err != nil {
+		slog.Warn("a mistake that is gone may be shown for some seconds more", "error", err)
+	}
 }
 
 // startNginx starts nginx if it does not run, for a site for which nothing changes that
@@ -681,7 +740,7 @@ func (a *Agent) brokenNginx(ctx context.Context) string {
 		ctx, cancel := context.WithTimeout(ctx, statusTest)
 		defer cancel()
 		_, err := a.run.Run(ctx, sysrun.Cmd{Path: nginxProgram, Args: []string{"-t", "-q", "-c", nginxConf}})
-		return complaint(err)
+		return nginxRefusalOf(err)
 	}
 	if complaintOf() == "" {
 		return ""
@@ -697,7 +756,7 @@ func (a *Agent) brokenNginx(ctx context.Context) string {
 		return ""
 	}
 	return "nginx refuses its present files: " + strings.TrimSuffix(text, ".") + ". It goes on with what it has read before, but it cannot start again, for example after a restart of the server, " +
-		"and then neither this site nor any other one nor the panel can be reached. Correct the file that it names."
+		"and then neither this site nor any other one nor the panel can be reached. Correct what it names. This shows everything that nginx says, and has it use the files once they are right: sudo simple-panel nginx reload"
 }
 
 // nginxWorkers returns the worker processes of nginx.

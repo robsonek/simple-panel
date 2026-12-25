@@ -114,7 +114,7 @@ func TestRestartServices(t *testing.T) {
 			continue
 		}
 		s.reset()
-		s.fail = map[string]string{tt.test: "unknown setting on line 3"}
+		s.fail = map[string]string{tt.test: "nginx: [emerg] unknown setting on line 3"}
 		err := s.restartOf(tt.ref)
 		s.fail = map[string]string{}
 		wantError(t, err, rpc.CodeFailed, "unknown setting on line 3")
