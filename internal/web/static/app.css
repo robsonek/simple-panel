@@ -109,7 +109,7 @@ body {
 	font-weight: 600;
 }
 
-.sign-out {
+.header-end {
 	display: flex;
 	align-items: center;
 	gap: 0.75rem;
@@ -117,7 +117,16 @@ body {
 	min-width: 0;
 }
 
-.sign-out-name {
+.header-help {
+	margin-right: 0.75rem;
+	color: var(--tblr-secondary);
+}
+
+.header-help:hover {
+	color: var(--tblr-body-color);
+}
+
+.header-name {
 	color: var(--tblr-secondary);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -129,7 +138,7 @@ body {
 		padding-top: 0.75rem;
 	}
 
-	.sign-out {
+	.header-end {
 		max-width: 60%;
 	}
 
@@ -820,12 +829,6 @@ fieldset + fieldset:not([hidden]) {
 /* Documentation */
 
 /* Beside what a page begins with. */
-.page-help {
-	float: right;
-	margin-left: 1rem;
-	color: var(--tblr-secondary);
-}
-
 .docs-text {
 	max-width: 46rem;
 	overflow-wrap: break-word;

@@ -24,10 +24,12 @@
       <a href="{{.Path}}"{{if current $page.Path .Path .Section}} aria-current="page"{{end}}>{{.Label}}</a>
       {{end -}}
     </nav>
-    <form class="sign-out" method="post" action="/logout">
-      <span class="sign-out-name">{{.Session.Login}}</span>
-      <button class="btn btn-sm">Sign out</button>
-    </form>
+    <div class="header-end">
+      {{/* In a new tab, because what is typed into a form would be gone after the way back. */ -}}
+      {{with .Help}}<a class="header-help" href="{{docs .}}" target="_blank" rel="noopener">Help<span class="visually-hidden"> with this page, in a new tab</span></a>{{end}}
+      <span class="header-name">{{.Session.Login}}</span>
+      <form method="post" action="/logout"><button class="btn btn-sm">Sign out</button></form>
+    </div>
   </div>
 </header>
 <main id="main" class="container-xl content">
@@ -36,8 +38,6 @@
 {{if .SSH.Stale}}{{template "ssh-stale"}}{{end}}
 {{if .SSH.Down}}{{template "ssh-down"}}{{end}}
 {{with .NoSSH}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
-{{/* In a new tab, because what is typed into a form would be gone after the way back. */ -}}
-{{with .Help}}<a class="page-help" href="{{docs .}}" target="_blank" rel="noopener">Help<span class="visually-hidden"> with this page, in a new tab</span></a>{{end}}
 {{template "content" .}}
 </main>
 {{- else -}}
@@ -53,7 +53,7 @@
     <button type="button" data-theme-choice="light">Light</button>
     <button type="button" data-theme-choice="dark">Dark</button>
   </div>
-  {{if .Session}}<a class="footer-link" href="{{docs "README.md"}}" target="_blank" rel="noopener">Documentation<span class="visually-hidden">, in a new tab</span></a>{{end}}
+  {{if .Session}}<a class="footer-link" href="{{docs "README.md"}}">Documentation</a>{{end}}
 </footer>
 </body>
 </html>
