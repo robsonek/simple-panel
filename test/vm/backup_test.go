@@ -881,7 +881,7 @@ func TestBackupDeletion(t *testing.T) {
 	}
 	checkShop(t, spec, "apple one")
 	checkHealthy(t, spec)
-	if out, err := simplePanel("site", "delete", "shop.test"); err == nil {
+	if out, err := simplePanel("site", "delete", "shop.test", "--yes"); err == nil {
 		t.Errorf("root without --without-backup: %s", out)
 	}
 	output(t, "/usr/bin/mv", localRepo+"/config.away", localRepo+"/config")
@@ -907,7 +907,7 @@ func TestBackupDeletion(t *testing.T) {
 
 	// Root can do without.
 	output(t, "/usr/bin/mv", localRepo+"/config", localRepo+"/config.away")
-	mustRun(t, "site", "delete", "shop.test", "--without-backup")
+	mustRun(t, "site", "delete", "shop.test", "--yes", "--without-backup")
 	if exists("/var/www/shop.test")() {
 		t.Error("the site is still there")
 	}

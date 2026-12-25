@@ -19,7 +19,7 @@ const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--ad
        simple-panel access reset
        simple-panel user add | reset | delete LOGIN
        simple-panel user list
-       simple-panel site delete DOMAIN [--without-backup]
+       simple-panel site delete DOMAIN [--yes] [--without-backup]
        simple-panel backup setup | retention | run | list | restore
        simple-panel serve [--listen unix:PATH|HOST:PORT] [--db PATH] [--agent-socket PATH] [--socket-group NAME]
        simple-panel agent [--socket PATH] [--user NAME]

@@ -203,7 +203,7 @@ func TestBackupAfterAKilledPrune(t *testing.T) {
 	changeShop(t, spec, "shop", password)
 	mustDocumented(t, "sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd", "shop.example.com", "shop.test", "0123abcd", id)
 	checkShop(t, spec, "apple one")
-	mustRun(t, "site", "delete", "shop.test")
+	mustRun(t, "site", "delete", "shop.test", "--yes")
 	mustDocumented(t, "sudo flock /run/simple-panel-backup-local.lock env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel forget --host old.example.com --unsafe-allow-remove-all --prune", "old.example.com", "shop.test")
 	if out := mustRun(t, "backup", "list", "--from", "local"); strings.Contains(string(out), "shop.test") {
 		t.Errorf("still there:\n%s", out)
@@ -282,7 +282,7 @@ func TestBackupOnANearlyFullDisk(t *testing.T) {
 		t.Errorf("%d backups are left", n)
 	}
 	mustDocumented(t, "sudo du -xh --max-depth=2 /var/www /var/backups /var/log /var/lib | sort -h | tail -n 20")
-	mustDocumented(t, "sudo simple-panel site delete old.example.com --without-backup", "old.example.com", "old.test")
+	mustDocumented(t, "sudo simple-panel site delete old.example.com --without-backup", "old.example.com", "old.test --yes")
 	mustDocumented(t, "sudo simple-panel backup run")
 	restic("check")
 	checkShop(t, spec, "apple two")

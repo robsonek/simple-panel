@@ -372,30 +372,17 @@ func (q *asker) close() {
 	}
 }
 
-// answer asks until check accepts the answer, or until the end of ctx. Reading from the
-// terminal goes on then until the program ends, because nothing else would stop it.
+// answer asks until check accepts the answer, or until the end of ctx.
 func (q *asker) answer(question string, check func(string) error) (string, error) {
 	if err := q.open(); err != nil {
 		return "", err
 	}
-	type result struct {
-		text string
-		err  error
-	}
-	done := make(chan result, 1)
-	go func() {
-		text, err := ask(q.in, q.tty, question, func(s string) (string, error) {
+	return untilStopped(q.ctx, func() (string, error) {
+		return ask(q.in, q.tty, question, func(s string) (string, error) {
 			s = strings.TrimSpace(s)
 			return s, check(s)
 		})
-		done <- result{text, err}
-	}()
-	select {
-	case <-q.ctx.Done():
-		return "", q.ctx.Err()
-	case r := <-done:
-		return r.text, r.err
-	}
+	})
 }
 
 // secret is answer for something that must not stay on the screen.

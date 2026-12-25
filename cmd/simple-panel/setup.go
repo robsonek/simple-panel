@@ -74,24 +74,28 @@ func parseSetup(args []string, stderr io.Writer) (setupOptions, error) {
 
 // answers completes the flags with those of an earlier run, which may be nil, and
 // with what the user types.
-//
-// The end of ctx ends the wait for an answer. Reading from the terminal goes on until the
-// program ends, because nothing else would stop it.
 func (o setupOptions) answers(ctx context.Context, earlier *setup.Answers, terminal func() (io.ReadWriteCloser, error)) (setup.Answers, error) {
+	return untilStopped(ctx, func() (setup.Answers, error) { return o.ask(earlier, terminal) })
+}
+
+// untilStopped waits for what somebody types, or for the end of ctx. Reading from the terminal
+// goes on then until the program ends, because nothing else would stop it.
+func untilStopped[T any](ctx context.Context, read func() (T, error)) (T, error) {
 	type result struct {
-		answers setup.Answers
-		err     error
+		answer T
+		err    error
 	}
 	done := make(chan result, 1)
 	go func() {
-		a, err := o.ask(earlier, terminal)
-		done <- result{a, err}
+		answer, err := read()
+		done <- result{answer, err}
 	}()
 	select {
 	case <-ctx.Done():
-		return setup.Answers{}, ctx.Err()
+		var none T
+		return none, ctx.Err()
 	case r := <-done:
-		return r.answers, r.err
+		return r.answer, r.err
 	}
 }
 

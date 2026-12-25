@@ -63,7 +63,7 @@ Most things happen in the browser. New accounts, the password in front of the pa
 | `sudo simple-panel access reset` | makes a new password for the door in front of the panel |
 | `sudo simple-panel access allow ADDRESS` | lets only these addresses reach the panel; `--any` ends that |
 | `sudo simple-panel user add LOGIN` | prints a link for a new account; also `reset`, `delete` and `list` |
-| `sudo simple-panel site delete DOMAIN` | deletes a site |
+| `sudo simple-panel site delete DOMAIN` | deletes a site after a last backup, once you have entered its name; `--yes` for scripts |
 | `sudo simple-panel backup ...` | `setup`, `run`, `list`, `restore` and `retention`, see [Backups](docs/backups.md) |
 
 ### Settings of your own
