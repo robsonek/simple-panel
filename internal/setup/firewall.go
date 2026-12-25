@@ -396,7 +396,7 @@ func (s *Setup) closeOldSSH(ctx context.Context) error {
 		if port, err := strconv.Atoi(number); err != nil || slices.Contains(used, port) {
 			continue
 		}
-		s.note("Closing port " + number + "/tcp, which SSH no longer uses. Run \"simple-panel setup\" before you reload SSH with another port")
+		s.note("Closing port " + number + "/tcp, which SSH no longer uses. Run \"sudo simple-panel setup\" before you reload SSH with another port")
 		// With the comment, so that it never hits a rule of the owner.
 		args := append([]string{"delete"}, strings.Fields(r.Text)[1:]...)
 		if err := s.changeFirewall(ctx, append(args, "comment", comment(sshPurpose))...); err != nil {

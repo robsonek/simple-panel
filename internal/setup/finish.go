@@ -26,7 +26,7 @@ func (s *Setup) finish(ctx context.Context) error {
 	first := !s.record.Finished
 	if problems = append(slices.Clone(s.failed), problems...); len(problems) > 0 {
 		if !first && !s.gateHasPassword() {
-			problems = append(problems, fmt.Sprintf("there is no password in %s, so nobody can log in to the panel; for a new one, run: simple-panel access reset", gatePasswords))
+			problems = append(problems, fmt.Sprintf("there is no password in %s, so nobody can log in to the panel; for a new one, run: sudo simple-panel access reset", gatePasswords))
 		}
 		return errors.New("the server is not ready:\n  - " + strings.Join(problems, "\n  - ") + s.alsoChanged())
 	}
@@ -145,7 +145,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 			line("  %-14s %s/setup/%s", label, url, token)
 			label = ""
 		}
-		line("                 This link works once, for 30 minutes. For a new one, run: simple-panel setup")
+		line("                 This link works once, for 30 minutes. For a new one, run: sudo simple-panel setup")
 	}
 
 	line("\nTHE SERVER")

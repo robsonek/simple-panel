@@ -38,6 +38,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch args[0] {
+	case "help", "--help", "-help", "-h":
+		fmt.Fprintln(stdout, usage)
+		return 0
 	case "version":
 		fmt.Fprintln(stdout, version)
 		return 0

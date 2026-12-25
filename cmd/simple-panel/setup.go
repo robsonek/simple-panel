@@ -193,7 +193,7 @@ func setupServer(ctx context.Context, args []string, stdout, stderr io.Writer) i
 			return err
 		}
 		if err := s.Run(ctx, answers); err != nil {
-			return fmt.Errorf("%w\nRun \"simple-panel setup\" again to continue", err)
+			return fmt.Errorf("%w\nRun \"sudo simple-panel setup\" again to continue", err)
 		}
 		return nil
 	}))
@@ -222,14 +222,27 @@ func asRoot(ctx context.Context, name string, stderr io.Writer, command func(con
 	defer stop()
 	defer context.AfterFunc(ctx, func() {
 		stop()
-		fmt.Fprintln(stderr, "\nStopping. A package installation that has begun is finished first.")
+		text := "\nStopping."
+		if name == "setup" || name == "backup restore" || name == "run-updates" { // the only ones that install packages
+			text += " A package installation that has begun is finished first."
+		}
+		fmt.Fprintln(stderr, text)
 	})()
 	if err := command(ctx); err != nil {
 		if errors.Is(err, context.Canceled) {
-			err = fmt.Errorf("interrupted: %w", err)
+			err = errors.New(interruption(err))
 		}
 		fmt.Fprintf(stderr, "simple-panel %s: %v\n", name, err)
 		return 1
 	}
 	return 0
+}
+
+// interruption is err for whoever has pressed Ctrl-C, without what package context calls that.
+func interruption(err error) string {
+	text := strings.ReplaceAll(err.Error(), ": "+context.Canceled.Error(), "")
+	if rest, only := strings.CutPrefix(text, context.Canceled.Error()); only {
+		return "interrupted" + rest
+	}
+	return "interrupted: " + text
 }

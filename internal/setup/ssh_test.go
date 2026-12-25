@@ -563,7 +563,7 @@ func TestOldSSHPortIsClosedOnlyWhenUnused(t *testing.T) {
 		if err := h.firewall(t.Context()); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		const advice = "Run \"simple-panel setup\" before you reload SSH with another port"
+		const advice = "Run \"sudo simple-panel setup\" before you reload SSH with another port"
 		if strings.Contains(h.out.String(), advice) == tt.kept {
 			t.Errorf("%s: output %s", name, h.out)
 		}

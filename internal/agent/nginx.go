@@ -186,7 +186,7 @@ func (a *Agent) proxyProblem(spec api.SiteSpec) (string, error) {
 	if err != nil || len(presentResolvers(conf)) > 0 {
 		return "", err
 	}
-	return "nginx cannot look up the name in the proxy target: when nginx was set up, /etc/resolv.conf had no name server that it may use, which leaves out link-local ones such as 169.254.169.254. Enter an IP address instead, or install systemd-resolved and run \"simple-panel setup\" again", nil
+	return "nginx cannot look up the name in the proxy target: when nginx was set up, /etc/resolv.conf had no name server that it may use, which leaves out link-local ones such as 169.254.169.254. Enter an IP address instead, or install systemd-resolved and run \"sudo simple-panel setup\" again", nil
 }
 
 // checkNginxVersion refuses to go on if the main configuration of nginx lacks what the
