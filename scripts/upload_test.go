@@ -126,7 +126,7 @@ func TestUploadDryRunAndDestination(t *testing.T) {
 func (c *checkout) buildDocs(page string) {
 	c.t.Helper()
 	os.RemoveAll(filepath.Join(c.dir, "dist", "docs"))
-	for _, name := range []string{"index.html", "docs/index.html", "docs/style.css", "docs/" + page} {
+	for _, name := range []string{"index.html", "docs/index.html", "docs/.simple-panel-docs", "docs/" + page} {
 		c.write("dist/docs/"+name, "docs with "+page, 0o644)
 	}
 }
@@ -198,7 +198,7 @@ func TestUploadOfTheDocumentationRefuses(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(web, "docs", "a"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, gone := range []string{"docs/style.css", "docs/index.html", "index.html", "."} {
+	for _, gone := range []string{"docs/.simple-panel-docs", "docs/index.html", "index.html", "."} {
 		c.buildDocs("a.html")
 		os.RemoveAll(filepath.Join(c.dir, "dist", "docs", gone))
 		if out, err := c.run("upload-docs.sh", web); err == nil || !strings.Contains(out, "make docs") {
@@ -207,5 +207,91 @@ func TestUploadOfTheDocumentationRefuses(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(web, "docs", "a")); err != nil {
 		t.Error(err)
+	}
+}
+
+// It deletes, so it must only go to a place that it knows.
+func TestUploadOfTheDocumentationKnowsItsPlace(t *testing.T) {
+	for name, place := range map[string]struct {
+		files map[string]string // a name with a / at its end is a directory, and "->" a link
+		want  string            // "" if the upload is right
+	}{
+		"the repository without documentation":  {map[string]string{"dists/": ""}, ""},
+		"an empty directory docs":               {map[string]string{"dists/": "", "docs/": ""}, ""},
+		"documentation from before":             {map[string]string{"dists/": "", "docs/.simple-panel-docs": "x", "docs/old.html": "x"}, ""},
+		"no such directory":                     {nil, "cannot be read"},
+		"no repository":                         {map[string]string{"index.html": "x"}, "no package repository"},
+		"something else in docs":                {map[string]string{"dists/": "", "docs/precious.md": "x"}, "something else"},
+		"another documentation":                 {map[string]string{"dists/": "", "docs/index.html": "x", "docs/style.css": "x"}, "something else"},
+		"a directory with the name of the mark": {map[string]string{"dists/": "", "docs/.simple-panel-docs/": "", "docs/x": "x"}, "something else"},
+		"the source code":                       {map[string]string{"dists/": "", "go.mod": "x"}, "source code"},
+		"a file docs":                           {map[string]string{"dists/": "", "docs": "x"}, "no directory"},
+		"a link to somewhere else":              {map[string]string{"dists/": "", "elsewhere/precious.md": "x", "docs": "->elsewhere"}, "no directory"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCheckout(t)
+			c.buildDocs("new.html")
+			web := filepath.Join(t.TempDir(), "web")
+			for file, content := range place.files {
+				path := filepath.Join(web, file)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				target, link := strings.CutPrefix(content, "->")
+				var err error
+				switch {
+				case strings.HasSuffix(file, "/"):
+					err = os.MkdirAll(path, 0o755)
+				case link:
+					err = os.Symlink(target, path)
+				default:
+					err = os.WriteFile(path, []byte(content), 0o644)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, args := range [][]string{{"--dry-run", web}, {web}} {
+				out, err := c.run("upload-docs.sh", args...)
+				if place.want == "" && err != nil || place.want != "" && (err == nil || !strings.Contains(out, place.want)) {
+					t.Errorf("%v: %v, want %q\n%s", args, err, place.want, out)
+				}
+			}
+			_, err := os.Stat(filepath.Join(web, "docs", "new.html"))
+			if place.want == "" {
+				if _, old := os.Stat(filepath.Join(web, "docs", "old.html")); err != nil || !os.IsNotExist(old) {
+					t.Errorf("the documentation is not there as it was built: %v, %v", err, old)
+				}
+				return
+			}
+			if err == nil {
+				t.Error("something was uploaded")
+			}
+			for file, content := range place.files {
+				if strings.HasSuffix(file, "/") || strings.HasPrefix(content, "->") {
+					continue
+				}
+				if data, err := os.ReadFile(filepath.Join(web, file)); string(data) != content {
+					t.Errorf("%s: %q, %v", file, data, err)
+				}
+			}
+		})
+	}
+}
+
+// The sources of the documentation are in a directory with the same name.
+func TestUploadOfTheDocumentationSparesItsSources(t *testing.T) {
+	c := newCheckout(t)
+	c.buildDocs("new.html")
+	c.write("go.mod", "module x", 0o644)
+	c.write("docs/releasing.md", "x", 0o644)
+	for range 2 { // and also if somebody has a repository there
+		if out, err := c.run("upload-docs.sh", c.dir); err == nil {
+			t.Errorf("it went on:\n%s", out)
+		}
+		if _, err := os.Stat(filepath.Join(c.dir, "docs", "releasing.md")); err != nil {
+			t.Fatal(err)
+		}
+		c.write("dists/stable/InRelease", "x", 0o644)
 	}
 }

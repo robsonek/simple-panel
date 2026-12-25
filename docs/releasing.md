@@ -111,9 +111,9 @@ SP_DOCS_DIR=dist/release/1.0.0/docs scripts/upload-docs.sh --dry-run USER@HOST:W
 SP_DOCS_DIR=dist/release/1.0.0/docs scripts/upload-docs.sh USER@HOST:WEBROOT
 ```
 
-The script writes `index.html`, which leads to `docs/`, and makes `docs/` a copy of what was built. **Unlike `upload.sh`, it deletes what is in `docs/` and does not belong there,** so that no page stays that a new version does not have any more. It touches nothing else, so servers can go on reading the repository. Never put anything of your own into `docs/` on the web host.
+The script writes `index.html`, which leads to `docs/`, and makes `docs/` a copy of what was built. **Unlike `upload.sh`, it deletes what is in `docs/` and does not belong there,** so that no page stays that a new version does not have any more. It touches nothing else, so servers can go on reading the repository. Never put anything of your own into `docs/` on the web host. So that a wrong destination loses nothing, the script only goes to a place with the package repository, which has to be uploaded first, and only replaces a `docs/` that is empty or has the file `.simple-panel-docs`. Every documentation that `make docs` has built has this file.
 
-Without rsync, delete `docs/` on the web host, and then upload the contents of `dist/release/1.0.0/docs/`.
+Without rsync, delete `docs/` on the web host, and then upload the contents of `dist/release/1.0.0/docs/`, also the hidden file.
 
 - **To correct a page without a release,** change it on top of the commit of the release, so that it does not describe what is not published yet. Then run `make docs VERSION=1.0.0` and `scripts/upload-docs.sh USER@HOST:WEBROOT`. The panel shows its own copy until the next release.
 - **A pre-release** has its documentation at the staging address, together with its packages. The public one is always about the newest release.

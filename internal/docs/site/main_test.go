@@ -64,7 +64,7 @@ func attr(n *html.Node, name string) string {
 // The site works from any address, also from files, and loads nothing from elsewhere.
 func TestTheSiteIsComplete(t *testing.T) {
 	files := built(t, filepath.Join(t.TempDir(), "site"), "98.76.54")
-	for _, name := range []string{"index.html", "docs/index.html", "docs/installation.html", "docs/recovery.html", "docs/style.css", "docs/icon.svg"} {
+	for _, name := range []string{"index.html", "docs/index.html", "docs/installation.html", "docs/recovery.html", "docs/style.css", "docs/icon.svg", "docs/.simple-panel-docs"} {
 		if files[name] == "" {
 			t.Errorf("there is no %s", name)
 		}

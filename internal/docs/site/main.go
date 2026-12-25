@@ -22,6 +22,9 @@ import (
 
 const repository = "https://github.com/robsonek/simple-panel"
 
+// marker is the file by which scripts/upload-docs.sh knows a directory that it may replace.
+const marker = ".simple-panel-docs"
+
 //go:embed page.html index.html style.css
 var files embed.FS
 
@@ -72,6 +75,7 @@ func write(dir, version, icon string) error {
 			return err
 		}
 	}
+	out["docs/"+marker] = []byte("Made by \"make docs\" of simple-panel. scripts/upload-docs.sh replaces a directory with this file, and no other one.\n")
 	if out["docs/icon.svg"], err = os.ReadFile(icon); err != nil {
 		return err
 	}
