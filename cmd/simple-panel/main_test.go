@@ -36,7 +36,7 @@ func TestHelpIsNoError(t *testing.T) {
 
 // Every command that somebody is told to run needs root.
 func TestMessagesSaySudo(t *testing.T) {
-	without := regexp.MustCompile(`[Rr]un(ning)?:? (\\?")?simple-panel `)
+	without := regexp.MustCompile(`[Rr]un(ning)?:? (\\?")?simple-panel |[^e]: (simple-panel|fail2ban-client) [a-z]|until \\"simple-panel`)
 	for _, dir := range []string{".", "../../internal"} {
 		if err := filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
 			if err != nil || !strings.HasSuffix(path, ".html") && (!strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go")) {

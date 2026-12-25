@@ -775,6 +775,13 @@ func TestRestoreAll(t *testing.T) {
 	if !strings.Contains(strings.Join(said, "\n"), "2 sites were restored") {
 		t.Errorf("said %q", said)
 	}
+	if err := s.DeleteSite(t.Context(), domain(t, "d.test"), DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	said = nil
+	if _, err := s.RestoreAll(t.Context(), "", func(line string) { said = append(said, line) }); err != nil || !slices.Contains(said, "1 site was restored") {
+		t.Errorf("one of them: %v, %q", err, said)
+	}
 }
 
 func filtered(t *testing.T, dump string) string {

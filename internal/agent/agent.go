@@ -485,6 +485,14 @@ func complaint(err error) string {
 	return tail(exit.Stderr)
 }
 
+// counted writes a number of things: "1 site" or "2 sites".
+func counted(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
+}
+
 // tail returns the end of a message for the user, without control characters.
 func tail(msg string) string {
 	msg = strings.TrimSpace(strings.Map(func(r rune) rune {

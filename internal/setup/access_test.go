@@ -120,7 +120,7 @@ func TestResetGate(t *testing.T) {
 	if err := h.ResetGate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(h.out.String(), "cannot reach the panel and SSH for an hour, until \"simple-panel setup\"") {
+	if !strings.Contains(h.out.String(), "cannot reach the panel and SSH for an hour, until \"sudo simple-panel setup\"") {
 		t.Errorf("with the jails of an earlier version:\n%s", h.out)
 	}
 }

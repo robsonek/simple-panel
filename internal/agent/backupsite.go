@@ -445,7 +445,7 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 			failed[r.place] = err
 		} else {
 			if saved.LeftOut > 0 {
-				left := fmt.Sprintf("%d directories or files are not in the backup, because their paths are too long for any program to open.", saved.LeftOut)
+				left := fmt.Sprintf("The backup lacks directories or files whose paths are too long for any program to open: %d.", saved.LeftOut)
 				p(left)
 				note = left
 			}

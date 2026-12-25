@@ -166,7 +166,8 @@ func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot,
 	}
 	if future := fromTheFuture(snaps, a.now(), misdated); len(future) > 0 {
 		last := slices.MaxFunc(future, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
-		return &notExpiring{fmt.Sprintf("%d backups in %s have a time in the future, the last one %s. Either the clock of this server is wrong now, or it was wrong then. Until that is clear, no old backup is deleted. If it is really %s now, run: sudo simple-panel backup retention --days %s", len(future), r.title(), backupTime(last.Time), backupTime(a.now()), number)}
+		have := map[bool]string{true: "has", false: "have"}[len(future) == 1]
+		return &notExpiring{fmt.Sprintf("%[1]s in %[2]s %[6]s a time in the future, the last one %[3]s. Either the clock of this server is wrong now, or it was wrong then. Until that is clear, no old backup is deleted. If it is really %[4]s now, run: sudo simple-panel backup retention --days %[5]s", counted(len(future), "backup"), r.title(), backupTime(last.Time), backupTime(a.now()), number, have)}
 	}
 	return nil
 }
@@ -280,7 +281,7 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 	if len(old) == 0 {
 		return nil
 	}
-	p("Removing " + strconv.Itoa(len(old)) + " expired backups from " + r.title())
+	p("Removing " + counted(len(old), "expired backup") + " from " + r.title())
 	// Those of deletions go last, in a call of their own. If restic is ended in the middle, what is
 	// left must not look like the backups of a site that was lost, which stay for ever.
 	var rest, deletions []string
@@ -416,7 +417,7 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, days int, p r
 		misdated = append(misdated, snap.ID)
 	}
 	if len(misdated) > 0 {
-		p(fmt.Sprintf("%d backups in %s have a time in the future. They stay until then and do not count for the others", len(misdated), r.title()))
+		p(fmt.Sprintf("Backups in %s with a time in the future: %d. They stay until then and do not count for the others", r.title(), len(misdated)))
 	}
 	why := ""
 	if !r.appendOnly() {

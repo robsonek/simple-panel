@@ -431,6 +431,7 @@ var errPresent = errors.New("this site is on this server")
 // Restore brings back a site, or a part of it, from a backup. A site that is not on
 // this server is created with all its settings. If anything fails, the site is as it was.
 func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) error {
+	ctx = telling(ctx, p)
 	if err := a.backupsReady(); err != nil {
 		return err
 	}
@@ -593,7 +594,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	}
 	p(fmt.Sprintf("Using the backup %.8s of %s from %s", snap.ID, backupTime(snap.Time), r.title()))
 	if snap.Lacking {
-		p("Warning: this backup was made when MariaDB had lost a database of the site, so it lacks that. An earlier one may have it: simple-panel backup list --site " + o.Site.String())
+		p("Warning: this backup was made when MariaDB had lost a database of the site, so it lacks that. An earlier one may have it: sudo simple-panel backup list --site " + o.Site.String())
 	}
 	record, err := a.readRecord(ctx, r, snap, o.Site)
 	if err != nil {
@@ -1556,7 +1557,7 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 		restored = append(restored, domain)
 	}
 	p("")
-	p(fmt.Sprintf("%d sites were restored", len(restored)))
+	p(counted(len(restored), "site") + map[bool]string{true: " was", false: " were"}[len(restored) == 1] + " restored")
 	var problems []string
 	if len(failed) > 0 {
 		problems = append(problems, fmt.Sprintf("these sites were not restored: %s. The first reason: %s", strings.Join(failed, ", "), plain(reasons[0])))

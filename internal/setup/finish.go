@@ -138,7 +138,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 			line("                 This is a new one: there was no password any more in %s.", gatePasswords)
 		}
 	} else {
-		line("  Password:      shown at the end of the first setup; for a new one: simple-panel access reset")
+		line("  Password:      shown at the end of the first setup; for a new one: sudo simple-panel access reset")
 	}
 	if token != "" {
 		label := "First account:"

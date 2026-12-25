@@ -740,7 +740,7 @@ func (o *resticOutput) result(err error) (savedBackup, error) {
 	case err != nil && !(errors.As(err, &exit) && exit.Code == 3): // 3: not everything could be read
 		return savedBackup{ID: o.id}, err
 	case len(o.broken) > 0:
-		return savedBackup{ID: o.id}, fmt.Errorf("%d files could not be read, for example: %s", len(o.broken), o.broken[0])
+		return savedBackup{ID: o.id}, fmt.Errorf("%s could not be read, for example: %s", counted(len(o.broken), "file"), o.broken[0])
 	case o.id == "":
 		return savedBackup{}, cmp.Or(err, errors.New("restic has made no snapshot"))
 	}

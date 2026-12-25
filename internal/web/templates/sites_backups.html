@@ -32,7 +32,7 @@
   {{if .Tab.Recent}}{{template "backup-table" .Tab.Recent}}{{end}}
   {{with .Tab.Older -}}
   <details class="more-rows">
-    <summary>{{len .}} older backups</summary>
+    <summary>{{len .}} older {{if eq (len .) 1}}backup{{else}}backups{{end}}</summary>
     {{template "backup-table" .}}
   </details>
   {{- end}}

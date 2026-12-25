@@ -290,6 +290,9 @@ func (s *server) memoryWarning(r *http.Request, php api.PHPSpec) (warning string
 	if need <= most {
 		return "", false
 	}
+	if php.MaxChildren == 1 {
+		return fmt.Sprintf("One process of %d MB can use more than the %d MB that a site can have (%d%% of the memory of this server). If it does, requests fail.", php.MemoryMB, most, siteMemory), true
+	}
 	return fmt.Sprintf("%d processes of %d MB each can use %d MB, more than the %d MB that a site can have (%d%% of the memory of this server). If they do, requests fail.",
 		php.MaxChildren, php.MemoryMB, need, most, siteMemory), true
 }

@@ -147,7 +147,7 @@ func deleteAccount(ctx context.Context, service *auth.Service, login string, std
 	existed, waiting, err := service.DeleteAccount(ctx, login, "root")
 	switch {
 	case errors.Is(err, auth.ErrLastAccount):
-		return errors.New("this is the last account, without which nobody could use the panel. Create another one first: simple-panel user add LOGIN")
+		return errors.New("this is the last account, without which nobody could use the panel. Create another one first: sudo simple-panel user add LOGIN")
 	case err != nil:
 		return err
 	case !existed:
