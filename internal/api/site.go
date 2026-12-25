@@ -202,6 +202,8 @@ type SiteState struct {
 	Applied string
 	// Attention, if not empty, says why the site needs somebody to act.
 	Attention string
+	// Empty: the public directory has no files yet, so visitors get an error.
+	Empty bool
 	// Warnings are sentences about what the owner has to change himself, although the site
 	// works now. Applying it again does not help.
 	Warnings []string

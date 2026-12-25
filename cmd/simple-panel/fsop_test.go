@@ -326,3 +326,32 @@ func TestFsopExtracts(t *testing.T) {
 		t.Errorf("after a failure in the middle: %v", err)
 	}
 }
+
+func TestFsopKnowsAnEmptyDirectory(t *testing.T) {
+	s, root, site := newSite(t)
+	for _, dir := range []string{"new", "hidden/.well-known", "used", "releases/1"} {
+		if err := os.MkdirAll(filepath.Join(site, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, data := range map[string]string{"used/index.html": "x", "releases/1/index.php": "x", "file": "x"} {
+		if err := os.WriteFile(filepath.Join(site, path), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"current": "releases/1", "out": root} {
+		if err := os.Symlink(target, filepath.Join(site, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, want := range map[string]bool{"new": true, "hidden": true, "missing/public": true, "used": false, ".": false, "current": false} {
+		if got, err := s.Empty(t.Context(), path); err != nil || got != want {
+			t.Errorf("%s: %v, %v", path, got, err)
+		}
+	}
+	for _, path := range []string{"out", "file"} {
+		if _, err := s.Empty(t.Context(), path); err == nil {
+			t.Errorf("%s: no error", path)
+		}
+	}
+}

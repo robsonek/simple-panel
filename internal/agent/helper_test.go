@@ -383,6 +383,9 @@ func (s *server) fsop(c sysruntest.Call) (sysrun.Result, error) {
 			s.t.Error(err)
 		}
 		return sysrun.Result{Stdout: string(data[max(0, len(data)-limit):])}, nil
+	case "is-empty":
+		files, _ := filepath.Glob(filepath.Join(path, "[^.]*"))
+		return sysrun.Result{Stdout: map[bool]string{true: "yes\n", false: "no\n"}[len(files) == 0]}, nil
 	case "remove":
 		os.Remove(path)
 	case "extract":

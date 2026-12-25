@@ -741,8 +741,30 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 	if state.ByHand, err = a.byHandOf(*spec); err != nil {
 		return state, err
 	}
+	state.Empty = a.isEmpty(ctx, *spec)
 	state.Drift, err = a.drift(ctx, *spec)
 	return state, err
+}
+
+// isEmpty reports whether a site has nothing to show yet. It is only for a hint, so what is not
+// known is no.
+func (a *Agent) isEmpty(ctx context.Context, spec api.SiteSpec) bool {
+	if spec.Kind == api.KindProxy {
+		return false
+	}
+	_, uid, err := a.createdSite(spec.Domain)
+	if err != nil {
+		return false
+	}
+	home, err := a.siteFS(spec.Domain, uid)
+	if err != nil {
+		return false
+	}
+	empty, err := home.Empty(ctx, filepath.Join(".", spec.PublicDir.String()))
+	if err != nil {
+		slog.Debug("cannot tell whether a site has files", "site", spec.Domain.String(), "error", err)
+	}
+	return err == nil && empty
 }
 
 // byHandOf returns the files of a site that somebody has changed, and that applying it replaces.

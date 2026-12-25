@@ -1272,6 +1272,19 @@ func TestAProxyThatLosesItsNameServer(t *testing.T) {
 }
 
 // The first page asks this about all sites at once.
+func TestTheStateSaysWhetherASiteHasFiles(t *testing.T) {
+	s := newServer(t)
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	if state := s.status(spec); !state.Empty {
+		t.Errorf("a new site: %+v", state)
+	}
+	s.write(filepath.Join(siteHome(spec.Domain), "public/index.html"), "x")
+	if state := s.status(spec); state.Empty {
+		t.Errorf("a site with a file: %+v", state)
+	}
+}
+
 func TestSitesAreCheckedAtOnce(t *testing.T) {
 	s := newServer(t)
 	names := map[string]func(spec api.SiteSpec){

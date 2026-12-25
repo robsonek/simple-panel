@@ -63,6 +63,14 @@
 {{- end}}
 {{range .Warnings}}<div class="alert alert-warning message" role="status">{{.}}</div>
 {{end -}}
+{{with .Next -}}
+<p class="message">The site has no files yet, so visitors get an error. What to do next:</p>
+<ol>
+  <li><a href="/sites/{{.ID}}/ssh">Add your SSH key</a>. That page then says how to log in.</li>
+  <li>{{if .Laravel}}Put the project into <code>{{.Dir}}</code>, so that <code>artisan</code> is there{{else}}Copy the files to <code>{{.Dir}}</code>, for example over SFTP{{end}}.</li>
+  {{if .Databases}}<li>If the site needs one, <a href="/sites/{{.ID}}/databases">create a database</a>.</li>{{end}}
+</ol>
+{{- end}}
 {{if .ByHand -}}
 <div class="alert alert-warning message" role="status">
   <p class="mb-0">Applying the settings again writes these files as the panel makes them. What somebody has changed by hand is lost, and no copy of it is kept.</p>

@@ -558,6 +558,36 @@ func TestStateOnTheServer(t *testing.T) {
 	}
 }
 
+// A new site answers with an error of nginx, which does not say what is missing.
+func TestASiteWithoutFilesSaysWhatToDoNext(t *testing.T) {
+	p := sitesPanel(t)
+	state := api.SiteState{Exists: true, Empty: true}
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpPHPList {
+			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
+		}
+		return state, nil
+	})
+	site, static := p.activeSite("a.example"), p.activeSite("b.example", "kind", "static")
+	page := p.get(sitePath(site) + "/server")
+	wantText(t, "PHP", page, "no files yet", "Add your SSH key", "/var/www/a.example/public", "create a database")
+	if !strings.Contains(page.body, `href="`+sitePath(site)+`/ssh"`) || !strings.Contains(page.body, `href="`+sitePath(site)+`/databases"`) {
+		t.Errorf("no way there: %s", page.body)
+	}
+	if page := p.get(sitePath(static) + "/server"); !strings.Contains(page.text(), "no files yet") || strings.Contains(page.text(), "database") {
+		t.Errorf("static files: %s", page.text())
+	}
+	wantText(t, "Laravel", p.get(sitePath(p.activeSite("c.example", "kind", "laravel"))+"/server"), "Put the project into /var/www/c.example/current , so that artisan")
+	state.Attention = "The last change was interrupted."
+	if page := p.get(sitePath(site) + "/server"); strings.Contains(page.text(), "no files yet") {
+		t.Errorf("there is something else to do first: %s", page.text())
+	}
+	state = api.SiteState{Exists: true}
+	if page := p.get(sitePath(site) + "/server"); strings.Contains(page.text(), "no files yet") {
+		t.Errorf("it has files: %s", page.text())
+	}
+}
+
 // Whoever has changed a file by hand has to know that the button takes that back, and where it
 // would stay.
 func TestTheButtonSaysThatItReplacesWhatWasChanged(t *testing.T) {

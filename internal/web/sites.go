@@ -455,6 +455,15 @@ type serverState struct {
 	Warnings     []string    // see api.SiteState
 	Repair       *store.Site // to apply again, nil if that would not help
 	ByHand       bool        // Repair replaces what somebody has changed
+	Next         *nextSteps  // of a site without files, else nil
+}
+
+// nextSteps is what the owner of a site without files does next.
+type nextSteps struct {
+	store.Site
+	Dir       string // for the files, or for the project of Laravel
+	Laravel   bool
+	Databases bool // it can use some
 }
 
 // siteOnServer asks the agent about a site. The overview loads it separately,
@@ -495,6 +504,12 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 	view.ByHand = view.Repair != nil && len(state.ByHand) > 0
 	if view.Warnings = state.Warnings; len(view.Warnings) > 0 && view.Class == "status-green" {
 		view.Label, view.Class = view.Label+", with a warning", "status-orange"
+	}
+	if err == nil && state.Empty && state.Exists && state.Attention == "" && settled {
+		view.Next = &nextSteps{Site: site, Dir: path.Join(api.WebDir, site.Spec.Domain.String(), site.Spec.PublicDir.String()), Databases: site.Spec.PHP != nil}
+		if view.Next.Laravel = site.Spec.PHP != nil && site.Spec.PHP.Preset == api.PresetLaravel && site.Spec.PublicDir.String() != ""; view.Next.Laravel {
+			view.Next.Dir = path.Dir(view.Next.Dir)
+		}
 	}
 	return s.renderBlock(w, "sites_show", "server-state", view)
 }
