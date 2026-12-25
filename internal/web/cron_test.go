@@ -515,7 +515,7 @@ func TestCronOfASiteThatIsBeingDeletedOrDisabled(t *testing.T) {
 
 func TestAtMostFiftyCronJobs(t *testing.T) {
 	p := newCronPanel(t)
-	site, path := p.open("a.example")
+	site, path := p.open("a.example", "kind", "laravel")
 	page := p.get(path)
 	version := int64(0)
 	schedule, _ := ident.ParseCronExpr("@daily")
@@ -530,6 +530,9 @@ func TestAtMostFiftyCronJobs(t *testing.T) {
 	wantText(t, "full", full, "50 jobs")
 	if strings.Contains(full.body, `id="command"`) {
 		t.Error("a form for one more")
+	}
+	if strings.Contains(p.get(path+"?fill=laravel-scheduler").body, `id="command"`) {
+		t.Error("a preset for one more")
 	}
 	res := p.change(page, path, "preset", "@daily", "command", "x", "cron_version", fmt.Sprint(version))
 	if res.StatusCode != 409 || !strings.Contains(res.text(), "50") {
