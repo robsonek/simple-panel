@@ -29,6 +29,10 @@ Choose one of these under **Which certificate**:
 
 The panel orders no wildcard certificates, such as one for `*.example.com`. Upload one of your own if you need it.
 
+## The kind of key
+
+The certificates that the panel orders or makes have a key on the elliptic curve P-384, which Let's Encrypt recommends. Those from before version 0.1.3 have one on P-256, and get the new kind when they are renewed, without anything for you to do. If you have chosen a curve for a certificate with certbot yourself, it stays.
+
 ## The certificate of the panel
 
 It comes in the same way, if the panel has a domain. See [Another domain or e-mail address](access.md#another-domain-or-e-mail-address).
