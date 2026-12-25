@@ -280,6 +280,42 @@ func TestUploadOfTheDocumentationKnowsItsPlace(t *testing.T) {
 }
 
 // The sources of the documentation are in a directory with the same name.
+// What cannot be listed is not empty: the connection can be back for the next command, which deletes.
+func TestUploadOfTheDocumentationNeedsToKnowWhatIsThere(t *testing.T) {
+	for what, answer := range map[string]string{
+		"the list fails":           "exit 12",
+		"the list ends in between": `/usr/bin/rsync "$@" | head -n 1; exit 12`,
+		"no list":                  "exit 0",
+		"an unknown kind of list":  "echo 'foreign.html 12 KB'; exit 0",
+	} {
+		c := newCheckout(t)
+		c.publish("1.0.0")
+		web := filepath.Join(t.TempDir(), "web")
+		if out, err := c.run("upload.sh", web); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		foreign := filepath.Join(web, "docs", "foreign.html")
+		if err := os.MkdirAll(filepath.Dir(foreign), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(foreign, []byte("somebody's own"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		c.write("dist/docs/index.html", "to docs/", 0o644)
+		c.write("dist/docs/docs/index.html", "pages", 0o644)
+		c.write("dist/docs/docs/.simple-panel-docs", "marker", 0o644)
+		// Only the list of docs/ goes wrong, and everything else works.
+		c.program("rsync", "#!/bin/sh\ncase \"$*\" in \"--list-only "+web+"/docs/\") "+answer+" ;; esac\nexec /usr/bin/rsync \"$@\"\n")
+		out, err := c.run("upload-docs.sh", web)
+		if err == nil || !strings.Contains(out, "nothing was changed") {
+			t.Errorf("%s: %v\n%s", what, err, out)
+		}
+		if _, err := os.Stat(foreign); err != nil {
+			t.Errorf("%s: %v\n%s", what, err, out)
+		}
+	}
+}
+
 func TestUploadOfTheDocumentationSparesItsSources(t *testing.T) {
 	c := newCheckout(t)
 	c.buildDocs("new.html")

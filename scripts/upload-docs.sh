@@ -42,11 +42,14 @@ for file in index.html docs/index.html "docs/$marker"; do
 done
 
 # list DIRECTORY prints what is in a directory there, one entry in a line: the first letter of its
-# mode, such as d for a directory, and its name.
+# mode, such as d for a directory, and its name. It fails unless it is sure of that: the directory
+# itself is in every list of rsync, so without it this is no list, or one that nobody can read here.
 list() {
 	local entries
 	entries=$(rsync --list-only "$1/") || die "$1 cannot be read; nothing was changed"
-	echo "$entries" | sed -n 's/^\(.\).*[0-9][0-9]:[0-9][0-9]:[0-9][0-9] /\1 /p'
+	entries=$(sed -n 's/^\(.\).*[0-9][0-9]:[0-9][0-9]:[0-9][0-9] /\1 /p' <<<"$entries")
+	grep -qx 'd \.' <<<"$entries" || die "what is in $1 cannot be told; nothing was changed"
+	echo "$entries"
 }
 
 present=$(list "$destination")
@@ -54,8 +57,9 @@ grep -qx 'd dists' <<<"$present" ||
 	die "there is no package repository in $destination, so this is not the place; upload that first, with upload.sh"
 ! grep -qx -- '- go.mod' <<<"$present" || die "$destination has the source code of a program; nothing was changed"
 if grep -qx 'd docs' <<<"$present"; then
-	present=$(list "$destination/docs" | grep -vx 'd \.' || true)
-	[ -z "$present" ] || grep -qx -- "- $marker" <<<"$present" ||
+	# Not in a pipe: a list that fails must end the script, and not look like an empty directory.
+	present=$(list "$destination/docs")
+	[ "$present" = "d ." ] || grep -qx -- "- $marker" <<<"$present" ||
 		die "$destination/docs has something else than this documentation, which would be deleted; nothing was changed. If it can go, delete it yourself first"
 elif grep -q '^. docs\( -> .*\)\{0,1\}$' <<<"$present"; then
 	die "$destination/docs is no directory; nothing was changed"
