@@ -399,6 +399,12 @@ func TestSitesOfTheServerAreImported(t *testing.T) {
 		t.Error("imported again")
 	}
 
+	// Whoever has restored one on the server looks at the first page, and wants to know there
+	// what it lacks.
+	first := newBackupPanel(t)
+	first.records = p.records
+	wantText(t, "dashboard", first.get("/"), "1 site")
+
 	// A site that a job of the panel is deleting right now is no site to import.
 	q := newBackupPanel(t)
 	q.records = p.records

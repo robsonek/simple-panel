@@ -557,6 +557,7 @@ type dashboard struct {
 const shownJobs = 5
 
 func (s *server) home(w http.ResponseWriter, r *http.Request) error {
+	s.importSites(r)
 	h, err := s.health(r.Context())
 	if err != nil {
 		return err
