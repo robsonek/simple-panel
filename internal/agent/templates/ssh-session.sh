@@ -52,7 +52,7 @@ cd "$HOME" || cd /
 # such files in ssh_config.d, so git could not reach any server.
 # The last two are open to everybody and would be shared with other sites.
 for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel /run/lock /var/lib/php/sessions \
-	/run/ssh-unix-local /run/systemd/userdb /run/systemd/machine /run/systemd/oom; do
+	/home /root /run/user /run/ssh-unix-local /run/systemd/userdb /run/systemd/machine /run/systemd/oom; do
 	[ ! -d "$dir" ] || set -- "$@" --tmpfs "$dir"
 done
 # Services of systemd that answer everybody, see sandbox.tmpl.
@@ -66,6 +66,13 @@ log=/var/log/simple-panel/sites/${HOME##*/}
 set -- "$@" --tmpfs /var/www --bind "$HOME" "$HOME" --remount-ro /var/www \
 	--tmpfs /var/log/simple-panel --bind-try "$log" "$log" --remount-ro /var/log/simple-panel
 set -- "$@" --ro-bind-try "$bin" "$bin" --remount-ro /etc/simple-panel
+
+# What system calls may do, see filter.go.
+{ command exec 5</etc/simple-panel/ssh/filter; } 2>/dev/null || {
+	echo "The rules for SSH sessions are missing on this server." >&2
+	exit 1
+}
+set -- "$@" --seccomp 5
 
 # Ctrl-C is for the command and not for bubblewrap, with which it would end at
 # once.

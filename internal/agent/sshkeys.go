@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -84,7 +85,12 @@ func sshKeysPath(user string) string { return filepath.Join(sshKeyDir, user) }
 // sshServerFiles are the same for all sites. The one that refers to another comes
 // last.
 func sshServerFiles() []file {
+	filter, err := callFilter(runtime.GOARCH)
+	if err != nil {
+		panic(err) // the package is only built for machines that it knows
+	}
 	return []file{
+		{path: sshFilter, data: filter, mode: 0o644},
 		{path: sshSession, data: sshSessionData, mode: 0o755},
 		{path: sshProfile, data: sshProfileData, mode: 0o644},
 		{path: sshDropIn, data: sshDropInData, mode: 0o644},

@@ -33,7 +33,8 @@ SocketBindDeny=1-65535
 IPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254/128
 OOMScoreAdjust=500
 # Each connection takes one, so no process can hold all ports that the kernel gives away by
-# itself. ssh-session.sh has the same number.
+# itself. Several together can, and then nothing on the server can connect to anything until they
+# end, as with a disk that a site has filled. ssh-session.sh has the same number.
 LimitNOFILE=1024:16384
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -71,3 +72,9 @@ InaccessiblePaths=-/run/systemd/io.systemd.MountFileSystem -/run/systemd/io.syst
 InaccessiblePaths=-/run/systemd/io.systemd.PCRExtend -/run/systemd/io.systemd.PCRLock
 InaccessiblePaths=-/run/systemd/io.systemd.sysext -/run/systemd/netif/io.systemd.Network
 RestrictSUIDSGID=yes
+# Most ways to become root through a mistake in the kernel begin with a user namespace or an unusual
+# kind of socket. An interface of 32 bits would get around one of the rules about ports. For SSH
+# sessions see filter.go.
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native

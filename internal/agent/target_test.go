@@ -281,3 +281,28 @@ func TestReservationsDoNotOverwriteEachOther(t *testing.T) {
 		}
 	}
 }
+
+// A site can collect ports until it has one of these while its server is being started again.
+func TestPortsOfTheServerAreReserved(t *testing.T) {
+	s := newFirewall(t)
+	s.write(portRange, "32768\t60999\n")
+	s.write(reservedPorts, "\n")
+	s.sshPorts = "listenaddress 0.0.0.0:22\nlistenaddress 0.0.0.0:50022\n"
+	s.rules = append(s.rules, "allow 51820/udp comment 'simple-panel rule: VPN'", "allow 45000/tcp comment 'mine'")
+	for range 2 {
+		if err := s.reserveOwn(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := s.read(reservedPorts); got != "50022,51820\n" {
+			t.Errorf("reserved %q", got)
+		}
+	}
+	// A busy server, whose owner has widened the range.
+	s.write(portRange, "1024\t65535\n")
+	if err := s.reserveOwn(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.read(reservedPorts); !reserves(got, 3306) || !reserves(got, 8443) || reserves(got, 443) {
+		t.Errorf("reserved %q", got)
+	}
+}
