@@ -200,9 +200,13 @@ func newer(ctx context.Context, r sysrun.Runner, root string, changed func(path 
 	if err != nil {
 		return false, err
 	}
-	since, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(res.Stdout), "@"), 10, 64)
-	if err != nil {
+	answer := strings.TrimSpace(res.Stdout)
+	if answer == "" {
 		return false, nil // it has never run
+	}
+	since, err := strconv.ParseInt(strings.TrimPrefix(answer, "@"), 10, 64)
+	if err != nil {
+		return false, fmt.Errorf("systemd does not say since when the SSH server runs: %q", answer)
 	}
 	for _, path := range append(append(paths, DropInDir), dirs...) {
 		found, err := changed(filepath.Join(root, path), since)

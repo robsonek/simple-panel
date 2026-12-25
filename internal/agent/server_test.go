@@ -40,6 +40,9 @@ func TestServerStatusNamesExceptions(t *testing.T) {
 	s := newServer(t)
 	socket := "ActiveState=inactive\nListen=\n"
 	s.Handle = func(c sysruntest.Call) (sysrun.Result, error) {
+		if slices.Contains(c.Args, "--property=StateChangeTimestamp") {
+			return sysrun.Result{Stdout: "\n"}, nil // it has never run
+		}
 		if c.Path == systemctl {
 			return sysrun.Result{Stdout: socket}, nil
 		}
