@@ -35,7 +35,7 @@ What has to survive a deployment, such as the settings and the uploads, is in `s
    git ls-remote git@github.com:you/shop.git
    ```
 
-4. **The settings of the project.** Put them into `shared` before the first deployment. For Laravel that is the file `.env`. Otherwise Deployer takes `.env.example`, which has the debug mode on, and every error shows visitors parts of your code and settings:
+4. **The settings of the project.** Put them into `shared` before the first deployment. For another project than Laravel, see [below](#for-another-project). For Laravel, that is the file `.env`. Without it, Deployer takes `.env.example`, which has the debug mode on, and every error shows visitors parts of your code and settings:
 
    ```sh
    mkdir -p shared
@@ -83,7 +83,7 @@ What is uploaded between the third line and the first deployment is only in `pre
 
 2. Put the file `deploy.php` next to `composer.json`. Take [the example](#a-complete-example-for-laravel), and change four things in it: the address of the repository, the server, the user and the path. The server and the user are in the command on the tab **SSH**: the user is before the `@`, and the server behind it.
 
-3. The server has no Node.js. So the example builds the files for the browser on your computer, and uploads them. That needs `npm` and `rsync` there, and the file `package-lock.json` in the project, which `npm install` makes. If the project has no such files for the browser, remove the task `build` and the line with `after` below it.
+3. The server has no Node.js, so the example builds the files for the browser on your computer, and uploads them. That needs `npm` and `rsync` there, and the file `package-lock.json` in the project, which `npm install` makes. If the project has no such files for the browser, remove the task `build` and the line with `after` below it.
 
 4. Commit all of this, and push it.
 

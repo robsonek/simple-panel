@@ -26,7 +26,7 @@ make vm-dev                                     # the panel in a VM, for a brows
 make vm-dev-stop
 ```
 
-`test/vm/run.sh` decides from the name of a test what its VM gets (`needs_packages`, `needs_repos`, `needs_pebble`, `needs_s3`), so names such as `*Package*`, `*TLS*` and `*Backup*` have an effect. A clone is deleted when its test passes and kept when it fails. Tests named `*InstallFrom*` and `scripts/build-repo.sh` also need Docker and gpg.
+`test/vm/run.sh` decides from the name of a test what its VM gets (`needs_packages`, `needs_released`, `needs_repos`, `needs_pebble`, `needs_s3`), so names such as `*Package*`, `*TLS*` and `*Backup*` have an effect. A clone is deleted when its test passes and kept when it fails. Tests named `*UpgradeFrom*` begin with the package of a release, which is built from its tag. Tests named `*InstallFrom*` and `scripts/build-repo.sh` also need Docker and gpg.
 
 `make docs` builds the documentation as a static site into `dist/docs`. `docs/releasing.md` describes releases (`scripts/release.sh`) and how this site is published.
 
@@ -82,7 +82,7 @@ Each site has a system user, `/var/www/<domain>`, a virtual host, and for PHP an
 - `docs/files.go` embeds the pages, and `internal/docs` has the navigation and makes HTML of them. A new page belongs into both; what is only for developers belongs into `forDevelopers` in its test.
 - Links are written as GitHub follows them (`backups.md#restoring-a-site`), and a wrong one, HTML and images are errors that the tests find. A heading that is renamed changes its anchor: the links of the panel are in `help` in `internal/web/docs.go`, and a new page of the panel needs an entry there.
 - The names of tabs, buttons and fields are bold in the pages and written as in the panel. `TestBoldNamesAreThoseOfThePanel` finds one that has changed. Bold text that is no name ends with a punctuation mark.
-- The VM tests run commands from `backups.md`, `recovery.md` and `php-without-sury.md` as they stand there.
+- The VM tests run commands from `backups.md`, `recovery.md`, `php-without-sury.md`, `laravel.md` and `deployment.md` as they stand there, also the `deploy.php` of the last one, with a real Laravel and Deployer.
 - Write for the owner of a server who is no administrator: first what to do, then why, and only what the present version can do.
 
 ## Conventions
