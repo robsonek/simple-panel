@@ -518,10 +518,25 @@ func TestStateOnTheServer(t *testing.T) {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.body)
 		}
 		wantText(t, name, res, tt.want)
+		if strings.Contains(res.text(), "is lost") {
+			t.Errorf("%s: warns of a loss that there is not: %s", name, res.text())
+		}
 		if got := strings.Contains(res.text(), again); got != tt.repair {
 			t.Errorf("%s: offers to repair: %v", name, got)
 		}
 	}
+}
+
+// Whoever has changed a file by hand has to know that the button takes that back, and where it
+// would stay.
+func TestTheButtonSaysThatItReplacesWhatWasChanged(t *testing.T) {
+	p := sitesPanel(t)
+	site := p.activeSite("a.example")
+	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) {
+		return api.SiteState{Exists: true, Drift: []string{"/etc/x.conf was changed"}, ByHand: []string{"/etc/x.conf"}}, nil
+	})
+	wantText(t, "overview", p.get(sitePath(site)+"/server"), "Apply the settings again", "changed by hand is lost", "/etc/nginx/simple-panel.d/a.example/*.conf")
+	wantText(t, "forms", p.get(sitePath(site)+"/changed-by-hand"), "/etc/nginx/simple-panel.d/a.example/*.conf")
 }
 
 func TestFormsNameWhatTheyReplace(t *testing.T) {

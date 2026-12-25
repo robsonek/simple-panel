@@ -58,9 +58,7 @@ const (
 	nginxLogDir = logDir + "/nginx"
 	siteLogDir  = api.SiteLogDir
 
-	// customDir has a directory per domain with nginx directives that only root
-	// can add. The panel never writes there.
-	customDir = "/etc/nginx/simple-panel.d"
+	customDir = api.OwnNginxDir
 
 	// crontabDir belongs to the cron daemon.
 	crontabDir = "/etc/cron.d"

@@ -61,6 +61,10 @@ const MaxSiteDomain = 255 - len("sp-.conf.new")
 const (
 	WebDir     = "/var/www"
 	SiteLogDir = "/var/log/simple-panel/sites"
+
+	// OwnNginxDir has a directory per domain with nginx directives that only root can add. The
+	// panel never writes there.
+	OwnNginxDir = "/etc/nginx/simple-panel.d"
 )
 
 // MaxAliases is how many aliases a site can have.

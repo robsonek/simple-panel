@@ -472,7 +472,7 @@ func TestAFileThatSomebodyHasChangedIsWrittenAgain(t *testing.T) {
 	}
 	p.files.Changed = []api.ChangedFile{{Path: "/etc/x.conf", Hash: "1"}, {Path: "/etc/y.conf", Hash: "2"}}
 	page := p.get("/server")
-	wantText(t, "server", page, "/etc/x.conf", "/etc/y.conf", "Write again")
+	wantText(t, "server", page, "/etc/x.conf", "/etc/y.conf", "Write again", "/etc/nginx/simple-panel.d/DOMAIN/*.conf")
 	jobs := p.jobs()
 	question := p.panel.change(page, "/server/files/repair", "path", "/etc/y.conf", "hash", "2")
 	wantText(t, "question", question, "/etc/y.conf", "is lost")

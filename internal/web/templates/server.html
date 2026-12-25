@@ -164,7 +164,7 @@
   <div class="card-body">
     <h2 id="files-title">Files of the panel</h2>
     {{with index $view.About "files-title"}}<div>{{template "warnings" .}}</div>{{end}}
-    <p>After an update, the panel writes its files on the server again, but never one that somebody has changed. Those of a site are not in this list: the page of the site shows them, and applying the site writes them again.</p>
+    <p>After an update, the panel writes its files on the server again, but never one that somebody has changed. Those of a site are not in this list: the page of the site shows them, and applying the site writes them again. nginx directives of your own for a site belong in <code>{{ownNginxDir}}/DOMAIN/*.conf</code>, a directory that you create as root: the panel includes these files and never changes them.</p>
     {{with .Changed -}}
     <ul class="entries">
       {{range . -}}

@@ -66,6 +66,18 @@ Most things happen in the browser. New accounts, the password in front of the pa
 | `sudo simple-panel site delete DOMAIN` | deletes a site |
 | `sudo simple-panel backup ...` | `setup`, `run`, `list`, `restore` and `retention`, see [Backups](docs/backups.md) |
 
+### Settings of your own
+
+nginx directives of your own for a site belong in `/etc/nginx/simple-panel.d/DOMAIN/*.conf`. The directory does not exist until you make it. The panel includes these files in the site and never changes them:
+
+```sh
+sudo mkdir -p /etc/nginx/simple-panel.d/example.com
+sudo nano /etc/nginx/simple-panel.d/example.com/own.conf
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Do not change the files that the panel writes itself, such as those in `/etc/simple-panel/nginx`. An update of the panel leaves such a change alone, and the panel shows it to you. But whatever you save for the site in the panel writes its files again, and then your change is lost.
+
 ## Security
 
 The panel is made to be reached from the internet, without a VPN.

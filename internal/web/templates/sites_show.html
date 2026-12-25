@@ -63,6 +63,12 @@
 {{- end}}
 {{range .Warnings}}<div class="alert alert-warning message" role="status">{{.}}</div>
 {{end -}}
+{{if .ByHand -}}
+<div class="alert alert-warning message" role="status">
+  <p class="mb-0">Applying the settings again writes these files as the panel makes them. What somebody has changed by hand is lost, and no copy of it is kept.</p>
+  {{template "own-directives" .Repair.Spec.Domain}}
+</div>
+{{- end}}
 {{with .Repair -}}
 <form class="message" method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">Apply the settings again</button></form>
 {{- end}}

@@ -454,6 +454,7 @@ type serverState struct {
 	Drift        []string
 	Warnings     []string    // see api.SiteState
 	Repair       *store.Site // to apply again, nil if that would not help
+	ByHand       bool        // Repair replaces what somebody has changed
 }
 
 // siteOnServer asks the agent about a site. The overview loads it separately,
@@ -491,6 +492,7 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 	if !settled {
 		view.Repair = nil // the header says what to do
 	}
+	view.ByHand = view.Repair != nil && len(state.ByHand) > 0
 	if view.Warnings = state.Warnings; len(view.Warnings) > 0 && view.Class == "status-green" {
 		view.Label, view.Class = view.Label+", with a warning", "status-orange"
 	}
@@ -498,6 +500,7 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 }
 
 type changedFiles struct {
+	Domain  ident.Domain
 	Files   []string
 	Problem string // why they are not known
 }
@@ -510,7 +513,7 @@ func (s *server) changedByHand(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	state, err := callAgent[api.SiteState](r.Context(), s, api.OpSiteStatus, api.SiteRef{Domain: site.Spec.Domain})
-	view := changedFiles{Files: state.ByHand}
+	view := changedFiles{Domain: site.Spec.Domain, Files: state.ByHand}
 	if err != nil {
 		view.Problem = agentProblem(err)
 	}

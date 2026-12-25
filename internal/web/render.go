@@ -64,6 +64,7 @@ func loadPages(static *staticFiles) pages {
 		"status":         statusOf,
 		"siteStatus":     siteStatusOf,
 		"siteKinds":      func() []siteKind { return siteKinds },
+		"ownNginxDir":    func() string { return api.OwnNginxDir },
 		"siteTabs":       func() any { return siteTabs },
 		"kindOf":         kindOf,
 		"datetime":       func(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") },
