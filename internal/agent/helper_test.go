@@ -126,6 +126,8 @@ type server struct {
 	before func(line string)
 	// pids are the main processes of units.
 	pids map[string]int
+	// loaded is the pool that the PHP of each site has read, by the unit.
+	loaded map[string]string
 	// dpkg is what dpkg-query prints: "STATUS PACKAGE" lines.
 	dpkg string
 	// modules are the extensions that PHP says it has loaded.
@@ -166,7 +168,7 @@ func newServer(t *testing.T) *server {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 
-	s := &server{Fake: &sysruntest.Fake{}, t: t, failing: new(sync.Mutex), running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, notInTree: map[string]bool{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, held: map[string]bool{}, shells: map[string]string{}}
+	s := &server{Fake: &sysruntest.Fake{}, t: t, failing: new(sync.Mutex), running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, notInTree: map[string]bool{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, loaded: map[string]string{}, held: map[string]bool{}, shells: map[string]string{}}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
 	s.guard = func() error { return nil }
@@ -481,6 +483,18 @@ func (s *server) known(units []string) (all []string) {
 	return all
 }
 
+// readPool has the PHP of a site read its pool, if that is what the unit is.
+func (s *server) readPool(unit string) {
+	name, ok := strings.CutSuffix(unit, ".service")
+	user, isPHP := strings.CutPrefix(name, fpmUnit(""))
+	if !ok || !isPHP {
+		return
+	}
+	if data, err := os.ReadFile(s.at(poolPath(user))); err == nil { // some tests have a unit without its files
+		s.loaded[unit] = string(data)
+	}
+}
+
 func (s *server) systemctlCall(args []string) sysrun.Result {
 	args = append(args[:1:1], s.known(args[1:])...)
 	units := args[1:]
@@ -492,6 +506,9 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 			if name, ok := strings.CutSuffix(unit, ".service"); ok {
 				s.running[name+".socket"] = true
 			}
+			s.readPool(unit)
+		case "reload":
+			s.readPool(unit)
 		case "stop":
 			// A run that is stopped before it could record that has failed, and systemd goes on
 			// listing it, as every unit that has failed.
