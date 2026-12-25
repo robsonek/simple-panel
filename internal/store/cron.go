@@ -62,8 +62,8 @@ func (s *Store) AddCronJob(ctx context.Context, siteID, version int64, job api.C
 			return err
 		}
 		res, err := tx.ExecContext(ctx,
-			"INSERT INTO cron_jobs (id, site_id, schedule, command, enabled, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-			id, siteID, job.Schedule.String(), job.Command, job.Enabled, millis(now))
+			"INSERT INTO cron_jobs (id, site_id, schedule, command, enabled, overlap, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			id, siteID, job.Schedule.String(), job.Command, job.Enabled, job.Overlap, millis(now))
 		if err != nil {
 			return err
 		}
@@ -86,8 +86,8 @@ func nextCronID(ctx context.Context, tx *sql.Tx, now time.Time) (id int64, err e
 // returns the job that applies the change. See AddCronJob.
 func (s *Store) UpdateCronJob(ctx context.Context, siteID, version int64, job api.CronJob, title string, actorID int64, now time.Time) (int64, error) {
 	return s.changeCron(ctx, siteID, version, nil, title, actorID, now, func(tx *sql.Tx) error {
-		return oneRow(tx.ExecContext(ctx, "UPDATE cron_jobs SET schedule = ?, command = ?, enabled = ? WHERE id = ? AND site_id = ?",
-			job.Schedule.String(), job.Command, job.Enabled, job.ID, siteID))
+		return oneRow(tx.ExecContext(ctx, "UPDATE cron_jobs SET schedule = ?, command = ?, enabled = ?, overlap = ? WHERE id = ? AND site_id = ?",
+			job.Schedule.String(), job.Command, job.Enabled, job.Overlap, job.ID, siteID))
 	})
 }
 
@@ -121,7 +121,7 @@ func (s *Store) changeCron(ctx context.Context, siteID, version int64, remove []
 }
 
 func cronJobs(ctx context.Context, tx *sql.Tx, siteID int64) ([]api.CronJob, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT id, schedule, command, enabled FROM cron_jobs WHERE site_id = ? ORDER BY id", siteID)
+	rows, err := tx.QueryContext(ctx, "SELECT id, schedule, command, enabled, overlap FROM cron_jobs WHERE site_id = ? ORDER BY id", siteID)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +130,7 @@ func cronJobs(ctx context.Context, tx *sql.Tx, siteID int64) ([]api.CronJob, err
 	for rows.Next() {
 		var job api.CronJob
 		var schedule string
-		if err := rows.Scan(&job.ID, &schedule, &job.Command, &job.Enabled); err != nil {
+		if err := rows.Scan(&job.ID, &schedule, &job.Command, &job.Enabled, &job.Overlap); err != nil {
 			return nil, err
 		}
 		if job.Schedule, err = ident.ParseCronExpr(schedule); err != nil {

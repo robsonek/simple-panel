@@ -5,6 +5,8 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"iter"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -414,6 +416,22 @@ func (s *server) fsop(c sysruntest.Call) (sysrun.Result, error) {
 			s.t.Error(err)
 		}
 		return sysrun.Result{Stdout: string(data[max(0, len(data)-limit):])}, nil
+	case "read-tails":
+		var out strings.Builder
+		limit, err := strconv.Atoi(c.Args[4])
+		if err != nil {
+			s.t.Error(err)
+		}
+		for _, name := range c.Args[5:] {
+			data, err := os.ReadFile(filepath.Join(path, name))
+			if err != nil {
+				out.WriteString("-\n")
+				continue
+			}
+			data = data[max(0, len(data)-limit):]
+			fmt.Fprintf(&out, "%d\n%s", len(data), data)
+		}
+		return sysrun.Result{Stdout: out.String()}, nil
 	case "is-empty":
 		files, _ := filepath.Glob(filepath.Join(path, "[^.]*"))
 		return sysrun.Result{Stdout: map[bool]string{true: "yes\n", false: "no\n"}[len(files) == 0]}, nil
@@ -439,7 +457,32 @@ func (s *server) dropLine(path, name string) {
 
 func name(units []string) string { return units[len(units)-1] }
 
+// known returns units with those in the place of a pattern that systemd has in its memory, because
+// they run or have failed.
+func (s *server) known(units []string) (all []string) {
+	for _, unit := range units {
+		if !strings.Contains(unit, "*") {
+			all = append(all, unit)
+			continue
+		}
+		var found []string
+		for _, names := range []iter.Seq[string]{maps.Keys(s.running), maps.Keys(s.states), maps.Keys(s.shown)} {
+			for name := range names {
+				if ok, err := filepath.Match(unit, name); err != nil {
+					s.t.Error(err)
+				} else if ok && !slices.Contains(found, name) && (s.running[name] || s.states[name] != "" || s.shown[name] != "") {
+					found = append(found, name)
+				}
+			}
+		}
+		slices.Sort(found)
+		all = append(all, found...)
+	}
+	return all
+}
+
 func (s *server) systemctlCall(args []string) sysrun.Result {
+	args = append(args[:1:1], s.known(args[1:])...)
 	units := args[1:]
 	for _, unit := range units {
 		switch args[0] {
@@ -452,6 +495,10 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 		case "stop":
 			delete(s.states, unit)
 			delete(s.running, unit)
+		case "reset-failed":
+			if strings.HasPrefix(unit, "sp-cron-") && strings.HasPrefix(s.states[unit], "failed") { // tests of others set states that stay
+				delete(s.states, unit)
+			}
 		case "enable":
 			s.enabled[unit] = true
 		case "disable":

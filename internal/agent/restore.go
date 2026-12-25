@@ -1082,7 +1082,11 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 	if err := a.remove(cronTablePath(user)); err != nil {
 		return err
 	}
-	ids, err := a.cronIDs(unitDir, "sp-cron-"+user+"-", ".service")
+	jobs, err := a.jobUnits(user)
+	if err != nil {
+		return err
+	}
+	runs, err := a.settledRuns(ctx, user, jobs)
 	if err != nil {
 		return err
 	}
@@ -1094,13 +1098,14 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 			units = append(units, unit)
 		}
 	}
-	for _, id := range ids {
-		units = append(units, cronUnit(user, id))
-	}
+	units = append(units, runs...)
 	if len(units) > 0 {
 		if err := a.stopUnits(ctx, units...); err != nil {
 			return err
 		}
+	}
+	for _, job := range jobs {
+		a.forgetStopped(ctx, user, job)
 	}
 	if err := a.endSSHSessions(ctx, user, uid); err != nil {
 		slog.Warn("the SSH sessions of a site did not end", "user", user, "error", err)

@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	cronRunUsage = "usage: simple-panel cron-run ID"
+	cronRunUsage = "usage: simple-panel cron-run ID [SLOT]"
 
 	// cronStopGrace is how long the command has to end after systemd has asked
 	// the unit to stop. It is less than TimeoutStopSec of the unit, so that the
@@ -44,8 +44,9 @@ type cronEnv struct {
 	configDir, binDir string // api.CronDir and api.SiteBinDir
 }
 
-// cronRunCommand is "simple-panel cron-run ID", which the unit of a job starts
-// as the user of the site. uid is that of the process.
+// cronRunCommand is "simple-panel cron-run ID [SLOT]", which the unit of a job starts
+// as the user of the site. SLOT is the instance of the unit if the job may overlap. uid is that of
+// the process.
 func cronRunCommand(uid int, args []string, stderr io.Writer) int {
 	fail := func(code int, message any) int {
 		fmt.Fprintf(stderr, "cron-run: %v\n", message)
@@ -54,12 +55,18 @@ func cronRunCommand(uid int, args []string, stderr io.Writer) int {
 	if uid == 0 {
 		return fail(1, "refusing to run as root")
 	}
-	if len(args) != 1 {
+	if len(args) != 1 && len(args) != 2 {
 		return fail(2, cronRunUsage)
 	}
 	id, err := strconv.ParseInt(args[0], 10, 64)
 	if err != nil || id <= 0 {
 		return fail(2, cronRunUsage)
+	}
+	slot := 0
+	if len(args) == 2 {
+		if slot, err = strconv.Atoi(args[1]); err != nil || slot < 1 || slot > api.MaxCronOverlap {
+			return fail(2, cronRunUsage)
+		}
 	}
 	u, err := user.LookupId(strconv.Itoa(uid))
 	if err != nil {
@@ -80,17 +87,17 @@ func cronRunCommand(uid int, args []string, stderr io.Writer) int {
 		time.AfterFunc(cronStopGrace, cancel)
 	}()
 	e := cronEnv{user: u.Username, home: u.HomeDir, configDir: api.CronDir, binDir: api.SiteBinDir}
-	if err := e.run(ctx, id); err != nil {
+	if err := e.run(ctx, id, slot); err != nil {
 		return fail(1, err)
 	}
 	return 0
 }
 
 // run runs the job and records the result and the end of the output in the
-// directory of the site. A job runs even if that cannot be done; the error then
+// directory of the site, in the files of slot: see api.CronRunFile. A job runs even if that cannot be done; the error then
 // makes the unit fail. It is nil once the result of the command is recorded,
 // whatever it is.
-func (e cronEnv) run(ctx context.Context, id int64) error {
+func (e cronEnv) run(ctx context.Context, id int64, slot int) error {
 	dir, dirErr := e.resultDir()
 	if dir != nil {
 		defer dir.Close()
@@ -104,10 +111,10 @@ func (e cronEnv) run(ctx context.Context, id int64) error {
 		data, truncated := out.end()
 		record.Truncated = truncated
 		// Each of the two is of use without the other.
-		logErr := sysrun.WriteIn(dir, filepath.Base(api.CronLogFile(id)), data, 0o600, -1, -1)
+		logErr := sysrun.WriteIn(dir, filepath.Base(api.CronLogFile(id, slot)), data, 0o600, -1, -1)
 		encoded, err := json.Marshal(record)
 		if err == nil {
-			err = sysrun.WriteIn(dir, filepath.Base(api.CronRunFile(id)), encoded, 0o600, -1, -1)
+			err = sysrun.WriteIn(dir, filepath.Base(api.CronRunFile(id, slot)), encoded, 0o600, -1, -1)
 		}
 		return errors.Join(logErr, err)
 	}
