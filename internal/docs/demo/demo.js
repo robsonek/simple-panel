@@ -3,7 +3,7 @@
 (() => {
 	"use strict";
 
-	// For a frame that shows the demo as a picture of the panel: index.html?embed has no line at the top.
+	// For a frame that shows the demo as a picture of the panel: index.html?embed has no line about the demo.
 	if (new URLSearchParams(location.search).has("embed")) {
 		document.documentElement.dataset.embed = "on";
 	}

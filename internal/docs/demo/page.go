@@ -200,9 +200,9 @@ func addFrame(doc *html.Node, hidden bool) error {
 	head := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.Head })
 	body := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.Body })
 	style := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.Script })
-	header := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.Header })
-	if style == nil || header == nil {
-		return errors.New("the page has no script or no header")
+	main := find(doc, func(n *html.Node) bool { return n.DataAtom == atom.Main })
+	if style == nil || main == nil {
+		return errors.New("the page has no script or no content")
 	}
 	meta := `<meta http-equiv="Content-Security-Policy" content="` + contentPolicy + `">`
 	if hidden {
@@ -212,7 +212,7 @@ func addFrame(doc *html.Node, hidden bool) error {
 		// The policy only counts for what comes after it.
 		insert(head, find(head, func(n *html.Node) bool { return n.DataAtom == atom.Title }), meta),
 		insert(head, style, `<link rel="stylesheet" href="demo.css"><script src="demo.js"></script>`),
-		insert(body, header, bannerHTML+"\n"),
+		insert(body, main, bannerHTML+"\n"), // below the header
 		insert(body, nil, messageHTML+"\n"),
 	)
 }
