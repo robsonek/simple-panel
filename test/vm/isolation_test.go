@@ -53,6 +53,14 @@ def namespace(flag):
     if libc.unshare(int(flag, 16)) < 0:
         raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
 
+def options():
+    # The kernel asks the panel about each of these, and must then use the value as it was given.
+    s = socket.socket()
+    for level, option, value in ((socket.SOL_SOCKET, socket.SO_REUSEADDR, 1), (socket.IPPROTO_TCP, socket.TCP_NODELAY, 1),
+                                 (socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 77), (socket.IPPROTO_IP, socket.IP_TOS, 16)):
+        s.setsockopt(level, option, value)
+        assert s.getsockopt(level, option) == value
+
 def uring():
     if libc.syscall(425, 8, ctypes.create_string_buffer(120)) < 0:
         raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
@@ -112,6 +120,7 @@ func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 		"attach " + strconv.Itoa(helper), "look " + strconv.Itoa(helper),
 	}, []string{
 		"bind 127.0.0.1 0", "bind :: 0 udp",
+		"options",
 		"connect deb.debian.org 80", // also needs the DNS
 		"connect 127.0.0.1 3306 greeting", "unix /run/mysqld/mysqld.sock",
 		"reach /run/systemd/journal/stdout", "family 16 3",

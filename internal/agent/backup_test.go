@@ -636,6 +636,7 @@ func TestNoSpaceLeft(t *testing.T) {
 		before := hosts(r.repos[localAddress])
 
 		// Before it begins.
+		synctest.Wait() // whoever has watched the space of the last backup may still be reading this
 		s.space = func(string) (uint64, uint64, error) { return gigabyte / 2, 100 * gigabyte, nil }
 		err := s.RunBackups(t.Context(), quiet)
 		if err == nil || !strings.Contains(err.Error(), "free") || !strings.Contains(err.Error(), "512.0 MB") {
@@ -648,6 +649,7 @@ func TestNoSpaceLeft(t *testing.T) {
 		// While it runs.
 		var free atomic.Uint64
 		free.Store(50 * gigabyte)
+		synctest.Wait() // whoever has watched the space of the last backup may still be reading this
 		s.space = func(string) (uint64, uint64, error) { return free.Load(), 100 * gigabyte, nil }
 		s.hang = func(line string) bool {
 			if strings.Contains(line, " backup ") && strings.Contains(line, resticProgram) {
@@ -682,6 +684,7 @@ func TestTheDiskIsFullBeforeAnybodyLooks(t *testing.T) {
 		before := hosts(r.repos[localAddress])
 		var free atomic.Uint64
 		free.Store(50 * gigabyte)
+		synctest.Wait() // whoever has watched the space of the last backup may still be reading this
 		s.space = func(string) (uint64, uint64, error) { return free.Load(), 100 * gigabyte, nil }
 		s.before = func(line string) {
 			if strings.Contains(line, " backup ") && strings.Contains(line, resticProgram) {
@@ -1106,6 +1109,7 @@ func TestAnIncompleteSnapshotIsKnownIfTheDiskGetsFull(t *testing.T) {
 			s.now = func() time.Time { return clock }
 			r.now = s.now
 			var full atomic.Bool
+			synctest.Wait() // whoever has watched the space of the last backup may still be reading this
 			s.space = func(string) (uint64, uint64, error) {
 				if full.Load() {
 					return gigabyte / 2, 100 * gigabyte, nil

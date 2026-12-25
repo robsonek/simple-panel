@@ -73,6 +73,11 @@ func portGuard(first, last int32) []bpfInsn {
 // a range of one port, a program that asks for port 0 gets just that one, so the kernel would no
 // longer choose. The option has this level for sockets of IPv6 as well, and io_uring gets here too.
 // Only a program of 32 bits does not, on a kernel of 64: the sandboxes let none run.
+//
+// All other calls of the whole server get here too, and must go on unchanged. That is what an optlen
+// of 0 means: "optlen == 0 from BPF indicates that we should use original userspace data", says
+// __cgroup_bpf_run_filter_setsockopt in kernel/bpf/cgroup.c. Without it, a value that is longer than a
+// page could be refused, because the kernel shows the program only its beginning.
 func rangeGuard(first, last int32) []bpfInsn {
 	const (
 		uidGid = 15 // bpf_get_current_uid_gid
@@ -93,7 +98,7 @@ func rangeGuard(first, last int32) []bpfInsn {
 		{code: 0xb7, regs: 0x00},                              // r0 = 0, which refuses
 		{code: 0x95},                                          // return
 		{code: 0xb7, regs: 0x01},                              // allow: r1 = 0
-		{code: 0x63, regs: 0x16, off: optlen},                 // the kernel is to use the value of the caller, also a long one
+		{code: 0x63, regs: 0x16, off: optlen},                 // optlen = 0: the value of the caller as it is, of any length
 		{code: 0xb7, regs: 0x00, imm: 1},                      // r0 = 1
 		{code: 0x95},                                          // return
 	}
