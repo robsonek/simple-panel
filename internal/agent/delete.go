@@ -344,20 +344,30 @@ func (a *Agent) removeTree(ctx context.Context, path string) error {
 // another file system, but root may also have mounted a directory of the same
 // one in there.
 func (a *Agent) mountsIn(path string) ([]string, error) {
+	all, err := a.mounts()
+	var mounts []string
+	for _, m := range all {
+		if within(m.path, path) {
+			mounts = append(mounts, m.path)
+		}
+	}
+	return mounts, err
+}
+
+// mount is a directory of a file system, root, that is mounted at path.
+type mount struct{ device, root, path string }
+
+func (a *Agent) mounts() ([]mount, error) {
 	data, err := os.ReadFile(a.at("/proc/self/mountinfo"))
 	if err != nil {
 		return nil, err
 	}
 	// Special characters are octal: \040 is a space.
 	unescape := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
-	var mounts []string
+	var mounts []mount
 	for line := range strings.Lines(string(data)) {
-		fields := strings.Fields(line)
-		if len(fields) < 5 {
-			continue
-		}
-		if mount := unescape.Replace(fields[4]); mount == path || strings.HasPrefix(mount, path+"/") {
-			mounts = append(mounts, mount)
+		if fields := strings.Fields(line); len(fields) >= 5 {
+			mounts = append(mounts, mount{fields[2], unescape.Replace(fields[3]), unescape.Replace(fields[4])})
 		}
 	}
 	return mounts, nil

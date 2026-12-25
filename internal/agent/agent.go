@@ -346,8 +346,58 @@ func (a *Agent) checkOwner(path string, mode fs.FileMode, uid, gid int) (string,
 
 // LinkProblem says why there must be no link in the place of a directory of the panel. What the
 // directories above it lead to does not matter, as long as only root can change that.
+//
+// The directory must not be open to the sites under its other name as well, because their sandboxes
+// only hide it here, see otherWay.
 func LinkProblem(path string) string {
-	return path + " is a link, and the panel needs a directory there. To have it on another disk, mount a directory of that disk at " + path + ", with a line in /etc/fstab: /mnt/disk/directory " + path + " none bind 0 0"
+	name := filepath.Base(path)
+	return path + " is a link, and the panel needs a directory there. To have it on another disk, mount that disk at " + path + ". If the disk has other things as well, mount a directory of it, and put that into one that only root can enter, or sites could get to each other through it: " +
+		"sudo mkdir -m 700 /mnt/disk/panel; sudo mkdir /mnt/disk/panel/" + name + "; and a line in /etc/fstab: /mnt/disk/panel/" + name + " " + path + " none bind 0 0"
+}
+
+// otherWay returns another path at which the directories of all sites are, and which a site can
+// enter, or "". That is so if a directory of a disk is mounted at webDir and the disk somewhere else
+// as well.
+func (a *Agent) otherWay() (string, error) {
+	mounts, err := a.mounts()
+	if err != nil {
+		return "", err
+	}
+	var here mount // the last one that webDir is in
+	for _, m := range mounts {
+		if within(webDir, m.path) && len(m.path) >= len(here.path) {
+			here = m
+		}
+	}
+	on := filepath.Join(here.root, strings.TrimPrefix(webDir, here.path)) // that file system
+	for _, m := range mounts {
+		if m.device != here.device || !within(on, m.root) {
+			continue
+		}
+		path := filepath.Join(m.path, strings.TrimPrefix(on, m.root))
+		// The sandboxes hide these as well.
+		if path == webDir || within(path, "/home") || within(path, "/root") || within(path, "/run/user") || !a.openToAll(path) {
+			continue
+		}
+		return path, nil
+	}
+	return "", nil
+}
+
+func within(path, dir string) bool {
+	return dir == "/" || path == dir || strings.HasPrefix(path, dir+"/")
+}
+
+// openToAll reports whether everybody can go through a directory and those above it.
+func (a *Agent) openToAll(path string) bool {
+	for ; ; path = filepath.Dir(path) {
+		if info, err := os.Stat(a.at(path)); err != nil || info.Mode().Perm()&0o001 == 0 {
+			return false
+		}
+		if path == "/" {
+			return true
+		}
+	}
 }
 
 // ensureDir creates a directory with this owner and mode, or gives them to the

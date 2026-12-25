@@ -99,6 +99,61 @@ func TestSSHSessionWithLinks(t *testing.T) {
 }
 
 // The panel works with a link in the place of its directories, but says that it should not be one.
+// Somebody has room for the sites on another disk, where they are under a second path as well. The
+// sandboxes only hide the first one.
+func TestSitesThatAreReachedInAnotherWay(t *testing.T) {
+	const (
+		disk = "22 1 254:1 / / rw - ext4 /dev/vda1 rw\n30 22 254:2 / /mnt/disk rw - ext4 /dev/vdb rw\n"
+		bind = disk + "31 22 254:2 /panel/www /var/www rw - ext4 /dev/vdb rw\n"
+	)
+	for name, tt := range map[string]struct {
+		mounts, closed, want string
+	}{
+		"no disk":                      {"22 1 254:1 / / rw - ext4 /dev/vda1 rw\n", "", ""},
+		"a disk for something else":    {disk, "", ""},
+		"a directory of a disk":        {bind, "", "/mnt/disk/panel/www"},
+		"in a closed directory":        {bind, "/mnt/disk/panel", ""},
+		"the disk is closed":           {bind, "/mnt/disk", ""},
+		"the disk itself":              {"22 1 254:1 / / rw - ext4 /dev/vda1 rw\n31 22 254:2 / /var/www rw - ext4 /dev/vdb rw\n", "", ""},
+		"the disk itself, twice":       {"22 1 254:1 / / rw - ext4 /dev/vda1 rw\n31 22 254:2 / /var/www rw - ext4 /dev/vdb rw\n32 22 254:2 / /srv rw - ext4 /dev/vdb rw\n", "", "/srv"},
+		"below /home, which is hidden": {bind + "33 22 254:2 / /home/disk rw - ext4 /dev/vdb rw\n", "/mnt/disk", ""},
+		"the whole server once more":   {"22 1 254:1 / / rw - ext4 /dev/vda1 rw\n33 22 254:1 / /srv rw - ext4 /dev/vda1 rw\n", "", "/srv/var/www"},
+	} {
+		s := newServer(t)
+		for _, dir := range []string{"/mnt/disk/panel/www", "/srv/var/www", "/home/disk/panel/www"} {
+			if err := os.MkdirAll(s.at(dir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.Chmod(s.root, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if tt.closed != "" {
+			if err := os.Chmod(s.at(tt.closed), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.write("/proc/self/mountinfo", tt.mounts)
+		if got, err := s.otherWay(); err != nil || got != tt.want {
+			t.Errorf("%s: %q, %v, want %q", name, got, err, tt.want)
+		}
+	}
+	s := installed(t)
+	if err := os.MkdirAll(s.at("/srv"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !s.RenewFiles(t.Context()) {
+		t.Fatalf("%+v", s.renewal)
+	}
+	s.write("/proc/self/mountinfo", "31 22 254:2 / /var/www rw - ext4 /dev/vdb rw\n32 22 254:2 / /srv rw - ext4 /dev/vdb rw\n")
+	if err := os.Chmod(s.root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if notes := s.listed().Notes; len(notes) != 1 || !strings.Contains(notes[0], "are also at /srv") {
+		t.Errorf("notes %q", notes)
+	}
+}
+
 func TestALinkInThePlaceOfTheSites(t *testing.T) {
 	s := newServer(t)
 	spec := staticSite(t, "a.test")
@@ -112,7 +167,7 @@ func TestALinkInThePlaceOfTheSites(t *testing.T) {
 	if drift := s.status(spec).Drift; len(drift) != 1 || !strings.Contains(drift[0], webDir+" is a link") {
 		t.Errorf("drift %q", drift)
 	}
-	if err := s.ensureBaseDirs(); err == nil || !strings.Contains(err.Error(), "/etc/fstab") {
+	if err := s.ensureBaseDirs(); err == nil || !strings.Contains(err.Error(), "/etc/fstab: /mnt/disk/panel/www /var/www none bind 0 0") || !strings.Contains(err.Error(), "mkdir -m 700 /mnt/disk/panel;") {
 		t.Errorf("the directories: %v", err)
 	}
 }
