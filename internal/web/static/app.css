@@ -854,6 +854,9 @@ fieldset + fieldset:not([hidden]) {
 
 	pre {
 		margin-bottom: 1rem;
+		border: 1px solid var(--tblr-border-color);
+		background: var(--tblr-bg-surface-secondary);
+		color: var(--tblr-body-color);
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}

@@ -34,7 +34,7 @@ The panel can do that only once the server has run for 15 minutes, so that there
 
 Updates are installed by themselves every day, also those of the panel. You do not have to do anything.
 
-Under **Pending updates**, the page **Server** shows what waits, and **Install now** does not wait for the night. Your own changes to configuration files stay.
+Under **Pending updates**, the page **Server** shows what waits, and **Install now** installs it at once. Your own changes to configuration files stay.
 
 If you want to choose the moment, for example because an update of MariaDB stops the databases for some seconds, choose **Turn off automatic updates** beside this source under **Automatic updates**. Its security updates wait then as well, until you install them on this page. Those of Debian itself cannot be turned off in the panel.
 

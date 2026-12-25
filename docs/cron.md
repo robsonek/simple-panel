@@ -39,7 +39,8 @@ The list shows how the last run has ended and when the next one is. **Output** h
 
 - **Stop** ends a run that is going on. It is only there while the job runs.
 - **Disable** keeps the job, but its schedule does not start it any more.
-- **Edit** and **Delete** do not stop a run that is going on.
+- **Edit** does not stop a run that is going on.
+- **Delete** stops it, and removes the job.
 
 If the site is disabled, its jobs do not run. A site can have 50 jobs.
 

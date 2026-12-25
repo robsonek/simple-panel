@@ -24,7 +24,7 @@ It asks for the domain of the panel, an e-mail address for Let's Encrypt and you
 
 **If it is interrupted, run the same command again.** It goes on and repairs what is missing.
 
-If it refuses the server, it has not changed it. The message has every reason, and says what to do about it.
+If the setup refuses the server, the message has every reason, and says what to do about it. Only the package of the panel is on the server then.
 
 ## What to save at the end
 
