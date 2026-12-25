@@ -7,10 +7,12 @@ simple-panel is a hosting control panel for Debian 13 only: isolated PHP sites b
 ## Commands
 
 ```sh
-make check                                      # all that CI runs but "make race": gofmt, vet, tests, govulncheck, shellcheck, vendored frontend files
+make check                                      # all that CI runs but "make race": gofmt, vet, golangci-lint, tests, govulncheck, shellcheck, vendored frontend files
 go test ./internal/agent -run 'TestName$'       # one unit test
 go test ./internal/agent -run 'TestName$' -update   # rewrite golden files (internal/agent and internal/setup only)
 GOOS=linux go vet -tags vm ./...                # the VM tests only build for Linux
+make lint                                       # golangci-lint alone, for both systems; .golangci.yml says why each linter is there
+make random SEEDS=500                           # many other seeds of the TestRandom tests, which compare walks through sites, backups and certificates with a model
 make deb ARCH=amd64                             # dist/simple-panel_<version>_<arch>.deb
 ```
 
@@ -59,6 +61,7 @@ Each site has a system user, `/var/www/<domain>`, a virtual host, and for PHP an
 - The error of an operation reaches the panel only as an `*rpc.Error`. The details of any other error stay in the log and must not contain secrets. Secrets never go into arguments, job messages or world-readable files.
 - The records of the agent (`databases.json`, `accounts.json`, those of cron jobs) are written before what they describe is created or changed, and removed after it is gone, so an interrupted step is always known. A database has an ID for each creation and counts its passwords, so a request about an earlier one is refused.
 - `simple-panel setup` can run again at any time, and every step then repairs what is broken, leaves what the owner has changed on purpose, and names it: see `Setup.Run`. A new service needs all of that, and a look in `result`.
+- An error never means that nothing is wrong: what cannot be found out is returned, or said as unknown. The linters look for this and allow no finding. One that is right as it is gets a rule in `.golangci.yml` for its whole kind, `_ = f() // why`, or `//nolint:LINTER // why`; the limit for the complexity of a function there only goes down.
 - Never edit a migration in `internal/store/migrations` that a database may have applied; add the next number.
 - Destructive actions in the panel, and whatever gives lasting access or stops protection, need a fresh authentication code (`destructive(...)` in `internal/web/server.go`), and the job names exactly the thing that was confirmed. `TestWhichRoutesNeedACode` lists every POST route.
 - A setting of apt in a file of the owner counts more than one of the panel: name it on the page of the server, do not change it. The security updates of Debian cannot be turned off in the panel.
