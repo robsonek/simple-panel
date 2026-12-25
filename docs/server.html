@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Server and updates · simple-panel</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header>
+  <a class="brand" href="index.html"><img src="icon.svg" alt="" width="24" height="24">simple-panel</a>
+  <a class="jump" href="#pages">All pages</a>
+  <a class="source" href="https://github.com/robsonek/simple-panel">Source code</a>
+</header>
+<div class="columns">
+<main id="main">
+<h1 id="server-and-updates">Server and updates</h1>
+<p>The server looks after itself for the most part. What needs you is on the <strong>Dashboard</strong>, with a link to the place where you solve it.</p>
+<h2 id="the-dashboard">The dashboard <a class="anchor" href="#the-dashboard" aria-label="Link to: The dashboard">#</a></h2>
+<p>If something is wrong, the <strong>Dashboard</strong> has it at the top, and it goes away once it is solved. &quot;Everything that the panel checks is in order&quot; means that nothing needs you. Below that are the load, the memory and the disk of the server, the last backup, pending updates and the last jobs.</p>
+<p>Look at it once a week, for example. The panel sends no messages.</p>
+<h2 id="jobs">Jobs <a class="anchor" href="#jobs" aria-label="Link to: Jobs">#</a></h2>
+<p>Every change of the server runs as a job. After you have saved something, the page of its job shows the progress and the result. You can leave this page: the job goes on. The page <strong>Jobs</strong> lists the last ones.</p>
+<ul>
+<li><strong>Failed:</strong> the message says why. Most changes are taken back then, and you can try again once the reason is gone.</li>
+<li><strong>Interrupted:</strong> the panel was restarted meanwhile. Look at the result before you start the job again.</li>
+<li><strong>A job waits:</strong> another one has to end first, and the page says which.</li>
+</ul>
+<h2 id="restarting-services">Restarting services <a class="anchor" href="#restarting-services" aria-label="Link to: Restarting services">#</a></h2>
+<p>The page <strong>Server</strong> lists the web server, the database, the PHP of each site and others under <strong>Services</strong>. <strong>Restart</strong> first tests whether the service can start again with its present files. For one that has stopped, the button is <strong>Start</strong>.</p>
+<p>A restart of nginx interrupts all sites and the panel for a moment. A restart of MariaDB takes the databases away for some seconds.</p>
+<p>SSH and the firewall are not in the list, because a mistake with them would lock you out.</p>
+<h2 id="restarting-the-server">Restarting the server <a class="anchor" href="#restarting-the-server" aria-label="Link to: Restarting the server">#</a></h2>
+<p>Some updates only take effect after a restart of the server. The dashboard says when that is so. Open the page <strong>Server</strong>, choose <strong>Restart the server</strong> and enter a code. For a minute or two, neither the sites nor the panel can be reached.</p>
+<p>The panel can do that only once the server has run for 15 minutes, so that there is always time to log in over SSH. On the server, <code>sudo systemctl reboot</code> works at any time.</p>
+<h2 id="updates">Updates <a class="anchor" href="#updates" aria-label="Link to: Updates">#</a></h2>
+<p>Updates are installed by themselves every day, also those of the panel. You do not have to do anything.</p>
+<p>Under <strong>Pending updates</strong>, the page <strong>Server</strong> shows what waits, and <strong>Install now</strong> installs it at once. Your own changes to configuration files stay.</p>
+<p>If you want to choose the moment, for example because an update of MariaDB stops the databases for some seconds, choose <strong>Turn off automatic updates</strong> beside this source under <strong>Automatic updates</strong>. Its security updates wait then as well, until you install them on this page. Those of Debian itself cannot be turned off in the panel.</p>
+<p>If an installation was cut off, the page offers <strong>Finish the installation</strong>.</p>
+<h3 id="where-packages-come-from">Where packages come from <a class="anchor" href="#where-packages-come-from" aria-label="Link to: Where packages come from">#</a></h3>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>What</th>
+<th>From</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PHP</td>
+<td><a href="https://packages.sury.org/php/">packages.sury.org</a></td>
+</tr>
+<tr>
+<td>nginx</td>
+<td><a href="https://nginx.org">nginx.org</a></td>
+</tr>
+<tr>
+<td>MariaDB</td>
+<td><a href="https://mariadb.org">mariadb.org</a></td>
+</tr>
+<tr>
+<td>The panel</td>
+<td>its own repository, see <a href="installation.html#checking-what-you-install">Checking what you install</a></td>
+</tr>
+<tr>
+<td>Everything else</td>
+<td>Debian</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>So a security update does not wait for a new version of the panel.</p>
+<h2 id="files-of-the-panel">Files of the panel <a class="anchor" href="#files-of-the-panel" aria-label="Link to: Files of the panel">#</a></h2>
+<p>After an update, the panel writes its files on the server again, but never one that somebody has changed by hand. Such files are listed under <strong>Files of the panel</strong> on the page <strong>Server</strong>. <strong>Write again</strong> replaces one with that of the panel, and the change is lost. Those of a site are on the tab <strong>Overview</strong> of the site.</p>
+<p>See <a href="own-settings.html">Settings of your own</a> for changes that stay.</p>
+<h2 id="the-audit-log">The audit log <a class="anchor" href="#the-audit-log" aria-label="Link to: The audit log">#</a></h2>
+<p>It says who has done what, from which address and with which result, in the panel and with the commands of the panel on the server. Open it with <strong>Show the audit log</strong> at the end of the page <strong>Server</strong>. Entries stay for at least a year. What else root does on the server is not in it.</p>
+<h2 id="if-the-panel-does-not-open">If the panel does not open <a class="anchor" href="#if-the-panel-does-not-open" aria-label="Link to: If the panel does not open">#</a></h2>
+<p>The sites do not need the panel, and go on without it. Log in over SSH and try these, one after the other:</p>
+<ol>
+<li>
+<p>See whether its services run, and what they say:</p>
+<pre><code class="language-sh">sudo systemctl status --no-pager simple-panel simple-panel-agent nginx
+sudo journalctl --no-pager -u simple-panel -u simple-panel-agent -n 50
+</code></pre>
+</li>
+<li>
+<p>See whether the disk is full. If it is, go to <a href="backups.html#the-disk-is-full">The disk is full</a>:</p>
+<pre><code class="language-sh">df -h
+</code></pre>
+</li>
+<li>
+<p>Let the setup check and repair the server:</p>
+<pre><code class="language-sh">sudo simple-panel setup
+</code></pre>
+</li>
+</ol>
+<p>If only you cannot open it, see <a href="access.html#lost-access">Lost access</a>.</p>
+</main>
+<nav id="pages" aria-label="Documentation">
+  <h2>First steps</h2>
+  <ul>
+    <li><a href="index.html">Overview</a></li>
+    <li><a href="installation.html">Installation</a></li>
+    <li><a href="access.html">Signing in and access</a></li>
+    </ul>
+  <h2>Sites</h2>
+  <ul>
+    <li><a href="sites.html">Sites</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Databases</a></li>
+    <li><a href="certificates.html">Certificates</a></li>
+    <li><a href="ssh.html">SSH and SFTP</a></li>
+    <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="logs.html">Logs</a></li>
+    </ul>
+  <h2>Step by step</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    </ul>
+  <h2>Backups</h2>
+  <ul>
+    <li><a href="backups.html">Backups</a></li>
+    <li><a href="recovery.html">Recovery</a></li>
+    </ul>
+  <h2>The server</h2>
+  <ul>
+    <li><a href="server.html" aria-current="page">Server and updates</a>
+      <ul>
+        <li><a href="#the-dashboard">The dashboard</a></li>
+        <li><a href="#jobs">Jobs</a></li>
+        <li><a href="#restarting-services">Restarting services</a></li>
+        <li><a href="#restarting-the-server">Restarting the server</a></li>
+        <li><a href="#updates">Updates</a></li>
+        <li><a href="#files-of-the-panel">Files of the panel</a></li>
+        <li><a href="#the-audit-log">The audit log</a></li>
+        <li><a href="#if-the-panel-does-not-open">If the panel does not open</a></li>
+        </ul></li>
+    <li><a href="firewall.html">Firewall</a></li>
+    <li><a href="own-settings.html">Settings of your own</a></li>
+    <li><a href="security.html">Security</a></li>
+    <li><a href="php-without-sury.html">PHP without Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer>
+  <p>This is about simple-panel 0.1.3. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Cron jobs · simple-panel</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header>
+  <a class="brand" href="index.html"><img src="icon.svg" alt="" width="24" height="24">simple-panel</a>
+  <a class="jump" href="#pages">All pages</a>
+  <a class="source" href="https://github.com/robsonek/simple-panel">Source code</a>
+</header>
+<div class="columns">
+<main id="main">
+<h1 id="cron-jobs">Cron jobs</h1>
+<p>A cron job is a command that the server runs for a site by itself, for example every five minutes or every night.</p>
+<h2 id="adding-a-cron-job">Adding a cron job <a class="anchor" href="#adding-a-cron-job" aria-label="Link to: Adding a cron job">#</a></h2>
+<ol>
+<li>Open the site and go to <strong>Cron</strong>.</li>
+<li>Choose one of the <strong>Common schedules</strong>, or write your own, see <a href="cron.html#writing-a-schedule">Writing a schedule</a>.</li>
+<li>Enter the command, choose <strong>Continue</strong>, and confirm it with a code.</li>
+<li>Choose <strong>Run now</strong> beside the job, and then <strong>Output</strong>, to see whether it works.</li>
+</ol>
+<p>The command is one line, which <code>bash</code> runs as the user of the site, in the directory of the site. <code>php</code> is the version of the site. For WordPress and Laravel, the tab shows the command that they need.</p>
+<p>Do not write passwords into a command. All administrators see it, and it is kept in the logs of the panel. They belong into a file of the site, outside of the public directory.</p>
+<h2 id="writing-a-schedule">Writing a schedule <a class="anchor" href="#writing-a-schedule" aria-label="Link to: Writing a schedule">#</a></h2>
+<p>A schedule has five fields: minute, hour, day of month, month and day of week. <code>*</code> stands for every one.</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>Schedule</th>
+<th>When it runs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>*/10 * * * *</code></td>
+<td>every 10 minutes</td>
+</tr>
+<tr>
+<td><code>30 2 * * *</code></td>
+<td>every day at 02:30</td>
+</tr>
+<tr>
+<td><code>0 8 * * 1</code></td>
+<td>every Monday at 08:00</td>
+</tr>
+<tr>
+<td><code>0 6-18 * * *</code></td>
+<td>every hour from 06:00 to 18:00</td>
+</tr>
+<tr>
+<td><code>0 0 1 * *</code></td>
+<td>on the first day of every month</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The times are in the time zone of the server, which the tab names.</p>
+<h2 id="what-happened">What happened <a class="anchor" href="#what-happened" aria-label="Link to: What happened">#</a></h2>
+<p>The list shows how the last run has ended and when the next one is. <strong>Output</strong> has what the last run has written, up to the last 64 KB.</p>
+<ul>
+<li><strong>A job that is still running is not started again.</strong> If one for every minute needs three minutes, the starts in between are left out.</li>
+<li><strong>&quot;Failed with exit code 127&quot;:</strong> the command was not found. Look at how it is written.</li>
+<li><strong>&quot;Killed by SIGKILL&quot;:</strong> it took too much memory, or somebody has stopped it.</li>
+</ul>
+<h2 id="changing-and-stopping-jobs">Changing and stopping jobs <a class="anchor" href="#changing-and-stopping-jobs" aria-label="Link to: Changing and stopping jobs">#</a></h2>
+<ul>
+<li><strong>Stop</strong> ends a run that is going on. It is only there while the job runs.</li>
+<li><strong>Disable</strong> keeps the job, but its schedule does not start it any more.</li>
+<li><strong>Edit</strong> does not stop a run that is going on.</li>
+<li><strong>Delete</strong> stops it, and removes the job.</li>
+</ul>
+<p>If the site is disabled, its jobs do not run. A site can have 50 jobs.</p>
+<p>Jobs under <strong>Only on the server</strong> go on running, but the panel does not know them. This happens if the panel was installed again. To change such a job, add it anew and delete the one there.</p>
+</main>
+<nav id="pages" aria-label="Documentation">
+  <h2>First steps</h2>
+  <ul>
+    <li><a href="index.html">Overview</a></li>
+    <li><a href="installation.html">Installation</a></li>
+    <li><a href="access.html">Signing in and access</a></li>
+    </ul>
+  <h2>Sites</h2>
+  <ul>
+    <li><a href="sites.html">Sites</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Databases</a></li>
+    <li><a href="certificates.html">Certificates</a></li>
+    <li><a href="ssh.html">SSH and SFTP</a></li>
+    <li><a href="cron.html" aria-current="page">Cron jobs</a>
+      <ul>
+        <li><a href="#adding-a-cron-job">Adding a cron job</a></li>
+        <li><a href="#writing-a-schedule">Writing a schedule</a></li>
+        <li><a href="#what-happened">What happened</a></li>
+        <li><a href="#changing-and-stopping-jobs">Changing and stopping jobs</a></li>
+        </ul></li>
+    <li><a href="logs.html">Logs</a></li>
+    </ul>
+  <h2>Step by step</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    </ul>
+  <h2>Backups</h2>
+  <ul>
+    <li><a href="backups.html">Backups</a></li>
+    <li><a href="recovery.html">Recovery</a></li>
+    </ul>
+  <h2>The server</h2>
+  <ul>
+    <li><a href="server.html">Server and updates</a></li>
+    <li><a href="firewall.html">Firewall</a></li>
+    <li><a href="own-settings.html">Settings of your own</a></li>
+    <li><a href="security.html">Security</a></li>
+    <li><a href="php-without-sury.html">PHP without Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer>
+  <p>This is about simple-panel 0.1.3. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+</footer>
+</body>
+</html>

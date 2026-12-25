@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Security · simple-panel</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header>
+  <a class="brand" href="index.html"><img src="icon.svg" alt="" width="24" height="24">simple-panel</a>
+  <a class="jump" href="#pages">All pages</a>
+  <a class="source" href="https://github.com/robsonek/simple-panel">Source code</a>
+</header>
+<div class="columns">
+<main id="main">
+<h1 id="security">Security</h1>
+<p>The panel is made to be reached from the internet, without a VPN. This page says what protects the server, what does not, and what is up to you.</p>
+<h2 id="what-is-up-to-you">What is up to you <a class="anchor" href="#what-is-up-to-you" aria-label="Link to: What is up to you">#</a></h2>
+<ol>
+<li>Run <a href="installation.html#two-steps-that-make-the-server-safe"><code>sudo simple-panel ssh confirm</code></a>, so that SSH accepts only keys.</li>
+<li>Have <a href="backups.html#a-remote-place-on-s3">backups outside of the server</a>, at best in a place <a href="backups.html#if-somebody-takes-the-server-over">where nothing can be deleted</a>.</li>
+<li>Keep the recovery key somewhere else than on the server.</li>
+<li>Update what is in the sites: WordPress, its plugins, and the packages of your projects. The panel does not do that.</li>
+<li>Look at the <strong>Dashboard</strong> from time to time.</li>
+<li>If you always come from the same addresses, <a href="access.html#letting-only-some-addresses-in">let only those in</a>.</li>
+</ol>
+<h2 id="what-protects-the-server">What protects the server <a class="anchor" href="#what-protects-the-server" aria-label="Link to: What protects the server">#</a></h2>
+<ul>
+<li><strong>Three locks:</strong> a random password asked for by nginx, then your password, then a code from an authenticator app. Whatever gives lasting access or destroys something asks for a new code each time.</li>
+<li><strong>Two processes:</strong> the one that answers the browser has no rights on the server. It can only ask a second one, which runs as root, for an operation from a fixed list. There is no operation such as &quot;run this command&quot; or &quot;write this file&quot;.</li>
+<li><strong>Isolated sites:</strong> each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs and SSH.</li>
+<li><strong>Careful changes:</strong> configuration is tested before it is used, and the previous one comes back if something fails.</li>
+<li><strong>Updates:</strong> they are installed every day, and do not wait for a new version of the panel.</li>
+<li><strong>Blocked addresses:</strong> whoever enters five wrong passwords for SSH or the panel within ten minutes is kept out for an hour.</li>
+</ul>
+<h2 id="what-a-site-cannot-do">What a site cannot do <a class="anchor" href="#what-a-site-cannot-do" aria-label="Link to: What a site cannot do">#</a></h2>
+<p>A program that builds a sandbox of its own does not work as a site, for example Chrome without <code>--no-sandbox</code> or containers without root, and neither do programs of 32 bits. A site cannot choose a port to listen on.</p>
+<h2 id="what-remains">What remains <a class="anchor" href="#what-remains" aria-label="Link to: What remains">#</a></h2>
+<p>Somebody who takes over the web process of the panel cannot become root, but can change and delete sites. He cannot delete a backup, but the backups of a site that was deleted expire after two weeks, unless you have chosen another time. Only a remote place that refuses deletions helps against somebody who is root, see <a href="backups.html#if-somebody-takes-the-server-over">If somebody takes the server over</a>.</p>
+<p>The project is young. Many reviews and tests on real Debian machines have gone into it, but no independent security audit yet.</p>
+<h2 id="if-somebody-has-broken-into-a-site">If somebody has broken into a site <a class="anchor" href="#if-somebody-has-broken-into-a-site" aria-label="Link to: If somebody has broken into a site">#</a></h2>
+<ol>
+<li><a href="sites.html#turning-a-site-off">Turn the site off</a>, and delete its SSH keys. That stops its PHP and its cron jobs, and ends its SSH sessions.</li>
+<li>Look at the tab <strong>Cron</strong>, and delete jobs that you do not know.</li>
+<li>Restore the files and databases from a backup of before the break-in, see <a href="recovery.html#one-site-is-broken">One site is broken</a>.</li>
+<li>Give each database a <a href="databases.html#a-lost-password">new password</a>, and change all other passwords that were in the files of the site.</li>
+<li>Update the application and its plugins before you turn the site on again. Otherwise it happens again.</li>
+</ol>
+<p>Other sites cannot be read from there. But if one of them has the same hole or the same passwords, look at it as well.</p>
+<h2 id="reporting-a-security-problem">Reporting a security problem <a class="anchor" href="#reporting-a-security-problem" aria-label="Link to: Reporting a security problem">#</a></h2>
+<p>Use <a href="https://github.com/robsonek/simple-panel/security/advisories/new">a private report</a> and not a public issue. For everything else, <a href="https://github.com/robsonek/simple-panel/issues">open an issue</a>.</p>
+</main>
+<nav id="pages" aria-label="Documentation">
+  <h2>First steps</h2>
+  <ul>
+    <li><a href="index.html">Overview</a></li>
+    <li><a href="installation.html">Installation</a></li>
+    <li><a href="access.html">Signing in and access</a></li>
+    </ul>
+  <h2>Sites</h2>
+  <ul>
+    <li><a href="sites.html">Sites</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Databases</a></li>
+    <li><a href="certificates.html">Certificates</a></li>
+    <li><a href="ssh.html">SSH and SFTP</a></li>
+    <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="logs.html">Logs</a></li>
+    </ul>
+  <h2>Step by step</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    </ul>
+  <h2>Backups</h2>
+  <ul>
+    <li><a href="backups.html">Backups</a></li>
+    <li><a href="recovery.html">Recovery</a></li>
+    </ul>
+  <h2>The server</h2>
+  <ul>
+    <li><a href="server.html">Server and updates</a></li>
+    <li><a href="firewall.html">Firewall</a></li>
+    <li><a href="own-settings.html">Settings of your own</a></li>
+    <li><a href="security.html" aria-current="page">Security</a>
+      <ul>
+        <li><a href="#what-is-up-to-you">What is up to you</a></li>
+        <li><a href="#what-protects-the-server">What protects the server</a></li>
+        <li><a href="#what-a-site-cannot-do">What a site cannot do</a></li>
+        <li><a href="#what-remains">What remains</a></li>
+        <li><a href="#if-somebody-has-broken-into-a-site">If somebody has broken into a site</a></li>
+        <li><a href="#reporting-a-security-problem">Reporting a security problem</a></li>
+        </ul></li>
+    <li><a href="php-without-sury.html">PHP without Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer>
+  <p>This is about simple-panel 0.1.3. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+</footer>
+</body>
+</html>

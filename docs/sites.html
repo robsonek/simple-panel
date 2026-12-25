@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Sites · simple-panel</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header>
+  <a class="brand" href="index.html"><img src="icon.svg" alt="" width="24" height="24">simple-panel</a>
+  <a class="jump" href="#pages">All pages</a>
+  <a class="source" href="https://github.com/robsonek/simple-panel">Source code</a>
+</header>
+<div class="columns">
+<main id="main">
+<h1 id="sites">Sites</h1>
+<p>A site is a domain with a directory of its own on the server. Each site has its own system user, and its own PHP if it needs one, so that none can read the files of another.</p>
+<h2 id="adding-a-site">Adding a site <a class="anchor" href="#adding-a-site" aria-label="Link to: Adding a site">#</a></h2>
+<ol>
+<li>Point the DNS of the domain to the server. You can also do that later, but until then browsers warn about the certificate of the site.</li>
+<li>Open <strong>Sites</strong> and choose <strong>Add site</strong>.</li>
+<li>Enter the domain. For one such as <code>example.com</code>, the panel offers to answer for <code>www.example.com</code> as well. More names go into <strong>Other names (optional)</strong>.</li>
+<li>Choose what the site is, see below, and then <strong>Create site</strong>.</li>
+<li>The tab <strong>Overview</strong> of the site says what to do next: add your SSH key, copy the files, and create a database if the site needs one.</li>
+</ol>
+<p>The domain of a site is fixed, because its user and directory are named after it. For another one, add a new site and copy the files and the database there.</p>
+<h3 id="the-kinds-of-sites">The kinds of sites <a class="anchor" href="#the-kinds-of-sites" aria-label="Link to: The kinds of sites">#</a></h3>
+<ul>
+<li><strong>PHP application:</strong> suits most PHP code.</li>
+<li><strong>WordPress:</strong> settings that suit it. PHP files among the uploads never run. The panel does not install WordPress itself, see <a href="wordpress.html">WordPress</a>.</li>
+<li><strong>Laravel:</strong> PHP that runs only through <code>index.php</code>, see <a href="laravel.html">Laravel</a>.</li>
+<li><strong>Static files:</strong> HTML, images and other files. Nothing is executed.</li>
+<li><strong>Reverse proxy:</strong> passes requests on to a program or another server.</li>
+</ul>
+<h3 id="the-public-directory">The public directory <a class="anchor" href="#the-public-directory" aria-label="Link to: The public directory">#</a></h3>
+<p>Visitors see only what is in the public directory of the site, which is <code>public</code> unless you change it. Configuration, backups and everything else that is private belongs next to it and not into it.</p>
+<p>The web server never hands out hidden files such as <code>.env</code>, or the source code of PHP. Files with the name <code>.htaccess</code> have no effect, because they are for another web server. What you need of them, you can write as redirects or as <a href="own-settings.html#directives-for-nginx">directives of your own</a>.</p>
+<h3 id="a-reverse-proxy">A reverse proxy <a class="anchor" href="#a-reverse-proxy" aria-label="Link to: A reverse proxy">#</a></h3>
+<p>Enter under <strong>Forward requests to</strong> where the requests go: scheme, host and port, for example <code>http://127.0.0.1:3000</code>. WebSockets work as well, and an upload can have up to 100 MB.</p>
+<p>An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs and SSH sessions of a site cannot choose a port to listen on. Let the application listen at <code>127.0.0.1</code>, at a port below 32768. Every site here can connect to it directly, past the password of its site.</p>
+<p>If the target has <code>https</code>, its certificate has to be valid. Turn on <strong>Accept any certificate</strong> only for a target that you trust and that has no valid one.</p>
+<h2 id="the-overview-of-a-site">The overview of a site <a class="anchor" href="#the-overview-of-a-site" aria-label="Link to: The overview of a site">#</a></h2>
+<p>The tab <strong>Overview</strong> shows the addresses, the certificate and the directories of the site. It also compares the site with what is really on the server. If something is different, it says what, and <strong>Apply the settings again</strong> puts it right.</p>
+<p>If somebody has changed files of the site's configuration by hand, the panel shows that and leaves them alone. But whatever you save for the site writes them again, and then these changes are lost. Changes that are to stay belong into <a href="own-settings.html#directives-for-nginx">directives of your own</a>.</p>
+<h2 id="changing-a-site">Changing a site <a class="anchor" href="#changing-a-site" aria-label="Link to: Changing a site">#</a></h2>
+<p>The tab <strong>Settings</strong> changes the other names, what the site is, its PHP version and its public directory. That neither moves nor deletes files. The new configuration is tested first, and if the server refuses it, the site goes on as before.</p>
+<h3 id="turning-a-site-off">Turning a site off <a class="anchor" href="#turning-a-site-off" aria-label="Link to: Turning a site off">#</a></h3>
+<p>Take away the tick at <strong>The site is enabled</strong> and choose <strong>Save and apply</strong>. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop.</p>
+<p>Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab <strong>SSH</strong> as well.</p>
+<h3 id="deleting-a-site">Deleting a site <a class="anchor" href="#deleting-a-site" aria-label="Link to: Deleting a site">#</a></h3>
+<p>Enter the domain and a code at the end of the tab <strong>Settings</strong>, and choose <strong>Delete site</strong>. This deletes the site with its files, logs, databases, cron jobs and SSH keys.</p>
+<p>The panel makes a last backup first, and deletes nothing if that fails. As long as this backup is kept, which is 14 days unless you have changed it, you can <a href="backups.html#a-site-that-was-deleted">bring the site back</a>. This deletes a site on the server, without a last backup:</p>
+<pre><code class="language-sh">sudo simple-panel site delete example.com --without-backup
+</code></pre>
+<p>Only what is in an earlier backup can be brought back then. The panel goes on listing the site, until you delete it there as well.</p>
+<h2 id="who-can-open-a-site">Who can open a site <a class="anchor" href="#who-can-open-a-site" aria-label="Link to: Who can open a site">#</a></h2>
+<p>The tab <strong>Access</strong> keeps visitors out or leads them elsewhere. Let's Encrypt can always check the site, whatever is set there.</p>
+<h3 id="redirects">Redirects <a class="anchor" href="#redirects" aria-label="Link to: Redirects">#</a></h3>
+<p>Write one redirect in each line under <strong>Single paths</strong>: the old path, a space, and the new path or address.</p>
+<pre><code class="language-text">/old /new
+/shop https://shop.example.com/
+/sale /summer 302
+</code></pre>
+<p>Only the exact path is redirected, together with what comes after a <code>?</code>. Browsers remember a redirect. If it is not for good, add <code>302</code> at the end, as in the last line. A site can have 100 of them.</p>
+<p>The box below sends the visitors of all other names to the domain of the site, for example from <code>www.example.com</code> to <code>example.com</code>. They get to the same page there.</p>
+<h3 id="a-password-for-the-site">A password for the site <a class="anchor" href="#a-password-for-the-site" aria-label="Link to: A password for the site">#</a></h3>
+<p>With a password, the browser asks for it before anything but the redirects is shown. That suits a site that is not finished yet. Enter a user name and a password of at least 8 characters under <strong>Password</strong>, and choose <strong>Ask for a password</strong>. The panel cannot show it later. <strong>Remove the password</strong> opens the site to everybody again.</p>
+<h3 id="blocked-addresses">Blocked addresses <a class="anchor" href="#blocked-addresses" aria-label="Link to: Blocked addresses">#</a></h3>
+<p>Whoever comes from an address under <strong>Blocked addresses</strong> gets an error (status 403). You can enter up to 500 addresses and ranges, such as <code>198.51.100.0/24</code>.</p>
+<h3 id="cloudflare">Cloudflare <a class="anchor" href="#cloudflare" aria-label="Link to: Cloudflare">#</a></h3>
+<p>If all names of the site are proxied at Cloudflare, turn on <strong>Only answer visitors who come through Cloudflare</strong>. Nobody can then get past the protection there by going to the server directly. The panel shows which names do not lead to Cloudflare yet, because nobody could open the site with those.</p>
+<p>At Cloudflare, choose &quot;Full (strict)&quot; for SSL/TLS. With &quot;Flexible&quot;, visitors only see an error about too many redirects.</p>
+<h3 id="http3">HTTP/3 <a class="anchor" href="#http3" aria-label="Link to: HTTP/3">#</a></h3>
+<p><strong>Offer HTTP/3</strong> makes a site faster over poor connections, as long as it has a certificate that browsers trust. The firewall of the server has the port 443 open for UDP, which this needs. If your provider has a firewall as well, open it there.</p>
+<h2 id="if-a-site-does-not-work">If a site does not work <a class="anchor" href="#if-a-site-does-not-work" aria-label="Link to: If a site does not work">#</a></h2>
+<ul>
+<li><strong>404 Not Found, or 403 Forbidden.</strong> The public directory is empty, or the files are in another one. The tab <strong>Overview</strong> says which one it is.</li>
+<li><strong>500, or an empty page.</strong> The tab <strong>Logs</strong> has the errors of PHP, see <a href="logs.html">Logs</a>.</li>
+<li><strong>502 Bad Gateway.</strong> PHP, or the program behind a reverse proxy, does not answer. The page <strong>Server</strong> shows whether the PHP of the site runs.</li>
+<li><strong>503.</strong> The site is disabled, or it gets too many requests at the same moment.</li>
+<li><strong>The browser warns about the certificate.</strong> See <a href="certificates.html#if-no-certificate-comes">If no certificate comes</a>.</li>
+<li><strong>An upload is too large.</strong> The limit is on the tab <strong>PHP</strong>.</li>
+<li><strong>It has worked before.</strong> Go back to a backup, see <a href="recovery.html#one-site-is-broken">One site is broken</a>.</li>
+</ul>
+</main>
+<nav id="pages" aria-label="Documentation">
+  <h2>First steps</h2>
+  <ul>
+    <li><a href="index.html">Overview</a></li>
+    <li><a href="installation.html">Installation</a></li>
+    <li><a href="access.html">Signing in and access</a></li>
+    </ul>
+  <h2>Sites</h2>
+  <ul>
+    <li><a href="sites.html" aria-current="page">Sites</a>
+      <ul>
+        <li><a href="#adding-a-site">Adding a site</a></li>
+        <li><a href="#the-overview-of-a-site">The overview of a site</a></li>
+        <li><a href="#changing-a-site">Changing a site</a></li>
+        <li><a href="#who-can-open-a-site">Who can open a site</a></li>
+        <li><a href="#if-a-site-does-not-work">If a site does not work</a></li>
+        </ul></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Databases</a></li>
+    <li><a href="certificates.html">Certificates</a></li>
+    <li><a href="ssh.html">SSH and SFTP</a></li>
+    <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="logs.html">Logs</a></li>
+    </ul>
+  <h2>Step by step</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    </ul>
+  <h2>Backups</h2>
+  <ul>
+    <li><a href="backups.html">Backups</a></li>
+    <li><a href="recovery.html">Recovery</a></li>
+    </ul>
+  <h2>The server</h2>
+  <ul>
+    <li><a href="server.html">Server and updates</a></li>
+    <li><a href="firewall.html">Firewall</a></li>
+    <li><a href="own-settings.html">Settings of your own</a></li>
+    <li><a href="security.html">Security</a></li>
+    <li><a href="php-without-sury.html">PHP without Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer>
+  <p>This is about simple-panel 0.1.3. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+</footer>
+</body>
+</html>

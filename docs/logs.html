@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Logs · simple-panel</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header>
+  <a class="brand" href="index.html"><img src="icon.svg" alt="" width="24" height="24">simple-panel</a>
+  <a class="jump" href="#pages">All pages</a>
+  <a class="source" href="https://github.com/robsonek/simple-panel">Source code</a>
+</header>
+<div class="columns">
+<main id="main">
+<h1 id="logs">Logs</h1>
+<p>The tab <strong>Logs</strong> of a site shows what has happened in it. Look there first when a page shows an error.</p>
+<h2 id="finding-the-reason-of-an-error">Finding the reason of an error <a class="anchor" href="#finding-the-reason-of-an-error" aria-label="Link to: Finding the reason of an error">#</a></h2>
+<ol>
+<li>Open the site and go to <strong>Logs</strong>.</li>
+<li>Choose <strong>PHP</strong> under <strong>Log</strong>. A page that is empty or says 500 usually has its reason there.</li>
+<li>Open the page that does not work once more in another window. The log is loaded again every 5 seconds, and the newest line is the last one.</li>
+</ol>
+<p>If there is nothing, look at <strong>Errors of nginx</strong>, and at the log of the application itself. Laravel has one in <code>storage/logs</code> of the project.</p>
+<h2 id="the-logs-of-a-site">The logs of a site <a class="anchor" href="#the-logs-of-a-site" aria-label="Link to: The logs of a site">#</a></h2>
+<ul>
+<li><strong>Requests:</strong> each page and file that somebody has asked for, with his address and the status of the answer. 200 is a success, 404 was not found, and 500 and more are errors.</li>
+<li><strong>Errors of nginx:</strong> what the web server could not do.</li>
+<li><strong>PHP:</strong> errors and warnings of PHP.</li>
+<li><strong>Cron jobs, last run:</strong> what the last run of each cron job has written.</li>
+</ul>
+<p><strong>Only lines with this text</strong> shows the lines with an address or a path, for example. Upper and lower case differ.</p>
+<h2 id="older-logs">Older logs <a class="anchor" href="#older-logs" aria-label="Link to: Older logs">#</a></h2>
+<p>The server keeps 14 older files of each log, one for each day or 100 MB. Read them over <a href="ssh.html">SSH or SFTP</a> as the user of the site, in the directory that the tab names. The older ones are compressed:</p>
+<pre><code class="language-sh">ls /var/log/simple-panel/sites/example.com
+zcat /var/log/simple-panel/sites/example.com/access.log.2.gz | tail
+</code></pre>
+<p>Logs are not in the backups.</p>
+</main>
+<nav id="pages" aria-label="Documentation">
+  <h2>First steps</h2>
+  <ul>
+    <li><a href="index.html">Overview</a></li>
+    <li><a href="installation.html">Installation</a></li>
+    <li><a href="access.html">Signing in and access</a></li>
+    </ul>
+  <h2>Sites</h2>
+  <ul>
+    <li><a href="sites.html">Sites</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Databases</a></li>
+    <li><a href="certificates.html">Certificates</a></li>
+    <li><a href="ssh.html">SSH and SFTP</a></li>
+    <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="logs.html" aria-current="page">Logs</a>
+      <ul>
+        <li><a href="#finding-the-reason-of-an-error">Finding the reason of an error</a></li>
+        <li><a href="#the-logs-of-a-site">The logs of a site</a></li>
+        <li><a href="#older-logs">Older logs</a></li>
+        </ul></li>
+    </ul>
+  <h2>Step by step</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    </ul>
+  <h2>Backups</h2>
+  <ul>
+    <li><a href="backups.html">Backups</a></li>
+    <li><a href="recovery.html">Recovery</a></li>
+    </ul>
+  <h2>The server</h2>
+  <ul>
+    <li><a href="server.html">Server and updates</a></li>
+    <li><a href="firewall.html">Firewall</a></li>
+    <li><a href="own-settings.html">Settings of your own</a></li>
+    <li><a href="security.html">Security</a></li>
+    <li><a href="php-without-sury.html">PHP without Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer>
+  <p>This is about simple-panel 0.1.3. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Laravel · simple-panel</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header>
+  <a class="brand" href="index.html"><img src="icon.svg" alt="" width="24" height="24">simple-panel</a>
+  <a class="jump" href="#pages">All pages</a>
+  <a class="source" href="https://github.com/robsonek/simple-panel">Source code</a>
+</header>
+<div class="columns">
+<main id="main">
+<h1 id="laravel">Laravel</h1>
+<p>The panel prepares a site for Laravel, but does not install it. These are the steps from an empty site to one that works. Replace <code>example.com</code> with your domain.</p>
+<p>Point the DNS of the domain to the server first. The site then gets its certificate from Let's Encrypt by itself. Until then, browsers warn about the one that the server has made.</p>
+<p>If you want to use Deployer from the beginning, do steps 1 and 2, and then go on with <a href="laravel.html#deployer">Deployer</a>.</p>
+<h2 id="from-an-empty-site-to-laravel">From an empty site to Laravel <a class="anchor" href="#from-an-empty-site-to-laravel" aria-label="Link to: From an empty site to Laravel">#</a></h2>
+<ol>
+<li>
+<p><strong>The site.</strong> Open <strong>Sites</strong>, choose <strong>Add site</strong>, enter the domain and choose <strong>Laravel</strong>. Leave the public directory at <code>current/public</code>: the project goes into the directory <code>current</code>, and visitors see only what is in its <code>public</code>.</p>
+</li>
+<li>
+<p><strong>Your key.</strong> On the tab <strong>SSH</strong> of the site, add your public SSH key. The page then shows the command with which you log in.</p>
+</li>
+<li>
+<p><strong>Composer.</strong> Log in with that command. You are in the directory of the site. Every site has a Composer of its own, which uses the PHP version of the site:</p>
+<pre><code class="language-sh">curl -sS https://getcomposer.org/installer | php
+</code></pre>
+</li>
+<li>
+<p><strong>The project.</strong> For a new one:</p>
+<pre><code class="language-sh">php composer.phar create-project laravel/laravel current
+</code></pre>
+<p>For one that you have in git, with its address in place of the one here:</p>
+<pre><code class="language-sh">git clone https://github.com/laravel/laravel.git current
+cd current
+php ../composer.phar install --no-dev
+cp .env.example .env
+php artisan key:generate
+cd ..
+</code></pre>
+<p><strong>Do step 5 right after this.</strong> Until then, the project runs with the settings for developers, and every error shows visitors parts of its code and settings. If you cannot go on at once, set a password on the tab <strong>Access</strong> first.</p>
+<p>The server has no Node.js. Build the files for the browser on your computer and copy <code>public/build</code> to the server.</p>
+</li>
+<li>
+<p><strong>The settings.</strong> Change these lines in <code>current/.env</code>. Otherwise visitors see the details of every error:</p>
+<pre><code class="language-ini">APP_ENV=production
+APP_DEBUG=false
+APP_URL=https://example.com
+</code></pre>
+</li>
+<li>
+<p><strong>The database.</strong> A new project uses SQLite, which needs nothing else. For MariaDB, create a database on the tab <strong>Databases</strong>, and change these lines in <code>current/.env</code>. Remove the <code>#</code> before them:</p>
+<pre><code class="language-ini">DB_CONNECTION=mariadb
+DB_HOST=localhost
+DB_PORT=3306
+DB_DATABASE=the name of the database
+DB_USERNAME=its user
+DB_PASSWORD=&quot;its password&quot;
+</code></pre>
+<p>Then create the tables, and make the directory for uploads public if the project has one:</p>
+<pre><code class="language-sh">php current/artisan migrate --force
+php current/artisan storage:link
+</code></pre>
+</li>
+<li>
+<p><strong>Scheduler and queue.</strong> Add two jobs on the tab <strong>Cron</strong> that run every minute. The first is the scheduler. The second does what is in the queue and ends; one that is still at work is not started again:</p>
+<pre><code class="language-sh">php current/artisan schedule:run
+php current/artisan queue:work --stop-when-empty
+</code></pre>
+<p>A task of the scheduler that runs for some minutes keeps it from starting again, and what is due in these minutes is left out. Put such work into the queue.</p>
+</li>
+</ol>
+<p>The panel installs no Redis server, and no program of a site runs all the time. So keep the queue in the database, and let the job above work on it.</p>
+<h2 id="a-new-version-of-the-project">A new version of the project <a class="anchor" href="#a-new-version-of-the-project" aria-label="Link to: A new version of the project">#</a></h2>
+<p>Log in over SSH. If the project comes from git, this brings the newest version:</p>
+<pre><code class="language-sh">cd current
+php artisan down
+git pull
+php ../composer.phar install --no-dev
+php artisan migrate --force
+php artisan up
+</code></pre>
+<h2 id="deployer">Deployer <a class="anchor" href="#deployer" aria-label="Link to: Deployer">#</a></h2>
+<p><a href="https://deployer.org">Deployer</a> runs on your computer, puts each version of the project into a directory of its own, and makes <code>current</code> a link to the newest one. It works with the login of the site, but needs three things.</p>
+<ol>
+<li>
+<p><strong>The way in which it sets permissions.</strong> Add this to <code>deploy.php</code>. Without it, the deployment stops with &quot;Can't detect http user name&quot;:</p>
+<pre><code class="language-php">set('writable_mode', 'chmod');
+</code></pre>
+<p>The host in <code>deploy.php</code> needs the user name from the tab <strong>SSH</strong>, and <code>/var/www/example.com</code> as the <code>deploy_path</code>.</p>
+</li>
+<li>
+<p><strong>No directory with the name <code>current</code>.</strong> Deployer stops if there is one, and the steps above make one. If the site has it, rename it. Until the first deployment has ended, visitors see an error:</p>
+<pre><code class="language-sh">mv current previous
+</code></pre>
+</li>
+<li>
+<p><strong>The file <code>shared/.env</code>, before the first deployment.</strong> Otherwise Deployer takes <code>.env.example</code>, which has the debug mode on, and every error shows visitors parts of your code and settings. If the site ran without Deployer before, take over its settings and uploads:</p>
+<pre><code class="language-sh">mkdir -p shared
+cp previous/.env shared/.env
+cp -a previous/storage shared/storage
+</code></pre>
+<p>For a new site, write the file yourself, with the lines of steps 5 and 6. It also needs an <code>APP_KEY</code>, which <code>php artisan key:generate --show</code> prints on your computer:</p>
+<pre><code class="language-sh">mkdir -p shared
+nano shared/.env
+</code></pre>
+</li>
+</ol>
+<p>Use MariaDB and not SQLite, unless its file is in <code>shared</code>: each version has a directory of its own, and a database in it stays behind.</p>
+<p><strong>A private repository.</strong> Log in over SSH as the site and run <code>ssh-keygen -t ed25519</code> there, without a passphrase. Add the content of <code>~/.ssh/id_ed25519.pub</code> to the repository as a key that can only read. Whoever breaks into the site can read the repository with it, so use a key for each site.</p>
+<p><strong>A deployment that has failed</strong> can leave a lock, and the next one then stops. <code>dep deploy:unlock</code> on your computer removes it.</p>
+<p><strong>If the site becomes slow after many deployments,</strong> restart its PHP on the page <strong>Server</strong> under <strong>Services</strong>. PHP keeps the code of the earlier versions in its memory until then.</p>
+<p>Once the site works, delete <code>previous</code>.</p>
+<h2 id="if-something-does-not-work">If something does not work <a class="anchor" href="#if-something-does-not-work" aria-label="Link to: If something does not work">#</a></h2>
+<ul>
+<li><strong>500, or an empty page.</strong> Look at <code>storage/logs/laravel.log</code> in the project, and at the tab <strong>Logs</strong>.</li>
+<li><strong>404 or 403 from nginx.</strong> The public directory of the site is empty, or the project is in another one. The tab <strong>Overview</strong> says which one it is.</li>
+<li><strong>An upload is too large.</strong> The limit is <strong>Largest upload (MB)</strong> on the tab <strong>PHP</strong>.</li>
+<li><strong>A command says that a PHP extension is missing.</strong> See <a href="php.html#extensions">Extensions</a>.</li>
+<li><strong>A setting in <code>.env</code> has no effect.</strong> Run <code>php current/artisan config:clear</code>.</li>
+</ul>
+</main>
+<nav id="pages" aria-label="Documentation">
+  <h2>First steps</h2>
+  <ul>
+    <li><a href="index.html">Overview</a></li>
+    <li><a href="installation.html">Installation</a></li>
+    <li><a href="access.html">Signing in and access</a></li>
+    </ul>
+  <h2>Sites</h2>
+  <ul>
+    <li><a href="sites.html">Sites</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Databases</a></li>
+    <li><a href="certificates.html">Certificates</a></li>
+    <li><a href="ssh.html">SSH and SFTP</a></li>
+    <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="logs.html">Logs</a></li>
+    </ul>
+  <h2>Step by step</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html" aria-current="page">Laravel</a>
+      <ul>
+        <li><a href="#from-an-empty-site-to-laravel">From an empty site to Laravel</a></li>
+        <li><a href="#a-new-version-of-the-project">A new version of the project</a></li>
+        <li><a href="#deployer">Deployer</a></li>
+        <li><a href="#if-something-does-not-work">If something does not work</a></li>
+        </ul></li>
+    </ul>
+  <h2>Backups</h2>
+  <ul>
+    <li><a href="backups.html">Backups</a></li>
+    <li><a href="recovery.html">Recovery</a></li>
+    </ul>
+  <h2>The server</h2>
+  <ul>
+    <li><a href="server.html">Server and updates</a></li>
+    <li><a href="firewall.html">Firewall</a></li>
+    <li><a href="own-settings.html">Settings of your own</a></li>
+    <li><a href="security.html">Security</a></li>
+    <li><a href="php-without-sury.html">PHP without Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer>
+  <p>This is about simple-panel 0.1.3. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+</footer>
+</body>
+</html>

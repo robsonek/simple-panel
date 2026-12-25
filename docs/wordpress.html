@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>WordPress · simple-panel</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header>
+  <a class="brand" href="index.html"><img src="icon.svg" alt="" width="24" height="24">simple-panel</a>
+  <a class="jump" href="#pages">All pages</a>
+  <a class="source" href="https://github.com/robsonek/simple-panel">Source code</a>
+</header>
+<div class="columns">
+<main id="main">
+<h1 id="wordpress">WordPress</h1>
+<p>The panel prepares a site for WordPress, but does not install it. These are the steps from an empty site to one that works. Replace <code>example.com</code> with your domain.</p>
+<p>Point the DNS of the domain to the server first. The site then gets its certificate from Let's Encrypt by itself. Until then, browsers warn about the one that the server has made.</p>
+<p>If the site has another public directory than <code>public</code>, use that one in the commands.</p>
+<h2 id="from-an-empty-site-to-wordpress">From an empty site to WordPress <a class="anchor" href="#from-an-empty-site-to-wordpress" aria-label="Link to: From an empty site to WordPress">#</a></h2>
+<ol>
+<li>
+<p><strong>The site.</strong> Open <strong>Sites</strong>, choose <strong>Add site</strong>, enter the domain and choose <strong>WordPress</strong>.</p>
+</li>
+<li>
+<p><strong>Your key.</strong> On the tab <strong>SSH</strong> of the site, add your public SSH key. The page then shows the command with which you log in.</p>
+</li>
+<li>
+<p><strong>The database.</strong> On the tab <strong>Databases</strong>, create one. Note its name, its user and the password, which is only shown once.</p>
+</li>
+<li>
+<p><strong>The files.</strong> Log in with the command from the tab <strong>SSH</strong>. You are in the directory of the site. This downloads WordPress into its public directory:</p>
+<pre><code class="language-sh">curl -sS https://wordpress.org/latest.tar.gz | tar xz --strip-components=1 -C public
+</code></pre>
+<p>You can also copy the files into <code>public</code> over SFTP, for example those of a site that you move here.</p>
+<p><strong>Do step 5 right after this.</strong> Until then, anybody who opens the site can install it for himself and run his own programs in it, and there are robots that look for new domains to do just that. If you cannot go on at once, set a password on the tab <strong>Access</strong> before you copy the files. The same is true for the files of another site without its <code>wp-config.php</code>.</p>
+</li>
+<li>
+<p><strong>The installation.</strong> Open <code>https://example.com/</code>. WordPress asks for the database: enter what you have noted, and leave <code>localhost</code> as the host. Plugins, themes and updates then work without FTP, because the files belong to the user of the site.</p>
+</li>
+<li>
+<p><strong>WP-Cron.</strong> WordPress does what is due, such as posts for a later time, only when somebody opens a page. To have it done in time, put this line into <code>public/wp-config.php</code>, above the comment that says to stop editing:</p>
+<pre><code class="language-php">define('DISABLE_WP_CRON', true);
+</code></pre>
+<p>Then add a job on the tab <strong>Cron</strong> that runs every 5 minutes, with this command:</p>
+<pre><code class="language-sh">cd public &amp;&amp; php wp-cron.php
+</code></pre>
+</li>
+</ol>
+<h2 id="moving-a-site-that-exists">Moving a site that exists <a class="anchor" href="#moving-a-site-that-exists" aria-label="Link to: Moving a site that exists">#</a></h2>
+<ol>
+<li>
+<p>Do steps 1 to 3 from above. If the site uses the same database name as before, you have to change less later.</p>
+</li>
+<li>
+<p>Export the database at the previous provider, for example with phpMyAdmin.</p>
+</li>
+<li>
+<p>Set a password on the tab <strong>Access</strong> before you copy anything.</p>
+</li>
+<li>
+<p>Copy the files into <code>public</code> over SFTP, all but <code>wp-config.php</code>. In a copy of that file, enter the name, the user and the password of the new database, with <code>localhost</code> as the host, and copy it last.</p>
+</li>
+<li>
+<p>Copy the export into the directory of the site, not into <code>public</code>. Log in over SSH, read it with the command below, and delete it. It asks for the password of the database:</p>
+<pre><code class="language-sh">mariadb -u USER -p DATABASE &lt; dump.sql
+rm dump.sql
+</code></pre>
+</li>
+<li>
+<p>Look at the site, and then remove the password on the tab <strong>Access</strong>.</p>
+</li>
+</ol>
+<p>To look at the site before you change the DNS, add its name to the <code>hosts</code> file of your computer, with the address of the new server.</p>
+<h2 id="images-and-pdf-files">Images and PDF files <a class="anchor" href="#images-and-pdf-files" aria-label="Link to: Images and PDF files">#</a></h2>
+<p>WordPress recommends the extension imagick, which is not installed, but works without it. To add it, open the page <strong>PHP</strong>, choose imagick beside your PHP version under <strong>Extensions</strong>, and choose <strong>Add</strong>. All sites with this version get it. Read there first what it means for a site that accepts uploads. It comes without Ghostscript: previews of PDF files are not made then, and pictures are not affected.</p>
+<h2 id="if-something-does-not-work">If something does not work <a class="anchor" href="#if-something-does-not-work" aria-label="Link to: If something does not work">#</a></h2>
+<ul>
+<li><strong>WordPress asks for FTP data.</strong> The files belong to another user than that of the site. Copy them with the login from the tab <strong>SSH</strong>, and not as the administrator of the server.</li>
+<li><strong>An upload is too large.</strong> The limit is <strong>Largest upload (MB)</strong> on the tab <strong>PHP</strong>.</li>
+<li><strong>404 or 403 from nginx.</strong> The public directory of the site is empty, or the files are in another one, for example in <code>public/wordpress</code>.</li>
+<li><strong>No mail arrives.</strong> The panel has no mail server. Use a plugin that sends over the SMTP server of your mail provider.</li>
+<li><strong>A plugin wants to change <code>.htaccess</code>.</strong> Such a file has no effect here. If the plugin offers directives for nginx, see <a href="own-settings.html#directives-for-nginx">Directives for nginx</a>.</li>
+<li>Everything else is in the log, see <a href="logs.html">Logs</a>.</li>
+</ul>
+</main>
+<nav id="pages" aria-label="Documentation">
+  <h2>First steps</h2>
+  <ul>
+    <li><a href="index.html">Overview</a></li>
+    <li><a href="installation.html">Installation</a></li>
+    <li><a href="access.html">Signing in and access</a></li>
+    </ul>
+  <h2>Sites</h2>
+  <ul>
+    <li><a href="sites.html">Sites</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Databases</a></li>
+    <li><a href="certificates.html">Certificates</a></li>
+    <li><a href="ssh.html">SSH and SFTP</a></li>
+    <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="logs.html">Logs</a></li>
+    </ul>
+  <h2>Step by step</h2>
+  <ul>
+    <li><a href="wordpress.html" aria-current="page">WordPress</a>
+      <ul>
+        <li><a href="#from-an-empty-site-to-wordpress">From an empty site to WordPress</a></li>
+        <li><a href="#moving-a-site-that-exists">Moving a site that exists</a></li>
+        <li><a href="#images-and-pdf-files">Images and PDF files</a></li>
+        <li><a href="#if-something-does-not-work">If something does not work</a></li>
+        </ul></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    </ul>
+  <h2>Backups</h2>
+  <ul>
+    <li><a href="backups.html">Backups</a></li>
+    <li><a href="recovery.html">Recovery</a></li>
+    </ul>
+  <h2>The server</h2>
+  <ul>
+    <li><a href="server.html">Server and updates</a></li>
+    <li><a href="firewall.html">Firewall</a></li>
+    <li><a href="own-settings.html">Settings of your own</a></li>
+    <li><a href="security.html">Security</a></li>
+    <li><a href="php-without-sury.html">PHP without Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer>
+  <p>This is about simple-panel 0.1.3. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+</footer>
+</body>
+</html>
