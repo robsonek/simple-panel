@@ -24,8 +24,16 @@ wanted() {
 
 wanted || exit 0
 umask 077
-exec 9>>"$full" || exit 1
-/usr/bin/flock --timeout 50 9 || exit 1
+# Whoever had the lock before may have deleted the file. A lock on one without a name is of no use,
+# because nobody else finds it.
+tries=5
+while :; do
+	exec 9>>"$full" || exit 1
+	/usr/bin/flock --timeout 50 9 || exit 1
+	[ "$full" -ef /proc/self/fd/9 ] && break
+	tries=$((tries - 1))
+	[ "$tries" -gt 0 ] || exit 1
+done
 if ! wanted; then
 	# The agent may have deleted the file before this one has made it again.
 	[ -s "$full" ] || /usr/bin/rm -f "$full"

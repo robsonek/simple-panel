@@ -493,7 +493,15 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 				s.running[name+".socket"] = true
 			}
 		case "stop":
-			delete(s.states, unit)
+			// A run that is stopped before it could record that has failed, and systemd goes on
+			// listing it, as every unit that has failed.
+			if strings.HasPrefix(unit, "sp-cron-") && strings.Contains(unit, "@") {
+				if s.running[unit] {
+					s.states[unit] = "failed failed"
+				}
+			} else {
+				delete(s.states, unit)
+			}
 			delete(s.running, unit)
 		case "reset-failed":
 			if strings.HasPrefix(unit, "sp-cron-") && strings.HasPrefix(s.states[unit], "failed") { // tests of others set states that stay

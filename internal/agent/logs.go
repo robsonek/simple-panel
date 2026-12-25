@@ -178,7 +178,7 @@ func (a *Agent) tailCron(ctx context.Context, spec api.SiteSpec, uid int, search
 	for _, job := range jobs {
 		slot := 0
 		if job.Overlap {
-			_, slot, _ = a.lastCronRun(ctx, home, jobUnit{job.ID, true}, nil)
+			_, slot, _ = a.lastCronRun(ctx, home, jobUnit{job.ID, true}, nil, time.Time{})
 		}
 		output, err := home.ReadTail(ctx, api.CronLogFile(job.ID, slot), api.CronOutputLimit)
 		if ctx.Err() != nil {

@@ -84,10 +84,10 @@ func TestCronOverlapUnits(t *testing.T) {
 			t.Errorf("%s differs after applying again", path)
 		}
 	}
-	// It is a file of the panel like the others.
+	// It is a file from a template like the others, so the page says that somebody has changed it.
 	s.write(cronStarter, "#!/bin/sh\n# mine\n")
-	if drift := s.drift(spec); !strings.Contains(drift, cronStarter) {
-		t.Errorf("a changed starter: %q", drift)
+	if state := s.status(spec); !slices.Contains(state.ByHand, cronStarter) {
+		t.Errorf("a changed starter: %+v", state)
 	}
 }
 
@@ -296,6 +296,12 @@ func TestDeletionOfAnOverlappingJobThatWasCutOff(t *testing.T) {
 			t.Fatalf("%s: it was not cut off", key)
 		}
 		clear(s.fail)
+		if key == "daemon-reload" {
+			// The agent was killed a moment earlier, right after it had deleted the unit. Now only the
+			// record says of which kind the job was.
+			s.write(cronResults+"/5@3.json", "{}")
+			s.states[cronSlot(s.spec.User.String(), 5, 3)] = "failed failed"
+		}
 		if drift := s.drift(s.spec); !strings.Contains(drift, "the deletion of cron job 5 was interrupted") {
 			t.Errorf("%s: nobody sees it: %q", key, drift)
 		}
@@ -315,7 +321,7 @@ func TestDeletionOfAnOverlappingJobThatWasCutOff(t *testing.T) {
 	}
 }
 
-// What an earlier version has written stays as it is, byte for byte, and so do backups of it.
+// What an earlier version has written stays as it is, byte for byte.
 func TestCronRecordsOfEarlierVersionsStay(t *testing.T) {
 	const record = `{"ID":3,"Schedule":"*/5 * * * *","Command":"php artisan schedule:run \u003e/dev/null 2\u003e\u00261","Enabled":true}` + "\n"
 	s := cronServer(t)
@@ -337,6 +343,37 @@ func TestCronRecordsOfEarlierVersionsStay(t *testing.T) {
 		if before[path] != content {
 			t.Errorf("%s has changed:\n%s", path, content)
 		}
+	}
+}
+
+// A backup of a job that does not overlap is the one that earlier versions have made, and the job
+// comes back from it as it was.
+func TestCronJobsInBackupsOfEarlierVersions(t *testing.T) {
+	const job = `{"ID":3,"Schedule":"@daily","Command":"backup","Enabled":true}`
+	s, r, _ := backupServer(t)
+	s.write(crontabDir+"/.placeholder", "")
+	s.running["cron.service"] = true
+	spec := phpSite(t, "a.test")
+	s.mustApplyCron(spec, cronJob(t, 3, "@daily", "backup", true))
+	if err := s.RunBackup(t.Context(), spec.Domain, "", quiet); err != nil {
+		t.Fatal(err)
+	}
+	snapshots := r.repos[localAddress].snapshots
+	i := slices.IndexFunc(snapshots, func(snap fakeSnapshot) bool { return snap.host == "a.test" })
+	if i < 0 || !strings.Contains(strings.Join(strings.Fields(snapshots[i].files["/site.json"]), ""), `"CronJobs":[`+job+`]`) {
+		t.Fatalf("the backup has %s", snapshots[max(i, 0)].files["/site.json"])
+	}
+	if err := s.DeleteSite(t.Context(), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Restore(t.Context(), RestoreOptions{Site: spec.Domain, Snapshot: snapshots[i].ID}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.read(cronRecords(spec.User.String()) + "/3.json"); got != job+"\n" {
+		t.Errorf("the record is %s", got)
+	}
+	if units := s.cronUnits(); !slices.Equal(units, []string{cronUnit(spec.User.String(), 3)}) {
+		t.Errorf("units %q", units)
 	}
 }
 
@@ -397,6 +434,23 @@ func TestTheLatestRunIsShown(t *testing.T) {
 		t.Errorf("a run that begins: %+v %+v", job, job.Last)
 	}
 	delete(s.shown, cronSlot(user, 1, 6))
+
+	// A run that has ended a moment ago is no new one, although systemd still calls it active.
+	record(1, `{"Start":"2026-12-23T09:57:00Z","End":"2026-12-23T10:00:29Z"}`)
+	if job, output := look(); !job.Running || job.Last == nil || job.Last.Start.Minute() != 59 || output != "output of 2" {
+		t.Errorf("an old run ends: %+v %+v %q", job, job.Last, output)
+	}
+	// Also if it was the last one: then nothing is about to start.
+	record(2, `{"Start":"2026-12-23T09:59:00Z","End":"2026-12-23T10:00:29Z"}`)
+	if job, _ := look(); job.Running || job.Last == nil || job.Last.Start.Minute() != 59 {
+		t.Errorf("the last run ends: %+v %+v", job, job.Last)
+	}
+	record(2, `{"Start":"2026-12-23T09:59:00Z"}`)
+	// A start in the future is none: the clock was put back, or the site has made it up.
+	record(10, `{"Start":"2026-12-24T09:00:00Z","End":"2026-12-24T09:00:01Z"}`)
+	if job, output := look(); !job.Running || job.Last == nil || job.Last.Start.Minute() != 59 || output != "output of 2" {
+		t.Errorf("a start in the future: %+v %+v %q", job, job.Last, output)
+	}
 
 	// One reading for all slots, as the site. A failure is one of the job.
 	s.states[cronSlot(user, 1, 7)] = "failed failed"
@@ -465,6 +519,9 @@ func TestRunNowAndStopOfAnOverlappingJob(t *testing.T) {
 	if said := call("stop"); said != "10 runs of the job were stopped" || !slices.Equal(s.cronRuns(), []string{cronSlot(user, 11, 10)}) {
 		t.Errorf("%q, runs %q", said, s.cronRuns())
 	}
+	if len(s.states) != 0 {
+		t.Errorf("the runs that were stopped count as failed: %v", s.states)
+	}
 	// One that has not begun yet.
 	s.shown[cronSlot(user, 1, 10)] = "Job=417\n"
 	call("run")
@@ -492,6 +549,9 @@ func TestOverlappingJobsOfASiteThatStops(t *testing.T) {
 		}
 		if runs := s.cronRuns(); len(runs) != 0 {
 			t.Errorf("%s: %q go on", what, runs)
+		}
+		for unit := range s.states {
+			t.Errorf("%s: systemd calls %s failed, which was only stopped", what, unit)
 		}
 		if units := s.cronUnits(); (len(units) == 0) != (what == "deleted") {
 			t.Errorf("%s: units %q", what, units)
@@ -523,21 +583,30 @@ func TestTheAgentWaitsForStartsOfCron(t *testing.T) {
 		if err := change(s); err == nil || slices.ContainsFunc(s.lines(), func(l string) bool { return strings.Contains(l, "stop sp-cron-") }) {
 			t.Errorf("%s: nobody waits: %v", what, err)
 		}
+		// The start is slow, and has systemd start one more run before it gives the lock back.
 		cronStartLimit = time.Minute
 		started := make(chan struct{})
 		go func() {
-			defer close(started)
 			time.Sleep(100 * time.Millisecond)
+			s.running[cronSlot(user, 5, 7)] = true
+			close(started)
 			_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		}()
+		stops := 0
 		s.before = func(line string) {
 			if strings.Contains(line, "stop") && strings.Contains(line, "sp-cron-") {
-				<-started
+				stops++
+				select {
+				case <-started:
+				default:
+					t.Errorf("%s: the runs are stopped while the start is under way", what)
+				}
 			}
 		}
-		if err := change(s); err != nil {
-			t.Errorf("%s: %v", what, err)
+		if err := change(s); err != nil || stops == 0 {
+			t.Errorf("%s: %d stops, %v", what, stops, err)
 		}
+		<-started
 		if runs := s.cronRuns(); slices.ContainsFunc(runs, func(u string) bool { return strings.Contains(u, "-5@") }) {
 			t.Errorf("%s: %q go on", what, runs)
 		}
@@ -562,22 +631,39 @@ func TestCronStarter(t *testing.T) {
 		}
 		return path
 	}
+	table := "etc/cron.d/sp-sp_a_test_52dcf5"
+	skipped := filepath.Join(root, "etc/simple-panel/cron/sp_a_test_52dcf5/5.skipped")
+	// try says whether the lock is taken, as the agent would find it: by the name of the file.
+	try := write("try", `#!/usr/bin/perl
+open(my $f, "<", "`+skipped+`") or do { print "no file\n"; exit };
+print flock($f, 2 | 4) ? "free\n" : "locked\n";
+`, 0o755)
 	// state/UNIT has what "show" prints about a unit. Each further call goes to the log.
 	fake := write("systemctl", `#!/bin/sh
 case $1 in
 show) for unit; do :; done; cat "`+root+`/state/$unit" 2>/dev/null || printf 'Job=\nActiveState=inactive\n' ;;
+start) echo "$*, $(`+try+`)" >>"`+root+`/log" ;;
 *) echo "$*" >>"`+root+`/log" ;;
 esac
 [ ! -e "`+root+`/broken" ]
 `, 0o755)
-	flock := write("flock", "#!/bin/sh\necho \"flock $*\" >>\""+root+"/log\"\n[ ! -e \""+root+"/held\" ]\n", 0o755)
-	program := write("start", strings.NewReplacer("/usr/bin/systemctl", fake, "/usr/bin/flock", flock, "/usr/bin/date", "/bin/date", "/usr/bin/rm", "/bin/rm",
-		"/etc/", root+"/etc/").Replace(string(cronStartScript)), 0o755)
-	table := "etc/cron.d/sp-sp_a_test_52dcf5"
-	skipped := filepath.Join(root, "etc/simple-panel/cron/sp_a_test_52dcf5/5.skipped")
+	// This is a real lock, on the descriptor of the caller. after runs as soon as it is there, once.
+	flock := write("flock", `#!/usr/bin/perl
+open(my $log, ">>", "`+root+`/log"); print $log "flock @ARGV\n"; close($log);
+open(my $f, ">>&=", 9) or die; flock($f, 2) or die;
+if (rename("`+root+`/after", "`+root+`/ran")) { system("/bin/sh", "`+root+`/ran") }
+exit(-e "`+root+`/held" ? 1 : 0);
+`, 0o755)
+	replace := []string{"/usr/bin/systemctl", fake, "/usr/bin/flock", flock, "/usr/bin/date", "/bin/date", "/usr/bin/rm", "/bin/rm", "/etc/", root + "/etc/"}
+	if _, err := os.Stat("/proc/self/fd"); err != nil { // of a computer without it
+		replace = append(replace, `[ "$full" -ef /proc/self/fd/9 ]`, write("same", `#!/usr/bin/perl
+open(my $f, ">>&=", 9) or die; my @a = stat($f); my @b = stat($ARGV[0]); exit(@b && $a[1] == $b[1] ? 0 : 1);
+`, 0o755)+` "$full"`)
+	}
+	program := write("start", strings.NewReplacer(replace...).Replace(string(cronStartScript)), 0o755)
 	fresh := func(line string, busy ...int) {
 		t.Helper()
-		for _, dir := range []string{"etc", "state", "log", "broken", "held"} {
+		for _, dir := range []string{"etc", "state", "log", "broken", "held", "after"} {
 			if err := os.RemoveAll(filepath.Join(root, dir)); err != nil {
 				t.Fatal(err)
 			}
@@ -602,7 +688,7 @@ esac
 	const line = "* * * * * root /etc/simple-panel/cron/start " + job
 	const locked = "flock --timeout 50 9\n"
 	started := func(slot int) string {
-		return fmt.Sprintf("%sreset-failed %s@*.service\nstart --no-block %[2]s@%[3]d.service\n", locked, job, slot)
+		return fmt.Sprintf("%sreset-failed %s@*.service\nstart --no-block %[2]s@%[3]d.service, locked\n", locked, job, slot)
 	}
 
 	fresh(line)
@@ -649,19 +735,24 @@ esac
 	}
 	// It goes while this one waits for the lock.
 	fresh(line)
-	write("flock", "#!/bin/sh\necho locked >>\""+root+"/log\"\nrm \""+root+"/"+table+"\"\n", 0o755)
-	if log, code := run(); code != 0 || log != "locked\n" {
+	write("after", "rm '"+root+"/"+table+"'\n", 0o644)
+	if log, code := run(); code != 0 || log != locked {
 		t.Errorf("deleted meanwhile: %d\n%s", code, log)
 	}
 	if _, err := os.Stat(skipped); err == nil {
 		t.Error("deleted meanwhile: a file is left")
 	}
-	write("flock", "#!/bin/sh\nexit 1\n", 0o755)
+	// Another start deletes the file that this one waits for. The agent would not find a lock on it.
 	fresh(line)
-	if log, code := run(); code == 0 || log != "" {
+	write("after", "rm '"+skipped+"'\n", 0o644)
+	if log, code := run(); code != 0 || log != locked+started(1) {
+		t.Errorf("the file was deleted: %d\n%s", code, log)
+	}
+	fresh(line)
+	write("held", "", 0o644)
+	if log, code := run(); code == 0 || log != locked {
 		t.Errorf("without the lock: %d\n%s", code, log)
 	}
-	write("flock", "#!/bin/sh\nexit 0\n", 0o755)
 	fresh(line)
 	write("broken", "", 0o644)
 	if log, code := run(); code == 0 || strings.Contains(log, "start") {

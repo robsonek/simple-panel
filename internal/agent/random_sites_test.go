@@ -201,6 +201,11 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 				wrong("%s: %s still runs, and nobody would find it", name, unit)
 			}
 		}
+		for unit, state := range w.s.states {
+			if strings.HasPrefix(unit, "sp-cron-"+user+"-") && strings.HasPrefix(state, "failed") {
+				wrong("%s: systemd still calls %s failed, which was only stopped", name, unit)
+			}
+		}
 		dbs, err := w.s.loadDatabases()
 		if err != nil {
 			wrong("%v", err)

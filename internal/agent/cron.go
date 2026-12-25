@@ -658,7 +658,8 @@ func (a *Agent) settledRuns(ctx context.Context, user string, jobs []jobUnit) (u
 }
 
 // awaitStarts waits until every start of a job is over that has seen the job in the table of cron.
-// cronStarter holds this lock from before it looks into the table until systemd has the start.
+// cronStarter holds this lock from before it looks into the table until systemd has the start. It
+// only goes on with a lock on the file that has this name, so nobody misses it here.
 func (a *Agent) awaitStarts(ctx context.Context, user string, id int64) error {
 	f, err := os.Open(a.at(skippedPath(user, id)))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -1151,6 +1152,7 @@ func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs 
 	for _, job := range jobs {
 		units = append(units, jobUnit{job.ID, job.Overlap}.runs(user))
 	}
+	asked := a.now()
 	shown, err := a.showUnits(ctx, "Id,ActiveState,SubState,Result,Job", units)
 	if err != nil {
 		return "", nil, rpc.Failed("cannot ask systemd about the jobs", err)
@@ -1197,7 +1199,7 @@ func (a *Agent) jobStates(ctx context.Context, spec api.SiteSpec, uid int, jobs 
 		if job.Overlap {
 			state.Skipped = a.readSkipped(user, job.ID)
 		}
-		state.Last, state.slot, state.Running = a.lastCronRun(ctx, home, unit, active)
+		state.Last, state.slot, state.Running = a.lastCronRun(ctx, home, unit, active, asked)
 		states = append(states, state)
 	}
 	return problem, states, nil
@@ -1214,8 +1216,8 @@ func (a *Agent) readSkipped(user string, id int64) time.Time {
 }
 
 // lastCronRun returns the run of a job that was started last, or nil, its slot, and whether it goes
-// on. active are the slots with a run.
-func (a *Agent) lastCronRun(ctx context.Context, home sysrun.SiteFS, job jobUnit, active map[int]bool) (last *api.CronRun, slot int, running bool) {
+// on. active are the slots that had a run when systemd was asked.
+func (a *Agent) lastCronRun(ctx context.Context, home sysrun.SiteFS, job jobUnit, active map[int]bool, asked time.Time) (last *api.CronRun, slot int, running bool) {
 	if !job.overlaps {
 		data, err := home.ReadTail(ctx, api.CronRunFile(job.id, 0), api.CronRunLimit)
 		if err != nil {
@@ -1235,16 +1237,26 @@ func (a *Agent) lastCronRun(ctx context.Context, home sysrun.SiteFS, job jobUnit
 	slot = 1
 	for i, data := range records {
 		run := a.parseCronRun(data)
-		if active[i+1] && (run == nil || !run.End.IsZero()) {
-			// This one has not recorded its start yet, so it is newer than all others.
+		if active[i+1] && (run == nil || !run.End.IsZero() && run.End.Before(asked.Add(-justEnded))) {
+			// The record is that of an earlier run in this slot. The present one has not recorded its
+			// start yet, so it is newer than all others.
 			return run, i + 1, true
 		}
 		if run != nil && (last == nil || run.Start.After(last.Start)) {
 			last, slot = run, i+1
 		}
 	}
-	return last, slot, active[slot]
+	return last, slot, last != nil && last.End.IsZero() && active[slot]
 }
+
+const (
+	// justEnded is how long ago a run may have ended that systemd still calls active: its program
+	// records the end, and then the unit goes.
+	justEnded = 2 * time.Second
+
+	// clockSlack is how far in the future a run may have started.
+	clockSlack = 5 * time.Second
+)
 
 // parseCronRun returns the record of a run, or nil. The site can have put anything there, so
 // only what is plausible gets through.
@@ -1253,13 +1265,15 @@ func (a *Agent) parseCronRun(data []byte) *api.CronRun {
 	if json.Unmarshal(data, &run) != nil {
 		return nil
 	}
-	plausible := func(t time.Time) time.Time {
-		if t.Year() < 2000 || t.After(a.now().Add(24*time.Hour)) {
+	plausible := func(t time.Time, ahead time.Duration) time.Time {
+		if t.Year() < 2000 || t.After(a.now().Add(ahead)) {
 			return time.Time{}
 		}
 		return t
 	}
-	run.Start, run.End = plausible(run.Start), plausible(run.End)
+	// A start that is still to come would be newer than all real ones and than each skipped start,
+	// for example after the clock was put back.
+	run.Start, run.End = plausible(run.Start, clockSlack), plausible(run.End, 24*time.Hour)
 	if run.ExitCode < 0 || run.ExitCode > 255 {
 		run.ExitCode = 0
 		run.Error = "the recorded result makes no sense"
