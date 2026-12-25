@@ -44,6 +44,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 	if len(domain.String()) > api.MaxSiteDomain {
 		return nil // there cannot be such a site
 	}
+	ctx = telling(ctx, p)
 	known, err := a.deletable(domain)
 	if err != nil {
 		return err

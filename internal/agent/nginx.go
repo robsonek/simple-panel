@@ -377,6 +377,7 @@ func (a *Agent) reloadNginx(ctx context.Context) error {
 	used, err := a.watchReload(ctx)
 	if err == nil && !used {
 		slog.Warn("it is not known whether nginx uses its new configuration", "log", nginxErrors)
+		tell(ctx, "nginx was told to read its configuration again. It is not known yet whether it uses that. If not, the reason is in its log, usually "+nginxErrors)
 	}
 	return err
 }
@@ -635,7 +636,7 @@ func (a *Agent) ReloadNginx(ctx context.Context, p rpc.Progress) error {
 		case used:
 			p("The configuration is right, and nginx uses it")
 		default:
-			p("The configuration is right, and nginx was told to use it. Whether it does is not known yet. If not, the reason is in " + nginxErrors)
+			p("The configuration is right, and nginx was told to use it. Whether it does is not known yet. If not, the reason is in its log, usually " + nginxErrors)
 		}
 		return struct{}{}, nil
 	})(ctx, struct{}{}, p)

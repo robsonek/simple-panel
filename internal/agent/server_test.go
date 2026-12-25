@@ -298,7 +298,13 @@ func TestARefusedReloadIsNoticed(t *testing.T) {
 		// The change of a site is no success either, and is taken back.
 		s.workers("101")
 		spec.Aliases = []ident.Domain{domain(t, "b.test")}
-		_, err = s.applySite(t.Context(), spec, quiet)
+		told := false
+		_, err = exclusively(s.Agent, s.applySite)(t.Context(), spec, func(line string) {
+			told = told || strings.Contains(line, "It is not known yet whether it uses that")
+		})
+		if told != strings.HasPrefix(tt.says, "Whether") {
+			t.Errorf("%s: a job says that it is not known: %v", name, told)
+		}
 		if (err != nil) != (tt.refused != "") || strings.Contains(s.read(vhostPath(spec.Domain)), "b.test") != (tt.refused == "") {
 			t.Errorf("%s: a change of a site: %v", name, err)
 		}
