@@ -231,9 +231,12 @@ func (s *Setup) onlyLocalMariaDB() error {
 // because every backup needs it. So an interrupted setup loses nothing.
 func (s *Setup) backups(ctx context.Context) error {
 	local, err := s.backupsOn(ctx, s.run, s.note)
-	s.recoveryKey = local.Key
+	s.recoveryKey, s.backupsKept = local.Key, local.Kept
 	if err != nil {
 		return err
+	}
+	if local.Elsewhere != "" {
+		s.note(local.Elsewhere)
 	}
 	if local.Lost && s.finished() {
 		s.named["backups lost"] = "there were no backups any more in /var/backups/simple-panel, so the setup has made a new, empty place for them there, with the same recovery key. " +

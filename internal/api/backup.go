@@ -125,6 +125,8 @@ type BackupPlace struct {
 	CheckError  string // what the last check found
 	ExpiryError string // why no old backup was deleted in the last run
 	KeepsAll    bool   // this server never deletes anything there
+	// AsksRetention: nothing expires there until root says for how long to keep backups.
+	AsksRetention bool
 	Site        *BackupSite
 	Failing     []BackupSite // whose last backup failed
 }

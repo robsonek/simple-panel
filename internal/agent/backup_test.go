@@ -835,6 +835,9 @@ func TestAReplacementServerKeepsTheBackupsOfTheLostOne(t *testing.T) {
 	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.SetRetention(t.Context(), 14, quiet); err != nil { // before that nothing expires
+		t.Fatal(err)
+	}
 	s.backUp(t)
 	// Of the lost server, and of this one. For the first run this looks like a clock that is
 	// far ahead, so nothing expires at all.
@@ -858,6 +861,9 @@ func TestASiteCreatedByHandLeavesTheBackupsOfTheLostOne(t *testing.T) {
 	const days = 14 // that have a backup, the last one 16 days ago
 	r.repos[remote] = &fakeRepo{password: "old key", snapshots: append(daily(s, "shop.test", days+15, 16), madeAt(panelHost, "", s.now().AddDate(0, 0, -16)))}
 	if _, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRetention(t.Context(), 14, quiet); err != nil { // before that nothing expires
 		t.Fatal(err)
 	}
 	night := func() {

@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -178,7 +179,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	showsKey := keyID(s.recoveryKey) != s.record.ShownKey // also if a run that made it has failed
 	if showsKey {
 		line("\nBACKUPS")
-		line("  Every night, in /var/backups/simple-panel on this server, and kept for 14 days.")
+		line("  Every night, in /var/backups/simple-panel on this server, and kept %s.", cmp.Or(s.backupsKept, "for 14 days"))
 		line("  Recovery key:  %s", s.recoveryKey)
 		line("                 Nobody can read a backup without it. Keep it somewhere else than on this server:")
 		line("                 if the server is lost, you need it to get your sites back.")

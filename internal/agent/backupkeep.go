@@ -113,15 +113,37 @@ type notExpiring struct{ why string }
 
 func (e *notExpiring) Error() string { return e.why }
 
-// needsRetention reports whether another server has made backups in a place, and nobody has told
-// this one for how long to keep them. The number of a lost server is on no other, and the usual one
-// may be less.
-func (a *Agent) needsRetention(snaps []snapshot) (bool, error) {
+// noRetention is why nothing expires in a place with the backups of another server.
+const noRetention = "there are backups of another server, and this one does not know for how many days those are to be kept. Nothing is deleted until you say so. Once all sites are back, run: sudo simple-panel backup retention --days N. The usual number is 14. What is older is then deleted for good, so take a large one if you are not sure. If the other server never deleted anything in the remote place, run \"sudo simple-panel backup setup\" again with --append-only"
+
+// madeElsewhere reports whether another server has made backups in a place: they were there when it
+// was connected, or have the ID of another one.
+func (a *Agent) madeElsewhere(state *backupState, r *repository, snaps []snapshot) bool {
+	own := a.serverID()
+	return state.notes(r).Elsewhere || slices.ContainsFunc(snaps, func(snap snapshot) bool { return snap.Host == panelHost && snap.Server != "" && snap.Server != own })
+}
+
+// elsewhereNote says for how long the backups of another server are kept in a place, or returns "" if
+// there are none.
+func (a *Agent) elsewhereNote(r *repository, snaps []snapshot) (string, error) {
+	state, err := a.loadBackupState()
+	if err != nil || !a.madeElsewhere(state, r, snaps) {
+		return "", err
+	}
+	if asks, err := a.needsRetention(state, r, snaps); err != nil || asks {
+		return "About " + r.title() + ": " + noRetention, err
+	}
+	days, err := a.retention()
+	return fmt.Sprintf("About %s: there are backups of another server. This one keeps backups for %d days, which counts for them as well: the next backup of everything deletes older ones for good. To keep them for longer, run before that: sudo simple-panel backup retention --days N", r.title(), days), err
+}
+
+// needsRetention reports whether there are such backups, and nobody has told this server for how
+// long to keep them. The number of a lost server is on no other, and the usual one may be less.
+func (a *Agent) needsRetention(state *backupState, r *repository, snaps []snapshot) (bool, error) {
 	if known, err := a.exists(retentionPath); err != nil || known {
 		return false, err
 	}
-	own := a.serverID()
-	return slices.ContainsFunc(snaps, func(snap snapshot) bool { return snap.Host == panelHost && snap.Server != "" && snap.Server != own }), nil
+	return a.madeElsewhere(state, r, snaps), nil
 }
 
 // checkClock finds out whether the time of this server can be trusted. With a clock that is
@@ -183,10 +205,10 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 	if err := a.checkClock(ctx, r, found.good, place.Misdated, days); err != nil {
 		return err
 	}
-	if asks, err := a.needsRetention(found.good); err != nil {
+	if asks, err := a.needsRetention(state, r, found.good); err != nil {
 		return err
 	} else if asks {
-		return &notExpiring{fmt.Sprintf("%s has backups of another server, and this one does not know for how many days that was to keep them. Nothing is deleted until you say so. For the usual %d days, run: sudo simple-panel backup retention --days %d. If the other server never deleted anything there, run \"sudo simple-panel backup setup\" again with --append-only", r.title(), defaultRetention, defaultRetention)}
+		return &notExpiring{noRetention}
 	}
 	paused := afterPause(found.good, began, days) && !place.Paused
 	if paused != place.Paused {
@@ -330,10 +352,18 @@ func (a *Agent) SetRetention(ctx context.Context, days int, p rpc.Progress) erro
 	if err != nil {
 		return err
 	}
+	before := ""
+	if known, err := a.exists(retentionPath); err == nil && known {
+		if number, err := a.retention(); err == nil && number != days {
+			before = fmt.Sprintf(". It was %d", number)
+		}
+	} else if err == nil && days != defaultRetention {
+		before = fmt.Sprintf(". It was %d", defaultRetention)
+	}
 	if err := a.writeRetention(ctx, days, p); err != nil {
 		return err
 	}
-	p(fmt.Sprintf("Backups are kept for %d days from now on", days))
+	p(fmt.Sprintf("Backups are kept for %d days from now on%s", days, before))
 	var errs []error
 	for _, r := range repos {
 		if err := a.applyRetention(ctx, r, days, p); err != nil {

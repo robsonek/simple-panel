@@ -660,7 +660,7 @@ func TestTheBackupsOfAnotherServerWaitForTheNumberOfDays(t *testing.T) {
 	panel.tags = []string{serverTag + "another"}
 	r.repos[remote] = &fakeRepo{password: "old key", snapshots: append(daily(s, "shop.test", 60, 1), panel)}
 	result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet)
-	if err != nil || !result.AsksRetention {
+	if err != nil || !strings.Contains(result.Elsewhere, "Nothing is deleted until you say so") {
 		t.Fatalf("%+v, %v", result, err)
 	}
 	for range 2 {
@@ -670,7 +670,7 @@ func TestTheBackupsOfAnotherServerWaitForTheNumberOfDays(t *testing.T) {
 	if n := count(r.repos[remote], "shop.test"); n != 60 {
 		t.Errorf("%d of 60 are left", n)
 	}
-	if of := s.backups(t, "").Places; !strings.Contains(of[1].ExpiryError, "backup retention --days 14") || of[0].ExpiryError != "" {
+	if of := s.backups(t, "").Places; !strings.Contains(of[1].ExpiryError, "backup retention --days N") || !of[1].AsksRetention || of[0].ExpiryError != "" {
 		t.Errorf("places %+v", of)
 	}
 	if err := s.SetRetention(t.Context(), 30, quiet); err != nil {
@@ -679,6 +679,91 @@ func TestTheBackupsOfAnotherServerWaitForTheNumberOfDays(t *testing.T) {
 	s.backUp(t)
 	if n := count(r.repos[remote], "shop.test"); n < 30 || n > 32 {
 		t.Errorf("%d are left of 30 days", n)
+	}
+}
+
+// It counts how the place came to this server, also if nothing in the backups tells of another one.
+func TestBackupsThatWereThereBefore(t *testing.T) {
+	const remote = "s3:https://s3.example/bucket/server1"
+	connect := func(s *server, config RemoteConfig) string {
+		t.Helper()
+		result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, RecoveryKey: "old key"}, quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Elsewhere
+	}
+	nights := func(s *server, r *fakeRestic) {
+		t.Helper()
+		for range 2 {
+			s.backUp(t)
+			s.setClock(r, s.now().AddDate(0, 0, 1))
+		}
+	}
+
+	// Its panel was never saved.
+	s, r, _ := backupServer(t)
+	r.repos[remote] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 60, 1)}
+	if text := connect(s, s3Config()); !strings.Contains(text, "Nothing is deleted until you say so") {
+		t.Errorf("setup says %q", text)
+	}
+	if of := s.backups(t, "").Places[1]; !of.AsksRetention || of.ExpiryError == "" {
+		t.Errorf("before the first night: %+v", of)
+	}
+	connect(s, s3Config()) // to correct something
+	nights(s, r)
+	if n := count(r.repos[remote], "shop.test"); n != 60 {
+		t.Errorf("%d of 60 are left", n)
+	}
+	config := s3Config()
+	config.AppendOnly = true
+	if text := connect(s, config); text != "" {
+		t.Errorf("append-only: %q", text)
+	}
+
+	// This server has a number already, for example because of a full disk.
+	s, r, _ = backupServer(t)
+	if err := s.SetRetention(t.Context(), 7, quiet); err != nil {
+		t.Fatal(err)
+	}
+	r.repos[remote] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 60, 1)}
+	if text := connect(s, s3Config()); !strings.Contains(text, "keeps backups for 7 days, which counts for them as well") {
+		t.Errorf("with a number: %q", text)
+	}
+
+	// The directory of an old disk, with the same machine ID and the old key.
+	s, r, _ = backupServer(t)
+	s.backUp(t)
+	old := r.repos[localAddress]
+	r.repos[localAddress] = &fakeRepo{password: old.password, snapshots: append(daily(s, "shop.test", 60, 1), old.snapshots...)}
+	made, err := s.SetUpBackups(t.Context(), quiet)
+	if err != nil || !strings.Contains(made.Elsewhere, "Nothing is deleted") || made.Kept != "until you say for how long" {
+		t.Fatalf("%+v, %v", made, err)
+	}
+	nights(s, r)
+	if n := count(r.repos[localAddress], "shop.test"); n != 60 {
+		t.Errorf("old disk: %d of 60 are left", n)
+	}
+}
+
+// A new password that nobody knows must not be passed off as the previous one.
+func TestAStrangePasswordIsNotPutBack(t *testing.T) {
+	s, _, m := changedShopWithBackups(t)
+	m.users["shop"] = ""
+	s.failOnce = true
+	s.fail["restart sp-fpm-"] = "broken"
+	err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet)
+	if err == nil || !strings.Contains(err.Error(), "the database user shop had a password of an unusual kind") || !strings.Contains(err.Error(), "New password") {
+		t.Errorf("error %v", err)
+	}
+	// One that could be put back is.
+	s, _, m = changedShopWithBackups(t)
+	m.users["shop"] = nativeHash("another")
+	s.failOnce = true
+	s.fail["restart sp-fpm-"] = "broken"
+	err = s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet)
+	if err == nil || strings.Contains(err.Error(), "unusual") || m.users["shop"] != nativeHash("another") {
+		t.Errorf("%v, password %q", err, m.users["shop"])
 	}
 }
 

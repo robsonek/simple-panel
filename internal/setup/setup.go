@@ -129,6 +129,7 @@ type Setup struct {
 	backupsWork func(context.Context, sysrun.Runner) error
 
 	recoveryKey string // of the backups on this server
+	backupsKept string // for how long
 }
 
 // New returns a Setup that starts programs with r and tells the user on out what

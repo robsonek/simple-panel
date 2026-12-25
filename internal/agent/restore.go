@@ -1250,6 +1250,9 @@ func (a *Agent) putBack(ctx context.Context, j *restoreJournal) (missing string,
 	}
 	// Last, because an attempt that is repeated still needs the files.
 	for _, db := range j.Databases {
+		if lost := db.lostPassword(); lost != "" {
+			problems = append(problems, lost)
+		}
 		if refused[db] == nil {
 			continue
 		}

@@ -43,7 +43,7 @@ func (s *server) backupList(ctx context.Context, site *store.Site) (api.BackupLi
 // keptFor says how long backups are kept.
 func keptFor(list api.BackupList) string {
 	days := fmt.Sprintf("%d days", list.RetentionDays)
-	if slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.KeepsAll }) {
+	if slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.KeepsAll || p.AsksRetention }) {
 		return "at least " + days
 	}
 	return days
@@ -129,7 +129,7 @@ func (s *server) renderBackups(w http.ResponseWriter, r *http.Request, status in
 	keepsAll := map[string]bool{}
 	for _, p := range list.Places {
 		view.Places = append(view.Places, s.describePlace(p))
-		keepsAll[p.Name] = p.KeepsAll
+		keepsAll[p.Name] = p.KeepsAll || p.AsksRetention
 	}
 	view.NoRemote = list.Ready && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.Name == api.BackupRemote })
 	for _, d := range list.Deleted {

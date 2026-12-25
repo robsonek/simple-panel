@@ -315,6 +315,10 @@ type LocalBackups struct {
 	Key string // the recovery key
 	// Lost: this server had one before, but nothing was there any more, so it is a new one.
 	Lost bool
+	// Elsewhere is as in RemoteResult.
+	Elsewhere string
+	// Kept says for how long backups are kept.
+	Kept string
 }
 
 // SetUpBackups makes the repository on this server, unless there is one, and puts the modes
@@ -415,6 +419,20 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 			localRepository, localKeyPath, localRepository, localRepository, err)
 	case err != nil:
 		return local, err
+	}
+	days, err := a.retention()
+	if err != nil {
+		return local, err
+	}
+	local.Kept = fmt.Sprintf("for %d days", days)
+	// Those of the panel tell more, but nobody waits for restic here.
+	if local.Elsewhere, err = a.elsewhereNote(repo, nil); err != nil {
+		return local, err
+	}
+	if known, err := a.exists(retentionPath); err != nil {
+		return local, err
+	} else if local.Elsewhere != "" && !known {
+		local.Kept = "until you say for how long"
 	}
 	return local, nil
 }
@@ -717,7 +735,17 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	deleted := map[ident.Domain]*api.DeletedSite{}
 	for _, name := range places {
 		of, current := a.currentPlace(state, name, remote)
-		list.Places = append(list.Places, describePlace(name, of, here, req.Site))
+		described := describePlace(name, of, here, req.Site)
+		// Also before the first run has said so.
+		if repo := (&repository{place: name, id: of.Repository}); state.notes(repo).Elsewhere && !(name == api.BackupRemote && remote.AppendOnly) {
+			if described.AsksRetention, err = a.needsRetention(state, repo, nil); err != nil {
+				return list, err
+			}
+			if described.AsksRetention && described.ExpiryError == "" {
+				described.ExpiryError = noRetention
+			}
+		}
+		list.Places = append(list.Places, described)
 		if name == api.BackupRemote {
 			list.Places[len(list.Places)-1].KeepsAll = remote.AppendOnly
 		}

@@ -937,9 +937,10 @@ type RemoteOptions struct {
 type RemoteResult struct {
 	Created    bool // the repository is new
 	AppendOnly bool // see RemoteConfig
-	// AsksRetention: nothing expires there until root says for how long to keep backups.
-	AsksRetention bool
-	Sites         []StoredSite
+	// Elsewhere is what root has to know if another server has made backups there, which this one
+	// may delete, see elsewhereNote.
+	Elsewhere string
+	Sites     []StoredSite
 }
 
 // StoredSite is a site that a repository has backups of.
@@ -1061,11 +1062,6 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	if err != nil {
 		return none, err
 	}
-	if !o.Config.AppendOnly {
-		if result.AsksRetention, err = a.needsRetention(snaps); err != nil {
-			return none, err
-		}
-	}
 	sites := map[string]StoredSite{}
 	for _, snap := range snaps { // the newest last
 		if snap.Host != panelHost {
@@ -1096,7 +1092,11 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 		return none, errors.Join(err, txn.Rollback())
 	}
 	// What was known about the previous one says nothing about this one.
-	return result, a.replacePlace(r, snaps)
+	if err := a.replacePlace(r, snaps); err != nil || o.Config.AppendOnly {
+		return result, err
+	}
+	result.Elsewhere, err = a.elsewhereNote(r, snaps)
+	return result, err
 }
 
 // EnsureSFTPKey returns the public key with which this server logs in for SFTP, and

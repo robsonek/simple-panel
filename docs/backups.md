@@ -106,7 +106,7 @@ Whoever is root on your server has the keys to the remote place too. Then only t
 
 **Versioning with object lock (recommended, S3 only).** Turn on versioning for the bucket, and object lock with a default retention of, for example, 30 days. A deleted or overwritten object then stays as an older version, which nobody can remove before its time, not even with your access key. The panel works as usual. Add a lifecycle rule that deletes non-current versions after the same time, or the bucket grows for ever. To use the backups after an attack, copy the bucket as it was before that into a new one, for example with `rclone copy --s3-version-at "2026-12-20" ...`, and recover from there.
 
-**An append-only key (S3).** Give the server a key that cannot delete backups, and run the setup with `--append-only`. The server then never deletes anything there, and that stays so until you run the setup with `--append-only=false`. The key needs `s3:ListBucket` and `s3:GetBucketLocation` for the bucket, `s3:GetObject` and `s3:PutObject` for everything in the directory, and `s3:DeleteObject` only for `locks/*` in it. `s3:PutObject` can still overwrite objects, so versioning is needed here as well. Nothing expires by itself then. Remove old backups from time to time from your own computer with a key that may do that. First look for backups in which files are missing:
+**An append-only key (S3).** Give the server a key that cannot delete backups, and run the setup with `--append-only`. The server then never deletes anything there, and that stays so until you run the setup with `--append-only=false`, or connect the place to another server, which has to be told again. The key needs `s3:ListBucket` and `s3:GetBucketLocation` for the bucket, `s3:GetObject` and `s3:PutObject` for everything in the directory, and `s3:DeleteObject` only for `locks/*` in it. `s3:PutObject` can still overwrite objects, so versioning is needed here as well. Nothing expires by itself then. Remove old backups from time to time from your own computer with a key that may do that. First look for backups in which files are missing:
 
 ```sh
 restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY snapshots --host simple-panel-incomplete
@@ -210,11 +210,7 @@ You need the recovery key of the lost server, and the data of your storage: for 
 
    At the end, it lists the sites that it has found, with the time of their last backups.
 
-   Then say for how long backups are to be kept. The new server does not know the number of the lost one, and deletes nothing in this place until you do. If you had never changed it, it is 14; take more if you want to have the older backups for a while. If the lost server was not to delete anything there, run the setup above once more with `--append-only` instead.
-
-   ```sh
-   sudo simple-panel backup retention --days 14
-   ```
+   The new server deletes none of these backups until you say for how long to keep them, see [After a recovery](#after-a-recovery). If the lost server was not to delete anything there, run the setup above once more with `--append-only`.
 
 4. Bring all sites back:
 
@@ -261,7 +257,7 @@ You need the directory `/var/backups/simple-panel` of the old server, and its re
    sudo simple-panel setup
    ```
 
-   Then say for how long backups are to be kept, for example `sudo simple-panel backup retention --days 14`. Until you do, the new server deletes none of the old ones, because it does not know the number of the lost server.
+   It deletes none of the old backups until you say for how long to keep them, see [After a recovery](#after-a-recovery).
 
 5. Bring all sites back:
 
@@ -305,7 +301,13 @@ The present state is saved first, so you can go back. If that fails because the 
 
 4. **Keep the old recovery key.** The place that you have connected goes on with it, for good. If you came from the remote storage, you have two keys now: the old one for the remote place and the new one for the backups on the server.
 
-5. Look at each site soon. The old backups stay for a while, but each day with a new one takes the place of one old day, see [above](#where-backups-are-and-for-how-long). If you need more time, run `sudo simple-panel backup retention --days 60`.
+5. Look at each site soon.
+
+6. Once all sites are back and work, say for how long backups are to be kept. The new server does not know the number of the lost one, and until then it deletes nothing in the place with the old backups. The usual number is 14. **Older ones are then deleted for good**, on the server at once and in the remote place with the next backup, and later each day with a new one takes the place of one old day, see [above](#where-backups-are-and-for-how-long). So take a large number if you are not sure; you can lower it at any time. If you have the whole old disk, the number of the lost server is in `/mnt/etc/simple-panel/backup/retention`; there is no such file if it was 14.
+
+   ```sh
+   sudo simple-panel backup retention --days 60
+   ```
 
 ### Good to know
 
@@ -399,7 +401,7 @@ The panel needs a little room as well, to let somebody sign in and to begin a jo
 
    The second command makes no last backup, which would need space again. The earlier backups of the site stay. To delete single files of a site, log in as that site over SFTP or SSH. A site gives its files any name, also one that has a command in it, so do not paste such names into a shell of root.
 
-3. Once there is room, set the days back **first**, and then make a new backup. The number counts for the remote place as well: a backup that runs while it is 7 deletes the older ones there too, today or in the coming night.
+3. Once there is room, set the days back **first**, and then make a new backup. The number counts for the remote place as well: a backup that runs while it is 7 deletes the older ones there too, today or in the coming night. The first command has said what the number was before; it is 14 if you have never changed it.
 
    ```sh
    sudo simple-panel backup retention --days 14

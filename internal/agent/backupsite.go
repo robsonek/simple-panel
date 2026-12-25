@@ -78,6 +78,8 @@ type databaseRecord struct {
 	SHA256 string
 
 	id string // in the record of the agent, only while the backup is made
+	// strange: MariaDB has a password of another kind, or none, and Hash is one that nobody knows.
+	strange bool
 }
 
 // certificateNames are the certificates that a backup has. The self-signed one is
@@ -164,7 +166,7 @@ func (a *Agent) describeDatabase(ctx context.Context, name, user ident.DBName) (
 			// The user has given himself a password of another kind, or none. That must not keep the
 			// site from being saved, restored or deleted. In the backup he has one that nobody knows.
 			slog.Warn("the user of a database has no password that a backup can keep", "database", name.String())
-			fields[last] = nativeHash(rand.Text())
+			fields[last], db.strange = nativeHash(rand.Text()), true
 		}
 	}
 	if len(fields) == 1 && passwordHashSQL.MatchString(fields[0]) {
