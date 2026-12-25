@@ -28,6 +28,10 @@ type fakeMariaDB struct {
 	sizes            map[string]int
 	// fail makes the statements from the first line with this prefix on fail.
 	fail string
+	// answer is the error then, if it is not that of a wrong password.
+	answer string
+	// prepared is what XA RECOVER prints.
+	prepared string
 }
 
 var quotedName = regexp.MustCompile("`([^`]+)`")
@@ -37,6 +41,9 @@ func (m *fakeMariaDB) run(statements string) (string, error) {
 	for line := range strings.Lines(statements) {
 		line = strings.TrimSpace(line)
 		if m.fail != "" && strings.HasPrefix(line, m.fail) {
+			if m.answer != "" {
+				return "", errors.New(m.answer)
+			}
 			// Like MariaDB, it repeats what it was told.
 			return "", errors.New("ERROR 1045 (28000) at line 3: near '" + statements + "'")
 		}
@@ -45,6 +52,8 @@ func (m *fakeMariaDB) run(statements string) (string, error) {
 			name = found[1]
 		}
 		switch {
+		case strings.HasPrefix(line, "XA RECOVER"):
+			out.WriteString(m.prepared)
 		case strings.HasPrefix(line, "SELECT 'database'"):
 			literals := regexp.MustCompile(`= '([a-z0-9_]+)'`).FindAllStringSubmatch(line, -1)
 			if m.databases[literals[0][1]] {
@@ -215,7 +224,7 @@ func TestCreateDatabase(t *testing.T) {
 		t.Error("no progress")
 	}
 	for _, c := range s.Calls() {
-		want := []string{"--no-defaults", "--batch", "--skip-column-names", "--protocol=socket", "--default-character-set=utf8mb4"}
+		want := []string{"--no-defaults", "--batch", "--skip-column-names", "--protocol=socket", "--default-character-set=utf8mb4", "--binary-mode"}
 		if c.Path != mariadbClient || !slices.Equal(c.Args, want) || len(c.Env) > 0 || c.As != nil {
 			t.Errorf("call %+v", c)
 		}
@@ -364,6 +373,52 @@ func TestInterruptedDatabaseOperationsCanBeRepeated(t *testing.T) {
 		if len(s.databasesOf(t, "a.test")) != 0 || len(m.databases) != 0 || len(m.users) != 0 {
 			t.Errorf("%s: left %v %v", step, m.databases, m.users)
 		}
+	}
+}
+
+// A site can prepare a transaction and leave. No end of a connection ends that. Somebody copies the
+// command into a shell, so nothing of what the site has chosen may be in it as it is.
+func TestATransactionThatWasLeftIsNamed(t *testing.T) {
+	const want = `sudo mariadb -e "XA ROLLBACK X'24286964295c0a27',X'62',7; XA ROLLBACK X'78',X'',1"`
+	s, m := dbServer(t)
+	s.createDB(t, "a.test", "shop", "shop")
+	m.fail, m.answer = "DROP DATABASE", "ERROR 1205 (HY000) at line 4"
+	m.prepared = "7\t8\t1\t$(id)" + `\\\n` + "'b\n1\t1\t0\tx\n"
+	_, database := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
+	site := s.DeleteSite(t.Context(), domain(t, "a.test"), DeleteOptions{WithoutBackup: true}, quiet)
+	for what, err := range map[string]error{"the database": database, "the site": site} {
+		wantCode(t, what, err, rpc.CodeFailed, want)
+		if err == nil || strings.Contains(err.Error(), "$(") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	m.prepared = strings.Repeat("1\t1\t0\tx\n", 9)
+	_, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
+	if wantCode(t, "many", err, rpc.CodeFailed, "MariaDB has 9 of them"); strings.Count(err.Error(), "XA ROLLBACK") != 3 {
+		t.Errorf("many: %v", err)
+	}
+	// One that the panel cannot read hides none of the others, and is not in the command, which would end
+	// there: MariaDB takes no number for the format beyond these.
+	m.prepared = "4294967296\t1\t0\tx\n-1\t1\t0\tx\n2147483647\t1\t0\ty\n2147483648\t1\t0\tx\n"
+	_, err = s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
+	wantCode(t, "unusual numbers", err, rpc.CodeFailed, `sudo mariadb -e "XA ROLLBACK X'79',X'',2147483647"`)
+	wantCode(t, "unusual numbers", err, rpc.CodeFailed, "MariaDB has 4 of them")
+	wantCode(t, "unusual numbers", err, rpc.CodeFailed, "The panel cannot read the ID of 3")
+	m.prepared = "-1\t1\t0\tx\n"
+	_, err = s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
+	if wantCode(t, "only an unusual one", err, rpc.CodeFailed, "The panel cannot read the ID of 1"); strings.Contains(err.Error(), "sudo") {
+		t.Errorf("only an unusual one: %v", err)
+	}
+	for _, answer := range []string{"", "1\t9\t0\t$(id)\n", "$(id)\n"} { // none, and what makes no sense
+		m.prepared = answer
+		_, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
+		if wantCode(t, answer, err, rpc.CodeFailed, "still holds a lock"); strings.Contains(err.Error(), "sudo") || strings.Contains(err.Error(), "$(") {
+			t.Errorf("%q: %v", answer, err)
+		}
+	}
+	m.fail = ""
+	if err := s.DeleteSite(t.Context(), domain(t, "a.test"), DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -801,6 +856,26 @@ func TestFirstDatabaseRaisesTheConnections(t *testing.T) {
 		if tt.raised && s.read(MariaDBConf) != MariaDBOptions || !tt.raised && tt.conf != "" && s.read(MariaDBConf) != tt.conf {
 			t.Errorf("%s: %s", name, s.read(MariaDBConf))
 		}
+	}
+}
+
+// A session of the panel alone can create databases, and each takes connections from the others.
+func TestASiteCannotHaveAnyNumberOfDatabases(t *testing.T) {
+	s, _ := dbServer(t)
+	for i := range api.MaxSiteDatabases {
+		name := fmt.Sprintf("db%d", i)
+		s.createDB(t, "a.test", name, name)
+	}
+	req := api.DBCreate{Site: domain(t, "a.test"), Name: dbName(t, "more"), User: dbName(t, "more")}
+	s.reset()
+	_, err := s.createDatabase(t.Context(), req, quiet)
+	wantError(t, err, rpc.CodeConflict, "20 at most")
+	if sql := s.statements(); strings.Contains(sql, "CREATE") {
+		t.Errorf("something was created: %s", sql)
+	}
+	s.createDB(t, "b.test", "more", "more")
+	if n := connectionsEach(api.MaxSiteDatabases); n < 10 {
+		t.Errorf("%d connections are left for each", n)
 	}
 }
 

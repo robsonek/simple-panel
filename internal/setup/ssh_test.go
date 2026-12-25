@@ -240,6 +240,21 @@ func TestConfirmSSHDoesNotMoveThePort(t *testing.T) {
 	}
 }
 
+// A backup from another server can work like that, and would fail from then on without a word.
+func TestConfirmSSHNamesTheKeysOfRoot(t *testing.T) {
+	const text = "keys of root could run fixed commands"
+	for value, want := range map[string]bool{"forced-commands-only": true, "prohibit-password": false} {
+		h := ready(t)
+		h.write("/etc/ssh/sshd_config.d/60-root.conf", "PermitRootLogin "+value+"\n")
+		if err := h.ConfirmSSH(t.Context(), session()); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(h.out.String(), text); got != want {
+			t.Errorf("%s: %s", value, h.out)
+		}
+	}
+}
+
 func TestSetupNeverLoosensSSH(t *testing.T) {
 	t.Parallel()
 	const all = "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n"
@@ -548,7 +563,7 @@ func TestOldSSHPortIsClosedOnlyWhenUnused(t *testing.T) {
 		if err := h.firewall(t.Context()); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		const advice = "Run \"simple-panel setup\" before you reload SSH with another port"
+		const advice = "Run \"sudo simple-panel setup\" before you reload SSH with another port"
 		if strings.Contains(h.out.String(), advice) == tt.kept {
 			t.Errorf("%s: output %s", name, h.out)
 		}

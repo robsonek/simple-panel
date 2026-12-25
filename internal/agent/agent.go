@@ -58,9 +58,7 @@ const (
 	nginxLogDir = logDir + "/nginx"
 	siteLogDir  = api.SiteLogDir
 
-	// customDir has a directory per domain with nginx directives that only root
-	// can add. The panel never writes there.
-	customDir = "/etc/nginx/simple-panel.d"
+	customDir = api.OwnNginxDir
 
 	// crontabDir belongs to the cron daemon.
 	crontabDir = "/etc/cron.d"
@@ -114,8 +112,11 @@ type Agent struct {
 
 	requests sync.Mutex // for requestsPath
 
+	launched time.Time // when this process has begun
+
 	packages packageManager
 	updates  pendingUpdates
+	nginx    nginxAnswer
 	updating sync.Mutex // held by the operation that installs updates
 	// packageWork is work with packages, also such that nobody waits for any more.
 	packageWork sync.WaitGroup
@@ -141,6 +142,8 @@ type Agent struct {
 	mu      sync.Mutex
 	busy    ident.Domain // site of the running operation, or the zero value
 	started int          // number of operations so far
+	// deletions are the sites whose last backup is made, or that wait to be deleted after it.
+	deletions map[ident.Domain]bool
 
 	unguarded error // why GuardPorts has failed
 }
@@ -152,7 +155,7 @@ func New(r sysrun.Runner) *Agent {
 		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		said: map[ident.Domain]string{}, saidSSH: map[string]string{}, changed: sshd.Changed,
-		owner: func(uid, gid int) (int, int) { return uid, gid },
+		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(),
 	}
 	a.lookup = a.lookupAddresses
 	a.locked, a.holdPackages = a.isLocked, a.lockPackages
@@ -161,11 +164,12 @@ func New(r sysrun.Runner) *Agent {
 
 // Register adds the operations to s.
 func (a *Agent) Register(s *rpc.Server) {
-	rpc.Handle(s, api.OpSiteApply, a.applyCertified)
+	rpc.Handle(s, api.OpSiteApply, a.applyRequested)
 	// These take as long as the backup that they begin with, and longer.
 	rpc.HandleLong(s, api.OpSiteDelete, a.deleteSite)
 	rpc.HandleLong(s, api.OpBackupRestore, a.restoreBackup)
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
+	rpc.HandleRead(s, api.OpSiteCheck, a.checkSites)
 	rpc.HandleRead(s, api.OpSiteList, a.listSites)
 	rpc.HandleRead(s, api.OpSiteHashPassword, a.hashPassword)
 	rpc.HandleRead(s, api.OpSiteCheckTarget, a.checkTarget)
@@ -183,7 +187,9 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpServerReboot, a.rebootServer)
 	rpc.HandleRead(s, api.OpServiceList, a.listServices)
 	rpc.Handle(s, api.OpServiceRestart, a.restartService)
+	rpc.HandleRead(s, api.OpNginxCheck, a.checkNginx)
 	rpc.HandleRead(s, api.OpUpdatesList, a.listUpdates)
+	rpc.HandleLong(s, api.OpUpdatesLook, a.lookForUpdates)
 	// Next to the others: it only follows a service that installs.
 	rpc.HandleLong(s, api.OpUpdatesInstall, a.installUpdates)
 	rpc.Handle(s, api.OpUpdatesMode, exclusively(a, a.setUpdatesMode))
@@ -221,6 +227,40 @@ func (a *Agent) begin(domain ident.Domain) (end func()) {
 		defer a.mu.Unlock()
 		a.busy = ident.Domain{}
 	}
+}
+
+// beginDeletion notes that a site is going to be deleted, until end is called. The deletion goes on
+// for a client that has left, whoever that is, so everybody else has to know.
+func (a *Agent) beginDeletion(domain ident.Domain) (end func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.deletions == nil {
+		a.deletions = map[ident.Domain]bool{}
+	}
+	a.deletions[domain] = true
+	return func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		delete(a.deletions, domain)
+	}
+}
+
+// deletionBegan reports whether a site is going to be deleted. A command of root is another
+// process, of which only the last backup can be seen.
+func (a *Agent) deletionBegan(ctx context.Context, domain ident.Domain) bool {
+	if a.deletes(domain) {
+		return true
+	}
+	unit := backupUnit("last-backup", domain)
+	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit})
+	return err == nil && jobRuns(shown[unit])
+}
+
+// deletes is deletionBegan for this process alone.
+func (a *Agent) deletes(domain ident.Domain) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.deletions[domain]
 }
 
 // running returns the site of the running operation and how many operations have
@@ -306,6 +346,62 @@ func (a *Agent) checkOwner(path string, mode fs.FileMode, uid, gid int) (string,
 	return "", nil
 }
 
+// LinkProblem says why there must be no link in the place of a directory of the panel. What the
+// directories above it lead to does not matter, as long as only root can change that.
+//
+// The directory must not be open to the sites under its other name as well, because their sandboxes
+// only hide it here, see otherWay.
+func LinkProblem(path string) string {
+	name := filepath.Base(path)
+	return path + " is a link, and the panel needs a directory there. To have it on another disk, mount that disk at " + path + ". If the disk has other things as well, mount a directory of it, and put that into one that only root can enter, or sites could get to each other through it: " +
+		"sudo mkdir -m 700 /mnt/disk/panel; sudo mkdir /mnt/disk/panel/" + name + "; and a line in /etc/fstab: /mnt/disk/panel/" + name + " " + path + " none bind 0 0"
+}
+
+// otherWay returns another path at which the directories of all sites are, and which a site can
+// enter, or "". That is so if a directory of a disk is mounted at webDir and the disk somewhere else
+// as well.
+func (a *Agent) otherWay() (string, error) {
+	mounts, err := a.mounts()
+	if err != nil {
+		return "", err
+	}
+	var here mount // the last one that webDir is in
+	for _, m := range mounts {
+		if within(webDir, m.path) && len(m.path) >= len(here.path) {
+			here = m
+		}
+	}
+	on := filepath.Join(here.root, strings.TrimPrefix(webDir, here.path)) // that file system
+	for _, m := range mounts {
+		if m.device != here.device || !within(on, m.root) {
+			continue
+		}
+		path := filepath.Join(m.path, strings.TrimPrefix(on, m.root))
+		// The sandboxes hide these as well.
+		if path == webDir || within(path, "/home") || within(path, "/root") || within(path, "/run/user") || !a.openToAll(path) {
+			continue
+		}
+		return path, nil
+	}
+	return "", nil
+}
+
+func within(path, dir string) bool {
+	return dir == "/" || path == dir || strings.HasPrefix(path, dir+"/")
+}
+
+// openToAll reports whether everybody can go through a directory and those above it.
+func (a *Agent) openToAll(path string) bool {
+	for ; ; path = filepath.Dir(path) {
+		if info, err := os.Stat(a.at(path)); err != nil || info.Mode().Perm()&0o001 == 0 {
+			return false
+		}
+		if path == "/" {
+			return true
+		}
+	}
+}
+
 // ensureDir creates a directory with this owner and mode, or gives them to the
 // existing one. Nobody but root may be able to change its parent.
 func (a *Agent) ensureDir(path string, mode fs.FileMode, uid, gid int) error {
@@ -315,6 +411,9 @@ func (a *Agent) ensureDir(path string, mode fs.FileMode, uid, gid int) error {
 		info, statErr := os.Lstat(full)
 		if statErr != nil {
 			return statErr
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return rpc.Failed(LinkProblem(path), nil)
 		}
 		if !info.IsDir() {
 			return fmt.Errorf("%s is not a directory", path)
@@ -384,6 +483,14 @@ func complaint(err error) string {
 		return ""
 	}
 	return tail(exit.Stderr)
+}
+
+// counted writes a number of things: "1 site" or "2 sites".
+func counted(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
 }
 
 // tail returns the end of a message for the user, without control characters.

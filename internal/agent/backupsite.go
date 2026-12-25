@@ -3,6 +3,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -77,6 +78,8 @@ type databaseRecord struct {
 	SHA256 string
 
 	id string // in the record of the agent, only while the backup is made
+	// strange: MariaDB has a password of another kind, or none, and Hash is one that nobody knows.
+	strange bool
 }
 
 // certificateNames are the certificates that a backup has. The self-signed one is
@@ -153,11 +156,19 @@ func (a *Agent) describeDatabase(ctx context.Context, name, user ident.DBName) (
 	defer cancel()
 	out, err := a.runSQL(ctx, dbSetLockWait,
 		"SELECT default_character_set_name, default_collation_name FROM information_schema.schemata WHERE schema_name = "+sqlString(name.String()),
-		"SELECT JSON_VALUE(Priv, '$.authentication_string') FROM mysql.global_priv WHERE Host = 'localhost' AND User = "+sqlString(user.String()))
+		"SELECT CONCAT('=', IFNULL(JSON_VALUE(Priv, '$.authentication_string'), '')) FROM mysql.global_priv WHERE Host = 'localhost' AND User = "+sqlString(user.String()))
 	if err != nil {
 		return db, err
 	}
 	fields := strings.Fields(out)
+	if last := len(fields) - 1; last >= 0 && strings.HasPrefix(fields[last], "=") {
+		if fields[last] = fields[last][1:]; !passwordHashSQL.MatchString(fields[last]) {
+			// The user has given himself a password of another kind, or none. That must not keep the
+			// site from being saved, restored or deleted. In the backup he has one that nobody knows.
+			slog.Warn("the user of a database has no password that a backup can keep", "database", name.String())
+			fields[last], db.strange = nativeHash(rand.Text()), true
+		}
+	}
 	if len(fields) == 1 && passwordHashSQL.MatchString(fields[0]) {
 		db.Hash = fields[0]
 		return db, errDatabaseMissing
@@ -369,7 +380,7 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 	for _, r := range repos {
 		if err := a.roomFor(r); err != nil {
 			failed[r.place] = err
-			a.recordSiteBackup(r, domain, err, "")
+			a.recordSiteBackup(r, domain, err, "", "")
 			continue
 		}
 		roomy = append(roomy, r)
@@ -398,7 +409,7 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 				continue
 			}
 			failed[r.place] = tight
-			a.recordSiteBackup(r, domain, tight, "")
+			a.recordSiteBackup(r, domain, tight, "", "")
 		}
 		inOthers, staged := a.backUpSite(ctx, domain, reason, others, p)
 		maps.Copy(failed, inOthers)
@@ -434,7 +445,7 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 			failed[r.place] = err
 		} else {
 			if saved.LeftOut > 0 {
-				left := fmt.Sprintf("%d directories or files are not in the backup, because their paths are too long for any program to open.", saved.LeftOut)
+				left := fmt.Sprintf("The backup lacks directories or files whose paths are too long for any program to open: %d.", saved.LeftOut)
 				p(left)
 				note = left
 			}
@@ -449,13 +460,13 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 				failed[r.place] = err
 			}
 		}
-		a.recordSiteBackup(r, domain, err, note)
+		a.recordSiteBackup(r, domain, err, note, reason)
 	}
 	return failed, staged
 }
 
 // recordSiteBackup notes for the panel what became of a backup of a site.
-func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, err error, note string) {
+func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, err error, note, reason string) {
 	stateErr := a.changePlace(r, func(_ *backupState, place *placeState) error {
 		of := place.Sites[domain.String()]
 		_, slow := errors.AsType[*slowError](err)
@@ -464,6 +475,9 @@ func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, err error, 
 			of.Error = plain(err)
 		} else {
 			of.LastSuccess = a.now()
+			if reason == api.BackupBeforeDeletion {
+				of.LastDeletion = of.LastSuccess
+			}
 		}
 		place.Sites[domain.String()] = of
 		return nil
@@ -514,16 +528,27 @@ func (a *Agent) RunBackup(ctx context.Context, domain ident.Domain, reason strin
 	if err != nil {
 		return err
 	}
+	began := a.now()
 	release, err := a.lockSite(ctx, domain, p)
 	if err != nil {
+		// Nobody may be there who reads this.
+		for _, r := range repos {
+			if reason == "" && ctx.Err() == nil {
+				a.recordSiteBackup(r, domain, err, "", reason)
+			}
+		}
 		return err
 	}
 	defer release()
+	if reason == "" && a.aboutToBeDeleted(domain, began) {
+		p("The site is being deleted, and its last backup is made")
+		return nil
+	}
 	// A mixture is no backup. A deletion has seen to that already, as far as it can.
 	if reason != api.BackupBeforeDeletion {
 		if err := a.checkRestored(ctx, domain); err != nil {
 			for _, r := range repos {
-				a.recordSiteBackup(r, domain, err, "")
+				a.recordSiteBackup(r, domain, err, "", "")
 			}
 			return err
 		}
@@ -542,7 +567,7 @@ func (a *Agent) backUpNow(ctx context.Context, domain ident.Domain, reason strin
 	}
 	for _, r := range repos {
 		if err := failed[r.place]; err != nil {
-			a.recordSiteBackup(r, domain, err, "")
+			a.recordSiteBackup(r, domain, err, "", "")
 		}
 	}
 	if len(open) > 0 {
@@ -705,6 +730,24 @@ func (a *Agent) siteDomains() ([]ident.Domain, error) {
 	return domains, nil
 }
 
+// aboutToBeDeleted reports whether the last backup of a site has been made since a backup of it
+// waits for its turn, or right before. Between that and the deletion the lock is free for a
+// moment. No other backup may come there: that of the deletion has to stay the newest one, or
+// the site would count as lost and not as deleted. If the deletion fails, the next one is made
+// again.
+func (a *Agent) aboutToBeDeleted(domain ident.Domain, began time.Time) bool {
+	state, err := a.loadBackupState()
+	if err != nil {
+		return false // to save too much is the smaller mistake
+	}
+	for _, place := range state.Places {
+		if last := place.Sites[domain.String()].LastDeletion; last.After(began.Add(-time.Minute)) {
+			return true
+		}
+	}
+	return false
+}
+
 // backUpListed backs up a site of a list in one repository. An error means that it has no new
 // backup there.
 func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, r *repository, p rpc.Progress) error {
@@ -712,6 +755,7 @@ func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, r *reposi
 		p("Not saved: " + plain(err))
 		return err
 	}
+	began := a.now()
 	release, err := a.acquireWithin(ctx, siteLock(domain), siteTurn)
 	if errors.Is(err, context.DeadlineExceeded) {
 		// A restore and a deletion begin with a backup of their own.
@@ -731,6 +775,10 @@ func (a *Agent) backUpListed(ctx context.Context, domain ident.Domain, r *reposi
 	}
 	if acct, ok := accts.Users[ident.DeriveSiteUser(domain).String()]; !ok || acct.Domain != domain {
 		p("It was deleted meanwhile")
+		return nil
+	}
+	if a.aboutToBeDeleted(domain, began) {
+		p("It is being deleted, and its last backup is made")
 		return nil
 	}
 	if _, _, err := a.changingSite(ctx, domain); err != nil {

@@ -24,7 +24,7 @@ type AuditEntry struct {
 // AppendAudit adds an entry to the audit log. Nothing edits one, and it stays for a year at
 // least, see Tidy.
 func (s *Store) AppendAudit(ctx context.Context, e AuditEntry) error {
-	return appendAudit(ctx, s.db, e)
+	return orFull(appendAudit(ctx, s.db, e), s.path)
 }
 
 func appendAudit(ctx context.Context, db interface {

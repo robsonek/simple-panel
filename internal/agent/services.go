@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -65,12 +66,20 @@ func (a *Agent) listServices(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 		}
 	}
 	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: append([]string{"show", "--timestamp=unix",
-		"--property=Id,LoadState,ActiveState,SubState,UnitFileState,StateChangeTimestamp"}, units...)})
+		"--property=Id,LoadState,ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,StateChangeTimestamp,MainPID"}, units...)})
 	if err != nil {
 		return list, rpc.Failed("systemd does not tell how the services are", withStderr(err))
 	}
 	shown := parseUnits(res.Stdout)
+	old, err := a.oldPrograms()
+	if err != nil {
+		slog.Error("it is not known which services run an old program", "error", err)
+	}
 	for i, unit := range units {
+		// Whoever has restarted it meanwhile, another process has the new program.
+		if o, ok := old[unit]; ok && strconv.Itoa(o.PID) == shown[unit]["MainPID"] {
+			list.Services[i].OldSince, list.Services[i].OldReason = o.Since, o.Reason
+		}
 		list.Services[i].State, list.Services[i].Since = serviceState(shown[unit])
 		if list.Services[i].State == api.ServiceMissing && unit == cronService {
 			if list.Services[i].Instead, err = a.otherCron(ctx); err != nil {
@@ -105,10 +114,14 @@ func startsAlone(unit map[string]string) bool {
 }
 
 func serviceState(unit map[string]string) (state string, since time.Time) {
-	if seconds, err := strconv.ParseInt(strings.TrimPrefix(unit["StateChangeTimestamp"], "@"), 10, 64); err == nil && seconds > 0 {
+	u := unitState{active: unit["ActiveState"], sub: unit["SubState"]}
+	changed := "StateChangeTimestamp"
+	if u.running() {
+		changed = "ActiveEnterTimestamp" // the other one is also that of a reload
+	}
+	if seconds, err := strconv.ParseInt(strings.TrimPrefix(unit[changed], "@"), 10, 64); err == nil && seconds > 0 {
 		since = time.Unix(seconds, 0).UTC()
 	}
-	u := unitState{active: unit["ActiveState"], sub: unit["SubState"]}
 	switch off := unit["UnitFileState"] == "disabled" || unit["LoadState"] == "masked"; {
 	case unit == nil || unit["LoadState"] == "not-found":
 		return api.ServiceMissing, time.Time{}
@@ -164,6 +177,9 @@ func (a *Agent) restartTestedNginx(ctx context.Context, _ api.ServiceRef, p rpc.
 			reason = reported.Message
 		}
 		return struct{}{}, rpc.Failed("nginx was not restarted and goes on as before: "+reason, err)
+	}
+	if err := a.nginxComesBack(ctx); err != nil {
+		return struct{}{}, err
 	}
 	return struct{}{}, a.restartUnit(ctx, nginxService, restartLimit, p)
 }

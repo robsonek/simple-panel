@@ -64,8 +64,10 @@ func loadPages(static *staticFiles) pages {
 		"status":         statusOf,
 		"siteStatus":     siteStatusOf,
 		"siteKinds":      func() []siteKind { return siteKinds },
+		"ownNginxDir":    func() string { return api.OwnNginxDir },
 		"siteTabs":       func() any { return siteTabs },
 		"kindOf":         kindOf,
+		"guideOf":        guideOf,
 		"datetime":       func(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") },
 		"clock":          func(t time.Time) string { return t.UTC().Format("15:04:05") },
 		"machine":        func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
@@ -80,9 +82,10 @@ func loadPages(static *staticFiles) pages {
 		"databaseChoice": databaseChoice,
 		"maxDBName":      func() int { return ident.MaxDBName },
 		"codeField":      func() string { return codeField },
+		"codeHint":       func() string { return codeHint },
 		"backField":      func() string { return backField },
 		"readField":      func() string { return readField },
-		"lines":          func(text string) []string { return strings.FieldsFunc(text, func(r rune) bool { return r == '\n' }) },
+		"question":       questionParts,
 	}).ParseFS(files, sharedTemplates...))
 
 	all := pages{}

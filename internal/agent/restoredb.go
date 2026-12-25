@@ -74,7 +74,9 @@ type restoredDatabase struct {
 	Own                      bool   // MariaDB has created it and its user for this restore
 	Missing                  bool   // it had one, but its user had dropped it
 	OldCharset, OldCollation string
-	OldHash                  string
+	OldHash                  string // or "" if it is of a kind that cannot be put back
+	// PasswordSet: the user has the password of the backup by now, or is about to get it.
+	PasswordSet bool
 }
 
 // changesPassword reports whether an existing database gets another password.
@@ -482,7 +484,7 @@ func (a *Agent) dropDefinitions(ctx context.Context, name string) error {
 		return nil
 	}
 	_, err = a.rootSQL(ctx, drops...)
-	return err
+	return a.heldBack(ctx, name, err)
 }
 
 // moveTables moves tables between databases in the given order. MariaDB does all of it or
@@ -496,7 +498,7 @@ func (a *Agent) moveTables(ctx context.Context, moves []tableMove) error {
 		parts = append(parts, quoteName(m.from)+"."+quoteName(m.table)+" TO "+quoteName(m.to)+"."+quoteName(m.as))
 	}
 	_, err := a.rootSQL(ctx, "RENAME TABLE "+strings.Join(parts, ", "))
-	return err
+	return a.heldBack(ctx, moves[0].from, err)
 }
 
 type tableMove struct{ from, table, to, as string }
@@ -554,7 +556,9 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 		if db.Missing = errors.Is(err, errDatabaseMissing); err != nil && !db.Missing {
 			return err
 		}
-		db.OldCharset, db.OldCollation, db.OldHash = now.Charset, now.Collation, now.Hash
+		if db.OldCharset, db.OldCollation, db.OldHash = now.Charset, now.Collation, now.Hash; now.strange {
+			db.OldHash = ""
+		}
 		if !db.PasswordOnly {
 			present, err := a.tablesIn(ctx, name)
 			if err != nil {
@@ -615,7 +619,29 @@ func (a *Agent) replaceDatabase(ctx context.Context, j *restoreJournal, db *rest
 	if !db.changesPassword() {
 		return nil
 	}
+	db.PasswordSet = true
+	if err := a.saveJournal(j); err != nil {
+		return err
+	}
 	return a.setPasswordHash(ctx, db, db.Hash)
+}
+
+// putBackPassword undoes the change of the password. For one that cannot be put back see
+// lostPassword.
+func (a *Agent) putBackPassword(ctx context.Context, db *restoredDatabase) error {
+	if !db.changesPassword() || db.OldHash == "" {
+		return nil
+	}
+	return a.setPasswordHash(ctx, db, db.OldHash)
+}
+
+// lostPassword says that the user of a database does not have his previous password after a restore
+// was undone, or returns "".
+func (db *restoredDatabase) lostPassword() string {
+	if db.OldHash != "" || !db.PasswordSet {
+		return ""
+	}
+	return fmt.Sprintf("the database user %s had a password of an unusual kind, which cannot be put back, and has the one of the backup now. If the application does not use that, choose \"New password\" on the tab Databases", db.User)
 }
 
 // Numbers of errors of MariaDB.
@@ -793,10 +819,7 @@ func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *rest
 		return fmt.Errorf("it belongs to %s now, or was created again, so it stays as it is. The tables that %s had before are in %s", of.Site, j.Site, db.previous())
 	}
 	if db.PasswordOnly {
-		if !db.changesPassword() {
-			return nil
-		}
-		return a.setPasswordHash(ctx, db, db.OldHash)
+		return a.putBackPassword(ctx, db)
 	}
 	if _, err := a.rootSQL(ctx,
 		"KILL CONNECTION USER "+quoteName(db.User.String()),
@@ -853,10 +876,7 @@ func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *rest
 	if err != nil {
 		return err
 	}
-	if !db.changesPassword() {
-		return nil
-	}
-	return a.setPasswordHash(ctx, db, db.OldHash)
+	return a.putBackPassword(ctx, db)
 }
 
 // newTablesArrived reports whether tables from the backup have come into the present
@@ -937,7 +957,9 @@ func (a *Agent) putBackDefinitions(ctx context.Context, j *restoreJournal, db *r
 }
 
 // keepDefinitions copies the file with the definitions of a database to where root finds
-// it, and tells how to load it.
+// it, and tells how to load it: as the user of the database. mariadb-dump writes the body of a
+// routine as the site has written it, and the client does not see where a comment ends in all cases
+// as the server does. So a body can have statements that the client takes for some of their own.
 func (a *Agent) keepDefinitions(j *restoreJournal, db *restoredDatabase, refused error) (advice string, err error) {
 	data, err := os.ReadFile(a.at(definitions(j, db, "old")))
 	if err != nil {
@@ -951,7 +973,8 @@ func (a *Agent) keepDefinitions(j *restoreJournal, db *restoredDatabase, refused
 	if err := a.writeFile(file{path: kept, data: data, mode: 0o600}); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("the views, triggers and routines of the database %s could not all be created again, maybe because one of them needs more rights than the database user has (%v). To create them as root, run: sudo cat %s | sudo mariadb %s", name, refused, kept, name), nil
+	return fmt.Sprintf("the views, triggers and routines of the database %[1]s could not all be created again, maybe because one of them needs more rights than the database user has (%[2]v). They are in %[3]s. The site has written what is in this file, so never load it as root: that would also run what may be hidden in it. "+
+		"To create everything that the database user %[4]s may create, run this, which asks for his password: sudo cat %[3]s | mariadb --sandbox --binary-mode --skip-local-infile --force --user=%[4]s --password %[1]s. One that root had made has to be created by hand, by somebody who has read it", name, refused, kept, db.User), nil
 }
 
 // parkedTables returns the databases that hold the tables from before the restore, as

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
@@ -43,7 +44,7 @@ func (s *server) backupList(ctx context.Context, site *store.Site) (api.BackupLi
 // keptFor says how long backups are kept.
 func keptFor(list api.BackupList) string {
 	days := fmt.Sprintf("%d days", list.RetentionDays)
-	if slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.KeepsAll }) {
+	if slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.KeepsAll || p.AsksRetention }) {
 		return "at least " + days
 	}
 	return days
@@ -86,10 +87,42 @@ type deletedSite struct {
 	Until time.Time // it can be restored; zero if its backups do not expire
 }
 
+func describeDeleted(list api.BackupList, d api.DeletedSite) deletedSite {
+	site := deletedSite{DeletedSite: d}
+	if d.Expires && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool {
+		return slices.Contains(d.Places, p.Name) && (p.KeepsAll || p.AsksRetention)
+	}) {
+		site.Until = d.Last.AddDate(0, 0, list.RetentionDays)
+	}
+	return site
+}
+
+// backupsLeft says what backups there are of a site that is not on the server, and for how long.
+func (s *server) backupsLeft(ctx context.Context, domain ident.Domain) string {
+	list, err := s.backupList(ctx, nil)
+	i := slices.IndexFunc(list.Deleted, func(d api.DeletedSite) bool { return d.Domain == domain })
+	switch {
+	case err != nil:
+		return "It is not known right now whether there are backups of it."
+	case i < 0:
+		return "There is no backup of it."
+	}
+	site := describeDeleted(list, list.Deleted[i])
+	kept := "is kept until root deletes it"
+	switch {
+	case !site.Until.IsZero():
+		kept = "is kept until " + site.Until.UTC().Format("2 Jan 2006")
+	case slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return slices.Contains(site.Places, p.Name) && p.AsksRetention }):
+		kept = "is kept until somebody says on the server for how many days backups are to be kept, see the page Backups"
+	}
+	return fmt.Sprintf("The last backup of it is from %s and %s. As long as it is there, this brings the site back: %s", backupTime(site.Last), kept, restoreCommand(domain))
+}
+
 // backupsView is the data of the page about all backups.
 type backupsView struct {
 	Unknown   string // why nothing is known
 	List      api.BackupList
+	Asks      bool // for how many days backups are to be kept
 	Places    []backupPlace
 	NoRemote  bool
 	Deleted   []deletedSite
@@ -126,18 +159,13 @@ func (s *server) renderBackups(w http.ResponseWriter, r *http.Request, status in
 		view.Unknown = agentProblem(err) + " The state of the backups is therefore not known."
 	}
 	view.List, view.Intervals = list, intervals(list.Hours)
-	keepsAll := map[string]bool{}
+	view.Asks = slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.AsksRetention })
 	for _, p := range list.Places {
 		view.Places = append(view.Places, s.describePlace(p))
-		keepsAll[p.Name] = p.KeepsAll
 	}
 	view.NoRemote = list.Ready && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.Name == api.BackupRemote })
 	for _, d := range list.Deleted {
-		site := deletedSite{DeletedSite: d}
-		if d.Expires && !slices.ContainsFunc(d.Places, func(place string) bool { return keepsAll[place] }) {
-			site.Until = d.Last.AddDate(0, 0, list.RetentionDays)
-		}
-		view.Deleted = append(view.Deleted, site)
+		view.Deleted = append(view.Deleted, describeDeleted(list, d))
 	}
 	return s.render(w, r, status, "backups", "Backups", view)
 }
@@ -213,8 +241,12 @@ type siteBackup struct {
 // Value names the backup in a form.
 func (b siteBackup) Value() string { return b.Place + " " + b.ID }
 
+// Short is its ID as the commands on the server show it.
+func (b siteBackup) Short() string { return b.ID[:min(len(b.ID), 8)] }
+
+// label tells it from any other one, also of the same minute.
 func (b siteBackup) label() string {
-	text := backupTime(b.Time) + ", " + strings.ToLower(b.Where)
+	text := b.Time.UTC().Format("2 Jan 2006, 15:04:05 UTC") + ", " + strings.ToLower(b.Where) + ", ID " + b.Short()
 	if b.Remark != "" {
 		text += ", " + strings.ToLower(b.Remark)
 	}
@@ -378,24 +410,34 @@ func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (descrip
 	if problem != "" {
 		return "", false, s.renderSiteBackups(w, r, http.StatusUnprocessableEntity, site, "", problem)
 	}
-	name, dir := site.Spec.Domain.String(), path.Join(api.WebDir, site.Spec.Domain.String())
-	from := fmt.Sprintf("those of the backup from %s (%s)", backupTime(backup.Time), strings.ToLower(backup.Where))
+	return restoreQuestion(site, req, backup), true, nil
+}
+
+// restoreQuestion says in a few points what a restore does. docs/backups.md has the rest.
+func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup) string {
+	const databases = "the content of its databases, also of one that was deleted since then"
+	files := "all files in " + path.Join(api.WebDir, site.Spec.Domain.String())
+	replaced, stays := files+", and "+databases, ""
 	switch {
 	case req.Files && req.Databases:
-		description = fmt.Sprintf("For %s, this replaces all files in %s and the content of its databases with %s.", name, dir, from)
+		replaced += ". Changes by hand to the files of its configuration go as well"
+		stays = "its settings, cron jobs and SSH keys, and a database that is not in the backup"
 	case req.Files:
-		description = fmt.Sprintf("For %s, this replaces all files in %s with %s. Its databases stay as they are, but get the passwords that they had then, because the configuration in the files has those.", name, dir, from)
+		replaced = files
+		stays = "its settings, cron jobs, SSH keys and databases. But the databases get the passwords that they had then, because the files have those"
 	default:
-		description = fmt.Sprintf("For %s, this replaces the content of its databases with %s. Its files stay as they are.", name, from)
+		replaced = databases
+		stays = "its files, settings, cron jobs and SSH keys, and a database that is not in the backup"
 	}
-	if req.Databases {
-		description += " A database that was deleted since then comes back, and one that is not in the backup stays as it is."
+	points := []string{
+		"This restores " + site.Spec.Domain.String() + " from the backup of " + backup.label() + ". The site is off for a moment at the end.",
+		"- Replaced: " + replaced + ".",
+		"- Stays: " + stays + ".",
 	}
-	description += " Whatever else was added or changed there since then goes. A backup of the present state is made first, and if that fails, nothing is restored. The site is off for a moment at the end. Its settings, cron jobs and SSH keys stay as they are"
-	if req.Files && req.Databases {
-		return description + ", but what somebody has changed by hand in the files of its configuration is replaced, as if you applied the site again.", true, nil
+	if site.Spec.Enabled {
+		points = append(points, "- Can be lost: what changes there while this runs, such as a new order. That can take an hour for a large site. If it matters, disable the site under Settings first, and enable it again afterwards.")
 	}
-	return description + ", and so does what somebody has changed by hand in the files of its configuration.", true, nil
+	return strings.Join(append(points, "- Way back: a backup of the present state, which is made first. If that fails, nothing is restored."), "\n")
 }
 
 // restoreBackup runs after prepareRestore and with a valid code.
@@ -414,7 +456,7 @@ func (s *server) restoreBackup(w http.ResponseWriter, r *http.Request) error {
 	} else if !req.Files {
 		what = "the databases"
 	}
-	return s.startJob(w, r, api.OpBackupRestore, req, fmt.Sprintf("Restore %s of %s from %s", what, site.Spec.Domain, backupTime(backup.Time)))
+	return s.startJob(w, r, api.OpBackupRestore, req, fmt.Sprintf("Restore %s of %s from the backup %s of %s", what, site.Spec.Domain, backup.Short(), backupTime(backup.Time)))
 }
 
 // backupOf tells whether a job was about backups, and returns the site that it was
@@ -449,7 +491,11 @@ func (s *server) afterDeletion(ctx context.Context, site store.Site) string {
 	case !list.Ready:
 		return "There are no backups on this server yet, and without a last one the panel does not delete a site. To set them up, run on the server: sudo simple-panel setup"
 	}
-	return first + "The backup is kept for " + keptFor(list) + ". " + restore
+	except := ""
+	if slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.KeepsAll }) {
+		except = ". In the remote place, this server deletes nothing"
+	}
+	return first + "The backup is kept for " + keptFor(list) + ". After that, all earlier backups of " + site.Spec.Domain.String() + " are deleted together with it, also those of a server that was lost" + except + ". " + restore
 }
 
 // databaseAfterDeletion says what remains of a database once it is deleted.

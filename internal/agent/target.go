@@ -173,10 +173,13 @@ func reserves(list string, port int) bool {
 	})
 }
 
-// ReserveTargets keeps the ports of the targets that looseTarget warns about reserved, until ctx
-// ends.
+// ReserveTargets keeps the ports of the targets that looseTarget warns about reserved, and those of
+// services that a site must not take the place of, until ctx ends.
 func (a *Agent) ReserveTargets(ctx context.Context) {
 	for {
+		if err := a.reserveOwn(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("cannot reserve the ports of the services of this server", "error", err)
+		}
 		if err := a.reserveTargets(ctx); err != nil && ctx.Err() == nil {
 			slog.Error("cannot reserve the ports that proxies lead to", "error", err)
 		}
@@ -186,6 +189,42 @@ func (a *Agent) ReserveTargets(ctx context.Context) {
 		case <-time.After(reserveEvery):
 		}
 	}
+}
+
+// reserveOwn reserves the ports of the SSH server, the panel, the websites and MariaDB, and those
+// that somebody has opened on the page of the firewall, as far as the kernel would give them to
+// anybody. That is rare: SSH is there only if somebody has moved it to such a port. A site that
+// collects ports could get it while the server is being started again, which then ends for good.
+func (a *Agent) reserveOwn(ctx context.Context) error {
+	first, last, err := a.localRange()
+	if err != nil || last == 0 {
+		return err
+	}
+	ports := []int{3306} // of MariaDB
+	fixed, err := a.fixedPorts(ctx)
+	errs := []error{err}
+	for _, f := range fixed {
+		port, err := strconv.Atoi(f.Port)
+		ports, errs = append(ports, port), append(errs, err)
+	}
+	if ok, err := a.exists(ufwProgram); err != nil {
+		errs = append(errs, err)
+	} else if ok {
+		rules, err := a.ufwRules(ctx)
+		errs = append(errs, err)
+		for _, r := range rules.All {
+			if r.Rule != nil && strings.HasPrefix(r.Comment, firewallTag) {
+				port, err := strconv.Atoi(r.Rule.Port.String())
+				ports, errs = append(ports, port), append(errs, err)
+			}
+		}
+	}
+	for _, port := range ports {
+		if first <= port && port <= last {
+			errs = append(errs, a.reserve(port))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // reserveTargets adds the ports to what the kernel has reserved. It never takes one away, neither

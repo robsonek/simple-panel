@@ -47,6 +47,7 @@ type warning struct {
 
 // The sections of the page of the server, by the IDs of their headings.
 const (
+	nginxSection     = "nginx-title"
 	stateSection     = "state-title"
 	servicesSection  = "services-title"
 	updatesSection   = "updates-title"
@@ -67,6 +68,9 @@ type health struct {
 	Backups      *api.BackupList
 	Certificates *api.TLSList
 	Files        *api.FileList
+	Check        *api.SiteCheck
+	Nginx        *api.NginxCheck
+	Firewall     *api.FirewallStatus
 }
 
 // unchecked is what could not be checked for the same reason.
@@ -108,15 +112,18 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		return nil, err
 	}
 	var all sync.WaitGroup
-	problems := make([]error, 6)
+	problems := make([]error, 9)
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[1])
 	ask(ctx, s, &all, api.OpUpdatesList, struct{}{}, &h.Updates, &problems[2])
 	ask(ctx, s, &all, api.OpBackupList, api.BackupQuery{}, &h.Backups, &problems[3])
 	ask(ctx, s, &all, api.OpTLSList, struct{}{}, &h.Certificates, &problems[4])
 	ask(ctx, s, &all, api.OpFileList, struct{}{}, &h.Files, &problems[5])
+	ask(ctx, s, &all, api.OpFirewallStatus, struct{}{}, &h.Firewall, &problems[6])
+	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[7])
+	ask(ctx, s, &all, api.OpNginxCheck, struct{}{}, &h.Nginx, &problems[8])
 	all.Wait()
-	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel"} {
+	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites", "the configuration of nginx"} {
 		if problems[i] != nil {
 			h.cannotCheck(name, agentProblem(problems[i]))
 		}
@@ -134,8 +141,10 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		h.cannotCheck("the files of the panel", "The agent has started and has not looked at all of them yet.")
 	}
 
+	h.aboutNginx()
 	h.aboutServices(s.now())
 	h.aboutServer()
+	h.aboutFirewall()
 	h.aboutBackups(s)
 	h.aboutCertificates(s.now())
 	h.aboutSites(s.now())
@@ -170,6 +179,18 @@ func (h *health) site(domain ident.Domain) *store.Site {
 	return nil
 }
 
+func (h *health) aboutNginx() {
+	switch {
+	case h.Nginx == nil:
+	case h.Nginx.Unknown != "":
+		h.cannotCheck("the configuration of nginx", h.Nginx.Unknown)
+	case h.Nginx.Problem != "":
+		h.warn(warning{Kind: "danger", Path: "/server", Section: nginxSection, Title: "nginx cannot start again with its present files",
+			Text:    "nginx says: " + sentenceEnd(strings.TrimPrefix(h.Nginx.Problem, "nginx: [emerg] ")) + "\nThe nginx that runs goes on with what it has read before. But after the next start of the server, nobody would reach any site or this panel. Correct that file, or whatever it names, on the server. Then run this, which also shows all that nginx says:",
+			Command: "sudo simple-panel nginx reload"})
+	}
+}
+
 func (h *health) aboutServices(now time.Time) {
 	if h.Services == nil {
 		return
@@ -178,6 +199,11 @@ func (h *health) aboutServices(now time.Time) {
 		w := warning{Path: "/server", Section: servicesSection}
 		title := serviceTitle(service.ServiceRef)
 		_, without := serviceEffect(service.Name)
+		if text := oldProgram(service); text != "" {
+			old := w
+			old.Kind, old.Title, old.Text = "warning", title+" still runs the program from before an update", text
+			h.warn(old)
+		}
 		switch service.State {
 		case api.ServiceFailed, api.ServiceStopped:
 			w.Kind, w.Title, w.Text = "danger", title+" does not run", fmt.Sprintf("As long as that is so, %s.", without)
@@ -233,6 +259,23 @@ func (h *health) aboutServer() {
 	}
 	if h.Server.Reboot != nil {
 		h.warn(warning{Kind: "warning", Path: "/server", Section: stateSection, Title: "The server has to be restarted", Text: rebootReason(h.Server.Reboot)})
+	}
+}
+
+func (h *health) aboutFirewall() {
+	if h.Firewall == nil {
+		return
+	}
+	add := func(title string) {
+		h.warn(warning{Kind: "danger", Title: title, Text: "Every program on this server that listens on a port can then be reached from outside, those of sites included.", Path: "/firewall", Link: "Go to the firewall"})
+	}
+	switch {
+	case !h.Firewall.Installed:
+		add("This server has no firewall")
+	case !h.Firewall.Active:
+		add("The firewall is off")
+	case h.Firewall.Incoming == "allow":
+		add("The firewall lets in whatever no rule is about")
 	}
 }
 
@@ -329,9 +372,26 @@ func (h *health) waitsForLetsEncrypt(cert api.UsedCertificate) bool {
 }
 
 func (h *health) aboutSites(now time.Time) {
+	var troubles map[int64]*siteTrouble
+	if h.Check != nil {
+		var err error
+		if troubles, err = troublesOf(*h.Check, h.Sites); err != nil {
+			h.cannotCheck("the sites", inAgentLog)
+		}
+	}
 	for _, site := range h.Sites {
 		name, path := site.Spec.Domain.String(), fmt.Sprintf("/sites/%d", site.ID)
-		if site.Status() == store.SiteAttention {
+		trouble := troubles[site.ID]
+		if trouble != nil {
+			w := warning{Kind: trouble.Kind, Title: trouble.Title, Text: trouble.Text, Path: path, Link: "Go to the site"}
+			if trouble.Missing && h.Backups != nil && slices.ContainsFunc(h.Backups.Deleted, func(d api.DeletedSite) bool { return d.Domain == site.Spec.Domain }) {
+				w.Text += " There are backups of it. To have it back, run on the server:"
+				w.Command = restoreCommand(site.Spec.Domain)
+			}
+			h.warn(w)
+		}
+		// Its page has both. One of them is enough here.
+		if site.Status() == store.SiteAttention && (trouble == nil || trouble.Kind != "danger") {
 			h.warn(warning{Kind: "danger", Title: name + " needs attention", Text: "Its last change did not succeed, so the server may not have what the panel shows.", Path: path, Link: "Go to the site"})
 		}
 		if site.Spec.PHP == nil {
@@ -418,7 +478,7 @@ func (h *health) aboutUpdates(now time.Time) {
 	// If only some of them could not be read, that is said above.
 	case !u.Tried.IsZero() && now.Sub(u.Tried) > staleLists:
 		add("warning", "Updates have not been looked for since "+u.Tried.UTC().Format("2 Jan 2006, 15:04 UTC"), "What is pending may therefore not be all.")
-	case u.Tried.IsZero() && h.Server != nil && now.Sub(h.Server.Started) > day:
+	case u.Tried.IsZero() && !u.Soon && h.Server != nil && now.Sub(h.Server.Started) > day:
 		add("warning", "Updates were never looked for", "What is pending may therefore not be all.")
 	}
 	if len(u.Unfinished) > 0 {
@@ -545,6 +605,7 @@ type dashboard struct {
 const shownJobs = 5
 
 func (s *server) home(w http.ResponseWriter, r *http.Request) error {
+	s.importSites(r)
 	h, err := s.health(r.Context())
 	if err != nil {
 		return err
@@ -565,5 +626,5 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) error {
 
 // sshNeedsAttention reports whether the layout shows a warning about SSH.
 func sshNeedsAttention(ssh api.SSHStatus) bool {
-	return ssh.Passwords || ssh.Root || len(ssh.Exceptions) > 0 || ssh.Unclear || ssh.Stale || ssh.Broken
+	return ssh.Passwords || ssh.Root || len(ssh.Exceptions) > 0 || ssh.Unclear || ssh.Stale || ssh.Broken || ssh.Down
 }

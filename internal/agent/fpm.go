@@ -138,6 +138,41 @@ func (a *Agent) startFPM(ctx context.Context, user string, changed fpmChanges) e
 	return nil
 }
 
+// undoFPM is startFPM with the previous files. If PHP refuses them, which the user of the site can
+// bring about, one that runs goes on as it is.
+func (a *Agent) undoFPM(ctx context.Context, user string, uid int, changed fpmChanges) error {
+	unit, err := a.unitState(ctx, fpmUnit(user)+".service")
+	if err != nil {
+		return err
+	}
+	if unit.running() {
+		err := a.testPresentPool(ctx, user, uid)
+		if err != nil {
+			return errors.Join(fmt.Errorf("PHP was not restarted with its previous files: %w", err), a.systemctl(ctx, "daemon-reload"))
+		}
+	}
+	return a.startFPM(ctx, user, changed)
+}
+
+// testPresentPool tests the pool of a user with the version of PHP that his unit names.
+func (a *Agent) testPresentPool(ctx context.Context, user string, uid int) error {
+	unit, err := os.ReadFile(a.at(servicePath(user)))
+	if err != nil {
+		return err
+	}
+	m := unitProgram.FindSubmatch(unit)
+	if m == nil {
+		return errors.New(servicePath(user) + " does not name a version of PHP")
+	}
+	version, err := ident.ParsePHPVersion(string(m[1]))
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, poolTestTimeout)
+	defer cancel()
+	return withStderr(a.runPoolTest(ctx, version, user, uid))
+}
+
 // journal returns what was recorded about a unit since then. Some of it may come
 // from the site.
 func (a *Agent) journal(ctx context.Context, unit string, since time.Time) string {
@@ -277,9 +312,12 @@ func (a *Agent) listPHP(ctx context.Context, _ struct{}, _ rpc.Progress) (api.PH
 		}
 	}
 	// The list is of use without knowing this.
-	if list.Broken, err = a.brokenPHP(ctx); err != nil {
+	states, err := a.phpStates(ctx)
+	if err != nil {
 		slog.Warn("cannot find out which PHP versions are complete", "error", err)
+		return list, nil
 	}
+	list.Broken, list.Extensions = brokenPHP(states), extensionsOf(states)
 	return list, nil
 }
 

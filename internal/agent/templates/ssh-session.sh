@@ -41,26 +41,46 @@ enter_tmp() {
 	cd "$home/.sp/tmp" 2>/dev/null && [ "$(/usr/bin/pwd -P)" = "$home/.sp/tmp" ] &&
 		{ command exec 3<. 4<.; } 2>/dev/null
 }
-# /tmp of the server shows the files of other sites.
-if enter_tmp; then
-	set -- "$@" --bind-fd 3 /tmp --bind-fd 4 /var/tmp
-else
-	set -- "$@" --tmpfs /tmp --tmpfs /var/tmp
-fi
-cd "$HOME" || cd /
+# The owner may have moved a directory to another disk and left a link, and bubblewrap mounts
+# nothing on a link. So all that follows is about where the paths really lead.
 # In the sandbox, files of root seem to belong to nobody. ssh refuses to read
 # such files in ssh_config.d, so git could not reach any server.
-# The last two are open to everybody and would be shared with other sites.
-for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel /run/lock /var/lib/php/sessions; do
+# /run/lock and the sessions of PHP are open to everybody and would be shared with other sites.
+for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel /run/lock /var/lib/php/sessions \
+	/home /root /run/user /run/ssh-unix-local /run/systemd/userdb /run/systemd/machine /run/systemd/oom; do
+	dir=$(/usr/bin/readlink -f "$dir")
 	[ ! -d "$dir" ] || set -- "$@" --tmpfs "$dir"
+done
+# After the directories above, because it can lead to a place within one of them.
+tmp=$(/usr/bin/readlink -f /tmp)
+var_tmp=$(/usr/bin/readlink -f /var/tmp)
+# /tmp of the server shows the files of other sites.
+if enter_tmp; then
+	set -- "$@" --bind-fd 3 "$tmp" --bind-fd 4 "$var_tmp"
+else
+	set -- "$@" --tmpfs "$tmp" --tmpfs "$var_tmp"
+fi
+cd "$HOME" || cd /
+# Services of systemd that answer everybody, see sandbox.tmpl.
+for socket in /run/systemd/io.systemd.* /run/systemd/netif/io.systemd.*; do
+	[ ! -S "$socket" ] || set -- "$@" --ro-bind /dev/null "$socket"
 done
 # A site can open its own directory to everybody, so the others must not be here at all.
 # The logs of the others are closed anyway, but bubblewrap cannot mount anything below a
 # directory that it may not read.
-log=/var/log/simple-panel/sites/${HOME##*/}
-set -- "$@" --tmpfs /var/www --bind "$HOME" "$HOME" --remount-ro /var/www \
-	--tmpfs /var/log/simple-panel --bind-try "$log" "$log" --remount-ro /var/log/simple-panel
+site=$(cd "$HOME" && /usr/bin/pwd -P) || exit 1
+logs=$(/usr/bin/readlink -f /var/log/simple-panel)
+log=$logs/sites/${HOME##*/}
+set -- "$@" --tmpfs "${site%/*}" --bind "$site" "$site" --remount-ro "${site%/*}" \
+	--tmpfs "$logs" --bind-try "$log" "$log" --remount-ro "$logs"
 set -- "$@" --ro-bind-try "$bin" "$bin" --remount-ro /etc/simple-panel
+
+# What system calls may do, see filter.go.
+{ command exec 5</etc/simple-panel/ssh/filter; } 2>/dev/null || {
+	echo "The rules for SSH sessions are missing on this server." >&2
+	exit 1
+}
+set -- "$@" --seccomp 5
 
 # Ctrl-C is for the command and not for bubblewrap, with which it would end at
 # once.

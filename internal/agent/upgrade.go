@@ -109,7 +109,8 @@ func (a *Agent) armRefresh(ctx context.Context) error {
 // It waits until no package manager works and dpkg has nothing half done, by
 // arming its timer again, for up to an hour; after that it restarts what is safe,
 // and comes back if MariaDB had to be left alone because a lock was still held, or if
-// its own time was over before it got to every service.
+// its own time was over before it got to every service. What refuses its restart is recorded, and
+// KeepRestarts has it tried again.
 // It then masks the stock PHP-FPM services that a package brought, and restarts
 // MariaDB, nginx and the services of sites, in this order, whose main process
 // uses a program or library that was replaced. Each at most once, and only if
@@ -288,7 +289,10 @@ func (a *Agent) maskStockUnits(ctx context.Context, report report) {
 }
 
 // outdated is a service that runs a replaced file.
-type outdated struct{ unit, file string }
+type outdated struct {
+	unit, file string
+	pid        int
+}
 
 // refreshRun is one pass over the services. If the time is over before its end, the
 // next pass begins with those that this one did not get to. Whatever holds up the
@@ -401,16 +405,23 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 			report(false, fmt.Sprintf("not restarting %s, because its program %q was removed", unit, gone))
 		case file == "":
 		case unit == mariadbService || unit == nginxService:
-			servers = append(servers, outdated{unit, file})
+			servers = append(servers, outdated{unit, file, state.pid})
 		default:
-			sites = append(sites, outdated{unit, file})
+			sites = append(sites, outdated{unit, file, state.pid})
 		}
 	}
 
+	refused := refusals{map[string]string{}, map[string]bool{}}
+	defer func() {
+		if err := a.recordRefusals(refused, slices.Concat(servers, sites)); err != nil {
+			report(true, "cannot record which services run an old program: "+err.Error())
+		}
+	}()
 	i := slices.IndexFunc(servers, func(s outdated) bool { return s.unit == mariadbService })
 	if mariadb = hold.locked && i >= 0; mariadb {
 		report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q: after waiting for long, %s; trying again later",
 			mariadbService, servers[i].file, hold.reason))
+		refused.add(hold.reason, servers[i])
 	} else {
 		gaveUp()
 	}
@@ -421,12 +432,18 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 		if s.unit == mariadbService && hold.mariadb || s.unit == nginxService && hold.nginx {
 			if !(mariadb && s.unit == mariadbService) {
 				report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q, while its packages are not ready", s.unit, s.file))
+				refused.add("its packages are not ready", s)
 			}
 			continue
 		}
 		test := a.testMariaDB
 		if s.unit == nginxService {
-			test = a.testNginxPatiently
+			test = func(ctx context.Context) error {
+				if err := a.testNginxPatiently(ctx); err != nil {
+					return err
+				}
+				return a.nginxComesBack(ctx)
+			}
 		}
 		run.step(ctx, []outdated{s}, func() {
 			if s.unit == mariadbService {
@@ -445,15 +462,17 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 				return // that is no answer, and step remembers that it was not tried
 			} else if err != nil {
 				report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q: %v", s.unit, s.file, err))
+				refused.add(plain(err), s)
 				return
 			}
+			refused.started[s.unit] = true
 			a.restart(ctx, []outdated{s}, report)
 		})
 	}
 
 	// Those that an earlier pass did not get to come first.
 	slices.SortStableFunc(sites, func(x, y outdated) int { return order(run.tried[x.unit]) - order(run.tried[y.unit]) })
-	versions, cut := a.startable(ctx, sites, hold, report)
+	versions, cut := a.startable(ctx, sites, hold, refused, report)
 	run.left = run.left || cut
 	slices.SortStableFunc(versions, func(x, y versionSites) int {
 		return order(run.tried[x.sites[0].unit]) - order(run.tried[y.sites[0].unit])
@@ -465,13 +484,17 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 			rest = rest[len(batch):]
 			runs := true
 			run.step(ctx, batch, func() {
-				if ready := a.withWorkingPool(ctx, v.version, batch, report); len(ready) > 0 {
+				if ready := a.withWorkingPool(ctx, v.version, batch, refused, report); len(ready) > 0 {
+					for _, s := range ready {
+						refused.started[s.unit] = true
+					}
 					runs = a.restart(ctx, ready, report)
 				}
 			})
 			if !runs && ctx.Err() == nil && len(rest) > 0 {
 				report(true, fmt.Sprintf("not restarting %s: no site of PHP %s that was restarted before them is known to run again",
 					unitNames(rest), v.version))
+				refused.add("no site with PHP "+v.version+" that was restarted before is known to run again", rest...)
 				break
 			}
 		}
@@ -491,15 +514,17 @@ func order(tried bool) int {
 // test of the version says nothing about that: the user of a site can for example
 // change the mode of its log, which the running process has open but a new one could
 // not open.
-func (a *Agent) withWorkingPool(ctx context.Context, version string, sites []outdated, report report) []outdated {
+func (a *Agent) withWorkingPool(ctx context.Context, version string, sites []outdated, refused refusals, report report) []outdated {
 	accts, err := a.loadAccounts()
 	if err != nil {
 		report(true, fmt.Sprintf("not restarting %s: %v", unitNames(sites), err))
+		refused.add(err.Error(), sites...)
 		return nil
 	}
 	v, err := ident.ParsePHPVersion(version)
 	if err != nil {
 		report(true, fmt.Sprintf("not restarting %s: %v", unitNames(sites), err))
+		refused.add(err.Error(), sites...)
 		return nil
 	}
 	// At once, because the user of a site can also hold up the test.
@@ -532,6 +557,7 @@ func (a *Agent) withWorkingPool(ctx context.Context, version string, sites []out
 		if problems[i] != nil {
 			// The site chooses some of the text, so it is quoted.
 			report(true, fmt.Sprintf("not restarting %s, which would not start again: %q", s.unit, problems[i]))
+			refused.add(fmt.Sprintf("it would not start again: %q", problems[i]), s)
 			continue
 		}
 		ready = append(ready, s)
@@ -552,6 +578,9 @@ func (a *Agent) testMariaDB(ctx context.Context) error {
 	})
 	return withStderr(err)
 }
+
+// TestMariaDB is testMariaDB for the setup, before it restarts a MariaDB that runs.
+func TestMariaDB(ctx context.Context, r sysrun.Runner) error { return New(r).testMariaDB(ctx) }
 
 // pluginLibrary is the name of a file, so it can neither be an option nor a path.
 var pluginLibrary = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*\.so$`)
@@ -598,7 +627,7 @@ type versionSites struct {
 // startable returns those services of sites whose version of PHP starts, by
 // version. Each version is tested once. cut is true if the time was over before that: it
 // says nothing about the version, whose sites have to be looked at again.
-func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, report report) (ok []versionSites, cut bool) {
+func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, refused refusals, report report) (ok []versionSites, cut bool) {
 	byVersion := map[string][]outdated{}
 	for _, s := range sites {
 		unit, err := os.ReadFile(a.at(filepath.Join(unitDir, s.unit)))
@@ -619,6 +648,7 @@ func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, repo
 		names := unitNames(byVersion[version])
 		if hold.php[version] {
 			report(true, fmt.Sprintf("not restarting %s while the packages of PHP %s are not ready", names, version))
+			refused.add("the packages of PHP "+version+" are not ready", byVersion[version]...)
 			continue
 		}
 		err := a.testVersion(ctx, version)
@@ -627,6 +657,7 @@ func (a *Agent) startable(ctx context.Context, sites []outdated, hold held, repo
 		}
 		if err != nil {
 			report(true, fmt.Sprintf("PHP %s does not start, so these keep running: %s: %v", version, names, err))
+			refused.add(fmt.Sprintf("PHP %s does not start: %v", version, err), byVersion[version]...)
 			continue
 		}
 		ok = append(ok, versionSites{version, byVersion[version]})

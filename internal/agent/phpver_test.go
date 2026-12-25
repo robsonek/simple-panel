@@ -248,11 +248,18 @@ func TestBrokenPHPVersions(t *testing.T) {
 	s.dpkg = dpkgStates(t, "8.3", nil) +
 		dpkgStates(t, "8.4", map[string]string{"php8.4-gd": "config-files"}) +
 		dpkgStates(t, "8.5", map[string]string{"php8.5-common": "half-configured", "php8.5-fpm": "unpacked"}) +
+		"installed php8.4-imagick\n" + // by the owner
 		// Removed, only the configuration is left.
 		"config-files php8.1-fpm\nnot-installed php8.1-cli\nconfig-files php8.1-common\n"
 	list, err := s.listPHP(t.Context(), struct{}{}, nil)
 	if err != nil || fmt.Sprint(list.Broken) != "[8.4 8.5]" {
 		t.Errorf("%v, %v", list.Broken, err)
+	}
+	if got := strings.Join(list.Extensions["8.3"], " "); got != "bcmath curl gd intl mbstring mysql redis sqlite3 xml zip" {
+		t.Errorf("extensions of 8.3: %s", got)
+	}
+	if got := list.Extensions["8.4"]; slices.Contains(got, "gd") || !slices.Contains(got, "imagick") || len(list.Extensions["8.1"]) > 0 {
+		t.Errorf("extensions: %v", list.Extensions)
 	}
 
 	if _, err := s.installPHP(t.Context(), phpVersion(t, "8.5"), func(string) {}); err != nil {
@@ -466,10 +473,10 @@ func TestAnOperationWaitsForALongOne(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		go func() {
+		go func(release func()) {
 			time.Sleep(20 * time.Minute)
 			release()
-		}()
+		}(release)
 		var said []string
 		if _, err := s.applyCertified(t.Context(), staticSite(t, "a.test"), func(m string) { said = append(said, m) }); err != nil {
 			t.Fatal(err)

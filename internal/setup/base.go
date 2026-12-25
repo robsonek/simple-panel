@@ -195,7 +195,12 @@ func (s *Setup) mariadb(ctx context.Context) error {
 		}
 	}
 	if on && due {
-		if err := s.spareMariaDB(ctx, s.run, func() error { return s.restart(ctx, mariadbUnit) }); err != nil {
+		if err := s.spareMariaDB(ctx, s.run, func() error {
+			if err := agent.TestMariaDB(ctx, s.run); err != nil {
+				return fmt.Errorf("MariaDB was not restarted and goes on as before, because it would not start again: %w", err)
+			}
+			return s.restart(ctx, mariadbUnit)
+		}); err != nil {
 			return err
 		}
 	}
@@ -231,9 +236,12 @@ func (s *Setup) onlyLocalMariaDB() error {
 // because every backup needs it. So an interrupted setup loses nothing.
 func (s *Setup) backups(ctx context.Context) error {
 	local, err := s.backupsOn(ctx, s.run, s.note)
-	s.recoveryKey = local.Key
+	s.recoveryKey, s.backupsKept = local.Key, local.Kept
 	if err != nil {
 		return err
+	}
+	if local.Elsewhere != "" {
+		s.note(local.Elsewhere)
 	}
 	if local.Lost && s.finished() {
 		s.named["backups lost"] = "there were no backups any more in /var/backups/simple-panel, so the setup has made a new, empty place for them there, with the same recovery key. " +

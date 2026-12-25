@@ -275,6 +275,29 @@ func passedOver(best snapshot, all []snapshot, now time.Time) (warnings []string
 	return warnings
 }
 
+// beforeDeletion tells about the backups of a site that are older than the one that was made for
+// its deletion, or returns "". That one may be of no use: somebody may have created the site
+// by hand on a new server, and deleted it as soon as he saw that it was empty.
+func beforeDeletion(site ident.Domain, best snapshot, all []snapshot) string {
+	var last, oldest snapshot
+	for _, snap := range all {
+		if snap.Reason != "" || !snap.Time.Before(best.Time) {
+			continue
+		}
+		if last.ID == "" || snap.Time.After(last.Time) {
+			last = snap
+		}
+		if oldest.ID == "" || snap.Time.Before(oldest.Time) {
+			oldest = snap
+		}
+	}
+	if best.Reason != api.BackupBeforeDeletion || last.ID == "" {
+		return ""
+	}
+	return fmt.Sprintf("There are older backups of the site: the last one before the deletion is %.8s from %s, the oldest one is from %s. If the site was empty or broken when it was deleted, for example because somebody had created it by hand on a new server, use one of them. To see all, run: sudo simple-panel backup list --site %s. To restore one, add --snapshot with its ID to: sudo simple-panel backup restore --site %s",
+		last.ID, backupTime(last.Time), oldest.Time.UTC().Format("2 Jan 2006"), site, site)
+}
+
 func backupTime(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") }
 
 // findSnapshot returns the snapshot that o means and where it is. It must be one of
@@ -320,6 +343,9 @@ func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions, p rpc.Progre
 		slices.SortStableFunc(all, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
 		for _, warning := range passedOver(best, all, a.now()) {
 			p("Warning: " + warning)
+		}
+		if older := beforeDeletion(o.Site, best, all); older != "" {
+			p("Warning: this backup was made for the deletion of the site. " + older)
 		}
 	}
 	switch {
@@ -405,6 +431,7 @@ var errPresent = errors.New("this site is on this server")
 // Restore brings back a site, or a part of it, from a backup. A site that is not on
 // this server is created with all its settings. If anything fails, the site is as it was.
 func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) error {
+	ctx = telling(ctx, p)
 	if err := a.backupsReady(); err != nil {
 		return err
 	}
@@ -438,6 +465,10 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 			// free, unlike the rest of what creates a site.
 			defer a.certifyRestored(ctx, o.Site, p)
 		}
+		// One that is back for "all" is as in its newest backup already.
+		if err == nil && !o.OnlyMissing {
+			a.backUpRestored(ctx, o.Site, p)
+		}
 	} else if a.restoreIsOpen(o.Site) {
 		// The record is about that one.
 		return nothingRestored(err)
@@ -453,6 +484,36 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 	}
 	a.recordRestore(o.Site, state)
 	return err
+}
+
+// backUpRestored starts a backup of a site that was just restored. Until there is one, its newest
+// backup is that of the state which was given up, or that of its deletion. The backup waits for the
+// lock of the site, and nobody waits for the backup: it can take as long as the restore.
+func (a *Agent) backUpRestored(ctx context.Context, domain ident.Domain, p rpc.Progress) {
+	// The site may have been deleted a moment ago, which would keep others away, see
+	// aboutToBeDeleted.
+	if err := a.changeBackupState(func(s *backupState) error {
+		for _, place := range s.Places {
+			if of, ok := place.Sites[domain.String()]; ok {
+				of.LastDeletion = time.Time{}
+				place.Sites[domain.String()] = of
+			}
+		}
+		return nil
+	}); err != nil {
+		slog.Error("it is not recorded that a site is back", "site", domain.String(), "error", err)
+	}
+	unit := backupUnit("backup", domain)
+	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit})
+	if err == nil && !jobRuns(shown[unit]) { // one that runs waits for the same lock
+		err = a.startCommand(ctx, unit, false, p, background, "backup", "run", "--site="+domain.String())
+	}
+	if err != nil {
+		slog.Error("no backup of a restored site", "site", domain.String(), "error", err)
+		p("Warning: the site was restored, but no backup of it as it is now could be started: " + plain(withStderr(err)) + ". Make one yourself: sudo simple-panel backup run --site " + domain.String())
+		return
+	}
+	p("A backup of the site as it is now goes on in the background. The page Backups shows how that went")
 }
 
 // certifyRestored gets a certificate for a site that was created from a backup, unless that had
@@ -533,7 +594,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	}
 	p(fmt.Sprintf("Using the backup %.8s of %s from %s", snap.ID, backupTime(snap.Time), r.title()))
 	if snap.Lacking {
-		p("Warning: this backup was made when MariaDB had lost a database of the site, so it lacks that. An earlier one may have it: simple-panel backup list --site " + o.Site.String())
+		p("Warning: this backup was made when MariaDB had lost a database of the site, so it lacks that. An earlier one may have it: sudo simple-panel backup list --site " + o.Site.String())
 	}
 	record, err := a.readRecord(ctx, r, snap, o.Site)
 	if err != nil {
@@ -597,7 +658,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	}
 	work := restoring(ctx, o.Site)
 	if o.Files && o.Databases {
-		work = overwriting(work) // the question says so; it can be what the site needs to run again
+		work = overwriting(work, p) // the question says so; it can be what the site needs to run again
 	}
 	err = a.restore(work, r, snap, record, j, !exists, p)
 	if err == nil {
@@ -633,6 +694,13 @@ func (a *Agent) checkRestorable(ctx context.Context, domain ident.Domain) error 
 	}
 	if kind != "" {
 		return rpc.Conflict(errInterrupted.Error())
+	}
+	// The new files change places with the present ones. And if only the disk is not mounted,
+	// they would come to the wrong one.
+	if problem, err := a.filesGone(domain); err != nil {
+		return err
+	} else if problem != "" {
+		return rpc.Conflict(problem)
 	}
 	mounts, err := a.mountsIn(siteHome(domain))
 	if err != nil {
@@ -752,6 +820,9 @@ func (a *Agent) restore(ctx context.Context, r *repository, snap snapshot, recor
 		slog.Error("the previous state of a restored site is not deleted yet", "site", j.Site.String(), "error", err)
 	}
 	p("The site was restored")
+	if create {
+		p("If the panel still lists it from before, with other settings, the page of the site says so and offers to use those of the panel again")
+	}
 	return nil
 }
 
@@ -864,7 +935,7 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 		}
 	}
 	p("Creating the site")
-	_, err = a.applySite(overwriting(ctx), spec, p) // nothing here belongs to anybody else
+	_, err = a.applySite(overwriting(ctx, p), spec, p) // nothing here belongs to anybody else
 	return err
 }
 
@@ -1180,6 +1251,9 @@ func (a *Agent) putBack(ctx context.Context, j *restoreJournal) (missing string,
 	}
 	// Last, because an attempt that is repeated still needs the files.
 	for _, db := range j.Databases {
+		if lost := db.lostPassword(); lost != "" {
+			problems = append(problems, lost)
+		}
 		if refused[db] == nil {
 			continue
 		}
@@ -1225,14 +1299,42 @@ func (a *Agent) putBackFiles(ctx context.Context, j *restoreJournal) error {
 	if j.NewFiles == 0 {
 		return nil
 	}
-	info, err := os.Lstat(a.at(siteHome(j.Site)))
-	if err != nil {
-		return err
+	isNew := func(path string) (new, exists bool, err error) {
+		info, err := os.Lstat(a.at(path))
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, false, nil
+		}
+		if err != nil {
+			return false, false, err
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		return ok && st.Ino == j.NewFiles, true, nil
 	}
-	if st, ok := info.Sys().(*syscall.Stat_t); !ok || st.Ino != j.NewFiles {
+	new, here, err := isNew(siteHome(j.Site))
+	switch {
+	case err != nil:
+		return err
+	case new:
+		return a.exchangeFiles(ctx, j)
+	case here:
 		return nil
 	}
-	return a.exchangeFiles(ctx, j)
+	// Somebody has taken the directory away meanwhile. The previous one may be next to it.
+	new, left, err := isNew(newFiles(j.Site))
+	if err != nil || new {
+		return err
+	}
+	if !left {
+		// Or the disk with both is not mounted yet, after a start of the server.
+		if there, err := a.exists(filepath.Dir(newFiles(j.Site))); err != nil || there {
+			return err
+		}
+		return fmt.Errorf("neither the previous files nor those of the backup are there. Is the disk with %s not mounted?", webDir)
+	}
+	if err := os.Rename(a.at(newFiles(j.Site)), a.at(siteHome(j.Site))); err != nil {
+		return err
+	}
+	return a.syncFiles(ctx)
 }
 
 // exchangeFiles makes the new and the present directory of a site change places. That is on
@@ -1405,9 +1507,10 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 		}
 		p("Warning: " + plain(silent) + ". Sites and newer backups may be missing below")
 	}
-	last := map[string]SiteSnapshot{}
+	last, all := map[string]SiteSnapshot{}, map[string][]snapshot{}
 	for _, snap := range snaps {
 		name := snap.Site.String()
+		all[name] = append(all[name], fromShown(snap))
 		if other, ok := last[name]; !ok || better(fromShown(snap), fromShown(other), a.now()) {
 			last[name] = snap
 		}
@@ -1430,6 +1533,9 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 		case last[host].Reason == api.BackupBeforeDeletion:
 			// The deletion may not have come to its end.
 			p(fmt.Sprintf("%s: stays away, because its last backup of %s was made for its deletion. To restore it nevertheless, run: sudo simple-panel backup restore --site %s", host, last[host].Time.Format("2 Jan 2006"), host))
+			if older := beforeDeletion(domain, fromShown(last[host]), all[host]); older != "" {
+				p(older)
+			}
 			deleted++
 			continue
 		}
@@ -1451,7 +1557,7 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 		restored = append(restored, domain)
 	}
 	p("")
-	p(fmt.Sprintf("%d sites were restored", len(restored)))
+	p(counted(len(restored), "site") + map[bool]string{true: " was", false: " were"}[len(restored) == 1] + " restored")
 	var problems []string
 	if len(failed) > 0 {
 		problems = append(problems, fmt.Sprintf("these sites were not restored: %s. The first reason: %s", strings.Join(failed, ", "), plain(reasons[0])))

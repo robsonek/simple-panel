@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -38,7 +40,8 @@ const (
 
 	// siteConnections is how many requests nginx serves at once for a site,
 	// including open WebSockets. A proxied one takes two of the 16384 connections
-	// of a worker, so several sites can be at their limit without harm to others.
+	// of a worker, of which there is one per CPU. So about eight proxied sites per CPU
+	// can be at their limit without harm to others.
 	siteConnections = 1000
 
 	// visitorConnections is the same for one address, or a /64 of IPv6. There can be a
@@ -50,6 +53,12 @@ const (
 var (
 	workerDelay = 100 * time.Millisecond
 	workerGrace = 10 * time.Second
+
+	// reloadGrace is how long nginx may take until it uses what it was told to reload. If a port is
+	// taken, it tries again for two and a half seconds.
+	reloadGrace = 4 * time.Second
+	// refusedGrace is how long new workers can still prove that a refusal in its log is none.
+	refusedGrace = 500 * time.Millisecond
 
 	// statusTest is how long a test of nginx may take for the status of a site. The panel
 	// waits two seconds for that.
@@ -184,7 +193,7 @@ func (a *Agent) proxyProblem(spec api.SiteSpec) (string, error) {
 	if err != nil || len(presentResolvers(conf)) > 0 {
 		return "", err
 	}
-	return "nginx cannot look up the name in the proxy target: when nginx was set up, /etc/resolv.conf had no name server that it may use, which leaves out link-local ones such as 169.254.169.254. Enter an IP address instead, or install systemd-resolved and run \"simple-panel setup\" again", nil
+	return "nginx cannot look up the name in the proxy target: when nginx was set up, /etc/resolv.conf had no name server that it may use, which leaves out link-local ones such as 169.254.169.254. Enter an IP address instead, or install systemd-resolved and run \"sudo simple-panel setup\" again", nil
 }
 
 // checkNginxVersion refuses to go on if the main configuration of nginx lacks what the
@@ -283,19 +292,319 @@ func (a *Agent) testNginx(ctx context.Context) error {
 	var exit *sysrun.ExitError
 	switch {
 	case errors.As(err, &exit):
-		return rpc.Failed("nginx rejected the configuration: "+complaint(err), err)
+		return rpc.Failed("nginx rejected the configuration: "+nginxRefusalOf(err), &refusedError{error: err})
 	case err != nil:
 		return rpc.Failed("cannot test the configuration of nginx", err)
 	case strings.Contains(res.Stderr, "conflicting server name"):
-		return rpc.Failed("nginx rejected the configuration: "+tail(res.Stderr), nil)
+		var names []string
+		for _, m := range conflictingName.FindAllString(res.Stderr, -1) {
+			if !slices.Contains(names, m) {
+				names = append(names, m)
+			}
+		}
+		return rpc.Failed("nginx rejected the configuration: "+tail(strings.Join(names, ", "))+a.conflicts(res.Stderr), nil)
 	}
 	return nil
+}
+
+var (
+	conflictingName = regexp.MustCompile(`conflicting server name "([^"]*)"`)
+	includedFiles   = regexp.MustCompile(`(?m)^[^#\n]*\binclude\s+([^;\s]+)\s*;`)
+	serverNames     = regexp.MustCompile(`(?m)^[^#\n]*\bserver_name\s([^;]*);`)
+)
+
+// conflicts says in which files the names are that nginx complains about, which it does not.
+// Somebody may have added one by hand, and nothing about any site can be changed until it
+// is gone.
+func (a *Agent) conflicts(complaint string) string {
+	files := map[string][]string{} // by name
+	read := a.readNginxFiles()
+	for _, path := range slices.Sorted(maps.Keys(read)) {
+		data := read[path]
+		for _, m := range serverNames.FindAllStringSubmatch(string(data), -1) {
+			for _, name := range strings.Fields(m[1]) {
+				if name = strings.ToLower(strings.Trim(name, `"'`)); !slices.Contains(files[name], path) {
+					files[name] = append(files[name], path)
+				}
+			}
+		}
+	}
+	var where strings.Builder
+	told := map[string]bool{}
+	for _, m := range conflictingName.FindAllStringSubmatch(complaint, -1) {
+		name := m[1]
+		if told[name] || len(files[name]) == 0 {
+			continue
+		}
+		told[name] = true
+		fmt.Fprintf(&where, ". The name %q is in %s", name, strings.Join(files[name], " and "))
+		if len(files[name]) == 1 {
+			where.WriteString(" more than once")
+		} else {
+			where.WriteString(". Remove the file that was added by hand, or the name from it")
+		}
+	}
+	return where.String()
+}
+
+// mostNginxFile is the size from which on a file of nginx is only named.
+const mostNginxFile = 1 << 20
+
+// readNginxFiles returns the files that nginx reads with its configuration, and what is in them. Root
+// may have included one of a site, as some plugins for caches want it. That is only named, because
+// nothing in webDir may be opened here, and so is what is no regular file or too large.
+func (a *Agent) readNginxFiles() map[string][]byte {
+	files := map[string][]byte{}
+	var read func(path string)
+	read = func(path string) {
+		if _, seen := files[path]; seen {
+			return
+		}
+		files[path] = nil
+		real, ok := a.outsideSites(path)
+		if !ok {
+			return
+		}
+		if info, err := os.Lstat(real); err != nil || !info.Mode().IsRegular() || info.Size() > mostNginxFile {
+			return
+		}
+		data, err := os.ReadFile(real)
+		if err != nil {
+			return
+		}
+		files[path] = data
+		for _, m := range includedFiles.FindAllStringSubmatch(string(data), -1) {
+			pattern := strings.Trim(m[1], `"'`)
+			if !filepath.IsAbs(pattern) {
+				pattern = filepath.Join(filepath.Dir(nginxConf), pattern)
+			}
+			if pattern = filepath.Clean(pattern); mayBeOfSite(pattern) {
+				files[pattern] = nil
+				continue
+			}
+			found, _ := filepath.Glob(a.at(pattern))
+			for _, file := range found {
+				read(strings.TrimPrefix(file, a.root))
+			}
+		}
+	}
+	read(nginxConf)
+	return files
+}
+
+// mayBeOfSite reports whether a pattern for files can lead into webDir.
+func mayBeOfSite(pattern string) bool {
+	parts := strings.SplitAfterN(pattern, "/", strings.Count(webDir, "/")+2)
+	if len(parts) < strings.Count(webDir, "/")+1 {
+		return false
+	}
+	top := strings.TrimSuffix(strings.Join(parts[:strings.Count(webDir, "/")+1], ""), "/")
+	into, err := filepath.Match(top, webDir)
+	return into || err != nil
+}
+
+// outsideSites returns where a path leads, with all links followed. ok is false if that is a site.
+func (a *Agent) outsideSites(path string) (real string, ok bool) {
+	real, err := filepath.EvalSymlinks(a.at(path))
+	if err != nil {
+		return a.at(path), !within(path, webDir)
+	}
+	sites, err := filepath.EvalSymlinks(a.at(webDir))
+	return real, !within(path, webDir) && (err != nil || !within(real, sites))
 }
 
 // reloadNginx makes nginx use a tested configuration, and starts it if it does
 // not run.
 func (a *Agent) reloadNginx(ctx context.Context) error {
-	return a.systemctl(ctx, "reload-or-restart", nginxService)
+	used, err := a.watchReload(ctx)
+	if err == nil && !used {
+		slog.Warn("it is not known whether nginx uses its new configuration", "log", nginxErrors)
+		tell(ctx, "nginx was told to read its configuration again. It is not known yet whether it uses that. If not, the reason is in its log, usually "+nginxErrors)
+	}
+	return err
+}
+
+// refusedError is one after which nginx goes on with what it has read before.
+type refusedError struct {
+	error
+	port bool // it could not get a port, which "nginx -t" does not notice
+}
+
+func (e *refusedError) Unwrap() error { return e.error }
+
+// afterUndo returns what is left to report of err, with which nginx has answered to the previous
+// files after a change that has failed. If it has refused the change, it has never used it. So it is no
+// matter if it refuses the previous files as well, because of something that is not of the panel: it
+// goes on with just these. Workers that were not there before the change are a sign that somebody
+// else has made nginx read the files meanwhile, and then nobody knows what it uses.
+func (a *Agent) afterUndo(before []string, failed, err error) error {
+	_, never := errors.AsType[*refusedError](failed)
+	_, again := errors.AsType[*refusedError](err)
+	if !never || !again {
+		return err
+	}
+	now, unknown := a.nginxWorkers()
+	if unknown != nil || slices.ContainsFunc(now, func(pid string) bool { return !slices.Contains(before, pid) }) {
+		return errors.Join(err, unknown)
+	}
+	slog.Warn("nginx refuses its present files, and goes on with what it has read before", "error", err)
+	return nil
+}
+
+// nginxErrors is the log in which nginx says why it goes on as before.
+const nginxErrors = nginxLogDir + "/error.log"
+
+// watchReload is reloadNginx, and says whether nginx certainly uses the files now. A reload is only a
+// signal, and "nginx -t" does not notice everything, such as a port that something else has. nginx
+// then writes that to its log and goes on as before, so a site would still be open that somebody has
+// just closed.
+func (a *Agent) watchReload(ctx context.Context) (used bool, err error) {
+	before, err := a.nginxWorkers()
+	if err != nil {
+		return false, err
+	}
+	refusal, err := a.watchRefusal()
+	if err != nil {
+		return false, err
+	}
+	defer refusal.close()
+	if err := a.systemctl(ctx, "reload-or-restart", nginxService); err != nil || len(before) == 0 {
+		return err == nil, err
+	}
+	for deadline := time.Now().Add(reloadGrace); ; {
+		late := !time.Now().Before(deadline)
+		// It starts new workers only after it has accepted everything. This comes before the log, in
+		// which a visitor can have written, see nginxRefusal.
+		now, err := a.nginxWorkers()
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(now, func(pid string) bool { return !slices.Contains(before, pid) }) {
+			return true, nil
+		}
+		if late {
+			if refusal.reason != "" {
+				return false, rpc.Failed("nginx goes on with its previous configuration: "+withoutValues(refusal.reason), &refusedError{errors.New(refusal.reason), refusal.port})
+			}
+			return false, nil
+		}
+		if refusal.read(); refusal.final {
+			if soon := time.Now().Add(refusedGrace); soon.Before(deadline) {
+				deadline = soon
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(workerDelay):
+		}
+	}
+}
+
+// mostErrors is how much of its log is read at once. Visitors can make it grow quickly, and what is
+// left out then is only the reason of a refusal.
+const mostErrors = 1 << 20
+
+// nginxRefusal finds out from the log why nginx refuses a configuration. A visitor can have whole
+// lines in there: a path with line breaks is written as it is. So only what the main process says
+// counts, and only as long as there are no new workers.
+type nginxRefusal struct {
+	path  string
+	level string      // how a line of the main process goes on after the time
+	last  os.FileInfo // of the log before the reload, nil if there was none
+	log   *os.File
+	rest  []byte // of a line without its end
+
+	reason string
+	port   bool // it is about a port
+	final  bool // nginx does not try any more to get a port
+}
+
+// watchRefusal has to be called before the reload.
+func (a *Agent) watchRefusal() (*nginxRefusal, error) {
+	pid, err := os.ReadFile(a.at(nginxPID))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	main := strings.TrimSpace(string(pid))
+	w := &nginxRefusal{path: a.at(nginxErrors), level: " [emerg] " + main + "#" + main + ": "}
+	w.last, _ = os.Stat(w.path)
+	return w, nil
+}
+
+func (w *nginxRefusal) close() {
+	if w.log != nil {
+		w.log.Close()
+	}
+}
+
+// open opens the log at the position from before, or at the start if it was begun anew.
+func (w *nginxRefusal) open() bool {
+	log, err := os.Open(w.path)
+	if err != nil {
+		return false
+	}
+	now, err := log.Stat()
+	if err == nil && w.last != nil && os.SameFile(w.last, now) && w.last.Size() <= now.Size() {
+		_, err = log.Seek(w.last.Size(), io.SeekStart)
+	}
+	if err != nil {
+		log.Close()
+		return false
+	}
+	w.log = log
+	return true
+}
+
+// read reads what is new. If that is too much, it leaves out the beginning.
+func (w *nginxRefusal) read() {
+	if w.final || w.log == nil && !w.open() {
+		return
+	}
+	if info, err := w.log.Stat(); err == nil {
+		if at, err := w.log.Seek(0, io.SeekCurrent); err == nil && info.Size()-at > mostErrors {
+			if _, err := w.log.Seek(info.Size()-mostErrors, io.SeekStart); err != nil {
+				return
+			}
+			w.rest = nil
+		}
+	}
+	data, err := io.ReadAll(io.LimitReader(w.log, mostErrors))
+	if err != nil {
+		return
+	}
+	data = append(w.rest, data...)
+	end := bytes.LastIndexByte(data, '\n') + 1
+	w.rest = nil
+	if len(data)-end < 4<<10 { // no line of nginx is as long
+		w.rest = bytes.Clone(data[end:])
+	}
+	for line := range bytes.Lines(data[:end]) {
+		if w.line(string(line)); w.final {
+			return
+		}
+	}
+}
+
+// line looks at a line such as "2026/12/25 03:00:25 [emerg] 12#12: bind() to 0.0.0.0:80 failed".
+func (w *nginxRefusal) line(line string) {
+	const date = "2006/01/02 15:04:05"
+	if len(line) < len(date) {
+		return
+	}
+	if _, err := time.Parse(date, line[:len(date)]); err != nil {
+		return
+	}
+	message, ok := strings.CutPrefix(line[len(date):], w.level)
+	if message = strings.TrimSpace(message); !ok {
+		return
+	}
+	if strings.HasPrefix(message, "still could not bind") {
+		w.final = true
+		return
+	}
+	w.port = strings.HasPrefix(message, "bind() to ")
+	w.reason, w.final = tail(message), !w.port
 }
 
 // ApplyNginx changes files that nginx uses besides those of the sites. change
@@ -308,6 +617,7 @@ func ApplyNginx(ctx context.Context, r sysrun.Runner, change func(*sysrun.Txn) e
 
 func (a *Agent) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) error {
 	var txn sysrun.Txn
+	before, _ := a.nginxWorkers() // see afterUndo: without them, those of later count as new
 	err := change(&txn)
 	if err == nil {
 		err = a.testNginx(ctx)
@@ -322,7 +632,7 @@ func (a *Agent) applyNginx(ctx context.Context, change func(*sysrun.Txn) error) 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
 	// nginx may have read the new files in spite of the failure.
-	return errors.Join(err, txn.Rollback(), a.forgetNginx(ctx))
+	return errors.Join(err, txn.Rollback(), a.afterUndo(before, err, a.forgetNginx(ctx)))
 }
 
 // loadNginx makes nginx use a tested configuration for a site that somebody wants to be
@@ -334,7 +644,7 @@ func (a *Agent) loadNginx(ctx context.Context) error {
 	}
 	if !unit.stopped() {
 		if err := a.reloadNginx(ctx); err != nil {
-			return rpc.Failed("nginx does not reload", err)
+			return rpc.Failed("nginx does not reload: "+plain(err), err)
 		}
 		return nil
 	}
@@ -347,6 +657,54 @@ func (a *Agent) loadNginx(ctx context.Context) error {
 		return rpc.Failed("nginx does not start: "+a.journal(ctx, nginxService, began), err)
 	}
 	return nil
+}
+
+// ReloadNginx is for root, who has changed directives of his own: nginx uses the present files if
+// they are right, and goes on with those that it has read if not.
+func (a *Agent) ReloadNginx(ctx context.Context, p rpc.Progress) error {
+	_, err := exclusively(a, func(ctx context.Context, _ struct{}, p rpc.Progress) (struct{}, error) {
+		if err := a.testNginx(ctx); err != nil {
+			reason := plain(err)
+			if all := complaint(err); all != "" { // root may see all of it
+				reason = "nginx rejected the configuration: " + all
+			}
+			return struct{}{}, rpc.Failed(reason+"\nNothing was reloaded. nginx goes on with what it has read before, but it cannot start again until this is corrected", err)
+		}
+		unit, err := a.unitState(ctx, nginxService)
+		if err != nil {
+			return struct{}{}, err
+		}
+		if unit.stopped() {
+			if err := a.loadNginx(ctx); err != nil {
+				return struct{}{}, err
+			}
+			p("The configuration is right. nginx did not run, and was started")
+			a.noteNginxRead()
+			return struct{}{}, nil
+		}
+		switch used, err := a.watchReload(ctx); {
+		case err != nil:
+			reason := plain(err)
+			if refused, ok := errors.AsType[*refusedError](err); ok {
+				reason = "nginx goes on with its previous configuration: " + refused.Error()
+			}
+			return struct{}{}, rpc.Failed("nginx does not reload: "+reason, err)
+		case used:
+			p("The configuration is right, and nginx uses it")
+		default:
+			p("The configuration is right, and nginx was told to use it. Whether it does is not known yet. If not, the reason is in its log, usually " + nginxErrors)
+		}
+		a.noteNginxRead()
+		return struct{}{}, nil
+	})(ctx, struct{}{}, p)
+	return err
+}
+
+// noteNginxRead ends a warning on the first page at once, see nginxStamp.
+func (a *Agent) noteNginxRead() {
+	if err := a.writeFile(file{path: nginxRead, data: []byte(a.now().UTC().Format(time.RFC3339Nano) + "\n"), mode: 0o600}); err != nil {
+		slog.Warn("a mistake that is gone may be shown for some seconds more", "error", err)
+	}
 }
 
 // startNginx starts nginx if it does not run, for a site for which nothing changes that
@@ -387,7 +745,7 @@ func (a *Agent) brokenNginx(ctx context.Context) string {
 		ctx, cancel := context.WithTimeout(ctx, statusTest)
 		defer cancel()
 		_, err := a.run.Run(ctx, sysrun.Cmd{Path: nginxProgram, Args: []string{"-t", "-q", "-c", nginxConf}})
-		return complaint(err)
+		return nginxRefusalOf(err)
 	}
 	if complaintOf() == "" {
 		return ""
@@ -403,7 +761,7 @@ func (a *Agent) brokenNginx(ctx context.Context) string {
 		return ""
 	}
 	return "nginx refuses its present files: " + strings.TrimSuffix(text, ".") + ". It goes on with what it has read before, but it cannot start again, for example after a restart of the server, " +
-		"and then neither this site nor any other one nor the panel can be reached. Correct the file that it names."
+		"and then neither this site nor any other one nor the panel can be reached. Correct what it names. This shows everything that nginx says, and has it use the files once they are right: sudo simple-panel nginx reload"
 }
 
 // nginxWorkers returns the worker processes of nginx.
@@ -485,7 +843,7 @@ func (a *Agent) ensureBaseDirs() error {
 }
 
 func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
-	ctx = overwriting(ctx) // the setup says that it does
+	ctx = overwriting(ctx, nil) // the setup says that it does
 	if p == nil {
 		p = func(string) {}
 	}
@@ -547,17 +905,52 @@ func (a *Agent) nginxBaseFiles(resolvers []string) []file {
 	)
 }
 
-// restartNginx makes nginx use another unit as well.
+// restartNginx makes nginx use another unit as well. The caller has tested the files.
 func (a *Agent) restartNginx(ctx context.Context) error {
 	if err := a.systemctl(ctx, "daemon-reload"); err != nil {
+		return err
+	}
+	if err := a.nginxComesBack(ctx); err != nil {
 		return err
 	}
 	return a.systemctl(ctx, "restart", nginxService)
 }
 
+// nginxComesBack finds out what a test of the files does not notice and what would keep nginx from
+// coming back from a restart. Both have to come right before every restart of an nginx that runs,
+// under changeLock: systemd stops it first, and without it nobody reaches any site or the panel. An
+// nginx that runs, be it with old files, is better than none.
+func (a *Agent) nginxComesBack(ctx context.Context) error {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"show", "--property=Environment", nginxService}})
+	if err != nil {
+		return rpc.Failed("cannot ask systemd about nginx", withStderr(err))
+	}
+	for line := range strings.Lines(res.Stdout) {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "Environment="); ok && !slices.Contains(strings.Fields(value), "CONFFILE="+nginxConf) {
+			return rpc.Failed("nginx was not restarted, because systemd would start it with other files than those of the panel. Look at "+nginxDropIn+", and then run: sudo systemctl daemon-reload", nil)
+		}
+	}
+	workers, err := a.nginxWorkers()
+	if err != nil || len(workers) == 0 {
+		return err
+	}
+	// Only a reload tells whether another program has one of the ports. Whatever else nginx says is no
+	// matter: after an upgrade, the program that runs may not know what the new one knows.
+	_, err = a.watchReload(ctx)
+	if refused, ok := errors.AsType[*refusedError](err); ok && refused.port {
+		// nginx itself has the port if somebody has changed the address in a "listen" of his own.
+		return rpc.Failed(plain(err)+". If nginx itself has this port, with another address, only a restart helps: sudo systemctl restart nginx. This shows whose it is: sudo ss -tulnp", refused)
+	}
+	if err != nil {
+		slog.Warn("nginx does not reload before its restart", "error", err)
+	}
+	return ctx.Err()
+}
+
 // commitNginxBase writes the files of c and has nginx read them with reread. If
 // that fails, the previous ones come back, which nginx reads again if it was active: a
-// package or logrotate can reload it at any time, also while the new files are there.
+// package or logrotate can reload it at any time, also while the new files are there. It is
+// only restarted if it may have the new unit and accepts the previous files.
 func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, reread func(context.Context) error, finish func() error) error {
 	return c.commit(func() error {
 		if err := a.testNginx(ctx); err != nil {
@@ -566,10 +959,23 @@ func (a *Agent) commitNginxBase(ctx context.Context, c *change, active bool, rer
 		return reread(ctx)
 	}, finish, func(ctx context.Context, restore func() error) error {
 		err := restore()
-		if active {
-			err = errors.Join(err, reread(ctx))
+		if !active {
+			return err
 		}
-		return err
+		if !c.changed(nginxDropIn) {
+			return errors.Join(err, a.afterUndo(c.workers, c.failed, a.reloadNginx(ctx)))
+		}
+		if _, never := errors.AsType[*refusedError](c.failed); never {
+			return errors.Join(err, a.systemctl(ctx, "daemon-reload"), a.afterUndo(c.workers, c.failed, a.reloadNginx(ctx)))
+		}
+		if unit, unknown := a.unitState(ctx, nginxService); unknown == nil && unit.stopped() {
+			// There is nothing to lose, whatever the previous unit starts nginx with.
+			return errors.Join(err, a.systemctl(ctx, "daemon-reload"), a.systemctl(ctx, "restart", nginxService))
+		}
+		if refused := a.testNginx(ctx); refused != nil {
+			return errors.Join(err, a.systemctl(ctx, "daemon-reload"), refused)
+		}
+		return errors.Join(err, a.restartNginx(ctx))
 	})
 }
 

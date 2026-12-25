@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -180,20 +181,38 @@ func (s *sshServer) settings(lines []sshd.Line, user string) string {
 	return out.String()
 }
 
+// fromHere makes the blocks for connections from this server itself count.
+func fromHere(lines []sshd.Line) []sshd.Line {
+	lines = slices.Clone(lines)
+	for i := range lines {
+		if lines[i].Match == "Match Address 127.0.0.1" {
+			lines[i].Match = "Match all"
+		}
+	}
+	return lines
+}
+
 func (s *sshServer) handleSSH(c sysruntest.Call) (sysrun.Result, error) {
 	switch {
 	case c.Path == sshd.Program && slices.Equal(c.Args, []string{"-T"}):
 		return sysrun.Result{Stdout: s.settings(s.configured(), "")}, nil
 	case c.Path == sshd.Program && len(c.Args) == 3:
 		user, _, _ := strings.Cut(strings.TrimPrefix(c.Args[2], "user="), ",")
-		return sysrun.Result{Stdout: s.settings(s.configured(), user)}, nil
+		lines := s.configured()
+		if strings.Contains(c.Args[2], ",addr=127.0.0.1,") {
+			lines = fromHere(lines)
+		}
+		return sysrun.Result{Stdout: s.settings(lines, user)}, nil
 	case c.Path == "/usr/bin/ssh":
 		s.probes++
 		if s.gone {
 			return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 255, Stderr: "connection refused"}
 		}
 		user := c.Args[slices.Index(c.Args, "-l")+1]
-		conf := s.settings(s.loaded, user)
+		conf := s.settings(fromHere(s.loaded), user)
+		if strings.Contains(conf, "refuseconnection yes\n") {
+			return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 255, Stderr: "Connection reset by peer"}
+		}
 		methods := []string{"publickey"}
 		for method, setting := range map[string]string{"password": "passwordauthentication", "keyboard-interactive": "kbdinteractiveauthentication"} {
 			if strings.Contains(conf, setting+" yes\n") {
@@ -327,6 +346,34 @@ func TestSSHKeysApply(t *testing.T) {
 	}
 	if s.mode("/etc/simple-panel/ssh/session") != 0o755 || s.mode("/etc/profile.d/simple-panel.sh") != 0o644 || s.mode("/etc/ssh/authorized_keys.d") != fs.ModeDir|0o711 {
 		t.Error("wrong modes")
+	}
+}
+
+// A site has three ways to run something, and each has rules of its own.
+func TestNoWayToTheServicesOfSystemd(t *testing.T) {
+	sandbox, err := templateFiles.ReadFile("templates/sandbox.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := string(sshSessionData)
+	n := 0
+	for _, m := range regexp.MustCompile(`-(/run/\S+)`).FindAllStringSubmatch(string(sandbox), -1) {
+		path := m[1]
+		if socket := strings.LastIndex(path, "/io.systemd."); socket >= 0 {
+			path = path[:socket] + "/io.systemd.*"
+		}
+		if n++; !strings.Contains(session, path) {
+			t.Errorf("SSH sessions still reach %s", m[1])
+		}
+	}
+	if n < 10 {
+		t.Errorf("%d paths found", n)
+	}
+	// Names of hosts and the journal are needed.
+	for _, path := range []string{"/run/systemd/resolve", "/run/systemd/journal", "/run/systemd/notify"} {
+		if strings.Contains(string(sandbox), path) || strings.Contains(session, path) {
+			t.Errorf("%s is closed", path)
+		}
 	}
 }
 
@@ -615,6 +662,25 @@ func TestSSHServerThatKeepsSitesOut(t *testing.T) {
 		if problem := s.keysStatus(spec).Problem; problem != "" {
 			t.Errorf("after the correction: %s", problem)
 		}
+	}
+}
+
+// sshd then says nothing to the panel either, which is no reason to do without the keys.
+func TestSSHServerThatRefusesThisServerItself(t *testing.T) {
+	s := newSSHServer(t)
+	const file = "/etc/ssh/sshd_config.d/60-refuse.conf"
+	s.write(file, "Match Address 127.0.0.1\nRefuseConnection yes\n")
+	s.readSSH()
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+	if problem := s.keysStatus(spec).Problem; problem != "" || s.probes > 0 {
+		t.Errorf("problem %q, %d probes", problem, s.probes)
+	}
+	s.write(file, "Match User sp_*\nRefuseConnection yes\n")
+	s.readSSH()
+	if problem := s.keysStatus(spec).Problem; !strings.Contains(problem, file+` has the line "RefuseConnection yes" below "Match User sp_*"`) {
+		t.Errorf("all sites are refused: %q", problem)
 	}
 }
 
@@ -1143,6 +1209,19 @@ func TestSSHSettingsOfSitesAreCheckedAgain(t *testing.T) {
 		_, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan))
 		if (problem != "") != refused || (err != nil) != refused || refused && (!strings.Contains(problem, path) || !strings.Contains(err.Error(), path)) {
 			t.Errorf("%q: problem %q, error %v", content, problem, err)
+		}
+	}
+	// Options come before all files.
+	for options, refused := range map[string]bool{"-4": false, `"-o ForceCommand=none"`: true, "-f /etc/ssh/other": true} {
+		s := newSSHServer(t)
+		spec := phpSite(t, "a.test")
+		s.apply(spec)
+		s.mustApplyKeys(spec, siteKey(t, "Ola", keyOfOla))
+		s.write("/etc/default/ssh", "SSHD_OPTS="+options+"\n")
+		problem := s.keysStatus(spec).Problem
+		_, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla), siteKey(t, "Jan", keyOfJan))
+		if (problem != "") != refused || (err != nil) != refused || refused && (!strings.Contains(problem, "/etc/default/ssh") || !strings.Contains(err.Error(), "/etc/default/ssh")) {
+			t.Errorf("%q: problem %q, error %v", options, problem, err)
 		}
 	}
 	// Blocks after ours change nothing, because the first one counts. Only AcceptEnv

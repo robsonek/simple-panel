@@ -142,8 +142,9 @@ func (a *Agent) runSQL(ctx context.Context, lockWait time.Duration, statements .
 	sql := fmt.Sprintf("SET SESSION lock_wait_timeout = %d;\n%s;\n", int(lockWait.Seconds()), strings.Join(statements, ";\n"))
 	res, err := a.run.Run(ctx, sysrun.Cmd{
 		// --no-defaults has to come first. No option file must change anything.
+		// A site can give a table a name with line breaks, which must reach the server as they are.
 		Path:  mariadbClient,
-		Args:  []string{"--no-defaults", "--batch", "--skip-column-names", "--protocol=socket", "--default-character-set=utf8mb4"},
+		Args:  []string{"--no-defaults", "--batch", "--skip-column-names", "--protocol=socket", "--default-character-set=utf8mb4", "--binary-mode"},
 		Stdin: strings.NewReader(sql),
 	})
 	if err != nil {
@@ -152,6 +153,85 @@ func (a *Agent) runSQL(ctx context.Context, lockWait time.Duration, statements .
 		}
 	}
 	return res.Stdout, err
+}
+
+// heldBack explains an error of a statement that has waited for a lock on a database in vain.
+// Everybody was thrown out before, so what holds it has no connection. MariaDB does not tell whose
+// transaction that is, so the panel cannot end it by itself.
+//
+// Somebody is going to copy the command into a shell, and a site has chosen the ID of its
+// transaction. So the command has nothing but digits of it.
+func (a *Agent) heldBack(ctx context.Context, name string, err error) error {
+	if err == nil || !strings.Contains(err.Error(), "ERROR 1205 ") {
+		return err
+	}
+	const most = 3 // in one command
+	text := fmt.Sprintf("something still holds a lock on the database %s", name)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	out, askErr := a.runSQL(ctx, dbSetLockWait, "XA RECOVER")
+	ends, unread := rollbacks(out)
+	count := len(ends) + unread
+	switch {
+	case askErr != nil:
+		slog.Error("MariaDB does not tell which transactions were prepared", "error", askErr)
+		text += ", maybe a transaction that was prepared and left"
+	case count == 0:
+		text += ", which is no transaction that was prepared. Try again"
+	default:
+		text += fmt.Sprintf(", most likely a transaction that was prepared and left, as somebody can do who has broken into a site. MariaDB has %d of them, and does not say to which site they belong; usual applications have none. ", count)
+		if unread > 0 {
+			text += fmt.Sprintf("The panel cannot read the ID of %d, so no command here ends that. ", unread)
+		}
+		if len(ends) == 0 {
+			break
+		}
+		if len(ends) > most {
+			text += fmt.Sprintf("To end the first %d, run this on the server, and then the same again as long as there are more", most)
+		} else {
+			text += "To end the transactions, run on the server"
+		}
+		text += ": sudo mariadb -e \"" + strings.Join(ends[:min(most, len(ends))], "; ") + "\". Then try again"
+	}
+	return fmt.Errorf("%s: %w", strings.TrimSuffix(text, ". "), err)
+}
+
+// maxXAFormat is the highest number that MariaDB takes for the format of the ID of a transaction, and
+// 0 the lowest.
+const maxXAFormat = 1<<31 - 1
+
+// rollbacks returns a statement for each line of XA RECOVER that ends the transaction, and how many
+// lines it could not read. An ID has two parts, of any bytes, which the client prints next to each
+// other.
+func rollbacks(recovered string) (statements []string, unread int) {
+	for line := range strings.Lines(recovered) {
+		if statement, ok := rollback(strings.TrimSuffix(line, "\n")); ok {
+			statements = append(statements, statement)
+		} else {
+			unread++
+		}
+	}
+	return statements, unread
+}
+
+func rollback(line string) (statement string, ok bool) {
+	fields := strings.SplitN(line, "\t", 4)
+	if len(fields) != 4 {
+		return "", false
+	}
+	var numbers [3]int64 // the format, and the lengths of the parts
+	for i := range numbers {
+		n, err := strconv.ParseInt(fields[i], 10, 64)
+		if err != nil || n < 0 || n > maxXAFormat {
+			return "", false
+		}
+		numbers[i] = n
+	}
+	id := strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\t`, "\t", `\0`, "\x00").Replace(fields[3]) // as with --batch
+	if first := numbers[1]; first > 64 || int64(len(id)) != first+numbers[2] {
+		return "", false
+	}
+	return fmt.Sprintf("XA ROLLBACK X'%x',X'%x',%d", id[:numbers[1]], id[numbers[1]:], numbers[0]), true
 }
 
 var sqlErrorCode = regexp.MustCompile(`ERROR \d+ \(\w+\)`)
@@ -401,6 +481,9 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 	db, ok := dbs.Databases[name]
 	switch {
 	case !ok:
+		if n := len(dbs.of(req.Site)); n >= api.MaxSiteDatabases {
+			return none, rpc.Conflict(fmt.Sprintf("%s has %d databases, and a site can have %d at most, because they share the connections to MariaDB that the site can have. Delete one that nobody needs", req.Site, n, api.MaxSiteDatabases))
+		}
 		for _, other := range dbs.Databases {
 			if other.User == req.User {
 				return none, exists("user", req.User)
@@ -496,6 +579,9 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress
 	}
 	p("Deleting the database " + req.Name.String())
 	if err := a.removeDatabase(ctx, dbs, req.Name.String()); err != nil {
+		if reported, ok := errors.AsType[*rpc.Error](err); ok {
+			return none, reported
+		}
 		return none, rpc.Failed("the deletion did not finish, delete the database again", err)
 	}
 	return none, nil
@@ -514,6 +600,9 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 		"KILL CONNECTION USER "+quoteName(user.String()),
 		"DROP DATABASE IF EXISTS "+quoteName(name),
 	); err != nil {
+		if held := a.heldBack(ctx, name, err); held != err {
+			return rpc.Failed("the deletion did not finish: "+plain(held), err)
+		}
 		return err
 	}
 	site := dbs.Databases[name].Site

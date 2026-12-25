@@ -37,7 +37,9 @@ func TestServiceList(t *testing.T) {
 	off.Enabled = false
 	s.apply(off)
 	s.running[mariadbService] = true
-	s.shown[mariadbService] = "StateChangeTimestamp=@1766582549\n"
+	// It has read its configuration again since its start.
+	s.shown[mariadbService] = "ActiveEnterTimestamp=@1766582549\nStateChangeTimestamp=@1766589999\n"
+	s.shown[fail2banService] = "ActiveEnterTimestamp=@1766582549\nStateChangeTimestamp=@1766589999\n"
 	s.states[fail2banService] = "failed failed"
 	s.shown[cronService] = "LoadState=not-found\n"
 	s.shown[nginxService] = "LoadState=masked\n"
@@ -49,7 +51,7 @@ func TestServiceList(t *testing.T) {
 	want := []api.ServiceState{
 		{ServiceRef: api.ServiceRef{Name: api.ServiceNginx}, State: api.ServiceOff},
 		{ServiceRef: api.ServiceRef{Name: api.ServiceMariaDB}, State: api.ServiceRuns, Since: time.Unix(1766582549, 0).UTC()},
-		{ServiceRef: api.ServiceRef{Name: api.ServiceFail2ban}, State: api.ServiceFailed},
+		{ServiceRef: api.ServiceRef{Name: api.ServiceFail2ban}, State: api.ServiceFailed, Since: time.Unix(1766589999, 0).UTC()},
 		{ServiceRef: api.ServiceRef{Name: api.ServiceCron}, State: api.ServiceMissing},
 		{ServiceRef: phpOf(shop), State: api.ServiceRuns},
 	}
@@ -112,7 +114,7 @@ func TestRestartServices(t *testing.T) {
 			continue
 		}
 		s.reset()
-		s.fail = map[string]string{tt.test: "unknown setting on line 3"}
+		s.fail = map[string]string{tt.test: "nginx: [emerg] unknown setting on line 3"}
 		err := s.restartOf(tt.ref)
 		s.fail = map[string]string{}
 		wantError(t, err, rpc.CodeFailed, "unknown setting on line 3")

@@ -175,7 +175,7 @@ func (a *Agent) inspectName(ctx context.Context, name string, own []netip.Addr, 
 	}
 	var wrong []netip.Addr
 	var foreign netip.Addr // of another server
-	proxies, _ := a.cloudflare()
+	proxies := a.cloudflare()
 	proxied, unclear, failed := false, false, 0
 	for _, address := range addresses {
 		if slices.Contains(own, address) {

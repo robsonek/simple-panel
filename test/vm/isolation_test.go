@@ -30,7 +30,7 @@ const (
 // probeScript does one small thing that the sandbox of a site forbids or has to allow. It
 // prints "done" or the reason why it was not possible.
 const probeScript = `
-import ctypes, errno, os, socket, sys
+import ctypes, errno, os, socket, struct, sys
 libc = ctypes.CDLL(None, use_errno=True)
 
 def bind(address, port, kind="tcp"):
@@ -39,12 +39,41 @@ def bind(address, port, kind="tcp"):
     if kind == "tcp": s.listen(1)
     assert s.getsockname()[1] > 0
 
+def choose(port, address="0.0.0.0", kind="tcp"):
+    # IP_LOCAL_PORT_RANGE with one port, so that the kernel has no choice.
+    s = socket.socket(socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_DGRAM if kind == "udp" else socket.SOCK_STREAM)
+    s.setsockopt(0, 51, struct.pack("I", int(port) << 16 | int(port)))
+    s.bind((address, 0))
+    assert s.getsockname()[1] == int(port)
+
+def family(number, kind):
+    socket.socket(int(number), int(kind)).close()
+
+def namespace(flag):
+    if libc.unshare(int(flag, 16)) < 0:
+        raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+
+def options():
+    # The kernel asks the panel about each of these, and must then use the value as it was given.
+    s = socket.socket()
+    for level, option, value in ((socket.SOL_SOCKET, socket.SO_REUSEADDR, 1), (socket.IPPROTO_TCP, socket.TCP_NODELAY, 1),
+                                 (socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 77), (socket.IPPROTO_IP, socket.IP_TOS, 16)):
+        s.setsockopt(level, option, value)
+        assert s.getsockopt(level, option) == value
+
+def uring():
+    if libc.syscall(425, 8, ctypes.create_string_buffer(120)) < 0:
+        raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+
 def connect(host, port, greeting=""):
     s = socket.create_connection((host, int(port)), 4)
     if greeting: assert s.recv(100)
 
 def unix(path):
     s = socket.socket(socket.AF_UNIX); s.connect(path); assert s.recv(100)
+
+def reach(path):
+    socket.socket(socket.AF_UNIX).connect(path)
 
 def read(path):
     with open(path, "rb") as f: f.read(1)
@@ -80,16 +109,27 @@ func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 	home := "/var/www/" + b.Domain.String()
 	return []string{
 		"bind 0.0.0.0 8443", "bind :: 8443", "bind 127.0.0.2 3306", "bind 127.0.0.1 2222", "bind 0.0.0.0 5354 udp",
+		"choose 40022", "choose 40023 ::", "choose 40024 0.0.0.0 udp",
+		"namespace 10000000", "family 38 5", // of the user, and the one for the crypto of the kernel
+		"uring", // sockets that no filter sees
 		"connect " + metadata + " " + metadataPort, "connect ::ffff:" + metadata + " " + metadataPort,
 		"read " + home + "/public/index.html", "read " + home + "/.env",
 		"read /dev/shm/of-b", "read /run/lock/of-b", "segment " + segmentKey,
+		"reach /run/ssh-unix-local/socket", "reach /run/systemd/io.systemd.Hostname",
+		"reach /run/systemd/io.systemd.ManagedOOM", "reach /run/systemd/userdb/io.systemd.DynamicUser",
 		"attach " + strconv.Itoa(helper), "look " + strconv.Itoa(helper),
 	}, []string{
 		"bind 127.0.0.1 0", "bind :: 0 udp",
+		"options",
 		"connect deb.debian.org 80", // also needs the DNS
 		"connect 127.0.0.1 3306 greeting", "unix /run/mysqld/mysqld.sock",
+		"reach /run/systemd/journal/stdout", "family 16 3",
 		"write /dev/shm/own", "write /run/lock/own", "write /tmp/own", "segment 4711 make",
 	}
+}
+
+func aboutPorts(probe string) bool {
+	return strings.HasPrefix(probe, "bind ") || strings.HasPrefix(probe, "choose ")
 }
 
 // prepareProbes puts in place what the probes look for. The other site has opened its
@@ -153,13 +193,18 @@ func checkProbes(t *testing.T, where string, a, b api.SiteSpec, helper int, run 
 		t.Errorf("%s: open files: %s", where, got)
 	}
 	out = out[1:]
-	if !strings.Contains(out[1], "cat /proc/") || strings.Contains(out[1], "sleep 1000") || strings.Contains(out[1], "systemd") {
+	// The first process of an SSH session is bubblewrap, whose arguments name what it hides.
+	processes := strings.ReplaceAll(out[1], "/run/systemd/", "")
+	if !strings.Contains(processes, "cat /proc/") || strings.Contains(processes, "sleep 1000") || strings.Contains(strings.ReplaceAll(processes, "io.systemd.", ""), "systemd") {
 		t.Errorf("%s: other processes are visible: %s", where, out[1])
 	}
 	// A connection that the kernel drops has no error of its own.
-	refused := regexp.MustCompile(`refused: (EPERM|EACCES|ENOENT|EROFS|timeout) `)
+	refused := regexp.MustCompile(`refused: (EPERM|EACCES|ENOENT|EROFS|EAFNOSUPPORT|ENOSYS|timeout) `)
 	for i, p := range forbidden {
-		if answer := out[2+i]; !refused.MatchString(answer) {
+		answer := out[2+i]
+		// In an SSH session there is /dev/null in the place of a socket.
+		hidden := strings.HasPrefix(p, "reach /run/systemd/") && strings.Contains(answer, "refused: ECONNREFUSED ")
+		if !refused.MatchString(answer) && !hidden {
 			t.Errorf("%s: %s: %s", where, p, answer)
 		}
 	}
@@ -214,13 +259,13 @@ func TestProcessesOfASiteStayInTheirSandbox(t *testing.T) {
 	forbidden, allowed := sandboxProbes(b, helper)
 	outside := func(p string) string { return asSite(t, a, "python3 "+probePath+" "+p) }
 	for _, p := range append(forbidden, allowed...) {
-		if out := outside(p); !strings.Contains(out, "done") && !strings.HasPrefix(p, "bind ") {
+		if out := outside(p); !strings.Contains(out, "done") && !aboutPorts(p) {
 			t.Errorf("outside of a sandbox: %s: %s", p, out)
 		}
 	}
 	// Ports are closed for the user of a site everywhere, and only for him.
 	for _, p := range forbidden {
-		if !strings.HasPrefix(p, "bind ") {
+		if !aboutPorts(p) {
 			continue
 		}
 		if out := outside(p); !strings.Contains(out, "refused: EPERM") {

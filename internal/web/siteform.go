@@ -287,14 +287,20 @@ func (f *siteForm) taken(err error, spec api.SiteSpec) bool {
 	if !errors.As(err, &taken) {
 		return false
 	}
-	field := "aliases"
-	if proposed, ok := f.proposedAlias(); taken.Name == spec.Domain {
-		field = "domain"
-	} else if ok && f.WWW && taken.Name == proposed {
-		field = "www"
-	}
-	f.Errors = map[string]string{field: taken.Error() + "."} // begins with a name, so no sentence
+	f.Errors = map[string]string{f.fieldOf(taken.Name, spec): taken.Error() + "."} // begins with a name, so no sentence
 	return true
+}
+
+// fieldOf returns the field of the form that a name of the site comes from.
+func (f *siteForm) fieldOf(name ident.Domain, spec api.SiteSpec) string {
+	proposed, ok := f.proposedAlias()
+	switch {
+	case name == spec.Domain:
+		return "domain"
+	case ok && f.WWW && name == proposed:
+		return "www"
+	}
+	return "aliases"
 }
 
 // proposedAlias returns the www. name of a new site. A subdomain gets none, as

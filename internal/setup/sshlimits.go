@@ -29,12 +29,31 @@ func (s *Setup) sshLimits(ctx context.Context) (string, error) {
 	}
 	var found []string
 	for _, port := range ports {
-		access := present.SSH(port)
-		if _, some := access.WhoGetsIn(); some {
-			found = append(found, fmt.Sprintf("Only some addresses can reach SSH at port %d, because of your firewall rules: %s", port, firewall.RuleTexts(access.Rules)))
+		if limit := present.SSH(port).Limit("SSH", fmt.Sprintf("%d/tcp", port)); limit != "" {
+			found = append(found, limit)
 		}
 	}
 	return strings.Join(found, ". "), nil
+}
+
+// nameSSHDoubts tells at the end of the first setup which rules may close SSH although another one
+// opens it. If somebody is connected, checkSSHLimits has made sure that he gets in again. This is
+// for whoever works at the console, and tries SSH later.
+func (s *Setup) nameSSHDoubts(ctx context.Context) error {
+	ports, err := s.sshPorts(ctx)
+	if err != nil {
+		return err
+	}
+	present, err := s.rules(ctx)
+	if err != nil {
+		return err
+	}
+	for _, port := range ports {
+		if rule := present.SSH(port).MayClose(); rule != "" {
+			s.note(fmt.Sprintf("Your firewall rule %q may keep people from SSH at port %d. The setup leaves it as it is. If you cannot connect, run: ufw delete %s", rule, port, strings.TrimPrefix(rule, "ufw ")))
+		}
+	}
+	return nil
 }
 
 // webLimit describes a port of the panel or of the websites that the firewall only opens

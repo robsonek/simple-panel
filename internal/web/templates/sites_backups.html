@@ -32,7 +32,7 @@
   {{if .Tab.Recent}}{{template "backup-table" .Tab.Recent}}{{end}}
   {{with .Tab.Older -}}
   <details class="more-rows">
-    <summary>{{len .}} older backups</summary>
+    <summary>{{len .}} older {{if eq (len .) 1}}backup{{else}}backups{{end}}</summary>
     {{template "backup-table" .}}
   </details>
   {{- end}}
@@ -69,11 +69,12 @@
 {{/* Argument: a list of siteBackup. */}}
 {{define "backup-table" -}}
 <table class="table table-vcenter card-table list-table backup-table">
-  <thead><tr><th>Time</th><th>Place</th><th>Size</th><th>Remark</th></tr></thead>
+  <thead><tr><th>Time</th><th>ID</th><th>Place</th><th>Size</th><th>Remark</th></tr></thead>
   <tbody>
     {{range . -}}
     <tr>
       <td class="list-title">{{template "time" .Time}}</td>
+      <td><code>{{.Short}}</code></td>
       <td>{{.Where}}</td>
       <td>{{size .Size}}</td>
       <td>{{.Remark}}</td>

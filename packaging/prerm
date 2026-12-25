@@ -2,6 +2,18 @@
 # Removal stops the panel. Sites have services of their own and keep running.
 set -e
 
+# A restore and the last backup before a deletion go on by themselves, and need the program of
+# this package for the files of the site. Without it, a restore could not even be undone.
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+	busy=$(systemctl list-units --plain --no-legend --state=active,activating,deactivating \
+		'simple-panel-restore-*.service' 'simple-panel-last-backup-*.service' | cut -d ' ' -f 1 || true)
+	if [ -n "$busy" ]; then
+		echo "simple-panel: not removed, because a restore, or the last backup of a site before its deletion, is running:" "$busy" >&2
+		echo "simple-panel: try again once it has ended. To see how far it is, run: journalctl -f -u 'simple-panel-restore-*' -u 'simple-panel-last-backup-*'" >&2
+		exit 1
+	fi
+fi
+
 case "$1" in
 remove | deconfigure)
 	if [ -d /run/systemd/system ]; then

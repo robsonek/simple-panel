@@ -191,8 +191,10 @@ func (a *Agent) untouched(f file) (bool, error) {
 }
 
 var (
-	openFiles = "# Each connection takes one, so no process can hold all ports that the kernel gives away by\n" +
-		"# itself. ssh-session.sh has the same number.\nLimitNOFILE=1024:16384\n"
+	// newInUnits is what sandbox.tmpl has got since then, in three places.
+	newInUnits = regexp.MustCompile(`# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n` +
+		`|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+` +
+		`|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n`)
 	jailNote = regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n# back in:.*\n`)
 	jailPort = regexp.MustCompile(`(?m)^port = .*$`)
 )
@@ -206,7 +208,7 @@ func earlier(f file) [][]byte {
 		all := jailPort.Find(f.data)
 		return [][]byte{jailPort.ReplaceAllLiteral(jailNote.ReplaceAll(f.data, nil), all)}
 	case strings.HasPrefix(f.path, unitDir+"/"):
-		return [][]byte{bytes.Replace(f.data, []byte(openFiles), nil, 1)}
+		return [][]byte{newInUnits.ReplaceAll(f.data, nil)}
 	}
 	return nil
 }
@@ -230,11 +232,12 @@ type gentleKey struct{}
 
 type overwriteKey struct{}
 
-// overwriting returns a context for a change that replaces what somebody has changed by hand.
+// overwriting returns a context for a change that replaces what somebody has changed by hand,
+// and calls say, if it is not nil, for each file where that happens.
 // Within gently it makes no difference. Everything that is called with it may do the same, without a
 // place on the list of TestWhoMayReplaceAFile.
-func overwriting(ctx context.Context) context.Context {
-	return context.WithValue(ctx, overwriteKey{}, true)
+func overwriting(ctx context.Context, say rpc.Progress) context.Context {
+	return context.WithValue(ctx, overwriteKey{}, say)
 }
 
 // gently returns a context for a change that nobody has asked for: it leaves alone what
@@ -289,8 +292,12 @@ func (a *Agent) mustWrite(ctx context.Context, f *file) (bool, error) {
 	if err != nil || edit == "" {
 		return err == nil, err
 	}
-	if ctx.Value(overwriteKey{}) == nil {
+	say, overwrites := ctx.Value(overwriteKey{}).(rpc.Progress)
+	if !overwrites {
 		return false, nil
+	}
+	if say != nil {
+		say("Replacing what somebody has changed by hand in " + f.path)
 	}
 	f.replaces = edit
 	return true, nil

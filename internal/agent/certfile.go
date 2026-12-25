@@ -120,7 +120,9 @@ func readCertificate(certificate, key, domain string, now time.Time) (uploaded, 
 			break
 		}
 		last = certs[i]
-		if !isSelfSigned(last) { // browsers have those that matter
+		// Browsers have the roots that matter. One that issues for websites directly is most likely
+		// private, and stays in the file so that uploadWarnings can tell.
+		if !isSelfSigned(last) || len(chain) == 1 {
 			chain = append(chain, last)
 		}
 	}
@@ -139,10 +141,11 @@ func readCertificate(certificate, key, domain string, now time.Time) (uploaded, 
 // uploadWarnings says what visitors may stumble over although nginx can use an
 // uploaded certificate.
 func uploadWarnings(data []byte, names []string) []string {
-	cert := leafOf(data)
-	if cert == nil {
+	chain := chainOf(data)
+	if chain == nil {
 		return nil
 	}
+	cert := chain[0]
 	var warnings []string
 	if left := uncovered(cert, names); len(left) > 0 {
 		warnings = append(warnings, "The certificate is not for "+listNames(left)+", so visitors who use https there see a warning.")
@@ -150,8 +153,10 @@ func uploadWarnings(data []byte, names []string) []string {
 	switch {
 	case isSelfSigned(cert):
 		warnings = append(warnings, "The certificate is self-signed, so browsers warn about it.")
-	case bytes.Count(data, []byte("-----BEGIN "+certificateType+"-----")) == 1:
-		warnings = append(warnings, "The certificate of its issuer is missing, so some visitors see a warning. Upload it together with the intermediate certificate that you got with it.")
+	case len(chain) == 1:
+		warnings = append(warnings, "The certificate of its issuer is missing, so some visitors see a warning. Upload it together with the intermediate certificate that you got with it. If the issuer is an authority of your own that has none, browsers warn everybody who has not installed its root certificate.")
+	case isSelfSigned(chain[1]):
+		warnings = append(warnings, fmt.Sprintf("The certificate comes from the root %q, which you uploaded with it. If that is an authority of your own, browsers warn everybody who has not installed its root certificate.", describeCertificate("", cert).Issuer))
 	}
 	return warnings
 }
@@ -206,11 +211,25 @@ func listNames(names []string) string {
 // leafOf returns the certificate in a file that also has its key, or nil if nginx
 // could not use the file.
 func leafOf(data []byte) *x509.Certificate {
+	if chain := chainOf(data); chain != nil {
+		return chain[0]
+	}
+	return nil
+}
+
+// chainOf is leafOf together with the certificates of the issuers that are in the file.
+func chainOf(data []byte) []*x509.Certificate {
 	pair, err := tls.X509KeyPair(data, data)
 	if err != nil {
 		return nil
 	}
-	return pair.Leaf
+	chain := []*x509.Certificate{pair.Leaf}
+	for _, der := range pair.Certificate[1:] {
+		if cert, err := x509.ParseCertificate(der); err == nil {
+			chain = append(chain, cert)
+		}
+	}
+	return chain
 }
 
 // Fingerprint is the SHA-256 fingerprint of a certificate as browsers show it.

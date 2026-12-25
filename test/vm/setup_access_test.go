@@ -67,6 +67,9 @@ func checkSSHClosed(t *testing.T, want bool) {
 
 func TestSSHConfirm(t *testing.T) {
 	freshInstall(t)
+	// The setup turns the daily run of apt on. If that upgrades the C library, systemd starts itself
+	// anew, and for a moment systemctl fails.
+	defer holdDailyApt(t)()
 	outsideNetwork(t)
 	key, public := newKey(t, "admin")
 	rootKey, rootPublic := newKey(t, "root")
@@ -820,7 +823,7 @@ func runUntil(t *testing.T, text string, after time.Duration, sig syscall.Signal
 	if err == nil {
 		t.Errorf("the setup was not interrupted at %q", text)
 	}
-	if sig != syscall.SIGKILL && !strings.Contains(out.String(), `Run "simple-panel setup" again to continue`) {
+	if sig != syscall.SIGKILL && !strings.Contains(out.String(), `Run "sudo simple-panel setup" again to continue`) {
 		t.Errorf("signal %v at %q:\n%s", sig, text, out.String())
 	}
 	t.Logf("ended at %q by %v: %v", text, sig, err)

@@ -60,7 +60,7 @@ func (s *Setup) AllowAccess(ctx context.Context, networks []netip.Prefix) error 
 	}
 	s.audit(ctx, "gate.allow", strings.Join(strings.Fields(list(networks)), " "))
 	fmt.Fprintf(s.out, "Only these can reach the panel now, and everybody else gets an error:\n%s"+
-		"To let everybody in again: simple-panel access allow --any\n", list(networks))
+		"To let everybody in again: sudo simple-panel access allow --any\n", list(networks))
 	return nil
 }
 
@@ -112,15 +112,15 @@ func (s *Setup) ResetGate(ctx context.Context) error {
 	if restricted, err := s.exists(allowList); err != nil {
 		return err
 	} else if restricted {
-		b.WriteString("Only some addresses can reach the panel. To let everybody in: simple-panel access allow --any\n")
+		b.WriteString("Only some addresses can reach the panel. To let everybody in: sudo simple-panel access allow --any\n")
 	}
 	closed := "the panel for an hour. SSH stays open."
 	// The jails of an earlier version also close SSH. Only the setup writes them.
 	if jails, err := os.ReadFile(s.at(jailConf)); err == nil && strings.Count(string(jails), "\nport = "+panelPort+"\n") < 2 {
-		closed = "the panel and SSH for an hour, until \"simple-panel setup\" has been run again, which leaves SSH open."
+		closed = "the panel and SSH for an hour, until \"sudo simple-panel setup\" has been run again, which leaves SSH open."
 	}
 	b.WriteString("Reload every open page of the panel, and enter the new password there: until then, the browser can go on sending the previous one.\n" +
-		"After 5 wrong passwords within 10 minutes, an address cannot reach " + closed + " To end that sooner: fail2ban-client unban ADDRESS\n")
+		"After 5 wrong passwords within 10 minutes, an address cannot reach " + closed + " To end that sooner: sudo fail2ban-client unban ADDRESS\n")
 	_, err = fmt.Fprint(s.out, b.String())
 	s.audit(ctx, "gate.password", gateUser)
 	return err

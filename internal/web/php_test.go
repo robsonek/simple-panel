@@ -28,6 +28,7 @@ func phpPanel(t *testing.T) *panel {
 			for _, v := range []string{"8.1", "8.2", "8.4", "8.5"} {
 				list.Versions = append(list.Versions, version(v))
 			}
+			list.Extensions = map[string][]string{"8.5": {"mysql", "sqlite3"}, "8.4": {"imagick", "mysql"}}
 			return list, nil
 		case api.OpServerStatus:
 			return api.ServerStatus{MemoryMB: 1967}, nil
@@ -53,6 +54,11 @@ func (r response) row(version string) string {
 		}
 	}
 	return ""
+}
+
+// WordPress asks for extensions that are not there.
+func TestThePHPPageNamesTheExtensions(t *testing.T) {
+	wantText(t, "extensions", phpPanel(t).get("/php"), "PHP 8.5 mysql, sqlite3", "PHP 8.4 imagick, mysql", "PHP 8.1 Not known", "sudo apt install php8.5-imagick", "restart the PHP of the sites")
 }
 
 func TestPHPPage(t *testing.T) {

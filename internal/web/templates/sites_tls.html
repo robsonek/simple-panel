@@ -1,6 +1,7 @@
 {{define "content" -}}
 {{with .Data -}}
 {{template "site-header" .}}
+{{template "ask-changed-by-hand" .}}
 {{$site := . -}}
 {{$busy := eq .Status "working" -}}
 {{$disabled := or (and $busy (not .Tab.Resend)) .Tab.Locked -}}
@@ -98,7 +99,7 @@
       "hint" "Goes directly to the server and is never shown again.")}}
     <p>Whoever else has this key can pose as {{.Spec.Domain}} towards its visitors, so upload only one that nobody else has.</p>
     {{template "field" (args "name" codeField "label" "Authentication code" "code" true "autocomplete" "one-time-code" "error" .Tab.CodeError
-      "hint" "A new one from your authenticator app, or one of your recovery codes.")}}
+      "hint" codeHint)}}
     <div><button class="btn btn-primary">Upload and use</button></div>
   </section>
 </fieldset>

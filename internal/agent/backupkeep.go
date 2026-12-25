@@ -34,8 +34,11 @@ const clockSkew = 10 * time.Minute
 // moment in which they start again: the new one may have nothing but the damage, and must not
 // push out all others at once.
 //
-// Only a site that somebody has deleted gets no new ones on purpose, so there days count from
-// now, and in the end all go. The panel's own snapshots count for each server by itself.
+// Only a site that somebody has deleted gets no new ones on purpose, so there all go in the
+// end: once the backup that was made for the deletion is too old itself. Until then the same
+// rules hold as for any other site, because the deletion may have been a mistake, or that of a
+// site which somebody has created by hand on a new server, with nothing in it but the name of
+// the lost one. The panel's own snapshots count for each server by itself.
 //
 // For a snapshot that has everything, only others that have everything are newer ones. So the
 // last one with a database that MariaDB has lost stays until somebody restores or deletes it.
@@ -69,11 +72,13 @@ func expired(snaps []snapshot, present func(host string) bool, now time.Time, da
 			}
 		}
 	}
+	oldest := now.AddDate(0, 0, -days)
+	gone := func(snap snapshot) bool { // together with all others of its site
+		last := newest[group{snap.Host, snap.Server, false}]
+		return last.deleted() && last.Time.Before(oldest) && !present(snap.Host)
+	}
 	kept := map[string]bool{}
-	for of, byDay := range daily {
-		if newest[of].deleted() && !present(of.host) {
-			continue
-		}
+	for _, byDay := range daily {
 		var last []snapshot
 		for _, snap := range byDay {
 			last = append(last, snap)
@@ -86,10 +91,7 @@ func expired(snaps []snapshot, present func(host string) bool, now time.Time, da
 	var ids []string
 	for _, snap := range snaps {
 		end := newest[group{snap.Host, snap.Server, !snap.Lacking}].Time
-		if newest[group{snap.Host, snap.Server, false}].deleted() && !present(snap.Host) {
-			end = now
-		}
-		if snap.Time.Before(end.AddDate(0, 0, -days)) && !kept[snap.ID] {
+		if gone(snap) && !snap.Time.After(now) || snap.Time.Before(end.AddDate(0, 0, -days)) && !kept[snap.ID] {
 			ids = append(ids, snap.ID)
 		}
 	}
@@ -111,6 +113,39 @@ type notExpiring struct{ why string }
 
 func (e *notExpiring) Error() string { return e.why }
 
+// noRetention is why nothing expires in a place with the backups of another server.
+const noRetention = "there are backups of another server, and this one does not know for how many days those are to be kept. Nothing is deleted until you say so. Once all sites are back, run: sudo simple-panel backup retention --days N. What is older than N days is then deleted for good, so take a large number if you are not sure. If the other server never deleted anything in the remote place, run \"sudo simple-panel backup setup\" again with --append-only"
+
+// madeElsewhere reports whether another server has made backups in a place: they were there when it
+// was connected, or have the ID of another one.
+func (a *Agent) madeElsewhere(state *backupState, r *repository, snaps []snapshot) bool {
+	own := a.serverID()
+	return state.notes(r).Elsewhere || slices.ContainsFunc(snaps, func(snap snapshot) bool { return snap.Host == panelHost && snap.Server != "" && snap.Server != own })
+}
+
+// elsewhereNote says for how long the backups of another server are kept in a place, or returns "" if
+// there are none.
+func (a *Agent) elsewhereNote(r *repository, snaps []snapshot) (string, error) {
+	state, err := a.loadBackupState()
+	if err != nil || !a.madeElsewhere(state, r, snaps) {
+		return "", err
+	}
+	if asks, err := a.needsRetention(state, r, snaps); err != nil || asks {
+		return "About " + r.title() + ": " + noRetention, err
+	}
+	days, err := a.retention()
+	return fmt.Sprintf("About %s: there are backups of another server. This one keeps backups for %d days, which counts for them as well: the next backup of everything deletes older ones for good. To keep them for longer, run before that: sudo simple-panel backup retention --days N", r.title(), days), err
+}
+
+// needsRetention reports whether there are such backups, and nobody has told this server for how
+// long to keep them. The number of a lost server is on no other, and the usual one may be less.
+func (a *Agent) needsRetention(state *backupState, r *repository, snaps []snapshot) (bool, error) {
+	if known, err := a.exists(retentionPath); err != nil || known {
+		return false, err
+	}
+	return a.madeElsewhere(state, r, snaps), nil
+}
+
 // checkClock finds out whether the time of this server can be trusted. With a clock that is
 // wrong, a backup looks like the newest or the oldest one and is neither.
 func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot, misdated []string, days int) error {
@@ -121,9 +156,18 @@ func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot,
 	if answer := strings.TrimSpace(res.Stdout); err != nil || answer != "yes" {
 		return &notExpiring{fmt.Sprintf("the clock of this server is not synchronized with the internet, so its time (%s) may be wrong. Until that is solved, no old backup is deleted. See what \"timedatectl\" says. Usually this helps: sudo apt install systemd-timesyncd && sudo timedatectl set-ntp true", backupTime(a.now()))}
 	}
+	number := strconv.Itoa(days)
+	if known, err := a.exists(retentionPath); err != nil {
+		return err
+	} else if !known {
+		// Whoever runs this decides for all places, and one of them may have older backups of another
+		// server.
+		number = "N, where N is for how many days backups are to be kept from then on, in every place"
+	}
 	if future := fromTheFuture(snaps, a.now(), misdated); len(future) > 0 {
 		last := slices.MaxFunc(future, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
-		return &notExpiring{fmt.Sprintf("%d backups in %s have a time in the future, the last one %s. Either the clock of this server is wrong now, or it was wrong then. Until that is clear, no old backup is deleted. If it is really %s now, run: sudo simple-panel backup retention --days %d", len(future), r.title(), backupTime(last.Time), backupTime(a.now()), days)}
+		have := map[bool]string{true: "has", false: "have"}[len(future) == 1]
+		return &notExpiring{fmt.Sprintf("%[1]s in %[2]s %[6]s a time in the future, the last one %[3]s. Either the clock of this server is wrong now, or it was wrong then. Until that is clear, no old backup is deleted. If it is really %[4]s now, run: sudo simple-panel backup retention --days %[5]s", counted(len(future), "backup"), r.title(), backupTime(last.Time), backupTime(a.now()), number, have)}
 	}
 	return nil
 }
@@ -166,6 +210,12 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 	found, err := a.contentsOf(ctx, r, "")
 	if err != nil {
 		return err
+	}
+	// This comes first: root solves the problem with the clock by giving the number of days.
+	if asks, err := a.needsRetention(state, r, found.good); err != nil {
+		return err
+	} else if asks {
+		return &notExpiring{noRetention}
 	}
 	if err := a.checkClock(ctx, r, found.good, place.Misdated, days); err != nil {
 		return err
@@ -231,8 +281,21 @@ func (a *Agent) forgetExpired(ctx context.Context, r *repository, found contents
 	if len(old) == 0 {
 		return nil
 	}
-	p("Removing " + strconv.Itoa(len(old)) + " expired backups from " + r.title())
-	return a.forget(ctx, r, old)
+	p("Removing " + counted(len(old), "expired backup") + " from " + r.title())
+	// Those of deletions go last, in a call of their own. If restic is ended in the middle, what is
+	// left must not look like the backups of a site that was lost, which stay for ever.
+	var rest, deletions []string
+	for _, id := range old {
+		if slices.ContainsFunc(found.good, func(snap snapshot) bool { return snap.ID == id && snap.deleted() }) {
+			deletions = append(deletions, id)
+		} else {
+			rest = append(rest, id)
+		}
+	}
+	if err := a.forget(ctx, r, rest); err != nil {
+		return err
+	}
+	return a.forget(ctx, r, deletions)
 }
 
 // leastRepack is what has to be free above the reserve for a prune to copy anything.
@@ -299,10 +362,18 @@ func (a *Agent) SetRetention(ctx context.Context, days int, p rpc.Progress) erro
 	if err != nil {
 		return err
 	}
+	before := ""
+	if known, err := a.exists(retentionPath); err == nil && known {
+		if number, err := a.retention(); err == nil && number != days {
+			before = fmt.Sprintf(". It was %d", number)
+		}
+	} else if err == nil && days != defaultRetention {
+		before = fmt.Sprintf(". It was %d", defaultRetention)
+	}
 	if err := a.writeRetention(ctx, days, p); err != nil {
 		return err
 	}
-	p(fmt.Sprintf("Backups are kept for %d days from now on", days))
+	p(fmt.Sprintf("Backups are kept for %d days from now on%s", days, before))
 	var errs []error
 	for _, r := range repos {
 		if err := a.applyRetention(ctx, r, days, p); err != nil {
@@ -346,10 +417,20 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, days int, p r
 		misdated = append(misdated, snap.ID)
 	}
 	if len(misdated) > 0 {
-		p(fmt.Sprintf("%d backups in %s have a time in the future. They stay until then and do not count for the others", len(misdated), r.title()))
+		p(fmt.Sprintf("Backups in %s with a time in the future: %d. They stay until then and do not count for the others", r.title(), len(misdated)))
+	}
+	why := ""
+	if !r.appendOnly() {
+		err := a.checkClock(ctx, r, found.good, misdated, days)
+		if _, ok := errors.AsType[*notExpiring](err); err != nil && !ok {
+			return err
+		} else if ok {
+			why = err.Error()
+			p("Warning: no old backup is deleted in " + r.title() + " by itself: " + why)
+		}
 	}
 	if err := a.changePlace(r, func(_ *backupState, place *placeState) error {
-		place.Misdated = misdated
+		place.Misdated, place.ExpiryError = misdated, why
 		return nil
 	}); err != nil {
 		return err

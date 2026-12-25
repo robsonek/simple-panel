@@ -90,6 +90,7 @@ type phpRow struct {
 	Sites            []store.Site
 	Job              *phpJob // that installs or removes it
 	Broken           bool    // packages are missing or half done
+	Extensions       []string
 }
 
 type phpPage struct {
@@ -122,7 +123,7 @@ func (s *server) phpPage(w http.ResponseWriter, r *http.Request) error {
 	} else {
 		now := s.now()
 		for _, v := range slices.Backward(ident.PHPVersions()) {
-			row := phpRow{Version: v.String(), Sites: using[v.String()], Broken: slices.Contains(list.Broken, v)}
+			row := phpRow{Version: v.String(), Sites: using[v.String()], Broken: slices.Contains(list.Broken, v), Extensions: list.Extensions[v.String()]}
 			row.Support, row.Warning = supportOf(v, now)
 			if i := slices.IndexFunc(page.Jobs, func(j phpJob) bool { return j.Version == row.Version }); i >= 0 {
 				row.Job = &page.Jobs[i]
@@ -288,6 +289,9 @@ func (s *server) memoryWarning(r *http.Request, php api.PHPSpec) (warning string
 	need, most := php.MemoryMB*php.MaxChildren, server.MemoryMB*siteMemory/100
 	if need <= most {
 		return "", false
+	}
+	if php.MaxChildren == 1 {
+		return fmt.Sprintf("One process of %d MB can use more than the %d MB that a site can have (%d%% of the memory of this server). If it does, requests fail.", php.MemoryMB, most, siteMemory), true
 	}
 	return fmt.Sprintf("%d processes of %d MB each can use %d MB, more than the %d MB that a site can have (%d%% of the memory of this server). If they do, requests fail.",
 		php.MaxChildren, php.MemoryMB, need, most, siteMemory), true

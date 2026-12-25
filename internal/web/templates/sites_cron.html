@@ -126,6 +126,7 @@
     <h2>Add a cron job</h2>
     {{template "cron-fields" $tab.Form}}
     {{with $tab.Laravel}}<p>For the scheduler of Laravel, choose every minute and enter <code>{{.}}</code></p>{{end}}
+    {{with $tab.WordPress}}<p>WordPress does what is due only when somebody opens a page. To have it done in time, put the line <code>define('DISABLE_WP_CRON', true);</code> into <code>wp-config.php</code>, above the comment that says to stop editing. Then choose every 5 minutes and enter <code>{{.}}</code></p>{{end}}
     <p>You confirm the next step with a code.</p>
     <div><button class="btn btn-primary">Continue</button></div>
   </section>

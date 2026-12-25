@@ -7,7 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -17,6 +19,7 @@ const fsopUsage = `usage: simple-panel fsop mkdir-all  DIR PATH MODE
        simple-panel fsop write-file DIR PATH MODE SIZE  (content on stdin)
        simple-panel fsop read-tail  DIR PATH LIMIT      (content on stdout)
        simple-panel fsop remove     DIR PATH
+       simple-panel fsop is-empty   DIR PATH            ("yes" or "no" on stdout)
        simple-panel fsop extract    DIR .               (tar archive on stdin)`
 
 // fsop is the child process behind sysrun.SiteFS. It performs one operation on
@@ -69,7 +72,7 @@ func parseFsop(args []string) (op fsopArgs, ok bool) {
 		mode, size = rest[0], rest[1]
 	case op.name == "read-tail" && len(rest) == 1:
 		mode, size = "0", rest[0]
-	case op.name == "remove" && len(rest) == 0, op.name == "extract" && len(rest) == 0 && op.path == ".":
+	case (op.name == "remove" || op.name == "is-empty") && len(rest) == 0, op.name == "extract" && len(rest) == 0 && op.path == ".":
 		mode, size = "0", "0"
 	default:
 		return op, false
@@ -89,6 +92,9 @@ func (op fsopArgs) run(root *os.Root, stdin io.Reader, stdout io.Writer) error {
 	}
 	if op.name == "extract" {
 		return sysrun.ExtractTar(root, stdin)
+	}
+	if op.name == "is-empty" {
+		return isEmpty(root, op.path, stdout)
 	}
 
 	// Holding on to the parent keeps the steps of an operation in one directory
@@ -115,6 +121,39 @@ func (op fsopArgs) run(root *os.Root, stdin io.Reader, stdout io.Writer) error {
 		return fmt.Errorf("%s: %w", op.path, err)
 	}
 	return nil
+}
+
+// mostHidden is how many hidden files isEmpty looks at. A site could have so many that the answer
+// takes too long.
+const mostHidden = 1000
+
+// isEmpty says whether a directory is missing or has nothing but some hidden files, such as those
+// of the panel and of SSH.
+func isEmpty(root *os.Root, path string, stdout io.Writer) error {
+	dir, err := root.Open(path + "/.")
+	if errors.Is(err, fs.ErrNotExist) {
+		_, err = fmt.Fprintln(stdout, "yes")
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	for seen := 0; ; {
+		names, err := dir.Readdirnames(100)
+		seen += len(names)
+		if seen > mostHidden || slices.ContainsFunc(names, func(name string) bool { return !strings.HasPrefix(name, ".") }) {
+			_, err = fmt.Fprintln(stdout, "no")
+			return err
+		}
+		if errors.Is(err, io.EOF) {
+			_, err = fmt.Fprintln(stdout, "yes")
+			return err
+		}
+		if err != nil {
+			return err
+		}
+	}
 }
 
 func writeFile(dir *os.Root, name string, mode fs.FileMode, size int64, stdin io.Reader) error {

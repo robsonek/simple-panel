@@ -50,6 +50,8 @@ func TestServerPage(t *testing.T) {
 	p.services.Services[1].State = api.ServiceRuns
 	p.services.Services[1].Disabled = true
 	wantText(t, "a service that is off after a restart", p.get("/server"), "It does not start again with the server", "sudo systemctl enable mariadb.service")
+	p.services.Services[0].OldSince, p.services.Services[0].OldReason = time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC), "port 8081 is taken"
+	wantText(t, "a service with an old program", p.get("/server"), "Running, but not updated", "after the update of 4 Mar 2026, 05:06 UTC", "port 8081 is taken.")
 	forms := 0
 	for n := range page.nodes() {
 		if n.Data == "form" && attr(n, "action") == "/server/services/restart" {
@@ -103,6 +105,24 @@ func TestRestartingAService(t *testing.T) {
 	}
 	if p.jobs() != jobs {
 		t.Error("something was queued")
+	}
+}
+
+func TestLookingForUpdates(t *testing.T) {
+	p := newServerPanel(t)
+	page := p.get("/server")
+	wantText(t, "server", page, "Look for updates now")
+	res := p.panel.change(page, "/server/updates/look")
+	job, payload := p.lastJob()
+	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Op != api.OpUpdatesLook || payload != "{}" || job.Title != "Look for updates" {
+		t.Errorf("%d %+v %s", res.StatusCode, job, payload)
+	}
+	if res := p.post("/server/updates/look"); res.StatusCode != 409 {
+		t.Errorf("a second one: %d", res.StatusCode)
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.post("/server/updates/look"); res.StatusCode != 303 {
+		t.Errorf("after the end: %d", res.StatusCode)
 	}
 }
 
@@ -472,7 +492,7 @@ func TestAFileThatSomebodyHasChangedIsWrittenAgain(t *testing.T) {
 	}
 	p.files.Changed = []api.ChangedFile{{Path: "/etc/x.conf", Hash: "1"}, {Path: "/etc/y.conf", Hash: "2"}}
 	page := p.get("/server")
-	wantText(t, "server", page, "/etc/x.conf", "/etc/y.conf", "Write again")
+	wantText(t, "server", page, "/etc/x.conf", "/etc/y.conf", "Write again", "/etc/nginx/simple-panel.d/DOMAIN/*.conf")
 	jobs := p.jobs()
 	question := p.panel.change(page, "/server/files/repair", "path", "/etc/y.conf", "hash", "2")
 	wantText(t, "question", question, "/etc/y.conf", "is lost")

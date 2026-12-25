@@ -65,6 +65,7 @@ func runAgent(ctx context.Context, socket, userName string, log *slog.Logger) er
 	ctx, cancel := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	background.Go(func() { a.ReserveTargets(ctx) })
+	background.Go(func() { a.KeepRestarts(ctx) })
 	background.Go(func() {
 		a.UpdateSSH(ctx) // first, because it closes what must not be open
 		background.Go(func() { a.WatchSSH(ctx) })

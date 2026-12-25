@@ -44,7 +44,18 @@ type Access struct {
 // SSH returns the rules of the firewall that are or may be about connections to a
 // TCP port of the SSH server.
 func (rules Rules) SSH(port int) Access {
-	return rules.about(port, "tcp", func(r *AccessRule, _, application string) bool { return r.isFor(application, port) })
+	return rules.about(port, "tcp", func(r *AccessRule, text, application string) bool {
+		// One that the owner has made can have any name. ufw has written its ports into the rule.
+		return r.isFor(application, port) || application != "OpenSSH" && rules.covers(text, port, "tcp")
+	})
+}
+
+// covers reports whether a rule that names an application is about a port, by the files of ufw.
+func (rules Rules) covers(text string, port int, proto string) bool {
+	return slices.ContainsFunc(rules.stored.Ports(text), func(ports string) bool {
+		list, p, _ := strings.Cut(ports, "/")
+		return (list == "any" || hasPort(list, port)) && (p == "any" || p == proto)
+	})
 }
 
 // Web is SSH for a port of the panel or of the websites, given as "443/udp". Before
@@ -53,12 +64,7 @@ func (rules Rules) SSH(port int) Access {
 func (rules Rules) Web(port string) Access {
 	number, proto, _ := strings.Cut(port, "/")
 	n, _ := strconv.Atoi(number)
-	access := rules.about(n, proto, func(_ *AccessRule, text, _ string) bool {
-		return slices.ContainsFunc(rules.stored.Ports(text), func(ports string) bool {
-			list, p, _ := strings.Cut(ports, "/")
-			return (list == "any" || hasPort(list, n)) && (p == "any" || p == proto)
-		})
-	})
+	access := rules.about(n, proto, func(_ *AccessRule, text, _ string) bool { return rules.covers(text, n, proto) })
 	access.Rules = slices.DeleteFunc(access.Rules, func(r AccessRule) bool { return rules.First && !r.Named && r.Opens && r.Limited() })
 	return access
 }

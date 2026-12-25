@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +22,8 @@ import (
 )
 
 var _ = sysruntest.WithoutSync()
+
+func init() { databaseTurn = 20 * time.Millisecond }
 
 var update = flag.Bool("update", false, "rewrite the golden files")
 
@@ -111,6 +114,8 @@ type server struct {
 	// fail makes a program fail with this stderr if its command line contains
 	// the key.
 	fail map[string]string
+	// failing guards fail for a test that changes it while something runs, see breaks.
+	failing sync.Mutex
 	// stopping: the server shuts down.
 	stopping bool
 	// failOnce makes it work after that.
@@ -257,18 +262,41 @@ func (s *server) lines() []string {
 	return lines
 }
 
-func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
-	line := c.Path + " " + strings.Join(c.Args, " ")
-	if s.before != nil {
-		s.before(line)
-	}
+// failureOf returns what a program prints that fails, see fail.
+func (s *server) failureOf(line string) (stderr string, fails bool) {
+	s.failing.Lock()
+	defer s.failing.Unlock()
 	for key, stderr := range s.fail {
 		if strings.Contains(line, key) {
 			if s.failOnce {
 				delete(s.fail, key)
 			}
-			return sysrun.Result{Stderr: stderr}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: stderr}
+			return stderr, true
 		}
+	}
+	return "", false
+}
+
+// breaks makes a program fail from now on, although something may run right now, and works ends that.
+func (s *server) breaks(key, stderr string) {
+	s.failing.Lock()
+	defer s.failing.Unlock()
+	s.fail[key] = stderr
+}
+
+func (s *server) works(key string) {
+	s.failing.Lock()
+	defer s.failing.Unlock()
+	delete(s.fail, key)
+}
+
+func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
+	line := c.Path + " " + strings.Join(c.Args, " ")
+	if s.before != nil {
+		s.before(line)
+	}
+	if stderr, fails := s.failureOf(line); fails {
+		return sysrun.Result{Stderr: stderr}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: stderr}
 	}
 	name := ""
 	if len(c.Args) > 0 {
@@ -381,6 +409,9 @@ func (s *server) fsop(c sysruntest.Call) (sysrun.Result, error) {
 			s.t.Error(err)
 		}
 		return sysrun.Result{Stdout: string(data[max(0, len(data)-limit):])}, nil
+	case "is-empty":
+		files, _ := filepath.Glob(filepath.Join(path, "[^.]*"))
+		return sysrun.Result{Stdout: map[bool]string{true: "yes\n", false: "no\n"}[len(files) == 0]}, nil
 	case "remove":
 		os.Remove(path)
 	case "extract":

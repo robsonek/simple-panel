@@ -50,7 +50,7 @@ type LogLine struct {
 // CreateJob adds a job to the end of the queue and returns its ID.
 func (s *Store) CreateJob(ctx context.Context, j NewJob, now time.Time) (int64, error) {
 	id, err := insertJob(ctx, s.db, j, now)
-	if err != nil {
+	if err = orFull(err, s.path); err != nil {
 		return 0, fmt.Errorf("create job: %w", err)
 	}
 	return id, nil
@@ -104,7 +104,7 @@ func (s *Store) UnfinishedJobs(ctx context.Context) ([]Job, error) {
 // job. If it was not soon, the count begins again.
 func (s *Store) LoseJob(ctx context.Context, jobID int64, soon bool) (losses int, err error) {
 	err = s.db.QueryRowContext(ctx, "UPDATE jobs SET losses = CASE WHEN ? THEN losses + 1 ELSE 0 END WHERE id = ? AND status = 'running' RETURNING losses", soon, jobID).Scan(&losses)
-	if err != nil {
+	if err = orFull(err, s.path); err != nil {
 		return 0, fmt.Errorf("count the losses of job %d: %w", jobID, notFound(err))
 	}
 	return losses, nil
@@ -172,7 +172,7 @@ func auditOutcome(ctx context.Context, tx *sql.Tx, now time.Time, status JobStat
 // ResumeJob puts a running job back into the queue that goes on without the panel, to ask what
 // has become of it. It keeps its place, its log and the time of its start.
 func (s *Store) ResumeJob(ctx context.Context, jobID int64) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE jobs SET status = 'queued' WHERE id = ? AND status = 'running'", jobID)
+	res, err := s.exec(ctx, "UPDATE jobs SET status = 'queued' WHERE id = ? AND status = 'running'", jobID)
 	if err := requireRow(res, err, errors.New("it is not running")); err != nil {
 		return fmt.Errorf("resume job %d: %w", jobID, err)
 	}
@@ -182,7 +182,7 @@ func (s *Store) ResumeJob(ctx context.Context, jobID int64) error {
 // RequeueJob puts a running job that has not done anything yet back into the
 // queue, where it keeps its place.
 func (s *Store) RequeueJob(ctx context.Context, jobID int64) error {
-	res, err := s.db.ExecContext(ctx,
+	res, err := s.exec(ctx,
 		"UPDATE jobs SET status = 'queued', started_at = NULL WHERE id = ? AND status = 'running'", jobID)
 	if err := requireRow(res, err, errors.New("it is not running")); err != nil {
 		return fmt.Errorf("requeue job %d: %w", jobID, err)

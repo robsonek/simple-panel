@@ -129,6 +129,7 @@ type Setup struct {
 	backupsWork func(context.Context, sysrun.Runner) error
 
 	recoveryKey string // of the backups on this server
+	backupsKept string // for how long
 }
 
 // New returns a Setup that starts programs with r and tells the user on out what
@@ -254,7 +255,7 @@ func (s *Setup) accept(ctx context.Context, answers Answers) error {
 		if answers == old.Answers {
 			return nil
 		}
-		return errors.New("the setup of this server has finished with other values. To change the domain, run: simple-panel domain NAME. To change the e-mail address, run: simple-panel email ADDRESS. The administrator cannot change afterwards. Run the setup without these flags to check the server")
+		return errors.New("the setup of this server has finished with other values. To change the domain, run: sudo simple-panel domain NAME. To change the e-mail address, run: sudo simple-panel email ADDRESS. The administrator cannot change afterwards. Run the setup without these flags to check the server")
 	}
 	if err := s.checkAdmin(ctx, answers.AdminUser, answers.AdminKey); err != nil {
 		return err
@@ -318,7 +319,7 @@ func (s *Setup) loadFinished() error {
 		return err
 	}
 	if s.record == nil || !s.record.Finished {
-		return errors.New("this server is not set up yet; run: simple-panel setup")
+		return errors.New("this server is not set up yet; run: sudo simple-panel setup")
 	}
 	return nil
 }

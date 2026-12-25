@@ -634,6 +634,17 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 	checkSite(t, spec)
 	output(t, "/usr/bin/systemctl", append([]string{"start"}, agentSock, serveSock, agentUnit, serveUnit)...)
 
+	// A restore needs the program until its end, and longer if it has to be undone.
+	const restore = "simple-panel-restore-sp_test.service"
+	output(t, "/usr/bin/systemd-run", "--unit="+restore, "/usr/bin/sleep", "600")
+	if out, err := exec.Command("/usr/bin/apt-get", "-y", "remove", "simple-panel").CombinedOutput(); err == nil || !strings.Contains(string(out), "is running: "+restore) {
+		t.Errorf("removed during a restore: %v\n%s", err, out)
+	}
+	if state := property(t, serveUnit, "ActiveState"); state != "active" {
+		t.Errorf("the panel is %s after a removal that was refused", state)
+	}
+	output(t, "/usr/bin/systemctl", "stop", restore)
+
 	// A removal stops the refresh that an earlier apt run has armed, too.
 	output(t, "/usr/bin/systemctl", "start", "simple-panel-refresh.timer")
 	aptGet(t, "remove", "simple-panel")
@@ -775,11 +786,13 @@ func TestPackageHonoursThePolicyForServices(t *testing.T) {
 		if err != nil {
 			t.Errorf("%s: %v", when, err)
 		}
-		if got := strings.Split(strings.TrimSpace(string(data)), "\n"); !slices.Equal(got, want) {
+		// Packages that the panel needs, such as logrotate, may ask as well.
+		got := slices.DeleteFunc(strings.Split(strings.TrimSpace(string(data)), "\n"), func(line string) bool { return !strings.HasPrefix(line, "simple-panel") })
+		if !slices.Equal(got, want) {
 			t.Errorf("%s: the policy was asked %q, want %q", when, got, want)
 		}
 	}
-	started := []string{agentSock + " start", serveSock + " start", agentUnit + " restart", serveUnit + " restart"}
+	started := []string{agentSock + " start", serveSock + " start", "simple-panel-backup.timer start", agentUnit + " restart", serveUnit + " restart"}
 
 	answer(101)
 	installDeb(t, oldDeb)
@@ -859,4 +872,70 @@ func TestPackageReboot(t *testing.T) {
 		t.Errorf("failed units:\n%s", failed)
 	}
 	mustApply(t, spec)
+}
+
+// A site has filled the disk of the server. The part that ext4 keeps for root helps the agent,
+// but not the panel.
+func TestPackageOnAFullDisk(t *testing.T) {
+	spec := installedSite(t)
+	link := setupLink(t)
+	const reserve = "/var/lib/simple-panel/panel/panel.db-reserve"
+	if !becomes(30*time.Second, exists(reserve)) {
+		t.Fatal("the panel has no reserve")
+	}
+	site := "/var/www/" + spec.Domain.String()
+	free := func() (kilobytes int) {
+		fmt.Sscan(strings.Fields(output(t, "/usr/bin/df", "--output=avail", "/var/www"))[1], &kilobytes)
+		return kilobytes
+	}
+	fill := func(name string) {
+		t.Helper()
+		// What fallocate takes needs no room on the disk of the developer.
+		asSite(t, spec, fmt.Sprintf("fallocate -l %dK %s/filler-%s; cat /dev/zero >%s/rest-%s", max(4, free()-50_000), site, name, site, name))
+		if got := free(); got > 0 {
+			t.Fatalf("%d KB are free", got)
+		}
+	}
+	signInPage := func() bool {
+		status, body := panel(t, "GET", "/login", nil)
+		return status == http.StatusOK && strings.Contains(body, "Sign in")
+	}
+	fill("one")
+	// What the panel gives back when it stops is enough for its next start.
+	output(t, "/usr/bin/systemctl", "restart", serveUnit)
+	eventually(t, "the panel starts on a full disk", signInPage)
+	// If the site takes that, the reserve goes.
+	output(t, "/usr/bin/systemctl", "stop", serveUnit)
+	fill("two")
+	output(t, "/usr/bin/systemctl", "start", serveUnit)
+	eventually(t, "the panel starts with its reserve", signInPage)
+	if status, _ := panel(t, "GET", link, nil); status != http.StatusOK {
+		t.Errorf("setup link: %d", status)
+	}
+	if exists(reserve)() {
+		t.Error("the reserve is still there")
+	}
+
+	// The site takes that as well.
+	output(t, "/usr/bin/systemctl", "stop", serveUnit)
+	fill("three")
+	output(t, "/usr/bin/systemctl", "start", serveUnit)
+	eventually(t, "the panel says why it does not start", func() bool {
+		status, body := panel(t, "GET", "/sites", nil)
+		return status == http.StatusServiceUnavailable && strings.Contains(body, "The disk of the server is full")
+	})
+	if log := output(t, "/usr/bin/journalctl", "--output=cat", "--unit="+serveUnit); !strings.Contains(log, "the disk is full") {
+		t.Errorf("the journal does not say it:\n%s", log)
+	}
+	if state := status(t, spec); !state.Exists {
+		t.Errorf("the agent says %+v", state)
+	}
+	asSite(t, spec, "rm "+site+"/filler-* "+site+"/rest-*")
+	if !becomes(time.Minute, signInPage) {
+		t.Error("the panel does not come back by itself")
+	}
+	if !becomes(30*time.Second, exists(reserve)) {
+		t.Error("the panel has no reserve again")
+	}
+	checkSite(t, spec)
 }

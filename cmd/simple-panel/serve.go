@@ -73,6 +73,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer) int {
 func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 	log := slog.Default()
 	db, err := store.Open(o.db)
+	if errors.As(err, new(*store.FullError)) {
+		return serveFull(ctx, o, err)
+	}
 	if err != nil {
 		return err
 	}
@@ -84,22 +87,19 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 	}
 	defer unlock()
 
-	ln, err := inheritedListener()
-	release := func() {}
-	if ln == nil && err == nil {
-		ln, release, err = listenWeb(o.listen, o.group)
+	agent := rpc.NewClient(o.agentSocket)
+	queue := jobs.New(db, agent)
+	if err := queue.Recover(ctx); errors.As(err, new(*store.FullError)) {
+		return serveFull(ctx, o, err)
+	} else if err != nil {
+		return err
 	}
+	ln, release, err := listen(o)
 	if err != nil {
 		return err
 	}
 	defer release()
 	defer ln.Close()
-
-	agent := rpc.NewClient(o.agentSocket)
-	queue := jobs.New(db, agent)
-	if err := queue.Recover(ctx); err != nil {
-		return err
-	}
 	ctx, cancel := context.WithCancel(ctx)
 	var background sync.WaitGroup
 	background.Go(func() { queue.Run(ctx) })
@@ -118,15 +118,7 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 		FailedLogins: stderr,
 	})
 	defer finish()
-	server := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		MaxHeaderBytes:    32 << 10,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
-	}
+	server := newServer(handler, log)
 	failed := make(chan error, 1)
 	go func() { failed <- server.Serve(ln) }()
 	log.Info("listening", "address", ln.Addr().String())
@@ -147,6 +139,27 @@ func runServe(ctx context.Context, o serveOptions, stderr io.Writer) error {
 	}
 	log.Info("stopped")
 	return nil
+}
+
+func newServer(handler http.Handler, log *slog.Logger) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    32 << 10,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+}
+
+// listen returns the listener that systemd has opened, or a new one. release is that of
+// listenSocket.
+func listen(o serveOptions) (ln net.Listener, release func(), err error) {
+	if ln, err = inheritedListener(); ln != nil || err != nil {
+		return ln, func() {}, err
+	}
+	return listenWeb(o.listen, o.group)
 }
 
 // listenWeb listens on "unix:PATH", for the group, or on "HOST:PORT". release is

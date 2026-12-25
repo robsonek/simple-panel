@@ -124,7 +124,20 @@ func exclusivelyWithin[Req, Resp any](a *Agent, wait time.Duration, h func(conte
 		if err != nil {
 			return none, rpc.Failed("another command is changing this server, try again in a moment", err)
 		}
-		return h(ctx, req, p)
+		return h(telling(ctx, p), req, p)
+	}
+}
+
+// tellKey is for the progress of an operation, for what is too deep in it to have one.
+type tellKey struct{}
+
+func telling(ctx context.Context, p rpc.Progress) context.Context {
+	return context.WithValue(ctx, tellKey{}, p)
+}
+
+func tell(ctx context.Context, line string) {
+	if p, _ := ctx.Value(tellKey{}).(rpc.Progress); p != nil {
+		p(line)
 	}
 }
 

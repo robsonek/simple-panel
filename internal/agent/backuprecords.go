@@ -57,6 +57,8 @@ type repositoryNotes struct {
 	// Changes counts the changes of these notes, and Listed those of the list for the panel.
 	// The second only matters to who writes that list: it changes with every backup of any site.
 	Changes, Listed int
+	// Elsewhere: another server had made backups in it when this one was connected to it.
+	Elsewhere bool `json:",omitempty"`
 }
 
 // notes returns the notes about a repository in a place. They stay if the place gets another
@@ -125,7 +127,11 @@ func (a *Agent) replacePlace(r *repository, snaps []snapshot) error {
 	return a.changeBackupState(func(s *backupState) error {
 		delete(s.Places, r.place)
 		s.place(r.place).Repository = r.id
-		s.notes(r).Listed++
+		notes := s.notes(r)
+		if notes.Listed == 0 && len(snaps) > 0 {
+			notes.Elsewhere = true
+		}
+		notes.Listed++
 		return a.writeJSON(snapshotsPath(r.place), snaps)
 	})
 }

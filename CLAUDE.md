@@ -7,7 +7,7 @@ simple-panel is a hosting control panel for Debian 13 only: isolated PHP sites b
 ## Commands
 
 ```sh
-make check                                      # all that CI runs: gofmt, vet, tests, govulncheck, shellcheck, vendored frontend files
+make check                                      # all that CI runs but "make race": gofmt, vet, tests, govulncheck, shellcheck, vendored frontend files
 go test ./internal/agent -run 'TestName$'       # one unit test
 go test ./internal/agent -run 'TestName$' -update   # rewrite golden files (internal/agent and internal/setup only)
 GOOS=linux go vet -tags vm ./...                # the VM tests only build for Linux
@@ -26,7 +26,7 @@ make vm-dev-stop
 
 `test/vm/run.sh` decides from the name of a test what its VM gets (`needs_packages`, `needs_repos`, `needs_pebble`, `needs_s3`), so names such as `*Package*`, `*TLS*` and `*Backup*` have an effect. A clone is deleted when its test passes and kept when it fails. Tests named `*InstallFrom*` and `scripts/build-repo.sh` also need Docker and gpg.
 
-`docs/releasing.md` describes releases (`scripts/release.sh`), `docs/backups.md` how backups and recovery work.
+`docs/releasing.md` describes releases (`scripts/release.sh`), `docs/backups.md` how backups and recovery work, `docs/php-without-sury.md` how to change to the PHP of Debian.
 
 ## Architecture
 
@@ -37,11 +37,11 @@ The binary has two long-running roles with a security boundary between them:
 
 `internal/api` is the contract between them: operation names and request types. `internal/rpc` transports it: one request per connection, JSON lines, any number of progress messages and then a result or an error. `internal/setup` (the installer and the commands of root for access) and the backup commands in `cmd/simple-panel` run as root without the agent, and share its packages and locks.
 
-How a change travels: a form in `internal/web` saves the new desired state and a job in one transaction, `jobs.Queue` sends the job to the agent, and the agent brings the server to the state in the request. A request always carries the full description of a site (`api.SiteSpec`), not a difference, so repeating it is safe. The agent keeps what it last applied in `/etc/simple-panel/sites/<domain>.json`; the pages compare this with the real files and show differences.
+How a change travels: a form in `internal/web` saves the new desired state and a job in one transaction, `jobs.Queue` sends the job to the agent, and the agent brings the server to the state in the request. A request always carries the full description of a site (`api.SiteSpec`), not a difference, so repeating it is safe. The agent keeps what it last applied in `/etc/simple-panel/sites/<domain>.json`; the pages compare this with the real files and, by its `Fingerprint`, with the settings of the panel, and show differences.
 
 The queue runs most jobs one at a time, and those of `api.LongRunning` next to them. `jobs.plan` decides which job waits for which other one, by what each of them needs (a site, MariaDB, the packages, a version of PHP), and the page of a job says it. A new operation that can take minutes belongs into `api.LongRunning` and is registered with `rpc.HandleLong`; one that needs something that others can take away belongs into `needs`.
 
-All files from templates are written through `writeFile`, a `change` or `RecordWritten`, which first record the hash of the new content in `/var/lib/simple-panel/written`. When it starts and every six hours, the agent renders everything again (`RenewFiles`): what has a known hash is replaced, tested and rolled back per part and per site, and what somebody has changed by hand stays, is shown, and is only written again after a code. `writeFile` and a `change` refuse or leave out such a file by themselves, unless the context is one of `overwriting`; `TestWhoMayReplaceAFile` lists everybody who may do that, with the reason. A new file from a template belongs into `ownFiles`, and into `templateFiles` of a site or `serverFiles`. Whoever writes a file with what is on the disk and one thing changed uses `derived`, or the work of somebody would be recorded as that of the panel and be gone after the next start. An operation about something else leaves a file alone that is `handmade`.
+All files from templates are written through `writeFile`, a `change` or `RecordWritten`, which first record the hash of the new content in `/var/lib/simple-panel/written`. When it starts and every six hours, the agent renders everything again (`RenewFiles`): what has a known hash is replaced, tested and rolled back per part and per site, and what somebody has changed by hand stays, is shown, and is only written again after a code. `writeFile` and a `change` refuse or leave out such a file by themselves, unless the context is one of `overwriting`, which names each file in the job; `TestWhoMayReplaceAFile` lists everybody who may do that, with the reason. A new file from a template belongs into `ownFiles`, and into `templateFiles` of a site or `serverFiles`. Whoever writes a file with what is on the disk and one thing changed uses `derived`, or the work of somebody would be recorded as that of the panel and be gone after the next start. An operation about something else leaves a file alone that is `handmade`.
 
 Updates of packages are installed by `simple-panel run-updates` in a systemd service of its own, because the package of the panel restarts both roles. Such an operation is listed in `api.GoingOn`: the queue sends the same request again after a restart, and the agent answers with all progress from the start and the outcome. The agent looks for updates and renews the pinned keys by itself (`KeepUpdates`), and `internal/apt` knows what unattended-upgrades really does.
 

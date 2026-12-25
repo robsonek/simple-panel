@@ -29,6 +29,9 @@ import (
 // panel, does not know the lock: a backup or a restore that it cuts off is repeated or undone.
 const databaseLock = "/run/simple-panel-mariadb.lock"
 
+// databaseTurn is how long somebody tries who wants it alone. Replaced by tests.
+var databaseTurn = time.Second
+
 // useMariaDB keeps everybody from restarting MariaDB until release is called.
 func (a *Agent) useMariaDB(ctx context.Context, limit time.Duration) (release func(), err error) {
 	limited, cancel := context.WithTimeout(ctx, limit)
@@ -42,7 +45,7 @@ func (a *Agent) useMariaDB(ctx context.Context, limit time.Duration) (release fu
 
 // holdMariaDB is for who restarts MariaDB. what says why that is not possible now, or is "".
 func (a *Agent) holdMariaDB(ctx context.Context) (release func(), what string, err error) {
-	release, err = a.acquireWithin(ctx, databaseLock, time.Second)
+	release, err = a.acquireWithin(ctx, databaseLock, databaseTurn)
 	if err == nil || ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
 		return release, "", err
 	}

@@ -227,6 +227,7 @@ func checkObjects(t *testing.T, spec api.SiteSpec, database, password string) {
 // checkNoLeftovers makes sure that a restore has left nothing.
 func checkNoLeftovers(t *testing.T) {
 	t.Helper()
+	afterRestoreBackup(t)
 	if got := sql(t, "SHOW DATABASES LIKE 'sp-%'; SELECT User FROM mysql.global_priv WHERE User LIKE 'sp-%'"); got != "" {
 		t.Errorf("left in MariaDB: %s", got)
 	}
@@ -239,6 +240,7 @@ func checkNoLeftovers(t *testing.T) {
 
 func siteBackups(t *testing.T, spec api.SiteSpec) api.BackupList {
 	t.Helper()
+	afterRestoreBackup(t)
 	list, err := call[api.BackupList](t, api.OpBackupList, api.BackupQuery{Site: &spec.Domain})
 	if err != nil {
 		t.Fatal(err)
@@ -274,8 +276,9 @@ func TestBackupRestore(t *testing.T) {
 
 	restore := func(place string, files, databases bool) {
 		t.Helper()
+		// The oldest one: a restore makes one before and one after it.
 		list := siteBackups(t, spec)
-		// The first backup, not one that a restore has made.
+		slices.Reverse(list.Snapshots)
 		i := slices.IndexFunc(list.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Place == place && snap.Reason == "" })
 		if _, err := call[struct{}](t, api.OpBackupRestore, api.BackupRestore{Site: spec.Domain, Place: place, Snapshot: list.Snapshots[i].ID, Files: files, Databases: databases}); err != nil {
 			t.Fatalf("restore from %s: %v", place, err)
@@ -323,7 +326,95 @@ func TestBackupRestore(t *testing.T) {
 	checkUndoWithoutMariaDB(t, a, spec, password)
 	checkKeptDefinitions(t, spec, password)
 	checkLostDatabase(t, spec, password)
+	checkLostDirectory(t, spec, password)
+	checkPreparedTransaction(t, spec, password)
 	checkHostileSite(t, other)
+}
+
+// afterRestoreBackup waits for the backup that begins by itself after a restore. Until its end,
+// nobody knows how many backups there are, and it has the lock of the site.
+func afterRestoreBackup(t *testing.T) {
+	t.Helper()
+	within(t, 3*time.Minute, "the backup after a restore ends", func() bool {
+		out := output(t, "/usr/bin/systemctl", "list-units", "--plain", "--no-legend", "--state=active,activating,deactivating", "simple-panel-backup-*.service")
+		return strings.TrimSpace(out) == ""
+	})
+}
+
+// checkPreparedTransaction has the site leave a transaction that no connection holds.
+func checkPreparedTransaction(t *testing.T, spec api.SiteSpec, password string) {
+	t.Helper()
+	list := siteBackups(t, spec)
+	first := list.Snapshots[len(list.Snapshots)-1]
+	// Its ID would be a command in the shell of whoever copies it.
+	const id = "'$(touch /root/sp-proof)`id`'"
+	if out := shopClient(t, spec, "shop", password, "CREATE TABLE locked (id INT) ENGINE=InnoDB; XA START "+id+"; INSERT INTO locked VALUES (1); XA END "+id+"; XA PREPARE "+id+";"); out != "" {
+		t.Fatal(out)
+	}
+	out, err := simplePanel("backup", "restore", "--site", "shop.test", "--snapshot", first.ID, "--from", first.Place, "--no-safety-backup")
+	t.Logf("a restore with a prepared transaction:\n%s", out)
+	command := regexp.MustCompile(`sudo mariadb -e "XA ROLLBACK [^"]*"`).FindString(out)
+	if err == nil || command == "" || strings.Contains(out, "touch") {
+		t.Fatalf("%v, command %q", err, command)
+	}
+	run := exec.Command("/bin/bash", "-s")
+	run.Stdin = strings.NewReader(command)
+	if out, err := run.CombinedOutput(); err != nil {
+		t.Errorf("%s: %v %s", command, err, out)
+	}
+	if got := sql(t, "XA RECOVER"); got != "" || exists("/root/sp-proof")() {
+		t.Errorf("left: %q", got)
+	}
+	if !becomes(2*time.Minute, func() bool { state := status(t, spec); return state.Attention == "" && len(state.Drift) == 0 }) {
+		t.Errorf("the site does not come back: %+v", status(t, spec))
+	}
+	sql(t, "DROP TABLE shop.locked")
+	checkNoLeftovers(t)
+	checkHealthy(t, spec)
+}
+
+// checkLostDirectory deletes the directory of the site and does what the messages say, until all
+// is well again.
+func checkLostDirectory(t *testing.T, spec api.SiteSpec, password string) {
+	t.Helper()
+	const home = "/var/www/shop.test"
+	changeShop(t, spec, "shop", password)
+	list := siteBackups(t, spec)
+	first := list.Snapshots[len(list.Snapshots)-1]
+	restore := api.BackupRestore{Site: spec.Domain, Place: first.Place, Snapshot: first.ID, Files: true, Databases: true}
+	if err := os.RemoveAll(home); err != nil {
+		t.Fatal(err)
+	}
+	refused := func(what string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "sudo mkdir "+home) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	_, err := call[struct{}](t, api.OpBackupRestore, restore)
+	refused("a restore in the panel", err)
+	out, err := simplePanel("backup", "restore", "--site", "shop.test", "--no-safety-backup")
+	if err == nil {
+		t.Error("the command has restored a site without its directory")
+	}
+	refused("the command", fmt.Errorf("%s", out))
+	_, err = call[struct{}](t, api.OpSiteApply, spec)
+	refused("applying the site", err)
+	if state := status(t, spec); !strings.Contains(state.Attention, "sudo mkdir "+home) {
+		t.Errorf("state %+v", state)
+	}
+	if got := sql(t, "SHOW TABLES FROM shop LIKE 'added'"); got == "" {
+		t.Error("the databases have changed")
+	}
+	mustDocumented(t, "sudo mkdir /var/www/shop.example.com", "shop.example.com", "shop.test")
+	mustApply(t, spec)
+	if _, err := call[struct{}](t, api.OpBackupRestore, restore); err != nil {
+		t.Fatal(err)
+	}
+	checkNoLeftovers(t)
+	checkShop(t, spec, "apple one")
+	checkRestoredFiles(t, spec)
+	checkHealthy(t, spec)
 }
 
 // checkLostDatabase has the user of the site drop the database, which he may do.
@@ -678,6 +769,13 @@ func checkUndoWithoutMariaDB(t *testing.T, a *agentProcess, spec api.SiteSpec, p
 func checkKeptDefinitions(t *testing.T, spec api.SiteSpec, password string) {
 	t.Helper()
 	sql(t, "CREATE VIEW shop.rooted AS SELECT User FROM mysql.global_priv")
+	// For the server this is one statement, and for the client that loads a dump there are three.
+	hide := exec.Command("/usr/bin/mariadb", "--no-defaults", "--binary-mode", "--user=shop", "shop")
+	hide.Env = append(os.Environ(), "MYSQL_PWD="+password)
+	hide.Stdin = strings.NewReader("DELIMITER //\nCREATE PROCEDURE hidden() SELECT 1 --\x01 ;; CREATE DATABASE `sp-proof` ;; SELECT 2\n FROM dual//\n")
+	if out, err := hide.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
 	unit := "/etc/systemd/system/" + fpmUnit(spec) + ".service.d"
 	if err := os.MkdirAll(unit, 0o755); err != nil {
 		t.Fatal(err)
@@ -694,8 +792,8 @@ func checkKeptDefinitions(t *testing.T, spec api.SiteSpec, password string) {
 		t.Fatal(err)
 	}
 	output(t, "/usr/bin/systemctl", "daemon-reload")
-	command := regexp.MustCompile(`sudo cat (\S+) \| sudo mariadb (\w+)`).FindStringSubmatch(out)
-	if err == nil || command == nil {
+	command := regexp.MustCompile(`sudo cat (\S+) \| mariadb (.*) --password (\w+)`).FindStringSubmatch(out)
+	if err == nil || command == nil || strings.Contains(out, "sudo mariadb") {
 		t.Fatalf("nothing says how to go on: %v", err)
 	}
 	if state := status(t, spec); !strings.Contains(state.Attention, command[0]) {
@@ -705,14 +803,14 @@ func checkKeptDefinitions(t *testing.T, spec api.SiteSpec, password string) {
 	// Twice, because triggers that are there already must not matter.
 	for range 2 {
 		load := exec.Command("/bin/bash", "-s")
-		load.Stdin = strings.NewReader("set -eo pipefail; " + command[0])
-		if out, err := load.CombinedOutput(); err != nil {
-			t.Fatalf("%s: %v\n%s", command[0], err, out)
-		}
+		load.Env = append(os.Environ(), "MYSQL_PWD="+password) // nobody is there who types it
+		load.Stdin = strings.NewReader("cat " + command[1] + " | mariadb " + command[2] + " " + command[3])
+		load.Run() // what the user of the database may not do is left out
 	}
-	if got := sql(t, "SELECT COUNT(*) > 0 FROM shop.rooted; SELECT definer FROM information_schema.views WHERE table_schema = 'shop' AND table_name = 'rooted'; DROP VIEW shop.rooted"); got != "1\nroot@localhost" {
-		t.Errorf("the view of root: %q", got)
+	if got := sql(t, "SELECT COUNT(*) FROM information_schema.views WHERE table_schema = 'shop' AND table_name = 'rooted'; SHOW DATABASES LIKE 'sp-proof%'; SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = 'shop' AND routine_name = 'hidden'"); got != "0\n1" {
+		t.Errorf("the view of root, what the site has hidden, and its routine: %q", got)
 	}
+	sql(t, "DROP PROCEDURE shop.hidden")
 	checkObjects(t, spec, "shop", password)
 	mustApply(t, spec)
 	checkHealthy(t, spec)
@@ -803,6 +901,14 @@ func TestBackupSFTP(t *testing.T) {
 	if last := list.Snapshots[0]; last.Place != api.BackupLocal {
 		t.Errorf("the last backup: %+v", last)
 	}
+
+	if out := mustRun(t, "backup", "forget-remote", "--yes"); !strings.Contains(string(out), "authorized_keys") {
+		t.Errorf("backup forget-remote:\n%s", out)
+	}
+	if list := siteBackups(t, spec); len(list.Places) != 1 {
+		t.Errorf("the remote place is still there: %+v", list.Places)
+	}
+	mustRun(t, "backup", "run")
 }
 
 func TestBackupDeletion(t *testing.T) {
@@ -823,7 +929,7 @@ func TestBackupDeletion(t *testing.T) {
 	}
 	checkShop(t, spec, "apple one")
 	checkHealthy(t, spec)
-	if out, err := simplePanel("site", "delete", "shop.test"); err == nil {
+	if out, err := simplePanel("site", "delete", "shop.test", "--yes"); err == nil {
 		t.Errorf("root without --without-backup: %s", out)
 	}
 	output(t, "/usr/bin/mv", localRepo+"/config.away", localRepo+"/config")
@@ -849,7 +955,7 @@ func TestBackupDeletion(t *testing.T) {
 
 	// Root can do without.
 	output(t, "/usr/bin/mv", localRepo+"/config", localRepo+"/config.away")
-	mustRun(t, "site", "delete", "shop.test", "--without-backup")
+	mustRun(t, "site", "delete", "shop.test", "--yes", "--without-backup")
 	if exists("/var/www/shop.test")() {
 		t.Error("the site is still there")
 	}
@@ -1192,6 +1298,7 @@ func recoverServer(t *testing.T) {
 	}
 	p := connect("server1", [2]string{"Enter their recovery key", "wrong"}, [2]string{"This key does not open them", strings.ToLower(want.RecoveryKey)},
 		[2]string{"Is the lock to be removed?", "yes"})
+	p.wait("Nothing is deleted until you say so")
 	p.wait("shop.test, the last one from")
 	p.wait("static.test")
 	p.wait("backup restore --all")
@@ -1212,8 +1319,13 @@ func recoverServer(t *testing.T) {
 		t.Errorf("after such a long pause, nothing may expire at once:\n%s", left)
 	}
 	output(t, "/usr/bin/systemctl", "start", backupUnit)
+	if left := resticS3(t, want.RecoveryKey, "snapshots"); !strings.Contains(left, "gone.test") {
+		t.Errorf("nobody has said for how long to keep the backups of the lost server:\n%s", left)
+	}
+	mustRun(t, "backup", "retention", "--days", "14") // which the page would do after the restore
+	output(t, "/usr/bin/systemctl", "start", backupUnit)
 	left := resticS3(t, want.RecoveryKey, "snapshots")
-	t.Logf("after the second scheduled backup of the new server:\n%s", left)
+	t.Logf("after the third scheduled backup of the new server:\n%s", left)
 	for name, stays := range map[string]bool{"shop.test": true, "static.test": true, "gone.test": false} {
 		if strings.Contains(left, name) != stays {
 			t.Errorf("%s is in the repository: %v", name, !stays)

@@ -596,7 +596,7 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 		err = a.joinSlice(ctx, spec, uid, p) // before the first job can start
 	}
 	if err == nil {
-		err = a.syncCron(ctx, overwriting(ctx), spec, uid, jobs) // somebody has just chosen them
+		err = a.syncCron(ctx, overwriting(ctx, p), spec, uid, jobs) // somebody has just chosen them
 	}
 	var reported *rpc.Error
 	if errors.As(err, &reported) {
@@ -661,7 +661,7 @@ func (a *Agent) joinSlice(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	}, func() error { return nil }, func(ctx context.Context, restore func() error) error {
 		err := restore()
 		if started {
-			err = errors.Join(err, a.startFPM(ctx, user, fpmChanges{service: true}))
+			err = errors.Join(err, a.undoFPM(ctx, user, uid, fpmChanges{service: true}))
 		}
 		return err
 	})

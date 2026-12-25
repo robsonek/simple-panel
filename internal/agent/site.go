@@ -201,6 +201,9 @@ func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts account
 	if kind == markDelete {
 		return rpc.Conflict(fmt.Sprintf("the deletion of %s was interrupted, delete it again first", spec.Domain))
 	}
+	if a.deletes(spec.Domain) {
+		return rpc.Conflict(fmt.Sprintf("the deletion of %s has begun, and goes on once its last backup has ended", spec.Domain))
+	}
 	if err := a.checkRestored(ctx, spec.Domain); err != nil {
 		return err
 	}
@@ -208,6 +211,9 @@ func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts account
 		return err
 	}
 	if _, known := accts.Users[spec.User.String()]; !known {
+		if ctx.Value(existingKey{}) != nil {
+			return rpc.Conflict(fmt.Sprintf("%s is not on this server any more, so nothing was changed: that would create it anew and empty. The page of the site says how to have it back", spec.Domain))
+		}
 		if ok, err := a.exists(siteHome(spec.Domain)); err != nil {
 			return err
 		} else if ok {
@@ -260,11 +266,22 @@ func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse) ([]file, 
 	return append(files, vhostFile(spec, use)), nil
 }
 
-// applyCertified implements api.OpSiteApply. It takes changeLock itself, and not for the time
+// existingKey is for a context in which a site may be changed, but not created.
+type existingKey struct{}
+
+// applyRequested implements api.OpSiteApply.
+func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Progress) (struct{}, error) {
+	if req.Existing {
+		ctx = context.WithValue(ctx, existingKey{}, true)
+	}
+	return a.applyCertified(ctx, req.SiteSpec, p)
+}
+
+// applyCertified is applySite with the certificate. It takes changeLock itself, and not for the time
 // that a certificate needs.
 func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
 	// The page of the site shows what somebody has changed, and offers this.
-	if _, err := exclusively(a, a.applySite)(overwriting(ctx), spec, p); err != nil {
+	if _, err := exclusively(a, a.applySite)(overwriting(ctx, p), spec, p); err != nil {
 		return struct{}{}, err
 	}
 	a.certifyApplied(ctx, spec, p)
@@ -300,6 +317,12 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	}
 	if err := a.refuseTarget(ctx, spec, before); err != nil {
 		return struct{}{}, err
+	}
+
+	if problem, err := a.filesGone(spec.Domain); err != nil {
+		return struct{}{}, err
+	} else if problem != "" {
+		return struct{}{}, rpc.Conflict(problem)
 	}
 
 	// The file may be the work of somebody else, and has nothing to do with this site.
@@ -355,8 +378,28 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	return struct{}{}, nil
 }
 
+// filesGone says that a site which the server has lacks its directory, or returns "". An empty
+// one in its place would look as if all was well, and its backups would soon take the place of
+// those that have the files.
+func (a *Agent) filesGone(domain ident.Domain) (string, error) {
+	home := siteHome(domain)
+	if here, err := a.exists(home); err != nil || here {
+		return "", err
+	}
+	if created, err := a.exists(specPath(domain)); err != nil || !created {
+		return "", err
+	}
+	return fmt.Sprintf("the directory %[1]s with all files of the site is gone, and nothing was changed. Is the disk with it not mounted? See what \"findmnt\" says on the server, mount it and apply the site again. "+
+		"If the files are really lost, run on the server: sudo mkdir %[1]s, apply the site again, and then restore its files from a backup", home), nil
+}
+
 // ensureSiteDirs creates the directories of a site that are in places of root.
 func (a *Agent) ensureSiteDirs(spec api.SiteSpec, uid int) error {
+	if problem, err := a.filesGone(spec.Domain); err != nil {
+		return err
+	} else if problem != "" {
+		return rpc.Conflict(problem)
+	}
 	webGID, err := a.webGID()
 	if err != nil {
 		return err
@@ -490,7 +533,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	started := false
 	return c.commit(func() error {
 		p("Testing the configuration")
-		if php && (changes.pool || changes.service) {
+		if php && (changes.pool || changes.service || changes.socket) {
 			if err := a.testPool(ctx, spec, uid); err != nil {
 				return err
 			}
@@ -552,12 +595,12 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		case !hadFPM:
 			err = errors.Join(a.removeFPM(ctx, user), restore())
 		default:
-			err = errors.Join(restore(), a.startFPM(ctx, user, fpmChanges{true, true, changes.socket}))
+			err = errors.Join(restore(), a.undoFPM(ctx, user, uid, fpmChanges{true, true, changes.socket}))
 		}
 		if c.changed(vhostPath(spec.Domain), certificate.path) {
 			// nginx may have read the new files in spite of the failure, also without the
 			// agent: a package or logrotate can reload it at any time.
-			err = errors.Join(err, a.forgetNginx(ctx))
+			err = errors.Join(err, a.afterUndo(c.workers, c.failed, a.forgetNginx(ctx)))
 		}
 		return err
 	})
@@ -574,12 +617,93 @@ func (a *Agent) siteStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress)
 			exists, err := a.exists(specPath(ref.Domain))
 			return api.SiteState{Exists: exists, Busy: true}, err
 		}
+		if a.deletionBegan(ctx, ref.Domain) {
+			return api.SiteState{Exists: true, Deleting: true, Attention: "The deletion of this site has begun. Its last backup is being made, and once that has ended, the site goes. Whatever is changed until then goes with it."}, nil
+		}
 		state, err := a.collectState(ctx, ref.Domain)
 		if _, after := a.running(); after == before {
 			return state, err
 		}
 		// An operation has begun meanwhile, so this may be a mixture.
 	}
+}
+
+// checkSites implements api.OpSiteCheck. It starts no program and looks at a few files per site.
+func (a *Agent) checkSites(_ context.Context, _ struct{}, _ rpc.Progress) (api.SiteCheck, error) {
+	check := api.SiteCheck{Sites: []api.CheckedSite{}}
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return check, err
+	}
+	users := map[string]int{}
+	if len(accts.Users) > 0 {
+		if users, err = a.ids("/etc/passwd"); err != nil {
+			return check, err
+		}
+	}
+	for user, acct := range accts.Users {
+		site := api.CheckedSite{Domain: acct.Domain}
+		var err error
+		if site.State, site.Text, err = a.briefState(acct.Domain); err != nil {
+			// The others count nevertheless.
+			slog.Error("cannot tell how a site is", "site", acct.Domain.String(), "error", err)
+			site.State = api.SiteUnknown
+		}
+		if _, ok := users[user]; !ok && slices.Contains([]string{api.SiteComplete, api.SiteNoFiles, api.SiteCutOff}, site.State) {
+			site.State = api.SiteNoUser
+		}
+		check.Sites = append(check.Sites, site)
+	}
+	return check, nil
+}
+
+// briefState is the state of a site for checkSites, but for its user, and what is to be said about it.
+func (a *Agent) briefState(domain ident.Domain) (state, text string, err error) {
+	if busy, _ := a.running(); busy == domain || a.deletes(domain) {
+		return api.SiteBusy, "", nil
+	}
+	journal, err := a.loadJournal(domain)
+	if err != nil {
+		return "", "", err
+	}
+	restoring := journal != nil && journal.unsettled()
+	kind, err := a.unfinished(domain.String())
+	if err != nil {
+		return "", "", err
+	}
+	if kind != "" || restoring {
+		// Root can be at work, in another process.
+		if held, err := a.isHeld(siteLock(domain)); err != nil || held {
+			return api.SiteBusy, "", err
+		}
+	}
+	if restoring && kind != markDelete {
+		return api.SiteRestoring, journal.attention(), nil
+	}
+	state, err = a.settledState(domain, kind)
+	return state, "", err
+}
+
+// settledState is briefState for a site that nobody is working on. kind is its mark, see unfinished.
+func (a *Agent) settledState(domain ident.Domain, kind string) (string, error) {
+	created, err := a.exists(specPath(domain))
+	if err != nil {
+		return "", err
+	}
+	home, err := a.exists(siteHome(domain))
+	switch {
+	case err != nil:
+		return "", err
+	case kind == markDelete:
+		return api.SiteDeletion, nil
+	case !created:
+		return api.SiteIncomplete, nil
+	case !home:
+		return api.SiteNoFiles, nil
+	case kind != "":
+		return api.SiteCutOff, nil
+	}
+	return api.SiteComplete, nil
 }
 
 // collectState describes a site that no operation is changing.
@@ -627,6 +751,11 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 		return state, nil
 	}
 	state.Exists = true
+	if problem, err := a.filesGone(domain); err != nil {
+		return state, err
+	} else if problem != "" && state.Attention == "" {
+		state.Attention = strings.ToUpper(problem[:1]) + strings.Replace(problem[1:], ", and nothing was changed", "", 1) + "."
+	}
 	if problem, err := a.nginxProblem(ctx); err != nil {
 		return state, err
 	} else if problem != "" {
@@ -645,8 +774,63 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 	} else if warning != "" {
 		state.Warnings = append(state.Warnings, warning)
 	}
+	state.Applied = spec.Fingerprint()
+	if state.ByHand, err = a.byHandOf(*spec); err != nil {
+		return state, err
+	}
+	state.Empty = a.isEmpty(ctx, *spec)
 	state.Drift, err = a.drift(ctx, *spec)
 	return state, err
+}
+
+// isEmpty reports whether a site has nothing to show yet. It is only for a hint, so what is not
+// known is no.
+func (a *Agent) isEmpty(ctx context.Context, spec api.SiteSpec) bool {
+	if spec.Kind == api.KindProxy {
+		return false
+	}
+	_, uid, err := a.createdSite(spec.Domain)
+	if err != nil {
+		return false
+	}
+	home, err := a.siteFS(spec.Domain, uid)
+	if err != nil {
+		return false
+	}
+	empty, err := home.Empty(ctx, filepath.Join(".", spec.PublicDir.String()))
+	if err != nil {
+		slog.Debug("cannot tell whether a site has files", "site", spec.Domain.String(), "error", err)
+	}
+	return err == nil && empty
+}
+
+// byHandOf returns the files of a site that somebody has changed, and that applying it replaces.
+func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
+	files, err := siteFiles(spec, 0, 0, a.chooseCertificate(spec)) // only the names matter
+	if err != nil {
+		return nil, err
+	}
+	if _, uid, err := a.createdSite(spec.Domain); err == nil { // drift says what is wrong with the user
+		files = append(files, sshLimits(uid))
+	}
+	jobs, err := a.loadCronJobs(spec.User.String())
+	if err != nil {
+		return nil, err
+	}
+	units, table, err := cronFiles(spec, 0, jobs)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range slices.Concat(files, units, []file{table}) {
+		edit, err := a.edited(f.path)
+		if err != nil {
+			return nil, err
+		}
+		if edit != "" && !slices.Contains(changed, f.path) {
+			changed = append(changed, f.path)
+		}
+	}
+	return changed, nil
 }
 
 // drift lists how the server differs from the spec of a site.
@@ -678,6 +862,11 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 	}
 	if err := add(a.portsProblem(), nil); err != nil {
 		return nil, err
+	}
+	for _, dir := range []string{webDir, logDir, siteLogDir} {
+		if info, err := os.Lstat(a.at(dir)); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			drift = append(drift, LinkProblem(dir))
+		}
 	}
 	files, err := siteFiles(spec, uid, groups[webUser], use)
 	if err != nil {

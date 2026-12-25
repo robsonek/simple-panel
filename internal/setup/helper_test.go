@@ -518,6 +518,9 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 			}
 			conf = h.sshdConfigIn(h.running, of)
 		}
+		if strings.Contains(conf, "refuseconnection yes") {
+			return exit(255, "", "kex_exchange_identification: read: Connection reset by peer\n")
+		}
 		offered := []string{"publickey"}
 		if strings.Contains(conf, "passwordauthentication yes") {
 			offered = append(offered, "password")
@@ -842,7 +845,7 @@ func (h *host) sshdConfigIn(root string, of map[string]string) string {
 		"passwordauthentication": "yes", "kbdinteractiveauthentication": "yes", "permitrootlogin": "without-password", "exposeauthinfo": "no",
 		"pubkeyauthentication": "yes", "authenticationmethods": "any", "authorizedkeysfile": ".ssh/authorized_keys .ssh/authorized_keys2", "strictmodes": "yes",
 		"pubkeyacceptedalgorithms": "ssh-ed25519,ecdsa-sha2-nistp256,rsa-sha2-512,rsa-sha2-256", "requiredrsasize": "1024",
-		"usedns": "no",
+		"usedns": "no", "refuseconnection": "no",
 	}
 	set := map[string]bool{}
 	var ports []string

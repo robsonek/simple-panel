@@ -121,7 +121,14 @@ func (a *Agent) lockSiteWithin(ctx context.Context, domain ident.Domain, limit t
 	if release, err := a.acquireWithin(ctx, siteLock(domain), time.Second); err == nil || ctx.Err() != nil {
 		return release, err
 	}
-	p("Waiting until another backup, restore or deletion of " + domain.String() + " has ended")
+	what := "Waiting until another backup, restore or deletion of " + domain.String() + " has ended"
+	// After a restore there is always one, and somebody who has chosen the wrong backup need not
+	// wait for it.
+	unit := backupUnit("backup", domain)
+	if shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit}); err == nil && jobRuns(shown[unit]) {
+		what = "Waiting until the backup of " + domain.String() + " has ended, which goes on in the background. If you do not need it, end it on the server: sudo systemctl stop " + unit
+	}
+	p(what)
 	release, err = a.acquireWithin(ctx, siteLock(domain), limit)
 	if err != nil && ctx.Err() == nil {
 		return nil, rpc.Conflict(fmt.Sprintf("a backup, restore or deletion of %s is still running, try again once it has ended", domain))
@@ -182,7 +189,9 @@ type suspect struct {
 
 type siteBackupState struct {
 	LastSuccess time.Time
-	Error, Note string
+	// LastDeletion is LastSuccess of the last backup that was made for the deletion of the site.
+	LastDeletion time.Time `json:",omitzero"`
+	Error, Note  string
 	// Slow: the last backup was given up because of its limits. It comes last next time.
 	Slow bool `json:",omitempty"`
 }
@@ -306,6 +315,10 @@ type LocalBackups struct {
 	Key string // the recovery key
 	// Lost: this server had one before, but nothing was there any more, so it is a new one.
 	Lost bool
+	// Elsewhere is as in RemoteResult.
+	Elsewhere string
+	// Kept says for how long backups are kept.
+	Kept string
 }
 
 // SetUpBackups makes the repository on this server, unless there is one, and puts the modes
@@ -407,6 +420,20 @@ func (a *Agent) SetUpBackups(ctx context.Context, p rpc.Progress) (LocalBackups,
 	case err != nil:
 		return local, err
 	}
+	days, err := a.retention()
+	if err != nil {
+		return local, err
+	}
+	local.Kept = fmt.Sprintf("for %d days", days)
+	// Those of the panel tell more, but nobody waits for restic here.
+	if local.Elsewhere, err = a.elsewhereNote(repo, nil); err != nil {
+		return local, err
+	}
+	if known, err := a.exists(retentionPath); err != nil {
+		return local, err
+	} else if local.Elsewhere != "" && !known {
+		local.Kept = "until you say for how long"
+	}
 	return local, nil
 }
 
@@ -476,7 +503,7 @@ func (a *Agent) scheduleBackups(ctx context.Context, req api.BackupSchedule, p r
 	var txn sysrun.Txn
 	f := scheduleFile(req.Hours)
 	// Whatever is in it is the schedule, which somebody has just chosen.
-	if _, err := a.mustWrite(overwriting(ctx), &f); err != nil {
+	if _, err := a.mustWrite(overwriting(ctx, nil), &f); err != nil {
 		return struct{}{}, err
 	}
 	if err := a.recordFile(f); err != nil {
@@ -569,8 +596,8 @@ func (a *Agent) runBackup(ctx context.Context, req api.BackupRun, p rpc.Progress
 		}
 	}
 	// Whoever could start any number would keep the server busy and fill the disk. Restores,
-	// which make a backup too, do not count: somebody who looks for the right one needs
-	// several. Whoever has taken over the web process can fill the disk with the files of a
+	// which make a backup too, have a limit of their own that is higher: somebody who looks
+	// for the right one needs several. Whoever has taken over the web process can fill the disk with the files of a
 	// site as well; what is in the repository stays in both cases.
 	err := a.changeBackupState(func(s *backupState) error {
 		s.Manual = slices.DeleteFunc(s.Manual, func(t time.Time) bool { return a.now().Sub(t) >= time.Hour })
@@ -650,6 +677,9 @@ func (a *Agent) restoreBackup(ctx context.Context, req api.BackupRestore, p rpc.
 		return none, err
 	}
 	release() // the command takes them itself
+	if err := a.oncePer("a restore was started", maxRestores, ". Until then, run on the server: sudo simple-panel backup restore --site "+req.Site.String()); err != nil {
+		return none, err
+	}
 	args := []string{"backup", "restore", "--no-wait", "--site=" + req.Site.String(), "--from=" + req.Place, "--snapshot=" + req.Snapshot}
 	if req.Files {
 		args = append(args, "--files")
@@ -698,6 +728,10 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	if err != nil {
 		return list, err
 	}
+	addresses := map[string]string{api.BackupLocal: localRepository}
+	if hasRemote && remote.Check() == nil {
+		addresses[api.BackupRemote] = remote.Address()
+	}
 	places := []string{api.BackupLocal}
 	if hasRemote {
 		places = append(places, api.BackupRemote)
@@ -705,7 +739,25 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	deleted := map[ident.Domain]*api.DeletedSite{}
 	for _, name := range places {
 		of, current := a.currentPlace(state, name, remote)
-		list.Places = append(list.Places, describePlace(name, of, here, req.Site))
+		described := describePlace(name, of, here, req.Site)
+		described.Address = addresses[name]
+		// The last run has said so, or there was none yet since the place was connected. Either ends
+		// with the number of days.
+		waits := described.ExpiryError == noRetention
+		if waits {
+			described.ExpiryError = ""
+		}
+		waits = waits || state.notes(&repository{place: name, id: of.Repository}).Elsewhere
+		if waits && !(name == api.BackupRemote && remote.AppendOnly) {
+			known, err := a.exists(retentionPath)
+			if err != nil {
+				return list, err
+			}
+			if !known {
+				described.AsksRetention, described.ExpiryError = true, noRetention
+			}
+		}
+		list.Places = append(list.Places, described)
 		if name == api.BackupRemote {
 			list.Places[len(list.Places)-1].KeepsAll = remote.AppendOnly
 		}

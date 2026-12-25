@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -92,6 +93,28 @@ func TestLastSeenIsWrittenOnceAMinute(t *testing.T) {
 		if got := lastSeen(); got != step.want {
 			t.Errorf("after %v: last seen at %v, want %v", p.time.Sub(begin), got, step.want)
 		}
+	}
+}
+
+// The disk may be full, and the pages that only read are needed then.
+func TestASessionLivesOnIfNothingCanBeStored(t *testing.T) {
+	p := newPanel(t)
+	_, cookie := p.login(p.account("admin"))
+	db, err := sql.Open("sqlite", p.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("CREATE TRIGGER full BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	p.sleep(30 * time.Minute)
+	if _, err := p.session(cookie); err != nil {
+		t.Errorf("within the hour: %v", err)
+	}
+	p.sleep(30 * time.Minute)
+	if _, err := p.session(cookie); err != ErrNoSession {
+		t.Errorf("an hour after the last time that was stored: %v", err)
 	}
 }
 

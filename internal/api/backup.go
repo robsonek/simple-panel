@@ -118,6 +118,7 @@ type BackupRestored struct {
 // BackupPlace is a repository. The times are zero if there was none yet.
 type BackupPlace struct {
 	Name        string
+	Address     string    // where it is, without any secret; "" if that is not known
 	LastRun     time.Time // of everything
 	LastSuccess time.Time // the last run in which everything was saved
 	Error       string    // why the last run was no success
@@ -125,8 +126,10 @@ type BackupPlace struct {
 	CheckError  string // what the last check found
 	ExpiryError string // why no old backup was deleted in the last run
 	KeepsAll    bool   // this server never deletes anything there
-	Site        *BackupSite
-	Failing     []BackupSite // whose last backup failed
+	// AsksRetention: nothing expires there until root says for how long to keep backups.
+	AsksRetention bool
+	Site          *BackupSite
+	Failing       []BackupSite // whose last backup failed
 }
 
 // BackupSite is how the backups of one site go.

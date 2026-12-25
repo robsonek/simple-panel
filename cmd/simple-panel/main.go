@@ -19,8 +19,9 @@ const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--ad
        simple-panel access reset
        simple-panel user add | reset | delete LOGIN
        simple-panel user list
-       simple-panel site delete DOMAIN [--without-backup]
-       simple-panel backup setup | retention | run | list | restore
+       simple-panel site delete DOMAIN [--yes] [--without-backup]
+       simple-panel nginx reload
+       simple-panel backup setup | forget-remote | retention | run | list | restore
        simple-panel serve [--listen unix:PATH|HOST:PORT] [--db PATH] [--agent-socket PATH] [--socket-group NAME]
        simple-panel agent [--socket PATH] [--user NAME]
        simple-panel version
@@ -38,6 +39,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch args[0] {
+	case "help", "--help", "-help", "-h":
+		fmt.Fprintln(stdout, usage)
+		return 0
 	case "version":
 		fmt.Fprintln(stdout, version)
 		return 0
@@ -59,6 +63,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return userCommand(context.Background(), args[1:], stdout, stderr)
 	case "site":
 		return siteCommand(context.Background(), args[1:], stdout, stderr)
+	case "nginx":
+		return nginxCommand(context.Background(), args[1:], stdout, stderr)
 	case "backup":
 		return backupCommand(context.Background(), args[1:], stdout, stderr)
 	case "panel-copy": // internal, started by a backup

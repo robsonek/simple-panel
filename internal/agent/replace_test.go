@@ -58,6 +58,7 @@ var mayReplace = map[string]string{
 	"agent.backUpPanel: writes":      "a copy for a backup",
 	"agent.dumpDatabase: writes":     "a copy for a backup",
 	"agent.exchangePaths: writes":    "the directories of a site, during a restore",
+	"agent.putBackFiles: writes":     "the directory that a site had before a restore",
 	"agent.hardenKernel: writes":     "the running kernel, in /proc/sys",
 	"agent.reserve: writes":          "the running kernel, in /proc/sys",
 	"agent.sayUpdates: writes":       "a log",
@@ -174,12 +175,12 @@ func replaces(n ast.Node) string {
 // What the test looks for, in ways to write it that are easy to miss.
 func TestWhatCountsAsReplacing(t *testing.T) {
 	for code, want := range map[string]string{
-		`context.WithValue(ctx, overwriteKey{}, true)`: "overwriting",
-		`overwriting(ctx)`:                   "overwriting",
-		`syscall.Rename(tmp, path)`:          "writes",
-		`unix.Renameat2(a, tmp, a, path, 0)`: "writes",
-		`root.Rename(tmp, path)`:             "writes",
-		`os.Remove(path)`:                    "",
+		`context.WithValue(ctx, overwriteKey{}, say)`: "overwriting",
+		`overwriting(ctx, p)`:                         "overwriting",
+		`syscall.Rename(tmp, path)`:                   "writes",
+		`unix.Renameat2(a, tmp, a, path, 0)`:          "writes",
+		`root.Rename(tmp, path)`:                      "writes",
+		`os.Remove(path)`:                             "",
 	} {
 		parsed, err := parser.ParseExpr(code)
 		if err != nil {
@@ -223,14 +224,14 @@ func TestAWriterThatDoesNotAskFails(t *testing.T) {
 		t.Errorf("commit: %v, %q", err, s.read(path))
 	}
 	// Permission is for one content.
-	if due, err := s.mustWrite(overwriting(t.Context()), &next); !due || err != nil {
+	if due, err := s.mustWrite(overwriting(t.Context(), nil), &next); !due || err != nil {
 		t.Fatalf("%v, %v", due, err)
 	}
 	s.write(path, "mine, and more\n")
 	if err := s.writeFile(next); err == nil || s.read(path) != "mine, and more\n" {
 		t.Errorf("changed since: %v, %q", err, s.read(path))
 	}
-	if due, err := s.mustWrite(overwriting(t.Context()), &next); !due || err != nil {
+	if due, err := s.mustWrite(overwriting(t.Context(), nil), &next); !due || err != nil {
 		t.Fatalf("%v, %v", due, err)
 	}
 	if err := s.writeFile(next); err != nil || s.read(path) != string(next.data) {
@@ -243,7 +244,7 @@ func TestAWriterThatDoesNotAskFails(t *testing.T) {
 	for _, tt := range []struct {
 		ctx context.Context
 		due bool
-	}{{t.Context(), true}, {overwriting(t.Context()), true}, {gently(t.Context()), false}, {overwriting(gently(t.Context())), false}} {
+	}{{t.Context(), true}, {overwriting(t.Context(), nil), true}, {gently(t.Context()), false}, {overwriting(gently(t.Context()), nil), false}} {
 		if due, err := s.mustWrite(tt.ctx, &next); due != tt.due || err != nil {
 			t.Errorf("gone: %v, want %v, %v", due, tt.due, err)
 		}

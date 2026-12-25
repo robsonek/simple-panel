@@ -656,6 +656,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites":                             sometimes, // a proxy, or a site that the server has already
 		"POST /sites/{id}/settings":               sometimes, // see siteOpens
 		"POST /sites/{id}/apply":                  never,     // only what somebody has confirmed before
+		"POST /sites/{id}/recreate":               always,    // an empty one, which pushes the backups of the old one out
 		"POST /sites/{id}/delete":                 always,
 		"POST /sites/{id}/php":                    never, // limits of PHP
 		"POST /sites/{id}/tls/issue":              never,
@@ -683,6 +684,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /backups/run":                       never,
 		"POST /backups/schedule":                  sometimes, // not for more backups than now
 		"POST /server/services/restart":           never,     // only what cannot lock anybody out, and it comes back
+		"POST /server/updates/look":               never,     // installs nothing
 		"POST /server/updates/install":            never,     // from the repositories of the server
 		"POST /server/updates/mode":               sometimes, // not to have them installed by themselves
 		"POST /server/reboot":                     always,
@@ -709,5 +711,39 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 	}
 	for pattern := range want {
 		t.Errorf("there is no route %s", pattern)
+	}
+}
+
+// Whoever does two things one after the other waits for the next code, and wants to know why.
+func TestFieldsForACodeSayThatEachWorksOnce(t *testing.T) {
+	p := newServerPanel(t)
+	site := sitePath(p.activeSite("a.example"))
+	for _, page := range []response{p.get(site + "/settings"), p.get(site + "/databases"), p.get(site + "/tls"), p.get(site + "/access"), p.get("/account"), p.post("/server/reboot", "boot", "one")} {
+		fields := 0
+		for n := range page.nodes() {
+			if name := attr(n, "name"); n.Data == "input" && (name == codeField || name == "code") {
+				fields++
+			}
+		}
+		if fields > 0 && strings.Count(page.text(), "Each code works once, and a new one comes every 30 seconds.") != fields {
+			t.Errorf("%d fields: %s", fields, page.text())
+		}
+	}
+}
+
+// Whoever is told to look into a log cannot free the disk.
+func TestAFullDiskIsNamed(t *testing.T) {
+	p := newPanel(t)
+	var freed bool
+	p.handle("GET /test/full", func(http.ResponseWriter, *http.Request) error {
+		return fmt.Errorf("start session: %w", &store.FullError{Freed: freed, Err: errors.New("detail")})
+	}, public)
+	for _, want := range []string{"Free some space over SSH", "try the same once more"} {
+		res := p.get("/test/full")
+		wantText(t, want, res, "The disk of the server is full", want, "sudo simple-panel backup retention --days 7")
+		if res.StatusCode != http.StatusInsufficientStorage || strings.Contains(res.body, "detail") {
+			t.Errorf("%d %s", res.StatusCode, res.text())
+		}
+		freed = true
 	}
 }

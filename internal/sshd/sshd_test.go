@@ -114,6 +114,18 @@ func TestLocal(t *testing.T) {
 	}
 }
 
+func TestOverrides(t *testing.T) {
+	for options, want := range map[string]bool{
+		"-4": false, `"-4 -e"`: false, "-u0": false, "-E /var/log/of": false, "-E/var/log/of": false, "-p 22": false, "-u 0 -4": false, "": false,
+		"-f /etc/ssh/other": true, "-f/etc/ssh/other": true, `"-o UseDNS=no"`: true, "-oUseDNS=no": true, "-4o UseDNS=no": true, "-4f x": true,
+		"-E log -o UseDNS=no": true, `-4 "-oUseDNS=no"`: true,
+	} {
+		if got := Overrides(options); got != want {
+			t.Errorf("%s: %v", options, got)
+		}
+	}
+}
+
 func TestIncludesDropIns(t *testing.T) {
 	for conf, want := range map[string]bool{
 		"Include /etc/ssh/sshd_config.d/*.conf\n":                     true,

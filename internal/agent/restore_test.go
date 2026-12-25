@@ -135,9 +135,10 @@ func (m *mariaServer) run(input string) (string, error) {
 			if m.tables[about] != nil {
 				out.WriteString(m.charsets[about] + "\n")
 			}
-		case strings.HasPrefix(statement, "SELECT JSON_VALUE"):
-			if all := literal.FindAllStringSubmatch(statement, -1); m.users[all[1][1]] != "" {
-				out.WriteString(m.users[all[1][1]] + "\n")
+		case strings.HasPrefix(statement, "SELECT CONCAT('=', IFNULL(JSON_VALUE"):
+			all := literal.FindAllStringSubmatch(statement, -1)
+			if hash, ok := m.users[all[len(all)-1][1]]; ok {
+				out.WriteString("=" + hash + "\n")
 			}
 		case strings.HasPrefix(statement, "SELECT Host, JSON_VALUE"):
 			for _, account := range slices.Sorted(maps.Keys(m.accounts)) {
@@ -321,6 +322,148 @@ func TestRestore(t *testing.T) {
 }
 
 // Whatever fails, and wherever it is cut off, the site is as it was afterwards.
+// Until there is a new backup, the newest one is that of the state which was given up.
+func TestARestoredSiteIsBackedUp(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.backUp(t)
+	site := domain(t, "a.test")
+	started := func() int {
+		n := 0
+		for _, line := range s.lines() {
+			if strings.HasPrefix(line, systemdRun) && strings.Contains(line, " --no-block ") && strings.HasSuffix(line, " backup run --site=a.test") {
+				n++
+			}
+		}
+		s.reset()
+		return n
+	}
+	s.reset()
+	s.mustRestore(t, RestoreOptions{Site: site})
+	if n := started(); n != 1 {
+		t.Errorf("%d backups were started", n)
+	}
+	// Also if the site was deleted a moment ago.
+	if err := s.RunBackup(t.Context(), site, api.BackupBeforeDeletion, quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.mustRestore(t, RestoreOptions{Site: site, WithoutBackup: true})
+	if s.aboutToBeDeleted(site, s.now()) {
+		t.Error("the backup of the restored site is left out")
+	}
+	s.reset()
+	s.fail["backup run --site=a.test"] = "no room"
+	var said []string
+	if err := s.Restore(t.Context(), RestoreOptions{Site: site}, func(line string) { said = append(said, line) }); err != nil {
+		t.Errorf("the restore fails with its backup: %v", err)
+	}
+	if text := strings.Join(said, "\n"); !strings.Contains(text, "the site was restored, but no backup") || !strings.Contains(text, "sudo simple-panel backup run --site a.test") {
+		t.Errorf("said %s", text)
+	}
+	delete(s.fail, "backup run --site=a.test")
+	// This would be one for each site at the same time, and they are as in their newest backup.
+	if err := s.DeleteSite(t.Context(), site, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.reset()
+	if _, err := s.RestoreAll(t.Context(), "", quiet); err != nil {
+		t.Fatal(err)
+	}
+	if n := started(); n != 0 {
+		t.Errorf("%d backups were started for all sites", n)
+	}
+}
+
+// There is nothing that could change places with the new files.
+func TestRestoreNeedsTheDirectoryOfTheSite(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.backUp(t)
+	site := domain(t, "a.test")
+	home := s.at(siteHome(site))
+	if err := os.RemoveAll(home); err != nil {
+		t.Fatal(err)
+	}
+	before := s.snapshot()
+	for _, o := range []RestoreOptions{{Site: site}, {Site: site, WithoutBackup: true}, {Site: site, Databases: true, WithoutBackup: true}} {
+		err := s.Restore(t.Context(), o, quiet)
+		wantError(t, err, rpc.CodeConflict, "sudo mkdir /var/www/a.test")
+	}
+	after := s.snapshot()
+	delete(before, backupStatePath)
+	delete(after, backupStatePath)
+	if !maps.Equal(before, after) {
+		t.Error("something was changed")
+	}
+	if j, err := s.loadJournal(site); err != nil || j != nil {
+		t.Errorf("journal %+v, %v", j, err)
+	}
+	if err := os.Mkdir(home, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.apply(phpSite(t, "a.test"))
+	s.mustRestore(t, RestoreOptions{Site: site})
+	if got := s.read("/var/www/a.test/public/index.html"); got != "one" {
+		t.Errorf("restored %q", got)
+	}
+}
+
+// However late the directory goes away, the site must not stay in between two states.
+func TestADirectoryThatGoesAwayDuringARestore(t *testing.T) {
+	for at, back := range map[string]string{"Stopping the site for a moment": "", "Starting the site": "two"} {
+		s, _, m := backupServer(t)
+		s.backUp(t)
+		site := domain(t, "a.test")
+		s.write("/var/www/a.test/public/index.html", "two")
+		m.tables["shop"] = map[string]string{"orders": "two"}
+		err := s.Restore(t.Context(), RestoreOptions{Site: site, WithoutBackup: true}, func(line string) {
+			if line == at {
+				if err := os.RemoveAll(s.at(siteHome(site))); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+		if err == nil {
+			t.Errorf("%s: no error", at)
+		}
+		if j, err := s.loadJournal(site); err != nil || j != nil {
+			t.Errorf("%s: it goes on for ever: %+v, %v", at, j, err)
+		}
+		if got := m.tables["shop"]["orders"]; got != "two" {
+			t.Errorf("%s: tables %q", at, got)
+		}
+		content, _ := os.ReadFile(s.at("/var/www/a.test/public/index.html"))
+		if string(content) != back {
+			t.Errorf("%s: the previous file is %q, want %q", at, content, back)
+		}
+		if state := s.status(phpSite(t, "a.test")); back == "" && !strings.Contains(state.Attention, "sudo mkdir /var/www/a.test") {
+			t.Errorf("%s: %+v", at, state)
+		}
+	}
+}
+
+// The page recommends that to whoever must not lose what visitors do during a restore.
+func TestADisabledSiteCanBeRestored(t *testing.T) {
+	s, _, m := backupServer(t)
+	s.backUp(t)
+	spec, _, err := s.createdSite(domain(t, "a.test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.Enabled = false
+	s.apply(spec)
+	s.write("/var/www/a.test/public/index.html", "two")
+	m.tables["shop"] = map[string]string{"orders": "two"}
+	s.reset()
+	s.mustRestore(t, RestoreOptions{Site: spec.Domain})
+	if got := s.read("/var/www/a.test/public/index.html"); got != "one" || m.tables["shop"]["orders"] != "one" {
+		t.Errorf("file %q, tables %q", got, m.tables["shop"])
+	}
+	if lines := strings.Join(s.lines(), "\n"); strings.Contains(lines, "systemctl start "+fpmUnit(spec.User.String())) || !strings.Contains(s.read(vhostPath(spec.Domain)), "return 503") {
+		t.Errorf("the site is enabled: %s", lines)
+	}
+	spec.Enabled = true
+	s.apply(spec)
+}
+
 func TestFailedRestoreLeavesTheSiteAsItWas(t *testing.T) {
 	const newPool = "/usr/bin/systemctl restart sp-fpm-"
 	for name, prepare := range map[string]func(*server, *fakeRestic, *mariaServer){
@@ -369,6 +512,34 @@ func TestFailedRestoreLeavesTheSiteAsItWas(t *testing.T) {
 // cutOff makes the restore stop as if its process was killed, before the program with
 // this command line runs for the nth time.
 type cutOff struct{}
+
+// The power fails right after files and tables have changed places, and the disk with the sites is
+// mounted after the agent has started. Without the files, the tables must not go back either.
+func TestUndoingWaitsForTheDiskWithTheSites(t *testing.T) {
+	s, _, m := changedShopWithBackups(t)
+	site := domain(t, "a.test")
+	before := siteContent(t, s, m)
+	s.killedAt(restartPHP, func() { s.Restore(t.Context(), RestoreOptions{Site: site, WithoutBackup: true}, quiet) })
+	if got := s.read("/var/www/a.test/public/index.html"); got != "one" {
+		t.Fatalf("killed too early: %q", got)
+	}
+	disk := s.at(webDir)
+	if err := errors.Join(os.Rename(disk, disk+".disk"), os.Mkdir(disk, 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.finishRestores(t.Context()); err == nil || !strings.Contains(err.Error(), "not mounted") {
+		t.Errorf("without the disk: %v", err)
+	}
+	if err := errors.Join(os.Remove(disk), os.Rename(disk+".disk", disk)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.finishRestores(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if after := siteContent(t, s, m); after != before {
+		t.Errorf("before\n%s\nafter\n%s", before, after)
+	}
+}
 
 // TestRestoreSurvivesACrash cuts a restore off before every single program that it
 // runs. Afterwards the agent has to bring the site into one of the two states.
@@ -525,6 +696,32 @@ func TestRestoreFromThePanel(t *testing.T) {
 	golden(t, "backup-restore.args", []byte(strings.ReplaceAll(s.lines()[len(s.lines())-1], " --", "\n--")+"\n"))
 }
 
+// Each one makes a backup and keeps the site down.
+func TestRestoresFromThePanelHaveALimit(t *testing.T) {
+	s, _, _ := backupServer(t)
+	now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	req := api.BackupRestore{Site: domain(t, "a.test"), Place: api.BackupLocal, Snapshot: strings.Repeat("ab", 32), Files: true}
+	for range maxRestores {
+		if _, err := s.restoreBackup(t.Context(), req, quiet); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.reset()
+	_, err := s.restoreBackup(t.Context(), req, quiet)
+	wantErr(t, err, rpc.CodeConflict)
+	if err == nil || !strings.Contains(err.Error(), "11:00 UTC") || !strings.Contains(err.Error(), "backup restore --site a.test") {
+		t.Errorf("error = %v", err)
+	}
+	if slices.ContainsFunc(s.lines(), func(line string) bool { return strings.HasPrefix(line, systemdRun) }) {
+		t.Error("the restore was started")
+	}
+	now = now.Add(time.Hour)
+	if _, err := s.restoreBackup(t.Context(), req, quiet); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestDumpFilter(t *testing.T) {
 	long := strings.Repeat("x", 200_000)
 	const in = "-- a comment\n" +
@@ -577,6 +774,13 @@ func TestRestoreAll(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(said, "\n"), "2 sites were restored") {
 		t.Errorf("said %q", said)
+	}
+	if err := s.DeleteSite(t.Context(), domain(t, "d.test"), DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	said = nil
+	if _, err := s.RestoreAll(t.Context(), "", func(line string) { said = append(said, line) }); err != nil || !slices.Contains(said, "1 site was restored") {
+		t.Errorf("one of them: %v, %q", err, said)
 	}
 }
 
@@ -707,7 +911,7 @@ func TestUndoingGoesAsFarAsItCan(t *testing.T) {
 		prepare func(*server, *mariaServer)
 		reason  string
 	}{
-		"definitions": {func(s *server, m *mariaServer) { s.failOnce, m.fail = true, "CREATE PROCEDURE q" }, "sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | sudo mariadb shop"},
+		"definitions": {func(s *server, m *mariaServer) { s.failOnce, m.fail = true, "CREATE PROCEDURE q" }, "sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | mariadb --sandbox --binary-mode --skip-local-infile --force --user=shop --password shop"},
 		"start":       {func(*server, *mariaServer) {}, "PHP-FPM does not start"},
 	} {
 		s, m, before := changedShop(t)

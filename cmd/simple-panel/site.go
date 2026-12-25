@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	operations "github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -12,10 +15,13 @@ import (
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
-const siteUsage = `usage: simple-panel site delete DOMAIN [--without-backup [--drop-previous-tables]]
+const siteUsage = `usage: simple-panel site delete DOMAIN [--yes] [--without-backup [--drop-previous-tables]]
 
 Deletes a site with its files, databases and settings, after a last backup of it.
 If that backup fails, nothing is deleted, unless you give --without-backup.
+Once that backup is older than backups are kept, all earlier ones of the site
+are deleted together with it.
+It asks for the name of the site again. --yes leaves that out, for scripts.
 --drop-previous-tables is only for a site whose restore was cut off and cannot be
 undone; without it, the command says where the tables from before the restore are.`
 
@@ -29,6 +35,7 @@ func siteCommand(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	flags.SetOutput(stderr)
 	flags.Usage = func() { fmt.Fprintln(stderr, siteUsage) }
 	var o operations.DeleteOptions
+	sure := flags.Bool("yes", false, "")
 	flags.BoolVar(&o.WithoutBackup, "without-backup", false, "")
 	flags.BoolVar(&o.DropPreviousTables, "drop-previous-tables", false, "")
 	domain, err := ident.ParseDomain(args[1])
@@ -44,6 +51,11 @@ func siteCommand(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		return 2
 	}
 	return asRoot(ctx, "site delete", stderr, func(ctx context.Context) error {
+		if !*sure {
+			if err := confirmDeletion(ctx, domain, o, openTerminal); err != nil {
+				return err
+			}
+		}
 		if err := operations.New(sysrun.Exec{}).DeleteSite(ctx, domain, o, printTo(stdout)); err != nil {
 			return reason(err)
 		}
@@ -51,4 +63,27 @@ func siteCommand(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		fmt.Fprintf(stdout, "%s is not on this server any more. If the panel still lists it, delete it there as well.\n", domain)
 		return nil
 	})
+}
+
+// confirmDeletion lets somebody at a terminal enter the name of the site, as the panel does.
+func confirmDeletion(ctx context.Context, domain ident.Domain, o operations.DeleteOptions, terminal func() (io.ReadWriteCloser, error)) error {
+	tty, err := terminal()
+	if err != nil {
+		return fmt.Errorf("there is no terminal to ask on whether %s is to be deleted; nothing was deleted. In a script, use --yes", domain)
+	}
+	defer tty.Close()
+	question := fmt.Sprintf("This deletes %s with its files, databases, cron jobs, SSH keys and logs. A last backup is made first.", domain)
+	if o.WithoutBackup {
+		question = fmt.Sprintf("This deletes %s with its files, databases, cron jobs, SSH keys and logs, WITHOUT a last backup. What is not in an earlier backup is lost for good.", domain)
+	}
+	question += "\nEnter the name of the site to delete it, or press Ctrl-C to stop."
+	_, err = untilStopped(ctx, func() (string, error) {
+		return ask(bufio.NewReader(tty), tty, question, func(s string) (string, error) {
+			if !strings.EqualFold(strings.TrimSpace(s), domain.String()) {
+				return "", errors.New("this is not the name of the site; nothing was deleted yet")
+			}
+			return "", nil
+		})
+	})
+	return err
 }

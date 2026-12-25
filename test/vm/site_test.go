@@ -363,6 +363,12 @@ func TestTwoSitesTwoPHPVersions(t *testing.T) {
 	if _, err := call[struct{}](t, api.OpSiteApply, changed); err == nil || !strings.Contains(err.Error(), `unknown directive "nonsense"`) {
 		t.Errorf("a broken configuration: %v", err)
 	}
+	if check, err := call[api.NginxCheck](t, api.OpNginxCheck, struct{}{}); err != nil || !strings.Contains(check.Problem, custom+"/x.conf:1") {
+		t.Errorf("the check for the first page: %+v, %v", check, err)
+	}
+	if out, err := simplePanel("nginx", "reload"); err == nil || !strings.Contains(out, `unknown directive "nonsense"`) || !strings.Contains(out, "Nothing was reloaded") {
+		t.Errorf("nginx reload with a broken file: %v\n%s", err, out)
+	}
 	checkHealthy(t, specs[0])
 	if property(t, "nginx.service", "MainPID") != before {
 		t.Error("nginx was restarted")
@@ -370,6 +376,37 @@ func TestTwoSitesTwoPHPVersions(t *testing.T) {
 	if err := os.WriteFile(custom+"/x.conf", []byte("location = /custom { return 200 \"custom\"; }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if check, err := call[api.NginxCheck](t, api.OpNginxCheck, struct{}{}); err != nil || check != (api.NginxCheck{}) {
+		t.Errorf("the check for the first page, once it is corrected: %+v, %v", check, err)
+	}
+	if out := mustRun(t, "nginx", "reload"); !strings.Contains(string(out), "nginx uses it") {
+		t.Errorf("nginx reload:\n%s", out)
+	}
+	// "nginx -t" does not notice that a port is taken, and nginx only says so in its log.
+	taken, err := net.Listen("tcp", "0.0.0.0:8099")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listens := "/etc/simple-panel/nginx/sites/zz-taken.conf"
+	if err := os.WriteFile(listens, []byte("server { listen 8099; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := simplePanel("nginx", "reload"); err == nil || !strings.Contains(out, "bind() to 0.0.0.0:8099 failed") {
+		t.Errorf("nginx reload with a port that is taken: %v\n%s", err, out)
+	}
+	if _, err := call[struct{}](t, api.OpSiteApply, changed); err == nil || !strings.Contains(err.Error(), "bind() to 0.0.0.0:8099 failed") {
+		t.Errorf("a change of a site that nginx does not use: %v", err)
+	}
+	checkHealthy(t, specs[0])
+	taken.Close()
+	if err := os.Remove(listens); err != nil {
+		t.Fatal(err)
+	}
+	mustRun(t, "nginx", "reload")
+	eventually(t, "nginx uses the directives of root", func() bool {
+		a, err := request("http://one.test/custom", nil)
+		return err == nil && a.body == "custom"
+	})
 	mustApply(t, changed)
 	eventually(t, "directives of root are used", func() bool {
 		a, err := request("http://www.one.test/custom", nil)
@@ -1363,6 +1400,11 @@ func TestDeleteRemovesEverything(t *testing.T) {
 	mustDelete(t, spec)
 	check(spec, uid)
 	mustDelete(t, spec) // again
+	// A form of the panel that was opened before must not bring it back empty.
+	if _, err := call[struct{}](t, api.OpSiteApply, api.SiteApply{SiteSpec: spec, Existing: true}); err == nil || !strings.Contains(err.Error(), "is not on this server any more") {
+		t.Errorf("a change of a site that is gone: %v", err)
+	}
+	check(spec, uid)
 
 	// Killed at several points, then repeated.
 	u := spec.User.String()
@@ -1541,9 +1583,30 @@ func TestStatusTellsTheTruth(t *testing.T) {
 	webServer(t)
 	spec := phpSpec(t, "a.test", "8.4")
 	mustApply(t, spec)
+	if !status(t, spec).Empty {
+		t.Error("a new site is said to have files")
+	}
 	put(t, spec, "public/index.php", "<?php echo 'fine';")
+	if status(t, spec).Empty {
+		t.Error("a site with a file is said to have none")
+	}
 	eventually(t, "the site answers", func() bool { a, err := request("http://a.test/", nil); return err == nil && a.body == "fine" })
 	checkHealthy(t, spec)
+	checkedAs := func(want string) {
+		t.Helper()
+		check, err := call[api.SiteCheck](t, api.OpSiteCheck, struct{}{})
+		if i := slices.IndexFunc(check.Sites, func(s api.CheckedSite) bool { return s.Domain == spec.Domain }); err != nil || i < 0 || check.Sites[i].State != want {
+			t.Errorf("the check of all sites: %+v, %v, want %q", check, err, want)
+		}
+	}
+	checkedAs(api.SiteComplete)
+	if err := os.Rename("/var/www/a.test", "/var/www/a.test.away"); err != nil {
+		t.Fatal(err)
+	}
+	checkedAs(api.SiteNoFiles)
+	if err := os.Rename("/var/www/a.test.away", "/var/www/a.test"); err != nil {
+		t.Fatal(err)
+	}
 	settled(t) // a connection to a worker that a reload is ending would be lost
 	unit, log := fpmUnit(spec)+".service", "/var/log/simple-panel/sites/a.test/php.log"
 

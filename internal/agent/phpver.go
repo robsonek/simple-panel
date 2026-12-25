@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -306,11 +307,7 @@ func (a *Agent) phpStates(ctx context.Context) (map[string]string, error) {
 }
 
 // brokenPHP returns the versions of which packages are missing or half done.
-func (a *Agent) brokenPHP(ctx context.Context) ([]ident.PHPVersion, error) {
-	states, err := a.phpStates(ctx)
-	if err != nil {
-		return nil, err
-	}
+func brokenPHP(states map[string]string) []ident.PHPVersion {
 	broken := []ident.PHPVersion{}
 	for _, version := range ident.PHPVersions() {
 		present, complete := false, true
@@ -322,7 +319,23 @@ func (a *Agent) brokenPHP(ctx context.Context) ([]ident.PHPVersion, error) {
 			broken = append(broken, version)
 		}
 	}
-	return broken, nil
+	return broken
+}
+
+// noExtensions are packages of a version that are programs or for developers.
+var noExtensions = []string{"fpm", "cli", "common", "cgi", "phpdbg", "dev"}
+
+// extensionsOf returns the installed packages with extensions, also those that somebody has
+// added, by version.
+func extensionsOf(states map[string]string) map[string][]string {
+	extensions := map[string][]string{}
+	for _, name := range slices.Sorted(maps.Keys(states)) {
+		version, extension, _ := strings.Cut(strings.TrimPrefix(name, "php"), "-")
+		if states[name] == "installed" && !slices.Contains(noExtensions, extension) && !strings.HasSuffix(extension, "-dbgsym") {
+			extensions[version] = append(extensions[version], extension)
+		}
+	}
+	return extensions
 }
 
 // sitesRunning returns the domains of the sites whose PHP-FPM process is of a version,

@@ -26,7 +26,7 @@ import (
 const maxLooks = 8
 
 // serverOps are the operations that this page starts.
-var serverOps = []string{api.OpServiceRestart, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpFilesRepair, api.OpTLSEmail}
+var serverOps = []string{api.OpServiceRestart, api.OpUpdatesLook, api.OpUpdatesInstall, api.OpUpdatesMode, api.OpServerReboot, api.OpFilesRepair, api.OpTLSEmail}
 
 // serviceTitle is what the pages call a service.
 func serviceTitle(ref api.ServiceRef) string {
@@ -56,6 +56,14 @@ func serviceEffect(name string) (restart, without string) {
 	return "", "it cannot do its work"
 }
 
+// oldProgram says why a service still runs the program from before an update, or returns "".
+func oldProgram(s api.ServiceState) string {
+	if s.OldSince.IsZero() {
+		return ""
+	}
+	return fmt.Sprintf("It was not restarted after the update of %s, so what that has fixed is not in force: %s The server tries it again every 15 minutes, and this goes away once it has worked.", backupTime(s.OldSince), sentenceEnd(s.OldReason))
+}
+
 // serviceRow is a service in the list.
 type serviceRow struct {
 	api.ServiceState
@@ -64,6 +72,7 @@ type serviceRow struct {
 	Without       string // what is missing because it does not run, or ""
 	SiteID        int64  // for the PHP of a site that the panel knows
 	Enable        string // the command that has it start again with the server, or ""
+	Old           string // why it runs an old program, or ""
 	Missing       string // what to do about one that is not installed, or ""
 	Install       string // the command for that, or ""
 	Button        string // "" if it cannot be restarted here
@@ -75,7 +84,7 @@ func (h *health) serviceRows() []serviceRow {
 	}
 	var rows []serviceRow
 	for _, service := range h.Services.Services {
-		row := serviceRow{ServiceState: service, Title: serviceTitle(service.ServiceRef), Button: "Restart"}
+		row := serviceRow{ServiceState: service, Title: serviceTitle(service.ServiceRef), Button: "Restart", Old: oldProgram(service)}
 		effect, without := serviceEffect(service.Name)
 		if row.Effect = effect; slices.Contains([]string{api.ServiceStopped, api.ServiceFailed, api.ServiceOff}, service.State) {
 			row.Effect, row.Without = "", capital(without)+" until it runs again."
@@ -88,6 +97,8 @@ func (h *health) serviceRows() []serviceRow {
 				if service.Site == nil {
 					row.Enable = "sudo systemctl enable " + service.Name + ".service"
 				}
+			} else if row.Old != "" {
+				row.statusLabel = statusLabel{"Running, but not updated", "status-orange"}
 			}
 		case api.ServiceStarting:
 			row.statusLabel = statusLabel{"Starting", "status-blue"}
@@ -288,6 +299,18 @@ func (s *server) restartService(w http.ResponseWriter, r *http.Request) error {
 		return s.renderServer(w, r, http.StatusConflict, "This service is being restarted already.")
 	}
 	return s.startJob(w, r, api.OpServiceRestart, ref, title)
+}
+
+// lookForUpdates needs no code: it installs nothing.
+func (s *server) lookForUpdates(w http.ResponseWriter, r *http.Request) error {
+	pending, err := s.Store.PendingJobs(r.Context(), api.OpUpdatesLook)
+	if err != nil {
+		return err
+	}
+	if len(pending) > 0 {
+		return s.renderServer(w, r, http.StatusConflict, "The server is looking for updates already.")
+	}
+	return s.startJob(w, r, api.OpUpdatesLook, struct{}{}, "Look for updates")
 }
 
 func (s *server) installUpdates(w http.ResponseWriter, r *http.Request) error {

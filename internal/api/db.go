@@ -37,6 +37,11 @@ const (
 // well within that: nobody would have a password that it changed later.
 const DBSecretTimeout = 20 * time.Second
 
+// MaxSiteDatabases is how many databases a site can have. They share the connections of the site,
+// so whoever could make any number of them would leave too few for the one that counts. A restore
+// brings back more if there were more.
+const MaxSiteDatabases = 20
+
 // DBCreate asks for a database and the user that may use it.
 type DBCreate struct {
 	Site       ident.Domain

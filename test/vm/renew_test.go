@@ -3,6 +3,9 @@
 package vm
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -64,7 +67,7 @@ func checkFilesAreRenewed(t *testing.T) {
 	write(jails, regexp.MustCompile(`(?m)^# These two leave SSH open\..*\n.*\n`).ReplaceAllString(read(jails), ""))
 	outdate(nginx, `(?s)    # Requests with a password\..*?limit_req_status 429;\n\n`, "")
 	for _, spec := range []api.SiteSpec{shop, blog} {
-		outdate(unit(spec), `(?s)# Each connection takes one.*?LimitNOFILE=[0-9:]+\n`, "")
+		outdate(unit(spec), `# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n`, "")
 	}
 	write(unit(blog), read(unit(blog))+"# mine\n")
 	mine := read(unit(blog))
@@ -100,8 +103,11 @@ func checkFilesAreRenewed(t *testing.T) {
 	}
 	// Only what needs it was restarted, and it has the new files.
 	for name, needed := range map[string]bool{"nginx.service": false, "mariadb.service": false, "fail2ban.service": true, fpmUnit(shop) + ".service": true, fpmUnit(blog) + ".service": false} {
-		if restarted := property(t, name, "ActiveEnterTimestampMonotonic") != started[name]; restarted != needed {
-			t.Errorf("%s was restarted: %v", name, restarted)
+		restarted := func() bool { return property(t, name, "ActiveEnterTimestampMonotonic") != started[name] }
+		if needed { // the file is there a moment before the restart
+			eventually(t, name+" was restarted", restarted)
+		} else if restarted() {
+			t.Errorf("%s was restarted", name)
 		}
 	}
 	eventually(t, "fail2ban has its jails", func() bool {
@@ -146,6 +152,134 @@ func checkFilesAreRenewed(t *testing.T) {
 	if read(unit(blog)) != want[unit(blog)] {
 		t.Error("applying the site does not repair its unit")
 	}
+	checkAMistakeInNginx(t, shop)
 	mustDelete(t, shop)
 	mustDelete(t, blog)
+}
+
+// Root has a mistake in a file of his own. nginx goes on with what it has read, but it could not start
+// again. So nothing may restart it: not an upgrade of the panel that changes its unit, not one of
+// nginx itself, see TestUpgradeWithAMistakeInNginx, and not the button.
+func checkAMistakeInNginx(t *testing.T, spec api.SiteSpec) {
+	t.Helper()
+	target, mistake, correct := nginxMistake(t, spec)
+	main, runs, same := nginxProcess(t)
+	pid := main()
+	mistake()
+	failures := probe(t, target, "up")
+	// The first page and the page Server say so before anything happens.
+	eventually(t, "the panel knows of the mistake", func() bool {
+		check, err := call[api.NginxCheck](t, api.OpNginxCheck, struct{}{})
+		return err == nil && strings.Contains(check.Problem, "own.conf:1")
+	})
+
+	const dropIn = "/etc/systemd/system/nginx.service.d/simple-panel.conf"
+	right, err := os.ReadFile(dropIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As the previous version has written and recorded it.
+	earlier := append(slices.Clone(right), "# of an earlier version\n"...)
+	if err := os.WriteFile(dropIn, earlier, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	name := sha256.Sum256([]byte(dropIn))
+	if err := os.WriteFile("/var/lib/simple-panel/written/"+hex.EncodeToString(name[:16]), fmt.Appendf(nil, "%x\n", sha256.Sum256(earlier)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	installDeb(t, newDeb)
+	within(t, time.Minute, "the agent has tried to write the unit of nginx", func() bool {
+		list, err := call[api.FileList](t, api.OpFileList, struct{}{})
+		return err == nil && slices.ContainsFunc(list.Problems, func(p string) bool { return strings.Contains(p, "own.conf:1") })
+	})
+	same(pid, "an upgrade of the panel")
+	if _, err := call[struct{}](t, api.OpServiceRestart, api.ServiceRef{Name: api.ServiceNginx}); err == nil || !strings.Contains(err.Error(), "goes on as before") {
+		t.Errorf("the button: %v", err)
+	}
+	same(pid, "the button")
+	if n := failures(); n > 0 {
+		t.Errorf("%d requests failed during an upgrade of the panel", n)
+	}
+	correct()
+	output(t, "/usr/bin/systemctl", "restart", agentUnit)
+	within(t, time.Minute, "the unit of nginx is right", func() bool { now, err := os.ReadFile(dropIn); return err == nil && string(now) == string(right) })
+	eventually(t, "nginx has started again with its unit", func() bool { return main() != pid && runs() })
+	checkHealthy(t, spec)
+}
+
+// The same with a new nginx. What it has fixed is not in force then, which the panel shows until nginx
+// could be restarted. This waits for the pass of the agent every 15 minutes.
+func TestUpgradeWithAMistakeInNginx(t *testing.T) {
+	spec := installedSite(t)
+	target, mistake, correct := nginxMistake(t, spec)
+	main, runs, same := nginxProcess(t)
+	pid := main()
+	mistake()
+	eventually(t, "the site answers", func() bool { a, err := request(target, nil); return err == nil && a.body == "up" })
+	failures := probe(t, target, "up")
+	old := func() string {
+		t.Helper()
+		list, err := call[api.ServiceList](t, api.OpServiceList, struct{}{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range list.Services {
+			if s.Name == api.ServiceNginx && !s.OldSince.IsZero() {
+				return s.OldReason
+			}
+		}
+		return ""
+	}
+	t.Log(aptGet(t, "install", "--reinstall", "nginx"))
+	within(t, 2*time.Minute, "the panel knows that nginx is not the new one", func() bool { return strings.Contains(old(), "own.conf:1") })
+	same(pid, "a new nginx")
+	if n := failures(); n > 0 {
+		t.Errorf("%d requests failed during an upgrade of nginx", n)
+	}
+	// Root corrects his file, and nobody does anything else.
+	correct()
+	within(t, 17*time.Minute, "nginx runs the new program by itself", func() bool { return main() != pid && runs() })
+	if reason := old(); reason != "" {
+		t.Errorf("it still counts as the old one: %s", reason)
+	}
+	if program, err := os.Readlink("/proc/" + main() + "/exe"); err != nil || program != "/usr/sbin/nginx" {
+		t.Errorf("nginx runs %s, %v", program, err)
+	}
+	eventually(t, "the site answers", func() bool { a, err := request(target, nil); return err == nil && a.body == "up" })
+	checkHealthy(t, spec)
+}
+
+// nginxMistake returns the address of a file of a site, and what puts a mistake into the directives of
+// root for that site and takes it away.
+func nginxMistake(t *testing.T, spec api.SiteSpec) (target string, mistake, correct func()) {
+	t.Helper()
+	put(t, spec, "public/up.txt", "up")
+	target = "http://" + spec.Domain.String() + "/up.txt"
+	eventually(t, "the file is there", func() bool { a, err := request(target, nil); return err == nil && a.body == "up" })
+	dir := "/etc/nginx/simple-panel.d/" + spec.Domain.String()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return target, func() {
+			t.Helper()
+			if err := os.WriteFile(dir+"/own.conf", []byte("nonsense on;\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, func() {
+			t.Helper()
+			if err := os.Remove(dir + "/own.conf"); err != nil {
+				t.Fatal(err)
+			}
+		}
+}
+
+func nginxProcess(t *testing.T) (main func() string, runs func() bool, same func(pid, what string)) {
+	main = func() string { return property(t, "nginx.service", "MainPID") }
+	runs = func() bool { return property(t, "nginx.service", "ActiveState") == "active" }
+	return main, runs, func(pid, what string) {
+		t.Helper()
+		if now := main(); now != pid || !runs() {
+			t.Errorf("%s: the process of nginx was %s and is %s", what, pid, now)
+		}
+	}
 }

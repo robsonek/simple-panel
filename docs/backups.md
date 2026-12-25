@@ -42,7 +42,7 @@ What changes while a backup runs is in it as it was when its turn came. The file
 
 If one place fails, the other one goes on, and the page **Backups** in the panel shows the state of both. It warns when there is no remote place, when the last complete backup is older than 48 hours and when the weekly check finds damage.
 
-All places are used one after the other: first every site is saved on the server, then every site in the remote place. So no site waits for the upload of another one before it is saved on the server. But a new run begins only when the last one has ended: while a remote backup runs, no new local one starts. If your uploads take hours, there are fewer local backups than you have chosen.
+All places are used one after the other: first every site is saved on the server, then every site in the remote place. So no site waits for the upload of another one before it is saved on the server. But a new run begins only when the last one has ended: while a remote backup runs, no new local one starts. A slow upload to the remote place therefore delays the next backup of every site, also the one on the server: if your uploads take hours, there are fewer local backups than you have chosen.
 
 What stays, for each site by itself:
 
@@ -51,15 +51,15 @@ What stays, for each site by itself:
 
 So if the backups of a site stop working, or if the whole server is lost, the old ones stay, however old they get. When they start again after a long pause, or on a new server, the first new one does not push the old ones out: each day with a new backup takes the place of one old day. Within about two weeks you have to notice that something was wrong with the new ones. A backup that a restore has made of the state before it counts for a day only if that day has no other.
 
-To keep backups for another time, at least 3 days, run `sudo simple-panel backup retention --days 30`. That also removes at once from the server what is too old then. The newest backup of every site stays in any case.
+To keep backups for another time, at least 3 days, run `sudo simple-panel backup retention --days 30`. That also removes at once from the server what is too old then, and with the next backup of everything from the remote place. The newest backup of every site stays in any case.
 
-Only for a site that was deleted in the panel or with `simple-panel site delete`, the days count from its last backup, and then all of them go. If that last backup did not reach the remote place, for example because it was down, the older ones stay there until you remove them, see [below](#removing-backups-by-hand). The same is true everywhere if you delete a site with `--without-backup`, and then `backup restore --all` on a new server also brings the site back.
+Only for a site that was deleted in the panel or with `simple-panel site delete`, all backups go in the end: once the last one, which was made for the deletion, is older than 14 days. Until then the rules above hold for it as well. If that last backup did not reach the remote place, for example because it was down, the older ones stay there until you remove them, see [below](#removing-backups-by-hand). The same is true everywhere if you delete a site with `--without-backup`, and then `backup restore --all` on a new server also brings the site back.
 
 Nothing expires while the clock of the server is not synchronized, or if there are backups from the future: with a wrong clock, a good backup looks old. The page **Backups** says so.
 
 Backups on the server leave 5 % of its disk free (at least 1 GB and at most 10 GB). When one would need more, it stops with an error, removes what it has written so far and leaves the earlier backups alone. Remote backups go on until a fifth of that is left, because only the dumps of the databases need room on the server, and only for a moment.
 
-The panel can start backups, change how often they run and restore one of a site that exists. It cannot delete a backup, shorten how long they are kept or turn them off. Only root can do that on the server. So somebody who gets into the panel, but not onto the server, cannot destroy your backups at once. But he can delete a site or ruin it, and then its backups expire as described above. That is the time you have to notice it: 14 days, or what you have set, and never less than 3.
+The panel can start backups, change how often they run and restore one of a site that exists. It cannot delete a backup, shorten how long they are kept or turn them off. Only root can do that on the server. Within an hour, it can start at most 4 backups and 20 restores; there is no such limit on the server. So somebody who gets into the panel, but not onto the server, cannot destroy your backups at once. But he can delete a site or ruin it, and then its backups expire as described above. That is the time you have to notice it: 14 days, or what you have set, and never less than 3.
 
 ## A remote place on S3
 
@@ -100,13 +100,23 @@ Choose SFTP and enter the place as `USER@HOST:DIRECTORY`. A directory without a 
 
 In a script, use `--sftp backup@storage.example.com:panel/server1 --sftp-port 22 --sftp-fingerprint SHA256:...`. The first run prints the key and fails, because nobody has added it yet. Add it and run the same command again.
 
+## Changing or giving up the remote place
+
+The page **Backups** says where the present one is. To use another place, run `sudo simple-panel backup setup` again: the new one takes the place of the present one. To have no remote place any more, run:
+
+```sh
+sudo simple-panel backup forget-remote
+```
+
+In both cases, nothing is deleted at the previous place, and nothing expires there any more. Keep the recovery key as long as you may need those backups, and delete them there yourself once you do not. The command says which key that is and what else is left to do, such as deleting the access key at your provider. To come back to the place, run the setup again. A script has to give `--yes`.
+
 ## If somebody takes the server over
 
 Whoever is root on your server has the keys to the remote place too. Then only the storage itself can protect the backups. Do one of these, best together:
 
 **Versioning with object lock (recommended, S3 only).** Turn on versioning for the bucket, and object lock with a default retention of, for example, 30 days. A deleted or overwritten object then stays as an older version, which nobody can remove before its time, not even with your access key. The panel works as usual. Add a lifecycle rule that deletes non-current versions after the same time, or the bucket grows for ever. To use the backups after an attack, copy the bucket as it was before that into a new one, for example with `rclone copy --s3-version-at "2026-12-20" ...`, and recover from there.
 
-**An append-only key (S3).** Give the server a key that cannot delete backups, and run the setup with `--append-only`. The server then never deletes anything there, and that stays so until you run the setup with `--append-only=false`. The key needs `s3:ListBucket` and `s3:GetBucketLocation` for the bucket, `s3:GetObject` and `s3:PutObject` for everything in the directory, and `s3:DeleteObject` only for `locks/*` in it. `s3:PutObject` can still overwrite objects, so versioning is needed here as well. Nothing expires by itself then. Remove old backups from time to time from your own computer with a key that may do that. First look for backups in which files are missing:
+**An append-only key (S3).** Give the server a key that cannot delete backups, and run the setup with `--append-only`. The server then never deletes anything there, and that stays so until you run the setup with `--append-only=false`, or connect the place to another server, which has to be told again. The key needs `s3:ListBucket` and `s3:GetBucketLocation` for the bucket, `s3:GetObject` and `s3:PutObject` for everything in the directory, and `s3:DeleteObject` only for `locks/*` in it. `s3:PutObject` can still overwrite objects, so versioning is needed here as well. Nothing expires by itself then. Remove old backups from time to time from your own computer with a key that may do that. First look for backups in which files are missing:
 
 ```sh
 restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY snapshots --host simple-panel-incomplete
@@ -131,9 +141,23 @@ Leave out neither of the two: with `--keep-within` alone, the first new backup a
 
 In any case, keep the recovery key and the login of your storage provider away from the server.
 
+## A copy of the server
+
+If you make a second server from an image or a snapshot of your provider, for example to try something, it uses the same remote place as the original: both save under the same names, and each takes the locks of the other for its own. A copy also makes up for a backup that it has missed, within about half an hour after its first start. So run this on the copy **right after the first start**, or while it has no way to the internet yet:
+
+```sh
+sudo systemctl disable --now simple-panel-backup.timer
+sudo systemctl stop simple-panel-backup.service
+sudo simple-panel backup forget-remote --yes
+```
+
+If the copy is to have remote backups as well, run `sudo simple-panel backup setup` there with a directory of its own. The first command also turns off the backups on the copy itself; `sudo systemctl enable --now simple-panel-backup.timer` turns them on again.
+
 ## Restoring a site
 
 In the panel, open the site, then **Backups**. Choose a backup and whether you want the files, the databases or both. The panel first makes a backup of the present state, so you can go back. The site works while the backup is fetched and is off only for a moment at the end. If anything fails, the site stays as it was.
+
+**What changes in the site after that backup has begun, until the site is stopped at the end, is lost**, as far as it is in what you restore: new orders, registrations and uploads are neither in the backup of the present state nor in the restored site. With a large site or a slow line, that can be an hour. If that matters, disable the site under **Settings** before you restore it, and enable it again afterwards. Its visitors then get an error, and its PHP and cron jobs stop, so nothing changes any more. Only an open SSH session, an SSH key or a program that you run outside of the panel still can.
 
 The tab also shows how the last restore of the site went. That matters if the panel or its agent is restarted meanwhile: a restore that has begun goes on by itself, although its job has ended. One that was still waiting for a backup of the site to end does not begin any more, so start it again.
 
@@ -153,15 +177,19 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd --f
 
 After a restore, "the newest one" is still the last ordinary backup, and not the one of the state that the restore has replaced. The command says so. To go back to that state, give its ID.
 
+Once a site was restored, a backup of it as it is now begins by itself in the background. Another restore, or the deletion of the site, waits until it has ended. If you have chosen the wrong backup and do not want to wait, the job says how to end it. When that has ended, "the newest one" is this state, also for `backup restore --all` on a new server. If it fails, for example because the disk is full, the restore has succeeded nevertheless, and the page **Backups** shows the reason. `backup restore --all` leaves this to the next backup of all sites.
+
 ### A site that was deleted
 
-The panel makes a last backup before it deletes a site, and does not delete it if that fails. What the site writes after that backup has begun, until the site is stopped, may not be in it; with a large site and a slow line, that can be an hour. Until that backup expires, this brings the site back with its settings, databases, cron jobs and SSH keys:
+The panel makes a last backup before it deletes a site, and does not delete it if that fails. What the site writes after that backup has begun, until the site is stopped, may not be in it; with a large site and a slow line, that can be an hour. A deletion that has begun goes on by itself, also if the panel is restarted meanwhile and its job was cut off: the page of the site says so. Until that backup expires, this brings the site back with its settings, databases, cron jobs and SSH keys:
 
 ```sh
 sudo simple-panel backup restore --site shop.example.com
 ```
 
-It shows up in the panel by itself when you open **Sites**. To delete a site without a last backup, run `sudo simple-panel site delete shop.example.com --without-backup`.
+If there are older backups, the command names the last one before the deletion, in case the site was empty or broken when it was deleted. `sudo simple-panel backup list --site shop.example.com` shows all, and `--snapshot` with its ID restores another one.
+
+It shows up in the panel by itself when you open the **Dashboard** or **Sites**. To delete a site without a last backup, run `sudo simple-panel site delete shop.example.com --without-backup`. It asks for the name of the site; a script has to give `--yes`. The panel goes on listing a site that was deleted with this command, as "Not on the server": its page has the command that brings it back, deletes it there as well, or creates it anew and empty once you confirm that with a code.
 
 ## Recovery
 
@@ -191,6 +219,8 @@ You need the recovery key of the lost server, and the data of your storage: for 
    - For SFTP, it shows a new public key. Add it on the other side.
 
    At the end, it lists the sites that it has found, with the time of their last backups.
+
+   The new server deletes none of these backups until you say for how long to keep them, see [After a recovery](#after-a-recovery). If the lost server was not to delete anything there, run the setup above once more with `--append-only`.
 
 4. Bring all sites back:
 
@@ -237,6 +267,8 @@ You need the directory `/var/backups/simple-panel` of the old server, and its re
    sudo simple-panel setup
    ```
 
+   It deletes none of the old backups until you say for how long to keep them, see [After a recovery](#after-a-recovery).
+
 5. Bring all sites back:
 
    ```sh
@@ -261,6 +293,12 @@ sudo simple-panel backup list --site shop.example.com
 sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd
 ```
 
+If the whole directory of a site in `/var/www` is gone, neither works, and the message says what to do. First make sure that the disk with it is mounted (`findmnt`). If the files are really lost, make an empty directory, apply the site in the panel (**Overview**), and then restore it:
+
+```sh
+sudo mkdir /var/www/shop.example.com
+```
+
 The present state is saved first, so you can go back. If that fails because the disk is full, and the present state can go, add `--no-safety-backup`. If the site was deleted, the second command brings it back with everything.
 
 ### After a recovery
@@ -273,13 +311,20 @@ The present state is saved first, so you can go back. If that fails because the 
 
 4. **Keep the old recovery key.** The place that you have connected goes on with it, for good. If you came from the remote storage, you have two keys now: the old one for the remote place and the new one for the backups on the server.
 
-5. Look at each site soon. The old backups stay for a while, but each day with a new one takes the place of one old day, see [above](#where-backups-are-and-for-how-long). If you need more time, run `sudo simple-panel backup retention --days 60`.
+5. Look at each site soon.
+
+6. Once all sites are back and work, say for how long backups are to be kept. The new server does not know the number of the lost one, and until then it deletes nothing in the place with the old backups. **Older ones are then deleted for good**, on the server at once and in the remote place with the next backup, and later each day with a new one takes the place of one old day, see [above](#where-backups-are-and-for-how-long). So take a large number if you are not sure; you can lower it at any time. If you have the whole old disk, the number of the lost server is in `/mnt/etc/simple-panel/backup/retention`; there is no such file if it was 14.
+
+   ```sh
+   sudo simple-panel backup retention --days 60
+   ```
 
 ### Good to know
 
 - A restore creates each site with its user, PHP version (which is installed if it is missing), certificate, files, databases, cron jobs and SSH keys.
 - Sites that you had deleted on purpose are left out, as far as their last backup is in this place. If it was only on the lost server, or if you had deleted the site with `--without-backup`, it comes back, and you can delete it again. For a single site, use `--site DOMAIN` instead of `--all`.
-- It is safe to wait: backups of the lost server that are not restored yet do not expire. But do not create a site by hand first and leave it like that: the panel then makes backups of the empty site, and after about two weeks these have taken the place of the real ones.
+- It is safe to wait: the backups of a site that is not restored yet stay. Only those that are older than the number of days before its last backup go, and those of a site that had been deleted, once you have said for how long to keep backups. But do not create a site by hand first and leave it like that: the panel then makes backups of the empty site, and after about two weeks these have taken the place of the real ones. The panel asks before it creates a site of which there are backups.
+- **If you have created a site by hand already**, delete it and restore the real one from an older backup, because the newest ones are those of the empty site: `sudo simple-panel backup list --site DOMAIN` shows all with their dates and sizes, and `sudo simple-panel backup restore --site DOMAIN --snapshot ID` brings one back, with its settings, cron jobs and SSH keys. Do not wait with that. If the empty site was deleted in the panel, that has made a last backup of it, and 14 days later all backups of that name go, also those of the lost server. `backup restore --all` does not bring back the real one either: it leaves out a site that was deleted, or takes the newest backup.
 - The new server also needs an SSH server that is fit for sites, as after the setup. Otherwise the keys of a site are stored, but nobody can log in to it with them until that is solved, and the message says what to do.
 - A site that is a proxy to a name, and not to an address, needs a name server that nginx can use on the new server. Without one, it is not restored, and the message says what to do.
 - If the PHP version of an old backup cannot be installed any more, the site cannot be restored as it was. Create it by hand with a newer version, and take the files and databases from the backup, see below. Settings, cron jobs and SSH keys have to be entered again; `site.json` in the backup has them.
@@ -307,6 +352,12 @@ The host of a snapshot is the domain of the site, or `simple-panel` for the pane
 
 A snapshot in which files are missing because they could not be read is marked by another one, with the host `simple-panel-incomplete` and the ID of the bad one in its tag. The panel never uses such a snapshot. If you restore by hand, look at the tags first.
 
+The files `/databases/NAME.sql` have what a site has written. **Load one only as the user of its own database and never as root of MariaDB**: somebody who has broken into the site can hide statements in it that would then run with all rights. This is how the panel would do it by hand:
+
+```sh
+sudo cat /tmp/shop/databases/shop.sql | mariadb --sandbox --binary-mode --skip-local-infile --user=shop --password shop
+```
+
 As long as the server works, you can look the key up there: `sudo cat /etc/simple-panel/backup/local.key` for the backups on the server and `/etc/simple-panel/backup/remote.key` for the remote ones. They differ only on a server that has taken over an older repository.
 
 ### Removing backups by hand
@@ -324,7 +375,7 @@ sudo flock /run/simple-panel-backup-local.lock env RESTIC_PASSWORD_FILE=/etc/sim
 - **"The disk with ... has only ... free"**: no earlier backup was removed, and remote backups go on for a while. See [The disk is full](#the-disk-is-full).
 - **"No answer within 1m"**: the remote place cannot be reached or refuses the keys. The rest of the message says which. Run `sudo simple-panel backup setup` again to change them.
 - **"... is locked by others"**: a program that uses the place has left a lock there, most likely because it was killed. The panel removes its own locks by itself, but not those of others, because they may be at work. The message has the name of the other server and says when it was there last. If that server is gone, run `sudo simple-panel backup unlock`. The same command removes a lock that is damaged. If it still runs, it must not use this place: turn its backups off first. With restic by hand, `restic unlock` does the same.
-- **"The backup got no further for 30 minutes" or "was not done after 6 hours"**: the backup of this site was given up, so that the others have their turn, and it comes last next time. Something in the files of the site may keep restic waiting, such as a named pipe that is put in the place of a file, or there are files with holes of many terabytes; `sudo find /var/www/DOMAIN -type p` and `sudo find /var/www/DOMAIN -size +100G` find them. If the site is that large or your line is that slow, allow more time with `sudo simple-panel backup limit --hours 24`. The price is that no other backup starts as long as this one runs, also on the server. So for a large first upload, set the limit back afterwards: `sudo simple-panel backup limit --hours 6`.
+- **"The backup got no further for 30 minutes" or "was not done after 6 hours"**: the backup of this site was given up, so that the others have their turn, and it comes last next time. Something in the files of the site may keep restic waiting, such as a named pipe that is put in the place of a file, or there are files with holes of many terabytes; `sudo find /var/www/DOMAIN -type p` and `sudo find /var/www/DOMAIN -size +100G` find them. Delete them over SFTP or SSH as the site, and do not paste their names into a shell of root: the site has chosen them. If the site is that large or your line is that slow, allow more time with `sudo simple-panel backup limit --hours 24`. The price is that no other backup starts as long as this one runs, also on the server. So for a large first upload, set the limit back afterwards: `sudo simple-panel backup limit --hours 6`.
 - **"The clock of this server is not synchronized"** or **"have a time in the future"**: new backups are made, but none expires, so the disk fills slowly. See what `timedatectl` says. If the clock is right and only some backups have a wrong time, the message has the command that tells the panel so.
 - **"A backup, a restore or another setup is running on this server"**: `sudo simple-panel backup setup` changes the remote place only while nothing uses it. Run it again once that has ended; the page **Backups** shows it.
 - **"There is another one now than the one that was set up"**: somebody has put other backups in the place of those that the panel knows, for example from an old disk. The message has the command that makes the panel use them.
@@ -334,7 +385,8 @@ sudo flock /run/simple-panel-backup-local.lock env RESTIC_PASSWORD_FILE=/etc/sim
 - **A timer that is off, or a repository that is gone**: `sudo simple-panel setup` can run at any time. It starts the backups again unless you have turned them off, makes a new repository if there is none, and says so.
 - **A check has failed**: something in the repository is damaged. Move the directory `/var/backups/simple-panel` away and run `sudo simple-panel setup`, or use another directory for the remote place, so that new backups are good. Keep the old repository: most of it can still be read.
 - **A restore was cut off**, for example because the server was restarted: the panel puts the site back as it was within a minute after the start.
-- **"... could not all be created again"** after a restore that failed: the tables and files are as before, but MariaDB has refused one of the views, triggers or routines, usually because root had made it and the user of the site may not. The message ends with a command, for example `sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | sudo mariadb shop`. Run it, which also does no harm if some of them exist already, and then apply the site again in the panel.
+- **"... could not all be created again"** after a restore that failed: the tables and files are as before, but MariaDB has refused one of the views, triggers or routines, usually because root had made it and the user of the site may not. The message has the name of a file with all of them, and a command that loads it as the user of the database, for example `sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | mariadb --sandbox --binary-mode --skip-local-infile --force --user=shop --password shop`. It asks for the password of that user, which is in the configuration of the site, and creates everything that he may create. **Never load this file as root of MariaDB**, also not with `sudo mariadb`: the site has written what is in it, and somebody who has broken into the site can hide statements there that would then run with all rights. Read the file, and create by hand what root had made. Then apply the site again in the panel.
+- **"Something still holds a lock on the database ..."**: a transaction that was prepared (`XA PREPARE`) and left keeps its locks without any connection, and a restore or a deletion waits for it in vain. Usual applications do not use them, so it may be the work of somebody who has broken into the site. The message says how many there are and has the finished command that ends them; MariaDB does not say which site they belong to. Use only that command. **Do not paste an ID that `XA RECOVER` prints into a shell**: the site has chosen it, and it can hold a command.
 - **A site stays off after a restore was cut off**: its tables are not back yet, most likely because MariaDB does not run. Until then its PHP and cron jobs do not run, because its files would work on the tables of another time. nginx goes on serving its static files, pages of PHP show an error, and the panel says why. Start MariaDB with `sudo systemctl start mariadb`; the rest happens by itself within a minute. If you want to delete such a site instead, `sudo simple-panel site delete DOMAIN --without-backup` first tells you in which database its tables are and how to copy them.
 - **"A place did not answer, so a newer backup may be there"**: the restore goes on with what it has found. If you want the newer one, stop, solve the problem and run the command again.
 - **"This backup has settings that this version of the panel does not have"**: a newer version made it. Update the panel first. Otherwise the site could come back without something that restricts who may visit it.
@@ -342,7 +394,9 @@ sudo flock /run/simple-panel-backup-local.lock env RESTIC_PASSWORD_FILE=/etc/sim
 
 ### The disk is full
 
-1. Keep backups for a shorter time. This works on a disk that is full, removes the older ones at once and says how much room that has made. The newest backup of every site stays:
+The panel needs a little room as well, to let somebody sign in and to begin a job. It keeps 8 MB for that, which it frees when nothing can be stored any more: then try once more, and disable or delete the site that fills the disk. If that room is used up too, pages of somebody who is signed in can still be read for up to an hour, but nobody can sign in, and after a restart the panel only shows a page that says so. Everything here works over SSH, also then. The panel starts by itself once there is room.
+
+1. Keep backups for a shorter time. This works on a disk that is full, removes the older ones at once and says how much room that has made. The newest backup of every site stays. If this server has taken over the backups of a lost one, the number counts for those too, so take one that is large enough for them:
 
    ```sh
    sudo simple-panel backup retention --days 7
@@ -351,15 +405,16 @@ sudo flock /run/simple-panel-backup-local.lock env RESTIC_PASSWORD_FILE=/etc/sim
 2. If that is not enough, see what needs the space. Delete large files that nobody needs, or whole sites:
 
    ```sh
-   sudo du -xh --max-depth=2 /var/www /var/backups /var/log /var/lib | sort -h | tail -n 20
+   sudo du -xh --max-depth=1 /var/www /var/backups /var/log /var/lib/mysql /var/lib | sort -h | tail -n 20
    sudo simple-panel site delete old.example.com --without-backup
    ```
 
-   The second command makes no last backup, which would need space again. The earlier backups of the site stay.
+   The second command asks for the name of the site, and makes no last backup, which would need space again. The earlier backups of the site stay. To delete single files of a site, log in as that site over SFTP or SSH. A site gives its files any name, also one that has a command in it, so do not paste such names into a shell of root.
 
-3. Make a new backup, and set the days back once there is room:
+3. Once there is room, set the days back **first**, and then make a new backup. The number counts for the remote place as well: a backup that runs while it is 7 deletes the older ones there too, today or in the coming night. The first command has said what the number was before; it is 14 if you have never changed it.
 
    ```sh
+   sudo simple-panel backup retention --days 14
    sudo simple-panel backup run
    ```
 

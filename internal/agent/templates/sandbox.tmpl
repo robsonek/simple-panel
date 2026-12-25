@@ -22,7 +22,8 @@ IPAddressDeny={{unreachable}}
 {{template "limits"}}
 OOMScoreAdjust=500
 # Each connection takes one, so no process can hold all ports that the kernel gives away by
-# itself. ssh-session.sh has the same number.
+# itself. Several together can, and then nothing on the server can connect to anything until they
+# end, as with a disk that a site has filled. ssh-session.sh has the same number.
 LimitNOFILE=1024:16384
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -44,5 +45,28 @@ TemporaryFileSystem=/dev/shm:mode=1777 /run/lock:mode=1777
 PrivatePIDs=yes
 ProtectProc=invisible
 InaccessiblePaths=-/run/dbus
+# Services of systemd answer everybody here as well: with the name and the kernel of the server
+# and the records of its users, and some would do things if a policy lets them. ssh-unix-local
+# leads to the SSH server without an address, for which its rules about addresses do not hold.
+# 127.0.0.1 leads there too, which only a rule of the firewall for the users of sites could
+# close. The names of hosts and the journal, which are next to these, stay. A socket that systemd
+# makes anew, for example after its upgrade, is visible until PHP starts again. That is no harm:
+# it only tells what is no secret, and refuses the rest. To hide /run/systemd as a whole would take
+# the names of hosts away from what runs if systemd-resolved is installed later. ssh-session.sh
+# has the same list.
+InaccessiblePaths=-/run/ssh-unix-local -/run/systemd/userdb -/run/systemd/machine -/run/systemd/oom
+InaccessiblePaths=-/run/systemd/io.systemd.Credentials -/run/systemd/io.systemd.Hostname
+InaccessiblePaths=-/run/systemd/io.systemd.Import -/run/systemd/io.systemd.ManagedOOM
+InaccessiblePaths=-/run/systemd/io.systemd.MountFileSystem -/run/systemd/io.systemd.NamespaceResource
+InaccessiblePaths=-/run/systemd/io.systemd.PCRExtend -/run/systemd/io.systemd.PCRLock
+InaccessiblePaths=-/run/systemd/io.systemd.sysext -/run/systemd/netif/io.systemd.Network
 RestrictSUIDSGID=yes
+# Most ways to become root through a mistake in the kernel begin with a user namespace or an unusual
+# kind of socket. An interface of 32 bits would get around one of the rules about ports. For SSH
+# sessions see filter.go.
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+# It makes sockets that RestrictAddressFamilies does not see. Programs that use it go on without.
+SystemCallFilter=~io_uring_setup:ENOSYS
 {{- end}}

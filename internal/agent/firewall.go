@@ -431,7 +431,7 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 	if ok, err := a.exists(ufwProgram); err != nil {
 		return struct{}{}, err
 	} else if !ok {
-		return struct{}{}, rpc.Conflict("the firewall ufw is not installed on this server; \"simple-panel setup\" installs it")
+		return struct{}{}, rpc.Conflict("the firewall ufw is not installed on this server; \"sudo simple-panel setup\" installs it")
 	}
 	fixed, err := a.fixedPorts(ctx)
 	if err != nil {

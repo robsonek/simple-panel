@@ -100,7 +100,7 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
     </div>
     {{template "field" (args "name" "confirm_name" "label" "Enter its name to confirm" "autocomplete" "off" "error" .Tab.DeleteError)}}
     {{template "field" (args "name" codeField "label" "Authentication code" "code" true "autocomplete" "one-time-code"
-      "hint" "A new one from your authenticator app, or one of your recovery codes.")}}
+      "hint" codeHint)}}
     <div><button class="btn btn-danger">Delete database</button></div>
   </section>
 </fieldset>

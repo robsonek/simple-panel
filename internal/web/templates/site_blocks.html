@@ -10,12 +10,44 @@
      that the page shows. Argument: a siteView or a store.Site. */}}
 {{define "site-version"}}<input type="hidden" name="version" value="{{.Version}}">{{end}}
 
+{{/* For the pages whose forms apply a site. Argument: a siteView. */}}
+{{define "ask-changed-by-hand" -}}
+{{if ne .Status "working"}}<div class="form-card" hx-get="/sites/{{.ID}}/changed-by-hand" hx-trigger="load" aria-live="polite"></div>{{end}}
+{{- end}}
+
+{{/* Argument: changedFiles. */}}
+{{define "changed-by-hand" -}}
+{{with .Problem -}}
+<div class="alert alert-warning" role="status">{{.}} It is therefore not known whether somebody has changed files of this site on the server by hand. If so, whatever you save here writes them again.</div>
+{{- end}}
+{{with .Files -}}
+<div class="alert alert-warning" role="status">
+  <p class="mb-1">Somebody has changed files of this site on the server by hand. Whatever you save here writes them again, and these changes are lost:</p>
+  <ul class="mb-0">
+    {{range .}}<li><code>{{.}}</code></li>
+    {{end -}}
+  </ul>
+  {{template "own-directives" $.Domain}}
+</div>
+{{- end}}
+{{- end}}
+
+{{/* The page of the documentation about this kind of site, if there is one. Argument: a store.Site. */}}
+{{define "guide" -}}
+{{with guideOf .Spec}}<p class="message mb-0"><a href="{{.URL}}">{{.Title}} step by step</a>, in the documentation at GitHub</p>{{end}}
+{{- end}}
+
+{{/* Where a change by hand stays. Argument: the domain of the site. */}}
+{{define "own-directives" -}}
+<p class="mb-0 mt-2">nginx directives of your own for this site belong in <code>{{ownNginxDir}}/{{.}}/*.conf</code> on the server, a directory that you create as root. The panel includes these files and never changes them. After a change there, run <code>sudo simple-panel nginx reload</code>, which tests them first. Do not use <code>nginx -t</code>: it looks at another file.</p>
+{{- end}}
+
 {{/* The top of every page of a site. Argument: a siteView. */}}
 {{define "site-header" -}}
 <p class="back"><a href="/sites">All sites</a></p>
 <div class="page-head">
   <h1>{{.Spec.Domain}}</h1>
-  {{template "site-status" .Status}}
+  {{with .Trouble}}{{template "status-label" .}}{{else}}{{if and .Unchecked (eq .Status "active")}}{{template "status-label" (args "Label" "Active, not checked" "Class" "status-secondary")}}{{else}}{{template "site-status" .Status}}{{end}}{{end}}
 </div>
 <nav class="tabs" aria-label="Pages of this site">
   {{range siteTabs -}}
@@ -40,10 +72,11 @@
   <p><strong>{{.Job.Title}}: this job failed.</strong></p>
   {{with .Job.Message}}<p class="message">{{.}}</p>{{end}}
   {{- end}}
+  {{with .Earlier}}<p class="mb-1">{{.}}</p><p><code>{{$.Restore}}</code></p>{{end}}
   <div class="btn-list">
     {{if .Deleting -}}
     <a class="btn" href="/sites/{{.ID}}/settings#delete">Delete again</a>
-    {{- else -}}
+    {{- else if not .Missing -}}
     <form method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">Try again</button></form>
     {{- end}}
     <a class="btn" href="/jobs/{{.Job.ID}}">Show the job</a>
@@ -93,7 +126,7 @@
 </fieldset>
 <fieldset data-kinds="proxy">
   {{template "field" (args "name" "proxy" "label" "Forward requests to" "value" .Proxy "optional" true "error" .Errors.proxy
-    "hint" "Scheme, host and port, for example http://127.0.0.1:3000. An application on this server has to run as a service of its own: PHP, cron jobs and SSH sessions of a site cannot choose a port to listen on. Let it use a port below 32768, because the system usually gives those above to any program that asks for one. Every site here can connect to it directly, without the restrictions of this one, past its password for example. A name is looked up again and again: whoever controls its DNS can have it lead to other addresses, also inside of this server and its network.")}}
+    "hint" "Scheme, host and port, for example http://127.0.0.1:3000. An application on this server has to run as a service of its own: PHP, cron jobs and SSH sessions of a site cannot choose a port to listen on, and only get a random one from the system. Let it use a port below 32768, because the system usually gives those above to any program that asks for one. Every site here can connect to it directly, without the restrictions of this one, past its password for example. A name is looked up again and again: whoever controls its DNS can have it lead to other addresses, also inside of this server and its network.")}}
   {{template "checkbox" (args "name" "any_certificate" "label" "Accept any certificate" "checked" .AnyCertificate "optional" true "error" .Errors.any_certificate
     "hint" "Only matters for https. Turn it on only for a target that you trust and that has no valid certificate, for example a self-signed one: whoever gets in between can then read and change everything that is sent, passwords included. Without it, the certificate has to be valid for the name or address above.")}}
 </fieldset>

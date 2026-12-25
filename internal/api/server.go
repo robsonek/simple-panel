@@ -24,8 +24,15 @@ const (
 	// OpServiceRestart takes a ServiceRef. It also starts a service that does not run.
 	OpServiceRestart = "service.restart"
 
+	// OpNginxCheck takes an empty object and returns an NginxCheck.
+	OpNginxCheck = "nginx.check"
+
 	// OpUpdatesList takes an empty object and returns an UpdatesList.
 	OpUpdatesList = "updates.list"
+
+	// OpUpdatesLook takes an empty object. It has apt read the lists of packages now, and installs
+	// nothing.
+	OpUpdatesLook = "updates.look"
 
 	// OpUpdatesInstall takes an UpdatesInstall. It is one of GoingOn: the packages can restart
 	// the agent and the panel.
@@ -48,7 +55,7 @@ var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
 
 // LongRunning are the operations that can take minutes or hours, for a site or a package. The
 // agent does them next to all others, see rpc.HandleLong.
-var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpTLSEmail}
+var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpTLSEmail}
 
 // ServerStatus describes the server as a whole.
 type ServerStatus struct {
@@ -69,10 +76,23 @@ type ServerStatus struct {
 	// Reboot, if not nil, says that packages wait for a restart of the server.
 	Reboot *RebootNeeded
 
+	// Panel is the domain of the panel, which no site can have. It is unset if there is none, or if
+	// it is not known.
+	Panel ident.Domain `json:",omitzero"`
+
 	// Email is the address for Let's Encrypt, "" if there is none. EmailUnknown says that nobody can
 	// tell, and EmailPending that the account at Let's Encrypt may still have the previous one.
 	Email                      string
 	EmailUnknown, EmailPending bool
+}
+
+// NginxCheck says whether nginx could start again with its present files. The one that runs goes on
+// with what it has read before, so nobody notices a mistake until the next start.
+type NginxCheck struct {
+	// Problem is what nginx says about a mistake, with the file and the line, or "".
+	Problem string
+	// Unknown is why that is not known, a sentence, or "".
+	Unknown string
 }
 
 // Disk is a file system.
@@ -150,6 +170,10 @@ type ServiceState struct {
 	Since time.Time // when it came into this state, zero if that is not known
 	// Disabled: it runs, but does not start again with the server.
 	Disabled bool
+	// OldSince is when a restart after an upgrade was refused, because of OldReason: it still runs the
+	// program from before. Zero if that is not so. The agent tries it again by itself.
+	OldSince  time.Time
+	OldReason string
 	// Instead is the package that somebody has installed in place of a missing one, or "". Only
 	// cron can be replaced: others of Debian read the same files.
 	Instead string
@@ -236,6 +260,7 @@ type UpdatesList struct {
 
 	Refreshed time.Time // when all package lists were last read, zero if never
 	Tried     time.Time // when that was last tried
+	Soon      bool      // that was never tried, but is about to be for the first time
 	Problems  []SourceProblem
 
 	Sources []UpdateSource
@@ -372,6 +397,8 @@ type SSHStatus struct {
 	// Unclear means that the agent cannot tell whether there are Exceptions, or whether the server
 	// is Stale.
 	Unclear bool
+	// Down means that no SSH server runs.
+	Down bool
 	// Broken means that the server cannot read its configuration, so nothing else is known.
 	Broken bool
 	// Stale means that all of this is what the files say, and that they were changed after

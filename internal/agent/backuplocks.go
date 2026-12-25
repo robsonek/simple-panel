@@ -117,7 +117,7 @@ func roughly(d time.Duration) string {
 			return fmt.Sprintf("%d %s", d/unit.of, unit.name)
 		}
 	}
-	return fmt.Sprintf("%d minutes", max(0, d/time.Minute))
+	return counted(int(max(0, d/time.Minute)), "minute")
 }
 
 // lockIDs returns the IDs of the locks in a repository.
@@ -240,6 +240,6 @@ func (a *Agent) unlock(ctx context.Context, r *repository, force bool, p rpc.Pro
 	if _, err := a.restic(ctx, r, listTimeout, "unlock", "--remove-all"); err != nil {
 		return err
 	}
-	p(fmt.Sprintf("Removed %d locks from %s", len(locks), r.title()))
+	p("Removed " + counted(len(locks), "lock") + " from " + r.title())
 	return nil
 }

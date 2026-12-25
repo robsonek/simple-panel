@@ -645,13 +645,13 @@ func TestFilesAreLookedAtAgainAndAgain(t *testing.T) {
 		}
 		// After a failure it does not take as long.
 		s.outdate(PanelVhost)
-		s.fail["nginx -t"] = "nginx: [emerg] no"
+		s.breaks("nginx -t", "nginx: [emerg] no")
 		time.Sleep(renewSlowly - time.Hour + time.Minute)
 		synctest.Wait()
 		if len(s.listed().Problems) != 1 {
 			t.Errorf("%+v", s.listed())
 		}
-		delete(s.fail, "nginx -t")
+		s.works("nginx -t")
 		time.Sleep(renewAgain)
 		if synctest.Wait(); s.read(PanelVhost) != want || len(s.listed().Problems) > 0 {
 			t.Errorf("after the failure: %+v", s.listed())
@@ -677,6 +677,28 @@ func TestTheSentenceAboutPortsIsOnlyAboutPorts(t *testing.T) {
 		change(s)
 		if notes := s.listed().Notes; len(notes) != 1 || strings.Contains(notes[0], "ports") || !strings.Contains(notes[0], "/etc/fail2ban/") {
 			t.Errorf("%s: %q", name, notes)
+		}
+	}
+}
+
+// Whoever changes sandbox.tmpl has to look here as well, or a unit from before there were records
+// counts as the work of somebody.
+func TestEarlierUnitsAreFound(t *testing.T) {
+	for _, name := range []string{"fpm.service", "cron.service"} {
+		now, err := os.ReadFile("testdata/" + name + ".golden")
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := string(earlier(file{path: unitDir + "/sp-" + name, data: now})[0])
+		for _, added := range []string{"LimitNOFILE", "Each connection", "io.systemd.", "ssh-unix-local", "RestrictNamespaces", "SystemCall", "of the kernel begin"} {
+			if strings.Contains(before, added) {
+				t.Errorf("%s: %q is left", name, added)
+			}
+		}
+		for _, kept := range []string{"SocketBindDeny=", "OOMScoreAdjust=500\nNoNewPrivileges=yes\n", "InaccessiblePaths=-/run/dbus\nRestrictSUIDSGID=yes\n"} {
+			if !strings.Contains(before, kept) {
+				t.Errorf("%s: no %q in\n%s", name, kept, before)
+			}
 		}
 	}
 }

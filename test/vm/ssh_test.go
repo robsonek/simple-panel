@@ -159,6 +159,13 @@ func TestSiteSSH(t *testing.T) {
 		t.Fatal(err)
 	}
 	output(t, "/usr/bin/chown", "boss:boss", "/home/boss/.ssh/authorized_keys")
+	// The owner has moved the home directories to another disk. bubblewrap mounts nothing on a link.
+	if err := os.Rename("/home", "/other-disk"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/other-disk", "/home"); err != nil {
+		t.Fatal(err)
+	}
 	boss := func() {
 		t.Helper()
 		if out, err := ssh(t, clientIP(3), "boss@"+serverIP, proof{key: adminKey}, "echo $SSH_CLIENT; tty; cat ~/.ssh/authorized_keys"); err != nil || !strings.Contains(out, adminPublic) {

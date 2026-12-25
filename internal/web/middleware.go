@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/netip"
 	"runtime/debug"
+	"sync"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -23,6 +25,11 @@ const (
 type visit struct {
 	addr    netip.Addr
 	session *auth.Session // nil on public routes and before the check
+
+	// The answer of the agent about all sites, which several parts of a page need.
+	checking   sync.Once
+	checked    api.SiteCheck
+	checkError error
 }
 
 type visitKey struct{}
@@ -91,6 +98,7 @@ func (e *statusError) Error() string { return e.message }
 // the details of an unexpected error go to the log.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var known *statusError
+	var full *store.FullError
 	switch {
 	case errors.Is(err, auth.ErrNoSession):
 		toLogin(w, r)
@@ -100,6 +108,15 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		known = &statusError{http.StatusNotFound, "This page does not exist."}
 	case r.Context().Err() != nil:
 		return // the client has left, which is also the likely reason of err
+	case errors.As(err, &full):
+		s.Log.Error("the disk is full", "route", r.Pattern, "error", err)
+		text := "The disk of the server is full, so the panel cannot store anything. "
+		if full.Freed {
+			text += "It has just freed the small reserve that it keeps for this, so try the same once more, and then disable or delete what fills the disk. If it does not work, free"
+		} else {
+			text += "Free"
+		}
+		known = &statusError{http.StatusInsufficientStorage, text + " some space over SSH, for example by deleting backups that are older than 7 days: sudo simple-panel backup retention --days 7. That also counts for the remote place from the next backup on, until you set the days back. If this server has taken over the backups of a lost one, it counts for those too, so take a number that is large enough for them. More about that is in docs/backups.md, \"The disk is full\"."}
 	default:
 		// Not the path: that of a setup link is secret.
 		s.Log.Error("request failed", "route", r.Pattern, "error", err)

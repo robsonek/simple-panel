@@ -229,7 +229,7 @@ func TestNothingExpiresWithAClockThatIsWrong(t *testing.T) {
 	if made, _ := night(clock.AddDate(1, 0, 0)); made != 1 {
 		t.Errorf("a year ahead for one run: %d more", made)
 	}
-	if made, place := night(clock.Add(24 * time.Hour)); made != 1 || !strings.Contains(place.ExpiryError, "in the future") || !strings.Contains(place.ExpiryError, "backup retention --days 14") {
+	if made, place := night(clock.Add(24 * time.Hour)); made != 1 || !strings.Contains(place.ExpiryError, "in the future") || !strings.Contains(place.ExpiryError, "backup retention --days N, where") {
 		t.Errorf("after that: %d more, %+v", made, place)
 	}
 	if n := count(repo, "a.test"); n != before+3 {
@@ -511,6 +511,296 @@ func TestRestoreAllWithNothingToDo(t *testing.T) {
 	}
 	if _, err := s.RestoreAll(t.Context(), "", quiet); err == nil || !strings.Contains(err.Error(), "about to be deleted") {
 		t.Errorf("only a deleted site: %v", err)
+	}
+}
+
+// A backup of all sites waits while the last one of a site is made that is about to be deleted.
+// If it came between that and the deletion, the site would count as lost and come back.
+func TestNoBackupBetweenTheLastOneAndTheDeletion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, r, _ := backupServer(t)
+		s.now = time.Now
+		r.now = s.now
+		site := domain(t, "a.test")
+		release, err := s.acquire(t.Context(), siteLock(site))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan error)
+		go func() { ended <- s.RunBackups(t.Context(), quiet) }()
+		time.Sleep(10 * time.Second)
+		repos, err := s.repositories()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.backUpNow(t.Context(), site, api.BackupBeforeDeletion, repos, quiet); err != nil {
+			t.Fatal(err)
+		}
+		release()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+		if repo := r.repos[localAddress]; count(repo, "a.test") != 1 || repo.snapshots[0].Reason != api.BackupBeforeDeletion {
+			t.Errorf("snapshots %+v", repo.snapshots)
+		}
+	})
+}
+
+// The same for a backup of this site alone, such as the one after a restore.
+func TestNoSingleBackupBetweenTheLastOneAndTheDeletion(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, r, _ := backupServer(t)
+		s.now = time.Now
+		r.now = s.now
+		site := domain(t, "a.test")
+		release, err := s.acquire(t.Context(), siteLock(site))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan error)
+		go func() { ended <- s.RunBackup(t.Context(), site, "", quiet) }()
+		time.Sleep(10 * time.Second)
+		repos, err := s.repositories()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.backUpNow(t.Context(), site, api.BackupBeforeDeletion, repos, quiet); err != nil {
+			t.Fatal(err)
+		}
+		release()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+		// Nor one that comes in this very moment.
+		if err := s.RunBackup(t.Context(), site, "", quiet); err != nil {
+			t.Error(err)
+		}
+		if repo := r.repos[localAddress]; count(repo, "a.test") != 1 {
+			t.Errorf("snapshots %+v", repo.snapshots)
+		}
+		// The deletion has failed, so the site needs backups again.
+		time.Sleep(2 * time.Minute)
+		if err := s.RunBackup(t.Context(), site, "", quiet); err != nil || count(r.repos[localAddress], "a.test") != 2 {
+			t.Errorf("later: %v", err)
+		}
+	})
+}
+
+// The backup after a restore has nobody who reads its output.
+func TestABackupThatGetsNoTurnSaysSo(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		site := domain(t, "a.test")
+		release, err := s.acquire(t.Context(), siteLock(site))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		var said []string
+		s.shown[backupUnit("backup", site)] = "ActiveState=active\n"
+		if err := s.RunBackup(t.Context(), site, "", func(line string) { said = append(said, line) }); err == nil {
+			t.Error("no error")
+		}
+		if of := s.backups(t, "a.test").Places[0].Site; of == nil || !strings.Contains(of.Error, "still running") {
+			t.Errorf("the page says %+v", of)
+		}
+		if text := strings.Join(said, "\n"); !strings.Contains(text, "sudo systemctl stop simple-panel-backup-sp_") {
+			t.Errorf("said %s", text)
+		}
+	})
+}
+
+// If restic is ended in the middle, the rest must still be known as that of a deleted site.
+func TestTheBackupOfADeletionExpiresLast(t *testing.T) {
+	s, r, _ := backupServer(t)
+	r.repos[localAddress].snapshots = append(daily(s, "gone.test", 20, 16), madeAt("gone.test", api.BackupBeforeDeletion, s.now().AddDate(0, 0, -15)))
+	last := r.repos[localAddress].snapshots[5].ID
+	s.backUp(t) // after the pause nothing expires
+	s.reset()
+	s.setClock(r, s.now().Add(time.Hour))
+	s.backUp(t)
+	var calls []string
+	for _, line := range s.lines() {
+		if strings.Contains(line, " forget ") {
+			calls = append(calls, line)
+		}
+	}
+	if len(calls) != 2 || strings.Contains(calls[0], last) || !strings.HasSuffix(calls[1], " forget "+last) {
+		t.Errorf("calls %q", calls)
+	}
+}
+
+// The user of a database can take his password away, or have one of an old kind.
+func TestAStrangePasswordKeepsNoSiteFromItsBackups(t *testing.T) {
+	for _, hash := range []string{"", "5d2e19393cc5ef67"} {
+		s, r, m := backupServer(t)
+		m.users["shop"] = hash
+		s.backUp(t)
+		if n := count(r.repos[localAddress], "a.test"); n != 1 {
+			t.Fatalf("%q: %d backups", hash, n)
+		}
+		s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test")})
+		if got := m.users["shop"]; !passwordHashSQL.MatchString(got) {
+			t.Errorf("%q: afterwards %q", hash, got)
+		}
+	}
+	// That there is no user is something else.
+	s, _, m := backupServer(t)
+	delete(m.users, "shop")
+	if err := s.RunBackups(t.Context(), quiet); err == nil {
+		t.Error("no error without the user")
+	}
+}
+
+// The new server cannot know what the lost one was told.
+func TestTheBackupsOfAnotherServerWaitForTheNumberOfDays(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := "s3:https://s3.example/bucket/server1"
+	panel := madeAt(panelHost, "", s.now().AddDate(0, 0, -1))
+	panel.tags = []string{serverTag + "another"}
+	r.repos[remote] = &fakeRepo{password: "old key", snapshots: append(daily(s, "shop.test", 60, 1), panel)}
+	result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet)
+	if err != nil || !strings.Contains(result.Elsewhere, "Nothing is deleted until you say so") {
+		t.Fatalf("%+v, %v", result, err)
+	}
+	for range 2 {
+		s.backUp(t)
+		s.setClock(r, s.now().AddDate(0, 0, 1))
+	}
+	if n := count(r.repos[remote], "shop.test"); n != 60 {
+		t.Errorf("%d of 60 are left", n)
+	}
+	if of := s.backups(t, "").Places; !strings.Contains(of[1].ExpiryError, "backup retention --days N") || !of[1].AsksRetention || of[0].ExpiryError != "" {
+		t.Errorf("places %+v", of)
+	}
+	// One with a time in the future, or a clock that is wrong, changes nothing about that: the answer
+	// to it would set the number as well.
+	future := madeAt("shop.test", "f0", s.now().AddDate(0, 0, 9))
+	r.repos[remote].snapshots = append(r.repos[remote].snapshots, future)
+	s.synchronized = "no"
+	s.backUp(t)
+	if of := s.backups(t, "").Places[1]; of.ExpiryError != noRetention {
+		t.Errorf("with one from the future: %+v", of)
+	}
+	s.synchronized = "yes"
+	if err := s.SetRetention(t.Context(), 30, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if of := s.backups(t, "").Places[1]; of.AsksRetention || of.ExpiryError != "" {
+		t.Errorf("with the number, before the next night: %+v", of)
+	}
+	s.backUp(t)
+	if n := count(r.repos[remote], "shop.test"); n < 30 || n > 33 {
+		t.Errorf("%d are left of 30 days", n)
+	}
+}
+
+// The provider has given a server another machine ID, so it takes its own backups for those of another
+// one. Nothing notes that but the last run, whose reason must not get lost.
+func TestAServerWithAnotherIDSaysThatItWaits(t *testing.T) {
+	s, r, _ := backupServer(t)
+	s.remote(t)
+	s.backUp(t)
+	s.write("/etc/machine-id", "fedcba9876543210fedcba9876543210\n")
+	s.setClock(r, s.now().AddDate(0, 0, 1))
+	s.backUp(t)
+	places := func(asks bool) {
+		t.Helper()
+		for _, of := range s.backups(t, "").Places {
+			if of.AsksRetention != asks || (of.ExpiryError == noRetention) != asks {
+				t.Errorf("%s: asks %v, %q", of.Name, of.AsksRetention, of.ExpiryError)
+			}
+		}
+	}
+	places(true)
+	if err := s.SetRetention(t.Context(), 14, quiet); err != nil {
+		t.Fatal(err)
+	}
+	places(false)
+}
+
+// It counts how the place came to this server, also if nothing in the backups tells of another one.
+func TestBackupsThatWereThereBefore(t *testing.T) {
+	const remote = "s3:https://s3.example/bucket/server1"
+	connect := func(s *server, config RemoteConfig) string {
+		t.Helper()
+		result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: config, RecoveryKey: "old key"}, quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Elsewhere
+	}
+	nights := func(s *server, r *fakeRestic) {
+		t.Helper()
+		for range 2 {
+			s.backUp(t)
+			s.setClock(r, s.now().AddDate(0, 0, 1))
+		}
+	}
+
+	// Its panel was never saved.
+	s, r, _ := backupServer(t)
+	r.repos[remote] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 60, 1)}
+	if text := connect(s, s3Config()); !strings.Contains(text, "Nothing is deleted until you say so") {
+		t.Errorf("setup says %q", text)
+	}
+	if of := s.backups(t, "").Places[1]; !of.AsksRetention || of.ExpiryError == "" {
+		t.Errorf("before the first night: %+v", of)
+	}
+	connect(s, s3Config()) // to correct something
+	nights(s, r)
+	if n := count(r.repos[remote], "shop.test"); n != 60 {
+		t.Errorf("%d of 60 are left", n)
+	}
+	config := s3Config()
+	config.AppendOnly = true
+	if text := connect(s, config); text != "" {
+		t.Errorf("append-only: %q", text)
+	}
+
+	// This server has a number already, for example because of a full disk.
+	s, r, _ = backupServer(t)
+	if err := s.SetRetention(t.Context(), 7, quiet); err != nil {
+		t.Fatal(err)
+	}
+	r.repos[remote] = &fakeRepo{password: "old key", snapshots: daily(s, "shop.test", 60, 1)}
+	if text := connect(s, s3Config()); !strings.Contains(text, "keeps backups for 7 days, which counts for them as well") {
+		t.Errorf("with a number: %q", text)
+	}
+
+	// The directory of an old disk, with the same machine ID and the old key.
+	s, r, _ = backupServer(t)
+	s.backUp(t)
+	old := r.repos[localAddress]
+	r.repos[localAddress] = &fakeRepo{password: old.password, snapshots: append(daily(s, "shop.test", 60, 1), old.snapshots...)}
+	made, err := s.SetUpBackups(t.Context(), quiet)
+	if err != nil || !strings.Contains(made.Elsewhere, "Nothing is deleted") || made.Kept != "until you say for how long" {
+		t.Fatalf("%+v, %v", made, err)
+	}
+	nights(s, r)
+	if n := count(r.repos[localAddress], "shop.test"); n != 60 {
+		t.Errorf("old disk: %d of 60 are left", n)
+	}
+}
+
+// A new password that nobody knows must not be passed off as the previous one.
+func TestAStrangePasswordIsNotPutBack(t *testing.T) {
+	s, _, m := changedShopWithBackups(t)
+	m.users["shop"] = ""
+	s.failOnce = true
+	s.fail["restart sp-fpm-"] = "broken"
+	err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet)
+	if err == nil || !strings.Contains(err.Error(), "the database user shop had a password of an unusual kind") || !strings.Contains(err.Error(), "New password") {
+		t.Errorf("error %v", err)
+	}
+	// One that could be put back is.
+	s, _, m = changedShopWithBackups(t)
+	m.users["shop"] = nativeHash("another")
+	s.failOnce = true
+	s.fail["restart sp-fpm-"] = "broken"
+	err = s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet)
+	if err == nil || strings.Contains(err.Error(), "unusual") || m.users["shop"] != nativeHash("another") {
+		t.Errorf("%v, password %q", err, m.users["shop"])
 	}
 }
 

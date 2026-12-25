@@ -459,6 +459,64 @@ func TestUpdatesMode(t *testing.T) {
 	unchanged("before the end of the setup")
 }
 
+// Whoever has heard of a new version does not want to wait for hours.
+func TestLookingForUpdatesNow(t *testing.T) {
+	s := newUpdates(t)
+	var said []string
+	look := func() error {
+		said = nil
+		_, err := s.lookForUpdates(t.Context(), struct{}{}, func(line string) { said = append(said, line) })
+		return err
+	}
+	if err := look(); err != nil || s.refreshed != 1 || !slices.Contains(said, "3 packages can be installed, see the page Server") {
+		t.Errorf("%v, %d, %q", err, s.refreshed, said)
+	}
+	if list := s.list(); list.Tried.IsZero() || !list.Refreshed.Equal(list.Tried) || len(s.upgraded) > 0 {
+		t.Errorf("%+v, installed %v", list, s.upgraded)
+	}
+	s.problems = []apt.Problem{{Source: "nginx", Message: "no answer"}}
+	wantError(t, look(), rpc.CodeFailed, "the repository nginx cannot be read or verified: no answer")
+	if list := s.list(); len(list.Problems) != 1 {
+		t.Errorf("%+v", list.Problems)
+	}
+	s.problems = nil
+	refresh := s.packages.refresh
+	s.packages.refresh = func(context.Context, sysrun.Runner, []apt.Repo) ([]apt.Problem, error) { return nil, apt.ErrLocked }
+	wantError(t, look(), rpc.CodeConflict, "another program is reading the lists")
+	s.packages.refresh = refresh
+
+	for range maxLooks - 3 {
+		if err := look(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := s.refreshed
+	wantError(t, look(), rpc.CodeConflict, "updates were looked for from the panel 10 times within the last hour")
+	if s.refreshed != before {
+		t.Error("the lists were read in spite of the limit")
+	}
+	s.write(SetupPath, `{}`)
+	wantError(t, look(), rpc.CodeConflict, "setup")
+}
+
+func TestTheFirstLookForUpdatesComesSoon(t *testing.T) {
+	s := newUpdates(t)
+	if list := s.list(); !list.Soon {
+		t.Error("a new server is said to have missed something")
+	}
+	s.launched = time.Now().Add(-2 * time.Hour)
+	if list := s.list(); list.Soon {
+		t.Error("it is still about to look after two hours")
+	}
+	s.launched = time.Now()
+	if err := s.tendUpdates(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if list := s.list(); list.Soon || list.Tried.IsZero() {
+		t.Errorf("after the first look: %+v", list)
+	}
+}
+
 func TestKeepUpdates(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newUpdates(t)
@@ -892,6 +950,7 @@ func TestAChangedFileOfAptCounts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	time.Sleep(1100 * time.Millisecond) // see sshd.Changed, which knows only seconds
 	s.list()
 	for i, path := range files {
 		dir := filepath.Dir(s.at(path))
@@ -899,7 +958,6 @@ func TestAChangedFileOfAptCounts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(1100 * time.Millisecond) // see sshd.Changed, which knows only seconds
 		s.write(path, "two")
 		if err := os.Chtimes(s.at(path), at, at); err != nil {
 			t.Fatal(err)

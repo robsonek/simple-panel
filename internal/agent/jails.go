@@ -129,14 +129,31 @@ func (a *Agent) renewJails(ctx context.Context, p rpc.Progress) error {
 			return err
 		})
 	}
-	p("Writing the rules of fail2ban")
-	return c.commit(func() error {
+	test := func(ctx context.Context) error {
 		if err := a.testCommand(ctx, fail2banClient, "--test"); err != nil {
 			return fmt.Errorf("fail2ban refuses the rules: %w", withStderr(err))
 		}
+		return nil
+	}
+	p("Writing the rules of fail2ban")
+	restarted := false
+	return c.commit(func() error {
+		if err := test(ctx); err != nil {
+			return err
+		}
+		restarted = true
 		return restart(ctx)
 	}, func() error { return nil }, func(ctx context.Context, restore func() error) error {
-		return errors.Join(restore(), restart(ctx))
+		err := restore()
+		if !restarted {
+			return err // it reads its files only when it starts
+		}
+		if now, unknown := a.unitState(ctx, fail2banService); unknown != nil || !now.stopped() {
+			if refused := test(ctx); refused != nil {
+				return errors.Join(err, refused)
+			}
+		}
+		return errors.Join(err, restart(ctx))
 	})
 }
 

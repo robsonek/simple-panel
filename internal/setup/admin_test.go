@@ -261,6 +261,8 @@ func TestKeyThatSSHWouldNotRead(t *testing.T) {
 		"for the administrator": {"Match User admin\nAuthorizedKeysFile /etc/ssh/keys/%u\n", "reads /etc/ssh/keys/%u"},
 		"for somebody else":     {"Match User bob\nAuthorizedKeysFile /etc/ssh/keys/%u\n", ""},
 		"no keys at all":        {"PubkeyAuthentication no\n", "accepts no keys"},
+		"refused":               {"Match User admin\nRefuseConnection yes\n", `refuses the connection (` + file + ` has the line "RefuseConnection yes" below "Match User admin")`},
+		"refused elsewhere":     {"Match Address 127.0.0.0/8\nRefuseConnection yes\n", "some"},
 		"a key and a password":  {"AuthenticationMethods publickey,password\n", "wants more than a key"},
 		"overridden for him":    {"AuthorizedKeysFile none\nMatch User admin\nAuthorizedKeysFile .ssh/authorized_keys\n", ""},
 		"the line that counts":  {"AuthorizedKeysFile .ssh/other\nMatch User admin\nAuthorizedKeysFile none\n", `none (` + file + ` has the line "AuthorizedKeysFile none" below "Match User admin")`},
