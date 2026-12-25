@@ -170,46 +170,68 @@ func (a *Agent) heldBack(ctx context.Context, name string, err error) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	out, askErr := a.runSQL(ctx, dbSetLockWait, "XA RECOVER")
-	ends, parseErr := rollbacks(out)
-	switch askErr = errors.Join(askErr, parseErr); {
+	ends, unread := rollbacks(out)
+	count := len(ends) + unread
+	switch {
 	case askErr != nil:
 		slog.Error("MariaDB does not tell which transactions were prepared", "error", askErr)
 		text += ", maybe a transaction that was prepared and left"
-	case len(ends) == 0:
+	case count == 0:
 		text += ", which is no transaction that was prepared. Try again"
 	default:
-		text += fmt.Sprintf(", most likely a transaction that was prepared and left, as somebody can do who has broken into a site. MariaDB has %d of them, and does not say to which site they belong; usual applications have none. ", len(ends))
+		text += fmt.Sprintf(", most likely a transaction that was prepared and left, as somebody can do who has broken into a site. MariaDB has %d of them, and does not say to which site they belong; usual applications have none. ", count)
+		if unread > 0 {
+			text += fmt.Sprintf("The panel cannot read the ID of %d, so no command here ends that. ", unread)
+		}
+		if len(ends) == 0 {
+			break
+		}
 		if len(ends) > most {
 			text += fmt.Sprintf("To end the first %d, run this on the server, and then the same again as long as there are more", most)
 		} else {
-			text += "To end all, run on the server"
+			text += "To end the transactions, run on the server"
 		}
 		text += ": sudo mariadb -e \"" + strings.Join(ends[:min(most, len(ends))], "; ") + "\". Then try again"
 	}
-	return fmt.Errorf("%s: %w", text, err)
+	return fmt.Errorf("%s: %w", strings.TrimSuffix(text, ". "), err)
 }
 
-// rollbacks returns a statement for each line of XA RECOVER that ends the transaction. Its ID has
-// two parts, of any bytes, which the client prints next to each other.
-func rollbacks(recovered string) (statements []string, err error) {
+// maxXAFormat is the highest number that MariaDB takes for the format of the ID of a transaction, and
+// 0 the lowest.
+const maxXAFormat = 1<<31 - 1
+
+// rollbacks returns a statement for each line of XA RECOVER that ends the transaction, and how many
+// lines it could not read. An ID has two parts, of any bytes, which the client prints next to each
+// other.
+func rollbacks(recovered string) (statements []string, unread int) {
 	for line := range strings.Lines(recovered) {
-		fields := strings.SplitN(strings.TrimSuffix(line, "\n"), "\t", 4)
-		if len(fields) != 4 {
-			return nil, errors.New("XA RECOVER has another answer than expected")
+		if statement, ok := rollback(strings.TrimSuffix(line, "\n")); ok {
+			statements = append(statements, statement)
+		} else {
+			unread++
 		}
-		var numbers [3]uint64 // the format, and the lengths of the parts
-		for i := range numbers {
-			if numbers[i], err = strconv.ParseUint(fields[i], 10, 32); err != nil {
-				return nil, errors.New("XA RECOVER has another answer than expected")
-			}
-		}
-		id := strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\t`, "\t", `\0`, "\x00").Replace(fields[3]) // as with --batch
-		if first := numbers[1]; first > 64 || uint64(len(id)) != first+numbers[2] {
-			return nil, errors.New("XA RECOVER has another answer than expected")
-		}
-		statements = append(statements, fmt.Sprintf("XA ROLLBACK X'%x',X'%x',%d", id[:numbers[1]], id[numbers[1]:], numbers[0]))
 	}
-	return statements, nil
+	return statements, unread
+}
+
+func rollback(line string) (statement string, ok bool) {
+	fields := strings.SplitN(line, "\t", 4)
+	if len(fields) != 4 {
+		return "", false
+	}
+	var numbers [3]int64 // the format, and the lengths of the parts
+	for i := range numbers {
+		n, err := strconv.ParseInt(fields[i], 10, 64)
+		if err != nil || n < 0 || n > maxXAFormat {
+			return "", false
+		}
+		numbers[i] = n
+	}
+	id := strings.NewReplacer(`\\`, `\`, `\n`, "\n", `\t`, "\t", `\0`, "\x00").Replace(fields[3]) // as with --batch
+	if first := numbers[1]; first > 64 || int64(len(id)) != first+numbers[2] {
+		return "", false
+	}
+	return fmt.Sprintf("XA ROLLBACK X'%x',X'%x',%d", id[:numbers[1]], id[numbers[1]:], numbers[0]), true
 }
 
 var sqlErrorCode = regexp.MustCompile(`ERROR \d+ \(\w+\)`)

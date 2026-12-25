@@ -397,6 +397,18 @@ func TestATransactionThatWasLeftIsNamed(t *testing.T) {
 	if wantCode(t, "many", err, rpc.CodeFailed, "MariaDB has 9 of them"); strings.Count(err.Error(), "XA ROLLBACK") != 3 {
 		t.Errorf("many: %v", err)
 	}
+	// One that the panel cannot read hides none of the others, and is not in the command, which would end
+	// there: MariaDB takes no number for the format beyond these.
+	m.prepared = "4294967296\t1\t0\tx\n-1\t1\t0\tx\n2147483647\t1\t0\ty\n2147483648\t1\t0\tx\n"
+	_, err = s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
+	wantCode(t, "unusual numbers", err, rpc.CodeFailed, `sudo mariadb -e "XA ROLLBACK X'79',X'',2147483647"`)
+	wantCode(t, "unusual numbers", err, rpc.CodeFailed, "MariaDB has 4 of them")
+	wantCode(t, "unusual numbers", err, rpc.CodeFailed, "The panel cannot read the ID of 3")
+	m.prepared = "-1\t1\t0\tx\n"
+	_, err = s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
+	if wantCode(t, "only an unusual one", err, rpc.CodeFailed, "The panel cannot read the ID of 1"); strings.Contains(err.Error(), "sudo") {
+		t.Errorf("only an unusual one: %v", err)
+	}
 	for _, answer := range []string{"", "1\t9\t0\t$(id)\n", "$(id)\n"} { // none, and what makes no sense
 		m.prepared = answer
 		_, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
