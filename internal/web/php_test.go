@@ -567,10 +567,15 @@ func TestSitesThatHaveNotStartedAgain(t *testing.T) {
 	p.finish(store.JobInterrupted, "")
 	job, _ := lastJobOf(t, p)
 	wantText(t, "interrupted", p.get(fmt.Sprintf("/jobs/%d", job.ID)), "Check the result", "Some sites may not have been restarted", "the page PHP names them")
-	p.post("/php/install", "php", "8.3")
-	p.finish(store.JobInterrupted, "")
-	job, _ = lastJobOf(t, p)
-	if res := p.get(fmt.Sprintf("/jobs/%d", job.ID)); strings.Contains(res.text(), "may not have been restarted") {
-		t.Errorf("another job: %s", res.text())
+	for _, start := range []func(){
+		func() { p.post("/php/install", "php", "8.3") },
+		func() { p.confirm(p.post("/php/extensions/remove", "php", "8.6", "extension", "soap")) },
+	} {
+		start()
+		p.finish(store.JobInterrupted, "")
+		job, _ = lastJobOf(t, p)
+		if res := p.get(fmt.Sprintf("/jobs/%d", job.ID)); !strings.Contains(res.text(), "Check the result") || strings.Contains(res.text(), "may not have been restarted") {
+			t.Errorf("%s: %s", job.Title, res.text())
+		}
 	}
 }

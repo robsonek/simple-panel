@@ -41,10 +41,9 @@ func (v jobView) Active() bool {
 	return v.Status == store.JobQueued || v.Status == store.JobRunning
 }
 
-// Extension reports whether the job was about an extension of PHP, after which sites are restarted.
-func (v jobView) Extension() bool {
-	return v.Op == api.OpPHPExtensionAdd || v.Op == api.OpPHPExtensionRemove
-}
+// AddsExtension reports whether the job was to add an extension of PHP, after which it restarts the
+// sites. After a removal the hook of apt does that as well, because a file that they use is gone.
+func (v jobView) AddsExtension() bool { return v.Op == api.OpPHPExtensionAdd }
 
 // resultPage is the page that shows what became of a job. It is empty if there is none.
 type resultPage struct{ Path, Label string }
