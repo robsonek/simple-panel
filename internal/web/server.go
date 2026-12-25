@@ -34,6 +34,10 @@ type Deps struct {
 
 	// Version of the program. Nobody sees it before the sign-in.
 	Version string
+
+	// Now is what the pages take for the present, for example to warn of a certificate that ends
+	// soon. It is time.Now if it is nil: only the demo on the site of the documentation stands still.
+	Now func() time.Time
 }
 
 // New returns the handler of the whole panel.
@@ -79,6 +83,9 @@ func newServer(d Deps) *server {
 		now:             time.Now,
 		static:          loadStatic(),
 		mux:             http.NewServeMux(),
+	}
+	if d.Now != nil {
+		s.now = d.Now
 	}
 	s.refusals = &refusals{period: refusalPeriod, write: s.writeAudit}
 	s.pages = loadPages(s.static)
