@@ -696,6 +696,8 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /server/reboot":                     always,
 		"POST /server/files/repair":               always,
 		"POST /server/email":                      never, // nobody gets access by the address
+		"POST /server/advice/hide":                never, // it stays on the page, below the others
+		"POST /server/advice/show":                never,
 		"POST /php/install":                       never, // from the repositories of the server
 		"POST /php/remove":                        always,
 		"POST /php/extensions/add":                always, // every site of the version gets it, and is restarted

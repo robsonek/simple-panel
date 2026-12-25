@@ -55,6 +55,15 @@ exec /usr/bin/shasum "$@"
 [ "$1" != -xzf ] || exit 0
 exec /usr/bin/tar "$@"
 `
+
+	// fakeGit has the clone of a release bring the script that makes its package.
+	fakeGit = `#!/bin/sh
+echo "git $*" >>"$FAKE_DIR/calls"
+[ "$1" != clone ] || {
+	for work in "$@"; do :; done
+	mkdir -p "$work/scripts" && cp "$FAKE_DIR/repo/scripts/build-deb.sh" "$work/scripts/"
+}
+`
 )
 
 // runScript runs a copy of run.sh with a fake limactl, a fake compiler and packages
@@ -91,6 +100,7 @@ func runScript(t *testing.T, jobs, run string, undeletable bool) (out string, st
 	write("bin/shasum", fakeShasum)
 	write("bin/curl", fakeCurl)
 	write("bin/tar", fakeTar)
+	write("bin/git", fakeGit)
 	write("bin/gpg", fakeGPG)
 	write("bin/gpgconf", fakeGPG)
 	write("repo/scripts/build-deb.sh", fakeBuildDeb)
@@ -153,6 +163,22 @@ func TestRunScriptBuildsPackagesForThoseWhoNeedThem(t *testing.T) {
 		}
 		if got := strings.Contains(calls, "simple-panel_old.deb") && strings.Contains(calls, "simple-panel_new.deb"); got != want {
 			t.Errorf("%s: packages were built = %v, want %v", pattern, got, want)
+		}
+	}
+}
+
+func TestRunScriptBuildsTheReleaseForThoseWhoNeedIt(t *testing.T) {
+	for pattern, want := range map[string]bool{
+		"^TestUpgradeFrom.*$":      true,
+		"TestPackageUpgrade":       false,
+		"TestSmokeIsCleanDebian13": false,
+	} {
+		out, status, calls := runScript(t, "1", pattern, false)
+		if status != 0 {
+			t.Fatalf("%s: status %d, output:\n%s", pattern, status, out)
+		}
+		if got := strings.Contains(calls, "checkout --quiet --detach v0.") && strings.Contains(calls, "/simple-panel_released.deb "); got != want {
+			t.Errorf("%s: the release was built = %v, want %v:\n%s", pattern, got, want, calls)
 		}
 	}
 }

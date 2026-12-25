@@ -20,6 +20,21 @@ deb-systemd-helper purge simple-panel-agent.socket simple-panel.socket \
 	simple-panel-backup.timer \
 	simple-panel-agent.service simple-panel.service >/dev/null || true
 rm -rf /var/lib/simple-panel/panel /etc/systemd/system/simple-panel-backup.timer.d
+# This line names a command that is gone now. sed keeps the rest of the file, its mode and its
+# owner, but would put a copy in the place of a link.
+hosts=/etc/hosts
+reports=
+line='^[[:space:]]*0\.0\.0\.0[[:space:]]+telemetry\.sury\.org[[:space:]]*#[[:space:]]*simple-panel:'
+if [ -f "$hosts" ] && LC_ALL=C grep -Eiqs "$line" "$hosts"; then
+	if [ ! -L "$hosts" ] && [ "$(stat -c %h "$hosts")" = 1 ] &&
+		LC_ALL=C sed -i -E "/$line/Id" "$hosts" 2>/dev/null; then
+		reports=", and the line for telemetry.sury.org
+in $hosts, so PHP reports its version to the author of its packages
+from its next start on"
+	else
+		echo "simple-panel: warning: $hosts was left as it is; the line for telemetry.sury.org keeps PHP from reporting its version, remove it yourself if you do not want that" >&2
+	fi
+fi
 # userdel refuses while a process of the user runs. The purge goes on.
 user=", and the system user simple-panel"
 if getent passwd simple-panel >/dev/null && ! userdel simple-panel; then
@@ -30,14 +45,16 @@ elif getent group simple-panel >/dev/null && ! groupdel simple-panel; then
 	echo "simple-panel: warning: the group simple-panel was not deleted" >&2
 fi
 cat <<MSG
-Deleted: the database of the panel, with its accounts and settings$user.
-Kept: the files of the sites in /var/www, their nginx and PHP-FPM configuration
-and certificates in /etc/simple-panel and /etc/systemd/system, their SSH keys in
-/etc/ssh/authorized_keys.d, their logs in /var/log/simple-panel and the record of
-their users in /var/lib/simple-panel, and the backups in /var/backups/simple-panel
-with their recovery key in /etc/simple-panel/backup.
+Deleted: the database of the panel, with its accounts and settings$user$reports.
+Kept: the files of the sites in /var/www, their nginx and PHP-FPM configuration,
+their sockets for site-reload and their certificates in /etc/simple-panel and
+/etc/systemd/system, their SSH keys in /etc/ssh/authorized_keys.d, their logs in
+/var/log/simple-panel and the record of their users in /var/lib/simple-panel,
+and the backups in /var/backups/simple-panel with their recovery key in
+/etc/simple-panel/backup.
 The sites, their cron jobs and their SSH access keep working, but no results of
-jobs are recorded, and nothing is backed up any more.
+jobs are recorded, site-reload only says what root has to run instead, and
+nothing is backed up any more.
 After the next start of the system one protection is weaker: once any package
 reloads systemd, code of a site can listen on ports of this server above 1023
 that nothing else uses. The firewall still closes them.

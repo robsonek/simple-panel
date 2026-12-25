@@ -106,4 +106,5 @@ At Cloudflare, choose "Full (strict)" for SSL/TLS. With "Flexible", visitors onl
 - **503.** The site is disabled, or it gets too many requests at the same moment.
 - **The browser warns about the certificate.** See [If no certificate comes](certificates.md#if-no-certificate-comes).
 - **An upload is too large.** The limit is on the tab **PHP**.
+- **It has become slow after many deployments.** Each one has to end with `site-reload`, see [Deployments](deployment.md#why-site-reload-comes-last).
 - **It has worked before.** Go back to a backup, see [One site is broken](recovery.md#one-site-is-broken).

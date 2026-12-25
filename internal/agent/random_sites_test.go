@@ -58,6 +58,13 @@ type siteModel struct {
 	hand  map[string]string // what somebody has changed by hand, by path
 }
 
+// theReports is the place in a model for what root has decided about the reports of PHP. That belongs to
+// no site, but is part of what a step changes. Its index is "allowed" or "blocked".
+const theReports = "the reports of PHP"
+
+// cloudHosts is what a cloud writes into hostsPath, which knows nothing of the panel.
+const cloudHosts = "127.0.0.1 localhost\n10.0.0.5 db.internal"
+
 func showCron(jobs []api.CronJob) string {
 	var b strings.Builder
 	for _, job := range slices.SortedFunc(slices.Values(jobs), func(a, b api.CronJob) int { return int(a.ID - b.ID) }) {
@@ -206,6 +213,7 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 				wrong("%s: systemd still calls %s failed, which was only stopped", name, unit)
 			}
 		}
+		found = append(found, w.phpProblems(name, site)...)
 		dbs, err := w.s.loadDatabases()
 		if err != nil {
 			wrong("%v", err)
@@ -240,6 +248,15 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 			wrong("the user %s of MariaDB belongs to nobody", user)
 		}
 	}
+	if decided := sites[theReports]; decided != nil {
+		hosts, allowed := string(readOrNothing(w.s, hostsPath)), decided.index == "allowed"
+		if want := map[bool]string{true: cloudHosts, false: telemetryLine + "\n" + cloudHosts}[allowed]; hosts != want {
+			wrong("the reports of PHP are %s, and %s is %q", decided.index, hostsPath, hosts)
+		}
+		if recorded, err := w.s.exists(telemetryAllowed); err != nil || recorded != allowed {
+			wrong("the reports of PHP are %s, and the record of that is there: %v, %v", decided.index, recorded, err)
+		}
+	}
 	dirs := []string{filesParent, restoreDir}
 	if strings.HasSuffix(w.log[len(w.log)-1], "back-up") { // it removes what an earlier one has left
 		dirs = append(dirs, stagingDir)
@@ -251,6 +268,76 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 		}
 	}
 	return found
+}
+
+func readOrNothing(s *server, path string) []byte {
+	data, _ := os.ReadFile(s.at(path)) // the caller compares it
+	return data
+}
+
+// phpProblems says what is wrong with the PHP of a site and with the socket at which the site has it
+// reloaded.
+func (w *walk) phpProblems(name string, site *siteModel) (found []string) {
+	user := site.spec.User.String()
+	service, socket := fpmUnit(user)+".service", reloadUnit(user)+".socket"
+	err := w.s.mayReload(user)
+	if !runsPHP(site.spec) {
+		if err == nil || w.s.running[service] || w.s.running[socket] || w.s.enabled[socket] {
+			found = append(found, fmt.Sprintf("%s has no PHP that runs, but can reload it (%v), %s runs: %v, %s runs: %v", name, err, service, w.s.running[service], socket, w.s.running[socket]))
+		}
+		return found
+	}
+	if err != nil {
+		found = append(found, fmt.Sprintf("%s cannot reload its PHP: %v", name, err))
+	}
+	// Somebody who changes the pool by hand does not have PHP read it.
+	if pool := string(readOrNothing(w.s, poolPath(user))); site.hand[poolPath(user)] == "" && w.s.loaded[service] != pool {
+		found = append(found, fmt.Sprintf("the PHP of %s has not read its present pool:\n%s\nbut\n%s", name, pool, w.s.loaded[service]))
+	}
+	return found
+}
+
+// mayReload does what systemd does when the user of a site connects to his socket, up to the reload. It
+// goes by the unit that is on the server.
+func (s *server) mayReload(user string) error {
+	if !s.running[reloadUnit(user)+".socket"] {
+		return errors.New("nobody listens at the socket")
+	}
+	unit, err := os.ReadFile(s.at(reloadServicePath(user)))
+	if err != nil {
+		return err
+	}
+	checks := 0
+	for line := range strings.Lines(string(unit)) {
+		condition, ok := strings.CutPrefix(strings.TrimSpace(line), "ExecCondition=")
+		if !ok {
+			continue
+		}
+		checks++
+		words := strings.Fields(condition)
+		last := words[len(words)-1]
+		there, err := s.exists(last)
+		switch {
+		case strings.Contains(condition, "systemctl is-active "):
+			if !s.running[last] {
+				return errors.New(last + " does not run")
+			}
+		case strings.Contains(condition, "/test ! -e "):
+			if err != nil || there {
+				return fmt.Errorf("the site is being changed: %v", err)
+			}
+		case strings.Contains(condition, " --test --fpm-config "):
+			if err != nil || !there {
+				return fmt.Errorf("there is no %s: %v", last, err)
+			}
+		default:
+			return errors.New("the test does not know the condition " + condition)
+		}
+	}
+	if checks != 3 || !strings.Contains(string(unit), " reload "+fpmUnit(user)+".service\n") {
+		return fmt.Errorf("the service does something else:\n%s", unit)
+	}
+	return nil
 }
 
 // runsOf returns the units of all runs that a job can have.
@@ -377,12 +464,30 @@ func (w *walk) pick() step {
 	}
 	db := walkDBs[w.rnd.IntN(len(walkDBs))]
 	nothing := func(map[string]*siteModel) {}
-	kinds := 22
+	kinds := 24
 	if w.byHand {
-		kinds = 28
+		kinds = 30
 	}
 	switch k := w.rnd.IntN(kinds); {
-	case k >= 25:
+	case k == 22:
+		// The site has its PHP reloaded, at any moment.
+		s, user := w.s, ident.DeriveSiteUser(d).String()
+		return step{"site-reload", name, func() error {
+			if err := s.mayReload(user); err != nil {
+				return err
+			}
+			s.readPool(fpmUnit(user) + ".service")
+			return nil
+		}, nothing, false}
+	case k == 23:
+		decision, do := "allowed", w.s.AllowTelemetry
+		if w.rnd.IntN(2) == 0 {
+			decision, do = "blocked", w.s.BlockTelemetry
+		}
+		return step{"telemetry " + decision, "everything", func() error { return do(ctx, quiet) }, func(sites map[string]*siteModel) {
+			sites[theReports] = &siteModel{index: decision}
+		}, false}
+	case k >= 27:
 		// Somebody changes a file of the panel by hand.
 		paths := w.filesOf(name)
 		if len(paths) == 0 {
@@ -398,7 +503,7 @@ func (w *walk) pick() step {
 			}
 			sites[name].hand[path] = content
 		}, false}
-	case k >= 22:
+	case k >= 24:
 		// The package is upgraded: these files are of the version before.
 		var old []string
 		for _, one := range walkSites {
@@ -409,7 +514,12 @@ func (w *walk) pick() step {
 			}
 		}
 		want := map[string]string{}
+		cloud := w.rnd.IntN(2) == 0
 		return step{fmt.Sprintf("upgrade %d files", len(old)), "everything", func() error {
+			if cloud { // the server was started again
+				w.s.write(hostsPath, cloudHosts)
+			}
+			w.s.FollowTelemetry(ctx)
 			for _, path := range old {
 				if data := w.s.read(path); !strings.HasSuffix(data, "# earlier\n") && (want[path] == "" || want[path] == data) {
 					want[path] = data
@@ -628,6 +738,13 @@ func (w *walk) equip() {
 		}
 		return res, nil
 	}
+}
+
+// setUpReports does what the setup does about the reports of PHP.
+func (w *walk) setUpReports() {
+	w.s.write(hostsPath, cloudHosts)
+	SetUpTelemetry(w.t.Context(), w.s.root, w.s.owner, true, quiet)
+	w.sites[theReports] = &siteModel{index: "blocked"}
 }
 
 func (w *walk) install() {
@@ -967,6 +1084,7 @@ func TestRandomSites(t *testing.T) {
 			all := seed%4 == 1
 			w.byHand, w.fails, w.mixes = all || seed%4 == 2, all || seed%4 == 3, all || seed%4 == 0
 			w.sites["a.test"] = &siteModel{spec: phpSite(t, "a.test"), index: "one", dbs: map[string]dbModel{"shop": {orders: "one", hash: m.users["shop"], proc: true}}}
+			w.setUpReports()
 			w.say("the beginning")
 			if w.byHand {
 				w.install()
@@ -1052,6 +1170,7 @@ func (w *walk) lose() {
 	w.r.n = number + 1000
 	w.now = w.now.Add(30 * time.Hour)
 	w.s.setClock(w.r, w.now)
+	w.setUpReports()
 	repos := cloneRepos(map[string]*fakeRepo{remoteAddress: old})
 	w.r.repos[remoteAddress] = repos[remoteAddress]
 	if _, err := w.s.SetUpRemote(w.t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: old.password}, quiet); err != nil {
@@ -1082,9 +1201,10 @@ func (w *walk) lose() {
 		}
 	}
 	w.sites = want
+	w.sites[theReports] = &siteModel{index: "blocked"} // whatever it was before
 	w.look()
-	w.lost[fmt.Sprintf("%d sites, error %v", len(want), err != nil)]++
-	if len(want) == 0 {
+	w.lost[fmt.Sprintf("%d sites, error %v", len(want)-1, err != nil)]++
+	if len(want) == 1 {
 		return
 	}
 	// And the first night there, which must not take the backups of before.

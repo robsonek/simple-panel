@@ -118,3 +118,21 @@ func TestUsageNamesEveryCommandForBackups(t *testing.T) {
 		}
 	}
 }
+
+func TestTelemetryCommandKnowsItsArguments(t *testing.T) {
+	for _, args := range [][]string{{"on"}, {"allow", "now"}, {"--help"}, {""}} {
+		var stderr bytes.Buffer
+		if code := run(append([]string{"telemetry"}, args...), nil, io.Discard, &stderr); code != 2 || !strings.Contains(stderr.String(), "telemetry allow") {
+			t.Errorf("%q: %d %s", args, code, stderr.String())
+		}
+	}
+	if os.Geteuid() == 0 {
+		return // it would change this computer
+	}
+	for _, args := range [][]string{nil, {"allow"}, {"block"}} {
+		var stderr bytes.Buffer
+		if code := run(append([]string{"telemetry"}, args...), nil, io.Discard, &stderr); code != 1 || !strings.Contains(stderr.String(), "as root") {
+			t.Errorf("%q: %d %s", args, code, stderr.String())
+		}
+	}
+}

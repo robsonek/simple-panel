@@ -15,9 +15,10 @@ The panel is made to be reached from the internet, without a VPN. This page says
 
 - **Three locks:** a random password asked for by nginx, then your password, then a code from an authenticator app. Whatever gives lasting access or destroys something asks for a new code each time.
 - **Two processes:** the one that answers the browser has no rights on the server. It can only ask a second one, which runs as root, for an operation from a fixed list. There is no operation such as "run this command" or "write this file".
-- **Isolated sites:** each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs and SSH.
+- **Isolated sites:** each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs and SSH. The only thing that a site can have root do is to reload its own PHP, and it can say nothing about how.
 - **Careful changes:** configuration is tested before it is used, and the previous one comes back if something fails.
 - **Updates:** they are installed every day, and do not wait for a new version of the panel.
+- **No reports without your consent:** PHP would report its version to the author of its packages at every start, and the panel keeps that on the server until you allow it, see [What PHP reports](access.md#what-php-reports).
 - **Blocked addresses:** whoever enters five wrong passwords for SSH or the panel within ten minutes is kept out for an hour.
 
 ## What a site cannot do

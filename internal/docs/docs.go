@@ -55,7 +55,7 @@ type chapter struct {
 var contents = []chapter{
 	{"First steps", []string{overview, "installation.md", "access.md"}},
 	{"Sites", []string{"sites.md", "php.md", "databases.md", "certificates.md", "ssh.md", "cron.md", "logs.md"}},
-	{"Step by step", []string{"wordpress.md", "laravel.md"}},
+	{"Step by step", []string{"wordpress.md", "laravel.md", "deployment.md"}},
 	{"Backups", []string{"backups.md", "recovery.md"}},
 	{"The server", []string{"server.md", "firewall.md", "own-settings.md", "security.md", "php-without-sury.md"}},
 }

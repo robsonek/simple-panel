@@ -4,7 +4,7 @@
 {{template "warnings" .Warnings}}
 {{template "unchecked" .}}
 {{if .Calm -}}
-<div class="alert alert-success" role="status">Everything that the panel checks is in order.</div>
+<div class="alert alert-success" role="status">{{if or .Advised .Hidden}}Nothing needs you right now.{{else}}Everything that the panel checks is in order.{{end}}</div>
 {{- end}}
 <section class="card form-card mb-3" aria-labelledby="state-title">
   <div class="card-body">
@@ -21,6 +21,7 @@
       {{- end}}
       {{if .Backups}}<div><dt>Last backup</dt><dd>{{if .Backup.IsZero}}None yet{{else}}{{template "time" .Backup}}{{end}}</dd></div>{{end}}
       {{with .Updates}}<div><dt>Updates</dt><dd>{{if .Soon}}The server looks for updates in a few minutes{{else if or .Unknown .Unmet .Tried.IsZero}}Not known{{else if .Pending}}<a href="/server#updates-title">{{len .Pending}} pending</a>{{else}}None pending{{end}}</dd></div>{{end}}
+      {{with .Advised}}<div><dt>Settings</dt><dd><a href="/server#advice-title">{{.}}</a></dd></div>{{end}}
     </dl>
   </div>
 </section>

@@ -413,7 +413,7 @@ func (a *Agent) syncCron(ctx, own context.Context, spec api.SiteSpec, uid int, j
 		}
 	}
 	// Always, because an interrupted attempt may not have got here.
-	if err := a.systemctl(ctx, "daemon-reload"); err != nil {
+	if err := a.reloadSlice(ctx, sliceName(user)); err != nil {
 		return err
 	}
 	if len(leaving.gone) > 0 {

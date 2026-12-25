@@ -109,7 +109,24 @@ func (s *server) renderSitePage(w http.ResponseWriter, r *http.Request, status i
 	if r.Method == http.MethodGet { // to load the answer to a POST again would repeat that
 		view.Wait = waitURL(site)
 	}
-	return s.render(w, r, status, name, site.Spec.Domain.String(), view)
+	return s.render(w, r, status, name, siteTitle(name, page)+" · "+site.Spec.Domain.String(), view)
+}
+
+// siteTitle tells the pages of a site from each other in the tabs and the history of a browser. page
+// is that of the tab, and name the one that is shown.
+func siteTitle(name, page string) string {
+	switch name {
+	case "sites_cron_job":
+		return "Cron job"
+	case "sites_cron_output":
+		return "Output of a cron job"
+	}
+	for _, tab := range siteTabs {
+		if tab.Page == page {
+			return tab.Label
+		}
+	}
+	return "Site"
 }
 
 // versionOf returns the version of the site that the form of a request was made

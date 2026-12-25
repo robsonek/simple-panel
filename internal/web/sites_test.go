@@ -503,6 +503,10 @@ func TestTabs(t *testing.T) {
 	site := p.activeSite("a.example")
 	for _, tab := range siteTabs {
 		res := p.get(sitePath(site) + tab.Path)
+		// In the tabs and the history of a browser, only the title tells one page from another.
+		if !strings.Contains(res.body, "<title>"+tab.Label+" · a.example · simple-panel</title>") {
+			t.Errorf("%s has another title: %s", tab.Label, res.body[:min(600, len(res.body))])
+		}
 		var current []string
 		for n := range res.nodes() {
 			if n.Data == "a" && attr(n, "aria-current") == "page" && strings.HasPrefix(attr(n, "href"), "/sites/") {
@@ -590,6 +594,9 @@ func TestASiteWithoutFilesSaysWhatToDoNext(t *testing.T) {
 		page := p.get(sitePath(p.activeSite(kind+".example", "kind", kind)) + "/ssh")
 		if got := strings.Contains(page.body, link) && link != ""; got != (link != "") || link == "" && strings.Contains(page.body, "step by step") {
 			t.Errorf("%s: a link to the documentation: %v", kind, got)
+		}
+		if got := strings.Contains(page.body, `href="/docs/deployment"`) && strings.Contains(page.text(), "site-reload"); got != (kind != "static") {
+			t.Errorf("%s: a link to the page about deployments: %v", kind, got)
 		}
 	}
 	state.Empty = true

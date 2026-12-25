@@ -66,6 +66,8 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 	switch op {
 	case api.OpServerStatus:
 		return serverStatus(), nil
+	case api.OpServerSettings:
+		return settings(sites), nil
 	case api.OpServiceList:
 		return services(sites), nil
 	case api.OpUpdatesList:
@@ -137,6 +139,20 @@ func serverStatus() api.ServerStatus {
 		Disks: []api.Disk{{Path: "/", Used: 61 * gigabyte, Total: 157 * gigabyte, Percent: 41}},
 		Boot:  "demo", Started: at(time.November, 27, 4, 2), Panel: domain(panelDomain), Email: "hostmaster@example.com",
 	}
+}
+
+// settings are in order but for one: MariaDB has the memory that it comes with, and the sites have
+// more data by now.
+func settings(sites []store.Site) api.ServerSettings {
+	memory := api.DatabaseMemory{PoolMB: 128}
+	for _, site := range sites {
+		for _, db := range databases(site.Spec).Databases {
+			memory.DataMB += int(db.Size >> 20)
+		}
+	}
+	status := serverStatus()
+	disk := status.Disks[0]
+	return api.ServerSettings{MemoryMB: status.MemoryMB, SwapMB: 2048, FreeMB: int((disk.Total - disk.Used) >> 20), ClockSynced: true, ClockKnown: true, Zone: zone, Database: &memory}
 }
 
 func services(sites []store.Site) api.ServiceList {

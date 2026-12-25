@@ -49,6 +49,7 @@ type warning struct {
 const (
 	nginxSection     = "nginx-title"
 	stateSection     = "state-title"
+	adviceSection    = "advice-title"
 	servicesSection  = "services-title"
 	updatesSection   = "updates-title"
 	automaticSection = "automatic-title"
@@ -71,6 +72,10 @@ type health struct {
 	Check        *api.SiteCheck
 	Nginx        *api.NginxCheck
 	Firewall     *api.FirewallStatus
+	Settings     *api.ServerSettings
+
+	Advice, Hidden []advice    // see adviceOf; Hidden is what somebody does not want to see
+	NotKnown       []unchecked // of Settings
 }
 
 // unchecked is what could not be checked for the same reason.
@@ -111,8 +116,12 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	if h.Sites, err = s.Store.Sites(ctx); err != nil {
 		return nil, err
 	}
+	hidden, err := s.Store.HiddenAdvice(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var all sync.WaitGroup
-	problems := make([]error, 9)
+	problems := make([]error, 10)
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[1])
 	ask(ctx, s, &all, api.OpUpdatesList, struct{}{}, &h.Updates, &problems[2])
@@ -122,8 +131,9 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	ask(ctx, s, &all, api.OpFirewallStatus, struct{}{}, &h.Firewall, &problems[6])
 	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[7])
 	ask(ctx, s, &all, api.OpNginxCheck, struct{}{}, &h.Nginx, &problems[8])
+	ask(ctx, s, &all, api.OpServerSettings, struct{}{}, &h.Settings, &problems[9])
 	all.Wait()
-	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites", "the configuration of nginx"} {
+	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites", "the configuration of nginx", "the settings of the server"} {
 		if problems[i] != nil {
 			h.cannotCheck(name, agentProblem(problems[i]))
 		}
@@ -144,6 +154,8 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutNginx()
 	h.aboutServices(s.now())
 	h.aboutServer()
+	h.aboutSettings(hidden)
+	s.forgetSolved(ctx, h, hidden)
 	h.aboutFirewall()
 	h.aboutBackups(s)
 	h.aboutCertificates(s.now())
@@ -355,12 +367,38 @@ func (h *health) aboutCertificates(now time.Time) {
 			w.Title, w.Text = cert.Site.String()+" has no trusted certificate", "It is to have one from Let's Encrypt, but still uses one that the server has signed itself, so browsers warn everybody who opens it. The tab Certificate of the site says what is in the way."
 		case left < soonExpired:
 			w.Kind = "warning"
-			w.Title, w.Text = what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC"), "One from Let's Encrypt should have been renewed long before that. One that you have uploaded needs a new one from you."
+			w.Title, w.Text = what+" ends on "+cert.NotAfter.UTC().Format("2 Jan 2006, 15:04 UTC"), h.whoRenews(cert)
 		default:
 			continue
 		}
 		h.warn(w)
 	}
+}
+
+// whoRenews says what is to be done about a certificate that ends soon, which depends on where it is
+// from.
+func (h *health) whoRenews(cert api.UsedCertificate) string {
+	const (
+		ordered = "It is from Let's Encrypt and should have been renewed long before that. "
+		own     = "The server has signed it itself. "
+	)
+	if cert.Site == nil { // with a command
+		if cert.SelfSigned {
+			return own + "To get a new one, run on the server:"
+		}
+		return ordered + "To renew it, or to see what is in the way, run on the server:"
+	}
+	site := h.site(*cert.Site)
+	if site == nil {
+		return "One from Let's Encrypt should have been renewed long before that. One that you have uploaded needs a new one from you."
+	}
+	switch site.Spec.TLS.Mode {
+	case api.TLSLetsEncrypt:
+		return ordered + "The tab Certificate of the site says what is in the way."
+	case api.TLSCustom:
+		return "You have uploaded it, so the panel cannot renew it. Upload a new one before that."
+	}
+	return own + "Apply the site again: that makes a new one."
 }
 
 func (h *health) waitsForLetsEncrypt(cert api.UsedCertificate) bool {
@@ -600,6 +638,8 @@ type dashboard struct {
 	Calm   bool // nothing needs anybody, not even SSH, and everything was checked
 	Jobs   []store.Job
 	Backup time.Time // the last complete one, zero if there is none or it is not known
+
+	Advised string // how much advice there is besides the warnings, or ""
 }
 
 const shownJobs = 5
@@ -610,7 +650,12 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	view := dashboard{health: h, Calm: len(h.Warnings) == 0 && len(h.Unchecked) == 0 && h.Server != nil && !sshNeedsAttention(h.Server.SSH)}
+	for _, unknown := range h.NotKnown { // the page of the server has these in the card about them
+		for _, what := range unknown.What {
+			h.cannotCheck(what, unknown.Reason)
+		}
+	}
+	view := dashboard{health: h, Advised: h.advised(), Calm: len(h.Warnings) == 0 && len(h.Unchecked) == 0 && h.Server != nil && !sshNeedsAttention(h.Server.SSH)}
 	if view.Jobs, err = s.Store.RecentJobs(r.Context(), shownJobs); err != nil {
 		return err
 	}

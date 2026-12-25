@@ -681,9 +681,103 @@ func TestTheSentenceAboutPortsIsOnlyAboutPorts(t *testing.T) {
 	}
 }
 
+// Sites from before there was a limit of the swap get it at the upgrade, for PHP, cron jobs and SSH
+// sessions, and none of them is stopped or started for that.
+func TestAnUpgradeLimitsTheSwapWithoutARestart(t *testing.T) {
+	shop, plain := phpSite(t, "shop.test"), staticSite(t, "plain.test")
+	s := installed(t, shop, plain)
+	s.write("/etc/cron.d/.placeholder", "")
+	s.mustApplyCron(plain, cronJob(t, 1, "@daily", "true", true))
+	const limit = "536870912"
+	want := s.snapshot()
+	files := map[string]string{}
+	for _, uid := range []int{20000, 20001} { // the sites, in this order
+		files[userSlice(uid)] = sshLimitsPath(uid)
+	}
+	for _, spec := range []api.SiteSpec{shop, plain} {
+		files[sliceName(spec.User.String())] = slicePath(spec.User.String())
+	}
+	group := func(slice string) string { return "/sys/fs/cgroup/x/" + slice + "/memory.swap.max" }
+	for slice, path := range files {
+		before := swapLimit.ReplaceAllString(s.read(path), "")
+		if before == s.read(path) {
+			t.Fatalf("%s has no limit:\n%s", path, before)
+		}
+		s.writeAsPanel(path, before)
+		s.running[slice] = true
+		s.shown[slice] = "ControlGroup=/x/" + slice + "\nMemorySwapMax=" + limit + "\n"
+		s.write(group(slice), "max\n")
+	}
+	delete(s.running, userSlice(20001)) // nobody is logged in there
+	s.reset()
+	if !s.RenewFiles(t.Context()) {
+		t.Fatalf("%+v", s.renewal)
+	}
+	if !maps.Equal(s.snapshot(), want) {
+		t.Error("not all files are those of this version")
+	}
+	for slice := range files {
+		want := limit
+		if slice == userSlice(20001) {
+			want = "max"
+		}
+		if got := strings.TrimSpace(s.read(group(slice))); got != want {
+			t.Errorf("%s may have %s of the swap, want %s", slice, got, want)
+		}
+	}
+	for _, line := range s.lines() {
+		for _, word := range []string{" restart ", " reload ", " stop ", " start "} {
+			if strings.Contains(line, word) {
+				t.Errorf("ran %q", line)
+			}
+		}
+	}
+	// What else changes in the slice of a site still needs a restart.
+	s.reset()
+	s.outdate(slicePath(shop.User.String()))
+	if s.apply(shop); !slices.Contains(s.lines(), systemctl+" restart "+fpmUnit(shop.User.String())+".service") {
+		t.Errorf("ran %q", s.lines())
+	}
+}
+
+func TestTheLimitOfTheSwapIsThatOfTheFiles(t *testing.T) {
+	const path = "/sys/fs/cgroup/x.slice/memory.swap.max"
+	for name, tt := range map[string]struct{ shown, present, want string }{
+		"missing":                  {"536870912", "max", "536870912"},
+		"that of somebody":         {"1073741824", "536870912", "1073741824"},
+		"none on purpose":          {"infinity", "max", "max"},
+		"none any more":            {"infinity", "536870912", "max"},
+		"there already":            {"536870912", "536870912", "536870912"},
+		"a kernel without a limit": {"536870912", "", ""},
+	} {
+		s := newServer(t)
+		s.running["x.slice"] = true
+		s.shown["x.slice"] = "ControlGroup=/x.slice\nMemorySwapMax=" + tt.shown + "\n"
+		if tt.present != "" {
+			s.write(path, tt.present+"\n")
+		}
+		if err := s.limitSwap(t.Context(), "x.slice"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if ok, _ := s.exists(path); ok != (tt.want != "") || ok && strings.TrimSpace(s.read(path)) != tt.want {
+			t.Errorf("%s: there %t, want %q", name, ok, tt.want)
+		}
+	}
+}
+
 // Whoever changes sandbox.tmpl has to look here as well, or a unit from before there were records
 // counts as the work of somebody.
 func TestEarlierUnitsAreFound(t *testing.T) {
+	for _, name := range []string{"site.slice", "user.slice.conf"} {
+		now, err := os.ReadFile("testdata/" + name + ".golden")
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := string(earlier(file{path: unitDir + "/sp-" + name, data: now})[0])
+		if strings.Contains(before, "wap") || !strings.HasSuffix(before, "\nIPAddressDeny=169.254.0.0/16 fe80::/10 fd00:ec2::254/128\n") {
+			t.Errorf("%s:\n%s", name, before)
+		}
+	}
 	for _, name := range []string{"fpm.service", "cron.service"} {
 		now, err := os.ReadFile("testdata/" + name + ".golden")
 		if err != nil {

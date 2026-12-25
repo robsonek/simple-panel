@@ -29,7 +29,7 @@ The tab **PHP** of a site has these limits:
 - **"Allowed memory size exhausted" in the log:** raise **Memory limit (MB)**.
 - **The site is slow when many people are there:** raise **Processes**. PHP and the cron jobs of a site together can have 75% of the memory of the server, and the panel warns if your numbers can be more than that.
 
-Change limits at a quiet time. Requests that PHP is answering at that moment can fail.
+After a change of the limits, requests that PHP is answering have up to 10 seconds to end, and new ones wait for that long. What takes longer is cut off, so change limits at a quiet time.
 
 ## Extensions
 
