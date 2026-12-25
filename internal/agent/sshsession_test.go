@@ -1,13 +1,13 @@
 package agent
 
 import (
-	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // bubblewrap mounts nothing on a link, and then no site could log in. So the script has to name the
@@ -47,11 +47,9 @@ func TestSSHSessionWithLinks(t *testing.T) {
 	// Programs are those of this machine, wherever it has them, and every other path is in root.
 	var replace []string
 	for _, name := range []string{"id", "mkdir", "pwd", "readlink"} {
-		path, err := exec.LookPath(name)
-		if err != nil {
-			t.Fatal(err)
+		if _, err := os.Stat("/usr/bin/" + name); err != nil {
+			replace = append(replace, "/usr/bin/"+name, "/bin/"+name)
 		}
-		replace = append(replace, "/usr/bin/"+name, path)
 	}
 	replace = append(replace, "/usr/bin/grep", program("grep", "exit 0"), "/usr/bin/bwrap", program("bwrap", `printf '%s\n' "$@"`))
 	for _, dir := range []string{"/home", "/root", "/run/", "/tmp", "/var/", "/etc/", "/proc/self/"} {
@@ -59,16 +57,13 @@ func TestSSHSessionWithLinks(t *testing.T) {
 			replace = append(replace, before+dir, before+root+dir)
 		}
 	}
-	cmd := exec.Command("/bin/sh", "-s")
-	cmd.Stdin = strings.NewReader(strings.NewReplacer(replace...).Replace(string(script)))
-	cmd.Env = []string{"HOME=" + root + "/var/www/shop.test", "SSH_ORIGINAL_COMMAND=true"}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	session := program("session", strings.NewReplacer(replace...).Replace(string(script)))
+	res, err := sysrun.Exec{}.Run(t.Context(), sysrun.Cmd{Path: session,
+		Env: []string{"HOME=" + root + "/var/www/shop.test", "SSH_ORIGINAL_COMMAND=true"}})
 	if err != nil {
-		t.Fatalf("%v: %s", err, &stderr)
+		t.Fatalf("%v: %s", err, res.Stderr)
 	}
-	args := strings.Split(string(out), "\n")
+	args := strings.Split(res.Stdout, "\n")
 	mounted := map[string]string{} // where something is mounted, and the option
 	for i := 0; i < len(args) && args[i] != "--"; i++ {
 		switch args[i] {
