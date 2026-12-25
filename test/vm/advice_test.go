@@ -469,7 +469,7 @@ func checkFollowedAdvice(t *testing.T, b *browser) {
 	waitForClock(t)
 	b.wantAdvised(t, "after the restart")
 	wantPage(t, "after the restart", b.get(t, "/server"), "The settings that the panel checks are in order.",
-		"<dt>Time zone</dt><dd>"+strings.TrimSpace(output(t, "/usr/bin/timedatectl", "show", "--property=Timezone", "--value"))+".")
+		"<dt>Time zone</dt><dd>"+strings.TrimSpace(output(t, "/usr/bin/timedatectl", "show", "--property=Timezone", "--value"))+" (")
 	if swaps := output(t, "/usr/sbin/swapon", "--show=NAME", "--noheadings"); strings.TrimSpace(swaps) != "/swapfile" {
 		t.Errorf("swap %q", swaps)
 	}
