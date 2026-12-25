@@ -90,6 +90,7 @@ type deletedSite struct {
 type backupsView struct {
 	Unknown   string // why nothing is known
 	List      api.BackupList
+	Asks      bool // for how many days backups are to be kept
 	Places    []backupPlace
 	NoRemote  bool
 	Deleted   []deletedSite
@@ -126,6 +127,7 @@ func (s *server) renderBackups(w http.ResponseWriter, r *http.Request, status in
 		view.Unknown = agentProblem(err) + " The state of the backups is therefore not known."
 	}
 	view.List, view.Intervals = list, intervals(list.Hours)
+	view.Asks = slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.AsksRetention })
 	keepsAll := map[string]bool{}
 	for _, p := range list.Places {
 		view.Places = append(view.Places, s.describePlace(p))

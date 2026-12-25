@@ -42,7 +42,7 @@
           <div><dt>Last success</dt><dd>{{if .LastSuccess.IsZero}}None yet{{else}}{{template "time" .LastSuccess}}{{end}}</dd></div>
           {{if ne .LastRun .LastSuccess}}<div><dt>Last attempt</dt><dd>{{template "time" .LastRun}}</dd></div>{{end}}
           <div><dt>Last check</dt><dd>{{if .CheckError}}Failed{{else if .Checked.IsZero}}None yet, it comes with the next backup{{else}}{{template "time" .Checked}}{{end}}</dd></div>
-          <div><dt>Kept for</dt><dd>{{if .KeepsAll}}As long as the storage keeps them. This server deletes nothing there.{{else}}{{$.Data.List.RetentionDays}} days{{end}}</dd></div>
+          <div><dt>Kept for</dt><dd>{{if .KeepsAll}}As long as the storage keeps them. This server deletes nothing there.{{else if .AsksRetention}}Until you say for how many days, see above.{{else}}{{$.Data.List.RetentionDays}} days{{end}}</dd></div>
         </dl>
       </li>
       {{end -}}
@@ -95,7 +95,7 @@
     <p>These are not possible in the panel, so that nobody who gets into it can harm the backups. Log in over SSH and run them there.</p>
     <ul class="entries">
       <li><p class="mb-1">Add or change the remote place:</p><code>sudo simple-panel backup setup</code></li>
-      <li><p class="mb-1">Keep backups for another time, at least 3 days. This also makes room at once if the disk is full, and it counts for the remote place from the next backup on:</p><code>sudo simple-panel backup retention --days {{.List.RetentionDays}}</code></li>
+      <li><p class="mb-1">Keep backups for another time, at least 3 days. This also makes room at once if the disk is full, and it counts for the remote place from the next backup on:</p><code>sudo simple-panel backup retention --days {{if .Asks}}N{{else}}{{.List.RetentionDays}}{{end}}</code></li>
       <li><p class="mb-1">List all backups:</p><code>sudo simple-panel backup list</code></li>
       <li><p class="mb-1">Bring all sites to a new server. Run these there, one after the other. The first asks for the recovery key:</p><code>sudo simple-panel backup setup</code><br><code>sudo simple-panel backup restore --all</code><p class="mt-1 mb-0">It deletes none of the old backups until you say for how long to keep them, with the command above.</p></li>
     </ul>

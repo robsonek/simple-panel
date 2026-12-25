@@ -114,7 +114,7 @@ type notExpiring struct{ why string }
 func (e *notExpiring) Error() string { return e.why }
 
 // noRetention is why nothing expires in a place with the backups of another server.
-const noRetention = "there are backups of another server, and this one does not know for how many days those are to be kept. Nothing is deleted until you say so. Once all sites are back, run: sudo simple-panel backup retention --days N. The usual number is 14. What is older is then deleted for good, so take a large one if you are not sure. If the other server never deleted anything in the remote place, run \"sudo simple-panel backup setup\" again with --append-only"
+const noRetention = "there are backups of another server, and this one does not know for how many days those are to be kept. Nothing is deleted until you say so. Once all sites are back, run: sudo simple-panel backup retention --days N. What is older than N days is then deleted for good, so take a large number if you are not sure. If the other server never deleted anything in the remote place, run \"sudo simple-panel backup setup\" again with --append-only"
 
 // madeElsewhere reports whether another server has made backups in a place: they were there when it
 // was connected, or have the ID of another one.
@@ -156,9 +156,17 @@ func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot,
 	if answer := strings.TrimSpace(res.Stdout); err != nil || answer != "yes" {
 		return &notExpiring{fmt.Sprintf("the clock of this server is not synchronized with the internet, so its time (%s) may be wrong. Until that is solved, no old backup is deleted. See what \"timedatectl\" says. Usually this helps: sudo apt install systemd-timesyncd && sudo timedatectl set-ntp true", backupTime(a.now()))}
 	}
+	number := strconv.Itoa(days)
+	if known, err := a.exists(retentionPath); err != nil {
+		return err
+	} else if !known {
+		// Whoever runs this decides for all places, and one of them may have older backups of another
+		// server.
+		number = "N, where N is for how many days backups are to be kept from then on, in every place"
+	}
 	if future := fromTheFuture(snaps, a.now(), misdated); len(future) > 0 {
 		last := slices.MaxFunc(future, func(a, b snapshot) int { return a.Time.Compare(b.Time) })
-		return &notExpiring{fmt.Sprintf("%d backups in %s have a time in the future, the last one %s. Either the clock of this server is wrong now, or it was wrong then. Until that is clear, no old backup is deleted. If it is really %s now, run: sudo simple-panel backup retention --days %d", len(future), r.title(), backupTime(last.Time), backupTime(a.now()), days)}
+		return &notExpiring{fmt.Sprintf("%d backups in %s have a time in the future, the last one %s. Either the clock of this server is wrong now, or it was wrong then. Until that is clear, no old backup is deleted. If it is really %s now, run: sudo simple-panel backup retention --days %s", len(future), r.title(), backupTime(last.Time), backupTime(a.now()), number)}
 	}
 	return nil
 }
@@ -202,13 +210,14 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 	if err != nil {
 		return err
 	}
-	if err := a.checkClock(ctx, r, found.good, place.Misdated, days); err != nil {
-		return err
-	}
+	// This comes first: root solves the problem with the clock by giving the number of days.
 	if asks, err := a.needsRetention(state, r, found.good); err != nil {
 		return err
 	} else if asks {
 		return &notExpiring{noRetention}
+	}
+	if err := a.checkClock(ctx, r, found.good, place.Misdated, days); err != nil {
+		return err
 	}
 	paused := afterPause(found.good, began, days) && !place.Paused
 	if paused != place.Paused {
@@ -409,8 +418,18 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, days int, p r
 	if len(misdated) > 0 {
 		p(fmt.Sprintf("%d backups in %s have a time in the future. They stay until then and do not count for the others", len(misdated), r.title()))
 	}
+	why := ""
+	if !r.appendOnly() {
+		err := a.checkClock(ctx, r, found.good, misdated, days)
+		if _, ok := errors.AsType[*notExpiring](err); err != nil && !ok {
+			return err
+		} else if ok {
+			why = err.Error()
+			p("Warning: no old backup is deleted in " + r.title() + " by itself: " + why)
+		}
+	}
 	if err := a.changePlace(r, func(_ *backupState, place *placeState) error {
-		place.Misdated = misdated
+		place.Misdated, place.ExpiryError = misdated, why
 		return nil
 	}); err != nil {
 		return err

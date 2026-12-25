@@ -303,7 +303,7 @@ The present state is saved first, so you can go back. If that fails because the 
 
 5. Look at each site soon.
 
-6. Once all sites are back and work, say for how long backups are to be kept. The new server does not know the number of the lost one, and until then it deletes nothing in the place with the old backups. The usual number is 14. **Older ones are then deleted for good**, on the server at once and in the remote place with the next backup, and later each day with a new one takes the place of one old day, see [above](#where-backups-are-and-for-how-long). So take a large number if you are not sure; you can lower it at any time. If you have the whole old disk, the number of the lost server is in `/mnt/etc/simple-panel/backup/retention`; there is no such file if it was 14.
+6. Once all sites are back and work, say for how long backups are to be kept. The new server does not know the number of the lost one, and until then it deletes nothing in the place with the old backups. **Older ones are then deleted for good**, on the server at once and in the remote place with the next backup, and later each day with a new one takes the place of one old day, see [above](#where-backups-are-and-for-how-long). So take a large number if you are not sure; you can lower it at any time. If you have the whole old disk, the number of the lost server is in `/mnt/etc/simple-panel/backup/retention`; there is no such file if it was 14.
 
    ```sh
    sudo simple-panel backup retention --days 60
@@ -386,7 +386,7 @@ sudo flock /run/simple-panel-backup-local.lock env RESTIC_PASSWORD_FILE=/etc/sim
 
 The panel needs a little room as well, to let somebody sign in and to begin a job. It keeps 8 MB for that, which it frees when nothing can be stored any more: then try once more, and disable or delete the site that fills the disk. If that room is used up too, pages of somebody who is signed in can still be read for up to an hour, but nobody can sign in, and after a restart the panel only shows a page that says so. Everything here works over SSH, also then. The panel starts by itself once there is room.
 
-1. Keep backups for a shorter time. This works on a disk that is full, removes the older ones at once and says how much room that has made. The newest backup of every site stays:
+1. Keep backups for a shorter time. This works on a disk that is full, removes the older ones at once and says how much room that has made. The newest backup of every site stays. If this server has taken over the backups of a lost one, the number counts for those too, so take one that is large enough for them:
 
    ```sh
    sudo simple-panel backup retention --days 7

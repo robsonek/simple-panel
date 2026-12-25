@@ -18,7 +18,7 @@ const fullPage = `<!doctype html>
 <title>The disk is full</title>
 <h1>The disk of the server is full</h1>
 <p>The panel cannot start without some free space. The sites have services of their own, but they may not be able to store anything either.</p>
-<p>Free some space over SSH. This deletes the backups on the server that are older than 7 days, and says how much room that has made. It also counts for the remote place from the next backup on, until you set the days back:</p>
+<p>Free some space over SSH. This deletes the backups on the server that are older than 7 days, and says how much room that has made. It also counts for the remote place from the next backup on, until you set the days back. If this server has taken over the backups of a lost one, it counts for those too, so take a number that is large enough for them:</p>
 <pre>sudo simple-panel backup retention --days 7</pre>
 <p>This shows what needs the space:</p>
 <pre>sudo du -xh --max-depth=1 /var/www /var/backups /var/log /var/lib/mysql /var/lib | sort -h | tail -n 20</pre>

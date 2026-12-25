@@ -229,7 +229,7 @@ func TestNothingExpiresWithAClockThatIsWrong(t *testing.T) {
 	if made, _ := night(clock.AddDate(1, 0, 0)); made != 1 {
 		t.Errorf("a year ahead for one run: %d more", made)
 	}
-	if made, place := night(clock.Add(24 * time.Hour)); made != 1 || !strings.Contains(place.ExpiryError, "in the future") || !strings.Contains(place.ExpiryError, "backup retention --days 14") {
+	if made, place := night(clock.Add(24 * time.Hour)); made != 1 || !strings.Contains(place.ExpiryError, "in the future") || !strings.Contains(place.ExpiryError, "backup retention --days N, where") {
 		t.Errorf("after that: %d more, %+v", made, place)
 	}
 	if n := count(repo, "a.test"); n != before+3 {
@@ -673,11 +673,24 @@ func TestTheBackupsOfAnotherServerWaitForTheNumberOfDays(t *testing.T) {
 	if of := s.backups(t, "").Places; !strings.Contains(of[1].ExpiryError, "backup retention --days N") || !of[1].AsksRetention || of[0].ExpiryError != "" {
 		t.Errorf("places %+v", of)
 	}
+	// One with a time in the future, or a clock that is wrong, changes nothing about that: the answer
+	// to it would set the number as well.
+	future := madeAt("shop.test", "f0", s.now().AddDate(0, 0, 9))
+	r.repos[remote].snapshots = append(r.repos[remote].snapshots, future)
+	s.synchronized = "no"
+	s.backUp(t)
+	if of := s.backups(t, "").Places[1]; of.ExpiryError != noRetention {
+		t.Errorf("with one from the future: %+v", of)
+	}
+	s.synchronized = "yes"
 	if err := s.SetRetention(t.Context(), 30, quiet); err != nil {
 		t.Fatal(err)
 	}
+	if of := s.backups(t, "").Places[1]; of.AsksRetention || of.ExpiryError != "" {
+		t.Errorf("with the number, before the next night: %+v", of)
+	}
 	s.backUp(t)
-	if n := count(r.repos[remote], "shop.test"); n < 30 || n > 32 {
+	if n := count(r.repos[remote], "shop.test"); n < 30 || n > 33 {
 		t.Errorf("%d are left of 30 days", n)
 	}
 }

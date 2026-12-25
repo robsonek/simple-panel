@@ -95,6 +95,9 @@ func TestBackupsPage(t *testing.T) {
 			l.Places[0].Error = "the disk with /var/backups/simple-panel has only 1.0 GB free"
 		}, []string{"never", "only 1.0 GB free"}},
 		{"check", func(l *api.BackupList) { l.Places[0].CheckError = "pack 1234 is damaged" }, []string{"check", "pack 1234 is damaged"}},
+		{"days not set", func(l *api.BackupList) {
+			l.Places[1].AsksRetention, l.Places[1].ExpiryError = true, "nothing is deleted until you say so"
+		}, []string{"Until you say for how many days", "backup retention --days N", "nothing is deleted until you say so"}},
 		{"nothing expires", func(l *api.BackupList) { l.Places[1].ExpiryError = "the clock of this server is not synchronized" }, []string{"no old one is deleted", "the clock of this server is not synchronized", "In order"}},
 		{"failing site", func(l *api.BackupList) {
 			l.Places[0].Error = "a.example: x"

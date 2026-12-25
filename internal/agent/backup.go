@@ -736,12 +736,16 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	for _, name := range places {
 		of, current := a.currentPlace(state, name, remote)
 		described := describePlace(name, of, here, req.Site)
+		// What the last run has said may have come to an end since then.
+		if described.ExpiryError == noRetention {
+			described.ExpiryError = ""
+		}
 		// Also before the first run has said so.
 		if repo := (&repository{place: name, id: of.Repository}); state.notes(repo).Elsewhere && !(name == api.BackupRemote && remote.AppendOnly) {
 			if described.AsksRetention, err = a.needsRetention(state, repo, nil); err != nil {
 				return list, err
 			}
-			if described.AsksRetention && described.ExpiryError == "" {
+			if described.AsksRetention {
 				described.ExpiryError = noRetention
 			}
 		}

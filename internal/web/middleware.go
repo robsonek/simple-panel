@@ -109,7 +109,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		} else {
 			text += "Free"
 		}
-		known = &statusError{http.StatusInsufficientStorage, text + " some space over SSH, for example by deleting backups that are older than 7 days: sudo simple-panel backup retention --days 7. That also counts for the remote place from the next backup on, until you set the days back. More about that is in docs/backups.md, \"The disk is full\"."}
+		known = &statusError{http.StatusInsufficientStorage, text + " some space over SSH, for example by deleting backups that are older than 7 days: sudo simple-panel backup retention --days 7. That also counts for the remote place from the next backup on, until you set the days back. If this server has taken over the backups of a lost one, it counts for those too, so take a number that is large enough for them. More about that is in docs/backups.md, \"The disk is full\"."}
 	default:
 		// Not the path: that of a setup link is secret.
 		s.Log.Error("request failed", "route", r.Pattern, "error", err)
