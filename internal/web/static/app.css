@@ -885,11 +885,6 @@ fieldset + fieldset:not([hidden]) {
 .docs-text {
 	overflow-wrap: break-word;
 
-	/* The card is as wide as any other, but nobody reads lines of that length. */
-	> * {
-		max-width: 50rem;
-	}
-
 	> :last-child {
 		margin-bottom: 0;
 	}

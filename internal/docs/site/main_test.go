@@ -52,13 +52,18 @@ func nodes(t *testing.T, page string) (all []*html.Node, ids map[string]bool) {
 	return all, ids
 }
 
-func attr(n *html.Node, name string) string {
+func attribute(n *html.Node, name string) (value string, ok bool) {
 	for _, a := range n.Attr {
 		if a.Key == name {
-			return a.Val
+			return a.Val, true
 		}
 	}
-	return ""
+	return "", false
+}
+
+func attr(n *html.Node, name string) string {
+	value, _ := attribute(n, name)
+	return value
 }
 
 // The site works from any address, also from files, and loads nothing from elsewhere.
@@ -85,6 +90,12 @@ func TestTheSiteIsComplete(t *testing.T) {
 		}
 		all, _ := nodes(t, content)
 		for _, n := range all {
+			if n.Data == "iframe" && name == "index.html" {
+				if _, inert := attribute(n, "inert"); !inert || attr(n, "src") != "docs/demo/index.html?embed" {
+					t.Errorf("%s: a frame that is not the picture of the panel: %v", name, n.Attr)
+				}
+				continue // it is there, as the links to it show
+			}
 			if slices.Contains([]string{"script", "iframe", "style", "object", "embed", "form"}, n.Data) && n.Type == html.ElementNode && !inDemo {
 				t.Errorf("%s has <%s>", name, n.Data)
 			}
@@ -117,8 +128,30 @@ func TestTheSiteIsComplete(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(files["index.html"], `content="0; url=docs/"`) {
-		t.Error("the first page does not lead to the documentation")
+	for _, want := range []string{`href="docs/index.html"`, `href="docs/demo/index.html"`, `href="docs/installation.html"`, "/install.sh | sudo bash", "simple-panel 98.76.54,"} {
+		if !strings.Contains(files["index.html"], want) {
+			t.Errorf("the home page has no %s", want)
+		}
+	}
+}
+
+// The menu is on every page, and says where one is.
+func TestTheMenuOfTheSite(t *testing.T) {
+	files := built(t, filepath.Join(t.TempDir(), "site"), "1.0.0")
+	for name, want := range map[string]string{"index.html": "page Home", "docs/index.html": "page Documentation", "docs/cron.html": "true Documentation"} {
+		all, ids := nodes(t, files[name])
+		var current []string
+		for _, n := range all {
+			if n.Data == "a" && n.Parent.Data == "nav" && attr(n, "aria-current") != "" {
+				current = append(current, attr(n, "aria-current")+" "+n.FirstChild.Data)
+			}
+			if opens := attr(n, "popovertarget"); opens != "" && !ids[opens] {
+				t.Errorf("%s: the button of the menu opens nothing", name)
+			}
+		}
+		if got := strings.Join(current, ", "); got != want {
+			t.Errorf("%s: the menu says %q, want %q", name, got, want)
+		}
 	}
 }
 

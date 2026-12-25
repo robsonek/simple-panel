@@ -1,0 +1,19 @@
+{{/* The header of the panel, for the pages of the site. The menu is a popover only in a narrow
+     window, see style.css. Argument: a view. */}}
+{{define "header" -}}
+<header>
+  <div class="bar">
+    <a class="brand" href="{{.Root}}index.html"><img src="{{.Root}}docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <nav class="menu" id="main-menu" aria-label="Main menu" popover>
+      <a href="{{.Root}}index.html"{{if not .Page}} aria-current="page"{{end}}>Home</a>
+      <a href="{{.Root}}docs/demo/index.html">Demo</a>
+      <a href="{{.Root}}docs/index.html"{{if .Page}} aria-current="{{if eq .Page.Link "index.html"}}page{{else}}true{{end}}"{{end}}>Documentation</a>
+    </nav>
+    <div class="bar-end">
+      <a href="{{.Repository}}">Source code</a>
+      <a class="bar-button" href="{{.Root}}docs/installation.html">Install</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+{{- end}}
