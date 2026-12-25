@@ -75,6 +75,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 				return gone
 			}
 			waiting, begin = ctx, ctx.Err
+			defer a.beginDeletion(domain)()
 			p("Making a last backup of the site")
 			if err := a.lastBackup(ctx, domain, p); err != nil {
 				return err

@@ -5,7 +5,7 @@ import "log/slog"
 // GuardPorts keeps the processes of sites from opening ports, until the system is
 // restarted. A program that listens at a port of the server could pose as the one that
 // belongs there while that is not running. Only port 0, for which the kernel chooses the
-// number, is left to them.
+// number, is left to them, and they cannot tell it from which range to choose.
 //
 // SocketBindDeny in the units says the same, but systemd 257 forgets it for everything
 // that runs whenever its units are read again, which any package can cause. It still

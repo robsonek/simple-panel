@@ -786,11 +786,13 @@ func TestPackageHonoursThePolicyForServices(t *testing.T) {
 		if err != nil {
 			t.Errorf("%s: %v", when, err)
 		}
-		if got := strings.Split(strings.TrimSpace(string(data)), "\n"); !slices.Equal(got, want) {
+		// Packages that the panel needs, such as logrotate, may ask as well.
+		got := slices.DeleteFunc(strings.Split(strings.TrimSpace(string(data)), "\n"), func(line string) bool { return !strings.HasPrefix(line, "simple-panel") })
+		if !slices.Equal(got, want) {
 			t.Errorf("%s: the policy was asked %q, want %q", when, got, want)
 		}
 	}
-	started := []string{agentSock + " start", serveSock + " start", agentUnit + " restart", serveUnit + " restart"}
+	started := []string{agentSock + " start", serveSock + " start", "simple-panel-backup.timer start", agentUnit + " restart", serveUnit + " restart"}
 
 	answer(101)
 	installDeb(t, oldDeb)

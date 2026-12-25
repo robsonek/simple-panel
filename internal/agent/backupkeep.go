@@ -113,6 +113,17 @@ type notExpiring struct{ why string }
 
 func (e *notExpiring) Error() string { return e.why }
 
+// needsRetention reports whether another server has made backups in a place, and nobody has told
+// this one for how long to keep them. The number of a lost server is on no other, and the usual one
+// may be less.
+func (a *Agent) needsRetention(snaps []snapshot) (bool, error) {
+	if known, err := a.exists(retentionPath); err != nil || known {
+		return false, err
+	}
+	own := a.serverID()
+	return slices.ContainsFunc(snaps, func(snap snapshot) bool { return snap.Host == panelHost && snap.Server != "" && snap.Server != own }), nil
+}
+
 // checkClock finds out whether the time of this server can be trusted. With a clock that is
 // wrong, a backup looks like the newest or the oldest one and is neither.
 func (a *Agent) checkClock(ctx context.Context, r *repository, snaps []snapshot, misdated []string, days int) error {
@@ -171,6 +182,11 @@ func (a *Agent) expire(ctx context.Context, r *repository, began time.Time, p rp
 	}
 	if err := a.checkClock(ctx, r, found.good, place.Misdated, days); err != nil {
 		return err
+	}
+	if asks, err := a.needsRetention(found.good); err != nil {
+		return err
+	} else if asks {
+		return &notExpiring{fmt.Sprintf("%s has backups of another server, and this one does not know for how many days that was to keep them. Nothing is deleted until you say so. For the usual %d days, run: sudo simple-panel backup retention --days %d. If the other server never deleted anything there, run \"sudo simple-panel backup setup\" again with --append-only", r.title(), defaultRetention, defaultRetention)}
 	}
 	paused := afterPause(found.good, began, days) && !place.Paused
 	if paused != place.Paused {

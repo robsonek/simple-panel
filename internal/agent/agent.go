@@ -141,6 +141,8 @@ type Agent struct {
 	mu      sync.Mutex
 	busy    ident.Domain // site of the running operation, or the zero value
 	started int          // number of operations so far
+	// deletions are the sites whose last backup is made, or that wait to be deleted after it.
+	deletions map[ident.Domain]bool
 
 	unguarded error // why GuardPorts has failed
 }
@@ -223,6 +225,40 @@ func (a *Agent) begin(domain ident.Domain) (end func()) {
 		defer a.mu.Unlock()
 		a.busy = ident.Domain{}
 	}
+}
+
+// beginDeletion notes that a site is going to be deleted, until end is called. The deletion goes on
+// for a client that has left, whoever that is, so everybody else has to know.
+func (a *Agent) beginDeletion(domain ident.Domain) (end func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.deletions == nil {
+		a.deletions = map[ident.Domain]bool{}
+	}
+	a.deletions[domain] = true
+	return func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		delete(a.deletions, domain)
+	}
+}
+
+// deletionBegan reports whether a site is going to be deleted. A command of root is another
+// process, of which only the last backup can be seen.
+func (a *Agent) deletionBegan(ctx context.Context, domain ident.Domain) bool {
+	if a.deletes(domain) {
+		return true
+	}
+	unit := backupUnit("last-backup", domain)
+	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit})
+	return err == nil && jobRuns(shown[unit])
+}
+
+// deletes is deletionBegan for this process alone.
+func (a *Agent) deletes(domain ident.Domain) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.deletions[domain]
 }
 
 // running returns the site of the running operation and how many operations have

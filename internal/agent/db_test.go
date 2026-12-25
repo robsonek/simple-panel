@@ -28,6 +28,8 @@ type fakeMariaDB struct {
 	sizes            map[string]int
 	// fail makes the statements from the first line with this prefix on fail.
 	fail string
+	// answer is the error then, if it is not that of a wrong password.
+	answer string
 }
 
 var quotedName = regexp.MustCompile("`([^`]+)`")
@@ -37,6 +39,9 @@ func (m *fakeMariaDB) run(statements string) (string, error) {
 	for line := range strings.Lines(statements) {
 		line = strings.TrimSpace(line)
 		if m.fail != "" && strings.HasPrefix(line, m.fail) {
+			if m.answer != "" {
+				return "", errors.New(m.answer)
+			}
 			// Like MariaDB, it repeats what it was told.
 			return "", errors.New("ERROR 1045 (28000) at line 3: near '" + statements + "'")
 		}
@@ -215,7 +220,7 @@ func TestCreateDatabase(t *testing.T) {
 		t.Error("no progress")
 	}
 	for _, c := range s.Calls() {
-		want := []string{"--no-defaults", "--batch", "--skip-column-names", "--protocol=socket", "--default-character-set=utf8mb4"}
+		want := []string{"--no-defaults", "--batch", "--skip-column-names", "--protocol=socket", "--default-character-set=utf8mb4", "--binary-mode"}
 		if c.Path != mariadbClient || !slices.Equal(c.Args, want) || len(c.Env) > 0 || c.As != nil {
 			t.Errorf("call %+v", c)
 		}
@@ -364,6 +369,21 @@ func TestInterruptedDatabaseOperationsCanBeRepeated(t *testing.T) {
 		if len(s.databasesOf(t, "a.test")) != 0 || len(m.databases) != 0 || len(m.users) != 0 {
 			t.Errorf("%s: left %v %v", step, m.databases, m.users)
 		}
+	}
+}
+
+// A site can prepare a transaction and leave. No end of a connection ends that.
+func TestATransactionThatWasLeftIsNamed(t *testing.T) {
+	const want = "sudo mariadb -e \"XA RECOVER FORMAT='SQL'\""
+	s, m := dbServer(t)
+	s.createDB(t, "a.test", "shop", "shop")
+	m.fail, m.answer = "DROP DATABASE", "ERROR 1205 (HY000) at line 4"
+	_, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
+	wantCode(t, "the database", err, rpc.CodeFailed, want)
+	wantCode(t, "the site", s.DeleteSite(t.Context(), domain(t, "a.test"), DeleteOptions{WithoutBackup: true}, quiet), rpc.CodeFailed, want)
+	m.fail = ""
+	if err := s.DeleteSite(t.Context(), domain(t, "a.test"), DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Error(err)
 	}
 }
 

@@ -68,6 +68,7 @@ type health struct {
 	Certificates *api.TLSList
 	Files        *api.FileList
 	Check        *api.SiteCheck
+	Firewall     *api.FirewallStatus
 }
 
 // unchecked is what could not be checked for the same reason.
@@ -109,16 +110,17 @@ func (s *server) health(ctx context.Context) (*health, error) {
 		return nil, err
 	}
 	var all sync.WaitGroup
-	problems := make([]error, 7)
+	problems := make([]error, 8)
 	ask(ctx, s, &all, api.OpServerStatus, struct{}{}, &h.Server, &problems[0])
 	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[1])
 	ask(ctx, s, &all, api.OpUpdatesList, struct{}{}, &h.Updates, &problems[2])
 	ask(ctx, s, &all, api.OpBackupList, api.BackupQuery{}, &h.Backups, &problems[3])
 	ask(ctx, s, &all, api.OpTLSList, struct{}{}, &h.Certificates, &problems[4])
 	ask(ctx, s, &all, api.OpFileList, struct{}{}, &h.Files, &problems[5])
-	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[6])
+	ask(ctx, s, &all, api.OpFirewallStatus, struct{}{}, &h.Firewall, &problems[6])
+	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[7])
 	all.Wait()
-	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the sites"} {
+	for i, name := range []string{"the disks", "the services", "the updates", "the backups", "the certificates", "the files of the panel", "the firewall", "the sites"} {
 		if problems[i] != nil {
 			h.cannotCheck(name, agentProblem(problems[i]))
 		}
@@ -138,6 +140,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 
 	h.aboutServices(s.now())
 	h.aboutServer()
+	h.aboutFirewall()
 	h.aboutBackups(s)
 	h.aboutCertificates(s.now())
 	h.aboutSites(s.now())
@@ -235,6 +238,23 @@ func (h *health) aboutServer() {
 	}
 	if h.Server.Reboot != nil {
 		h.warn(warning{Kind: "warning", Path: "/server", Section: stateSection, Title: "The server has to be restarted", Text: rebootReason(h.Server.Reboot)})
+	}
+}
+
+func (h *health) aboutFirewall() {
+	if h.Firewall == nil {
+		return
+	}
+	add := func(title string) {
+		h.warn(warning{Kind: "danger", Title: title, Text: "Every program on this server that listens on a port can then be reached from outside, those of sites included.", Path: "/firewall", Link: "Go to the firewall"})
+	}
+	switch {
+	case !h.Firewall.Installed:
+		add("This server has no firewall")
+	case !h.Firewall.Active:
+		add("The firewall is off")
+	case h.Firewall.Incoming == "allow":
+		add("The firewall lets in whatever no rule is about")
 	}
 }
 
@@ -578,5 +598,5 @@ func (s *server) home(w http.ResponseWriter, r *http.Request) error {
 
 // sshNeedsAttention reports whether the layout shows a warning about SSH.
 func sshNeedsAttention(ssh api.SSHStatus) bool {
-	return ssh.Passwords || ssh.Root || len(ssh.Exceptions) > 0 || ssh.Unclear || ssh.Stale || ssh.Broken
+	return ssh.Passwords || ssh.Root || len(ssh.Exceptions) > 0 || ssh.Unclear || ssh.Stale || ssh.Broken || ssh.Down
 }

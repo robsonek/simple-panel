@@ -630,6 +630,58 @@ func TestTheBackupOfADeletionExpiresLast(t *testing.T) {
 	}
 }
 
+// The user of a database can take his password away, or have one of an old kind.
+func TestAStrangePasswordKeepsNoSiteFromItsBackups(t *testing.T) {
+	for _, hash := range []string{"", "5d2e19393cc5ef67"} {
+		s, r, m := backupServer(t)
+		m.users["shop"] = hash
+		s.backUp(t)
+		if n := count(r.repos[localAddress], "a.test"); n != 1 {
+			t.Fatalf("%q: %d backups", hash, n)
+		}
+		s.mustRestore(t, RestoreOptions{Site: domain(t, "a.test")})
+		if got := m.users["shop"]; !passwordHashSQL.MatchString(got) {
+			t.Errorf("%q: afterwards %q", hash, got)
+		}
+	}
+	// That there is no user is something else.
+	s, _, m := backupServer(t)
+	delete(m.users, "shop")
+	if err := s.RunBackups(t.Context(), quiet); err == nil {
+		t.Error("no error without the user")
+	}
+}
+
+// The new server cannot know what the lost one was told.
+func TestTheBackupsOfAnotherServerWaitForTheNumberOfDays(t *testing.T) {
+	s, r, _ := backupServer(t)
+	remote := "s3:https://s3.example/bucket/server1"
+	panel := madeAt(panelHost, "", s.now().AddDate(0, 0, -1))
+	panel.tags = []string{serverTag + "another"}
+	r.repos[remote] = &fakeRepo{password: "old key", snapshots: append(daily(s, "shop.test", 60, 1), panel)}
+	result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet)
+	if err != nil || !result.AsksRetention {
+		t.Fatalf("%+v, %v", result, err)
+	}
+	for range 2 {
+		s.backUp(t)
+		s.setClock(r, s.now().AddDate(0, 0, 1))
+	}
+	if n := count(r.repos[remote], "shop.test"); n != 60 {
+		t.Errorf("%d of 60 are left", n)
+	}
+	if of := s.backups(t, "").Places; !strings.Contains(of[1].ExpiryError, "backup retention --days 14") || of[0].ExpiryError != "" {
+		t.Errorf("places %+v", of)
+	}
+	if err := s.SetRetention(t.Context(), 30, quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.backUp(t)
+	if n := count(r.repos[remote], "shop.test"); n < 30 || n > 32 {
+		t.Errorf("%d are left of 30 days", n)
+	}
+}
+
 // "The newest one" is what somebody wants back who does not say more.
 func TestWhichBackupIsTheNewest(t *testing.T) {
 	s, r, _ := backupServer(t)

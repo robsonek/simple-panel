@@ -98,7 +98,7 @@
       <li><p class="mb-1">Add or change the remote place:</p><code>sudo simple-panel backup setup</code></li>
       {{if not .NoRemote}}<li><p class="mb-1">Give the remote place up. What is there stays:</p><code>sudo simple-panel backup forget-remote</code></li>
       {{end -}}
-      <li><p class="mb-1">Keep backups for another time, at least 3 days. This also makes room at once if the disk is full:</p><code>sudo simple-panel backup retention --days {{.List.RetentionDays}}</code></li>
+      <li><p class="mb-1">Keep backups for another time, at least 3 days. This also makes room at once if the disk is full, and it counts for the remote place from the next backup on:</p><code>sudo simple-panel backup retention --days {{.List.RetentionDays}}</code></li>
       <li><p class="mb-1">List all backups:</p><code>sudo simple-panel backup list</code></li>
       <li><p class="mb-1">Bring all sites to a new server. Run these there, one after the other. The first asks for the recovery key:</p><code>sudo simple-panel backup setup</code><br><code>sudo simple-panel backup restore --all</code></li>
     </ul>

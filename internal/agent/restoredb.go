@@ -482,7 +482,7 @@ func (a *Agent) dropDefinitions(ctx context.Context, name string) error {
 		return nil
 	}
 	_, err = a.rootSQL(ctx, drops...)
-	return err
+	return heldBack(name, err)
 }
 
 // moveTables moves tables between databases in the given order. MariaDB does all of it or
@@ -496,7 +496,7 @@ func (a *Agent) moveTables(ctx context.Context, moves []tableMove) error {
 		parts = append(parts, quoteName(m.from)+"."+quoteName(m.table)+" TO "+quoteName(m.to)+"."+quoteName(m.as))
 	}
 	_, err := a.rootSQL(ctx, "RENAME TABLE "+strings.Join(parts, ", "))
-	return err
+	return heldBack(moves[0].from, err)
 }
 
 type tableMove struct{ from, table, to, as string }
@@ -937,7 +937,9 @@ func (a *Agent) putBackDefinitions(ctx context.Context, j *restoreJournal, db *r
 }
 
 // keepDefinitions copies the file with the definitions of a database to where root finds
-// it, and tells how to load it.
+// it, and tells how to load it: as the user of the database. mariadb-dump writes the body of a
+// routine as the site has written it, and the client does not see where a comment ends in all cases
+// as the server does. So a body can have statements that the client takes for some of their own.
 func (a *Agent) keepDefinitions(j *restoreJournal, db *restoredDatabase, refused error) (advice string, err error) {
 	data, err := os.ReadFile(a.at(definitions(j, db, "old")))
 	if err != nil {
@@ -951,7 +953,8 @@ func (a *Agent) keepDefinitions(j *restoreJournal, db *restoredDatabase, refused
 	if err := a.writeFile(file{path: kept, data: data, mode: 0o600}); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("the views, triggers and routines of the database %s could not all be created again, maybe because one of them needs more rights than the database user has (%v). To create them as root, run: sudo cat %s | sudo mariadb %s", name, refused, kept, name), nil
+	return fmt.Sprintf("the views, triggers and routines of the database %[1]s could not all be created again, maybe because one of them needs more rights than the database user has (%[2]v). They are in %[3]s. The site has written what is in this file, so never load it as root: that would also run what may be hidden in it. "+
+		"To create everything that the database user %[4]s may create, run this, which asks for his password: sudo cat %[3]s | mariadb --sandbox --binary-mode --skip-local-infile --force --user=%[4]s --password %[1]s. One that root had made has to be created by hand, by somebody who has read it", name, refused, kept, db.User), nil
 }
 
 // parkedTables returns the databases that hold the tables from before the restore, as

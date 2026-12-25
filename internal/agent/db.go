@@ -142,8 +142,9 @@ func (a *Agent) runSQL(ctx context.Context, lockWait time.Duration, statements .
 	sql := fmt.Sprintf("SET SESSION lock_wait_timeout = %d;\n%s;\n", int(lockWait.Seconds()), strings.Join(statements, ";\n"))
 	res, err := a.run.Run(ctx, sysrun.Cmd{
 		// --no-defaults has to come first. No option file must change anything.
+		// A site can give a table a name with line breaks, which must reach the server as they are.
 		Path:  mariadbClient,
-		Args:  []string{"--no-defaults", "--batch", "--skip-column-names", "--protocol=socket", "--default-character-set=utf8mb4"},
+		Args:  []string{"--no-defaults", "--batch", "--skip-column-names", "--protocol=socket", "--default-character-set=utf8mb4", "--binary-mode"},
 		Stdin: strings.NewReader(sql),
 	})
 	if err != nil {
@@ -152,6 +153,16 @@ func (a *Agent) runSQL(ctx context.Context, lockWait time.Duration, statements .
 		}
 	}
 	return res.Stdout, err
+}
+
+// heldBack explains an error of a statement that has waited for a lock on a database in vain.
+// Everybody was thrown out before, so what holds it has no connection. MariaDB does not tell whose
+// transaction that is, so the panel cannot end it by itself.
+func heldBack(name string, err error) error {
+	if err == nil || !strings.Contains(err.Error(), "ERROR 1205 ") {
+		return err
+	}
+	return fmt.Errorf("something still holds a lock on the database %s, most likely a transaction that its site has prepared and left. To list those, run on the server: sudo mariadb -e \"XA RECOVER FORMAT='SQL'\". To end one, take what the column \"data\" says for ID: sudo mariadb -e \"XA ROLLBACK ID\". Then try again: %w", name, err)
 }
 
 var sqlErrorCode = regexp.MustCompile(`ERROR \d+ \(\w+\)`)
@@ -499,6 +510,9 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress
 	}
 	p("Deleting the database " + req.Name.String())
 	if err := a.removeDatabase(ctx, dbs, req.Name.String()); err != nil {
+		if reported, ok := errors.AsType[*rpc.Error](err); ok {
+			return none, reported
+		}
 		return none, rpc.Failed("the deletion did not finish, delete the database again", err)
 	}
 	return none, nil
@@ -517,6 +531,9 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 		"KILL CONNECTION USER "+quoteName(user.String()),
 		"DROP DATABASE IF EXISTS "+quoteName(name),
 	); err != nil {
+		if held := heldBack(name, err); held != err {
+			return rpc.Failed("the deletion did not finish: "+plain(held), err)
+		}
 		return err
 	}
 	site := dbs.Databases[name].Site

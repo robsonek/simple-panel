@@ -23,6 +23,7 @@ type serverPanel struct {
 	backups  api.BackupList
 	certs    api.TLSList
 	files    api.FileList
+	firewall api.FirewallStatus
 	broken   map[string]string // states of sites by domain; "gone" is not on the server
 	silent   map[string]bool   // operations that get no answer
 }
@@ -39,6 +40,7 @@ func newServerPanel(t *testing.T) *serverPanel {
 	for _, name := range []string{api.ServiceNginx, api.ServiceMariaDB, api.ServiceFail2ban, api.ServiceCron} {
 		p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: name}, State: api.ServiceRuns, Since: hour(-100)})
 	}
+	p.firewall = api.FirewallStatus{Installed: true, Active: true, Incoming: "deny"}
 	p.updates = api.UpdatesList{Refreshed: hour(-2), Tried: hour(-2), Security: true}
 	for name, host := range map[string]string{api.SourceSury: "packages.sury.org", api.SourceNginx: "nginx.org", api.SourceMariaDB: "dlm.mariadb.com", api.SourcePanel: "panel.example"} {
 		p.updates.Sources = append(p.updates.Sources, api.UpdateSource{Name: name, Host: host, Auto: true, Really: true, Pattern: "x"})
@@ -74,6 +76,8 @@ func newServerPanel(t *testing.T) *serverPanel {
 				}
 			}
 			return check, err
+		case api.OpFirewallStatus:
+			return p.firewall, nil
 		case api.OpPHPList:
 			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
 		}
@@ -268,16 +272,37 @@ func (p *serverPanel) submitApply(site store.Site) {
 	}
 }
 
+func TestTheDashboardLooksAtTheWaysIn(t *testing.T) {
+	for want, change := range map[string]func(*serverPanel){
+		"This server has no firewall":                    func(p *serverPanel) { p.firewall = api.FirewallStatus{} },
+		"The firewall is off":                            func(p *serverPanel) { p.firewall.Active = false },
+		"The firewall lets in whatever no rule is about": func(p *serverPanel) { p.firewall.Incoming = "allow" },
+		"No SSH server runs":                             func(p *serverPanel) { p.status.SSH.Down = true },
+	} {
+		p := newServerPanel(t)
+		if page := p.get("/"); strings.Contains(page.text(), want) || !strings.Contains(page.text(), "is in order") {
+			t.Errorf("all is well: %s", page.text())
+		}
+		change(p)
+		page := p.get("/")
+		wantText(t, want, page, want)
+		if strings.Contains(page.text(), "is in order") {
+			t.Errorf("%s: %s", want, page.text())
+		}
+	}
+}
+
 // What nobody could look at is not in order.
 func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 	for op, want := range map[string]string{
-		api.OpServerStatus: "the disks",
-		api.OpBackupList:   "the backups",
-		api.OpTLSList:      "the certificates",
-		api.OpUpdatesList:  "the updates",
-		api.OpServiceList:  "the services",
-		api.OpFileList:     "the files of the panel",
-		api.OpSiteCheck:    "the sites",
+		api.OpServerStatus:   "the disks",
+		api.OpBackupList:     "the backups",
+		api.OpTLSList:        "the certificates",
+		api.OpUpdatesList:    "the updates",
+		api.OpServiceList:    "the services",
+		api.OpFileList:       "the files of the panel",
+		api.OpFirewallStatus: "the firewall",
+		api.OpSiteCheck:      "the sites",
 	} {
 		p := newServerPanel(t)
 		p.silent[op] = true

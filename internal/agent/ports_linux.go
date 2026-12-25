@@ -69,6 +69,36 @@ func portGuard(first, last int32) []bpfInsn {
 	}
 }
 
+// rangeGuard refuses setsockopt(2) with IP_LOCAL_PORT_RANGE to the users from first to last. With
+// a range of one port, a program that asks for port 0 gets just that one, so the kernel would no
+// longer choose. The option has this level for sockets of IPv6 as well, and io_uring gets here too.
+// Only a program of 32 bits does not, on a kernel of 64: the sandboxes let none run.
+func rangeGuard(first, last int32) []bpfInsn {
+	const (
+		uidGid = 15 // bpf_get_current_uid_gid
+		// Fields of struct bpf_sockopt, and what they must not be together.
+		level, optname, optlen = 24, 28, 32
+		ip, localPortRange     = 0, 51
+	)
+	return []bpfInsn{
+		{code: 0xbf, regs: 0x16},                              // r6 = r1, what setsockopt was called with
+		{code: 0x85, imm: uidGid},                             // r0 = the numbers of the user and the group
+		{code: 0xbc, regs: 0x00},                              // w0 = w0, that of the user
+		{code: 0xa5, regs: 0x00, off: 7, imm: first},          // if r0 < first: allow
+		{code: 0x25, regs: 0x00, off: 6, imm: last},           // if r0 > last: allow
+		{code: 0x61, regs: 0x61, off: level},                  // r1 = the level
+		{code: 0x55, regs: 0x01, off: 4, imm: ip},             // if r1 != IPPROTO_IP: allow
+		{code: 0x61, regs: 0x61, off: optname},                // r1 = the option
+		{code: 0x55, regs: 0x01, off: 2, imm: localPortRange}, // if it is another one: allow
+		{code: 0xb7, regs: 0x00},                              // r0 = 0, which refuses
+		{code: 0x95},                                          // return
+		{code: 0xb7, regs: 0x01},                              // allow: r1 = 0
+		{code: 0x63, regs: 0x16, off: optlen},                 // the kernel is to use the value of the caller, also a long one
+		{code: 0xb7, regs: 0x00, imm: 1},                      // r0 = 1
+		{code: 0x95},                                          // return
+	}
+}
+
 // guardPorts keeps the users of sites from opening ports, wherever their processes run.
 func guardPorts() error {
 	const cgroups, pins = "/sys/fs/cgroup", "/sys/fs/bpf"
@@ -77,17 +107,27 @@ func guardPorts() error {
 		return err
 	}
 	defer root.Close()
-	for name, kind := range map[string]uint32{"bind4": unix.BPF_CGROUP_INET4_BIND, "bind6": unix.BPF_CGROUP_INET6_BIND} {
-		if err := guardBind(root, filepath.Join(pins, "simple_panel_"+name), kind); err != nil {
+	for name, g := range map[string]portProgram{
+		"bind4": {unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(minUID, maxUID)},
+		"bind6": {unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(minUID, maxUID)},
+		"range": {unix.BPF_PROG_TYPE_CGROUP_SOCKOPT, unix.BPF_CGROUP_SETSOCKOPT, rangeGuard(minUID, maxUID)},
+	} {
+		if err := g.attach(root, filepath.Join(pins, "simple_panel_"+name)); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 	}
 	return nil
 }
 
-// guardBind attaches the program for one kind of address to all processes. It stays
-// until the system is restarted. The file at pin is how a later agent finds it again.
-func guardBind(cgroup *os.File, pin string, kind uint32) error {
+// portProgram is a program for one kind of system call, which kind and at say.
+type portProgram struct {
+	kind, at uint32
+	insns    []bpfInsn
+}
+
+// attach attaches the program to all processes. It stays until the system is restarted. The file at
+// pin is how a later agent finds it again.
+func (g portProgram) attach(cgroup *os.File, pin string) error {
 	path, err := unix.BytePtrFromString(pin)
 	if err != nil {
 		return err
@@ -97,10 +137,10 @@ func guardBind(cgroup *os.File, pin string, kind uint32) error {
 	loaded := errors.Is(err, fs.ErrNotExist)
 	if loaded {
 		var log [4096]byte
-		insns, license := portGuard(minUID, maxUID), [4]byte{'M', 'I', 'T'}
+		license := [4]byte{'M', 'I', 'T'}
 		load := bpfLoad{
-			kind: unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, attachType: kind, count: uint32(len(insns)),
-			insns: unsafe.Pointer(&insns[0]), license: unsafe.Pointer(&license),
+			kind: g.kind, attachType: g.at, count: uint32(len(g.insns)),
+			insns: unsafe.Pointer(&g.insns[0]), license: unsafe.Pointer(&license),
 			logLevel: 1, logSize: uint32(len(log)), log: unsafe.Pointer(&log),
 		}
 		copy(load.name[:], strings.TrimPrefix(filepath.Base(pin), "simple_panel_")) // 15 characters at most
@@ -118,7 +158,7 @@ func guardBind(cgroup *os.File, pin string, kind uint32) error {
 	} else {
 		defer unix.Close(fd)
 	}
-	attach := bpfAttach{target: uint32(cgroup.Fd()), prog: uint32(fd), kind: kind, flags: unix.BPF_F_ALLOW_MULTI}
+	attach := bpfAttach{target: uint32(cgroup.Fd()), prog: uint32(fd), kind: g.at, flags: unix.BPF_F_ALLOW_MULTI}
 	_, err = bpf(unix.BPF_PROG_ATTACH, unsafe.Pointer(&attach), unsafe.Sizeof(attach))
 	if errors.Is(err, unix.EINVAL) && !loaded {
 		return nil // it is attached already, by the agent that has loaded it

@@ -201,6 +201,9 @@ func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts account
 	if kind == markDelete {
 		return rpc.Conflict(fmt.Sprintf("the deletion of %s was interrupted, delete it again first", spec.Domain))
 	}
+	if a.deletes(spec.Domain) {
+		return rpc.Conflict(fmt.Sprintf("the deletion of %s has begun, and goes on once its last backup has ended", spec.Domain))
+	}
 	if err := a.checkRestored(ctx, spec.Domain); err != nil {
 		return err
 	}
@@ -599,6 +602,9 @@ func (a *Agent) siteStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress)
 		if busy == ref.Domain {
 			exists, err := a.exists(specPath(ref.Domain))
 			return api.SiteState{Exists: exists, Busy: true}, err
+		}
+		if a.deletionBegan(ctx, ref.Domain) {
+			return api.SiteState{Exists: true, Deleting: true, Attention: "The deletion of this site has begun. Its last backup is being made, and once that has ended, the site goes. Whatever is changed until then goes with it."}, nil
 		}
 		state, err := a.collectState(ctx, ref.Domain)
 		if _, after := a.running(); after == before {

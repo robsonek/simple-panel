@@ -135,9 +135,10 @@ func (m *mariaServer) run(input string) (string, error) {
 			if m.tables[about] != nil {
 				out.WriteString(m.charsets[about] + "\n")
 			}
-		case strings.HasPrefix(statement, "SELECT JSON_VALUE"):
-			if all := literal.FindAllStringSubmatch(statement, -1); m.users[all[1][1]] != "" {
-				out.WriteString(m.users[all[1][1]] + "\n")
+		case strings.HasPrefix(statement, "SELECT CONCAT('=', IFNULL(JSON_VALUE"):
+			all := literal.FindAllStringSubmatch(statement, -1)
+			if hash, ok := m.users[all[len(all)-1][1]]; ok {
+				out.WriteString("=" + hash + "\n")
 			}
 		case strings.HasPrefix(statement, "SELECT Host, JSON_VALUE"):
 			for _, account := range slices.Sorted(maps.Keys(m.accounts)) {
@@ -341,6 +342,15 @@ func TestARestoredSiteIsBackedUp(t *testing.T) {
 	if n := started(); n != 1 {
 		t.Errorf("%d backups were started", n)
 	}
+	// Also if the site was deleted a moment ago.
+	if err := s.RunBackup(t.Context(), site, api.BackupBeforeDeletion, quiet); err != nil {
+		t.Fatal(err)
+	}
+	s.mustRestore(t, RestoreOptions{Site: site, WithoutBackup: true})
+	if s.aboutToBeDeleted(site, s.now()) {
+		t.Error("the backup of the restored site is left out")
+	}
+	s.reset()
 	s.fail["backup run --site=a.test"] = "no room"
 	var said []string
 	if err := s.Restore(t.Context(), RestoreOptions{Site: site}, func(line string) { said = append(said, line) }); err != nil {
@@ -502,6 +512,34 @@ func TestFailedRestoreLeavesTheSiteAsItWas(t *testing.T) {
 // cutOff makes the restore stop as if its process was killed, before the program with
 // this command line runs for the nth time.
 type cutOff struct{}
+
+// The power fails right after files and tables have changed places, and the disk with the sites is
+// mounted after the agent has started. Without the files, the tables must not go back either.
+func TestUndoingWaitsForTheDiskWithTheSites(t *testing.T) {
+	s, _, m := changedShopWithBackups(t)
+	site := domain(t, "a.test")
+	before := siteContent(t, s, m)
+	s.killedAt(restartPHP, func() { s.Restore(t.Context(), RestoreOptions{Site: site, WithoutBackup: true}, quiet) })
+	if got := s.read("/var/www/a.test/public/index.html"); got != "one" {
+		t.Fatalf("killed too early: %q", got)
+	}
+	disk := s.at(webDir)
+	if err := errors.Join(os.Rename(disk, disk+".disk"), os.Mkdir(disk, 0o755)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.finishRestores(t.Context()); err == nil || !strings.Contains(err.Error(), "not mounted") {
+		t.Errorf("without the disk: %v", err)
+	}
+	if err := errors.Join(os.Remove(disk), os.Rename(disk+".disk", disk)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.finishRestores(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if after := siteContent(t, s, m); after != before {
+		t.Errorf("before\n%s\nafter\n%s", before, after)
+	}
+}
 
 // TestRestoreSurvivesACrash cuts a restore off before every single program that it
 // runs. Afterwards the agent has to bring the site into one of the two states.
@@ -866,7 +904,7 @@ func TestUndoingGoesAsFarAsItCan(t *testing.T) {
 		prepare func(*server, *mariaServer)
 		reason  string
 	}{
-		"definitions": {func(s *server, m *mariaServer) { s.failOnce, m.fail = true, "CREATE PROCEDURE q" }, "sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | sudo mariadb shop"},
+		"definitions": {func(s *server, m *mariaServer) { s.failOnce, m.fail = true, "CREATE PROCEDURE q" }, "sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | mariadb --sandbox --binary-mode --skip-local-infile --force --user=shop --password shop"},
 		"start":       {func(*server, *mariaServer) {}, "PHP-FPM does not start"},
 	} {
 		s, m, before := changedShop(t)

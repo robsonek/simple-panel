@@ -381,6 +381,8 @@ type SSHStatus struct {
 	// Unclear means that the agent cannot tell whether there are Exceptions, or whether the server
 	// is Stale.
 	Unclear bool
+	// Down means that no SSH server runs.
+	Down bool
 	// Broken means that the server cannot read its configuration, so nothing else is known.
 	Broken bool
 	// Stale means that all of this is what the files say, and that they were changed after
