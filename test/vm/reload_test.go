@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -96,6 +99,14 @@ func TestSiteReloadUnderTraffic(t *testing.T) {
 	close(stop)
 	n := <-stopped
 	requests.Wait()
+	// PHP itself says for each signal that it has begun to reload, also while it still does.
+	log, err := os.ReadFile("/var/log/simple-panel/sites/a.test/php.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloads := strings.Count(string(log), "Reloading in progress"); reloads < 20 {
+		t.Errorf("PHP has reloaded %d times for 20 calls", reloads)
+	}
 	t.Logf("%d requests while 20 reloads took %s, the longest %s", n, took, time.Duration(longest.Load()))
 	if wrong.Load() > 0 {
 		t.Errorf("%d of %d requests were not answered", wrong.Load(), n)
@@ -244,6 +255,7 @@ func TestSiteReloadDuringChanges(t *testing.T) {
 	close(stop)
 	others.Wait()
 	t.Logf("%d connections meanwhile", asked.Load())
+	checkRefusedPoolIsGivenBack(t, spec, memory)
 	if now := property(t, service, "MainPID"); now != pid || property(t, service, "NRestarts") != "0" {
 		t.Errorf("PHP has ended: process %s, then %s, %s restarts", pid, now, property(t, service, "NRestarts"))
 	}
@@ -276,6 +288,57 @@ func TestSiteReloadDuringChanges(t *testing.T) {
 	}
 	if out := asSite(t, spec, reloadCommand(spec)); out != reloaded {
 		t.Errorf("repaired: %q", out)
+	}
+}
+
+// checkRefusedPoolIsGivenBack has PHP read a new pool for certain, between the moment when that is
+// written and the one when nginx refuses the change.
+func checkRefusedPoolIsGivenBack(t *testing.T, spec api.SiteSpec, memory func() string) {
+	t.Helper()
+	const hold, broken = "/etc/nginx/simple-panel.d/a.test/a-hold.conf", "/etc/nginx/simple-panel.d/a.test/broken.conf"
+	before := memory()
+	// Callers that still wait there would reload PHP afterwards, and hide it if the agent does not.
+	socket := reloadUnit(spec) + ".socket"
+	output(t, "/usr/bin/systemctl", "stop", socket)
+	defer output(t, "/usr/bin/systemctl", "start", socket)
+	eventually(t, "no reload is under way", func() bool {
+		return output(t, "/usr/bin/systemctl", "list-units", "--plain", "--no-legend", reloadUnit(spec)+"@*") == ""
+	})
+	// nginx waits at the first file until somebody writes to it, and refuses the second one.
+	if err := syscall.Mkfifo(hold, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(broken, []byte("nonsense;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refused, php := spec, *spec.PHP
+	php.MemoryMB = 333
+	refused.PHP = &php
+	done := make(chan error, 1)
+	go func() {
+		_, err := call[struct{}](t, api.OpSiteApply, refused)
+		done <- err
+	}()
+	eventually(t, "the new pool is written", inFile("/etc/simple-panel/fpm/"+spec.User.String()+".conf", "333M"))
+	// As by a reload from before the change that has waited for a request until now.
+	output(t, "/usr/bin/systemctl", "reload", fpmUnit(spec)+".service")
+	eventually(t, "PHP has read the new pool", func() bool { return memory() == "333M" })
+	writer, err := os.OpenFile(hold, os.O_WRONLY, 0) // waits for nginx
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(hold); err != nil {
+		t.Fatal(err)
+	}
+	writer.Close()
+	if err := <-done; err == nil {
+		t.Error("nginx accepts nonsense")
+	}
+	if err := os.Remove(broken); err != nil {
+		t.Fatal(err)
+	}
+	if !becomes(15*time.Second, func() bool { return memory() == before }) {
+		t.Errorf("PHP goes on with a pool that was refused: %s, want %s", memory(), before)
 	}
 }
 
@@ -341,6 +404,29 @@ func TestSiteReloadBelongsToItsSite(t *testing.T) {
 	if out, code := ola.run("site-reload"); code != 0 || out != reloaded {
 		t.Fatalf("a: exit %d %q", code, out)
 	}
+	// systemd would put the address that the client chooses into the environment of the service.
+	drop := "/etc/systemd/system/" + reloadUnit(a) + "@.service.d"
+	if err := os.MkdirAll(drop, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(drop+"/env.conf", []byte("[Service]\nExecStartPre=/usr/bin/env\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	env := asSite(t, a, `python3 -c '
+import socket
+s = socket.socket(socket.AF_UNIX)
+s.bind("\0chosen-by-the-site")
+s.connect("`+reloadSocket(a)+`")
+print(b"".join(iter(lambda: s.recv(4096), b"")).decode())'`)
+	if !strings.Contains(env, "PATH=") || !strings.HasSuffix(strings.TrimSpace(env), "ok") || strings.Contains(env, "chosen-by-the-site") {
+		t.Errorf("the environment of the service: %s", env)
+	}
+	if err := os.RemoveAll(drop); err != nil {
+		t.Fatal(err)
+	}
+	output(t, "/usr/bin/systemctl", "daemon-reload")
+	time.Sleep(2 * time.Second) // the calls of before count for the limit
 	// Harmless calls at the same time all succeed.
 	var calls sync.WaitGroup
 	for range 12 {
@@ -385,8 +471,9 @@ func TestSiteReloadBelongsToItsSite(t *testing.T) {
 	if time.Since(began) > 10*time.Second {
 		t.Error("that took longer than the flood")
 	}
-	out := asSite(t, a, reloadCommand(a))
-	t.Logf("a during the flood: %s", out)
+	if out := asSite(t, a, reloadCommand(a)); out != reloaded && !strings.Contains(out, "too many requests") {
+		t.Errorf("a during the flood: %s", out)
+	}
 	t.Logf("the flood: %s", <-flooded)
 	start := time.Now()
 	if !becomes(20*time.Second, func() bool { return asSite(t, a, reloadCommand(a)) == reloaded }) {
@@ -459,26 +546,62 @@ func TestSiteReloadLeavesAStoppedPHPAlone(t *testing.T) {
 		t.Errorf("after the change: %q after %s", out, time.Since(began))
 	}
 
-	// Somebody asks all the time, during restores and while the site is turned off and on. Root can
-	// use the socket as well, and nothing stops this one.
+	// Somebody has PHP reloaded all the time, during restores and while the site is turned off and on.
+	// The socket lets only two calls a second through, which would hardly ever meet the moment in which
+	// PHP is stopped. So this runs what the service runs, as often as possible.
+	unit, err := os.ReadFile("/etc/systemd/system/" + reloadUnit(spec) + "@.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, line, _ := strings.Cut(string(unit), "\nExecStart=")
+	line, _, _ = strings.Cut(line, "\n")
+	reload := strings.Fields(line)
+	if len(reload) < 2 || reload[0] != "/usr/bin/systemctl" {
+		t.Fatalf("the service runs %q", line)
+	}
 	mustRun(t, "backup", "run")
 	snapshot := siteBackups(t, spec).Snapshots[0]
-	stop, stopped := make(chan struct{}), make(chan struct{})
+	stop := make(chan struct{})
+	var callers sync.WaitGroup
 	var asked atomic.Int64
-	go func() {
-		defer close(stopped)
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-				if dialReload(reloadSocket(spec)) {
-					asked.Add(1)
+	for range 8 {
+		callers.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					if exec.Command(reload[0], reload[1:]...).Run() == nil {
+						asked.Add(1)
+					}
 				}
-				time.Sleep(5 * time.Millisecond)
 			}
+		})
+	}
+	// systemd also calls PHP failed if the stop has met the program that sends the signal for a reload.
+	// What counts is that the stop has succeeded and nothing is left.
+	stoppedNow := func(when string) {
+		t.Helper()
+		if state := property(t, service, "ActiveState"); state != "inactive" && state != "failed" {
+			t.Errorf("%s, and PHP is %s", when, state)
 		}
-	}()
+		if left := phpOf(siteUser(t, spec).Uid); len(left) > 0 {
+			t.Errorf("%s, and PHP still runs: %q", when, left)
+		}
+	}
+	// The stop of a unit is what they must not cancel.
+	for i := range 20 {
+		if len(phpOf(siteUser(t, spec).Uid)) == 0 {
+			t.Error("PHP does not run before it is stopped")
+		}
+		if out, err := exec.Command("/usr/bin/systemctl", "stop", fpmUnit(spec)+".socket", service).CombinedOutput(); err != nil {
+			t.Errorf("stop %d: %v %s", i, err, out)
+		}
+		stoppedNow("stopped")
+		// Which also forgets how often it was started, for which the socket has a limit.
+		output(t, "/usr/bin/systemctl", "reset-failed", fpmUnit(spec)+".socket", service)
+		output(t, "/usr/bin/systemctl", "start", service)
+	}
 	for i := range 3 {
 		put(t, spec, "version", "two")
 		if _, err := call[struct{}](t, api.OpBackupRestore, api.BackupRestore{Site: spec.Domain, Place: snapshot.Place, Snapshot: snapshot.ID, Files: true, Databases: true}); err != nil {
@@ -487,17 +610,15 @@ func TestSiteReloadLeavesAStoppedPHPAlone(t *testing.T) {
 		checkShop(t, spec, "apple one")
 		spec.Enabled = false
 		mustApply(t, spec)
-		if state := property(t, service, "ActiveState"); state != "inactive" {
-			t.Errorf("disabled, and PHP is %s", state)
-		}
+		stoppedNow("disabled")
 		spec.Enabled = true
 		mustApply(t, spec)
 	}
 	close(stop)
-	<-stopped
-	t.Logf("%d connections meanwhile", asked.Load())
-	if asked.Load() == 0 {
-		t.Error("nobody has asked")
+	callers.Wait()
+	t.Logf("%d reloads meanwhile", asked.Load())
+	if asked.Load() < 100 {
+		t.Error("that is too few to prove anything")
 	}
 	checkShop(t, spec, "apple one")
 
@@ -528,6 +649,12 @@ func TestSiteReloadLeavesAStoppedPHPAlone(t *testing.T) {
 	if left := remains(t, spec, uid); len(left) > 0 {
 		t.Errorf("a deleted site leaves %q", left)
 	}
+}
+
+// phpOf returns the processes of PHP-FPM that a user has.
+func phpOf(uid uint32) []string {
+	out, _ := exec.Command("/usr/bin/pgrep", "--uid", strconv.Itoa(int(uid)), "php-fpm").Output()
+	return strings.Fields(string(out))
 }
 
 func dialReload(path string) bool {

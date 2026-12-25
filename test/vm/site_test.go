@@ -1284,7 +1284,7 @@ func remains(t *testing.T, spec api.SiteSpec, uid uint32) []string {
 	name, u := spec.Domain.String(), spec.User.String()
 	for _, path := range []string{
 		"/var/www/" + name, "/etc/simple-panel/sites/" + name + ".json", "/etc/simple-panel/nginx/sites/" + name + ".conf",
-		"/etc/simple-panel/fpm/" + u + ".conf", "/etc/simple-panel/tls/" + name, "/var/log/simple-panel/sites/" + name,
+		"/etc/simple-panel/fpm/" + u + ".conf", "/etc/simple-panel/fpm/" + u + ".conf.new", "/etc/simple-panel/tls/" + name, "/var/log/simple-panel/sites/" + name,
 		"/etc/systemd/system/" + fpmUnit(spec) + ".service", "/etc/systemd/system/" + fpmUnit(spec) + ".socket",
 		"/etc/systemd/system/multi-user.target.wants/" + fpmUnit(spec) + ".service",
 		"/run/" + fpmUnit(spec), "/var/lib/simple-panel/unfinished/" + name,
