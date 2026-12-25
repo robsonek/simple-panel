@@ -76,7 +76,7 @@ func Remove(ctx context.Context, r Runner, p rpc.Progress, pkgs ...string) error
 // PHPPackages are the packages of a PHP version on a server of the panel.
 func PHPPackages(version ident.PHPVersion) []string {
 	var names []string
-	for _, name := range []string{"fpm", "cli", "mbstring", "xml", "bcmath", "curl", "intl", "zip", "gd", "redis", "mysql"} {
+	for _, name := range []string{"fpm", "cli", "mbstring", "xml", "bcmath", "curl", "intl", "zip", "gd", "redis", "mysql", "sqlite3"} {
 		names = append(names, "php"+version.String()+"-"+name)
 	}
 	return names
