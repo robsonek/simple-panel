@@ -1541,9 +1541,30 @@ func TestStatusTellsTheTruth(t *testing.T) {
 	webServer(t)
 	spec := phpSpec(t, "a.test", "8.4")
 	mustApply(t, spec)
+	if !status(t, spec).Empty {
+		t.Error("a new site is said to have files")
+	}
 	put(t, spec, "public/index.php", "<?php echo 'fine';")
+	if status(t, spec).Empty {
+		t.Error("a site with a file is said to have none")
+	}
 	eventually(t, "the site answers", func() bool { a, err := request("http://a.test/", nil); return err == nil && a.body == "fine" })
 	checkHealthy(t, spec)
+	checkedAs := func(want string) {
+		t.Helper()
+		check, err := call[api.SiteCheck](t, api.OpSiteCheck, struct{}{})
+		if i := slices.IndexFunc(check.Sites, func(s api.CheckedSite) bool { return s.Domain == spec.Domain }); err != nil || i < 0 || check.Sites[i].State != want {
+			t.Errorf("the check of all sites: %+v, %v, want %q", check, err, want)
+		}
+	}
+	checkedAs(api.SiteComplete)
+	if err := os.Rename("/var/www/a.test", "/var/www/a.test.away"); err != nil {
+		t.Fatal(err)
+	}
+	checkedAs(api.SiteNoFiles)
+	if err := os.Rename("/var/www/a.test.away", "/var/www/a.test"); err != nil {
+		t.Fatal(err)
+	}
 	settled(t) // a connection to a worker that a reload is ending would be lost
 	unit, log := fpmUnit(spec)+".service", "/var/log/simple-panel/sites/a.test/php.log"
 

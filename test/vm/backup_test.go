@@ -861,6 +861,14 @@ func TestBackupSFTP(t *testing.T) {
 	if last := list.Snapshots[0]; last.Place != api.BackupLocal {
 		t.Errorf("the last backup: %+v", last)
 	}
+
+	if out := mustRun(t, "backup", "forget-remote", "--yes"); !strings.Contains(string(out), "authorized_keys") {
+		t.Errorf("backup forget-remote:\n%s", out)
+	}
+	if list := siteBackups(t, spec); len(list.Places) != 1 {
+		t.Errorf("the remote place is still there: %+v", list.Places)
+	}
+	mustRun(t, "backup", "run")
 }
 
 func TestBackupDeletion(t *testing.T) {

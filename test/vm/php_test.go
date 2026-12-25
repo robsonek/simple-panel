@@ -190,11 +190,14 @@ func TestPHPInstallAndRemove(t *testing.T) {
 	if !slices.Contains(installed(), ref.Version) {
 		t.Errorf("installed: %v", installed())
 	}
-	for _, name := range []string{"fpm", "cli", "mbstring", "xml", "bcmath", "curl", "intl", "zip", "gd", "redis", "mysql"} {
+	for _, name := range []string{"fpm", "cli", "mbstring", "xml", "bcmath", "curl", "intl", "zip", "gd", "redis", "mysql", "sqlite3"} {
 		status := output(t, "/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", "php8.2-"+name)
 		if status != "installed" {
 			t.Errorf("php8.2-%s is %s", name, status)
 		}
+	}
+	if list, err := call[api.PHPList](t, api.OpPHPList, struct{}{}); err != nil || !slices.Contains(list.Extensions["8.2"], "sqlite3") || slices.Contains(list.Extensions["8.2"], "fpm") {
+		t.Errorf("extensions: %v, %v", list.Extensions, err)
 	}
 	if load, active := property(t, "php8.2-fpm.service", "LoadState"), property(t, "php8.2-fpm.service", "ActiveState"); load != "masked" || active == "active" {
 		t.Errorf("the stock service is %s and %s", load, active)
