@@ -66,7 +66,7 @@ func (c reloadClient) report(ctx context.Context, stdout, stderr io.Writer) int 
 }
 
 var (
-	errTooManyReloads = errors.New("too many requests, try again in some seconds")
+	errTooManyReloads = errors.New("too many requests, or the site has used up its processes; try again in some seconds")
 	errNoReloadAnswer = errors.New("no answer in time, so it is not certain whether PHP was reloaded; try again")
 )
 
@@ -110,14 +110,15 @@ func isTimeout(err error) bool {
 func (c reloadClient) ask(ctx context.Context) error {
 	conn, err := new(net.Dialer).DialContext(ctx, "unix", c.socket)
 	switch {
+	// Nobody listens, or the queue is full. The latter also counts as a timeout, so it comes first.
+	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.EAGAIN):
+		return errTooManyReloads
 	case err != nil && (ctx.Err() != nil || isTimeout(err)): // the dialer can be ahead of ctx
 		return errNoReloadAnswer
 	case errors.Is(err, fs.ErrNotExist):
 		return errors.New("this site is disabled or has no PHP, so there is nothing to reload; its page in the panel shows which of both")
 	case errors.Is(err, fs.ErrPermission):
 		return fmt.Errorf("the socket %s belongs to somebody else; apply the site again in the panel", c.socket)
-	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.EAGAIN): // nobody listens, or the queue is full
-		return errTooManyReloads
 	case err != nil:
 		return err
 	}
@@ -127,7 +128,8 @@ func (c reloadClient) ask(ctx context.Context) error {
 			return err
 		}
 	}
-	data, err := io.ReadAll(io.LimitReader(conn, 4<<10))
+	// PHP can print hundreds of bytes for each extension that it does not find.
+	data, err := io.ReadAll(io.LimitReader(conn, 1<<20))
 	if isTimeout(err) {
 		return errNoReloadAnswer
 	}
@@ -145,12 +147,13 @@ func (c reloadClient) ask(ctx context.Context) error {
 	if last == "ok" {
 		return nil
 	}
-	// "[25-Dec-2026 16:02:42] NOTICE: configuration file ... test is successful", or lines with ERROR.
+	// "[25-Dec-2026 16:02:42] NOTICE: configuration file ... test is successful", or lines with ERROR,
+	// and maybe warnings of PHP. What systemctl says names the service.
 	var refused, failed string
 	for _, line := range lines[1:] {
 		if _, text, ok := strings.Cut(line, "] ERROR: "); ok {
 			refused = cmp.Or(refused, text)
-		} else if !strings.HasPrefix(line, "[") {
+		} else if strings.Contains(line, ".service") && !strings.HasPrefix(line, "[") {
 			failed = cmp.Or(failed, line)
 		}
 	}
@@ -160,5 +163,5 @@ func (c reloadClient) ask(ctx context.Context) error {
 	case failed != "":
 		return passing{fmt.Errorf("PHP of this site could not be reloaded: %s", failed)}
 	}
-	return passing{errors.New("the panel has not finished a change of this site, so PHP was not reloaded; the page of the site in the panel says what to do")}
+	return passing{errors.New("PHP was not reloaded, usually because the panel has not finished a change of this site; the page of the site in the panel says what to do")}
 }

@@ -66,14 +66,17 @@ func TestSiteReloadOutcomes(t *testing.T) {
 	}{
 		"reloaded":                     {[]string{"active\n" + tested + "ok\n"}, "", 1},
 		"while it reads its files":     {[]string{"reloading\nok\n"}, "", 1},
-		"closed at once":               {[]string{""}, "too many requests, try again in some seconds", 1},
+		"closed at once":               {[]string{""}, "too many requests, or the site", 1},
 		"refused by PHP":               {[]string{"active\n" + broken}, "goes on with what it has read before: [/etc/x.conf:4] unknown entry 'x'; ", 1},
+		"PHP has a lot to say":         {[]string{"active\n" + strings.Repeat("PHP Warning:  PHP Startup: Unable to load dynamic library 'x'\n", 400) + tested + "ok\n"}, "", 1},
+		"PHP was killed in its test":   {[]string{"active\nPHP Warning:  x\n", "active\nok\n"}, "", 2},
+		"no process left for it":       {[]string{""}, "or the site has used up its processes", 1},
 		"stopped":                      {[]string{"inactive\n"}, "PHP of this site is not running", 1},
 		"failed":                       {[]string{"failed\n"}, "PHP of this site is not running", 1},
 		"the panel changes the site":   {[]string{"active\n", "active\n", "active\nok\n"}, "", 3},
 		"PHP starts":                   {[]string{"activating\n", "active\nok\n"}, "", 2},
 		"it is being stopped":          {[]string{"active\n" + tested + conflict, "inactive\n"}, "PHP of this site is not running", 2},
-		"changed, and then too many":   {[]string{"active\n", ""}, "too many requests, try again in some seconds", 2},
+		"changed, and then too many":   {[]string{"active\n", ""}, "too many requests, or the site", 2},
 		"an ok that belongs to nobody": {[]string{"inactive\nok\n"}, "PHP of this site is not running", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -94,9 +97,9 @@ func TestSiteReloadOutcomes(t *testing.T) {
 
 func TestSiteReloadGivesUp(t *testing.T) {
 	for answer, want := range map[string]string{
-		"active\n":     "has not finished a change of this site",
+		"active\n":     "usually because the panel has not finished a change of this site",
 		"activating\n": "PHP of this site does not start",
-		"active\n[now] NOTICE: fine\nJob for x canceled.\n": "could not be reloaded: Job for x canceled.",
+		"active\n[now] NOTICE: fine\nPHP Warning:  something else\nJob for x.service canceled.\n": "could not be reloaded: Job for x.service canceled.",
 		"nothing": "no answer",
 	} {
 		e, _ := reloadServer(t, answer)
@@ -115,7 +118,7 @@ func TestSiteReloadGivesUp(t *testing.T) {
 func TestSiteReloadKeepsTheReason(t *testing.T) {
 	e, _ := reloadServer(t, "active\n", "nothing")
 	e.limit = 300 * time.Millisecond
-	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "has not finished a change of this site") || !strings.Contains(err.Error(), "not certain") {
+	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "usually because the panel has not finished a change of this site") || !strings.Contains(err.Error(), "not certain") {
 		t.Errorf("the last attempt gets no answer: %v", err)
 	}
 	over, cancel := context.WithCancel(t.Context())
@@ -148,7 +151,7 @@ func TestSiteReloadRefused(t *testing.T) {
 	if err := syscall.Bind(fd, &syscall.SockaddrUnix{Name: e.socket}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "too many requests, try again in some seconds") {
+	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "too many requests, or the site") {
 		t.Errorf("without a listener: %v", err)
 	}
 	if err := syscall.Listen(fd, 1); err != nil {
@@ -161,7 +164,7 @@ func TestSiteReloadRefused(t *testing.T) {
 		}
 		defer conn.Close()
 	}
-	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "too many requests, try again in some seconds") {
+	if err := e.reload(t.Context()); err == nil || !strings.Contains(err.Error(), "too many requests, or the site") {
 		t.Errorf("a full queue: %v", err)
 	}
 }
