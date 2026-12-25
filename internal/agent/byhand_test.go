@@ -653,6 +653,24 @@ func TestANewFileThatIsTakenBackIsWrittenLater(t *testing.T) {
 		t.Errorf("the next look: %v", err)
 	}
 
+	// Somebody deletes it. A change that replaces that, and is taken back, is no reason to forget it.
+	if err := os.Remove(s.at(fresh.path)); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.newChange(t.Context(), "x", fresh)
+	if err != nil || !c.pending() {
+		t.Fatal(err)
+	}
+	if err := c.commit(func() error { return errors.New("no") }, func() error { return nil }, func(_ context.Context, restore func() error) error { return restore() }); err == nil {
+		t.Fatal("no error")
+	}
+	if err := try(nil); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.exists(fresh.path); ok || err != nil {
+		t.Errorf("what somebody has deleted was written again without a word: %v", err)
+	}
+
 	// The server was cut off between the record and the file.
 	for name, tt := range map[string]struct {
 		record      string
