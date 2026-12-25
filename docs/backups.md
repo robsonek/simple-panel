@@ -76,6 +76,8 @@ sudo simple-panel backup run
 sudo simple-panel backup list
 ```
 
+As long as the server has no site, the list says when the panel itself was saved last in each place.
+
 A site may take 6 hours in each place, or longer if you say so with `sudo simple-panel backup limit --hours 24`. If the first backup of a large site needs more than that over your line, it is given up, but the next one goes on where it stopped.
 
 To set it up from a script, use flags. Keys are never given as arguments, because every user of a server can see those, but in a file with the access key on the first line and the secret key on the second. A script is not asked whether the repository is to be created:

@@ -409,7 +409,7 @@ func TestNotesStayWithTheirRepository(t *testing.T) {
 	ids := func() (all []string) {
 		t.Helper()
 		site := domain(t, "a.test")
-		snaps, err := s.Snapshots(t.Context(), &site, api.BackupRemote)
+		snaps, _, err := s.Snapshots(t.Context(), &site, api.BackupRemote)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -804,7 +804,7 @@ func TestNotesOfACopyAreItsOwn(t *testing.T) {
 	good := madeAt("a.test", "", s.now())
 	r.repos[remoteAddress].snapshots = append(r.repos[remoteAddress].snapshots, good)
 	site := domain(t, "a.test")
-	snaps, err := s.Snapshots(t.Context(), &site, api.BackupRemote)
+	snaps, _, err := s.Snapshots(t.Context(), &site, api.BackupRemote)
 	if err != nil || len(snaps) != 2 || snaps[1].ID != good.ID {
 		t.Errorf("a note about the local repository hides backups in the remote one: %+v, %v", snaps, err)
 	}
