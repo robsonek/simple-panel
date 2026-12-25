@@ -27,11 +27,12 @@
     <ul class="entries">
       {{range .Installed -}}
       <li>
+        {{$version := .Version -}}
         <strong class="entry-title">PHP {{.Version}}</strong>
         <p class="mb-0">{{with .Extensions}}{{join .}}{{else}}Not known{{end}}</p>
+        {{with .Outdated}}<p class="mb-0 mt-2"><strong>Not all sites with PHP {{$version}} use its extensions yet:</strong> {{join .}}. Restart their PHP on the page <a href="/server#services-title">Server</a>.</p>{{end}}
         {{if or .Add .Remove -}}
         <div class="entry-actions">
-          {{$version := .Version -}}
           {{if .Add -}}
           <form class="extension-form" method="post" action="/php/extensions/add">
             <input type="hidden" name="php" value="{{.Version}}">

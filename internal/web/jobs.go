@@ -41,6 +41,11 @@ func (v jobView) Active() bool {
 	return v.Status == store.JobQueued || v.Status == store.JobRunning
 }
 
+// Extension reports whether the job was about an extension of PHP, after which sites are restarted.
+func (v jobView) Extension() bool {
+	return v.Op == api.OpPHPExtensionAdd || v.Op == api.OpPHPExtensionRemove
+}
+
 // resultPage is the page that shows what became of a job. It is empty if there is none.
 type resultPage struct{ Path, Label string }
 

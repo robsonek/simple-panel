@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -95,6 +96,7 @@ type phpRow struct {
 	Broken           bool    // packages are missing or half done
 	Extensions       []string
 	Add, Remove      []string // extensions that the panel can add or remove now
+	Outdated         []string // sites that do not use all of them yet
 }
 
 type phpPage struct {
@@ -110,7 +112,7 @@ func (s *server) phpPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	page := phpPage{About: aboutExtension}
+	var page phpPage
 	if page.Jobs, err = s.pendingPHP(r); err != nil {
 		return err
 	}
@@ -126,12 +128,16 @@ func (s *server) phpPage(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		page.Unknown = agentProblem(err) + " The installed PHP versions are therefore not known."
 	} else {
+		page.About = aboutExtensions(list)
 		now := s.now()
 		for _, v := range slices.Backward(ident.PHPVersions()) {
 			row := phpRow{Version: v.String(), Sites: using[v.String()], Broken: slices.Contains(list.Broken, v), Extensions: list.Extensions[v.String()]}
 			row.Support, row.Warning = supportOf(v, now)
 			if i := slices.IndexFunc(page.Jobs, func(j phpJob) bool { return j.Version == row.Version }); i >= 0 {
 				row.Job = &page.Jobs[i]
+			}
+			if row.Job == nil { // a job restarts them itself
+				row.Outdated = list.Outdated[row.Version]
 			}
 			if row.Job == nil && !row.Broken && row.Extensions != nil {
 				for _, extension := range ident.PHPExtensions() {
@@ -235,11 +241,24 @@ type extensionText struct{ For, Note string }
 var aboutExtension = map[string]extensionText{
 	"apcu":    {"Keeps data that a site needs again and again in the memory of the server. No site sees that of another.", ""},
 	"gmp":     {"Calculates with very large whole numbers, for example for encryption.", ""},
-	"imagick": {"Edits images with ImageMagick. WordPress recommends it, but does the same with GD, which is always there.", "ImageMagick reads hundreds of formats, and security holes are found in it again and again. A site that accepts uploads gives them to it, so add it only if a site needs it. It cannot read PDF files here, because that would take one more program with a history of holes."},
+	"imagick": {"Edits images with ImageMagick. WordPress recommends it, but does the same with GD, which is always there.", "ImageMagick reads hundreds of formats, and security holes are found in it again and again. A site that accepts uploads gives them to it, so add it only if a site needs it."},
 	"ldap":    {"Asks a directory of users, such as Active Directory or OpenLDAP.", ""},
 	"mongodb": {"Connects to a MongoDB server, which the panel does not install.", ""},
 	"pgsql":   {"Connects to a PostgreSQL server, also through PDO. The panel does not install one.", ""},
 	"soap":    {"Talks to web services that use SOAP, as those of some shops, carriers and authorities do.", ""},
+}
+
+// aboutExtensions is aboutExtension with what depends on the server.
+func aboutExtensions(list api.PHPList) map[string]extensionText {
+	about := maps.Clone(aboutExtension)
+	imagick := about["imagick"]
+	if list.Ghostscript {
+		imagick.Note += " Ghostscript is installed on this server, and ImageMagick runs it for the PDF files that visitors upload. That is one more program with a history of holes. If nothing else needs it, remove it on the server: sudo apt remove ghostscript"
+	} else {
+		imagick.Note += " It cannot read PDF files here, because that would take Ghostscript, one more program with a history of holes."
+	}
+	about["imagick"] = imagick
+	return about
 }
 
 // extensionToChange returns the extension that the form of the PHP page names, and refuses it while
@@ -282,8 +301,12 @@ func (s *server) prepareExtension(_ http.ResponseWriter, r *http.Request) (descr
 	if err != nil {
 		return "", false, err
 	}
-	if note := aboutExtension[r.PostForm.Get("extension")].Note; note != "" {
-		description += "\n" + note
+	if name := r.PostForm.Get("extension"); aboutExtension[name].Note != "" {
+		list, err := callAgent[api.PHPList](r.Context(), s, api.OpPHPList, struct{}{})
+		if err != nil {
+			return "", false, &statusError{http.StatusServiceUnavailable, agentProblem(err) + " So nothing was changed."}
+		}
+		description += "\n" + aboutExtensions(list)[name].Note
 	}
 	return description + "\nIf an update of this version is waiting, it may be installed as well.", true, nil
 }

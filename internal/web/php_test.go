@@ -489,3 +489,88 @@ func TestEveryExtensionIsDescribed(t *testing.T) {
 		t.Error("one is described that cannot be added")
 	}
 }
+
+// phpServer has the page show what a server has.
+func phpServer(t *testing.T, list *api.PHPList) *panel {
+	t.Helper()
+	p := phpPanel(t)
+	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
+		switch op {
+		case api.OpPHPList:
+			if list == nil {
+				return nil, fmt.Errorf("hang up")
+			}
+			return *list, nil
+		case api.OpSiteStatus:
+			return p.siteState(req), nil
+		}
+		return nil, nil
+	})
+	return p
+}
+
+func TestTheExamplesAreAboutThisServer(t *testing.T) {
+	page := phpServer(t, &api.PHPList{Versions: []ident.PHPVersion{version("8.6")}, Extensions: map[string][]string{"8.6": {"mysql"}}}).get("/php")
+	wantText(t, "PHP 8.6 only", page, "sudo apt install php8.6-yaml")
+	for n := range page.nodes() {
+		if n.Data == "section" && attr(n, "aria-labelledby") == "extensions-title" {
+			for c := range n.Descendants() {
+				if strings.Contains(c.Data, "8.4") || strings.Contains(c.Data, "8.5") {
+					t.Errorf("another version: %q", c.Data)
+				}
+			}
+		}
+	}
+}
+
+func TestWhatPeopleHaveToKnowAboutGhostscript(t *testing.T) {
+	list := &api.PHPList{Versions: []ident.PHPVersion{version("8.6")}, Extensions: map[string][]string{"8.6": {"mysql"}}}
+	p := phpServer(t, list)
+	const without, with = "It cannot read PDF files here", "Ghostscript is installed on this server"
+	add := func() response { return p.post("/php/extensions/add", "php", "8.6", "extension", "imagick") }
+	for _, tt := range []struct {
+		there     bool
+		want, not string
+	}{{false, without, with}, {true, with, without}} {
+		p.mu.Lock() // the agent of the test answers with it
+		list.Ghostscript = tt.there
+		p.mu.Unlock()
+		for name, res := range map[string]response{"page": p.get("/php"), "question": add()} {
+			if text := res.text(); !strings.Contains(text, tt.want) || strings.Contains(text, tt.not) {
+				t.Errorf("%v, %s: %s", tt.there, name, text)
+			}
+		}
+	}
+	p = phpServer(t, nil)
+	if res := add(); res.StatusCode != 503 {
+		t.Errorf("not known: %d %s", res.StatusCode, res.text())
+	}
+	if res := p.post("/php/extensions/add", "php", "8.6", "extension", "soap"); res.StatusCode != 200 {
+		t.Errorf("for another one nobody has to know it: %d", res.StatusCode)
+	}
+}
+
+func TestSitesThatHaveNotStartedAgain(t *testing.T) {
+	list := &api.PHPList{Versions: []ident.PHPVersion{version("8.4"), version("8.6")}, Extensions: map[string][]string{"8.6": {"soap"}, "8.4": {"soap"}},
+		Outdated: map[string][]string{"8.6": {"a.example", "b.example"}}}
+	p := phpServer(t, list)
+	const text = "Not all sites with PHP 8.6 use its extensions yet: a.example, b.example."
+	wantText(t, "page", p.get("/php"), text, "Restart their PHP on the page Server")
+	if strings.Contains(p.get("/php").text(), "sites with PHP 8.4 use") {
+		t.Error("the other version")
+	}
+	// The job itself restarts them.
+	p.confirm(p.post("/php/extensions/add", "php", "8.6", "extension", "gmp"))
+	if strings.Contains(p.get("/php").text(), "Not all sites") {
+		t.Error("said while a job is at it")
+	}
+	p.finish(store.JobInterrupted, "")
+	job, _ := lastJobOf(t, p)
+	wantText(t, "interrupted", p.get(fmt.Sprintf("/jobs/%d", job.ID)), "Check the result", "Some sites may not have been restarted", "the page PHP names them")
+	p.post("/php/install", "php", "8.3")
+	p.finish(store.JobInterrupted, "")
+	job, _ = lastJobOf(t, p)
+	if res := p.get(fmt.Sprintf("/jobs/%d", job.ID)); strings.Contains(res.text(), "may not have been restarted") {
+		t.Errorf("another job: %s", res.text())
+	}
+}
