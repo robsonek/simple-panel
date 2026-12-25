@@ -4,8 +4,9 @@
 #   SP_REPO_URL=https://HOST SP_SIGNING_KEY=FINGERPRINT scripts/release.sh 1.2.0
 #
 # It runs the checks, builds the package for amd64 and arm64 and adds both to
-# the signed repository, see build-repo.sh, whose variables apply. It uploads
-# and pushes nothing and creates no tag; it says what to do.
+# the signed repository, see build-repo.sh, whose variables apply. It also builds
+# the documentation of this version. It uploads and pushes nothing and creates no
+# tag; it says what to do.
 #
 # All of that happens in a clone that has nothing but that commit, so it makes no
 # difference what changes here meanwhile.
@@ -98,6 +99,7 @@ cp "$work/keyring.asc" "$keyring"
 for arch in amd64 arm64; do
 	make deb "ARCH=$arch" "VERSION=$debian" "OUT=$packages" "KEYRING=$keyring"
 done
+make docs "VERSION=$version" "OUT=$packages/docs"
 SP_REPO_LOCKED=$repository_lock SP_KEYRING=$keyring SP_REPO_DIR=$out scripts/build-repo.sh "$packages"/simple-panel_"$debian"_*.deb
 
 cat <<MSG
@@ -107,8 +109,11 @@ Release $version is in $out. Nothing has been uploaded or tagged.
 1. Upload it, in the order that keeps it readable for servers; look first:
      SP_REPO_DIR=$out scripts/upload.sh --dry-run USER@HOST:WEBROOT
      SP_REPO_DIR=$out scripts/upload.sh USER@HOST:WEBROOT
-2. Check it on a test server, see docs/releasing.md.
-3. Tag the commit:
+2. Upload the documentation of this version in the same way:
+     SP_DOCS_DIR=$packages/docs scripts/upload-docs.sh --dry-run USER@HOST:WEBROOT
+     SP_DOCS_DIR=$packages/docs scripts/upload-docs.sh USER@HOST:WEBROOT
+3. Check the release on a test server, see docs/releasing.md.
+4. Tag the commit:
      git tag -a v$version -m "simple-panel $version" $(git rev-parse --short "$head")
      git push origin v$version
 MSG

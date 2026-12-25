@@ -121,3 +121,91 @@ func TestUploadDryRunAndDestination(t *testing.T) {
 		t.Errorf("%v\n%s", err, out)
 	}
 }
+
+// buildDocs writes a documentation as "make docs" does, with one page.
+func (c *checkout) buildDocs(page string) {
+	c.t.Helper()
+	os.RemoveAll(filepath.Join(c.dir, "dist", "docs"))
+	for _, name := range []string{"index.html", "docs/index.html", "docs/style.css", "docs/" + page} {
+		c.write("dist/docs/"+name, "docs with "+page, 0o644)
+	}
+}
+
+// The documentation is next to the packages, which its upload must not touch, whereas a page that
+// is gone must not stay.
+func TestUploadOfTheDocumentationLeavesTheRepositoryAlone(t *testing.T) {
+	c := newCheckout(t)
+	web := filepath.Join(t.TempDir(), "web")
+	c.publish("1.0.0")
+	c.write("dist/repo/pool/docs/keep", "x", 0o644)
+	if out, err := c.run("upload.sh", web); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	own := filepath.Join(web, ".nojekyll")
+	if err := os.WriteFile(own, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.buildDocs("old.html")
+	if out, err := c.run("upload-docs.sh", web); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	c.buildDocs("new.html")
+	out, err := c.run("upload-docs.sh", "--dry-run", web)
+	if err != nil || !strings.Contains(out, "new.html") || !regexp.MustCompile(`delet.*old\.html`).MatchString(out) {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(web, "docs", "old.html")); err != nil {
+		t.Errorf("the dry run did something: %v", err)
+	}
+	if out, err := c.run("upload-docs.sh", web); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(web, "docs", "old.html")); !os.IsNotExist(err) {
+		t.Errorf("a page that is gone is still there: %v", err)
+	}
+	for _, name := range []string{"index.html", "docs/index.html", "docs/new.html"} {
+		if data, _ := os.ReadFile(filepath.Join(web, name)); string(data) != "docs with new.html" {
+			t.Errorf("%s: %q", name, data)
+		}
+	}
+	readable(t, web)
+	for _, name := range []string{"install.sh", "simple-panel-archive-keyring.asc", ".nojekyll", "pool/docs/keep"} {
+		if _, err := os.Stat(filepath.Join(web, name)); err != nil {
+			t.Error(err)
+		}
+	}
+
+	// And the next upload of the packages leaves the documentation alone.
+	c.publish("2.0.0")
+	if out, err := c.run("upload.sh", web); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if data, _ := os.ReadFile(filepath.Join(web, "docs", "new.html")); string(data) != "docs with new.html" {
+		t.Errorf("%q", data)
+	}
+}
+
+func TestUploadOfTheDocumentationRefuses(t *testing.T) {
+	c := newCheckout(t)
+	web := t.TempDir()
+	c.buildDocs("a.html")
+	for _, args := range [][]string{{}, {"--dry-run"}, {""}, {"/"}, {"user@host:"}, {web, "another"}, {"--delete"}} {
+		if out, err := c.run("upload-docs.sh", args...); err == nil || !strings.Contains(out, "usage") {
+			t.Errorf("upload-docs.sh %q: %v\n%s", args, err, out)
+		}
+	}
+	// With nothing to upload, it would delete everything there.
+	if err := os.MkdirAll(filepath.Join(web, "docs", "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"docs/style.css", "docs/index.html", "index.html", "."} {
+		c.buildDocs("a.html")
+		os.RemoveAll(filepath.Join(c.dir, "dist", "docs", gone))
+		if out, err := c.run("upload-docs.sh", web); err == nil || !strings.Contains(out, "make docs") {
+			t.Errorf("without %s: %v\n%s", gone, err, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(web, "docs", "a")); err != nil {
+		t.Error(err)
+	}
+}

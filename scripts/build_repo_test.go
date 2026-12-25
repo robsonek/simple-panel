@@ -37,7 +37,7 @@ func newCheckout(t *testing.T) *checkout {
 	t.Helper()
 	c := &checkout{t: t, dir: t.TempDir(), bin: t.TempDir()}
 	c.env = map[string]string{"SP_REPO_URL": "https://packages.example.com", "SP_SIGNING_KEY": testFingerprint}
-	for _, name := range []string{"scripts/build-repo.sh", "scripts/release.sh", "scripts/keyring.sh", "scripts/upload.sh", "scripts/lock.sh", "install.sh"} {
+	for _, name := range []string{"scripts/build-repo.sh", "scripts/release.sh", "scripts/keyring.sh", "scripts/upload.sh", "scripts/upload-docs.sh", "scripts/lock.sh", "install.sh"} {
 		data, err := os.ReadFile(filepath.Join("..", name))
 		if err != nil {
 			t.Fatal(err)

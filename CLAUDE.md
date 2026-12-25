@@ -28,7 +28,9 @@ make vm-dev-stop
 
 `test/vm/run.sh` decides from the name of a test what its VM gets (`needs_packages`, `needs_repos`, `needs_pebble`, `needs_s3`), so names such as `*Package*`, `*TLS*` and `*Backup*` have an effect. A clone is deleted when its test passes and kept when it fails. Tests named `*InstallFrom*` and `scripts/build-repo.sh` also need Docker and gpg.
 
-`docs/releasing.md` describes releases (`scripts/release.sh`), `docs/backups.md` how backups and recovery work, `docs/php-without-sury.md` how to change to the PHP of Debian.
+`make docs` builds the documentation as a static site into `dist/docs`. `docs/releasing.md` describes releases (`scripts/release.sh`) and how this site is published.
+
+The other files in `docs/` are for users: the panel shows them below `/docs`, for the version that is installed, and the site for everybody else. A change of what a user sees or does belongs there in the same commit.
 
 ## Architecture
 
@@ -74,6 +76,14 @@ Each site has a system user, `/var/www/<domain>`, a virtual host, and for PHP an
 - Whatever changes SSH or the firewall must not lock the owner out: if it is not certain that the present connection stays possible, stop before any change.
 - The frontend libraries are committed and pinned in `web-vendor.lock`; change them only with `scripts/vendor-frontend.sh update NAME VERSION`.
 - Shell scripts that run on the developer's machine must work with the bash 3.2 of macOS.
+
+## Documentation
+
+- `docs/files.go` embeds the pages, and `internal/docs` has the navigation and makes HTML of them. A new page belongs into both; what is only for developers belongs into `forDevelopers` in its test.
+- Links are written as GitHub follows them (`backups.md#restoring-a-site`), and a wrong one, HTML and images are errors that the tests find. A heading that is renamed changes its anchor: the links of the panel are in `help` in `internal/web/docs.go`, and a new page of the panel needs an entry there.
+- The names of tabs, buttons and fields are bold in the pages and written as in the panel. `TestBoldNamesAreThoseOfThePanel` finds one that has changed. Bold text that is no name ends with a punctuation mark.
+- The VM tests run commands from `backups.md`, `recovery.md` and `php-without-sury.md` as they stand there.
+- Write for the owner of a server who is no administrator: first what to do, then why, and only what the present version can do.
 
 ## Conventions
 
