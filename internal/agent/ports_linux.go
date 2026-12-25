@@ -107,16 +107,22 @@ func guardPorts() error {
 		return err
 	}
 	defer root.Close()
-	for name, g := range map[string]portProgram{
-		"bind4": {unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(minUID, maxUID)},
-		"bind6": {unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(minUID, maxUID)},
-		"range": {unix.BPF_PROG_TYPE_CGROUP_SOCKOPT, unix.BPF_CGROUP_SETSOCKOPT, rangeGuard(minUID, maxUID)},
-	} {
+	// If one cannot be loaded, the others count nevertheless, the most important ones first. A
+	// program that a later version changes needs another name, or that of before is found and stays
+	// until the next start of the server.
+	attach := func(name string, g portProgram) error {
 		if err := g.attach(root, filepath.Join(pins, "simple_panel_"+name)); err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
+		return nil
 	}
-	return nil
+	bind4 := attach("bind4", portProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(minUID, maxUID)})
+	bind6 := attach("bind6", portProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(minUID, maxUID)})
+	ranged := attach("range", portProgram{unix.BPF_PROG_TYPE_CGROUP_SOCKOPT, unix.BPF_CGROUP_SETSOCKOPT, rangeGuard(minUID, maxUID)})
+	if ranged != nil {
+		ranged = &rangeError{ranged}
+	}
+	return errors.Join(bind4, bind6, ranged)
 }
 
 // portProgram is a program for one kind of system call, which kind and at say.

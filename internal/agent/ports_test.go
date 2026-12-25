@@ -30,3 +30,26 @@ func TestSitesCannotOpenPorts(t *testing.T) {
 		t.Errorf("drift %q after it worked", s.status(spec).Drift)
 	}
 }
+
+// Each program guards something else, and the owner has to know what is open.
+func TestPortsProblemNamesWhatIsOpen(t *testing.T) {
+	bind := errors.New("bind4: no such program")
+	ranged := &rangeError{errors.New("range: no such program")}
+	const all, some = "sites can open ports of this server", "sites can choose which of the ports"
+	for name, tt := range map[string]struct {
+		err       error
+		all, some bool
+	}{
+		"nothing":      {errors.Join(), false, false},
+		"only bind":    {errors.Join(bind), true, false},
+		"only range":   {errors.Join(nil, nil, ranged), false, true},
+		"both":         {errors.Join(bind, bind, ranged), true, true},
+		"no directory": {errors.New("no bpf"), true, false},
+	} {
+		s := newServer(t)
+		s.unguarded = tt.err
+		if got := s.portsProblem(); strings.Contains(got, all) != tt.all || strings.Contains(got, some) != tt.some || strings.Contains(got, "\n") {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}

@@ -1,6 +1,10 @@
 package agent
 
-import "log/slog"
+import (
+	"errors"
+	"log/slog"
+	"strings"
+)
 
 // GuardPorts keeps the processes of sites from opening ports, until the system is
 // restarted. A program that listens at a port of the server could pose as the one that
@@ -31,5 +35,22 @@ func (a *Agent) portsProblem() string {
 	if a.unguarded == nil {
 		return ""
 	}
-	return "sites can open ports of this server after a change of the units of systemd: " + a.unguarded.Error()
+	all := []error{a.unguarded}
+	if joined, ok := a.unguarded.(interface{ Unwrap() []error }); ok {
+		all = joined.Unwrap()
+	}
+	var problems []string
+	for _, err := range all {
+		if _, ok := errors.AsType[*rangeError](err); ok {
+			problems = append(problems, "sites can choose which of the ports that the system gives to anybody they get, usually from 32768 on: "+err.Error())
+		} else {
+			problems = append(problems, "sites can open ports of this server after a change of the units of systemd: "+err.Error())
+		}
+	}
+	return strings.Join(problems, "; ")
 }
+
+// rangeError is an error about IP_LOCAL_PORT_RANGE only.
+type rangeError struct{ error }
+
+func (e *rangeError) Unwrap() error { return e.error }
