@@ -262,7 +262,7 @@ func TestARequestFromElsewhereIsRepeated(t *testing.T) {
 		for _, site := range []string{"none", "cross-site", "same-site"} {
 			p.cookie = nil
 			res := p.get(path, from(site)...)
-			if res.StatusCode != 200 || !strings.Contains(res.body, `<meta http-equiv="refresh" content="0; url=`+path+`">`) || !strings.Contains(res.body, `<a href="">`) || res.Header.Get("Cache-Control") != "no-store" || len(res.Cookies()) > 0 {
+			if res.StatusCode != 200 || !strings.Contains(res.body, `<meta http-equiv="refresh" content="0; url=`+path+`">`) || !strings.Contains(res.body, `<a href="">`) || res.Header.Get("Cache-Control") != "no-store" {
 				t.Errorf("%s, %s: %d %v %s", path, site, res.StatusCode, res.Header, res.body)
 			}
 			if rest := strings.Replace(res.body, "url="+path+`"`, "", 1); cmp.Or(same, rest) != rest || strings.Contains(res.body, "simple-panel") || strings.Contains(res.body, "script") || strings.Contains(res.body, "style") {
@@ -315,5 +315,50 @@ func TestARequestFromElsewhereIsRepeated(t *testing.T) {
 	}
 	if text := p.log.String() + p.failures.String(); text != "" {
 		t.Errorf("the log: %s", text)
+	}
+}
+
+// Not every browser may say of the second request that it comes from the panel. It must not load the
+// page for ever.
+func TestARequestIsRepeatedOnlyOnce(t *testing.T) {
+	p := signedIn(t)
+	session := p.cookie
+	open := func(path string, cookies ...*http.Cookie) response {
+		t.Helper()
+		r := httptest.NewRequestWithContext(t.Context(), "GET", path, nil)
+		r.Header.Set("Sec-Fetch-Site", "cross-site")
+		r.Header.Set("Sec-Fetch-Mode", "navigate")
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		p.cookie = nil
+		return p.send(r)
+	}
+	markOf := func(res response) *http.Cookie {
+		t.Helper()
+		cookies := res.Cookies()
+		if len(cookies) != 1 || cookies[0].Name != againCookie {
+			t.Fatalf("cookies %v", cookies)
+		}
+		return cookies[0]
+	}
+	first := open("/server")
+	mark := markOf(first)
+	if !strings.Contains(first.body, `http-equiv="refresh"`) || mark.Value != "1" || mark.MaxAge < 1 || mark.MaxAge > 30 || mark.SameSite != http.SameSiteLaxMode || !mark.HttpOnly || !mark.Secure || mark.Path != "/" {
+		t.Errorf("%s with %v", first.body, mark)
+	}
+	if res := open("/server", mark); !res.redirectsTo("/login") || markOf(res).MaxAge >= 0 {
+		t.Errorf("the second one: %d %v", res.StatusCode, res.Header)
+	}
+	if res := open("/login", mark); res.StatusCode != 200 || !strings.Contains(res.text(), "Sign in") || markOf(res).MaxAge >= 0 {
+		t.Errorf("the sign-in: %d %s", res.StatusCode, res.body)
+	}
+	// With the session it is forgotten as well: whoever goes back twice within seconds needs it again.
+	if res := open("/account", mark, session); res.StatusCode != 200 || !strings.Contains(res.text(), "Sign out") || markOf(res).MaxAge >= 0 {
+		t.Errorf("with the session: %d %v", res.StatusCode, res.Header)
+	}
+	// Browsers ask for an icon in between.
+	if res := p.do("GET", "/favicon.ico", nil, "Sec-Fetch-Site", "same-origin", "Sec-Fetch-Mode", "no-cors", "Cookie", mark.Name+"="+mark.Value); len(res.Cookies()) > 0 {
+		t.Errorf("an icon uses it up: %v", res.Cookies())
 	}
 }
