@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "about": "shop.test",
+  "time": "2026-12-26T22:10:00Z",
+  "status": "unknown",
+  "problems": [],
+  "unknown": [
+    {
+      "site": "shop.test",
+      "what": "everything",
+      "reason": "There was no answer."
+    }
+  ],
+  "server": null,
+  "sites": []
+}

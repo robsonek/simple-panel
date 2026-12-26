@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "about": "server",
+  "time": "2026-12-26T22:10:00Z",
+  "status": "attention",
+  "problems": [
+    {
+      "key": "certificate-expired",
+      "level": "danger",
+      "site": "shop.test",
+      "names": [],
+      "title": "The certificate of shop.test has expired",
+      "text": "Browsers warn everybody who opens it.",
+      "command": ""
+    },
+    {
+      "key": "clock",
+      "level": "warning",
+      "site": "",
+      "names": [],
+      "title": "The clock of this server is not synchronized",
+      "text": "Once it is wrong, nobody can sign in.\nRun on the server:",
+      "command": "sudo simple-panel server clock"
+    }
+  ],
+  "unknown": [
+    {
+      "site": "blog.test",
+      "what": "the programs of blog.test",
+      "reason": "The server did not answer in time."
+    }
+  ],
+  "server": {
+    "panel": "0.4.0",
+    "web": "running",
+    "agent": "running",
+    "started": "2026-12-22T18:10:00Z",
+    "cpus": 2,
+    "load": [
+      0.42,
+      0.5,
+      0.6
+    ],
+    "memory_bytes": 4294967296,
+    "memory_free_bytes": 3221225472,
+    "disks": [
+      {
+        "path": "/",
+        "used_bytes": 42949672960,
+        "total_bytes": 107374182400,
+        "percent": 41
+      }
+    ],
+    "services": [
+      {
+        "name": "nginx",
+        "state": "running"
+      },
+      {
+        "name": "mariadb",
+        "state": "running"
+      }
+    ],
+    "updates": {
+      "pending": 3,
+      "security": 1,
+      "looked": "2026-12-26T20:10:00Z"
+    },
+    "reboot_needed": true,
+    "backups": {
+      "next": "2026-12-27T02:10:00Z",
+      "places": [
+        {
+          "name": "local",
+          "last_success": "2026-12-26T02:10:00Z",
+          "failed": false
+        },
+        {
+          "name": "remote",
+          "last_success": null,
+          "failed": true
+        }
+      ]
+    },
+    "versions": {
+      "debian": "13.2",
+      "nginx": "1.28.0",
+      "php8.4": "8.4.15"
+    },
+    "recommendations": [
+      {
+        "key": "swap",
+        "level": "",
+        "site": "",
+        "names": [],
+        "title": "This server has no swap",
+        "text": "",
+        "command": "sudo simple-panel server swap"
+      }
+    ]
+  },
+  "sites": [
+    {
+      "domain": "blog.test",
+      "kind": "static",
+      "state": "disabled",
+      "php": null,
+      "memory_bytes": 0,
+      "memory_limit_bytes": null,
+      "tasks": null,
+      "tasks_limit": null,
+      "programs": null,
+      "redis": [],
+      "cron_jobs": [],
+      "certificate": null,
+      "backups": [
+        {
+          "name": "local",
+          "last_success": null,
+          "failed": false
+        }
+      ],
+      "backup_bytes": null,
+      "differences": null
+    },
+    {
+      "domain": "shop.test",
+      "kind": "php",
+      "state": "active",
+      "php": {
+        "version": "8.4",
+        "state": "running",
+        "memory_mb": 256,
+        "upload_mb": 64,
+        "max_seconds": 60,
+        "max_input_vars": 3000,
+        "max_requests": 5
+      },
+      "memory_bytes": 125829120,
+      "memory_limit_bytes": 3221225472,
+      "tasks": 14,
+      "tasks_limit": 1024,
+      "programs": [
+        {
+          "name": "mailer",
+          "state": "paused",
+          "since": "2026-12-26T21:10:00Z",
+          "memory_bytes": null,
+          "crashes": 0
+        },
+        {
+          "name": "queue",
+          "state": "running",
+          "since": "2026-12-26T19:10:00Z",
+          "memory_bytes": 41943040,
+          "crashes": 2
+        }
+      ],
+      "redis": [
+        {
+          "name": "main",
+          "state": "running",
+          "used_bytes": 10485760,
+          "limit_bytes": 268435456,
+          "refusing": true
+        }
+      ],
+      "cron_jobs": [
+        {
+          "id": 7,
+          "schedule": "*/5 * * * *",
+          "enabled": true,
+          "result": "failed",
+          "started": "2026-12-26T21:10:00Z",
+          "ended": "2026-12-26T21:10:00Z",
+          "exit_code": 3,
+          "next": null
+        },
+        {
+          "id": 9,
+          "schedule": "@daily",
+          "enabled": false,
+          "result": "never",
+          "started": null,
+          "ended": null,
+          "exit_code": null,
+          "next": null
+        }
+      ],
+      "certificate": {
+        "ends": "2026-12-26T21:10:00Z",
+        "trusted": true
+      },
+      "backups": [
+        {
+          "name": "local",
+          "last_success": "2026-12-26T02:10:00Z",
+          "failed": false
+        },
+        {
+          "name": "remote",
+          "last_success": null,
+          "failed": true
+        }
+      ],
+      "backup_bytes": 5242880,
+      "differences": [
+        "php.log is missing"
+      ]
+    }
+  ]
+}

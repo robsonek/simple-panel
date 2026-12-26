@@ -1,0 +1,165 @@
+package status
+
+import (
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+func full() Report {
+	at := time.Date(2026, 12, 26, 22, 10, 0, 0, time.UTC)
+	before := func(hours int) *time.Time { return new(at.Add(-time.Duration(hours) * time.Hour)) }
+	return Report{
+		About: AboutServer, Time: at,
+		Problems: []Problem{
+			{Key: "certificate-expired", Level: Danger, Site: "shop.test", Title: "The certificate of shop.test has expired", Text: "Browsers warn everybody who opens it."},
+			{Key: "clock", Level: Warning, Title: "The clock of this server is not synchronized", Text: "Once it is wrong, nobody can sign in.\nRun on the server:", Command: "sudo simple-panel server clock"},
+		},
+		Unknown: []Missing{{Site: "blog.test", What: "the programs of blog.test", Reason: "The server did not answer in time."}},
+		Server: &Server{
+			Panel: "0.4.0", Web: Running, Agent: Running, Started: before(100), CPUs: new(2), Load: []float64{0.42, 0.5, 0.6}, MemoryBytes: new(int64(4 << 30)), MemoryFree: new(int64(3 << 30)),
+			Disks: []Disk{{"/", 40 << 30, 100 << 30, 41}}, Services: []Service{{"nginx", "running"}, {"mariadb", "running"}}, Updates: &Updates{Pending: new(3), Security: new(1), Looked: before(2)}, RebootNeeded: new(true),
+			Backups:         &Backups{Next: new(at.Add(4 * time.Hour)), Places: []Place{{"local", before(20), false}, {"remote", nil, true}}},
+			Versions:        map[string]string{"nginx": "1.28.0", "debian": "13.2", "php8.4": "8.4.15"},
+			Recommendations: []Problem{{Key: "swap", Title: "This server has no swap", Command: "sudo simple-panel server swap"}},
+		},
+		Sites: []Site{
+			{Domain: "blog.test", Kind: "static", State: "disabled", MemoryBytes: new(int64(0)), Redis: []Redis{}, CronJobs: []CronJob{}, Backups: []Place{{Name: "local"}}},
+			{
+				Domain: "shop.test", Kind: "php", State: "active", PHP: &PHP{"8.4", new("running"), 256, 64, 60, 3000, 5}, MemoryBytes: new(int64(120 << 20)), MemoryLimitBytes: new(int64(3 << 30)), Tasks: new(int64(14)), TasksLimit: new(int64(1024)),
+				Programs:    []Program{{"mailer", "paused", before(1), nil, 0}, {"queue", "running", before(3), new(int64(40 << 20)), 2}},
+				Redis:       []Redis{{"main", "running", new(int64(10 << 20)), new(int64(256 << 20)), true}},
+				CronJobs:    []CronJob{{ID: 7, Schedule: "*/5 * * * *", Enabled: true, Result: CronFailed, Started: before(1), Ended: before(1), ExitCode: new(3)}, {ID: 9, Schedule: "@daily", Result: CronNever}},
+				Certificate: &Certificate{before(1), true}, Backups: []Place{{"local", before(20), false}, {"remote", nil, true}}, BackupBytes: new(int64(5 << 20)), Differences: []string{"php.log is missing"},
+			},
+		},
+	}
+}
+
+func golden(t *testing.T, name, got string) {
+	t.Helper()
+	path := filepath.Join("testdata", name)
+	if *update {
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want, err := os.ReadFile(path); err != nil || got != string(want) {
+		t.Errorf("%s differs, %v (go test ./internal/status -update rewrites it):\n%s", path, err, got)
+	}
+}
+
+// The names in the JSON are what other programs rely on.
+func TestGolden(t *testing.T) {
+	server := full()
+	server.Finish()
+	site := full()
+	site.About, site.Server, site.Sites, site.Problems = "shop.test", nil, site.Sites[1:], site.Problems[:1]
+	site.Finish()
+	for name, r := range map[string]Report{"server": server, "site": site, "nothing": Nothing("shop.test", "There was no answer.", server.Time)} {
+		var text strings.Builder
+		r.Print(&text)
+		golden(t, name+".txt", text.String())
+		data, err := json.MarshalIndent(r, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		golden(t, name+".json", string(data)+"\n")
+	}
+}
+
+func TestExitCodes(t *testing.T) {
+	problem, missing := []Problem{{Key: "clock"}}, []Missing{{What: "x"}}
+	for _, tt := range []struct {
+		r      Report
+		status string
+		code   int
+	}{
+		{Report{}, OK, 0},
+		{Report{Problems: problem}, Attention, 1},
+		{Report{Unknown: missing}, Unknown, 2},
+		{Report{Problems: problem, Unknown: missing}, Attention, 1},
+		{Report{Status: OK, Unknown: missing}, Unknown, 2}, // whoever has written it
+	} {
+		tt.r.Finish()
+		if tt.r.Status != tt.status || tt.r.ExitCode() != tt.code || tt.r.Version != Version || tt.r.Problems == nil || tt.r.Unknown == nil || tt.r.Sites == nil {
+			t.Errorf("%+v: exit code %d, want %s %d", tt.r, tt.r.ExitCode(), tt.status, tt.code)
+		}
+	}
+	if (Report{}).ExitCode() != 2 {
+		t.Error("a report that nobody has finished says that all is well")
+	}
+}
+
+func TestUpdatesInWords(t *testing.T) {
+	at := time.Now()
+	for want, u := range map[string]*Updates{
+		"not known":                             nil,
+		"the server has not looked for any yet": {},
+		"0 pending":                             {Looked: &at, Pending: new(0), Security: new(0)},
+		"2 pending, 1 of them for the security of Debian": {Looked: &at, Pending: new(2), Security: new(1)},
+	} {
+		if got := (Server{Updates: u, RebootNeeded: new(false)}).updates(); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	if got := (Server{Updates: &Updates{Looked: &at}, RebootNeeded: new(false)}).updates(); got != "not known" {
+		t.Errorf("looked, and nothing is known: %q", got)
+	}
+}
+
+// A site has chosen parts of the texts, and an administrator reads them at a terminal.
+func TestTextsAreHarmless(t *testing.T) {
+	const bad = "a\x1b[2J\u009b31m\u202eb\tc\r\nd"
+	r := Report{Problems: []Problem{{Title: bad, Text: bad, Command: bad, Names: []string{bad}}}, Unknown: []Missing{{What: bad, Reason: bad}}, Server: &Server{Versions: map[string]string{bad: bad}, Recommendations: []Problem{{Title: bad}}},
+		Sites: []Site{{Domain: bad, Differences: []string{bad}, Programs: []Program{{Name: bad}}}}}
+	r.Finish()
+	if p := r.Problems[0]; p.Title != "a[2J31mb c\nd" || p.Text != p.Title || p.Command != p.Title || p.Names[0] != p.Title || r.Unknown[0].Reason != p.Title || r.Sites[0].Differences[0] != p.Title {
+		t.Errorf("%+v", r)
+	}
+	var text strings.Builder
+	r.Print(&text)
+	r.Server = nil
+	r.Print(&text)
+	if found := regexp.MustCompile(`[^\n\x20-\x7e]`).FindString(text.String()); found != "" {
+		t.Errorf("the text has %q: %q", found, text.String())
+	}
+}
+
+func TestKeysAreShortAndStable(t *testing.T) {
+	for key, means := range Keys {
+		if !regexp.MustCompile(`^[a-z]+(-[a-z]+)*$`).MatchString(key) || len(key) > 25 || means == "" {
+			t.Errorf("%q: %q", key, means)
+		}
+	}
+}
+
+// The documentation has every key, so that nobody has to read the program.
+func TestTheDocumentationHasEveryKey(t *testing.T) {
+	page, err := os.ReadFile("../../docs/status.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(page), "\n## Keys of problems\n")
+	documented := map[string]string{}
+	for _, row := range regexp.MustCompile("(?m)^\\| `([a-z-]+)` \\| (.+) \\|$").FindAllStringSubmatch(list, -1) {
+		documented[row[1]] = row[2]
+	}
+	for key, means := range Keys {
+		if want := strings.ToUpper(means[:1]) + means[1:]; documented[key] != want {
+			t.Errorf("%s: %q, want %q", key, documented[key], want)
+		}
+	}
+	for key := range documented {
+		if Keys[key] == "" {
+			t.Errorf("there is no key %s", key)
+		}
+	}
+}
