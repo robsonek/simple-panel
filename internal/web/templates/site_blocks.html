@@ -292,8 +292,6 @@
 </div>
 {{- end}}
 
-{{define "program-halfway"}}{{template "alert" (args "kind" "warning" "text" "The last change of this program was not finished. It can still run as it did before that, or run although it is switched off.")}}{{end}}
-
 {{/* The fields of a program. Argument: a programForm. */}}
 {{define "program-fields" -}}
 {{if not .Present -}}

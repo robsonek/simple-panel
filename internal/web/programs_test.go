@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -525,7 +526,7 @@ func TestProgramsThatAreOtherwiseOnTheServer(t *testing.T) {
 	p.onServer(bot, p.aProgram("queue", "php queue"))
 	const differs = "The panel has other settings for this program than the server: Command: php bot Time to finish its work: 10 minutes. It is switched on."
 	wantText(t, "the tab", p.get(path), "The programs on the server are not as the panel lists them.", "Apply all programs again", differs,
-		"To apply all programs again does this: The program bot is changed. Command: php bot Time to finish its work: 10 minutes. It is switched on. Until now: Command: php ⟨U+202E⟩before Time to finish its work: 60 minutes. It is switched off. The program lost is set up and started. Command: php lost",
+		"To apply all programs again does this: The program bot is changed and started. Command: php bot Time to finish its work: 10 minutes. It is switched on. Until now: Command: php ⟨U+202E⟩before Time to finish its work: 60 minutes. It is switched off. The program lost is set up and started. Command: php lost",
 		"bot php ⟨U+202E⟩before", "lost php lost State Not on the server")
 	wantText(t, "its page", p.get(pageOf(site, "bot")), differs, "The form below has those of the server, and saving keeps them.", "Apply all programs again")
 	wantText(t, "the missing one", p.get(pageOf(site, "lost")), "State Not on the server", "There is none, because the server does not have this program.")
@@ -579,7 +580,7 @@ func TestProgramsThatAreOtherwiseOnTheServer(t *testing.T) {
 		}
 		return inner(op, req, progress)
 	})
-	if home := p.get("/"); strings.Contains(home.text(), "The program") {
+	if home := p.get("/"); strings.Contains(home.text(), "The program") || strings.Contains(home.text(), "are not on the server") || !strings.Contains(home.text(), "a.example is not on this server any more") {
 		t.Errorf("a missing site: %s", home.text())
 	}
 }
@@ -698,6 +699,17 @@ func TestADeletionOfAProgramThatHasFailed(t *testing.T) {
 	}
 }
 
+// shownTime is a time as a page or a question shows it.
+func shownTime(at time.Time) string { return at.UTC().Format("2 Jan 2006, 15:04 UTC") }
+
+// untilIn puts the time until which a program may finish its work in the place of UNTIL.
+func untilIn(says []string, one api.ProgramStatus) (words []string) {
+	for _, text := range says {
+		words = append(words, strings.ReplaceAll(text, "UNTIL", shownTime(one.Until)))
+	}
+	return words
+}
+
 // Every state of a program, on the tab, on its page and among the warnings.
 func TestStatesOfPrograms(t *testing.T) {
 	failed := func(at time.Time, code, signal int) *api.ProgramEnd {
@@ -719,8 +731,11 @@ func TestStatesOfPrograms(t *testing.T) {
 			one.Crashes, one.LastEnd = 1, failed(now.Add(-80*time.Hour), 0, 9)
 		}, []string{"Ended with an error Once", "ended by SIGKILL, which happens when it takes too much memory"}, "", false, true},
 		"finishes": {func(one *api.ProgramStatus, now time.Time) {
-			one.State, one.Since, one.StopMinutes = api.ProgramFinishing, now.Add(-time.Minute), 180
-		}, []string{"State Finishing its work since", "until 23 Dec 2026, 13:0", "at the latest", "After that, it starts again."}, "", true, true},
+			one.State, one.Since, one.StopMinutes, one.Until = api.ProgramFinishing, now.Add(-time.Minute), 180, now.Add(9*time.Minute)
+		}, []string{"State Finishing its work since", "until UNTIL at the latest", "What is not done by then is cut off. After that, it starts again.", "the new one counts from the next time on"}, "", true, true},
+		"finishes, and nobody knows until when": {func(one *api.ProgramStatus, now time.Time) {
+			one.State, one.Since = api.ProgramFinishing, now.Add(-time.Minute)
+		}, []string{"State Finishing its work since 23 Dec 2026, 10:00 UTC Memory", "It is not known right now when the rest is cut off. After that, it starts again."}, "", true, true},
 		"finishes for good": {func(one *api.ProgramStatus, now time.Time) {
 			one.State, one.Since, one.Enabled = api.ProgramFinishing, now.Add(-time.Minute), false
 		}, []string{"Finishing its work", "After that, it stays off."}, "", true, false},
@@ -747,6 +762,7 @@ func TestStatesOfPrograms(t *testing.T) {
 		one := p.state[0]
 		tt.change(&one, p.time)
 		p.onServer(one)
+		tt.says = untilIn(tt.says, one)
 		if one.Enabled != p.programs(site).Programs[0].Enabled || one.StopMinutes != 10 { // the panel wants it like that
 			program := one.Program
 			if _, err := p.Store.ChangeProgram(t.Context(), site.ID, p.programs(site).Version(), program, "x", 0, p.time); err != nil {
@@ -757,7 +773,7 @@ func TestStatesOfPrograms(t *testing.T) {
 		for _, address := range []string{path, own} {
 			page := p.get(address)
 			wantText(t, name, page, tt.says...)
-			if asks := strings.Contains(page.body, `hx-get="`+path+`/states"`); asks != tt.asks {
+			if asks := strings.Contains(page.body, `hx-get="`+path+`/states" hx-trigger="every 5s" hx-swap="none" data-watch`); asks != tt.asks {
 				t.Errorf("%s: %s asks again: %t", name, address, asks)
 			}
 		}
@@ -812,9 +828,19 @@ func TestProgramsOfADisabledSite(t *testing.T) {
 		p.state[0].State, p.state[0].Since = api.ProgramFinishing, p.time.Add(-2*time.Hour)
 	})
 	page = p.get(path)
-	wantText(t, "while it ends", page, "State Finishing its work since", "The site is disabled, so it is cut off 30 seconds after that at the latest, and stays off.")
-	if strings.Contains(page.text(), "at the latest .") || strings.Contains(page.text(), ", until") {
+	wantText(t, "while it ends", page, "State Finishing its work since", "What is not done within 30 seconds is cut off. The site is disabled, so it stays off after that.")
+	if strings.Contains(page.text(), "at the latest") || strings.Contains(page.text(), ", until") {
 		t.Errorf("a time that is not known: %s", page.text())
+	}
+	own := pageOf(site, "queue")
+	const inAnyCase = "It still finishes its work, and is cut off in a moment in any case, because the site is disabled."
+	question := p.change(p.get(own), own+"/delete")
+	wantText(t, "a deletion while it ends", question, inAnyCase)
+	p.tell(func() { p.state[0].Until = p.time.Add(20 * time.Second) })
+	wantText(t, "while it ends, with its time", p.get(path), ", until "+shownTime(p.time.Add(20*time.Second))+" at the latest", "What is not done by then is cut off. The site is disabled, so it stays off after that.")
+	question = p.change(p.get(own), own+"/delete")
+	if wantText(t, "a deletion with its time", question, inAnyCase); strings.Contains(question.text(), "it has time until") || strings.Contains(question.text(), "If that must not happen") {
+		t.Errorf("a deletion with its time: %s", question.text())
 	}
 	p.tell(func() { p.state[0].State = api.ProgramOff })
 	if home := p.get("/"); strings.Contains(home.text(), "The program") || strings.Contains(p.get(pageOf(site, "queue")).body, "/restart") {
@@ -984,7 +1010,7 @@ func TestWhatItDoesToApplyAllProgramsAgain(t *testing.T) {
 	own := pageOf(site, "queue")
 	p.confirmed(p.get(own), own, "command", "b")
 	p.finish(store.JobFailed, "x")
-	wantText(t, "not changed", p.get(own), "The program queue is changed. Command: b Until now: Command: a")
+	wantText(t, "not changed", p.get(own), "The program queue is changed and started. Command: b Until now: Command: a")
 	p.tell(func() { p.state[0].Command = "b" })
 	wantText(t, "changed, but not finished", p.get(own), "The server has all that is listed here. This only finishes what was cut off.")
 	p.tell(func() { p.silent = true })
@@ -1217,8 +1243,14 @@ func TestTheQuestionOfADeletionFollowsTheServer(t *testing.T) {
 	}{
 		"it runs": {func(*api.ProgramStatus, time.Time) {}, []string{"It has 30 seconds to finish what it is doing. What takes longer is cut off."}, true},
 		"it is switched off and finishes its work": {func(one *api.ProgramStatus, now time.Time) {
-			one.Enabled, one.State, one.Since, one.StopMinutes = false, api.ProgramFinishing, now.Add(-time.Minute), 180
-		}, []string{"It still finishes its work, for which it has time until 23 Dec 2026, 13:0", "A deletion cuts that off after 30 seconds.", "It is switched off."}, true},
+			one.Enabled, one.State, one.Since, one.StopMinutes, one.Until = false, api.ProgramFinishing, now.Add(-time.Minute), 180, now.Add(9*time.Minute)
+		}, []string{"It still finishes its work, for which it has time until UNTIL. A deletion cuts that off after 30 seconds. If that must not happen, delete it once it is off.", "It is switched off."}, true},
+		"it finishes its work, and nobody knows until when": {func(one *api.ProgramStatus, _ time.Time) { one.Enabled, one.State = false, api.ProgramFinishing },
+			[]string{"It still finishes its work. A deletion cuts that off after 30 seconds."}, true},
+		"it finishes its work before it starts again": {func(one *api.ProgramStatus, _ time.Time) { one.State = api.ProgramFinishing },
+			[]string{"If that must not happen, switch it off first, and delete it once it is off."}, true},
+		"its last change was not finished": {func(one *api.ProgramStatus, _ time.Time) { one.Unfinished = true },
+			[]string{"Command: of-the-server Time to finish its work: 10 minutes. The last change of this program was not finished. It can still run as it did before that"}, true},
 		"it is broken": {func(one *api.ProgramStatus, _ time.Time) { one.State = api.ProgramBroken }, []string{"It has 30 seconds"}, true},
 		"it is off":    {func(one *api.ProgramStatus, _ time.Time) { one.Enabled, one.State = false, api.ProgramOff }, []string{"It is switched off."}, false},
 	} {
@@ -1231,7 +1263,7 @@ func TestTheQuestionOfADeletionFollowsTheServer(t *testing.T) {
 		})
 		own := pageOf(site, "queue")
 		question := p.change(p.get(own), own+"/delete")
-		wantText(t, name, question, append(tt.says, "Command: of-the-server", "The panel has other settings for this program than the server: Command: of-the-panel")...)
+		wantText(t, name, question, append(untilIn(tt.says, p.state[0]), "Command: of-the-server", "The panel has other settings for this program than the server: Command: of-the-panel")...)
 		if strings.Contains(question.text(), "does not run") || strings.Contains(question.text(), "cut") != tt.lost {
 			t.Errorf("%s: %s", name, question.text())
 		}
@@ -1288,10 +1320,19 @@ func TestNothingStartsWithoutACode(t *testing.T) {
 		} else {
 			p.tell(func() { tt.change(&p.state[0]) })
 		}
+		tab := p.get(path)
 		if res := p.post(path+"/apply", "programs_version", p.programsVersion(site)); res.isQuestion() != tt.all || !tt.all && res.StatusCode != 303 {
 			t.Errorf("%s: all of them: %d %s", name, res.StatusCode, res.text())
 		} else if !tt.all {
 			p.finish(store.JobSucceeded, "")
+		} else {
+			wantText(t, name+": all of them", res, "started", "Command: "+listed)
+			if strings.Contains(res.text(), "only finishes what was cut off") {
+				t.Errorf("%s: nothing starts: %s", name, res.text())
+			}
+			if name != "stopped" { // nothing differs then, so the tab offers no such button
+				wantText(t, name+": the tab", tab, "started", "Command: "+listed)
+			}
 		}
 		own := pageOf(site, "queue")
 		res := p.change(p.get(own), own, "minutes", "7")
@@ -1393,13 +1434,14 @@ func TestProgramsOfASiteWithoutAnyInThePanel(t *testing.T) {
 	if home := p.get("/"); strings.Contains(home.text(), "only on the server") {
 		t.Errorf("while the site changes: %s", home.text())
 	}
-	// Without an answer there is nothing to say about a site that needs none.
+	// Without an answer the server can have some, whatever the panel lists.
 	other := newProgramsPanel(t)
 	site, _ = other.open()
-	other.tell(func() { other.silent = true })
 	if overview := other.get(sitePath(site) + "/server"); strings.Contains(overview.text(), "rograms") {
-		t.Errorf("without an answer: %s", overview.text())
+		t.Errorf("with none: %s", overview.text())
 	}
+	other.tell(func() { other.silent = true })
+	wantText(t, "without an answer", other.get(sitePath(site)+"/server"), "with a warning", "It is not known right now how the programs of this site are.")
 }
 
 func programNames(list ...string) []ident.ProgramName { return names(list...) }
@@ -1582,4 +1624,190 @@ func TestTheQuestionForAProgramThatIsSwitchedOff(t *testing.T) {
 	site, path := p.open()
 	question := p.change(p.get(path), path, "name", "queue", "command", "x", "enabled", "-")
 	wantText(t, "a new one", question, "This adds the program queue to a.example. Once it is switched on, it runs all the time as the user "+site.Spec.User.String(), "It is switched off.")
+}
+
+// What a code confirms names everything that starts, with its command, whatever else is different. The list on
+// the tab is the same.
+func TestTheQuestionForAllProgramsNamesWhatStarts(t *testing.T) {
+	stopped := func(one *api.ProgramStatus) { one.State = api.ProgramOff }
+	for name, tt := range map[string]struct {
+		change   func(one *api.ProgramStatus)
+		disabled bool // the site
+		says     string
+	}{
+		"stopped":                   {stopped, false, "The program bbb is started. It does not run now. Command: run-bbb"},
+		"stopped, other minutes":    {func(one *api.ProgramStatus) { stopped(one); one.StopMinutes = 99 }, false, "The program bbb is changed and started. Command: run-bbb Time to finish its work: 10 minutes. Until now: Time to finish its work: 99 minutes. It does not run."},
+		"switched off":              {func(one *api.ProgramStatus) { stopped(one); one.Enabled = false }, false, "The program bbb is changed and started. Command: run-bbb It is switched on. Until now: It is switched off."},
+		"not finished":              {func(one *api.ProgramStatus) { one.Unfinished = true }, false, "The program bbb is started again, which finishes its last change. Command: run-bbb"},
+		"not finished and changed":  {func(one *api.ProgramStatus) { one.Unfinished, one.Command = true, "x" }, false, "The program bbb is changed and started. Command: run-bbb Until now: Command: x The last change of this program was not finished."},
+		"disabled, switched off":    {func(one *api.ProgramStatus) { stopped(one); one.Enabled = false }, true, "The program bbb is changed. It starts once the site is enabled. Command: run-bbb It is switched on. Until now: It is switched off."},
+		"disabled, another command": {func(one *api.ProgramStatus) { stopped(one); one.Command = "x" }, true, "The program bbb is changed. It starts once the site is enabled. Command: run-bbb Until now: Command: x"},
+		"disabled, not finished":    {func(one *api.ProgramStatus) { one.Unfinished = true }, true, "The program bbb is stopped, which finishes its last change. It starts once the site is enabled. Command: run-bbb"},
+		"disabled, not there":       {nil, true, "The program bbb is set up. It starts once the site is enabled. Command: run-bbb"},
+	} {
+		p := newProgramsPanel(t)
+		site, path := p.open()
+		p.add(site, "aaa", "run-aaa")
+		p.add(site, "bbb", "run-bbb")
+		if tt.disabled {
+			p.disable(site)
+		}
+		p.tell(func() {
+			p.state[0].StopMinutes = 33
+			if tt.disabled {
+				p.state[0].State = api.ProgramOff
+			}
+			if tt.change == nil {
+				p.state = p.state[:1]
+				return
+			}
+			tt.change(&p.state[1])
+		})
+		const minutes = "The program aaa is changed. Time to finish its work: 10 minutes. Until now: Time to finish its work: 33 minutes. The program bbb"
+		wantText(t, name+": the tab", p.get(path), tt.says, minutes)
+		question := p.change(p.get(path), path+"/apply")
+		if wantText(t, name, question, tt.says, minutes); !question.isQuestion() || strings.Contains(question.text(), "only finishes") || tt.disabled && strings.Contains(question.text(), "started") {
+			t.Errorf("%s: %s", name, question.text())
+		}
+	}
+}
+
+// disable switches a site off, and the server has done that.
+func (p *programsPanel) disable(site store.Site) {
+	p.t.Helper()
+	if _, err := p.Store.UpdateSite(p.t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Enabled = false }, "x", 0, p.time); err != nil {
+		p.t.Fatal(err)
+	}
+	p.finish(store.JobSucceeded, "")
+}
+
+// Nothing starts in a disabled site, so no question says so, and what starts nothing needs no code.
+func TestQuestionsAboutProgramsOfADisabledSite(t *testing.T) {
+	p := newProgramsPanel(t)
+	site, path := p.open()
+	p.add(site, "queue", "php worker")
+	p.disable(site)
+	p.tell(func() { p.state[0].State = api.ProgramOff })
+	own := pageOf(site, "queue")
+	user := "runs all the time as the user " + site.Spec.User.String()
+	wantText(t, "a new one", p.change(p.get(path), path, "name", "bot", "command", "x"), "The site is disabled. Once it is enabled, the program "+user+", who can change all files")
+	wantText(t, "a new one that is off", p.change(p.get(path), path, "name", "bot", "command", "x", "enabled", "-"), "Once it is switched on and the site is enabled, it "+user)
+	question := p.change(p.get(own), own, "command", "php other")
+	if wantText(t, "another command", question, "This changes the program queue of a.example. The site is disabled. Once it is enabled, the program "+user); strings.Contains(question.text(), "It runs") {
+		t.Errorf("another command: %s", question.text())
+	}
+	p.tell(func() { p.state[0].Unfinished = true })
+	question = p.change(p.get(own), own, "minutes", "8")
+	if wantText(t, "not finished", question, "This finishes the last change of the program queue of a.example.", "Until now: Command: php worker Time to finish its work: 10 minutes. The last change of this program was not finished."); strings.Contains(question.text(), "starts") {
+		t.Errorf("not finished: %s", question.text())
+	}
+	p.tell(func() { p.state[0].Unfinished = false })
+	if res := p.change(p.get(own), own, "minutes", "7"); res.StatusCode != 303 {
+		t.Errorf("another time needs a code: %d %s", res.StatusCode, res.text())
+	}
+}
+
+// The time on the page is that of the server. It does not follow from the minutes, which can have changed since
+// the program was asked to end.
+func TestAnotherTimeDoesNotMoveTheEndOfAProgram(t *testing.T) {
+	p := newProgramsPanel(t)
+	site, path := p.open()
+	p.add(site, "queue", "php worker")
+	own, end := pageOf(site, "queue"), p.time.Add(9*time.Minute)
+	p.tell(func() {
+		p.state[0].State, p.state[0].Since, p.state[0].Until = api.ProgramFinishing, p.time.Add(-time.Minute), end
+	})
+	for _, minutes := range []string{"180", "1"} {
+		if res := p.change(p.get(own), own, "minutes", minutes); res.StatusCode != 303 {
+			t.Fatalf("%s: %d %s", minutes, res.StatusCode, res.text())
+		}
+		p.done()
+		for _, address := range []string{path, own, path + "/states", own + "/log"} {
+			wantText(t, minutes+": "+address, p.get(address), ", until "+shownTime(end)+" at the latest")
+		}
+		wantText(t, minutes+": the question", p.change(p.get(own), own+"/delete"), "for which it has time until "+shownTime(end)+".", "Time to finish its work: "+counted(must(strconv.Atoi(minutes)), "minute"))
+	}
+}
+
+// A restore stops the programs, and starts them again. Nobody has done anything, and nobody has to.
+func TestARestoreIsNoTroubleOfAProgram(t *testing.T) {
+	p := newProgramsPanel(t)
+	site, path := p.open()
+	p.add(site, "queue", "php worker")
+	own, state := pageOf(site, "queue"), api.SiteComplete
+	inner := p.agent
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpSiteCheck {
+			return api.SiteCheck{Sites: []api.CheckedSite{{Domain: site.Spec.Domain, State: state}}}, nil
+		}
+		return inner(op, req, progress)
+	})
+	trouble := func() bool { return strings.Contains(p.get("/").text(), "The program queue does not run") }
+	p.tell(func() { p.state[0].State = api.ProgramOff })
+	if !trouble() {
+		t.Error("a program that somebody has stopped is no trouble")
+	}
+	for _, state = range []string{api.SiteBusy, api.SiteRestoring} {
+		if trouble() {
+			t.Errorf("%s: %s", state, p.get("/").text())
+		}
+	}
+	state = api.SiteComplete // the agent has not begun yet to change the site, but has stopped its programs
+	p.tell(func() { p.state[0].Restoring = true })
+	if trouble() {
+		t.Errorf("restoring: %s", p.get("/").text())
+	}
+	for _, address := range []string{path, own} {
+		page := p.get(address)
+		wantText(t, address, page, "State Stopped for a restore", "It starts again by itself once the restore of the site has ended or was undone.", "The site is being restored, or a restore of it was cut off.")
+		if strings.Contains(page.text(), "Somebody may have stopped it") || strings.Contains(page.body, "alert-danger") || !strings.Contains(page.body, `hx-get="`+path+`/states"`) || len(page.form(address)) > 0 {
+			t.Errorf("%s: %s", address, page.body)
+		}
+	}
+	jobs := p.jobs()
+	if res := p.post(own+"/restart", "programs_version", p.programsVersion(site)); res.StatusCode != 409 || p.jobs() != jobs {
+		t.Errorf("a restart, which the agent would refuse: %d", res.StatusCode)
+	}
+	if states := p.get(path + "/states"); states.StatusCode != 200 {
+		t.Errorf("the page stops asking: %d", states.StatusCode)
+	}
+	// One that is off stays that.
+	p.tell(func() { p.state[0].Enabled = false })
+	wantText(t, "switched off", p.get(path+"/states"), "State Off")
+}
+
+// The records of the programs of a site cannot be read. That is not the same as none.
+func TestTheDashboardSaysThatProgramsAreNotKnown(t *testing.T) {
+	p := newProgramsPanel(t)
+	site, _ := p.open()
+	unknown := false
+	inner := p.agent
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpSiteCheck {
+			return api.SiteCheck{Sites: []api.CheckedSite{{Domain: site.Spec.Domain, ProgramsUnknown: unknown}}}, nil
+		}
+		return inner(op, req, progress)
+	})
+	const says = "the programs of a.example"
+	if home := p.get("/"); strings.Contains(home.text(), says) {
+		t.Errorf("a site without any: %s", home.text())
+	}
+	unknown = true
+	wantText(t, "the dashboard", p.get("/"), says)
+}
+
+// While a change is on its way, the pages show what the panel wants, and not what is about to go.
+func TestAChangeOnItsWayIsShown(t *testing.T) {
+	p := newProgramsPanel(t)
+	site, path := p.open()
+	p.add(site, "queue", "php before")
+	own := pageOf(site, "queue")
+	p.confirmed(p.get(own), own, "command", "php after")
+	for _, address := range []string{path, own} {
+		if page := p.get(address); !strings.Contains(page.text(), "php after") || strings.Contains(page.text(), "php before") {
+			t.Errorf("%s: %s", address, page.text())
+		}
+	}
+	p.finish(store.JobFailed, "x")
+	wantText(t, "once it has failed", p.get(own), "Program queue php before")
 }

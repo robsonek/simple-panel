@@ -70,7 +70,7 @@
   <code class="cron-command">{{.Shown}}</code>
   {{if .Going}}<p>It was to be deleted, but that has not worked.</p>{{end}}
   {{with .Differs}}<div class="alert alert-warning multiline" role="status">{{.}}</div>{{end}}
-  {{if .Halfway}}{{template "program-halfway"}}{{end}}
+  {{if .Halfway}}{{template "alert" (args "kind" "warning" "text" .Unfinished)}}{{end}}
   {{template "program-facts" .Facts}}
   <div class="entry-actions"><a class="btn btn-sm" href="{{.Path}}">Output and settings<span class="visually-hidden"> of {{.Name}}</span></a></div>
 </li>

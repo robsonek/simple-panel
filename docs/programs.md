@@ -30,7 +30,7 @@ An update of PHP and another PHP version for the site restart the programs too.
 
 None of this cuts a job off. The program is asked to end, may finish what it is doing, and then starts again with the new files. Meanwhile, the panel says "Finishing its work", and until when at the latest. Nothing waits for it: a deployment ends at once, and several of them in a row lead to one start with the newest code.
 
-How long that may take is **Time to finish its work (minutes)**, which is 10 unless you change it, and 180 at most. Enter more than your longest job needs. What is not done by then is cut off.
+How long that may take is **Time to finish its work (minutes)**, which is 10 unless you change it, and 180 at most. Enter more than your longest job needs. What is not done by then is cut off. A program that is finishing its work already keeps the time that it has: another one that you save meanwhile counts only from the next time on. So do that before you deploy or restart.
 
 In some cases there is less time:
 
@@ -48,7 +48,7 @@ The database can still go away under a job: an update of MariaDB restarts it, wh
 
 The program has to end properly when it gets the signal `SIGTERM`. `queue:work` and Horizon do. One that does nothing with the signal is ended at once, in the middle of its work.
 
-How the command starts the program does not matter. After `cd current &&`, with more commands behind it, in a loop, in a pipe or with `flock`, the signal still goes to the program and not to the shell around it. What would come after it in the command is not run then.
+How the command starts the program does not matter. After `cd current &&`, with more commands behind it, in a loop, in a pipe or with `flock`, the signal still goes to the program and not to the shell around it. What would come after it in the command is not run then. Only a command with a `trap` for `TERM` of its own has to pass the signal on to the program itself, or the program works on until its time is over, and is then cut off.
 
 ## What the states mean
 
@@ -58,6 +58,7 @@ How the command starts the program does not matter. After `cd current &&`, with 
 - **"Broken":** it ends with an error right after each start, at least three times in a row, or the server cannot start it at all. The overview of the site and the dashboard say so as well. The server goes on trying once a minute, so it comes back by itself once the reason is gone.
 - **"Off":** you have switched it off, or the site is disabled.
 - **"Does not run":** somebody has stopped it on the server. **Restart** brings it back.
+- **"Stopped for a restore":** the site is being [restored](backups.md#restoring-a-site), or that was cut off. It starts again by itself once that has ended or was undone.
 
 ## The output
 
@@ -65,16 +66,20 @@ How the command starts the program does not matter. After `cd current &&`, with 
 
 ## Changing and deleting
 
-- **For another command,** you need a code, and so for whatever else starts a command that does not run now. The present one finishes its work first.
-- **For another time to finish its work,** you need none. It counts at once, without a restart.
+- **For another command,** you need a code, and so for whatever else you do here that starts a command that does not run now. The present one finishes its work first.
+- **For another time to finish its work,** you need none, and the program is not restarted. If it is finishing its work at that moment, the new time counts only from the next time on.
 - **Without the tick at Runs,** the program finishes its work and stays off.
 - **Delete** stops the program and deletes it with its log. That needs a code as well.
+
+There is one exception. Whatever applies the settings of the whole site, such as **Apply the settings again** on its overview or a change on its tab **PHP**, asks for no code because of its programs. But it also starts a program that somebody has stopped on the server, and finishes a change of one that was cut off. The command is always one that was confirmed before.
 
 The name cannot be changed. Add the program with another name, and delete the one from before.
 
 ## If the panel and the server differ
 
-A change can fail, and somebody can restore an older backup on the server. Then the tab says how the programs there are different, and nothing changes by itself. What runs is what the server has. **Apply all programs again** gives the server what the panel lists, and the tab says before that what it changes. Whatever you save on the page of one program is only about that one.
+A change can fail, and somebody can restore an older backup on the server. Then the tab says how the programs there are different, and their settings do not change by themselves. What runs is what the server has. **Apply all programs again** gives the server what the panel lists, and the tab says before that what it changes and which commands start. Whatever you save on the page of one program is only about that one. But a deletion that has failed is tried again with every change.
+
+A change or a deletion that the server had begun and that was cut off, for example by a power failure, is another matter: the server finishes it by itself, at its next start or within six hours.
 
 Programs under **Only on the server** go on running, but the panel does not know them, for example because it was installed again. The page of each one has the button **Take over**, and can delete it.
 

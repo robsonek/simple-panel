@@ -148,6 +148,9 @@ type programRow struct {
 // CanRestart reports whether the agent would restart it.
 func (row programRow) CanRestart() bool { return row.runs }
 
+// Unfinished is what the pages say if Halfway.
+func (row programRow) Unfinished() string { return unfinishedProgram }
+
 func (row programRow) OnServer() bool { return row.present != nil }
 
 // programRow returns a program by its name. ok is false if neither the panel nor the server has it.
@@ -221,21 +224,30 @@ func asWanted(wanted api.Program, found *api.ProgramStatus) bool {
 	return found != nil && found.Program == wanted && !found.Unfinished
 }
 
-// changes says what it does to apply all programs again. The server has answered.
+// notRunning reports whether a program does not run although the server is to run it: somebody has stopped it.
+func notRunning(found api.ProgramStatus, site store.Site) bool {
+	return found.Enabled && site.Spec.Enabled && found.State == api.ProgramOff
+}
+
+// starts reports whether this gives the server a command that does not run there now, or only runs once the
+// site is enabled. Then somebody has to confirm it, also if the panel lists it already: the one that runs can be
+// another one, or none. found is what the server has, or nil.
+func starts(program api.Program, found *api.ProgramStatus, site store.Site) bool {
+	switch {
+	case !program.Enabled:
+		return false
+	case found == nil || program.Command != found.Command:
+		return true
+	}
+	return !found.Enabled || found.Unfinished || notRunning(*found, site)
+}
+
+// changes says what it does to apply all programs again. The server has answered. Whatever starts is named with
+// its command, because this is what a code confirms.
 func (all sitePrograms) changes() (changes []string) {
 	for _, wanted := range all.list.Programs {
-		name := "The program " + wanted.Name.String()
-		switch found := all.onServer(wanted.Name); {
-		case found == nil && wanted.Enabled:
-			changes = append(changes, name+" is set up and started.\nCommand: "+visible([]byte(wanted.Command)))
-		case found == nil:
-			changes = append(changes, name+" is set up, and stays off.")
-		case found.Program != wanted:
-			changes = append(changes, name+" is changed.\n"+settingsBesides(wanted, found.Program)+"\nUntil now:\n"+settingsBesides(found.Program, wanted))
-		case found.Unfinished && wanted.Enabled:
-			changes = append(changes, name+" is started again, which finishes its last change.\nCommand: "+visible([]byte(wanted.Command)))
-		case found.Unfinished:
-			changes = append(changes, name+" is stopped, which finishes its last change.")
+		if text := changeOf(wanted, all.onServer(wanted.Name), all.site); text != "" {
+			changes = append(changes, "The program "+wanted.Name.String()+" "+text)
 		}
 	}
 	for _, name := range all.list.Going {
@@ -248,6 +260,49 @@ func (all sitePrograms) changes() (changes []string) {
 	}
 	return changes
 }
+
+// changeOf says what becomes of a program that is applied again, or returns "". found is what the server has, or
+// nil.
+func changeOf(wanted api.Program, found *api.ProgramStatus, site store.Site) string {
+	begins, command := starts(wanted, found, site), "\nCommand: "+visible([]byte(wanted.Command))
+	then := " and started." // with begins
+	if !site.Spec.Enabled {
+		then = ". It starts once the site is enabled."
+	}
+	switch {
+	case found == nil && begins:
+		return "is set up" + then + command
+	case found == nil:
+		return "is set up, and stays off." + command
+	case found.Program != wanted:
+		text, before := "is changed.", settingsBesides(found.Program, wanted)
+		if begins {
+			text = "is changed" + then
+		}
+		if begins && found.Command == wanted.Command { // or it is among the settings
+			text += command
+		}
+		if notRunning(*found, site) {
+			before += "\nIt does not run."
+		}
+		if found.Unfinished {
+			before += "\n" + unfinishedProgram
+		}
+		return text + "\n" + settingsBesides(wanted, found.Program) + "\nUntil now:\n" + before
+	case found.Unfinished && begins && site.Spec.Enabled:
+		return "is started again, which finishes its last change." + command
+	case found.Unfinished && begins:
+		return "is stopped, which finishes its last change. It starts once the site is enabled." + command
+	case found.Unfinished:
+		return "is stopped, which finishes its last change."
+	case begins:
+		return "is started. It does not run now." + command
+	}
+	return ""
+}
+
+// unfinishedProgram is for a program whose record on the server is ahead of what systemd does.
+const unfinishedProgram = "The last change of this program was not finished. It can still run as it did before that, or run although it is switched off."
 
 // programFacts says how a program is, for the block "program-facts".
 type programFacts struct {
@@ -293,17 +348,7 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool) programFacts {
 		label("Running", "status-green")
 	case api.ProgramFinishing:
 		label("Finishing its work", "status-blue")
-		if !siteEnabled { // since when is not known here: it can have been finishing its work before that
-			facts.Note = fmt.Sprintf("It was asked to end. The site is disabled, so it is cut off %d seconds after that at the latest, and stays off.", int(api.ProgramGrace.Seconds()))
-			break
-		}
-		if !status.Since.IsZero() {
-			facts.Until = status.Since.Add(time.Duration(status.StopMinutes) * time.Minute)
-		}
-		facts.Note = "It was asked to end, and may first finish what it is doing. What is not done by then is cut off. After that, it stays off."
-		if wanted {
-			facts.Note = "It was asked to end, and may first finish what it is doing. What is not done by then is cut off. After that, it starts again."
-		}
+		facts.Until, facts.Note = status.Until, finishingProgram(status, siteEnabled)
 	case api.ProgramWaits:
 		facts.Since = time.Time{}
 		label("Starts again in a moment", "status-blue")
@@ -329,8 +374,34 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool) programFacts {
 			label("Does not run", "status-red")
 			facts.Alarm, facts.Note = true, stoppedProgram
 		}
+		if wanted && status.Restoring {
+			label("Stopped for a restore", "status-blue")
+			facts.Alarm, facts.Note = false, "It starts again by itself once the restore of the site has ended or was undone."
+		}
 	}
 	return facts
+}
+
+// finishingProgram says what comes of a program that was asked to end.
+func finishingProgram(status api.ProgramStatus, siteEnabled bool) string {
+	text := "It was asked to end, and may first finish what it is doing. "
+	switch {
+	case !status.Until.IsZero():
+		text += "What is not done by then is cut off."
+	case siteEnabled:
+		text += "It is not known right now when the rest is cut off."
+	default:
+		text += fmt.Sprintf("What is not done within %d seconds is cut off.", int(api.ProgramGrace.Seconds()))
+	}
+	switch {
+	case !siteEnabled:
+		return text + " The site is disabled, so it stays off after that."
+	case status.Enabled:
+		text += " After that, it starts again."
+	default:
+		text += " After that, it stays off."
+	}
+	return text + " If you change its time to finish its work now, the new one counts from the next time on that it has to end."
 }
 
 const stoppedProgram = "Nothing starts it by itself any more. Somebody may have stopped it on the server. Restart it to have it back."
@@ -341,7 +412,7 @@ func changing(status api.ProgramStatus, now time.Time) bool {
 	case api.ProgramRuns:
 		return now.Sub(status.Since) < youngProgram
 	case api.ProgramOff:
-		return false
+		return status.Restoring && status.Enabled
 	}
 	return true
 }
@@ -408,10 +479,16 @@ func programWords(program api.Program) string {
 
 // runsAs begins a question about a program with who it is.
 func runsAs(program api.Program, site store.Site) string {
-	if !program.Enabled {
-		return fmt.Sprintf("Once it is switched on, it runs all the time as the user %s", site.Spec.User)
+	begins := "It"
+	switch {
+	case !program.Enabled && !site.Spec.Enabled:
+		begins = "Once it is switched on and the site is enabled, it"
+	case !program.Enabled:
+		begins = "Once it is switched on, it"
+	case !site.Spec.Enabled:
+		begins = "The site is disabled. Once it is enabled, the program"
 	}
-	return fmt.Sprintf("It runs all the time as the user %s", site.Spec.User)
+	return fmt.Sprintf("%s runs all the time as the user %s", begins, site.Spec.User)
 }
 
 // programsTab is the data of the Programs tab.
@@ -460,6 +537,9 @@ func (s *server) programsState(r *http.Request, all sitePrograms) programsState 
 	state.Pending, state.Failed = splitApply(all.list.Applied)
 	if state.Pending != nil && r.Method == http.MethodGet {
 		state.Wait = fmt.Sprintf("/sites/%d/programs/wait?job=%d", all.site.ID, state.Pending.ID)
+	}
+	if state.Locked == "" && slices.ContainsFunc(all.server, func(one api.ProgramStatus) bool { return one.Restoring }) {
+		state.Locked = "The site is being restored, or a restore of it was cut off. Its programs start again by themselves once that has ended or was undone, and cannot be changed before. Load this page again in a moment."
 	}
 	if all.silent != nil {
 		state.Unknown = agentProblem(all.silent) + " It is therefore not known how the programs of this site are, and they cannot be changed. Load this page again in a moment."
@@ -750,18 +830,10 @@ func (row programRow) audited(site store.Site, did string) string {
 	return text
 }
 
-// starts reports whether this gives the server a command that does not run there now. Then somebody has to
-// confirm it, also if the panel lists it already: the one that runs can be another one, or none.
-func (row programRow) starts(program api.Program, site store.Site) bool {
-	switch {
-	case row.present == nil:
-		return program.Enabled || program.Command != row.Command
-	case program.Command != row.present.Command:
-		return true
-	case !program.Enabled:
-		return false
-	}
-	return !row.present.Enabled || row.present.Unfinished || site.Spec.Enabled && row.present.State == api.ProgramOff
+// needsCode reports whether somebody has to confirm that the server gets this program: if it starts then, or if it
+// has another command, which starts once it is switched on.
+func (row programRow) needsCode(program api.Program, site store.Site) bool {
+	return starts(program, row.present, site) || program.Command != row.Command
 }
 
 // prepareApplication asks for a code if it starts something to apply all programs again.
@@ -775,7 +847,7 @@ func (s *server) prepareApplication(w http.ResponseWriter, r *http.Request) (des
 	}
 	if !slices.ContainsFunc(all.list.Programs, func(wanted api.Program) bool {
 		row, ok := s.programRow(all, wanted.Name)
-		return ok && row.starts(wanted, all.site)
+		return ok && row.needsCode(wanted, all.site)
 	}) {
 		return "", true, nil
 	}
@@ -839,7 +911,7 @@ func (s *server) changedProgram(w http.ResponseWriter, r *http.Request) (all sit
 // switch it off, needs none.
 func (s *server) prepareProgramChange(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	all, row, program, ok, err := s.changedProgram(w, r)
-	if !ok || !row.starts(program, all.site) {
+	if !ok || !row.needsCode(program, all.site) {
 		return "", ok, err
 	}
 	does := "changes the program %s of %s"
@@ -850,12 +922,17 @@ func (s *server) prepareProgramChange(w http.ResponseWriter, r *http.Request) (d
 		does = "sets up the program %s of %s, which the server does not have"
 	case program.Command == row.Command && !row.Enabled:
 		does = "switches the program %s of %s on"
+	case program.Command == row.Command && !all.site.Spec.Enabled:
+		does = "finishes the last change of the program %s of %s"
 	case program.Command == row.Command:
 		does = "starts the program %s of %s again"
 	}
 	description = fmt.Sprintf("This "+does+". %s. From then on:\n%s", program.Name, all.site.Spec.Domain, runsAs(program, all.site), programWords(program))
 	if row.present != nil {
 		description += "\nUntil now:\n" + programWords(row.Program)
+	}
+	if row.present != nil && row.present.Unfinished {
+		description += "\n" + unfinishedProgram
 	}
 	if row.present != nil && row.present.State != api.ProgramOff {
 		description += "\nThe present one may first finish what it is doing."
@@ -887,7 +964,7 @@ func (s *server) changeProgram(w http.ResponseWriter, r *http.Request) error {
 // runs. Otherwise it may finish its work first, and the site can do the same with site-reload.
 func (s *server) prepareProgramRestart(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	all, row, ok, err := s.programAction(w, r)
-	if !ok || !row.CanRestart() || !row.starts(row.Program, all.site) {
+	if !ok || !row.CanRestart() || !row.needsCode(row.Program, all.site) {
 		return "", ok, err
 	}
 	return fmt.Sprintf("This starts the program %s of %s again. %s.\n%s", row.Name, all.site.Spec.Domain, runsAs(row.Program, all.site), programWords(row.Program)), true, nil
@@ -922,14 +999,25 @@ func (s *server) prepareProgramDeletion(w http.ResponseWriter, r *http.Request) 
 	// What it does now counts, and not whether it is switched on: it can still be at work long after that.
 	switch {
 	case row.present == nil || row.present.State == api.ProgramOff:
-	case row.present.State == api.ProgramFinishing && all.site.Spec.Enabled:
-		what += fmt.Sprintf(" It still finishes its work, for which it has time until %s. A deletion cuts that off after %d seconds. If that must not happen, delete it once it is off.", cronTime(row.Facts.Until, time.UTC), grace)
-	case row.present.State == api.ProgramFinishing:
+	case row.present.State == api.ProgramFinishing && !all.site.Spec.Enabled:
 		what += " It still finishes its work, and is cut off in a moment in any case, because the site is disabled."
+	case row.present.State == api.ProgramFinishing:
+		what += " It still finishes its work"
+		if !row.present.Until.IsZero() {
+			what += ", for which it has time until " + cronTime(row.present.Until, time.UTC)
+		}
+		what += fmt.Sprintf(". A deletion cuts that off after %d seconds. If that must not happen, ", grace)
+		if row.present.Enabled { // then it starts again after that, and is never off
+			what += "switch it off first, and "
+		}
+		what += "delete it once it is off."
 	default:
 		what += fmt.Sprintf(" It has %d seconds to finish what it is doing. What takes longer is cut off. If that must not happen, switch it off first, and delete it once it is off.", grace)
 	}
 	what += "\n" + programWords(row.Program)
+	if row.present != nil && row.present.Unfinished {
+		what += "\n" + unfinishedProgram
+	}
 	if row.Differs != "" {
 		what += "\n" + row.Differs
 	}
@@ -1026,7 +1114,7 @@ func (all sitePrograms) troubles() (troubles, differences []programTrouble) {
 			troubles = append(troubles, programTrouble{programsBroken, name, text})
 		case one.State == api.ProgramBroken:
 			troubles = append(troubles, programTrouble{programsBroken, name, ""})
-		case one.State == api.ProgramOff && one.Enabled && all.site.Spec.Enabled:
+		case notRunning(one, all.site) && !one.Restoring:
 			troubles = append(troubles, programTrouble{programsStopped, name, ""})
 		}
 	}
@@ -1073,11 +1161,8 @@ func (s *server) programNotes(ctx context.Context, site store.Site) (warnings, d
 		s.Log.Error("cannot read which programs a site has", "site", site.Spec.Domain.String(), "error", err)
 		return []string{unknown}, nil
 	}
-	some := len(all.list.Programs)+len(all.list.Going) > 0
-	if all.ask(ctx, s); all.silent != nil && some {
+	if all.ask(ctx, s); all.silent != nil { // also if the panel lists none, because the server can have some
 		return []string{unknown}, nil
-	} else if all.silent != nil {
-		return nil, nil
 	}
 	troubles, others := all.troubles()
 	for _, one := range troubles {
@@ -1109,7 +1194,7 @@ func (s *server) askPrograms(h *health, sites map[int64]store.ProgramList) (ques
 // aboutPrograms has one warning for each site and kind of trouble, however many programs it is about: a site
 // can have ten.
 func (h *health) aboutPrograms() {
-	asked := map[int64]bool{}
+	asked, inWork := map[int64]bool{}, h.changingSites()
 	for _, all := range h.Programs {
 		asked[all.site.ID] = true
 		if all.silent != nil {
@@ -1120,6 +1205,9 @@ func (h *health) aboutPrograms() {
 		if h.lacks(all.site.Spec.Domain) { // which is said anyway
 			differences = nil
 		}
+		if inWork[all.site.Spec.Domain] {
+			troubles = slices.DeleteFunc(troubles, func(one programTrouble) bool { return one.troubleKind == programsStopped })
+		}
 		h.warnOfPrograms(all.site, append(troubles, differences...))
 	}
 	if h.Check == nil {
@@ -1128,7 +1216,14 @@ func (h *health) aboutPrograms() {
 	// Nobody has asked about the programs of the others, because the panel lists none there.
 	for _, checked := range h.Check.Sites {
 		site := h.site(checked.Domain)
-		if site == nil || asked[site.ID] || !(sitePrograms{site: *site}).settled() {
+		if site == nil || asked[site.ID] || site.Status() == store.SiteWorking {
+			continue
+		}
+		if checked.ProgramsUnknown {
+			h.cannotCheck("the programs of "+site.Spec.Domain.String(), inAgentLog)
+			continue
+		}
+		if !(sitePrograms{site: *site}).settled() {
 			continue
 		}
 		var troubles []programTrouble
@@ -1137,6 +1232,18 @@ func (h *health) aboutPrograms() {
 		}
 		h.warnOfPrograms(*site, troubles)
 	}
+}
+
+// changingSites are those that are being changed right now, or whose restore was cut off. Their programs can be
+// stopped for that, and start again by themselves.
+func (h *health) changingSites() map[ident.Domain]bool {
+	inWork := map[ident.Domain]bool{}
+	if h.Check != nil {
+		for _, site := range h.Check.Sites {
+			inWork[site.Domain] = site.State == api.SiteBusy || site.State == api.SiteRestoring
+		}
+	}
+	return inWork
 }
 
 func (h *health) warnOfPrograms(site store.Site, troubles []programTrouble) {
