@@ -85,6 +85,32 @@ func (p *backupPanel) change(f func()) {
 
 const snapID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
+func TestBackupAgeFollowsTheSchedule(t *testing.T) {
+	p := newBackupPanel(t)
+	for _, tt := range []struct{ hours, limit int }{{1, 6}, {6, 12}, {12, 24}, {24, 48}, {0, 48}, {99, 48}} {
+		p.change(func() {
+			p.list.Hours = tt.hours
+			at := p.time.Add(-time.Duration(tt.limit) * time.Hour)
+			for i := range p.list.Places {
+				p.list.Places[i].LastRun, p.list.Places[i].LastSuccess = at, at
+			}
+		})
+		if page := p.get("/backups"); strings.Contains(page.body, "Too old") || strings.Contains(page.body, "alert-danger") {
+			t.Errorf("schedule %d, warning at the limit: %s", tt.hours, page.text())
+		}
+		p.change(func() {
+			remote := &p.list.Places[1]
+			remote.LastSuccess = remote.LastSuccess.Add(-time.Second)
+			remote.LastRun = remote.LastSuccess
+		})
+		page := p.get("/backups")
+		wantText(t, "past the limit", page, fmt.Sprintf("more than %d hours old", tt.limit), "Too old", "In order")
+		if strings.Count(page.body, "Too old") != 1 {
+			t.Errorf("schedule %d, only the remote backup is old: %s", tt.hours, page.text())
+		}
+	}
+}
+
 func TestBackupsPage(t *testing.T) {
 	p := newBackupPanel(t)
 	page := p.get("/backups")

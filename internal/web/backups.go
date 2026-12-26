@@ -21,13 +21,18 @@ import (
 // off: they have to outlast somebody who has taken over the panel. The pages say what
 // root can do on the server.
 
-const (
-	// staleBackup is the age of the last success from which on the page warns.
-	staleBackup = 48 * time.Hour
+// shownBackups is how many backups of a site are in the first list.
+const shownBackups = 20
 
-	// shownBackups is how many backups of a site are in the first list.
-	shownBackups = 20
-)
+// backupAgeLimit returns the age of the last complete backup from which on the pages warn: once two in a row are
+// missing. It is never less than six hours, because an upload can take that long, and the next run waits for it.
+// If it is not known how often backups are made, it is that of a daily one.
+func backupAgeLimit(hours int) time.Duration {
+	if !slices.Contains(api.BackupHours, hours) {
+		hours = 24
+	}
+	return time.Duration(max(2*hours, 6)) * time.Hour
+}
 
 // placeNames are what the pages call the places.
 var placeNames = map[string]string{api.BackupLocal: "On this server", api.BackupRemote: "Remote"}
@@ -62,7 +67,7 @@ type backupPlace struct {
 	Stale string // since when nothing was saved, or ""
 }
 
-func (s *server) describePlace(p api.BackupPlace) backupPlace {
+func (s *server) describePlace(p api.BackupPlace, limit time.Duration) backupPlace {
 	place := backupPlace{BackupPlace: p, Title: placeNames[p.Name]}
 	switch {
 	case p.Error != "":
@@ -76,8 +81,8 @@ func (s *server) describePlace(p api.BackupPlace) backupPlace {
 	case p.LastSuccess.IsZero() && p.LastRun.IsZero(): // it is new
 	case p.LastSuccess.IsZero():
 		place.Stale = "A complete backup was never made here."
-	case s.now().Sub(p.LastSuccess) > staleBackup:
-		place.Stale = "The last complete backup is more than 48 hours old."
+	case s.now().Sub(p.LastSuccess) > limit:
+		place.Stale = fmt.Sprintf("The last complete backup is more than %d hours old.", limit/time.Hour)
 	}
 	if place.Stale != "" && place.Class == "status-green" {
 		place.statusLabel = statusLabel{"Too old", "status-orange"}
@@ -166,7 +171,7 @@ func (s *server) renderBackups(w http.ResponseWriter, r *http.Request, status in
 	view.List, view.Intervals = list, intervals(list.Hours)
 	view.Asks = slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.AsksRetention })
 	for _, p := range list.Places {
-		view.Places = append(view.Places, s.describePlace(p))
+		view.Places = append(view.Places, s.describePlace(p, backupAgeLimit(list.Hours)))
 	}
 	view.NoRemote = list.Ready && !slices.ContainsFunc(list.Places, func(p api.BackupPlace) bool { return p.Name == api.BackupRemote })
 	for _, d := range list.Deleted {
@@ -334,7 +339,7 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 	}
 	tab.List, tab.Kept, tab.Restored = list, keptFor(list), describeRestore(list)
 	for _, p := range list.Places {
-		tab.Places = append(tab.Places, s.describePlace(p))
+		tab.Places = append(tab.Places, s.describePlace(p, backupAgeLimit(list.Hours)))
 	}
 	tab.Recent, tab.Older = describeBackups(list.Snapshots)
 	chosen := r.PostForm.Get("backup")
