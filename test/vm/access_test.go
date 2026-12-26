@@ -1128,8 +1128,20 @@ func TestSetupFirewallRules(t *testing.T) {
 		}
 	}
 	const v6 = "fd00:5::2"
+	// Port 9102 belongs to an IPv6-only UDP rule. A listening TCP service
+	// on the same number must stay private, also after loading the saved rules.
+	checkGame := func(when string, allowed bool) {
+		t.Helper()
+		if got := reachesUDP(t, v6, serverIPv6, 9102); got != allowed {
+			t.Errorf("%s: IPv6 UDP on 9102 = %t, want %t", when, got, allowed)
+		}
+		if reachesUDP(t, clientIP(2), serverIP, 9102) {
+			t.Errorf("%s: IPv4 reached the IPv6-only UDP service", when)
+		}
+	}
 	open := map[string]bool{
 		clientIP(2) + " 9100": true, v6 + " 9100": true, clientIP(2) + " 9101": false, clientIP(3) + " 9101": true, v6 + " 9101": false,
+		clientIP(2) + " 9102": false, v6 + " 9102": false,
 		clientIP(2) + " 9103": true, clientIP(2) + " 22": true, clientIP(2) + " 8443": true,
 	}
 	if _, err := os.Stat(rebootFile); err == nil {
@@ -1141,8 +1153,10 @@ func TestSetupFirewallRules(t *testing.T) {
 		outsideNetwork(t)
 		listen(9100)
 		listen(9101)
+		listen(9102)
 		listen(9103)
 		check("after the reboot", open)
+		checkGame("after the reboot", true)
 		if err := applyFirewall(t, app, some, game); err != nil {
 			t.Errorf("apply: %v", err)
 		}
@@ -1166,6 +1180,7 @@ func TestSetupFirewallRules(t *testing.T) {
 	}
 	listen(9100)
 	listen(9101)
+	listen(9102)
 	listen(9103)
 	output(t, "/usr/sbin/ufw", "allow", "9103/tcp") // the owner's
 	setup := output(t, "/usr/sbin/ufw", "show", "added")
@@ -1176,6 +1191,7 @@ func TestSetupFirewallRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("with rules", open)
+	checkGame("with rules", true)
 	added := output(t, "/usr/sbin/ufw", "show", "added")
 	for _, want := range []string{
 		"ufw allow 9100/tcp comment 'simple-panel rule: it_s _mine_ __reboot__ _'\n",
@@ -1239,6 +1255,7 @@ func TestSetupFirewallRules(t *testing.T) {
 		t.Error(err)
 	}
 	check("the port of SSH", map[string]bool{clientIP(2) + " 9100": true, clientIP(3) + " 9101": false})
+	checkGame("after removing the UDP rule", false)
 	if left := output(t, "/usr/sbin/ufw", "show", "added"); strings.Contains(left, "9100/udp") || !strings.Contains(left, "ufw allow 9100/tcp comment 'simple-panel: SSH'\n") {
 		t.Errorf("rules for the port of SSH:\n%s", left)
 	}

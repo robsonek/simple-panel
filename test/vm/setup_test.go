@@ -232,13 +232,14 @@ func (b *browser) createAccount(t *testing.T, link, login string) auth.TOTP {
 }
 
 // signIn waits for the next code, because each works once.
-func (b *browser) signIn(t *testing.T, login string, totp auth.TOTP) {
+func (b *browser) signIn(t *testing.T, login string, totp auth.TOTP) answer {
 	t.Helper()
 	b.totp, b.used = totp, totp.Code(time.Now().Add(30*time.Second))
 	a := b.post(t, "/login", url.Values{"login": {login}, "password": {accountPassword}, "code": {b.used}})
 	if a.status != http.StatusSeeOther {
 		t.Fatalf("login: %d\n%s", a.status, a.body)
 	}
+	return a
 }
 
 var hiddenField = regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)">`)

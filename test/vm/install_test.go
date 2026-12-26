@@ -116,6 +116,14 @@ func checkNotInstalled(t *testing.T) {
 	if _, err := os.Lstat("/usr/bin/simple-panel"); err == nil {
 		t.Error("/usr/bin/simple-panel is there")
 	}
+	for _, path := range []string{"/etc/simple-panel/setup.json", "/etc/simple-panel/gate.htpasswd", api.SocketPath} {
+		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("expected no %s after the refused installation, got %v", path, err)
+		}
+	}
+	if reaches(clientIP(2), serverIP, 8443) || reaches("fd00:5::2", serverIPv6, 8443) {
+		t.Error("the panel port is open after the refused installation")
+	}
 }
 
 // tampered is the repository with packages that were changed on the web server:
@@ -222,7 +230,6 @@ func TestInstallFromLocalRepo(t *testing.T) {
 	// The real thing, over what the failed run left.
 	server.publish(reposDir + "/repo")
 	out, err = oneLine(t, flags...)
-	t.Logf("install.sh:\n%s", out)
 	if err != nil {
 		t.Fatalf("install.sh: %v", err)
 	}
@@ -237,6 +244,18 @@ func TestInstallFromLocalRepo(t *testing.T) {
 	b.signIn(t, "admin", b.createAccount(t, printed.link(t), "admin"))
 	checkPage := func() {
 		t.Helper()
+		// Check both listeners after installation, upgrades and key changes.
+		// The session above must keep working, the gate must still be there.
+		for _, from := range []string{clientIP(3), "fd00:5::2"} {
+			visitor := newBrowser(from)
+			if a := visitor.get(t, "/login"); a.status != http.StatusUnauthorized || a.header.Get("WWW-Authenticate") == "" {
+				t.Errorf("the gate from %s: got %d, want a password challenge", from, a.status)
+			}
+			visitor.gate = b.gate
+			if a := visitor.get(t, "/sites"); a.status != http.StatusSeeOther || a.header.Get("Location") != "/login" {
+				t.Errorf("without a panel session from %s: got %d, want a redirect to login", from, a.status)
+			}
+		}
 		if a := b.get(t, "/sites"); a.status != http.StatusOK {
 			t.Errorf("the panel: %d\n%s", a.status, a.body)
 		}
