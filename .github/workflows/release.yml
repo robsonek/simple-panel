@@ -1,0 +1,59 @@
+name: Release
+
+# Builds the packages of a version from its tag and attests that they come from there, so
+# that everybody can check it: docs/installation.md says how. Nothing is published here and
+# there is no key: scripts/release.sh compares these packages with its own build and signs the
+# repository of packages on the computer of the maintainer, see docs/releasing.md.
+#
+# scripts/workflows_test.go has the trigger and the permissions of every job.
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  # Runs code of others, such as the packager, so it gets nothing but the source.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # with all tags, which build-packages.sh looks at
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # other workflows can write to it
+      - run: scripts/build-packages.sh "$GITHUB_REF_NAME" dist/packages
+      - run: sha256sum dist/packages/*.deb
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: dist/packages/*.deb
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0 # they are compressed already
+
+  # Runs no code of this repository, because it can sign in its name.
+  attest:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write # to get a certificate that names this workflow, the tag and the commit
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: packages
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: packages/*.deb

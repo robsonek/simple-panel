@@ -1,5 +1,6 @@
 GOVULNCHECK_VERSION := v1.11.0
 GOLANGCI_LINT_VERSION := v2.16.0
+ACTIONLINT_VERSION := v1.7.12
 JOBS ?= 1
 BASE ?= clean
 ARCH ?= $(shell go env GOARCH)
@@ -8,9 +9,9 @@ ARCH ?= $(shell go env GOARCH)
 # search for vulnerabilities is about that one.
 export GOTOOLCHAIN := $(shell awk '$$1 == "toolchain" {print $$2}' go.mod)
 
-.PHONY: check fmt-check vet lint test race random vulncheck shellcheck verify-frontend deb docs vm-base vm-base-web vm-test vm-dev vm-dev-stop
+.PHONY: check fmt-check vet lint test race random vulncheck shellcheck actionlint verify-frontend deb docs vm-base vm-base-web vm-test vm-dev vm-dev-stop
 
-check: fmt-check vet lint test vulncheck shellcheck verify-frontend
+check: fmt-check vet lint test vulncheck shellcheck actionlint verify-frontend
 
 fmt-check:
 	@unformatted="$$(gofmt -l .)" || exit 1; \
@@ -53,6 +54,10 @@ vulncheck:
 shellcheck:
 	find . -name '*.sh' -not -path './dist/*' -not -path './.superpowers/*' -exec shellcheck {} +
 	shellcheck packaging/postinst packaging/prerm packaging/postrm
+
+# Mistakes in the workflows of GitHub. What they may do is in scripts/workflows_test.go.
+actionlint:
+	go run github.com/rhysd/actionlint/cmd/actionlint@$(ACTIONLINT_VERSION)
 
 # The vendored frontend files must be the ones web-vendor.lock records.
 verify-frontend:
