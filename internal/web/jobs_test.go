@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/jobs"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -195,6 +196,16 @@ func TestAJobLeadsToItsResult(t *testing.T) {
 	site := p.activeSite("a.example")
 	path := sitePath(site)
 	const ofSite, gone = `{"Site":"a.example"}`, `{"Site":"gone.example"}`
+	job, _, err := p.Store.AddCronJob(t.Context(), site.ID, 0, api.CronJob{Schedule: must(ident.ParseCronExpr("* * * * *")), Command: "date", Enabled: true}, "x", 0, p.time)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.finish(store.JobSucceeded, "")
+	if _, err := p.Store.AddProgram(t.Context(), site.ID, 0, api.Program{Name: must(ident.ParseProgramName("queue")), Command: "x", StopMinutes: 10, Enabled: true}, false, "x", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	p.finish(store.JobSucceeded, "")
+	aboutJob, output := fmt.Sprintf(`{"Site":"a.example","ID":%d}`, job.ID), fmt.Sprintf("%s/cron/%d/output", path, job.ID)
 	ended := func(op, payload string, status store.JobStatus) response {
 		t.Helper()
 		id, err := p.Queue.Enqueue(t.Context(), op, json.RawMessage(payload), "A job", 1)
@@ -220,8 +231,11 @@ func TestAJobLeadsToItsResult(t *testing.T) {
 		{api.OpTLSIssue, `{"Domain":"a.example"}`, path + "/tls", "Go to the tab Certificate of a.example"},
 		{api.OpDBDrop, `{"Site":"a.example","ID":"x"}`, path + "/databases", "Go to the tab Databases of a.example"},
 		{api.OpCronApply, ofSite, path + "/cron", "Go to the tab Cron of a.example"},
-		{api.OpCronRun, `{"Site":"a.example","ID":7}`, path + "/cron/7/output", "Show the output"},
-		{api.OpCronStop, `{"Site":"a.example","ID":7}`, path + "/cron/7/output", "Show the output"},
+		{api.OpCronRun, aboutJob, output, "Show the output"},
+		{api.OpCronStop, aboutJob, output, "Show the output"},
+		{api.OpCronRun, `{"Site":"a.example","ID":7}`, path + "/cron", "Go to the tab Cron of a.example"}, // it was deleted since
+		{api.OpProgramRestart, `{"Site":"a.example","Name":"queue"}`, path + "/program/queue", "Go to the program queue"},
+		{api.OpProgramRestart, `{"Site":"a.example","Name":"gone"}`, path + "/programs", "Go to the tab Programs of a.example"},
 		{api.OpSSHKeysApply, ofSite, path + "/ssh", "Go to the tab SSH of a.example"},
 		{api.OpPHPInstall, `{"Version":"8.3"}`, "/php", "Go to the page PHP"},
 		{api.OpPHPRemove, `{"Version":"8.3"}`, "/php", "Go to the page PHP"},
