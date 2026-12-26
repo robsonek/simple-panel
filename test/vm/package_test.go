@@ -710,17 +710,19 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 			t.Errorf("purge does not say that it deleted the %s:\n%s", want, out)
 		}
 	}
-	if !strings.Contains(kept, "sites") || !strings.Contains(kept, "sockets for site-reload") || !strings.Contains(kept, "Redis with its data in /var/lib/simple-panel/redis") {
+	if !strings.Contains(kept, "sites") || !strings.Contains(kept, "sockets for the reload of PHP") || !strings.Contains(kept, "Redis with its data in /var/lib/simple-panel/redis") {
 		t.Errorf("purge does not say what it keeps:\n%s", out)
 	}
 	if state := property(t, reloadUnit(spec)+".socket", "ActiveState"); state != "active" {
-		t.Errorf("the socket for site-reload is %s after the purge", state)
+		t.Errorf("the socket for the reload is %s after the purge", state)
 	}
-	want := "systemctl reload " + fpmUnit(spec) + ".service"
-	if out := asSite(t, spec, reloadCommand(spec)); !strings.Contains(out, want) || !strings.Contains(out, "exit status 1") {
-		t.Errorf("site-reload without the panel: %q, want %q", out, want)
+	// What it says is what root does from now on at the end of a deployment.
+	_, lines, _ := strings.Cut(out, "with the user of the site for USER:\n")
+	reload, _, _ := strings.Cut(lines, "\n")
+	if reload = strings.TrimSpace(reload); reload != "systemctl reload sp-fpm-USER.service" {
+		t.Errorf("what root has to run without the panel: %q", reload)
 	}
-	output(t, "/usr/bin/systemctl", "reload", fpmUnit(spec)+".service")
+	asAdministrator(t, strings.ReplaceAll(reload, "USER", spec.User.String()))
 	gone()
 	if now := readOptional("/etc/hosts"); !bytes.Equal(now, hosts) || !strings.Contains(deleted, "the line for telemetry.sury.org in /etc/hosts") {
 		t.Errorf("/etc/hosts after the purge:\n%s\n%s", now, out)

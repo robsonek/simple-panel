@@ -165,6 +165,16 @@ func (d developer) run(command string) string {
 	return out
 }
 
+// fails is run for a command that has to fail.
+func (d developer) fails(command string) string {
+	d.t.Helper()
+	out, err := d.try(command)
+	if err == nil {
+		d.t.Fatalf("%s does not fail:\n%s", command, out)
+	}
+	return out
+}
+
 // gitServer is a server with repositories at the address outside, which lets keys in.
 func gitServer(t *testing.T, name string) (allow func(line string)) {
 	t.Helper()
@@ -367,7 +377,7 @@ func TestDeploymentAsDocumented(t *testing.T) {
 	deployed(1, dev.run("vendor/bin/dep releases\n"+strings.ReplaceAll(docBlock(t, "deployment.md", "sh", "rollback_candidate=3"), "=3", "=1")), "1")
 
 	checkDeploymentHelp(t, spec, dev, site, page, deploy)
-	checkReloadLimits(t, page, func() { site("site-reload") })
+	checkReloadLimits(t, page, func() { site("simple-panel site reload") })
 	checkProjectFromGit(t)
 	checkNewDeployment(t, dev, server)
 	checkPlainDeployment(t, dev, server)

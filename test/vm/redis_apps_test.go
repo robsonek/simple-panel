@@ -210,7 +210,7 @@ func TestRedisWithARealLaravel(t *testing.T) {
 		t.Helper()
 		put(t, spec, "current/.env", env)
 		site(configCache)
-		site("site-reload")
+		site("simple-panel site reload")
 		eventually(t, "the project has its new settings", func() bool {
 			return strings.HasPrefix(newGuest(t, "shop.test").get("/who"), "200 ")
 		})
@@ -320,7 +320,7 @@ func TestRedisWithARealLaravel(t *testing.T) {
 	at := redisPart + cachePart
 	put(t, spec, "current/config/database.php", config[:at+host[3]]+tab.copied(t, "lines-config")+config[at+host[1]:])
 	site(configCache)
-	site("site-reload")
+	site("simple-panel site reload")
 	eventually(t, "the cache is in its own Redis", func() bool {
 		return newGuest(t, "shop.test").get("/remember?value=three") == "200 ok" && strings.Contains(keys("main"), "thing")
 	})
@@ -385,7 +385,7 @@ func checkDeploymentWithRedis(t *testing.T, spec api.SiteSpec, site func(string)
 		put(t, spec, "releases/"+release+"/routes/web.php", string(readOptional("/var/www/shop.test/releases/"+release+"/routes/web.php"))+"\nRoute::get('/release', fn () => '"+release+" '.session('user', 'nobody'));\n")
 		site("cd releases/" + release + " && php artisan config:cache")
 	}
-	site("site-reload")
+	site("simple-panel site reload")
 	eventually(t, "the first release", func() bool { return g.get("/release") == "200 1 ola" })
 	stop, done := make(chan struct{}), make(chan []string)
 	go func() {
@@ -581,6 +581,7 @@ func TestUpgradeFrom020(t *testing.T) {
 	}
 	for _, spec := range []api.SiteSpec{shop, blog} {
 		checkHealthy(t, spec)
+		checkFormerCommandIsGone(t, spec)
 	}
 	checkQueueBecomesAProgram(t, b, queue, queueJob)
 	nothing := func(when string) {

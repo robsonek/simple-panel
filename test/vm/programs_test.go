@@ -33,19 +33,21 @@ func programLog(spec api.SiteSpec, name string) string {
 }
 
 // setPrograms asks for programs such as "queue 10 php worker.php", where 10 are the minutes that it has to
-// finish its work, or "queue off 10 php worker.php". Those in remove go.
+// finish its work, or "queue off 10 php worker.php", or "queue apart 10 php worker.php" if new code is nothing for
+// it. Those in remove go.
 func setPrograms(t *testing.T, spec api.SiteSpec, programs []string, remove ...string) error {
 	t.Helper()
 	req := api.ProgramsApply{Site: spec.Domain, User: spec.User, Remove: []ident.ProgramName{}}
 	for _, text := range programs {
 		name, rest, _ := strings.Cut(text, " ")
+		rest, apart := strings.CutPrefix(rest, "apart ")
 		rest, off := strings.CutPrefix(rest, "off ")
 		number, command, _ := strings.Cut(rest, " ")
 		minutes, err := strconv.Atoi(number)
 		if err != nil {
 			t.Fatal(err)
 		}
-		req.Programs = append(req.Programs, api.Program{Name: parse(t, ident.ParseProgramName, name), Command: command, StopMinutes: minutes, Enabled: !off})
+		req.Programs = append(req.Programs, api.Program{Name: parse(t, ident.ParseProgramName, name), Command: command, StopMinutes: minutes, Enabled: !off, Apart: apart})
 	}
 	for _, name := range remove {
 		req.Remove = append(req.Remove, parse(t, ident.ParseProgramName, name))
@@ -225,9 +227,9 @@ func TestProgramFinishesItsJob(t *testing.T) {
 			}
 		}
 	}
-	survives("site-reload", func() {
-		if out := asSite(t, spec, reloadCommand(spec)); !strings.HasPrefix(out, reloaded+"Its programs start again") {
-			t.Errorf("site-reload says %q", out)
+	survives("simple-panel site reload", func() {
+		if out := asSite(t, spec, reloadCommand); !strings.HasPrefix(out, reloaded+"Programs that start again with the new files, each once it has finished what it is doing: horizon, queue.\n") {
+			t.Errorf("simple-panel site reload says %q", out)
 		}
 	})
 	survives("a restart", func() {
@@ -238,7 +240,7 @@ func TestProgramFinishesItsJob(t *testing.T) {
 	// As three deployments within a moment. The last one counts, and there is only one start.
 	survives("many of them at once", func() {
 		for range 3 {
-			asSite(t, spec, reloadCommand(spec))
+			asSite(t, spec, reloadCommand)
 			restartProgram(t, spec, "queue")
 			restartProgram(t, spec, "horizon")
 		}
@@ -299,7 +301,7 @@ func checkCommandsOfSeveralParts(t *testing.T, spec api.SiteSpec) {
 		started[name] = property(t, programUnit(spec, name), "ExecMainStartTimestampMonotonic")
 	}
 	put(t, spec, "release", "several")
-	asSite(t, spec, reloadCommand(spec))
+	asSite(t, spec, reloadCommand)
 	time.Sleep(time.Second)
 	for _, name := range names {
 		if state := programState(t, spec, name); state != api.ProgramFinishing || strings.Contains(done(), name+" one is done") {
@@ -343,7 +345,7 @@ func checkDatabaseDoesNotWait(t *testing.T, spec api.SiteSpec) {
 	mustSetPrograms(t, spec, []string{"slow 180 bash slow.sh"})
 	eventually(t, "it runs", func() bool { return programState(t, spec, "slow") == api.ProgramRuns })
 	time.Sleep(time.Second)
-	asSite(t, spec, reloadCommand(spec))
+	asSite(t, spec, reloadCommand)
 	eventually(t, "it finishes its work", func() bool { return programState(t, spec, "slow") == api.ProgramFinishing })
 	if lasted := took(func() { output(t, "/usr/bin/systemctl", "restart", "mariadb.service") }); lasted > 15*time.Second {
 		t.Errorf("a restart of MariaDB has taken %s", lasted)
@@ -925,7 +927,7 @@ while :; do sleep 0.1; done
 for i in $(seq 600); do
 	cat `+programEnds+"/"+programUnit(spec, "finishing")+`.until >`+late+`.new && mv `+late+`.new `+late+`.until
 	[ "$i" -le 30 ] || { sleep 0.1; continue; }
-	setpriv --reuid=`+spec.User.String()+` --regid=`+spec.User.String()+` --clear-groups `+reloadCommand(spec)+`
+	setpriv --reuid=`+spec.User.String()+` --regid=`+spec.User.String()+` --clear-groups `+reloadCommand+`
 	systemctl --no-block --job-mode=ignore-dependencies restart `+programUnit(spec, "clean")+`
 	sync
 done
@@ -1012,19 +1014,35 @@ func programsAfterReboot(t *testing.T, spec api.SiteSpec, before string) {
 	}
 }
 
+// asAdministrator types a command as root.
+func asAdministrator(t *testing.T, command string) {
+	t.Helper()
+	root := exec.Command("/bin/bash", "-s")
+	root.Stdin = strings.NewReader(command)
+	if out, err := root.CombinedOutput(); err != nil {
+		t.Errorf("%s: %v, %s", command, err, out)
+	}
+}
+
 // The package is removed, and then programs go on, start again after they have ended, and with the server.
 func TestProgramsWithoutThePanel(t *testing.T) {
 	spec := installedSite(t)
 	put(t, spec, "tick.sh", "echo begins >>ticks.txt\ntrap 'echo asked >>ticks.txt; sleep 1; exit 0' TERM\nwhile :; do sleep 0.1; done\n")
-	mustSetPrograms(t, spec, []string{"tick 10 exec bash tick.sh"})
+	mustSetPrograms(t, spec, []string{"tick 10 exec bash tick.sh", "still 10 echo begins >>still.txt; exec sleep 100000"})
 	unit := programUnit(spec, "tick")
 	pid := mainPIDs(t, unit)[unit]
 	begins := func() int { return strings.Count(string(readOptional("/var/www/package.test/ticks.txt")), "begins") }
 	eventually(t, "it runs", func() bool { return begins() == 1 })
+	still := func() int { return strings.Count(string(readOptional("/var/www/package.test/still.txt")), "begins") }
+	eventually(t, "the other one runs", func() bool { return still() == 1 })
 	// Neither a new version nor its removal is a reason to restart it.
 	aptGet(t, "install", "--reinstall", "/tmp/simple-panel_new.deb")
 	time.Sleep(3 * time.Second)
-	aptGet(t, "remove", "simple-panel")
+	// A pause that begins with the panel ends without it.
+	if out := asSite(t, spec, "/usr/bin/simple-panel program stop still"); !strings.Contains(out, "still is paused.") {
+		t.Errorf("%q", out)
+	}
+	removed := aptGet(t, "remove", "simple-panel")
 	if exists("/usr/bin/simple-panel")() {
 		t.Fatal("the panel is still there")
 	}
@@ -1034,27 +1052,33 @@ func TestProgramsWithoutThePanel(t *testing.T) {
 	}
 	output(t, "/usr/bin/pkill", "-KILL", "-f", "^bash tick.sh")
 	within(t, 20*time.Second, "it starts again after a crash", func() bool { return begins() == 2 })
-	// What site-reload tells root to do.
-	said := asSite(t, spec, reloadCommand(spec))
-	_, command, ok := strings.Cut(said, "; ")
-	command, _, _ = strings.Cut(command, "\n")
-	if !ok || !strings.HasPrefix(command, "systemctl ") {
-		t.Fatalf("site-reload says %q", said)
+	// The removal has said what root has to do from now on: after a deployment, and for a program that is paused.
+	said := func(begins string) string {
+		t.Helper()
+		_, rest, ok := strings.Cut(removed, "\n  "+begins)
+		line, _, _ := strings.Cut(rest, "\n")
+		if !ok {
+			t.Fatalf("the removal does not say %s: %s", begins, removed)
+		}
+		return strings.NewReplacer("USER", spec.User.String(), "DOMAIN", spec.Domain.String(), "NAME", "still").Replace(begins + line)
 	}
-	root := exec.Command("/bin/bash", "-s")
-	root.Stdin = strings.NewReader(command)
-	if out, err := root.CombinedOutput(); err != nil {
-		t.Errorf("%s: %v, %s", command, err, out)
-	}
+	asAdministrator(t, said("systemctl reload "))
+	asAdministrator(t, said("systemctl --job-mode"))
 	within(t, 20*time.Second, "it starts again", func() bool { return begins() == 3 })
 	if ticks := string(readOptional("/var/www/package.test/ticks.txt")); !strings.HasSuffix(ticks, "begins\nasked\nbegins\n") {
 		t.Errorf("%q", ticks)
 	}
+	time.Sleep(5 * time.Second)
+	if still() != 1 {
+		t.Error("a pause has ended with the removal of the panel, or with a restart")
+	}
+	asAdministrator(t, said("truncate "))
+	within(t, 20*time.Second, "the paused one goes on", func() bool { return still() == 2 })
 	if property(t, unit, "UnitFileState") != "enabled" {
 		t.Error("it does not start with the server")
 	}
 	left, err := filepath.Glob(programEnds + "/*")
-	if err != nil || len(left) != 1 {
+	if err != nil || len(left) != 1 { // only one has crashed
 		t.Errorf("%q, %v", left, err)
 	}
 }
