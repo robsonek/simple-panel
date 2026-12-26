@@ -406,7 +406,9 @@ type redisPass struct {
 	slow bool
 	// until is when everything that is asked of the instance has to be done. A slow pass has none.
 	until time.Time
-	// copied: there is a copy from the slow pass, a moment ago.
+	// copied: there is a copy from the slow pass, a moment ago. It counts only as long as the instance
+	// still makes copies: a renewal or a change of the site in between, which does not take the lock of
+	// the site, has it keep its log again, and deletes the copy.
 	copied bool
 	p      rpc.Progress
 }
@@ -541,7 +543,7 @@ func (a *Agent) adapt(ctx context.Context, c redisClient, now redisFacts, user s
 	if err := c.set(ctx, "stop-writes-on-bgsave-error", "no", "save", redisSavePoints); err != nil {
 		return undo, err
 	}
-	if turns && !pass.copied {
+	if turns && !(pass.copied && now.save == redisSavePoints) {
 		if !pass.slow {
 			return undo, errOtherWay
 		}
