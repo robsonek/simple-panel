@@ -422,10 +422,12 @@ func (s *server) memoryWarning(r *http.Request, php api.PHPSpec) (warning string
 func (s *server) phpSite(r *http.Request) (store.Site, error) {
 	site, err := s.siteOf(r)
 	if err == nil && site.Spec.PHP == nil {
-		err = &statusError{http.StatusNotFound, "This site does not run PHP."}
+		err = noPHP()
 	}
 	return site, err
 }
+
+func noPHP() error { return &statusError{http.StatusNotFound, "This site does not run PHP."} }
 
 // phpSettingsOf are the settings of the tab with the values of the site.
 func phpSettingsOf(site store.Site) phpSettings {

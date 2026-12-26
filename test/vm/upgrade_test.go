@@ -18,8 +18,8 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 )
 
-// The package of a release, which run.sh makes from its tag, see needs_released there.
-const releasedDeb, releasedVersion = "/tmp/simple-panel_released.deb", "0.1.3"
+// releasedDeb is the package of a release, which run.sh makes from its tag, see released_by there.
+func releasedDeb(version string) string { return "/tmp/simple-panel_released-" + version + ".deb" }
 
 // blogApp has what matters of WordPress here: one file that answers every address, and one for what is
 // due.
@@ -80,19 +80,16 @@ func reloadsOf(spec api.SiteSpec) int {
 	return strings.Count(string(readOptional("/var/log/simple-panel/sites/"+spec.Domain.String()+"/php.log")), "Reloading in progress")
 }
 
-// upgradeJobs are the numbers of the cron jobs in the test below.
-type upgradeJobs struct{ ticks, blog, long int64 }
-
-// A server that a release has set up gets the present version while people visit its sites and cron jobs
-// run. Everything about it was made in the panel, as an owner does it.
-func TestUpgradeFrom013(t *testing.T) {
+// setUpBy has a release set up this server, and returns a browser of its owner.
+func setUpBy(t *testing.T, version string) *browser {
+	t.Helper()
 	exec.Command("cloud-init", "status", "--wait").Run()
 	idleDailyApt(t)
 	if err := os.Remove("/usr/bin/simple-panel"); err != nil {
 		t.Fatal(err)
 	}
-	installDeb(t, releasedDeb)
-	checkInstalled(t, releasedVersion)
+	installDeb(t, releasedDeb(version))
+	checkInstalled(t, version)
 	outsideNetwork(t)
 	_, public := newKey(t, "admin")
 	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
@@ -100,6 +97,16 @@ func TestUpgradeFrom013(t *testing.T) {
 	b := newBrowser(clientIP(2))
 	b.gate = out.gate(t)
 	b.signIn(t, "admin", b.createAccount(t, out.link(t), "admin"))
+	return b
+}
+
+// upgradeJobs are the numbers of the cron jobs in the test below.
+type upgradeJobs struct{ ticks, blog, long int64 }
+
+// A server that a release has set up gets the present version while people visit its sites and cron jobs
+// run. Everything about it was made in the panel, as an owner does it.
+func TestUpgradeFrom013(t *testing.T) {
+	b := setUpBy(t, "0.1.3")
 
 	shop, blog, static := phpSpec(t, "shop.test", setupPHP), phpSpec(t, "blog.test", setupPHP), phpSpec(t, "static.test", setupPHP)
 	for i, form := range []url.Values{

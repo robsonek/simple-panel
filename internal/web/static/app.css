@@ -497,6 +497,29 @@ fieldset + fieldset:not([hidden]) {
 	overflow-wrap: anywhere;
 }
 
+/* Redis */
+
+.socket {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem 0.75rem;
+
+	> code {
+		min-width: 0;
+		user-select: all;
+	}
+}
+
+.ready-lines {
+	margin-bottom: 1.5rem;
+
+	> p,
+	> .commands {
+		margin-bottom: 0.5rem;
+	}
+}
+
 /* Lists of cron jobs and SSH keys */
 
 .entries {

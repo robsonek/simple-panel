@@ -16,7 +16,7 @@
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
 # For tests of the package and of the setup, see needs_packages, it also gets two
 # versions of the .deb in /tmp; for tests of the upgrade from a release, see
-# needs_released, also the one of that; for tests of install.sh, see needs_repos, signed
+# needs_released and released_by, also the one of that; for tests of install.sh, see needs_repos, signed
 # package repositories, which takes Docker and gpg on this machine; for tests of
 # certificates, see needs_pebble, the ACME server Pebble, which is kept in
 # dist/pebble; for tests of backups, see needs_s3, the S3 server versitygw, which is
@@ -41,7 +41,6 @@ reboot_file=/var/lib/sp-test-reboot
 own_reboot_file=/var/lib/sp-test-own-reboot
 handover_dir=/var/lib/sp-test-handover
 handover_file=/tmp/sp-handover.tar
-released=0.1.3 # what needs_released is about
 
 die() {
 	echo "run.sh: $*" >&2
@@ -185,7 +184,7 @@ build_packages() {
 	done
 }
 
-# needs_released TESTS tells whether these tests begin with the version $released.
+# needs_released TESTS tells whether these tests begin with a version that was released.
 needs_released() {
 	case $1 in
 	*UpgradeFrom*) ;;
@@ -193,9 +192,15 @@ needs_released() {
 	esac
 }
 
-# build_released DIR puts the package of that version into DIR. It is made from its tag, in a
+# released_by TESTS prints the versions that these tests begin with: 0.1.3 for TestUpgradeFrom013.
+released_by() {
+	grep -oE 'UpgradeFrom[0-9]{3}' <<<"$1" | sed -E 's/.*(.)(.)(.)$/\1.\2.\3/' | sort -u
+}
+
+# build_released DIR VERSION puts the package of that version into DIR. It is made from its tag, in a
 # clone outside of this repository, by the script that has made the release.
 build_released() (
+	released=$2
 	arch=$(guest_arch)
 	work=$(mktemp -d /tmp/sp-released.XXXXXX) || exit
 	trap 'rm -rf "$work"' EXIT
@@ -203,7 +208,7 @@ build_released() (
 	git -C "$work/src" checkout --quiet --detach "v$released" ||
 		die "there is no tag v$released here; get it with: git fetch --tags"
 	ARCH=$arch VERSION=$released OUT=$work "$work/src/scripts/build-deb.sh" &&
-		mv "$work/simple-panel_${released}_$arch.deb" "$1/simple-panel_released.deb"
+		mv "$work/simple-panel_${released}_$arch.deb" "$1/simple-panel_released-$released.deb"
 )
 
 # needs_repos TESTS tells whether these tests install from a repository.
@@ -346,10 +351,13 @@ send_files() {
 	# The units are for tests of backups that do not install the package, and the documentation
 	# has the commands that some tests try.
 	local files=("$2/vm.test" "$2/simple-panel" "$root/packaging/simple-panel-backup.service" "$root/packaging/simple-panel-backup.timer") more
-	for more in backups recovery php-without-sury laravel deployment; do
+	for more in backups recovery php-without-sury laravel deployment wordpress; do
 		files+=("$root/docs/$more.md")
 	done
-	for more in simple-panel_old.deb simple-panel_new.deb simple-panel_released.deb repos.tar pebble pebble-challtestsrv versitygw; do
+	while IFS= read -r more; do
+		files+=("$more")
+	done < <(find "$2" -maxdepth 1 -name 'simple-panel_released-*.deb')
+	for more in simple-panel_old.deb simple-panel_new.deb repos.tar pebble pebble-challtestsrv versitygw; do
 		[ ! -f "$2/$more" ] || files+=("$2/$more")
 	done
 	lima copy "${files[@]}" "$1:/tmp/"
@@ -525,14 +533,18 @@ run_tests() {
 
 	ensure_vm "$source"
 
-	local id build tests
+	local id build tests version
 	id=$(date +%H%M%S)-$$
 	build=$root/dist/vm/$id
 	mkdir -p "$build"
 	build_binaries "$build"
 	tests=$(selected "$@")
 	! needs_packages "$tests" || build_packages "$build"
-	! needs_released "$tests" || build_released "$build"
+	if needs_released "$tests"; then
+		for version in $(released_by "$tests"); do
+			build_released "$build" "$version"
+		done
+	fi
 	! needs_repos "$tests" || build_repos "$build"
 	! needs_pebble "$tests" || get_pebble "$build"
 	! needs_s3 "$tests" || get_s3 "$build"

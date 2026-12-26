@@ -89,7 +89,7 @@ func TestTheTabOfAMissingSiteBringsItBack(t *testing.T) {
 	jobs := p.jobs()
 	question := p.panel.change(page, missingPath, "backup", "remote "+oldID)
 	wantText(t, "question", question, "This brings a.example back from the backup of "+p.list.Snapshots[1].Time.Format("2 Jan 2006, 15:04:05 UTC")+", remote, ID bbbbbbbb",
-		"Comes back: its files, databases", "enabled cron jobs", "SSH keys of that time", "Replaced: the settings, cron jobs and SSH keys that the panel still lists", "nothing of the site stays on the server")
+		"Comes back: its files, databases", "enabled cron jobs", "SSH keys of that time", "Comes back empty: its Redis, if it had any then.", "Replaced: the settings, cron jobs, SSH keys and Redis that the panel still lists", "nothing of the site stays on the server")
 	if p.jobs() != jobs {
 		t.Fatal("restored without a code")
 	}

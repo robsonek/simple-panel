@@ -55,6 +55,16 @@ If the site has another public directory than `public`, use that one in the comm
 
 To look at the site before you change the DNS, add its name to the `hosts` file of your computer, with the address of the new server.
 
+## A faster site with Redis
+
+WordPress asks the database for the same things on every page. With [Redis](redis.md), it keeps the answers in the memory. That helps most where pages cannot be kept as a whole, for example in a shop or for visitors who are logged in.
+
+1. On the tab **Redis** of the site, choose **Add**. The proposed settings are right for WordPress, and it needs only one.
+2. Copy the lines under **Use it in the site** into `public/wp-config.php`, above the comment that says to stop editing.
+3. Install the plugin **Redis Object Cache** in WordPress, and choose "Enable Object Cache" in its settings.
+
+The plugin then says that it is connected. "Flush Cache" there empties the cache of this site and of no other one. Before you remove Redis from the site, turn the cache off in the plugin and take the lines out.
+
 ## Images and PDF files
 
 WordPress recommends the extension imagick, which is not installed, but works without it. To add it, open the page **PHP**, choose imagick beside your PHP version under **Extensions**, and choose **Add**. All sites with this version get it. Read there first what it means for a site that accepts uploads. It comes without Ghostscript: previews of PDF files are not made then, and pictures are not affected.

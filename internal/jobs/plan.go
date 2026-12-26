@@ -54,7 +54,7 @@ func needs(job store.Job) []need {
 		if req.Name == api.ServiceMariaDB {
 			list = append(list, need{needDatabases, true})
 		}
-	case api.OpUpdatesLook:
+	case api.OpUpdatesLook, api.OpRedisApply: // the first instance brings the package
 		list = append(list, need{needPackages, true})
 	case api.OpUpdatesInstall:
 		list = append(list, need{needPackages, true})

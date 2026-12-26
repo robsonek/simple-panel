@@ -170,6 +170,8 @@ func updateGroups(u *api.UpdatesList) []updateGroup {
 			group.Interrupts, _ = serviceEffect(api.ServiceMariaDB)
 		case api.SourceSury:
 			group.Interrupts = "The PHP of the sites is restarted afterwards, which cuts off the requests that it is answering."
+		case api.SourceRedis:
+			group.Interrupts = "Each Redis of a site is restarted afterwards, one after the other. It is gone for about a second and keeps its data."
 		case api.SourcePanel:
 			group.Interrupts = "This panel is restarted, so it does not answer for a moment. The sites go on."
 		}
@@ -380,7 +382,7 @@ func (s *server) prepareMode(_ http.ResponseWriter, r *http.Request) (descriptio
 	if err != nil || mode.Auto {
 		return "", err == nil, err
 	}
-	host := map[string]string{api.SourceSury: "packages.sury.org", api.SourceNginx: "nginx.org", api.SourceMariaDB: "dlm.mariadb.com", api.SourcePanel: "the repository of the panel"}[mode.Source]
+	host := map[string]string{api.SourceSury: "packages.sury.org", api.SourceNginx: "nginx.org", api.SourceMariaDB: "dlm.mariadb.com", api.SourceRedis: "packages.redis.io", api.SourcePanel: "the repository of the panel"}[mode.Source]
 	return fmt.Sprintf("This turns off the automatic updates of %s, which come from %s. Security updates wait then as well, until somebody installs them on the page Server.\n"+
 		"Until you turn them on again, the dashboard warns about it. Security updates of Debian go on as before.", originName(mode.Source), host), true, nil
 }

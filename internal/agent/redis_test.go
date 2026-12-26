@@ -333,6 +333,8 @@ func TestRedisRequestsThatAreRefused(t *testing.T) {
 		"to stay and to go":            {func(r *api.RedisApply) { r.Remove = []ident.RedisName{r.Instances[0].Name} }, rpc.CodeInvalid, "to go and to stay"},
 		"too little memory":            {func(r *api.RedisApply) { r.Instances[0].MemoryMB = 15 }, rpc.CodeInvalid, "at least 16 MB"},
 		"less than nothing":            {func(r *api.RedisApply) { r.Instances[0].MemoryMB = -1 }, rpc.CodeInvalid, "at least 16 MB"},
+		"nonsense":                     {func(r *api.RedisApply) { r.Instances[0].MemoryMB = api.RedisMemoryLimit + 1 }, rpc.CodeInvalid, "at most 1048576 MB"},
+		"new, but not wanted":          {func(r *api.RedisApply) { r.New = []ident.RedisName{redisNamed(t, "second")} }, rpc.CodeInvalid, "Redis second is new, but not among the instances"},
 		"more than half of the memory": {func(r *api.RedisApply) { r.Instances[0].MemoryMB = 977 }, rpc.CodeInvalid, "at most 976 MB"},
 		"a site that is not there":     {func(r *api.RedisApply) { r.Site = domain(t, "b.test"); r.User = ident.DeriveSiteUser(r.Site) }, rpc.CodeConflict, "there is no site b.test"},
 	} {
@@ -695,7 +697,7 @@ func TestRedisStatus(t *testing.T) {
 	}
 	s.redis.full, main.copyFailed = false, false
 	main.settings["maxmemory"] = "0"
-	if got := ask().Instances[0]; got.LimitBytes != 0 || got.MemoryMB != 64 || !strings.Contains(got.Problem, "The site has given it other settings") {
+	if got := ask().Instances[0]; got.LimitBytes != 0 || got.MemoryMB != 64 || !got.Altered || got.Problem != "" {
 		t.Errorf("changed by the site: %+v", got)
 	}
 	s.mustSetRedis(spec, []string{"main 64", "second 64 refuse"})
@@ -705,11 +707,11 @@ func TestRedisStatus(t *testing.T) {
 	// The site keeps the data of both in the other way.
 	main.settings["appendonly"], second.settings["appendonly"], second.settings["save"] = "yes", "no", "60 1"
 	main.writeLog(s)
-	if status := ask(); !strings.Contains(status.Instances[0].Problem, "other settings") || !strings.Contains(status.Instances[1].Problem, "other settings") {
+	if status := ask(); !status.Instances[0].Altered || !status.Instances[1].Altered {
 		t.Errorf("another way: %+v", status.Instances)
 	}
 	s.mustSetRedis(spec, []string{"main 64", "second 64 refuse"})
-	if status := ask(); status.Instances[0].Problem != "" || status.Instances[1].Problem != "" || second.settings["save"] != "" || main.settings["save"] == "" {
+	if status := ask(); status.Instances[0].Altered || status.Instances[1].Altered || second.settings["save"] != "" || main.settings["save"] == "" {
 		t.Errorf("another way, saved again: %+v", status.Instances)
 	}
 	if ok, err := s.exists(filepath.Join(redisData(spec.User.String(), redisNamed(t, "main")), redisLog)); ok || err != nil {
@@ -1337,6 +1339,57 @@ func TestARestoreThatIsUndoneWithHalfAnInstance(t *testing.T) {
 	}
 }
 
+// A renewal, and a change of the site, take only the lock of the server. In the middle of a change of the
+// mode, they have the instance do again what its present files say. What was prepared is gone then, and
+// must not be relied on: there would be neither a copy nor a log.
+func TestAPreparedChangeThatSomebodyHasUndone(t *testing.T) {
+	for _, to := range []string{"second 64", "second 64 refuse"} {
+		from := map[string]string{"second 64": "second 64 refuse", "second 64 refuse": "second 64"}[to]
+		for what, meanwhile := range map[string]func(s *server, spec api.SiteSpec) error{
+			"a renewal": func(s *server, spec api.SiteSpec) error {
+				s.outdate(redisConfPath(spec.User.String(), redisNamed(t, "second")))
+				return s.renewSite(t.Context(), spec.Domain)
+			},
+			"a change of the site": func(s *server, spec api.SiteSpec) error {
+				_, err := s.applySite(t.Context(), spec, quiet)
+				return err
+			},
+			"nothing": func(*server, api.SiteSpec) error { return nil },
+		} {
+			s, spec := redisSite(t, from)
+			s.redisHas(spec, "second", "jobs")
+			req, work := redisApply(t, spec, []string{to}), redisWork{asked: true, copied: map[ident.RedisName]bool{}, p: quiet}
+			undo, err := s.prepareRedis(t.Context(), req, work)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := meanwhile(s, spec); err != nil {
+				t.Fatalf("%s: %v", what, err)
+			}
+			err = s.setRedis(t.Context(), req, work)
+			if err != nil {
+				undo()
+			}
+			if (err != nil) != (what == "a renewal") { // a change of the site leaves an instance that is right alone
+				t.Errorf("to %q, %s: %v", to, what, err)
+			}
+			if err == nil || strings.HasSuffix(from, "refuse") { // a cache may lose what is new in a crash
+				s.crashRedis(spec, "second")
+			}
+			if data := s.redisHolds(spec, "second"); data != "jobs" {
+				t.Errorf("to %q, %s: after a crash it has %q", to, what, data)
+			}
+			if err := s.setsRedis(spec, []string{to}); err != nil { // as the message says
+				t.Errorf("to %q, after %s, once more: %v", to, what, err)
+			}
+			s.crashRedis(spec, "second")
+			if data := s.redisHolds(spec, "second"); data != "jobs" {
+				t.Errorf("to %q, after %s, once more: after a crash it has %q", to, what, data)
+			}
+		}
+	}
+}
+
 // What is in the directory belongs to the site. After a break-in, that is something that nobody can delete
 // in time, and just then somebody wants a restore.
 func TestARestoreDoesNotDependOnWhatAnInstanceHasLeft(t *testing.T) {
@@ -1583,6 +1636,80 @@ func TestRedisOwner(t *testing.T) {
 		user, name, ok := redisOwner(unit)
 		if got := strings.TrimSpace(user + " " + name.String()); ok != (want != "") || ok && got != want {
 			t.Errorf("%s: %q, %v", unit, got, ok)
+		}
+	}
+}
+
+// The panel names those that it did not find on the server. One that is there nevertheless has settings and
+// data that nobody has seen.
+func TestANewInstanceMustNotBeThere(t *testing.T) {
+	s, spec := redisSite(t, "main 64 refuse")
+	s.redisHas(spec, "main", "jobs")
+	before := s.snapshot()
+	req := redisApply(t, spec, []string{"main 256", "second 64"})
+	req.New = []ident.RedisName{redisNamed(t, "main")}
+	_, err := s.applyRedis(t.Context(), req, quiet)
+	wantError(t, err, rpc.CodeConflict, "the server has Redis main of a.test already, which the panel did not know. Nothing was changed")
+	if fmt.Sprint(s.snapshot()) != fmt.Sprint(before) || s.redisHolds(spec, "main") != "jobs" {
+		t.Error("something was changed")
+	}
+	req = redisApply(t, spec, []string{"main 64 refuse", "second 64"})
+	req.New = []ident.RedisName{redisNamed(t, "second")}
+	if _, err := s.applyRedis(t.Context(), req, quiet); err != nil {
+		t.Errorf("one that is new: %v", err)
+	}
+	// Without that, it is a request like those before, and can be repeated.
+	s.mustSetRedis(spec, []string{"main 256", "second 64"})
+}
+
+func TestRedisStatusKnowsTheVersionWithoutTheSite(t *testing.T) {
+	s, spec := redisSite(t)
+	ask := func(name string) api.RedisStatus {
+		t.Helper()
+		status, err := s.redisStatus(t.Context(), api.SiteRef{Domain: domain(t, name)}, quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return status
+	}
+	s.dpkg = "installed 6:8.12.2-1rl1~trixie1\n"
+	there := ask(spec.Domain.String())
+	if status := ask("new.test"); there.Version != "8.12.2" || status.Version != there.Version || status.Unclear {
+		t.Errorf("%+v, want the version %q", status, there.Version)
+	}
+	s.run = brokenRunner{} // an exit code of 1 only says that there is no such package
+	if status := ask("new.test"); status.Version != "" || !status.Unclear {
+		t.Errorf("without an answer of dpkg: %+v", status)
+	}
+}
+
+type brokenRunner struct{}
+
+func (brokenRunner) Run(context.Context, sysrun.Cmd) (sysrun.Result, error) {
+	return sysrun.Result{}, errors.New("no more processes")
+}
+
+// A restart goes on after the job that has asked for it. Until it has ended, the instance is on its way, and
+// nobody has to look why it does not run.
+func TestAnInstanceThatStopsForARestartIsStarting(t *testing.T) {
+	for name, tt := range map[string]struct{ state, more, want, says string }{
+		"it stops":                     {"deactivating stop-sigterm", "", api.ServiceStarting, "It is being restarted and takes nothing yet."},
+		"it has stopped, and comes":    {"inactive dead", "Job=17\n", api.ServiceStarting, "It is being restarted and takes nothing yet."},
+		"it has failed, and comes":     {"failed failed", "Job=17\n", api.ServiceStarting, "It is being restarted and takes nothing yet."},
+		"it reads its data":            {"activating start", "Job=17\n", api.ServiceStarting, "It is reading its data and takes nothing yet."},
+		"it has stopped":               {"inactive dead", "Job=0\n", api.ServiceStopped, "It does not run."},
+		"it fails again and again":     {"activating auto-restart", "", api.ServiceFailed, "It does not run."},
+		"it runs, and is to come anew": {"active running", "Job=17\n", api.ServiceRuns, ""},
+	} {
+		s, spec := redisSite(t, "main 64")
+		unit := redisUnit(spec.User.String(), redisNamed(t, "main")) + ".service"
+		s.states[unit], s.shown[unit] = tt.state, tt.more
+		status, err := s.redisStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := status.Instances[0]; got.State != tt.want || !strings.HasPrefix(got.Problem, tt.says) {
+			t.Errorf("%s: %s, %q", name, got.State, got.Problem)
 		}
 	}
 }

@@ -29,10 +29,11 @@ const (
 	clockAdvice = "clock"
 	swapAdvice  = "swap"
 	poolAdvice  = "buffer-pool"
+	redisAdvice = "overcommit"
 )
 
 // adviceTopics are the keys that there are, and what the audit log calls them.
-var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB"}
+var adviceTopics = map[string]string{clockAdvice: "the clock", swapAdvice: "the swap", poolAdvice: "the memory of MariaDB", redisAdvice: "the memory for Redis"}
 
 // maxAdviceState is how long the state in a form can be.
 const maxAdviceState = 64
@@ -52,12 +53,16 @@ func adviceOf(s api.ServerSettings) []advice {
 			all = append(all, a)
 		}
 	}
+	if s.Redis && s.Overcommit == 0 {
+		all = append(all, adviceAboutRedis)
+	}
 	return all
 }
 
 // knownTopics are the keys about which adviceOf knows enough to say that nothing is to be changed.
 func knownTopics(s api.ServerSettings) map[string]bool {
-	return map[string]bool{clockAdvice: s.ClockKnown, swapAdvice: s.SwapMB >= 0, poolAdvice: s.Database != nil && s.MemoryMB > 0}
+	return map[string]bool{clockAdvice: s.ClockKnown, swapAdvice: s.SwapMB >= 0, poolAdvice: s.Database != nil && s.MemoryMB > 0,
+		redisAdvice: !s.Redis || s.Overcommit >= 0}
 }
 
 // unknownSettings names what adviceOf would have to know.
@@ -85,6 +90,9 @@ func unknownSettings(s api.ServerSettings) []unchecked {
 		}
 		h.cannotCheck("the memory of MariaDB", reason)
 	}
+	if s.Redis && s.Overcommit < 0 {
+		h.cannotCheck("whether Redis gets the memory to write its data", inAgentLog)
+	}
 	return h.Unchecked
 }
 
@@ -93,6 +101,13 @@ var adviceAboutClock = advice{
 	Title:   "The clock of this server is not synchronized",
 	Why:     "Nothing sets it by the time of the internet, so it goes wrong little by little. Once it is wrong, nobody can sign in to this panel, and certificates seem to have expired. The command has a program set it. Nothing is interrupted.",
 	Command: "sudo simple-panel server clock",
+}
+
+var adviceAboutRedis = advice{
+	Key: redisAdvice, State: "guess",
+	Title:   "Redis may be unable to write its data to the disk",
+	Why:     "A second process does that. It needs hardly any memory of its own, but Linux can refuse to start it when Redis is large. Then a crash loses what came since the last time, or the files of Redis grow and grow. The command has Linux always start it, and interrupts nothing.",
+	Command: "sudo simple-panel server overcommit",
 }
 
 // swapRoom is what has to be free on the disk, in MB, so that enough is left after the 2 GB.

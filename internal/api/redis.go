@@ -19,6 +19,10 @@ const (
 	// the server, see MaxRedisMemory. DefaultRedisMemory is what a new one gets.
 	MinRedisMemory     = 16
 	DefaultRedisMemory = 256
+
+	// RedisMemoryLimit only keeps nonsense away where nobody knows the memory of the server, and from
+	// a backup.
+	RedisMemoryLimit = 1 << 20 // MB
 )
 
 // MaxRedisMemory returns the most that an instance can have on a server with that much memory, or 0 if
@@ -50,6 +54,10 @@ type RedisApply struct {
 	// Remove has the names of those that go, with all of their data, if they are there. It must be
 	// there even if it is empty.
 	Remove []ident.RedisName
+	// New has those of Instances that the server does not have, so far as the panel knows. If it has one
+	// of them, nothing is done: nobody has seen it, and it can have data that these settings would
+	// remove. Without it, an instance that is there gets the settings of this request.
+	New []ident.RedisName `json:",omitempty"`
 }
 
 // RedisSocket is where the user of a site reaches one of its instances. It is next to the data, because the
@@ -61,6 +69,7 @@ func RedisSocket(user ident.SiteUser, name ident.RedisName) string {
 // RedisStatus describes the instances of a site as they are on the server.
 type RedisStatus struct {
 	Version   string                // of the installed Redis, "" if there is none
+	Unclear   bool                  // it is not known whether there is one
 	Instances []RedisInstanceStatus // in the order of ident.RedisNames
 }
 
@@ -76,6 +85,9 @@ type RedisInstanceStatus struct {
 	Evicted    int64 // how many entries have gone since its start because it was full
 	// Refusing: it takes no new data right now, because it is full or cannot write to the disk.
 	Refusing bool
+	// Altered: it has another limit or does something else when it is full than was applied. During a change
+	// that is on its way, otherwise the site has done it.
+	Altered bool
 	// Problem says in sentences what is wrong with it, or is empty.
 	Problem string
 }

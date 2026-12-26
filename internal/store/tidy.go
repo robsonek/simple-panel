@@ -36,6 +36,7 @@ const (
 const neededJobs = `SELECT last_job_id FROM sites
 	UNION SELECT cron_job_id FROM sites WHERE cron_job_id IS NOT NULL
 	UNION SELECT ssh_job_id FROM sites WHERE ssh_job_id IS NOT NULL
+	UNION SELECT redis_job_id FROM sites WHERE redis_job_id IS NOT NULL
 	UNION SELECT max(id) FROM jobs WHERE op = '` + api.OpFirewallApply + `' HAVING max(id) IS NOT NULL`
 
 // KeepTidy deletes old jobs and entries of the audit log now and then, until ctx ends, and

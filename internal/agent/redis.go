@@ -55,10 +55,6 @@ const (
 
 	redisSavePoints = "900 1 300 100 60 10000"
 
-	// mostRedisMemory only keeps nonsense away, also from a backup. What counts is
-	// api.MaxRedisMemory.
-	mostRedisMemory = 1 << 20 // MB
-
 	// redisGlance is how long an instance has for its answer to a page.
 	redisGlance = 1500 * time.Millisecond
 )
@@ -410,7 +406,9 @@ type redisPass struct {
 	slow bool
 	// until is when everything that is asked of the instance has to be done. A slow pass has none.
 	until time.Time
-	// copied: there is a copy from the slow pass, a moment ago.
+	// copied: there is a copy from the slow pass, a moment ago. It counts only as long as the instance
+	// still makes copies: a renewal or a change of the site in between, which does not take the lock of
+	// the site, has it keep its log again, and deletes the copy.
 	copied bool
 	p      rpc.Progress
 }
@@ -545,7 +543,7 @@ func (a *Agent) adapt(ctx context.Context, c redisClient, now redisFacts, user s
 	if err := c.set(ctx, "stop-writes-on-bgsave-error", "no", "save", redisSavePoints); err != nil {
 		return undo, err
 	}
-	if turns && !pass.copied {
+	if turns && !(pass.copied && now.save == redisSavePoints) {
 		if !pass.slow {
 			return undo, errOtherWay
 		}
@@ -1115,8 +1113,13 @@ func validateRedis(req api.RedisApply) error {
 			return rpc.Invalid(fmt.Sprintf("Redis %s is given twice, or is to go and to stay", instance.Name))
 		}
 		seen[instance.Name] = true
-		if instance.MemoryMB < api.MinRedisMemory || instance.MemoryMB > mostRedisMemory {
-			return rpc.Invalid(fmt.Sprintf("Redis %s must have at least %d MB of memory", instance.Name, api.MinRedisMemory))
+		if instance.MemoryMB < api.MinRedisMemory || instance.MemoryMB > api.RedisMemoryLimit {
+			return rpc.Invalid(fmt.Sprintf("Redis %s must have at least %d MB of memory, and at most %d MB", instance.Name, api.MinRedisMemory, api.RedisMemoryLimit))
+		}
+	}
+	for _, name := range req.New {
+		if !slices.ContainsFunc(req.Instances, func(instance api.RedisInstance) bool { return instance.Name == name }) {
+			return rpc.Invalid(fmt.Sprintf("Redis %s is new, but not among the instances", name))
 		}
 	}
 	return nil
@@ -1132,6 +1135,11 @@ func (a *Agent) siteForRedis(ctx context.Context, req api.RedisApply) (spec api.
 	}
 	if len(req.Instances) > 0 && spec.PHP == nil {
 		return spec, uid, nil, nil, rpc.Conflict("only a site with PHP can have Redis")
+	}
+	for _, instance := range present {
+		if slices.Contains(req.New, instance.Name) {
+			return spec, uid, nil, nil, rpc.Conflict(fmt.Sprintf("the server has Redis %s of %s already, which the panel did not know. Nothing was changed. The tab Redis shows how it is there", instance.Name, req.Site))
+		}
 	}
 	total, _ := a.memoryMB()
 	most := api.MaxRedisMemory(total)
@@ -1294,15 +1302,17 @@ func (a *Agent) missRedis(ctx context.Context, record *siteRecord, p rpc.Progres
 // redisStatus implements api.OpRedisStatus.
 func (a *Agent) redisStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress) (api.RedisStatus, error) {
 	status := api.RedisStatus{Instances: []api.RedisInstanceStatus{}}
+	version, err := a.redisVersion(ctx)
+	if err != nil {
+		slog.Warn("cannot tell which version of Redis is installed", "error", err)
+	}
+	status.Version, status.Unclear = version, err != nil
 	spec, uid, err := a.createdSite(ref.Domain)
 	if isReported(err) {
 		return status, nil // the site is not on the server yet
 	}
 	if err != nil {
 		return status, err
-	}
-	if status.Version, err = a.redisVersion(ctx); err != nil {
-		slog.Warn("cannot tell which version of Redis is installed", "error", err)
 	}
 	instances, _, err := a.loadRedis(spec.User.String())
 	if err != nil || len(instances) == 0 {
@@ -1312,7 +1322,7 @@ func (a *Agent) redisStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress
 	for _, instance := range instances {
 		units = append(units, redisUnit(spec.User.String(), instance.Name)+".service")
 	}
-	shown, err := a.showUnits(ctx, "Id,LoadState,ActiveState,SubState,UnitFileState", units)
+	shown, err := a.showUnits(ctx, "Id,LoadState,ActiveState,SubState,UnitFileState,Job", units)
 	if err != nil {
 		return status, rpc.Failed("systemd does not tell how Redis is", err)
 	}
@@ -1321,9 +1331,7 @@ func (a *Agent) redisStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress
 	for i, instance := range instances {
 		one := &status.Instances[i]
 		one.RedisInstance, one.Socket = instance, api.RedisSocket(spec.User, instance.Name)
-		one.State, _ = serviceState(shown[units[i]])
-		if one.State != api.ServiceRuns {
-			one.Problem = notRunning(one.State, units[i])
+		if one.State, one.Problem = redisState(shown[units[i]], units[i]); one.State != api.ServiceRuns {
 			continue
 		}
 		all.Go(func() {
@@ -1340,14 +1348,23 @@ func (a *Agent) redisStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress
 	return status, nil
 }
 
-func notRunning(state, unit string) string {
-	switch state {
-	case api.ServiceStarting:
-		return "It is reading its data and takes nothing yet."
-	case api.ServiceMissing:
-		return "It is not set up on the server. Save it again."
+// redisState returns the state of an instance and what is to be said about it, "" if it runs. One that stops
+// comes back in nearly all cases, because nobody waits for the end of a restart. That can take a while, and
+// is no reason to look into the journal.
+func redisState(shown map[string]string, unit string) (state, problem string) {
+	state, _ = serviceState(shown)
+	comes := shown["ActiveState"] == "deactivating" || shown["Job"] != "" && shown["Job"] != "0"
+	switch {
+	case state == api.ServiceRuns:
+		return state, ""
+	case state == api.ServiceMissing:
+		return state, "It is not set up on the server. Save it again."
+	case state == api.ServiceStarting:
+		return state, "It is reading its data and takes nothing yet."
+	case comes:
+		return api.ServiceStarting, "It is being restarted and takes nothing yet."
 	}
-	return "It does not run. To see why, run on the server: sudo journalctl -u " + unit
+	return state, "It does not run. To see why, run on the server: sudo journalctl -u " + unit
 }
 
 // describe fills in what an instance says about itself.
@@ -1364,7 +1381,7 @@ func (f redisFacts) describe(status *api.RedisInstanceStatus) {
 	}
 	policy := map[bool]string{true: "noeviction", false: "allkeys-lru"}[status.Refuse]
 	if f.log != status.Refuse || f.policy != policy || f.limit != int64(status.MemoryMB)<<20 {
-		problems = append(problems, "The site has given it other settings, which hold until it starts again. To have yours back at once, save it again.")
+		status.Altered = true
 	}
 	status.Problem = strings.Join(problems, " ")
 }
