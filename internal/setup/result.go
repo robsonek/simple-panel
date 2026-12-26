@@ -144,7 +144,11 @@ func (s *Setup) resultPackages(ctx context.Context) ([]string, error) {
 		return append(problems, "apt cannot use its sources: "+err.Error()), nil //nolint:nilerr // this is a problem
 	}
 	sites := strings.Fields(out)
-	for _, repo := range repositories {
+	repos, err := s.upstream()
+	if err != nil {
+		return nil, err
+	}
+	for _, repo := range repos {
 		if !slices.ContainsFunc(sites, func(site string) bool { return strings.Contains(site, repo.Host()) }) {
 			problems = append(problems, fmt.Sprintf("apt does not use the repository of %s, so there are no updates from it", repo.Name))
 		}

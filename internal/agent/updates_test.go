@@ -37,6 +37,7 @@ type updateServer struct {
 	listed     []apt.Update // that may be installed with them
 	marked     []string
 	altered    map[string]string
+	outdated   map[string]bool    // see apt.Repo.Outdated
 	keys       map[string]apt.Key // that end soon
 	asked      int                // how often apt was asked what is pending
 	refreshed  int                // how often the lists were read
@@ -87,6 +88,7 @@ func newUpdates(t *testing.T) *updateServer {
 			return nil
 		},
 		markAutomatic: func(_ context.Context, _ sysrun.Runner, names []string) error { s.marked = names; return nil },
+		outdated:      func(repo apt.Repo) (bool, error) { return s.outdated[repo.Name], nil },
 		altered:       func(repo apt.Repo) (string, error) { return s.altered[repo.Name], nil },
 	}
 	s.packages.finish = func(_ context.Context, _ apt.Runner, _ rpc.Progress, listed []apt.Update) error {
@@ -515,6 +517,31 @@ func TestTheFirstLookForUpdatesComesSoon(t *testing.T) {
 	if list := s.list(); list.Soon || list.Tried.IsZero() {
 		t.Errorf("after the first look: %+v", list)
 	}
+}
+
+// A new version of the panel allows the next line of Redis. That is not to wait for a day.
+func TestTheNextLineOfARepositoryComesSoon(t *testing.T) {
+	s := newUpdates(t)
+	s.write(apt.RedisSource, "x\n")
+	clock := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+	tend := func(want bool, when string) {
+		t.Helper()
+		s.ensured = nil
+		if err := s.tendUpdates(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.Contains(s.ensured, apt.Redis.Name); got != want {
+			t.Errorf("%s: brought up to date %v, want %v", when, got, want)
+		}
+	}
+	tend(true, "at first")
+	clock = clock.Add(2 * time.Hour)
+	tend(false, "nothing is new")
+	s.outdated = map[string]bool{apt.Redis.Name: true}
+	tend(true, "another line")
+	clock = clock.Add(5 * time.Minute)
+	tend(false, "right after an attempt that has not helped")
 }
 
 func TestKeepUpdates(t *testing.T) {

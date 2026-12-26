@@ -1,0 +1,75 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# An instance of Redis that belongs to one site. It runs as the user of the site, so whoever gets
+# control of it is no further than with the PHP of the site, and needs even less: no network, no
+# program but Redis, and no file of its own except for its data.
+[Unit]
+Description=Redis {{.Name}} for {{.Domain}}
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User={{.User}}
+Group={{.User}}
+# Shared with the PHP and the cron jobs of the site, whose limits hold for all of them together.
+Slice={{.Slice}}
+# Copies that were cut off, for example by a power failure. Redis leaves them, and each can be as large
+# as all of the data.
+ExecStartPre=/usr/bin/find {{.Data}} -maxdepth 1 -type f -name temp-* -delete
+ExecStart={{.Program}} {{.Conf}}
+# It is told to end, and has written all of its data by the time that this returns. A signal is not enough:
+# because of PrivatePIDs systemd often does not take the instance for its child, and then kills it right after
+# the signal. A cache would be as it was at its last copy.
+ExecStop=-{{.Client}} -s {{.Socket}} SHUTDOWN FORCE
+# Its data and its socket. Only the user of the site gets in there.
+StateDirectory={{.State}}
+StateDirectoryMode=0700
+UMask=0077
+# The site can end it with a command. The pauses, which get longer, keep that from being work for the
+# whole system.
+Restart=always
+RestartSec=1s
+RestartSteps=6
+RestartMaxDelaySec=1min
+# It is ready once it has read all of its data. A script of the site can keep it from ending. The time counts
+# twice then, for the command and for the signal that follows, and that is less than the agent waits.
+TimeoutStartSec=infinity
+TimeoutStopSec=20s
+# For a copy of its data it makes a second process, which Redis has the kernel end first when memory runs
+# out. The instance itself goes on then. Otherwise it is worth as much as the PHP of any site: with less than
+# that, a site that fills its instance would have the kernel end the PHP of others before it.
+OOMPolicy=continue
+OOMScoreAdjust=500
+LimitNOFILE=16384
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/var/www
+{{template "hidden" "noexec"}}
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# The last ones make sockets that RestrictAddressFamilies does not see.
+SystemCallFilter=~@privileged @resources io_uring_setup io_uring_enter io_uring_register
+SystemCallErrorNumber=EPERM
+# In /run some packages have directories for everybody, and what is there is in the memory of the server.
+ReadOnlyPaths=/run
+# Whatever it could be made to write, nothing of that runs as a program. What systemd mounts by itself does
+# not get that from /. For /dev/shm and /run/lock that is an option above: here, it would replace the empty
+# ones by those of the server.
+NoExecPaths=/ {{.Data}} /tmp /var/tmp
+ExecPaths={{.Program}} {{.Client}} /usr/bin/find -/usr/lib/aarch64-linux-gnu -/usr/lib/x86_64-linux-gnu
+
+[Install]
+WantedBy=multi-user.target

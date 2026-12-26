@@ -41,8 +41,12 @@ import (
 //   - A database whose creation was cut off at its end needs a new password.
 //   - A restore that is cut off while it writes the files of the site leaves it as before, but without
 //     what somebody has changed by hand in them.
+//   - A run of a cron job that was stopped stays listed as failed if systemd refuses to forget it. The
+//     agent logs that, and nothing else depends on it.
 //   - After an error with "apply it again", the new settings are in force although the step has failed.
 //     The page of the site says so.
+//   - A cache in Redis has older data after a power cut, or none, but never what was there before it was
+//     emptied or created. An instance that refuses new data when it is full has all of it.
 
 type dbModel struct {
 	orders string // of the table, "" if there is none
@@ -55,7 +59,42 @@ type siteModel struct {
 	index string // "" if there is no file
 	dbs   map[string]dbModel
 	cron  []api.CronJob
-	hand  map[string]string // what somebody has changed by hand, by path
+	redis map[string]redisModel // by the name of the instance
+	hand  map[string]string     // what somebody has changed by hand, by path
+}
+
+type redisModel struct {
+	api.RedisInstance
+	data  string // "SITE NAME NUMBER", or "" if there is none
+	since int    // the smallest number that data can have
+}
+
+// number returns that of the data of an instance, and -1 if it is not that of this instance.
+func (r redisModel) number(site, data string) int {
+	n := 0
+	if data == "" {
+		return r.since
+	}
+	if _, err := fmt.Sscanf(data, site+" "+r.Name.String()+" %d", &n); err != nil {
+		return -1
+	}
+	return n
+}
+
+func showRedis(redis map[string]redisModel) string {
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(redis)) {
+		fmt.Fprintf(&b, "%s %d %v; ", name, redis[name].MemoryMB, redis[name].Refuse)
+	}
+	return b.String()
+}
+
+func redisOf(instances []api.RedisInstance) map[string]redisModel {
+	all := map[string]redisModel{}
+	for _, instance := range instances {
+		all[instance.Name.String()] = redisModel{RedisInstance: instance}
+	}
+	return all
 }
 
 // theReports is the place in a model for what root has decided about the reports of PHP. That belongs to
@@ -78,7 +117,7 @@ func (m *siteModel) clone() *siteModel {
 		return nil
 	}
 	c := *m
-	c.dbs, c.cron, c.hand = maps.Clone(m.dbs), slices.Clone(m.cron), maps.Clone(m.hand)
+	c.dbs, c.cron, c.hand, c.redis = maps.Clone(m.dbs), slices.Clone(m.cron), maps.Clone(m.hand), maps.Clone(m.redis)
 	return &c
 }
 
@@ -103,6 +142,7 @@ type walk struct {
 	fails  bool // in some steps one program fails
 	mixes  bool // in some steps a second process does something else in the middle
 
+	listed   bool            // systemd has refused to forget the runs of a cron job
 	together bool            // two processes are at work
 	ctx      context.Context // of what somebody does in the middle of something else
 	mixed    map[string]int
@@ -154,7 +194,7 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 				return nil
 			})
 			for unit, runs := range w.s.running {
-				if runs && strings.HasPrefix(unit, "sp-cron-"+user+"-") {
+				if runs && (strings.HasPrefix(unit, "sp-cron-"+user+"-") || strings.HasPrefix(unit, "sp-redis-"+user+"-")) {
 					wrong("%s is left of %s", unit, name)
 				}
 			}
@@ -209,11 +249,12 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 			}
 		}
 		for unit, state := range w.s.states {
-			if strings.HasPrefix(unit, "sp-cron-"+user+"-") && strings.HasPrefix(state, "failed") {
+			if !w.listed && strings.HasPrefix(unit, "sp-cron-"+user+"-") && strings.HasPrefix(state, "failed") {
 				wrong("%s: systemd still calls %s failed, which was only stopped", name, unit)
 			}
 		}
 		found = append(found, w.phpProblems(name, site)...)
+		found = append(found, w.redisProblems(name, site)...)
 		dbs, err := w.s.loadDatabases()
 		if err != nil {
 			wrong("%v", err)
@@ -295,6 +336,59 @@ func (w *walk) phpProblems(name string, site *siteModel) (found []string) {
 		found = append(found, fmt.Sprintf("the PHP of %s has not read its present pool:\n%s\nbut\n%s", name, pool, w.s.loaded[service]))
 	}
 	return found
+}
+
+// redisProblems says what is wrong with the instances of Redis of a site.
+func (w *walk) redisProblems(name string, site *siteModel) (found []string) {
+	wrong := func(format string, args ...any) { found = append(found, name+": "+fmt.Sprintf(format, args...)) }
+	user := site.spec.User.String()
+	instances, gone, err := w.s.loadRedis(user)
+	if has := showRedis(redisOf(instances)); err != nil || len(gone) > 0 || has != showRedis(site.redis) {
+		wrong("it has the Redis %q and not %q, and %v is half gone (%v)", has, showRedis(site.redis), gone, err)
+	}
+	for _, one := range ident.RedisNames() {
+		unit := redisUnit(user, one) + ".service"
+		wanted, there := site.redis[one.String()]
+		runs := w.s.redis.running[unit]
+		if !there {
+			if runs != nil || w.s.running[unit] || w.s.enabled[unit] {
+				wrong("%s is left", unit)
+			}
+			continue
+		}
+		if runs == nil || !w.s.enabled[unit] {
+			wrong("%s runs: %v, starts with the server: %v", unit, runs != nil, w.s.enabled[unit])
+			continue
+		}
+		if runs.data != wanted.data {
+			wrong("Redis %s has %q and not %q", one, runs.data, wanted.data)
+		}
+		if site.hand[redisConfPath(user, one)] == "" && (runs.keepsLog() != wanted.Refuse || (runs.settings["save"] == "") != wanted.Refuse ||
+			(runs.settings["maxmemory-policy"] == "noeviction") != wanted.Refuse || runs.settings["maxmemory"] != fmt.Sprint(wanted.MemoryMB<<20)) {
+			wrong("Redis %s is to be %+v, and has the settings %v", one, wanted.RedisInstance, runs.settings)
+		}
+	}
+	return found
+}
+
+// outage takes over what the caches of all sites have after the power has failed.
+func (w *walk) outage(sites map[string]*siteModel) {
+	for name, site := range sites {
+		for one, wanted := range site.redis {
+			runs := w.s.redis.running[redisUnit(site.spec.User.String(), wanted.Name)+".service"]
+			if wanted.Refuse || runs == nil {
+				continue
+			}
+			if n := wanted.number(name, runs.data); n < wanted.since || n > w.n {
+				w.wrong("%s: after the power has failed, Redis %s has %q, which was never there since %d", name, one, runs.data, wanted.since)
+			}
+			if runs.data != wanted.data {
+				w.lost["data of a cache after a power cut"]++
+			}
+			wanted.data = runs.data
+			site.redis[one] = wanted
+		}
+	}
 }
 
 // mayReload does what systemd does when the user of a site connects to his socket, up to the reload. It
@@ -395,7 +489,7 @@ func (w *walk) learn(moments ...map[string]*siteModel) {
 			record := new(siteRecord)
 			if err := json.Unmarshal([]byte(snap.files["/site.json"]), record); err != nil {
 				problem = err.Error()
-			} else if record.Spec.Fingerprint() != site.spec.Fingerprint() || showCron(record.CronJobs) != showCron(site.cron) {
+			} else if record.Spec.Fingerprint() != site.spec.Fingerprint() || showCron(record.CronJobs) != showCron(site.cron) || showRedis(redisOf(record.Redis)) != showRedis(site.redis) {
 				problem = "it has other settings"
 			}
 			for _, db := range record.Databases {
@@ -464,11 +558,13 @@ func (w *walk) pick() step {
 	}
 	db := walkDBs[w.rnd.IntN(len(walkDBs))]
 	nothing := func(map[string]*siteModel) {}
-	kinds := 24
+	kinds := 27
 	if w.byHand {
-		kinds = 30
+		kinds = 33
 	}
-	switch k := w.rnd.IntN(kinds); {
+	switch k := w.rnd.IntN(kinds) - 3; {
+	case k < 0:
+		return w.redisStep(ctx, name, d)
 	case k == 22:
 		// The site has its PHP reloaded, at any moment.
 		s, user := w.s, ident.DeriveSiteUser(d).String()
@@ -609,6 +705,12 @@ func (w *walk) pick() step {
 				}
 				site.dbs[db] = of
 			}
+			for _, one := range slices.Sorted(maps.Keys(site.redis)) {
+				of := site.redis[one]
+				of.data = fmt.Sprintf("%s %s %d", name, one, w.n)
+				w.s.redisHas(site.spec, one, of.data)
+				site.redis[one] = of
+			}
 		}, false}
 	case k < 8:
 		return step{"create-database " + db, name, func() error {
@@ -677,7 +779,11 @@ func (w *walk) pick() step {
 				site := sites[name]
 				if site == nil {
 					sites[name] = had.clone()
+					w.emptied(sites[name])
 					return
+				}
+				if databases {
+					w.emptied(site)
 				}
 				if files {
 					site.index = had.index
@@ -702,6 +808,50 @@ func (w *walk) pick() step {
 	}
 }
 
+// emptied is the effect of whatever takes the data in Redis away.
+func (w *walk) emptied(site *siteModel) {
+	for one, of := range site.redis {
+		of.data, of.since = "", w.n
+		site.redis[one] = of
+	}
+}
+
+// redisStep has a site add, change and remove instances of Redis.
+func (w *walk) redisStep(ctx context.Context, name string, d ident.Domain) step {
+	req := api.RedisApply{Site: d, User: ident.DeriveSiteUser(d), Remove: []ident.RedisName{}}
+	for _, one := range ident.RedisNames() {
+		if w.rnd.IntN(3) == 0 {
+			req.Remove = append(req.Remove, one)
+		} else {
+			req.Instances = append(req.Instances, api.RedisInstance{Name: one, MemoryMB: 64 << w.rnd.IntN(3), Refuse: w.rnd.IntN(2) == 0})
+		}
+	}
+	wanted := redisOf(req.Instances)
+	return step{"redis " + showRedis(wanted), name, func() error {
+		_, err := w.s.applyRedis(ctx, req, quiet)
+		return err
+	}, func(sites map[string]*siteModel) {
+		site := sites[name]
+		now := map[string]redisModel{}
+		for one, instance := range wanted {
+			had, there := site.redis[one]
+			if !there {
+				had.since = w.n
+			}
+			had.RedisInstance = instance.RedisInstance
+			now[one] = had
+			conf, unit := redisFiles(site.spec, 0, instance.RedisInstance)
+			delete(site.hand, conf.path) // somebody has just chosen them
+			delete(site.hand, unit.path)
+		}
+		for _, one := range req.Remove {
+			delete(site.hand, redisConfPath(site.spec.User.String(), one))
+			delete(site.hand, redisUnitPath(site.spec.User.String(), one))
+		}
+		site.redis = now
+	}, false}
+}
+
 func withoutHand(m *siteModel) *siteModel {
 	c := m.clone()
 	c.hand = nil
@@ -722,7 +872,11 @@ func (w *walk) filesOf(name string) (paths []string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	for _, f := range slices.Concat(files, units, []file{table}) {
+	var instances []api.RedisInstance
+	for _, one := range slices.Sorted(maps.Keys(site.redis)) {
+		instances = append(instances, site.redis[one].RedisInstance)
+	}
+	for _, f := range slices.Concat(files, redisFilesOf(site.spec, 0, instances), units, []file{table}) {
 		if ok, _ := w.s.exists(f.path); ok && fromTemplate(f.path) && f.path != cronScript && f.path != cronStarter && !strings.HasSuffix(f.path, ".slice") && !slices.Contains(paths, f.path) {
 			paths = append(paths, f.path)
 		}
@@ -732,6 +886,7 @@ func (w *walk) filesOf(name string) (paths []string) {
 
 // equip gives a server what the setup has made.
 func (w *walk) equip() {
+	w.s.installsRedis()
 	w.s.ssh = func(c sysruntest.Call) (res sysrun.Result, err error) {
 		if slices.Contains(c.Args, "-T") {
 			res.Stdout = "port 22\nlistenaddress 0.0.0.0:22\n"
@@ -783,6 +938,11 @@ func (w *walk) same(name string, site *siteModel) bool {
 	dbs, _ := w.s.loadDatabases()
 	if fmt.Sprint(slices.Sorted(slices.Values(dbs.of(domain(w.t, name))))) != fmt.Sprint(slices.Sorted(maps.Keys(site.dbs))) {
 		return false
+	}
+	for _, of := range site.redis {
+		if runs := w.s.redis.running[redisUnit(site.spec.User.String(), of.Name)+".service"]; runs == nil || runs.data != of.data {
+			return false
+		}
 	}
 	for db, of := range site.dbs {
 		_, proc := w.m.definitions[db]["PROCEDURE p"]
@@ -883,6 +1043,7 @@ func (w *walk) step() {
 	if err := w.s.finishRestores(w.t.Context()); err != nil {
 		w.wrong("the restores cannot be finished: %v", err)
 	}
+	w.outage(before)
 	w.sites = cloneAll(before)
 	w.learn(before)
 	switch {
@@ -923,6 +1084,7 @@ func (w *walk) twin() *server {
 	c.before = nil
 	a := New(w.s.Fake)
 	a.guard, a.root, a.owner, a.locked, a.holdPackages, a.now, a.space = w.s.guard, w.s.root, w.s.owner, w.s.locked, w.s.holdPackages, w.s.now, w.s.space
+	a.packages, a.ensureRepo, a.install = w.s.packages, w.s.ensureRepo, w.s.install
 	c.Agent = a
 	a.run = &c
 	return &c
@@ -1021,6 +1183,7 @@ func (w *walk) failing(st step, before map[string]*siteModel) {
 	w.s.Agent.run = failNth{w.s, &n, &line}
 	err := st.do()
 	w.s.Agent.run = w.s
+	w.listed = w.listed || strings.Contains(line, " reset-failed sp-cron-")
 	switch {
 	case line == "" || err == nil:
 		if line != "" {
@@ -1085,6 +1248,7 @@ func TestRandomSites(t *testing.T) {
 			w.byHand, w.fails, w.mixes = all || seed%4 == 2, all || seed%4 == 3, all || seed%4 == 0
 			w.sites["a.test"] = &siteModel{spec: phpSite(t, "a.test"), index: "one", dbs: map[string]dbModel{"shop": {orders: "one", hash: m.users["shop"], proc: true}}}
 			w.setUpReports()
+			w.s.installsRedis()
 			w.say("the beginning")
 			if w.byHand {
 				w.install()
@@ -1199,6 +1363,9 @@ func (w *walk) lose() {
 		for db := range want[name].dbs {
 			taken[db] = true
 		}
+	}
+	for _, site := range want {
+		w.emptied(site)
 	}
 	w.sites = want
 	w.sites[theReports] = &siteModel{index: "blocked"} // whatever it was before

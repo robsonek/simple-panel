@@ -235,6 +235,14 @@ func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts account
 	if spec.PHP != nil {
 		return a.checkVersion(ctx, spec.PHP.Version)
 	}
+	if spec.Kind == api.KindPHP {
+		return nil // the caller asks before there is a version, see restoreSite
+	}
+	if instances, _, err := a.loadRedis(spec.User.String()); err != nil {
+		return err
+	} else if len(instances) > 0 {
+		return rpc.Conflict(fmt.Sprintf("%s has Redis, which only a site with PHP can have. Remove it on the tab Redis first", spec.Domain))
+	}
 	return nil
 }
 
@@ -384,6 +392,12 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 		if err := a.reserveTarget(ctx, *spec.Proxy); err != nil {
 			slog.Error("cannot reserve the port that the proxy leads to", "error", err)
 		}
+	}
+	if err := a.followRedis(ctx, spec, uid); err != nil {
+		if isReported(err) {
+			return struct{}{}, err
+		}
+		return struct{}{}, rpc.Failed("cannot set up the Redis of the site, apply it again", err)
 	}
 	if err := a.followCron(ctx, spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
@@ -881,7 +895,11 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, f := range slices.Concat(files, units, []file{table}) {
+	instances, _, err := a.loadRedis(spec.User.String())
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range slices.Concat(files, redisFilesOf(spec, 0, instances), units, []file{table}) {
 		edit, err := a.edited(f.path)
 		if err != nil {
 			return nil, err
@@ -964,6 +982,9 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		}
 	}
 
+	if err := a.redisDrift(ctx, spec, uid, add); err != nil {
+		return nil, err
+	}
 	if err := a.cronDrift(spec, uid, add); err != nil {
 		return nil, err
 	}

@@ -1,0 +1,106 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# An instance of Redis that belongs to one site. It runs as the user of the site, so whoever gets
+# control of it is no further than with the PHP of the site, and needs even less: no network, no
+# program but Redis, and no file of its own except for its data.
+[Unit]
+Description=Redis second for general.test
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=sp_general_test_b472a5
+Group=sp_general_test_b472a5
+# Shared with the PHP and the cron jobs of the site, whose limits hold for all of them together.
+Slice=sp-site-sp_general_test_b472a5.slice
+# Copies that were cut off, for example by a power failure. Redis leaves them, and each can be as large
+# as all of the data.
+ExecStartPre=/usr/bin/find /var/lib/simple-panel/redis/sp_general_test_b472a5-second -maxdepth 1 -type f -name temp-* -delete
+ExecStart=/usr/bin/redis-server /etc/simple-panel/redis/sp_general_test_b472a5-second.conf
+# It is told to end, and has written all of its data by the time that this returns. A signal is not enough:
+# because of PrivatePIDs systemd often does not take the instance for its child, and then kills it right after
+# the signal. A cache would be as it was at its last copy.
+ExecStop=-/usr/bin/redis-cli -s /var/lib/simple-panel/redis/sp_general_test_b472a5-second/redis.sock SHUTDOWN FORCE
+# Its data and its socket. Only the user of the site gets in there.
+StateDirectory=simple-panel/redis/sp_general_test_b472a5-second
+StateDirectoryMode=0700
+UMask=0077
+# The site can end it with a command. The pauses, which get longer, keep that from being work for the
+# whole system.
+Restart=always
+RestartSec=1s
+RestartSteps=6
+RestartMaxDelaySec=1min
+# It is ready once it has read all of its data. A script of the site can keep it from ending. The time counts
+# twice then, for the command and for the signal that follows, and that is less than the agent waits.
+TimeoutStartSec=infinity
+TimeoutStopSec=20s
+# For a copy of its data it makes a second process, which Redis has the kernel end first when memory runs
+# out. The instance itself goes on then. Otherwise it is worth as much as the PHP of any site: with less than
+# that, a site that fills its instance would have the kernel end the PHP of others before it.
+OOMPolicy=continue
+OOMScoreAdjust=500
+LimitNOFILE=16384
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/var/www
+PrivateTmp=yes
+PrivateDevices=yes
+# Shared memory and message queues belong to no directory at all, and what is in the
+# others is usually readable for everybody.
+PrivateIPC=yes
+TemporaryFileSystem=/dev/shm:mode=1777,noexec /run/lock:mode=1777,noexec
+# Only its own processes are visible. The agent runs programs as the user of the site
+# outside of this sandbox, and through /proc one could see all that they see. systemd
+# would still show the processes of others, with their arguments, over the system bus.
+PrivatePIDs=yes
+ProtectProc=invisible
+InaccessiblePaths=-/run/dbus
+# Services of systemd answer everybody here as well: with the name and the kernel of the server
+# and the records of its users, and some would do things if a policy lets them. ssh-unix-local
+# leads to the SSH server without an address, for which its rules about addresses do not hold.
+# 127.0.0.1 leads there too, which only a rule of the firewall for the users of sites could
+# close. The names of hosts and the journal, which are next to these, stay. A socket that systemd
+# makes anew, for example after its upgrade, is visible until PHP starts again. That is no harm:
+# it only tells what is no secret, and refuses the rest. To hide /run/systemd as a whole would take
+# the names of hosts away from what runs if systemd-resolved is installed later. ssh-session.sh
+# has the same list.
+InaccessiblePaths=-/run/ssh-unix-local -/run/systemd/userdb -/run/systemd/machine -/run/systemd/oom
+InaccessiblePaths=-/run/systemd/io.systemd.Credentials -/run/systemd/io.systemd.Hostname
+InaccessiblePaths=-/run/systemd/io.systemd.Import -/run/systemd/io.systemd.ManagedOOM
+InaccessiblePaths=-/run/systemd/io.systemd.MountFileSystem -/run/systemd/io.systemd.NamespaceResource
+InaccessiblePaths=-/run/systemd/io.systemd.PCRExtend -/run/systemd/io.systemd.PCRLock
+InaccessiblePaths=-/run/systemd/io.systemd.sysext -/run/systemd/netif/io.systemd.Network
+RestrictSUIDSGID=yes
+# Most ways to become root through a mistake in the kernel begin with a user namespace or an unusual
+# kind of socket. An interface of 32 bits would get around one of the rules about ports. For SSH
+# sessions see filter.go.
+RestrictNamespaces=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# The last ones make sockets that RestrictAddressFamilies does not see.
+SystemCallFilter=~@privileged @resources io_uring_setup io_uring_enter io_uring_register
+SystemCallErrorNumber=EPERM
+# In /run some packages have directories for everybody, and what is there is in the memory of the server.
+ReadOnlyPaths=/run
+# Whatever it could be made to write, nothing of that runs as a program. What systemd mounts by itself does
+# not get that from /. For /dev/shm and /run/lock that is an option above: here, it would replace the empty
+# ones by those of the server.
+NoExecPaths=/ /var/lib/simple-panel/redis/sp_general_test_b472a5-second /tmp /var/tmp
+ExecPaths=/usr/bin/redis-server /usr/bin/redis-cli /usr/bin/find -/usr/lib/aarch64-linux-gnu -/usr/lib/x86_64-linux-gnu
+
+[Install]
+WantedBy=multi-user.target

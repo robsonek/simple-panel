@@ -13,7 +13,9 @@ import (
 // Debian's: also that of the panel, if the server has it. manual are the names of those that
 // wait for somebody, which is chosen in the panel.
 func (s *Setup) updateOrigins() (repos []apt.Repo, manual []string, err error) {
-	repos = slices.Clone(repositories)
+	if repos, err = s.upstream(); err != nil {
+		return nil, nil, err
+	}
 	panel, err := apt.ReadPanelRepo(s.at(apt.PanelSource))
 	if err != nil {
 		return nil, nil, err

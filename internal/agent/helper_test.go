@@ -18,6 +18,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/redis"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
@@ -158,6 +159,7 @@ type server struct {
 	iptables func(ipv6 bool) string
 	// installs does what the service with "run-updates" does.
 	installs func(id string) error
+	redis    redisFake
 	// context sees the context of every call before it is made.
 	context func(ctx context.Context, c sysrun.Cmd)
 }
@@ -168,7 +170,7 @@ func newServer(t *testing.T) *server {
 	accountDelay = time.Millisecond
 	t.Cleanup(func() { accountDelay = old })
 
-	s := &server{Fake: &sysruntest.Fake{}, t: t, failing: new(sync.Mutex), running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, notInTree: map[string]bool{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, loaded: map[string]string{}, held: map[string]bool{}, shells: map[string]string{}}
+	s := &server{Fake: &sysruntest.Fake{}, t: t, failing: new(sync.Mutex), running: map[string]bool{}, enabled: map[string]bool{}, states: map[string]string{}, notInTree: map[string]bool{}, shown: map[string]string{}, fail: map[string]string{}, pids: map[string]int{}, loaded: map[string]string{}, held: map[string]bool{}, shells: map[string]string{}, redis: redisFake{}.clone()}
 	s.Handle = s.handle
 	s.Agent = New(s.Fake)
 	s.guard = func() error { return nil }
@@ -242,6 +244,13 @@ func (s *server) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
 	if s.context != nil {
 		s.context(ctx, c)
 	}
+	if len(c.Args) > 0 && c.Args[0] == redis.Command && s.redis.takes > 0 {
+		select {
+		case <-ctx.Done():
+			return sysrun.Result{}, ctx.Err()
+		case <-time.After(s.redis.takes):
+		}
+	}
 	res, err := s.Fake.Run(ctx, c)
 	if s.hang != nil && s.hang(c.Path+" "+strings.Join(c.Args, " ")) {
 		<-ctx.Done()
@@ -307,6 +316,12 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	name := ""
 	if len(c.Args) > 0 {
 		name = c.Args[len(c.Args)-1]
+	}
+	if c.Path == systemctl && c.Args[0] == "stop" && ofRedis(name) {
+		if ok, _ := s.exists(filepath.Join(unitDir, name)); !ok && !s.running[name] {
+			stderr := "Failed to stop " + name + ": Unit " + name + " not loaded."
+			return sysrun.Result{Stderr: stderr}, &sysrun.ExitError{Cmd: c.Path, Code: 5, Stderr: stderr}
+		}
 	}
 	if s.ssh != nil && !strings.Contains(line, "--property=Id,LoadState") && (strings.Contains(line, "ssh.service") || strings.HasSuffix(line, " ssh.socket") || c.Path == sshd.Program || c.Path == "/usr/bin/ssh") {
 		return s.ssh(c)
@@ -388,8 +403,11 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 		}
 		return s.restic(c)
 	case panelProgram:
-		if c.Args[0] == "fsop" {
+		switch c.Args[0] {
+		case "fsop":
 			return s.fsop(c)
+		case redis.Command:
+			return s.askRedis(s.t.Context(), c)
 		}
 	case journalctl:
 		return sysrun.Result{Stdout: s.journal}, nil
@@ -521,9 +539,15 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 	for _, unit := range units {
 		switch args[0] {
 		case "start", "restart", "reload-or-restart":
+			if args[0] != "start" {
+				s.stopRedisUnit(unit)
+			}
 			delete(s.states, unit)
-			s.running[unit] = true
-			if name, ok := strings.CutSuffix(unit, ".service"); ok {
+			if already := s.running[unit]; !already || args[0] != "start" {
+				s.running[unit] = true
+				s.startRedisUnit(unit)
+			}
+			if name, ok := strings.CutSuffix(unit, ".service"); ok && !ofRedis(unit) {
 				s.running[name+".socket"] = true
 			}
 			s.readPool(unit)
@@ -539,6 +563,7 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 			} else {
 				delete(s.states, unit)
 			}
+			s.stopRedisUnit(unit)
 			delete(s.running, unit)
 		case "reset-failed":
 			if strings.HasPrefix(unit, "sp-cron-") && strings.HasPrefix(s.states[unit], "failed") { // tests of others set states that stay
@@ -548,8 +573,15 @@ func (s *server) systemctlCall(args []string) sysrun.Result {
 			s.enabled[unit] = true
 		case "disable":
 			delete(s.enabled, unit)
+		case "unmask":
+			if err := os.Remove(s.at(filepath.Join(unitDir, unit))); err != nil {
+				s.t.Error(err)
+			}
 		case "mask":
-			if unit != "--now" {
+			if slices.Contains(args, "--now") {
+				delete(s.running, unit)
+			}
+			if !strings.HasPrefix(unit, "-") {
 				if err := os.Symlink("/dev/null", s.at(filepath.Join(unitDir, unit))); err != nil {
 					s.t.Error(err)
 				}

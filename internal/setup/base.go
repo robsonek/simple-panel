@@ -21,7 +21,7 @@ const (
 	mariadbDropIn = "/etc/systemd/system/mariadb.service.d/simple-panel.conf"
 )
 
-// repositories are those of upstream projects that the server gets packages from.
+// repositories are those of upstream projects that every server gets packages from.
 var repositories = apt.Upstream
 
 func (s *Setup) repositories(ctx context.Context) error {
@@ -36,7 +36,41 @@ func (s *Setup) repositories(ctx context.Context) error {
 			return err
 		}
 	}
+	redis, err := s.hasRedis()
+	if err != nil || !redis {
+		return err
+	}
+	run, err := s.forPackages(ctx, s.run)
+	if err != nil {
+		return err
+	}
+	// Nothing of the setup needs it, and without it the instances of the sites go on.
+	if err := s.ensureRepo(ctx, run, apt.Redis, s.note); ctx.Err() != nil {
+		return ctx.Err()
+	} else if err != nil {
+		s.note("Warning: the package repository of Redis cannot be used, so there are no updates of it: " + err.Error())
+	}
 	return nil
+}
+
+// hasRedis reports whether the agent has added the repository of Redis, which it does with the first site
+// that wants an instance.
+func (s *Setup) hasRedis() (bool, error) {
+	source, err := s.exists(apt.RedisSource)
+	if err != nil || source {
+		return source, err
+	}
+	return s.exists(apt.RedisPreferences)
+}
+
+// upstream returns the repositories of others that the server has.
+func (s *Setup) upstream() ([]apt.Repo, error) {
+	repos := slices.Clone(repositories)
+	redis, err := s.hasRedis()
+	if redis {
+		repos = append(repos, apt.Redis)
+	}
+	return repos, err
 }
 
 func (s *Setup) packages(ctx context.Context, names ...string) error {

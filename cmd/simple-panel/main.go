@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/robsonek/simple-panel/internal/redis"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -93,6 +95,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return askAgent(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stderr)
 	case "fsop": // internal, started by sysrun.SiteFS
 		return fsop(min(os.Getuid(), os.Geteuid()), args[1:], stdin, stdout, stderr)
+	case redis.Command: // internal, started by the agent
+		return redis.Main(min(os.Getuid(), os.Geteuid()), args[1:], stdin, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "simple-panel: unknown command %q\n%s\n", args[0], usage)
 		return 2

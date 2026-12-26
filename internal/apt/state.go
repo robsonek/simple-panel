@@ -32,6 +32,29 @@ func States(ctx context.Context, r sysrun.Runner, patterns ...string) (map[strin
 	return states, nil
 }
 
+// UpstreamVersion returns the version of an installed package without what Debian adds to it, such as
+// "8.12.2", or "" if it is not completely installed.
+func UpstreamVersion(ctx context.Context, r sysrun.Runner, name string) (string, error) {
+	res, err := r.Run(ctx, sysrun.Cmd{Path: dpkgQuery, Args: []string{"-W", "-f=${db:Status-Status} ${Version}\n", "--", name}})
+	if exit, ok := errors.AsType[*sysrun.ExitError](err); ok && exit.Code == 1 { // it knows no such package
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("query an installed package: %w", withStderr(err))
+	}
+	version, ok := strings.CutPrefix(strings.TrimSpace(res.Stdout), "installed ")
+	if !ok || !packageVersion.MatchString(version) {
+		return "", nil
+	}
+	if _, rest, ok := strings.Cut(version, ":"); ok {
+		version = rest
+	}
+	if i := strings.LastIndexByte(version, '-'); i > 0 {
+		version = version[:i]
+	}
+	return version, nil
+}
+
 // Broken reports whether a finished installation or removal does not leave a
 // package in this state.
 func Broken(state string) bool {

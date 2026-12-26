@@ -13,7 +13,7 @@ import (
 // SQL or a path, however the input was put together.
 func TestRandomIdentifiers(t *testing.T) {
 	pieces := []string{"a", "b", "0", "9", "-", "_", ".", "..", "/", "//", "*", "@", ":", ";", "{", "}", "$", "\\", "\"", "'", "`", " ", "\t", "\n", "\r", "\x00", "\x7f", "\u0085", "\u200b", "\u2028", "é", "\xff", "%", "%n", "#", "?", "&", "=", "+", "~", "!", "<", ">", "|", "(", ")", "[", "]", ",",
-		"example.com", "shop.test", "xn--", "current", "public", ".sp", "http://", "https://", "127.0.0.1", "[::1]", "10.0.0.0/8", "::/0", "3306", "8080", "65536", "00", "@daily", "@reboot", "*/5", "1-5", "* * * * *", "0 3 * * 1", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGma0hsMW2GcI5cUFhQzyVOBfkY5sFX8sXg0Jm8Ck2nN", "ssh-rsa", " x@y", "8.4", "8.5", "soap", "imagick", "sp-", "web_", "sp_", "sp_a_test_", "52dcf5", "sp_shop_example_0f5946"}
+		"example.com", "shop.test", "xn--", "current", "public", ".sp", "http://", "https://", "127.0.0.1", "[::1]", "10.0.0.0/8", "::/0", "3306", "8080", "65536", "00", "@daily", "@reboot", "*/5", "1-5", "* * * * *", "0 3 * * 1", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGma0hsMW2GcI5cUFhQzyVOBfkY5sFX8sXg0Jm8Ck2nN", "ssh-rsa", " x@y", "8.4", "8.5", "soap", "imagick", "main", "second", "sp-", "web_", "sp_", "sp_a_test_", "52dcf5", "sp_shop_example_0f5946"}
 	safe := map[string]*regexp.Regexp{
 		"domain": regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`),
 		"db":     regexp.MustCompile(`^[a-z][a-z0-9_]*$`),
@@ -24,6 +24,7 @@ func TestRandomIdentifiers(t *testing.T) {
 		"cron":  regexp.MustCompile(`^(@[a-z]+|[0-9*/,-]+( [0-9*/,-]+){4})$`),
 		"php":   regexp.MustCompile(`^[0-9]\.[0-9]$`),
 		"ext":   regexp.MustCompile(`^[a-z]+$`),
+		"redis": regexp.MustCompile(`^[a-z]+$`),
 		"port":  regexp.MustCompile(`^[1-9][0-9]{0,4}$`),
 		// A backtick is allowed there, and the address only gets into an argument and a file.
 		"email": regexp.MustCompile("^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+$"),
@@ -67,6 +68,8 @@ func TestRandomIdentifiers(t *testing.T) {
 			look("php", in, v.String(), err)
 			ext, err := ParsePHPExtension(in)
 			look("ext", in, ext.String(), err)
+			re, err := ParseRedisName(in)
+			look("redis", in, re.String(), err)
 			po, err := ParsePort(in)
 			look("port", in, po.String(), err)
 			e, err := ParseEmail(in)

@@ -112,7 +112,7 @@ func (a *Agent) armRefresh(ctx context.Context) error {
 // its own time was over before it got to every service. What refuses its restart is recorded, and
 // KeepRestarts has it tried again.
 // It then masks the stock PHP-FPM services that a package brought, and restarts
-// MariaDB, nginx and the services of sites, in this order, whose main process
+// MariaDB, nginx, the PHP of sites and their Redis, in this order, whose main process
 // uses a program or library that was replaced. Each at most once, and only if
 // what it would start can start: a process that works, be it with an old file, is
 // better than none. So MariaDB, the configuration of nginx, every version of PHP and
@@ -188,8 +188,8 @@ type held struct {
 	reason string
 	locked bool // a package manager still holds a lock
 
-	mariadb, nginx bool
-	php            map[string]bool // by version
+	mariadb, nginx, redis bool
+	php                   map[string]bool // by version
 }
 
 // waitForPackages says whether the restarts have to wait for the package
@@ -253,6 +253,8 @@ func (a *Agent) waitForPackages(ctx context.Context, report report) (hold held, 
 			hold.mariadb = true
 		case strings.HasPrefix(name, "nginx"):
 			hold.nginx = true
+		case slices.Contains(apt.RedisPackages(), name):
+			hold.redis = true
 		case strings.HasPrefix(name, "php"):
 			version, _, _ := strings.Cut(strings.TrimPrefix(name, "php"), "-")
 			hold.php[version] = true
@@ -268,7 +270,7 @@ func (a *Agent) writeRefreshFile(path string, data []byte) error {
 	return a.writeFile(file{path: path, data: data, mode: 0o644})
 }
 
-// maskStockUnits masks the PHP-FPM services of PHP packages, which no site uses.
+// maskStockUnits masks the PHP-FPM services of PHP packages, and that of Redis, which no site uses.
 func (a *Agent) maskStockUnits(ctx context.Context, report report) {
 	paths, err := filepath.Glob(a.at(filepath.Join(packagedUnitDir, "php*-fpm.service")))
 	if err != nil {
@@ -285,6 +287,11 @@ func (a *Agent) maskStockUnits(ctx context.Context, report report) {
 			continue
 		}
 		report(false, "masked "+unit+", which no site uses")
+	}
+	if what, err := a.guardRedis(ctx); err != nil {
+		report(true, fmt.Sprintf("cannot keep %s from running: %v", apt.RedisService, err))
+	} else if what != "" {
+		report(false, what+", which every site could reach")
 	}
 }
 
@@ -375,15 +382,17 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 			report(true, "after waiting for long, restarting what is safe although "+hold.reason)
 		}
 	}
-	paths, err := filepath.Glob(a.at(filepath.Join(unitDir, "sp-fpm-*.service")))
-	if err != nil {
-		gaveUp()
-		report(true, err.Error())
-		return hold.locked, false
-	}
 	units := []string{mariadbService, nginxService}
-	for _, path := range paths {
-		units = append(units, filepath.Base(path))
+	for _, pattern := range []string{"sp-fpm-*.service", "sp-redis-*.service"} {
+		paths, err := filepath.Glob(a.at(filepath.Join(unitDir, pattern)))
+		if err != nil {
+			gaveUp()
+			report(true, err.Error())
+			return hold.locked, false
+		}
+		for _, path := range paths {
+			units = append(units, filepath.Base(path))
+		}
 	}
 	states, err := a.mainProcesses(ctx, units)
 	if err != nil {
@@ -392,7 +401,7 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 		return hold.locked, ctx.Err() != nil
 	}
 
-	var sites, servers []outdated
+	var sites, servers, instances []outdated
 	for _, unit := range units {
 		state := states[unit]
 		if !state.running() || state.pid <= 0 {
@@ -406,6 +415,8 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 		case file == "":
 		case unit == mariadbService || unit == nginxService:
 			servers = append(servers, outdated{unit, file, state.pid})
+		case ofRedis(unit):
+			instances = append(instances, outdated{unit, file, state.pid})
 		default:
 			sites = append(sites, outdated{unit, file, state.pid})
 		}
@@ -413,7 +424,7 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 
 	refused := refusals{map[string]string{}, map[string]bool{}}
 	defer func() {
-		if err := a.recordRefusals(refused, slices.Concat(servers, sites)); err != nil {
+		if err := a.recordRefusals(refused, slices.Concat(servers, sites, instances)); err != nil {
 			report(true, "cannot record which services run an old program: "+err.Error())
 		}
 	}()
@@ -499,8 +510,101 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 			}
 		}
 	}
+	a.restartRedis(ctx, instances, hold, run, refused)
 	run.end()
 	return mariadb, run.left
+}
+
+func ofRedis(unit string) bool { return strings.HasPrefix(unit, "sp-redis-") }
+
+// redisLosses is of how many sites the Redis may fail to come back, before those of the others go on with
+// what they have. One site alone can bring that about for its own, and must not keep the others from a fix.
+const redisLosses = 3
+
+// restartRedis restarts the instances of Redis that run a replaced file, one after the other, as long as
+// some of them come back.
+func (a *Agent) restartRedis(ctx context.Context, instances []outdated, hold held, run *refreshRun, refused refusals) {
+	if len(instances) == 0 {
+		return
+	}
+	refuse := func(why string, rest []outdated) {
+		run.report(true, fmt.Sprintf("not restarting %s: %s", unitNames(rest), why))
+		refused.add(why, rest...)
+	}
+	if hold.redis {
+		refuse("the packages of Redis are not ready", instances)
+		return
+	}
+	slices.SortStableFunc(instances, func(x, y outdated) int { return order(run.tried[x.unit]) - order(run.tried[y.unit]) })
+	if err := a.testRedis(ctx); ctx.Err() != nil {
+		run.left = true // that is no answer
+		return
+	} else if err != nil {
+		refuse("Redis would not start again: "+plain(err), instances)
+		return
+	}
+	came, lost := false, map[string]bool{} // by site
+	for i, s := range instances {
+		asked := false
+		run.step(ctx, []outdated{s}, func() {
+			refused.started[s.unit] = true
+			run.report(false, fmt.Sprintf("restarting %s, which uses a replaced %q", s.unit, s.file))
+			err := a.systemctlWithin(ctx, restartLimit, "try-restart", "--no-block", s.unit)
+			if asked = err == nil; !asked {
+				run.report(true, fmt.Sprintf("cannot restart %s: %v", s.unit, err))
+			}
+		})
+		// The site decides how long that takes, so nobody waits for it with changeLock.
+		if asked && a.redisIsBack(ctx, s.unit, run.report) {
+			came = true
+		} else if refused.started[s.unit] {
+			lost[s.unit[:strings.LastIndexByte(s.unit, '-')]] = true
+		}
+		if rest := instances[i+1:]; !came && len(lost) == redisLosses && ctx.Err() == nil && len(rest) > 0 {
+			refuse("no instance that was restarted before them is known to run again", rest)
+			return
+		}
+	}
+}
+
+// redisIsBack waits until an instance runs after its restart, and stays up.
+func (a *Agent) redisIsBack(ctx context.Context, unit string, report report) bool {
+	for began := time.Now(); ; {
+		shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit})
+		if err != nil {
+			report(true, fmt.Sprintf("cannot tell whether %s runs: %v", unit, err))
+			return false
+		}
+		if of := shown[unit]; (of["Job"] == "" || of["Job"] == "0") && of["ActiveState"] != "activating" {
+			break
+		}
+		if time.Since(began) >= restartLimit {
+			report(true, unit+" is not ready yet after its restart, going on with the others")
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(testDelay / 4):
+		}
+	}
+	_, stopped, err := a.checkUnits(ctx, []string{unit})
+	if err != nil {
+		report(true, err.Error())
+		return false
+	}
+	if len(stopped) > 0 {
+		report(true, unit+" is not running after its restart")
+	}
+	return len(stopped) == 0
+}
+
+// testRedis has the installed Redis load its libraries. It runs as nobody.
+func (a *Agent) testRedis(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, checkLimit)
+	defer cancel()
+	_, err := a.run.Run(ctx, sysrun.Cmd{Path: apt.RedisServer, Args: []string{"--version"}, As: &sysrun.Cred{UID: nobody, GID: nobody}})
+	return withStderr(err)
 }
 
 func order(tried bool) int {
@@ -763,7 +867,7 @@ func (a *Agent) checkUnits(ctx context.Context, units []string) (present []strin
 			present = append(present, unit)
 			continue
 		}
-		if strings.HasPrefix(unit, "sp-fpm-") {
+		if strings.HasPrefix(unit, "sp-fpm-") || ofRedis(unit) {
 			if ok, err := a.exists(filepath.Join(unitDir, unit)); err == nil && !ok {
 				continue
 			}
@@ -821,7 +925,14 @@ func (a *Agent) replacedFile(pid int) (file, gone string) {
 	if err != nil {
 		return "", "" // it has ended
 	}
-	if program, replaced := replacedPath(exe); replaced && strings.HasPrefix(program, "/usr/") {
+	program, replaced := replacedPath(exe)
+	if replaced && program == "/" {
+		// In the namespace of an instance of Redis, its program is the only one that can be executed, for
+		// which it is mounted by itself. Once it is replaced, the kernel takes that mount away, and nobody
+		// knows any more where it was.
+		program = apt.RedisServer
+	}
+	if replaced && strings.HasPrefix(program, "/usr/") {
 		if _, err := os.Lstat(a.at(program)); errors.Is(err, fs.ErrNotExist) {
 			return "", program
 		}

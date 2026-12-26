@@ -37,6 +37,7 @@ func TestRestoreOfADeletedSiteInThePanel(t *testing.T) {
 	applyCron(t, spec, cronJobSpec(t, 7, "* * * * *", "echo ran >>/var/www/shop.test/ran.txt"))
 	key, public := newKey(t, "ola")
 	applyKeys(t, spec, public)
+	mustSetRedis(t, spec, []string{"second 64 refuse"})
 	const restoreForm = "/backups/restore/shop.test"
 	path := func() string {
 		t.Helper()
@@ -49,6 +50,7 @@ func TestRestoreOfADeletedSiteInThePanel(t *testing.T) {
 	site := path() // which takes it over
 	mustRun(t, "backup", "run", "--site", "shop.test")
 	good := siteBackups(t, spec).Snapshots[0]
+	inRedis(t, spec, "second", "SET", "job", "of the site before")
 
 	// Since that backup, the site has been changed on the server and in the panel.
 	changeShop(t, spec, "shop", password)
@@ -86,6 +88,11 @@ func TestRestoreOfADeletedSiteInThePanel(t *testing.T) {
 		if out, code := (visitorOf{t, clientIP(2), spec, key}).run("cat version"); code != 0 || strings.TrimSpace(out) != "one" {
 			t.Errorf("%s: over SSH: %d %s", when, code, out)
 		}
+		if status := redisStatus(t, spec, "second"); !status.Refuse || status.MemoryMB != 64 || status.Problem != "" {
+			t.Errorf("%s: Redis: %+v", when, status)
+		}
+		wantInRedis(t, when, spec, "second", "0", "DBSIZE") // the jobs belong to the site before
+		inRedis(t, spec, "second", "SET", "job", "of the site before")
 		os.Remove("/var/www/shop.test/ran.txt")
 		within(t, 90*time.Second, when+": the cron job runs again", exists("/var/www/shop.test/ran.txt"))
 	}

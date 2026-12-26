@@ -49,6 +49,9 @@ const agentCallEnv = "SP_TEST_CALL"
 // this duration.
 const giveUpEnv = "SP_TEST_GIVE_UP"
 
+// saysEnv makes it print the progress, a list of lines, in the place of the result.
+const saysEnv = "SP_TEST_SAYS"
+
 func agentCallMain(op string) int {
 	var req json.RawMessage
 	if err := json.NewDecoder(os.Stdin).Decode(&req); err != nil {
@@ -61,10 +64,14 @@ func agentCallMain(op string) int {
 		start, cancel = context.WithTimeout(start, after)
 		defer cancel()
 	}
-	result, err := rpc.CallWithin[json.RawMessage, json.RawMessage](context.Background(), start, rpc.NewClient(api.SocketPath), op, req, nil)
+	var said []string
+	result, err := rpc.CallWithin[json.RawMessage, json.RawMessage](context.Background(), start, rpc.NewClient(api.SocketPath), op, req, func(line string) { said = append(said, line) })
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
+	}
+	if os.Getenv(saysEnv) != "" {
+		result, _ = json.Marshal(said)
 	}
 	os.Stdout.Write(result)
 	return 0
@@ -1305,14 +1312,16 @@ func remains(t *testing.T, spec api.SiteSpec, uid uint32) []string {
 		}
 	}
 	for _, pattern := range []string{"/etc/systemd/system/sp-cron-" + u + "-*", "/run/systemd/transient/sp-cron-" + u + "*",
-		"/etc/systemd/system/sp-reload-" + u + "*", "/etc/systemd/system/*.wants/sp-reload-" + u + "*", "/run/sp-reload-" + u + "*"} {
+		"/etc/systemd/system/sp-reload-" + u + "*", "/etc/systemd/system/*.wants/sp-reload-" + u + "*", "/run/sp-reload-" + u + "*",
+		"/etc/systemd/system/sp-redis-" + u + "*", "/etc/systemd/system/*.wants/sp-redis-" + u + "*",
+		"/etc/simple-panel/redis/" + u + "*", redisData + "/" + u + "*", "/var/lib/simple-panel/unfinished/redis:" + u + "*"} {
 		units, err := filepath.Glob(pattern)
 		if err != nil {
 			t.Fatal(err)
 		}
 		left = append(left, units...)
 	}
-	if loaded := output(t, "/usr/bin/systemctl", "list-units", "--all", "--plain", "--no-legend", "sp-cron-"+u+"-*", "sp-reload-"+u+"*"); loaded != "" {
+	if loaded := output(t, "/usr/bin/systemctl", "list-units", "--all", "--plain", "--no-legend", "sp-cron-"+u+"-*", "sp-reload-"+u+"*", "sp-redis-"+u+"*"); loaded != "" {
 		left = append(left, loaded)
 	}
 	if load := property(t, fpmUnit(spec)+".service", "LoadState"); load != "not-found" {

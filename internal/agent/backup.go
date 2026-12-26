@@ -992,6 +992,9 @@ func (a *Agent) siteSettings(domain ident.Domain) (record api.SiteRecord, ok boo
 	if record.CronJobs, err = a.loadCronJobs(spec.User.String()); err != nil {
 		return record, false, err
 	}
+	if record.Redis, _, err = a.loadRedis(spec.User.String()); err != nil {
+		return record, false, err
+	}
 	record.SSHKeys, err = a.namedSSHKeys(spec.User.String())
 	return record, err == nil, err
 }

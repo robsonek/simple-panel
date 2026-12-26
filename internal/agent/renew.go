@@ -51,6 +51,9 @@ const (
 	updatesPart = "automatic updates"
 	hookPart    = "the hook of certbot"
 
+	// This one is about a mask.
+	redisPart = "the service of Redis"
+
 	// These have no files of their own.
 	setupPart = "the record of the setup"
 	sitesPart = "sites"
@@ -155,6 +158,7 @@ func (a *Agent) RenewFilesAnd(ctx context.Context, server func()) (done bool) {
 		a.renewServer(gently(ctx), r, nil)
 		ready()
 		a.renewSites(gently(ctx), r)
+		a.turnRedis(gently(ctx), r)
 	}
 	if len(r.Problems) > 0 {
 		if now, err := a.compareServer(ctx); err == nil {
@@ -205,6 +209,13 @@ func (a *Agent) renewServer(ctx context.Context, r *renewal, only []api.ChangedF
 	part(mariadbPart, func() error { return a.renewMariaDB(ctx) })
 	part(updatesPart, func() error { return a.renewAutomatic(ctx) })
 	part(hookPart, func() error { return a.renewHook(ctx) })
+	part(redisPart, func() error {
+		what, err := a.guardRedis(ctx)
+		if what != "" {
+			slog.Warn("the service of the package of Redis must not run: every site could reach it", "done", what)
+		}
+		return err
+	})
 }
 
 // renewMariaDB does not restart MariaDB: what is new counts from its next start on.
@@ -456,6 +467,11 @@ func (a *Agent) renewSites(ctx context.Context, r *renewal) {
 }
 
 func (a *Agent) renewSite(ctx context.Context, domain ident.Domain) error {
+	return a.renewSiteWith(ctx, domain, nil)
+}
+
+// renewSiteWith is renewSite once turnRedis has prepared some instances of the site.
+func (a *Agent) renewSiteWith(ctx context.Context, domain ident.Domain, copied map[ident.RedisName]bool) error {
 	// Without the lock this is only good for not taking it in vain.
 	if due, err := a.staleSite(ctx, domain); err != nil || !due {
 		return err
@@ -491,8 +507,17 @@ func (a *Agent) renewSite(ctx context.Context, domain ident.Domain) error {
 		if err := a.ensureSSHLimits(ctx, uid); err != nil {
 			return err
 		}
+		// The rest of the site does not wait for that. But the marker stays, so it is tried again: by the
+		// files alone nobody would know that an instance has not read them.
+		trouble := a.renewRedis(ctx, spec, uid, copied)
+		if _, ok := errors.AsType[redisTrouble](trouble); trouble != nil && !ok {
+			return trouble
+		}
 		if err := a.followCron(ctx, spec, uid); err != nil {
 			return err
+		}
+		if trouble != nil {
+			return trouble
 		}
 		slog.Info("a site has the files of this version now", "site", domain.String())
 		return nil
@@ -502,7 +527,8 @@ func (a *Agent) renewSite(ctx context.Context, domain ident.Domain) error {
 // renewMarker is that of a site whose files are being written again.
 func renewMarker(domain ident.Domain) string { return "renew:" + domain.String() }
 
-// staleSite reports whether a site has a file that has to be written again.
+// staleSite reports whether a site has a file that has to be written again, or an instance of Redis whose
+// last change was cut off or has failed, whoever has made that.
 func (a *Agent) staleSite(ctx context.Context, domain ident.Domain) (due bool, err error) {
 	mine, err := a.unfinished(renewMarker(domain))
 	if err != nil {
@@ -517,6 +543,11 @@ func (a *Agent) staleSite(ctx context.Context, domain ident.Domain) (due bool, e
 	}
 	if mine != "" {
 		return true, nil
+	}
+	for _, name := range ident.RedisNames() {
+		if kind, err := a.unfinished(redisMarker(spec.User.String(), name)); err != nil || kind != "" {
+			return err == nil, err
+		}
 	}
 	files, err := a.templateFiles(*spec)
 	if err != nil {
@@ -554,6 +585,11 @@ func (a *Agent) templateFiles(spec api.SiteSpec) ([]file, error) {
 	if err != nil {
 		return nil, err
 	}
+	instances, _, err := a.loadRedis(spec.User.String())
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, redisFilesOf(spec, acct.UID, instances)...)
 	jobs, err := a.loadCronJobs(spec.User.String())
 	if err != nil {
 		return nil, err

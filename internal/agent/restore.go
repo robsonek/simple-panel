@@ -77,6 +77,9 @@ type restoreJournal struct {
 	Created  bool
 	Files    bool
 	NewFiles uint64 // the inode of the new directory
+	// EmptyRedis: the instances of Redis start empty. What they had belongs to the databases that are
+	// replaced: jobs in a queue would do again what the restored database knows nothing of.
+	EmptyRedis bool
 	// Reserved are the databases that nobody else may create or delete meanwhile, see
 	// reservedFor.
 	Reserved  []reservedDatabase
@@ -374,17 +377,18 @@ func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions, p rpc.Progre
 	return nil, snapshot{}, rpc.Conflict("there is no backup of " + o.Site.String())
 }
 
-// limitedBuffer refuses more than limit bytes.
+// limitedBuffer refuses more than limit bytes. It has only Write: with the other methods of a
+// bytes.Buffer, such as ReadFrom, which io.Copy prefers, there would be no limit.
 type limitedBuffer struct {
-	bytes.Buffer
-	limit int
+	content bytes.Buffer
+	limit   int
 }
 
 func (b *limitedBuffer) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > b.limit {
+	if b.content.Len()+len(p) > b.limit {
 		return 0, errors.New("it is too large")
 	}
-	return b.Buffer.Write(p)
+	return b.content.Write(p)
 }
 
 // readRecord returns the settings in a snapshot. They are checked like those from the
@@ -399,11 +403,11 @@ func (a *Agent) readRecord(ctx context.Context, r *repository, snap snapshot, do
 		return nil, err
 	}
 	record := new(siteRecord)
-	if err := json.Unmarshal(data.Bytes(), record); err != nil {
+	if err := json.Unmarshal(data.content.Bytes(), record); err != nil {
 		return nil, fmt.Errorf("the settings in the backup: %w", err)
 	}
 	// One that is left out could be a restriction for visitors.
-	strict := json.NewDecoder(&data.Buffer)
+	strict := json.NewDecoder(&data.content)
 	strict.DisallowUnknownFields()
 	if err := strict.Decode(new(siteRecord)); err != nil {
 		return nil, rpc.Conflict(fmt.Sprintf("this backup has settings that this version of the panel does not have (%s), update the panel first", strings.TrimPrefix(err.Error(), "json: ")))
@@ -425,6 +429,12 @@ func (a *Agent) checkRecord(record *siteRecord, domain ident.Domain) error {
 		return err
 	}
 	if err := validateCron(api.CronApply{Site: domain, User: record.Spec.User, Jobs: record.CronJobs}); err != nil {
+		return err
+	}
+	if record.Spec.PHP == nil && len(record.Redis) > 0 {
+		return errors.New("the settings in the backup have Redis for a site without PHP")
+	}
+	if err := validateRedis(api.RedisApply{Site: domain, User: record.Spec.User, Instances: record.Redis, Remove: []ident.RedisName{}}); err != nil {
 		return err
 	}
 	if err := validateSSHKeys(api.SSHKeysApply{Site: domain, User: record.Spec.User, Keys: record.SSHKeys}); err != nil {
@@ -675,7 +685,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 		}
 	}
 
-	j := &restoreJournal{Site: o.Site, Began: began, Phase: phasePreparing, Files: o.Files}
+	j := &restoreJournal{Site: o.Site, Began: began, Phase: phasePreparing, Files: o.Files, EmptyRedis: o.Databases}
 	if o.Databases {
 		passwords = nil
 	}
@@ -890,6 +900,13 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 			return fmt.Errorf("the files could not be replaced: %w", err)
 		}
 	}
+	if j.EmptyRedis {
+		if some, err := a.emptyRedis(ctx, spec.User.String()); err != nil {
+			return fmt.Errorf("Redis could not be emptied: %w", err)
+		} else if some {
+			p("Redis starts empty, because what it had belongs to the databases before")
+		}
+	}
 	p("Starting the site")
 	table := j.CronTable
 	if ctx.Value(overwriteKey{}) != nil {
@@ -908,9 +925,12 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 }
 
 // recreateSite creates a site that is not on this server from its backup, without its
-// content, cron jobs and SSH keys.
+// content, Redis, cron jobs and SSH keys.
 func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restoreJournal, p rpc.Progress) error {
 	spec := record.Spec
+	if err := a.missRedis(ctx, record, p); err != nil {
+		return err
+	}
 	if spec.PHP != nil {
 		taking, done, err := a.takeVersion(ctx, spec.PHP.Version, p)
 		if err != nil {
@@ -976,10 +996,11 @@ func (a *Agent) wakeNginx(ctx context.Context, p rpc.Progress) error {
 	return a.startNginx(ctx, p)
 }
 
-// recreateLists brings back the cron jobs and SSH keys of a site that was created
+// recreateLists brings back the Redis, the cron jobs and SSH keys of a site that was created
 // anew. The caller has changeLock.
 func (a *Agent) recreateLists(ctx context.Context, record *siteRecord, p rpc.Progress) error {
 	domain, user := record.Spec.Domain, record.Spec.User
+	a.recreateRedis(ctx, record, p) // before the jobs, which can need it
 	if len(record.CronJobs) > 0 {
 		if _, err := a.applyCron(ctx, api.CronApply{Site: domain, User: user, Jobs: record.CronJobs, Remove: []int64{}}, p); err != nil {
 			return err
@@ -1085,7 +1106,7 @@ func (a *Agent) removeNewFiles(ctx context.Context, domain ident.Domain) error {
 	return a.removeTree(ctx, dir)
 }
 
-// stopSite ends everything that uses the files and databases of a site. PHP, cron jobs
+// stopSite ends everything that uses the files and databases of a site, and its Redis. PHP, cron jobs
 // and SSH sessions see the directory that was there when they began, so none may go on
 // with it. The caller has changeLock.
 func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error {
@@ -1110,7 +1131,13 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 			units = append(units, unit)
 		}
 	}
-	units = append(units, runs...)
+	// Otherwise systemd would start it again as soon as killAll has ended it, and it could lose what it
+	// had for longer than a second.
+	instances, err := a.redisUnitsOf(user)
+	if err != nil {
+		return err
+	}
+	units = append(units, slices.Concat(runs, instances)...)
 	if len(units) > 0 {
 		if err := a.stopUnits(ctx, units...); err != nil {
 			return err
@@ -1127,6 +1154,15 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 
 // startSite is the opposite of stopSite. table is what handmadeTableOf has returned before that.
 func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec, table handmadeTable) error {
+	// Before PHP, which needs it. If that does not work, applySite tries it again and says why.
+	for _, name := range ident.RedisNames() {
+		if ok, err := a.exists(redisUnitPath(spec.User.String(), name)); err != nil || !ok {
+			continue
+		}
+		if ready, err := a.startRedis(ctx, spec.User.String(), name, "start", redisPatience); err != nil || !ready {
+			slog.Warn("Redis is not ready before the rest of a site", "site", spec.Domain.String(), "instance", name.String(), "error", err)
+		}
+	}
 	if _, err := a.applySite(ctx, spec, func(string) {}); err != nil || !table.Deleted && !table.Changed {
 		return err
 	}
@@ -1257,7 +1293,7 @@ func (a *Agent) putBack(ctx context.Context, j *restoreJournal) (missing string,
 		problems = append(problems, "the site did not stop: "+plain(err))
 	}
 	// Each by itself: nothing keeps the files away because of a database.
-	err = a.putBackFiles(ctx, j)
+	err = errors.Join(a.putBackFiles(ctx, j), a.returnRedis(ctx, spec.User.String()))
 	for _, db := range slices.Backward(j.Databases) {
 		if dbErr := a.putBackDatabase(ctx, j, db); dbErr != nil {
 			err = errors.Join(err, fmt.Errorf("the database %s: %w", db.Name, dbErr))
@@ -1397,6 +1433,9 @@ func (a *Agent) cleanUpRestore(ctx context.Context, j *restoreJournal) error {
 		if err := a.removeNewFiles(ctx, j.Site); err != nil {
 			return err
 		}
+	}
+	if err := a.dropRedisAside(ctx, ident.DeriveSiteUser(j.Site).String()); err != nil {
+		return err
 	}
 	if err := a.removeCopy(j.Site); err != nil {
 		return err

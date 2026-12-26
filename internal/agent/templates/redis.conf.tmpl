@@ -1,0 +1,43 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# Redis {{.Name}} of {{.Domain}}. It has no port: only the user of the site reaches its socket.
+port 0
+unixsocket {{.Socket}}
+unixsocketperm 600
+
+daemonize no
+supervised systemd
+# An empty name is the journal.
+logfile ""
+
+# The site may change what is about its own data until the next start. These would let it write files
+# elsewhere, load code or look into the memory of the process.
+enable-protected-configs no
+enable-debug-command no
+enable-module-command no
+
+# The process that copies the data is the first one to go when memory runs out.
+oom-score-adj relative
+oom-score-adj-values 0 200 500
+
+dir {{.Data}}
+# To stop always works, also if the disk is full.
+shutdown-on-sigterm force
+
+maxmemory {{.MemoryMB}}mb
+{{if .Refuse -}}
+# When it is full it takes no new data. All that it has is in a log on the disk, which is at most
+# a second behind.
+maxmemory-policy noeviction
+appendonly yes
+appendfsync everysec
+save ""
+{{else -}}
+# When it is full, what was used least recently goes. A copy is written to the disk after 15 minutes if
+# anything has changed, and earlier after many changes. If that is not possible, for example because
+# the disk is full, it goes on without.
+maxmemory-policy allkeys-lru
+appendonly no
+save 900 1 300 100 60 10000
+stop-writes-on-bgsave-error no
+{{end -}}

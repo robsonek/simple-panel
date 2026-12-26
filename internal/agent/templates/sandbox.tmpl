@@ -1,4 +1,4 @@
-{{/* What the PHP of a site, its cron jobs, its SSH sessions and their slices have
+{{/* What the PHP of a site, its cron jobs, its Redis, its SSH sessions and their slices have
      in common. */ -}}
 
 {{define "limits" -}}
@@ -42,12 +42,21 @@ ProtectHome=yes
 # are no other sites here, whatever the modes of their files are.
 TemporaryFileSystem=/var/www:ro
 BindPaths={{.Home}}
+{{template "hidden"}}
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+# It makes sockets that RestrictAddressFamilies does not see. Programs that use it go on without.
+SystemCallFilter=~io_uring_setup:ENOSYS
+{{- end}}
+
+{{/* What no process of a site sees or can make, whatever it is. */ -}}
+{{define "hidden" -}}
 PrivateTmp=yes
 PrivateDevices=yes
 # Shared memory and message queues belong to no directory at all, and what is in the
 # others is usually readable for everybody.
 PrivateIPC=yes
-TemporaryFileSystem=/dev/shm:mode=1777 /run/lock:mode=1777
+TemporaryFileSystem=/dev/shm:mode=1777{{with .}},{{.}}{{end}} /run/lock:mode=1777{{with .}},{{.}}{{end}}
 # Only its own processes are visible. The agent runs programs as the user of the site
 # outside of this sandbox, and through /proc one could see all that they see. systemd
 # would still show the processes of others, with their arguments, over the system bus.
@@ -74,8 +83,4 @@ RestrictSUIDSGID=yes
 # kind of socket. An interface of 32 bits would get around one of the rules about ports. For SSH
 # sessions see filter.go.
 RestrictNamespaces=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-SystemCallArchitectures=native
-# It makes sockets that RestrictAddressFamilies does not see. Programs that use it go on without.
-SystemCallFilter=~io_uring_setup:ENOSYS
 {{- end}}

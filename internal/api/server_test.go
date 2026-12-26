@@ -33,7 +33,7 @@ func TestWhichServicesCanBeRestarted(t *testing.T) {
 
 // The security updates of Debian stay on, whatever somebody sends.
 func TestWhichUpdatesCanWait(t *testing.T) {
-	for _, source := range []string{SourceSury, SourceNginx, SourceMariaDB, SourcePanel} {
+	for _, source := range []string{SourceSury, SourceNginx, SourceMariaDB, SourceRedis, SourcePanel} {
 		if err := (UpdatesMode{Source: source}).Check(); err != nil {
 			t.Errorf("%s: %v", source, err)
 		}

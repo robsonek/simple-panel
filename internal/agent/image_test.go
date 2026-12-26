@@ -33,6 +33,8 @@ type image struct {
 	shells  map[string]string
 	pids    map[string]int
 	loaded  map[string]string
+	dpkg    string
+	redis   redisFake
 	maria   *mariaServer
 	repos   map[string]*fakeRepo
 	n       int // see fakeRestic
@@ -50,7 +52,7 @@ func imageOf(t *testing.T, s *server, r *fakeRestic, m *mariaServer) *image {
 	i := &image{
 		running: maps.Clone(s.running), enabled: maps.Clone(s.enabled), states: maps.Clone(s.states), shown: maps.Clone(s.shown),
 		shells: maps.Clone(s.shells), pids: maps.Clone(s.pids), loaded: maps.Clone(s.loaded),
-		maria: m.clone(), repos: cloneRepos(r.repos), n: r.n,
+		dpkg: s.dpkg, redis: s.redis.clone(), maria: m.clone(), repos: cloneRepos(r.repos), n: r.n,
 	}
 	err := filepath.WalkDir(s.root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -92,7 +94,7 @@ func (i *image) start(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	t.Cleanup(func() { accountDelay = old })
 	s := &server{Fake: &sysruntest.Fake{}, t: t, failing: new(sync.Mutex), fail: map[string]string{}, held: map[string]bool{},
 		running: maps.Clone(i.running), enabled: maps.Clone(i.enabled), states: maps.Clone(i.states), shown: maps.Clone(i.shown),
-		shells: maps.Clone(i.shells), pids: maps.Clone(i.pids), loaded: maps.Clone(i.loaded)}
+		shells: maps.Clone(i.shells), pids: maps.Clone(i.pids), loaded: maps.Clone(i.loaded), dpkg: i.dpkg, redis: i.redis.clone()}
 	s.Agent = New(s.Fake)
 	s.guard = func() error { return nil }
 	s.root = t.TempDir()
@@ -136,6 +138,10 @@ func (i *image) start(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 				t.Fatal(err)
 			}
 		}
+	}
+	// An image is made when the power fails, so an instance of Redis only has what was on the disk.
+	for unit := range maps.Clone(s.running) {
+		s.startRedisUnit(unit)
 	}
 	// A journal knows the new directory of a site by its inode.
 	journals, err := filepath.Glob(s.at(filepath.Join(restoreDir, "*", journalFile)))

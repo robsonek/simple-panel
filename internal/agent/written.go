@@ -40,6 +40,9 @@ const (
 var ownFiles = []string{nginxDir + "/", fpmDir + "/", unitDir + "/", crontabDir + "/", kernelConf, "/etc/fail2ban/", rotationPath, renewalHook, "/etc/mysql/", cronScript, cronStarter, api.SiteBinDir + "/", apt.AutomaticConf}
 
 func fromTemplate(path string) bool {
+	if strings.HasPrefix(path, redisDir+"/") {
+		return strings.HasSuffix(path, ".conf") // the records are next to them
+	}
 	return slices.ContainsFunc(ownFiles, func(place string) bool {
 		return path == place || strings.HasSuffix(place, "/") && strings.HasPrefix(path, place)
 	})

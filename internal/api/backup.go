@@ -205,4 +205,7 @@ type SiteRecord struct {
 	Spec     SiteSpec
 	CronJobs []CronJob
 	SSHKeys  []SSHKey
+	// Redis has the instances, without their data. Without any it is left out: versions before 0.3
+	// refuse a record with a field that they do not know.
+	Redis []RedisInstance `json:",omitempty"`
 }

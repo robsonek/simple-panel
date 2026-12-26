@@ -579,7 +579,11 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		}
 	case "/usr/bin/apt-get": // indextargets
 		var hosts []string
-		for _, repo := range repositories {
+		repos, err := h.upstream()
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		for _, repo := range repos {
 			if !slices.Contains(h.lostRepos, repo.Name) {
 				hosts = append(hosts, "https://"+repo.Host()+"/")
 			}
