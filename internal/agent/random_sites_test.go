@@ -641,7 +641,7 @@ func (w *walk) pick() step {
 	case k == 22:
 		// The site has its PHP reloaded, at any moment.
 		s, user := w.s, ident.DeriveSiteUser(d).String()
-		return step{"site-reload", name, func() error {
+		return step{"simple-panel site reload", name, func() error {
 			if err := s.mayReload(user); err != nil {
 				return err
 			}

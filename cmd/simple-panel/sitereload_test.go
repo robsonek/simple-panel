@@ -170,21 +170,6 @@ func TestSiteReloadRefused(t *testing.T) {
 }
 
 func TestSiteReloadCommand(t *testing.T) {
-	run := func(uid int, args ...string) (code int, stdout, stderr string) {
-		var o, e bytes.Buffer
-		code = siteReloadCommand(context.Background(), uid, args, &o, &e)
-		return code, o.String(), e.String()
-	}
-	if code, _, stderr := run(0); code != 1 || !strings.Contains(stderr, "systemctl reload sp-fpm-USER.service") {
-		t.Errorf("as root: %d %q", code, stderr)
-	}
-	if code, _, stderr := run(1000, "x"); code != 2 || !strings.Contains(stderr, "usage: site-reload") {
-		t.Errorf("with an argument: %d %q", code, stderr)
-	}
-	if code, stdout, stderr := run(os.Getuid()); os.Getuid() != 0 && (code != 1 || stdout != "" || !strings.Contains(stderr, "is not the user of a site")) {
-		t.Errorf("as somebody else: %d %q %q", code, stdout, stderr)
-	}
-
 	server, _ := reloadServer(t, "active\nok\n")
 	var o, e bytes.Buffer
 	if code := server.report(t.Context(), &o, &e); code != 0 || o.String() != "PHP of this site has been reloaded.\n" || e.Len() > 0 {
@@ -201,7 +186,7 @@ func TestSiteReloadCommand(t *testing.T) {
 	}
 	server, _ = reloadServer(t, "inactive\n")
 	o.Reset()
-	if code := server.report(t.Context(), &o, &e); code != 1 || o.Len() > 0 || strings.Count(e.String(), "\n") != 1 || !strings.HasPrefix(e.String(), "site-reload: ") {
+	if code := server.report(t.Context(), &o, &e); code != 1 || o.Len() > 0 || strings.Count(e.String(), "\n") != 1 || !strings.HasPrefix(e.String(), "simple-panel site reload: ") {
 		t.Errorf("failure: %d %q %q", code, o.String(), e.String())
 	}
 }

@@ -961,7 +961,7 @@ func (s *server) changeProgram(w http.ResponseWriter, r *http.Request) error {
 }
 
 // prepareProgramRestart asks for a code only if the program does not run, or if another command starts than
-// runs. Otherwise it may finish its work first, and the site can do the same with site-reload.
+// runs. Otherwise it may finish its work first, and the site can do the same with "simple-panel site reload".
 func (s *server) prepareProgramRestart(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	all, row, ok, err := s.programAction(w, r)
 	if !ok || !row.CanRestart() || !row.needsCode(row.Program, all.site) {

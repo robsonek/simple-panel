@@ -1075,10 +1075,10 @@ func TestProgramsGetTheExtensionsOfPHP(t *testing.T) {
 	}
 }
 
-// site-reload restarts the programs of its site and of no other one.
+// simple-panel site reload restarts the programs of its site and of no other one.
 func TestSiteReloadRestartsPrograms(t *testing.T) {
 	spec := phpSite(t, "a.test")
-	_, service, _ := reloadFiles(spec)
+	_, service := reloadFiles(spec)
 	_, line, ok := strings.Cut(string(service.data), "try-restart ")
 	pattern, _, _ := strings.Cut(line, "\n")
 	if !ok || !strings.Contains(string(service.data), "\nExecStart=/usr/bin/systemctl --no-block --job-mode=ignore-dependencies try-restart "+pattern+"\n") {

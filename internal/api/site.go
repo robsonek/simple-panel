@@ -262,5 +262,5 @@ type PHPExtensionRef struct {
 	Extension ident.PHPExtension
 }
 
-// ReloadSocket is where the user of a site connects to have its PHP reloaded, see "site-reload".
+// ReloadSocket is where the user of a site connects to have its PHP reloaded, see "simple-panel site reload".
 func ReloadSocket(user string) string { return "/run/sp-reload-" + user + ".sock" }

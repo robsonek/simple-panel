@@ -35,7 +35,7 @@ func TestHelpIsNoError(t *testing.T) {
 	}
 }
 
-// Every command that somebody is told to run needs root.
+// Every command that somebody is told to run needs root, but for those of the user of a site, see ownUsage.
 func TestMessagesSaySudo(t *testing.T) {
 	without := regexp.MustCompile(`[Rr]un(ning)?:? (\\?")?simple-panel |[^e]: (simple-panel|fail2ban-client) [a-z]|until \\"simple-panel`)
 	for _, dir := range []string{".", "../../internal"} {

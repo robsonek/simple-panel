@@ -278,13 +278,10 @@ func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse) ([]file, 
 		return nil, err
 	}
 	files := []file{record}
-	if spec.PHP != nil {
-		reloadSocket, reloadService, command := reloadFiles(spec)
-		if runsPHP(spec) {
-			pool, service, socket := fpmFiles(spec, gid)
-			files = append(files, pool, sliceFile(spec.Domain, spec.User.String()), socket, service, reloadService, reloadSocket)
-		}
-		files = append(files, command)
+	if runsPHP(spec) {
+		pool, service, socket := fpmFiles(spec, gid)
+		reloadSocket, reloadService := reloadFiles(spec)
+		files = append(files, pool, sliceFile(spec.Domain, spec.User.String()), socket, service, reloadService, reloadSocket)
 	}
 	if auth := spec.Access.BasicAuth; auth != nil {
 		files = append(files, passwordFile(spec.Domain, *auth, webGID))
@@ -406,6 +403,9 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	}
 	if err := a.followCron(ctx, spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
+	}
+	if err := a.dropFormerCommand(ctx, spec.User.String()); err != nil {
+		return struct{}{}, rpc.Failed("cannot delete a command of an earlier version of the panel, apply the site again", err)
 	}
 	// After the php of the site, which they start with.
 	if err := a.followPrograms(ctx, spec, uid); err != nil {
@@ -933,6 +933,11 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 			changed = append(changed, f.path)
 		}
 	}
+	if _, byHand, err := a.formerCommand(spec.User.String()); err != nil {
+		return nil, err
+	} else if byHand {
+		changed = append(changed, formerCommandPath(spec.User.String()))
+	}
 	return changed, nil
 }
 
@@ -970,6 +975,11 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		if info, err := os.Lstat(a.at(dir)); err == nil && info.Mode()&fs.ModeSymlink != 0 {
 			drift = append(drift, LinkProblem(dir))
 		}
+	}
+	if there, err := a.exists(formerCommandPath(user)); err != nil {
+		return nil, err
+	} else if there {
+		drift = append(drift, formerCommandPath(user)+" is still there from an earlier version of the panel. The command is \"simple-panel site reload\" now")
 	}
 	files, err := siteFiles(spec, uid, groups[webUser], use)
 	if err != nil {
