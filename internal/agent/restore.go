@@ -46,6 +46,10 @@ const (
 
 	// keepRestoresEvery is how often the agent looks for a restore that was cut off.
 	keepRestoresEvery = 20 * time.Second
+
+	// keepFailures is how long the reason stays why a site has not come back. If it never does,
+	// nothing else would remove that.
+	keepFailures = 7 * 24 * time.Hour
 )
 
 // The phases of a restore.
@@ -1427,6 +1431,7 @@ func (a *Agent) recordRestore(domain ident.Domain, result siteRestoreState) {
 			if s.Restores == nil {
 				s.Restores = map[string]siteRestoreState{}
 			}
+			maps.DeleteFunc(s.Restores, func(_ string, r siteRestoreState) bool { return r.Gone && a.now().Sub(r.Ended) > keepFailures })
 			s.Restores[domain.String()] = result
 			return nil
 		})

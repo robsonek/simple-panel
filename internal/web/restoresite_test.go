@@ -194,13 +194,13 @@ func TestASiteThatThePanelDoesNotListIsBroughtBack(t *testing.T) {
 		t.Errorf("refused because of a backup of everything: %d %s", question.StatusCode, question.text())
 	}
 	// The agent was stopped, and the restore goes on without it.
-	p.change(func() { p.list.SiteRunning = true })
+	p.change(func() { p.list.Restoring = true })
 	page = p.get(missingPath)
 	wantText(t, "goes on", page, "The restore goes on by itself. This page shows when it has ended.")
 	if strings.Contains(page.text(), "you can restore it again") {
 		t.Errorf("says two things: %s", page.text())
 	}
-	p.change(func() { p.list.Running, p.list.SiteRunning = false, false })
+	p.change(func() { p.list.Running, p.list.Restoring = false, false })
 	p.change(func() { p.list.Snapshots[0].Time = time.Now().Add(time.Hour) })
 	if page := p.get(missingPath); strings.Contains(page.text(), "this job failed") {
 		t.Errorf("an old failure: %s", page.text())
@@ -238,8 +238,8 @@ func TestARestoreOfAMissingSiteIsRefused(t *testing.T) {
 		"an old page":                         {true, nil, []string{"version", "99"}, 409, "This site was changed meanwhile"},
 		"the panel lists it by now":           {true, nil, []string{"version", "0"}, 409, "This site was changed meanwhile"},
 		"the panel has forgotten it":          {false, nil, []string{"version", "3"}, 409, "This site was changed meanwhile"},
-		"something runs":                      {true, func(p *backupPanel) { p.list.SiteRunning = true }, nil, 409, "A restore of this site is running"},
-		"something runs, unlisted":            {false, func(p *backupPanel) { p.list.SiteRunning = true }, nil, 409, "A restore of this site is running"},
+		"something runs":                      {true, func(p *backupPanel) { p.list.Restoring = true }, nil, 409, "A restore of this site is running"},
+		"something runs, unlisted":            {false, func(p *backupPanel) { p.list.Restoring = true }, nil, 409, "A restore of this site is running"},
 		"the backups are not known":           {true, func(p *backupPanel) { p.listFails = true }, nil, 422, "could not"},
 		"the backups are not known, unlisted": {false, func(p *backupPanel) { p.listFails = true }, nil, 422, "The backups of the site could not be listed"},
 	} {
@@ -287,7 +287,7 @@ func TestTheNameOfADeletedSiteCanBelongToAnotherOne(t *testing.T) {
 	p.finish(store.JobSucceeded, "")
 	jobs := p.jobs()
 	res := p.panel.change(p.get(missingPath), missingPath)
-	if res.StatusCode != 409 || !strings.Contains(res.text(), "A.example already belongs to the site b.example. Nothing was restored.") || p.jobs() != jobs {
+	if res.StatusCode != 409 || !strings.Contains(res.text(), "a.example already belongs to the site b.example. Nothing was restored.") || p.jobs() != jobs {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 }
@@ -490,7 +490,7 @@ func TestNoSiteIsCreatedBehindARestore(t *testing.T) {
 			if err := p.Store.FinishJob(t.Context(), p.lastJob(t).ID, store.JobInterrupted, "", p.time); err != nil {
 				t.Fatal(err)
 			}
-			p.change(func() { p.list.SiteRunning = true })
+			p.change(func() { p.list.Restoring = true })
 		}
 		jobs, unused := p.jobs(), p.code()
 		late := early.form("/sites")
@@ -514,7 +514,7 @@ func TestNoSiteIsCreatedBehindARestore(t *testing.T) {
 			t.Errorf("%s: the code is used up: %v", step, err)
 		}
 	}
-	p.change(func() { p.list.SiteRunning = false })
+	p.change(func() { p.list.Restoring = false })
 	if res := p.confirm(p.createSite(fields...)); res.StatusCode != 303 {
 		t.Errorf("after it: %d %s", res.StatusCode, res.text())
 	}
@@ -616,7 +616,7 @@ func TestARestoreThatGoesOnIsNotDisturbed(t *testing.T) {
 		return map[string]response{"deletion": p.submit(path+"/delete", deletion), "new beginning": p.post(path+"/recreate", "version", p.version())}
 	}
 	questions := ask()
-	p.change(func() { p.list.SiteRunning = true })
+	p.change(func() { p.list.Restoring = true })
 	for what, res := range ask() {
 		if res.StatusCode != 409 || !strings.Contains(res.text(), "A restore of this site is running, so nothing was done.") {
 			t.Errorf("%s: %d %s", what, res.StatusCode, res.text())
@@ -635,7 +635,7 @@ func TestARestoreThatGoesOnIsNotDisturbed(t *testing.T) {
 	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
 		t.Errorf("the code is used up: %v", err)
 	}
-	p.change(func() { p.list.SiteRunning = false })
+	p.change(func() { p.list.Restoring = false })
 	for what, res := range ask() {
 		if !res.isQuestion() {
 			t.Errorf("%s after it: %d %s", what, res.StatusCode, res.text())
@@ -692,5 +692,126 @@ func TestAMissingSiteSaysWhyItHasNotComeBack(t *testing.T) {
 				t.Errorf("listed %v: the reason of an earlier one: %s", listed, page.text())
 			}
 		}
+	}
+}
+
+// The message of the job says that the page has the reason.
+func TestTheReasonIsShownIfTheJobHasAnotherOne(t *testing.T) {
+	const reason = "MariaDB does not run. Nothing of the site stays on this server"
+	for _, listed := range []bool{true, false} {
+		p := newBackupPanel(t)
+		path := missingPath
+		if listed {
+			path = sitePath(p.activeSite(missingName)) + "/backups"
+		}
+		p.lose()
+		p.confirm(p.panel.change(p.get(path), missingPath))
+		p.finish(store.JobFailed, "The agent was stopped, but the restore goes on.")
+		p.change(func() {
+			p.list.LastRestore = &api.BackupRestored{Began: p.time, Ended: p.time.Add(time.Minute), Error: reason}
+			p.list.Snapshots[0].Time = p.time.Add(-time.Hour)
+		})
+		wantText(t, fmt.Sprintf("listed %v", listed), p.get(path), "The agent was stopped", "Reason "+reason)
+	}
+
+	// The panel has restored it once, and root has tried the same since it was deleted again.
+	p := newBackupPanel(t)
+	p.lose()
+	p.confirm(p.panel.change(p.get(missingPath), missingPath))
+	p.finish(store.JobSucceeded, "")
+	p.change(func() {
+		p.list.LastRestore = &api.BackupRestored{Began: p.time, Ended: p.time.Add(time.Minute), Error: reason}
+		p.list.Snapshots[0].Time = p.time.Add(-time.Hour)
+	})
+	wantText(t, "by root", p.get(missingPath), "Reason "+reason)
+}
+
+// The question of a new beginning says that the cron jobs and SSH keys come back once somebody
+// applies them. The site has none of them on the server yet.
+func TestANewBeginningThatWasCutOffKeepsTheLists(t *testing.T) {
+	for _, status := range []store.JobStatus{store.JobInterrupted, store.JobFailed} {
+		p := newBackupPanel(t)
+		site := p.activeSite(missingName, "kind", "static")
+		schedule, err := ident.ParseCronExpr("0 4 * * *")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := p.Store.AddCronJob(t.Context(), site.ID, 0, api.CronJob{Schedule: schedule, Command: "from-the-panel"}, "x", p.session().UserID, p.time); err != nil {
+			t.Fatal(err)
+		}
+		p.finish(store.JobSucceeded, "")
+		path := sitePath(site)
+		p.lose()
+		p.confirm(p.post(path+"/recreate", "version", p.version()))
+		p.finish(status, "something is missing")
+
+		// The agent has finished it, with the settings of the panel.
+		p.comeBack(t)
+		p.change(func() { p.records = []api.SiteRecord{{Spec: site.Spec}} })
+		page := p.get(path + "/settings")
+		if text := page.text(); !strings.Contains(text, "Try again") || strings.Contains(text, "There are backups of a site with this name") {
+			t.Errorf("%s: how the job went is lost: %s", status, text)
+		}
+		res := p.panel.change(page, path+"/settings", "public_dir", "other")
+		if res.isQuestion() {
+			res = p.confirm(res)
+		}
+		if res.StatusCode != 303 {
+			t.Fatalf("%s: %d %s", status, res.StatusCode, res.text())
+		}
+		var req api.SiteApply
+		if err := json.Unmarshal(p.lastJob(t).Payload, &req); err != nil || req.New || !req.Existing || req.PublicDir.String() != "other" {
+			t.Errorf("%s: the agent would refuse %+v, %v", status, req, err)
+		}
+		wantText(t, string(status), p.get(path+"/cron"), "from-the-panel")
+	}
+}
+
+// A backup of all sites can take hours, and changes nothing for a site that is not there.
+func TestTheTabOfAMissingSiteWaitsOnlyForItsRestore(t *testing.T) {
+	p := newBackupPanel(t)
+	path := sitePath(p.activeSite(missingName)) + "/backups"
+	refreshes := func(when string, want bool) {
+		t.Helper()
+		res := p.get(path+"/wait", "HX-Request", "true")
+		if got := res.Header.Get("HX-Refresh") == "true"; got != want || !want && res.StatusCode != 204 {
+			t.Errorf("%s: loads again %v, %d", when, got, res.StatusCode)
+		}
+		if waits := strings.Contains(p.get(path).body, path+"/wait"); waits == want {
+			t.Errorf("%s: the page waits %v", when, waits)
+		}
+	}
+	p.change(func() { p.list.Running = true })
+	refreshes("a site that is there", false)
+	p.lose()
+	refreshes("a missing one, during a backup of everything", true)
+	p.change(func() { p.list.Restoring = true })
+	refreshes("its restore", false)
+}
+
+// "Try again" would be refused each time.
+func TestARefusedCreationNamesTheSiteInTheWay(t *testing.T) {
+	p := newBackupPanel(t)
+	p.lose()
+	p.createSite("domain", "b.example", "kind", "static", "aliases", "old.example")
+	p.finish(store.JobSucceeded, "")
+	p.confirm(p.createSite("domain", missingName, "kind", "static"))
+	id := p.lastJob(t).ID
+	p.comeBack(t) // by root, with the name old.example
+	p.finish(store.JobFailed, "a.example is on this server already")
+	sites, err := p.Store.Sites(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := sitePath(sites[slices.IndexFunc(sites, func(s store.Site) bool { return s.Job.ID == id })])
+	const why = "The reason: old.example already belongs to the site b.example."
+	wantText(t, "server", p.get(path+"/server"), "The server has this site already, with other settings", why)
+	wantText(t, "settings", p.get(path+"/settings"), why)
+	if page := p.get(path); strings.Contains(page.text(), "Try again") {
+		t.Errorf("offers what the agent refuses: %s", page.text())
+	}
+	jobs := p.jobs()
+	if res := p.post(path+"/apply", "version", fmt.Sprint(id)); res.StatusCode != 409 || p.jobs() != jobs {
+		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 }

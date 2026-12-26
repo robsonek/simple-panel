@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -827,35 +828,71 @@ func TestADeletionDoesNotDeleteWhatHasComeSince(t *testing.T) {
 	})
 }
 
-// The backup of everything says nothing about a site that is not there.
-func TestWhatRunsForASite(t *testing.T) {
+// Whoever waits for a site to come back does not wait for backups: that of everything has nothing to do
+// with it, and its own one begins once it is back.
+func TestWhetherASiteIsBeingRestored(t *testing.T) {
 	s, _, _ := backupServer(t)
-	look := func(name, site string, running, own bool) {
+	look := func(name, site string, running, restoring bool) {
 		t.Helper()
-		if list := s.backups(t, site); list.Running != running || list.SiteRunning != own {
-			t.Errorf("%s: running %v, for %s %v", name, list.Running, site, list.SiteRunning)
+		if list := s.backups(t, site); list.Running != running || list.Restoring != restoring {
+			t.Errorf("%s: %s: running %v, restoring %v", name, site, list.Running, list.Restoring)
 		}
 	}
 	look("nothing", "a.test", false, false)
 	s.shown[backupService] = "ActiveState=active\n"
-	look("everything", "a.test", true, false)
-	look("everything", "gone.test", true, false)
+	look("a backup of everything", "a.test", true, false)
+	look("a backup of everything", "gone.test", true, false)
 	delete(s.shown, backupService)
-	for _, what := range []string{"backup", "last-backup", "restore"} {
-		unit := backupUnit(what, domain(t, "gone.test"))
-		s.shown[unit] = "ActiveState=active\n"
-		look(what, "gone.test", true, true)
-		look(what, "a.test", false, false)
-		delete(s.shown, unit)
+	for _, site := range []string{"a.test", "gone.test"} {
+		for _, what := range []string{"backup", "last-backup", "restore"} {
+			unit := backupUnit(what, domain(t, site))
+			s.shown[unit] = "ActiveState=active\n"
+			look(what, site, true, what == "restore")
+			delete(s.shown, unit)
+		}
 	}
-	// Root restores one, which has no unit.
-	release, err := s.acquire(t.Context(), siteLock(domain(t, "gone.test")))
-	if err != nil {
+	// The command of root has no service, and a backup has the same lock.
+	for site, want := range map[string]bool{"gone.test": true, "a.test": false} {
+		release, err := s.acquire(t.Context(), siteLock(domain(t, site)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		look("the lock", site, false, want)
+		release()
+		look("without the lock", site, false, false)
+	}
+	// It has created the account already.
+	if err := os.MkdirAll(s.at(journalDir(domain(t, "a.test"))), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	look("the command of root", "gone.test", false, true)
-	release()
-	look("after it", "gone.test", false, false)
+	if err := s.saveJournal(&restoreJournal{Site: domain(t, "a.test"), Phase: phasePreparing, Created: true}); err != nil {
+		t.Fatal(err)
+	}
+	look("half of it is there", "a.test", false, true)
+}
+
+// A site that never comes back would keep its entry for ever, and a panel that somebody has taken
+// over can ask for any number of them.
+func TestOldFailuresAreForgotten(t *testing.T) {
+	s, _, _ := backupServer(t)
+	clock := s.now()
+	s.now = func() time.Time { return clock }
+	fail := func(name string) {
+		t.Helper()
+		if err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, name), OnlyMissing: true}, quiet); err == nil {
+			t.Fatal("no error")
+		}
+	}
+	s.recordRestore(domain(t, "a.test"), siteRestoreState{Began: clock, Ended: clock, Error: "no"}) // a site that is there
+	fail("one.test")
+	clock = clock.Add(keepFailures)
+	fail("two.test")
+	clock = clock.Add(time.Second)
+	fail("three.test")
+	state, err := s.loadBackupState()
+	if got := slices.Sorted(maps.Keys(state.Restores)); err != nil || !slices.Equal(got, []string{"a.test", "three.test", "two.test"}) {
+		t.Errorf("kept %q, %v", got, err)
+	}
 }
 
 // If the panel was restarted meanwhile, no job has the reason.

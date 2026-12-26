@@ -378,3 +378,25 @@ func TestReplaceSiteThatWasNotCreated(t *testing.T) {
 		t.Errorf("a takeover that somebody has confirmed: %v", err)
 	}
 }
+
+func TestSiteIsCreated(t *testing.T) {
+	s := openTemp(t)
+	site := createSite(t, s, "a.example")
+	if err := s.SiteIsCreated(t.Context(), site.ID, site.Version()); !errors.Is(err, ErrSiteBusy) {
+		t.Errorf("while it waits: %v", err)
+	}
+	finish(t, s, JobInterrupted)
+	if err := s.SiteIsCreated(t.Context(), site.ID, site.Version()+1); !errors.Is(err, ErrSiteChanged) {
+		t.Errorf("another version: %v", err)
+	}
+	if err := s.SiteIsCreated(t.Context(), site.ID, site.Version()); err != nil {
+		t.Fatal(err)
+	}
+	now, err := s.SiteByID(t.Context(), site.ID)
+	if err != nil || now.New() || now.Creating() || now.Status() != SiteAttention || now.Version() != site.Version() || now.Spec.Fingerprint() != site.Spec.Fingerprint() {
+		t.Errorf("site = %+v, %v", now, err)
+	}
+	if err := s.SiteIsCreated(t.Context(), site.ID, site.Version()); !errors.Is(err, ErrSiteChanged) {
+		t.Errorf("a site that is there: %v", err)
+	}
+}

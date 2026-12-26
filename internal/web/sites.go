@@ -73,6 +73,8 @@ type siteView struct {
 	// created.
 	Earlier string
 
+	NotTaken string // see notTaken
+
 	Notice string // about the request, for the top of the page
 	Tab    any    // for the tab
 }
@@ -105,6 +107,7 @@ func (s *server) renderSitePage(w http.ResponseWriter, r *http.Request, status i
 			view.Earlier = fmt.Sprintf("There are backups of a site with this name, the last one from %s. To try again creates an empty one, whose backups take their place day by day.", backupTime(last))
 		}
 	}
+	view.NotTaken = notTaken(r.Context(), site)
 	if r.Method == http.MethodGet { // to load the answer to a POST again would repeat that
 		view.Wait = waitURL(site)
 	}
@@ -600,6 +603,8 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 			view.Text += fmt.Sprintf(" There are backups of it, the last one from %s. One of them brings it back with its files, databases, settings, cron jobs and SSH keys.", backupTime(last))
 			view.Missing.Backups = true
 		}
+	case notTaken(r.Context(), site) != "":
+		view = serverState{Label: "Not taken over", Class: "status-orange", Text: notTaken(r.Context(), site)}
 	case awaitsSettings(site):
 		view = serverState{Label: "Restored", Class: "status-orange", Text: withoutSettings(r.Context(), site.Spec.Domain)}
 	case len(state.Drift) > 0:
@@ -711,6 +716,9 @@ func (s *server) lockReason(ctx context.Context, site store.Site) string {
 	if troubles, err := s.siteTroubles(ctx, site); err == nil && troubles[site.ID] != nil && troubles[site.ID].Missing {
 		// The agent looks again before it applies anything, see api.SiteApply.
 		return "The server does not have this site any more, so nothing about it can be changed. Its overview says how to have it back. You can also delete it here as well, or create it anew and empty."
+	}
+	if reason := notTaken(ctx, site); reason != "" {
+		return reason
 	}
 	if awaitsSettings(site) {
 		return withoutSettings(ctx, site.Spec.Domain)

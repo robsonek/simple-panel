@@ -857,7 +857,7 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	if req.Site == nil {
 		return list, nil
 	}
-	list.SiteRunning = a.siteRuns(*req.Site, shown, here)
+	list.Restoring = a.restores(*req.Site, shown[backupUnit("restore", *req.Site)], here[req.Site.String()])
 	if last, ok := state.Restores[req.Site.String()]; ok && last.Gone != here[req.Site.String()] {
 		list.LastRestore = &api.BackupRestored{Began: last.Began, Ended: last.Ended, Error: last.Error}
 		if last.Ended.IsZero() && !list.Running {
@@ -871,17 +871,16 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	return list, nil
 }
 
-// siteRuns reports whether something of just this site runs. shown is what showUnits has returned.
-func (a *Agent) siteRuns(site ident.Domain, shown map[string]map[string]string, here map[string]bool) bool {
-	for _, what := range []string{"backup", "last-backup", "restore"} {
-		if jobRuns(shown[backupUnit(what, site)]) {
-			return true
-		}
+// restores reports whether a site is being restored. unit is what showUnits says about the service in
+// which the panel has that done, and here whether the server has the site.
+func (a *Agent) restores(site ident.Domain, unit map[string]string, here bool) bool {
+	if jobRuns(unit) || a.halfRestored(site) {
+		return true
 	}
-	if here[site.String()] {
-		return false // that of everything has the lock as well
+	if here {
+		return false // its backups have the lock as well
 	}
-	held, err := a.isHeld(siteLock(site)) // by a restore of root, which has no unit
+	held, err := a.isHeld(siteLock(site)) // by the command of root, which has no service
 	if err != nil {
 		slog.Warn("cannot tell whether a site is being restored", "site", site.String(), "error", err)
 	}

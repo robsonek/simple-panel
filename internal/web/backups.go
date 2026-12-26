@@ -229,12 +229,23 @@ func (s *server) waitForSiteBackups(w http.ResponseWriter, r *http.Request) erro
 }
 
 func (s *server) waitForBackup(w http.ResponseWriter, r *http.Request, site *store.Site) error {
-	if list, err := s.backupList(r.Context(), site); err != nil || list.Running {
+	list, err := s.backupList(r.Context(), site)
+	runs := list.Running
+	if err == nil && site != nil {
+		runs = runsFor(list, list.Ready && s.absent(r.Context(), site.Spec.Domain))
+	}
+	if err != nil || runs {
 		w.WriteHeader(http.StatusNoContent)
 		return nil //nolint:nilerr // the page asks again
 	}
 	w.Header().Set("HX-Refresh", "true")
 	return nil
+}
+
+// runsFor reports whether something runs whose end changes the tab of a site. missing is whether the
+// server lacks the site: then no backup has to do with it, also not that of everything.
+func runsFor(list api.BackupList, missing bool) bool {
+	return list.Restoring || list.Running && !missing
 }
 
 // siteBackup is a backup of a site in a list.
@@ -330,8 +341,8 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 	switch {
 	case err == nil && list.Ready && s.absent(r.Context(), site.Spec.Domain):
 		tab.Missing, tab.Locked = restoreOf(site.Spec.Domain, &site, list, chosen, problem), ""
-		if site.Restored() && site.Status() == store.SiteAttention && site.Job.Status != store.JobInterrupted {
-			tab.Missing.Last = nil // the top of the page has it
+		if site.Status() == store.SiteAttention {
+			tab.Missing.leaveOut(site.Job)
 		}
 	case tab.Locked != "":
 		tab.Blocked = tab.Locked
@@ -340,8 +351,7 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 	case list.Running:
 		tab.Blocked = "A backup or a restore is running."
 	}
-	// The backup of everything has nothing to do with a site that is not there.
-	tab.Runs = list.SiteRunning || list.Running && tab.Missing == nil
+	tab.Runs = runsFor(list, tab.Missing != nil)
 	for i, snap := range list.Snapshots {
 		b := describeBackup(snap)
 		tab.Choices = append(tab.Choices, option{b.Value(), b.label(), b.Value() == chosen || chosen == "" && i == 0})
@@ -574,7 +584,8 @@ func (s *server) takeOverSites(r *http.Request) error {
 			title := "Take over the settings of " + domain + " from its backup"
 			if !site.Restored() {
 				if record.Spec.Fingerprint() == site.Spec.Fingerprint() {
-					continue // it was created here, and its job says what is missing
+					errs = append(errs, s.Store.SiteIsCreated(ctx, site.ID, site.Version()))
+					continue
 				}
 				title = "Take over the settings of " + domain + ", which was on the server already"
 			}

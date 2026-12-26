@@ -34,7 +34,15 @@ type missingRestore struct {
 	Blocked string   // why the form cannot be used at present
 	Error   string   // about the choice
 
-	Last *lastRestore // that has failed, unless its job says why
+	Last *lastRestore // that has failed, see leaveOut
+}
+
+// leaveOut drops the reason of the last restore if this job, which the page shows, has it already.
+// The message of a job can be another one: that the agent was stopped, and the restore goes on.
+func (m *missingRestore) leaveOut(shown store.Job) {
+	if m.Last != nil && strings.Contains(shown.Message, m.Last.Error) {
+		m.Last = nil
+	}
 }
 
 // Path is where the form leads.
@@ -66,7 +74,7 @@ func restoreOf(domain ident.Domain, site *store.Site, list api.BackupList, chose
 			m.Blocked = "A job of this site has not ended yet."
 		}
 	}
-	if list.SiteRunning {
+	if list.Restoring {
 		m.Blocked = "A restore of this site is running. This page shows when it has ended."
 	}
 	if !some {
@@ -141,7 +149,7 @@ func (s *server) renderRestorePage(w http.ResponseWriter, r *http.Request, statu
 		view.Unknown = agentProblem(err) + " The backups of the site could not be listed."
 	case checkErr != nil || check.Sites == nil:
 		view.Unknown = "It is not known right now whether the server has this site. Load this page again in a moment."
-	case !s.absent(r.Context(), domain) && !list.SiteRunning:
+	case !s.absent(r.Context(), domain) && !list.Restoring:
 		view.Present = true
 	default:
 		view.Restore = restoreOf(domain, nil, list, r.PostForm.Get("backup"), problem)
@@ -154,10 +162,10 @@ func (s *server) renderRestorePage(w http.ResponseWriter, r *http.Request, statu
 	} else if job != nil && job.Status != store.JobSucceeded && (len(list.Snapshots) == 0 || job.CreatedAt.After(list.Snapshots[0].Time)) {
 		view.Job = job // since the last backup, so there was no other site with this name in between
 	}
-	if view.Restore != nil && job != nil && job.Status != store.JobInterrupted {
-		view.Restore.Last = nil
+	if view.Restore != nil && view.Job != nil {
+		view.Restore.leaveOut(*view.Job)
 	}
-	view.Waits = view.Waits || list.SiteRunning
+	view.Waits = view.Waits || list.Restoring
 	view.Recent, view.Older = describeBackups(list.Snapshots)
 	return s.render(w, r, status, "backups_restore", "Restore "+domain.String(), view)
 }
@@ -185,7 +193,7 @@ func (s *server) waitForRestore(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if list, err := s.backupsOf(r.Context(), domain); err != nil || list.SiteRunning || job != nil && working(*job) {
+	if list, err := s.backupsOf(r.Context(), domain); err != nil || list.Restoring || job != nil && working(*job) {
 		w.WriteHeader(http.StatusNoContent)
 		return nil //nolint:nilerr // the page asks again
 	}
@@ -242,7 +250,7 @@ func (s *server) wantedRestore(w http.ResponseWriter, r *http.Request) (want sit
 	if err != nil {
 		return refuse(http.StatusUnprocessableEntity, "", agentProblem(err)+" Nothing was restored.")
 	}
-	if list.SiteRunning {
+	if list.Restoring {
 		return refuse(http.StatusConflict, "A restore of this site is running, so nothing was done. Send the form again once it has ended.", "")
 	}
 	want.Place, want.Snapshot, _ = strings.Cut(r.PostForm.Get("backup"), " ")
@@ -255,7 +263,7 @@ func (s *server) wantedRestore(w http.ResponseWriter, r *http.Request) (want sit
 		// Its other names are only in the backup. The agent looks at them before it changes anything.
 		var taken *store.ErrDomainTaken
 		if err := s.Store.CheckNames(ctx, 0, api.SiteSpec{Domain: domain}); errors.As(err, &taken) {
-			return refuse(http.StatusConflict, "", sentence(taken)+" Nothing was restored.")
+			return refuse(http.StatusConflict, "", taken.Error()+". Nothing was restored.")
 		} else if err != nil {
 			return want, false, err
 		}
@@ -311,8 +319,10 @@ func (s *server) restoreUnlisted(w http.ResponseWriter, r *http.Request, want si
 	id, err := s.Store.RestoreUnlisted(r.Context(), want.SiteRestore, title, session.UserID, time.Now())
 	var taken *store.ErrDomainTaken
 	switch {
+	case errors.As(err, &taken) && taken.Restoring:
+		return s.renderRestorePage(w, r, http.StatusConflict, want.Site, restoreGoesOnNotice, "")
 	case errors.As(err, &taken):
-		return s.renderRestorePage(w, r, http.StatusConflict, want.Site, "", sentence(taken)+" Nothing was restored.")
+		return s.renderRestorePage(w, r, http.StatusConflict, want.Site, "", taken.Error()+". Nothing was restored.")
 	case err != nil:
 		s.audit(r, session.Login, api.OpSiteRestore, title, "not queued")
 		return err
@@ -332,7 +342,7 @@ func (s *server) restoreGoesOn(ctx context.Context, domain ident.Domain) bool {
 		return false
 	}
 	list, err := s.backupsOf(ctx, domain)
-	return err == nil && list.SiteRunning
+	return err == nil && list.Restoring
 }
 
 // notCreated reports whether the creation of a site has not succeeded that the server must not have
@@ -349,9 +359,28 @@ func awaitsSettings(site store.Site) bool {
 // whose settings here are still those from before.
 func withoutSettings(ctx context.Context, domain ident.Domain) string {
 	const first = "This site was restored, but the panel does not have its settings from the backup yet. Until then, nothing about it can be changed here. "
-	var taken *store.ErrDomainTaken
-	if v, ok := ctx.Value(visitKey{}).(*visit); ok && errors.As(v.notTakenOver[domain], &taken) {
-		return first + "The reason: " + taken.Error() + ". Take the name away from that site or delete it, and load this page again."
+	if reason := nameInTheWay(ctx, domain); reason != "" {
+		return first + reason
 	}
 	return first + "The restore may still be running. Load this page again in a moment."
+}
+
+// notTaken says why the panel shows settings for a site that was to be created which are not those
+// of the server, or returns "". Nothing can be applied then: the agent refuses it.
+func notTaken(ctx context.Context, site store.Site) string {
+	reason := nameInTheWay(ctx, site.Spec.Domain)
+	if !notCreated(site) || reason == "" {
+		return ""
+	}
+	return "The server has this site already, with other settings, for example because somebody has restored it there. The panel cannot show or change those yet. " + reason
+}
+
+// nameInTheWay says which name has kept importSites from taking over the settings of a site, and
+// what to do, or returns "".
+func nameInTheWay(ctx context.Context, domain ident.Domain) string {
+	var taken *store.ErrDomainTaken
+	if v, ok := ctx.Value(visitKey{}).(*visit); !ok || !errors.As(v.notTakenOver[domain], &taken) {
+		return ""
+	}
+	return "The reason: " + taken.Error() + ". Take the name away from that site or delete it, and load this page again."
 }

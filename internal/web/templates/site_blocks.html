@@ -134,7 +134,7 @@
     <a class="btn" href="/sites/{{.ID}}/settings#delete">Delete again</a>
     {{- else if .Restored -}}
     {{if and .Missing (ne .Page "sites_backups")}}<a class="btn" href="/sites/{{.ID}}/backups">Restore it again</a>{{end}}
-    {{- else if not .Missing -}}
+    {{- else if not (or .Missing .NotTaken) -}}
     <form method="post" action="/sites/{{.ID}}/apply">{{template "site-version" .}}<button class="btn">Try again</button></form>
     {{- end}}
     {{if and .Earlier (ne .Page "sites_backups")}}<a class="btn" href="/sites/{{.ID}}/backups">Restore the earlier site</a>{{end}}

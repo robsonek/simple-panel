@@ -116,6 +116,33 @@ func (s *Store) ReplaceSite(ctx context.Context, id, version int64, record api.S
 	return site, nil
 }
 
+// SiteIsCreated notes that the server has a site, with the settings that the panel has for it, whose
+// creation did not come to a known end. From then on, its changes are those of a site that is there.
+// How the job went stays, and so do the cron jobs and SSH keys here, which the server may not have
+// yet. For version and the errors see ReplaceSite.
+func (s *Store) SiteIsCreated(ctx context.Context, id, version int64) error {
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		site, err := idleSite(ctx, tx, id, version)
+		if err != nil {
+			return err
+		}
+		if !site.New() {
+			return ErrSiteChanged
+		}
+		// The job is where a site has its request from, see Site.Creating.
+		payload, err := json.Marshal(api.SiteApply{SiteSpec: site.Spec, Existing: true})
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE jobs SET payload = ? WHERE id = ?", string(payload), site.Job.ID)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("note that site %d is there: %w", id, err)
+	}
+	return nil
+}
+
 // insertDone adds a job that counts as done, because the server has this spec already. It
 // returns the spec as it is stored, and the ID of the job.
 func insertDone(ctx context.Context, tx *sql.Tx, spec api.SiteSpec, title string, now time.Time) (stored string, job int64, err error) {
