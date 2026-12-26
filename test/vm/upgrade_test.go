@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -138,6 +139,15 @@ func TestUpgradeFrom013(t *testing.T) {
 		t.Fatal("the release has a line for the reports of PHP, so this test proves nothing about it")
 	}
 	table := string(readOptional("/etc/cron.d/sp-" + shop.User.String()))
+	// The release has compressed a log of PHP.
+	shopLog := "/var/log/simple-panel/sites/shop.test/php.log"
+	for _, line := range []string{"the first day", "the second day", "the third day"} {
+		asSite(t, shop, "echo '"+line+"' >>"+shopLog)
+		rotate(t)
+	}
+	if !exists(shopLog + ".3.gz")() {
+		t.Fatal("the release has not compressed the log of PHP, so this test proves nothing about it")
+	}
 
 	for _, spec := range []api.SiteSpec{shop, blog} {
 		within(t, 2*time.Minute, "cron runs for "+spec.Domain.String()+" before the upgrade", func() bool { return len(ticksOf(t, spec)) > 0 })
@@ -183,6 +193,8 @@ func TestUpgradeFrom013(t *testing.T) {
 	for name, w := range visitors {
 		checkUpgradeFailures(t, name, w.ends(t, name))
 	}
+
+	checkUpgradedLogs(t, shop, shopLog)
 
 	// What is new is there, and works.
 	for _, spec := range []api.SiteSpec{shop, blog, static} {
@@ -251,6 +263,25 @@ func TestUpgradeFrom013(t *testing.T) {
 	checkAfterOldBackup(t, shop, map[int64]bool{jobs.ticks: false, jobs.long: false})
 	if failed := output(t, "/usr/bin/systemctl", "list-units", "--state=failed", "--plain", "--no-legend"); failed != "" {
 		t.Errorf("failed units:\n%s", failed)
+	}
+}
+
+// checkUpgradedLogs makes sure that root does not read the log of PHP any more, and that nothing of it was lost.
+func checkUpgradedLogs(t *testing.T, spec api.SiteSpec, path string) {
+	t.Helper()
+	if conf := string(readOptional("/etc/logrotate.d/simple-panel")); !strings.Contains(conf, "\tnocompress\n") {
+		t.Errorf("the rotation is still that of the release:\n%s", conf)
+	}
+	asSite(t, spec, "echo 'after the upgrade' >>"+path)
+	rotate(t)
+	log := everything(t, path)
+	for _, line := range []string{"the first day", "the second day", "the third day", "after the upgrade"} {
+		if strings.Count(log, line) != 1 {
+			t.Errorf("%q is %d times in the logs of PHP", line, strings.Count(log, line))
+		}
+	}
+	if files, err := filepath.Glob(path + ".*"); err != nil || len(files) != 4 || !exists(path+".3.gz")() || !exists(path+".2")() {
+		t.Errorf("%q, %v", files, err)
 	}
 }
 
