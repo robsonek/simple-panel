@@ -491,11 +491,17 @@ func (a *Agent) renewSite(ctx context.Context, domain ident.Domain) error {
 		if err := a.ensureSSHLimits(ctx, uid); err != nil {
 			return err
 		}
-		if err := a.followRedis(ctx, spec, uid); err != nil {
-			return err
+		// The rest of the site does not wait for that. But the marker stays, so it is tried again: by the
+		// files alone nobody would know that an instance has not read them.
+		trouble := a.renewRedis(ctx, spec, uid)
+		if _, ok := errors.AsType[redisTrouble](trouble); trouble != nil && !ok {
+			return trouble
 		}
 		if err := a.followCron(ctx, spec, uid); err != nil {
 			return err
+		}
+		if trouble != nil {
+			return trouble
 		}
 		slog.Info("a site has the files of this version now", "site", domain.String())
 		return nil

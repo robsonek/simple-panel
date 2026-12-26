@@ -659,7 +659,9 @@ func (a *Agent) settleRedis(ctx, own context.Context, spec api.SiteSpec, uid int
 			return err // it reads its files when it starts
 		}
 		if !his && !fresh && (cut || keepsLog(present) != instance.Refuse) {
-			if err := a.dropOtherWay(ctx, spec.User, uid, instance); err != nil {
+			if err := a.dropOtherWay(ctx, spec.User, uid, instance); ctx.Err() != nil {
+				return ctx.Err()
+			} else if err != nil {
 				return redisTrouble{rpc.Failed(fmt.Sprintf("Redis %s has its new settings, but still does some of what it did before. Save it again to try once more: %v", name, err), err)}
 			}
 		}
@@ -690,17 +692,22 @@ func (a *Agent) recordRedis(user string, record redisRecord) error {
 // followRedis brings the instances of a site in line with its spec, after that was applied. Trouble with
 // one is no reason to go without the rest of the site.
 func (a *Agent) followRedis(ctx context.Context, spec api.SiteSpec, uid int) error {
-	instances, gone, err := a.loadRedis(spec.User.String())
-	if err != nil {
-		return err
-	}
-	err = a.syncRedis(ctx, ctx, spec, uid, instances, gone, nil)
+	err := a.renewRedis(ctx, spec, uid)
 	if trouble, ok := errors.AsType[redisTrouble](err); ok {
 		slog.Error("the Redis of a site is not as it should be", "site", spec.Domain.String(), "error", err)
 		tell(ctx, "Warning: "+trouble.reported.Message)
 		return nil
 	}
 	return err
+}
+
+// renewRedis is followRedis for a caller who tries it again if there is redisTrouble.
+func (a *Agent) renewRedis(ctx context.Context, spec api.SiteSpec, uid int) error {
+	instances, gone, err := a.loadRedis(spec.User.String())
+	if err != nil {
+		return err
+	}
+	return a.syncRedis(ctx, ctx, spec, uid, instances, gone, nil)
 }
 
 // removeRedis deletes instances with all of their data. It is not an error if there is nothing of them.

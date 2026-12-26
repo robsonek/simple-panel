@@ -908,6 +908,18 @@ func TestRedisFilesOfAnEarlierVersion(t *testing.T) {
 	s.outdate(redisUnitPath(user, second))
 	renew("a unit", [2]int{2, 2})
 
+	// If it does not restart, that is tried again, although its files are right by then.
+	s.outdate(redisUnitPath(user, second))
+	s.fail["restart "+redisUnit(user, second)] = "no"
+	if err := s.renewSite(gently(t.Context()), spec.Domain); err == nil {
+		t.Error("an instance does not restart, and nobody says so")
+	}
+	delete(s.fail, "restart "+redisUnit(user, second))
+	renew("once more", [2]int{2, 3})
+	if state := s.status(spec); len(state.Drift) > 0 {
+		t.Errorf("drift %q", state.Drift)
+	}
+
 	// What somebody has changed by hand stays, until somebody saves the instance again.
 	mine := s.read(redisConfPath(user, main)) + "maxclients 11\n"
 	s.write(redisConfPath(user, main), mine)
