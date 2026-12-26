@@ -217,10 +217,17 @@ sudo flock /run/simple-panel-backup-local.lock env RESTIC_PASSWORD_FILE=/etc/sim
 
 `flock` keeps the backups of the panel away meanwhile. Always use it when you change something in this directory.
 
-For the remote place, open a shell of root with `sudo -i` and set the variables that are in [Reading a backup without the panel](recovery.md#reading-a-backup-without-the-panel). The key is in `/etc/simple-panel/backup/remote.key`. Then run this with the address of your place:
+For the remote place, open a shell of root with `sudo -i`, and take the address that the page **Backups** shows. On S3, set the keys first, and `AWS_DEFAULT_REGION` as well if you have given a region to the setup:
 
 ```sh
-flock /run/simple-panel-backup-remote.lock restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY forget --host old.example.com --unsafe-allow-remove-all --prune
+export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...
+flock /run/simple-panel-backup-remote.lock env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/remote.key restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY forget --host old.example.com --unsafe-allow-remove-all --prune
+```
+
+Over SFTP, restic has to log in as the panel does, with its key and its list of known servers:
+
+```sh
+flock /run/simple-panel-backup-remote.lock env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/remote.key restic -r sftp://USER@HOST:22/DIRECTORY -o sftp.args="-F none -i /etc/simple-panel/backup/sftp_key -o IdentitiesOnly=yes -o UserKnownHostsFile=/etc/simple-panel/backup/sftp_known_hosts" forget --host old.example.com --unsafe-allow-remove-all --prune
 ```
 
 This needs a login that may delete there. If your storage keeps deleted objects, for example because of object lock, they are only gone once their time is over. The panel goes on listing the backups until the next backup of all sites.
