@@ -1011,10 +1011,22 @@ func TestAPauseIsWhatTheSiteSays(t *testing.T) {
 			t.Errorf("%s: %q, want %q", name, got, tt.want)
 		}
 	}
+	reads := 0
 	for _, c := range s.Calls() {
-		if c.Path == panelProgram && (c.As == nil || c.As.UID < minUID) {
+		if c.Path != panelProgram {
+			continue
+		}
+		if c.As == nil || c.As.UID < minUID {
 			t.Errorf("a pause is read as %v", c.As)
 		}
+		// The number is the most that is read of each file, however large the site has made it.
+		if len(c.Args) < 5 || c.Args[1] != "read-tails" || c.Args[4] != "64" {
+			t.Errorf("a pause is read with %q", c.Args)
+		}
+		reads++
+	}
+	if reads == 0 {
+		t.Error("nobody has read a pause")
 	}
 	// What systemd knows counts more.
 	s.pausedProgram(spec, "queue", "paused", since)
