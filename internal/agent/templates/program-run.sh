@@ -9,6 +9,12 @@
 #
 # It needs nothing of the panel, so programs go on after that was removed, and an update of the panel
 # has no reason to restart them.
+
+# First of all: the kernel does not deliver a signal to the first process of a namespace that has not
+# asked for it, and a restart can come right after the start. program-end.sh waits for this.
+child='' asked='' again='' code=''
+trap 'asked=1 again=1; [ -z "$child" ] || kill -TERM "$child" 2>/dev/null' TERM
+
 user=$(id -un) || exit 1
 command=$(cat "/etc/simple-panel/programs/$user/$1.command") || exit 1
 log=$2
@@ -34,8 +40,7 @@ if [ "$log" != /dev/null ]; then
 	done >/dev/null 2>&1 &
 fi
 
-child='' asked='' again='' code=''
-trap 'asked=1 again=1; [ -z "$child" ] || kill -TERM "$child" 2>/dev/null' TERM
+[ -z "$asked" ] || exit 0
 # A shell has what it starts in the background ignore two signals, which would be passed on.
 /usr/bin/env -i --default-signal=INT,QUIT HOME="$HOME" USER="$user" LANG=C.UTF-8 \
 	PATH="/etc/simple-panel/bin/$user:/usr/local/bin:/usr/bin:/bin" \

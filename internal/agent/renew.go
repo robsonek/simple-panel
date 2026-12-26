@@ -556,6 +556,14 @@ func (a *Agent) staleSite(ctx context.Context, domain ident.Domain) (due bool, e
 	if err != nil || len(gone) > 0 {
 		return err == nil, err
 	}
+	if kind, err := a.unfinished(sitePrograms(spec.User.String())); err != nil {
+		return false, err
+	} else if kind != "" {
+		// Whoever has stopped them may still be at it.
+		if held, err := a.isHeld(siteLock(domain)); err != nil || !held {
+			return err == nil, err
+		}
+	}
 	for _, program := range programs {
 		if kind, err := a.unfinished(programMarker(spec.User.String(), program.Name.String())); err != nil || kind != "" {
 			return err == nil, err

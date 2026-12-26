@@ -14,7 +14,7 @@ import (
 const (
 	// OpProgramsApply takes a ProgramsApply with all programs of a site that the panel knows, and
 	// removes those that it names. A program starts again if its command has changed. Those of a
-	// disabled site are kept, but do not run.
+	// disabled site are kept, but do not run. When a site is disabled, they have ProgramGrace.
 	OpProgramsApply = "programs.apply"
 
 	// OpProgramRestart takes a ProgramRef, and returns once the restart is accepted. A program that is
@@ -41,7 +41,8 @@ const (
 	// StopMinutes are. program-end.sh has the same number.
 	ShutdownMinutes = 10
 
-	// ProgramGrace is how long a program has to end that goes, or whose site is restored or deleted.
+	// ProgramGrace is how long a program has to end that goes, or whose site is restored, deleted or
+	// disabled. program-end.sh has the same number.
 	ProgramGrace = 30 * time.Second
 
 	// ProgramDir holds a directory per user with the programs of its site: for each a file NAME.command with
@@ -79,11 +80,14 @@ type ProgramRef struct {
 
 // Values of ProgramStatus.State.
 const (
-	ProgramRuns      = "running"
-	ProgramFinishing = "finishing" // it was asked to end, and may go on until Since plus StopMinutes
-	ProgramWaits     = "waiting"   // it has ended, and starts again after a pause, or once something else is ready
+	ProgramRuns = "running"
+	// ProgramFinishing: it was asked to end, and may go on until Since plus StopMinutes. In a disabled
+	// site it has no more than ProgramGrace since that was disabled.
+	ProgramFinishing = "finishing"
+	ProgramWaits     = "waiting" // it has ended, and starts again after a pause, or once something else is ready
 	// ProgramBroken: it has ended with an error at least three times in a row, each time within a minute.
-	// It is started again and again nevertheless, at most once in a minute.
+	// Or systemd cannot start it at all, for example because the site has used up its processes. It is
+	// started again and again nevertheless, at most once in a minute.
 	ProgramBroken = "broken"
 	ProgramOff    = "off" // it does not run, and nothing starts it by itself
 )

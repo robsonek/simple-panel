@@ -31,6 +31,9 @@ RestartSteps=6
 RestartMaxDelaySec=1min
 # When memory runs out for one of its processes, the others go on.
 OOMPolicy=continue
+# Each start and end would be a line in the journal, which a site could fill with that. An end with an error is
+# still there.
+LogLevelMax=notice
 # systemd would ignore it, and a shell does not.
 IgnoreSIGPIPE=no
 {{template "sandbox" .}}

@@ -399,9 +399,15 @@ func (w *walk) programProblems(name string, site *siteModel) (found []string) {
 	if has := showPrograms(programsByName(programs)); err != nil || len(gone) > 0 || has != showPrograms(site.progs) {
 		wrong("it has the programs %q and not %q, and %v is half gone (%v)", has, showPrograms(site.progs), gone, err)
 	}
+	if kind, err := w.s.unfinished(sitePrograms(user)); err != nil || kind != "" {
+		wrong("somebody has stopped its programs and never started them (%v)", err)
+	}
 	units := map[string]bool{}
 	for one, program := range site.progs {
 		unit := programUnit(user, one)
+		if soon, err := w.s.exists(hurryPath(unit)); err != nil || soon && site.spec.Enabled {
+			wrong("%s has to end within half a minute, although the site is enabled (%v)", unit, err)
+		}
 		units[unit] = true
 		wanted, next := site.spec.Enabled && program.Enabled, w.s.programs.next[unit]
 		if w.s.enabled[unit] != wanted {

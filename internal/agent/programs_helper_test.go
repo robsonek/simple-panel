@@ -234,7 +234,7 @@ func (s *server) programsOf(spec api.SiteSpec) string {
 // leftOfPrograms returns every file and unit that has something to do with the programs of a site.
 func (s *server) leftOfPrograms(spec api.SiteSpec) (left []string) {
 	user := spec.User.String()
-	for _, pattern := range []string{programRecords(user), programRecords(user) + "/*", programUnitPath(user, "*"), programLog(spec.Domain, "*") + "*", markerPath(programMarker(user, "*")), programEndsDir + "/*" + user + "*"} {
+	for _, pattern := range []string{programRecords(user), programRecords(user) + "/*", programUnitPath(user, "*"), programLog(spec.Domain, "*") + "*", markerPath(programMarker(user, "*")), markerPath(sitePrograms(user)), programEndsDir + "/*" + user + "*"} {
 		paths, err := filepath.Glob(s.at(pattern))
 		s.mustDo(err)
 		for _, path := range paths {

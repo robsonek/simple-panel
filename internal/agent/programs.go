@@ -6,8 +6,10 @@ package agent
 //
 // The site decides what a program does, how long it takes to end and how often it ends. So nobody waits for
 // one with changeLock, and restarts are only asked for: systemd starts the program again once it has ended,
-// whenever that is, with the files that are there then. Only a program that goes, or whose site is restored
-// or deleted, has programGrace, which is waited for without changeLock. What is left after that is killed.
+// whenever that is, with the files that are there then. A program that goes, or whose site is restored,
+// deleted or disabled, has no more than programGrace. What is left after that is killed: by programEnd for a
+// disabled site, which nobody waits for, and otherwise by whoever waits for it without changeLock. If somebody
+// else changes the site in that time, he kills what is to go at once.
 //
 // Two scripts belong to all programs. program-run.sh is the first process of each and passes the signal to
 // end on. program-end.sh measures the time that a program has for that, and keeps how it has ended.
@@ -199,7 +201,10 @@ func (a *Agent) followPrograms(ctx context.Context, spec api.SiteSpec, uid int) 
 	if err := a.removePrograms(ctx, spec.Domain, gone); err != nil {
 		return err
 	}
-	return a.syncPrograms(ctx, ctx, spec, uid, programs)
+	if err := a.syncPrograms(ctx, ctx, spec, uid, programs); err != nil {
+		return err
+	}
+	return a.remove(markerPath(sitePrograms(spec.User.String())))
 }
 
 // syncPrograms makes programs of a site what they are to be. All others stay as they are. A program starts
@@ -240,6 +245,13 @@ func (a *Agent) syncPrograms(ctx, own context.Context, spec api.SiteSpec, uid in
 	// Always, because an interrupted attempt may not have got here.
 	if err := a.reloadSlice(ctx, sliceName(user)); err != nil {
 		return err
+	}
+	if !spec.Enabled {
+		if at, err := a.atWork(ctx, user); err != nil {
+			return err
+		} else if len(at) > 0 {
+			tell(ctx, fmt.Sprintf("The programs of the site have %d seconds to finish what they are doing, and are ended then", int(programGrace.Seconds())))
+		}
 	}
 	for _, program := range programs {
 		if err := a.runProgram(ctx, spec, program, restart[program.Name.String()]); err != nil {
@@ -313,10 +325,21 @@ func (a *Agent) runProgram(ctx context.Context, spec api.SiteSpec, program api.P
 			return err
 		}
 	}
+	if wanted {
+		if err := a.remove(hurryPath(unit)); err != nil {
+			return err
+		}
+	}
 	idle := state.active == "inactive" || state.active == "failed"
 	switch {
 	case !wanted && !idle:
-		err = a.systemctlPrograms(ctx, "stop", unit)
+		// A disabled site may be one that somebody has taken over. A program alone keeps its time.
+		if !spec.Enabled {
+			err = a.hurry(unit)
+		}
+		if err == nil {
+			err = a.systemctlPrograms(ctx, "stop", unit)
+		}
 	case !wanted:
 	case again:
 		if err = a.forgetEnds(unit); err == nil {
@@ -335,6 +358,21 @@ func (a *Agent) runProgram(ctx context.Context, spec api.SiteSpec, program api.P
 
 // forgetEnds has the count of crashes begin anew.
 func (a *Agent) forgetEnds(unit string) error { return a.remove(filepath.Join(programEndsDir, unit)) }
+
+// hurry has programEnd leave a program that ends no more than half a minute, whatever its time is and
+// however long it has been at it. That also holds if the agent is not there any more.
+func (a *Agent) hurry(unit string) error {
+	if err := a.ensureDir(programEndsDir, 0o700, 0, 0); err != nil {
+		return err
+	}
+	return a.writeFile(file{path: hurryPath(unit), mode: 0o600})
+}
+
+func hurryPath(unit string) string { return filepath.Join(programEndsDir, unit+".soon") }
+
+// sitePrograms is the marker of a site whose programs were stopped for something that may not come, see
+// quietPrograms. No domain has a colon.
+func sitePrograms(user string) string { return "programs:" + user }
 
 // retirePrograms begins to remove programs, and returns their units. Each is asked to end, and starts no
 // more. What is left of it goes with removePrograms.
@@ -357,6 +395,15 @@ func (a *Agent) retirePrograms(ctx context.Context, user string, names []ident.P
 	}
 	if len(units) == 0 {
 		return nil, nil
+	}
+	// First of all it must not start with the server any more.
+	if err := a.systemctl(ctx, append([]string{"disable"}, units...)...); err != nil {
+		return nil, err
+	}
+	for _, unit := range units {
+		if err := a.hurry(unit); err != nil {
+			return nil, err
+		}
 	}
 	return units, a.systemctlPrograms(ctx, "stop", units...)
 }
@@ -408,21 +455,30 @@ func (a *Agent) programUnitsOf(user string) (units []string, err error) {
 	return units, err
 }
 
-// quietPrograms has the programs of a site end before that is restored or deleted. They may still finish what
-// takes less than programGrace. The caller does not have changeLock. If it does not come to what it was
-// about to do, it calls wakePrograms.
-func (a *Agent) quietPrograms(ctx context.Context, domain ident.Domain, p rpc.Progress) error {
-	units, err := a.programUnitsOf(ident.DeriveSiteUser(domain).String())
+// atWork returns the units of the programs of a site that run, or are about to.
+func (a *Agent) atWork(ctx context.Context, user string) ([]string, error) {
+	units, err := a.programUnitsOf(user)
 	if err != nil || len(units) == 0 {
-		return err
+		return nil, err
 	}
 	shown, err := a.showUnits(ctx, "Id,ActiveState,Job", units)
 	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(units, func(unit string) bool { return !jobRuns(shown[unit]) }), nil
+}
+
+// quietPrograms has the programs of a site end before that is restored or deleted. They may still finish what
+// takes less than programGrace. The caller has the lock of the site and not changeLock. If it does not come to
+// what it was about to do, it calls wakePrograms. If it cannot do that any more, the marker tells the renewal.
+func (a *Agent) quietPrograms(ctx context.Context, domain ident.Domain, p rpc.Progress) error {
+	user := ident.DeriveSiteUser(domain).String()
+	units, err := a.atWork(ctx, user)
+	if err != nil || len(units) == 0 {
 		return err
 	}
-	units = slices.DeleteFunc(units, func(unit string) bool { return !jobRuns(shown[unit]) })
-	if len(units) == 0 {
-		return nil
+	if err := a.mark(sitePrograms(user), markApply); err != nil {
+		return err
 	}
 	p(fmt.Sprintf("Waiting for at most %d seconds until the programs of the site have finished what they are doing", int(programGrace.Seconds())))
 	if err := a.systemctlPrograms(ctx, "stop", units...); err != nil {
@@ -434,7 +490,7 @@ func (a *Agent) quietPrograms(ctx context.Context, domain ident.Domain, p rpc.Pr
 // wakePrograms starts the programs of a site that should run and do not.
 func (a *Agent) wakePrograms(ctx context.Context, domain ident.Domain) error {
 	spec, _, err := a.createdSite(domain)
-	if isReported(err) || err == nil && !spec.Enabled {
+	if isReported(err) {
 		return nil
 	}
 	if err != nil {
@@ -444,6 +500,9 @@ func (a *Agent) wakePrograms(ctx context.Context, domain ident.Domain) error {
 	if err != nil {
 		return err
 	}
+	if !spec.Enabled {
+		programs = nil
+	}
 	var units []string
 	for _, program := range programs {
 		if ok, err := a.exists(programUnitPath(spec.User.String(), program.Name.String())); err != nil {
@@ -452,10 +511,12 @@ func (a *Agent) wakePrograms(ctx context.Context, domain ident.Domain) error {
 			units = append(units, programUnit(spec.User.String(), program.Name.String()))
 		}
 	}
-	if len(units) == 0 {
-		return nil
+	if len(units) > 0 {
+		if err := a.systemctlWithin(ctx, checkLimit, append([]string{"start", "--no-block"}, units...)...); err != nil {
+			return err
+		}
 	}
-	return a.systemctlWithin(ctx, checkLimit, append([]string{"start", "--no-block"}, units...)...)
+	return a.remove(markerPath(sitePrograms(spec.User.String())))
 }
 
 // removePrograms deletes programs with their logs, and kills those that still run. It is no error if
@@ -472,18 +533,13 @@ func (a *Agent) removePrograms(ctx context.Context, domain ident.Domain, names [
 	if err := a.killPrograms(ctx, units...); err != nil {
 		return err
 	}
-	if len(units) > 0 {
-		if err := a.systemctl(ctx, append([]string{"disable"}, units...)...); err != nil {
-			return err
-		}
-	}
 	var all []string
 	for _, name := range names {
 		unit := programUnit(user, name.String())
 		all = append(all, unit)
 		log := programLog(domain, name.String())
 		for _, path := range []string{programUnitPath(user, name.String()), programCommandPath(user, name.String()), markerPath(programMarker(user, name.String())),
-			log, log + ".1", filepath.Join(programEndsDir, unit), filepath.Join(programEndsDir, unit+".asked")} {
+			log, log + ".1", filepath.Join(programEndsDir, unit), filepath.Join(programEndsDir, unit+".asked"), hurryPath(unit)} {
 			if err := a.remove(path); err != nil {
 				return err
 			}
@@ -518,7 +574,10 @@ func (a *Agent) removeSitePrograms(ctx context.Context, domain ident.Domain) err
 	for _, program := range programs {
 		gone = append(gone, program.Name)
 	}
-	return a.removePrograms(ctx, domain, gone)
+	if err := a.removePrograms(ctx, domain, gone); err != nil {
+		return err
+	}
+	return a.remove(markerPath(sitePrograms(ident.DeriveSiteUser(domain).String())))
 }
 
 // restartSitePrograms has the programs of a site start again that run, once each has finished what it is
@@ -808,7 +867,7 @@ func (a *Agent) readEnds(unit string) (ends programEnds) {
 }
 
 // programProperties are what programState needs of a unit.
-const programProperties = "Id,LoadState,ActiveState,SubState,UnitFileState,Job,MainPID,MemoryCurrent,ActiveEnterTimestamp,StateChangeTimestamp"
+const programProperties = "Id,LoadState,ActiveState,SubState,UnitFileState,Result,Job,MainPID,MemoryCurrent,ActiveEnterTimestamp,StateChangeTimestamp"
 
 // programState says how a program is. now is the time of the server.
 func programState(shown map[string]string, ends programEnds, now time.Time) (state string, since time.Time) {
@@ -824,7 +883,8 @@ func programState(shown map[string]string, ends programEnds, now time.Time) (sta
 		// If it had ended by itself, it would be gone.
 		return api.ProgramFinishing, since
 	case active == "activating" || active == "deactivating" || shown["Job"] != "" && shown["Job"] != "0":
-		if broken {
+		// Then programEnd could not be started either.
+		if broken || shown["Result"] == "resources" {
 			return api.ProgramBroken, since
 		}
 		return api.ProgramWaits, since
