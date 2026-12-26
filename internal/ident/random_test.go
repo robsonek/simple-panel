@@ -25,6 +25,7 @@ func TestRandomIdentifiers(t *testing.T) {
 		"php":   regexp.MustCompile(`^[0-9]\.[0-9]$`),
 		"ext":   regexp.MustCompile(`^[a-z]+$`),
 		"redis": regexp.MustCompile(`^[a-z]+$`),
+		"prog":  regexp.MustCompile(`^[a-z]([a-z0-9-]*[a-z0-9])?$`),
 		"port":  regexp.MustCompile(`^[1-9][0-9]{0,4}$`),
 		// A backtick is allowed there, and the address only gets into an argument and a file.
 		"email": regexp.MustCompile("^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+$"),
@@ -70,6 +71,8 @@ func TestRandomIdentifiers(t *testing.T) {
 			look("ext", in, ext.String(), err)
 			re, err := ParseRedisName(in)
 			look("redis", in, re.String(), err)
+			pr, err := ParseProgramName(in)
+			look("prog", in, pr.String(), err)
 			po, err := ParsePort(in)
 			look("port", in, po.String(), err)
 			e, err := ParseEmail(in)
