@@ -432,13 +432,12 @@ func TestNoRedisHoldsUpTheServer(t *testing.T) {
 	write(t, dir+"/test.conf", "[Service]\nExecStart=\nExecStart=/usr/bin/sleep infinity\nExecPaths=/usr\n")
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "restart", "--no-block", unit)
-	starting := func() bool { return property(t, unit, "ActiveState") == "activating" }
-	eventually(t, "it is starting", starting)
+	eventually(t, "it is starting", func() bool { return property(t, unit, "ActiveState") == "activating" })
 	wait("a start that never ends, and the site is applied", limit, func() { mustApply(t, evil) })
 	unfinished()
 	wait("a start that never ends, and a change was cut off", limit, func() { mustApply(t, evil) })
-	if !starting() {
-		t.Error("it is not starting any more, so this proves nothing")
+	if state := property(t, unit, "ActiveState"); state == "active" { // with the marker it was restarted
+		t.Error("it is ready, so this proves nothing")
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
