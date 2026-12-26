@@ -350,7 +350,7 @@ func (s *server) newSite(w http.ResponseWriter, r *http.Request) (form siteForm,
 	form.New = true
 	s.offerPHP(r.Context(), &form)
 	spec = api.SiteSpec{Enabled: true, TLS: api.TLSSpec{Mode: api.TLSLetsEncrypt}}
-	if !form.fill(&spec) || !s.acceptNames(r.Context(), &form, spec) || !s.acceptTarget(r.Context(), &form, spec, nil) {
+	if !form.fill(&spec) || !s.acceptNames(r.Context(), &form, spec) || !s.acceptTarget(r.Context(), &form, spec, nil) || !s.acceptTakeover(r.Context(), &form, spec) {
 		return form, spec, false, s.renderNewSite(w, r, http.StatusUnprocessableEntity, form)
 	}
 	// Before somebody uses up a code for it.
@@ -631,7 +631,14 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 	}
 	view.ByHand = view.Repair != nil && len(state.ByHand) > 0
 	if view.Warnings = state.Warnings; err == nil && state.Exists {
-		view.Warnings = append(view.Warnings, s.redisNotes(r.Context(), site)...)
+		warnings, differences := s.redisNotes(r.Context(), site)
+		view.Warnings = append(view.Warnings, warnings...)
+		if len(differences) > 0 && view.Class == "status-green" {
+			// To apply the site again would not change that.
+			view = serverState{Label: "Changed", Class: "status-orange", Text: "This is not as the panel shows it:", Drift: differences, Warnings: view.Warnings}
+		} else {
+			view.Warnings = append(view.Warnings, differences...)
+		}
 	}
 	if len(view.Warnings) > 0 && view.Class == "status-green" {
 		view.Label, view.Class = view.Label+", with a warning", "status-orange"
@@ -858,6 +865,10 @@ func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
 	if errors.Is(err, store.ErrSiteChanged) {
 		return s.renderChangedSettings(w, r, &form)
 	}
+	if errors.Is(err, store.ErrHasRedis) { // since a moment ago
+		form.Errors["kind"] = kindWithRedis
+		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
+	}
 	if form.taken(err, spec) {
 		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
 	}
@@ -1034,7 +1045,22 @@ func (s *server) acceptKind(ctx context.Context, form *siteForm, site store.Site
 	if err != nil || !redis.some() {
 		return true
 	}
-	form.Errors["kind"] = "This site has Redis, which only sites with PHP can have. Remove it on the tab Redis first."
+	form.Errors["kind"] = kindWithRedis
+	return false
+}
+
+const kindWithRedis = "This site has Redis, which only sites with PHP can have. Remove it on the tab Redis first."
+
+// acceptTakeover is acceptKind for a site that the panel does not list. The server can have it already, and
+// without PHP there would be no tab on which its Redis can be removed.
+func (s *server) acceptTakeover(ctx context.Context, form *siteForm, spec api.SiteSpec) bool {
+	if spec.PHP != nil {
+		return true
+	}
+	if redis, err := s.redisStatusOf(ctx, spec.Domain); err != nil || len(redis.Instances) == 0 {
+		return true
+	}
+	form.Errors["kind"] = "The server has this site already, with Redis, which only sites with PHP can have. Choose one with PHP. You can remove the Redis then and change the kind."
 	return false
 }
 

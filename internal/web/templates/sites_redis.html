@@ -15,7 +15,7 @@
   <p><strong>{{.Title}}: this job {{if eq .Status "interrupted"}}was cut off{{else}}failed{{end}}.</strong> The server may still have other settings than the ones below.</p>
   {{with .Message}}<p class="message">{{.}}</p>{{end}}
   {{- else -}}
-  <p>The server does not have all that is listed here.</p>
+  <p>The Redis on the server is not as it is listed here.</p>
   {{- end}}
   <form method="post" action="/sites/{{.ID}}/redis/apply">
     <fieldset{{if $tab.Locked}} disabled{{end}}>
@@ -59,6 +59,7 @@
       <fieldset{{if $tab.Locked}} disabled{{end}}>
         <input type="hidden" name="redis_version" value="{{$tab.Version}}">
         <input type="hidden" name="name" value="{{.Name}}">
+        <input type="hidden" name="take_over" value="yes">
         {{template "redis-fields" .Form}}
         <div><button class="btn btn-primary">Take over<span class="visually-hidden"> Redis {{.Name}}</span></button></div>
       </fieldset>
@@ -71,6 +72,8 @@
 <section class="card form-card mb-3" aria-labelledby="ready-title">
   <div class="card-body">
     <h2 id="ready-title">Use it in the site</h2>
+    {{range .Careful}}<div class="alert alert-warning" role="status">{{.}}</div>
+    {{end -}}
     {{range .Lines -}}
     <div class="ready-lines">
       <p>{{.Where}}{{with .File}} <code>{{.}}</code>{{end}}</p>
@@ -88,7 +91,7 @@
   <div class="card-body">
     <h2 id="add-title">{{if $tab.Second}}Add a second Redis{{else}}Add Redis{{end}}</h2>
     {{if $tab.Second -}}
-    <p>One Redis cannot do both: a cache may lose what was not used for long, and a queue and sessions must not lose anything. A site that wants both has two.</p>
+    <p>One Redis cannot do both: a cache may lose what was not used for long, and a queue and sessions must not lose anything. A site that wants both has two.{{if $tab.WordPress}} WordPress needs only one. The second one is for programs of your own.{{end}}</p>
     {{- else -}}
     <p>Redis keeps data in the memory of the server, which is faster than files or a database. A site can have its cache, its queue and its sessions there. Only this site reaches it, no other one and nobody from outside.{{if $tab.Fresh}} This server has no Redis yet, so the first one also installs it, from packages.redis.io. That takes a minute or two.{{end}}</p>
     {{- end}}
@@ -110,10 +113,12 @@
 {{define "redis-facts" -}}
 {{range .Warnings}}<div class="alert alert-{{.Kind}}" role="{{if eq .Kind "danger"}}alert{{else}}status{{end}}">{{.Title}}. {{.Text}}</div>
 {{end -}}
+{{with .Differs}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
 {{if and .Problem (not .Warnings)}}{{template "alert" (args "kind" "warning" "text" .Problem)}}{{end}}
 <dl class="facts">
   {{with .State}}<div><dt>State</dt><dd>{{template "status-label" .}}</dd></div>{{end}}
   {{with .Used}}<div><dt>Memory in use</dt><dd>{{.}}</dd></div>{{end}}
+  {{with .Limit}}<div><dt>Limit</dt><dd>{{.}}, which the site has set itself</dd></div>{{end}}
   {{if .Evicted}}<div><dt>Removed</dt><dd>{{.Evicted}} {{if eq .Evicted 1}}entry{{else}}entries{{end}} since its last start, because it was full</dd></div>{{end}}
   <div><dt>Socket</dt><dd class="socket"><code id="socket-{{.Name}}">{{.Socket}}</code> <button type="button" class="btn btn-sm" data-copy="socket-{{.Name}}" data-js hidden>Copy<span class="visually-hidden"> the socket of Redis {{.Name}}</span></button></dd></div>
 </dl>

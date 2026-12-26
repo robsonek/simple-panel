@@ -272,6 +272,8 @@ func TestRedisRequestsThatAreRefused(t *testing.T) {
 		"to stay and to go":            {func(r *api.RedisApply) { r.Remove = []ident.RedisName{r.Instances[0].Name} }, rpc.CodeInvalid, "to go and to stay"},
 		"too little memory":            {func(r *api.RedisApply) { r.Instances[0].MemoryMB = 15 }, rpc.CodeInvalid, "at least 16 MB"},
 		"less than nothing":            {func(r *api.RedisApply) { r.Instances[0].MemoryMB = -1 }, rpc.CodeInvalid, "at least 16 MB"},
+		"nonsense":                     {func(r *api.RedisApply) { r.Instances[0].MemoryMB = api.RedisMemoryLimit + 1 }, rpc.CodeInvalid, "at most 1048576 MB"},
+		"new, but not wanted":          {func(r *api.RedisApply) { r.New = []ident.RedisName{redisNamed(t, "second")} }, rpc.CodeInvalid, "Redis second is new, but not among the instances"},
 		"more than half of the memory": {func(r *api.RedisApply) { r.Instances[0].MemoryMB = 977 }, rpc.CodeInvalid, "at most 976 MB"},
 		"a site that is not there":     {func(r *api.RedisApply) { r.Site = domain(t, "b.test"); r.User = ident.DeriveSiteUser(r.Site) }, rpc.CodeConflict, "there is no site b.test"},
 	} {
@@ -1251,4 +1253,53 @@ func TestRedisOwner(t *testing.T) {
 			t.Errorf("%s: %q, %v", unit, got, ok)
 		}
 	}
+}
+
+// The panel names those that it did not find on the server. One that is there nevertheless has settings and
+// data that nobody has seen.
+func TestANewInstanceMustNotBeThere(t *testing.T) {
+	s, spec := redisSite(t, "main 64 refuse")
+	s.redisHas(spec, "main", "jobs")
+	before := s.snapshot()
+	req := redisApply(t, spec, []string{"main 256", "second 64"})
+	req.New = []ident.RedisName{redisNamed(t, "main")}
+	_, err := s.applyRedis(t.Context(), req, quiet)
+	wantError(t, err, rpc.CodeConflict, "the server has Redis main of a.test already, which the panel did not know. Nothing was changed")
+	if fmt.Sprint(s.snapshot()) != fmt.Sprint(before) || s.redisHolds(spec, "main") != "jobs" {
+		t.Error("something was changed")
+	}
+	req = redisApply(t, spec, []string{"main 64 refuse", "second 64"})
+	req.New = []ident.RedisName{redisNamed(t, "second")}
+	if _, err := s.applyRedis(t.Context(), req, quiet); err != nil {
+		t.Errorf("one that is new: %v", err)
+	}
+	// Without that, it is a request like those before, and can be repeated.
+	s.mustSetRedis(spec, []string{"main 256", "second 64"})
+}
+
+func TestRedisStatusKnowsTheVersionWithoutTheSite(t *testing.T) {
+	s, spec := redisSite(t)
+	ask := func(name string) api.RedisStatus {
+		t.Helper()
+		status, err := s.redisStatus(t.Context(), api.SiteRef{Domain: domain(t, name)}, quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return status
+	}
+	s.dpkg = "installed 6:8.12.2-1rl1~trixie1\n"
+	there := ask(spec.Domain.String())
+	if status := ask("new.test"); there.Version != "8.12.2" || status.Version != there.Version || status.Unclear {
+		t.Errorf("%+v, want the version %q", status, there.Version)
+	}
+	s.run = brokenRunner{} // an exit code of 1 only says that there is no such package
+	if status := ask("new.test"); status.Version != "" || !status.Unclear {
+		t.Errorf("without an answer of dpkg: %+v", status)
+	}
+}
+
+type brokenRunner struct{}
+
+func (brokenRunner) Run(context.Context, sysrun.Cmd) (sysrun.Result, error) {
+	return sysrun.Result{}, errors.New("no more processes")
 }

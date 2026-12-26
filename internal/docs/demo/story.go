@@ -215,7 +215,7 @@ func (s *story) redis(when time.Time, who, name string, instance api.RedisInstan
 		if err != nil {
 			return 0, err
 		}
-		return s.db.AddRedis(s.ctx, site.ID, list.Version(), instance, c.title, user, when)
+		return s.db.AddRedis(s.ctx, site.ID, list.Version(), instance, false, c.title, user, when)
 	})
 }
 

@@ -75,6 +75,8 @@ func (f *redisForm) fill(instance *api.RedisInstance, present *api.RedisInstance
 		f.Errors["memory"] = "Enter a whole number of MB."
 	case memory < api.MinRedisMemory:
 		f.Errors["memory"] = fmt.Sprintf("Redis needs at least %d MB.", api.MinRedisMemory)
+	case memory > api.RedisMemoryLimit:
+		f.Errors["memory"] = fmt.Sprintf("At most %d MB are possible, and no more than half of the memory of this server.", api.RedisMemoryLimit)
 	case most > 0 && memory > most && (present == nil || present.MemoryMB < memory):
 		f.Errors["memory"] = fmt.Sprintf("At most %d MB are possible, which is half of the memory of this server.", most)
 	case present != nil && refuse && (memory != present.MemoryMB || !present.Refuse) && present.UsedBytes > int64(memory)<<20:
@@ -108,7 +110,9 @@ type redisRow struct {
 
 	// What the agent has told. Without an answer, State is nil.
 	State    *statusLabel
+	Differs  string // how it is on the server, if that is not what the panel wants
 	Used     string
+	Limit    string // that the site has given it itself, if it is another one than was applied
 	Evicted  int64
 	Warnings []warning
 	Problem  string
@@ -129,10 +133,45 @@ func (r *redisRow) tell(status api.RedisInstanceStatus) {
 		if percent, ok := fullness(status); ok {
 			r.Used += fmt.Sprintf(" of %s (%d%%)", humanSize(status.LimitBytes), percent)
 		}
+		switch {
+		case status.LimitBytes <= 0:
+			r.Limit = "None"
+		case status.LimitBytes != int64(status.MemoryMB)<<20:
+			r.Limit = humanSize(status.LimitBytes)
+		}
 	}
 	if w := redisWarning(status); w != nil && status.State == api.ServiceRuns {
 		r.Warnings = []warning{*w}
 	}
+}
+
+// redisDifference says how an instance on the server is not what the panel wants, or returns "". It
+// compares what was applied: what the site has changed itself with CONFIG SET is no matter between the
+// panel and the server. found is nil if the server does not have the instance.
+func redisDifference(wanted api.RedisInstance, found *api.RedisInstanceStatus) string {
+	name := "Redis " + wanted.Name.String()
+	switch {
+	case found == nil:
+		return name + " is not on the server."
+	case found.RedisInstance != wanted:
+		return fmt.Sprintf("%s has other settings on the server than in the panel. There it has %s.", name, strings.Replace(redisWords(found.RedisInstance), ",", " and", 1))
+	}
+	return ""
+}
+
+// findRedis returns the instance with this name, or nil.
+func findRedis(instances []api.RedisInstanceStatus, name ident.RedisName) *api.RedisInstanceStatus {
+	if i := slices.IndexFunc(instances, func(one api.RedisInstanceStatus) bool { return one.Name == name }); i >= 0 {
+		return &instances[i]
+	}
+	return nil
+}
+
+// redisSettled reports whether a difference between the panel and the server is more than a matter of
+// time, or of a restore whose settings the panel has not got yet.
+func redisSettled(site store.Site, list store.RedisList) bool {
+	pending, _ := splitApply(list.Applied)
+	return pending == nil && site.Status() != store.SiteWorking && !site.Restored()
 }
 
 // answers reports whether an instance has said how it is. None uses no memory at all.
@@ -207,11 +246,13 @@ type readyLine struct {
 
 // readyLines are what somebody needs who wants to use the instances.
 type readyLines struct {
-	Lines []readyLine
-	Notes []template.HTML
+	Careful []template.HTML // what has to be read before the lines are used
+	Lines   []readyLine
+	Notes   []template.HTML
 }
 
-// readyLinesOf returns the lines for a kind of site. Only what the page shows depends on the kind: the
+// readyLinesOf returns the lines for a kind of site. instances are those of the server, if that is known:
+// whoever follows the lines must not get jobs into one that removes them. Only what the page shows depends on the kind: the
 // instances are the same for all of them.
 func readyLinesOf(site store.Site, instances []api.RedisInstance) *readyLines {
 	socketOf := func(refuse bool) string {
@@ -221,34 +262,49 @@ func readyLinesOf(site store.Site, instances []api.RedisInstance) *readyLines {
 		return ""
 	}
 	removes, refuses := socketOf(false), socketOf(true)
+	alike := ident.RedisName{} // the second one, if it does the same as the first one
+	if len(instances) == 2 && instances[0].Refuse == instances[1].Refuse {
+		alike = instances[1].Name
+	}
 	if removes == "" && refuses == "" || site.Spec.PHP == nil {
 		return nil
 	}
 	switch site.Spec.PHP.Preset {
 	case api.PresetLaravel:
-		return laravelLines(removes, refuses)
+		return laravelLines(removes, refuses, alike)
 	case api.PresetWordPress:
-		return wordPressLines(removes, refuses)
+		lines := wordPressLines(removes, refuses)
+		if len(instances) > 1 {
+			lines.Notes = append(lines.Notes, "These lines use only one of the two, because WordPress needs no more. The other one is for programs of your own.")
+		}
+		return lines
 	}
 	socket := removes
 	if socket == "" {
 		socket = refuses
 	}
-	return &readyLines{
+	lines := &readyLines{
 		Lines: []readyLine{{ID: "lines-php", Where: "This is how a program connects in PHP:", Text: "$redis = new Redis();\n$redis->connect('" + socket + "');"}},
 		Notes: []template.HTML{"If a program asks for a host and a port, enter the socket as the host and 0 as the port. There is no password."},
 	}
+	if len(instances) > 1 {
+		lines.Notes = append(lines.Notes, "Each Redis has a socket of its own, see above. These lines are for one of them.")
+	}
+	return lines
 }
 
 // laravelLines knows that sessions, the queue and the locks of Laravel use the connection "default", and
 // that only the cache has one of its own, but with the same host. So two instances need one more line
 // than .env can have.
-func laravelLines(removes, refuses string) *readyLines {
+//
+// Drivers that must not use the only instance are not among the lines, because nobody here knows what the
+// project uses instead. If they use Redis so far, somebody has to change them: hence Careful.
+func laravelLines(removes, refuses string, alike ident.RedisName) *readyLines {
 	first := removes
 	if refuses != "" {
 		first = refuses
 	}
-	env := []string{"REDIS_CLIENT=phpredis", "REDIS_HOST=" + first, "REDIS_PORT=0"}
+	env := []string{"REDIS_CLIENT=phpredis", "REDIS_HOST=" + first, "REDIS_PORT=0", "REDIS_PASSWORD=null"}
 	if removes != "" && refuses != "" {
 		env = append(env, "REDIS_CACHE_HOST="+removes)
 	}
@@ -263,11 +319,22 @@ func laravelLines(removes, refuses string) *readyLines {
 		lines.Lines = append(lines.Lines, readyLine{ID: "lines-config", Where: "The cache has an instance of its own, and Laravel needs one more line for that. It takes the place of <code>'host'</code> in the section <code>'cache'</code> below <code>'redis'</code>, in this file:",
 			File: "config/database.php", Text: "'host' => env('REDIS_CACHE_HOST', env('REDIS_HOST', '127.0.0.1')),"})
 	}
+	refusing, removing := template.HTML("or add a second Redis first."), template.HTML("or add a second Redis first.")
+	if alike != (ident.RedisName{}) {
+		second := template.HTML("Redis " + template.HTMLEscapeString(alike.String()))
+		refusing, removing = "or have "+second+" above refuse new data first.", "or have "+second+" above remove what was used least recently first."
+		lines.Notes = append(lines.Notes, "These lines do not use "+second+", because both do the same when they are full.")
+	}
 	switch {
 	case refuses == "":
-		lines.Notes = append(lines.Notes, "Sessions and the queue stay where they are, because this Redis removes data when it is full. They need one that refuses new data.")
+		lines.Careful = append(lines.Careful, "If <code>.env</code> has <code>SESSION_DRIVER=redis</code> or <code>QUEUE_CONNECTION=redis</code>, sessions and jobs would land in this Redis, which can remove them. So set those to what the project used before, for example <code>database</code>, "+refusing)
 	case removes == "":
-		lines.Notes = append(lines.Notes, "The cache stays where it is, because it could fill this Redis, which then takes no new jobs and sessions. It needs one that removes what was used least recently.")
+		lines.Careful = append(lines.Careful, "If <code>.env</code> has <code>CACHE_STORE=redis</code>, the cache would fill this Redis, which then takes no new jobs and sessions. So set that to what the project used before, for example <code>database</code>, "+removing)
+	}
+	if removes != "" && refuses != "" {
+		lines.Notes = append(lines.Notes, "If <code>.env</code> has a line <code>REDIS_URL</code>, take it out: it leads elsewhere.")
+	} else {
+		lines.Notes = append(lines.Notes, "If <code>.env</code> has a line <code>REDIS_URL</code> or <code>REDIS_CACHE_HOST</code>, take it out: it leads elsewhere.")
 	}
 	if refuses != "" {
 		lines.Notes = append(lines.Notes, "Visitors have to log in once more after this change. Jobs that wait in the present queue stay there, so let it become empty first.")
@@ -298,7 +365,9 @@ type redisTab struct {
 
 	Add    *redisForm // for a new one, nil if there can be none now
 	Second bool       // that would be the second one
-	Fresh  bool       // the server has no Redis yet, so the first one installs it
+
+	WordPress bool // the site is one, which needs no second one
+	Fresh     bool // the server has no Redis yet, so the first one installs it
 
 	Ready *readyLines
 
@@ -342,23 +411,30 @@ func (s *server) renderRedis(w http.ResponseWriter, r *http.Request, status int,
 	if tab.Pending != nil && r.Method == http.MethodGet {
 		tab.Wait = fmt.Sprintf("/sites/%d/redis/wait?job=%d", site.ID, tab.Pending.ID)
 	}
-	settled := tab.Pending == nil && site.Status() != store.SiteWorking
+	settled := redisSettled(site, list)
 	state, err := s.redisStatusOf(r.Context(), site.Spec.Domain)
 	if err != nil {
 		tab.Unknown = agentProblem(err) + " It is therefore not known how the Redis of this site is."
 	}
-	tab.Fresh = err == nil && state.Version == ""
+	if tab.Locked == "" {
+		tab.Locked = redisLock(list, err == nil)
+	}
+	tab.Fresh = err == nil && state.Version == "" && !state.Unclear
 	taken := slices.Clone(list.Going)
-	var there []api.RedisInstance // as far as anybody knows
+	var there []api.RedisInstance // as the server has them, or without an answer as the panel wants them
 	for _, instance := range list.Instances {
 		row := redisRowOf(site, instance)
 		taken = append(taken, instance.Name)
-		if i := slices.IndexFunc(state.Instances, func(one api.RedisInstanceStatus) bool { return one.Name == instance.Name }); i >= 0 {
-			row.tell(state.Instances[i])
-		} else if err == nil && settled {
-			row.Problem, tab.Reapply = "It is not on the server.", true
+		found := findRedis(state.Instances, instance.Name)
+		if settled && err == nil {
+			row.Differs = redisDifference(instance, found)
+			tab.Reapply = tab.Reapply || row.Differs != ""
 		}
-		if row.Problem == "" || row.Known() {
+		switch {
+		case found != nil:
+			row.tell(*found)
+			there = append(there, found.RedisInstance)
+		case err != nil:
 			there = append(there, instance)
 		}
 		tab.Instances = append(tab.Instances, row)
@@ -368,7 +444,7 @@ func (s *server) renderRedis(w http.ResponseWriter, r *http.Request, status int,
 			continue
 		}
 		taken = append(taken, one.Name)
-		if settled { // otherwise a difference is only a matter of time
+		if settled {
 			row := redisRowOf(site, one.RedisInstance)
 			row.Going = slices.Contains(list.Going, one.Name)
 			row.tell(one)
@@ -382,6 +458,7 @@ func (s *server) renderRedis(w http.ResponseWriter, r *http.Request, status int,
 	}
 	tab.hint(most)
 	tab.Ready = readyLinesOf(site, there)
+	tab.WordPress = site.Spec.PHP.Preset == api.PresetWordPress
 	return s.renderSite(w, r, status, "sites_redis", site, notice, tab)
 }
 
@@ -457,7 +534,31 @@ func (s *server) refuseRedisForm(w http.ResponseWriter, r *http.Request, site st
 	case s.listLock(r, site, "Redis") != "":
 		return true, s.renderRedis(w, r, http.StatusConflict, site, list, "", typed)
 	}
-	return false, nil
+	if len(list.Adding) == 0 {
+		return false, nil
+	}
+	_, unknown := s.redisStatusOf(r.Context(), site.Spec.Domain)
+	if redisLock(list, unknown == nil) == "" {
+		return false, nil
+	}
+	return true, s.renderRedis(w, r, http.StatusConflict, site, list, "", typed)
+}
+
+// redisLock says why the list cannot be changed because of an instance that is to be added, or returns "".
+// The server may have one with this name that nobody has seen. Only the request that adds it refuses that,
+// so the next one has to wait until the page can show it. known says that the agent has answered.
+func redisLock(list store.RedisList, known bool) string {
+	if len(list.Adding) == 0 {
+		return ""
+	}
+	name := "Redis " + list.Adding[0].String()
+	if pending, _ := splitApply(list.Applied); pending != nil {
+		return name + " is being added. The Redis of this site can be changed once that has ended."
+	}
+	if !known {
+		return name + " was to be added, but that did not succeed, and it is not known what the server has of it. Until then, the Redis of this site cannot be changed."
+	}
+	return ""
 }
 
 // redisQueued finishes a request that was to change the instances, with what the store returned. what
@@ -486,25 +587,38 @@ func redisNameOf(text string) (ident.RedisName, error) {
 	return name, nil
 }
 
+// takeOverField is in the form for an instance that only the server has.
+const takeOverField = "take_over"
+
 // addRedis needs no code: what it makes is empty, and nobody but the site reaches it. It also takes over
-// one that only the server has, with its data.
+// one that only the server has, with its data, if the page has shown that.
 func (s *server) addRedis(w http.ResponseWriter, r *http.Request) error {
-	return s.setRedis(w, r, r.PostForm.Get("name"), "Add Redis to ", " added: ", s.Store.AddRedis)
+	takeOver := r.PostForm.Has(takeOverField)
+	return s.setRedis(w, r, redisSetting{name: r.PostForm.Get("name"), title: "Add Redis to ", did: " added: ", add: !takeOver,
+		store: func(ctx context.Context, siteID, version int64, instance api.RedisInstance, title string, actorID int64, now time.Time) (int64, error) {
+			return s.Store.AddRedis(ctx, siteID, version, instance, takeOver, title, actorID, now)
+		}})
 }
 
 // changeRedis needs no code: nothing that must stay is lost, and the site can do the same by itself.
 func (s *server) changeRedis(w http.ResponseWriter, r *http.Request) error {
-	return s.setRedis(w, r, r.PathValue("name"), "Change the Redis of ", " changed: ", s.Store.ChangeRedis)
+	return s.setRedis(w, r, redisSetting{name: r.PathValue("name"), title: "Change the Redis of ", did: " changed: ", store: s.Store.ChangeRedis})
 }
 
-// setRedis stores an instance with one of the methods of the store.
-func (s *server) setRedis(w http.ResponseWriter, r *http.Request, named, title, did string,
-	change func(ctx context.Context, siteID, version int64, instance api.RedisInstance, title string, actorID int64, now time.Time) (int64, error)) error {
+// redisSetting is what the two forms with settings do differently.
+type redisSetting struct {
+	name       string
+	title, did string // for the job, before the site, and for the audit log
+	add        bool   // the server must not have the instance
+	store      func(ctx context.Context, siteID, version int64, instance api.RedisInstance, title string, actorID int64, now time.Time) (int64, error)
+}
+
+func (s *server) setRedis(w http.ResponseWriter, r *http.Request, what redisSetting) error {
 	site, list, err := s.redisSiteOf(r)
 	if err != nil {
 		return err
 	}
-	name, err := redisNameOf(named)
+	name, err := redisNameOf(what.name)
 	if err != nil {
 		return err
 	}
@@ -514,16 +628,21 @@ func (s *server) setRedis(w http.ResponseWriter, r *http.Request, named, title, 
 	}
 	var present *api.RedisInstanceStatus
 	if state, err := s.redisStatusOf(r.Context(), site.Spec.Domain); err == nil { // otherwise only the agent can tell
-		if i := slices.IndexFunc(state.Instances, func(one api.RedisInstanceStatus) bool { return one.Name == name }); i >= 0 {
-			present = &state.Instances[i]
-		}
+		present = findRedis(state.Instances, name)
+	}
+	if what.add && present != nil {
+		// Without what was typed: the form that the page has now is about the one that is there.
+		return s.renderRedis(w, r, http.StatusConflict, site, list, fmt.Sprintf("The server has Redis %s already, which the page did not show. So nothing was done.", name), nil)
 	}
 	var instance api.RedisInstance
 	if !form.fill(&instance, present, s.mostRedis(r.Context())) {
 		return s.renderRedis(w, r, http.StatusUnprocessableEntity, site, list, "", &form)
 	}
-	id, err := change(r.Context(), site.ID, list.Version(), instance, title+site.Spec.Domain.String(), visitOf(r).session.UserID, time.Now())
-	return s.redisQueued(w, r, fmt.Sprintf("%s Redis %s%s%s", site.Spec.Domain, name, did, redisWords(instance)), id, err, &form)
+	id, err := what.store(r.Context(), site.ID, list.Version(), instance, what.title+site.Spec.Domain.String(), visitOf(r).session.UserID, time.Now())
+	if errors.Is(err, store.ErrNeedsPHP) { // since a moment ago
+		return noPHP()
+	}
+	return s.redisQueued(w, r, fmt.Sprintf("%s Redis %s%s%s", site.Spec.Domain, name, what.did, redisWords(instance)), id, err, &form)
 }
 
 func (s *server) applyRedis(w http.ResponseWriter, r *http.Request) error {
@@ -539,42 +658,47 @@ func (s *server) applyRedis(w http.ResponseWriter, r *http.Request) error {
 	return s.redisQueued(w, r, title, id, err, nil)
 }
 
-// redisToRemove returns the instance that a form is to remove, which can be one that only the server
-// has. ok is false if it has answered.
-func (s *server) redisToRemove(w http.ResponseWriter, r *http.Request) (site store.Site, list store.RedisList, instance api.RedisInstance, ok bool, err error) {
+// redisToRemove returns the instance that a form is to remove, as the server has it, which can be one that
+// the panel does not list. Without an answer it is what the panel wants, and unknown. ok is false if it has
+// answered.
+func (s *server) redisToRemove(w http.ResponseWriter, r *http.Request) (site store.Site, list store.RedisList, instance api.RedisInstance, unknown, ok bool, err error) {
 	if site, list, err = s.redisSiteOf(r); err != nil {
 		return
 	}
 	name, err := redisNameOf(r.PathValue("name"))
 	if err != nil {
-		return site, list, instance, false, err
+		return site, list, instance, false, false, err
 	}
-	if i := slices.IndexFunc(list.Instances, func(one api.RedisInstance) bool { return one.Name == name }); i >= 0 {
-		instance = list.Instances[i]
-	} else {
-		state, err := s.redisStatusOf(r.Context(), site.Spec.Domain)
-		if err != nil {
-			return site, list, instance, false, &statusError{http.StatusServiceUnavailable, "The panel does not know this Redis, and the server could not be asked about it. Nothing was removed. Try again in a moment."}
-		}
-		i := slices.IndexFunc(state.Instances, func(one api.RedisInstanceStatus) bool { return one.Name == name })
-		if i < 0 {
-			return site, list, instance, false, noSuchRedis()
-		}
-		instance = state.Instances[i].RedisInstance
+	state, silent := s.redisStatusOf(r.Context(), site.Spec.Domain)
+	unknown = silent != nil
+	listed := slices.IndexFunc(list.Instances, func(one api.RedisInstance) bool { return one.Name == name })
+	switch found := findRedis(state.Instances, name); {
+	case found != nil:
+		instance = found.RedisInstance
+	case listed >= 0:
+		instance = list.Instances[listed]
+	case unknown:
+		return site, list, instance, true, false, &statusError{http.StatusServiceUnavailable, "The panel does not know this Redis, and the server could not be asked about it. Nothing was removed. Try again in a moment."}
+	default:
+		return site, list, instance, false, false, noSuchRedis()
 	}
 	refused, err := s.refuseRedisForm(w, r, site, list, nil)
-	return site, list, instance, !refused && err == nil, err
+	return site, list, instance, unknown, !refused && err == nil, err
 }
 
 // prepareRedisRemoval checks everything about a removal except the code.
 func (s *server) prepareRedisRemoval(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
-	site, _, instance, ok, err := s.redisToRemove(w, r)
+	site, _, instance, unknown, ok, err := s.redisToRemove(w, r)
 	if !ok {
 		return "", false, err
 	}
+	const jobs = "obs that still wait in it never run, and whoever has a session in it has to log in again"
 	what := "For a cache that means that the site fills it again"
-	if instance.Refuse {
-		what = "Jobs that still wait in it never run, and whoever has a session in it has to log in again"
+	switch {
+	case instance.Refuse:
+		what = "J" + jobs
+	case unknown:
+		what = "The server does not say right now what it is for: j" + jobs
 	}
 	return fmt.Sprintf("This removes Redis %s of %s with all of its data. That is in no backup, so it cannot be had back. %s.\n"+
 		"Whatever of the site still uses it shows errors from then on. So take its lines out of the settings of the site first.", instance.Name, site.Spec.Domain, what), true, nil
@@ -582,7 +706,7 @@ func (s *server) prepareRedisRemoval(w http.ResponseWriter, r *http.Request) (de
 
 // removeRedis runs after prepareRedisRemoval and with a valid code.
 func (s *server) removeRedis(w http.ResponseWriter, r *http.Request) error {
-	site, list, instance, ok, err := s.redisToRemove(w, r)
+	site, list, instance, _, ok, err := s.redisToRemove(w, r)
 	if !ok {
 		return err
 	}
@@ -619,11 +743,11 @@ func (s *server) redisNamesOf(ctx context.Context, site store.Site) (hasRedis, e
 
 // askRedis asks about the instances of all sites that have any, in the background, for the dashboard. All
 // of them share the time that a page has.
-func (s *server) askRedis(ctx context.Context, all *sync.WaitGroup, h *health, sites map[int64][]api.RedisInstance) {
+func (s *server) askRedis(ctx context.Context, all *sync.WaitGroup, h *health, sites map[int64]store.RedisList) {
 	h.Redis = make([]siteRedis, 0, len(sites))
 	for _, site := range h.Sites {
-		if len(sites[site.ID]) > 0 && site.Status() != store.SiteWorking {
-			h.Redis = append(h.Redis, siteRedis{Site: site})
+		if list, some := sites[site.ID]; some && site.Status() != store.SiteWorking {
+			h.Redis = append(h.Redis, siteRedis{Site: site, List: list})
 		}
 	}
 	all.Go(func() {
@@ -655,49 +779,81 @@ func (s *server) askRedis(ctx context.Context, all *sync.WaitGroup, h *health, s
 // siteRedis is what the dashboard knows about the instances of a site.
 type siteRedis struct {
 	Site      store.Site
-	Instances []api.RedisInstanceStatus
-	Unknown   string // why it knows nothing, or ""
+	List      store.RedisList
+	Instances []api.RedisInstanceStatus // on the server
+	Unknown   string                    // why it knows nothing, or ""
 }
 
 func (h *health) aboutRedis() {
 	for _, one := range h.Redis {
 		name := one.Site.Spec.Domain.String()
+		warn := func(w warning) {
+			w.Title = name + ": " + w.Title
+			w.Path, w.Link = fmt.Sprintf("/sites/%d/redis", one.Site.ID), "Go to its Redis"
+			h.warn(w)
+		}
 		if one.Unknown != "" {
 			h.cannotCheck("the Redis of "+name, one.Unknown)
+			continue
 		}
 		for _, instance := range one.Instances {
 			if redisUnclear(instance) {
 				h.cannotCheck(fmt.Sprintf("how full Redis %s of %s is", instance.Name, name), "It gives no answer. The tab Redis of the site says more.")
 			}
 			if w := redisWarning(instance); w != nil {
-				w.Title = name + ": " + w.Title
-				w.Path, w.Link = fmt.Sprintf("/sites/%d/redis", one.Site.ID), "Go to its Redis"
-				h.warn(*w)
+				warn(*w)
+			}
+		}
+		// A site that the server does not have lacks all of it, which is said anyway.
+		if !redisSettled(one.Site, one.List) || h.lacks(one.Site.Spec.Domain) {
+			continue
+		}
+		for _, wanted := range one.List.Instances {
+			found := findRedis(one.Instances, wanted.Name)
+			switch text := redisDifference(wanted, found); {
+			case text == "":
+			case found == nil:
+				warn(warning{Kind: "danger", Title: strings.TrimSuffix(text, "."), Text: "The panel lists it, so the site may need it. Apply it again on the tab Redis."})
+			default:
+				warn(warning{Kind: "warning", Title: "Redis " + wanted.Name.String() + " has other settings than in the panel", Text: text + " Apply it again on the tab Redis, or save there what it is to have."})
 			}
 		}
 	}
 }
 
-// redisNotes are the warnings about running instances for the overview of a site. One that does not run
-// is among what differs on the server anyway.
-func (s *server) redisNotes(ctx context.Context, site store.Site) (notes []string) {
-	const unknown = "It is not known right now how full the Redis of this site is."
+// lacks reports whether the server certainly has nothing of a site.
+func (h *health) lacks(domain ident.Domain) bool {
+	return h.Check != nil && h.Check.Sites != nil && !slices.ContainsFunc(h.Check.Sites, func(site api.CheckedSite) bool { return site.Domain == domain })
+}
+
+// redisNotes are for the overview of a site: warnings about running instances, and how those of the server
+// are not what the panel wants. An instance that is listed there but does not run is among what the agent
+// says about the site.
+func (s *server) redisNotes(ctx context.Context, site store.Site) (warnings, differences []string) {
+	const unknown = "It is not known right now how the Redis of this site is."
 	list, err := s.Store.Redis(ctx, site.ID)
 	if err != nil {
 		s.Log.Error("cannot read which Redis a site has", "site", site.Spec.Domain.String(), "error", err)
-		return []string{unknown}
+		return []string{unknown}, nil
 	}
 	if len(list.Instances) == 0 || site.Status() == store.SiteWorking {
-		return nil
+		return nil, nil
 	}
 	state, err := s.redisStatusOf(ctx, site.Spec.Domain)
 	if err != nil {
-		return []string{unknown}
+		return []string{unknown}, nil
 	}
 	for _, one := range state.Instances {
 		if w := redisWarning(one); w != nil && one.State == api.ServiceRuns {
-			notes = append(notes, w.Title+". "+w.Text)
+			warnings = append(warnings, w.Title+". "+w.Text)
 		}
 	}
-	return notes
+	if redisSettled(site, list) {
+		for _, wanted := range list.Instances {
+			if text := redisDifference(wanted, findRedis(state.Instances, wanted.Name)); text != "" {
+				differences = append(differences, text+" The tab Redis can apply it again.")
+			}
+		}
+	}
+	return warnings, differences
 }

@@ -150,7 +150,7 @@ func TestCopyOfAnOldDatabase(t *testing.T) {
 // restore has ended.
 func restoredSite(t *testing.T, s *Store, status JobStatus) Site {
 	t.Helper()
-	site := createSite(t, s, "a.example", "old.a.example")
+	site := createPHPSite(t, s, "a.example", "old.a.example")
 	finish(t, s, JobSucceeded)
 	record := siteRecord(t, "a.example")
 	if _, _, err := s.AddCronJob(t.Context(), site.ID, 0, record.CronJobs[1], "x", 0, testTime); err != nil {
@@ -163,7 +163,7 @@ func restoredSite(t *testing.T, s *Store, status JobStatus) Site {
 		t.Fatal(err)
 	}
 	finish(t, s, JobFailed)
-	if _, err := s.AddRedis(t.Context(), site.ID, 0, api.RedisInstance{Name: mainRedis, MemoryMB: 512, Refuse: true}, "x", 0, testTime); err != nil {
+	if _, err := s.AddRedis(t.Context(), site.ID, 0, api.RedisInstance{Name: mainRedis, MemoryMB: 512, Refuse: true}, false, "x", 0, testTime); err != nil {
 		t.Fatal(err)
 	}
 	finish(t, s, JobFailed)

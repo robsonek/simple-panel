@@ -12,6 +12,26 @@ import (
 
 var mainRedis, secondRedis = ident.RedisNames()[0], ident.RedisNames()[1]
 
+// withPHP makes a site one with PHP.
+func withPHP(t *testing.T, spec api.SiteSpec) api.SiteSpec {
+	t.Helper()
+	version, err := ident.ParsePHPVersion("8.4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec.Kind, spec.PHP = api.KindPHP, &api.PHPSpec{Version: version, MemoryMB: 256}
+	return spec
+}
+
+func createPHPSite(t *testing.T, s *Store, names ...string) Site {
+	t.Helper()
+	site, err := s.CreateSite(t.Context(), withPHP(t, staticSite(t, names...)), "Create "+names[0], 0, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return site
+}
+
 func redisList(t *testing.T, s *Store, site int64) RedisList {
 	t.Helper()
 	list, err := s.Redis(t.Context(), site)
@@ -41,7 +61,7 @@ func appliedRedis(t *testing.T, s *Store, status JobStatus) api.RedisApply {
 
 func TestRedisIsStoredWithTheJobThatAppliesIt(t *testing.T) {
 	s := openTemp(t)
-	a, b := createSite(t, s, "a.example"), createSite(t, s, "b.example")
+	a, b := createPHPSite(t, s, "a.example"), createPHPSite(t, s, "b.example")
 	finish(t, s, JobSucceeded)
 	finish(t, s, JobSucceeded)
 	if list := redisList(t, s, a.ID); len(list.Instances)+len(list.Going) != 0 || list.Apply != nil || list.Version() != 0 {
@@ -50,14 +70,14 @@ func TestRedisIsStoredWithTheJobThatAppliesIt(t *testing.T) {
 	queue := api.RedisInstance{Name: secondRedis, MemoryMB: 64, Refuse: true}
 	cache := api.RedisInstance{Name: mainRedis, MemoryMB: 256}
 
-	first, err := s.AddRedis(t.Context(), a.ID, 0, queue, "Add", 0, testTime)
+	first, err := s.AddRedis(t.Context(), a.ID, 0, queue, false, "Add", 0, testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if list := redisList(t, s, a.ID); !slices.Equal(list.Instances, []api.RedisInstance{queue}) || list.Version() != first || list.Apply.Status != JobQueued {
 		t.Errorf("after the first one: %+v", list)
 	}
-	second, err := s.AddRedis(t.Context(), a.ID, first, cache, "Add", 0, testTime)
+	second, err := s.AddRedis(t.Context(), a.ID, first, cache, false, "Add", 0, testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +95,7 @@ func TestRedisIsStoredWithTheJobThatAppliesIt(t *testing.T) {
 		"an old version": func() (int64, error) {
 			return s.ChangeRedis(t.Context(), a.ID, first, cache, "Change", 0, testTime)
 		},
-		"one that is there": func() (int64, error) { return s.AddRedis(t.Context(), a.ID, second, cache, "Add", 0, testTime) },
+		"one that is there": func() (int64, error) { return s.AddRedis(t.Context(), a.ID, second, cache, false, "Add", 0, testTime) },
 		"one of another site": func() (int64, error) {
 			return s.ChangeRedis(t.Context(), b.ID, 0, cache, "Change", 0, testTime)
 		},
@@ -92,7 +112,7 @@ func TestRedisIsStoredWithTheJobThatAppliesIt(t *testing.T) {
 	if req = appliedRedis(t, s, JobSucceeded); !slices.Equal(req.Instances, []api.RedisInstance{cache, queue}) {
 		t.Errorf("request %+v", req)
 	}
-	if all, err := s.SitesWithRedis(t.Context()); err != nil || len(all) != 1 || !slices.Equal(all[a.ID], []api.RedisInstance{cache, queue}) {
+	if all, err := s.SitesWithRedis(t.Context()); err != nil || len(all) != 1 || !slices.Equal(all[a.ID].Instances, []api.RedisInstance{cache, queue}) || all[a.ID].Version() != third {
 		t.Errorf("all sites: %+v, %v", all, err)
 	}
 	if _, err := s.RemoveRedis(t.Context(), a.ID, third, queue.Name, "Remove", 0, testTime); err != nil {
@@ -119,11 +139,11 @@ func TestRedisIsStoredWithTheJobThatAppliesIt(t *testing.T) {
 func TestAnInstanceThatStillGoesCannotBeAdded(t *testing.T) {
 	for _, status := range []JobStatus{JobFailed, JobInterrupted} {
 		s := openTemp(t)
-		site := createSite(t, s, "a.example")
+		site := createPHPSite(t, s, "a.example")
 		finish(t, s, JobSucceeded)
 		cache := api.RedisInstance{Name: mainRedis, MemoryMB: 256}
 		add := func(version int64, instance api.RedisInstance) (int64, error) {
-			return s.AddRedis(t.Context(), site.ID, version, instance, "Add", 0, testTime)
+			return s.AddRedis(t.Context(), site.ID, version, instance, false, "Add", 0, testTime)
 		}
 		version, err := add(0, cache)
 		if err != nil {
@@ -176,9 +196,9 @@ func TestAnInstanceThatStillGoesCannotBeAdded(t *testing.T) {
 
 func TestRedisOfASiteThatIsBeingDeleted(t *testing.T) {
 	s := openTemp(t)
-	site := createSite(t, s, "a.example")
+	site := createPHPSite(t, s, "a.example")
 	finish(t, s, JobSucceeded)
-	version, err := s.AddRedis(t.Context(), site.ID, 0, api.RedisInstance{Name: mainRedis, MemoryMB: 256}, "Add", 0, testTime)
+	version, err := s.AddRedis(t.Context(), site.ID, 0, api.RedisInstance{Name: mainRedis, MemoryMB: 256}, false, "Add", 0, testTime)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,11 +218,14 @@ func TestRedisOfASiteThatIsBeingDeleted(t *testing.T) {
 // 0.2 had eight migrations.
 func TestSitesOfAnOldDatabaseCanHaveRedis(t *testing.T) {
 	s := openOld(t, 8, siteWithJob(t, 1, "a.example"), siteWithJob(t, 2, "b.example"))
-	for _, id := range []int64{1, 2} {
+	for id, name := range map[int64]string{1: "a.example", 2: "b.example"} {
+		if _, err := s.db.Exec("UPDATE sites SET spec = ? WHERE id = ?", string(mustJSON(t, withPHP(t, staticSite(t, name)))), id); err != nil {
+			t.Fatal(err)
+		}
 		if list := redisList(t, s, id); len(list.Instances) != 0 || list.Version() != 0 {
 			t.Errorf("site %d: %+v", id, list)
 		}
-		applying, err := s.AddRedis(t.Context(), id, 0, api.RedisInstance{Name: mainRedis, MemoryMB: 256}, "Add", 0, testTime)
+		applying, err := s.AddRedis(t.Context(), id, 0, api.RedisInstance{Name: mainRedis, MemoryMB: 256}, false, "Add", 0, testTime)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -216,5 +239,73 @@ func TestSitesOfAnOldDatabaseCanHaveRedis(t *testing.T) {
 	}
 	if _, err := s.db.Exec("INSERT INTO redis_instances (site_id, name, memory_mb, refuse) VALUES (1, 'main', 16, 0)"); err == nil {
 		t.Error("a site has the same instance twice")
+	}
+}
+
+// Whoever adds an instance has not seen one of the server with the same name. What comes later has.
+func TestOnlyANewInstanceIsAskedForAsNew(t *testing.T) {
+	s := openTemp(t)
+	site := createPHPSite(t, s, "a.example")
+	finish(t, s, JobSucceeded)
+	cache := api.RedisInstance{Name: mainRedis, MemoryMB: 256}
+	version, err := s.AddRedis(t.Context(), site.ID, 0, cache, false, "Add", 0, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []JobStatus{JobQueued, JobFailed} {
+		if list := redisList(t, s, site.ID); !slices.Equal(list.Adding, []ident.RedisName{mainRedis}) {
+			t.Errorf("%s: adding %v", status, list.Adding)
+		}
+		if status == JobQueued {
+			if req := appliedRedis(t, s, JobFailed); !slices.Equal(req.New, []ident.RedisName{mainRedis}) {
+				t.Errorf("request %+v", req)
+			}
+		}
+	}
+	if version, err = s.ApplyRedis(t.Context(), site.ID, version, "Apply", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if req := appliedRedis(t, s, JobSucceeded); req.New != nil || len(req.Instances) != 1 || len(redisList(t, s, site.ID).Adding) != 0 {
+		t.Errorf("request %+v", req)
+	}
+	if _, err := s.AddRedis(t.Context(), site.ID, version, api.RedisInstance{Name: secondRedis, MemoryMB: 64}, true, "Add", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if req := appliedRedis(t, s, JobSucceeded); req.New != nil || len(req.Instances) != 2 {
+		t.Errorf("taken over: %+v", req)
+	}
+}
+
+// The page and the store look at different moments, so the store looks at the kind itself.
+func TestRedisIsOnlyForSitesWithPHP(t *testing.T) {
+	s := openTemp(t)
+	static, err := s.CreateSite(t.Context(), staticSite(t, "static.example"), "Create", 0, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(t, s, JobSucceeded)
+	cache := api.RedisInstance{Name: mainRedis, MemoryMB: 256}
+	jobs := s.count(t, "jobs")
+	if _, err := s.AddRedis(t.Context(), static.ID, 0, cache, false, "Add", 0, testTime); !errors.Is(err, ErrNeedsPHP) {
+		t.Errorf("a static site: %v", err)
+	}
+	site := createPHPSite(t, s, "a.example")
+	finish(t, s, JobSucceeded)
+	without := func(spec *api.SiteSpec) { spec.Kind, spec.PHP = api.KindStatic, nil }
+	version, err := s.AddRedis(t.Context(), site.ID, 0, cache, false, "Add", 0, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateSite(t.Context(), site.ID, site.Version(), without, "Change", 0, testTime); !errors.Is(err, ErrHasRedis) {
+		t.Errorf("a site with Redis becomes static: %v", err)
+	}
+	if n := s.count(t, "redis_instances"); n != 1 || s.count(t, "jobs") != jobs+2 {
+		t.Errorf("%d instances", n)
+	}
+	if _, err := s.RemoveRedis(t.Context(), site.ID, version, mainRedis, "Remove", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateSite(t.Context(), site.ID, site.Version(), without, "Change", 0, testTime); err != nil {
+		t.Errorf("without any: %v", err)
 	}
 }

@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -373,7 +375,7 @@ func TestRedisThatOnlyTheServerHas(t *testing.T) {
 	if !slices.Equal(form["name"], []string{"main", "second"}) || !slices.Equal(form["memory"], []string{"512", "256"}) || !slices.Equal(form["full"], []string{"refuse", "remove"}) {
 		t.Errorf("the forms have %v", form)
 	}
-	if res := p.post(path, "redis_version", "0", "name", "main", "memory", "512", "full", "refuse"); res.StatusCode != 303 {
+	if res := p.post(path, "redis_version", "0", "name", "main", "memory", "512", "full", "refuse", "take_over", "yes"); res.StatusCode != 303 {
 		t.Fatalf("take over: %d %s", res.StatusCode, res.text())
 	}
 	if _, req := p.lastRequest(); len(req.Remove) != 0 || len(req.Instances) != 1 {
@@ -400,7 +402,7 @@ func TestRedisThatTheServerDoesNotHave(t *testing.T) {
 	p.add(path, running(mainRedis, 256, false, 1))
 	p.onServer()
 	page := p.get(path)
-	wantText(t, "missing", page, "The server does not have all that is listed here.", "It is not on the server.", "Apply it again")
+	wantText(t, "missing", page, "The Redis on the server is not as it is listed here.", "Redis main is not on the server.", "Apply it again")
 	if strings.Contains(page.text(), "Use it in the site") {
 		t.Error("lines for one that is not there")
 	}
@@ -503,7 +505,7 @@ func TestTheDashboardAsksAboutTheRedisOfAllSites(t *testing.T) {
 		if i == 0 { // has none, so nobody asks
 			continue
 		}
-		if _, err := p.Store.AddRedis(t.Context(), site.ID, 0, api.RedisInstance{Name: mainRedis, MemoryMB: 100, Refuse: true}, "x", 0, p.time); err != nil {
+		if _, err := p.Store.AddRedis(t.Context(), site.ID, 0, api.RedisInstance{Name: mainRedis, MemoryMB: 100, Refuse: true}, false, "x", 0, p.time); err != nil {
 			t.Fatal(err)
 		}
 		p.finish(store.JobSucceeded, "")
@@ -529,38 +531,46 @@ func TestReadyLines(t *testing.T) {
 		instances []api.RedisInstance
 		want      []string // the texts
 		notes     string   // is among the notes
+		careful   string   // what comes before the lines, or ""
 	}{
-		"nothing": {api.PresetLaravel, nil, nil, ""},
+		"nothing": {api.PresetLaravel, nil, nil, "", ""},
 		"Laravel, a cache": {api.PresetLaravel, []api.RedisInstance{cache},
-			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nCACHE_STORE=redis"}, "Sessions and the queue stay where they are"},
+			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nCACHE_STORE=redis"}, "<code>REDIS_URL</code> or <code>REDIS_CACHE_HOST</code>, take it out", "SESSION_DRIVER=redis</code> or <code>QUEUE_CONNECTION=redis</code>, sessions and jobs would land in this Redis, which can remove them. So set those to what the project used before, for example <code>database</code>, or add a second Redis first."},
 		"Laravel, a queue": {api.PresetLaravel, []api.RedisInstance{other(queue, mainRedis)},
-			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis"}, "The cache stays where it is"},
+			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis"}, "<code>REDIS_URL</code> or <code>REDIS_CACHE_HOST</code>, take it out", "CACHE_STORE=redis</code>, the cache would fill this Redis, which then takes no new jobs and sessions. So set that to what the project used before, for example <code>database</code>, or add a second Redis first."},
 		"Laravel, both": {api.PresetLaravel, []api.RedisInstance{cache, queue},
-			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + secondSocket + "\nREDIS_PORT=0\nREDIS_CACHE_HOST=" + mainSocket + "\nCACHE_STORE=redis\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis", line}, "Visitors have to log in once more"},
+			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + secondSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nREDIS_CACHE_HOST=" + mainSocket + "\nCACHE_STORE=redis\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis", line}, "Visitors have to log in once more", ""},
 		"Laravel, both the other way round": {api.PresetLaravel, []api.RedisInstance{other(queue, mainRedis), other(cache, secondRedis)},
-			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_CACHE_HOST=" + secondSocket + "\nCACHE_STORE=redis\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis", line}, ""},
+			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nREDIS_CACHE_HOST=" + secondSocket + "\nCACHE_STORE=redis\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis", line}, "a line <code>REDIS_URL</code>, take it out", ""},
 		"Laravel, two caches": {api.PresetLaravel, []api.RedisInstance{cache, other(cache, secondRedis)},
-			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nCACHE_STORE=redis"}, ""},
+			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nCACHE_STORE=redis"}, "These lines do not use Redis second, because both do the same", "or have Redis second above refuse new data first."},
+		"Laravel, two queues": {api.PresetLaravel, []api.RedisInstance{other(queue, mainRedis), queue},
+			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis"}, "These lines do not use Redis second", "or have Redis second above remove what was used least recently first."},
 		"WordPress, a cache": {api.PresetWordPress, []api.RedisInstance{cache},
-			[]string{"define('WP_REDIS_SCHEME', 'unix');\ndefine('WP_REDIS_PATH', '" + mainSocket + "');"}, "Redis Object Cache"},
+			[]string{"define('WP_REDIS_SCHEME', 'unix');\ndefine('WP_REDIS_PATH', '" + mainSocket + "');"}, "Redis Object Cache", ""},
 		"WordPress, a queue": {api.PresetWordPress, []api.RedisInstance{queue},
-			[]string{"define('WP_REDIS_SCHEME', 'unix');\ndefine('WP_REDIS_PATH', '" + secondSocket + "');"}, "WordPress uses Redis as a cache only"},
+			[]string{"define('WP_REDIS_SCHEME', 'unix');\ndefine('WP_REDIS_PATH', '" + secondSocket + "');"}, "WordPress uses Redis as a cache only", ""},
 		"WordPress, both": {api.PresetWordPress, []api.RedisInstance{other(queue, mainRedis), other(cache, secondRedis)},
-			[]string{"define('WP_REDIS_SCHEME', 'unix');\ndefine('WP_REDIS_PATH', '" + secondSocket + "');"}, ""},
+			[]string{"define('WP_REDIS_SCHEME', 'unix');\ndefine('WP_REDIS_PATH', '" + secondSocket + "');"}, "only one of the two, because WordPress needs no more", ""},
 		"another one": {api.PresetGeneral, []api.RedisInstance{queue},
-			[]string{"$redis = new Redis();\n$redis->connect('" + secondSocket + "');"}, "enter the socket as the host and 0 as the port"},
+			[]string{"$redis = new Redis();\n$redis->connect('" + secondSocket + "');"}, "enter the socket as the host and 0 as the port", ""},
+		"another one, with two": {api.PresetGeneral, []api.RedisInstance{cache, other(cache, secondRedis)},
+			[]string{"$redis = new Redis();\n$redis->connect('" + mainSocket + "');"}, "Each Redis has a socket of its own", ""},
 	} {
 		site := store.Site{Spec: api.SiteSpec{Domain: domain("a.example"), User: ident.DeriveSiteUser(domain("a.example")), PHP: &api.PHPSpec{Preset: tt.preset}}}
 		var texts []string
-		notes := ""
+		notes, careful := "", ""
 		if ready := readyLinesOf(site, tt.instances); ready != nil {
 			notes = fmt.Sprint(ready.Notes)
+			if len(ready.Careful) > 0 {
+				careful = string(ready.Careful[0])
+			}
 			for _, line := range ready.Lines {
 				texts = append(texts, line.Text)
 			}
 		}
-		if !slices.Equal(texts, tt.want) || !strings.Contains(notes, tt.notes) {
-			t.Errorf("%s: %q, notes %q", name, texts, notes)
+		if !slices.Equal(texts, tt.want) || !strings.Contains(notes, tt.notes) || !strings.Contains(careful, tt.careful) || (careful != "") != (tt.careful != "") {
+			t.Errorf("%s: %q, notes %q, careful %q", name, texts, notes, careful)
 		}
 	}
 }
@@ -584,7 +594,7 @@ func TestTheReadyLinesCanBeCopied(t *testing.T) {
 	}
 	for id, want := range map[string]string{
 		"socket-main": mainSocket, "socket-second": secondSocket,
-		"lines-env":    "REDIS_CLIENT=phpredis\nREDIS_HOST=" + secondSocket + "\nREDIS_PORT=0\nREDIS_CACHE_HOST=" + mainSocket + "\nCACHE_STORE=redis\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis",
+		"lines-env":    "REDIS_CLIENT=phpredis\nREDIS_HOST=" + secondSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nREDIS_CACHE_HOST=" + mainSocket + "\nCACHE_STORE=redis\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis",
 		"lines-config": "'host' => env('REDIS_CACHE_HOST', env('REDIS_HOST', '127.0.0.1')),",
 	} {
 		if copied[id] != want {
@@ -673,5 +683,353 @@ func TestQuestionsNameTheRedisOfASite(t *testing.T) {
 	}
 	if text := deletion(); !strings.Contains(text, "Any Redis that it has goes with all of its data") {
 		t.Errorf("deletion without an answer: %s", text)
+	}
+}
+
+// The panel shows what is in force. If the server has other settings than the panel, because a change has
+// failed or root has restored an older backup, all pages say so, and whatever depends on the settings
+// follows the server.
+func TestOtherSettingsOnTheServer(t *testing.T) {
+	const sessions = "SESSION_DRIVER=redis\nQUEUE_CONNECTION=redis"
+	for name, tt := range map[string]struct {
+		panel, server api.RedisInstanceStatus
+		there         string // how it is on the server
+		jobs          bool   // it can have jobs, so the lines are for a queue and the question says so
+	}{
+		"it still removes data": {running(mainRedis, 256, true, 1), running(mainRedis, 256, false, 1), "256 MB and removes data when it is full", false},
+		"it still refuses":      {running(mainRedis, 256, false, 1), running(mainRedis, 256, true, 1), "256 MB and refuses new data when it is full", true},
+		"less memory":           {running(mainRedis, 256, true, 1), running(mainRedis, 64, true, 1), "64 MB and refuses new data when it is full", true},
+	} {
+		p := newRedisPanel(t)
+		site, path := p.open("kind", "laravel")
+		p.add(path, tt.panel)
+		difference := "Redis main has other settings on the server than in the panel. There it has " + tt.there + "."
+		for _, page := range []response{p.get(path), p.get(sitePath(site) + "/server"), p.get("/")} {
+			if strings.Contains(page.text(), "other settings") {
+				t.Fatalf("%s: a difference where there is none: %s", name, page.text())
+			}
+		}
+		p.onServer(tt.server)
+		page := p.get(path)
+		wantText(t, name, page, difference, "The Redis on the server is not as it is listed here.", "Apply it again")
+		if strings.Contains(page.body, sessions) != tt.jobs {
+			t.Errorf("%s: the lines: %s", name, page.text())
+		}
+		overview := p.get(sitePath(site) + "/server")
+		wantText(t, name+", overview", overview, "Changed", difference)
+		if strings.Contains(overview.text(), "The server matches the settings.") || strings.Contains(overview.body, "/apply") {
+			t.Errorf("%s: the overview: %s", name, overview.text())
+		}
+		wantText(t, name+", dashboard", p.get("/"), "a.example: Redis main has other settings than in the panel", difference)
+		question := p.send(page, path+"/main/remove")
+		if !question.isQuestion() || strings.Contains(question.text(), "Jobs that still wait in it never run") != tt.jobs {
+			t.Errorf("%s: the question: %s", name, question.text())
+		}
+
+		// While a job of it is going on, that is only a matter of time.
+		if res := p.send(page, path+"/apply"); res.StatusCode != 303 {
+			t.Fatal(res.StatusCode)
+		}
+		for _, page := range []response{p.get(path), p.get(sitePath(site) + "/server"), p.get("/")} {
+			if strings.Contains(page.text(), "other settings") {
+				t.Errorf("%s: a difference while the job waits: %s", name, page.text())
+			}
+		}
+	}
+}
+
+func TestAnInstanceThatIsMissingIsSaidEverywhere(t *testing.T) {
+	p := newRedisPanel(t)
+	site, path := p.open()
+	p.add(path, running(mainRedis, 256, false, 1))
+	p.onServer()
+	overview := p.get(sitePath(site) + "/server")
+	wantText(t, "overview", overview, "Changed", "Redis main is not on the server. The tab Redis can apply it again.")
+	home := p.get("/")
+	wantText(t, "dashboard", home, "a.example: Redis main is not on the server", "Apply it again on the tab Redis.")
+	if !strings.Contains(home.body, `href="`+path+`"`) {
+		t.Error("the dashboard does not lead to the tab")
+	}
+	// A site that is not there at all lacks this as well, which nobody has to read.
+	inner := p.agent
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpSiteCheck {
+			return api.SiteCheck{Sites: []api.CheckedSite{}}, nil
+		}
+		return inner(op, req, progress)
+	})
+	home = p.get("/")
+	wantText(t, "a missing site", home, "a.example is not on this server any more")
+	if strings.Contains(home.text(), "Redis main") {
+		t.Errorf("a missing site: %s", home.text())
+	}
+}
+
+// With CONFIG SET a site changes only what its instance does until it starts again.
+func TestALimitThatTheSiteHasSetIsNoDifference(t *testing.T) {
+	for limit, shows := range map[int64]string{100 * megabyte: "Limit 100.0 MB, which the site has set itself", 0: "Limit None, which the site has set itself", 256 * megabyte: ""} {
+		p := newRedisPanel(t)
+		site, path := p.open()
+		status := running(mainRedis, 256, true, 1)
+		p.add(path, status)
+		status.LimitBytes = limit
+		p.onServer(status)
+		page := p.get(path)
+		if !strings.Contains(page.text(), shows) || strings.Contains(page.text(), "Limit ") != (shows != "") {
+			t.Errorf("%d: %s", limit, page.text())
+		}
+		for _, page := range []response{page, p.get(sitePath(site) + "/server"), p.get("/")} {
+			if strings.Contains(page.text(), "other settings on the server") || strings.Contains(page.body, "redis/apply") {
+				t.Errorf("%d is a difference: %s", limit, page.text())
+			}
+		}
+	}
+}
+
+// Without an answer, nobody knows whether an instance has jobs.
+func TestTheQuestionOfARemovalWithoutAnAnswer(t *testing.T) {
+	p := newRedisPanel(t)
+	_, path := p.open()
+	p.add(path, running(mainRedis, 256, false, 1))
+	p.silent = true
+	question := p.send(p.get(path), path+"/main/remove")
+	wantText(t, "without an answer", question, "The server does not say right now what it is for: jobs that still wait in it never run")
+}
+
+// The page could not show it, so nobody knows that it is there, with a queue in it for example.
+func TestAddingTakesOverNothingThatThePageHasNotShown(t *testing.T) {
+	p := newRedisPanel(t)
+	site, path := p.open()
+	p.onServer(running(mainRedis, 512, true, 3))
+	p.silent = true
+	page := p.get(path)
+	p.silent = false
+	jobs := p.jobs()
+	res := p.send(page, path)
+	if res.StatusCode != 409 || p.jobs() != jobs || len(p.redis(site).Instances) != 0 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	wantText(t, "the answer", res, "The server has Redis main already, which the page did not show. So nothing was done.", "Redis main, only on the server", "Take over")
+	if form := res.form(path); form.Get("memory") != "512" || form.Get("full") != "refuse" || form.Get("take_over") != "yes" {
+		t.Errorf("the form is not that of the instance: %v", form)
+	}
+
+	// If the agent is silent then as well, the request tells it what the page has not known.
+	p.silent = true
+	if res := p.send(page, path); res.StatusCode != 303 {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	if _, req := p.lastRequest(); !slices.Equal(req.New, []ident.RedisName{mainRedis}) {
+		t.Errorf("%+v", req)
+	}
+	// Nothing about it can be asked for before that has ended, or the next request would do it.
+	refused := func(when, says string) {
+		t.Helper()
+		page, jobs := p.get(path), p.jobs()
+		wantText(t, when, page, says)
+		version := fmt.Sprint(p.redis(site).Version())
+		for _, tt := range [][]string{{path, "name", "second", "memory", "64", "full", "remove"}, {path + "/main", "memory", "64", "full", "remove"}, {path + "/apply"}, {path + "/main/remove"}} {
+			if res := p.post(tt[0], append(tt[1:], "redis_version", version)...); res.StatusCode != 409 || !strings.Contains(res.text(), says) {
+				t.Errorf("%s: %s: %d", when, tt[0], res.StatusCode)
+			}
+		}
+		if p.jobs() != jobs {
+			t.Errorf("%s: something was asked for", when)
+		}
+	}
+	p.silent = false
+	refused("while it is being added", "Redis main is being added. The Redis of this site can be changed once that has ended.")
+	p.finish(store.JobFailed, "the server has Redis main of a.example already")
+	p.silent = true
+	refused("after that has failed, without an answer", "Redis main was to be added, but that did not succeed, and it is not known what the server has of it.")
+	p.silent = false
+	page = p.get(path)
+	wantText(t, "after that has failed", page, "There it has 512 MB and refuses new data when it is full.")
+	if res := p.send(page, path+"/apply"); res.StatusCode != 303 {
+		t.Fatalf("apply: %d %s", res.StatusCode, res.text())
+	}
+	if _, req := p.lastRequest(); req.New != nil {
+		t.Errorf("somebody has seen it now: %+v", req)
+	}
+}
+
+// Between the look at a site and the change, another tab can have changed it.
+func TestTheKindChangesInBetween(t *testing.T) {
+	p := newRedisPanel(t)
+	site, path := p.open()
+	during := func(op string, time int32, change func()) { // of the times that the agent is asked for op
+		inner, times := p.agent, new(atomic.Int32)
+		p.setAgent(func(asked string, req json.RawMessage, progress rpc.Progress) (any, error) {
+			if asked == op && times.Add(1) == time {
+				change()
+			}
+			return inner(asked, req, progress)
+		})
+	}
+	page := p.get(path)
+	during(api.OpRedisStatus, 1, func() {
+		if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), func(spec *api.SiteSpec) { spec.Kind, spec.PHP = api.KindStatic, nil }, "x", 0, p.time); err != nil {
+			t.Error(err)
+		}
+	})
+	if res := p.send(page, path); res.StatusCode != 404 || len(p.redis(site).Instances) != 0 {
+		t.Errorf("Redis for a static site: %d", res.StatusCode)
+	}
+
+	p = newRedisPanel(t)
+	site, _ = p.open()
+	settings := sitePath(site) + "/settings"
+	question := p.send(p.get(settings), settings, "kind", "static")
+	added := false
+	during(api.OpRedisStatus, 2, func() { // the first look is before the code is used up, the second one after
+		added = true
+		if _, err := p.Store.AddRedis(t.Context(), site.ID, 0, api.RedisInstance{Name: mainRedis, MemoryMB: 64}, false, "x", 0, p.time); err != nil {
+			t.Error(err)
+		}
+	})
+	res := p.confirm(question)
+	if res.StatusCode != 422 || res.errorAt("kind") != kindWithRedis || !added {
+		t.Errorf("a static site with Redis: %d %q", res.StatusCode, res.errorAt("kind"))
+	}
+	if p.site().Spec.PHP == nil {
+		t.Error("the site has Redis and no PHP")
+	}
+}
+
+func TestTheFixedLimitWithoutTheMemoryOfTheServer(t *testing.T) {
+	p := newRedisPanel(t)
+	_, path := p.open()
+	p.memory = 0
+	jobs := p.jobs()
+	for _, memory := range []string{"9000000000000", fmt.Sprint(api.RedisMemoryLimit + 1)} {
+		if res := p.send(p.get(path), path, "memory", memory); res.StatusCode != 422 || !strings.Contains(res.errorAt("memory-main"), "At most 1048576 MB are possible") || p.jobs() != jobs {
+			t.Errorf("%s: %d %q", memory, res.StatusCode, res.errorAt("memory-main"))
+		}
+	}
+}
+
+// Nobody is told that the server has no Redis if that is not known.
+func TestWhetherTheServerHasRedisIsNotKnown(t *testing.T) {
+	p := newRedisPanel(t)
+	_, path := p.open()
+	p.state.Version, p.state.Unclear = "", true
+	if text := p.get(path).text(); strings.Contains(text, "This server has no Redis yet") {
+		t.Error(text)
+	}
+}
+
+func TestWordPressNeedsOnlyOneRedis(t *testing.T) {
+	const says = "WordPress needs only one. The second one is for programs of your own."
+	for _, kind := range []string{"wordpress", "laravel"} {
+		p := newRedisPanel(t)
+		_, path := p.open("kind", kind)
+		if strings.Contains(p.get(path).text(), says) {
+			t.Errorf("%s: about the first one", kind)
+		}
+		p.add(path, running(mainRedis, 256, false, 1))
+		if strings.Contains(p.get(path).text(), says) != (kind == "wordpress") {
+			t.Errorf("%s: about the second one", kind)
+		}
+	}
+}
+
+// Sites whose agent hangs must not add up, and the agent gets only so many questions at once.
+func TestTheDashboardDoesNotWaitForEverySite(t *testing.T) {
+	p := newRedisPanel(t)
+	p.agentTimeout = time.Second // so that a busy machine makes no difference
+	const sites = 2*maxRedisAsks + 3
+	for i := range sites {
+		site := p.activeSite(fmt.Sprintf("s%d.example", i), "kind", "php")
+		if _, err := p.Store.AddRedis(t.Context(), site.ID, 0, api.RedisInstance{Name: mainRedis, MemoryMB: 100}, false, "x", 0, p.time); err != nil {
+			t.Fatal(err)
+		}
+		p.finish(store.JobSucceeded, "")
+	}
+	var now, most atomic.Int32
+	inner := p.agent
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op != api.OpRedisStatus {
+			return inner(op, req, progress)
+		}
+		n := now.Add(1)
+		for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+		}
+		time.Sleep(2 * p.agentTimeout)
+		now.Add(-1)
+		return api.RedisStatus{}, nil
+	})
+	began := time.Now()
+	home := p.get("/")
+	if took := time.Since(began); took > 5*p.agentTimeout/2 { // each further turn would take as long again
+		t.Errorf("the dashboard has taken %s", took)
+	}
+	if n := most.Load(); n != maxRedisAsks {
+		t.Errorf("%d sites were asked about at once, want %d", n, maxRedisAsks)
+	}
+	wantText(t, "sites without a turn", home, "The server did not answer in time.")
+	for i := range sites {
+		if !strings.Contains(home.text(), fmt.Sprintf("the Redis of s%d.example", i)) {
+			t.Errorf("nothing is said about site %d", i)
+		}
+	}
+}
+
+// While a job changes the site, its Redis can be anything.
+func TestRedisOfASiteWhoseJobRuns(t *testing.T) {
+	p := newRedisPanel(t)
+	site, path := p.open()
+	p.add(path, running(mainRedis, 256, true, 1))
+	p.onServer(running(secondRedis, 100, true, 95))
+	if _, err := p.Store.UpdateSite(t.Context(), site.ID, site.Version(), nil, "x", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	for what, page := range map[string]response{"the tab": p.get(path), "the overview": p.get(sitePath(site) + "/server"), "the dashboard": p.get("/")} {
+		for _, text := range []string{"is not on the server", "only on the server", "95% full"} {
+			if strings.Contains(page.text(), text) {
+				t.Errorf("%s says %q", what, text)
+			}
+		}
+	}
+}
+
+func TestTheRedisOfASiteThatOnlyTheServerHas(t *testing.T) {
+	p := newRedisPanel(t)
+	p.onServer(running(mainRedis, 256, true, 1))
+	inner := p.agent
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		if op == api.OpSiteStatus {
+			return api.SiteState{Exists: true}, nil
+		}
+		return inner(op, req, progress)
+	})
+	// Without PHP, no tab could remove it.
+	res := p.createSite("domain", "a.example", "kind", "static")
+	if res.StatusCode != 422 || !strings.Contains(res.errorAt("kind"), "The server has this site already, with Redis") {
+		t.Errorf("static: %d %q", res.StatusCode, res.errorAt("kind"))
+	}
+	res = p.createSite("domain", "a.example", "kind", "php")
+	wantText(t, "the question", res, "Any Redis that it has stays as well, and the tab Redis offers to take it over.")
+	p.onServer()
+	if res := p.createSite("domain", "a.example", "kind", "static"); !res.isQuestion() || strings.Contains(res.text(), "Any Redis") {
+		t.Errorf("without Redis: %d %s", res.StatusCode, res.text())
+	}
+}
+
+func TestANewBeginningNamesTheRedis(t *testing.T) {
+	for _, some := range []bool{true, false} {
+		p := newRedisPanel(t)
+		site, path := p.open()
+		if some {
+			p.add(path, running(mainRedis, 256, true, 1))
+		}
+		inner := p.agent
+		p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+			if op == api.OpSiteCheck {
+				return api.SiteCheck{Sites: []api.CheckedSite{}}, nil
+			}
+			return inner(op, req, progress)
+		})
+		question := p.post(sitePath(site)+"/recreate", "version", fmt.Sprint(site.Version()))
+		wantText(t, "the question", question, map[bool]string{true: "The cron jobs, SSH keys and Redis that the panel still lists", false: "The cron jobs and SSH keys that the panel still lists"}[some])
 	}
 }

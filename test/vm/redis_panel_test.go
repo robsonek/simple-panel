@@ -14,6 +14,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 // redisApp writes into an instance and reads from it, as any application does. It gets the socket in its address.
@@ -117,6 +120,30 @@ func TestRedisInThePanel(t *testing.T) {
 	b.does(t, "back", path+"/second", settings("", "64", "refuse"))
 
 	checkOvercommitAdvice(t, b)
+
+	writes("before other settings", "second")
+	// The server gets other settings past the panel, as with an older backup that root restores.
+	mustSetRedis(t, spec, []string{"main 64", "second 32 refuse"})
+	const difference = "Redis second has other settings on the server than in the panel. There it has 32 MB and refuses new data when it is full."
+	for place, address := range places {
+		wantPage(t, "other settings, "+place, b.get(t, address), difference)
+	}
+	b.does(t, "apply it again", path+"/apply", form(url.Values{}))
+	for place, address := range places {
+		if page := b.get(t, address); page.status != 200 || strings.Contains(page.body, "other settings") {
+			t.Errorf("%s still has a difference: %d %s", place, page.status, page.body)
+		}
+	}
+	wantInRedis(t, "after all of that", spec, "second", "v", "GETRANGE", "from-php", "0", "0")
+	// A web process that asks for a new one without having seen the one that is there.
+	unseen := api.RedisApply{Site: spec.Domain, User: spec.User, Remove: []ident.RedisName{}, New: []ident.RedisName{parse(t, ident.ParseRedisName, "second")},
+		Instances: []api.RedisInstance{{Name: parse(t, ident.ParseRedisName, "second"), MemoryMB: 256}}}
+	if _, err := call[struct{}](t, api.OpRedisApply, unseen); err == nil || !strings.Contains(err.Error(), "the server has Redis second of shop.test already") {
+		t.Errorf("a new one with the name of one that is there: %v", err)
+	}
+	if status := redisStatus(t, spec, "second"); status.MemoryMB != 64 || !status.Refuse {
+		t.Errorf("it was changed: %+v", status)
+	}
 
 	remove("main")
 	if page := b.get(t, path); strings.Contains(page.body, "Redis main</h2>") || !strings.Contains(page.body, "Add a second Redis") {

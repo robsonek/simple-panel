@@ -52,10 +52,6 @@ const (
 
 	redisSavePoints = "900 1 300 100 60 10000"
 
-	// mostRedisMemory only keeps nonsense away, also from a backup. What counts is
-	// api.MaxRedisMemory.
-	mostRedisMemory = 1 << 20 // MB
-
 	// redisGlance is how long an instance has for its answer to a page.
 	redisGlance = 1500 * time.Millisecond
 )
@@ -919,8 +915,13 @@ func validateRedis(req api.RedisApply) error {
 			return rpc.Invalid(fmt.Sprintf("Redis %s is given twice, or is to go and to stay", instance.Name))
 		}
 		seen[instance.Name] = true
-		if instance.MemoryMB < api.MinRedisMemory || instance.MemoryMB > mostRedisMemory {
-			return rpc.Invalid(fmt.Sprintf("Redis %s must have at least %d MB of memory", instance.Name, api.MinRedisMemory))
+		if instance.MemoryMB < api.MinRedisMemory || instance.MemoryMB > api.RedisMemoryLimit {
+			return rpc.Invalid(fmt.Sprintf("Redis %s must have at least %d MB of memory, and at most %d MB", instance.Name, api.MinRedisMemory, api.RedisMemoryLimit))
+		}
+	}
+	for _, name := range req.New {
+		if !slices.ContainsFunc(req.Instances, func(instance api.RedisInstance) bool { return instance.Name == name }) {
+			return rpc.Invalid(fmt.Sprintf("Redis %s is new, but not among the instances", name))
 		}
 	}
 	return nil
@@ -936,6 +937,11 @@ func (a *Agent) siteForRedis(ctx context.Context, req api.RedisApply) (spec api.
 	}
 	if len(req.Instances) > 0 && spec.PHP == nil {
 		return spec, uid, nil, nil, rpc.Conflict("only a site with PHP can have Redis")
+	}
+	for _, instance := range present {
+		if slices.Contains(req.New, instance.Name) {
+			return spec, uid, nil, nil, rpc.Conflict(fmt.Sprintf("the server has Redis %s of %s already, which the panel did not know. Nothing was changed. The tab Redis shows how it is there", instance.Name, req.Site))
+		}
 	}
 	total, _ := a.memoryMB()
 	most := api.MaxRedisMemory(total)
@@ -1098,15 +1104,17 @@ func (a *Agent) missRedis(ctx context.Context, record *siteRecord, p rpc.Progres
 // redisStatus implements api.OpRedisStatus.
 func (a *Agent) redisStatus(ctx context.Context, ref api.SiteRef, _ rpc.Progress) (api.RedisStatus, error) {
 	status := api.RedisStatus{Instances: []api.RedisInstanceStatus{}}
+	version, err := a.redisVersion(ctx)
+	if err != nil {
+		slog.Warn("cannot tell which version of Redis is installed", "error", err)
+	}
+	status.Version, status.Unclear = version, err != nil
 	spec, uid, err := a.createdSite(ref.Domain)
 	if isReported(err) {
 		return status, nil // the site is not on the server yet
 	}
 	if err != nil {
 		return status, err
-	}
-	if status.Version, err = a.redisVersion(ctx); err != nil {
-		slog.Warn("cannot tell which version of Redis is installed", "error", err)
 	}
 	instances, _, err := a.loadRedis(spec.User.String())
 	if err != nil || len(instances) == 0 {
