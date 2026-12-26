@@ -2,6 +2,8 @@ module github.com/robsonek/simple-panel
 
 go 1.27
 
+toolchain go1.27.5
+
 require (
 	github.com/yuin/goldmark v1.8.8
 	golang.org/x/crypto v0.62.0

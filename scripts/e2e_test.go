@@ -82,10 +82,17 @@ for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*)
 cp '`+c.dir+`'"/built/simple-panel_${v}_$a.deb" "$o/"
 `)
 	c.write(".gitignore", "/dist/\n", 0o644)
+	if out, err := c.run("keyring.sh", filepath.Join(c.dir, sourceKeyring)); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
 	c.git("init", "-q")
 	c.git("add", "-A")
 	c.git("commit", "-qm", "x")
-	release := func(version string) (string, error) { return c.run("release.sh", version) }
+	release := func(version string) (string, error) {
+		c.git("commit", "-q", "--allow-empty", "-m", version)
+		c.git("tag", "v"+version)
+		return c.run("release.sh", "--without-github", version)
+	}
 	mustRelease := func(version string) {
 		t.Helper()
 		if out, err := release(version); err != nil {

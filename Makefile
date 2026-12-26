@@ -4,6 +4,10 @@ JOBS ?= 1
 BASE ?= clean
 ARCH ?= $(shell go env GOARCH)
 
+# Everything runs with the version of Go in go.mod, which the packages are built with. So the
+# search for vulnerabilities is about that one.
+export GOTOOLCHAIN := $(shell awk '$$1 == "toolchain" {print $$2}' go.mod)
+
 .PHONY: check fmt-check vet lint test race random vulncheck shellcheck verify-frontend deb docs vm-base vm-base-web vm-test vm-dev vm-dev-stop
 
 check: fmt-check vet lint test vulncheck shellcheck verify-frontend

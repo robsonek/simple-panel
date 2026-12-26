@@ -11,7 +11,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
-func (c *checkout) git(args ...string) {
+func (c *checkout) git(args ...string) string {
 	c.t.Helper()
 	result, err := sysrun.Exec{}.Run(c.t.Context(), sysrun.Cmd{
 		Path: "/usr/bin/git",
@@ -21,6 +21,7 @@ func (c *checkout) git(args ...string) {
 	if err != nil {
 		c.t.Fatalf("git %v: %v\n%s%s", args, err, result.Stdout, result.Stderr)
 	}
+	return result.Stdout
 }
 
 func TestReleaseRefuses(t *testing.T) {
@@ -32,7 +33,22 @@ func TestReleaseRefuses(t *testing.T) {
 		"no version":    {args: []string{}, want: "usage"},
 		"not a version": {args: []string{"v1.2"}, want: "version"},
 		"a dirty tree":  {func(c *checkout) { c.write("new-file", "x", 0o644) }, []string{"1.2.0"}, "not committed"},
-		"a tag":         {func(c *checkout) { c.git("tag", "v1.2.0") }, []string{"1.2.0"}, "already"},
+		"no tag":        {func(c *checkout) { c.git("tag", "-d", "v1.2.0") }, []string{"1.2.0"}, "git tag -a v1.2.0"},
+		"a tag of another commit": {func(c *checkout) {
+			c.write("new-file", "x", 0o644)
+			c.git("add", "-A")
+			c.git("commit", "-qm", "y")
+		}, []string{"1.2.0"}, "another commit"},
+		"another key in the source": {func(c *checkout) {
+			c.write(sourceKeyring, "another key", 0o644)
+			c.git("commit", "-qam", "y")
+			c.git("tag", "-f", "v1.2.0")
+		}, []string{"1.2.0"}, "scripts/keyring.sh " + sourceKeyring},
+		"no key in the source": {func(c *checkout) {
+			c.git("rm", "-q", sourceKeyring)
+			c.git("commit", "-qm", "y")
+			c.git("tag", "-f", "v1.2.0")
+		}, []string{"1.2.0"}, "scripts/keyring.sh " + sourceKeyring},
 		"a package": {func(c *checkout) {
 			c.write("dist/repo/pool/main/s/simple-panel/simple-panel_1.2.0_amd64.deb", "x", 0o644)
 		}, []string{"1.2.0"}, "already"},
@@ -44,7 +60,6 @@ func TestReleaseRefuses(t *testing.T) {
 		"no address":         {func(c *checkout) { delete(c.env, "SP_REPO_URL") }, []string{"1.2.0"}, "SP_REPO_URL"},
 		"not HTTPS":          {func(c *checkout) { c.env["SP_REPO_URL"] = "http://packages.example.com" }, []string{"1.2.0"}, "https"},
 		"no docker":          {func(c *checkout) { c.fail("docker", "info") }, []string{"1.2.0"}, "Docker"},
-		"a failed check":     {func(c *checkout) { c.fail("make", "check") }, []string{"1.2.0"}, "make check"},
 		"a key by name":      {func(c *checkout) { c.env["SP_SIGNING_KEY"] = "releases@example.com" }, []string{"1.2.0"}, "fingerprint"},
 		"an empty extra key": {func(c *checkout) { c.env["SP_EXTRA_KEYS"] = "" }, []string{"1.2.0"}, "SP_EXTRA_KEYS"},
 	} {
@@ -54,6 +69,7 @@ func TestReleaseRefuses(t *testing.T) {
 			c.git("init", "-q")
 			c.git("add", "-A")
 			c.git("commit", "-qm", "x")
+			c.git("tag", "v1.2.0")
 			if r.broken != nil {
 				r.broken(c)
 			}
@@ -87,25 +103,14 @@ for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*)
 	c.git("init", "-q")
 	c.git("add", "-A")
 	c.git("commit", "-qm", "x")
-	head, err := os.ReadFile(filepath.Join(c.dir, ".git", "HEAD"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	head, err = os.ReadFile(filepath.Join(c.dir, ".git", strings.TrimSpace(strings.TrimPrefix(string(head), "ref: "))))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	out, err := c.run("release.sh", "1.2.0")
+	c.git("tag", "v1.2.0")
+	out, err := c.run("release.sh", "--without-github", "1.2.0")
 	if err != nil || !strings.Contains(out, "SP_DOCS_DIR="+filepath.Join(c.dir, "dist/release/1.2.0/docs")+" scripts/upload-docs.sh ") {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	seen, err := os.ReadFile(filepath.Join(c.bin, "seen"))
 	if want := strings.Repeat("the release\n", 4); err != nil || string(seen) != want {
 		t.Errorf("the check and the three builds saw %q, %v, want %q", seen, err, want)
-	}
-	if !strings.Contains(out, `-m "simple-panel 1.2.0" `+string(head[:7])) {
-		t.Errorf("another commit than %s is to be tagged:\n%s", head[:7], out)
 	}
 	if files := c.files("dist"); files["/dist/repo/dists/stable/InRelease"] == "" || files["/dist/release/1.2.0/simple-panel_1.2.0_arm64.deb"] == "" || files["/dist/release/1.2.0/docs/index.html"] != "1.2.0\n" {
 		t.Errorf("the repository, a package or the documentation is not where it belongs: %v", slices.Sorted(maps.Keys(files)))
@@ -120,10 +125,20 @@ for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*)
 		t.Fatal(err)
 	}
 	c.git("commit", "-qam", "y")
-	if out, err := c.run("release.sh", "1.3.0"); err == nil || !strings.Contains(out, "rmdir "+lock) {
+	c.git("tag", "v1.3.0")
+	if out, err := c.run("release.sh", "--without-github", "1.3.0"); err == nil || !strings.Contains(out, "rmdir "+lock) {
 		t.Errorf("another release: %v\n%s", err, out)
 	}
 	if _, err := os.Stat(lock); err != nil {
 		t.Errorf("the lock of somebody else is gone: %v", err)
+	}
+}
+
+// Before anything is signed, all checks have passed.
+func TestReleaseSignsNothingAfterAFailedCheck(t *testing.T) {
+	c, _ := tagged(t)
+	c.fail("make", "check")
+	if out, err := c.run("release.sh", "--without-github", "1.2.0"); err == nil || !strings.Contains(out, "make check") || c.signed() {
+		t.Errorf("%v\n%s", err, out)
 	}
 }

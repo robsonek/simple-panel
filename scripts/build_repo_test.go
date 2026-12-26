@@ -15,6 +15,13 @@ import (
 
 const testFingerprint = "0123456789ABCDEF0123456789ABCDEF01234567"
 
+// sourceKeyring has the public keys that the packages of a release ship, and stubKeyring is what
+// the stub of gpg exports.
+const (
+	sourceKeyring = "packaging/simple-panel-archive-keyring.asc"
+	stubKeyring   = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nx\n-----END PGP PUBLIC KEY BLOCK-----\n"
+)
+
 // checkout is a copy of the files the release scripts use, with stubs of the
 // programs they start.
 type checkout struct {
@@ -37,17 +44,18 @@ func newCheckout(t *testing.T) *checkout {
 	t.Helper()
 	c := &checkout{t: t, dir: t.TempDir(), bin: t.TempDir()}
 	c.env = map[string]string{"SP_REPO_URL": "https://packages.example.com", "SP_SIGNING_KEY": testFingerprint}
-	for _, name := range []string{"scripts/build-repo.sh", "scripts/release.sh", "scripts/keyring.sh", "scripts/upload.sh", "scripts/upload-docs.sh", "scripts/lock.sh", "install.sh"} {
+	for _, name := range []string{"scripts/build-repo.sh", "scripts/release.sh", "scripts/build-packages.sh", "scripts/github-build.sh", "scripts/keyring.sh", "scripts/upload.sh", "scripts/upload-docs.sh", "scripts/lock.sh", "install.sh"} {
 		data, err := os.ReadFile(filepath.Join("..", name))
 		if err != nil {
 			t.Fatal(err)
 		}
 		c.write(name, string(data), 0o755)
 	}
+	c.write(sourceKeyring, stubKeyring, 0o644)
 	gpg := stub + `case " $* " in
 *" --show-keys "*) printf 'pub:u:255:22:X:1700000000:::\nfpr:::::::::` + testFingerprint + `:\n' ;;
 *" --with-colons "*) printf 'sec:u:\nfpr:::::::::` + testFingerprint + `:\n' ;;
-*" --export "*) printf -- '-----BEGIN PGP PUBLIC KEY BLOCK-----\nx\n-----END PGP PUBLIC KEY BLOCK-----\n' ;;
+*" --export "*) printf '%s' '` + stubKeyring + `' ;;
 *" -o "*) while [ "$1" != -o ]; do shift; done; echo signed >"$2" ;;
 esac
 `
@@ -57,7 +65,7 @@ esac
 done
 `
 	gpgv := stub + "echo '[GNUPG:] GOODSIG 0123 test'\n"
-	for name, content := range map[string]string{"gpg": gpg, "gpgv": gpgv, "docker": docker, "make": stub} {
+	for name, content := range map[string]string{"gpg": gpg, "gpgv": gpgv, "docker": docker, "make": stub, "gh": githubStub} {
 		c.program(name, content)
 	}
 	return c

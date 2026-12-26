@@ -1,0 +1,368 @@
+package scripts
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const testRepo = "robsonek/simple-panel"
+
+// githubStub stands in for gh, with what GitHub has in the directory github next to it. As the real
+// one does, it only looks at those parts of an attestation that it is asked about, so a check that
+// the scripts leave out lets the wrong one through here as well.
+const githubStub = stub + `
+at() { cat "$dir/github/$1"; }
+option() { # option NAME ARGUMENT... prints the value of an option
+	name=$1
+	shift
+	while [ $# -gt 0 ]; do
+		[ "$1" != "$name" ] || { echo "$2"; return; }
+		shift
+	done
+}
+repo=$(option --repo "$@")
+case "$1 $2" in
+"api repos/$(at repo)/commits/tags/v1.2.0") at tag | grep . || { echo "No commit found (HTTP 422)" >&2; exit 1; } ;;
+"run list") [ "$repo $(option --workflow "$@") $(option --commit "$@")" = "$(at repo) release.yml $(at tag)" ] && at runs ;;
+"run download")
+	[ "$3 $repo $(option --name "$@")" = "7 $(at repo) packages" ] || exit 1
+	cp "$dir"/github/packages/* "$(option --dir "$@")/"
+	;;
+"attestation verify")
+	file=$3
+	shift 3
+	sum=$(openssl dgst -sha256 -r "$file") && grep -q "^${sum%% *}$" "$dir/github/attested" || { echo "no attestations found" >&2; exit 1; }
+	while [ $# -gt 0 ]; do
+		case $1 in
+		--deny-self-hosted-runners) [ "$(at runner)" = github-hosted ] || exit 1 ;;
+		--repo | --signer-workflow | --source-ref | --source-digest | --signer-digest)
+			[ "$2" = "$(at "${1#--}")" ] || { echo "expected $1 to be $2, got $(at "${1#--}")" >&2; exit 1; }
+			shift
+			;;
+		*) echo "unknown option $1" >&2; exit 1 ;;
+		esac
+		shift
+	done
+	;;
+*) echo "not expected: $*" >&2; exit 1 ;;
+esac
+`
+
+// github is what the stand-in for GitHub answers: files of the directory github.
+type github map[string]string
+
+func (c *checkout) github(g github) {
+	c.t.Helper()
+	dir := filepath.Join(c.bin, "github")
+	if err := os.RemoveAll(dir); err != nil {
+		c.t.Fatal(err)
+	}
+	for name, content := range g {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			c.t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			c.t.Fatal(err)
+		}
+	}
+}
+
+// head is the commit that is checked out.
+func (c *checkout) head() string {
+	c.t.Helper()
+	return strings.TrimSpace(c.git("rev-parse", "HEAD"))
+}
+
+// tagged is a checkout with the tag v1.2.0, whose packages are built by a stub, and what GitHub has
+// after it has built the same.
+func tagged(t *testing.T) (*checkout, github) {
+	t.Helper()
+	c := newCheckout(t)
+	c.program("make", stub+`[ "$1" = deb ] || exit 0
+for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*) o=${arg#*=} ;; esac; done
+mkdir -p "$o"
+echo "package $a" >"$o/simple-panel_${v}_$a.deb"
+`)
+	c.write(".gitignore", "/dist/\n", 0o644)
+	c.git("init", "-q")
+	c.git("add", "-A")
+	c.git("commit", "-qm", "x")
+	c.git("tag", "-a", "v1.2.0", "-m", "x")
+	head := c.head()
+	g := github{
+		"repo": testRepo, "tag": head, "runs": "7 v1.2.0 completed success\n",
+		"signer-workflow": testRepo + "/.github/workflows/release.yml",
+		"source-ref":      "refs/tags/v1.2.0", "source-digest": head, "signer-digest": head, "runner": "github-hosted",
+		"packages/simple-panel_1.2.0_amd64.deb": "package amd64\n",
+		"packages/simple-panel_1.2.0_arm64.deb": "package arm64\n",
+	}
+	g.attest()
+	return c, g
+}
+
+// attest has an attestation made for the packages that are there.
+func (g github) attest() {
+	g["attested"] = ""
+	for name, content := range g {
+		if strings.HasPrefix(name, "packages/") {
+			sum := sha256.Sum256([]byte(content))
+			g["attested"] += hex.EncodeToString(sum[:]) + "\n"
+		}
+	}
+}
+
+// signed tells whether gpg was asked for a signature.
+func (c *checkout) signed() bool { return strings.Contains(c.log(), "--clearsign") }
+
+func TestReleaseWithTheBuildOfGitHub(t *testing.T) {
+	c, g := tagged(t)
+	c.github(g)
+	out, err := c.run("release.sh", "1.2.0")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !c.signed() || c.files("dist/repo")["/dist/repo/dists/stable/InRelease"] == "" {
+		t.Errorf("no repository:\n%s", out)
+	}
+	if !strings.Contains(out, "https://github.com/"+testRepo+"/actions/runs/7") || strings.Contains(out, "WARNING: this release") {
+		t.Errorf("it does not say what GitHub has built:\n%s", out)
+	}
+	// It only reads there.
+	for line := range strings.Lines(c.log()) {
+		if f := strings.Fields(line); f[0] == "gh" && !slices.Contains([]string{"api", "run", "attestation"}, f[1]) {
+			t.Errorf("it called %q", line)
+		}
+	}
+}
+
+func TestReleaseStopsUnlessGitHubHasBuiltTheSame(t *testing.T) {
+	other := strings.Repeat("ab", 20)
+	for name, r := range map[string]struct {
+		broken func(*checkout, github)
+		want   string
+	}{
+		"GitHub does not answer": {func(c *checkout, _ github) { c.fail("gh", "api") }, "--without-github"},
+		"the tag is not pushed":  {func(_ *checkout, g github) { g["tag"] = "" }, "git push"},
+		"the tag was moved":      {func(_ *checkout, g github) { g["tag"] = other }, "another commit"},
+		"no list of runs":        {func(c *checkout, _ github) { c.fail("gh", "run list") }, "--without-github"},
+		"no run":                 {func(_ *checkout, g github) { g["runs"] = "" }, "not built"},
+		"a run of a branch":      {func(_ *checkout, g github) { g["runs"] = "7 main completed success\n" }, "not built"},
+		"a run that goes on":     {func(_ *checkout, g github) { g["runs"] = "7 v1.2.0 in_progress -\n" }, "gh run watch 7"},
+		"a newer one goes on":    {func(_ *checkout, g github) { g["runs"] = "8 v1.2.0 queued -\n" + g["runs"] }, "gh run watch 8"},
+		"a run that failed":      {func(_ *checkout, g github) { g["runs"] = "7 v1.2.0 completed failure\n" }, "failure"},
+		"no packages any more":   {func(c *checkout, _ github) { c.fail("gh", "run download") }, "download"},
+		"one package only":       {func(_ *checkout, g github) { delete(g, "packages/simple-panel_1.2.0_arm64.deb") }, "arm64"},
+		"no attestation":         {func(_ *checkout, g github) { g["attested"] = "" }, "attestation"},
+		"an attestation for other packages": {func(_ *checkout, g github) {
+			g["packages/simple-panel_1.2.0_arm64.deb"] = "package arm65\n"
+		}, "attestation"},
+		"another workflow":         {func(_ *checkout, g github) { g["signer-workflow"] = testRepo + "/.github/workflows/other.yml" }, "attestation"},
+		"a workflow of a branch":   {func(_ *checkout, g github) { g["source-ref"] = "refs/heads/main" }, "attestation"},
+		"another commit":           {func(_ *checkout, g github) { g["source-digest"] = other }, "attestation"},
+		"a changed workflow":       {func(_ *checkout, g github) { g["signer-digest"] = other }, "attestation"},
+		"another computer":         {func(_ *checkout, g github) { g["runner"] = "self-hosted" }, "attestation"},
+		"a repository of a friend": {func(c *checkout, _ github) { c.env["SP_GITHUB_REPO"] = "friend/simple-panel" }, "GitHub"},
+		// Everything is as it should be, but the code has given something else there.
+		"another byte": {func(_ *checkout, g github) {
+			g["packages/simple-panel_1.2.0_arm64.deb"] = "package arm65\n"
+			g.attest()
+		}, "arm64"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, g := tagged(t)
+			c.write("dist/repo/simple-panel-archive-keyring.asc", stubKeyring, 0o644)
+			c.write("dist/repo/dists/stable/InRelease", "the published one", 0o644)
+			c.write("dist/repo/install.sh", "repo_url='https://packages.example.com'\n", 0o755)
+			before := c.files("dist/repo")
+			r.broken(c, g)
+			c.github(g)
+			out, err := c.run("release.sh", "1.2.0")
+			if err == nil || !strings.Contains(out, r.want) {
+				t.Errorf("%v, want %q:\n%s", err, r.want, out)
+			}
+			if c.signed() || !maps.Equal(before, c.files("dist/repo")) {
+				t.Errorf("it went on:\n%s", c.log())
+			}
+		})
+	}
+}
+
+// To find out why they differ, one needs both.
+func TestReleaseKeepsThePackagesThatDiffer(t *testing.T) {
+	c, g := tagged(t)
+	g["packages/simple-panel_1.2.0_amd64.deb"] = "something else"
+	g.attest()
+	c.github(g)
+	out, err := c.run("release.sh", "1.2.0")
+	if err == nil || !strings.Contains(out, "dist/release/1.2.0/github") {
+		t.Errorf("%v\n%s", err, out)
+	}
+	files := c.files("dist/release")
+	for name, want := range map[string]string{"": "package amd64\n", "github/": "something else"} {
+		if got := files["/dist/release/1.2.0/"+name+"simple-panel_1.2.0_amd64.deb"]; got != want {
+			t.Errorf("%q has %q, want %q", name, got, want)
+		}
+	}
+}
+
+// A fork without GitHub, or a day without it: only if somebody says so, and never unnoticed.
+func TestReleaseWithoutGitHub(t *testing.T) {
+	c, _ := tagged(t)
+	out, err := c.run("release.sh", "--without-github", "1.2.0")
+	if err != nil || !c.signed() {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if strings.Count(out, "WARNING: this release was not compared") != 2 {
+		t.Errorf("no warning at the beginning and at the end:\n%s", out)
+	}
+	if strings.Contains(c.log(), "gh ") {
+		t.Errorf("it asked GitHub:\n%s", c.log())
+	}
+	for _, args := range [][]string{{"1.2.0", "--without-github"}, {"--without-gitlab", "1.2.0"}, {"--without-github"}} {
+		if out, err := c.run("release.sh", args...); err == nil || !strings.Contains(out, "usage") {
+			t.Errorf("%v: %v\n%s", args, err, out)
+		}
+	}
+}
+
+func TestReleaseOfAFork(t *testing.T) {
+	c, g := tagged(t)
+	c.env["SP_GITHUB_REPO"] = "friend/simple-panel"
+	g["repo"], g["signer-workflow"] = "friend/simple-panel", "friend/simple-panel/.github/workflows/release.yml"
+	c.github(g)
+	if out, err := c.run("release.sh", "1.2.0"); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+	c.env["SP_GITHUB_REPO"] = "https://github.com/friend/simple-panel"
+	c.git("tag", "-d", "v1.2.0")
+	c.git("tag", "v1.3.0")
+	if out, err := c.run("release.sh", "1.3.0"); err == nil || !strings.Contains(out, "SP_GITHUB_REPO") {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+func TestPackagesAreBuiltFromTheTag(t *testing.T) {
+	c, _ := tagged(t)
+	out := filepath.Join(c.dir, "dist", "out")
+	if text, err := c.run("build-packages.sh", "v1.2.0", out); err != nil {
+		t.Fatalf("%v\n%s", err, text)
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		want := "make deb ARCH=" + arch + " VERSION=1.2.0 OUT=" + out + " KEYRING=" + sourceKeyring + "\n"
+		if !strings.Contains(c.log(), want) {
+			t.Errorf("no %q in:\n%s", want, c.log())
+		}
+	}
+	// A pre-release sorts before its release.
+	c.git("tag", "-d", "v1.2.0")
+	c.git("tag", "v1.3.0-rc1")
+	if text, err := c.run("build-packages.sh", "v1.3.0-rc1"); err != nil || !strings.Contains(c.log(), "VERSION=1.3.0~rc1 OUT=dist ") {
+		t.Errorf("%v\n%s%s", err, text, c.log())
+	}
+
+	for name, b := range map[string]struct {
+		broken func(*checkout)
+		tag    string
+		want   string
+	}{
+		"no tag":        {func(*checkout) {}, "", "usage"},
+		"not a version": {func(c *checkout) { c.git("tag", "v1.2.0$(id)") }, "v1.2.0$(id)", "not a tag"},
+		"another tag":   {func(*checkout) {}, "v1.3.0", "v1.2.0"},
+		"a later commit": {func(c *checkout) {
+			c.write("new", "x", 0o644)
+			c.git("add", "new")
+			c.git("commit", "-qm", "y")
+		}, "v1.2.0", "must have the tag"},
+		"two tags":     {func(c *checkout) { c.git("tag", "v1.10.0") }, "v1.2.0", "v1.10.0"},
+		"changed code": {func(c *checkout) { c.write("new", "x", 0o644) }, "v1.2.0", "not committed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := tagged(t)
+			b.broken(c)
+			args := []string{b.tag}
+			if b.tag == "" {
+				args = nil
+			}
+			text, err := c.run("build-packages.sh", args...)
+			if err == nil || !strings.Contains(text, b.want) || strings.Contains(c.log(), "make") {
+				t.Errorf("%v, want %q:\n%s", err, b.want, text)
+			}
+		})
+	}
+}
+
+// Whatever somebody has set for Go on his computer must not get into the package.
+func TestTheSettingsOfGoStayOutOfThePackage(t *testing.T) {
+	c := newCheckout(t)
+	script, err := os.ReadFile("build-deb.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.write("scripts/build-deb.sh", string(script), 0o755)
+	c.write("go.mod", "module x\n\ngo 1.27\n\ntoolchain go1.27.3\n", 0o644)
+	c.program("go", stub+`echo "$GOTOOLCHAIN,$GOENV,$GOWORK,$GOFLAGS,$GOAMD64,$GOARM64,$GOEXPERIMENT,$GOFIPS140,$GODEBUG," >"$dir/settings"
+exit 1
+`)
+	c.git("init", "-q")
+	c.git("add", "-A")
+	c.git("commit", "-qm", "x")
+	maps.Copy(c.env, map[string]string{
+		"GOTOOLCHAIN": "go1.99", "GOENV": "/x", "GOWORK": "/x", "GOFLAGS": "-tags=x", "GOAMD64": "v3", "GOARM64": "v9.0",
+		"GOEXPERIMENT": "x", "GOFIPS140": "latest", "GODEBUG": "x=1", "ARCH": "amd64", "VERSION": "1.0.0",
+	})
+	if out, err := c.run("build-deb.sh"); err == nil {
+		t.Errorf("it succeeded without Go:\n%s", out)
+	}
+	settings, err := os.ReadFile(filepath.Join(c.bin, "settings"))
+	if want := "go1.27.3,off,off,,,,,,,\n"; err != nil || string(settings) != want {
+		t.Errorf("%q, %v, want %q", settings, err, want)
+	}
+}
+
+// The key in the source, which a package brings to the servers, is the one that the documentation
+// names, and only its public part.
+func TestTheKeyInTheSource(t *testing.T) {
+	c := newCheckout(t)
+	c.gpgHome()
+	key, err := filepath.Abs(filepath.Join("..", sourceKeyring))
+	if err != nil {
+		t.Fatal(err)
+	}
+	documentation, err := os.ReadFile("../docs/installation.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, primary := 0, false
+	for line := range strings.Lines(c.tool("gpg", "--batch", "--with-colons", "--show-keys", key)) {
+		f := strings.Split(line, ":")
+		switch f[0] {
+		case "sec":
+			t.Error("it has a secret key")
+		case "pub":
+			primary = true
+		case "fpr":
+			if !primary {
+				continue
+			}
+			primary = false
+			listed++
+			var groups []string
+			for g := range slices.Chunk([]byte(f[9]), 4) {
+				groups = append(groups, string(g))
+			}
+			want := strings.Join(groups[:5], " ") + "  " + strings.Join(groups[5:], " ")
+			if !strings.Contains(string(documentation), want) {
+				t.Errorf("docs/installation.md does not name the key %s", want)
+			}
+		}
+	}
+	if listed == 0 {
+		t.Error("it has no key")
+	}
+}
