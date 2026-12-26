@@ -46,13 +46,13 @@ The tab **Settings** changes the other names, what the site is, its PHP version 
 
 ### Turning a site off
 
-Take away the tick at **The site is enabled** and choose **Save and apply**. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop.
+Take away the tick at **The site is enabled** and choose **Save and apply**. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its Redis keeps running with its data, if it has any.
 
 Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab **SSH** as well.
 
 ### Deleting a site
 
-Enter the domain and a code at the end of the tab **Settings**, and choose **Delete site**. This deletes the site with its files, logs, databases, cron jobs and SSH keys.
+Enter the domain and a code at the end of the tab **Settings**, and choose **Delete site**. This deletes the site with its files, logs, databases, Redis, cron jobs and SSH keys.
 
 The panel makes a last backup first, and deletes nothing if that fails. As long as this backup is kept, which is 14 days unless you have changed it, you can [bring the site back](backups.md#a-site-that-was-deleted) on the page **Backups**. This deletes a site on the server, without a last backup:
 

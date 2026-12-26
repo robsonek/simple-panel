@@ -22,7 +22,7 @@ The page **Server** lists the web server, the database, the PHP of each site and
 
 A restart of nginx interrupts all sites and the panel for a moment. One of PHP cuts off the requests of this site that it is answering. For a new version of a project it is not necessary: the site has [a command of its own](deployment.md#why-site-reload-comes-last) for that, which lets them end. A restart of MariaDB takes the databases away for some seconds.
 
-SSH and the firewall are not in the list, because a mistake with them would lock you out.
+The [Redis](redis.md) of a site is on the tab **Redis** of the site, and not in the list. SSH and the firewall are not there either, because a mistake with them would lock you out.
 
 ## Restarting the server
 
@@ -115,6 +115,7 @@ If an installation was cut off, the page offers **Finish the installation**.
 | PHP | [packages.sury.org](https://packages.sury.org/php/) |
 | nginx | [nginx.org](https://nginx.org) |
 | MariaDB | [mariadb.org](https://mariadb.org) |
+| Redis, once a site has it | [packages.redis.io](https://packages.redis.io) |
 | The panel | its own repository, see [Checking what you install](installation.md#checking-what-you-install) |
 | Everything else | Debian |
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Purging deletes the database and the account of the panel, but nothing that
-# sites need: they, their cron jobs and their SSH access keep working.
+# sites need: they, their cron jobs, their Redis and their SSH access keep working.
 set -e
 
 if [ -d /run/systemd/system ]; then
@@ -48,13 +48,13 @@ cat <<MSG
 Deleted: the database of the panel, with its accounts and settings$user$reports.
 Kept: the files of the sites in /var/www, their nginx and PHP-FPM configuration,
 their sockets for site-reload and their certificates in /etc/simple-panel and
-/etc/systemd/system, their SSH keys in /etc/ssh/authorized_keys.d, their logs in
-/var/log/simple-panel and the record of their users in /var/lib/simple-panel,
-and the backups in /var/backups/simple-panel with their recovery key in
-/etc/simple-panel/backup.
-The sites, their cron jobs and their SSH access keep working, but no results of
-jobs are recorded, site-reload only says what root has to run instead, and
-nothing is backed up any more.
+/etc/systemd/system, their Redis with its data in /var/lib/simple-panel/redis,
+their SSH keys in /etc/ssh/authorized_keys.d, their logs in /var/log/simple-panel
+and the record of their users in /var/lib/simple-panel, and the backups in
+/var/backups/simple-panel with their recovery key in /etc/simple-panel/backup.
+The sites, their cron jobs, their Redis and their SSH access keep working, but
+no results of jobs are recorded, site-reload only says what root has to run
+instead, and nothing is backed up any more.
 After the next start of the system one protection is weaker: once any package
 reloads systemd, code of a site can listen on ports of this server above 1023
 that nothing else uses. The firewall still closes them.

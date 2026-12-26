@@ -11,11 +11,12 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 - **Deployments** without an interruption, for example with Deployer: a site reloads its own PHP, and lets running requests end.
 - **Certificates:** from Let's Encrypt, ordered and renewed automatically, or your own.
 - **Databases:** MariaDB, with databases and users that belong to a site.
+- **Redis:** one or two for each site, for its cache and for its queue and sessions, which no other site reaches.
 - **Cron jobs** with their last output, **SSH and SFTP** for each site, with keys and never with a password, and **logs** of nginx, PHP and cron.
 - **Backups:** encrypted, every day, on the server and at S3 or SFTP. You restore a site, only its files or only its databases, or all sites on a new server.
 - **Firewall**, services, pending updates, a restart of the server, and an audit log of who has done what.
 
-Packages come from the projects themselves: PHP from [Sury](https://deb.sury.org), nginx from [nginx.org](https://nginx.org), MariaDB from [mariadb.org](https://mariadb.org), the rest from Debian. Security updates are installed automatically and do not wait for a release of the panel.
+Packages come from the projects themselves: PHP from [Sury](https://deb.sury.org), nginx from [nginx.org](https://nginx.org), MariaDB from [mariadb.org](https://mariadb.org), Redis from [packages.redis.io](https://packages.redis.io) once a site wants it, the rest from Debian. Security updates are installed automatically and do not wait for a release of the panel.
 
 It does **not** do mail, DNS, a file manager, phpMyAdmin or accounts for customers. Everybody who can log in to the panel is an administrator of the whole server. The panel is in English only.
 

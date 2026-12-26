@@ -1,20 +1,76 @@
 # Redis
 
-Redis keeps data in the memory of the server, which is faster than files or a database. A site with PHP can have its cache, its queue and its sessions there. Each Redis belongs to one site: no other site reaches it, and nobody from outside.
+Redis keeps data in the memory of the server, which is faster than files or a database. A site with PHP can have its cache, its queue and its sessions there. No site needs it: one without Redis works as before, and a server on which no site has it has nothing of it installed.
+
+Each Redis belongs to one site. No other site reaches it, and nobody from outside, because it listens on no port.
 
 ## Adding Redis
 
 1. Open the site and go to **Redis**.
-2. Enter the memory under **Add Redis**, choose what happens when it is full, and choose **Add**. The first one on a server also installs Redis, which takes a minute or two.
-3. **Use it in the site** then has the lines for the settings of your application, with a button that copies them.
+2. Enter the memory under **Add Redis** and choose what happens **When it is full**. For a cache, both are right as they are proposed. Choose **Add**. The first Redis on a server also installs the program, which takes a minute or two.
+3. Go back to the tab. Under **Use it in the site** are the lines for the settings of your application, with a button that copies them. There may be a warning above them. Read it first.
+
+What these lines do is on the pages about [Laravel](laravel.md#a-cache-a-queue-and-sessions-in-redis) and [WordPress](wordpress.md#a-faster-site-with-redis). Any other program needs only the socket: it takes the place of the host, the port is 0, and there is no password.
 
 ## One or two
 
-- **Remove what was used least recently** is for a cache. When it is full, old entries make room for new ones.
-- **Refuse new data** is for a queue and for sessions. It loses nothing that it has, but takes nothing new once it is full. From 85 % on, the panel warns.
+The choice under **When it is full** decides what a Redis is good for:
 
-A site that wants both has two. You can change the memory and this choice at any time, and the data stays.
+| | **Remove what was used least recently** | **Refuse new data** |
+|---|---|---|
+| For | a cache | a queue and sessions |
+| When it is full | old entries make room for new ones | it takes nothing new, and the site gets errors |
+| If the server crashes | what came within the last minutes can be lost | at most the last second is lost |
 
-## Backups
+One Redis cannot do both. If a site has its cache and its queue in the same one, either jobs and sessions disappear when the memory is full, or a large cache keeps new jobs out. So a site that wants both has two, which are called main and second. WordPress needs only one, for its cache.
 
-No backup has the data of a Redis. A restore of the databases of a site empties its Redis, because old jobs and sessions do not go together with other databases. A restore of the files alone leaves it as it is.
+You can change the memory and this choice at any time with **Save**, and the data stays. With less memory, one for a cache removes what does not fit any more. One that refuses new data does not take less than it has in use.
+
+## How much memory
+
+The proposed 256 MB are a good start for a cache. Redis takes only what its data needs, and at most half of the memory of the server. Together with PHP and the cron jobs of the site, it can have 75 % of the memory, see [Limits of a site](php.md#limits-of-a-site).
+
+A cache that is full is nothing bad: the tab then says how many entries were removed. If that number grows quickly, more memory makes the site faster. For one that refuses new data, the panel warns from 85 % on, on the tab, on the overview of the site and on the dashboard. Then give it more memory, or find out why so many jobs wait.
+
+## Updates
+
+Redis comes from [packages.redis.io](https://packages.redis.io), and is updated by itself like everything else, see [Updates](server.md#updates). Each Redis is restarted for that, one after the other. For about a second the site does not reach it, and then it has its data again.
+
+## Backups and restores
+
+**No backup has the data of a Redis,** only its settings. A cache fills itself again, but jobs that wait and sessions cannot be had back.
+
+- **A restore of the databases of a site empties its Redis.** Jobs and sessions that are newer than the databases would not go together with them.
+- **A restore of only the files leaves it as it is.**
+- **A site that was deleted comes back with an empty Redis,** also on another server.
+
+## Removing it
+
+Take the lines out of the settings of the site first, or it shows errors. Then choose **Remove** on the tab, and confirm it with a code. All data in it is deleted for good.
+
+A site that is turned off keeps its Redis. A site with Redis cannot become one without PHP before you have removed it.
+
+## Looking into it
+
+Log in to the site [over SSH](ssh.md) and use `redis-cli` with the socket from the tab. This shows how it is, and the second command deletes everything in it, for example an old cache:
+
+```sh
+redis-cli -s SOCKET INFO
+redis-cli -s SOCKET FLUSHALL
+```
+
+What a site sets there with `CONFIG SET` counts until Redis starts again. The tab says so, and **Save** brings your settings back at once.
+
+## A Redis of your own
+
+The package of Redis comes with a service of its own, `redis-server`, which listens on `127.0.0.1:6379`, where every site could reach it. So the panel keeps it masked, and masks and stops it again if somebody starts it. If you need a Redis for something that is not a site, make a service with another name for it, give it a user of its own, and let it use a socket that only this user can open, or a password.
+
+## If something does not work
+
+- **The job says that Redis is on the server already:** somebody has installed it without the panel, which does not touch it. As long as it is there, no site can have one from the panel. Remove it if nobody needs it, and add Redis to the site again.
+- **The job says that its package repository cannot be used:** the server does not reach packages.redis.io. Nothing was installed. Wait, and choose **Apply it again** on the tab.
+- **"Connection refused" or "No such file or directory" in the log of the site:** Redis does not run, or the socket in the settings is another one than on the tab. The tab says whether it runs, and names the command that shows why not.
+- **"OOM command not allowed when used memory > 'maxmemory'":** a Redis that refuses new data is full. Give it more memory.
+- **"called without any password configured":** the settings of the site have a password for Redis from before. Take it out: this one has none.
+- **The tab says that Redis has other settings on the server than in the panel:** a change has failed, or somebody has restored an older backup on the server. **Apply it again** gives it those of the panel, or save others.
+- **The tab says that the last copy to the disk has failed:** make room if the disk is full. Otherwise look whether the page **Server** has the recommendation [Memory for Redis](server.md#memory-for-redis), and follow it.
