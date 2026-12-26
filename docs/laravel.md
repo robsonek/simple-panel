@@ -107,11 +107,11 @@ A new project has all of them in the database, which is enough for most. [Redis]
 
 **With only one Redis, look at the warning above the lines.** Whatever is set to `redis` in `.env` lands in it. In one that removes data, sessions and jobs can disappear, and in one that refuses new data, a large cache keeps new jobs out.
 
-Visitors have to log in once more after the change. Jobs that wait in the database stay there, so let the queue become empty first. After that, `php current/artisan cache:clear` empties only the cache. A queue worker on the tab **Programs** needs the new settings as well: run `site-reload`.
+Visitors have to log in once more after the change. Jobs that wait in the database stay there, so let the queue become empty first. After that, `php current/artisan cache:clear` empties only the cache. A queue worker on the tab **Programs** needs the new settings as well: run `simple-panel site reload`.
 
 ### Without Redis again
 
-Let the queue become empty first. In `current/.env`, set `CACHE_STORE`, `SESSION_DRIVER` and `QUEUE_CONNECTION` back to `database`, or to what the project had before, and take out the lines that begin with `REDIS_`. Run `php current/artisan config:cache`, or the site goes on asking for Redis, and `site-reload`, so that its programs do not either. On the tab **Programs**, switch Horizon off, delete it once it is "Off", and add a queue worker instead. Then remove Redis on the tab.
+Let the queue become empty first. In `current/.env`, set `CACHE_STORE`, `SESSION_DRIVER` and `QUEUE_CONNECTION` back to `database`, or to what the project had before, and take out the lines that begin with `REDIS_`. Run `php current/artisan config:cache`, or the site goes on asking for Redis, and `simple-panel site reload`, so that its programs do not either. On the tab **Programs**, switch Horizon off, delete it once it is "Off", and add a queue worker instead. Then remove Redis on the tab.
 
 ## Horizon
 
@@ -140,7 +140,7 @@ The page of Horizon is `/horizon`. With `APP_ENV=production`, nobody can open it
 
 `config/horizon.php` says how many workers there are. Each needs the memory of a PHP process, and all of them share the memory of the site.
 
-You never need `horizon:terminate`: `site-reload` and **Restart** do the same, and wait for the jobs. Leave `fast_termination` in `config/horizon.php` as it is, which is off.
+You never need `horizon:terminate`: `simple-panel site reload` and **Restart** do the same, and wait for the jobs. Leave `fast_termination` in `config/horizon.php` as it is, which is off.
 
 ## Jobs that take long
 
@@ -161,10 +161,12 @@ git pull
 php ../composer.phar install --no-dev
 php artisan migrate --force
 php artisan up
-site-reload
+simple-panel site reload
 ```
 
-`site-reload` has the queue worker or Horizon start again after its present job, because it still has the old code. For updates without an interruption, see [Deployments](deployment.md#if-the-site-is-in-use-already).
+`simple-panel site reload` has the queue worker or Horizon start again after its present job, because it still has the old code. For updates without an interruption, see [Deployments](deployment.md#if-the-site-is-in-use-already).
+
+If the migrations change something that a job at work still needs, have the queue stop before: [A deployment that has to stop the queue](deployment.md#a-deployment-that-has-to-stop-the-queue) has the lines for that, with Deployer and without.
 
 ## If something does not work
 
@@ -173,7 +175,7 @@ site-reload
 - **An upload is too large.** The limit is **Largest upload (MB)** on the tab **PHP**.
 - **A command says that a PHP extension is missing.** See [Extensions](php.md#extensions).
 - **A setting in `.env` has no effect.** Run `php current/artisan config:clear`.
-- **Jobs wait and nothing does them.** Look at the tab **Programs**: a queue worker or Horizon has to be "Running" there. If the queue is in Redis, a worker for another connection does not see its jobs, so run `site-reload` after each change of `.env`.
+- **Jobs wait and nothing does them.** Look at the tab **Programs**: a queue worker or Horizon has to be "Running" there. "Paused" means that a deployment has stopped it and not started it again, and `simple-panel program start` with its name does that. If the queue is in Redis, a worker for another connection does not see its jobs, so run `simple-panel site reload` after each change of `.env`.
 - **`/horizon` says 403.** See [Horizon](#horizon): nobody was allowed to open it yet.
-- **`/horizon` says that Horizon is inactive.** Its program does not run, or it uses another Redis than the site. Run `php current/artisan config:cache` and `site-reload`.
+- **`/horizon` says that Horizon is inactive.** Its program does not run or is paused, or it uses another Redis than the site. Run `php current/artisan config:cache` and `simple-panel site reload`.
 - **An error that names Redis.** See [If something does not work](redis.md#if-something-does-not-work).
