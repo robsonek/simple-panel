@@ -12,7 +12,7 @@ The examples use `packages.example.com` for the address and `releases@example.co
 
 ## What you need
 
-- GnuPG, shellcheck, Go and the program of GitHub on your Mac (`brew install gnupg shellcheck go gh`), and Docker running. Log in once with `gh auth login`. The scripts only read at GitHub.
+- GnuPG, shellcheck, Go and the program of GitHub on your Mac (`brew install gnupg shellcheck go gh`), and Docker running. `gh` must be 2.102.0 or newer: older ones do not look closely enough at who has attested something. Log in once with `gh auth login`. The scripts only read at GitHub.
 - The [settings at GitHub](#settings-at-github).
 - A web host for static files with HTTPS and a domain of your own. Nothing runs on it. Tell it, or the CDN in front of it, not to cache `dists/stable/InRelease`, `Release` and `Release.gpg` for long.
 - A test server: a clean Debian 13 that you can throw away.
@@ -123,7 +123,7 @@ If your host does not take rsync, upload the contents of `dist/repo/` by other m
 - **It has failed because of the code, or the packages differ:** do not publish this version, and do not move the tag. Find out why first. The script keeps the packages of GitHub in `dist/release/1.0.0/github/`, next to yours. If nobody has tampered with anything, correct it and take the next number.
 - **The attestation is wrong, or the tag is another commit there:** somebody else may be in your account. Look at its sessions, tokens and keys, and at the runs, before you do anything else.
 - **GitHub does not answer:** wait. If a fix cannot wait, say so with `scripts/release.sh --without-github 1.0.0`. The script warns at the beginning and at the end, because nobody can check this release then. Push the tag as soon as GitHub is back: it builds the same files, so its attestation counts for those that you have published. Check that with the command for users.
-- **A fork without GitHub** always uses `--without-github`. One at GitHub sets `SP_GITHUB_REPO=OWNER/REPOSITORY`. GitHub attests only in public repositories, unless you pay for more.
+- **A fork without GitHub** always uses `--without-github`. One at GitHub sets `SP_GITHUB_REPO=OWNER/REPOSITORY`. The script warns if that is not the `origin` of the clone, because a variable that was left in the shell would have the wrong packages compared. GitHub attests only in public repositories, unless you pay for more.
 
 Never use `--without-github` to get past a build that differs.
 
@@ -137,11 +137,9 @@ Whoever can push to the repository can have GitHub attest any file: with a workf
 
 ### Settings at GitHub
 
-They make it harder to misuse a stolen token. None of them replaces the comparison, because somebody with all rights can change them.
+In the repository of this project, the tags `v*` can neither be moved nor deleted, the history of `main` cannot be rewritten, nobody is exempt from that, and only actions of GitHub itself may run. A fork should do the same, under **Settings, Rules, Rulesets** and **Settings, Actions, General**. So a tag that was wrong stays, also if nothing was published: correct the mistake and take the next number.
 
-- **Settings, Rules, Rulesets:** a ruleset for the tags `v*` with "Restrict updates" and "Restrict deletions", and one for the branch `main` with "Restrict deletions", "Block force pushes" and "Require a pull request before merging". Let nobody bypass them.
-- **Settings, Actions, General:** allow only actions that are created by GitHub, require that they are pinned by a full commit, and give workflows only the permission to read.
-- **Settings, General, Releases:** immutable releases, so that the tag of a published release stays what it is.
+This makes it harder to misuse a stolen token. It does not replace the comparison, because somebody with all rights can switch it off.
 
 ### The documentation
 
@@ -213,6 +211,8 @@ Then sign in to the panel and open a site. A server normally gets a release with
 ### Trying a release before every server gets it
 
 Servers take what is on the web host, so checking after the upload is late. If that worries you, keep a second address for testing and publish there first. The test server has to be installed from that address.
+
+A pre-release and its release cannot be the same commit: Go writes the version into the program and takes it from the tag, so the scripts refuse a commit with two versions. Give the release a commit of its own, or publish the version that you have tried, as here:
 
 ```sh
 # after the tag was pushed and GitHub has built it:
@@ -331,7 +331,7 @@ Revoking does not reach the servers by itself. Only replacing their keyring does
 
 - They can change the code, the workflows and the tags, and have GitHub build and attest what they have written. Installed servers take none of it, because it has no signature. The script notices another commit behind the tag, and an attestation from another workflow, tag or commit. It does not notice bad code that you tag yourself, so look at what is new before you do.
 - They can delete the attestations and the builds, or keep new ones from being made. That stops a release, and changes none.
-- Somebody who checks a package sees the tag and the commit that it was built from. So an attested package with bad code can be traced to public code, but the command still succeeds for it.
+- They can set a tag on a commit of their own, whose `release.yml` attests any file. The command for users takes the commit from the tag, so it only accepts what the workflow of that commit has built, and everybody can read there what that was. It still succeeds if that code is bad, and it says nothing about who has set the tag.
 - **If GitHub Pages is the web host, they also have the web host,** with all that is said above, above all the installer for new servers. Only a web host with another account prevents that.
 
 **With the key alone:** nothing, as long as they cannot change what servers download.

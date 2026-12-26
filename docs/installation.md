@@ -102,24 +102,30 @@ gpg --show-keys --with-fingerprint /usr/share/keyrings/simple-panel-archive-keyr
 
 You do not have to believe that a package was built from the public code. From version 0.3.0 on, GitHub builds every package as well, and attests from which code. The maintainer builds the same on another computer, and signs a version only if both are the same, byte for byte.
 
-You need [the program of GitHub](https://cli.github.com) and an account there, best on your own computer. Download the package, for `arm64` with that word in place of `amd64`, and check it:
+You need git, [the program of GitHub](https://cli.github.com), version 2.102.0 or newer, and an account there, best on your own computer. Run this, with the version and the architecture of your server:
 
 ```sh
-curl -fsSLO https://robsonek.github.io/simple-panel/pool/main/s/simple-panel/simple-panel_0.3.0_amd64.deb
-gh attestation verify simple-panel_0.3.0_amd64.deb --repo robsonek/simple-panel --signer-workflow robsonek/simple-panel/.github/workflows/release.yml --source-ref refs/tags/v0.3.0 --deny-self-hosted-runners
+version=0.3.0 arch=amd64 repo=robsonek/simple-panel
+package=simple-panel_${version}_$arch.deb
+curl -fsSLO "https://robsonek.github.io/simple-panel/pool/main/s/simple-panel/$package"
+commit=$(git ls-remote "https://github.com/$repo" "refs/tags/v$version" "refs/tags/v$version^{}" | tail -n 1 | cut -f1)
+gh attestation verify "$package" --repo "$repo" --signer-workflow "$repo/.github/workflows/release.yml" --source-ref "refs/tags/v$version" --source-digest "${commit:?no such tag}" --signer-digest "$commit" --deny-self-hosted-runners && echo "Built from https://github.com/$repo/tree/$commit"
 ```
 
-On a server, `apt-get download simple-panel=0.3.0` gets the same file. Do not leave out the options at the end: without them, any workflow in any branch counts.
+Better than the file from the site is the one that your server gets: `apt-get download simple-panel=0.3.0` puts it into the present directory, and apt checks its signature. Copy it to your computer, and leave out the line with `curl`.
 
-- It proves that GitHub has built exactly this file from the code with the tag `v0.3.0` in the public repository. With `--format json`, the command also shows the commit.
-- It does not prove that this code is good, or that the tag is from the maintainer: that is what the signature is for, which apt checks. It also says nothing about `install.sh`, and you have to trust GitHub.
+- It proves that this file was built on a computer of GitHub, by the file `.github/workflows/release.yml` of the commit that is shown, from this commit. Everybody can read both there.
+- It does not prove that the code is good, or that the maintainer has set the tag and not somebody who got into the account. For that there is the signature, which apt checks. It says nothing about `install.sh`, and you have to trust GitHub.
 
-You can also build the package yourself, and do without that trust. With Go, git and make on Linux or macOS, this gives the same files in `dist/`:
+Do not leave out any of the options: without them, whatever anybody with access to the repository has had attested counts as well.
+
+You can also build the package yourself, and do without that trust. With Go, git, make and bash on Linux or macOS, this gives the same files. The last line compares one with the package from above, and says nothing if they are the same:
 
 ```sh
 git clone --branch v0.3.0 https://github.com/robsonek/simple-panel
 cd simple-panel
 scripts/build-packages.sh v0.3.0
+cmp dist/simple-panel_0.3.0_amd64.deb ../simple-panel_0.3.0_amd64.deb
 ```
 
 ## Running the setup again
