@@ -42,7 +42,7 @@
 </ul>
 <h2 id="restarting-services">Restarting services <a class="anchor" href="#restarting-services" aria-label="Link to: Restarting services">#</a></h2>
 <p>The page <strong>Server</strong> lists the web server, the database, the PHP of each site and others under <strong>Services</strong>. <strong>Restart</strong> first tests whether the service can start again with its present files. For one that has stopped, the button is <strong>Start</strong>.</p>
-<p>A restart of nginx interrupts all sites and the panel for a moment. One of PHP cuts off the requests of this site that it is answering. For a new version of a project it is not necessary: the site has <a href="deployment.html#why-site-reload-comes-last">a command of its own</a> for that, which lets them end. A restart of MariaDB takes the databases away for some seconds. It does not wait for the programs of the sites, so a job that is at work has to cope with that.</p>
+<p>A restart of nginx interrupts all sites and the panel for a moment. One of PHP lets the requests of this site that it is answering end for up to 10 seconds, and new ones wait for that long. For a new version of a project it is not necessary: the site has <a href="deployment.html#why-site-reload-comes-last">a command of its own</a> for that. A restart of MariaDB takes the databases away for some seconds. It does not wait for the programs of the sites, so a job that is at work has to cope with that.</p>
 <p>The <a href="redis.html">Redis</a> and the <a href="programs.html">programs</a> of a site are on their tabs of the site, and not in the list. SSH and the firewall are not there either, because a mistake with them would lock you out.</p>
 <h2 id="restarting-the-server">Restarting the server <a class="anchor" href="#restarting-the-server" aria-label="Link to: Restarting the server">#</a></h2>
 <p>Some updates only take effect after a restart of the server. The dashboard says when that is so. Open the page <strong>Server</strong>, choose <strong>Restart the server</strong> and enter a code. For a minute or two, neither the sites nor the panel can be reached.</p>
@@ -208,7 +208,7 @@ sudo journalctl --no-pager -u simple-panel -u simple-panel-agent -n 50
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.3.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.3.1. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

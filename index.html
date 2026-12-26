@@ -53,9 +53,10 @@
 <h2>What you get</h2>
 <dl class="rows">
   <div><dt>Sites</dt><dd><p>Every site has its own user, its own PHP version and limits, and its own sandbox. Aliases, redirects, HTTP/3, a password for visitors and a switch that lets only Cloudflare connect are settings in a form.</p><p><a href="docs/sites.html">Sites</a>, <a href="docs/wordpress.html">WordPress</a> and <a href="docs/laravel.html">Laravel</a> step by step</p></dd></div>
+  <div><dt>Projects</dt><dd><p>A new version goes live without an interruption, and one command goes back. Laravel Horizon or a queue worker runs all the time, and finishes its job before it starts again with the new code. A site can have its own Redis for a cache, sessions and a queue, which no other site reaches.</p><p><a href="docs/deployment.html">Deployments</a>, <a href="docs/programs.html">Programs</a> and <a href="docs/redis.html">Redis</a></p></dd></div>
   <div><dt>Certificates</dt><dd><p>Once the DNS of a site leads to the server, it gets a certificate from Let's Encrypt. The panel renews it, and says what is in the way if it cannot.</p></dd></div>
-  <div><dt>Backups</dt><dd><p>Encrypted and every day, on the server and at S3 or over SFTP. You bring back a site, only its files or only its databases, or all sites on a new server.</p><p><a href="docs/recovery.html">What to do when a server is gone</a></p></dd></div>
-  <div><dt>Updates</dt><dd><p>PHP comes from Sury, nginx from nginx.org, MariaDB from mariadb.org and the rest from Debian. Security updates are installed by themselves, and none of them waits for a new version of the panel.</p></dd></div>
+  <div><dt>Backups</dt><dd><p>Encrypted and every day, on the server and at S3 or over SFTP. You bring back a site, also one that was deleted, only its files or only its databases, or all sites on a new server.</p><p><a href="docs/recovery.html">What to do when a server is gone</a></p></dd></div>
+  <div><dt>Updates</dt><dd><p>PHP comes from Sury, nginx from nginx.org, MariaDB from mariadb.org, Redis from redis.io if a site wants it, and the rest from Debian. Security updates are installed by themselves, and none of them waits for a new version of the panel.</p></dd></div>
   <div><dt>Everyday work</dt><dd><p>Databases, cron jobs with their last output, SSH and SFTP with keys, the logs of nginx and PHP, the firewall, and a log of who has done what.</p></dd></div>
 </dl>
 
@@ -63,6 +64,7 @@
 <dl class="rows">
   <div><dt>Three locks</dt><dd><p>A random password that nginx asks for, your own password, and a code from an authenticator app. What destroys something or gives lasting access asks for a new code.</p></dd></div>
   <div><dt>Two processes</dt><dd><p>The one that answers the browser has no rights on the server. It can only ask a second one for operations from a fixed list, and "run this command" is not on it.</p></dd></div>
+  <div><dt>Packages that you can check</dt><dd><p>GitHub builds every version from the public code, and the maintainer signs it only if his own build is the same, byte for byte. <a href="docs/installation.html#where-a-package-comes-from">You can check that yourself</a>.</p></dd></div>
   <div><dt>Still young</dt><dd><p>Many reviews and tests on real Debian machines have gone into it, but no independent security audit yet. <a href="docs/security.html">Security</a> says what is protected, and what remains.</p></dd></div>
 </dl>
 
@@ -73,7 +75,7 @@
 </dl>
 </main>
 <footer><div>
-  <p>simple-panel 0.3.0, free and open source. This address is also its package repository.</p>
+  <p>simple-panel 0.3.1, free and open source. This address is also its package repository.</p>
   <ul>
     <li><a href="https://github.com/robsonek/simple-panel/releases">What is new</a></li>
     <li><a href="https://github.com/robsonek/simple-panel/issues">Report a problem</a></li>
