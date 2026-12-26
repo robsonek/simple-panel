@@ -47,7 +47,7 @@ enter_tmp() {
 # In the sandbox, files of root seem to belong to nobody. ssh refuses to read
 # such files in ssh_config.d, so git could not reach any server.
 # /run/lock and the sessions of PHP are open to everybody and would be shared with other sites.
-for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel /run/lock /var/lib/php/sessions \
+for dir in /etc/simple-panel /etc/ssh/ssh_config.d /run/dbus /run/simple-panel /run/simple-panel-web /run/lock /var/lib/php/sessions \
 	/home /root /run/user /run/ssh-unix-local /run/systemd/userdb /run/systemd/machine /run/systemd/oom; do
 	dir=$(/usr/bin/readlink -f "$dir")
 	[ ! -d "$dir" ] || set -- "$@" --tmpfs "$dir"

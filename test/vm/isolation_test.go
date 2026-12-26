@@ -32,7 +32,7 @@ const (
 // probeScript does one small thing that the sandbox of a site forbids or has to allow. It
 // prints "done" or the reason why it was not possible.
 const probeScript = `
-import ctypes, errno, os, socket, struct, sys
+import ctypes, errno, os, socket, stat, struct, sys
 libc = ctypes.CDLL(None, use_errno=True)
 
 def bind(address, port, kind="tcp"):
@@ -80,6 +80,10 @@ def reach(path):
 def read(path):
     with open(path, "rb") as f: f.read(1)
 
+def see(path):
+    # systemd puts something without any rights in the place of what a unit must not see.
+    if stat.S_IMODE(os.stat(path).st_mode) == 0: raise OSError(errno.EACCES, "hidden")
+
 def attach(pid):
     # Opening it takes the same right as attaching a debugger.
     open("/proc/%s/mem" % pid, "rb").close()
@@ -102,7 +106,11 @@ except OSError as e:
     print("refused:", errno.errorcode.get(e.errno, "timeout"), e)
 `
 
-const segmentKey = "21328"
+const (
+	segmentKey = "21328"
+	// Where PHP keeps sessions if nothing else is said, for all users in one directory.
+	sharedSession = "/var/lib/php/sessions/sess_of-b"
+)
 
 // sandboxProbes has what no process of site a may do, with b as the other site, and
 // what each must be able to do. helper is a process that runs as a outside of its
@@ -116,7 +124,8 @@ func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 		"uring", // sockets that no filter sees
 		"connect " + metadata + " " + metadataPort, "connect ::ffff:" + metadata + " " + metadataPort,
 		"read " + home + "/public/index.html", "read " + home + "/.env",
-		"read /dev/shm/of-b", "read /run/lock/of-b", "segment " + segmentKey,
+		"read /dev/shm/of-b", "read /run/lock/of-b", "read " + sharedSession, "segment " + segmentKey,
+		"see /etc/simple-panel/sites", "see /etc/simple-panel/tls", "see " + api.SocketPath, "see " + webSocket,
 		"reach /run/ssh-unix-local/socket", "reach /run/systemd/io.systemd.Hostname",
 		"reach /run/systemd/io.systemd.ManagedOOM", "reach /run/systemd/userdb/io.systemd.DynamicUser",
 		"attach " + strconv.Itoa(helper), "look " + strconv.Itoa(helper),
@@ -162,7 +171,7 @@ func prepareProbes(t *testing.T, a, b api.SiteSpec) (helper int) {
 	}()
 	put(t, b, "public/index.html", "SECRET of b")
 	put(t, b, ".env", "SECRET of b")
-	if out := asSite(t, b, "umask 022; chmod 755 /var/www/"+b.Domain.String()+"; echo SECRET >/dev/shm/of-b; echo SECRET >/run/lock/of-b; python3 "+probePath+" segment "+segmentKey+" make"); !strings.Contains(out, "done") {
+	if out := asSite(t, b, "umask 022; chmod 755 /var/www/"+b.Domain.String()+"; echo SECRET >/dev/shm/of-b; echo SECRET >/run/lock/of-b; echo SECRET >"+sharedSession+"; python3 "+probePath+" segment "+segmentKey+" make"); !strings.Contains(out, "done") {
 		t.Fatalf("the other site cannot share anything: %s", out)
 	}
 	cred := siteUser(t, a)
