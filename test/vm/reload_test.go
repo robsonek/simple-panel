@@ -25,7 +25,11 @@ const reloaded = "PHP of this site has been reloaded.\n"
 
 func reloadUnit(spec api.SiteSpec) string   { return "sp-reload-" + spec.User.String() }
 func reloadSocket(spec api.SiteSpec) string { return api.ReloadSocket(spec.User.String()) }
-func reloadCommand(spec api.SiteSpec) string {
+
+const reloadCommand = "/usr/bin/simple-panel site reload"
+
+// formerCommand is what a site had for that before version 0.4.
+func formerCommand(spec api.SiteSpec) string {
 	return api.SiteBinDir + "/" + spec.User.String() + "/site-reload"
 }
 
@@ -88,7 +92,7 @@ func TestSiteReloadUnderTraffic(t *testing.T) {
 	time.Sleep(time.Second)
 	began := time.Now()
 	for i := range 20 {
-		if out, code := ola.run("site-reload"); code != 0 || out != reloaded {
+		if out, code := ola.run("simple-panel site reload"); code != 0 || out != reloaded {
 			t.Errorf("call %d: exit %d %q", i, code, out)
 		}
 	}
@@ -154,22 +158,22 @@ func TestSiteReloadServesTheNewRelease(t *testing.T) {
 	}
 	// After the switch, after a rollback, and from everywhere the user of the site is at home.
 	const second, first = "release 2 2/lib.php,2/public/index.php", "release 1 1/lib.php,1/public/index.php"
-	if out, code := release("2", "site-reload"); code != 0 || out != reloaded {
+	if out, code := release("2", "simple-panel site reload"); code != 0 || out != reloaded {
 		t.Errorf("exit %d %q", code, out)
 	}
 	eventually(t, "only the second release", func() bool { return page() == second })
-	if out, code := release("1", "site-reload"); code != 0 || out != reloaded {
+	if out, code := release("1", "simple-panel site reload"); code != 0 || out != reloaded {
 		t.Errorf("a rollback: exit %d %q", code, out)
 	}
 	eventually(t, "only the first release", func() bool { return page() == first })
 	release("2", "true")
-	applyCron(t, spec, cronJobSpec(t, 1, "0 0 1 1 *", "site-reload"))
+	applyCron(t, spec, cronJobSpec(t, 1, "0 0 1 1 *", "simple-panel site reload"))
 	if out := runNow(t, spec, 1); out.Last.ExitCode != 0 || string(out.Output) != reloaded {
 		t.Errorf("a cron job: %+v", out)
 	}
 	eventually(t, "only the second release, after a cron job", func() bool { return page() == second })
 	put(t, spec, "releases/2/public/shell.php", shell)
-	if out := php(t, spec, reloadCommand(spec)); out != reloaded {
+	if out := php(t, spec, reloadCommand); out != reloaded {
 		t.Errorf("a page: %q", out)
 	}
 	eventually(t, "only the second release, after a page", func() bool { return page() == second })
@@ -259,7 +263,7 @@ func TestSiteReloadDuringChanges(t *testing.T) {
 	if now := property(t, service, "MainPID"); now != pid || property(t, service, "NRestarts") != "0" {
 		t.Errorf("PHP has ended: process %s, then %s, %s restarts", pid, now, property(t, service, "NRestarts"))
 	}
-	if !becomes(20*time.Second, func() bool { return asSite(t, spec, reloadCommand(spec)) == reloaded }) {
+	if !becomes(20*time.Second, func() bool { return asSite(t, spec, reloadCommand) == reloaded }) {
 		t.Error("no reload afterwards")
 	}
 	checkHealthy(t, spec)
@@ -276,7 +280,7 @@ func TestSiteReloadDuringChanges(t *testing.T) {
 	} {
 		time.Sleep(2 * time.Second)
 		breakIt()
-		if out := asSite(t, spec, reloadCommand(spec)); !strings.Contains(out, "PHP cannot read its configuration and goes on") || !strings.Contains(out, what) || !strings.Contains(out, "exit status 1") {
+		if out := asSite(t, spec, reloadCommand); !strings.Contains(out, "PHP cannot read its configuration and goes on") || !strings.Contains(out, what) || !strings.Contains(out, "exit status 1") {
 			t.Errorf("%s: %q", what, out)
 		}
 		time.Sleep(time.Second)
@@ -286,7 +290,7 @@ func TestSiteReloadDuringChanges(t *testing.T) {
 		mustApply(t, spec)
 		checkHealthy(t, spec)
 	}
-	if out := asSite(t, spec, reloadCommand(spec)); out != reloaded {
+	if out := asSite(t, spec, reloadCommand); out != reloaded {
 		t.Errorf("repaired: %q", out)
 	}
 }
@@ -382,7 +386,11 @@ func TestSiteReloadBelongsToItsSite(t *testing.T) {
 	}
 	ola, jan := reloadVisitor(t, a, "ola"), reloadVisitor(t, b, "jan")
 	checkOwner(t, reloadSocket(a), siteUser(t, a).Uid, siteUser(t, a).Gid, os.ModeSocket|0o600)
-	checkOwner(t, reloadCommand(a), 0, 0, 0o755)
+	for _, command := range []string{"site reload a.test", "site delete a.test --yes", "program list a.test", "backup run", "setup", "site-reload"} {
+		if out, code := jan.run("simple-panel " + command); code != 2 || !strings.Contains(out, "usage: simple-panel site reload\n") || strings.Contains(out, "DOMAIN") {
+			t.Errorf("the user of b runs %s: exit %d, %q", command, code, out)
+		}
+	}
 
 	connect := `python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect("` + reloadSocket(a) + `"); print("connected")' 2>&1`
 	for where, run := range map[string]func(string) string{
@@ -395,13 +403,13 @@ func TestSiteReloadBelongsToItsSite(t *testing.T) {
 			t.Errorf("%s: %s", where, out)
 		}
 		// Nor can it do what the service does, or change what that is.
-		for _, c := range []string{"systemctl reload " + fpmUnit(a), "systemctl start " + reloadUnit(a) + "@x.service", "rm -f " + reloadSocket(a), "echo x >> " + reloadCommand(a)} {
+		for _, c := range []string{"systemctl reload " + fpmUnit(a), "systemctl start " + reloadUnit(a) + "@x.service", "rm -f " + reloadSocket(a), "simple-panel site reload a.test"} {
 			if out := run(c + " 2>&1 && echo DONE; true"); strings.Contains(out, "DONE") {
 				t.Errorf("%s: %s: %s", where, c, out)
 			}
 		}
 	}
-	if out, code := ola.run("site-reload"); code != 0 || out != reloaded {
+	if out, code := ola.run("simple-panel site reload"); code != 0 || out != reloaded {
 		t.Fatalf("a: exit %d %q", code, out)
 	}
 	// systemd would put the address that the client chooses into the environment of the service.
@@ -431,7 +439,7 @@ print(b"".join(iter(lambda: s.recv(4096), b"")).decode())'`)
 	var calls sync.WaitGroup
 	for range 12 {
 		calls.Go(func() {
-			if out := asSite(t, a, reloadCommand(a)); out != reloaded {
+			if out := asSite(t, a, reloadCommand); out != reloaded {
 				t.Errorf("one of twelve: %q", out)
 			}
 		})
@@ -448,7 +456,7 @@ print(b"".join(iter(lambda: s.recv(4096), b"")).decode())'`)
 	time.Sleep(3 * time.Second)
 	for i := range 4 {
 		start := time.Now()
-		if out := asSite(t, b, reloadCommand(b)); out != reloaded || time.Since(start) > 2*time.Second {
+		if out := asSite(t, b, reloadCommand); out != reloaded || time.Since(start) > 2*time.Second {
 			t.Errorf("reload %d of b during the flood: %q after %s", i, out, time.Since(start))
 		}
 		start = time.Now()
@@ -471,12 +479,12 @@ print(b"".join(iter(lambda: s.recv(4096), b"")).decode())'`)
 	if time.Since(began) > 10*time.Second {
 		t.Error("that took longer than the flood")
 	}
-	if out := asSite(t, a, reloadCommand(a)); out != reloaded && !strings.Contains(out, "too many requests") {
+	if out := asSite(t, a, reloadCommand); out != reloaded && !strings.Contains(out, "too many requests") {
 		t.Errorf("a during the flood: %s", out)
 	}
 	t.Logf("the flood: %s", <-flooded)
 	start := time.Now()
-	if !becomes(20*time.Second, func() bool { return asSite(t, a, reloadCommand(a)) == reloaded }) {
+	if !becomes(20*time.Second, func() bool { return asSite(t, a, reloadCommand) == reloaded }) {
 		t.Error("a cannot reload its PHP after the flood")
 	}
 	t.Logf("a has its reload again after %s", time.Since(start))
@@ -500,7 +508,7 @@ func TestSiteReloadLeavesAStoppedPHPAlone(t *testing.T) {
 		t.Helper()
 		before := property(t, service, "ActiveState")
 		began := time.Now()
-		out := asSite(t, spec, reloadCommand(spec))
+		out := asSite(t, spec, reloadCommand)
 		if !strings.Contains(out, want) || !strings.Contains(out, "exit status 1") || strings.Contains(out, "reloaded.") {
 			t.Errorf("%s: %q, want %q", when, out, want)
 		}
@@ -521,7 +529,7 @@ func TestSiteReloadLeavesAStoppedPHPAlone(t *testing.T) {
 	spec.Enabled = true
 	mustApply(t, spec)
 	checkShop(t, spec, "apple one")
-	if out := asSite(t, spec, reloadCommand(spec)); out != reloaded {
+	if out := asSite(t, spec, reloadCommand); out != reloaded {
 		t.Errorf("enabled again: %q", out)
 	}
 
@@ -542,7 +550,7 @@ func TestSiteReloadLeavesAStoppedPHPAlone(t *testing.T) {
 		os.Remove(marker)
 	})
 	began := time.Now()
-	if out := asSite(t, spec, reloadCommand(spec)); out != reloaded || time.Since(began) < 3*time.Second {
+	if out := asSite(t, spec, reloadCommand); out != reloaded || time.Since(began) < 3*time.Second {
 		t.Errorf("after the change: %q after %s", out, time.Since(began))
 	}
 
@@ -640,7 +648,7 @@ func TestSiteReloadLeavesAStoppedPHPAlone(t *testing.T) {
 	}
 	checkShop(t, spec, "apple one")
 	checkHealthy(t, spec)
-	if !becomes(20*time.Second, func() bool { return asSite(t, spec, reloadCommand(spec)) == reloaded }) {
+	if !becomes(20*time.Second, func() bool { return asSite(t, spec, reloadCommand) == reloaded }) {
 		t.Error("no reload after the restore")
 	}
 

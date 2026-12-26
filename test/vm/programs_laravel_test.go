@@ -235,8 +235,8 @@ func TestProgramsWithARealLaravel(t *testing.T) {
 	pages.says(t, "the worker", pages.path(), ">Running</span>")
 	survives("worker-deployment", "queue", "release 1", "release 2", func() { release(2) })
 	survives("worker-rollback", "queue", "release 2", "release 1", func() { dev.run(rollback) })
-	if out := site("site-reload"); out != "PHP of this site has been reloaded.\nIts programs start again with the new files, each once it has finished what it is doing.\n" || !strings.Contains(string(readOptional("/tmp/deployment.md")), "`"+strings.Split(out, "\n")[1]+"`") {
-		t.Errorf("site-reload says %q, and the page something else", out)
+	if out := site("simple-panel site reload"); out != "PHP of this site has been reloaded.\nPrograms that start again with the new files, each once it has finished what it is doing: queue.\n" || !strings.Contains(string(readOptional("/tmp/deployment.md")), "`"+strings.Split(out, "\n")[1]+"`") {
+		t.Errorf("simple-panel site reload says %q, and the page something else", out)
 	}
 
 	// 2. Horizon in its place.
@@ -262,6 +262,83 @@ func TestProgramsWithARealLaravel(t *testing.T) {
 		job(t, b, pages.send(t, pages.own("horizon"), pages.own("horizon")+"/restart"), "Succeeded")
 	})
 	running("after a restart")
+
+	// 3. A deployment whose migration the code at work cannot live with, as the page says it.
+	pausing := strings.Replace(docBlock(t, "deployment.md", "php", "site:pause"), "'queue_program', 'queue'", "'queue_program', 'horizon'", 1)
+	dev.run("cat >>deploy.php <<'P'\n" + pausing + "P")
+	dev.run(`mkdir -p database/migrations; cat >database/migrations/2026_12_26_000000_breaks.php <<'P'
+<?php
+return new class extends Illuminate\Database\Migrations\Migration {
+    public function up(): void
+    {
+        $log = storage_path('done');
+        file_put_contents($log, "the migration begins\n", FILE_APPEND);
+        if (file_exists(storage_path('fails'))) throw new Exception('it fails');
+        sleep(8);
+        file_put_contents($log, "the migration is done\n", FILE_APPEND);
+    }
+};
+P`)
+	paused := docBlock(t, "deployment.md", "sh", "dep deploy -o pause=yes")
+	push := func(n int) {
+		t.Helper()
+		dev.run(fmt.Sprintf("echo '<?php namespace App; class Release { const NUMBER = \"release %d\"; }' >app/Release.php; git add -A; git commit -qm 'release %d'; git push -q origin main", n, n))
+	}
+	// It fails at first: nobody works then, and visitors see that.
+	site("touch shared/storage/fails")
+	push(4)
+	ask("breaks-first", 20)
+	begins("breaks-first", "release 1")
+	if out := dev.fails(paused); !strings.Contains(out, "it fails") {
+		t.Fatalf("the deployment fails with another reason: %s", out)
+	}
+	once("breaks-first", "release 1") // before the migration
+	if all := done(); strings.Index(all, "breaks-first is done\n") > strings.Index(all, "the migration begins\n") {
+		t.Errorf("the migration did not wait for the job: %s", all)
+	}
+	pages.says(t, "a deployment that has failed", pages.own("horizon"), ">Paused</span>", "simple-panel program start horizon")
+	wantPage(t, "a deployment that has failed", b.get(t, "/"), "The program horizon is paused")
+	if got := page("/"); !strings.HasPrefix(got, "503 ") {
+		t.Errorf("visitors see %.200s", got)
+	}
+	// Back to how it was.
+	dev.run(docBlock(t, "deployment.md", "sh", "dep site:resume"))
+	pages.says(t, "resumed", pages.own("horizon"), ">Running</span>")
+	if got := page("/"); !strings.HasPrefix(got, "200 ") {
+		t.Errorf("visitors see %.200s", got)
+	}
+	ask("breaks-resumed", 0)
+	once("breaks-resumed", "release 1")
+	// And repaired.
+	site("rm shared/storage/fails")
+	push(5)
+	ask("breaks-long", 40)
+	begins("breaks-long", "release 1")
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		becomes(2*time.Minute, func() bool { return strings.Count(done(), "the migration begins\n") == 2 })
+		if got := page("/"); !strings.HasPrefix(got, "503 ") {
+			t.Errorf("during the migration visitors see %.200s", got)
+		}
+	}()
+	dev.run(paused)
+	<-ended
+	once("breaks-long", "release 1")
+	all := done()
+	if job, migration := strings.Index(all, "breaks-long is done\n"), strings.LastIndex(all, "the migration begins\n"); job > migration {
+		t.Errorf("the migration did not wait for the job: %s", all)
+	}
+	ask("breaks-next", 0)
+	once("breaks-next", "release 5")
+	pages.says(t, "after the deployment", pages.own("horizon"), ">Running</span>")
+	if got := page("/"); !strings.HasPrefix(got, "200 ") {
+		t.Errorf("after the deployment visitors see %.200s", got)
+	}
+	running("after a deployment with a pause")
+	// An ordinary one pauses nothing.
+	push(6)
+	survives("horizon-ordinary", "horizon", "release 5", "release 6", func() { dev.run(deploy) })
 
 	if out := site("php current/artisan queue:failed"); !strings.Contains(out, "No failed jobs found") {
 		t.Errorf("failed jobs: %s", out)

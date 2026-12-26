@@ -177,7 +177,7 @@ func TestUpgradeFrom013(t *testing.T) {
 	checkRestarted(t, before, newVersion)
 	for _, spec := range []api.SiteSpec{shop, blog} {
 		within(t, time.Minute, spec.Domain.String()+" has its socket", func() bool {
-			return property(t, reloadUnit(spec)+".socket", "ActiveState") == "active" && exists(reloadCommand(spec))()
+			return property(t, reloadUnit(spec)+".socket", "ActiveState") == "active" && !exists(formerCommand(spec))()
 		})
 	}
 	t.Logf("the sockets were there %s after the upgrade began", time.Since(first).Round(100*time.Millisecond))
@@ -211,14 +211,12 @@ func TestUpgradeFrom013(t *testing.T) {
 		t.Errorf("the static site has %s, %v", left, err)
 	}
 	for _, spec := range []api.SiteSpec{shop, blog} {
-		if out := asSite(t, spec, reloadCommand(spec)); out != reloaded {
-			t.Errorf("%s: %q", spec.Domain, out)
-		}
+		checkFormerCommandIsGone(t, spec)
 	}
 	key, visitor := newKey(t, "ola")
 	applyKeys(t, shop, visitor)
-	if out, code := (visitorOf{t, clientIP(2), shop, key}).run("site-reload"); code != 0 || out != reloaded {
-		t.Errorf("site-reload over SSH: exit %d %q", code, out)
+	if out, code := (visitorOf{t, clientIP(2), shop, key}).run("simple-panel site reload"); code != 0 || out != reloaded {
+		t.Errorf("simple-panel site reload over SSH: exit %d %q", code, out)
 	}
 	if line, _, _ := strings.Cut(string(readOptional(hostsFile)), "\n"); !strings.HasPrefix(line, "0.0.0.0 "+telemetryName+" # simple-panel: ") {
 		t.Errorf("%s begins with %q", hostsFile, line)
@@ -271,6 +269,120 @@ func TestUpgradeFrom013(t *testing.T) {
 	if failed := output(t, "/usr/bin/systemctl", "list-units", "--state=failed", "--plain", "--no-legend"); failed != "" {
 		t.Errorf("failed units:\n%s", failed)
 	}
+}
+
+// checkFormerCommandIsGone looks at what a site has in place of the command from before version 0.4.
+func checkFormerCommandIsGone(t *testing.T, spec api.SiteSpec) {
+	t.Helper()
+	if exists(formerCommand(spec))() {
+		t.Errorf("%s still has %s", spec.Domain, formerCommand(spec))
+	}
+	if out := asSite(t, spec, reloadCommand); !strings.HasPrefix(out, reloaded) {
+		t.Errorf("%s: %q", spec.Domain, out)
+	}
+}
+
+// A site of 0.3.0 has programs. None starts again because of the upgrade, and then they can do what is new.
+func TestUpgradeFrom030(t *testing.T) {
+	b := setUpBy(t, "0.3.0")
+	shop, off, mine := phpSpec(t, "shop.test", setupPHP), phpSpec(t, "off.test", setupPHP), phpSpec(t, "mine.test", setupPHP)
+	for _, spec := range []api.SiteSpec{shop, off, mine} {
+		b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {spec.Domain.String()}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
+	}
+	put(t, shop, "public/index.php", "<?php echo 'shop';")
+	put(t, shop, "bot.php", `<?php file_put_contents("$argv[1].txt", "begins with " . file_get_contents('release') . "\n", FILE_APPEND);
+pcntl_async_signals(true); $ends = false; pcntl_signal(SIGTERM, function () use (&$ends) { $ends = true; }); while (!$ends) usleep(100000);`)
+	put(t, shop, "release", "one")
+	pages := programsPageOf(t, b, shop)
+	add := func(name string) {
+		t.Helper()
+		b.jobSucceeds(t, "a program", b.confirm(t, pages.path(), pages.send(t, pages.path(), pages.path(), "name", name, "command", "php bot.php "+name), "This adds the program "+name))
+	}
+	add("queue")
+	add("bot")
+	begun := func(name string) string { return string(readOptional("/var/www/shop.test/" + name + ".txt")) }
+	eventually(t, "both run", func() bool { return begun("queue") == "begins with one\n" && begun("bot") == "begins with one\n" })
+	// One site is disabled, and somebody has changed the command of another one.
+	off.Enabled = false
+	mustApply(t, off)
+	for _, spec := range []api.SiteSpec{shop, off, mine} {
+		if !exists(formerCommand(spec))() {
+			t.Fatalf("the release has not made %s, so this test proves nothing about it", formerCommand(spec))
+		}
+	}
+	appendTo(t, formerCommand(mine), "# mine\n")
+	mustRun(t, "backup", "run")
+	backups := siteBackups(t, shop).Snapshots
+	if len(backups) != 1 {
+		t.Fatalf("the backup of the release: %+v", backups)
+	}
+
+	units := []string{programUnit(shop, "queue"), programUnit(shop, "bot")}
+	pids := mainPIDs(t, units...)
+	installDeb(t, newDeb)
+	for _, spec := range []api.SiteSpec{shop, off} {
+		within(t, time.Minute, spec.Domain.String()+" has the files of this version", func() bool { return !exists(formerCommand(spec))() })
+	}
+	time.Sleep(15 * time.Second) // nothing comes later
+	for unit, pid := range mainPIDs(t, units...) {
+		if pid != pids[unit] {
+			t.Errorf("the upgrade has restarted %s", unit)
+		}
+	}
+	checkHealthy(t, shop)
+	checkHealthy(t, off)
+	page := b.get(t, pages.path())
+	if wantPage(t, "the tab", page, ">queue</a>", ">bot</a>", ">Running</span>"); strings.Contains(page.body, "programs/apply") || strings.Contains(page.body, "It is not restarted for that") {
+		t.Errorf("the tab finds a difference: %s", page.body)
+	}
+	// What somebody has changed stays until he has the site applied.
+	if !exists(formerCommand(mine))() {
+		t.Error("the upgrade has deleted what somebody has changed by hand")
+	}
+	if out := asSite(t, mine, formerCommand(mine)); !strings.Contains(out, "unknown command \"site-reload\"\nusage: simple-panel site reload\n") {
+		t.Errorf("the command from before with the present panel: %q", out)
+	}
+	if state := status(t, mine); !slices.Contains(state.ByHand, formerCommand(mine)) {
+		t.Errorf("nobody says that it is there: %+v", state)
+	}
+	mustApply(t, mine)
+	checkHealthy(t, mine)
+
+	// Their scripts are those of the release. They hear of no pause, and whoever asks for one is told what to do.
+	if out := asSite(t, shop, programCommand+"list"); strings.Count(out, "not known, because it was started before an update of the panel") != 2 {
+		t.Errorf("%q", out)
+	}
+	if out := asSite(t, shop, programCommand+"stop queue"); !strings.Contains(out, "queue was started before the panel was updated, and cannot be paused until it has started once more. Have it do that with \"simple-panel site reload\"") {
+		t.Errorf("%q", out)
+	}
+	if state := programState(t, shop, "queue"); state != api.ProgramRuns {
+		t.Errorf("after that it is %s", state)
+	}
+	b.jobSucceeds(t, "one gets apart", pages.send(t, pages.own("bot"), pages.own("bot"), "newcode", "-"))
+	put(t, shop, "release", "two")
+	if out := asSite(t, shop, reloadCommand); !strings.HasSuffix(out, "finished what it is doing: queue.\n") {
+		t.Errorf("%q", out)
+	}
+	within(t, 20*time.Second, "one starts again", func() bool { return begun("queue") == "begins with one\nbegins with two\n" })
+	if out := asSite(t, shop, programCommand+"stop queue"); !strings.Contains(out, "queue is paused.") {
+		t.Errorf("%q", out)
+	}
+	pages.says(t, "a pause", pages.own("queue"), ">Paused</span>", "simple-panel program start queue")
+	if out := asSite(t, shop, programCommand+"start queue"); out != "queue runs.\n" {
+		t.Errorf("%q", out)
+	}
+	if now := mainPIDs(t, units[1])[units[1]]; now != pids[units[1]] || begun("bot") != "begins with one\n" {
+		t.Error("the one that is apart was started again")
+	}
+
+	// A backup of the release brings its programs back, which start again for new code as they did then.
+	mustRun(t, "site", "delete", "shop.test", "--yes", "--without-backup")
+	afterRestoreBackup(t)
+	mustRun(t, "backup", "restore", "--site", "shop.test", "--snapshot", backups[0].ID, "--from", backups[0].Place)
+	if out := asSite(t, shop, reloadCommand); !strings.HasSuffix(out, "finished what it is doing: bot, queue.\n") {
+		t.Errorf("after the restore: %q", out)
+	}
+	checkHealthy(t, shop)
 }
 
 // checkUpgradedLogs makes sure that root does not read the log of PHP any more, and that nothing of it was lost.
@@ -346,7 +458,7 @@ func checkUpgradedPanel(t *testing.T, b *browser, shop api.SiteSpec, jobs upgrad
 func checkAfterOldBackup(t *testing.T, spec api.SiteSpec, want map[int64]bool) {
 	t.Helper()
 	checkHealthy(t, spec)
-	if !becomes(20*time.Second, func() bool { return asSite(t, spec, reloadCommand(spec)) == reloaded }) {
+	if !becomes(20*time.Second, func() bool { return asSite(t, spec, reloadCommand) == reloaded }) {
 		t.Error("no reload after the restore")
 	}
 	jobs, err := call[api.CronStatus](t, api.OpCronStatus, api.SiteRef{Domain: spec.Domain})
