@@ -59,7 +59,7 @@ Nothing expires while the clock of the server is not synchronized, or if there a
 
 Backups on the server leave 5 % of its disk free (at least 1 GB and at most 10 GB). When one would need more, it stops with an error, removes what it has written so far and leaves the earlier backups alone. Remote backups go on until a fifth of that is left, because only the dumps of the databases need room on the server, and only for a moment.
 
-The panel can start backups, change how often they run and restore a site, also one that was deleted. Somebody has to confirm each restore with a new code. The panel cannot delete a backup, shorten how long they are kept or turn them off. Only root can do that on the server. Within an hour, it can start at most 4 backups and 20 restores; there is no such limit on the server. So somebody who gets into the panel, but not onto the server, cannot destroy your backups at once. But he can delete a site or ruin it, and then its backups expire as described above. That is the time you have to notice it: 14 days, or what you have set, and never less than 3.
+The panel can start backups, change how often they run and restore a site, also one that was deleted. Somebody has to confirm each restore with a new code. The panel cannot delete a backup, shorten how long they are kept or turn them off. Only root can do that on the server. Within an hour, it can start at most 4 backups and 20 restores; there is no such limit on the server. So somebody who gets into the panel, but not onto the server, cannot destroy your backups at once. But he can delete a site or ruin it, and then its backups expire as described above. That is the time you have to notice it: 14 days, or what you have set, and never less than 3. He can also bring back a deleted site that still has a backup, and read its files and databases then. If that must not be possible any more, [remove its backups by hand](#removing-backups-by-hand), in each place.
 
 ## A remote place on S3
 
@@ -195,7 +195,7 @@ All of the site comes back as it was in that backup: files, databases with their
 - The SSH keys of that time let people in again, also a key that you have deleted since then. Look at the tab **SSH** afterwards.
 - If somebody had broken into the site, take a backup from before that.
 
-If the panel still listed the site with other settings, cron jobs or SSH keys, those of the backup take their place. A site that is on the server is never replaced in this way: if it has come back in the meantime, or if another site has its name or one of its other names by now, the job says so and changes nothing. If a restore fails or is cut off, nothing of the site stays on the server, and you can start it again. If only the panel or its agent is restarted, a restore that has begun goes on by itself, and the site shows up once it is complete.
+If the panel still listed the site with other settings, cron jobs or SSH keys, those of the backup take their place. A site that is on the server is never replaced in this way: if it has come back in the meantime, or if another site has its name or one of its other names by now, the panel says so and changes nothing. As long as the restore waits or runs, no other site can get the name. If a restore fails or is cut off, nothing of the site stays on the server, and you can start it again. If only the panel or its agent is restarted, a restore that has begun goes on by itself, and the site shows up once it is complete.
 
 The same on the server:
 
@@ -215,7 +215,15 @@ The panel has no command for this. To remove all backups of a site that is not o
 sudo flock /run/simple-panel-backup-local.lock env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel forget --host old.example.com --unsafe-allow-remove-all --prune
 ```
 
-`flock` keeps the backups of the panel away meanwhile. Always use it when you change something in this directory. For the remote place, the file is `/run/simple-panel-backup-remote.lock`.
+`flock` keeps the backups of the panel away meanwhile. Always use it when you change something in this directory.
+
+For the remote place, open a shell of root with `sudo -i` and set the variables that are in [Reading a backup without the panel](recovery.md#reading-a-backup-without-the-panel). The key is in `/etc/simple-panel/backup/remote.key`. Then run this with the address of your place:
+
+```sh
+flock /run/simple-panel-backup-remote.lock restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY forget --host old.example.com --unsafe-allow-remove-all --prune
+```
+
+This needs a login that may delete there. If your storage keeps deleted objects, for example because of object lock, they are only gone once their time is over. The panel goes on listing the backups until the next backup of all sites.
 
 ## When something goes wrong
 
