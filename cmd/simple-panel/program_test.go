@@ -35,7 +35,8 @@ var onlyLinux = map[string]string{
 	"flock": `#!/usr/bin/perl
 use Fcntl ":flock";
 open(my $f, ">>&=", $ARGV[2]) or exit 66;
-exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1);
+for (1 .. $ARGV[1] * 100) { exit 0 if flock($f, LOCK_EX | LOCK_NB); select(undef, undef, undef, 0.01) }
+exit 1;
 `,
 	"stat": "#!/bin/sh\nexec /usr/bin/stat -f %z \"$3\"\n",
 }
@@ -66,7 +67,10 @@ func newPausing(t *testing.T) *pausing {
 	}
 	// The last one is what has come to the first process of a namespace. Here that would be those of the system.
 	if runtime.GOOS != "linux" {
-		script = regexp.MustCompile(`read -r (\w+) <"/proc/(\S+)/comm"`).ReplaceAll(script, []byte("$1=$$(ps -o comm= -p $2)"))
+		script = regexp.MustCompile(`read -r (\w+) <"/proc/(\S+)/cmdline"`).ReplaceAll(script, []byte("$1=$$(ps -o args= -p $2)"))
+	}
+	if _, err := os.Stat("/bin/dash"); err == nil { // which is the shell of Debian, and each one deals with signals in its own way
+		script = bytes.Replace(script, []byte("#!/bin/sh\n"), []byte("#!/bin/dash\n"), 1)
 	}
 	p.write("run", strings.NewReplacer("/etc/simple-panel/programs/$user", p.client.commands, " --default-signal=INT,QUIT", "", "sleep 2", "sleep 0.1", "sleep 1 ", "sleep 0.1 ",
 		"/proc/1/task/1/children", p.root+"/none").Replace(string(script)))
@@ -197,9 +201,15 @@ func (p *pausing) ended() (code int) {
 	return code
 }
 
+// longest is how long a command may take here. One that waits for ever would only end with all tests of the package,
+// and nobody would know which one it was.
+const longest = 30 * time.Second
+
 // asks runs a command of the site to its end.
 func (p *pausing) asks(ctx context.Context, args ...string) (out string, code int) {
 	p.t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, longest)
+	defer cancel()
 	var both bytes.Buffer
 	code = p.client.run(ctx, args[0], args[1:], &both, &both)
 	return both.String(), code
@@ -227,9 +237,8 @@ func (p *pausing) begins(ctx context.Context, args ...string) (result func() (ou
 	}
 	done := make(chan ended, 1)
 	go func() {
-		var both bytes.Buffer
-		code := p.client.run(ctx, args[0], args[1:], &both, &both)
-		done <- ended{both.String(), code}
+		out, code := p.asks(ctx, args...)
+		done <- ended{out, code}
 	}()
 	return func() (string, int) { e := <-done; return e.out, e.code }
 }
@@ -362,17 +371,68 @@ func TestASignalRightBeforeTheCommandStarts(t *testing.T) {
 func TestAPauseBetweenTheLookAndTheStart(t *testing.T) {
 	p := newPausing(t)
 	const start = "\t/usr/bin/env -i"
-	p.write("run", strings.Replace(p.read("run"), start, "\tsleep 0.6\n"+start, 1))
+	p.write("run", strings.Replace(p.read("run"), start, "\t: >\"$HOME/looked\"; sleep 0.6; echo starts >>\"$HOME/starts\"\n"+start, 1))
 	p.write("logs/program-queue.pause", "1\n")
 	p.start()
 	p.until("the pause", func() bool { return p.read("logs/program-queue.state") == "paused" })
 	p.write("logs/program-queue.pause", "")
-	time.Sleep(400 * time.Millisecond) // now it has looked, and has not started the command
-	p.must("queue is paused.", "stop", "queue")
-	before := p.read("did")
-	time.Sleep(700 * time.Millisecond)
-	if now := p.read("did"); now != before || strings.Count(now, "begins") != strings.Count(now, "ends") {
-		t.Errorf("it is paused, and did %q before and %q after that", before, now)
+	p.until("the look", func() bool { _, err := os.Stat(filepath.Join(p.root, "looked")); return err == nil })
+	p.must("queue is paused.", "stop", "queue") // it has looked, and has not started the command
+	before := p.read("starts")
+	time.Sleep(900 * time.Millisecond)
+	if now := p.read("starts"); before != "starts" || now != before {
+		t.Errorf("it is paused, and has started the command %q before and %q after that", before, now)
+	}
+}
+
+// Two signals can come at the same moment, for a pause and for a restart. The second one then does the same in the
+// middle of the first one, and some programs take a second TERM for "at once".
+func TestTwoSignalsAtOnceAreOne(t *testing.T) {
+	p := newPausing(t)
+	script := p.read("run")
+	for _, change := range [][2]string{
+		{"\tsettle 2>/dev/null\n", "\t: >\"$HOME/asked\"; sleep 0.5\n\tsettle 2>/dev/null\n"},
+		{"\t\tkill -TERM \"$pid\"\n", "\t\tkill -TERM \"$pid\"; echo told >>\"$HOME/told\"\n"},
+	} {
+		if strings.Count(script, change[0]) != 1 {
+			t.Fatalf("the script has no %q", change[0])
+		}
+		script = strings.Replace(script, change[0], change[1], 1)
+	}
+	p.write("run", script)
+	p.start()
+	p.did("begins with one")
+	p.write("logs/program-queue.pause", "1\n")
+	p.until("the first signal", func() bool { _, err := os.Stat(filepath.Join(p.root, "asked")); return err == nil })
+	if _, code := p.stop(); code != 0 {
+		t.Errorf("exit code %d", code)
+	}
+	if told := p.read("told"); told != "told" {
+		t.Errorf("the program was told to end %d times", strings.Count(told, "told"))
+	}
+	p.did("begins with one", "ends")
+}
+
+// On a server without room, the copy of the script can take long to become the command. It is told after that.
+func TestASignalLongBeforeTheCommandIsThere(t *testing.T) {
+	p := newPausing(t)
+	const start = "\t/usr/bin/env -i"
+	// The copy waits, with the arguments and the traps of the script, before it becomes the command.
+	script := regexp.MustCompile(`(?s)\t/usr/bin/env -i.*?9>&- &\n`).ReplaceAllStringFunc(p.read("run"), func(starts string) string {
+		return "\t{\n\t\ttrap : TERM\n\t\tsleep 2.5\n\t\texec " + strings.TrimPrefix(strings.TrimSuffix(starts, " &\n"), "\t") + "\n\t} &\n"
+	})
+	if !strings.Contains(script, "exec "+strings.TrimPrefix(start, "\t")) {
+		t.Fatal("the script starts the command in another way")
+	}
+	p.write("run", script)
+	p.start()
+	p.until("the start", func() bool { return p.read("logs/program-queue.state") == "runs" })
+	time.Sleep(200 * time.Millisecond)
+	if took, code := p.stop(); code != 0 || took < time.Second {
+		t.Errorf("exit code %d after %s", code, took)
+	}
+	if did := p.read("did"); strings.Count(did, "begins") != strings.Count(did, "ends") {
+		t.Errorf("it did %q", did)
 	}
 }
 
