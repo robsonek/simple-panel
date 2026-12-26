@@ -91,7 +91,12 @@ vm-test:
 	RUN='$(RUN)' BASE='$(BASE)' JOBS='$(JOBS)' test/vm/run.sh test
 
 # Local release checks on disposable Debian machines. Each case gets a fresh clone.
-VM_SECURITY_TESTS := TestAgentRejectsOtherUsers TestSiteFSRunsAsTheSiteUser \
+VM_SECURITY_TESTS := TestNothingOfAnotherSiteIsInReach TestSitesAreIsolated \
+	TestProcessesOfASiteStayInTheirSandbox TestSiteBackgroundPrivileges TestSiteSSH \
+	TestProgramsBelongToTheirSite TestRedisBelongsToItsSite TestSiteReloadBelongsToItsSite \
+	TestProxyTargetsThatAnotherSiteCouldTake TestProxyNeverReachesMetadataServices \
+	TestAgentRejectsOtherUsers TestSiteFSRunsAsTheSiteUser TestSiteFSCannotEscape \
+	TestSiteUserCannotFreezeTheAgent TestASiteCannotFillTheSwap \
 	TestPHPSiteProcessIsolation TestPHPKernelProtection TestPHPSiteLimits \
 	TestPHPSessionAndTemporaryFiles TestPHPSocketPermissionsInSiteStatus TestRevokingAccessToOneSite \
 	TestDatabases TestRedisIsolationAfterACrash TestPHPCrashLeavesTheOtherSiteRunning \
