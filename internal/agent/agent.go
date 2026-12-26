@@ -5,8 +5,8 @@
 // A site consists of a system user, /var/www/<domain>, a virtual host of nginx
 // and, for PHP, an own PHP-FPM service. What was last applied is kept in
 // /etc/simple-panel/sites/<domain>.json. A site can have databases in MariaDB,
-// scheduled jobs, which cron starts as services of their own, and SSH keys. All of
-// it is backed up by commands of root, which use this package as well.
+// scheduled jobs, which cron starts as services of their own, instances of Redis, and SSH keys. All of
+// it but the data in Redis is backed up by commands of root, which use this package as well.
 package agent
 
 import (
@@ -213,6 +213,9 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.Handle(s, api.OpCronStop, exclusively(a, a.stopCron))
 	rpc.HandleRead(s, api.OpCronStatus, a.cronStatus)
 	rpc.HandleRead(s, api.OpCronOutput, a.cronOutput)
+	// It takes its locks itself: the packages and large data need their time.
+	rpc.HandleLong(s, api.OpRedisApply, a.applyRedis)
+	rpc.HandleRead(s, api.OpRedisStatus, a.redisStatus)
 	rpc.Handle(s, api.OpSSHKeysApply, exclusively(a, a.applySSHKeys))
 	rpc.HandleRead(s, api.OpSSHKeysStatus, a.sshKeysStatus)
 	rpc.HandleRead(s, api.OpLogsTail, a.tailLog)

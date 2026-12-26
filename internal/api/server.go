@@ -58,7 +58,7 @@ var GoingOn = []string{OpServerReboot, OpUpdatesInstall}
 
 // LongRunning are the operations that can take minutes or hours, for a site or a package. The
 // agent does them next to all others, see rpc.HandleLong.
-var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpPHPExtensionAdd, OpPHPExtensionRemove, OpTLSEmail}
+var LongRunning = []string{OpSiteDelete, OpBackupRestore, OpUpdatesLook, OpUpdatesInstall, OpPHPInstall, OpPHPRemove, OpPHPExtensionAdd, OpPHPExtensionRemove, OpTLSEmail, OpRedisApply}
 
 // ServerStatus describes the server as a whole.
 type ServerStatus struct {
@@ -219,13 +219,14 @@ const (
 	SourceSury     = "sury"
 	SourceNginx    = "nginx"
 	SourceMariaDB  = "mariadb"
+	SourceRedis    = "redis" // once a site has wanted an instance
 	SourcePanel    = "panel"
 	SourceOther    = "other"
 )
 
 // ManualSources are those for which UpdatesMode can turn automatic updates off. Those of
 // Debian are not among them.
-var ManualSources = []string{SourceSury, SourceNginx, SourceMariaDB, SourcePanel}
+var ManualSources = []string{SourceSury, SourceNginx, SourceMariaDB, SourceRedis, SourcePanel}
 
 // FileList is about the files of the panel that no single site has, such as the main
 // configuration of nginx.

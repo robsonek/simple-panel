@@ -491,6 +491,9 @@ func (a *Agent) renewSite(ctx context.Context, domain ident.Domain) error {
 		if err := a.ensureSSHLimits(ctx, uid); err != nil {
 			return err
 		}
+		if err := a.followRedis(ctx, spec, uid); err != nil {
+			return err
+		}
 		if err := a.followCron(ctx, spec, uid); err != nil {
 			return err
 		}
@@ -554,6 +557,11 @@ func (a *Agent) templateFiles(spec api.SiteSpec) ([]file, error) {
 	if err != nil {
 		return nil, err
 	}
+	instances, _, err := a.loadRedis(spec.User.String())
+	if err != nil {
+		return nil, err
+	}
+	files = append(files, redisFilesOf(spec, acct.UID, instances)...)
 	jobs, err := a.loadCronJobs(spec.User.String())
 	if err != nil {
 		return nil, err

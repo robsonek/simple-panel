@@ -1,0 +1,33 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# Redis second of general.test. It has no port: only the user of the site reaches its socket.
+port 0
+unixsocket /run/sp-redis-sp_general_test_b472a5-second/redis.sock
+unixsocketperm 600
+
+daemonize no
+supervised systemd
+# An empty name is the journal.
+logfile ""
+
+# The site may change what is about its own data until the next start. These would let it write files
+# elsewhere, load code or look into the memory of the process.
+enable-protected-configs no
+enable-debug-command no
+enable-module-command no
+
+# The process that copies the data is the first one to go when memory runs out.
+oom-score-adj relative
+oom-score-adj-values 0 200 700
+
+dir /var/lib/simple-panel/redis/sp_general_test_b472a5-second
+# To stop always works, also if the disk is full.
+shutdown-on-sigterm force
+
+maxmemory 64mb
+# When it is full it takes no new data. All that it has is in a log on the disk, which is at most
+# a second behind.
+maxmemory-policy noeviction
+appendonly yes
+appendfsync everysec
+save ""

@@ -1,0 +1,80 @@
+package api
+
+import "github.com/robsonek/simple-panel/internal/ident"
+
+// Operations on the instances of Redis of sites. An instance runs as the user of its site, and only
+// that user can reach it.
+const (
+	// OpRedisApply takes a RedisApply with all instances of a site that the panel knows, and removes
+	// those that it names. The first one on a server also brings the package and its repository, so
+	// this can take minutes. The instances of a disabled site go on.
+	OpRedisApply = "redis.apply"
+
+	// OpRedisStatus takes a SiteRef and returns a RedisStatus.
+	OpRedisStatus = "redis.status"
+)
+
+const (
+	// MinRedisMemory is the least that an instance can have, in MB. The most is half of the memory of
+	// the server, see MaxRedisMemory. DefaultRedisMemory is what a new one gets.
+	MinRedisMemory     = 16
+	DefaultRedisMemory = 256
+)
+
+// MaxRedisMemory returns the most that an instance can have on a server with that much memory, or 0 if
+// that is not known. Both are in MB.
+func MaxRedisMemory(serverMB int) int {
+	if serverMB <= 0 {
+		return 0
+	}
+	return max(MinRedisMemory, serverMB/2)
+}
+
+// RedisInstance is an instance as somebody wants it.
+type RedisInstance struct {
+	Name     ident.RedisName
+	MemoryMB int // from MinRedisMemory to MaxRedisMemory
+	// Refuse: when it is full, it takes no new data and keeps all that it has, also over a crash, but
+	// for the last second. That is for a queue and for sessions. Without it, what was used least
+	// recently goes when it is full, and what has come within the last minutes is lost in a crash.
+	// That is for a cache.
+	Refuse bool
+}
+
+// RedisApply has all instances of a site that the panel knows. The server can have more, for example
+// from before the panel was installed again. Those stay unless Remove names them.
+type RedisApply struct {
+	Site      ident.Domain
+	User      ident.SiteUser // ident.DeriveSiteUser(Site)
+	Instances []RedisInstance
+	// Remove has the names of those that go, with all of their data, if they are there. It must be
+	// there even if it is empty.
+	Remove []ident.RedisName
+}
+
+// RedisSocket is where the user of a site reaches one of its instances.
+func RedisSocket(user ident.SiteUser, name ident.RedisName) string {
+	return "/run/sp-redis-" + user.String() + "-" + name.String() + "/redis.sock"
+}
+
+// RedisStatus describes the instances of a site as they are on the server.
+type RedisStatus struct {
+	Version   string                // of the installed Redis, "" if there is none
+	Instances []RedisInstanceStatus // in the order of ident.RedisNames
+}
+
+// RedisInstanceStatus describes one instance. What follows after Socket is what the instance says
+// about itself. The site can change that, so nothing of it is certain.
+type RedisInstanceStatus struct {
+	RedisInstance        // as it was applied last
+	State         string // one of those of ServiceState
+	Socket        string // see RedisSocket
+
+	UsedBytes  int64
+	LimitBytes int64 // 0 if it has none, or did not answer
+	Evicted    int64 // how many entries have gone since its start because it was full
+	// Refusing: it takes no new data right now, because it is full or cannot write to the disk.
+	Refusing bool
+	// Problem says in sentences what is wrong with it, or is empty.
+	Problem string
+}

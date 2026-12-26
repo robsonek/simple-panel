@@ -123,22 +123,8 @@ func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progre
 	if err != nil {
 		return rpc.Failed("cannot turn off the default PHP-FPM service", err)
 	}
-	if cut, err := a.cutOffPHP(ctx, version); err != nil {
-		return rpc.Failed("cannot find out what is installed of PHP "+version.String(), err)
-	} else if cut {
-		if err := a.finishPackages(ctx, nil, nil, p); err != nil {
-			// That can be about something else, which does not keep PHP from being installed.
-			if cut, again := a.cutOffPHP(ctx, version); again != nil || cut {
-				if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
-					return rpc.Conflict("PHP " + version.String() + " was not repaired completely, " + needed.because())
-				}
-				if reported, ok := errors.AsType[*rpc.Error](err); ok {
-					return reported
-				}
-				return rpc.Failed(fmt.Sprintf("cannot repair PHP %s%s", version, aptErrors(err)), err)
-			}
-			slog.Warn("packages other than those of PHP are only half installed", "error", err)
-		}
+	if err := a.finishFirst(ctx, "PHP "+version.String(), func() (bool, error) { return a.cutOffPHP(ctx, version) }, p); err != nil {
+		return err
 	}
 	p("Installing PHP " + version.String())
 	if err := a.install(ctx, runner, p, apt.PHPPackages(version)...); err != nil {
@@ -146,6 +132,34 @@ func (a *Agent) installVersion(ctx context.Context, ref api.PHPRef, p rpc.Progre
 	}
 	p("PHP " + version.String() + " is installed")
 	return nil
+}
+
+// finishFirst finishes what an earlier installation has left, if that keeps packages from being
+// installed. what is their name for people, and cut reports whether that is so.
+func (a *Agent) finishFirst(ctx context.Context, what string, cut func() (bool, error), p rpc.Progress) error {
+	left, err := cut()
+	if err != nil {
+		return rpc.Failed("cannot find out what is installed of "+what, err)
+	}
+	if !left {
+		return nil
+	}
+	err = a.finishPackages(ctx, nil, nil, p)
+	if err == nil {
+		return nil
+	}
+	// That can be about something else, which does not keep these from being installed.
+	if left, again := cut(); again == nil && !left {
+		slog.Warn("packages other than those of "+what+" are only half installed", "error", err)
+		return nil
+	}
+	if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
+		return rpc.Conflict(what + " was not repaired completely, " + needed.because())
+	}
+	if reported, ok := errors.AsType[*rpc.Error](err); ok {
+		return reported
+	}
+	return rpc.Failed(fmt.Sprintf("cannot repair %s%s", what, aptErrors(err)), err)
 }
 
 func (a *Agent) ensureSury(ctx context.Context, runner apt.Runner, p rpc.Progress) error {

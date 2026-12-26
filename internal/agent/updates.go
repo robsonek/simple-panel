@@ -92,10 +92,12 @@ type packageManager struct {
 	markAutomatic func(context.Context, sysrun.Runner, []string) error
 	altered       func(apt.Repo) (string, error)
 	renew         func(context.Context, apt.Runner, apt.Repo, rpc.Progress) (apt.Key, error)
+	candidates    func(context.Context, sysrun.Runner, apt.Repo, ...string) error
+	removeRepo    func(apt.Repo) error
 }
 
 func realPackages() packageManager {
-	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Unmet, apt.Finish, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered, apt.RenewRepo}
+	return packageManager{apt.Refresh, apt.FindPending, apt.Unfinished, apt.Unmet, apt.Finish, apt.Upgrade, apt.MarkAutomatic, apt.Repo.Altered, apt.RenewRepo, apt.CheckCandidates, apt.RemoveRepo}
 }
 
 // updatesRecord is what the agent remembers about the lists of packages.
@@ -132,7 +134,9 @@ type updatesRun struct {
 // of those that wait. unclear is the file of the one of the panel if that does not say where it is;
 // the others do not depend on it.
 func (a *Agent) updateRepos() (repos []apt.Repo, manual []string, unclear string, err error) {
-	repos = slices.Clone(apt.Upstream)
+	if repos, err = a.upstream(); err != nil {
+		return nil, nil, "", err
+	}
 	panel, err := apt.ReadPanelRepo(a.at(apt.PanelSource))
 	if errors.Is(err, apt.ErrNoAddress) {
 		unclear = apt.PanelSource
@@ -144,6 +148,17 @@ func (a *Agent) updateRepos() (repos []apt.Repo, manual []string, unclear string
 	}
 	manual, err = apt.ReadManual(a.at(apt.ManualPath))
 	return repos, manual, unclear, err
+}
+
+// upstream returns the repositories of others that the server has: those of the setup, and that of Redis
+// once a site has wanted it.
+func (a *Agent) upstream() ([]apt.Repo, error) {
+	repos := slices.Clone(apt.Upstream)
+	ok, err := a.hasRedisRepo()
+	if ok {
+		repos = append(repos, apt.Redis)
+	}
+	return repos, err
 }
 
 // KeepUpdates reads the lists of packages again every few hours and renews the keys of the
@@ -307,13 +322,17 @@ func (a *Agent) noteWaiting(pending apt.Pending) error {
 	})
 }
 
-// renewKeys calls RenewRepo for the repositories of the setup. One whose files somebody has
+// renewKeys calls RenewRepo for the repositories of others. One whose files somebody has
 // changed is left alone: the setup would write them again, and that has to be asked for. old are
 // the keys that end soon. The error is mariaDBNeeded if something first has to be finished for which
 // MariaDB would restart.
 func (a *Agent) renewKeys(ctx context.Context) (problems []api.SourceProblem, old map[string]apt.Key, err error) {
 	old = map[string]apt.Key{}
-	for _, repo := range apt.Upstream {
+	repos, err := a.upstream()
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, repo := range repos {
 		altered, err := a.packages.altered(repo)
 		if err != nil {
 			return nil, nil, err
