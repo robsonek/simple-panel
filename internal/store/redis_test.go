@@ -85,8 +85,8 @@ func TestRedisIsStoredWithTheJobThatAppliesIt(t *testing.T) {
 	if req.Site != a.Spec.Domain || req.User != a.Spec.User || !slices.Equal(req.Instances, []api.RedisInstance{queue}) || len(req.Remove) != 0 {
 		t.Errorf("request %+v", req)
 	}
-	// In the order of their names, whichever was there first.
-	if req = appliedRedis(t, s, JobSucceeded); !slices.Equal(req.Instances, []api.RedisInstance{cache, queue}) {
+	// Only what somebody has asked for: the other one can be different on the server.
+	if req = appliedRedis(t, s, JobSucceeded); !slices.Equal(req.Instances, []api.RedisInstance{cache}) {
 		t.Errorf("request %+v", req)
 	}
 
@@ -109,16 +109,17 @@ func TestRedisIsStoredWithTheJobThatAppliesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req = appliedRedis(t, s, JobSucceeded); !slices.Equal(req.Instances, []api.RedisInstance{cache, queue}) {
+	if req = appliedRedis(t, s, JobSucceeded); !slices.Equal(req.Instances, []api.RedisInstance{cache}) || len(req.Remove) != 0 {
 		t.Errorf("request %+v", req)
 	}
+	// In the order of their names, whichever was there first.
 	if all, err := s.SitesWithRedis(t.Context()); err != nil || len(all) != 1 || !slices.Equal(all[a.ID].Instances, []api.RedisInstance{cache, queue}) || all[a.ID].Version() != third {
 		t.Errorf("all sites: %+v, %v", all, err)
 	}
 	if _, err := s.RemoveRedis(t.Context(), a.ID, third, queue.Name, "Remove", 0, testTime); err != nil {
 		t.Fatal(err)
 	}
-	if req = appliedRedis(t, s, JobSucceeded); !slices.Equal(req.Instances, []api.RedisInstance{cache}) || !slices.Equal(req.Remove, []ident.RedisName{queue.Name}) {
+	if req = appliedRedis(t, s, JobSucceeded); len(req.Instances) != 0 || !slices.Equal(req.Remove, []ident.RedisName{queue.Name}) {
 		t.Errorf("request %+v", req)
 	}
 	// One that only the server has.
@@ -271,7 +272,7 @@ func TestOnlyANewInstanceIsAskedForAsNew(t *testing.T) {
 	if _, err := s.AddRedis(t.Context(), site.ID, version, api.RedisInstance{Name: secondRedis, MemoryMB: 64}, true, "Add", 0, testTime); err != nil {
 		t.Fatal(err)
 	}
-	if req := appliedRedis(t, s, JobSucceeded); req.New != nil || len(req.Instances) != 2 {
+	if req := appliedRedis(t, s, JobSucceeded); req.New != nil || len(req.Instances) != 1 || req.Instances[0].Name != secondRedis {
 		t.Errorf("taken over: %+v", req)
 	}
 }
@@ -307,5 +308,55 @@ func TestRedisIsOnlyForSitesWithPHP(t *testing.T) {
 	}
 	if _, err := s.UpdateSite(t.Context(), site.ID, site.Version(), without, "Change", 0, testTime); err != nil {
 		t.Errorf("without any: %v", err)
+	}
+}
+
+// What was asked for by name goes to the server alone. Everything is only sent if somebody asks for that.
+func TestOnlyApplyingSendsAllInstances(t *testing.T) {
+	s := openTemp(t)
+	site := createPHPSite(t, s, "a.example")
+	finish(t, s, JobSucceeded)
+	cache, queue := api.RedisInstance{Name: mainRedis, MemoryMB: 256}, api.RedisInstance{Name: secondRedis, MemoryMB: 64, Refuse: true}
+	version := int64(0)
+	for _, instance := range []api.RedisInstance{cache, queue} {
+		var err error
+		if version, err = s.AddRedis(t.Context(), site.ID, version, instance, false, "Add", 0, testTime); err != nil {
+			t.Fatal(err)
+		}
+		appliedRedis(t, s, JobSucceeded)
+	}
+	version, err := s.ApplyRedis(t.Context(), site.ID, version, "Apply", 0, testTime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req := appliedRedis(t, s, JobSucceeded); !slices.Equal(req.Instances, []api.RedisInstance{cache, queue}) {
+		t.Errorf("request %+v", req)
+	}
+	if version, err = s.RemoveRedis(t.Context(), site.ID, version, mainRedis, "Remove", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	if req := appliedRedis(t, s, JobFailed); len(req.Instances) != 0 {
+		t.Errorf("a removal: %+v", req)
+	}
+	// The site has no other one any more, but the server still has this one.
+	if version, err = s.RemoveRedis(t.Context(), site.ID, version, secondRedis, "Remove", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []JobStatus{JobQueued, JobFailed, JobInterrupted, JobSucceeded} {
+		if status != JobQueued {
+			appliedRedis(t, s, status)
+		}
+		all, err := s.SitesWithRedis(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if list, some := all[site.ID]; some != (status != JobSucceeded) || some && len(list.Going) != 2 {
+			t.Errorf("%s: %t, %+v", status, some, list)
+		}
+		if status != JobQueued && status != JobSucceeded {
+			if version, err = s.ApplyRedis(t.Context(), site.ID, version, "Apply", 0, testTime); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }

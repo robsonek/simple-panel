@@ -5,8 +5,8 @@ import "github.com/robsonek/simple-panel/internal/ident"
 // Operations on the instances of Redis of sites. An instance runs as the user of its site, and only
 // that user can reach it.
 const (
-	// OpRedisApply takes a RedisApply with all instances of a site that the panel knows, and removes
-	// those that it names. The first one on a server also brings the package and its repository, so
+	// OpRedisApply takes a RedisApply, gives the instances in it these settings, and removes those that
+	// it names. The first one on a server also brings the package and its repository, so
 	// this can take minutes. The instances of a disabled site go on.
 	OpRedisApply = "redis.apply"
 
@@ -45,8 +45,9 @@ type RedisInstance struct {
 	Refuse bool
 }
 
-// RedisApply has all instances of a site that the panel knows. The server can have more, for example
-// from before the panel was installed again. Those stay unless Remove names them.
+// RedisApply has the instances of a site that are to be set up or changed. All others stay as they are: a
+// request about one of them says nothing about another one, which can be different on the server than the
+// panel shows it.
 type RedisApply struct {
 	Site      ident.Domain
 	User      ident.SiteUser // ident.DeriveSiteUser(Site)

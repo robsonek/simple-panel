@@ -18,10 +18,17 @@
   {{- else -}}
   <p>The Redis on the server is not as it is listed here.</p>
   {{- end}}
+  {{with $tab.Changes}}<p class="mb-1">To apply it again does this:</p>
+  <ul>
+    {{range .}}<li>{{.}}</li>
+    {{end -}}
+  </ul>{{end}}
+  {{with $tab.Accept}}<p><strong>{{.}}</strong></p>{{end}}
   <form method="post" action="/sites/{{.ID}}/redis/apply">
     <fieldset{{if $tab.Locked}} disabled{{end}}>
       <input type="hidden" name="redis_version" value="{{$tab.Version}}">
-      <button class="btn">Apply it again</button>
+      {{with $tab.Accept}}<input type="hidden" name="accept" value="{{.}}">{{end}}
+      <button class="btn">{{if $tab.Accept}}Apply it anyway{{else}}Apply it again{{end}}</button>
     </fieldset>
   </form>
 </div>
@@ -39,7 +46,7 @@
       <fieldset{{if $tab.Locked}} disabled{{end}}>
         <input type="hidden" name="redis_version" value="{{$tab.Version}}">
         {{template "redis-fields" .Form}}
-        <div><button class="btn btn-primary">Save<span class="visually-hidden"> the settings of Redis {{.Name}}</span></button></div>
+        <div><button class="btn btn-primary">{{if .Form.Accept}}Save anyway{{else}}Save{{end}}<span class="visually-hidden"> the settings of Redis {{.Name}}</span></button></div>
       </fieldset>
     </form>
   </div>
@@ -49,11 +56,11 @@
 <section class="card form-card mb-3" aria-labelledby="redis-{{.Name}}">
   <div class="card-body">
     <h2 id="redis-{{.Name}}">Redis {{.Name}}, only on the server</h2>
-    <p>{{if .Going}}It was to be removed, but that has not worked, so it goes on running with its data.{{else}}The panel does not know this one, for example because the panel was installed again. It goes on running. Take it over to change it here. It keeps its data.{{end}}</p>
+    <p>{{if .Going}}It was to be removed, but that has not worked, so it goes on running with its data. The next change here tries that again.{{else}}The panel does not know this one, for example because the panel was installed again. It goes on running. Take it over to change it here. It keeps its data.{{end}}</p>
     {{template "redis-facts" .}}
     {{template "redis-removal" (args "site" $site.ID "name" .Name "version" $tab.Version "locked" $tab.Locked)}}
   </div>
-  {{if not (or .Going $tab.Settle) -}}
+  {{if not .Going -}}
   <div class="card-body">
     <h2>Settings<span class="visually-hidden"> of Redis {{.Name}}</span></h2>
     <form method="post" action="/sites/{{$site.ID}}/redis">
@@ -62,7 +69,7 @@
         <input type="hidden" name="name" value="{{.Name}}">
         <input type="hidden" name="take_over" value="yes">
         {{template "redis-fields" .Form}}
-        <div><button class="btn btn-primary">Take over<span class="visually-hidden"> Redis {{.Name}}</span></button></div>
+        <div><button class="btn btn-primary">{{if .Form.Accept}}Take over anyway{{else}}Take over{{end}}<span class="visually-hidden"> Redis {{.Name}}</span></button></div>
       </fieldset>
     </form>
   </div>
@@ -87,14 +94,6 @@
   </div>
 </section>
 {{end -}}
-{{with $tab.Settle -}}
-<section class="card form-card" aria-labelledby="add-title">
-  <div class="card-body">
-    <h2 id="add-title">Add a second Redis</h2>
-    <p>{{.}}</p>
-  </div>
-</section>
-{{- end}}
 {{with $tab.Add -}}
 <section class="card form-card" aria-labelledby="add-title">
   <div class="card-body">
@@ -151,6 +150,7 @@
   </label>
   {{with .Errors.full}}<p class="field-error" id="full-{{$.Name}}-error">{{.}}</p>{{end}}
 </fieldset>
+{{with .Accept}}{{template "alert" (args "kind" "warning" "text" .)}}<input type="hidden" name="accept" value="{{.}}">{{end}}
 {{- end}}
 
 {{/* The button that removes an instance. Arguments: site, name, version, locked. */}}
