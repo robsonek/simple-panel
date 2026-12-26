@@ -742,6 +742,7 @@ func (a *Agent) checkSites(_ context.Context, _ struct{}, _ rpc.Progress) (api.S
 		programs, _, err := a.loadPrograms(user)
 		if err != nil {
 			slog.Error("cannot tell which programs a site has", "site", acct.Domain.String(), "error", err)
+			site.ProgramsUnknown = true
 		}
 		for _, program := range programs {
 			site.Programs = append(site.Programs, program.Name)

@@ -46,8 +46,10 @@ type CheckedSite struct {
 	State  string // one of those below
 	Text   string // more about it, for SiteRestoring
 	// Programs are the names of its programs that run all the time, those that the panel does not know
-	// included. It is empty if that cannot be read.
+	// included.
 	Programs []ident.ProgramName `json:",omitempty"`
+	// ProgramsUnknown: what the agent has recorded about them cannot be read, so Programs is empty.
+	ProgramsUnknown bool `json:",omitempty"`
 }
 
 // Values of CheckedSite.State. The first one that is true counts.

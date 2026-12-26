@@ -57,7 +57,8 @@ const (
 type Program struct {
 	Name    ident.ProgramName
 	Command string // one line, see ident.CheckCronCommand
-	// StopMinutes is how long it may go on with what it is doing after it was asked to end.
+	// StopMinutes is how long it may go on with what it is doing after it was asked to end. A change counts from
+	// the next time on that it is asked.
 	StopMinutes int
 	Enabled     bool
 }
@@ -85,8 +86,7 @@ type ProgramRef struct {
 // Values of ProgramStatus.State.
 const (
 	ProgramRuns = "running"
-	// ProgramFinishing: it was asked to end, and may go on until Since plus StopMinutes. In a disabled
-	// site it has no more than ProgramGrace since that was disabled.
+	// ProgramFinishing: it was asked to end, and may first finish what it is doing, see ProgramStatus.Until.
 	ProgramFinishing = "finishing"
 	ProgramWaits     = "waiting" // it has ended, and starts again after a pause, or once something else is ready
 	// ProgramBroken: it has ended with an error at least three times in a row, each time within a minute.
@@ -107,6 +107,13 @@ type ProgramStatus struct {
 	Program           // as it was applied last
 	State   string    // one of those above
 	Since   time.Time // when that has begun, or zero
+	// Until is when a program that is finishing is cut off, or zero if that is not known. It does not follow from
+	// StopMinutes, which can have changed since it was asked to end: a new time counts from the next end on. And
+	// the server may have begun to restart, or the site was disabled.
+	Until time.Time
+	// Restoring: a restore has stopped the programs of the site, or has been cut off. They start by themselves
+	// once it has ended or was undone, and cannot be changed before that.
+	Restoring bool
 	// MemoryBytes is what all of its processes use together, with the files that they have read, or 0.
 	MemoryBytes int64
 	// Crashes is how often it has ended with an error since the server was started, or since somebody

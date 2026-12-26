@@ -370,6 +370,27 @@ func (a *Agent) hurry(unit string) error {
 
 func hurryPath(unit string) string { return filepath.Join(programEndsDir, unit+".soon") }
 
+// untilPath is where programEnd keeps when it cuts a program off that is finishing its work.
+func untilPath(unit string) string { return filepath.Join(programEndsDir, unit+".until") }
+
+// readUntil returns when a program is cut off that is finishing its work, or zero if that is not known: right
+// after it was asked to end, or if a script from before this file existed waits for it.
+func (a *Agent) readUntil(unit, pid string) time.Time {
+	data, err := os.ReadFile(a.at(untilPath(unit)))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			slog.Warn("it is not known until when a program may finish its work", "unit", unit, "error", err)
+		}
+		return time.Time{}
+	}
+	of, text, _ := strings.Cut(strings.TrimSpace(string(data)), " ")
+	at, err := strconv.ParseInt(text, 10, 64)
+	if err != nil || of != pid { // it is being written, or was left by another run
+		return time.Time{}
+	}
+	return time.Unix(at, 0).UTC()
+}
+
 // sitePrograms is the marker of a site whose programs were stopped for something that may not come, see
 // quietPrograms. No domain has a colon.
 func sitePrograms(user string) string { return "programs:" + user }
@@ -481,6 +502,12 @@ func (a *Agent) quietPrograms(ctx context.Context, domain ident.Domain, p rpc.Pr
 		return err
 	}
 	p(fmt.Sprintf("Waiting for at most %d seconds until the programs of the site have finished what they are doing", int(programGrace.Seconds())))
+	// Then programEnd says the right time to whoever asks, also if this has to wait for its turn after that.
+	for _, unit := range units {
+		if err := a.hurry(unit); err != nil {
+			return err
+		}
+	}
 	if err := a.systemctlPrograms(ctx, "stop", units...); err != nil {
 		return err
 	}
@@ -511,6 +538,11 @@ func (a *Agent) wakePrograms(ctx context.Context, domain ident.Domain) error {
 			units = append(units, programUnit(spec.User.String(), program.Name.String()))
 		}
 	}
+	for _, unit := range units {
+		if err := a.remove(hurryPath(unit)); err != nil {
+			return err
+		}
+	}
 	if len(units) > 0 {
 		if err := a.systemctlWithin(ctx, checkLimit, append([]string{"start", "--no-block"}, units...)...); err != nil {
 			return err
@@ -539,7 +571,7 @@ func (a *Agent) removePrograms(ctx context.Context, domain ident.Domain, names [
 		all = append(all, unit)
 		log := programLog(domain, name.String())
 		for _, path := range []string{programUnitPath(user, name.String()), programCommandPath(user, name.String()), markerPath(programMarker(user, name.String())),
-			log, log + ".1", filepath.Join(programEndsDir, unit), filepath.Join(programEndsDir, unit+".asked"), hurryPath(unit)} {
+			log, log + ".1", filepath.Join(programEndsDir, unit), filepath.Join(programEndsDir, unit+".asked"), hurryPath(unit), untilPath(unit)} {
 			if err := a.remove(path); err != nil {
 				return err
 			}
@@ -819,7 +851,9 @@ func (a *Agent) restartProgram(ctx context.Context, ref api.ProgramRef, p rpc.Pr
 	if err != nil {
 		return none, rpc.Failed("systemd does not restart the program: "+complaintOr(err), err)
 	}
-	if state.running() || state.active == "deactivating" {
+	if state.active == "deactivating" {
+		p("The program is finishing its work already, and starts again after that") // its time can be another one by now
+	} else if state.running() {
 		p(fmt.Sprintf("The program starts again once it has finished what it is doing, after at most %s", counted(program.StopMinutes, "minute")))
 	} else {
 		p("The program was started")
@@ -901,6 +935,17 @@ func programState(shown map[string]string, ends programEnds, now time.Time) (sta
 	return api.ProgramOff, since
 }
 
+// stoppedForRestore reports whether a restore has stopped the programs of a site and has not started them again.
+// First it only asks them to end, while the site still is as it was: then the marker of quietPrograms is there.
+func (a *Agent) stoppedForRestore(spec api.SiteSpec) (bool, error) {
+	j, err := a.loadJournal(spec.Domain)
+	if err != nil || j == nil || j.Phase == phaseDone {
+		return false, err
+	}
+	kind, err := a.unfinished(sitePrograms(spec.User.String()))
+	return j.unsettled() || kind != "", err
+}
+
 // describePrograms returns how programs of a site are.
 func (a *Agent) describePrograms(ctx context.Context, spec api.SiteSpec, programs []api.Program) ([]api.ProgramStatus, error) {
 	user := spec.User.String()
@@ -917,11 +962,18 @@ func (a *Agent) describePrograms(ctx context.Context, spec api.SiteSpec, program
 		return nil, rpc.Failed("systemd does not tell how the programs are", withStderr(err))
 	}
 	shown := parseUnits(res.Stdout)
+	restoring, err := a.stoppedForRestore(spec)
+	if err != nil {
+		return nil, err
+	}
 	for i, program := range programs {
-		status := api.ProgramStatus{Program: program}
+		status := api.ProgramStatus{Program: program, Restoring: restoring}
 		ends := a.readEnds(units[i])
 		status.State, status.Since = programState(shown[units[i]], ends, a.now())
 		status.Crashes, status.LastEnd = ends.crashes, ends.last
+		if status.State == api.ProgramFinishing {
+			status.Until = a.readUntil(units[i], shown[units[i]]["MainPID"])
+		}
 		kind, err := a.unfinished(programMarker(user, program.Name.String()))
 		if err != nil {
 			return nil, err

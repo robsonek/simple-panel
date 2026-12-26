@@ -13,6 +13,14 @@ uptime() {
 	now=${now%.*}
 }
 
+# tell_end keeps until when the program has, for the page: "PID TIME". The clock of the server can be set
+# meanwhile, so all that is measured here goes by the time since its start.
+tell_end() {
+	uptime
+	echo "$MAINPID $(($(date +%s) + last - now))" >"$state.until"
+	known=$last
+}
+
 # catches tells whether the first process of the program asks for the signal to end, which is 15.
 catches() {
 	while read -r name value; do
@@ -31,7 +39,7 @@ stop() {
 	# This waits for the end itself. If systemd did, it would often kill the program right after the
 	# signal: because of PrivatePIDs, it does not always take it for its child.
 	uptime
-	last=$((now + $1 * 60)) down='' soon='' told='' began=$now
+	last=$((now + $1 * 60)) down='' soon='' told='' known='' began=$now
 	while kill -0 "$MAINPID" 2>/dev/null; do
 		# It may have begun a moment ago, and then the signal would be lost, and the program would work
 		# until its time is over. Nothing of the site runs before that. If it never asks for the signal,
@@ -52,6 +60,8 @@ stop() {
 			down=$((now + 10 * 60))
 			[ "$last" -le "$down" ] || last=$down
 		fi
+		# Only now, so that nobody reads more than it has if one of these was so from the start.
+		[ "$last" = "$known" ] || tell_end
 		if [ "$now" -ge "$last" ]; then
 			# It is the first process of its namespace, so all others go with it.
 			/usr/bin/systemctl kill --kill-whom=main --signal=KILL "$unit"
@@ -86,7 +96,7 @@ note() {
 	if [ -e "$state.asked" ]; then
 		read -r asked <"$state.asked"
 	fi
-	rm -f "/run/simple-panel-programs/${unit:?}.asked" "/run/simple-panel-programs/${unit:?}.soon"
+	rm -f "/run/simple-panel-programs/${unit:?}.asked" "/run/simple-panel-programs/${unit:?}.soon" "/run/simple-panel-programs/${unit:?}.until"
 	# One that is left from another run says nothing about this one.
 	[ "$asked" != "$pid" ] || exit 0
 	[ "$began" != 0 ] || exit 0 # systemd could not start it, which it knows itself
