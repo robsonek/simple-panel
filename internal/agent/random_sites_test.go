@@ -848,11 +848,19 @@ func (w *walk) pick() step {
 		}
 		had := w.snaps[snap.ID].clone()
 		files, databases := o.Files || !o.Databases, o.Databases || !o.Files
+		withoutRedis := false // which the restore says, if it cannot see to the packages
+		says := func(line string) {
+			withoutRedis = withoutRedis || strings.Contains(line, "the site is restored without its Redis")
+		}
 		return step{fmt.Sprintf("restore from %s (files %v, databases %v, no backup %v; it has %q %v)", strings.TrimLeft(snap.ID, "0"), files, databases, o.WithoutBackup, had.index, had.dbs), name,
-			func() error { return w.s.Restore(ctx, o, quiet) }, func(sites map[string]*siteModel) {
+			func() error { return w.s.Restore(ctx, o, says) }, func(sites map[string]*siteModel) {
 				site := sites[name]
 				if site == nil {
 					sites[name] = had.clone()
+					if withoutRedis {
+						sites[name].redis = nil
+						w.lost["the Redis of a site, because its packages could not be looked at"]++
+					}
 					w.emptied(sites[name])
 					return
 				}
@@ -940,6 +948,7 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 	}
 	req := api.ProgramsApply{Site: d, User: ident.DeriveSiteUser(d), Remove: []ident.ProgramName{}}
 	wanted := map[string]api.Program{}
+	var asked []string
 	for _, one := range []string{"queue", "horizon", "bot"} {
 		program := api.Program{Name: programNamed(w.t, one), Command: "run " + one, StopMinutes: 10, Enabled: w.rnd.IntN(4) > 0}
 		if site != nil {
@@ -955,9 +964,19 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 			program.StopMinutes = 1 + w.rnd.IntN(api.MaxStopMinutes)
 		case 2:
 			req.Remove = append(req.Remove, program.Name)
+			asked = append(asked, one)
+			continue
+		}
+		if w.rnd.IntN(4) == 0 { // the request is not about this one
+			if site != nil {
+				if had, there := site.progs[one]; there {
+					wanted[one] = had
+				}
+			}
 			continue
 		}
 		req.Programs = append(req.Programs, program)
+		asked = append(asked, one)
 		wanted[one] = program
 	}
 	return step{"programs " + showPrograms(wanted), name, func() error {
@@ -966,7 +985,7 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 	}, func(sites map[string]*siteModel) {
 		user := sites[name].spec.User.String()
 		sites[name].progs = maps.Clone(wanted)
-		for _, one := range []string{"queue", "horizon", "bot"} { // somebody has just chosen them
+		for _, one := range asked { // somebody has just chosen them
 			delete(sites[name].hand, programUnitPath(user, one))
 		}
 	}, false}

@@ -21,7 +21,7 @@
   <section class="card-body">
     <h2>Availability</h2>
     {{template "checkbox" (args "name" "enabled" "label" "The site is enabled" "checked" .Tab.Form.Enabled "optional" true "error" .Tab.Form.Errors.enabled
-      "hint" "A disabled site keeps its files, but answers every request with status 503. Its PHP and cron jobs stop. Its SSH keys still let people in, and open sessions and tunnels to MariaDB go on: if somebody has broken in, also delete the keys on the tab SSH.")}}
+      "hint" "A disabled site keeps its files, but answers every request with status 503. Its PHP and cron jobs stop. Its programs have 30 seconds to finish what they are doing, and what takes longer is cut off. Its SSH keys still let people in, and open sessions and tunnels to MariaDB go on: if somebody has broken in, also delete the keys on the tab SSH.")}}
     <p>The new configuration is tested first. If the server refuses it, the site goes on as before.</p>
     <div><button class="btn btn-primary">Save and apply</button></div>
   </section>

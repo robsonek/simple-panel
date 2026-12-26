@@ -25,8 +25,8 @@ func newestJob(ctx context.Context, db queryer) (id int64, err error) {
 }
 
 // ImportSite stores a site that is on the server but not in this database, for example
-// because root has restored it from a backup, together with its cron jobs, SSH keys
-// and instances of Redis.
+// because root has restored it from a backup, together with its cron jobs, SSH keys,
+// instances of Redis and programs.
 // Nothing has to be applied: its job, with this title, counts as done.
 //
 // seen is what NewestJob returned before the server was asked. If a job was added
@@ -73,8 +73,8 @@ func (s *Store) ImportSite(ctx context.Context, record api.SiteRecord, seen int6
 
 // ReplaceSite stores what the server has for a site that the panel lists with other settings which
 // it must not apply: because the site was restored, see Site.Restored, or because it was to be
-// created and was there already, see Site.New. The settings, cron jobs, SSH keys and
-// instances of Redis that the panel had go. As with ImportSite, nothing has to be applied.
+// created and was there already, see Site.New. The settings, cron jobs, SSH keys,
+// instances of Redis and programs that the panel had go. As with ImportSite, nothing has to be applied.
 //
 // version is the Site.Version for which the server was asked. The error is ErrSiteChanged if the
 // site has another one by now or is none of these, and ErrSiteBusy if its job has not ended. It is
@@ -96,11 +96,11 @@ func (s *Store) ReplaceSite(ctx context.Context, id, version int64, record api.S
 			return err
 		}
 		// How the lists were applied before says nothing about those that are there now.
-		if _, err := tx.ExecContext(ctx, "UPDATE sites SET spec = ?, last_job_id = ?, "+cronJobColumn+" = NULL, "+sshJobColumn+" = NULL, "+redisJobColumn+" = NULL, updated_at = ? WHERE id = ?",
+		if _, err := tx.ExecContext(ctx, "UPDATE sites SET spec = ?, last_job_id = ?, "+cronJobColumn+" = NULL, "+sshJobColumn+" = NULL, "+redisJobColumn+" = NULL, "+programJobColumn+" = NULL, updated_at = ? WHERE id = ?",
 			spec, job, millis(now), id); err != nil {
 			return err
 		}
-		for _, table := range []string{"site_names", "cron_jobs", "ssh_keys", "redis_instances"} {
+		for _, table := range []string{"site_names", "cron_jobs", "ssh_keys", "redis_instances", "programs"} {
 			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE site_id = ?", id); err != nil {
 				return err
 			}
@@ -119,7 +119,7 @@ func (s *Store) ReplaceSite(ctx context.Context, id, version int64, record api.S
 
 // SiteIsCreated notes that the server has a site, with the settings that the panel has for it, whose
 // creation did not come to a known end. From then on, its changes are those of a site that is there.
-// How the job went stays, and so do the cron jobs, SSH keys and instances of Redis here, which the
+// How the job went stays, and so do the cron jobs, SSH keys, instances of Redis and programs here, which the
 // server may not have yet. For version and the errors see ReplaceSite.
 func (s *Store) SiteIsCreated(ctx context.Context, id, version int64) error {
 	err := s.write(ctx, func(tx *sql.Tx) error {
@@ -158,7 +158,8 @@ func insertDone(ctx context.Context, tx *sql.Tx, spec api.SiteSpec, title string
 	return string(data), job, err
 }
 
-// importRest stores the names, cron jobs, SSH keys and instances of Redis of a site that has none of them.
+// importRest stores the names, cron jobs, SSH keys, instances of Redis and programs of a site that has none
+// of them.
 func importRest(ctx context.Context, tx *sql.Tx, id int64, record api.SiteRecord, now time.Time) error {
 	if err := insertNames(ctx, tx, id, record.Spec); err != nil {
 		return err
@@ -172,7 +173,10 @@ func importRest(ctx context.Context, tx *sql.Tx, id int64, record api.SiteRecord
 			return err
 		}
 	}
-	return importRedis(ctx, tx, id, record.Redis)
+	if err := importRedis(ctx, tx, id, record.Redis); err != nil {
+		return err
+	}
+	return importPrograms(ctx, tx, id, record.Programs)
 }
 
 func importCronJobs(ctx context.Context, tx *sql.Tx, siteID int64, record api.SiteRecord, now time.Time) error {

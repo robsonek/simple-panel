@@ -549,6 +549,12 @@ func TestStateOnTheServer(t *testing.T) {
 			if op == api.OpBackupList { // of a site that is missing
 				return api.BackupList{}, nil
 			}
+			if op == api.OpProgramsStatus { // the server can have some that the panel does not list
+				if state, ok := tt.state.(api.SiteState); !ok || !state.Exists || state.Busy {
+					t.Errorf("%s: asked about programs", name)
+				}
+				return api.ProgramsStatus{}, nil
+			}
 			if op != api.OpSiteStatus || string(req) != `{"Domain":"a.example"}` {
 				t.Errorf("%s: %s %s", name, op, req)
 			}

@@ -229,7 +229,7 @@ func TestRedisWithARealLaravel(t *testing.T) {
 	}
 	work := func() string {
 		t.Helper()
-		return site(docBlock(t, "laravel.md", "sh", "queue:work") + "cat worked 2>/dev/null || true")
+		return site("php current/artisan queue:work --stop-when-empty\ncat worked 2>/dev/null || true")
 	}
 	const jobs = "queues:default"
 	tab := redisPageOf(t, b, spec)
@@ -526,6 +526,13 @@ func TestUpgradeFrom020(t *testing.T) {
 	put(t, shop, "public/index.php", slowly)
 	put(t, shop, "public/redis.php", redisApp)
 	put(t, blog, "public/index.php", blogApp)
+	// Its queue is the work of a cron job, because there were no programs.
+	queue := phpSpec(t, "queue.test", setupPHP)
+	b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {"queue.test"}, "kind": {"laravel"}, "php": {setupPHP}, "laravel_dir": {"current/public"}}))
+	put(t, queue, "current/artisan", artisanLike)
+	put(t, queue, "release", "one")
+	put(t, queue, "jobs/none", "")
+	queueJob := b.addCronJob(t, "/sites/3", "* * * * *", "php current/artisan queue:work --stop-when-empty")
 	mustRun(t, "backup", "run")
 	backups := siteBackups(t, shop).Snapshots
 	if len(backups) != 1 {
@@ -567,6 +574,7 @@ func TestUpgradeFrom020(t *testing.T) {
 	for _, spec := range []api.SiteSpec{shop, blog} {
 		checkHealthy(t, spec)
 	}
+	checkQueueBecomesAProgram(t, b, queue, queueJob)
 	nothing := func(when string) {
 		t.Helper()
 		for _, path := range []string{apt.RedisSource, redisData, "/etc/simple-panel/redis", "/var/lib/simple-panel/redis-installed", apt.RedisPreferences, overcommitFile, "/etc/systemd/system/" + apt.RedisService} {

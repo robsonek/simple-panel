@@ -291,13 +291,13 @@ func (s *server) extensionQuestion(r *http.Request, does, sites, none string) (s
 		return text + "\n" + fmt.Sprintf("No site uses PHP %s right now. %s", ref.Version, none), nil
 	}
 	return text + "\n" + sites + ": " + strings.Join(names, ", ") + ".\n" +
-		"Their PHP is restarted one after the other, each only if it would start again. What a site is answering at that moment is cut off.", nil
+		"Their PHP is restarted one after the other, each only if it would start again. What a site is answering at that moment is cut off. Programs of these sites may first finish what they are doing.", nil
 }
 
 // prepareExtension checks everything about a new extension except the code.
 func (s *server) prepareExtension(_ http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	description, err = s.extensionQuestion(r, "This adds the extension %s to PHP %s.",
-		"All sites with this version get it, also in their cron jobs and SSH sessions", "Those that use it later have the extension from the start.")
+		"All sites with this version get it, also in their cron jobs, programs and SSH sessions", "Those that use it later have the extension from the start.")
 	if err != nil {
 		return "", false, err
 	}
@@ -322,7 +322,7 @@ func (s *server) addExtension(w http.ResponseWriter, r *http.Request) error {
 
 func (s *server) prepareExtensionRemoval(_ http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	description, err = s.extensionQuestion(r, "This removes the extension %s from PHP %s.",
-		"All sites with this version lose it, and pages and cron jobs that need it show errors from then on", "Its settings stay.")
+		"All sites with this version lose it, and pages, cron jobs and programs that need it show errors from then on", "Its settings stay.")
 	return description, err == nil, err
 }
 

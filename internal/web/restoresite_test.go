@@ -74,7 +74,7 @@ func TestTheTabOfAMissingSiteBringsItBack(t *testing.T) {
 	}
 	p.lose()
 	page := p.get(tab)
-	wantText(t, "tab", page, "The server does not have this site any more. A backup brings all of it back: its files and databases, its settings, its cron jobs and its SSH keys.",
+	wantText(t, "tab", page, "The server does not have this site any more. A backup brings all of it back: its files and databases, its settings, its cron jobs, its programs and its SSH keys.",
 		"If the site was empty or broken then, choose an earlier one", "Before a deletion")
 	for _, no := range []string{"Back up now", "What to restore", " disabled", "sudo"} {
 		if strings.Contains(page.body, no) {
@@ -89,7 +89,7 @@ func TestTheTabOfAMissingSiteBringsItBack(t *testing.T) {
 	jobs := p.jobs()
 	question := p.panel.change(page, missingPath, "backup", "remote "+oldID)
 	wantText(t, "question", question, "This brings a.example back from the backup of "+p.list.Snapshots[1].Time.Format("2 Jan 2006, 15:04:05 UTC")+", remote, ID bbbbbbbb",
-		"Comes back: its files, databases", "enabled cron jobs", "SSH keys of that time", "Comes back empty: its Redis, if it had any then.", "Replaced: the settings, cron jobs, SSH keys and Redis that the panel still lists", "nothing of the site stays on the server")
+		"Comes back: its files, databases", "enabled cron jobs", "SSH keys of that time", "Comes back empty: its Redis, if it had any then.", "Replaced: the settings, cron jobs, programs, SSH keys and Redis that the panel still lists", "nothing of the site stays on the server")
 	if p.jobs() != jobs {
 		t.Fatal("restored without a code")
 	}

@@ -83,7 +83,7 @@ func TestPHPExtensions(t *testing.T) {
 	before := mainPIDs(t, units...)
 	imagick := url.Values{"php": {"8.4"}, "extension": {"imagick"}}
 	wantPage(t, "page PHP", b.get(t, "/php"), `id="extension-8.4"`)
-	log := change("add", imagick, "All sites with this version get it, also in their cron jobs and SSH sessions: one.test.")
+	log := change("add", imagick, "All sites with this version get it, also in their cron jobs, programs and SSH sessions: one.test.")
 	if got := strings.Join(log, "\n"); !strings.Contains(got, "Restarting the PHP of one.test") || strings.Contains(got, "other.test") {
 		t.Errorf("the job says\n%s", got)
 	}

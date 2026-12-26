@@ -517,7 +517,7 @@ func TestTheDashboardAsksAboutTheRedisOfAllSites(t *testing.T) {
 		}
 		return inner(op, req, progress)
 	})
-	const sites = maxRedisAsks + 4
+	const sites = maxSiteQuestions + 4
 	for i := range sites {
 		name := fmt.Sprintf("s%d.example", i)
 		site := p.activeSite(name, "kind", "php")
@@ -679,7 +679,7 @@ func TestQuestionsNameTheRedisOfASite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return restoreQuestion(site, api.BackupRestore{Files: files, Databases: databases}, backup, redis)
+		return restoreQuestion(site, api.BackupRestore{Files: files, Databases: databases}, backup, redis, hasPrograms{})
 	}
 	deletion := func() string { return p.deletionOf(t.Context(), site) }
 	for _, text := range []string{ask(true, true), ask(false, true), ask(true, false), deletion()} {
@@ -956,7 +956,7 @@ func TestWordPressNeedsOnlyOneRedis(t *testing.T) {
 func TestTheDashboardDoesNotWaitForEverySite(t *testing.T) {
 	p := newRedisPanel(t)
 	p.agentTimeout = time.Second // so that a busy machine makes no difference
-	const sites = 2*maxRedisAsks + 3
+	const sites = 2*maxSiteQuestions + 3
 	for i := range sites {
 		site := p.activeSite(fmt.Sprintf("s%d.example", i), "kind", "php")
 		if _, err := p.Store.AddRedis(t.Context(), site.ID, 0, api.RedisInstance{Name: mainRedis, MemoryMB: 100}, false, "x", 0, p.time); err != nil {
@@ -982,8 +982,8 @@ func TestTheDashboardDoesNotWaitForEverySite(t *testing.T) {
 	if took := time.Since(began); took > 5*p.agentTimeout/2 { // each further turn would take as long again
 		t.Errorf("the dashboard has taken %s", took)
 	}
-	if n := most.Load(); n != maxRedisAsks {
-		t.Errorf("%d sites were asked about at once, want %d", n, maxRedisAsks)
+	if n := most.Load(); n != maxSiteQuestions {
+		t.Errorf("%d sites were asked about at once, want %d", n, maxSiteQuestions)
 	}
 	wantText(t, "sites without a turn", home, "The server did not answer in time.")
 	for i := range sites {

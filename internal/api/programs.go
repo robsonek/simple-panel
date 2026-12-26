@@ -12,9 +12,9 @@ import (
 // None of them waits until a program has finished its work, which can take hours, but for a program
 // that goes: that is ended after ProgramGrace.
 const (
-	// OpProgramsApply takes a ProgramsApply with all programs of a site that the panel knows, and
-	// removes those that it names. A program starts again if its command has changed. Those of a
-	// disabled site are kept, but do not run. When a site is disabled, they have ProgramGrace.
+	// OpProgramsApply takes a ProgramsApply, sets up the programs in it, and removes those that it
+	// names. A program starts again if its command has changed. Those of a disabled site are kept, but
+	// do not run. When a site is disabled, they have ProgramGrace.
 	OpProgramsApply = "programs.apply"
 
 	// OpProgramRestart takes a ProgramRef, and returns once the restart is accepted. A program that is
@@ -57,19 +57,24 @@ const (
 type Program struct {
 	Name    ident.ProgramName
 	Command string // one line, see ident.CheckCronCommand
-	// StopMinutes is how long it may go on with what it is doing after it was asked to end.
+	// StopMinutes is how long it may go on with what it is doing after it was asked to end. A change counts from
+	// the next time on that it is asked.
 	StopMinutes int
 	Enabled     bool
 }
 
-// ProgramsApply has all programs of a site that the panel knows. The server can have more, for example
-// from before the panel was installed again. Those stay unless Remove names them.
+// ProgramsApply has the programs of a site that are to be set up or changed. All others stay as they are: a
+// request about one of them says nothing about another one, which can be different on the server than the
+// panel shows it.
 type ProgramsApply struct {
 	Site     ident.Domain
 	User     ident.SiteUser // ident.DeriveSiteUser(Site)
 	Programs []Program
 	// Remove has the names of those that go, if they are there. It must be there even if it is empty.
 	Remove []ident.ProgramName
+	// New has those of Programs that the server does not have, so far as the panel knows. If it has one, nobody
+	// has seen that, so the request is refused as a whole.
+	New []ident.ProgramName `json:",omitempty"`
 }
 
 // ProgramRef names a program of a site.
@@ -81,8 +86,7 @@ type ProgramRef struct {
 // Values of ProgramStatus.State.
 const (
 	ProgramRuns = "running"
-	// ProgramFinishing: it was asked to end, and may go on until Since plus StopMinutes. In a disabled
-	// site it has no more than ProgramGrace since that was disabled.
+	// ProgramFinishing: it was asked to end, and may first finish what it is doing, see ProgramStatus.Until.
 	ProgramFinishing = "finishing"
 	ProgramWaits     = "waiting" // it has ended, and starts again after a pause, or once something else is ready
 	// ProgramBroken: it has ended with an error at least three times in a row, each time within a minute.
@@ -103,11 +107,21 @@ type ProgramStatus struct {
 	Program           // as it was applied last
 	State   string    // one of those above
 	Since   time.Time // when that has begun, or zero
+	// Until is when a program that is finishing is cut off, or zero if that is not known. It does not follow from
+	// StopMinutes, which can have changed since it was asked to end: a new time counts from the next end on. And
+	// the server may have begun to restart, or the site was disabled.
+	Until time.Time
+	// Restoring: a restore has stopped the programs of the site, or has been cut off. They start by themselves
+	// once it has ended or was undone, and cannot be changed before that.
+	Restoring bool
 	// MemoryBytes is what all of its processes use together, with the files that they have read, or 0.
 	MemoryBytes int64
 	// Crashes is how often it has ended with an error since the server was started, or since somebody
 	// has restarted or changed it with the panel.
 	Crashes int
+	// Unfinished: its last change was cut off. It can still run with the command from before that, or run
+	// although it is switched off.
+	Unfinished bool
 	// LastEnd is the last time in that period that it has ended without being asked, or nil.
 	LastEnd *ProgramEnd
 }

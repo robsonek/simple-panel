@@ -54,6 +54,7 @@ var siteTabs = []struct {
 	{"/databases", "Databases", "sites_databases", false},
 	{"/redis", "Redis", "sites_redis", true},
 	{"/cron", "Cron", "sites_cron", false},
+	{"/programs", "Programs", "sites_programs", true},
 	{"/ssh", "SSH", "sites_ssh", false},
 	{"/backups", "Backups", "sites_backups", false},
 	{"/logs", "Logs", "sites_logs", false},
@@ -123,6 +124,8 @@ func siteTitle(name, page string) string {
 		return "Cron job"
 	case "sites_cron_output":
 		return "Output of a cron job"
+	case "sites_program":
+		return "Program"
 	}
 	for _, tab := range siteTabs {
 		if tab.Page == page {
@@ -280,7 +283,7 @@ func troublesOf(check api.SiteCheck, sites []store.Site) (map[int64]*siteTrouble
 		case state.State == api.SiteNoFiles:
 			trouble("danger", "Files are gone", "The files of "+name+" are gone", "The directory "+path.Join(api.WebDir, name)+" is not there any more, so visitors get an error. The page of the site says how to bring it back.")
 		case state.State == api.SiteNoUser:
-			trouble("danger", "Its user is gone", "The system user of "+name+" is gone", "Neither its PHP nor its cron jobs can run without it. Apply the site again: that creates the user again.")
+			trouble("danger", "Its user is gone", "The system user of "+name+" is gone", "Neither its PHP nor its cron jobs and programs can run without it. Apply the site again: that creates the user again.")
 		case state.State == api.SiteIncomplete:
 			trouble("danger", "Not complete", name+" was not completely created", "Apply its settings again on its page, or delete it.")
 		case state.State == api.SiteCutOff:
@@ -379,7 +382,7 @@ func (s *server) prepareCreation(w http.ResponseWriter, r *http.Request) (descri
 	switch {
 	case err != nil:
 		visitOf(r).takesOver = true
-		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs, SSH keys and Redis stay, and its settings are replaced by those of this form.", agentProblem(err), spec.Domain))
+		does = append(does, fmt.Sprintf("%s It is therefore not known whether the server has a site %s already. If it has, this takes it over: its files, databases, cron jobs, programs, SSH keys and Redis stay, and its settings are replaced by those of this form.", agentProblem(err), spec.Domain))
 	case state.Exists:
 		visitOf(r).takesOver = true
 		does = append(does, s.takeover(r.Context(), spec))
@@ -432,12 +435,16 @@ func (s *server) takeover(ctx context.Context, spec api.SiteSpec) string {
 	if redis, err := s.redisStatusOf(ctx, spec.Domain); err != nil || len(redis.Instances) > 0 {
 		has += " Any Redis that it has stays as well, and the tab Redis offers to take it over."
 	}
+	if n, err := s.programsOnServer(ctx, spec.Domain); err != nil || n > 0 {
+		has += " Any programs that it has go on running, and the tab Programs offers to take them over."
+	}
 	return fmt.Sprintf("The server has a site %s already, which the panel does not know, for example because the panel was installed again. This takes it over. %s\n"+
 		"Its settings, such as its kind, public directory, PHP version, other names, redirects, password and certificate, are replaced by those of this form, and what the form does not have is reset.", spec.Domain, has)
 }
 
 // belongings returns how many cron jobs and SSH keys a site has on the server, which can be
-// more than the panel knows. See redisNamesOf for its Redis.
+// more than the panel knows. See redisNamesOf for its Redis, and
+// hasPrograms.
 func (s *server) belongings(ctx context.Context, domain ident.Domain) (cron, keys int, err error) {
 	var jobs api.CronStatus
 	var access api.SSHKeysStatus
@@ -604,7 +611,7 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 		case last.IsZero():
 			view.Text += " There is no backup of it, so it cannot be restored."
 		default:
-			view.Text += fmt.Sprintf(" There are backups of it, the last one from %s. One of them brings it back with its files, databases, settings, cron jobs and SSH keys.", backupTime(last))
+			view.Text += fmt.Sprintf(" There are backups of it, the last one from %s. One of them brings it back with its files, databases, settings, cron jobs, programs and SSH keys.", backupTime(last))
 			view.Missing.Backups = true
 		}
 	case notTaken(r.Context(), site) != "":
@@ -630,8 +637,10 @@ func (s *server) siteOnServer(w http.ResponseWriter, r *http.Request) error {
 		view.Repair = nil // the header says what to do
 	}
 	view.ByHand = view.Repair != nil && len(state.ByHand) > 0
-	if view.Warnings = state.Warnings; err == nil && state.Exists {
+	if view.Warnings = state.Warnings; err == nil && state.Exists && !state.Busy { // meanwhile everything can be different
 		warnings, differences := s.redisNotes(r.Context(), site)
+		more, others := s.programNotes(r.Context(), site)
+		warnings, differences = append(warnings, more...), append(differences, others...)
 		view.Warnings = append(view.Warnings, warnings...)
 		if len(differences) > 0 && view.Class == "status-green" {
 			// To apply the site again would not change that.
@@ -869,6 +878,10 @@ func (s *server) changeSite(w http.ResponseWriter, r *http.Request) error {
 		form.Errors["kind"] = kindWithRedis
 		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
 	}
+	if errors.Is(err, store.ErrHasPrograms) {
+		form.Errors["kind"] = kindWithPrograms
+		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
+	}
 	if form.taken(err, spec) {
 		return s.renderSettings(w, r, http.StatusUnprocessableEntity, site, "", siteSettings{Form: form})
 	}
@@ -911,13 +924,18 @@ func (s *server) prepareRecreation(w http.ResponseWriter, r *http.Request) (desc
 	if s.restoreGoesOn(r.Context(), site.Spec.Domain) {
 		return "", false, s.renderOverview(w, r, http.StatusConflict, site, restoreGoesOnNotice)
 	}
-	listed := "cron jobs and SSH keys"
+	listed := []string{"cron jobs", "SSH keys"}
 	if redis, err := s.Store.Redis(r.Context(), site.ID); err != nil {
 		return "", false, err
 	} else if len(redis.Instances) > 0 {
-		listed = "cron jobs, SSH keys and Redis"
+		listed = append(listed, "Redis")
 	}
-	description = fmt.Sprintf("This creates %s anew on the server, with the settings that the panel has and without any files or databases. The %s that the panel still lists come back once you apply them on their tabs.", site.Spec.Domain, listed)
+	if programs, err := s.Store.Programs(r.Context(), site.ID); err != nil {
+		return "", false, err
+	} else if len(programs.Programs) > 0 {
+		listed = append(listed, "programs")
+	}
+	description = fmt.Sprintf("This creates %s anew on the server, with the settings that the panel has and without any files or databases. The %s that the panel still lists come back once you apply them on their tabs.", site.Spec.Domain, enumerate(listed))
 	if backups := s.earlierBackups(r.Context(), site.Spec.Domain); backups != "" {
 		description += "\n" + backups
 	}
@@ -977,10 +995,14 @@ func (s *server) deletionOf(ctx context.Context, site store.Site) string {
 		cron, cronErr := s.Store.CronJobs(ctx, site.ID)
 		keys, keysErr := s.Store.SSHKeys(ctx, site.ID)
 		if cronErr == nil && keysErr == nil {
-			listed = counted(len(cron.Jobs), "cron job") + " and " + counted(len(keys.Keys), "SSH key") + " that are listed here"
-			if redis, err := s.Store.Redis(ctx, site.ID); err == nil && len(redis.Instances) > 0 {
-				listed = counted(len(cron.Jobs), "cron job") + ", " + counted(len(keys.Keys), "SSH key") + " and the settings of its Redis that are listed here"
+			all := []string{counted(len(cron.Jobs), "cron job"), counted(len(keys.Keys), "SSH key")}
+			if programs, err := s.Store.Programs(ctx, site.ID); err == nil && len(programs.Programs) > 0 {
+				all = append(all, counted(len(programs.Programs), "program"))
 			}
+			if redis, err := s.Store.Redis(ctx, site.ID); err == nil && len(redis.Instances) > 0 {
+				all = append(all, "the settings of its Redis")
+			}
+			listed = enumerate(all) + " that are listed here"
 		}
 		return fmt.Sprintf("The server does not have %s, so this only removes it from the panel, with %s. No backup is made. %s", site.Spec.Domain, listed, s.backupsLeft(ctx, site.Spec.Domain))
 	}
@@ -1008,12 +1030,18 @@ func (s *server) alsoDeleted(ctx context.Context, site store.Site) string {
 	tls, tlsErr := callAgent[api.TLSState](ctx, s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain})
 	text := fmt.Sprintf("It has %s and %s, which go as well, and so do its certificates.", counted(cron, "cron job"), counted(keys, "SSH key"))
 	if err != nil || tlsErr != nil {
-		return "Its cron jobs, SSH keys, Redis and certificates go as well, also a certificate that you have uploaded, whose key you cannot get back from the panel."
+		return "Its cron jobs, programs, SSH keys, Redis and certificates go as well, also a certificate that you have uploaded, whose key you cannot get back from the panel."
 	}
 	if redis, err := s.redisNamesOf(ctx, site); err != nil || redis.Unknown && !redis.some() {
 		text += " Any Redis that it has goes with all of its data, which is in no backup."
 	} else if redis.some() {
 		text += " Its Redis goes with all of its data, which is in no backup."
+	}
+	const cutOff = " go as well, and what they do not finish within 30 seconds is cut off."
+	if programs, err := s.hasPrograms(ctx, site); err != nil || programs.unknown && !programs.some {
+		text += " Any programs that it has" + cutOff
+	} else if programs.some {
+		text += " Its programs" + cutOff
 	}
 	if tls.Uploaded != nil {
 		text += " One of them is the certificate that you have uploaded: you cannot get it or its key back from the panel."
@@ -1036,32 +1064,43 @@ func (s *server) deleteSite(w http.ResponseWriter, r *http.Request) error {
 }
 
 // acceptKind notes at the field of the form if the site cannot have the kind of spec, because it has
-// Redis. If that is not known, the form is accepted: the agent looks again.
+// Redis or programs. If that is not known, the form is accepted: the agent looks again.
 func (s *server) acceptKind(ctx context.Context, form *siteForm, site store.Site, spec api.SiteSpec) bool {
 	if spec.PHP != nil || site.Spec.PHP == nil {
 		return true
 	}
-	redis, err := s.redisNamesOf(ctx, site)
-	if err != nil || !redis.some() {
-		return true
+	if redis, err := s.redisNamesOf(ctx, site); err == nil && redis.some() {
+		form.Errors["kind"] = kindWithRedis
+		return false
 	}
-	form.Errors["kind"] = kindWithRedis
-	return false
+	if programs, err := s.hasPrograms(ctx, site); err == nil && programs.some {
+		form.Errors["kind"] = kindWithPrograms
+		return false
+	}
+	return true
 }
 
-const kindWithRedis = "This site has Redis, which only sites with PHP can have. Remove it on the tab Redis first."
+const (
+	kindWithRedis    = "This site has Redis, which only sites with PHP can have. Remove it on the tab Redis first."
+	kindWithPrograms = "This site has programs, which only sites with PHP can have. Delete them on the tab Programs first."
+)
 
 // acceptTakeover is acceptKind for a site that the panel does not list. The server can have it already, and
-// without PHP there would be no tab on which its Redis can be removed.
+// without PHP there would be no tab on which its Redis can be removed, or its programs.
 func (s *server) acceptTakeover(ctx context.Context, form *siteForm, spec api.SiteSpec) bool {
 	if spec.PHP != nil {
 		return true
 	}
-	if redis, err := s.redisStatusOf(ctx, spec.Domain); err != nil || len(redis.Instances) == 0 {
-		return true
+	const refusal = "The server has this site already, with %s, which only sites with PHP can have. Choose one with PHP. You can remove %s then and change the kind."
+	if redis, err := s.redisStatusOf(ctx, spec.Domain); err == nil && len(redis.Instances) > 0 {
+		form.Errors["kind"] = fmt.Sprintf(refusal, "Redis", "the Redis")
+		return false
 	}
-	form.Errors["kind"] = "The server has this site already, with Redis, which only sites with PHP can have. Choose one with PHP. You can remove the Redis then and change the kind."
-	return false
+	if n, err := s.programsOnServer(ctx, spec.Domain); err == nil && n > 0 {
+		form.Errors["kind"] = fmt.Sprintf(refusal, "programs that run all the time", "them")
+		return false
+	}
+	return true
 }
 
 // acceptNames notes at the field of the form if the site is to have the domain of the panel. Without

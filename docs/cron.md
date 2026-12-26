@@ -1,6 +1,6 @@
 # Cron jobs
 
-A cron job is a command that the server runs for a site by itself, for example every five minutes or every night.
+A cron job is a command that the server runs for a site by itself, for example every five minutes or every night. For one that has to run all the time, such as a worker of a queue, use a [program](programs.md).
 
 ## Adding a cron job
 

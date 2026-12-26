@@ -1,8 +1,11 @@
 package agent
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +16,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 const (
@@ -54,6 +58,84 @@ func TestProgramGolden(t *testing.T) {
 	end := string(programEndScript)
 	if !strings.Contains(end, fmt.Sprintf("down=$((now + %d * 60))", api.ShutdownMinutes)) || !strings.Contains(end, fmt.Sprintf("soon=$((now + %d))", int(api.ProgramGrace.Seconds()))) || !strings.Contains(end, fmt.Sprintf("-ge %d ]", programHealthy.Microseconds())) || !strings.Contains(end, "/run/simple-panel-programs/$unit") || !strings.Contains(string(programRunScript), programDir+"/$user/$1.command") {
 		t.Error("the scripts have other numbers or places")
+	}
+}
+
+// The script that ends a program says until when it waits, and says it again whenever that changes. systemctl is
+// called once in each round, and does here what happens meanwhile.
+func TestTheEndOfAProgramSaysUntilWhen(t *testing.T) {
+	const unit, clock = "sp-program-sp_a-queue.service", 2_000_000_000
+	for name, tt := range map[string]struct {
+		minutes, happens string
+		want             []int // seconds from the beginning
+	}{
+		"its own time":        {"180", "", []int{180 * 60}},
+		"the site is off":     {"180", `: >"$dir/` + unit + `.soon"`, []int{180 * 60, 30}},
+		"the server restarts": {"180", "echo stopping", []int{180 * 60, 600}},
+		"it was off before":   {"180", "", []int{30}},
+		"both":                {"180", `: >"$dir/` + unit + `.soon"; echo stopping`, []int{180 * 60, 30}},
+		"it has less anyway":  {"1", "echo stopping", []int{60}},
+	} {
+		root := t.TempDir()
+		dir := filepath.Join(root, "programs")
+		write := func(name, content string) string {
+			t.Helper()
+			path := filepath.Join(root, name)
+			if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			return path
+		}
+		uptime := write("uptime", "1000.99 1.00\n")
+		// The fourth round is after the end of any time.
+		systemctl := write("systemctl", `#!/bin/sh
+dir="`+dir+`"
+case $1 in
+is-system-running)
+	[ ! -e "$dir/`+unit+`.until" ] || cat "$dir/`+unit+`.until" >>"`+root+`/said"
+	echo x >>"`+root+`/rounds"
+	case $(grep -c x "`+root+`/rounds") in
+	2) `+cmp.Or(tt.happens, ":")+` ;;
+	4) echo "99999.00 1.00" >"`+uptime+`" ;;
+	esac ;;
+kill) cat "$dir/`+unit+`.until" >>"`+root+`/said"; echo "$*" >>"`+root+`/killed" ;;
+esac
+`)
+		end := write("end", strings.NewReplacer("/usr/bin/systemctl", systemctl, "/run/simple-panel-programs", dir, "/proc/uptime", uptime, "/proc/$MAINPID", root+"/none", "date +%s", fmt.Sprintf("echo %d", clock)).Replace(string(programEndScript)))
+		// Its time passes by itself once the server goes down, because then nobody asks for that any more.
+		program := write("program", `#!/bin/sh
+sleep 60 &
+export MAINPID=$!
+echo $MAINPID >"`+root+`/pid"
+(sleep 1; echo "99999.00 1.00" >"`+uptime+`") &
+"`+end+`" stop `+unit+` `+tt.minutes+`
+kill $MAINPID
+`)
+		if name == "it was off before" {
+			if err := errors.Join(os.Mkdir(dir, 0o700), os.WriteFile(filepath.Join(dir, unit+".soon"), nil, 0o600)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := (sysrun.Exec{}).Run(t.Context(), sysrun.Cmd{Path: program}); err != nil {
+			t.Fatal(name, err)
+		}
+		read := func(name string) string {
+			data, _ := os.ReadFile(filepath.Join(root, name)) // none if nothing was called
+			return strings.TrimSpace(string(data))
+		}
+		var want []string
+		for _, seconds := range tt.want {
+			want = append(want, fmt.Sprintf("%s %d", read("pid"), clock+seconds))
+		}
+		if said := slices.Compact(strings.Split(read("said"), "\n")); !slices.Equal(said, want) || read("killed") != "kill --kill-whom=main --signal=KILL "+unit {
+			t.Errorf("%s: said %q, want %q; then %q", name, said, want, read("killed"))
+		}
+		if _, err := (sysrun.Exec{}).Run(t.Context(), sysrun.Cmd{Path: end, Args: []string{"note", unit}}); err != nil {
+			t.Fatal(name, err)
+		}
+		if left, err := os.ReadDir(dir); err != nil || len(left) > 0 {
+			t.Errorf("%s: left %v, %v", name, left, err)
+		}
 	}
 }
 
@@ -99,7 +181,7 @@ func TestProgramsApply(t *testing.T) {
 	if _, err := s.applyPrograms(t.Context(), programsApply(t, spec, nil), func(line string) { said = append(said, line) }); err != nil {
 		t.Fatal(err)
 	}
-	if text := strings.Join(said, "\n"); !strings.Contains(text, "Keeping the program horizon,") || !strings.Contains(text, "Keeping the program queue,") {
+	if text := strings.Join(said, "\n"); !strings.Contains(text, "The program horizon stays as it is") || !strings.Contains(text, "The program queue stays as it is") {
 		t.Errorf("said %q", said)
 	}
 	// Switched off and on again.
@@ -112,6 +194,26 @@ func TestProgramsApply(t *testing.T) {
 	}
 	s.mustSetPrograms(spec, []string{"queue 20 php other"})
 	if got := s.programsOf(spec); got != "queue: php other with php8.3" {
+		t.Errorf("runs %q", got)
+	}
+}
+
+// Whoever adds a program has not seen one of the server with the same name.
+func TestANewProgramTakesNoPlace(t *testing.T) {
+	s, spec := programSite(t, queueWorker)
+	before := s.snapshot()
+	req := programsApply(t, spec, []string{"queue 10 php other", "bot 10 php bot"})
+	req.New = []ident.ProgramName{programNamed(t, "queue")}
+	_, err := s.applyPrograms(t.Context(), req, quiet)
+	wantError(t, err, rpc.CodeConflict, "the server has the program queue of a.test already, which the panel did not know. Nothing was changed.")
+	if !maps.Equal(before, s.snapshot()) {
+		t.Error("something was changed")
+	}
+	req.New = []ident.ProgramName{programNamed(t, "bot")}
+	if _, err := s.applyPrograms(t.Context(), req, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.programsOf(spec); got != "bot: php bot with php8.3; queue: php other with php8.3" {
 		t.Errorf("runs %q", got)
 	}
 }
@@ -229,7 +331,8 @@ func TestProgramRequestsThatAreRefused(t *testing.T) {
 		"no time":                           {func(req *api.ProgramsApply) { req.Programs[0].StopMinutes = 0 }, rpc.CodeInvalid, "must be from 1 to 180 minutes"},
 		"too long":                          {func(req *api.ProgramsApply) { req.Programs[0].StopMinutes = 181 }, rpc.CodeInvalid, "must be from 1 to 180 minutes"},
 		"too many":                          {func(req *api.ProgramsApply) { req.Programs = programsApply(t, spec, eleven).Programs }, rpc.CodeInvalid, "at most 10 programs"},
-		"too many with those of the server": {func(req *api.ProgramsApply) { req.Programs = programsApply(t, spec, eleven[1:]).Programs }, rpc.CodeConflict, "the server has 1 that the panel does not know"},
+		"too many with those of the server": {func(req *api.ProgramsApply) { req.Programs = programsApply(t, spec, eleven[1:]).Programs }, rpc.CodeConflict, "and the server has 1 program besides"},
+		"one is new that is not named":      {func(req *api.ProgramsApply) { req.New = []ident.ProgramName{programNamed(t, "bot")} }, rpc.CodeInvalid, "not among the programs"},
 		"no site":                           {func(req *api.ProgramsApply) { req.Site, req.User = domain(t, "b.test"), phpSite(t, "b.test").User }, rpc.CodeConflict, "there is no site b.test"},
 	} {
 		req := programsApply(t, spec, []string{queueWorker})
@@ -502,6 +605,14 @@ func TestProgramsAndRestore(t *testing.T) {
 		return s, r, m, spec
 	}
 	const runs = "queue: x with php8.3"
+	// stopped reports whether the page can say that a restore has stopped the programs, which starts them again.
+	stopped := func(s *server, spec api.SiteSpec) bool {
+		status, err := s.programsStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, quiet)
+		if err != nil || len(status.Programs) != 2 {
+			t.Fatalf("%+v, %v", status, err)
+		}
+		return status.Programs[1].Restoring
+	}
 	for name, o := range map[string]RestoreOptions{"everything": {}, "the databases": {Databases: true}, "the files": {Files: true}} {
 		s, _, _, spec := prepare(t)
 		o.Site, o.WithoutBackup = spec.Domain, true
@@ -512,13 +623,16 @@ func TestProgramsAndRestore(t *testing.T) {
 				if looked = true; s.programsOf(spec) != "" {
 					t.Errorf("%s: %q runs before %.100q", name, s.programsOf(spec), line)
 				}
+				if !stopped(s, spec) {
+					t.Errorf("%s: nobody says before %.100q that this is a restore", name, line)
+				}
 			}
 		}
 		if err := s.Restore(t.Context(), o, quiet); err != nil {
 			t.Fatal(err)
 		}
-		if got := s.programsOf(spec); got != runs || !looked {
-			t.Errorf("%s: runs %q, looked %v", name, got, looked)
+		if got := s.programsOf(spec); got != runs || !looked || stopped(s, spec) {
+			t.Errorf("%s: runs %q, looked %v, still a restore: %v", name, got, looked, stopped(s, spec))
 		}
 	}
 
@@ -568,11 +682,17 @@ func TestProgramsAndRestore(t *testing.T) {
 			} else if power {
 				s.bootPrograms()
 			}
+			if s.programsOf(spec) == "" && !stopped(s, spec) {
+				t.Errorf("before %q, power %v: nobody says that a restore has stopped the programs", point.line, power)
+			}
 			if err := s.finishRestores(t.Context()); err != nil {
 				t.Errorf("before %q: %v", point.line, err)
 			}
 			if got := s.programsOf(spec); got != runs {
 				t.Errorf("cut off before %q, power %v: runs %q", point.line, power, got)
+			}
+			if hurried, _ := s.exists(hurryPath(unitOfProgram(spec, "queue"))); hurried || stopped(s, spec) {
+				t.Errorf("cut off before %q, power %v: its programs have half a minute: %v, and wait for a restore: %v", point.line, power, hurried, stopped(s, spec))
 			}
 			if !s.enabled[unitOfProgram(spec, "queue")] {
 				t.Errorf("cut off before %q, power %v: it does not start with the server", point.line, power)
@@ -581,6 +701,39 @@ func TestProgramsAndRestore(t *testing.T) {
 	}
 	if halves == 0 {
 		t.Error("no point is in the middle, so this proves nothing")
+	}
+}
+
+// While a restore or a deletion waits for the programs of a site, the script that ends them has to know that they
+// have half a minute, because it says until when. If neither comes to it, they have all of their time again.
+func TestAProgramHasHalfAMinuteBeforeARestore(t *testing.T) {
+	s, spec := programSite(t, "queue 180 x")
+	unit := unitOfProgram(spec, "queue")
+	hurried := func() bool { ok, _ := s.exists(hurryPath(unit)); return ok }
+	knew := false
+	s.before = func(line string) {
+		if strings.Contains(line, "stop --no-block") {
+			knew = hurried()
+		}
+	}
+	if err := s.quietPrograms(t.Context(), spec.Domain, quiet); err != nil || !knew {
+		t.Errorf("%v, the script knows it: %v", err, knew)
+	}
+	if err := s.wakePrograms(t.Context(), spec.Domain); err != nil || hurried() || s.programsOf(spec) == "" {
+		t.Errorf("%v, still in a hurry: %v, runs %q", err, hurried(), s.programsOf(spec))
+	}
+	// If none was at work, a restore has nobody to wait for, and only its journal tells of it.
+	s.mustDo(os.MkdirAll(s.at(journalDir(spec.Domain)), 0o700))
+	for phase, want := range map[string]bool{phasePreparing: false, phaseReplacing: true, phaseDone: false} {
+		s.mustDo(s.saveJournal(&restoreJournal{Site: spec.Domain, Phase: phase}))
+		if status, err := s.programsStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, quiet); err != nil || status.Programs[0].Restoring != want {
+			t.Errorf("%s: %+v, %v", phase, status, err)
+		}
+	}
+	// Without the journal nobody knows whether a restore has stopped them.
+	s.write(filepath.Join(journalDir(spec.Domain), journalFile), "{")
+	if _, err := s.programsStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, quiet); err == nil {
+		t.Error("a damaged journal says nothing")
 	}
 }
 
@@ -765,9 +918,20 @@ func TestProgramStatusAndOutput(t *testing.T) {
 			t.Errorf("%q: %+v, %d crashes", content, queue.LastEnd, queue.Crashes)
 		}
 	}
+	if queue := status()[1]; !queue.Until.IsZero() {
+		t.Errorf("it runs until %v", queue.Until)
+	}
+	// Only the script knows until when a program may finish its work. The minutes say nothing about that.
 	s.pids[unit], s.states[unit] = 77, "deactivating stop"
-	if state := status()[1].State; state != api.ProgramFinishing {
-		t.Errorf("state %s", state)
+	for content, want := range map[string]time.Time{"77 1800000900\n": time.Unix(1800000900, 0), "": {}, "76 1800000900\n": {}, "77 \n": {}, "77 1800000900 x\n": {}} {
+		s.write(untilPath(unit), content)
+		if queue := status()[1]; queue.State != api.ProgramFinishing || !queue.Until.Equal(want) {
+			t.Errorf("%q: %s until %v, want %v", content, queue.State, queue.Until, want)
+		}
+	}
+	s.mustDo(os.Remove(s.at(untilPath(unit)))) // or it is a script from before this file
+	if queue := status()[1]; queue.State != api.ProgramFinishing || !queue.Until.IsZero() {
+		t.Errorf("without the file: %s until %v", queue.State, queue.Until)
 	}
 
 	// The end of the log, with what was moved away a moment ago.
@@ -805,6 +969,13 @@ func TestRestartOfAProgram(t *testing.T) {
 	if err != nil || s.programs.starts[unit] != 2 || !strings.Contains(said, "after at most 10 minutes") || s.readEnds(unit).crashes != 0 {
 		t.Errorf("%q, %v, %d starts", said, err, s.programs.starts[unit])
 	}
+	// It can have other minutes by now than those that count for its present end.
+	s.programs.busy[unit] = true
+	s.programs.next[unit], s.states[unit] = "start", "deactivating stop"
+	if said, err = restart(); err != nil || said != "The program is finishing its work already, and starts again after that" {
+		t.Errorf("%q, %v", said, err)
+	}
+	s.finishes(unit)
 	ref.Name = programNamed(t, "off")
 	_, err = restart()
 	wantError(t, err, rpc.CodeConflict, "the program is switched off")
@@ -812,7 +983,7 @@ func TestRestartOfAProgram(t *testing.T) {
 	_, err = restart()
 	wantError(t, err, rpc.CodeConflict, "the program is not on the server")
 	ref.Name = programNamed(t, "queue")
-	for range maxProgramRestarts - 1 {
+	for range maxProgramRestarts - 2 {
 		if _, err := restart(); err != nil {
 			t.Fatal(err)
 		}
@@ -923,6 +1094,93 @@ func TestSiteReloadRestartsPrograms(t *testing.T) {
 	} {
 		if got, err := filepath.Match(pattern, unit); err != nil || got != want {
 			t.Errorf("%s matches %s: %v, %v", pattern, unit, got, err)
+		}
+	}
+}
+
+// The record says what is wanted before systemd follows it. If that is cut off, whoever asks has to hear
+// of it, whatever succeeds afterwards.
+func TestAnUnfinishedChangeOfAProgramIsTold(t *testing.T) {
+	s, spec := programSite(t, "queue 10 old", "bot 10 bot", "last 10 last")
+	unfinished := func() string {
+		t.Helper()
+		status, err := s.programsStatus(t.Context(), api.SiteRef{Domain: spec.Domain}, quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, one := range status.Programs {
+			if one.Unfinished {
+				names = append(names, one.Name.String())
+			}
+		}
+		return strings.Join(names, " ")
+	}
+	if got := unfinished(); got != "" {
+		t.Errorf("before anything has failed: %q", got)
+	}
+	for name, change := range map[string]string{"queue": "queue 10 new", "last": "last off 10 last"} {
+		s.fail["daemon-reload"] = "no"
+		if err := s.setsPrograms(spec, []string{change}); err == nil {
+			t.Fatal("the change has succeeded")
+		}
+		delete(s.fail, "daemon-reload")
+		s.mustSetPrograms(spec, []string{"bot 10 bot"})
+		if got := unfinished(); !strings.Contains(got, name) {
+			t.Errorf("%s: only %q", name, got)
+		}
+		ref := api.ProgramRef{Site: spec.Domain, Name: programNamed(t, name)}
+		if out, err := s.programOutput(t.Context(), ref, quiet); err != nil || !out.Unfinished {
+			t.Errorf("%s: its page: %+v, %v", name, out.ProgramStatus, err)
+		}
+		s.mustSetPrograms(spec, []string{change})
+		if got := unfinished(); got != "" {
+			t.Errorf("%s: once it is finished: %q", name, got)
+		}
+	}
+	// One that is switched off may finish its work.
+	s.mustSetPrograms(spec, []string{"last 10 last"})
+	unit := unitOfProgram(spec, "last")
+	s.programs.busy[unit], s.pids[unit] = true, 7
+	s.mustSetPrograms(spec, []string{"last off 10 last"})
+	if got := unfinished(); got != "" {
+		t.Errorf("while it finishes its work: %q", got)
+	}
+	s.finishes(unit)
+	// Each of these alone is enough: it would start with the server, or it runs.
+	s.enabled[unit] = true
+	if got := unfinished(); got != "last" {
+		t.Errorf("enabled although it is switched off: %q", got)
+	}
+	s.enabled[unit], s.running[unit] = false, true
+	if got := unfinished(); got != "last" {
+		t.Errorf("running although it is switched off: %q", got)
+	}
+}
+
+func TestTheListOfSitesNamesTheirPrograms(t *testing.T) {
+	s, spec := programSite(t, "queue 10 x", "bot off 10 y")
+	s.apply(phpSite(t, "b.test"))
+	check, err := s.checkSites(t.Context(), struct{}{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, site := range check.Sites {
+		if want := map[bool]string{true: "[bot queue]", false: "[]"}[site.Domain == spec.Domain]; fmt.Sprint(site.Programs) != want {
+			t.Errorf("%s: %v, want %s", site.Domain, site.Programs, want)
+		}
+		if site.ProgramsUnknown {
+			t.Errorf("%s: they are not known", site.Domain)
+		}
+	}
+	// What cannot be read is not the same as none.
+	s.write(programRecordPath(spec.User.String(), "queue"), "{")
+	if check, err = s.checkSites(t.Context(), struct{}{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, site := range check.Sites {
+		if site.ProgramsUnknown != (site.Domain == spec.Domain) || len(site.Programs) > 0 {
+			t.Errorf("%s: unknown %v, %v", site.Domain, site.ProgramsUnknown, site.Programs)
 		}
 	}
 }

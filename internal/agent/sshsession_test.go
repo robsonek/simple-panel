@@ -90,6 +90,19 @@ func TestSSHSessionWithLinks(t *testing.T) {
 			t.Errorf("nothing is mounted at %s", path)
 		}
 	}
+	// Of /etc/simple-panel, a session has only what is about its own site, and cannot change it.
+	closed := slices.Index(args, "--remount-ro")
+	for i := range args {
+		if args[i] == "--remount-ro" && args[i+1] == root+"/etc/simple-panel" {
+			closed = i
+		}
+	}
+	for _, place := range []string{"bin", "programs"} {
+		i := slices.IndexFunc(args, func(arg string) bool { return filepath.Dir(arg) == root+"/etc/simple-panel/"+place })
+		if i < 1 || args[i-1] != "--ro-bind-try" || filepath.Base(args[i]) == place || i > closed {
+			t.Errorf("%s: %q", place, args)
+		}
+	}
 	if mounted[root+"/nowhere"] != "" || mounted[root+"/run/nowhere"] != "" {
 		t.Error("something is mounted where a link leads to nothing")
 	}
