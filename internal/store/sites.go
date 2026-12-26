@@ -72,8 +72,8 @@ func (s Site) New() bool {
 }
 
 // Restored reports whether the last job was to bring the site back from a backup. Once that has
-// ended, the settings, cron jobs and SSH keys here are those from before. Nothing may apply them
-// then: if the site is back, those of the server take their place, see ReplaceSite.
+// ended, the settings, cron jobs, SSH keys and instances of Redis here are those from before. Nothing
+// may apply them then: if the site is back, those of the server take their place, see ReplaceSite.
 func (s Site) Restored() bool { return s.Job.Op == api.OpSiteRestore }
 
 // SiteStatus is the state of a site for the user.
