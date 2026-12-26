@@ -1002,7 +1002,7 @@ func must[T any](value T, err error) T {
 
 func TestASiteCanHaveNoMorePrograms(t *testing.T) {
 	p := newProgramsPanel(t)
-	site, path := p.open()
+	site, path := p.open("kind", "laravel")
 	old := p.get(path)
 	var all []api.ProgramStatus
 	for i := range api.MaxPrograms {
@@ -1549,6 +1549,7 @@ func TestTheDashboardHasOneWarningForAllProgramsOfASite(t *testing.T) {
 		"a.example: The program c does not run", "a.example: 2 programs are not on the server", "These are d and e.",
 		"a.example: The program off is not on the server", "The panel lists it, but it is switched off.")
 	kinds := map[string]string{}
+	about := 0
 	for n := range home.nodes() {
 		if class := attr(n, "class"); strings.Contains(class, " notice") {
 			var b strings.Builder
@@ -1558,12 +1559,18 @@ func TestTheDashboardHasOneWarningForAllProgramsOfASite(t *testing.T) {
 				}
 			}
 			kinds[b.String()] = strings.Fields(class)[1]
+			if strings.HasPrefix(b.String(), "a.example: ") {
+				about++
+			}
 		}
 	}
 	for title, want := range map[string]string{"a.example: 2 programs are broken": "alert-danger", "a.example: 2 programs are not on the server": "alert-danger", "a.example: The program off is not on the server": "alert-warning"} {
 		if kinds[title] != want {
 			t.Errorf("%s: %q, want %s", title, kinds[title], want)
 		}
+	}
+	if about != 4 {
+		t.Errorf("%d warnings about one site", about)
 	}
 	if !strings.Contains(home.body, `href="`+path+`"`) || !strings.Contains(home.body, `href="`+pageOf(site, "c")+`"`) {
 		t.Error("the warnings do not lead to the programs")
