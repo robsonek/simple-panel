@@ -784,8 +784,8 @@ func TestEarlierUnitsAreFound(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := string(earlier(file{path: unitDir + "/sp-" + name, data: now})[0])
-		if strings.Contains(before, "PHP only needs") || strings.Contains(before, "ProtectControlGroups") || strings.Contains(before, "ProtectKernel") {
-			t.Errorf("%s still has the new protections for PHP", name)
+		if strings.Contains(before, "read-only view") || strings.Contains(before, "ProtectControlGroups") || strings.Contains(before, "ProtectKernel") {
+			t.Errorf("%s still has the new protections", name)
 		}
 		for _, added := range []string{"LimitNOFILE", "Each connection", "CapabilityBoundingSet", "None of these", "io.systemd.", "ssh-unix-local", "RestrictNamespaces", "SystemCall", "of the kernel begin", "ReadOnlyPaths", "leaves /run", "Nothing in these", "/etc/simple-panel/tls", "php/sessions", "SIGQUIT", "KillMode=mixed", "=12s", "A restart"} {
 			if strings.Contains(before, added) {
