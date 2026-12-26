@@ -1,0 +1,586 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/status"
+	"github.com/robsonek/simple-panel/internal/store"
+)
+
+// This is what "simple-panel status" says. It is made here, from the same warnings as the dashboard and the overview
+// of a site, so that the command and the pages cannot say different things. It runs in a process of its own with the
+// rights of the panel, so it also works while the web interface does not. It changes nothing.
+
+const (
+	// lookTimeout is for one question of the command to the agent. Unlike a page, it can wait.
+	lookTimeout = 8 * time.Second
+
+	// How many questions it asks at once: about the server, about one site for root, and about one for its user, who
+	// can have it run all the time. The agent answers at most 64 at once, those of the pages included.
+	lookAtServer = 16
+	lookAtSite   = 4
+	lookByOwner  = 2
+)
+
+// askedForStatus returns a server that has all that the warnings need, and no pages.
+func askedForStatus(d Deps, atOnce int) *server {
+	s := &server{Deps: d, agentTimeout: lookTimeout, agentRoom: make(chan struct{}, atOnce), now: time.Now}
+	if d.Now != nil {
+		s.now = d.Now
+	}
+	return s
+}
+
+// ServerReport says how the server and all sites are, for root. Of d, only the store, the agent and the log are
+// needed. A store that cannot be read is an error, and an agent that does not answer is not.
+func ServerReport(ctx context.Context, d Deps) (status.Report, error) {
+	s := askedForStatus(d, lookAtServer)
+	h, err := s.health(ctx)
+	if err != nil {
+		return status.Report{}, err
+	}
+	jobs, err := s.Store.AllCronJobs(ctx)
+	if err != nil {
+		return status.Report{}, err
+	}
+	r := status.Report{About: status.AboutServer, Time: s.now().UTC().Truncate(time.Second), Server: &status.Server{Panel: d.Version, Web: status.NotSure, Agent: s.agentState(ctx, h)}}
+
+	var all sync.WaitGroup
+	var versions *api.ServerVersions
+	var usage *api.SiteUsages
+	var versionsErr, usageErr error
+	domains := []ident.Domain{}
+	facts := make([]siteFacts, len(h.Sites))
+	for i, site := range h.Sites {
+		facts[i] = siteFacts{site: site, jobs: jobs[site.ID]}
+		domains = append(domains, site.Spec.Domain)
+		if len(facts[i].jobs.Jobs) > 0 {
+			all.Go(func() { facts[i].askCron(ctx, s) })
+		} else {
+			facts[i].cron = &api.CronStatus{}
+		}
+	}
+	ask(ctx, s, &all, api.OpServerVersions, struct{}{}, &versions, &versionsErr)
+	ask(ctx, s, &all, api.OpSiteUsage, api.SiteUsageQuery{Sites: domains}, &usage, &usageErr)
+	all.Wait()
+	if versionsErr != nil {
+		h.cannotCheck("which versions are installed", agentProblem(versionsErr))
+	} else {
+		r.Server.Versions = versions.Versions
+	}
+	if usageErr != nil {
+		h.cannotCheck("how much memory the sites use", agentProblem(usageErr))
+	}
+	for i := range facts {
+		f := &facts[i]
+		name := f.site.Spec.Domain.String()
+		if f.usage = usageOf(usage, f.site.Spec.Domain); usageErr == nil && f.usage == nil {
+			h.cannotCheckAt(name, "how much memory "+name+" uses", inAgentLog)
+		}
+		if f.cron == nil {
+			h.cannotCheckAt(name, "how the cron jobs of "+name+" ran", agentProblem(f.cronErr))
+		}
+		if h.Backups != nil {
+			f.backups = backupsIn(h.Backups.Places, f.site.Spec.Domain)
+		}
+		r.Sites = append(r.Sites, f.describe(h))
+	}
+	h.Unchecked = append(h.Unchecked, h.NotKnown...) // as on the dashboard
+	h.fillServer(r.Server)
+	h.addTo(&r)
+	r.Finish()
+	return r, nil
+}
+
+// agentState says whether the agent runs, from what it has answered.
+func (s *server) agentState(ctx context.Context, h *health) string {
+	switch {
+	case h.Server != nil || h.Services != nil || h.Check != nil:
+		return status.Running
+	case s.Agent.Ping(ctx) != nil:
+		return status.Stopped
+	}
+	return status.NotSure
+}
+
+// addTo adds the warnings and what is not known, and those about SSH, which are on every page.
+func (h *health) addTo(r *status.Report) {
+	warnings := h.Warnings
+	if h.Server != nil && r.About == status.AboutServer {
+		ssh := h.Server.SSH
+		if ssh.Broken {
+			title, text, _ := strings.Cut(sshBroken, ": ")
+			warnings = append([]warning{{Key: "ssh-config", Kind: "warning", Title: title, Text: capital(text)}}, warnings...)
+		} else {
+			warnings = append(sshWarnings(ssh), warnings...)
+			if ssh.Unclear && len(ssh.Exceptions) == 0 {
+				h.cannotCheck("who can log in over SSH", inAgentLog)
+			}
+		}
+		slices.SortStableFunc(warnings, func(x, y warning) int { return severity(x) - severity(y) })
+	}
+	for _, w := range warnings {
+		r.Problems = append(r.Problems, status.Problem{Key: w.Key, Level: w.Kind, Site: w.Site, Names: w.Names, Title: w.Title, Text: w.Text, Command: w.Command})
+	}
+	for _, unknown := range h.Unchecked {
+		for i, what := range unknown.What {
+			reason := strings.ReplaceAll(unknown.Reason, "Load this page again", "Try it again")
+			r.Unknown = append(r.Unknown, status.Missing{Site: unknown.Sites[i], What: what, Reason: reason})
+		}
+	}
+}
+
+func known(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return new(t.UTC().Truncate(time.Second))
+}
+
+// atLeastZero returns a number that is not known if it is below 0.
+func atLeastZero(n int64) *int64 {
+	if n < 0 {
+		return nil
+	}
+	return &n
+}
+
+func (h *health) fillServer(to *status.Server) {
+	if s := h.Server; s != nil {
+		to.Started, to.CPUs, to.RebootNeeded = known(s.Started), &s.CPUs, new(s.Reboot != nil)
+		if s.Load[0] >= 0 {
+			to.Load = s.Load[:]
+		}
+		if s.MemoryMB > 0 {
+			to.MemoryBytes, to.MemoryFree = new(int64(s.MemoryMB)<<20), new(int64(s.FreeMB)<<20)
+		}
+		for _, d := range s.Disks {
+			to.Disks = append(to.Disks, status.Disk{Path: d.Path, UsedBytes: d.Used, TotalBytes: d.Total, Percent: d.Percent})
+		}
+	}
+	if h.Services != nil {
+		to.Services = []status.Service{}
+		for _, one := range h.Services.Services {
+			if one.Site == nil {
+				to.Services = append(to.Services, status.Service{Name: one.Name, State: one.State})
+			}
+		}
+	}
+	if u := h.Updates; u != nil {
+		to.Updates = &status.Updates{Looked: known(u.Tried)}
+		if u.Unknown == "" && !u.Unmet && !u.Tried.IsZero() {
+			security := 0
+			for _, one := range u.Pending {
+				if one.Source == api.SourceSecurity {
+					security++
+				}
+			}
+			to.Updates.Pending, to.Updates.Security = new(len(u.Pending)), &security
+		}
+	}
+	if b := h.Backups; b != nil {
+		to.Backups = &status.Backups{Next: known(b.Next), Places: []status.Place{}}
+		for _, p := range b.Places {
+			to.Backups.Places = append(to.Backups.Places, status.Place{Name: p.Name, LastSuccess: known(p.LastSuccess), Failed: p.Error != ""})
+		}
+	}
+	for _, a := range h.Advice {
+		if a.Key != clockAdvice { // which is a warning
+			to.Recommendations = append(to.Recommendations, status.Problem{Key: a.Key, Title: a.Title, Text: a.Why, Command: a.Command})
+		}
+	}
+}
+
+func usageOf(all *api.SiteUsages, domain ident.Domain) *api.SiteUsage {
+	if all == nil {
+		return nil
+	}
+	if i := slices.IndexFunc(all.Sites, func(one api.SiteUsage) bool { return one.Domain == domain }); i >= 0 {
+		return &all.Sites[i]
+	}
+	return nil
+}
+
+// backupsIn returns how the backups of a site go in each place, whether it was asked for alone or not.
+func backupsIn(places []api.BackupPlace, domain ident.Domain) []status.Place {
+	all := []status.Place{}
+	for _, p := range places {
+		place, of := status.Place{Name: p.Name}, p.Site
+		if i := slices.IndexFunc(p.Sites, func(one api.BackupSite) bool { return one.Domain == domain }); of == nil && i >= 0 {
+			of = &p.Sites[i]
+		}
+		if of != nil && of.Domain == domain {
+			place.LastSuccess, place.Failed = known(of.LastSuccess), of.Error != ""
+		}
+		all = append(all, place)
+	}
+	return all
+}
+
+// siteFacts is what is known about a site besides the warnings.
+type siteFacts struct {
+	site    store.Site
+	jobs    store.CronList
+	cron    *api.CronStatus // nil if it is not known
+	cronErr error
+	usage   *api.SiteUsage
+	backups []status.Place
+}
+
+func (f *siteFacts) askCron(ctx context.Context, s *server) {
+	state, err := callAgent[api.CronStatus](ctx, s, api.OpCronStatus, api.SiteRef{Domain: f.site.Spec.Domain})
+	if f.cronErr = err; err == nil {
+		f.cron = &state
+	}
+}
+
+// describe says how the site is. h has asked about it.
+func (f *siteFacts) describe(h *health) status.Site {
+	spec := f.site.Spec
+	site := status.Site{Domain: spec.Domain.String(), Kind: string(spec.Kind), State: string(f.site.Status()), Backups: f.backups, CronJobs: f.cronJobs()}
+	if php := spec.PHP; php != nil {
+		site.PHP = &status.PHP{Version: php.Version.String(), MemoryMB: php.MemoryMB, UploadMB: php.UploadMB, MaxSeconds: php.MaxExecSec, MaxInputVars: php.MaxInputVars, MaxRequests: php.MaxChildren}
+		if h.Services != nil {
+			for _, one := range h.Services.Services {
+				if one.Site != nil && *one.Site == spec.Domain {
+					site.PHP.State = new(one.State)
+				}
+			}
+		}
+	}
+	if u := f.usage; u != nil {
+		site.MemoryBytes, site.MemoryLimitBytes, site.Tasks, site.TasksLimit = atLeastZero(u.MemoryBytes), atLeastZero(u.MemoryMost), atLeastZero(u.Tasks), atLeastZero(u.TasksMost)
+	}
+	if h.Certificates != nil {
+		for _, cert := range h.Certificates.Certificates {
+			if cert.Site != nil && *cert.Site == spec.Domain {
+				site.Certificate = &status.Certificate{Ends: known(cert.NotAfter), Trusted: !cert.NotAfter.IsZero() && !cert.SelfSigned}
+			}
+		}
+	}
+	site.Programs, site.Redis = h.programsIn(f.site), h.redisIn(f.site)
+	return site
+}
+
+// programsIn returns the programs that the server has for a site, or nil if that is not known.
+func (h *health) programsIn(site store.Site) []status.Program {
+	for _, all := range h.Programs {
+		if all.site.ID != site.ID {
+			continue
+		}
+		if all.silent != nil {
+			return nil
+		}
+		programs := []status.Program{}
+		for _, one := range all.server {
+			program := status.Program{Name: one.Name.String(), State: one.State, Since: known(one.Since), Crashes: one.Crashes}
+			if one.MemoryBytes > 0 {
+				program.MemoryBytes = &one.MemoryBytes
+			}
+			programs = append(programs, program)
+		}
+		return programs
+	}
+	// The panel lists none, so nobody has asked how they are.
+	if h.Check == nil || site.Status() == store.SiteWorking {
+		return nil
+	}
+	programs := []status.Program{}
+	for _, checked := range h.Check.Sites {
+		if checked.Domain != site.Spec.Domain {
+			continue
+		}
+		if checked.ProgramsUnknown {
+			return nil
+		}
+		for _, name := range checked.Programs {
+			programs = append(programs, status.Program{Name: name.String(), State: status.NotSure})
+		}
+	}
+	return programs
+}
+
+// redisIn is programsIn for Redis.
+func (h *health) redisIn(site store.Site) []status.Redis {
+	instances := []status.Redis{}
+	for _, all := range h.Redis {
+		if all.Site.ID != site.ID {
+			continue
+		}
+		if all.Unknown != "" {
+			return nil
+		}
+		for _, one := range all.Instances {
+			redis := status.Redis{Name: one.Name.String(), State: one.State, Refusing: one.Refusing}
+			if answers(one) {
+				redis.UsedBytes = &one.UsedBytes
+				if one.LimitBytes > 0 {
+					redis.LimitBytes = &one.LimitBytes
+				}
+			}
+			instances = append(instances, redis)
+		}
+	}
+	if site.Status() == store.SiteWorking && len(instances) == 0 {
+		return nil
+	}
+	return instances
+}
+
+// cronResults are the values of status.CronJob.Result by the colour that the tab Cron gives to a run.
+var cronResults = map[string]string{"status-green": status.CronSucceeded, "status-red": status.CronFailed, "status-blue": status.CronRunning,
+	"status-orange": status.CronNoResult, "status-secondary": status.CronNever}
+
+// cronJobs returns the jobs that the panel lists, with what the server knows about them, or nil without an answer.
+func (f *siteFacts) cronJobs() []status.CronJob {
+	if f.cron == nil {
+		return nil
+	}
+	jobs := []status.CronJob{}
+	for _, wanted := range f.jobs.Jobs {
+		job := status.CronJob{ID: wanted.ID, Schedule: wanted.Schedule.String(), Enabled: wanted.Enabled, Result: status.CronNever}
+		if state := f.cronJob(wanted.ID); state != nil {
+			job.Result, job.Next = cronResults[describeRun(*state, wanted.Command, time.UTC).Outcome.Class], known(state.Next)
+			if last := state.Last; last != nil {
+				job.Started, job.Ended = known(last.Start), known(last.End)
+				if !last.End.IsZero() && last.Error == "" && last.Signal == 0 {
+					job.ExitCode = &last.ExitCode
+				}
+			}
+		}
+		jobs = append(jobs, job)
+	}
+	return jobs
+}
+
+func (f *siteFacts) cronJob(id int64) *api.CronJobStatus {
+	if i := slices.IndexFunc(f.cron.Jobs, func(one api.CronJobStatus) bool { return one.ID == id }); i >= 0 {
+		return &f.cron.Jobs[i]
+	}
+	return nil
+}
+
+// ErrNotListed means that the panel has no such site.
+var ErrNotListed = errors.New("the panel does not list this site. If it has just come to the server, for example from a backup, the panel takes it over once somebody opens the page Sites")
+
+// SiteReport says how one site is: what the dashboard warns about, what the overview of the site does, and how its cron
+// jobs and backups went. If owner is set, the user of the site reads it, who must not learn anything about the server or
+// other sites from it.
+func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (status.Report, error) {
+	atOnce := lookAtSite
+	if owner {
+		atOnce = lookByOwner
+	}
+	s := askedForStatus(d, atOnce)
+	site, err := s.siteNamed(ctx, domain)
+	if err != nil {
+		return status.Report{}, err
+	}
+	if site == nil {
+		return status.Report{}, ErrNotListed
+	}
+	r := status.Report{About: domain.String(), Time: s.now().UTC().Truncate(time.Second)}
+	h, f, err := s.healthOf(ctx, *site)
+	if err != nil {
+		return status.Report{}, err
+	}
+	s.aboutState(ctx, h, *site, &f)
+	s.aboutCronJobs(h, &f.siteFacts)
+	h.aboutSiteBackups(*site)
+	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
+
+	described := f.describe(h)
+	if described.Differences = f.differences; owner {
+		described.Differences = f.own
+	}
+	if f.size > 0 {
+		described.BackupBytes = &f.size
+	}
+	r.Sites = []status.Site{described}
+	h.addTo(&r)
+	if owner {
+		withholdFrom(&r)
+	}
+	r.Finish()
+	return r, nil
+}
+
+// oneSite is what only the report about a single site has.
+type oneSite struct {
+	siteFacts
+	state       api.SiteState
+	stateErr    error
+	differences []string // nil if they are not known
+	own         []string // those of them that the user of the site gets to read
+	size        int64    // of the site in its last backup, or 0
+}
+
+// healthOf is health for one site alone: it only knows that one, and warns of nothing else.
+func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSite, error) {
+	domain, name := site.Spec.Domain, site.Spec.Domain.String()
+	h, f := &health{Sites: []store.Site{site}}, oneSite{siteFacts: siteFacts{site: site}}
+	var err error
+	if f.jobs, err = s.Store.CronJobs(ctx, site.ID); err != nil {
+		return nil, f, err
+	}
+	redis, err := s.Store.Redis(ctx, site.ID)
+	if err != nil {
+		return nil, f, err
+	}
+	programs, err := s.Store.Programs(ctx, site.ID)
+	if err != nil {
+		return nil, f, err
+	}
+	var all sync.WaitGroup
+	var usage *api.SiteUsages
+	problems := make([]error, 5)
+	ask(ctx, s, &all, api.OpServiceList, struct{}{}, &h.Services, &problems[0])
+	ask(ctx, s, &all, api.OpBackupList, api.BackupQuery{Site: &domain}, &h.Backups, &problems[1])
+	ask(ctx, s, &all, api.OpTLSList, struct{}{}, &h.Certificates, &problems[2])
+	ask(ctx, s, &all, api.OpSiteCheck, struct{}{}, &h.Check, &problems[3])
+	ask(ctx, s, &all, api.OpSiteUsage, api.SiteUsageQuery{Sites: []ident.Domain{domain}}, &usage, &problems[4])
+	questions := []siteQuestion{
+		{ask: func(ctx context.Context) { f.askCron(ctx, s) }, late: func(err error) { f.cronErr = err }},
+		{ask: func(ctx context.Context) {
+			f.state, f.stateErr = callAgent[api.SiteState](ctx, s, api.OpSiteStatus, api.SiteRef{Domain: domain})
+		}, late: func(err error) { f.stateErr = err }},
+	}
+	questions = append(questions, s.askRedis(h, map[int64]store.RedisList{site.ID: redis})...)
+	questions = append(questions, s.askPrograms(h, map[int64]store.ProgramList{site.ID: programs})...) // also if the panel lists none
+	s.askAboutSites(ctx, &all, questions)
+	all.Wait()
+	for i, what := range []string{"whether PHP runs", "the backups", "the certificate", "the site", "how much memory the site uses"} {
+		if problems[i] != nil {
+			h.cannotCheckAt(name, what, agentProblem(problems[i]))
+		}
+	}
+	h.onlyAbout(domain)
+	if f.usage = usageOf(usage, domain); f.usage == nil && problems[4] == nil {
+		h.cannotCheckAt(name, "how much memory the site uses", inAgentLog)
+	}
+	if f.cron == nil {
+		h.cannotCheckAt(name, "how the cron jobs ran", noAnswer(f.cronErr))
+	}
+	if h.Backups != nil {
+		f.backups = backupsIn(h.Backups.Places, domain)
+		if len(h.Backups.Snapshots) > 0 {
+			f.size = h.Backups.Snapshots[0].Size
+		}
+	}
+	h.aboutServices(s.now())
+	h.aboutCertificates(s.now())
+	h.aboutSites(s.now())
+	h.aboutRedis()
+	h.aboutPrograms()
+	return h, f, nil
+}
+
+// onlyAbout takes out what the agent has told about the server and about other sites.
+func (h *health) onlyAbout(domain ident.Domain) {
+	other := func(site *ident.Domain) bool { return site == nil || *site != domain }
+	if h.Services != nil {
+		h.Services.Services = slices.DeleteFunc(h.Services.Services, func(one api.ServiceState) bool { return other(one.Site) })
+	}
+	if h.Certificates != nil {
+		h.Certificates.Certificates = slices.DeleteFunc(h.Certificates.Certificates, func(one api.UsedCertificate) bool { return other(one.Site) })
+	}
+	if h.Check != nil {
+		h.Check.Sites = slices.DeleteFunc(h.Check.Sites, func(one api.CheckedSite) bool { return one.Domain != domain })
+	}
+}
+
+// aboutState adds what the overview of a site says about it. Its Redis and its programs are among the other warnings.
+func (s *server) aboutState(ctx context.Context, h *health, site store.Site, f *oneSite) {
+	name := site.Spec.Domain.String()
+	if f.stateErr != nil {
+		h.cannotCheckAt(name, "how the server differs from the panel", noAnswer(f.stateErr))
+		return
+	}
+	said := slices.ContainsFunc(h.Warnings, func(w warning) bool { return strings.HasPrefix(w.Key, "site-") })
+	view := s.describeState(ctx, site, f.state, nil)
+	if !f.state.Busy && f.state.Attention == "" && f.state.Exists {
+		f.differences, f.own = append([]string{}, f.state.Drift...), []string{}
+		for _, text := range f.state.Drift {
+			if !slices.Contains(f.state.OfServer, text) {
+				f.own = append(f.own, text)
+			}
+		}
+	}
+	switch orange := view.Class == "status-orange" || view.Class == "status-red"; {
+	case len(view.Drift) > 0 && len(f.own) > 0:
+		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: name + " is not as the panel has left it", Text: "The differences are listed below. To apply its settings again on its page puts that right."})
+	case len(view.Drift) > 0:
+		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: "The server is not as the panel has left it", Text: aboutServer})
+	case orange && view.Label == "Changed":
+		h.warn(warning{Key: "site-differs", Site: name, Kind: "warning", Title: name + " has other settings on the server than in the panel", Text: view.Text})
+	case orange && !said && site.Status() != store.SiteWorking:
+		h.warn(warning{Key: "site-attention", Site: name, Kind: "warning", Title: name + " needs attention", Text: view.Text})
+	}
+	for _, text := range f.state.Warnings {
+		h.warn(warning{Key: "site-attention", Site: name, Kind: "warning", Title: "Something about " + name + " needs attention", Text: text})
+	}
+}
+
+// aboutServer is for what is about the server and not about a site alone.
+const aboutServer = "This is about something that protects the sites from each other. The overview of the site in the panel says what it is."
+
+// aboutCronJobs warns of what is red on the tab Cron.
+func (s *server) aboutCronJobs(h *health, f *siteFacts) {
+	if f.cron == nil {
+		return
+	}
+	name := f.site.Spec.Domain.String()
+	if f.cron.Problem != "" && len(f.jobs.Jobs) > 0 && f.site.Spec.Enabled {
+		h.warn(warning{Key: "cron-stopped", Site: name, Kind: "danger", Title: "No cron job of " + name + " starts at its time", Text: sentenceEnd(f.cron.Problem)})
+	}
+	for _, job := range f.cronJobs() {
+		wanted, state := f.jobs.Jobs[slices.IndexFunc(f.jobs.Jobs, func(one api.CronJob) bool { return one.ID == job.ID })], f.cronJob(job.ID)
+		if state == nil || !wanted.Enabled {
+			continue
+		}
+		title := func(what string) string { return "The cron job " + job.Schedule + " of " + name + " " + what }
+		number := []string{strconv.FormatInt(job.ID, 10)}
+		if state.Problem != "" {
+			h.warn(warning{Key: "cron-stopped", Site: name, Names: number, Kind: "danger", Title: title("has a problem"), Text: sentenceEnd(state.Problem)})
+		}
+		if job.Result == status.CronFailed {
+			run := describeRun(*state, wanted.Command, time.UTC)
+			h.warn(warning{Key: "cron-failed", Site: name, Names: number, Kind: "danger", Title: title("has failed"),
+				Text: strings.TrimSpace("The last run: " + run.Outcome.Label + ". Its output is on the tab Cron of the site. " + run.Note)})
+		}
+	}
+}
+
+func (h *health) aboutSiteBackups(site store.Site) {
+	if h.Backups == nil {
+		return
+	}
+	name := site.Spec.Domain.String()
+	for _, p := range h.Backups.Places {
+		if p.Site != nil && p.Site.Error != "" {
+			h.warn(warning{Key: "backup-failed", Site: name, Names: []string{p.Name}, Kind: "danger", Title: "Backups: " + placeNames[p.Name] + ": the last one of " + name + " did not succeed", Text: sentenceEnd(p.Site.Error)})
+		}
+	}
+}
+
+// saidByServer are the problems whose text comes from the agent as it is. It can name files of nginx that belong to
+// another site, or where the backups go.
+var saidByServer = []string{"site-attention", "site-unfinished", "site-unknown", "service-old-program", "backup-failed", "cron-stopped"}
+
+// withholdFrom takes out of a report what the user of the site must not learn, and commands of root.
+func withholdFrom(r *status.Report) {
+	for i := range r.Problems {
+		p := &r.Problems[i]
+		if p.Command = ""; slices.Contains(saidByServer, p.Key) {
+			p.Text = "The administrator of the server sees more about it in the panel."
+		}
+	}
+}

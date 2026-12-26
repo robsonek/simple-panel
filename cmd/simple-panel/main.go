@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/redis"
 )
 
@@ -14,6 +15,7 @@ import (
 var version = "dev"
 
 const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--admin-key KEY] [--admin-user NAME] [--non-interactive]
+       simple-panel status [DOMAIN] [--json]
        simple-panel domain NAME
        simple-panel email ADDRESS
        simple-panel ssh confirm
@@ -64,6 +66,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return agent(context.Background(), args[1:], stderr)
 	case "setup":
 		return setupServer(context.Background(), args[1:], stdout, stderr)
+	case "status":
+		return statusCommand(context.Background(), args[1:], stdout, stderr)
 	case "domain":
 		return domainCommand(context.Background(), args[1:], stdout, stderr)
 	case "email":
@@ -88,6 +92,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return backupCommand(context.Background(), args[1:], stdout, stderr)
 	case "panel-copy": // internal, started by a backup
 		return panelCopy(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
+	case api.PanelStatus: // internal, started by "status" and by the socket of a site
+		return panelStatus(context.Background(), min(os.Getuid(), os.Geteuid()), args[1:], stdout, stderr)
 	case "run-updates": // internal, started by the agent
 		return runUpdates(context.Background(), args[1:], stdout, stderr)
 	case "hook": // internal, started by apt and certbot

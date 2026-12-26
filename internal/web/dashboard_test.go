@@ -51,7 +51,7 @@ func newServerPanel(t *testing.T) *serverPanel {
 	p.backups = api.BackupList{Ready: true, RetentionDays: 14, Hours: 24, Next: hour(10), Places: []api.BackupPlace{
 		{Name: api.BackupLocal, LastRun: hour(-8), LastSuccess: hour(-8)}, {Name: api.BackupRemote, LastRun: hour(-8), LastSuccess: hour(-8)}}}
 	p.certs = api.TLSList{Certificates: []api.UsedCertificate{{NotAfter: hour(24 * 60)}}}
-	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+	p.setAgent(func(op string, req json.RawMessage, _ rpc.Progress) (any, error) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if p.silent[op] {
@@ -85,6 +85,10 @@ func newServerPanel(t *testing.T) *serverPanel {
 			return p.firewall, nil
 		case api.OpNginxCheck:
 			return p.nginx, nil
+		case api.OpServerVersions:
+			return api.ServerVersions{Versions: map[string]string{"debian": "13.2", "nginx": "1.28.0"}}, nil
+		case api.OpSiteUsage:
+			return usageFor(req)
 		case api.OpPHPList:
 			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
 		}
@@ -107,6 +111,7 @@ func TestTheDashboardIsTheFirstPage(t *testing.T) {
 	p := newServerPanel(t)
 	p.activeSite("a.example")
 	page := p.get("/")
+	p.wantSameReport(page)
 	wantText(t, "dashboard", page, "Dashboard", "Everything that the panel checks is in order", "1 site", "3.9 GB", "41%")
 	if strings.Contains(page.body, "alert-warning") || strings.Contains(page.body, "Needs attention") {
 		t.Errorf("a warning although all is well: %s", page.text())
@@ -250,6 +255,7 @@ func TestTheDashboardWarns(t *testing.T) {
 			tt.change(p, site)
 			page := p.get("/")
 			wantText(t, tt.name, page, tt.want...)
+			p.wantSameReport(page)
 			if strings.Contains(page.text(), "is in order") {
 				t.Errorf("all is well, too: %s", page.text())
 			}
@@ -347,6 +353,7 @@ func TestTheDashboardLooksAtTheWaysIn(t *testing.T) {
 		change(p)
 		page := p.get("/")
 		wantText(t, want, page, want)
+		p.wantSameReport(page)
 		if strings.Contains(page.text(), "is in order") {
 			t.Errorf("%s: %s", want, page.text())
 		}
@@ -371,6 +378,7 @@ func TestTheDashboardSaysWhatItCannotCheck(t *testing.T) {
 		p.silent[op] = true
 		page := p.get("/")
 		wantText(t, op, page, "could not be checked", want)
+		p.wantSameReport(page)
 		if strings.Contains(page.text(), "is in order") {
 			t.Errorf("%s: %s", op, page.text())
 		}
