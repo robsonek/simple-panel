@@ -93,6 +93,41 @@ func open(path string) (*Store, error) {
 	return &Store{db, path}, nil
 }
 
+// OtherVersionError means that the database is that of another version of the program.
+type OtherVersionError struct{ Has, Knows int }
+
+func (e *OtherVersionError) Error() string {
+	return fmt.Sprintf("the database has version %d, and this program knows %d", e.Has, e.Knows)
+}
+
+// Look opens the database at path only to read it: it creates and changes nothing, and holds no lock that could keep the
+// panel from starting or from storing something. So it refuses a database of another version, with an *OtherVersionError.
+func Look(ctx context.Context, path string) (*Store, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, err
+	}
+	// Not "ro": the first one that opens the database after the panel has ended makes the files next to it anew.
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{"mode": {"rw"}, "_pragma": {"busy_timeout(5000)", "query_only(ON)"}}.Encode()}
+	db, err := sql.Open("sqlite", dsn.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(maxConns)
+	names, err := fs.Glob(migrations, "migrations/*.sql")
+	version := 0
+	if err == nil {
+		err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
+	}
+	if err == nil && version != len(names) {
+		err = &OtherVersionError{version, len(names)}
+	}
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("read database %s: %w", path, err)
+	}
+	return &Store{db, path}, nil
+}
+
 // lockDir waits until no one else, in this process or another, is opening a
 // database in dir. While SQLite turns a new database to WAL mode, a second
 // connection fails with SQLITE_BUSY no matter what busy_timeout says.
