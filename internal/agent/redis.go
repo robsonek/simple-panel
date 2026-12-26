@@ -750,10 +750,11 @@ func (a *Agent) settleRedis(ctx, own context.Context, spec api.SiteSpec, uid int
 			return err
 		}
 		state, err := a.unitState(ctx, service)
-		if err != nil || !state.running() {
+		if err != nil || state.stopped() || state.failing() {
 			return err // it reads its files when it starts
 		}
-		if !his && !fresh && (cut || keepsLog(present) != instance.Refuse) {
+		// One that is starting has read its previous files. It answers nobody yet.
+		if state.running() && !his && !fresh && (cut || keepsLog(present) != instance.Refuse) {
 			if err := a.dropOtherWay(ctx, pass.client(a, spec.User, uid, name), spec.User, instance); ctx.Err() != nil {
 				return ctx.Err()
 			} else if err != nil {

@@ -1381,6 +1381,14 @@ func TestAnInstanceThatStartsSlowly(t *testing.T) {
 		if state := s.status(spec); len(state.Drift) > 0 {
 			t.Errorf("drift %q", state.Drift)
 		}
+		s.outdate(redisUnitPath(spec.User.String(), redisNamed(t, "main")))
+		s.reset()
+		if said := apply(); strings.Count(said, says) != 1 {
+			t.Errorf("after a restart, said %q", said)
+		}
+		if did := strings.Join(s.lines(), "\n"); !strings.Contains(did, "restart --no-block "+unit) {
+			t.Errorf("it goes on with the files that it had before: did\n%s", did)
+		}
 		// Whoever changes something else of the site does not wait for that each time.
 		began := time.Now()
 		if s.apply(spec); time.Since(began) > time.Second {
@@ -1479,6 +1487,24 @@ func TestRefreshRestartsRedis(t *testing.T) {
 			t.Errorf("Redis is tested as %v", c.As)
 		}
 	}
+
+	// Each only stops once the one before it has read all of its data.
+	s = server(t)
+	looks := 0
+	s.before = func(line string) {
+		switch {
+		case strings.HasSuffix(line, "try-restart --no-block "+units[0]):
+			s.states[units[0]] = "activating start"
+		case strings.HasSuffix(line, "try-restart --no-block "+units[1]) && s.states[units[0]] != "":
+			t.Error("the second one is restarted while the first one is not ready")
+		case strings.HasSuffix(line, " "+units[0]) && s.states[units[0]] != "":
+			if looks++; looks == 3 {
+				delete(s.states, units[0])
+			}
+		}
+	}
+	did, _ = s.refresh()
+	wantCalls(t, restarts(did), want)
 
 	s = server(t)
 	s.fail["redis-server --version"] = "cannot open shared object file"
