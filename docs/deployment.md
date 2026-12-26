@@ -58,7 +58,7 @@ What has to survive a deployment, such as the settings and the uploads, is in `s
    DB_PASSWORD="its password"
    ```
 
-   Use MariaDB and not SQLite: a database in the directory of a release stays behind with it.
+   Use MariaDB and not SQLite: a database in the directory of a release stays behind with it. If the site has [Redis](laravel.md#a-cache-a-queue-and-sessions-in-redis), its lines belong into this file as well, and it goes on with every release.
 
 ### If the site is in use already
 
@@ -210,4 +210,5 @@ A deployment that stops before the end has changed nothing for visitors, except 
 - **A warning about `unzip`:** it does no harm.
 - **Only `site:reload` has failed:** the new release is there already. The message says why, and `vendor/bin/dep site:reload` tries it again.
 - **A change in `shared/.env` has no effect:** the deployment keeps a copy of the settings in the release. Run `php current/artisan config:cache`.
+- **An error that names Redis since you have added it:** the lines from the tab **Redis** belong into `shared/.env`, and the one for `config/database.php` into the project, which you then deploy.
 - **Visitors get an error since the deployment:** go back with `vendor/bin/dep rollback`, and look at the tab **Logs**.

@@ -13,7 +13,7 @@ A backup is made for each site by itself, so you can restore one site without to
 
 - all files in `/var/www/DOMAIN`, including hidden ones and links;
 - each database of the site with its tables, views, triggers, routines and events, as it was at one moment;
-- the settings of the site: domain, aliases, whether visitors are sent to the main domain, PHP version and limits, the target of a proxy and whether its certificate is checked, redirects, passwords for visitors (as hashes), blocked addresses, whether only Cloudflare may connect, HTTP/3, the names of the extensions that were added to its PHP version, cron jobs and SSH keys;
+- the settings of the site: domain, aliases, whether visitors are sent to the main domain, PHP version and limits, the target of a proxy and whether its certificate is checked, redirects, passwords for visitors (as hashes), blocked addresses, whether only Cloudflare may connect, HTTP/3, the names of the extensions that were added to its PHP version, the settings of its Redis, cron jobs and SSH keys;
 - the certificate that you have uploaded or that Let's Encrypt has issued, with its key;
 - the hashes of the database passwords, so that the password in the configuration of your application still works after a restore.
 
@@ -22,6 +22,7 @@ With every backup of everything, the panel saves itself as well: its database, `
 ## What is not in a backup
 
 - The directory `.sp` in a site, which belongs to the panel: PHP sessions, unfinished uploads and the output of cron jobs. After a restore, visitors have to log in again.
+- The data in the [Redis](redis.md#backups-and-restores) of a site: its cache, and jobs and sessions if it has them there.
 - Logs.
 - Accounts of the panel and rules of the firewall are not restored. On a new server, you create your account and open your ports again.
 - SSH keys that you have written into the file of a site by hand and that the panel cannot store, for example with options such as `from=`. The SSH tab of the site shows them.
@@ -165,9 +166,9 @@ When files are restored from the remote place, the whole backup of the site is f
 
 The tab also shows how the last restore of the site went. That matters if the panel or its agent is restarted meanwhile: a restore that has begun goes on by itself, although its job has ended. One that was still waiting for a backup of the site to end does not begin any more, so start it again.
 
-If you restore the databases, all tables in them are those of the backup. A database that was deleted since then comes back, and one that is not in the backup stays as it is.
+If you restore the databases, all tables in them are those of the backup. A database that was deleted since then comes back, and one that is not in the backup stays as it is. If the site has Redis, it is emptied, because jobs and sessions in it would not go together with the other databases.
 
-If you restore only the files, the databases keep their content but get the passwords of that time again, because the configuration in the files has those. Settings, cron jobs and SSH keys stay as they are. What somebody has changed by hand in the files that the panel writes for a site, such as its virtual host, stays as well if you restore only the files or only the databases. So does a deleted table of the cron jobs, while other files that are gone are written again. A restore of both writes all of these files again, as if you applied the site.
+If you restore only the files, the databases keep their content but get the passwords of that time again, because the configuration in the files has those. Settings, cron jobs, SSH keys and Redis with its data stay as they are. What somebody has changed by hand in the files that the panel writes for a site, such as its virtual host, stays as well if you restore only the files or only the databases. So does a deleted table of the cron jobs, while other files that are gone are written again. A restore of both writes all of these files again, as if you applied the site.
 
 The same on the server:
 
@@ -191,11 +192,12 @@ In the panel, open **Backups**. The list **Not on this server** has all such sit
 
 All of the site comes back as it was in that backup: files, databases with their passwords, settings, certificates, cron jobs and SSH keys. Think of what that means before you confirm it:
 
+- Its Redis comes back empty, if it had any.
 - Its programs and enabled cron jobs run again, for example to send mail.
 - The SSH keys of that time let people in again, also a key that you have deleted since then. Look at the tab **SSH** afterwards.
 - If somebody had broken into the site, take a backup from before that.
 
-If the panel still listed the site with other settings, cron jobs or SSH keys, those of the backup take their place. A site that is on the server is never replaced in this way: if it has come back in the meantime, or if another site has its name or one of its other names by now, the panel says so and changes nothing. As long as the restore waits or runs, no other site can get the name. If a restore fails or is cut off, nothing of the site stays on the server, and you can start it again. If only the panel or its agent is restarted, a restore that has begun goes on by itself, and the site shows up once it is complete.
+If the panel still listed the site with other settings, cron jobs, SSH keys or Redis, those of the backup take their place. A site that is on the server is never replaced in this way: if it has come back in the meantime, or if another site has its name or one of its other names by now, the panel says so and changes nothing. As long as the restore waits or runs, no other site can get the name. If a restore fails or is cut off, nothing of the site stays on the server, and you can start it again. If only the panel or its agent is restarted, a restore that has begun goes on by itself, and the site shows up once it is complete.
 
 The same on the server:
 

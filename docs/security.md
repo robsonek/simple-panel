@@ -25,6 +25,10 @@ The panel is made to be reached from the internet, without a VPN. This page says
 
 A program that builds a sandbox of its own does not work as a site, for example Chrome without `--no-sandbox` or containers without root, and neither do programs of 32 bits. A site cannot choose a port to listen on.
 
+### Its Redis
+
+Only the site itself reaches its [Redis](redis.md), and whoever runs programs in the site: it has no password and listens on no port, and no other site can open its socket or its files. Somebody who has taken over the site can read, change and delete everything in it, including the sessions of visitors. He can also keep it busy, and lift the limit of its memory: then only the limit for the whole site holds, which is 75 % of the memory of the server for its PHP, cron jobs and Redis together. It runs as the user of the site in a sandbox that is stricter than that of PHP and has no network, so he gets no further with it than with the site.
+
 ## What remains
 
 Somebody who takes over the web process of the panel cannot become root, but can change and delete sites. He can also bring back a site that was deleted, as long as there is a backup of it, and then read its files and databases. If nobody may get at those any more, [remove its backups](backups.md#removing-backups-by-hand) on the server and in the remote place. He cannot delete a backup, but the backups of a site that was deleted expire after two weeks, unless you have chosen another time. Only a remote place that refuses deletions helps against somebody who is root, see [If somebody takes the server over](backups.md#if-somebody-takes-the-server-over).
@@ -38,6 +42,8 @@ The project is young. Many reviews and tests on real Debian machines have gone i
 3. Restore the files and databases from a backup of before the break-in, see [One site is broken](recovery.md#one-site-is-broken).
 4. Give each database a [new password](databases.md#a-lost-password), and change all other passwords that were in the files of the site.
 5. Update the application and its plugins before you turn the site on again. Otherwise it happens again.
+
+If the site has Redis, restore the databases and not only the files: that empties it. Sessions of the time before the break-in end with that.
 
 Other sites cannot be read from there. But if one of them has the same hole or the same passwords, look at it as well.
 

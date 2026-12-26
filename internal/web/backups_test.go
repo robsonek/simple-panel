@@ -341,8 +341,10 @@ func TestRestoreABackup(t *testing.T) {
 			points++
 		}
 	}
-	if words := len(strings.Fields(restoreQuestion(site, api.BackupRestore{Files: true, Databases: true}, describeBackup(p.list.Snapshots[0])))); points != 4 || words > 135 {
-		t.Errorf("nobody reads %d points with %d words", points, words)
+	for most, redis := range map[int]hasRedis{135: {}, 150: {Names: ident.RedisNames()}} {
+		if words := len(strings.Fields(restoreQuestion(site, api.BackupRestore{Files: true, Databases: true}, describeBackup(p.list.Snapshots[0]), redis))); points != 4 || words > most {
+			t.Errorf("nobody reads %d points with %d words", points, words)
+		}
 	}
 	if err := p.Auth.Reauth(t.Context(), p.session(), unused); err != nil {
 		t.Errorf("the code is used up: %v", err)

@@ -107,6 +107,11 @@ type ServerSettings struct {
 	// Database is nil if nothing is known about it, and DatabaseUnknown then says why, in sentences.
 	Database        *DatabaseMemory
 	DatabaseUnknown string
+
+	// Redis: a site has an instance of it, or that is not known. Overcommit then is vm.overcommit_memory
+	// of the kernel, or below 0 if one of the two is not known.
+	Redis      bool
+	Overcommit int
 }
 
 // DatabaseMemory is what MariaDB keeps in the memory, and what of.

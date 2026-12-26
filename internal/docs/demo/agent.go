@@ -123,6 +123,8 @@ func (a *agent) result(op string, req json.RawMessage) (any, error) {
 		return requests(site.Spec, about.Kind)
 	case api.OpSSHKeysStatus:
 		return a.keys(site)
+	case api.OpRedisStatus:
+		return a.redis(site)
 	case api.OpCronStatus:
 		return a.cron(site)
 	case api.OpCronOutput:
@@ -152,7 +154,7 @@ func settings(sites []store.Site) api.ServerSettings {
 	}
 	status := serverStatus()
 	disk := status.Disks[0]
-	return api.ServerSettings{MemoryMB: status.MemoryMB, SwapMB: 2048, FreeMB: int((disk.Total - disk.Used) >> 20), ClockSynced: true, ClockKnown: true, Zone: zone, Database: &memory}
+	return api.ServerSettings{MemoryMB: status.MemoryMB, SwapMB: 2048, FreeMB: int((disk.Total - disk.Used) >> 20), ClockSynced: true, ClockKnown: true, Zone: zone, Database: &memory, Redis: true, Overcommit: 1}
 }
 
 func services(sites []store.Site) api.ServiceList {
@@ -193,7 +195,7 @@ func updates() api.UpdatesList {
 		Refreshed: at(time.December, 21, 6, 12), Tried: at(time.December, 21, 6, 12), Security: true,
 		Sources: []api.UpdateSource{
 			source(api.SourceNginx, "nginx.org"), source(api.SourceSury, "packages.sury.org"),
-			source(api.SourceMariaDB, "dlm.mariadb.com"), source(api.SourcePanel, "robsonek.github.io"),
+			source(api.SourceMariaDB, "dlm.mariadb.com"), source(api.SourceRedis, "packages.redis.io"), source(api.SourcePanel, "robsonek.github.io"),
 		},
 		Last: &api.UpdatesRun{
 			Sources: []string{api.SourceMariaDB}, Began: at(time.December, 15, 7, 35), Ended: at(time.December, 15, 7, 36),
@@ -281,6 +283,22 @@ func (a *agent) keys(site store.Site) (status api.SSHKeysStatus, err error) {
 	list, err := a.db.SSHKeys(context.Background(), site.ID)
 	for _, key := range list.Keys {
 		status.Keys = append(status.Keys, api.PresentKey{ID: key.Key.Fingerprint(), Name: key.Name})
+	}
+	return status, err
+}
+
+// redis says that all instances are there. The cache is full, as a cache is after some weeks.
+func (a *agent) redis(site store.Site) (api.RedisStatus, error) {
+	const megabyte = 1 << 20
+	list, err := a.db.Redis(context.Background(), site.ID)
+	status := api.RedisStatus{Version: "8.12.2"}
+	for _, instance := range list.Instances {
+		one := api.RedisInstanceStatus{RedisInstance: instance, State: api.ServiceRuns, Socket: api.RedisSocket(site.Spec.User, instance.Name),
+			LimitBytes: int64(instance.MemoryMB) * megabyte, UsedBytes: 21_390_000}
+		if !instance.Refuse {
+			one.UsedBytes, one.Evicted = one.LimitBytes*99/100, 18_264
+		}
+		status.Instances = append(status.Instances, one)
 	}
 	return status, err
 }

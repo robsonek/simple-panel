@@ -168,17 +168,28 @@ func TestRunScriptBuildsPackagesForThoseWhoNeedThem(t *testing.T) {
 }
 
 func TestRunScriptBuildsTheReleaseForThoseWhoNeedIt(t *testing.T) {
-	for pattern, want := range map[string]bool{
-		"^TestUpgradeFrom.*$":      true,
-		"TestPackageUpgrade":       false,
-		"TestSmokeIsCleanDebian13": false,
+	for pattern, want := range map[string]string{
+		"^TestUpgradeFrom.*$":      "0.1.3 0.2.0",
+		"TestUpgradeFrom020":       "0.2.0",
+		"TestPackageUpgrade":       "",
+		"TestSmokeIsCleanDebian13": "",
 	} {
 		out, status, calls := runScript(t, "1", pattern, false)
 		if status != 0 {
 			t.Fatalf("%s: status %d, output:\n%s", pattern, status, out)
 		}
-		if got := strings.Contains(calls, "checkout --quiet --detach v0.") && strings.Contains(calls, "/simple-panel_released.deb "); got != want {
-			t.Errorf("%s: the release was built = %v, want %v:\n%s", pattern, got, want, calls)
+		var built []string
+		for _, version := range []string{"0.1.3", "0.2.0"} {
+			made, sent := strings.Contains(calls, "checkout --quiet --detach v"+version+"\n"), strings.Contains(calls, "/simple-panel_released-"+version+".deb ")
+			if made != sent {
+				t.Errorf("%s: %s was built: %t, and sent: %t", pattern, version, made, sent)
+			}
+			if sent {
+				built = append(built, version)
+			}
+		}
+		if got := strings.Join(built, " "); got != want {
+			t.Errorf("%s: built %q, want %q:\n%s", pattern, got, want, calls)
 		}
 	}
 }

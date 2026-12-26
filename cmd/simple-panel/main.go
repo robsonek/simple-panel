@@ -24,7 +24,7 @@ const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--ad
        simple-panel site delete DOMAIN [--yes] [--without-backup]
        simple-panel nginx reload
        simple-panel telemetry [allow | block]
-       simple-panel server clock | swap | mariadb-memory SIZE
+       simple-panel server clock | swap | mariadb-memory SIZE | overcommit
        simple-panel backup setup | forget-remote | retention | limit | unlock | run | list | restore
        simple-panel serve [--listen unix:PATH|HOST:PORT] [--db PATH] [--agent-socket PATH] [--socket-group NAME]
        simple-panel agent [--socket PATH] [--user NAME]

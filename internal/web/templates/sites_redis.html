@@ -1,0 +1,164 @@
+{{define "content" -}}
+{{with .Data -}}
+{{template "site-header" .}}
+{{$site := . -}}
+{{$tab := .Tab -}}
+{{with $tab.Wait}}<div hx-get="{{.}}" hx-trigger="every 2s" hx-swap="none"></div>{{end}}
+{{with $tab.Starts}}<div hx-get="{{.}}" hx-trigger="every 5s" hx-swap="none"></div>{{end}}
+{{with $tab.Locked}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{with $tab.Unknown}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{with $tab.Pending -}}
+<div class="alert alert-info" role="status">The last change of the Redis of this site is being applied. <a href="/jobs/{{.ID}}">Show progress</a></div>
+{{- end}}
+{{if $tab.Reapply -}}
+<div class="alert alert-danger" role="alert">
+  {{with $tab.Failed -}}
+  <p><strong>{{.Title}}: this job {{if eq .Status "interrupted"}}was cut off{{else}}failed{{end}}.</strong> The server may still have other settings than the ones below.</p>
+  {{with .Message}}<p class="message">{{.}}</p>{{end}}
+  {{- else -}}
+  <p>The Redis on the server is not as it is listed here.</p>
+  {{- end}}
+  {{with $tab.Changes}}<p class="mb-1">To apply it again does this:</p>
+  <ul>
+    {{range .}}<li>{{.}}</li>
+    {{end -}}
+  </ul>{{end}}
+  {{with $tab.Accept}}<p><strong>{{.}}</strong></p>{{end}}
+  <form method="post" action="/sites/{{.ID}}/redis/apply">
+    <fieldset{{if $tab.Locked}} disabled{{end}}>
+      <input type="hidden" name="redis_version" value="{{$tab.Version}}">
+      {{with $tab.Accept}}<input type="hidden" name="accept" value="{{.}}">{{end}}
+      <button class="btn">{{if $tab.Accept}}Apply it anyway{{else}}Apply it again{{end}}</button>
+    </fieldset>
+  </form>
+</div>
+{{- end}}
+{{range $tab.Instances -}}
+<section class="card form-card mb-3" aria-labelledby="redis-{{.Name}}">
+  <div class="card-body">
+    <h2 id="redis-{{.Name}}">Redis {{.Name}}</h2>
+    {{template "redis-facts" .}}
+    {{template "redis-removal" (args "site" $site.ID "name" .Name "version" $tab.Version "locked" $tab.Locked)}}
+  </div>
+  <div class="card-body">
+    <h2>Settings<span class="visually-hidden"> of Redis {{.Name}}</span></h2>
+    <form method="post" action="/sites/{{$site.ID}}/redis/{{.Name}}">
+      <fieldset{{if $tab.Locked}} disabled{{end}}>
+        <input type="hidden" name="redis_version" value="{{$tab.Version}}">
+        {{template "redis-fields" .Form}}
+        <div><button class="btn btn-primary">{{if .Form.Accept}}Save anyway{{else}}Save{{end}}<span class="visually-hidden"> the settings of Redis {{.Name}}</span></button></div>
+      </fieldset>
+    </form>
+  </div>
+</section>
+{{end -}}
+{{range $tab.Unlisted -}}
+<section class="card form-card mb-3" aria-labelledby="redis-{{.Name}}">
+  <div class="card-body">
+    <h2 id="redis-{{.Name}}">Redis {{.Name}}, only on the server</h2>
+    <p>{{if .Going}}It was to be removed, but that has not worked, so it goes on running with its data. The next change here tries that again.{{else}}The panel does not know this one, for example because the panel was installed again. It goes on running. Take it over to change it here. It keeps its data.{{end}}</p>
+    {{template "redis-facts" .}}
+    {{template "redis-removal" (args "site" $site.ID "name" .Name "version" $tab.Version "locked" $tab.Locked)}}
+  </div>
+  {{if not .Going -}}
+  <div class="card-body">
+    <h2>Settings<span class="visually-hidden"> of Redis {{.Name}}</span></h2>
+    <form method="post" action="/sites/{{$site.ID}}/redis">
+      <fieldset{{if $tab.Locked}} disabled{{end}}>
+        <input type="hidden" name="redis_version" value="{{$tab.Version}}">
+        <input type="hidden" name="name" value="{{.Name}}">
+        <input type="hidden" name="take_over" value="yes">
+        {{template "redis-fields" .Form}}
+        <div><button class="btn btn-primary">{{if .Form.Accept}}Take over anyway{{else}}Take over{{end}}<span class="visually-hidden"> Redis {{.Name}}</span></button></div>
+      </fieldset>
+    </form>
+  </div>
+  {{- end}}
+</section>
+{{end -}}
+{{with $tab.Ready -}}
+<section class="card form-card mb-3" aria-labelledby="ready-title">
+  <div class="card-body">
+    <h2 id="ready-title">Use it in the site</h2>
+    {{range .Careful}}<div class="alert alert-warning" role="status">{{.}}</div>
+    {{end -}}
+    {{range .Lines -}}
+    <div class="ready-lines">
+      <p>{{.Where}}{{with .File}} <code>{{.}}</code>{{end}}</p>
+      <pre class="commands" id="{{.ID}}">{{.Text}}</pre>
+      <button type="button" class="btn btn-sm" data-copy="{{.ID}}" data-js hidden>Copy{{with .File}}<span class="visually-hidden"> the lines for {{.}}</span>{{end}}</button>
+    </div>
+    {{end -}}
+    {{range .Notes}}<p>{{.}}</p>
+    {{end -}}
+  </div>
+</section>
+{{end -}}
+{{with $tab.Add -}}
+<section class="card form-card" aria-labelledby="add-title">
+  <div class="card-body">
+    <h2 id="add-title">{{if $tab.Second}}Add a second Redis{{else}}Add Redis{{end}}</h2>
+    {{if $tab.Second -}}
+    <p>One Redis cannot do both: a cache may lose what was not used for long, and a queue and sessions must not lose anything. A site that wants both has two.{{if $tab.WordPress}} WordPress needs only one. The second one is for programs of your own.{{end}}</p>
+    {{- else -}}
+    <p>Redis keeps data in the memory of the server, which is faster than files or a database. A site can have its cache, its queue and its sessions there. Only this site reaches it, no other one and nobody from outside.{{if $tab.Fresh}} This server has no Redis yet, so the first one also installs it, from packages.redis.io. That takes a minute or two.{{end}}</p>
+    {{- end}}
+    <form method="post" action="/sites/{{$site.ID}}/redis">
+      <fieldset{{if $tab.Locked}} disabled{{end}}>
+        <input type="hidden" name="redis_version" value="{{$tab.Version}}">
+        <input type="hidden" name="name" value="{{.Name}}">
+        {{template "redis-fields" .}}
+        <div><button class="btn btn-primary">Add</button></div>
+      </fieldset>
+    </form>
+  </div>
+</section>
+{{- end}}
+{{- end}}
+{{- end}}
+
+{{/* How an instance is. Argument: a redisRow. */}}
+{{define "redis-facts" -}}
+{{range .Warnings}}<div class="alert alert-{{.Kind}}" role="{{if eq .Kind "danger"}}alert{{else}}status{{end}}">{{.Title}}. {{.Text}}</div>
+{{end -}}
+{{with .Differs}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{if .Starts}}{{template "alert" (args "kind" "info" "text" (printf "%s This page shows once it is ready." .Problem))}}
+{{else if and .Problem (not .Warnings)}}{{template "alert" (args "kind" "warning" "text" .Problem)}}{{end}}
+<dl class="facts">
+  {{with .State}}<div><dt>State</dt><dd>{{template "status-label" .}}</dd></div>{{end}}
+  {{with .Used}}<div><dt>Memory in use</dt><dd>{{.}}</dd></div>{{end}}
+  {{with .Limit}}<div><dt>Limit</dt><dd>{{.}}, which the site has set itself</dd></div>{{end}}
+  {{if .Evicted}}<div><dt>Removed</dt><dd>{{.Evicted}} {{if eq .Evicted 1}}entry{{else}}entries{{end}} since its last start, because it was full</dd></div>{{end}}
+  <div><dt>Socket</dt><dd class="socket"><code id="socket-{{.Name}}">{{.Socket}}</code> <button type="button" class="btn btn-sm" data-copy="socket-{{.Name}}" data-js hidden>Copy<span class="visually-hidden"> the socket of Redis {{.Name}}</span></button></dd></div>
+</dl>
+{{- end}}
+
+{{/* The fields for an instance. Argument: a redisForm. */}}
+{{define "redis-fields" -}}
+{{template "field" (args "id" (printf "memory-%s" .Name) "name" "memory" "label" "Memory (MB)" "value" .Memory "numeric" true "maxlength" 7 "autocomplete" "off" "error" .Errors.memory "hint" .Hint)}}
+<fieldset class="mb-3 choices"{{if .Errors.full}} aria-describedby="full-{{.Name}}-error"{{end}}>
+  <legend class="form-label">When it is full</legend>
+  <label class="form-check" for="full-{{.Name}}-remove">
+    <input class="form-check-input" type="radio" id="full-{{.Name}}-remove" name="full" value="remove"{{if eq .Full "remove"}} checked{{end}}>
+    <span class="form-check-label">Remove what was used least recently</span>
+    <span class="form-check-description">For a cache. What came within the last minutes can be lost if the server crashes.</span>
+  </label>
+  <label class="form-check" for="full-{{.Name}}-refuse">
+    <input class="form-check-input" type="radio" id="full-{{.Name}}-refuse" name="full" value="refuse"{{if eq .Full "refuse"}} checked{{end}}>
+    <span class="form-check-label">Refuse new data</span>
+    <span class="form-check-description">For a queue and for sessions. It loses nothing that it has, even if the server crashes, but for the last second.</span>
+  </label>
+  {{with .Errors.full}}<p class="field-error" id="full-{{$.Name}}-error">{{.}}</p>{{end}}
+</fieldset>
+{{with .Accept}}{{template "alert" (args "kind" "warning" "text" .)}}<input type="hidden" name="accept" value="{{.}}">{{end}}
+{{- end}}
+
+{{/* The button that removes an instance. Arguments: site, name, version, locked. */}}
+{{define "redis-removal" -}}
+<form class="mt-3" method="post" action="/sites/{{.site}}/redis/{{.name}}/remove">
+  <fieldset{{if .locked}} disabled{{end}}>
+    <input type="hidden" name="redis_version" value="{{.version}}">
+    <button class="btn">Remove<span class="visually-hidden"> Redis {{.name}}</span></button>
+  </fieldset>
+</form>
+{{- end}}

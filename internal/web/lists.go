@@ -10,8 +10,8 @@ import (
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
-// What the cron jobs and the SSH keys of a site have in common: both are lists that
-// are changed apart from the site, see store.Applied.
+// What the cron jobs, the SSH keys and the instances of Redis of a site have in common: all are lists
+// that are changed apart from the site, see store.Applied.
 
 // listLock says why a list of a site, named by what, cannot be changed, or
 // returns "".

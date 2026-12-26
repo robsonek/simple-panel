@@ -70,6 +70,7 @@ var mayReplace = map[string]string{
 	"agent.MakeSwap: writes":          "fstab with one more line, by a command of root",
 	"agent.useSwapFile: writes":       "the file for the swap, by a command of root, which puts back what was there if it fails",
 	"agent.SetDatabaseMemory: writes": "a file of the owner, by a command of root about just that setting; what else is in it stays",
+	"agent.SetOvercommit: writes":     "the same for a setting of the kernel, and the running one in /proc/sys",
 	"agent.sayUpdates: writes":        "a log",
 	"agent.writeDefinitions: writes":  "a copy during a restore",
 	"setup.ensure: writes":            "calls wrote",
