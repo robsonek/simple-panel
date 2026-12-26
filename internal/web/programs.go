@@ -237,6 +237,12 @@ func notRunning(found api.ProgramStatus, site store.Site) bool {
 	return found.Enabled && site.Spec.Enabled && found.State == api.ProgramOff
 }
 
+// isPaused reports whether somebody has asked for a pause of a program with "simple-panel program stop", which is
+// usually the site itself. Then nothing in the panel starts it but a restart.
+func isPaused(found *api.ProgramStatus) bool {
+	return found != nil && (found.State == api.ProgramPaused || found.State == api.ProgramPausing)
+}
+
 // starts reports whether this gives the server a command that does not run there now, or only runs once the
 // site is enabled. Then somebody has to confirm it, also if the panel lists it already: the one that runs can be
 // another one, or none. found is what the server has, or nil.
@@ -276,6 +282,8 @@ func changeOf(wanted api.Program, found *api.ProgramStatus, site store.Site) str
 	then := " and started." // with begins
 	if !site.Spec.Enabled {
 		then = ". It starts once the site is enabled."
+	} else if isPaused(found) {
+		then = ". It starts once its pause has ended, or somebody restarts it."
 	}
 	switch {
 	case found == nil && begins:
@@ -324,6 +332,7 @@ type programFacts struct {
 	Ended   time.Time // when that was
 	Note    string
 	Alarm   bool // the note is about something that needs somebody
+	Warn    bool // the note is about something that is easily forgotten
 	Apart   bool // see api.Program
 
 	Replaces bool // it takes the place of the one on the page
@@ -358,6 +367,13 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool) programFacts {
 	case api.ProgramFinishing:
 		label("Finishing its work", "status-blue")
 		facts.Until, facts.Note = status.Until, finishingProgram(status, siteEnabled)
+	case api.ProgramPausing:
+		label("Finishing its work", "status-blue")
+		facts.Note = "It is being paused, with the command \"simple-panel program stop\". It may first finish what it is doing, for which there is no limit, and then does nothing" + untilItGoesOn(status.Name)
+	case api.ProgramPaused:
+		label("Paused", "status-orange")
+		facts.Warn = true
+		facts.Note = "It was paused with the command \"simple-panel program stop\", for example by a deployment. It does nothing" + untilItGoesOn(status.Name)
 	case api.ProgramWaits:
 		facts.Since = time.Time{}
 		label("Starts again in a moment", "status-blue")
@@ -411,6 +427,11 @@ func finishingProgram(status api.ProgramStatus, siteEnabled bool) string {
 		text += " After that, it stays off."
 	}
 	return text + " If you change its time to finish its work now, the new one counts from the next time on that it has to end."
+}
+
+// untilItGoesOn has the two ways back for a program that is paused.
+func untilItGoesOn(name ident.ProgramName) string {
+	return fmt.Sprintf(" until the site starts it again with \"simple-panel program start %s\", or somebody restarts it here.", name)
 }
 
 const stoppedProgram = "Nothing starts it by itself any more. Somebody may have stopped it on the server. Restart it to have it back."
@@ -950,8 +971,11 @@ func (s *server) prepareProgramChange(w http.ResponseWriter, r *http.Request) (d
 	if row.present != nil && row.present.Unfinished {
 		description += "\n" + unfinishedProgram
 	}
-	if row.present != nil && row.present.State != api.ProgramOff {
+	if row.present != nil && row.present.State != api.ProgramOff && row.present.State != api.ProgramPaused {
 		description += "\nThe present one may first finish what it is doing."
+	}
+	if isPaused(row.present) {
+		description += "\nIt is paused with the command \"simple-panel program stop\". So it starts only once the site ends that, or once somebody restarts it here."
 	}
 	return description, true, nil
 }
@@ -977,13 +1001,18 @@ func (s *server) changeProgram(w http.ResponseWriter, r *http.Request) error {
 }
 
 // prepareProgramRestart asks for a code only if the program does not run, or if another command starts than
-// runs. Otherwise it may finish its work first, and the site can do the same with "simple-panel site reload".
+// runs. Otherwise it may finish its work first, and the site can do the same with "simple-panel program restart". A
+// pause has a reason that nobody sees here, so to end it takes one as well.
 func (s *server) prepareProgramRestart(w http.ResponseWriter, r *http.Request) (description string, ok bool, err error) {
 	all, row, ok, err := s.programAction(w, r)
-	if !ok || !row.CanRestart() || !row.needsCode(row.Program, all.site) {
+	if !ok || !row.CanRestart() || !isPaused(row.present) && !row.needsCode(row.Program, all.site) {
 		return "", ok, err
 	}
-	return fmt.Sprintf("This starts the program %s of %s again. %s.\n%s", row.Name, all.site.Spec.Domain, runsAs(row.Program, all.site), programWords(row.Program)), true, nil
+	description = fmt.Sprintf("This starts the program %s of %s again. %s.\n%s", row.Name, all.site.Spec.Domain, runsAs(row.Program, all.site), programWords(row.Program))
+	if isPaused(row.present) {
+		description += "\nIt is paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends the pause."
+	}
+	return description, true, nil
 }
 
 // restartProgram runs after prepareProgramRestart.
@@ -1014,7 +1043,7 @@ func (s *server) prepareProgramDeletion(w http.ResponseWriter, r *http.Request) 
 	grace := int(api.ProgramGrace.Seconds())
 	// What it does now counts, and not whether it is switched on: it can still be at work long after that.
 	switch {
-	case row.present == nil || row.present.State == api.ProgramOff:
+	case row.present == nil || row.present.State == api.ProgramOff || row.present.State == api.ProgramPaused:
 	case row.present.State == api.ProgramFinishing && !all.site.Spec.Enabled:
 		what += " It still finishes its work, and is cut off in a moment in any case, because the site is disabled."
 	case row.present.State == api.ProgramFinishing:
@@ -1104,6 +1133,8 @@ var (
 		"They end with an error right after each start, or cannot be started. Their pages show what they have written."}
 	programsStopped = &troubleKind{true, true, "does not run", "do not run",
 		stoppedProgram, "Nothing starts them by itself any more. Somebody may have stopped them on the server. Restart them to have them back."}
+	programsPaused = &troubleKind{false, true, "is paused", "are paused",
+		"", "They do nothing until the site starts each of them again with \"simple-panel program start\", or somebody restarts them on their pages."}
 	programsMissing = &troubleKind{true, false, "is not on the server", "are not on the server",
 		"The panel lists it, so the site may need it. The tab Programs can apply it again.", "The panel lists them, so the site may need them. The tab Programs can apply them again."}
 	programsOffMissing = &troubleKind{false, false, "is not on the server", "are not on the server",
@@ -1130,6 +1161,13 @@ func (all sitePrograms) troubles() (troubles, differences []programTrouble) {
 			troubles = append(troubles, programTrouble{programsBroken, name, text})
 		case one.State == api.ProgramBroken:
 			troubles = append(troubles, programTrouble{programsBroken, name, ""})
+		case one.State == api.ProgramPaused:
+			text := "It does nothing"
+			if !one.Since.IsZero() {
+				text = "It has done nothing since " + cronTime(one.Since, time.UTC) + ", and that stays so"
+			}
+			text += strings.Replace(untilItGoesOn(one.Name), "here", "on its page", 1)
+			troubles = append(troubles, programTrouble{programsPaused, name, text})
 		case notRunning(one, all.site) && !one.Restoring:
 			troubles = append(troubles, programTrouble{programsStopped, name, ""})
 		}
@@ -1182,7 +1220,7 @@ func (s *server) programNotes(ctx context.Context, site store.Site) (warnings, d
 	}
 	troubles, others := all.troubles()
 	for _, one := range troubles {
-		if one.troubleKind == programsBroken {
+		if one.troubleKind == programsBroken || one.troubleKind == programsPaused {
 			warnings = append(warnings, one.title()+". "+one.words())
 		}
 	}

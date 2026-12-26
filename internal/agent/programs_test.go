@@ -956,6 +956,185 @@ func TestProgramStatusAndOutput(t *testing.T) {
 	}
 }
 
+// pausedProgram has the script of a program say that the site has paused it, or is about to.
+func (s *server) pausedProgram(spec api.SiteSpec, name, says string, since int64) {
+	s.write(programPause(spec.Domain, name), fmt.Sprintf("%d\n", since))
+	s.write(programSays(spec.Domain, name), says+"\n")
+}
+
+func (s *server) programStates(spec api.SiteSpec) string {
+	s.t.Helper()
+	status, err := s.programsStatus(s.t.Context(), api.SiteRef{Domain: spec.Domain}, quiet)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	var all []string
+	for _, one := range status.Programs {
+		text := one.Name.String() + " " + one.State
+		if !one.Since.IsZero() {
+			text += fmt.Sprintf(" %d", one.Since.Unix())
+		}
+		all = append(all, text)
+	}
+	return strings.Join(all, ", ")
+}
+
+// The site writes all of this itself. So it can only change what is said about its own programs, and only if systemd
+// says that they run.
+func TestAPauseIsWhatTheSiteSays(t *testing.T) {
+	s, spec := programSite(t, queueWorker, "chat 10 x")
+	unit := unitOfProgram(spec, "queue")
+	const since = 1_700_000_000
+	for name, tt := range map[string]struct {
+		pause, says, want string
+	}{
+		"nothing":                          {"", "runs\n", "running 1690000000"},
+		"it does not know it yet":          {"1700000000\n", "runs\n", "running 1690000000"},
+		"it finishes its work":             {"1700000000\n", "ends\n", "pausing 1700000000"},
+		"it is paused":                     {"1700000000\n", "paused\n", "paused 1700000000"},
+		"the pause has just ended":         {"", "paused\n", "running 1690000000"},
+		"a script from an earlier version": {"1700000000\n", "", "running 1690000000"},
+		"by hand":                          {"x\n", "paused\n", "paused"},
+		"in the future":                    {"99999999999\n", "paused\n", "paused"},
+		"before all times":                 {"-5\n", "paused\n", "paused"},
+		"no number":                        {"999999999999999999999999999\n", "paused\n", "paused"},
+		"something else":                   {"1700000000\n", "<b>paused</b>\n", "running 1690000000"},
+		"far too much":                     {strings.Repeat("9", 1<<20), strings.Repeat("paused\n", 1<<18), "running 1690000000"},
+	} {
+		s.shown[unit] = "ActiveEnterTimestamp=@1690000000\nStateChangeTimestamp=@1690000000\n"
+		s.write(programPause(spec.Domain, "queue"), tt.pause)
+		s.write(programSays(spec.Domain, "queue"), tt.says)
+		if got := s.programStates(spec); got != "chat running, queue "+tt.want {
+			t.Errorf("%s: %q, want %q", name, got, tt.want)
+		}
+	}
+	for _, c := range s.Calls() {
+		if c.Path == panelProgram && (c.As == nil || c.As.UID < minUID) {
+			t.Errorf("a pause is read as %v", c.As)
+		}
+	}
+	// What systemd knows counts more.
+	s.pausedProgram(spec, "queue", "paused", since)
+	for state, want := range map[string]string{"deactivating stop": "finishing", "activating auto-restart": "waiting", "inactive dead": "off"} {
+		s.states[unit], s.pids[unit] = state, 77
+		if got := s.programStates(spec); !strings.Contains(got, "queue "+want) {
+			t.Errorf("%s: %q", state, got)
+		}
+	}
+	delete(s.states, unit)
+	// It has crashed again and again, and is paused since.
+	s.write(filepath.Join(programEndsDir, unit), "crashes=5\nquick=5\nat=1\nhow=1\nstatus=1\n")
+	s.shown[unit] = fmt.Sprintf("ActiveEnterTimestamp=@%d\n", s.now().Unix())
+	if got := s.programStates(spec); !strings.Contains(got, "queue paused 1700000000") {
+		t.Errorf("after crashes: %q", got)
+	}
+	// It is no difference to what the panel wants.
+	if state := s.status(spec); len(state.Drift) > 0 {
+		t.Errorf("drift %q", state.Drift)
+	}
+	// If nobody answers, or the files are gone, the state is that of systemd.
+	s.fail["fsop read-tails"] = "no"
+	if got := s.programStates(spec); strings.Contains(got, "paused") {
+		t.Errorf("without an answer: %q", got)
+	}
+	delete(s.fail, "fsop read-tails")
+	s.mustDo(errors.Join(os.Remove(s.at(programPause(spec.Domain, "queue"))), os.Remove(s.at(programSays(spec.Domain, "queue")))))
+	if got := s.programStates(spec); strings.Contains(got, "paused") {
+		t.Errorf("without the files: %q", got)
+	}
+}
+
+// A site can stop whatever reads its files with its rights.
+func TestNobodyWaitsForASiteThatDoesNotTellItsPauses(t *testing.T) {
+	inBubble(t, "", func(t *testing.T) {
+		s, spec := programSite(t, queueWorker)
+		s.hang = func(line string) bool { return strings.Contains(line, "fsop read-tails") }
+		began := time.Now()
+		if got := s.programStates(spec); got != "queue running" || time.Since(began) > pauseLimit+time.Second {
+			t.Errorf("%q after %s", got, time.Since(began))
+		}
+	})
+}
+
+// A pause is the matter of the site. The panel ends it if somebody restarts the program or switches it on, and one
+// that is new or restored has none.
+func TestWhatEndsAPause(t *testing.T) {
+	paused := func(s *server, spec api.SiteSpec) bool {
+		s.t.Helper()
+		info, err := os.Lstat(s.at(programPause(spec.Domain, "queue")))
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != phpLogMode {
+			s.t.Errorf("the file for a pause: %v, %v", info, err)
+			return false
+		}
+		return info.Size() > 0
+	}
+	for name, tt := range map[string]struct {
+		do   func(s *server, spec api.SiteSpec)
+		want bool
+	}{
+		"another command":           {func(s *server, spec api.SiteSpec) { s.mustSetPrograms(spec, []string{"queue 10 other"}) }, true},
+		"another time":              {func(s *server, spec api.SiteSpec) { s.mustSetPrograms(spec, []string{"queue 11 x"}) }, true},
+		"the site is applied again": {func(s *server, spec api.SiteSpec) { s.apply(spec) }, true},
+		"another PHP": {func(s *server, spec api.SiteSpec) {
+			spec.PHP.Version, _ = ident.ParsePHPVersion("8.5")
+			s.apply(spec)
+		}, true},
+		"the site is disabled for a while": {func(s *server, spec api.SiteSpec) {
+			spec.Enabled = false
+			s.apply(spec)
+			spec.Enabled = true
+			s.apply(spec)
+		}, true},
+		"the files are renewed": {func(s *server, spec api.SiteSpec) {
+			s.outdate(programUnitPath(spec.User.String(), "queue"))
+			s.mustDo(s.renewSite(gently(t.Context()), spec.Domain))
+		}, true},
+		"a restore": {func(s *server, spec api.SiteSpec) {
+			s.mustDo(s.Restore(t.Context(), RestoreOptions{Site: spec.Domain, WithoutBackup: true}, quiet))
+		}, true},
+		"a restart": {func(s *server, spec api.SiteSpec) {
+			_, err := s.restartProgram(t.Context(), api.ProgramRef{Site: spec.Domain, Name: programNamed(t, "queue")}, quiet)
+			s.mustDo(err)
+		}, false},
+		"it is switched off and on": {func(s *server, spec api.SiteSpec) {
+			s.mustSetPrograms(spec, []string{"queue off 10 x"})
+			s.mustSetPrograms(spec, []string{"queue 10 x"})
+		}, false},
+		"it is deleted and added": {func(s *server, spec api.SiteSpec) {
+			s.mustSetPrograms(spec, nil, "queue")
+			s.mustSetPrograms(spec, []string{"queue 10 x"})
+		}, false},
+		"the site is deleted and restored": {func(s *server, spec api.SiteSpec) {
+			s.mustDo(s.DeleteSite(t.Context(), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet))
+			s.mustDo(s.Restore(t.Context(), RestoreOptions{Site: spec.Domain}, quiet))
+		}, false},
+	} {
+		s, _, _ := backupServer(t)
+		s.write(SetupPath, `{"Finished": true}`)
+		s.running[nginxService] = true
+		spec := phpSite(t, "a.test")
+		s.mustSetPrograms(spec, []string{"queue 10 x"})
+		s.backUp(t)
+		s.pausedProgram(spec, "queue", "paused", 1_700_000_000)
+		s.mustDo(os.Chmod(s.at(programPause(spec.Domain, "queue")), 0o640))
+		if tt.do(s, spec); paused(s, spec) != tt.want {
+			t.Errorf("%s: it is paused: %v", name, !tt.want)
+		}
+		if s.programsOf(spec) == "" {
+			t.Errorf("%s: its script does not run", name)
+		}
+	}
+	// What the job of a restart says.
+	for says, want := range map[string]string{"paused": "The program was paused. That has ended, and it was started", "ends": "The program was about to be paused. That is over, and it starts again once it has finished what it is doing, after at most 10 minutes", "runs": "The program starts again once"} {
+		s, spec := programSite(t, "queue 10 x")
+		s.pausedProgram(spec, "queue", says, 1_700_000_000)
+		said := ""
+		if _, err := s.restartProgram(t.Context(), api.ProgramRef{Site: spec.Domain, Name: programNamed(t, "queue")}, func(line string) { said += line }); err != nil || !strings.HasPrefix(said, want) || paused(s, spec) {
+			t.Errorf("%s: said %q, %v", says, said, err)
+		}
+	}
+}
+
 func TestRestartOfAProgram(t *testing.T) {
 	s, spec := programSite(t, queueWorker, "off off 10 x")
 	ref := api.ProgramRef{Site: spec.Domain, Name: programNamed(t, "queue")}

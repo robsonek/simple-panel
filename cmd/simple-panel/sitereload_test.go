@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 // reloadServer is what systemd does at the socket of a site: each connection gets the next of the
@@ -177,12 +179,15 @@ func TestSiteReloadCommand(t *testing.T) {
 	}
 	// With programs, it says what becomes of them. A unit from before this version does not name them.
 	for answer, want := range map[string]string{
-		"active\nok\n":                              "",
-		"active\nprograms horizon queue\nok\n":      "Programs that start again with the new files, each once it has finished what it is doing: horizon, queue.\n",
-		"active\nprograms -n \x1b[2J queue\nok\n":   "Programs that start again with the new files, each once it has finished what it is doing: queue.\n",
-		"active\nprograms horizon\nsomething\nok\n": "",
+		"active\nok\n":                         "",
+		"active\nprograms horizon queue\nok\n": "Programs that start again with the new files, each once it has finished what it is doing: horizon, queue.\n",
+		"active\n[now] test is successful\nprograms chat queue\nok\n": "Programs that start again with the new files, each once it has finished what it is doing: queue.\nPrograms that are paused, and start with the new files after \"simple-panel program start\": chat.\n",
+		"active\nprograms chat\nok\n":                                 "Programs that are paused, and start with the new files after \"simple-panel program start\": chat.\n",
+		"active\nprograms -n \x1b[2J queue\nok\n":                     "Programs that start again with the new files, each once it has finished what it is doing: queue.\n",
+		"active\nprograms horizon\nsomething\nok\n":                   "",
 	} {
 		server, _ = reloadServer(t, answer)
+		server.paused = func(program ident.ProgramName) bool { return program.String() == "chat" }
 		o.Reset()
 		if code := server.report(t.Context(), &o, &e); code != 0 || o.String() != "PHP of this site has been reloaded.\n"+want || e.Len() > 0 {
 			t.Errorf("%q: exit %d, %q, %q", answer, code, o.String(), e.String())

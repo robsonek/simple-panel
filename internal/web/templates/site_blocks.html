@@ -279,7 +279,7 @@
      Argument: a programFacts. */}}
 {{define "program-facts" -}}
 <div id="state-{{.Name}}"{{if .Replaces}} hx-swap-oob="true"{{end}}>
-  {{if .Alarm}}{{template "alert" (args "kind" "danger" "text" .Note)}}{{end}}
+  {{if .Alarm}}{{template "alert" (args "kind" "danger" "text" .Note)}}{{else if .Warn}}{{template "alert" (args "kind" "warning" "text" .Note)}}{{end}}
   {{if .State -}}
   <dl class="facts">
     <div><dt>State</dt><dd>{{template "status-label" .State}}{{if not .Since.IsZero}} since {{template "time" .Since}}{{end}}{{if not .Until.IsZero}}, until {{template "time" .Until}} at the latest{{end}}</dd></div>
@@ -289,7 +289,7 @@
     {{if .Apart}}<div><dt>New code</dt><dd>It is not restarted for that</dd></div>{{end}}
   </dl>
   {{- end}}
-  {{if and .Note (not .Alarm)}}<p class="message">{{.Note}}</p>{{end}}
+  {{if and .Note (not .Alarm) (not .Warn)}}<p class="message">{{.Note}}</p>{{end}}
 </div>
 {{- end}}
 

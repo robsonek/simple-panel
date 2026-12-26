@@ -23,6 +23,8 @@ const usage = `usage: simple-panel setup [--domain NAME] [--email ADDRESS] [--ad
        simple-panel user list
        simple-panel site delete DOMAIN [--yes] [--without-backup]
        simple-panel site reload DOMAIN
+       simple-panel program list DOMAIN
+       simple-panel program stop | start | restart DOMAIN NAME
        simple-panel nginx reload
        simple-panel telemetry [allow | block]
        simple-panel server clock | swap | mariadb-memory SIZE | overcommit
@@ -74,6 +76,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return userCommand(context.Background(), args[1:], stdout, stderr)
 	case "site":
 		return siteCommand(context.Background(), args[1:], stdout, stderr)
+	case "program":
+		return programCommand(context.Background(), args[1:], stdout, stderr)
 	case "nginx":
 		return nginxCommand(context.Background(), args[1:], stdout, stderr)
 	case "telemetry":

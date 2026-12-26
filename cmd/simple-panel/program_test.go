@@ -1,0 +1,602 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sysrun"
+)
+
+// pausing has a program with its script, which systemd would run, and the command for it, in a directory of its own.
+// How both do with systemd, in a sandbox and with real programs, the tests in VMs try.
+type pausing struct {
+	t      *testing.T
+	root   string
+	env    []string
+	client programClient
+	pid    int      // of the script of the program, if it runs
+	end    chan int // gets its exit code
+}
+
+// onlyLinux are commands of the script that other systems do not have, or not with these options.
+var onlyLinux = map[string]string{
+	"flock": `#!/usr/bin/perl
+use Fcntl ":flock";
+open(my $f, ">>&=", $ARGV[2]) or exit 66;
+exit(flock($f, LOCK_EX | LOCK_NB) ? 0 : 1);
+`,
+	"stat": "#!/bin/sh\nexec /usr/bin/stat -f %z \"$3\"\n",
+}
+
+const pausingWork = "work"
+
+func newPausing(t *testing.T) *pausing {
+	t.Helper()
+	domain, err := ident.ParseDomain("a.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &pausing{t: t, root: t.TempDir()}
+	p.client = newProgramClient(siteAccount{domain, "sp_a"}, false)
+	p.client.commands, p.client.logs, p.client.wanted = filepath.Join(p.root, "commands"), filepath.Join(p.root, "logs"), filepath.Join(p.root, "wants")
+	p.client.poll, p.client.late = 10*time.Millisecond, 10*time.Second
+	path := os.Getenv("PATH")
+	if runtime.GOOS != "linux" {
+		for name, script := range onlyLinux {
+			p.write("bin/"+name, script)
+		}
+		path = filepath.Join(p.root, "bin") + ":" + path
+	}
+	p.env = []string{"PATH=" + path, "HOME=" + p.root}
+	script, err := os.ReadFile("../../internal/agent/templates/program-run.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The last one is what has come to the first process of a namespace. Here that would be those of the system.
+	if runtime.GOOS != "linux" {
+		script = regexp.MustCompile(`read -r (\w+) <"/proc/(\S+)/comm"`).ReplaceAll(script, []byte("$1=$$(ps -o comm= -p $2)"))
+	}
+	p.write("run", strings.NewReplacer("/etc/simple-panel/programs/$user", p.client.commands, " --default-signal=INT,QUIT", "", "sleep 2", "sleep 0.1", "sleep 1 ", "sleep 0.1 ",
+		"/proc/1/task/1/children", p.root+"/none").Replace(string(script)))
+	// What systemd does: nothing of the program is left once its first process has ended.
+	p.write("systemd", `#!/bin/bash
+set -m
+"$HOME/run" "$@" &
+echo $! >"$HOME/pid.new"
+mv "$HOME/pid.new" "$HOME/pid"
+wait $!
+code=$?
+kill -KILL -- -$! 2>/dev/null
+exit $code
+`)
+	// It says when it begins and when it ends, and works for as long as there is a file. All of it is read before the
+	// trap: a signal that comes while bash reads "$(" breaks what it reads.
+	p.write("worker", `#!/bin/bash
+work() {
+	echo "begins with $(cat "$HOME/code")" >>"$HOME/did"
+	while [ -z "$asked" ]; do /bin/sleep 0.02; done
+	while [ -e "$HOME/`+pausingWork+`" ]; do /bin/sleep 0.02; done
+	echo ends >>"$HOME/did"
+}
+trap 'asked=1' TERM
+work
+`)
+	p.write("code", "one")
+	p.program("queue", filepath.Join(p.root, "worker"))
+	return p
+}
+
+func (p *pausing) write(name, content string) {
+	p.t.Helper()
+	path := filepath.Join(p.root, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		p.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *pausing) remove(name string) {
+	p.t.Helper()
+	if err := os.Remove(filepath.Join(p.root, name)); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *pausing) read(name string) string {
+	data, _ := os.ReadFile(filepath.Join(p.root, name)) // "" if there is none
+	return strings.TrimSpace(string(data))
+}
+
+// program adds one with the files that the agent makes, which systemd is to run.
+func (p *pausing) program(name, command string) {
+	p.t.Helper()
+	p.write("commands/"+name+".command", command+"\n")
+	for _, suffix := range []string{".log", ".log.1", ".pause", ".state"} {
+		p.write("logs/program-"+name+suffix, "")
+	}
+	p.on(name)
+}
+
+func (p *pausing) link(name string) string { return "wants/sp-program-sp_a-" + name + ".service" }
+
+func (p *pausing) on(name string) {
+	p.t.Helper()
+	path := filepath.Join(p.root, p.link(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		p.t.Fatal(err)
+	}
+	if err := os.Symlink("nowhere", path); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *pausing) start() {
+	p.t.Helper()
+	_ = os.Remove(filepath.Join(p.root, "pid")) // the one before
+	p.end = make(chan int, 1)
+	go func() {
+		_, err := (sysrun.Exec{}).Run(context.Background(), sysrun.Cmd{Path: filepath.Join(p.root, "systemd"), Args: []string{"queue", filepath.Join(p.root, "logs/program-queue.log")}, Env: p.env})
+		code := 0
+		if exit, ok := errors.AsType[*sysrun.ExitError](err); ok {
+			code = exit.Code
+		} else if err != nil {
+			code = -1
+		}
+		p.end <- code
+	}()
+	p.until("the script", func() bool {
+		pid, err := strconv.Atoi(p.read("pid"))
+		p.pid = pid
+		return err == nil
+	})
+	pid := p.pid
+	p.t.Cleanup(func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
+}
+
+// signals asks the script to end, as systemd does.
+func (p *pausing) signals() {
+	p.t.Helper()
+	if err := syscall.Kill(p.pid, syscall.SIGTERM); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// stop does the same, and returns how long that takes and its exit code.
+func (p *pausing) stop() (took time.Duration, code int) {
+	p.t.Helper()
+	began := time.Now()
+	p.signals()
+	code = p.ended()
+	return time.Since(began), code
+}
+
+// ended waits for the end of the script and of all that is left of it.
+func (p *pausing) ended() (code int) {
+	p.t.Helper()
+	select {
+	case code = <-p.end:
+	case <-time.After(20 * time.Second):
+		p.t.Fatalf("the script does not end. It did:\n%s\nits state: %s", p.read("did"), p.read("logs/program-queue.state"))
+	}
+	p.until("the end of its processes", func() bool { _, works := ownProgram{p.client, "queue"}.state(); return !works })
+	return code
+}
+
+// asks runs a command of the site to its end.
+func (p *pausing) asks(ctx context.Context, args ...string) (out string, code int) {
+	p.t.Helper()
+	var both bytes.Buffer
+	code = p.client.run(ctx, args[0], args[1:], &both, &both)
+	return both.String(), code
+}
+
+func (p *pausing) must(want string, args ...string) {
+	p.t.Helper()
+	if out, code := p.asks(p.t.Context(), args...); code != 0 || !strings.Contains(out, want) {
+		p.t.Fatalf("%q: exit %d, %q, want %q", args, code, out, want)
+	}
+}
+
+func (p *pausing) refuses(want string, args ...string) {
+	p.t.Helper()
+	if out, code := p.asks(p.t.Context(), args...); code != 1 || out != "simple-panel program "+args[0]+": "+want+"\n" {
+		p.t.Errorf("%q: exit %d, %q, want %q", args, code, out, want)
+	}
+}
+
+// begins starts a command that goes on until its result is asked for.
+func (p *pausing) begins(ctx context.Context, args ...string) (result func() (out string, code int)) {
+	type ended struct {
+		out  string
+		code int
+	}
+	done := make(chan ended, 1)
+	go func() {
+		var both bytes.Buffer
+		code := p.client.run(ctx, args[0], args[1:], &both, &both)
+		done <- ended{both.String(), code}
+	}()
+	return func() (string, int) { e := <-done; return e.out, e.code }
+}
+
+func (p *pausing) until(what string, is func() bool) {
+	p.t.Helper()
+	for range 500 {
+		if is() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	p.t.Fatalf("%s does not come. It did:\n%s\nits log: %s\nits state: %s", what, p.read("did"), p.read("logs/program-queue.log"), p.read("logs/program-queue.state"))
+}
+
+func (p *pausing) did(want ...string) {
+	p.t.Helper()
+	p.until(fmt.Sprintf("%q", want), func() bool { return p.read("did") == strings.Join(want, "\n") })
+}
+
+func (p *pausing) shows(want string) {
+	p.t.Helper()
+	if out, code := p.asks(p.t.Context(), "list"); code != 0 || strings.Join(strings.Fields(out), " ") != want {
+		p.t.Errorf("exit %d, %q, want %q", code, out, want)
+	}
+}
+
+// A pause waits for the end of the work, lasts over restarts, and what starts after it is new.
+func TestASitePausesItsProgram(t *testing.T) {
+	p := newPausing(t)
+	p.write(pausingWork, "")
+	p.start()
+	p.did("begins with one")
+	p.shows("queue running")
+	p.must("queue runs.", "start", "queue") // it is no error
+
+	stops := p.begins(t.Context(), "stop", "queue")
+	p.until("the signal", func() bool { return p.read("logs/program-queue.state") == "ends" })
+	p.shows("queue finishing its work, then paused")
+	time.Sleep(300 * time.Millisecond) // the script looks at the pause again and again
+	if p.read("did") != "begins with one" || p.read("logs/program-queue.state") != "ends" {
+		t.Fatalf("it does not finish its work: %q", p.read("did"))
+	}
+	p.remove(pausingWork)
+	if out, code := stops(); code != 0 || out != "Waiting until queue has finished what it is doing. This has no time limit.\nqueue is paused. It starts again with: simple-panel program start queue\n" {
+		t.Errorf("exit %d, %q", code, out)
+	}
+	p.did("begins with one", "ends")
+	p.write("logs/program-queue.pause", "1700000000\n")
+	p.shows("queue paused since 14 Nov 2023, 22:13 UTC")
+	p.must("queue is paused.", "stop", "queue") // again
+	if p.read("logs/program-queue.pause") != "1700000000" {
+		t.Error("a second stop makes it another pause")
+	}
+
+	// A restart, as by simple-panel site reload, and one of the server.
+	if took, code := p.stop(); took > time.Second || code != 0 {
+		t.Errorf("it ends after %s with %d", took, code)
+	}
+	p.shows("queue about to start")
+	p.must("queue is paused.", "stop", "queue")
+	p.write("code", "two")
+	p.start()
+	p.until("the pause", func() bool { return p.read("logs/program-queue.state") == "paused" })
+	time.Sleep(300 * time.Millisecond)
+	p.did("begins with one", "ends")
+
+	p.write("code", "three")
+	p.must("queue runs.", "start", "queue")
+	p.did("begins with one", "ends", "begins with three")
+	p.shows("queue running")
+
+	// And once more, without anything to wait for.
+	p.must("queue is paused.", "stop", "queue")
+	p.must("queue runs.", "start", "queue")
+	p.did("begins with one", "ends", "begins with three", "ends", "begins with three")
+	if _, code := p.stop(); code != 0 {
+		t.Errorf("exit code %d", code)
+	}
+	p.did("begins with one", "ends", "begins with three", "ends", "begins with three", "ends")
+}
+
+// Whoever pauses one that is about to begin, or ends a pause right after it, gets what he has asked for last.
+func TestAPauseAtAnyMoment(t *testing.T) {
+	p := newPausing(t)
+	for i := range 15 {
+		p.start()
+		time.Sleep(time.Duration(i) * 7 * time.Millisecond)
+		p.must("queue is paused.", "stop", "queue")
+		before := p.read("did")
+		if strings.Count(before, "begins") != strings.Count(before, "ends") {
+			t.Fatalf("round %d: it is paused and runs: %q", i, before)
+		}
+		time.Sleep(150 * time.Millisecond)
+		if now := p.read("did"); now != before {
+			t.Fatalf("round %d: it has begun although it is paused: %q", i, now)
+		}
+		p.write("logs/program-queue.pause", "")
+		time.Sleep(time.Duration(i) * 11 * time.Millisecond)
+		p.must("queue is paused.", "stop", "queue")
+		if now := p.read("did"); strings.Count(now, "begins") != strings.Count(now, "ends") {
+			t.Fatalf("round %d: it is paused again and runs: %q", i, now)
+		}
+		p.must("queue runs.", "start", "queue")
+		if _, code := p.stop(); code != 0 {
+			t.Fatalf("round %d: exit code %d", i, code)
+		}
+	}
+}
+
+// The copy of the script that is to become the command has its traps for a moment, and a signal is lost there.
+func TestASignalRightBeforeTheCommandStarts(t *testing.T) {
+	p := newPausing(t)
+	const start = "\t/usr/bin/env -i"
+	if script := p.read("run"); strings.Count(script, start) != 1 {
+		t.Fatal("the script starts the command in another way")
+	} else {
+		p.write("run", strings.Replace(script, start, "\tkill -TERM $$\n"+start, 1))
+	}
+	for i := range 20 {
+		p.start()
+		if code := p.ended(); code != 0 {
+			t.Fatalf("round %d: exit code %d", i, code)
+		}
+	}
+}
+
+// Whoever begins a pause while the script has looked for one already must not take the word from before for the end
+// of the command: that begins a moment later.
+func TestAPauseBetweenTheLookAndTheStart(t *testing.T) {
+	p := newPausing(t)
+	const start = "\t/usr/bin/env -i"
+	p.write("run", strings.Replace(p.read("run"), start, "\tsleep 0.6\n"+start, 1))
+	p.write("logs/program-queue.pause", "1\n")
+	p.start()
+	p.until("the pause", func() bool { return p.read("logs/program-queue.state") == "paused" })
+	p.write("logs/program-queue.pause", "")
+	time.Sleep(400 * time.Millisecond) // now it has looked, and has not started the command
+	p.must("queue is paused.", "stop", "queue")
+	before := p.read("did")
+	time.Sleep(700 * time.Millisecond)
+	if now := p.read("did"); now != before || strings.Count(now, "begins") != strings.Count(now, "ends") {
+		t.Errorf("it is paused, and did %q before and %q after that", before, now)
+	}
+}
+
+// What was asked for while the program finishes its work counts after that.
+func TestAPauseThatIsOverBeforeTheWork(t *testing.T) {
+	p := newPausing(t)
+	p.write(pausingWork, "")
+	p.start()
+	p.did("begins with one")
+	p.write("logs/program-queue.pause", "1\n")
+	p.until("the signal", func() bool { return p.read("logs/program-queue.state") == "ends" })
+	p.must("queue is still finishing what it is doing, and starts again after that.", "start", "queue")
+	p.shows("queue finishing its work")
+	p.write("code", "two")
+	p.remove(pausingWork)
+	p.did("begins with one", "ends", "begins with two")
+
+	// It is asked to end while it finishes its work for a pause: then the script ends as well.
+	p.write(pausingWork, "")
+	p.write("logs/program-queue.pause", "1\n")
+	p.until("the signal", func() bool { return p.read("logs/program-queue.state") == "ends" })
+	p.signals()
+	time.Sleep(200 * time.Millisecond)
+	if p.read("did") != "begins with one\nends\nbegins with two" {
+		t.Errorf("its work was cut off: %q", p.read("did"))
+	}
+	p.remove(pausingWork)
+	if code := p.ended(); code != 0 {
+		t.Errorf("exit code %d", code)
+	}
+	p.did("begins with one", "ends", "begins with two", "ends")
+}
+
+// The code of a command that ends by itself is that of the script, with a pause before that or without.
+func TestAProgramThatEndsByItselfAfterAPause(t *testing.T) {
+	p := newPausing(t)
+	p.write("commands/queue.command", `[ -e "$HOME/`+pausingWork+`" ] || exit 7; exec "$HOME/worker"`)
+	p.write(pausingWork, "")
+	p.start()
+	p.did("begins with one")
+	p.write("logs/program-queue.pause", "1\n")
+	p.until("the signal", func() bool { return p.read("logs/program-queue.state") == "ends" })
+	p.remove(pausingWork)
+	p.must("queue is paused.", "stop", "queue")
+	p.write("logs/program-queue.pause", "")
+	if code := p.ended(); code != 7 {
+		t.Errorf("exit code %d", code)
+	}
+	p.start()
+	if code := p.ended(); code != 7 {
+		t.Errorf("without a pause: exit code %d", code)
+	}
+}
+
+// Without the files for a pause, whatever the reason is, a program runs as before.
+func TestAProgramRunsWithoutTheFilesForAPause(t *testing.T) {
+	for name, change := range map[string]func(p *pausing){
+		"they are gone": func(p *pausing) { p.remove("logs/program-queue.pause"); p.remove("logs/program-queue.state") },
+		"they are closed": func(p *pausing) {
+			for _, file := range []string{"pause", "state"} {
+				if err := os.Chmod(filepath.Join(p.root, "logs/program-queue."+file), 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+		},
+	} {
+		p := newPausing(t)
+		change(p)
+		if name == "they are gone" { // only root can make one in that directory
+			if err := os.Chmod(filepath.Join(p.root, "logs"), 0o555); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p.start()
+		p.did("begins with one")
+		if name == "they are gone" {
+			if os.Getuid() != 0 {
+				p.refuses("the files for a pause of queue are missing. Apply the settings of the site again in the panel", "stop", "queue")
+			}
+		} else {
+			p.must("queue is paused.", "stop", "queue")
+			p.must("queue runs.", "start", "queue")
+		}
+		if _, code := p.stop(); code != 0 {
+			t.Errorf("%s: exit code %d", name, code)
+		}
+		if err := os.Chmod(filepath.Join(p.root, "logs"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A restart is for one alone. It needs nobody who waits for the end of the work: the program starts again by itself.
+func TestTheSiteRestartsItsProgram(t *testing.T) {
+	p := newPausing(t)
+	p.write(pausingWork, "")
+	p.start()
+	p.did("begins with one")
+	p.write("code", "two")
+	restarts := p.begins(t.Context(), "restart", "queue")
+	p.until("the signal", func() bool { return p.read("logs/program-queue.state") == "ends" })
+	p.until("the end of the pause", func() bool { return p.read("logs/program-queue.pause") == "" })
+	p.remove(pausingWork)
+	if out, code := restarts(); code != 0 || out != "Waiting until queue has finished what it is doing. This has no time limit.\nqueue has started again.\n" {
+		t.Errorf("exit %d, %q", code, out)
+	}
+	p.did("begins with one", "ends", "begins with two")
+
+	// Whoever waits gives up. What he has asked for happens nevertheless.
+	p.write(pausingWork, "")
+	p.write("code", "three")
+	ctx, leave := context.WithCancel(t.Context())
+	restarts = p.begins(ctx, "restart", "queue")
+	p.until("the signal", func() bool { return p.read("logs/program-queue.state") == "ends" })
+	leave()
+	if out, code := restarts(); code != 130 || !strings.HasSuffix(out, "simple-panel program restart: nobody waits any more. If queue has begun to finish its work, it starts again after that\n") {
+		t.Errorf("exit %d, %q", code, out)
+	}
+	if p.read("logs/program-queue.pause") != "" {
+		t.Error("a pause stays that nobody has asked for")
+	}
+	p.remove(pausingWork)
+	p.did("begins with one", "ends", "begins with two", "ends", "begins with three")
+	// With a stop, he has asked for something that lasts.
+	p.write(pausingWork, "")
+	ctx, leave = context.WithCancel(t.Context())
+	stops := p.begins(ctx, "stop", "queue")
+	p.until("the signal", func() bool { return p.read("logs/program-queue.state") == "ends" })
+	leave()
+	if out, code := stops(); code != 130 || !strings.HasSuffix(out, "nobody waits any more. queue goes on finishing its work, and is paused after that. To have it run again: simple-panel program start queue\n") {
+		t.Errorf("exit %d, %q", code, out)
+	}
+	p.remove(pausingWork)
+	p.until("the pause", func() bool { return p.read("logs/program-queue.state") == "paused" })
+	// It ends a pause as well.
+	p.must("queue has started again.", "restart", "queue")
+	p.did("begins with one", "ends", "begins with two", "ends", "begins with three", "ends", "begins with three")
+}
+
+func TestProgramsThatCannotBePaused(t *testing.T) {
+	p := newPausing(t)
+	p.program("chat", "x")
+	p.remove(p.link("chat"))
+	for _, name := range []string{"none", "", "../queue", "queue.command", "*", "Queue", "-", "a b"} {
+		p.refuses(fmt.Sprintf("there is no program %q. This site has: chat, queue", name), "stop", name)
+	}
+	const off = "chat is off: it is switched off in the panel, or the site is disabled or being restored"
+	p.refuses(off, "stop", "chat")
+	p.refuses(off, "restart", "chat")
+	if p.read("logs/program-chat.pause") != "" {
+		t.Error("a program that is off gets a pause")
+	}
+	p.write("logs/program-chat.pause", "1\n")
+	p.refuses(off+". It is not paused any more", "start", "chat")
+	if p.read("logs/program-chat.pause") != "" {
+		t.Error("its pause stays")
+	}
+
+	// The script that runs is from a version that knew no pauses, so it writes nothing.
+	p.client.young = 100 * time.Millisecond
+	p.shows("chat off queue not known, because it was started before an update of the panel")
+	for _, does := range []string{"stop", "start", "restart"} {
+		out, code := p.asks(t.Context(), does, "queue")
+		if code != 1 || !strings.Contains(out, "queue was started before the panel was updated, and cannot be paused until it has started once more. Have it do that with \"simple-panel site reload\" or in the panel, and then try this again") {
+			t.Errorf("%s: exit %d, %q", does, code, out)
+		}
+		if p.read("logs/program-queue.pause") != "" {
+			t.Errorf("%s: a pause that nobody has seen stays", does)
+		}
+	}
+
+	p.client.young = 5 * time.Second
+
+	// Somebody ends the pause while another one waits for it.
+	p.write(pausingWork, "")
+	p.start()
+	p.did("begins with one")
+	stops := p.begins(t.Context(), "stop", "queue")
+	p.until("the signal", func() bool { return p.read("logs/program-queue.state") == "ends" })
+	p.must("queue is still finishing", "start", "queue")
+	if out, code := stops(); code != 1 || !strings.Contains(out, "queue is not paused any more: somebody has started it, or it was changed in the panel") {
+		t.Errorf("exit %d, %q", code, out)
+	}
+	// It ends, and nothing starts its script again.
+	p.remove(pausingWork)
+	if _, code := p.stop(); code != 0 {
+		t.Errorf("exit code %d", code)
+	}
+	p.client.late = 200 * time.Millisecond
+	p.refuses("queue does not start. Its page in the panel says more", "start", "queue")
+
+	for _, name := range []string{"queue", "chat"} {
+		p.remove("commands/" + name + ".command")
+	}
+	p.refuses("this site has no programs. They are added in the panel, on the tab Programs of the site", "list")
+	p.refuses(`there is no program "queue": this site has none`, "stop", "queue")
+}
+
+// A site can make its files as large as it likes, and can put what it likes into them.
+func TestAPauseWithOddFiles(t *testing.T) {
+	p := newPausing(t)
+	p.start()
+	p.did("begins with one")
+	for _, name := range []string{"pause", "state"} {
+		if err := os.Truncate(filepath.Join(p.root, "logs/program-queue."+name), 1<<40); err != nil {
+			t.Skip(err) // not every file system has files with holes
+		}
+	}
+	began := time.Now()
+	if out, code := p.asks(t.Context(), "list"); code != 0 || time.Since(began) > time.Second || strings.Contains(out, "\x00") {
+		t.Errorf("exit %d after %s: %.200q", code, time.Since(began), out)
+	}
+	p.must("queue is paused.", "stop", "queue")
+	for content, want := range map[string]string{"x\n": "queue paused", "99999999999\n": "queue paused", "-1\n": "queue paused", "\x1b[2J": "queue paused"} {
+		p.write("logs/program-queue.pause", content)
+		p.shows(want)
+	}
+	p.must("queue has started again.", "restart", "queue")
+}
+
+// Root has to name the site, also in what the command tells him to use.
+func TestRootStopsAProgram(t *testing.T) {
+	p := newPausing(t)
+	p.client.root = true
+	p.start()
+	p.must("It starts again with: sudo simple-panel program start a.test queue\n", "stop", "queue")
+	p.must("queue runs.", "start", "queue")
+}

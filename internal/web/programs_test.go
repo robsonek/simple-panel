@@ -407,6 +407,59 @@ func TestAFormFromBeforeProgramsCouldBeApart(t *testing.T) {
 	}
 }
 
+// What is decided about a program that the site has paused says what comes of the pause.
+func TestQuestionsAboutAPausedProgram(t *testing.T) {
+	p := newProgramsPanel(t)
+	site, path := p.open()
+	p.add(site, "queue", "a")
+	p.add(site, "chat", "b")
+	own := pageOf(site, "queue")
+	const waits = "It is paused with the command \"simple-panel program stop\". So it starts only once the site ends that, or once somebody restarts it here."
+	for state, finishes := range map[string]bool{api.ProgramPaused: false, api.ProgramPausing: true} {
+		p.tell(func() { p.state[0].State = state })
+		question := p.change(p.get(own), own, "command", "other")
+		wantText(t, state, question, "From then on: Command: other", waits)
+		if strings.Contains(question.text(), "may first finish what it is doing") != finishes {
+			t.Errorf("%s: %s", state, question.text())
+		}
+		// This starts nothing.
+		if res := p.change(p.get(own), own, "minutes", map[bool]string{true: "7", false: "8"}[finishes]); res.StatusCode != 303 {
+			t.Errorf("%s: another time: %d", state, res.StatusCode)
+		}
+		p.done()
+		question = p.change(p.get(own), own+"/delete")
+		if wantText(t, state, question, "This deletes the program queue of a.example."); strings.Contains(question.text(), "30 seconds to finish") != finishes {
+			t.Errorf("%s: %s", state, question.text())
+		}
+	}
+	p.tell(func() { p.state[0].State, p.state[0].Command = api.ProgramPaused, "older" })
+	wantText(t, "all of them", p.get(path), "The program queue is changed. It starts once its pause has ended, or somebody restarts it. Command: a")
+	p.tell(func() { p.state[0].Command = "a" })
+	if page := p.get(path); strings.Contains(page.body, path+"/apply") {
+		t.Errorf("a pause is no difference: %s", page.text())
+	}
+
+	// Somebody pauses it between the page and the click.
+	p.tell(func() { p.state[0].State = api.ProgramRuns })
+	page := p.get(own)
+	p.tell(func() { p.state[0].State = api.ProgramPaused })
+	if res := p.change(page, own+"/restart"); !res.isQuestion() {
+		t.Errorf("a restart ends a pause without a word: %d", res.StatusCode)
+	}
+
+	p.tell(func() { p.state[1].State = api.ProgramPaused })
+	home := p.get("/")
+	wantText(t, "the dashboard", home, "a.example: 2 programs are paused", "These are queue and chat. They do nothing until the site starts each of them again with \"simple-panel program start\", or somebody restarts them on their pages.")
+	if kind := noticesOf(home)["a.example: 2 programs are paused"]; kind != "alert-warning" {
+		t.Errorf("a pause is a warning, and not %q", kind)
+	}
+	p.disable(site)
+	p.tell(func() { p.state[0].State, p.state[1].State = api.ProgramOff, api.ProgramOff })
+	if home := p.get("/"); strings.Contains(home.text(), "paused") {
+		t.Errorf("a disabled site: %s", home.text())
+	}
+}
+
 func TestProgramFormErrors(t *testing.T) {
 	p := newProgramsPanel(t)
 	site, path := p.open()
@@ -822,7 +875,16 @@ func TestStatesOfPrograms(t *testing.T) {
 		}, []string{"Broken", "ended by SIGSEGV"}, "The last end was with SIGSEGV.", true, true},
 		"is off":      {func(one *api.ProgramStatus, _ time.Time) { one.State, one.Enabled = api.ProgramOff, false }, []string{"State Off since"}, "", false, false},
 		"was stopped": {func(one *api.ProgramStatus, _ time.Time) { one.State = api.ProgramOff }, []string{"State Does not run", "Nothing starts it by itself any more."}, "", false, true},
-		"is apart":    {func(one *api.ProgramStatus, _ time.Time) { one.Apart = true }, []string{"State Running", "New code It is not restarted for that"}, "", false, true},
+		"is paused": {func(one *api.ProgramStatus, now time.Time) {
+			one.State, one.Since = api.ProgramPaused, now.Add(-26*time.Hour)
+		}, []string{"State Paused since 22 Dec 2026,", "It was paused with the command \"simple-panel program stop\", for example by a deployment. It does nothing until the site starts it again with \"simple-panel program start queue\", or somebody restarts it here."},
+			"It has done nothing since 22 Dec 2026, 08:", true, true},
+		"is paused, nobody knows since when": {func(one *api.ProgramStatus, _ time.Time) { one.State, one.Since = api.ProgramPaused, time.Time{} }, []string{"State Paused Memory"},
+			"It does nothing until the site starts it again with \"simple-panel program start queue\", or somebody restarts it on its page.", true, true},
+		"is about to pause": {func(one *api.ProgramStatus, now time.Time) {
+			one.State, one.Since = api.ProgramPausing, now.Add(-time.Minute)
+		}, []string{"State Finishing its work since 23 Dec 2026,", "It is being paused, with the command \"simple-panel program stop\". It may first finish what it is doing, for which there is no limit, and then does nothing until the site starts it again"}, "", true, true},
+		"is apart": {func(one *api.ProgramStatus, _ time.Time) { one.Apart = true }, []string{"State Running", "New code It is not restarted for that"}, "", false, true},
 	} {
 		p := newProgramsPanel(t)
 		site, path := p.open()
@@ -850,10 +912,14 @@ func TestStatesOfPrograms(t *testing.T) {
 			t.Errorf("%s: a button to restart it: %t", name, restart)
 		}
 		res := p.post(own+"/restart", "programs_version", p.programsVersion(site))
-		if starts := res.isQuestion(); starts != (name == "was stopped") {
+		paused := one.State == api.ProgramPaused || one.State == api.ProgramPausing
+		if starts := res.isQuestion(); starts != (name == "was stopped" || paused) {
 			t.Errorf("%s: a question before the restart: %t", name, starts)
 		} else if starts {
 			wantText(t, name, res, "This starts the program queue of a.example again.", "Command: php worker")
+			if strings.Contains(res.text(), "It is paused with the command \"simple-panel program stop\", maybe by a deployment that is still at work. This ends the pause.") != paused {
+				t.Errorf("%s: %s", name, res.text())
+			}
 			res = p.confirm(res)
 		}
 		if (res.StatusCode == 303) != tt.restart {
@@ -862,7 +928,7 @@ func TestStatesOfPrograms(t *testing.T) {
 			p.finish(store.JobSucceeded, "")
 		}
 		for _, page := range []response{p.get(sitePath(site) + "/server"), p.get("/")} {
-			if warns := strings.Contains(page.text(), "is broken"); !strings.Contains(page.text(), tt.warning) || warns != (tt.warning != "") {
+			if warns := strings.Contains(page.text(), "is broken") || strings.Contains(page.text(), "is paused"); !strings.Contains(page.text(), tt.warning) || warns != (tt.warning != "") {
 				t.Errorf("%s: %s", name, page.text())
 			}
 		}

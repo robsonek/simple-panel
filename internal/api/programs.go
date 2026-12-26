@@ -1,6 +1,7 @@
 package api
 
 import (
+	"path/filepath"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -18,7 +19,7 @@ const (
 	OpProgramsApply = "programs.apply"
 
 	// OpProgramRestart takes a ProgramRef, and returns once the restart is accepted. A program that is
-	// finishing its work already is not disturbed: it starts again after that in any case.
+	// finishing its work already is not disturbed: it starts again after that in any case. It ends a pause.
 	OpProgramRestart = "programs.restart"
 
 	// OpProgramsStatus takes a SiteRef and returns a ProgramsStatus.
@@ -56,6 +57,16 @@ const (
 	// ProgramOutputLimit is how much of the end of the output of a program is returned.
 	ProgramOutputLimit = 64 << 10
 )
+
+// ProgramPause is the file of a program that has something in it as long as the program is paused, and ProgramSays
+// is where its script writes how it is, see program-run.sh. Both belong to the site, in a directory of root.
+func ProgramPause(domain ident.Domain, name string) string {
+	return filepath.Join(SiteLogDir, domain.String(), "program-"+name+".pause")
+}
+
+func ProgramSays(domain ident.Domain, name string) string {
+	return filepath.Join(SiteLogDir, domain.String(), "program-"+name+".state")
+}
 
 // Program is a command that runs all the time.
 type Program struct {
@@ -102,6 +113,12 @@ const (
 	// started again and again nevertheless, at most once in a minute.
 	ProgramBroken = "broken"
 	ProgramOff    = "off" // it does not run, and nothing starts it by itself
+	// ProgramPausing: somebody has asked for a pause with "simple-panel program stop", usually the site itself, and
+	// the program may first finish what it is doing, for which there is no limit. ProgramPaused: it has ended, and
+	// starts again with "simple-panel program start", or once somebody restarts it in the panel. Both are what
+	// files of the site say.
+	ProgramPausing = "pausing"
+	ProgramPaused  = "paused"
 )
 
 // ProgramsStatus describes the programs of a site as they are on the server.
@@ -109,12 +126,12 @@ type ProgramsStatus struct {
 	Programs []ProgramStatus // sorted by name
 }
 
-// ProgramStatus describes one program. State, times and memory come from systemd. But the site can end its
-// own processes, and it decides how a program ends.
+// ProgramStatus describes one program. State, times and memory come from systemd, but for a pause. But the site can
+// end its own processes, and it decides how a program ends.
 type ProgramStatus struct {
 	Program           // as it was applied last
 	State   string    // one of those above
-	Since   time.Time // when that has begun, or zero
+	Since   time.Time // when that has begun, or zero. For a pause it is when somebody has asked for it
 	// Until is when a program that is finishing is cut off, or zero if that is not known. It does not follow from
 	// StopMinutes, which can have changed since it was asked to end: a new time counts from the next end on. And
 	// the server may have begun to restart, or the site was disabled.

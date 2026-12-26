@@ -14,7 +14,7 @@
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
     <h2 id="list-title">Programs</h2>
-    <p>A program runs all the time, for example a worker of a queue. It starts with the server and again whenever it has ended. The command <code>simple-panel site reload</code> restarts it as well, so after a deployment it has the new code.</p>
+    <p>A program runs all the time, for example a worker of a queue. It starts with the server and again whenever it has ended. The command <code>simple-panel site reload</code> restarts it as well, so after a deployment it has the new code. With <code>simple-panel program</code>, the site itself can pause it, start it again and restart it.</p>
     <p>Programs run as <code>{{.Spec.User}}</code> in <code>{{$tab.Dir}}</code>. <code>php</code> is PHP {{$tab.PHP}}, the version of this site.</p>
     <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
     {{if not $tab.Programs}}<p class="mt-3 mb-0">{{if $tab.Unlisted}}The panel knows no programs of this site, but the server has some, see below.{{else if $tab.Unknown}}The panel knows no programs of this site.{{else}}This site has no programs.{{end}}</p>{{end}}
