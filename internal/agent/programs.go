@@ -838,7 +838,7 @@ func (a *Agent) restartProgram(ctx context.Context, ref api.ProgramRef, p rpc.Pr
 	} else if !ok {
 		return none, rpc.Conflict("the program is not set up on the server; save it again")
 	}
-	if err := a.oncePer(unit+" was restarted", maxProgramRestarts, ". The site itself can do it at any time with the command site-reload, which reloads its PHP as well"); err != nil {
+	if err := a.oncePer(unit+" was restarted", maxProgramRestarts, ". The site itself can do it at any time with the command \"simple-panel site reload\", which reloads its PHP as well"); err != nil {
 		return none, err
 	}
 	state, err := a.unitState(ctx, unit)

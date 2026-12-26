@@ -601,7 +601,7 @@ func TestASiteWithoutFilesSaysWhatToDoNext(t *testing.T) {
 		if got := strings.Contains(page.body, link) && link != ""; got != (link != "") || link == "" && strings.Contains(page.body, "step by step") {
 			t.Errorf("%s: a link to the documentation: %v", kind, got)
 		}
-		if got := strings.Contains(page.body, `href="/docs/deployment"`) && strings.Contains(page.text(), "site-reload"); got != (kind != "static") {
+		if got := strings.Contains(page.body, `href="/docs/deployment"`) && strings.Contains(page.text(), "simple-panel site reload"); got != (kind != "static") {
 			t.Errorf("%s: a link to the page about deployments: %v", kind, got)
 		}
 	}

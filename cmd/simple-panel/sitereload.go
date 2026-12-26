@@ -8,19 +8,16 @@ import (
 	"io"
 	"io/fs"
 	"net"
-	"os/user"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
-	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 const (
-	// siteReloadLimit is how long site-reload tries in all.
+	// siteReloadLimit is how long "simple-panel site reload" tries in all.
 	siteReloadLimit = time.Minute
 
 	// siteReloadPause is as long as the pause that systemd makes after a few calls, so that waiting
@@ -28,27 +25,9 @@ const (
 	siteReloadPause = 2 * time.Second
 )
 
-// siteReloadCommand is "simple-panel site-reload", which the script site-reload of a site starts as
-// the user of the site. uid is that of the process.
-func siteReloadCommand(ctx context.Context, uid int, args []string, stdout, stderr io.Writer) int {
-	fail := func(code int, message any) int {
-		fmt.Fprintf(stderr, "site-reload: %v\n", message)
-		return code
-	}
-	if len(args) != 0 {
-		return fail(2, "usage: site-reload")
-	}
-	if uid == 0 {
-		return fail(1, "this is for the user of a site; root runs: systemctl reload sp-fpm-USER.service")
-	}
-	u, err := user.LookupId(strconv.Itoa(uid))
-	if err != nil {
-		return fail(1, err)
-	}
-	if _, err := ident.ParseSiteUser(u.Username); err != nil {
-		return fail(1, u.Username+" is not the user of a site")
-	}
-	return reloadClient{socket: api.ReloadSocket(u.Username), programs: filepath.Join(api.ProgramDir, u.Username), limit: siteReloadLimit, pause: siteReloadPause}.report(ctx, stdout, stderr)
+// newReloadClient is for "simple-panel site reload", for the user of a site and for root.
+func newReloadClient(site siteAccount) reloadClient {
+	return reloadClient{socket: api.ReloadSocket(site.user), programs: filepath.Join(api.ProgramDir, site.user), limit: siteReloadLimit, pause: siteReloadPause}
 }
 
 // reloadClient asks systemd at the socket of a site to reload its PHP and restart its programs.
@@ -60,7 +39,7 @@ type reloadClient struct {
 
 func (c reloadClient) report(ctx context.Context, stdout, stderr io.Writer) int {
 	if err := c.reload(ctx); err != nil {
-		fmt.Fprintf(stderr, "site-reload: %v\n", err)
+		fmt.Fprintf(stderr, "simple-panel site reload: %v\n", err)
 		return 1
 	}
 	fmt.Fprintln(stdout, "PHP of this site has been reloaded.")
