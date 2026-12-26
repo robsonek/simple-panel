@@ -28,6 +28,7 @@ var help = map[string]string{
 	"account":           "access.md#your-account",
 	"audit":             "server.md#the-audit-log",
 	"backups":           "backups.md",
+	"backups_restore":   "backups.md#a-site-that-was-deleted",
 	"confirm":           "access.md#authentication-codes",
 	"dashboard":         "server.md#the-dashboard",
 	"firewall":          "firewall.md",

@@ -73,9 +73,9 @@
 {{template "guide" .}}
 {{- end}}
 {{with .Missing -}}
-{{with .Command}}<p class="message"><code>{{.}}</code></p>{{end}}
 <p class="message">If it can go, delete it here as well. A new beginning creates it anew and empty.</p>
 <div class="btn-list mt-3">
+  {{if .Backups}}<a class="btn btn-primary" href="/sites/{{.ID}}/backups">Restore it from a backup</a>{{end}}
   <a class="btn" href="/sites/{{.ID}}/settings#delete">Delete it here as well</a>
   <form method="post" action="/sites/{{.ID}}/recreate">{{template "site-version" .}}<button class="btn">Create it anew, empty</button></form>
 </div>

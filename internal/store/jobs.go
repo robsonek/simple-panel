@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/ident"
 )
 
 // JobStatus is the state of a job. A job starts as queued and ends as
@@ -283,6 +285,19 @@ func (s *Store) PendingJobs(ctx context.Context, ops ...string) ([]Job, error) {
 		return nil, fmt.Errorf("list pending jobs: %w", err)
 	}
 	return jobs, nil
+}
+
+// LastSiteJob returns the last job of an operation whose request has the field Site with this
+// domain, or ErrNotFound. That is for a site which the panel does not list.
+func (s *Store) LastSiteJob(ctx context.Context, op string, domain ident.Domain) (Job, error) {
+	jobs, err := s.queryJobs(ctx, selectJob+" WHERE op = ? AND json_extract(payload, '$.Site') = ? ORDER BY jobs.id DESC LIMIT 1", op, domain.String())
+	if err != nil {
+		return Job{}, fmt.Errorf("find the last job %s of %s: %w", op, domain, err)
+	}
+	if len(jobs) == 0 {
+		return Job{}, ErrNotFound
+	}
+	return jobs[0], nil
 }
 
 // RecentJobs returns up to limit jobs, the newest first.

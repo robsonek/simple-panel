@@ -171,6 +171,7 @@ func (a *Agent) Register(s *rpc.Server) {
 	// These take as long as the backup that they begin with, and longer.
 	rpc.HandleLong(s, api.OpSiteDelete, a.deleteSite)
 	rpc.HandleLong(s, api.OpBackupRestore, a.restoreBackup)
+	rpc.HandleLong(s, api.OpSiteRestore, a.restoreMissing)
 	rpc.HandleRead(s, api.OpSiteStatus, a.siteStatus)
 	rpc.HandleRead(s, api.OpSiteCheck, a.checkSites)
 	rpc.HandleRead(s, api.OpSiteList, a.listSites)

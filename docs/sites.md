@@ -54,7 +54,7 @@ Its SSH keys still let people in. If somebody has broken into the site, delete t
 
 Enter the domain and a code at the end of the tab **Settings**, and choose **Delete site**. This deletes the site with its files, logs, databases, cron jobs and SSH keys.
 
-The panel makes a last backup first, and deletes nothing if that fails. As long as this backup is kept, which is 14 days unless you have changed it, you can [bring the site back](backups.md#a-site-that-was-deleted). This deletes a site on the server, without a last backup:
+The panel makes a last backup first, and deletes nothing if that fails. As long as this backup is kept, which is 14 days unless you have changed it, you can [bring the site back](backups.md#a-site-that-was-deleted) on the page **Backups**. This deletes a site on the server, without a last backup:
 
 ```sh
 sudo simple-panel site delete example.com --without-backup

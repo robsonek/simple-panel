@@ -220,6 +220,15 @@ func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts account
 			return rpc.Conflict(siteHome(spec.Domain) + " exists but was not created by the panel")
 		}
 	}
+	if ctx.Value(newSiteKey{}) != nil && kind == "" { // what was cut off may be this creation
+		present, err := a.loadSpec(specPath(spec.Domain))
+		if err != nil {
+			return err
+		}
+		if present != nil && present.Fingerprint() != spec.Fingerprint() {
+			return rpc.Conflict(fmt.Sprintf("%s is on this server already, with settings of its own, so it was not created and nothing was changed", spec.Domain))
+		}
+	}
 	if err := a.checkNames(spec); err != nil {
 		return err
 	}
@@ -273,10 +282,16 @@ func siteFiles(spec api.SiteSpec, gid, webGID int, use certificateUse) ([]file, 
 // existingKey is for a context in which a site may be changed, but not created.
 type existingKey struct{}
 
+// newSiteKey is for a context in which a site may be created, but not get other settings.
+type newSiteKey struct{}
+
 // applyRequested implements api.OpSiteApply.
 func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Progress) (struct{}, error) {
 	if req.Existing {
 		ctx = context.WithValue(ctx, existingKey{}, true)
+	}
+	if req.New {
+		ctx = context.WithValue(ctx, newSiteKey{}, true)
 	}
 	return a.applyCertified(ctx, req.SiteSpec, p)
 }

@@ -82,9 +82,9 @@
 <section class="card form-card mb-3" aria-labelledby="deleted-title">
   <div class="card-body">
     <h2 id="deleted-title">Not on this server</h2>
-    <p>These sites were deleted or were on an earlier server, but still have backups. The command brings a site back with its settings. It then shows up in the panel by itself.</p>
+    <p>These sites were deleted or were on an earlier server, but still have backups. A restore brings all of a site back, with its settings, cron jobs and SSH keys.</p>
     <ul class="entries">
-      {{range .Deleted}}<li><strong class="entry-title">{{.Domain}}</strong><p class="mb-1">Last backup from {{template "time" .Last}}{{if .Until.IsZero}}. It stays until root deletes it.{{else}}, kept until {{.Until.Format "2 Jan 2006"}}.{{end}}</p><code>sudo simple-panel backup restore --site {{.Domain}}</code></li>
+      {{range .Deleted}}<li><strong class="entry-title">{{.Domain}}</strong><p class="mb-2">Last backup from {{template "time" .Last}}{{if .Until.IsZero}}. It stays until root deletes it.{{else}}, kept until {{.Until.Format "2 Jan 2006"}}.{{end}}</p><a class="btn" href="{{.Path}}">Restore<span class="visually-hidden"> {{.Domain}}</span></a></li>
       {{end -}}
     </ul>
   </div>

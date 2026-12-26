@@ -688,6 +688,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/backups/run":            never, // a copy, which only root can read
 		"POST /sites/{id}/backups/restore":        always,
 		"POST /backups/run":                       never,
+		"POST /backups/restore/{domain}":          always,    // its programs run again, and its SSH keys let people in
 		"POST /backups/schedule":                  sometimes, // not for more backups than now
 		"POST /server/services/restart":           never,     // only what cannot lock anybody out, and it comes back
 		"POST /server/updates/look":               never,     // installs nothing

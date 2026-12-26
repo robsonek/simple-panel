@@ -175,7 +175,7 @@ func TestTheDashboardWarns(t *testing.T) {
 		{"a site that only has backups", func(p *serverPanel, site store.Site) {
 			p.broken["a.example"] = "gone"
 			p.backups.Deleted = []api.DeletedSite{{Domain: site.Spec.Domain, Last: p.time}}
-		}, "/sites/%d", []string{"a.example is not on this server any more", "sudo simple-panel backup restore --site a.example"}},
+		}, "/sites/%d/backups", []string{"a.example is not on this server any more", "There are backups of it. Restore the site"}},
 		{"a site that is not there", func(p *serverPanel, _ store.Site) { p.broken["a.example"] = "gone" }, "/sites/%d", []string{"a.example is not on this server"}},
 		{"a site that is not complete", func(p *serverPanel, _ store.Site) { p.broken["a.example"] = api.SiteIncomplete }, "/sites/%d", []string{"a.example was not completely created"}},
 		{"a change that was cut off", func(p *serverPanel, _ store.Site) { p.broken["a.example"] = api.SiteCutOff }, "/sites/%d", []string{"The last change of a.example is not finished"}},

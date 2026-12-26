@@ -213,6 +213,8 @@ func TestAJobLeadsToItsResult(t *testing.T) {
 		{api.OpBackupRun, gone, "/backups", "Go to the page Backups"},
 		{api.OpBackupSchedule, `{"Hours":6}`, "/backups", "Go to the page Backups"},
 		{api.OpBackupRestore, ofSite, path + "/backups", "Go to the tab Backups of a.example"},
+		{api.OpSiteRestore, ofSite, path, "Go to a.example"},
+		{api.OpSiteRestore, gone, "/sites", "Go to the page Sites"}, // which takes it over
 		{api.OpSiteApply, `{"Domain":"a.example"}`, path, "Go to a.example"},
 		{api.OpSiteApply, `{"Domain":"gone.example"}`, "", ""},
 		{api.OpTLSIssue, `{"Domain":"a.example"}`, path + "/tls", "Go to the tab Certificate of a.example"},

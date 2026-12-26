@@ -355,7 +355,14 @@ func backups(name string) api.BackupList {
 		add(api.BackupLocal, at(time.December, 3, 15, 22), api.BackupBeforeRestore)
 	}
 	first := map[string]time.Time{appSite: at(time.December, 17, 13, 52)}[name]
-	list.Snapshots = slices.DeleteFunc(list.Snapshots, func(b api.BackupSnapshot) bool { return b.Time.Before(first) })
+	last := now
+	if name == goneSite {
+		last = list.Deleted[0].Last
+		add(api.BackupRemote, last, api.BackupBeforeDeletion)
+		add(api.BackupLocal, last, api.BackupBeforeDeletion)
+	}
+	list.Snapshots = slices.DeleteFunc(list.Snapshots, func(b api.BackupSnapshot) bool { return b.Time.Before(first) || b.Time.After(last) })
 	slices.SortStableFunc(list.Snapshots, func(x, y api.BackupSnapshot) int { return y.Time.Compare(x.Time) })
+	list.Newest = &list.Snapshots[0]
 	return list
 }

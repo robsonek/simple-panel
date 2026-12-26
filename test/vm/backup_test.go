@@ -889,6 +889,14 @@ func TestBackupSFTP(t *testing.T) {
 	checkObjects(t, spec, "shop", password)
 	checkNoLeftovers(t)
 
+	// By hand, as in the docs.
+	afterRestoreBackup(t)
+	t.Setenv("HOME", "/root")
+	mustDocumented(t, `flock /run/simple-panel-backup-remote.lock env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/remote.key restic -r sftp://USER@HOST:22/DIRECTORY -o sftp.args="-F none -i /etc/simple-panel/backup/sftp_key -o IdentitiesOnly=yes -o UserKnownHostsFile=/etc/simple-panel/backup/sftp_known_hosts" forget --host old.example.com --unsafe-allow-remove-all --prune`, "sftp://USER@HOST:22/DIRECTORY", siteBackups(t, spec).Places[1].Address, "old.example.com", "shop.test")
+	if out := mustRun(t, "backup", "list", "--from", "remote"); strings.Contains(string(out), "shop.test") {
+		t.Errorf("still in the remote place:\n%s", out)
+	}
+
 	// The other place is down: this one goes on, and both tell the truth.
 	output(t, "/usr/bin/mv", "/home/storage/.ssh/authorized_keys", "/home/storage/.ssh/gone")
 	if out, err := simplePanel("backup", "run"); err == nil {

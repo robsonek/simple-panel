@@ -27,6 +27,11 @@ const (
 	// of the present state first, and does nothing if that fails.
 	OpBackupRestore = "backup.restore"
 
+	// OpSiteRestore takes a SiteRestore and brings a site back that is not on the server, all of it.
+	// It is refused if the site is there, so it never replaces anything: that is OpBackupRestore,
+	// which in turn never creates a site.
+	OpSiteRestore = "site.restore"
+
 	// OpBackupSchedule takes a BackupSchedule.
 	OpBackupSchedule = "backup.schedule"
 
@@ -82,13 +87,30 @@ type BackupRestore struct {
 var snapshotID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func (r BackupRestore) Check() error {
-	switch {
-	case r.Place != BackupLocal && r.Place != BackupRemote:
-		return errors.New("the place of the backup must be local or remote")
-	case !snapshotID.MatchString(r.Snapshot):
-		return errors.New("this is not the ID of a backup")
-	case !r.Files && !r.Databases:
+	if err := checkSnapshot(r.Place, r.Snapshot); err != nil {
+		return err
+	}
+	if !r.Files && !r.Databases {
 		return errors.New("choose the files, the databases or both")
+	}
+	return nil
+}
+
+// SiteRestore brings back a site with everything that a backup of it has.
+type SiteRestore struct {
+	Site     ident.Domain
+	Place    string // BackupLocal or BackupRemote
+	Snapshot string // BackupSnapshot.ID
+}
+
+func (r SiteRestore) Check() error { return checkSnapshot(r.Place, r.Snapshot) }
+
+func checkSnapshot(place, id string) error {
+	switch {
+	case place != BackupLocal && place != BackupRemote:
+		return errors.New("the place of the backup must be local or remote")
+	case !snapshotID.MatchString(id):
+		return errors.New("this is not the ID of a backup")
 	}
 	return nil
 }
@@ -100,10 +122,16 @@ type BackupList struct {
 	Hours         int       // see BackupSchedule
 	Next          time.Time // zero if none is scheduled
 	Running       bool      // of everything, or of the site that was asked for
-	Places        []BackupPlace
-	Snapshots     []BackupSnapshot // of the site that was asked for, the newest first
-	Deleted       []DeletedSite    // that can still be restored
-	LastRestore   *BackupRestored  // of the site that was asked for, if there was one
+	// Restoring: the site that was asked for is being restored. Running also counts backups, of
+	// which none has to do with a site that is not on the server.
+	Restoring bool
+	Places    []BackupPlace
+	Snapshots []BackupSnapshot // of the site that was asked for, the newest first
+	// Newest is the one of Snapshots that a restore takes if nobody chooses one: not always the
+	// first, because that may have a state that was given up, or a time in the future.
+	Newest      *BackupSnapshot
+	Deleted     []DeletedSite   // that can still be restored
+	LastRestore *BackupRestored // of the site that was asked for, if there was one
 }
 
 // BackupRestored is how a restore went.

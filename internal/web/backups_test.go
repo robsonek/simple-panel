@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +61,12 @@ func newBackupPanel(t *testing.T) *backupPanel {
 			}
 			return list, nil
 		case api.OpSiteList:
-			return api.SiteList{Sites: p.records}, nil
+			var query api.SiteListQuery
+			if err := json.Unmarshal(req, &query); err != nil {
+				return nil, err
+			}
+			except := func(record api.SiteRecord) bool { return slices.Contains(query.Except, record.Spec.Domain) }
+			return api.SiteList{Sites: slices.DeleteFunc(slices.Clone(p.records), except)}, nil
 		case api.OpSiteCheck:
 			if p.check != nil {
 				return p.check, nil
@@ -111,7 +117,7 @@ func TestBackupsPage(t *testing.T) {
 		{"not scheduled", func(l *api.BackupList) { l.Next = time.Time{} }, []string{"no next backup", "sudo systemctl enable --now simple-panel-backup.timer"}},
 		{"deleted", func(l *api.BackupList) {
 			l.Deleted = []api.DeletedSite{{Domain: domain("gone.example"), Last: p.time.Add(-24 * time.Hour), Places: []string{"local"}, Expires: true}}
-		}, []string{"gone.example", "sudo simple-panel backup restore --site gone.example", "5 Jan 2027"}},
+		}, []string{"gone.example", "Restore gone.example", "5 Jan 2027"}},
 		{"lost", func(l *api.BackupList) {
 			l.Deleted = []api.DeletedSite{{Domain: domain("lost.example"), Last: p.time.Add(-24 * time.Hour), Places: []string{"local"}}}
 		}, []string{"Not on this server", "lost.example", "stays until root deletes it"}},
@@ -144,13 +150,15 @@ func TestBackupsCannotBeDeletedOrTurnedOff(t *testing.T) {
 	p := newBackupPanel(t)
 	site := p.activeSite("a.example")
 	p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupLocal, ID: snapID, Time: p.time}}
-	for _, path := range []string{"/backups", sitePath(site) + "/backups"} {
+	p.check = &api.SiteCheck{Sites: []api.CheckedSite{{Domain: domain("a.example")}}}
+	p.list.Deleted = []api.DeletedSite{{Domain: domain("gone.example"), Last: p.time, Places: []string{api.BackupLocal}}}
+	for _, path := range []string{"/backups", sitePath(site) + "/backups", "/backups/restore/gone.example"} {
 		page := p.get(path)
 		for n := range page.nodes() {
 			action := attr(n, "action")
 			switch {
 			case n.Data != "form" || !strings.Contains(action, "backup"):
-			case action == "/backups/run", action == "/backups/schedule", action == sitePath(site)+"/backups/run", action == sitePath(site)+"/backups/restore":
+			case action == "/backups/run", action == "/backups/schedule", action == sitePath(site)+"/backups/run", action == sitePath(site)+"/backups/restore", action == "/backups/restore/gone.example":
 			default:
 				t.Errorf("%s has a form for %s", path, action)
 			}
@@ -371,7 +379,7 @@ func TestANewSiteWithOldBackupsIsAQuestion(t *testing.T) {
 	wantText(t, "not known", p.createSite("domain", "third.example", "kind", "static"), "not known whether there are backups of a site third.example")
 	p.change(func() { p.listFails = false })
 	res := p.createSite("domain", "lost.example", "kind", "static")
-	wantText(t, "the question", res, "There are backups of a site lost.example", "the last one from "+backupTime(p.time.Add(-20*24*time.Hour)), "sudo simple-panel backup restore --site lost.example")
+	wantText(t, "the question", res, "There are backups of a site lost.example", "the last one from "+backupTime(p.time.Add(-20*24*time.Hour)), "restore it on the page Backups")
 	form := res.form("/sites")
 	form.Set(codeField, p.code())
 	if res := p.submit("/sites", form); res.StatusCode != 303 {
@@ -388,14 +396,18 @@ func TestAMissingSiteIsNotCreatedByTheWay(t *testing.T) {
 	form := p.get(path + "/settings").form(path + "/settings")
 	p.change(func() { p.state, p.check = api.SiteState{}, &api.SiteCheck{Sites: []api.CheckedSite{}} })
 	overview := p.get(path + "/server")
-	wantText(t, "without backups", overview, "does not exist on the server", "There is no backup of it", "Delete it here as well", "Create it anew")
-	if strings.Contains(overview.text(), "Apply the settings again") {
+	wantText(t, "without backups", overview, "does not exist on the server", "There is no backup of it, so it cannot be restored", "Delete it here as well", "Create it anew")
+	if strings.Contains(overview.text(), "Apply the settings again") || strings.Contains(overview.body, path+"/backups") {
 		t.Errorf("%s", overview.text())
 	}
 	p.change(func() {
 		p.list.Deleted = []api.DeletedSite{{Domain: domain("a.example"), Last: p.time.Add(-time.Hour), Places: []string{"local"}}}
 	})
-	wantText(t, "with backups", p.get(path+"/server"), "the last one from "+backupTime(p.time.Add(-time.Hour)), "sudo simple-panel backup restore --site a.example", "Delete it here as well")
+	overview = p.get(path + "/server")
+	wantText(t, "with backups", overview, "the last one from "+backupTime(p.time.Add(-time.Hour)), "Restore it from a backup Delete it here as well Create it anew, empty")
+	if !strings.Contains(overview.body, `href="`+path+`/backups"`) || strings.Contains(overview.text(), "sudo") {
+		t.Errorf("no way to the restore: %s", overview.body)
+	}
 
 	jobs := p.jobs()
 	for _, tab := range []string{"settings", "php", "tls", "access", "databases", "cron", "ssh", "backups"} {
@@ -417,7 +429,7 @@ func TestAMissingSiteIsNotCreatedByTheWay(t *testing.T) {
 		}
 	}
 	question := p.post(path+"/recreate", "version", version)
-	wantText(t, "a new beginning", question, "creates a.example anew", "without any files or databases", "take the place of the old ones", "sudo simple-panel backup restore --site a.example")
+	wantText(t, "a new beginning", question, "creates a.example anew", "without any files or databases", "take the place of the old ones", "restore it on the page Backups")
 	if p.jobs() != jobs {
 		t.Fatal("created without a code")
 	}
@@ -465,7 +477,7 @@ func TestTheDeletionOfALostSiteSaysWhatIsLeft(t *testing.T) {
 		want   string
 	}{
 		"none":    {func() { p.list.Deleted = nil }, "There is no backup of it."},
-		"one":     {func() { p.list.Deleted = []api.DeletedSite{deleted} }, "from " + backupTime(last) + " and is kept until " + last.AddDate(0, 0, 14).Format("2 Jan 2006") + ". As long as it is there, this brings the site back: sudo simple-panel backup restore --site a.example"},
+		"one":     {func() { p.list.Deleted = []api.DeletedSite{deleted} }, "from " + backupTime(last) + " and is kept until " + last.AddDate(0, 0, 14).Format("2 Jan 2006") + ". As long as it is there, the page Backups can bring the site back."},
 		"lost":    {func() { d := deleted; d.Expires = false; p.list.Deleted = []api.DeletedSite{d} }, "is kept until root deletes it"},
 		"waiting": {func() { p.list.Deleted, p.list.Places[1].AsksRetention = []api.DeletedSite{deleted}, true }, "is kept until somebody says on the server for how many days"},
 	} {
@@ -507,9 +519,13 @@ func TestTryingAgainNamesEarlierBackups(t *testing.T) {
 	}
 	p.finish(store.JobFailed, "nginx rejected it")
 	path := sitePath(p.site())
-	wantText(t, "with backups", p.get(path), "Try again", "There are backups of a site with this name", "sudo simple-panel backup restore --site a.example")
+	page := p.get(path)
+	wantText(t, "with backups", page, "There are backups of a site with this name", "Try again Restore the earlier site")
+	if !strings.Contains(page.body, `href="`+path+`/backups">Restore the earlier site`) {
+		t.Errorf("no way to the restore: %s", page.body)
+	}
 	p.change(func() { p.list.Deleted = nil })
-	if page := p.get(path); !strings.Contains(page.text(), "Try again") || strings.Contains(page.text(), "backup restore") {
+	if page := p.get(path); !strings.Contains(page.text(), "Try again") || strings.Contains(page.text(), "Restore the earlier site") {
 		t.Errorf("without: %s", page.text())
 	}
 	if res := p.post(path+"/apply", "version", p.version()); res.StatusCode != 303 {
@@ -522,7 +538,7 @@ func TestDeletionTextsAreTrue(t *testing.T) {
 	site := p.activeSite("a.example")
 	p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupLocal, ID: snapID, Time: p.time.Add(-time.Hour)}}
 	settings, databases := sitePath(site)+"/settings", sitePath(site)+"/databases"
-	wantText(t, "site", p.get(settings), "A last backup is made first", "If that fails, nothing is deleted", "until the site is stopped, may not be in it", "kept for 14 days", "After that, all earlier backups of a.example are deleted together with it", "sudo simple-panel backup restore --site a.example")
+	wantText(t, "site", p.get(settings), "A last backup is made first", "If that fails, nothing is deleted", "until the site is stopped, may not be in it", "kept for 14 days", "After that, all earlier backups of a.example are deleted together with it", "Until then, the page Backups can bring the site back")
 	wantText(t, "database", p.get(databases), "at the last backup of the site, from "+backupTime(p.list.Snapshots[0].Time))
 	for _, path := range []string{settings, databases} {
 		if text := p.get(path).text(); strings.Contains(text, "cannot be undone") {
