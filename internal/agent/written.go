@@ -213,8 +213,9 @@ func (a *Agent) untouched(f file) (bool, error) {
 }
 
 var (
-	// newInUnits is what sandbox.tmpl has got since then, in six places.
+	// newInUnits is what the sandbox and PHP-FPM units have gained since then.
 	newInUnits = regexp.MustCompile(`# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n# None of these processes .*\nCapabilityBoundingSet=\n` +
+		`|# PHP only needs a read-only view .*\nProtectControlGroups=strict\nProtectKernelTunables=yes\nProtectKernelModules=yes\nProtectKernelLogs=yes\n` +
 		`|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+` +
 		`|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n` +
 		`|# ProtectSystem leaves /run as it is(?s:.*?)\nReadOnlyPaths=/run\n` +

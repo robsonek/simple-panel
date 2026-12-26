@@ -9,6 +9,11 @@ StartLimitIntervalSec=0
 Type=notify
 User={{.User}}
 Group={{.User}}
+# PHP only needs a read-only view of its own control group.
+ProtectControlGroups=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
 # Shared with the cron jobs of the site.
 Slice={{.Slice}}
 # How PHP-FPM learns that systemd has opened its socket as descriptor 3.
