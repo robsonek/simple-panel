@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Redis · simple-panel</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <nav class="menu" id="main-menu" aria-label="Main menu" popover>
+      <a href="../index.html">Home</a>
+      <a href="../docs/demo/index.html">Demo</a>
+      <a href="../docs/index.html" aria-current="true">Documentation</a>
+    </nav>
+    <div class="bar-end">
+      <a href="https://github.com/robsonek/simple-panel">Source code</a>
+      <a class="bar-button" href="../docs/installation.html">Install</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">All pages of the documentation</a></p>
+<main id="main">
+<h1 id="redis">Redis</h1>
+<p>Redis keeps data in the memory of the server, which is faster than files or a database. A site with PHP can have its cache, its queue and its sessions there. No site needs it: one without Redis works as before, and a server on which no site has it has nothing of it installed.</p>
+<p>Each Redis belongs to one site. No other site reaches it, and nobody from outside, because it listens on no port.</p>
+<h2 id="adding-redis">Adding Redis <a class="anchor" href="#adding-redis" aria-label="Link to: Adding Redis">#</a></h2>
+<ol>
+<li>Open the site and go to <strong>Redis</strong>.</li>
+<li>Enter the memory under <strong>Add Redis</strong> and choose what happens <strong>When it is full</strong>. For a cache, both are right as they are proposed. Choose <strong>Add</strong>. The first Redis on a server also installs the program, which takes a minute or two.</li>
+<li>Go back to the tab. Under <strong>Use it in the site</strong> are the lines for the settings of your application, with a button that copies them. There may be a warning above them. Read it first.</li>
+</ol>
+<p>What these lines do is on the pages about <a href="laravel.html#a-cache-a-queue-and-sessions-in-redis">Laravel</a> and <a href="wordpress.html#a-faster-site-with-redis">WordPress</a>. Any other program needs only the socket: it takes the place of the host, the port is 0, and there is no password.</p>
+<h2 id="one-or-two">One or two <a class="anchor" href="#one-or-two" aria-label="Link to: One or two">#</a></h2>
+<p>The choice under <strong>When it is full</strong> decides what a Redis is good for:</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th></th>
+<th><strong>Remove what was used least recently</strong></th>
+<th><strong>Refuse new data</strong></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>For</td>
+<td>a cache</td>
+<td>a queue and sessions</td>
+</tr>
+<tr>
+<td>When it is full</td>
+<td>old entries make room for new ones</td>
+<td>it takes nothing new, and pages that add a job or use a session show an error</td>
+</tr>
+<tr>
+<td>If the server crashes</td>
+<td>what came within the last minutes can be lost</td>
+<td>at most the last second is lost</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>One Redis cannot do both. If a site has its cache and its queue in the same one, either jobs and sessions disappear when the memory is full, or a large cache keeps new jobs out. So a site that wants both has two, which are called main and second. WordPress needs only one, for its cache.</p>
+<p>You can change the memory and this choice at any time with <strong>Save</strong>, and the data stays. With less memory, one for a cache removes what does not fit any more. One that refuses new data does not take less than it has in use, and before it becomes one that removes data, the panel asks, because it can have jobs and sessions.</p>
+<h2 id="how-much-memory">How much memory <a class="anchor" href="#how-much-memory" aria-label="Link to: How much memory">#</a></h2>
+<p>The proposed 256 MB are a good start for a cache. Redis takes only what its data needs. You can give each one at most half of the memory of the server. Redis, PHP, the cron jobs and the programs of a site together can have 75 % of it, see <a href="php.html#limits-of-a-site">Limits of a site</a>.</p>
+<p>A cache that is full is nothing bad: the tab then says how many entries were removed. If that number grows quickly, more memory makes the site faster. For one that refuses new data, the panel warns from 85 % on, on the tab, on the overview of the site and on the dashboard. Then give it more memory, or find out why so many jobs wait.</p>
+<h2 id="updates">Updates <a class="anchor" href="#updates" aria-label="Link to: Updates">#</a></h2>
+<p>Redis comes from <a href="https://packages.redis.io">packages.redis.io</a>, and is updated by itself like everything else, see <a href="server.html#updates">Updates</a>. Each Redis is restarted for that, one after the other. The site does not reach it for about a second, or for longer if it has much data to read, and then it has all of it again.</p>
+<h2 id="backups-and-restores">Backups and restores <a class="anchor" href="#backups-and-restores" aria-label="Link to: Backups and restores">#</a></h2>
+<p><strong>No backup has the data of a Redis,</strong> only its settings. A cache fills itself again, but jobs that wait and sessions cannot be had back.</p>
+<ul>
+<li><strong>A restore of the databases of a site empties its Redis.</strong> Jobs and sessions that are newer than the databases would not go together with them.</li>
+<li><strong>A restore of only the files leaves it as it is.</strong></li>
+<li><strong>A site that was deleted comes back with an empty Redis,</strong> also on another server.</li>
+</ul>
+<h2 id="removing-it">Removing it <a class="anchor" href="#removing-it" aria-label="Link to: Removing it">#</a></h2>
+<p>Take the lines out of the settings of the site first, or it shows errors. The pages about <a href="laravel.html#without-redis-again">Laravel</a> and <a href="wordpress.html#a-faster-site-with-redis">WordPress</a> say how. <a href="programs.html">Programs</a> that use it, such as Horizon, have to stop using it as well. Then choose <strong>Remove</strong> on the tab, and confirm it with a code. All data in it is deleted for good.</p>
+<p>A site that is turned off keeps its Redis. A site with Redis cannot become one without PHP before you have removed it.</p>
+<h2 id="looking-into-it">Looking into it <a class="anchor" href="#looking-into-it" aria-label="Link to: Looking into it">#</a></h2>
+<p>Log in to the site <a href="ssh.html">over SSH</a> and use <code>redis-cli</code> with the socket from the tab. This shows how it is, and the second command deletes everything in it, for example an old cache:</p>
+<pre><code class="language-sh">redis-cli -s SOCKET INFO
+redis-cli -s SOCKET FLUSHALL
+</code></pre>
+<p>What a site sets there with <code>CONFIG SET</code> counts until Redis starts again. The tab says so, and <strong>Save</strong> brings your settings back at once.</p>
+<h2 id="a-redis-of-your-own">A Redis of your own <a class="anchor" href="#a-redis-of-your-own" aria-label="Link to: A Redis of your own">#</a></h2>
+<p>The package of Redis comes with a service of its own, <code>redis-server</code>, which listens on <code>127.0.0.1:6379</code>, where every site could reach it. So the panel keeps it masked, and masks and stops it again if somebody starts it. If you need a Redis for something that is not a site, make a service with another name for it, give it a user of its own, and let it use a socket that only this user can open, or a password.</p>
+<h2 id="if-something-does-not-work">If something does not work <a class="anchor" href="#if-something-does-not-work" aria-label="Link to: If something does not work">#</a></h2>
+<ul>
+<li><strong>The job says that Redis is on the server already:</strong> somebody has installed it without the panel, which does not touch it. As long as it is there, no site can have one from the panel. If nobody needs it, remove it from the server and choose <strong>Apply it again</strong> on the tab. If it has to stay, choose <strong>Remove</strong> on the tab, or the panel goes on saying that the Redis of the site is missing.</li>
+<li><strong>The job says that its package repository cannot be used:</strong> the server does not reach packages.redis.io. Nothing was installed. Wait, and choose <strong>Apply it again</strong> on the tab.</li>
+<li><strong>&quot;Connection refused&quot; or &quot;No such file or directory&quot; in the log of the site:</strong> Redis does not run, or the socket in the settings is another one than on the tab. The tab says whether it runs, and names the command that shows why not.</li>
+<li><strong>&quot;OOM command not allowed when used memory &gt; 'maxmemory'&quot;:</strong> a Redis that refuses new data is full. Give it more memory.</li>
+<li><strong>&quot;called without any password configured&quot;:</strong> the settings of the site have a password for Redis from before. Take it out: this one has none.</li>
+<li><strong>The tab says that Redis has other settings on the server than in the panel:</strong> a change has failed, or somebody has restored an older backup on the server. Nothing changes by itself. <strong>Apply it again</strong> gives it those of the panel, and the tab says what that changes. Or save others.</li>
+<li><strong>The tab says that the last copy to the disk has failed:</strong> make room if the disk is full. Otherwise look whether the page <strong>Server</strong> recommends something under &quot;Redis may be unable to write its data to the disk&quot;, and <a href="server.html#memory-for-redis">follow it</a>.</li>
+</ul>
+</main>
+<nav id="pages" aria-label="Documentation">
+  <h2>First steps</h2>
+  <ul>
+    <li><a href="index.html">Overview</a></li>
+    <li><a href="installation.html">Installation</a></li>
+    <li><a href="access.html">Signing in and access</a></li>
+    </ul>
+  <h2>Sites</h2>
+  <ul>
+    <li><a href="sites.html">Sites</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Databases</a></li>
+    <li><a href="redis.html" aria-current="page">Redis</a>
+      <ul>
+        <li><a href="#adding-redis">Adding Redis</a></li>
+        <li><a href="#one-or-two">One or two</a></li>
+        <li><a href="#how-much-memory">How much memory</a></li>
+        <li><a href="#updates">Updates</a></li>
+        <li><a href="#backups-and-restores">Backups and restores</a></li>
+        <li><a href="#removing-it">Removing it</a></li>
+        <li><a href="#looking-into-it">Looking into it</a></li>
+        <li><a href="#a-redis-of-your-own">A Redis of your own</a></li>
+        <li><a href="#if-something-does-not-work">If something does not work</a></li>
+        </ul></li>
+    <li><a href="certificates.html">Certificates</a></li>
+    <li><a href="ssh.html">SSH and SFTP</a></li>
+    <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="programs.html">Programs that run all the time</a></li>
+    <li><a href="logs.html">Logs</a></li>
+    </ul>
+  <h2>Step by step</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Deployments</a></li>
+    </ul>
+  <h2>Backups</h2>
+  <ul>
+    <li><a href="backups.html">Backups</a></li>
+    <li><a href="recovery.html">Recovery</a></li>
+    </ul>
+  <h2>The server</h2>
+  <ul>
+    <li><a href="server.html">Server and updates</a></li>
+    <li><a href="firewall.html">Firewall</a></li>
+    <li><a href="own-settings.html">Settings of your own</a></li>
+    <li><a href="security.html">Security</a></li>
+    <li><a href="php-without-sury.html">PHP without Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>This is about simple-panel 0.3.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+</div></footer>
+</body>
+</html>

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Programs that run all the time · simple-panel</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header>
+  <div class="bar">
+    <a class="brand" href="../index.html"><img src="../docs/icon.svg" alt="" width="24" height="24">simple-panel</a>
+    <nav class="menu" id="main-menu" aria-label="Main menu" popover>
+      <a href="../index.html">Home</a>
+      <a href="../docs/demo/index.html">Demo</a>
+      <a href="../docs/index.html" aria-current="true">Documentation</a>
+    </nav>
+    <div class="bar-end">
+      <a href="https://github.com/robsonek/simple-panel">Source code</a>
+      <a class="bar-button" href="../docs/installation.html">Install</a>
+      <button type="button" class="bar-button menu-button" popovertarget="main-menu"><span class="menu-icon"></span><span class="hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<div class="columns">
+<p class="jump"><a href="#pages">All pages of the documentation</a></p>
+<main id="main">
+<h1 id="programs-that-run-all-the-time">Programs that run all the time</h1>
+<p>A site with PHP can have programs that run all the time, for example a worker that does the jobs of a queue. The server starts them, starts them again when they end, and gives them the new code after a deployment. A command that only has to run now and then is a <a href="cron.html">cron job</a>.</p>
+<p>A program runs as the user of the site and can do what a cron job of the site can do. It cannot choose a port to listen on, so it cannot be a web server of its own.</p>
+<h2 id="adding-a-program">Adding a program <a class="anchor" href="#adding-a-program" aria-label="Link to: Adding a program">#</a></h2>
+<ol>
+<li>Open the site and go to <strong>Programs</strong>.</li>
+<li>For Laravel, choose <strong>Fill the form for Horizon</strong> or <strong>Fill the form for a queue worker</strong>. For anything else, enter a name and the command under <strong>Add a program</strong>.</li>
+<li>Choose <strong>Continue</strong>, and confirm it with a code.</li>
+<li>Go back to the tab. After a moment, the program is &quot;Running&quot;. <strong>Output and settings</strong> leads to its page, which shows what it writes.</li>
+</ol>
+<p>The button only fills the form. You look at the program, change it if you like, and confirm it like any other.</p>
+<p>The command is one line, which <code>bash</code> runs in the directory of the site. <code>php</code> is the version of the site. The command has to go on by itself: a program that puts itself into the background looks as if it had ended. Do not write passwords into it, because all administrators see it, and it is kept in the logs of the panel.</p>
+<p>A site can have 10 programs. They share its memory with PHP, the cron jobs and <a href="redis.html">Redis</a>.</p>
+<h2 id="new-code">New code <a class="anchor" href="#new-code" aria-label="Link to: New code">#</a></h2>
+<p>A program reads its code once, when it starts. After you have changed the code, it has to start again:</p>
+<ul>
+<li><strong>After a deployment,</strong> <code>site-reload</code> runs at the end, which restarts the programs of the site as well, see <a href="deployment.html#why-site-reload-comes-last">Deployments</a>.</li>
+<li><strong>By hand,</strong> run <code>site-reload</code> in an SSH session, or choose <strong>Restart</strong> on the page of the program.</li>
+</ul>
+<p>An update of PHP and another PHP version for the site restart the programs too.</p>
+<h2 id="finishing-the-work">Finishing the work <a class="anchor" href="#finishing-the-work" aria-label="Link to: Finishing the work">#</a></h2>
+<p>None of this cuts a job off. The program is asked to end, may finish what it is doing, and then starts again with the new files. Meanwhile, the panel says &quot;Finishing its work&quot;, and until when at the latest. Nothing waits for it: a deployment ends at once, and several of them in a row lead to one start with the newest code.</p>
+<p>How long that may take is <strong>Time to finish its work (minutes)</strong>, which is 10 unless you change it, and 180 at most. Enter more than your longest job needs. What is not done by then is cut off. A program that is finishing its work already keeps the time that it has: another one that you save meanwhile counts only from the next time on. So do that before you deploy or restart.</p>
+<p>In some cases there is less time:</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>What happens</th>
+<th>Time for the present work</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Restart</strong>, <code>site-reload</code>, another command, switched off</td>
+<td>the time of the program</td>
+</tr>
+<tr>
+<td>The server restarts</td>
+<td>at most 10 minutes</td>
+</tr>
+<tr>
+<td>The program is deleted, or the site is disabled, restored or deleted</td>
+<td>30 seconds</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>So if you want to delete a program that is at work, switch it off first, and delete it once it is &quot;Off&quot;.</p>
+<p>The database can still go away under a job: an update of MariaDB restarts it, which takes some seconds. A job has to cope with that, for example by being tried again.</p>
+<h3 id="which-commands-can-do-that">Which commands can do that <a class="anchor" href="#which-commands-can-do-that" aria-label="Link to: Which commands can do that">#</a></h3>
+<p>The program has to end properly when it gets the signal <code>SIGTERM</code>. <code>queue:work</code> and Horizon do. One that does nothing with the signal is ended at once, in the middle of its work.</p>
+<p>How the command starts the program does not matter. After <code>cd current &amp;&amp;</code>, with more commands behind it, in a loop, in a pipe or with <code>flock</code>, the signal still goes to the program and not to the shell around it. What would come after it in the command is not run then. Only a command with a <code>trap</code> for <code>TERM</code> of its own has to pass the signal on to the program itself, or the program works on until its time is over, and is then cut off.</p>
+<h2 id="what-the-states-mean">What the states mean <a class="anchor" href="#what-the-states-mean" aria-label="Link to: What the states mean">#</a></h2>
+<ul>
+<li><strong>&quot;Running&quot;:</strong> all is well.</li>
+<li><strong>&quot;Finishing its work&quot;:</strong> see above.</li>
+<li><strong>&quot;Starts again in a moment&quot;:</strong> it has ended. One that ends itself now and then, such as <code>queue:work --max-time=3600</code>, is there for a second. If it ends right after each start, the pauses grow to a minute: then it has nothing to do, or is no program that runs all the time.</li>
+<li><strong>&quot;Broken&quot;:</strong> it ends with an error right after each start, at least three times in a row, or the server cannot start it at all. The overview of the site and the dashboard say so as well. The server goes on trying once a minute, so it comes back by itself once the reason is gone.</li>
+<li><strong>&quot;Off&quot;:</strong> you have switched it off, or the site is disabled.</li>
+<li><strong>&quot;Does not run&quot;:</strong> somebody has stopped it on the server. <strong>Restart</strong> brings it back.</li>
+<li><strong>&quot;Stopped for a restore&quot;:</strong> the site is being <a href="backups.html#restoring-a-site">restored</a>, or that was cut off. It starts again by itself once that has ended or was undone.</li>
+</ul>
+<h2 id="the-output">The output <a class="anchor" href="#the-output" aria-label="Link to: The output">#</a></h2>
+<p><strong>Output</strong> on the page of the program shows the end of what it has written, and is loaded again every 5 seconds. The server keeps the last 10 to 20 MB in the file that the page names. You can read it over <a href="ssh.html">SFTP</a>, also the part before that, which ends with <code>.1</code>. It is not in the backups.</p>
+<h2 id="changing-and-deleting">Changing and deleting <a class="anchor" href="#changing-and-deleting" aria-label="Link to: Changing and deleting">#</a></h2>
+<ul>
+<li><strong>For another command,</strong> you need a code, and so for whatever else you do here that starts a command that does not run now. The present one finishes its work first.</li>
+<li><strong>For another time to finish its work,</strong> you need none, and the program is not restarted. If it is finishing its work at that moment, the new time counts only from the next time on.</li>
+<li><strong>Without the tick at Runs,</strong> the program finishes its work and stays off.</li>
+<li><strong>Delete</strong> stops the program and deletes it with its log. That needs a code as well.</li>
+</ul>
+<p>There is one exception. Whatever applies the settings of the whole site, such as <strong>Apply the settings again</strong> on its overview or a change on its tab <strong>PHP</strong>, asks for no code because of its programs. But it also starts a program that somebody has stopped on the server, and finishes a change of one that was cut off. The command is always one that was confirmed before.</p>
+<p>The name cannot be changed. Add the program with another name, and delete the one from before.</p>
+<h2 id="if-the-panel-and-the-server-differ">If the panel and the server differ <a class="anchor" href="#if-the-panel-and-the-server-differ" aria-label="Link to: If the panel and the server differ">#</a></h2>
+<p>A change can fail, and somebody can restore an older backup on the server. Then the tab says how the programs there are different, and their settings do not change by themselves. What runs is what the server has. <strong>Apply all programs again</strong> gives the server what the panel lists, and the tab says before that what it changes and which commands start. Whatever you save on the page of one program is only about that one. But a deletion that has failed is tried again with every change.</p>
+<p>A change or a deletion that the server had begun and that was cut off, for example by a power failure, is another matter: the server finishes it by itself, at its next start or within six hours.</p>
+<p>Programs under <strong>Only on the server</strong> go on running, but the panel does not know them, for example because it was installed again. The page of each one has the button <strong>Take over</strong>, and can delete it.</p>
+<h2 id="backups">Backups <a class="anchor" href="#backups" aria-label="Link to: Backups">#</a></h2>
+<p>The programs are in the <a href="backups.html">backups</a> of the site with their commands. After a restore of a site that was deleted, they run again. A site with programs cannot become one without PHP before you have deleted them.</p>
+<h2 id="on-the-server">On the server <a class="anchor" href="#on-the-server" aria-label="Link to: On the server">#</a></h2>
+<p>Each program is a service of systemd with the name <code>sp-program-USER-NAME.service</code>, where <code>USER</code> is the user of the site. It does not need the panel: it goes on if the panel is stopped, updated or removed. To look at it as the administrator:</p>
+<pre><code class="language-sh">systemctl list-units 'sp-program-*'
+</code></pre>
+<p>If you restart one there yourself, use this option. Without it, an update of MariaDB has to wait until the program has finished its work:</p>
+<pre><code class="language-sh">sudo systemctl restart --no-block --job-mode=ignore-dependencies sp-program-USER-NAME.service
+</code></pre>
+<h2 id="if-something-does-not-work">If something does not work <a class="anchor" href="#if-something-does-not-work" aria-label="Link to: If something does not work">#</a></h2>
+<ul>
+<li><strong>&quot;Broken&quot;, with exit code 127:</strong> the command was not found. Look at how it is written.</li>
+<li><strong>&quot;Broken&quot;, and the output names a file that is not there:</strong> the command runs in the directory of the site, and not in the one of the project. With Laravel, <code>artisan</code> is in <code>current</code>.</li>
+<li><strong>&quot;Broken&quot;, and the server cannot start it:</strong> the site has used up its processes, or its memory. It runs again once there is room.</li>
+<li><strong>&quot;ended by SIGKILL&quot;:</strong> it took too much memory. All programs, PHP, the cron jobs and Redis of the site share it.</li>
+<li><strong>It still does what the old code did:</strong> it has not started again yet. Its page says since when it runs. Run <code>site-reload</code>.</li>
+<li><strong>A job is done twice, or is cut off after a minute:</strong> that is a setting of the project, see <a href="laravel.html#jobs-that-take-long">Jobs that take long</a>.</li>
+<li><strong>A program and a cron job do the same work:</strong> the tab says so if both work on the queue of Laravel. Once the program runs, <a href="laravel.html#if-a-cron-job-does-the-queue-so-far">disable the cron job, and delete it when it has finished</a>.</li>
+</ul>
+</main>
+<nav id="pages" aria-label="Documentation">
+  <h2>First steps</h2>
+  <ul>
+    <li><a href="index.html">Overview</a></li>
+    <li><a href="installation.html">Installation</a></li>
+    <li><a href="access.html">Signing in and access</a></li>
+    </ul>
+  <h2>Sites</h2>
+  <ul>
+    <li><a href="sites.html">Sites</a></li>
+    <li><a href="php.html">PHP</a></li>
+    <li><a href="databases.html">Databases</a></li>
+    <li><a href="redis.html">Redis</a></li>
+    <li><a href="certificates.html">Certificates</a></li>
+    <li><a href="ssh.html">SSH and SFTP</a></li>
+    <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="programs.html" aria-current="page">Programs that run all the time</a>
+      <ul>
+        <li><a href="#adding-a-program">Adding a program</a></li>
+        <li><a href="#new-code">New code</a></li>
+        <li><a href="#finishing-the-work">Finishing the work</a></li>
+        <li><a href="#what-the-states-mean">What the states mean</a></li>
+        <li><a href="#the-output">The output</a></li>
+        <li><a href="#changing-and-deleting">Changing and deleting</a></li>
+        <li><a href="#if-the-panel-and-the-server-differ">If the panel and the server differ</a></li>
+        <li><a href="#backups">Backups</a></li>
+        <li><a href="#on-the-server">On the server</a></li>
+        <li><a href="#if-something-does-not-work">If something does not work</a></li>
+        </ul></li>
+    <li><a href="logs.html">Logs</a></li>
+    </ul>
+  <h2>Step by step</h2>
+  <ul>
+    <li><a href="wordpress.html">WordPress</a></li>
+    <li><a href="laravel.html">Laravel</a></li>
+    <li><a href="deployment.html">Deployments</a></li>
+    </ul>
+  <h2>Backups</h2>
+  <ul>
+    <li><a href="backups.html">Backups</a></li>
+    <li><a href="recovery.html">Recovery</a></li>
+    </ul>
+  <h2>The server</h2>
+  <ul>
+    <li><a href="server.html">Server and updates</a></li>
+    <li><a href="firewall.html">Firewall</a></li>
+    <li><a href="own-settings.html">Settings of your own</a></li>
+    <li><a href="security.html">Security</a></li>
+    <li><a href="php-without-sury.html">PHP without Sury</a></li>
+    </ul>
+  </nav>
+</div>
+<footer><div>
+  <p>This is about simple-panel 0.3.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+</div></footer>
+</body>
+</html>

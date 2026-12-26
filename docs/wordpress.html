@@ -87,6 +87,17 @@ rm dump.sql
 </li>
 </ol>
 <p>To look at the site before you change the DNS, add its name to the <code>hosts</code> file of your computer, with the address of the new server.</p>
+<h2 id="a-faster-site-with-redis">A faster site with Redis <a class="anchor" href="#a-faster-site-with-redis" aria-label="Link to: A faster site with Redis">#</a></h2>
+<p>WordPress asks the database for the same things on every page. With <a href="redis.html">Redis</a>, it keeps the answers in the memory. That helps most where pages cannot be kept as a whole, for example in a shop or for visitors who are logged in.</p>
+<ol>
+<li>On the tab <strong>Redis</strong> of the site, choose <strong>Add</strong>. The proposed settings are right for WordPress, and it needs only one.</li>
+<li>Copy the lines under <strong>Use it in the site</strong> into <code>public/wp-config.php</code>, above the comment that says to stop editing.</li>
+<li>Install the plugin <strong>Redis Object Cache</strong> in WordPress, and choose &quot;Enable Object Cache&quot; in its settings.</li>
+</ol>
+<p>The plugin then says that it is connected. &quot;Flush Cache&quot; there empties the cache of this site and of no other one. Before you remove Redis from the site, turn the cache off in the plugin and take the lines out.</p>
+<p>Redis keeps the answers of the database. A page cache keeps whole pages that are finished, so that WordPress does not even start for most visitors, and it recommends one under Site Health. The plugin Cache Enabler works here next to Redis, without any setting on the server. For a shop, enter the cookies of the cart in its settings, under &quot;Cache Exclusions&quot; and &quot;Cookies&quot;, or visitors could see the cart of somebody else:</p>
+<pre><code class="language-text">/^(wp-postpass|wordpress_logged_in|comment_author|woocommerce_items_in_cart|wp_woocommerce_session)_?/
+</code></pre>
 <h2 id="images-and-pdf-files">Images and PDF files <a class="anchor" href="#images-and-pdf-files" aria-label="Link to: Images and PDF files">#</a></h2>
 <p>WordPress recommends the extension imagick, which is not installed, but works without it. To add it, open the page <strong>PHP</strong>, choose imagick beside your PHP version under <strong>Extensions</strong>, and choose <strong>Add</strong>. All sites with this version get it. Read there first what it means for a site that accepts uploads. It comes without Ghostscript: previews of PDF files are not made then, and pictures are not affected.</p>
 <h2 id="if-something-does-not-work">If something does not work <a class="anchor" href="#if-something-does-not-work" aria-label="Link to: If something does not work">#</a></h2>
@@ -111,9 +122,11 @@ rm dump.sql
     <li><a href="sites.html">Sites</a></li>
     <li><a href="php.html">PHP</a></li>
     <li><a href="databases.html">Databases</a></li>
+    <li><a href="redis.html">Redis</a></li>
     <li><a href="certificates.html">Certificates</a></li>
     <li><a href="ssh.html">SSH and SFTP</a></li>
     <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="programs.html">Programs that run all the time</a></li>
     <li><a href="logs.html">Logs</a></li>
     </ul>
   <h2>Step by step</h2>
@@ -122,6 +135,7 @@ rm dump.sql
       <ul>
         <li><a href="#from-an-empty-site-to-wordpress">From an empty site to WordPress</a></li>
         <li><a href="#moving-a-site-that-exists">Moving a site that exists</a></li>
+        <li><a href="#a-faster-site-with-redis">A faster site with Redis</a></li>
         <li><a href="#images-and-pdf-files">Images and PDF files</a></li>
         <li><a href="#if-something-does-not-work">If something does not work</a></li>
         </ul></li>
@@ -144,7 +158,7 @@ rm dump.sql
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.3.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

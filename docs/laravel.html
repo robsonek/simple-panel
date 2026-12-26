@@ -82,18 +82,82 @@ php current/artisan storage:link
 </code></pre>
 </li>
 <li>
-<p><strong>Scheduler.</strong> Go to the tab <strong>Cron</strong>, choose <strong>Fill the form for the Laravel scheduler</strong>, and confirm the job with a code. It runs this every minute, and is started even if the previous run is still going, so a task that takes some minutes does not hold up the others:</p>
+<p><strong>The scheduler.</strong> Go to the tab <strong>Cron</strong>, choose <strong>Fill the form for the Laravel scheduler</strong>, and confirm the job with a code. It runs this every minute, and is started even if the previous run is still going, so a task that takes some minutes does not hold up the others:</p>
 <pre><code class="language-sh">php current/artisan schedule:run
 </code></pre>
 <p>A task that must not run twice at the same time needs <code>withoutOverlapping()</code> in the project.</p>
 </li>
 <li>
-<p><strong>Queue.</strong> Add a second job that runs every minute. It does what is in the queue and ends. Leave <strong>Start it even if the previous run is still going</strong> off, so that one that is still at work is not started again:</p>
-<pre><code class="language-sh">php current/artisan queue:work --stop-when-empty
+<p><strong>The queue.</strong> Go to the tab <strong>Programs</strong>, choose <strong>Fill the form for a queue worker</strong>, and confirm the program with a code. It runs this all the time:</p>
+<pre><code class="language-sh">php current/artisan queue:work --max-time=3600
+</code></pre>
+<p>It does one job after the other, wherever the project keeps its queue, and begins anew every hour so that it never needs too much memory. If two jobs are to be done at the same time, add a second one. For more than that, use <a href="laravel.html#horizon">Horizon</a>.</p>
+</li>
+</ol>
+<p>The page about <a href="programs.html">programs</a> says what happens to a job when the code changes, and what to do if a program is broken. Octane and Reverb do not work, because a site cannot choose a port to listen on.</p>
+<h3 id="if-a-cron-job-does-the-queue-so-far">If a cron job does the queue so far <a class="anchor" href="#if-a-cron-job-does-the-queue-so-far" aria-label="Link to: If a cron job does the queue so far">#</a></h3>
+<p>Before version 0.3, a cron job had to do that: <code>php current/artisan queue:work --stop-when-empty</code>. It goes on working. With the program, a new job begins at once and not within a minute. To change from one to the other:</p>
+<ol>
+<li>Add the program as in step 8, and see that it is &quot;Running&quot;.</li>
+<li>On the tab <strong>Cron</strong>, choose <strong>Disable</strong> for the job. It starts no more, but a run that is going on may finish its work.</li>
+<li>Once that has ended, and the tab has no button <strong>Stop</strong> for it any more, choose <strong>Delete</strong>. Do not do that earlier: a deletion cuts off what the job is doing.</li>
+</ol>
+<p>Meanwhile, both can work at the same time. Each of them takes other jobs from the queue, so none is done twice.</p>
+<h2 id="a-cache-a-queue-and-sessions-in-redis">A cache, a queue and sessions in Redis <a class="anchor" href="#a-cache-a-queue-and-sessions-in-redis" aria-label="Link to: A cache, a queue and sessions in Redis">#</a></h2>
+<p>A new project has all of them in the database, which is enough for most. <a href="redis.html">Redis</a> is faster, and takes that work away from the database.</p>
+<ol>
+<li>
+<p>On the tab <strong>Redis</strong> of the site, choose <strong>Add</strong>. This one is for the cache. For the queue and the sessions, add a second one after that: the panel proposes <strong>Refuse new data</strong> for it, so that neither jobs nor sessions disappear.</p>
+</li>
+<li>
+<p>Under <strong>Use it in the site</strong>, the tab then has the lines for <code>current/.env</code>. They take the place of those with the same names. With two, there is one more line for <code>config/database.php</code>.</p>
+</li>
+<li>
+<p>If the project keeps its settings in a cache, make that anew:</p>
+<pre><code class="language-sh">php current/artisan config:cache
 </code></pre>
 </li>
 </ol>
-<p>The panel installs no Redis server, and no program of a site can run all the time in this version. So Horizon, Octane and Reverb do not work. Keep the queue in the database, and let the job above work on it.</p>
+<p><strong>With only one Redis, look at the warning above the lines.</strong> Whatever is set to <code>redis</code> in <code>.env</code> lands in it. In one that removes data, sessions and jobs can disappear, and in one that refuses new data, a large cache keeps new jobs out.</p>
+<p>Visitors have to log in once more after the change. Jobs that wait in the database stay there, so let the queue become empty first. After that, <code>php current/artisan cache:clear</code> empties only the cache. A queue worker on the tab <strong>Programs</strong> needs the new settings as well: run <code>site-reload</code>.</p>
+<h3 id="without-redis-again">Without Redis again <a class="anchor" href="#without-redis-again" aria-label="Link to: Without Redis again">#</a></h3>
+<p>Let the queue become empty first. In <code>current/.env</code>, set <code>CACHE_STORE</code>, <code>SESSION_DRIVER</code> and <code>QUEUE_CONNECTION</code> back to <code>database</code>, or to what the project had before, and take out the lines that begin with <code>REDIS_</code>. Run <code>php current/artisan config:cache</code>, or the site goes on asking for Redis, and <code>site-reload</code>, so that its programs do not either. On the tab <strong>Programs</strong>, switch Horizon off, delete it once it is &quot;Off&quot;, and add a queue worker instead. Then remove Redis on the tab.</p>
+<h2 id="horizon">Horizon <a class="anchor" href="#horizon" aria-label="Link to: Horizon">#</a></h2>
+<p><a href="https://laravel.com/docs/horizon">Horizon</a> does the jobs of the queue with as many workers as there is work for, and has a page that shows them. It needs the queue in Redis.</p>
+<ol>
+<li>
+<p><a href="laravel.html#a-cache-a-queue-and-sessions-in-redis">Add Redis</a> to the site, with one that refuses new data for the queue, and see that <code>.env</code> has <code>QUEUE_CONNECTION=redis</code>.</p>
+</li>
+<li>
+<p>Add Horizon to the project. If you use <a href="deployment.html">Deployments</a>, run <code>composer require laravel/horizon</code> and <code>php artisan horizon:install</code> on your computer, commit what has changed, and deploy it. Otherwise, this is for the server:</p>
+<pre><code class="language-sh">cd current
+php ../composer.phar require laravel/horizon
+php artisan horizon:install
+cd ..
+</code></pre>
+</li>
+<li>
+<p>If the project keeps its settings in a cache, make that anew with <code>php current/artisan config:cache</code>.</p>
+</li>
+<li>
+<p>On the tab <strong>Programs</strong> of the site, choose <strong>Fill the form for Horizon</strong>, and confirm it with a code. It runs this all the time:</p>
+<pre><code class="language-sh">php current/artisan horizon
+</code></pre>
+</li>
+<li>
+<p>If there is a queue worker on the tab, Horizon does its work now. Take out the tick at <strong>Runs</strong> on its page, so that it finishes its present job, and delete it once it is &quot;Off&quot;. A cron job for the queue goes <a href="laravel.html#if-a-cron-job-does-the-queue-so-far">in the same way</a>.</p>
+</li>
+</ol>
+<p>The page of Horizon is <code>/horizon</code>. With <code>APP_ENV=production</code>, nobody can open it, not even you, before you have said who may: <code>app/Providers/HorizonServiceProvider.php</code> has the place for that, and expects the e-mail addresses of users who can log in to the site.</p>
+<p><code>config/horizon.php</code> says how many workers there are. Each needs the memory of a PHP process, and all of them share the memory of the site.</p>
+<p>You never need <code>horizon:terminate</code>: <code>site-reload</code> and <strong>Restart</strong> do the same, and wait for the jobs. Leave <code>fast_termination</code> in <code>config/horizon.php</code> as it is, which is off.</p>
+<h2 id="jobs-that-take-long">Jobs that take long <a class="anchor" href="#jobs-that-take-long" aria-label="Link to: Jobs that take long">#</a></h2>
+<p>Laravel itself ends a job after 60 seconds, whatever the panel does. For a longer one, three numbers have to fit together, each larger than the one before:</p>
+<ol>
+<li><strong>The time of the job:</strong> <code>timeout</code> in <code>config/horizon.php</code>, or <code>--timeout=300</code> in the command of the queue worker. A job can have its own with <code>public $timeout = 300;</code> in its class. But Horizon waits only as long as its <code>config/horizon.php</code> says when it has to end, and then cuts off whatever still runs. So enter the time of your longest job there in any case.</li>
+<li><strong>When it counts as lost:</strong> <code>retry_after</code> in <code>config/queue.php</code> for the connection that you use. If this is less than the job needs, a second worker begins it while the first one is still at it, and it is done twice. A new project has 90 seconds.</li>
+<li><strong>The time to finish on the tab Programs,</strong> which is 10 minutes unless you change it. Otherwise a deployment can cut the job off.</li>
+</ol>
 <h2 id="a-new-version-of-the-project">A new version of the project <a class="anchor" href="#a-new-version-of-the-project" aria-label="Link to: A new version of the project">#</a></h2>
 <p>Log in over SSH. If the project comes from git, this brings the newest version. Visitors see a page that says so for as long as it takes:</p>
 <pre><code class="language-sh">cd current
@@ -101,10 +165,10 @@ php artisan down
 git pull
 php ../composer.phar install --no-dev
 php artisan migrate --force
-php artisan queue:restart
 php artisan up
+site-reload
 </code></pre>
-<p><code>queue:restart</code> has a worker of the queue end after its present job, because it still has the old code. The cron job starts a new one. For updates without an interruption, see <a href="deployment.html#if-the-site-is-in-use-already">Deployments</a>.</p>
+<p><code>site-reload</code> has the queue worker or Horizon start again after its present job, because it still has the old code. For updates without an interruption, see <a href="deployment.html#if-the-site-is-in-use-already">Deployments</a>.</p>
 <h2 id="if-something-does-not-work">If something does not work <a class="anchor" href="#if-something-does-not-work" aria-label="Link to: If something does not work">#</a></h2>
 <ul>
 <li><strong>500, or an empty page.</strong> Look at <code>storage/logs/laravel.log</code> in the project, and at the tab <strong>Logs</strong>.</li>
@@ -112,6 +176,10 @@ php artisan up
 <li><strong>An upload is too large.</strong> The limit is <strong>Largest upload (MB)</strong> on the tab <strong>PHP</strong>.</li>
 <li><strong>A command says that a PHP extension is missing.</strong> See <a href="php.html#extensions">Extensions</a>.</li>
 <li><strong>A setting in <code>.env</code> has no effect.</strong> Run <code>php current/artisan config:clear</code>.</li>
+<li><strong>Jobs wait and nothing does them.</strong> Look at the tab <strong>Programs</strong>: a queue worker or Horizon has to be &quot;Running&quot; there. If the queue is in Redis, a worker for another connection does not see its jobs, so run <code>site-reload</code> after each change of <code>.env</code>.</li>
+<li><strong><code>/horizon</code> says 403.</strong> See <a href="laravel.html#horizon">Horizon</a>: nobody was allowed to open it yet.</li>
+<li><strong><code>/horizon</code> says that Horizon is inactive.</strong> Its program does not run, or it uses another Redis than the site. Run <code>php current/artisan config:cache</code> and <code>site-reload</code>.</li>
+<li><strong>An error that names Redis.</strong> See <a href="redis.html#if-something-does-not-work">If something does not work</a>.</li>
 </ul>
 </main>
 <nav id="pages" aria-label="Documentation">
@@ -126,9 +194,11 @@ php artisan up
     <li><a href="sites.html">Sites</a></li>
     <li><a href="php.html">PHP</a></li>
     <li><a href="databases.html">Databases</a></li>
+    <li><a href="redis.html">Redis</a></li>
     <li><a href="certificates.html">Certificates</a></li>
     <li><a href="ssh.html">SSH and SFTP</a></li>
     <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="programs.html">Programs that run all the time</a></li>
     <li><a href="logs.html">Logs</a></li>
     </ul>
   <h2>Step by step</h2>
@@ -137,6 +207,9 @@ php artisan up
     <li><a href="laravel.html" aria-current="page">Laravel</a>
       <ul>
         <li><a href="#from-an-empty-site-to-laravel">From an empty site to Laravel</a></li>
+        <li><a href="#a-cache-a-queue-and-sessions-in-redis">A cache, a queue and sessions in Redis</a></li>
+        <li><a href="#horizon">Horizon</a></li>
+        <li><a href="#jobs-that-take-long">Jobs that take long</a></li>
         <li><a href="#a-new-version-of-the-project">A new version of the project</a></li>
         <li><a href="#if-something-does-not-work">If something does not work</a></li>
         </ul></li>
@@ -158,7 +231,7 @@ php artisan up
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.3.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

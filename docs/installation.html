@@ -96,6 +96,27 @@ curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 <p>This shows the one that your server has:</p>
 <pre><code class="language-sh">gpg --show-keys --with-fingerprint /usr/share/keyrings/simple-panel-archive-keyring.asc
 </code></pre>
+<h3 id="where-a-package-comes-from">Where a package comes from <a class="anchor" href="#where-a-package-comes-from" aria-label="Link to: Where a package comes from">#</a></h3>
+<p>You do not have to believe that a package was built from the public code. From version 0.3.0 on, GitHub builds every package as well, and attests from which code. The maintainer builds the same on another computer, and signs a version only if both are the same, byte for byte.</p>
+<p>You need git, <a href="https://cli.github.com">the program of GitHub</a>, version 2.102.0 or newer, and an account there, best on your own computer. Run this, with the version and the architecture of your server:</p>
+<pre><code class="language-sh">version=0.3.0 arch=amd64 repo=robsonek/simple-panel
+package=simple-panel_${version}_$arch.deb
+curl -fsSLO &quot;https://robsonek.github.io/simple-panel/pool/main/s/simple-panel/$package&quot;
+commit=$(git ls-remote &quot;https://github.com/$repo&quot; &quot;refs/tags/v$version&quot; &quot;refs/tags/v$version^{}&quot; | tail -n 1 | cut -f1)
+gh attestation verify &quot;$package&quot; --repo &quot;$repo&quot; --limit 1000 --signer-workflow &quot;$repo/.github/workflows/release.yml&quot; --source-ref &quot;refs/tags/v$version&quot; --source-digest &quot;${commit:?no such tag}&quot; --signer-digest &quot;$commit&quot; --deny-self-hosted-runners &amp;&amp; echo &quot;Built from https://github.com/$repo/tree/$commit&quot;
+</code></pre>
+<p>Better than the file from the site is the one that your server gets: <code>apt-get download simple-panel=0.3.0</code> puts it into the present directory, and apt checks its signature. Copy it to your computer, and leave out the line with <code>curl</code>.</p>
+<ul>
+<li>It proves that this file was built on a computer of GitHub, by the file <code>.github/workflows/release.yml</code> of the commit that is shown, from this commit. Everybody can read both there.</li>
+<li>It does not prove that the code is good, or that the maintainer has set the tag and not somebody who got into the account. For that there is the signature, which apt checks. It says nothing about <code>install.sh</code>, and you have to trust GitHub.</li>
+</ul>
+<p>Do not leave out any of the options: without them, whatever anybody with access to the repository has had attested counts as well.</p>
+<p>You can also build the package yourself, and do without that trust. With Go, git, make and bash on Linux or macOS, this gives the same files. The last line compares one with the package from above, and says nothing if they are the same:</p>
+<pre><code class="language-sh">git clone --branch v0.3.0 https://github.com/robsonek/simple-panel
+cd simple-panel
+scripts/build-packages.sh v0.3.0
+cmp dist/simple-panel_0.3.0_amd64.deb ../simple-panel_0.3.0_amd64.deb
+</code></pre>
 <h2 id="running-the-setup-again">Running the setup again <a class="anchor" href="#running-the-setup-again" aria-label="Link to: Running the setup again">#</a></h2>
 <p>You can run <code>sudo simple-panel setup</code> at any time. It checks the whole server, repairs what is broken, and leaves what you have changed on purpose, which it names at its end. It is the first thing to try if something on the server is damaged.</p>
 </main>
@@ -121,9 +142,11 @@ curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
     <li><a href="sites.html">Sites</a></li>
     <li><a href="php.html">PHP</a></li>
     <li><a href="databases.html">Databases</a></li>
+    <li><a href="redis.html">Redis</a></li>
     <li><a href="certificates.html">Certificates</a></li>
     <li><a href="ssh.html">SSH and SFTP</a></li>
     <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="programs.html">Programs that run all the time</a></li>
     <li><a href="logs.html">Logs</a></li>
     </ul>
   <h2>Step by step</h2>
@@ -148,7 +171,7 @@ curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.3.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

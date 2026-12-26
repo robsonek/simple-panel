@@ -56,7 +56,9 @@
   <a href="sites-6-tls.html">Certificate</a>
   <a href="sites-6-access.html">Access</a>
   <a href="sites-6-databases.html">Databases</a>
+  <a href="sites-6-redis.html">Redis</a>
   <a href="sites-6-cron.html">Cron</a>
+  <a href="sites-6-programs.html">Programs</a>
   <a href="sites-6-ssh.html">SSH</a>
   <a href="sites-6-backups.html">Backups</a>
   <a href="sites-6-logs.html">Logs</a>
@@ -167,7 +169,7 @@
     <span class="form-check-label">The site is enabled</span>
   </label>
   
-  <p class="form-hint" id="enabled-hint">A disabled site keeps its files, but answers every request with status 503. Its PHP and cron jobs stop. Its SSH keys still let people in, and open sessions and tunnels to MariaDB go on: if somebody has broken in, also delete the keys on the tab SSH.</p>
+  <p class="form-hint" id="enabled-hint">A disabled site keeps its files, but answers every request with status 503. Its PHP and cron jobs stop. Its programs have 30 seconds to finish what they are doing, and what takes longer is cut off. Its SSH keys still let people in, and open sessions and tunnels to MariaDB go on: if somebody has broken in, also delete the keys on the tab SSH.</p>
 </div>
     <p>The new configuration is tested first. If the server refuses it, the site goes on as before.</p>
     <div><button class="btn btn-primary">Save and apply</button></div>
@@ -179,7 +181,7 @@
   
   <section class="card-body">
     <h2>Delete this site</h2>
-    <p>This deletes the site wiki.example.com with all files in /var/www/wiki.example.com, its logs, its system user and its database wiki_example_com with its user. It has 3 cron jobs and 0 SSH keys, which go as well, and so do its certificates. One of them is the certificate that you have uploaded: you cannot get it or its key back from the panel. A last backup is made first. If that fails, nothing is deleted. What the site writes after that backup has begun, until the site is stopped, may not be in it. The backup is kept for 30 days. After that, all earlier backups of wiki.example.com are deleted together with it, also those of a server that was lost. Until then it can be brought back on the server with: sudo simple-panel backup restore --site wiki.example.com</p>
+    <p>This deletes the site wiki.example.com with all files in /var/www/wiki.example.com, its logs, its system user and its database wiki_example_com with its user. It has 3 cron jobs and 0 SSH keys, which go as well, and so do its certificates. One of them is the certificate that you have uploaded: you cannot get it or its key back from the panel. A last backup is made first. If that fails, nothing is deleted. What the site writes after that backup has begun, until the site is stopped, may not be in it. The backup is kept for 30 days. After that, all earlier backups of wiki.example.com are deleted together with it, also those of a server that was lost. Until then, the page Backups can bring the site back.</p>
     
     <div class="mb-3">
   <label class="form-label" for="confirm_domain">Enter wiki.example.com to confirm</label>

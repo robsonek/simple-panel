@@ -1,0 +1,189 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Program · shop.example.com · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a aria-current="page" href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../programs.html#what-the-states-mean" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<p class="back"><a href="sites.html">All sites</a></p>
+<div class="page-head">
+  <h1>shop.example.com</h1>
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Active</span>
+</div>
+<nav class="tabs" aria-label="Pages of this site">
+  <a href="sites-5.html">Overview</a>
+  <a href="sites-5-settings.html">Settings</a>
+  <a href="sites-5-php.html">PHP</a>
+  <a href="sites-5-tls.html">Certificate</a>
+  <a href="sites-5-access.html">Access</a>
+  <a href="sites-5-databases.html">Databases</a>
+  <a href="sites-5-redis.html">Redis</a>
+  <a href="sites-5-cron.html">Cron</a>
+  <a aria-current="page" href="sites-5-programs.html">Programs</a>
+  <a href="sites-5-ssh.html">SSH</a>
+  <a href="sites-5-backups.html">Backups</a>
+  <a href="sites-5-logs.html">Logs</a>
+  </nav>
+
+
+
+
+<p class="back"><a href="sites-5-programs.html">All programs of this site</a></p>
+
+
+
+
+
+
+
+<section class="card form-card mb-3" aria-labelledby="program-title">
+  <div class="card-body">
+    <h2 id="program-title">Program horizon</h2>
+    <code class="cron-command">php current/artisan horizon</code>
+    
+    
+    
+    <div id="state-horizon">
+  
+  <dl class="facts">
+    <div><dt>State</dt><dd><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Running</span> since <time datetime="2026-12-18T13:26:00Z">18 Dec 2026, 13:26 UTC</time></dd></div>
+    <div><dt>Memory in use</dt><dd>205.0 MB</dd></div>
+    
+    
+  </dl>
+  
+</div>
+    <form class="mt-3" method="get" action="nothing.html" data-demo="" novalidate="">
+      <fieldset>
+        
+        <button class="btn">Restart</button>
+      </fieldset>
+    </form>
+  </div>
+  <div class="card-body">
+    <h2 id="output-title">Output</h2>
+    
+<div class="log" id="log" tabindex="0" role="region" aria-label="Text of the log">
+  <pre class="log-lines">
+
+   INFO  Horizon started successfully.
+
+  2026-12-21 09:16:19 App\Jobs\SendOrderConfirmation .............................. RUNNING
+  2026-12-21 09:16:20 App\Jobs\SendOrderConfirmation .........................  691 ms DONE
+  2026-12-21 09:17:08 App\Jobs\SendOrderConfirmation .............................. RUNNING
+  2026-12-21 09:17:09 App\Jobs\SendOrderConfirmation ......................... 1454 ms DONE
+  2026-12-21 09:18:21 App\Jobs\ResizeProductImage ................................. RUNNING
+  2026-12-21 09:18:22 App\Jobs\ResizeProductImage ............................  733 ms DONE
+  2026-12-21 09:19:15 App\Jobs\ResizeProductImage ................................. RUNNING
+  2026-12-21 09:19:16 App\Jobs\ResizeProductImage ............................ 1776 ms DONE
+  2026-12-21 09:20:06 App\Jobs\SendOrderConfirmation .............................. RUNNING
+  2026-12-21 09:20:07 App\Jobs\SendOrderConfirmation ......................... 1587 ms DONE
+  2026-12-21 09:21:15 App\Jobs\SendOrderConfirmation .............................. RUNNING
+  2026-12-21 09:21:16 App\Jobs\SendOrderConfirmation .........................  145 ms DONE
+  2026-12-21 09:21:36 App\Jobs\SendOrderConfirmation .............................. RUNNING
+  2026-12-21 09:21:37 App\Jobs\SendOrderConfirmation .........................  761 ms DONE
+  2026-12-21 09:23:09 App\Jobs\SendOrderConfirmation .............................. RUNNING
+  2026-12-21 09:23:10 App\Jobs\SendOrderConfirmation .........................  495 ms DONE
+  2026-12-21 09:24:51 App\Jobs\SendOrderConfirmation .............................. RUNNING
+  2026-12-21 09:24:52 App\Jobs\SendOrderConfirmation .........................  684 ms DONE
+  2026-12-21 09:25:27 App\Jobs\UpdateStock ........................................ RUNNING
+  2026-12-21 09:25:28 App\Jobs\UpdateStock ...................................  201 ms DONE
+  2026-12-21 09:26:45 App\Jobs\ResizeProductImage ................................. RUNNING
+  2026-12-21 09:26:46 App\Jobs\ResizeProductImage ............................  971 ms DONE
+  2026-12-21 09:28:29 App\Jobs\UpdateStock ........................................ RUNNING
+  2026-12-21 09:28:30 App\Jobs\UpdateStock ...................................  887 ms DONE
+  2026-12-21 09:30:00 App\Jobs\SendOrderConfirmation .............................. RUNNING
+  2026-12-21 09:30:01 App\Jobs\SendOrderConfirmation ......................... 1503 ms DONE
+  2026-12-21 09:31:37 App\Jobs\UpdateStock ........................................ RUNNING
+  2026-12-21 09:31:38 App\Jobs\UpdateStock ................................... 1272 ms DONE
+</pre>
+
+
+<p class="log-note">31 lines</p>
+</div>
+    <p class="form-hint mt-3 mb-0">The newest line is the last one. The server keeps the last 10 to 20 MB in <code>/var/log/simple-panel/sites/shop.example.com/program-horizon.log</code>. The user of this site can read it over <a href="sites-5-ssh.html">SFTP</a>.</p>
+  </div>
+</section>
+<div class="card form-card">
+  <form class="card-body" method="get" action="nothing.html" data-demo="" novalidate="">
+    <h2>Settings</h2>
+    <fieldset>
+      
+      
+<div class="mb-3">
+  <label class="form-label" for="command">Command</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="php current/artisan horizon" id="command" autocomplete="off" maxlength="4096" required="" aria-describedby="command-hint"/>
+  
+  <p class="form-hint" id="command-hint">One line, run by bash. It has to go on by itself, and not in the background.</p>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="minutes">Time to finish its work (minutes)</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="10" inputmode="numeric" id="minutes" autocomplete="off" maxlength="3" required="" aria-describedby="minutes-hint"/>
+  
+  <p class="form-hint" id="minutes-hint">As long as this, the program may go on with what it is doing before it is restarted or stopped. What is not done by then is cut off. From 1 to 180. When the server restarts, it has at most 10.</p>
+</div>
+<div class="mb-3">
+  <label class="form-check" for="enabled">
+    <input class="form-check-input" type="checkbox" value="on" checked="" id="enabled" aria-describedby="enabled-hint"/>
+    <span class="form-check-label">Runs</span>
+  </label>
+  
+  <p class="form-hint" id="enabled-hint">Without it, the program finishes its work and stays off.</p>
+</div>
+      <p>If this starts a command that does not run now, you confirm the next step with a code. A program that runs may first finish what it is doing.</p>
+      <div><button class="btn btn-primary">Save</button></div>
+    </fieldset>
+  </form>
+  <form class="card-body" method="get" action="nothing.html" data-demo="" novalidate="">
+    <h2>Delete</h2>
+    <fieldset>
+      
+      <p>The program is stopped and goes with its log. You confirm this with a code.</p>
+      <div><button class="btn">Delete</button></div>
+    </fieldset>
+  </form>
+</div>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

@@ -74,7 +74,7 @@ DB_DATABASE=the name of the database
 DB_USERNAME=its user
 DB_PASSWORD=&quot;its password&quot;
 </code></pre>
-<p>Use MariaDB and not SQLite: a database in the directory of a release stays behind with it.</p>
+<p>Use MariaDB and not SQLite: a database in the directory of a release stays behind with it. If the site has <a href="laravel.html#a-cache-a-queue-and-sessions-in-redis">Redis</a>, its lines belong into this file as well, and it goes on with every release. So do its <a href="programs.html">programs</a>, such as Horizon or a queue worker, which start again with the new code after each deployment.</p>
 </li>
 </ol>
 <h3 id="if-the-site-is-in-use-already">If the site is in use already <a class="anchor" href="#if-the-site-is-in-use-already" aria-label="Link to: If the site is in use already">#</a></h3>
@@ -116,14 +116,15 @@ ln -s previous previous &amp;&amp; mv --exchange -T previous current
 </code></pre>
 <p>Going back does not undo what a deployment has changed in the database. If the old code cannot work with that, <a href="backups.html#restoring-a-site">restore the databases</a> from the backup as well. What visitors have done since then is lost with that.</p>
 <h2 id="why-site-reload-comes-last">Why site-reload comes last <a class="anchor" href="#why-site-reload-comes-last" aria-label="Link to: Why site-reload comes last">#</a></h2>
-<p><code>site-reload</code> is a command that every site with PHP has. It has the PHP of this site begin anew, and prints <code>PHP of this site has been reloaded.</code> The example runs it after each deployment and each rollback. You can also run it in an SSH session or in a cron job.</p>
+<p><code>site-reload</code> is a command that every site with PHP has. It has the PHP of this site begin anew, and prints <code>PHP of this site has been reloaded.</code> If the site has <a href="programs.html">programs</a>, it restarts those as well, and says so in a second line: <code>Its programs start again with the new files, each once it has finished what it is doing.</code> The example runs it after each deployment and each rollback. You can also run it in an SSH session or in a cron job.</p>
 <p>PHP keeps the code of each file in its memory. Every release has new files, and those of earlier ones stay there until PHP is reloaded. After many deployments the memory is full, and the site becomes slow without any message. Visitors see the new release also without <code>site-reload</code>, but then this comes nearer each time.</p>
 <ul>
 <li><strong>Requests that PHP is answering have up to 10 seconds to end.</strong> New ones wait for that long. What takes longer is cut off.</li>
 <li><strong>These requests still use the release from before.</strong> So keep at least two releases. The example keeps five.</li>
 <li><strong>A busy site can answer some requests with an error.</strong> 128 requests can wait. With more than about 13 per second for PHP, that is not enough if one request needs the whole 10 seconds just then.</li>
 <li><strong>If somebody has changed the PHP configuration of the site by hand,</strong> running requests may be cut off at once. The tab <strong>Overview</strong> says whether that is so, and <strong>Apply the settings again</strong> ends it.</li>
-<li><strong>It is only about PHP.</strong> It does not clear a cache of the project, and does not end cron jobs.</li>
+<li><strong>Programs finish their job first.</strong> The deployment does not wait for that. A worker that is at a job of ten minutes does it with the release from before, and starts again after it with the newest one, also if you have deployed three times meanwhile. If your jobs take that long, keep enough releases, so that the one that it still uses is not deleted.</li>
+<li><strong>It is only about PHP and programs.</strong> It does not clear a cache of the project, and does not end cron jobs.</li>
 </ul>
 <p>Without Deployer, for example if you write files over those of before with <code>git pull</code> or SFTP, you do not need it: PHP notices a changed file within seconds. If another tool makes releases, let it do what Deployer does at the end:</p>
 <pre><code class="language-sh">ln -s releases/2 next &amp;&amp; mv -T next current &amp;&amp; site-reload
@@ -158,14 +159,10 @@ task('build', function () {
 });
 after('deploy:update_code', 'build');
 
-// Workers of the queue end after their present job. The cron job starts new ones.
-after('deploy:symlink', 'artisan:queue:restart');
-after('rollback', 'artisan:queue:restart');
-
-// Laravel would also end Horizon, but cannot reach it from here, and the deployment would stop with an error.
+// Laravel would also end Horizon, but cannot reach it from here. site-reload restarts it.
 task('artisan:reload', artisan('reload --except=horizon:terminate', ['min' =&gt; '12.41']));
 
-desc('Reloads the PHP of the site');
+desc('Reloads the PHP of the site, and restarts its programs');
 task('site:reload', function () {
     run('site-reload');
 });
@@ -180,9 +177,10 @@ task('deploy:mark_failed', function () {
 after('deploy:failed', 'deploy:mark_failed');
 after('deploy:failed', 'deploy:unlock');
 </code></pre>
-<p>After the first deployment, add the cron jobs for the <a href="laravel.html#from-an-empty-site-to-laravel">scheduler and the queue</a>.</p>
+<p>After the first deployment, add the cron job for the scheduler and the program for the queue, see <a href="laravel.html#from-an-empty-site-to-laravel">the last two steps for Laravel</a>, or <a href="laravel.html#horizon">Horizon</a>.</p>
+<p>If you have a <code>deploy.php</code> from an earlier version of this page, it has two lines with <code>artisan:queue:restart</code>. They are only needed as long as a <a href="laravel.html#if-a-cron-job-does-the-queue-so-far">cron job does the queue</a>, and do no harm otherwise.</p>
 <h3 id="for-another-project">For another project <a class="anchor" href="#for-another-project" aria-label="Link to: For another project">#</a></h3>
-<p>Replace <code>recipe/laravel.php</code> with <code>recipe/composer.php</code>, or with <code>recipe/common.php</code> if the server does not have to install anything with Composer. Remove the three lines with <code>artisan</code>, and <code>build</code> if you do not need it. Then name the files and directories that have to survive a deployment, for example:</p>
+<p>Replace <code>recipe/laravel.php</code> with <code>recipe/composer.php</code>, or with <code>recipe/common.php</code> if the server does not have to install anything with Composer. Remove the line with <code>artisan</code> and the one above it, and <code>build</code> if you do not need it. Then name the files and directories that have to survive a deployment, for example:</p>
 <pre><code class="language-php">set('shared_files', ['config.php']);
 set('shared_dirs', ['public/uploads']);
 </code></pre>
@@ -197,6 +195,8 @@ set('shared_dirs', ['public/uploads']);
 <li><strong>A warning about <code>unzip</code>:</strong> it does no harm.</li>
 <li><strong>Only <code>site:reload</code> has failed:</strong> the new release is there already. The message says why, and <code>vendor/bin/dep site:reload</code> tries it again.</li>
 <li><strong>A change in <code>shared/.env</code> has no effect:</strong> the deployment keeps a copy of the settings in the release. Run <code>php current/artisan config:cache</code>.</li>
+<li><strong>An error that names Redis since you have added it:</strong> the lines from the tab <strong>Redis</strong> belong into <code>shared/.env</code>, and the one for <code>config/database.php</code> into the project, which you then deploy.</li>
+<li><strong>The queue still does what the old code did:</strong> its worker has a long job, or the deployment has not come to <code>site:reload</code>. The tab <strong>Programs</strong> says which.</li>
 <li><strong>Visitors get an error since the deployment:</strong> go back with <code>vendor/bin/dep rollback</code>, and look at the tab <strong>Logs</strong>.</li>
 </ul>
 </main>
@@ -212,9 +212,11 @@ set('shared_dirs', ['public/uploads']);
     <li><a href="sites.html">Sites</a></li>
     <li><a href="php.html">PHP</a></li>
     <li><a href="databases.html">Databases</a></li>
+    <li><a href="redis.html">Redis</a></li>
     <li><a href="certificates.html">Certificates</a></li>
     <li><a href="ssh.html">SSH and SFTP</a></li>
     <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="programs.html">Programs that run all the time</a></li>
     <li><a href="logs.html">Logs</a></li>
     </ul>
   <h2>Step by step</h2>
@@ -247,7 +249,7 @@ set('shared_dirs', ['public/uploads']);
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.3.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

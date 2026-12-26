@@ -2,7 +2,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 
-<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Check the certificate of app.example.com · simple-panel demo</title>
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Install the updates of MariaDB · simple-panel demo</title>
 <link rel="icon" href="icon.svg"/>
 <link rel="stylesheet" href="tabler.min.css"/>
 <link rel="stylesheet" href="app.css"/>
@@ -45,29 +45,32 @@
 
 
 <p class="back"><a href="jobs.html">All jobs</a></p>
-<h1>Check the certificate of app.example.com</h1>
+<h1>Install the updates of MariaDB</h1>
 <p class="visually-hidden" id="job-result" role="status"></p>
 <div class="card" id="job-progress">
   <div class="card-body">
-    <span class="status status-red"><span class="status-dot" aria-hidden="true"></span>Failed</span>
+    <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Succeeded</span>
     
     
     
     
-    <p class="message">app.example.com has no DNS record.</p>
+    
+    
     <dl class="job-facts">
-      <div><dt>Started by</dt><dd>support</dd></div>
-      <div><dt>Added</dt><dd><time datetime="2026-12-17T13:58:00Z">17 Dec 2026, 13:58 UTC</time></dd></div>
-      <div><dt>Started</dt><dd><time datetime="2026-12-17T13:58:00Z">17 Dec 2026, 13:58 UTC</time></dd></div>
-      <div><dt>Ended</dt><dd><time datetime="2026-12-17T13:58:03Z">17 Dec 2026, 13:58 UTC</time></dd></div>
+      <div><dt>Started by</dt><dd>admin</dd></div>
+      <div><dt>Added</dt><dd><time datetime="2026-12-15T07:35:00Z">15 Dec 2026, 07:35 UTC</time></dd></div>
+      <div><dt>Started</dt><dd><time datetime="2026-12-15T07:35:00Z">15 Dec 2026, 07:35 UTC</time></dd></div>
+      <div><dt>Ended</dt><dd><time datetime="2026-12-15T07:35:38Z">15 Dec 2026, 07:35 UTC</time></dd></div>
     </dl>
-    <p class="job-next"><a class="btn btn-primary" href="sites-7-tls.html">Go to the tab Certificate of app.example.com</a></p>
+    <p class="job-next"><a class="btn btn-primary" href="server.html">Go to the page Server</a></p>
   </div>
   <div class="card-body">
     <h2>Log</h2>
     <p class="mb-2">Times are in <span data-zone="">UTC</span>.</p>
     <ol class="job-log">
-      <li><time datetime="2026-12-17T13:58:00Z" data-clock="">13:58:00</time> <span>Checking where the names lead</span></li>
+      <li><time datetime="2026-12-15T07:35:00Z" data-clock="">07:35:00</time> <span>Updating package lists</span></li>
+      <li><time datetime="2026-12-15T07:35:12Z" data-clock="">07:35:12</time> <span>Update: mariadb-server from 1:11.8.4+maria~deb13 to 1:11.8.5+maria~deb13</span></li>
+      <li><time datetime="2026-12-15T07:35:25Z" data-clock="">07:35:25</time> <span>All of them are installed. Services that still use a replaced file are restarted within the next minutes</span></li>
       </ol>
   </div>
 </div>

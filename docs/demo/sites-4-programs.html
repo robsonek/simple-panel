@@ -1,0 +1,131 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+
+<meta http-equiv="Content-Security-Policy" content="default-src &#39;self&#39;; img-src &#39;self&#39; data:; base-uri &#39;none&#39;; form-action &#39;self&#39;"/><meta name="robots" content="noindex"/><title>Programs · autumn.example.com · simple-panel demo</title>
+<link rel="icon" href="icon.svg"/>
+<link rel="stylesheet" href="tabler.min.css"/>
+<link rel="stylesheet" href="app.css"/>
+<link rel="stylesheet" href="demo.css"/><script src="demo.js"></script><script src="app.js"></script>
+
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to the content</a>
+<header class="site-header">
+  <div class="container-xl site-header-row">
+    <a class="brand" href="../../index.html"><img src="icon.svg" alt="" width="24" height="24"/>simple-panel</a>
+    <nav class="main-menu" id="main-menu" aria-label="Main menu">
+      <a href="index.html">Dashboard</a>
+      <a aria-current="page" href="sites.html">Sites</a>
+      <a href="php.html">PHP</a>
+      <a href="firewall.html">Firewall</a>
+      <a href="backups.html">Backups</a>
+      <a href="server.html">Server</a>
+      <a href="jobs.html">Jobs</a>
+      <a href="../index.html">Documentation</a>
+      </nav>
+    <div class="header-end">
+      <a class="header-help" href="../programs.html" rel="noopener" target="_blank">Help<span class="visually-hidden"> with this page, in a new tab</span></a>
+      <details class="user-menu">
+        <summary class="btn btn-sm"><span class="visually-hidden">Signed in as </span><span class="user-name">admin</span></summary>
+        <div class="user-menu-content">
+          <a href="account.html">Account</a>
+          <button type="button" data-theme-switch="" data-js="" hidden="">Other theme</button>
+          <form method="get" action="../../index.html"><button>Sign out</button></form>
+        </div>
+      </details>
+      <button type="button" class="btn btn-sm menu-button" aria-expanded="false" aria-controls="main-menu"><span class="menu-icon" aria-hidden="true"></span><span class="visually-hidden">Menu</span></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="container-xl content">
+
+
+
+
+
+<p class="back"><a href="sites.html">All sites</a></p>
+<div class="page-head">
+  <h1>autumn.example.com</h1>
+  <span class="status status-secondary"><span class="status-dot" aria-hidden="true"></span>Disabled</span>
+</div>
+<nav class="tabs" aria-label="Pages of this site">
+  <a href="sites-4.html">Overview</a>
+  <a href="sites-4-settings.html">Settings</a>
+  <a href="sites-4-php.html">PHP</a>
+  <a href="sites-4-tls.html">Certificate</a>
+  <a href="sites-4-access.html">Access</a>
+  <a href="sites-4-databases.html">Databases</a>
+  <a href="sites-4-redis.html">Redis</a>
+  <a href="sites-4-cron.html">Cron</a>
+  <a aria-current="page" href="sites-4-programs.html">Programs</a>
+  <a href="sites-4-ssh.html">SSH</a>
+  <a href="sites-4-backups.html">Backups</a>
+  <a href="sites-4-logs.html">Logs</a>
+  </nav>
+
+
+
+
+
+
+
+<div class="alert alert-warning" role="status">The site is disabled, so its programs do not run.</div>
+
+
+
+
+<section class="card form-card mb-3" aria-labelledby="list-title">
+  <div class="card-body">
+    <h2 id="list-title">Programs</h2>
+    <p>A program runs all the time, for example a worker of a queue. It starts with the server and again whenever it has ended. The command <code>site-reload</code> restarts it as well, so after a deployment it has the new code.</p>
+    <p>Programs run as <code>sp_autumn_example_com_341976</code> in <code>/var/www/autumn.example.com</code>. <code>php</code> is PHP 8.4, the version of this site.</p>
+    <p class="mb-0">Commands are visible to all administrators and kept in the logs of the panel, so secrets belong in files of the site.</p>
+    <p class="mt-3 mb-0">This site has no programs.</p>
+  </div>
+  
+</section>
+
+
+<form class="card form-card" id="add-program" method="get" action="nothing.html" data-demo="" novalidate="">
+<fieldset>
+  
+  <section class="card-body">
+    <h2>Add a program</h2>
+    
+    <div class="mb-3">
+  <label class="form-label" for="name">Name</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="name" autocomplete="off" maxlength="31" required="" aria-describedby="name-hint"/>
+  
+  <p class="form-hint" id="name-hint">Lower-case letters, digits and -, for example queue. It cannot be changed later.</p>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="command">Command</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="command" autocomplete="off" maxlength="4096" required="" aria-describedby="command-hint"/>
+  
+  <p class="form-hint" id="command-hint">One line, run by bash. It has to go on by itself, and not in the background.</p>
+</div>
+<div class="mb-3">
+  <label class="form-label" for="minutes">Time to finish its work (minutes)</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="10" inputmode="numeric" id="minutes" autocomplete="off" maxlength="3" required="" aria-describedby="minutes-hint"/>
+  
+  <p class="form-hint" id="minutes-hint">As long as this, the program may go on with what it is doing before it is restarted or stopped. What is not done by then is cut off. From 1 to 180. When the server restarts, it has at most 10.</p>
+</div>
+<div class="mb-3">
+  <label class="form-check" for="enabled">
+    <input class="form-check-input" type="checkbox" value="on" checked="" id="enabled" aria-describedby="enabled-hint"/>
+    <span class="form-check-label">Runs</span>
+  </label>
+  
+  <p class="form-hint" id="enabled-hint">Without it, the program finishes its work and stays off.</p>
+</div>
+    <p>You confirm the next step with a code.</p>
+    <div><button class="btn btn-primary">Continue</button></div>
+  </section>
+</fieldset>
+</form>
+</main>
+
+
+<div class="demo-message" role="status"><div class="alert alert-info" hidden=""><p>This is a demo, so nothing happens. <a href="../installation.html">Install the panel</a></p><button type="button" class="btn btn-sm">Close</button></div></div>
+</body></html>

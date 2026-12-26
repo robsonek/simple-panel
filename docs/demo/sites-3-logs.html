@@ -56,7 +56,9 @@
   <a href="sites-3-tls.html">Certificate</a>
   <a href="sites-3-access.html">Access</a>
   <a href="sites-3-databases.html">Databases</a>
+  <a href="sites-3-redis.html">Redis</a>
   <a href="sites-3-cron.html">Cron</a>
+  <a href="sites-3-programs.html">Programs</a>
   <a href="sites-3-ssh.html">SSH</a>
   <a href="sites-3-backups.html">Backups</a>
   <a aria-current="page" href="sites-3-logs.html">Logs</a>
@@ -101,8 +103,8 @@
       <div class="mb-3"><button class="btn btn-primary">Refresh</button></div>
     </form>
     
-    <div class="log" id="log" tabindex="0" role="region" aria-label="Text of the log">
-      <pre class="log-lines">198.51.100.231 - - [21/Dec/2026:09:18:38 +0000] &#34;GET /category/recipes/ HTTP/2.0&#34; 200 13230 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
+<div class="log" id="log" tabindex="0" role="region" aria-label="Text of the log">
+  <pre class="log-lines">198.51.100.231 - - [21/Dec/2026:09:18:38 +0000] &#34;GET /category/recipes/ HTTP/2.0&#34; 200 13230 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
 198.51.100.56 - - [21/Dec/2026:09:18:52 +0000] &#34;GET /wp-login.php HTTP/2.0&#34; 200 30355 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
 198.51.100.130 - - [21/Dec/2026:09:19:11 +0000] &#34;GET /wp-content/uploads/2026/12/window.webp HTTP/2.0&#34; 200 15011 &#34;-&#34; &#34;Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36&#34;
 2001:db8:129::ba - - [21/Dec/2026:09:19:15 +0000] &#34;GET / HTTP/2.0&#34; 200 28574 &#34;-&#34; &#34;Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0&#34;
@@ -146,7 +148,7 @@
 
 
 <p class="log-note">40 lines</p>
-    </div>
+</div>
     <p class="form-hint mt-3">The newest line is the last one. The server keeps 14 older files in <code>/var/log/simple-panel/sites/blog.example.com</code>, one for each day or 100 MB. The user of this site can read them over <a href="sites-3-ssh.html">SFTP</a>.</p>
   </div>
 </section>

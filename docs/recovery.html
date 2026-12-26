@@ -120,7 +120,7 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd
 <p>If the whole directory of a site in <code>/var/www</code> is gone, neither works, and the message says what to do. First make sure that the disk with it is mounted (<code>findmnt</code>). If the files are really lost, make an empty directory, apply the site in the panel (<strong>Overview</strong>), and then restore it:</p>
 <pre><code class="language-sh">sudo mkdir /var/www/shop.example.com
 </code></pre>
-<p>The present state is saved first, so you can go back. If that fails because the disk is full, and the present state can go, add <code>--no-safety-backup</code>. If the site was deleted, the second command brings it back with everything.</p>
+<p>The present state is saved first, so you can go back. If that fails because the disk is full, and the present state can go, add <code>--no-safety-backup</code>. If the site was deleted, the second command brings it back with everything. In the panel, the page <strong>Backups</strong> does the same, see <a href="backups.html#a-site-that-was-deleted">A site that was deleted</a>.</p>
 <h2 id="after-a-recovery">After a recovery <a class="anchor" href="#after-a-recovery" aria-label="Link to: After a recovery">#</a></h2>
 <ol>
 <li>
@@ -146,13 +146,13 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd
 </ol>
 <h2 id="good-to-know">Good to know <a class="anchor" href="#good-to-know" aria-label="Link to: Good to know">#</a></h2>
 <ul>
-<li>A restore creates each site with its user, PHP version (which is installed if it is missing), certificate, files, databases, cron jobs and SSH keys. If no other site uses that version yet, the extensions of the page <strong>PHP</strong> that it had are added as well. Otherwise, and for extensions that were installed on the server, the command names those that are missing.</li>
-<li>Sites that you had deleted on purpose are left out, as far as their last backup is in this place. If it was only on the lost server, or if you had deleted the site with <code>--without-backup</code>, it comes back, and you can delete it again. For a single site, use <code>--site DOMAIN</code> instead of <code>--all</code>.</li>
+<li>A restore creates each site with its user, PHP version (which is installed if it is missing), certificate, files, databases, cron jobs, programs and SSH keys. A site that had <a href="redis.html#backups-and-restores">Redis</a> has it again, but empty, and the first one installs it. If that is not possible, the site comes back without it, and the command says so. If no other site uses that version yet, the extensions of the page <strong>PHP</strong> that it had are added as well. Otherwise, and for extensions that were installed on the server, the command names those that are missing.</li>
+<li>Sites that you had deleted on purpose are left out, as far as their last backup is in this place. If it was only on the lost server, or if you had deleted the site with <code>--without-backup</code>, it comes back, and you can delete it again. For a single site, use <code>--site DOMAIN</code> instead of <code>--all</code>, or the page <strong>Backups</strong> in the panel.</li>
 <li>It is safe to wait: the backups of a site that is not restored yet stay. Only those that are older than the number of days before its last backup go, and those of a site that had been deleted, once you have said for how long to keep backups. But do not create a site by hand first and leave it like that: the panel then makes backups of the empty site, and after about two weeks these have taken the place of the real ones. The panel asks before it creates a site of which there are backups.</li>
-<li><strong>If you have created a site by hand already</strong>, delete it and restore the real one from an older backup, because the newest ones are those of the empty site: <code>sudo simple-panel backup list --site DOMAIN</code> shows all with their dates and sizes, and <code>sudo simple-panel backup restore --site DOMAIN --snapshot ID</code> brings one back, with its settings, cron jobs and SSH keys. Do not wait with that. If the empty site was deleted in the panel, that has made a last backup of it, and 14 days later all backups of that name go, also those of the lost server. <code>backup restore --all</code> does not bring back the real one either: it leaves out a site that was deleted, or takes the newest backup.</li>
+<li><strong>If you have created a site by hand already</strong>, delete it and restore the real one from an older backup, because the newest ones are those of the empty site. In the panel, the page <strong>Backups</strong> then lists it under <strong>Not on this server</strong>, and you choose the backup by its date. On the server, <code>sudo simple-panel backup list --site DOMAIN</code> shows all with their dates and sizes, and <code>sudo simple-panel backup restore --site DOMAIN --snapshot ID</code> brings one back, with its settings, cron jobs and SSH keys. Do not wait with that. If the empty site was deleted in the panel, that has made a last backup of it, and 14 days later all backups of that name go, also those of the lost server. <code>backup restore --all</code> does not bring back the real one either: it leaves out a site that was deleted, or takes the newest backup.</li>
 <li>The new server also needs an SSH server that is fit for sites, as after the setup. Otherwise the keys of a site are stored, but nobody can log in to it with them until that is solved, and the message says what to do.</li>
 <li>A site that is a proxy to a name, and not to an address, needs a name server that nginx can use on the new server. Without one, it is not restored, and the message says what to do.</li>
-<li>If the PHP version of an old backup cannot be installed any more, the site cannot be restored as it was. Create it by hand with a newer version, and take the files and databases from the backup, see below. Settings, cron jobs and SSH keys have to be entered again; <code>site.json</code> in the backup has them.</li>
+<li>If the PHP version of an old backup cannot be installed any more, the site cannot be restored as it was. Create it by hand with a newer version, and take the files and databases from the backup, see below. Settings, cron jobs, programs and SSH keys have to be entered again; <code>site.json</code> in the backup has them.</li>
 </ul>
 <h2 id="reading-a-backup-without-the-panel">Reading a backup without the panel <a class="anchor" href="#reading-a-backup-without-the-panel" aria-label="Link to: Reading a backup without the panel">#</a></h2>
 <p>The repositories are ordinary <a href="https://restic.net">restic</a> repositories. With restic and the recovery key you can read them on any computer:</p>
@@ -188,9 +188,11 @@ restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY restore ID --target /tmp/panel
     <li><a href="sites.html">Sites</a></li>
     <li><a href="php.html">PHP</a></li>
     <li><a href="databases.html">Databases</a></li>
+    <li><a href="redis.html">Redis</a></li>
     <li><a href="certificates.html">Certificates</a></li>
     <li><a href="ssh.html">SSH and SFTP</a></li>
     <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="programs.html">Programs that run all the time</a></li>
     <li><a href="logs.html">Logs</a></li>
     </ul>
   <h2>Step by step</h2>
@@ -224,7 +226,7 @@ restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY restore ID --target /tmp/panel
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.3.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

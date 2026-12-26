@@ -37,7 +37,7 @@
 <li>Look at the site. If it does not work, choose the previous version again.</li>
 </ol>
 <p>The page <strong>PHP</strong> says until when each version gets security fixes. Take the newest one that your application supports. The panel warns about a site whose version gets none any more.</p>
-<p>Cron jobs and SSH sessions use the version of the site, too.</p>
+<p>Cron jobs, programs and SSH sessions use the version of the site, too.</p>
 <p><strong>Remove</strong> takes a version off the server, if no site uses it. <strong>Repair</strong> is there if packages of a version are missing or half installed.</p>
 <h2 id="limits-of-a-site">Limits of a site <a class="anchor" href="#limits-of-a-site" aria-label="Link to: Limits of a site">#</a></h2>
 <p>The tab <strong>PHP</strong> of a site has these limits:</p>
@@ -87,11 +87,11 @@
 </div>
 <ul>
 <li><strong>&quot;Allowed memory size exhausted&quot; in the log:</strong> raise <strong>Memory limit (MB)</strong>.</li>
-<li><strong>The site is slow when many people are there:</strong> raise <strong>Processes</strong>. PHP and the cron jobs of a site together can have 75% of the memory of the server, and the panel warns if your numbers can be more than that.</li>
+<li><strong>The site is slow when many people are there:</strong> raise <strong>Processes</strong>. PHP, the cron jobs, the <a href="programs.html">programs</a> and the <a href="redis.html">Redis</a> of a site together can have 75% of the memory of the server, and the panel warns if the processes of PHP alone can be more than that.</li>
 </ul>
 <p>After a change of the limits, requests that PHP is answering have up to 10 seconds to end, and new ones wait for that long. What takes longer is cut off, so change limits at a quiet time.</p>
 <h2 id="extensions">Extensions <a class="anchor" href="#extensions" aria-label="Link to: Extensions">#</a></h2>
-<p>Each version has what WordPress and Laravel need. The page <strong>PHP</strong> lists some more under <strong>Extensions</strong>, and says what each of them is for. Choose one beside the version, and then <strong>Add</strong>. All sites with this version get it, also in their cron jobs and SSH sessions, and their PHP is restarted for that.</p>
+<p>Each version has what WordPress and Laravel need. The page <strong>PHP</strong> lists some more under <strong>Extensions</strong>, and says what each of them is for. Choose one beside the version, and then <strong>Add</strong>. All sites with this version get it, also in their cron jobs, programs and SSH sessions, and their PHP is restarted for that.</p>
 <p>Think twice about imagick if a site accepts uploads: it reads hundreds of formats, and security holes are found in it again and again.</p>
 <p>Others can only be installed on the server. This is for YAML and PHP 8.5:</p>
 <pre><code class="language-sh">sudo apt install php8.5-yaml
@@ -118,9 +118,11 @@
         <li><a href="#if-php-cannot-be-updated">If PHP cannot be updated</a></li>
         </ul></li>
     <li><a href="databases.html">Databases</a></li>
+    <li><a href="redis.html">Redis</a></li>
     <li><a href="certificates.html">Certificates</a></li>
     <li><a href="ssh.html">SSH and SFTP</a></li>
     <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="programs.html">Programs that run all the time</a></li>
     <li><a href="logs.html">Logs</a></li>
     </ul>
   <h2>Step by step</h2>
@@ -145,7 +147,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.3.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

@@ -52,7 +52,7 @@
 <p>The web server never hands out hidden files such as <code>.env</code>, or the source code of PHP. Files with the name <code>.htaccess</code> have no effect, because they are for another web server. What you need of them, you can write as redirects or as <a href="own-settings.html#directives-for-nginx">directives of your own</a>.</p>
 <h3 id="a-reverse-proxy">A reverse proxy <a class="anchor" href="#a-reverse-proxy" aria-label="Link to: A reverse proxy">#</a></h3>
 <p>Enter under <strong>Forward requests to</strong> where the requests go: scheme, host and port, for example <code>http://127.0.0.1:3000</code>. WebSockets work as well, and an upload can have up to 100 MB.</p>
-<p>An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs and SSH sessions of a site cannot choose a port to listen on. Let the application listen at <code>127.0.0.1</code>, at a port below 32768. Every site here can connect to it directly, past the password of its site.</p>
+<p>An application on this server has to run as a service of its own, which you set up as root. PHP, cron jobs, programs and SSH sessions of a site cannot choose a port to listen on. Let the application listen at <code>127.0.0.1</code>, at a port below 32768. Every site here can connect to it directly, past the password of its site.</p>
 <p>If the target has <code>https</code>, its certificate has to be valid. Turn on <strong>Accept any certificate</strong> only for a target that you trust and that has no valid one.</p>
 <h2 id="the-overview-of-a-site">The overview of a site <a class="anchor" href="#the-overview-of-a-site" aria-label="Link to: The overview of a site">#</a></h2>
 <p>The tab <strong>Overview</strong> shows the addresses, the certificate and the directories of the site. It also compares the site with what is really on the server. If something is different, it says what, and <strong>Apply the settings again</strong> puts it right.</p>
@@ -60,11 +60,11 @@
 <h2 id="changing-a-site">Changing a site <a class="anchor" href="#changing-a-site" aria-label="Link to: Changing a site">#</a></h2>
 <p>The tab <strong>Settings</strong> changes the other names, what the site is, its PHP version and its public directory. That neither moves nor deletes files. The new configuration is tested first, and if the server refuses it, the site goes on as before.</p>
 <h3 id="turning-a-site-off">Turning a site off <a class="anchor" href="#turning-a-site-off" aria-label="Link to: Turning a site off">#</a></h3>
-<p>Take away the tick at <strong>The site is enabled</strong> and choose <strong>Save and apply</strong>. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop.</p>
+<p>Take away the tick at <strong>The site is enabled</strong> and choose <strong>Save and apply</strong>. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its <a href="programs.html">programs</a> have 30 seconds to finish what they are doing, and are ended then. Its Redis keeps running with its data, if it has any.</p>
 <p>Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab <strong>SSH</strong> as well.</p>
 <h3 id="deleting-a-site">Deleting a site <a class="anchor" href="#deleting-a-site" aria-label="Link to: Deleting a site">#</a></h3>
-<p>Enter the domain and a code at the end of the tab <strong>Settings</strong>, and choose <strong>Delete site</strong>. This deletes the site with its files, logs, databases, cron jobs and SSH keys.</p>
-<p>The panel makes a last backup first, and deletes nothing if that fails. As long as this backup is kept, which is 14 days unless you have changed it, you can <a href="backups.html#a-site-that-was-deleted">bring the site back</a>. This deletes a site on the server, without a last backup:</p>
+<p>Enter the domain and a code at the end of the tab <strong>Settings</strong>, and choose <strong>Delete site</strong>. This deletes the site with its files, logs, databases, Redis, cron jobs, programs and SSH keys.</p>
+<p>The panel makes a last backup first, and deletes nothing if that fails. As long as this backup is kept, which is 14 days unless you have changed it, you can <a href="backups.html#a-site-that-was-deleted">bring the site back</a> on the page <strong>Backups</strong>. This deletes a site on the server, without a last backup:</p>
 <pre><code class="language-sh">sudo simple-panel site delete example.com --without-backup
 </code></pre>
 <p>Only what is in an earlier backup can be brought back then. The panel goes on listing the site, until you delete it there as well.</p>
@@ -118,9 +118,11 @@
         </ul></li>
     <li><a href="php.html">PHP</a></li>
     <li><a href="databases.html">Databases</a></li>
+    <li><a href="redis.html">Redis</a></li>
     <li><a href="certificates.html">Certificates</a></li>
     <li><a href="ssh.html">SSH and SFTP</a></li>
     <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="programs.html">Programs that run all the time</a></li>
     <li><a href="logs.html">Logs</a></li>
     </ul>
   <h2>Step by step</h2>
@@ -145,7 +147,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.3.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

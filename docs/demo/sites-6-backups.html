@@ -56,7 +56,9 @@
   <a href="sites-6-tls.html">Certificate</a>
   <a href="sites-6-access.html">Access</a>
   <a href="sites-6-databases.html">Databases</a>
+  <a href="sites-6-redis.html">Redis</a>
   <a href="sites-6-cron.html">Cron</a>
+  <a href="sites-6-programs.html">Programs</a>
   <a href="sites-6-ssh.html">SSH</a>
   <a aria-current="page" href="sites-6-backups.html">Backups</a>
   <a href="sites-6-logs.html">Logs</a>
@@ -70,10 +72,12 @@
 
 
 
+
 <section class="card form-card mb-3" aria-labelledby="list-title">
   <div class="card-body">
     <h2 id="list-title">Backups</h2>
     <p>Each one has the files, the databases and the settings of the site, unless its remark says otherwise. It is kept for 30 days. All sites are backed up together, see <a href="backups.html">Backups</a>.</p>
+    
     
     <form method="get" action="nothing.html" data-demo="" novalidate="">
       <fieldset>
@@ -228,8 +232,8 @@
     </tbody>
 </table>
   <details class="more-rows">
-    <summary>58 older backups</summary>
-    <table class="table table-vcenter card-table list-table backup-table">
+  <summary>58 older backups</summary>
+  <table class="table table-vcenter card-table list-table backup-table">
   <thead><tr><th>Time</th><th>ID</th><th>Place</th><th>Size</th><th>Remark</th></tr></thead>
   <tbody>
     <tr>
@@ -640,7 +644,7 @@
     </tr>
     </tbody>
 </table>
-  </details>
+</details>
 </section>
 <form class="card form-card" id="restore" method="get" action="nothing.html" data-demo="" novalidate="">
 <fieldset>
@@ -648,6 +652,7 @@
   <section class="card-body">
     <h2>Restore</h2>
     <p>This replaces the present state of the site. A backup of that is made first, so you can go back.</p>
+    
     
     <div class="mb-3">
   <label class="form-label" for="backup">Backup</label>

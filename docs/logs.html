@@ -44,12 +44,15 @@
 <li><strong>PHP:</strong> errors and warnings of PHP.</li>
 <li><strong>Cron jobs, last run:</strong> what the last run of each cron job has written.</li>
 </ul>
+<p>What a <a href="programs.html#the-output">program that runs all the time</a> writes is on its own page, which the tab <strong>Programs</strong> leads to.</p>
 <p><strong>Only lines with this text</strong> shows the lines with an address or a path, for example. Upper and lower case differ.</p>
 <h2 id="older-logs">Older logs <a class="anchor" href="#older-logs" aria-label="Link to: Older logs">#</a></h2>
-<p>The server keeps 14 older files of each log, one for each day or 100 MB. Read them over <a href="ssh.html">SSH or SFTP</a> as the user of the site, in the directory that the tab names. The older ones are compressed:</p>
+<p>The server keeps 14 older files of each log, one for each day. A log that grows fast gets a new file sooner: after 100 MB, and that of PHP after 25 MB. Read them over <a href="ssh.html">SSH or SFTP</a> as the user of the site, in the directory that the tab names. The older ones of nginx are compressed, those of PHP are not:</p>
 <pre><code class="language-sh">ls /var/log/simple-panel/sites/example.com
 zcat /var/log/simple-panel/sites/example.com/access.log.2.gz | tail
+tail /var/log/simple-panel/sites/example.com/php.log.2
 </code></pre>
+<p>PHP logs that a version before 0.3 has compressed stay for 14 days and are deleted then.</p>
 <p>Logs are not in the backups.</p>
 </main>
 <nav id="pages" aria-label="Documentation">
@@ -64,9 +67,11 @@ zcat /var/log/simple-panel/sites/example.com/access.log.2.gz | tail
     <li><a href="sites.html">Sites</a></li>
     <li><a href="php.html">PHP</a></li>
     <li><a href="databases.html">Databases</a></li>
+    <li><a href="redis.html">Redis</a></li>
     <li><a href="certificates.html">Certificates</a></li>
     <li><a href="ssh.html">SSH and SFTP</a></li>
     <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="programs.html">Programs that run all the time</a></li>
     <li><a href="logs.html" aria-current="page">Logs</a>
       <ul>
         <li><a href="#finding-the-reason-of-an-error">Finding the reason of an error</a></li>
@@ -96,7 +101,7 @@ zcat /var/log/simple-panel/sites/example.com/access.log.2.gz | tail
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.3.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>

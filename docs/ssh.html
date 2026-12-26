@@ -55,9 +55,9 @@ sftp sp_example_com_0123ab@example.com
 <h2 id="what-a-session-can-do">What a session can do <a class="anchor" href="#what-a-session-can-do" aria-label="Link to: What a session can do">#</a></h2>
 <ul>
 <li><code>php</code> is the version of the site. <code>git</code>, <code>curl</code> and <code>rsync</code> are there as well, but no Node.js.</li>
-<li><code>site-reload</code> has the PHP of the site begin anew, as the last step of a <a href="deployment.html#why-site-reload-comes-last">deployment</a>.</li>
+<li><code>site-reload</code> has the PHP of the site begin anew and restarts its <a href="programs.html">programs</a>, as the last step of a <a href="deployment.html#why-site-reload-comes-last">deployment</a>.</li>
 <li>It sees the files of its own site and of no other one, and no processes outside of the session.</li>
-<li>Programs that you start end with the connection, also in the background. What has to run by itself belongs on the tab <strong>Cron</strong>.</li>
+<li>Programs that you start end with the connection, also in the background. What has to run by itself belongs on the tab <strong>Cron</strong>, and what has to run all the time on the tab <strong>Programs</strong>.</li>
 <li>It cannot choose a port to listen on. The only tunnel is the one to MariaDB, see <a href="databases.html#using-a-database-program-on-your-computer">Using a database program on your computer</a>.</li>
 </ul>
 <h2 id="taking-access-away">Taking access away <a class="anchor" href="#taking-access-away" aria-label="Link to: Taking access away">#</a></h2>
@@ -89,6 +89,7 @@ sftp sp_example_com_0123ab@example.com
     <li><a href="sites.html">Sites</a></li>
     <li><a href="php.html">PHP</a></li>
     <li><a href="databases.html">Databases</a></li>
+    <li><a href="redis.html">Redis</a></li>
     <li><a href="certificates.html">Certificates</a></li>
     <li><a href="ssh.html" aria-current="page">SSH and SFTP</a>
       <ul>
@@ -100,6 +101,7 @@ sftp sp_example_com_0123ab@example.com
         <li><a href="#if-you-cannot-connect">If you cannot connect</a></li>
         </ul></li>
     <li><a href="cron.html">Cron jobs</a></li>
+    <li><a href="programs.html">Programs that run all the time</a></li>
     <li><a href="logs.html">Logs</a></li>
     </ul>
   <h2>Step by step</h2>
@@ -124,7 +126,7 @@ sftp sp_example_com_0123ab@example.com
   </nav>
 </div>
 <footer><div>
-  <p>This is about simple-panel 0.2.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
+  <p>This is about simple-panel 0.3.0. The panel on your server has the pages for its own version: choose Documentation in its menu.</p>
 </div></footer>
 </body>
 </html>
