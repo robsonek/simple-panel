@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -251,6 +252,8 @@ func TestProgramFinishesItsJob(t *testing.T) {
 
 	checkDatabaseDoesNotWait(t, spec)
 	checkEveryEndIsClean(t, spec)
+	checkSignalAtTheStart(t, spec)
+	checkDeafProgram(t, spec)
 }
 
 // checkDatabaseDoesNotWait restarts MariaDB while a program finishes its work. An update of its package does
@@ -272,11 +275,13 @@ func checkDatabaseDoesNotWait(t *testing.T, spec api.SiteSpec) {
 	mustSetPrograms(t, spec, nil, "slow")
 }
 
-// checkEveryEndIsClean ends a program again and again on a busy server. systemd often does not take the first
-// process of a namespace for its child, and then kills it right after the signal.
+// checkEveryEndIsClean ends a program again and again on a busy server, right after its start and a moment
+// later. systemd often does not take the first process of a namespace for its child, and then kills it right
+// after the signal.
 func checkEveryEndIsClean(t *testing.T, spec api.SiteSpec) {
 	t.Helper()
-	put(t, spec, "clean.sh", "echo begin >>ends.txt\ntrap 'sleep 1; echo end >>ends.txt; exit 0' TERM\necho ready\nwhile :; do sleep 0.1; done\n")
+	// Whatever has begun, also ends.
+	put(t, spec, "clean.sh", "trap 'sleep 0.5; echo end >>ends.txt; exit 0' TERM\necho begin >>ends.txt\nwhile :; do sleep 0.1; done\n")
 	mustSetPrograms(t, spec, []string{"clean 1 bash clean.sh"})
 	for range 3 {
 		burner := exec.Command("/usr/bin/yes")
@@ -285,22 +290,93 @@ func checkEveryEndIsClean(t *testing.T, spec api.SiteSpec) {
 		}
 		defer func() { burner.Process.Kill(); burner.Wait() }()
 	}
-	begun := func(n int) func() bool {
-		return func() bool { return strings.Count(string(readOptional("/var/www/a.test/ends.txt")), "begin") == n }
-	}
-	const rounds = 30
+	unit := programUnit(spec, "clean")
+	count := func(what string) int { return strings.Count(string(readOptional("/var/www/a.test/ends.txt")), what) }
+	const rounds = 45
 	for i := range rounds {
-		within(t, 20*time.Second, "it begins", begun(i+1))
-		time.Sleep(200 * time.Millisecond) // it has its trap
-		output(t, "/usr/bin/systemctl", "restart", "--no-block", "--job-mode=ignore-dependencies", programUnit(spec, "clean"))
+		started := property(t, unit, "ExecMainStartTimestampMonotonic")
+		if i%3 > 0 {
+			time.Sleep(time.Duration(i%3) * 150 * time.Millisecond)
+		}
+		output(t, "/usr/bin/systemctl", "restart", "--no-block", "--job-mode=ignore-dependencies", unit)
+		// A signal that is lost leaves it running until its minute is over.
+		within(t, 15*time.Second, fmt.Sprintf("it starts again after restart %d", i+1), func() bool {
+			return property(t, unit, "ExecMainStartTimestampMonotonic") != started && property(t, unit, "ActiveState") == "active"
+		})
 	}
-	within(t, 20*time.Second, "it begins", begun(rounds+1))
-	if ends := strings.Count(string(readOptional("/var/www/a.test/ends.txt")), "end"); ends != rounds {
-		t.Errorf("%d of %d ends were clean", ends, rounds)
-	}
-	strange := strings.Count(output(t, "/usr/bin/journalctl", "--boot", "--output=cat", "--unit="+programUnit(spec, "clean")), "which is not our child")
-	t.Logf("%d ends, and %d times systemd did not take the program for its child", rounds, strange)
 	mustSetPrograms(t, spec, nil, "clean")
+	if begun, ended := count("begin"), count("end"); begun != ended || begun < rounds/2 {
+		t.Errorf("%d of %d ends were clean", ended, begun)
+	}
+	strange := strings.Count(output(t, "/usr/bin/journalctl", "--boot", "--output=cat", "--unit="+unit), "which is not our child")
+	t.Logf("%d restarts, and %d times systemd did not take the program for its child", rounds, strange)
+}
+
+// checkSignalAtTheStart restarts a program while its script is not ready for the signal yet, which the kernel
+// would throw away. On a server without a moment to spare, that can take as long as here.
+func checkSignalAtTheStart(t *testing.T, spec api.SiteSpec) {
+	t.Helper()
+	const script = api.ProgramDir + "/run"
+	whole := string(readOptional(script))
+	first, rest, ok := strings.Cut(whole, "\nchild=")
+	if !ok {
+		t.Fatal("the script has changed")
+	}
+	if err := os.WriteFile(script, []byte(first+"\nsleep 3\nchild="+rest), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustSetPrograms(t, spec, []string{"early 1 trap 'echo asked >>early.txt; exit 0' TERM; echo begins >>early.txt; while :; do sleep 0.1; done"})
+	unit := programUnit(spec, "early")
+	time.Sleep(time.Second)
+	if exists("/var/www/a.test/early.txt")() {
+		t.Error("it works already, so this proves nothing")
+	}
+	began := time.Now()
+	started := property(t, unit, "ExecMainStartTimestampMonotonic")
+	output(t, "/usr/bin/systemctl", "restart", "--no-block", "--job-mode=ignore-dependencies", unit)
+	within(t, 40*time.Second, "it starts again", func() bool { return property(t, unit, "ExecMainStartTimestampMonotonic") != started })
+	if lasted := time.Since(began); lasted > 10*time.Second {
+		t.Errorf("a restart right after the start has taken %s", lasted)
+	}
+	// Either nothing of the site has begun, or it was told and has ended by itself.
+	if text := string(readOptional("/var/www/a.test/early.txt")); text != "" && text != "begins\nasked\n" {
+		t.Errorf("%q", text)
+	}
+	if err := os.WriteFile(script, []byte(whole), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustSetPrograms(t, spec, nil, "early")
+}
+
+// checkDeafProgram has one that never asks for the signal to end, however a site brings that about. The site is
+// disabled, and nobody waits for the ten minutes that the program has.
+func checkDeafProgram(t *testing.T, spec api.SiteSpec) {
+	t.Helper()
+	const script = api.ProgramDir + "/run"
+	whole := string(readOptional(script))
+	deaf := regexp.MustCompile(`(?m)^trap .*TERM$`).ReplaceAllString(whole, ":")
+	if deaf == whole {
+		t.Fatal("the script has changed")
+	}
+	if err := os.WriteFile(script, []byte(deaf), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustSetPrograms(t, spec, []string{"deaf 10 while :; do sleep 0.1; done"})
+	unit := programUnit(spec, "deaf")
+	within(t, 10*time.Second, "it runs", func() bool { return property(t, unit, "ActiveState") == "active" })
+	disabled := spec
+	disabled.Enabled = false
+	began := time.Now()
+	mustApply(t, disabled)
+	within(t, time.Minute, "it has ended", func() bool { return property(t, unit, "MainPID") == "0" })
+	if lasted := time.Since(began); lasted < 20*time.Second || lasted > 45*time.Second {
+		t.Errorf("a program that does not hear the signal has run for %s after its site was disabled", lasted)
+	}
+	if err := os.WriteFile(script, []byte(whole), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, spec)
+	mustSetPrograms(t, spec, nil, "deaf")
 }
 
 func TestProgramThatFails(t *testing.T) {
@@ -309,18 +385,19 @@ func TestProgramThatFails(t *testing.T) {
 	mustApply(t, spec)
 	uid := siteUser(t, spec).Uid
 	mustSetPrograms(t, spec, []string{
-		"fails 10 echo 'no such queue' >&2; exit 3",
+		"fails 10 date +%s >>fails.txt; echo 'no such queue' >&2; exit 3",
 		"unknown 10 artisn queue:work",
 		"dies 10 sleep 0.2; kill -SEGV $$",
-		"empty 10 true",
-		"hourly 10 sleep 62", // what --max-time does, only sooner
+		"empty 10 date +%s >>empty.txt",
+		"hourly 10 date +%s >>hourly.txt; sleep 62", // what --max-time does, only sooner
 	})
 	starts := func(name string) (seconds []int) {
-		for _, line := range strings.Split(output(t, "/usr/bin/journalctl", "--boot", "--output=short-unix", "--unit="+programUnit(spec, name)), "\n") {
-			at, rest, _ := strings.Cut(line, ".")
-			if n, err := strconv.Atoi(at); err == nil && strings.Contains(rest, ": Started ") {
-				seconds = append(seconds, n)
+		for _, word := range strings.Fields(string(readOptional("/var/www/a.test/" + name + ".txt"))) {
+			n, err := strconv.Atoi(word)
+			if err != nil {
+				t.Fatal(err)
 			}
+			seconds = append(seconds, n)
 		}
 		return seconds
 	}
@@ -339,6 +416,11 @@ func TestProgramThatFails(t *testing.T) {
 		t.Errorf("%+v, %+v", out.ProgramStatus, out.LastEnd)
 	}
 	checkHealthy(t, spec)
+	// The journal has what somebody wants to know, and no line for each start and end.
+	journal := output(t, "/usr/bin/journalctl", "--boot", "--output=cat", "--unit="+programUnit(spec, "fails"))
+	if !strings.Contains(journal, "status=3/") || strings.Contains(journal, "Started ") || strings.Contains(journal, "Stopped ") {
+		t.Errorf("the journal:\n%s", journal)
+	}
 
 	// The pauses grow, up to a minute. One that works for a while and ends has none.
 	time.Sleep(4*time.Minute - 30*time.Second)
@@ -523,23 +605,34 @@ func checkRestlessProgram(t *testing.T, a, b api.SiteSpec) {
 	}
 
 	// It ends its program all the time, and has it restarted as often as it can.
-	mustSetPrograms(t, a, []string{"short 1 exec sleep 1000"})
+	mustSetPrograms(t, a, []string{"short 1 echo start >>starts.txt; exec sleep 1000"})
 	unit := programUnit(a, "short")
 	eventually(t, "it runs", func() bool { return property(t, unit, "ActiveState") == "active" })
-	since := time.Now()
-	for time.Since(since) < 10*time.Second {
+	for since := time.Now(); time.Since(since) < 10*time.Second; time.Sleep(20 * time.Millisecond) {
 		asSite(t, a, "pkill -KILL -x sleep")
-		time.Sleep(20 * time.Millisecond)
 	}
-	count := func() int {
-		return strings.Count(output(t, "/usr/bin/journalctl", "--output=cat", fmt.Sprintf("--since=@%d", since.Unix()), "--unit="+unit), "Started ")
-	}
-	if n := count(); n < 2 || n > 6 {
+	if n := strings.Count(string(readOptional("/var/www/a.test/starts.txt")), "start"); n < 3 || n > 7 {
 		t.Errorf("%d starts in 10 seconds", n)
 	}
 	mustApply(t, b)
 	checkHealthy(t, b)
 	mustSetPrograms(t, a, nil, "short")
+
+	// Its PHP leaves no room for its program. The page says that it cannot be started, and it is not tried all
+	// the time.
+	filler := "/run/sp-test-fill.sh"
+	write(t, filler, "trap '' TERM\nwhile :; do sleep 1000 & done 2>/dev/null\n")
+	output(t, "/usr/bin/systemd-run", "--quiet", "--unit=sp-test-filler", "--slice=sp-site-"+a.User.String()+".slice", "--uid="+a.User.String(), "/bin/bash", filler)
+	time.Sleep(5 * time.Second)
+	mustSetPrograms(t, a, []string{"crowded 1 exec sleep 1000"})
+	within(t, 30*time.Second, "it cannot be started", func() bool { return programState(t, a, "crowded") == api.ProgramBroken })
+	time.Sleep(20 * time.Second)
+	if n, err := strconv.Atoi(property(t, programUnit(a, "crowded"), "NRestarts")); err != nil || n < 2 || n > 7 {
+		t.Errorf("%d attempts within half a minute, %v", n, err)
+	}
+	output(t, "/usr/bin/systemctl", "kill", "--signal=KILL", "sp-test-filler.service")
+	within(t, 80*time.Second, "it runs once there is room", func() bool { return programState(t, a, "crowded") == api.ProgramRuns })
+	mustSetPrograms(t, a, nil, "crowded")
 }
 
 func TestProgramsAndRestore(t *testing.T) {
@@ -551,12 +644,14 @@ func TestProgramsAndRestore(t *testing.T) {
 	mustApply(t, other)
 	// It does not want to end, and writes into the files and the database all the time.
 	put(t, spec, "busy.php", `<?php pcntl_signal(SIGTERM, SIG_IGN); $c = require __DIR__ . '/config.php';
-$db = null;
+// Each start has another one. The number of the process is often the same, in a namespace of its own. The files
+// are found by the path each time: after a restore, the previous directory is another one.
+$token = bin2hex(random_bytes(8)); $db = null; file_put_contents('/tmp/token', $token); echo $token, "\n";
 while (true) {
-    file_put_contents(__DIR__ . '/written', getmypid() . "\n", FILE_APPEND);
+    file_put_contents('/var/www/shop.test/written', $token . "\n", FILE_APPEND);
     try {
         $db ??= new PDO('mysql:unix_socket=/run/mysqld/mysqld.sock;dbname=' . $c['database'], $c['user'], $c['password']);
-        $db->exec('CREATE TABLE IF NOT EXISTS written (n INT)'); $db->exec('INSERT INTO written VALUES (1)');
+        $db->exec('CREATE TABLE IF NOT EXISTS written (token VARCHAR(20))'); $db->exec("INSERT INTO written VALUES ('$token')");
     } catch (Throwable $e) { $db = null; }
     usleep(20000);
 }`)
@@ -564,12 +659,33 @@ while (true) {
 	mustSetPrograms(t, spec, []string{"busy 180 php busy.php", "off off 10 true"})
 	unit := programUnit(spec, "busy")
 	works := func() bool { return exists("/var/www/shop.test/written")() }
+	token := func() string {
+		words := strings.Fields(string(programOutput(t, spec, "busy").Output))
+		if len(words) == 0 {
+			t.Fatal("the program has not begun")
+		}
+		return words[len(words)-1]
+	}
+	// writers are the starts of the program that have written into the files and into the database.
+	writers := func() (files, tables []string) {
+		files = slices.Compact(slices.Sorted(slices.Values(strings.Fields(string(readOptional("/var/www/shop.test/written"))))))
+		out := client(t, spec, "socket", "shop", password, "USE shop; SELECT DISTINCT token FROM written")
+		for _, word := range strings.Fields(out) {
+			if len(word) == 16 {
+				tables = append(tables, word)
+			}
+		}
+		return files, tables
+	}
 	changeShop(t, spec, "shop", password)
 
 	restore := func(files, databases bool, want string) {
 		t.Helper()
 		eventually(t, "it writes", works)
-		pid := mainPIDs(t, unit)[unit]
+		pid, before := mainPIDs(t, unit)[unit], token()
+		if a, b := writers(); !slices.Contains(a, before) || !slices.Contains(b, before) {
+			t.Errorf("%s has written neither into the files nor the database, so this proves nothing: %q, %q", before, a, b)
+		}
 		list := siteBackups(t, spec)
 		slices.Reverse(list.Snapshots) // the oldest one
 		done := make(chan error, 1)
@@ -603,13 +719,20 @@ while (true) {
 		if now := mainPIDs(t, unit)[unit]; now == pid {
 			t.Error("the program goes on as if nothing had happened")
 		}
+		// Whatever was restored, nothing of the one before is in it.
+		within(t, 20*time.Second, "the next one writes", func() bool {
+			a, b := writers()
+			return token() != before && slices.Contains(a, token()) && slices.Contains(b, token())
+		})
+		a, b := writers()
+		if files && !slices.Equal(a, []string{token()}) {
+			t.Errorf("the restored files have what %q have written, and not only %s", a, token())
+		}
+		if databases && !slices.Equal(b, []string{token()}) {
+			t.Errorf("the restored database has what %q have written, and not only %s", b, token())
+		}
 	}
-	// What was written before is gone, and there is only what the new process writes.
 	restore(true, false, "apple,pear one")
-	eventually(t, "it writes again", works)
-	if writers := strings.Fields(string(readOptional("/var/www/shop.test/written"))); len(slices.Compact(slices.Sorted(slices.Values(writers)))) != 1 {
-		t.Errorf("%d processes have written into the restored files", len(slices.Compact(slices.Sorted(slices.Values(writers)))))
-	}
 	restore(false, true, "apple one")
 	restore(true, true, "apple one")
 
@@ -629,14 +752,30 @@ while (true) {
 	if state := programState(t, spec, "off"); state != api.ProgramOff {
 		t.Errorf("the one that was off is %s", state)
 	}
-	// A disabled site has none that run, and this one is only asked to end.
+	// Somebody disables a site that was taken over. Its programs have half a minute, whatever their time is and
+	// also if they were asked to end before. Nobody waits for that.
+	restartProgram(t, spec, "busy")
+	eventually(t, "it is finishing", func() bool { return programState(t, spec, "busy") == api.ProgramFinishing })
 	spec.Enabled = false
+	began = time.Now()
 	if lasted := took(func() { mustApply(t, spec) }); lasted > 10*time.Second {
 		t.Errorf("disabling the site has taken %s", lasted)
 	}
 	if state := programState(t, spec, "busy"); state != api.ProgramFinishing {
 		t.Errorf("in a disabled site it is %s", state)
 	}
+	checkHealthy(t, spec)
+	within(t, time.Minute, "it has ended", func() bool { return programState(t, spec, "busy") == api.ProgramOff })
+	if lasted := time.Since(began); lasted < 25*time.Second || lasted > 42*time.Second {
+		t.Errorf("a program of a disabled site has ended after %s", lasted)
+	}
+	if left := asSite(t, spec, "pgrep -u $(id -u) -f busy.php"); strings.Contains(left, "\n1") {
+		t.Errorf("processes are left: %s", left)
+	}
+	checkHealthy(t, spec)
+	spec.Enabled = true
+	mustApply(t, spec)
+	eventually(t, "it runs again", func() bool { return programState(t, spec, "busy") == api.ProgramRuns })
 	checkHealthy(t, spec)
 }
 
@@ -652,7 +791,7 @@ func TestProgramsAndReboot(t *testing.T) {
 	}
 	webServer(t)
 	mustApply(t, spec)
-	put(t, spec, "never.sh", "trap '' TERM\necho \"$1 begins\" >>events.txt\nwhile :; do sleep 0.2; done\n")
+	put(t, spec, "never.sh", "trap '' TERM\n[ ! -e last-$1 ] || mv last-$1 before-$1\necho \"$1 begins\" >>events.txt\nwhile :; do sleep 0.2; date +%s >last-$1.new; mv last-$1.new last-$1; done\n")
 	put(t, spec, "clean.sh", `echo "clean begins" >>events.txt
 finish() {
 	for i in $(seq 25); do sleep 1; php -r 'fsockopen("unix:///run/mysqld/mysqld.sock") or exit(1);' && echo "$i" >last; done
@@ -677,6 +816,17 @@ while :; do sleep 0.1; done
 	asSite(t, spec, "echo restart >>/var/www/a.test/events.txt")
 	restartProgram(t, spec, "finishing")
 	eventually(t, "it is finishing", func() bool { return programState(t, spec, "finishing") == api.ProgramFinishing })
+	// A deployment and somebody in the panel ask for a restart when the server goes down already. That must not
+	// take the time of a program away.
+	const late = "/root/sp-test-late"
+	write(t, late+".sh", `until [ "$(systemctl is-system-running)" = stopping ]; do sleep 0.02; done
+for i in $(seq 30); do
+	setpriv --reuid=`+spec.User.String()+` --regid=`+spec.User.String()+` --clear-groups `+reloadCommand(spec)+`
+	systemctl --no-block --job-mode=ignore-dependencies restart `+programUnit(spec, "clean")+`
+	sync
+done
+`)
+	output(t, "/usr/bin/systemd-run", "--quiet", "--unit=sp-test-late", "--property=DefaultDependencies=no", "--property=StandardOutput=file:"+late+".txt", "--property=StandardError=file:"+late+".txt", "/bin/bash", late+".sh")
 	boot := bootID(t)
 	data, err := json.Marshal([]string{boot, strconv.FormatInt(time.Now().Unix(), 10)})
 	if err != nil {
@@ -720,14 +870,23 @@ func programsAfterReboot(t *testing.T, spec api.SiteSpec, before string) {
 		}
 		return seconds
 	}
-	began := at("Stopping " + programUnit(spec, "never"))
-	for _, name := range []string{"never", "finishing"} {
-		if lasted := at("Stopped "+programUnit(spec, name)) - began; lasted < 45 || lasted > 85 {
-			t.Errorf("%s has ended after %d s", name, lasted)
-		}
+	asked, err := strconv.Atoi(state[1])
+	if err != nil {
+		t.Fatal(err)
 	}
-	if stopped, last := at("Stopped mariadb.service"), at("Stopped "+programUnit(spec, "finishing")); stopped < last {
+	last := 0
+	for _, name := range []string{"never", "finishing"} {
+		end, err := strconv.Atoi(strings.TrimSpace(string(readOptional("/var/www/a.test/before-" + name))))
+		if err != nil || end-asked < 45 || end-asked > 85 {
+			t.Errorf("%s has ended after %d s, %v", name, end-asked, err)
+		}
+		last = max(last, end)
+	}
+	if stopped := at("Stopped mariadb.service"); stopped < last {
 		t.Error("MariaDB has ended before the programs")
+	}
+	if tried := string(readOptional("/root/sp-test-late.txt")); !strings.Contains(tried, "is destructive") {
+		t.Errorf("nobody has asked for a restart in the last moment, so this proves nothing about it: %q", tried)
 	}
 	startAgent(t)
 	eventually(t, "all run again", func() bool {

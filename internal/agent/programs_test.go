@@ -53,7 +53,7 @@ func TestProgramGolden(t *testing.T) {
 	}
 	// The numbers that the scripts have as well.
 	end := string(programEndScript)
-	if !strings.Contains(end, fmt.Sprintf("down=$((now + %d * 60))", api.ShutdownMinutes)) || !strings.Contains(end, fmt.Sprintf("-ge %d ]", programHealthy.Microseconds())) || !strings.Contains(end, "/run/simple-panel-programs/$unit") || !strings.Contains(string(programRunScript), programDir+"/$user/$1.command") {
+	if !strings.Contains(end, fmt.Sprintf("down=$((now + %d * 60))", api.ShutdownMinutes)) || !strings.Contains(end, fmt.Sprintf("soon=$((now + %d))", int(api.ProgramGrace.Seconds()))) || !strings.Contains(end, fmt.Sprintf("-ge %d ]", programHealthy.Microseconds())) || !strings.Contains(end, "/run/simple-panel-programs/$unit") || !strings.Contains(string(programRunScript), programDir+"/$user/$1.command") {
 		t.Error("the scripts have other numbers or places")
 	}
 }
@@ -167,10 +167,28 @@ func TestAProgramAtWorkIsLeftAlone(t *testing.T) {
 		t.Errorf("it was started %d times", n)
 	}
 
-	// The site is disabled, and enabled again before it has ended.
+	// The site is disabled, and enabled again before it has ended. A disabled site may be one that somebody
+	// has taken over, so its programs have half a minute, also those that were finishing before.
+	hurried := func() bool { ok, _ := s.exists(hurryPath(unit)); return ok }
+	disable := func() {
+		t.Helper()
+		var said []string
+		spec.Enabled = false
+		if _, err := s.applyCertified(t.Context(), spec, func(line string) { said = append(said, line) }); err != nil {
+			t.Fatal(err)
+		}
+		if !hurried() || !strings.Contains(strings.Join(said, "\n"), "The programs of the site have 30 seconds to finish") {
+			t.Errorf("in a hurry: %v, said %q", hurried(), said)
+		}
+	}
+	if hurried() {
+		t.Error("a program is in a hurry whose site is not disabled")
+	}
 	s.programs.busy[unit] = true
-	spec.Enabled = false
-	s.apply(spec)
+	if _, err := s.restartProgram(t.Context(), api.ProgramRef{Site: spec.Domain, Name: programNamed(t, "queue")}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	disable()
 	busy("queue: three with php8.5, finishing, then stop")
 	if state := s.status(spec); len(state.Drift) > 0 {
 		t.Errorf("drift %q", state.Drift)
@@ -178,8 +196,10 @@ func TestAProgramAtWorkIsLeftAlone(t *testing.T) {
 	spec.Enabled = true
 	s.apply(spec)
 	busy("queue: three with php8.5, finishing, then start")
-	spec.Enabled = false
-	s.apply(spec)
+	if hurried() {
+		t.Error("in an enabled site it is still in a hurry")
+	}
+	disable()
 	s.finishes(unit)
 	busy("")
 	spec.Enabled = true
@@ -189,6 +209,9 @@ func TestAProgramAtWorkIsLeftAlone(t *testing.T) {
 	s.programs.busy[unit] = true
 	s.mustSetPrograms(spec, []string{"queue 10 four"})
 	s.mustSetPrograms(spec, []string{"queue off 10 four"})
+	if hurried() {
+		t.Error("a program that is switched off by itself does not keep its time")
+	}
 	s.finishes(unit)
 	busy("")
 }
@@ -372,6 +395,9 @@ func TestAChangeOfProgramsSurvivesACrash(t *testing.T) {
 				s, _, _ := point.start(t)
 				if power {
 					s.bootPrograms()
+					if record, err := s.loadProgramRecord(spec.User.String(), "goes"); err != nil || record != nil && record.Gone && s.running[unitOfProgram(spec, "goes")] && !strings.HasSuffix(point.line, " disable "+unitOfProgram(spec, "goes")) {
+						t.Errorf("before %q: a program that was deleted starts with the server (%v)", point.line, err)
+					}
 				}
 				if err := again(s); err != nil {
 					t.Errorf("before %q, then %s: %v", point.line, what, err)
@@ -537,19 +563,106 @@ func TestProgramsAndRestore(t *testing.T) {
 	}
 
 	s, r, m, spec := prepare(t)
+	// What the site itself can see.
+	content := func(s *server, m *mariaServer) string {
+		return fmt.Sprintf("%s %v %v", readOrNothing(s, "/var/www/a.test/public/index.html"), m.tables["shop"], m.definitions["shop"])
+	}
+	restored := content(s, m)
+	s.write("/var/www/a.test/public/index.html", "two")
+	m.tables["shop"]["orders"] = "two"
+	before, halves := content(s, m), 0
 	var points crashes
 	points.watch(t, s, r, m)
-	if err := s.Restore(t.Context(), o, quiet); err != nil {
-		t.Fatal(err)
+	if err := s.Restore(t.Context(), o, quiet); err != nil || content(s, m) != restored || before == restored {
+		t.Fatalf("%v: %s", err, content(s, m))
 	}
 	for _, point := range points {
-		s, _, _ := point.start(t)
-		if err := s.finishRestores(t.Context()); err != nil {
-			t.Errorf("before %q: %v", point.line, err)
+		for _, power := range []bool{false, true} {
+			s, _, m := point.start(t)
+			if now := content(s, m); now != before && now != restored {
+				halves++
+				if power {
+					s.bootPrograms()
+				}
+				if got := s.programsOf(spec); got != "" {
+					t.Errorf("before %q, power %v: %q runs on a mixture", point.line, power, got)
+				}
+			} else if power {
+				s.bootPrograms()
+			}
+			if err := s.finishRestores(t.Context()); err != nil {
+				t.Errorf("before %q: %v", point.line, err)
+			}
+			if got := s.programsOf(spec); got != runs {
+				t.Errorf("cut off before %q, power %v: runs %q", point.line, power, got)
+			}
+			if !s.enabled[unitOfProgram(spec, "queue")] {
+				t.Errorf("cut off before %q, power %v: it does not start with the server", point.line, power)
+			}
 		}
-		if got := s.programsOf(spec); got != runs {
-			t.Errorf("cut off before %q: runs %q", point.line, got)
+	}
+	if halves == 0 {
+		t.Error("no point is in the middle, so this proves nothing")
+	}
+}
+
+// Until the deletion has begun, the site goes on as before, and with it its programs. From then on none
+// comes back.
+func TestADeletionThatWasCutOffLeavesNoProgramOff(t *testing.T) {
+	s, r, m := backupServer(t)
+	s.running[nginxService] = true
+	spec := phpSite(t, "a.test")
+	s.mustSetPrograms(spec, []string{"queue 10 x"})
+	unit := unitOfProgram(spec, "queue")
+	var points crashes
+	points.watch(t, s, r, m)
+	if err := s.DeleteSite(t.Context(), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	stopped, begun := 0, 0
+	for _, point := range points {
+		for _, power := range []bool{false, true} {
+			s, _, m := point.start(t)
+			if !power && !s.running[unit] {
+				stopped++
+			}
+			if power {
+				s.bootPrograms()
+			}
+			kind, err := s.unfinished("a.test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kind == markDelete {
+				begun++
+				if _, there := m.tables["shop"]; !there && s.running[unit] {
+					t.Errorf("before %q, power %v: it runs without its database", point.line, power)
+				}
+				if err := s.DeleteSite(t.Context(), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet); err != nil || len(s.leftOfPrograms(spec)) > 0 {
+					t.Errorf("before %q, power %v, once more: %v, left %q", point.line, power, err, s.leftOfPrograms(spec))
+				}
+				continue
+			}
+			if ok, _ := s.exists(specPath(spec.Domain)); !ok {
+				continue // it was at its end
+			}
+			// While somebody is at it, the renewal leaves them alone.
+			held, err := s.acquire(t.Context(), siteLock(spec.Domain))
+			if err != nil {
+				t.Fatal(err)
+			}
+			was := s.running[unit]
+			if err := s.renewSite(gently(t.Context()), spec.Domain); err != nil || s.running[unit] != was {
+				t.Errorf("before %q: %v, it runs: %v", point.line, err, s.running[unit])
+			}
+			held()
+			if err := s.renewSite(gently(t.Context()), spec.Domain); err != nil || !s.running[unit] {
+				t.Errorf("before %q, power %v: %v, it runs: %v", point.line, power, err, s.running[unit])
+			}
 		}
+	}
+	if stopped == 0 || begun == 0 {
+		t.Errorf("%d points with the program stopped, %d in the deletion", stopped, begun)
 	}
 }
 
@@ -627,6 +740,7 @@ func TestProgramState(t *testing.T) {
 		"it was given up":                      {shown("failed", "failed", "", time.Hour), programEnds{}, api.ProgramOff},
 		"systemd does not know it":             {map[string]string{"LoadState": "not-found", "ActiveState": "inactive"}, programEnds{}, api.ProgramOff},
 		"no answer":                            {nil, programEnds{}, api.ProgramOff},
+		"systemd cannot start it":              {map[string]string{"LoadState": "loaded", "ActiveState": "activating", "SubState": "auto-restart", "Result": "resources", "StateChangeTimestamp": ago(time.Second)}, programEnds{}, api.ProgramBroken},
 	} {
 		state, since := programState(tt.shown, tt.ends, now)
 		if state != tt.want {

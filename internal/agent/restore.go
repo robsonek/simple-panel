@@ -1161,6 +1161,13 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 	if err := a.killPrograms(ctx, programs...); err != nil {
 		return err
 	}
+	// If the power fails before all is in place, they must not start with the server: they would begin to work
+	// with half of it at once. startSite enables them again.
+	if len(programs) > 0 {
+		if err := a.systemctl(ctx, append([]string{"disable"}, programs...)...); err != nil {
+			return err
+		}
+	}
 	units = append(units, slices.Concat(runs, instances)...)
 	if len(units) > 0 {
 		if err := a.stopUnits(ctx, units...); err != nil {
