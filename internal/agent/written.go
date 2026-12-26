@@ -213,11 +213,12 @@ func (a *Agent) untouched(f file) (bool, error) {
 }
 
 var (
-	// newInUnits is what sandbox.tmpl has got since then, in five places.
+	// newInUnits is what sandbox.tmpl has got since then, in six places.
 	newInUnits = regexp.MustCompile(`# Each connection takes one, (?s:.*?)\nLimitNOFILE=.*\n` +
 		`|# Services of systemd answer everybody here (?s:.*?)\n(?:InaccessiblePaths=.*\n)+` +
 		`|# Most ways to become root (?s:.*?)\nSystemCallFilter=.*\n` +
 		`|# ProtectSystem leaves /run as it is(?s:.*?)\nReadOnlyPaths=/run\n` +
+		`|# Nothing in these is for a site, (?s:.*?)\nInaccessiblePaths=-/var/lib/php/sessions\n` +
 		`|` + swapLimit.String())
 	// gentleEnd is what fpm.service.tmpl has got since then in the place of endBefore.
 	gentleEnd = regexp.MustCompile(`# A restart, for example after an update of PHP, (?s:.*?)\nTimeoutStopSec=.*\n`)

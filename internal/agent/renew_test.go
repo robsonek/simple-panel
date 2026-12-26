@@ -784,7 +784,7 @@ func TestEarlierUnitsAreFound(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := string(earlier(file{path: unitDir + "/sp-" + name, data: now})[0])
-		for _, added := range []string{"LimitNOFILE", "Each connection", "io.systemd.", "ssh-unix-local", "RestrictNamespaces", "SystemCall", "of the kernel begin", "ReadOnlyPaths", "leaves /run", "SIGQUIT", "KillMode=mixed", "=12s", "A restart"} {
+		for _, added := range []string{"LimitNOFILE", "Each connection", "io.systemd.", "ssh-unix-local", "RestrictNamespaces", "SystemCall", "of the kernel begin", "ReadOnlyPaths", "leaves /run", "Nothing in these", "/etc/simple-panel/tls", "php/sessions", "SIGQUIT", "KillMode=mixed", "=12s", "A restart"} {
 			if strings.Contains(before, added) {
 				t.Errorf("%s: %q is left", name, added)
 			}
