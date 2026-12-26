@@ -466,6 +466,20 @@ func TestRebootServer(t *testing.T) {
 	defer func() { rebootWait = old }()
 	asked := func(s *sshServer) bool { return slices.Contains(s.lines(), reboot) }
 
+	t.Run("programs may finish their work", func(t *testing.T) {
+		s := start(t)
+		if said, _ := ask(s, t.Context(), "one"); strings.Contains(said, "Programs of sites") {
+			t.Errorf("there are none, but %q", said)
+		}
+		s = start(t)
+		s.write(programUnitPath("sp_a", "queue"), "")
+		if said, _ := ask(s, t.Context(), "one"); !strings.Contains(said, "may finish that first, for at most 10 minutes") {
+			t.Errorf("said %q", said)
+		}
+		if old <= api.ShutdownMinutes*time.Minute {
+			t.Errorf("the agent gives the restart up after %s, while programs still work", old)
+		}
+	})
 	t.Run("the server stops the agent", func(t *testing.T) {
 		s := start(t)
 		stopping, stop := context.WithCancel(t.Context())

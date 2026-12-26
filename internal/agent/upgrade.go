@@ -112,8 +112,8 @@ func (a *Agent) armRefresh(ctx context.Context) error {
 // its own time was over before it got to every service. What refuses its restart is recorded, and
 // KeepRestarts has it tried again.
 // It then masks the stock PHP-FPM services that a package brought, and restarts
-// MariaDB, nginx, the PHP of sites and their Redis, in this order, whose main process
-// uses a program or library that was replaced. Each at most once, and only if
+// MariaDB, nginx, the PHP of sites, their Redis and their programs, in this order, that use a
+// program or library that was replaced. Each at most once, and only if
 // what it would start can start: a process that works, be it with an old file, is
 // better than none. So MariaDB, the configuration of nginx, every version of PHP and
 // the pool of every site are tested first. It then checks that they run. No step waits
@@ -383,7 +383,7 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 		}
 	}
 	units := []string{mariadbService, nginxService}
-	for _, pattern := range []string{"sp-fpm-*.service", "sp-redis-*.service"} {
+	for _, pattern := range []string{"sp-fpm-*.service", "sp-redis-*.service", programUnit("*", "*")} {
 		paths, err := filepath.Glob(a.at(filepath.Join(unitDir, pattern)))
 		if err != nil {
 			gaveUp()
@@ -401,30 +401,10 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 		return hold.locked, ctx.Err() != nil
 	}
 
-	var sites, servers, instances []outdated
-	for _, unit := range units {
-		state := states[unit]
-		if !state.running() || state.pid <= 0 {
-			continue // it will load the present files when it starts
-		}
-		// What a process has loaded is chosen by whoever controls it, for a site
-		// its user. It only decides about the unit of that process, and is quoted.
-		switch file, gone := a.replacedFile(state.pid); {
-		case gone != "":
-			report(false, fmt.Sprintf("not restarting %s, because its program %q was removed", unit, gone))
-		case file == "":
-		case unit == mariadbService || unit == nginxService:
-			servers = append(servers, outdated{unit, file, state.pid})
-		case ofRedis(unit):
-			instances = append(instances, outdated{unit, file, state.pid})
-		default:
-			sites = append(sites, outdated{unit, file, state.pid})
-		}
-	}
-
+	servers, sites, instances, programs := a.sortOutdated(units, states, report)
 	refused := refusals{map[string]string{}, map[string]bool{}}
 	defer func() {
-		if err := a.recordRefusals(refused, slices.Concat(servers, sites, instances)); err != nil {
+		if err := a.recordRefusals(refused, slices.Concat(servers, sites, instances, programs)); err != nil {
 			report(true, "cannot record which services run an old program: "+err.Error())
 		}
 	}()
@@ -511,11 +491,93 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 		}
 	}
 	a.restartRedis(ctx, instances, hold, run, refused)
+	a.restartPrograms(ctx, programs, hold, run, refused)
 	run.end()
 	return mariadb, run.left
 }
 
-func ofRedis(unit string) bool { return strings.HasPrefix(unit, "sp-redis-") }
+// sortOutdated returns those of these units that run a replaced file, in the order in which they are
+// restarted.
+func (a *Agent) sortOutdated(units []string, states map[string]processState, report report) (servers, sites, instances, programs []outdated) {
+	for _, unit := range units {
+		state := states[unit]
+		if !state.running() || state.pid <= 0 {
+			continue // it will load the present files when it starts
+		}
+		if ofProgram(unit) {
+			// The main process is only the shell that waits for the program.
+			if file := a.replacedInGroup(state.group); file != "" {
+				programs = append(programs, outdated{unit, file, state.pid})
+			}
+			continue
+		}
+		// What a process has loaded is chosen by whoever controls it, for a site
+		// its user. It only decides about the unit of that process, and is quoted.
+		switch file, gone := a.replacedFile(state.pid); {
+		case gone != "":
+			report(false, fmt.Sprintf("not restarting %s, because its program %q was removed", unit, gone))
+		case file == "":
+		case unit == mariadbService || unit == nginxService:
+			servers = append(servers, outdated{unit, file, state.pid})
+		case ofRedis(unit):
+			instances = append(instances, outdated{unit, file, state.pid})
+		default:
+			sites = append(sites, outdated{unit, file, state.pid})
+		}
+	}
+	return servers, sites, instances, programs
+}
+
+func ofRedis(unit string) bool   { return strings.HasPrefix(unit, "sp-redis-") }
+func ofProgram(unit string) bool { return strings.HasPrefix(unit, "sp-program-") }
+
+// restartPrograms has the programs of sites start again that use a replaced file. Each does so once it has
+// finished what it is doing, which nobody waits for. Only a version of PHP that does not start keeps
+// them from it.
+func (a *Agent) restartPrograms(ctx context.Context, programs []outdated, hold held, run *refreshRun, refused refusals) {
+	byVersion := map[string][]outdated{}
+	for _, s := range programs {
+		user, name, _ := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(s.unit, "sp-program-"), ".service"), "-")
+		record, err := a.loadProgramRecord(user, name)
+		if err != nil {
+			run.report(true, fmt.Sprintf("not restarting %s: %v", s.unit, err))
+			refused.add(plain(err), s)
+			continue
+		}
+		if record != nil && !record.Gone { // otherwise it is about to go
+			byVersion[record.PHP] = append(byVersion[record.PHP], s)
+		}
+	}
+	for _, version := range slices.Sorted(maps.Keys(byVersion)) {
+		of := byVersion[version]
+		refuse := func(why string) {
+			run.report(true, fmt.Sprintf("not restarting %s: %s", unitNames(of), why))
+			refused.add(why, of...)
+		}
+		if hold.php[version] {
+			refuse("the packages of PHP " + version + " are not ready")
+			continue
+		}
+		if err := a.testVersion(ctx, version); ctx.Err() != nil {
+			run.left = true // that is no answer
+			return
+		} else if err != nil {
+			refuse(fmt.Sprintf("PHP %s does not start: %v", version, err))
+			continue
+		}
+		run.step(ctx, of, func() {
+			var units []string
+			for _, s := range of {
+				run.report(false, fmt.Sprintf("%s starts again once it has finished what it is doing, because it uses a replaced %q", s.unit, s.file))
+				refused.started[s.unit] = true
+				units = append(units, s.unit)
+			}
+			if err := a.systemctlPrograms(ctx, "try-restart", units...); err != nil {
+				run.report(true, fmt.Sprintf("cannot restart %s: %v", unitNames(of), err))
+			}
+		})
+	}
+}
 
 // redisLosses is of how many sites the Redis may fail to come back, before those of the others go on with
 // what they have. One site alone can bring that about for its own, and must not keep the others from a fix.
@@ -880,20 +942,21 @@ func (a *Agent) checkUnits(ctx context.Context, units []string) (present []strin
 
 type processState struct {
 	unitState
-	pid int // of the main process
+	pid   int    // of the main process
+	group string // the control group, below /sys/fs/cgroup
 }
 
 func (a *Agent) mainProcesses(ctx context.Context, units []string) (map[string]processState, error) {
 	ctx, cancel := context.WithTimeout(ctx, checkLimit)
 	defer cancel()
-	shown, err := a.showUnits(ctx, "Id,ActiveState,SubState,MainPID", units)
+	shown, err := a.showUnits(ctx, "Id,ActiveState,SubState,MainPID,ControlGroup", units)
 	if err != nil {
 		return nil, err
 	}
 	states := map[string]processState{}
 	for name, properties := range shown {
 		pid, _ := strconv.Atoi(properties["MainPID"])
-		states[name] = processState{unitState{active: properties["ActiveState"], sub: properties["SubState"]}, pid}
+		states[name] = processState{unitState{active: properties["ActiveState"], sub: properties["SubState"]}, pid, properties["ControlGroup"]}
 	}
 	return states, nil
 }
@@ -919,7 +982,39 @@ func (a *Agent) testNginxPatiently(ctx context.Context) error {
 // all the time, such as the shared memory of OPcache, and only root can put a
 // file below /usr. If the program of the process is not there any more, only
 // gone names it.
-func (a *Agent) replacedFile(pid int) (file, gone string) {
+func (a *Agent) replacedFile(pid int) (file, gone string) { return a.replacedWithin(pid, mapsLimit) }
+
+const (
+	// mapsLimit is how much of the list of mappings of a process is read. PHP has less than 100 KB. A
+	// site can have its own processes make a million mappings.
+	mapsLimit = 4 << 20
+
+	// groupProcesses is how many processes of a program are looked at. The first ones have loaded the
+	// oldest files. groupMapsLimit is mapsLimit for each of them.
+	groupProcesses = 40
+	groupMapsLimit = 256 << 10
+)
+
+// replacedInGroup is replacedFile for all processes of a program together.
+func (a *Agent) replacedInGroup(group string) string {
+	data, err := os.ReadFile(a.at(filepath.Join("/sys/fs/cgroup", group, "cgroup.procs")))
+	if err != nil || group == "" {
+		return "" // it has ended
+	}
+	pids := strings.Fields(string(data))
+	for _, text := range pids[:min(len(pids), groupProcesses)] {
+		pid, err := strconv.Atoi(text)
+		if err != nil {
+			continue
+		}
+		if file, _ := a.replacedWithin(pid, groupMapsLimit); file != "" {
+			return file
+		}
+	}
+	return ""
+}
+
+func (a *Agent) replacedWithin(pid int, limit int64) (file, gone string) {
 	proc := a.at("/proc/" + strconv.Itoa(pid))
 	exe, err := os.Readlink(filepath.Join(proc, "exe"))
 	if err != nil {
@@ -938,7 +1033,12 @@ func (a *Agent) replacedFile(pid int) (file, gone string) {
 		}
 		return program, ""
 	}
-	mappings, err := os.ReadFile(filepath.Join(proc, "maps"))
+	f, err := os.Open(filepath.Join(proc, "maps"))
+	if err != nil {
+		return "", ""
+	}
+	defer f.Close()
+	mappings, err := io.ReadAll(io.LimitReader(f, limit))
 	if err != nil {
 		return "", ""
 	}

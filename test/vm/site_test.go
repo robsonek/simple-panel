@@ -1314,14 +1314,16 @@ func remains(t *testing.T, spec api.SiteSpec, uid uint32) []string {
 	for _, pattern := range []string{"/etc/systemd/system/sp-cron-" + u + "-*", "/run/systemd/transient/sp-cron-" + u + "*",
 		"/etc/systemd/system/sp-reload-" + u + "*", "/etc/systemd/system/*.wants/sp-reload-" + u + "*", "/run/sp-reload-" + u + "*",
 		"/etc/systemd/system/sp-redis-" + u + "*", "/etc/systemd/system/*.wants/sp-redis-" + u + "*",
-		"/etc/simple-panel/redis/" + u + "*", redisData + "/" + u + "*", "/var/lib/simple-panel/unfinished/redis:" + u + "*"} {
+		"/etc/simple-panel/redis/" + u + "*", redisData + "/" + u + "*", "/var/lib/simple-panel/unfinished/redis:" + u + "*",
+		"/etc/systemd/system/sp-program-" + u + "*", "/etc/systemd/system/*.wants/sp-program-" + u + "*", "/etc/simple-panel/programs/" + u + "*",
+		"/var/lib/simple-panel/unfinished/program:" + u + "*", programEnds + "/*" + u + "*"} {
 		units, err := filepath.Glob(pattern)
 		if err != nil {
 			t.Fatal(err)
 		}
 		left = append(left, units...)
 	}
-	if loaded := output(t, "/usr/bin/systemctl", "list-units", "--all", "--plain", "--no-legend", "sp-cron-"+u+"-*", "sp-reload-"+u+"*", "sp-redis-"+u+"*"); loaded != "" {
+	if loaded := output(t, "/usr/bin/systemctl", "list-units", "--all", "--plain", "--no-legend", "sp-cron-"+u+"-*", "sp-reload-"+u+"*", "sp-redis-"+u+"*", "sp-program-"+u+"*"); loaded != "" {
 		left = append(left, loaded)
 	}
 	if load := property(t, fpmUnit(spec)+".service", "LoadState"); load != "not-found" {

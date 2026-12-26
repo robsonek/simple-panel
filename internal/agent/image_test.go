@@ -25,19 +25,20 @@ import (
 
 // image is a server at one moment.
 type image struct {
-	files   []imageFile // a directory comes before what is in it
-	running map[string]bool
-	enabled map[string]bool
-	states  map[string]string
-	shown   map[string]string
-	shells  map[string]string
-	pids    map[string]int
-	loaded  map[string]string
-	dpkg    string
-	redis   redisFake
-	maria   *mariaServer
-	repos   map[string]*fakeRepo
-	n       int // see fakeRestic
+	files    []imageFile // a directory comes before what is in it
+	running  map[string]bool
+	enabled  map[string]bool
+	states   map[string]string
+	shown    map[string]string
+	shells   map[string]string
+	pids     map[string]int
+	loaded   map[string]string
+	dpkg     string
+	redis    redisFake
+	programs programFake
+	maria    *mariaServer
+	repos    map[string]*fakeRepo
+	n        int // see fakeRestic
 }
 
 type imageFile struct {
@@ -52,7 +53,7 @@ func imageOf(t *testing.T, s *server, r *fakeRestic, m *mariaServer) *image {
 	i := &image{
 		running: maps.Clone(s.running), enabled: maps.Clone(s.enabled), states: maps.Clone(s.states), shown: maps.Clone(s.shown),
 		shells: maps.Clone(s.shells), pids: maps.Clone(s.pids), loaded: maps.Clone(s.loaded),
-		dpkg: s.dpkg, redis: s.redis.clone(), maria: m.clone(), repos: cloneRepos(r.repos), n: r.n,
+		dpkg: s.dpkg, redis: s.redis.clone(), programs: s.programs.clone(), maria: m.clone(), repos: cloneRepos(r.repos), n: r.n,
 	}
 	err := filepath.WalkDir(s.root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -94,7 +95,7 @@ func (i *image) start(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	t.Cleanup(func() { accountDelay = old })
 	s := &server{Fake: &sysruntest.Fake{}, t: t, failing: new(sync.Mutex), fail: map[string]string{}, held: map[string]bool{},
 		running: maps.Clone(i.running), enabled: maps.Clone(i.enabled), states: maps.Clone(i.states), shown: maps.Clone(i.shown),
-		shells: maps.Clone(i.shells), pids: maps.Clone(i.pids), loaded: maps.Clone(i.loaded), dpkg: i.dpkg, redis: i.redis.clone()}
+		shells: maps.Clone(i.shells), pids: maps.Clone(i.pids), loaded: maps.Clone(i.loaded), dpkg: i.dpkg, redis: i.redis.clone(), programs: i.programs.clone()}
 	s.Agent = New(s.Fake)
 	s.guard = func() error { return nil }
 	s.root = t.TempDir()

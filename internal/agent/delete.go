@@ -97,6 +97,19 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 			return err
 		}
 	}
+	if known {
+		if err := a.quietPrograms(ctx, domain, p); err != nil {
+			slog.Warn("the programs of a site get no time to finish", "site", domain.String(), "error", err)
+		}
+	}
+	begun := false
+	defer func() {
+		if known && !begun {
+			if err := a.wakePrograms(context.WithoutCancel(ctx), domain); err != nil {
+				slog.Error("the programs of a site that was not deleted do not start again", "site", domain.String(), "error", err)
+			}
+		}
+	}()
 	release, err := lock(func(ctx context.Context) (func(), error) {
 		release, err := a.acquireSaying(ctx, changeLock, operationWait, p)
 		if err != nil {
@@ -115,6 +128,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 	} else if now && !known {
 		return rpc.Conflict(fmt.Sprintf("%s has come to this server in the meantime, so nothing was deleted. Look at it first, and delete it again if it can go", domain))
 	}
+	begun = true
 	if err := a.removeSite(ctx, domain, p); err != nil {
 		return err
 	}
@@ -221,6 +235,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 	}{
 		{"Removing the site from nginx", func() error { return a.removeVhost(ctx, domain) }},
 		{"Stopping PHP", func() error { return a.removeFPM(ctx, user) }},
+		{"", func() error { return a.removeSitePrograms(ctx, domain) }}, // before what they need
 		{"", func() error { return a.removeRedis(ctx, user, ident.RedisNames()) }},
 		{"Removing the cron jobs", func() error { return a.removeCron(ctx, domain) }},
 		{"Ending the SSH access of the site", func() error { return a.removeSSH(ctx, user, acct.UID) }},

@@ -148,7 +148,7 @@ func (j *restoreJournal) unsettled() bool {
 func (j *restoreJournal) attention() string {
 	text := "A backup of the site is being put in place, or that was interrupted. In that case the server undoes it by itself, usually within a minute."
 	if !j.Created {
-		text += " Until its previous files and tables are back, the site stays off: no PHP and no cron jobs run, and only nginx goes on, for example with static files."
+		text += " Until its previous files and tables are back, the site stays off: no PHP, no cron jobs and no programs run, and only nginx goes on, for example with static files."
 	}
 	if len(j.Databases) > 0 {
 		text += " If this takes longer, MariaDB may not be running. Then start it as root: sudo systemctl start mariadb"
@@ -435,6 +435,12 @@ func (a *Agent) checkRecord(record *siteRecord, domain ident.Domain) error {
 		return errors.New("the settings in the backup have Redis for a site without PHP")
 	}
 	if err := validateRedis(api.RedisApply{Site: domain, User: record.Spec.User, Instances: record.Redis, Remove: []ident.RedisName{}}); err != nil {
+		return err
+	}
+	if record.Spec.PHP == nil && len(record.Programs) > 0 {
+		return errors.New("the settings in the backup have programs for a site without PHP")
+	}
+	if err := validatePrograms(api.ProgramsApply{Site: domain, User: record.Spec.User, Programs: record.Programs, Remove: []ident.ProgramName{}}); err != nil {
 		return err
 	}
 	if err := validateSSHKeys(api.SSHKeysApply{Site: domain, User: record.Spec.User, Keys: record.SSHKeys}); err != nil {
@@ -858,6 +864,12 @@ func (a *Agent) restore(ctx context.Context, r *repository, snap snapshot, recor
 
 // replace puts everything that was fetched in place.
 func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJournal, p rpc.Progress) error {
+	// If this restore gets no further, undo starts them again.
+	if err := a.quietPrograms(ctx, j.Site, p); ctx.Err() != nil {
+		return ctx.Err()
+	} else if err != nil {
+		slog.Warn("the programs of a site get no time to finish", "site", j.Site.String(), "error", err)
+	}
 	release, err := a.acquireSaying(ctx, changeLock, operationWait, p)
 	if err != nil {
 		return fmt.Errorf("another command is changing this server: %w", err)
@@ -925,7 +937,7 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 }
 
 // recreateSite creates a site that is not on this server from its backup, without its
-// content, Redis, cron jobs and SSH keys.
+// content, Redis, cron jobs, programs and SSH keys.
 func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restoreJournal, p rpc.Progress) error {
 	spec := record.Spec
 	if err := a.missRedis(ctx, record, p); err != nil {
@@ -996,7 +1008,7 @@ func (a *Agent) wakeNginx(ctx context.Context, p rpc.Progress) error {
 	return a.startNginx(ctx, p)
 }
 
-// recreateLists brings back the Redis, the cron jobs and SSH keys of a site that was created
+// recreateLists brings back the Redis, the cron jobs, the programs and SSH keys of a site that was created
 // anew. The caller has changeLock.
 func (a *Agent) recreateLists(ctx context.Context, record *siteRecord, p rpc.Progress) error {
 	domain, user := record.Spec.Domain, record.Spec.User
@@ -1005,6 +1017,9 @@ func (a *Agent) recreateLists(ctx context.Context, record *siteRecord, p rpc.Pro
 		if _, err := a.applyCron(ctx, api.CronApply{Site: domain, User: user, Jobs: record.CronJobs, Remove: []int64{}}, p); err != nil {
 			return err
 		}
+	}
+	if err := a.recreatePrograms(ctx, record, p); err != nil {
+		return err
 	}
 	if len(record.SSHKeys) == 0 {
 		return nil
@@ -1106,7 +1121,7 @@ func (a *Agent) removeNewFiles(ctx context.Context, domain ident.Domain) error {
 	return a.removeTree(ctx, dir)
 }
 
-// stopSite ends everything that uses the files and databases of a site, and its Redis. PHP, cron jobs
+// stopSite ends everything that uses the files and databases of a site, and its Redis. PHP, cron jobs, programs
 // and SSH sessions see the directory that was there when they began, so none may go on
 // with it. The caller has changeLock.
 func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error {
@@ -1136,6 +1151,22 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 	instances, err := a.redisUnitsOf(user)
 	if err != nil {
 		return err
+	}
+	// They have had their time in quietPrograms, or were only started by a restore that is undone. Before the
+	// others, which they use.
+	programs, err := a.programUnitsOf(user)
+	if err != nil {
+		return err
+	}
+	if err := a.killPrograms(ctx, programs...); err != nil {
+		return err
+	}
+	// If the power fails before all is in place, they must not start with the server: they would begin to work
+	// with half of it at once. startSite enables them again.
+	if len(programs) > 0 {
+		if err := a.systemctl(ctx, append([]string{"disable"}, programs...)...); err != nil {
+			return err
+		}
 	}
 	units = append(units, slices.Concat(runs, instances)...)
 	if len(units) > 0 {
@@ -1267,6 +1298,11 @@ func (a *Agent) undo(ctx context.Context, j *restoreJournal) error {
 	case j.Phase == phaseReplacing:
 		if j.Missing, err = a.putBack(ctx, j); err != nil {
 			return err
+		}
+	default:
+		// Nothing has changed yet, but for what replace begins with.
+		if err := a.wakePrograms(ctx, j.Site); err != nil {
+			slog.Error("the programs of a site that was not restored do not start again", "site", j.Site.String(), "error", err)
 		}
 	}
 	j.Phase, j.Undone = phaseDone, true
