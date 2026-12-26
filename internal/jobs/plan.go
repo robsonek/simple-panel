@@ -69,6 +69,8 @@ func needs(job store.Job) []need {
 		}
 	case api.OpPHPInstall, api.OpPHPRemove, api.OpPHPExtensionAdd, api.OpPHPExtensionRemove:
 		list = append(list, need{needPackages, true}, need{needVersion + req.Version, true})
+	case api.OpProgramsApply, api.OpProgramRestart: // what starts runs with the PHP of the site
+		list = append(list, need{needPHP, false})
 	case api.OpTLSEmail:
 		list = append(list, need{needEmail, true})
 	}

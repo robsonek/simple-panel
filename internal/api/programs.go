@@ -69,6 +69,13 @@ type ProgramsApply struct {
 	Programs []Program
 	// Remove has the names of those that go, if they are there. It must be there even if it is empty.
 	Remove []ident.ProgramName
+	// Keep has those of Programs that this request is not about. The server can have them otherwise than the
+	// panel, for example since root has restored the site. Such a one stays as the server has it, so that
+	// whoever changes one program does not change another one with it.
+	Keep []ident.ProgramName `json:",omitempty"`
+	// New has those of Programs that the server does not have, so far as the panel knows. If it has one, nobody
+	// has seen that, so the request is refused as a whole.
+	New []ident.ProgramName `json:",omitempty"`
 }
 
 // ProgramRef names a program of a site.

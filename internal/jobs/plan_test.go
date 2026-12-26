@@ -47,6 +47,8 @@ func TestPlan(t *testing.T) {
 		unread   = job(api.OpSiteDelete, `{"Domain":["b.test"]}`)
 		redisA   = job(api.OpRedisApply, `{"Site":"a.test","Instances":[{"Name":"main","MemoryMB":64,"Refuse":false}],"Remove":[]}`)
 		redisB   = job(api.OpRedisApply, `{"Site":"b.test","Instances":[],"Remove":["main"]}`)
+		programA = job(api.OpProgramsApply, `{"Site":"a.test","Programs":[{"Name":"queue","Command":"x","StopMinutes":10,"Enabled":true}],"Remove":[]}`)
+		restart  = job(api.OpProgramRestart, `{"Site":"b.test","Name":"queue"}`)
 		drop     = job(api.OpDBDrop, `{"Site":"d.test","Name":"shop","ID":"x"}`)
 	)
 	for name, tt := range map[string]struct {
@@ -68,6 +70,9 @@ func TestPlan(t *testing.T) {
 		"Redis needs the packages alone, and no other site":    {[]store.Job{run(redisA), redisB, install, static, look}, "r 1 1 s 1"},
 		"Redis waits for its site":                             {[]store.Job{run(restoreA), redisA, redisB}, "r 1 2"},
 		"a site waits for its Redis":                           {[]store.Job{run(redisA), applyA, static}, "r 1 s"},
+		"programs of two sites, and a change of a third one":   {[]store.Job{run(programA), restart, static, applyA}, "r s 2 1"},
+		"programs wait for the restore of their site":          {[]store.Job{run(restoreA), programA, restart}, "r 1 s"},
+		"no program starts while PHP is being replaced":        {[]store.Job{run(updates), programA, restart}, "r 1 1"},
 		"updates of PHP":                                       {[]store.Job{run(updates), applyA, static}, "r 1 s"},
 		"updates of something else":                            {[]store.Job{run(nginx), applyA}, "r s"},
 		"nobody reads the lists during an installation":        {[]store.Job{run(nginx), look, applyA}, "r 1 s"},

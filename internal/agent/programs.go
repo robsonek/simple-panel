@@ -601,6 +601,11 @@ func validatePrograms(req api.ProgramsApply) error {
 			return rpc.Invalid(fmt.Sprintf("the time that the program %s has to finish its work must be from 1 to %d minutes", program.Name, api.MaxStopMinutes))
 		}
 	}
+	for _, name := range slices.Concat(req.Keep, req.New) {
+		if !slices.ContainsFunc(req.Programs, func(program api.Program) bool { return program.Name == name }) {
+			return rpc.Invalid(fmt.Sprintf("the program %s is to stay or is new, but not among the programs", name))
+		}
+	}
 	return nil
 }
 
@@ -658,6 +663,11 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 	if err != nil {
 		return nil, err
 	}
+	for _, program := range present {
+		if slices.Contains(req.New, program.Name) {
+			return nil, rpc.Conflict(fmt.Sprintf("the server has the program %s of %s already, which the panel did not know. Nothing was changed. The tab Programs shows how it is there", program.Name, req.Site))
+		}
+	}
 	p("Setting up the programs of " + req.Site.String())
 	// What the panel does not know must not go without a word.
 	unknown := slices.DeleteFunc(slices.Clone(present), func(program api.Program) bool {
@@ -669,7 +679,18 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 	for _, program := range unknown {
 		p(fmt.Sprintf("Keeping the program %s, which the server has and the panel does not know", program.Name))
 	}
-	if len(req.Programs) > 0 {
+	var chosen, same []api.Program
+	for _, program := range req.Programs {
+		switch {
+		case !slices.Contains(req.Keep, program.Name):
+			chosen = append(chosen, program)
+		case slices.Contains(present, program):
+			same = append(same, program) // its last change may have been cut off
+		default:
+			p(fmt.Sprintf("Leaving the program %s as it is on the server, which is not how the panel has it", program.Name))
+		}
+	}
+	if len(chosen) > 0 {
 		// The site may be from an earlier version.
 		err = a.ensureSitePHP(spec, uid)
 		if err == nil {
@@ -680,7 +701,7 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 	var before []ident.ProgramName
 	going := slices.Clone(req.Remove)
 	for _, name := range gone {
-		if slices.ContainsFunc(req.Programs, func(program api.Program) bool { return program.Name == name }) {
+		if slices.ContainsFunc(chosen, func(program api.Program) bool { return program.Name == name }) {
 			before = append(before, name)
 		} else {
 			going = append(going, name)
@@ -690,7 +711,10 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 		err = a.removePrograms(ctx, req.Site, before)
 	}
 	if err == nil {
-		err = a.syncPrograms(ctx, overwriting(ctx, p), spec, uid, req.Programs) // somebody has just chosen them
+		err = a.syncPrograms(ctx, overwriting(ctx, p), spec, uid, chosen) // somebody has just done that
+	}
+	if err == nil {
+		err = a.syncPrograms(ctx, ctx, spec, uid, same)
 	}
 	if err == nil {
 		if leaving, err = a.retirePrograms(ctx, user, going); err == nil && len(leaving) > 0 {
