@@ -21,11 +21,14 @@ If there is nothing, look at **Errors of nginx**, and at the log of the applicat
 
 ## Older logs
 
-The server keeps 14 older files of each log, one for each day or 100 MB. Read them over [SSH or SFTP](ssh.md) as the user of the site, in the directory that the tab names. The older ones are compressed:
+The server keeps 14 older files of each log, one for each day. A log that grows fast gets a new file sooner: after 100 MB, and that of PHP after 25 MB. Read them over [SSH or SFTP](ssh.md) as the user of the site, in the directory that the tab names. The older ones of nginx are compressed, those of PHP are not:
 
 ```sh
 ls /var/log/simple-panel/sites/example.com
 zcat /var/log/simple-panel/sites/example.com/access.log.2.gz | tail
+tail /var/log/simple-panel/sites/example.com/php.log.2
 ```
+
+PHP logs that a version before 0.3 has compressed stay for 14 days and are deleted then.
 
 Logs are not in the backups.
