@@ -75,6 +75,15 @@ func programState(t *testing.T, spec api.SiteSpec, name string) string {
 	return programOutput(t, spec, name).State
 }
 
+// endsAsSaid compares when a process of a program has ended with the time that was said before.
+func endsAsSaid(t *testing.T, what string, said, ended time.Time) {
+	t.Helper()
+	if early := said.Sub(ended); early > 2*time.Second || early < -4*time.Second {
+		t.Errorf("%s: it was cut off at %s, and %s was said", what, ended.Format(time.TimeOnly), said.Format(time.TimeOnly))
+	}
+	t.Logf("%s: cut off %s after the time that was said", what, ended.Sub(said).Round(100*time.Millisecond))
+}
+
 func restartProgram(t *testing.T, spec api.SiteSpec, name string) {
 	t.Helper()
 	if _, err := call[struct{}](t, api.OpProgramRestart, api.ProgramRef{Site: spec.Domain, Name: parse(t, ident.ParseProgramName, name)}); err != nil {
@@ -765,7 +774,7 @@ while (true) {
 			done <- err
 		}()
 		// Meanwhile another site is changed, over and over.
-		worst := time.Duration(0)
+		worst, stopped := time.Duration(0), false
 		var err error
 		for going := true; going; {
 			select {
@@ -773,6 +782,20 @@ while (true) {
 				going = false
 			case <-time.After(200 * time.Millisecond):
 				worst = max(worst, took(func() { mustApply(t, other) }))
+				// What the page would say meanwhile. Its own time are three hours.
+				list, err := call[api.ProgramsStatus](t, api.OpProgramsStatus, api.SiteRef{Domain: spec.Domain})
+				if err != nil || len(list.Programs) != 2 {
+					t.Errorf("programs.status during a restore: %+v, %v", list, err)
+					continue
+				}
+				switch busy := list.Programs[0]; {
+				case busy.State == api.ProgramFinishing && time.Until(busy.Until) > 36*time.Second:
+					t.Errorf("a program that has half a minute may work until %s", busy.Until)
+				case busy.State == api.ProgramOff && !busy.Restoring:
+					t.Error("nobody says that a restore has stopped the program")
+				case busy.State == api.ProgramOff:
+					stopped = true
+				}
 			}
 		}
 		lasted := time.Since(began)
@@ -782,7 +805,10 @@ while (true) {
 		if lasted < 30*time.Second || lasted > 100*time.Second || worst > 20*time.Second {
 			t.Errorf("the restore has taken %s, and another site up to %s", lasted, worst)
 		}
-		t.Logf("a restore with a program that does not want to end: %s; another site was applied within %s", lasted, worst)
+		t.Logf("a restore with a program that does not want to end: %s; another site was applied within %s; its page was seen without the program: %v", lasted, worst, stopped)
+		if out := programOutput(t, spec, "busy"); out.Restoring {
+			t.Error("after the restore the program still waits for it")
+		}
 		checkNoLeftovers(t)
 		checkHealthy(t, spec)
 		checkShop(t, spec, want)
@@ -835,7 +861,13 @@ while (true) {
 		t.Errorf("in a disabled site it is %s", state)
 	}
 	checkHealthy(t, spec)
+	var said time.Time
+	within(t, 8*time.Second, "the time that is said follows", func() bool {
+		said = programOutput(t, spec, "busy").Until
+		return !said.IsZero() && time.Until(said) < 40*time.Second
+	})
 	within(t, time.Minute, "it has ended", func() bool { return programState(t, spec, "busy") == api.ProgramOff })
+	endsAsSaid(t, "in a disabled site", said, time.Now())
 	if lasted := time.Since(began); lasted < 25*time.Second || lasted > 42*time.Second {
 		t.Errorf("a program of a disabled site has ended after %s", lasted)
 	}
@@ -890,7 +922,9 @@ while :; do sleep 0.1; done
 	// take the time of a program away.
 	const late = "/root/sp-test-late"
 	write(t, late+".sh", `until [ "$(systemctl is-system-running)" = stopping ]; do sleep 0.02; done
-for i in $(seq 30); do
+for i in $(seq 600); do
+	cat `+programEnds+"/"+programUnit(spec, "finishing")+`.until >`+late+`.new && mv `+late+`.new `+late+`.until
+	[ "$i" -le 30 ] || { sleep 0.1; continue; }
 	setpriv --reuid=`+spec.User.String()+` --regid=`+spec.User.String()+` --clear-groups `+reloadCommand(spec)+`
 	systemctl --no-block --job-mode=ignore-dependencies restart `+programUnit(spec, "clean")+`
 	sync
@@ -943,6 +977,14 @@ func programsAfterReboot(t *testing.T, spec api.SiteSpec, before string) {
 	asked, err := strconv.Atoi(state[1])
 	if err != nil {
 		t.Fatal(err)
+	}
+	// What the page would have said last about the one that was finishing long before.
+	if words := strings.Fields(string(readOptional("/root/sp-test-late.until"))); len(words) != 2 {
+		t.Errorf("nobody has said until when it may work: %q", words)
+	} else if said, err := strconv.Atoi(words[1]); err != nil {
+		t.Error(err)
+	} else if end, err := strconv.Atoi(strings.TrimSpace(string(readOptional("/var/www/a.test/before-finishing")))); err == nil {
+		endsAsSaid(t, "when the server restarts", time.Unix(int64(said), 0), time.Unix(int64(end), 0))
 	}
 	last := 0
 	for _, name := range []string{"never", "finishing"} {

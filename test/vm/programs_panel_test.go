@@ -217,6 +217,49 @@ func TestProgramsInThePanel(t *testing.T) {
 	confirmed(send(own("bot"), own("bot"), "enabled", "on"), own("bot"), "This switches the program bot of app.test on.")
 	says("switched on", own("bot"), ">Running</span>")
 
+	// One that does not want to end is cut off at the time that the page names, also if somebody gives it other
+	// minutes meanwhile. They count from the next time on.
+	put(t, spec, "late.php", `<?php pcntl_signal(SIGTERM, SIG_IGN); echo "late begins\n"; while (true) usleep(100000);`)
+	confirmed(send(path, path, "name", "late", "command", "php late.php", "minutes", "1"), path, "This adds the program late to app.test.")
+	says("the late one", own("late"), "late begins", ">Running</span>")
+	until := func(what string) (at time.Time) {
+		t.Helper()
+		within(t, 10*time.Second, what+": the page names a time", func() bool {
+			m := regexp.MustCompile(`, until <time datetime="([^"]+)">[^<]*</time> at the latest`).FindStringSubmatch(b.get(t, own("late")).body)
+			if m == nil {
+				return false
+			}
+			at = parse(t, func(text string) (time.Time, error) { return time.Parse(time.RFC3339, text) }, m[1])
+			return true
+		})
+		return at
+	}
+	process := property(t, programUnit(spec, "late"), "MainPID")
+	job(t, b, send(own("late"), own("late")+"/restart"), "Succeeded")
+	first := until("asked to end")
+	if left := time.Until(first); left < 40*time.Second || left > 62*time.Second {
+		t.Errorf("a program with a minute has %s", left)
+	}
+	job(t, b, send(own("late"), own("late"), "minutes", "180"), "Succeeded")
+	if at := until("with other minutes"); !at.Equal(first) {
+		t.Errorf("other minutes have moved the end from %s to %s", first, at)
+	}
+	wantPage(t, "with other minutes", b.get(t, own("late")), "the new one counts from the next time on that it has to end")
+	wantPage(t, "the question", send(own("late"), own("late")+"/delete"), "for which it has time until "+first.Format("2 Jan 2006, 15:04 UTC"), "switch it off first")
+	within(t, 90*time.Second, "it was cut off", func() bool { return property(t, programUnit(spec, "late"), "MainPID") != process })
+	endsAsSaid(t, "with other minutes", first, time.Now())
+	says("after that", own("late"), ">Running</span>")
+	job(t, b, send(own("late"), own("late")+"/restart"), "Succeeded")
+	next := until("asked again")
+	if left := time.Until(next); left < 179*time.Minute || left > 181*time.Minute {
+		t.Errorf("the new minutes do not count the next time: %s", left)
+	}
+	job(t, b, send(own("late"), own("late"), "minutes", "1"), "Succeeded")
+	if at := until("with fewer minutes"); !at.Equal(next) {
+		t.Errorf("fewer minutes have moved the end from %s to %s", next, at)
+	}
+	confirmed(send(own("late"), own("late")+"/delete"), own("late")+"/delete", "This deletes the program late of app.test")
+
 	// The server gets other programs past the panel, as with an older backup that root restores.
 	mustSetPrograms(t, spec, []string{"bot 30 php bot.php past", "found 1 php bot.php found"})
 	says("another one", path, "php bot.php past", "The panel has other settings for this program than the server:\nCommand: php bot.php again\nTime to finish its work: 1 minute.", "Only on the server", ">found</a>")
@@ -251,6 +294,7 @@ func TestProgramsInThePanel(t *testing.T) {
 	put(t, spec, "jobs/lost.job", "300")
 	within(t, 10*time.Second, "the job begins", exists("/var/www/app.test/jobs/lost.job.taken"))
 	job(t, b, send(own("queue"), own("queue"), "enabled", "-"), "Succeeded")
+	says("at work although it is off", own("queue"), "at the latest", "After that, it stays off.")
 	question = send(own("queue"), own("queue")+"/delete")
 	wantPage(t, "at work although it is off", question, "It still finishes its work, for which it has time until ", "A deletion cuts that off after 30 seconds.", "It is switched off.")
 	confirmed(send(own("queue"), own("queue"), "enabled", "on"), own("queue"), "This switches the program queue of app.test on.")
