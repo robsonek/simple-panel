@@ -536,9 +536,9 @@ func TestReadyLines(t *testing.T) {
 	}{
 		"nothing": {api.PresetLaravel, nil, nil, "", ""},
 		"Laravel, a cache": {api.PresetLaravel, []api.RedisInstance{cache},
-			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nCACHE_STORE=redis"}, "<code>REDIS_URL</code> or <code>REDIS_CACHE_HOST</code>, take it out", "SESSION_DRIVER=redis</code> or <code>QUEUE_CONNECTION=redis</code>, sessions and jobs would land in this Redis, which can remove them. So set those to what the project used before, for example <code>database</code>, or add a second Redis first."},
+			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nCACHE_STORE=redis"}, "<code>REDIS_URL</code> or <code>REDIS_CACHE_HOST</code>, take it out", "SESSION_DRIVER=redis</code> or <code>QUEUE_CONNECTION=redis</code>, sessions and jobs would land in this Redis, which can remove them. Set those to another driver that the project can use, for example <code>database</code>, or add a second Redis first."},
 		"Laravel, a queue": {api.PresetLaravel, []api.RedisInstance{other(queue, mainRedis)},
-			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis"}, "<code>REDIS_URL</code> or <code>REDIS_CACHE_HOST</code>, take it out", "CACHE_STORE=redis</code>, the cache would fill this Redis, which then takes no new jobs and sessions. So set that to what the project used before, for example <code>database</code>, or add a second Redis first."},
+			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + mainSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis"}, "<code>REDIS_URL</code> or <code>REDIS_CACHE_HOST</code>, take it out", "CACHE_STORE=redis</code>, the cache would fill this Redis, which then takes no new jobs and sessions. Set that to another driver that the project can use, for example <code>database</code>, or add a second Redis first."},
 		"Laravel, both": {api.PresetLaravel, []api.RedisInstance{cache, queue},
 			[]string{"REDIS_CLIENT=phpredis\nREDIS_HOST=" + secondSocket + "\nREDIS_PORT=0\nREDIS_PASSWORD=null\nREDIS_CACHE_HOST=" + mainSocket + "\nCACHE_STORE=redis\nSESSION_DRIVER=redis\nQUEUE_CONNECTION=redis", line}, "Visitors have to log in once more", ""},
 		"Laravel, both the other way round": {api.PresetLaravel, []api.RedisInstance{other(queue, mainRedis), other(cache, secondRedis)},
@@ -1032,5 +1032,89 @@ func TestANewBeginningNamesTheRedis(t *testing.T) {
 		})
 		question := p.post(sitePath(site)+"/recreate", "version", fmt.Sprint(site.Version()))
 		wantText(t, "the question", question, map[bool]string{true: "The cron jobs, SSH keys and Redis that the panel still lists", false: "The cron jobs and SSH keys that the panel still lists"}[some])
+	}
+}
+
+// After a change that has not succeeded, nobody can say which lines are right if the server is silent.
+func TestNoLinesForAnInstanceThatNobodyKnows(t *testing.T) {
+	for _, status := range []store.JobStatus{store.JobSucceeded, store.JobFailed, store.JobInterrupted, store.JobQueued} {
+		p := newRedisPanel(t)
+		_, path := p.open("kind", "laravel")
+		p.add(path, running(mainRedis, 256, false, 1))
+		if res := p.send(p.get(path), path+"/main", "full", "refuse"); res.StatusCode != 303 {
+			t.Fatal(res.StatusCode)
+		}
+		if status != store.JobQueued {
+			p.finish(status, "x")
+		}
+		p.silent = true
+		if lines := strings.Contains(p.get(path).body, "SESSION_DRIVER=redis"); lines != (status == store.JobSucceeded) {
+			t.Errorf("%s: lines %t", status, lines)
+		}
+	}
+}
+
+// A request has all instances of the site, so a form about one of them would also change another one that
+// is not as the panel shows it.
+func TestADifferenceIsSettledBeforeAnotherOneIsAdded(t *testing.T) {
+	const says = "To add another Redis, first settle how the present one is to be: apply it again, or save other settings."
+	for name, server := range map[string][]api.RedisInstanceStatus{
+		"other settings": {running(mainRedis, 512, true, 3)},
+		"missing":        nil,
+	} {
+		p := newRedisPanel(t)
+		site, path := p.open()
+		p.add(path, running(mainRedis, 256, false, 1))
+		before := p.get(path)
+		p.onServer(server...)
+		page := p.get(path)
+		wantText(t, name, page, says)
+		if strings.Contains(page.body, `action="`+path+`"`) {
+			t.Errorf("%s: the page has a form for another one", name)
+		}
+		jobs := p.jobs()
+		if res := p.send(before, path); res.StatusCode != 409 || p.jobs() != jobs || len(p.redis(site).Instances) != 1 || !strings.Contains(res.text(), says) {
+			t.Errorf("%s: from an older page: %d %s", name, res.StatusCode, res.text())
+		}
+		// One that only the server has comes with the same request.
+		p.onServer(append(slices.Clone(server), running(secondRedis, 64, true, 1))...)
+		page = p.get(path)
+		if strings.Contains(page.text(), "Take over Redis") || !strings.Contains(page.text(), says) {
+			t.Errorf("%s: it can be taken over: %s", name, page.text())
+		}
+		if res := p.send(page, path+"/apply"); res.StatusCode != 303 {
+			t.Fatal(res.StatusCode)
+		}
+		p.finish(store.JobSucceeded, "")
+		p.onServer(running(mainRedis, 256, false, 1))
+		if res := p.send(p.get(path), path); res.StatusCode != 303 {
+			t.Errorf("%s: once that is settled: %d", name, res.StatusCode)
+		}
+	}
+	p := newRedisPanel(t)
+	_, path := p.open()
+	p.add(path, running(mainRedis, 256, false, 1))
+	p.add(path, running(secondRedis, 64, true, 1))
+	p.onServer(running(mainRedis, 512, true, 3), running(secondRedis, 64, true, 1))
+	page := p.get(path)
+	wantText(t, "two", page, "Whatever is saved here gives it the settings below.")
+	if strings.Contains(page.text(), "To add another Redis") {
+		t.Error("a third one is not possible anyway")
+	}
+}
+
+// During a change, the instance has its new limit before the agent has noted it.
+func TestNobodyIsBlamedForALimitDuringAChange(t *testing.T) {
+	p := newRedisPanel(t)
+	_, path := p.open()
+	p.add(path, running(mainRedis, 256, true, 1))
+	if res := p.send(p.get(path), path+"/main", "memory", "512"); res.StatusCode != 303 {
+		t.Fatal(res.StatusCode)
+	}
+	status := running(mainRedis, 256, true, 1)
+	status.LimitBytes = 512 * megabyte
+	p.onServer(status)
+	if text := p.get(path).text(); strings.Contains(text, "which the site has set itself") {
+		t.Error(text)
 	}
 }

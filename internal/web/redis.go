@@ -126,7 +126,10 @@ func redisRowOf(site store.Site, instance api.RedisInstance) redisRow {
 }
 
 // tell fills in what the agent knows about the instance.
-func (r *redisRow) tell(status api.RedisInstanceStatus) {
+//
+// During a change, the instance has its new limit before the agent has noted that, so only a settled one
+// says something about the site.
+func (r *redisRow) tell(status api.RedisInstanceStatus, settled bool) {
 	r.State, r.Problem, r.Evicted = new(redisState(status)), status.Problem, status.Evicted
 	if answers(status) {
 		r.Used = humanSize(status.UsedBytes)
@@ -134,6 +137,7 @@ func (r *redisRow) tell(status api.RedisInstanceStatus) {
 			r.Used += fmt.Sprintf(" of %s (%d%%)", humanSize(status.LimitBytes), percent)
 		}
 		switch {
+		case !settled:
 		case status.LimitBytes <= 0:
 			r.Limit = "None"
 		case status.LimitBytes != int64(status.MemoryMB)<<20:
@@ -157,6 +161,20 @@ func redisDifference(wanted api.RedisInstance, found *api.RedisInstanceStatus) s
 		return fmt.Sprintf("%s has other settings on the server than in the panel. There it has %s.", name, strings.Replace(redisWords(found.RedisInstance), ",", " and", 1))
 	}
 	return ""
+}
+
+// redisSettleFirst is for the forms that add an instance. Their request has all instances of the site, so it
+// would also change another one, without anybody having chosen that.
+const redisSettleFirst = "To add another Redis, first settle how the present one is to be: apply it again, or save other settings."
+
+// redisDifferences returns what redisDifference says about each instance of the list.
+func redisDifferences(list store.RedisList, state api.RedisStatus) (differences []string) {
+	for _, wanted := range list.Instances {
+		if text := redisDifference(wanted, findRedis(state.Instances, wanted.Name)); text != "" {
+			differences = append(differences, text)
+		}
+	}
+	return differences
 }
 
 // findRedis returns the instance with this name, or nil.
@@ -327,9 +345,9 @@ func laravelLines(removes, refuses string, alike ident.RedisName) *readyLines {
 	}
 	switch {
 	case refuses == "":
-		lines.Careful = append(lines.Careful, "If <code>.env</code> has <code>SESSION_DRIVER=redis</code> or <code>QUEUE_CONNECTION=redis</code>, sessions and jobs would land in this Redis, which can remove them. So set those to what the project used before, for example <code>database</code>, "+refusing)
+		lines.Careful = append(lines.Careful, "If <code>.env</code> has <code>SESSION_DRIVER=redis</code> or <code>QUEUE_CONNECTION=redis</code>, sessions and jobs would land in this Redis, which can remove them. Set those to another driver that the project can use, for example <code>database</code>, "+refusing)
 	case removes == "":
-		lines.Careful = append(lines.Careful, "If <code>.env</code> has <code>CACHE_STORE=redis</code>, the cache would fill this Redis, which then takes no new jobs and sessions. So set that to what the project used before, for example <code>database</code>, "+removing)
+		lines.Careful = append(lines.Careful, "If <code>.env</code> has <code>CACHE_STORE=redis</code>, the cache would fill this Redis, which then takes no new jobs and sessions. Set that to another driver that the project can use, for example <code>database</code>, "+removing)
 	}
 	if removes != "" && refuses != "" {
 		lines.Notes = append(lines.Notes, "If <code>.env</code> has a line <code>REDIS_URL</code>, take it out: it leads elsewhere.")
@@ -371,6 +389,7 @@ type redisTab struct {
 
 	Ready *readyLines
 
+	Settle  string     // why no other one can be added or taken over
 	Unknown string     // why nothing is known about the instances
 	Locked  string     // why the forms cannot be used
 	Pending *store.Job // that applies the list and has not ended
@@ -427,14 +446,18 @@ func (s *server) renderRedis(w http.ResponseWriter, r *http.Request, status int,
 		taken = append(taken, instance.Name)
 		found := findRedis(state.Instances, instance.Name)
 		if settled && err == nil {
-			row.Differs = redisDifference(instance, found)
-			tab.Reapply = tab.Reapply || row.Differs != ""
+			if row.Differs = redisDifference(instance, found); row.Differs != "" {
+				tab.Reapply, tab.Settle = true, redisSettleFirst
+				if found != nil {
+					row.Differs += " Whatever is saved here gives it the settings below."
+				}
+			}
 		}
 		switch {
 		case found != nil:
-			row.tell(*found)
+			row.tell(*found, settled)
 			there = append(there, found.RedisInstance)
-		case err != nil:
+		case err != nil && (list.Apply == nil || list.Apply.Status == store.JobSucceeded): // otherwise it can be another one
 			there = append(there, instance)
 		}
 		tab.Instances = append(tab.Instances, row)
@@ -447,12 +470,17 @@ func (s *server) renderRedis(w http.ResponseWriter, r *http.Request, status int,
 		if settled {
 			row := redisRowOf(site, one.RedisInstance)
 			row.Going = slices.Contains(list.Going, one.Name)
-			row.tell(one)
+			row.tell(one, settled)
 			tab.Unlisted = append(tab.Unlisted, row)
 		}
 	}
 	most := s.mostRedis(r.Context())
-	tab.propose(taken, most)
+	if len(list.Instances) == len(ident.RedisNames()) {
+		tab.Settle = "" // there can be no other one
+	}
+	if tab.Settle == "" {
+		tab.propose(taken, most)
+	}
 	if tab.keep(typed) && notice != "" {
 		notice += " What you typed is still in the form."
 	}
@@ -602,7 +630,7 @@ func (s *server) addRedis(w http.ResponseWriter, r *http.Request) error {
 
 // changeRedis needs no code: nothing that must stay is lost, and the site can do the same by itself.
 func (s *server) changeRedis(w http.ResponseWriter, r *http.Request) error {
-	return s.setRedis(w, r, redisSetting{name: r.PathValue("name"), title: "Change the Redis of ", did: " changed: ", store: s.Store.ChangeRedis})
+	return s.setRedis(w, r, redisSetting{name: r.PathValue("name"), title: "Change the Redis of ", did: " changed: ", change: true, store: s.Store.ChangeRedis})
 }
 
 // redisSetting is what the two forms with settings do differently.
@@ -610,6 +638,7 @@ type redisSetting struct {
 	name       string
 	title, did string // for the job, before the site, and for the audit log
 	add        bool   // the server must not have the instance
+	change     bool   // the panel has it already
 	store      func(ctx context.Context, siteID, version int64, instance api.RedisInstance, title string, actorID int64, now time.Time) (int64, error)
 }
 
@@ -629,6 +658,9 @@ func (s *server) setRedis(w http.ResponseWriter, r *http.Request, what redisSett
 	var present *api.RedisInstanceStatus
 	if state, err := s.redisStatusOf(r.Context(), site.Spec.Domain); err == nil { // otherwise only the agent can tell
 		present = findRedis(state.Instances, name)
+		if !what.change && redisSettled(site, list) && len(redisDifferences(list, state)) > 0 {
+			return s.renderRedis(w, r, http.StatusConflict, site, list, "Nothing was done.", nil)
+		}
 	}
 	if what.add && present != nil {
 		// Without what was typed: the form that the page has now is about the one that is there.
@@ -849,10 +881,8 @@ func (s *server) redisNotes(ctx context.Context, site store.Site) (warnings, dif
 		}
 	}
 	if redisSettled(site, list) {
-		for _, wanted := range list.Instances {
-			if text := redisDifference(wanted, findRedis(state.Instances, wanted.Name)); text != "" {
-				differences = append(differences, text+" The tab Redis can apply it again.")
-			}
+		for _, text := range redisDifferences(list, state) {
+			differences = append(differences, text+" The tab Redis can apply it again.")
 		}
 	}
 	return warnings, differences

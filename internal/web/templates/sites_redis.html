@@ -52,7 +52,7 @@
     {{template "redis-facts" .}}
     {{template "redis-removal" (args "site" $site.ID "name" .Name "version" $tab.Version "locked" $tab.Locked)}}
   </div>
-  {{if not .Going -}}
+  {{if not (or .Going $tab.Settle) -}}
   <div class="card-body">
     <h2>Settings<span class="visually-hidden"> of Redis {{.Name}}</span></h2>
     <form method="post" action="/sites/{{$site.ID}}/redis">
@@ -86,6 +86,14 @@
   </div>
 </section>
 {{end -}}
+{{with $tab.Settle -}}
+<section class="card form-card" aria-labelledby="add-title">
+  <div class="card-body">
+    <h2 id="add-title">Add a second Redis</h2>
+    <p>{{.}}</p>
+  </div>
+</section>
+{{- end}}
 {{with $tab.Add -}}
 <section class="card form-card" aria-labelledby="add-title">
   <div class="card-body">
