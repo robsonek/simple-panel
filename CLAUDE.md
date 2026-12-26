@@ -7,7 +7,7 @@ simple-panel is a hosting control panel for Debian 13 only: isolated PHP sites b
 ## Commands
 
 ```sh
-make check                                      # all that CI runs but "make race": gofmt, vet, golangci-lint, tests, govulncheck, shellcheck, vendored frontend files
+make check                                      # all that CI runs but "make race": gofmt, vet, golangci-lint, tests, govulncheck, shellcheck, actionlint, vendored frontend files
 go test ./internal/agent -run 'TestName$'       # one unit test
 go test ./internal/agent -run 'TestName$' -update   # rewrite golden files (internal/agent and internal/setup only)
 GOOS=linux go vet -tags vm ./...                # the VM tests only build for Linux
@@ -28,7 +28,7 @@ make vm-dev-stop
 
 `test/vm/run.sh` decides from the name of a test what its VM gets (`needs_packages`, `needs_released`, `needs_repos`, `needs_pebble`, `needs_s3`), so names such as `*Package*`, `*TLS*` and `*Backup*` have an effect. A clone is deleted when its test passes and kept when it fails. Tests named `*UpgradeFrom020*` and the like begin with the package of that release, which is built from its tag. Tests named `*InstallFrom*` and `scripts/build-repo.sh` also need Docker and gpg.
 
-`make docs` builds the documentation as a static site into `dist/docs`. `docs/releasing.md` describes releases (`scripts/release.sh`) and how this site is published.
+`make docs` builds the documentation as a static site into `dist/docs`. `docs/releasing.md` describes releases (`scripts/release.sh`) and how this site is published. A release begins with its tag: GitHub builds the packages (`.github/workflows/release.yml`), and `release.sh` compares them with its own before it signs.
 
 The other files in `docs/` are for users: the panel shows them below `/docs`, for the version that is installed, and the site for everybody else. A change of what a user sees or does belongs there in the same commit.
 
@@ -77,6 +77,7 @@ A site with PHP can also have instances of Redis (`internal/agent/redis.go`). Ea
 - Accounts of the panel are only created, reset and deleted by root (`simple-panel user`). Whoever has taken over a session must not get an account that stays.
 - Whatever changes SSH or the firewall must not lock the owner out: if it is not certain that the present connection stays possible, stop before any change.
 - The frontend libraries are committed and pinned in `web-vendor.lock`; change them only with `scripts/vendor-frontend.sh update NAME VERSION`.
+- A package depends on nothing but the commit and its tag, so that everybody gets the same bytes: `toolchain` in `go.mod` pins Go, `packaging/simple-panel-archive-keyring.asc` is the public key, and `scripts/build-deb.sh` ignores settings for Go. The signing key never gets to GitHub. A workflow with another trigger, permission or action needs a change in `scripts/workflows_test.go`.
 - Shell scripts that run on the developer's machine must work with the bash 3.2 of macOS.
 
 ## Documentation

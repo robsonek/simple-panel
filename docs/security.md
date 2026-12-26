@@ -18,6 +18,7 @@ The panel is made to be reached from the internet, without a VPN. This page says
 - **Isolated sites:** each site has its own user, its own PHP process and its own sandbox for PHP, cron jobs and SSH. The only thing that a site can have root do is to reload its own PHP, and it can say nothing about how.
 - **Careful changes:** configuration is tested before it is used, and the previous one comes back if something fails.
 - **Updates:** they are installed every day, and do not wait for a new version of the panel.
+- **Packages that you can check:** those of the panel are signed with a key that is not at GitHub, and [everybody can check](installation.md#where-a-package-comes-from) that they were built from the public code.
 - **No reports without your consent:** PHP would report its version to the author of its packages at every start, and the panel keeps that on the server until you allow it, see [What PHP reports](access.md#what-php-reports).
 - **Blocked addresses:** whoever enters five wrong passwords for SSH or the panel within ten minutes is kept out for an hour.
 

@@ -98,6 +98,30 @@ This shows the one that your server has:
 gpg --show-keys --with-fingerprint /usr/share/keyrings/simple-panel-archive-keyring.asc
 ```
 
+### Where a package comes from
+
+You do not have to believe that a package was built from the public code. From version 0.3.0 on, GitHub builds every package as well, and attests from which code. The maintainer builds the same on another computer, and signs a version only if both are the same, byte for byte.
+
+You need [the program of GitHub](https://cli.github.com) and an account there, best on your own computer. Download the package, for `arm64` with that word in place of `amd64`, and check it:
+
+```sh
+curl -fsSLO https://robsonek.github.io/simple-panel/pool/main/s/simple-panel/simple-panel_0.3.0_amd64.deb
+gh attestation verify simple-panel_0.3.0_amd64.deb --repo robsonek/simple-panel --signer-workflow robsonek/simple-panel/.github/workflows/release.yml --source-ref refs/tags/v0.3.0 --deny-self-hosted-runners
+```
+
+On a server, `apt-get download simple-panel=0.3.0` gets the same file. Do not leave out the options at the end: without them, any workflow in any branch counts.
+
+- It proves that GitHub has built exactly this file from the code with the tag `v0.3.0` in the public repository. With `--format json`, the command also shows the commit.
+- It does not prove that this code is good, or that the tag is from the maintainer: that is what the signature is for, which apt checks. It also says nothing about `install.sh`, and you have to trust GitHub.
+
+You can also build the package yourself, and do without that trust. With Go, git and make on Linux or macOS, this gives the same files in `dist/`:
+
+```sh
+git clone --branch v0.3.0 https://github.com/robsonek/simple-panel
+cd simple-panel
+scripts/build-packages.sh v0.3.0
+```
+
 ## Running the setup again
 
 You can run `sudo simple-panel setup` at any time. It checks the whole server, repairs what is broken, and leaves what you have changed on purpose, which it names at its end. It is the first thing to try if something on the server is damaged.

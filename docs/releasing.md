@@ -4,13 +4,16 @@ This is for the owner of the project. It explains how to create the signing key,
 
 A release is a directory of static files: a signed apt repository and `install.sh`. You build it on your Mac, sign it there and upload it to a web server. Servers install the panel with `curl -fsSL https://DOMAIN/install.sh | sudo bash` and later get new versions by themselves through unattended-upgrades.
 
-The signing key stays on your Mac and on your offline backup. It must never be on the web host, in CI, in this repository or on a server that runs the panel.
+GitHub builds the same packages from the public code and attests where they come from, and the release script signs nothing unless they are the same as yours, byte for byte. So everybody can [check a package](installation.md#where-a-package-comes-from), and somebody who gets into your GitHub account still cannot sign one.
+
+The signing key stays on your Mac and on your offline backup. It must never be on the web host, at GitHub, in this repository or on a server that runs the panel. Only its public part is in the repository, in `packaging/simple-panel-archive-keyring.asc`, because the packages bring it to the servers.
 
 The examples use `packages.example.com` for the address and `releases@example.com` for the key. Replace both. What has and has not been tried is listed [at the end](#what-has-been-tried).
 
 ## What you need
 
-- GnuPG, shellcheck and Go on your Mac (`brew install gnupg shellcheck go`), and Docker running.
+- GnuPG, shellcheck, Go and the program of GitHub on your Mac (`brew install gnupg shellcheck go gh`), and Docker running. Log in once with `gh auth login`. The scripts only read at GitHub.
+- The [settings at GitHub](#settings-at-github).
 - A web host for static files with HTTPS and a domain of your own. Nothing runs on it. Tell it, or the CDN in front of it, not to cache `dists/stable/InRelease`, `Release` and `Release.gpg` for long.
 - A test server: a clean Debian 13 that you can throw away.
 
@@ -32,6 +35,14 @@ echo "$FPR"
 ```
 
 Write the fingerprint down: the release scripts accept keys by their 40-digit fingerprint only, never by name or address. Keep the angle brackets around the address: without them gpg also finds keys whose address merely contains it.
+
+Put the public key into the source and commit it. A fork replaces the key of this project with its own that way:
+
+```sh
+SP_SIGNING_KEY="$FPR" scripts/keyring.sh packaging/simple-panel-archive-keyring.asc
+```
+
+Write its fingerprint into [Checking what you install](installation.md#checking-what-you-install) as well; a test compares the two.
 
 ## Backing up the key
 
@@ -62,8 +73,15 @@ Versions are `1.2.0`, or `1.2.0-rc1` for a pre-release, which sorts before `1.2.
 
 **Publish pre-releases to a [staging address](#trying-a-release-before-every-server-gets-it) only.** There is one suite, `stable`, and every server installs whatever is in it by itself.
 
-1. Commit everything you want in the release.
-2. Build it:
+1. Commit everything you want in the release, and wait until the checks at GitHub have passed. Look at what is new since the last release, `git log -p v0.9.0..HEAD`: whatever is in this commit gets onto the servers, no matter who has written it.
+2. Tag the commit and push the tag. GitHub begins to build then, which takes some minutes:
+
+```sh
+git tag -a v1.0.0 -m "simple-panel 1.0.0"
+git push origin v1.0.0
+```
+
+3. Build it here, compare and sign:
 
 ```sh
 FPR=$(gpg --list-secret-keys --with-colons "<releases@example.com>" | awk -F: '/^fpr/ {print $10; exit}')
@@ -73,11 +91,13 @@ export SP_SIGNING_KEY="$FPR"
 scripts/release.sh 1.0.0
 ```
 
-The script builds the commit that is checked out when it starts, in a clone of its own, so you can go on working meanwhile: later edits and commits are not part of the release. It refuses uncommitted changes, a version that is not higher than every published one, and a missing key. It warns when a key expires within a year, and when it finds no repository in `dist/repo/` and starts a new one: after the first release that means you have lost it, so stop and [get it back](#keeping-the-repository). It runs `make check`, builds the packages for amd64 and arm64 into `dist/release/1.0.0/` and adds them to the repository in `dist/repo/`. It also builds the documentation. It replaces `dist/repo/` only when the new one is complete, signed and accepted by apt; the one it replaced stays in `dist/repo.previous/`. It refuses to sign with a key that the servers of the previous release would not accept, and prints the keys servers will trust: check that they are yours. It uploads nothing and creates no tag. While it runs, no other release and no upload can work with the same repository; if a script was killed, the next one says which lock to remove.
+The script builds the commit that is checked out when it starts, which must have the tag, in a clone of its own, so you can go on working meanwhile: later edits and commits are not part of the release. It refuses uncommitted changes, a version that is not higher than every published one, a missing key, and a public key in the source that is not the one in your gpg. It warns when a key expires within a year, and when it finds no repository in `dist/repo/` and starts a new one: after the first release that means you have lost it, so stop and [get it back](#keeping-the-repository).
+
+It gets the packages that GitHub has built from the tag, and checks [who has attested them](#what-the-script-checks-at-github). It builds the same for amd64 and arm64 into `dist/release/1.0.0/` and compares every byte. Then it runs `make check`, builds the documentation and adds the packages to the repository in `dist/repo/`. It replaces `dist/repo/` only when the new one is complete, signed and accepted by apt; the one it replaced stays in `dist/repo.previous/`. It refuses to sign with a key that the servers of the previous release would not accept, and prints the keys servers will trust: check that they are yours. It uploads nothing. While it runs, no other release and no upload can work with the same repository; if a script was killed, the next one says which lock to remove.
 
 `SP_REPO_URL` is built into `install.sh`, and every server keeps using it. Choose the domain for good. The script refuses another address than the one in `dist/repo/install.sh`, so that the address of a test repository, left in the shell, does not send new servers there. If the repository really moves, set `SP_MOVE_REPOSITORY=yes` once and keep the old address working.
 
-3. Upload. Look first at what would be copied, then do it:
+4. Upload. Look first at what would be copied, then do it:
 
 ```sh
 scripts/upload.sh --dry-run USER@HOST:WEBROOT
@@ -93,14 +113,35 @@ If your host does not take rsync, upload the contents of `dist/repo/` by other m
 3. `dists/stable/InRelease`, `dists/stable/Release` and `dists/stable/Release.gpg`
 4. `install.sh` and `simple-panel-archive-keyring.asc`, last: after a [change of the signing key](#changing-the-key) the new installer only accepts the new key
 
-4. Upload the documentation, see [The documentation](#the-documentation).
-5. Check the release on the test server, see below.
-6. Tag the commit and push the tag, as the script printed:
+5. Upload the documentation, see [The documentation](#the-documentation).
+6. Check the release on the test server, see below. Check a package from the web host as [users can](installation.md#where-a-package-comes-from), too.
 
-```sh
-git tag -a v1.0.0 -m "simple-panel 1.0.0"
-git push origin v1.0.0
-```
+### If the build of GitHub is missing or different
+
+- **It is still running:** wait, and run the script again. It says how to watch it.
+- **It has failed because of GitHub,** for example a download: run it again on its page there. The tag stays.
+- **It has failed because of the code, or the packages differ:** do not publish this version, and do not move the tag. Find out why first. The script keeps the packages of GitHub in `dist/release/1.0.0/github/`, next to yours. If nobody has tampered with anything, correct it and take the next number.
+- **The attestation is wrong, or the tag is another commit there:** somebody else may be in your account. Look at its sessions, tokens and keys, and at the runs, before you do anything else.
+- **GitHub does not answer:** wait. If a fix cannot wait, say so with `scripts/release.sh --without-github 1.0.0`. The script warns at the beginning and at the end, because nobody can check this release then. Push the tag as soon as GitHub is back: it builds the same files, so its attestation counts for those that you have published. Check that with the command for users.
+- **A fork without GitHub** always uses `--without-github`. One at GitHub sets `SP_GITHUB_REPO=OWNER/REPOSITORY`. GitHub attests only in public repositories, unless you pay for more.
+
+Never use `--without-github` to get past a build that differs.
+
+### What the script checks at GitHub
+
+Whoever can push to the repository can have GitHub attest any file: with a workflow of his own in a branch, or with a tag for other code. So `scripts/github-build.sh` only accepts an attestation that was made by `.github/workflows/release.yml` as it is in the commit of the release, for its tag and this commit, on a computer of GitHub. The workflow starts only for a pushed tag, gets no secrets and no cache, and the job that attests runs nothing of the repository. `scripts/workflows_test.go` has the triggers and permissions of every workflow, and refuses an action that is not pinned by its commit.
+
+### The version of Go
+
+`toolchain` in `go.mod` is the one place for it: here, at GitHub and for everybody who builds a package. Go downloads this version if another one is installed. When a new one is out, change the line and commit it. Otherwise `make check` and the daily run at GitHub fail as soon as a vulnerability in the old one becomes known.
+
+### Settings at GitHub
+
+They make it harder to misuse a stolen token. None of them replaces the comparison, because somebody with all rights can change them.
+
+- **Settings, Rules, Rulesets:** a ruleset for the tags `v*` with "Restrict updates" and "Restrict deletions", and one for the branch `main` with "Restrict deletions", "Block force pushes" and "Require a pull request before merging". Let nobody bypass them.
+- **Settings, Actions, General:** allow only actions that are created by GitHub, require that they are pinned by a full commit, and give workflows only the permission to read.
+- **Settings, General, Releases:** immutable releases, so that the tag of a published release stays what it is.
 
 ### The documentation
 
@@ -174,6 +215,7 @@ Then sign in to the panel and open a site. A server normally gets a release with
 Servers take what is on the web host, so checking after the upload is late. If that worries you, keep a second address for testing and publish there first. The test server has to be installed from that address.
 
 ```sh
+# after the tag was pushed and GitHub has built it:
 SP_REPO_URL=https://staging.example.com SP_REPO_DIR="$PWD/dist/repo-staging" scripts/release.sh 1.1.0
 SP_REPO_DIR="$PWD/dist/repo-staging" scripts/upload.sh USER@STAGING:WEBROOT
 # check it, then publish the same packages with the same keyring:
@@ -187,10 +229,9 @@ Publish a higher version. Deleting the bad one from the web host does not help: 
 
 ```sh
 git revert <the bad commit>
-scripts/release.sh 1.0.2
 ```
 
-Then upload and check as usual. One exception to a plain revert: if the bad release added a database migration (a file in `internal/store/migrations/`), keep that file. The panel refuses to start with a database that is newer than the program.
+Then tag, build, upload and check the next version as usual. One exception to a plain revert: if the bad release added a database migration (a file in `internal/store/migrations/`), keep that file. The panel refuses to start with a database that is newer than the program.
 
 Until you have published the fix, you can stop the spread by uploading the repository of before the release:
 
@@ -209,10 +250,11 @@ Servers reject everything signed after the expiry date of the key they have. The
 ```sh
 gpg --list-secret-keys --with-fingerprint "<releases@example.com>"
 gpg --quick-set-expire "$FPR" 2y
-scripts/release.sh 1.3.0
+SP_SIGNING_KEY="$FPR" scripts/keyring.sh packaging/simple-panel-archive-keyring.asc
+git commit -m "build: extend the signing key" packaging/simple-panel-archive-keyring.asc
 ```
 
-Then upload, and back the key up again. After extending, always build a new release or rebuild the repository before uploading anything: an index signed before the extension does not verify against the new public key.
+Then publish a release from this commit as usual, and back the key up again. After extending, always build a new release or rebuild the repository before uploading anything: an index signed before the extension does not verify against the new public key.
 
 A server that missed this and is past the old date is repaired by running `install.sh` on it again. If the old date has passed before you release, `release.sh` refuses, because no server accepts the signature any more: publish with `SP_REPLACE_LOST_KEY=yes` and run `install.sh` on every server.
 
@@ -227,9 +269,11 @@ gpg --quick-generate-key "simple-panel releases 2028 <releases-2028@example.com>
 NEW=$(gpg --list-secret-keys --with-colons "<releases-2028@example.com>" | awk -F: '/^fpr/ {print $10; exit}')
 ```
 
-2. Publish a release that is signed with the old key and carries both:
+2. Write both into the source, and the fingerprint of the new one next to the old one into [Checking what you install](installation.md#checking-what-you-install). Commit that, tag it as usual, and publish a release that is signed with the old key and carries both:
 
 ```sh
+SP_SIGNING_KEY="$FPR" SP_EXTRA_KEYS="$NEW" scripts/keyring.sh packaging/simple-panel-archive-keyring.asc
+# commit, tag and push, and then:
 SP_SIGNING_KEY="$FPR" SP_EXTRA_KEYS="$NEW" scripts/release.sh 1.4.0
 ```
 
@@ -239,19 +283,19 @@ SP_SIGNING_KEY="$FPR" SP_EXTRA_KEYS="$NEW" scripts/release.sh 1.4.0
 SP_SIGNING_KEY="$FPR" SP_EXTRA_KEYS="$NEW" scripts/release.sh 1.4.1
 ```
 
-4. From then on, sign with the new key, with `SP_EXTRA_KEYS` unset:
+4. From then on, sign with the new key, with `SP_EXTRA_KEYS` unset. Take the old key out of the source and out of [Checking what you install](installation.md#checking-what-you-install) before that:
 
 ```sh
+SP_SIGNING_KEY="$NEW" scripts/keyring.sh packaging/simple-panel-archive-keyring.asc
+# commit, tag and push, and then:
 SP_SIGNING_KEY="$NEW" scripts/release.sh 1.5.0
 ```
-
-5. Write the fingerprint of the new key into [Checking what you install](installation.md#checking-what-you-install), before the first release that is signed with it.
 
 A server that was off during step 2 and 3 refuses the new signature. Run `install.sh` on it again.
 
 ## If the key is lost or stolen
 
-**Lost** (no backup, or forgotten passphrase): you cannot publish to existing servers any more. Create a new key and build the repository with it and a new version. The script refuses a key the servers do not know unless you say that you mean it:
+**Lost** (no backup, or forgotten passphrase): you cannot publish to existing servers any more. Create a new key, put it into the source as [above](#creating-the-key), and build the repository with it and a new version, whose tag you push as usual. The script refuses a key the servers do not know unless you say that you mean it:
 
 ```sh
 SP_SIGNING_KEY="$NEW" SP_REPLACE_LOST_KEY=yes scripts/release.sh 2.0.0
@@ -283,6 +327,13 @@ Revoking does not reach the servers by itself. Only replacing their keyring does
 - See the addresses of the servers that ask.
 - They cannot make an installed server install a changed package: apt checks the signature and the checksums.
 
+**With your GitHub account,** or with a token that can push:
+
+- They can change the code, the workflows and the tags, and have GitHub build and attest what they have written. Installed servers take none of it, because it has no signature. The script notices another commit behind the tag, and an attestation from another workflow, tag or commit. It does not notice bad code that you tag yourself, so look at what is new before you do.
+- They can delete the attestations and the builds, or keep new ones from being made. That stops a release, and changes none.
+- Somebody who checks a package sees the tag and the commit that it was built from. So an attested package with bad code can be traced to public code, but the command still succeeds for it.
+- **If GitHub Pages is the web host, they also have the web host,** with all that is said above, above all the installer for new servers. Only a web host with another account prevents that.
+
 **With the key alone:** nothing, as long as they cannot change what servers download.
 
 **With the key and the web host** (or control over DNS and a certificate for the domain): root on every server with the panel, within a day or two. The apt preferences on a server allow only the package `simple-panel` from your repository, but that package's installation scripts run as root, so this is no protection against a thief of the key.
@@ -293,6 +344,8 @@ Tried in the automated tests (`make check`, `make vm-test RUN=TestInstallFromLoc
 
 Tried by hand with a temporary key in a temporary gpg directory: the gpg commands for listing, backing up, restoring, revoking (on a copy) and extending a key; that servers reject an index signed after the expiry of the key they hold, and keep a newer index when offered an older one; `upload.sh`, with its dry run, and the rsync command that downloads the repository, between local directories.
 
+Tried in the automated tests with a stand-in for GitHub: everything that `release.sh` refuses there. Tried by hand: the packages are the same, byte for byte, if they are built on macOS and on Linux, on arm64 and on amd64; the options of `gh attestation verify` that the script uses, with a package of another project.
+
 Tried in the automated tests with local directories: `upload-docs.sh`, with its dry run, next to a repository, before and after an upload of that.
 
-**Not tried:** uploading the documentation to a real web host; the interactive passphrase questions of gpg; uploading to a real web host, or with `upload.sh` over SSH; installing over HTTPS from a real domain; installing on an amd64 server; `git push` of a tag; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; publishing from staging to production; the manual downgrade and `apt-mark hold`.
+**Not tried:** uploading the documentation to a real web host; the interactive passphrase questions of gpg; uploading to a real web host, or with `upload.sh` over SSH; installing over HTTPS from a real domain; installing on an amd64 server; the workflow at GitHub and `release.sh` with its build; the staging procedure and `git revert` as written; uploading `dist/repo.previous/` to stop a bad release; publishing from staging to production; the manual downgrade and `apt-mark hold`.
