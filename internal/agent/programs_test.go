@@ -1042,6 +1042,19 @@ func TestRefreshRestartsPrograms(t *testing.T) {
 	if old, err := s.oldPrograms(); err != nil || old[unit].PID != 41 {
 		t.Errorf("%v, %v", old, err)
 	}
+	// It is set to go on over updates. Somebody can read in the journal what that means.
+	s, unit = server(t, "r-xp /usr/bin/php8.3 (deleted)")
+	apart := aProgram(t, queueWorker)
+	apart.Apart = true
+	s.mustDo(s.writeJSON(programRecordPath("a", "queue"), programRecord{Program: apart, PHP: "8.3"}))
+	s.fail["fpm-test.conf"] = "no such symbol"
+	did, reported = s.refresh()
+	if slices.Contains(did, restart+unit) || !strings.Contains(strings.Join(reported, "\n"), unit+" goes on with a replaced \"/usr/bin/php8.3\", because it is set not to restart for that") {
+		t.Errorf("did %q, reported %q", did, reported)
+	}
+	if old, err := s.oldPrograms(); err != nil || len(old) > 0 {
+		t.Errorf("it is tried again: %v, %v", old, err)
+	}
 	// It is finishing already, and nobody asks again.
 	s, unit = server(t, "r-xp /usr/bin/php8.3 (deleted)")
 	s.states[unit] = "deactivating stop"
@@ -1075,13 +1088,44 @@ func TestProgramsGetTheExtensionsOfPHP(t *testing.T) {
 	}
 }
 
-// simple-panel site reload restarts the programs of its site and of no other one.
+// reloads returns which programs the unit on the server has simple-panel site reload restart, and what the command then says.
+func (s *server) reloads(spec api.SiteSpec) (names []string) {
+	s.t.Helper()
+	unit := s.read(reloadServicePath(spec.User.String()))
+	_, line, some := strings.Cut(unit, " try-restart ")
+	line, _, _ = strings.Cut(line, "\n")
+	for _, program := range s.presentPrograms(spec) {
+		if hit := slices.ContainsFunc(strings.Fields(line), func(pattern string) bool {
+			ok, err := filepath.Match(pattern, unitOfProgram(spec, program))
+			s.mustDo(err)
+			return ok
+		}); hit {
+			names = append(names, program)
+		}
+	}
+	said := "\nExecStart=/usr/bin/echo " + api.SiteReloadPrograms + " " + strings.Join(names, " ") + "\n"
+	if some != (len(names) > 0) || some != strings.Contains(unit, said) || strings.Count(line, " ")+1 != max(1, len(names)) {
+		s.t.Errorf("it restarts %q, and says something else:\n%s", names, unit)
+	}
+	return names
+}
+
+func (s *server) presentPrograms(spec api.SiteSpec) (names []string) {
+	paths, err := filepath.Glob(s.at(programUnitPath(spec.User.String(), "*")))
+	s.mustDo(err)
+	for _, path := range paths {
+		names = append(names, strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "sp-program-"+spec.User.String()+"-"), ".service"))
+	}
+	return names
+}
+
+// simple-panel site reload restarts the programs of its site that are to have the new code, and no others.
 func TestSiteReloadRestartsPrograms(t *testing.T) {
 	spec := phpSite(t, "a.test")
-	_, service := reloadFiles(spec)
+	_, service := reloadFiles(spec, []api.Program{aProgram(t, "queue 10 x"), aProgram(t, "chat apart 10 x"), aProgram(t, "other off 10 x"), aProgram(t, "horizon 10 x")})
 	_, line, ok := strings.Cut(string(service.data), "try-restart ")
-	pattern, _, _ := strings.Cut(line, "\n")
-	if !ok || !strings.Contains(string(service.data), "\nExecStart=/usr/bin/systemctl --no-block --job-mode=ignore-dependencies try-restart "+pattern+"\n") {
+	line, _, _ = strings.Cut(line, "\n")
+	if !ok || !strings.Contains(string(service.data), "\nExecStart=/usr/bin/systemctl --no-block --job-mode=ignore-dependencies try-restart "+line+"\nExecStart=/usr/bin/echo programs queue horizon\n") {
 		t.Fatalf("%s", service.data)
 	}
 	php := strings.Index(string(service.data), " reload "+fpmUnit(spec.User.String()))
@@ -1089,12 +1133,137 @@ func TestSiteReloadRestartsPrograms(t *testing.T) {
 		t.Error("the programs start again before PHP was reloaded")
 	}
 	for unit, want := range map[string]bool{
-		unitOfProgram(spec, "queue"): true, unitOfProgram(spec, "a"): true, unitOfProgram(phpSite(t, "b.test"), "queue"): false,
+		unitOfProgram(spec, "queue"): true, unitOfProgram(spec, "horizon"): true, unitOfProgram(spec, "chat"): false, unitOfProgram(spec, "other"): false, unitOfProgram(phpSite(t, "b.test"), "queue"): false,
 		programUnit(spec.User.String()+"0", "queue"): false, fpmUnit(spec.User.String()) + ".service": false,
 	} {
-		if got, err := filepath.Match(pattern, unit); err != nil || got != want {
-			t.Errorf("%s matches %s: %v, %v", pattern, unit, got, err)
+		got := slices.ContainsFunc(strings.Fields(line), func(pattern string) bool {
+			// With a name instead of a pattern, systemctl fails if the unit is not there.
+			hit, err := filepath.Match(pattern, unit)
+			if err != nil || !strings.Contains(pattern, "[") {
+				t.Errorf("%q, %v", pattern, err)
+			}
+			return hit
+		})
+		if got != want {
+			t.Errorf("%s matches %s: %v", line, unit, got)
 		}
+	}
+	if _, none := reloadFiles(spec, []api.Program{aProgram(t, "chat apart 10 x")}); strings.Contains(string(none.data), "try-restart") || strings.Contains(string(none.data), "/echo programs") {
+		t.Errorf("without a program to restart:\n%s", none.data)
+	}
+}
+
+// What simple-panel site reload restarts follows each change, and nothing starts again because of that.
+func TestProgramsApartGoOn(t *testing.T) {
+	s, _, _ := extensionServer(t)
+	s.write(SetupPath, `{"Finished": true}`)
+	s.running[nginxService] = true
+	spec := phpSite(t, "a.test")
+	s.apply(spec)
+	starts := func() string {
+		return fmt.Sprint(s.programs.starts[unitOfProgram(spec, "queue")], s.programs.starts[unitOfProgram(spec, "chat")])
+	}
+	check := func(when, wantReloads, wantStarts string) {
+		t.Helper()
+		if got := strings.Join(s.reloads(spec), " "); got != wantReloads || starts() != wantStarts {
+			t.Errorf("%s: simple-panel site reload restarts %q, want %q; %s starts, want %s", when, got, wantReloads, starts(), wantStarts)
+		}
+		if state := s.status(spec); len(state.Drift) > 0 || len(state.ByHand) > 0 {
+			t.Errorf("%s: drift %q, by hand %q", when, state.Drift, state.ByHand)
+		}
+		if marks := s.files(unfinishedDir); marks != "" {
+			t.Errorf("%s: markers %q", when, marks)
+		}
+	}
+	check("no program", "", "0 0")
+	loaded := ""
+	s.before = func(line string) {
+		if there, _ := s.exists(reloadServicePath(spec.User.String())); there && strings.Contains(line, "daemon-reload") {
+			loaded = s.read(reloadServicePath(spec.User.String()))
+		}
+		if strings.Contains(line, " start --no-block "+unitOfProgram(spec, "chat")) && !strings.Contains(loaded, "/echo programs queue\n") {
+			t.Error("a program starts before simple-panel site reload knows of it")
+		}
+	}
+	s.mustSetPrograms(spec, []string{"queue 10 x", "chat apart 10 y"})
+	check("both are new", "queue", "1 1")
+	s.mustSetPrograms(spec, []string{"queue apart 10 x"})
+	check("one gets apart", "", "1 1")
+	s.mustSetPrograms(spec, []string{"queue 10 x", "chat 10 y"})
+	check("none is apart", "chat queue", "1 1")
+	s.mustSetPrograms(spec, []string{"chat apart 10 y"})
+	check("one is", "queue", "1 1")
+
+	if _, err := s.addsExtension(phpExtension(t, "8.3", "imagick")); err != nil {
+		t.Fatal(err)
+	}
+	check("another extension", "queue", "2 1")
+	spec.PHP.Version, _ = ident.ParsePHPVersion("8.5")
+	s.apply(spec)
+	check("another PHP", "queue", "3 1")
+	// It has nothing to catch up with once it is to be restarted again.
+	s.mustSetPrograms(spec, []string{"chat 10 y"})
+	check("none is apart any more", "chat queue", "3 1")
+	s.mustSetPrograms(spec, []string{"chat apart 10 z"})
+	check("another command", "queue", "3 2")
+	s.mustSetPrograms(spec, []string{"queue off 10 x"})
+	check("the other one is switched off", "", "3 2")
+	s.mustSetPrograms(spec, []string{"queue 10 x"})
+	s.mustSetPrograms(spec, nil, "queue")
+	check("it is deleted", "", "4 2")
+	if loaded != s.read(reloadServicePath(spec.User.String())) {
+		t.Error("systemd has not read the present unit of simple-panel site reload")
+	}
+
+	// The unit is not there while the site is disabled, and then it is right at once.
+	spec.Enabled = false
+	s.apply(spec)
+	s.mustSetPrograms(spec, []string{"queue 10 x"})
+	spec.Enabled = true
+	s.apply(spec)
+	check("enabled again", "queue", "5 3")
+
+	// Who has changed the unit by hand keeps it, and hears what that means.
+	path := reloadServicePath(spec.User.String())
+	mine := s.read(path) + "# mine\n"
+	s.write(path, mine)
+	said := ""
+	if _, err := s.applyPrograms(t.Context(), programsApply(t, spec, []string{"queue apart 10 x"}), func(line string) { said += line + "\n" }); err != nil {
+		t.Fatal(err)
+	}
+	if s.read(path) != mine || !strings.Contains(said, "Somebody has changed "+path+" by hand") {
+		t.Errorf("said %q", said)
+	}
+	s.apply(spec)
+	check("applied again", "", "5 3")
+}
+
+// If the agent dies before systemd has read the unit of simple-panel site reload, the next look has it do that.
+func TestSiteReloadKnowsAChangeThatWasCutOff(t *testing.T) {
+	s, spec := programSite(t, "queue 10 x")
+	s.write(SetupPath, `{"Finished": true}`)
+	n := 0
+	s.before = func(line string) {
+		if strings.Contains(line, "daemon-reload") {
+			if n++; n == 2 { // the first one is for the unit of the program
+				s.fail["daemon-reload"] = "no"
+			}
+		}
+	}
+	if err := s.setsPrograms(spec, []string{"queue apart 10 x"}); err == nil {
+		t.Fatal("no error")
+	}
+	s.before = nil
+	delete(s.fail, "daemon-reload")
+	if state := s.status(spec); len(state.Drift) != 1 || !strings.Contains(state.Drift[0], "which programs \"simple-panel site reload\" restarts was interrupted") {
+		t.Errorf("drift %q", state.Drift)
+	}
+	s.reset()
+	if err := s.renewSite(gently(t.Context()), spec.Domain); err != nil || !strings.Contains(strings.Join(s.lines(), "\n"), "daemon-reload") {
+		t.Errorf("%v: %q", err, s.lines())
+	}
+	if state := s.status(spec); len(state.Drift) > 0 || s.programs.starts[unitOfProgram(spec, "queue")] != 1 {
+		t.Errorf("drift %q, %d starts", state.Drift, s.programs.starts[unitOfProgram(spec, "queue")])
 	}
 }
 

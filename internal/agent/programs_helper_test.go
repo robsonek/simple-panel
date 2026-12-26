@@ -170,17 +170,18 @@ func programNamed(t *testing.T, name string) ident.ProgramName {
 }
 
 // aProgram is one to ask for: "queue 10 php artisan queue:work", with "off" in front of the number if it is
-// switched off.
+// switched off, and before that "apart" if new code is nothing for it.
 func aProgram(t *testing.T, text string) api.Program {
 	t.Helper()
 	name, rest, _ := strings.Cut(text, " ")
+	rest, apart := strings.CutPrefix(rest, "apart ")
 	rest, off := strings.CutPrefix(rest, "off ")
 	number, command, _ := strings.Cut(rest, " ")
 	minutes, err := strconv.Atoi(number)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return api.Program{Name: programNamed(t, name), Command: command, StopMinutes: minutes, Enabled: !off}
+	return api.Program{Name: programNamed(t, name), Command: command, StopMinutes: minutes, Enabled: !off, Apart: apart}
 }
 
 func programsApply(t *testing.T, spec api.SiteSpec, programs []string, remove ...string) api.ProgramsApply {
@@ -234,7 +235,7 @@ func (s *server) programsOf(spec api.SiteSpec) string {
 // leftOfPrograms returns every file and unit that has something to do with the programs of a site.
 func (s *server) leftOfPrograms(spec api.SiteSpec) (left []string) {
 	user := spec.User.String()
-	for _, pattern := range []string{programRecords(user), programRecords(user) + "/*", programUnitPath(user, "*"), programLog(spec.Domain, "*") + "*", markerPath(programMarker(user, "*")), markerPath(sitePrograms(user)), programEndsDir + "/*" + user + "*"} {
+	for _, pattern := range []string{programRecords(user), programRecords(user) + "/*", programUnitPath(user, "*"), programLog(spec.Domain, "*") + "*", markerPath(reloadMarker(user)), markerPath(programMarker(user, "*")), markerPath(sitePrograms(user)), programEndsDir + "/*" + user + "*"} {
 		paths, err := filepath.Glob(s.at(pattern))
 		s.mustDo(err)
 		for _, path := range paths {

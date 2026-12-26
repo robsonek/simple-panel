@@ -544,7 +544,11 @@ func (a *Agent) restartPrograms(ctx context.Context, programs []outdated, hold h
 			refused.add(plain(err), s)
 			continue
 		}
-		if record != nil && !record.Gone { // otherwise it is about to go
+		switch {
+		case record == nil || record.Gone: // it is about to go
+		case record.Apart:
+			run.report(false, fmt.Sprintf("%s goes on with a replaced %q, because it is set not to restart for that", s.unit, s.file))
+		default:
 			byVersion[record.PHP] = append(byVersion[record.PHP], s)
 		}
 	}
