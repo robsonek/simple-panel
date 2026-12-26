@@ -102,7 +102,7 @@ sudo systemctl restart --no-block --job-mode=ignore-dependencies sp-program-USER
 - **"Broken", with exit code 127:** the command was not found. Look at how it is written.
 - **"Broken", and the output names a file that is not there:** the command runs in the directory of the site, and not in the one of the project. With Laravel, `artisan` is in `current`.
 - **"Broken", and the server cannot start it:** the site has used up its processes, or its memory. It runs again once there is room.
-- **"ended by SIGKILL":** it took too much memory, or its time to finish was over.
+- **"ended by SIGKILL":** it took too much memory. All programs, PHP, the cron jobs and Redis of the site share it.
 - **It still does what the old code did:** it has not started again yet. Its page says since when it runs. Run `site-reload`.
 - **A job is done twice, or is cut off after a minute:** that is a setting of the project, see [Jobs that take long](laravel.md#jobs-that-take-long).
 - **A program and a cron job do the same work:** the tab says so if both work on the queue of Laravel. Delete the cron job once the program runs.
