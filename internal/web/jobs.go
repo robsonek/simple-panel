@@ -109,19 +109,9 @@ func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error
 		return menuPage("/backups"), nil
 	case site == nil:
 		return none, nil
-	case (job.Op == api.OpCronRun || job.Op == api.OpCronStop) && job.Status == store.JobSucceeded:
-		var ref struct{ ID int64 }
-		if err := json.Unmarshal(job.Payload, &ref); err != nil {
-			return none, fmt.Errorf("job %d: %w", job.ID, err)
-		}
-		return resultPage{fmt.Sprintf("/sites/%d/cron/%d/output", site.ID, ref.ID), "Show the output"}, nil
 	}
-	if job.Op == api.OpProgramRestart {
-		var ref struct{ Name ident.ProgramName }
-		if err := json.Unmarshal(job.Payload, &ref); err != nil {
-			return none, fmt.Errorf("job %d: %w", job.ID, err)
-		}
-		return resultPage{fmt.Sprintf("/sites/%d/program/%s", site.ID, ref.Name), "Go to the program " + ref.Name.String()}, nil
+	if page, err := s.ownResult(ctx, *site, job); err != nil || page != none {
+		return page, err
 	}
 	page := resultPage{fmt.Sprintf("/sites/%d%s", site.ID, tab), "Go to " + site.Spec.Domain.String()}
 	for _, t := range siteTabs {
@@ -130,6 +120,35 @@ func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error
 		}
 	}
 	return page, nil
+}
+
+// ownResult returns the page of the cron job or of the program that a job was about. It is empty if there is none,
+// also because that was deleted since: then the tab has the others.
+func (s *server) ownResult(ctx context.Context, site store.Site, job store.Job) (resultPage, error) {
+	none := resultPage{}
+	switch job.Op {
+	case api.OpCronRun, api.OpCronStop:
+		var ref struct{ ID int64 }
+		if err := json.Unmarshal(job.Payload, &ref); err != nil {
+			return none, fmt.Errorf("job %d: %w", job.ID, err)
+		}
+		list, err := s.Store.CronJobs(ctx, site.ID)
+		if err != nil || job.Status != store.JobSucceeded || !slices.ContainsFunc(list.Jobs, func(one api.CronJob) bool { return one.ID == ref.ID }) {
+			return none, err
+		}
+		return resultPage{fmt.Sprintf("/sites/%d/cron/%d/output", site.ID, ref.ID), "Show the output"}, nil
+	case api.OpProgramRestart:
+		var ref struct{ Name ident.ProgramName }
+		if err := json.Unmarshal(job.Payload, &ref); err != nil {
+			return none, fmt.Errorf("job %d: %w", job.ID, err)
+		}
+		list, err := s.Store.Programs(ctx, site.ID)
+		if err != nil || !slices.ContainsFunc(list.Programs, func(one api.Program) bool { return one.Name == ref.Name }) {
+			return none, err // the tab also has those that are only on the server
+		}
+		return resultPage{fmt.Sprintf("/sites/%d/program/%s", site.ID, ref.Name), "Go to the program " + ref.Name.String()}, nil
+	}
+	return none, nil
 }
 
 func (s *server) jobView(r *http.Request) (jobView, error) {
