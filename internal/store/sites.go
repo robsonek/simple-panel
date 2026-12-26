@@ -28,9 +28,14 @@ type ErrDomainTaken struct {
 	// Given means that the other site gave the name up, but the change that does so
 	// has not succeeded, so the server may still use it there.
 	Given bool
+	// Restoring means that no site has the name yet, but one with this domain is being restored.
+	Restoring bool
 }
 
 func (e *ErrDomainTaken) Error() string {
+	if e.Restoring {
+		return fmt.Sprintf("%s is being restored from a backup, so no other site can have this name until that has ended", e.Name)
+	}
 	if e.Given {
 		return fmt.Sprintf("%s still belongs to the site %s, until a change of that site without this name has succeeded", e.Name, e.Owner)
 	}
@@ -59,6 +64,18 @@ func (s Site) Creating() bool {
 	return json.Unmarshal(s.Job.Payload, &req) == nil && !req.Existing
 }
 
+// New reports whether the site is still to be created and the server must not have it. Then what it
+// has instead was not asked for here, see api.SiteApply and ReplaceSite.
+func (s Site) New() bool {
+	var req api.SiteApply
+	return s.Creating() && json.Unmarshal(s.Job.Payload, &req) == nil && req.New
+}
+
+// Restored reports whether the last job was to bring the site back from a backup. Once that has
+// ended, the settings, cron jobs and SSH keys here are those from before. Nothing may apply them
+// then: if the site is back, those of the server take their place, see ReplaceSite.
+func (s Site) Restored() bool { return s.Job.Op == api.OpSiteRestore }
+
 // SiteStatus is the state of a site for the user.
 type SiteStatus string
 
@@ -84,20 +101,40 @@ func (s Site) Status() SiteStatus {
 }
 
 // CreateSite stores a new site together with the job that creates it on the
-// server. The error is *ErrDomainTaken if another site has one of its names.
+// server, which does nothing if the server has the site already. The error is
+// *ErrDomainTaken if another site has one of its names, or if a site with one of them is
+// being restored.
 //
 // This and the methods below do not start the job: see jobs.Queue.Wake.
 func (s *Store) CreateSite(ctx context.Context, spec api.SiteSpec, title string, actorID int64, now time.Time) (Site, error) {
+	return s.createSite(ctx, api.SiteApply{SiteSpec: spec, New: true}, title, actorID, now)
+}
+
+// TakeOverSite is CreateSite for a site that the server may have already. Somebody has confirmed
+// that it gets these settings.
+func (s *Store) TakeOverSite(ctx context.Context, spec api.SiteSpec, title string, actorID int64, now time.Time) (Site, error) {
+	return s.createSite(ctx, api.SiteApply{SiteSpec: spec}, title, actorID, now)
+}
+
+func (s *Store) createSite(ctx context.Context, req api.SiteApply, title string, actorID int64, now time.Time) (Site, error) {
 	var site Site
+	spec := req.SiteSpec
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		if err := checkNames(ctx, tx, 0, spec); err != nil {
+			return err
+		}
+		if err := checkRestores(ctx, tx, siteNames(spec)); err != nil {
 			return err
 		}
 		data, err := json.Marshal(spec)
 		if err != nil {
 			return err
 		}
-		job, err := insertJob(ctx, tx, NewJob{Op: api.OpSiteApply, Title: title, Payload: data, ActorID: actorID}, now)
+		payload, err := json.Marshal(req)
+		if err != nil {
+			return err
+		}
+		job, err := insertJob(ctx, tx, NewJob{Op: api.OpSiteApply, Title: title, Payload: payload, ActorID: actorID}, now)
 		if err != nil {
 			return err
 		}
@@ -149,6 +186,10 @@ func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*
 		if site, err = idleSite(ctx, tx, id, version); err != nil {
 			return err
 		}
+		if site.Restored() && !create {
+			return ErrSiteChanged
+		}
+		isNew := create || site.New()
 		create = create || site.Creating()
 		spec := site.Spec
 		if change != nil {
@@ -158,6 +199,9 @@ func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*
 			return errors.New("the domain of a site cannot change")
 		}
 		if err := checkNames(ctx, tx, id, spec); err != nil {
+			return err
+		}
+		if err := checkRestores(ctx, tx, newNames(site.Spec, spec)); err != nil {
 			return err
 		}
 		data, err := json.Marshal(spec)
@@ -170,7 +214,7 @@ func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*
 		if err := insertNames(ctx, tx, id, spec); err != nil {
 			return err
 		}
-		payload, err := json.Marshal(api.SiteApply{SiteSpec: spec, Existing: !create})
+		payload, err := json.Marshal(api.SiteApply{SiteSpec: spec, Existing: !create, New: isNew})
 		if err != nil {
 			return err
 		}
@@ -202,6 +246,57 @@ func (s *Store) DeleteSite(ctx context.Context, id, version int64, title string,
 		return Site{}, fmt.Errorf("delete site %d: %w", id, err)
 	}
 	return site, nil
+}
+
+// RestoreSite adds the job that brings a site back that the server does not have any more. What the
+// panel has for the site stays until ReplaceSite. For version and the errors see UpdateSite.
+func (s *Store) RestoreSite(ctx context.Context, id, version int64, req api.SiteRestore, title string, actorID int64, now time.Time) (Site, error) {
+	var site Site
+	err := s.write(ctx, func(tx *sql.Tx) (err error) {
+		if site, err = idleSite(ctx, tx, id, version); err != nil {
+			return err
+		}
+		if req.Site != site.Spec.Domain {
+			return errors.New("the backup is one of another site")
+		}
+		if err := checkRestores(ctx, tx, []ident.Domain{req.Site}); err != nil {
+			return err
+		}
+		data, err := json.Marshal(req)
+		if err != nil {
+			return err
+		}
+		site, err = setSiteJob(ctx, tx, id, NewJob{Op: api.OpSiteRestore, Title: title, Payload: data, ActorID: actorID}, now)
+		return err
+	})
+	if err != nil {
+		return Site{}, fmt.Errorf("restore site %d: %w", id, err)
+	}
+	return site, nil
+}
+
+// RestoreUnlisted adds the job that brings a site back which is not in this database. The error is
+// *ErrDomainTaken if it is by now, if another site has its domain, or if it is being restored
+// already.
+func (s *Store) RestoreUnlisted(ctx context.Context, req api.SiteRestore, title string, actorID int64, now time.Time) (jobID int64, err error) {
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		if err := checkNames(ctx, tx, 0, api.SiteSpec{Domain: req.Site}); err != nil {
+			return err
+		}
+		if err := checkRestores(ctx, tx, []ident.Domain{req.Site}); err != nil {
+			return err
+		}
+		data, err := json.Marshal(req)
+		if err != nil {
+			return err
+		}
+		jobID, err = insertJob(ctx, tx, NewJob{Op: api.OpSiteRestore, Title: title, Payload: data, ActorID: actorID}, now)
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("restore site %s: %w", req.Site, err)
+	}
+	return jobID, nil
 }
 
 // forgetDeletedSites removes the sites whose deletion has succeeded, and with
@@ -298,7 +393,20 @@ func siteNames(spec api.SiteSpec) []ident.Domain {
 // CheckNames returns the error that CreateSite, for the ID 0, or UpdateSite would return because
 // of the names of a spec, for a form that is not to be stored yet.
 func (s *Store) CheckNames(ctx context.Context, id int64, spec api.SiteSpec) error {
-	err := s.read(ctx, func(tx *sql.Tx) error { return checkNames(ctx, tx, id, spec) })
+	err := s.read(ctx, func(tx *sql.Tx) error {
+		if err := checkNames(ctx, tx, id, spec); err != nil {
+			return err
+		}
+		names := siteNames(spec)
+		if id != 0 {
+			site, err := siteBy(ctx, tx, "sites.id", id)
+			if err != nil {
+				return err
+			}
+			names = newNames(site.Spec, spec)
+		}
+		return checkRestores(ctx, tx, names)
+	})
 	if err != nil {
 		return fmt.Errorf("names of %s: %w", spec.Domain, err)
 	}
@@ -324,6 +432,32 @@ func checkNames(ctx context.Context, tx *sql.Tx, id int64, spec api.SiteSpec) er
 		return &ErrDomainTaken{Name: name, Owner: other.Spec.Domain.String(), Given: !slices.Contains(siteNames(other.Spec), name)}
 	}
 	return nil
+}
+
+// newNames returns the names that a site gets with a change.
+func newNames(before, after api.SiteSpec) []ident.Domain {
+	return slices.DeleteFunc(siteNames(after), func(name ident.Domain) bool { return slices.Contains(siteNames(before), name) })
+}
+
+// checkRestores makes sure that no site with one of these domains is being restored. If the panel
+// does not list that site, only the job knows of it. Whatever came after that job would be applied
+// to the restored site.
+func checkRestores(ctx context.Context, tx *sql.Tx, names []ident.Domain) error {
+	rows, err := tx.QueryContext(ctx, "SELECT json_extract(payload, '$.Site') FROM jobs WHERE status IN ('queued', 'running') AND op = ?", api.OpSiteRestore)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var site string
+		if err := rows.Scan(&site); err != nil {
+			return err
+		}
+		if i := slices.IndexFunc(names, func(name ident.Domain) bool { return name.String() == site }); i >= 0 {
+			return &ErrDomainTaken{Name: names[i], Restoring: true}
+		}
+	}
+	return rows.Err()
 }
 
 // insertNames reserves the names of a site that it does not have yet. checkNames must

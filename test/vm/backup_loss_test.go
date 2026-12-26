@@ -216,6 +216,17 @@ func TestBackupAfterAKilledPrune(t *testing.T) {
 	}
 	mustDocumented(t, "sudo simple-panel backup restore --site shop.example.com", "shop.example.com", "shop.test") // from the remote place
 	checkShop(t, spec, "apple one")
+
+	// Nobody is to get at the site any more, so its backups go in the remote place as well.
+	afterRestoreBackup(t)
+	mustRun(t, "site", "delete", "shop.test", "--yes", "--without-backup")
+	for name, value := range map[string]string{"AWS_ACCESS_KEY_ID": s3AccessKey, "AWS_SECRET_ACCESS_KEY": s3SecretKey, "HOME": "/root"} {
+		t.Setenv(name, value)
+	}
+	mustDocumented(t, "flock /run/simple-panel-backup-remote.lock env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/remote.key restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY forget --host old.example.com --unsafe-allow-remove-all --prune", "https://ENDPOINT/BUCKET/DIRECTORY", "http://"+s3Address+"/backups/server1", "old.example.com", "shop.test")
+	if out := mustRun(t, "backup", "list", "--from", "remote"); strings.Contains(string(out), "shop.test") {
+		t.Errorf("still in the remote place:\n%s", out)
+	}
 }
 
 // The disk of the server is nearly full, as in the docs: 4 % are left.

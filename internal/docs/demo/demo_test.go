@@ -255,6 +255,7 @@ var shown = map[string][2]string{
 	"account":           {"account.html", "All accounts of this panel"},
 	"audit":             {"server-audit.html", "Entries stay for a year at least."},
 	"backups":           {"backups.html", "Where the backups are"},
+	"backups_restore":   {"backups-restore-old.example.com.html", "The server does not have this site. A backup brings all of it back"},
 	"dashboard":         {"index.html", "Last jobs"},
 	"firewall":          {"firewall.html", "Ports of the server"},
 	"job":               {"jobs-1.html", "Times are in UTC."},

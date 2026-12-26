@@ -1,0 +1,36 @@
+{{define "content" -}}
+{{with .Data -}}
+<p class="back"><a href="/backups">Backups</a></p>
+<div class="page-head">
+  <h1>{{.Domain}}</h1>
+  {{if .Restore}}{{template "status-label" (args "Label" "Not on the server" "Class" "status-secondary")}}{{end}}
+</div>
+{{if .Waits}}<div hx-get="{{if .Restore}}{{.Restore.Path}}{{else}}/backups/restore/{{.Domain}}{{end}}/wait" hx-trigger="every 5s" hx-swap="none"></div>{{end}}
+{{with .Notice}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{with .Job -}}
+<div class="alert alert-{{if eq .Status "failed" "interrupted"}}danger{{else}}info{{end}}" role="status">
+  {{if eq .Status "failed" "interrupted" -}}
+  <p><strong>{{.Title}}: this job {{if eq .Status "failed"}}failed.</strong>{{else}}was cut off.</strong> The panel was restarted or lost contact with the server agent.{{end}}
+  {{- if $.Data.Waits}} The restore goes on by itself. This page shows when it has ended.{{else if $.Data.Restore}} Nothing of the site is on the server, so you can restore it again.{{end}}</p>
+  {{with .Message}}<p class="message">{{.}}</p>{{end}}
+  {{- else -}}
+  <p><strong>{{.Title}}:</strong> this job has not ended yet.</p>
+  {{- end}}
+  <a class="btn" href="/jobs/{{.ID}}">{{if eq .Status "failed" "interrupted"}}Show the job{{else}}Show progress{{end}}</a>
+</div>
+{{- end}}
+{{with .Unknown}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+{{if .Present}}<div class="alert alert-info" role="status">The server has this site, so there is nothing to bring back. The page <a href="/sites">Sites</a> shows it, or says why the panel cannot take it over yet.</div>{{end}}
+{{with .Restore}}{{template "restore-missing" .}}{{end}}
+{{if .Recent -}}
+<section class="card form-card mb-3" aria-labelledby="list-title">
+  <div class="card-body">
+    <h2 id="list-title">Backups</h2>
+    <p>Each one has the files, the databases and the settings of the site, unless its remark says otherwise.</p>
+  </div>
+  {{template "backup-table" .Recent}}
+  {{template "older-backups" .Older}}
+</section>
+{{- end}}
+{{- end}}
+{{- end}}

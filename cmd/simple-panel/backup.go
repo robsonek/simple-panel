@@ -324,6 +324,8 @@ func backupRestore(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 	flags.BoolVar(&o.Databases, "db", false, "")
 	flags.BoolVar(&o.WithoutBackup, "no-safety-backup", false, "")
 	flags.BoolVar(&o.NoWait, "no-wait", false, "") // internal: the agent has waited for the site
+	// Internal: the panel has asked for a site that is not on the server, and not to replace one.
+	flags.BoolVar(&o.OnlyMissing, "only-missing", false, "")
 	all := flags.Bool("all", false, "")
 	if err := parseFlags(flags, args); err != nil {
 		return nil, err

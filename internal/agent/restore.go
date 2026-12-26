@@ -46,6 +46,10 @@ const (
 
 	// keepRestoresEvery is how often the agent looks for a restore that was cut off.
 	keepRestoresEvery = 20 * time.Second
+
+	// keepFailures is how long the reason stays why a site has not come back. If it never does,
+	// nothing else would remove that.
+	keepFailures = 7 * 24 * time.Hour
 )
 
 // The phases of a restore.
@@ -450,7 +454,7 @@ func (a *Agent) checkRecord(record *siteRecord, domain ident.Domain) error {
 }
 
 // errPresent is the answer to RestoreOptions.OnlyMissing.
-var errPresent = errors.New("this site is on this server")
+var errPresent = errors.New("this site is on this server already, so nothing was restored")
 
 // Restore brings back a site, or a part of it, from a backup. A site that is not on
 // this server is created with all its settings. If anything fails, the site is as it was.
@@ -484,13 +488,16 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 				restart() // is possible again
 			}
 		}
+		if err == nil && !known && !o.NoWait { // the panel takes over the settings of what it restores
+			p("If the panel still lists it from before, with other settings, the page of the site says so and offers to use those of the panel again")
+		}
 		if err == nil && !known {
 			// The site is back, whatever comes of the certificate. That needs changeLock to be
 			// free, unlike the rest of what creates a site.
 			defer a.certifyRestored(ctx, o.Site, p)
 		}
 		// One that is back for "all" is as in its newest backup already.
-		if err == nil && !o.OnlyMissing {
+		if err == nil && (!o.OnlyMissing || o.Snapshot != "") {
 			a.backUpRestored(ctx, o.Site, p)
 		}
 	} else if a.restoreIsOpen(o.Site) {
@@ -634,6 +641,14 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	spec := record.Spec
 	if exists {
 		if spec, _, err = a.createdSite(o.Site); err != nil {
+			return err
+		}
+	} else {
+		// This is only to say so before anything is installed, for example that another site has one
+		// of the names by now. What counts is recreateSite, which also has PHP by then.
+		early := spec
+		early.PHP = nil
+		if err := a.checkState(ctx, early, accts); err != nil {
 			return err
 		}
 	}
@@ -838,9 +853,6 @@ func (a *Agent) restore(ctx context.Context, r *repository, snap snapshot, recor
 		slog.Error("the previous state of a restored site is not deleted yet", "site", j.Site.String(), "error", err)
 	}
 	p("The site was restored")
-	if create {
-		p("If the panel still lists it from before, with other settings, the page of the site says so and offers to use those of the panel again")
-	}
 	return nil
 }
 
@@ -1446,14 +1458,16 @@ func (a *Agent) finishRestore(ctx context.Context, domain ident.Domain) error {
 }
 
 // recordRestore notes how the last restore of a site goes, which is all that the panel can
-// tell if nobody waits for the end. A site that is not here has no page to show it.
+// tell if nobody waits for the end. Of a site that is not here, only a failure is of interest.
 func (a *Agent) recordRestore(domain ident.Domain, result siteRestoreState) {
 	domains, err := a.siteDomains()
-	if err == nil && slices.Contains(domains, domain) {
+	result.Gone = err == nil && !slices.Contains(domains, domain)
+	if err == nil && (!result.Gone || result.Error != "") {
 		err = a.changeBackupState(func(s *backupState) error {
 			if s.Restores == nil {
 				s.Restores = map[string]siteRestoreState{}
 			}
+			maps.DeleteFunc(s.Restores, func(_ string, r siteRestoreState) bool { return r.Gone && a.now().Sub(r.Ended) > keepFailures })
 			s.Restores[domain.String()] = result
 			return nil
 		})
@@ -1469,7 +1483,9 @@ func (a *Agent) recordOutcome(j *restoreJournal) {
 	outcome := ""
 	if j.Undone {
 		outcome = cmp.Or(j.Failure, "it was cut off")
-		if j.Missing == "" {
+		if j.Created {
+			outcome += ". Nothing of the site stays on this server"
+		} else if j.Missing == "" {
 			outcome += ". The site is as it was before"
 		} else {
 			outcome += ". The files and tables of the site are as they were before, but " + j.Missing

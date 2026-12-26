@@ -108,6 +108,13 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 		return err
 	}
 	defer release()
+	// It can have come while this waited, for example from a backup. Then nobody has confirmed that
+	// it goes, and there is no last backup of it.
+	if now, err := a.deletable(domain); err != nil {
+		return err
+	} else if now && !known {
+		return rpc.Conflict(fmt.Sprintf("%s has come to this server in the meantime, so nothing was deleted. Look at it first, and delete it again if it can go", domain))
+	}
 	if err := a.removeSite(ctx, domain, p); err != nil {
 		return err
 	}

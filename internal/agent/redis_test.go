@@ -244,6 +244,21 @@ func TestInstallationsOfRedisHaveALimit(t *testing.T) {
 	s.mustSetRedis(spec, []string{"main 256"})
 }
 
+// As long as a site comes back from a backup, or the undoing of that is open, nobody else changes it.
+func TestNoRedisForASiteThatIsBeingRestored(t *testing.T) {
+	s, _, _ := backupServer(t)
+	f := s.installsRedis()
+	spec := phpSite(t, "a.test")
+	j := &restoreJournal{Site: spec.Domain, Phase: phasePreparing}
+	s.mustDo(s.beginJournal(t.Context(), j, nil, nil, nil))
+	j.Created = true
+	s.mustDo(s.saveJournal(j))
+	wantError(t, s.setsRedis(spec, []string{"main 256"}), rpc.CodeConflict, "a restore of a.test has not ended")
+	if len(f.did) > 0 || len(s.leftOfRedis(spec.User.String())) > 0 {
+		t.Errorf("did %q", f.did)
+	}
+}
+
 func TestRedisRequestsThatAreRefused(t *testing.T) {
 	spec := phpSite(t, "a.test")
 	good := redisApply(t, spec, []string{"main 256"})
@@ -781,6 +796,25 @@ func TestARestoredSiteHasItsRedisAgain(t *testing.T) {
 		}
 		return s, spec
 	}
+	// With the command of root, and as the button of the panel has it done.
+	for _, panel := range []bool{false, true} {
+		s, spec := prepare(t)
+		o := RestoreOptions{Site: spec.Domain}
+		if panel {
+			o.Place, o.Snapshot, o.OnlyMissing, o.NoWait = api.BackupLocal, s.backups(t, "a.test").Snapshots[0].ID, true, true
+		}
+		if err := s.Restore(t.Context(), o, quiet); err != nil {
+			t.Fatal(err)
+		}
+		record, ok, err := s.siteSettings(spec.Domain)
+		if err != nil || !ok || len(record.Redis) != 2 || record.Redis[1] != redisInstance(t, "second 64 refuse") || s.redisHolds(spec, "main") != "" || s.redisHolds(spec, "second") != "" {
+			t.Errorf("by the panel %v: it gets %+v, %v; the queue has %q", panel, record.Redis, err, s.redisHolds(spec, "second"))
+		}
+		if state := s.status(spec); len(state.Drift) > 0 || state.Attention != "" {
+			t.Errorf("by the panel %v: %+v", panel, state)
+		}
+	}
+
 	s, spec := prepare(t)
 	s.write("/proc/meminfo", "MemTotal: 1000000 kB\n") // another server
 	var said []string

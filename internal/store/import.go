@@ -45,19 +45,12 @@ func (s *Store) ImportSite(ctx context.Context, record api.SiteRecord, seen int6
 		if err := checkNames(ctx, tx, 0, record.Spec); err != nil {
 			return err
 		}
-		data, err := json.Marshal(record.Spec)
+		spec, job, err := insertDone(ctx, tx, record.Spec, title, now)
 		if err != nil {
-			return err
-		}
-		job, err := insertJob(ctx, tx, NewJob{Op: api.OpSiteApply, Title: title, Payload: data}, now)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "UPDATE jobs SET status = 'succeeded', started_at = ?, finished_at = ? WHERE id = ?", millis(now), millis(now), job); err != nil {
 			return err
 		}
 		res, err := tx.ExecContext(ctx, "INSERT INTO sites (domain, spec, last_job_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-			record.Spec.Domain.String(), string(data), job, millis(now), millis(now))
+			record.Spec.Domain.String(), spec, job, millis(now), millis(now))
 		if err != nil {
 			return err
 		}
@@ -65,17 +58,8 @@ func (s *Store) ImportSite(ctx context.Context, record api.SiteRecord, seen int6
 		if err != nil {
 			return err
 		}
-		if err := insertNames(ctx, tx, id, record.Spec); err != nil {
+		if err := importRest(ctx, tx, id, record, now); err != nil {
 			return err
-		}
-		if err := importCronJobs(ctx, tx, id, record, now); err != nil {
-			return err
-		}
-		for _, key := range record.SSHKeys {
-			if _, err := tx.ExecContext(ctx, "INSERT INTO ssh_keys (site_id, name, public_key, created_at) VALUES (?, ?, ?, ?)",
-				id, key.Name, key.Key.Bare().String(), millis(now)); err != nil {
-				return err
-			}
 		}
 		site, err = siteBy(ctx, tx, "sites.id", id)
 		return err
@@ -84,6 +68,110 @@ func (s *Store) ImportSite(ctx context.Context, record api.SiteRecord, seen int6
 		return Site{}, fmt.Errorf("import site %s: %w", record.Spec.Domain, err)
 	}
 	return site, nil
+}
+
+// ReplaceSite stores what the server has for a site that the panel lists with other settings which
+// it must not apply: because the site was restored, see Site.Restored, or because it was to be
+// created and was there already, see Site.New. The settings, cron jobs and SSH keys that the panel
+// had go. As with ImportSite, nothing has to be applied.
+//
+// version is the Site.Version for which the server was asked. The error is ErrSiteChanged if the
+// site has another one by now or is none of these, and ErrSiteBusy if its job has not ended. It is
+// *ErrDomainTaken if another site has one of the names.
+func (s *Store) ReplaceSite(ctx context.Context, id, version int64, record api.SiteRecord, title string, now time.Time) (Site, error) {
+	var site Site
+	err := s.write(ctx, func(tx *sql.Tx) (err error) {
+		if site, err = idleSite(ctx, tx, id, version); err != nil {
+			return err
+		}
+		if !site.Restored() && !site.New() || site.Spec.Domain != record.Spec.Domain {
+			return ErrSiteChanged
+		}
+		if err := checkNames(ctx, tx, id, record.Spec); err != nil {
+			return err
+		}
+		spec, job, err := insertDone(ctx, tx, record.Spec, title, now)
+		if err != nil {
+			return err
+		}
+		// How the lists were applied before says nothing about those that are there now.
+		if _, err := tx.ExecContext(ctx, "UPDATE sites SET spec = ?, last_job_id = ?, "+cronJobColumn+" = NULL, "+sshJobColumn+" = NULL, updated_at = ? WHERE id = ?",
+			spec, job, millis(now), id); err != nil {
+			return err
+		}
+		for _, table := range []string{"site_names", "cron_jobs", "ssh_keys"} {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE site_id = ?", id); err != nil {
+				return err
+			}
+		}
+		if err := importRest(ctx, tx, id, record, now); err != nil {
+			return err
+		}
+		site, err = siteBy(ctx, tx, "sites.id", id)
+		return err
+	})
+	if err != nil {
+		return Site{}, fmt.Errorf("take over the settings of site %s: %w", record.Spec.Domain, err)
+	}
+	return site, nil
+}
+
+// SiteIsCreated notes that the server has a site, with the settings that the panel has for it, whose
+// creation did not come to a known end. From then on, its changes are those of a site that is there.
+// How the job went stays, and so do the cron jobs and SSH keys here, which the server may not have
+// yet. For version and the errors see ReplaceSite.
+func (s *Store) SiteIsCreated(ctx context.Context, id, version int64) error {
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		site, err := idleSite(ctx, tx, id, version)
+		if err != nil {
+			return err
+		}
+		if !site.New() {
+			return ErrSiteChanged
+		}
+		// The job is where a site has its request from, see Site.Creating.
+		payload, err := json.Marshal(api.SiteApply{SiteSpec: site.Spec, Existing: true})
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE jobs SET payload = ? WHERE id = ?", string(payload), site.Job.ID)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("note that site %d is there: %w", id, err)
+	}
+	return nil
+}
+
+// insertDone adds a job that counts as done, because the server has this spec already. It
+// returns the spec as it is stored, and the ID of the job.
+func insertDone(ctx context.Context, tx *sql.Tx, spec api.SiteSpec, title string, now time.Time) (stored string, job int64, err error) {
+	data, err := json.Marshal(spec)
+	if err != nil {
+		return "", 0, err
+	}
+	if job, err = insertJob(ctx, tx, NewJob{Op: api.OpSiteApply, Title: title, Payload: data}, now); err != nil {
+		return "", 0, err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE jobs SET status = 'succeeded', started_at = ?, finished_at = ? WHERE id = ?", millis(now), millis(now), job)
+	return string(data), job, err
+}
+
+// importRest stores the names, cron jobs and SSH keys of a site that has none of them.
+func importRest(ctx context.Context, tx *sql.Tx, id int64, record api.SiteRecord, now time.Time) error {
+	if err := insertNames(ctx, tx, id, record.Spec); err != nil {
+		return err
+	}
+	if err := importCronJobs(ctx, tx, id, record, now); err != nil {
+		return err
+	}
+	for _, key := range record.SSHKeys {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO ssh_keys (site_id, name, public_key, created_at) VALUES (?, ?, ?, ?)",
+			id, key.Name, key.Key.Bare().String(), millis(now)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func importCronJobs(ctx context.Context, tx *sql.Tx, siteID int64, record api.SiteRecord, now time.Time) error {

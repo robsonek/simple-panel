@@ -119,6 +119,11 @@ type SiteApply struct {
 	// deleted it meanwhile, nothing is done: an empty site would come in its place, and with time
 	// push its backups out.
 	Existing bool `json:",omitempty"`
+	// New: the server does not have the site, so far as the panel knows. If it has, with other
+	// settings than these, nothing is done: somebody has restored or created it meanwhile, and
+	// nobody has confirmed that these take the place of its own. The same settings are a request
+	// that is repeated. Without either of the two, a site that is there gets these settings.
+	New bool `json:",omitempty"`
 }
 
 // Fingerprint is the same for two specs only if they mean the same. What an earlier version did

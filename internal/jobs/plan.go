@@ -47,7 +47,7 @@ func needs(job store.Job) []need {
 	}
 	list := []need{{needServer, job.Op == api.OpServerReboot}}
 	switch job.Op {
-	case api.OpBackupRestore, api.OpSiteDelete, api.OpDBDrop:
+	case api.OpBackupRestore, api.OpSiteRestore, api.OpSiteDelete, api.OpDBDrop:
 		list = append(list, need{needDatabases, false})
 	case api.OpServiceRestart:
 		list = append(list, need{needPackages, true})

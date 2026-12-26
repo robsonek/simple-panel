@@ -161,6 +161,9 @@ type backupState struct {
 type siteRestoreState struct {
 	Began, Ended time.Time // Ended is zero until it has
 	Error        string    // why the site was not restored
+	// Gone: the site was not on the server afterwards. Another one that gets its name has
+	// nothing to do with this.
+	Gone bool `json:",omitempty"`
 }
 
 type placeState struct {
@@ -660,6 +663,42 @@ func (a *Agent) restoreBackup(ctx context.Context, req api.BackupRestore, p rpc.
 	if _, _, err := a.changingSite(ctx, req.Site); err != nil {
 		return none, err
 	}
+	args := []string{"--from=" + req.Place, "--snapshot=" + req.Snapshot}
+	if req.Files {
+		args = append(args, "--files")
+	}
+	if req.Databases {
+		args = append(args, "--db")
+	}
+	return none, a.startRestore(ctx, req.Site, args, func() error { return nil }, p)
+}
+
+// restoreMissing implements api.OpSiteRestore.
+func (a *Agent) restoreMissing(ctx context.Context, req api.SiteRestore, p rpc.Progress) (struct{}, error) {
+	var none struct{}
+	if err := req.Check(); err != nil {
+		return none, rpc.Invalid(err.Error())
+	}
+	if err := a.backupsReady(); err != nil {
+		return none, err
+	}
+	missing := func() error {
+		here, err := a.siteDomains()
+		if err == nil && slices.Contains(here, req.Site) && !a.halfRestored(req.Site) {
+			return rpc.Conflict(fmt.Sprintf("%s is on this server already, so nothing was restored", req.Site))
+		}
+		return err
+	}
+	if err := missing(); err != nil {
+		return none, err
+	}
+	// The command looks again with the lock of the site, because of --only-missing.
+	return none, a.startRestore(ctx, req.Site, []string{"--from=" + req.Place, "--snapshot=" + req.Snapshot, "--only-missing"}, missing, p)
+}
+
+// startRestore runs the command that restores a site, with these arguments, and returns when that
+// has ended. check looks once more, with the lock of the site, whether it still makes sense.
+func (a *Agent) startRestore(ctx context.Context, site ident.Domain, args []string, check func() error, p rpc.Progress) error {
 	// The command goes on without this operation, so it must not be the one that waits: it
 	// would replace the site when nobody expects that any more.
 	waiting, begin := rpc.Waiting(ctx)
@@ -668,7 +707,7 @@ func (a *Agent) restoreBackup(ctx context.Context, req api.BackupRestore, p rpc.
 		if err != nil {
 			return nil, err
 		}
-		releaseSite, err := a.lockSite(ctx, req.Site, p)
+		releaseSite, err := a.lockSite(ctx, site, p)
 		if err != nil {
 			releasePlaces()
 			return nil, err
@@ -676,27 +715,24 @@ func (a *Agent) restoreBackup(ctx context.Context, req api.BackupRestore, p rpc.
 		return func() { releaseSite(); releasePlaces() }, nil
 	})
 	if err != nil {
-		return none, err
+		return err
 	}
+	err = check()
 	release() // the command takes them itself
-	if err := a.oncePer("a restore was started", maxRestores, ". Until then, run on the server: sudo simple-panel backup restore --site "+req.Site.String()); err != nil {
-		return none, err
+	if err != nil {
+		return err
 	}
-	args := []string{"backup", "restore", "--no-wait", "--site=" + req.Site.String(), "--from=" + req.Place, "--snapshot=" + req.Snapshot}
-	if req.Files {
-		args = append(args, "--files")
+	if err := a.oncePer("a restore was started", maxRestores, ". Until then, run on the server: sudo simple-panel backup restore --site "+site.String()); err != nil {
+		return err
 	}
-	if req.Databases {
-		args = append(args, "--db")
-	}
-	err = a.startCommand(ctx, backupUnit("restore", req.Site), true, p, nil, args...)
+	err = a.startCommand(ctx, backupUnit("restore", site), true, p, nil, append([]string{"backup", "restore", "--no-wait", "--site=" + site.String()}, args...)...)
 	switch {
 	case err != nil && ctx.Err() != nil:
-		return none, rpc.Failed("The agent was stopped, but the restore goes on. The tab Backups of the site shows what has become of it", err)
+		return rpc.Failed("The agent was stopped, but the restore goes on. What the panel shows about the backups of the site says what has become of it", err)
 	case err != nil:
-		return none, rpc.Failed(commandComplaint(err), withStderr(err))
+		return rpc.Failed(commandComplaint(err), withStderr(err))
 	}
-	return none, nil
+	return nil
 }
 
 // listBackups implements api.OpBackupList.
@@ -796,6 +832,7 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		}
 	}
 	slices.SortStableFunc(list.Snapshots, func(a, b api.BackupSnapshot) int { return b.Time.Compare(a.Time) })
+	list.Newest = a.newestOf(list.Snapshots)
 	if req.Site == nil {
 		for _, d := range deleted {
 			list.Deleted = append(list.Deleted, *d)
@@ -820,7 +857,8 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 	if req.Site == nil {
 		return list, nil
 	}
-	if last, ok := state.Restores[req.Site.String()]; ok {
+	list.Restoring = a.restores(*req.Site, shown[backupUnit("restore", *req.Site)], here[req.Site.String()])
+	if last, ok := state.Restores[req.Site.String()]; ok && last.Gone != here[req.Site.String()] {
 		list.LastRestore = &api.BackupRestored{Began: last.Began, Ended: last.Ended, Error: last.Error}
 		if last.Ended.IsZero() && !list.Running {
 			// Root may have started it, which has no unit. It has this lock then.
@@ -831,6 +869,33 @@ func (a *Agent) listBackups(ctx context.Context, req api.BackupQuery, _ rpc.Prog
 		}
 	}
 	return list, nil
+}
+
+// restores reports whether a site is being restored. unit is what showUnits says about the service in
+// which the panel has that done, and here whether the server has the site.
+func (a *Agent) restores(site ident.Domain, unit map[string]string, here bool) bool {
+	if jobRuns(unit) || a.halfRestored(site) {
+		return true
+	}
+	if here {
+		return false // its backups have the lock as well
+	}
+	held, err := a.isHeld(siteLock(site)) // by the command of root, which has no service
+	if err != nil {
+		slog.Warn("cannot tell whether a site is being restored", "site", site.String(), "error", err)
+	}
+	return held
+}
+
+// newestOf returns the snapshot of a site that findSnapshot takes if nobody chooses one, or nil.
+func (a *Agent) newestOf(snaps []api.BackupSnapshot) *api.BackupSnapshot {
+	var best *api.BackupSnapshot
+	for i := range snaps {
+		if best == nil || better(fromShown(SiteSnapshot{BackupSnapshot: snaps[i]}), fromShown(SiteSnapshot{BackupSnapshot: *best}), a.now()) {
+			best = &snaps[i]
+		}
+	}
+	return best
 }
 
 func describePlace(name string, s *placeState, here map[string]bool, site *ident.Domain) api.BackupPlace {

@@ -70,6 +70,9 @@ func (s *Store) changeList(ctx context.Context, column string, siteID, version i
 		if site.Job.Op == api.OpSiteDelete && site.Status() == SiteWorking {
 			return ErrSiteBusy
 		}
+		if site.Restored() { // the list is from before that
+			return ErrSiteChanged
+		}
 		if err := change(tx); err != nil {
 			return err
 		}
