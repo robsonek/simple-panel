@@ -64,6 +64,8 @@ Such an installation gets updates of everything except the panel itself: for a n
 
 Tests that change a whole server run in disposable virtual machines with [Lima](https://lima-vm.io) (`make vm-base vm-base-web`, then `make vm-test RUN=TestName`).
 
+Before a release, run `make vm-security JOBS=2` to check the agent's socket, site isolation, resource limits and the effects of a crash or restore on another site. This uses the same Lima bases as `make vm-test`.
+
 For developers, there are also [the architecture and the rules of the code](CLAUDE.md) and [how a release is published](docs/releasing.md).
 
 ## License

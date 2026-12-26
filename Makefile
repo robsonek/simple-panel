@@ -90,6 +90,17 @@ vm-base-web:
 vm-test:
 	RUN='$(RUN)' BASE='$(BASE)' JOBS='$(JOBS)' test/vm/run.sh test
 
+# Local release checks on disposable Debian machines. Each case gets a fresh clone.
+VM_SECURITY_TESTS := TestAgentRejectsOtherUsers TestSiteFSRunsAsTheSiteUser \
+	TestPHPSiteProcessIsolation TestPHPKernelProtection TestPHPSiteLimits \
+	TestPHPSessionAndTemporaryFiles TestPHPSocketPermissionsInSiteStatus \
+	TestDatabases TestRedisIsolationAfterACrash TestPHPCrashLeavesTheOtherSiteRunning \
+	TestSaturatedSiteDoesNotStopOthers TestRestoreLeavesTheOtherShopRunning
+
+.PHONY: vm-security
+vm-security:
+	$(MAKE) vm-test BASE=web RUN='$(VM_SECURITY_TESTS)'
+
 # The panel with nginx and PHP in a VM of its own, for a browser on this machine.
 # Run it again to replace the program and keep the data.
 vm-dev:
