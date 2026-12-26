@@ -52,8 +52,8 @@ func appliedPrograms(t *testing.T, s *Store, status JobStatus) api.ProgramsApply
 	return req
 }
 
-// A request has the whole list, and says which of it nobody has just decided about: the server can have
-// that otherwise.
+// A request has only what somebody has just decided about: the server can have the others otherwise. Only one
+// that is about all has the whole list.
 func TestProgramsAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 	s := openTemp(t)
 	a, b := createPHPSite(t, s, "a.example"), createPHPSite(t, s, "b.example")
@@ -70,10 +70,10 @@ func TestProgramsAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 	if list := programList(t, s, a.ID); !slices.Equal(list.Programs, []api.Program{queue}) || list.Version() != version || list.Apply.Status != JobQueued {
 		t.Errorf("after the first one: %+v", list)
 	}
-	want := func(name string, programs []api.Program, keep, isNew, remove []ident.ProgramName) {
+	want := func(name string, programs []api.Program, isNew, remove []ident.ProgramName) {
 		t.Helper()
 		req := appliedPrograms(t, s, JobSucceeded)
-		if req.Site != a.Spec.Domain || req.User != a.Spec.User || !slices.Equal(req.Programs, programs) || !slices.Equal(req.Keep, keep) || !slices.Equal(req.New, isNew) || !slices.Equal(req.Remove, remove) {
+		if req.Site != a.Spec.Domain || req.User != a.Spec.User || !slices.Equal(req.Programs, programs) || !slices.Equal(req.New, isNew) || !slices.Equal(req.Remove, remove) {
 			t.Errorf("%s: request %+v", name, req)
 		}
 	}
@@ -83,7 +83,7 @@ func TestProgramsAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 		}
 		return names
 	}
-	want("the first one", []api.Program{queue}, nil, names(queue), nil)
+	want("the first one", []api.Program{queue}, names(queue), nil)
 	step := func(id int64, err error) {
 		t.Helper()
 		if err != nil {
@@ -92,7 +92,7 @@ func TestProgramsAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 		version = id
 	}
 	step(s.AddProgram(t.Context(), a.ID, version, bot, false, "Add", 0, testTime))
-	want("the second one, by the alphabet", []api.Program{bot, queue}, names(queue), names(bot), nil)
+	want("the second one", []api.Program{bot}, names(bot), nil)
 
 	// An old form changes nothing, and neither does one for a program that is there or is not.
 	for name, change := range map[string]func() (int64, error){
@@ -112,14 +112,14 @@ func TestProgramsAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 	}
 	queue.Command, queue.StopMinutes, queue.Enabled = "php other", 180, false
 	step(s.ChangeProgram(t.Context(), a.ID, version, queue, "Change", 0, testTime))
-	want("a change", []api.Program{bot, queue}, names(bot), nil, nil)
+	want("a change", []api.Program{queue}, nil, nil)
 	step(s.ApplyPrograms(t.Context(), a.ID, version, "Apply", 0, testTime))
-	want("all of them", []api.Program{bot, queue}, nil, nil, nil)
+	want("all of them, by the alphabet", []api.Program{bot, queue}, nil, nil)
 	if all, err := s.SitesWithPrograms(t.Context()); err != nil || len(all) != 1 || !slices.Equal(all[a.ID].Programs, []api.Program{bot, queue}) || all[a.ID].Version() != version {
 		t.Errorf("all sites: %+v, %v", all, err)
 	}
 	step(s.DeleteProgram(t.Context(), a.ID, version, queue.Name, "Delete", 0, testTime))
-	want("a deletion", []api.Program{bot}, names(bot), nil, names(queue))
+	want("a deletion", nil, nil, names(queue))
 
 	// One that only the server has: it goes, or the panel takes it over.
 	if _, err := s.DeleteProgram(t.Context(), b.ID, 0, queue.Name, "Delete", 0, testTime); err != nil {
@@ -129,7 +129,7 @@ func TestProgramsAreStoredWithTheJobThatAppliesThem(t *testing.T) {
 		t.Errorf("request %+v", req)
 	}
 	step(s.AddProgram(t.Context(), a.ID, version, queue, true, "Take over", 0, testTime))
-	want("taken over", []api.Program{bot, queue}, names(bot), nil, nil)
+	want("taken over", []api.Program{queue}, nil, nil)
 	if _, err := s.Programs(t.Context(), 99); !errors.Is(err, ErrNotFound) {
 		t.Errorf("no site: %v", err)
 	}

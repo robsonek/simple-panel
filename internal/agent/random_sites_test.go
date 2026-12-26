@@ -934,6 +934,7 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 	}
 	req := api.ProgramsApply{Site: d, User: ident.DeriveSiteUser(d), Remove: []ident.ProgramName{}}
 	wanted := map[string]api.Program{}
+	var asked []string
 	for _, one := range []string{"queue", "horizon", "bot"} {
 		program := api.Program{Name: programNamed(w.t, one), Command: "run " + one, StopMinutes: 10, Enabled: w.rnd.IntN(4) > 0}
 		if site != nil {
@@ -949,16 +950,19 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 			program.StopMinutes = 1 + w.rnd.IntN(api.MaxStopMinutes)
 		case 2:
 			req.Remove = append(req.Remove, program.Name)
+			asked = append(asked, one)
 			continue
 		}
-		req.Programs = append(req.Programs, program)
-		if site != nil && w.rnd.IntN(4) == 0 { // the request is not about this one
-			req.Keep = append(req.Keep, program.Name)
-			if had, there := site.progs[one]; there {
-				wanted[one] = had
+		if w.rnd.IntN(4) == 0 { // the request is not about this one
+			if site != nil {
+				if had, there := site.progs[one]; there {
+					wanted[one] = had
+				}
 			}
 			continue
 		}
+		req.Programs = append(req.Programs, program)
+		asked = append(asked, one)
 		wanted[one] = program
 	}
 	return step{"programs " + showPrograms(wanted), name, func() error {
@@ -967,10 +971,8 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 	}, func(sites map[string]*siteModel) {
 		user := sites[name].spec.User.String()
 		sites[name].progs = maps.Clone(wanted)
-		for _, one := range []string{"queue", "horizon", "bot"} { // somebody has just chosen them
-			if !slices.Contains(req.Keep, programNamed(w.t, one)) {
-				delete(sites[name].hand, programUnitPath(user, one))
-			}
+		for _, one := range asked { // somebody has just chosen them
+			delete(sites[name].hand, programUnitPath(user, one))
 		}
 	}, false}
 }

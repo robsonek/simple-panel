@@ -6,7 +6,7 @@
 {{template "programs-state" .}}
 {{with $tab.SameQueue -}}
 <div class="alert alert-warning" role="status">
-  <p>This site also has {{if eq (len .) 1}}a cron job that works{{else}}cron jobs that work{{end}} on the queue. Both would take jobs from it at the same time. If the program does all of them, delete the cron job{{if gt (len .) 1}}s{{end}} on the <a href="/sites/{{$site.ID}}/cron">tab Cron</a>:</p>
+  <p>This site also has {{if eq (len .) 1}}a cron job that works{{else}}cron jobs that work{{end}} on the queue. Both would take jobs from it at the same time. Once a program does all of them, delete the cron job{{if gt (len .) 1}}s{{end}} on the <a href="/sites/{{$site.ID}}/cron">tab Cron</a>:</p>
   {{range .}}<p class="mb-0"><code>{{.}}</code></p>
   {{end -}}
 </div>
@@ -69,7 +69,7 @@
   <h3 class="entry-title"><a href="{{.Path}}">{{.Name}}</a></h3>
   <code class="cron-command">{{.Shown}}</code>
   {{if .Going}}<p>It was to be deleted, but that has not worked.</p>{{end}}
-  {{if .OnServer}}{{with .Differs}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}{{end}}
+  {{if .OnServer}}{{with .Differs}}<div class="alert alert-warning multiline" role="status">{{.}}</div>{{end}}{{end}}
   {{template "program-facts" .Facts}}
   <div class="entry-actions"><a class="btn btn-sm" href="{{.Path}}">Output and settings<span class="visually-hidden"> of {{.Name}}</span></a></div>
 </li>

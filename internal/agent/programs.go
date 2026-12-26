@@ -601,9 +601,9 @@ func validatePrograms(req api.ProgramsApply) error {
 			return rpc.Invalid(fmt.Sprintf("the time that the program %s has to finish its work must be from 1 to %d minutes", program.Name, api.MaxStopMinutes))
 		}
 	}
-	for _, name := range slices.Concat(req.Keep, req.New) {
+	for _, name := range req.New {
 		if !slices.ContainsFunc(req.Programs, func(program api.Program) bool { return program.Name == name }) {
-			return rpc.Invalid(fmt.Sprintf("the program %s is to stay or is new, but not among the programs", name))
+			return rpc.Invalid(fmt.Sprintf("the program %s is new, but not among the programs", name))
 		}
 	}
 	return nil
@@ -669,28 +669,16 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 		}
 	}
 	p("Setting up the programs of " + req.Site.String())
-	// What the panel does not know must not go without a word.
-	unknown := slices.DeleteFunc(slices.Clone(present), func(program api.Program) bool {
+	others := slices.DeleteFunc(slices.Clone(present), func(program api.Program) bool {
 		return slices.Contains(req.Remove, program.Name) || slices.ContainsFunc(req.Programs, func(known api.Program) bool { return known.Name == program.Name })
 	})
-	if len(unknown)+len(req.Programs) > api.MaxPrograms && len(req.Programs) > 0 {
-		return nil, rpc.Conflict(fmt.Sprintf("%s, and the server has %d that the panel does not know. The tab Programs of the site shows them below \"Only on the server\", where you can delete them", tooManyPrograms, len(unknown)))
+	if len(others)+len(req.Programs) > api.MaxPrograms && len(req.Programs) > 0 {
+		return nil, rpc.Conflict(fmt.Sprintf("%s, and the server has %s besides. The tab Programs of the site shows them, also those that are only on the server, and there you can delete them", tooManyPrograms, counted(len(others), "program")))
 	}
-	for _, program := range unknown {
-		p(fmt.Sprintf("Keeping the program %s, which the server has and the panel does not know", program.Name))
+	for _, program := range others {
+		p(fmt.Sprintf("The program %s stays as it is", program.Name))
 	}
-	var chosen, same []api.Program
-	for _, program := range req.Programs {
-		switch {
-		case !slices.Contains(req.Keep, program.Name):
-			chosen = append(chosen, program)
-		case slices.Contains(present, program):
-			same = append(same, program) // its last change may have been cut off
-		default:
-			p(fmt.Sprintf("Leaving the program %s as it is on the server, which is not how the panel has it", program.Name))
-		}
-	}
-	if len(chosen) > 0 {
+	if len(req.Programs) > 0 {
 		// The site may be from an earlier version.
 		err = a.ensureSitePHP(spec, uid)
 		if err == nil {
@@ -701,7 +689,7 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 	var before []ident.ProgramName
 	going := slices.Clone(req.Remove)
 	for _, name := range gone {
-		if slices.ContainsFunc(chosen, func(program api.Program) bool { return program.Name == name }) {
+		if slices.ContainsFunc(req.Programs, func(program api.Program) bool { return program.Name == name }) {
 			before = append(before, name)
 		} else {
 			going = append(going, name)
@@ -711,10 +699,7 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 		err = a.removePrograms(ctx, req.Site, before)
 	}
 	if err == nil {
-		err = a.syncPrograms(ctx, overwriting(ctx, p), spec, uid, chosen) // somebody has just done that
-	}
-	if err == nil {
-		err = a.syncPrograms(ctx, ctx, spec, uid, same)
+		err = a.syncPrograms(ctx, overwriting(ctx, p), spec, uid, req.Programs) // somebody has just chosen them
 	}
 	if err == nil {
 		if leaving, err = a.retirePrograms(ctx, user, going); err == nil && len(leaving) > 0 {

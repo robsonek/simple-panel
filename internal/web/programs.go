@@ -27,8 +27,9 @@ import (
 //
 // The server can have programs otherwise than the panel: a change has failed, or root has restored the site.
 // The pages say so, and nothing is settled without a word. So a form is only accepted if the panel and the
-// server still are as its page has shown them, see sitePrograms.version, and a request changes only the
-// program that the form is about, see api.ProgramsApply.Keep.
+// server still are as its page has shown them, see sitePrograms.version, and a request has only the program
+// that the form is about. To apply all of them again is a decision of its own, and the page says what it
+// changes.
 
 const (
 	programsVersionField = "programs_version" // see sitePrograms.version
@@ -184,6 +185,22 @@ func (s *server) programRows(all sitePrograms) (listed, unlisted []programRow) {
 	return listed, unlisted
 }
 
+// settingsBesides lists the settings of a program that another one with its name does not have, as the form
+// calls them.
+func settingsBesides(program, other api.Program) string {
+	var settings []string
+	if program.Command != other.Command {
+		settings = append(settings, "Command: "+visible([]byte(program.Command)))
+	}
+	if program.StopMinutes != other.StopMinutes {
+		settings = append(settings, "Time to finish its work: "+counted(program.StopMinutes, "minute")+".")
+	}
+	if program.Enabled != other.Enabled {
+		settings = append(settings, map[bool]string{true: "It is switched on.", false: "It is switched off."}[program.Enabled])
+	}
+	return strings.Join(settings, "\n")
+}
+
 // programDifference says how a program on the server is not what the panel wants, or returns "".
 func programDifference(wanted api.Program, found *api.ProgramStatus) string {
 	switch {
@@ -192,20 +209,31 @@ func programDifference(wanted api.Program, found *api.ProgramStatus) string {
 	case found.Program == wanted:
 		return ""
 	}
-	var other []string
-	if found.Command != wanted.Command {
-		other = append(other, "the command "+visible([]byte(found.Command)))
+	return "The server has other settings for this program than the panel:\n" + settingsBesides(found.Program, wanted)
+}
+
+// changes says what it does to apply all programs again. The server has answered.
+func (all sitePrograms) changes() (changes []string) {
+	for _, wanted := range all.list.Programs {
+		name := "The program " + wanted.Name.String()
+		switch found := all.onServer(wanted.Name); {
+		case found == nil && wanted.Enabled:
+			changes = append(changes, name+" is set up and started.\nCommand: "+visible([]byte(wanted.Command)))
+		case found == nil:
+			changes = append(changes, name+" is set up, and stays off.")
+		case found.Program != wanted:
+			changes = append(changes, name+" is changed.\n"+settingsBesides(wanted, found.Program)+"\nUntil now:\n"+settingsBesides(found.Program, wanted))
+		}
 	}
-	if found.StopMinutes != wanted.StopMinutes {
-		other = append(other, counted(found.StopMinutes, "minute")+" to finish its work")
+	for _, name := range all.list.Going {
+		if all.onServer(name) != nil {
+			changes = append(changes, fmt.Sprintf("The program %s is deleted with its log. What it does not finish within %d seconds is cut off.", name, int(api.ProgramGrace.Seconds())))
+		}
 	}
-	switch {
-	case found.Enabled && !wanted.Enabled:
-		other = append(other, "it switched on")
-	case wanted.Enabled && !found.Enabled:
-		other = append(other, "it switched off")
+	if len(changes) == 0 {
+		changes = []string{"The server has all that is listed here. This only finishes what was cut off."}
 	}
-	return "The server has other settings for this program than the panel: " + enumerate(other) + "."
+	return changes
 }
 
 // programFacts says how a program is, for the block "program-facts".
@@ -252,8 +280,12 @@ func describeProgram(status api.ProgramStatus, siteEnabled bool, now time.Time) 
 		label("Running", "status-green")
 	case api.ProgramFinishing:
 		label("Finishing its work", "status-blue")
+		patience := time.Duration(status.StopMinutes) * time.Minute
+		if !siteEnabled {
+			patience = min(patience, api.ProgramGrace)
+		}
 		if !status.Since.IsZero() {
-			facts.Until = status.Since.Add(time.Duration(status.StopMinutes) * time.Minute)
+			facts.Until = status.Since.Add(patience)
 		}
 		facts.Note = "It was asked to end, and may first finish what it is doing. What is not done by then is cut off. After that, it stays off."
 		if wanted {
@@ -407,6 +439,7 @@ type programsState struct {
 	Pending *store.Job // that applies the programs and has not ended
 	Failed  *store.Job // the one that applied them last, if it did not succeed
 	Reapply bool       // applying the programs again would help
+	Changes []string   // what that does, if it is known
 	Wait    string     // to poll while Pending
 	Poll    string     // where the facts are loaded from again, "" if nothing changes soon
 }
@@ -424,7 +457,12 @@ func (s *server) programsState(r *http.Request, all sitePrograms) programsState 
 	if all.silent != nil {
 		state.Unknown = agentProblem(all.silent) + " It is therefore not known how the programs of this site are, and they cannot be changed. Load this page again in a moment."
 	}
-	state.Reapply = state.Failed != nil
+	state.Reapply = state.Failed != nil || slices.ContainsFunc(all.list.Programs, func(wanted api.Program) bool {
+		return all.silent == nil && all.settled() && programDifference(wanted, all.onServer(wanted.Name)) != ""
+	})
+	if state.Reapply && all.silent == nil {
+		state.Changes = all.changes()
+	}
 	return state
 }
 
@@ -432,7 +470,6 @@ func (s *server) renderPrograms(w http.ResponseWriter, r *http.Request, status i
 	tab := programsTab{programsState: s.programsState(r, all), Form: form, Full: all.count() >= api.MaxPrograms,
 		Dir: path.Join(api.WebDir, all.site.Spec.Domain.String()), PHP: all.site.Spec.PHP.Version.String()}
 	tab.Programs, tab.Unlisted = s.programRows(all)
-	tab.Reapply = tab.Reapply || slices.ContainsFunc(tab.Programs, func(row programRow) bool { return row.Differs != "" })
 	tab.Presets = programPresetsOf(all.site, all.taken)
 	if r.Method == http.MethodGet && slices.ContainsFunc(all.server, func(one api.ProgramStatus) bool { return changing(one, s.now()) }) {
 		tab.Poll = fmt.Sprintf("/sites/%d/programs/states", all.site.ID)
@@ -456,10 +493,11 @@ func (all sitePrograms) taken(name string) bool {
 var queueWorkers = regexp.MustCompile(`\bartisan\s+(\S+\s+)*?(queue:work|queue:listen|horizon)(\s|;|&|\||$)`)
 
 // sameQueue returns the cron jobs that do what a program of the site does as well, or would do if the form
-// was sent: take jobs from the queue. It depends on the commands, and not on the kind of the site.
+// was sent: take jobs from the queue. It depends on the commands, and not on the kind of the site. Only what
+// the server has counts: whoever reads this may delete the cron job.
 func sameQueue(all sitePrograms, form programForm, jobs []api.CronJob) (commands []string) {
 	works := queueWorkers.MatchString(form.Command) && form.Enabled
-	for _, one := range all.list.Programs {
+	for _, one := range all.server {
 		works = works || one.Enabled && queueWorkers.MatchString(one.Command)
 	}
 	for _, job := range jobs {
@@ -527,7 +565,6 @@ func (s *server) renderProgram(w http.ResponseWriter, r *http.Request, status in
 	form.Present, form.Name = true, row.Name.String()
 	page := programPage{programsState: s.programsState(r, all), Program: row, Form: form,
 		Refresh: row.Path + "/log", File: path.Join(api.SiteLogDir, all.site.Spec.Domain.String(), "program-"+row.Name.String()+".log")}
-	page.Reapply = page.Reapply || row.Differs != ""
 	if row.present != nil {
 		page.Log, _ = s.programLog(r, all.site, row.Name)
 		if r.Method == http.MethodGet && changing(*row.present, s.now()) {
@@ -631,6 +668,9 @@ func (s *server) newProgram(w http.ResponseWriter, r *http.Request) (all sitePro
 	case form.Errors["name"] != "":
 	case slices.Contains(all.list.Going, name):
 		form.Errors["name"] = "The program with this name was to be deleted, but that has not worked so far. Delete it again first, or choose another name."
+		if all.onServer(name) == nil { // it has no page any more
+			form.Errors["name"] = "The deletion of the program with this name was not finished. Apply all programs again first, or choose another name."
+		}
 	case all.listed(name) != nil:
 		form.Errors["name"] = "This site has a program with this name already."
 	case all.onServer(name) != nil:
@@ -910,6 +950,9 @@ func (s *server) programNotes(ctx context.Context, site store.Site) (warnings, d
 		return []string{unknown}, nil
 	}
 	for _, one := range all.server {
+		if slices.Contains(all.list.Going, one.Name) {
+			continue // see differences: nobody has to repair it
+		}
 		if w := programWarning(one, site.Spec.Enabled); w != nil && one.State == api.ProgramBroken {
 			warnings = append(warnings, w.Title+". "+w.Text)
 		}
@@ -947,6 +990,9 @@ func (h *health) aboutPrograms() {
 			h.warn(w)
 		}
 		for _, one := range all.server {
+			if slices.Contains(all.list.Going, one.Name) {
+				continue
+			}
 			if w := programWarning(one, all.site.Spec.Enabled); w != nil {
 				warn(*w, "program/"+one.Name.String(), "Go to the program")
 			}

@@ -100,7 +100,7 @@ func TestProgramsApply(t *testing.T) {
 	if _, err := s.applyPrograms(t.Context(), programsApply(t, spec, nil), func(line string) { said = append(said, line) }); err != nil {
 		t.Fatal(err)
 	}
-	if text := strings.Join(said, "\n"); !strings.Contains(text, "Keeping the program horizon,") || !strings.Contains(text, "Keeping the program queue,") {
+	if text := strings.Join(said, "\n"); !strings.Contains(text, "The program horizon stays as it is") || !strings.Contains(text, "The program queue stays as it is") {
 		t.Errorf("said %q", said)
 	}
 	// Switched off and on again.
@@ -113,59 +113,6 @@ func TestProgramsApply(t *testing.T) {
 	}
 	s.mustSetPrograms(spec, []string{"queue 20 php other"})
 	if got := s.programsOf(spec); got != "queue: php other with php8.3" {
-		t.Errorf("runs %q", got)
-	}
-}
-
-// Somebody changes one program, and the server has others otherwise than the panel, for example since root
-// has restored the site. Nobody has decided what is to become of those.
-func TestARequestChangesOnlyWhatItIsAbout(t *testing.T) {
-	const lost, off = "lost 10 php lost", "off off 10 php off"
-	s, spec := programSite(t, queueWorker, "bot 10 php of-the-server", off)
-	unit := programUnitPath(spec.User.String(), "off")
-	s.write(unit, s.read(unit)+"# mine\n")
-	about := func(programs []string, keep []string, remove ...string) (said string) {
-		t.Helper()
-		req := programsApply(t, spec, programs, remove...)
-		for _, name := range keep {
-			req.Keep = append(req.Keep, programNamed(t, name))
-		}
-		if _, err := s.applyPrograms(t.Context(), req, func(line string) { said += line + "\n" }); err != nil {
-			t.Fatal(err)
-		}
-		return said
-	}
-	others := []string{"bot 20 php of-the-panel", lost, off}
-	said := about(append(others, "queue 10 php new"), []string{"bot", "lost", "off"})
-	const want = "bot: php of-the-server with php8.3; queue: php new with php8.3"
-	if got := s.programsOf(spec); got != want {
-		t.Errorf("runs %q", got)
-	}
-	for name, says := range map[string]bool{"bot": true, "lost": true, "off": false, "queue": false} {
-		if strings.Contains(said, "Leaving the program "+name+" as it is on the server") != says {
-			t.Errorf("%s: %s", name, said)
-		}
-	}
-	if strings.Contains(said, "does not know") || !strings.HasSuffix(s.read(unit), "# mine\n") {
-		t.Errorf("said %s\n%s", said, s.read(unit))
-	}
-	if n := s.programs.starts[unitOfProgram(spec, "bot")]; n != 1 {
-		t.Errorf("another program was started %d times", n)
-	}
-	// A deletion is about no program that stays.
-	about(others, []string{"bot", "lost", "off"}, "queue")
-	if got := s.programsOf(spec); got != "bot: php of-the-server with php8.3" {
-		t.Errorf("runs %q", got)
-	}
-	// The change of another one was cut off. That one is as the panel has it, so it is finished.
-	s.mustDo(s.mark(programMarker(spec.User.String(), "bot"), markApply))
-	about([]string{"bot 10 php of-the-server", "queue 10 php new"}, []string{"bot"})
-	if kind, err := s.unfinished(programMarker(spec.User.String(), "bot")); kind != "" || err != nil {
-		t.Errorf("still %q, %v", kind, err)
-	}
-	// Without the list, it is about all of them.
-	about(others, nil)
-	if got := s.programsOf(spec); got != "bot: php of-the-panel with php8.3; lost: php lost with php8.3; queue: php new with php8.3" {
 		t.Errorf("runs %q", got)
 	}
 }
@@ -280,8 +227,7 @@ func TestProgramRequestsThatAreRefused(t *testing.T) {
 		"no time":                           {func(req *api.ProgramsApply) { req.Programs[0].StopMinutes = 0 }, rpc.CodeInvalid, "must be from 1 to 180 minutes"},
 		"too long":                          {func(req *api.ProgramsApply) { req.Programs[0].StopMinutes = 181 }, rpc.CodeInvalid, "must be from 1 to 180 minutes"},
 		"too many":                          {func(req *api.ProgramsApply) { req.Programs = programsApply(t, spec, eleven).Programs }, rpc.CodeInvalid, "at most 10 programs"},
-		"too many with those of the server": {func(req *api.ProgramsApply) { req.Programs = programsApply(t, spec, eleven[1:]).Programs }, rpc.CodeConflict, "the server has 1 that the panel does not know"},
-		"one stays that is not named":       {func(req *api.ProgramsApply) { req.Keep = []ident.ProgramName{programNamed(t, "bot")} }, rpc.CodeInvalid, "not among the programs"},
+		"too many with those of the server": {func(req *api.ProgramsApply) { req.Programs = programsApply(t, spec, eleven[1:]).Programs }, rpc.CodeConflict, "and the server has 1 program besides"},
 		"one is new that is not named":      {func(req *api.ProgramsApply) { req.New = []ident.ProgramName{programNamed(t, "bot")} }, rpc.CodeInvalid, "not among the programs"},
 		"no site":                           {func(req *api.ProgramsApply) { req.Site, req.User = domain(t, "b.test"), phpSite(t, "b.test").User }, rpc.CodeConflict, "there is no site b.test"},
 	} {

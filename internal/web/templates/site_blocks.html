@@ -260,6 +260,11 @@
   {{- else -}}
   <p>The programs on the server are not as the panel lists them.</p>
   {{- end}}
+  {{with $tab.Changes}}<p class="mb-1">To apply all programs again does this:</p>
+  <ul>
+    {{range .}}<li class="multiline">{{.}}</li>
+    {{end -}}
+  </ul>{{end}}
   <form method="post" action="/sites/{{.ID}}/programs/apply">
     <fieldset{{if $tab.Closed}} disabled{{end}}>
       <input type="hidden" name="programs_version" value="{{$tab.Version}}">

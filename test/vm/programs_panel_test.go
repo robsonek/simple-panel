@@ -218,7 +218,7 @@ func TestProgramsInThePanel(t *testing.T) {
 
 	// The server gets other programs past the panel, as with an older backup that root restores.
 	mustSetPrograms(t, spec, []string{"bot 30 php bot.php past", "found 1 php bot.php found"})
-	says("another one", path, "The server has other settings for this program than the panel: the command php bot.php past and 30 minutes to finish its work.", "Only on the server", ">found</a>")
+	says("another one", path, "The server has other settings for this program than the panel:\nCommand: php bot.php past\nTime to finish its work: 30 minutes.", "Only on the server", ">found</a>")
 	everywhere("another one", "The program bot has other settings on the server than in the panel", true)
 	bot = started("bot")
 	job(t, b, send(own("queue"), own("queue"), "minutes", "3"), "Succeeded")

@@ -12,9 +12,9 @@ import (
 // None of them waits until a program has finished its work, which can take hours, but for a program
 // that goes: that is ended after ProgramGrace.
 const (
-	// OpProgramsApply takes a ProgramsApply with all programs of a site that the panel knows, and
-	// removes those that it names. A program starts again if its command has changed. Those of a
-	// disabled site are kept, but do not run.
+	// OpProgramsApply takes a ProgramsApply, sets up the programs in it, and removes those that it
+	// names. A program starts again if its command has changed. Those of a disabled site are kept, but
+	// do not run.
 	OpProgramsApply = "programs.apply"
 
 	// OpProgramRestart takes a ProgramRef, and returns once the restart is accepted. A program that is
@@ -61,18 +61,15 @@ type Program struct {
 	Enabled     bool
 }
 
-// ProgramsApply has all programs of a site that the panel knows. The server can have more, for example
-// from before the panel was installed again. Those stay unless Remove names them.
+// ProgramsApply has the programs of a site that are to be set up or changed. All others stay as they are: a
+// request about one of them says nothing about another one, which can be different on the server than the
+// panel shows it.
 type ProgramsApply struct {
 	Site     ident.Domain
 	User     ident.SiteUser // ident.DeriveSiteUser(Site)
 	Programs []Program
 	// Remove has the names of those that go, if they are there. It must be there even if it is empty.
 	Remove []ident.ProgramName
-	// Keep has those of Programs that this request is not about. The server can have them otherwise than the
-	// panel, for example since root has restored the site. Such a one stays as the server has it, so that
-	// whoever changes one program does not change another one with it.
-	Keep []ident.ProgramName `json:",omitempty"`
 	// New has those of Programs that the server does not have, so far as the panel knows. If it has one, nobody
 	// has seen that, so the request is refused as a whole.
 	New []ident.ProgramName `json:",omitempty"`

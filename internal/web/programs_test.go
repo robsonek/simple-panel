@@ -126,7 +126,6 @@ func (p *programsPanel) done() {
 		for _, program := range req.Programs {
 			i := slices.IndexFunc(p.state, func(one api.ProgramStatus) bool { return one.Name == program.Name })
 			switch {
-			case slices.Contains(req.Keep, program.Name):
 			case i < 0:
 				one := p.aProgram(program.Name.String(), program.Command)
 				one.Program = program
@@ -201,7 +200,7 @@ func TestAddChangeRestartAndDeleteAProgram(t *testing.T) {
 	job, req := p.lastRequest()
 	queue := api.Program{Name: programName("queue"), Command: "php worker.php <all>", StopMinutes: 25, Enabled: true}
 	if !res.redirectsTo(fmt.Sprintf("/jobs/%d", job.ID)) || job.Title != "Add the program queue to a.example" || req.Site != site.Spec.Domain || req.User != site.Spec.User ||
-		!slices.Equal(req.Programs, []api.Program{queue}) || req.Remove == nil || len(req.Remove)+len(req.Keep) != 0 || !slices.Equal(req.New, names("queue")) {
+		!slices.Equal(req.Programs, []api.Program{queue}) || req.Remove == nil || len(req.Remove) != 0 || !slices.Equal(req.New, names("queue")) {
 		t.Fatalf("%d, %+v, %+v", res.StatusCode, job, req)
 	}
 	p.wantAudit(fmt.Sprintf("admin | programs.apply | a.example program queue added: php worker.php <all> | %s | queued as job %d", clientIP, job.ID))
@@ -250,7 +249,7 @@ func TestAddChangeRestartAndDeleteAProgram(t *testing.T) {
 	}
 	queue.Command = "php other.php"
 	job, req = p.lastRequest()
-	if job.Title != "Change the program queue of a.example" || len(req.Programs) != 2 || req.Programs[1] != queue || !slices.Equal(req.Keep, names("bot")) || len(req.New)+len(req.Remove) != 0 {
+	if job.Title != "Change the program queue of a.example" || !slices.Equal(req.Programs, []api.Program{queue}) || len(req.New)+len(req.Remove) != 0 {
 		t.Errorf("%+v, %+v", job, req)
 	}
 	p.wantAudit(fmt.Sprintf("admin | programs.apply | a.example program queue changed: php other.php | %s | queued as job %d", clientIP, job.ID))
@@ -280,7 +279,7 @@ func TestAddChangeRestartAndDeleteAProgram(t *testing.T) {
 		t.Fatalf("delete: %d %s", res.StatusCode, res.text())
 	}
 	job, req = p.lastRequest()
-	if job.Title != "Delete the program queue of a.example" || !slices.Equal(req.Remove, names("queue")) || len(req.Programs) != 1 || !slices.Equal(req.Keep, names("bot")) {
+	if job.Title != "Delete the program queue of a.example" || !slices.Equal(req.Remove, names("queue")) || len(req.Programs) != 0 {
 		t.Errorf("%+v, %+v", job, req)
 	}
 	wantText(t, "while it goes", p.get(own), "It is being deleted.")
@@ -524,8 +523,10 @@ func TestProgramsThatAreOtherwiseOnTheServer(t *testing.T) {
 	bot := p.aProgram("bot", "php \u202ebefore")
 	bot.StopMinutes, bot.Enabled, bot.State = 60, false, api.ProgramOff
 	p.onServer(bot, p.aProgram("queue", "php queue"))
-	const differs = "The server has other settings for this program than the panel: the command php ⟨U+202E⟩before, 60 minutes to finish its work and it switched off."
-	wantText(t, "the tab", p.get(path), "The programs on the server are not as the panel lists them.", "Apply all programs again", differs, "lost php lost State Not on the server")
+	const differs = "The server has other settings for this program than the panel: Command: php ⟨U+202E⟩before Time to finish its work: 60 minutes. It is switched off."
+	wantText(t, "the tab", p.get(path), "The programs on the server are not as the panel lists them.", "Apply all programs again", differs,
+		"To apply all programs again does this: The program bot is changed. Command: php bot Time to finish its work: 10 minutes. It is switched on. Until now: Command: php ⟨U+202E⟩before Time to finish its work: 60 minutes. It is switched off. The program lost is set up and started. Command: php lost",
+		"lost php lost State Not on the server")
 	wantText(t, "its page", p.get(pageOf(site, "bot")), differs, "Whatever is saved here gives it the settings below.", "Apply all programs again")
 	wantText(t, "the missing one", p.get(pageOf(site, "lost")), "State Not on the server", "There is none, because the server does not have this program.")
 	wantText(t, "the overview", overview(), "Changed", "The program bot has other settings on the server than in the panel. The tab Programs shows both, and can apply those of the panel again.", "The program lost is not on the server. The panel lists it")
@@ -540,7 +541,7 @@ func TestProgramsThatAreOtherwiseOnTheServer(t *testing.T) {
 	if res := p.change(p.get(own), own, "minutes", "5"); res.StatusCode != 303 {
 		t.Fatalf("%d %s", res.StatusCode, res.text())
 	}
-	if _, req := p.lastRequest(); !slices.Equal(req.Keep, names("bot", "lost")) || len(req.Programs) != 3 {
+	if _, req := p.lastRequest(); len(req.Programs) != 1 || req.Programs[0].Name != programName("queue") || len(req.Remove) != 0 {
 		t.Errorf("request %+v", req)
 	}
 	for _, page := range []response{p.get(path), overview(), p.get("/")} {
@@ -559,7 +560,7 @@ func TestProgramsThatAreOtherwiseOnTheServer(t *testing.T) {
 	if res := p.change(p.get(path), path+"/apply"); res.StatusCode != 303 {
 		t.Fatal(res.StatusCode)
 	}
-	if job, req := p.lastRequest(); job.Title != "Apply the programs of a.example" || len(req.Keep)+len(req.New) != 0 || len(req.Programs) != 3 {
+	if job, req := p.lastRequest(); job.Title != "Apply the programs of a.example" || len(req.New) != 0 || len(req.Programs) != 3 {
 		t.Errorf("%+v, %+v", job, req)
 	}
 	p.done()
@@ -626,7 +627,7 @@ func TestProgramsThatOnlyTheServerHas(t *testing.T) {
 	if res := p.confirm(question); res.StatusCode != 303 {
 		t.Fatal(res.StatusCode)
 	}
-	if _, req := p.lastRequest(); !slices.Equal(req.Remove, names("bot")) || !slices.Equal(req.Keep, names("queue")) {
+	if _, req := p.lastRequest(); !slices.Equal(req.Remove, names("bot")) || len(req.Programs) != 0 {
 		t.Errorf("request %+v", req)
 	}
 }
@@ -653,11 +654,25 @@ func TestADeletionOfAProgramThatHasFailed(t *testing.T) {
 			}
 		}
 		says("after the deletion")
-		wantText(t, "the tab", p.get(path), "Delete the program queue of a.example: this job", "the disk is full")
+		wantText(t, "the tab", p.get(path), "Delete the program queue of a.example: this job", "the disk is full", "The program queue is deleted with its log.")
 		res := p.change(p.get(path), path, "name", "queue", "command", "php new")
 		if res.StatusCode != 422 || !strings.HasPrefix(res.errorAt("name"), "The program with this name was to be deleted") {
 			t.Errorf("the name is free: %d %q", res.StatusCode, res.errorAt("name"))
 		}
+		// Nobody has to repair what is to go, and nobody is sent to a page that is not there.
+		p.tell(func() { p.state[0].State = api.ProgramBroken })
+		for _, page := range []response{p.get(sitePath(site) + "/server"), p.get("/")} {
+			if strings.Contains(page.text(), "is broken") {
+				t.Errorf("it is to be repaired: %s", page.text())
+			}
+		}
+		there := p.state
+		p.onServer()
+		res = p.change(p.get(path), path, "name", "queue", "command", "php new")
+		if res.StatusCode != 422 || !strings.Contains(res.errorAt("name"), "Apply all programs again first") {
+			t.Errorf("half deleted: %d %q", res.StatusCode, res.errorAt("name"))
+		}
+		p.onServer(there...)
 		if res := p.confirmed(p.get(path), path, "name", "bot", "command", "php bot"); res.StatusCode != 303 {
 			t.Fatalf("%d %s", res.StatusCode, res.text())
 		}
@@ -780,6 +795,12 @@ func TestProgramsOfADisabledSite(t *testing.T) {
 	p.tell(func() { p.state[0].State = api.ProgramOff })
 	page := p.get(path)
 	wantText(t, "the tab", page, "The site is disabled, so its programs do not run.", "State Off")
+	// Then it has less time than its own.
+	p.tell(func() {
+		p.state[0].State, p.state[0].Since = api.ProgramFinishing, p.time.Truncate(time.Minute).Add(-45*time.Second)
+	})
+	wantText(t, "while it ends", p.get(path), "until "+p.time.Truncate(time.Minute).Add(-time.Minute).Format("2 Jan 2006, 15:04 UTC")+" at the latest", "After that, it stays off.")
+	p.tell(func() { p.state[0].State = api.ProgramOff })
 	if home := p.get("/"); strings.Contains(home.text(), "The program") || strings.Contains(p.get(pageOf(site, "queue")).body, "/restart") {
 		t.Errorf("somebody has to do something: %s", home.text())
 	}
@@ -901,7 +922,7 @@ func TestTwoThatWorkOnTheSameQueue(t *testing.T) {
 			t.Errorf("%s: %s", tt.name, page.text())
 		}
 	}
-	// Whoever fills the form reads it before he adds one.
+	// Whoever fills the form reads it before he adds one. If the program is not there, the cron job is needed.
 	p := newProgramsPanel(t)
 	site, path := p.open("kind", "laravel")
 	job := api.CronJob{Schedule: must(ident.ParseCronExpr("* * * * *")), Command: cronJob, Enabled: true}
@@ -910,6 +931,28 @@ func TestTwoThatWorkOnTheSameQueue(t *testing.T) {
 	}
 	p.finish(store.JobSucceeded, "")
 	wantText(t, "the filled form", p.get(path+"?fill=queue"), "take jobs from it at the same time")
+	p.add(site, "queue", "php current/artisan queue:work")
+	p.onServer()
+	if page := p.get(path); strings.Contains(page.text(), "delete the cron job") {
+		t.Errorf("without the program on the server: %s", page.text())
+	}
+}
+
+// After a change that has failed, the page says what it does to apply all again, and nothing if nobody knows.
+func TestWhatItDoesToApplyAllProgramsAgain(t *testing.T) {
+	p := newProgramsPanel(t)
+	site, _ := p.open()
+	p.add(site, "queue", "a")
+	own := pageOf(site, "queue")
+	p.confirmed(p.get(own), own, "command", "b")
+	p.finish(store.JobFailed, "x")
+	wantText(t, "not changed", p.get(own), "The program queue is changed. Command: b Until now: Command: a")
+	p.tell(func() { p.state[0].Command = "b" })
+	wantText(t, "changed, but not finished", p.get(own), "The server has all that is listed here. This only finishes what was cut off.")
+	p.tell(func() { p.silent = true })
+	if page := p.get(own); strings.Contains(page.text(), "does this") {
+		t.Errorf("without an answer: %s", page.text())
+	}
 }
 
 func must[T any](value T, err error) T {
