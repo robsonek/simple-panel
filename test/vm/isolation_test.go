@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -125,7 +126,7 @@ func sandboxProbes(b api.SiteSpec, helper int) (forbidden, allowed []string) {
 		"connect " + metadata + " " + metadataPort, "connect ::ffff:" + metadata + " " + metadataPort,
 		"read " + home + "/public/index.html", "read " + home + "/.env",
 		"read /dev/shm/of-b", "read /run/lock/of-b", "read " + sharedSession, "segment " + segmentKey,
-		"see /etc/simple-panel/sites", "see /etc/simple-panel/tls", "see " + api.SocketPath,
+		"see /etc/simple-panel/sites", "see /etc/simple-panel/tls", "see " + api.SocketPath, "see " + webSocket,
 		"reach /run/ssh-unix-local/socket", "reach /run/systemd/io.systemd.Hostname",
 		"reach /run/systemd/io.systemd.ManagedOOM", "reach /run/systemd/userdb/io.systemd.DynamicUser",
 		"attach " + strconv.Itoa(helper), "look " + strconv.Itoa(helper),
@@ -171,6 +172,12 @@ func prepareProbes(t *testing.T, a, b api.SiteSpec) (helper int) {
 	}()
 	put(t, b, "public/index.html", "SECRET of b")
 	put(t, b, ".env", "SECRET of b")
+	// Without the package there is no panel, whose socket nobody may see either.
+	if !exists(webSocket)() {
+		if err := errors.Join(os.MkdirAll(filepath.Dir(webSocket), 0o755), os.WriteFile(webSocket, nil, 0o666)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if out := asSite(t, b, "umask 022; chmod 755 /var/www/"+b.Domain.String()+"; echo SECRET >/dev/shm/of-b; echo SECRET >/run/lock/of-b; echo SECRET >"+sharedSession+"; python3 "+probePath+" segment "+segmentKey+" make"); !strings.Contains(out, "done") {
 		t.Fatalf("the other site cannot share anything: %s", out)
 	}

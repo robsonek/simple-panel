@@ -43,11 +43,12 @@ ReadWritePaths=/var/www/a.test /var/log/simple-panel/sites/a.test
 # them is in the memory of the server, which a site could fill.
 ReadOnlyPaths=/run
 # Nothing in these is for a site, and their modes keep it out. This holds if one of them is ever wrong,
-# above all for the private keys of certificates and the socket of the agent. ssh-session.sh hides all of
-# /etc/simple-panel. Here the rest stays: PHP and the jobs read their own files there, and a mount of
-# these alone would go on to show the old ones after a change.
+# above all for the private keys of certificates, the socket of the agent and that of the panel, which
+# leads past the first password. ssh-session.sh hides all of /etc/simple-panel. Here the rest stays: PHP
+# and the jobs read their own files there, and a mount of these alone would go on to show the old ones
+# after a change.
 InaccessiblePaths=-/etc/simple-panel/backup -/etc/simple-panel/nginx -/etc/simple-panel/passwords
-InaccessiblePaths=-/etc/simple-panel/sites -/etc/simple-panel/tls -/run/simple-panel
+InaccessiblePaths=-/etc/simple-panel/sites -/etc/simple-panel/tls -/run/simple-panel -/run/simple-panel-web
 # PHP on the command line has its sessions there, those of all users in one directory. A site could read
 # one that another site has left open to everybody. It cannot write there anyway.
 InaccessiblePaths=-/var/lib/php/sessions
