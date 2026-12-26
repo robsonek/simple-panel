@@ -203,3 +203,22 @@ func TestUpstreamVersion(t *testing.T) {
 		t.Error("dpkg has failed, and nobody says so")
 	}
 }
+
+func TestUpstreamVersions(t *testing.T) {
+	const out = "installed nginx 1.28.0-1~trixie\ninstalled mariadb-server 1:11.8.3-0+deb13u1\nconfig-files php8.3-fpm 8.3.1-1\nnot-installed php8.4-fpm \ninstalled x <b>\n"
+	for name, end := range map[string]func() (sysrun.Result, error){
+		"all patterns match": func() (sysrun.Result, error) { return answer(out) },
+		"one matches nothing": func() (sysrun.Result, error) {
+			return sysrun.Result{Stdout: out}, &sysrun.ExitError{Code: 1}
+		},
+	} {
+		run := &sysruntest.Fake{Handle: func(sysruntest.Call) (sysrun.Result, error) { return end() }}
+		if got, err := UpstreamVersions(t.Context(), run, "nginx", "mariadb-server"); err != nil || len(got) != 2 || got["nginx"] != "1.28.0" || got["mariadb-server"] != "11.8.3" {
+			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
+	broken := &sysruntest.Fake{Handle: func(sysruntest.Call) (sysrun.Result, error) { return exit(2, "dpkg: error") }}
+	if _, err := UpstreamVersions(t.Context(), broken, "nginx"); err == nil {
+		t.Error("dpkg has failed, and nobody says so")
+	}
+}

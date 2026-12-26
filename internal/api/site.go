@@ -32,6 +32,23 @@ const (
 	OpPHPExtensionRemove = "php.extension-remove"
 )
 
+// OpSiteUsage takes a SiteUsageQuery and returns a SiteUsages.
+const OpSiteUsage = "site.usage"
+
+// SiteUsageQuery asks what these sites need.
+type SiteUsageQuery struct{ Sites []ident.Domain }
+
+// SiteUsages has the answer for each of them, in the same order.
+type SiteUsages struct{ Sites []SiteUsage }
+
+// SiteUsage is what all of a site needs together, but for its SSH sessions: PHP, cron jobs, programs and Redis. What
+// is not known is below 0. A site for which nothing runs needs nothing.
+type SiteUsage struct {
+	Domain                  ident.Domain
+	MemoryBytes, MemoryMost int64
+	Tasks, TasksMost        int64 // processes with their threads
+}
+
 // OpSiteCheck takes an empty object and returns a SiteCheck. It is cheap enough for the first page.
 const OpSiteCheck = "site.check"
 
@@ -223,6 +240,9 @@ type SiteState struct {
 	// Drift lists what differs from the last applied SiteSpec. Applying the site
 	// again repairs it.
 	Drift []string
+	// OfServer are those of Drift that are about the server and not about this site alone. The user of the site does not
+	// get to read them.
+	OfServer []string
 	// ByHand are the files of the site that somebody has changed. Applying the site, also with
 	// other settings, writes them again.
 	ByHand []string
@@ -261,6 +281,13 @@ type PHPExtensionRef struct {
 	Version   ident.PHPVersion
 	Extension ident.PHPExtension
 }
+
+// StatusSocket is where the user of a site connects to learn how the site is, see "simple-panel status".
+func StatusSocket(user string) string { return "/run/sp-status-" + user + ".sock" }
+
+// PanelStatus is the command that root and the service behind StatusSocket run as the user of the panel, with what is
+// to be told: "server", "site DOMAIN", or "own DOMAIN" for the user of that site.
+const PanelStatus = "panel-status"
 
 // ReloadSocket is where the user of a site connects to have its PHP reloaded, see "simple-panel site reload".
 func ReloadSocket(user string) string { return "/run/sp-reload-" + user + ".sock" }

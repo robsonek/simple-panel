@@ -235,6 +235,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 	}{
 		{"Removing the site from nginx", func() error { return a.removeVhost(ctx, domain) }},
 		{"Stopping PHP", func() error { return a.removeFPM(ctx, user) }},
+		{"", func() error { return a.removeStatus(ctx, user) }},
 		{"", func() error { return a.removeSitePrograms(ctx, domain) }}, // before what they need
 		{"", func() error { return a.removeRedis(ctx, user, ident.RedisNames()) }},
 		{"Removing the cron jobs", func() error { return a.removeCron(ctx, domain) }},

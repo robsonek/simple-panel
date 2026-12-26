@@ -909,6 +909,8 @@ func describePlace(name string, s *placeState, here map[string]bool, site *ident
 		described := api.BackupSite{Domain: domain, LastSuccess: of.LastSuccess, Error: of.Error, Note: of.Note}
 		if site != nil && domain == *site {
 			place.Site = &described
+		} else if site == nil {
+			place.Sites = append(place.Sites, described)
 		}
 		if of.Error != "" {
 			place.Failing = append(place.Failing, described)

@@ -43,8 +43,16 @@ func UpstreamVersion(ctx context.Context, r sysrun.Runner, name string) (string,
 		return "", fmt.Errorf("query an installed package: %w", withStderr(err))
 	}
 	version, ok := strings.CutPrefix(strings.TrimSpace(res.Stdout), "installed ")
-	if !ok || !packageVersion.MatchString(version) {
+	if !ok {
 		return "", nil
+	}
+	return upstream(version), nil
+}
+
+// upstream takes from a version what Debian adds to it, or returns "" for something else.
+func upstream(version string) string {
+	if !packageVersion.MatchString(version) {
+		return ""
 	}
 	if _, rest, ok := strings.Cut(version, ":"); ok {
 		version = rest
@@ -52,7 +60,23 @@ func UpstreamVersion(ctx context.Context, r sysrun.Runner, name string) (string,
 	if i := strings.LastIndexByte(version, '-'); i > 0 {
 		version = version[:i]
 	}
-	return version, nil
+	return version
+}
+
+// UpstreamVersions is UpstreamVersion for all installed packages that match one of the patterns, by name.
+func UpstreamVersions(ctx context.Context, r sysrun.Runner, patterns ...string) (map[string]string, error) {
+	res, err := r.Run(ctx, sysrun.Cmd{Path: dpkgQuery, Args: append([]string{"-W", "-f=${db:Status-Status} ${Package} ${Version}\n", "--"}, patterns...)})
+	// Status 1 means that a pattern matches nothing.
+	if exit, ok := errors.AsType[*sysrun.ExitError](err); err != nil && (!ok || exit.Code != 1) {
+		return nil, fmt.Errorf("query installed packages: %w", withStderr(err))
+	}
+	versions := map[string]string{}
+	for line := range strings.Lines(res.Stdout) {
+		if words := strings.Fields(line); len(words) == 3 && words[0] == "installed" && upstream(words[2]) != "" {
+			versions[words[1]] = upstream(words[2])
+		}
+	}
+	return versions, nil
 }
 
 // Broken reports whether a finished installation or removal does not leave a

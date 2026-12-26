@@ -26,6 +26,8 @@ var templateData = map[string]any{
 	"fpm.socket":          fpmData{},
 	"reload.service":      reloadData{},
 	"reload.socket":       reloadData{},
+	"status.service":      statusData{},
+	"status.socket":       statusData{},
 	"cron.service":        cronData{},
 	"program.service":     programTemplate{},
 	"redis.conf":          redisTemplate{},
@@ -65,6 +67,9 @@ var inserted = []struct{ data, fields, why string }{
 	{"reloadedProgram", "Pattern", "the account and the name of the program, which is an ident.ProgramName"},
 	{"reloadData", "Program", "a constant with the version, which is an ident.PHPVersion"},
 	{"reloadData", "Marker", ofDomain},
+
+	{"statusData", "User Unit Socket Slice", ofAccount},
+	{"statusData", "Panel Command", constant},
 
 	{"cronData", "User Slice", ofAccount},
 	{"cronData", "Home LogDir", ofDomain},

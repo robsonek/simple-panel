@@ -188,6 +188,9 @@ func TestApplyCreatesASite(t *testing.T) {
 		"/usr/bin/systemctl enable sp-reload-" + user + ".socket",
 		"/usr/bin/systemctl restart sp-reload-" + user + ".socket",
 		"/usr/bin/systemctl reload-or-restart nginx.service",
+		"/usr/bin/systemctl daemon-reload",
+		"/usr/bin/systemctl enable sp-status-" + user + ".socket",
+		"/usr/bin/systemctl restart sp-status-" + user + ".socket",
 	}
 	if got := s.lines(); !slices.Equal(got, want) {
 		t.Errorf("programs:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -578,7 +581,10 @@ func TestInterruptedApplyCanBeRepeated(t *testing.T) {
 		_, err := s.applySite(t.Context(), spec, func(string) {})
 		return err
 	}, func(at string) {
-		if state := s.status(spec); state.Attention == "" {
+		// Once the site works, only the socket for its status can be missing, which is a difference.
+		state := s.status(spec)
+		works := state.Exists && state.Attention == ""
+		if works && !slices.ContainsFunc(state.Drift, func(text string) bool { return strings.Contains(text, "sp-status-") }) {
 			t.Errorf("before %s: nothing tells about the interruption: %+v", at, state)
 		}
 		s.reset()
@@ -587,7 +593,7 @@ func TestInterruptedApplyCanBeRepeated(t *testing.T) {
 			t.Errorf("before %s: status after the second attempt = %+v", at, state)
 		}
 		// Whatever the first attempt has done, nginx must know the site now.
-		if !slices.Contains(s.lines(), systemctl+" reload-or-restart nginx.service") {
+		if !works && !slices.Contains(s.lines(), systemctl+" reload-or-restart nginx.service") {
 			t.Errorf("before %s: nginx was not reloaded: %q", at, s.lines())
 		}
 	})
@@ -1139,7 +1145,7 @@ func TestPHPRunsUntilTheOldWorkersHaveEnded(t *testing.T) {
 		spec.Kind, spec.PHP = api.KindStatic, nil
 		s.reset()
 		s.apply(spec)
-		if len(s.running) != 2 { // nginx.service and nginx.socket of the imitation
+		if len(s.running) != 3 { // nginx.service and nginx.socket of the imitation, and the socket for the status
 			t.Errorf("%s: still running: %v", name, s.running)
 		}
 	}

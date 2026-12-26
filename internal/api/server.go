@@ -44,6 +44,9 @@ const (
 	// OpServerSettings takes an empty object and returns a ServerSettings.
 	OpServerSettings = "server.settings"
 
+	// OpServerVersions takes an empty object and returns a ServerVersions.
+	OpServerVersions = "server.versions"
+
 	// OpFileList takes an empty object and returns a FileList.
 	OpFileList = "files.list"
 
@@ -119,6 +122,10 @@ type DatabaseMemory struct {
 	PoolMB int // size of the buffer pool of InnoDB
 	DataMB int // all tables of InnoDB with their indexes
 }
+
+// ServerVersions has the versions of what the sites run on, by its name: "debian", "kernel", which is the one that
+// runs, "nginx", "mariadb", "redis", and "php8.4" and the like. What is not installed is missing.
+type ServerVersions struct{ Versions map[string]string }
 
 // NginxCheck says whether nginx could start again with its present files. The one that runs goes on
 // with what it has read before, so nobody notices a mistake until the next start.

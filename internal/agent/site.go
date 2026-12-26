@@ -411,6 +411,9 @@ func (a *Agent) applySite(ctx context.Context, spec api.SiteSpec, p rpc.Progress
 	if err := a.followPrograms(ctx, spec, uid); err != nil {
 		return struct{}{}, rpc.Failed("cannot set up the programs of the site, apply it again", err)
 	}
+	if err := a.followStatus(ctx, spec); err != nil {
+		return struct{}{}, rpc.Failed("cannot set up the socket at which the site asks how it is, apply it again", err)
+	}
 	for _, path := range []string{repairPath(spec.Domain), markerPath(renewMarker(spec.Domain))} {
 		if err := a.remove(path); err != nil {
 			return struct{}{}, err
@@ -878,7 +881,7 @@ func (a *Agent) collectState(ctx context.Context, domain ident.Domain) (api.Site
 		return state, err
 	}
 	state.Empty = a.isEmpty(ctx, *spec)
-	state.Drift, err = a.drift(ctx, *spec)
+	state.Drift, state.OfServer, err = a.drift(ctx, *spec)
 	return state, err
 }
 
@@ -928,7 +931,7 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, f := range slices.Concat(files, redisFilesOf(spec, 0, instances), units, []file{table}, programFilesOf(spec, programs)) {
+	for _, f := range slices.Concat(files, redisFilesOf(spec, 0, instances), units, []file{table}, programFilesOf(spec, programs), statusFiles(spec)) {
 		edit, err := a.edited(f.path)
 		if err != nil {
 			return nil, err
@@ -945,23 +948,28 @@ func (a *Agent) byHandOf(spec api.SiteSpec) (changed []string, err error) {
 	return changed, nil
 }
 
-// drift lists how the server differs from the spec of a site.
-func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) {
-	var drift []string
+// drift lists how the server differs from the spec of a site, and which of that is not about the site alone.
+func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) (drift, ofServer []string, err error) {
 	add := func(wrong string, err error) error {
 		if wrong != "" {
 			drift = append(drift, wrong)
 		}
 		return err
 	}
+	addServer := func(wrong string, err error) error {
+		if wrong != "" {
+			ofServer = append(ofServer, wrong)
+		}
+		return add(wrong, err)
+	}
 	user := spec.User.String()
 	users, groups, err := a.usersAndGroups()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	uid, ok := users[user]
 	if !ok {
-		return []string{"the system user " + user + " is missing"}, nil
+		return []string{"the system user " + user + " is missing"}, nil, nil
 	}
 
 	// The loop for certificates sees to it if this is no longer the right one.
@@ -970,83 +978,89 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 		use = a.chooseCertificate(spec)
 	}
 	if drift, err = a.kernelProblems(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := add(a.portsProblem(), nil); err != nil {
-		return nil, err
+	ofServer = slices.Clone(drift)
+	if err := addServer(a.portsProblem(), nil); err != nil {
+		return nil, nil, err
 	}
 	for _, dir := range []string{webDir, logDir, siteLogDir} {
 		if info, err := os.Lstat(a.at(dir)); err == nil && info.Mode()&fs.ModeSymlink != 0 {
-			drift = append(drift, LinkProblem(dir))
+			if err := addServer(LinkProblem(dir), nil); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 	programs, _, err := a.loadPrograms(user)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if there, err := a.exists(formerCommandPath(user)); err != nil {
-		return nil, err
+		return nil, nil, err
 	} else if there {
 		drift = append(drift, formerCommandPath(user)+" is still there from an earlier version of the panel. The command is \"simple-panel site reload\" now")
 	}
 	files, err := siteFiles(spec, uid, groups[webUser], use, programs)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, f := range files {
 		if err := add(a.checkWritten(f)); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	certificate, usable, err := a.certificateFile(spec)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !usable {
 		add(certificate.path+" is missing or cannot be used", nil)
 	} else if err := add(a.checkOwner(certificate.path, certificate.mode, 0, 0)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if use.path != certificate.path {
 		if err := add(a.checkOwner(use.path, 0o600, 0, 0)); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if err := add(a.checkOwner(siteHome(spec.Domain), fs.ModeDir|0o710, uid, groups[webUser])); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := add(a.checkOwner(siteLogs(spec.Domain), fs.ModeDir|0o750, 0, uid)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if spec.PHP != nil {
 		if err := add(a.checkOwner(phpLog(spec.Domain), phpLogMode, uid, uid)); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
+	if err := a.statusDrift(ctx, spec, add); err != nil {
+		return nil, nil, err
+	}
 	if err := a.redisDrift(ctx, spec, uid, add); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := a.cronDrift(spec, uid, add); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := a.programDrift(ctx, spec, uid, add); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if err := a.sshDrift(ctx, user, uid, add); err != nil {
-		return nil, err
+	if err := a.sshDrift(ctx, user, uid, add, addServer); err != nil {
+		return nil, nil, err
 	}
 
 	service := fpmUnit(user) + ".service"
 	if runsPHP(spec) {
 		socket, err := a.unitState(ctx, fpmUnit(user)+".socket")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		unit, err := a.unitState(ctx, service)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		switch {
 		// Also during the second before systemd starts it again after it has ended
@@ -1058,12 +1072,12 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) ([]string, error) 
 			add(service+" is not running", nil)
 		}
 		if err := add(a.reloadProblem(ctx, user)); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	} else if ok, err := a.exists(servicePath(user)); err != nil {
-		return nil, err
+		return nil, nil, err
 	} else if ok {
 		add(service+" should not exist", nil)
 	}
-	return drift, nil
+	return drift, ofServer, nil
 }

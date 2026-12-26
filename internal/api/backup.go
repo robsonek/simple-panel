@@ -158,6 +158,7 @@ type BackupPlace struct {
 	AsksRetention bool
 	Site          *BackupSite
 	Failing       []BackupSite // whose last backup failed
+	Sites         []BackupSite // all, if no single one was asked for
 }
 
 // BackupSite is how the backups of one site go.
