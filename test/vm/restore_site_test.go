@@ -169,8 +169,31 @@ func TestRestoreOfADeletedSiteInThePanel(t *testing.T) {
 	if !strings.Contains(tab.body, "it goes on by itself") || !strings.Contains(tab.body, "A backup or a restore is running") {
 		t.Errorf("the page does not say how it goes on: %s", tab.body)
 	}
+	// Nobody creates or deletes the site meanwhile, neither in the panel nor past it.
+	for what, a := range map[string]answer{
+		"the deletion":    b.post(t, site+"/delete", url.Values{"version": {versionOn(t, tab)}, "confirm_domain": {"shop.test"}}),
+		"a new beginning": b.post(t, site+"/recreate", url.Values{"version": {versionOn(t, tab)}}),
+	} {
+		if a.status != http.StatusConflict || !strings.Contains(a.body, "A restore of this site is running, so nothing was done.") {
+			t.Errorf("%s: %d %s", what, a.status, a.body)
+		}
+	}
+	past := make(chan error, 1)
+	go func() {
+		_, err := call[struct{}](t, api.OpSiteDelete, api.SiteRef{Domain: spec.Domain})
+		past <- err
+	}()
+	time.Sleep(3 * time.Second)
 	if err := syscall.Flock(int(busy.Fd()), syscall.LOCK_UN); err != nil {
 		t.Fatal(err)
+	}
+	if err := <-past; err == nil || !strings.Contains(err.Error(), "shop.test has come to this server in the meantime, so nothing was deleted") {
+		t.Errorf("a deletion that waited: %v", err)
+	}
+	empty := phpSpec(t, "shop.test", "8.4")
+	empty.Kind, empty.PHP = api.KindStatic, nil
+	if _, err := call[struct{}](t, api.OpSiteApply, api.SiteApply{SiteSpec: empty, New: true}); err == nil || !strings.Contains(err.Error(), "shop.test is on this server already, with settings of its own") {
+		t.Errorf("a creation that waited: %v", err)
 	}
 	within(t, 3*time.Minute, "the restore ends", func() bool { return property(t, unit, "ActiveState") != "active" })
 	isBack("after the restart")
