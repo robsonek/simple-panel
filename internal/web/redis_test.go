@@ -222,6 +222,7 @@ func TestRedisFormErrors(t *testing.T) {
 		{"too little", path, "15", "remove", "memory-second", "Redis needs at least 16 MB."},
 		{"negative", first, "-1", "remove", "memory-main", "Redis needs at least 16 MB."},
 		{"too much", first, "2001", "remove", "memory-main", "At most 2000 MB are possible, which is half of the memory of this server."},
+		{"far too much", first, "9999999", "remove", "memory-main", "At most 2000 MB are possible, which is half of the memory of this server."},
 		{"no choice", path, "64", "", "full-second", "Choose what happens when it is full."},
 		{"another choice", path, "64", "both", "full-second", "Choose what happens when it is full."},
 		{"it could not keep its data", first, "128", "refuse", "memory-main", "It has 200.0 MB in use, and with this choice it must not remove any of that. Give it more memory."},

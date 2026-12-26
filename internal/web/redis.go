@@ -75,10 +75,10 @@ func (f *redisForm) fill(instance *api.RedisInstance, present *api.RedisInstance
 		f.Errors["memory"] = "Enter a whole number of MB."
 	case memory < api.MinRedisMemory:
 		f.Errors["memory"] = fmt.Sprintf("Redis needs at least %d MB.", api.MinRedisMemory)
-	case memory > api.RedisMemoryLimit:
-		f.Errors["memory"] = fmt.Sprintf("At most %d MB are possible, and no more than half of the memory of this server.", api.RedisMemoryLimit)
 	case most > 0 && memory > most && (present == nil || present.MemoryMB < memory):
 		f.Errors["memory"] = fmt.Sprintf("At most %d MB are possible, which is half of the memory of this server.", most)
+	case memory > api.RedisMemoryLimit:
+		f.Errors["memory"] = fmt.Sprintf("At most %d MB are possible, and no more than half of the memory of this server.", api.RedisMemoryLimit)
 	case present != nil && refuse && (memory != present.MemoryMB || !present.Refuse) && present.UsedBytes > int64(memory)<<20:
 		f.Errors["memory"] = fmt.Sprintf("It has %s in use, and with this choice it must not remove any of that. Give it more memory.", humanSize(present.UsedBytes))
 	}
