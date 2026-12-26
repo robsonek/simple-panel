@@ -161,7 +161,7 @@ func (s *server) programRow(all sitePrograms, name ident.ProgramName) (row progr
 	}
 	switch {
 	case present != nil:
-		row.Facts = describeProgram(*present, all.site.Spec.Enabled, s.now())
+		row.Facts = describeProgram(*present, all.site.Spec.Enabled)
 	case row.Differs != "":
 		row.Facts = programFacts{Name: name.String(), State: &statusLabel{"Not on the server", "status-red"}}
 	default:
@@ -265,7 +265,7 @@ func endOfProgram(end api.ProgramEnd) string {
 	return exitCode(end.ExitCode)
 }
 
-func describeProgram(status api.ProgramStatus, siteEnabled bool, now time.Time) programFacts {
+func describeProgram(status api.ProgramStatus, siteEnabled bool) programFacts {
 	facts := programFacts{Name: status.Name.String(), Since: status.Since, Crashes: status.Crashes}
 	if status.MemoryBytes > 0 {
 		facts.Memory = humanSize(status.MemoryBytes)
@@ -531,7 +531,7 @@ func (s *server) programStates(w http.ResponseWriter, r *http.Request) error {
 	}
 	if all.silent != nil {
 		w.WriteHeader(http.StatusNoContent)
-		return nil // the page asks again
+		return nil //nolint:nilerr // the page asks again
 	}
 	status := stopAsking
 	var facts []programFacts
@@ -539,7 +539,7 @@ func (s *server) programStates(w http.ResponseWriter, r *http.Request) error {
 		if changing(one, s.now()) {
 			status = http.StatusOK
 		}
-		fact := describeProgram(one, all.site.Spec.Enabled, s.now())
+		fact := describeProgram(one, all.site.Spec.Enabled)
 		fact.Replaces = true
 		facts = append(facts, fact)
 	}
@@ -629,7 +629,7 @@ func (s *server) programLogText(w http.ResponseWriter, r *http.Request) error {
 	if state == nil {
 		return s.execute(w, http.StatusBadGateway, "sites_program", "log-text", log) // the browser keeps the text it has, and stops asking
 	}
-	facts := describeProgram(*state, site.Spec.Enabled, s.now())
+	facts := describeProgram(*state, site.Spec.Enabled)
 	facts.Replaces = true
 	return s.renderBlock(w, "sites_program", "program-log", struct {
 		Log   logView
