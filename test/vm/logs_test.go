@@ -517,6 +517,16 @@ func TestOldLogsOfPHP(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Also if no PHP writes anything, and so none of its logs is rotated.
+	if err := os.Truncate(dir+"php.log", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, said, ended := rotateWith(t, conf, time.Minute); !ended || said != "" {
+		t.Errorf("%v, %s", ended, said)
+	}
+	if got := days(); !sameDays(got, 3, 5) || exists(dir+"php.log.3.gz")() || exists(dir+"php.log.4.gz")() {
+		t.Errorf("without a rotation of the logs of PHP there are the days %s", got)
+	}
 	next(conf)
 	if got := days(); !sameDays(got, 3, 6) || !exists(dir+"php.log.2.gz")() {
 		t.Errorf("there are the days %s", got)

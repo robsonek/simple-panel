@@ -31,6 +31,9 @@
 	sharedscripts
 	postrotate
 		systemctl try-reload-or-restart nginx.service
+		# Versions before 0.3 have compressed the logs of PHP, and logrotate does not look for these any
+		# more. It is here because nginx writes also if no PHP does.
+		find /var/log/simple-panel/sites -mindepth 2 -maxdepth 2 -name 'php.log.*.gz' -mtime +14 -delete
 	endscript
 }
 
@@ -54,7 +57,5 @@
 	postrotate
 		# It fails if any of them has crashed, but tells all others.
 		systemctl kill --kill-whom=main --signal=USR1 'sp-fpm-*.service' 2>/dev/null || true
-		# Versions before 0.3 have compressed them. logrotate does not look for these any more.
-		find /var/log/simple-panel/sites -mindepth 2 -maxdepth 2 -name 'php.log.*.gz' -mtime +14 -delete
 	endscript
 }
