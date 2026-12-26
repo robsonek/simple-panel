@@ -335,6 +335,12 @@ func TestRemoveRedis(t *testing.T) {
 	if strings.Contains(page.text(), "Add a second") || strings.Contains(page.text(), "Take over") {
 		t.Errorf("a name that is still taken: %s", page.text())
 	}
+	// The server may say nothing about it, and the store refuses its name nevertheless.
+	p.silent = true
+	if text := p.get(path).text(); strings.Contains(text, "Add a second") {
+		t.Errorf("a name that is still taken, without an answer: %s", text)
+	}
+	p.silent = false
 	if res := p.send(page, path+"/apply"); res.StatusCode != 303 {
 		t.Fatalf("apply again: %d", res.StatusCode)
 	}
