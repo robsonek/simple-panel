@@ -93,7 +93,7 @@ vm-test:
 # Local release checks on disposable Debian machines. Each case gets a fresh clone.
 VM_SECURITY_TESTS := TestAgentRejectsOtherUsers TestSiteFSRunsAsTheSiteUser \
 	TestPHPSiteProcessIsolation TestPHPKernelProtection TestPHPSiteLimits \
-	TestPHPSessionAndTemporaryFiles TestPHPSocketPermissionsInSiteStatus \
+	TestPHPSessionAndTemporaryFiles TestPHPSocketPermissionsInSiteStatus TestRevokingAccessToOneSite \
 	TestDatabases TestRedisIsolationAfterACrash TestPHPCrashLeavesTheOtherSiteRunning \
 	TestSaturatedSiteDoesNotStopOthers TestRestoreLeavesTheOtherShopRunning
 
